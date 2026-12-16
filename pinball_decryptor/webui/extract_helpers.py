@@ -25,10 +25,12 @@ EXTRACT_CATEGORY_TIPS = {
     "video": "Pull out the game's video clips (H.264 .mov).",
     "images": "Export the loose image / texture assets (PNG / DDS).",
     "text": "Export the on-screen display-text strings for editing.",
-    "godot": ("Saves the game's Godot screens (Pokemon) as a project the "
-              "Godot editor opens, in the godot_project folder. Scripts, "
-              "scenes, pictures and fonts you change there go onto the card "
-              "on Write."),
+    "godot": ("Saves the game's screens as a project you can open in the "
+              "Godot editor, in the godot_project folder. Scripts, scenes, "
+              "pictures and fonts you change there go back into the game on "
+              "Write. For Pokemon, Barrels of Fun games and Looney Tunes. "
+              "Off by default on Barrels of Fun and Spooky: it adds a few "
+              "minutes to Extract."),
 }
 
 DEFAULT_SAFETY_TEXT = ("⚠ Remove the SSD from the pinball machine before "

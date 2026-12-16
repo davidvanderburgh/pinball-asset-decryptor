@@ -72,6 +72,9 @@ const GROW_TIP = { head: "Grow the card on the machine", lines: [
 const SSH_TIP = { head: "Remote access", lines: [
   "Puts the same remote access on the test card as the Network tab puts on a game card: this computer can reach the machine over your home network.",
   "Needed for Send to machine." ] };
+// PAD-2147: a Spike 3 test card - remote access and the menu's Wi-Fi, no Send to machine
+const SSH_TIP_S3 = { head: "Remote access", lines: [
+  "Lets this computer reach the machine over your home network while the test card shows, as the Network tab does for a game card." ] };
 const WIFI_TIP = { head: "Wi-Fi start-up", lines: [
   "For a machine on Wi-Fi: the test card starts its Wi-Fi the way the Network tab sets it up on a game card.",
   "Not needed when the machine is connected by cable." ] };
@@ -81,9 +84,20 @@ const WIFI_TIP = { head: "Wi-Fi start-up", lines: [
 function MenuWifi({ s }) {
   const n = s.network || {};
   return html`<${MenuWifiLine} saved=${{ name: n.wifi_name || "", open: !!s.wifi_open }} address=${s.address}
-    off=${s.busy ? "Wait for the build to finish." : !n.ssh ? "Tick Remote access first." : ""} label="Wi-Fi for the test card:" />`;
+    off=${s.busy ? "Wait for the build to finish." : !n.ssh ? "Tick Remote access first." : ""} label="Wi-Fi for the test card:"
+    none=${s.s3 ? "No Wi-Fi given: it uses the wired port." : undefined} />`;
 }
 
+function NetworkBitsS3({ s }) {
+  const n = s.network || {};
+  return html`<div class="stack">
+    <div class="row">
+      <${Check} checked=${n.ssh} disabled=${!!s.busy} label="Remote access" title=${SSH_TIP_S3}
+        onChange=${(v) => call("testcard.set_network", "ssh", v)} />
+    </div>
+    <${MenuWifi} s=${s} />
+  </div>`;
+}
 function NetworkBits({ s }) {
   const n = s.network || {};
   const busy = !!s.busy;
@@ -133,7 +147,8 @@ function Build({ s }) {
         ${s.source ? s.source + (s.source_ok ? "" : " (not there any more)") : "no card image picked yet"}</span>
       <${Button} drop disabled=${s.busy} onClick=${() => call("testcard.pick_source")}>Pick a Spike 2 or Spike 3 card image…<//>
     </div>
-    ${s.s3 ? html`<span class="small muted">A Spike 3 test card: pictures, videos and scenes. Its menu plays no sound (the cabinet amplifier is the game's to start), so sounds are left off, and remote access, Wi-Fi start-up and extra room are for Spike 2 test cards.</span>`
+    ${s.s3 ? html`<span class="small muted">A Spike 3 test card: pictures, videos and scenes. Its menu plays no sound, so sounds are left off. It is the size of the card it is made from, so it has no extra room for network updates.</span>
+      <${NetworkBitsS3} s=${s} />`
       : html`<${NetworkBits} s=${s} />`}
     <div class="row">
       ${s.busy

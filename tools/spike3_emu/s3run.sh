@@ -237,6 +237,11 @@ fi
 # qemu-aarch64 (exec'd explicitly: binfmt's interpreter lives on the host
 # tree the pivot drops) are checked.
 PIVOT=0
+# NATIVE (PAD-2186): an aarch64 host - an Apple silicon Mac's container - runs the
+# card's aarch64 game as it is, with no qemu-user in between (and no binfmt entry,
+# which that host has none of for its own architecture).
+NATIVE=0
+[ "$(uname -m)" = aarch64 ] && NATIVE=1
 # static_elf FILE: an ELF with no program interpreter (static or static-pie:
 # Ubuntu's qemu-aarch64-static is the latter, which `file` words differently)
 static_elf() {
@@ -260,6 +265,15 @@ elif [ "${PAD_S3_PIVOT:-$WINDOW}" = 1 ]; then
     BBX=/bin/busybox
     if [ "$DEVMODE" = kernel ]; then
         echo "[s3run] save states are off: the kernel device path (CUSE, i2c-stub) cannot be checkpointed"
+    elif [ "$NATIVE" = 1 ]; then
+        # an aarch64 host runs the game itself: no qemu to carry across the pivot
+        QSTATIC=""
+        if ! static_elf "$(readlink -f "$BBX")"; then
+            echo "[s3run] save states are off: no static busybox at /bin/busybox (apt install busybox-static)"
+        else
+            PIVOT=1; SAVES=1
+            echo "[s3run] checkpointable run (pivot_root, the game run natively): save states on"
+        fi
     elif [ -z "$QSTATIC" ] || ! static_elf "$(readlink -f "$QSTATIC")"; then
         echo "[s3run] save states are off: no static qemu-aarch64 (apt install qemu-user-static)"
     elif ! static_elf "$(readlink -f "$BBX")"; then
@@ -273,7 +287,7 @@ if [ "$SAVES" = 1 ] && [ ! -x "${CRIU:-}" ]; then
     SAVES=0
     echo "[s3run] save states are off: no criu on this PC (s3launch.sh --setup builds it)"
 fi
-export PIVOT QSTATIC BBX
+export PIVOT QSTATIC BBX NATIVE
 
 # --bridge: the display (stage 2). s3build.sh's three guest libraries go into
 # this slot's overlay - libGLESv2/libEGL over the card's Mesa ones, s3kms.so
@@ -354,7 +368,10 @@ if [ "$BRIDGE" = 1 ]; then
         if [ "${PAD_HIDDEN:-0}" != 1 ] && [ -z "${PAD_DISPLAY_CONF:-}" ] && type pad_board_dir >/dev/null 2>&1; then
             PAD_DISPLAY_CONF="$(pad_board_dir)/display.conf"
         fi
+        # PAD-2186: the windows say "fallout_le - Stern Spike 3 emulator", not "game - Stern Spike 2 emulator"
+        TGAME=$(basename "$CARD"); TGAME=${TGAME%%.*}; TGAME=${TGAME%%-*}
         RENV=(PAD_GL_WINDOW=1 PAD_SW_SHM="$SD/dump/padsw" PAD_TABLES="$SD/tables" PAD_GAME=game
+              PAD_GAME_TITLE="$TGAME" PAD_EMU_LABEL="Spike 3"
               PAD_GL2_WIN_W=$W2 PAD_GL2_WIN_H=$H2 PAD_DISPLAY_CONF="${PAD_DISPLAY_CONF:-}"
               PAD_SLOT="$SLOT" PAD_PAUSE_KEEPER=1)
         # AS THE DESKTOP'S USER, NOT ROOT (watch.sh learned it first): as
@@ -389,6 +406,8 @@ if [ "$BRIDGE" = 1 ]; then
         RENV+=(MESA_D3D12_DEFAULT_ADAPTER_NAME="$PAD_GL_ADAPTER")
         echo "[s3run] rendering on the $PAD_GL_ADAPTER"
     fi
+    # PAD-2149: the Machine screen the window is drawn through (Emulate's tick, PAD-408)
+    [ -n "${PAD_SCREEN_GLSL:-}" ] && RENV+=(PAD_SCREEN_GLSL="$PAD_SCREEN_GLSL")
     "${AS_USER[@]}" env "${RENV[@]}" GALLIUM_DRIVER=${GALLIUM_DRIVER:-d3d12} \
         PAD_GL_W=${PAD_S3_W:-1920} PAD_GL_H=${PAD_S3_H:-1080} PAD_GL_DUMP="$SD/frames" \
         PAD_GL_FRAME_EVERY=${PAD_GL_FRAME_EVERY:-30} PAD_GL_MAX_FRAMES=${PAD_GL_MAX_FRAMES:-$MAXFR} \
@@ -438,7 +457,10 @@ if [ "$BUS" = 1 ]; then
     rm -f "$SD/s3vid.feed" "$SD/padvid.shm" "$SD/s3vidhost.log"
     python3 "$S/s3vidhost.py" "$SD/s3vid.feed" "$SD/padvid.shm" "$SD/s3vidhost.log" "$TREE" > "$SD/s3vidhost.out" 2>&1 &
     BUSPIDS="$BUSPIDS $!"
-    for i in $(seq 1 50); do
+    # up to 30 s (PAD_S3_BRIDGE_WAIT): the bridge reads the netbridge image
+    # first, which a busy or slow host (a Mac's container, PAD-2186) can take
+    # more than 5 s over
+    for i in $(seq 1 $(( ${PAD_S3_BRIDGE_WAIT:-30} * 10 ))); do
         { [ "$DEVMODE" != kernel ] || [ -e /dev/$SPIDEV ]; } && [ -s "$SD/bridge.path" ] && break; sleep 0.1
     done
     if [ "$DEVMODE" = kernel ]; then
@@ -486,7 +508,17 @@ if [ "$BUS" = 1 ]; then
             python3 "$S/s3pf.py" "$GPROG" "$TREE" "$TITLE" "$SD/tables/$TITLE" \
                 "$SD/tables/game/switch_list.txt" 2>&1 | sed 's/^/[s3run] /'
             chmod -R a+rX "$SD/tables" 2>/dev/null
-            if [ -s "$SD/tables/$TITLE/device_xy.txt" ]; then
+            if [ -s "$SD/tables/$TITLE/device_xy.txt" ] && [ "${PAD_S3_BOX:-0}" = 1 ]; then
+                # THE MAC'S CONTAINER (PAD-2186): no Windows app to open the
+                # window, so it opens here, on the box's own display beside
+                # the game's, as watch.sh opens a Spike 2 run's in there
+                PAD_ROOT="$SD" PAD_TABLES="$SD/tables" PAD_LOGDIR="$SD" PAD_SLOT="$SLOT" \
+                    setsid "${AS_USER[@]}" python3 "$S/../spike2_emu/playfield.py" "$TITLE" \
+                    $( [ "$SAVES" = 1 ] && echo --savestates ) --pad-slot="$SLOT" \
+                    </dev/null > "$SD/playfield.log" 2>&1 &
+                BUSPIDS="$BUSPIDS $!"
+                echo "[s3run] virtual playfield window opening (log $SD/playfield.log)"
+            elif [ -s "$SD/tables/$TITLE/device_xy.txt" ]; then
                 echo "PAD_PLAYFIELD_WINDOWS_LAUNCH game=$TITLE savestates=$SAVES" \
                      "root=$(wslpath -w "$SD" 2>/dev/null)" \
                      "tables=$(wslpath -w "$SD/tables" 2>/dev/null)" \
@@ -510,6 +542,14 @@ if [ "$BUS" = 1 ]; then
         fi
         BUSPIDS="$BUSPIDS $!"
     fi
+fi
+# PAD-2151: GAME SPEED and a true pause (s3speed.so). The control block - the speed asked for, the speed in
+# effect, the ms the game has been held frozen - is a 16-byte file per run, bound at /run/padspeed; s3speed.py
+# asks for a speed through it, s3replay.py's pause adds to the frozen ms. A fresh one every run: 1x, never frozen.
+if [ -e "$B/s3speed.so" ] && [ "$DEVMODE" != kernel ]; then
+    rm -f "$SD/speed"
+    python3 -c 'import struct,sys; open(sys.argv[1],"wb").write(struct.pack("<4I",0x50533353,0,1000,0))' "$SD/speed" \
+        && chmod 666 "$SD/speed" && RUNBINDS="${RUNBINDS:+$RUNBINDS }padspeed=$SD/speed"
 fi
 export DEVBINDS RUNBINDS
 # SOUND, only when asked (PAD_S3_AUDIO=1): rig runs are muted. s3alsa.so
@@ -688,6 +728,11 @@ if [ "$DEVMODE" != kernel ]; then
     mkdir -p "$R/usr/lib/pad"; cp "$B/s3dev.so" "$R/usr/lib/pad/"
     PRELOAD="${PRELOAD:+$PRELOAD:}/usr/lib/pad/s3dev.so"
 fi
+# PAD-2151: the game's clock (s3speed.so): 1x and untouched until a speed or a pause is asked for
+if [ -e "$SD/speed" ] && [ -e "$B/s3speed.so" ] && [ "$DEVMODE" != kernel ]; then
+    mkdir -p "$R/usr/lib/pad"; cp "$B/s3speed.so" "$R/usr/lib/pad/"
+    PRELOAD="${PRELOAD:+$PRELOAD:}/usr/lib/pad/s3speed.so"
+fi
 # the video decoder (s3vid.so): takes the game's HEVC/H.264 decoding to the
 # host when /run/s3vid is there (--bus), and leaves it alone when it is not
 if [ -e "$B/s3vid.so" ]; then
@@ -740,8 +785,23 @@ if [ -n "${PAD_S3_REC:-}" ]; then
     PRELOAD="/usr/lib/pad/pad-rec.so${PRELOAD:+:$PRELOAD}"
     echo "[s3run] flight recorder: $PAD_S3_REC preloaded first"
 fi
+# PAD-2147: PAD_S3_BUTTONS=<host dir> - a built card's remote buttons (its usr/local/bin/pad-buttons.so and
+# pad-buttons-game, core/remote_buttons.py) put in the slot's root, and the shim preloaded first, the one step the
+# card's wrapper takes (on a machine game_monitor starts the game through it; s3run execs the program itself).
+# A press is a line in the game's /run/pad-buttons (/proc/<game pid>/root/run/pad-buttons from here).
+if [ -n "${PAD_S3_BUTTONS:-}" ]; then
+    for f in pad-buttons.so pad-buttons-game; do
+        [ -f "$PAD_S3_BUTTONS/usr/local/bin/$f" ] || { echo "[s3run] PAD_S3_BUTTONS: no usr/local/bin/$f" >&2; exit 1; }
+        mkdir -p "$R/usr/local/bin"; cp "$PAD_S3_BUTTONS/usr/local/bin/$f" "$R/usr/local/bin/$f"; chmod 755 "$R/usr/local/bin/$f"
+    done
+    PRELOAD="/usr/local/bin/pad-buttons.so${PRELOAD:+:$PRELOAD}"
+    echo "[s3run] remote buttons: the card's pad-buttons.so preloaded first"
+fi
 [ -n "$PRELOAD" ] && PRELOAD="env LD_PRELOAD=$PRELOAD"
 [ -n "$PRELOAD" ] && [ "$DEVMODE" != kernel ] && PRELOAD="$PRELOAD PAD_S3_SPI_IN=/run/padspi"
+[ -n "$PRELOAD" ] && [ -e "$R/run/padspeed" ] && PRELOAD="$PRELOAD PAD_S3_SPEED=/run/padspeed"
+# PAD-2151: PAD_S3_SPEED_LOG=1 - what the game times with (its clocks, timers, long waits), to game.err
+[ -n "$PRELOAD" ] && [ "${PAD_S3_SPEED_LOG:-0}" = 1 ] && PRELOAD="$PRELOAD PAD_S3_SPEED_LOG=1"
 # PAD-1560: PAD_S3_I2C_TRACE=1 logs every amp-bus write to game.err ([s3dev] i2c)
 [ -n "$PRELOAD" ] && [ "${PAD_S3_I2C_TRACE:-0}" = 1 ] && PRELOAD="$PRELOAD PAD_S3_I2C_TRACE=1"
 # PAD-1560: the speakers follow the game's volume (s3dev.so reads the amp);
@@ -812,7 +872,9 @@ fi
     && echo "[s3run] the game waits for gdb on $PAD_S3_GDB (in its root)"
 QEMU_INTERP=""
 PQ="${PAD_S3_QEMU:-$(dirname "$B")/qemu-aarch64}"
-if [ "$DEVMODE" != kernel ] && [ -z "${PAD_S3_QEMU:-}" ]; then
+if [ "$NATIVE" = 1 ] && [ -z "${PAD_S3_QEMU:-}" ]; then
+    echo "[s3run] game runs natively (an aarch64 host); buses in s3dev.so"
+elif [ "$DEVMODE" != kernel ] && [ -z "${PAD_S3_QEMU:-}" ]; then
     echo "[s3run] game runs under the system's qemu-aarch64 (binfmt); buses in s3dev.so"
 elif [ -x "$PQ" ]; then
     cp "$PQ" "$R/.pad-qemu" && chmod +x "$R/.pad-qemu" && QEMU_INTERP="/.pad-qemu"
@@ -867,7 +929,13 @@ if [ "$PIVOT" = 1 ]; then
     # processes would sit between the namespace's init and the game, and the
     # cap is the caller's (s3run kills the namespace at --secs).
     mkdir -p "$R/.padqemu" "$R/oldroot"
-    cp -f "$QSTATIC" "$R/.padqemu/game" && cp -f "$BBX" "$R/.padqemu/busybox" || exit 1
+    cp -f "$BBX" "$R/.padqemu/busybox" || exit 1
+    # the game's own program on an aarch64 host; qemu (as "game") elsewhere
+    GEXEC=("$PROG")
+    if [ "$NATIVE" != 1 ]; then
+        cp -f "$QSTATIC" "$R/.padqemu/game" || exit 1
+        GEXEC=(/.padqemu/game "$PROG")
+    fi
     G=/connectivity/dump/pad_game
     ln -sfn "$SD/connectivity.up/dump/pad_game.out" "$SD/game.out"
     ln -sfn "$SD/connectivity.up/dump/pad_game.err" "$SD/game.err"
@@ -878,7 +946,7 @@ if [ "$PIVOT" = 1 ]; then
     cd /
     /.padqemu/busybox umount -l /oldroot
     /.padqemu/busybox rmdir /oldroot 2>/dev/null
-    exec /.padqemu/busybox env ${ENVV[@]+"${ENVV[@]}"} /.padqemu/game "$PROG" "$@" </dev/null >"$G.out" 2>"$G.err"
+    exec /.padqemu/busybox env ${ENVV[@]+"${ENVV[@]}"} "${GEXEC[@]}" "$@" </dev/null >"$G.out" 2>"$G.err"
 fi
 script -q -f -e -c "timeout -s TERM -k 5 $SECS chroot $R $PRELOAD $QEMU_INTERP $(cat "$SD/.argv") 2> $SD/game.err < /dev/null" "$SD/game.out" > /dev/null < /dev/null   # script reads stdin - which is THIS script (bash -s)
 RC=$?

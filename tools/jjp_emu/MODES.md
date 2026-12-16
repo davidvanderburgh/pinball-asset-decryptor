@@ -158,6 +158,7 @@ lamp_blink = 4
 | `coil_hold` | none | `<coil> <ms> [power]`: hold a magnet, diverter, post, gate, shaker or light on for 100-5000 ms, on `power` of every 32 steps (1-16, 8 when absent). Off at its time, at the mode's end or pause, at the ball's end. Needs `coil_holds = on` in title.cfg |
 | `coil_hold_on` | shots | `shots` (each scoring shot), `start`, or switch(es) of its own |
 | `setting` | none | `key \| Label \| values \| default \| help` (PAD-2019, up to 16): a row of the mode's own in the game's operator menu, under SETTINGS > CUSTOM CODE. Its code reads it with `jm_setting("key")`. "Operator settings" below |
+| `use_handicap` | `yes` | `no`: the mode always plays as written, whatever the handicap and difficulty rows say (PAD-2130, "Handicap and difficulty" below) |
 
 ### title.cfg only
 
@@ -172,6 +173,8 @@ lamp_blink = 4
 | `input_trace` | `off` stops the machine recording its games' switches for a replay (PAD-1805). On by default: "The input trace" below |
 | `hud_bar` | where the game's score bar is, for `hud` and `jm_hud` (PAD-1987): `<top> <part>`, the bar's top in % of the screen (50-99) and a part the game draws only while the bar is up (a name from a census, "The game's own screen" below). Godfather's is built in (`81 atlas_playerup`), and so is Guns N' Roses' (`70.5 atlas_playerup_score`). Without one the stage covers the bar |
 | `coil_holds` | `on` lets this title's modes hold coils (`coil_hold`). Off by default: a hold is a coil kept energised, so it is turned on per title once it has been watched on that machine. `mkjjpmodes.py check` names a `coil_hold` without it |
+| `handicap` | `on` adds a Handicap row for each of 4 players to CUSTOM CODE, so each player can get easier or harder custom modes. `<p1> [p2 p3 p4]` (each -3 to 3) is on, with those levels to start with. Off by default (PAD-2130) |
+| `difficulty` | `on` adds a Custom Mode Difficulty row (Very Easy to Extra Hard) to CUSTOM CODE, for every player. `very_easy`, `easy`, `medium`, `hard` or `extra_hard` is on, with that level to start with. Off by default (PAD-2130) |
 
 ## The game's own screen (PAD-1515)
 
@@ -334,6 +337,53 @@ their defaults. The log says what was built: `custom code: row ... = <value>` an
 Proven on Godfather 02.03 (with the Godfather key, `tools/jjp_emu/modes/settings_examples`).
 The page needs the game's own menu code as it is there; a title whose menu reads differently
 logs why and shows no page, and its modes' `jm_setting` gives each row's default.
+
+## Handicap and difficulty (PAD-2130)
+
+The same idea as Stern's per-player handicap and GAME DIFFICULTY (plugins/stern/handicap.py),
+for our custom modes. They never change the game's own rules: only how long our modes run
+and how many shots they take.
+
+Turn them on in title.cfg:
+
+```
+handicap = on              # a row for each of 4 players, each 0 to start with
+handicap = 0 2 -1          # on, with player 2 at +2 and player 3 at -1
+difficulty = on            # one row for every player, Medium to start with
+difficulty = easy          # on, Easy to start with
+```
+
+Both are off by default. When on, CUSTOM CODE gets a HANDICAP heading after STOCK GAME, with
+"Player 1 Handicap" to "Player 4 Handicap" (-3 to 3) and "Custom Mode Difficulty" (Very
+Easy, Easy, Medium, Hard, Extra Hard). The operator changes them there, and the machine
+keeps them like any other row (`vf/adj/pad_hcap1` ... `pad_difficulty`). A title whose menu
+shows no page plays the levels title.cfg names.
+
+What a level does, each time one of our modes starts, for the player who is up:
+
+| | -3 | -2 | -1 | 0 | +1 | +2 | +3 |
+|---|---|---|---|---|---|---|---|
+| Handicap: time share | 70% | 80% | 90% | 100% | 110% | 120% | 130% |
+
+| | Very Easy | Easy | Medium | Hard | Extra Hard |
+|---|---|---|---|---|---|
+| Difficulty: time share | 125% | 110% | 100% | 90% | 75% |
+
+- `seconds`, `ball_save` and the multiball's save (`multiball = <balls> <ball save s>`) are multiplied
+  by the time share of both rows. A mode with no clock stays without one.
+- `complete` (shots to finish) and a `start_count` above 1 are multiplied by the count share,
+  200% less the time share: +3 and Very Easy take fewer shots, -3 and Extra Hard take more.
+- Both rows multiply together, rounded, never below 1. A 0 stays 0, and a ball save is at
+  most 120 s.
+- A mode with `use_handicap = no` always plays as written.
+
+Example: a 20 s mode needing 5 shots, for a +2 player on Easy: 20 x 120% x 110% = 26 s, and
+5 x 80% x 90% = 4 shots. The log says it at every start:
+`"<name>": player 2 handicap +2, difficulty Easy: 26 s (20), shots to finish 4 (5) ...`.
+`mkjjpmodes.level_scale` works it out the same way.
+
+Spooky and Pinball Brothers games have no operator menu for us to add rows to. They get a page
+of their own for the same rows (docs/plans/pad2130_handicap.md).
 
 ## Balls and coils (PAD-1353)
 

@@ -6698,6 +6698,14 @@ switch as the switch drain has it), 0 when none does, -1 where the port knows ne
 ball is served enters on the first step it reads 1: some games launch a served ball by themselves about half a second
 later (Rush, Godzilla), and from the enter on that launch is held.
 
+`pm_trough_hold(1)` keeps drained balls in the trough, for the mode that has the whole game (`pm_own_game`). The
+game's drain is answered as handled, so a drain serves no ball and ends no ball, and a drain to one arms no ball save.
+A ball save already running still serves. The next serve the mode asks for (`pm_ball_save`, `pm_multiball_start`)
+brings a ball back out, and `pm_trough_hold(0)` gives the drain back to the game. `pm_trough_kept()` is 1 while the
+hold is on and no ball is in play. It is refused (0) with no game, a tilt, or no drain hook, and given back by itself
+when the mode ends or gives the game back. The split flipper battle keeps the ball there through its combos, so no ball
+waits in the shooter lane while the players press their buttons (PAD-2078). Spike 2 only.
+
 A part a port lacks is missing from the bits: a title with no scoop line holds the ball in the shooter lane only; the
 ball search is put off where the port names `ball_search_delay` (12 of the ports today). Uncanny X-Men's game does not
 search with the ball in the lane. Spike 2 only for now.
@@ -7761,7 +7769,17 @@ the runtime (`wifiqr on`, and `only` on a card with no modes). A shipped port of
 the card's own program when the card is written (`mode_write.with_wifi_qr`); a derived port from port_derive.
 
 Proven on the emulator (Godzilla Pro 1.16): the Android code above, scanned in the operator menu, kept by the game as
-`TS:Home Net;P:secret123;`; Stern's own `REG:T:WPA;S:..;P:..;` kept as it came. Spike 2 only for now.
+`TS:Home Net;P:secret123;`; Stern's own `REG:T:WPA;S:..;P:..;` kept as it came.
+
+**Spike 3 (PAD-2143).** The same store in the 64-bit program: `store(x0 = bytes, w1 = length (u16), w2 bit 0 = in the
+menu)`, opening `tbz w2, #0` to a `mov wN, #'X'` with `mov wN, #'T'` after it, and assigning the std::string whose
+address the parser's caller passes in `x1`. portwifi.lines_a64 finds it from the parser (the one function using
+`REG:T:WPA`) and that string: one store on every Spike 3 build in the library. It opens with `adrp`, which
+hook_a64.h's `hook_wrap_at` moves. The runtime reads only the length's 16 bits and bit 0 of the menu flag there (the
+rest of those registers is whatever the caller left). On `/games/pad/padmode/` beside mode64.so, `wifiqr.cfg` is read
+as on Spike 2; spike3_modes.wifi_wanted puts it on the card. A title with no Spike 3 port (AC/DC Remastered) cannot
+have it: no runtime reaches its game. Proven on the Spike 3 emulator (Pokemon LE 0.88, Walking Dead Remastered LE
+0.92): a phone's code handed to the wrapped store is kept in Stern's layout.
 
 ## Prolonged Competition (PAD-1041)
 

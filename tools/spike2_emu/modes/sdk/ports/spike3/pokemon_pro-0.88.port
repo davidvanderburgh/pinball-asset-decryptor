@@ -675,3 +675,6 @@ text pikachu_post_procs    362 72
 value pikachu_post_dev     12
 value pikachu_post_off_adj 160
 value pikachu_post_max_ms  12000
+
+# ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
+site wifi_qr_store  0x00662a10 0xf0015d43 0xf9461c63

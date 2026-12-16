@@ -36,6 +36,10 @@ def _prog(game):
 
 def test_all_seven_spike3_titles_take_attract_items():
     for key, prof in MP.profiles().items():
+        if key == "ac_dc_remastered_0_87_spike3":
+            # PAD-2150: its port carries the cabinet lights and song shows only, no clip route
+            assert AI.title_refusal(prof) != "", key
+            continue
         if key.endswith("_spike3") and AI.port_table(prof) is not None:
             assert AI.title_refusal(prof) == "", key
     for key in ("pokemon_le_0_82_spike3", "fallout_le_0_82_spike3", "transformers_mtmte_le_0_96_spike3", WDR):

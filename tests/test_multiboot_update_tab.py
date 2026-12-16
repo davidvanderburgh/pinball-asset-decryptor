@@ -277,7 +277,7 @@ def test_a_swapped_image_on_an_updatable_card_is_not_sent_to_a_fresh_build():
 
 def _tab(**kw):
     import types
-    t = types.SimpleNamespace(_backend=types.SimpleNamespace(key="stern"), _loaded_card="c.raw",
+    t = types.SimpleNamespace(_backend=types.SimpleNamespace(key="stern", update=True), _loaded_card="c.raw",
                               _card_device=None, _loaded_trees={"free": 1}, _update_info=None,
                               _busy=False, errors=[], updated=[])
     t.__dict__.update(kw)
@@ -297,7 +297,9 @@ def test_updatable_in_place_is_a_stern_file_card_with_a_record_the_tool_did_not_
     assert not upd(_tab(_card_device="PhysicalDrive3"))  # read off the reader
     assert not upd(_tab(_update_info={"refused": "no room"}))
     assert not upd(_tab(_loaded_card=""))
-    assert not upd(_tab(_backend=__import__("types").SimpleNamespace(key="jjp")))
+    assert not upd(_tab(_backend=__import__("types").SimpleNamespace(key="jjp", update=False)))
+    # PAD-2148: a Spike 3 card built with the record updates in place too
+    assert upd(_tab(_backend=__import__("types").SimpleNamespace(key="s3", update=True)))
 
 
 def test_apply_hands_a_swapped_image_to_the_in_place_update():

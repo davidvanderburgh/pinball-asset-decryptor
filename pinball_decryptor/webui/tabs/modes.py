@@ -2160,7 +2160,16 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
         if self._spk_feed_on():
             from ...plugins.spooky import custom_modes as _CM, score_feed as _KF
             return _KF, _CM.label_for_card(self._spk_card())
+        if self._pb_feed_on():                              # PAD-2120: a Pinball Brothers game's, the same way
+            from ...plugins.pb import custom_modes as _CM, score_feed as _PF
+            return _PF, _CM.label_for_card(self._pb_card())
         return None
+
+    def _pb_feed_on(self):
+        try:
+            return self._pb_on()
+        except AttributeError:                              # no window (the tests' bare tab)
+            return False
 
     def _spk_feed_on(self):
         try:
@@ -2188,7 +2197,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, TitleReadMixin, Tr
 
     def _title_feed_changed(self, label):
         self._publish_feed_title()
-        for mine, refresh in (("_jjp_label", "jjp_refresh"), ("_spk_label", "spk_refresh")):
+        for mine, refresh in (("_jjp_label", "jjp_refresh"), ("_spk_label", "spk_refresh"), ("_pb_label", "pb_refresh")):
             if label and getattr(self, mine, None) == label:   # the Modes tab's build / stick read it too
                 try:
                     getattr(self, refresh)()

@@ -935,7 +935,7 @@ def _slot_gains(assets_dir):
 
 
 def write_image(original_path, assets_dir, output_path, log=None,
-                progress=None, cancel=None, phase=None):
+                progress=None, cancel=None, phase=None, video_mode=False):
     """Copy *original_path* to *output_path* and patch the changed sounds,
     the edited display text (``text/strings.tsv``, PAD-869) and the edited
     DMD pictures (PAD-870, :mod:`.spike1_images`) in.
@@ -958,7 +958,7 @@ def write_image(original_path, assets_dir, output_path, log=None,
         log("Edited display text: %d line(s)" % len(text_edits))
     if pictures:
         log("Changed DMD pictures: %d" % len(pictures))
-    if not changed and not text_edits and not pictures:
+    if not changed and not text_edits and not pictures and not video_mode:
         log("  ! no changed audio WAVs or pictures vs the extract baseline "
             "and no edited text — the build will be an unmodified copy of "
             "the original image", "warning")
@@ -970,13 +970,25 @@ def write_image(original_path, assets_dir, output_path, log=None,
     try:
         return _write_image_inner(original_path, output_path, changed, gains,
                                   log, progress, cancel, phase, text_edits,
-                                  pictures)
+                                  pictures, grow=_grow_check(assets_dir))
     except BaseException:
         try:
             os.remove(_lp(output_path))
         except OSError:
             pass
         raise
+
+
+def _grow_check(assets_dir):
+    """PAD-2161: ``wav_path -> bool``, does this replacement play at its own
+    length?  Yes unless the project ticks "Cut to the original's length" for
+    it (or for every sound), or ``PAD_STERN_AUDIO_GROW=0`` turns growing off
+    for the build, which gives ``None``: every replacement fitted as before."""
+    if os.environ.get("PAD_STERN_AUDIO_GROW") == "0":
+        return None
+    from ...core import audio_cut
+    cut = audio_cut.cut_check(assets_dir)
+    return lambda p: not cut(os.path.relpath(p, assets_dir))
 
 
 def _text_edits(assets_dir):
@@ -1027,7 +1039,7 @@ def _write_text(disk, reader, game_dir, sidx_path, sidx_node, edits, log,
 
 def _write_image_inner(original_path, output_path, changed, gains, log,
                        progress, cancel, phase, text_edits=None,
-                       pictures=None):
+                       pictures=None, grow=None):
     import numpy as np
     from .formats import spike1_linux_partitions
 
@@ -1073,6 +1085,11 @@ def _write_image_inner(original_path, output_path, changed, gains, log,
         # ---- encode + collect patches ---------------------------------
         writes = []          # [(disk_offset, bytes)]
         body_seen = {}       # body_off -> idx that patched it
+        longer = []          # PAD-2161: bodies that go in at their own length
+        body_refs = {}       # body_off -> how many tracks point at it
+        for r in master["records"]:
+            for t in r["tracks"]:
+                body_refs[t[0]] = body_refs.get(t[0], 0) + 1
         patched = 0
         skipped = []
         items = sorted(changed.items())
@@ -1096,7 +1113,21 @@ def _write_image_inner(original_path, output_path, changed, gains, log,
             try:
                 rep, rep_rate = _load_wav(wav_path)
                 rep = _mix_channels(_resample(rep, rep_rate, rate), ch)
-                rep = _fit_frames(rep, frames)
+                # PAD-2161: a replacement plays at its own length unless the
+                # project cuts it.  Not for one layer of a sound that plays
+                # several bodies at once (layered music: the layers must
+                # stay the same length to stay in time), nor for a body two
+                # sounds share (both would change).
+                own = (grow is not None and len(rep) != frames
+                       and grow(wav_path))
+                if own and (len(rec["tracks"]) > 1
+                            or body_refs.get(body_off, 0) > 1):
+                    log("  note: %s keeps the original's length: it is one "
+                        "layer of a sound that plays several at once, or "
+                        "another sound uses the same audio" % name)
+                    own = False
+                if not own:
+                    rep = _fit_frames(rep, frames)
 
                 orig_raw = imap.read(disk, body_off + 8, 2 * ch * frames)
                 orig = np.frombuffer(orig_raw, dtype="<i2") \
@@ -1121,6 +1152,36 @@ def _write_image_inner(original_path, output_path, changed, gains, log,
 
             body = np.rint(rep).astype("<i2").tobytes()
             _write_preview(preview_dir, idx, track, body, ch, rate, log)
+            nf = len(rep)
+            if own and nf > frames:
+                # Longer: a new body, added to image.bin after the Write's
+                # in-place patches (_grow_image_bin).  The fitted body is
+                # kept in case the card has no room for it.
+                longer.append({
+                    "idx": idx, "track": track, "rec": rec, "name": name,
+                    "body_off": body_off, "frames": frames, "nf": nf,
+                    "ch": ch, "div": div, "pcm": body,
+                    "fit": np.rint(_fit_frames(rep, frames)).astype(
+                        "<i2").tobytes()})
+                body_seen[body_off] = idx
+                patched += 1
+                log("  idx%04d%s <- %s (%.1f s, the original is %.1f s; "
+                    "%dch, %d Hz)" % (idx, "-t%d" % (track + 1) if track
+                                      else "", name, nf / float(rate),
+                                      frames / float(rate), ch, rate))
+                continue
+            if own:
+                # Shorter: in place, with the body's frame count and the
+                # record's length cut to it.
+                for file_off, payload in (
+                        (body_off, struct.pack("<I", nf)),
+                        (rec["off"] + 3, struct.pack(
+                            "<I", _new_ticks(rec["ticks"], frames, nf,
+                                             div)))):
+                    for disk_off, nbytes in imap.ranges(file_off,
+                                                        len(payload)):
+                        writes.append((disk_off, payload[:nbytes]))
+                        payload = payload[nbytes:]
             for disk_off, nbytes in imap.ranges(body_off + 8, len(body)):
                 writes.append((disk_off, body[:nbytes]))
                 body = body[nbytes:]
@@ -1128,7 +1189,7 @@ def _write_image_inner(original_path, output_path, changed, gains, log,
             patched += 1
             log("  idx%04d%s <- %s (%d frames, %dch, %d Hz)"
                 % (idx, "-t%d" % (track + 1) if track else "",
-                   name, frames, ch, rate))
+                   name, nf, ch, rate))
             if progress:
                 progress(total + (n + 1) * total // (2 * max(len(items), 1)),
                          total * 2, "Encoding audio")
@@ -1150,20 +1211,193 @@ def _write_image_inner(original_path, output_path, changed, gains, log,
         disk.flush()
 
         # ---- refresh the card's own validation manifest ---------------
-        if (patched or n_images) and sidx_node is not None:
+        # (after the longer sounds go in, when there are any: they change
+        # image.bin's size and digests again)
+        if (patched or n_images) and sidx_node is not None and not longer:
             _refresh_sidx(disk, reader, imap, game_dir, sidx_path,
                           sidx_node, log, progress, total, check)
         elif patched or n_images:
-            log("  ! no /spk/index/*.sidx manifest found — the card's own "
-                "validation may reject the modified image")
+            if sidx_node is None:
+                log("  ! no /spk/index/*.sidx manifest found — the card's "
+                    "own validation may reject the modified image")
 
         n_text = 0
         if text_edits:
             n_text = _write_text(disk, reader, game_dir, sidx_path,
                                  sidx_node, text_edits, log, check)
 
+    if longer:
+        grown = _grow_image_bin(output_path, parts, master, longer, log, check)
+        with open(_lp(output_path), "r+b") as disk:
+            reader, game_dir, image_node, sidx_path, sidx_node = \
+                locate_assets(disk, parts)
+            imap = _FileMap(reader, image_node)
+            if not grown:
+                # No room (or no way to grow a file here): every longer
+                # sound goes in fitted to its original, as Write always did.
+                for p in longer:
+                    for disk_off, nbytes in imap.ranges(p["body_off"] + 8,
+                                                        len(p["fit"])):
+                        disk.seek(disk_off)
+                        disk.write(p["fit"][:nbytes])
+                        p["fit"] = p["fit"][nbytes:]
+                    log("  idx%04d%s: cut to the original's %.1f s"
+                        % (p["idx"], "-t%d" % (p["track"] + 1)
+                           if p["track"] else "",
+                           p["frames"] * p["div"] / float(_BASE_RATE)),
+                        "warning")
+                disk.flush()
+            if sidx_node is not None:
+                _refresh_sidx(disk, reader, imap, game_dir, sidx_path,
+                              sidx_node, log, progress, total, check,
+                              size=imap.size if grown else None)
+
     return {"audio": patched, "text": n_text, "images": n_images,
             "skipped": skipped}
+
+
+def _new_ticks(ticks, frames, nf, div):
+    """A record's length (1/7350 s ticks) for a body cut or grown from
+    *frames* to *nf* frames: the stock length moved by the difference, so
+    the record keeps whatever margin the card gave the original."""
+    return max(1, ticks + int(round((nf - frames) * div / 6.0)))
+
+
+def _grow_image_bin(output_path, parts, master, longer, log, check):
+    """PAD-2161: put the *longer* sounds into the card's ``image.bin`` at
+    their own length.  Returns False (nothing changed) when the card can't
+    take them, so the caller fits them instead.
+
+    The bodies go where the master directory began, and the directory (the
+    records, ~100 KB at the end of the file) moves down behind them: the
+    bodies still sit before the directory, which is where the game and
+    :func:`parse_master` look for them.  Nothing in the directory points into
+    itself; the pointer table at the front is the only thing that points at
+    the records, so each of its entries moves by the same amount, as does
+    header2's size word.  Each grown sound's record gets the new body's
+    offset and a length to match.  Proven on the Spike 1 rig (Ghostbusters LE
+    1.17): the coin sounds, grown by 3 s, play whole.
+
+    The new file is assembled on the PC and copied over the card's
+    (:func:`core.ext4_grow.grow_files`), which checks the partition has room
+    for the growth first.
+    """
+    import shutil
+    from ...core import ext4_grow
+
+    with open(_lp(output_path), "rb") as disk:
+        reader, game_dir, node, _sp, _sn = locate_assets(disk, parts)
+        imap = _FileMap(reader, node)
+        size = imap.size
+        md, table, h2 = (master["md_start"], master["table_off"],
+                         master["h2_off"])
+        rel = _image_rel(reader, node)
+        tail = bytearray(imap.read(disk, md, size - md))
+        if _points_into(tail, md, size):
+            log("  ! this card's sound directory points into itself, so its "
+                "longer sounds are cut to the original's length", "warning")
+            return False
+        # the pointer table: the ascending run of record offsets
+        tab = imap.read(disk, table, min(md, table + (8 << 20)) - table)
+        n = 0
+        while 8 * n + 8 <= len(tab) and \
+                md <= struct.unpack_from("<Q", tab, 8 * n)[0] < size:
+            n += 1
+        bodies = bytearray()
+        for p in longer:
+            p["new_off"] = md + len(bodies)
+            bodies += struct.pack("<IHH", p["nf"], p["ch"], p["div"]) + p["pcm"]
+            bodies += b"\0" * (-len(bodies) % 8)
+        delta = len(bodies)
+        for p in longer:
+            r = p["rec"]["off"] - md
+            j = tail.find(struct.pack("<Q", p["body_off"]), r + 12,
+                          r + _MAX_RECORD_BYTES)
+            if j < 0:
+                log("  ! idx%04d's record has no pointer to its sound, so the "
+                    "longer sounds are cut to the original's length"
+                    % p["idx"], "warning")
+                return False
+            struct.pack_into("<Q", tail, j, p["new_off"])
+            struct.pack_into("<I", tail, r + 3, _new_ticks(
+                p["rec"]["ticks"], p["frames"], p["nf"], p["div"]))
+        tmp = pad_temp.mkdtemp(prefix="pad_s1grow_")
+        try:
+            host = os.path.join(tmp, "image.bin")
+            with open(_lp(host), "wb") as out:
+                pos = 0
+                while pos < md:
+                    if check():
+                        raise Spike1Cancelled("cancelled")
+                    k = min(1 << 23, md - pos)
+                    out.write(imap.read(disk, pos, k))
+                    pos += k
+                out.write(bodies)
+                out.write(tail)
+            with open(_lp(host), "r+b") as out:
+                out.seek(table)
+                out.write(b"".join(
+                    struct.pack("<Q", struct.unpack_from("<Q", tab, 8 * i)[0]
+                                + delta) for i in range(n)))
+                out.seek(h2 + 32)
+                old = struct.unpack("<Q", imap.read(disk, h2 + 32, 8))[0]
+                out.write(struct.pack("<Q", old + delta))
+            _check_grown(host, longer)
+            disk.close()
+            mb = 1024.0 * 1024.0
+            log("Adding %d longer sound(s) to %s (%.1f MB more)"
+                % (len(longer), rel, delta / mb))
+            try:
+                ext4_grow.grow_files(output_path, reader.base, [(rel, host)],
+                                     log=log, cancel=check)
+            except ext4_grow.Ext4GrowError as e:
+                if check():
+                    raise Spike1Cancelled("cancelled")
+                log("  ! the longer sounds can't go onto this card (%s), so "
+                    "they are cut to the original's length" % e, "warning")
+                return False
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return True
+
+
+def _image_rel(reader, node):
+    """*node*'s path in its partition, without the leading slash."""
+    for path, _ino, n in reader.iter_regular_files(max_depth=3, min_size=1):
+        if n is node or (n.get("size") == node.get("size")
+                         and path.endswith("/image.bin")):
+            return path.lstrip("/")
+    raise Spike1Error("image.bin is not on the card's partition")
+
+
+def _points_into(tail, lo, hi):
+    """Does any u64, at any byte offset of *tail*, fall in ``[lo, hi)``?"""
+    import numpy as np
+    if len(tail) < 8:
+        return False
+    a = np.frombuffer(bytes(tail), np.uint8)
+    for k in range(8):
+        n = (len(a) - k) // 8
+        v = a[k:k + 8 * n].view("<u8")
+        if ((v >= lo) & (v < hi)).any():
+            return True
+    return False
+
+
+def _check_grown(host, longer):
+    """Re-read the assembled file: every grown sound's record points at its
+    new body, at its new length, or the build stops before the card is
+    touched."""
+    import mmap
+    with open(_lp(host), "rb") as f, \
+            mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+        recs = {r["idx"]: r for r in parse_master(m)["records"]}
+    for p in longer:
+        r = recs.get(p["idx"])
+        t = r and r["tracks"][p["track"]]
+        if not t or t[0] != p["new_off"] or t[1] != p["nf"]:
+            raise Spike1Error("idx%04d did not land in the rebuilt image.bin"
+                              % p["idx"])
 
 
 def _picture_writes(disk, reader, game_dir, imap, pictures, writes, log,
@@ -1279,8 +1513,9 @@ def _revert_pictures(disk, reader, game_dir, imap, assets_dir, rels, log):
 
 
 def _refresh_sidx(disk, reader, imap, game_dir, sidx_path, sidx_node, log,
-                  progress, total, check=None):
-    """Recompute the patched image.bin's digests in the card's .sidx."""
+                  progress, total, check=None, size=None):
+    """Recompute the patched image.bin's digests in the card's .sidx (and its
+    size, when *size* is given: the file grew)."""
     import hashlib
     import hmac as hmac_mod
 
@@ -1310,7 +1545,7 @@ def _refresh_sidx(disk, reader, imap, game_dir, sidx_path, sidx_node, log,
             progress(total + total // 2 + pos * total // (2 * imap.size),
                      total * 2, "Refreshing card validation")
     field_writes = sidx_mod.record_field_writes(
-        recs[key], h.digest(), md5.digest(), fmt)
+        recs[key], h.digest(), md5.digest(), fmt, size=size)
     smap = _FileMap(reader, sidx_node)
     for rel_off, payload in field_writes:
         for disk_off, n in smap.ranges(rel_off, len(payload)):

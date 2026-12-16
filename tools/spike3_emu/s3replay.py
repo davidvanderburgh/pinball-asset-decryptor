@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """s3replay.py - hand a Spike 3 rig the switches of a game played on the machine, at the times they happened (PAD-1804).
 
-    s3replay.py <recording folder | trace> --slot N [--go FILE] [--hands FILE] [--ctl FILE] [--state FILE] [--dry]
+    s3replay.py <recording folder | trace> --slot N [--go FILE] [--hands FILE] [--speed K] [--ctl FILE] [--state FILE]
+                [--dry]
 
 The record is one game of a machine's input trace (the mode runtime's /dump/pad_input_trace, machine_replay.py cuts
 it out of a Grab logs zip): `[sw] <ms> ms +<id>h` lines, the switches closed as the game started (`[swstate]`) and,
@@ -17,14 +18,19 @@ screen): s3replay.sh lets the game boot, settle in attract and only then says go
 resting in the trough are in that state, so the bridge's ball model stays off (PAD_S3_BALLS=0): every edge the
 balls made on the machine is in the record.
 
-THE CLOCK. Spike 3 has no game-speed control and no switch block whose clock the game shares (Spike 2's padsw), so
-the changes go in on the wall clock: the first one MACHINE_LEAD_MS after go, each later one as long after it as on
-the machine. Paused time (a `pause` in the control file: SIGSTOP of the slot's game, as the window's Pause does) is
-taken off, so a paused replay goes on where it was.
+THE CLOCK. The first change goes in MACHINE_LEAD_MS of the game's time after go, each later one as long after it as
+on the machine - on the GAME's clock. PAD-2151: s3speed.so runs the game's clock K times the wall's (s3speed.py, the
+slot's control block), so the feeder's clock is swreplay.py's RigClock: each look adds the real time since the last,
+times the speed in effect, and nothing while the replay is paused. A `pause` HOLDS the game's clock (the block's
+speed 0: the game runs on, its clock and timers stand still) and `resume` lets it go at the speed it had, so the game
+does not see the pause at all. Never SIGSTOP: the kernel runs the game's watchdog timer on through a stop, and the
+game ends itself (exit 5, DISPATCH TIMEOUT) the moment it is let go after more than a few seconds. A run without the
+block (a rig built before s3speed.so) has one speed and the old freeze: `speed` and `jump` are refused there.
 
---ctl FILE / --state FILE (default s3replay.ctl / s3replay.state in the slot) work as swreplay.py's: `pause`,
-`resume` and `stop` are taken; `speed` and `jump` are refused (one speed on Spike 3). The state JSON has the same
-keys (at, first, last, speed, paused, fed, missed, total, jump, done).
+--ctl FILE / --state FILE (default s3replay.ctl / s3replay.state in the slot) work as swreplay.py's: `speed K`
+(0.25 to 8), `pause`, `resume`, `jump MS` (on to the record's MS at JUMP_SPEED, then back to the speed it had; a
+jump back is refused - the game cannot be unplayed) and `stop`. The state JSON has the same keys (at, first, last,
+speed, paused, fed, missed, total, jump, done).
 """
 import json
 import os
@@ -44,6 +50,9 @@ SWSTATE = re.compile(r"\[swstate\] (\d+) ms closed ?([\d,]*)")
 #: how far after go the first change goes in, and how much of the lead before the game's start is fed (the Start
 #: press and what came with it: the rest is in the held state) - swreplay.py's machine values
 MACHINE_LEAD_MS = 1000
+#: a jump's speed, and the speeds a control file may ask for (swreplay.py's)
+JUMP_SPEED = 4.0
+SPEEDS = (0.25, 8.0)
 MACHINE_KEEP_LEAD_MS = 2000
 HOLD_EVERY_S = 0.5
 
@@ -142,6 +151,26 @@ class Inputs:
             return False
 
 
+class GameClock:
+    """The game's ms since go, as the feeder reckons it: each look adds the real time since the last, times the
+    speed in effect (the block's; 1 without one), and nothing while held (swreplay.py's RigClock, PAD-2151)."""
+
+    def __init__(self, speed=lambda: 1.0, clock=time.monotonic):
+        self.speed, self.clock = speed, clock
+        self.game, self.real, self.held = 0.0, clock(), False
+
+    def now(self):
+        r = self.clock()
+        if not self.held and r > self.real:
+            self.game += (r - self.real) * 1000.0 * self.speed()
+        self.real = r
+        return self.game
+
+    def hold(self, held):
+        self.now()
+        self.held = held
+
+
 def game_pids(slot):
     try:
         import s3keys
@@ -180,6 +209,9 @@ def main(argv):
     import swreplay                                          # the control file and the state file, as Spike 2's
     ctl = swreplay.Control(opt("--ctl", str, os.path.join(sd, "s3replay.ctl")),
                            opt("--state", str, os.path.join(sd, "s3replay.state")))
+    import s3speed
+    blk = s3speed.Block(slot)
+    speed0 = opt("--speed", float)
     go = opt("--go", str)
     hands = opt("--hands", str)       # while this file is there someone else is pressing switches: hold nothing
     io = Inputs(slot)
@@ -206,19 +238,51 @@ def main(argv):
         hold()                                               # the bridge may have made nodesw again at its start
 
     first, last = edges[0][0], edges[-1][0]
-    t0 = time.monotonic() * 1000.0 + MACHINE_LEAD_MS - first   # the record's ms + t0 = monotonic ms
-    print("replay: the record's %d ms is %d ms from now" % (first, MACHINE_LEAD_MS), flush=True)
+    speedy = blk.ok()                                        # PAD-2151: this run's game has s3speed.so
+    if not speedy:
+        print("replay: this rig has no game-speed control (no s3speed.so): one speed, no jump", flush=True)
+    else:
+        # always asked, 1x too: it puts every wait the game makes from here on the warp's clock, so a pause can hold it
+        print("replay: speed %gx" % blk.request(min(SPEEDS[1], max(SPEEDS[0], speed0 or 1.0))), flush=True)
+    clock = GameClock(blk.speed if speedy else (lambda: 1.0))
+    t0 = first - MACHINE_LEAD_MS                             # the record's ms at go; the record's ms = t0 + clock
+    print("replay: the record's %d ms is %d ms of the game's time from now" % (first, MACHINE_LEAD_MS), flush=True)
     paused_at, frozen, fed, skipped, late = None, [], 0, 0, 0
+    jump, back = None, None
+    resume_k = 1.0                                           # the speed a held game goes on at
     last_alive = time.monotonic()
 
     def now_rec():
-        return int((paused_at if paused_at is not None else time.monotonic() * 1000.0) - t0)
+        return int(t0 + clock.now())
 
     def info(done=False):
-        return dict(at=now_rec(), first=first, last=last, speed=1.0, paused=paused_at is not None, fed=fed,
-                    missed=0, total=len(edges), jump=None, done=done)
+        # paused, the game's clock is held (0x): the speed shown is the one it goes on at
+        speed = (resume_k if paused_at is not None else blk.speed()) if speedy else 1.0
+        return dict(at=now_rec(), first=first, last=last, speed=speed,
+                    paused=paused_at is not None, fed=fed, missed=0, total=len(edges), jump=jump, done=done)
+
+    def freeze():
+        nonlocal paused_at, resume_k
+        if speedy:
+            resume_k = blk.asked()
+            blk.hold()
+        else:
+            frozen[:] = game_pids(slot)
+        for pid in frozen:
+            try:
+                os.kill(pid, signal.SIGSTOP)
+            except OSError:
+                pass
+        clock.hold(True)
+        paused_at = time.monotonic()
 
     def thaw():
+        nonlocal paused_at
+        if paused_at is not None and speedy:
+            blk.request(resume_k)
+        if paused_at is not None:
+            clock.hold(False)
+        paused_at = None
         for pid in frozen:
             try:
                 os.kill(pid, signal.SIGCONT)
@@ -231,28 +295,45 @@ def main(argv):
             while True:
                 for what, arg in ctl.commands():
                     if what == "pause" and paused_at is None:
-                        frozen[:] = game_pids(slot)
-                        for pid in frozen:
-                            try:
-                                os.kill(pid, signal.SIGSTOP)
-                            except OSError:
-                                pass
-                        paused_at = time.monotonic() * 1000.0
+                        freeze()
                         print("replay: paused at %d ms" % now_rec(), flush=True)
                     elif what == "resume" and paused_at is not None:
                         thaw()
-                        t0 += time.monotonic() * 1000.0 - paused_at
-                        paused_at = None
                         print("replay: resumed at %d ms" % now_rec(), flush=True)
                     elif what == "stop":
                         thaw()
+                        if jump is not None:
+                            blk.request(back or 1.0)
                         print("replay: stopped at %d ms, %d of %d changes in" % (now_rec(), fed, len(edges)),
                               flush=True)
                         ctl.write(dict(info(True), stopped=True), True)
                         return 0
-                    elif what in ("speed", "jump"):
-                        print("replay: a Spike 3 replay runs at the game's own speed only (%s refused)" % what,
+                    elif what in ("speed", "jump") and not speedy:
+                        print("replay: this rig runs the game at its own speed only (%s refused)" % what,
                               flush=True)
+                    elif what == "speed":
+                        if jump is not None:
+                            back = arg                       # taken up when the jump lands
+                        elif paused_at is not None:
+                            resume_k = arg                   # taken up on resume
+                        else:
+                            blk.request(arg)
+                        print("replay: speed %gx" % arg, flush=True)
+                    elif what == "jump":
+                        if arg <= now_rec():
+                            print("replay: %d ms is behind; a replay only jumps on" % arg, flush=True)
+                        else:
+                            if jump is None:
+                                back = resume_k if paused_at is not None else blk.asked()
+                            jump = arg
+                            resume_k = JUMP_SPEED
+                            blk.request(JUMP_SPEED)
+                            thaw()
+                            print("replay: on to %d ms at %gx" % (arg, JUMP_SPEED), flush=True)
+                if jump is not None and now_rec() >= jump:
+                    blk.request(back or 1.0)
+                    print("replay: at %d ms; back to %gx" % (jump, back or 1.0), flush=True)
+                    jump = None
                 if paused_at is None and time.monotonic() - last_alive > 2.0:
                     last_alive = time.monotonic()
                     if not game_pids(slot):
@@ -260,11 +341,12 @@ def main(argv):
                         ctl.write(info(True), True)
                         return 1
                 ctl.write(info())
-                if paused_at is None and time.monotonic() * 1000.0 >= t + t0:
+                now = now_rec()
+                if paused_at is None and now >= t:
                     break
                 time.sleep(0.1 if paused_at is not None else
-                           min(0.1, max(0.001, (t + t0 - time.monotonic() * 1000.0) / 1000.0)))
-            lag = int(time.monotonic() * 1000.0 - (t + t0))
+                           min(0.1, max(0.001, (t - now) / 1000.0 / max(0.25, info()["speed"]))))
+            lag = now_rec() - t
             late = max(late, lag)
             if sw not in swmap:
                 skipped += 1
@@ -275,6 +357,9 @@ def main(argv):
             print("replay: %d ms %s%d (%d.%d, %+d ms)" % (t, "+" if on else "-", sw, board, bit, lag), flush=True)
     finally:
         thaw()
+    if jump is not None:
+        blk.request(back or 1.0)
+        jump = None
     ctl.write(info(True), True)
     print("replay: done, %d changes, latest %d ms after its time, %d with no board.bit" % (fed, late, skipped),
           flush=True)

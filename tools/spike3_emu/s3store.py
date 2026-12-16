@@ -769,6 +769,8 @@ def cmd_build(a):
                     walk, nb = reader_walk(op.fs)
                 opened.append((idx, role, count, luks, op, used, walk, nb))
             meter = Meter(sum(o[7] for o in opened))
+            # PAD-2186: in a Mac's container the store shares the engine's disk with nothing to evict for it
+            box_make_room(store, cid, meter.total)
             objs = Objects(store, meter)
             print(meter.line(), flush=True)
             for idx, role, count, luks, op, used, walk, _nb in opened:
@@ -820,6 +822,7 @@ def cmd_build(a):
     # PAD-2088: only once the lock is let go - evicting a Spike 3 card runs `s3store.py remove`, which takes the
     # same lock, so fitting while holding it stalled every such build for fit_store's whole 30 min timeout
     fit_store(store, cid)
+    box_make_room(store, cid, 0)
     return 0
 
 
@@ -837,6 +840,48 @@ def fit_store(store, keep):
         subprocess.run(["bash", cm, "--cache-fit", "--keep", "s3:" + keep], timeout=1800)
     except Exception as e:                      # noqa: BLE001 - never fail a finished build over this
         print("[s3store] could not fit the card store to its cap: %s" % e)
+
+
+#: room kept free on the container engine's disk beyond what a decrypt writes (PAD-2186): the slots' overlays, the
+#: emulator image's own layers and a save state or two live on the same disk
+BOX_SPARE_BYTES = 8 * 10**9
+
+
+def _free_bytes(path):
+    sv = os.statvfs(path)
+    return sv.f_bavail * sv.f_frsize
+
+
+def box_make_room(store, keep, need):
+    """PAD-2186: on a Mac the store lives on the container engine's own disk (Colima's or Docker Desktop's VM),
+    which cardmount.sh does not manage. Before a decrypt writes *need* bytes, and after it, the least recently
+    run cards come out until *need* plus BOX_SPARE_BYTES is free; never *keep* and never a card a game has
+    mounted. Run with the build lock held. Says so plainly when even that is not enough."""
+    if os.environ.get("PAD_S3_BOX") != "1":
+        return
+    want = need + BOX_SPARE_BYTES
+    if _free_bytes(store) >= want:
+        return
+    cd = os.path.join(store, "cards")
+    busy = trees_in_use(store)
+    olds = []
+    for cid in os.listdir(cd) if os.path.isdir(cd) else ():
+        tree = os.path.join(cd, cid)
+        if cid in (keep, keep + ".partial") or cid in busy or not os.path.isdir(tree):
+            continue
+        olds.append((0 if cid.endswith(".partial") else last_used(tree), cid, tree))
+    for _last, cid, tree in sorted(olds):
+        shutil.rmtree(tree, ignore_errors=True)
+        _gc_objects(store)
+        print("[s3store] made room on the emulator's disk: removed %s (decrypted again if it is run again)"
+              % cid, flush=True)
+        if _free_bytes(store) >= want:
+            return
+    if need:
+        raise SystemExit(
+            "s3store: the emulator's disk is too full to decrypt this card: %.1f GB free, %.1f GB needed. "
+            "Free some space in Docker, or give its machine a bigger disk." % (
+                _free_bytes(store) / 1e9, want / 1e9))
 
 
 def cmd_path(a):
@@ -900,8 +945,15 @@ def cmd_status(a):
 
 
 def cmd_gc(a):
+    removed, freed = _gc_objects(a.store)
+    print("[s3store] gc: %d objects, %.2f GB freed" % (removed, freed / 1e9))
+    return 0
+
+
+def _gc_objects(store):
+    """Unlink the objects no tree links any more: (count, bytes freed)."""
     removed = freed = 0
-    od = os.path.join(a.store, "objects")
+    od = os.path.join(store, "objects")
     for root, dirs, files in os.walk(od):
         for fn in files:
             p = os.path.join(root, fn)
@@ -910,8 +962,7 @@ def cmd_gc(a):
                 freed += st.st_blocks * 512
                 os.unlink(p)
                 removed += 1
-    print("[s3store] gc: %d objects, %.2f GB freed" % (removed, freed / 1e9))
-    return 0
+    return removed, freed
 
 
 def cmd_remove(a):

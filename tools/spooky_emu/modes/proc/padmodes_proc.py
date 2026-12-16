@@ -137,6 +137,36 @@ def PinPROC(machine_type, *a, **k):
     return _TraceProc(proc)
 
 
+def attach():
+    """PAD-2155: the way in for a game whose config.yaml is not in its update (American Pinball: the
+    machine's is /game/local_config/config.yaml): the loader at the top of the game's launcher calls
+    this once procgame.game is imported, before the game is built. GameController.create_pinproc,
+    which every game's __init__ calls, then hands the game to us as PinPROC() does, whatever board
+    class the config names (the machine's P3-ROC, or the emulator's FakePinPROC)."""
+    import procgame.game
+    gc = procgame.game.GameController
+    if getattr(gc, "_pad_modes_attached", False):
+        return
+    orig = gc.create_pinproc
+
+    def create_pinproc(self, *a, **k):
+        proc = orig(self, *a, **k)
+        if _state["game"] is None:
+            try:
+                _state["game"] = self
+                log("loaded: PadModes runtime %s from %s into %s (%s)"
+                    % (VERSION, __file__, type(self).__name__, sys.argv[0]))
+                _hook_run_loop(self)
+                _health()
+                _state["proc"] = proc
+                return _TraceProc(proc)
+            except Exception:
+                log("hook failed, the game runs stock: %s" % traceback.format_exc())
+        return proc
+    gc.create_pinproc = create_pinproc
+    gc._pad_modes_attached = True
+
+
 class _TraceProc(object):
     """The board object procgame gets: the machine's own, with each switch change it reports noted for
     the input trace (PAD-1806) before the game hears it."""
@@ -173,6 +203,8 @@ def _health():
     p = os.path.join(_HERE, "padvm_proc.py")
     if not os.path.isfile(p):
         return
+    if os.environ.get("PADVM_DIR") and os.path.abspath(os.environ["PADVM_DIR"]) != _HERE:
+        return              # PAD-2155: a video mode's runtime (pad/vm) is in the game too and counts already
     try:
         os.environ["PADVM_DIR"] = _HERE
         with open(p) as f:
@@ -201,6 +233,10 @@ def join(game, mode_dir=None):
         return _state["runtime"]
     _state["made"] = True
     modes, title = load_modes(game, mode_dir or MODE_DIR)
+    try:
+        install_stock(game, load_stock(mode_dir or MODE_DIR))     # PAD-2155: the game's own modes, changed
+    except Exception:
+        log("the .stock files failed, the game's own modes run as they are: %s" % traceback.format_exc())
     load_levels(title, mode_dir or MODE_DIR)             # PAD-2130
     port = os.environ.get("PADMODES_PORT", "")
     tr = make_trace(title, mode_dir or MODE_DIR)
@@ -221,6 +257,122 @@ def join(game, mode_dir=None):
             log("settings page: FAIL - %s" % traceback.format_exc())
     return rt
 
+
+# ============================================================================ the game's own modes: .stock
+# PAD-2155: JJP's .stock files (PAD-1351) on a P-ROC game.  ``mode`` is one of the game's mode classes (the port
+# report's game_modes).  ``points`` / ``points_x``: every award that mode makes through game.score becomes that
+# many points / times that (the caller is found by the ``self`` of the frames that call game.score).
+# ``shots_off``: switches that mode no longer hears (procgame's Mode.handle_event answers "not handled" for it, so
+# the game's other modes still get them).  ``seconds`` and ``shots_add`` are JJP's only (the check refuses them).
+MAX_STOCK = 32
+_stock_state = {"on": False}
+
+
+def load_stock(d):
+    """[{file, mode, points, points_x, shots_off}] from the folder's ``*.stock``; [] when off."""
+    if not os.path.isdir(d) or os.path.exists(os.path.join(d, "off")):
+        return []
+    out = []
+    for fn in sorted(f for f in os.listdir(d) if f.endswith(".stock"))[:MAX_STOCK]:
+        c = parse(_read(os.path.join(d, fn)))
+        name = (c.get("mode") or "").strip()
+        if not name:
+            log("%s: no mode = line, left out" % fn)
+            continue
+        try:
+            x = float((c.get("points_x") or "1").strip())
+        except ValueError:
+            x = 1.0
+        out.append({"file": fn, "mode": name, "points": to_int(c.get("points"), 0), "points_x": x,
+                    "shots_off": set((c.get("shots_off") or "").replace(",", " ").split())})
+        log("STOCK %s: %s%s%s%s" % (fn, name, ", points %d" % out[-1]["points"] if out[-1]["points"] else "",
+                                    ", points x%g" % x if x != 1 else "",
+                                    ", shots off %s" % " ".join(sorted(out[-1]["shots_off"]))
+                                    if out[-1]["shots_off"] else ""))
+    return out
+
+
+def _mode_base():
+    pg = sys.modules.get("procgame.game")
+    return getattr(pg, "Mode", None)
+
+
+def _award_mode(frame, base, depth=10):
+    """The procgame Mode whose code made this game.score call (the first frame whose self is a Mode)."""
+    f = frame
+    for _ in range(depth):
+        if f is None:
+            return None
+        me = f.f_locals.get("self")
+        if me is not None and base is not None and isinstance(me, base):
+            return me
+        f = f.f_back
+    return None
+
+
+def _event_switch(game, event):
+    try:
+        v = event.get("value") if isinstance(event, dict) else getattr(event, "value", None)
+        if v is None:
+            return None
+        try:
+            return game.switches[v].name
+        except Exception:
+            return _by_number(game, str(v))
+    except Exception:
+        return None
+
+
+def install_stock(game, stock, base=None, score_on=None, entry=None):
+    """The .stock files on the running game: a listed mode's points changed in the score call its code makes, and its
+    shots_off switches kept from its handle_event.  *base*: the game's Mode class (procgame's unless given; Dutch
+    Pinball's dp.mode.Mode).  *score_on*: (object, name) of the score call (game.score unless given; a class, such as
+    dp.main.Main, has the call wrapped for every instance).  *entry*: (points_of, with_points) when that call carries
+    an entry and not a number (dp's ScoringEntry): the points read from it, and a new entry with the new points."""
+    if not stock or _stock_state["on"]:
+        return
+    _stock_state["on"] = True
+    base = base if base is not None else _mode_base()
+    by_cls = dict((s["mode"], s) for s in stock)
+    if any(s["points"] or s["points_x"] != 1 for s in stock):
+        target, attr = score_on or (game, "score")
+        orig_score = getattr(target, attr)
+        at = 1 if isinstance(target, type) else 0       # a class's call: self comes first
+        points_of, with_points = entry or (lambda v: v, lambda v, n: n)
+
+        def score(*a, **k):
+            try:
+                me = _award_mode(sys._getframe(1), base)
+                s = by_cls.get(type(me).__name__) if me is not None else None
+                if s is not None and len(a) > at:
+                    points = points_of(a[at])
+                    if not isinstance(points, bool) and isinstance(points, (int, float)) and points:
+                        new = s["points"] if s["points"] else int(round(points * s["points_x"]))
+                        if new != points:
+                            log("STOCK %s: award %d (the game's %d)" % (s["mode"], new, points))
+                            a = a[:at] + (with_points(a[at], new),) + a[at + 1:]
+            except Exception:
+                pass
+            return orig_score(*a, **k)
+
+        setattr(target, attr, score)
+    off = dict((s["mode"], s["shots_off"]) for s in stock if s["shots_off"])
+    if off and base is not None:
+        orig_event = base.handle_event
+
+        def handle_event(self, event, *a, **k):
+            names = off.get(type(self).__name__)
+            if names:
+                sw = _event_switch(game, event)
+                if sw in names:
+                    log("STOCK %s: %s goes by it" % (type(self).__name__, sw))
+                    return False
+            return orig_event(self, event, *a, **k)
+
+        base.handle_event = handle_event
+    elif off:
+        log("STOCK: no procgame Mode class to hold shots_off back")
+    log("%d .stock file(s): %s" % (len(stock), ", ".join(s["mode"] for s in stock)))
 
 # ============================================================================ handicap and difficulty (PAD-2130)
 # tools/jjp_emu/mkjjpmodes.py level_scale is the reference; every runtime works it out the same way.
@@ -1638,6 +1790,11 @@ def _runtime_class(base):
                 if entry is None:
                     log("%s: %s %s: no such sound in this game" % (m["name"], key, name))
                     return
+                if not hasattr(snd, "play_voice"):     # PAD-2155: American Pinball's older procgame:
+                    snd.play(name)                     # play() routes a voice to its own channel itself
+                    log("%s: %s %s played (game.sound.play, %s)" % (m["name"], key, name,
+                                                                 "a voice" if _is_voice(snd, entry) else "an effect"))
+                    return
                 if entry.get("is_voice"):
                     busy = _voice_busy()
                     snd.play_voice(name)
@@ -1718,8 +1875,8 @@ def _runtime_class(base):
             if not (m.get("picture") or m.get("video")) or unity_client(self.game) is not None:
                 return
             out = []
-            sw = int(getattr(self.game, "display_width", 1280) or 1280)
-            sh = int(getattr(self.game, "display_height", 720) or 720)
+            sw = _display_size(self.game)[0]
+            sh = _display_size(self.game)[1]
             try:
                 from procgame import dmd
             except Exception:
@@ -1823,8 +1980,7 @@ def _runtime_class(base):
             if not media:
                 return panel
             from procgame import dmd
-            return dmd.GroupedLayer(int(getattr(self.game, "display_width", 1280) or 1280),
-                                    int(getattr(self.game, "display_height", 720) or 720),
+            return dmd.GroupedLayer(_display_size(self.game)[0], _display_size(self.game)[1],
                                     media + ([panel] if panel is not None else []), opaque=False)
 
         # ------------------------------------------------------------ the port report
@@ -2375,9 +2531,19 @@ def commas(n):
     return "{:,}".format(int(n))
 
 
+def _hd(f):
+    """An HD (TrueType) font of the game's: the panel sizes its rows with it. American Pinball's older procgame keeps
+    bitmap DMD fonts beside them (Houdini's "default" is one), which have no name to size by."""
+    return f is not None and hasattr(f, "name") and hasattr(f, "draw")
+
+
 def _font(game, name):
     fonts = getattr(game, "fonts", {}) or {}
-    return fonts.get(name) or fonts.get("default") or (list(fonts.values())[0] if fonts else None)
+    for k in (name, "default"):
+        if _hd(fonts.get(k)):
+            return fonts[k]
+    hd = [k for k in sorted(fonts) if _hd(fonts[k])]
+    return fonts[hd[0]] if hd else None
 
 
 def _fit(font, text, width, size):
@@ -2408,7 +2574,7 @@ def panel_layer(game, m, secs, scr=None):
     (PAD-2039) go under them, and its panel may be hidden to leave only those lines."""
     from procgame import dmd
     cfg = m["cfg"]
-    W, H = int(game.display_width), int(game.display_height)
+    W, H = _display_size(game)
     on = scr is None or scr[0]
     extra = [r for r in blocks_rows(m, secs, scr) if r[0].startswith("line")]
     if not on and not extra:
@@ -2456,6 +2622,19 @@ def _asset_list(game):
         return {}
 
 
+def _is_voice(snd, entry):
+    """A sound of the game's is a voice line: Spooky's procgame keeps a dict per key (is_voice); American Pinball's
+    older one a list of Sound objects, each with its sound_type (PAD-2155)."""
+    if isinstance(entry, dict):
+        return bool(entry.get("is_voice"))
+    mod = sys.modules.get(type(snd).__module__) if snd is not None else None
+    tv = getattr(mod, "TYPE_VOICE", None)
+    try:
+        return tv is not None and any(getattr(x, "sound_type", None) == tv for x in entry)
+    except TypeError:
+        return False
+
+
 def _machine_switches(game):
     """{name: label} from the machine yaml the game loaded (PRSwitches)."""
     cfg = getattr(game, "config", None) or {}
@@ -2471,6 +2650,20 @@ def _machine_switches(game):
 def _switch_order(sw):
     n = getattr(sw, "number", None)
     return (0, n, sw.name) if isinstance(n, int) else (1, 0, sw.name)
+
+
+def _display_size(game):
+    """(width, height) of the game's screen: SkeletonGame's display_width/height, else (American Pinball's older
+    procgame) config.yaml's dmd_dots_w/h, else 1280x720."""
+    w, h = getattr(game, "display_width", 0), getattr(game, "display_height", 0)
+    if not (w and h):
+        try:
+            from procgame import config
+            w = w or config.value_for_key_path("dmd_dots_w", 0)
+            h = h or config.value_for_key_path("dmd_dots_h", 0)
+        except Exception:
+            pass
+    return int(w or 1280), int(h or 720)
 
 
 def port_report(game):
@@ -2491,9 +2684,9 @@ def port_report(game):
                 paths.setdefault(e["key"], "%s/%s" % (kind.lower(), e["file"]))
     snd = getattr(game, "sound", None)
     sounds = getattr(snd, "sounds", {}) or {}
-    voice = sorted(k for k, v in sounds.items() if v.get("is_voice"))
-    effects = sorted(k for k, v in sounds.items() if not v.get("is_voice"))
-    fonts = sorted((getattr(game, "fonts", {}) or {}).keys())
+    voice = sorted(k for k, v in sounds.items() if _is_voice(snd, v))
+    effects = sorted(k for k, v in sounds.items() if not _is_voice(snd, v))
+    fonts = sorted(k for k, f in (getattr(game, "fonts", {}) or {}).items() if _hd(f))
     font_files = {}
     hd = (assets.get("Fonts") or {}).get("HDFonts") or ()
     for e in hd:
@@ -2509,13 +2702,14 @@ def port_report(game):
     return {
         "engine": "proc", "runtime": VERSION, "game_class": type(game).__name__,
         "display": ([UNITY_W, UNITY_H] if unity_client(game) is not None else
-                    [int(getattr(game, "display_width", 0)), int(getattr(game, "display_height", 0))]),
+                    list(_display_size(game))),
         "screen": "unity_player" if unity_client(game) is not None else "skeletongame",
         "switches": sw, "switch_ids": dict((s.name, getattr(s, "number", "")) for s in sws),
         "switch_labels": dict((s.name, labels.get(s.name, s.name)) for s in sws),
         "lamps": lamps, "sounds": voice + effects, "voice_lines": len(voice), "sound_paths": paths,
         "music": sorted(getattr(snd, "music", {}).keys()) if hasattr(snd, "music") else [],
         "game_modes": modes, "game_mode_types": types, "fonts": fonts, "font_files": font_files,
+        "coils": sorted(c.name for c in _items(getattr(game, "coils", None) or [])),
     }
 
 

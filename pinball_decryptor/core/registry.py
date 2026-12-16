@@ -158,6 +158,12 @@ class Capabilities:
     # the game's own programs by the video modes' preload (tools/padvm/pbmodes.h), built
     # into a small update of PAD's.  Its own flag, as jjp_modes.  See webui/modes_pb.py.
     pb_modes: bool = False
+    # PAD-2155: the Modes tab on an American Pinball / Dutch Pinball game - the same mode
+    # files, run inside the game's own procgame by Spooky's P-ROC runtime
+    # (tools/spooky_emu/modes/proc), built into the game's own update.  Each its own flag,
+    # as jjp_modes.  See webui/modes_proc.py and tools/proc_modes.
+    ap_modes: bool = False
+    dp_modes: bool = False
     # PAD-2156: the Modes tab on a Barrels of Fun game - the same mode files, run inside the
     # game by Looney Tunes' Godot runtime (tools/spooky_emu/modes/godot/pad_modes.gd, ports in
     # tools/bof_emu/modes).  Its own flag, as jjp_modes.  See webui/modes_bof.py.

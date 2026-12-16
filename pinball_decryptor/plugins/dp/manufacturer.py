@@ -46,6 +46,8 @@ class DutchPinballManufacturer(Manufacturer):
         # own USB update, carries several builds and a boot menu
         # (tools/dp_emu/mkdpmulti.py)
         multiboot=True,
+        # PAD-2155: custom modes inside the game's procgame (tools/proc_modes)
+        dp_modes=True,
     )
     # Direct-SSD: read/write the game's physical SSD without an .img/.zip.
     direct_ssd_extract_phases = ("Copy from SSD", "Checksums")

@@ -41,6 +41,8 @@ class AmericanPinballManufacturer(Manufacturer):
         # Emulate tab: any title from its .pkg on the game's own
         # FakePinPROC (tools/ap_emu).
         emulate_ap=True,
+        # PAD-2155: custom modes inside the game's procgame (tools/proc_modes)
+        ap_modes=True,
     )
     input_spec = InputSpec(
         label="American Pinball game files",

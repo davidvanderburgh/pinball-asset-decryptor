@@ -448,7 +448,7 @@ function VideoModeRow({ s }) {
   </div>`;
 }
 
-// PAD-2156: custom modes the update carries (Barrels of Fun): they play in the game
+// PAD-2156 / PAD-2155: custom modes the update carries (Barrels of Fun, The Big Lebowski): they play in the game
 function CustomModesRow({ s }) {
   const cm = s.custom_modes || "";
   const short = cm.split(String.fromCharCode(92)).join("/").split("/").filter(Boolean).slice(-2).join("/");

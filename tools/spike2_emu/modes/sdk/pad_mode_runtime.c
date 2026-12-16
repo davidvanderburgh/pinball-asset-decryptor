@@ -39313,11 +39313,10 @@ static void scnv_arm(void)
  * a change in the menu is heard from the next sound, as a MUSIC MODE change is */
 static unsigned scnv_music_now(void)
 {
-    unsigned v;
+    /* the theme this start shows, as its pictures and video look (emulator, 2026-12-16: following IMAGE SET's live
+     * value, a row turned mid-game played the new theme's music over the old theme's pictures until a power up) */
     if (!scnv_on) return 0;
-    v = scnv_value();
-    if (v < 1 || v > scnv_sets) v = scnv_boot;
-    return v <= SCNV_SETS ? scnv_music[v] : 0;
+    return scnv_boot >= 1 && scnv_boot <= SCNV_SETS ? scnv_music[scnv_boot] : 0;
 }
 
 /* PAD-1071: the Emulate tab's Sound and video log. /dump/soundlog.on at the start logs every request the

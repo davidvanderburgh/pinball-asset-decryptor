@@ -120,6 +120,10 @@ def test_the_runtime_knows_the_lines_and_puts_the_theme_before_music_mode():
     music = src[re.search(r"static unsigned sndm_music\(void\)\r?\n\{", src).start():]
     music = music[:re.search(r"\r?\n}\r?\n", music).start()]
     assert music.index("scnv_music_now()") < music.index("sndm_live")
+    # the music is the theme the start shows, as its pictures - not IMAGE SET's live value (emulator, 2026-12-16)
+    now = src[re.search(r"static unsigned scnv_music_now\(void\)\r?\n\{", src).start():]
+    now = now[:re.search(r"\r?\n}\r?\n", now).start()]
+    assert "scnv_boot" in now and "scnv_value" not in now
     # a theme of no scene file still arms
     assert "a theme of only a video look and / or music has no scene file" in src
 

@@ -1,6 +1,7 @@
 """PAD-2155 proof shot: the Modes tab on an American Pinball or Dutch Pinball game.
 
     python scripts/shot_pad2155.py <out-dir> <name> <ap|dp> <game file>
+    (PAD2155_TAB=multiboot: the Multi-boot tab instead; PAD2155_REPO=<tree>: run that tree, for a before shot)
 
 writes <out-dir>/<name>.png: the app on American Pinball (ap) or Dutch Pinball (dp)
 with the game file as the game to open and the Modes tab asked for.  Before
@@ -16,7 +17,8 @@ import sys
 import tempfile
 import time
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.environ.get("PAD2155_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TAB = os.environ.get("PAD2155_TAB", "modes")      # multiboot: the Multi-boot tab (its Custom modes row)
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 import webui_shot  # noqa: E402
 
@@ -38,8 +40,8 @@ def shoot(out_dir, name, mfr, upd, wait):
         webui_shot.api(url, "ui.pick_manufacturer", mfr)
         webui_shot.api(url, "ui.set", "extract", "input", upd)
         try:
-            webui_shot.api(url, "ui.select_tab", "modes")
-            print("modes tab selected", flush=True)
+            webui_shot.api(url, "ui.select_tab", TAB)
+            print(TAB, "tab selected", flush=True)
         except Exception as e:                      # the before code has no such tab
             print("no modes tab:", e, flush=True)
         time.sleep(4)
@@ -54,7 +56,7 @@ def shoot(out_dir, name, mfr, upd, wait):
             page.wait_for_function("window.__padReady === true", timeout=60000)
             time.sleep(wait)
             out = os.path.join(out_dir, "%s.png" % name)
-            page.screenshot(path=out)
+            page.screenshot(path=out, full_page=TAB != "modes")
             print("shot", out, flush=True)
             browser.close()
     finally:

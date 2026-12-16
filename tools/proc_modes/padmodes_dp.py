@@ -134,6 +134,17 @@ class DpGame(object):
         return self.main.current_player()
 
     @property
+    def ball(self):
+        """The ball in play, 0 in attract (the settings page opens only then)."""
+        b = getattr(self.main, "ball", None)
+        if b is None:
+            p = self.main.current_player()
+            b = getattr(p, "ball", None) if p is not None else 0
+            if b is None:
+                b = 1 if p is not None else 0
+        return b
+
+    @property
     def game_tilted(self):
         t = _tilt_mode()
         return bool(getattr(t, "tilted", False)) if t is not None else False
@@ -228,6 +239,11 @@ def _join(main):
     g = DpGame(main)
     pm._state["game"] = g
     modes, title = pm.load_modes(g, pm.MODE_DIR)
+    try:
+        _stock(g, main)
+    except Exception:
+        log("the .stock files failed, the game's own modes run as they are: %s" % traceback.format_exc())
+    pm.load_levels(title, pm.MODE_DIR)              # PAD-2130: handicap and difficulty
     port = os.environ.get("PADMODES_PORT", "")
     fd = pm.make_feed(pm.MODE_DIR)
     if not modes and not port and fd is None:
@@ -237,12 +253,73 @@ def _join(main):
     rt = make_runtime(g, modes, title, port)
     _state["rt"] = rt
     pm._state.update(runtime=rt, made=True)
+    if pm.LEVELS["hc_on"] or pm.LEVELS["df_on"]:   # PAD-2130: the operator's page, in attract
+        try:
+            _state["page"] = make_page(g)
+        except Exception:
+            log("settings page: FAIL - %s" % traceback.format_exc())
     _hook_game(main, rt)
     main.modes.add(rt)
     log("PadModes joined %s: %d custom mode(s); PadRuntime (dp.mode.Mode, priority %d) beside %d game modes" % (
         type(main).__name__, len(modes), getattr(rt, "priority", PRIORITY), len(main.modes) - 1))
     if port:
         rt.write_port()
+
+
+def _stock(g, main):
+    """The .stock files: the game's modes score through Main.score(ScoringEntry), so that call is the one changed (a
+    new entry with the new points: the game's own entries are shared constants), and dp.mode.Mode's handle_event
+    keeps a mode's shots_off switches from it."""
+    pm = _pm()
+    stock = pm.load_stock(pm.MODE_DIR)
+    if not stock:
+        return
+    import dp.mode
+    S = sys.modules.get("game.scoring")
+
+    def with_points(e, n):
+        if S is None or not isinstance(e, S.ScoringEntry):
+            return e
+        return S.ScoringEntry(getattr(e, "name", "PAD .stock"), n, getattr(e, "category", None),
+                              getattr(e, "type", None))
+    pm.install_stock(g, stock, base=dp.mode.Mode, score_on=(type(main), "score"),
+                     entry=(lambda e: getattr(e, "score", None), with_points))
+
+
+def make_page(g):
+    """PAD-2130's settings page over dp's Mode, drawn as a dp layer of the game's own fonts."""
+    import dp
+    pm = _pm()
+
+    class DpPage(pm._page_class(_base())):
+        def draw(self):
+            rows = pm.page_rows()
+            label, values, i, _put = rows[self.row]
+            try:
+                names = _fonts()
+                big = _pick_font(TITLE_FONT, names, TITLE_FONT)
+                small = _pick_font(TEXT_FONT, names, TEXT_FONT)
+                w, h = _display_size(_state["main"])
+                hb, hs = _font_height(big) or 19, _font_height(small) or 10
+                lines = [(small, "%s  (%d of %d)" % (label.upper(), self.row + 1, len(rows)), hs),
+                         (big, str(values[i]), hb),
+                         (small, "LEFT: NEXT   RIGHT: CHANGE", hs), (small, "BOTH: SAVE AND CLOSE", hs)]
+                y = max(0, (h - sum(x[2] + 2 for x in lines)) // 2)
+                layers = []
+                for f, text, fh in lines:
+                    t = dp.TextLayer(w // 2, y, _font(self, f), justify="center")
+                    t.set_text(text)
+                    layers.append(t)
+                    y += fh + 2
+                self.layer = dp.GroupedLayer(w, h, layers)
+                self.layer.opaque = True                 # the attract screen stays under it, not through it
+            except Exception:
+                log("settings page: drawing failed: %s" % traceback.format_exc())
+
+        def close(self, why):
+            super(DpPage, self).close(why)
+            self.layer = None
+    return DpPage(g)
 
 
 def _hook_game(main, rt):
@@ -273,6 +350,9 @@ def _hook_game(main, rt):
     def back_in():
         if rt not in main.modes:
             main.modes.add(rt)
+        page = _state.get("page")
+        if page is not None and page not in main.modes:
+            main.modes.add(page)
 
     wrap("reset", after=back_in)                   # boot and every game's end empty the mode queue
     wrap("start_game", before=lambda: (back_in(), rt.evt_game_starting()))

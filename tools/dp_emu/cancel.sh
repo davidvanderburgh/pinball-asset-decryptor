@@ -40,5 +40,10 @@ for m in "$DP_ROOT"/mnt-*; do
 done
 # A build still being made is worth nothing; a finished one stays cached.
 rm -rf "$DP_CACHE"/*.partial
+# PAD-2155: each run's half-made build is <name>.partial.<pid>: only those whose run is gone (another rig may be
+# preparing the same card right now)
+for _p in "$DP_CACHE"/*.partial.*; do
+    [ -d "$_p" ] && [ ! -e "/proc/${_p##*.}" ] && rm -rf "$_p"
+done
 bash "$DP_TOOLS/killgame.sh" >/dev/null 2>&1
 echo "cancelled=$did"

@@ -274,6 +274,8 @@ def build_dp(stock, mode_dir, out, port, log=print, progress=None, cancelled=lam
 POINTS = {
     "ap": (0, "the game's score() adds the points as asked, with no playfield multiplier and no rounding (measured: "
               "game.score(1000) scored 1000); the runtime calls it as the game's own awards do"),
+    "dp": (0, "the game's score() adds the points as asked, with no playfield multiplier and no rounding (measured on "
+              "The Big Lebowski 1.15: game.score(1000) scored 1000); the runtime calls it as the game's own awards do"),
 }
 #: what each maker's port says about its runtime and update
 MAKER_PORT = {

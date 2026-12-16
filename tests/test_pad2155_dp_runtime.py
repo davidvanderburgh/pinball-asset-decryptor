@@ -106,3 +106,171 @@ def test_score_goes_through_the_games_score_call(monkeypatch, tmp_path):
     assert len(got) == 1 and isinstance(got[0], ScoringEntry)
     assert (got[0].score, got[0].category, got[0].type) == (25000, "cat", "typ")
     assert m._display_size(Main()) == (1366, 512)
+
+
+def test_nested_stock_only_folder_rides_in_pad_vm(tmp_path):
+    md = tmp_path / "modes"
+    (md / "sounds").mkdir(parents=True)
+    (md / "bowl.stock").write_text("mode = Bowling\npoints_x = 2\n")
+    (md / "sounds" / "dude.wav").write_bytes(b"RIFF")
+    (md / "sounds" / "run.json").write_text("{}")
+    names = _menu(tmp_path, modes=str(md))
+    assert {"V/pad/vm/modes/bowl.stock", "V/pad/vm/modes/sounds/dude.wav"} <= names
+    assert "V/pad/vm/modes/sounds/run.json" not in names
+
+
+def _prepare():
+    spec = importlib.util.spec_from_file_location("pad_dp_prepare_t2155", os.path.join(DP_EMU, "prepare.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_each_run_fills_its_own_partial_build(tmp_path, monkeypatch):
+    P = _prepare()
+    out = str(tmp_path / "TBL_v10")
+    dead = tmp_path / "TBL_v10.partial.999999999"
+    older = tmp_path / "TBL_v10.partial"              # an older prepare.py at work: not ours to take
+    other = tmp_path / "TBL_v10.partial.1"            # pid 1 is alive
+    for d in (dead, older, other):
+        d.mkdir()
+    monkeypatch.setattr(P.os.path, "exists",
+                        lambda p, _e=os.path.exists: str(p) == "/proc/1" or (not str(p).startswith("/proc/") and _e(p)))
+    part = P.partial_dir(out)
+    assert part == "%s.partial.%d" % (out, os.getpid())
+    assert not dead.exists() and older.exists() and other.exists()
+    assert 'rm -rf "$DP_CACHE"/*.partial' in open(os.path.join(DP_EMU, "cancel.sh")).read()
+
+
+def test_emulate_dp_passes_the_try_it_modes():
+    src = open(os.path.join(REPO, "pinball_decryptor", "webui", "tabs", "emulate_dp.py"), encoding="utf-8").read()
+    assert '"PADMODES_DIR=%s" % _rig.wsl_path(modes)' in src and "launch_file = launch_update" in src
+    sh = open(os.path.join(DP_EMU, "run_game.sh"), encoding="utf-8").read()
+    assert "PADMODES_DIR" in sh and "PADMODES_PORT" in sh
+
+
+def test_levels_keys_reach_the_proc_runtime():
+    spec = importlib.util.spec_from_file_location(
+        "pad_mkspk_t2155", os.path.join(REPO, "tools", "spooky_emu", "modes", "mkspkmodes.py"))
+    mk = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mk)
+    for maker in ("ap", "dp"):
+        port = {"title": "T", "engine": "proc", "maker": maker}
+        assert not set(mk.LEVEL_KEYS) & mk.keys_not_here(port), maker
+
+
+def _pm_runtime():
+    spec = importlib.util.spec_from_file_location(
+        "pad_padmodes_proc_dp_t2155", os.path.join(REPO, "tools", "spooky_emu", "modes", "proc", "padmodes_proc.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_stock_on_dps_main_score_and_mode(monkeypatch, tmp_path):
+    """The Big Lebowski's modes score with Main.score(ScoringEntry) (shared constants): a .stock mode's award is a
+    new entry with the new points, the game's own entry untouched; shots_off holds a switch back from dp's Mode."""
+    pm = _pm_runtime()
+    monkeypatch.setenv("PAD_MODES_LOG", str(tmp_path / "padmodes.log"))
+
+    class Entry(object):
+        def __init__(self, name, score):
+            self.name, self.score = name, score
+    SLING = Entry("sling", 10)
+
+    class Mode(object):                              # dp.mode.Mode's handle_event(self, event)
+        def handle_event(self, event):
+            self.heard.append(event.value)
+            return True
+
+    class Main(object):
+        def __init__(self):
+            self.total = 0
+            self.switches = {9: types.SimpleNamespace(name="leftSling")}
+
+        def score(self, entry):
+            self.total += entry.score
+
+    class GeneralGameplay(Mode):
+        def __init__(self, main):
+            self.main, self.heard = main, []
+
+        def sling(self):
+            self.main.score(SLING)
+
+    class Mystery(GeneralGameplay):
+        pass
+    orig = (Main.score, Mode.handle_event)
+    (tmp_path / "gg.stock").write_text("mode = GeneralGameplay\npoints_x = 3\n")
+    (tmp_path / "my.stock").write_text("mode = Mystery\nshots_off = leftSling\n")
+    try:
+        main = Main()
+        pm.install_stock(main, pm.load_stock(str(tmp_path)), base=Mode, score_on=(Main, "score"),
+                         entry=(lambda e: e.score, lambda e, n: Entry(e.name, n)))
+        GeneralGameplay(main).sling()
+        assert main.total == 30 and SLING.score == 10          # x3, and the game's own entry is as it was
+        Mystery(main).sling()
+        assert main.total == 40                                # Mystery has no points change
+        ev = types.SimpleNamespace(value=9)
+        my, gg = Mystery(main), GeneralGameplay(main)
+        assert my.handle_event(ev) is False and my.heard == []
+        assert gg.handle_event(ev) is True and gg.heard == [9]
+        assert "STOCK GeneralGameplay: award 30 (the game's 10)" in (tmp_path / "padmodes.log").read_text()
+    finally:
+        Main.score, Mode.handle_event = orig
+
+
+def _mk():
+    spec = importlib.util.spec_from_file_location("pad_mkprocmodes_dp_t2155",
+                                                  os.path.join(REPO, "tools", "proc_modes", "mkprocmodes.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+TBL = "big_lebowski-1.15"
+
+
+def test_tbl_port_and_starter_modes():
+    mk = _mk()
+    port = mk.load_port(TBL)
+    assert port["maker"] == "dp" and port["load"] == "padvm" and port["points_scale"] == 1
+    assert port["version_match"] == ["TBL-v1.15.zip"] and port["display"] == [272, 102]
+    assert {"spinner", "leftJet", "leftSling"} <= set(port["switches"]) and "bowling_strike1" in port["sounds"]
+    assert {"GeneralGameplay", "Mystery"} <= set(port["game_modes"])
+    modes, problems = mk.check(os.path.join(REPO, "tools", "proc_modes", "examples", TBL), port)
+    assert problems == [] and [m["name"] for m in modes] == ["Strike Rush", "Sling Spree"]
+
+
+def test_build_dp_makes_the_multiboot_folder(tmp_path):
+    mk = _mk()
+    port = mk.load_port(TBL)
+    src = tmp_path / "src"
+    src.mkdir()
+    ex = os.path.join(REPO, "tools", "proc_modes", "examples", TBL)
+    for n in os.listdir(ex):
+        (src / n).write_bytes(open(os.path.join(ex, n), "rb").read())
+    (src / "gg.stock").write_text("mode = GeneralGameplay\npoints_x = 2\n")
+    out = tmp_path / "TBL-v1.15 modes"
+    (out).mkdir()
+    (out / "stale.mode").write_text("name = Old\n")
+    said = []
+    mk.build_dp(str(tmp_path / "TBL-v1.10.zip"), str(src), str(out), port, log=said.append)
+    got = sorted(os.listdir(str(out)))
+    assert {"1_strike_rush.mode", "2_sling_spree.mode", "title.cfg", "gg.stock"} <= set(got)
+    assert "stale.mode" not in got
+    assert any("not the update the report was made on" in s for s in said)
+    # the folder is what Multi-boot's Custom modes row takes
+    names = _menu(tmp_path, modes=str(out))
+    assert "V/pad/vm/modes/1_strike_rush.mode" in names and "V/pad/vm/modes/gg.stock" in names
+
+
+def test_machine_sim_checks_a_modes_card():
+    """The machine sim tells a card with custom modes from one with a video mode: a modes-only pad/vm
+    is not held to the video mode's checks, and its modes must join the game from the card's own folder."""
+    sim = open(os.path.join(DP_EMU, "machine_sim.sh"), encoding="utf-8").read()
+    assert 'if ls "$G/$V/pad/vm/"*.vmcfg' in sim
+    assert 'if [ -d "$G/$V/pad/vm/modes" ]' in sim
+    assert "PadModes joined" in sim and 'custom mode(s) from $G/$V/pad/vm/modes' in sim
+    rt = open(RUNTIME, encoding="utf-8").read()
+    assert "PadModes joined %s: %d custom mode(s)" in rt

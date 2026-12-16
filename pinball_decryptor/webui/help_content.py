@@ -4951,6 +4951,14 @@ def _proc_modes_help(key):
             "them.",
             "**Check** lists a mode or switch name the game does not have.",
         ]),
+        ("Difficulty and handicap", [
+            "A `difficulty =` line in the folder's **title.cfg** makes every mode's time longer or shorter. The "
+            "levels are very_easy, easy, medium, hard and extra_hard. Medium keeps the times as written.",
+            "A `handicap = on` line gives each player their own time: -3 is the least and +3 the most.",
+            "With either line, the operator can change them at the machine. Hold both flipper buttons for five "
+            "seconds while the game is in attract. Left moves to the next setting, right changes it, and both "
+            "together save and close. The choice is kept from then on.",
+        ]),
         ("Trying and installing", [
             "**Try it** starts the stock update in the Emulate tab with your modes in it, without building "
             "anything. Start a game there and make a mode's start shots.",

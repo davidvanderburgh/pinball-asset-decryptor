@@ -312,7 +312,7 @@ def _award_mode(frame, base, depth=10):
 
 def _event_switch(game, event):
     try:
-        v = event.get("value") if isinstance(event, dict) else None
+        v = event.get("value") if isinstance(event, dict) else getattr(event, "value", None)
         if v is None:
             return None
         try:
@@ -323,29 +323,39 @@ def _event_switch(game, event):
         return None
 
 
-def install_stock(game, stock):
+def install_stock(game, stock, base=None, score_on=None, entry=None):
+    """The .stock files on the running game: a listed mode's points changed in the score call its code makes, and its
+    shots_off switches kept from its handle_event.  *base*: the game's Mode class (procgame's unless given; Dutch
+    Pinball's dp.mode.Mode).  *score_on*: (object, name) of the score call (game.score unless given; a class, such as
+    dp.main.Main, has the call wrapped for every instance).  *entry*: (points_of, with_points) when that call carries
+    an entry and not a number (dp's ScoringEntry): the points read from it, and a new entry with the new points."""
     if not stock or _stock_state["on"]:
         return
     _stock_state["on"] = True
-    base = _mode_base()
+    base = base if base is not None else _mode_base()
     by_cls = dict((s["mode"], s) for s in stock)
     if any(s["points"] or s["points_x"] != 1 for s in stock):
-        orig_score = game.score
+        target, attr = score_on or (game, "score")
+        orig_score = getattr(target, attr)
+        at = 1 if isinstance(target, type) else 0       # a class's call: self comes first
+        points_of, with_points = entry or (lambda v: v, lambda v, n: n)
 
-        def score(points, *a, **k):
+        def score(*a, **k):
             try:
                 me = _award_mode(sys._getframe(1), base)
                 s = by_cls.get(type(me).__name__) if me is not None else None
-                if s is not None and not isinstance(points, bool) and isinstance(points, (int, float)) and points:
-                    new = s["points"] if s["points"] else int(round(points * s["points_x"]))
-                    if new != points:
-                        log("STOCK %s: award %d (the game's %d)" % (s["mode"], new, points))
-                        points = new
+                if s is not None and len(a) > at:
+                    points = points_of(a[at])
+                    if not isinstance(points, bool) and isinstance(points, (int, float)) and points:
+                        new = s["points"] if s["points"] else int(round(points * s["points_x"]))
+                        if new != points:
+                            log("STOCK %s: award %d (the game's %d)" % (s["mode"], new, points))
+                            a = a[:at] + (with_points(a[at], new),) + a[at + 1:]
             except Exception:
                 pass
-            return orig_score(points, *a, **k)
+            return orig_score(*a, **k)
 
-        game.score = score
+        setattr(target, attr, score)
     off = dict((s["mode"], s["shots_off"]) for s in stock if s["shots_off"])
     if off and base is not None:
         orig_event = base.handle_event

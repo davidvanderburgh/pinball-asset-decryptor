@@ -45,3 +45,18 @@ through `open_picture`, so the tab needs no special case.
 
 Real images through the app's own Extract -> stage -> Write, then read back
 from the built file; on the emulator rig (muted, hidden) where one exists.
+
+* Pinball Brothers (Queen): a service-menu picture replaced, shown on the
+  rig.
+* Spooky Halloween (Unity): the blood-drop texture replaced, shown on the
+  rig. Looney Tunes (Godot): the back-wall pictures replaced, shown in game.
+* American Pinball (Legends of Valhalla): the Loki champion page draws the
+  marker on the rig; the package holds no extra files.
+* Barrels of Fun (Winchester): the Grand Champion and Replay backdrops
+  replaced; both draw the marker in attract on the rig.
+* Chicago Gaming (Cactus Canyon): a screen picture repacked into the real
+  cgc.so and decoded back: that picture is the marker, the other 2043 are
+  unchanged. The rig boots to the service menu, which draws no pictures.
+* Dutch Pinball (The Big Lebowski): the bowling menu still replaced; the
+  1.16 update installs and plays on the rig, and the installed file decodes
+  to the replacement.

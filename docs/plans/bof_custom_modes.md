@@ -76,3 +76,6 @@ which today knows Labyrinth only (`mkbofmulti.py` `TITLES`). So:
     and closed; each mode then scaled for the player up (player 2 at +3: Skill Swap 18 s, not 15).
   - No game logged a script error.
   - The rig's plain drain is always ball-saved: tilt three times, then drain, to end a ball.
+  - Looney Tunes 2025.10.08 on the same runtime, with `difficulty = hard`: Carrot Chase and
+    Spinner Frenzy started, Carrot Chase completed, the clocks scaled for Hard (27 s from 30), no
+    script errors. The runtime's rework for BoF leaves Looney Tunes as it was.

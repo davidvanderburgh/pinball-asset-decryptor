@@ -49,10 +49,10 @@ STAGED_KEY = "insider"
 RESOURCES = Path(__file__).resolve().parents[1] / "resources" / "insider"
 AGENT = RESOURCES / "padagent"
 #: the agent as the app ships it (tools/spike2_emu/insider/build.sh --release)
-AGENT_SHA256 = "c28fc5f9beeb251ef0a5c217253a01e9cb9cd8fc1e476272e8034a0e24ac395a"
+AGENT_SHA256 = "d410ae6ddf5f1527a573492b06cfef6bb420a46a09c724d7d6c0d1819801f167"
 #: Spike 3's (aarch64, static; build.sh with PAD_S3CC)
 AGENT64 = RESOURCES / "padagent64"
-AGENT64_SHA256 = "3a619b2634cc7d3187748c0f027a230fc2fc57a75738abb314dac31309fd7be6"
+AGENT64_SHA256 = "301ac4d85751a37fbc1f4a14350a351a85d375cca2d83fce9120fe6c1ecaa124"
 SPIKE2, SPIKE3 = "stern-spike2", "stern-spike3"
 
 DIR = "/usr/local/padinsider"
@@ -89,9 +89,9 @@ NOT_STOCK = "This card's Insider start-up script is not one this app knows, so O
 TICK = "Offline Insider"
 TICK_HELP = ("Keeps Insider Connected working with no internet and no Stern servers. Logins, Home Team players, "
              "their progress and achievements are saved on the machine itself. Off by default.")
-TEAM_HELP = ("The players on the machine's Home Team, up to 8. After Start, pick SELECT USER and press Action "
-             "to log one in, no phone needed. The card turns the game's Home Team on, for free play and coins. "
-             "A player who scans their own Insider code is kept on the machine too.")
+TEAM_HELP = ("The players on the machine's Home Team, up to 8. The game's Home Team screen lists them, after a "
+             "coin or Start: pick one and press Action to log in, no phone needed. The card turns the game's "
+             "Home Team on, for free play and coins. A player who scans their own Insider code is kept on the machine too.")
 
 
 # ------------------------------------------------------------------ the project's choice

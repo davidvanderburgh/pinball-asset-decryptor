@@ -461,6 +461,25 @@ def wifi_wanted(project, real_card=True):
     return prof
 
 
+def dex_wanted(project, real_card=True):
+    """PAD-2177: the profile Pokemon's added species (:mod:`.pokemon_dex`) go on in this Spike 3 build, else None: the
+    project's encounters meet a species the game can't catch, and ``dex.cfg`` beside the 64-bit runtime gives it a
+    player property of its own (the file is read off the card's own program once it is open). Quiet: the
+    Encounters page has already said which species these are."""
+    from . import pokemon_dex as PD
+    if PD.load(project) is None or MW.spike3_host_refusal():
+        return None
+    if real_card:
+        from ...core import ext4_grow
+        if not ext4_grow.available()[0]:
+            return None
+    from .clip_variants import project_title
+    prof = project_title(project, probe=True)
+    if prof is None or getattr(prof, "game_dir", "") not in PD.TITLES:
+        return None
+    return prof
+
+
 def records_wanted(project, real_card=True):
     """PAD-1327: ``(records, profile)`` of the owner's records (:mod:`.mode_records`) this Spike 3 build carries, else
     ``([], None)``: ``records.cfg`` beside the 64-bit runtime, filed through the game's own end-of-game high scores
@@ -710,6 +729,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     slots, var_prof = variants_wanted(project, real_card=real_card)
     comp_prof = comp_wanted(project, real_card=real_card)
     wqr_prof = wifi_wanted(project, real_card=real_card)                   # PAD-2143
+    dex_prof = dex_wanted(project, real_card=real_card)                    # PAD-2177
     recs, recs_prof = records_wanted(project, real_card=real_card)       # PAD-1327
     att_prof = attract_wanted(project, real_card=real_card)              # PAD-1328
     cabs, cabs_prof = cabs_wanted(project, real_card=real_card)          # PAD-1379
@@ -729,7 +749,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         code = MW.code_mode_list(project)        # PAD-1295: compiled for the card's 64-bit ARM
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None and wqr_prof is None):
+            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None):
         return None
 
     def left(why):
@@ -746,7 +766,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             modes, code = left(why)
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None and wqr_prof is None):
+            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None):
         return None
     state, target = card_state(reader)
     if state == "multiboot":
@@ -782,6 +802,9 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         if acc_opts is not None:                    # PAD-1607
             log("Accessibility: left out of this build: %s." % MULTIBOOT_WORDS.replace(
                 "modes go on", "the accessibility options go on"), "warning")
+        if dex_prof is not None:                    # PAD-2177
+            log("Pokemon species: left out of this build: %s." % MULTIBOOT_WORDS.replace(
+                "modes go on", "the added species go on"), "warning")
         if wqr_prof is not None:                    # PAD-2143
             log("Phone Wi-Fi QR codes: left out of this build: %s." % MULTIBOOT_WORDS.replace(
                 "modes go on", "phone Wi-Fi QR codes go on"), "warning")
@@ -795,8 +818,19 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                          else ([], None))
     if (not modes and not code and not feed and not slots and not stime and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None and wqr_prof is None):
+            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None):
         return None
+    dex_text = ""
+    if dex_prof is not None:                        # PAD-2177: read off the card's own program
+        from . import pokemon_dex as PD
+        try:
+            dd = PD.Dex(game_raw)
+            dd.add_species(PD.load_new(project))      # phase 3: the species the card adds
+            dex_text = dd.dex_cfg(PD.current(project, dd))
+        except PD.DexError as e:
+            log("Pokemon species: left out of this build: %s." % e, "warning")
+        if not dex_text:
+            dex_prof = None
     used, adds = [], {}
     hud, bank = b"", b""
     if modes or code:
@@ -890,7 +924,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                 adds[cp] = list(adds.get(cp) or ()) + list(news)
     if (not modes and not code and not feed and not slots and not stime and mus is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None and wqr_prof is None):   # PAD-1326: co-op or handicaps alone; PAD-1327: or Competition
+            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None):   # PAD-1326: co-op or handicaps alone; PAD-1327: or Competition
         return None
 
     words_cfg = ""
@@ -932,6 +966,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      cabs_sids=cab_sids(reader, os.path.dirname(target), game_raw, cabs, log) if cabs else None,
                      access=access, access_prof=acc_prof,                            # PAD-1607
                      wifi_qr=wqr_prof is not None, wifi_qr_prof=wqr_prof,             # PAD-2143
+                     dex=dex_text, dex_prof=dex_prof,                                 # PAD-2177
                      read_card=read_card, scan_card=scan_card)
     if result is None:
         return None
@@ -954,7 +989,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      ("expression lights: ", "Expression lights: "),                    # PAD-1379
                      ("color-blind inserts: ", "Color-blind inserts: "),                # PAD-1607
                      ("spoken scores: ", "Spoken scores: "),
-                     ("phone wi-fi qr codes: ", "Phone Wi-Fi QR codes: ")):             # PAD-2143
+                     ("phone wi-fi qr codes: ", "Phone Wi-Fi QR codes: "),              # PAD-2143
+                     ("species: ", "Pokemon species: ")):                               # PAD-2177
         lines = [(cap + l[len(low):]) if l.startswith(low) else l for l in lines]
     if mus is not None and getattr(mus, "profile", None) is not None:      # PAD-1908
         lines.append("Audio profiles: AUDIO PROFILE (%s) goes on the operator menu's %s."

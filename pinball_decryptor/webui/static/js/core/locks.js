@@ -11,7 +11,7 @@
 // the rest (Select card, Extract, Partitions, Compare, Emulate, Key Server,
 // Visual Pinball, Network, Multi-boot, Test card) work without one.
 export const NEEDS = {
-  audio: "extract", video: "extract", images: "extract", text: "extract", scenes: "extract",
+  audio: "extract", video: "extract", images: "extract", text: "extract", scenes: "extract", themes: "extract",
   write: "extract", modpack: "extract",
   modes: "project", defaults: "project",
   vmodes: "project", playopts: "project", svcmenu: "project", attract: "project", lights: "project",

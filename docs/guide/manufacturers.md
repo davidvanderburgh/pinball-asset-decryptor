@@ -353,10 +353,10 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
   or (Extract only) **Stern's own update download**, the `<title>-<version>.spk.zip`
   from Stern's game-code page: no card or machine needed
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Scenes, Color Profile, Write, Mod Pack, Partition Explorer, Default
-  Settings, Compare, Emulate, Multi-boot, Test Card, Modes, Attract, Video
-  Modes, Play Options, Network, Plugins, Service Menu, Expression Lights,
-  Visual Pinball
+  Text, Scenes, Color Profile, Themes, Write, Mod Pack, Partition Explorer,
+  Default Settings, Compare, Emulate, Multi-boot, Test Card, Modes, Attract,
+  Video Modes, Play Options, Network, Plugins, Service Menu, Expression
+  Lights, Visual Pinball
 - **Inside the tabs:** Direct SD, Flash, Save card as image,
   Auto-transcribe, Music ID
 
@@ -427,10 +427,10 @@ picks Spike 2, Spike 3, Spike 1, SAM or Whitestar. Architecture notes:
 - **Reads:** raw SD-card `.img` / `.bin` / `.raw`, **the SD card in a reader**,
   or (Extract only) Stern's own `.spk.zip` update download
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Scenes, Color Profile, Write, Mod Pack, Partition Explorer, Default
-  Settings, Compare, Emulate, Multi-boot, Test Card, Modes, Attract, Video
-  Modes, Play Options, Network, Plugins, Service Menu, Expression Lights,
-  Visual Pinball
+  Text, Scenes, Color Profile, Themes, Write, Mod Pack, Partition Explorer,
+  Default Settings, Compare, Emulate, Multi-boot, Test Card, Modes, Attract,
+  Video Modes, Play Options, Network, Plugins, Service Menu, Expression
+  Lights, Visual Pinball
 - **Inside the tabs:** Direct SD (read only), Flash, Save card as image,
   Auto-transcribe, Music ID
 

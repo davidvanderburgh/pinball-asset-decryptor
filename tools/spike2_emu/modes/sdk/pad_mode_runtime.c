@@ -33830,6 +33830,11 @@ static int insider_arm(void)
  *     only                                     the card carries no modes: arm this and nothing else
  *     clip <TAB> <the game's name> <TAB> <name> [<TAB> <name> ...]
  *     sclip <TAB> <scene id> <TAB> <the game's name> <TAB> <name> [<TAB> <name> ...]
+ *     tclip <TAB> <theme> <TAB> <scene id, or -> <TAB> <the game's name> <TAB> <name>
+ *
+ * Simon (2026-12-16: "a Theme with changed video"): a `tclip` names the clip a THEME plays in the clip's place while
+ * the game started on that theme (THEMES, image sets below: clipv_theme) - ahead of any random pick; the random clips
+ * play on the other themes. A clip with only themes' clips is a line of its own all the same.
  *
  * PAD-723: most titles keep their by-name clips in more than one bank scene (Venom Pro, Stranger Things Pro, The
  * Munsters, Rush, Metallica and Iron Maiden play theirs from 60ed7e50 while the port's video_bank is the HUD the
@@ -33871,6 +33876,8 @@ struct clipv {
     unsigned n, last, plays;
     unsigned played, game;                  /* PAD-1428: bit k: clip k played this round; the game it is of */
     struct rdraw rd;                        /* PAD-1824: its random draws */
+    unsigned nr;                            /* Simon (2026-12-16): name[0..nr-1] the random ones; the themes' after */
+    unsigned char tk[17];                   /* theme t's clip is name[tk[t]] (0: none) */
 };
 static char clipv_raw[CLIPV_FILE_MAX + 1];
 static struct clipv clipv[CLIPV_SLOTS];
@@ -33896,6 +33903,28 @@ static void clipv_line(char *s)
         *s++ = 0;
     }
     if (n == 1 && str_eq(f[0], "only")) { clipv_only = 1; return; }
+    if (str_eq(f[0], "tclip") && n >= 5) {                                 /* Simon (2026-12-16): a theme's clip */
+        const char *p = f[1], *scn = str_eq(f[2], "-") ? 0 : f[2];
+        int ok;
+        unsigned t = (unsigned)number(&p, &ok), i;
+        if (!ok || t < 2 || t > 16 || !*f[3] || !*f[4]) return;
+        v = 0;
+        for (i = 0; i < n_clipv; i++)
+            if (str_eq(clipv[i].name[0], f[3])) { v = &clipv[i]; break; }
+        if (!v) {
+            if (n_clipv >= CLIPV_SLOTS) { clipv_dropped++; return; }
+            v = &clipv[n_clipv++];
+            v->scene = scn;
+            if (v->scene && *v->scene == '*') { v->scene++; v->only = 1; }
+            v->name[0] = f[3];
+            v->n = v->nr = 1;
+            v->last = CLIPV_PICKS;
+        }
+        if (v->n >= CLIPV_PICKS) { clipv_dropped++; return; }
+        v->tk[t] = (unsigned char)v->n;
+        v->name[v->n++] = f[4];
+        return;
+    }
     if (str_eq(f[0], "stime")) { stime_line(f, n); return; }               /* PAD-1115 */
     if (str_eq(f[0], "sclip") && n >= 4 && *f[1]) k = 2;                 /* PAD-723: f[1] names the bank scene */
     else if (str_eq(f[0], "clip") && n >= 3) k = 1;
@@ -33908,6 +33937,7 @@ static void clipv_line(char *s)
     for (; k < n && v->n < CLIPV_PICKS; k++)
         if (*f[k]) v->name[v->n++] = f[k];
     if (v->n < 2) { v->n = 0; return; }
+    v->nr = v->n;
     v->last = CLIPV_PICKS;
     n_clipv++;
 }
@@ -34124,8 +34154,12 @@ static unsigned rand_game_now(void)
 /* which of the slot's clips plays: none twice in a game before all have played (bag_pick) */
 static unsigned clipv_pick(struct clipv *v)
 {
-    return bag_pick(&v->played, v->n, v->last, rand_draw(RAND_CLIPS + (unsigned)(v - clipv), &v->rd));
+    unsigned last = v->last < v->nr ? v->last : v->nr;      /* a theme's pick last time: no random one to avoid */
+    if (v->nr < 2) return 0;                                 /* a clip with themes' clips only */
+    return bag_pick(&v->played, v->nr, last, rand_draw(RAND_CLIPS + (unsigned)(v - clipv), &v->rd));
 }
+
+static unsigned clipv_theme(void);          /* the theme the game started on (image sets, below) */
 
 static int clipv_playing(void *surface)
 {
@@ -34144,7 +34178,11 @@ static unsigned clipv_choose(struct clipv *v, void *surface)
         v->game = rand_game_now();
         v->played = 0;
     }
-    k = clipv_pick(v);
+    {   /* Simon (2026-12-16): the theme the game started on plays its own clip, ahead of any random pick */
+        unsigned t = clipv_theme();
+        if (t >= 2 && t <= 16 && v->tk[t]) k = v->tk[t];
+        else k = clipv_pick(v);
+    }
     v->last = k;
     v->plays++;
     clipv_now = v;
@@ -36221,11 +36259,17 @@ static int sndm_read(void)
 
 /* the mode the operator's setting says now: 1..n, else 1 (a value the game never wrote, a store
  * from another card) */
+static unsigned scnv_music_now(void);
 static unsigned sndm_music(void)
 {
     unsigned v;
     if (sndm_force) return sndm_force;
-    if (!sndm_live) return 1;
+    if (!sndm_live) {
+        /* Simon (2026-12-16): with no MUSIC MODE row the theme's music plays; with one, a change of THEMES sets the row
+         * to the theme's (scnv_swap) and the row is what plays - a later change of it wins */
+        v = scnv_music_now();
+        return v >= 1 && v <= sndm_n ? v : 1;
+    }
     v = *(volatile const unsigned *)(unsigned long)sndm_live;
     return v >= 1 && v <= sndm_n ? v : 1;
 }
@@ -37980,6 +38024,26 @@ static void msub_step(void)
     }
 }
 
+/* Simon (2026-12-16): a setting's value put from here (THEMES setting IMAGE SET and MUSIC MODE to the theme's): a shared
+ * setting's word (and the row showing it, on MORE SETTINGS or a sub-page), kept for the next power-up; a row of the
+ * game's own is its store record, word and check byte (padmenu.so's way with the boot menu's rows) */
+static void row_put(pm_addr a, unsigned v)
+{
+    unsigned k, s;
+    if (!a) return;
+    for (k = 1; k <= mset_n; k++)
+        if (a == (pm_addr)(unsigned long)&mset_word[k]) {
+            if ((int)v < mset_opt[k].min || (int)v > mset_opt[k].max) return;
+            mset_word[k] = v;
+            if (mset_cur == k && mset_val) { mset_put(mset_val, v); mset_seen = v; }
+            for (s = 0; s < msub_slots; s++)
+                if (msub_slot[s].k == k) { mset_put(msub_slot[s].rec, v); msub_slot[s].seen = v; }
+            mset_state_write();
+            return;
+        }
+    if (maps_has(a, 5, MAP_R)) mset_put(a, v);         /* the store is data: the game writes it too */
+}
+
 /* each sub-page's name and its help on Custom Code: the page's line of name pointers (five languages) and its entry's
  * help pointer pointed at our words (a name the game shares with other text cannot be written over in place) */
 static int msub_names_put(void)
@@ -38845,15 +38909,41 @@ int pm_cfg_setting(const char *name, int fallback)
  *     got <TAB> <symbol> <TAB> <addr>            eglSwapBuffers: an import slot of the game program (a fopen64
  *                                               line is read and not needed: fopen64 is interposed, above)
  *     setting <TAB> <live> <TAB> <n>             IMAGE SET's value (1..n) in the game's memory (0: none, the state's)
+ *     theme <TAB> <live> <TAB> <n>               Simon (2026-12-16): THEMES' value - the whole theme. Without IMAGE SET
+ *                                               the pictures follow it; its video look and music need it
+ *     clips <TAB> 1                              the themes have clips of their own (clips.cfg tclip lines)
  *     scene <TAB> <path tail> <TAB> <set> <TAB> <file>
  *                                               a scene file whose path ENDS with <path tail> is opened as <file>
  *                                               while the set is <set> (2..n; set 1 is always the scene's own);
  *                                               a bare name is beside scenes.cfg (/usr/local/padmode, /dump)
  *     force <TAB> <v>                            a rig run's own set (the build never writes it)
+ *     music <TAB> <set> <TAB> <m>                Simon (2026-12-16): the theme's music mode m. A change of THEMES sets
+ *                                               MUSIC MODE to m (and IMAGE SET to the theme), so the rows show what
+ *                                               plays and a later change of either wins ("Image set, Audio modes IF
+ *                                               changed in the service menu AFTER setting a theme override the theme
+ *                                               setting"); with no MUSIC MODE row the theme's m plays
+ *     vmark <TAB> <hex>                          a piece of one of the game's VIDEO shaders (hex of its text): a shader
+ *                                               the game hands GL that holds it draws clips
+ *     vlook <TAB> <set> <TAB> <hex>              the theme's video colour profile: GLSL (hex) defining
+ *                                               vec4 padv_cp(vec4), run on every video shader's colour while the
+ *                                               game started on that set (THEME VIDEO, below)
  *
  * A variant's file that does not open falls back to the scene's own, said once, so a card is never left without its
- * screen. */
-#define SCNV_FILE_MAX   16384
+ * screen. A card may carry no scene file at all: a theme of only a video look and / or music (Simon: "we will need to
+ * have a theme without graphics, just video").
+ *
+ * THEME VIDEO (Simon, 2026-12-16: a theme "can also have a video theme attached to it", "the video look should
+ * leverage the colour profile setup"). The game draws its clips with shaders of their own (Godzilla 1.16: the YUV one
+ * and the video player's sprite one; emulator proof 2026-12-15, a changed video shader turned clips sepia and nothing
+ * else), compiled at boot - when the set is the one the game last ran with (scnv_boot), as for the auto_loaded scenes.
+ * So glShaderSource is re-pointed (the picture settings' way, PAD-537): a shader holding a `vmark` gets the theme's
+ * padv_cp after its text, its main() renamed padv_main0 and a new main that runs it and passes the colour through
+ * padv_cp. Every other shader goes on as the game wrote it; a set with no look leaves the slot alone. Outermost of the
+ * hooks: the picture settings' step (armed before) then wraps the result as it wraps any shader. */
+#define SCNV_FILE_MAX   (96 * 1024)
+#define SCNV_MARKS      4
+#define SCNV_POOL       (48 * 1024)
+#define VTH_SRC_MAX     (160 * 1024)
 #define SCNV_LINES      128
 #define SCNV_PATH_MAX   200
 #define SCNV_SETS       16
@@ -38869,9 +38959,22 @@ static unsigned scnv_got[SCNV_GOTS];
 static struct { const char *tail; const char *file; unsigned set, tail_len, said; } scnv_line[SCNV_LINES];
 static int scnv_n, scnv_only, scnv_bad;
 static unsigned scnv_live, scnv_sets, scnv_force, scnv_ran, scnv_boot;
+static unsigned scnv_tlive, scnv_tran, scnv_tboot, scnv_vset;   /* THEMES: its value, kept, at this start; the look's */
+static int scnv_clips;                                          /* the themes have clips of their own (clips.cfg) */
 static void *(*scnv_real_fopen64)(const char *, const char *);
 static int scnv_on, scnv_seen;
 static unsigned (*scnv_real_swap)(void *, void *);
+/* THEME VIDEO and the themes' music (above) */
+static unsigned scnv_music[SCNV_SETS + 1];
+static const char *scnv_mark[SCNV_MARKS];
+static unsigned scnv_mark_len[SCNV_MARKS], scnv_marks;
+static const char *scnv_look[SCNV_SETS + 1];
+static unsigned scnv_looks, scnv_shader_got;
+static char scnv_pool[SCNV_POOL];
+static unsigned scnv_pool_at;
+static char vth_src[VTH_SRC_MAX];
+static void (*vth_real_source)(unsigned, int, const char *const *, const int *);
+static unsigned vth_rewritten, vth_passed, vth_long;
 
 static unsigned scnv_strlen(const char *s)
 {
@@ -38890,6 +38993,31 @@ static int scnv_tail_is(const char *path, const char *tail, unsigned n)
     return p == n || tail[0] == '/' || path[p - n - 1] == '/';
 }
 
+/* *hex* (two digits a byte) into the pool, NUL-ended; its length into *len; 0 when it is not hex or does not fit */
+static const char *scnv_unhex(const char *hex, unsigned *len)
+{
+    unsigned n = scnv_strlen(hex), i;
+    char *o;
+    if (!n || (n & 1) || scnv_pool_at + n / 2 + 1 > SCNV_POOL) return 0;
+    o = scnv_pool + scnv_pool_at;
+    for (i = 0; i < n; i += 2) {
+        int hi = hex[i], lo = hex[i + 1], v = 0, k;
+        for (k = 0; k < 2; k++) {
+            int c = k ? lo : hi, d;
+            if (c >= '0' && c <= '9') d = c - '0';
+            else if ((c | 32) >= 'a' && (c | 32) <= 'f') d = (c | 32) - 'a' + 10;
+            else return 0;
+            v = v * 16 + d;
+        }
+        if (!v) return 0;
+        o[i / 2] = (char)v;
+    }
+    o[n / 2] = 0;
+    scnv_pool_at += n / 2 + 1;
+    *len = n / 2;
+    return o;
+}
+
 static void scnv_line_read(char *s)
 {
     char *f[5];
@@ -38904,6 +39032,40 @@ static void scnv_line_read(char *s)
         *s++ = 0;
     }
     if (n == 1 && str_eq(f[0], "only")) { scnv_only = 1; return; }
+    if (n >= 3 && str_eq(f[0], "got") && str_eq(f[1], "glShaderSource")) {     /* THEME VIDEO */
+        p = f[2];
+        scnv_shader_got = (unsigned)number(&p, &ok);
+        if (!ok) { scnv_shader_got = 0; scnv_bad++; }
+        return;
+    }
+    if (n >= 3 && str_eq(f[0], "music")) {
+        unsigned set, m;
+        p = f[1];
+        set = (unsigned)number(&p, &ok);
+        if (!ok || set < 1 || set > SCNV_SETS) { scnv_bad++; return; }
+        p = f[2];
+        m = (unsigned)number(&p, &ok);
+        if (!ok || m < 1 || m > SNDM_MODES) { scnv_bad++; return; }
+        scnv_music[set] = m;
+        return;
+    }
+    if (n >= 2 && str_eq(f[0], "vmark")) {
+        const char *t;
+        if (scnv_marks == SCNV_MARKS || !(t = scnv_unhex(f[1], &k)) || k < 8) { scnv_bad++; return; }
+        scnv_mark[scnv_marks] = t;
+        scnv_mark_len[scnv_marks++] = k;
+        return;
+    }
+    if (n >= 3 && str_eq(f[0], "vlook")) {
+        unsigned set;
+        const char *t;
+        p = f[1];
+        set = (unsigned)number(&p, &ok);
+        if (!ok || set < 1 || set > SCNV_SETS || !(t = scnv_unhex(f[2], &k)) || k < 8) { scnv_bad++; return; }
+        if (!scnv_look[set]) scnv_looks++;
+        scnv_look[set] = t;
+        return;
+    }
     if (n >= 3 && str_eq(f[0], "got")) {
         for (k = 0; k < SCNV_GOTS; k++)
             if (str_eq(f[1], SCNV_SYMS[k])) {
@@ -38923,6 +39085,20 @@ static void scnv_line_read(char *s)
         p = f[2];
         scnv_sets = (unsigned)number(&p, &ok);
         if (!ok || scnv_sets < 2 || scnv_sets > SCNV_SETS) { scnv_sets = 0; scnv_bad++; }
+        return;
+    }
+    if (n >= 2 && str_eq(f[0], "clips")) {          /* Simon (2026-12-16): the themes' own clips (clips.cfg) */
+        scnv_clips = 1;
+        return;
+    }
+    if (n >= 3 && str_eq(f[0], "theme")) {          /* Simon (2026-12-16): THEMES */
+        p = f[1];
+        scnv_tlive = (unsigned)number(&p, &ok);
+        if (!ok) { scnv_tlive = 0; scnv_bad++; return; }
+        scnv_tlive = (unsigned)setting_addr(scnv_tlive);
+        p = f[2];
+        k = (unsigned)number(&p, &ok);
+        if (ok && k >= 2 && k <= SCNV_SETS && !scnv_sets) scnv_sets = k;
         return;
     }
     if (n >= 2 && str_eq(f[0], "force")) {
@@ -38979,26 +39155,39 @@ static int scnv_read(void)
     return 1;
 }
 
-/* the set the game last ran with ("set <v>"; none, or unreadable: 1, the scenes' own) */
-static unsigned scnv_state_read(void)
+/* the set the game last ran with ("set <v>"; none, or unreadable: 1, the scenes' own); *theme* gets the theme it ran
+ * with ("theme <v>", Simon 2026-12-16; none: the set's) */
+static unsigned scnv_state_read(unsigned *theme)
 {
     char b[64];
     long n = pm_read_file(SCNV_STATE, b, sizeof b - 1);
     const char *p;
-    unsigned v;
+    unsigned v = 1, t = 0, x;
     int ok;
+    *theme = 1;
     if (n < 5) return 1;
     b[n] = 0;
-    if (b[0] != 's' || b[1] != 'e' || b[2] != 't' || b[3] != ' ') return 1;
-    p = b + 4;
-    v = (unsigned)number(&p, &ok);
-    return ok && v >= 1 && v <= scnv_sets ? v : 1;
+    for (p = b; *p; ) {
+        if (p[0] == 's' && p[1] == 'e' && p[2] == 't' && p[3] == ' ') {
+            p += 4;
+            x = (unsigned)number(&p, &ok);
+            if (ok && x >= 1 && x <= scnv_sets) v = x;
+        } else if (p[0] == 't' && p[1] == 'h' && p[2] == 'e' && p[3] == 'm' && p[4] == 'e' && p[5] == ' ') {
+            p += 6;
+            x = (unsigned)number(&p, &ok);
+            if (ok && x >= 1 && x <= scnv_sets) t = x;
+        }
+        while (*p && *p != '\n') p++;
+        if (*p) p++;
+    }
+    *theme = t ? t : v;
+    return v;
 }
 
 static void scnv_state_write(unsigned v)
 {
-    char b[32];
-    int n = pm_snprintf(b, sizeof b, "set %u\n", v), fd;
+    char b[48];
+    int n = pm_snprintf(b, sizeof b, "set %u\ntheme %u\n", v, scnv_tran ? scnv_tran : v), fd;
     if (n <= 0 || n >= (int)sizeof b) return;
     unlink(SCNV_STATE);
     fd = open(SCNV_STATE, O_WRONLY | O_CREAT, 0644);
@@ -39007,11 +39196,20 @@ static void scnv_state_write(unsigned v)
     close(fd);
 }
 
-/* the set the game holds now (0: not read out of its store yet) */
+/* THEMES as the game holds it now (0: no row, or not read out of its store yet) */
+static unsigned scnv_tvalue(void)
+{
+    if (scnv_force) return scnv_force;
+    if (!scnv_tlive) return 0;
+    return *(volatile const unsigned *)(unsigned long)scnv_tlive;
+}
+
+/* the pictures' set the game holds now (0: not read out of its store yet): IMAGE SET, else THEMES (Simon, 2026-12-16:
+ * IMAGE SET picks the pictures only) */
 static unsigned scnv_value(void)
 {
     if (scnv_force) return scnv_force;
-    if (!scnv_live) return 0;
+    if (!scnv_live) return scnv_tvalue();
     return *(volatile const unsigned *)(unsigned long)scnv_live;
 }
 
@@ -39063,13 +39261,109 @@ __attribute__((visibility("default"))) void *fopen64(const char *path, const cha
 /* once a frame: the set as the game holds it, kept for the next start when it changes */
 static unsigned scnv_swap(void *dpy, void *surf)
 {
-    unsigned v = scnv_value();
+    unsigned v, t = scnv_tvalue();
+    if (t >= 1 && t <= scnv_sets && t != scnv_tran) {
+        /* Simon (2026-12-16): THEMES changed - IMAGE SET and MUSIC MODE become the theme's, so the rows show what plays
+         * and a later change of either wins; kept for the next start (its pictures and video look show from then) */
+        unsigned m = scnv_music[t];
+        if (scnv_live) row_put(scnv_live, t);
+        if (m && sndm_live) row_put(sndm_live, m);
+        say("themes: THEMES %u (this start shows theme %u) - IMAGE SET %s, MUSIC MODE %s; kept for the game's next "
+            "start", t, scnv_tboot, scnv_live ? "set to it" : "not on the card",
+            !sndm_live ? "not on the card" : m ? "set to the theme's" : "left as it was (the theme names none)");
+        scnv_tran = t;
+        if (!scnv_live) scnv_state_write(scnv_ran);
+    }
+    v = scnv_value();
     if (v >= 1 && v <= scnv_sets && v != scnv_ran) {
         say("image sets: IMAGE SET %u (this start shows set %u) - kept for the game's next start", v, scnv_boot);
         scnv_ran = v;
         scnv_state_write(v);
     }
     return scnv_real_swap(dpy, surf);
+}
+
+/* THEME VIDEO: append the n characters at t to vth_src at *at; 0 when they do not fit */
+static int vth_put(long *at, const char *t, long n)
+{
+    long k;
+    if (*at + n >= VTH_SRC_MAX) return 0;
+    for (k = 0; k < n; k++) vth_src[*at + k] = t[k];
+    *at += n;
+    vth_src[*at] = 0;
+    return 1;
+}
+
+/* THEME VIDEO: the game's glShaderSource - a video shader (one holding a vmark) gets the theme's look */
+static void vth_source(unsigned shader, int count, const char *const *strings, const int *lengths)
+{
+    long n = 0, at, len, ol;
+    int k;
+    unsigned m;
+    char outv[64];
+    const char *one, *look = scnv_look[scnv_vset];
+    if (!look || count < 1 || !strings) goto plain;
+    for (k = 0; k < count; k++) {
+        len = lengths && lengths[k] >= 0 ? lengths[k] : pic_strlen(strings[k]);
+        if (n + len >= VTH_SRC_MAX - (long)scnv_strlen(look) - 256) { vth_long++; goto plain; }
+        for (at = 0; at < len; at++) vth_src[n + at] = strings[k][at];
+        n += len;
+    }
+    vth_src[n] = 0;
+    for (m = 0; m < scnv_marks; m++)
+        if (pic_has(vth_src, n, scnv_mark[m])) break;
+    if (m == scnv_marks || pic_has(vth_src, n, "padv_cp") || !pic_output(vth_src, n, outv, sizeof outv)) goto plain;
+    at = pic_find_main(vth_src, n);
+    if (at < 0) goto plain;
+    /* "main" -> "padv_main0": what follows it moves 6 along */
+    for (len = n - 1; len >= at + 4; len--) vth_src[len + 6] = vth_src[len];
+    for (k = 0; k < 10; k++) vth_src[at + k] = "padv_main0"[k];
+    n += 6;
+    vth_src[n] = 0;
+    ol = pic_strlen(outv);
+    if (!vth_put(&n, "\n", 1) || !vth_put(&n, look, (long)scnv_strlen(look))
+            || !vth_put(&n, "\nvoid main(){padv_main0();", 26)
+            || !vth_put(&n, outv, ol) || !vth_put(&n, "=padv_cp(", 9) || !vth_put(&n, outv, ol)
+            || !vth_put(&n, ");}\n", 4)) {
+        vth_long++;
+        goto plain;
+    }
+    one = vth_src;
+    vth_real_source(shader, 1, &one, 0);
+    if (!vth_rewritten++) say("theme video: a video shader carries theme %u's look (output %s)", scnv_vset, outv);
+    return;
+plain:
+    vth_passed++;
+    vth_real_source(shader, count, strings, lengths);
+}
+
+/* THEME VIDEO: from scnv_arm, once the set this start shows is known. Nothing unless that set has a look */
+static void vth_arm(void)
+{
+    unsigned v;
+    if (!scnv_look[scnv_vset]) {
+        if (scnv_looks) say("theme video: theme %u has no video look - the clips play as they are", scnv_vset);
+        return;
+    }
+    if (!scnv_marks) { say("theme video: off - scenes.cfg names none of the game's video shaders"); return; }
+    if (!scnv_shader_got || !maps_has(scnv_shader_got, 4, MAP_R | MAP_GAME)) {
+        say("theme video: off - scenes.cfg names no import slot of the game's program for glShaderSource");
+        return;
+    }
+    /* what is called on: the slot as it is (the library, or the picture settings' hook, armed before this); a slot still
+     * holding the program's own lazy-binding stub cannot be called from C, so the function is looked up in libGLESv2 */
+    v = *(volatile const unsigned *)(unsigned long)scnv_shader_got;
+    if (v && maps_has(v & ~1u, 4, MAP_R | MAP_X) && !maps_has(v & ~1u, 4, MAP_R | MAP_X | MAP_GAME))
+        vth_real_source = (void (*)(unsigned, int, const char *const *, const int *))(unsigned long)v;
+    else {
+        void *gl = dlopen("libGLESv2.so", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+        if (!gl) gl = dlopen("libGLESv2.so.2", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+        vth_real_source = gl ? (void (*)(unsigned, int, const char *const *, const int *))dlsym(gl, "glShaderSource") : 0;
+    }
+    if (!vth_real_source) { say("theme video: off - no glShaderSource to call on"); return; }
+    *(volatile unsigned *)(unsigned long)scnv_shader_got = (unsigned)(unsigned long)vth_source;
+    say("theme video: armed - theme %u's look on the game's video shaders (%u piece(s) to know them by)", scnv_vset,
+        scnv_marks);
 }
 
 /* from the constructor, after the picture settings (whose eglSwapBuffers this one calls on to): read
@@ -39083,11 +39377,22 @@ static void scnv_arm(void)
 #endif
     if (!scnv_read()) return;
     if (scnv_bad) say("image sets: %d line(s) of scenes.cfg not read", scnv_bad);
-    if (!scnv_sets || !scnv_n) { say("image sets: scenes.cfg names no setting or no scene - nothing hooked"); return; }
+    {   /* a theme of only a video look and / or music has no scene file (Simon, 2026-12-16) */
+        unsigned m, musics = 0;
+        for (m = 1; m <= SCNV_SETS; m++) musics += scnv_music[m] != 0;
+        if (!scnv_sets || (!scnv_n && !scnv_looks && !musics && !scnv_clips)) {
+            say("image sets: scenes.cfg names no setting or nothing a theme changes - nothing hooked");
+            return;
+        }
+    }
     if (scnv_live && !maps_has(scnv_live, 4, MAP_R)) {
         say("image sets: IMAGE SET's value at 0x%08x is not in the game's memory - the last start's set stays",
             scnv_live);
         scnv_live = 0;
+    }
+    if (scnv_tlive && !maps_has(scnv_tlive, 4, MAP_R)) {
+        say("themes: THEMES' value at 0x%08x is not in the game's memory - the last start's theme stays", scnv_tlive);
+        scnv_tlive = 0;
     }
     /* eglSwapBuffers: the game program's import slot, re-pointed to note the setting once a frame. What is called on:
      * a slot already bound (to the library, or to the picture settings' hook, armed before this) is kept; a slot still
@@ -39113,13 +39418,40 @@ static void scnv_arm(void)
     if (!scnv_real_fopen64)
         scnv_real_fopen64 = (void *(*)(const char *, const char *))dlsym((void *)-1L /* RTLD_NEXT */, "fopen64");
     if (!scnv_real_fopen64) { say("image sets: off - no fopen64 after this object's own"); return; }
-    scnv_boot = scnv_force ? scnv_force : scnv_state_read();
+    scnv_boot = scnv_state_read(&scnv_tboot);
+    if (scnv_force) scnv_boot = scnv_tboot = scnv_force;
     if (scnv_boot > scnv_sets) scnv_boot = 1;
+    if (scnv_tboot > scnv_sets) scnv_tboot = 1;
     scnv_ran = scnv_boot;
+    scnv_tran = scnv_tboot;
+    /* Simon (2026-12-16): the video look is THEMES' (the theme the game started on); a card with no THEMES row has
+     * none (the Write leaves them off), an older one with looks follows the pictures' set */
+    scnv_vset = scnv_tlive ? scnv_tboot : scnv_boot;
     *(volatile unsigned *)(unsigned long)scnv_got[SCNV_SWAP] = (unsigned)(unsigned long)scnv_swap;
     scnv_on = 1;
     say("image sets: armed - %u set(s), %d scene file(s), IMAGE SET at 0x%08x; this start shows set %u%s",
         scnv_sets, scnv_n, scnv_live, scnv_boot, scnv_force ? " (FORCED by the file)" : "");
+    if (scnv_tlive)
+        say("themes: THEMES at 0x%08x; this start shows theme %u (pictures set %u)", scnv_tlive, scnv_tboot, scnv_boot);
+    vth_arm();
+}
+
+/* the music mode the theme now picked names (0: none - MUSIC MODE as it was). The theme as the game holds it now, so
+ * a change in the menu is heard from the next sound, as a MUSIC MODE change is */
+static unsigned scnv_music_now(void)
+{
+    /* THEMES as it is now (no MUSIC MODE row to follow it), else the theme this start shows */
+    unsigned t;
+    if (!scnv_on || !scnv_tlive) return 0;
+    t = scnv_tvalue();
+    if (t < 1 || t > scnv_sets) t = scnv_tboot;
+    return t >= 1 && t <= SCNV_SETS ? scnv_music[t] : 0;
+}
+
+/* Simon (2026-12-16): the theme whose own clips play - THEMES at this start (0: no THEMES row, so none) */
+static unsigned clipv_theme(void)
+{
+    return scnv_on && scnv_tlive ? scnv_tboot : 0;
 }
 
 /* PAD-1071: the Emulate tab's Sound and video log. /dump/soundlog.on at the start logs every request the

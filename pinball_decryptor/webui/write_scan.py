@@ -548,17 +548,20 @@ PENDING_SCORE_COLOURS = "Pending (score colors)"
 
 #: PAD-1462 themes: a theme's own pictures and color profiles
 PENDING_THEMES = "Pending (Themes)"
-#: ... and the Write leaves them off the card (engine: "IMAGE SET is not ticked on the Service menu tab")
-PENDING_THEMES_OFF = "Pending (Themes — left off: tick Image Set on the Service menu tab)"
+#: ... and the Write leaves them off the card (engine: neither THEMES nor IMAGE SET is ticked on the Service menu tab)
+PENDING_THEMES_OFF = "Pending (Themes — left off: tick Themes on the Service menu tab)"
 
 
 def _image_set_off(assets_path):
-    """True when the Service menu tab leaves IMAGE SET off the card, so the Write leaves the themes out (PAD-1393)."""
+    """``(pictures off, look and music off)``: Simon (2026-12-16) - THEMES carries the whole theme, IMAGE SET the
+    pictures only; with neither ticked on the Service menu tab the Write leaves the themes out (PAD-1393), and without
+    THEMES their video looks and music."""
     try:
         from ..plugins.stern import service_menu
-        return "image_set" in service_menu.off_keys(assets_path)
+        off = service_menu.off_keys(assets_path)
+        return ("themes" in off and "image_set" in off), ("themes" in off)
     except Exception:                                   # noqa: BLE001
-        return False
+        return False, False
 
 
 def theme_rows(mfr, assets_path):
@@ -579,7 +582,8 @@ def theme_rows(mfr, assets_path):
     colour_by = sets.get("colour") or {}
     # the Write leaves the themes off a card whose IMAGE SET row is unticked: the rows say so, as a too-long text with
     # grow off does
-    status = PENDING_THEMES_OFF if _image_set_off(assets_path) else PENDING_THEMES
+    pics_off, extras_off = _image_set_off(assets_path)
+    status = PENDING_THEMES_OFF if pics_off else PENDING_THEMES
     scenes_by = {}
     for card, per in (sets.get("scenes") or {}).items():
         for n in per:
@@ -600,6 +604,26 @@ def theme_rows(mfr, assets_path):
         for card in sorted(scenes_by.get(n) or ()):
             out.append(("%s: scene %s  —  a scene file of its own" % (who, SV.scene_id(card)[:8]),
                         "image", status, "pending"))
+    # Simon (2026-12-16): a theme's video look and music, from the Themes tab
+    music = sets.get("music") or {}
+    looks = sets.get("video") or set()
+    status = PENDING_THEMES_OFF if extras_off else PENDING_THEMES
+    for n, picks in sorted((sets.get("clips") or {}).items()):        # Simon (2026-12-16): a theme's own clips
+        who = "theme %d (%s)" % (n, names[n - 1]) if n - 1 < len(names) else "theme %d" % n
+        for rel, path in sorted(picks.items()):
+            out.append(("%s: %s  —  ← %s" % (who, rel, os.path.basename(path)),
+                        os.path.splitext(rel)[1].lstrip(".") or "video", status, "pending"))
+    for n in sorted(set(music) | set(looks)):
+        who = "theme %d (%s)" % (n, names[n - 1]) if n - 1 < len(names) else "theme %d" % n
+        if n in looks:
+            prof = SV.video_look(assets_path, n)
+            out.append(("%s: video look  —  “%s” over every video" % (who, prof.label() if prof is not None else ""),
+                        "video", status, "pending"))
+        if n in music:
+            modes = SV.music_modes(assets_path)
+            m = music[n]
+            out.append(("%s: music  —  Music mode %d%s" % (who, m, (" (%s)" % modes[m - 1]) if m - 1 < len(modes)
+                                                               else ""), "audio", status, "pending"))
     return out
 
 
@@ -954,6 +978,8 @@ def fingerprint(window, assets_path, epoch, grow_on):
         parts.append((sets.get("names"), repr(sorted((sets.get("scenes") or {}).items())),
                       sorted((n, sorted(p.items())) for n, p in (sets.get("images") or {}).items()),
                       sorted((n, sorted(r)) for n, r in (sets.get("colour") or {}).items()),
+                      sorted((sets.get("music") or {}).items()), sorted(sets.get("video") or ()),
+                      sorted((n, sorted(p.items())) for n, p in (sets.get("clips") or {}).items()),
                       _image_set_off(assets_path)))
     except Exception:                                   # noqa: BLE001
         parts.append(None)

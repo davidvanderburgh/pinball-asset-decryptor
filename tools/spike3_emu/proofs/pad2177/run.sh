@@ -28,7 +28,7 @@ PICKLOG=$OUT/picks.log; : > "$PICKLOG"
     echo "[run] game qemu pid ${QP:-none} after ${i}s"
     [ -n "$QP" ] || exit 1
     sleep 1
-    PROPS=${PROPS:-0} ROTATE=${ROTATE:-0} PICKLOG=$PICKLOG TEXT_VA=480000 nsenter -t "$QP" -n gdb-multiarch -q -batch -nx \
+    NAMES=${NAMES:-0} PROPS=${PROPS:-0} ROTATE=${ROTATE:-0} PICKLOG=$PICKLOG TEXT_VA=480000 nsenter -t "$QP" -n gdb-multiarch -q -batch -nx \
         -ex "set pagination off" -ex "set confirm off" \
         -ex "file $K/game_$WHICH" -ex "target remote 127.0.0.1:$PORT" -ex "source $K/picklog.py" \
         > "$OUT/gdb.out" 2>&1

@@ -90,6 +90,25 @@ not done says why.
   the ninth entry, so 0.1 s), and the GPG build swaps the patched file in
   (`create_tar_gz(replace=...)`). Initials are 1 to 3 letters A to Z, like
   the game's name entry. Mode champions are compiled in.
+- **Halloween and Ultraman settings: done.** The settings are not compiled
+  constants after all. `machineSettings` is an unused leftover. The live
+  settings are the `IOFeature` classes `Machine_Standard`,
+  `Machine_Pricing`, `Machine_Replay` and `Game_Features`, each saved as
+  `/game/_<class>.json`. `IOFeature.Load` reads the saved file. When there
+  is none, it reads `/game/code/config/<same name>` from the update, deletes
+  it, and saves. So the bake ships `config/_machine_*.json` in the shape
+  `Save()` writes (every setting of the class, with `which` and `value`),
+  and a fresh machine starts from it. A machine with saved settings keeps
+  its own, and there is no factory reset of settings. The stock values exist
+  only in each class's constructor (`new setting_options({min, max}, which,
+  increments, "DISPLAY")`). `plugins/spooky/unity_settings.py` reads them
+  with a small ECMA-335 metadata reader and a stack walk of the constructor
+  IL: 43 rows on Halloween, 46 on Ultraman. Replay type is left out because
+  its choices are enum names built at run time. The game program sits near
+  the end of the 0.75 GB package (minutes to stream), so the tab reads the
+  settings from the extracted project folder when one is set
+  (`prefer_project`). From the package alone it shows the names only.
+  Coil, servo and audit classes are left out.
 
 The other families keep their defaults inside the game program:
 
@@ -97,7 +116,7 @@ The other families keep their defaults inside the game program:
 | Family | Defaults | Route |
 |---|---|---|
 | Rick and Morty, Alice Cooper (P-ROC) | Same SkeletonGame YAML templates as AP | AP module reused |
-| Halloween, Ultraman | Compiled (Unity); `config/default_highscores.config` is text | Initials file; settings need a DLL patch |
+| Halloween, Ultraman | `config/default_highscores.config` text; settings are `IOFeature` JSON seeded from `config/_machine_*.json` | Initials file + starting-settings JSON (done) |
 | Beetlejuice, Scooby-Doo, Evil Dead, Texas Chainsaw | Compiled into the Unity DLL | IL patch, or a seeded live JSON |
 | Looney Tunes (Godot) | GDScript literals in the PCK | Set at boot from the PadModes autoload |
 | pinHeck | Compiled into the PRG; live data in EEPROM | Table offsets unknown |
@@ -151,12 +170,7 @@ There are no game files on hand and no emulator. Funhouse 2.0's config is encryp
 
 ## Next (in this order)
 
-1. Spooky Halloween and Ultraman settings: `machineSettings..cctor` is nine
-   `add_setting` calls with small constant defaults (Balls Per Game
-   `ldc.i4.3`, Free Play index `ldc.i4.0`). Patch those constants in
-   `Assembly-CSharp.dll` in place (one-byte `ldc.i4.N` holds 0 to 8,
-   `ldc.i4.s` up to 127).
-2. JJP: override stock adjustment defaults from the PAD runtime
+1. JJP: override stock adjustment defaults from the PAD runtime
    (`tools/jjp_emu/jjpmodes.c`), after reading the stock names live.
 
 ## Rig results (2026-12-15)
@@ -201,3 +215,10 @@ There are no game files on hand and no emulator. Funhouse 2.0's config is encryp
   `/game/highscores.config` reads MAT / CON (stock) and PAD / DVB (baked).
   Attract shows GRAND CHAMPION PAD and 2ND PLACE DVB where stock shows
   2ND PLACE CON.
+- Spooky, Halloween 1.18 settings (rebuilt with Free Play ON, Balls per game
+  5, PAD and DVB; slot 1, hidden, muted, `SPK_FRESH=1`). After a fresh boot,
+  the game's own saved `_machine_pricing.json` and `_machine_standard.json`
+  say free_play OFF / balls 3 (stock) and ON / 5 (baked). The shipped
+  `code/config/_machine_*.json` is gone afterwards, because the game
+  consumed it. Stock attract shows INSERT COINS. Baked shows FREE PLAY with
+  GRAND CHAMPION PAD.

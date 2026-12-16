@@ -12,6 +12,7 @@ import pytest
 from pinball_decryptor.core import default_settings as DS
 from pinball_decryptor.plugins.ap import settings as AP
 from pinball_decryptor.plugins.spooky import settings as SP
+from pinball_decryptor.plugins.spooky import unity_settings as US
 
 SETTINGS = """\
 Machine (Standard):
@@ -125,7 +126,7 @@ def _h78_project(tmp_path, text=H78_SCORES):
     return proj
 
 
-def test_halloween_project_has_names_but_no_settings(tmp_path):
+def test_halloween_project_without_game_program_has_names_only(tmp_path):
     d = SP.read(str(_h78_project(tmp_path)))
     assert d.rows == []
     assert [s["display"] for s in d.slots] == list(SP.HS_PLACES)
@@ -133,7 +134,7 @@ def test_halloween_project_has_names_but_no_settings(tmp_path):
     assert d.slots[0]["score_text"] == "20,000,000"
     assert d.slots[5]["initials"] == "F_M"
     assert all(s["initials_max"] == 3 for s in d.slots)
-    assert "can't be changed" in d.where
+    assert "extract this package" in d.where
 
 
 def test_halloween_names_are_written_and_bad_ones_left(tmp_path):
@@ -150,7 +151,7 @@ def test_halloween_names_are_written_and_bad_ones_left(tmp_path):
     text = files[SP.HS_REL].decode()
     assert text == crlf.replace("MAT\r\n", "PAD\r\n").replace(
         "F_M\r\n", "ZZ\r\n")
-    assert any("only the high-score names" in m for m in msgs)
+    assert set(files) == {SP.HS_REL}        # no game program: no settings
     # nothing to change: nothing written
     assert SP.bake(str(proj), None, {"CLASSIC/1": {"initials": "MAT"}}) \
         == (0, {})
@@ -188,4 +189,96 @@ def test_real_unity_packages_read(name, title, first):
         pytest.skip("no gpg")
     d = SP.read(path)
     assert d.title == title and d.rows == [] and len(d.slots) == 6
+    assert "extract this package" in d.where
     assert d.slots[0]["initials"] == first
+
+
+def test_tar_writer_adds_a_baked_file_the_project_lacks(tmp_path):
+    import tarfile
+    from pinball_decryptor.plugins.spooky.formats import create_tar_gz
+    proj = _h78_project(tmp_path)
+    out = tmp_path / "o.tar.gz"
+    create_tar_gz(str(proj), str(out),
+                  replace={"config/_machine_pricing.json": b"{}"})
+    with tarfile.open(out) as tf:
+        got = {m.name.replace("\\", "/"): tf.extractfile(m).read()
+               for m in tf if m.isfile()}
+    assert got["config/_machine_pricing.json"] == b"{}"
+    assert got[SP.HS_REL] == H78_SCORES.encode()
+
+
+# ---------------------------------------- Halloween / Ultraman settings
+PROOF = ("C:/Users/david/Documents/development/pad-triage/work/artifacts/"
+         "PAD-2140/spooky_proof")
+DLLS = {"Halloween": PROOF + "/h78_project/" + US.DLL_REL,
+        "Ultraman": PROOF + "/um_Assembly-CSharp.dll"}
+
+
+def _dll(title):
+    if not os.path.isfile(DLLS[title]):
+        pytest.skip("no %s game program here" % title)
+    with open(DLLS[title], "rb") as f:
+        return f.read()
+
+
+@pytest.mark.parametrize("title,count,wizard", [
+    ("Halloween", 43, "Boogeyman"), ("Ultraman", 46, "Zetton")])
+def test_game_program_gives_its_settings(title, count, wizard):
+    rows = US.rows_from(US.read_settings(_dll(title)))
+    by = {r["name"]: r for r in rows}
+    assert len(rows) == count
+    balls = by["_machine_standard.json:balls_per_game"]
+    assert (balls["kind"], balls["min"], balls["max"], balls["default"]) \
+        == ("number", 1, 5, 3)
+    free = by["_machine_pricing.json:free_play"]
+    assert (free["kind"], free["labels"], free["default"]) \
+        == ("enum", ["On", "Off"], 1)
+    score = by["_machine_replay.json:replay_score"]
+    assert (score["step"], score["default"]) == (1000000, 20000000)
+    assert wizard in by["_game_features.json:wizard_play"]["labels"]
+    # choices the game names at run time are left out, not guessed
+    assert "_machine_replay.json:replay_type" not in by
+    assert {r["group"] for r in rows} == {
+        "Standard", "Pricing", "Replay", "Game features"}
+
+
+def _h78_with_program(tmp_path):
+    proj = _h78_project(tmp_path)
+    dll = proj.joinpath(*US.DLL_REL.split("/"))
+    dll.parent.mkdir(parents=True)
+    dll.write_bytes(_dll("Halloween"))
+    return proj
+
+
+def test_halloween_project_reads_settings_and_names(tmp_path):
+    proj = _h78_with_program(tmp_path)
+    d = SP.read(str(proj))
+    assert len(d.rows) == 43 and len(d.slots) == 6
+    assert "fresh machine starts with these settings" in d.where
+    assert SP.prefer_project(str(tmp_path / "code_H78.pkg"), str(proj))
+    assert not SP.prefer_project(str(tmp_path / "x.iso"), str(proj))
+    assert not SP.prefer_project(str(tmp_path / "code_H78.pkg"),
+                                 str(tmp_path / "nothing"))
+
+
+def test_halloween_settings_bake_as_the_games_own_files(tmp_path):
+    import json
+    proj = _h78_with_program(tmp_path)
+    n, files = SP.bake(str(proj), {
+        "_machine_pricing.json:free_play": 0,
+        "_machine_standard.json:balls_per_game": 5,
+        "_machine_standard.json:tilt_warnings": 99},      # out of range
+        {"CLASSIC/1": {"initials": "PAD"}})
+    assert n == 3
+    assert set(files) == {"config/_machine_pricing.json",
+                          "config/_machine_standard.json", SP.HS_REL}
+    pricing = json.loads(files["config/_machine_pricing.json"])
+    assert pricing["filename"] == "_machine_pricing.json"
+    assert pricing["free_play"] == {
+        "options": ["ON", "OFF"], "increments": 0, "which": 0,
+        "display_string": "FREE PLAY", "value": "ON"}
+    assert pricing["coins_per_credit"]["value"] == 1        # stock kept
+    std = json.loads(files["config/_machine_standard.json"])
+    assert std["balls_per_game"]["which"] == std["balls_per_game"]["value"] == 5
+    assert std["tilt_warnings"]["value"] == 3               # left stock
+    assert len(std) == 15                                   # all 14 + filename

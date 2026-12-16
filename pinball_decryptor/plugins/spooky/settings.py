@@ -7,14 +7,17 @@ YAML templates ``config/game_default_settings.yaml`` and
 :mod:`..ap.settings`.  Their ``.pkg`` is the same AES-256-CBC ZIP, with
 Spooky's own keys.
 
-Halloween and Ultraman (Unity) build their settings into the game program
-(``machineSettings.cs`` in Assembly-CSharp.dll), but their default high
-scores are a plain file, ``config/default_highscores.config``: the game
-reads it when the machine has no ``/game/highscores.config`` yet (a fresh
-machine) and copies it over that file when the operator resets the scores.
-So for those two the tab edits the high-score names only.  The package is a
-GPG-encrypted tar.gz with the file near its start, so reading it streams
-only the first few entries.
+Halloween and Ultraman (Unity): their default high scores are a plain
+file, ``config/default_highscores.config``, which the game reads when the
+machine has no ``/game/highscores.config`` yet (a fresh machine) and copies
+over that file when the operator resets the scores.  Their settings are
+JSON files the game saves on the machine; a machine with none starts from
+``config/_machine_*.json`` in the update when there is one, else from the
+values in the game program (:mod:`.unity_settings` reads those and writes
+the files).  The package is a GPG-encrypted tar.gz with the high-score file
+near its start, so reading it streams only the first few entries; the game
+program sits near its end, so the settings are read from the extracted
+project folder.
 
 Spooky's other Unity and Godot games (Beetlejuice, Scooby-Doo, Evil Dead,
 Texas Chainsaw, Looney Tunes) keep their defaults inside the game program,
@@ -27,6 +30,7 @@ import tarfile
 import tempfile
 
 from ..ap import settings as AP
+from . import unity_settings as US
 
 #: what the tab says for a Spooky game it can't change
 NOT_THIS_GAME = ("This game keeps its factory settings and high scores "
@@ -41,10 +45,14 @@ HS_REL = "config/default_highscores.config"
 HS_MAX = 3
 HS_PLACES = ("Grand Champion", "1st Place", "2nd Place", "3rd Place",
              "4th Place", "5th Place")
-UNITY_WHERE = ("These are the high scores a fresh machine starts with, and "
-               "the ones it goes back to when the scores are reset. The "
-               "game's other settings are built into the game program, so "
-               "they can't be changed here.")
+UNITY_WHERE = ("A fresh machine starts with these settings and high "
+               "scores. A machine that has saved its own settings keeps them. "
+               "Resetting the high scores brings back these ones.")
+#: the same game read from its package alone: no game program to read
+UNITY_PKG_WHERE = ("A fresh machine starts with these high scores, and "
+                   "resetting the scores brings them back. To change the "
+                   "game's settings too, extract this package and pick its "
+                   "project folder on the Write tab.")
 UNITY_TIP = ("On the package: \"%s\".\nUp to 3 letters, A to Z. The game "
              "shows them on its high-score pages until someone beats the "
              "score.")
@@ -126,12 +134,24 @@ def _pkg_scores(path, fmt):
     raise ValueError(NOT_THIS_GAME)
 
 
-def _unity(text, title=""):
+def _unity(text, title="", rows=None):
     from ...core import default_settings as DS
     slots = _unity_slots(text)
     if not slots:
         raise ValueError(NOT_THIS_GAME)
-    return DS.Defaults([], slots, UNITY_WHERE, title)
+    if rows is None:
+        return DS.Defaults([], slots, UNITY_PKG_WHERE, title)
+    return DS.Defaults(rows, slots, UNITY_WHERE, title)
+
+
+def prefer_project(src, project):
+    """True when the tab should read *project* (the Write tab's project
+    folder) instead of the game file *src*: a Halloween or Ultraman package
+    holds its game program too deep to read quickly, and the extracted
+    folder has it."""
+    return (bool(project) and str(src).lower().endswith(".pkg")
+            and os.path.isfile(os.path.join(project, *US.DLL_REL.split("/")))
+            and os.path.isfile(os.path.join(project, *HS_REL.split("/"))))
 
 
 def read(path):
@@ -145,7 +165,7 @@ def read(path):
             if not os.path.isfile(hs):
                 raise ValueError(NOT_THIS_GAME)
         with open(hs, encoding="utf-8", errors="replace") as f:
-            return _unity(f.read())
+            return _unity(f.read(), rows=US.read_rows(path) or None)
     from .crypto import AES_KEYS
     from .formats import detect_game
     gf = detect_game(path)
@@ -167,7 +187,8 @@ def read(path):
 def bake(source, values, names, log=None):
     """``(n, {relative path: new bytes})`` for an extracted project folder:
     as :func:`..ap.settings.bake`, or for Halloween and Ultraman the
-    high-score file with *names* written (their settings can't be)."""
+    starting-settings files (``config/_machine_*.json``) with *values* and
+    the high-score file with *names* written."""
     hs = os.path.join(source, *HS_REL.split("/"))
     if not os.path.isfile(hs):
         return AP.bake(source, values, names, log=log)
@@ -176,15 +197,20 @@ def bake(source, values, names, log=None):
         return AP.bake(source, values, names, log=log)
     except ValueError:
         pass                                # no templates: Halloween/Ultraman
-    if values and log:
-        log("  This game's settings are built into its game program, so "
-            "only the high-score names go into this update.", "warning")
+    files = {}
+    n = 0
+    if values:
+        n, files = US.bake_files(source, values)
+        if log and n:
+            log("  Default settings: %d setting(s) written into %s"
+                % (n, ", ".join(sorted(files))))
     with open(hs, "rb") as f:
         raw = f.read()
-    new, n = patch_scores(raw.decode("utf-8", "replace"), names or {})
-    if not n:
-        return 0, {}
-    if log:
-        log("  Default settings: %d high-score name(s) written into %s"
-            % (n, HS_REL))
-    return n, {HS_REL: new.encode("utf-8")}
+    new, k = patch_scores(raw.decode("utf-8", "replace"), names or {})
+    if k:
+        files[HS_REL] = new.encode("utf-8")
+        n += k
+        if log:
+            log("  Default settings: %d high-score name(s) written into %s"
+                % (k, HS_REL))
+    return n, files

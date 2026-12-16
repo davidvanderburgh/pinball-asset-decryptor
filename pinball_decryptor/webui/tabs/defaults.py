@@ -383,6 +383,16 @@ class DefaultsTab(TabService):
             proj = self._win_var("write_assets_var")
             proj = (proj.get() if proj is not None else "") or ""
             src = proj.strip() if os.path.isdir(proj.strip()) else ""
+        elif self._mfr_key not in ("stern", "") and os.path.isfile(src):
+            # PAD-2140: a package whose settings sit too deep to read in
+            # place (Halloween, Ultraman) - its project folder has them.
+            from ...core import default_settings
+            mod = default_settings.module_for(self._mfr_key)
+            hook = getattr(mod, "prefer_project", None) if mod else None
+            proj = self._win_var("write_assets_var")
+            proj = ((proj.get() if proj is not None else "") or "").strip()
+            if hook and proj and os.path.isdir(proj) and hook(src, proj):
+                src = proj
         if src and (os.path.isfile(src) or (self._mfr_key != "stern"
                                             and os.path.isdir(src))):
             self.settings_image_var.set(os.path.normpath(src))

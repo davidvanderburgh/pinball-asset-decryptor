@@ -1,6 +1,9 @@
 """PAD-2140 proof shots: the Default Settings tab on an American Pinball game.
 
-    python scripts/shot_pad2140.py <repo> <out_png> <pkg> [before|after] [ap|spooky|spooky-names|dp]
+    python scripts/shot_pad2140.py <repo> <out_png> <pkg> [before|after] [ap|spooky|spooky-names|spooky-h78|dp] [project]
+
+[project] is an extracted project folder to use as the Write tab's project
+(Halloween's settings are read from it); a fresh empty one otherwise.
 
 <repo> is the source tree to serve (the ticket branch, or a ``git archive`` of
 main for the "before" shot).  The app opens with American Pinball picked and
@@ -32,7 +35,10 @@ sys.exit(host.main())
 
 #: the rows each maker's shot stages: Free Play changed, five balls
 ROWS = {
-    "spooky-names": (),                  # Halloween / Ultraman: no settings
+    "spooky-names": (),                  # Halloween / Ultraman package alone
+    # Halloween read from its project folder: free play off to start with
+    "spooky-h78": (("_machine_pricing.json:free_play", "0"),
+                   ("_machine_standard.json:balls_per_game", "5")),
     "ap": (("Pricing/Free Play", "0"), ("Standard/Balls Per Game", "5")),
     # Alice Cooper ships with free play on: the shot turns it off
     "spooky": (("Machine (Pricing)/Free Play", "1"),
@@ -49,10 +55,12 @@ def main():
     mode = sys.argv[4] if len(sys.argv) > 4 else "after"
     mfr = sys.argv[5] if len(sys.argv) > 5 else "ap"
     rows = ROWS[mfr]
-    mfr = mfr.split("-")[0]              # spooky-names: Spooky, names only
+    mfr = mfr.split("-")[0]              # spooky-names / -h78: Spooky
     scratch = tempfile.mkdtemp(prefix="pad2140-")
     project = os.path.join(scratch, "Game Extract")
     os.makedirs(project)
+    if len(sys.argv) > 6:
+        project = os.path.abspath(sys.argv[6])
     launcher = os.path.join(scratch, "launch2140.py")
     with open(launcher, "w", encoding="utf-8") as f:
         f.write(LAUNCHER % repo)

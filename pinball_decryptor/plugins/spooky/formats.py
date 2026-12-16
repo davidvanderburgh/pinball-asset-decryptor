@@ -1,6 +1,7 @@
 """File-format detection + archive helpers for Spooky game files."""
 
 import io
+import time
 import os
 import struct
 import tarfile
@@ -355,9 +356,11 @@ def _create_tar_impl(out_path, mode, all_files, all_dirs, total, progress_cb, pa
             count += 1
             if progress_cb:
                 progress_cb(count, total, rel + "/")
+        added = set()
         for full, rel in all_files:
             new = replace.get(rel.replace("\\", "/"))
             if new is not None:
+                added.add(rel.replace("\\", "/"))
                 ti = tf.gettarinfo(full, arcname=rel)
                 ti.size = len(new)
                 tf.addfile(ti, io.BytesIO(new))
@@ -381,6 +384,12 @@ def _create_tar_impl(out_path, mode, all_files, all_dirs, total, progress_cb, pa
             count += 1
             if progress_cb:
                 progress_cb(count, total, rel)
+        for arc in sorted(set(replace) - added):
+            # a baked file the project doesn't have (PAD-2140: Halloween's
+            # config/_machine_*.json starting settings)
+            ti = tarfile.TarInfo(arc)
+            ti.size, ti.mode, ti.mtime = len(replace[arc]), 0o644, int(time.time())
+            tf.addfile(ti, io.BytesIO(replace[arc]))
 
 
 def _add_pad_modes(tf, pad_modes):

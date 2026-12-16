@@ -209,6 +209,9 @@ MUSIC_KEYS = tuple(music_key(s, m) for m in range(1, MUSIC_MODES_MAX + 1) for s 
 
 #: shots that are no one's to light: the slings, lanes, pops and skill shot, and the cabinet's buttons
 _NOT_SIDES = re.compile(r"(?i)sling|return lane|outlane|pop bumper|skill shot|button|trough")
+#: round 10 (DoomWalrus666: "add the pop bumper as a shot option"): what the page's shot picker leaves out - the pops
+#: are offered (no one's by default; the battle counts a shot at most twice a second, so a pop's kicks count as one)
+_NOT_PICKED = re.compile(r"(?i)sling|return lane|outlane|skill shot|button|trough")
 
 
 class BattleError(ValueError):
@@ -262,6 +265,26 @@ def port_shot_places(port_text):
     return [(n, (sum(xs[n]) / len(xs[n])) if n in xs else None) for n, _b in shots]
 
 
+def one_colour_shots(port_text):
+    """Round 10: the shots whose inserts are all one-colour lamps (a ``lamp`` line with a single id): lit, they glow
+    in the colour of their own lens whatever the fighter's colour is (Godzilla's Shield ramp spinner, its Maser)."""
+    shots = {}
+    for line in port_text.splitlines():
+        m = re.match(r"shot\s+(0x[0-9a-fA-F]+)\s+(.+?)\s*$", line)
+        if m:
+            shots[m.group(2)] = int(m.group(1), 16)
+    rgb, mono = set(), set()
+    for line in port_text.splitlines():
+        m = re.match(r"lamp\s+(\S+)\s+(0x[0-9a-fA-F]+)\s", line)
+        if not m:
+            continue
+        mask = int(m.group(2), 16)
+        for name, bit in shots.items():
+            if mask & bit:
+                (rgb if "," in m.group(1) else mono).add(name)
+    return sorted(mono - rgb)
+
+
 def default_sides(port_text):
     """The shots each player has by default: player 1 (the left flipper) the right side of the playfield, player 2 the
     left, each shot by where its inserts are. Shots with no insert, and the slings, lanes, pops and buttons, are no
@@ -294,18 +317,30 @@ def _colour(v, dflt="#ffffff"):
 
 
 #: a fighter's animations on the fight screen (PAD-2078 round 2): standing, a hit of theirs, their ability
-SPRITE_STATES = ("idle", "hit", "special")
+SPRITE_STATES = ("idle", "hit", "special", "hurt")     # round 10: "hurt", shown as the rival hits it
 SPRITE_FPS_MAX = 30
 
 
 def clean_sprite(sp):
-    """A fighter's own animation files (``idle``, ``hit``, ``special``: a picture, an animated GIF / PNG / WebP or a
+    """A fighter's own animation files (``idle``, ``hit``, ``special``, ``hurt``: a picture, an animated GIF / PNG / WebP or a
     video clip), ``fps`` (0: each file's own speed) and ``flip`` (mirror them)."""
     sp = sp if isinstance(sp, dict) else {}
     out = {k: str(sp.get(k) or "") for k in SPRITE_STATES}
     out["fps"] = _int(sp.get("fps"), 0, SPRITE_FPS_MAX, 0)
     out["flip"] = bool(sp.get("flip"))
     return out
+
+
+#: round 10 (DoomWalrus666: "portraits are badly framed"): a portrait's framing - its zoom in percent, and the point of
+#: the picture (percent across, down) at the middle of its card. The default fills the card from the picture's middle
+FRAME_ZOOM = (100, 300)
+FRAME_DEFAULT = {"zoom": 100, "x": 50, "y": 50}
+
+
+def clean_frame(fr):
+    fr = fr if isinstance(fr, dict) else {}
+    return {"zoom": _int(fr.get("zoom"), FRAME_ZOOM[0], FRAME_ZOOM[1], 100),
+            "x": _int(fr.get("x"), 0, 100, 50), "y": _int(fr.get("y"), 0, 100, 50)}
 
 
 def clean_fighter(f):
@@ -323,6 +358,7 @@ def clean_fighter(f):
         "sprite": clean_sprite(f.get("sprite")),
         "intro": str(f.get("intro") or ""),
         "size": _int(f.get("size"), FIGHTER_SIZE[0], FIGHTER_SIZE[1], FIGHTER_SIZE_DEFAULT),
+        "frame": clean_frame(f.get("frame")),
         "ability": {"name": _clip(ab.get("name"), ABILITY_NAME_MAX).upper() or ABILITIES[kind][0].upper(),
                     "kind": kind, "value": _int(ab.get("value"), lo, hi, dflt)},
     }
@@ -811,7 +847,8 @@ def page_state(project, game, port_text):
     return {
         "offered": True, "on": cfg["on"], "cfg": cfg,
         "problems": problems(cfg, names or None),
-        "shots": [n for n in names if not _NOT_SIDES.search(n)],
+        "shots": [n for n in names if not _NOT_PICKED.search(n)],
+        "one_colour": [n for n in one_colour_shots(port_text) if not _NOT_PICKED.search(n)] if port_text else [],
         "abilities": [{"key": k, "label": v[0], "unit": v[1], "lo": v[2][0], "hi": v[2][1], "does": v[3]}
                       for k, v in ABILITIES.items()],
         "lit_kinds": [{"value": "all", "label": "All lit"}, {"value": "rotate", "label": "A few, moving on"},
@@ -826,6 +863,7 @@ def page_state(project, game, port_text):
         "idle_max": IDLE_MAX, "idle_step": IDLE_STEP,
         "size_min": SIZE[0], "size_max": SIZE[1],
         "fsize_min": FIGHTER_SIZE[0], "fsize_max": FIGHTER_SIZE[1],
+        "zoom_min": FRAME_ZOOM[0], "zoom_max": FRAME_ZOOM[1],
         "max_fighters": MAX_FIGHTERS, "max_places": MAX_LOCATIONS, "bonus_max": BONUS_MAX,
         "swap_min": SWAP_EVERY[0], "swap_max": SWAP_EVERY[1],
     }

@@ -122,6 +122,16 @@ The other families keep their defaults inside the game program:
 
 There are no game files on hand and no emulator. Funhouse 2.0's config is encrypted.
 
+## Next (in this order)
+
+1. Dutch Pinball TBL: patch `setting.default` in `database/database_default.db`
+   on Write. The tab says the high-score names can't be changed. Rig proof
+   on the dp emulator.
+2. Spooky Halloween and Ultraman: high-score names only, from
+   `config/default_highscores.config`. The tab says the settings can't be.
+3. JJP: override stock adjustment defaults from the PAD runtime
+   (`tools/jjp_emu/jjpmodes.c`), after reading the stock names live.
+
 ## Rig results (2026-12-15)
 
 - American Pinball, Houdini 21.10.25: the first baked run changed only the

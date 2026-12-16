@@ -37273,7 +37273,9 @@ static void pic_arm(void)
  *   option  <k> <key> <min> <max> <default> <kind> <row caption> <help line>      k = 1..n, as the menu numbers them
  * Spike 2 only (the app never shares rows on a 64-bit program). */
 #define MSET_BASE  0xfade0000u
-#define MSET_N     24                                     /* Simon (2026-12-02): 8 shared, more on sub-pages */
+#define MSET_N     64                                     /* PAD-2184: every setting of PAD's (47), more than the 33 folders hold */
+#define MSET_CFG   65536u                                 /* PAD-2184: settings.cfg read whole (33 folders came to 4.5 KB) */
+#define MSET_KEEP  8192u                                  /* PAD-2184: MSET_STATE, a line per setting */
 #define MSET_NAP   50u
 #define MSET_GRACE 3000u
 static const char *const MSET_FILES[] = { "/usr/local/padmode/settings.cfg", "/dump/settings.cfg" };
@@ -37534,7 +37536,7 @@ static void mset_boot_card(void)
 /* the values the settings had when the machine last ran, by key ("music_mode 2"); a key not there takes its default */
 static void mset_state_read(void)
 {
-    static char raw[1024];
+    static char raw[MSET_KEEP];
     long n = pm_read_file(MSET_STATE, raw, sizeof raw - 1), i;
     unsigned k;
     for (k = 1; k <= mset_n; k++) mset_word[k] = (unsigned)mset_opt[k].def;
@@ -37566,7 +37568,7 @@ static void mset_state_read(void)
 extern int fsync(int);
 static void mset_state_write(void)
 {
-    static char b[1024];
+    static char b[MSET_KEEP];
     static const char tmp[] = "/dump/pad_settings.state.tmp";
     unsigned k;
     int n = 0, fd;
@@ -37583,7 +37585,7 @@ static void mset_state_write(void)
 /* settings.cfg, read once (the first setting_addr, or the arm) */
 static void mset_load(void)
 {
-    static char raw[4096];
+    static char raw[MSET_CFG];
     long n = -1, i, start = 0;
     unsigned k;
     if (mset_loaded) return;
@@ -37591,6 +37593,8 @@ static void mset_load(void)
     for (k = 0; k < sizeof MSET_FILES / sizeof MSET_FILES[0] && n < 0; k++)
         n = pm_read_file(MSET_FILES[k], raw, sizeof raw - 1);
     if (n <= 0) return;
+    if ((unsigned long)n >= sizeof raw - 1)              /* PAD-2184: a file cut short loses its last folders' names */
+        say("more settings: settings.cfg is bigger than the %u bytes read - its last lines are not read", MSET_CFG - 1u);
     raw[n] = 0;
     for (i = 0; i <= n; i++) {
         if (i < n && raw[i] != '\n') continue;

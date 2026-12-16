@@ -25,7 +25,7 @@ def _layout(tmp_path):
     """The layout proven in the emulator: Folder A..H under Special Settings, three folders in each, a setting each."""
     keys = [k for k in SM.TICK_KEYS if k in SM.STANDIN_OK and k != "edition"]
     keys += ["handicap", "colour_blind", "spoken_scores", "saved_progress", "video_modes"]
-    keys = list(dict.fromkeys(k for k in keys if k in SM.STANDIN_OK))[:MS.MSET_MAX]
+    keys = list(dict.fromkeys(k for k in keys if k in SM.STANDIN_OK))[:24]
     assert len(keys) == 24
     pages = []
     for i, name in enumerate("ABCDEFGH"):
@@ -76,3 +76,42 @@ def test_the_tab_offers_the_room():
     got = MS._page_entries(t)
     assert MS.page_count_word(t, tree[0], got[1])                           # the game's page count can be raised
     assert len(MS.free_pages(t)) + MS.MAX_NEW_PAGES == 33
+
+
+def test_settings_parked_in_the_panel_leave_none_off(tmp_path):
+    """PAD-2184 (DoomWalrus666): 24 settings on the map's rows and 2 more parked in its Settings panel (each kept at its
+    value with no row) left the last two placed off the card - "The folders under Special Settings are full" - with 9 of
+    33 folders in use. The runtime kept 24 settings; it keeps every one of PAD's now."""
+    from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable
+    t = AdjustmentTable(_elf())
+    keys, jobs = _layout(tmp_path)
+    parked = [k for k in sorted(SM.STANDIN_OK) if k not in keys and k in MS.FIXED_OK and k not in MS.SLOT_KEYS][:2]
+    assert len(parked) == 2
+    for k in parked:
+        job = SM._placeholder(E, k, _log)
+        job.KEY, job.placeholder = k, True
+        jobs.append(job)
+    p = str(tmp_path / "proj")
+    jobs = SM.arrange(p, jobs)
+    rows = [j.wanted() for j in jobs]
+    assert [r[0] for r in rows if r[3].get("pool")] == parked
+    st, _writes, _cat, refused = MS.plan_many(t, rows)
+    assert not refused
+    by = {s.key: s for s in st}
+    assert all(by[k].pages[0] is not None for k in keys)            # every placed one on its row
+    assert all(MS.is_fixed(by[k]) for k in parked)                   # the parked ones kept at their values
+    text = MS.shared_cfg_text(st)
+    assert len(text.encode("utf-8")) <= MS.MSET_CFG_MAX
+
+
+def test_the_runtime_keeps_every_setting_and_reads_its_whole_table():
+    """PAD-2184: MSET_N holds every setting of PAD's, and settings.cfg is read whole - 33 folders made 4.5 KB of it, past
+    the 4 KB the runtime read (the last folders' names were cut off)."""
+    src = open(_SRC, encoding="utf-8").read()
+    assert int(re.search(r"#define MSET_N\s+(\d+)", src).group(1)) == MS.MSET_MAX >= len(MS.SETTINGS)
+    assert int(re.search(r"#define MSET_CFG\s+(\d+)u", src).group(1)) - 1 == MS.MSET_CFG_MAX
+    assert "static char raw[MSET_CFG];" in src and src.count("static char raw[MSET_KEEP];") == 1
+    assert "static char b[MSET_KEEP];" in src
+    keep = int(re.search(r"#define MSET_KEEP\s+(\d+)u", src).group(1))
+    # the state file: a line per setting, its key (40 at most) and value
+    assert keep - 64 >= MS.MSET_MAX * (40 + 1 + 10 + 1)

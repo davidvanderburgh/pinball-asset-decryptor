@@ -259,5 +259,6 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .sm-reset:hover { color: #fff; }
 .sm-list-rows .sm-row.ours { cursor: pointer; }
 /* Simon (2026-12-16): "any setting which has been setup - make it have a colour - perhaps a dim green" */
-.mm-tile.mm-setup:not(.mm-blank) { background: rgba(76, 196, 124, .16) !important; }
-.mm-tile.mm-setup.in-off { background: rgba(76, 196, 124, .08) !important; }
+/* (Simon: "just crazy dim. We need to get them a bit more visible") */
+.mm-tile.mm-setup:not(.mm-blank) { background: rgba(76, 196, 124, .34) !important; }
+.mm-tile.mm-setup.in-off { background: rgba(76, 196, 124, .2) !important; }

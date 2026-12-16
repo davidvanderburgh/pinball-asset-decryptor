@@ -995,6 +995,14 @@ int pm_screen_game_on(void);             /* 1 while a mode of yours has the game
  * pm_screen_game(1) on the first step this reads 1: the game's own launch (Rush, Godzilla: ~0.5 s after the serve)
  * is held from then on. */
 int pm_ball_in_shooter_lane(void);
+/* PAD-2078 round 13: the ball kept in the trough. pm_trough_hold(1), for the mode that has the whole game (pm_own_game),
+ * makes a drain stay in the trough: the game's drain is answered as handled, so it serves no ball and ends no ball, and
+ * a drain to one arms no ball save. A ball save already running still serves. The next serve the mode asks for
+ * (pm_ball_save, pm_multiball_start) brings a ball back out; pm_trough_hold(0) gives the drain back to the game.
+ * 1 = set (0 refused: not the whole game's mode, no game, a tilt, or no drain hook). Given back by itself when the mode
+ * ends or gives the game back. pm_trough_kept: 1 while the hold is on and no ball is in play. Spike 2 only. */
+int pm_trough_hold(int on);
+int pm_trough_kept(void);
 
 #ifdef PM_INPUT_FOLD
 /* PAD-1656: the one step of the input block, shared by the runtime and the desk harness (and lifted by the tests):

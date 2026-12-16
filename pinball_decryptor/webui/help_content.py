@@ -1577,6 +1577,29 @@ HELP_CONTENT = {
     # the mode maker is in every copy since PAD-763 (core/preview.RELEASED).
     # The key stays so every notebook tab has an entry.
     # PAD-1554: add-ons made by other people, pulled from their author's project (webui/tabs/plugins.py)
+    # Simon (2026-12-16): the Themes tab
+    "Themes": [
+        ("What a theme is",
+         "A theme is another look for the game that the operator picks in the service menu (the **Themes** "
+         "row). It shows from the next power up.\n\n"
+         "Theme 1 is the project as it is. Each other theme starts the same as theme 1 and keeps only what you "
+         "change for it:\n\n"
+         "- **Pictures**: choose them on the Images tab with the theme picked (**Edit pictures** takes you there).\n"
+         "- **Picture colors**: a color profile of its own for a picture, in the Colors bar on Images or Scenes.\n"
+         "- **Video look**: a color look over every video the game plays, such as black and white or sepia.\n"
+         "- **Music**: one of the project's Music modes.\n\n"
+         "A theme can hold any of these alone. A theme with only a video look, or only music, is fine."),
+        ("Video look",
+         "Tick **Video look** and the Colors bar opens on the theme's look. Use it as you would for a picture: "
+         "presets, sliders, curves. Saturation at 0 gives black and white.\n\n"
+         "The machine changes the colors as it plays each video, so the videos are not stored twice and the card "
+         "is no bigger. Pictures, text and scores drawn over the video are not changed."),
+        ("Music",
+         "Pick one of the project's Music modes. Picking the theme in the service menu sets the **Music Mode** "
+         "row to it, and the operator can still change that row afterwards. On a card with no Music Mode row, "
+         "the theme's music plays. With **As the Music Mode row**, the row decides as it does without themes.\n\n"
+         "Make Music modes on the Audio tab first."),
+    ],
     "Plugins": [
         ("What it's for", [
             "Optional add-ons that other people made and publish themselves. A plugin is not part of this app: "
@@ -4711,6 +4734,21 @@ PREVIEW_HELP["modes"]["Video Modes"] = [
     ]),
 ]
 
+# PAD-2119: the tab shows on every machine the engine makes video modes for; how the mode gets onto each
+PREVIEW_HELP["modes"]["Video Modes"] += [
+    ("Getting it onto the machine", [
+        "- **Barrels of Fun and The Big Lebowski:** **Make the machine's files…** takes the game's update and makes "
+        "the mode's folder. Pick that folder in the Video mode row of the Multi-boot tab, and the multi-boot "
+        "update carries the mode.\n"
+        "- **American Pinball:** **Make the machine's files…** takes the game's code package and makes the same "
+        "package with the mode in it.\n"
+        "- **Pinball Brothers:** **Make the machine's files…** takes the game's update and makes a small update the "
+        "machine installs from a USB stick. On Predator it makes the next FAST update.\n"
+        "- **CGC and Stern Spike 1:** Write builds the video mode into the card. A card takes one video mode: the "
+        "first in the project, by name. On Spike 1, if the game can't take one, Write says so before it starts.",
+    ]),
+]
+
 # PAD-1671: finding your way round the editor
 PREVIEW_HELP["modes"]["Video Modes"] += [
     ("The editor", [
@@ -4889,6 +4927,47 @@ PB_MODES_HELP = [
 ]
 
 
+def _bof_modes_games():
+    """The Barrels of Fun games and versions custom modes run on, read off their port reports now."""
+    from ..plugins.bof import custom_modes as BM
+    names = [t["name"] for t in BM.titles()]
+    return ("Custom modes run on these games and versions: " + ", ".join(names) + ". The game is the selected "
+            ".fun's. Select another .fun to make modes for another game.") if names else ""
+
+
+#: PAD-2156: the Modes tab on a Barrels of Fun game (webui/modes_bof.py) - the Spooky page's form
+BOF_MODES_HELP = [
+    ("What it's for", [
+        "Make modes of your own for a Barrels of Fun game. A mode runs inside the game. The game's own "
+        "switches start it, and its shots score through the game's own scoring. The game's own callouts, lamps "
+        "and coils go with it. A panel over the game's screen shows its title, its total and its time left. "
+        "The game's own modes go on as they were.",
+    ]),
+    ("Which games", lambda: _bof_modes_games()),
+    ("Making a mode", [
+        "Your modes are on the left. **New mode** starts one, made with blocks or with the form. Every switch, "
+        "sound, lamp and coil is picked from the game's own list, so nothing can be misspelt.",
+        "**Started by** and **Hits to start** say what starts it. **Scoring shots** and **Points a shot** say "
+        "what it scores. **Seconds** is how long it runs (0: until the ball ends). **Shots to complete** and "
+        "**Completion bonus** end it early with a bonus. A mode also ends when the ball ends or the game tilts.",
+        "The game rounds its awards to 10 points, and its playfield multiplier counts for a mode's points as "
+        "for its own awards.",
+        "**Starts in place of the game's mode** runs your mode when the game would start one of its own, "
+        "instead of it.",
+        "**Coils** fires the game's own coils: no flippers, trough or plunger. Holding a magnet, post, peg or "
+        "diverter on is off until **Coil holds on this title** in Every mode of this game is on.",
+        "**Check** runs after every change and lists anything the game would not take.",
+    ]),
+    ("Trying and installing", [
+        "**Try it** starts the game in the Emulate BoF tab with your modes in it. Start a game there and make "
+        "a mode's start shots.",
+        "**Build** writes a folder with the mode runtime and your modes. On Labyrinth, pick that folder as "
+        "**Custom modes** on the Multi-boot tab and write the card: the game plays them from its next start. "
+        "Dune's and Winchester's machines can't take them yet, so on those games try them in the emulator.",
+    ]),
+]
+
+
 #: PAD-1417: the Modes tab on a Spooky game (webui/modes_spooky.py) - the JJP editor's form
 SPOOKY_MODES_HELP = [
     ("What it's for", [
@@ -4973,6 +5052,8 @@ def sections_for(tab_name, mfr=None):
         return _render_sections(SPOOKY_MODES_HELP)
     if tab_name == "Modes" and getattr(caps, "pb_modes", False) and not getattr(caps, "modes", False):
         return _render_sections(PB_MODES_HELP)
+    if tab_name == "Modes" and getattr(caps, "bof_modes", False) and not getattr(caps, "modes", False):
+        return _render_sections(BOF_MODES_HELP)
     out = list(HELP_CONTENT.get(tab_name) or [])
     try:
         from ..core import preview

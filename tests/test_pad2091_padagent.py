@@ -331,3 +331,32 @@ def test_pokemon_progress_is_kept_under_the_games_own_names_and_added_up(rig, tm
     r = play(30, (5, 1))
     assert r["player_properties"]["property_list"] == {"pok_pk_berries_collected": 13, "pok_pk_pokemon_scanned": 3}
     assert (store / TITLE / "game_code").read_text() == "POK"
+
+
+def test_an_avatar_fetch_is_answered_failed_at_once(rig):
+    # Pokemon asks the agent to fetch each Home Team player's avatar and shows a spinner until it hears back;
+    # "failed" (state 2 in the status) makes it show its own default avatar (PAD-2091, PokeyCat)
+    start, _store, _log = rig
+    g = start()
+    g.handshake()
+    url, path = "http://127.0.0.1:9/pad-no-avatar.png", "/connectivity/cache/Connectivity/Avatars/pad-no-avatar.png"
+    g.send(33, struct.pack("<QQIII", 7, 0, 1, 1, 0) + _s(url) + _s(path))
+    typ, body = g.recv()
+    assert typ == 34
+    rid, done, _a, _b, _c, http, _d, state, _e = struct.unpack_from("<QQQQIIIII", body)
+    assert (rid, done, http, state) == (7, 0, 404, 2)
+    k = struct.calcsize("<QQQQIIIII")
+    n, = struct.unpack_from("<I", body, k)
+    assert body[k + 4:k + 4 + n].decode() == url
+    m, = struct.unpack_from("<I", body, k + 4 + n)
+    assert body[k + 8 + n:k + 8 + n + m].decode() == path
+
+
+def test_players_carry_an_avatar_link(rig):
+    # an empty avatar_url leaves the player a spinner for good on Pokemon's Home Team screen
+    start, _store, _log = rig
+    g = start()
+    g.handshake()
+    r = g.login(ANN)
+    prof = r["json"]["user"]["profile"]
+    assert prof["avatar_url"].startswith("http://127.0.0.1:9/") and len(prof["avatar_sha256"]) == 64

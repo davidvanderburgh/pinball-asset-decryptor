@@ -960,3 +960,19 @@ and Morty (`modes/proc/proof_place.py`), `proof_pad2042/run_spk.sh <title>`
 AWARD), Texas Chainsaw (mystery: four lanes, then the front scoop held) and
 Legends of Tera (skillshot). Rig balls end with `rigrun.sh endball:<n>`, which
 hits a valid-playfield switch first (Tera keeps drained balls until one).
+
+## PAD-2130: handicap and difficulty
+
+title.cfg can set `handicap = <p1> [p2 p3 p4]` (-3 to +3 each, `on` = all 0) and
+`difficulty = very_easy|easy|medium|hard|extra_hard`; a mode opts out of the handicap with
+`use_handicap = no`. At each mode start the runtime scales the base values for the player up:
+seconds and the ball saves by the time shares (handicap 70..130 %, difficulty 125..75 %),
+shots to finish and starts (when more than 1) by the opposite shares. It logs one line, the same
+on every runtime: `"<name>": player 1 handicap +2, difficulty Medium: 36 s (30), shots to finish 3 (4), ...`.
+
+The operator changes them on the machine on a page of ours (P-ROC, Unity, Godot): hold both
+flipper buttons 5 s in attract; left flipper = next row, right = next value, both = save and
+close, 20 s idle also saves. Saved values win over title.cfg on the next boot. P-ROC and the
+glue_pc Unity titles keep the presses from the game while the page is open; Godot can't, so it
+switches the flippers off instead. pinHeck has no page: it plays what title.cfg says.
+Plan and proofs: docs/plans/pad2130_handicap.md.

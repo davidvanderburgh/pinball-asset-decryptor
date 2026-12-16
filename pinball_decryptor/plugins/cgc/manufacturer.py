@@ -26,6 +26,9 @@ class CGCManufacturer(Manufacturer):
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=False, iso=False,
         transcribe=True,
+        # PAD-2119: the Video Modes tab; Write builds the project's video modes into the card
+        # (plugins/cgc/video_modes.py, PAD-1676).
+        video_modes=True,
         # WPC remakes (MM/AFM/MB) ship the original Williams ROM --
         # surfaces a "Decode DMD scenes (experimental)" checkbox that
         # decodes scenes/animations/fonts into output_dir/dmd/.
@@ -48,6 +51,14 @@ class CGCManufacturer(Manufacturer):
         # The DMD scenes and fonts in dmd/ are decoded from the WPC ROM for
         # viewing only, so image_slot_dirs() leaves them out.
         replace_image=True,
+        audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
+        # Leveling lands exactly for every sound the games play: the loose
+        # WAVs, the .bnk banks and Cactus Canyon's new_audio/ (usb.so, PCM).
+        # The one exception is Cactus Canyon's dcs_audio/ streams: the
+        # external DCSEncoder is lossy and measured them 2-3 LU under what
+        # they were staged at, and nothing corrects that after encoding. It
+        # does not matter in play: the remake never opens the sound ROMs
+        # (PAD-2095), and Write already warns that those edits go unheard.
         # Flash a built installer .img straight onto the card / USB drive from
         # the GUI -- a dd-style whole-image write, so users don't need a
         # separate imaging tool (Etcher / Rufus / Win32DiskImager).  Same
@@ -201,37 +212,41 @@ class CGCManufacturer(Manufacturer):
         return tuple(_DERIVED_SUBDIRS)
 
     def audio_forces_length_match(self, assets_dir=None):
-        # Pulp Fiction stores audio in JPS ``.bnk`` banks whose slots are
-        # FIXED-LENGTH: Write splices each replacement into the original
-        # slot in place, trimmed or padded to the stock byte length,
-        # because the game engine reads each sound's length from a bank
-        # record and validates it -- a different length silences that slot
-        # and desyncs the rest of the bank.  So there the "Trim / pad"
-        # toggle is mandatory, not a choice (forced on + disabled).
-        #
-        # The WPC remakes (MM/AFM/MB) instead store loose ``.wav`` files
-        # the engine plays at whatever length they are, so length stays a
-        # free user choice for those extracts.  We tell the two apart by
-        # the presence of a bank file, so the lock only kicks in once a
-        # Pulp Fiction extract is actually scanned.
+        # Pulp Fiction stores audio in JPS ``.bnk`` banks, so the Audio tab's
+        # "Trim / pad" choice doesn't apply: each replacement keeps its own
+        # length (audio_grows) unless "Cut to the original's length" is
+        # ticked.  The WPC remakes (MM/AFM/MB) store loose ``.wav`` files the
+        # engine plays at whatever length they are, so trimming stays a free
+        # choice there.  We tell them apart by the bank files, so this only
+        # kicks in once a Pulp Fiction extract is scanned.
+        return self._has_banks(assets_dir)
+
+    def audio_grows(self, assets_dir=None):
+        # PAD-2161: Write rewrites a bank's sound list (each sound's length
+        # and position) so a replacement plays at its own length.  The one
+        # buffer whose list entry doesn't read as expected (a RIFF clip in
+        # pfsndfx) is fitted instead, and the build log says so.
+        return self._has_banks(assets_dir)
+
+    @staticmethod
+    def _has_banks(assets_dir):
         if not assets_dir:
             return False
         import glob
         return bool(glob.glob(os.path.join(assets_dir, "data", "*.bnk")))
 
     def audio_length_note(self):
-        return ("Pulp Fiction's music and speech live in fixed-length bank "
-                "slots — each replacement is automatically trimmed or padded "
-                "to its original slot's length (a different length would "
-                "silence the sound and mistime the rest of the bank on the "
-                "machine). The WPC remakes (Medieval Madness / Attack From "
-                "Mars / Monster Bash) use loose .wav files that play at their "
-                "own length, so trimming isn't needed there. Cactus Canyon's "
-                "music, speech and effects also play to their full length, as "
-                "long as the card has room: its game partition has about 20 "
-                "MB to spare (around 3.5 minutes of sound in all). Longer "
-                "sounds past that are cut to their original length when the "
-                "image is built, and the build log names each one.")
+        return ("Pulp Fiction plays each replacement at its own length, "
+                "unless you tick Cut to the original's length. If the card "
+                "runs out of room, the longer sounds are cut to their "
+                "original length and the build log names each one. "
+                "The remakes of Medieval Madness, Attack From Mars and "
+                "Monster Bash play loose .wav files at their own length. "
+                "Cactus Canyon plays its music, speech and effects at full "
+                "length while the card has room: about 20 MB, or around "
+                "3.5 minutes of sound in all. Past that, longer sounds are "
+                "cut to their original length and the build log names "
+                "each one.")
 
     def decode_dmd_applies(self, input_path):
         # MM/AFM/MB: decode the bundled Williams WPC ROM to PNG scenes + MP4s.
@@ -326,3 +341,16 @@ class CGCManufacturer(Manufacturer):
                 "image to the internal eMMC, then you reseat the original "
                 "card / reboot into the new build (keep a backup of the "
                 "untouched card first).")
+
+
+# My machines (PAD-2128): a Chicago Gaming machine is the card image it runs,
+# and CGC's code-update article says when a newer image is out.
+from ...core import machine_kinds as _machine_kinds  # noqa: E402
+from . import machine_info as _machine_info  # noqa: E402
+_machine_kinds.register(
+    "cgc", "Chicago Gaming", _machine_info.identify, _machine_info.titles(),
+    _machine_info.version_words, "card image",
+    [("Chicago Gaming card images", "*.img")],
+    "a Chicago Gaming card image", "cgc-img",
+    page=_machine_info.PAGE, parse=_machine_info.parse_code_page,
+    page_words="Chicago Gaming's code-update page")

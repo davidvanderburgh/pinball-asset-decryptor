@@ -7,6 +7,7 @@ into the unified app's :class:`BasePipeline` contract.
 import hashlib
 import json
 import os
+import shutil
 import threading
 
 from ...core.checksums import generate_checksums
@@ -65,13 +66,24 @@ class _BasePipeline(_CoreBasePipeline):
 class ExtractPipeline(_BasePipeline):
 
     def __init__(self, input_path, output_dir, log_cb, phase_cb, progress_cb,
-                 done_cb, indeterminate_cb=None, convert_vids=False):
+                 done_cb, indeterminate_cb=None, convert_vids=False,
+                 extract_categories=None, videos_only=False):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb,
                          indeterminate_cb)
         self.input_path = input_path
         self.output_dir = output_dir
         self.game_file = None
         self.convert_vids = convert_vids
+        #: PAD-2125: the Extract tab's "Godot project" box (off by default)
+        self.godot_project = bool((extract_categories or {}).get("godot"))
+        # PAD-2127: just the shipped clips, for the Video tab's quality
+        # report and source search -- no Unity / Godot derivatives (never a
+        # slot) and no checksums (the folder is thrown away).
+        self.videos_only = videos_only
+        self._only = None
+        if videos_only:
+            from ...core.image_videos import is_video_name
+            self._only = is_video_name
 
     def _run_phases(self):
         # Phase 0: Detect
@@ -127,6 +139,10 @@ class ExtractPipeline(_BasePipeline):
             self.done(False, "Canceled")
             return
 
+        if self.videos_only:
+            self.done(True, "Read the clips of %s." % self.game_file.game_name)
+            return
+
         # Engine-specific loose-asset extraction
         if self.game_file.game_name in UNITY_GAMES:
             self._extract_unity_assets_from_output()
@@ -166,6 +182,17 @@ class ExtractPipeline(_BasePipeline):
     def _extract_aes_pkg(self):
         fmt = self.game_file.format_type
         key = AES_KEYS[fmt]
+        if self.videos_only:
+            # Same container as American Pinball's: decrypt the ZIP's
+            # directory and its clips in place, not the whole archive.
+            from ..ap.crypto import AesPkgReader
+            self.log("Reading the clips out of the AES-256-CBC package...")
+            with AesPkgReader(self.input_path, key) as raw:
+                files = extract_zip(raw, self.output_dir,
+                                    progress_cb=lambda d, t, n:
+                                    self.progress(d, t, n), only=self._only)
+            self.log(f"Extracted {len(files)} files", "success")
+            return
         self.log("Decrypting AES-256-CBC...")
         temp_zip = os.path.join(self.output_dir, "_temp_decrypted.zip")
         try:
@@ -189,7 +216,8 @@ class ExtractPipeline(_BasePipeline):
         try:
             files = extract_zip(
                 temp_zip, self.output_dir,
-                progress_cb=lambda d, t, n: self.progress(d, t, n))
+                progress_cb=lambda d, t, n: self.progress(d, t, n),
+                only=self._only)
             self.log(f"Extracted {len(files)} files", "success")
         finally:
             os.remove(temp_zip)
@@ -218,7 +246,8 @@ class ExtractPipeline(_BasePipeline):
         try:
             files = extract_tar_gz(
                 temp_tar, self.output_dir,
-                progress_cb=lambda d, t, n: self.progress(d, t, n))
+                progress_cb=lambda d, t, n: self.progress(d, t, n),
+                only=self._only)
             self.log(f"Extracted {len(files)} files", "success")
         finally:
             os.remove(temp_tar)
@@ -230,7 +259,8 @@ class ExtractPipeline(_BasePipeline):
             return
         files = extract_tar_gz(
             self.input_path, self.output_dir,
-            progress_cb=lambda d, t, n: self.progress(d, t, n))
+            progress_cb=lambda d, t, n: self.progress(d, t, n),
+                only=self._only)
         self.log(f"Extracted {len(files)} files", "success")
 
     def _extract_gpg_tar_gz(self):
@@ -255,7 +285,8 @@ class ExtractPipeline(_BasePipeline):
         try:
             files = extract_tar_gz(
                 temp_tar, self.output_dir,
-                progress_cb=lambda d, t, n: self.progress(d, t, n))
+                progress_cb=lambda d, t, n: self.progress(d, t, n),
+                only=self._only)
             self.log(f"Extracted {len(files)} files", "success")
         finally:
             os.remove(temp_tar)
@@ -267,7 +298,8 @@ class ExtractPipeline(_BasePipeline):
             return
         files = extract_zip(
             self.input_path, self.output_dir,
-            progress_cb=lambda d, t, n: self.progress(d, t, n))
+            progress_cb=lambda d, t, n: self.progress(d, t, n),
+                only=self._only)
         self.log(f"Extracted {len(files)} files", "success")
 
     # ------------------------------------------------------------------
@@ -444,6 +476,7 @@ class ExtractPipeline(_BasePipeline):
             self.log(f"Extracted {len(extracted)} Godot assets", "success")
         except Exception as e:
             self.log(f"Godot PCK extraction error: {e}", "error")
+        self._godot_project(binary_path, self.output_dir)
 
     def _extract_godot_from_dir(self, output_dir):
         from .godot import extract_godot_pck
@@ -460,6 +493,22 @@ class ExtractPipeline(_BasePipeline):
             self.log(f"Extracted {len(extracted)} Godot assets", "success")
         except Exception as e:
             self.log(f"Godot PCK extraction error: {e}", "error")
+        self._godot_project(binary_path, output_dir)
+
+    def _godot_project(self, binary_path, output_dir):
+        """PAD-2125: the game's Godot pack as a project the Godot editor
+        opens, when the Extract tab's box asks for one."""
+        if not self.godot_project or self.cancelled:
+            return
+        from . import godot_project as GPJ
+        self.log("Saving the game's Godot screens as a Godot editor "
+                 "project...")
+        try:
+            GPJ.extract(binary_path, output_dir, self.log,
+                        progress=lambda d, t, n: self.progress(d, t, n),
+                        cancel=lambda: self.cancelled)
+        except Exception as e:                            # noqa: BLE001
+            self.log(f"Godot project left out: {e}", "warning")
 
     @staticmethod
     def _find_godot_binary(root_dir):
@@ -557,6 +606,8 @@ class WritePipeline(_BasePipeline):
         self.audio_actions = {}
         #: PAD-1417: the Modes tab's custom modes for this title, packed with the update
         self.pad_modes = None
+        #: PAD-2125: {program in the update: rebuilt file} from the Godot project
+        self.programs = {}
 
     def _run_phases(self):
         # Phase 0: Detect
@@ -589,7 +640,51 @@ class WritePipeline(_BasePipeline):
         changed, added, removed = self._scan_changes()
         total_changes = len(changed) + len(added) + len(removed)
         self.pad_modes = self._custom_modes(meta, format_type)
-        if total_changes == 0 and self.pad_modes:
+        work = None
+        try:
+            work = self._godot_programs(format_type)
+        except Exception as e:                            # noqa: BLE001
+            self.done(False, f"The Godot project's changes can't go into the "
+                             f"update: {e}")
+            return
+        try:
+            self._write_rest(meta, format_type, game_name, ext, changed,
+                             added, removed, total_changes)
+        finally:
+            if work:
+                shutil.rmtree(work, ignore_errors=True)
+
+    def _godot_programs(self, format_type):
+        """PAD-2125: rebuild main.x86_64 from the Godot project's changed
+        files into :attr:`programs`; the scratch folder to remove after."""
+        from . import godot_project as GPJ
+        if not os.path.isdir(os.path.join(self.assets_dir, GPJ.PROJECT_DIR)):
+            return None
+        from ...core.checksums import read_checksums
+        from ...core import pad_temp
+        work = pad_temp.mkdtemp(prefix="pad_spooky_godot_")
+        try:
+            self.programs = GPJ.build_programs(
+                self.assets_dir, read_checksums(self.assets_dir), work,
+                self.log, cancel=lambda: self.cancelled)
+        except BaseException:
+            shutil.rmtree(work, ignore_errors=True)
+            raise
+        if self.programs and format_type not in ("tar_gz", "plain_tar"):
+            shutil.rmtree(work, ignore_errors=True)
+            raise RuntimeError("only a tar update can carry a rebuilt "
+                               "main.x86_64")
+        return work
+
+    def _write_rest(self, meta, format_type, game_name, ext, changed, added,
+                    removed, total_changes):
+        if self.programs:
+            self.log("Godot project: main.x86_64 rebuilt with your changes.",
+                     "success")
+        if total_changes == 0 and self.programs:
+            self.log("No other asset changes: the update carries the Godot "
+                     "project's changes.")
+        elif total_changes == 0 and self.pad_modes:
             self.log("No asset changes: the update carries your custom modes alone.")
         elif total_changes == 0:
             self.done(False,
@@ -670,7 +765,8 @@ class WritePipeline(_BasePipeline):
             self.log("Creating tar.gz archive...")
             create_tar_gz(self.assets_dir, out,
                           progress_cb=lambda d, t, n: self.progress(d, t, n),
-                          pad_modes=self.pad_modes)
+                          pad_modes=self.pad_modes,
+                          swaps=self.programs)
             self.log(f"Archive created: "
                      f"{os.path.getsize(out) / (1024**3):.2f} GB", "success")
             return True
@@ -678,7 +774,8 @@ class WritePipeline(_BasePipeline):
             self.log("Creating tar archive...")
             create_tar(self.assets_dir, out,
                        progress_cb=lambda d, t, n: self.progress(d, t, n),
-                       pad_modes=self.pad_modes)
+                       pad_modes=self.pad_modes,
+                          swaps=self.programs)
             self.log(f"Archive created: "
                      f"{os.path.getsize(out) / (1024**3):.2f} GB", "success")
             return True
@@ -876,16 +973,22 @@ class WritePipeline(_BasePipeline):
         return None
 
     def _scan_changes(self):
-        from ...core.checksums import NON_ASSET_DIRS, read_checksums
+        from ...core.checksums import pad_entries_at_root, read_checksums
 
         baseline = read_checksums(self.assets_dir)
+        # the app's own folders and sidecars, so the change list says what
+        # ships (PAD-2124: the .orig/ stock snapshots listed as "Added")
+        skip = pad_entries_at_root(self.assets_dir)
 
         changed = []
         current = set()
         for root, dirs, files in os.walk(self.assets_dir):
             if os.path.normcase(root) == os.path.normcase(self.assets_dir):
-                # the app's own folders and a repository's (PAD-2108) hold no asset
-                dirs[:] = [d for d in dirs if d not in NON_ASSET_DIRS]
+                # the app's own folders and a repository's (PAD-2108) hold no
+                # asset; nor does the Godot project (PAD-2125), whose changes
+                # go in through main.x86_64
+                dirs[:] = [d for d in dirs if d not in skip
+                           and d != "godot_project"]
             for fname in files:
                 if fname.startswith("."):
                     continue
@@ -901,7 +1004,8 @@ class WritePipeline(_BasePipeline):
                         changed.append(rel)
 
         added = [f for f in current if f not in baseline]
-        removed = [f for f in baseline if f not in current]
+        removed = [f for f in baseline if f not in current
+                   and not f.startswith("godot_project/")]
         return changed, added, removed
 
     def _process_audio(self, changed_files):

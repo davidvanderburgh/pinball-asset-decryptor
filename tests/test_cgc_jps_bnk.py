@@ -362,7 +362,7 @@ def test_repack_riff_edit_middle_stream_is_size_neutral(tmp_path):
     assert summary["buffers"][1]["modified"] is True
     assert summary["buffers"][0]["modified"] is False
     assert summary["buffers"][2]["modified"] is False
-    assert any("truncated" in n for n in summary.get("clamp_notes", []))
+    assert any("cut to" in n for n in summary.get("clamp_notes", []))
 
     # Only stream 1's PCM changed; everything else byte-identical.
     b1 = contents.buffers[1]
@@ -397,7 +397,7 @@ def test_repack_riff_pads_short_replacement(tmp_path):
     summary = jps_bnk.repack_bnk(str(bnk_path), str(out_dir), str(repacked))
 
     assert len(repacked.read_bytes()) == len(bnk)
-    assert any("padded" in n for n in summary.get("clamp_notes", []))
+    assert any("padded with silence" in n for n in summary.get("clamp_notes", []))
     re_dir = tmp_path / "re"
     jps_bnk.extract_bnk(str(repacked), str(re_dir))
     with wave.open(str(re_dir / "repacked_sound_000.wav"), "rb") as w:
@@ -440,7 +440,7 @@ def test_repack_zlib_edit_is_size_neutral(tmp_path):
 
     repacked = tmp_path / "repacked.bnk"
     summary = jps_bnk.repack_bnk(str(bnk_path), str(out_dir), str(repacked))
-    assert any("truncated" in n for n in summary.get("clamp_notes", []))
+    assert any("cut to" in n for n in summary.get("clamp_notes", []))
     re_dir = tmp_path / "re"
     contents = jps_bnk.extract_bnk(str(repacked), str(re_dir))
     # Slot 0's decoded PCM stayed the stock length (clamped), so the

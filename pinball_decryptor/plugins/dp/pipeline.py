@@ -482,20 +482,22 @@ class TblWritePipeline(BasePipeline):
                             self._progress(j + 1, len(extras), f"append: {rel}")
 
     def _find_extra_files(self, original_names):
+        from ...core.checksums import pad_entries_at_root
+        top_skip = pad_entries_at_root(self.assets_dir)
         extras = []
         for dirpath, dirnames, filenames in os.walk(self.assets_dir):
             rel_dir = os.path.relpath(dirpath, self.assets_dir).replace("\\", "/")
             if rel_dir == ".":
                 rel_dir = ""
-            # Never re-pack the derived decoded-videos folder, the app's
-            # dot-folders (.orig/ keeps the pristine copy of every file a
-            # replacement changed) or its project folders (build output,
-            # mod-pack imports) at the top.
-            from ...core.checksums import NON_ASSET_DIRS
+            # Never re-pack the derived decoded-videos folder, PAD's own
+            # hidden folders anywhere (the .orig/ stock snapshots a replaced
+            # file leaves, PAD-2124: they went onto the machine in the
+            # update) or the project folders at the top (build output,
+            # mod-pack imports; PAD-2158).
             dirnames[:] = [d for d in dirnames
                            if (f"{rel_dir}/{d}" if rel_dir else d) != DECODED_DIR
                            and not d.startswith(".")
-                           and (rel_dir or d not in NON_ASSET_DIRS)]
+                           and (rel_dir or d not in top_skip)]
             for fn in filenames:
                 if fn.startswith("."):
                     continue

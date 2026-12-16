@@ -474,6 +474,6 @@ def test_export_names_what_it_kept_as_changed(film, edited, tmp_path):
     st = _app_stub()
     words = A.App._strip_own_media(st, pack, film["modder"])
     assert "Left out: 2 sounds and 1 picture, cut from Film (modder rip).mp4." in words
-    assert ("1 file(s) you changed after cutting them (a caption, a colour grade, a new speed) "
+    assert ("1 file(s) you changed after cutting them (a caption, a color grade, a new speed) "
             "stay in the pack as you made them.") in words
     assert "3 file(s) not found there are in the pack" in words

@@ -231,3 +231,47 @@ def test_keep_my_network_settings_writes_the_image_at_its_own_size(tmp_path, mon
         K.clean(out)
     assert os.environ[cs.ENV] == '32G' and os.environ[cs.FIT_ENV] == '1'    # the Write tab's choice is back
     assert cs.FIXED_ENV not in os.environ
+
+
+# ---- PAD-2173: another computer of yours let in over remote access, no card pulled ---------------------------------
+def _ed25519(fill, comment):
+    """A well-formed ed25519 public key line (the validator reads the key's own structure)."""
+    import base64
+    import struct
+    blob = struct.pack('>I', 11) + b'ssh-ed25519' + struct.pack('>I', 32) + bytes([fill]) * 32
+    return 'ssh-ed25519 %s %s' % (base64.b64encode(blob).decode(), comment)
+
+
+OLD_KEY = _ed25519(1, 'pinball-asset-decryptor')
+THIS_PC = _ed25519(6, 'pinball-asset-decryptor')
+LAPTOP = _ed25519(3, 'my-laptop')
+
+
+@pytest.mark.parametrize('where', A.KEY_FILES)
+def test_let_another_computer_in_adds_its_key_and_takes_none_off(monkeypatch, where):
+    from pinball_decryptor.core import pad_ssh_key
+    monkeypatch.setattr(pad_ssh_key, 'public_line', lambda: THIS_PC)
+    m = Machine({where: ('# kept\n%s\n%s\n' % (OLD_KEY, THIS_PC)).encode()})
+    said = []
+    assert A.keys_to_machine(m, LAPTOP + '\n', log=lambda t, lvl='info': said.append(t)) == 'done'
+    assert m.files[where].decode() == '# kept\n%s\n%s\n%s\n' % (OLD_KEY, THIS_PC, LAPTOP)
+    assert m.rebooted == 0 and where + '.pad-new' not in m.files
+    assert any('remount,ro' in s for s in m.ran)                   # the system partition goes back read-only
+    assert said[-1] == 'The machine trusts 1 more key now.'
+    m.ran.clear()
+    assert A.keys_to_machine(m, LAPTOP + '  another comment\n') == 'already'   # the same key: nothing written
+    assert not any('PAD_PUT' in s for s in m.ran)
+
+
+def test_let_another_computer_in_refuses_what_it_cannot_place_or_check(monkeypatch):
+    from pinball_decryptor.core import pad_ssh_key
+    monkeypatch.setattr(pad_ssh_key, 'public_line', lambda: THIS_PC)
+    with pytest.raises(ExtrasError, match='somewhere PAD does not know'):
+        A.keys_to_machine(Machine(), LAPTOP)
+    with pytest.raises(ExtrasError):                                 # a private key is never sent
+        A.keys_to_machine(Machine({A.KEY_FILES[0]: b''}), '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n')
+    m = Machine({A.KEY_FILES[0]: (THIS_PC + '\n').encode()})
+    m.corrupt = True
+    with pytest.raises(ExtrasError, match='did not arrive'):
+        A.keys_to_machine(m, LAPTOP)
+    assert m.files[A.KEY_FILES[0]] == (THIS_PC + '\n').encode()     # the machine's own file untouched

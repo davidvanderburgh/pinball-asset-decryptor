@@ -28,6 +28,8 @@ TABS = (
     # PAD-305: the colour correction a build applies for the machine's display
     ("color", "color", "Color Profile", "Color profile", "Replace",
      "palette"),
+    # Simon (2026-12-16): the project's themes, what each holds, its music and its video look
+    ("themes", "themes", "Themes", "Themes", "Replace", "star"),
     ("modes", "modes", "Modes", "Modes", "Make", "modes"),
     ("defaults", "defaults", "Default Settings", "Defaults", "Make",
      "defaults"),

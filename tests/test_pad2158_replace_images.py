@@ -34,7 +34,8 @@ PIL = pytest.importorskip("PIL.Image")
 def _gates(mfr):
     from pinball_decryptor.webui.window import WebWindow
     me = SimpleNamespace(modes_preview_on=lambda mfr=None: False,
-                         vpx_preview_on=lambda: False)
+                         vpx_preview_on=lambda: False,
+                         video_modes_on=lambda mfr=None: False)
     return WebWindow._gate(me, mfr)
 
 

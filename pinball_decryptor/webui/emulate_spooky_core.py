@@ -180,8 +180,8 @@ def in_box():
 
 
 #: The box's screen, which macOS Screen Sharing opens: the game and the
-#: virtual playfield side by side (spkbox.sh: port 5901, beside the Spike 2
-#: box's 5900; the password because Screen Sharing refuses a VNC server
+#: virtual playfield side by side (spkbox.sh: port 5901, beside the Stern
+#: box's 5902, and never 5900, the Mac's own Screen Sharing port; the password because Screen Sharing refuses a VNC server
 #: with none).
 BOX_VNC_URL = "vnc://:pinball@localhost:5901"
 

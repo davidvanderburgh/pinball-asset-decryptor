@@ -79,3 +79,8 @@ MENU_STAGGER=1 (Pokemon shuts its CHOOSE YOUR MODE OF PLAY menu when both flippe
 
 Frames: work/artifacts/PAD-2141/practice_s3_menu_pick.png, practice_s3_started.png, practice_s3_menu.png.
 s3run.sh now waits 30 s (was 5 s) for the bridge's pty: two runs on the loaded rig died at "s3bridge made no pty".
+
+After merging main (PAD-2153's rule lines now move their vtable by the game's load address themselves, so the
+practice check no longer adds it), the same run with the merged mode64.so and a card set restaged by the merged Write:
+BATTLE DESERT picked, `start a mode: Battle Desert started (the game's own start, rule 42, player 1)`, running, then
+`the menu shows REPLAY BATTLE DESERT` (frames practice_s3_merged_*.png).

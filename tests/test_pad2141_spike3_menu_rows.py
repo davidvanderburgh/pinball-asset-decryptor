@@ -296,7 +296,7 @@ def test_modeselect_cfg_for_spike3(monkeypatch, tmp_path):
     assert text.startswith("row\t0x00000100\n") and "\nleft 23\nright 24\naction 77\n" in text
     assert "\nsave_row 0x00000200\nsave_adj 92\nidle_row 0x00000300\n" in text
     assert "\nmode\trule 10\tTeam Rocket Multiball 1\n" in text and "\nonly\n" not in text
-    assert any("GAME MODES" in m for m in said)
+    assert any("can be picked under PRACTICE" in m for m in said)
     other = os.path.join(os.path.dirname(_POKEMON), "fallout_le-0.82.port")
     assert spike3_modes._practice_cfg(str(tmp_path / "f"), {MS.MODE_SELECT: 1}, other, b"", True,
                                       lambda *a: None) == ""

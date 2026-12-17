@@ -419,8 +419,8 @@ _DOES = {
     MS.MODE_SELECT: "On by default. On: the start menu can begin any of the game's modes, and a practice game sends "
                     "nothing to Insider Connected. Off: the start menu has no Practice entry.",
     MS.PRACTICE_SAVE: "Off by default. It adds seconds to the ball save of each practice ball.",
-    MS.PRACTICE_IDLE: "when nobody presses a flipper for that many seconds, a practice game goes back to the start "
-                      "menu. 0 turns it off.",
+    MS.PRACTICE_IDLE: ("when nobody presses a flipper for that many seconds, a practice game goes back to the "
+                       "start menu. 15 seconds by default. 0 turns it off."),
     MS.BOOT_SHOW: "on a multi-boot card, On shows the boot menu at power-up. Off starts the last game played. One "
                   "setting for the whole card.",
     MS.BOOT_TIMER: "the seconds the boot menu counts down before it starts the highlighted game. 0: it waits for "

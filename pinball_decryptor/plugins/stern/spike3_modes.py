@@ -786,7 +786,7 @@ def _practice_cfg(work, practice, port, game_raw, only, log):
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(MSel.cfg_text(practice[MS.MODE_SELECT], modes, only, buttons, None, reset, gfx, save_row, save_adj,
                               idle_row))
-    log("Practice mode: %d of the game's modes are under GAME MODES on the start menu." % len(modes), "info")
+    log("Practice mode: %d of the game's modes can be picked under PRACTICE on the start menu." % len(modes), "info")
     if not reset:
         log("Practice mode: PAD could not find this game's own reset, so START MENU on the practice menu ends the game "
             "the usual way.", "info")
@@ -1204,6 +1204,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      ("color-blind inserts: ", "Color-blind inserts: "),                # PAD-1607
                      ("spoken scores: ", "Spoken scores: "),
                      ("video modes: ", "Video modes: "), ("game history: ", "Game history: "),   # PAD-2141
+                     ("practice mode: ", "Practice mode: "),
                      ("phone wi-fi qr codes: ", "Phone Wi-Fi QR codes: "),              # PAD-2143
                      ("species: ", "Pokemon species: ")):                               # PAD-2177
         lines = [(cap + l[len(low):]) if l.startswith(low) else l for l in lines]

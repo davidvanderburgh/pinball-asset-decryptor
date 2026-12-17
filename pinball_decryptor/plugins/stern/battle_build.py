@@ -23,6 +23,7 @@ import json
 import os
 import shutil
 
+from . import code_modes as CM
 from . import mode_project as MP
 from . import split_battle as SB
 
@@ -32,6 +33,9 @@ GEN_DIR = "machine"                 # video_mode_build.GEN_DIR: set_files takes 
 PORTRAIT = (280, 340)
 PLACE = (680, 384)
 FONT_PX = 48
+#: PAD-2078 round 16: each part's font is baked again this small (as "<part>_s"): words under 30 px drawn from the
+#: 48 px bake were shrunk to a third and heavy faces filled in; battle_mode.c draws them from this one
+FONT_SMALL_PX = 20
 SPRITE_BOX = (600, 380)             # a fighter's animation frames fit in this (the fight screen scales them by the
                                     # fighter size, PAD-2078 round 10: 600 x 760 frames ran Try it past its start time)
 SPRITE_FRAMES = 24                  # at most this many frames of one animation (more are thinned, the speed kept)
@@ -112,8 +116,8 @@ def music_plan(project, cfg):
     return out
 
 
-#: the most intro videos that bring their sound (a code mode carries at most 16 calls: code_modes.MAX_CALLS)
-INTRO_SOUNDS_MAX = 16
+#: the most intro videos that bring their sound: every fighter's (a code mode carries at most code_modes.MAX_CALLS calls)
+INTRO_SOUNDS_MAX = 2 * SB.MAX_FIGHTERS
 
 
 def intro_plan(project, cfg):
@@ -155,7 +159,7 @@ def intro_files(out, intros, say):
 
 #: round 16: every call the battle's code mode carries - the intro videos' sounds, then the fighters' special move
 #: sounds, then their victory sounds (code_modes.MAX_CALLS)
-CALLS_MAX = 16
+CALLS_MAX = CM.MAX_CALLS
 _SOUND_KINDS = (("sound_special", "special", "s", "special move"), ("sound_win", "win", "w", "victory"))
 
 
@@ -612,6 +616,7 @@ def refresh(project, log=None):
     os.makedirs(os.path.join(out, GEN_DIR), exist_ok=True)
     parts = font_files(project, cfg)                        # round 15: a font for each part of the screen
     set_fonts = [_font(FONT_PX, parts[part], name=part) for part, _label in SB.FONT_PARTS]
+    small_fonts = [_font(FONT_SMALL_PX, parts[part], name=part + "_s") for part, _label in SB.FONT_PARTS]
     face = set_fonts[[k for k, _l in SB.FONT_PARTS].index("name")][0]
     pics = pictures(project, cfg, face) + playfield_maps(port_text, cfg)      # round 14: the VS screen's diagram
     from . import coop_play as CP
@@ -624,7 +629,7 @@ def refresh(project, log=None):
             text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
                                gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims,
                                intros=[(k, i) for k, i, _c, _s in intros])
-        gfx_set.write(gfx, pics + sheets, [f for _p, f in set_fonts if f], premultiplied=True, fonts_first=True)
+        gfx_set.write(gfx, pics + sheets, [f for _p, f in set_fonts + small_fonts if f], premultiplied=True, fonts_first=True)
         size = os.path.getsize(gfx)
         frame_px = sum(a[4] * a[5] * a[7] for a in anims)
         first_px = first_px or frame_px

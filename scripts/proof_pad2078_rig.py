@@ -54,7 +54,8 @@ R13 = "--r13" in sys.argv
 #: round 15: a 15 s victory screen, a font per part, and the round 1 bonus shots on chase, color and white, strobe
 #: round 16: black outlines, player 1's fighter's own special move and victory sounds, the VS screen and the round card
 #: skipped by both flippers; player 1's special fires on hit 2 (power 50) and knocks player 2 out on hit 4 (health 40)
-R16 = "--r16" in sys.argv
+R16 = "--r16" in sys.argv or "--r16many" in sys.argv
+R16MANY = "--r16many" in sys.argv
 R15 = "--r15" in sys.argv or R16
 R14 = "--r14" in sys.argv or "--r14ko" in sys.argv or R15
 R14KO = "--r14ko" in sys.argv or R15   # round 14: a knock out in round 1, its one ball drained during the victory screen
@@ -230,11 +231,24 @@ def main():
                 tone_wav(os.path.join(scratch, "roar.wav"), 330, 1.5)
                 tone_wav(os.path.join(scratch, "cheer.wav"), 880, 2.0)
                 d["outline"], d["health"], d["power"] = "black", 40, 50  # 2x ramp: 10 a hit, out on hit 4
-                for i in range(len(d["fighters"][0])):
-                    d["fighters"][0][i]["sound_special"] = SB.store_file(project, os.path.join(scratch, "roar.wav"),
-                                                                         "fighters_0_%d_sound_special" % i)
-                    d["fighters"][0][i]["sound_win"] = SB.store_file(project, os.path.join(scratch, "cheer.wav"),
-                                                                     "fighters_0_%d_sound_win" % i)
+                if R16MANY:                                  # every fighter its own two sounds: more than the carriers
+                    import copy
+                    for k in range(2):
+                        side = d["fighters"][k]
+                        while len(side) < SB.MAX_FIGHTERS:
+                            side.append(copy.deepcopy(side[len(side) % max(1, len(side))]))
+                        for i, f in enumerate(side):
+                            for key, hz, base in (("sound_special", 200, 0), ("sound_win", 700, 1)):
+                                # the first fighters (the ones picked) the shortest, so they choose last and share
+                                w = os.path.join(scratch, "f%d_%d_%s.wav" % (k, i, key))
+                                tone_wav(w, hz + 10 * (20 * k + i), (0.5 if i == 0 else 1.0 + 0.05 * i) + 0.01 * k)
+                                f[key] = SB.store_file(project, w, "fighters_%d_%d_%s" % (k, i, key))
+                else:
+                    for i in range(len(d["fighters"][0])):
+                        d["fighters"][0][i]["sound_special"] = SB.store_file(project, os.path.join(scratch, "roar.wav"),
+                                                                             "fighters_0_%d_sound_special" % i)
+                        d["fighters"][0][i]["sound_win"] = SB.store_file(project, os.path.join(scratch, "cheer.wav"),
+                                                                         "fighters_0_%d_sound_win" % i)
                 SB.save(project, d)
                 d = SB.load(project, *BB.game_and_port(project))
                 result["r16_cfg"] = {"outline": d["outline"], "health": d["health"], "power": d["power"],
@@ -578,6 +592,8 @@ def main():
                 keep.extend(rig.new_lines())
                 snd = [x.strip()[-120:] for x in keep if re.search(r"battle: player \d's (special move|victory) sound", x)]
                 result["r16_sounds"] = snd
+                result["r16_calls"] = [x.strip()[-140:] for x in keep if re.search(r"own sound: call [sw]\d_\d+ ", x)]
+                say("  fighter calls:", result["r16_calls"])
                 say("  fighter sounds:", snd)
             rc = 0 if result["ko_end"] and result["ko_over"] and result["ko_ball_end"] else 1
             if R16 and not (result.get("r16_vs_skip") and result.get("r16_card_skip")

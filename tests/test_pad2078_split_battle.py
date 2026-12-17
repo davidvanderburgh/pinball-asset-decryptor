@@ -1099,7 +1099,7 @@ def test_round15_fonts_per_part(tmp_path):
     for part in ("title", "name", "text"):
         assert 'pm_gfx_font(set_h, "%s")' % part in m
     assert "if (!font_n) font_n = font;" in m
-    assert "return use_f ? use_f : size >= 44.0f ? font_t : font_x;" in m
+    assert "int f = use_f ? use_f : size >= 44.0f ? font_t : font_x, sm = 0;" in m
     assert m.count("notext(") >= 5 and m.count("ntext(") >= 3
     assert "pm_gfx_text_width(fnt(size), t, size)" in m[m.index("static int wrap("):m.index("static void text_box(")]
 
@@ -1215,7 +1215,16 @@ def test_round16_runtime_source():
     assert "char does[100];" in src and "field(s, f->does, sizeof f->does);" in src
     assert 's_eq(w, "outline")' in src and 's_eq(w, "fsound")' in src
     assert "cfg.outline = PM_RGB(255, 255, 255);" in src  # a card built before round 16 keeps its white rim
-    assert "pm_gfx_text(f, s, x + ox[k] * t, y + oy[k] * t, size, align, cfg.outline," in _fn(src, "otext")
+    assert "pm_gfx_text(f, s, x + ox[k] * t, y + oy[k] * t, size, align, ink(cfg.outline)," in _fn(src, "otext")
+    # a quad's tint 0 is "the picture's own colours" (white for a font): black words and rims are drawn as 1,1,1
+    assert "static unsigned ink(unsigned rgb) { return rgb ? rgb : PM_RGB(1, 1, 1); }" in src
+    assert "ink(rgb)" in _fn(src, "otext") and "ink(rgb)" in _fn(src, "text")
+    # words under SMALL_BELOW px come from the part's small bake, so heavy fonts stay open at name size
+    i = src.index("static int fnt(float size)\n{")
+    f = src[i:src.index("\n}\n", i)]
+    assert "#define SMALL_BELOW 30.0f" in src and "if (size < SMALL_BELOW)" in f and "font_ns" in f
+    for part in ("title", "name", "text"):
+        assert 'pm_gfx_font(set_h, "%s_s")' % part in src
     t = _fn(src, "text")
     assert "otext(" in t and "luma(cfg.outline)" in t
     # rims are 4 more quads a glyph: they draw from a per-frame budget so the words always fit the 2048-quad list
@@ -1258,3 +1267,78 @@ def test_round16_page_has_outline_font_preview_and_sounds():
     assert '"sound_special")} kind="sound"' in js and '"sound_win")} kind="sound"' in js
     py = open(os.path.join(ROOT, "pinball_decryptor", "webui", "tabs", "playopts.py"), encoding="utf-8").read()
     assert "def battle_font_preview(self)" in py and '"sound": (SB.MUSIC_EXTS, "sound", "Sounds")' in py
+
+
+def test_round16_small_font_bakes_are_in_the_set(gz_project):
+    from pinball_decryptor.plugins.stern import gfx_set
+    sb.set_on(gz_project, True)
+    assert bb.refresh(gz_project) is True
+    with open(os.path.join(bb.folder(gz_project), bb.GEN_DIR, bb.SLUG + ".padgfx"), "rb") as f:
+        fonts = {x["name"]: x for x in gfx_set.read(f.read())["fonts"]}
+    for part, _label in sb.FONT_PARTS:
+        assert part in fonts and part + "_s" in fonts
+        assert fonts[part + "_s"]["size"] < fonts[part]["size"]
+
+
+def test_round16_a_full_roster_carries_every_sound(tmp_path):
+    # 10 fighters a side: their intro videos' sounds and their own two each fit the call cap, none left out
+    assert bb.INTRO_SOUNDS_MAX == 2 * sb.MAX_FIGHTERS
+    assert bb.INTRO_SOUNDS_MAX + 2 * 2 * sb.MAX_FIGHTERS <= bb.CALLS_MAX == cm.MAX_CALLS
+    out = tmp_path / "out"
+    out.mkdir()
+    plan = []
+    for which, letter in (("special", "s"), ("win", "w")):
+        for k in range(2):
+            for i in range(sb.MAX_FIGHTERS):
+                w = tmp_path / ("%s%d_%d.wav" % (letter, k, i))
+                _wav(w, 0.2 + 0.01 * (k * 10 + i) + (0.5 if which == "win" else 0))
+                plan.append((k, i, which, "%s%d_%d" % (letter, k + 1, i + 1), str(w)))
+    said = []
+    calls, lines = bb.sound_files(str(out), plan, bb.CALLS_MAX - bb.INTRO_SOUNDS_MAX, said.append)
+    assert len(calls) == 40 and len(lines) == 40 and said == []
+
+
+def test_round16_header_holds_a_full_roster():
+    h = open(os.path.join(os.path.dirname(__file__), "..", "tools", "spike2_emu", "modes", "sdk", "pad_mode_assets.h"),
+             encoding="utf-8").read()
+    num = lambda k: int(re.search(r"#define %s\s+(\d+)" % k, h).group(1))
+    assert num("PA_CALLS_MAX") == cm.MAX_CALLS
+    assert num("PA_SWAPS_MAX") >= num("PA_CALLS_MAX") + num("PA_BEDS_MAX")   # each call and bed its swap or sid
+    assert num("PA_CLIPS_MAX") >= bb.INTRO_SOUNDS_MAX
+
+
+def _shared_ctx(cands):
+    params = [{"idx": 100 + r, "length": 44100 * 3, "chan": 1, "findkey": b"k"} for r in cands]
+    params += [{"idx": 500 + n, "length": 44100 * 3, "chan": 1, "findkey": b"k"} for n in range(80)]
+    return {"elf": b"", "head": b"", "params": params, "sites": None, "mask": 0,
+            "byidx": {q["idx"]: q for q in params}, "located": {r: 100 + r for r in cands}, "by_mode": {},
+            "reserved": set()}
+
+
+def test_round16_a_mode_past_its_carriers_shares_them(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.stern import engine as E
+    monkeypatch.setattr(E, "_host_kept", lambda ident: None)
+    monkeypatch.setattr(E, "_hosts_held", lambda ident: set())
+    monkeypatch.setattr(E, "_host_note", lambda *a: None)
+    cands = [1, 2, 3]
+    ctx, edits, grows, mine, said = _shared_ctx(cands), {}, {}, set(), []
+    got = []
+    for n in range(7):
+        w = tmp_path / ("c%d.wav" % n)
+        _wav(w, 0.3)
+        s = {"slug": "battle", "key": "call:c%d" % n, "wav": str(w), "swap": True, "candidates": list(cands)}
+        got.append(E._mode_shared_sound(s, "call c%d" % n, ctx, edits, grows, mine, str(tmp_path),
+                                        lambda m, *a: said.append(m)))
+    assert all(got)                                         # past the 3 carriers: shared, none left off
+    reqs = [u["request"] for u in got]
+    assert sorted(reqs[:3]) == cands and sorted(reqs) == [1, 1, 1, 2, 2, 3, 3]   # the least used first
+    assert len({u["idx"] for u in got}) == 7                # each its own recording
+    assert sum("shares request" in m for m in said) == 4
+    # music never shares: its carrier plays one bed at a time
+    w = tmp_path / "m.wav"
+    _wav(w, 0.3)
+    ctx2 = _shared_ctx([1])
+    ctx2["by_mode"]["battle"] = {1}
+    assert E._mode_shared_sound({"slug": "battle", "key": "music", "wav": str(w), "swap": True, "music": True,
+                                 "candidates": [1]}, "music", ctx2, {}, {}, set(), str(tmp_path),
+                                lambda *a: None) is None

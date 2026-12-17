@@ -408,7 +408,7 @@ static struct {
     int combo, powers;                       /* PAD-2169: the combo phase plays; the power bar and abilities are on */
 } b;
 
-static int set_h, font, font_t, font_n, font_x, use_f, pic_f[2][NF], pic_place[NPLACE], pic_a[2][NF][A_N];
+static int set_h, font, font_t, font_n, font_x, font_ts, font_ns, font_xs, use_f, pic_f[2][NF], pic_place[NPLACE], pic_a[2][NF][A_N];
 static int pic_map[5];                       /* round 14: the VS screen's playfield, each player's shots, swap halves */
 static unsigned rng = 2078u;
 static unsigned rnd(unsigned n) { rng = rng * 1103515245u + 12345u; return n ? (rng >> 16) % n : 0; }
@@ -1076,7 +1076,15 @@ static void frame(float x, float y, float w, float h, float t, unsigned rgb, flo
 }
 /* PAD-2078 round 15 (DoomWalrus666: "different font options for the authors for different parts of the mode"): the
  * set's fonts "title" (big words, 44 and up), "name" (the fighters' names: ntext, notext, nfit) and "text" (the rest) */
-static int fnt(float size) { return use_f ? use_f : size >= 44.0f ? font_t : font_x; }
+/* round 16: words under SMALL_BELOW px come from the part's small bake ("<part>_s"): the 48 px one shrunk to a third
+ * filled in (heavy faces turned to white bars); a set from before has none and draws from the big one as it did */
+#define SMALL_BELOW 30.0f
+static int fnt(float size)
+{
+    int f = use_f ? use_f : size >= 44.0f ? font_t : font_x, sm = 0;
+    if (size < SMALL_BELOW) sm = f == font_n ? font_ns : f == font_t ? font_ts : f == font_x ? font_xs : 0;
+    return sm ? sm : f;
+}
 static int luma(unsigned rgb) { return (int)((((rgb >> 16) & 255) * 30 + ((rgb >> 8) & 255) * 59 + (rgb & 255) * 11) / 100); }
 /* PAD-2078 round 14 (DoomWalrus666: "SPACEGODZILLA WINS ... sometimes it cannot be read against the background.
  * Please always apply a white outline"): words in a fighter's colour get a rim, the words drawn round it; round 16
@@ -1086,6 +1094,9 @@ static int luma(unsigned rgb) { return (int)((((rgb >> 16) & 255) * 30 + ((rgb >
 #define RIM_QUADS 1000
 #define RIM_LEAST 16.0f
 static int rim_left = RIM_QUADS;
+/* a quad's tint 0 is "none, the picture's own colours" (pad_mode_runtime.c), and a font's own colour is white: black
+ * (PM_RGB(0, 0, 0) is 0) is drawn as the nearest black there is, or black rims came out white */
+static unsigned ink(unsigned rgb) { return rgb ? rgb : PM_RGB(1, 1, 1); }
 static int glyphs(const char *s) { int n = 0; for (; *s; s++) if (*s != ' ' && (*s & 0xC0) != 0x80) n++; return n; }
 static void otext(const char *s, float x, float y, float size, int align, unsigned rgb, float a, float d)
 {
@@ -1098,9 +1109,9 @@ static void otext(const char *s, float x, float y, float size, int align, unsign
     if (size >= RIM_LEAST && cost <= rim_left) {
         rim_left -= cost;
         for (k = 0; k < 4; k++)
-            pm_gfx_text(f, s, x + ox[k] * t, y + oy[k] * t, size, align, cfg.outline, a, d - 0.01f);
+            pm_gfx_text(f, s, x + ox[k] * t, y + oy[k] * t, size, align, ink(cfg.outline), a, d - 0.01f);
     }
-    pm_gfx_text(f, s, x, y, size, align, rgb, a, d);
+    pm_gfx_text(f, s, x, y, size, align, ink(rgb), a, d);
 }
 /* round 16 (DoomWalrus666: "Have black or white outlines on text, author's choice"): every word gets the owner's
  * rim, but for words already near its colour (white words in a white rim would only smear) */
@@ -1108,7 +1119,7 @@ static void text(const char *s, float x, float y, float size, int align, unsigne
 {
     int gap = luma(rgb) - luma(cfg.outline);
     if (gap > 60 || gap < -60) { otext(s, x, y, size, align, rgb, a, d); return; }
-    if (font) pm_gfx_text(fnt(size), s, x, y, size, align, rgb, a, d);
+    if (font) pm_gfx_text(fnt(size), s, x, y, size, align, ink(rgb), a, d);
 }
 /* round 14: *size*, made smaller (to *least*) when *s* would be wider than *w* */
 static float fit(const char *s, float size, float w, float least)
@@ -1793,6 +1804,9 @@ static void begin_fight(void)
     if (!font_t) font_t = font;
     if (!font_n) font_n = font;
     if (!font_x) font_x = font;
+    font_ts = set_h ? pm_gfx_font(set_h, "title_s") : 0;
+    font_ns = set_h ? pm_gfx_font(set_h, "name_s") : 0;
+    font_xs = set_h ? pm_gfx_font(set_h, "text_s") : 0;
     for (s = 0; s < 2; s++)
         for (i = 0; i < cfg.nf[s]; i++) pic_f[s][i] = set_h ? pm_gfx_picture(set_h, cfg.f[s][i].pic) : 0;
     for (i = 0; i < cfg.nplace; i++) pic_place[i] = set_h ? pm_gfx_picture(set_h, cfg.place_pic[i]) : 0;

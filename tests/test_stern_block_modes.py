@@ -700,10 +700,10 @@ def test_a_clip_past_the_limit_stops_the_build_instead_of_going_missing(tmp_path
                     for i in range(BM.MAX_SOUNDS + 1 - len(p["sounds"]))]
     BM.save(project, slug, p)
     spec = CM.load(project, slug)
-    assert len(spec.clips) == 33 and len(spec.calls) == 17
+    assert len(spec.clips) == BM.MAX_CLIPS + 1 and len(spec.calls) == BM.MAX_SOUNDS + 1
     got = CM.validate(spec)
     assert "TEST MODE: 33 clips of its own: 32 at most." in got
-    assert any(t.endswith(": 17 calls of its own: 16 at most.") for t in got)
+    assert any(t.endswith(": %d calls of its own: %d at most." % (CM.MAX_CALLS + 1, CM.MAX_CALLS)) for t in got)
     code = MT.code_modes_with_assets(project)
     with pytest.raises(MA.ModeAssetError, match="33 clips of its own: 32 at most"):
         MA.build(project, "", "", str(tmp_path / "out"), code=code)

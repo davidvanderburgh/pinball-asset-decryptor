@@ -1412,7 +1412,11 @@ def xorriso_build(indev, outdev, removes, find_removes, maps, chmods, meter=None
     rc = proc.wait()
     bad = [ln for ln in lines if re.search(r"FAILURE|SORRY|FATAL|ABORT", ln)]
     if rc != 0 or bad:
-        raise Refused("xorriso failed (rc=%d):\n%s" % (rc, "\n".join(list(lines)[-25:])))
+        tail = "\n".join(list(lines)[-25:])
+        short = iso_short_words(tail, outdev)
+        if short:
+            raise Refused(short)
+        raise Refused("xorriso failed (rc=%d):\n%s" % (rc, tail))
     if not os.path.isfile(outdev):
         raise Refused("xorriso wrote no %s" % outdev)
 
@@ -1617,6 +1621,13 @@ ROOM_SLACK = 300_000_000
 #: two folders on drives of the same size (within this) are taken as one drive: APFS volumes
 #: in one container, and the C: that WSL's disk and /mnt/c both sit on, share their free space
 _SAME_DRIVE_TOLERANCE = 0.001
+#: a Mac container engine's Linux disk is a disk image on the Mac's drive, and it grows by more
+#: than Linux writes: blocks Linux frees and writes again are not handed back at once, and Time
+#: Machine's local snapshots and macOS's own swap take their share of the same drive.  In
+#: PAD-2113 a build Linux wrote ~31.7 GB for took ~41.9 GB of the Mac's drive, so on such a host
+#: the work files count at this much more, and files the run overwrites earn no credit there.
+#: WSL's ext4.vhdx reuses its own freed blocks, so it is counted as written.
+ENGINE_DISK_GROWTH = 1.35
 
 
 def parse_host_disk(text):
@@ -1720,15 +1731,20 @@ def room_shortfalls(needs, replaced=(), host=None):
         if g["need"] > g["free"]:
             out.append(("linux" if g["linux"] else "out", g["need"], g["free"], g))
     if host:
+        image = host["label"] != "WSL"
         need = 0
         shares = []
         for g in drives.values():
             same = (not g["linux"] and abs(g["total"] - host["total"]) <= host["total"] * _SAME_DRIVE_TOLERANCE)
-            if g["linux"] or same:
+            if g["linux"]:
+                need += int(g["need"] * ENGINE_DISK_GROWTH) if image else g["need"]
+                shares.append(g)
+            elif same:
                 need += g["need"]
                 shares.append(g)
-        # blocks the Linux disk already holds and will write again do not grow it
-        free = host["free"] + reuse
+        # blocks the Linux disk already holds and will write again do not grow it (WSL only:
+        # see ENGINE_DISK_GROWTH)
+        free = host["free"] + (0 if image else reuse)
         if need > free:
             out = [s for s in out if s[0] != "out" or s[3] not in shares]
             out.append(("host", need, free, {"shares": shares}))
@@ -1827,6 +1843,35 @@ def ensure_room(needs, replaced=(), cache_dir=None, keep=(), what="build this mu
 #: what a write prints when the disk under it filled up; a Linux disk that hit a full drive
 #: under it goes read-only, which is how the Mac build in PAD-2113 died
 _DISK_FULL_MARKS = ("No space left on device", "Read-only file system")
+
+
+#: xorriso's own refusal when the drive the ISO is saved to has less room than the ISO
+_XORRISO_SHORT = re.compile(r"Image size (\d+)s exceeds free space on media (\d+)s")
+
+
+def iso_short_words(text, out):
+    """Plain words for xorriso finding too little room for the ISO in *out*'s folder, or ''.
+
+    On a Mac whose engine keeps its disk on that same drive (PAD-2113: a /Volumes name for the
+    startup disk), the work files took the room while the build ran: say so."""
+    m = _XORRISO_SHORT.search(text or "")
+    if not m:
+        return ""
+    need, left = int(m.group(1)) * 2048, int(m.group(2)) * 2048
+    folder = os.path.dirname(out)
+    h = HOST_DISK
+    tail = ""
+    if h and h["label"] != "WSL" and _on_host_share(folder):
+        try:
+            same = abs(_drive(folder)["total"] - h["total"]) <= h["total"] * _SAME_DRIVE_TOLERANCE
+        except OSError:
+            same = False
+        if same:
+            tail = (" %s keeps the build's work files on that same drive, and they grew more than expected"
+                    " while the build ran." % h["label"])
+    return ("There wasn't enough free space left to save the multi-boot ISO in %s. It needs about %s, and"
+            " that drive had %s left.%s Free up at least %s more there, then try again."
+            % (shown_path(folder), _gb1(need), _gb1(left), tail, _gb1(need - left, round_up=True)))
 
 
 def disk_full_words(text):

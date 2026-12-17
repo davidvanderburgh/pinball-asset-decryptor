@@ -1,0 +1,12 @@
+name = Spice Rush
+title = SPICE RUSH
+start = inlane_left inlane_right
+start_count = 2
+shots = ramp_left_made ramp_right_made_top orbit_top
+points = 250000
+seconds = 30
+complete = 3
+complete_points = 2000000
+sound_start = dpmb_jackpot1
+sound_shot = dpmb_jackpot2
+sound_complete = fedaykin_jackpot

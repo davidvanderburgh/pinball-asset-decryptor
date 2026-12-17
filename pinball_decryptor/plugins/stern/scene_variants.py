@@ -57,12 +57,13 @@ def load(project):
         side = staged_changes.load(project)
     except Exception:                                   # noqa: BLE001 - an unreadable sidecar: none
         return None
-    return normalise(side.get(STAGED_KEY), theme_colour_rels(side))
+    return normalise(side.get(STAGED_KEY), theme_colour_rels(side), video_themes(project, side))
 
 
-def normalise(raw, colour=None):
+def normalise(raw, colour=None, videos=None):
     """*raw* (the sidecar's value) as :func:`load` returns it, ``None`` when it holds no variant. *colour*:
-    :func:`theme_colour_rels` - a theme whose only change is a colour profile is a variant too."""
+    :func:`theme_colour_rels` - a theme whose only change is a colour profile is a variant too. *videos*: the themes
+    with a video look switched on (:func:`video_themes`); a theme's music mode is in *raw* (:func:`theme_music`)."""
     if not isinstance(raw, dict):
         return None
     colour = {n: set(r) for n, r in (colour or {}).items() if 2 <= n <= MAX_SETS and r}
@@ -93,9 +94,20 @@ def normalise(raw, colour=None):
         if keep:
             images[n] = keep
             top = max(top, n)
+    clips = _theme_clips(raw)                           # Simon (2026-12-16): "a Theme with changed video"
+    if clips:
+        top = max(top, max(clips))
     if colour:
         top = max(top, max(colour))
-    if not scenes and not images and not colour:
+    # Simon (2026-12-16): a theme may hold only a video look and / or a music mode - "we will need to have a theme
+    # without graphics, just video"
+    music = theme_music(raw)
+    videos = {n for n in (videos or ()) if 1 <= n <= MAX_SETS}
+    if music:
+        top = max(top, max(music))
+    if videos:
+        top = max(top, max(videos))
+    if not scenes and not images and not colour and not music and not videos and not clips:
         return None
     names = [str(x) for x in (raw.get("names") or ()) if str(x).strip()][:MAX_SETS]
     while len(names) < top:
@@ -109,6 +121,12 @@ def normalise(raw, colour=None):
         out["images"] = images
     if colour:
         out["colour"] = colour
+    if music:
+        out["music"] = music
+    if videos:
+        out["video"] = videos
+    if clips:
+        out["clips"] = clips
     return out
 
 
@@ -238,6 +256,171 @@ def theme1_source(project, rel):
     return os.path.join(project, *rel.split("/"))
 
 
+# ---- a theme's video look and music (Simon, 2026-12-16) ------------------------------------------------------------
+# "a graphic theme can also have a video theme attached to it ... we will need to have a theme without graphics, just
+# video. I also want audio also brought in optionally"; "it should pick from an existing music mode"; "The video look
+# should leverage the colour profile setup - no independent controls".
+#
+# VIDEO LOOK: a colour profile over every clip the game plays while the theme is on, kept where a clip's own profile is
+# (core/colour_profile: video_color_slots / video_color_profiles) under the theme's key for :data:`THEME_VIDEO_REL` -
+# so the Colors bar switches and edits it as it does a clip's. On the card it is GLSL (shader_profile's maths) that the
+# runtime adds to the game's video shaders for a start on that theme (pad_mode_runtime.c THEME VIDEO): the clip files
+# are never re-encoded, nothing is stored twice. MUSIC: ``scene_variants.music = {"<n>": m}``, one of the project's
+# music modes; picking the theme sets MUSIC MODE to it, a later change of the row wins (none: the row as it was).
+
+#: the video look's "file" name in the colour profile maps (never a file: a theme key "@<n>:theme video")
+THEME_VIDEO_REL = "theme video"
+
+
+def video_key(n):
+    """Theme *n*'s key for its video look (theme 1's too: theme 1 may have one)."""
+    return "@%d:%s" % (int(n), THEME_VIDEO_REL)
+
+
+def video_themes(project, side=None):
+    """The themes whose video look is switched on and changes something."""
+    out = set()
+    for n in range(1, MAX_SETS + 1):
+        if video_look(project, n, side) is not None:
+            out.add(n)
+    return out
+
+
+def video_switched(project, n, side=None):
+    """Is theme *n*'s video look switched on? Kept in the themes' own record (``video_on``: the theme numbers), not
+    with the clips' switches: the Video tab rebuilds video_color_slots from its own clips at every save."""
+    from ...core import staged_changes
+    if not project:
+        return False
+    side = staged_changes.peek(project) if side is None else side
+    raw = side.get(STAGED_KEY) if isinstance(side, dict) else None
+    return int(n) in _video_on(raw)
+
+
+def _video_on(raw):
+    out = set()
+    for k in ((raw or {}).get("video_on") or ()) if isinstance(raw, dict) else ():
+        try:
+            n = int(k)
+        except (TypeError, ValueError):
+            continue
+        if 1 <= n <= MAX_SETS:
+            out.add(n)
+    return out
+
+
+def set_video_on(project, n, on):
+    """Switch theme *n*'s video look on or off."""
+    n = int(n)
+    if not 1 <= n <= len(set_names(project)):
+        raise SceneVariantError("there is no theme %s" % n)
+    side, raw = _raw(project)
+    now = _video_on(raw)
+    now = (now | {n}) if on else (now - {n})
+    if now:
+        raw["video_on"] = sorted(now)
+    else:
+        raw.pop("video_on", None)
+    _put(project, side, raw)
+
+
+def video_look(project, n, side=None):
+    """Theme *n*'s video look - its own profile, else the project's individual files profile, as a clip's - or
+    ``None`` when it is switched off or changes nothing."""
+    from ...core import colour_profile as cp
+    if not project or not video_switched(project, n, side):
+        return None
+    try:
+        prof = cp.file_profile(project, "videos", video_key(n))
+    except Exception:                                   # noqa: BLE001
+        return None
+    return None if prof is None or prof.is_identity() else prof
+
+
+def theme_music(raw):
+    """``{n: music mode}`` of the sidecar value *raw*."""
+    out = {}
+    for k, m in ((raw or {}).get("music") or {}).items() if isinstance(raw, dict) else ():
+        try:
+            n, m = int(k), int(m)
+        except (TypeError, ValueError):
+            continue
+        if 1 <= n <= MAX_SETS and m >= 1:
+            out[n] = m
+    return out
+
+
+def music_modes(project):
+    """The project's music modes by name, mode 1 first (``[]`` with fewer than two: nothing to pick)."""
+    from . import sound_modes
+    try:
+        return sound_modes.load(project).menu_names()
+    except Exception:                                   # noqa: BLE001 - unreadable: none
+        return []
+
+
+def music_of(project, n):
+    """The music mode theme *n* plays, 0 for none (the MUSIC MODE row as it is)."""
+    _side, raw = _raw(project)
+    return theme_music(raw).get(int(n), 0)
+
+
+def set_music(project, n, m):
+    """Theme *n* plays music mode *m* (0: none). *m* must be one of the project's music modes."""
+    n, m = int(n), int(m or 0)
+    if not 1 <= n <= len(set_names(project)):
+        raise SceneVariantError("there is no theme %s" % n)
+    if m:
+        count = len(music_modes(project))
+        if not 1 <= m <= count:
+            raise SceneVariantError("the project has no Music mode %d" % m)
+    side, raw = _raw(project)
+    music = {str(k): v for k, v in theme_music(raw).items()}
+    if m:
+        music[str(n)] = m
+    else:
+        music.pop(str(n), None)
+    if music:
+        raw["music"] = music
+    else:
+        raw.pop("music", None)
+    _put(project, side, raw)
+
+
+def video_look_glsl(prof):
+    """Theme video look *prof* as the runtime adds it to a video shader: ``vec4 padv_cp(vec4)`` (and its helpers), on
+    one line. The game's video shaders' colours are premultiplied (their alpha is 1), so it is the premultiplied form;
+    every name of PAD-305's own (``pad_``) becomes ``padv_``, so it never meets a shader an earlier Write corrected."""
+    from . import shader_profile
+    text = shader_profile.correction_glsl(prof, True)
+    text = re.sub(r"\bpad_", "padv_", text)
+    return " ".join(text.split("\n"))
+
+
+def video_marks(elf):
+    """Pieces of the game program's VIDEO shaders, by which the runtime knows them: ``[text]``. Each is the shader's
+    main() up to its last colour write - what PAD-305's correction (which rewrites that write) leaves as it was. The
+    YUV shader (it reads ``textureYSampler``) and the video player's own (reached only pc-relative: shader_profile's
+    pcrel_census, ``SpiVideoPlayer`` on every Spike 2 title on hand)."""
+    from . import shader_profile
+    raw = bytes(elf)
+    shaders = shader_profile.fragment_shaders(raw)
+    try:
+        pcrel = shader_profile.pcrel_census(raw, shaders)
+    except Exception:                                   # noqa: BLE001
+        pcrel = {}
+    out = []
+    for off, text in shaders:
+        if "textureYSampler" not in text and not pcrel.get(off):
+            continue
+        main = text.find("void main")
+        last = text.rfind("gl_FragColor")
+        piece = text[main:last] if 0 <= main < last else ""
+        if len(piece) >= 24 and piece not in out:
+            out.append(piece)
+    return out
+
+
 # ---- the sets themselves: names, made and removed on the app's set picker -----------------------------------------
 # Simon (2026-11-18): "add a drop down ... which would let the user switch between video (etc.) sets. The first option
 # would be the main set, then SET 2 and so on". The sets are the project's, named here; set 1 is the project as it is.
@@ -256,7 +439,8 @@ def _put(project, side, raw):
     from ...core import staged_changes
     names = raw.get("names") or []
     if len(names) <= 1 and names in ([], list(DEFAULT_NAMES)) and not raw.get("scenes") and not raw.get("images") \
-            and not raw.get("force") and not raw.get("on") and not raw.get("keep"):
+            and not raw.get("force") and not raw.get("on") and not raw.get("keep") and not raw.get("music") \
+            and not raw.get("video_on") and not raw.get("clips"):
         side.pop(STAGED_KEY, None)                      # one set of the default name and nothing in it: none
     else:
         side[STAGED_KEY] = raw
@@ -294,7 +478,8 @@ def set_names(project):
     names = [str(x).strip() for x in (raw.get("names") or ()) if str(x).strip()][:MAX_SETS]
     top = max([int(k) for sets in (raw.get("scenes") or {}).values() if isinstance(sets, dict)
                for k in sets if str(k).isdigit()]
-              + [int(k) for k, v in (raw.get("images") or {}).items() if str(k).isdigit() and v] or [1])
+              + [int(k) for k, v in (raw.get("images") or {}).items() if str(k).isdigit() and v]
+              + list(theme_music(raw)) + list(_theme_clips(raw)) or [1])
     while len(names) < max(1, min(top, MAX_SETS)):
         names.append(DEFAULT_NAMES[0] if not names else "Set %d" % (len(names) + 1))
     return names
@@ -337,7 +522,8 @@ def _renumber_colour(side, order):
     old``; a theme missing is dropped)."""
     from ...core import colour_profile as cp
     new_of = {old: new for new, old in enumerate(order, 1)}
-    for key in (cp.IMAGE_SLOTS_KEY, cp.FILE_PROFILES_KEY["images"]):
+    for key in (cp.IMAGE_SLOTS_KEY, cp.FILE_PROFILES_KEY["images"],
+                cp.FILE_PROFILES_KEY["videos"]):                         # + the themes' video looks (2026-12-16)
         m = side.get(key)
         if not isinstance(m, dict):
             continue
@@ -378,6 +564,21 @@ def _renumber(raw, order):
         raw["keep"] = keep
     else:
         raw.pop("keep", None)
+    video_on = sorted(new_of[n] for n in _video_on(raw) if n in new_of)                 # Simon (2026-12-16)
+    if video_on:
+        raw["video_on"] = video_on
+    else:
+        raw.pop("video_on", None)
+    music = {str(new_of[n]): m for n, m in theme_music(raw).items() if n in new_of}
+    if music:
+        raw["music"] = music
+    else:
+        raw.pop("music", None)
+    clips = {str(new_of[n]): v for n, v in _theme_clips(raw).items() if n in new_of and new_of[n] >= 2}
+    if clips:
+        raw["clips"] = clips
+    else:
+        raw.pop("clips", None)
     force = raw.get("force")
     raw["force"] = new_of.get(force, 0) if isinstance(force, int) else 0
     if not raw["force"]:
@@ -455,6 +656,74 @@ def set_picture(project, n, rel, path):
         raw.pop("images", None)
     if not path:                                        # back to theme 1's: its Keep size tick goes with it
         _set_keep(raw, n, rel, False)
+    _put(project, side, raw)
+
+
+# ---- a theme's own video clips (Simon, 2026-12-16: "we have to have the facility to have a Theme with changed video",
+# then "Go with the tied version": one list of themes, the Video tab picking a theme's clips as the Images tab picks its
+# pictures). A theme keeps {"clips": {"2": {clip rel: file}}}; a clip it does not name is theme 1's. The Write adds each
+# to the game's video bank (clip_variants: a clip the game asks for by name plays the theme's while the game started on
+# that theme, pad_mode_runtime.c "clip variants" tclip lines).
+
+def _theme_clips(raw):
+    """``{theme: {clip rel: file}}`` in *raw* (themes 2 and up)."""
+    out = {}
+    for k, picks in ((raw or {}).get("clips") or {}).items():
+        try:
+            n = int(k)
+        except (TypeError, ValueError):
+            continue
+        keep = ({r: p for r, p in picks.items() if isinstance(r, str) and isinstance(p, str) and p}
+                if isinstance(picks, dict) and 2 <= n <= MAX_SETS else {})
+        if keep:
+            out[n] = keep
+    return out
+
+
+def set_clips(project, n):
+    """``{clip rel: file}`` theme *n* plays in place of theme 1's clips (empty for theme 1 and a theme with none)."""
+    if not project or int(n) < 2:
+        return {}
+    _side, raw = _raw(project)
+    return dict(_theme_clips(raw).get(int(n)) or {})
+
+
+def theme_clips(project):
+    """``{clip rel: {theme: file}}``: every clip a theme gives a file of its own."""
+    if not project:
+        return {}
+    _side, raw = _raw(project)
+    out = {}
+    for n, picks in _theme_clips(raw).items():
+        for rel, path in picks.items():
+            out.setdefault(rel, {})[n] = path
+    return out
+
+
+def set_clip(project, n, rel, path):
+    """Theme *n*'s own clip for *rel* (*path* empty or None: back to theme 1's)."""
+    n = int(n)
+    if n < 2:
+        raise SceneVariantError("theme 1 is the project itself: its clips are the Video tab's own")
+    names = set_names(project)
+    if n > len(names):
+        raise SceneVariantError("there is no theme %d" % n)
+    side, raw = _raw(project)
+    raw["names"] = names
+    clips = {str(k): dict(v) for k, v in _theme_clips(raw).items()}
+    picks = dict(clips.get(str(n)) or {})
+    if path:
+        picks[rel] = path
+    else:
+        picks.pop(rel, None)
+    if picks:
+        clips[str(n)] = picks
+    else:
+        clips.pop(str(n), None)
+    if clips:
+        raw["clips"] = clips
+    else:
+        raw.pop("clips", None)
     _put(project, side, raw)
 
 
@@ -735,33 +1004,54 @@ def import_slots(elf):
         PS.SYMBOLS = saved
 
 
-def cfg_text(slots, live, sets, lines, only=False, force=0):
+def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=(), looks=None, theme=0, clips=False):
     """``scenes.cfg``: *slots* from :func:`import_slots`, *live* IMAGE SET's value in the game's memory (0: none,
-    the last start's set stays), *sets* how many, *lines* ``[(card path, set, file name)]``, *only* when the card
-    carries no modes, *force* a rig run's own set."""
+    the last start's set stays), *theme* THEMES' (0: no THEMES row), *sets* how many, *lines* ``[(card path, set, file name)]``, *only* when the card
+    carries no modes, *force* a rig run's own set. Simon (2026-12-16): *music* ``{set: music mode}``, *marks* the
+    game's video shaders' pieces (:func:`video_marks`), *looks* ``{set: GLSL}`` (:func:`video_look_glsl`); a look needs
+    *slots* to name glShaderSource. PAD-2144: *slots* None on Spike 3 - no ``got`` lines (the
+    64-bit runtime finds the game's drmModePageFlip slot itself, and the program is position-independent)."""
     out = ["# image sets: which scene file a screen reads, by the operator's IMAGE SET"]
     if only:
         out.append("only")
-    for sym in SYMBOLS:
+    for sym in (SYMBOLS if slots is not None else ()):
         out.append("got\t%s\t0x%08x" % (sym, slots[sym]))
+    if looks and marks:
+        out.append("got\tglShaderSource\t0x%08x" % slots["glShaderSource"])
     out.append("setting\t0x%08x\t%d" % (live or 0, sets))
+    if theme:       # Simon (2026-12-16): "We need a new service item in there for THEMES"
+        out.append("theme\t0x%08x\t%d" % (theme, sets))
+        if clips:   # Simon (2026-12-16): the themes' own clips (clips.cfg's tclip lines) need the theme known
+            out.append("clips\t1")
     for card, n, name in lines:
         out.append("scene\t%s\t%d\t%s" % (tail(card), n, name))
+    for n, m in sorted((music or {}).items()):
+        out.append("music\t%d\t%d" % (n, m))
+    if looks and marks:
+        for piece in marks:
+            out.append("vmark\t%s" % piece.encode("ascii").hex())
+        for n, glsl in sorted(looks.items()):
+            out.append("vlook\t%d\t%s" % (n, glsl.encode("ascii").hex()))
     if force:
         out.append("force\t%d" % force)
     return "\n".join(out) + "\n"
 
 
-def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None):
+def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None, theme=0, arch="arm"):
     """Write each variant's file and ``scenes.cfg`` under *work*; returns ``(cfg path, [variant paths])``, or
     ``("", [])`` when none could go (each reason logged). *read_card* ``(card path) -> bytes or None`` reads a scene
-    off the card being written."""
+    off the card being written. *live* IMAGE SET's value, *theme* THEMES' (0: that row is not on the card). Simon
+    (2026-12-16): "Image set ... only should apply if we are ONLY changing images" - a theme's video look and music
+    need THEMES; IMAGE SET alone carries the pictures.
+    PAD-2144: *arch* ``"a64"`` for a Spike 3 card (no import slots read)."""
     log = log or (lambda *a, **k: None)
-    try:
-        slots = import_slots(game_elf)
-    except SceneVariantError as e:
-        log("Image sets: left out - %s." % e, "warning")
-        return "", []
+    slots = None
+    if arch != "a64":
+        try:
+            slots = import_slots(game_elf)
+        except SceneVariantError as e:
+            log("Image sets: left out - %s." % e, "warning")
+            return "", []
     os.makedirs(work, exist_ok=True)
     lines, files = [], []
     for card, by_set in sorted(sets["scenes"].items()):
@@ -786,12 +1076,62 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
                 f.write(data)
             lines.append((card, n, name))
             files.append(path)
-    if not lines:
+    # Simon (2026-12-16): each theme's music mode and video look (a theme may have nothing else)
+    music = {n: m for n, m in (sets.get("music") or {}).items() if n <= len(sets["names"])}
+    looks, marks = {}, []
+    if arch == "a64" and (music or sets.get("video")):     # PAD-2144
+        log("Themes: the themes' video looks and music are left out. A Spike 3 card swaps a theme's pictures only.",
+            "warning")
+        music = {}
+    elif not theme and (music or sets.get("video")):
+        log("Themes: the themes' video looks and music are left out - they need the THEMES row in the service menu "
+            "(IMAGE SET picks the pictures only).", "warning")
+        music = {}
+    for n in sorted(sets.get("video") or () if theme else ()):
+        if n > len(sets["names"]):
+            continue
+        prof = video_look(project, n)
+        if prof is not None:
+            looks[n] = video_look_glsl(prof)
+    if looks:
+        try:
+            slots.update(_shader_slot(game_elf))
+            marks = video_marks(game_elf)
+        except SceneVariantError as e:
+            log("Themes: the video looks are left out - %s." % e, "warning")
+            looks = {}
+        if looks and not marks:
+            log("Themes: the video looks are left out - the game program's video shaders were not found.", "warning")
+            looks = {}
+    clips = bool(theme and sets.get("clips"))
+    if not lines and not music and not looks and not clips:
         return "", []
     cfg = os.path.join(work, CFG_NAME)
     with open(cfg, "w", encoding="ascii", newline="\n") as f:
-        f.write(cfg_text(slots, live, len(sets["names"]), lines, only=only, force=sets.get("force") or 0))
-    log("Image sets: %d variant(s) of %d scene(s) (%s)%s." % (
-        len(lines), len({c for c, _n, _f in lines}), ", ".join(sets["names"]),
-        (" - set %d FORCED for this run" % sets["force"]) if sets.get("force") else ""), "info")
+        f.write(cfg_text(slots, live, len(sets["names"]), lines, only=only, force=sets.get("force") or 0,
+                         music=music, marks=marks, looks=looks, theme=theme, clips=clips))
+    if lines:
+        log("Image sets: %d variant(s) of %d scene(s) (%s)%s." % (
+            len(lines), len({c for c, _n, _f in lines}), ", ".join(sets["names"]),
+            (" - set %d FORCED for this run" % sets["force"]) if sets.get("force") else ""), "info")
+    for n in sorted(set(music) | set(looks)):
+        what = []
+        if n in looks:
+            what.append("a video look")
+        if n in music:
+            what.append("music mode %d" % music[n])
+        log("Themes: %s has %s." % (theme_name(sets, n), " and ".join(what)), "info")
     return cfg, files
+
+
+def _shader_slot(elf):
+    """``{"glShaderSource": address}``: the game program's import slot the video looks re-point."""
+    from . import picture_settings as PS
+    saved = PS.SYMBOLS
+    try:
+        PS.SYMBOLS = ("glShaderSource",)
+        return PS.import_slots(elf)
+    except PS.PictureError as e:
+        raise SceneVariantError(str(e)) from None
+    finally:
+        PS.SYMBOLS = saved

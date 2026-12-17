@@ -24,7 +24,7 @@ import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { RuleCardsView, StoryView, ShotTableView, TimelineView, NodeGraphView } from "./modes_rules.js";
 import { ScriptView, CodeView, CEditor } from "./modes_script.js";
 import { RulesSheetDialog } from "./modes_sheet.js";
-import { JjpModes, SpookyModes, PbModes } from "./modes_jjp.js";   // PAD-1350: the tab on a JJP game; PAD-1417 Spooky
+import { JjpModes, SpookyModes, PbModes, BofModes, ApModes, DpModes } from "./modes_jjp.js";   // PAD-1350: the tab on a JJP game; PAD-1417 Spooky
 
 export const css = true;
 
@@ -111,6 +111,7 @@ const T = {
 const MORE_PREFIX = "A new monster, in ";
 const MORE_FORM_NOTE = "This mode is a new monster on the battle selection screen: the card build adds its tile and portrait to the game's screen beside the seven battles, and picking it there starts this mode. It stands in the place of the battle picked here and counts as that battle, won or lost. Its picture is monster.png in the mode's folder (else its screen's picture, else a tile lettered with its name).";
 
+const DRAWN_PLACED = "On this game the app places the screen itself.";   // PAD-2152: drawn screens, no HUD scene
 const LAYOUT_TIP = "Opens the Scenes editor on the game's HUD with this screen in it: drag it, size it, move its words on their own, or send it to the back to put it under the HUD's own pictures. Saved into the mode as you go; without it the app places the screen itself.";
 const PAGES = [["mode", "Mode"], ["show", "Show"], ["lights", "Lights"], ["sounds", "Sounds"], ["scoring", "Scoring"]];
 const PATTERNS = ["Solid", "Blink", "Pulse", "Chase"];
@@ -834,9 +835,10 @@ function ShowPage({ s, f, off, dis, rs, labels, files, showClip }) {
       <div class="thumb modes-preview">${pv && pv.path ? html`<img src=${mediaUrl(pv.path)} alt="The mode's screen" />`
         : pv && pv.text ? html`<span class="small">${pv.text}</span>` : html`<span class="small muted">${f.screen ? "" : "No screen of its own"}</span>`}</div>
       <div class="row small modes-layout">
-        <${Button} size="xs" disabled=${scrOff || !f.screen} title=${LAYOUT_TIP}
+        <${Button} size="xs" disabled=${scrOff || !f.screen || (s.profile || {}).drawn_screens} title=${LAYOUT_TIP}
           onClick=${() => call("modes.lay_out_screen")}>Lay out on the screen…<//>
-        <span class="dim">${s.screen_laid_out ? "Where you put it in the Scenes editor" : "Placed automatically"}</span>
+        <span class="dim">${(s.profile || {}).drawn_screens ? DRAWN_PLACED
+          : s.screen_laid_out ? "Where you put it in the Scenes editor" : "Placed automatically"}</span>
       </div>
     <//>
     <div class="stack" style="gap:14px">
@@ -1226,8 +1228,10 @@ function CodePane({ s }) {
         </div>
         ${c.files && c.files.art ? html`<div class="thumb modes-preview"><img src=${mediaUrl(c.files.art)} alt="The mode's picture" /></div>` : null}
         ${c.screen ? html`<div class="row small modes-layout">
-          <${Button} size="xs" title=${LAYOUT_TIP} onClick=${() => call("modes.lay_out_screen", c.slug)}>Lay out on the screen…<//>
-          <span class="dim">${c.laid_out ? "Where you put it in the Scenes editor" : "Placed automatically"}</span></div>` : null}
+          <${Button} size="xs" title=${LAYOUT_TIP} disabled=${(s.profile || {}).drawn_screens}
+            onClick=${() => call("modes.lay_out_screen", c.slug)}>Lay out on the screen…<//>
+          <span class="dim">${(s.profile || {}).drawn_screens ? DRAWN_PLACED
+            : c.laid_out ? "Where you put it in the Scenes editor" : "Placed automatically"}</span></div>` : null}
         ${(c.calls || []).length ? html`<div class="stack" style="gap:2px"><span class="lbl">Calls</span>
           ${c.calls.map((x) => html`<div class="row small" key=${x.cue}><span class="mono">${x.cue}</span><span class="dim">${x.wav}</span><span class="muted">priority ${x.priority}</span><${PlayButton} path=${x.path} /></div>`)}</div>` : null}
         ${c.describe ? html`<div class="small muted wrap">${c.describe}</div>` : null}`}
@@ -1564,6 +1568,9 @@ export default function ModesTab() {
   if (s.jjp && s.jjp.on) return html`<${JjpModes} s=${s} />`;
   if (s.spk && s.spk.on) return html`<${SpookyModes} s=${s} />`;
   if (s.pb && s.pb.on) return html`<${PbModes} s=${s} />`;   // PAD-2032
+  if (s.bof && s.bof.on) return html`<${BofModes} s=${s} />`;   // PAD-2156
+  if (s.apm && s.apm.on) return html`<${ApModes} s=${s} />`;  // PAD-2155
+  if (s.dpm && s.dpm.on) return html`<${DpModes} s=${s} />`;
   return html`<div class="page modes-page">
     <${Head} s=${s} />
     <${ReadingPanel} r=${s.reading} />

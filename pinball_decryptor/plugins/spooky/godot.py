@@ -128,6 +128,7 @@ def _parse_file_table(f, header):
         path = path_raw[:path_len].decode("utf-8", errors="replace").rstrip("\x00")
 
         # Offset (8 bytes), Size (8 bytes), MD5 (16 bytes), Flags (4 bytes)
+        meta_pos = f.tell()
         meta = f.read(36)
         if len(meta) < 36:
             break
@@ -143,6 +144,7 @@ def _parse_file_table(f, header):
             "size": size,
             "md5": md5,
             "flags": flags,
+            "meta_pos": meta_pos,
         })
 
     return entries
@@ -828,3 +830,108 @@ def extract_godot_pck(binary_path, output_dir, progress_cb=None, log_cb=None):
     log(f"Organized {len(extracted)} converted assets to _extracted_assets/", "success")
 
     return extracted
+
+
+# ---------------------------------------------------------------------------
+# Pictures back into the PCK (PAD-2158)
+# ---------------------------------------------------------------------------
+#
+# Extract keeps each texture's raw .ctex under _pck_contents/ and its
+# picture under _extracted_assets/textures/ by the same name.  Write turns
+# an edited picture back into a .ctex (bof.inverse_converter, the same
+# Godot 4 GST2 format) and puts it into the game binary's PCK: the new
+# bytes go after the last file, the file's table entry points at them, and
+# the size trailer at the end of the binary grows to match.  Godot finds
+# the PCK by that trailer, so nothing else in the binary moves.
+
+PCK_PADDING = 16
+TEXTURE_EXTS = (".png", ".webp")
+
+
+def texture_sources(project):
+    """``{picture file name: raw .ctex path relative to _pck_contents}``
+    for every Godot texture Extract wrote."""
+    raw_dir = os.path.join(project, "_pck_contents")
+    out = {}
+    for root, _dirs, files in os.walk(raw_dir):
+        for fn in files:
+            if fn.lower().endswith(".ctex"):
+                rel = os.path.relpath(os.path.join(root, fn), raw_dir)
+                out.setdefault(fn[:-5], rel.replace(os.sep, "/"))
+    return out
+
+
+def patch_pck_files(binary_path, replacements):
+    """Replace files inside the PCK at the end of *binary_path* in place.
+
+    *replacements*: ``{pck path ("res://..."): new bytes}``.  Raises
+    ValueError naming any path the PCK doesn't hold."""
+    import hashlib
+    with open(binary_path, "r+b") as f:
+        pck_start = _find_pck_offset(f)
+        header = _parse_pck_header(f, pck_start)
+        table = {e["path"]: e for e in _parse_file_table(f, header)}
+        missing = [p for p in replacements if p not in table]
+        if missing:
+            raise ValueError("not in the game's PCK: " + ", ".join(missing))
+        end = f.seek(0, 2) - 12            # the size trailer starts here
+        base = header["file_base"]
+        for path, data in replacements.items():
+            pos = end + (-(end - base) % PCK_PADDING)
+            f.seek(end)
+            f.write(b"\0" * (pos - end))
+            f.write(data)
+            end = pos + len(data)
+            f.seek(table[path]["meta_pos"])
+            f.write(struct.pack("<QQ", pos - base, len(data)))
+            f.write(hashlib.md5(data).digest())
+        f.seek(end)
+        f.write(struct.pack("<Q", end - pck_start) + PCK_MAGIC)
+        f.truncate()
+
+
+def apply_pck_texture_edits(project, binary_path, edited, log_cb=None):
+    """Put the edited pictures back into the game binary's PCK.
+
+    *edited*: picture file names under ``_extracted_assets/textures`` whose
+    bytes differ from the extract (all of them).  The binary is rebuilt
+    from its pristine copy each time, so a picture set back to the game's
+    own goes back too.  Returns the number of pictures written."""
+    import shutil
+    from ...core import staged_originals
+    from ...core.checksums import read_checksums
+    from ..bof.inverse_converter import encode_image_to_ctex
+
+    def log(msg, level="info"):
+        if log_cb:
+            log_cb(msg, level)
+
+    rel = os.path.relpath(binary_path, project).replace(os.sep, "/")
+    pristine = staged_originals.snapshot_path(project, rel)
+    if not edited and pristine is None:
+        return 0
+    if pristine is None:
+        staged_originals.snapshot(project, rel, read_checksums(project).get(rel))
+        pristine = staged_originals.snapshot_path(project, rel)
+        if pristine is None:
+            raise ValueError(f"{rel} has changed since the extract and no "
+                             f"copy of the original is kept")
+    sources = texture_sources(project) if edited else {}
+    raw_dir = os.path.join(project, "_pck_contents")
+    tex_dir = os.path.join(project, "_extracted_assets", "textures")
+    replacements = {}
+    for fname in edited:
+        src = sources.get(os.path.splitext(fname)[0])
+        if src is None:
+            raise ValueError(f"{fname}: not a texture this game's PCK "
+                             f"holds (re-extract the project)")
+        replacements["res://" + src] = encode_image_to_ctex(
+            os.path.join(tex_dir, fname), os.path.join(raw_dir, src))
+    shutil.copy2(pristine, binary_path)
+    if replacements:
+        patch_pck_files(binary_path, replacements)
+        log(f"  {os.path.basename(binary_path)}: {len(replacements)} "
+            f"picture(s) put back", "success")
+    else:
+        log(f"  {os.path.basename(binary_path)}: back to the original")
+    return len(replacements)

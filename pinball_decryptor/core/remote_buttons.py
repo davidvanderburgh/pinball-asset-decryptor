@@ -27,6 +27,17 @@ earlier form back and takes the file off.
 **A press** is one line in ``/run/pad-buttons`` (a RAM file), written over remote access: the bits, when to let go
 (uptime, never more than 3 s ahead), and the door condition.  The shim says it is alive, and what the real word
 is, in ``/run/pad-buttons.state`` twice a second.
+
+**Spike 3** (PAD-2147, David's parity survey: "we should strive for parity for all of the major manufacturers and
+architectures (even spike 3)").  The CPU board's cabinet word is the same 8 active-low bytes on ``/dev/spidev4.0``:
+Select/Enter, Next/Plus, Previous/Minus and Back are bits 0 to 3 (the order Spike 2 has at 8 to 11) and the coin
+door bit 15, 1 with it open (``tools/spike3_emu/s3press.py`` measured them).  The game is 64-bit and dynamically
+linked, so ``pad-buttons64.so`` (the same source, ``build.sh a64``) hands every call on to the next library by
+``dlsym`` and goes on the card as ``/usr/local/bin/pad-buttons.so`` all the same.  Stern's ``game_monitor`` starts
+``$GAME`` in a loop that the Bluetooth plugin also rewrites, so this option leaves that loop alone: one line before
+it (:data:`S3_HOOK_LINES`) points ``$GAME`` at ``/usr/local/bin/pad-buttons-game``, which puts the shim in front
+of whatever the game is started with (a mode card's hook, a boot menu, the Bluetooth launcher) and runs the real
+program in its place.  The card's root filesystem is LUKS, opened with the user's own key as remote access does.
 """
 import hashlib
 import os
@@ -44,6 +55,10 @@ RESOURCES = Path(__file__).resolve().parents[1] / 'resources' / 'remote'
 SHIM = RESOURCES / 'pad-buttons.so'
 SHIM_SHA256 = '4a8862ffe22cc4f419f522413dd67a62e8ec90f84a6925b5e3eda464d98a1a46'
 SO = '/usr/local/bin/pad-buttons.so'
+SPIKE2, SPIKE3 = 'stern-spike2', 'stern-spike3'
+#: PAD-2147: the shim built for a Spike 3 machine's 64-bit ARM (build.sh a64); on the card it has the same name
+SHIM64 = RESOURCES / 'pad-buttons64.so'
+SHIM64_SHA256 = '203e2d108459482bc20cf301a50bafab56c553abd577909f96a72a91fa787683'
 MONITOR = '/etc/init.d/game_monitor'
 DIRS = ('/usr', '/usr/local', '/usr/local/bin', '/etc', '/etc/init.d')
 CTL = '/run/pad-buttons'
@@ -53,6 +68,8 @@ STATE = '/run/pad-buttons.state'
 BITS = {'enter': 8, 'plus': 9, 'minus': 10, 'back': 11}
 LABELS = (('back', 'Back'), ('minus', '−'), ('plus', '+'), ('enter', 'Enter'))
 DOOR_BIT, DOOR_OPEN = 23, 1
+BITS_S3 = {'enter': 0, 'plus': 1, 'minus': 2, 'back': 3}           # PAD-2147: Spike 3's cabinet word
+DOOR_BIT_S3 = 15
 HOLD_CS = 15                                   # a press: 0.15 s, what a finger's was on the machine (15 to 19)
 
 # ---- /etc/init.d/game_monitor: the same blocks as tools/spike2_emu/modehook.py (a test holds them equal) ----
@@ -173,7 +190,23 @@ OLDER = {id(BT_HOOK_LINES): (PRE2111_BT_HOOK_LINES, LEGACY_BT_HOOK_LINES)}
 BLOCKS = (BT_HOOK_LINES, PRE2111_BT_HOOK_LINES, ALL_HOOK_LINES, MENU_HOOK_LINES, HOOK_LINES,
           LEGACY_BT_HOOK_LINES, LEGACY_ALL_HOOK_LINES, LEGACY_MENU_HOOK_LINES, LEGACY_HOOK_LINES)
 
-NOT_SPIKE2 = 'Remote buttons work on Stern Spike 2 cards only.'
+# ---- Spike 3 (PAD-2147): one line before Stern's game loop, and the wrapper it starts the game through ----
+S3_WRAP = '/usr/local/bin/pad-buttons-game'
+S3_WRAP_TEXT = ('#!/bin/sh\n'
+                '# PAD-2147 remote buttons: the game with pad-buttons.so in front of whatever it is started with\n'
+                'LD_PRELOAD="' + SO + '${LD_PRELOAD:+:$LD_PRELOAD}"\n'
+                'export LD_PRELOAD\n'
+                'exec "${PADBTN_GAME:-/games/game}" "$@"\n')
+S3_LOOP_LINE = 'if [ -x $GAME ]; then'
+S3_HOOK_LINES = [
+    '# PAD-2147 remote buttons: with the shim on the card the game is started through its wrapper',
+    '[ -x %s ] && [ -f %s ] && { PADBTN_GAME=$GAME; export PADBTN_GAME; GAME=%s; }' % (S3_WRAP, SO, S3_WRAP),
+]
+S3_DIRS = ('/usr', '/usr/local', '/usr/local/bin')
+
+NOT_SPIKE2 = 'Remote buttons work on Stern Spike 2 and Spike 3 cards only.'
+NO_KEY = ('Unlock this Spike 3 card with your own key on the Extract tab first: remote buttons go on its locked '
+          'system files.')
 NOT_STOCK = ("This card's game start-up script (/etc/init.d/game_monitor) is not one this app knows, so it is left "
              'as it is and remote buttons cannot be put on it.')
 #: what the Network tab shows under "Exactly what it changes on the card": (what, value, in code type)
@@ -193,25 +226,58 @@ DETAILS = (
 )
 
 
+#: PAD-2147: the same rows for a Spike 3 card
+DETAILS_S3 = (
+    ('Files added to the card', SO + ' (system partition, owner root, permissions 755; 7 KB) and ' + S3_WRAP
+     + ' (a 5-line script that starts the game with that file loaded)', True),
+    ('File changed', MONITOR + ': one line before the game is started points it at that script', True),
+    ('What the file does', 'The game reads its cabinet buttons as 8 bytes from /dev/spidev4.0, one bit a switch. '
+     'The file lets that read happen and then, for 0.15 s after you click a button here, shows the game the '
+     "button's bit as pressed. It reads nothing else and writes only two small RAM files in /run.", False),
+) + DETAILS[3:]
+
+
+def details(platform=SPIKE2):
+    return DETAILS_S3 if platform == SPIKE3 else DETAILS
+
+
 def offered(mfr):
-    """Whether *mfr*'s current platform could ever take the option (Stern Spike 2)."""
-    return bool(mfr is not None and getattr(mfr, 'key', '') == 'stern' and getattr(mfr, '_era', '') == 'spike2')
+    """Whether *mfr*'s current platform could ever take the option (Stern Spike 2 or Spike 3)."""
+    return bool(mfr is not None and getattr(mfr, 'key', '') == 'stern'
+                and getattr(mfr, '_era', '') in ('spike2', 'spike3'))
 
 
-def shim_bytes():
-    data = SHIM.read_bytes()
-    if hashlib.sha256(data).hexdigest() != SHIM_SHA256:
+def shim_bytes(platform=SPIKE2):
+    path, want = (SHIM64, SHIM64_SHA256) if platform == SPIKE3 else (SHIM, SHIM_SHA256)
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != want:
         raise ExtrasError('The remote-buttons file that ships with the app is not the one it was built with.')
     return data
 
 
+def s3_monitor_text(text, on):
+    """PAD-2147: a Spike 3 game start-up script for the choice *on*: :data:`S3_HOOK_LINES` just before Stern's
+    game loop, or taken away.  The loop itself is left as it is (the Bluetooth plugin's block lives in it).
+    ExtrasError when the script is not Stern's with exactly one such loop."""
+    lines = _lines(text)
+    k = _find(lines, S3_HOOK_LINES)
+    if k is not None:
+        del lines[k:k + len(S3_HOOK_LINES)]
+    hits = [i for i, line in enumerate(lines) if line == S3_LOOP_LINE]
+    if len(hits) != 1 or 'source /etc/init.d/shared' not in lines:       # where Stern sets $GAME
+        raise ExtrasError(NOT_STOCK)
+    if on:
+        lines[hits[0]:hits[0]] = S3_HOOK_LINES
+    return '\n'.join(lines)
+
+
 #: PAD-1787: the flight recorder's file as the app ships it (resources/remote/pad-rec.c, build_rec.sh)
 REC = RESOURCES / 'pad-rec.so'
-REC_SHA256 = "568d98a0299944403404bf7196649a573d7870ba073ed9e22508cee15c87439f"
+REC_SHA256 = "9e54e2774e01d10a0dfec51bd731153ee1ef2cf2c2c94b9280dda39053e04344"
 #: PAD-1796: the same recorder built for a Spike 3 machine's 64-bit ARM (build_rec.sh a64), shipped beside the
 #: mode runtime as /games/pad/padmode/pad-rec.so
 REC64 = RESOURCES / 'pad-rec64.so'
-REC64_SHA256 = "a42936f71959e7a6f10eb9c7b665f71a28f6ad6c27e051a922db04b923f93428"
+REC64_SHA256 = "f5193c0600270c854dec9c5c597ce08f9f860790099ca88fe34fb52a8c759305"
 
 
 def rec_bytes():
@@ -374,8 +440,27 @@ def inspect_root(reader):
             'hooked': hooked, 'file': there}
 
 
-def inspect_image(path, *, allow_pending=False):
-    """Never raises: ``{'supported', 'reason', 'enabled'}`` (and ``'partition'``) for the card image at *path*."""
+def inspect_root_s3(reader):
+    """PAD-2147: ``{'enabled', 'hooked', 'file'}`` for a Spike 3 root filesystem, or ExtrasError when its start-up
+    script is not known.  *enabled* is the whole install: the line, the wrapper and the 64-bit shim."""
+    if b'Stern Pinball Spike 3' not in (_read(reader, '/etc/issue', 64 << 10) or b''):
+        raise ExtrasError(NOT_SPIKE2)
+    script = _read(reader, MONITOR, 64 << 10)
+    if script is None:
+        raise ExtrasError(NOT_STOCK)
+    s3_monitor_text(script, True)                           # refuses a script that is not a known form
+    hooked = _find(_lines(script), S3_HOOK_LINES) is not None
+    so = _read(reader, SO) if ssh_card._node(reader, SO) is not None else None
+    wrap = _read(reader, S3_WRAP, 64 << 10) if ssh_card._node(reader, S3_WRAP) is not None else None
+    return {'enabled': bool(hooked and so is not None and hashlib.sha256(so).hexdigest() == SHIM64_SHA256
+                            and wrap == S3_WRAP_TEXT.encode()),
+            'hooked': hooked, 'file': so is not None or wrap is not None}
+
+
+def inspect_image(path, *, allow_pending=False, key_source=None):
+    """Never raises: ``{'supported', 'reason', 'enabled', 'platform'}`` (and ``'partition'``) for the card image
+    at *path*.  A Spike 3 card (PAD-2147) needs the user's key to be looked into."""
+    platform = ''
     try:
         ssh_card._regular(path, allow_pending=allow_pending)
         with open(path, 'rb') as f:
@@ -384,14 +469,24 @@ def inspect_image(path, *, allow_pending=False):
             if p2 is None:
                 raise ExtrasError(NOT_SPIKE2)
             f.seek(p2[2])
-            if f.read(6) == b'LUKS\xba\xbe':
-                raise ExtrasError(NOT_SPIKE2)
-            info = inspect_root(Ext4Reader(f, p2[2], p2[3]))
-        info.update(supported=True, reason='', partition=p2)
+            luks = f.read(6) == b'LUKS\xba\xbe'
+            if not luks:
+                platform = SPIKE2
+                info = inspect_root(Ext4Reader(f, p2[2], p2[3]))
+        if luks:
+            from . import ssh_spike3
+            try:
+                keys = ssh_spike3.key_for(path, key_source)
+            except ExtrasError:
+                raise ExtrasError(NO_KEY) from None
+            platform = SPIKE3
+            with ssh_spike3.open_rootfs(path, key_source=keys) as vol:
+                info = inspect_root_s3(Ext4Reader(vol, 0, vol.size))
+        info.update(supported=True, reason='', partition=p2, platform=platform)
         return info
     except (OSError, ValueError, Ext4Error, struct.error) as e:
         return {'supported': False, 'reason': str(e).replace('Remote access (SSH) needs', 'This option needs'),
-                'enabled': False}
+                'enabled': False, 'platform': platform}
 
 
 def describe(info):
@@ -433,8 +528,10 @@ def _command(ex, program, *args):
                           % program) from None
 
 
-def prepare_rootfs(part, work, on, cancel=None):
+def prepare_rootfs(part, work, on, cancel=None, platform=SPIKE2):
     """Bring the scratch plaintext ext filesystem *part* to the buttons choice *on*, checked before and after."""
+    if platform == SPIKE3:
+        return prepare_rootfs_s3(part, work, on, cancel=cancel)
     part, work = Path(part), Path(work)
     size = part.stat().st_size
     ex = create_executor()
@@ -504,14 +601,86 @@ def prepare_rootfs(part, work, on, cancel=None):
             raise ExtrasError('The remote-buttons files did not read back from the card as written.')
 
 
+def prepare_rootfs_s3(part, work, on, cancel=None):
+    """PAD-2147: the same for a Spike 3 root filesystem: the 64-bit shim, its wrapper and the line before the game
+    loop on, all three taken away off.  The flight recorder is not this option's on Spike 3 (it comes with the
+    mode runtime, in /games)."""
+    part, work = Path(part), Path(work)
+    size = part.stat().st_size
+    ex = create_executor()
+    _stop(cancel)
+    exec_part = ex.to_exec_path(str(part))
+    _command(ex, 'e2fsck', '-fn', exec_part)
+    commands = []
+
+    def stage(name, data):
+        staged = work / name
+        staged.write_bytes(data)
+        src = ex.to_exec_path(str(staged))
+        if any(c in src for c in ('"', '\n', '\r', '\\')):
+            raise ExtrasError('The staging path contains unsupported filesystem-tool characters.')
+        return src
+
+    def regular(reader, dest):
+        node = ssh_card._node(reader, dest)
+        if node is not None and (stat.S_IFMT(node['mode']) != stat.S_IFREG or node['links'] != 1):
+            raise ExtrasError('A remote-buttons destination on the card is a link or hard-linked file.')
+        return node
+
+    def put(reader, dest, src, mode):
+        if regular(reader, dest) is not None:
+            commands.append('rm %s' % dest)
+        commands.append('write "%s" %s' % (src, dest))
+        for field, val in (('mode', '0100%o' % mode), ('uid', '0'), ('gid', '0')):
+            commands.append('set_inode_field %s %s %s' % (dest, field, val))
+
+    with part.open('rb') as f:
+        r = Ext4Reader(f, 0, size)
+        inspect_root_s3(r)
+        script = _read(r, MONITOR, 64 << 10)
+        want_script = s3_monitor_text(script, on).encode('utf-8')
+        if on:
+            for path in S3_DIRS:
+                node = ssh_card._node(r, path)
+                if node is None:
+                    commands.append('mkdir %s' % path)
+                elif stat.S_IFMT(node['mode']) != stat.S_IFDIR:
+                    raise ExtrasError('A remote-buttons destination folder on the card is a link or special file.')
+            data = shim_bytes(SPIKE3)
+            if regular(r, SO) is None or _read(r, SO) != data:
+                put(r, SO, stage('pad-buttons.so', data), 0o755)
+            if regular(r, S3_WRAP) is None or _read(r, S3_WRAP, 64 << 10) != S3_WRAP_TEXT.encode():
+                put(r, S3_WRAP, stage('pad-buttons-game', S3_WRAP_TEXT.encode()), 0o755)
+        else:
+            for dest in (SO, S3_WRAP):
+                if regular(r, dest) is not None:
+                    commands.append('rm %s' % dest)
+        monitor = ssh_card.script_dest(r, MONITOR, 'remote-buttons')
+        if want_script != script:
+            put(r, monitor, stage('game_monitor', want_script), 0o755)
+    if commands:
+        script_file = work / 'debugfs.buttons.commands'
+        script_file.write_text('\n'.join(commands) + '\n')
+        _command(ex, 'debugfs', '-w', '-f', ex.to_exec_path(str(script_file)), exec_part)
+    _command(ex, 'e2fsck', '-fn', exec_part)
+    with part.open('rb') as f:
+        r = Ext4Reader(f, 0, size)
+        after = inspect_root_s3(r)
+        node = ssh_card.resolve(r, MONITOR)[1]
+        if (after['enabled'] != on or _read(r, MONITOR, 64 << 10) != want_script or (not on and after['file'])
+                or stat.S_IMODE(node['mode']) != 0o755):
+            raise ExtrasError('The remote-buttons files did not read back from the card as written.')
+
+
 def note(on):
     return ('Remote buttons: Back, Minus, Plus and Enter can be pressed from this computer while the coin door is '
             'open.' if on else 'Remote buttons: off, as Stern ships it.')
 
 
-def apply_to_build(original, output, config, log=None, cancel=None):
+def apply_to_build(original, output, config, log=None, cancel=None, key_source=None):
     """Put the project's buttons choice *config* on the built image *output* (never *original*), or raise before
-    success.  Returns the line for the build's summary ('' when nothing is asked or nothing is on the card)."""
+    success.  Returns the line for the build's summary ('' when nothing is asked or nothing is on the card).
+    *key_source* is the user's Spike 3 key (PAD-2147), found beside the card when not given."""
     if config is None:
         return ''
     if type(config.get('enabled')) is not bool:
@@ -521,7 +690,16 @@ def apply_to_build(original, output, config, log=None, cancel=None):
     ssh_card._regular(output, allow_pending=True, writable=True)
     if os.path.samefile(original, output):
         raise ExtrasError('Remote-buttons preparation must not write the original image.')
-    dest = inspect_image(output, allow_pending=True)
+    keys = None
+    if inspect_image(original, key_source=key_source)['platform'] == SPIKE3:
+        from . import ssh_spike3
+        try:
+            keys = ssh_spike3.key_for(original, key_source)
+        except ExtrasError:
+            if not on:
+                return ''
+            raise ExtrasError(NO_KEY) from None
+    dest = inspect_image(output, allow_pending=True, key_source=keys)
     if not dest['supported']:
         if not on:
             return ''
@@ -531,12 +709,18 @@ def apply_to_build(original, output, config, log=None, cancel=None):
             log(note(on), 'info')
         return note(on) if on else ''
     _stop(cancel)
-    _, _, start, size = dest['partition']
-    if shutil.disk_usage(Path(output).parent).free < size + (48 << 20):
-        raise ExtrasError('Not enough free space to prepare remote buttons on the system partition.')
-    ssh_card.rewrite_partition(output, start, size, lambda part, work: prepare_rootfs(part, work, on, cancel=cancel),
-                               cancel, what='Remote buttons', stop=_stop)
-    if inspect_image(output, allow_pending=True).get('enabled') != on:
+    if dest['platform'] == SPIKE3:
+        from . import ssh_spike3
+        ssh_spike3.rewrite_rootfs(output, lambda part, work: prepare_rootfs_s3(part, work, on, cancel=cancel),
+                                  keys, cancel=cancel, what='Remote buttons', stop=_stop)
+    else:
+        _, _, start, size = dest['partition']
+        if shutil.disk_usage(Path(output).parent).free < size + (48 << 20):
+            raise ExtrasError('Not enough free space to prepare remote buttons on the system partition.')
+        ssh_card.rewrite_partition(output, start, size,
+                                   lambda part, work: prepare_rootfs(part, work, on, cancel=cancel),
+                                   cancel, what='Remote buttons', stop=_stop)
+    if inspect_image(output, allow_pending=True, key_source=keys).get('enabled') != on:
         raise ExtrasError('The remote-buttons choice on the built image did not read back as written.')
     if log:
         log(note(on), 'info')
@@ -546,7 +730,13 @@ def apply_to_build(original, output, config, log=None, cancel=None):
 # ------------------------------------------------------------------ on the machine, over remote access
 #: what the app asks before it offers a press: is the shim in the running game, and is the door open
 STATUS = ('read u _ < /proc/uptime; echo "up ${u%%.*}${u#*.}"; [ -f %s ] && echo "card on" || echo "card off"; '
+          '[ -d /games/spike3 ] && echo "plat spike3"; '
           'cat %s 2>/dev/null || echo none' % (SO, STATE))
+
+
+def bits(platform=SPIKE2):
+    """``(button bits, coin-door bit)`` of *platform*'s cabinet word."""
+    return (BITS_S3, DOOR_BIT_S3) if platform == SPIKE3 else (BITS, DOOR_BIT)
 
 #: PAD-1634 (David, of "This machine's card has no remote buttons (or its game is not running). Tick Remote buttons
 #: below and write the card, or Send to machine.": "the red text here doesn't make sense in this context"): what
@@ -562,10 +752,12 @@ def parse_status(text):
     """``dict(ready, door_open, reason, need)`` from :data:`STATUS`'s answer.  ``need`` is what is in the way:
     ``'install'`` (the card has no remote buttons), ``'wait'`` (it has, the game is not answering them),
     ``'door'`` (the coin door is closed) or ``''``."""
-    up, state, card = None, None, None
+    up, state, card, platform = None, None, None, SPIKE2
     for line in (text or '').splitlines():
         a = line.split()
-        if len(a) == 2 and a[0] == 'up' and a[1].isdigit():
+        if a == ['plat', 'spike3']:
+            platform = SPIKE3
+        elif len(a) == 2 and a[0] == 'up' and a[1].isdigit():
             up = int(a[1])
         elif len(a) == 2 and a[0] == 'card':
             card = a[1] == 'on'
@@ -573,30 +765,33 @@ def parse_status(text):
             state = a
     if state is None or up is None or up - int(state[0]) > 300:
         if card:
-            return dict(ready=False, door_open=False, reason=NOT_ANSWERING, need='wait')
-        return dict(ready=False, door_open=False, reason=NOT_ON_CARD, need='install')
+            return dict(ready=False, door_open=False, reason=NOT_ANSWERING, need='wait', platform=platform)
+        return dict(ready=False, door_open=False, reason=NOT_ON_CARD, need='install', platform=platform)
     try:
         word = bytes.fromhex(state[1])
     except ValueError:
         return dict(ready=False, door_open=False, reason='The machine answered in a form this app does not read.',
-                    need='wait')
-    door = ((word[DOOR_BIT >> 3] >> (DOOR_BIT & 7)) & 1) == DOOR_OPEN
-    return dict(ready=True, door_open=door, reason='' if door else DOOR_CLOSED, need='' if door else 'door')
+                    need='wait', platform=platform)
+    door_bit = bits(platform)[1]
+    door = ((word[door_bit >> 3] >> (door_bit & 7)) & 1) == DOOR_OPEN
+    return dict(ready=True, door_open=door, reason='' if door else DOOR_CLOSED, need='' if door else 'door',
+                platform=platform)
 
 
-def press_script(names, hold_cs=HOLD_CS):
+def press_script(names, hold_cs=HOLD_CS, platform=SPIKE2):
     """The shell words that ask the shim to hold *names* (one name or several) for *hold_cs* hundredths of a
-    second, coin door permitting.  A hold is capped where the shim caps it."""
+    second, coin door permitting, on a *platform* machine.  A hold is capped where the shim caps it."""
     if isinstance(names, str):
         names = [names]
+    where, door_bit = bits(platform)
     mask = 0
     for name in names:
-        if name not in BITS:
+        if name not in where:
             raise ExtrasError('There is no remote button called %r.' % (name,))
-        mask |= 1 << BITS[name]
+        mask |= 1 << where[name]
     hold = max(5, min(int(hold_cs), 250))
     return ('read u _ < /proc/uptime; u=${u%%.*}${u#*.}; echo "%x $((u + %d)) %d %d" > %s'
-            % (mask, hold, DOOR_BIT, DOOR_OPEN, CTL))
+            % (mask, hold, door_bit, DOOR_OPEN, CTL))
 
 
 def status(machine):
@@ -608,5 +803,5 @@ def press(machine, name, hold_cs=HOLD_CS):
     """Press *name* on *machine* (a connected ``remote_send`` machine); ``dict(ok, ready, door_open, reason)``."""
     st = status(machine)
     if st['ready'] and st['door_open']:
-        machine.sh(press_script(name, hold_cs), timeout=20, check=False)
+        machine.sh(press_script(name, hold_cs, st.get('platform', SPIKE2)), timeout=20, check=False)
     return dict(st, ok=bool(st['ready'] and st['door_open']))

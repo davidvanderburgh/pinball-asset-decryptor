@@ -18,6 +18,12 @@ from .games import (
 )
 from .executor import CommandError
 
+# Temp names under /var/tmp carry this process's id: two runs of the same
+# title (two app windows, or two sessions) must never share one, or both
+# decrypt into the same file at once.  The bof_ prefix is what
+# core.wsl_disk clears stale ones by.
+_RUN = os.getpid()
+
 CHECKSUMS_FILE = ".checksums.md5"
 
 # BOF's newer Godot builds (May 2026 onward) rename the embedded PCK magic
@@ -112,6 +118,15 @@ def _parse_import_remap(import_file_path):
     except Exception:
         pass
     return None
+
+
+def _wsl_tmp(game_key, suffix):
+    """A /var/tmp staging path of this run's own: two runs on one game (two
+    sessions, or the app and a test) shared one name, and the second gpg
+    overwrote the first's tarball under it (PAD-2124)."""
+    import uuid
+    return "/var/tmp/bof_%s_%d_%s%s" % (game_key, os.getpid(), uuid.uuid4().hex[:8], suffix)
+
 
 class _nullctx:
     """No-op context manager."""
@@ -602,7 +617,7 @@ class DecryptPipeline(_BasePipeline):
 
     def __init__(self, fun_path, output_dir, executor,
                  log_cb, phase_cb, progress_cb, done_cb,
-                 unpack_pck=False, godot_project=False):
+                 unpack_pck=False, godot_project=False, videos_only=False):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.fun_path = fun_path
         self.output_dir = output_dir
@@ -610,6 +625,10 @@ class DecryptPipeline(_BasePipeline):
         self.unpack_pck = unpack_pck
         #: PAD-2125: also save the game as a Godot editor project
         self.godot_project = godot_project
+        # The Video tab's quality check and source search need the clips
+        # alone: skip the editable-format conversion and the checksums
+        # (PAD-2127).
+        self.videos_only = videos_only
         self._tmp_dir = None
 
     def _extract_ddi_binaries(self, game_key):
@@ -666,7 +685,7 @@ class DecryptPipeline(_BasePipeline):
         # extracted tree can run to several GiB, and on WSL configs where
         # systemd mounts /tmp as a RAM-backed tmpfs that staging truncates once
         # it exceeds RAM.  /var/tmp is always on the persistent ext4 disk.
-        tmp_tar_wsl = f"/var/tmp/bof_{game_key}.tar.gz"
+        tmp_tar_wsl = self._tmp_tar_wsl = _wsl_tmp(game_key, ".tar.gz")
         try:
             with self._poll_file_progress(tmp_tar_wsl, fun_size, "Decrypting..."):
                 self.executor.run(
@@ -701,7 +720,7 @@ class DecryptPipeline(_BasePipeline):
             pass
         estimated_uncompressed = tar_size * 2 if tar_size else 0
 
-        tmp_extract_wsl = f"/var/tmp/bof_{game_key}_extracted"
+        tmp_extract_wsl = self._tmp_extract_wsl = _wsl_tmp(game_key, "_extracted")
         try:
             self.executor.run(
                 f"rm -rf {tmp_extract_wsl!r} && mkdir -p {tmp_extract_wsl!r}",
@@ -891,15 +910,17 @@ class DecryptPipeline(_BasePipeline):
                     # clips are standalone .ogv PCK entries, already sitting
                     # at pck/assets/videos/ in a playable form.  Only the
                     # imported Godot binaries need decoding.
-                    self._log(
-                        "Converting imported assets to editable formats "
-                        "(audio→wav, textures→webp, fonts→ttf/otf)...",
-                        "info")
+                    if not self.videos_only:
+                        self._log(
+                            "Converting imported assets to editable formats "
+                            "(audio→wav, textures→webp, fonts→ttf/otf)...",
+                            "info")
                     from .source_converter import EDITABLE_DIR_NAME
                     src_dir = os.path.join(pck_win, EDITABLE_DIR_NAME)
-                    conv_stats = convert_imported_tree(
-                        pck_win, src_dir, log_cb=self._log,
-                        progress_cb=_convert_progress)
+                    conv_stats = ({"success": False} if self.videos_only
+                                  else convert_imported_tree(
+                                      pck_win, src_dir, log_cb=self._log,
+                                      progress_cb=_convert_progress))
                     if conv_stats["success"]:
                         ext_summary = ", ".join(
                             f"{n} {ext}" for ext, n in
@@ -1024,9 +1045,10 @@ class DecryptPipeline(_BasePipeline):
 
         # Phase 3 — Checksums
         self._set_phase(3)
-        self._log("Generating baseline checksums...", "info")
-        _generate_checksums(self.output_dir, self._log,
-                            lambda c, t, d: self._progress(c, t, d))
+        if not self.videos_only:
+            self._log("Generating baseline checksums...", "info")
+            _generate_checksums(self.output_dir, self._log,
+                                lambda c, t, d: self._progress(c, t, d))
         self._check_cancel()
 
         # Phase 4 — Cleanup
@@ -1034,7 +1056,9 @@ class DecryptPipeline(_BasePipeline):
         self._log("Cleaning up temporary files...", "info")
         try:
             self.executor.run(
-                f"rm -rf {tmp_tar_wsl!r} {tmp_extract_wsl!r} 2>/dev/null; true",
+                "rm -rf %s 2>/dev/null; true" % " ".join(
+                    repr(p) for p in (getattr(self, "_tmp_tar_wsl", None),
+                                      getattr(self, "_tmp_extract_wsl", None)) if p),
                 timeout=30,
             )
         except Exception:
@@ -1172,6 +1196,33 @@ class ModifyPipeline(_BasePipeline):
         # version field (Auto unchecked).  None => auto-climb.  Used to
         # force-install, e.g. stamping official code above a higher-dated mod.
         self.version_date_override = version_date_override
+        # PAD-2140: {"settings": {row: value}, "high_scores": {label: {...}}}
+        # from the Default Settings tab (app._hand_default_settings)
+        self.default_settings = None
+
+    def _wants_defaults(self):
+        ds = self.default_settings or {}
+        return bool(ds.get("settings") or ds.get("high_scores"))
+
+    def _bake_defaults(self, local_binary):
+        """PAD-2140: ``{pck path: bytes}`` carrying the Default Settings
+        tab's factory settings and high-score names (the game's settings
+        and data scripts, plugins/bof/settings.py)."""
+        if not self._wants_defaults():
+            return {}
+        from . import settings as bof_settings
+        from .gdc_tokens import GdcError
+        ds = self.default_settings
+        self._log("Writing the default settings and high scores...", "info")
+        try:
+            _n, files = bof_settings.bake(
+                local_binary, ds.get("settings") or {},
+                ds.get("high_scores") or {}, self._log)
+        except (GdcError, ValueError, OSError) as e:
+            self._log("  ! Couldn't write the default settings (%s); the "
+                      "build keeps the game's own." % e, "warning")
+            return {}
+        return files
 
     # ------------------------------------------------------------------
     # BOF May 2026+ custom-format detection + native packer
@@ -1427,10 +1478,12 @@ class ModifyPipeline(_BasePipeline):
             # Forward the packer's byte-level progress to the GUI (banded)
             # so the native pack shows a moving, monotonic bar instead of
             # sitting frozen at 0% for the whole multi-minute rebuild.
+            baked = self._bake_defaults(local_tmp_in)
             project = None
             if project_todo:
                 from . import godot_project as GPJ
-                work = tempfile.mkdtemp(prefix="pad_bof_godot_")
+                from ...core import pad_temp
+                work = pad_temp.mkdtemp(prefix="pad_bof_godot_")
                 try:
                     project = GPJ.build(local_tmp_in, project_todo, work,
                                         _packer_log,
@@ -1450,7 +1503,7 @@ class ModifyPipeline(_BasePipeline):
                              log_cb=_packer_log,
                              cancel_cb=lambda: self._cancelled,
                              progress_cb=self._bp,
-                             changed_pck=changed_pck,
+                             changed_pck=changed_pck, extra=baked,
                              project=project)
             self._check_cancel()
             self._log(
@@ -1809,7 +1862,7 @@ class ModifyPipeline(_BasePipeline):
 
         gdre_prefix = self._gdre_prefix()
         compiled = []
-        tmp_out = "/var/tmp/bof_gdc_compile"
+        tmp_out = f"/var/tmp/bof_{_RUN}_gdc_compile"
 
         for rel in gd_rels:
             src_wsl = f"{pck_dir_wsl}/{rel}"
@@ -1873,7 +1926,7 @@ class ModifyPipeline(_BasePipeline):
             # Convert source image to WebP lossless, get size, assemble ctex
             src_wsl = f"{pck_dir_wsl}/{rel_src}"
             dest_wsl = self.executor.to_exec_path(dest_abs)
-            tmp_webp = "/var/tmp/bof_tex.webp"
+            tmp_webp = f"/var/tmp/bof_{_RUN}_tex.webp"
             header_b64 = _b64.b64encode(bytes(header)).decode()
 
             try:
@@ -1945,8 +1998,8 @@ class ModifyPipeline(_BasePipeline):
 
         fun_wsl = self.executor.to_exec_path(self.original_fun)
         out_fun_wsl = self.executor.to_exec_path(self.output_fun_path)
-        tmp_tar_wsl = f"/var/tmp/bof_{game_key}_mod.tar.gz"
-        tmp_dir_wsl = f"/var/tmp/bof_{game_key}_repack"
+        tmp_tar_wsl = _wsl_tmp(game_key, "_mod.tar.gz")
+        tmp_dir_wsl = _wsl_tmp(game_key, "_repack")
 
         # Phase 0 — Decrypt original .fun → tar.gz → extract to temp dir.
         # Banded progress (0→100 across all 5 phases, never resetting):
@@ -2105,25 +2158,32 @@ class ModifyPipeline(_BasePipeline):
             self._log(f"Godot project: {n} changed file(s) since Extract.",
                       "info")
 
-        if changed_pck or project_todo:
-            self._log(f"Found {len(changed_pck)} modified source file(s):", "info")
-            for f in changed_pck[:20]:
-                self._log(f"  {f}", "info")
-            if len(changed_pck) > 20:
-                self._log(f"  ... and {len(changed_pck) - 20} more", "info")
+        want_defaults = self._wants_defaults()
+        if want_defaults and not changed_pck and not (
+                self._detect_may_format(binary_wsl)
+                or self._detect_pck_directory(binary_wsl)):
+            self._log("  ! This game's pack has no file directory, so the "
+                      "default settings can't be written into it.", "warning")
+            want_defaults = False
+        if changed_pck or want_defaults or project_todo:
+            if changed_pck:
+                self._log(f"Found {len(changed_pck)} modified source file(s):", "info")
+                for f in changed_pck[:20]:
+                    self._log(f"  {f}", "info")
+                if len(changed_pck) > 20:
+                    self._log(f"  ... and {len(changed_pck) - 20} more", "info")
 
-            # Reimport: for files with .import sidecars, regenerate the
-            # imported version (.sample, .oggvorbisstr, .ctex) so Godot
-            # picks up the change at runtime.
-            pck_dir_wsl = self.executor.to_exec_path(pck_dir)
-            self._log("Reimporting assets for Godot...", "info")
-            self._set_band(30, 33)
-            self._bp(0, 100, "Reimporting assets...")
-            extra = (self._reimport_assets(changed_pck, pck_dir, pck_dir_wsl)
-                     if changed_pck else [])
-            if extra:
-                self._log(f"Reimported {len(extra)} imported asset(s)", "success")
-                changed_pck.extend(extra)
+                # Reimport: for files with .import sidecars, regenerate the
+                # imported version (.sample, .oggvorbisstr, .ctex) so Godot
+                # picks up the change at runtime.
+                pck_dir_wsl = self.executor.to_exec_path(pck_dir)
+                self._log("Reimporting assets for Godot...", "info")
+                self._set_band(30, 33)
+                self._bp(0, 100, "Reimporting assets...")
+                extra = self._reimport_assets(changed_pck, pck_dir, pck_dir_wsl)
+                if extra:
+                    self._log(f"Reimported {len(extra)} imported asset(s)", "success")
+                    changed_pck.extend(extra)
 
             self._log(f"Patching {len(changed_pck)} file(s) into binary...", "info")
             self._bp(100, 100, "Patching PCK...")
@@ -2174,14 +2234,18 @@ class ModifyPipeline(_BasePipeline):
                 # may_packer preserves the GBOF magic natively, so no
                 # post-patch magic restore is needed.
             else:
+                if want_defaults:
+                    self._log("  ! This game's pack has no file directory, "
+                              "so the default settings can't be written "
+                              "into it.", "warning")
                 self._set_band(33, 78)   # GDRE patch owns 33–78%
                 pck_dir_wsl = self.executor.to_exec_path(pck_dir)
-                tmp_binary_wsl = f"/var/tmp/bof_{game_key}_patched.x86_64"
+                tmp_binary_wsl = f"/var/tmp/bof_{_RUN}_{game_key}_patched.x86_64"
                 gdre_prefix = self._gdre_prefix()
 
                 # Write patch args to a temp script to avoid quoting / arg-length limits
                 import base64 as _b64
-                patch_script = f"/var/tmp/bof_{game_key}_patch.sh"
+                patch_script = f"/var/tmp/bof_{_RUN}_{game_key}_patch.sh"
                 script_lines = [
                     "#!/bin/bash",
                     "set -e",
@@ -2274,7 +2338,7 @@ class ModifyPipeline(_BasePipeline):
         self._log("Repacking archive...", "info")
         self._bp(0, 100, "Creating tar.gz...")
 
-        repack_tar_wsl = f"/var/tmp/bof_{game_key}_repack.tar.gz"
+        repack_tar_wsl = tmp_dir_wsl + ".tar.gz"
         try:
             # Use * glob (not .) to avoid ./ prefix and ./ directory entry,
             # matching the original tar structure exactly.
@@ -2333,8 +2397,8 @@ class ModifyPipeline(_BasePipeline):
         try:
             self.executor.run(
                 f"rm -rf {tmp_tar_wsl!r} {tmp_dir_wsl!r} {repack_tar_wsl!r} "
-                f"/var/tmp/bof_{game_key}_patch.sh /var/tmp/bof_convert.gd "
-                f"/var/tmp/bof_tex.webp 2>/dev/null; true",
+                f"/var/tmp/bof_{_RUN}_{game_key}_patch.sh /var/tmp/bof_convert.gd "
+                f"/var/tmp/bof_{_RUN}_tex.webp 2>/dev/null; true",
                 timeout=30,
             )
         except Exception:

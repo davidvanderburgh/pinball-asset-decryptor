@@ -13,6 +13,10 @@ import tempfile
 import time
 
 
+#: the machine's platform as the page says it
+PLATFORM_WORDS = {"spike2": "Stern Spike 2", "spike3": "Stern Spike 3"}
+
+
 def _game_name(game):
     """``deadpool_le`` -> ``Deadpool LE`` (the Network tab's own spelling, a fallback)."""
     if not game:
@@ -94,7 +98,8 @@ def view(facts, address):
     laid = sum(p["bytes"] for p in facts.get("parts") or [] if p["n"] != 4)
     out = dict(
         address=address, game=game or "Not known", game_dir=facts.get("game") or "",
-        platform="Stern Spike 2" if facts.get("spike2") else "Not a Stern Spike 2 machine",
+        platform=PLATFORM_WORDS.get(facts.get("platform") or ("spike2" if facts.get("spike2") else ""),
+                                    "Not a Stern Spike 2 or Spike 3 machine"),
         host=facts.get("host") or "", kind=facts.get("kind") or "game",
         kind_words=KIND_WORDS.get(facts.get("kind"), ""),
         read_at=time.strftime("%H:%M:%S"),
@@ -107,7 +112,7 @@ def view(facts, address):
                     used=W(d.get("used")) if d.get("used") is not None else "") for d in facts.get("disks") or []],
         menu=None)
     # the line under the machine's name on My machines once its card has been read
-    free = sum(p.get("free") or 0 for p in facts.get("parts") or [] if p["n"] in (3, 7))
+    free = sum(p.get("free") or 0 for p in facts.get("parts") or [] if p["n"] in (facts.get("game_parts") or (3, 7)))
     kind = {"menu": "PAD multi-boot", "testcard": "PAD test card", "game": "One game"}.get(facts.get("kind"), "")
     n_items = len((facts.get("menu") or {}).get("items") or [])
     out["summary"] = " · ".join(x for x in (

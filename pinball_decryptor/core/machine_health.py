@@ -81,7 +81,7 @@ while [ $n -lt {count} ]; do
   read l1 x < /proc/loadavg && echo "@load $l1"
   H=$R/run/pad-health.now
   [ -r $H ] && while IFS= read -r l; do echo "@h $l"; done < $H
-  M=$R/dump/mode.log
+  M=$R{mlog}
   if [ "$L" != "$G." ] && [ -r $M ]; then
     exec 3< $M; L="$G."
     echo @log; tail -n 40 $M; echo; echo @end
@@ -111,22 +111,49 @@ RIG_FIND_DEF = r'''find_game() {
 }'''
 RIG_FIND = '[ -n "$G" ] && [ -d /proc/$G ] || find_game; R=; [ -n "$G" ] && R=/proc/$G/root'
 
+#: On a Spike 3 rig (PAD-2147): the run's record names its top process (the namespace s3run starts the game in);
+#: the game is the one under it with a program called game mapped. The record is read again at each look, so a
+#: restarted run is followed. Its mode log is /connectivity/dump/mode.log: /dump is a link that would resolve
+#: against this shell's root, not the game's.
+RIG_FIND_DEF_S3 = r'''find_game() {
+  G=; t=$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' '%s' 2>/dev/null); t=${t:-%d}
+  [ -n "$t" ] && [ "$t" != 0 ] || return
+  for p in /proc/[0-9]*; do
+    grep -qs '/game$' $p/maps || continue
+    q=${p#/proc/}; n=0
+    while [ -n "$q" ] && [ "$q" != 1 ] && [ $n -lt 16 ]; do
+      [ "$q" = "$t" ] && { G=${p#/proc/}; return; }
+      q=$(sed -n 's/^PPid:[[:space:]]*//p' /proc/$q/status 2>/dev/null); n=$((n + 1))
+    done
+  done
+}'''
+MODE_LOG = '/dump/mode.log'
+MODE_LOG_S3 = '/connectivity/dump/mode.log'
+
 
 def machine_scripts():
     """(records, numbers, stop) shell scripts for a machine over remote access."""
     rec = REC_SCRIPT.format(pidf=PIDFILE, root='', fifo=LIVE_FIFO, secs=VIEW_SECONDS)
     sample = SAMPLE_SCRIPT.format(find_def='', find='G=m', count=VIEW_SECONDS // SAMPLE_SECONDS,
-                                  every=SAMPLE_SECONDS)
+                                  every=SAMPLE_SECONDS, mlog=MODE_LOG)
     return rec, sample, STOP_SCRIPT.format(pidf=PIDFILE, root='', fifo=LIVE_FIFO)
 
 
-def rig_scripts(slot, game_pid):
-    """(records, numbers, stop) for rig *slot*'s game (*game_pid*, as the numbers' ``@t`` line names it)."""
-    pidf = '/tmp/pad-health-%d.pid' % int(slot)
+def rig_scripts(slot, game_pid, emu='spike2', record='', top=0):
+    """(records, numbers, stop) for rig *slot*'s game (*game_pid*, as the numbers' ``@t`` line names it).
+    *emu* ``'spike3'``: a Spike 3 rig, whose game is found under *top* (the pid its run *record* names, the record
+    being read again as a path in WSL)."""
+    s3 = emu == 'spike3'
+    pidf = '/tmp/pad-health-%s%d.pid' % ('s3-' if s3 else '', int(slot))
     root = '/proc/%d/root' % int(game_pid) if game_pid else ''
     rec = REC_SCRIPT.format(pidf=pidf, root=root, fifo=LIVE_FIFO, secs=VIEW_SECONDS)
-    sample = SAMPLE_SCRIPT.format(find_def=RIG_FIND_DEF % int(slot), find=RIG_FIND,
-                                  count=VIEW_SECONDS // SAMPLE_SECONDS, every=SAMPLE_SECONDS)
+    if s3:
+        clean = ''.join(c for c in str(record or '') if c.isalnum() or c in '/._-')
+        find_def = RIG_FIND_DEF_S3 % (clean or '/nonexistent', int(top or 0))
+    else:
+        find_def = RIG_FIND_DEF % int(slot)
+    sample = SAMPLE_SCRIPT.format(find_def=find_def, find=RIG_FIND, count=VIEW_SECONDS // SAMPLE_SECONDS,
+                                  every=SAMPLE_SECONDS, mlog=MODE_LOG_S3 if s3 else MODE_LOG)
     return rec, sample, STOP_SCRIPT.format(pidf=pidf, root=root, fifo=LIVE_FIFO)
 
 
@@ -558,9 +585,10 @@ class RigSource(_Source):
     reached through ``/proc/<pid>/root``). The numbers' loop finds the game; when it is there (again, after a
     restart) the records' stream is started for it."""
 
-    def __init__(self, slot, state, log=None, distro=None):
+    def __init__(self, slot, state, log=None, distro=None, emu='spike2', record='', top=0):
         super().__init__(state, log)
         self.slot = int(slot or 0)
+        self.emu, self.record, self.top = emu or 'spike2', record or '', int(top or 0)
         if distro is None:
             from . import runtime
             distro = runtime.wsl_distro()
@@ -578,7 +606,7 @@ class RigSource(_Source):
         return p
 
     def start(self):
-        _, sample, _ = rig_scripts(self.slot, 0)
+        _, sample, _ = rig_scripts(self.slot, 0, self.emu, self.record, self.top)
         smp = self._wsl(sample)
         self._spawn(lambda: smp.stdout.read1(1 << 14) if hasattr(smp.stdout, 'read1') else smp.stdout.read(4096),
                     self._numbers, 'numbers')
@@ -595,7 +623,7 @@ class RigSource(_Source):
         old = self._rec
         if old is not None:
             self._kill(old)
-        rec, _, self._stop_cmd = rig_scripts(self.slot, pid)
+        rec, _, self._stop_cmd = rig_scripts(self.slot, pid, self.emu, self.record, self.top)
         p = self._rec = self._wsl(rec)
         self._spawn(lambda: p.stdout.read1(1 << 16), self.state.records, 'records')
 
@@ -629,9 +657,41 @@ class RigSource(_Source):
 
 # ---- names, positions and the rig's games ------------------------------------------------------------------------
 
+def _wsl_path(win):
+    """``C:\\Users\\x\\.pad-rig\\f`` -> ``/mnt/c/Users/x/.pad-rig/f``: a Windows file as WSL reads it."""
+    win = str(win or '').replace('\\', '/')
+    if len(win) > 1 and win[1] == ':':
+        return '/mnt/%s%s' % (win[0].lower(), win[2:])
+    return win
+
+
+def _spike3_runs(now=None):
+    """Spike 3 rig runs up now (PAD-2147): s3run's ``spike3-N.run`` records, kept fresh by its beater."""
+    import glob
+    import json
+    from . import rigslot
+    now = now or time.time()
+    out = []
+    for path in sorted(glob.glob(os.path.join(rigslot.board_dir(), 'spike3-*.run'))):
+        try:
+            if now - os.path.getmtime(path) > rigslot.RUN_FRESH_S:
+                continue
+            with open(path, encoding='utf-8') as f:
+                rec = json.loads(f.readline() or 'null')
+        except (OSError, ValueError):
+            continue
+        if not isinstance(rec, dict) or not rec.get('game') or not str(rec.get('pid', '')).isdigit():
+            continue
+        out.append({'slot': int(rec.get('slot') or 0), 'game': str(rec['game']), 'distro': rec.get('distro') or '',
+                    'root': rec.get('root') or '', 'emu': 'spike3', 'pid': int(rec['pid']),
+                    'record': _wsl_path(path)})
+    return out
+
+
 def rig_runs():
-    """The emulator's Spike 2 games up now: ``[{'slot', 'game', 'distro', 'root'}]`` from the rig board (a run
-    record watch.sh keeps fresh; a stale one is a run that has gone)."""
+    """The emulator's games up now: ``[{'slot', 'game', 'distro', 'root', 'emu'}]`` from the rig board (a run
+    record watch.sh keeps fresh; a stale one is a run that has gone). Spike 3 rigs (PAD-2147) carry ``'pid'`` and
+    ``'record'`` too, and their slots are their own numbering."""
     import json
     from . import rigslot
     out = []
@@ -651,7 +711,11 @@ def rig_runs():
         if rec.get('emu', 'spike2') != 'spike2':
             continue
         out.append({'slot': row['slot'], 'game': run['game'], 'distro': rec.get('distro') or run.get('distro') or '',
-                    'root': rec.get('root') or ''})
+                    'root': rec.get('root') or '', 'emu': 'spike2'})
+    try:
+        out += _spike3_runs()
+    except Exception:                                           # noqa: BLE001 - Spike 2's rigs still show
+        pass
     return out
 
 
@@ -665,8 +729,12 @@ def tables_dir(title, runs=None):
     if not title:
         return ''
     for run in (rig_runs() if runs is None else runs):
+        if run.get('emu') == 'spike3' and run.get('game') != title:
+            continue
         if run.get('distro') and run.get('root'):
-            d = _win_path(run['distro'], run['root'].rstrip('/') + '/dump/tables/' + title)
+            # a Spike 3 rig's bridge (PAD-2147) keeps its game's tables in <slot>/tables/game
+            d = _win_path(run['distro'], run['root'].rstrip('/') + ('/tables/game' if run.get('emu') == 'spike3'
+                                                                     else '/dump/tables/' + title))
             try:
                 if os.path.isfile(os.path.join(d, 'switch_list.txt')):
                     return d

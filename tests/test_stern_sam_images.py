@@ -418,6 +418,7 @@ def test_sam_pages_leave_out_scenes_and_colors(stern):
 
     from pinball_decryptor.webui.window import WebWindow
     me = SimpleNamespace(modes_preview_on=lambda mfr=None: False,
+                         video_modes_on=lambda mfr=None: False,     # PAD-2119
                          vpx_preview_on=lambda: False)
     stern.set_era("sam")
     gates = WebWindow._gate(me, stern)

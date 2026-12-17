@@ -204,3 +204,16 @@ in its place. `proof_pbmodes_place.sh` plays each on a rig slot, hidden and mute
 2026-12-11 on Queen 2.1G, Alien 4.1.2, ABBA 1.45 and Predator 1.0.1 (FAST). padvm.log showed, in order: the
 game's own mode running on ball 1, ours then "the game's ... starts now" on ball 2, and "ours runs in its place"
 with the game's mode never running on ball 3. The form mode ran in its place on every ball.
+
+## Handicap and difficulty (PAD-2130)
+
+The same title.cfg keys as Spooky (`handicap`, `difficulty`, mode `use_handicap = no`).
+mkpbmodes writes them as `levels hc_on h1 h2 h3 h4 df_on df` and `pbuttons <left> <right>` in
+padmodes.cfg; pbmodes.h scales each mode at its start for the player up and logs the line.
+The page: hold both flipper buttons 5 s in attract (left = next row, right = next value, both =
+save and close, 20 s idle also saves), drawn in the shared menu box; the buttons are hidden
+from the game while it is open. Saved to `$PADVM_DIR/pad_settings.cfg`.
+Note: Queen also reacts to both flippers held in attract with its short "TOURNAMENT RULES
+ENABLED / PRESS START NOW" offer, during our 5 s hold; it times out by itself unless Start
+is pressed. Proven on the Queen rig: +1 to +2 and Easy to Medium on the page, saved, then Ramp
+Frenzy "36 s (30), shots to finish 3 (4)".

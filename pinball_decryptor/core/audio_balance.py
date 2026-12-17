@@ -184,6 +184,42 @@ def estimate(stock, rep, clip=0, project=0, how=MATCH):
     return out
 
 
+#: where the build's limiter starts folding peaks, as a share of the ceiling (plugins/stern/engine.py
+#: _MATCH_KNEE), and how close (LU) a staged sound must land to the loudness it was leveled to
+KNEE = 0.70
+TOLERANCE_LU = 0.2
+
+
+def gain_filter(gain, peak):
+    """PAD-2124: the ffmpeg filter that puts *gain* dB on a sound whose peak is *peak* dBFS, as the
+    Stern build does it: a plain scaling, and only when that pushes the peak past the ceiling, the
+    same soft limiter (identity under :data:`KNEE` of the ceiling, ``tanh``-shaped above it), so no
+    sample reaches the ceiling and the body of the sound passes untouched. ``""`` for no gain."""
+    if gain is None or abs(gain) < 0.05:
+        return ""
+    out = "volume=%.4fdB:precision=double" % gain
+    if peak is not None and peak + gain > CEILING_DB:
+        c = 10.0 ** (CEILING_DB / 20.0)
+        t = KNEE * c
+        r = c - t
+        x = "abs(val(ch))"
+        out += (",aeval='if(gt(%s,%.6f),sgn(val(ch))*(%.6f+%.6f*tanh((%s-%.6f)/%.6f)),val(ch))'"
+                ":c=same" % (x, t, t, r, x, t, r))
+    return out
+
+
+def level_to(stock, rep, clip=0, project=0, how=MATCH):
+    """PAD-2124: ``(gain dB, the loudness it should land at, how far makeup may raise it)`` for a
+    replacement measured *rep* standing in for the stock sound *stock*, by the rule
+    :func:`estimate` says (the build's), or ``(None, None, 0)`` when nothing can be said (a silent
+    file: it is staged as it is). Makeup is :data:`MAKEUP_DB` when the limiter has to fold its
+    peaks, as the Stern build's limiter raises its drive to make up what folding took off."""
+    est = estimate(stock, rep, clip, project, how)
+    if est["gain"] is None:
+        return None, None, 0.0
+    return est["gain"], est["est"], (MAKEUP_DB if est["over"] > 0 else 0.0)
+
+
 def notes(item, median=None, project=0):
     """The report's warnings and advice for *item* (``{"rep", "est", "clip", "kind"}``, est an
     :func:`estimate`), each a short sentence. *median*: the in-game loudness of the item's

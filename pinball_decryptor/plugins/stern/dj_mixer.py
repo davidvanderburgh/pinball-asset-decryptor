@@ -299,3 +299,171 @@ def names_from_program(raw, max_request=None):
         return merge_lists(song_lists(raw, count, text_of) + newer, max_request)
     except Exception:                                               # noqa: BLE001
         return {}
+
+
+# ---- an existing project (PAD-2172) ----------------------------------------------------------
+class CardMismatch(ValueError):
+    """The card picked for a project is another game or build than it came from."""
+
+
+def project_program(project, card=None):
+    """The game program of the card *project* was extracted from, as ``(elf bytes, card)``:
+    the card its extract recorded, or *card* (one the user picked because that one is not on
+    this computer any more).  ``None`` when the recorded card is not here and no *card* is
+    given.  Raises :class:`.title_reader.TitleReadError` for a card it cannot read and
+    :class:`CardMismatch` for one that is another game or build than the project's."""
+    from .mode_project import project_card, version_key
+    from .title_reader import game_program
+    rec = project_card(project)
+    if card is None:
+        if rec is None or not rec.image or not os.path.isfile(rec.image):
+            return None
+        card = rec.image
+    game, version, elf = game_program(card)
+    if rec is not None and rec.game_dir and game and (
+            game != rec.game_dir or (rec.version and version
+                                     and version_key(version) != version_key(rec.version))):
+        raise CardMismatch(
+            "%s holds %s %s, but this project was extracted from %s %s. Pick the card the "
+            "project came from." % (os.path.basename(card), game, version or "",
+                                    rec.game_dir, rec.version or ""))
+    return elf, card
+
+
+def needs_request_map(project):
+    """True when *project* has decoded sounds but no usable ``sound_requests.tsv`` (an extract
+    made before Extract wrote one, PAD-455 / PAD-635): :func:`build_request_map` reads it off
+    the card then, so the songs can be matched to their files without extracting again."""
+    from .clip_sounds import audio_files, sound_uses
+    return bool(audio_files(project)) and sound_uses(project) is None
+
+
+def build_request_map(project, card, log=None):
+    """PAD-2172: write *project*'s ``sound_requests.tsv`` from *card* (the one it was
+    extracted from), as Extract writes it: Spike 2 through the codec emulator
+    (:func:`.engine.write_card_requests`), Spike 3 off its program and ``image.bin``
+    (:func:`.spike3_requests.map_sounds`).  Only the map goes into the project: the DJ Mixer
+    songs file is written after the user agrees to the renames.  Returns the number of
+    requests mapped; 0 leaves the project as it was."""
+    import shutil
+    from ...core import pad_temp
+    from . import spike3
+    from .clip_sounds import REQUESTS_TSV
+    tmp = pad_temp.mkdtemp(prefix="pad_reqmap_")
+    try:
+        if spike3.is_spike3_card(card):
+            n = _spike3_request_map(card, tmp, log)
+        else:
+            from . import engine
+            n = engine.write_card_requests(card, tmp, log)
+        src = os.path.join(tmp, REQUESTS_TSV)
+        if not n or not os.path.isfile(src):
+            return 0
+        shutil.copyfile(src, os.path.join(project, REQUESTS_TSV))
+        return n
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _spike3_request_map(card, out_dir, log):
+    from . import mode_write as MW, spike3_card, spike3_modes as S3M, spike3_requests as S3R
+    from .ext4 import Ext4Reader
+    vol = spike3_card.open_games(card)
+    try:
+        reader = Ext4Reader(vol, 0, vol.size)
+        _state, target = S3M.card_state(reader)
+        node = S3M.game_program(reader, target) if target else None
+        if node is None:
+            return 0
+        game_dir = os.path.dirname(target[len("/games/"):] if target.startswith("/games/")
+                                   else target.lstrip("/"))
+        img = MW.lookup(reader, "%s/image.bin" % game_dir if game_dir else "image.bin")
+        if img is None:
+            return 0
+        return S3R.map_sounds(bytes(reader.read_file_bytes(node)), S3M._NodeFile(reader, img),
+                              out_dir, log=log)[0]
+    finally:
+        vol.close()
+
+
+def project_songs(project, raw):
+    """The DJ Mixer songs of the game program *raw* that *project*'s sounds play, for an
+    extract made before PAD-2118 named them: ``(names, songs)`` with *names*
+    ``{request: song name}`` and *songs* ``[(request, idx, name)]`` (the first sound each
+    plays, as :func:`write_songs` takes them).  The request-to-sound map is the project's own
+    ``sound_requests.tsv``, so nothing is decoded again.  ``None`` when the project has no
+    such map (an extract too old, or one that could not resolve it)."""
+    from .clip_sounds import read_requests
+    reqs = read_requests(project)
+    if not any(r["idx"] for r in reqs.values()):
+        return None
+    names = names_from_program(raw, max_request=max(reqs) + 1)
+    songs = [(r, reqs[r]["idx"][0], n) for r, n in sorted(names.items())
+             if r in reqs and reqs[r]["idx"]]
+    return names, songs
+
+
+def fill_request_names(project, names):
+    """Give the requests of *project*'s ``sound_requests.tsv`` that have no Sound Test name
+    the DJ Mixer name in *names* ``{request: name}``, as an extract does.  Returns how many
+    rows it named; never raises (0 when the file cannot be read or written)."""
+    from .clip_sounds import REQUESTS_TSV
+    path = os.path.join(project, REQUESTS_TSV)
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            lines = f.read().split("\n")
+    except OSError:
+        return 0
+    filled = 0
+    for i, line in enumerate(lines):
+        cols = line.rstrip("\r").split("\t")
+        if line.startswith("#") or len(cols) < 4 or not cols[0].isdigit():
+            continue
+        name = names.get(int(cols[0]))
+        if name and not cols[3]:
+            cols[3] = name.replace("\t", " ")
+            lines[i] = "\t".join(cols) + ("\r" if line.endswith("\r") else "")
+            filled += 1
+    if filled:
+        try:
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8", newline="") as f:
+                f.write("\n".join(lines))
+            os.replace(tmp, path)
+        except OSError:
+            return 0
+    return filled
+
+
+
+def placeholder_labels(project):
+    """``{"audio/idxNNNN": label}`` (lower case) of the names Auto-name guessed for
+    *project*'s sounds from words it heard (``callouts.csv``'s text).  With the bare "music"
+    tag it gives what it hears as music, these are the names a DJ Mixer song gives way to;
+    any other name (the game's Sound Test, a music ID title, one the user typed) stays."""
+    from ...core.name_memory import sanitize_label, split_decode_name
+    from ...core.transcribe import CALLOUTS_CSV, CalloutsFile
+    out = {}
+    try:
+        callouts = CalloutsFile(os.path.join(project, CALLOUTS_CSV))
+    except Exception:                                               # noqa: BLE001
+        return out
+    for row in callouts.rows:
+        parts = split_decode_name(callouts.get(row, "file") or "")
+        text = sanitize_label(callouts.get(row, "text") or "")
+        if parts and text:
+            folder = (callouts.get(row, "folder") or "").replace("\\", "/").strip("/")
+            out["%s/%s" % (folder.lower(), parts[0].lower())] = text.lower()
+    return out
+
+
+def is_placeholder(rel, label, guesses):
+    """True when sound *rel* (``audio/idxNNNN - <label>.wav``) has no real name: no *label*,
+    Auto-name's "music" tag, or the words it guessed (*guesses*, :func:`placeholder_labels`)."""
+    from ...core.name_memory import split_decode_name
+    if not label or label.strip().lower() == "music":
+        return True
+    folder, _s, base = rel.replace("\\", "/").rpartition("/")
+    parts = split_decode_name(base)
+    return bool(parts) and guesses.get("%s/%s" % (folder.lower(), parts[0].lower())) \
+        == label.lower()

@@ -1,0 +1,13 @@
+# Sling Spree - a starter mode: both inlanes start it, the slings score it for 30 seconds
+name = Sling Spree
+title = SLING SPREE
+start = leftInlane rightInlane
+start_count = 2
+shots = leftSling rightSling
+points = 50000
+seconds = 30
+sound_start = bonus_intro
+sound_shot = bonus_multiplier
+font_title = 19px_clarendon_yellow
+font_value = 13px_score
+font_timer = 10px_cambriabold_white

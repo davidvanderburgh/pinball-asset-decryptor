@@ -103,7 +103,8 @@ def test_the_app_lists_and_takes_the_fallout_port_for_spike3_only():
     # what the rig proved is offered; what it has not seen stays greyed
     cannot = {c[0] for c in prof.cannot}
     assert "ball_save" not in cannot and "multiball" not in cannot
-    assert {"stack", "place", "done", "lights", "screen", "own_sound"} <= cannot   # clip: PAD-1380
+    assert {"stack", "place", "done", "lights", "own_sound"} <= cannot   # clip: PAD-1380
+    assert "screen" not in cannot           # PAD-2152: the runtime draws the modes' screens
     assert MP.table_key("fallout_le", "0.82", "a64") in MP.BALL_SAVE_PROVEN & MP.MULTIBALL_PROVEN
 
 

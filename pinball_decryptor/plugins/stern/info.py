@@ -44,6 +44,9 @@ def version_from_filename(path):
     title, _, ver = stem.partition("-")
     version = edition = None
     if ver:
+        # PAD-2173: Stern's newer builds tag the platform after the version
+        # (``foo_fighters_le-1_05_0_spike2``); it is not part of the version
+        ver = re.sub(r"_spike\d$", "", ver)
         m = _VERSION_RE.match(ver)
         if m:
             version = m.group(1).replace("_", ".")
@@ -70,8 +73,8 @@ def resolve_version(path, sidx_name="", game_folder=""):
     lives inside the image and so survives a rename, and he is right: across
     the 40 vendor cards on hand the two agree 38 times, and both exceptions
     are cases where trusting the name is wrong —
-    ``godzilla_pro-1_15_0_spike2...`` has no parsable version in its name at
-    all (the trailing ``_spike2`` breaks the pattern), and
+    ``godzilla_pro-1_15_0_spike2...`` had no parsable version in its name
+    until PAD-2173 (the trailing ``_spike2`` broke the pattern), and
     ``turtles_le-1_58_1.1987`` is a MODDED card whose name claims 1.58.1 while
     the card is really Stern's 1.58.0.  The filename is now only the fallback
     for a card whose index can't be read.

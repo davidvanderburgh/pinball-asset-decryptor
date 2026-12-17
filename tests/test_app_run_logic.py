@@ -297,7 +297,7 @@ def test_the_mode_maker_is_hidden_until_a_preview_code_unlocks_it(tmp_path,
         # a manufacturer without custom modes never shows it, code or not (Spooky has them
         # since PAD-1417)
         w.call("shellx.preview_unlock", code)
-        w.call("ui.pick_manufacturer", "bof")
+        w.call("ui.pick_manufacturer", "cgc")
         w.drain()
         assert not _modes_visible()
 
@@ -664,7 +664,7 @@ def test_audio_preview_keeps_a_longer_replacement_whole_when_the_bank_grows(
     replacement longer than its slot is kept whole on Write and the
     Replacement pane must not mark its tail as trimmed: no cap, the
     original's end marked instead.  Switched off (PAD_STERN_AUDIO_GROW=0), or
-    on Spike 1 (no grow path), it trims exactly as before."""
+    on SAM (no grow path), it trims exactly as before."""
     with web_app(tmp_path, mfr="stern") as w:
         svc = w.window.service("audio")
         stern = w.window.current_mfr
@@ -686,9 +686,11 @@ def test_audio_preview_keeps_a_longer_replacement_whole_when_the_bank_grows(
         # a replacement that fits its slot has nothing to mark
         assert w.run(svc._preview_grow_from, rel, 0.30) is None
 
-        # Spike 1 has no grow path, so the option does not reach its preview
+        # PAD-2161: Spike 1 grows too; SAM has no grow path, so it trims
         stern.set_era("spike1")
         try:
+            assert w.run(svc._compute_preview_limit, rel, 45.6) is None
+            stern.set_era("sam")
             assert w.run(svc._compute_preview_limit, rel, 45.6) == 0.32
         finally:
             stern.set_era("spike2")

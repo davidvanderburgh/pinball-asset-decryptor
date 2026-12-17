@@ -48,6 +48,8 @@ its whole Insider side offline.
   the game's own objectives (`OB_*`) or properties, so the list is PAD's own, built from the program.
 - **Sessions**: `session_start` needs a non-zero `session_id`; update/end/game_events/high scores/audits only need
   200 `{}`.
+- **Avatars** (Pokemon, Spike 3): each player's `avatar_url` is fetched through the agent, FILE_TRANSFER_REQUEST (33: u64 id, u64, u32 x3, url, local path `/connectivity/cache/Connectivity/Avatars/<url name>`), and the player stays a loading spinner on the Home Team screen until a FILE_TRANSFER_STATUS (34: u64 id, bytes, u64 x2, u32 x5, url, path) comes back. The 4th u32 is the state: 5 done, 0-2 or 6-7 failed. An empty url is never fetched and spins for good, so padagent names a loopback link and answers it failed at once: the game's own default avatar.
+- **The emulator** never runs the card's init scripts: `s3run.sh` (Spike 3) and `run_game.sh` (Spike 2) start the card's padagent themselves when its `conagent_monitor` carries the hook (PokeyCat: no Home Team on the emulator before that). A stored Home Team setting of 0 in an emulator slot still outranks the card's default.
 
 ## Plan
 

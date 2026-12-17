@@ -33,7 +33,8 @@ function ScanList({ scan, onPick }) {
 
 // *saved*: {name, open} as the page may see it; *address*: the machine's, for a scan from it; *off*: why the line
 // is greyed ("" when live); *label*: the line's own words; *onSaved*: after Save / Forget (the host re-reads)
-export function MenuWifi({ saved, address, off = "", label = "Wi-Fi with no game running:", onSaved }) {
+export function MenuWifi({ saved, address, off = "", label = "Wi-Fi with no game running:", onSaved,
+                          none = "No Wi-Fi given: only the wired port is started." }) {
   const busy = !!off;
   const [name, setName] = useState(saved.name || "");
   const [pw, setPw] = useState("");
@@ -65,7 +66,7 @@ export function MenuWifi({ saved, address, off = "", label = "Wi-Fi with no game
     </div>
     <span class=${cx("small", why ? "bad" : "muted")}>${why || off
       || (saved.name ? "Joins “" + saved.name + "”" + (saved.open ? " (an open network)" : "") + " while it shows, and the wired port."
-        : "No Wi-Fi given: only the wired port is started.")}</span>
+        : none)}</span>
     ${!busy ? html`<${ScanList} scan=${scan} onPick=${(v) => { setName(v); setScan(null); }} />` : null}
   </div>`;
 }

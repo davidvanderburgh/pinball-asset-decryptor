@@ -65,7 +65,7 @@ class ModeWriteError(RuntimeError):
 #: The preview feature (core/preview.py) the whole mode editor family rides on.
 PREVIEW_FEATURE = "modes"
 #: Why a copy of the app with the switch off leaves a project's modes out. One clause,
-#: for "... are left out of this build: <this>." (the same shape as :data:`MAC_REFUSAL`).
+#: for "... are left out of this build: <this>."
 #: NEUTRAL ON PURPOSE: a copy without a code names no preview feature anywhere, and this
 #: is what it says when it meets a tester's project.
 PREVIEW_REFUSAL = ("a preview feature it needs is not switched on in this copy of the app "
@@ -244,23 +244,37 @@ def try_it_first_words(label):
             "until a Try it has run the game with them, a card gets no modes." % label)
 
 
-#: Why a Mac cannot carry modes yet (the pinned delivery runs Linux tools; see host_refusal).
-MAC_REFUSAL = ("a Mac cannot put a mode's files on the card yet (the tools that copy them "
-               "onto the card run only on Windows and Linux); write the card on Windows or "
-               "Linux to carry the project's modes")
-
-
 def host_refusal(platform=None):
-    """Why THIS host cannot carry modes at all, or ``""``. On macOS ``ext4_grow.available``
-    says yes once Homebrew's e2fsprogs is installed, but a mode build's delivery
-    (``ext4_grow.grow_files_pinned`` and ``mode_install.py``, bash through the Mac executor)
-    finds no debugfs on its PATH (Homebrew keeps e2fsprogs keg-only) and uses GNU
-    ``stat -c%s``, which BSD stat refuses: no whole file lands while the in-place firmware
-    writes do, which is a card not to be used. So modes are refused up front, with a
-    sentence."""
-    if (platform or sys.platform) == "darwin":
-        return MAC_REFUSAL
+    """Why THIS host cannot carry Spike 2 modes at all, or ``""``. Always ``""`` since
+    PAD-2173: a Mac's delivery (``ext4_grow.grow_files_pinned`` and ``mode_install.py``)
+    runs with the app's own e2fsprogs and Python and the Mac's bash 3.2 and BSD tools,
+    which it was made to run under (no ``declare -A``, no GNU ``stat -c``). Kept, and
+    kept taking *platform*, for the callers and tests that ask it."""
     return ""
+
+
+def spike3_host_refusal(platform=None):
+    """Why THIS host cannot put files on a Spike 3 card, or ``""``. Always ``""`` since
+    PAD-2175: where there is no dm-crypt (a Mac, a Linux desktop) the app opens the card's
+    encrypted volume itself (``ext4_grow.run_on_luks_debugfs``). Kept, as
+    :func:`host_refusal` is, for the callers and tests that ask it."""
+    return ""
+
+
+def mode_install_runner(platform=None, frozen=None, executable=None):
+    """The words that start ``mode_install.py`` in the executor's shell, run from
+    :func:`tools_dir`. Windows and Linux: ``python3 mode_install.py`` (WSL's or the
+    system's Python). A Mac has no Python of its own to count on (``python3`` there may be
+    the developer tools' installer stub), so the app's own runs it (PAD-2173): the frozen
+    app with ``--mode-install`` (installer/pyinstaller_entry.py), a source run's
+    interpreter with the script."""
+    import shlex
+    if (platform or sys.platform) != "darwin":
+        return "python3 mode_install.py"
+    exe = shlex.quote(executable or sys.executable)
+    if getattr(sys, "frozen", False) if frozen is None else frozen:
+        return exe + " --mode-install"
+    return exe + " mode_install.py"
 
 
 def gate(dest_is_device, ext4_available=None, platform=None):
@@ -300,7 +314,7 @@ def scene_rels(prof):
     reads the other; item 148's TMNT Pro and Deadpool ports name no HUD scene at all, and a
     lookup of ``turtles_pro/assets/lcd/auto_loaded//scene.radium`` refused every mode there."""
     def rel(scene, part, which):
-        if not scene or not prof.can(part):
+        if not scene or not prof.can(part) or (part == "screen" and prof.drawn_screens):   # PAD-2152: drawn, no scene
             return ""
         return "%s/%s/scene.radium" % (prof.game_dir, prof.lcd(which))
     return rel(prof.hud_scene, "screen", "hud"), rel(prof.bank_scene, "clip", "bank")
@@ -653,6 +667,8 @@ class ModePlan:
     idle_file: str = ""
     #: PAD-1894: ``wifiqr.cfg`` beside the mode files, phone Wi-Fi QR codes ("" = none)
     wifiqr_file: str = ""
+    #: PAD-2177: ``dex.cfg`` beside the mode files, the Pokemon species the card makes catchable ("" = none)
+    dex_file: str = ""
     #: PAD-1040: ``cabshow.cfg`` beside the mode files, the card's expression light shows ("" = none)
     cabshow_file: str = ""
     #: PAD-1448: ``addcab.cfg`` beside it, the cabinet lights the owner's cabinet adds ("" = none)
@@ -914,7 +930,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
          cabs_sids=None, comp=False, comp_prof=None, screen_times=None, screen_prof=None, score_feed="",
          score_feed_prof=None, online_setting=0, records=None, records_prof=None, code_ok=True, arch="arm", scenes=None,
          scenes_prof=None, saved=False, saved_setting=0, access=None, access_prof=None, menu_prof=None,
-         video_setting=0, comp_setting=0, battle_idle_setting=0):
+         video_setting=0, comp_setting=0, battle_idle_setting=0,
+         battle_row_settings=None, dex="", dex_prof=None):
     """Build a project's modes against this card's STOCK scenes into *scratch* and say what
     goes where. ``None`` when the project has no modes. Raises :class:`ModeWriteError`.
     *end_sound* is the build's own decision when it has already made one (the engine
@@ -1078,6 +1095,12 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
                                      or screen_prof or comp_prof or handicap_prof or idle_prof or coop_prof
                                      or attract_prof or variants_prof or sound_modes_prof or picture_prof)
             access_into(result, game_elf, scratch, access, only=True)
+        if dex:                                      # PAD-2177: Pokemon's added species, alone or with the above
+            if result is None:
+                result = dex_plan(project, game_elf, dex_prof or access_prof or scenes_prof or records_prof
+                                  or score_feed_prof or screen_prof or comp_prof or handicap_prof or idle_prof
+                                  or coop_prof or attract_prof or variants_prof or sound_modes_prof or picture_prof)
+            dex_into(result, scratch, dex)
         if result is None and menu_prof is not None:  # BOOT MENU FLIPPER (or shared rows) and nothing else
             result = menu_plan(project, game_elf, menu_prof)
         return result
@@ -1121,6 +1144,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
         (result.new if rel in build.new_files else result.replaced).append((card, src))
     for name in build.mode_files:
         result.mode_files.append((name, os.path.join(tree, "padmode", name)))
+    result.asset_files.extend(build.assets)          # PAD-2152: the drawn screens (Spike 3)
     result.own_sounds = list(own_sounds or ())
     if result.own_sounds:
         # the modes whose own sounds went into the bank name their carriers (item 150's keys)
@@ -1179,6 +1203,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
                       difficulty=difficulty_setting)
     if access:                                       # PAD-1589
         access_into(result, game_elf, scratch, access, only=False)
+    if dex:                                          # PAD-2177
+        dex_into(result, scratch, dex)
     if cabs:                                         # PAD-1040
         cabs_into(result, scratch, cabs, cabs_sids or {}, only=False, log=log, game_elf=game_elf)
     if comp:                                         # PAD-1041
@@ -1197,6 +1223,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
             video_modes_into(result, scratch, video_setting)
     if battle_idle_setting:                          # PAD-2078 round 6: BATTLE AUTO QUIT, with the battle
         battle_idle_into(result, scratch, battle_idle_setting)
+    if battle_row_settings:                          # PAD-2169: the battle's other rows, with the battle
+        battle_rows_into(result, scratch, battle_row_settings)
     return result
 
 
@@ -1295,6 +1323,25 @@ def battle_idle_into(result, scratch, setting):
         f.write(SB.idle_cfg_text(setting))
     result.battleidle_file = path
     result.lines.append("battle: the service menu's BATTLE AUTO QUIT (seconds, 0 Off) reaches the battle")
+    return result
+
+
+def battle_rows_into(result, scratch, settings):
+    """PAD-2169: a cfg file for each of the battle's other rows in *settings* ({key: where it keeps its value}):
+    SPLIT FLIPPER BATTLE (``battlemenu.cfg``), BATTLE ROUNDS, BATTLE COMBO PHASE and BATTLE ABILITIES, for the
+    battle's ``pm_cfg_setting``."""
+    from . import split_battle as SB
+    os.makedirs(scratch, exist_ok=True)
+    files = list(getattr(result, "battlerow_files", None) or [])
+    for key in SB.ROW_KEYS:
+        if not settings.get(key):
+            continue
+        path = os.path.join(scratch, SB.ROWS[key][2])
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(SB.row_cfg_text(key, settings[key]))
+        files.append(path)
+        result.lines.append("battle: the service menu's %s reaches the battle" % SB.ROWS[key][0])
+    result.battlerow_files = files
     return result
 
 
@@ -1657,6 +1704,31 @@ def addcab_into(result, scratch, added):
 
 
 # ---- PAD-1589: colour-blind insert colours and spoken scores ------------------------------------
+def dex_plan(project, game_elf, prof):
+    """PAD-2177: a plan carrying only the Pokemon species the card makes catchable: no mode, no scene; the 64-bit
+    runtime and the title's port with ``dex.cfg`` (:func:`dex_into`)."""
+    if prof is None:
+        raise ModeWriteError("the app cannot tell which game this project is for")
+    try:
+        port = find_port(prof, game_elf)
+    except ModeWriteError:
+        raise ModeWriteError("this card's game program is not the %s the app knows" % prof.label) from None
+    return ModePlan(project=project, profile=prof, port=port, build=None)
+
+
+def dex_into(result, scratch, text):
+    """PAD-2177: ``dex.cfg`` (*text*, :meth:`.pokemon_dex.Dex.dex_cfg`) for *result*'s card."""
+    os.makedirs(scratch, exist_ok=True)
+    path = os.path.join(scratch, "dex.cfg")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    result.dex_file = path
+    n = sum(1 for ln in text.splitlines() if ln.startswith("slot "))
+    result.lines.append("species: %d Pokemon the game can't catch become catchable, each kept in a player "
+                        "property of its own." % n)
+    return result
+
+
 def access_plan(project, game_elf, prof):
     """A plan carrying only the accessibility options: no mode, no scene; the runtime and the title's port on p2 with
     ``access.cfg`` (:func:`access_into`)."""
@@ -2215,8 +2287,8 @@ def coop_drawn_into(result, project, scratch, ffmpeg=None, progress=None):
     award cards cannot go into the HUD scene as on Spike 2: their pictures (the same :func:`.coop_play.pick_screens` /
     :func:`.coop_play.award_screens` draw for Spike 2, with no Classic patches) go into one picture set beside mode.so
     (:data:`.coop_play.DRAWN_SET`, with a font for their words), which the runtime draws over the game's display with
-    the picture layer. A character with a video gets its card's window and a FILM in the set (its video's first seconds
-    as frames, :func:`.coop_play.film_frames`), and the owner's awards ceremony video a film behind the award cards.
+    the picture layer. A character with a video gets its card's window and a FILM FILE beside mode.so
+    (:func:`.coop_play.film_file`), and the owner's awards ceremony video a film behind the award cards.
     Returns coop.cfg's lines for them ("" when the characters have no pick)."""
     from . import coop_play as CP
     from . import gfx_set
@@ -2229,6 +2301,20 @@ def coop_drawn_into(result, project, scratch, ffmpeg=None, progress=None):
                + CP.award_screens(project))
     if not screens:
         return ""
+    # PAD-2142: each character's card on its teammate's End of Ball Bonus (bottom right), its picture in the portrait,
+    # or the portrait left clear for its video under it; kept at twice its size and drawn at half
+    bonus = CP.bonus_entries(project, chars) if chars.get("pick") else []
+    theme = chars.get("theme")
+    bx, by, _bw, _bh = CP.bonus_strip()
+    for i, _clip, pic, vid in bonus:
+        c = chars["list"][i]
+        try:
+            card = CP.bonus_card(c["name"], c.get("colour") or CP.theme_of(theme)["accent"], theme,
+                                 picture="" if vid else pic, project=project, out_scale=2)
+        except (OSError, ValueError) as e:
+            raise ModeWriteError("character %d's bonus card: %s" % (i + 1, e)) from None
+        screens.append({"name": CP.DRAWN_BONUS % (i + 1), "art_rgba": np.asarray(card.convert("RGBA")),
+                        "x": bx, "y": by, "scale": 0.5})
     font = None
     for face in [f for f in VMB.PROMPT_FACES if os.path.isfile(f)] + [None]:
         try:
@@ -2242,53 +2328,59 @@ def coop_drawn_into(result, project, scratch, ffmpeg=None, progress=None):
     box = CP.film_window()
     cfw = int(round(box[2] * CP.DRAWN_FILM_SCALE / 2.0)) * 2
     cfh = int(round(box[3] * CP.DRAWN_FILM_SCALE / 2.0)) * 2
-    # every film's frames, and the set's room (the runtime's GFX_FILE_MAX): the cards first, then the films
-    sizes = [(cfw, cfh)] * len(clips) + ([CP.DRAWN_CER_FRAME] if cer_src else [])
-    per_frame = sum(w * h * 4 for w, h in sizes)
+    # the set's room (the runtime's GFX_FILE_MAX) is the cards' alone: PAD-2142's films are files of their own
     room = CP.DRAWN_SET_MAX - CP.DRAWN_SET_ROOM
     cards = sum(int(s["art_rgba"].shape[0]) * int(s["art_rgba"].shape[1]) * 4 for s in screens)
-    least = per_frame * CP.DRAWN_FILM_FPS                    # a second of every film
-    store = 1.0
-    if cards + least > room:                                 # many characters: their cards kept smaller in the set
-        store = max(0.25, ((room - least) / float(cards)) ** 0.5) if room > least else 0.25
+    if cards > room:                                         # many characters: their cards kept smaller in the set
+        store = max(0.25, (room / float(cards)) ** 0.5)
         screens = [dict(s, art_rgba=_shrunk(s["art_rgba"], store), store=store) for s in screens]
-        cards = sum(int(s["art_rgba"].shape[0]) * int(s["art_rgba"].shape[1]) * 4 for s in screens)
         result.lines.append("co-op characters: %d cards kept at %d%% of their size in the picture set, to fit its "
                             "%d MB (drawn back up to their size)" % (len(screens), round(store * 100),
                                                                      CP.DRAWN_SET_MAX >> 20))
-    most = CP.DRAWN_FILM_FPS * CP.DRAWN_FILM_SECONDS
-    want = max(CP.DRAWN_FILM_FPS, min(most, (room - cards) // per_frame)) if per_frame else 0
     pics = [(s["name"], Image.fromarray(np.asarray(s["art_rgba"], dtype=np.uint8), "RGBA")) for s in screens]
+    os.makedirs(scratch, exist_ok=True)
     films, extra = [], ""
+
+    def film(src, file, w, h, fit):
+        path = os.path.join(scratch, file)
+        try:
+            n = CP.film_file(src, path, w, h, ffmpeg, fit=fit)
+        except CP.CoopError as e:
+            raise ModeWriteError(str(e)) from None
+        result.asset_files.append((file, path))
+        return n, os.path.getsize(path)
+
     if clips:                                                # a character's video, in its card's window
         for k, (i, _clip, src) in enumerate(clips):
             if progress is not None:
                 progress(k, len(clips) + 1, "Making the co-op characters' videos...")
-            try:
-                sheet, n, cols = CP.film_sheet(CP.film_frames(src, cfw, cfh, want, ffmpeg))
-            except CP.CoopError as e:
-                raise ModeWriteError(str(e)) from None
-            name = CP.DRAWN_FILM % (i + 1)
-            pics.append((name, sheet))
-            films.append(CP.film_line(name, box, (cfw, cfh), n, cols))
+            name, file = CP.DRAWN_FILM % (i + 1), CP.FILM_FILE % (i + 1)
+            n, size = film(src, file, cfw, cfh, False)
+            films.append(CP.film_line(name, box, file))
             extra += "char_clip %d @%s\n" % (i + 1, name)
-        result.lines.append("co-op characters: %d character video(s) play in their cards' windows (each loops its "
-                            "first %.1f s)" % (len(clips), want / float(CP.DRAWN_FILM_FPS)))
+            result.lines.append("co-op characters: character %d's video plays in its card's window (%.1f s at %dx%d, "
+                                "%.1f MB)" % (i + 1, n / float(CP.DRAWN_FILM_FPS), cfw, cfh, size / 1e6))
+    made = {i for i, _clip, _src in clips}
+    for i, _clip, _pic, vid in bonus:                        # PAD-2142: the bonus card's portrait plays the video
+        file = CP.FILM_FILE % (i + 1)
+        if vid and i not in made:
+            film(vid, file, cfw, cfh, False)
+        line = "bonus_card %d %s %s" % (i + 1, CP.DRAWN_BONUS % (i + 1), "@" + CP.DRAWN_BONUS_FILM % (i + 1) if vid else "-")
+        if vid:
+            films.append(CP.film_line(CP.DRAWN_BONUS_FILM % (i + 1), CP.bonus_film_window(), file))
+        extra += line + "\n"
+    if bonus:
+        result.lines.append("co-op characters: %d character(s) show on their teammate's End of Ball Bonus, in the "
+                            "bottom-right corner" % len(bonus))
     if cer_src:                                              # PAD-1219's ceremony video, behind the award cards
         if progress is not None:
             progress(len(clips), len(clips) + 1, "Making the co-op awards ceremony video...")
         fw, fh = CP.DRAWN_CER_FRAME
-        try:
-            sheet, n, cols = CP.film_sheet(CP.film_frames(cer_src, fw, fh, want, ffmpeg, fit=True))
-        except CP.CoopError as e:
-            raise ModeWriteError(str(e)) from None
-        pics.append((CP.DRAWN_CER_FILM, sheet))
-        films.append(CP.film_line(CP.DRAWN_CER_FILM, (0.0, 0.0) + tuple(float(v) for v in CP.GLASS), (fw, fh), n,
-                                  cols))
+        n, size = film(cer_src, CP.CER_FILM_FILE, fw, fh, True)
+        films.append(CP.film_line(CP.DRAWN_CER_FILM, (0.0, 0.0) + tuple(float(v) for v in CP.GLASS), CP.CER_FILM_FILE))
         extra += "ceremony @%s -\n" % CP.DRAWN_CER_FILM
-        result.lines.append("co-op awards: %s plays behind the award cards (its first %.1f s, looped)"
-                            % (os.path.basename(cer_src), n / float(CP.DRAWN_FILM_FPS)))
-    os.makedirs(scratch, exist_ok=True)
+        result.lines.append("co-op awards: %s plays behind the award cards (%.1f s at %dx%d, %.1f MB)"
+                            % (os.path.basename(cer_src), n / float(CP.DRAWN_FILM_FPS), fw, fh, size / 1e6))
     path = os.path.join(scratch, CP.DRAWN_SET)
     try:
         size = gfx_set.write(path, pics, fonts=[font] if font else (), max_side=CP.DRAWN_SHEET_SIDE)
@@ -2584,7 +2676,8 @@ def variants_plan(project, stock_bank, game_elf, scratch, prof, log=None, progre
     if prof is None:
         raise ModeWriteError(CV.NO_TITLE)
     # PAD-685: a project whose only clips are its jukebox's intro videos needs a jukebox title
-    why = CV.title_refusal(prof) if CV.load(project) else JB.title_refusal(prof)
+    why = (CV.title_refusal(prof) if CV.load(project) or CV.theme_clips(project)   # Simon (2026-12-16): themes' clips
+           else JB.title_refusal(prof))
     if why:
         raise ModeWriteError(why)
     try:
@@ -3115,6 +3208,10 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             dst = os.path.join(out_dir, IP.CFG_NAME)
             shutil.copyfile(result.idle_file, dst)
             extras.append(dst)
+        if getattr(result, "dex_file", ""):            # PAD-2177: dex.cfg, Pokemon's added species
+            dst = os.path.join(out_dir, "dex.cfg")
+            shutil.copyfile(result.dex_file, dst)
+            extras.append(dst)
         if getattr(result, "wifiqr_file", ""):         # PAD-1894: wifiqr.cfg, phone Wi-Fi QR codes
             from . import wifi_qr as WQ
             dst = os.path.join(out_dir, WQ.CFG_NAME)
@@ -3173,6 +3270,10 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             from . import split_battle as SB
             dst = os.path.join(out_dir, SB.IDLE_CFG)
             shutil.copyfile(result.battleidle_file, dst)
+            extras.append(dst)
+        for src in getattr(result, "battlerow_files", None) or ():   # PAD-2169: the battle's other rows
+            dst = os.path.join(out_dir, os.path.basename(src))
+            shutil.copyfile(src, dst)
             extras.append(dst)
         if getattr(result, "buttons_file", ""):        # PAD-1403: buttons.cfg, the cabinet buttons as shots
             from . import cabinet_buttons as CB
@@ -3281,8 +3382,9 @@ def install_command(ex, image_path, payload, epoch):
     if rec:
         args += ["--rec", ex.to_exec_path(ab(rec))]                      # PAD-1787
     # PAD-314: run as a plain Linux user, debugfs and e2fsck sit in /sbin, off the PATH
-    return ("cd %s && PATH=\"$PATH:/sbin:/usr/sbin\" E2FSPROGS_FAKE_TIME=%d python3 mode_install.py %s"
-            % (q(ex.to_exec_path(tools_dir())), int(epoch), " ".join(q(a) for a in args)))
+    return ("cd %s && PATH=\"$PATH:/sbin:/usr/sbin\" E2FSPROGS_FAKE_TIME=%d %s %s"
+            % (q(ex.to_exec_path(tools_dir())), int(epoch), mode_install_runner(),
+               " ".join(q(a) for a in args)))
 
 
 def install_p2(image_path, payload, epoch, log=None, executor=None, timeout=900, modes=True,

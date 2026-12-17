@@ -151,6 +151,20 @@ struct pad_data {
 #define DATA_MAGIC 0x334D4850u  /* "PHM3" (PAD-1508: 352-byte modes) */
 extern const struct pad_data PAD_DATA;
 
+/* PAD-2130: title.cfg's handicap and difficulty, worked out by the build (pinheck.py pack_levels) for
+   each mode and each player up; only there when one of them is on, right after struct pad_data (the
+   blocks section after it) */
+#define LV_MAGIC 0x314C4850u    /* "PHL1" */
+struct pad_lrow { u16 seconds, complete, start_count; u8 ball_save, mb_save; };
+struct pad_levels {
+    u32 magic;
+    signed char hc[4];          /* each player's handicap, -3..3 (0 with handicap off) */
+    u8 df, pad[3];              /* the difficulty, 0 Very Easy .. 4 Extra Hard (2 Medium with it off) */
+    u8 scaled[MAX_MODES];       /* 0: use_handicap = no (its rows are the file's values) */
+    struct pad_lrow row[MAX_MODES][4];  /* the mode's values for players 1..4 */
+};
+typedef char pad_levels_is_804[sizeof(struct pad_levels) == 804 ? 1 : -1];
+
 /* ------------------------------------------------------------------ our variables */
 struct run {
     u32 magic, last_ms;
@@ -228,6 +242,83 @@ static void log3(int i, const char *what, int has_n, u32 n, const char *tail)
         p = put_num(p, n);
     if (tail)
         p = put_str(p, tail, 48);
+    put_str(p, "\r\n", 2);
+    say(b);
+}
+
+/* ------------------------------------------------------------------ handicap and difficulty (PAD-2130) */
+static u32 after_data(void)
+{
+    u32 at = (u32)&PAD_DATA + sizeof(struct pad_data);
+    __asm__("" : "+r"(at));                         /* past PAD_DATA on purpose: the sections after it */
+    return at;
+}
+
+static const struct pad_levels *levels(void)
+{
+    u32 at = after_data();
+    return D.magic == DATA_MAGIC && *(const u32 *)at == LV_MAGIC ? (const struct pad_levels *)at : 0;
+}
+
+/* where the blocks section starts: after the levels when there are any */
+static u32 blk_section(void)
+{
+    return after_data() + (levels() ? sizeof(struct pad_levels) : 0);
+}
+
+static int player_up(void)
+{
+    int p = GAME_player;
+    return p >= 1 && p <= 4 ? p - 1 : 0;
+}
+
+static const struct pad_lrow *lrow(int i)
+{
+    const struct pad_levels *l = levels();
+    return l ? &l->row[i][player_up()] : 0;
+}
+
+/* mode i's values for the player up (the file's with no levels) */
+static u32 m_seconds(int i) { const struct pad_lrow *r = lrow(i); return r ? r->seconds : D.mode[i].seconds; }
+static u32 m_complete(int i) { const struct pad_lrow *r = lrow(i); return r ? r->complete : D.mode[i].complete; }
+static u32 m_ball_save(int i) { const struct pad_lrow *r = lrow(i); return r ? r->ball_save : D.mode[i].ball_save; }
+static u32 m_mb_save(int i) { const struct pad_lrow *r = lrow(i); return r ? r->mb_save : D.mode[i].mb_save; }
+static u32 m_need(int i)
+{
+    const struct pad_lrow *r = lrow(i);
+    u32 n = r ? r->start_count : D.mode[i].start_count;
+    return n ? n : 1;
+}
+
+static char *put_was(char *p, const char *what, u32 v, const char *unit, u32 base)
+{
+    p = put_num(put_str(p, what, 24), v);
+    p = put_num(put_str(put_str(p, unit, 4), " (", 2), base);
+    return put_str(p, ")", 1);
+}
+
+/* '[pad] "<mode>": player N handicap +X, difficulty D: S s (file), shots to finish ...', as P-ROC's */
+static void log_levels(int i)
+{
+    static const char *const df_name[5] = {"Very Easy", "Easy", "Medium", "Hard", "Extra Hard"};
+    const struct pad_levels *l = levels();
+    const struct pad_mode *m = &D.mode[i];
+    char b[256], *p = b;
+    int h, d;
+    if (!l || !l->scaled[i])
+        return;
+    h = l->hc[player_up()];
+    d = l->df < 5 ? l->df : 2;
+    p = put_str(put_str(put_str(p, "[pad] \"", 8), D.names[i], 20), "\": player ", 12);
+    p = put_str(put_num(p, (u32)player_up() + 1), " handicap ", 10);
+    *p++ = h < 0 ? '-' : '+';
+    p = put_num(p, (u32)(h < 0 ? -h : h));
+    p = put_str(put_str(put_str(p, ", difficulty ", 13), df_name[d], 10), ": ", 2);
+    p = put_was(p, "", m_seconds(i), " s", m->seconds);
+    p = put_was(p, ", shots to finish ", m_complete(i), "", m->complete);
+    p = put_was(p, ", starts ", m_need(i), "", m->start_count);
+    p = put_was(p, ", ball save ", m_ball_save(i), " s", m->ball_save);
+    p = put_was(p, ", multiball save ", m_mb_save(i), " s", m->mb_save);
     put_str(p, "\r\n", 2);
     say(b);
 }
@@ -700,12 +791,12 @@ static void serve(int i, u32 now)
     const struct pad_mode *m = &D.mode[i];
     R.m[i].mb = 2;
     R.m[i].want = D.balls && m->mb_balls > D.balls ? D.balls : m->mb_balls;
-    R.m[i].mb_until = now + 1000u * m->mb_save;
+    R.m[i].mb_until = now + 1000u * m_mb_save(i);
     R.m[i].one_since = 0;
     R.m[i].came = 0;
     if (any_bits(m->multiball_on))
         R.m[i].ends_at = 0;                         /* the balls came: one ball left ends it */
-    log2n(i, "multiball, balls ", m->mb_balls, ", ball save s ", m->mb_save);
+    log2n(i, "multiball, balls ", m->mb_balls, ", ball save s ", m_mb_save(i));
 }
 
 static void add_ball(int i, int sw, u32 now)
@@ -805,17 +896,18 @@ static void start(int i, u32 now)
     R.m[i].runs++;
     R.m[i].at_done = 0;
     R.m[i].got[0] = R.m[i].got[1] = R.m[i].got[2] = 0;
-    R.m[i].ends_at = m->seconds ? now + 1000u * m->seconds : 0;
-    log3(i, "STARTED, seconds ", 1, m->seconds, 0);
+    log_levels(i);                                  /* PAD-2130: the player up's levels */
+    R.m[i].ends_at = m_seconds(i) ? now + 1000u * m_seconds(i) : 0;
+    log3(i, "STARTED, seconds ", 1, m_seconds(i), 0);
     sound(i, 0);
     pulse(i, 0, now);
     if (m->hold_mode == HOLD_ON_START)
         hold_on(i, now);
-    if (m->ball_save) {
-        R.m[i].save_until = now + 1000u * m->ball_save;
+    if (m_ball_save(i)) {
+        R.m[i].save_until = now + 1000u * m_ball_save(i);
         R.m[i].game_save_until = now + GAME_save_timer;
-        save_at_least(1000u * m->ball_save);
-        log3(i, "ball save s ", 1, m->ball_save, 0);
+        save_at_least(1000u * m_ball_save(i));
+        log3(i, "ball save s ", 1, m_ball_save(i), 0);
     }
     if (m->mb_balls) {
         if (any_bits(m->multiball_on))
@@ -857,7 +949,7 @@ static void count_up_as(int i, const char *why, u32 n, u32 now, int is_switch, i
 {
     const struct pad_mode *m = &D.mode[i];
     const char *no;
-    int need = m->start_count ? m->start_count : 1, k, waiting = 0;
+    int need = (int)m_need(i), k, waiting = 0;
     if (R.m[i].running)
         return;
     no = blocked(i, now);
@@ -958,7 +1050,7 @@ static void shot(int i, int sw, u32 now, u32 value)
         draw(now);
         return;
     }
-    if (m->complete && R.m[i].made >= m->complete) {
+    if (m_complete(i) && R.m[i].made >= m_complete(i)) {
         u32 bonus = m->complete_points ? award(m->complete_points) : 0;
         R.m[i].total += bonus;
         log3(i, "COMPLETED, bonus ", 1, bonus, 0);
@@ -1031,7 +1123,7 @@ static void on_switch(int sw, u32 now)
             also = also_hit(i, sw, now);
             if (!R.m[i].running && (m->start[byte] & bit))
                 count_up_as(i, "start switch ", (u32)sw, now, 1, 1);
-            else if (also && !R.m[i].running && R.m[i].hits >= (m->start_count ? m->start_count : 1))
+            else if (also && !R.m[i].running && R.m[i].hits >= m_need(i))
                 count_up_as(i, "start_also met, switch ", (u32)sw, now, 1, 0);
         }
     }
@@ -1236,7 +1328,7 @@ static void tick(void)
         if (R.m[i].ends_at && now < R.m[i].ends_at) {     /* sound_at (PAD-1508): at N s left */
             const struct pad_mode *m = &D.mode[i];
             for (k = 0; k < m->at_n; k++)
-                if (!(R.m[i].at_done & (1 << k)) && m->at[k].secs < m->seconds &&
+                if (!(R.m[i].at_done & (1 << k)) && m->at[k].secs < m_seconds(i) &&
                     R.m[i].ends_at - now <= 1000u * m->at[k].secs) {
                     R.m[i].at_done |= (u8)(1 << k);
                     log3(i, "seconds left ", 1, m->at[k].secs, 0);

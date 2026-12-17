@@ -50,7 +50,7 @@ from ...core.video_slots import (LENGTH_FULL, LENGTH_LOOP, LENGTH_STOCK,
 from .. import look_switches
 from .. import video_helpers as vh
 from ..colour_save import ColourSaveMixin
-from ..video_best import BEST_TIP, BestQualityMixin
+from ..video_best import BEST_TIP, BestQualityMixin, image_words
 from ..video_modes import ModesMixin
 from ..video_undo import UndoMixin, undoable
 from .base import TabService, rpc
@@ -256,6 +256,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                  select={"rels": [], "seq": 0},
                  quality=self._quality_state(open_=False),
                  best_tip=BEST_TIP, best_supported=False,
+                 words=image_words(None),
                  color_offered=False, color_stock=False,
                  compare={"open": False, "max": COMPARE_MAX, "tiles": []},
                  widths=self._saved_widths(), var_share=False,
@@ -309,6 +310,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             quality_report=bool(getattr(caps, "video_quality_report", False)),
             best_supported=bool(getattr(caps, "video_source_search", False)),
             stern=getattr(mfr, "key", "") == "stern",
+            # PAD-2127: a Stern card is a "card"; any other maker's an image.
+            words=image_words(mfr), best_tip=image_words(mfr)["best_tip"],
             quality=self._quality_state(open_=False))
         self._b_cancel = True
         self._b_run += 1
@@ -1418,12 +1421,73 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             return "stray"
         return ""
 
+    # ---- Simon (2026-12-16): a theme's own clips ("a Theme with changed video"; the tied version: the Images tab's
+    # theme picker, one list of themes) - with theme 2 or later picked, the Replacement column, Choose, Clear and the
+    # Replacement player are that theme's clips; a clip it does not name plays theme 1's ----
+    def _video_theme(self):
+        """The theme picked on the theme picker (1 = the project as it is; a Stern project with themes only)."""
+        svc = self.window.service("imgsets")
+        try:
+            return int(svc.current()) if svc is not None and self._mfr_key() == "stern" else 1
+        except Exception:                               # noqa: BLE001
+            return 1
+
+    def _theme_clips(self, n):
+        from ...plugins.stern import scene_variants as SV
+        try:
+            return SV.set_clips((self._scan_dir or ""), n) if n > 1 else {}
+        except Exception:                               # noqa: BLE001
+            return {}
+
+    def _theme_word(self, n):
+        svc = self.window.service("imgsets")
+        names = (svc.get("names") or []) if svc is not None else []
+        return "theme %d (%s)" % (n, names[n - 1]) if n - 1 < len(names) else "theme %d" % n
+
+    def on_image_set(self, n):
+        """The theme picker changed theme: every row and the Replacement player show that theme's clips."""
+        self._refresh_list()
+        if self._current:
+            self._load_track(self._current)
+
+    def _theme_choose(self, rel, n):
+        from ...plugins.stern import scene_variants as SV
+        who = self._theme_word(n)
+        path = self.window.ask_open("video_replacement", "Choose %s's clip for %s" % (who, rel), vh.PICK_FILETYPES)
+        if not path:
+            return False
+        try:
+            SV.set_clip((self._scan_dir or ""), n, rel, os.path.normpath(path))
+        except SV.SceneVariantError as e:
+            compat.messagebox.showinfo("Themes", str(e)[:1].upper() + str(e)[1:] + ".")
+            return False
+        self.log("Replace Video: %s: %s ← %s" % (who, rel, os.path.basename(path)), "info")
+        self.on_image_set(n)
+        return True
+
+    def _theme_clear(self, rels, n):
+        from ...plugins.stern import scene_variants as SV
+        picks = self._theme_clips(n)
+        gone = [r for r in rels if r in picks]
+        for rel in gone:
+            SV.set_clip((self._scan_dir or ""), n, rel, None)
+        if gone:
+            self.log("Replace Video: %s: %d clip(s) back to theme 1's." % (self._theme_word(n), len(gone)), "info")
+            self.on_image_set(n)
+        return len(gone)
+
     def _row(self, s):
         """One row's cells (MainWindow._refresh_video_list's insert)."""
         rel = s.rel_path
         rep = self._assign.get(rel)
         is_changed = rel in self._changed
-        if rep:
+        n = (self._video_theme() if hasattr(self, "_video_theme") else 1)
+        theme = self._theme_clips(n).get(rel) if n > 1 else None
+        if n > 1:                                       # Simon (2026-12-16): the theme's own clip, else theme 1's
+            rep, is_changed = theme, False
+        if n > 1 and not rep:
+            rep_disp, cls = "Same as theme 1 · Choose…", ""
+        elif rep:
             rep_disp = os.path.basename(rep)
             cls = "ondisk" if is_changed else "picked"
         elif rel in self._foreign:
@@ -2302,6 +2366,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         if rel != self._current:
             self._load_track(rel)
         self.stop_all_preview_playback()
+        n = (self._video_theme() if hasattr(self, "_video_theme") else 1)
+        if n > 1:
+            return self._theme_choose(rel, n)
         path = self.window.ask_open("video_replacement",
                                     "Choose a replacement for %s" % rel,
                                     vh.PICK_FILETYPES)
@@ -2591,6 +2658,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         rels = [r for r in (rels or []) if r in self._by_rel]
         if not rels:
             return 0
+        n = (self._video_theme() if hasattr(self, "_video_theme") else 1)
+        if n > 1:                                       # Simon (2026-12-16): the theme's own clips back to theme 1's
+            return self._theme_clear(rels, n)
         if len(rels) == 1:
             return self._clear_picks(rels)
         targets = self._targets(rels)
@@ -3554,6 +3624,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         from ...core import staged_originals
         self._pane_seq += 1
         rpath = self._assign.get(rel) if rel else None
+        n = (self._video_theme() if hasattr(self, "_video_theme") else 1) if rel else 1
+        if n > 1:                                       # Simon (2026-12-16): the theme's own clip, else theme 1's
+            rpath = self._theme_clips(n).get(rel) or rpath
         if rpath and os.path.isfile(rpath):
             pane = self._pane("rep", "Replacement", rpath,
                               label=os.path.basename(rpath))
@@ -3966,7 +4039,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
     def _quality_state(self, open_=True, **kw):
         st = {"open": bool(open_), "card": self._q_card if hasattr(
             self, "_q_card") else "", "busy": False,
-              "summary": "Pick a card image and press Check.",
+              "summary": "Pick %s and press Check." % (
+                  "a card image" if self._words()["stern"]
+                  else "a game image"),
               "rows": [], "only_bad": True, "can_copy": False}
         st.update(kw)
         return st
@@ -4027,8 +4102,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         """VideoQualityDialog._browse."""
         card = (self.get("quality") or {}).get("card") or ""
         path = self.window.ask_open(
-            "video_quality_card", "Pick a card image to check",
-            [("Card images", "*.raw *.img *.bin"), ("All files", "*.*")],
+            "video_quality_card", "Pick %s to check" % (
+                "a card image" if self._words()["stern"] else "a game image"),
+            self._words()["filter"] + [("All files", "*.*")],
             initialdir=self.window._initialdir_for(card))
         if path:
             self._q_card = os.path.normpath(path)
@@ -4047,9 +4123,11 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             self._q_card = path
         path = (self._q_card or q.get("card") or "").strip().strip('"')
         if not os.path.isfile(path):
+            stern = self._words()["stern"]
             compat.messagebox.showwarning(
-                "Pick a card image",
-                "Pick the .raw / .img card image you want to check.")
+                "Pick a card image" if stern else "Pick a game image",
+                "Pick the .raw / .img card image you want to check." if stern
+                else "Pick the game image you want to check.")
             return False
         self._q_scan += 1
         scan_id = self._q_scan
@@ -4082,8 +4160,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         if scan_id != self._q_scan:
             return
         if err:
-            self._quality_set(busy=False, summary="Could not read that card "
-                                                  "image: %s" % err)
+            self._quality_set(busy=False, summary="Could not read that %s: %s"
+                              % ("card image" if self._words()["stern"]
+                                 else "image", err))
             return
         if self._q_cancel and not clips:
             self._quality_set(busy=False, summary="Stopped.")
@@ -4091,7 +4170,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         self._q_clips = video_quality.sort_worst_first(clips)
         self._quality_set(
             busy=False,
-            summary=" ".join(video_quality.summary_lines(self._q_clips)),
+            summary=" ".join(video_quality.summary_lines(
+                self._q_clips, **self._quality_wording())),
             can_copy=bool(self._q_clips))
         self._quality_repaint()
 
@@ -4106,7 +4186,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                          "res": c.resolution_str(), "rate": c.bitrate_str(),
                          "quality": c.quality_str(), "verdict": c.verdict})
         if self._q_clips and not rows:
-            rows.append({"name": "Nothing below the bar on this card.",
+            rows.append({"name": "Nothing below the bar %s."
+                         % self._words()["on"].replace("the ", "this "),
                          "len": "", "res": "", "rate": "", "quality": "",
                          "verdict": "unknown"})
         self._quality_set(rows=rows)
@@ -4126,7 +4207,16 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             return ""
         title = "Video quality — %s" % os.path.basename(
             (self._q_card or "").strip())
-        return video_quality.as_text(self._q_clips, title=title)
+        return video_quality.as_text(self._q_clips, title=title,
+                                     **self._quality_wording())
+
+    def _quality_wording(self):
+        """summary_lines' card / best_offered for this maker (PAD-2127)."""
+        w = self._words()
+        return {"card": w["stern"],
+                "best_offered": bool(w["best_tick"] and getattr(
+                    getattr(self.mfr, "capabilities", None),
+                    "video_source_search", False))}
 
     @rpc
     def quality_copied(self):

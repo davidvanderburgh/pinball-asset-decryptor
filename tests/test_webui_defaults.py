@@ -132,7 +132,7 @@ def test_tab_follows_the_settings_editor_capability(tmp_path, era, visible):
         assert st["era"] == era
 
 
-@pytest.mark.parametrize("mfr", ["jjp", "spooky", "cgc", "williams"])
+@pytest.mark.parametrize("mfr", ["cgc", "williams"])   # PAD-2140: JJP has it
 def test_other_makers_have_no_defaults_tab_but_answer_the_run_logic(
         tmp_path, mfr):
     with web_app(tmp_path, mfr=mfr) as w:
@@ -143,6 +143,15 @@ def test_other_makers_have_no_defaults_tab_but_answer_the_run_logic(
         for name in ("staged_default_settings", "staged_high_scores",
                      "staged_menu_expose"):
             assert callable(getattr(w.window, name))
+
+
+def test_jjp_has_the_defaults_tab(tmp_path):
+    """PAD-2140: read from a boot on the emulator, carried by the modes."""
+    with web_app(tmp_path, mfr="jjp") as w:
+        if "jjp" not in {m.key for m in w.window.manufacturers}:
+            pytest.skip("no jjp plugin")
+        tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}
+        assert tabs["defaults"]["visible"] is True
 
 
 def test_every_export_the_run_logic_reads_is_ours(tmp_path):

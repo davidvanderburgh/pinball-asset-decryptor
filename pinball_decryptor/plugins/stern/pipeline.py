@@ -219,8 +219,8 @@ def _write_summary_with_modes(counts, modes):
     # PAD-1462: the themes with pictures of their own (Simon: a Write of theme changes alone said "no changes")
     themes = list((modes or {}).get("themes") or ())
     if themes:
-        clips = (clips + " and " if clips else "") + "the pictures of %d theme(s) (%s)" % (
-            len(themes), ", ".join(themes))
+        # themes may hold a video look or a music mode and no pictures (Simon, 2026-12-16): name them as themes
+        clips = (clips + " and " if clips else "") + "%d theme(s) (%s)" % (len(themes), ", ".join(themes))
     if not names:
         base = _write_summary(counts)
         if not clips:

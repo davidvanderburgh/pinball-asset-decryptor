@@ -107,10 +107,10 @@ MULTIBOOT_WORDS = ("this is a multi-boot card; modes go on a card of the one gam
 #: and the handicaps (:func:`coop_wanted`, :func:`hand_wanted`, PAD-1326), and
 #: Prolonged Competition (:func:`comp_wanted`, PAD-1327: on a title whose Spike 3 port knows its
 #: start menu; the engine's `_comp_for_build` says why another is left out), and the expression
-#: light shows (:func:`cabs_wanted`, PAD-1379: on a title whose port names its cabinet's lights).
+#: light shows (:func:`cabs_wanted`, PAD-1379: on a title whose port names its cabinet's lights), and the
+#: image sets (PAD-2144: mode64.so swaps the scene files the game opens, IMAGE SET picks the set).
 FAMILY_LEFT_OUT = {
     "picture settings": "they cannot be added to a Spike 3 game yet",
-    "image sets": "the 64-bit runtime cannot swap a Spike 3 game's scene files yet",   # PAD-1390
 }
 
 
@@ -167,6 +167,12 @@ class Spike3ModePlan:
         # the title's scenes the modes' screens and clips rewrite, and any new file: whole
         self.jobs = [(rel.lstrip("/"), src) for rel, src in
                      list(result.replaced) + list(result.new)]
+
+    @property
+    def dex_file(self):
+        """PAD-2177: the dex.cfg the runtime reads (Pokemon's added species), or "" when the card carries none.
+        The program patch keeps the added species in the pools only when this is set."""
+        return getattr(self.result, "dex_file", "") or ""
 
     def files(self):
         """``[(name on the card, host path, mode)]`` in ``pad/padmode``."""
@@ -378,7 +384,7 @@ def feed_wanted(project, real_card=True):
     the engine's Write (``_feed_for_build``) has already said why one is left out."""
     from . import score_feed as SF
     url = SF.wanted(project)
-    if not url or MW.host_refusal():
+    if not url or MW.spike3_host_refusal():
         return "", None
     if real_card:
         from ...core import ext4_grow
@@ -396,7 +402,7 @@ def coop_wanted(project, real_card=True):
     port has them: title_refusal), a teammate joining with the right flipper button held. Quiet: the engine's Write
     (``_coop_for_build``) has already said why it is left out."""
     from . import coop_play as CP
-    if not CP.load(project) or not MW.preview_on() or MW.host_refusal():
+    if not CP.load(project) or not MW.preview_on() or MW.spike3_host_refusal():
         return None
     if real_card:
         from ...core import ext4_grow
@@ -413,7 +419,7 @@ def hand_wanted(project, real_card=True):
     answers the game's adjustment getter with the player's level while they are up, each player picking theirs with
     the flippers at their first ball. Quiet: the engine's Write (``_handicap_for_build``) has already said why not."""
     from . import handicap as HC
-    if not (HC.load(project) or HC.load_difficulty(project)) or MW.host_refusal():   # PAD-2061: or the difficulty
+    if not (HC.load(project) or HC.load_difficulty(project)) or MW.spike3_host_refusal():   # PAD-2061: or the difficulty
         return None
     if real_card:
         from ...core import ext4_grow
@@ -431,7 +437,7 @@ def comp_wanted(project, real_card=True):
     appended by hook_full, the pick played as Standard), the event bus and the game's flags. Quiet: the engine's
     Write (``_comp_for_build``) has already said why it is left out."""
     from . import prolonged_comp as PCo
-    if not PCo.load(project) or MW.host_refusal():
+    if not PCo.load(project) or MW.spike3_host_refusal():
         return None
     if real_card:
         from ...core import ext4_grow
@@ -443,6 +449,43 @@ def comp_wanted(project, real_card=True):
     return prof
 
 
+def wifi_wanted(project, real_card=True):
+    """PAD-2143: the profile phone Wi-Fi QR codes (:mod:`.wifi_qr`) go on in this Spike 3 build, else None:
+    ``wifiqr.cfg`` beside the 64-bit runtime, which wraps the game's store of a scanned text (``site wifi_qr_store``,
+    read off the card's own program by portwifi.lines_a64 when the title's port lacks it). Quiet: the engine's Write
+    (``_wifi_qr_for_build``) has already said why it is left out."""
+    from . import wifi_qr as WQ
+    if not WQ.load(project) or MW.spike3_host_refusal():
+        return None
+    if real_card:
+        from ...core import ext4_grow
+        if not ext4_grow.available()[0]:
+            return None
+    prof = WQ.project_title(project, probe=True)
+    if prof is None or WQ.title_refusal(prof):
+        return None
+    return prof
+
+
+def dex_wanted(project, real_card=True):
+    """PAD-2177: the profile Pokemon's added species (:mod:`.pokemon_dex`) go on in this Spike 3 build, else None: the
+    project's encounters meet a species the game can't catch, and ``dex.cfg`` beside the 64-bit runtime gives it a
+    player property of its own (the file is read off the card's own program once it is open). Quiet: the
+    Encounters page has already said which species these are."""
+    from . import pokemon_dex as PD
+    if PD.load(project) is None or MW.spike3_host_refusal():
+        return None
+    if real_card:
+        from ...core import ext4_grow
+        if not ext4_grow.available()[0]:
+            return None
+    from .clip_variants import project_title
+    prof = project_title(project, probe=True)
+    if prof is None or getattr(prof, "game_dir", "") not in PD.TITLES:
+        return None
+    return prof
+
+
 def records_wanted(project, real_card=True):
     """PAD-1327: ``(records, profile)`` of the owner's records (:mod:`.mode_records`) this Spike 3 build carries, else
     ``([], None)``: ``records.cfg`` beside the 64-bit runtime, filed through the game's own end-of-game high scores
@@ -450,7 +493,7 @@ def records_wanted(project, real_card=True):
     Quiet: the engine's Write (``_records_for_build``) has already said why they are left out."""
     from . import mode_records as MRec
     recs = MRec.load(project)
-    if not recs or not MW.preview_on() or MW.host_refusal():
+    if not recs or not MW.preview_on() or MW.spike3_host_refusal():
         return [], None
     if real_card:
         from ...core import ext4_grow
@@ -469,7 +512,7 @@ def cabs_wanted(project, real_card=True):
     Write (``_cabs_for_build``) has already said why they are left out."""
     from . import cab_shows as CS
     shows = CS.load(project)
-    if not shows or MW.host_refusal():
+    if not shows or MW.spike3_host_refusal():
         return [], None
     if real_card:
         from ...core import ext4_grow
@@ -525,7 +568,7 @@ def attract_wanted(project, real_card=True):
     attract table, read off the 64-bit sequencer, and a clip route). Quiet: the engine's Write
     (``_attract_for_build``) has already said why they are left out."""
     from . import attract_items as AI, clip_variants as CV
-    if AI.load(project).empty() or MW.host_refusal():
+    if AI.load(project).empty() or MW.spike3_host_refusal():
         return None
     if real_card:
         from ...core import ext4_grow
@@ -545,7 +588,7 @@ def access_wanted(project, real_card=True):
     from . import accessibility as AC
     from . import handicap as HC
     preset, spoken = AC.load_cvd(project), AC.load_spoken(project)
-    if (not preset and not spoken) or MW.host_refusal():
+    if (not preset and not spoken) or MW.spike3_host_refusal():
         return None
     if real_card:
         from ...core import ext4_grow
@@ -615,6 +658,47 @@ def spoken_words(project, reader, game_raw, prof, log=None, taken_requests=(), a
             {card_path: news})
 
 
+def _turns_and_attract(project, music, prof, reader, game_raw, log, adds, mus, taken_requests, only):
+    """PAD-2145: ``(sounds.cfg text, adds)`` of the project's sounds in turn and attract flipper sounds on this Spike 3
+    card (:mod:`.spike3_sounds`; ``""`` when none goes on, said in the log), *adds* grown by their records."""
+    from . import spike3_sounds as S3S
+    tl, rnd, used, att = [], [], [], None
+    adds = dict(adds)
+    n_turn = sum(map(len, music.turns.values())) + sum(len(f) for by in music.mode_turns.values()
+                                                       for f in by.values())
+    if n_turn:
+        why = SMo.NO_TITLE if prof is None else SMo.title_refusal(prof, turns=True)
+        if why:
+            log("Sounds in turn: %d file(s) the game would play in turn are left out of this build: %s."
+                % (n_turn, why.rstrip(".")), "warning")
+        else:
+            if music.mode_turns and mus is None:
+                log("Sounds in turn: the music modes' own files in turn are left out of this build: the music modes "
+                    "are not on it.", "warning")
+                music.mode_turns = {}
+            tl, rnd, used, news = S3S.turns(project, music, reader, log, adds=adds,
+                                            mswaps=getattr(mus, "mswaps", ()) if mus is not None else ())
+            for cp, nw in news.items():
+                adds[cp] = list(adds.get(cp) or ()) + list(nw)
+            if tl:
+                log("Sounds in turn: %d file(s) appended to the game's sounds, each played in its sound's turn (or "
+                    "picked at random, where its sound plays them at random)." % len(tl), "info")
+    if music.attract:
+        why = SMo.NO_TITLE_ATTRACT if prof is None else ""
+        if why:
+            log("Attract flipper sounds: %d file(s) for the flipper buttons in attract mode are left out of this "
+                "build: %s." % (len(music.attract), why.rstrip(".")), "warning")
+        else:
+            att, a_used, news = S3S.attract(project, music, prof, reader, game_raw, log,
+                                            taken_requests=taken_requests, adds=adds)
+            used += a_used
+            for cp, nw in news.items():
+                adds[cp] = list(adds.get(cp) or ()) + list(nw)
+    if not tl and att is None:
+        return "", adds
+    return S3S.cfg_lines(music, tl, rnd, att, used, only), adds
+
+
 def variants_wanted(project, real_card=True):
     """PAD-1323: ``(slots, profile)`` of the random clips (:mod:`.clip_variants`) this Spike 3 build carries,
     else ``({}, None)``. The 64-bit runtime hooks the game's ask on the video bank's surface (clip v2: a port
@@ -622,7 +706,7 @@ def variants_wanted(project, real_card=True):
     Write (``_variants_for_build``) has already said why they are left out."""
     from . import clip_variants as CV
     slots = CV.load(project)
-    if not slots or not CV.enabled() or MW.host_refusal():
+    if not slots or not CV.enabled() or MW.spike3_host_refusal():
         return {}, None
     if real_card:
         from ...core import ext4_grow
@@ -657,7 +741,8 @@ def screen_times_wanted(project, game_raw, log, real_card=True):
 
 
 def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, ""), coop_setting=0, coop_ok=True,
-         hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0):
+         hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0, online_setting=0,
+         scene_sets=None, image_setting=0):
     """The project's modes for the Spike 3 games volume *reader*, built into *scratch*, or
     None when it has none this card can carry (each reason said in the log, as a Spike 2
     Write leaves modes out: the rest of the project is still written). Raises
@@ -680,7 +765,10 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     and captions read off the card's own program).
     PAD-1607: and the accessibility options (:func:`access_wanted`: ``access.cfg``; the spoken scores' words appended
     to image.bin, their ``sword`` lines in ``sounds.cfg``: :func:`spoken_words`), *cvd_setting* / *spk_setting* the
-    COLOR BLIND and SPOKEN SCORES rows' live values (spike3_menu placed them; 0: no row)."""
+    COLOR BLIND and SPOKEN SCORES rows' live values (spike3_menu placed them; 0: no row).
+    PAD-2144: and the image sets (*scene_sets*, the engine's :func:`.engine.spike3_scene_sets`: each theme's scene
+    files; ``scenes.cfg`` and the files beside the runtime, :func:`.scene_variants.stage`), *image_setting* the
+    IMAGE SET row's live value. On a card image with no IMAGE SET row they stay off it (nothing could pick a theme)."""
     log = log or (lambda *a, **k: None)
     from . import spike3_music as S3MU
     music, music_prof = S3MU.wanted(project, real_card=real_card)
@@ -691,6 +779,14 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     hand_prof = hand_wanted(project, real_card=real_card)
     slots, var_prof = variants_wanted(project, real_card=real_card)
     comp_prof = comp_wanted(project, real_card=real_card)
+    wqr_prof = wifi_wanted(project, real_card=real_card)                   # PAD-2143
+    dex_prof = dex_wanted(project, real_card=real_card)                    # PAD-2177
+    if dex_prof is None:
+        from . import pokemon_dex as PD
+        _pools = PD.load(project)
+        if _pools and not PD.fits(_pools):
+            log("Encounters: more rows than the game's own %d, and this card can't carry the mode software that "
+                "holds them, so the game keeps its own encounters." % PD.TOTAL_ROWS, "warning")
     recs, recs_prof = records_wanted(project, real_card=real_card)       # PAD-1327
     att_prof = attract_wanted(project, real_card=real_card)              # PAD-1328
     cabs, cabs_prof = cabs_wanted(project, real_card=real_card)          # PAD-1379
@@ -698,6 +794,9 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     if acc_opts is not None and acc_opts["spoken"] and real_card and not spk_setting:
         # never on without the operator's say, as on Spike 2: no SPOKEN SCORES row (spike3_menu said why), no scores
         acc_opts = dict(acc_opts, spoken=False) if acc_opts["cvd"] else None
+    scn = scene_sets if scene_sets and scene_sets.get("scenes") else None      # PAD-2144
+    if scn is not None and real_card and not image_setting:
+        scn = None                                  # no IMAGE SET row: spike3_menu has said why
     from . import screen_time as ST
     stime_maybe = ST.enabled() and bool(_changed_videos(project))
     modes, code = [], []
@@ -710,7 +809,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         code = MW.code_mode_list(project)        # PAD-1295: compiled for the card's 64-bit ARM
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None):
+            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None and scn is None):
         return None
 
     def left(why):
@@ -727,7 +826,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             modes, code = left(why)
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None):
+            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None and scn is None):
         return None
     state, target = card_state(reader)
     if state == "multiboot":
@@ -763,6 +862,15 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         if acc_opts is not None:                    # PAD-1607
             log("Accessibility: left out of this build: %s." % MULTIBOOT_WORDS.replace(
                 "modes go on", "the accessibility options go on"), "warning")
+        if dex_prof is not None:                    # PAD-2177
+            log("Pokemon species: left out of this build: %s." % MULTIBOOT_WORDS.replace(
+                "modes go on", "the added species go on"), "warning")
+        if wqr_prof is not None:                    # PAD-2143
+            log("Phone Wi-Fi QR codes: left out of this build: %s." % MULTIBOOT_WORDS.replace(
+                "modes go on", "phone Wi-Fi QR codes go on"), "warning")
+        if scn is not None:                         # PAD-2144
+            log("Image sets: left out of this build: %s." % MULTIBOOT_WORDS.replace(
+                "modes go on", "the themes go on"), "warning")
         return None
     fw = game_program(reader, target) if target else None
     if fw is None:
@@ -773,8 +881,19 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                          else ([], None))
     if (not modes and not code and not feed and not slots and not stime and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None):
+            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None and scn is None):
         return None
+    dex_text = ""
+    if dex_prof is not None:                        # PAD-2177: read off the card's own program
+        from . import pokemon_dex as PD
+        try:
+            dd = PD.Dex(game_raw)
+            dd.add_species(PD.load_new(project))      # phase 3: the species the card adds
+            dex_text = dd.dex_cfg(PD.current(project, dd))
+        except PD.DexError as e:
+            log("Pokemon species: left out of this build: %s." % e, "warning")
+        if not dex_text:
+            dex_prof = None
     used, adds = [], {}
     hud, bank = b"", b""
     if modes or code:
@@ -817,7 +936,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                 adds[cp] = list(adds.get(cp) or ()) + list(news)
 
     mus, mus_cfg, mus_prog = None, "", ""
-    if music is not None:
+    if music is not None and music.swaps:               # PAD-2145: turns or attract alone take no menu row
         try:
             mus = S3MU.plan(project, music, music_prof, reader, game_raw, log, only=not (modes or code),
                             adds=adds)
@@ -833,13 +952,14 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             with open(mus_prog, "wb") as f:
                 f.write(mus.program)
             if (coop_prof is not None or hand_prof is not None or saved_setting or cvd_setting
-                    or spk_setting):
+                    or spk_setting or online_setting or scn is not None):
                 # PAD-1326: the machine runs the music modes' program, MUSIC MODE grown first and then the rows
                 # of spike3_menu.rows_wanted: CO-OP PLAY's and HANDICAP's live values are read off that same grow
                 # (PAD-1607: and COLOR BLIND's and SPOKEN SCORES')
                 from . import menu_settings as MS, spike3_menu
                 _g, _placed, _r = spike3_menu.grow(game_raw, [(MS.MUSIC_MODE, music.count, music.menu_names())]
-                                                   + list(spike3_menu.rows_wanted(project))
+                                                   + [r for r in spike3_menu.rows_wanted(project)
+                                                      if r[0] != MS.IMAGE_SET or scn is not None]
                                                    + S3MU.gain_rows(project, music))     # PAD-1909
                 live = {st.key: st.live for st in _placed}
                 if coop_prof is not None and coop_setting:
@@ -856,6 +976,14 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                     saved_setting = live.get(MS.SAVED_PROGRESS, 0)   # PAD-1402: the same grow's row
                 if cvd_setting:
                     cvd_setting = live.get(MS.COLOUR_BLIND, 0)       # none: the preset always on, as on Spike 2
+                if scn is not None and image_setting:           # PAD-2144: the same grow's IMAGE SET
+                    image_setting = live.get(MS.IMAGE_SET, 0)
+                    if not image_setting:
+                        log("Image sets: left out of this build: the game's operator menu has no room for IMAGE SET "
+                            "beside MUSIC MODE.", "warning")
+                        scn = None
+                if online_setting:
+                    online_setting = live.get(MS.ONLINE_COOP, 0)     # PAD-2142: none, online co-op with no switch
                 if spk_setting:
                     spk_setting = live.get(MS.SPOKEN_SCORES, 0)
                     if not spk_setting and speak is not None:
@@ -866,13 +994,44 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             adds = dict(adds)
             for cp, news in mus.news.items():
                 adds[cp] = list(adds.get(cp) or ()) + list(news)
+    extra_cfg = ""                                  # PAD-2145: sounds in turn and the attract flipper sounds
+    if music is not None and (music.turns or music.mode_turns or music.attract):
+        extra_cfg, adds = _turns_and_attract(project, music, music_prof, reader, game_raw, log, adds, mus,
+                                             [u["request"] for u in used]
+                                             + ([speak["request"]] if speak is not None else []),
+                                             only=not (modes or code) and mus is None)
+    scenes_staged, scenes_prof = ("", []), None
+    if scn is not None:                             # PAD-2144: each theme's scene files and scenes.cfg
+        from . import picture_settings as PS
+        from . import scene_variants as SV
+        scenes_prof = PS.project_title(project, probe=True)
+        scenes_staged = SV.stage(
+            project, scn, game_raw,
+            lambda rel: (lambda n: bytes(reader.read_file_bytes(n)) if n is not None else None)(MW.lookup(reader, rel)),
+            os.path.join(scratch, "scenes"), live=image_setting, only=not (modes or code), log=log, arch="a64")
     if (not modes and not code and not feed and not slots and not stime and mus is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None):   # PAD-1326: co-op or handicaps alone; PAD-1327: or Competition
+            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None and not extra_cfg
+            and not scenes_staged[0]):
+        # PAD-1326: co-op or handicaps alone; PAD-1327: or Competition; PAD-2145: or turns/attract; PAD-2144: or the
+        # image sets
         return None
+    if extra_cfg and mus is not None:               # PAD-2145: after the music modes' own lines
+        with open(mus_cfg, "a", encoding="utf-8", newline="\n") as f:
+            f.write("".join(l + "\n" for l in extra_cfg.rstrip("\n").split("\n")[1:] if l != "only"))
+    elif extra_cfg:
+        sdir = os.path.join(scratch, "sounds")
+        os.makedirs(sdir, exist_ok=True)
+        mus_cfg = os.path.join(sdir, SMo.CFG_NAME)
+        if speak is not None:                       # the spoken scores' words in the same file
+            extra_cfg += SMo.cfg_text(0, 0, [], False, speak=speak).split("\n", 1)[1]
+        with open(mus_cfg, "w", encoding="utf-8", newline="\n") as f:
+            f.write(extra_cfg)
 
     words_cfg = ""
-    if speak is not None:                           # PAD-1607: the words' sword lines, in the music modes' file or own
+    if speak is not None and extra_cfg and mus is None:
+        pass                                        # PAD-2145: already in the sounds in turn's file
+    elif speak is not None:                         # PAD-1607: the words' sword lines, in the music modes' file or own
         if mus is not None:
             with open(mus_cfg, "a", encoding="utf-8", newline="\n") as f:
                 f.write(SMo.cfg_text(0, 0, [], False, speak=speak).split("\n", 1)[1])
@@ -896,9 +1055,10 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      os.path.join(scratch, "modes"), sound_ok=(False, "a Spike 3 card"), log=log,
                      end_sound=None, own_sounds=used, code_ok=True, arch="a64",
                      modes_on=bool(modes or code), score_feed=feed, score_feed_prof=feed_prof,
+                     online_setting=online_setting,                                   # PAD-2142
                      variants=bool(slots), variants_prof=var_prof,
                      screen_times=stime, screen_prof=stime_prof,
-                     sound_modes=mus_cfg, sound_modes_prof=music_prof if mus is not None else None,
+                     sound_modes=mus_cfg, sound_modes_prof=music_prof if mus is not None or extra_cfg else None,
                      coop=coop_prof is not None, coop_prof=coop_prof, coop_setting=coop_setting,   # PAD-1326
                      handicap=hand_prof is not None, handicap_prof=hand_prof, handicap_setting=hand_setting,
                      difficulty_setting=diff_setting,                                 # PAD-2061
@@ -909,6 +1069,9 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      cabs=cabs or None, cabs_prof=cabs_prof,                          # PAD-1379
                      cabs_sids=cab_sids(reader, os.path.dirname(target), game_raw, cabs, log) if cabs else None,
                      access=access, access_prof=acc_prof,                            # PAD-1607
+                     wifi_qr=wqr_prof is not None, wifi_qr_prof=wqr_prof,             # PAD-2143
+                     dex=dex_text, dex_prof=dex_prof,                                 # PAD-2177
+                     scenes=scenes_staged if scenes_staged[0] else None, scenes_prof=scenes_prof,   # PAD-2144
                      read_card=read_card, scan_card=scan_card)
     if result is None:
         return None
@@ -930,7 +1093,9 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      ("attract items: ", "Attract items: "),                            # PAD-1328
                      ("expression lights: ", "Expression lights: "),                    # PAD-1379
                      ("color-blind inserts: ", "Color-blind inserts: "),                # PAD-1607
-                     ("spoken scores: ", "Spoken scores: ")):
+                     ("spoken scores: ", "Spoken scores: "),
+                     ("phone wi-fi qr codes: ", "Phone Wi-Fi QR codes: "),              # PAD-2143
+                     ("species: ", "Pokemon species: ")):                               # PAD-2177
         lines = [(cap + l[len(low):]) if l.startswith(low) else l for l in lines]
     if mus is not None and getattr(mus, "profile", None) is not None:      # PAD-1908
         lines.append("Audio profiles: AUDIO PROFILE (%s) goes on the operator menu's %s."
@@ -998,12 +1163,104 @@ def remove_body(_to_exec=None):
     ]
 
 
-def _luks_run(card_path, vol, body, log, what):
+# PAD-2175: the same two changes as debugfs commands, for a host without dm-crypt
+# (a Mac, a Linux desktop): ext4_grow.run_on_luks_debugfs runs them on a decrypted
+# copy of the volume's metadata and encrypts what they wrote back onto the card.
+
+def _dq(path):
+    if '"' in path or "\n" in path or "\\" in path:
+        raise MW.ModeWriteError("a mode file name the card can't take: %r" % path)
+    return '"%s"' % path
+
+
+def _owned(path, mode):
+    return ['sif %s mode 0%o' % (_dq(path), mode), 'sif %s uid 0' % _dq(path),
+            'sif %s gid 0' % _dq(path)]
+
+
+def _rm_tree(reader, rel):
+    """debugfs commands taking *rel* (and all in it) off, deepest first."""
+    node = MW.lookup(reader, rel)
+    if node is None:
+        return []
+    if (node["mode"] & 0xF000) != 0x4000:
+        return ['rm %s' % _dq(rel)]
+    cmds = []
+    for name, _ino, _t in reader._iter_dir(node):
+        if name not in (".", ".."):
+            cmds += _rm_tree(reader, rel + "/" + name)
+    return cmds + ['rmdir %s' % _dq(rel)]
+
+
+def _relink(target):
+    return ['rm "game"', 'symlink "game" %s' % _dq(target)] + [
+        'sif "game" uid 0', 'sif "game" gid 0']
+
+
+def _refuse(why):
+    from ...core import ext4_grow
+    raise ext4_grow.Ext4GrowError("PAD_MODE_REFUSED %s" % why)
+
+
+def install_plan(files):
+    """:func:`install_body` as a debugfs plan (``ext4_grow.run_on_luks_debugfs``)."""
+    def plan(reader, to_exec, z):
+        state, target = card_state(reader)
+        if state == "unknown":
+            _refuse("/games/game is not a link")
+        if state == "multiboot":
+            _refuse("multi-boot card")
+        if not target:
+            _refuse("no stock game link")
+        d = MODE_DIR                     # debugfs's paths: from the volume's root
+        cmds = _rm_tree(reader, MODE_DIR)
+        if MW.lookup(reader, "pad") is None:
+            cmds += ['mkdir "pad"']
+        cmds += _owned("pad", 0o40755) + ['mkdir %s' % _dq(d)] + _owned(d, 0o40755)
+        said = []
+        hook = os.path.join(z, HOOK_NAME)
+        with open(hook, "w", encoding="utf-8", newline="\n") as f:
+            f.write(HOOK_SCRIPT)
+        tfile = os.path.join(z, TARGET_NAME)
+        with open(tfile, "w", encoding="utf-8", newline="\n") as f:
+            f.write(target + "\n")
+        for name, src, mode in list(files) + [(HOOK_NAME, hook, 0o755), (TARGET_NAME, tfile, 0o644)]:
+            tgt = "%s/%s" % (d, name)
+            cmds += ['write %s %s' % (_dq(to_exec(os.path.abspath(src))), _dq(tgt))]
+            cmds += _owned(tgt, 0o100000 | mode)
+            if name not in (HOOK_NAME, TARGET_NAME):
+                said.append("PAD_MODE_FILE %s" % name)
+        cmds += _relink(HOOK_LINK)
+        return cmds, said + ["PAD_MODE_OK %s" % target]
+    return plan
+
+
+def remove_plan(reader, _to_exec, _z):
+    """:func:`remove_body` as a debugfs plan."""
+    state, target = card_state(reader)
+    if state != "modes" or not target:
+        _refuse("no stock game link kept")
+    cmds = _relink(target) + _rm_tree(reader, MODE_DIR)
+    pad = MW.lookup(reader, "pad")
+    if pad is not None and (pad["mode"] & 0xF000) == 0x4000 and not any(
+            n not in (".", "..", "padmode") for n, _i, _t in reader._iter_dir(pad)):
+        cmds += ['rmdir "pad"']
+    return cmds, ["PAD_MODE_OK %s" % target]
+
+
+def _luks_run(card_path, vol, body, log, what, plan=None):
+    """Run *body* (shell lines over the mounted volume) through dm-crypt, or, where the
+    app changes the encrypted volume itself (``ext4_grow.luks_userspace``), *plan*."""
     from ...core import ext4_grow
     luks = {"key": vol["key"], "offset": vol["offset"], "sector_size": vol["sector_size"],
             "cipher": vol["cipher"]}
     try:
-        out = ext4_grow.run_on_luks(card_path, vol["part_offset"], body, luks, vol["part_size"])
+        if plan is not None and ext4_grow.luks_userspace():
+            out = ext4_grow.run_on_luks_debugfs(card_path, vol["part_offset"], plan, luks,
+                                                vol["part_size"], log=log)
+        else:
+            out = ext4_grow.run_on_luks(card_path, vol["part_offset"], body, luks,
+                                        vol["part_size"])
     except ext4_grow.Ext4GrowUnavailable as e:
         raise MW.ModeWriteError("the modes could not be %s: %s" % (what, e)) from None
     except ext4_grow.Ext4GrowError as e:
@@ -1023,7 +1280,8 @@ def install(card_path, vol, mplan, log=None):
     the number of files placed."""
     log = log or (lambda *a, **k: None)
     files = mplan.files()
-    out = _luks_run(card_path, vol, lambda to_exec: install_body(files, to_exec), log, "put on the card")
+    out = _luks_run(card_path, vol, lambda to_exec: install_body(files, to_exec), log,
+                    "put on the card", plan=install_plan(files))
     n = out.count("PAD_MODE_FILE ")
     log("Modes: put %s on the card's games partition (/games/%s: %d file(s)); the game starts "
         "through %s." % (", ".join(mplan.names), MODE_DIR, n, HOOK_LINK), "info")
@@ -1034,6 +1292,6 @@ def install(card_path, vol, mplan, log=None):
 def remove(card_path, vol, log=None):
     """Take a card's modes off (it was built with modes; this build carries none)."""
     log = log or (lambda *a, **k: None)
-    _luks_run(card_path, vol, remove_body, log, "taken off the card")
+    _luks_run(card_path, vol, remove_body, log, "taken off the card", plan=remove_plan)
     log("Modes: took the earlier build's modes off the card; /games/game is the game's own "
         "again.", "info")

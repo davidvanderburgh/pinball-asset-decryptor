@@ -1,0 +1,28 @@
+-- the machine after power-up 1-stock-1.13
+probe: {'lets_in': False, 'game': '', 'note': "doesn't let this computer in"}
+login: refused (SendError: 192.168.78.50 didn't let this computer in. Write the card onto the machine once with Remote access on, from this computer, and Send works after that.)
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157dp/machine/rootlo,upperdir=/var/tmp/pad2157dp/machine/fs/up,workdir=/var/tmp/pad2157dp/machine/fs/wk,uuid=on
+overlay /home overlay rw,relatime,lowerdir=/var/tmp/pad2157dp/machine/homelo,upperdir=/var/tmp/pad2157dp/machine/fs/hup,workdir=/var/tmp/pad2157dp/machine/fs/hwk,uuid=on
+version: 1.13
+ls: cannot access '/home/dp/.ssh': No such file or directory
+ls: cannot access '/home/dp/.ssh/authorized_keys': No such file or directory
+ls: cannot access '/home/dp/.pad': No such file or directory
+ls: cannot access '/home/dp/.pad/gate': No such file or directory
+PAD's key lines: 0
+
+0
+your 131072x1 screen size is bogus. expect trouble
+    420 root     python3 -u -c  import os, sys, time, json, threading hz = os.sysconf('SC_CLK_TCK'); ncpu = os.cpu_count
+    587 root     sshd: /usr/bin/sshd -E /standin/sshd.log [listener] 0 of 10-100 startups
+    592 dp       /bin/bash /standin/session.sh
+    603 dp       ./start fullscreen os_version 2021-10-14-21
+10:53:36 systemd: sshd.service
+15:53:36 game started: /home/dp/game/1.13/start, pid 603
+Connection closed by authenticating user dp 192.168.78.1 port 50832 [preauth]
+Connection closed by authenticating user root 192.168.78.1 port 50844 [preauth]
+Connection closed by authenticating user dp 192.168.78.1 port 50850 [preauth]
+== the game's update installs TBL-v1.16.zip
+update: version 1.16, 176 files
+delta: 877 of the running version's assets copied in
+installed; version picked: 1.16
+first run: settings kept from /home/dp/game/1.13

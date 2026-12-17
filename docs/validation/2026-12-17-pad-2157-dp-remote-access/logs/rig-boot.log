@@ -1,0 +1,34 @@
+cached TBL_jus/var/tmp/padlaid 1.16 over 1.13
+your 131072x1 screen size is bogus. expect trouble
+BL-v1.16-on
+build=/var/tmp/pad_dp/cache/TBL_justin_113_v10+TBL-v1.16-on
+== Game ==
+Ready: TBL_justin_113_v10+TBL-v1.16-on 1.16, slot 6, display :126 (1366x512)
+== Ready ==
+wsl=1
+running=1
+title=The Big Lebowski Pinball
+version=1.16
+build=TBL_justin_113_v10+TBL-v1.16-on
+pid=1236127
+rss_kb=1422996
+uptime_s=20
+display=:126
+visible=0
+window=1366x512
+switches=80
+kind=tbl
+switches_json=/var/tmp/pad_dp/rig6/switches.json
+slot=6
+watch exit 0
+rig=/var/tmp/pad_dp/rig6 G=
+wsl=1
+running=1
+title=The Big Lebowski Pinball
+version=1.16
+build=TBL_justin_113_v10+TBL-v1.16-on
+1236105 runuser -u pad -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/var/tmp/pad_dp/rig6 USER=pad LANG=C.UTF-8 DISPLAY=:126 SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null SDL_DISKAUDIODELAY=0 DPEMU_LABEL=PAD DPEMU_FIFO=/var/tmp/pad_dp/rig6/input DPEMU_LOG=/var/tmp/pad_dp/rig6/rig.log LD_PRELOAD=/var/tmp/pad_dp/dpinput.so ./start fakepinproc dev
+1236108 /bin/sh ./start fakepinproc dev
+1236127 ./start.game fakepinproc dev
+1236128 ./start.game fakepinproc dev
+1236145 ./start.game fakepinproc dev

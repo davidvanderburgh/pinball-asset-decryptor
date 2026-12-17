@@ -132,7 +132,7 @@ for _ in $(seq 1 600); do
     grep -q 'start returned' "$DP_RIG/game.out" 2>/dev/null && break   # the bootloader's exit line
     sleep 0.1
 done
-for p in $(pgrep -f '^\./start fakepinproc'); do
+for p in $(pgrep -f '^\./start(\.game)? fakepinproc'); do
     [ "$(readlink "/proc/$p/cwd")" = "$G/$VER" ] && echo "$p" && break
 done > "$DP_RIG/game.pid"
 if dp_game_alive && grep -q '^video:' "$DP_RIG/rig.log"; then

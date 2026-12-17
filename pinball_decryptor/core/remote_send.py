@@ -1316,7 +1316,9 @@ GAME_LINK = ('readlink /games/game 2>/dev/null || { [ -f /jjpe/gen1/setenv.sh ] 
              # PAD-2157: a Spooky machine: the title PAD's update named (scooby_doo)
              '{ { [ -d /game/code/uptest ] || [ -d /usr/local/lib/pad ]; } && G=$(' + _GAME_SH['spooky'] + ') && [ -n "$G" ] && echo "/spooky/$G/game"; } || '
              # PAD-2157: an American Pinball machine: the title PAD's update named (legends_of_valhalla)
-             '{ [ -f /usr/local/lib/pad/src ] && G=$(' + _GAME_SH['ap'] + ') && [ -n "$G" ] && echo "/ap/$G/game"; }')
+             '{ [ -f /usr/local/lib/pad/src ] && G=$(' + _GAME_SH['ap'] + ') && [ -n "$G" ] && echo "/ap/$G/game"; } || '
+             # PAD-2157: a Dutch Pinball machine (The Big Lebowski)
+             '{ [ -f /home/dp/game/run.sh ] && echo "/dp/tbl/game"; }')
 DESCRIBE_SCRIPT = GAME_LINK + '; cat /etc/hostname 2>/dev/null; df -k /games 2>/dev/null | tail -n 1'
 
 #: the delta's view of a machine file: its size, then the sha1 of each block (busybox dd + sha1sum, both cards)
@@ -1598,6 +1600,29 @@ class _RawLane:
         self.sock = self.chan = None
 
 
+class _NotLetIn(Exception):
+    """The machine refused this computer's key for one user."""
+
+
+class _UserSftp:
+    """PAD-2157: file transfer for a login that isn't root: root's folders (``/var/lib/pad``, ``/run/pad...``)
+    are the user's own (core/maker_machines.py USER_PATHS)."""
+
+    def __init__(self, sftp, user):
+        self._sftp, self._user = sftp, user
+
+    def __getattr__(self, name):
+        attr = getattr(self._sftp, name)
+        if not callable(attr):
+            return attr
+        from . import maker_machines
+
+        def call(*args, **kw):
+            args = [maker_machines.user_path(a, self._user) if isinstance(a, str) else a for a in args]
+            return attr(*args, **kw)
+        return call
+
+
 class SshMachine(Machine):
     """A machine over remote access, logged in as root with this computer's key."""
 
@@ -1615,6 +1640,23 @@ class SshMachine(Machine):
             self._boot = out.strip()
 
     def _dial(self):
+        from . import maker_machines
+        # PAD-2157: root first, as every machine but The Big Lebowski lets in; then its console user (a fresh
+        # connection: a server won't take another user on the same one).  A reconnect tries the one that worked.
+        users = list(maker_machines.LOGINS)
+        if getattr(self, "user", None) in users:
+            users.remove(self.user)
+            users.insert(0, self.user)
+        for n, user in enumerate(users):
+            try:
+                return self._dial_as(user)
+            except _NotLetIn:
+                if n == len(users) - 1:
+                    raise SendError("%s didn't let this computer in. Write the card onto the machine once with "
+                                    "Remote access on, from this computer, and Send works after that."
+                                    % self.host) from None
+
+    def _dial_as(self, user):
         import socket
         import paramiko
         from . import pad_ssh_key
@@ -1638,15 +1680,15 @@ class SshMachine(Machine):
                                 "won't log in to it. If the machine's card was rewritten from scratch, use "
                                 "Forget this machine on the Network tab and try again." % host)
             try:
-                t.auth_publickey("root", pad_ssh_key.load_private())
+                t.auth_publickey(user, pad_ssh_key.load_private())
             except paramiko.AuthenticationException:
-                raise SendError("%s didn't let this computer in. Write the card onto the machine once with "
-                                "Remote access on, from this computer, and Send works after that." % host) from None
+                raise _NotLetIn() from None
             if known is None:
                 pad_ssh_key.remember_host(host, self.port, *mine)
             t.set_keepalive(KEEPALIVE)
-            self.t = t
-            self.sftp = paramiko.SFTPClient.from_transport(t)
+            self.t, self.user = t, user
+            sftp = paramiko.SFTPClient.from_transport(t)
+            self.sftp = sftp if user == "root" else _UserSftp(sftp, user)
         except BaseException:
             t.close()
             raise
@@ -1995,6 +2037,10 @@ class SshMachine(Machine):
     def sh(self, script, stdin=b"", timeout=600, check=True):
         # the server gives a session a short PATH (/usr/bin:/bin): the card's own tools are in sbin too
         full = "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\nexport PATH\n" + script
+        if getattr(self, "user", "root") != "root":
+            # PAD-2157: a login that isn't root keeps PAD's state in its own folders (maker_machines.USER_PATHS)
+            from . import maker_machines
+            full = maker_machines.user_path(full, self.user)
         if len(full) > SCRIPT_INLINE_MAX:
             # dropbear drops the connection on a command line past ~9000 bytes (MAX_CMD_LEN): a long one (a
             # hundred files' names) goes as a script file in the machine's /run tmpfs
@@ -2500,7 +2546,12 @@ class SshMachine(Machine):
 
     # ---- PAD-1427: the machine's screen while a Send changes it
     def _fns(self, script):
-        return script.replace("@W@", SCREEN_DIR)
+        script = script.replace("@W@", SCREEN_DIR)
+        if getattr(self, "user", "root") != "root":
+            # PAD-2157: the screen scripts go up as files, where sh()'s swap of root's folders doesn't reach
+            from . import maker_machines
+            script = maker_machines.user_path(script, self.user)
+        return script
 
     def game_held(self):
         return bool(getattr(self, "_paused", False))

@@ -1,0 +1,40 @@
+VERDICT found on the network           PASS  {'address': '192.168.78.50', 'banner': 'SSH-2.0-OpenSSH_8.6', 'lets_in': True, 'game': 'tbl', 'note': ''} in 5.3 s
+status: [('Game on the card', 'tbl 1.16'), ('System', 'Arch Linux 6.6.87.2-microsoft-standard-WSL2'), ('Switched on for', '1 day 1 h'), ('Room on /home', '26.1 GB free of 31.2 GB'), ('From PAD on this card', ['Remote access'])]
+VERDICT status                         PASS  user dp; [('Game on the card', 'tbl 1.16'), ('System', 'Arch Linux 6.6.87.2-microsoft-standard-WSL2'), ('Switched on for', '1 day 1 h'), ('Room on /home', '26.1 GB free of 31.2 GB'), ('From PAD on this card', ['Remote access'])]
+record: 6 entries
+setup: the machine file now 096f726a1a7fe61358e1fe180cea8d11e54b8866 the update has fe0fb447245a8d2b7341bb3140157d8800118715 dp 664
+  send log: Sending TBL-v1.15.zip to the machine at 192.168.78.50...
+  send log: Holding the machine's game for the Send (a game being played ends).
+  send log: Sent 1 changed file (485 bytes) to the machine; the game restarted on them.
+send result (6 s): {'ok': True, 's': 'Sent 1 changed file (485 bytes) to the machine; the game restarted on them.'}
+VERDICT send as a delta                PASS  Sent 1 changed file (485 bytes) to the machine; the game restarted on them.
+VERDICT game restarted on it           PASS  15:56:47 game started: /home/dp/game/1.16/start.game, pid 1464
+VERDICT no hold left                   PASS  total 4
+drwxrwxrwt 3 root root   60 Dec 17 15:56 .
+drwxr-xr-x 1 root root 4096 Dec 17 15:53 ..
+drwxr-xr-x 3 dp   dp    200 Dec 17 15:56 pad-send-screen
+VERDICT original kept                  PASS  {"build": "TBL-v1.15.zip", "game": "tbl", "paths": {"/home/dp/game/1.16/config/keyboard.yaml": "saved"}, "sent": "2026-12-17 10:56:45"}; /home/dp/.pad/lib/send
+VERDICT owner kept                     PASS  dp 664 -> dp 664
+VERDICT second send no-op              PASS  The machine already has this build: nothing to send.
+VERDICT logs pulled                    PASS  6 files, 1490222 bytes: ['README.txt', 'report.txt', 'home/dp/game/run.log', 'home/dp/.local/share/xorg/Xorg.0.log', 'home/dp/.local/share/xorg/Xorg.0.log.old', 'journal.txt', 'pad-machine-settings.json', 'database.tar']
+report head: == when
+Thu Dec 17 15:56:57 UTC 2026
+ 15:56:57 up 1 day,  1:09,  0 users,  load average: 1.56, 1.65, 1.76
+== versions
+game tbl 1.16
+6.6.87.2-microsoft-standard-WSL2
+nxpin
+== disk
+Filesystem     1K-blocks    Used Available Use% Mounted on
+overlay         32716560 3691332  27331124  12% /
+overlay     
+VERDICT replay reads them              PASS  These logs have no games in them. Dutch Pinball games don't record the games played where PAD can read them, so there is no game to replay.
+VERDICT settings backed up             PASS  {'game': 'tbl', 'files': 19, 'bytes': 953196} ['database/database.db', 'database/database_default.db', 'database/updates/update_0.43.sql', 'database/updates/update_0.44.sql', 'database/updates/update_0.45.sql', 'database/updates/update_0.46.sql', 'database/updates/update_0.49.sql', 'database/updates/update_0.53.sql']
+  restore log: Holding the machine's game while its settings are put back...
+VERDICT settings restored              PASS  {'game': 'tbl', 'files': 19}; owners 'dp dp' -> 'dp dp'; old kept: database/ database/database.db database/database_default.db database/new-after-backup.txt database/updates/ database/updates/update_0.43.sql database/updates/update_0.44.sql database/updates/update_0.45.sql database/updates/update_0.46.sql database/updates/update_0.49.sql database/updates/update_0.5
+VERDICT game back, no new login        PASS  15:57:03 game started: /home/dp/game/1.16/start.game, pid 1858
+VERDICT restart the game               PASS  PAD_SEND_RESTARTED 1925; 15:57:15 game started: /home/dp/game/1.16/start.game, pid 1925
+announce: none
+machine log tail: 10:53:36 systemd: sshd.service
+10:56:31 systemd: sshd.service
+ALL PASS 14/14

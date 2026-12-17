@@ -1,0 +1,62 @@
+== the game's update installs TBL-v1.16.zip
+update: version 1.16, 174 files
+the operator deletes version 1.16 in the version menu first
+delta: 0 of the running version's assets copied in
+installed; version picked: 1.16
+first run: settings kept from /home/dp/game/1.13
+-- the machine after power-up 4-off
+probe: {'lets_in': False, 'game': '', 'note': "doesn't let this computer in"}
+login: refused (SendError: 192.168.78.50 didn't let this computer in. Write the card onto the machine once with Remote access on, from this computer, and Send works after that.)
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157dp/machine/rootlo,upperdir=/var/tmp/pad2157dp/machine/fs/up,workdir=/var/tmp/pad2157dp/machine/fs/wk,uuid=on
+overlay /home overlay rw,relatime,lowerdir=/var/tmp/pad2157dp/machine/homelo,upperdir=/var/tmp/pad2157dp/machine/fs/hup,workdir=/var/tmp/pad2157dp/machine/fs/hwk,uuid=on
+version: 1.16
+ls: cannot access '/home/dp/.pad/gate': No such file or directory
+drwxr-xr-x 3 dp dp 4096 /home/dp/.pad
+drwx------ 2 dp dp 4096 /home/dp/.ssh
+-rw------- 1 dp dp    0 /home/dp/.ssh/authorized_keys
+PAD's key lines: 0
+0
+gate selfpath.so 
+1
+your 131072x1 screen size is bogus. expect trouble
+   2427 root     sshd: /usr/bin/sshd -E /standin/sshd.log [listener] 0 of 10-100 startups
+   2432 dp       /bin/bash /standin/session.sh
+   2442 dp       /bin/sh ./start fullscreen os_version 2021-10-14-21
+   2456 dp       ./start.game fullscreen os_version 2021-10-14-21
+10:53:36 systemd: sshd.service
+10:56:31 systemd: sshd.service
+10:57:25 systemd: sshd.service
+10:57:36 systemd: sshd.service
+15:57:25 game started: /home/dp/game/1.16/start.game, pid 2133
+15:57:36 game started: /home/dp/game/1.16/start.game, pid 2456
+Connection closed by authenticating user dp 192.168.78.1 port 54172 [preauth]
+Connection closed by authenticating user root 192.168.78.1 port 54188 [preauth]
+Connection closed by authenticating user dp 192.168.78.1 port 54204 [preauth]
+-- the machine after power-up 5-off-again
+probe: {'lets_in': False, 'game': '', 'note': "doesn't let this computer in"}
+login: refused (SendError: 192.168.78.50 didn't let this computer in. Write the card onto the machine once with Remote access on, from this computer, and Send works after that.)
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157dp/machine/rootlo,upperdir=/var/tmp/pad2157dp/machine/fs/up,workdir=/var/tmp/pad2157dp/machine/fs/wk,uuid=on
+overlay /home overlay rw,relatime,lowerdir=/var/tmp/pad2157dp/machine/homelo,upperdir=/var/tmp/pad2157dp/machine/fs/hup,workdir=/var/tmp/pad2157dp/machine/fs/hwk,uuid=on
+version: 1.16
+ls: cannot access '/home/dp/.pad/gate': No such file or directory
+drwxr-xr-x 3 dp dp 4096 /home/dp/.pad
+drwx------ 2 dp dp 4096 /home/dp/.ssh
+-rw------- 1 dp dp    0 /home/dp/.ssh/authorized_keys
+PAD's key lines: 0
+0
+gate selfpath.so 
+1
+your 131072x1 screen size is bogus. expect trouble
+   2587 root     sshd: /usr/bin/sshd -E /standin/sshd.log [listener] 0 of 10-100 startups
+   2592 dp       /bin/bash /standin/session.sh
+   2602 dp       /bin/sh ./start fullscreen os_version 2021-10-14-21
+   2616 dp       ./start.game fullscreen os_version 2021-10-14-21
+10:56:31 systemd: sshd.service
+10:57:25 systemd: sshd.service
+10:57:36 systemd: sshd.service
+10:57:44 systemd: sshd.service
+15:57:36 game started: /home/dp/game/1.16/start.game, pid 2456
+15:57:44 game started: /home/dp/game/1.16/start.game, pid 2616
+Connection closed by authenticating user dp 192.168.78.1 port 50658 [preauth]
+Connection closed by authenticating user dp 192.168.78.1 port 50684 [preauth]
+Connection closed by authenticating user root 192.168.78.1 port 50674 [preauth]

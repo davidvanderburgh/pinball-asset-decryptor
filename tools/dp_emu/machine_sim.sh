@@ -39,7 +39,7 @@ LOG=$OUT/machine_sim.log
 say() { echo "$*" | tee -a "$LOG"; }
 verdict() { say "VERDICT: $*"; cleanup; [ "${1%% *}" = PASS ]; exit $?; }
 cleanup() {
-    pkill -f "^\./start fakepinproc" 2>/dev/null
+    pkill -f "^\./start(\.game)? fakepinproc" 2>/dev/null
     pkill -f "dpprocsw L=" 2>/dev/null
     pkill -f "dpselect --input pipe" 2>/dev/null
     [ -n "${XPID:-}" ] && kill "$XPID" 2>/dev/null
@@ -169,7 +169,7 @@ power_up() {        # power_up <tag>
 shot() { ffmpeg -loglevel error -y -f x11grab -video_size 1366x768 -i "$DISP+0,0" -frames:v 1 "$OUT/$1.png"; }
 game_cwd() {        # the folder the running game was started in
     local p
-    for p in $(pgrep -f '^\./start fakepinproc'); do readlink "/proc/$p/cwd"; done | sort -u | head -1
+    for p in $(pgrep -f '^\./start(\.game)? fakepinproc'); do readlink "/proc/$p/cwd"; done | sort -u | head -1
 }
 wait_menu() {
     local i
@@ -233,7 +233,7 @@ if [ -d "$G/$V/pad/vm" ]; then
 fi
 
 # ---- 5. the next power-up: nothing pressed ------------------------------------------
-pkill -f "^\./start fakepinproc"; sleep 2
+pkill -f "^\./start(\.game)? fakepinproc"; sleep 2
 pkill -f "bash $G/run.sh" 2>/dev/null
 power_up 2
 wait_menu || verdict "FAIL the menu did not come back at the second power-up"

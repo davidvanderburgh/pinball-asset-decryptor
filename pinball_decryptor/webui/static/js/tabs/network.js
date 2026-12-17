@@ -293,7 +293,7 @@ function Others({ n, locked }) {
 // secrets or keys"): the machine's card in this computer's reader gets remote access in place
 // PAD-1587: a JJP machine gets remote access with an install (the Write tab's build, on a USB stick once)
 // PAD-2157: a Pinball Brothers, Barrels of Fun, Spooky or American Pinball machine gets it the same way, with the game update the Write tab builds
-const byInstall = (n) => ["jjp", "pb", "bof", "spooky", "ap"].includes(n.maker);
+const byInstall = (n) => ["jjp", "pb", "bof", "spooky", "ap", "dp"].includes(n.maker);
 
 function RemoteAccessJjp({ n }) {
   return html`<${Card} cls="net-opt" title="Remote access">

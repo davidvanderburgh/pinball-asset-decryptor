@@ -31,6 +31,12 @@ Where each maker stands (the reasons for the ones that cannot take remote access
   PAD's start line in the game's launcher runs its installer as root at each game start; it notes the game's
   folder on the machine, which a Send reads (each title has its own).  Then the machine works as Spooky's P-ROC
   titles do: a start-up service starts the server and holds the game by stopping the console login.
+- ``dp``: Dutch Pinball's The Big Lebowski, through the machine's own game update (core/ssh_dp.py,
+  docs/validation/2026-12-17-pad-2157-dp-remote-access.md).  Nothing an update brings runs as root, so PAD logs in
+  as the console user dp with the machine's own server, and keeps its system folders in dp's (:data:`USER_PATHS`).
+  The version's program is a wrapper that puts PAD's keys in, runs the game and holds it for a Send.  Under the
+  multi-boot menu (tools/dp_emu/mkdpmulti.py) the running version is the menu, so the gate keeps PAD out there.
+  Alice's Adventures in Wonderland can't take it (:data:`CANNOT`).
 """
 
 #: The shell test that is true on a machine of the maker (run over the connection, any shell: busybox ash too)
@@ -48,6 +54,8 @@ DETECT = {
     # American Pinball: the machine's updater (pkgprocess) and the login's game loop (gamelauncher), or the game
     # folder PAD's update noted (core/ssh_ap.py)
     'ap': ('[ -f /usr/bin/pkgprocess ] && { [ -f /usr/local/lib/pad/src ] || [ -f /usr/bin/gamelauncher ]; }'),
+    # Dutch Pinball (The Big Lebowski): Arch Linux, the game in ~dp/game/<version>, run by the login's run.sh
+    'dp': '[ -f /home/dp/game/run.sh ] && [ -f /home/dp/game/version ]',
 }
 
 #: Pinball Brothers: sets ``G`` to the game's folder (``/game/alien``), S02pinprog's own default, then
@@ -67,11 +75,13 @@ GAME_SH = {
     'spooky': 'cat /game/code/uptest/padssh/game /usr/local/lib/pad/game 2>/dev/null | head -n 1',
     # the title PAD's update named (core/ssh_ap.py GAME_SH): ``legends_of_valhalla``
     'ap': 'cat /usr/local/lib/pad/game 2>/dev/null | head -n 1',
+    # The Big Lebowski is Dutch Pinball's only title with a game update
+    'dp': 'echo tbl',
 }
 
 #: in words, for messages
 NAMES = {'stern': 'Stern', 'jjp': 'Jersey Jack Pinball', 'pb': 'Pinball Brothers', 'bof': 'Barrels of Fun',
-         'spooky': 'Spooky Pinball', 'ap': 'American Pinball'}
+         'spooky': 'Spooky Pinball', 'ap': 'American Pinball', 'dp': 'Dutch Pinball'}
 
 #: How the machine's game runs, by the KERNEL's names of the processes (``/proc/<pid>/stat``): the loop that starts
 #: the game again when it ends (frozen while a Send holds the game), and the game's own programs (ended, then
@@ -80,12 +90,13 @@ NAMES = {'stern': 'Stern', 'jjp': 'Jersey Jack Pinball', 'pb': 'Pinball Brothers
 #: init scripts run themselves as the loop).
 #: A Barrels of Fun machine has no such loop process (the console login's profile is the loop): :data:`HOLD`.
 LOOPS = {'stern': 'game_monitor', 'jjp': 'rungame.sh', 'pb': 'S02pinprog S11vidprog', 'bof': '',
-         'spooky': '', 'ap': ''}
+         'spooky': '', 'ap': '', 'dp': ''}
 GAMES = {'stern': 'game', 'jjp': 'game', 'pb': 'pinprog vidprog', 'bof': 'GDCraze.x86_64 game.x86_64',
-         'spooky': 'main.x86_64', 'ap': 'python python2 python2.7 python3 python3.14'}
+         'spooky': 'main.x86_64', 'ap': 'python python2 python2.7 python3 python3.14',
+         'dp': 'start.game'}
 #: The file whose being there holds the game (its loop waits instead of starting it), for a maker whose loop a Send
 #: can't freeze (core/ssh_bof.py puts the wait in the profile)
-HOLD = {'bof': '/run/pad-hold', 'spooky': '/run/pad-hold', 'ap': '/run/pad-hold'}
+HOLD = {'bof': '/run/pad-hold', 'spooky': '/run/pad-hold', 'ap': '/run/pad-hold', 'dp': '/run/pad-hold'}
 #: The makers whose system disk is mounted read-only: a Send makes it writable while it changes files
 READ_ONLY = {'bof': '/', 'spooky': '/', 'ap': '/'}
 
@@ -97,6 +108,21 @@ VARIANTS = (
     ('spooky', '{ [ -f /game/code/ACGame.py ] || [ -f /game/code/ACGame.pyc ] || [ -f /game/RickAndMorty/RMGame.pyc ]; }',
      '', 'python python2 python2.7 main.x86_64', '/run/pad-hold'),
 )
+
+#: PAD-2157: the users a connection logs in as, in turn.  Every maker's machine lets root in, but for The Big
+#: Lebowski: its game runs as the console user ``dp``, and nothing an update brings runs as root, so PAD's key goes
+#: in dp's own keys (core/ssh_dp.py).
+LOGINS = ('root', 'dp')
+#: Where a login that isn't root keeps what root keeps in system folders (it can't write them): in the order to
+#: change them in (``/var/run/pad`` holds ``/run/pad``).  ``/run/pad-hold`` is ``/tmp/pad-hold`` for dp.
+USER_PATHS = {'dp': (('/var/lib/pad', '/home/dp/.pad/lib'), ('/var/run/pad', '/tmp/pad'), ('/run/pad', '/tmp/pad'))}
+
+
+def user_path(text, user):
+    """*text* (a path, or a whole script) with root's folders swapped for *user*'s own (:data:`USER_PATHS`)."""
+    for old, new in USER_PATHS.get(user, ()):
+        text = text.replace(old, new)
+    return text
 
 
 def kind_script():
@@ -142,4 +168,8 @@ CANNOT = {
     # Total Nuclear Annihilation's updates are locked with a key PAD doesn't have, so PAD can't build one.
     'spooky-tna': ("Remote access can't go on %(game)s. Its updates are locked with a key PAD doesn't have, so "
                    "PAD can't build an update for it."),
+    # Alice's Adventures in Wonderland comes only as a whole-disk installer (a Clonezilla image), with no game
+    # update that could carry PAD's files onto a machine already set up.
+    'dp-aaiw': ("Remote access can't go on Alice's Adventures in Wonderland. It has no game update, only an "
+                "installer that wipes the machine's disk, so there is nothing PAD could add it to."),
 }

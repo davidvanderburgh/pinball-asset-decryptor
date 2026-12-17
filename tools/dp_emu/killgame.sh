@@ -18,7 +18,7 @@ stop_pid() {        # <pid>: TERM, wait up to 3 s, then KILL
 # so stop_pid's KILL is what ends it).
 slot_pids() {
     local p
-    for p in $(pgrep -f '^\./start fakepinproc'); do
+    for p in $(pgrep -f '^\./start(\.game)? fakepinproc'); do
         case "$(readlink "/proc/$p/cwd" 2>/dev/null)" in
             "$DP_RIG"/game/*) echo "$p" ;;
         esac

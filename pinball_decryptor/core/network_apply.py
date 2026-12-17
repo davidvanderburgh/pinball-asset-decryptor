@@ -390,6 +390,9 @@ def announce_to_machine(machine, log=None):
     ``'on'`` (it announces now), ``'already'`` (its card had the script; the announce is running) or ``'none'``
     (its system has neither avahi nor python3 to answer with: the card is as it was)."""
     say = log or (lambda *_a: None)
+    if getattr(machine, 'user', 'root') == 'dp':
+        # PAD-2157: a Dutch Pinball machine is reached as its game's user, with no start script of PAD's
+        return 'none'
     found = None
     for path, kind in ANNOUNCE_SCRIPTS:
         have = _read(machine, path)

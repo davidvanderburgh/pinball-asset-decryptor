@@ -252,19 +252,21 @@ def build_modes_version(iso, puts):
     return ''
 
 
-def _ap_paths(rec, machine):
-    """PAD-2157: *rec* with its American Pinball game folder paths (core/ssh_ap.py GAME) made the machine's own:
-    each title has its own folder, which PAD's files on the machine name."""
-    from . import ssh_ap
-    _rc, out = machine.sh(ssh_ap.GAME_DIR_SH, check=False, timeout=30)
+def _ap_paths(rec, machine, maker='ap'):
+    """PAD-2157: *rec* with its game folder paths (``@GAME@``) made the machine's own.  An American Pinball title
+    has its own folder (core/ssh_ap.py); a Dutch Pinball game is in a folder named after its version
+    (core/ssh_dp.py).  PAD's files on the machine name it."""
+    from . import ssh_ap, ssh_dp
+    mod, top_dir = (ssh_dp, '/home/dp/game/') if maker == 'dp' else (ssh_ap, '/game/')
+    _rc, out = machine.sh(mod.GAME_DIR_SH, check=False, timeout=30)
     lines = out.strip().splitlines()
     top = lines[-1].strip() if lines else ''
-    if not top.startswith('/game/') or '@' in top:
+    if not top.startswith(top_dir) or len(top) <= len(top_dir) or '@' in top:
         raise SendError("The machine doesn't say which folder its game is in, so nothing was sent. Install an "
                         "update with Remote access on from a USB stick once, then send.")
 
     def fix(path):
-        return top + path[len(ssh_ap.GAME):] if path.startswith(ssh_ap.GAME + '/') else path
+        return top + path[len(mod.GAME):] if path.startswith(mod.GAME + '/') else path
     return dict(rec, files=[dict(f, path=fix(f['path'])) for f in rec.get('files') or ()],
                 identity={fix(p): v for p, v in (rec.get('identity') or {}).items()})
 
@@ -296,8 +298,8 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
     if rec.get('game') and game != rec['game']:
         raise NotThisCard('The machine runs %s, and this build is of %s. Pick the right machine.'
                           % (game or 'another game', rec['game']))
-    if maker == 'ap':
-        rec = _ap_paths(rec, machine)
+    if maker in ('ap', 'dp'):
+        rec = _ap_paths(rec, machine, maker)
     ledger = read_ledger(machine)
     _check_identity(rec, machine, ledger)
     puts, backs = _plan(rec, machine, ledger)
@@ -313,6 +315,9 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
     if maker in ('spooky', 'ap'):
         # PAD-2157: a Spooky or American Pinball game is on its own disk (/game); the originals stay on the root
         free = min(free, machine.free('/game'))
+    elif maker == 'dp':
+        # PAD-2157: a Dutch Pinball game is in /home, its own partition
+        free = min(free, machine.free('/home/dp'))
     if free < need:
         raise SendError('The machine has %s free on its system disk and this Send needs about %s (each changed '
                         "file goes beside the one it replaces, and PAD keeps the original). Install the build "
@@ -361,10 +366,17 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
                 # PAD-2157: owned as the folder it goes in is (a Barrels of Fun game is its pinball user's)
                 _rc, out = machine.sh("stat -c '%%u %%g' %s" % _q(posixpath.dirname(path)))
                 uid, gid = (int(v) for v in out.split()[:2])
+            mode = f['mode']
+            if f.get('mode_from') == 'file':
+                # PAD-2157: a game file the update replaces keeps the mode it has on the machine (a Dutch Pinball
+                # update carries none: the machine's updater gives its files their own)
+                _rc, out = machine.sh("stat -c '%%a' %s 2>/dev/null; true" % _q(path))
+                if out.strip().isdigit():
+                    mode = int(out.strip(), 8) & 0o7777
             size = f['size']
             base = done
             with open(os.path.join(set_dir(iso), f['file']), 'rb') as fh:
-                machine.upload(tmp, fh, size, f['mode'], uid, gid,
+                machine.upload(tmp, fh, size, mode, uid, gid,
                                callback=lambda n, _t, b=base: progress(b + n, total, 'Uploading %s'
                                                                        % posixpath.basename(path)))
             done += size

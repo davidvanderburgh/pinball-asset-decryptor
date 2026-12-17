@@ -5,6 +5,7 @@ installer ``.img`` (see :mod:`.aaiw`).  Neither is encrypted.
 """
 
 import os
+import time
 import zipfile
 
 from ...core.checksums import (generate_checksums, md5_file,
@@ -384,6 +385,13 @@ class TblWritePipeline(BasePipeline):
         else:
             self._log("  No modified files — output will rebuild the original.",
                       "info")
+        # PAD-2157: the project's remote access setting rides the update (plugins/dp/remote_access.py)
+        from . import remote_access as dp_remote
+        try:
+            remote = dp_remote.config_for(self.assets_dir)
+            pad_files = dp_remote.extras(self.original_zip, self.assets_dir, remote, self._log)
+        except dp_remote.RemoteAccessError as e:
+            raise PipelineError("Scan", str(e)) from None
         self._check_cancel()
 
         self._set_phase(2)
@@ -406,10 +414,14 @@ class TblWritePipeline(BasePipeline):
         self._log(f"Building {os.path.basename(self.output_zip)}...", "info")
         try:
             os.makedirs(os.path.dirname(self.output_zip) or ".", exist_ok=True)
-            self._rebuild(changed, base_version, target_version, compatible)
+            self._rebuild(changed, base_version, target_version, compatible, pad_files)
         except (zipfile.BadZipFile, OSError) as e:
             raise PipelineError("Repack", f"Repack failed: {e}")
         self._check_cancel()
+        if remote is not None:
+            program = next(data for rel, data, _mode in pad_files if rel == "start.game")
+            dp_remote.write_send_record(self.output_zip, self.assets_dir, changed, remote, program,
+                                        self.original_zip, self._log)
 
         self._set_phase(3)
         size = os.path.getsize(self.output_zip)
@@ -425,7 +437,7 @@ class TblWritePipeline(BasePipeline):
             f"{name_tip}Copy it (do not unzip) to the root of a USB stick and "
             f"install from Service -> Software -> USB Update.")
 
-    def _rebuild(self, changed, base_version, target_version, compatible):
+    def _rebuild(self, changed, base_version, target_version, compatible, pad_files=None):
         # Remap the base version prefix to the (newer) target version so the
         # machine treats the build as a fresh update, and write a fresh delta
         # marker listing the versions it can install onto.
@@ -437,6 +449,10 @@ class TblWritePipeline(BasePipeline):
             return norm
 
         delta_marker = f"{base_version}/delta" if base_version else None
+        # PAD-2157: remote access's files in the version folder, in place of the update's own (its start)
+        pad_files = pad_files or []
+        replaced = {rel for rel, _data, _mode in pad_files}
+        top = target_version or base_version
         with zipfile.ZipFile(self.original_zip) as src:
             members = src.infolist()
             total = len(members)
@@ -448,6 +464,8 @@ class TblWritePipeline(BasePipeline):
                     rel = m.filename.replace("\\", "/")
                     # Drop the original delta marker — we write a fresh one.
                     if rel == delta_marker:
+                        continue
+                    if pad_files and "/" in rel and rel.split("/", 1)[1] in replaced:
                         continue
                     out_name = remap(rel)
                     # Preserve the original member's mode/mtime under the
@@ -471,6 +489,13 @@ class TblWritePipeline(BasePipeline):
                 # versions this build can be applied on top of.
                 if target_version and compatible:
                     dst.writestr(f"{target_version}/delta", ",".join(compatible))
+
+                for rel, data, mode in pad_files:
+                    zi = zipfile.ZipInfo(f"{top}/{rel}", date_time=time.localtime()[:6])
+                    zi.create_system = 3
+                    zi.external_attr = (0o100000 | mode) << 16
+                    zi.compress_type = zipfile.ZIP_DEFLATED
+                    dst.writestr(zi, data)
 
                 extras = self._find_extra_files(orig_names)
                 if extras:

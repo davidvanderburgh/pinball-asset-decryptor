@@ -178,7 +178,7 @@ per scene.
 - **Games:** 2 (The Big Lebowski, Alice's Adventures in Wonderland)
 - **Reads:** The Big Lebowski: `.zip` (full + delta updates); Alice: `.img` (Clonezilla auto-installer)
 - **Tabs:** Extract, Replace Audio, Replace Video, Color Profile, Write, Mod
-  Pack, Compare, Emulate, Multi-boot, Visual Pinball
+  Pack, Compare, Emulate, Multi-boot, Network, Visual Pinball
 - **Inside the tabs:** Apply Delta, Direct SSD
 
 - **Unencrypted.** Both games ship plain files.
@@ -189,6 +189,10 @@ per scene.
   with an optional dot-matrix look, and re-encodes back into `.cdmd`.
 - **Alice:** the game disk is rebuilt from the Clonezilla image, with no
   WSL needed. An option converts its ProRes `.mov` videos to H.264 MP4.
+- **Network (The Big Lebowski):** with Remote access on, the update you
+  build lets this PC log in to the machine, Send it later updates and
+  look after its settings and logs. Alice can't take it: it has no update
+  to carry it.
 - **Emulate DP** plays either game from its disk image: see
   [Emulate](emulate.md#dutch-pinball).
 

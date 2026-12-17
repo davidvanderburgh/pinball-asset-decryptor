@@ -1075,6 +1075,45 @@ AP_OLD = '/var/lib/pad/local_config.pad-old.tar'
 AP_RESTORE = _refill(REFILL, 'cd /game', 'local_config', AP_OLD)
 AP_ROLL_BACK = _refill(REFILL_BACK, 'cd /game', 'local_config', AP_OLD)
 
+#: PAD-2157: a Dutch Pinball machine (The Big Lebowski: Arch Linux, the game run as the user dp, whom PAD logs in
+#: as): the game is in a folder named after its version (/home/dp/game/1.15), which keeps the settings, audits and
+#: high scores in database/; the game's output goes to /home/dp/game/run.log.  PAD's own state is in
+#: /home/dp/.pad/lib (core/maker_machines.py USER_PATHS: the scripts here say /var/lib/pad)
+DP_DIR = 'V=$(cat /home/dp/game/version 2>/dev/null); G=/home/dp/game/$V'
+DP_LOG_LIST = ('for f in /home/dp/game/run.log /home/dp/.local/share/xorg/Xorg.0.log '
+               '/home/dp/.local/share/xorg/Xorg.0.log.old; do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
+DP_REPORT = r"""
+echo "== when"; date; uptime
+echo "== versions"; echo "game tbl $(cat /home/dp/game/version 2>/dev/null)"; uname -r; cat /etc/hostname 2>/dev/null
+echo "== disk"; df -k / /home 2>/dev/null; grep -E " / | /home " /proc/mounts
+echo "== memory"; sed -n 1,5p /proc/meminfo
+echo "== processes"; ps -eo pid,time,rss,args 2>/dev/null | grep -v " \[" | cut -c1-140
+echo "== network"; ip addr 2>/dev/null; ip route 2>/dev/null | head -5
+echo "== usb"; lsusb 2>/dev/null
+echo "== pad"; """ + DP_DIR + r"""; ls -la "$G/start" "$G/start.game" "$G/padssh" /home/dp/.pad /var/lib/pad/send 2>/dev/null
+echo "== game"; ls -la /home/dp/game "$G" "$G/database" 2>/dev/null | head -80
+echo "== system log now"; journalctl -b --no-pager 2>/dev/null | tail -n 200
+"""
+DP_STATUS = r"""
+echo "game tbl $(cat /home/dp/game/version 2>/dev/null)"
+echo "system Arch Linux $(uname -r)"
+read u _ < /proc/uptime; echo "up ${u%%.*}"
+d=$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}'); [ -n "$d" ] && echo "net $d $(ip -4 addr show "$d" 2>/dev/null | awk '/inet / {print $2; exit}')"
+df -k /home 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " " $2}'
+""" + DP_DIR + r"""; [ -f "$G/padssh/on" ] && grep -q "PAD remote access" "$G/start" 2>/dev/null && echo "pad remote yes"
+[ -f /var/lib/pad/send/ledger.json ] && echo "pad send yes"
+"""
+DP_README = ('Logs from a Dutch Pinball machine, collected by Pinball Asset Decryptor over remote access.\n\n'
+             'report.txt          the machine at that moment: versions, disk space, processes, network\n'
+             'game/run.log        the game\'s own output, and the screen\'s logs\n'
+             'journal.txt         the system log since the machine was switched on\n'
+             'database.tar        the game\'s settings, audits and high scores\n\n'
+             'It names your network and the machine\'s addresses. It holds no password.\n'
+             'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
+DP_OLD = '/var/lib/pad/database.pad-old.tar'
+DP_RESTORE = _refill(REFILL, DP_DIR + '; cd "$G"', 'database', DP_OLD)
+DP_ROLL_BACK = _refill(REFILL_BACK, DP_DIR + '; cd "$G"', 'database', DP_OLD)
+
 #: PAD-2157: what machine care runs and reads on each maker's machine (core/maker_machines.py says which it is)
 PROFILES = {
     'stern': dict(key='stern', status=STATUS, logs=LOG_LIST, report=REPORT, readme=README, kernel=None,
@@ -1103,6 +1142,11 @@ PROFILES = {
                backup='cd /game && tar cf - local_config 2>/dev/null', dir='the game settings folder in /game',
                root='local_config', tar='local_config.tar', upload=JJP_UPLOAD, restore=AP_RESTORE,
                roll_back=AP_ROLL_BACK),
+    'dp': dict(key='dp', status=DP_STATUS, logs=DP_LOG_LIST, report=DP_REPORT, readme=DP_README,
+               kernel=('journal.txt', 'journalctl -b -o short-precise --no-pager'), padmodes=None, trace=None,
+               backup=DP_DIR + '; cd "$G" && tar cf - database 2>/dev/null', dir="the game's database folder",
+               root='database', tar='database.tar', upload=JJP_UPLOAD, restore=DP_RESTORE,
+               roll_back=DP_ROLL_BACK),
 }
 
 

@@ -10152,7 +10152,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                 # (PR #85: image.bin grown before, so a bank or a trim)
                                 bank_all=bool(_bank_only))
                             break
-                        except SoundRoomError as _room:
+                        except SoundRoomError as _room_err:
                             # PAD-1378: a file for a song of the game's own sound banks
                             # has no road but a bank: where none fits beside the game's
                             # own (Dungeons & Dragons 1.10: image.bin and its biggest
@@ -10165,7 +10165,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                 log("%s: %s is left out: no sound bank has room beside "
                                     "the game's own on this card (%s)" % (
                                         _SMo_who(_u["mode"]), _SMo_what(_u),
-                                        str(_room).split("\n")[0].rstrip(".")), "warning")
+                                        str(_room_err).split("\n")[0].rstrip(".")), "warning")
                             sound_mode_used = _sm_take_off(sound_mode_used, _sm_lost, grows,
                                                            audio_edits, _sm_grows, _sm_frags)
                     # PAD-1438: after the tries, not inside them: a plan that came out at once
@@ -10202,7 +10202,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         _forced = {i: g for i, g in grows.items()
                                    if i not in _user_grows
                                    and i not in _sm_grows}
-                        _room = None
+                        _bank_room = None
                         _prio = _grow_priority_idxs(assets_dir)
                         if space_chk is not None:
                             try:
@@ -10212,7 +10212,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                 _want = None
                             # an update goes whole only when the original's
                             # room keeps a song the update's trims
-                            _room = space_chk.bank_room(
+                            _bank_room = space_chk.bank_room(
                                 want=_want,
                                 kept_at=lambda limit: set(_grows_kept_at(
                                     _user_grows, _byidx, img_path, limit,
@@ -10221,7 +10221,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         # play from at once (bank_plan.image_room)
                         grows = dict(_grows_within_bank_limit(
                             _user_grows, _byidx, img_path, log,
-                            priority=_prio, room=_room, reserved=_forced,
+                            priority=_prio, room=_bank_room, reserved=_forced,
                             bank_why=_game_why,
                             mem_room=getattr(bank_plan, "image_room", None)))
                         grows.update(_forced)

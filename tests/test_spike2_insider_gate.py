@@ -74,9 +74,9 @@ def test_the_runtime_names_the_gate_and_arms_it_before_anything_else():
                      r"\s*if \(\(\(clipv_only \|\| sndm_only \|\| pic_only \|\| scnv_only \|\| idle_only \|\| wqr_cfg_only\(\) \|\| hand_cfg_only\(\) \|\| comp_cfg_only\(\)"
                      r" \|\| \(cabs_only && n_cabs\)\)\s*\|\| feed_cfg_only\(\) \|\| acc_cfg_only\(\) \|\| mset_cfg_only\(\)\)"   # 2026-12-09: the service menu alone
                      r"\s*&& !attract_wanted\(\) && !coop_wanted\(\) && !rec_wanted\(\) && !msel_wanted\(\)\) \{.*?"
-                     r"if \(\(hand\.on \|\| n_cabs \|\| acc\.on \|\| mgain_any\) && !hook\(fn\(\"tick\"\), on_hand_tick\)\) \{[^{}]*\}"
+                     r"if \(\(hand\.on \|\| n_cabs \|\| acc\.on \|\| mgain_any \|\| dex_wanted\(\)\) && !hook\(fn\(\"tick\"\), on_hand_tick\)\) \{[^{}]*\}"
                      r"\s*if \(acc\.on && spk_live\) \{.*?\n        \}\s*return;"   # PAD-1607: Spike 3 ends a ball on the bus
-                     r"\s*\}\s*\n\s*if \(!insider_arm\(\)\) return;",
+                     r"\s*\}\s*\n\s*if \(!insider_arm\(\)\) \{",
                      src, re.S)
     assert 'hook(fn("agent_header"), on_agent_header)' in src
     assert 'hook_veto(fn("agent_begin"), on_agent_begin)' in src

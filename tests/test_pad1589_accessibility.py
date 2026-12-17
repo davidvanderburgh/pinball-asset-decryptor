@@ -328,7 +328,7 @@ def test_the_rig_and_the_card_carry_access_cfg():
 
 def test_the_runtime_runs_them_without_the_score_gate():
     rt = _read(RUNTIME)
-    gate = rt[rt.index("    if (((clipv_only || sndm_only"):rt.index("    if (!insider_arm()) return;")]
+    gate = rt[rt.index("    if (((clipv_only || sndm_only"):rt.index("    if (!insider_arm()) {")]
     assert "acc_cfg_only()" in gate and "on_acc_ball_end" in gate and "acc.cvd_wanted) lamps_arm()" in gate
     assert "acc_ball_end();" in _lift(rt, "static void on_ball_end(pm_reg *r)")
     assert "acc_tick();" in _lift(rt, "static void on_tick(pm_reg *r)")

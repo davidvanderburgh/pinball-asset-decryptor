@@ -116,4 +116,4 @@ def test_the_audio_tab_offers_them_on_transformers():
     assert S3MU.is_spike3(prof)
     assert SMo.title_refusal(prof) == ""
     # the rest of the sound pane stays Spike 2's
-    assert "only the music modes" in SMo.title_refusal(prof, turns=True)
+    assert SMo.title_refusal(prof, turns=True) == ""   # PAD-2145: sounds in turn go on Spike 3 too

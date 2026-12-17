@@ -64,11 +64,22 @@ def write_send_record(out, folder, game_key, changed, config, pad_modes, source,
     if not (config and config.get('enabled')) or game_key not in ssh_spooky.TAKES:
         return None
     prefix = ssh_spooky.program_dir(folder)
-    if prefix is None:
+    if prefix is None and game_key not in ssh_spooky.PROC:
         return None
     os.makedirs(d)
     files = []
     seen = set()
+    rm = ssh_spooky.PROC['rick_and_morty'] + '/'
+
+    def machine_mode(path, mode, full=None):
+        # PAD-2157: Rick and Morty's own update leaves every file of its game folder 750 (config/ 770)
+        if game_key == 'rick_and_morty' and path.startswith(rm):
+            return 0o770 if path.startswith(rm + 'config/') else 0o750
+        # Alice Cooper's sets none: a file keeps the mode PAD's package gave it, which is the file's own here
+        # (formats.create_zip stores each file as this computer reports it; 666 on Windows)
+        if game_key == 'alice_cooper' and full is not None:
+            return os.stat(full).st_mode & 0o777
+        return mode
 
     def put(path, data, mode):
         if path is None or path in seen:
@@ -77,7 +88,7 @@ def write_send_record(out, folder, game_key, changed, config, pad_modes, source,
         name = 'f%05d' % len(files)
         with open(os.path.join(d, name), 'wb') as fh:
             fh.write(data)
-        entry = remote_send_jjp.manifest_entry(path, name, data, mode & 0o7777, 0, 0)
+        entry = remote_send_jjp.manifest_entry(path, name, data, machine_mode(path, mode) & 0o7777, 0, 0)
         entry['owner'] = 'folder'
         files.append(entry)
 
@@ -88,7 +99,7 @@ def write_send_record(out, folder, game_key, changed, config, pad_modes, source,
         name = 'f%05d' % len(files)
         shutil.copyfile(full, os.path.join(d, name))
         files.append(dict(path=path, file=name, sha1=_sha1_file(full), size=os.path.getsize(full),
-                          mode=0o755 if path.endswith(('.x86_64', '.so')) else 0o644, uid=0, gid=0,
+                          mode=machine_mode(path, 0o755 if path.endswith(('.x86_64', '.so')) else 0o644, full), uid=0, gid=0,
                           owner='folder'))
 
     # PAD's own first: they take the place of the extract's main.x86_64
@@ -103,10 +114,10 @@ def write_send_record(out, folder, game_key, changed, config, pad_modes, source,
         full = os.path.join(folder, *rel.split('/'))
         if not os.path.isfile(full):
             continue
-        path = ssh_spooky.machine_path(rel, prefix)
+        path = ssh_spooky.machine_path(rel, prefix, game_key)
         if names and os.path.basename(rel) in names:
             with open(full, 'rb') as fh:
-                put(path, rewrite(rel, fh.read()), 0o644)
+                put(path, rewrite(rel, fh.read()), machine_mode(path, 0o644, full))
         else:
             put_file(path, full)
     if pad_modes and pad_modes[2]:
@@ -114,9 +125,9 @@ def write_send_record(out, folder, game_key, changed, config, pad_modes, source,
         files_m, _rw, pad = pad_modes[:3]
         for rel, src, fmode in files_m:
             data = src if isinstance(src, bytes) else open(src, 'rb').read()
-            put(ssh_spooky.machine_path(pad + '/' + rel, prefix), data, fmode)
+            put(ssh_spooky.machine_path(pad + '/' + rel, prefix, game_key), data, fmode)
         for rel, data, fmode in (pad_modes[3] if len(pad_modes) > 3 else ()):
-            put(ssh_spooky.machine_path(rel, prefix), data, fmode)
+            put(ssh_spooky.machine_path(rel, prefix, game_key), data, fmode)
         for root, _dirs, fnames in os.walk(folder):
             for fn in fnames:
                 if fn not in names:
@@ -129,14 +140,15 @@ def write_send_record(out, folder, game_key, changed, config, pad_modes, source,
                     data = fh.read()
                 new = rewrite(rel, data)
                 if new != data:
-                    put(ssh_spooky.machine_path(rel, prefix), new, 0o644)
+                    put(ssh_spooky.machine_path(rel, prefix, game_key), new, 0o644)
     # the machine runs the version this was built from: its version file, as the update has it
     identity = {}
     up = os.path.join(folder, 'uptest')
+    # (a P-ROC title has none: its game program, RMGame.pyc or ACGame.py, says the version as well)
     for rel in ['version.txt', 'uptest/version.txt'] + (
             ['uptest/' + f for f in sorted(os.listdir(up)) if f.startswith('version_') and f.endswith('.txt')]
-            if os.path.isdir(up) else []):
-        path = ssh_spooky.machine_path(rel, prefix)
+            if os.path.isdir(up) else []) + ['RMGame.pyc', 'ACGame.py']:
+        path = ssh_spooky.machine_path(rel, prefix, game_key)
         full = os.path.join(folder, *rel.split('/'))
         if path and path not in seen and os.path.isfile(full):
             identity[path] = _sha1_file(full)

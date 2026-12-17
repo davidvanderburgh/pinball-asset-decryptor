@@ -23,7 +23,9 @@ Where each maker stands (the reasons for the ones that cannot take remote access
   Halloween, Ultraman, Legends of Tera), through the machine's own game update (core/ssh_spooky.py,
   docs/validation/2026-12-16-pad-2157-spooky-remote-access.md).  The game is the program the console login's
   window manager starts; the update's launcher in its place starts the server and holds the game like Barrels of
-  Fun's profile does.
+  Fun's profile does.  On the P-ROC titles (Alice Cooper, Rick and Morty) a start-up service the update installs
+  starts the server and holds the game by stopping the console login (:data:`VARIANTS`;
+  docs/validation/2026-12-16-pad-2157-spooky-proc-remote-access.md).
 """
 
 #: The shell test that is true on a machine of the maker (run over the connection, any shell: busybox ash too)
@@ -34,8 +36,10 @@ DETECT = {
     'pb': '[ -f /etc/init.d/S02pinprog ] && [ -d /game ]',
     # Barrels of Fun: the game program in ~pinball/craze, started by pinball's login profile
     'bof': '[ -d /home/pinball/craze ] && [ -f /home/pinball/.bash_profile ]',
-    # Spooky: the game folder the console login's window manager runs main.x86_64 from
-    'spooky': '[ -d /game/code/uptest ] && [ -f /game/code/uptest/main.x86_64 ]',
+    # Spooky: the game folder the console login's window manager runs main.x86_64 from; Rick and Morty (P-ROC) has
+    # none: its game is RMGame.pyc in /game/RickAndMorty
+    'spooky': ('{ [ -d /game/code/uptest ] && [ -f /game/code/uptest/main.x86_64 ]; } '
+               '|| [ -f /game/RickAndMorty/RMGame.pyc ]'),
 }
 
 #: Pinball Brothers: sets ``G`` to the game's folder (``/game/alien``), S02pinprog's own default, then
@@ -51,8 +55,8 @@ GAME_SH = {
     # the update file the machine's updater looks for (lab.fun, dune.fun): ``lab``, ``dune``
     'bof': ("sed -n 's#.*/\\([A-Za-z0-9_-]*\\)\\.fun.*#\\1#p' /home/pinball/updatecode.sh "
             "/home/pinball/updatecode.py 2>/dev/null | head -n 1"),
-    # the title PAD's update named (core/ssh_spooky.py GAME_FILE): ``scooby_doo``
-    'spooky': 'cat /game/code/uptest/padssh/game 2>/dev/null',
+    # the title PAD's update named (core/ssh_spooky.py GAME_SH): ``scooby_doo``; PAD's own copy on a P-ROC title
+    'spooky': 'cat /game/code/uptest/padssh/game /usr/local/lib/pad/game 2>/dev/null | head -n 1',
 }
 
 #: in words, for messages
@@ -75,6 +79,15 @@ HOLD = {'bof': '/run/pad-hold', 'spooky': '/run/pad-hold'}
 #: The makers whose system disk is mounted read-only: a Send makes it writable while it changes files
 READ_ONLY = {'bof': '/', 'spooky': '/'}
 
+#: PAD-2157: titles of a maker whose game runs otherwise, tested before the maker's own line: ``(maker, test,
+#: loops, games, hold)``.  Spooky's P-ROC titles (Alice Cooper, Rick and Morty) run a Python game (with, on Alice
+#: Cooper, its Unity display), started by the console login, which getty starts again when the game ends; PAD's
+#: start-up service stops that login while the hold file is there (core/ssh_spooky.py PAD_WATCH).
+VARIANTS = (
+    ('spooky', '{ [ -f /game/code/ACGame.py ] || [ -f /game/code/ACGame.pyc ] || [ -f /game/RickAndMorty/RMGame.pyc ]; }',
+     '', 'python python2 python2.7 main.x86_64', '/run/pad-hold'),
+)
+
 
 def kind_script():
     """One shell line that prints the machine's kind: a key of :data:`DETECT`, else ``stern``."""
@@ -85,7 +98,7 @@ def kind_script():
 def names_script():
     """Shell that sets ``PAD_LOOPS`` and ``PAD_GAMES`` (the loop and game process names) and ``PAD_HOLD`` (the
     hold file, or empty) for the machine it runs on, for the hold, restart and resume scripts (core/remote_send.py)."""
-    lines = []
+    lines = ['if %s; then PAD_LOOPS="%s"; PAD_GAMES="%s"; PAD_HOLD="%s"; el' % v[1:] for v in VARIANTS]
     for key, test in DETECT.items():
         lines.append('if %s; then PAD_LOOPS="%s"; PAD_GAMES="%s"; PAD_HOLD="%s"; el'
                      % (test, LOOPS[key], GAMES[key], HOLD.get(key, '')))

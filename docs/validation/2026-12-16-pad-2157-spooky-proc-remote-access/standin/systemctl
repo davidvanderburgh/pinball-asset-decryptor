@@ -1,0 +1,44 @@
+#!/bin/sh
+# PAD-2157 P-ROC proof: the stand-in machine's systemctl.  Every call is logged.  pad-remote.service runs its unit
+# file's ExecStart line, as systemd would (stop / restart end only its main process: KillMode=process).  The tty1
+# console login (getty@tty1.service, getty.sh here) stops and starts as systemd's would: stop ends the whole login
+# (the game with it) and keeps it ended; start lets it log in again.  is-enabled and is-active of anything else say
+# no; everything else succeeds and does nothing.
+echo "$(date +%T) STANDIN systemctl $*" >> /standin/machine.log
+verb=; unit=
+for a in "$@"; do
+  case "$a" in -*) ;; *) if [ -z "$verb" ]; then verb=$a; else unit=$a; fi ;; esac
+done
+U=/etc/systemd/system/pad-remote.service
+alive() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+if [ "$unit" = pad-remote.service ]; then
+  case $verb in
+    is-active) alive /run/pad-remote.pid; exit ;;
+    is-enabled) [ -L /etc/systemd/system/multi-user.target.wants/pad-remote.service ]; exit ;;
+    stop|restart) alive /run/pad-remote.pid && kill "$(cat /run/pad-remote.pid)"; rm -f /run/pad-remote.pid ;;
+  esac
+  case $verb in
+    start|restart)
+      alive /run/pad-remote.pid && exit 0
+      [ -f $U ] || { echo "Unit pad-remote.service not found." >&2; exit 5; }
+      cmd=$(sed -n 's/^ExecStart=//p' $U)
+      setsid $cmd </dev/null >/dev/null 2>&1 &
+      echo $! > /run/pad-remote.pid
+      echo "$(date +%T) STANDIN pad-remote.service started: $cmd (pid $!)" >> /standin/machine.log ;;
+  esac
+  exit 0
+fi
+if [ "$unit" = getty@tty1.service ]; then
+  case $verb in
+    stop)
+      : > /run/getty.off
+      if [ -f /run/login.pid ]; then
+        g=$(cat /run/login.pid)
+        kill -TERM -- "-$g" 2>/dev/null; sleep 0.5; kill -KILL -- "-$g" 2>/dev/null
+      fi ;;
+    start|restart) rm -f /run/getty.off ;;
+  esac
+  exit 0
+fi
+case $verb in is-enabled|is-active) exit 1 ;; esac
+exit 0

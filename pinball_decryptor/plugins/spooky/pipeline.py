@@ -16,7 +16,8 @@ from .crypto import AES_KEYS, decrypt_aes_pkg, encrypt_aes_pkg
 from .formats import (GameFile, create_tar, create_tar_gz, create_zip,
                       detect_game, extract_tar_gz, extract_zip)
 from .games import (GAME_DB, GODOT_GAMES, GPG_PASSPHRASES, P3_GAMES,
-                    PINHECK_INSTALL, UNITY_GAMES, USB_NAMING)
+                    PINHECK_INSTALL, UNITY_GAMES, USB_NAMING,
+                    USB_NAMING_BY_FORMAT)
 from .gpg import (decrypt_gpg_symmetric, encrypt_gpg_symmetric,
                   sign_beetlejuice, strip_gpg_signature)
 
@@ -658,7 +659,8 @@ class WritePipeline(_BasePipeline):
                 f"Unzip it, then copy all of it onto a freshly formatted "
                 f"SD card.")
             return
-        naming = USB_NAMING.get(ext, os.path.basename(self.output_path))
+        naming = (USB_NAMING_BY_FORMAT[format_type] if format_type in USB_NAMING_BY_FORMAT
+                  else USB_NAMING.get(ext)) or os.path.basename(self.output_path)
         self.log(f"1. Copy to USB drive root")
         self.log(f"2. Naming convention: {naming}")
         self.log("3. Insert USB into machine and follow update prompts")

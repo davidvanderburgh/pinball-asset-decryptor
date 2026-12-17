@@ -131,7 +131,7 @@ def test_scan_names_the_game(tmp_path, kind, want):
         (root / "game/code/uptest/padssh").mkdir(parents=True)
         (root / "game/code/uptest/padssh/game").write_text("scooby_doo\n")
     line = remote_send.GAME_LINK
-    for path in ("/home/pinball", "/etc/init.d/S02pinprog", "/etc/pinball.conf", "/games/game", "/jjpe/", "/game/code"):
+    for path in ("/home/pinball", "/etc/init.d/S02pinprog", "/etc/pinball.conf", "/games/game", "/jjpe/", "/game/code", "/usr/local/lib/pad"):
         line = line.replace(path, str(root) + path)
     out = subprocess.run(["sh", "-c", line], capture_output=True, text=True).stdout
     assert machine_scan.game_of(out) == want

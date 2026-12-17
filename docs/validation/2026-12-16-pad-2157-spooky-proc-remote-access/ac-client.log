@@ -1,0 +1,47 @@
+VERDICT found on the network           PASS  {'address': '192.168.78.50', 'banner': 'SSH-2.0-dropbear_2025.88', 'lets_in': True, 'game': 'alice_cooper', 'note': '', 'announces': True} in 65.3 s
+status: [('Game on the card', 'alice_cooper'), ('System', 'Ubuntu 24.04.4 LTS'), ('Switched on for', '22 h 28 min'), ('Room on /game', '11.9 GB free of 15.6 GB'), ('From PAD on this card', ['Remote access'])]
+VERDICT status                         PASS  [('Game on the card', 'alice_cooper'), ('System', 'Ubuntu 24.04.4 LTS'), ('Switched on for', '22 h 28 min'), ('Room on /game', '11.9 GB free of 15.6 GB'), ('From PAD on this card', ['Remote access'])]
+record: 32 entries
+setup: the machine file now 701e78a19d901a2e6515f0f06e1e8da7e5fe095f the update has f2f5f4869c0ff392bf60fd93f66ae04e2b9e8ffb root ro root 666
+  send log: Sending ac-gamecode.pkg to the machine at 192.168.78.50...
+  send log: Sending over two connections at once.
+  send log: Holding the machine's game for the Send (a game being played ends).
+  send log: Sent 1 changed file (30.7 KB) to the machine; the game restarted on them.
+send result (6 s): {'ok': True, 's': 'Sent 1 changed file (30.7 KB) to the machine; the game restarted on them.'}
+VERDICT send as a delta                PASS  Sent 1 changed file (30.7 KB) to the machine; the game restarted on them.
+VERDICT game restarted on it           PASS  08:16:03 game started: pid 1952608 python2 ACGame.py in /game/code as root, sha1 f33a02a3d5d6
+VERDICT no reboot, no hold left        PASS  reboots 0 -> 0
+VERDICT root read-only again           PASS  ro
+VERDICT original kept                  PASS  {"build": "ac-gamecode.pkg", "game": "alice_cooper", "paths": {"/game/code/WHATSNEW.txt": "saved"}, "sent": "2026-12-17 08:16:00"}
+VERDICT owner kept                     PASS  root 666 -> root 666
+VERDICT second send no-op              PASS  The machine already has this build: nothing to send.
+VERDICT logs pulled                    PASS  4 files, 2725863 bytes: ['README.txt', 'report.txt', 'game/log.txt', 'journal.txt', 'pad-machine-settings.json', 'game.tar']
+report head: == when
+Thu Dec 17 08:16:15 EST 2026
+ 08:16:15 up 22:29,  0 user,  load average: 0.45, 0.59, 0.58
+== versions
+game alice_cooper
+PRETTY_NAME="Ubuntu 24.04.4 LTS"
+6.6.87.2-microsoft-standard-WSL2
+alice-standin
+== disk
+Filesystem     1K-blocks    Used Available Use% Mounted on
+overlay          8154588 
+VERDICT replay reads them              PASS  These logs have no games in them. A Spooky game's games are recorded by PAD's modes on the machine's USB stick, and no stick was in when the logs were taken. Open the pad_logs folder on the stick instead.
+VERDICT settings backed up             PASS  {'game': 'alice_cooper', 'files': 3, 'bytes': 27} ['game/code/config/game_user_data.yaml', 'game/code/config/game_user_volume.txt', 'game/code/config/servodata.txt']
+  restore log: Holding the machine's game while its settings are put back...
+VERDICT settings restored              PASS  {'game': 'alice_cooper', 'files': 3}; data 'games_played: 12  # Morty'; owners 'root root' -> 'root root'; old kept: game/code/config/game_user_data.yaml game/code/config/game_user_new-after-backup.yaml game/code/config/game_user_volume.txt game/code/config/servodata.txt
+VERDICT game back, root ro, no reboot  PASS  08:16:21 game started: pid 1953180 python2 ACGame.py in /game/code as root, sha1 f33a02a3d5d6; root ro
+VERDICT restart the game               PASS  PAD_SEND_RESTARTED 1953467; 08:16:34 game started: pid 1953467 python2 ACGame.py in /game/code as root, sha1 f33a02a3d5d6
+announce: already
+machine log tail: 08:16:20 STANDIN systemctl start getty@tty1.service
+08:16:21 tty1: root logged in
+08:16:21 startx as root in /game
+08:16:21 STANDIN systemctl is-active --quiet pad-remote.service
+08:16:32 tty1: the login ended
+08:16:32 STANDIN systemctl stop getty@tty1.service
+08:16:34 STANDIN systemctl start getty@tty1.service
+08:16:34 tty1: root logged in
+08:16:34 startx as root in /game
+08:16:34 STANDIN systemctl is-active --quiet pad-remote.service
+ALL PASS 15/15

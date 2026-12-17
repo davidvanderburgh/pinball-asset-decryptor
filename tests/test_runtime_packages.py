@@ -160,7 +160,7 @@ FROM_THE_BASE_IMAGE_COMMANDS = {
     "base64", "bash", "cat", "cd", "chroot", "command", "cp", "cut", "dd",
     "df", "du", "echo", "find", "findmnt", "grep", "head", "ls", "lsblk",
     "md5sum", "mkdir", "mount", "mountpoint", "mv", "pgrep", "rm", "rmdir",
-    "sed", "sort", "stat", "sync", "tail", "test", "true", "truncate",
+    "sed", "sort", "stat", "sync", "tail", "test", "true", "truncate", "chmod", "sha1sum",
     "umount", "wc", "which", "losetup", "apt-get", "tar", "printf",
 }
 

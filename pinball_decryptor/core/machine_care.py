@@ -967,14 +967,20 @@ BOF_ROLL_BACK = _refill(REFILL_BACK, 'cd ' + BOF_USER, 'app_userdata', BOF_OLD)
 #: highscores.config and other top-level .config/.json files, code/config/settings.json on a title whose update is
 #: the game folder itself (Scooby-Doo, Beetlejuice; on the others code/config comes with the update), and the user
 #: folder of a Godot title.  The backup is a tar of them from /, and the restore swaps just those paths.
+#: A P-ROC title (Alice Cooper, Rick and Morty) keeps them in its game folder's config/: game_user_data.yaml (audits,
+#: high scores), game_user_settings.yaml and their .bak copies, game_user_volume.txt, and Alice Cooper's
+#: servodata.txt.  Its logs are /game/log.txt (the game's), the updater's and Rick and Morty's /tmp/runlog.
 SPK_GAME = maker_machines.GAME_SH['spooky']
 SPK_PATHS = ('L=; for p in game/audits game/settings game/game_settings game/*.config game/*.json '
-             'home/*/.local/share/godot/app_userdata root/.local/share/godot/app_userdata; '
+             'home/*/.local/share/godot/app_userdata root/.local/share/godot/app_userdata '
+             'game/code/config/game_user_* game/code/config/servodata.txt game/RickAndMorty/config/game_user_*; '
              'do [ -e "/$p" ] && L="$L $p"; done; '
-             '[ -d /game/code/assets ] || { [ -d /game/code/config ] && L="$L game/code/config"; }')
+             # (an if: the restore runs under set -e, and Rick and Morty has no /game/code at all)
+             'if [ ! -d /game/code/assets ] && [ -d /game/code/config ]; then L="$L game/code/config"; fi')
 SPK_LOG_LIST = ('for f in /game/logs/*log /game/logs/*.txt /home/*/.config/unity3d/*/*/Player*.log '
                 '/root/.config/unity3d/*/*/Player*.log /home/*/.local/share/godot/app_userdata/*/logs/*.log '
-                '/game/media/pad_logs/* /game/media/pad_logs/*/*; do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
+                '/game/media/pad_logs/* /game/media/pad_logs/*/* /game/log.txt /game/updatelog.txt /game/updatemon.log '
+                '/game/display.log /tmp/runlog; do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
 SPK_REPORT = r'''
 echo "== when"; date; uptime
 echo "== versions"; echo "game $(''' + SPK_GAME + r''')"; cat /game/code/uptest/version*.txt 2>/dev/null | head -3; grep PRETTY_NAME /etc/os-release; uname -r; cat /etc/hostname 2>/dev/null
@@ -983,8 +989,8 @@ echo "== memory"; sed -n 1,5p /proc/meminfo
 echo "== processes"; ps -eo pid,time,rss,args 2>/dev/null | grep -v " \[" | cut -c1-140
 echo "== network"; ip addr 2>/dev/null; ip route 2>/dev/null | head -5
 echo "== usb"; lsusb 2>/dev/null
-echo "== pad"; ls -la /usr/local/bin/dropbear /usr/local/sbin/pad-sshd /game/code/uptest/pad-run /game/code/uptest/padssh /var/lib/pad/send 2>/dev/null
-echo "== game"; ls -la /game /game/code/uptest 2>/dev/null | head -60
+echo "== pad"; ls -la /usr/local/bin/dropbear /usr/local/sbin/pad-sshd /game/code/uptest/pad-run /game/code/uptest/padssh /usr/local/lib/pad /var/lib/pad/send 2>/dev/null; systemctl status --no-pager pad-remote.service 2>/dev/null | head -5
+echo "== game"; ls -la /game /game/code/uptest /game/RickAndMorty 2>/dev/null | head -60
 echo "== system log now"; journalctl -b --no-pager 2>/dev/null | tail -n 200
 '''
 SPK_STATUS = r'''
@@ -993,7 +999,7 @@ echo "system $(. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME")"
 read u _ < /proc/uptime; echo "up ${u%%.*}"
 d=$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}'); [ -n "$d" ] && echo "net $d $(ip -4 addr show "$d" 2>/dev/null | awk '/inet / {print $2; exit}')"
 df -k /game 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " " $2}'
-[ -x /usr/local/sbin/pad-sshd ] && [ -f /game/code/uptest/pad-run ] && echo "pad remote yes"
+[ -x /usr/local/sbin/pad-sshd ] && { [ -f /game/code/uptest/pad-run ] || [ -f /etc/systemd/system/pad-remote.service ]; } && echo "pad remote yes"
 [ -f /var/lib/pad/send/ledger.json ] && echo "pad send yes"
 '''
 SPK_README = ('Logs from a Spooky Pinball machine, collected by Pinball Asset Decryptor over remote access.\n\n'
@@ -1007,6 +1013,11 @@ SPK_README = ('Logs from a Spooky Pinball machine, collected by Pinball Asset De
 SPK_BACKUP = 'cd / && ' + SPK_PATHS + '; [ -n "$L" ] && tar cf - $L 2>/dev/null'
 SPK_OLD = '/var/lib/pad/game-settings.pad-old.tar'
 SPK_TOPS = ('game', 'home', 'root')
+#: PAD-2157: unpack a settings tar onto the machine, each top folder into where it really is.  Rick and Morty's
+#: /game is a link onto the /home disk, and tar 1.35 will not write through a link that crosses onto another disk
+#: ("Invalid cross-device link"), so each top is unpacked inside the folder the link names.
+SPK_UNTAR = ('for t in $(tar tf @F@ | cut -d/ -f1 | sort -u); do '
+             'tar xpf @F@ -C "$(readlink -f "/$t")" --strip-components=1 --no-overwrite-dir "$t" || exit 1; done')
 SPK_RESTORE = (r'''
 set -e
 tar tf @UP@ | grep -v '/$' | sort > /var/lib/pad/settings-new.list
@@ -1016,13 +1027,13 @@ cd /
 if [ -n "$L" ]; then tar cf @OLD@.tmp $L; else tar cf @OLD@.tmp -T /dev/null; fi
 mv -f @OLD@.tmp @OLD@
 rm -rf $L
-tar xpf @UP@ -C / --no-overwrite-dir
+''' + SPK_UNTAR.replace('@F@', '@UP@') + r'''
 while read f; do echo "$(sha1sum "/$f" | cut -d" " -f1) $f"; done < /var/lib/pad/settings-new.list
 rm -f /var/lib/pad/settings-new.list @UP@
 sync
 ''').replace('@UP@', JJP_UPLOAD).replace('@OLD@', SPK_OLD)
 #: (the machine's own folders, /game and /home/norville, keep their owner: only what is in the backup is put back)
-SPK_ROLL_BACK = ('cd /; [ -f @OLD@ ] && { ' + SPK_PATHS + '; rm -rf $L; tar xpf @OLD@ -C / --no-overwrite-dir; '
+SPK_ROLL_BACK = ('cd /; [ -f @OLD@ ] && { ' + SPK_PATHS + '; rm -rf $L; ' + SPK_UNTAR.replace('@F@', '@OLD@') + '; '
                  'sync; }; rm -f /var/lib/pad/settings-new.list @UP@').replace('@UP@', JJP_UPLOAD).replace('@OLD@', SPK_OLD)
 
 #: PAD-2157: what machine care runs and reads on each maker's machine (core/maker_machines.py says which it is)

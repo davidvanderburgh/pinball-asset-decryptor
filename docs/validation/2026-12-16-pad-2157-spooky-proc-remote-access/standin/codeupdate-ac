@@ -1,0 +1,20 @@
+#!/bin/sh
+# PAD-2157 P-ROC proof: Alice Cooper's update from a USB stick, run as root, as the machine's own
+# /usr/bin/codeupdate does it (its steps, in its order; its screen and the audit copies to the stick are left out).
+# It takes only a file named ac-gamecode.pkg.  pkgprocess: Rick and Morty's own, with Alice Cooper's key and folder.
+F=$(ls /media/*/ac-gamecode.pkg | head -n 1)
+D=$(dirname "$F")
+echo "$(date +%T) codeupdate: $F" >> /standin/machine.log
+touch /game/.nostart
+unlock-root
+rm -rf /game/code/*
+rm -rf /game/tmp/*
+mkdir -p /game/tmp
+echo "Copying game updates..."
+cp -rf "$D/ac-gamecode.pkg" /game/tmp/
+python3 /usr/bin/pkgprocess /game/tmp/ac-gamecode.pkg
+rm /game/.nostart
+rm -rf /game/code/game_user_data_* /game/code/game_user_settings_* /game/code/log_*.txt
+sync
+lock-root
+echo "$(date +%T) codeupdate: done" >> /standin/machine.log

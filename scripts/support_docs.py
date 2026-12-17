@@ -42,7 +42,8 @@ PLATFORMS = [
      "Emulate needs the game's own purple USB key."),
     ("pedretti", "", "Pedretti Gaming", "Pedretti Gaming",
      "Funhouse 2.0 kit: swap its voices, sounds and music. "
-     "Tales of the Arabian Nights Remake: swap its sounds and display pictures."),
+     "Tales of the Arabian Nights Remake: swap its sounds and display "
+     "pictures, and edit its text."),
     ("pb", "", "Pinball Brothers", "Pinball Brothers", ""),
     ("sega", "", "Sega (Whitestar DMD)", "Sega (Whitestar DMD)",
      "Records the DMD animations with sound."),

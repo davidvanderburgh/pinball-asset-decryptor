@@ -15,6 +15,7 @@ import pytest
 from tests.webui_harness import web_app
 
 MFRS = ["stern", "jjp", "spooky", "pb", "williams", "cgc", "dp", "ap", "bof",
+        "pedretti",
         "data_east", "sega", "capcom"]
 
 
@@ -140,7 +141,8 @@ def test_the_tab_is_shown_only_where_the_game_text_can_be_edited(tmp_path):
             # PAD-1732: Pinball Brothers' lines live in its game programs;
             # PAD-2159: BoF, Spooky and AP read theirs from the game too
             assert tabs["text"]["visible"] == (
-                mfr in ("stern", "pb", "bof", "spooky", "ap", "cgc", "dp")), mfr
+                mfr in ("stern", "pb", "bof", "spooky", "ap", "cgc", "dp",
+                        "pedretti")), mfr
             # a manufacturer switch leaves nothing of the last one behind
             assert st["rows"] == [] and st["view"] == []
             assert st["sel"] is None and not st["can_edit"]

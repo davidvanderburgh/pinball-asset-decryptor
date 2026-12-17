@@ -62,7 +62,7 @@ Like PAD? A ⭐ star [on GitHub](https://github.com/davidvanderburgh/pinball-ass
 | Data East (classic DMD) | 16 | PinMAME capture. Records the DMD animations with sound. |
 | Dutch Pinball | 2 | Extract, Write, Apply Delta, Mod Pack, Replace Audio/Video/Images/Text, Direct SSD, Emulate, Multi-boot, Modes, Network, Visual Pinball. Multi-boot is for The Big Lebowski. |
 | Jersey Jack Pinball | 12 | Extract, Write, Mod Pack, Replace Audio/Video/Images, Direct SSD, Flash, Emulate, Multi-boot, Modes, Network, Visual Pinball. Emulate needs the game's own purple USB key. |
-| Pedretti Gaming | 2 | Extract, Write, Mod Pack, Replace Audio/Images. Funhouse 2.0 kit: swap its voices, sounds and music. Tales of the Arabian Nights Remake: swap its sounds and display pictures. |
+| Pedretti Gaming | 2 | Extract, Write, Mod Pack, Replace Audio/Images/Text. Funhouse 2.0 kit: swap its voices, sounds and music. Tales of the Arabian Nights Remake: swap its sounds and display pictures, and edit its text. |
 | Pinball Brothers | 4 | Extract, Write, Apply Delta, Mod Pack, Replace Audio/Video/Images/Text, Emulate, Modes, Network, Visual Pinball |
 | Sega (Whitestar DMD) | 19 | PinMAME capture. Records the DMD animations with sound. |
 | Spooky Pinball | 14 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Emulate, Multi-boot, Modes, Network, Visual Pinball |

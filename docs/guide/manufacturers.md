@@ -262,8 +262,8 @@ Sonic's support was worked out.
 
 - **Games:** 2 (Funhouse 2.0, "Rudy's Nightmare", the FAST and PinSound kit for a Williams Funhouse; Tales of the Arabian Nights Remake)
 - **Reads:** `.code` (the Funhouse 2.0 kit's USB update, e.g. `pinball-fh2-10.code`), `.zip` (a Tales of the Arabian Nights Remake update from Pedretti's support site)
-- **Tabs:** Extract, Replace Audio, Replace Images, Color Profile, Write,
-  Mod Pack, Compare
+- **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Color
+  Profile, Write, Mod Pack, Compare
 
 ### Funhouse 2.0
 

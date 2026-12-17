@@ -709,7 +709,7 @@ def _fit_layer(dmd, inner, w, h):
             size = getattr(getattr(f, "pySurface", None), "size", None)
             if size and tuple(size) != (f.width, f.height):
                 if not self.said:
-                    log("attract clip: its frames come %dx%d, drawn at %dx%d" % (f.width, f.height, size[0], size[1]))
+                    log("clip: its frames come %dx%d, drawn at %dx%d" % (f.width, f.height, size[0], size[1]))
                     self.said = True
                 f.width, f.height = int(size[0]), int(size[1])    # before any copy: a copy takes only that much
             if (f.width, f.height) != (self.fw, self.fh):
@@ -2143,8 +2143,8 @@ def _runtime_class(base):
             if frame is not None:
                 if (nw, nh) != (w, h):
                     frame.scale(None, nw, nh)
-            elif (nw, nh) != (w, h):
-                layer = dmd.ScaledLayer(nw, nh, layer)
+            else:
+                layer = _fit_layer(dmd, layer, nw, nh)     # a video: always, its frames may not be the size they say
             layer.set_target_position(bx + (bw - nw) // 2, by + (bh - nh) // 2)
             return layer
 

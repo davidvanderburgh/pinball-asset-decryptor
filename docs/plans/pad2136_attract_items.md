@@ -72,5 +72,7 @@ The shared helper is `plugins/jjp/maker_attract.py`. The checkers are `mkjjpmode
 - Unity, Halloween 78 (rebuilt DLL): round 1 exactly 10 s after load; clip "the clip ended";
   a flipper and a game start each took an item down. The other five DLLs were built, not run.
 
-Seen, not changed: P-ROC mode videos (PAD-1420) go through the same scaled layer, so a mode
-video smaller than the screen likely shows the same zoomed-in crop.
+Fixed here too: P-ROC mode videos (PAD-1420) went through the same scaled layer, so a mode
+video smaller than the screen showed only its top-left corner, zoomed in. They now go through
+the same fit as attract clips. Proven on the Rick and Morty rig: a 640x360 and a 1280x720 mode
+video both fill the screen (rig_proc_modevideo_before/after.png).

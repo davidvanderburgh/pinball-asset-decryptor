@@ -139,3 +139,64 @@ def test_the_update_carries_the_attract_files(root, label, pic, clip, runtime):
     text = files["modes/title.cfg"].decode("utf-8")
     assert "attract_item = %s\n" % pic in text and "attract_item = %s 9\n" % clip in text
     assert "attract_item = text HELLO|THERE\n" in text and "attract_every = 10\n" in text
+
+
+class _FakeDmd:
+    class Layer:
+        def __init__(self, opaque=False):
+            self.opaque = opaque
+
+
+class _Surf:
+    def __init__(self, size):
+        self.size = size
+
+
+class _Frame:
+    def __init__(self, w, h, surf):
+        self.width, self.height, self.pySurface, self.scaled = w, h, _Surf(surf), None
+
+    def copy(self):
+        f = _Frame(self.width, self.height, self.pySurface.size)
+        return f
+
+    def scale(self, k, new_w, new_h):
+        self.scaled = (new_w, new_h)
+        self.width, self.height = new_w, new_h
+
+
+class _Inner:
+    def __init__(self, frame):
+        self.frame = frame
+
+    def next_frame(self):
+        return self.frame
+
+
+@pytest.mark.parametrize("stated,surf,target,scaled", [
+    ((640, 360), (1280, 720), (1280, 720), None),            # SDL2 build: the frame already drawn full size
+    ((640, 360), (640, 360), (1280, 720), (1280, 720)),      # a true small frame is scaled up whole
+    ((1280, 720), (1280, 720), (1280, 720), None),           # right size: left alone
+    ((640, 360), (1280, 720), (640, 360), (640, 360)),       # a smaller box: scaled down from its real size
+])
+def test_proc_fit_layer_uses_the_frames_real_size(stated, surf, target, scaled, monkeypatch):
+    pm = _load("pad_padmodes_proc_t2136_fit", PROC)
+    monkeypatch.setattr(pm, "log", lambda *a: None)     # no padmodes.log beside the module
+    f = _Frame(stated[0], stated[1], surf)
+    out = pm._fit_layer(_FakeDmd, _Inner(f), target[0], target[1]).next_frame()
+    assert (out.width, out.height) == target
+    assert out.scaled == scaled
+
+
+def test_proc_fit_layer_passes_no_frame_on():
+    pm = _load("pad_padmodes_proc_t2136_fit", PROC)
+    assert pm._fit_layer(_FakeDmd, _Inner(None), 1280, 720).next_frame() is None
+
+
+def test_proc_mode_videos_go_through_fit_layer():
+    """PAD-1420 mode videos: a clip smaller than the screen must fill it, not show its top-left zoomed."""
+    src = open(PROC, encoding="utf-8").read()
+    body = src[src.index("def _pad_place("):]
+    body = body[:body.index("return layer")]
+    assert "_fit_layer(dmd, layer, nw, nh)" in body
+    assert "ScaledLayer" not in body

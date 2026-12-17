@@ -38,4 +38,8 @@ same look on every runtime.
   `tools/jjp_emu/proof/pad2139/lights.sh`.
 - Pinball Brothers Predator 1.0.1: 94 of 94 lights. The show runs on the game's own song and lights the FAST LED
   boards in its colours. `tools/pb_modes/proof_pblights.sh`.
-- Spooky Alice Cooper (P-ROC) and Beetlejuice (Unity): see the ticket's proof notes.
+- Spooky Alice Cooper 1.1.0.5 (P-ROC): 6 of 6 backboard LEDs. The show follows the game from "foyer" to
+  "base-music-bgm". This run caught a bug: the music wraps shared one closure, so every call went to
+  `fadeout_music` and ball start crashed. `tests/test_pad2139_maker_lights.py` now pins it.
+- Spooky Beetlejuice 2026.09.15.11 (Unity): 4 of 4 backboard lights. The shows follow the attract, ball-1 intro
+  and base-mode clips, and give the lights back at each change.

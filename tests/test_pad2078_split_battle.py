@@ -106,7 +106,7 @@ def test_cfg_text_lines():
     fl = [x for x in lines if x.startswith("fighter ")]
     assert len(fl) == 20
     assert fl[0].startswith("fighter 1 ") and " f1_1 SHODAIGOJI|" in fl[0]
-    assert fl[0].endswith("|has a bar and a break")
+    assert fl[0].endswith("|has a bar and a break|The rival loses 15% of their health at once.")   # round 16
     assert "music intro 0x1234 a b 30000" in lines
     assert any(x.startswith("place place_1 TOKYO") for x in lines)
 
@@ -351,7 +351,7 @@ def test_a_rounds_end_goes_straight_on_while_the_ball_drains():
     end = _fn(src, "round_end")
     assert "b.draining = 1;" in end and "combo_start();" in end and "phase(P_READY);" in end and "ending(" in end
     tick = _fn(src, "on_tick")
-    assert "drain_tick();" in tick and "round_begin(); break;" in tick and "!b.draining" in tick
+    assert "drain_tick();" in tick and "round_begin();\n        break;" in tick and "!b.draining" in tick
     drain = _fn(src, "drain_tick")                    # a ball held in the scoop is home too, not a 40 s wait
     assert "PM_HELD_SCOOP" in drain and "25000u" in drain
 
@@ -551,7 +551,7 @@ def test_battle_auto_quit_row():
 def test_runtime_serves_at_round_one_and_ends_without_a_bonus():
     src = open(bb.source_file(), encoding="utf-8").read()
     assert "pm_challenge_hold_serve((unsigned)slot_claimed, 1)" in src
-    assert "pm_challenge_serve()" in _fn(src, "ready_first") and "ready_first(); break;" in src
+    assert "pm_challenge_serve()" in _fn(src, "ready_first") and "if (in_phase() > 6500u) ready_first();" in src
     end = src[src.index("static void ending(const char *why)\n{"):src.index("static int end_game(")]
     assert "pm_score_add(" in end
     assert "pm_challenge_end_ball()" in src[src.index("static int end_game("):]
@@ -1099,7 +1099,7 @@ def test_round15_fonts_per_part(tmp_path):
     for part in ("title", "name", "text"):
         assert 'pm_gfx_font(set_h, "%s")' % part in m
     assert "if (!font_n) font_n = font;" in m
-    assert "return use_f ? use_f : size >= 44.0f ? font_t : font_x;" in m
+    assert "int f = use_f ? use_f : size >= 44.0f ? font_t : font_x, sm = 0;" in m
     assert m.count("notext(") >= 5 and m.count("ntext(") >= 3
     assert "pm_gfx_text_width(fnt(size), t, size)" in m[m.index("static int wrap("):m.index("static void text_box(")]
 
@@ -1123,3 +1123,222 @@ def test_round15_more_insert_looks():
     fx = _fn(m, "fx_tick")
     assert "PM_LAMP_SOLID" in fx and "if (st == last && !fx_dirty) return;" in fx
     assert "    fx_tick();\n" in _fn(m, "on_tick")
+
+
+# ---- round 16 (DoomWalrus666): outlines, the ability on the card, the HUD's ability line, skipping, fighter sounds --
+
+def test_round16_outline_and_does_lines():
+    port = _port("godzilla_le-1.16.port")
+    d = sb.defaults("godzilla_le", port)
+    assert d["outline"] == "black"                          # the reporter's pick: black by default
+    assert sb.clean(dict(d, outline="pink"))["outline"] == "black"
+    text = sb.cfg_text(d, _masks(port))
+    assert "\noutline 000000\n" in text
+    assert "\noutline ffffff\n" in sb.cfg_text(dict(d, outline="white"), _masks(port))
+    f = d["fighters"][0][0]
+    line = [ln for ln in text.splitlines() if ln.startswith("fighter 1 ")][0]
+    assert line.endswith("|" + sb.does_text(f["ability"]["kind"], f["ability"]["value"]))
+    assert sb.does_text("addball", 1) == "1 more ball joins the fight."
+    assert sb.does_text("addball", 2) == "2 more balls join the fight."
+    assert sb.does_text("freeze", 5) == "The rival's flipper goes dead for 5 seconds."
+    assert "{v}" not in "".join(sb.does_text(k, v[2][1]) for k, v in sb.ABILITIES.items())
+    assert len(max((sb.does_text(k, v[2][1]) for k, v in sb.ABILITIES.items()), key=len)) < 100   # C does[100]
+    assert [k for k, _l, _h in sb.OUTLINES] == ["black", "white"]
+
+
+def test_round16_fighter_sounds_clean_cfg_and_file_refs():
+    d = sb.defaults("godzilla_le", _port("godzilla_le-1.16.port"))
+    f = d["fighters"][0][2]
+    assert f["sound_special"] == "" and f["sound_win"] == ""
+    d["fighters"][0][2]["sound_special"] = "battle/fighters_0_2_sound_special.wav"
+    d["fighters"][1][0]["sound_win"] = "battle/fighters_1_0_sound_win.wav"
+    assert sb.clean(d)["fighters"][0][2]["sound_special"] == "battle/fighters_0_2_sound_special.wav"
+    refs = sb.file_refs(sb.clean(d))
+    assert "battle/fighters_0_2_sound_special.wav" in refs and "battle/fighters_1_0_sound_win.wav" in refs
+    text = sb.cfg_text(d, _masks(_port("godzilla_le-1.16.port")), sounds=[(0, 2, "special", "s1_3"),
+                                                                           (1, 0, "win", "w2_1")])
+    assert "\nfsound 1 3 special s1_3\n" in text and "\nfsound 2 1 win w2_1\n" in text
+
+
+def test_round16_refresh_packs_fighter_sounds_as_calls(gz_project, tmp_path):
+    proj = gz_project
+    sb.set_on(proj, True)
+    _wav(tmp_path / "roar.wav")
+    _wav(tmp_path / "win.wav", 0.5)
+    d = sb.load(proj, "godzilla_le", _port("godzilla_le-1.16.port"))
+    d["fighters"][0][0]["sound_special"] = sb.store_file(proj, str(tmp_path / "roar.wav"), "fighters_0_0_sound_special")
+    d["fighters"][1][1]["sound_special"] = sb.store_file(proj, str(tmp_path / "roar.wav"), "fighters_1_1_sound_special")
+    d["fighters"][0][0]["sound_win"] = sb.store_file(proj, str(tmp_path / "win.wav"), "fighters_0_0_sound_win")
+    sb.save(proj, d)
+    said = []
+    assert bb.refresh(proj, log=said.append) is True
+    out = bb.folder(proj)
+    spec = cm.load(proj, bb.SLUG)
+    assert cm.validate(spec, out) == []
+    calls = dict(spec.calls)
+    assert set(calls) == {"s1_1", "w1_1"}                   # the two fighters' copies of one roar: one call
+    assert calls["s1_1"] == {"wav": "snd_s1_1.wav", "duck": False}
+    src = open(os.path.join(out, bb.SLUG + ".c"), encoding="utf-8").read()
+    for ln in ("fsound 1 1 special s1_1", "fsound 2 2 special s1_1", "fsound 1 1 win w1_1"):
+        assert '"%s\\n"' % ln in src
+    assert bb.refresh(proj) is False
+    d["fighters"][0][0]["sound_win"] = ""                   # taken off: its call goes
+    sb.save(proj, d)
+    assert bb.refresh(proj) is True
+    assert not os.path.exists(os.path.join(out, "snd_w1_1.wav"))
+    assert "w1_1" not in dict(cm.load(proj, bb.SLUG).calls)
+
+
+def test_round16_sounds_share_one_file_and_stop_at_the_call_cap(tmp_path):
+    assert bb.CALLS_MAX == cm.MAX_CALLS
+    _wav(tmp_path / "same.wav")
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "snd_old.wav").write_bytes(b"x")
+    import shutil
+    shutil.copyfile(tmp_path / "same.wav", tmp_path / "copy.wav")   # the app keeps a copy per fighter: same sound
+    plan = [(0, i, "special", "s1_%d" % (i + 1), str(tmp_path / ("same.wav" if i < 2 else "copy.wav")))
+            for i in range(3)]
+    for i in range(20):
+        _wav(tmp_path / ("w%d.wav" % i), 0.3 + i * 0.01)
+        plan.append((i // 10, i % 10, "win", "w%d_%d" % (i // 10 + 1, i % 10 + 1), str(tmp_path / ("w%d.wav" % i))))
+    said = []
+    calls, lines = bb.sound_files(str(out), plan, 10, said.append)
+    assert len(calls) == 10 and not (out / "snd_old.wav").exists()
+    assert [ln[3] for ln in lines[:3]] == ["s1_1"] * 3      # three fighters, one sound: one call
+    assert len(lines) == 3 + 9 and len(said) == 20 - 9
+    assert "player 2's fighter 10's victory sound is left out" in said[-1]
+
+
+def test_round16_runtime_source():
+    src = _mode_src()
+    assert "char does[100];" in src and "field(s, f->does, sizeof f->does);" in src
+    assert 's_eq(w, "outline")' in src and 's_eq(w, "fsound")' in src
+    assert "cfg.outline = PM_RGB(255, 255, 255);" in src  # a card built before round 16 keeps its white rim
+    assert "pm_gfx_text(f, s, x + ox[k] * t, y + oy[k] * t, size, align, ink(cfg.outline)," in _fn(src, "otext")
+    # a quad's tint 0 is "the picture's own colours" (white for a font): black words and rims are drawn as 1,1,1
+    assert "static unsigned ink(unsigned rgb) { return rgb ? rgb : PM_RGB(1, 1, 1); }" in src
+    assert "ink(rgb)" in _fn(src, "otext") and "ink(rgb)" in _fn(src, "text")
+    # words under SMALL_BELOW px come from the part's small bake, so heavy fonts stay open at name size
+    i = src.index("static int fnt(float size)\n{")
+    f = src[i:src.index("\n}\n", i)]
+    assert "#define SMALL_BELOW 30.0f" in src and "if (size < SMALL_BELOW)" in f and "font_ns" in f
+    for part in ("title", "name", "text"):
+        assert 'pm_gfx_font(set_h, "%s_s")' % part in src
+    t = _fn(src, "text")
+    assert "otext(" in t and "luma(cfg.outline)" in t
+    # rims are 4 more quads a glyph: they draw from a per-frame budget so the words always fit the 2048-quad list
+    o = _fn(src, "otext")
+    assert "size >= RIM_LEAST && cost <= rim_left" in o and "rim_left -= cost;" in o
+    assert "#define RIM_QUADS 1000" in src
+    assert "if (!pm_gfx_begin()) return;\n    rim_left = RIM_QUADS;" in src
+    i = src.index("static void ending(const char *why)\n{")
+    fire, ending = _fn(src, "fire"), src[i:src.index("\n}\n", i)]
+    assert "fighter_sound(s, 0);" in fire and "fighter_sound(b.winner, 1);" in ending
+    assert "pa_call(&own," in _fn(src, "fighter_sound")
+    sel = _fn(src, "draw_select")
+    assert "text_box(f->does, 1090, 572, 420, 50, 19," in sel and "text_box(f->bio, 1090, 628, 420, 96, 20," in sel
+    hud = _fn(src, "draw_hud")
+    assert "s ? SW - 90 : 90, 101," in hud                  # the ability's own line under the power bar
+    assert "350" not in hud.split("b.ability")[0] if "b.ability" in hud else True
+    tick = _fn(src, "on_tick")
+    assert "both_flippers(in)) { pm_log(\"battle: a player skips the VS screen\"); ready_first(); }" in tick
+    assert "skipped == b.t0 + 1u" in tick
+    assert "PRESS BOTH FLIPPERS TO SKIP" in _fn(src, "skip_hint")
+    assert "skip_hint(" in _fn(src, "draw_intro") and "skip_hint(" in _fn(src, "draw_ready")
+
+
+def test_round16_previews_draw(gz_project):
+    d = sb.load(gz_project, "godzilla_le", _port("godzilla_le-1.16.port"))
+    for outline in ("black", "white"):
+        png = bb.font_preview(gz_project, dict(d, outline=outline))
+        assert png[:8] == b"\x89PNG\r\n\x1a\n"
+        assert bb.select_preview(gz_project, dict(d, outline=outline), 0, 0)[:4] == b"\x89PNG"
+    assert bb.rim_of(d, (230, 230, 240), 20) == {"stroke_width": 1, "stroke_fill": (0, 0, 0, 255)} or \
+        bb.rim_of(d, (230, 230, 240), 20)["stroke_fill"] == (0, 0, 0, 255)
+    assert bb.rim_of(dict(d, outline="white"), (230, 230, 240), 20) == {}       # white on white: no rim
+    assert bb.rim_of(dict(d, outline="white"), (255, 0, 0), 20)["stroke_fill"] == (255, 255, 255, 255)
+
+
+def test_round16_page_has_outline_font_preview_and_sounds():
+    js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "battle_page.js"),
+              encoding="utf-8").read()
+    assert 'set("outline", x)' in js and "playopts.battle_font_preview" in js
+    assert '"sound_special")} kind="sound"' in js and '"sound_win")} kind="sound"' in js
+    py = open(os.path.join(ROOT, "pinball_decryptor", "webui", "tabs", "playopts.py"), encoding="utf-8").read()
+    assert "def battle_font_preview(self)" in py and '"sound": (SB.MUSIC_EXTS, "sound", "Sounds")' in py
+
+
+def test_round16_small_font_bakes_are_in_the_set(gz_project):
+    from pinball_decryptor.plugins.stern import gfx_set
+    sb.set_on(gz_project, True)
+    assert bb.refresh(gz_project) is True
+    with open(os.path.join(bb.folder(gz_project), bb.GEN_DIR, bb.SLUG + ".padgfx"), "rb") as f:
+        fonts = {x["name"]: x for x in gfx_set.read(f.read())["fonts"]}
+    for part, _label in sb.FONT_PARTS:
+        assert part in fonts and part + "_s" in fonts
+        assert fonts[part + "_s"]["size"] < fonts[part]["size"]
+
+
+def test_round16_a_full_roster_carries_every_sound(tmp_path):
+    # 10 fighters a side: their intro videos' sounds and their own two each fit the call cap, none left out
+    assert bb.INTRO_SOUNDS_MAX == 2 * sb.MAX_FIGHTERS
+    assert bb.INTRO_SOUNDS_MAX + 2 * 2 * sb.MAX_FIGHTERS <= bb.CALLS_MAX == cm.MAX_CALLS
+    out = tmp_path / "out"
+    out.mkdir()
+    plan = []
+    for which, letter in (("special", "s"), ("win", "w")):
+        for k in range(2):
+            for i in range(sb.MAX_FIGHTERS):
+                w = tmp_path / ("%s%d_%d.wav" % (letter, k, i))
+                _wav(w, 0.2 + 0.01 * (k * 10 + i) + (0.5 if which == "win" else 0))
+                plan.append((k, i, which, "%s%d_%d" % (letter, k + 1, i + 1), str(w)))
+    said = []
+    calls, lines = bb.sound_files(str(out), plan, bb.CALLS_MAX - bb.INTRO_SOUNDS_MAX, said.append)
+    assert len(calls) == 40 and len(lines) == 40 and said == []
+
+
+def test_round16_header_holds_a_full_roster():
+    h = open(os.path.join(os.path.dirname(__file__), "..", "tools", "spike2_emu", "modes", "sdk", "pad_mode_assets.h"),
+             encoding="utf-8").read()
+    num = lambda k: int(re.search(r"#define %s\s+(\d+)" % k, h).group(1))
+    assert num("PA_CALLS_MAX") == cm.MAX_CALLS
+    assert num("PA_SWAPS_MAX") >= num("PA_CALLS_MAX") + num("PA_BEDS_MAX")   # each call and bed its swap or sid
+    assert num("PA_CLIPS_MAX") >= bb.INTRO_SOUNDS_MAX
+
+
+def _shared_ctx(cands):
+    params = [{"idx": 100 + r, "length": 44100 * 3, "chan": 1, "findkey": b"k"} for r in cands]
+    params += [{"idx": 500 + n, "length": 44100 * 3, "chan": 1, "findkey": b"k"} for n in range(80)]
+    return {"elf": b"", "head": b"", "params": params, "sites": None, "mask": 0,
+            "byidx": {q["idx"]: q for q in params}, "located": {r: 100 + r for r in cands}, "by_mode": {},
+            "reserved": set()}
+
+
+def test_round16_a_mode_past_its_carriers_shares_them(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.stern import engine as E
+    monkeypatch.setattr(E, "_host_kept", lambda ident: None)
+    monkeypatch.setattr(E, "_hosts_held", lambda ident: set())
+    monkeypatch.setattr(E, "_host_note", lambda *a: None)
+    cands = [1, 2, 3]
+    ctx, edits, grows, mine, said = _shared_ctx(cands), {}, {}, set(), []
+    got = []
+    for n in range(7):
+        w = tmp_path / ("c%d.wav" % n)
+        _wav(w, 0.3)
+        s = {"slug": "battle", "key": "call:c%d" % n, "wav": str(w), "swap": True, "candidates": list(cands)}
+        got.append(E._mode_shared_sound(s, "call c%d" % n, ctx, edits, grows, mine, str(tmp_path),
+                                        lambda m, *a: said.append(m)))
+    assert all(got)                                         # past the 3 carriers: shared, none left off
+    reqs = [u["request"] for u in got]
+    assert sorted(reqs[:3]) == cands and sorted(reqs) == [1, 1, 1, 2, 2, 3, 3]   # the least used first
+    assert len({u["idx"] for u in got}) == 7                # each its own recording
+    assert sum("shares request" in m for m in said) == 4
+    # music never shares: its carrier plays one bed at a time
+    w = tmp_path / "m.wav"
+    _wav(w, 0.3)
+    ctx2 = _shared_ctx([1])
+    ctx2["by_mode"]["battle"] = {1}
+    assert E._mode_shared_sound({"slug": "battle", "key": "music", "wav": str(w), "swap": True, "music": True,
+                                 "candidates": [1]}, "music", ctx2, {}, {}, set(), str(tmp_path),
+                                lambda *a: None) is None

@@ -52,7 +52,11 @@ R13 = "--r13" in sys.argv
 # round 14: long bios wrap on the select screen, a 4x group (player 1's four shots all 4x in round 1), a swap shot on
 # the VS screen's playfield diagram, an 8 s round card; the WINS line outlined white
 #: round 15: a 15 s victory screen, a font per part, and the round 1 bonus shots on chase, color and white, strobe
-R15 = "--r15" in sys.argv
+#: round 16: black outlines, player 1's fighter's own special move and victory sounds, the VS screen and the round card
+#: skipped by both flippers; player 1's special fires on hit 2 (power 50) and knocks player 2 out on hit 4 (health 40)
+R16 = "--r16" in sys.argv or "--r16many" in sys.argv
+R16MANY = "--r16many" in sys.argv
+R15 = "--r15" in sys.argv or R16
 R14 = "--r14" in sys.argv or "--r14ko" in sys.argv or R15
 R14KO = "--r14ko" in sys.argv or R15   # round 14: a knock out in round 1, its one ball drained during the victory screen
 POP_BUMPER = 49                # Godzilla's pop bumper switch (shot 0x40 on the LE)
@@ -223,6 +227,33 @@ def main():
             result["r15_cfg"] = {"victory": d["victory"], "fonts": d["fonts"], "health": d["health"],
                                  "r1": {k: v for k, v in d["rounds"][0].items() if k.startswith("bonus")}}
             say("round 15 cfg:", result["r15_cfg"])
+            if R16:
+                tone_wav(os.path.join(scratch, "roar.wav"), 330, 1.5)
+                tone_wav(os.path.join(scratch, "cheer.wav"), 880, 2.0)
+                d["outline"], d["health"], d["power"] = "black", 40, 50  # 2x ramp: 10 a hit, out on hit 4
+                if R16MANY:                                  # every fighter its own two sounds: more than the carriers
+                    import copy
+                    for k in range(2):
+                        side = d["fighters"][k]
+                        while len(side) < SB.MAX_FIGHTERS:
+                            side.append(copy.deepcopy(side[len(side) % max(1, len(side))]))
+                        for i, f in enumerate(side):
+                            for key, hz, base in (("sound_special", 200, 0), ("sound_win", 700, 1)):
+                                # the first fighters (the ones picked) the shortest, so they choose last and share
+                                w = os.path.join(scratch, "f%d_%d_%s.wav" % (k, i, key))
+                                tone_wav(w, hz + 10 * (20 * k + i), (0.5 if i == 0 else 1.0 + 0.05 * i) + 0.01 * k)
+                                f[key] = SB.store_file(project, w, "fighters_%d_%d_%s" % (k, i, key))
+                else:
+                    for i in range(len(d["fighters"][0])):
+                        d["fighters"][0][i]["sound_special"] = SB.store_file(project, os.path.join(scratch, "roar.wav"),
+                                                                             "fighters_0_%d_sound_special" % i)
+                        d["fighters"][0][i]["sound_win"] = SB.store_file(project, os.path.join(scratch, "cheer.wav"),
+                                                                         "fighters_0_%d_sound_win" % i)
+                SB.save(project, d)
+                d = SB.load(project, *BB.game_and_port(project))
+                result["r16_cfg"] = {"outline": d["outline"], "health": d["health"], "power": d["power"],
+                                     "p1_sounds": [(f["sound_special"], f["sound_win"]) for f in d["fighters"][0]][:2]}
+                say("round 16 cfg:", result["r16_cfg"])
             BB.refresh(project, log=say)
     if R13:
         from PIL import Image, ImageDraw
@@ -418,7 +449,7 @@ def main():
         shot("place")
         rig("press", RIGHT, 150)
         time.sleep(0.8)
-        if R14:                                              # round 14: the VS screen is 6.5 s, slow it to catch the map
+        if R14 and not R16:                                  # round 14: the VS screen is 6.5 s, slow it to catch the map
             result["slow"] = rig("speed", 0.2).strip()[-120:]
         rig("press", ACTION, 150)
         result["place"] = wait(r"battle: the fight is at", 20)[0]
@@ -460,7 +491,23 @@ def main():
                     rig("both", 300)
                 result["intro%d_end" % side] = wait(r"battle: player %d's intro video (ended|skipped|was|ran)" % side,
                                                    40)[0]
-        if R14:
+        if R16:                                              # round 16: both flippers skip the VS screen, then the card
+            time.sleep(2.0)
+            shot("vs_skip_hint")
+            t_vs = time.monotonic()
+            rig("both", 300)
+            result["r16_vs_skip"] = wait(r"battle: a player skips the VS screen", 10)[0]
+            result["served_at_card"] = wait(r"battle: round 1's card - the ball is served", 10)[0]
+            result["r16_vs_skip_s"] = round(time.monotonic() - t_vs, 1)
+            time.sleep(1.5)
+            shot("card_skip_hint")
+            t_card = time.monotonic()
+            rig("both", 300)
+            result["r16_card_skip"] = wait(r"battle: a player skips round 1's card", 10)[0]
+            result["round1"] = wait(r"battle: round 1 - ", 10)[0]
+            result["r16_card_skip_s"] = round(time.monotonic() - t_card, 1)
+            say("  skips:", result["r16_vs_skip"], "|", result["r16_card_skip"], result["r16_card_skip_s"], "s")
+        elif R14:
             t_vs = time.monotonic()
             for k in range(6):
                 shot("intro_vs_%d" % k)
@@ -472,7 +519,7 @@ def main():
             shot("intro")
             time.sleep(3)
             shot("intro_vs")
-        if R6 or R14:
+        if (R6 or R14) and not R16:
             result["served_at_card"] = wait(r"battle: round 1's card - the ball is served", 30)[0]
             t_card = time.monotonic()
             time.sleep(1.0)
@@ -481,7 +528,7 @@ def main():
                 time.sleep(5.0)
                 shot("round1_card_6s")
         result["round1"] = wait(r"battle: round 1 - ", 30)[0]
-        if R14:
+        if R14 and not R16:
             result["card_secs_wall"] = round(time.monotonic() - t_card, 1)
         time.sleep(3)
         say("plunge", rig("plunge").strip()[-100:])
@@ -541,7 +588,18 @@ def main():
                 result["r15_victory_s"] = round((b2 - a) / 1000.0, 2) if a is not None and b2 is not None else None
                 result["r15_lamps"] = [x.strip()[-150:] for x in keep if "battle: lamps -" in x][:14]
                 say("  victory screen s:", result["r15_victory_s"], "lamp paints:", len(result["r15_lamps"]))
+            if R16:
+                keep.extend(rig.new_lines())
+                snd = [x.strip()[-120:] for x in keep if re.search(r"battle: player \d's (special move|victory) sound", x)]
+                result["r16_sounds"] = snd
+                result["r16_calls"] = [x.strip()[-140:] for x in keep if re.search(r"own sound: call [sw]\d_\d+ ", x)]
+                say("  fighter calls:", result["r16_calls"])
+                say("  fighter sounds:", snd)
             rc = 0 if result["ko_end"] and result["ko_over"] and result["ko_ball_end"] else 1
+            if R16 and not (result.get("r16_vs_skip") and result.get("r16_card_skip")
+                            and any("special move sound" in x for x in result["r16_sounds"])
+                            and any("victory sound" in x for x in result["r16_sounds"])):
+                rc = 1
             return rc
         result["p1_full"] = wait(r"battle: player 1's power is full", 10)[0]
         if R6:

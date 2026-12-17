@@ -78,7 +78,7 @@
 
 #include "pad_mode.h"
 
-#define PA_CALLS_MAX        16
+#define PA_CALLS_MAX        64          /* PAD-2078: 64, a full battle roster's intro, special move and victory sounds */
 #define PA_CUE              16          /* a cue's name, with its 0 */
 #define PA_NAME             64
 #define PA_WAITING_MAX      6
@@ -89,8 +89,8 @@
 #define PA_MUSIC_WAIT_MS    260         /* the game's music fades 250 ms before ours starts */
 #define PA_MUSIC_FADE_MS    400
 #define PA_POLL_MS          500
-#define PA_FILE_MAX         16384       /* PAD-2078: 24 beds (a battle's music per music mode); read once, static */
-#define PA_SWAPS_MAX        48          /* the calls and the music, each swapped in (item 163); PAD-2078: 16 calls + 25 beds */
+#define PA_FILE_MAX         32768       /* PAD-2078: 64 beds and 64 calls, each with its swap line; read once, static */
+#define PA_SWAPS_MAX        128         /* the calls and the music, each swapped in (item 163); PAD-2078: 64 calls + 64 beds */
 #define PA_BEDS_MAX         64          /* PAD-658: further music beds, switched to by name (pa_music_bed); PAD-2078: 64, a battle's 7 parts in each of 8 music modes */
 #define PA_SWAP_TAG         24          /* "call:<cue>" or "music", with its 0 */
 #define PA_CLIPS_MAX        32          /* hud-layers: clips by cue (PAD-1030: was 12) */

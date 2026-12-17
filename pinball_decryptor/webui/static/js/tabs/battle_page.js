@@ -15,7 +15,7 @@ function NumField({ value, path, width = 64, title, min, max }) {
 function FileBtn({ path, kind, file, label, tip }) {
   const name = file ? file.split("/").pop() : "";
   return html`<span class="row bt-file">
-    <${Button} size="xs" kind="ghost" icon=${kind === "music" ? "wave" : kind === "font" ? "text" : "image"}
+    <${Button} size="xs" kind="ghost" icon=${kind === "music" || kind === "sound" ? "wave" : kind === "font" ? "text" : "image"}
       title=${file ? "Choose another file." : tip || (kind === "picture" ? "Pick a picture of your own. With none, the card shows a plain panel in the fighter's color." : "Pick a WAV music file of your own. With none, the game's own music plays.")}
       onClick=${() => call("playopts.battle_file", path, kind)}>${name || label}<//>
     ${file ? html`<${Button} size="xs" kind="ghost" icon="x" title="Take this file off." onClick=${() => call("playopts.battle_file", path, kind, true)} />` : null}
@@ -128,9 +128,17 @@ function FightCard({ b }) {
   <//>`;
 }
 
-// PAD-2078 round 15 (DoomWalrus666: "different font options for the authors for different parts of the mode")
+// PAD-2078 round 15 (DoomWalrus666: "different font options for the authors for different parts of the mode");
+// round 16: the text's outline, and "a preview of the fonts" under them
 function FontsCard({ b }) {
   const fonts = b.cfg.fonts || {};
+  const [png, setPng] = useState(null);
+  const key = JSON.stringify([fonts, b.cfg.outline, (b.cfg.fighters[0][0] || {}).color]);
+  useEffect(() => {
+    let live = true;
+    call("playopts.battle_font_preview").then((r) => { if (live) setPng(r || {}); });
+    return () => { live = false; };
+  }, [key]);
   const tips = {
     title: "The font of the big words: VS, the round titles, COMBO BATTLE and the winner's name.",
     name: "The font of the fighters' names on every screen.",
@@ -147,8 +155,14 @@ function FontsCard({ b }) {
         <${FileBtn} path=${`fonts.${part.key}`} kind="font" file=${own ? v : ""} label="Font file…"
           tip="Pick a font file of your own (TTF or OTF) for this part. It is kept in the project." />
       </span>`;
-    })}</div>
+    })}
+      <span class="k">Outline</span><span><${Select} sm width=${220} value=${b.cfg.outline || "black"} options=${b.outlines || []}
+        title="The color of the thin edge drawn round the words on the screen, so they stand out from the pictures behind them. Black by default."
+        onChange=${(x) => set("outline", x)} /></span>
+    </div>
     <p class="hint">Fonts listed are the ones on this computer. Impact is the default for titles and names.</p>
+    ${png && png.png ? html`<img class="bt-fontprev" src=${png.png} alt="The fonts as the battle shows them"
+      style="max-width:100%;margin-top:6px;border-radius:6px" />` : png && png.error ? html`<p class="hint">${png.error}</p>` : null}
   <//>`;
 }
 
@@ -212,7 +226,7 @@ function PreviewDialog({ b, side, index, start = "fight", onClose }) {
   const [got, setGot] = useState(null);
   const f = mine[index] || {};
   const at = (rest) => `fighters.${side}.${index}.${rest}`;
-  const key = JSON.stringify(screen === "select" ? [mine, b.cfg.sides[side]] : [f, other[rival], b.cfg.size, b.cfg.locations[place]]);
+  const key = JSON.stringify(screen === "select" ? [mine, b.cfg.sides[side], b.cfg.outline, b.cfg.fonts] : [f, other[rival], b.cfg.size, b.cfg.locations[place]]);
   useEffect(() => {
     let live = true;
     setGot(null);
@@ -357,6 +371,10 @@ export function FightersDialog({ b, onClose }) {
         <div class="row" style="gap:6px;margin-top:4px">
           <${FileBtn} path=${at(i, "intro")} kind="video" file=${f.intro} label="Intro video…"
             tip="Pick a video that plays full screen, with its sound, when this fighter is picked. Player 1's plays first, then player 2's. Up to 30 seconds. Pressing both flippers together skips it." />
+          <${FileBtn} path=${at(i, "sound_special")} kind="sound" file=${f.sound_special} label="Special move sound…"
+            tip="Pick a WAV sound that plays when this fighter uses its special move." />
+          <${FileBtn} path=${at(i, "sound_win")} kind="sound" file=${f.sound_win} label="Victory sound…"
+            tip="Pick a WAV sound that plays when this fighter wins the battle." />
         </div>
         <div class="row" style="margin-top:4px">
           <${Field} sm width="100%" value=${f.bio} maxLength=${180} placeholder="A short bio for the select screen"

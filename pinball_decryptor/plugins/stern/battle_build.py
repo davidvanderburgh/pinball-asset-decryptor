@@ -23,6 +23,7 @@ import json
 import os
 import shutil
 
+from . import code_modes as CM
 from . import mode_project as MP
 from . import split_battle as SB
 
@@ -32,6 +33,9 @@ GEN_DIR = "machine"                 # video_mode_build.GEN_DIR: set_files takes 
 PORTRAIT = (280, 340)
 PLACE = (680, 384)
 FONT_PX = 48
+#: PAD-2078 round 16: each part's font is baked again this small (as "<part>_s"): words under 30 px drawn from the
+#: 48 px bake were shrunk to a third and heavy faces filled in; battle_mode.c draws them from this one
+FONT_SMALL_PX = 20
 SPRITE_BOX = (600, 380)             # a fighter's animation frames fit in this (the fight screen scales them by the
                                     # fighter size, PAD-2078 round 10: 600 x 760 frames ran Try it past its start time)
 SPRITE_FRAMES = 24                  # at most this many frames of one animation (more are thinned, the speed kept)
@@ -112,8 +116,8 @@ def music_plan(project, cfg):
     return out
 
 
-#: the most intro videos that bring their sound (a code mode carries at most 16 calls: code_modes.MAX_CALLS)
-INTRO_SOUNDS_MAX = 16
+#: the most intro videos that bring their sound: every fighter's (a code mode carries at most code_modes.MAX_CALLS calls)
+INTRO_SOUNDS_MAX = 2 * SB.MAX_FIGHTERS
 
 
 def intro_plan(project, cfg):
@@ -151,6 +155,50 @@ def intro_files(out, intros, say):
         except Exception as e:                              # noqa: BLE001 - no sound track, or no ffmpeg: silent
             say("Split Flipper Battle: player %d's fighter %d's intro video plays silent: %s" % (k + 1, i + 1, e))
     return clips, calls
+
+
+#: round 16: every call the battle's code mode carries - the intro videos' sounds, then the fighters' special move
+#: sounds, then their victory sounds (code_modes.MAX_CALLS)
+CALLS_MAX = CM.MAX_CALLS
+_SOUND_KINDS = (("sound_special", "special", "s", "special move"), ("sound_win", "win", "w", "victory"))
+
+
+def sound_plan(project, cfg):
+    """Round 16: ``[(side, index, "special"|"win", cue, source path)]`` for the fighters whose own sound file is
+    there, the special moves first. Two fighters with the same file share its cue."""
+    out = []
+    for key, which, letter, _what in _SOUND_KINDS:
+        for k, side in enumerate(cfg["fighters"]):
+            for i, f in enumerate(side):
+                src = SB.asset_path(project, f.get(key, ""))
+                if src and os.path.isfile(src) and src.lower().endswith(".wav"):
+                    out.append((k, i, which, "%s%d_%d" % (letter, k + 1, i + 1), src))
+    return out
+
+
+def sound_files(out, sounds, room, say):
+    """Copy the fighters' sounds into the mode folder as calls, at most *room* of them (what the intro videos left
+    of :data:`CALLS_MAX`). Returns ``(calls, lines)``: the calls for ``assets.json`` and the ``(side, index, which,
+    cue)`` for :func:`.split_battle.cfg_text`. A sound past the room plays nothing, and the log says so."""
+    for name in os.listdir(out):                            # the sounds of an earlier build
+        if name.startswith("snd_") and name.endswith(".wav"):
+            os.remove(os.path.join(out, name))
+    calls, lines, by_src = {}, [], {}
+    for k, i, which, cue, src in sounds:
+        with open(src, "rb") as f:                          # the same sound picked for several fighters is kept
+            key = hashlib.sha1(f.read()).hexdigest()        # once per fighter, but plays from one call
+        if key not in by_src:
+            if len(calls) >= room:
+                what = dict((w, t) for _k, w, _l, t in _SOUND_KINDS)[which]
+                say("Split Flipper Battle: player %d's fighter %d's %s sound is left out: the battle carries %d "
+                    "sounds in all, the intro videos' first." % (k + 1, i + 1, what, CALLS_MAX))
+                continue
+            wav = "snd_%s.wav" % cue
+            shutil.copyfile(src, os.path.join(out, wav))
+            calls[cue] = {"wav": wav, "duck": False}        # the music stays up under it, as under the intros
+            by_src[key] = cue
+        lines.append((k, i, which, by_src[key]))
+    return calls, lines
 
 
 def _stamp(path):
@@ -539,6 +587,7 @@ def refresh(project, log=None):
                              "Rename that mode to put the battle on the card." % SLUG)
     plan = music_plan(project, cfg)
     intros = intro_plan(project, cfg)
+    sounds = sound_plan(project, cfg)
     text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
                        gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"),
                        intros=[(k, i) for k, i, _c, _s in intros])
@@ -552,6 +601,7 @@ def refresh(project, log=None):
                  "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 5,
                  "frames": [SB.clean_frame(f.get("frame")) for side in cfg["fighters"] for f in side],
                  "intros": [[cue, _stamp(s)] for _k, _i, cue, s in intros],
+                 "sounds": [[cue, _stamp(s)] for _k, _i, _w, cue, s in sounds],
                  "sprites": [f.get("sprite") for side in cfg["fighters"] for f in side],
                  "fonts": {k: [v, _stamp(v) if v else None] for k, v in font_files(project, cfg).items()}}
     digest = hashlib.sha1(json.dumps(made_from, sort_keys=True).encode()).hexdigest()
@@ -566,6 +616,7 @@ def refresh(project, log=None):
     os.makedirs(os.path.join(out, GEN_DIR), exist_ok=True)
     parts = font_files(project, cfg)                        # round 15: a font for each part of the screen
     set_fonts = [_font(FONT_PX, parts[part], name=part) for part, _label in SB.FONT_PARTS]
+    small_fonts = [_font(FONT_SMALL_PX, parts[part], name=part + "_s") for part, _label in SB.FONT_PARTS]
     face = set_fonts[[k for k, _l in SB.FONT_PARTS].index("name")][0]
     pics = pictures(project, cfg, face) + playfield_maps(port_text, cfg)      # round 14: the VS screen's diagram
     from . import coop_play as CP
@@ -578,7 +629,7 @@ def refresh(project, log=None):
             text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
                                gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims,
                                intros=[(k, i) for k, i, _c, _s in intros])
-        gfx_set.write(gfx, pics + sheets, [f for _p, f in set_fonts if f], premultiplied=True, fonts_first=True)
+        gfx_set.write(gfx, pics + sheets, [f for _p, f in set_fonts + small_fonts if f], premultiplied=True, fonts_first=True)
         size = os.path.getsize(gfx)
         frame_px = sum(a[4] * a[5] * a[7] for a in anims)
         first_px = first_px or frame_px
@@ -607,6 +658,12 @@ def refresh(project, log=None):
         else:
             assets["beds"][bed] = dst
     clips, calls = intro_files(out, intros, say)
+    more, lines = sound_files(out, sounds, CALLS_MAX - len(calls), say)   # round 16: the fighters' own sounds
+    calls.update(more)
+    if lines:
+        text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
+                           gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims,
+                           intros=[(k, i) for k, i, _c, _s in intros], sounds=lines)
     if clips:
         assets["clips"] = clips
     if calls:
@@ -619,8 +676,8 @@ def refresh(project, log=None):
     with open(mark, "w", encoding="utf-8", newline="\n") as f:
         json.dump({"digest": digest, "made_from": made_from}, f, indent=1)
         f.write("\n")
-    say("Split Flipper Battle: built into the code mode %s (%d pictures, %d music beds, %d intro videos)."
-        % (SLUG, len(pics), len(plan), len(clips)))
+    say("Split Flipper Battle: built into the code mode %s (%d pictures, %d music beds, %d intro videos, %d fighter "
+        "sounds)." % (SLUG, len(pics), len(plan), len(clips), len(more)))
     return True
 
 
@@ -783,6 +840,61 @@ def bio_lines(text, width, w=420, h=128, size=22):
     return [(ln, 12) for ln in wrap(12)[:6]]
 
 
+def outline_rgb(cfg):
+    """Round 16: the rim the battle draws round its words (split_battle OUTLINES)."""
+    hexes = dict((k, h) for k, _l, h in SB.OUTLINES)
+    return _hex(hexes.get((cfg or {}).get("outline"), hexes[SB.OUTLINE_DEFAULT]))
+
+
+def _luma(rgb):
+    return (rgb[0] * 30 + rgb[1] * 59 + rgb[2] * 11) // 100
+
+
+def rim_of(cfg, fill, px, always=False):
+    """The PIL stroke battle_mode.c text() gives words of colour *fill* at *px*: the outline colour, 1.5 to 4 px,
+    none when the words are near that colour already (unless *always*, its otext())."""
+    rim = outline_rgb(cfg)
+    if not always and abs(_luma(fill[:3]) - _luma(rim)) <= 60:
+        return {}
+    return {"stroke_width": round(min(4, max(1.5, px / 18))), "stroke_fill": rim + (255,)}
+
+
+def font_preview(project, cfg):
+    """Round 16 (DoomWalrus666: "Add a preview of the fonts"): PNG bytes of a sample line in each part's font, in the
+    battle's colours and with its outline, over the fight screen's dark ground."""
+    import io
+    from PIL import Image, ImageDraw, ImageFont
+    files = font_files(project, cfg)
+    samples = {"title": ("ROUND 1  -  FIGHT!", 64, (255, 255, 255)),
+               "name": ("GODZILLA  VS  MOTHRA", 52, _hex(((cfg.get("fighters") or [[{}]])[0] or [{}])[0].get("color")
+                                                       or "#ff3030")),
+               "text": ("Hit your lit shots to land a blow. Fill the power bar for your special move.", 26,
+                        (230, 230, 240))}
+    rows = [(part, label) + samples[part] for part, label in SB.FONT_PARTS]
+    W, H = 1000, 70 + sum(px + 58 for *_x, px, _c in rows)
+    canvas = Image.new("RGB", (W, H), (8, 8, 20))
+    d = ImageDraw.Draw(canvas)
+    y = 18
+    for part, label, sample, px, fill in rows:
+        face = _font(FONT_PX, files[part])[0]
+        try:
+            f = ImageFont.truetype(face, px) if face else ImageFont.load_default(px)
+            small = ImageFont.truetype(_font(FONT_PX, files["text"])[0] or face, 18) if face else f
+        except Exception:                                   # noqa: BLE001 - an old Pillow: its small one
+            f = small = ImageFont.load_default()
+        d.text((24, y), "%s: %s" % (label, os.path.basename(face) if face and files[part] else "Standard"),
+               font=small, fill=(150, 150, 170))
+        y += 28
+        while d.textlength(sample, font=f) > W - 48 and px > 12:
+            px -= 2
+            f = ImageFont.truetype(face, px) if face else f
+        d.text((24, y), sample, font=f, fill=fill, **rim_of(cfg, fill, px, always=part == "name"))
+        y += px + 30
+    out = io.BytesIO()
+    canvas.save(out, "PNG")
+    return out.getvalue()
+
+
 def select_preview(project, cfg, side, index):
     """PNG bytes of the fighter select screen of *side* with fighter *index* chosen, as battle_mode.c draw_select lays
     it out: the grid of cards and the chosen fighter's big card (the owner frames a portrait by it)."""
@@ -810,9 +922,10 @@ def select_preview(project, cfg, side, index):
     cur = fighters[index]
     col = _hex(cur.get("color"))
     d = ImageDraw.Draw(canvas)
-    d.text((40, 24), "PLAYER %d - CHOOSE YOUR FIGHTER" % (side + 1), font=font(44), fill=col + (255,))
+    d.text((40, 24), "PLAYER %d - CHOOSE YOUR FIGHTER" % (side + 1), font=font(44), fill=col + (255,),
+           **rim_of(cfg, col, 44))
     d.text((40, 78), str((cfg.get("sides") or [{}, {}])[side].get("title") or ""), font=font(26),
-           fill=(200, 200, 210, 255))
+           fill=(200, 200, 210, 255), **rim_of(cfg, (200, 200, 210), 26))
     cols, _rows, cw, chh, x0, y0 = select_grid(len(fighters))
     ts = min(max(cw / 8.0, 18), 28)
     for i, f in enumerate(fighters):
@@ -822,7 +935,7 @@ def select_preview(project, cfg, side, index):
         d = ImageDraw.Draw(canvas)
         d.rectangle([x, y, x + cw, y + chh], outline=_hex(f.get("color")) + (255,), width=6 if on else 3)
         d.text((x + cw / 2, y + chh + 4), str(f.get("name") or ""), font=font(ts), anchor="ma",
-               fill=(255, 255, 255, 255 if on else 180))
+               fill=(255, 255, 255, 255 if on else 180), **rim_of(cfg, (255, 255, 255), ts))
     over = Image.new("RGBA", SCREEN, (0, 0, 0, 0))
     ImageDraw.Draw(over).rectangle([860, 130, 1320, 730], fill=col + (46,))
     canvas.alpha_composite(over)
@@ -831,20 +944,33 @@ def select_preview(project, cfg, side, index):
     bx, by, bw, bh = _SEL_BIG
     card(index, bx, by, bw, bh, 1.0)
     d = ImageDraw.Draw(canvas)
-    rim = {"stroke_fill": (255, 255, 255, 255)}             # round 14: the mode's white rim on a fighter's colour
 
     def fit(text, px, w, least):
         tw = d.textlength(text, font=font(px)) if text else 0
         return max(least, px * w / tw) if tw > w else px
     name, sub = str(cur.get("name") or ""), str(cur.get("sub") or "")
     px = fit(name, 40, 430, 20)
-    d.text((bx, 460), name, font=font(px), anchor="ma", fill=col + (255,), stroke_width=round(min(4, max(1.5, px / 18))),
-           **rim)
-    d.text((bx, 506), sub, font=font(fit(sub, 22, 430, 14)), anchor="ma", fill=(220, 220, 230, 255))
-    ability = str((cur.get("ability") or {}).get("name") or "")
-    d.text((bx, 548), ability, font=font(fit(ability, 28, 430, 16)), anchor="ma", fill=(255, 230, 90, 255))
-    for k, (line, lpx) in enumerate(bio_lines(str(cur.get("bio") or "")[:91], lambda t, q: d.textlength(t, font=font(q)))):
-        d.text((bx, 594 + k * lpx * 1.2), line, font=font(lpx), anchor="ma", fill=(230, 230, 240, 255))
+    d.text((bx, 460), name, font=font(px), anchor="ma", fill=col + (255,), **rim_of(cfg, col, px, always=True))
+    spx = fit(sub, 22, 430, 14)
+    d.text((bx, 506), sub, font=font(spx), anchor="ma", fill=(220, 220, 230, 255), **rim_of(cfg, (220, 220, 230), spx))
+    ab = cur.get("ability") or {}
+    ability = str(ab.get("name") or "")
+    width = (lambda t, q: d.textlength(t, font=font(q)))
+    gold, pale, bio_c = (255, 230, 90), (255, 236, 150), (230, 230, 240)
+    if ab.get("kind"):                  # round 16: the ability's name, what it does under it, then the bio
+        apx = fit(ability, 26, 430, 16)
+        d.text((bx, 540), ability, font=font(apx), anchor="ma", fill=gold + (255,), **rim_of(cfg, gold, apx))
+        for k, (line, lpx) in enumerate(bio_lines(SB.does_text(ab["kind"], ab.get("value", 0)), width, 420, 50, 19)):
+            d.text((bx, 572 + k * lpx * 1.2), line, font=font(lpx), anchor="ma", fill=pale + (255,),
+                   **rim_of(cfg, pale, lpx))
+        bio_top, bio_h, bio_px = 628, 96, 20
+    else:
+        apx = fit(ability, 28, 430, 16)
+        d.text((bx, 548), ability, font=font(apx), anchor="ma", fill=gold + (255,), **rim_of(cfg, gold, apx))
+        bio_top, bio_h, bio_px = 594, 128, 22
+    for k, (line, lpx) in enumerate(bio_lines(str(cur.get("bio") or ""), width, 420, bio_h, bio_px)):
+        d.text((bx, bio_top + k * lpx * 1.2), line, font=font(lpx), anchor="ma", fill=bio_c + (255,),
+               **rim_of(cfg, bio_c, lpx))
     out = io.BytesIO()
     canvas.convert("RGB").save(out, "PNG")
     return out.getvalue()

@@ -150,12 +150,22 @@ overlay over it, then chroots into that as the ordinary user.
 * **Bride of Pinbot 2.0** (`BOP2-v1.21.zip`) is a WINDOWS build of the same
   `dp` framework, driving the original machine's ROM through PinMAME
   (`pinmame/pinmamep.exe`, ROMs `bop_l6`/`bop_l7`, an AutoHotkey script to
-  place its window). It runs on Windows itself: `ftd2xx_stub.py` gets it past
-  the FTDI driver DLL its pinproc.pyd needs, and it then stops where TBL's
-  zips do - a base asset (a font) no update zip carries. There is no BOP2
-  disk image on this machine. With one, its `game/assets` beside the zip's
-  version folder and `start.exe fakepinproc dev` is the next step; PinMAME
-  and its AutoHotkey placement are untested.
+  place its window). It does not reach attract on this PC, and can't without
+  a BOP2 disk image (none is on this machine). Tried for PAD-2159
+  (2026-12-17), on Windows, in a scratch copy laid out as on the machine
+  (`assets/`, `1.21/`, an empty `serial`, `version`), with `ftd2xx_stub.py`'s
+  FTD2XX.dll, `start.exe fakepinproc dev`, PinMAME's exe renamed away, audio
+  on SDL's dummy driver and the window placed off-screen (SDL's dummy video
+  driver gives an 8-bit screen the game refuses: "Only 24-bit or 32-bit
+  surfaces can be smoothly scaled"):
+  * it wants its base fonts by BOP2 names (`11px - AA`, `5px - BIT5
+    Stroked`, ...): TBL's base fonts lent under those names get it past;
+  * it then stops in `game/modes/launcher.py`: the launcher's own art
+    sequences (`launcher_select`, `launcher_face_1`..`4`, ...) are base
+    assets of BOP2's disk that no update zip carries and TBL has nothing
+    like.
+  Past that, the game itself is the WPC ROM under PinMAME. A build with
+  Text tab edits in it boots exactly as far as the stock one (same line).
 * The machine's own ball physics are not modelled: a drained ball is a press
   of the outhole/trough switches, by hand.
 * Alice's resting switch levels are the game's own idle values; the four

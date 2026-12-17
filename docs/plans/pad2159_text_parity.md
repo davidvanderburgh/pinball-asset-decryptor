@@ -20,13 +20,16 @@ can't where it doesn't.
 | CGC Cactus Canyon | `.rodata` of the ARM `pin` program | `cgc/pin_text` | no (room = text + its padding) | Cactus Canyon on the CGC rig |
 | CGC Pulp Fiction | the same, its service/test screens only (in-play words are pictures in `pin`) | `cgc/pin_text` | no | edit checked on 1.02's own `pin`: 21 bytes in place, every pointer still on a line start; no PF rig exists |
 | Pedretti TOTAN Remake | `.rodata` of the aarch64 `update/pp` (the CGC engine), reached by adrp+add pairs and relocations | `pedretti/pp_text` | no (room = text + its padding; lines the code copies with plain loads are left out) | 0.9.92's own `pp`: 3,379 lines, Extract then Write, 2 lines changed in place (53 bytes), every line still where it was, only `pp` differs in the update zip; the program needs the Pi's own libraries and hardware and there is no Pedretti rig, so it was not run |
-| Dutch Pinball TBL, Bride of Pinbot 2.0 | Python 2.7 code in the PyInstaller PYZ | `dp/tbl_text` | yes (PYZ and CArchive rebuilt) | TBL 1.15 on the DP rig |
+| Dutch Pinball TBL, Bride of Pinbot 2.0 | Python 2.7 code in the PyInstaller PYZ | `dp/tbl_text` | yes (PYZ and CArchive rebuilt) | TBL 1.15 on the DP rig; BOP2 1.21: 98 lines, an edited build boots exactly as far as stock (BOP2 can't reach attract on a PC: its launcher art is only on the machine's disk, see `tools/dp_emu/README.md`) |
 
 Proof shots: `work/artifacts/PAD-2159/` (`*_rig.png`, `*_text.png`).
 
 The CGC scanners keep a row only if it has a word (three letters in a row)
 once its codes are out, which drops lamp and switch tags (`GI3G`, `PL4.3`)
 and all-code strings (`%R2OA`).
+
+BOP2's older PyInstaller keeps its module offsets as Python 2 longs, which
+`core/py27_text` misread until PAD-2159's second round, so BOP2 had no rows.
 
 ## Where it doesn't, and why
 

@@ -84,8 +84,16 @@ class _Reader(object):
                 self.i += 1 + self.d[self.i]
             return None
         if t == b"l":
-            self.i += 2 * abs(self.u32())
-            return None
+            # a Python 2 long: base-2**15 digits (older PyInstaller builds,
+            # Bride of Pinbot 2.0's, keep their module offsets as these)
+            n = struct.unpack_from("<i", self.d, self.i)[0]
+            self.i += 4
+            v = 0
+            for k in range(abs(n)):
+                v |= struct.unpack_from("<H", self.d, self.i + 2 * k)[0] << (
+                    15 * k)
+            self.i += 2 * abs(n)
+            return -v if n < 0 else v
         if t in (b"s", b"t", b"u"):
             n = self.u32()
             raw = bytes(self.d[self.i:self.i + n])

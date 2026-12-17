@@ -132,3 +132,19 @@ def test_no_program_no_rows(tmp_path):
     (p / "1.15" / "start").write_bytes(b"\x7fELF not an archive")
     assert tbl_text.extract_text(str(p)) == 0
     assert not os.path.isfile(text_manifest.manifest_path(str(p)))
+
+
+def test_a_python2_long_is_read_whole():
+    # Bride of Pinbot 2.0's older PyInstaller keeps its PYZ offsets as
+    # Python 2 longs ("l", count, base-2**15 digits); reading one wrongly
+    # lost the whole table of contents, so the game had no rows
+    from pinball_decryptor.core import py27_text
+    big = 4550638
+    digits = [(big >> (15 * k)) & 0x7FFF for k in range(2)]
+    data = (b"(" + struct.pack("<i", 3) + b"i" + struct.pack("<i", 0)
+            + b"l" + struct.pack("<i", 2) + struct.pack("<2H", *digits)
+            + b"i" + struct.pack("<i", 8547) + b"N")
+    r = py27_text._Reader(data)
+    r.i = 0
+    assert r.obj() == [0, big, 8547]
+    assert r.obj() is None and r.i == len(data)

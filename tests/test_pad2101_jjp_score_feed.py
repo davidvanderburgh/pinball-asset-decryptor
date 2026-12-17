@@ -69,7 +69,7 @@ def test_the_folder_carries_the_cfg(root):
     names = [fn for fn, _p in mkjjpmodes.folder_files(str(root / label))]
     assert JF.CFG_NAME in names and mkjjpmodes.FEED_CFG == JF.CFG_NAME
     src = open(os.path.join(ROOT, "tools", "jjp_emu", "mkjjpmodes.py"), encoding="utf-8").read()
-    assert 'if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)):' in src   # stick: feed alone ok
+    assert 'if not modes and not any(os.path.isfile(os.path.join(a.modes, n)) for n in (FEED_CFG, LIGHTS_FILE)):' in src   # stick: feed alone ok
 
 
 def test_contract_is_sterns_shape_without_insider_logins_or_modes():
@@ -97,7 +97,7 @@ def test_runtime_hash_covers_the_feed_source():
     assert '"jjp_feed.c"' in src
     jm = open(os.path.join(ROOT, "tools", "jjp_emu", "jjpmodes.c"), encoding="utf-8").read()
     assert '#include "jjp_feed.c"' in jm and "feed_install(moddir);" in jm
-    assert jm.index("feed_install(moddir);") < jm.index("if (!npm && !nst) { watch_only(); return NULL; }")
+    assert jm.index("feed_install(moddir);") < jm.index("if (!npm && !nst && !lsh) { watch_only(); return NULL; }")
 
 
 # ---- the machine side: jjp_feed.c around a fake game -------------------------------------------------------------

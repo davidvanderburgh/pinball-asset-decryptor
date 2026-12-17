@@ -1,0 +1,41 @@
+# PAD-2139: light shows on JJP, Spooky and Pinball Brothers
+
+## Goal
+
+Bring Stern's Expression lights tab and its cabinet light shows to the other makers' games, and give a show the
+same look on every runtime.
+
+## Shape
+
+- **The tab.** `webui/tabs/lights.py` opens for JJP, Spooky and Pinball Brothers projects. `maker_lights.py` lays
+  out the title's cabinet lights from its port, offers the port's songs and the project's own audio, and saves
+  `lights.show` in the title's mode folder. It has no stock shows or recordings, because those are read off Stern's
+  game code.
+- **The file.** `lights.show` holds plain lines: `light <lane> <side> <u> <name>`, `show <loop> <name>`,
+  `song <key>`, and the steps (`blades|speakers <fx> <ms> <a> <b> <rate> <blend>`). A song key is the file's stem in
+  lower case, without `se_`.
+- **The patterns.** `tools/jjp_emu/lightshow.h` holds Stern's CAB FX arithmetic in C. `lightshow.py` (Spooky P-ROC)
+  and `LsCore` in `PadLights.cs` (Spooky Unity) port it, and `tests/test_pad2139_maker_lights.py` checks that all
+  three give the same colour for every light at every moment.
+- **The players.**
+  - JJP: `jjp_lights.c` in jjpmodes. A show starts when `sg_start` sees its song start, and it paints the lights on
+    the runtime's lamp layer.
+  - Spooky P-ROC: `LightShows` in `padmodes_proc.py` wraps `play_music` and paints LEDs through the game's
+    controller.
+  - Spooky Unity: `PadLights.cs` watches the music sources' clip names and paints with the lamp glue.
+  - Pinball Brothers: `pb_lights.h` wraps `Mix_LoadMUS` and `Mix_PlayMusic` in pinprog and paints through
+    `lamp_colors` and `lamp_set`. `mkpbmodes` adds `lampid` lines for the lamp numbers.
+- **The builders.** A folder with only `lights.show` builds a card for each maker.
+
+## Not carried
+
+- Spooky Godot and pinHeck titles have no cabinet strips, so the tab says so.
+- JJP titles without cabinet lights (Wonka and others) are refused in words the same way.
+
+## Proofs (muted, hidden)
+
+- JJP Godfather 02.03, booted as a CE: 449 of 449 lights, and the show runs on `bg_playerselect`.
+  `tools/jjp_emu/proof/pad2139/lights.sh`.
+- Pinball Brothers Predator 1.0.1: 94 of 94 lights. The show runs on the game's own song and lights the FAST LED
+  boards in its colours. `tools/pb_modes/proof_pblights.sh`.
+- Spooky Alice Cooper (P-ROC) and Beetlejuice (Unity): see the ticket's proof notes.

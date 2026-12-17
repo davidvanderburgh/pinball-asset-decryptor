@@ -596,7 +596,8 @@ def check_modes(mode_dir, port=None, blocks=True):
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
     stocks = stock_files(mode_dir, port)                 # PAD-2155: the game's own modes, changed (P-ROC)
     problems.extend(check_stock(mode_dir, port))
-    if not files and not stocks and not os.path.isfile(os.path.join(mode_dir, FEED_CFG)):   # PAD-2101: feed alone
+    if not files and not stocks and not any(os.path.isfile(os.path.join(mode_dir, n))   # PAD-2101 / PAD-2139: the
+                                            for n in (FEED_CFG, LIGHTS_FILE)):    # feed or light shows alone
         problems.append("no .mode files in %s" % mode_dir)
     if len(files) > MAX_MODES:
         problems.append("%d modes: the runtime takes %d" % (len(files), MAX_MODES))

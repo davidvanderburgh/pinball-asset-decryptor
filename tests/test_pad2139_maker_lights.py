@@ -7,6 +7,8 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 from pinball_decryptor.plugins import maker_lights as ML
 from pinball_decryptor.plugins.stern import cab_shows as CS
 from tests import test_stern_block_modes as T
@@ -152,6 +154,50 @@ def test_the_c_and_python_players_paint_every_light_alike(tmp_path):
     assert "game" in want and len(set(want)) > 150          # lanes with no steps, and shows ending, give the lights back
 
 
+_CS_DRIVER = """
+using System; using System.Collections.Generic; using System.IO;
+public static class Run {
+    public static int Main(string[] a) {
+        var L = new List<LsCore.Light>(); var S = new List<LsCore.Show>();
+        LsCore.Parse(File.ReadAllText(a[0]), L, S);
+        ulong[] times = { %s };
+        Console.Write(LsCore.Find(S, "se_SONG_3") + " " + LsCore.Find(S, "music/song_4.ogg") + " " + LsCore.Find(S, "x") + "\\n");
+        foreach (var s in S) foreach (var t in times) {
+            Console.Write((LsCore.Done(s, t) ? "1" : "0") + "\\n");
+            for (int k = 0; k < L.Count; k++) {
+                uint c = LsCore.ShowColour(L, s, k, t);
+                Console.Write((c == LsCore.GAME ? "game" : c.ToString("x6")) + "\\n");
+            }
+        }
+        return 0;
+    }
+}
+"""
+
+
+def test_the_unity_player_paints_every_light_as_the_others(tmp_path):
+    """PadLights.cs's core (LsCore), compiled alone, against the Python player (itself checked against the C)."""
+    import shutil
+    mcs, mono = shutil.which("mcs"), shutil.which("mono")
+    if not mcs or not mono:
+        pytest.skip("no Mono here (mcs, mono): Ubuntu's mono-mcs runs this")
+    lights, shows = ML.layout(_GODFATHER_LIKE), _shows()
+    ML.save(str(tmp_path), lights, shows)
+    path = ML.path(str(tmp_path))
+    (tmp_path / "run.cs").write_text(_CS_DRIVER % ", ".join(str(t) for t in _TIMES), encoding="utf-8")
+    cs = os.path.join(ROOT, "tools", "spooky_emu", "modes", "unity", "PadLights.cs")
+    r = subprocess.run([mcs, "-nologo", "-d:LS_CORE_ONLY", "-out:" + str(tmp_path / "run.exe"), cs,
+                        str(tmp_path / "run.cs")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    got = subprocess.run([mono, str(tmp_path / "run.exe"), path], capture_output=True, text=True,
+                         check=True).stdout.split("\n")[:-1]
+    want = _py_run(path)
+    assert got[0] == "3 4 -1"
+    assert len(want) == len(got)
+    bad = [(i, w, g) for i, (w, g) in enumerate(zip(want, got)) if w != g]
+    assert not bad, bad[:10]
+
+
 # ---- the wiring --------------------------------------------------------------------------------------------------
 def test_the_lights_tab_is_offered_on_each_makers_games():
     src = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "window.py"))
@@ -164,3 +210,63 @@ def test_each_makers_build_carries_the_shows():
         src = _read(os.path.join(ROOT, *rel))
         assert 'LIGHTS_FILE = "lights.show"' in src, rel
     assert CS.SHOWS_MAX == 32 and CS.STEPS_MAX == 128           # the players' LS_SHOWS / LS_STEPS
+
+
+def test_proc_player_wraps_each_music_call_on_its_own(tmp_path):
+    """Spooky P-ROC: each music call the player wraps still reaches its own method (Alice Cooper's ball start calls
+    play_music(key, loops=...); a closure shared in the loop sent it to fadeout_music and crashed the game)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("pm2139", os.path.join(LSPY, "padmodes_proc.py"))
+    pm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pm)
+    calls = []
+
+    class Sound(object):
+        music = {"foyer": 1, "base-music-bgm": 2}
+
+        def play_music(self, key, loops=0, start_time=0.0):
+            calls.append(("play", key, loops))
+
+        def stop_music(self):
+            calls.append(("stop",))
+
+        def fadeout_music(self, time_ms=450):
+            calls.append(("fade", time_ms))
+
+    class Led(object):
+        def __init__(self, n):
+            self.name = n
+
+    class Leds(object):
+        BackboardLED1 = Led("BackboardLED1")
+
+    class Ctl(object):
+        def __init__(self):
+            self.on = {}
+
+        def enable(self, name, priority=0, color=None):
+            self.on[name] = color
+
+        def disable(self, name, priority=0):
+            self.on.pop(name, None)
+
+    class Game(object):
+        def __init__(self):
+            self.sound, self.leds, self.LEDs = Sound(), Leds(), Ctl()
+
+        def tick(self):
+            pass
+
+    mdir = tmp_path / "modes"
+    mdir.mkdir()
+    (mdir / "lights.show").write_text("light 1 0 500 BackboardLED1\nshow 1 one\nsong foyer\n"
+                                      "blades solid 0 ff0000 000000 0 0\nspeakers solid 0 ff0000 000000 0 0\n")
+    pm.log = lambda msg: None
+    g = Game()
+    pl = pm.make_lights(g, str(mdir))
+    assert pl is not None
+    g.sound.play_music("foyer", loops=-1)
+    g.sound.fadeout_music(time_ms=300)
+    g.sound.play_music("base-music-bgm", loops=-1)
+    g.sound.stop_music()
+    assert calls == [("play", "foyer", -1), ("fade", 300), ("play", "base-music-bgm", -1), ("stop",)]

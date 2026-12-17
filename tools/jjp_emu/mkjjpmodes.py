@@ -240,7 +240,7 @@ def stick(a):
             print("problem: " + p)
         if problems and not a.force:
             raise Refused("%d problem(s) in %s (--force writes it anyway)" % (len(problems), a.modes))
-        if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)):
+        if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)) and not attract_items(a.modes):
             raise Refused("no .mode files in %s" % a.modes)
         tc = os.path.join(a.modes, "title.cfg")
         if not game and os.path.isfile(tc):
@@ -417,7 +417,7 @@ KEYS = collections.OrderedDict([
 #: keys a mode file may give on several lines, and how many lines the runtime takes (PAD-1508)
 REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "progress": 32, "setting": 16}
 #: title.cfg keys given on several lines (PAD-1515)
-TITLE_REPEATABLE = ("screen_move", "screen_hide", "stock_setting")
+TITLE_REPEATABLE = ("screen_move", "screen_hide", "stock_setting", "attract_item")
 #: start_on words -> the game's Hook<...>::list each one needs (jjpmodes.c EVENTS)
 START_EVENTS = collections.OrderedDict([
     ("ball_start", "HookBallStart_"), ("first_ball", "HookFirstBall_"), ("last_ball", "HookLastBall_"),
@@ -462,9 +462,21 @@ TITLE_KEYS = collections.OrderedDict([
     ("stock_setting", "stock_setting"),
     # PAD-2130: a handicap row per player, a difficulty row for every player (MODES.md "Handicap and difficulty")
     ("handicap", "handicap"), ("difficulty", "difficulty"),
+    # PAD-2136: the owner's photos, clips and text cards, a round of them in the game's attract
+    # (MODES.md "Your photos, clips and text cards in attract")
+    ("attract_item", "attract_item"), ("attract_every", "attract_every"), ("attract_champions", ("on", "off")),
 ])
 #: how many screen_move + screen_hide lines the runtime takes (jjpmodes.c GS_MOVES)
 MAX_SCREEN_LINES = 64
+#: PAD-2136: attract items (jjp_attract.c AT_MAX, AT_TEXT_LINES, its text[][64] and file[160]); every
+#: runtime takes the same
+ATTRACT_MAX_ITEMS = 16
+ATTRACT_TEXT_LINES = 6
+ATTRACT_LINE_CHARS = 63
+ATTRACT_FILE_CHARS = 159
+ATTRACT_PICTURE_SECONDS = 6
+ATTRACT_EVERY = (5, 3600, 60)            # least, most, default seconds between rounds
+ATTRACT_MAX_SECONDS = 600
 #: keys a .stock file takes (jjpmodes.c apply_stock_kv): one of the GAME's own modes, changed (PAD-1351)
 STOCK_KEYS = collections.OrderedDict([
     ("mode", "stockmode"), ("seconds", "int"), ("points", "int"), ("points_x", "decimal"),
@@ -490,6 +502,50 @@ def media_kind(fn):
         if ext in exts:
             return kind
     return None
+
+
+def parse_attract_item(v, exts=None):
+    """title.cfg `attract_item = <picture or clip> [seconds]` or `text [seconds] <line>|<line>` ->
+    (problem or None, {kind: picture|clip|text, file, seconds, lines}). *exts* = {media kind: extensions}
+    a runtime plays (MEDIA_EXTS by default). seconds 0 = a picture's 6, a clip to its end."""
+    w = (v or "").strip()
+    if not w:
+        return "needs a picture, a clip or text", None
+    first, _, rest = w.partition(" ")
+    rest = rest.strip()
+    if first.lower() == "text":
+        m = re.match(r"^(\d+)\s+(.*)$", rest)
+        secs, words = (int(m.group(1)), m.group(2)) if m else (0, rest)
+        lines = [x.strip() for x in words.split("|")]
+        if not words.strip() or not any(lines):
+            return "text needs words: text <seconds> <line>|<line>", None
+        if len(lines) > ATTRACT_TEXT_LINES:
+            return "text takes up to %d lines" % ATTRACT_TEXT_LINES, None
+        if any(len(x) > ATTRACT_LINE_CHARS for x in lines):
+            return "a text line takes up to %d letters" % ATTRACT_LINE_CHARS, None
+        if secs > ATTRACT_MAX_SECONDS:
+            return "seconds is 1 to %d" % ATTRACT_MAX_SECONDS, None
+        return None, {"kind": "text", "file": "", "seconds": secs or ATTRACT_PICTURE_SECONDS, "lines": lines}
+    if "/" in first or "\\" in first:
+        return "%s: a file of the mode folder, by its name alone" % first, None
+    if len(first) > ATTRACT_FILE_CHARS:
+        return "the file name is longer than %d letters" % ATTRACT_FILE_CHARS, None
+    ext = first.rsplit(".", 1)[-1].lower() if "." in first else ""
+    table = exts or MEDIA_EXTS
+    kind = next((k for k in ("picture_file", "video_file") if ext in table.get(k, ())), None)
+    if kind is None:
+        return "%s is not a picture or clip this game plays (%s)" % (
+            first, ", ".join(table.get("picture_file", ()) + table.get("video_file", ()))), None
+    secs = 0
+    if rest:
+        if not re.match(r"^\d+$", rest):
+            return "after the file, only its seconds", None
+        secs = int(rest)
+        if not 1 <= secs <= ATTRACT_MAX_SECONDS:
+            return "seconds is 1 to %d" % ATTRACT_MAX_SECONDS, None
+    if kind == "picture_file":
+        return None, {"kind": "picture", "file": first, "seconds": secs or ATTRACT_PICTURE_SECONDS, "lines": []}
+    return None, {"kind": "clip", "file": first, "seconds": secs, "lines": []}
 
 
 def is_sound_file(v):
@@ -708,6 +764,13 @@ def parse_stock_setting(v):
 def check_value(kind, v, port=None):
     """-> a problem string, or None."""
     words = _names(v)
+    if kind == "attract_item":
+        return parse_attract_item(v)[0]
+    if kind == "attract_every":
+        if not re.match(r"^\d+$", (v or "").strip()):
+            return "must be seconds, %d to %d" % ATTRACT_EVERY[:2]
+        n = int(v)
+        return None if ATTRACT_EVERY[0] <= n <= ATTRACT_EVERY[1] else "must be %d to %d seconds" % ATTRACT_EVERY[:2]
     if kind == "handicap":
         return parse_handicap(v)[0]
     if kind == "difficulty":
@@ -1044,13 +1107,33 @@ def start_needs_problems(modes):
     return out
 
 
+def attract_items(mode_dir):
+    """PAD-2136: the title.cfg's attract_item values, in order."""
+    tc = os.path.join(mode_dir, "title.cfg")
+    if not os.path.isfile(tc):
+        return []
+    with open(tc, encoding="utf-8", errors="replace") as f:
+        return [v for _n, k, v in parse_cfg(f.read()) if k == "attract_item"]
+
+
+def attract_file_problems(mode_dir, items, exts=None):
+    """PAD-2136: each attract_item's picture or clip must be in the mode folder (the build copies the folder's
+    media). *items* = [(line, value)]."""
+    out = []
+    for n, v in items:
+        p, it = parse_attract_item(v, exts)
+        if p is None and it["file"] and not os.path.isfile(os.path.join(mode_dir, it["file"])):
+            out.append("title.cfg:%d: attract_item %s, but there is no %s in the mode folder" % (n, it["file"], it["file"]))
+    return out
+
+
 def check_modes(mode_dir, port=None):
     """A mode folder checked the way jjpmodes.c will read it -> (modes, problems):
     modes = [{file, name, start, ...}], problems = ["file:line: ..."]."""
     problems, modes = [], []
     if not os.path.isdir(mode_dir):
         raise Refused("%s is not a folder" % mode_dir)
-    title, screen = {}, []
+    title, screen, attract = {}, [], []
     tpath = os.path.join(mode_dir, "title.cfg")
     if os.path.isfile(tpath):
         with open(tpath, encoding="utf-8", errors="replace") as f:
@@ -1064,6 +1147,12 @@ def check_modes(mode_dir, port=None):
                     problems.append("title.cfg:%d: %s %s" % (n, k, p))
                 if k == "stock_setting":                # PAD-2019: a line a stock row, checked above
                     continue
+                if k == "attract_item":                 # PAD-2136: a line an item, in order
+                    attract.append((n, v))
+                    if len(attract) == ATTRACT_MAX_ITEMS + 1:
+                        problems.append("title.cfg:%d: more than %d attract_item lines; the runtime takes %d"
+                                        % (n, ATTRACT_MAX_ITEMS, ATTRACT_MAX_ITEMS))
+                    continue
                 if k in TITLE_REPEATABLE:               # PAD-1515: a line each, up to the runtime's count
                     screen.append(v)
                     if len(screen) == MAX_SCREEN_LINES + 1:
@@ -1074,9 +1163,10 @@ def check_modes(mode_dir, port=None):
     pic = title.get("game_type_picture", "")
     if pic and media_kind(pic) and "/" not in pic and not os.path.isfile(os.path.join(mode_dir, pic)):
         problems.append("title.cfg: game_type_picture = %s, but there is no %s in the mode folder" % (pic, pic))
+    problems += attract_file_problems(mode_dir, attract)
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
     stocks = sorted(f for f in os.listdir(mode_dir) if f.endswith(".stock"))
-    if not files and not stocks:
+    if not files and not stocks and not attract:
         problems.append("no .mode or .stock files in %s" % mode_dir)
     if len(files) > MAX_MODES:
         problems.append("%d modes: the runtime takes %d, the rest are ignored" % (len(files), MAX_MODES))

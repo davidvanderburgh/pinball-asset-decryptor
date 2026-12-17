@@ -115,10 +115,11 @@ def test_a_game_it_cannot_add_to_says_why(tmp_path, monkeypatch):
     assert not os.path.isfile(os.path.join(proj, ".staged_changes.json"))
 
 
-def test_the_rail_shows_it_on_spike2_only(tmp_path):
+def test_the_rail_shows_it_on_spike2_and_the_custom_mode_makers(tmp_path):
     with web_app(tmp_path, mfr="stern", era="spike2") as w:
         tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}
         assert tabs["attract"]["visible"] and tabs["attract"]["group"] == "Make"
+    # PAD-2136: JJP, Spooky and Pinball Brothers get their own page of it
     with web_app(tmp_path / "jjp", mfr="jjp") as w:
         tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}
-        assert not tabs["attract"]["visible"]
+        assert tabs["attract"]["visible"]

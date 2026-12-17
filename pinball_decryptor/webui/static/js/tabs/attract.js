@@ -322,8 +322,84 @@ function FlipperSounds() {
   </div>`;
 }
 
+// PAD-2136: a Jersey Jack Pinball, Spooky or Pinball Brothers game: a round of the owner's items, kept with its modes
+const MK = {
+  every: "How long the game shows its own attract between rounds of your items, in seconds.",
+  seconds: "How long it stays on the screen, in seconds.",
+  clipSeconds: "How long it stays on the screen, in seconds. At 0 the clip plays to its end.",
+  champions: "Shows the champion of each mode's challenge game in attract. On by default.",
+  add: "Pick photos and clips on this PC. Each is copied into the game's mode folder, made into a format the game "
+    + "plays if it is not one.",
+  text: "Add a card of your own words. Up to 6 lines.",
+  folder: "Open the game's mode folder, where your photos and clips are kept with its modes.",
+};
+
+function MkRow({ it, n, last, L }) {
+  return html`<div class=${cx("at-row at-item", (it.missing || it.problem) && "bad")}>
+    <span class="muted small">${n + 1}.</span>
+    <span class="at-ic"><${Icon} name=${KIND_ICON[it.kind === "picture" ? "photo" : it.kind] || "image"} /></span>
+    ${it.kind === "text"
+      ? html`<textarea class="at-text" rows=${Math.max(1, (it.text || "").split("\n").length)}
+          onChange=${(e) => call("attract.mk_text", it.i, e.target.value)}>${it.text}</textarea>`
+      : html`<span class="at-name">${it.file}${it.missing ? html` <span class="bad small">(not in the mode folder)</span>` : null}</span>`}
+    ${it.problem ? html`<span class="bad small">${it.problem}</span>` : null}
+    <span class="sp"></span>
+    <span class="small muted">seconds</span>
+    <${Field} sm type="number" width="72px" min=${it.kind === "clip" ? 0 : 1} max=${L.seconds_max} value=${String(it.seconds)}
+      title=${it.kind === "clip" ? MK.clipSeconds : MK.seconds} onCommit=${(v) => call("attract.mk_seconds", it.i, v)} />
+    <${Button} size="sm" kind="ghost" icon="up" title="Earlier" disabled=${n === 0} onClick=${() => call("attract.mk_move", it.i, -1)} />
+    <${Button} size="sm" kind="ghost" icon="down" title="Later" disabled=${last} onClick=${() => call("attract.mk_move", it.i, 1)} />
+    <${Button} size="sm" kind="ghost" icon="x" title="Take it off" onClick=${() => call("attract.mk_remove", it.i)} />
+  </div>`;
+}
+
+function MakerPage({ s }) {
+  const m = s.mk;
+  const L = m.limits || {};
+  const items = m.items || [];
+  const full = items.length >= (L.max || 16);
+  const head = html`<${PageHead} title="Attract" sub=${s.intro}>
+    ${items.length ? html`<${Chip} kind="acc">${items.length} of ${L.max} items<//>` : null}
+    <${Button} icon="refresh" onClick=${() => call("attract.refresh")}>Read again<//>
+  <//>`;
+  if (!m.label || m.why) {
+    return html`<div class="page at-page">${head}<${Empty} title="Nothing to edit here" icon="info">${m.why}<//></div>`;
+  }
+  return html`<div class="page at-page">
+    ${head}
+    ${m.error ? html`<${Note} kind="warn">${m.error}<//>` : null}
+    <${Card} title=${`${m.title}: your attract items`}
+      sub="Shown full screen in this order. A flipper press or a game start takes them off.">
+      ${items.length
+        ? html`<div class="at-seq">${items.map((it, n) => html`<${MkRow} it=${it} n=${n} last=${n === items.length - 1} L=${L} />`)}</div>`
+        : html`<span class="muted small">No items yet. Add photos, clips or a text card.</span>`}
+      <div class="row">
+        <${Button} kind="primary" icon="plus" disabled=${full} title=${MK.add}
+          onClick=${() => call("attract.mk_add_files")}>Add photos or clips…<//>
+        <${Button} icon="text" disabled=${full} title=${MK.text} onClick=${() => call("attract.mk_add_text")}>Add a text card<//>
+        <span class="sp"></span>
+        <${Button} kind="ghost" icon="folder" title=${MK.folder} onClick=${() => call("attract.mk_open_folder")}>Open the mode folder<//>
+      </div>
+      ${m.accept ? html`<div class="small muted">This game plays ${m.accept}. Other pictures and clips are made into one of those when you add them.</div>` : null}
+    <//>
+    <${Card} title="How often">
+      <div class="row">
+        <span>Show your items every</span>
+        <${Field} sm type="number" width="80px" min=${L.every_min} max=${L.every_max} value=${String(m.every)}
+          title=${MK.every} onCommit=${(v) => call("attract.mk_set_every", v)} />
+        <span>seconds of the game's own attract.</span>
+      </div>
+    <//>
+    ${m.champions_shown ? html`<${Card} title="Champions">
+      <${Check} checked=${m.champions} title=${MK.champions}
+        onChange=${(v) => call("attract.mk_champions", v)} label="Show the champion of each mode's challenge game" />
+    <//>` : null}
+  </div>`;
+}
+
 export default function AttractTab() {
   const s = useNs("attract");
+  if (s.mk) return html`<${MakerPage} s=${s} />`;
   const head = html`<${PageHead} title="Attract" sub=${s.intro}>
     ${s.count ? html`<${Chip} kind="acc">${s.count} of ${s.max} items<//>` : null}
     <${Button} icon="refresh" disabled=${s.reading} onClick=${() => call("attract.refresh")}>Read again<//>

@@ -562,7 +562,8 @@ class WebWindow:
             "Test Card": _testcard_available(mfr),
             "Modes": self.modes_preview_on(mfr),
             # PAD-782: the attract mode editor rides the mode runtime (Stern Spike 2, and Spike 3: PAD-1998)
-            "Attract": g("modes"),
+            "Attract": g("modes") or ((g("jjp_modes") or g("spooky_modes") or g("pb_modes"))
+                                      and self.modes_preview_on(mfr)),     # PAD-2136: their title's mode folder
             # PAD-1658: the video mode maker starts on Stern Spike 2 (the mode runtime's); the others follow:
             # PAD-1674 JJP (the custom modes runtime carries the engine; a title's video modes sit in its mode folder),
             # PAD-1675 Spooky (its runtimes load the engine as a native library)

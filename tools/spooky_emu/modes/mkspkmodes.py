@@ -208,7 +208,16 @@ MEDIA_KEYS = ("sound_start", "sound_shot", "sound_complete", "sound_end", "music
 #: title.cfg: every mode's defaults (the panel), and the title it is for; coil_holds = on lets the
 #: title's modes hold coils (after a look at it on the machine, as on JJP)
 TITLE_KEYS = collections.OrderedDict([("game", "text"), ("coil_holds", ("on", "off")),
-                                      ("handicap", "handicap"), ("difficulty", "difficulty")])
+                                      ("handicap", "handicap"), ("difficulty", "difficulty"),
+                                      # PAD-2136: the owner's pictures, clips and text cards in attract
+                                      ("attract_item", "attract_item"), ("attract_every", "attract_every"),
+                                      ("attract_champions", ("on", "off"))])
+#: title.cfg keys given on several lines, a line each (PAD-2136)
+TITLE_REPEATABLE = ("attract_item",)
+#: engines whose runtime shows attract items (PAD-2136): pinHeck's dot-matrix display is run by a chip of
+#: its own and its game has no files; only JJP has challenge score tables for attract_champions to keep out
+ATTRACT_ENGINES = ("proc", "freewpc", "unity", "godot")
+ATTRACT_KEYS = ("attract_item", "attract_every")
 #: what the build writes into the staged title.cfg (never the person's)
 BUILD_TITLE_KEYS = ("points_scale", "trace_game", "trace_version")
 #: JJP keys the Spooky runtime does not run yet (docs/plans/spooky_modes.md ticket 8)
@@ -314,6 +323,10 @@ def keys_not_here(port):
         out.add("penalty")
     if port is not None and engine(port) not in LEVEL_ENGINES:
         out.update(LEVEL_KEYS)                   # PAD-2130
+    if port is not None and (engine(port) not in ATTRACT_ENGINES or port.get("screen") == "unity_player"):
+        out.update(ATTRACT_KEYS)                 # PAD-2136
+    if port is not None:
+        out.add("attract_champions")             # PAD-2136: JJP's challenge score tables only
     if port is not None and not (engine(port) in IN_PLACE_ENGINES and _place_ok(port)) \
             and not (engine(port) == "freewpc" and port.get("place_calls")):    # PAD-2038: PB's found mode starts
         out.add("in_place_of")
@@ -343,6 +356,16 @@ def _not_here(k, port, v=""):
     if k in LEVEL_KEYS and (v or "").strip().lower() in ("off", "yes", ""):
         return None                               # PAD-2130: asks for nothing
     t = port.get("title", "this game")
+    if k == "attract_champions":                  # PAD-2136
+        if (v or "").strip().lower() in ("on", ""):
+            return None
+        return "attract_champions is not on %s: it has no champion score tables of ours to leave out of attract" % t
+    if k in ATTRACT_KEYS:
+        if engine(port) == "pinheck":
+            return ("%s is not on %s: its screen is a dot-matrix display run by a chip of its own, and the game "
+                    "has no files of yours to show, so your pictures and cards cannot go in its attract" % (k, t))
+        return ("%s is not on %s: its screen is a separate player the game sends commands to, so your pictures "
+                "and cards cannot go in its attract" % (k, t))
     if engine(port) == "freewpc":                 # PAD-2032: Pinball Brothers (tools/padvm/pbmodes.h)
         return _pb_not_here(k, t)
     if k == "video_mode":
@@ -411,8 +434,17 @@ def media_exts(port, kind):
     return MEDIA.get(engine(port or {}), MEDIA["unity"]).get(kind, ())
 
 
+def attract_exts(port):
+    """{picture_file, video_file: endings} this title's runtime shows as an attract item (PAD-2136)."""
+    return {k: media_exts(port, k) for k in ("picture_file", "video_file")} if port is not None else None
+
+
 def check_value(kind, v, port):
     words = MJ._names(v)
+    if kind == "attract_item":                    # PAD-2136
+        return MJ.parse_attract_item(v, attract_exts(port))[0]
+    if kind == "attract_every":
+        return MJ.check_value(kind, v)
     if kind == "sound_or_file":
         if "." in v and v.rsplit(".", 1)[1].lower() in MJ.MEDIA_EXTS["sound_file"] + ("mp3",):
             return check_value("sound_file", v, port)
@@ -570,7 +602,7 @@ def check_modes(mode_dir, port=None, blocks=True):
     if not os.path.isdir(mode_dir):
         raise Refused("%s is not a folder" % mode_dir)
     title_name = (port or {}).get("title", "this game")
-    title = {}
+    title, attract = {}, []
     tpath = os.path.join(mode_dir, "title.cfg")
     if os.path.isfile(tpath):
         with open(tpath, encoding="utf-8", errors="replace") as f:
@@ -592,11 +624,18 @@ def check_modes(mode_dir, port=None, blocks=True):
                 p = check_value(kind, v, port)
                 if p:
                     problems.append("title.cfg:%d: %s %s" % (n, k, p))
+                if k == "attract_item":               # PAD-2136: a line an item, in order
+                    attract.append((n, v))
+                    if len(attract) == MJ.ATTRACT_MAX_ITEMS + 1:
+                        problems.append("title.cfg:%d: more than %d attract_item lines; the runtime takes %d"
+                                        % (n, MJ.ATTRACT_MAX_ITEMS, MJ.ATTRACT_MAX_ITEMS))
+                    continue
                 title[k] = v
+    problems.extend(MJ.attract_file_problems(mode_dir, attract, attract_exts(port)))
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
     stocks = stock_files(mode_dir, port)                 # PAD-2155: the game's own modes, changed (P-ROC)
     problems.extend(check_stock(mode_dir, port))
-    if not files and not stocks and not os.path.isfile(os.path.join(mode_dir, FEED_CFG)):   # PAD-2101: feed alone
+    if not files and not stocks and not attract and not os.path.isfile(os.path.join(mode_dir, FEED_CFG)):
         problems.append("no .mode files in %s" % mode_dir)
     if len(files) > MAX_MODES:
         problems.append("%d modes: the runtime takes %d" % (len(files), MAX_MODES))
@@ -860,6 +899,12 @@ def pad_files(mode_dir, port):
             if v and v not in sent and os.path.isfile(os.path.join(mode_dir, v)):
                 sent.add(v)
                 out.append(("modes/" + v, os.path.join(mode_dir, v), 0o644))
+    for v in MJ.attract_items(mode_dir):                # PAD-2136: the attract items' pictures and clips
+        _p, it = MJ.parse_attract_item(v, attract_exts(port))
+        n = (it or {}).get("file")
+        if n and n not in sent and os.path.isfile(os.path.join(mode_dir, n)):
+            sent.add(n)
+            out.append(("modes/" + n, os.path.join(mode_dir, n), 0o644))
     stamp = "PAD custom modes (mkspkmodes.py, runtime %s) for %s: %s\n" % (
         port.get("runtime", "?"), port.get("title", "?"), ", ".join(m["name"] for m in modes))
     out.append(("README.txt", stamp.encode("utf-8"), 0o644))

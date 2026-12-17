@@ -210,7 +210,7 @@ public class At { public int Secs; public string Sound; public bool Done; }
 public class PadRuntime {
     // keys a mode file may give on several lines (PAD-1508), newline-joined as the check reads them
     static readonly Dictionary<string, int> Repeatable = new Dictionary<string, int> {
-        { "shot_points", 8 }, { "start_also", 3 }, { "sound_at", 8 } };
+        { "shot_points", 8 }, { "start_also", 3 }, { "sound_at", 8 }, { "attract_item", 16 } };
     public const int ModeId = 9001;
     public string Dir;
     public List<CMode> All = new List<CMode>();
@@ -320,6 +320,7 @@ public class PadRuntime {
         if (PadLevels.HcOn || PadLevels.DfOn) {      // PAD-2130: the operator's page, in attract
             try { PadPage.Ready(Title); } catch (Exception e) { Loader.Log("settings page: FAIL - " + e); }
         }
+        try { PadAttract.Ready(Title, Dir); } catch (Exception e) { Loader.Log("attract items: FAIL - " + e); }   // PAD-2136
         if (PlaceWanted()) {             // PAD-2042: a mode takes the place of one of the game's own
             try { Loader.Log("in the place of the game's modes: " + Glue.Place(this)); }
             catch (Exception e) { Loader.Log("in the place of the game's modes cannot work: " + e.Message); }
@@ -970,6 +971,7 @@ public class PadRuntime {
     public void Frame() {
         float now = Time.unscaledTime;
         try { PadPage.Tick(); } catch (Exception e) { Loader.Log("settings page: " + e); }   // PAD-2130
+        try { PadAttract.Tick(); } catch (Exception e) { Loader.Log("attract items: " + e); }   // PAD-2136
         if (Trace.On != null) Trace.On.Poll();         // PAD-1806: the switches, before the modes react
         if (Feed.On != null) Feed.On.Poll();           // PAD-2101: the scores, for the score feed
         if (placeEarly.Count > 0 && now - placeEarlyAt > 2f) PlaceEarly(false);    // PAD-2042
@@ -1316,7 +1318,7 @@ public static class PadPage {
 
     // the left or right flipper button: the game's own names first (Scooby-Doo, Beetlejuice: left_flipper_button;
     // pinballController, Evil Dead: leftFlipper), then any switch that says flipper and the side, not EOS or upper
-    static int Flipper(string side) {
+    internal static int Flipper(string side) {
         string[] names = side == "left"
             ? new[] { "left_flipper_button", "leftFlipper", "flipperLwL", "flipper_button_ll", "LEFT FLIPPER BUTTON", "LEFT FLIPPER" }
             : new[] { "right_flipper_button", "rightFlipper", "flipperLwR", "flipper_button_lr", "RIGHT FLIPPER BUTTON", "RIGHT FLIPPER" };
@@ -1416,6 +1418,208 @@ public static class PadPage {
             style.Title = x.Label.ToUpperInvariant() + "  (" + (row + 1) + " of " + rows.Count + ")";
             panel.Page(style, x.Values[x.At], "LEFT FLIPPER: NEXT  RIGHT FLIPPER: CHANGE\nBOTH FLIPPERS: SAVE AND CLOSE");
         } catch (Exception e) { Loader.Log("settings page: drawing failed: " + e); }
+    }
+}
+
+// PAD-2136: the owner's pictures, clips and text cards, a round of them in the game's attract.
+// tools/jjp_emu/jjp_attract.c is the reference; every runtime plays them the same way.  title.cfg:
+//   attract_item = <picture or clip of the mode folder> [seconds]   (a picture 6 s, a clip to its end)
+//   attract_item = text [seconds] <line>|<line>                      (up to 6 lines, 6 s)
+//   attract_every = <seconds>                                        (the game's own attract between rounds, 60)
+// Up to 16 items, in order, full screen on black over the game's attract.  A flipper button, a game, a video mode
+// or the settings page takes the one up down.  The titles tell the runtime nothing of their service menu, so a
+// press of a coin-door button takes it down too and the round waits 5 minutes after the last one.
+public static class PadAttract {
+    const int Max = 16, Lines = 6, LineChars = 63;
+    const float DoorWait = 300f;
+    class Item { public int Kind; public string File = ""; public string[] Text = new string[0]; public float Secs; public bool Bad; public Texture2D Tex; }
+    static readonly List<Item> items = new List<Item>();
+    static readonly List<int> door = new List<int>();
+    static readonly HashSet<int> doorDown = new HashSet<int>();
+    static float every = 60f, nextAt, until, doorAt = -1e9f;
+    // the wall clock: Time.unscaledTime ran seconds ahead in a few frames while Halloween's attract loaded (PAD-2136 rig)
+    static readonly long born = DateTime.UtcNow.Ticks;
+    static float Wall() { return (float)((DateTime.UtcNow.Ticks - born) / 1e7); }
+    static bool inside, ended, lWas, rWas;
+    static int cur = -1, left = -1, right = -1;
+    static string font = "", colour = "ffffff", dir = "";
+    static GameObject root;
+
+    public static bool Up { get { return cur >= 0; } }
+
+    static string Get(Dictionary<string, string> d, string k, string def) { string v; return d.TryGetValue(k, out v) && v.Length > 0 ? v : def; }
+
+    public static void Ready(Dictionary<string, string> title, string d) {
+        dir = d;
+        string ev = Get(title, "attract_every", "").Trim();
+        int e;
+        every = ev.Length == 0 ? 60f : Mathf.Clamp(int.TryParse(ev, out e) ? e : 5, 5, 3600);
+        font = Get(title, "font_title", "");
+        colour = Get(title, "title_color", "ffffff");
+        foreach (var raw in Get(title, "attract_item", "").Split('\n')) {
+            string v = raw.Trim();
+            if (v.Length == 0) continue;
+            if (items.Count >= Max) { Loader.Log("title.cfg: more than " + Max + " attract_item lines; " + v + " left out"); continue; }
+            int sp = v.IndexOf(' ');
+            string w = sp < 0 ? v : v.Substring(0, sp), rest = sp < 0 ? "" : v.Substring(sp + 1).Trim();
+            var it = new Item();
+            if (w == "text") {
+                int sp2 = rest.IndexOf(' '), secs = 0;
+                string first = sp2 < 0 ? rest : rest.Substring(0, sp2);
+                if (first.Length > 0 && first.All(char.IsDigit) && int.TryParse(first, out secs))
+                    rest = sp2 < 0 ? "" : rest.Substring(sp2 + 1).Trim();
+                else secs = 0;
+                if (rest.Length == 0) { Loader.Log("title.cfg: attract_item text with no words: left out"); continue; }
+                it.Kind = 2;
+                it.Secs = secs > 0 ? secs : 6f;
+                it.Text = rest.Split('|').Take(Lines).Select(x => { x = x.Trim(); return x.Length > LineChars ? x.Substring(0, LineChars) : x; }).ToArray();
+            } else {
+                it.File = w;
+                it.Kind = Path.GetExtension(w).ToLowerInvariant() == ".webm" ? 1 : 0;
+                float s = 0f;
+                if (rest.Length > 0) float.TryParse(rest, NumberStyles.Float, CultureInfo.InvariantCulture, out s);
+                it.Secs = Math.Max(0f, s);
+                if (it.Kind == 0 && it.Secs <= 0f) it.Secs = 6f;
+                string p = Path.Combine(dir, w);
+                if (!System.IO.File.Exists(p)) { it.Bad = true; Loader.Log("attract item " + (items.Count + 1) + ": no " + w + " in the mode folder; left out"); }
+                else if (it.Kind == 0) {
+                    var tex = new Texture2D(2, 2);
+                    if (ImageConversion.LoadImage(tex, System.IO.File.ReadAllBytes(p))) {
+                        it.Tex = tex;
+                        Loader.Log("attract item " + (items.Count + 1) + ": picture " + w + " " + tex.width + "x" + tex.height);
+                    } else { it.Bad = true; Loader.Log("attract item " + (items.Count + 1) + ": picture " + w + " could not be read (png or jpg); left out"); }
+                }
+            }
+            items.Add(it);
+        }
+        if (items.Count == 0) return;
+        left = PadPage.Flipper("left"); right = PadPage.Flipper("right");
+        foreach (var sw in Glue.Switches()) {
+            string low = ((sw.Sym ?? "") + " " + (sw.Label ?? "")).ToLowerInvariant();
+            if (sw.Num == left || sw.Num == right || low.Contains("flipper")) continue;
+            if (new[] { "service", "menu", "enter", "select", "volume", "door", "exit" }.Any(x => low.Contains(x))) door.Add(sw.Num);
+        }
+        Loader.Log("attract items: " + items.Count + ", a round every " + (int)every + " s of the game's attract" +
+            (left >= 0 || right >= 0 ? "; a flipper button takes one down" : "") + "; " + door.Count + " coin-door button(s) hold it off " + (int)DoorWait + " s");
+    }
+
+    static void Stop(string why) {
+        if (cur < 0) return;
+        Loader.Log("attract item " + (cur + 1) + " down: " + why);
+        if (root != null) UnityEngine.Object.Destroy(root);
+        root = null;
+        cur = -1;
+    }
+
+    static RectTransform Child(string n, Vector2 lo, Vector2 hi) {
+        var g = new GameObject(n);
+        g.transform.SetParent(root.transform, false);
+        var rt = g.AddComponent<RectTransform>();
+        rt.anchorMin = lo; rt.anchorMax = hi;
+        rt.offsetMin = rt.offsetMax = Vector2.zero;
+        return rt;
+    }
+
+    static bool Begin(int i, float t) {
+        var it = items[i];
+        if (it.Bad) return false;
+        root = new GameObject("PadAttractItem");
+        UnityEngine.Object.DontDestroyOnLoad(root);
+        var c = root.AddComponent<Canvas>();
+        c.renderMode = RenderMode.ScreenSpaceOverlay;
+        c.sortingOrder = 29998;                      // over the game's attract, under a mode's picture and the panel
+        var sc = root.AddComponent<CanvasScaler>();
+        sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        sc.referenceResolution = new Vector2(1920, 1080);
+        Child("black", Vector2.zero, Vector2.one).gameObject.AddComponent<Image>().color = Color.black;   // the game's attract never shows through
+        var full = new[] { 0, 0, 100, 100 };
+        ended = false;
+        if (it.Kind == 0) {
+            var img = Child("picture", Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>();
+            img.texture = it.Tex;
+            Files.Place(img.rectTransform, full, it.Tex.width, it.Tex.height);
+        } else if (it.Kind == 1) {
+            var g = Child("clip", Vector2.zero, Vector2.one).gameObject;
+            var img = g.AddComponent<RawImage>();
+            var vp = g.AddComponent<VideoPlayer>();
+            vp.playOnAwake = false;
+            vp.source = VideoSource.Url;
+            vp.url = "file://" + Path.Combine(dir, it.File);
+            vp.isLooping = false;
+            vp.audioOutputMode = VideoAudioOutputMode.None;      // silent
+            vp.renderMode = VideoRenderMode.RenderTexture;
+            img.color = new Color(0, 0, 0, 0);
+            Files.Place(img.rectTransform, full, 16, 9);
+            vp.prepareCompleted += p => {
+                var rt = new RenderTexture((int)Math.Max(16, p.width), (int)Math.Max(16, p.height), 0);
+                p.targetTexture = rt;
+                img.texture = rt;
+                img.color = Color.white;
+                Files.Place(img.rectTransform, full, p.width, p.height);
+                p.Play();
+            };
+            vp.loopPointReached += p => ended = true;
+            int n = i;
+            vp.errorReceived += (p, e) => { Loader.Log("attract item " + (n + 1) + ": clip " + items[n].File + ": " + e + "; left out"); items[n].Bad = true; ended = true; };
+            vp.Prepare();
+        } else {
+            int n = it.Text.Length;
+            float lh = 0.8f / Math.Max(3, n), y0 = (1f - lh * n) / 2f;
+            var f = Port.Font(font);
+            for (int k = 0; k < n; k++) {
+                float top = y0 + k * lh + lh * 0.12f, bottom = top + lh * 0.76f;
+                var tm = Child("line" + k, new Vector2(0.06f, 1f - bottom), new Vector2(0.94f, 1f - top)).gameObject.AddComponent<TMPro.TextMeshProUGUI>();
+                if (f != null) tm.font = f;
+                tm.color = Panel.Colour(colour);
+                tm.alignment = TMPro.TextAlignmentOptions.Center;
+                tm.enableAutoSizing = true;
+                tm.fontSizeMin = 10;
+                tm.fontSizeMax = 300;
+                tm.enableWordWrapping = false;
+                tm.text = "<noparse>" + it.Text[k] + "</noparse>";
+            }
+        }
+        cur = i;
+        until = t + (it.Secs > 0f ? it.Secs : 600f);      // a clip with no seconds: its end, at most 10 min
+        Loader.Log("attract item " + (i + 1) + " up: " + (it.Kind == 2 ? "text card " + it.Text[0] : it.File) + " for " +
+            (it.Secs > 0f ? "its seconds" : "its length"));
+        return true;
+    }
+
+    // once a frame
+    public static void Tick() {
+        if (items.Count == 0) return;
+        float t = Wall();
+        bool l = left >= 0 && Glue.SwitchHeld(left), r = right >= 0 && Glue.SwitchHeld(right);
+        bool press = (l && !lWas) || (r && !rWas);
+        lWas = l; rWas = r;
+        foreach (int d in door) {
+            bool h = Glue.SwitchHeld(d);
+            if (h && doorDown.Add(d)) {
+                if (t - doorAt >= DoorWait) Loader.Log("attract items: " + Glue.SwitchName(d) + " pressed; they wait " + (int)DoorWait + " s");
+                doorAt = t;
+            } else if (!h) doorDown.Remove(d);
+        }
+        bool doorNow = t - doorAt < DoorWait;
+        if (Glue.HasPlayers() || PadVideo.Any() || PadPage.IsOpen || doorNow) {
+            if (cur >= 0) Stop(PadPage.IsOpen ? "the settings page opened" : doorNow ? "a coin-door button" :
+                PadVideo.Any() ? "a video mode started" : "the game left attract");
+            inside = false;
+            return;
+        }
+        if (!inside) { inside = true; nextAt = t + every; }
+        if (cur >= 0 && press) { Stop("a flipper button"); nextAt = t + every; return; }
+        if (cur >= 0) {
+            if (t < until && !(items[cur].Kind == 1 && ended)) return;
+            int next = cur + 1;
+            Stop(items[cur].Kind == 1 && ended ? "the clip ended" : "its time");
+            for (; next < items.Count; next++) if (Begin(next, t)) return;
+            nextAt = t + every;
+            return;
+        }
+        if (t < nextAt) return;
+        for (int i = 0; i < items.Count; i++) if (Begin(i, t)) return;
+        nextAt = t + every;
     }
 }
 
@@ -1590,7 +1794,7 @@ public static class Files {
     }
 
     // fitted in the box (x y w h, percent of the screen), its shape kept, centred
-    static void Place(RectTransform rt, int[] b, double w, double h) {
+    internal static void Place(RectTransform rt, int[] b, double w, double h) {
         float sw = 1920f, sh = 1080f;
         float bw = sw * b[2] / 100f, bh = sh * b[3] / 100f;
         float k = Math.Min(bw / (float)Math.Max(w, 1), bh / (float)Math.Max(h, 1));

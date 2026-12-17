@@ -1,0 +1,181 @@
+"""PAD-2136: the owner's photos, clips and text cards in attract on JJP, Spooky and Pinball Brothers -
+the title.cfg keys and their checkers, the shared helper behind the Attract tab, the tab's maker page and
+the JJP runtime's source."""
+import os
+import re
+
+import pytest
+
+from tests.webui_harness import web_app
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+
+def _mj():
+    from pinball_decryptor.plugins.jjp import custom_modes as JCM
+    return JCM.mk()
+
+
+def _sk():
+    from pinball_decryptor.plugins.spooky import custom_modes as SCM
+    return SCM.mk()
+
+
+# ---- the value checker -------------------------------------------------------------------------------------
+
+def test_items_parse_by_kind():
+    mj = _mj()
+    p, it = mj.parse_attract_item("arcade.png")
+    assert p is None and it["kind"] == "picture" and it["seconds"] == 6
+    p, it = mj.parse_attract_item("team.mp4 12")
+    assert p is None and it["kind"] == "clip" and it["seconds"] == 12
+    p, it = mj.parse_attract_item("team.mp4")
+    assert p is None and it["seconds"] == 0                 # a clip plays to its end
+    p, it = mj.parse_attract_item("text 8 WELCOME TO|THE ARCADE")
+    assert p is None and it["kind"] == "text" and it["seconds"] == 8 and it["lines"] == ["WELCOME TO", "THE ARCADE"]
+
+
+@pytest.mark.parametrize("value, says", [
+    ("text 5 a|b|c|d|e|f|g", "6 lines"),
+    ("arcade.png 0", "1 to 600"),
+    ("arcade.png 601", "1 to 600"),
+    ("pics/arcade.png", "by its name alone"),
+    ("notes.txt", "not a picture or clip"),
+])
+def test_bad_items_say_why(value, says):
+    p, _ = _mj().parse_attract_item(value)
+    assert p and says in p
+
+
+def test_every_is_5_to_3600():
+    mj = _mj()
+    assert mj.check_value("attract_every", "60") is None
+    assert "5 to 3600" in (mj.check_value("attract_every", "4") or "")
+    assert "5 to 3600" in (mj.check_value("attract_every", "3601") or "")
+
+
+def _said(d):
+    errors, warnings = _mj().check_modes(d)
+    return list(errors) + list(warnings)
+
+
+def _folder(tmp_path, lines, files=()):
+    d = tmp_path / "modes"
+    d.mkdir()
+    (d / "title.cfg").write_text("game = Godfather\n" + "".join(l + "\n" for l in lines), encoding="utf-8")
+    for f in files:
+        (d / f).write_bytes(b"x")
+    return str(d)
+
+
+def test_jjp_checker_passes_a_folder_of_attract_items_alone(tmp_path):
+    mj = _mj()
+    d = _folder(tmp_path, ["attract_item = a.png", "attract_item = text WELCOME", "attract_every = 30"], ["a.png"])
+    assert not [p for p in _said(d) if "attract" in p or "no .mode" in p]
+
+
+def test_jjp_checker_says_a_file_is_missing(tmp_path):
+    d = _folder(tmp_path, ["attract_item = gone.png"])
+    probs = _said(d)
+    assert any("there is no gone.png in the mode folder" in p for p in probs)
+
+
+def test_jjp_checker_stops_at_16(tmp_path):
+    d = _folder(tmp_path, ["attract_item = text %d HI" % (n % 9 + 1) for n in range(17)])
+    assert any("more than 16 attract_item" in p for p in _said(d))
+
+
+def test_spooky_says_why_pinheck_and_alice_cooper_cannot():
+    sk = _sk()
+    assert "attract_item" in sk.keys_not_here({"engine": "pinheck"})
+    assert "attract_item" in sk.keys_not_here({"engine": "unity", "screen": "unity_player"})
+    assert "attract_item" not in sk.keys_not_here({"engine": "godot"})
+    assert "attract_champions" in sk.keys_not_here({"engine": "godot"})
+    why = sk._not_here("attract_item", {"engine": "pinheck"}, "x")
+    assert why and "dot" in why.lower()
+
+
+# ---- the shared helper -------------------------------------------------------------------------------------
+
+@pytest.fixture
+def jjp_title(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAD_JJP_MODES_DIR", str(tmp_path / "jjp_modes"))
+    from pinball_decryptor.plugins.jjp import custom_modes as CM
+    card = tmp_path / "Godfather-v02.03.iso"
+    card.write_bytes(b"")
+    label = CM.label_for_card(str(card))
+    assert label
+    CM.title_dir(label)
+    return CM, label
+
+
+def test_write_then_read_round_trips(jjp_title):
+    from pinball_decryptor.plugins.jjp import maker_attract as MA
+    CM, label = jjp_title
+    d = CM.title_dir(label)
+    open(os.path.join(d, "a.png"), "wb").close()
+    items = [{"kind": "picture", "file": "a.png", "seconds": 9, "text": ""},
+             {"kind": "text", "file": "", "seconds": 5, "text": "WELCOME\nPRESS START"}]
+    MA.write(CM, label, items, every=45, champions=False)
+    got = MA.read(CM, label)
+    assert [(i["kind"], i["seconds"]) for i in got["items"]] == [("picture", 9), ("text", 5)]
+    assert got["items"][1]["text"] == "WELCOME\nPRESS START"
+    assert got["every"] == 45 and got["champions"] is False and not got["items"][0]["missing"]
+    MA.write(CM, label, got["items"], every=60, champions=True)
+    t = CM.read_title(label)
+    assert "attract_every" not in t and "attract_champions" not in t     # defaults are left out
+
+
+def test_bring_in_makes_a_picture_into_one_the_game_shows(jjp_title, tmp_path):
+    from PIL import Image
+    from pinball_decryptor.plugins.jjp import maker_attract as MA
+    CM, label = jjp_title
+    ex = MA.exts(CM, label)
+    src = tmp_path / "my photo.tif"
+    Image.new("RGB", (8, 8), (200, 0, 0)).save(src)
+    it, why = MA.bring_in(CM, label, str(src))
+    assert why is None and it["kind"] == "picture" and " " not in it["file"]
+    assert it["file"].rsplit(".", 1)[1] in ex["picture_file"]
+    assert os.path.isfile(os.path.join(CM.title_dir(label), it["file"]))
+    it, why = MA.bring_in(CM, label, str(tmp_path / "notes.txt"))
+    assert it is None and "not a picture or a clip" in why
+
+
+# ---- the Attract tab ---------------------------------------------------------------------------------------
+
+def test_the_attract_tab_edits_a_jjp_title(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAD_JJP_MODES_DIR", str(tmp_path / "jjp_modes"))
+    card = tmp_path / "Godfather-v02.03.iso"
+    card.write_bytes(b"")
+    with web_app(tmp_path, mfr="jjp") as w:
+        tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}
+        assert tabs["attract"]["visible"]
+        w.run(lambda: w.window.extract_input_var.set(str(card)))
+        w.call("attract.refresh")
+        mk = w.state("attract")["mk"]
+        assert mk and mk["label"] and mk["champions_shown"] and not mk["why"]
+        assert w.call("attract.mk_add_text", "WELCOME\nTO THE ARCADE") is True
+        assert w.call("attract.mk_add_text", "SECOND") is True
+        assert w.call("attract.mk_seconds", 0, "9") is True
+        assert w.call("attract.mk_move", 1, -1) is True
+        assert w.call("attract.mk_set_every", "120") is True
+        assert w.call("attract.mk_champions", False) is True
+        mk = w.state("attract")["mk"]
+        assert [i["text"] for i in mk["items"]] == ["SECOND", "WELCOME\nTO THE ARCADE"]
+        assert mk["items"][1]["seconds"] == 9 and mk["every"] == 120 and mk["champions"] is False
+        assert w.call("attract.mk_remove", 0) is True
+        assert len(w.state("attract")["mk"]["items"]) == 1
+
+
+# ---- the JJP runtime ---------------------------------------------------------------------------------------
+
+def test_jjp_runtime_parses_without_newer_glibc_calls():
+    src = open(os.path.join(ROOT, "tools", "jjp_emu", "jjp_attract.c"), encoding="utf-8").read()
+    code = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+    for call in ("sscanf(", "strtol(", "atol(", "atoi("):  # the game image's glibc lacks __isoc23_*
+        assert call not in code
+    for line in ("attract item %d up:", "attract item %d down:", "a flipper button"):
+        assert line in src
+    assert '#include "jjp_attract.c"' in open(os.path.join(ROOT, "tools", "jjp_emu", "jjpmodes.c"),
+                                              encoding="utf-8").read()

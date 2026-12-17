@@ -22,6 +22,10 @@
  *   ($PADVM_DIR/padmodes.shared); each SDL_RenderPresent of the main screen draws every running mode's video (the
  *   game's own GStreamer) and picture (SDL2_image), then the panel in a box with the game's own SDL2_ttf and one of
  *   its own fonts (fonts/<file>.ttf, beside vidprog), or the mode's font_title / font_value / font_timer.
+ *   PAD-2136: ATTRACT ITEMS. The owner's pictures, clips and text cards (title.cfg attract_item), a round of them
+ *   every attract_every seconds while the game is in attract, full screen on black. pinprog says in the shared file
+ *   when the game is in attract (no game, none of our menus, no coin-door button for 10 minutes) and counts the
+ *   presses of its buttons; vidprog plays the round and takes an item down on a press or as attract ends.
  */
 #define PM_MAX 24
 #define PM_SW 16
@@ -107,6 +111,9 @@ typedef struct {
     uint32_t gauge_rgb;
     struct { volatile int32_t on, sel, n, secs; uint32_t rgb; char title[36], item[12][32]; } menu;
     char menu_hint[64];                    /* PAD-2130: under the choices in place of the seconds, "" none */
+    /* PAD-2136, after the rest (the same magic: both programs run the one preload, and pinprog zeroes the file) */
+    volatile int32_t att_ok;               /* the game is in attract and attract items may show */
+    volatile uint32_t att_press;           /* moves on each press of one of the game's buttons */
 } pm_shared_t;
 
 typedef struct { int kind; uintptr_t ops; int was, claimed; } pm_gm_t;  /* kind 't' timed mode, 'm' multiball;
@@ -180,10 +187,58 @@ static struct {
     char path[720];
 } PL = {.df = 2, .btn = {-1, -1}};
 
+/* PAD-2136: the owner's attract items (title.cfg attract_item, attract_every), as mkpbmodes.py writes them:
+   attract_item pic|clip|text <seconds, 0 = its own> <file | line|line> */
+#define PA_MAX 16
+#define PA_LINES 6
+#define PA_AWAY 600                                               /* s with none after a coin-door button */
+struct pa_item { int kind; char file[PM_PATH]; char text[PA_LINES][64]; int nlines, ms; };  /* 0 pic, 1 clip, 2 text */
+static struct {
+    struct pa_item it[PA_MAX];
+    int n, every, btn[24], nbtn, svc[8], nsvc;
+    char font[PM_PATH];
+    uint32_t rgb;
+    volatile unsigned press, svc_press;                           /* pinprog: from pm_edge */
+    unsigned svc_seen;
+    double away_until;
+    int why;                                                      /* pinprog: why none may show, 0 in attract */
+    int cur, was_ok, bad, clip_over;                              /* vidprog: the item up, -1 none */
+    unsigned press_seen;
+    uint32_t seq;
+    double next_at, until;
+} PA = {.every = 60, .cur = -1, .why = -1};
+
+static void pa_cfg(const char *v)
+{
+    if (PA.n >= PA_MAX) { say("modes: more than %d attract items; %s left out", PA_MAX, v); return; }
+    char kind[8] = "";
+    int secs = 0, off = 0;
+    if (sscanf(v, "%7s %d %n", kind, &secs, &off) < 2 || !v[off]) return;
+    struct pa_item *it = &PA.it[PA.n];
+    memset(it, 0, sizeof *it);
+    it->kind = !strcmp(kind, "clip") ? 1 : !strcmp(kind, "text") ? 2 : 0;
+    it->ms = (secs > 0 ? secs : it->kind == 1 ? 0 : 6) * 1000;
+    if (it->kind != 2) { snprintf(it->file, sizeof it->file, "%s", v + off); PA.n++; return; }
+    for (const char *q = v + off; *q && it->nlines < PA_LINES; ) {
+        const char *e = strchr(q, '|');
+        size_t L = e ? (size_t)(e - q) : strlen(q);
+        if (L >= sizeof it->text[0]) L = sizeof it->text[0] - 1;
+        memcpy(it->text[it->nlines], q, L);
+        it->text[it->nlines++][L] = 0;
+        if (!e) break;
+        q = e + 1;
+    }
+    if (it->nlines) PA.n++;
+}
+
 /* a switch went made (on 1) or open: from the board's own read, any thread */
 static void pm_edge(int sw, int on)
 {
     if (sw >= 0 && sw < 256) PL.down[sw] = (uint8_t)(on ? 1 : 0);   /* PAD-2130: the page's held buttons */
+    if (on && PA.n) {                                             /* PAD-2136: a press takes an attract item down */
+        for (int i = 0; i < PA.nbtn; i++) if (PA.btn[i] == sw) { PA.press++; break; }
+        for (int i = 0; i < PA.nsvc; i++) if (PA.svc[i] == sw) { PA.svc_press++; break; }
+    }
     if (!PM.on || !on || sw < 0 || sw > 255) return;
     unsigned h = pm_qh;
     if (h - pm_qt >= 512) return;                                 /* a full queue drops the newest */
@@ -288,6 +343,12 @@ static void pm_init(void)
         else if (!strcmp(k, "levels"))                            /* PAD-2130: hc_on h1 h2 h3 h4 df_on df */
             sscanf(v, "%d %d %d %d %d %d %d", &PL.hc_on, &PL.hc[0], &PL.hc[1], &PL.hc[2], &PL.hc[3], &PL.df_on, &PL.df);
         else if (!strcmp(k, "pbuttons")) sscanf(v, "%d %d", &PL.btn[0], &PL.btn[1]);
+        else if (!strcmp(k, "attract_item")) pa_cfg(v);           /* PAD-2136 */
+        else if (!strcmp(k, "attract_every")) { int e = atoi(v); PA.every = e < 5 ? 5 : e > 3600 ? 3600 : e; }
+        else if (!strcmp(k, "attract_font")) snprintf(PA.font, sizeof PA.font, "%s", v);
+        else if (!strcmp(k, "attract_rgb")) PA.rgb = pm_hex(v);
+        else if (!strcmp(k, "abuttons")) PA.nbtn = pm_list(v, PA.btn, 24);
+        else if (!strcmp(k, "aservice")) PA.nsvc = pm_list(v, PA.svc, 8);
         else if (!strcmp(k, "addr")) {
             char nm[40];
             unsigned long x;
@@ -398,6 +459,8 @@ static void pm_init(void)
         for (int k = 0, j = PM.m[i].inside; j >= 0; j = PM.m[j].inside)
             if (++k > PM.n) { PM.m[i].inside = -1; break; }        /* a ring of modes inside each other */
     }
+    if (PA.n)
+        say("modes: attract items: %d, a round every %d s in attract; %d buttons take one down", PA.n, PA.every, PA.nbtn);
     if (role == 2) { pm_shared_map(); PM.on = PM.sh != NULL; return; }
     /* pinprog: this program, and no other, is the one the places were read from */
     uint8_t *b = NULL;
@@ -914,6 +977,25 @@ static void pl_tick(int in_game)
     if (left != PL.secs && left >= 0) { PL.secs = left; pl_show(); }
 }
 
+/* PAD-2136, each tick, game process: is the game in attract for the owner's items, and the presses that take one down */
+static void pa_tick(int in_game)
+{
+    if (!PA.n || !PM.sh) return;
+    double now = now_s();
+    if (PA.svc_press != PA.svc_seen) {                            /* the operator at the coin door: the service menu */
+        PA.svc_seen = PA.svc_press;
+        if (PA.away_until <= now) say("modes: attract items: a coin-door button: none for %d s", PA_AWAY);
+        PA.away_until = now + PA_AWAY;
+    }
+    if (in_game) PA.away_until = 0;
+    int why = in_game ? 1 : PL.open || PB.menu_i >= 0 ? 2 : now < PA.away_until ? 3 : 0;   /* 0: in attract */
+    static const char *const say_why[4] = {"the game is in attract", "a game is on", "a menu of ours is open",
+                                           "away (the coin door)"};
+    PM.sh->att_ok = !why;
+    if (why != PA.why) { PA.why = why; say("modes: attract items: %s", say_why[why]); }
+    PM.sh->att_press = PA.press;
+}
+
 static void pm_start(int i, const char *why)
 {
     pm_mode_t *m = &PM.m[i];
@@ -1204,6 +1286,7 @@ static void pm_tick(void)
     }
     int g = *PM.in_game, t = *PM.in_tilt, bo = *PM.in_bonus, up = *PM.player_up, bu = *PM.ball_up, pf = *PM.valid_playfield;
     pl_tick(g);                                                   /* PAD-2130: the operator's page */
+    pa_tick(g);                                                   /* PAD-2136: the owner's attract items */
     if (g && !PM.last_in_game)                                     /* a new game: every count starts again */
         for (int i = 0; i < PM.n; i++) {
             pm_mode_t *m = &PM.m[i];
@@ -1594,7 +1677,9 @@ static struct {
     void (*mini_unref)(void *);
     int (*seek)(void *, int, int, int64_t);
 } gs;
-static struct { void *pipe, *sink; SDL_Texture *t; int w, h; uint32_t runs; } pm_vid[PM_MAX + 1];   /* + a Blocks clip */
+static struct { void *pipe, *sink; SDL_Texture *t; int w, h; uint32_t runs; } pm_vid[PM_MAX + 2];   /* + a Blocks clip,
+                                                                                                    an attract clip */
+#define PA_SLOT (PM_MAX + 1)
 
 static int pm_gst(void)
 {
@@ -1743,9 +1828,122 @@ static void pm_block_lines(SDL_Renderer *r, int W, int H)
     }
 }
 
+/* ------------------------------------------------------------------- PAD-2136: the owner's attract items, vidprog */
+static struct { SDL_Texture *t; int w, h, tried; } pa_pic[PA_MAX];
+
+static const char *pa_what(int i)
+{
+    static char b[200];
+    struct pa_item *it = &PA.it[i];
+    if (it->kind == 2) snprintf(b, sizeof b, "text \"%s\"%s", it->text[0], it->nlines > 1 ? "..." : "");
+    else snprintf(b, sizeof b, "%s %s", it->kind ? "clip" : "picture", it->file);
+    return b;
+}
+
+static void pa_down(const char *why, double now)
+{
+    say("modes: attract item %d down: %s", PA.cur + 1, why);
+    if (pm_vid[PA_SLOT].pipe) pm_video_stop(PA_SLOT);
+    PA.cur = -1;
+    PA.next_at = now + PA.every;
+}
+
+static void pa_up(int i, double now)
+{
+    struct pa_item *it = &PA.it[i];
+    PA.cur = i; PA.bad = PA.clip_over = 0; PA.seq++;
+    PA.until = now + (it->ms > 0 ? it->ms : 600000) / 1000.0;     /* a clip with no seconds: its end, at most 10 min */
+    if (it->ms > 0) say("modes: attract item %d up: %s, %d s", i + 1, pa_what(i), it->ms / 1000);
+    else say("modes: attract item %d up: %s, to its end", i + 1, pa_what(i));
+}
+
+/* each frame: the round's next step -> 1 an item is up */
+static int pa_frame(void)
+{
+    if (!PA.n) return 0;
+    double now = now_s();
+    int ok = PM.sh->att_ok, pressed = PM.sh->att_press != PA.press_seen;
+    PA.press_seen = PM.sh->att_press;
+    if (ok && !PA.was_ok) PA.next_at = now + PA.every;           /* back in attract: the game's own first */
+    PA.was_ok = ok;
+    if (PA.cur >= 0) {
+        struct pa_item *it = &PA.it[PA.cur];
+        if (!ok) { pa_down("the game left attract", now); return 0; }
+        if (pressed) { pa_down("a button was pressed", now); return 0; }
+        const char *why = PA.bad ? "it cannot be shown" : it->kind == 1 && PA.clip_over ? "the clip ended"
+                        : now >= PA.until ? "its time is up" : NULL;
+        if (!why) return 1;
+        int nx = PA.cur + 1;
+        pa_down(why, now);
+        if (nx < PA.n) { pa_up(nx, now); return 1; }
+        say("modes: attract items: the round is over; the next in %d s", PA.every);
+        return 0;
+    }
+    if (pressed) PA.next_at = now + PA.every;
+    if (!ok || now < PA.next_at) return 0;
+    say("modes: attract items: a round of %d", PA.n);
+    pa_up(0, now);
+    return 1;
+}
+
+static void pa_line(SDL_Renderer *r, void *font, const char *s, pm_color_t c, int W, int y, int lh)
+{
+    if (!font || !*s) return;
+    pm_surface_t *su = pt.Render(font, s, c);
+    if (!su) return;
+    SDL_Texture *t = pt.FromSurface(r, su);
+    int w = su->w, h = su->h, maxw = W * 92 / 100;
+    pt.FreeSurface(su);
+    if (!t) return;
+    if (w > maxw) { h = (int)((long)h * maxw / w); w = maxw; }   /* a long line: smaller, never cut */
+    rect_t d = {(W - w) / 2, y + (lh - h) / 2, w, h};
+    sdl.RenderCopy(r, t, NULL, &d);
+    sdl.DestroyTexture(t);
+}
+
+/* the item up, full screen on black */
+static void pa_draw(SDL_Renderer *r, int W, int H)
+{
+    static const int full[4] = {0, 0, 100, 100};
+    static pm_surface_t *(*img_load)(const char *);
+    int i = PA.cur;
+    struct pa_item *it = &PA.it[i];
+    rect_t all = {0, 0, W, H};
+    pt.SetDrawBlend(r, 0);                                        /* SDL_BLENDMODE_NONE */
+    pt.SetDrawColor(r, 0, 0, 0, 255);
+    pt.FillRect(r, &all);
+    if (it->kind == 0) {
+        if (!pa_pic[i].tried) {
+            pa_pic[i].tried = 1;
+            if (!img_load) *(void **)&img_load = dlsym(RTLD_DEFAULT, "IMG_Load");
+            char p[700];
+            pm_path(p, sizeof p, it->file);
+            pm_surface_t *su = img_load ? img_load(p) : NULL;
+            if (su) { pa_pic[i].t = pt.FromSurface(r, su); pa_pic[i].w = su->w; pa_pic[i].h = su->h; pt.FreeSurface(su); }
+            say("modes: attract picture %s: %s (%dx%d)", it->file, pa_pic[i].t ? "loaded" : img_load ? "cannot load it"
+                : "no IMG_Load", pa_pic[i].w, pa_pic[i].h);
+        }
+        if (!pa_pic[i].t) { PA.bad = 1; return; }
+        rect_t d = pm_fit(full, W, H, pa_pic[i].w, pa_pic[i].h);
+        sdl.RenderCopy(r, pa_pic[i].t, NULL, &d);
+    } else if (it->kind == 1) {
+        pm_video(r, PA_SLOT, it->file, full, 0, PA.seq, W, H);
+        if (!pm_vid[PA_SLOT].pipe) { PA.bad = 1; return; }
+        if (pm_vid[PA_SLOT].sink && gs.is_eos(pm_vid[PA_SLOT].sink)) PA.clip_over = 1;
+    } else {
+        int n = it->nlines, px = H / (n <= 2 ? 7 : n <= 4 ? 9 : 11), lh = px * 5 / 4, h = 0;
+        void *f = pm_mode_font(PA.font, px, pm_line_font(px));
+        pm_color_t c = pm_col(PA.rgb, 0xffd040ffu);
+        int y = (H - lh * n) / 2;
+        for (int k = 0; k < n; k++, y += lh) pa_line(r, f, it->text[k], c, W, y, lh);
+        (void)h;
+    }
+}
+
 static void pm_draw(SDL_Renderer *r)
 {
     if (!PM.sh) return;
+    int at_up = pa_frame();                                       /* PAD-2136 */
     uint32_t run = PM.sh->running;
     if (PM.sh->on != 1) run = 0;
     for (int i = 0; i < PM.n; i++)                                 /* a video of a mode no longer running: stopped */
@@ -1757,7 +1955,7 @@ static void pm_draw(SDL_Renderer *r)
     for (int k = 0; k < 8; k++) if (PM.sh->line[k].mode && PM.sh->line[k].s[0]) lines = 1;
     if (PM.sh->gauge_mode || PM.sh->menu.on) lines = 1;
     int panel = PM.sh->on && PM.sh->panel != 3;
-    if (!media && !panel && !lines) return;
+    if (!media && !panel && !lines && !at_up) return;
     if (!pt_ok) pt_ok = pm_text_bind();
     if (pt_ok < 0) return;
     int W = 0, H = 0;
@@ -1778,6 +1976,7 @@ static void pm_draw(SDL_Renderer *r)
     sdl.RenderSetScale(r, 1.0f, 1.0f);
     sdl.RenderSetViewport(r, NULL);
     sdl.RenderSetClipRect(r, NULL);
+    if (at_up) pa_draw(r, W, H);                                   /* PAD-2136: over the game's attract */
     for (int i = 0; i < PM.n; i++)                                 /* video under */
         if ((run & (1u << i)) && PM.m[i].video[0])
             pm_video(r, i, PM.m[i].video, PM.m[i].vid_at, PM.m[i].video_loop, PM.sh->runs[i], W, H);

@@ -34,6 +34,10 @@ class AmericanPinballManufacturer(Manufacturer):
         # service-menu images, the playfield art) are loose PNG/JPG files the
         # same whole-tree re-zip puts back.
         replace_image=True,
+        # PAD-2159: the Text tab, on the screens' definitions and the game's
+        # Python (plugins/ap/ap_text.py); Write zips the files back as they
+        # are, so a line may grow
+        replace_text=True,
         # PAD-2127: "Check card…" and "Best quality…" on the Video tab read
         # the clips straight out of the .pkg (extract_videos).
         video_quality_report=True,
@@ -86,6 +90,10 @@ class AmericanPinballManufacturer(Manufacturer):
             with zipfile.ZipFile(raw) as zf:
                 return extract_zip_videos(zf, out_dir, log=log,
                                           progress=progress, cancel=cancel)
+
+    def ensure_text_manifest(self, assets_dir, log_cb=None):
+        from . import ap_text
+        return ap_text.ensure_manifest(assets_dir, log_cb)
 
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb):

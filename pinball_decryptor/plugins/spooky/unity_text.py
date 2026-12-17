@@ -25,7 +25,6 @@ undone goes back to its original.
 from __future__ import annotations
 
 import os
-import shutil
 import struct
 
 BUDGET = 256
@@ -283,9 +282,9 @@ def apply_text_edits(project, data_dir, rebuilt=(), log_cb=None):
     unity.apply_texture_edits; *rebuilt* names the files (``main_Data/..``)
     that step has just rebuilt from their originals, pictures and all - the
     text goes on top of those.  Every other file with text is rebuilt here
-    from its original.  Returns the number of lines written."""
-    from ...core import staged_originals, text_manifest
-    from ...core.checksums import read_checksums
+    from its original (core.text_files).  Returns the number of lines
+    written."""
+    from ...core import text_files, text_manifest
     from . import il_strings
 
     def log(msg, level="info"):
@@ -301,48 +300,18 @@ def apply_text_edits(project, data_dir, rebuilt=(), log_cb=None):
             for k, v in edits.items() if k.startswith(rel_dir + "/")}
     serial, dlls = _files(data_dir)
     ours = {"%s/%s" % (rel_dir, n) for n in serial + dlls}
-    snapped = {r for r in staged_originals.snapshot_rels(project)
-               if r in ours}
-    baseline = read_checksums(project)
-    written = 0
-    for rel in sorted((set(mine) & ours) | snapped):
-        live = os.path.join(project, *rel.split("/"))
-        pristine = staged_originals.snapshot_path(project, rel)
-        if rel in rebuilt:
-            pass        # the pictures' step has just put it back (+ pictures)
-        elif pristine is not None:
-            shutil.copy2(pristine, live)
-        else:
-            if rel not in mine:
-                continue
-            staged_originals.snapshot(project, rel, baseline.get(rel))
-            if staged_originals.snapshot_path(project, rel) is None:
-                raise ValueError("%s has changed since the extract and no "
-                                 "copy of the original is kept" % rel)
-        want = mine.get(rel)
-        if not want:
-            log("  %s: text back to the original" % rel.rsplit("/", 1)[-1])
-            continue
-        refused = []
-        if rel.endswith(".dll"):
-            with open(live, "rb") as f:
-                data = f.read()
-            new, done, refused = il_strings.patch(data, want)
-            for orig, why in refused:
-                log('  ! text "%s" left as it was: the new text %s'
-                    % (shown_form(orig), why), "warning")
-            if done:
-                with open(live, "wb") as f:
-                    f.write(new)
-        else:
-            done = _edit_serialized(live, want, log)
-        no = {o for o, _w in refused}
-        for orig in want:
-            if orig in done:
-                log('  text "%s" -> "%s"' % (shown_form(orig),
-                                            shown_form(want[orig])))
-            elif orig not in no:
-                log('  ! text "%s": not found in %s - skipped'
-                    % (shown_form(orig), rel.rsplit("/", 1)[-1]), "warning")
-        written += len(done)
-    return written
+
+    def edit(rel, live, want):
+        if not rel.endswith(".dll"):
+            return _edit_serialized(live, want, log), []
+        with open(live, "rb") as f:
+            data = f.read()
+        new, done, refused = il_strings.patch(data, want)
+        if done:
+            with open(live, "wb") as f:
+                f.write(new)
+        return done, refused
+
+    rels = (set(mine) & ours) | text_files.pending(project, ours)
+    return text_files.rebuild(project, rels, mine, edit, rebuilt=rebuilt,
+                              log_cb=log_cb, shown=shown_form)

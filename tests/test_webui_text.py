@@ -140,7 +140,7 @@ def test_the_tab_is_shown_only_where_the_game_text_can_be_edited(tmp_path):
             # PAD-1732: Pinball Brothers' lines live in its game programs;
             # PAD-2159: BoF, Spooky and AP read theirs from the game too
             assert tabs["text"]["visible"] == (
-                mfr in ("stern", "pb", "bof", "spooky", "ap")), mfr
+                mfr in ("stern", "pb", "bof", "spooky", "ap", "cgc")), mfr
             # a manufacturer switch leaves nothing of the last one behind
             assert st["rows"] == [] and st["view"] == []
             assert st["sel"] is None and not st["can_edit"]
@@ -273,7 +273,9 @@ def test_an_empty_folder_says_what_to_do(tmp_path):
     with web_app(tmp_path, mfr="stern") as w:
         _set_folder(w, str(folder))
         w.call("ui.select_tab", "text")
-        _wait(w, lambda: not w.state("text")["scanning"])
+        # the scan can start after the tab is picked: wait for its answer
+        _wait(w, lambda: not w.state("text")["scanning"]
+              and not w.state("text")["empty"].startswith("Scanning"))
         assert w.state("text")["empty"].startswith(
             "No editable on-screen text found in this folder.")
 

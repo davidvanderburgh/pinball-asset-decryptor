@@ -34,6 +34,9 @@ _FIELD = re.compile(r"(^|_)(text|title|message|caption|label|instructions?|"
                     r"description|banner|prompt)$"
                     r"|^(display|award|mode|shot|feature)_name$", re.I)
 _SHOW_CALLS = {"set_text", "show_message", "display_text", "show_text"}
+#: the A/V player's globals: (name, value), the value drawn by a template
+#: ("INSERT CREDITS" in attract); the name is code
+_VALUE_CALLS = {"set_global"}
 
 #: folders of the shared engine, never the game's words
 _SKIP_DIRS = {"procgame", "apiav", "__pycache__", "config", "text"}
@@ -126,6 +129,9 @@ def _py_texts(src):
             if name in _SHOW_CALLS:
                 for a in n.args:
                     strings(a)
+            elif name in _VALUE_CALLS:
+                for a in n.args[1:]:
+                    strings(a)
             for k in n.keywords:
                 if k.arg and _FIELD.search(k.arg):
                     strings(k.value)
@@ -162,13 +168,16 @@ def _texts(path):
 
 
 def scan(project):
+    from ...core import staged_originals
     rows = []
     for path in list(_defs_files(project)) + list(_py_files(project)):
+        rel = os.path.relpath(path, project).replace(os.sep, "/")
+        # a file a Write edited is read from the copy of the original kept
+        src = staged_originals.snapshot_path(project, rel) or path
         try:
-            _src, texts = _texts(path)
+            _src, texts = _texts(src)
         except (OSError, UnicodeDecodeError, SyntaxError, ValueError):
             continue
-        rel = os.path.relpath(path, project).replace(os.sep, "/")
         seen = set()
         for _a, _b, text in texts:
             if text in seen or not _shown(text):

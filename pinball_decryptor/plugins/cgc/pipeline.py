@@ -425,6 +425,10 @@ class ExtractPipeline(BasePipeline):
         n = generate_checksums(
             self.output_dir, log_cb=self._log, progress_cb=self._progress,
             exclude_dirs=set(_DERIVED_SUBDIRS))
+        # PAD-2159: the WPC ROM's display text for the Text tab (after the
+        # baseline, so text/ is never listed in it)
+        from . import wpc_text
+        wpc_text.extract_text(self.output_dir, self._log)
 
         dmd_help = ""
         if dmd_results is not None:
@@ -855,6 +859,16 @@ class WritePipeline(BasePipeline):
         except VM.CGCVideoModeError as e:
             raise PipelineError("Write", f"{e} Nothing was written; the "
                                 f"original image is unchanged.")
+        # PAD-2159: the Text tab's edits into the game ROM, before the diff
+        from . import wpc_text
+        try:
+            n_text = wpc_text.apply_text_edits(self.assets_dir, self._log)
+        except (OSError, ValueError) as e:
+            raise PipelineError("Text", f"{e}. Nothing was written; the "
+                                f"original image is unchanged.")
+        if n_text:
+            self._log(f"Text: {n_text} line(s) put into the game ROM",
+                      "success")
         changed, missing = _diff_assets(self.assets_dir, baseline,
                                         log=self._log)
         # PAD-877: C under pad_mods/ is built for the machine in phase 3,
@@ -2106,6 +2120,12 @@ def _diff_assets(assets_dir, baseline, log=None):
     # the project's video modes (PAD-1676): built into pad_mods/, never shipped.
     _skip_top = (set(_DERIVED_SUBDIRS) | {ORIG_DIR} | set(NON_ASSET_DIRS)
                  | {M.MODS_DIR, VM.MODES_DIR})
+    # PAD-2159: the Text tab's text/strings.tsv is the app's, not the game's
+    # (unless the game ships a text/ folder of its own)
+    from ...core.text_manifest import RELDIR as _TEXT_DIR
+    if not any(r.replace("\\", "/").startswith(_TEXT_DIR + "/")
+               for r in baseline):
+        _skip_top.add(_TEXT_DIR)
     # Directories the inner ext4 is known to have -- every directory the
     # baseline lists a file in, plus the assets root.  A new file anywhere
     # else ships too (a mod's own ``custom_modes/mod.c`` or ``lib/custom.so``,

@@ -93,8 +93,8 @@ per scene, and needs libpinmame too.  You supply the ROMs.
 
 - **Games:** 5 (Medieval Madness Remake, AFM Remake, MB Remake, Pulp Fiction, Cactus Canyon)
 - **Reads:** `.img` (the raw bootable installer image; Cactus Canyon ships on a microSD master, so image the whole card to `.img`)
-- **Tabs:** Extract, Replace Audio, Replace Images, Color Profile, Write,
-  Mod Pack, Compare, Video Modes
+- **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Color
+  Profile, Write, Mod Pack, Compare, Video Modes
 - **Inside the tabs:** Flash, Auto-transcribe
 
 The installer `.img` nests three disk images inside each other, with no

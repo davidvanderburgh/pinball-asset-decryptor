@@ -51,6 +51,12 @@ class CGCManufacturer(Manufacturer):
         # The DMD scenes and fonts in dmd/ are decoded from the WPC ROM for
         # viewing only, so image_slot_dirs() leaves them out.
         replace_image=True,
+        # PAD-2159: the Text tab.  Medieval Madness, Attack from Mars and
+        # Monster Bash show the Williams ROM's own strings, edited in place
+        # (wpc_text): a 16-bit pointer with no page byte can't follow a
+        # longer line, so none may grow.  Cactus Canyon's and Pulp Fiction's
+        # programs draw their own text, and no rows are offered for them.
+        replace_text=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Leveling lands exactly for every sound the games play: the loose
         # WAVs, the .bnk banks and Cactus Canyon's new_audio/ (usb.so, PCM).
@@ -269,6 +275,16 @@ class CGCManufacturer(Manufacturer):
             input_path, output_dir,
             log_cb, phase_cb, progress_cb, done_cb,
             decode_dmd=bool(kwargs.get("decode_dmd", False)))
+
+    # PAD-2159: the ROM lines are edited in place, never longer (wpc_text)
+    text_can_grow = False
+    # PAD-2159: Cactus Canyon and Pulp Fiction have no rows (see replace_text)
+    text_empty_hint = ("Extract the game again to read its text. Cactus "
+                       "Canyon and Pulp Fiction have no text to edit here.")
+
+    def ensure_text_manifest(self, assets_dir, log_cb=None):
+        from . import wpc_text
+        return wpc_text.ensure_manifest(assets_dir, log_cb)
 
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb):

@@ -169,11 +169,20 @@ def scan(project, data_dir):
     """The Text tab's rows: one per text per file, the scenes' boxes first,
     then the code's lines."""
     from . import il_strings
+    from ...core import staged_originals
     rel_dir = os.path.relpath(data_dir, project).replace(os.sep, "/")
+
+    def src(name):
+        # a program a Write edited is read from the copy of the original kept
+        return (staged_originals.snapshot_path(project, rel_dir + "/" + name)
+                or os.path.join(data_dir, *name.split("/")))
+
     serial, dlls = _files(data_dir)
     rows = []
     for name in serial:
         seen = set()
+        # read where it lies: UnityPy finds a scene's components through the
+        # files beside it, so a kept copy in .orig/ would read short
         _env, comps = _components(os.path.join(data_dir, name))
         for _o, _s, _e, text in comps:
             if text in seen or not _offered(text):
@@ -183,7 +192,7 @@ def scan(project, data_dir):
             rows.append({"path": "%s/%s" % (rel_dir, name), "original": shown,
                          "budget": max(BUDGET, len(shown)), "grow": True})
     for name in dlls:
-        with open(os.path.join(data_dir, *name.split("/")), "rb") as f:
+        with open(src(name), "rb") as f:
             data = f.read()
         try:
             shown = il_strings.display_strings(data)

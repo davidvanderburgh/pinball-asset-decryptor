@@ -375,6 +375,9 @@ def _start_script(kind):
     if kind == 'spooky':
         from . import ssh_spooky
         return ssh_spooky.start_script()
+    if kind == 'ap':
+        from . import ssh_ap
+        return ssh_ap.start_script()
     from . import ssh_card
     return ssh_card.payload_bytes('sshd', {}, ssh_card.layout('stern-spike2'))
 
@@ -401,7 +404,7 @@ def announce_to_machine(machine, log=None):
         from . import maker_machines
         rc, out = _sh(machine, maker_machines.kind_script(), 30)
         got = out.strip().rsplit(None, 1)[-1] if out.strip() else ''
-        kind = got if got in ('pb', 'bof', 'spooky') else 'jjp'
+        kind = got if got in ('pb', 'bof', 'spooky', 'ap') else 'jjp'
     # PAD-1631: avahi (Spike 2, JJP) or, where the system has none, python3 for the script's own answerer (Spike 3)
     rc, out = _sh(machine, '{ [ -x /usr/sbin/avahi-daemon ] && [ -d /etc/avahi/services ]; } '
                            '|| command -v python3 >/dev/null 2>&1 && echo PAD_HAS', 30)

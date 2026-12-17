@@ -1,0 +1,24 @@
+#!/bin/sh
+# PAD-2157 American proof: Legends of Valhalla's update from a USB stick, run as root, as the machine's own
+# /usr/bin/codeupdate does it (its steps, in its order; its screen and countdown are left out).  The update is
+# decrypted and unpacked by the machine's own /usr/bin/pkgprocess (its Python 3 form, same key).
+F=$(ls /media/*/lov-gamecode*.pkg | tail -n 1)
+echo "$(date +%T) codeupdate: $F" >> /standin/machine.log
+touch /game/.nostart
+unlock-root
+rm -rf /game/legends/*
+rm -rf /game/tmp/*
+echo "Copying game updates..."
+cp -rf "$F" /game/tmp/lov-gamecode.pkg
+echo "Process the code package"
+python3 /usr/bin/pkgprocess /game/tmp/lov-gamecode.pkg
+mv -f /game/tmp/extracted/* /game/legends
+rm -rf /game/legends/local_config
+ln -s /game/local_config /game/legends/local_config
+rm -rf /game/legends/config.yaml
+ln -s /game/local_config/config.yaml /game/legends/config.yaml
+echo "Done copying game updates!"
+rm /game/.nostart
+rm -rf /game/tmp/*
+lock-root
+echo "$(date +%T) codeupdate: done" >> /standin/machine.log

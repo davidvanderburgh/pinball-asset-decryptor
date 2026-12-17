@@ -12,7 +12,7 @@ and [Multi-boot cards](multi-boot.md).
 - **Games:** 6 (Houdini, Oktoberfest, Hot Wheels, Legends of Valhalla, Galactic Tank Force, Barry-O's BBQ)
 - **Reads:** `.pkg` (AES-256-CBC encrypted ZIP)
 - **Tabs:** Extract, Replace Audio, Replace Video, Color Profile, Write,
-  Compare, Emulate, Visual Pinball
+  Compare, Emulate, Network, Visual Pinball
 
 - **One key opens every title.** The game tree is an encrypted ZIP behind
   a small header, and a single static key decrypts every title from 2020

@@ -284,6 +284,8 @@ def read_logs(path):
             # PAD-2157: a Spooky machine's logs keep its settings from /game (game.tar); its games are in the
             # pad_logs PAD's modes put on the USB stick (read above when the zip has them)
             spooky = not jjp and not pb and not bof and "game.tar" in names
+            # PAD-2157: an American Pinball machine's logs keep its settings folder (local_config.tar)
+            ap = not jjp and not pb and not bof and not spooky and "local_config.tar" in names
 
             def text(name):
                 return z.read(name).decode("utf-8", "replace") if name in names else ""
@@ -322,7 +324,8 @@ def read_logs(path):
         title, version = (mm.group(1), mm.group(2)) if mm else ("", "")
         games, flight = _with_flight_games(games, flight_blobs, title, version)
     return Logs(path, games, build, padmode, settings if isinstance(settings, dict) else None, mode_log, title,
-                chip, flight=flight, maker=("jjp" if jjp else "pb" if pb else "bof" if bof else "spooky" if spooky else "stern"))
+                chip, flight=flight, maker=("jjp" if jjp else "pb" if pb else "bof" if bof else "spooky" if spooky else "ap" if ap
+                     else "stern"))
 
 
 def _with_flight_games(trace_games, blobs, title, version):
@@ -406,6 +409,9 @@ def why_no_games(logs):
         return ("These logs have no games in them. A Spooky game's games are recorded by PAD's modes on the "
                 "machine's USB stick, and no stick was in when the logs were taken. Open the pad_logs folder "
                 "on the stick instead.")
+    if logs.maker == "ap":
+        return ("These logs have no games in them. American Pinball games don't record the games played where "
+                "PAD can read them, so there is no game to replay.")
     if logs.maker == "bof":
         return ("These logs have no games in them. Barrels of Fun games don't record the games played where PAD "
                 "can read them, so there is no game to replay.")

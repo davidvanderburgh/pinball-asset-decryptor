@@ -73,12 +73,15 @@ def extract_zip(zip_path, output_dir, progress_cb=None):
     return extracted
 
 
-def create_zip(source_dir, out_path, progress_cb=None):
+def create_zip(source_dir, out_path, progress_cb=None, extras=None):
     """Create a deflate ZIP from *source_dir*, preserving relative paths.
 
     Skips the ``.checksums.md5`` baseline so it doesn't end up inside the
-    rebuilt package.
+    rebuilt package.  PAD-2157: *extras* (``[(arcname, bytes, mode)]``, remote
+    access's files, core/ssh_ap.py) are added, each in the place of the
+    tree's file of that name.
     """
+    extra = {name: (data, mode) for name, data, mode in (extras or ())}
     files = []
     for root, _dirs, names in os.walk(source_dir):
         for name in names:
@@ -86,12 +89,21 @@ def create_zip(source_dir, out_path, progress_cb=None):
                 continue
             full = os.path.join(root, name)
             rel = os.path.relpath(full, source_dir).replace("\\", "/")
-            files.append((full, rel))
+            if rel not in extra:
+                files.append((full, rel))
+    files += [(None, rel) for rel in extra]
     files.sort(key=lambda x: x[1])
 
     total = len(files)
     with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zf:
         for i, (full, rel) in enumerate(files):
-            zf.write(full, rel)
+            if full is None:
+                data, mode = extra[rel]
+                info = zipfile.ZipInfo(rel, date_time=(2026, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = ((0o100000 | mode) & 0xFFFF) << 16
+                zf.writestr(info, data)
+            else:
+                zf.write(full, rel)
             if progress_cb and (i % 50 == 0 or i == total - 1):
                 progress_cb(i + 1, total, rel)

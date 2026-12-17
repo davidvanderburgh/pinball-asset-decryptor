@@ -1036,6 +1036,45 @@ sync
 SPK_ROLL_BACK = ('cd /; [ -f @OLD@ ] && { ' + SPK_PATHS + '; rm -rf $L; ' + SPK_UNTAR.replace('@F@', '@OLD@') + '; '
                  'sync; }; rm -f /var/lib/pad/settings-new.list @UP@').replace('@UP@', JJP_UPLOAD).replace('@OLD@', SPK_OLD)
 
+#: PAD-2157: an American Pinball machine (Arch Linux, systemd): the game folder is the title's own (/game/legends),
+#: which PAD's files name (core/ssh_ap.py); every title keeps its settings, audits and high scores in
+#: /game/local_config, and its logs in /game (log.txt, rotated as log.txt.1 and on, and the X and updater logs)
+AP_GAME = maker_machines.GAME_SH['ap']
+AP_DIR = 'S=$(cat /usr/local/lib/pad/src 2>/dev/null); G=${S%/*}'
+AP_LOG_LIST = ('for f in /game/log.txt* /game/xlog.txt /game/updatelog.txt /game/configure.txt; '
+               'do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
+AP_REPORT = r"""
+echo "== when"; date; uptime
+echo "== versions"; echo "game $(""" + AP_GAME + r""")"; cat /etc/osversion 2>/dev/null; uname -r; cat /etc/hostname 2>/dev/null
+echo "== disk"; df -k / /game 2>/dev/null; grep -E " / | /game " /proc/mounts
+echo "== memory"; sed -n 1,5p /proc/meminfo
+echo "== processes"; ps -eo pid,time,rss,args 2>/dev/null | grep -v " \[" | cut -c1-140
+echo "== network"; ip addr 2>/dev/null; ip route 2>/dev/null | head -5
+echo "== usb"; lsusb 2>/dev/null
+echo "== pad"; ls -la /usr/local/bin/dropbear /usr/local/sbin/pad-sshd /usr/local/lib/pad /var/lib/pad/send 2>/dev/null; cat /usr/local/lib/pad/src 2>/dev/null; systemctl status --no-pager pad-remote.service 2>/dev/null | head -5
+echo "== game"; """ + AP_DIR + r"""; ls -la /game "$G" /game/local_config 2>/dev/null | head -80
+echo "== system log now"; journalctl -b --no-pager 2>/dev/null | tail -n 200
+"""
+AP_STATUS = r"""
+echo "game $(""" + AP_GAME + r""")"
+echo "system Arch Linux $(cat /etc/osversion 2>/dev/null)"
+read u _ < /proc/uptime; echo "up ${u%%.*}"
+d=$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}'); [ -n "$d" ] && echo "net $d $(ip -4 addr show "$d" 2>/dev/null | awk '/inet / {print $2; exit}')"
+df -k /game 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " " $2}'
+[ -x /usr/local/sbin/pad-sshd ] && [ -f /etc/systemd/system/pad-remote.service ] && echo "pad remote yes"
+[ -f /var/lib/pad/send/ledger.json ] && echo "pad send yes"
+"""
+AP_README = ('Logs from an American Pinball machine, collected by Pinball Asset Decryptor over remote access.\n\n'
+             'report.txt          the machine at that moment: versions, disk space, processes, network\n'
+             'game/log.txt...     the game\'s own logs, and the updater\'s\n'
+             'journal.txt         the system log since the machine was switched on\n'
+             'local_config.tar    the game\'s settings, audits and high scores\n\n'
+             'It names your network and the machine\'s addresses. It holds no password.\n'
+             'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
+AP_OLD = '/var/lib/pad/local_config.pad-old.tar'
+AP_RESTORE = _refill(REFILL, 'cd /game', 'local_config', AP_OLD)
+AP_ROLL_BACK = _refill(REFILL_BACK, 'cd /game', 'local_config', AP_OLD)
+
 #: PAD-2157: what machine care runs and reads on each maker's machine (core/maker_machines.py says which it is)
 PROFILES = {
     'stern': dict(key='stern', status=STATUS, logs=LOG_LIST, report=REPORT, readme=README, kernel=None,
@@ -1059,6 +1098,11 @@ PROFILES = {
                    kernel=('journal.txt', 'journalctl -b -o short-precise --no-pager'), padmodes=None, trace=None,
                    backup=SPK_BACKUP, dir="the game's settings in /game", root='game', tar='game.tar',
                    upload=JJP_UPLOAD, restore=SPK_RESTORE, roll_back=SPK_ROLL_BACK),
+    'ap': dict(key='ap', status=AP_STATUS, logs=AP_LOG_LIST, report=AP_REPORT, readme=AP_README,
+               kernel=('journal.txt', 'journalctl -b -o short-precise --no-pager'), padmodes=None, trace=None,
+               backup='cd /game && tar cf - local_config 2>/dev/null', dir='the game settings folder in /game',
+               root='local_config', tar='local_config.tar', upload=JJP_UPLOAD, restore=AP_RESTORE,
+               roll_back=AP_ROLL_BACK),
 }
 
 

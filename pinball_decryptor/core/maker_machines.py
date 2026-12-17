@@ -26,6 +26,11 @@ Where each maker stands (the reasons for the ones that cannot take remote access
   Fun's profile does.  On the P-ROC titles (Alice Cooper, Rick and Morty) a start-up service the update installs
   starts the server and holds the game by stopping the console login (:data:`VARIANTS`;
   docs/validation/2026-12-16-pad-2157-spooky-proc-remote-access.md).
+- ``ap``: American Pinball's games, through the machine's own game update (core/ssh_ap.py,
+  docs/validation/2026-12-17-pad-2157-ap-remote-access.md).  The update's updater runs nothing of the update's, so
+  PAD's start line in the game's launcher runs its installer as root at each game start; it notes the game's
+  folder on the machine, which a Send reads (each title has its own).  Then the machine works as Spooky's P-ROC
+  titles do: a start-up service starts the server and holds the game by stopping the console login.
 """
 
 #: The shell test that is true on a machine of the maker (run over the connection, any shell: busybox ash too)
@@ -40,6 +45,9 @@ DETECT = {
     # none: its game is RMGame.pyc in /game/RickAndMorty
     'spooky': ('{ [ -d /game/code/uptest ] && [ -f /game/code/uptest/main.x86_64 ]; } '
                '|| [ -f /game/RickAndMorty/RMGame.pyc ]'),
+    # American Pinball: the machine's updater (pkgprocess) and the login's game loop (gamelauncher), or the game
+    # folder PAD's update noted (core/ssh_ap.py)
+    'ap': ('[ -f /usr/bin/pkgprocess ] && { [ -f /usr/local/lib/pad/src ] || [ -f /usr/bin/gamelauncher ]; }'),
 }
 
 #: Pinball Brothers: sets ``G`` to the game's folder (``/game/alien``), S02pinprog's own default, then
@@ -57,11 +65,13 @@ GAME_SH = {
             "/home/pinball/updatecode.py 2>/dev/null | head -n 1"),
     # the title PAD's update named (core/ssh_spooky.py GAME_SH): ``scooby_doo``; PAD's own copy on a P-ROC title
     'spooky': 'cat /game/code/uptest/padssh/game /usr/local/lib/pad/game 2>/dev/null | head -n 1',
+    # the title PAD's update named (core/ssh_ap.py GAME_SH): ``legends_of_valhalla``
+    'ap': 'cat /usr/local/lib/pad/game 2>/dev/null | head -n 1',
 }
 
 #: in words, for messages
 NAMES = {'stern': 'Stern', 'jjp': 'Jersey Jack Pinball', 'pb': 'Pinball Brothers', 'bof': 'Barrels of Fun',
-         'spooky': 'Spooky Pinball'}
+         'spooky': 'Spooky Pinball', 'ap': 'American Pinball'}
 
 #: How the machine's game runs, by the KERNEL's names of the processes (``/proc/<pid>/stat``): the loop that starts
 #: the game again when it ends (frozen while a Send holds the game), and the game's own programs (ended, then
@@ -70,14 +80,14 @@ NAMES = {'stern': 'Stern', 'jjp': 'Jersey Jack Pinball', 'pb': 'Pinball Brothers
 #: init scripts run themselves as the loop).
 #: A Barrels of Fun machine has no such loop process (the console login's profile is the loop): :data:`HOLD`.
 LOOPS = {'stern': 'game_monitor', 'jjp': 'rungame.sh', 'pb': 'S02pinprog S11vidprog', 'bof': '',
-         'spooky': ''}
+         'spooky': '', 'ap': ''}
 GAMES = {'stern': 'game', 'jjp': 'game', 'pb': 'pinprog vidprog', 'bof': 'GDCraze.x86_64 game.x86_64',
-         'spooky': 'main.x86_64'}
+         'spooky': 'main.x86_64', 'ap': 'python python2 python2.7 python3 python3.14'}
 #: The file whose being there holds the game (its loop waits instead of starting it), for a maker whose loop a Send
 #: can't freeze (core/ssh_bof.py puts the wait in the profile)
-HOLD = {'bof': '/run/pad-hold', 'spooky': '/run/pad-hold'}
+HOLD = {'bof': '/run/pad-hold', 'spooky': '/run/pad-hold', 'ap': '/run/pad-hold'}
 #: The makers whose system disk is mounted read-only: a Send makes it writable while it changes files
-READ_ONLY = {'bof': '/', 'spooky': '/'}
+READ_ONLY = {'bof': '/', 'spooky': '/', 'ap': '/'}
 
 #: PAD-2157: titles of a maker whose game runs otherwise, tested before the maker's own line: ``(maker, test,
 #: loops, games, hold)``.  Spooky's P-ROC titles (Alice Cooper, Rick and Morty) run a Python game (with, on Alice

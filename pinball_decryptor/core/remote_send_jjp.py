@@ -252,6 +252,23 @@ def build_modes_version(iso, puts):
     return ''
 
 
+def _ap_paths(rec, machine):
+    """PAD-2157: *rec* with its American Pinball game folder paths (core/ssh_ap.py GAME) made the machine's own:
+    each title has its own folder, which PAD's files on the machine name."""
+    from . import ssh_ap
+    _rc, out = machine.sh(ssh_ap.GAME_DIR_SH, check=False, timeout=30)
+    lines = out.strip().splitlines()
+    top = lines[-1].strip() if lines else ''
+    if not top.startswith('/game/') or '@' in top:
+        raise SendError("The machine doesn't say which folder its game is in, so nothing was sent. Install an "
+                        "update with Remote access on from a USB stick once, then send.")
+
+    def fix(path):
+        return top + path[len(ssh_ap.GAME):] if path.startswith(ssh_ap.GAME + '/') else path
+    return dict(rec, files=[dict(f, path=fix(f['path'])) for f in rec.get('files') or ()],
+                identity={fix(p): v for p, v in (rec.get('identity') or {}).items()})
+
+
 def send_build(iso, machine, log=None, progress=None, cancel=None):
     """Send the JJP build at *iso* to *machine*; a summary line."""
     log = log or (lambda *a, **k: None)
@@ -279,6 +296,8 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
     if rec.get('game') and game != rec['game']:
         raise NotThisCard('The machine runs %s, and this build is of %s. Pick the right machine.'
                           % (game or 'another game', rec['game']))
+    if maker == 'ap':
+        rec = _ap_paths(rec, machine)
     ledger = read_ledger(machine)
     _check_identity(rec, machine, ledger)
     puts, backs = _plan(rec, machine, ledger)
@@ -291,8 +310,8 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
     known = ledger.get('paths') or {}
     need = sum(f.get('size', 0) for f in puts) * 2 + SPARE
     free = machine.free('/')
-    if maker == 'spooky':
-        # PAD-2157: a Spooky game is on its own disk (/game); the originals stay on the root
+    if maker in ('spooky', 'ap'):
+        # PAD-2157: a Spooky or American Pinball game is on its own disk (/game); the originals stay on the root
         free = min(free, machine.free('/game'))
     if free < need:
         raise SendError('The machine has %s free on its system disk and this Send needs about %s (each changed '

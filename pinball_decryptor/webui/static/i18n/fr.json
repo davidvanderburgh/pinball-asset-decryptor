@@ -13533,5 +13533,6 @@
 "Clip notes": "Notes du clip",
 "{} hidden": "{} masquées",
 "Hides the notes about this clip (its size, its sound, where it plays) so the players get more room. Warnings stay in sight. PAD remembers your choice.": "Masque les notes sur ce clip (sa taille, son son, où il est joué) pour laisser plus de place aux lecteurs. Les avertissements restent visibles. PAD retient votre choix.",
-"Shows the notes about this clip again: its size, its sound and where it plays.": "Affiche à nouveau les notes sur ce clip : sa taille, son son et où il est joué."
+"Shows the notes about this clip again: its size, its sound and where it plays.": "Affiche à nouveau les notes sur ce clip : sa taille, son son et où il est joué.",
+"Drag to make the menu wider or narrower. Drag it all the way left to show only the icons. Double-click to fold or unfold it.": "Faites glisser pour élargir ou rétrécir le menu. Faites-le glisser tout à gauche pour n'afficher que les icônes. Double-cliquez pour le replier ou le déplier."
 }

@@ -28,11 +28,26 @@ import { FontsWindow } from "./tabs/text_fonts.js";
 
 // ------------------------------------------------------------------ zoom
 let currentZoom = 1;
-// The layout classes follow the EFFECTIVE width (see app.css "responsive").
+// PAD-2194 (Ben): the left menu's right edge drags like the log's top edge -
+// narrow it past RAIL_MIN_BELOW and it folds to its icons, wider sets its
+// width.  Kept between launches; until it is dragged, a narrow window still
+// folds it by itself (w-rail).
+const RAIL_KEY = "pad.rail";                    // {"min": bool, "w": px}
+const RAIL_W = 208, RAIL_W_MIN = 160, RAIL_W_MAX = 360, RAIL_MIN_BELOW = 120;
+let railPref = (() => { try { return JSON.parse(localStorage.getItem(RAIL_KEY) || "null"); } catch (e) { return null; } })();
+function setRailPref(p) {
+  railPref = p;
+  try { localStorage.setItem(RAIL_KEY, JSON.stringify(p)); } catch (e) { /* private mode */ }
+  applyBreakpoints();
+}
 export function applyBreakpoints() {
   const w = window.innerWidth / currentZoom, h = window.innerHeight / currentZoom;
   const cl = document.documentElement.classList;
-  cl.toggle("w-rail", w < 1180);
+  cl.toggle("w-rail", railPref ? !!railPref.min : w < 1180);
+  // PAD-2194: the width the user dragged the menu to (folded: w-rail's own)
+  const rw = railPref && !railPref.min && railPref.w ? Math.max(RAIL_W_MIN, Math.min(RAIL_W_MAX, railPref.w)) : 0;
+  if (rw) document.documentElement.style.setProperty("--rail-w", rw + "px");
+  else document.documentElement.style.removeProperty("--rail-w");
   cl.toggle("w-stack", w < 1020);
   cl.toggle("h-short", h < 700);
   // the tab stylesheets' breakpoints (css/tabs/*.css "html.bp-N ...")
@@ -510,6 +525,44 @@ function Rail({ shell }) {
         </div>` : null}`;
       })}`)}
   </nav>`;
+}
+
+// PAD-2194: the menu's right edge - drag it to resize the menu or fold it to its
+// icons, double-click to fold or unfold it (the log's top edge works the same)
+function railFolded() { return document.documentElement.classList.contains("w-rail"); }
+function railWidth() { return railPref && railPref.w ? railPref.w : RAIL_W; }
+function RailSplit() {
+  const toggle = () => setRailPref({ min: !railFolded(), w: railWidth() });
+  const startDrag = (e) => {
+    if (e.button != null && e.button !== 0) return;
+    e.preventDefault();
+    const x0 = e.clientX, w0 = railFolded() ? 60 : railWidth(), keep = railWidth();
+    const move = (ev) => {
+      const w = w0 + (ev.clientX - x0) / currentZoom;
+      if (w < RAIL_MIN_BELOW) { if (!railFolded()) setRailPref({ min: true, w: keep }); return; }
+      setRailPref({ min: false, w: Math.round(Math.max(RAIL_W_MIN, Math.min(RAIL_W_MAX, w))) });
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+      document.documentElement.classList.remove("dragging-rail");
+    };
+    document.documentElement.classList.add("dragging-rail");
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  };
+  const onKey = (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      const step = e.key === "ArrowRight" ? 24 : -24;
+      if (railFolded()) { if (step > 0) setRailPref({ min: false, w: railWidth() }); return; }
+      const w = railWidth() + step;
+      if (w < RAIL_W_MIN) setRailPref({ min: true, w: railWidth() });
+      else setRailPref({ min: false, w: Math.min(RAIL_W_MAX, w) });
+    }
+  };
+  return html`<div class="railsplit" role="separator" aria-orientation="vertical" aria-label="Menu size" tabindex="0"
+      ...${tip("Drag to make the menu wider or narrower. Drag it all the way left to show only the icons. Double-click to fold or unfold it.")}
+      onPointerDown=${startDrag} onDblClick=${toggle} onKeyDown=${onKey}><span class="knob"></span></div>`;
 }
 
 // The open tab can't do anything yet (PAD-224): say why, and where to go.
@@ -1649,6 +1702,7 @@ export function Shell() {
       <${Prereqs} shell=${shell} />
       <div class="body">
         <${Rail} shell=${shell} />
+        <${RailSplit} />
         <main class="main">
           <${LockBanner} shell=${shell} />
           <${KeyLockedPage} shell=${shell}><${TabHost} ns=${shell.tab} /><//>

@@ -9,10 +9,11 @@ grow.  Two places hold it:
   title has these.
 * the game's Python, where a line reaches the screen through ``set_text``
   or a class field such as ``display_name`` / ``mode_instructions_text``.
-  Only titles that ship their ``.py`` sources (Bigfoot's BBQ, Tank...) get
-  these: the machine runs a ``.py`` over its ``.pyc``.  Hot Wheels,
-  Houdini, Legends of Valhalla and Oktoberfest ship only Python 2.7
-  ``.pyc`` files, whose code text is not offered.
+  Titles that ship their ``.py`` sources (Barry-O's BBQ, Tank...) are
+  read from those: the machine runs a ``.py`` over its ``.pyc``.  Hot
+  Wheels, Houdini, Legends of Valhalla and Oktoberfest ship only Python 2.7
+  ``.pyc`` files; the same calls and fields are found in their bytecode
+  (core.py27_text), and an edit there may grow too.
 
 Write puts each edited file back from its kept original first
 (core.text_files), so taking an edit back restores the shipped file.
@@ -67,6 +68,10 @@ def _py_files(project):
                          and d not in _SKIP_DIRS and d != "build")
         for f in sorted(files):
             if f.endswith(".py") and f != "launcher.py":
+                yield os.path.join(root, f)
+            # PAD-2159: the Python 2.7 titles ship bytecode with no source
+            elif f.endswith(".pyc") and f[:-1] not in files \
+                    and f != "launcher.pyc":
                 yield os.path.join(root, f)
 
 
@@ -160,6 +165,11 @@ def _py_texts(src):
 
 
 def _texts(path):
+    if path.endswith(".pyc"):
+        from ...core import py27_text
+        with open(path, "rb") as f:
+            data = f.read()
+        return data, py27_text.spans(data, _SHOW_CALLS, _VALUE_CALLS, _FIELD)
     with open(path, encoding="utf-8", newline="") as f:
         src = f.read()
     if path.endswith(".json"):
@@ -237,6 +247,17 @@ def _quote(text, like, json_file):
 
 def _edit(rel, live, want):
     src, texts = _texts(live)
+    if live.endswith(".pyc"):
+        from ...core import py27_text
+        done = set()
+        for a, b, text in sorted(texts, reverse=True):
+            if text in want:
+                src = src[:a] + py27_text.encode(src[a:b], want[text]) + src[b:]
+                done.add(text)
+        if done:
+            with open(live, "wb") as f:
+                f.write(src)
+        return done, []
     json_file = live.endswith(".json")
     done = set()
     for a, b, text in sorted(texts, reverse=True):

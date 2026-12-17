@@ -145,6 +145,7 @@ PROBLEMS = (
 GUIDES = {
     "getting_started": "getting-started.md",
     "common_problems": "common-problems.md",
+    "stern_updates": "stern-updates.md",
 }
 
 

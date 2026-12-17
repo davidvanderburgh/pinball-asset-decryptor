@@ -1580,7 +1580,8 @@ function GettingStarted({ shell }) {
       <h2 class="h2">If something goes wrong</h2>
       <dl>${gs.problems.map((p) => html`<div><dt>${p.title}</dt><dd>${p.text}</dd></div>`)}</dl>
       <p class="small" style="margin:0"><a href="#" class="sx-gs-guide" onClick=${(e) => { e.preventDefault(); call("shellx.getting_started_guide", "common_problems"); }}>More common problems and their fixes</a>
-        <span class="muted"> · </span><a href="#" class="sx-gs-guide" onClick=${(e) => { e.preventDefault(); call("shellx.getting_started_guide", "getting_started"); }}>Your first mod, written out step by step</a></p>
+        <span class="muted"> · </span><a href="#" class="sx-gs-guide" onClick=${(e) => { e.preventDefault(); call("shellx.getting_started_guide", "getting_started"); }}>Your first mod, written out step by step</a>
+        <span class="muted"> · </span><a href="#" class="sx-gs-guide" onClick=${(e) => { e.preventDefault(); call("shellx.getting_started_guide", "stern_updates"); }}>Stern updates on a card made with PAD</a></p>
     </section>` : null}
   </div></div>`;
 }

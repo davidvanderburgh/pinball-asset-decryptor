@@ -335,6 +335,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.saved_progress" \
     --hidden-import "pinball_decryptor.plugins.stern.video_modes_setting" \
     --hidden-import "pinball_decryptor.plugins.stern.machine_settings" \
+    --hidden-import "pinball_decryptor.plugins.stern.auto_update" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_rules" \
     --hidden-import "pinball_decryptor.plugins.stern.boot_flip" \
     --hidden-import "pinball_decryptor.plugins.stern.project_on_card" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_runtime" \

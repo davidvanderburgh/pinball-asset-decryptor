@@ -95,6 +95,16 @@ echo "@@df"; df -k 2>/dev/null
 echo "@@conf"; cat %(conf)s 2>/dev/null
 echo "@@media"; ls -l %(media)s 2>/dev/null
 echo "@@last"; cat /data/codeselect.last 2>/dev/null
+echo "@@sternupd"; ls /connectivity/update 2>/dev/null
+echo "@@guarded"; grep -q "PAD update guard" /etc/init.d/update 2>/dev/null && echo yes
+echo "@@guardlog"; tail -n 3 %(glog)s 2>/dev/null
+echo "@@autooff"
+if [ -f %(progs)s ]; then
+  while read -r p s o w; do
+    [ -f "$p" ] && [ "$(stat -L -c %%s "$p" 2>/dev/null)" = "$s" ] && \
+      [ "$(hexdump -v -s "$o" -n 4 -e '4/1 "%%02x"' "$p" 2>/dev/null)" = "$w" ] && echo yes
+  done < %(progs)s
+fi
 echo "@@dm"
 for d in /sys/block/dm-*; do [ -e "$d/dm/name" ] && echo "${d##*/} $(cat $d/dm/name) $(ls $d/slaves 2>/dev/null | head -n 1)"; done
 if grep -q "Spike 3" /etc/issue 2>/dev/null || [ -d /games/spike3 ]; then
@@ -118,7 +128,8 @@ if grep -q "Spike 3" /etc/issue 2>/dev/null || [ -d /games/spike3 ]; then
   fi
   [ -n "$t" ] && { umount $G; rmdir $G; }
 fi
-""" % {"conf": MENU_CONF, "media": MENU_MEDIA, "top": S3_TOP, "look": S3_LOOK_MEDIA, "max": 8 * 1024 * 1024}
+""" % {"conf": MENU_CONF, "media": MENU_MEDIA, "top": S3_TOP, "look": S3_LOOK_MEDIA, "max": 8 * 1024 * 1024,
+       "glog": "/dump/pad-update-guard.log", "progs": "/etc/pad-update-guard.programs"}
 
 # One partition: its file system's own counts, then (games partitions) each top-level folder's size.  Mounted
 # read-only and noload when it is not mounted already, and unmounted again.
@@ -393,10 +404,28 @@ def parse(text, test_text=""):
                last=int(last) if last.isdigit() else None, imgs=imgs,
                game_parts=GAME_PARTS_S3 if s3 else GAME_PARTS,  # parity: dispatch, each era has its own game partitions
                media_dir=((sec.get("mediadir") or [""])[0]).strip() or MENU_MEDIA)
+    out["stern_update"] = stern_update(sec)
     out["kind"] = ("testcard" if menu and menu["settings"].get("testcard", "").lower() == "on"
                    else "menu" if menu is not None else "game")
     out["menu"] = _menu(menu, parts, test_k, running, out) if menu is not None else None
     return out
+
+
+def stern_update(sec):
+    """Simon (2026-12-17): a Stern update Insider Connected downloaded, and what PAD's update guard did with it ->
+    ``{version, waiting, asked, guarded, auto_off, last}`` or None when there is nothing to say. *auto_off*: the
+    running game's automatic install was turned off by a Write (the guard's programs list matches the program)."""
+    names = [l.strip() for l in sec.get("sternupd") or [] if l.strip()]
+    spks = [n for n in names if ".spk" in n.lower()]
+    log = [l.strip() for l in sec.get("guardlog") or [] if l.strip()]
+    if not spks and not log:
+        return None
+    m = re.search(r"-(\d+)_(\d+)_(\d+)_spike", spks[0]) if spks else None
+    version = "%s.%s" % (m.group(1), m.group(2)) + ("" if m.group(3) == "0" else "." + m.group(3)) if m else ""
+    return dict(version=version, waiting=bool(spks), asked="UPDATE_REQUESTED" in names,
+                guarded=any(l.strip() == "yes" for l in sec.get("guarded") or []),
+                auto_off=any(l.strip() == "yes" for l in sec.get("autooff") or []),
+                last=log[-1] if log else "")
 
 
 def _menu(conf, parts, test_k, running, facts):

@@ -5214,7 +5214,9 @@ def bypass_state(info):
     states = [(im or {}).get("bypass") for im in (info.get("images") or [])]
     # 'half' (item 98): the tick is off but the grade restore is still live -
     # a bypass has something left to do there
-    armed = any(st in ("armed", "half") for st in states)
+    # 'auto' (Simon, 2026-12-17): bypassed, but the game still asks Stern's
+    # updater to install an update by itself - the bypass changes that too
+    armed = any(st in ("armed", "half", "auto") for st in states)
     return (not armed and any(st == "bypassed" for st in states)), armed
 
 

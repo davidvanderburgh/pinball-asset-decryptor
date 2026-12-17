@@ -48,7 +48,7 @@ class SamAudioCancelled(SamAudioError):
 #: the game file's other parts Write takes edits for, after the sounds:
 #: modules here with ``patch(image, data, assets_dir, log, progress,
 #: cancel) -> (changes, written, skipped)``
-_ART_PARTS = ("sam_images", "sam_anim_assets")
+_ART_PARTS = ("sam_images", "sam_anim_assets", "sam_text")
 #: project top folder -> the module whose ``revert(data, assets_dir, rels,
 #: log)`` restores its files
 _REVERT_PARTS = {"images": "sam_images", "animations": "sam_anim_assets"}
@@ -451,6 +451,7 @@ def write_image(original_path, assets_dir, output_path, log=None,
     return {"audio": n_audio, "songs": n_songs,
             "images": written.get("sam_images", 0),
             "animations": written.get("sam_anim_assets", 0),
+            "text": written.get("sam_text", 0),
             "skipped": skipped}
 
 

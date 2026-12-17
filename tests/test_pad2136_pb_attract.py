@@ -79,7 +79,7 @@ def test_the_build_copies_the_items_files_like_a_modes_media(tmp_path, monkeypat
 
 def test_the_runtime_shows_the_round_and_takes_an_item_down():
     h = _read("tools", "padvm", "pbmodes.h")
-    assert "0x504d4435u" in h                        # the shared layout grew at its end, the magic is unchanged
+    assert "0x504d4436u" in h                        # grew at its end after co-op's fields (PAD-2137: PMD6), the magic is co-op's
     s = h[h.index("typedef struct"):]
     s = s[:s.index("} pm_shared_t;")]
     assert s.rstrip().splitlines()[-2:][0].strip().startswith("volatile int32_t att_ok;")

@@ -169,6 +169,8 @@ public static class Glue {
 
     public static bool HasPlayers() { return Machine.game != null && Machine.game.players != null && Machine.game.players.Count > 0; }
     // ---- balls and game modes (PAD-1424 start rules)
+    // PAD-2137: the players in the game (co-op's team score and banner)
+    public static int NumPlayers() { return HasPlayers() ? Machine.game.players.Count : 0; }
     static global::Player Up() { return HasPlayers() ? Machine.game.currentPlayer : null; }
     public static int BallsPerGame() { return Settings.balls_per_game; }
     public static int Ball() { var p = Up(); return p == null ? 0 : p.CurrentBall; }

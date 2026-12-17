@@ -72,7 +72,7 @@ def test_the_folder_carries_the_cfg(root):
     assert 'if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)) \\' in src   # stick: feed alone ok
     assert 'and not os.path.isfile(os.path.join(a.modes, CLIPS_CFG)) \\' in src             # PAD-2135: clips alone ok
     assert 'and not os.path.isfile(os.path.join(a.modes, LIGHTS_FILE)) \\' in src           # PAD-2139: light shows alone ok
-    assert 'and not os.path.isfile(os.path.join(a.modes, SEED_FILE)):' in src                # PAD-2140: settings alone ok
+    assert 'and not os.path.isfile(os.path.join(a.modes, SEED_FILE))' in src                # PAD-2140: settings alone ok
 
 
 def test_contract_is_sterns_shape_without_insider_logins_or_modes():
@@ -92,7 +92,8 @@ def test_network_tab_shows_it_for_jjp_without_a_project():
     js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "network.js"),
               encoding="utf-8").read()
     assert "const feed = !!s.feed_shown && !!(n.project || s.feed_modes);" in js
-    assert "${feed && !s.feed_modes ? html`<${OnlineCoop}" in js       # no online co-op on JJP
+    # PAD-2137: online co-op on a title only when its maker keeps it (JJP, Spooky, PB), not BoF or P-ROC
+    assert "${feed && (!s.feed_modes || (n.online && n.online.title)) ? html`<${OnlineCoop}" in js
 
 
 def test_runtime_hash_covers_the_feed_source():

@@ -660,7 +660,7 @@ export default function NetworkTab() {
           : "What the machine does on your network by itself. Saved with this project and put on the card when you write it"}</span></div>
         <div class="net-col">
           ${feed ? html`<${ScoreFeed} s=${s} n=${n} />` : null}
-          ${feed && !s.feed_modes ? html`<${OnlineCoop} n=${n} />` : null}
+          ${feed && (!s.feed_modes || (n.online && n.online.title)) ? html`<${OnlineCoop} n=${n} />` : null}
           ${!feed && n.online_missing ? html`<${Card} cls="net-opt" title="Score feed and Online co-op">
             <${Note}>${n.online_missing}<//>
             ${n.online_reading && s.reading && s.reading.state === "reading"

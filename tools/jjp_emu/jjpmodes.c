@@ -351,6 +351,8 @@ typedef struct {
     int nall; char all_name[MAX_ALL][64]; /* start_all: the game's modes / multiballs (globals or classes) */
     int all_need;                         /* start_all_count: how many of them start it (0 = every one) */
     unsigned all_got[MAX_PLAYERS + 1];    /* bit a: player p played all_name[a] toward the next start */
+    int nonl;                             /* PAD-2137: its `online` lines (on_cfg) */
+    struct { unsigned char when; long long n; char count[24]; char sw[48]; } onl[8];
     int nprog; struct { int a; char mode[64], lit[160], unlit[160]; void *bl, *bu; int wl, hl, wu, hu;
                         float at[4]; int has_at; } prog[MAX_ALL];   /* at: its own box (PAD-1515) */
     float prog_at[4]; int prog_secs;      /* progress_at, progress_seconds */
@@ -390,6 +392,17 @@ static int load_code(pm_t *m);
 static int cc_declare(const char *mode, const char *line);   /* PAD-2019: a row under CUSTOM CODE */
 static void cc_stock_cfg(const char *v);                      /* PAD-2019: title.cfg stock_setting */
 static void hc_cfg(const char *k, const char *v);             /* PAD-2130: title.cfg handicap / difficulty */
+static void co_cfg(const char *v);                            /* PAD-2137: title.cfg co-op and teams */
+static int co_team(int p), co_side(void);                     /* PAD-2137: the side a player plays for */
+static long long co_side_score(int p);
+static int feed_online_add(const char *name, long long n);   /* PAD-2137: jjp_feed.c's online counts */
+static long long feed_online_count(const char *name);
+static int feed_online(void), feed_count_name_ok(const char *s);
+static volatile int co_game;                                  /* PAD-2137: (the co-op section, below the menu's) */
+static int co_show, co_installed, co_players;
+static long co_banner_until;
+static void co_frame(void), co_draw_screen(void), co_draw_banner(void);
+static void on_cfg(pm_t *m, const char *v), on_fire(pm_t *m, int when, const char *sw);
 /* PAD-2136: the owner's photos, clips and text cards in attract (jjp_attract.c) */
 static void at_cfg(const char *k, const char *v); static void at_style(const pm_t *base);
 static int at_champions, at_cur;
@@ -1018,6 +1031,11 @@ static void apply_kv(pm_t *m, const char *k, char *v)
         if (strcmp(m->file, "title.cfg")) lg("%s: %s belongs in title.cfg (ignored)", m->file, k);
         else hc_cfg(k, v);
     }
+    else if (!strcmp(k, "coop")) {                             /* PAD-2137: a row of CUSTOM CODE */
+        if (strcmp(m->file, "title.cfg")) lg("%s: coop belongs in title.cfg (ignored)", m->file);
+        else co_cfg(v);
+    }
+    else if (!strcmp(k, "online")) on_cfg(m, v);              /* PAD-2137: online co-op counts */
     else if (!strcmp(k, "attract_item") || !strcmp(k, "attract_every") || !strcmp(k, "attract_champions")) {
         if (strcmp(m->file, "title.cfg")) lg("%s: %s belongs in title.cfg (ignored)", m->file, k);   /* PAD-2136 */
         else at_cfg(k, v);
@@ -4039,6 +4057,7 @@ static void start_mode(pm_t *m, int idx)
     else if (m->mb_balls) lg("\"%s\": the multiball waits for its switch (%d s to hit it)", m->name, m->seconds);
     else if (m->ball_save) ball_save_start(m);
     coil_fire(m, m->coil_start, m->coil_start_ms, "start");
+    on_fire(m, 0, NULL);                       /* PAD-2137: online start */
     if (m->hold_on == 1) coil_hold(m, "start");
     if (*m->vid_file && !m->vid) m->vid = video_start(m);
     if (m->vm_idx) vm_begin(m);           /* PAD-1674: its video mode plays now */
@@ -4646,7 +4665,7 @@ static void raise_start(pm_t *m, const char *why)
     int need = hc_need(m);                      /* PAD-2130: start_count for the player up */
     if (++m->count < need) { lg("\"%s\" %s: %d of %d", m->name, why, m->count, need); return; }
     m->count = 0;
-    m->pending = why; m->pending_log = 0; m->at_hit = 0; m->pending_player = player_now();
+    m->pending = why; m->pending_log = 0; m->at_hit = 0; m->pending_player = co_side();
     lg("\"%s\" start raised: %s", m->name, why);
 }
 
@@ -4688,9 +4707,9 @@ static void starts_tick(const char *via, int force)
     }
     /* the player up's score */
     if (ig && score_get && player_up) {
-        int p = player_up();
+        int p = co_side();                    /* PAD-2137: in co-op and teams, the side's score together */
         if (p >= 1 && p <= 8) {
-            long long sc = score_get(p);
+            long long sc = co_side_score(player_up());
             for (int k = 0; k < npm; k++) {
                 pm_t *m = &pms[k];
                 if (m->start_score > 0 && !(m->score_done & (1u << p)) && sc >= m->start_score) {
@@ -5043,7 +5062,7 @@ static void code_started(pm_t *m)
     m->tick_ms = TICK_MS_DEFAULT;
     memset(m->sw_hits, 0, sizeof m->sw_hits);
     if (m->nall && player_up) {   /* PAD-1512: a start the player up qualified for uses up their start_all modes */
-        int p = player_up();
+        int p = co_team(player_up());          /* PAD-2137: their side's, in co-op and teams */
         if (p >= 1 && p <= MAX_PLAYERS && __builtin_popcount(m->all_got[p]) >= m->all_need) {
             m->all_got[p] = 0;
             lg("\"%s\": player %d's start_all modes start again from none", m->name, p);
@@ -5597,7 +5616,7 @@ static int raise_now(pm_t *m, const char *why)
     const char *no = start_blocked(m);
     if (no) { lg("\"%s\" %s: not started - %s", m->name, why, no); return 0; }
     if (running(m) || m->pending) return 0;
-    m->pending = why; m->pending_log = 0; m->at_hit = 0; m->pending_player = player_now();
+    m->pending = why; m->pending_log = 0; m->at_hit = 0; m->pending_player = co_side();
     lg("\"%s\" start raised: %s", m->name, why);
     return 1;
 }
@@ -5621,7 +5640,7 @@ static void all_check(pm_t *m, int p, const char *why)
 static void track_tick(int ig)
 {
     if (!trk_on) return;
-    int p = player_now();
+    int p = co_side();                         /* PAD-2137: what a side played, in co-op and teams */
     for (int i = 0; i < ntrk; i++) {
         trk_t *t = &trk[i];
         if (t->bg || (t->gm >= 0 && (is_ours(t->o) || gmode_bg[t->gm]))) continue;     /* ours, or always on */
@@ -5809,8 +5828,8 @@ static void played_ball_start(void)
     for (int k = 0; k < npm; k++) {
         pm_t *m = &pms[k];
         if (!m->nall) continue;
-        if (m->all_got[p]) show_progress(m, "ball start");
-        all_check(m, p, "a start not made last ball");      /* a raised start the ball's end dropped */
+        if (m->all_got[co_team(p)]) show_progress(m, "ball start");
+        all_check(m, co_team(p), "a start not made last ball");      /* a raised start the ball's end dropped */
     }
 }
 
@@ -6214,6 +6233,11 @@ static void ts_frame(void)
 }
 
 JMAPI int jm_player(void) { return player_now(); }
+/* PAD-2137 (API 16): online co-op counts - add to one of this game's (the report's "counts"), read it, and 1 when the
+ * card plays in a campaign; as Stern's pm_online_add / pm_online_count / pm_online */
+JMAPI int jm_online_add(const char *name, long long n) { return feed_online_add(name, n); }
+JMAPI long long jm_online_count(const char *name) { return feed_online_count(name); }
+JMAPI int jm_online(void) { return feed_online(); }
 /* PAD-2010 (API 10): the balls in play now, the count the runtime's own multiball rules read; 0 outside a game or
  * when this game has no count to read. */
 JMAPI int jm_balls(void)
@@ -6245,7 +6269,7 @@ JMAPI long long jm_score_weapon(long long pts)
 }
 JMAPI int jm_played(const char *name)
 {
-    int p = player_now();
+    int p = co_side();
     if (!name || !p) return 0;
     for (int i = 0; i < ntrk; i++) if ((trk[i].played & (1u << p)) && trk_is(&trk[i], name)) return 1;
     return 0;
@@ -6253,7 +6277,7 @@ JMAPI int jm_played(const char *name)
 JMAPI int jm_all_played(void)
 {
     pm_t *m = jm("jm_all_played");
-    int p = player_now();
+    int p = co_side();
     return m && p ? __builtin_popcount(m->all_got[p]) : 0;
 }
 
@@ -6267,8 +6291,8 @@ static void on_switch(int si)
     for (int k = 0; k < npm; k++) {          /* PAD-1971: an earned start's switch: it starts now, the ball there */
         pm_t *m = &pms[k];
         if (!m->pending || !m->nstart_at || m->at_hit || !in_list(m->start_at_sw, m->nstart_at, si)) continue;
-        if (m->pending_player && player_now() != m->pending_player) {
-            lg("\"%s\" start (%s) dropped: player %d earned it, player %d is up", m->name, m->pending, m->pending_player, player_now());
+        if (m->pending_player && co_side() != m->pending_player) {   /* PAD-2137: in co-op, the side that earned it */
+            lg("\"%s\" start (%s) dropped: player %d earned it, player %d is up", m->name, m->pending, m->pending_player, co_side());
             m->pending = NULL;
             continue;
         }
@@ -6312,6 +6336,7 @@ static void on_switch(int si)
             m->total += pts; m->hits++;
             lg("\"%s\" shot %s: +%lld (hits %d, mode total %lld)", m->name, wsw[si].name, pts, m->hits, m->total);
             if (m->cm && m->cm->scored) CODE_CALL(m, scored, wsw[si].name);
+            on_fire(m, 1, wsw[si].name);           /* PAD-2137: online shot */
             if (m->want_end) { /* its code ended it */ }
             else if (m->complete > 0 && m->hits >= m->complete) {
                 if (m->complete_points) {
@@ -6414,6 +6439,12 @@ static void mode_over(pm_t *m)
     if (!m->running_seen || running(m)) return;
     m->running_seen = 0; m->paused = 0; m->p_on = 0;
     m->ended_at = now_ms() | 1;                  /* cooldown (PAD-1508): never 0 */
+    {                                            /* PAD-2137: online won / end */
+        const char *ow = m->end_why ? m->end_why : in_game() ? "time" : "ball end";
+        if (!strcmp(ow, "completion") || !strcmp(ow, "end shot") || (!strcmp(ow, "time") && !m->nend && m->complete <= 0))
+            on_fire(m, 2, NULL);
+        on_fire(m, 3, NULL);
+    }
     code_over(m, m->end_why ? m->end_why : in_game() ? "time" : "ball end");
     code14_over(m);                              /* PAD-2040: flippers, buttons and music back */
     lamps_release(m);
@@ -7109,7 +7140,7 @@ static void draw_table(pm_t *m)
  * played that start_all mode toward the next start, else its unlit picture (if it has one) */
 static void draw_progress(pm_t *m)
 {
-    int p = player_now();
+    int p = co_side();
     if (!p || !al.ok || !gx_begin()) return;
     if (m->prog_bmp) draw_fit(m->prog_bmp, m->prog_bw, m->prog_bh, m->prog_at, gx.W, gx.H);
     for (int i = 0; i < m->nprog; i++) {
@@ -8124,6 +8155,7 @@ void al_flip_display(void)
         stock_frame();
         menu_frame();
         ts_frame();                               /* PAD-1992: a challenge's score table in attract */
+        co_frame();                               /* PAD-2137: co-op's result and records in attract */
         lsh_frame();                              /* PAD-2139: a light show, while its song plays */
         int at_up = at_frame();                   /* PAD-2136: the owner's attract items */
         int drew = 0; pm_t *shown = NULL;
@@ -8144,12 +8176,14 @@ void al_flip_display(void)
         if (gt_open) draw_menu();
         else if (at_up) at_draw();
         else if (ts_show) draw_table(ts_show);
+        else if (co_show) co_draw_screen();      /* PAD-2137 */
         else if (!drew && gt_cover_until) gt_black();
         else if (!drew && in_game()) {           /* a progress board, while no game mode is on the screen */
             long t = now_ms();
             for (int i = 0; i < npm; i++)
                 if (pms[i].nprog && t < pms[i].prog_until && !game_busy()) { draw_progress(&pms[i]); break; }
         }
+        if (!gt_open && co_game && co_installed && in_game() && now_ms() < co_banner_until) co_draw_banner();   /* PAD-2137 */
         pthread_mutex_unlock(&mu);
     } else if (watching) {                       /* PAD-1816: no modes: the game's events only */
         pthread_mutex_lock(&mu);
@@ -8619,6 +8653,361 @@ static int hc_need(pm_t *m)
     return hc_scale(m->start_count, hc_level(hc_player()), df_level(), 1);
 }
 
+/* ---- PAD-2137: co-op and teams on the game's own 2-4 player game ------------------------------------
+ * title.cfg `coop = on` (or `coop = teams`; `coop = coop` is on) puts a row Co-op Play on CUSTOM CODE:
+ * Off, Co-op, Teams (Co-op by default; Teams with `coop = teams`).  It changes our modes and our screens,
+ * never the game's own rules or scores: the players of a 2-4 player game play as one side (Co-op) or two
+ * (Teams: players 1 and 3 against 2 and 4, Stern's TEAM PLAY 2 VS 2; with 3 players 1 and 3 against 2).
+ * A side shares its custom modes: a start_all mode one player played counts for the side, start_score
+ * reads the side's scores added up, and a start one player earned can be taken by a teammate.  At each
+ * ball start of a game with 2 or more players the sides' scores are up for 4 s.  At the game's end Co-op
+ * shows the team's total and keeps the best for each team size (2, 3, 4 players) in
+ * <perm>/padmodes/coop.scores (NEW CO-OP RECORD when beaten; shown in attract now and then); Teams shows
+ * the winning side.  A one-player game plays as ever.  The score feed reports a co-op game as
+ * "cooperation" and a teams game as "team", Stern's words.  MODES.md "Co-op and teams". */
+#define CO_HELP "Players share custom modes as 1 or 2 teams."   /* mkjjpmodes.py COOP_ROW, word for word */
+static int co_on, co_def = 1;
+static volatile int co_game;          /* latched at the game's start: 0 off, 1 co-op, 2 teams */
+static int co_players, co_in_game, co_seen_play, co_installed, co_pending, co_show;
+static long long co_sc[MAX_PLAYERS + 1], co_best[5], co_res[3];
+static int co_res_kind, co_res_size, co_res_new;
+static long co_banner_until, co_show_until, co_next_rec;
+static long co_hook_at;              /* when the game's attract hook last fired (0: not since the game's start) */
+static int co_att_st = -1;           /* the state the game settled in after it: attract */
+static long long (*co_score)(int);
+static int (*co_up)(void), (*co_num)(void);
+static const char *const CO_NAMES[3] = { "Off", "Co-op", "Teams" };
+
+static void co_cfg(const char *v)
+{
+    co_on = strcasecmp(v, "off") && strcasecmp(v, "no");
+    co_def = !strcasecmp(v, "teams") || !strcasecmp(v, "team") ? 2 : 1;
+    if (co_on && co_def == 1 && strcasecmp(v, "on") && strcasecmp(v, "yes") && strcasecmp(v, "coop") && strcasecmp(v, "co-op"))
+        lg("title.cfg: coop = %s: want on, off, coop or teams; Co-op used", v);
+}
+
+static void co_rows(void)
+{
+    if (!co_on) return;
+    char line[200];
+    snprintf(line, sizeof line, "coop | Co-op Play | Off, Co-op, Teams | %s | " CO_HELP " %s by default.", CO_NAMES[co_def],
+             CO_NAMES[co_def]);
+    cc_declare("", line);
+}
+
+/* the operator's choice (the row once built, else title.cfg's) */
+static int co_style(void)
+{
+    if (!co_on) return 0;
+    int found; long long v = cc_value("", "coop", &found);
+    if (!found) v = co_def;
+    return v < 0 || v > 2 ? co_def : (int)v;
+}
+
+/* the side player p plays for this game: all one in co-op, 1 and 3 / 2 and 4 in teams, else the player */
+static int co_team(int p)
+{
+    if (p < 1) return 0;
+    return co_game == 1 ? 1 : co_game == 2 ? ((p - 1) & 1) + 1 : p;
+}
+static int co_side(void) { return co_team(player_now()); }
+
+/* player p's score, or in co-op and teams their side's scores added up */
+static long long co_side_score(int p)
+{
+    long long (*get)(int) = score_get ? score_get : co_score;
+    if (!get || p < 1) return 0;
+    if (!co_game) return get(p);
+    int n = co_num ? co_num() : co_players;
+    if (n < p) n = p;
+    if (n > 4) n = 4;
+    long long t = 0;
+    for (int q = 1; q <= n; q++) if (co_team(q) == co_team(p)) t += get(q);
+    return t;
+}
+
+/* the records file: a comment line, then "<players> <score>" a line */
+static void co_path(char *out, size_t n)
+{
+    const char *d = getenv("JJP_MODS_PERM");
+    snprintf(out, n, "%s/padmodes/coop.scores", d && *d ? d : "/jjpe/perm");
+}
+static void co_load(void)
+{
+    char p[600]; co_path(p, sizeof p);
+    memset(co_best, 0, sizeof co_best);
+    int fd = open(p, O_RDONLY);
+    if (fd < 0) { lg("co-op: no records kept yet (%s)", p); return; }
+    char buf[1024]; ssize_t r = read(fd, buf, sizeof buf - 1); close(fd);
+    buf[r > 0 ? r : 0] = 0;
+    for (char *s, *line = strtok_r(buf, "\n", &s); line; line = strtok_r(NULL, "\n", &s)) {
+        if (line[0] < '2' || line[0] > '4' || line[1] != ' ') continue;
+        long long sc = num(line + 2);
+        if (sc > 0) co_best[line[0] - '0'] = sc;
+    }
+    lg("co-op: records (%s): 2 players %lld, 3 players %lld, 4 players %lld", p, co_best[2], co_best[3], co_best[4]);
+}
+static void co_save(const char *why)
+{
+    char p[600], tmp[620], dir[600];
+    co_path(p, sizeof p);
+    snprintf(dir, sizeof dir, "%s", p); *strrchr(dir, '/') = 0;
+    mkdir(dir, 0755);
+    snprintf(tmp, sizeof tmp, "%s.new", p);
+    char buf[256]; int o = snprintf(buf, sizeof buf, "# PAD co-op records: players, best team score\n");
+    for (int k = 2; k <= 4; k++) if (co_best[k] > 0) o += snprintf(buf + o, sizeof buf - o, "%d %lld\n", k, co_best[k]);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0 || write(fd, buf, (size_t)o) != o) {
+        lg("co-op: records: FAIL - cannot write %s (%s)", tmp, strerror(errno));
+        if (fd >= 0) close(fd);
+        return;
+    }
+    fsync(fd); close(fd);
+    if (rename(tmp, p)) { lg("co-op: records: FAIL - rename to %s (%s)", p, strerror(errno)); return; }
+    int dfd = open(dir, O_RDONLY);
+    if (dfd >= 0) { fsync(dfd); close(dfd); }
+    lg("co-op: records saved (%s) - %s", p, why);
+}
+
+static int co_hk_game_start(void *a)
+{
+    (void)a;
+    pthread_mutex_lock(&mu);
+    co_game = co_style();
+    co_players = 1; memset(co_sc, 0, sizeof co_sc);
+    co_in_game = 1; co_seen_play = 0; co_show = 0; co_pending = 0; co_banner_until = 0;
+    co_hook_at = 0; co_att_st = -1;
+    lg("co-op: game start - %s", co_game == 1 ? "Co-op: the players are one team"
+       : co_game == 2 ? "Teams: players 1 and 3 against 2 and 4" : "Off: each player for themselves");
+    pthread_mutex_unlock(&mu);
+    return 0;
+}
+static int co_hk_ball_start(void *a)
+{
+    (void)a;
+    pthread_mutex_lock(&mu);
+    int n = co_num ? co_num() : co_players;
+    if (co_game && n >= 2) {
+        co_banner_until = now_ms() + 4000;
+        lg("co-op: ball start - the sides' scores on the screen for 4 s (%d players, %s)", n, co_game == 1 ? "Co-op" : "Teams");
+    }
+    pthread_mutex_unlock(&mu);
+    return 0;
+}
+static int co_hk_reset(void *a)                  /* the operator cleared the game's high scores: ours go too */
+{
+    (void)a;
+    pthread_mutex_lock(&mu);
+    memset(co_best, 0, sizeof co_best);
+    co_save("the game's high scores were reset");
+    pthread_mutex_unlock(&mu);
+    return 0;
+}
+
+/* the game is over (mu held): the result, and a new record kept */
+static void co_game_end(void)
+{
+    co_in_game = 0;
+    int n = co_players > 4 ? 4 : co_players;
+    if (!co_game || n < 2) { if (co_game) lg("co-op: game over - one player: no team result"); return; }
+    co_res_size = n; co_res_kind = co_game; co_res_new = 0;
+    if (co_game == 1) {
+        co_res[0] = 0;
+        for (int p = 1; p <= n; p++) co_res[0] += co_sc[p];
+        co_res_new = co_res[0] > co_best[n];
+        if (co_res_new) { co_best[n] = co_res[0]; co_save("a new record"); }
+        lg("co-op: game over - %d players, team score %lld%s (record %lld)", n, co_res[0],
+           co_res_new ? " - NEW RECORD" : "", co_best[n]);
+    } else {
+        co_res[1] = co_res[2] = 0;
+        for (int p = 1; p <= n; p++) co_res[co_team(p)] += co_sc[p];
+        lg("teams: game over - team 1 (players 1, 3) %lld, team 2 (players 2%s) %lld: %s", co_res[1],
+           n >= 4 ? ", 4" : "", co_res[2], co_res[1] == co_res[2] ? "a tie" : co_res[1] > co_res[2] ? "team 1 wins" : "team 2 wins");
+    }
+    co_pending = 1;
+}
+
+/* The game's attract hook: its game is over.  Godfather calls it while its state is still the one before attract
+ * (11, then 4), so attract_st, read in the hook, is not attract there: the game's end is this hook, and attract is
+ * the state the game is in half a second after it (co_frame). */
+static int co_hk_attract(void *a)
+{
+    (void)a;
+    pthread_mutex_lock(&mu);
+    co_hook_at = now_ms(); co_att_st = -1;
+    if (co_in_game && co_seen_play) {
+        lg("co-op: the game's attract hook (state %d): the game is over", state_get ? state_get() : -1);
+        co_game_end();
+    }
+    pthread_mutex_unlock(&mu);
+    return 0;
+}
+
+/* every frame (render thread, mu held): the game's scores, its end, and our screens' turn in attract */
+static void co_frame(void)
+{
+    if (!co_installed || !state_get) return;
+    long t = now_ms();
+    int st = state_get();
+    if (co_in_game) {
+        int n = co_num ? co_num() : 0, up = co_up ? co_up() : 0;
+        if (up > n) n = up;
+        if (n > co_players && n <= MAX_PLAYERS) co_players = n;
+        for (int p = 1; p <= co_players && p <= 4; p++) { long long s = co_score(p); if (s > co_sc[p]) co_sc[p] = s; }
+        if (st != attract_st) co_seen_play = 1;
+        /* the game's attract state: Godfather keeps its ball-in-play flag up in attract, so once the attract hook
+         * has fired its state is the word, as the score table and the menu take it (PAD-1805) */
+        else if (co_seen_play && (attract_hooked || !(ball_flag && ball_flag()))) co_game_end();
+    }
+    if (co_hook_at && co_att_st < 0 && t - co_hook_at >= 500) co_att_st = st;
+    int att = co_att_st >= 0 ? co_att_st : attract_st;
+    int attract = !co_in_game && att >= 0 && st == att && (attract_hooked || co_hook_at || !(ball_flag && ball_flag()))
+               && !(ini_active && (ini_active() & 0xff));     /* the game's own initials go first */
+    if (!attract) { co_show = 0; return; }
+    if (co_pending) {
+        co_pending = 0; co_show = 1; co_show_until = t + 10000; co_next_rec = co_show_until + 40000;
+        lg("co-op: the game's result on the screen");
+    }
+    if (co_show && t >= co_show_until) co_show = 0;
+    if (!co_show && t >= co_next_rec) {
+        co_next_rec = t + 48000;
+        if (co_best[2] > 0 || co_best[3] > 0 || co_best[4] > 0) {
+            co_show = 2; co_show_until = t + 8000;
+            lg("co-op: the records on the screen");
+        }
+    }
+}
+
+static void *co_font(int title)
+{
+    for (int i = 0; i < npm; i++) {
+        void *a = title ? pms[i].font_title : pms[i].font_value;
+        if (a && jfont) return jfont(a);
+    }
+    return NULL;
+}
+
+/* the result after a game, or the records in attract */
+static void co_draw_screen(void)
+{
+    if (!gx_begin()) return;
+    float W = gx.W, H = gx.H;
+    void *ft = co_font(1), *fl = co_font(0);
+    unsigned gold = 0xffd040ff, white = 0xffffffff, grey = 0xb4b4b4ff;
+    char a[48], b[48], line[96];
+    gx.fill_rect(0, 0, W, H, col(0x000000ff));
+    if (co_show == 1 && co_res_kind == 1) {
+        gx_text_box(ft, gold, W * 0.05f, H * 0.10f, W * 0.9f, H * 0.14f, co_res_new ? "NEW CO-OP RECORD" : "CO-OP TEAM SCORE");
+        ts_commas(co_res[0], a, sizeof a);
+        gx_text_box(fl, white, W * 0.10f, H * 0.34f, W * 0.8f, H * 0.22f, a);
+        ts_commas(co_best[co_res_size], b, sizeof b);
+        snprintf(line, sizeof line, "%d-PLAYER RECORD  %s", co_res_size, b);
+        gx_text_box(fl, grey, W * 0.10f, H * 0.66f, W * 0.8f, H * 0.09f, line);
+    } else if (co_show == 1) {
+        int w = co_res[1] == co_res[2] ? 0 : co_res[1] > co_res[2] ? 1 : 2;
+        snprintf(line, sizeof line, w ? "TEAM %d WINS" : "THE TEAMS TIE", w);
+        gx_text_box(ft, gold, W * 0.05f, H * 0.10f, W * 0.9f, H * 0.14f, line);
+        for (int k = 1; k <= 2; k++) {
+            ts_commas(co_res[k], a, sizeof a);
+            snprintf(line, sizeof line, "TEAM %d  %s", k, a);
+            gx_text_box(fl, k == w ? white : grey, W * 0.10f, H * (0.30f + 0.18f * k), W * 0.8f, H * 0.12f, line);
+        }
+        gx_text_box(fl, grey, W * 0.10f, H * 0.84f, W * 0.8f, H * 0.06f,
+                    co_res_size >= 4 ? "TEAM 1: PLAYERS 1 AND 3   TEAM 2: PLAYERS 2 AND 4" : "TEAM 1: PLAYERS 1 AND 3   TEAM 2: PLAYER 2");
+    } else {
+        gx_text_box(ft, gold, W * 0.05f, H * 0.10f, W * 0.9f, H * 0.14f, "CO-OP RECORDS");
+        for (int k = 2; k <= 4; k++) {
+            if (co_best[k] > 0) ts_commas(co_best[k], a, sizeof a); else snprintf(a, sizeof a, "---");
+            snprintf(line, sizeof line, "%d PLAYERS  %s", k, a);
+            gx_text_box(fl, white, W * 0.10f, H * (0.18f + 0.17f * k), W * 0.8f, H * 0.11f, line);
+        }
+    }
+    draw_version();
+    gx_end();
+}
+
+/* at a ball's start: the sides' scores, a strip at the top for 4 s */
+static void co_draw_banner(void)
+{
+    long long (*get)(int) = co_score;
+    if (!get || !gx_begin()) return;
+    float W = gx.W, H = gx.H, bh = H * 0.10f;
+    int n = co_num ? co_num() : co_players;
+    if (n > 4) n = 4;
+    long long s[3] = { 0, 0, 0 };
+    for (int p = 1; p <= n; p++) s[co_team(p)] += get(p);
+    char a[48], b[48], line[128];
+    ts_commas(s[1], a, sizeof a);
+    if (co_game == 1) snprintf(line, sizeof line, "TEAM SCORE  %s", a);
+    else { ts_commas(s[2], b, sizeof b); snprintf(line, sizeof line, "TEAM 1  %s     TEAM 2  %s", a, b); }
+    gx.fill_rect(0, 0, W, bh, col(0x000000e0));
+    gx_text_box(co_font(0), 0xffd040ff, W * 0.05f, bh * 0.14f, W * 0.9f, bh * 0.72f, line);
+    gx_end();
+}
+
+/* after ch_install: the game's scores and player count, and its hooks */
+static void co_install(void)
+{
+    if (!co_on) return;
+    co_score = (long long (*)(int))sym("_Z22score_get_player_scorei");
+    co_up = (int (*)(void))sym("_Z23game_flow_get_player_upv");
+    co_num = (int (*)(void))sym("_Z25game_flow_get_num_playersv");
+    if (!player_up) player_up = co_up;            /* the side of the player up */
+    if (!ini_active) ini_active = (int (*)(void))sym("_Z26jjpe_enter_initials_activev");
+    if (!co_score || !co_num || !co_up) {
+        lg("co-op: FAIL - this game's scores, player up or player count are not known: no co-op");
+        return;
+    }
+    if (!hook_add("HookGameStart_", (void *)co_hk_game_start, "pad co-op game start")) {
+        lg("co-op: FAIL - no game start hook on this title: no co-op");
+        return;
+    }
+    hook_add("HookBallStart_", (void *)co_hk_ball_start, "pad co-op ball start");
+    hook_add("HookAttractModeStart_", (void *)co_hk_attract, "pad co-op attract");
+    hook_add("HookHighScoreReset_", (void *)co_hk_reset, "pad co-op records reset");
+    co_load();
+    co_next_rec = now_ms() + 20000;
+    co_installed = 1;
+    lg("co-op: Co-op Play on CUSTOM CODE (%s by default); now %s", CO_NAMES[co_def], CO_NAMES[co_style()]);
+}
+
+/* ---- PAD-2137: online co-op counts a mode adds to (PAD-1479's mode-file lines) ----------------------
+ *   online = start <count> <n>            as the mode starts
+ *   online = shot <count> <n> [<switch>]  on each of its scoring hits (of <switch> only, when named)
+ *   online = won <count> <n>              as it ends won: completed, its end shot made, or its clock run
+ *                                         out when it has neither shots to finish nor an end shot
+ *   online = end <count> <n>              as it ends, however it ends
+ * Repeatable; added to the game's report by the score feed (jjp_feed.c), only while a game is played. */
+static const char *const ON_WHEN[4] = { "start", "shot", "won", "end" };
+static void on_cfg(pm_t *m, const char *v)
+{
+    char buf[300]; snprintf(buf, sizeof buf, "%s", v);
+    char *w[4] = { 0 }; int nw = 0;
+    for (char *s, *t = strtok_r(buf, " \t", &s); t && nw < 4; t = strtok_r(NULL, " \t", &s)) w[nw++] = t;
+    int when = -1;
+    for (int i = 0; nw && i < 4; i++) if (!strcmp(w[0], ON_WHEN[i])) when = i;
+    long long n = nw >= 3 ? num(w[2]) : 0;
+    if (when < 0 || nw < 3 || !feed_count_name_ok(w[1]) || n == 0 || (nw == 4 && when != 1)) {
+        lg("%s: online = %s: want start, shot, won or end, a count's name (letters, digits, _ - .) and a number "
+           "(shot: a switch after it, if only that one) (ignored)", m->file, v);
+        return;
+    }
+    if (m->nonl >= (int)(sizeof m->onl / sizeof *m->onl)) { lg("%s: online = %s: 8 online lines a mode (ignored)", m->file, v); return; }
+    __typeof__(m->onl[0]) *o = &m->onl[m->nonl++];
+    o->when = (unsigned char)when; o->n = n;
+    snprintf(o->count, sizeof o->count, "%s", w[1]);
+    snprintf(o->sw, sizeof o->sw, "%s", nw == 4 ? w[3] : "");
+}
+static void on_fire(pm_t *m, int when, const char *sw)
+{
+    for (int i = 0; i < m->nonl; i++) {
+        if (m->onl[i].when != when || (when == 1 && *m->onl[i].sw && (!sw || strcmp(sw, m->onl[i].sw)))) continue;
+        if (feed_online_add(m->onl[i].count, m->onl[i].n))
+            lg("\"%s\": online %s: %s %+lld (now %lld)", m->name, ON_WHEN[when], m->onl[i].count, m->onl[i].n,
+               feed_online_count(m->onl[i].count));
+    }
+}
+
 static void hc_apply(pm_t *m, int p)
 {
     m->seconds = m->b_seconds; m->complete = m->b_complete; m->mb_save = m->b_mb_save; m->ball_save = m->b_ball_save;
@@ -8685,6 +9074,7 @@ static void cc_stock(void)
         cc_stock_row("lanepause", "Pause Timers in Shooter Lane", "Off, On", "Off",
                      "Timers and hurry-ups wait for the plunge.");
     hc_rows();
+    co_rows();                                 /* PAD-2137 */
 }
 
 /* In the constructor, before the game runs a line: the code changes (no thread is in them yet). */
@@ -8733,7 +9123,8 @@ static void *cc_thread(void *arg)
             int live = 0;
             for (int k = 0; k < npm; k++) if (!strcmp(pms[k].file, r->mode)) { live = 1; snprintf(r->group, sizeof r->group, "%s", pms[k].name); }
             if (!live) continue;
-        } else snprintf(r->group, sizeof r->group, "%s", !strncmp(r->key, "hcap", 4) || !strcmp(r->key, "difficulty")
+        } else snprintf(r->group, sizeof r->group, "%s", !strcmp(r->key, "coop") ? "CO-OP PLAY"     /* PAD-2137 */
+                        : !strncmp(r->key, "hcap", 4) || !strcmp(r->key, "difficulty")
                         ? "HANDICAP" : "STOCK GAME");    /* PAD-2130: the levels under a heading of their own */
         for (char *g = r->group; *g; g++) *g = (char)toupper((unsigned char)*g);
         const char *group = r->group;                      /* one heading per group: the page compares the pointers */
@@ -8779,7 +9170,8 @@ static void feed_game_type(char *type, size_t tcap, char *chal, size_t ccap)
     if (gt_pick >= 0 && gt_pick < npm) {
         snprintf(type, tcap, "challenge");
         snprintf(chal, ccap, "%s", pms[gt_pick].gtype);
-    } else snprintf(type, tcap, "standard");
+    } else if (co_game && co_players >= 2) snprintf(type, tcap, "%s", co_game == 1 ? "cooperation" : "team");   /* PAD-2137 */
+    else snprintf(type, tcap, "standard");
 }
 static int feed_hook_ready(const char *hook)
 {
@@ -8879,6 +9271,7 @@ static void *installer(void *arg)
     }
     track_init();
     ch_install();                             /* PAD-1992: before the hooks and the wrapping */
+    co_install();                             /* PAD-2137: co-op and teams */
     install_rules();
     test_init();
     for (int i = 0; i < npm; i++)              /* PAD-1971: a mode may hold the ball (hold_ball, its code's jm_hold_ball) */

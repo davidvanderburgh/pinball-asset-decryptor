@@ -419,9 +419,11 @@ KEYS = collections.OrderedDict([
     ("setting", "setting"),
     # PAD-2130: no: the mode plays as written whatever the handicap and difficulty rows say
     ("use_handicap", ("yes", "no")),
+    # PAD-2137: online co-op counts this mode adds to (MODES.md "Online co-op")
+    ("online", "online"),
 ])
 #: keys a mode file may give on several lines, and how many lines the runtime takes (PAD-1508)
-REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "progress": 32, "setting": 16}
+REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "progress": 32, "setting": 16, "online": 8}
 #: title.cfg keys given on several lines (PAD-1515)
 TITLE_REPEATABLE = ("screen_move", "screen_hide", "stock_setting", "attract_item")
 #: start_on words -> the game's Hook<...>::list each one needs (jjpmodes.c EVENTS)
@@ -468,6 +470,8 @@ TITLE_KEYS = collections.OrderedDict([
     ("stock_setting", "stock_setting"),
     # PAD-2130: a handicap row per player, a difficulty row for every player (MODES.md "Handicap and difficulty")
     ("handicap", "handicap"), ("difficulty", "difficulty"),
+    # PAD-2137: a Co-op Play row: Off, Co-op, Teams (MODES.md "Co-op and teams")
+    ("coop", "coop"),
     # PAD-2136: the owner's photos, clips and text cards, a round of them in the game's attract
     # (MODES.md "Your photos, clips and text cards in attract")
     ("attract_item", "attract_item"), ("attract_every", "attract_every"), ("attract_champions", ("on", "off")),
@@ -744,6 +748,68 @@ def level_rows(title_cfg):
     return rows
 
 
+# ---- PAD-2137: co-op and teams on the game's own 2-4 player game -------------------------------------------------
+# The same row and rules on every runtime (jjpmodes.c co_*, the Spooky and PB runtimes): MODES.md "Co-op and teams".
+# Co-op: the players are one side; Teams: players 1 and 3 against 2 and 4 (with 3 players, 1 and 3 against 2). A side
+# shares its custom modes (start_all, start_score on the side's scores added up, a start a teammate earned).
+COOP_NAMES = ("Off", "Co-op", "Teams")
+#: the row (jjpmodes.c co_rows, word for word): key, label, help without its "<default> by default."
+COOP_ROW = ("coop", "Co-op Play", "Players share custom modes as 1 or 2 teams.")
+COOP_HEADING = "CO-OP PLAY"
+#: the most players a side's score and the records count (a JJP, Spooky or PB game takes up to 4)
+COOP_PLAYERS = 4
+
+
+def parse_coop(v):
+    """title.cfg `coop = on | off | coop | teams` -> (problem or None, (on, default index into COOP_NAMES))."""
+    w = (v or "").strip().lower()
+    if w in ("", "off", "no"):
+        return None, (False, 1)
+    if w in ("on", "yes", "coop", "co-op"):
+        return None, (True, 1)
+    if w in ("teams", "team"):
+        return None, (True, 2)
+    return "must be on, off, coop or teams", None
+
+
+def coop_team(style, p):
+    """The side player *p* (1-4) plays for: *style* 1 co-op (all one), 2 teams (1 and 3 / 2 and 4), else *p*."""
+    if p < 1:
+        return 0
+    return 1 if style == 1 else (p - 1) % 2 + 1 if style == 2 else p
+
+
+def coop_rows(title_cfg):
+    """[{key, label, values, default, help}]: the Co-op Play row when *title_cfg* (a dict) asks for it."""
+    bad, got = parse_coop(title_cfg.get("coop", ""))
+    if bad or not got[0]:
+        return []
+    d = COOP_NAMES[got[1]]
+    return [{"key": COOP_ROW[0], "label": COOP_ROW[1], "values": list(COOP_NAMES), "default": d,
+             "help": stock_help(COOP_ROW[2], d)}]
+
+
+# ---- PAD-2137: online co-op counts (PAD-1479's mode-file lines) ----------------------------------------------------
+ONLINE_WHEN = ("start", "shot", "won", "end")
+ONLINE_COUNT_MAX = 23
+_ONLINE_COUNT = re.compile(r"^[A-Za-z0-9_.\-]{1,%d}$" % ONLINE_COUNT_MAX)
+
+
+def parse_online(v):
+    """`online = <start|shot|won|end> <count> <n> [<switch>]` (a switch after shot only) -> (problem or None,
+    (when, count, n, switch or ""))."""
+    w = (v or "").split()
+    if len(w) not in (3, 4) or w[0] not in ONLINE_WHEN:
+        return "must be start, shot, won or end, then a count's name and a number", None
+    if not _ONLINE_COUNT.match(w[1]):
+        return "a count's name is letters, digits, _ - . (up to %d)" % ONLINE_COUNT_MAX, None
+    if not re.match(r"^-?\d+$", w[2]) or int(w[2]) == 0:
+        return "the number to add must be a whole number, not 0", None
+    if len(w) == 4 and w[0] != "shot":
+        return "only a shot line names a switch", None
+    return None, (w[0], w[1], int(w[2]), w[3] if len(w) == 4 else "")
+
+
 def stock_help(help_, default):
     """A stock row's help line as the machine shows it."""
     return "%s %s by default." % (help_, default)
@@ -781,6 +847,10 @@ def check_value(kind, v, port=None):
         return parse_handicap(v)[0]
     if kind == "difficulty":
         return parse_difficulty(v)[0]
+    if kind == "coop":
+        return parse_coop(v)[0]
+    if kind == "online":
+        return parse_online(v)[0]
     if kind == "stock_setting":
         return parse_stock_setting(v)[0]
     if kind == "setting":

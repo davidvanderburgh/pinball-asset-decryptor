@@ -843,10 +843,11 @@ class SternManufacturer(Manufacturer):
     @property
     def text_can_grow(self):
         """SAM edits its text in place (sam_text.py): never longer."""
-        return self._era != "sam"
+        return self._era != "sam"  # parity: SAM edits its text in place, so a line can never grow
 
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         # PAD-2159: a SAM project extracted before its Text tab
+        # parity: only a SAM project made before the Text tab lacks its text list
         if self._era != "sam":
             return False
         from . import sam_text

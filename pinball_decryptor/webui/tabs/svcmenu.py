@@ -242,6 +242,7 @@ class ServiceMenuTab(TabService):
                 continue
             if key == "video_modes" and not preview.enabled("modes"):   # PAD-1668: part of the mode maker's preview
                 continue
+            # parity: dispatch, this row is Spike 3's; Spike 2 has its own co-op rows
             if key == "coop_play" and not spike3:
                 continue                                # Simon (2026-12-02): Spike 3's row; PAD-2141: practice on both
             if key in SM.GAIN_KEYS:                     # PAD-1909: only for the music modes the project has
@@ -263,6 +264,7 @@ class ServiceMenuTab(TabService):
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on and SM.MSEL_KEY in ticked else (
                     "Ticked, but Practice Mode is not, so it is not on the card." if on else "Not on the card."))
+            # parity: Spike 3 goes back with BACK held on the coin door, not the flippers
             elif key == SM.FLIP_KEY and spike3:         # PAD-2141: Spike 3's way back is BACK held on the coin door
                 row.update(note="Spike 2 cards only. On Spike 3, holding BACK on the coin door goes back to the boot "
                                 "menu.")

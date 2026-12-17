@@ -177,7 +177,7 @@ static int at_frame(void)
         at_next_at = t + at_every_s * 1000L;
         return 0;
     }
-    if (ts_show || t < at_next_at) return 0;
+    if (ts_show || co_show || t < at_next_at) return 0;   /* PAD-2137: co-op result and records first */
     for (int i = 0; i < nat_items; i++) if (at_begin(i, t)) return 1;
     at_next_at = t + at_every_s * 1000L;
     return 0;

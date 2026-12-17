@@ -270,7 +270,7 @@ const BALL_COIL = new Set(["multiball", "ball_save", "add_ball", "coil_pulse", "
 // PAD-1508: keys given on several lines (one rule a line), and what a line looks like
 const LINES = { shot_points: "switch_name 5000000", start_also: "switch_name 2", sound_at: "10 sound_name",
   screen_move: "sp_brat_charlie 5 -3 1.2", screen_hide: "sp_camera_disabled",
-  progress: "BoxingMode pane_boxing.png pane_boxing_grey.png" };
+  progress: "BoxingMode pane_boxing.png pane_boxing_grey.png", online: "won cities_saved 1" };
 function Lines({ k, kind, value }) {
   const lines = (value || "").split("\n").length;
   return html`<textarea class="jjpm-lines mono" rows=${Math.max(2, lines + 1)} spellcheck="false"
@@ -311,6 +311,16 @@ function Difficulty({ k, value }) {
       ({ value: key, label: `On, ${name} by default` })))} />`;
 }
 
+// PAD-2137: title.cfg coop (off, or on with Co-op or Teams to start with): a row in the game's operator menu
+const COOP_PICKS = [{ value: "", label: "Off (default)" }, { value: "on", label: "On, Co-op by default" },
+                    { value: "teams", label: "On, Teams by default" }];
+function Coop({ k, value }) {
+  const v = (value || "").trim().toLowerCase();
+  const pick = !v || v === "off" || v === "no" ? "" : (v === "teams" || v === "team" ? "teams" : "on");
+  return html`<${Select} sm value=${pick} onChange=${(x) => set(k, x)} options=${COOP_PICKS}
+    title="Lets 2 to 4 players play one game as a team, or as two teams (players 1 and 3 against 2 and 4). They share custom mode progress, and the team's score shows at each ball." />`;
+}
+
 function Row({ k, prefix = "", meta, value, j, have }) {
   // an empty key of a mode takes Every mode of this game's value, else the runtime's default
   const inherit = prefix ? "" : ((j.title_cfg || {})[k] || "");
@@ -333,6 +343,7 @@ function Row({ k, prefix = "", meta, value, j, have }) {
   else if (m.kind === "rgb" || m.kind === "rgba") input = html`<${Colour} k=${key} value=${value} alpha=${m.kind === "rgba"} dflt=${inherit || m.default} />`;
   else if (m.kind === "handicap") input = html`<${Handicap} k=${key} value=${value} />`;
   else if (m.kind === "difficulty") input = html`<${Difficulty} k=${key} value=${value} />`;
+  else if (m.kind === "coop") input = html`<${Coop} k=${key} value=${value} />`;
   else if (m.kind === "choice") input = html`<${Select} sm value=${value || ""} onChange=${(v) => set(key, v)}
       options=${[{ value: "", label: inherit ? `(every mode: ${inherit})` : `(default: ${m.default})` }].concat(m.choices.map((c) => ({ value: c, label: c })))} />`;
   else input = html`<${Field} sm value=${value || ""} width=${m.kind === "int" ? 140 : 320} placeholder=${inherit ? "every mode: " + inherit : (m.default ? "default " + m.default : "")}

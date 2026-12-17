@@ -202,8 +202,8 @@ per scene.
 - **Reads:** `.iso` Clonezilla image, or **directly from the game SSD**
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
   Profile, Write, Mod Pack, Default Settings, Compare, Emulate, Key Server,
-  Multi-boot, Modes, Video Modes, Network, Service Menu, Expression Lights,
-  Visual Pinball
+  Multi-boot, Modes, Attract, Video Modes, Network, Service Menu, Expression
+  Lights, Visual Pinball
 - **Inside the tabs:** Direct SSD, Flash
 
 - **No dongle needed** to extract or write, on every title including the
@@ -304,7 +304,7 @@ DRIVE in the machine's menu.
 - **Reads:** `.upd`, `.iso` (Clonezilla)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Color Profile, Write, Mod Pack, Default Settings, Compare, Emulate,
-  Modes, Video Modes, Network, Expression Lights, Visual Pinball
+  Modes, Attract, Video Modes, Network, Expression Lights, Visual Pinball
 - **Inside the tabs:** Apply Delta
 
 **Emulate PB** plays Predator, Alien, ABBA and Queen from their update
@@ -328,8 +328,8 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
 - **Reads:** `.pkg`, `.ed`, `.scooby`, `.beetlejuice`, `.looney`, `.iso`, `.zip`
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Scenes, Color Profile, Write, Mod Pack, Default Settings, Compare,
-  Emulate, Multi-boot, Modes, Video Modes, Network, Expression Lights,
-  Visual Pinball
+  Emulate, Multi-boot, Modes, Attract, Video Modes, Network, Expression
+  Lights, Visual Pinball
 - **Inside the tabs:** Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in

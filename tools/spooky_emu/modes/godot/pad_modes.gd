@@ -210,7 +210,9 @@ func _ready() -> void:
 		_Ev.quick_clip.connect(_on_quick_clip)
 	_feed_join()       # PAD-2101: the score feed, modes or none
 	_trace_join()
-	if lv_hc_on or lv_df_on:     # PAD-2130: the operator's page, in attract
+	co_ready()         # PAD-2137: co-op's records
+	_Ev.game_ended.connect(co_game_end)
+	if lv_hc_on or lv_df_on or co_on:     # PAD-2130: the operator's page, in attract
 		page_setup()
 	if not at_items.is_empty():  # PAD-2136: the owner's pictures, clips and text cards, in attract
 		at_join()
@@ -234,6 +236,7 @@ func load_modes() -> void:
 	if FileAccess.file_exists(dir.path_join("title.cfg")):
 		title = parse(FileAccess.get_file_as_string(dir.path_join("title.cfg")))
 	load_levels(title)      # PAD-2130
+	co_style = title.duplicate()      # PAD-2137: co-op's panel in title.cfg's fonts and colours
 	at_setup(title)         # PAD-2136
 	var files := []
 	for fn in DirAccess.get_files_at(dir):
@@ -262,6 +265,8 @@ func load_modes() -> void:
 		m["base"] = {"seconds": m["seconds"], "complete": m["complete"], "ball_save": m["ball_save"],
 			"mb_save": m["mb_save"], "start_count": m["start_count"]}
 		m["hc_off"] = str(cfg.get("use_handicap", "yes")).strip_edges().to_lower() == "no"
+		m["online"] = _online_read(fn, str(cfg.get("online", "")))      # PAD-2137: online co-op counts
+		m["sides"] = {}
 		m["title0"] = m["title"]     # PAD-2039: a run of a blocks mode starts with its own title and music
 		m["music0"] = m["music"]
 		_load_blocks(fn, m)
@@ -661,7 +666,7 @@ static func _words(v: String) -> Array:
 
 
 # keys a mode file may give on several lines (PAD-1508), newline-joined as the check reads them
-const REPEATABLE := {"shot_points": 8, "start_also": 3, "sound_at": 8, "attract_item": 16}
+const REPEATABLE := {"shot_points": 8, "start_also": 3, "sound_at": 8, "attract_item": 16, "online": 8}     # online: PAD-2137
 
 
 static func parse(text: String, into: Dictionary = {}) -> Dictionary:
@@ -719,8 +724,10 @@ func names(l: Array) -> String:
 # ------------------------------------------------------------------ the game's signals
 func _on_game_started() -> void:
 	ball_live = false
+	co_game_start()      # PAD-2137: Co-op Play as it is now, for this game
 	for m in all:
 		_stop(m, "")
+		m["sides"] = {}
 		m["hits"] = 0
 		m["combo_at"] = 0
 		m["ran_game"] = false
@@ -747,6 +754,7 @@ func _on_ball_started(shoot_again) -> void:
 	mb_was = false
 	last_running = null
 	extra_seen = -1
+	co_ball_start()      # PAD-2137: the team up's progress, and the team scores for 4 s
 	for m in all:
 		m["ran_ball"] = false
 		m["combo_at"] = 0
@@ -888,7 +896,7 @@ func _fire(m: Dictionary, why: String, is_switch := false, count := true) -> voi
 	var need := _need(m)      # PAD-2130: the player up's start count
 	if count and m["hits"] < need:
 		m["hits"] += 1
-		plog("%s: %s (%d of %d)" % [m["name"], why, m["hits"], need])
+		plog("%s: %s (%d of %d)%s" % [m["name"], why, m["hits"], need, co_who()])      # PAD-2137: whose side
 	if m["hits"] < need:
 		return
 	var waiting := 0
@@ -979,10 +987,13 @@ func _rules() -> void:
 	rules_at = now
 	var player: int = _Game.current_player_index
 	var score := _score()
+	if co_game != 0:      # PAD-2137: the side's, on the side's total
+		score = co_side_score(player)
+		player = co_side(player)
 	for m in all:
 		if m["start_score"] > 0 and score >= m["start_score"] and not m["score_fired"].has(player):
 			m["score_fired"][player] = true
-			_fire(m, "start_score %d reached (%d)" % [m["start_score"], score])
+			_fire(m, "start_score %d reached (%d%s)" % [m["start_score"], score, ", the team's scores" if co_game != 0 else ""])
 	var extra := _extra_earned()
 	if extra >= 0:
 		if extra_seen >= 0 and extra > extra_seen:
@@ -1194,6 +1205,7 @@ func _start(m: Dictionary) -> void:
 	m["total"] = 0
 	_levels(m)      # PAD-2130: the player up's handicap and the difficulty
 	m["left"] = float(m["seconds"])
+	_online(m, 0, -1)      # PAD-2137: online start
 	plog("%s: STARTED (%s)" % [m["name"], ("%d s" % m["seconds"]) if m["seconds"] > 0 else "until the ball ends"])
 	_sound(m, "sound_start")
 	m["started_at"] = Time.get_ticks_msec() / 1000.0
@@ -1242,6 +1254,7 @@ func _shot(m: Dictionary, sw, value: int) -> void:
 	m["total"] += got
 	plog("%s: shot %d%s on %s: %d points (player score %s)" % [m["name"], m["made"],
 		(" of %d" % m["complete"]) if m["complete"] > 0 else "", _Switches.items[sw].name, got, _score()])
+	_online(m, 1, sw)      # PAD-2137: online shot
 	if m["blocks"] != null and blocks != null:      # PAD-2039
 		blocks.any_shot(m)
 		if not m["running"]:
@@ -1272,6 +1285,13 @@ func _stop(m: Dictionary, why: String) -> void:
 		p.finish(why if why != "" else "the mode ended", not (why in ["won", "lost"]))
 	m["running"] = false
 	m["ended_at"] = Time.get_ticks_msec() / 1000.0     # cooldown (PAD-1508)
+	# PAD-2137: online won (completed, its end shot, a video mode won, or its clock run out when it has neither an
+	# end shot nor shots to finish), then online end
+	var won: bool = (why == "" and m["complete"] > 0 and m["made"] >= m["complete"]) or why == "won" \
+			or why.begins_with("end shot") or (why == "time ran out" and m["end_shots"].is_empty() and m["complete"] <= 0)
+	if won:
+		_online(m, 2, -1)
+	_online(m, 3, -1)
 	for x in all:     # a mode inside this one ends with it (PAD-1508)
 		if x["inside_mode"] == m and x["running"]:
 			_stop(x, "the mode it runs inside ended")
@@ -1330,6 +1350,8 @@ func _voice_poll() -> void:
 func _process(delta: float) -> void:
 	if page_ready:      # PAD-2130: the operator's page, in attract
 		page_tick()
+	if co_in_game or co_until > 0.0:      # PAD-2137
+		co_tick()
 	if not at_items.is_empty():      # PAD-2136
 		at_tick()
 	if feed_http != null:
@@ -1368,7 +1390,7 @@ func _process(delta: float) -> void:
 			_lamps_tick(m, now)
 			if m["held_until"] > 0.0 and now >= m["held_until"]:
 				_unhold(m)
-	if shown != null and shown["running"] and box != null:
+	if shown != null and shown["running"] and box != null and co_until == 0.0:
 		_timer(shown)
 
 
@@ -1392,6 +1414,12 @@ var lv_hc_on := false
 var lv_df_on := false
 var lv_hc := [0, 0, 0, 0]
 var lv_df := DF_MEDIUM
+# PAD-2137: title.cfg coop = on | coop | teams puts a Co-op Play row on the page (mkjjpmodes.py COOP_ROW)
+const CO_NAMES := ["Off", "Co-op", "Teams"]
+const CO_KEYS := ["off", "coop", "teams"]
+var co_on := false
+var co_def := 1
+var co := 1
 var settings_path := SETTINGS_FILE
 var game_on := false        # a game in progress (Game.game_started .. Game.game_ended)
 var page_ready := false     # the page can open (levels on, both flipper buttons found)
@@ -1442,6 +1470,18 @@ static func parse_difficulty(v: String):
 	return null
 
 
+# PAD-2137: title.cfg coop -> [on, default (1 Co-op, 2 Teams)], or null when it cannot be read
+static func parse_coop(v: String):
+	var w := v.strip_edges().to_lower()
+	if w in ["", "off", "no"]:
+		return [false, 1]
+	if w in ["on", "yes", "coop", "co-op"]:
+		return [true, 1]
+	if w in ["teams", "team"]:
+		return [true, 2]
+	return null
+
+
 # n seconds (or, with count, a count of shots) at handicap h and difficulty d; 0 stays 0, never below 1
 @warning_ignore("integer_division")
 static func level_scale(n: int, h: int = 0, d: int = DF_MEDIUM, count := false) -> int:
@@ -1482,7 +1522,14 @@ func load_levels(title: Dictionary) -> void:
 	lv_hc = hc[1].duplicate()
 	lv_df_on = df[0]
 	lv_df = df[1]
-	if not (lv_hc_on or lv_df_on):
+	var cp = parse_coop(str(title.get("coop", "")))      # PAD-2137
+	if cp == null:
+		plog("title.cfg coop = %s: want on, off, coop or teams; no co-op" % title.get("coop"))
+		cp = [false, 1]
+	co_on = cp[0]
+	co_def = cp[1]
+	co = co_def
+	if not (lv_hc_on or lv_df_on or co_on):
 		return
 	var got := {}
 	if FileAccess.file_exists(settings_path):
@@ -1493,9 +1540,12 @@ func load_levels(title: Dictionary) -> void:
 			lv_hc[p] = v.to_int()
 	if str(got.get("difficulty", "")) in DF_KEYS:
 		lv_df = DF_KEYS.find(str(got["difficulty"]))
-	plog("handicap %s, difficulty %s (title.cfg, then %s)" % [_hc_text() if lv_hc_on else "off",
+	if co_on and str(got.get("coop", "")) in CO_KEYS:
+		co = CO_KEYS.find(str(got["coop"]))
+	plog("handicap %s, difficulty %s (title.cfg, then %s)%s" % [_hc_text() if lv_hc_on else "off",
 		DF_NAMES[lv_df] if lv_df_on else "off",
-		ProjectSettings.globalize_path(settings_path) if not got.is_empty() else "nothing saved"])
+		ProjectSettings.globalize_path(settings_path) if not got.is_empty() else "nothing saved",
+		(", co-op play " + CO_NAMES[co]) if co_on else ""])
 
 
 # -> "saved to <path>" or "NOT saved (<why>)"; written to a temp file, then renamed over the old one
@@ -1506,6 +1556,8 @@ func save_levels() -> String:
 			text += "hcap%d = %d\n" % [p + 1, lv_hc[p]]
 	if lv_df_on:
 		text += "difficulty = %s\n" % DF_KEYS[lv_df]
+	if co_on:
+		text += "coop = %s\n" % CO_KEYS[co]      # PAD-2137
 	var tmp := settings_path + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
@@ -1561,12 +1613,16 @@ func page_rows() -> Array:
 			rows.append(["Player %d Handicap" % (p + 1), vals, lv_hc[p] + 3, p])
 	if lv_df_on:
 		rows.append(["Custom Mode Difficulty", DF_NAMES.duplicate(), lv_df, -1])
+	if co_on:
+		rows.append(["Co-op Play", CO_NAMES.duplicate(), co, -2])      # PAD-2137
 	return rows
 
 
 func page_put(row: Array, i: int) -> void:
 	if row[3] >= 0:
 		lv_hc[row[3]] = i - 3
+	elif row[3] == -2:
+		co = i
 	else:
 		lv_df = i
 
@@ -1670,6 +1726,7 @@ func page_tick() -> void:
 
 
 func page_show() -> void:
+	co_until = 0.0      # PAD-2137: the page over co-op's result
 	page_open = true
 	page_opening = true
 	page_row = 0
@@ -1687,8 +1744,9 @@ func page_close(why: String) -> void:
 	page_chord = false
 	page_opening = false
 	var saved := save_levels()
-	plog("settings page: CLOSED (%s), %s: handicap %s, difficulty %s" % [why, saved,
-		_hc_text() if lv_hc_on else "off", DF_NAMES[lv_df] if lv_df_on else "off"])
+	plog("settings page: CLOSED (%s), %s: handicap %s, difficulty %s%s" % [why, saved,
+		_hc_text() if lv_hc_on else "off", DF_NAMES[lv_df] if lv_df_on else "off",
+		(", co-op play " + CO_NAMES[co]) if co_on else ""])
 	if page_flippers_were:
 		_Flippers.enable()
 	page_flippers_were = false
@@ -1792,6 +1850,9 @@ func _make_panel() -> void:
 func draw() -> void:
 	if page_open:      # PAD-2130: the operator's page has the panel
 		page_draw()
+		return
+	if co_until > 0.0:      # PAD-2137: co-op's banner or result, for its seconds
+		co_draw()
 		return
 	if shown == null or not shown["running"] or shown["cfg"].get("panel", "middle") == "none" \
 			or (shown["blocks"] != null and not shown["blocks"]["panel_on"]):     # PAD-2039: blocks can hide it
@@ -2406,6 +2467,14 @@ var feed_queue := []          # [kind ("report" / "live"), game number or event,
 var feed_item = null          # the one being sent: [kind, what, body, tries]
 var feed_busy := false
 var feed_retry_at := 0
+# PAD-2137: online co-op (scorefeed.cfg's online / team / machine / key lines) and this game's online counts
+const FEED_COUNTS_MAX := 8
+var feed_campaign := ""
+var feed_team := ""
+var feed_machine := ""
+var feed_key := ""
+var feed_counts := []          # [[name, n]] in the order first counted
+var feed_counts_full_said := false
 
 
 func _feed_join() -> void:
@@ -2425,6 +2494,14 @@ func _feed_join() -> void:
 			feed_live = true
 		elif ln == "off":
 			off = true
+		elif ln.begins_with("online "):      # PAD-2137
+			feed_campaign = ln.substr(7).strip_edges()
+		elif ln.begins_with("team "):
+			feed_team = ln.substr(5).strip_edges()
+		elif ln.begins_with("machine "):
+			feed_machine = ln.substr(8).strip_edges()
+		elif ln.begins_with("key "):
+			feed_key = ln.substr(4).strip_edges()
 	if off:
 		plog("score feed: off (scorefeed.cfg says so)")
 		return
@@ -2453,6 +2530,9 @@ func _feed_join() -> void:
 	_Ev.ball_ending.connect(_feed_ball_end)
 	_Ev.game_ended.connect(_feed_game_end)
 	plog("score feed: armed - each game's scores to %s%s" % [feed_url, " (and the live events)" if feed_live else ""])
+	if feed_campaign != "":
+		plog('score feed: online co-op - campaign "%s", team "%s", machine "%s"%s' % [feed_campaign, feed_team,
+			feed_machine, ", with a join key" if feed_key != "" else ""])
 
 
 # The highest score seen for each player (the game empties its players before game_ended); true if one rose.
@@ -2477,6 +2557,8 @@ func _feed_game_start() -> void:
 	feed_players = 1
 	feed_player = 0
 	feed_ball = 0
+	feed_counts = []      # PAD-2137: each game counts from nothing
+	feed_counts_full_said = false
 	_feed_live("game_start")
 
 
@@ -2504,6 +2586,8 @@ func _feed_game_end() -> void:
 	_feed_read()
 	feed_in_game = false
 	_feed_live("game_end")
+	if not feed_counts.is_empty():
+		plog("score feed: game %d online counts: %d" % [feed_games, feed_counts.size()])
 	_feed_put(["report", feed_games, _feed_report_json()])
 
 
@@ -2519,10 +2603,52 @@ func _feed_time() -> String:
 	return str(t) if t > 1000000000 else "null"
 
 
+# PAD-2137: a co-op game of 2 or more players is "cooperation", a teams game "team" (Stern's words)
+static func feed_game_type(coop: int, players: int) -> String:
+	if coop == 1 and players >= 2:
+		return "cooperation"
+	if coop == 2 and players >= 2:
+		return "team"
+	return "standard"
+
+
 func _feed_report_json() -> String:
-	return ('{"source":"PAD score feed","game":%s,"port":%s,"game_number":%d,"game_type":"standard",' +
+	return _feed_online_json(('{"source":"PAD score feed","game":%s,"port":%s,"game_number":%d,"game_type":"%s",' +
 		'"challenge":null,"time":%s,"players":%d,"scores":%s,"insider":null}') % [JSON.stringify(feed_title),
-		JSON.stringify(feed_port), feed_games, _feed_time(), maxi(1, feed_players), _feed_scores_json()]
+		JSON.stringify(feed_port), feed_games, feed_game_type(co_game, maxi(1, feed_players)), _feed_time(),
+		maxi(1, feed_players), _feed_scores_json()])
+
+
+# PAD-2137: online co-op's fields after the report's own (jjp_feed.c feed_online_json): the campaign, team,
+# machine and join key with a campaign, then the game's counts (with a campaign, or any count)
+func _feed_online_json(o: String) -> String:
+	if feed_campaign == "" and feed_counts.is_empty():
+		return o
+	o = o.substr(0, o.length() - 1)
+	if feed_campaign != "":
+		o += ',"campaign":%s,"team":%s,"machine":%s,"key":%s' % [JSON.stringify(feed_campaign),
+			JSON.stringify(feed_team), JSON.stringify(feed_machine), JSON.stringify(feed_key)]
+	var parts := PackedStringArray()
+	for c in feed_counts:
+		parts.append("%s:%d" % [JSON.stringify(c[0]), c[1]])
+	return o + ',"counts":{' + ",".join(parts) + "}}"
+
+
+# PAD-2137: add n to one of this game's online counts; only in a game, 8 counts a game -> the count now, or null
+func feed_count(name: String, n: int):
+	if feed_http == null or not feed_in_game or not co_count_name_ok(name):
+		return null
+	for c in feed_counts:
+		if c[0] == name:
+			c[1] += n
+			return c[1]
+	if feed_counts.size() < FEED_COUNTS_MAX:
+		feed_counts.append([name, n])
+		return n
+	if not feed_counts_full_said:
+		feed_counts_full_said = true
+		plog('online co-op: count "%s" not kept - this game has 8 counts already' % name)
+	return null
 
 
 func _feed_live(event: String) -> void:
@@ -2601,6 +2727,259 @@ func _feed_done(result: int, code: int, _headers, _body) -> void:
 		plog("score feed: game %d not taken on try %d of %d - %s" % [it[1], it[3], FEED_TRIES, why])
 		feed_retry_at = Time.get_ticks_msec() + 10000
 
+
+# ------------------------------------------------------------------ PAD-2137: co-op play and teams
+# As tools/jjp_emu/jjpmodes.c does it.  title.cfg coop = on | coop | teams puts a Co-op Play row on the settings page
+# (Off, Co-op, Teams), latched at each game's start.  Co-op: every player is one team, the modes' progress is the
+# team's.  Teams: players 1 and 3 against 2 and 4, each team with its own progress.  A banner of the team scores at
+# each ball start, the result at the game's end, and co-op's best team score for 2, 3 and 4 players in
+# user://pad_coop.scores.  A mode's online lines add to counts the score feed's report carries for online co-op.
+const CO_RECORDS := "user://pad_coop.scores"
+const CO_WHENS := ["start", "shot", "won", "end"]
+var co_game := 0                 # this game's Co-op Play: 0 off, 1 co-op, 2 teams
+var co_in_game := false
+var co_scores := [0, 0, 0, 0]    # each player's score as last seen (the game empties its players before game_ended)
+var co_players := 0
+var co_last_side := -1
+var co_best := [0, 0, 0, 0, 0]   # co-op's records, by players
+var co_style := {}
+var co_until := 0.0              # co-op's panel shows until then (0: not shown)
+var co_text := ["", "", ""]
+
+
+static func co_count_name_ok(n: String) -> bool:
+	var re := RegEx.new()
+	re.compile("^[A-Za-z0-9_.-]{1,23}$")
+	return re.search(n) != null
+
+
+# 0-based player -> side: co-op 1; teams 1 (players 1, 3) or 2 (players 2, 4); off: the player's own
+static func co_side_of(coop: int, p: int) -> int:
+	if coop == 1:
+		return 1
+	if coop == 2:
+		return (p & 1) + 1
+	return p + 1
+
+
+func co_side(p: int) -> int:
+	return co_side_of(co_game, p)
+
+
+func co_see() -> void:
+	var n: int = mini(4, _Game.players.size())
+	for i in range(n):
+		var v := int(_Game.players[i].data.score)
+		if v > co_scores[i]:
+			co_scores[i] = v
+	co_players = maxi(co_players, n)
+
+
+func co_team(side: int) -> int:
+	var t := 0
+	for i in range(4):
+		if co_side(i) == side:
+			t += co_scores[i]
+	return t
+
+
+func co_side_score(p: int) -> int:
+	co_see()
+	return co_team(co_side(p))
+
+
+func co_who() -> String:
+	if co_game == 0:
+		return ""
+	var p: int = _Game.current_player_index
+	return (" - player %d, for the team" % (p + 1)) if co_game == 1 else (" - player %d, for team %d" % [p + 1, co_side(p)])
+
+
+func co_ready() -> void:
+	if not co_on:
+		return
+	if FileAccess.file_exists(CO_RECORDS):
+		for raw in FileAccess.get_file_as_string(CO_RECORDS).split("\n"):
+			var w := raw.strip_edges().split(" ", false)
+			if w.size() == 2 and w[0].is_valid_int() and w[1].is_valid_int():
+				var n := w[0].to_int()
+				if n >= 2 and n <= 4 and w[1].to_int() > 0:
+					co_best[n] = w[1].to_int()
+	plog("co-op: Co-op Play %s (title.cfg default %s); records %s: 2 players %d, 3 players %d, 4 players %d" % [
+		CO_NAMES[co], CO_NAMES[co_def], ProjectSettings.globalize_path(CO_RECORDS), co_best[2], co_best[3], co_best[4]])
+
+
+# -> "" or why not; written to a temp file, then renamed over the old one
+func co_save_records() -> String:
+	var text := "# PAD co-op records: players, best team score\n"
+	for n in range(2, 5):
+		if co_best[n] > 0:
+			text += "%d %d\n" % [n, co_best[n]]
+	var tmp := CO_RECORDS + ".new"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return error_string(FileAccess.get_open_error())
+	f.store_string(text)
+	f.close()
+	var err := DirAccess.rename_absolute(tmp, CO_RECORDS)
+	return "" if err == OK else error_string(err)
+
+
+func co_game_start() -> void:
+	co_game = co if co_on else 0
+	co_scores = [0, 0, 0, 0]
+	co_players = 0
+	co_last_side = -1
+	co_in_game = true
+	co_until = 0.0
+	if not co_on:
+		return
+	plog(["co-op: game start - Off: each player for themselves", "co-op: game start - Co-op: the players are one team",
+		"co-op: game start - Teams: players 1 and 3 against 2 and 4"][co_game])
+
+
+# a ball starts: in a teams game the side up's progress comes back (the other side's put by), then the banner
+func co_ball_start() -> void:
+	if co_game == 0:
+		return
+	co_see()
+	var p: int = _Game.current_player_index
+	var side := co_side(p)
+	if co_game == 2 and co_last_side >= 0 and side != co_last_side:
+		var got := PackedStringArray()
+		for m in all:
+			var also := []
+			for a in m["start_also"]:
+				also.append(a["got"])
+			m["sides"][co_last_side] = {"hits": m["hits"], "runs_game": m["runs_game"], "ran_game": m["ran_game"],
+				"ended_at": m["ended_at"], "also": also}
+			var st = m["sides"].get(side)
+			m["hits"] = st["hits"] if st != null else 0
+			m["runs_game"] = st["runs_game"] if st != null else 0
+			m["ran_game"] = st["ran_game"] if st != null else false
+			m["ended_at"] = st["ended_at"] if st != null else 0.0
+			for i in m["start_also"].size():
+				m["start_also"][i]["got"] = st["also"][i] if st != null and i < st["also"].size() else 0
+			got.append("%s %d" % [m["name"], m["hits"]])
+		plog("teams: team %d up (player %d): its own progress toward the modes %s" % [side, p + 1, ", ".join(got)])
+	co_last_side = side
+	if co_players < 2:
+		return
+	var val := ("TEAM SCORE " + commas(co_team(1))) if co_game == 1 else \
+		("TEAM 1 " + commas(co_team(1)) + "  TEAM 2 " + commas(co_team(2)))
+	plog("co-op banner: %s (%d players, player %d up)" % [val, co_players, p + 1])
+	co_show("CO-OP PLAY" if co_game == 1 else "TEAM PLAY", val, "", 4.0)
+
+
+# the game is over: the result, and co-op's record
+func co_game_end() -> void:
+	if not co_in_game:
+		return
+	co_in_game = false
+	if co_game == 0:
+		return
+	co_see()
+	var n := co_players
+	if co_game == 1:
+		var t := co_team(1)
+		var rec: bool = n >= 2 and n <= 4 and t > co_best[n]
+		if rec:
+			co_best[n] = t
+			var why := co_save_records()
+			if why != "":
+				plog("co-op: record NOT saved (%s)" % why)
+		plog("co-op: game over - %d players, team score %d%s (record %d)" % [n, t, ", a new record" if rec else "",
+			co_best[n] if n >= 2 and n <= 4 else 0])
+		if n >= 2:
+			co_show("CO-OP %d PLAYERS" % n, commas(t), "NEW CO-OP RECORD" if rec else "", 10.0)
+	else:
+		var a := co_team(1)
+		var b := co_team(2)
+		plog("teams: game over - team 1 (players 1%s) %d, team 2 (players 2%s) %d: %s" % [", 3" if n >= 3 else "", a,
+			", 4" if n >= 4 else "", b, "a tie" if a == b else ("team 1 wins" if a > b else "team 2 wins")])
+		if n >= 2:
+			co_show("A TIE" if a == b else ("TEAM 1 WINS" if a > b else "TEAM 2 WINS"),
+				"TEAM 1 " + commas(a) + "  TEAM 2 " + commas(b), "", 10.0)
+
+
+func co_show(title: String, val: String, foot: String, secs: float) -> void:
+	co_text = [title, val, foot]
+	co_until = Time.get_ticks_msec() / 1000.0 + secs
+	if not page_open:
+		co_draw()
+
+
+# our panel at the top, in title.cfg's fonts and colours
+func co_draw() -> void:
+	var cfg := co_style.duplicate()
+	cfg["panel"] = "top"
+	var at := _panel_box(cfg)
+	labels["title"].text = co_text[0]
+	labels["value"].text = co_text[1]
+	labels["timer"].text = co_text[2]
+	labels["timer"].set_meta("secs", -2)
+	_fit(labels["title"])
+	_fit(labels["value"])
+	_fit(labels["timer"])
+	_draw_lines(cfg, at[0], at[1], at[2], [])
+
+
+# once a frame: the players' scores, and the panel's time
+func co_tick() -> void:
+	if co_in_game and co_game != 0:
+		co_see()
+	if co_until > 0.0 and Time.get_ticks_msec() / 1000.0 >= co_until:
+		co_until = 0.0
+		if not page_open:
+			draw()      # a mode's panel again, or none
+
+
+# ---- online lines: online = <start|shot|won|end> <count> <n> [switch] -> [[when, count, n, switch or -1]]
+func _online_read(fn: String, v: String) -> Array:
+	var out := []
+	for line in v.split("\n"):
+		var w := line.strip_edges().split(" ", false)
+		if w.is_empty():
+			continue
+		var when: int = CO_WHENS.find(w[0].to_lower())
+		var bad := ""
+		if w.size() < 3 or w.size() > 4:
+			bad = "want online = <start|shot|won|end> <count> <n> [switch]"
+		elif when < 0:
+			bad = "when is start, shot, won or end"
+		elif not co_count_name_ok(w[1]):
+			bad = "a count's name is letters, digits, _ - ."
+		elif not w[2].is_valid_int() or w[2].to_int() == 0:
+			bad = "n is a whole number, not 0"
+		elif w.size() == 4 and when != 1:
+			bad = "only a shot line names a switch"
+		elif out.size() >= 8:
+			bad = "8 online lines a mode at most"
+		if bad == "":
+			var sw := -1
+			if w.size() == 4:
+				sw = find_switch(w[3])
+				if sw < 0:
+					plog("%s: online = %s: no switch %s; line ignored" % [fn, line.strip_edges(), w[3]])
+					continue
+			out.append([when, w[1], w[2].to_int(), sw])
+		else:
+			plog("%s: online = %s: %s; line ignored" % [fn, line.strip_edges(), bad])
+	if not out.is_empty():
+		plog("%s: %d online line(s)" % [fn, out.size()])
+	return out
+
+
+# a mode starts (0), scores a shot on sw (1), is won (2) or ends (3): its online lines for that add to the counts
+func _online(m: Dictionary, when: int, sw) -> void:
+	if m.get("online", []).is_empty() or feed_http == null:
+		return
+	for o in m["online"]:
+		if o[0] != when or (when == 1 and o[3] >= 0 and o[3] != sw):
+			continue
+		var now = feed_count(o[1], o[2])
+		if now != null:
+			plog('"%s": online %s: %s %s%d (now %d)' % [m["name"], CO_WHENS[when], o[1], "+" if o[2] > 0 else "", o[2], now])
 
 # ------------------------------------------------------------------ attract items (PAD-2136)
 # tools/jjp_emu/jjp_attract.c is the reference; every runtime plays them the same way.  title.cfg:
@@ -2795,7 +3174,7 @@ func at_tick() -> void:
 			nxt += 1
 		at_next = t + at_every
 		return
-	if t < at_next:
+	if t < at_next or co_until > 0.0:      # PAD-2137: co-op's result and records first
 		return
 	for i in at_items.size():
 		if at_begin(i, t):

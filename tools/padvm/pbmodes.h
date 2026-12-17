@@ -34,7 +34,8 @@
 #define PM_GM 48
 #define PM_CALLS 64                      /* PAD-2038: the game's calls to its two mode starts */
 #define PM_PATH 160
-#define PM_MAGIC 0x504d4435u             /* "PMD5": PAD-2130 added the menu's hint (PMD4: PAD-2036's gauge and menu) */
+#define PM_MAGIC 0x504d4436u             /* "PMD6": PAD-2137 added the co-op box (PMD5: PAD-2130's menu hint;
+                                            PMD4: PAD-2036's gauge and menu) */
 
 typedef struct {
     char title[48];
@@ -62,6 +63,8 @@ typedef struct {
     int ab_times, ab[PM_SW], nab;
     int ball_save;
     int hc_off;                                                   /* PAD-2130: use_handicap = no */
+    int nonl;                                                     /* PAD-2137: online = <when> <count> <n> [switch] */
+    struct { int when, n, sw; char count[24]; } onl[8];           /* when: 0 start, 1 shot, 2 won, 3 end; sw -1 any */
     int b_seconds, b_complete, b_ball_save, b_mb_save, b_start_count;   /* as the file gives them */
     int hold_coil, hold_ms, hold_power, hold_on, hold_sw[PM_SW], nhold_sw;  /* hold_on: 0 shots, 1 start, 2 switches */
     int panel;                                                    /* 0 middle, 1 bottom, 2 top, 3 none */
@@ -111,6 +114,9 @@ typedef struct {
     uint32_t gauge_rgb;
     struct { volatile int32_t on, sel, n, secs; uint32_t rgb; char title[36], item[12][32]; } menu;
     char menu_hint[64];                    /* PAD-2130: under the choices in place of the seconds, "" none */
+    /* PAD-2137: the co-op box at the top: the team score at a ball's start, the result after the game */
+    volatile int32_t co_on;
+    char co_line[3][48];
     /* PAD-2136, after the rest (the same magic: both programs run the one preload, and pinprog zeroes the file) */
     volatile int32_t att_ok;               /* the game is in attract and attract items may show */
     volatile uint32_t att_press;           /* moves on each press of one of the game's buttons */
@@ -180,12 +186,30 @@ static volatile unsigned pm_qh, pm_qt;
 /* PAD-2130: the levels (title.cfg's, then the operator's page's) and the page, driven by the flipper buttons */
 static struct {
     int hc_on, hc[4], df_on, df;                                  /* hc: -3..3 a player; df: 0 Very Easy .. 4 */
+    int co_style, co;                                             /* PAD-2137: co_style 0 no row, 1 Co-op, 2 Teams
+                                                                     (the default); co: 0 Off, 1 Co-op, 2 Teams */
     int btn[2];                                                   /* the left and right buttons' switches */
     volatile uint8_t down[256];                                   /* each switch made now (the board's read) */
     int open, opening, chord, row, was[2], secs;
     double held_at, last;
     char path[720];
 } PL = {.df = 2, .btn = {-1, -1}};
+
+/* PAD-2137: co-op and teams. The operator's Co-op Play (PL.co), latched at a game's start: 1 every player plays for one
+ * side, 2 players 1 and 3 against 2 and 4. The modes' progress is the side's (co_side), start_score its total. */
+static struct {
+    int game, players;                                            /* game: PL.co at this game's start */
+    long long sc[5];                                              /* each player's score, as last seen in the game */
+    long long rec[5];                                             /* the co-op records, by team size (2-4) */
+    int rec_read;
+    double until;                                                 /* the co-op box goes at */
+} CO;
+
+static int co_side(int up)
+{
+    if (!CO.game || up < 1 || up > 4) return up;
+    return CO.game == 1 ? 1 : ((up - 1) & 1) + 1;
+}
 
 /* PAD-2136: the owner's attract items (title.cfg attract_item, attract_every), as mkpbmodes.py writes them:
    attract_item pic|clip|text <seconds, 0 = its own> <file | line|line> */
@@ -306,6 +330,7 @@ static void pbl_id(const char *v);
 static void pbl_load(void);
 static void pbl_tick(void);
 static void pb_feed_arm(const char *dir);
+static int feed_count_name_ok(const char *s);                     /* PAD-2137: jjp_feed.c's, via pb_feed.h */
 
 /* $PADVM_DIR/padmodes.cfg -> PM; role 1 checks the program and finds the game's places */
 static void pm_init(void)
@@ -347,6 +372,7 @@ static void pm_init(void)
         else if (!strcmp(k, "levels"))                            /* PAD-2130: hc_on h1 h2 h3 h4 df_on df */
             sscanf(v, "%d %d %d %d %d %d %d", &PL.hc_on, &PL.hc[0], &PL.hc[1], &PL.hc[2], &PL.hc[3], &PL.df_on, &PL.df);
         else if (!strcmp(k, "pbuttons")) sscanf(v, "%d %d", &PL.btn[0], &PL.btn[1]);
+        else if (!strcmp(k, "coop")) { PL.co_style = atoi(v) == 2 ? 2 : atoi(v) == 1 ? 1 : 0; PL.co = PL.co_style; }
         else if (!strcmp(k, "attract_item")) pa_cfg(v);           /* PAD-2136 */
         else if (!strcmp(k, "attract_every")) { int e = atoi(v); PA.every = e < 5 ? 5 : e > 3600 ? 3600 : e; }
         else if (!strcmp(k, "attract_font")) snprintf(PA.font, sizeof PA.font, "%s", v);
@@ -377,6 +403,15 @@ static void pm_init(void)
         else if (!strcmp(k, "title")) snprintf(m->title, sizeof m->title, "%s", v);
         else if (!strcmp(k, "inside")) m->inside = atoi(v);
         else if (!strcmp(k, "hc_off")) m->hc_off = atoi(v);
+        else if (!strcmp(k, "online") && m->nonl < 8) {           /* PAD-2137: online <when 0-3> <count> <n> <sw|-1> */
+            int w = -1, n = 0, sw = -1;
+            char c[24] = "";
+            if (sscanf(v, "%d %23s %d %d", &w, c, &n, &sw) >= 3 && w >= 0 && w <= 3 && n && feed_count_name_ok(c)) {
+                m->onl[m->nonl].when = w; m->onl[m->nonl].n = n; m->onl[m->nonl].sw = sw;
+                snprintf(m->onl[m->nonl].count, sizeof m->onl[m->nonl].count, "%s", c);
+                m->nonl++;
+            }
+        }
         else if (!strcmp(k, "start")) m->nstart = pm_list(v, m->start, PM_SW);
         else if (!strcmp(k, "start_count")) m->start_count = atoi(v) > 0 ? atoi(v) : 1;
         else if (!strcmp(k, "start_reset")) m->reset_ball = !strcmp(v, "ball");
@@ -580,6 +615,138 @@ static void pm_pay(long pts)
     long before = up >= 1 && up <= 4 ? pm_player_score(up) : -1;
     PM.score(bcd);
     say("modes: scored %ld: player %d %ld -> %ld", pts, up, before, up >= 1 && up <= 4 ? pm_player_score(up) : -1);
+}
+
+/* ---------------------------------------------------------------------------- PAD-2137: co-op and teams */
+/* the side of the player up's total: the team's in co-op, players 1+3 or 2+4 in teams, else the player's own */
+static long co_score(int up)
+{
+    if (!CO.game) return pm_player_score(up);
+    long t = 0;
+    for (int p = 1; p <= 4; p++)
+        if ((p == up || p <= CO.players) && co_side(p) == co_side(up)) t += pm_player_score(p);
+    return t;
+}
+
+static void co_path(char *out, size_t n) { snprintf(out, n, "%s/coop.scores", PM.dir); }
+
+static void co_read(void)
+{
+    char path[720], ln[80];
+    CO.rec_read = 1;
+    co_path(path, sizeof path);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    int n;
+    long long v;
+    while (fgets(ln, sizeof ln, f))
+        if (sscanf(ln, "%d %lld", &n, &v) == 2 && n >= 2 && n <= 4 && v > 0) CO.rec[n] = v;
+    fclose(f);
+}
+
+static void co_write(void)
+{
+    char path[720], tmp[740];
+    co_path(path, sizeof path);
+    snprintf(tmp, sizeof tmp, "%s.new", path);
+    FILE *f = fopen(tmp, "w");
+    if (!f) { say("co-op: records NOT saved (%s: %s)", tmp, strerror(errno)); return; }
+    for (int n = 2; n <= 4; n++) if (CO.rec[n] > 0) fprintf(f, "%d %lld\n", n, CO.rec[n]);
+    fclose(f);
+    if (rename(tmp, path)) say("co-op: records NOT saved (%s: %s)", path, strerror(errno));
+}
+
+/* the co-op box: up to three lines at the top of the screen for *secs* */
+static void co_box(double secs, const char *a, const char *b, const char *c)
+{
+    if (!PM.sh) return;
+    snprintf(PM.sh->co_line[0], sizeof PM.sh->co_line[0], "%s", a);
+    snprintf(PM.sh->co_line[1], sizeof PM.sh->co_line[1], "%s", b);
+    snprintf(PM.sh->co_line[2], sizeof PM.sh->co_line[2], "%s", c);
+    PM.sh->co_on = 1;
+    PM.sh->seq++;
+    CO.until = now_s() + secs;
+}
+
+static void co_game_start(void)
+{
+    CO.game = PL.co_style ? PL.co : 0;
+    CO.players = 0;
+    memset(CO.sc, 0, sizeof CO.sc);
+    if (PM.sh && PM.sh->co_on) { PM.sh->co_on = 0; PM.sh->seq++; }
+    if (CO.game) say("co-op: this game is played as %s", CO.game == 1 ? "one team (co-op)" : "two teams (1 and 3 "
+                                                                                             "against 2 and 4)");
+}
+
+static void co_sides(long long *t1, long long *t2)
+{
+    *t1 = *t2 = 0;
+    for (int p = 1; p <= CO.players && p <= 4; p++) { if (co_side(p) == 1) *t1 += CO.sc[p]; else *t2 += CO.sc[p]; }
+}
+
+static void co_ball_start(int up)
+{
+    if (!CO.game) return;
+    if (up > CO.players) CO.players = up;
+    if (CO.players < 2) return;
+    long long t1, t2;
+    char a[48];
+    co_sides(&t1, &t2);
+    if (CO.game == 1) {
+        snprintf(a, sizeof a, "TEAM SCORE %lld", t1);
+        co_box(4, "CO-OP", a, "");
+    } else {
+        snprintf(a, sizeof a, "TEAM 1 %lld   TEAM 2 %lld", t1, t2);
+        co_box(4, "TEAMS", a, up & 1 ? "TEAM 1 UP" : "TEAM 2 UP");
+    }
+    say("co-op: ball start, player %d (side %d): %s", up, co_side(up), a);
+}
+
+static void co_game_end(void)
+{
+    if (!CO.game || CO.players < 2) return;
+    long long t1, t2;
+    char a[48], b[48], c[48] = "";
+    co_sides(&t1, &t2);
+    if (CO.game == 1) {
+        int n = CO.players > 4 ? 4 : CO.players;
+        if (!CO.rec_read) co_read();
+        int best = t1 > CO.rec[n];
+        if (best) { CO.rec[n] = t1; co_write(); }
+        snprintf(a, sizeof a, "CO-OP %d PLAYERS", n);
+        snprintf(b, sizeof b, "%lld", t1);
+        if (best) snprintf(c, sizeof c, "NEW CO-OP RECORD");
+        else snprintf(c, sizeof c, "RECORD %lld", CO.rec[n]);
+        say("co-op: game over, %d players, team score %lld%s", n, t1, best ? " - a new co-op record" : "");
+    } else {
+        snprintf(a, sizeof a, "%s", t1 > t2 ? "TEAM 1 WINS" : t2 > t1 ? "TEAM 2 WINS" : "A TIE");
+        snprintf(b, sizeof b, "TEAM 1 %lld   TEAM 2 %lld", t1, t2);
+        say("co-op: game over, teams: %s (%s)", a, b);
+    }
+    co_box(10, a, b, c);
+}
+
+/* each pm_tick, after the score feed's (it reads CO.players for the report's game_type) */
+static void co_tick(int g, int up)
+{
+    if (g && CO.game && up >= 1 && up <= 4) {
+        if (up > CO.players) CO.players = up;
+        for (int p = 1; p <= CO.players; p++) CO.sc[p] = pm_player_score(p);
+    }
+    if (!g && PM.last_in_game) co_game_end();
+    if (PM.sh && PM.sh->co_on && now_s() >= CO.until) { PM.sh->co_on = 0; PM.sh->seq++; }
+}
+
+/* PAD-2137: mode i's online lines for *when* (0 start, 1 shot on switch sw, 2 won, 3 end) */
+static void pm_online(int i, int when, int sw)
+{
+    pm_mode_t *m = &PM.m[i];
+    static const char *const w[4] = {"start", "shot", "won", "end"};
+    for (int k = 0; k < m->nonl; k++)
+        if (m->onl[k].when == when && (when != 1 || m->onl[k].sw < 0 || m->onl[k].sw == sw)
+            && feed_online_add(m->onl[k].count, m->onl[k].n))
+            say("online co-op: %s %s adds %d to %s (%lld this game)", m->title, w[when], m->onl[k].n,
+                m->onl[k].count, feed_online_count(m->onl[k].count));
 }
 
 /* the game's own SDL2_mixer, for a mode's own sound files and music */
@@ -859,7 +1026,17 @@ static void pl_levels(pm_mode_t *m, int up)
         m->mb_save, m->b_mb_save);
 }
 
-static int pl_rows(void) { return (PL.hc_on ? 4 : 0) + (PL.df_on ? 1 : 0); }
+static const char *const pl_co_name[3] = {"Off", "Co-op", "Teams"};
+static const char *const pl_co_key[3] = {"off", "coop", "teams"};
+
+static int pl_rows(void) { return (PL.hc_on ? 4 : 0) + (PL.df_on ? 1 : 0) + (PL.co_style ? 1 : 0); }
+
+/* PAD-2137: what the page's row is: 0 a player's handicap, 1 the difficulty, 2 Co-op Play */
+static int pl_kind(int row)
+{
+    int nh = PL.hc_on ? 4 : 0, nd = PL.df_on ? 1 : 0;
+    return row < nh ? 0 : row < nh + nd ? 1 : 2;
+}
 
 /* $PADVM_DIR/pad_settings.cfg: the operator's choices, over title.cfg's */
 static void pl_load(void)
@@ -873,16 +1050,20 @@ static void pl_load(void)
             if (sscanf(ln, " %39[a-z0-9_] = %39s", k, v) != 2) continue;
             int n;
             if (sscanf(k, "hcap%d", &n) == 1 && n >= 1 && n <= 4) { PL.hc[n - 1] = pl_clamp(atoi(v), -3, 3); got = 1; }
-            else if (!strcmp(k, "difficulty"))
+            else if (!strcmp(k, "difficulty")) {
                 for (int i = 0; i < 5; i++) if (!strcmp(v, pl_df_key[i])) { PL.df = i; got = 1; }
+            } else if (!strcmp(k, "coop") && PL.co_style) {             /* PAD-2137 */
+                for (int i = 0; i < 3; i++) if (!strcmp(v, pl_co_key[i])) { PL.co = i; got = 1; }
+            }
         }
         fclose(f);
     }
     for (int i = 0; i < 4; i++) PL.hc[i] = pl_clamp(PL.hc[i], -3, 3);
     PL.df = pl_clamp(PL.df, 0, 4);
     if (!pl_rows()) return;
-    say("modes: handicap %s%+d %+d %+d %+d, difficulty %s (title.cfg, then %s)", PL.hc_on ? "" : "off ", PL.hc[0],
-        PL.hc[1], PL.hc[2], PL.hc[3], PL.df_on ? pl_df_name[PL.df] : "off", got ? PL.path : "nothing saved");
+    say("modes: handicap %s%+d %+d %+d %+d, difficulty %s, co-op play %s (title.cfg, then %s)", PL.hc_on ? "" : "off ",
+        PL.hc[0], PL.hc[1], PL.hc[2], PL.hc[3], PL.df_on ? pl_df_name[PL.df] : "off",
+        PL.co_style ? pl_co_name[PL.co] : "no row", got ? PL.path : "nothing saved");
     if (PL.btn[0] >= 0 && PL.btn[1] >= 0)
         say("modes: settings page ready: hold switches %d and %d (the flipper buttons) for 5 s in attract",
             PL.btn[0], PL.btn[1]);
@@ -897,6 +1078,7 @@ static void pl_save(void)
     fprintf(f, "# PAD custom mode settings, changed on the machine (PAD-2130)\n");
     for (int i = 0; i < 4; i++) fprintf(f, "hcap%d = %d\n", i + 1, PL.hc[i]);
     fprintf(f, "difficulty = %s\n", pl_df_key[PL.df]);
+    if (PL.co_style) fprintf(f, "coop = %s\n", pl_co_key[PL.co]);    /* PAD-2137 */
     fclose(f);
     if (rename(tmp, PL.path)) say("modes: settings page: NOT saved (%s: %s)", PL.path, strerror(errno));
 }
@@ -904,18 +1086,19 @@ static void pl_save(void)
 /* the page on the screen: the shared menu, its choices this row's values */
 static void pl_show(void)
 {
-    int hcrow = PL.hc_on && PL.row < 4;
+    int kind = pl_kind(PL.row), hcrow = kind == 0;
     if (hcrow) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "PLAYER %d HANDICAP  (%d of %d)", PL.row + 1,
                         PL.row + 1, pl_rows());
-    else snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "CUSTOM MODE DIFFICULTY  (%d of %d)", PL.row + 1,
-                  pl_rows());
-    int n = hcrow ? 7 : 5;
+    else if (kind == 1) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "CUSTOM MODE DIFFICULTY  (%d of %d)",
+                                 PL.row + 1, pl_rows());
+    else snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "CO-OP PLAY  (%d of %d)", PL.row + 1, pl_rows());
+    int n = hcrow ? 7 : kind == 1 ? 5 : 3;
     for (int j = 0; j < n; j++) {
         if (hcrow) snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%+d", j - 3);
-        else snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%s", pl_df_name[j]);
+        else snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%s", kind == 1 ? pl_df_name[j] : pl_co_name[j]);
     }
     PM.sh->menu.n = n;
-    PM.sh->menu.sel = hcrow ? PL.hc[PL.row] + 3 : PL.df;
+    PM.sh->menu.sel = hcrow ? PL.hc[PL.row] + 3 : kind == 1 ? PL.df : PL.co;
     PM.sh->menu.rgb = 0x40c0ff;
     PM.sh->menu.secs = PL.secs;
     snprintf(PM.sh->menu_hint, sizeof PM.sh->menu_hint, "LEFT: NEXT   RIGHT: CHANGE   BOTH: SAVE");
@@ -930,8 +1113,8 @@ static void pl_close(const char *why)
     PM.sh->menu.on = 0;
     PM.sh->menu_hint[0] = 0;
     PM.sh->seq++;
-    say("modes: settings page: CLOSED (%s), saved to %s: handicap %+d %+d %+d %+d, difficulty %s", why, PL.path,
-        PL.hc[0], PL.hc[1], PL.hc[2], PL.hc[3], pl_df_name[PL.df]);
+    say("modes: settings page: CLOSED (%s), saved to %s: handicap %+d %+d %+d %+d, difficulty %s, co-op play %s", why,
+        PL.path, PL.hc[0], PL.hc[1], PL.hc[2], PL.hc[3], pl_df_name[PL.df], PL.co_style ? pl_co_name[PL.co] : "no row");
 }
 
 /* each tick, game process: the hold that opens the page, then its presses (each acts on its release) */
@@ -966,9 +1149,12 @@ static void pl_tick(int in_game)
             }
             continue;
         }
-        int hcrow = PL.hc_on && PL.row < 4;
+        int kind = pl_kind(PL.row);
         if (k == 0) PL.row = (PL.row + 1) % pl_rows();
-        else if (hcrow) {
+        else if (kind == 2) {                                     /* PAD-2137 */
+            PL.co = (PL.co + 1) % 3;
+            say("modes: settings page: Co-op Play = %s", pl_co_name[PL.co]);
+        } else if (kind == 0) {
             PL.hc[PL.row] = PL.hc[PL.row] >= 3 ? -3 : PL.hc[PL.row] + 1;
             say("modes: settings page: Player %d Handicap = %+d", PL.row + 1, PL.hc[PL.row]);
         } else {
@@ -1016,9 +1202,10 @@ static void pm_start(int i, const char *why)
     m->save_end = m->hold_end = 0;
     m->save_ours = 0;
     pb_reset_run(i);
-    if (up >= 1 && up <= 4) { m->done_ball[up - 1] = 1; m->done_game[up - 1] = 1; }
+    if (up >= 1 && up <= 4) { m->done_ball[co_side(up) - 1] = 1; m->done_game[co_side(up) - 1] = 1; }
     say("modes: %s started (%s)%s", m->title, why, m->inside >= 0 ? ", inside another" : "");
     pm_snd(m, PM_SND_START);
+    pm_online(i, 0, -1);                                          /* PAD-2137 */
     pm_coil(m->coil[0]);
     for (int k = 0; k < m->nlamps; k++) {
 
@@ -1076,6 +1263,9 @@ static void pm_end(int i, int result, const char *why)
 {
     pm_mode_t *m = &PM.m[i];
     if (!m->on) return;
+    /* PAD-2137: won - complete, or its clock ran out when it has no shots to finish it */
+    if (result == 1 || (result == 2 && !strcmp(why, "time") && m->complete <= 0)) pm_online(i, 2, -1);
+    pm_online(i, 3, -1);
     if (playing && play_mode == i) {                              /* PAD-2037: its video mode stops with it */
         char w[96];
         snprintf(w, sizeof w, "its custom mode ended: %s", why);
@@ -1174,6 +1364,7 @@ static void pm_shot(int i, int sw)
     m->hits++;
     m->total += m->points;
     pm_pay(m->points);
+    pm_online(i, 1, sw);                                          /* PAD-2137 */
     pb_anyshot(i);
     if (!m->on) return;                                           /* its blocks ended it */
     if (m->complete > 0 && m->hits >= m->complete) {
@@ -1210,8 +1401,8 @@ static void pm_running_switch(int i, int sw)
 
 static int pm_may(pm_mode_t *m, int up)
 {
-    if (m->once == 1 && m->done_ball[up - 1]) return 0;
-    if (m->once == 2 && m->done_game[up - 1]) return 0;
+    if (m->once == 1 && m->done_ball[co_side(up) - 1]) return 0;   /* PAD-2137: the side's */
+    if (m->once == 2 && m->done_game[co_side(up) - 1]) return 0;
     return 1;
 }
 
@@ -1221,8 +1412,13 @@ static void pm_fire(int i, int up, const char *why)
     pm_mode_t *m = &PM.m[i];
     if (!pm_eligible(i) || !pm_may(m, up)) return;
     int need = pl_need(m, up);                                    /* PAD-2130: by the player's levels */
-    if (++m->count[up - 1] < need) { say("modes: %s %d of %d (%s)", m->title, m->count[up - 1], need, why); return; }
-    m->count[up - 1] = 0;
+    int s = co_side(up) - 1;                                      /* PAD-2137: a side's count, in co-op and teams */
+    if (++m->count[s] < need) {
+        say("modes: %s %d of %d (%s)%s", m->title, m->count[s], need, why, CO.game ? (CO.game == 1 ? ", the team's"
+            : s ? ", team 2's" : ", team 1's") : "");
+        return;
+    }
+    m->count[s] = 0;
     pm_start(i, why);
 }
 
@@ -1243,14 +1439,14 @@ static void pm_switch(int sw, int up)
             continue;
         }
         if (m->ncombo >= 2) {
-            int p = m->combo_pos[up - 1];
+            int p = m->combo_pos[co_side(up) - 1];
             double now = now_s();
-            if (p > 0 && m->combo_ms > 0 && (now - m->combo_at[up - 1]) * 1000.0 > m->combo_ms) p = 0;
+            if (p > 0 && m->combo_ms > 0 && (now - m->combo_at[co_side(up) - 1]) * 1000.0 > m->combo_ms) p = 0;
             if (m->combo[p] == sw) p++;
             else p = m->combo[0] == sw ? 1 : 0;
-            m->combo_at[up - 1] = now;
+            m->combo_at[co_side(up) - 1] = now;
             if (p >= m->ncombo) { p = 0; pm_fire(i, up, "the combo"); }
-            m->combo_pos[up - 1] = p;
+            m->combo_pos[co_side(up) - 1] = p;
         }
     }
     pb_switch(sw, up, ran);
@@ -1295,6 +1491,7 @@ static void pm_tick(void)
     int g = *PM.in_game, t = *PM.in_tilt, bo = *PM.in_bonus, up = *PM.player_up, bu = *PM.ball_up, pf = *PM.valid_playfield;
     pl_tick(g);                                                   /* PAD-2130: the operator's page */
     pa_tick(g);                                                   /* PAD-2136: the owner's attract items */
+    if (g && !PM.last_in_game) co_game_start();                   /* PAD-2137: Co-op Play, latched */
     if (g && !PM.last_in_game)                                     /* a new game: every count starts again */
         for (int i = 0; i < PM.n; i++) {
             pm_mode_t *m = &PM.m[i];
@@ -1310,12 +1507,13 @@ static void pm_tick(void)
     }
     int new_ball = g && up >= 1 && up <= 4 && (up != PM.last_up || bu != PM.last_ball || !PM.last_in_game);
     if (new_ball) say("modes: ball %d of player %d", bu, up);
+    if (new_ball) co_ball_start(up);                              /* PAD-2137 */
     if (new_ball)
         for (int i = 0; i < PM.n; i++) {
             pm_mode_t *m = &PM.m[i];
-            m->done_ball[up - 1] = 0;
-            m->combo_pos[up - 1] = 0;
-            if (m->reset_ball) m->count[up - 1] = 0;
+            m->done_ball[co_side(up) - 1] = 0;                    /* PAD-2137: the side's */
+            m->combo_pos[co_side(up) - 1] = 0;
+            if (m->reset_ball) m->count[co_side(up) - 1] = 0;
         }
     int live = g && !t && !bo && up >= 1 && up <= 4;
     if (live && new_ball) { pm_event(PM_EV_BALL, up); if (bu == 1) pm_event(PM_EV_FIRST, up); }
@@ -1343,8 +1541,9 @@ static void pm_tick(void)
     if (live)
         for (int i = 0; i < PM.n; i++) {
             pm_mode_t *m = &PM.m[i];
-            if (m->start_score > 0 && pm_eligible(i) && !m->score_seen[up - 1] && pm_player_score(up) >= m->start_score) {
-                m->score_seen[up - 1] = 1;
+            if (m->start_score > 0 && pm_eligible(i) && !m->score_seen[co_side(up) - 1]
+                && co_score(up) >= m->start_score) {                   /* PAD-2137: a side's total */
+                m->score_seen[co_side(up) - 1] = 1;
                 pm_fire(i, up, "start_score");
             }
         }
@@ -1385,6 +1584,7 @@ static void pm_tick(void)
         if (PM.sh && (PM.sh->mode != shown || PM.sh->secs != (m->clock ? (int)(m->t_end - now + 0.999) : -1))) pm_panel(shown);
     } else if (PM.sh && PM.sh->on == 2 && now >= PM.shown_until) { PM.sh->on = 0; PM.sh->seq++; }
     pb_feed_tick(g, t, bo, up, bu, pf);                            /* PAD-2120: the score feed */
+    co_tick(g, up);                                                /* PAD-2137 */
     PM.last_in_game = g; PM.last_tilt = t; PM.last_bonus = bo; PM.last_up = up; PM.last_ball = bu; PM.last_pf = pf;
     pm_busy = 0;
 }
@@ -1824,6 +2024,23 @@ static void pm_block_lines(SDL_Renderer *r, int W, int H)
         else snprintf(hs, sizeof hs, "%d", (int)PM.sh->menu.secs);   /* PAD-2130: the page's buttons, then its seconds */
         pm_line(r, fs, hs, pm_col(0xc0c0c0ffu, 0), W / 2, by + bh - row * 3 / 4, &h);
     }
+    if (PM.sh->co_on) {                                           /* PAD-2137: the co-op box, at the top */
+        int row = H / 14, h = 0, bw = W * 60 / 100, bx = (W - bw) / 2, by = H / 30;
+        int n = PM.sh->co_line[2][0] ? 3 : 2;
+        rect_t box = {bx, by, bw, row * n + row / 3}, edge = {bx - 3, by - 3, bw + 6, row * n + row / 3 + 6};
+        void *fb = pm_line_font(row * 4 / 5), *fl = pm_line_font(row * 3 / 5);
+        char cs[48];
+        pt.SetDrawBlend(r, SDL_BLENDMODE_BLEND);
+        pt.SetDrawColor(r, 255, 176, 0, 255);
+        pt.FillRect(r, &edge);
+        pt.SetDrawColor(r, 0, 0, 0, 230);
+        pt.FillRect(r, &box);
+        for (int k = 0; k < n; k++) {
+            snprintf(cs, sizeof cs, "%s", PM.sh->co_line[k]);
+            pm_line(r, k == 1 ? fb : fl, cs, pm_col(k == 0 ? 0xffb000ffu : 0xffffffffu, 0), W / 2,
+                    by + row * k + row / 6, &h);
+        }
+    }
     for (int k = 0; k < 7; k++) {
         if (!PM.sh->line[k].mode || !PM.sh->line[k].s[0]) continue;
         char s[64];
@@ -1888,7 +2105,7 @@ static int pa_frame(void)
         return 0;
     }
     if (pressed) PA.next_at = now + PA.every;
-    if (!ok || now < PA.next_at) return 0;
+    if (!ok || now < PA.next_at || PM.sh->co_on) return 0;      /* PAD-2137: co-op's result and records first */
     say("modes: attract items: a round of %d", PA.n);
     pa_up(0, now);
     return 1;
@@ -1961,7 +2178,7 @@ static void pm_draw(SDL_Renderer *r)
     if (pm_vid[PM_MAX].pipe && !PM.sh->clip_on) pm_video_stop(PM_MAX);
     int lines = PM.sh->clip_on;
     for (int k = 0; k < 8; k++) if (PM.sh->line[k].mode && PM.sh->line[k].s[0]) lines = 1;
-    if (PM.sh->gauge_mode || PM.sh->menu.on) lines = 1;
+    if (PM.sh->gauge_mode || PM.sh->menu.on || PM.sh->co_on) lines = 1;   /* PAD-2137: the co-op box */
     int panel = PM.sh->on && PM.sh->panel != 3;
     if (!media && !panel && !lines && !at_up) return;
     if (!pt_ok) pt_ok = pm_text_bind();

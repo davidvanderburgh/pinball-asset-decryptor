@@ -388,6 +388,39 @@ Example: a 20 s mode needing 5 shots, for a +2 player on Easy: 20 x 120% x 110% 
 Spooky and Pinball Brothers games have no operator menu for us to add rows to. They get a page
 of their own for the same rows (docs/plans/pad2130_handicap.md).
 
+## Co-op and teams (PAD-2137)
+
+Stern's co-op play for our custom modes: the players of one 2 to 4 player game play as one team, or as
+two teams. It never changes the game's own rules or scores, only our modes and our screens.
+
+Turn it on in title.cfg:
+
+```
+coop = on                  # a Co-op Play row, Co-op by default
+coop = teams               # the same row, Teams by default
+```
+
+It is off by default. When on, CUSTOM CODE gets a CO-OP PLAY heading with "Co-op Play" (Off, Co-op,
+Teams). Spooky and Pinball Brothers games get the row on PAD's own settings page (both flippers for 5 s
+in attract). The choice is read when a game starts.
+
+- **Co-op**: every player is on one side. **Teams**: players 1 and 3 against 2 and 4 (with 3 players,
+  1 and 3 against 2).
+- A side shares its modes: a `start_all` mode one player played counts for the whole side,
+  `start_score` reads the side's scores added up, and a start one player earned can be used by a
+  teammate.
+- At each ball start of a game with 2 or more players, the sides' scores show for 4 s.
+- At the end, Co-op shows the team's total and keeps the best for each team size (2, 3 and 4 players)
+  in `padmodes/coop.scores` (`coop.scores` in the modes folder on Spooky and Pinball Brothers), with
+  NEW CO-OP RECORD when one is beaten. Teams shows the winning side.
+- A one-player game plays as ever.
+- The score feed reports the game as `"game_type":"cooperation"` or `"team"`, as Stern's does.
+
+The log says it: `co-op: game start - Co-op: the players are one team`, `co-op: ball start ...`,
+`co-op: records saved ...`.
+
+Where it runs: JJP, Spooky's Unity, Godot, P-ROC and pinHeck titles, and Pinball Brothers.
+
 ## Your photos, clips and text cards in attract (PAD-2136)
 
 The same idea as Stern's Attract tab (plugins/stern/attract_items.py), for JJP, Spooky and
@@ -1239,6 +1272,39 @@ name too, for titles whose modes are not globals (Guns N' Roses).
 scores, and with `live` each ball, score and player change, to the owner's own server: the same JSON as Stern's
 (docs/plans/score_feed.md). It is `jjp_feed.c`; it is armed even when the folder has no modes, and its log lines start
 `score feed:` in jjpmodes.log.
+
+## Online co-op (PAD-2137)
+
+Stern's online co-op (docs/plans/score_feed.md, PAD-1479) for every title with our score feed.
+`scorefeed.cfg` may add:
+
+```
+online <campaign>          # the campaign this machine plays in
+team <name>                # its team in the campaign
+machine <name>             # its name in the campaign
+key <join key>             # the campaign's join key
+```
+
+With a campaign, each report also carries `"campaign"`, `"team"`, `"machine"` and `"key"`, then a
+`"counts"` object: this game's online counts, up to 8 of them.
+
+A mode adds to a count with up to 8 `online` lines:
+
+```
+online = start starts 1                 # each time the mode starts
+online = shot ramps 1 RIGHT_RAMP        # each shot it scores (a switch: only that one)
+online = won wins 1                     # when it is finished
+online = end ends 1                     # when it ends, won or not
+```
+
+The number may be negative but not 0. A mode's C++ code can add too: `jm_online_add("<name>", n)`,
+`jm_online_count("<name>")` and `jm_online()` (is a campaign set), from JM_API 16.
+
+In the app, the Network tab's Online co-op card keeps a title's settings in `onlinecoop.json` in its
+mode folder. While online co-op is on, `scorefeed.cfg` posts to the campaign's server, and keeps the
+owner's own feed on a `# own <url> [live]` line, which comes back when online co-op is turned off.
+
+pinHeck titles have no network connection, so they get co-op and teams but no online co-op.
 
 ## Light shows (PAD-2139)
 

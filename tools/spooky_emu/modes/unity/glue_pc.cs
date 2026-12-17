@@ -368,6 +368,9 @@ public static class Glue {
 
     public static bool HasPlayers() { var g = G; return g != null && g.players != null && g.players.Count > 0; }
 
+    // PAD-2137: the players in the game (co-op's team score and banner)
+    public static int NumPlayers() { return HasPlayers() ? G.players.Count : 0; }
+
     // ---- lamps, coils, balls (PAD-1424)
     // Lamps by the game's LightConfig name.  Texas Chainsaw's Warden RGB system has an overlay layer
     // (led_disable(..., isOverlay) hands the lamp back); Halloween and Ultraman's Pinotar has one

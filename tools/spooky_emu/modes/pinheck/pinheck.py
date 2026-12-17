@@ -360,6 +360,24 @@ def levels_of(title):
     return hc[0], list(hc[1]), df[0], df[1]
 
 
+#: where struct pad_data keeps the co-op style (its pad1 byte, after lamp_max and balls)
+COOP_AT = 66
+
+
+def coop_style(title):
+    """title.cfg's coop (PAD-2137) as the runtime plays it: 0 off, 1 co-op, 2 teams.  A pinHeck game has no
+    operator menu, so the game plays what title.cfg asks for."""
+    bad, got = _mj().parse_coop((title or {}).get("coop", ""))
+    return got[1] if not bad and got[0] else 0
+
+
+def with_coop(data, title):
+    """The packed data with title.cfg's co-op style in struct pad_data's pad1 byte."""
+    out = bytearray(data)
+    out[COOP_AT] = coop_style(title)
+    return bytes(out)
+
+
 def level_rows(m, title):
     """[four dicts]: mode m's values for players 1..4 (bases' keys), as P-ROC's pad_levels works them out."""
     J = _mj()
@@ -473,6 +491,7 @@ def build_prg(stock, modes, port, off=False, title=None):
     if title is None:
         title = next((m["_title"] for m in modes if m.get("_title") is not None), {})
     data = pack_data(modes, port, off) + pack_levels(modes, title) + pack_blocks(modes, port)
+    data = with_coop(data, title)
     base = t["free_flash"] - H.FLASH
     end = head["data"] - H.FLASH + len(data)
     if base < len(stock) or end > H.FLASH_SIZE:

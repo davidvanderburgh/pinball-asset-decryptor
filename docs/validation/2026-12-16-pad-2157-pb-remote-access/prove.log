@@ -1,0 +1,136 @@
+init scripts the stand-in runs: S02pinprog S11vidprog S12zupdate.sh S50sshd
+== boot 1-factory 
+-- the machine after boot 1-factory
+port 22 answers: SSH-2.0-OpenSSH_8.1
+ls: cannot access '/etc/init.d/S49padsshd': No such file or directory
+ls: cannot access '/var/lib/pad/stock/': No such file or directory
+ls: cannot access '/usr/local/bin/dropbear': No such file or directory
+ls: cannot access '/usr/local/sbin/pad-sshd': No such file or directory
+ls: cannot access '/root/.ssh/authorized_keys': No such file or directory
+-rwxr-xr-x 1 root root 532 Jul 24  2022 /etc/init.d/S50sshd
+drwxrwxr-x 1 root root 4096 Dec 17 00:29 /root
+897941 /usr/sbin/sshd
+897966 {S02pinprog} /bin/sh /etc/init.d/S02pinprog fork_program
+897968 {pinprog} /bin/sh ./pinprog -o /mnt/log/pinprog.log
+897973 {S11vidprog} /bin/sh /etc/init.d/S11vidprog fork_program
+898001 {vidprog} /bin/sh ./vidprog -2 -o /mnt/log/vidprog.log
+00:29:52 stand-in pinprog started, pid 897968, Service_Down.ogg 3b696ef74e30
+00:29:53 stand-in vidprog started, pid 898001, Service_Down.ogg 3b696ef74e30
+== boot 2-stick-on (stick: /mnt/c/tmp/PAD-2157/out/on/pbq0210G_pad2157.upd)
+-- the machine after boot 2-stick-on
+port 22 answers: SSH-2.0-dropbear_2025.88
+ls: cannot access '/etc/init.d/S50sshd': No such file or directory
+-rwxr-xr-x 1 root root    990 Dec 17 00:26 /etc/init.d/S49padsshd
+-rw------- 1 root root    210 Dec 17 00:26 /root/.ssh/authorized_keys
+-rwxr-xr-x 1 root root 335344 Dec 17 00:26 /usr/local/bin/dropbear
+-rwxr-xr-x 1 root root  10067 Dec 17 00:26 /usr/local/sbin/pad-sshd
+
+/var/lib/pad/stock/:
+total 8
+-rwxr-xr-x 1 root root 532 Jul 24  2022 S50sshd
+-rw-r--r-- 1 root root  11 Dec 17 00:29 root-mode
+drwxr-xr-x 1 root root 4096 Dec 17 00:29 /root
+898308 /usr/local/bin/dropbear -P /var/run/pad-sshd.pid -W 4194304 -r /var/lib/pad/dropbear/dropbear_rsa_host_key -r /var/lib/pad/dropbear/dropbear_ecdsa_host_key -r /var/lib/pad/dropbear/dropbear_ed25519_host_key
+898347 {S02pinprog} /bin/sh /etc/init.d/S02pinprog fork_program
+898349 {pinprog} /bin/sh ./pinprog -o /mnt/log/pinprog.log
+898353 {S11vidprog} /bin/sh /etc/init.d/S11vidprog fork_program
+898403 {vidprog} /bin/sh ./vidprog -2 -o /mnt/log/vidprog.log
+00:29:59 stand-in pinprog started, pid 898349, Service_Down.ogg c4a051390ed8
+00:30:00 stand-in vidprog started, pid 898403, Service_Down.ogg c4a051390ed8
+== boot 3-on 
+-- the machine after boot 3-on
+port 22 answers: SSH-2.0-dropbear_2025.88
+ls: cannot access '/etc/init.d/S50sshd': No such file or directory
+-rwxr-xr-x 1 root root    990 Dec 17 00:26 /etc/init.d/S49padsshd
+-rw------- 1 root root    210 Dec 17 00:26 /root/.ssh/authorized_keys
+-rwxr-xr-x 1 root root 335344 Dec 17 00:26 /usr/local/bin/dropbear
+-rwxr-xr-x 1 root root  10067 Dec 17 00:26 /usr/local/sbin/pad-sshd
+
+/var/lib/pad/stock/:
+total 8
+-rwxr-xr-x 1 root root 532 Jul 24  2022 S50sshd
+-rw-r--r-- 1 root root  11 Dec 17 00:29 root-mode
+drwxr-xr-x 1 root root 4096 Dec 17 00:30 /root
+898612 /usr/local/bin/dropbear -P /var/run/pad-sshd.pid -W 4194304 -r /var/lib/pad/dropbear/dropbear_rsa_host_key -r /var/lib/pad/dropbear/dropbear_ecdsa_host_key -r /var/lib/pad/dropbear/dropbear_ed25519_host_key
+898652 {S02pinprog} /bin/sh /etc/init.d/S02pinprog fork_program
+898654 {pinprog} /bin/sh ./pinprog -o /mnt/log/pinprog.log
+898658 {S11vidprog} /bin/sh /etc/init.d/S11vidprog fork_program
+898687 {vidprog} /bin/sh ./vidprog -2 -o /mnt/log/vidprog.log
+00:30:06 stand-in pinprog started, pid 898654, Service_Down.ogg c4a051390ed8
+00:30:07 stand-in vidprog started, pid 898687, Service_Down.ogg c4a051390ed8
+VERDICT found on the network     PASS  {'address': '192.168.78.50', 'banner': 'SSH-2.0-dropbear_2025.88', 'lets_in': True, 'game': 'queen', 'note': ''} in 65.0 s
+status: [('Game on the card', 'queen'), ('System', 'Buildroot 2020.02.8'), ('Switched on for', '9 h 44 min'), ('Room on the disk, system', '78.8 GB free of 250.9 GB'), ('Room on the disk, logs', '78.8 GB free of 250.9 GB'), ('From PAD on this card', ['Remote access'])]
+VERDICT status                   PASS  [('Game on the card', 'queen'), ('System', 'Buildroot 2020.02.8'), ('Switched on for', '9 h 44 min'), ('Room on the disk, system', '78.8 GB free of 250.9 GB')]
+setup: stock sound back on the machine; restart: PAD_SEND_RESTARTED 904922 904921
+record: 7 entries: ['/etc/init.d/S49padsshd', '/game/queen/audio/Audio_Master_Files/Service_Down.ogg', '/root/.ssh/authorized_keys', '/usr/local/bin/dropbear', '/usr/local/bin/dropbearkey', '/usr/local/libexec/pad-sftp-server', '/usr/local/sbin/pad-sshd']
+  send log: Sending pbq0210G_pad2157.upd to the machine at 192.168.78.50...
+  send log: Sending over two connections at once.
+  send log: Holding the machine's game for the Send (a game being played ends).
+  send log: Sent 1 changed file (10.4 KB) to the machine; the game restarted on them.
+send result: {'ok': True, 's': 'Sent 1 changed file (10.4 KB) to the machine; the game restarted on them.'}
+VERDICT send as a delta          PASS  Sent 1 changed file (10.4 KB) to the machine; the game restarted on them.
+VERDICT game restarted on it     PASS  00:31:24 stand-in pinprog started, pid 905706, Service_Down.ogg c4a051390ed8 | 00:31:24 stand-in vidprog started, pid 905708, Service_Down.ogg c4a051390ed8
+VERDICT original kept            PASS  {"build": "pbq0210G_pad2157.upd", "game": "queen", "paths": {"/game/queen/audio/Audio_Master_Files/Service_Down.ogg": "saved"}, "sent": "2026-12-16 19:31:21"}
+VERDICT second send no-op        PASS  The machine already has this build: nothing to send.
+VERDICT logs pulled              PASS  8 files, 420073 bytes: ['README.txt', 'report.txt', 'mnt/log/pinprog.log', 'mnt/log/standin-game.log', 'mnt/log/vidprog.log', 'var/log/Xorg.0.log', 'etc/pinball.conf', 'dmesg.txt', 'pad-machine-settings.json', 'nvram.tar']
+report head: == when
+Thu Dec 17 00:31:28 UTC 2026
+ 00:31:28  up   9:44,  0 users,  load average: 1.22, 0.00, 1.04
+== versions
+game queen
+PRETTY_NAME="Buildroot 2020.02.8"
+6.6.87.2-microsoft-standard-WSL2
+pinbro
+gamedir=/game/queen
+== disk
+Filesystem     1K-blocks      Used Available Use% Mounted on
+overlay      
+VERDICT replay reads them        PASS  These logs have no games in them. PAD's modes for Pinball Brothers games don't record the games played, so there is no game to replay.
+VERDICT settings backed up       PASS  {'game': 'queen', 'files': 1, 'bytes': 131072} ['nvram/queen.nvr']
+  restore log: Holding the machine's game while its settings are put back...
+VERDICT settings restored        PASS  {'game': 'queen', 'files': 1}; old kept: nvram/ nvram/new-after-backup.nvr nvram/queen.nvr
+VERDICT game back after restore  PASS  00:31:33 stand-in pinprog started, pid 906681, Service_Down.ogg c4a051390ed8
+VERDICT restart the game         PASS  PAD_SEND_RESTARTED 907070 907068
+VERDICT other maker refused      PASS  That backup is from a Jersey Jack Pinball machine and this one is a Pinball Brothers machine. It is not put on.
+announce: none
+ALL PASS 13/13
+== boot 4-stick-off (stick: /mnt/c/tmp/PAD-2157/out/off/pbq0210G_pad2157.upd)
+-- the machine after boot 4-stick-off
+port 22 answers: SSH-2.0-OpenSSH_8.1
+ls: cannot access '/etc/init.d/S49padsshd': No such file or directory
+ls: cannot access '/usr/local/bin/dropbear': No such file or directory
+ls: cannot access '/usr/local/sbin/pad-sshd': No such file or directory
+ls: cannot access '/root/.ssh/authorized_keys': No such file or directory
+-rwxr-xr-x 1 root root  532 Jul 24  2022 /etc/init.d/S50sshd
+
+/var/lib/pad/stock/:
+total 0
+drwxrwxr-x 1 root root 4096 Dec 17 00:31 /root
+907833 /usr/sbin/sshd
+907883 {S02pinprog} /bin/sh /etc/init.d/S02pinprog fork_program
+907885 {pinprog} /bin/sh ./pinprog -o /mnt/log/pinprog.log
+907889 {S11vidprog} /bin/sh /etc/init.d/S11vidprog fork_program
+907991 {vidprog} /bin/sh ./vidprog -2 -o /mnt/log/vidprog.log
+00:31:44 stand-in pinprog started, pid 907885, Service_Down.ogg c4a051390ed8
+00:31:45 stand-in vidprog started, pid 907991, Service_Down.ogg c4a051390ed8
+== boot 5-off 
+-- the machine after boot 5-off
+port 22 answers: SSH-2.0-OpenSSH_8.1
+ls: cannot access '/etc/init.d/S49padsshd': No such file or directory
+ls: cannot access '/usr/local/bin/dropbear': No such file or directory
+ls: cannot access '/usr/local/sbin/pad-sshd': No such file or directory
+ls: cannot access '/root/.ssh/authorized_keys': No such file or directory
+-rwxr-xr-x 1 root root  532 Jul 24  2022 /etc/init.d/S50sshd
+
+/var/lib/pad/stock/:
+total 0
+drwxrwxr-x 1 root root 4096 Dec 17 00:31 /root
+908934 /usr/sbin/sshd
+908981 {S02pinprog} /bin/sh /etc/init.d/S02pinprog fork_program
+908983 {pinprog} /bin/sh ./pinprog -o /mnt/log/pinprog.log
+908987 {S11vidprog} /bin/sh /etc/init.d/S11vidprog fork_program
+909418 {vidprog} /bin/sh ./vidprog -2 -o /mnt/log/vidprog.log
+00:31:51 stand-in pinprog started, pid 908983, Service_Down.ogg c4a051390ed8
+00:31:52 stand-in vidprog started, pid 909418, Service_Down.ogg c4a051390ed8
+== stopping
+== stand-in gone

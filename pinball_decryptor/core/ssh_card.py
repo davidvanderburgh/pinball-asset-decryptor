@@ -18,7 +18,7 @@ from ..plugins.stern.ext4 import Ext4Reader, Ext4Error
 # Add entries ONLY with committed functional emulator evidence for this adapter.
 QUALIFIED_PLATFORMS = {'stern-spike2', 'stern-spike3',  # docs/validation/2026-11-17-extras-ssh*.md
                        'jjp',  # PAD-1587: docs/validation/2026-11-25-pad-1587-jjp-remote-access.md
-                       'pb'}  # PAD-2157: docs/validation/2026-12-15-pad-2157-pb-remote-access.md
+                       'pb'}  # PAD-2157: docs/validation/2026-12-16-pad-2157-pb-remote-access.md
 RESOURCES = Path(__file__).resolve().parents[1] / 'resources' / 'ssh'
 HASHES = {
     'dropbear': '01ccdc69e1047f3c301fad7f0de7d522dde16a5c8cc6684d6846d54714dfe236',

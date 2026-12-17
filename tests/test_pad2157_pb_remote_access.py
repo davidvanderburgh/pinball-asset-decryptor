@@ -3,7 +3,7 @@
 The machine's GAME UPDATE unpacks a ``pb*.upd`` over ``/`` as root and runs ``/tmp/<usb path>.install.sh``, so the
 project's Remote access choice rides the update (core/ssh_pb.py, plugins/pb/remote_access.py).  These pin what the
 build puts in the update and in its Send record; the machine side is proven on the real Alien root
-(docs/validation/2026-12-15-pad-2157-pb-remote-access.md).
+(docs/validation/2026-12-16-pad-2157-pb-remote-access.md).
 """
 import os
 import subprocess

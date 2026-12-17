@@ -12,7 +12,9 @@ Where each maker stands (the reasons for the ones that cannot take remote access
 
 - ``jjp``: PAD-1587, an install ISO (docs/validation/2026-11-25-pad-1587-jjp-remote-access.md).
 - ``pb``: Pinball Brothers' Alien, Queen and ABBA, through the machine's own game update (core/ssh_pb.py,
-  docs/validation/2026-12-15-pad-2157-pb-remote-access.md).
+  docs/validation/2026-12-16-pad-2157-pb-remote-access.md).  Such a machine can't announce itself by name
+  (network_apply.announce_to_machine says ``'none'``): its Buildroot system has neither avahi nor python3 for the
+  start script's answerer.  The app's network scan still finds it, by logging in with this computer's key.
 """
 
 #: The shell test that is true on a machine of the maker (run over the connection, any shell: busybox ash too)

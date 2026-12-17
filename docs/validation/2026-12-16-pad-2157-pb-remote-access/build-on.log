@@ -1,0 +1,34 @@
+[    0s info] Detecting game...
+[    0s success] Game detected: Queen
+[    0s info] Extracting archive...
+[    1s success] Archive extracted.
+[    1s info] Generating baseline checksums...
+[    1s success] Checksums written for 43 file(s).
+[    1s info] Display text: 1756 line(s) of the game programs in text/strings.tsv (edit them on the Text tab).
+[    1s success] Done.
+RESULT {'ok': True, 'summary': 'Queen extracted successfully.\n\nOutput: C:\\tmp\\PAD-2157\\proj\nFiles:  43'}
+stock sha1 2d552d6b4cd1693e26d8ce3fa25e6d204120295d
+config True
+changed sha1 c4a051390ed85552d4855a0bf2392165a01d8f93
+[    1s info] Detecting game...
+[    1s success] Game: Queen
+[    1s info] Scanning for modified files...
+[    1s info] Building pbq0210G_pad2157.upd...
+[    2s success] Remote access on (key-only, port 22): this computer can reach the machine and Send to it. The machine's own SSH server, which takes root passwords, stays off while it is on.
+[    2s info] Send record written beside the update: 7 files a Send to the machine puts on it.
+[    2s success] Done.
+RESULT {'ok': True, 'summary': 'Queen update file built successfully.\n\nOutput: C:\\tmp\\PAD-2157\\out\\on\\pbq0210G_pad2157.upd\nModified files: 1\n\nCopy to a FAT32 USB drive and insert it into the machine to install.'}
+member .                                                            755 0/0 0
+member ./game                                                       755 0/0 0
+member ./game/queen                                                 755 0/0 0
+member ./game/queen/audio/Audio_Master_Files/AudioMasterFiles_221120/Service_Down.ogg 644 0/0 10642
+member ./game/queen/audio/Audio_Master_Files/Service_Down.ogg       644 0/0 10672
+member ./root/.ssh                                                  700 0/0 0
+member ./usr/local/bin/dropbear                                     755 0/0 335344
+member ./usr/local/bin/dropbearkey                                  755 0/0 203312
+member ./usr/local/libexec/pad-sftp-server                          755 0/0 2281624
+member ./usr/local/sbin/pad-sshd                                    755 0/0 10067
+member ./root/.ssh/authorized_keys                                  600 0/0 210
+member ./etc/init.d/S49padsshd                                      755 0/0 990
+member ./tmp/mnt/usb/pbq0210G_pad2157.upd.install.sh                755 0/0 109
+send record {'maker': 'pb', 'game': 'queen', 'files': ['/game/queen/audio/Audio_Master_Files/Service_Down.ogg', '/usr/local/bin/dropbear', '/usr/local/bin/dropbearkey', '/usr/local/libexec/pad-sftp-server', '/usr/local/sbin/pad-sshd', '/root/.ssh/authorized_keys', '/etc/init.d/S49padsshd'], 'identity': {'/game/queen/pinprog': 'd0cc9f237974df7369922b85be34f6bce854270a', '/game/queen/vidprog': '78320a7705000afbb0a13623800dc5c77cd869e0'}, 'remote': True}

@@ -82,6 +82,10 @@ class ExtractPipeline(BasePipeline):
         self._log("Generating baseline checksums...", "info")
         n = generate_checksums(
             self.output_dir, log_cb=self._log, progress_cb=self._progress)
+        # PAD-2159: the Text tab's lines (after the baseline, which must
+        # list only the game's own files)
+        from . import ap_text
+        ap_text.extract_text(self.output_dir, self._log)
 
         self._set_phase(3)
         self._log("Done.", "success")
@@ -137,6 +141,16 @@ class WritePipeline(BasePipeline):
                 f"Assets folder not found: {self.assets_dir}")
 
         self._set_phase(1)
+        # PAD-2159: the Text tab's edits go into the game's files first, so
+        # the scan below lists them
+        from . import ap_text
+        try:
+            n = ap_text.apply_text_edits(self.assets_dir, log_cb=self._log)
+        except (OSError, ValueError, SyntaxError) as e:
+            raise PipelineError("Text", f"The text could not go into the "
+                                        f"game: {e}")
+        if n:
+            self._log(f"Text: {n} line(s) put into the game", "success")
         self._log("Scanning for modified files...", "info")
         baseline = read_checksums(self.assets_dir)
         if not baseline:

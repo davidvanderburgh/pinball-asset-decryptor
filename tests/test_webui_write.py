@@ -108,11 +108,11 @@ CASES = [
     ("stern", "spike1", False, True, True, False, True, False, False, False),
     ("jjp", "", True, True, True, False, False, False, False, True),
     ("cgc", "", False, True, True, True, False, False, False, True),
-    ("dp", "", True, False, True, False, False, False, True, False),
-    ("bof", "", False, False, True, False, False, True, False, True),
+    ("dp", "", True, False, True, False, True, False, True, False),
+    ("bof", "", False, False, True, False, True, True, False, True),
     ("pb", "", False, False, True, False, False, False, True, True),
-    ("ap", "", False, False, True, False, False, False, False, True),
-    ("spooky", "", False, False, True, False, False, False, False, True),
+    ("ap", "", False, False, True, False, True, False, False, True),
+    ("spooky", "", False, False, True, False, True, False, False, True),
 ]
 
 

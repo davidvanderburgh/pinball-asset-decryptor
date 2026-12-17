@@ -421,7 +421,8 @@ def texture_record(extracted_dir, data_dir, log_cb=None):
     return textures
 
 
-def apply_texture_edits(project, data_dir, edited, log_cb=None):
+def apply_texture_edits(project, data_dir, edited, log_cb=None,
+                        rebuilt=None):
     """Put the edited exported PNGs back into the game's .assets files.
 
     *edited*: PNG file names under ``_extracted_assets/textures`` whose
@@ -429,7 +430,8 @@ def apply_texture_edits(project, data_dir, edited, log_cb=None):
     since the last Write).  Every .assets file one of them lives in, and
     every one an earlier Write changed, is rebuilt from its pristine copy.
     Returns the number of textures written; raises on a picture that
-    cannot go back."""
+    cannot go back.  *rebuilt* (a set) gets the rel path of every file put
+    back, for the Text tab's step after this one (unity_text)."""
     from ...core import staged_originals
     from ...core.checksums import read_checksums
     from PIL import Image
@@ -465,6 +467,8 @@ def apply_texture_edits(project, data_dir, edited, log_cb=None):
                 raise ValueError(f"{assets} has changed since the extract "
                                  f"and no copy of the original is kept")
         shutil.copy2(pristine, live)
+        if rebuilt is not None:
+            rebuilt.add(rel)
         edits = by_assets.get(assets)
         if not edits:
             log(f"  {assets}: back to the original")

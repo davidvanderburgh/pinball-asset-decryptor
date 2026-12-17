@@ -607,6 +607,12 @@ class Manufacturer(ABC):
     # edit of one copy alone loses the icon.
     text_rows_linked = False
 
+    # What the Text tab says under "No editable on-screen text found" when
+    # this maker reads its text from something Extract only writes when
+    # asked ("" keeps "Run Extract first").  BoF and Spooky (PAD-2159) read
+    # it from the Godot project, an Extract option that is off by default.
+    text_empty_hint = ""
+
     # Inserted before the extension of the built file's default name (which
     # otherwise mirrors the original's), so a build is obviously not the
     # stock file (a tester 5: "led_zeppelin…-modified.raw").  Only safe for

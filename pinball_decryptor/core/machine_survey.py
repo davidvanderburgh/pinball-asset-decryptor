@@ -102,7 +102,7 @@ echo "@@autooff"
 if [ -f %(progs)s ]; then
   while read -r p s o w; do
     [ -f "$p" ] && [ "$(stat -L -c %%s "$p" 2>/dev/null)" = "$s" ] && \
-      [ "$(dd if="$p" bs=4 skip=$((o/4)) count=1 2>/dev/null | hexdump -v -e '4/1 "%%02x"')" = "$w" ] && echo yes
+      [ "$(hexdump -v -s "$o" -n 4 -e '4/1 "%%02x"' "$p" 2>/dev/null)" = "$w" ] && echo yes
   done < %(progs)s
 fi
 echo "@@dm"

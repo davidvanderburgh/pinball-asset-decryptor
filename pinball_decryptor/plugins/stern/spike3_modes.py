@@ -107,10 +107,10 @@ MULTIBOOT_WORDS = ("this is a multi-boot card; modes go on a card of the one gam
 #: and the handicaps (:func:`coop_wanted`, :func:`hand_wanted`, PAD-1326), and
 #: Prolonged Competition (:func:`comp_wanted`, PAD-1327: on a title whose Spike 3 port knows its
 #: start menu; the engine's `_comp_for_build` says why another is left out), and the expression
-#: light shows (:func:`cabs_wanted`, PAD-1379: on a title whose port names its cabinet's lights).
+#: light shows (:func:`cabs_wanted`, PAD-1379: on a title whose port names its cabinet's lights), and the
+#: image sets (PAD-2144: mode64.so swaps the scene files the game opens, IMAGE SET picks the set).
 FAMILY_LEFT_OUT = {
     "picture settings": "they cannot be added to a Spike 3 game yet",
-    "image sets": "the 64-bit runtime cannot swap a Spike 3 game's scene files yet",   # PAD-1390
 }
 
 
@@ -741,7 +741,8 @@ def screen_times_wanted(project, game_raw, log, real_card=True):
 
 
 def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, ""), coop_setting=0, coop_ok=True,
-         hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0, online_setting=0):
+         hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0, online_setting=0,
+         scene_sets=None, image_setting=0):
     """The project's modes for the Spike 3 games volume *reader*, built into *scratch*, or
     None when it has none this card can carry (each reason said in the log, as a Spike 2
     Write leaves modes out: the rest of the project is still written). Raises
@@ -764,7 +765,10 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     and captions read off the card's own program).
     PAD-1607: and the accessibility options (:func:`access_wanted`: ``access.cfg``; the spoken scores' words appended
     to image.bin, their ``sword`` lines in ``sounds.cfg``: :func:`spoken_words`), *cvd_setting* / *spk_setting* the
-    COLOR BLIND and SPOKEN SCORES rows' live values (spike3_menu placed them; 0: no row)."""
+    COLOR BLIND and SPOKEN SCORES rows' live values (spike3_menu placed them; 0: no row).
+    PAD-2144: and the image sets (*scene_sets*, the engine's :func:`.engine.spike3_scene_sets`: each theme's scene
+    files; ``scenes.cfg`` and the files beside the runtime, :func:`.scene_variants.stage`), *image_setting* the
+    IMAGE SET row's live value. On a card image with no IMAGE SET row they stay off it (nothing could pick a theme)."""
     log = log or (lambda *a, **k: None)
     from . import spike3_music as S3MU
     music, music_prof = S3MU.wanted(project, real_card=real_card)
@@ -790,6 +794,9 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     if acc_opts is not None and acc_opts["spoken"] and real_card and not spk_setting:
         # never on without the operator's say, as on Spike 2: no SPOKEN SCORES row (spike3_menu said why), no scores
         acc_opts = dict(acc_opts, spoken=False) if acc_opts["cvd"] else None
+    scn = scene_sets if scene_sets and scene_sets.get("scenes") else None      # PAD-2144
+    if scn is not None and real_card and not image_setting:
+        scn = None                                  # no IMAGE SET row: spike3_menu has said why
     from . import screen_time as ST
     stime_maybe = ST.enabled() and bool(_changed_videos(project))
     modes, code = [], []
@@ -802,7 +809,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         code = MW.code_mode_list(project)        # PAD-1295: compiled for the card's 64-bit ARM
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None):
+            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None and scn is None):
         return None
 
     def left(why):
@@ -819,7 +826,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             modes, code = left(why)
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None):
+            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None and scn is None):
         return None
     state, target = card_state(reader)
     if state == "multiboot":
@@ -861,6 +868,9 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         if wqr_prof is not None:                    # PAD-2143
             log("Phone Wi-Fi QR codes: left out of this build: %s." % MULTIBOOT_WORDS.replace(
                 "modes go on", "phone Wi-Fi QR codes go on"), "warning")
+        if scn is not None:                         # PAD-2144
+            log("Image sets: left out of this build: %s." % MULTIBOOT_WORDS.replace(
+                "modes go on", "the themes go on"), "warning")
         return None
     fw = game_program(reader, target) if target else None
     if fw is None:
@@ -871,7 +881,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                          else ([], None))
     if (not modes and not code and not feed and not slots and not stime and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None):
+            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None and scn is None):
         return None
     dex_text = ""
     if dex_prof is not None:                        # PAD-2177: read off the card's own program
@@ -942,13 +952,14 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             with open(mus_prog, "wb") as f:
                 f.write(mus.program)
             if (coop_prof is not None or hand_prof is not None or saved_setting or cvd_setting
-                    or spk_setting or online_setting):
+                    or spk_setting or online_setting or scn is not None):
                 # PAD-1326: the machine runs the music modes' program, MUSIC MODE grown first and then the rows
                 # of spike3_menu.rows_wanted: CO-OP PLAY's and HANDICAP's live values are read off that same grow
                 # (PAD-1607: and COLOR BLIND's and SPOKEN SCORES')
                 from . import menu_settings as MS, spike3_menu
                 _g, _placed, _r = spike3_menu.grow(game_raw, [(MS.MUSIC_MODE, music.count, music.menu_names())]
-                                                   + list(spike3_menu.rows_wanted(project))
+                                                   + [r for r in spike3_menu.rows_wanted(project)
+                                                      if r[0] != MS.IMAGE_SET or scn is not None]
                                                    + S3MU.gain_rows(project, music))     # PAD-1909
                 live = {st.key: st.live for st in _placed}
                 if coop_prof is not None and coop_setting:
@@ -965,6 +976,12 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                     saved_setting = live.get(MS.SAVED_PROGRESS, 0)   # PAD-1402: the same grow's row
                 if cvd_setting:
                     cvd_setting = live.get(MS.COLOUR_BLIND, 0)       # none: the preset always on, as on Spike 2
+                if scn is not None and image_setting:           # PAD-2144: the same grow's IMAGE SET
+                    image_setting = live.get(MS.IMAGE_SET, 0)
+                    if not image_setting:
+                        log("Image sets: left out of this build: the game's operator menu has no room for IMAGE SET "
+                            "beside MUSIC MODE.", "warning")
+                        scn = None
                 if online_setting:
                     online_setting = live.get(MS.ONLINE_COOP, 0)     # PAD-2142: none, online co-op with no switch
                 if spk_setting:
@@ -983,10 +1000,22 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                                              [u["request"] for u in used]
                                              + ([speak["request"]] if speak is not None else []),
                                              only=not (modes or code) and mus is None)
+    scenes_staged, scenes_prof = ("", []), None
+    if scn is not None:                             # PAD-2144: each theme's scene files and scenes.cfg
+        from . import picture_settings as PS
+        from . import scene_variants as SV
+        scenes_prof = PS.project_title(project, probe=True)
+        scenes_staged = SV.stage(
+            project, scn, game_raw,
+            lambda rel: (lambda n: bytes(reader.read_file_bytes(n)) if n is not None else None)(MW.lookup(reader, rel)),
+            os.path.join(scratch, "scenes"), live=image_setting, only=not (modes or code), log=log, arch="a64")
     if (not modes and not code and not feed and not slots and not stime and mus is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None and not extra_cfg):   # PAD-1326: co-op or handicaps alone; PAD-1327:
-        return None                                                     # or Competition; PAD-2145: or turns/attract
+            and not cabs and acc_opts is None and wqr_prof is None and dex_prof is None and not extra_cfg
+            and not scenes_staged[0]):
+        # PAD-1326: co-op or handicaps alone; PAD-1327: or Competition; PAD-2145: or turns/attract; PAD-2144: or the
+        # image sets
+        return None
     if extra_cfg and mus is not None:               # PAD-2145: after the music modes' own lines
         with open(mus_cfg, "a", encoding="utf-8", newline="\n") as f:
             f.write("".join(l + "\n" for l in extra_cfg.rstrip("\n").split("\n")[1:] if l != "only"))
@@ -1042,6 +1071,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      access=access, access_prof=acc_prof,                            # PAD-1607
                      wifi_qr=wqr_prof is not None, wifi_qr_prof=wqr_prof,             # PAD-2143
                      dex=dex_text, dex_prof=dex_prof,                                 # PAD-2177
+                     scenes=scenes_staged if scenes_staged[0] else None, scenes_prof=scenes_prof,   # PAD-2144
                      read_card=read_card, scan_card=scan_card)
     if result is None:
         return None

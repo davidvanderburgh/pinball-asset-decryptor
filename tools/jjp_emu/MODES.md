@@ -1234,7 +1234,8 @@ them. Log lines start `random clips:` in jjpmodes.log.
 The same `padclips.h` runs in Pinball Brothers' `padvm_pbio.so` (its open family) and Spooky's Unity `padunity.so`
 (the open family's GOT entries in every library the game loads, rescanned as Unity loads more). Spooky's Rick and
 Morty (P-ROC) loads each extra beside the clip at boot and the clip's key gives the pick (`padmodes_proc.py`), and
-Looney Tunes (Godot) swaps the stream as the player node joins (`pad_modes.gd`). The pinHeck titles (Jetsons,
+Looney Tunes (Godot) swaps the player's stream when it joins and again each time it is hidden between showings
+(`pad_modes.gd`; the attract player joins once per boot). The pinHeck titles (Jetsons,
 Domino's, Rob Zombie) and Alice Cooper (its screen is a separate Unity player) say why on the Video tab instead.
 
 ## How a mode behaves

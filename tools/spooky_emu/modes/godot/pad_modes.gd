@@ -2601,8 +2601,8 @@ func _feed_done(result: int, code: int, _headers, _body) -> void:
 # Stern's random clips on a Godot game: one of the game's clips plays one of several at random, the game's own among
 # them, and none again until all have played.  The app's Write puts the extras (converted to .ogv) in modes/clips/
 # and modes/clips.cfg names them, a line a clip: its path in the project, then its files (TAB-separated).  The game
-# keeps its clips in its pack and makes a VideoStreamPlayer for one with the clip's stream set; as the player joins
-# the tree its stream becomes the pick.  A clip is known by its path's end, or by its file name (Extract puts the
+# keeps its clips in its pack and makes a VideoStreamPlayer for one with the clip's stream set; the player's stream becomes
+# the pick as it joins the tree and again each time it is hidden.  A clip is known by its path's end, or by its file name (Extract puts the
 # pack's videos in one folder).  tools/jjp_emu/padclips.h is the same for the C runtimes; the rules match it.
 var clip_slots := []          # [{"tail", "name", "files": [abs], "left": [], "last", "last_ms"}]
 
@@ -2657,14 +2657,42 @@ func _clip_pick(path: String) -> String:
 	return ""
 
 
+func _clip_has(path: String) -> bool:
+	var low := path.to_lower()
+	for s in clip_slots:
+		if path.ends_with(s["tail"]) or (s["name"] != "" and low.get_file() == s["name"]):
+			return true
+	return false
+
+
+# A player joins the tree once and is shown and hidden for each showing (Looney's attract clip joins once per
+# boot), so the pick is made when it joins and again each time it is hidden.
 func _clip_node(n: Node) -> void:
-	if not n is VideoStreamPlayer:
+	if not n is VideoStreamPlayer or n.has_meta("pad_clip_src"):
 		return
 	var st = n.stream
-	if not st is VideoStreamTheora or st.file == "" or st.file.begins_with(dir):
+	if not st is VideoStreamTheora or st.file == "" or st.file.begins_with(dir) or not _clip_has(st.file):
 		return
-	var alt := _clip_pick(st.file)
-	if alt != "":
-		var v := VideoStreamTheora.new()
-		v.file = alt
-		n.stream = v
+	n.set_meta("pad_clip_src", st.file)
+	_clip_set(n)
+	n.visibility_changed.connect(_clip_again.bind(n))
+
+
+func _clip_set(n: VideoStreamPlayer) -> void:
+	var src: String = n.get_meta("pad_clip_src")
+	var alt := _clip_pick(src)
+	var want := alt if alt != "" else src
+	var cur = n.stream
+	if cur is VideoStreamTheora and cur.file == want:
+		return
+	var was := n.is_playing()
+	var v := VideoStreamTheora.new()
+	v.file = want
+	n.stream = v
+	if was:
+		n.play()
+
+
+func _clip_again(n: VideoStreamPlayer) -> void:
+	if is_instance_valid(n) and n.is_inside_tree() and not n.is_visible_in_tree():
+		_clip_set(n)

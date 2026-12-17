@@ -14,7 +14,8 @@ unchanged; what is new is where the extras go and what picks them.
    - PB: `mkpbmodes.build_cfg` copies them into `pad/vm/`; `video_modes` packs the `clips/` sub-folder.
 3. Runtime: `tools/jjp_emu/padclips.h` (suffix match, shuffle bag, 1.5 s sticky answer) in `jjpmodes.c`
    (`avformat_open_input`), `padvm_pbio.c` (open hooks) and `padunity.c` (GOT patch of the open family);
-   `padmodes_proc.py` `hook_clips` (Rick and Morty); `pad_modes.gd` `_clips_join` (Looney Tunes).
+   `padmodes_proc.py` `hook_clips` (Rick and Morty); `pad_modes.gd` `_clips_join` (Looney Tunes: picks when the player joins and
+   again each time it is hidden, since the attract player joins only once per boot).
 
 ## Decisions
 

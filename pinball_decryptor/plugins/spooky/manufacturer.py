@@ -39,6 +39,9 @@ class SpookyManufacturer(Manufacturer):
         # (off by default: recovering the pack adds minutes)
         extract_categories=(("godot", "Godot project", False),),
         extract_categories_extra=True,
+        # PAD-2159: the Text tab, on Looney Tunes' Godot scenes and scripts
+        # (plugins/stern/godot_text.py); a line may grow
+        replace_text=True,
         replace_audio=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Spooky games ship their video as loose files inside the archive,
@@ -112,6 +115,15 @@ class SpookyManufacturer(Manufacturer):
                      reason="zstd-compressed Clonezilla images (BJ, LT)",
                      install_hint="apt-get install zstd python3-zstandard (in WSL)"),
     )
+
+    # PAD-2159: the Text tab reads the game's scenes and scripts from the
+    # Godot project, which Extract writes only when its box is ticked
+    text_empty_hint = ("Extract again with Godot project ticked: the "
+                       "game's text is read from its scenes and scripts.")
+
+    def ensure_text_manifest(self, assets_dir, log_cb=None):
+        from ..stern import godot_text
+        return godot_text.ensure_manifest(assets_dir, log_cb)
 
     def video_slot_dirs(self, assets_dir):
         """Scan the tree the game shipped, not the scratch Extract generated.

@@ -199,6 +199,9 @@ class BOFManufacturer(Manufacturer):
         # by default: recovering the pack adds minutes)
         extract_categories=(("godot", "Godot project", False),),
         extract_categories_extra=True,
+        # PAD-2159: the Text tab, on the Godot project's scenes and scripts
+        # (plugins/stern/godot_text.py); a line may grow
+        replace_text=True,
         # PAD-2127: the Video tab's "Check image..." quality report and its
         # source search read this maker's clips through extract_videos().
         video_quality_report=True, video_source_search=True,
@@ -262,6 +265,15 @@ class BOFManufacturer(Manufacturer):
     # prereq panel so the user can see missing pieces at a glance
     # before kicking off a flow that's going to fail mid-pipeline.
     prerequisites = build_prerequisites()
+
+    # PAD-2159: the Text tab reads the game's scenes and scripts from the
+    # Godot project, which Extract writes only when its box is ticked
+    text_empty_hint = ("Extract again with Godot project ticked: the "
+                       "game's text is read from its scenes and scripts.")
+
+    def ensure_text_manifest(self, assets_dir, log_cb=None):
+        from ..stern import godot_text
+        return godot_text.ensure_manifest(assets_dir, log_cb)
 
     def detect(self, path):
         key = detect_game(path)

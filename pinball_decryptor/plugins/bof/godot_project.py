@@ -176,12 +176,12 @@ def extract(binary, output_dir, log, cancel=None, executor=None):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def changed(assets_dir, baseline):
+def changed(assets_dir, baseline, log=None):
     """:func:`GP.changed` for the Extract in *assets_dir* (``{}`` when it
     has no project)."""
     if not os.path.isdir(os.path.join(assets_dir, PROJECT_DIR)):
         return {}
-    return GP.changed(assets_dir, baseline)
+    return GP.changed(assets_dir, baseline, log)
 
 
 def build(binary, todo, work_dir, log, cancel=None, name=None):

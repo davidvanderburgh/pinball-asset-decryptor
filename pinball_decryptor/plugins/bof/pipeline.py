@@ -1101,6 +1101,10 @@ class DecryptPipeline(_BasePipeline):
                         executor=self.executor)
         except Exception as e:                            # noqa: BLE001
             self._log(f"Godot project left out: {e}", "warning")
+            return
+        # PAD-2159: the scenes' and scripts' screen text, for the Text tab
+        from ..stern import godot_text
+        godot_text.extract_text(self.output_dir, self._log)
 
 
 # ---------------------------------------------------------------------------
@@ -1399,7 +1403,8 @@ class ModifyPipeline(_BasePipeline):
         from . import godot_project as GPJ
         if not os.path.isdir(os.path.join(self.assets_dir, GPJ.PROJECT_DIR)):
             return {}
-        return GPJ.changed(self.assets_dir, _read_baseline(self.assets_dir))
+        return GPJ.changed(self.assets_dir, _read_baseline(self.assets_dir),
+                           self._log)
 
     def _may_pack_binary(self, binary_wsl, pck_dir, changed_pck,
                          project_todo=None):

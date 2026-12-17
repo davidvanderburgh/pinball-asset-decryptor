@@ -509,6 +509,10 @@ class ExtractPipeline(_BasePipeline):
                         cancel=lambda: self.cancelled)
         except Exception as e:                            # noqa: BLE001
             self.log(f"Godot project left out: {e}", "warning")
+            return
+        # PAD-2159: the scenes' and scripts' screen text, for the Text tab
+        from ..stern import godot_text
+        godot_text.extract_text(output_dir, self.log)
 
     @staticmethod
     def _find_godot_binary(root_dir):

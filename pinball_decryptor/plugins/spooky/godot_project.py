@@ -95,7 +95,7 @@ def build_programs(assets_dir, baseline, work_dir, log, cancel=None):
     Raises :class:`GP.ProjectError` (a :class:`G.PckError`) for a script
     that doesn't parse or a file that can't go in."""
     cancel = cancel or (lambda: False)
-    todo = GP.changed(assets_dir, baseline)
+    todo = GP.changed(assets_dir, baseline, log)
     out = {}
     for n, (rel, (proj, engine, items)) in enumerate(sorted(todo.items())):
         binary = os.path.join(assets_dir, *rel.split("/"))

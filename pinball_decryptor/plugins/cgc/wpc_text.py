@@ -71,9 +71,10 @@ def _cpu(n, off):
 
 def _shown(text):
     """Is ROM string *text* a line of display text?"""
-    if not re.search(r"[A-Z]{2}", text):
-        return False
     rest = _CODE_RE.sub("", text)
+    # a line has a word once its codes are out ("%R2OA" is all code)
+    if not re.search(r"[A-Z]{3}", rest):
+        return False
     return bool(_ALLOWED.match(rest)) and not rest.startswith(("%", "@"))
 
 

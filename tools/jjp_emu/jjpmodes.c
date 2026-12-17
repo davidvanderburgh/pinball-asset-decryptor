@@ -7763,6 +7763,14 @@ int avformat_open_input(void **ps, const char *url, const void *fmt, void **opts
     if (!alt) return r(ps, url, fmt, opts);
     void *pb = ps && *ps ? *(void **)((char *)*ps + 0x20) : NULL;
     if (pb) *(void **)((char *)*ps + 0x20) = NULL;   /* FFmpeg opens the file itself */
+    if (ps && *ps) {                                   /* and closes it: a game that marked its own I/O as custom */
+        static int (*og)(void *, const char *, int, int64_t *);       /* would leave ours open at every close */
+        static int (*os)(void *, const char *, int64_t, int);
+        if (!og) og = gs_real("av_opt_get_int");
+        if (!os) os = gs_real("av_opt_set_int");
+        int64_t ff = 0;
+        if (og && os && og(*ps, "fflags", 0, &ff) >= 0 && (ff & 0x80)) os(*ps, "fflags", ff & ~(int64_t)0x80, 0);
+    }
     int rc = r(ps, alt, fmt, opts);
     if (rc >= 0 || !pb) return rc;
     lg("random clips: %s would not open (%d); the game's own plays", alt, rc);

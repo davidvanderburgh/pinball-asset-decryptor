@@ -222,3 +222,16 @@ def test_proc_bag_and_hook(tmp_path, monkeypatch):
         P.CLIPS["keys"]["intro"][1].last_t = -1e9
     assert got == {"intro.mp4", os.path.relpath(str(mode / "clips" / "c1.mp4"), am.dmd_path)}
     assert am.animations["other"] == "other.mp4"
+
+
+def test_jjp_swap_clears_custom_io_and_godot_picks_per_showing():
+    """JJP: a game that marks its own reader as custom I/O would leave the extra open at every close (one file per
+    play, proven in Wonka's FFmpeg 4.4), so the swap clears AVFMT_FLAG_CUSTOM_IO.  Godot: the attract player joins
+    once per boot, so the pick is made again each time it is hidden."""
+    src = open(os.path.join(ROOT, "tools", "jjp_emu", "jjpmodes.c"), encoding="utf-8").read()
+    hook = src[src.index("int avformat_open_input("):src.index("void *al_load_bitmap_flags_f(")]
+    assert '"fflags"' in hook and "~(int64_t)0x80" in hook
+    assert hook.index('"fflags", ff &') < hook.index("int rc = r(ps, alt, fmt, opts);")
+    gd = open(os.path.join(ROOT, "tools", "spooky_emu", "modes", "godot", "pad_modes.gd"), encoding="utf-8").read()
+    assert "n.visibility_changed.connect(_clip_again.bind(n))" in gd
+    assert 'n.has_meta("pad_clip_src")' in gd

@@ -1,0 +1,20 @@
+runtime ('ready', 'Runtime 6 (full), built 2026-09-09T12:52:13Z.') PAD-Runtime
+[    0s info] Using gpg: /usr/bin/gpg
+[    0s info] Decrypting original dune.fun...
+[  104s success] Original decrypted.
+[  122s success] Original extracted to temp dir.
+[  122s info] Binary: GDHarvest_20261110.x86_64
+[  122s info] No modified PCK files — using original binary.
+[  122s success] Remote access off: the update takes PAD's SSH server off and gives the machine its own back.
+[  122s info] Bumping update version date...
+[  123s info]   updated_bash_profile: update version -> 2025.06.25
+[  123s info]   updated_updatecode: update version -> 2025.06.25
+[  123s info]   (stock baseline 2025.06.23; this build is 2025.06.25 — any later official BOF release still supersedes it.)
+[  123s info] Repacking archive...
+[  216s success] Archive created (1.6G).
+[  216s info] Encrypting to dune.fun...
+[  243s success] GPG encryption complete.
+[  243s success] Cleanup complete.
+[  243s info] This build is rev 2 of official Dune 2026.11.10.
+RESULT {'ok': True, 's': 'Dune re-packed successfully.\n\nOutput: C:\\tmp\\PAD-2157\\bof\\out\\off\\dune.fun\n\nCopy this .fun file to a USB drive (FAT32) and insert it into the machine to install the update.'}
+send record None

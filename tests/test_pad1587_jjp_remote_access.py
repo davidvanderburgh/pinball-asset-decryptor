@@ -61,8 +61,8 @@ def test_offered_on_jjp_and_stern_only():
                 self._era = era
     assert ssh_card.offered(M('jjp'))
     assert ssh_card.offered(M('stern', 'spike2')) and ssh_card.offered(M('stern', 'spike3'))
-    assert ssh_card.offered(M('pb'))  # PAD-2157
-    for key in ('spooky', 'bof', 'dp', 'ap'):
+    assert ssh_card.offered(M('pb')) and ssh_card.offered(M('bof'))  # PAD-2157
+    for key in ('spooky', 'dp', 'ap'):
         assert not ssh_card.offered(M(key))
     assert 'jjp' in ssh_card.QUALIFIED_PLATFORMS and ssh_card.layout('jjp')['arch'] == 'x86_64'
 

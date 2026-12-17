@@ -1,0 +1,13 @@
+20:33:29 tty1: pinball logged in
+20:33:29 STANDIN nocode 
+20:34:55 tty1: pinball logged in
+20:34:55 STANDIN systemctl mask --runtime sshd.service sshd.socket
+20:34:55 STANDIN systemctl stop sshd.socket sshd.service
+20:38:09 tty1: pinball logged in
+20:38:09 STANDIN systemctl mask --runtime sshd.service sshd.socket
+20:38:09 STANDIN systemctl stop sshd.socket sshd.service
+20:40:07 tty1: pinball logged in
+20:40:07 STANDIN systemctl unmask --runtime sshd.service sshd.socket
+20:40:07 STANDIN systemctl is-enabled --quiet sshd.service
+20:40:07 STANDIN systemctl is-enabled --quiet sshd.socket
+20:40:15 tty1: pinball logged in

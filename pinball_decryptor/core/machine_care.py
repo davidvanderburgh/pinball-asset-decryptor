@@ -187,6 +187,42 @@ PB_README = ('Logs from a Pinball Brothers machine, collected by Pinball Asset D
              'It names your network and the machine\'s addresses. It holds no password.\n'
              'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
 
+#: PAD-2157: a Barrels of Fun machine (Arch Linux, systemd): the game program in ~pinball/craze, started by the
+#: console login's profile; its settings, audits and high scores are in Godot's user folder (app_userdata/<program>)
+BOF_GAME = maker_machines.GAME_SH['bof']
+BOF_USER = '/home/pinball/.local/share/godot'
+BOF_LOG_LIST = ('for f in ' + BOF_USER + '/app_userdata/*/logs/*.log /home/pinball/log.txt '
+                '/home/pinball/craze/nohup.out; do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
+BOF_REPORT = r'''
+echo "== when"; date; uptime
+echo "== versions"; echo "game $(''' + BOF_GAME + r''')"; grep PRETTY_NAME /etc/os-release; uname -r; cat /etc/hostname 2>/dev/null
+echo "== disk"; df -k / 2>/dev/null; grep " / " /proc/mounts
+echo "== memory"; sed -n 1,5p /proc/meminfo
+echo "== processes"; ps -eo pid,time,rss,args 2>/dev/null | grep -v " \[" | cut -c1-140
+echo "== network"; ip addr 2>/dev/null; ip route 2>/dev/null | head -5
+echo "== wifi"; iw dev 2>/dev/null | grep -E "Interface|ssid|channel"
+echo "== usb"; lsusb 2>/dev/null
+echo "== pad"; ls -la /usr/local/bin/dropbear /usr/local/sbin/pad-sshd /home/pinball/extracted/decrypt/padssh /var/lib/pad/send 2>/dev/null
+echo "== game"; ls -la /home/pinball/craze 2>/dev/null; ls -la ''' + BOF_USER + r'''/app_userdata/* 2>/dev/null
+echo "== system log now"; journalctl -b --no-pager 2>/dev/null | tail -n 200
+'''
+BOF_STATUS = r'''
+echo "game $(''' + BOF_GAME + r''')"
+echo "system $(. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME")"
+read u _ < /proc/uptime; echo "up ${u%%.*}"
+d=$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}'); [ -n "$d" ] && echo "net $d $(ip -4 addr show "$d" 2>/dev/null | awk '/inet / {print $2; exit}')"
+df -k / 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " " $2}'
+[ -x /usr/local/sbin/pad-sshd ] && grep -q pad_startgame /home/pinball/.bash_profile 2>/dev/null && echo "pad remote yes"
+[ -f /var/lib/pad/send/ledger.json ] && echo "pad send yes"
+'''
+BOF_README = ('Logs from a Barrels of Fun machine, collected by Pinball Asset Decryptor over remote access.\n\n'
+              'report.txt          the machine at that moment: versions, disk space, processes, network\n'
+              'home/pinball/...    the game\'s own logs\n'
+              'journal.txt         the system log since the machine was switched on\n'
+              'app_userdata.tar    the game\'s settings, audits and high scores\n\n'
+              'It names your network and the machine\'s addresses. It holds no password.\n'
+              'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
+
 
 class CareError(Exception):
     """Why it could not be done, in words for the user."""
@@ -201,7 +237,8 @@ def _sh(machine, script, timeout=60):
 
 
 def kind(machine):
-    """PAD-1587: ``'jjp'`` for a Jersey Jack Pinball machine, ``'pb'`` for a Pinball Brothers one (PAD-2157),
+    """PAD-1587: ``'jjp'`` for a Jersey Jack Pinball machine, ``'pb'`` / ``'bof'`` for a Pinball Brothers or
+    Barrels of Fun one (PAD-2157),
     ``'stern'`` otherwise (asked once a connection; core/maker_machines.py)."""
     got = getattr(machine, '_care_kind', None)
     if got is None:
@@ -855,7 +892,7 @@ def read_backup(path):
         with zipfile.ZipFile(path) as z:
             manifest = json.loads(z.read(MANIFEST).decode('utf-8'))
             top = (manifest.get('root') if isinstance(manifest, dict) else None) or 'nv'
-            if top not in ('nv', 'perm', 'nvram'):
+            if top not in {q['root'] for q in PROFILES.values()}:
                 raise KeyError(top)
             raw = z.read(top + '.tar')
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
@@ -919,6 +956,9 @@ JJP_RESTORE = _refill(REFILL, 'cd /jjpe', 'perm', JJP_OLD)
 JJP_ROLL_BACK = _refill(REFILL_BACK, 'cd /jjpe', 'perm', JJP_OLD)
 PB_RESTORE = _refill(REFILL, PB_GAMEDIR + '; cd "$G"', 'nvram', PB_OLD)
 PB_ROLL_BACK = _refill(REFILL_BACK, PB_GAMEDIR + '; cd "$G"', 'nvram', PB_OLD)
+BOF_OLD = '/var/lib/pad/app_userdata.pad-old.tar'
+BOF_RESTORE = _refill(REFILL, 'cd ' + BOF_USER, 'app_userdata', BOF_OLD)
+BOF_ROLL_BACK = _refill(REFILL_BACK, 'cd ' + BOF_USER, 'app_userdata', BOF_OLD)
 
 #: PAD-2157: what machine care runs and reads on each maker's machine (core/maker_machines.py says which it is)
 PROFILES = {
@@ -934,6 +974,11 @@ PROFILES = {
                kernel=('dmesg.txt', 'dmesg'), padmodes=None, trace=None, backup=PB_BACKUP,
                dir="the game folder's nvram", root='nvram', tar='nvram.tar', upload=JJP_UPLOAD,
                restore=PB_RESTORE, roll_back=PB_ROLL_BACK),
+    'bof': dict(key='bof', status=BOF_STATUS, logs=BOF_LOG_LIST, report=BOF_REPORT, readme=BOF_README,
+                kernel=('journal.txt', 'journalctl -b -o short-precise --no-pager'), padmodes=None, trace=None,
+                backup='cd %s && tar cf - app_userdata 2>/dev/null' % BOF_USER,
+                dir="the game's user folder", root='app_userdata', tar='app_userdata.tar', upload=JJP_UPLOAD,
+                restore=BOF_RESTORE, roll_back=BOF_ROLL_BACK),
 }
 
 
@@ -963,7 +1008,11 @@ def restore_settings(machine, path, log=None):
     say("Holding the machine's game while its settings are put back...", 'info')
     machine.pause_game()
     ok = False
+    # PAD-2157: a Barrels of Fun machine's system disk is read-only but while its game saves settings
+    ro = maker_machines.READ_ONLY.get(p['key'])
     try:
+        if ro:
+            machine.remount(ro, True)
         if p['key'] != 'stern':
             _sh(machine, 'mkdir -p /var/lib/pad', 20)
         with machine.sftp.open(p['upload'], 'wb') as f:
@@ -983,6 +1032,11 @@ def restore_settings(machine, path, log=None):
             try:
                 _sh(machine, p['roll_back'], 60)
             except Exception:                               # noqa: BLE001 - the first failure is the one to report
+                pass
+        if ro:
+            try:
+                machine.remount(ro, False)
+            except Exception:                               # noqa: BLE001 - its next start-up mounts it read-only
                 pass
         machine.resume_game()
     return dict(game=game, files=len(manifest['files']))

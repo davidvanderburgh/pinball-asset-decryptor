@@ -1,0 +1,25 @@
+-- the machine after power-up 2a-the-game-installs-the-new-profile
+port 22: no answer ([Errno 111] Connection refused)
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157bof/lower,upperdir=/var/tmp/pad2157bof/fs/up,workdir=/var/tmp/pad2157bof/fs/wk,uuid=on
+drwx------ 26 root root 4096 Dec 15 07:02 /root
+ls: cannot access '/usr/local/bin/dropbear': No such file or directory
+ls: cannot access '/usr/local/sbin/pad-sshd': No such file or directory
+ls: cannot access '/root/.ssh/authorized_keys': No such file or directory
+/home/pinball/extracted/decrypt/padssh:
+total 2780
+-rw------- 1 pinball pinball     210 authorized_keys
+-rwxr-xr-x 1 pinball pinball  335344 dropbear
+-rwxr-xr-x 1 pinball pinball  203312 dropbearkey
+-rwxr-xr-x 1 pinball pinball    1611 pad-boot
+-rwxr-xr-x 1 pinball pinball 2281624 sftp-server
+-rwxr-xr-x 1 pinball pinball   10082 sshd
+your 131072x1 screen size is bogus. expect trouble
+1085779 root     bash -c echo $$ > /var/tmp/pad2157bof/getty.pid; while :; do       echo "$(date +%T) tty1: pinball logged in" >> /var/tmp/pad2157bof/standin/machine.log       chroot --userspec=pinball:pinball --groups=pinball /var/tmp/pad2157bof/machine /usr/bin/env -i HOME=/home/pinball USER=pinball LOGNAME=pinball SHELL=/bin/bash         TERM=linux PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/bin /bin/bash -c 'cd && exec bash --login' </dev/null >/dev/null 2>&1       echo "$(date +%T) tty1: the login ended" >> /var/tmp/pad2157bof/standin/machine.log; sleep 1; done
+1085781 pinball  bash --login
+1085804 pinball  /bin/sh /standin/game.x86_64
+profile line 2: # 2025.06.24 , pad_startgame lines: 2
+21:06:32 tty1: pinball logged in
+21:07:51 STANDIN reboot 
+21:07:56 tty1: pinball logged in
+21:06:32 game started: program  GAMEFILESIZE 
+21:07:56 game started: program inode 525193 size 2944302238 GAMEFILESIZE 

@@ -854,7 +854,7 @@ def _q(path):
 
 #: PAD-2157: which processes are the game's loop and the game itself, by maker (core/maker_machines.py): the
 #: scripts below say ``$PAD_LOOPS`` and ``$PAD_GAMES``
-from .maker_machines import names_script as _names_script, PB_GAMEDIR as _PB_GAMEDIR  # noqa: E402
+from .maker_machines import names_script as _names_script, PB_GAMEDIR as _PB_GAMEDIR, GAME_SH as _GAME_SH  # noqa: E402
 
 #: Processes by the KERNEL's name for them (``/proc/<pid>/stat``): ``game`` is the program /games/game started on
 #: both platforms, with or without modes (a hook that execs it hands the name on), ``game_monitor`` the card's
@@ -880,7 +880,16 @@ R=/tmp/game_restarts
 before=" $(ls $R 2>/dev/null | tr '\n' ' ') "
 old=$(pids_of $PAD_GAMES)
 if [ -z "$old" ]; then echo "PAD_SEND_NOT_RUNNING"; exit 0; fi
+# PAD-2157: on a Barrels of Fun machine a game that ends sends its loop (the login profile) to the error screen and a
+# reboot; held for a moment, the profile waits, then starts the game again
+[ -n "$PAD_HOLD" ] && : > "$PAD_HOLD"
 kill -9 $old
+if [ -n "$PAD_HOLD" ]; then
+  i=0
+  while [ $i -lt 20 ] && [ -n "$(pids_of $PAD_GAMES)" ]; do sleep 0.5; i=$((i+1)); done
+  sleep 2
+  rm -f "$PAD_HOLD"
+fi
 i=0
 new=""
 while [ $i -lt 40 ]; do
@@ -1167,10 +1176,14 @@ pad_resume() {
   [ -n "$c" ] && kill -CONT $c 2>/dev/null
   rm -f $W/menu
   m=$(cat $W/monitor 2>/dev/null)
-  if [ -z "$m" ]; then echo "PAD_SEND_NOT_RUNNING"; return 0; fi
+  h=$(cat $W/held 2>/dev/null)
+  if [ -z "$m" ] && [ -z "$h" ]; then echo "PAD_SEND_NOT_RUNNING"; return 0; fi
   old=" $(cat $W/game 2>/dev/null) "
   before=" $(cat $W/marks 2>/dev/null) "
-  kill -CONT $m
+  [ -n "$m" ] && kill -CONT $m
+  # PAD-2157: the hold file gone, a Barrels of Fun machine's profile starts the game again
+  [ -n "$h" ] && rm -f "$h"
+  rm -f $W/held
   i=0
   new=""
   while [ $i -lt 40 ]; do
@@ -1253,7 +1266,10 @@ echo safe > $W/phase
 ls /tmp/game_restarts 2>/dev/null | tr '
 ' ' ' > $W/marks
 # the loop that starts the game again when it ends: game_monitor on a Stern; PAD-1587: rungame.sh on a JJP
-# (jjp.service: xinit runs it); PAD-2157: S02pinprog and S11vidprog on a Pinball Brothers machine
+# (jjp.service: xinit runs it); PAD-2157: S02pinprog and S11vidprog on a Pinball Brothers machine.  A Barrels of
+# Fun machine's loop is its login profile, which waits while the hold file is there (core/ssh_bof.py)
+rm -f $W/held
+if [ -n "$PAD_HOLD" ]; then : > "$PAD_HOLD" && echo "$PAD_HOLD" > $W/held; fi
 m=$(pids_of $PAD_LOOPS)
 g=$(pids_of $PAD_GAMES)
 echo "$m" > $W/monitor
@@ -1294,7 +1310,9 @@ echo "PAD_SEND_PAUSED $m"
 # PAD-2157: a Pinball Brothers machine says its game folder's program (/game/alien/pinprog: the game is "alien")
 GAME_LINK = ('readlink /games/game 2>/dev/null || { [ -f /jjpe/gen1/setenv.sh ] && '
              '. /jjpe/gen1/setenv.sh >/dev/null 2>&1 && echo "/jjpe/$GAMENAME/game"; } || '
-             '{ [ -f /etc/init.d/S02pinprog ] && ' + _PB_GAMEDIR + ' && echo "$G/pinprog"; }')
+             '{ [ -f /etc/init.d/S02pinprog ] && { ' + _PB_GAMEDIR + '; } && echo "$G/pinprog"; } || '
+             # PAD-2157: a Barrels of Fun machine has no game folder: its updater names the update it takes
+             '{ [ -d /home/pinball/craze ] && G=$(' + _GAME_SH['bof'] + ') && [ -n "$G" ] && echo "/bof/$G/game"; }')
 DESCRIBE_SCRIPT = GAME_LINK + '; cat /etc/hostname 2>/dev/null; df -k /games 2>/dev/null | tail -n 1'
 
 #: the delta's view of a machine file: its size, then the sha1 of each block (busybox dd + sha1sum, both cards)

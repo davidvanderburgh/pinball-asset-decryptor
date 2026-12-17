@@ -1,0 +1,43 @@
+-- the machine after power-up 1-factory-no-game
+port 22: no answer ([Errno 111] Connection refused)
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157bof/lower,upperdir=/var/tmp/pad2157bof/fs/up,workdir=/var/tmp/pad2157bof/fs/wk,uuid=on
+drwx------ 26 root root 4096 Dec 15 07:02 /root
+ls: cannot access '/usr/local/bin/dropbear': No such file or directory
+ls: cannot access '/usr/local/sbin/pad-sshd': No such file or directory
+ls: cannot access '/root/.ssh/authorized_keys': No such file or directory
+ls: cannot access '/home/pinball/extracted/decrypt/padssh': No such file or directory
+your 131072x1 screen size is bogus. expect trouble
+1073776 root     bash -c echo $$ > /var/tmp/pad2157bof/getty.pid; while :; do       echo "$(date +%T) tty1: pinball logged in" >> /var/tmp/pad2157bof/standin/machine.log       chroot --userspec=pinball:pinball --groups=pinball /var/tmp/pad2157bof/machine /usr/bin/env -i HOME=/home/pinball USER=pinball LOGNAME=pinball SHELL=/bin/bash         TERM=linux PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/bin /bin/bash -c 'cd && exec bash --login' </dev/null >/dev/null 2>&1       echo "$(date +%T) tty1: the login ended" >> /var/tmp/pad2157bof/standin/machine.log; sleep 1; done
+1073778 pinball  bash --login
+1073797 pinball  /bin/sh /standin/game.x86_64
+profile line 2: # 2025.06.23 , pad_startgame lines: 0
+21:06:32 tty1: pinball logged in
+21:06:32 game started: program  GAMEFILESIZE 
+== the vendor's updater installs /mnt/c/tmp/PAD-2157/bof/out/on/dune.fun
+updater exit 0
+md5 wanted 0b223caf444a34e1c79e5f89f44e0d00, the program now 0b223caf444a34e1c79e5f89f44e0d00
+/home/pinball/craze:
+total 2875300
+-rwxr-xr-x 1 pinball pinball 2944302238 game.x86_64
+
+/home/pinball/extracted/decrypt:
+total 2876020
+-rwxr-xr-x 1 pinball pinball 2944302238 GDHarvest_20261110.x86_64
+-rwxr-xr-x 1 pinball pinball     623826 bossac
+-rw-r--r-- 1 pinball pinball         60 md5
+drwxr-xr-x 2 pinball pinball       4096 padssh
+-rw-r--r-- 1 pinball pinball       1078 updated_bash_profile
+-rw-r--r-- 1 pinball pinball       4524 updated_updatecode
+-rw-r--r-- 1 pinball pinball      89340 worm_wrangler_main.bin
+# Update check string - Godot Code looks for the date on the next line
+# 2025.06.23 
+# ~/.bash_profile
+#
+
+clear
+
+[[ -f ~/.bashrc ]] && . ~/.bashrc
+
+26: ./startgame
+21:06:32 tty1: pinball logged in
+21:07:51 STANDIN reboot 

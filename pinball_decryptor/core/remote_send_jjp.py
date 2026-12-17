@@ -56,8 +56,12 @@ def write_set(iso, manifest):
     d = set_dir(iso)
     for f in manifest['files']:
         if f.get('file'):
+            h = hashlib.sha1()
             with open(os.path.join(d, f['file']), 'rb') as fh:
-                got = hashlib.sha1(fh.read()).hexdigest()
+                # PAD-2157: in pieces: a Barrels of Fun game program is a few GB
+                for block in iter(lambda: fh.read(8 << 20), b''):
+                    h.update(block)
+            got = h.hexdigest()
             if got != f['sha1']:
                 raise SendError('The Send record of %s does not match what was built (%s).' % (iso, f['path']))
     manifest = dict(manifest, kind=KIND, version=1, iso=_iso_stamp(iso))
@@ -152,6 +156,8 @@ def write_ledger(machine, data):
 #: the hold checked before anything changes: the game's loop stopped, and no game running (``LOOP T`` / ``GAME <pid>``)
 HELD_SCRIPT = PIDS_FN + r'''
 for p in $(pids_of $PAD_LOOPS); do read -r st < /proc/$p/stat 2>/dev/null && echo "LOOP ${st##*) }"; done
+# PAD-2157: a Barrels of Fun machine's loop (its login profile) is held by the hold file
+[ -n "$PAD_HOLD" ] && [ -e "$PAD_HOLD" ] && echo "LOOP T"
 for p in $(pids_of $PAD_GAMES); do
   read -r st < /proc/$p/stat 2>/dev/null || continue
   case "${st##*) }" in Z*) ;; *) echo "GAME $p" ;; esac
@@ -302,7 +308,12 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
     total = sum(f.get('size', 0) for f in puts) or 1
     done = 0
     changed = False
+    # PAD-2157: a Barrels of Fun machine's system disk is read-only but while its game saves settings
+    from .maker_machines import READ_ONLY
+    ro = READ_ONLY.get(maker)
     try:
+        if ro:
+            machine.remount(ro, True)
         new_ledger = dict(ledger, game=game, paths=dict(known))
         # every original is kept, and the ledger says so, before anything of the machine changes
         for f in puts:
@@ -323,10 +334,15 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
             path = f['path']
             tmp = posixpath.join(posixpath.dirname(path), '.' + posixpath.basename(path) + TMP_TAG)
             machine.sh('mkdir -p %s' % _q(posixpath.dirname(path)))
+            uid, gid = f['uid'], f['gid']
+            if f.get('owner') == 'folder':
+                # PAD-2157: owned as the folder it goes in is (a Barrels of Fun game is its pinball user's)
+                _rc, out = machine.sh("stat -c '%%u %%g' %s" % _q(posixpath.dirname(path)))
+                uid, gid = (int(v) for v in out.split()[:2])
             size = f['size']
             base = done
             with open(os.path.join(set_dir(iso), f['file']), 'rb') as fh:
-                machine.upload(tmp, fh, size, f['mode'], f['uid'], f['gid'],
+                machine.upload(tmp, fh, size, f['mode'], uid, gid,
                                callback=lambda n, _t, b=base: progress(b + n, total, 'Uploading %s'
                                                                        % posixpath.basename(path)))
             done += size
@@ -351,6 +367,9 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
         new_ledger.pop('sending', None)
         new_ledger['sent'] = time.strftime('%Y-%m-%d %H:%M:%S')
         write_ledger(machine, new_ledger)
+        if ro:
+            machine.remount(ro, False)
+            ro = None
         progress(total, total, 'Finishing: restarting the game')
         said = machine.resume_game(screen_text('UPDATE DONE', 'RESTARTING GAME'))
     except BaseException:
@@ -360,6 +379,12 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
             except Exception:                           # noqa: BLE001 - the first failure is the one to report
                 pass
         raise
+    finally:
+        if ro:
+            try:
+                machine.remount(ro, False)
+            except Exception:                           # noqa: BLE001 - its next start-up mounts it read-only
+                pass
     parts = ['%d changed file%s (%s)' % (len(puts), '' if len(puts) == 1 else 's',
                                          _human(sum(f.get('size', 0) for f in puts)))]
     if backs:

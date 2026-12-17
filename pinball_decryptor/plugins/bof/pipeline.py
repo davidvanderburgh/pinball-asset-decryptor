@@ -1866,6 +1866,13 @@ class ModifyPipeline(_BasePipeline):
                 "we need.")
         passphrase = game_info["passphrase"]
         game_key = self.game_key
+        # PAD-2157: the project's Remote access choice rides the update (plugins/bof/remote_access.py)
+        from . import remote_access as bof_remote
+        try:
+            self._remote = bof_remote.usable(
+                game_key, bof_remote.config_for(self.assets_dir), self._log)
+        except bof_remote.RemoteAccessError as e:
+            raise PipelineError("Setup", str(e))
         gpg_bin = self._resolve_gpg()
         if not gpg_bin:
             raise PipelineError("Decrypt", missing_gpg_text())
@@ -2184,6 +2191,13 @@ class ModifyPipeline(_BasePipeline):
             self._log("No modified PCK files — using original binary.", "info")
         self._check_cancel()
 
+        if self._remote is not None:
+            try:
+                bof_remote.add(self.executor, tmp_dir_wsl, self._remote, self._log)
+            except (bof_remote.RemoteAccessError, CommandError) as e:
+                raise PipelineError("Patch", f"Remote access could not be added:\n{e}")
+            self._check_cancel()
+
         # Advance the update-version date so the game accepts this build as
         # newer code (otherwise it logs "no new code" and skips the .fun).
         self._log("Bumping update version date...", "info")
@@ -2246,6 +2260,13 @@ class ModifyPipeline(_BasePipeline):
         except CommandError as e:
             raise PipelineError("Encrypt", f"GPG encryption failed:\n{e.output}")
         self._log("GPG encryption complete.", "success")
+        try:
+            bof_remote.write_send_record(
+                self.executor, self.output_fun_path, game_key, tmp_dir_wsl,
+                binary_wsl, self._remote, self.original_fun, self._log)
+        except (OSError, CommandError, ValueError) as e:
+            self._log(f"The Send record could not be written ({e}): install "
+                      f"this update from a USB stick.", "warning")
         self._check_cancel()
 
         # Phase 4 — Cleanup

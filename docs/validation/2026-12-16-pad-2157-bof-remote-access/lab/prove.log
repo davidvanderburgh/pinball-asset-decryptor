@@ -1,0 +1,200 @@
+-- the machine after power-up 1-factory-no-game
+port 22: no answer ([Errno 111] Connection refused)
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157bof/lower,upperdir=/var/tmp/pad2157bof/fs/up,workdir=/var/tmp/pad2157bof/fs/wk,uuid=on
+drwx------ 26 root root 4096 Dec 15 07:02 /root
+ls: cannot access '/usr/local/bin/dropbear': No such file or directory
+ls: cannot access '/usr/local/sbin/pad-sshd': No such file or directory
+ls: cannot access '/root/.ssh/authorized_keys': No such file or directory
+ls: cannot access '/home/pinball/extracted/decrypt/padssh': No such file or directory
+your 131072x1 screen size is bogus. expect trouble
+1012158 root     bash -c echo $$ > /var/tmp/pad2157bof/getty.pid; while :; do       echo "$(date +%T) tty1: pinball logged in" >> /var/tmp/pad2157bof/standin/machine.log       chroot --userspec=pinball:pinball --groups=pinball /var/tmp/pad2157bof/machine /usr/bin/env -i HOME=/home/pinball USER=pinball LOGNAME=pinball SHELL=/bin/bash         TERM=linux PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/bin /bin/bash -c 'cd && exec bash --login' </dev/null >/dev/null 2>&1       echo "$(date +%T) tty1: the login ended" >> /var/tmp/pad2157bof/standin/machine.log; sleep 1; done
+1012160 pinball  bash --login
+1012189 pinball  /bin/sh /standin/GDCraze.x86_64
+pad_startgame lines in the profile: 0
+20:33:29 tty1: pinball logged in
+20:33:29 STANDIN nocode 
+20:33:29 game started: program  GAMEFILESIZE 
+== the vendor's updater installs /mnt/c/tmp/PAD-2157/bof/out/on/lab.fun
+updater exit 0, state 6
+/home/pinball/craze:
+total 4171152
+-rw-r--r-- 1 pinball pinball         11 GAMEFILESIZE
+-rwxr-xr-x 1 pinball pinball 4271247624 GDCraze.x86_64
+
+/home/pinball/extracted/decrypt:
+total 4171152
+-rwxr-xr-x 1 pinball pinball 4271247624 GDCraze.x86_64
+drwxr-xr-x 2 pinball pinball       4096 padssh
+#
+# ~/.bash_profile
+#
+
+# PRODUCTION PROFILE
+
+# PAD remote access (PAD-2157), added by Pinball Asset Decryptor: the remote access server is started
+# (as root) at each start-up, and while a Send from PAD changes the game, the game waits here.
+[ -f /home/pinball/extracted/decrypt/padssh/pad-boot ] && sudo -n /bin/sh /home/pinball/extracted/decrypt/padssh/pad-boot >/dev/null 2>&1
+10:pad_startgame() {
+13:    ./startgame
+115: pad_startgame
+-- the machine after power-up 2-on
+port 22 answers: SSH-2.0-dropbear_2025.88
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157bof/lower,upperdir=/var/tmp/pad2157bof/fs/up,workdir=/var/tmp/pad2157bof/fs/wk,uuid=on
+drwx------ 1 root root 4096 Dec 15 07:02 /root
+-rw------- 1 root    root       210 /root/.ssh/authorized_keys
+-rwxr-xr-x 1 root    root    335344 /usr/local/bin/dropbear
+-rwxr-xr-x 1 root    root     10082 /usr/local/sbin/pad-sshd
+
+/home/pinball/extracted/decrypt/padssh:
+total 2780
+-rw------- 1 pinball pinball     210 authorized_keys
+-rwxr-xr-x 1 pinball pinball  335344 dropbear
+-rwxr-xr-x 1 pinball pinball  203312 dropbearkey
+-rwxr-xr-x 1 pinball pinball    1611 pad-boot
+-rwxr-xr-x 1 pinball pinball 2281624 sftp-server
+-rwxr-xr-x 1 pinball pinball   10082 sshd
+your 131072x1 screen size is bogus. expect trouble
+1015045 root     bash -c echo $$ > /var/tmp/pad2157bof/getty.pid; while :; do       echo "$(date +%T) tty1: pinball logged in" >> /var/tmp/pad2157bof/standin/machine.log       chroot --userspec=pinball:pinball --groups=pinball /var/tmp/pad2157bof/machine /usr/bin/env -i HOME=/home/pinball USER=pinball LOGNAME=pinball SHELL=/bin/bash         TERM=linux PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/bin /bin/bash -c 'cd && exec bash --login' </dev/null >/dev/null 2>&1       echo "$(date +%T) tty1: the login ended" >> /var/tmp/pad2157bof/standin/machine.log; sleep 1; done
+1015047 pinball  bash --login
+1015114 root     /usr/local/bin/dropbear -P /var/run/pad-sshd.pid -W 4194304 -r /var/lib/pad/dropbear/dropbear_rsa_host_key -r /var/lib/pad/dropbear/dropbear_ecdsa_host_key -r /var/lib/pad/dropbear/dropbear_ed25519_host_key
+1015150 pinball  /bin/sh /standin/GDCraze.x86_64
+pad_startgame lines in the profile: 2
+20:33:29 STANDIN nocode 
+20:34:55 tty1: pinball logged in
+20:34:55 STANDIN systemctl mask --runtime sshd.service sshd.socket
+20:34:55 STANDIN systemctl stop sshd.socket sshd.service
+20:33:29 game started: program  GAMEFILESIZE 
+20:34:56 game started: program inode 2097228 size 4271247624 GAMEFILESIZE 4271247624
+VERDICT found on the network       PASS  {'address': '192.168.78.50', 'banner': 'SSH-2.0-dropbear_2025.88', 'lets_in': True, 'game': 'lab', 'note': '', 'announces': True} in 65.1 s
+status: [('Game on the card', 'lab'), ('System', 'Ubuntu 24.04.4 LTS'), ('Switched on for', '10 h 49 min'), ('Room on the disk, system', '26.4 GB free of 39.1 GB'), ('From PAD on this card', ['Remote access'])]
+VERDICT status                     PASS  [('Game on the card', 'lab'), ('System', 'Ubuntu 24.04.4 LTS'), ('Switched on for', '10 h 49 min'), ('Room on the disk, system', '26.4 GB free of 39.1 GB'), ('From PAD on this card', ['Remote access'])]
+record: 14 entries: ['/home/pinball/.bash_profile', '/home/pinball/craze/GAMEFILESIZE', '/home/pinball/craze/GDCraze.x86_64', '/home/pinball/extracted/decrypt/padssh/authorized_keys', '/home/pinball/extracted/decrypt/padssh/dropbear', '/home/pinball/extracted/decrypt/padssh/dropbearkey', '/home/pinball/extracted/decrypt/padssh/pad-boot', '/home/pinball/extracted/decrypt/padssh/sftp-server', '/home/pinball/extracted/decrypt/padssh/sshd', '/root/.ssh/authorized_keys', '/usr/local/bin/dropbear', '/usr/local/bin/dropbearkey', '/usr/local/libexec/pad-sftp-server', '/usr/local/sbin/pad-sshd']
+setup: the machine program now 3c051b4a1d00db7ac8fe7fcb3531949c2d020cff the update has 58e98b75805c3a3dbefd86369d18f6e7662ed752 root ro
+  send log: Sending lab.fun to the machine at 192.168.78.50...
+  send log: Sending over two connections at once.
+  send log: Holding the machine's game for the Send (a game being played ends).
+  send log: Sent 1 changed file (4.0 GB) to the machine; the game restarted on them.
+send result (88 s): {'ok': True, 's': 'Sent 1 changed file (4.0 GB) to the machine; the game restarted on them.'}
+VERDICT send as a delta            PASS  Sent 1 changed file (4.0 GB) to the machine; the game restarted on them.
+VERDICT game restarted on it       PASS  20:37:38 game started: program inode 2097249 size 4271247624 GAMEFILESIZE 4271247624
+VERDICT no reboot, no hold left    PASS  reboots 0 -> 0
+VERDICT root read-only again       PASS  ro
+VERDICT original kept              PASS  {"build": "lab.fun", "game": "lab", "paths": {"/home/pinball/craze/GDCraze.x86_64": "saved"}, "sent": "2026-12-16 20:37:35"}
+VERDICT owner kept                 PASS  pinball 755
+VERDICT second send no-op          PASS  The machine already has this build: nothing to send.
+VERDICT logs pulled                PASS  4 files, 1613859 bytes: ['README.txt', 'report.txt', 'home/pinball/.local/share/godot/app_userdata/GDCraze/logs/godot.log', 'journal.txt', 'pad-machine-settings.json', 'app_userdata.tar']
+report head: == when
+Wed Dec 16 20:37:52 EST 2026
+ 20:37:52 up 10:50,  0 user,  load average: 6.33, 5.61, 4.54
+== versions
+game lab
+PRETTY_NAME="Ubuntu 24.04.4 LTS"
+6.6.87.2-microsoft-standard-WSL2
+lab-standin
+== disk
+Filesystem     1K-blocks     Used Available Use% Mounted on
+overlay         40973536 15383776  
+VERDICT replay reads them          PASS  These logs have no games in them. Barrels of Fun games don't record the games played where PAD can read them, so there is no game to replay.
+VERDICT settings backed up         PASS  {'game': 'lab', 'files': 3, 'bytes': 51} ['app_userdata/GDCraze/audits.dat', 'app_userdata/GDCraze/logs/godot.log', 'app_userdata/GDCraze/settings.cfg']
+  restore log: Holding the machine's game while its settings are put back...
+VERDICT settings restored          PASS  {'game': 'lab', 'files': 3}; old kept: app_userdata/ app_userdata/GDCraze/ app_userdata/GDCraze/audits.dat app_userdata/GDCraze/logs/ app_userdata/GDCraze/logs/godot.log app_userdata/GDCraze/new-afte
+VERDICT game back, root ro, no reboot PASS  20:37:58 game started: program inode 2097249 size 4271247624 GAMEFILESIZE 4271247624; root ro
+VERDICT restart the game           PASS  PAD_SEND_RESTARTED 1019867; 20:38:05 game started: program inode 2097249 size 4271247624 GAMEFILESIZE 4271247624
+announce: already
+machine log tail: 20:33:29 tty1: pinball logged in
+20:33:29 STANDIN nocode 
+20:34:55 tty1: pinball logged in
+20:34:55 STANDIN systemctl mask --runtime sshd.service sshd.socket
+20:34:55 STANDIN systemctl stop sshd.socket sshd.service
+ALL PASS 15/15
+-- the machine after power-up 3-on-again
+port 22 answers: SSH-2.0-dropbear_2025.88
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157bof/lower,upperdir=/var/tmp/pad2157bof/fs/up,workdir=/var/tmp/pad2157bof/fs/wk,uuid=on
+drwx------ 1 root root 4096 Dec 15 07:02 /root
+-rw------- 1 root    root       210 /root/.ssh/authorized_keys
+-rwxr-xr-x 1 root    root    335344 /usr/local/bin/dropbear
+-rwxr-xr-x 1 root    root     10082 /usr/local/sbin/pad-sshd
+
+/home/pinball/extracted/decrypt/padssh:
+total 2780
+-rw------- 1 pinball pinball     210 authorized_keys
+-rwxr-xr-x 1 pinball pinball  335344 dropbear
+-rwxr-xr-x 1 pinball pinball  203312 dropbearkey
+-rwxr-xr-x 1 pinball pinball    1611 pad-boot
+-rwxr-xr-x 1 pinball pinball 2281624 sftp-server
+-rwxr-xr-x 1 pinball pinball   10082 sshd
+your 131072x1 screen size is bogus. expect trouble
+1020090 root     bash -c echo $$ > /var/tmp/pad2157bof/getty.pid; while :; do       echo "$(date +%T) tty1: pinball logged in" >> /var/tmp/pad2157bof/standin/machine.log       chroot --userspec=pinball:pinball --groups=pinball /var/tmp/pad2157bof/machine /usr/bin/env -i HOME=/home/pinball USER=pinball LOGNAME=pinball SHELL=/bin/bash         TERM=linux PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/bin /bin/bash -c 'cd && exec bash --login' </dev/null >/dev/null 2>&1       echo "$(date +%T) tty1: the login ended" >> /var/tmp/pad2157bof/standin/machine.log; sleep 1; done
+1020092 pinball  bash --login
+1020131 root     /usr/local/bin/dropbear -P /var/run/pad-sshd.pid -W 4194304 -r /var/lib/pad/dropbear/dropbear_rsa_host_key -r /var/lib/pad/dropbear/dropbear_ecdsa_host_key -r /var/lib/pad/dropbear/dropbear_ed25519_host_key
+1020167 pinball  /bin/sh /standin/GDCraze.x86_64
+pad_startgame lines in the profile: 2
+20:34:55 STANDIN systemctl stop sshd.socket sshd.service
+20:38:09 tty1: pinball logged in
+20:38:09 STANDIN systemctl mask --runtime sshd.service sshd.socket
+20:38:09 STANDIN systemctl stop sshd.socket sshd.service
+20:38:05 game started: program inode 2097249 size 4271247624 GAMEFILESIZE 4271247624
+20:38:10 game started: program inode 2097249 size 4271247624 GAMEFILESIZE 4271247624
+== the vendor's updater installs /mnt/c/tmp/PAD-2157/bof/out/off/lab.fun
+updater exit 0, state 6
+/home/pinball/craze:
+total 4171152
+-rw-r--r-- 1 pinball pinball         11 GAMEFILESIZE
+-rwxr-xr-x 1 pinball pinball 4271247624 GDCraze.x86_64
+
+/home/pinball/extracted/decrypt:
+total 4171152
+-rwxr-xr-x 1 pinball pinball 4271247624 GDCraze.x86_64
+drwxr-xr-x 2 pinball pinball       4096 padssh
+#
+# ~/.bash_profile
+#
+
+# PRODUCTION PROFILE
+
+# PAD remote access (PAD-2157), added by Pinball Asset Decryptor: the remote access server is started
+# (as root) at each start-up, and while a Send from PAD changes the game, the game waits here.
+[ -f /home/pinball/extracted/decrypt/padssh/pad-boot ] && sudo -n /bin/sh /home/pinball/extracted/decrypt/padssh/pad-boot >/dev/null 2>&1
+10:pad_startgame() {
+13:    ./startgame
+115: pad_startgame
+-- the machine after power-up 4-off
+port 22: no answer ([Errno 111] Connection refused)
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157bof/lower,upperdir=/var/tmp/pad2157bof/fs/up,workdir=/var/tmp/pad2157bof/fs/wk,uuid=on
+drwx------ 1 root root 4096 Dec 15 07:02 /root
+ls: cannot access '/usr/local/bin/dropbear': No such file or directory
+ls: cannot access '/usr/local/sbin/pad-sshd': No such file or directory
+ls: cannot access '/root/.ssh/authorized_keys': No such file or directory
+ls: cannot access '/home/pinball/extracted/decrypt/padssh': No such file or directory
+your 131072x1 screen size is bogus. expect trouble
+1020753 root     bash -c echo $$ > /var/tmp/pad2157bof/getty.pid; while :; do       echo "$(date +%T) tty1: pinball logged in" >> /var/tmp/pad2157bof/standin/machine.log       chroot --userspec=pinball:pinball --groups=pinball /var/tmp/pad2157bof/machine /usr/bin/env -i HOME=/home/pinball USER=pinball LOGNAME=pinball SHELL=/bin/bash         TERM=linux PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/bin /bin/bash -c 'cd && exec bash --login' </dev/null >/dev/null 2>&1       echo "$(date +%T) tty1: the login ended" >> /var/tmp/pad2157bof/standin/machine.log; sleep 1; done
+1020755 pinball  bash --login
+1020795 pinball  /bin/sh /standin/GDCraze.x86_64
+pad_startgame lines in the profile: 2
+20:40:07 tty1: pinball logged in
+20:40:07 STANDIN systemctl unmask --runtime sshd.service sshd.socket
+20:40:07 STANDIN systemctl is-enabled --quiet sshd.service
+20:40:07 STANDIN systemctl is-enabled --quiet sshd.socket
+20:38:10 game started: program inode 2097249 size 4271247624 GAMEFILESIZE 4271247624
+20:40:08 game started: program inode 2097249 size 4271247624 GAMEFILESIZE 4271247624
+-- the machine after power-up 5-off-again
+port 22: no answer ([Errno 111] Connection refused)
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157bof/lower,upperdir=/var/tmp/pad2157bof/fs/up,workdir=/var/tmp/pad2157bof/fs/wk,uuid=on
+drwx------ 1 root root 4096 Dec 15 07:02 /root
+ls: cannot access '/usr/local/bin/dropbear': No such file or directory
+ls: cannot access '/usr/local/sbin/pad-sshd': No such file or directory
+ls: cannot access '/root/.ssh/authorized_keys': No such file or directory
+ls: cannot access '/home/pinball/extracted/decrypt/padssh': No such file or directory
+your 131072x1 screen size is bogus. expect trouble
+1020924 root     bash -c echo $$ > /var/tmp/pad2157bof/getty.pid; while :; do       echo "$(date +%T) tty1: pinball logged in" >> /var/tmp/pad2157bof/standin/machine.log       chroot --userspec=pinball:pinball --groups=pinball /var/tmp/pad2157bof/machine /usr/bin/env -i HOME=/home/pinball USER=pinball LOGNAME=pinball SHELL=/bin/bash         TERM=linux PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/bin /bin/bash -c 'cd && exec bash --login' </dev/null >/dev/null 2>&1       echo "$(date +%T) tty1: the login ended" >> /var/tmp/pad2157bof/standin/machine.log; sleep 1; done
+1020926 pinball  bash --login
+1020950 pinball  /bin/sh /standin/GDCraze.x86_64
+pad_startgame lines in the profile: 2
+20:40:07 STANDIN systemctl unmask --runtime sshd.service sshd.socket
+20:40:07 STANDIN systemctl is-enabled --quiet sshd.service
+20:40:07 STANDIN systemctl is-enabled --quiet sshd.socket
+20:40:15 tty1: pinball logged in
+20:40:08 game started: program inode 2097249 size 4271247624 GAMEFILESIZE 4271247624
+20:40:15 game started: program inode 2097249 size 4271247624 GAMEFILESIZE 4271247624
+== stopping
+== stand-in gone

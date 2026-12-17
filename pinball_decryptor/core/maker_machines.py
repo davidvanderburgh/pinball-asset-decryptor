@@ -15,6 +15,10 @@ Where each maker stands (the reasons for the ones that cannot take remote access
   docs/validation/2026-12-16-pad-2157-pb-remote-access.md).  Such a machine can't announce itself by name
   (network_apply.announce_to_machine says ``'none'``): its Buildroot system has neither avahi nor python3 for the
   start script's answerer.  The app's network scan still finds it, by logging in with this computer's key.
+- ``bof``: Barrels of Fun's Labyrinth, Dune and Winchester, through the machine's own game update (core/ssh_bof.py,
+  docs/validation/2026-12-16-pad-2157-bof-remote-access.md).  Its game's loop is the console login's profile, not
+  a process a Send can freeze, so a Send holds the game with a file the profile waits on (:data:`HOLD`), and
+  makes the read-only system disk writable while it changes files (:data:`READ_ONLY`).
 """
 
 #: The shell test that is true on a machine of the maker (run over the connection, any shell: busybox ash too)
@@ -23,6 +27,8 @@ DETECT = {
     'jjp': '[ -d /jjpe/gen1 ] && [ -f /jjpe/gen1/setenv.sh ]',
     # Pinball Brothers (Alien, Queen, ABBA): Buildroot, the game started by /etc/init.d/S02pinprog from /game/<title>
     'pb': '[ -f /etc/init.d/S02pinprog ] && [ -d /game ]',
+    # Barrels of Fun: the game program in ~pinball/craze, started by pinball's login profile
+    'bof': '[ -d /home/pinball/craze ] && [ -f /home/pinball/.bash_profile ]',
 }
 
 #: Pinball Brothers: sets ``G`` to the game's folder (``/game/alien``), S02pinprog's own default, then
@@ -35,18 +41,27 @@ GAME_SH = {
     'jjp': '. /jjpe/gen1/setenv.sh >/dev/null 2>&1; echo "$GAMENAME"',
     # S02pinprog's own default, then /etc/pinball.conf (which the game update may carry), as S02pinprog reads them
     'pb': PB_GAMEDIR + '; basename "$G"',
+    # the update file the machine's updater looks for (lab.fun, dune.fun): ``lab``, ``dune``
+    'bof': ("sed -n 's#.*/\\([A-Za-z0-9_-]*\\)\\.fun.*#\\1#p' /home/pinball/updatecode.sh "
+            "/home/pinball/updatecode.py 2>/dev/null | head -n 1"),
 }
 
 #: in words, for messages
-NAMES = {'stern': 'Stern', 'jjp': 'Jersey Jack Pinball', 'pb': 'Pinball Brothers'}
+NAMES = {'stern': 'Stern', 'jjp': 'Jersey Jack Pinball', 'pb': 'Pinball Brothers', 'bof': 'Barrels of Fun'}
 
 #: How the machine's game runs, by the KERNEL's names of the processes (``/proc/<pid>/stat``): the loop that starts
 #: the game again when it ends (frozen while a Send holds the game), and the game's own programs (ended, then
 #: started again by the loop).  On a Stern the loop is ``game_monitor``; on a JJP ``rungame.sh``; on a Pinball
 #: Brothers machine two loops (``S02pinprog fork_program`` runs pinprog, ``S11vidprog fork_program`` vidprog: the
 #: init scripts run themselves as the loop).
-LOOPS = {'stern': 'game_monitor', 'jjp': 'rungame.sh', 'pb': 'S02pinprog S11vidprog'}
-GAMES = {'stern': 'game', 'jjp': 'game', 'pb': 'pinprog vidprog'}
+#: A Barrels of Fun machine has no such loop process (the console login's profile is the loop): :data:`HOLD`.
+LOOPS = {'stern': 'game_monitor', 'jjp': 'rungame.sh', 'pb': 'S02pinprog S11vidprog', 'bof': ''}
+GAMES = {'stern': 'game', 'jjp': 'game', 'pb': 'pinprog vidprog', 'bof': 'GDCraze.x86_64 game.x86_64'}
+#: The file whose being there holds the game (its loop waits instead of starting it), for a maker whose loop a Send
+#: can't freeze (core/ssh_bof.py puts the wait in the profile)
+HOLD = {'bof': '/run/pad-hold'}
+#: The makers whose system disk is mounted read-only: a Send makes it writable while it changes files
+READ_ONLY = {'bof': '/'}
 
 
 def kind_script():
@@ -56,13 +71,14 @@ def kind_script():
 
 
 def names_script():
-    """Shell that sets ``PAD_LOOPS`` and ``PAD_GAMES`` (the loop and game process names) for the machine it runs
-    on, for the hold, restart and resume scripts (core/remote_send.py)."""
+    """Shell that sets ``PAD_LOOPS`` and ``PAD_GAMES`` (the loop and game process names) and ``PAD_HOLD`` (the
+    hold file, or empty) for the machine it runs on, for the hold, restart and resume scripts (core/remote_send.py)."""
     lines = []
     for key, test in DETECT.items():
-        lines.append('if %s; then PAD_LOOPS="%s"; PAD_GAMES="%s"; el' % (test, LOOPS[key], GAMES[key]))
+        lines.append('if %s; then PAD_LOOPS="%s"; PAD_GAMES="%s"; PAD_HOLD="%s"; el'
+                     % (test, LOOPS[key], GAMES[key], HOLD.get(key, '')))
     # a Stern, and a JJP: both names, as before PAD-2157 (game_monitor is never on a JJP, rungame.sh never on a Stern)
-    return (''.join(lines) + 'se PAD_LOOPS="game_monitor rungame.sh"; PAD_GAMES="game"; fi\n')
+    return (''.join(lines) + 'se PAD_LOOPS="game_monitor rungame.sh"; PAD_GAMES="game"; PAD_HOLD=""; fi\n')
 
 
 #: PAD-2157: the makers and titles remote access cannot go on, and why, so the gap is not taken for an oversight.
@@ -74,4 +90,14 @@ CANNOT = {
     'pb-predator': ("Remote access can't go on Predator. Its updates only change the game folder, so they can't "
                     "add the server and start-up script remote access needs. Predator runs on Pinball Brothers' "
                     "newer system, and PAD has no copy of it to look further."),
+    # Bon Jovi's update is a systemd disk image signed by Barrels of Fun (plugins/bof/ddi_container.py), checked
+    # on the machine against their key: PAD can read it but can't build one the machine would take, so nothing of
+    # PAD's can go on with it.
+    # Winchester's updates carry only the game program, its board firmware and an md5: no login profile, and the
+    # machine's updater (updatecode.py) only copies the program into ~/craze.  So nothing an update brings runs
+    # outside the game, and remote access needs a start-up step that runs as root.
+    'bof-winchester': ("Remote access can't go on Winchester Mystery House. Its updates only bring the game "
+                       "program, so they can't add the start-up step remote access needs."),
+    'bof-bonjovi': ("Remote access can't go on Bon Jovi. Its updates are signed by Barrels of Fun, and the "
+                    "machine only installs one carrying their signature, so PAD can't build an update for it."),
 }

@@ -18,7 +18,8 @@ from ..plugins.stern.ext4 import Ext4Reader, Ext4Error
 # Add entries ONLY with committed functional emulator evidence for this adapter.
 QUALIFIED_PLATFORMS = {'stern-spike2', 'stern-spike3',  # docs/validation/2026-11-17-extras-ssh*.md
                        'jjp',  # PAD-1587: docs/validation/2026-11-25-pad-1587-jjp-remote-access.md
-                       'pb'}  # PAD-2157: docs/validation/2026-12-16-pad-2157-pb-remote-access.md
+                       'pb',  # PAD-2157: docs/validation/2026-12-16-pad-2157-pb-remote-access.md
+                       'bof'}  # PAD-2157: docs/validation/2026-12-16-pad-2157-bof-remote-access.md
 RESOURCES = Path(__file__).resolve().parents[1] / 'resources' / 'ssh'
 HASHES = {
     'dropbear': '01ccdc69e1047f3c301fad7f0de7d522dde16a5c8cc6684d6846d54714dfe236',
@@ -39,8 +40,9 @@ ERAS = ('spike2', 'spike3')
 
 
 #: PAD-1587: the other makers remote access is qualified on (an install ISO the JJP Write builds); PAD-2157:
-#: Pinball Brothers (Alien, Queen, ABBA: the game update the PB Write builds carries it, core/ssh_pb.py)
-MAKERS = ('jjp', 'pb')
+#: Pinball Brothers (Alien, Queen, ABBA: the game update the PB Write builds carries it, core/ssh_pb.py) and
+#: Barrels of Fun (Labyrinth, Dune: likewise, core/ssh_bof.py)
+MAKERS = ('jjp', 'pb', 'bof')
 
 
 def offered(mfr):
@@ -75,6 +77,10 @@ def layout(platform='stern-spike2'):
         from . import ssh_pb
         return dict(files=dict(ssh_pb.FILES), dirs=(), hook=ssh_pb.HOOK, target=ssh_pb.HOOK, linked=False,
                     ssh_dir=ssh_pb.SSH_DIR, arch=ssh_pb.ARCH, hashes=ssh_pb.HASHES)
+    if platform == 'bof':
+        from . import ssh_bof
+        return dict(files=dict(ssh_bof.FILES), dirs=(), hook=ssh_bof.BOOT, target=ssh_bof.BOOT, linked=False,
+                    ssh_dir=ssh_bof.SSH_DIR, arch=ssh_bof.ARCH, hashes=ssh_bof.HASHES)
     raise ExtrasError('SSH has not been qualified for this card platform.')
 
 def ensure_not_incomplete(path, links_ok=True):
@@ -221,7 +227,10 @@ def _managed(reader):
 
 def _inspect(path, allow_pending=False, key_source=None):
     _regular(path, allow_pending=allow_pending)
-    from . import ssh_jjp, ssh_pb
+    from . import ssh_bof, ssh_jjp, ssh_pb
+    if ssh_bof.is_update(path):
+        # PAD-2157: a Barrels of Fun game update (a PAD build's Send record says what it carries)
+        return ssh_bof.read_update(path)
     if ssh_pb.is_update(path):
         # PAD-2157: a Pinball Brothers game update (a PAD build's Send record says what it carries)
         return ssh_pb.read_update(path)

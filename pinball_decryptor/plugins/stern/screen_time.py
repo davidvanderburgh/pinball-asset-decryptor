@@ -610,6 +610,7 @@ def project_screens(project):
     if key not in _PROJECT_CACHE:
         from . import engine as E, spike3
         try:
+            # parity: dispatch, each era has its own program reader
             if spike3.is_spike3_card(card):
                 # PAD-1323: a Spike 3 card's 64-bit program, off its encrypted games partition
                 from .title_reader import spike3_game_program

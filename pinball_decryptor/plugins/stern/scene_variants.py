@@ -1046,6 +1046,7 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
     PAD-2144: *arch* ``"a64"`` for a Spike 3 card (no import slots read)."""
     log = log or (lambda *a, **k: None)
     slots = None
+    # parity: Spike 3 cards have no import slots to read
     if arch != "a64":
         try:
             slots = import_slots(game_elf)
@@ -1079,6 +1080,7 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
     # Simon (2026-12-16): each theme's music mode and video look (a theme may have nothing else)
     music = {n: m for n, m in (sets.get("music") or {}).items() if n <= len(sets["names"])}
     looks, marks = {}, []
+    # parity: gap, not ported yet: a theme's video look and music on Spike 3
     if arch == "a64" and (music or sets.get("video")):     # PAD-2144
         log("Themes: the themes' video looks and music are left out. A Spike 3 card swaps a theme's pictures only.",
             "warning")

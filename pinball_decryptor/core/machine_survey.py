@@ -316,6 +316,7 @@ def parse(text, test_text=""):
     size) -> the tab's facts.  Sizes in bytes."""
     sec = sections(text + "\n" + (test_text or ""))
     platform = platform_of(sec)
+    # parity: dispatch, each era has its own card layout
     s3 = platform == "spike3"
     dm = dm_parts(sec.get("dm"))
     game = _game_dir((sec.get("game") or [""])[0])
@@ -334,7 +335,7 @@ def parse(text, test_text=""):
         if len(p) != 3 or not all(x.isdigit() for x in p):
             continue
         n, start, size = int(p[0]), int(p[1]), int(p[2])
-        role, what = (ROLES_S3 if s3 else ROLES).get(n, ("Partition %d" % n, ""))
+        role, what = (ROLES_S3 if s3 else ROLES).get(n, ("Partition %d" % n, ""))  # parity: dispatch, each era has its own partition roles
         dev = "/dev/mmcblk0p%d" % n
         mount = next((mounts[d] for d in [dev] + dm.get(n, []) if d in mounts), "") or (
             "/" if n == 2 and "/dev/root" in mounts else "")
@@ -383,13 +384,14 @@ def parse(text, test_text=""):
     for line in sec.get("imgsize") or []:
         m = re.match(r"^(\d+)\s+(.+)$", line.strip())
         if m and posixpath.basename(m.group(2).rstrip("/")) in imgs:
+            # parity: dispatch, each era has its own card layout
             imgs[posixpath.basename(m.group(2).rstrip("/"))]["bytes"] = int(m.group(1)) * 1024
     out = dict(game=game, host=host, spike2=platform == "spike2", platform=platform, card_bytes=card_bytes,
                card=dict(name=card.get("name", "").strip(), maker=card.get("manfid", ""),
                          oem=card.get("oemid", ""), date=card.get("date", ""), type=card.get("type", "")),
                parts=parts, disks=disks, running=running, media=media,
                last=int(last) if last.isdigit() else None, imgs=imgs,
-               game_parts=GAME_PARTS_S3 if s3 else GAME_PARTS,
+               game_parts=GAME_PARTS_S3 if s3 else GAME_PARTS,  # parity: dispatch, each era has its own game partitions
                media_dir=((sec.get("mediadir") or [""])[0]).strip() or MENU_MEDIA)
     out["kind"] = ("testcard" if menu and menu["settings"].get("testcard", "").lower() == "on"
                    else "menu" if menu is not None else "game")
@@ -444,6 +446,7 @@ def survey(machine, art_dir=None, log=None):
     *art_dir* (``item['art_file']``).  Read only."""
     _rc, first = machine.sh(SURVEY_SCRIPT, check=False, timeout=60)
     sec = sections(first)
+    # parity: dispatch, each era has its own card layout
     s3 = platform_of(sec) == "spike3"
     dm = dm_parts(sec.get("dm"))
     nums = []
@@ -451,9 +454,11 @@ def survey(machine, art_dir=None, log=None):
         p = line.split()
         if p and p[0].isdigit() and int(p[0]) != 4:
             nums.append(int(p[0]))
+    # parity: dispatch, each era has its own partition script
     script = "".join(PART_SCRIPT % dict(n=n, dev=(dm[n][0] if s3 and n in dm else "/dev/mmcblk0p%d" % n),
+                                        # parity: dispatch, each era has its own partition script
                                         list=1 if n in GAME_PARTS and not s3 else 0) for n in nums)
-    if s3:
+    if s3:  # parity: dispatch, each era has its own extra games script
         script += S3_GAMES_SCRIPT
     _rc, more = machine.sh(script, check=False, timeout=600) if script else (0, "")
     conf = parse_conf("\n".join(sec.get("conf") or []))

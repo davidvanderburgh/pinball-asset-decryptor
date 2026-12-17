@@ -351,6 +351,7 @@ def build_request_map(project, card, log=None):
     from .clip_sounds import REQUESTS_TSV
     tmp = pad_temp.mkdtemp(prefix="pad_reqmap_")
     try:
+        # parity: dispatch, each era has its own request-map reader
         if spike3.is_spike3_card(card):
             n = _spike3_request_map(card, tmp, log)
         else:

@@ -72,3 +72,7 @@ table.po-gridt input { width: 16px; height: 16px; accent-color: var(--accent); }
 .bt-fighter { padding: 8px 10px; border-radius: 8px; background: var(--bg-2); }
 .bt-color { width: 34px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
 .bt-does { flex: 1 1 200px; }
+/* PAD-2078 round 15: the fighters' quick colours */
+.bt-swatches { gap: 4px; margin-top: 4px; align-items: center; }
+.bt-swatch { width: 18px; height: 18px; padding: 0; border: 1px solid rgba(128, 128, 128, 0.6); border-radius: 3px; cursor: pointer; }
+.bt-swatch.on { outline: 2px solid var(--fg, #fff); outline-offset: 1px; }

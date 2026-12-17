@@ -1379,6 +1379,7 @@ class Spike3WritePipeline(BasePipeline):
                 ssh_card.validate_output(self.original_path, self.output_path)
         except ExtrasError as e:
             raise PipelineError('Offline Insider', str(e)) from e
+        # parity: dispatch, this pipeline only writes Spike 3 cards
         if not spike3.is_spike3_card(self.original_path):
             raise PipelineError("Detect", "The original is not a Stern Spike 3 "
                                 "secure SD-card image.")

@@ -17,7 +17,8 @@ from .crypto import AES_KEYS, decrypt_aes_pkg, encrypt_aes_pkg
 from .formats import (GENERATED_DIRS, GameFile, create_tar, create_tar_gz, create_zip,
                       detect_game, extract_tar_gz, extract_zip)
 from .games import (GAME_DB, GODOT_GAMES, GPG_PASSPHRASES, P3_GAMES,
-                    PINHECK_INSTALL, UNITY_GAMES, USB_NAMING)
+                    PINHECK_INSTALL, UNITY_GAMES, USB_NAMING,
+                    USB_NAMING_BY_FORMAT)
 from .gpg import (decrypt_gpg_symmetric, encrypt_gpg_symmetric,
                   sign_beetlejuice, strip_gpg_signature)
 
@@ -606,6 +607,10 @@ class WritePipeline(_BasePipeline):
         self.audio_actions = {}
         #: PAD-1417: the Modes tab's custom modes for this title, packed with the update
         self.pad_modes = None
+        #: PAD-2140: {"settings": {row: value}, "high_scores": {label: {...}}}
+        #: from the Default Settings tab (app._hand_default_settings)
+        self.default_settings = None
+        self._baked = {}
         #: PAD-2125: {program in the update: rebuilt file} from the Godot project
         self.programs = {}
 
@@ -640,6 +645,8 @@ class WritePipeline(_BasePipeline):
         changed, added, removed = self._scan_changes()
         total_changes = len(changed) + len(added) + len(removed)
         self.pad_modes = self._custom_modes(meta, format_type)
+        self._baked = self._baked_defaults(format_type)
+        total_changes += len(self._baked)
         work = None
         try:
             work = self._godot_programs(format_type)
@@ -684,6 +691,8 @@ class WritePipeline(_BasePipeline):
         if total_changes == 0 and self.programs:
             self.log("No other asset changes: the update carries the Godot "
                      "project's changes.")
+        elif total_changes == len(self._baked) and self._baked:
+            self.log("No asset changes: the update carries your default settings.")
         elif total_changes == 0 and self.pad_modes:
             self.log("No asset changes: the update carries your custom modes alone.")
         elif total_changes == 0:
@@ -739,7 +748,8 @@ class WritePipeline(_BasePipeline):
                 f"Unzip it, then copy all of it onto a freshly formatted "
                 f"SD card.")
             return
-        naming = USB_NAMING.get(ext, os.path.basename(self.output_path))
+        naming = USB_NAMING_BY_FORMAT.get(format_type) or USB_NAMING.get(
+            ext, os.path.basename(self.output_path))
         self.log(f"1. Copy to USB drive root")
         self.log(f"2. Naming convention: {naming}")
         self.log("3. Insert USB into machine and follow update prompts")
@@ -774,8 +784,8 @@ class WritePipeline(_BasePipeline):
             self.log("Creating tar archive...")
             create_tar(self.assets_dir, out,
                        progress_cb=lambda d, t, n: self.progress(d, t, n),
-                       pad_modes=self.pad_modes,
-                          swaps=self.programs)
+                       pad_modes=self._modes_beside_defaults(),
+                       replace=self._baked, swaps=self.programs)
             self.log(f"Archive created: "
                      f"{os.path.getsize(out) / (1024**3):.2f} GB", "success")
             return True
@@ -793,6 +803,54 @@ class WritePipeline(_BasePipeline):
         self.done(False, f"Cannot re-package format: {format_type}")
         return False
 
+    def _modes_beside_defaults(self):
+        """The custom modes as the tar writer takes them, with their
+        ``override.cfg`` folded into the default settings' one when both
+        carry one (Looney Tunes: one file names every autoload)."""
+        from .settings import OVERRIDE_CFG, merge_override
+        pm = self.pad_modes
+        if not pm or len(pm) < 4 or not self._baked:
+            return pm
+        mine = [k for k in self._baked
+                if k.rsplit("/", 1)[-1] == OVERRIDE_CFG]
+        if not mine:
+            return pm
+        top = []
+        for path, data, mode in pm[3]:
+            if path.rsplit("/", 1)[-1] == OVERRIDE_CFG:
+                text = data.decode("utf-8") if isinstance(data, bytes) \
+                    else open(data, encoding="utf-8").read()
+                k = mine[0]
+                self._baked[k] = merge_override(
+                    text, self._baked[k].decode("utf-8")).encode("utf-8")
+            else:
+                top.append((path, data, mode))
+        return tuple(pm[:3]) + (top,) + tuple(pm[4:])
+
+    def _baked_defaults(self, format_type):
+        """``{relative path: bytes}`` of the settings templates with the
+        Default Settings tab's values written in ({} when none, or for a
+        game whose defaults this can't change)."""
+        from ...core import default_settings as DS
+        want = self.default_settings
+        if DS.is_empty(want):
+            return {}
+        if format_type not in ("rm_pkg", "ac_pkg", "um_pkg", "h78_pkg",
+                               "plain_tar"):
+            self.log("  This game keeps its factory settings inside the game "
+                     "program, so the Default Settings tab's changes are "
+                     "not in this update.", "warning")
+            return {}
+        from . import settings
+        try:
+            _n, files = settings.bake(self.assets_dir, want.get("settings"),
+                                      want.get("high_scores"), log=self.log)
+        except Exception as e:                          # noqa: BLE001
+            self.log("  Couldn't write the default settings (%s); the "
+                     "update keeps the game's own." % e, "warning")
+            return {}
+        return files
+
     def _build_aes_pkg(self, format_type):
         key = AES_KEYS[format_type]
         self.log("Creating ZIP archive...")
@@ -800,7 +858,7 @@ class WritePipeline(_BasePipeline):
         try:
             create_zip(self.assets_dir, temp_zip,
                        progress_cb=lambda d, t, n: self.progress(d, t, n),
-                       pad_modes=self.pad_modes)
+                       pad_modes=self.pad_modes, replace=self._baked)
             self.log(f"ZIP created: "
                      f"{os.path.getsize(temp_zip) / (1024**3):.2f} GB",
                      "success")
@@ -825,7 +883,7 @@ class WritePipeline(_BasePipeline):
         try:
             create_tar_gz(self.assets_dir, temp_tar,
                           progress_cb=lambda d, t, n: self.progress(d, t, n),
-                          pad_modes=self.pad_modes)
+                          pad_modes=self.pad_modes, replace=self._baked)
             self.log(f"tar.gz created: "
                      f"{os.path.getsize(temp_tar) / (1024**3):.2f} GB",
                      "success")
@@ -885,6 +943,10 @@ class WritePipeline(_BasePipeline):
             label = SM.label_for_extract(self.assets_dir, meta)
             if not label:
                 return None
+            try:                                            # PAD-2135: the Video tab's random clips, beside the modes
+                SM.sync_clips(label, self.assets_dir, log=lambda m, lv="info": self.log(m, lv))
+            except Exception as e:                          # noqa: BLE001 - the rest still goes
+                self.log("Random clips skipped: %s" % e, "warning")
             pm = SM.write_pad_modes(label, self.assets_dir)
         except ValueError as e:
             self.log("Your custom modes for this game are NOT in this update - the Modes "

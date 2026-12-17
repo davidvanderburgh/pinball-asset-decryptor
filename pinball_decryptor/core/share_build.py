@@ -269,6 +269,7 @@ def scrub(original, output, log=None, cancel=None, key_source=None):
     it says it did, '' when they were empty already."""
     if os.path.samefile(original, output):
         raise ExtrasError('A build for sharing must not change the original image.')
+    # parity: dispatch, each era has its own way to empty a card
     emptied = (_spike3(original, output, log, cancel, key_source) if _is_spike3(output)
                else _spike2(output, log, cancel))
     if not emptied:
@@ -284,6 +285,7 @@ def machine_data(path, key_source=None):
     """What of a machine's own the image at *path* carries: ``[(partition, [names])]`` for each non-empty one,
     or None when it can't be read (PAD-1531: the Write tab says so for an image that came from a used card)."""
     try:
+        # parity: dispatch, each era has its own way to read a card's own data
         if _is_spike3(path):
             from . import ssh_spike3
             out = []

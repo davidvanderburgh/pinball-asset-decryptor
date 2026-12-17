@@ -6,6 +6,7 @@ installer ``.img`` (see :mod:`.aaiw`).  Neither is encrypted.
 
 import os
 import zipfile
+import zlib
 
 from ...core.checksums import (generate_checksums, md5_file,
                                note_extract_files, read_checksums)
@@ -348,6 +349,28 @@ class TblWritePipeline(BasePipeline):
         self.original_zip = original_zip
         self.assets_dir = assets_dir
         self.output_zip = output_zip
+        # PAD-2140: {"settings": {row: value}, "high_scores": {label: {...}}}
+        # from the Default Settings tab (app._hand_default_settings)
+        self.default_settings = None
+        self._baked = {}
+
+    def _bake_defaults(self):
+        """PAD-2140: ``{zip member: bytes}`` carrying the Default Settings
+        tab's factory settings (database_default.db) and high-score
+        initials (the game program), plugins/dp/settings.py."""
+        ds = self.default_settings or {}
+        values, names = ds.get("settings") or {}, ds.get("high_scores") or {}
+        if not (values or names):
+            return {}
+        from . import settings as dp_settings
+        try:
+            _n, files = dp_settings.bake(self.assets_dir, values, names,
+                                         self._log)
+        except (ValueError, OSError, zlib.error) as e:
+            self._log("  ! Couldn't write the default settings (%s); the "
+                      "build keeps the game's own." % e, "warning")
+            return {}
+        return files
 
     def _run(self):
         self._set_phase(0)
@@ -375,12 +398,16 @@ class TblWritePipeline(BasePipeline):
             abs_path = os.path.join(self.assets_dir, rel)
             if os.path.isfile(abs_path) and md5_file(abs_path) != orig_md5:
                 changed[rel] = abs_path
+        self._baked = self._bake_defaults()
         if changed:
             self._log(f"  {len(changed)} modified file(s):", "info")
             for rel in sorted(changed)[:25]:
                 self._log(f"    {rel}", "info")
             if len(changed) > 25:
                 self._log(f"    ... and {len(changed) - 25} more", "info")
+        elif self._baked:
+            self._log("  No modified files: the update carries your default "
+                      "settings.", "info")
         else:
             self._log("  No modified files — output will rebuild the original.",
                       "info")
@@ -421,7 +448,10 @@ class TblWritePipeline(BasePipeline):
             f"The Big Lebowski update built successfully.\n\n"
             f"Output: {self.output_zip}\n"
             f"{ver_line}"
-            f"Modified files: {len(changed)}\n\n"
+            f"Modified files: {len(changed)}\n"
+            + (f"Default settings: carried in {len(self._baked)} file(s)\n"
+               if self._baked else "")
+            + f"\n"
             f"{name_tip}Copy it (do not unzip) to the root of a USB stick and "
             f"install from Service -> Software -> USB Update.")
 
@@ -459,6 +489,8 @@ class TblWritePipeline(BasePipeline):
                     zi.compress_type = zipfile.ZIP_DEFLATED
                     if m.is_dir():
                         dst.writestr(zi, b"")
+                    elif rel in self._baked:
+                        dst.writestr(zi, self._baked[rel])
                     elif rel in changed:
                         with open(changed[rel], "rb") as f:
                             dst.writestr(zi, f.read())

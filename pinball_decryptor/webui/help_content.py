@@ -2071,6 +2071,10 @@ HELP_CONTENT = {
          "Speaker lights: Batman 66, Deadpool, Dungeons & Dragons, Elvira's House of Horrors, Foo Fighters Pro, "
          "Godzilla, James Bond 007, Jaws, Jurassic Park, Star Wars, Uncanny X-Men and Venom. On the other games "
          "the page says why not."),
+        ("Jersey Jack, Spooky and Pinball Brothers",
+         "The page makes shows for these games' cabinet and backbox lights too. On a Jersey Jack game it is called "
+         "**Hot rails**, Jersey Jack's name for the light strips along the cabinet. The shows are kept with the "
+         "game's modes and go onto the card with them. Pick the game's card on **Select card** first."),
     ],
     "Write": [
         ("What a build does",

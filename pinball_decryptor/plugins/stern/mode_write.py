@@ -120,6 +120,7 @@ def preview_held(project):
 
 
 #: How the switch-off sentence starts (tests find it by this).
+# parity: not a gate, wording of the left-out sentence
 PREVIEW_LEFT_OUT = "Left out of this build:"
 
 
@@ -736,6 +737,7 @@ def end_on_carrier(prof):
     carrier too (mode_file.c ``sound_end``), one per mode, instead of re-pointing the time-up
     request - :func:`.mode_project.end_sound_carried`. A Spike 3 build always does (PAD-1296: its
     sounds are swapped in; nothing re-points a request of its program)."""
+    # parity: Spike 3 swaps sounds in, nothing re-points a request of its program
     return not prof.callout_time_up or getattr(prof, "arch", "arm") == "a64"
 
 
@@ -1179,6 +1181,7 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
     result.mode_names = [spec.name for _s, spec in modes] + [c.name for _s, c in code]
     # PAD-1403: the cabinet buttons as shots; PAD-1673: on Spike 3 (no button shots there) the buttons as levels alone,
     # for a code mode's pm_input and a video mode's screen game
+    # parity: dispatch, Spike 3 has no button shots, so buttons go in as levels
     if getattr(prof, "button_shots", ()) or (arch == "a64" and code):
         buttons_into(result, game_elf, scratch, prof, modes, code)
     if variants:
@@ -2406,6 +2409,7 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
     if why:
         raise ModeWriteError(why)
     project = getattr(result, "project", "")
+    # parity: dispatch, Spike 3 cards are drawn by the runtime
     a64 = getattr(result.profile, "arch", "arm") == "a64"     # PAD-1326 / PAD-2015: Spike 3's cards are drawn
     screens = not a64 and CP.wants_screens(project, result.profile)
     if screens and result.build is None:
@@ -2427,17 +2431,21 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
     try:
         text = CP.cfg_text(game_elf, CP.load_awards(project), CP.load_characters(project),     # PAD-1028/1031
                            CP.port_sites(result.profile), CP.port_values(result.profile), setting=setting, only=only,
+                           # parity: dispatch, a64 (Spike 3) co-op cfg takes its own port tables
                            port=CP.port_of(result.profile) if a64 else None)
         if CP.load_characters(project).get("pick"):          # PAD-1449 round 2: the start menu's ENHANCED line
             text += "team_words %s\n" % CP.team_words(project).upper()
         text += CP.style_line(project)                       # PAD-1558: the style when none is chosen
+        # parity: dispatch, the co-op & teams grid line is Spike 2 only, Spike 3 has its own row
         if not a64:
             text += CP.grid_line(project)                    # Nathan Hestley (2026-12-01): the Co-op & Teams grid
         if setting:
             text += CP.place_line(project, game_elf)         # PR #53 review: the row picks the style
+        # parity: dispatch, the co-op & teams grid line is Spike 2 only, Spike 3 has its own row
         if rows and not a64:
             text += CP.rows_text(rows)                       # Simon (2026-12-02): the three rows, each on its own
             text += CP.extra_lines(rows)                     # Simon (2026-12-03): CO-OP AWARDS, PICK TIME, ON BONUS
+        # parity: dispatch, Spike 2 has the three co-op rows, Spike 3 one
         if a64:
             text += coop_drawn_into(result, project, scratch, ffmpeg=ffmpeg, progress=progress)   # PAD-2015
         if screens:
@@ -2457,6 +2465,7 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
         for n, name, ms in coop_picked_into(result, stock_bank, scratch, ffmpeg=ffmpeg,   # PAD-2015: Spike 3 too
                                             progress=progress):
             text += "char_picked %d %s %d\n" % (n, name, ms)           # PAD-1123: full screen once picked
+        # parity: dispatch, Spike 2 has the three co-op rows, Spike 3 one
         bonus = None if a64 else coop_bonus_into(result, stock_bank, scratch, read_card=read_card, ffmpeg=ffmpeg,
                                                  progress=progress)
         if bonus:
@@ -2470,6 +2479,7 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     result.coop_file = path
+    # parity: dispatch, Spike 3 co-op is drawn into its own screens
     if a64:                                           # PAD-1326: a Spike 3 card's co-op
         result.lines.append("co-op play: %s" % CP.HOW_A64)
         if setting:
@@ -2487,6 +2497,7 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
     if CP.load_grid(project) != CP.GRID_STOCK:           # Nathan Hestley (2026-12-01): the Co-op & Teams grid
         result.lines.append("co-op play: the styles each game offers (the Co-op & Teams grid): %s"
                             % CP.grid_words(CP.load_grid(project)))
+    # parity: dispatch, Spike 3 co-op is drawn into its own screens
     place = CP.load_place(project) if setting and not a64 else "start"
     if rows:                                             # Simon (2026-12-02, with Nathan Hestley)
         words = {"alt_avail": "MODES AVAILABLE: 0 Standard only, 1 Co-op only, 2 Teams only, 3 All.",
@@ -4072,6 +4083,7 @@ def compile_command(ex, out, sources, arch="arm"):
     ab = os.path.abspath
     sdk = MR.sdk_dir()
     args = [ex.to_exec_path(ab(os.path.join(sdk, BUILD_MODE)))]
+    # parity: dispatch, Spike 3 code modes build with the 64-bit compiler
     if arch == "a64":
         args += ["-a", "a64"]
     args += ["-o", ex.to_exec_path(ab(out))]
@@ -4131,8 +4143,10 @@ def code_object_key(sources, arch="arm"):
         files += [(os.path.relpath(p, folder).replace(os.sep, "/"), p)
                   for p in _mode_folder_files(folder)
                   if os.path.normcase(os.path.abspath(p)) != os.path.normcase(os.path.abspath(src))]
+    # parity: dispatch, the 64-bit object also hashes its pinned compiler
     if arch == "a64":            # PAD-1295: the pinned compiler that makes the 64-bit object
         files.append(("xgcc.pins", os.path.join(os.path.dirname(MR.xgcc_script()), "xgcc.pins")))
+    # parity: dispatch, the 64-bit object has its own hash seed
     h = hashlib.sha256(b"pad code object 2\0" + (b"a64\0" if arch == "a64" else b""))
     for name, p in files:
         h.update(name.encode("utf-8") + b"\0")
@@ -4243,6 +4257,7 @@ def compile_code_object(sources, out, log=None, executor=None, timeout=600, arch
     if key:
         _keep_object(key, out)
     say("Modes: built the code mode(s) %s into the card's mode.so with the mode-file interpreter (%d bytes%s)."
+        # parity: dispatch, log wording names the arch
         % (names, os.path.getsize(out), ", for Spike 3's 64-bit ARM" if arch == "a64" else ""), "info")
     return out
 

@@ -822,10 +822,12 @@ class WebMultibootPanel(_Base):
             "emulate": bool(be.emulate),
             "flash": bool(be.flash),
             # Simon (2026-11-26): a TEST CARD entry in the menu - Spike 2 cards (mkmulticard --test-entry)
+            # parity: gap, not ported yet: TEST CARD menu entry on non-Spike 2 multi-boot cards
             "test_entry": be.key == "stern",
             # Simon (2026-11-26): the menu on the network with no game running - Spike 2 cards, and Spike 3 ones
             # (PAD-2147: Wi-Fi only, their wired port is their own) (core/menu_network.py: padnet on the card's
             # system partition, select.sh / padselect_s3.sh starts it)
+            # parity: gap, not ported yet: multi-boot menu on the network for JJP, BOF and others
             "menu_network": be.key in ("stern", "s3"),
             "new_text": "New update" if be.update_file else "New card",
             "out_label": be.out_label,
@@ -1278,6 +1280,7 @@ class WebMultibootPanel(_Base):
             "back_hold_ok": self._backend.key not in ("jjp", "dp"),
             # Simon, 2026-11-22: the right flipper back to the menu reads a Spike 2 game's node bus (padmenu.so),
             # so the Boot menu choice is a Stern Spike 2 card's alone
+            # parity: the right flipper reads a Spike 2 node bus; other makers have no such bus
             "flip_ok": self._backend.key == "stern",
             "own_note": own,
             "sounds_note": (

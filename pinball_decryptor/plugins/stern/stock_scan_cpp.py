@@ -135,6 +135,7 @@ def init_objects(prog, model, root):
         for f in S.vslots(prog, model, c)[:6]:
             dtor.setdefault(f, set()).add(c)
     dtor = {f: sorted(cs)[0] for f, cs in dtor.items() if len(cs) == 1}
+    # parity: dispatch, 64-bit and 32-bit ARM programs start up differently
     if a64:
         # PAD-2001: the static initialisers are what .init_array lists
         for f in prog.init_functions():
@@ -145,6 +146,7 @@ def init_objects(prog, model, root):
                 for s_ in sites_:
                     funcs[prog.func_start(s_)] += 1
     # __aeabi_atexit(obj, dtor) on 32-bit ARM, __cxa_atexit(dtor, obj) on 64-bit
+    # parity: dispatch, 32-bit and 64-bit ARM pass call arguments differently
     dreg, oreg = ("r0", "r1") if a64 else ("r1", "r0")
     out, seen = [], set()
     for f, n in funcs.most_common():
@@ -186,6 +188,7 @@ def init_objects(prog, model, root):
                 rid = None               # a pointer to a descriptor filled at run time
             # the fifth and sixth arguments: on the stack on 32-bit ARM, x4/x5 on 64-bit
             out.append({"id": rid, "a": val("r2"), "award": val("r3"),
+                        # parity: dispatch, 32-bit and 64-bit ARM pass call arguments differently
                         "b": val("r4" if a64 else "sp0"),
                         "timer": val("r5" if a64 else "sp4"), "class": cls, "obj": obj.v,
                         "ctor": c["target"], "ctor_call": c["va"], "init": f})

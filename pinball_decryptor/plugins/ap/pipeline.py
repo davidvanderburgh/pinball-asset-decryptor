@@ -104,6 +104,26 @@ class WritePipeline(BasePipeline):
         self.original_pkg = original_pkg
         self.assets_dir = assets_dir
         self.output_pkg = output_pkg
+        # PAD-2140: {"settings": {...}, "high_scores": {...}} to bake, set by
+        # the app from the Default Settings tab before the run starts
+        self.default_settings = None
+
+    def _baked_defaults(self):
+        """``{relative path: bytes}`` of the settings templates with the
+        Default Settings tab's values written in ({} when none)."""
+        want = self.default_settings
+        from ...core import default_settings as DS
+        if DS.is_empty(want):
+            return {}
+        from . import settings
+        try:
+            _n, files = settings.bake(self.assets_dir, want.get("settings"),
+                                      want.get("high_scores"), log=self._log)
+        except Exception as e:                          # noqa: BLE001
+            self._log("  Couldn't write the default settings (%s); the "
+                      "package keeps the game's own." % e, "warning")
+            return {}
+        return files
 
     def _run(self):
         self._set_phase(0)
@@ -140,6 +160,7 @@ class WritePipeline(BasePipeline):
             self._log("  No modified files found — output will be a faithful "
                       "rebuild of the original package.", "info")
         self._check_cancel()
+        baked = self._baked_defaults()
 
         self._set_phase(2)
         self._log(f"Building {os.path.basename(self.output_pkg)}...", "info")
@@ -147,7 +168,8 @@ class WritePipeline(BasePipeline):
         temp_zip = self.output_pkg + ".tmp.zip"
         try:
             create_zip(self.assets_dir, temp_zip,
-                       progress_cb=lambda d, t, n: self._progress(d, t, n))
+                       progress_cb=lambda d, t, n: self._progress(d, t, n),
+                       replace=baked)
             self._log(f"  ZIP staged: {format_size(os.path.getsize(temp_zip))}",
                       "info")
             self._check_cancel()

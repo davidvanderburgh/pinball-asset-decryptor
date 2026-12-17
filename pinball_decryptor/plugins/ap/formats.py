@@ -73,16 +73,20 @@ def extract_zip(zip_path, output_dir, progress_cb=None):
     return extracted
 
 
-def create_zip(source_dir, out_path, progress_cb=None):
+def create_zip(source_dir, out_path, progress_cb=None, replace=None):
     """Create a deflate ZIP from *source_dir*, preserving relative paths.
 
     Skips the ``.checksums.md5`` baseline so it doesn't end up inside the
     rebuilt package, and everything else the app keeps in the project folder
     (``core.checksums.pad_entries_at_root``: the build output, the log, the
-    ``.orig/`` stock snapshots and the caches; PAD-2124).
+    ``.orig/`` stock snapshots and the caches; PAD-2124).  *replace*
+    (``{relative path: bytes}``, PAD-2140) puts those bytes in the package in
+    place of the folder's own file, so the default settings ride in without
+    the project folder being changed.
     """
     from ...core.checksums import pad_entries_at_root
     skip = pad_entries_at_root(source_dir)
+    replace = {k.replace("\\", "/"): v for k, v in (replace or {}).items()}
     files = []
     for root, dirs, names in os.walk(source_dir):
         if os.path.normcase(os.path.abspath(root)) == \
@@ -100,6 +104,11 @@ def create_zip(source_dir, out_path, progress_cb=None):
     total = len(files)
     with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zf:
         for i, (full, rel) in enumerate(files):
-            zf.write(full, rel)
+            if rel in replace:
+                info = zipfile.ZipInfo.from_file(full, rel)
+                info.compress_type = zipfile.ZIP_DEFLATED
+                zf.writestr(info, replace[rel])
+            else:
+                zf.write(full, rel)
             if progress_cb and (i % 50 == 0 or i == total - 1):
                 progress_cb(i + 1, total, rel)

@@ -199,6 +199,8 @@ class BOFManufacturer(Manufacturer):
         # by default: recovering the pack adds minutes)
         extract_categories=(("godot", "Godot project", False),),
         extract_categories_extra=True,
+        # PAD-2160: the Scenes tab lays out the Godot project's scenes
+        godot_scenes=True,
         # PAD-2127: the Video tab's "Check image..." quality report and its
         # source search read this maker's clips through extract_videos().
         video_quality_report=True, video_source_search=True,

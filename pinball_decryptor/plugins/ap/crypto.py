@@ -178,6 +178,78 @@ def encrypt_aes_pkg(in_path, out_path, key=AP_AES_KEY, progress_cb=None):
                     progress_cb(bytes_done, total)
 
 
+class CbcReader:
+    """A read-only, seekable file over a ``.pkg``'s PLAINTEXT (PAD-2140).
+
+    CBC decrypts any block from itself and the block before it, so a few
+    kilobytes anywhere in a multi-gigabyte package read without decrypting
+    the rest: ``zipfile.ZipFile(CbcReader(path))`` lists the package and
+    reads one member in milliseconds (the Defaults tab reads its two settings
+    files this way)."""
+
+    def __init__(self, path, key=AP_AES_KEY):
+        self._f = open(path, "rb")
+        self._key = key
+        head = self._f.read(24)
+        if len(head) < 24:
+            self._f.close()
+            raise ValueError("not an AES package: %s" % path)
+        self.size = struct.unpack("<Q", head[:8])[0]
+        self._iv = head[8:24]
+        self._pos = 0
+
+    def _cipher(self, block, n):
+        """*n* ciphertext blocks from block index *block*, and the block
+        before them (the IV for block 0)."""
+        if block == 0:
+            prev = self._iv
+            self._f.seek(24)
+        else:
+            self._f.seek(24 + (block - 1) * 16)
+            prev = self._f.read(16)
+        return prev, self._f.read(n * 16)
+
+    def read(self, n=-1):
+        if self._pos >= self.size:
+            return b""
+        end = self.size if n is None or n < 0 else min(self.size,
+                                                       self._pos + n)
+        first, last = self._pos // 16, (end + 15) // 16
+        prev, data = self._cipher(first, last - first)
+        data = data[:len(data) - len(data) % 16]
+        plain = AES.new(self._key, AES.MODE_CBC, prev).decrypt(data)
+        skip = self._pos - first * 16
+        out = plain[skip:skip + (end - self._pos)]
+        self._pos += len(out)
+        return out
+
+    def seek(self, off, whence=0):
+        if whence == 1:
+            off += self._pos
+        elif whence == 2:
+            off += self.size
+        self._pos = max(0, off)
+        return self._pos
+
+    def tell(self):
+        return self._pos
+
+    def seekable(self):
+        return True
+
+    def readable(self):
+        return True
+
+    def close(self):
+        self._f.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self.close()
+
+
 def looks_like_ap_pkg(path, key=AP_AES_KEY):
     """Return True if *path* is an AES .pkg that decrypts to a ZIP with *key*.
 

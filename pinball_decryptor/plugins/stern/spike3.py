@@ -190,7 +190,7 @@ def is_spike3_card(path):
     reader (reads only a few sectors)."""
     try:
         with open_card_file(path) as f:
-            return is_spike3_card_parts(parse_partitions(f))
+            return is_spike3_card_parts(parse_partitions(f))  # parity: dispatch, each era has its own card detection
     except Exception:                                   # noqa: BLE001 - unreadable, not a card
         return False
 

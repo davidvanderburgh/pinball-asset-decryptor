@@ -215,3 +215,37 @@ def test_ap_write_zip_leaves_out_pad_folder(tmp_path):
     names = zipfile.ZipFile(out).namelist()
     assert "game/config/asset_list.yaml" in names
     assert not any(n.startswith(".pad") for n in names)
+
+
+def _hd(game):
+    with open(os.path.join(game, "config.yaml"), "w") as f:
+        f.write("dmd_path: ./assets/dmd/\ndmd_dots_w: 1366\ndmd_dots_h: 768\n")
+
+
+def test_bar_position_rounds_like_the_game(tmp_path):
+    """The game halves its whole-number width rounding down: Legends of
+    Valhalla's bar at width 0.5 starts at x 342 on the rig, not 341."""
+    root, game = _card(tmp_path, pinned=True)
+    _hd(game)
+    p = A.ApProject(root)
+    p.set_loading(bar_x_center=0.5, bar_width=0.5, bar_height=0.06)
+    assert p.bar_rect() == (342, A.PINNED_BAR_Y, 683, 46)
+
+
+@pytest.mark.parametrize("pinned", [False, True])
+def test_typed_box_lands_on_its_pixel(tmp_path, pinned):
+    from pinball_decryptor.webui.ap_screens import ApScreens
+    root, game = _card(tmp_path, pinned=pinned)
+    _hd(game)
+    s = ApScreens.__new__(ApScreens)
+    s.proj = A.ApProject(root)
+    w0 = s.proj.bar_rect()[2]
+    for x, y, w, h in [(333, 600, 700, 44), (101, 77, 913, 31), (0, 0, 1366, 9)]:
+        s._set_rect(x, y, w, h)
+        got = A.ApProject(root).bar_rect()
+        if pinned:
+            # The width stays the game's own and the whole 1129-pixel fill
+            # stays on the screen; only X and the height follow.
+            assert got == (min(x, 1366 - 2 - A.PINNED_BAR_FILL), A.PINNED_BAR_Y, w0, h)
+        else:
+            assert got == (x, y, w, h)

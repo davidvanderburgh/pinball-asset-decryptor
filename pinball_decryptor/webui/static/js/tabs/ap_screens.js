@@ -4,7 +4,7 @@
 import { html, Button, Field, Note, Empty, call, mediaUrl, tip, cx } from "../core/ui.js";
 import { Stage, Num } from "./godot_scenes.js";
 
-export const AP_INTRO = "The game's loading screen and the styles its text is drawn in. Drag the loading bar to move or resize it, or pick new colours. Each change is saved at once, and Write puts it in the game.";
+export const AP_INTRO = "The game's loading screen and the styles its text is drawn in. Drag the loading bar to move or resize it, or pick new colors. Each change is saved at once, and Write puts it in the game.";
 
 const API = { select: "scenes.a_select", move: "scenes.a_move", box: "scenes.a_box" };
 
@@ -13,10 +13,10 @@ const TIPS = {
   revert: "Puts the loading screen and text styles back as they came off the card. Undo brings your changes back.",
   pos: "Where the bar's top-left corner sits, in screen pixels.",
   size: "The bar's width and height, in screen pixels.",
-  border: "The colour of the line around the bar.",
-  fill: "The colour the bar fills with as the game loads.",
-  sfill: "The colour inside the letters.",
-  sline: "The colour of the outline around the letters.",
+  border: "The color of the line around the bar.",
+  fill: "The color the bar fills with as the game loads.",
+  sfill: "The color inside the letters.",
+  sline: "The color of the outline around the letters.",
   swidth: "How thick the outline is, in pixels. 0 draws no outline.",
 };
 
@@ -32,17 +32,17 @@ function BarProps({ a }) {
   const n = (a.nodes || [])[0];
   if (!n) return null;
   if (a.sel !== n.path) {
-    return html`<div class="muted small gsc-hint">Click the loading bar to move, resize or recolour it.</div>`;
+    return html`<div class="muted small gsc-hint">Click the loading bar to move, resize or recolor it.</div>`;
   }
   const b = n.box;
   const setBox = (i) => (v) => { const nb = b.slice(); nb[i] = v; call("scenes.a_box", n.path, ...nb); };
   return html`<div class="gsc-props">
     <div class="gsc-title"><b class="ellip">${n.name}</b></div>
-    ${a.pinned ? html`<${Note} kind="warn">This game always draws its loading bar at the same height, so it can only move sideways.<//>` : null}
+    ${a.pinned ? html`<${Note} kind="warn">This game always draws its loading bar at the same height and fills it to the same length. You can move it sideways and change its height and colors.<//>` : null}
     <div class="gsc-grid">
       <${Num} label="X" value=${b[0]} onCommit=${setBox(0)} title=${TIPS.pos} />
       <${Num} label="Y" value=${b[1]} disabled=${a.pinned} onCommit=${setBox(1)} title=${TIPS.pos} />
-      <${Num} label="Width" value=${b[2]} onCommit=${setBox(2)} title=${TIPS.size} />
+      <${Num} label="Width" value=${b[2]} disabled=${a.pinned} onCommit=${setBox(2)} title=${TIPS.size} />
       <${Num} label="Height" value=${b[3]} onCommit=${setBox(3)} title=${TIPS.size} />
     </div>
     <label class="gsc-row" ...${tip(TIPS.border)}><span>Outline</span>

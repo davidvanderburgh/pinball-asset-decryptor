@@ -169,12 +169,23 @@ class ApScreens:
     def _set_rect(self, x, y, w, h):
         p = self.proj
         W, H = p.screen
-        w, h = max(4.0, min(float(w), W)), max(4.0, min(float(h), H))
-        x = max(-w / 2, min(float(x), W - w / 2))
-        y = max(-h / 2, min(float(y), H - h / 2))
-        vals = {"bar_x_center": (x + w / 2) / W, "bar_width": w / W, "bar_height": h / H}
+        w, h = int(max(4, min(float(w), W))), int(max(4, min(float(h), H)))
+        if p.pinned:
+            # Legends of Valhalla fills its bar 1129 pixels from the left
+            # edge whatever the bar's width (seen on the rig: a narrower bar
+            # let the fill run out of it), so the width stays the game's own
+            # and the bar stays where the whole fill fits on the screen.
+            w = p.bar_rect()[2]
+            x = max(0, min(int(round(float(x))), W - 2 - A.PINNED_BAR_FILL))
+        else:
+            x = max(-w // 2, min(int(round(float(x))), W - w // 2))
+        y = max(-h // 2, min(int(round(float(y))), H - h // 2))
+        # Aim at the middle of the pixel, so rounding the fraction to four
+        # places can't move the bar a pixel when the game turns it back.
+        vals = {"bar_x_center": (x + w // 2 + 0.5) / W, "bar_width": (w + 0.5) / W,
+                "bar_height": (h + 0.5) / H}
         if not p.pinned:
-            vals["bar_y_center"] = (y + h / 2) / H
+            vals["bar_y_center"] = (y + h // 2 + 0.5) / H
         p.set_loading(**{k: round(min(1.0, max(0.0, v)), 4) for k, v in vals.items()})
 
     def move(self, path, dx, dy):

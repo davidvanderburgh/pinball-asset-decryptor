@@ -911,7 +911,7 @@ class Scene:
         n = self.node(path)
         own = self.colour_of(n)
         if own is None:
-            raise SceneError("A %s has no colour of its own; use Tint instead." % (n.type or "node"))
+            raise SceneError("A %s has no color of its own; use Tint instead." % (n.type or "node"))
         key, cur, where = own
         a = (list(cur) + [1.0] * 4)[3] if alpha is None else float(alpha)
         val = fmt_color(_rgb(hex_rgb) + (a,))
@@ -964,7 +964,7 @@ def _rgb(hex_rgb):
     if len(h) == 3:
         h = "".join(c * 2 for c in h)
     if not re.match(r'^[0-9a-fA-F]{6}$', h):
-        raise SceneError("%s is not a colour." % hex_rgb)
+        raise SceneError("%s is not a color." % hex_rgb)
     return tuple(int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
 
 

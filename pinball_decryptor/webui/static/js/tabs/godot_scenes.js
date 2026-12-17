@@ -12,7 +12,7 @@ if (typeof document !== "undefined" && !document.querySelector(`link[href="${CSS
   document.head.appendChild(l);
 }
 
-export const GODOT_INTRO = "Each scene of the game, drawn as it is saved. Click an item to move, resize, recolour or hide it. Each change is saved to the scene at once, and Write puts it in the game.";
+export const GODOT_INTRO = "Each scene of the game, drawn as it is saved. Click an item to move, resize, recolor or hide it. Each change is saved to the scene at once, and Write puts it in the game.";
 
 const TIPS = {
   filter: "Shows only the scenes whose path has these words.",
@@ -20,8 +20,8 @@ const TIPS = {
   revert: "Puts this scene back as it came off the card. Undo brings your changes back.",
   pos: "Where the item's top-left corner sits, in screen pixels.",
   size: "The item's width and height, in screen pixels. A picture or text box is resized; a 2D picture is scaled.",
-  colour: "The item's own colour: the fill of a colour box, or the colour of a line of text.",
-  tint: "Multiplies the colours of the item and everything inside it. White leaves them as they are.",
+  colour: "The item's own color: the fill of a color box, or the color of a line of text.",
+  tint: "Multiplies the colors of the item and everything inside it. White leaves them as they are.",
   opacity: "How solid the item and everything inside it look. 100 is fully solid.",
   shown: "Untick it to hide the item and everything inside it.",
   items: "Every item in the scene. Click one to pick it; it shows dimmed when it is hidden.",
@@ -184,9 +184,9 @@ function Props({ g }) {
       ${[["←", -10, 0], ["→", 10, 0], ["↑", 0, -10], ["↓", 0, 10]].map(([t, dx, dy]) => html`<${Button} size="sm" key=${t}
         title="Moves it 10 pixels." onClick=${() => call("scenes.g_move", n.path, dx, dy)}>${t}<//>`)}
     </div>` : null}
-    ${n.colour ? html`<label class="gsc-row" ...${tip(TIPS.colour)}><span>Colour</span>
+    ${n.colour ? html`<label class="gsc-row" ...${tip(TIPS.colour)}><span>Color</span>
       <input type="color" value=${n.colour} onChange=${(e) => call("scenes.g_colour", n.path, e.target.value)} /></label>
-      ${n.colour_shared > 1 ? html`<div class="muted small">This colour is shared by ${n.colour_shared} lines of text in this scene; they all change.</div>` : null}` : null}
+      ${n.colour_shared > 1 ? html`<div class="muted small">This color is shared by ${n.colour_shared} lines of text in this scene; they all change.</div>` : null}` : null}
     <label class="gsc-row" ...${tip(TIPS.tint)}><span>Tint</span>
       <input type="color" value=${n.tint} onChange=${(e) => call("scenes.g_tint", n.path, e.target.value)} />
       ${n.tint !== "#ffffff" ? html`<${Button} size="sm" kind="ghost" title="Takes the tint off."

@@ -551,8 +551,10 @@ class ApProject:
         W, H = ld["screen"]
         w = int(ld["bar_width"] * W)
         h = int(ld["bar_height"] * H)
-        x = int(W * ld["bar_x_center"] - w / 2)
-        y = PINNED_BAR_Y if ld["pinned"] else int(H * ld["bar_y_center"] - h / 2)
+        # The game keeps w and h as whole numbers and halves them with
+        # Python 2's "/", which rounds down (measured on the rig: 342, not 341).
+        x = int(W * ld["bar_x_center"] - w // 2)
+        y = PINNED_BAR_Y if ld["pinned"] else int(H * ld["bar_y_center"] - h // 2)
         return (x, y, w, h)
 
     # -- text styles ----------------------------------------------------------
@@ -734,11 +736,11 @@ def _clean(key, v):
         if isinstance(v, str):
             v = v.lstrip("#")
             if not re.fullmatch(r"[0-9a-fA-F]{6}", v):
-                raise ApError("not a colour: %s" % v)
+                raise ApError("not a color: %s" % v)
             v = [int(v[i:i + 2], 16) for i in (0, 2, 4)]
         v = [max(0, min(255, int(x))) for x in v]
         if len(v) not in (3, 4):
-            raise ApError("a colour is 3 or 4 numbers")
+            raise ApError("a color is 3 or 4 numbers")
         return v
     if key == "line_width":
         return max(0, min(40, int(v)))

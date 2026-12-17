@@ -1314,7 +1314,21 @@ def build_cfg(mode_dir, port, out_dir):
     p = os.path.join(out_dir, CFG)
     with open(p, "w", encoding="utf-8", newline="\n") as f:
         f.write(cfg_text(modes, port))
+        if os.path.isfile(shows):                   # PAD-2139: each show light's lamp number (pb_lights.h)
+            f.write("".join("lampid %d %s\n" % (n, name) for n, name in light_ids(shows, port)))
     return p, modes
+
+
+def light_ids(shows, port):
+    """(lamp number, name) of each light lights.show names that the port's game has."""
+    ids = dict(port.get("lamp_ids") or [])
+    out = []
+    with open(shows, encoding="utf-8") as f:
+        for ln in f:
+            w = ln.split(None, 4)
+            if len(w) == 5 and w[0] == "light" and w[4].strip() in ids:
+                out.append((int(ids[w[4].strip()]), w[4].strip()))
+    return out
 
 
 def main(argv=None):

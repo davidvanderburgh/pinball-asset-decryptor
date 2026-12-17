@@ -11178,6 +11178,19 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     radium_overlays,
                     {bytes(fw_node["i_block"]): (fw_node, dict(_rt_ov))})
 
+        # Simon (2026-12-17): Stern's automatic install turned off in the game program, so a downloaded Stern update
+        # never restarts the machine by itself (plugins/stern/auto_update.py); every Spike 2 Write, as the rows above.
+        # It is not a change of the owner's: a Write with nothing else to do is still refused below.
+        auto_writes = []
+        if fw_node is not None and not getattr(_SPIKE3_RUN, "on", False):  # parity: Spike 3's program is 64-bit; its own step later
+            auto_writes, _au_ov = _auto_update_writes(reader, fw_node, log, patched_fw=patched_gr)
+            if _au_ov:
+                fw_text_overlay = dict(fw_text_overlay)
+                fw_text_overlay.update(_au_ov)
+                _merge_radium_overlays(
+                    radium_overlays,
+                    {bytes(fw_node["i_block"]): (fw_node, dict(_au_ov))})
+
         # PAD-606: the game's request lists name the bank sid of every game sound
         # this Write put in a bank (and the game's own sid again for one an earlier
         # Write had banked and this one keeps in image.bin), in the staged program
@@ -11791,6 +11804,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         writes += stock_mode_writes          # the game's own modes (item 145)
         writes += score_writes               # the score panel's colours (PAD-507)
         writes += retire_writes              # menu rows no longer wanted (PAD-1394)
+        writes += auto_writes                # Stern's automatic install off (Simon, 2026-12-17)
         writes += sound_list_writes          # the request lists' bank sids (PAD-606)
         # A grown sound bank is longer than the file on the card, so it can't be
         # patched in place: every re-encoded body is composed into the staged
@@ -14908,6 +14922,48 @@ def _retire_menu_rows(reader, fw_node, log, patched_fw=None):
     except Exception as e:                      # noqa: BLE001 - never fail a Write over this
         log("Operator menu: rows an earlier Write added are left on it (%s)." % e, "warning")
         return [], {}, 0
+
+
+def _auto_update_writes(reader, fw_node, log, patched_fw=None):
+    """Simon (2026-12-17): ``(writes, overlay)`` turning Stern's automatic update install off in the game program
+    (:mod:`.auto_update`), flat in place with the same bytes as ``{file_offset: bytes}`` for the ``.sidx`` refresh,
+    or INTO the staged whole-file program (*patched_fw*), as :func:`_retire_menu_rows`. Nothing when it is already
+    off or the program has no check this knows (said in the log). Never raises."""
+    from . import auto_update as _AU
+    try:
+        if patched_fw is not None:
+            with open(_lp(patched_fw), "rb") as f:
+                elf = f.read()
+        else:
+            elf = bytes(reader.read_file_bytes(fw_node))
+        ov, s = _AU.overlay(elf)
+        if s is None:
+            log("Stern's automatic update install: this game program has no check PAD knows, so it was left as "
+                "it is. A Stern update downloaded over Insider Connected can restart the machine until the "
+                "operator sets updates to manual.", "warning")
+            return [], {}
+        if not ov:
+            log(_AU.DONE_TEXT, "info")
+            return [], {}
+        if patched_fw is not None:
+            buf = bytearray(elf)
+            for off, b in ov.items():
+                buf[off:off + len(b)] = b
+            with open(_lp(patched_fw), "wb") as f:
+                f.write(bytes(buf))
+            log(_AU.DONE_TEXT, "info")
+            return [], {}
+        writes = []
+        for off, b in sorted(ov.items()):
+            payload = b
+            for disk, cnt in reader.disk_ranges(fw_node, off, len(b)):
+                writes.append((disk, payload[:cnt]))
+                payload = payload[cnt:]
+        log(_AU.DONE_TEXT, "info")
+        return writes, ov
+    except Exception as e:                      # noqa: BLE001 - never fail a Write over this
+        log("Stern's automatic update install was left as it is (%s)." % e, "warning")
+        return [], {}
 
 
 class _MenuJobs:

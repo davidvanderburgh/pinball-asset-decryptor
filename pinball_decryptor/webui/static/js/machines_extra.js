@@ -138,6 +138,9 @@ function BootView({ address, sv, on }) {
     </div>
     ${note && !reading ? html`<div class="small err-ink">${note}</div>` : null}
     ${v ? html`
+      ${v.stern_update && v.stern_update.lines.length ? html`<div class="md-box"><div class="md-box-h">Stern update</div>
+        ${v.stern_update.lines.map((l, i) => html`<div key=${i} class="small">${l}</div>`)}
+        <div class="small"><a href="#" onClick=${(e) => { e.preventDefault(); call("shellx.getting_started_guide", "stern_updates"); }}>How Stern updates work on a card made with PAD</a></div></div>` : null}
       <${BootScreen} v=${v} />
       ${v.menu ? html`<div class="md-box"><div class="md-box-h">On the boot menu</div>
         ${v.menu.items.map((it, i) => html`<${Item} key=${it.i} it=${it} n=${i + 1} />`)}</div>` : null}

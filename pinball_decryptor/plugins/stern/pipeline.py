@@ -1056,9 +1056,15 @@ def _guard_updater_on(pipe):
         pipe._log("Stern's updater could not be read on this image (%s), so it was left as it is." % e, 'warning')
         return ''
     if before == 'guarded':
-        pipe._log(update_guard.GUARD_TEXT, 'info')
-        return update_guard.GUARD_TEXT
-    if before != 'open':
+        # Simon (2026-12-17): the guard also carries the list of game programs whose automatic install a Write
+        # turned off (core/update_guard.py PROGRAMS); a card guarded by an earlier Write gets it renewed
+        try:
+            current = update_guard.programs_on(out) == update_guard.program_lines(out)
+        except (ExtrasError, OSError, ValueError):
+            current = True
+        if current:
+            return update_guard._said(pipe._log, update_guard.program_lines(out))
+    elif before != 'open':
         return update_guard.apply_to_build(pipe.original_path, out, log=pipe._log)  # says why it is left alone
     marker = str(ssh_card.pending_marker(out))
     try:

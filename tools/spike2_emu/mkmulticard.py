@@ -3937,6 +3937,9 @@ def ensure_menu_hook(p2_image, stage_dir):
 
 
 UPDATE_SCRIPT = "/etc/init.d/update"
+#: core/update_guard.PROGRAMS: the game programs whose automatic install is off, one "path size offset word" a
+#: line; with one of them on /games the guard lets INSTALL pressed twice through
+GUARD_PROGRAMS = "/etc/pad-update-guard.programs"
 
 
 def _updateguard():
@@ -3946,6 +3949,62 @@ def _updateguard():
         sys.path.insert(0, here)
     import updateguard
     return updateguard
+
+
+def guard_programs(card, plan=None):
+    """The update guard's programs list for *card*: a line for every games tree whose program has Stern's
+    automatic update install off (:func:`auto_update_overlay`), as the tree reads at run time - the menu mounts
+    the chosen game on /games before the updater starts (/etc/init.d/game).  The same program twice is one line.
+    Never raises: '' when nothing could be read."""
+    _v, _s, ext4, _adj = _stern_plugins()
+    try:
+        from pinball_decryptor.plugins.stern import auto_update
+    except Exception:                                    # noqa: BLE001
+        return ""
+    lines = []
+    try:
+        trees = card_trees(card, plan)
+    except Exception:                                    # noqa: BLE001 - a card this cannot read lists nothing
+        return ""
+    for _i, part, sub in trees:
+        try:
+            f, r = open_source(card, part)
+            with f:
+                _title, gpath, _gino, gnode = tree_game(r, tree_root_inode(r, sub))
+                elf = r.read_file_bytes(gnode)
+            site = auto_update.site(elf)
+        except Exception:                                # noqa: BLE001 - one odd tree is left out
+            continue
+        if site and site.get("state") == "off":
+            line = "/games/%s %d %d %s" % (gpath, len(elf), site["off"], elf[site["off"]:site["off"] + 4].hex())
+            if line not in lines:
+                lines.append(line)
+    return "".join(x + "\n" for x in lines)
+
+
+def write_guard_programs(p2_image, stage_dir, text):
+    """Put the programs list *text* on the rootfs image *p2_image* (root's, 0644), or take it away when empty."""
+    try:
+        old = debugfs_cat(p2_image, GUARD_PROGRAMS) if debugfs_exists(p2_image, GUARD_PROGRAMS) else None
+    except Refused:
+        old = None
+    data = text.encode("utf-8")
+    if (old or b"") == data and (old is not None or not data):
+        return
+    q = dq(GUARD_PROGRAMS)
+    cmds = ["rm " + q] if old is not None else []
+    if data:
+        p = os.path.join(stage_dir, "pad-update-guard.programs")
+        with open(p, "wb") as f:
+            f.write(data)
+        cmds += ["write %s %s" % (dq(p), q), "set_inode_field %s mode 0%o" % (q, statmod.S_IFREG | 0o644),
+                 "set_inode_field %s uid 0" % q, "set_inode_field %s gid 0" % q]
+    debugfs_write_script(p2_image, cmds)
+    if data and debugfs_cat(p2_image, GUARD_PROGRAMS) != data:
+        raise Refused("%s read back differs from the list written" % GUARD_PROGRAMS)
+    if data:
+        say("%s: %d game program(s) with Stern's automatic update install off - INSTALL pressed twice in the "
+            "service menu installs a Stern update" % (GUARD_PROGRAMS, len(text.splitlines())))
 
 
 def ensure_update_guard(p2_image, stage_dir):
@@ -4011,7 +4070,7 @@ def _unguarded_rec(path, offset, size, rec):
 
 
 def inject_into_p2(p2_image, selector_dir, conf_text, stage_dir, media_files=None, replace_media=False,
-                   manifests=None, mode_sets=None):
+                   manifests=None, mode_sets=None, programs=None):
     """Modify an extracted rootfs image in place: /usr/local/codeselect/* (+ media/, + the JSON
     sidecars `manifests` names) and the hooked game script.  Idempotent (existing files are
     removed first; an existing media directory is
@@ -4066,7 +4125,8 @@ def inject_into_p2(p2_image, selector_dir, conf_text, stage_dir, media_files=Non
         inject_mode_sets(p2_image, mode_sets, mdir)
     if any(c == MENU_SO for (_s, c, _m) in items):
         ensure_menu_hook(p2_image, stage_dir)
-    ensure_update_guard(p2_image, stage_dir)                # PAD-1585
+    if ensure_update_guard(p2_image, stage_dir) and programs is not None:   # PAD-1585
+        write_guard_programs(p2_image, stage_dir, programs)
     rc, txt = e2fsck(p2_image)
     if rc != 0:
         raise Refused("p2 is not clean after injection (e2fsck rc=%d):\n%s" % (rc, txt))
@@ -4253,7 +4313,7 @@ def inject_card(card, selector_dir, conf_text, workdir=None, media_files=None, r
         stage = os.path.join(tmp, "stage")
         os.mkdir(stage)
         written = inject_into_p2(p2, selector_dir, conf_text, stage, media_files, replace_media, manifests,
-                                 mode_sets=mode_sets)
+                                 mode_sets=mode_sets, programs=guard_programs(card))
         say("writing the patched p2 back to %s @LBA %d" % (card, st))
         copy_range(p2, 0, card, st * SECTOR, cnt * SECTOR, "p2 write-back", sparse=False, progress=None)
         a, b = md5_file(p2), md5_range(card, st * SECTOR, cnt * SECTOR)
@@ -5507,6 +5567,7 @@ def p2_digest(path, cache_dir=None):
                             lambda p: getattr(man.tree.symlinks.get(p.lstrip("/")), "target", None)).lstrip("/")
     if upd in files:                   # PAD-1585: a guarded updater counts as Stern's own
         files[upd] = _unguarded_rec(path, st * SECTOR, cnt * SECTOR, files[upd])
+    files.pop(GUARD_PROGRAMS.lstrip("/"), None)          # the guard's list of programs is this tool's too
     keep = ts.TreeManifest(
         {k: v for k, v in files.items() if not k.startswith(P2_SKIP[0]) and k not in (P2_SKIP[1], game)},
         {k: v for k, v in man.tree.symlinks.items() if not k.startswith(P2_SKIP[0])},
@@ -5616,7 +5677,7 @@ def card_in_use(card):
     return None
 
 
-def bypass_tree_bytes(elf, sdata, gpath, title):
+def bypass_tree_bytes(elf, sdata, gpath, title, auto=True):
     """PURE: the validator bypass on a tree's bytes -> (state before, new ELF or None, new .sidx
     or None, notes).  The ELF is patched when armed; the .sidx record is refreshed whenever its
     digest disagrees with the ELF as it will be - NEVER gated on the ELF's state (a tree whose
@@ -5624,10 +5685,10 @@ def bypass_tree_bytes(elf, sdata, gpath, title):
     spk layer flags)."""
     valpatch, sidx, _e, _a = _stern_plugins()
     elf = bytearray(elf)
-    state = bypass_state(elf)
+    state = bypass_state(elf, auto=auto)
     notes = ["%s (%d bytes): %s" % (gpath, len(elf), state)]
     new_elf = None
-    if state in ("armed", "half"):
+    if state in ("armed", "half", "auto"):
         overlay, _status = valpatch.bypass_overlay(bytes(elf))
         for poff, b in sorted(overlay.items()):
             elf[poff:poff + len(b)] = b
@@ -5636,8 +5697,12 @@ def bypass_tree_bytes(elf, sdata, gpath, title):
             valpatch.find_validation_exec(bytes(elf)),
             ", grade restore off at 0x%x" % valpatch.find_grade_restore(bytes(elf))
             if valpatch.find_grade_restore(bytes(elf)) is not None else ", grade restore NOT located"))
+        for poff, b in sorted((auto_update_overlay(elf) if auto else {}).items()):
+            elf[poff:poff + len(b)] = b
+            new_elf = bytes(elf)
+            notes.append("automatic update install off at ELF offset 0x%x" % poff)
     new_sidx = None
-    if sdata is not None and state in ("armed", "half", "bypassed"):
+    if sdata is not None and state in ("armed", "half", "auto", "bypassed"):
         recs, _crc, fmt = sidx.parse_records(sdata)
         cands = [gpath, "%s/game" % title, "%s/game_real" % title]
         rec_path = next((c for c in cands if c in recs), None)
@@ -6122,7 +6187,7 @@ def bypass_explains(reader, root_ino, rels, by):
         spath, snode = tree_sidx(reader, root_ino)
         elf = reader.read_file_bytes(gnode)
         sdata = reader.read_file_bytes(snode) if snode is not None else None
-        state, new_elf, new_sidx, _notes = bypass_tree_bytes(elf, sdata, gpath, title)
+        state, new_elf, new_sidx, _notes = bypass_tree_bytes(elf, sdata, gpath, title, auto=False)
     except Exception:                        # noqa: BLE001 - a pair that cannot be read explains nothing
         return out
     if state != "bypassed" or new_elf is not None or new_sidx is not None:
@@ -6626,7 +6691,7 @@ def _update_locked(a, ts, card, dry):
                 live_b = tree_state(card, plan.trees[i][0], plan.trees[i][1])
             except Exception:                                # noqa: BLE001 - an unreadable tree is left alone
                 live_b = None
-            if live_b and live_b[0] in ("armed", "half"):
+            if live_b and live_b[0] in ("armed", "half", "auto"):
                 written_now = {c.rel for c in ch if c.op == "write"}
                 rels = [live_b[2]] + [r for r in sorted(tree.files)
                                       if r.startswith("spk/index/") and r.endswith(".sidx")]
@@ -7621,9 +7686,28 @@ def _stern_plugins():
     return valpatch, sidx, ext4, adjustments
 
 
-def bypass_state(elf):
+def auto_update_overlay(elf):
+    """Simon (2026-12-17), a machine that restarted every 11 minutes after Stern's 1.17 downloaded: the game
+    program asks Stern's updater to install a downloaded update by itself when the operator's setting is
+    "Install updates automatically", the update guard refuses it at the restart, and the game asks again.  The
+    same change a Write makes (plugins/stern/auto_update.py): that one comparison never matches, so the game
+    never asks by itself; the service menu's INSTALL still does.  -> {ELF offset: bytes}, empty when the program
+    has no such check or it is already off.  Every game on a multi-boot card gets it with the bypass, Stern's own
+    images too: an update installed there lands on the card."""
+    _stern_plugins()
+    try:
+        from pinball_decryptor.plugins.stern import auto_update
+        over, site = auto_update.overlay(bytes(elf))
+    except Exception:                                    # noqa: BLE001 - a program this does not know is left alone
+        return {}
+    return over if site and site.get("state") == "open" else {}
+
+
+def bypass_state(elf, auto=True):
     """'bypassed' (the entry already holds bx lr), 'armed' (a live validator was located),
-    'absent' (this build carries none) or 'unlocated' (it carries one we cannot pin)."""
+    'absent' (this build carries none) or 'unlocated' (it carries one we cannot pin).  'auto':
+    bypassed, but the game still asks Stern's updater to install a downloaded update on its own
+    (*auto* False leaves that out: the validator alone)."""
     valpatch, _s, _e, _adj = _stern_plugins()
     elf = bytes(elf)
     eoff = valpatch.find_validation_exec(elf)
@@ -7635,6 +7719,8 @@ def bypass_state(elf):
         roff = valpatch.find_grade_restore(elf)
         if roff is not None and elf[roff:roff + 4] != valpatch._MOV_R0_0:
             return "half"
+        if auto and auto_update_overlay(elf):
+            return "auto"
         return "bypassed"
     return "unlocated" if valpatch.carries_validator(elf) else "absent"
 
@@ -7642,6 +7728,7 @@ def bypass_state(elf):
 def bypass_words(state):
     return {"bypassed": "validator: bypassed", "armed": "validator: ARMED", "absent": "validator: none on this build",
             "half": "validator: HALF bypassed (the tick is off but a stale grade still restores - re-apply)",
+            "auto": "validator: bypassed, but Stern's automatic update install is still on (re-apply)",
             "unlocated": "validator: UNLOCATED (this build carries one the locator cannot pin)"}.get(state, "validator: ?")
 
 
@@ -7728,9 +7815,11 @@ def compute_bypass_writes(reader, root_ino):
     state = bypass_state(elf)
     notes = ["%s (%d bytes)" % (gpath, len(elf))]
     digests = {"game_path": gpath, "sidx_path": None}
-    if state not in ("armed", "half"):
+    if state not in ("armed", "half", "auto"):
         return state, [], notes, digests
     overlay, _status = valpatch.bypass_overlay(bytes(elf))
+    auto = auto_update_overlay(elf)
+    overlay = {**overlay, **auto}
     writes = []
     for poff, b in sorted(overlay.items()):
         elf[poff:poff + len(b)] = b
@@ -7742,6 +7831,8 @@ def compute_bypass_writes(reader, root_ino):
     notes.append("bx lr at ELF offset 0x%x%s" % (valpatch.find_validation_exec(bytes(elf)),
                                                  (", grade restore off at 0x%x" % roff) if roff is not None
                                                  else ", grade restore NOT located"))
+    for poff in sorted(auto):
+        notes.append("automatic update install off at ELF offset 0x%x" % poff)
     spath, snode = tree_sidx(reader, root_ino)
     if snode is None:
         notes.append("no .sidx manifest in this tree - the spk layer may flag the game file")
@@ -8488,7 +8579,7 @@ def bypass_card(card, plan=None, dry_run=False):
             print("image %d %s: validator: SKIPPED (%s)" % (i, dev, e))
             states[i] = "error"
             continue
-        if before in ("armed", "half") and writes and not dry_run:
+        if before in ("armed", "half", "auto") and writes and not dry_run:
             with open(card, "r+b") as f:
                 for disk, b in writes:
                     f.seek(disk)
@@ -8500,9 +8591,9 @@ def bypass_card(card, plan=None, dry_run=False):
         else:
             after = before
         line = bypass_words(after)
-        if before in ("armed", "half") and after == "bypassed":
+        if before in ("armed", "half", "auto") and after == "bypassed":
             line += " (was %s; %d bytes written)" % (before, sum(len(b) for (_d, b) in writes))
-        elif before in ("armed", "half") and dry_run:
+        elif before in ("armed", "half", "auto") and dry_run:
             line += " (dry run: %d bytes would be written)" % sum(len(b) for (_d, b) in writes)
         elif before == "bypassed":
             line += " (already)"

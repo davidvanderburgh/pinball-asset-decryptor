@@ -268,7 +268,7 @@ def test_bypass_explains_only_the_bypasss_own_pair_and_only_when_the_card_agrees
             return b"bytes of %d" % node["ino"]
 
     settled = ("bypassed", None, None, [])
-    monkeypatch.setattr(mk, "bypass_tree_bytes", lambda elf, sdata, gpath, title: settled)
+    monkeypatch.setattr(mk, "bypass_tree_bytes", lambda elf, sdata, gpath, title, **_k: settled)
     bad = ["t/game", "spk/index/t.sidx", "t/other"]
     assert mk.bypass_explains(R(), 2, bad, {}) == {"t/game", "spk/index/t.sidx"}
     assert mk.bypass_explains(R(), 2, [], {}) == set()
@@ -280,10 +280,10 @@ def test_bypass_explains_only_the_bypasss_own_pair_and_only_when_the_card_agrees
     # nothing at all - those are the differences verify must keep reporting
     for verdict in (("armed", None, None, []), ("bypassed", b"new elf", None, []),
                     ("bypassed", None, b"new sidx", []), ("absent", None, None, [])):
-        monkeypatch.setattr(mk, "bypass_tree_bytes", lambda e, s, g, t, v=verdict: v)
+        monkeypatch.setattr(mk, "bypass_tree_bytes", lambda e, s, g, t, v=verdict, **_k: v)
         assert mk.bypass_explains(R(), 2, bad, {}) == set()
 
-    def boom(*_a):
+    def boom(*_a, **_k):
         raise ValueError("not an ELF")
     monkeypatch.setattr(mk, "bypass_tree_bytes", boom)
     assert mk.bypass_explains(R(), 2, bad, {}) == set()

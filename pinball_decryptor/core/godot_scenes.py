@@ -29,7 +29,7 @@ compiled into its ``pp`` program; Dutch Pinball's screens are Python code and
 encoded clips; Spooky's Unity titles keep scenes in Unity's binary asset
 files.  American Pinball keeps its loading bar and text styles in
 ``config/asset_list.yaml``, and its newer titles' screens in
-``assets/defs/*.json``; see core/ap_screens.py.
+``assets/defs/*.json``; see core/ap_screens.py and core/ap_defs.py.
 """
 
 import math

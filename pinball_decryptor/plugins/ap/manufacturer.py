@@ -42,7 +42,7 @@ class AmericanPinballManufacturer(Manufacturer):
         # FakePinPROC (tools/ap_emu).
         emulate_ap=True,
         # PAD-2160: the Scenes tab's loading screen and text styles
-        # (core/ap_screens.py).
+        # (core/ap_screens.py), and the apiav titles' screens (core/ap_defs.py).
         ap_screens=True,
         # PAD-2140: the Default Settings tab edits the package's
         # game_default_settings / game_default_data templates

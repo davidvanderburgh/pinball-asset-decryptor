@@ -43,8 +43,21 @@ values used in `{$EXPR}`). Ids starting "." are relative to the item's
 container. x/y/width/height are pixels or "%"; halign/valign are words or
 "%"; text `hjustify`/`vjustify`; colours `"#rrggbb"`, `"rrggbb"` or `[r,g,b]`
 (`textColor`, `fillColor`, `borderColor`). `screens.json` gives the screen
-(1920x1080 on Tank). Positioning rules (what x means under each alignment)
-must be read off rig screenshots, not guessed.
+(1920x1080 on Tank). `assets/ROOT` lists the defs files apiav loads, in
+order; a file not in it is never opened.
+
+Layout rules, measured on the rig with a calibration screen (apiav 1.7.1;
+every box matched to the pixel, `tests/test_pad2160_ap_defs.py` pins them):
+halign/valign beat x/y; center = (whole - size) // 2, right/bottom =
+whole - size, "N%" puts the near edge at N% of the parent (fractions
+truncate). No width/height: containers and rectangles fill the parent,
+pictures are their own size x scale, text is its own size. Borders draw
+inside the box; text's outline is a stroke and the letters sit in by its
+width; a line whose first letter leans left is pushed right (SDL_ttf).
+Text colour is fillColor when given, else textColor. An item's own x, y,
+sizes and colours beat its style's, but a style's halign/valign mixes with
+the item's own in no single rule, so such items are left fixed (their
+colours can still change). Container `scale` is not modelled.
 
 ## Plan
 
@@ -53,7 +66,7 @@ must be read off rig screenshots, not guessed.
    fill / outline colour / outline width; draw the loading screen (splash +
    bar + text) and let the bar move/resize/recolour and the text move up/down
    and recolour. Edits rewrite the value text only.
-3. AP apiav page: parse defs keeping value spans; resolve ids, styles,
+3. Done: AP apiav page (core/ap_defs.py). Parse defs keeping value spans; resolve ids, styles,
    containers, globals; draw a screen (Images, Rectangles, Text, first video
    frame); move/resize/recolour an item by rewriting its own x/y/width/height
    or colour (adding the key when it inherits it).

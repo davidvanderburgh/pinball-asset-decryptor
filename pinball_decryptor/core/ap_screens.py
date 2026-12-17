@@ -20,7 +20,8 @@ every layer.  The apiav titles (Hot Wheels, Tank, BBQ) draw everything through
 AP's own player, ``apiav``, from ``<game>/assets/defs/*.json``: the loading
 screen above never shows on them (the player's window covers the screen from
 the start, seen on the rig with Tank), and they have no FontStyles.
-:attr:`ApProject.apiav` marks them.
+:attr:`ApProject.apiav` marks them; their screens are edited by
+:mod:`.ap_defs` instead.
 
 How the loading screen is drawn was read from the framework's
 ``procgame/assetmanager.pyc`` of each title (PAD-2160) and matched on the

@@ -178,6 +178,14 @@ class ScenesTab(TabService):
         return self.ap.set_colour(path, hex_rgb)
 
     @rpc
+    def a_file(self, rel):
+        self.ap.pick_file(rel)
+
+    @rpc
+    def a_icolour(self, path, which, hex_rgb):
+        return self.ap.set_item_colour(path, which, hex_rgb)
+
+    @rpc
     def a_style(self, key, field, value):
         return self.ap.set_style(key, field, value)
 

@@ -21,7 +21,7 @@ import webui_shot  # noqa: E402
 MAKERS = [
     ("jjp", "graphics/Attract Mode/Drip_quick.webm", "Drip_quick", {}),
     ("spooky", "main_Data/StreamingAssets/Video/fangclub.webm", "fangclub",
-     {".spooky_meta": json.dumps({"game": "Halloween"}), "uptest/version_1.18.1.txt": "1.18.1\n"}),
+     {".spooky_meta": json.dumps({"game": "Halloween"}), "uptest/version_118.txt": "1.18\n"}),
     ("pb", "opt/game/media/Animations/amode/OOM_ATTRACT_HSTD_1.mp4", "OOM_ATTRACT_HSTD_1", {}),
 ]
 

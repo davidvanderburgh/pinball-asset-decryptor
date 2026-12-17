@@ -289,6 +289,21 @@ class PlayOptionsTab(TabService):
         return {"png": "data:image/png;base64," + base64.b64encode(png).decode("ascii")}
 
     @rpc
+    def battle_font_preview(self):
+        """Round 16 ("a preview of the fonts"): a sample line in each part's font, with the chosen outline -
+        ``{"png": data URL}``, or ``{"error": why}``."""
+        import base64
+        from ...plugins.stern import battle_build as BB
+        project, cfg = self._battle_cfg()
+        if cfg is None:
+            return {"error": "The battle is not offered for this card's game."}
+        try:
+            png = BB.font_preview(project, cfg)
+        except Exception as e:                              # noqa: BLE001 - a font that does not draw
+            return {"error": "The preview could not be drawn: %s" % e}
+        return {"png": "data:image/png;base64," + base64.b64encode(png).decode("ascii")}
+
+    @rpc
     def battle_reset(self):
         """Back to the game's preset and the default rounds (whether it is on stays)."""
         from ...plugins.stern import split_battle as SB
@@ -350,7 +365,7 @@ class PlayOptionsTab(TabService):
     @rpc
     def battle_file(self, path, kind, clear=False):
         """Pick the owner's picture (kind "picture"), animation (kind "sprite": a picture, an animated picture or a
-        video clip), intro video (kind "video"), music (kind "music") or font
+        video clip), intro video (kind "video"), music (kind "music"), a fighter's sound (kind "sound", round 16) or font
         (kind "font", PAD-2078 round 15: ``fonts.title``) for the setting at *path* (``fighters.0.2.picture``,
         ``fighters.1.0.sprite.hit``, ``locations.1.picture``, ``music.intro``); *clear* takes it off."""
         from ...plugins.stern import split_battle as SB
@@ -363,7 +378,8 @@ class PlayOptionsTab(TabService):
         exts, what, label = {"picture": (SB.PICTURE_EXTS, "picture", "Pictures"),
                              "sprite": (SB.SPRITE_EXTS, "animation", "Pictures, animations and video"),
                              "video": (SB.VIDEO_EXTS, "video", "Videos"),
-                             "font": (SB.FONT_EXTS, "font", "Fonts")}.get(
+                             "font": (SB.FONT_EXTS, "font", "Fonts"),
+                             "sound": (SB.MUSIC_EXTS, "sound", "Sounds")}.get(
             kind, (SB.MUSIC_EXTS, "music", "Sounds"))
         src = self.window.ask_open("battle_file", "Choose the %s" % what, [(label, " ".join("*" + e for e in exts))])
         if not src:

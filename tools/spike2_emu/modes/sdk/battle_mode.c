@@ -57,6 +57,7 @@ static struct pa_assets own = { .folder = BATTLE_SLUG };
 /* ---- the settings ------------------------------------------------------------------------------------------ */
 struct fighter { unsigned rgb; char kind[10]; unsigned value; int autofire; char pic[12];
                  char name[16]; char sub[62]; char ability[18]; char bio[182];
+                 char does[100];                /* round 16: what the ability does, in a sentence */
                  unsigned size;                 /* round 11: its own size, % of the battle's (0 = 100) */
                  unsigned hold_ms; int shake; };  /* round 11: its special move's least time on screen, its shake */
 /* a fighter's own animation (PAD-2078 round 2): a sheet of frames on the set, cols across */
@@ -101,6 +102,8 @@ static struct {
     int nf[2];
     struct anim an[2][NF][A_N];
     char intro[2][NF][16];                   /* a fighter's intro video: its clip's cue ("" none; round 3) */
+    char snd[2][NF][2][16];                  /* round 16: a fighter's own sounds, [special move, victory]: calls */
+    unsigned outline;                        /* round 16: the rim round words in a fighter's colour (white, black) */
     char place_pic[NPLACE][12], place[NPLACE][24];
     int nplace;
     char music[NMUSIC][NSLOT][16];           /* [music mode - 1][intro round1 round2 combo round3 ending select]: a bed */
@@ -169,6 +172,7 @@ static void parse(void)
     cfg.flipper[0] = 1u; cfg.flipper[1] = 2u;
     cfg.health = 100; cfg.damage = 5; cfg.power = 20; cfg.idle = 60; cfg.size = 200; cfg.card = 3;
     cfg.end_s = 8;
+    cfg.outline = PM_RGB(255, 255, 255);
     while (*s) {
         const char *line = s;
         s = word(s, w, sizeof w);
@@ -272,7 +276,8 @@ static void parse(void)
                 s = field(s, f->name, sizeof f->name);
                 s = field(s, f->sub, sizeof f->sub);
                 s = field(s, f->ability, sizeof f->ability);
-                field(s, f->bio, sizeof f->bio);
+                s = field(s, f->bio, sizeof f->bio);
+                field(s, f->does, sizeof f->does);          /* round 16; a card before it has none */
             }
         } else if (s_eq(w, "anim")) {      /* anim <side> <fighter> idle|hit|special <pic> fw fh cols n fps loop */
             char a[16], st[12];
@@ -318,6 +323,15 @@ static void parse(void)
             s = word(s, w, sizeof w); k = (unsigned)num(w);
             word(s, w, sizeof w); i = (unsigned)num(w);
             if (k >= 1 && k <= 2 && i >= 1 && i <= NF) drawn_f[k - 1][i - 1] = 1;
+        } else if (s_eq(w, "outline")) {   /* round 16: outline <rgb> */
+            word(s, w, sizeof w); cfg.outline = (unsigned)num64(w) & 0xffffffu;
+        } else if (s_eq(w, "fsound")) {    /* round 16: fsound <side> <fighter> special|win <cue> */
+            unsigned k, i;
+            s = word(s, w, sizeof w); k = (unsigned)num(w);
+            s = word(s, w, sizeof w); i = (unsigned)num(w);
+            s = word(s, w, sizeof w);
+            if (k >= 1 && k <= 2 && i >= 1 && i <= NF && (s_eq(w, "special") || s_eq(w, "win")))
+                word(s, cfg.snd[k - 1][i - 1][s_eq(w, "win")], sizeof cfg.snd[0][0][0]);
         } else if (s_eq(w, "intro")) {     /* intro <side> <fighter> <cue>: the clip (and call) of that cue */
             unsigned k, i;
             s = word(s, w, sizeof w); k = (unsigned)num(w);
@@ -394,7 +408,7 @@ static struct {
     int combo, powers;                       /* PAD-2169: the combo phase plays; the power bar and abilities are on */
 } b;
 
-static int set_h, font, font_t, font_n, font_x, use_f, pic_f[2][NF], pic_place[NPLACE], pic_a[2][NF][A_N];
+static int set_h, font, font_t, font_n, font_x, font_ts, font_ns, font_xs, use_f, pic_f[2][NF], pic_place[NPLACE], pic_a[2][NF][A_N];
 static int pic_map[5];                       /* round 14: the VS screen's playfield, each player's shots, swap halves */
 static unsigned rng = 2078u;
 static unsigned rnd(unsigned n) { rng = rng * 1103515245u + 12345u; return n ? (rng >> 16) % n : 0; }
@@ -407,6 +421,16 @@ static unsigned long in_phase(void) { return now_ms() - b.t0; }
 static void phase(int p) { b.phase = p; b.t0 = now_ms(); }
 
 static struct fighter *fig(int side) { return &cfg.f[side][b.pick[side] < cfg.nf[side] ? b.pick[side] : 0]; }
+
+/* round 16 (DoomWalrus666: "allow for each character to have a sound that plays during their special move and during
+ * victory"): the owner's sound of player *s*'s fighter, 0 its special move, 1 its victory */
+static void fighter_sound(int s, int which)
+{
+    const char *cue = cfg.snd[s][b.pick[s] < NF ? b.pick[s] : 0][which];
+    if (!cue[0]) return;
+    pm_log("battle: player %d's %s sound (%s)", s + 1, which ? "victory" : "special move", cue);
+    pa_call(&own, cue);
+}
 
 static void note(const char *s, unsigned rgb, unsigned ms)
 {
@@ -665,6 +689,7 @@ static void fire(int s)
     pm_snprintf(line, sizeof line, "%s: %s!", f->name, f->ability);
     note(line, f->rgb, 2500);
     act(s, A_SPECIAL);
+    fighter_sound(s, 0);
     pm_log("battle: player %d fires %s (%s %u)", s + 1, f->ability, f->kind, f->value);
     if (s_eq(f->kind, "blast")) harm(!s, (int)(cfg.health * f->value / 100u), "blast");
     else if (s_eq(f->kind, "freeze")) { b.until_freeze[s] = until; freeze_apply(); }
@@ -999,6 +1024,7 @@ static void ending(const char *why)
                (unsigned long long)pm_score_add(p ? p : 1u, pts));
     }
     music(5);
+    if (b.winner >= 0) fighter_sound(b.winner, 1);
     phase(P_ENDING);
 }
 
@@ -1050,23 +1076,50 @@ static void frame(float x, float y, float w, float h, float t, unsigned rgb, flo
 }
 /* PAD-2078 round 15 (DoomWalrus666: "different font options for the authors for different parts of the mode"): the
  * set's fonts "title" (big words, 44 and up), "name" (the fighters' names: ntext, notext, nfit) and "text" (the rest) */
-static int fnt(float size) { return use_f ? use_f : size >= 44.0f ? font_t : font_x; }
-static void text(const char *s, float x, float y, float size, int align, unsigned rgb, float a, float d)
+/* round 16: words under SMALL_BELOW px come from the part's small bake ("<part>_s"): the 48 px one shrunk to a third
+ * filled in (heavy faces turned to white bars); a set from before has none and draws from the big one as it did */
+#define SMALL_BELOW 30.0f
+static int fnt(float size)
 {
-    if (font) pm_gfx_text(fnt(size), s, x, y, size, align, rgb, a, d);
+    int f = use_f ? use_f : size >= 44.0f ? font_t : font_x, sm = 0;
+    if (size < SMALL_BELOW) sm = f == font_n ? font_ns : f == font_t ? font_ts : f == font_x ? font_xs : 0;
+    return sm ? sm : f;
 }
+static int luma(unsigned rgb) { return (int)((((rgb >> 16) & 255) * 30 + ((rgb >> 8) & 255) * 59 + (rgb & 255) * 11) / 100); }
 /* PAD-2078 round 14 (DoomWalrus666: "SPACEGODZILLA WINS ... sometimes it cannot be read against the background.
- * Please always apply a white outline"): words in a fighter's colour get a white rim, the words drawn round it */
+ * Please always apply a white outline"): words in a fighter's colour get a rim, the words drawn round it; round 16
+ * ("allow for black or white outlines on the text"): the owner's colour, cfg.outline */
+/* a frame's list takes PM_GFX_MAX_QUADS (2048) quads, one a glyph: rims are four more of each glyph, so they draw
+ * from RIM_QUADS a frame (reset in draw()); once spent, the words come plain rather than half the screen dropping */
+#define RIM_QUADS 1000
+#define RIM_LEAST 16.0f
+static int rim_left = RIM_QUADS;
+/* a quad's tint 0 is "none, the picture's own colours" (pad_mode_runtime.c), and a font's own colour is white: black
+ * (PM_RGB(0, 0, 0) is 0) is drawn as the nearest black there is, or black rims came out white */
+static unsigned ink(unsigned rgb) { return rgb ? rgb : PM_RGB(1, 1, 1); }
+static int glyphs(const char *s) { int n = 0; for (; *s; s++) if (*s != ' ' && (*s & 0xC0) != 0x80) n++; return n; }
 static void otext(const char *s, float x, float y, float size, int align, unsigned rgb, float a, float d)
 {
-    static const float ox[8] = { 1, 0.7071f, 0, -0.7071f, -1, -0.7071f, 0, 0.7071f };
-    static const float oy[8] = { 0, 0.7071f, 1, 0.7071f, 0, -0.7071f, -1, -0.7071f };
-    float t = clampf(size / 18.0f, 1.5f, 4.0f);
-    int k, f = fnt(size);
+    static const float ox[4] = { 0.7071f, -0.7071f, -0.7071f, 0.7071f };
+    static const float oy[4] = { 0.7071f, 0.7071f, -0.7071f, -0.7071f };
+    float t = clampf(size / 18.0f, 1.5f, 4.0f) * 1.2f;
+    int k, f = fnt(size), cost;
     if (!font || !s || !*s) return;
-    for (k = 0; k < 8; k++)
-        pm_gfx_text(f, s, x + ox[k] * t, y + oy[k] * t, size, align, PM_RGB(255, 255, 255), a, d - 0.01f);
-    pm_gfx_text(f, s, x, y, size, align, rgb, a, d);
+    cost = 4 * glyphs(s);
+    if (size >= RIM_LEAST && cost <= rim_left) {
+        rim_left -= cost;
+        for (k = 0; k < 4; k++)
+            pm_gfx_text(f, s, x + ox[k] * t, y + oy[k] * t, size, align, ink(cfg.outline), a, d - 0.01f);
+    }
+    pm_gfx_text(f, s, x, y, size, align, ink(rgb), a, d);
+}
+/* round 16 (DoomWalrus666: "Have black or white outlines on text, author's choice"): every word gets the owner's
+ * rim, but for words already near its colour (white words in a white rim would only smear) */
+static void text(const char *s, float x, float y, float size, int align, unsigned rgb, float a, float d)
+{
+    int gap = luma(rgb) - luma(cfg.outline);
+    if (gap > 60 || gap < -60) { otext(s, x, y, size, align, rgb, a, d); return; }
+    if (font) pm_gfx_text(fnt(size), s, x, y, size, align, ink(rgb), a, d);
 }
 /* round 14: *size*, made smaller (to *least*) when *s* would be wider than *w* */
 static float fit(const char *s, float size, float w, float least)
@@ -1221,8 +1274,15 @@ static void draw_select(void)
     notext(f->name, 1090, 460, nfit(f->name, 40, 430, 20), PM_ALIGN_CENTER, f->rgb, 1, 3);
     text(f->sub, 1090, 506, fit(f->sub, 22, 430, 14), PM_ALIGN_CENTER, PM_RGB(220, 220, 230), 1, 3);
     pm_snprintf(line, sizeof line, "%s", b.powers ? f->ability : "");   /* PAD-2169: no ability with it Off */
-    text(line, 1090, 548, fit(line, 28, 430, 16), PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 3);
-    text_box(f->bio, 1090, 594, 420, 128, 22, PM_RGB(230, 230, 240), 1, 3);   /* round 14: wrapped, inside the box */
+    if (b.powers && f->does[0]) {    /* round 16 (DoomWalrus666: "Display what each character's special ability does
+                                      * on their character card"): its name, what it does under it, then the bio */
+        text(line, 1090, 540, fit(line, 26, 430, 16), PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 3);
+        text_box(f->does, 1090, 572, 420, 50, 19, PM_RGB(255, 236, 150), 1, 3);
+        text_box(f->bio, 1090, 628, 420, 96, 20, PM_RGB(230, 230, 240), 1, 3);
+    } else {
+        text(line, 1090, 548, fit(line, 28, 430, 16), PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 3);
+        text_box(f->bio, 1090, 594, 420, 128, 22, PM_RGB(230, 230, 240), 1, 3);   /* round 14: wrapped, in the box */
+    }
     text(s ? "RIGHT FLIPPER: NEXT    LEFT FLIPPER: BACK    ACTION: PICK"
            : "LEFT FLIPPER: BACK    RIGHT FLIPPER: NEXT    ACTION: PICK", 680, 730, 22, PM_ALIGN_CENTER,
          PM_RGB(160, 160, 180), 1, 3);
@@ -1264,6 +1324,15 @@ static void draw_map(float x, float y, float h, float a, float d)
     }
 }
 
+/* round 16 (DoomWalrus666: "Allow for the Round opening to be skipped by pressing both flippers - put this
+ * instruction on screen"): the VS screen and each round's card; a press this soon after it came up does not count */
+#define SKIP_AFTER_MS 700u
+static unsigned long skipped;                /* the round card a player skipped: its b.t0 + 1 */
+static void skip_hint(float a)
+{
+    box(SW / 2 - 230, SH - 44, 460, 36, PM_RGB(0, 0, 0), 0.6f * a, 6);
+    text("PRESS BOTH FLIPPERS TO SKIP", SW / 2, SH - 40, 24, PM_ALIGN_CENTER, PM_RGB(220, 220, 230), a, 6.1f);
+}
 static void draw_intro(void)
 {
     float t = (float)in_phase() / 1000.0f, k = clamp01(t / 1.2f), z;
@@ -1283,6 +1352,7 @@ static void draw_intro(void)
     }
     draw_map(680, 360, 380, clamp01((t - 1.6f) / 0.4f), 2.5f);   /* round 14: under the VS, between the portraits */
     text(cfg.place[b.place], 680, 40, 40, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), clamp01(t - 2.0f), 3);
+    skip_hint(k);
 }
 
 static void bar(float x, float y, float w, float h, float v, unsigned rgb, int right, float d)
@@ -1475,8 +1545,10 @@ static void draw_hud(void)
         if (!b.powers) continue;                   /* PAD-2169: BATTLE ABILITIES Off - no power bar */
         bar(s ? SW - 460 : 90, 82, 250, 16, (float)b.power[s] / 100.0f,
             b.ready[s] && blink(150) ? PM_RGB(255, 255, 255) : f->rgb, s, 5.3f);
+        /* round 16 (DoomWalrus666: "special ability name ... gets covered up by the P2 power bar"): its own line
+         * under the power bar, inside the panel, made smaller to fit */
         pm_snprintf(line, sizeof line, "%s", f->ability);
-        text(line, s ? SW - 470 + 200 : 350, 80, 18, s ? PM_ALIGN_RIGHT : PM_ALIGN_LEFT,
+        text(line, s ? SW - 90 : 90, 101, fit(line, 19, 370, 12), s ? PM_ALIGN_RIGHT : PM_ALIGN_LEFT,
              b.ready[s] ? PM_RGB(255, 230, 90) : PM_RGB(200, 200, 210), 1, 5.3f);
     }
     box(SW / 2 - 110, 6, 220, 118, PM_RGB(0, 0, 0), 0.65f, 5);
@@ -1544,6 +1616,7 @@ static void draw_ready(void)
         pm_snprintf(line, sizeof line, "%u MORE BALLS AT %u SECONDS", r->add_balls, r->add_at);
         text(line, 680, 460, 30, PM_ALIGN_CENTER, PM_RGB(255, 160, 60), 1, 5.0f);
     }
+    skip_hint(1);
     (void)how;
 }
 
@@ -1692,6 +1765,7 @@ static void draw_ending(void)
 static void draw(void)
 {
     if (!pm_gfx_begin()) return;
+    rim_left = RIM_QUADS;
     switch (b.phase) {
     case P_SELECT: draw_select(); break;
     case P_PLACE:  draw_place(); break;
@@ -1730,6 +1804,9 @@ static void begin_fight(void)
     if (!font_t) font_t = font;
     if (!font_n) font_n = font;
     if (!font_x) font_x = font;
+    font_ts = set_h ? pm_gfx_font(set_h, "title_s") : 0;
+    font_ns = set_h ? pm_gfx_font(set_h, "name_s") : 0;
+    font_xs = set_h ? pm_gfx_font(set_h, "text_s") : 0;
     for (s = 0; s < 2; s++)
         for (i = 0; i < cfg.nf[s]; i++) pic_f[s][i] = set_h ? pm_gfx_picture(set_h, cfg.f[s][i].pic) : 0;
     for (i = 0; i < cfg.nplace; i++) pic_place[i] = set_h ? pm_gfx_picture(set_h, cfg.place_pic[i]) : 0;
@@ -2077,8 +2154,17 @@ static void on_tick(void)
     case P_SELECT: step_select(in); break;
     case P_PLACE:  step_place(in); break;
     case P_CLIPS:  step_clips(in); break;
-    case P_INTRO:  if (in_phase() > 6500u) ready_first(); break;
-    case P_READY:  if (in_phase() > cfg.card * 1000u && (b.home || !b.draining)) round_begin(); break;
+    case P_INTRO:
+        if (in_phase() > 6500u) ready_first();
+        else if (in_phase() > SKIP_AFTER_MS && both_flippers(in)) { pm_log("battle: a player skips the VS screen"); ready_first(); }
+        break;
+    case P_READY:                                  /* round 16: both flippers skip the round's card */
+        if (skipped != b.t0 + 1u && in_phase() > SKIP_AFTER_MS && both_flippers(in)) {
+            skipped = b.t0 + 1u;
+            pm_log("battle: a player skips round %d's card", b.round + 1);
+        }
+        if ((in_phase() > cfg.card * 1000u || skipped == b.t0 + 1u) && (b.home || !b.draining)) round_begin();
+        break;
     case P_ROUND:  step_round(in); break;
     case P_COMBO:  step_combo(in); break;
     case P_ENDING:

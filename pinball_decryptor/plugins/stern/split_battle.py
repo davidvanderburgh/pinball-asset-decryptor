@@ -127,6 +127,13 @@ PRESET_COLOURS = (("#ff0000", "Red"), ("#ff6000", "Orange"), ("#ffc000", "Yellow
 FONT_PARTS = (("title", "Titles"), ("name", "Names"), ("text", "Other text"))
 FONT_DEFAULTS = {"title": "impact", "name": "impact", "text": "standard"}
 FONT_EXTS = (".ttf", ".otf")
+#: round 16 ("Have black or white outlines on text, author's choice"): the rim round every word on the screen. Black by
+#: default (the reporter found it easier to read); a card built before it has no "outline" line and keeps white.
+OUTLINES = (("black", "Black", "000000"), ("white", "White", "ffffff"))
+OUTLINE_DEFAULT = "black"
+#: round 16 ("Have a sound for each character's special move and a sound for victory"): a fighter's own sounds, a
+#: .wav each, played as the code mode's calls (sharing the mode's calls with the intro videos' sounds)
+FIGHTER_SOUNDS = ("sound_special", "sound_win")
 _WIN = r"C:\Windows\Fonts" + "\\"
 _MAC = "/System/Library/Fonts/Supplemental/"
 _MS = "/usr/share/fonts/truetype/msttcorefonts/"
@@ -429,6 +436,14 @@ def clean_frame(fr):
             "x": _int(fr.get("x"), 0, 100, 50), "y": _int(fr.get("y"), 0, 100, 50)}
 
 
+def does_text(kind, value):
+    """What a fighter's special ability does, in a sentence (the select screen shows it under the ability's name)."""
+    a = ABILITIES.get(kind) or ABILITIES["blast"]
+    if kind == "addball":
+        return "1 more ball joins the fight." if int(value) == 1 else "%d more balls join the fight." % int(value)
+    return a[3].replace("{v}", str(value))
+
+
 def clean_fighter(f):
     """One fighter, every field there and in range."""
     f = f if isinstance(f, dict) else {}
@@ -443,6 +458,8 @@ def clean_fighter(f):
         "picture": str(f.get("picture") or ""),
         "sprite": clean_sprite(f.get("sprite")),
         "intro": str(f.get("intro") or ""),
+        "sound_special": str(f.get("sound_special") or ""),
+        "sound_win": str(f.get("sound_win") or ""),
         "size": _int(f.get("size"), FIGHTER_SIZE[0], FIGHTER_SIZE[1], FIGHTER_SIZE_DEFAULT),
         "frame": clean_frame(f.get("frame")),
         "ability": {"name": _clip(ab.get("name"), ABILITY_NAME_MAX).upper() or ABILITIES[kind][0].upper(),
@@ -537,6 +554,8 @@ def clean(cfg):
         "card": _int(cfg.get("card"), CARD[0], CARD[1], CARD_DEFAULT),
         "victory": _int(cfg.get("victory"), VICTORY[0], VICTORY[1], VICTORY_DEFAULT),
         "fonts": clean_fonts(cfg.get("fonts")),
+        "outline": cfg.get("outline") if cfg.get("outline") in dict((k, 1) for k, _l, _h in OUTLINES)
+        else OUTLINE_DEFAULT,
         "music": {k: str(music.get(k) or "") for k in MUSIC_KEYS if music.get(k)},
     }
 
@@ -656,7 +675,8 @@ def intro_cue(side, index):
     return "f%d_%d" % (side + 1, index + 1)
 
 
-def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", flippers=None, anims=(), intros=()):
+def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", flippers=None, anims=(), intros=(),
+             sounds=()):
     """``battle.cfg``: the runtime's whole battle. *shot_masks* maps a shot's name to its mask (the title's profile);
     *buttons* the cabinet's switch ids (``left``, ``right``, ``action``, ``start``, ``lane``), *music* maps a slot to
     the name of the music bed the mode switches to for it (``music`` = its own first bed, else the slot's name: the
@@ -664,7 +684,8 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     flipper mask (the game's flipper list: bit 0 its first flipper), the ones a freeze stops (the preset's
     ``flippers``). *anims* are the fighters' animation sheets on the set: ``(side, index, state, picture, frame_w,
     frame_h, columns, frames, fps, loop)`` (:func:`.battle_build.sprite_sheets`). *intros* are the ``(side, index)``
-    of the fighters whose intro video the code mode carries (as the clip of :func:`intro_cue`)."""
+    of the fighters whose intro video the code mode carries (as the clip of :func:`intro_cue`). *sounds* are the
+    ``(side, index, "special"|"win", cue)`` of the fighters' own sounds the code mode carries as calls."""
     cfg = clean(cfg)
     bad = problems(cfg, list(shot_masks))
     if bad:
@@ -681,6 +702,7 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     L.append("size %d" % cfg.get("size", SIZE_DEFAULT))           # round 10: the fighters' size, %
     L.append("card %d" % cfg.get("card", CARD_DEFAULT))           # round 14: seconds a round's card shows
     L.append("end %d" % cfg.get("victory", VICTORY_DEFAULT))       # round 15: seconds the victory screen stays up
+    L.append("outline %s" % dict((k, h) for k, _l, h in OUTLINES)[cfg["outline"]])   # round 16: the text's rim
     for k, r in enumerate(cfg["rounds"]):
         L.append("round %d %d %s %d %d %d %d %d %d 2 %s %s %d %d %s %s %d" % (     # round 7: the 2x group, the 3x
             k + 1, r["seconds"], r["lit"], r["count"], r["every"], r["bonus"], r["balls"], r["add_balls"], r["add_at"],
@@ -703,9 +725,10 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     for k, side in enumerate(cfg["fighters"]):
         for i, f in enumerate(side):
             a = f["ability"]
-            L.append("fighter %d %s %s %d %d %s %s|%s|%s|%s" % (
+            L.append("fighter %d %s %s %d %d %s %s|%s|%s|%s|%s" % (      # round 16: what its ability does, last
                 k + 1, _rgb(f["color"]), a["kind"], a["value"], 1, picture_name(k, i),
-                _words(f["name"]), _words(f["sub"]), _words(a["name"]), _words(f["bio"])))
+                _words(f["name"]), _words(f["sub"]), _words(a["name"]), _words(f["bio"]),
+                _words(does_text(a["kind"], a["value"]))))
             if f.get("size", FIGHTER_SIZE_DEFAULT) != FIGHTER_SIZE_DEFAULT:   # round 11: its own size
                 L.append("fsize %d %d %d" % (k + 1, i + 1, f["size"]))
             sp = clean_sprite(f.get("sprite"))           # round 11: how long its special move holds, and its shake
@@ -717,6 +740,8 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
                                                         int(round(a[8])), int(bool(a[9]))))
     for k, i in intros:
         L.append("intro %d %d %s" % (k + 1, i + 1, intro_cue(k, i)))
+    for k, i, which, cue in sounds:              # round 16: "fsound <side> <fighter> special|win <cue>"
+        L.append("fsound %d %d %s %s" % (k + 1, i + 1, which, cue))
     for i, p in enumerate(cfg["locations"]):
         L.append("place %s %s" % (place_picture_name(i), _words(p["name"])))
     for key in MUSIC_KEYS:                        # "music round1 <bed>", "music round1@2 <bed>" (music mode 2's)
@@ -816,7 +841,8 @@ def file_refs(cfg):
     refs = []
     for side in cfg.get("fighters") or []:
         for f in side:
-            refs += [f.get("picture"), f.get("intro")] + [(f.get("sprite") or {}).get(k) for k in SPRITE_STATES]
+            refs += [f.get("picture"), f.get("intro"), f.get("sound_special"), f.get("sound_win")]
+            refs += [(f.get("sprite") or {}).get(k) for k in SPRITE_STATES]
     refs += [x.get("picture") for x in cfg.get("locations") or []]
     refs += list((cfg.get("music") or {}).values())
     refs += [v for v in (cfg.get("fonts") or {}).values() if isinstance(v, str) and v.startswith(ASSET_DIR + "/")]
@@ -960,6 +986,7 @@ def page_state(project, game, port_text):
         "card_min": CARD[0], "card_max": CARD[1],
         "victory_min": VICTORY[0], "victory_max": VICTORY[1],
         "colour_presets": [{"value": c, "label": n} for c, n in PRESET_COLOURS],
+        "outlines": [{"value": k, "label": n} for k, n, _h in OUTLINES],
         "font_parts": [{"key": k, "label": n} for k, n in FONT_PARTS],
         "font_faces": [{"value": k, "label": n} for k, n, _p in FONT_FACES if k == "standard" or face_file(k)]
                       + [{"value": v, "label": "%s (not on this computer: Standard is used)" % dict(

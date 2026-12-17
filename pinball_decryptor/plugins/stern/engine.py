@@ -26012,8 +26012,15 @@ def _mode_shared_sound(s, what, ctx, audio_edits, grows, mine, work_dir, log):
     # again, and the records it gave other sounds are left for them
     ident = "mode|%s|%s" % (slug, s.get("key"))
     kept, held = _host_kept(ident), _hosts_held(ident)
+    # PAD-2078 round 16: a SWAPPED call whose mode has taken every carrier shares one, the one its mode's calls use
+    # least: the runtime swaps each call's own record in by its cue (``swap ... call:<cue>``) as it plays, so only
+    # two of them at once cut each other short. Before, the call was left off the card.
+    uses = ctx.setdefault("by_mode_uses", {}).setdefault(slug, {})
+    full = bool(s.get("swap")) and not s.get("music") and all(r in taken for r in cands)
+    if full:
+        cands = sorted(cands, key=lambda r: uses.get(r, 0))
     for req in cands:
-        if req in taken and req != main:
+        if req in taken and req != main and not full:
             continue
         if req not in ctx["located"]:
             try:
@@ -26095,8 +26102,14 @@ def _mode_shared_sound(s, what, ctx, audio_edits, grows, mine, work_dir, log):
     audio_edits[host] = wav
     grows[host] = (emitted_length(hlen), max(int(want), clen, hlen))
     mine.add(host)
+    shared = req in taken
     taken.add(req)
+    uses[req] = uses.get(req, 0) + 1
     _host_note(ident, host, req)
+    if shared:
+        log("Modes: %s shares request %d with %d other sound(s) of its mode: every carrier the title has is taken "
+            "by the mode's other sounds. Each plays its own recording; two of them at once cut each other short."
+            % (what, req, uses[req] - 1), "info")
     if s.get("key") == "music":
         ctx.setdefault("music_req", {})[slug] = req          # PAD-658: its further beds ride this carrier
     log("Modes: %s (%s, %.2f s) goes on the card as a new record (a copy of sound idx %d%s) that "

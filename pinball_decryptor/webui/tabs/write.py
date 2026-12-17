@@ -1556,6 +1556,7 @@ class WriteTab(TabService):
         """A Stern Spike 2 build on a computer that can grow one: the only
         build card_size.py grows (not on macOS: see card_size_supported)."""
         mfr = self.mfr
+        # parity: only Spike 2 builds can be grown by card_size
         return bool(mfr is not None and mfr.key == "stern"
                     and getattr(mfr, "current_era", "spike2") == "spike2"
                     and self.cap("write") and card_size_supported())
@@ -1901,6 +1902,7 @@ class WriteTab(TabService):
         """A Stern Spike 2 image build: EDITION grows the game program. PAD-1325: a Spike 3
         card's too (its 64-bit program's menu, spike3_menu)."""
         mfr = self.mfr
+        # parity: EDITION grows the Stern Spike 2 and Spike 3 game program
         return bool(mfr is not None and mfr.key == "stern"
                     and getattr(mfr, "current_era", "spike2") in ("spike2", "spike3")
                     and self.cap("write") and not self._is_direct())
@@ -2029,6 +2031,7 @@ class WriteTab(TabService):
         PAD-2146: Spike 3 too)."""
         mfr = self.mfr
         era = getattr(mfr, "current_era", "spike2") if mfr is not None else ""
+        # parity: PAD card levels are built into Stern Spike 2 and Spike 3 images
         if not (mfr is not None and mfr.key == "stern" and era in ("spike2", "spike3")
                 and self.cap("write") and not self._is_direct()):
             self.set(project_card_cap=False)
@@ -2050,6 +2053,7 @@ class WriteTab(TabService):
                  project_card_chars_tip=PROJECT_CHARS_TIP,
                  project_card_label=PROJECT_CARD_LABEL, project_card_tip=PROJECT_CARD_TIP,
                  project_card_levels=[{"value": v, "label": label,
+                                       # parity: dispatch, Spike 3 has its own wording for Full
                                        "title": PROJECT_FULL_SPIKE3 if era == "spike3" and v == "full" else tip}
                                       for v, label, tip in PROJECT_LEVELS])
 
@@ -2615,6 +2619,7 @@ class WriteTab(TabService):
         self._flash = FlashDialog(
             self.ctx.loop, mfr, on_flash,
             network_project=(self.window.write_assets_var.get().strip()
+                             # parity: gap, not ported yet: network project in the flash dialog for Spike 3
                              if getattr(mfr, "_era", "") == "spike2" else ""),
             original_size=orig_size, original_path=orig,
             initial_image=initial,

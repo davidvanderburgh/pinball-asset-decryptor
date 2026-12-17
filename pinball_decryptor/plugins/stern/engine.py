@@ -419,6 +419,7 @@ def _spike3_card(path):
     """Is the card image at *path* a Stern Spike 3 secure card (PAD-1186)?"""
     try:
         from . import spike3
+        # parity: dispatch, tells a Spike 3 card from a Spike 2 card
         return spike3.is_spike3_card(_lp(path))
     except Exception:                                   # noqa: BLE001
         return False
@@ -427,6 +428,14 @@ def _spike3_card(path):
 #: PAD-1186: set while the write core works on a Spike 3 volume, for the
 #: checks deep inside it that see only files (:func:`_intact_verdict`)
 _SPIKE3_RUN = threading.local()
+
+
+def spike3_scene_sets():
+    """PAD-2144: ``(sets, folder)`` - the image sets the last Spike 3 :func:`_compute_patches` on this thread built
+    (each theme's scene files in *folder*, which the caller removes), or ``(None, "")``; taken, so asked once."""
+    got = getattr(_SPIKE3_RUN, "scene_sets", None)
+    _SPIKE3_RUN.scene_sets = None
+    return got if got else (None, "")
 
 
 def _is_spike3(disk_f):
@@ -473,6 +482,7 @@ def _locate(disk_f, partitions):
         if img_ino is not None and img_only is None:
             img_only = (r, r.read_inode(img_ino))
     if img_only is not None:
+        # parity: dispatch, a Spike 3 games volume has its own layout
         if _is_spike3(disk_f):
             # PAD-1186: a Spike 3 games volume (spike3_card.GamesVolume) has
             # no Spike 2 program beside image.bin - its game is an aarch64
@@ -575,6 +585,7 @@ _LEAVE_OUT = threading.local()
 # PAD-306: why this thread's last patch computation left the project's modes out (``.why``),
 # so write_overrides can put it in the set's manifest and Try it can say it, rather than
 # "the log says why" over a nine-minute log.
+# parity: not a gate, a thread-local that records why modes were left out
 _MODES_LEFT_OUT = threading.local()
 # PAD-505: while write_overrides computes a set, the edits that land in a card file's HOLE
 # with something other than zeros (``.writes``, ``[(node, file_off, bytes)]``: see
@@ -2363,6 +2374,7 @@ def program_text_needs_refresh(assets_dir, rows):
         with open(os.path.join(assets_dir, text_manifest.RELDIR,
                                _PROGRAM_MODES_FILE), encoding="utf-8") as f:
             got = json.load(f)
+        # parity: PAD-2162 mode maker for Spike 1
         if got.get("era") == "spike1":
             return False
         rev = int(got.get("rev") or 0)
@@ -4016,6 +4028,7 @@ def _colour_baked_videos(assets_dir, video_edits, disk_f):
     intact, which would drop the colors.  PAD-2149: the project's profile is
     the game program's shaders on Spike 3 too, so it is not in the files.
     A Spike 2 card keeps its own intact check, so nothing changes there."""
+    # parity: dispatch, Spike 3 patches shaders in the program, Spike 2 keeps them in files
     if not _is_spike3(disk_f):
         return set()
     rels = ["video/" + f for f, _cp, _s in video_edits]
@@ -8882,6 +8895,7 @@ def _compute_patches(disk_f, parts, assets_dir, log, progress, cancel,
     (write_overrides), and a card written in place (*dest_is_device*) can't
     grow a file, so there :func:`_place` refuses them."""
     was3 = getattr(_SPIKE3_RUN, "on", False)
+    # parity: dispatch, each era has its own patch run
     _SPIKE3_RUN.on = _is_spike3(disk_f)
     try:
         return _compute_patches_rounds(
@@ -9090,6 +9104,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # Per-song music banks (music_catNN_*.wav) edited by the user — re-encoded
     # back into their image-scNN.bin banks (see _compute_music_patches).
     music_edits = _changed_music_banks(assets_dir, baseline)
+    # parity: dispatch, each era writes sounds its own way (Spike 3 plain PCM)
     if _is_spike3(disk_f):
         # PAD-1186: a Spike 3 card's sounds are written by spike3_write
         # (plain PCM in image.bin), never through the Spike 2 codec
@@ -9106,6 +9121,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # program edit with no file of the project behind it
     # PAD-2149: a Spike 3 card's 64-bit program is patched in place after the
     # card is written (spike3_write._colour_pass), not here
+    # parity: dispatch, Spike 3 patches shaders after the card is written
     shader_prof = (None if _is_spike3(disk_f)
                    else _shader_colour_profile(assets_dir))
     # PAD-444: a mode's own copy of a clip it shares with another mode - a new
@@ -9113,6 +9129,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # moved to its name (plugins/stern/clip_modes.py)
     from . import clip_modes as _clip_modes
     # (PAD-2000: a Spike 3 card's are spike3_write's, the 64-bit program moved there)
+    # parity: dispatch, Spike 3 makes its own clip copies in spike3_write
     own_clips = [] if _is_spike3(disk_f) else _clip_modes.records(assets_dir)
     # Recoloured display text (text/colors.tsv) — the colour lives in the scene,
     # not in the font, so this is a radium patch too.
@@ -9179,6 +9196,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # on exactly as one without the family would.
     from . import mode_write as _MW
     # PAD-1272: a Spike 3 volume's modes are spike3_write's (spike3_modes), never this build's
+    # parity: dispatch, Spike 3 modes are written by spike3_write
     _family = _mode_family_on() and "modes" not in _left and not _is_spike3(disk_f)
     # The own-sound gate, decided ONCE for this build.  A caller that closes
     # it (Try it's fast run) passes sound_ok=False, so a quick set can be
@@ -9196,6 +9214,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                      else {"ext4_available": _override_needs_no_mount})
     if "modes" in _left:
         pass                    # said once above, with the rest this run leaves out
+    # parity: dispatch, Spike 3 modes are planned by spike3_modes
     elif _is_spike3(disk_f):
         pass                    # PAD-1272: spike3_modes.plan says what the card takes
     elif not _family:
@@ -9313,6 +9332,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # PAD-1393 round 2: the settings the owner left off the card on the Service menu tab (round 3: until ticked)
     from . import service_menu as _SvM_off
     _menu_off = _SvM_off.off_keys(assets_dir)
+    # parity: dispatch, Spike 3 music modes are planned by spike3_modes
     _sm_off = "music_modes" in _left or _is_spike3(disk_f)
     sound_modes, sound_modes_prof = ((None, None) if _sm_off else _sound_modes_for_build(
         assets_dir, dest_is_device, log, **_mode_gate_kw))
@@ -9324,6 +9344,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # PAD-495: EDITION in the operator menu, the setting a multi-boot card of
     # this game's editions boots by
     # (PAD-1325: a Spike 3 card's is spike3_write's, spike3_menu grows its 64-bit program)
+    # parity: dispatch, Spike 3 editions are written by spike3_write
     editions = [] if _is_spike3(disk_f) else _editions_for_build(assets_dir, log)
     if editions and "edition" in _menu_off:
         editions = []
@@ -9333,6 +9354,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     picture_prof = _picture_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
     # image sets: a scene's variants, the one IMAGE SET picks read in its place (the modes' delivery)
     scenes_prof, scenes_sets = _scenes_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
+    _s3_scene_sets = None                               # PAD-2144: a Spike 3 card's (below)
     if scenes_sets and "image_set" in _menu_off and "themes" in _menu_off:
         # Simon (2026-12-16): THEMES picks the whole theme, IMAGE SET the pictures only - either one carries them
         scenes_prof, scenes_sets = None, None
@@ -9371,10 +9393,12 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # PAD-1115: a game screen that shows a replaced clip for a fixed time lasts as long as the clip - stime lines in
     # clips.cfg beside the runtime (the modes' delivery)
     # (PAD-1323: a Spike 3 card's are spike3_modes.plan's, from its 64-bit program: not read here too)
+    # parity: dispatch, Spike 3 screen times come from spike3_modes
     stime_lines, stime_prof = (([], None) if _is_spike3(disk_f) else
                                _screen_times_for_build(disk_f, parts, assets_dir, video_edits, dest_is_device, log,
                                                        cancel, **_mode_gate_kw))
     _stime_on = bool(stime_lines)
+    # parity: dispatch, Spike 3 has its own build path
     if _is_spike3(disk_f):
         # PAD-1272: a Spike 3 card's modes are spike3_write's (its games partition, the 64-bit
         # runtime: spike3_modes), and so are the score feed (PAD-1297: files alone), the random
@@ -9393,12 +9417,23 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # asked for is left out with its own sentence.
         from . import spike3_modes as _S3M
         for _line in _S3M.family_left_out_lines([w for w, on in (
-                ("picture settings", picture_prof is not None),
-                ("image sets", scenes_prof is not None)) if on]):
+                ("picture settings", picture_prof is not None),) if on]):
             log(_line, "warning")
         variant_slots, variant_prof, sound_modes, sound_modes_prof = {}, None, None, None
         _juke_clips = _clips_on = False
         editions, picture_prof = [], None
+        # PAD-2144: the image sets are spike3_modes.plan's (scenes.cfg beside the 64-bit runtime, IMAGE SET
+        # spike3_menu's); each theme's scene files are still built below, as on Spike 2, and handed over
+        _s3_scene_sets = scenes_sets if scenes_prof is not None else None
+        if _s3_scene_sets and "image_set" in _menu_off:
+            # Simon's THEMES row (the whole theme: pictures, video look, music) is Spike 2's; a Spike 3 card swaps the
+            # pictures only, which IMAGE SET picks
+            _s3_scene_sets = None
+            log("Themes: left out of this card. A Spike 3 card swaps a theme's pictures only, picked by the Image Set "
+                "row. Tick Image Set on the Service menu tab to carry them.", "warning")
+        elif _s3_scene_sets and "themes" not in _menu_off:
+            log("Themes: the THEMES row is left off this card. A Spike 3 card swaps a theme's pictures only, picked by "
+                "IMAGE SET.", "info")
         scenes_prof, scenes_sets = None, None
         # PAD-2143: phone Wi-Fi QR codes are spike3_modes.wifi_wanted's (_wifi_qr_for_build above has said whether
         # they go on)
@@ -9427,6 +9462,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         and not _hand_on and not _acc_on and not _cabs_on and not _comp_on and not _feed_on and not _rec_on
         and not stock_mode_edits and shader_prof is None
         and not own_clips and not score_edits
+        # parity: dispatch, Spike 2 menu stand-in rows only exist on Spike 2
         and not (not _is_spike3(disk_f)
                  and _SvM_off.placeholder_jobs(assets_dir, set(), lambda *_a, **_k: None)))
     if (not audio_edits and not music_edits and not video_edits
@@ -9439,6 +9475,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             and not _hand_on and not _acc_on and not _cabs_on and not _comp_on and not _feed_on and not _rec_on
             and not stock_mode_edits and shader_prof is None
             and not own_clips and not score_edits and not wifi_menu
+            and not _s3_scene_sets                      # PAD-2144: a Spike 3 card's themes
+            # parity: dispatch, Spike 2 menu stand-in rows only exist on Spike 2
             and not (not _is_spike3(disk_f)
                      and _SvM_off.placeholder_jobs(assets_dir, set(), lambda *_a, **_k: None))):
         # (PR #40 review: a row ticked on the Service menu tab is a change of its own, a placeholder when the
@@ -9675,6 +9713,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _gain_rows = {}           # every ticked row, {mode: default dB}; _room: each of their files' room to turn up
         _room = {}
         _own1 = set()             # PAD-1909: mode 1's slots (MODE 1 LOUDNESS), the Audio tab's own replacements there
+        # parity: dispatch, Spike 3 music loudness is set by spike3_write
         if sound_modes and getattr(sound_modes, "count", 0) and not _is_spike3(disk_f):
             from . import music_gain as _MG
             _gain_db = _MG.bake_db(assets_dir, sound_modes.count)
@@ -10113,7 +10152,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                 # (PR #85: image.bin grown before, so a bank or a trim)
                                 bank_all=bool(_bank_only))
                             break
-                        except SoundRoomError as _room:
+                        except SoundRoomError as _room_err:
                             # PAD-1378: a file for a song of the game's own sound banks
                             # has no road but a bank: where none fits beside the game's
                             # own (Dungeons & Dragons 1.10: image.bin and its biggest
@@ -10126,7 +10165,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                 log("%s: %s is left out: no sound bank has room beside "
                                     "the game's own on this card (%s)" % (
                                         _SMo_who(_u["mode"]), _SMo_what(_u),
-                                        str(_room).split("\n")[0].rstrip(".")), "warning")
+                                        str(_room_err).split("\n")[0].rstrip(".")), "warning")
                             sound_mode_used = _sm_take_off(sound_mode_used, _sm_lost, grows,
                                                            audio_edits, _sm_grows, _sm_frags)
                     # PAD-1438: after the tries, not inside them: a plan that came out at once
@@ -10163,7 +10202,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         _forced = {i: g for i, g in grows.items()
                                    if i not in _user_grows
                                    and i not in _sm_grows}
-                        _room = None
+                        _bank_room = None
                         _prio = _grow_priority_idxs(assets_dir)
                         if space_chk is not None:
                             try:
@@ -10173,7 +10212,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                 _want = None
                             # an update goes whole only when the original's
                             # room keeps a song the update's trims
-                            _room = space_chk.bank_room(
+                            _bank_room = space_chk.bank_room(
                                 want=_want,
                                 kept_at=lambda limit: set(_grows_kept_at(
                                     _user_grows, _byidx, img_path, limit,
@@ -10182,7 +10221,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         # play from at once (bank_plan.image_room)
                         grows = dict(_grows_within_bank_limit(
                             _user_grows, _byidx, img_path, log,
-                            priority=_prio, room=_room, reserved=_forced,
+                            priority=_prio, room=_bank_room, reserved=_forced,
                             bank_why=_game_why,
                             mem_room=getattr(bank_plan, "image_room", None)))
                         grows.update(_forced)
@@ -10818,18 +10857,22 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         from . import coop_play as _CP_m
         # PAD-1017 round 2: CO-OP PLAY, when the service menu switches co-op
         # Simon (2026-12-02): Spike 3 only - Spike 2's co-op rows are the three below, each ticked on its own
+        # parity: dispatch, Spike 3 has its own co-op row, Spike 2 has three
         coop_menu = (_CoopMenu(log, assets_dir) if _coop_on and _CP_m.menu_asked(assets_dir) and _is_spike3(disk_f)
                      else None)
         # Nathan Hestley (2026-12-01): MODES AVAILABLE, DEFAULT STYLE and STYLE SELECTION; Simon (2026-12-02, with
         # Nathan: "Alternative modes row is unnecessary"): no ALTERNATIVE MODES row, each on its own tick
+        # parity: dispatch, Spike 2 has the three co-op rows, Spike 3 one
         alt_menus = (_alt_row_jobs(assets_dir, log) if _coop_on and not _is_spike3(disk_f) else [])
         # Simon (2026-12-03: "All five co-op settings please"): CO-OP AWARDS, CHARACTER PICK TIME
         # (each ticked on its own, when the project has what it switches) and PROLONGED COMPETITION
+        # parity: dispatch, Spike 2 has the extra co-op rows, Spike 3 has its own
         extra_menus = (_extra_row_jobs(assets_dir, log, comp=_comp_on) if not _is_spike3(disk_f) else [])
         if not _coop_on:
             extra_menus = [m for m in extra_menus if m.KEY == "prolonged_comp"]
         # PAD-1909: MODE n LOUDNESS, each music mode's loudness, the rows ticked for modes that went on the card
         gain_menus = (_music_gain_jobs(assets_dir, sound_modes, log)
+                      # parity: dispatch, Spike 3 music loudness rows are written by spike3_write
                       if music_menu is not None and not music_menu.placeholder and not _is_spike3(disk_f) else [])
         # PAD-1033: HANDICAP, the row that switches the players' handicaps (the last spare setting it takes)
         from . import handicap as _HCm
@@ -10856,30 +10899,38 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # PAD-1668: VIDEO MODES, when the card carries a video mode (Off / Short / Normal / Long)
         from . import video_modes_setting as _VMS
         _video_modes = _VMS.wanted(assets_dir, list(mode_list) + list(code_list))
+        # parity: dispatch, Spike 3 video modes row is written by spike3_write
         video_menu = _VideoModesMenu(log) if _video_modes and not _is_spike3(disk_f) else None
         # PAD-2078 round 6: BATTLE AUTO QUIT, when the Split Flipper Battle is on the card
         from . import battle_build as _BB_i
         bidle_menu = (_BattleIdleMenu(log, _BB_i.idle_row_secs(assets_dir))
+                      # parity: dispatch, Spike 3 battle rows are written by spike3_write
                       if not _is_spike3(disk_f) and _BB_i.row_wanted(assets_dir) else None)
         # PAD-2169: the battle's other rows (start menu entry, rounds, combo phase, abilities)
         battle_menus = _battle_row_jobs(assets_dir, log) if bidle_menu is not None else []
         # Simon (2026-11-25): BOOT MENU FLIPPER, the multi-boot card's right flipper hold, when its row is ticked
         from . import service_menu as _SvM_f
+        # parity: dispatch, Spike 3 boot menu rows are written by spike3_write
         flip_menu = (_BootFlipMenu(log) if not _is_spike3(disk_f) and _SvM_f.FLIP_KEY in _SvM_f.on_keys(assets_dir)
                      else None)
         # Simon (2026-11-27): BOOT MENU and BOOT MENU TIMER, the multi-boot card's power-up menu, when ticked
+        # parity: dispatch, Spike 3 boot menu rows are written by spike3_write
         show_menu = (_BootShowMenu(log) if not _is_spike3(disk_f) and _SvM_f.SHOW_KEY in _SvM_f.on_keys(assets_dir)
                      else None)
+        # parity: dispatch, Spike 3 boot menu rows are written by spike3_write
         timer_menu = (_BootTimerMenu(log) if not _is_spike3(disk_f) and _SvM_f.TIMER_KEY in _SvM_f.on_keys(assets_dir)
                       else None)
         # Simon (2026-11-27): ONLINE CO-OP, when ticked and the card's score feed carries online co-op
         from . import online_coop as _OC_m
+        # parity: dispatch, Spike 3 online co-op row is written by spike3_write
         online_menu = (_OnlineCoopMenu(log) if not _is_spike3(disk_f) and feed_url
                        and _SvM_f.ONLINE_KEY in _SvM_f.on_keys(assets_dir) and _OC_m.wanted(assets_dir) else None)
         # PAD-1790: GAME HISTORY, the machine's own game history, when ticked
+        # parity: dispatch, Spike 3 game history row is written by spike3_write
         hist_menu = (_GameHistoryMenu(log) if not _is_spike3(disk_f) and _SvM_f.HISTORY_KEY in _SvM_f.on_keys(assets_dir)
                      else None)
         # PAD-2004: MODE SELECT, the game's own modes on the start menu, when ticked
+        # parity: dispatch, Spike 3 mode select row is written by spike3_write
         msel_menu = (_ModeSelectMenu(log) if not _is_spike3(disk_f) and _SvM_f.MSEL_KEY in _SvM_f.on_keys(assets_dir)
                      else None)
         # PAD-2004 round 7: PRACTICE BALL SAVE, beside PRACTICE MODE only
@@ -10893,6 +10944,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # PAD-1382: the owner's own settings (Service menu tab) beside them, all in the owner's order
         from . import service_menu as _SvM
         standin_menus = []                      # Simon (2026-12-03): placed on the map, its feature off
+        # parity: dispatch, Spike 3 stand-in rows are written by spike3_write
         if not _is_spike3(disk_f):
             # a row the owner ticked with nothing behind it yet still goes on as a stand-in (0, "not set up yet")
             for _ph in _SvM.placeholder_jobs(assets_dir, {j.KEY for j in (music_menu, profile_menu, edition_menu, image_menu,
@@ -11306,6 +11358,16 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     _MWs.lookup(reader, _card)),
                 os.path.join(grow_work, "scenes"), live=image_setting, theme=theme_setting,
                 only=not (mode_list or code_list), log=log)
+        if _s3_scene_sets:
+            # PAD-2144: a Spike 3 card's themes: each one's scene files built the same way, into a folder of their own
+            # that spike3_write takes (spike3_scene_sets) and removes once spike3_modes.plan has staged them
+            _s3w = _work_dir(label, base="spike3_scenes_")
+            _old = getattr(_SPIKE3_RUN, "scene_sets", None)
+            if _old:
+                _rmtree(_old[1])
+            _SPIKE3_RUN.scene_sets = (_theme_scenes(
+                reader, assets_dir, _s3_scene_sets, grown_radium, grown_overlays, tree_whole,
+                os.path.join(_s3w, "scene_sets"), log, cancel, dest_is_device=dest_is_device), _s3w)
         _scenes_on = bool(scenes_staged[0])
         # PAD-1589: neither of the accessibility options survived (no voice for the words, no row for them): nothing
         # of theirs goes on the card
@@ -11702,6 +11764,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 and not clip_files
                 and not stock_mode_edits and not n_score and not n_retired
                 and bank_plan is None and not n_lists):
+            if getattr(_SPIKE3_RUN, "on", False):
+                # PAD-2144: on a Spike 3 card the modes, the operator-menu rows and the themes' scene files are
+                # planned after this, by spike3_write, which says whether anything at all goes on
+                raise NothingToWrite("Nothing to write on the card's own files.")
             if wifi_menu_only:
                 # PAD-1913: the 5 GHz Wi-Fi menu wording was all that was staged and the game program already
                 # has it (a card built from this project, as Keep my network settings copies): nothing to
@@ -13294,6 +13360,7 @@ def _coop_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     if why:
         log("Co-op play: left out of this build: %s." % why.rstrip("."), "warning")
         return None
+    # parity: dispatch, each arch has its own co-op wording
     log("Co-op play: %s." % (_CP.HOW_A64 if getattr(prof, "arch", "arm") == "a64" else _CP.HOW), "info")   # PAD-1326
     return prof
 

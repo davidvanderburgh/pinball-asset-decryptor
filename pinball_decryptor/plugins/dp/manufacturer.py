@@ -52,6 +52,10 @@ class DutchPinballManufacturer(Manufacturer):
         # own USB update, carries several builds and a boot menu
         # (tools/dp_emu/mkdpmulti.py)
         multiboot=True,
+        # Default Settings tab (PAD-2140): The Big Lebowski's factory
+        # settings live in the update's database_default.db and its default
+        # high-score initials in the attract module (plugins/dp/settings.py)
+        settings_editor=True,
         # PAD-2155: custom modes inside the game's procgame (tools/proc_modes)
         dp_modes=True,
     )

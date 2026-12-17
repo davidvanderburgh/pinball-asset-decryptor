@@ -614,7 +614,7 @@ def check_update_dir(u):
 def render_conf(programs, titles, subtitles, default, timeout, rows, sound_move, sound_confirm, volume,
                 switches, theme=None, colors=None, heading=None, text_size=None, counter=None,
                 countdown_word=None, footer=None, font=True, learn=False, groups=None, default_card=None,
-                header=None, back_hold=None):
+                header=None, back_hold=None, menu_rows=None):
     """images.conf text.  ``groups`` are RANDOM cards (mkmulticard's check_groups shape: title,
     subtitle, media, members, keep, pos, roll), written as the Stern card writes them: a
     ``group=`` line before the image it sits in front of.  The menu and the hook need nothing
@@ -683,6 +683,8 @@ def render_conf(programs, titles, subtitles, default, timeout, rows, sound_move,
     out.append("timeout=%d" % int(timeout))
     if back_hold is not None:
         out.append("back_hold=%d" % back_hold)
+    if menu_rows:                                       # PAD-2141: a Spike 3 card's (mks3multi): the games' BOOT MENU rows decide
+        out.append("menu_rows=on")
     if heading is not None:
         out.append("heading=%s" % mkc.conf_heading(heading))
     if text_size is not None:
@@ -722,7 +724,7 @@ def parse_conf(text):
     """images.conf -> {'images': [(program, title, subtitle)], 'media': [rows], 'groups': [random
     cards, render_conf's shape], 'default', 'default_card', ...}."""
     out = {"images": [], "media": [], "groups": [], "default": None, "default_card": None, "timeout": None,
-           "back_hold": None, "heading": None, "text_size": None, "counter": None, "countdown_word": None, "footer": None,
+           "back_hold": None, "menu_rows": None, "heading": None, "text_size": None, "counter": None, "countdown_word": None, "footer": None,
            "font": None, "sound_move": None, "sound_confirm": None, "volume": None, "theme": None,
            "colors": {}, "switches": {}, "media_dir": None}
     for line in text.splitlines():

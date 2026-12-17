@@ -51,8 +51,10 @@ R12 = "--r12" in sys.argv
 R13 = "--r13" in sys.argv
 # round 14: long bios wrap on the select screen, a 4x group (player 1's four shots all 4x in round 1), a swap shot on
 # the VS screen's playfield diagram, an 8 s round card; the WINS line outlined white
-R14 = "--r14" in sys.argv or "--r14ko" in sys.argv
-R14KO = "--r14ko" in sys.argv   # round 14: a knock out in round 1, its one ball drained during the victory screen
+#: round 15: a 15 s victory screen, a font per part, and the round 1 bonus shots on chase, color and white, strobe
+R15 = "--r15" in sys.argv
+R14 = "--r14" in sys.argv or "--r14ko" in sys.argv or R15
+R14KO = "--r14ko" in sys.argv or R15   # round 14: a knock out in round 1, its one ball drained during the victory screen
 POP_BUMPER = 49                # Godzilla's pop bumper switch (shot 0x40 on the LE)
 IDLEQ = int(sys.argv[sys.argv.index("--idle-quit") + 1]) if "--idle-quit" in sys.argv else 0
 #: PAD-2169: --rows menu=1,rounds=1,combo=1,power=1 - the battle's operator rows start at these values (1-based, as the
@@ -210,6 +212,18 @@ def main():
                              "r1": {k: v for k, v in d["rounds"][0].items() if k.startswith("bonus")},
                              "swap2": d["rounds"][1]["swap"]}
         say("round 14 cfg:", result["r14_cfg"])
+        if R15:
+            d["rounds"][0].update(bonus=1, bonus_look="chase", bonus_move="stay", bonus3=1, bonus3_look="white",
+                                  bonus3_move="stay", bonus4=2, bonus4_look="strobe", bonus4_move="stay")
+            d["victory"] = 15
+            d["fonts"] = {"title": "stencil", "name": "impact", "text": "georgia"}
+            d["health"] = 30
+            SB.save(project, d)
+            d = SB.load(project, *BB.game_and_port(project))
+            result["r15_cfg"] = {"victory": d["victory"], "fonts": d["fonts"], "health": d["health"],
+                                 "r1": {k: v for k, v in d["rounds"][0].items() if k.startswith("bonus")}}
+            say("round 15 cfg:", result["r15_cfg"])
+            BB.refresh(project, log=say)
     if R13:
         from PIL import Image, ImageDraw
         d = SB.load(project, *BB.game_and_port(project))
@@ -517,7 +531,18 @@ def main():
             shot("ko_after")
             keep.extend(rig.new_lines())                     # round 14: the cover stays up to the game's own end of ball
             result["ko_ball_end"] = next((x.strip() for x in keep if "the game's end of ball" in x), "")
-            return 0 if result["ko_end"] and result["ko_over"] and result["ko_ball_end"] else 1
+            if R15:                                          # round 15: the victory screen's length, the looks
+                def ms(line):
+                    m = re.search(r"(\d+) \[BATTLE\]", line or "")
+                    return int(m.group(1)) if m else None
+                over = next((x.strip() for x in keep if "battle: the ending is over" in x), "")
+                result["r15_over"] = over
+                a, b2 = ms(result["ko_end"]), ms(over)
+                result["r15_victory_s"] = round((b2 - a) / 1000.0, 2) if a is not None and b2 is not None else None
+                result["r15_lamps"] = [x.strip()[-150:] for x in keep if "battle: lamps -" in x][:14]
+                say("  victory screen s:", result["r15_victory_s"], "lamp paints:", len(result["r15_lamps"]))
+            rc = 0 if result["ko_end"] and result["ko_over"] and result["ko_ball_end"] else 1
+            return rc
         result["p1_full"] = wait(r"battle: player 1's power is full", 10)[0]
         if R6:
             result["bonus_hits_r1"] = [x.strip()[-120:] for x in keep if "hits a bonus shot" in x][:6]

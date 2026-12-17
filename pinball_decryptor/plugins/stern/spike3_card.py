@@ -195,6 +195,7 @@ def open_games(path, writable=False, key_source=None, cow=False):
     f = _s3.open_card_file(path, writable)          # PAD-1998: an SD card in the reader too
     try:
         parts = _s3.parse_partitions(f)
+        # parity: dispatch, this reader only opens Spike 3 cards
         if not _s3.is_spike3_card_parts(parts):
             raise ValueError("%s is not a Stern Spike 3 secure SD-card image"
                              % path)

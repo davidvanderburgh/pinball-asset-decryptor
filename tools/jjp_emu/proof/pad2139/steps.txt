@@ -1,0 +1,16 @@
+note PAD-2139: light shows on the cabinet lights
+wait light shows: \d+ from 120
+wait light shows: \d+ of \d+ lights on this machine 240
+wait light shows: a SoundEffect|plays with se_ 300
+sleep 40
+press dswitch_coin_1
+sleep 1
+press dswitch_coin_1
+sleep 1
+press dswitch_start
+wait light show "[^"]*" on: its song started 240
+wait light show "[^"]*" 2[0-9]{3} ms in 30
+plunge
+sleep 30
+press dswitch_coin_1
+sleep 20

@@ -123,7 +123,8 @@ def test_the_runtime_knows_the_lines_and_the_themes_row_sets_the_others():
     music = music[:re.search(r"\r?\n}\r?\n", music).start()]
     # with a MUSIC MODE row the row plays; the theme's music only where there is none
     assert music.index("if (!sndm_live)") < music.index("scnv_music_now()")
-    swap = src[re.search(r"static unsigned scnv_swap\(void \*dpy, void \*surf\)\r?\n\{", src).start():]
+    # the per-frame note, which eglSwapBuffers (Spike 2) and PAD-2144's drmModePageFlip (Spike 3) both call
+    swap = src[re.search(r"static void scnv_note\(void\)\r?\n\{", src).start():]
     swap = swap[:re.search(r"\r?\n}\r?\n", swap).start()]
     assert "row_put(scnv_live, t)" in swap and "row_put(sndm_live, m)" in swap
     assert swap.index("scnv_tvalue()") < swap.index("scnv_value()")       # the theme first, then the pictures

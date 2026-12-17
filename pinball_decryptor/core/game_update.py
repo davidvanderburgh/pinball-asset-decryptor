@@ -61,6 +61,7 @@ def spike3_multiboot(card):
     every image's games tree in /games/pad/imgN). False for any other card, and when it cannot be read (no key)."""
     try:
         from ..plugins.stern import spike3
+        # parity: only a Spike 3 card can carry PAD's multi-boot menu
         if not spike3.is_spike3_card(card):
             return False
         from ..plugins.stern import spike3_card, spike3_modes

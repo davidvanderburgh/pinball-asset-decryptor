@@ -311,7 +311,44 @@ def _serialize_body(entries):
     return bytes(out)
 
 
-def read(binary_path):
+def _long_path(path):
+    """*path* made absolute, with Windows' long-path prefix (``\\\\?\\UNC\\``
+    for a share or ``\\\\wsl.localhost`` path, which a bare ``\\\\?\\`` breaks)."""
+    path = os.path.abspath(path)
+    if sys.platform != "win32" or path.startswith("\\\\?\\"):
+        return path
+    if path.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + path[2:]
+    return "\\\\?\\" + path
+
+
+class _Window:
+    """Bytes *start* .. *start* + *length* of a memory map, indexed from 0:
+    a game binary inside a larger file (an update's plain tar)."""
+
+    def __init__(self, mm, start, length):
+        self.mm, self.start, self.length = mm, start, length
+
+    def __len__(self):
+        return self.length
+
+    def __getitem__(self, i):
+        if isinstance(i, slice):
+            a, b, step = i.indices(self.length)
+            return self.mm[self.start + a:self.start + max(a, b):step]
+        if i < 0:
+            i += self.length
+        if not 0 <= i < self.length:
+            raise IndexError(i)
+        return self.mm[self.start + i]
+
+    def find(self, sub, lo=0, hi=None):
+        hi = self.length if hi is None else min(hi, self.length)
+        k = self.mm.find(sub, self.start + lo, self.start + hi)
+        return k - self.start if k >= 0 else -1
+
+
+def read(binary_path, start=0, length=None):
     """Parse the v3 PCK directory from a BOF binary.  Returns a
     ``PckDirectory`` or ``None`` if the binary has no usable v3 directory
     (e.g. the synthetic test stubs, or a pre-May pack).
@@ -319,16 +356,22 @@ def read(binary_path):
     The binary is memory-mapped (not read into RAM) so this stays cheap on
     a 2.7 GB game on a low-memory machine — only the resident pages touched
     by the header parse, the key-derivation fingerprint scan, and the .data
-    key brute are paged in."""
+    key brute are paged in.  *start* / *length*: the binary sits there inside
+    *binary_path*; offsets in the result are the binary's own."""
     import mmap
-    long_prefix = "\\\\?\\" if sys.platform == "win32" else ""
-    f = open(long_prefix + os.path.abspath(binary_path), "rb")
+    f = open(_long_path(binary_path), "rb")
     try:
         size = os.fstat(f.fileno()).st_size
         if size < 12:
             return None
         binary = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
         try:
+            if start or (length is not None and length != size):
+                if length is None:
+                    length = size - start
+                if start < 0 or start + length > size or length < 12:
+                    return None
+                return _parse(binary_path, _Window(binary, start, length))
             return _parse(binary_path, binary)
         finally:
             binary.close()
@@ -482,9 +525,8 @@ def rewrite(pckdir, substitutions, output_path, log_cb=None, progress_cb=None,
     else:
         dir_blob = struct.pack("<I", file_count) + new_body
 
-    long_prefix = "\\\\?\\" if sys.platform == "win32" else ""
-    in_path = long_prefix + os.path.abspath(pckdir.binary_path)
-    out_path = long_prefix + os.path.abspath(output_path)
+    in_path = _long_path(pckdir.binary_path)
+    out_path = _long_path(output_path)
     _log(f"Rewriting PCK directory ({len(subs)} substitution(s), "
          f"net {total_delta:+d} bytes)...")
     if pckdir.version == 2:

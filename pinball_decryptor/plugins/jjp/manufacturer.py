@@ -63,6 +63,10 @@ def _find_fl_dat(candidate_dirs):
 # We pass ``None`` so they auto-scan the mounted partition — slower on the
 # first run but works without any pre-cached state.
 
+#: PAD-2135: a clip outside the game's assets (the machine's own files) plays as it is
+MC_SYSTEM = "This clip is one of the machine's own files, not the game's, so it always plays as it is."
+
+
 class _ExtractWrapper(StandaloneDecryptPipeline):
     def __init__(self, image_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb,
@@ -223,6 +227,10 @@ class JJPManufacturer(Manufacturer):
         # full_dump knobs.
         asset_filters=True,
         replace_audio=True,
+        # PAD-2140: the Default Settings tab - read from a boot of the game on
+        # the Emulate tab, carried to the machine by PAD's modes runtime
+        # (plugins/jjp/settings.py).
+        settings_editor=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # The list of replacements that keep their own length, handed to the
         # Write as keep_full_length_names.  PAD-2161: every replacement keeps
@@ -387,6 +395,12 @@ class JJPManufacturer(Manufacturer):
         # scheme the card uses (Sonic-era pins sizes) is only known at the
         # Write, which fits the sound there and says so in the log.
         return True
+
+    def video_variants_offer(self, assets_dir, rels):
+        # PAD-2135: random clips, kept with the title's modes (plugins/mode_clips.py); jjpmodes.so picks one
+        # each time the game opens the clip
+        from .. import mode_clips as MC
+        return MC.offer(rels, "", lambda rel: MC_SYSTEM if rel.startswith("system/") else "")
 
     def video_size_limit(self, assets_dir, rel, slot):
         """Simon (2026-11-21): a bigger clip is offered (untested); a

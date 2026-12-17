@@ -202,6 +202,8 @@ class BOFManufacturer(Manufacturer):
         # PAD-2159: the Text tab, on the Godot project's scenes and scripts
         # (plugins/stern/godot_text.py); a line may grow
         replace_text=True,
+        # PAD-2160: the Scenes tab lays out the Godot project's scenes
+        godot_scenes=True,
         # PAD-2127: the Video tab's "Check image..." quality report and its
         # source search read this maker's clips through extract_videos().
         video_quality_report=True, video_source_search=True,

@@ -142,7 +142,7 @@ def test_the_menu_and_the_watcher_read_the_same_keys():
     for key in ('"boot_menu"', '"flip_hold"', '"flip_guard"', '"flipper"', '"hidden"'):
         assert key in pm
     cs = open(os.path.join(SEL, "codeselect.c"), encoding="utf-8").read()
-    assert "BOOT_MENU_HIDDEN" in cs and "input_held(in, EV_RIGHT)" in cs
+    assert "BOOT_MENU_HIDDEN" in cs and "input_held(in, PEEK_EV)" in cs and "#define PEEK_EV   EV_RIGHT" in cs
     assert "padmenu_flip_test.sh" in open(os.path.join(SEL, "Makefile"), encoding="utf-8").read()
 
 

@@ -75,7 +75,9 @@ def modes(port_text):
                 found.append(("wizard", n, name))
             elif "wizard_go_%d" % n in site:
                 found.append(("go", n, name))
-    if "stock_rule_get" in site and "stock_mode_manager" in data and "stock_slot_start" in value:
+    if "stock_slot_start" in value and (("stock_rule_get" in site and "stock_mode_manager" in data)
+                                        or ("stock_rule_table" in data and "stock_rule_count" in value)):
+        # PAD-2141: a Spike 3 port names the rule table itself (spike3_rules)
         for n, name in rules:
             if name:
                 found.append(("rule", n, name))

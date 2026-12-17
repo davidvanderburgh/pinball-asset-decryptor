@@ -115,6 +115,7 @@ NAMES = (
     _n("pad_cc_usb_", "Chicago Gaming Company", "USB stick staging"),
     _n("pad_pf_bnk_", "Chicago Gaming Company", "Pulp Fiction sound bank staging"),
     _n("pad_aaiw_", "Dutch Pinball", "Alice in Wonderland staging"),
+    _n("pad_tbl_", "Dutch Pinball", "The Big Lebowski settings database copy"),
     _n("pad_totan_", "Pedretti Gaming",
        "Tales of the Arabian Nights Remake update staging"),
     _n("pad_s1_vmode_", STERN, "Spike 1 video mode grown into the game program (Write)"),
@@ -139,6 +140,10 @@ NAMES = (
        exact=True),
     _n("pad_ap_stop_", "American Pinball", "playfield window's Stop emulator request"),
     # -- the app's own ----------------------------------------------------
+    _n("pad_godot_scenes", APP, "Scenes tab pictures of Godot scenes",
+       exact=True, kept=True, child_days=1),
+    _n("pad_ap_screens", APP, "Scenes tab pictures of American Pinball screens",
+       exact=True, kept=True, child_days=1),
     _n("pad-ffmpeg-", SHARED, "ffmpeg helper"),
     _n("pad_iso_", SHARED, "ISO mount"),
     _n("pad_flash_", SHARED, "card write hand-over"),

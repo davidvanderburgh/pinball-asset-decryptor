@@ -55,6 +55,7 @@ def read_padmode(image, parts=None, open_disk=None):
     name = os.path.basename(str(image))
     if parts is None and open_disk is None:
         s3 = _read_spike3_padmode(image)
+        # parity: dispatch, each era has its own card reader
         if s3 is not None:
             return s3
     if parts is None:
@@ -92,6 +93,7 @@ def _read_spike3_padmode(image):
     from .ext4 import S_IFDIR, S_IFMT, S_IFREG, Ext4Reader
     from . import mode_write as MW, spike3, spike3_card, spike3_modes
     try:
+        # parity: dispatch, each era has its own card reader, Spike 3 is encrypted
         if not spike3.is_spike3_card(str(image)):
             return None
     except (OSError, ValueError):

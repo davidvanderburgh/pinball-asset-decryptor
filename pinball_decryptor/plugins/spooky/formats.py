@@ -1,6 +1,7 @@
 """File-format detection + archive helpers for Spooky game files."""
 
 import io
+import time
 import os
 import struct
 import tarfile
@@ -208,13 +209,17 @@ def extract_tar_gz(tar_path, output_dir, progress_cb=None, only=None):
     return extracted
 
 
-def create_zip(source_dir, out_path, progress_cb=None, pad_modes=None):
+def create_zip(source_dir, out_path, progress_cb=None, pad_modes=None,
+               replace=None):
     """Create a ZIP archive from *source_dir*.  *pad_modes* as :func:`create_tar_gz` (PAD-1420:
     Rick and Morty's game code is a ZIP; its ``pad/`` goes in the game's folder, and the rewrite
     adds the runtime's line to its config.yaml).  A pinHeck card (PAD-1422, PAD-1423) has no
     ``pad/`` folder: its ``rewrite(rel, data)`` turns the card's PRG into the modes PRG
-    (``rewrite.names``: the file names it takes, matched whatever their case)."""
+    (``rewrite.names``: the file names it takes, matched whatever their case).
+    *replace*: ``{relative path: bytes}`` written in place of those files
+    (PAD-2140: the Default Settings tab's templates)."""
     all_files, _all_dirs = _scan_for_modes(source_dir, pad_modes)
+    replace = replace or {}
 
     total = len(all_files)
     names = {n.upper() for n in getattr(pad_modes[1], "names", ())} if pad_modes else set()
@@ -223,6 +228,13 @@ def create_zip(source_dir, out_path, progress_cb=None, pad_modes=None):
             _add_pad_modes_zip(zf, pad_modes)
         for i, (full, rel) in enumerate(all_files):
             arc = rel.replace("\\", "/")
+            if arc in replace:
+                zi = zipfile.ZipInfo.from_file(full, arc)
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                zf.writestr(zi, replace[arc])
+                if progress_cb:
+                    progress_cb(i + 1, total, rel)
+                continue
             if names and os.path.basename(rel).upper() in names:
                 with open(full, "rb") as fh:
                     data = fh.read()
@@ -262,27 +274,33 @@ def _add_pad_modes_zip(zf, pad_modes):
 
 
 def create_tar_gz(source_dir, out_path, progress_cb=None, pad_modes=None,
-                  swaps=None):
+                  replace=None, swaps=None):
     """Create a tar.gz archive from *source_dir*.  *pad_modes* (PAD-1417): ``(files, rewrite,
     folder[, top])`` - the custom modes' ``pad/`` files (``[(rel, bytes or path, mode)]``) added
     under *folder* (beside main.x86_64: ``pad`` or ``uptest/pad``), any ``pad/`` the source has
     left out, and ``rewrite(rel, data) -> data`` run on every file (the launch lines, a Mono
     config); ``top`` (PAD-1419) files added at the archive's top in place of the source's own
-    (Looney Tunes' override.cfg).  *swaps* (PAD-2125) ``{rel: file}``: files packed in place
-    of the source's own (main.x86_64 rebuilt from the Godot project)."""
+    (Looney Tunes' override.cfg).  *replace* (PAD-2140): ``{relative path: bytes}`` written in
+    place of those files (the Default Settings tab's high-score file).  *swaps* (PAD-2125)
+    ``{rel: file}``: files packed in place of the source's own (main.x86_64 rebuilt from the
+    Godot project)."""
     all_files, all_dirs = _scan_for_modes(source_dir, pad_modes)
     all_files = _swap(all_files, swaps)
     total = len(all_files) + len(all_dirs)
-    _create_tar_impl(out_path, "w:gz", all_files, all_dirs, total, progress_cb, pad_modes)
+    _create_tar_impl(out_path, "w:gz", all_files, all_dirs, total, progress_cb, pad_modes,
+                     replace)
 
 
-def create_tar(source_dir, out_path, progress_cb=None, pad_modes=None, swaps=None):
-    """Create a plain (uncompressed) tar archive from *source_dir*; *pad_modes* and *swaps*
+def create_tar(source_dir, out_path, progress_cb=None, pad_modes=None, replace=None,
+               swaps=None):
+    """Create a plain (uncompressed) tar archive from *source_dir*; *pad_modes*, *replace* and
+    *swaps*
     as :func:`create_tar_gz` (Looney Tunes' update is a plain tar, PAD-1419)."""
     all_files, all_dirs = _scan_for_modes(source_dir, pad_modes)
     all_files = _swap(all_files, swaps)
     total = len(all_files) + len(all_dirs)
-    _create_tar_impl(out_path, "w:", all_files, all_dirs, total, progress_cb, pad_modes)
+    _create_tar_impl(out_path, "w:", all_files, all_dirs, total, progress_cb, pad_modes,
+                     replace)
 
 
 def _swap(all_files, swaps):
@@ -333,8 +351,10 @@ def _scan_for_tar(source_dir):
     return all_files, all_dirs
 
 
-def _create_tar_impl(out_path, mode, all_files, all_dirs, total, progress_cb, pad_modes=None):
+def _create_tar_impl(out_path, mode, all_files, all_dirs, total, progress_cb, pad_modes=None,
+                     replace=None):
     count = 0
+    replace = replace or {}
     with tarfile.open(out_path, mode) as tf:
         if pad_modes:
             _add_pad_modes(tf, pad_modes)
@@ -349,7 +369,18 @@ def _create_tar_impl(out_path, mode, all_files, all_dirs, total, progress_cb, pa
             count += 1
             if progress_cb:
                 progress_cb(count, total, rel + "/")
+        added = set()
         for full, rel in all_files:
+            new = replace.get(rel.replace("\\", "/"))
+            if new is not None:
+                added.add(rel.replace("\\", "/"))
+                ti = tf.gettarinfo(full, arcname=rel)
+                ti.size = len(new)
+                tf.addfile(ti, io.BytesIO(new))
+                count += 1
+                if progress_cb:
+                    progress_cb(count, total, rel)
+                continue
             if pad_modes and os.path.basename(rel) in getattr(pad_modes[1], "names", ()):
                 with open(full, "rb") as fh:
                     data = fh.read()
@@ -366,6 +397,12 @@ def _create_tar_impl(out_path, mode, all_files, all_dirs, total, progress_cb, pa
             count += 1
             if progress_cb:
                 progress_cb(count, total, rel)
+        for arc in sorted(set(replace) - added):
+            # a baked file the project doesn't have (PAD-2140: Halloween's
+            # config/_machine_*.json starting settings)
+            ti = tarfile.TarInfo(arc)
+            ti.size, ti.mode, ti.mtime = len(replace[arc]), 0o644, int(time.time())
+            tf.addfile(ti, io.BytesIO(replace[arc]))
 
 
 def _add_pad_modes(tf, pad_modes):

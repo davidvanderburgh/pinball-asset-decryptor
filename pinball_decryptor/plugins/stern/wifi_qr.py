@@ -85,6 +85,7 @@ def title_refusal(prof):
     store is read off the card itself when it is built (mode_write.wifi_qr_plan), so older builds get it too."""
     if prof is None:
         return NO_TITLE
+    # parity: Spike 3 needs the title's port to run on
     if getattr(prof, "arch", "arm") == "a64":           # PAD-2143: Spike 3 needs the title's port to run on
         from . import mode_project as MP
         try:

@@ -560,7 +560,9 @@ const char *pm_port_text(const char *name)
 
 const char *pm_game(void) { return port.game; }
 const char *pm_version(void) { return port.version; }
-int pm_can(unsigned what) { return (can & what) == what; }
+static char drawn_hud[72];
+/* PAD-2152: a title whose modes' screens are drawn (screens.cfg) takes screens though its port has no finder */
+int pm_can(unsigned what) { return ((can | (drawn_hud[0] ? PM_CAN_SCREENS : 0u)) & what) == what; }
 
 /* ---- rule 1: is this process the game? ----------------------------------------------
  * The machine's launcher and the emulator both pass the preload to every child the game
@@ -1149,7 +1151,7 @@ static int layer_of(const struct pm_mode *m)
 }
 /* m is running: the base, or a layer */
 /* PAD-2015: the co-op cards' own drawing (section "drawn screens") owns its pictures as a mode would, always running */
-static const struct pm_mode drawn_owner = { "co-op cards", 0, 0, 0, 0, 0 };
+static const struct pm_mode drawn_owner = { "drawn screens", 0, 0, 0, 0, 0 };   /* PAD-2152: co-op cards and the modes' screens */
 static int runs_now(const struct pm_mode *m) { return m && (m == running || m == &drawn_owner || layer_of(m) >= 0); }
 /* any mode of ours is running */
 static int any_ours(void) { return running || n_layers; }
@@ -3995,14 +3997,26 @@ static void drawn_film_add(const char *line);
 static void drawn_video_add(const char *line);
 static int drawn_film_show(const char *name, int on);
 static unsigned drawn_film_frames(const char *name);
+#define DRAWN_COOP      0                      /* PAD-2152: the drawn sets - coop.cfg's */
+#define DRAWN_MODES     1                      /* and screens.cfg's, the modes' (drawn_hud: "@modes.padgfx") */
+static void drawn_set_file(int set, const char *file);
+static void drawn_modes_arm(void);
+
+/* PAD-2152: the scene a mode names - "hud" is the modes' drawn set where screens.cfg names one */
+static const char *drawn_where(const char *where)
+{
+    return where && drawn_hud[0] && str_eq(where, "hud") ? drawn_hud : where;
+}
 
 void *pm_node(const char *where, const char *path)
 {
+    where = drawn_where(where);
     if (where && where[0] == '@') return drawn_node(where + 1, path, 0);
     return find_with(fn("find_node"), where, path);
 }
 void *pm_text(const char *where, const char *path)
 {
+    where = drawn_where(where);
     if (where && where[0] == '@') return drawn_node(where + 1, path, 1);
     return find_with(fn("find_text"), where, path);
 }
@@ -6139,11 +6153,7 @@ static void sf_look(void)
 
 /* a clip the game asks for (never ours): `surf` the surface or layer object, `path` the call, `loop` 1 looped, 0 not,
  * -1 not known yet (a surface's: its surface_play says); `bank` 1 on the video bank's surface (or the one clip call) */
-#if !PM_A64
 static void prc_cover_clip(const char *name);   /* PAD-2004 round 9: the practice cover waits for the game's clip */
-#else
-#define prc_cover_clip(name) ((void)(name))      /* practice mode is Spike 2 (32-bit) only */
-#endif
 static void sf_asked(const char *name, pm_addr surf, int path, int loop, int bank)
 {
     struct sf_clip c;
@@ -12463,6 +12473,8 @@ static void stock_arm(void)
     struct site *g = site("stock_rule_get");
     int found;
     if (!n_stock_rules) return;
+    /* PAD-2141: a Spike 3 rule table's rows are PRACTICE MODE's starts alone */
+    if (!g && data("stock_rule_table") && !stock_rules_placed()) return;
     found = stock_rules_placed() || (g && g->ok && data("stock_mode_manager"));   /* PAD-2153: placed, or the get */
     if (!found || stock_slot("stock_slot_shot", -1) < 0
         || stock_slot("stock_slot_active", -1) < 0 || pm_port_value("stock_field", -1) < 0) {
@@ -19460,6 +19472,8 @@ static int challenge_balls_veto(pm_reg *r, unsigned n)
  * challenge_balls_at_<k>_reg` the register (hook_full's numbering: x19 = 19 on Spike 3). In a mode's challenge game it
  * says 1 there, as the getter does on Spike 2. */
 #define N_BALLS_AT 4
+static unsigned chg_balls_v = 1;        /* PAD-2141: what the reads say - 1, or a practice game's rounds (chg_balls_set) */
+static int balls_at_n;                  /* PAD-2141: the reads hooked (Spike 3's practice rounds go through them too) */
 static void balls_at(pm_reg *r, int k)
 {
     char key[40];
@@ -19467,7 +19481,7 @@ static void balls_at(pm_reg *r, int k)
     if (!challenge_balls_veto(r, 0)) return;
     pm_snprintf(key, sizeof key, "challenge_balls_at_%d_reg", k);
     reg = pm_port_value(key, -1);
-    if (reg >= 0 && reg <= FULL_REG_LAST) r[reg] = 1;
+    if (reg >= 0 && reg <= FULL_REG_LAST) r[reg] = chg_balls_v;   /* PAD-2141: a practice game's rounds, else 1 */
 }
 #define BALLS_AT(k) static void balls_at_##k(pm_reg *r) { balls_at(r, k); }
 BALLS_AT(0) BALLS_AT(1) BALLS_AT(2) BALLS_AT(3)
@@ -19475,8 +19489,10 @@ static void (*const balls_at_fns[N_BALLS_AT])(pm_reg *) = { balls_at_0, balls_at
 
 static void balls_at_arm(void)
 {
+    static int done;                     /* PAD-2141: from the challenges' arm or PRACTICE MODE's, once */
     char key[40], rkey[48];
     int k, n = 0;
+    if (done++) return;
     for (k = 0; k < N_BALLS_AT; k++) {
         pm_snprintf(key, sizeof key, "challenge_balls_at_%d", k);
         if (!site(key)) continue;
@@ -19488,6 +19504,7 @@ static void balls_at_arm(void)
         }
         n++;
     }
+    balls_at_n = n;
     if (n) say("challenges: %d of the game's balls-per-game reads say 1 in a mode's challenge game", n);
 }
 
@@ -19511,24 +19528,25 @@ static int chg_balls_slot[2] = { -1, -1 };
 
 static __attribute__((unused)) void chg_balls_set(unsigned v)
 {
-#if !PM_A64
     int k;
     if (v < 1u) v = 1u;
     if (v > 255u) v = 255u;
+    chg_balls_v = v;                         /* PAD-2141: Spike 3's balls reads built into their callers (balls_at) */
     for (k = 0; k < 2; k++)
         if (chg_balls_slot[k] >= 0) {
+#if !PM_A64
             unsigned *t = tramp + chg_balls_slot[k] * 16;
             t[7] = 0x13a00000u | v;          /* movne r0, #v */
             __builtin___clear_cache((char *)(t + 7), (char *)(t + 8));
-        }
 #else
-    (void)v;
+            hook_veto_refused_set(chg_balls_slot[k], v);   /* PAD-2141: movz x0, #v */
 #endif
+        }
 }
 
 static __attribute__((unused)) int chg_balls_hooked(void)
 {
-    return chg_balls_slot[0] >= 0 || chg_balls_slot[1] >= 0;
+    return chg_balls_slot[0] >= 0 || chg_balls_slot[1] >= 0 || balls_at_n > 0;
 }
 
 /* the balls-per-game getters and the extra-ball test, hooked once: from challenges_arm, or PRACTICE MODE's arm on a
@@ -19538,20 +19556,14 @@ static void chg_getters_hook(void)
     static int done;
     int was;
     if (done++) return;
-#if !PM_A64
-    was = tramp_used;
-#else
-    was = -1;
-#endif
+    was = tramp_used;                        /* PAD-2141: Spike 3's slot too (hook_veto_refused_set) */
     if (site("challenge_balls") && (!fn("challenge_balls") || !hook_veto_n(fn("challenge_balls"), challenge_balls_veto, 0, 1)))
         say("challenges: the balls-per-game getter could not be hooked - a mode's challenge game is as long as the game's");
     else if (site("challenge_balls"))
         chg_balls_slot[0] = was;
     /* PAD-619: the older builds (Batman 1.13, Iron Maiden LE 1.16, Rush LE 1.18, ...) also ask a per-player sum of the
      * balls-per-game setting and the next one (`site challenge_balls_2`) when they decide the game is over */
-#if !PM_A64
     was = tramp_used;
-#endif
     if (site("challenge_balls_2") && (!fn("challenge_balls_2") || !hook_veto_n(fn("challenge_balls_2"), challenge_balls_veto, 1, 1)))
         say("challenges: the per-player balls getter could not be hooked - an older build's challenge game may run on");
     else if (site("challenge_balls_2"))
@@ -30011,6 +30023,7 @@ static void coop_line(const char *s)
         str_copy(coop_scr_scene, sizeof coop_scr_scene, p, sizeof coop_scr_scene);
         for (ok = 0; coop_scr_scene[ok] && coop_scr_scene[ok] != ' ' && coop_scr_scene[ok] != '\r'; ok++) ;
         coop_scr_scene[ok] = 0;
+        if (coop_scr_scene[0] == '@') drawn_set_file(DRAWN_COOP, coop_scr_scene);   /* PAD-2152: the co-op set */
         return;
     }
     if (str_starts(s, "users ")) {                                        /* PAD-1108: the logins' tables */
@@ -37644,14 +37657,18 @@ static void pic_arm(void)
  *   value   <its value row's record> <descriptor> <help string> <help room> <row caption string> <caption room>
  *   fields  <default> <min> <max> <kind>        descriptor offsets (kind -1: the descriptors have none)
  *   option  <k> <key> <min> <max> <default> <kind> <row caption> <help line>      k = 1..n, as the menu numbers them
- * Spike 2 only (the app never shares rows on a 64-bit program). */
+ * PAD-2141: Spike 3 too (/games/pad/padmode/settings.cfg): its addresses are the program's own, moved by game_base as
+ * a PIE's are; the descriptor is 64 bytes and its display kind a u16 (the page number is the u16 after it). The
+ * sub-pages stay Spike 2's (their page tree hook and navigation stack are 32-bit). */
 #define MSET_BASE  0xfade0000u
 #define MSET_N     64                                     /* PAD-2184: every setting of PAD's (47), more than the 33 folders hold */
 #define MSET_CFG   65536u                                 /* PAD-2184: settings.cfg read whole (33 folders came to 4.5 KB) */
 #define MSET_KEEP  8192u                                  /* PAD-2184: MSET_STATE, a line per setting */
 #define MSET_NAP   50u
 #define MSET_GRACE 3000u
-static const char *const MSET_FILES[] = { "/usr/local/padmode/settings.cfg", "/dump/settings.cfg" };
+static const char *const MSET_FILES[] = { "/usr/local/padmode/settings.cfg", "/games/pad/padmode/settings.cfg",
+                                          "/dump/settings.cfg" };          /* PAD-2141: Spike 3's beside its runtime */
+#define MSET_DESC_SIZE (PM_A64 ? 64u : 44u)                   /* PAD-2141: a descriptor's bytes */
 static const char MSET_STATE[] = "/dump/pad_settings.state";
 static struct mset_opt { int min, max, def, kind; char key[40], cap[48], help[176], pick[176]; } mset_opt[MSET_N + 1];
 /* Simon (2026-12-02: "the two do not appear to be connected in any way"): MORE SETTINGS' own help line, rewritten at
@@ -37852,6 +37869,8 @@ static void mset_line(char *s)
 static const char MSET_BOOT_FILE[] = "/data/padmenu.boot";
 static const char MSET_BOOT_CONF[] = "/usr/local/codeselect/images.conf";
 static const char MSET_BOOT_RIG[] = "/dump/codeselect.conf";   /* the rig's copy of the card's (run_game.sh) */
+/* Spike 3 (PAD-2141): padselect.sh copies the card's images.conf here before it binds the game's tree over /games */
+static const char MSET_BOOT_S3[] = "/tmp/padmenu.conf";
 
 /* "<key>=<value>" or "<key> <value>" at a line's start in raw[0..n): the value's number, else -1 (a word: -2 for
  * "hidden" / "on", -3 for anything else) */
@@ -37880,6 +37899,7 @@ static void mset_boot_card(void)
     static char conf[4096], card[128];
     long n = pm_read_file(MSET_BOOT_CONF, conf, sizeof conf - 1), m, v;
     if (n <= 0) n = pm_read_file(MSET_BOOT_RIG, conf, sizeof conf - 1);
+    if (n <= 0) n = pm_read_file(MSET_BOOT_S3, conf, sizeof conf - 1);
     int menu = 1;
     long secs = -1;
     unsigned k;
@@ -38019,6 +38039,16 @@ static void mset_text(pm_addr at, unsigned room, const char *s)
     for (; i <= room; i++) d[i] = 0;
 }
 
+/* a descriptor's display kind: a u32 on Spike 2; on Spike 3 a u16, the page number the u16 after it (PAD-2141) */
+static void mset_kind(volatile int *d, int kind)
+{
+#if PM_A64
+    *(volatile unsigned short *)((volatile unsigned char *)d + mset_off[3]) = (unsigned short)kind;
+#else
+    d[mset_off[3] / 4] = kind;
+#endif
+}
+
 /* the value row becomes setting k's: range and kind first (the menu's own checks), then its words, then the value */
 static void mset_show(unsigned k)
 {
@@ -38027,7 +38057,7 @@ static void mset_show(unsigned k)
     d[mset_off[1] / 4] = o->min;
     d[mset_off[2] / 4] = o->max;
     d[mset_off[0] / 4] = o->def;
-    if (mset_off[3] >= 0 && o->kind > 0) d[mset_off[3] / 4] = o->kind;
+    if (mset_off[3] >= 0 && o->kind > 0) mset_kind(d, o->kind);
     mset_text(mset_row, mset_row_room, o->cap);
     mset_text(mset_help, mset_help_room, o->help);
     if (mset_sel_help && o->pick[0]) mset_text(mset_sel_help, mset_sel_room, o->pick);   /* Simon (2026-12-02) */
@@ -38041,8 +38071,11 @@ static void mset_step(void)
     unsigned long now = pm_ms();
     if (s < 1 || s > mset_n) return;               /* the store not read yet (0), or nothing of ours */
     if (!mset_cur) {
+        const volatile unsigned char *b = (const volatile unsigned char *)(unsigned long)mset_sel;
         mset_cur = s;
         mset_since = now;
+        say("more settings: MORE SETTINGS's record reads %02x %02x %02x %02x %02x %02x %02x %02x", b[0], b[1], b[2],
+            b[3], b[4], b[5], b[6], b[7]);            /* PAD-2141: the store's record, as the game loaded it */
         mset_show(s);
         say("more settings: MORE SETTINGS reads %u - the next row is %s (%u)", s, mset_opt[s].cap, mset_word[s]);
         return;
@@ -38217,9 +38250,17 @@ static void mset_arm(void)
     mset_load();
     if (!mset_n) return;
 #if PM_A64
-    say("more settings: off - the shared rows are Spike 2's only");
-    mset_n = 0;
-    return;
+    if (msub_slots) {                                         /* PAD-2141: the sub-pages are Spike 2's */
+        say("more settings: off - settings.cfg names sub-pages, which are Spike 2's only");
+        mset_n = 0;
+        return;
+    }
+    mset_sel += (pm_addr)game_base;                           /* PAD-2141: the program's own addresses, moved */
+    mset_val += (pm_addr)game_base;
+    mset_desc += (pm_addr)game_base;
+    if (mset_help) mset_help += (pm_addr)game_base;
+    if (mset_row) mset_row += (pm_addr)game_base;
+    if (mset_sel_help) mset_sel_help += (pm_addr)game_base;
 #endif
     if (msub_slots) {                                         /* Simon (2026-12-02): sub-pages of Custom Code */
         for (k = 0; k < msub_slots; k++) {
@@ -38254,7 +38295,7 @@ static void mset_arm(void)
                 mset_opt[msub_on[k].k].cap, mset_opt[msub_on[k].k].key, mset_word[msub_on[k].k]);
         return;
     }
-    if (!maps_has(mset_sel, 5, MAP_R) || !maps_has(mset_val, 5, MAP_R) || !maps_has(mset_desc, 44, MAP_R)
+    if (!maps_has(mset_sel, 5, MAP_R) || !maps_has(mset_val, 5, MAP_R) || !maps_has(mset_desc, MSET_DESC_SIZE, MAP_R)
         || (mset_help && !maps_has(mset_help, mset_help_room + 1, MAP_R))
         || (mset_row && !maps_has(mset_row, mset_row_room + 1, MAP_R))
         || (mset_sel_help && !maps_has(mset_sel_help, mset_sel_room + 1, MAP_R))) {
@@ -38263,7 +38304,7 @@ static void mset_arm(void)
         return;
     }
     /* the descriptor and the strings may sit in the program's read-only pages (and pages that hold code: kept so) */
-    span = ((unsigned long)mset_desc & 0xfffu) + 44u;
+    span = ((unsigned long)mset_desc & 0xfffu) + MSET_DESC_SIZE;
     mprotect((void *)((unsigned long)mset_desc & ~0xffful), (span + 0xfffu) & ~0xffful, 7);
     if (mset_help) {
         span = ((unsigned long)mset_help & 0xfffu) + mset_help_room + 1u;
@@ -38817,13 +38858,15 @@ static void hist_settled(unsigned v)
 #else
     syscall(39 /* mkdir */, HIST_DIR_RT, 0755);
 #endif
-    if (v == 0) {
+    /* PAD-2141: the row counts from 1 (1 Off, 2 On - its default - 3 Clear), on a row of its own and on MORE
+     * SETTINGS' alike; 0 was read as Off and 2 as Clear, so setting it back to On wiped the games */
+    if (v <= 1) {
         hist_touch(HIST_DIR_RT "/off");
         say("game history: GAME HISTORY set to Off - the machine records no more games");
-    } else if (v == 1) {
+    } else if (v == 2) {
         unlink(HIST_DIR_RT "/off");
         say("game history: GAME HISTORY set to On - the machine records every game");
-    } else if (v == 2) {
+    } else if (v == 3) {
         hist_touch(HIST_DIR_RT "/off");
         hist_touch(HIST_DIR_RT "/wipe");
         say("game history: GAME HISTORY set to Clear - the recorded games are deleted, recording stops");
@@ -39070,22 +39113,35 @@ int pm_cfg_setting(const char *name, int fallback)
 #define SCNV_PATH_MAX   200
 #define SCNV_SETS       16
 static const char *const SCNV_FILES[] = { "/usr/local/padmode/scenes.cfg", "/dump/scenes.cfg" };
+#if !PM_A64
 static const char *const SCNV_DIRS[] = { "/usr/local/padmode/", "/dump/" };
+#else
+/* PAD-2144: scenes.cfg itself is read with open(), which pm_card_open sends to the games partition; a variant's file
+ * is opened with fopen by the game, which nothing redirects - so its folder on a Spike 3 card is named as it is */
+static const char *const SCNV_DIRS[] = { "/games/pad/padmode/", "/dump/" };
+#endif
 static char scnv_paths[SCNV_LINES][SCNV_PATH_MAX + 24];
 static unsigned scnv_from;
 static const char SCNV_STATE[] = "/dump/pad_imageset.state";
 enum { SCNV_FOPEN64, SCNV_SWAP, SCNV_GOTS };
 static const char *const SCNV_SYMS[SCNV_GOTS] = { "fopen64", "eglSwapBuffers" };
 static char scnv_raw[SCNV_FILE_MAX + 1];
-static unsigned scnv_got[SCNV_GOTS];
+static pm_addr scnv_got[SCNV_GOTS];
 static struct { const char *tail; const char *file; unsigned set, tail_len, said; } scnv_line[SCNV_LINES];
 static int scnv_n, scnv_only, scnv_bad;
-static unsigned scnv_live, scnv_sets, scnv_force, scnv_ran, scnv_boot;
-static unsigned scnv_tlive, scnv_tran, scnv_tboot, scnv_vset;   /* THEMES: its value, kept, at this start; the look's */
+static pm_addr scnv_live, scnv_tlive;          /* PAD-2144: 64-bit addresses on Spike 3 */
+static unsigned scnv_sets, scnv_force, scnv_ran, scnv_boot;
+static unsigned scnv_tran, scnv_tboot, scnv_vset;   /* THEMES: its value, kept, at this start; the look's */
 static int scnv_clips;                                          /* the themes have clips of their own (clips.cfg) */
-static void *(*scnv_real_fopen64)(const char *, const char *);
+typedef void *(*scnv_fopen_fn)(const char *, const char *);
+static scnv_fopen_fn scnv_real_fopen64;
 static int scnv_on, scnv_seen;
 static unsigned (*scnv_real_swap)(void *, void *);
+#if PM_A64
+static scnv_fopen_fn scnv_real_fopen;        /* PAD-2144: the Spike 3 program imports fopen as well as fopen64 */
+static int (*scnv_real_flip)(int, unsigned, unsigned, unsigned, void *);
+static void *hl_slot(const char *sym, const char *lib, void *wrap);
+#endif
 /* THEME VIDEO and the themes' music (above) */
 static unsigned scnv_music[SCNV_SETS + 1];
 static const char *scnv_mark[SCNV_MARKS];
@@ -39192,7 +39248,7 @@ static void scnv_line_read(char *s)
         for (k = 0; k < SCNV_GOTS; k++)
             if (str_eq(f[1], SCNV_SYMS[k])) {
                 p = f[2];
-                scnv_got[k] = (unsigned)number(&p, &ok);
+                scnv_got[k] = (pm_addr)number(&p, &ok);
                 if (!ok) { scnv_got[k] = 0; scnv_bad++; }
                 return;
             }
@@ -39201,9 +39257,9 @@ static void scnv_line_read(char *s)
     }
     if (n >= 3 && str_eq(f[0], "setting")) {
         p = f[1];
-        scnv_live = (unsigned)number(&p, &ok);
+        scnv_live = (pm_addr)number(&p, &ok);
         if (!ok) { scnv_live = 0; scnv_bad++; return; }
-        scnv_live = (unsigned)setting_addr(scnv_live);   /* PAD-1390: a row of its own, or its word on the MORE SETTINGS rows */
+        scnv_live = setting_addr(scnv_live);   /* PAD-1390: a row of its own, or its word on the MORE SETTINGS rows */
         p = f[2];
         scnv_sets = (unsigned)number(&p, &ok);
         if (!ok || scnv_sets < 2 || scnv_sets > SCNV_SETS) { scnv_sets = 0; scnv_bad++; }
@@ -39215,9 +39271,9 @@ static void scnv_line_read(char *s)
     }
     if (n >= 3 && str_eq(f[0], "theme")) {          /* Simon (2026-12-16): THEMES */
         p = f[1];
-        scnv_tlive = (unsigned)number(&p, &ok);
+        scnv_tlive = (pm_addr)number(&p, &ok);
         if (!ok) { scnv_tlive = 0; scnv_bad++; return; }
-        scnv_tlive = (unsigned)setting_addr(scnv_tlive);
+        scnv_tlive = setting_addr(scnv_tlive);
         p = f[2];
         k = (unsigned)number(&p, &ok);
         if (ok && k >= 2 && k <= SCNV_SETS && !scnv_sets) scnv_sets = k;
@@ -39336,7 +39392,7 @@ static unsigned scnv_value(void)
 }
 
 /* the game's fopen64: a listed scene's file is opened as its variant's while the set says so */
-__attribute__((unused)) static void *scnv_fopen64(const char *path, const char *mode)
+static void *scnv_fopen_via(scnv_fopen_fn real, const char *path, const char *mode)
 {
     int i;
     unsigned set = scnv_boot;
@@ -39348,7 +39404,7 @@ __attribute__((unused)) static void *scnv_fopen64(const char *path, const char *
         for (i = 0; i < scnv_n; i++) {
             void *f;
             if (scnv_line[i].set != set || !scnv_tail_is(path, scnv_line[i].tail, scnv_line[i].tail_len)) continue;
-            f = scnv_real_fopen64(scnv_line[i].file, mode);
+            f = real(scnv_line[i].file, mode);
             if (f) {
                 if (!scnv_line[i].said++) say("image sets: %s opened as set %u's %s", path, set, scnv_line[i].file);
                 return f;
@@ -39362,26 +39418,38 @@ __attribute__((unused)) static void *scnv_fopen64(const char *path, const char *
         unsigned n = scnv_strlen(path);
         if (n > 7 && scnv_tail_is(path, "scene.radium", 12)) say("image sets: the game opens %s", path), scnv_seen++;
     }
-    return scnv_real_fopen64(path, mode);
+    return real(path, mode);
 }
 
-#if !PM_A64
-/* the one symbol this object exports (everything else is hidden, build_mode.sh): libstdc++'s std::ifstream and the game
- * program bind their fopen64 to it. A plain call on to the next fopen64 until scnv_arm has armed the image sets - and
- * in any process of the preload that is not the game, where it never is. */
+/* the one symbol this object exports on Spike 2 (everything else is hidden, build_mode.sh): libstdc++'s std::ifstream
+ * and the game program bind their fopen64 to it. A plain call on to the next fopen64 until scnv_arm has armed the image
+ * sets - and in any process of the preload that is not the game, where it never is. */
 __attribute__((visibility("default"))) void *fopen64(const char *path, const char *mode);
 __attribute__((visibility("default"))) void *fopen64(const char *path, const char *mode)
 {
     if (!scnv_real_fopen64) {
-        scnv_real_fopen64 = (void *(*)(const char *, const char *))dlsym((void *)-1L /* RTLD_NEXT */, "fopen64");
+        scnv_real_fopen64 = (scnv_fopen_fn)dlsym((void *)-1L /* RTLD_NEXT */, "fopen64");
         if (!scnv_real_fopen64) return 0;
     }
-    return scnv_on ? scnv_fopen64(path, mode) : scnv_real_fopen64(path, mode);
+    return scnv_on ? scnv_fopen_via(scnv_real_fopen64, path, mode) : scnv_real_fopen64(path, mode);
+}
+
+#if PM_A64
+/* PAD-2144: Spike 3's program and its libraries import plain fopen too (on aarch64 the two are one function in libc,
+ * but each is its own symbol to bind): exported the same way, so a scene is swapped whichever one opens it */
+__attribute__((visibility("default"))) void *fopen(const char *path, const char *mode);
+__attribute__((visibility("default"))) void *fopen(const char *path, const char *mode)
+{
+    if (!scnv_real_fopen) {
+        scnv_real_fopen = (scnv_fopen_fn)dlsym((void *)-1L /* RTLD_NEXT */, "fopen");
+        if (!scnv_real_fopen) return 0;
+    }
+    return scnv_on ? scnv_fopen_via(scnv_real_fopen, path, mode) : scnv_real_fopen(path, mode);
 }
 #endif
 
 /* once a frame: the set as the game holds it, kept for the next start when it changes */
-static unsigned scnv_swap(void *dpy, void *surf)
+static void scnv_note(void)
 {
     unsigned v, t = scnv_tvalue();
     if (t >= 1 && t <= scnv_sets && t != scnv_tran) {
@@ -39402,8 +39470,22 @@ static unsigned scnv_swap(void *dpy, void *surf)
         scnv_ran = v;
         scnv_state_write(v);
     }
+}
+
+__attribute__((unused)) static unsigned scnv_swap(void *dpy, void *surf)
+{
+    scnv_note();
     return scnv_real_swap(dpy, surf);
 }
+
+#if PM_A64
+/* PAD-2144: a Spike 3 game shows each frame with drmModePageFlip, not eglSwapBuffers (PAD-1673) */
+static int scnv_flip(int fd, unsigned crtc, unsigned fb, unsigned flags, void *data)
+{
+    scnv_note();
+    return scnv_real_flip(fd, crtc, fb, flags, data);
+}
+#endif
 
 /* THEME VIDEO: append the n characters at t to vth_src at *at; 0 when they do not fit */
 static int vth_put(long *at, const char *t, long n)
@@ -39492,11 +39574,8 @@ static void vth_arm(void)
  * scenes.cfg, check both slots, re-point them. All or nothing. */
 static void scnv_arm(void)
 {
-    unsigned k, v;
-#if PM_A64
-    if (scnv_read()) say("image sets: off - Spike 3 is not supported yet");
-    return;
-#endif
+    unsigned k;
+    pm_addr v;
     if (!scnv_read()) return;
     if (scnv_bad) say("image sets: %d line(s) of scenes.cfg not read", scnv_bad);
     {   /* a theme of only a video look and / or music has no scene file (Simon, 2026-12-16) */
@@ -39508,14 +39587,43 @@ static void scnv_arm(void)
         }
     }
     if (scnv_live && !maps_has(scnv_live, 4, MAP_R)) {
-        say("image sets: IMAGE SET's value at 0x%08x is not in the game's memory - the last start's set stays",
+        say("image sets: IMAGE SET's value at 0x%08" PMA " is not in the game's memory - the last start's set stays",
             scnv_live);
         scnv_live = 0;
     }
     if (scnv_tlive && !maps_has(scnv_tlive, 4, MAP_R)) {
-        say("themes: THEMES' value at 0x%08x is not in the game's memory - the last start's theme stays", scnv_tlive);
+        say("themes: THEMES' value at 0x%08" PMA " is not in the game's memory - the last start's theme stays",
+            scnv_tlive);
         scnv_tlive = 0;
     }
+#if PM_A64
+    /* PAD-2144: Spike 3. Both fopen exports call on to libc's; the frame is the game's drmModePageFlip, its import slot
+     * found in the program's own tables (no "got" line: the program is position-independent). Pictures only: the
+     * Spike 3 Write stages no video look, music or clips for a theme */
+    (void)k; (void)v;
+    if (!scnv_n) { say("image sets: off - scenes.cfg names no scene file (Spike 3 swaps the pictures only)"); return; }
+    if (!scnv_real_fopen64) scnv_real_fopen64 = (scnv_fopen_fn)dlsym((void *)-1L /* RTLD_NEXT */, "fopen64");
+    if (!scnv_real_fopen) scnv_real_fopen = (scnv_fopen_fn)dlsym((void *)-1L /* RTLD_NEXT */, "fopen");
+    if (!scnv_real_fopen64 || !scnv_real_fopen) { say("image sets: off - no fopen after this object's own"); return; }
+    scnv_boot = scnv_state_read(&scnv_tboot);
+    if (scnv_force) scnv_boot = scnv_tboot = scnv_force;
+    if (scnv_boot > scnv_sets) scnv_boot = 1;
+    if (scnv_tboot > scnv_sets) scnv_tboot = 1;
+    scnv_ran = scnv_boot;
+    scnv_tran = scnv_tboot;
+    scnv_vset = scnv_tlive ? scnv_tboot : scnv_boot;
+    scnv_real_flip = (int (*)(int, unsigned, unsigned, unsigned, void *))hl_slot("drmModePageFlip", "libdrm.so.2",
+                                                                                 (void *)scnv_flip);
+    if (!scnv_real_flip)
+        say("image sets: the game's drmModePageFlip cannot be watched - a change of IMAGE SET is not kept for the "
+            "next start");
+    scnv_on = 1;
+    say("image sets: armed - %u set(s), %d scene file(s), IMAGE SET at 0x%08" PMA "; this start shows set %u%s",
+        scnv_sets, scnv_n, scnv_live, scnv_boot, scnv_force ? " (FORCED by the file)" : "");
+    if (scnv_tlive)
+        say("themes: THEMES at 0x%08" PMA "; this start shows theme %u (pictures set %u)", scnv_tlive, scnv_tboot,
+            scnv_boot);
+#else
     /* eglSwapBuffers: the game program's import slot, re-pointed to note the setting once a frame. What is called on:
      * a slot already bound (to the library, or to the picture settings' hook, armed before this) is kept; a slot still
      * holding the program's own lazy-binding stub cannot be called from C, so the function is looked up in libEGL */
@@ -39526,7 +39634,8 @@ static void scnv_arm(void)
     }
     v = *(volatile const unsigned *)(unsigned long)scnv_got[k];
     if (!v || !maps_has(v & ~1u, 4, MAP_R | MAP_X)) {
-        say("image sets: off - %s's slot 0x%08x holds 0x%08x, not a function", SCNV_SYMS[k], scnv_got[k], v);
+        say("image sets: off - %s's slot 0x%08" PMA " holds 0x%08" PMA ", not a function", SCNV_SYMS[k], scnv_got[k],
+            v);
         return;
     }
     if (!maps_has(v & ~1u, 4, MAP_R | MAP_X | MAP_GAME))
@@ -39538,7 +39647,7 @@ static void scnv_arm(void)
     if (!scnv_real_swap) { say("image sets: off - no %s to call on", SCNV_SYMS[k]); return; }
     /* fopen64: this object's own export (above) */
     if (!scnv_real_fopen64)
-        scnv_real_fopen64 = (void *(*)(const char *, const char *))dlsym((void *)-1L /* RTLD_NEXT */, "fopen64");
+        scnv_real_fopen64 = (scnv_fopen_fn)dlsym((void *)-1L /* RTLD_NEXT */, "fopen64");
     if (!scnv_real_fopen64) { say("image sets: off - no fopen64 after this object's own"); return; }
     scnv_boot = scnv_state_read(&scnv_tboot);
     if (scnv_force) scnv_boot = scnv_tboot = scnv_force;
@@ -39556,6 +39665,7 @@ static void scnv_arm(void)
     if (scnv_tlive)
         say("themes: THEMES at 0x%08x; this start shows theme %u (pictures set %u)", scnv_tlive, scnv_tboot, scnv_boot);
     vth_arm();
+#endif
 }
 
 /* the music mode the theme now picked names (0: none - MUSIC MODE as it was). The theme as the game holds it now, so
@@ -40978,8 +41088,9 @@ static void cr_arm(void)
  *   block <id>    a named mode's start (`site block_start_<id>`) with its object (`data block_obj_<id>`); never one
  *                 without an object (a plain-C start's arguments are its own)
  * A request with no player up waits up to STARTM_WAIT_MS for one: the app puts a game in play when it sees the wait.
- * Every outcome is one "start a mode:" line in mode.log, which the tab shows. */
-#if !PM_A64
+ * Every outcome is one "start a mode:" line in mode.log, which the tab shows.
+ * PAD-2141: Spike 3 too. Its `rule` route reads the port's rule table (s3rule_obj, below): the manager's getter is a
+ * virtual the 64-bit compiler inlined into its callers, so the table it reads is named instead. */
 #define STARTM_WAIT_MS 90000u
 #define STARTM_POLL_TICKS 8u
 /* PAD-2004: `after` - a start-menu pick's start waits this long after its ball starts (the game's own ball start first) */
@@ -41004,10 +41115,65 @@ static const char *startm_name(const char *route, unsigned n, char *buf, unsigne
 }
 
 /* the start itself: 1 called, 0 refused (why says why) */
+#if PM_A64
+/* PAD-2141: rule `id`'s object on Spike 3: entry `id` of the port's rule table (`data stock_rule_table`, `value
+ * stock_rule_count` entries of 8 bytes), taken only while it is mapped and holds the vtable pointer the port's `rule`
+ * row names (a program address, moved by game_base); 0 with `why` said, else */
+static pm_addr s3rule_obj(unsigned id, const char **why)
+{
+    struct stock_rule *x = stock_rule(id);
+    pm_addr t = data("stock_rule_table"), obj;
+    long n = pm_port_value("stock_rule_count", 0);
+    if (!x || !t || (long)id >= n) {
+        *why = "this build's port cannot fetch that mode";
+        return 0;
+    }
+    if (!maps_has(t + 8ul * id, 8, MAP_R) || !(obj = *(const pm_addr *)(unsigned long)(t + 8ul * id))) {
+        *why = "the game's rule table has no object for it yet";
+        return 0;
+    }
+    if (!maps_has(obj, 8, MAP_R) || *(const pm_addr *)(unsigned long)obj != x->vt) {   /* rule_line moved it by game_base */
+        *why = "its object is not the mode the port names (another build?)";
+        return 0;
+    }
+    return obj;
+}
+
+/* the object's virtual `slot` (8-byte slots), mapped in the game's code, else 0 */
+static pm_addr s3rule_fn(pm_addr obj, long slot)
+{
+    pm_addr vt = *(const pm_addr *)(unsigned long)obj, f;
+    if (slot < 0 || slot > 255 || !maps_has(vt + 8ul * (unsigned long)slot, 8, MAP_R)) return 0;
+    f = ((const pm_addr *)(unsigned long)vt)[slot];
+    return f && maps_has(f, 4, MAP_R | MAP_X | MAP_GAME) ? f : 0;
+}
+
+/* the mode runs for the player up: its running virtual (`value stock_slot_running`), 1 or 0; -1 cannot tell */
+static int s3rule_running(unsigned id)
+{
+    const char *why;
+    pm_addr obj = s3rule_obj(id, &why), f = obj ? s3rule_fn(obj, pm_port_value("stock_slot_running", -1)) : 0;
+    if (!f) return -1;
+    return (((unsigned (*)(pm_addr))(unsigned long)f)(obj) & 1u) != 0;
+}
+#endif
+
 static int startm_call(const char *route, unsigned n, const char **why)
 {
     char key[32];
     *why = "";
+#if PM_A64
+    if (str_eq(route, "rule") && data("stock_rule_table")) {   /* else PAD-2153's placed rules */
+        pm_addr obj = s3rule_obj(n, why), f;
+        if (!obj) return 0;
+        if (!(f = s3rule_fn(obj, pm_port_value("stock_slot_start", -1)))) {
+            *why = "its start is not in the game's code";
+            return 0;
+        }
+        ((void (*)(pm_addr))(unsigned long)f)(obj);          /* Start(this) */
+        return 1;
+    }
+#endif
     if (str_eq(route, "rule")) {
         struct stock_rule *x = stock_rule(n);
         long s = pm_port_value("stock_slot_start", -1);
@@ -41305,7 +41471,7 @@ static void msel_arm(void)
                 msel.only = 1;
             } else if (str_starts(p, "reset ")) {
                 p += 6;
-                prc_reset_fn = (pm_addr)number(&p, &ok);
+                prc_reset_fn = (pm_addr)number(&p, &ok) + (pm_addr)game_base;   /* PAD-2141: a PIE's, moved */
                 if (!ok || !maps_has(prc_reset_fn, 4, MAP_R)) prc_reset_fn = 0;
             } else if (str_starts(p, "save_row ")) {          /* round 7: PRACTICE BALL SAVE's word */
                 p += 9;
@@ -41334,7 +41500,7 @@ static void msel_arm(void)
                 p += is_ball ? 5 : 6;
                 v = (pm_addr)number(&p, &ok);
                 if (ok && is_ball) cfg_ball = (long)v;
-                else if (ok) cfg_table = v;
+                else if (ok) cfg_table = v + (pm_addr)game_base;   /* PAD-2141: a PIE's, moved (0 on Spike 2) */
             } else if ((str_starts(p, "mode ") || str_starts(p, "mode\t")) && msel.n < N_MSEL
                        && msel_line(p + 5, route, sizeof route, &num, &name)) {
                 str_copy(msel_mode[msel.n].route, sizeof msel_mode[msel.n].route, route, sizeof route);
@@ -41554,8 +41720,14 @@ static int prc_running(int i)
     unsigned n = msel_mode[i].n;
     int k = -1;
     if (str_eq(r, "rule")) {
-        struct pm_stock_rule *x = pm_stock_rule(n);
-        k = x ? pm_stock_active(x) : -1;
+#if PM_A64
+        if (data("stock_rule_table")) k = s3rule_running(n);   /* PAD-2141: the mode's own running virtual */
+        else
+#endif
+        {
+            struct pm_stock_rule *x = pm_stock_rule(n);
+            k = x ? pm_stock_active(x) : -1;
+        }
     } else if (str_eq(r, "wizard")) {
         const unsigned *o = wizm_obj((int)n, 0);
         k = o ? wizm_active(o) : -1;
@@ -42232,8 +42404,13 @@ static unsigned (*prc_add_fn(void))(unsigned, unsigned, unsigned, unsigned)
     if (lb_add_game) return lb_add_game;
     if (!a || !maps_has(a, 4, MAP_R)) return 0;
     w = *(const unsigned *)(unsigned long)a;
+#if PM_A64
+    if (!a64_is_bl(w)) return 0;                 /* PAD-2141: a bl */
+    return (unsigned (*)(unsigned, unsigned, unsigned, unsigned))a64_bl_target((unsigned long)a, w);
+#else
     if ((w & 0xFF000000u) != 0xEB000000u) return 0;
     return (unsigned (*)(unsigned, unsigned, unsigned, unsigned))(unsigned long)bl_target((unsigned)a, w);
+#endif
 }
 
 static void prc_fresh_proc(void)
@@ -42374,6 +42551,7 @@ static void prc_ball_end(void)
 static void prc_arm(void)
 {
     chg_getters_hook();
+    balls_at_arm();                          /* PAD-2141: Spike 3's balls reads say the practice game's rounds */
     if (coop_ball_msg < 0) coop_ball_find();
     msel_live = 1;
     prc.end_ok = fn("challenge_end_ball") != 0;
@@ -42393,27 +42571,6 @@ static void prc_arm(void)
         ? "the menu on the BALL line" : !chg_balls_hooked() ? "the game as long as its own (no balls getter: no menu)"
         : "the game's end (no BALL line, proc_sleep or flipper buttons: no menu)");
 }
-#else
-static void startm_arm(void) {}
-static void msel_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity)
-{
-    (void)id; (void)level; (void)flags; (void)polarity;
-}
-static int msel_shows(void) { return 0; }
-static void msel_picked(int k) { (void)k; }
-static int msel_insider(void) { return -1; }
-static void msel_session_start(void) {}
-static void msel_arm(void) {}
-static int msel_wanted(void) { return 0; }
-static int prc_on(void) { return 0; }
-static void prc_ball_end(void) {}
-static void prc_bonus_seen(void) {}
-static unsigned prc_change(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
-{
-    prc_held = 0;
-    return coop_change_game(r0, r1, r2, r3);
-}
-#endif
 
 /* PAD-1793: the app's "Play one game with PAD's modes off" puts this file on the card and restarts the game. The
  * runtime deletes it first (so a crash in that game still leaves the next start with PAD's modes) and hooks
@@ -42659,6 +42816,7 @@ static void pad_mode_start(void)
     challenges_arm();                               /* PAD-615: the game's Challenge list */
     msel_arm();                                     /* PAD-2004: MODE SELECT's stock modes on it (after challenges_arm) */
     attract_arm();                                  /* PAD-782: the owner's attract items */
+    drawn_modes_arm();                              /* PAD-2152: the modes' screens drawn on Spike 3 */
     coop_arm();                                     /* PAD-1017: co-op play */
     sg_arm();                                       /* PAD-1656: after co-op's wrap of the add a player */
     rec_arm();                                      /* PAD-1280: the owner's records on the high scores */
@@ -44574,28 +44732,47 @@ void pm_gfx_clear(void)
  * Spike 3 draws its display through Godot, so a co-op card cannot be grafted into one of the game's scenes as on
  * Spike 2 (scene_write.add_screens). The build packs the same pictures into a set (`coop.padgfx`, beside mode.so), and
  * coop.cfg names it as the screens' scene with an '@' (`screens @coop.padgfx`) and places each picture on the glass
- * (`drawn <name> <x> <y> <words x> <words y> <words scale x1000> <scale x1000>`, positions in tenths of a pixel of the
- * 1360x768 stage, as scene_write places a screen: its words centred across it, their middle at words y). pm_node /
- * pm_text on such a scene give one of these instead of a node, and pm_show / pm_set_text change it: each change draws
- * a new list (shown screens in the order coop.cfg names them, each one's words over it) that every frame of the game
- * then shows, until the next. The co-op code does not tell the two apart. The set is read on a thread of its own
- * first (pm_gfx_preload), so the game does not stop while it is read; until then the screens are "not found yet",
- * which the co-op code asks again for a second later. */
-#define DRAWN_MAX       96               /* PAD-2142: 16 characters' pick, view, award and bonus cards */
+ * (`drawn <name> <x> <y> <words x> <words y> <words scale x1000> <scale x1000> [<store x1000> [#rrggbb]]`, positions in
+ * tenths of a pixel of the 1360x768 stage, as scene_write places a screen: its words centred across it, their middle at
+ * words y, in the colour given or yellow). pm_node / pm_text on such a scene give one of these instead of a node, and
+ * pm_show / pm_set_text change it: each change draws a new list (shown screens in the order their lines name them,
+ * each one's words over it) that every frame of the game then shows, until the next. The co-op code does not tell the
+ * two apart. The set is read on a thread of its own first (pm_gfx_preload), so the game does not stop while it is
+ * read; until then the screens are "not found yet", which the co-op code asks again for a second later.
+ * PAD-2152: the MODES' screens the same way, on every Spike 3 title whose HUD scene takes no grafted screen: the build
+ * packs a mode's screen, info line, meters, fades and menus into `modes.padgfx`, and screens.cfg names it
+ * (`screens @modes.padgfx`): the "hud" scene a mode asks for is then that set, so pm_can(PM_CAN_SCREENS) holds and the
+ * modes' code finds, shows and words its screens unchanged. A screen's LAYERS (a meter's levels, a fade's steps, a menu
+ * row's highlight: `drawn_layer <screen> <name> <x> <y> <scale x x1000> <scale y x1000> [<sx> <sy> <sw> <sh>]`, its
+ * place on the screen's picture and, given, the part of its picture it is: a screen's layers share one sheet, as the
+ * set has 256 pictures in all) are found as "<screen>.<name>" and drawn only while their screen is shown too, as a
+ * scene's child is. A name may say its picture's own (`<name>=<picture>`): a set's names are 23 bytes at most, and
+ * screens alike share one picture. `drawn_words <words>` gives the screen before it the words it is built with (a
+ * meter's label, a mode's name), as a scene's text is.
+ * PAD-2142: `drawn_video` lines (drawn_video_add) play a video streamed whole from its film file. */
+#define DRAWN_MAX       1024                   /* PAD-2152: a mode's 4 meters are 84 pictures, its fades 16 a step */
+#define DRAWN_SETS      2
 #define DRAWN_WORDS_PX  44.0f                  /* the words' size at scale 1: ~32 px capitals, as the HUD's text draws */
 #define DRAWN_WORDS_RGB 0xffe600u              /* scene_write.screen's words colour (1.0, 0.9, 0.0) */
 static struct drawn_scr {
-    char name[24];
-    float x, y, wx, wy, ws, scale;             /* ws 0: no words line */
+    char name[64];
+    char pic_name[24];                         /* PAD-2152: its picture's name in the set ("" the name's) */
+    float x, y, wx, wy, ws, scale;             /* ws 0: no words line; a layer: x, y on its screen's picture */
+    unsigned src[4];                           /* PAD-2152: the part of the picture it is (src[2] 0: all of it) */
+    float sx, sy;                              /* a layer's own stretch (a fade's few pixels over the glass) */
     float store;                               /* PAD-2015: the picture's size in the set over the card's (<= 1) */
-    int pic, shown;
-    unsigned w, h;
+    int pic, shown, set, parent;               /* parent: the screen a layer is on, -1 a screen */
+    unsigned w, h, rgb;
     char words[96];
 } drawn[DRAWN_MAX];
-static int drawn_n, drawn_state;               /* state: 0 not loaded, 1 reading ahead, 2 loaded, -1 none (said why) */
-static int drawn_set, drawn_font, drawn_dirty, drawn_unready, drawn_cover, drawn_busy_said;
+static int drawn_n;
+static struct drawn_set_of {
+    char file[64];                             /* the set's file ("" none named) */
+    int state;                                 /* 0 not loaded, 1 reading ahead, 2 loaded, -1 none (said why) */
+    int set, font;
+} dset[DRAWN_SETS];
+static int drawn_dirty, drawn_unready, drawn_cover, drawn_busy_said, drawn_adding;
 static unsigned drawn_cover_rgb;
-static char drawn_file[64];
 /* a FILM: a video's first seconds as frames on one sheet (coop.cfg `drawn_film <name> <x> <y> <w> <h> <frame w>
  * <frame h> <frames> <columns> <fps>`, the box in tenths of a stage pixel), drawn in turn under the cards: a
  * character's video in its card's window, the ceremony video behind the award cards (Spike 3 has no backdrop to play
@@ -44605,7 +44782,7 @@ static struct drawn_film {
     char name[24];
     float x, y, w, h;
     unsigned fw, fh, frames, cols, fps, drawn;  /* drawn: frames put on the glass since it was shown */
-    int pic, shown, frame;
+    int pic, shown, frame, set;
     unsigned long at;
     int stream;                                 /* PAD-2142: a streamed film's (-1: frames on a sheet) */
     char file[48];                              /* its film file beside mode.so ("": a sheet's) */
@@ -44624,17 +44801,66 @@ static long drawn_num(const char **p)
     return neg ? -v : v;
 }
 
+static unsigned drawn_word(const char **p, char *out, unsigned cap)
+{
+    unsigned k = 0;
+    const char *s = *p;
+    while (*s == ' ') s++;
+    while (*s && *s != ' ' && *s != '\r' && *s != '\n') {
+        if (k + 1 < cap) out[k++] = *s;
+        s++;
+    }
+    out[k] = 0;
+    *p = s;
+    return k;
+}
+
+/* PAD-2152: "<name>=<picture>": the picture's name moved into its own */
+static void drawn_pic_split(struct drawn_scr *d)
+{
+    unsigned k;
+    d->pic_name[0] = 0;
+    for (k = 0; d->name[k] && d->name[k] != '='; k++) ;
+    if (!d->name[k]) return;
+    d->name[k] = 0;
+    str_copy(d->pic_name, sizeof d->pic_name, d->name + k + 1, sizeof d->pic_name);
+}
+
+/* PAD-2152: an optional "#rrggbb" (0 when there is none) */
+static unsigned drawn_colour(const char **p)
+{
+    const char *s = *p;
+    unsigned v = 0, k;
+    while (*s == ' ') s++;
+    if (*s != '#') return 0;
+    for (k = 1; k <= 6; k++) {
+        char c = s[k];
+        unsigned d = c >= '0' && c <= '9' ? (unsigned)(c - '0') : c >= 'a' && c <= 'f' ? (unsigned)(c - 'a' + 10)
+                   : c >= 'A' && c <= 'F' ? (unsigned)(c - 'A' + 10) : 16u;
+        if (d > 15) return 0;
+        v = v << 4 | d;
+    }
+    *p = s + 7;
+    return v | 0x1000000u;                     /* set: black words are still words */
+}
+
+/* PAD-2152: the set a config's lines go into from now (DRAWN_COOP, DRAWN_MODES), and the file it names */
+static void drawn_set_file(int set, const char *file)
+{
+    if (set < 0 || set >= DRAWN_SETS || !file) return;
+    if (*file == '@') file++;
+    if (!dset[set].state) str_copy(dset[set].file, sizeof dset[set].file, file, sizeof dset[set].file);
+}
+
 static void drawn_add(const char *line)
 {
     struct drawn_scr *d;
-    unsigned k = 0;
     const char *p = line;
     if (drawn_n >= DRAWN_MAX) { say("drawn screens: more than %d - the rest left out", DRAWN_MAX); return; }
     d = &drawn[drawn_n];
-    while (*p == ' ') p++;
-    while (*p && *p != ' ' && *p != '\r' && *p != '\n' && k + 1 < sizeof d->name) d->name[k++] = *p++;
-    d->name[k] = 0;
-    if (!k) return;
+    if (!drawn_word(&p, d->name, sizeof d->name)) return;
+    drawn_pic_split(d);
+    d->src[0] = d->src[1] = d->src[2] = d->src[3] = 0;
     d->x = drawn_num(&p) / 10.0f;
     d->y = drawn_num(&p) / 10.0f;
     d->wx = drawn_num(&p) / 10.0f;
@@ -44644,7 +44870,45 @@ static void drawn_add(const char *line)
     if (d->scale <= 0) d->scale = 1;
     d->store = drawn_num(&p) / 1000.0f;        /* optional: a big set keeps its cards smaller, drawn back up here */
     if (d->store <= 0 || d->store > 1) d->store = 1;
+    d->rgb = drawn_colour(&p);                 /* PAD-2152: optional, the words' colour */
+    d->sx = d->sy = 1;
     d->pic = d->shown = 0;
+    d->set = drawn_adding;
+    d->parent = -1;
+    d->words[0] = 0;
+    drawn_n++;
+}
+
+/* PAD-2152: `drawn_layer <screen> <name> <x> <y> <scale x x1000> <scale y x1000>` - a picture on a screen's (the
+ * screen named before it, in this set) */
+static void drawn_layer_add(const char *line)
+{
+    struct drawn_scr *d;
+    char of[64];
+    const char *p = line;
+    int i, k;
+    if (drawn_n >= DRAWN_MAX) { say("drawn screens: more than %d - the rest left out", DRAWN_MAX); return; }
+    if (!drawn_word(&p, of, sizeof of)) return;
+    for (i = drawn_n - 1; i >= 0 && !(drawn[i].parent < 0 && drawn[i].set == drawn_adding && str_eq(drawn[i].name, of));
+         i--) ;
+    if (i < 0) { say("drawn screens: a layer of %s, which no line before it names - left out", of); return; }
+    d = &drawn[drawn_n];
+    if (!drawn_word(&p, d->name, sizeof d->name)) return;
+    drawn_pic_split(d);
+    d->x = drawn_num(&p) / 10.0f;
+    d->y = drawn_num(&p) / 10.0f;
+    d->sx = drawn_num(&p) / 1000.0f;
+    d->sy = drawn_num(&p) / 1000.0f;
+    for (k = 0; k < 4; k++) d->src[k] = (unsigned)drawn_num(&p);     /* optional: its part of a sheet */
+    if (d->sx <= 0) d->sx = 1;
+    if (d->sy <= 0) d->sy = 1;
+    d->wx = d->wy = d->ws = 0;
+    d->scale = d->store = 1;
+    d->rgb = 0;
+    d->pic = 0;
+    d->shown = 1;                              /* a scene's child is built shown: drawn while its screen is */
+    d->set = drawn_adding;
+    d->parent = i;
     d->words[0] = 0;
     drawn_n++;
 }
@@ -44652,13 +44916,11 @@ static void drawn_add(const char *line)
 static void drawn_film_add(const char *line)
 {
     struct drawn_film *f;
-    unsigned k = 0;
     const char *p = line;
+    unsigned k;
     if (drawn_film_n >= DRAWN_FILMS) { say("drawn screens: more than %d films - the rest left out", DRAWN_FILMS); return; }
     f = &drawn_film[drawn_film_n];
-    while (*p == ' ') p++;
-    while (*p && *p != ' ' && *p != '\r' && *p != '\n' && k + 1 < sizeof f->name) f->name[k++] = *p++;
-    f->name[k] = 0;
+    k = drawn_word(&p, f->name, sizeof f->name);
     f->x = drawn_num(&p) / 10.0f;
     f->y = drawn_num(&p) / 10.0f;
     f->w = drawn_num(&p) / 10.0f;
@@ -44674,6 +44936,7 @@ static void drawn_film_add(const char *line)
     }
     f->pic = f->shown = f->frame = 0;
     f->drawn = 0;
+    f->set = drawn_adding;
     f->stream = -1;
     f->file[0] = 0;
     drawn_film_n++;
@@ -44706,38 +44969,64 @@ static void drawn_video_add(const char *line)
     f->pic = f->shown = f->frame = 0;
     f->drawn = 0;
     f->stream = -1;
+    f->set = drawn_adding;
     drawn_film_n++;
 }
 
-/* the set loaded and its pictures named (2), or not yet (0) */
-static int drawn_load(const char *file)
+/* the set named `file`: its index, or -1 when no config names it */
+static int drawn_set_of_file(const char *file)
+{
+    int s;
+    for (s = 0; file && s < DRAWN_SETS; s++)
+        if (dset[s].file[0] && str_eq(dset[s].file, file)) return s;
+    return -1;
+}
+
+/* a set loaded and its pictures named (1), or not yet / never (0) */
+static int drawn_load(int s)
 {
     const struct pm_mode *was = current;
-    int i, got = 0, r;
-    if (drawn_state == 2 || drawn_state < 0) return drawn_state == 2;
-    if (!drawn_state) str_copy(drawn_file, sizeof drawn_file, file, sizeof drawn_file);
+    struct drawn_set_of *g;
+    int i, got = 0, of = 0, r;
+    if (s < 0 || s >= DRAWN_SETS) return 0;
+    g = &dset[s];
+    if (g->state == 2 || g->state < 0) return g->state == 2;
     current = &drawn_owner;
-    r = pm_gfx_preload(drawn_file);
+    r = pm_gfx_preload(g->file);
     if (r == 1) {                              /* still reading: asked again later */
-        if (!drawn_state) say("drawn screens: %s is being read ahead", drawn_file);
-        drawn_state = 1;
+        if (!g->state) say("drawn screens: %s is being read ahead", g->file);
+        g->state = 1;
         current = was;
         return 0;
     }
-    drawn_set = pm_gfx_load(drawn_file);
-    if (!drawn_set) {
-        drawn_state = -1;
+    g->set = pm_gfx_load(g->file);
+    if (!g->set) {
+        g->state = -1;
         current = was;
-        say("drawn screens: %s not loaded (the log's pictures line says why) - no co-op cards on the glass", drawn_file);
+        say("drawn screens: %s not loaded (the log's pictures line says why) - %s", g->file,
+            s == DRAWN_MODES ? "no mode screens on the glass" : "no co-op cards on the glass");
         return 0;
     }
-    drawn_font = pm_gfx_font(drawn_set, 0);
+    g->font = pm_gfx_font(g->set, 0);
     for (i = 0; i < drawn_n; i++) {
-        drawn[i].pic = pm_gfx_picture(drawn_set, drawn[i].name);
+        if (drawn[i].set != s) continue;
+        of++;
+        drawn[i].pic = pm_gfx_picture(g->set, drawn[i].pic_name[0] ? drawn[i].pic_name : drawn[i].name);
         if (drawn[i].pic) pm_gfx_picture_size(drawn[i].pic, &drawn[i].w, &drawn[i].h), got++;
+        if (drawn[i].pic && drawn[i].src[2] && drawn[i].src[3]) {    /* PAD-2152: a part of a sheet */
+            if (drawn[i].src[0] + drawn[i].src[2] > drawn[i].w || drawn[i].src[1] + drawn[i].src[3] > drawn[i].h) {
+                say("drawn screens: %s's part of its sheet is off it - left out", drawn[i].name);
+                drawn[i].pic = 0;
+                got--;
+                continue;
+            }
+            drawn[i].w = drawn[i].src[2];
+            drawn[i].h = drawn[i].src[3];
+        }
     }
     for (i = 0; i < drawn_film_n; i++) {
         unsigned w = 0, h = 0;
+        if (drawn_film[i].set != s) continue;
 #if PM_A64
         if (drawn_film[i].file[0]) {           /* PAD-2142: streamed from its film file */
             struct drawn_film *f = &drawn_film[i];
@@ -44754,7 +45043,7 @@ static int drawn_load(const char *file)
             continue;
         }
 #endif
-        drawn_film[i].pic = pm_gfx_picture(drawn_set, drawn_film[i].name);
+        drawn_film[i].pic = pm_gfx_picture(g->set, drawn_film[i].name);
         if (drawn_film[i].pic) pm_gfx_picture_size(drawn_film[i].pic, &w, &h);
         if (drawn_film[i].pic && (w < drawn_film[i].fw * drawn_film[i].cols
                                   || h < drawn_film[i].fh * ((drawn_film[i].frames + drawn_film[i].cols - 1) / drawn_film[i].cols))) {
@@ -44767,23 +45056,32 @@ static int drawn_load(const char *file)
                 drawn_film[i].frames, drawn_film[i].fw, drawn_film[i].fh, drawn_film[i].fps, drawn_film[i].w, drawn_film[i].h);
     }
     current = was;
-    drawn_state = 2;
-    say("drawn screens: %s loaded - %d of its %d screens, %s", drawn_file, got, drawn_n,
-        drawn_font ? "with a font for their words" : "no font (no words drawn)");
+    g->state = 2;
+    say("drawn screens: %s loaded - %d of its %d pictures, %s", g->file, got, of,
+        g->font ? "with a font for their words" : "no font (no words drawn)");
     return 1;
 }
 
+/* the screen (or with *words* its words) at `path` in the set `where` names: "<screen>", "<screen>.<layer>",
+ * "<screen>.<screen>_Words" or "<screen>_Words" */
 static void *drawn_node(const char *where, const char *path, int words)
 {
-    int i;
+    int i, s = drawn_set_of_file(where);
     unsigned k;
-    if (!path || !*path || !drawn_load(where)) return 0;
+    if (!path || !*path || s < 0 || !drawn_load(s)) return 0;
     for (i = 0; i < drawn_n; i++) {
-        if (!drawn[i].pic) continue;
+        if (drawn[i].set != s || drawn[i].parent >= 0) continue;
         for (k = 0; drawn[i].name[k] && path[k] == drawn[i].name[k]; k++) ;
         if (drawn[i].name[k]) continue;
-        if (!words) { if (!path[k]) return &drawn[i]; continue; }
-        /* the words: "<name>.<name>_Words", or "<name>_Words" */
+        if (!words) {
+            int j;
+            if (!path[k]) return drawn[i].pic ? &drawn[i] : 0;
+            if (path[k] != '.') continue;
+            for (j = i + 1; j < drawn_n; j++)  /* PAD-2152: a layer of this screen's */
+                if (drawn[j].parent == i && str_eq(drawn[j].name, path + k + 1)) return drawn[j].pic ? &drawn[j] : 0;
+            continue;
+        }
+        if (!drawn[i].pic) continue;
         if (path[k] == '.' || (path[k] == '_' && str_eq(path + k, "_Words")))
             return drawn[i].ws > 0 ? (void *)drawn[i].words : 0;
     }
@@ -44792,20 +45090,30 @@ static void *drawn_node(const char *where, const char *path, int words)
 
 static struct drawn_scr *drawn_of(const void *p, int words)
 {
-    int i;
-    for (i = 0; i < drawn_n; i++)
-        if (p == (words ? (const void *)drawn[i].words : (const void *)&drawn[i])) return &drawn[i];
+    const struct drawn_scr *d = (const struct drawn_scr *)p;
+    if (!words) return d >= drawn && d < drawn + drawn_n ? (struct drawn_scr *)d : 0;
+    /* words: the screen whose words buffer it is */
+    if ((const char *)p < (const char *)drawn || (const char *)p >= (const char *)(drawn + drawn_n)) return 0;
+    d = drawn + ((const char *)p - (const char *)drawn) / sizeof *drawn;
+    return p == (const void *)d->words ? (struct drawn_scr *)d : 0;
+}
+
+static int drawn_loaded_any(void)
+{
+    int s;
+    for (s = 0; s < DRAWN_SETS; s++)
+        if (dset[s].state == 2) return 1;
     return 0;
 }
 
 static void drawn_publish(void)
 {
     const struct pm_mode *was = current;
-    int i, any = drawn_cover;
-    if (drawn_state != 2) return;
+    int i, any = drawn_cover, ready = 1;
+    if (!drawn_loaded_any()) return;
     if (gfx_drawer && gfx_drawer != &drawn_owner && runs_now(gfx_drawer)) {   /* a card's mode draws: after it */
         if (!drawn_busy_said)
-            say("drawn screens: %s draws pictures of its own - the co-op cards wait for it to end",
+            say("drawn screens: %s draws pictures of its own - the drawn screens wait for it to end",
                 mode_name(gfx_drawer, "a mode"));
         drawn_busy_said = 1;
         drawn_dirty = 1;
@@ -44813,7 +45121,7 @@ static void drawn_publish(void)
     }
     drawn_busy_said = 0;
     current = &drawn_owner;
-    for (i = 0; i < drawn_n; i++) any |= drawn[i].shown && drawn[i].pic;
+    for (i = 0; i < drawn_n; i++) any |= drawn[i].shown && drawn[i].pic && drawn[i].parent < 0;
     for (i = 0; i < drawn_film_n; i++) any |= drawn_film[i].shown && drawn_film[i].pic;
     drawn_dirty = 0;
     if (!any) {
@@ -44862,6 +45170,25 @@ static void drawn_publish(void)
         struct drawn_scr *d = &drawn[i];
         struct pm_quad q = { 0 };
         if (!d->shown || !d->pic) continue;
+        if (d->parent >= 0) {                  /* PAD-2152: a layer, on its screen's picture while that is shown */
+            const struct drawn_scr *o = &drawn[d->parent];
+            if (!o->shown || !o->pic) continue;
+            q.pic = d->pic;
+            if (d->src[2] && d->src[3]) {
+                q.sx = (float)d->src[0];
+                q.sy = (float)d->src[1];
+                q.sw = (float)d->src[2];
+                q.sh = (float)d->src[3];
+            }
+            q.x = o->x + d->x * o->scale;
+            q.y = o->y + d->y * o->scale;
+            q.scale_x = o->scale * d->sx;
+            q.scale_y = o->scale * d->sy;
+            q.alpha = 1;
+            q.depth = (float)d->parent + 0.25f + (i - d->parent) * 0.0001f;
+            pm_gfx_quad(&q);
+            continue;
+        }
         q.pic = d->pic;
         q.x = d->x;
         q.y = d->y;
@@ -44869,14 +45196,17 @@ static void drawn_publish(void)
         q.alpha = 1;
         q.depth = (float)i;
         pm_gfx_quad(&q);
-        if (d->ws > 0 && d->words[0] && drawn_font) {
+        if (d->ws > 0 && d->words[0] && dset[d->set].font) {
             float size = DRAWN_WORDS_PX * d->ws * d->scale;
-            pm_gfx_text(drawn_font, d->words, d->x + (d->wx + d->w / d->store * d->ws / 2) * d->scale,
-                        d->y + d->wy * d->scale - size * 0.54f, size, PM_ALIGN_CENTER, DRAWN_WORDS_RGB, 1, (float)i + 0.5f);
+            pm_gfx_text(dset[d->set].font, d->words, d->x + (d->wx + d->w / d->store * d->ws / 2) * d->scale,
+                        d->y + d->wy * d->scale - size * 0.54f, size, PM_ALIGN_CENTER,
+                        d->rgb ? d->rgb & 0xffffffu : DRAWN_WORDS_RGB, 1, (float)i + 0.5f);
         }
     }
     pm_gfx_end();
-    drawn_unready = !pm_gfx_ready(drawn_set);  /* a picture not on the GPU yet is left out: drawn again when it is */
+    for (i = 0; i < DRAWN_SETS; i++)           /* a picture not on the GPU yet is left out: drawn again when it is */
+        if (dset[i].state == 2 && !pm_gfx_ready(dset[i].set)) ready = 0;
+    drawn_unready = !ready;
     current = was;
 }
 
@@ -44886,7 +45216,7 @@ static int drawn_show(void *node, int on)
     if (!d) return 0;
     if (d->shown != (on != 0)) {
         d->shown = on != 0;
-        drawn_publish();
+        if (d->parent < 0 || drawn[d->parent].shown) drawn_publish();
     }
     return 1;
 }
@@ -44906,7 +45236,7 @@ static int drawn_set_text(void *text, const char *words)
 
 static void drawn_cover_set(int on, unsigned rgb)
 {
-    if (drawn_state != 2 || drawn_cover == (on != 0)) return;
+    if (!drawn_loaded_any() || drawn_cover == (on != 0)) return;
     drawn_cover = on != 0;
     drawn_cover_rgb = rgb;
     drawn_publish();
@@ -44915,9 +45245,9 @@ static void drawn_cover_set(int on, unsigned rgb)
 static void drawn_tick(void)
 {
     const struct pm_mode *was = current;
-    int ready;
+    int ready = 1;
     int i;
-    if (drawn_state != 2) return;
+    if (!drawn_loaded_any()) return;
     for (i = 0; i < drawn_film_n && !drawn_dirty; i++) {   /* a film shown: its next frame is a new list */
         struct drawn_film *f = &drawn_film[i];
 #if PM_A64
@@ -44935,21 +45265,22 @@ static void drawn_tick(void)
     if (!(drawn_dirty || drawn_unready)) return;
     if (drawn_dirty) { drawn_publish(); return; }
     current = &drawn_owner;
-    ready = pm_gfx_ready(drawn_set);
+    for (i = 0; i < DRAWN_SETS; i++)
+        if (dset[i].state == 2 && !pm_gfx_ready(dset[i].set)) ready = 0;
     current = was;
     if (ready) drawn_publish();
 }
 
-/* a film shown (on 1) or taken off by its name ("@name" or "name"); 0 when no film has the name or the set is not
+/* a film shown (on 1) or taken off by its name ("@name" or "name"); 0 when no film has the name or its set is not
  * loaded */
 static int drawn_film_show(const char *name, int on)
 {
     int i;
     if (name && name[0] == '@') name++;
-    if (!name || drawn_state != 2) return 0;
+    if (!name) return 0;
     for (i = 0; i < drawn_film_n; i++) {
         struct drawn_film *f = &drawn_film[i];
-        if (!f->pic || !str_eq(f->name, name)) continue;
+        if (!f->pic || dset[f->set].state != 2 || !str_eq(f->name, name)) continue;
         if (f->shown == (on != 0)) return 1;
         f->shown = on != 0;
         if (on) f->at = pm_ms(), f->frame = 0, f->drawn = 0;
@@ -44982,6 +45313,50 @@ static unsigned drawn_film_frames(const char *name)
             return drawn_film[i].drawn;
 #endif
     return 0;
+}
+
+/* PAD-2152: screens.cfg - the modes' screens drawn (`screens @modes.padgfx`, then its drawn / drawn_layer lines).
+ * Read at the arm, before any mode looks for a screen: from then the "hud" scene a mode asks for is the set, and
+ * pm_can(PM_CAN_SCREENS) holds. Every Spike 3 title takes them so, Star Wars ELG 1.10 too: its HUD scene took a
+ * grafted screen, but drawn at twice the glass's scale. A Spike 2 build writes no screens.cfg. */
+static const char *const DSCR_FILES[] = { "/usr/local/padmode/screens.cfg", "/dump/screens.cfg" };
+static void drawn_modes_arm(void)
+{
+    static char raw[131072];                   /* ~110 bytes a picture, DRAWN_MAX of them */
+    long n = -1, i, start = 0;
+    unsigned k;
+    int was = drawn_adding, before = drawn_n;
+    for (k = 0; k < sizeof DSCR_FILES / sizeof DSCR_FILES[0] && n < 0; k++)
+        n = pm_read_file(DSCR_FILES[k], raw, sizeof raw - 1);
+    if (n <= 0) return;
+    raw[n] = 0;
+    drawn_adding = DRAWN_MODES;
+    for (i = 0; i <= n; i++)
+        if (i == n || raw[i] == '\n' || raw[i] == '\r') {
+            const char *s = raw + start;
+            raw[i] = 0;
+            start = i + 1;
+            if (str_starts(s, "drawn_layer ")) drawn_layer_add(s + 12);
+            else if (str_starts(s, "drawn_words ") && drawn_n > before && drawn[drawn_n - 1].parent < 0)
+                str_copy(drawn[drawn_n - 1].words, sizeof drawn[0].words, s + 12, sizeof drawn[0].words);
+            else if (str_starts(s, "drawn ")) drawn_add(s + 6);
+            else if (str_starts(s, "screens @")) {
+                const char *p = s + 8;
+                char nm[64];
+                drawn_word(&p, nm, sizeof nm);
+                drawn_set_file(DRAWN_MODES, nm);
+                str_copy(drawn_hud, sizeof drawn_hud, nm, sizeof drawn_hud);
+            }
+        }
+    drawn_adding = was;
+    if (!drawn_hud[0] || drawn_n == before) {
+        say("drawn screens: screens.cfg names %s - the modes' screens are not drawn",
+            drawn_hud[0] ? "no screen" : "no picture set");
+        drawn_hud[0] = 0;
+        return;
+    }
+    say("drawn screens: the modes' %d screens and layers are drawn from %s - a mode's \"hud\" screens are these", drawn_n - before,
+        drawn_hud);
 }
 
 /* ---- PAD-1789: the health numbers - load, memory, heat, the game's pace and each mode's cost ---------------------

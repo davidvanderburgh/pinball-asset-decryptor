@@ -909,12 +909,14 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         on = bool(project) and _CP.load(project)
         prof = _CP.project_title(project) if project else None
         why = _CP.title_refusal(prof) if project else ""
+        # parity: dispatch, a Spike 3 game has its own 64-bit co-op
         a64 = getattr(prof, "arch", "arm") == "a64"                      # PAD-1326: a Spike 3 game's co-op
         locked = self._coop_locked(why) and not on
         note, kind = (why, "") if locked else ("", "")
         if on:
             if why:
                 note, kind = why, "err"
+            # parity: dispatch, Spike 3 co-op has its own wording
             elif a64:
                 note = ("On the card: " + _CP.HOW_A64[0].upper() + _CP.HOW_A64[1:] + ". Its scores stay off "
                         "Insider Connected. " + _CP.A64_LEFT_OUT[0].upper() + _CP.A64_LEFT_OUT[1:] + ".")
@@ -922,6 +924,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                 note = ("On the card: " + _CP.HOW[0].upper() + _CP.HOW[1:] + ". " + _CP.INSIDER_HOW
                         + ("" if not getattr(self, "_slugs", ()) and not getattr(self, "_code_list", ())
                            else " This project's modes keep the card's scores off Insider Connected anyway."))
+            # parity: dispatch, Spike 3 co-op has its own wording
             rows = _CP.alt_ticked(project) if not a64 else []
             if rows:                                    # Simon (2026-12-02): the service menu's co-op rows
                 names = {"alt_avail": "Modes Available", "alt_style": "Default Style", "alt_pick": "Style Selection"}
@@ -938,6 +941,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                  coop_style_tip=self.COOP_STYLE_TIP,
                  # Nathan Hestley (2026-12-01): the Co-op & Teams grid and ALTERNATIVE MODES (Play options); the
                  # Modes tab's "Style picked" is gone (STYLE SELECTION is the operator's)
+                 # parity: dispatch, the co-op grid is Spike 2 only, Spike 3 has its own row
                  **self._coop_grid_state(project, on and kind != "err" and not a64))
         self._coop_dots(project)
 
@@ -1207,6 +1211,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                           "bonus": bool(chars.get("bonus")),                                     # PAD-1123
                           "picked_max": _CP.PICKED_MAX_SECONDS, "still_s": _CP.PICKED_STILL_SECONDS,
                           # PAD-2015: Spike 3 draws the cards over its whole display, and its videos as short loops
+                          # parity: dispatch, a Spike 3 game has its own 64-bit co-op
                           "drawn": bool(prof is not None and getattr(prof, "arch", "") == "a64"),
                           "film_s": _CP.DRAWN_FILM_SECONDS,
                           "videos": "" if prof is None or _CP.can_video(prof) else (
@@ -3930,6 +3935,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                 "roster_found": bool(getattr(p, "roster", ())) or "has found" in p.why_not("roster"),
                 # PAD-706: ... and whether a pick counts as the battle it replaced (Completed, the city's win)
                 "roster_counts": bool(getattr(p, "roster_counts", False)),
+                # PAD-2152: the runtime draws the modes' screens (Spike 3): placed by the app, no HUD scene to lay out in
+                "drawn_screens": bool(getattr(p, "drawn_screens", False)),
                 # PAD-615: the game's challenges a mode may take the place of, and whether it names any at all
                 "challenges": list(getattr(p, "challenges", ()) or ()),
                 # PAD-619: a build whose start menu takes only challenges of the modes' own (Deadpool, Mando, Star Wars,
@@ -5938,6 +5945,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             elif SPK2.is_package_name(card):
                 # PAD-1644: Stern's game code download extracts, but no mode runs on it
                 out = ("game code, not an SD card image", "err", SPK2.not_a_card_words(card))
+            # parity: dispatch, a Spike 3 card is told apart from a Spike 2 card
             elif S3.is_spike3_card(card) and self._spike3_no_port(card, run):
                 # PAD-1269/1272: a Spike 3 card (a quick partition-table peek) takes modes
                 # once the app knows how to run them on its game build: until then, the

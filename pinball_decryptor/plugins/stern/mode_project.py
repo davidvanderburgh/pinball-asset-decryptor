@@ -103,6 +103,7 @@ class TitleProfile:
     #                              commands: Godzilla), "inserts" (every insert held in the mode's colour), ""
     bank_tree: str = "auto_loaded"   # item 164: the lcd tree the video bank is in (JP LE, Avengers,
     hud_tree: str = "auto_loaded"    # Iron Maiden keep it in demand_loaded) - and the HUD scene's
+    drawn_screens: bool = False      # PAD-2152: Spike 3 - the runtime draws the modes' screens (modes.padgfx), no HUD graft
     magnet_shot: str = ""            # PAD-381: the shot whose hit is the ball over the magnet; "" = no magnet
     held_coils: tuple = ()           # PAD-381: ((name, label), ...) the other coils a mode may hold, proven ones only
     own_game_coils: tuple = ()       # PAD-1406: ((name, label), ...) held coils only the mode that IS the whole game may
@@ -2224,6 +2225,7 @@ VIDEO_SITES_SPIKE3 = tuple(n for n in VIDEO_SITES if n != "coop_add_player")
 
 def _video_cannot(key, label, port, arch="arm"):
     """PAD-1672: ``[("video", why)]`` when a video mode cannot play on this build, else ``[]``."""
+    # parity: dispatch, Spike 3 has its own video check
     if arch == "a64":
         return _video_cannot_spike3(key, label, port)
     if key in VIDEO_CANNOT:
@@ -3274,12 +3276,14 @@ SPIKE3_LABEL = " (Spike 3)"
 def profile_key(game, version, arch="arm"):
     """A profile's key: the game dir and the version with its dots as underscores
     (``turtles_pro_1_59``), and :data:`SPIKE3_KEY` after it for a Spike 3 build."""
+    # parity: dispatch, a Spike 3 build has its own profile key
     return "%s_%s%s" % (game, str(version).replace(".", "_"), SPIKE3_KEY if arch == "a64" else "")
 
 
 def table_key(game, version, arch="arm"):
     """The key the proven-in-the-emulator tables (LAMPS_PROVEN, TITLE_SCENES ...) use for a
     build: ``<game>-<version>``, with ``/spike3`` after it for a Spike 3 build."""
+    # parity: dispatch, a Spike 3 build has its own table key
     return "%s-%s%s" % (game, version, "/spike3" if arch == "a64" else "")
 
 
@@ -3338,12 +3342,14 @@ def profile_from_port(path):
         raise ModeProjectError("%s names no shots" % base)
     # PAD-1284: the 64-bit runtime builds its std::strings itself (the program's are the C++11 ABI and it
     # imports no constructor), so a Spike 3 port's screens and clips need no string_new site
+    # parity: the 64-bit runtime builds its own strings, no string_new site
     have = set(sites) | ({"string_new"} if arch == "a64" else set())
     runtime = tuple(cap for cap, (s, d, v) in RUNTIME_NEEDS.items()
                     if all(n in have for n in s) and all(data.get(n) for n in d)
                     and all(n in values for n in v))
     if "clips" not in runtime and (_clip_layer(have, data, values) or _clip_v2(have, data, values, port["scene"])):
         runtime = tuple(c for c in RUNTIME_NEEDS if c in runtime or c == "clips")
+    # parity: dispatch, a Spike 3 build has its own label
     label = title_label(game, version) + (SPIKE3_LABEL if arch == "a64" else "")
     callouts, scenes = port["callout"], port["scene"]
     measured = TITLE_SCENES.get(tkey, {})
@@ -3385,7 +3391,17 @@ def profile_from_port(path):
         no("lights", "The app does not know a light show of %(label)s's to sweep a color "
                      "with.")
     hud = scenes.get("hud", "")
-    if "screens" not in runtime:
+    grafted = ("screens" in runtime and hud and measured.get("hud") and _hud_is_profiled(measured["hud"])
+               and measured.get("screen_proven"))
+    # PAD-2152: on Spike 3 the runtime draws the modes' screens over the display. Star Wars ELG's HUD did take a
+    # grafted screen, but its scene is drawn at twice the glass's scale: meters ran off the edge, unseen, and
+    # the game's own portraits covered the screen. Drawn, it matches the other Spike 3 titles.
+    # parity: Spike 3 runtime draws the modes' screens over the display
+    drawn_screens = arch == "a64"
+    grafted = grafted and not drawn_screens
+    if grafted or drawn_screens:
+        pass
+    elif "screens" not in runtime:
         no("screen", "The app has not found how %(label)s draws its screens, so a mode cannot "
                      "show one of its own yet.")
     elif not hud:
@@ -3413,6 +3429,7 @@ def profile_from_port(path):
     elif not measured.get("clip_proven"):
         no("clip", "A clip added to %(label)s's video bank has not been seen on the screen in "
                    "the emulator yet.")
+    # parity: Spike 3 carries a mode's own sounds only on titles whose spare sounds are measured
     if arch == "a64" and not end_sound_carried(game, version, arch):
         # PAD-1296: spike3_modes appends a mode's own sounds to the card's image.bin, swapped in on carriers
         no("own_sound", "The app has not found spare sounds on %(label)s to carry a sound of the mode's own "
@@ -3534,6 +3551,7 @@ def profile_from_port(path):
         light_route=light_route,
         bank_tree=measured.get("bank_tree", "auto_loaded"),
         hud_tree=measured.get("hud_tree", "auto_loaded"),
+        drawn_screens=drawn_screens,                                         # PAD-2152
         magnet_shot=_magnet_shot_name(port),                 # PAD-381
         held_coils=tuple((n, lab) for n, lab in _held_coils(port) if (key, n) in HELD_COILS_PROVEN),
         coil_caps=_coil_caps(port, [n for n, _l in _held_coils(port) if (key, n) in HELD_COILS_PROVEN]
@@ -4095,7 +4113,7 @@ def card_arch(image):
     got = _CARD_ARCH.get(k)
     if got is None:
         from . import spike3
-        got = _CARD_ARCH[k] = "a64" if spike3.is_spike3_card(image) else "arm"
+        got = _CARD_ARCH[k] = "a64" if spike3.is_spike3_card(image) else "arm"  # parity: dispatch, each era has its own CPU architecture
     return got
 
 
@@ -6853,7 +6871,7 @@ def runtime_cfg(spec, slug, sound_key=None, own_sounds=None, own_sound_ms=None):
     lines += show_lines(spec, p)            # PAD-418: the game's own light shows at its start and end
     if spec.screen and p.can("screen"):
         lines += [
-            "screen_scene   %s" % p.hud_scene,
+            "screen_scene   %s" % ("hud" if p.drawn_screens else p.hud_scene),   # PAD-2152: hud = the drawn set
             "screen_node    %s" % names["screen_node"],
             "screen_text    %s" % names["screen_text"],
             "restore_after  %d" % int(spec.restore_after),

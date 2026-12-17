@@ -46,6 +46,9 @@ class PBManufacturer(Manufacturer):
         emulate_pb=True,
         # PAD-2032: custom modes on every PB title (tools/pb_modes)
         pb_modes=True,
+        # PAD-2140: factory defaults + high-score names compiled into pinprog
+        # (plugins/pb/settings.py)
+        settings_editor=True,
     )
     text_can_grow = False
     # PAD-1734: a line both programs hold (ADJUSTMENTS, TESTS, the champion
@@ -99,6 +102,12 @@ class PBManufacturer(Manufacturer):
         with tarfile.open(image_path, "r|gz") as tf:
             return extract_tar_videos(tf, out_dir, log=log,
                                       progress=progress, cancel=cancel)
+
+    def video_variants_offer(self, assets_dir, rels):
+        # PAD-2135: random clips, kept with the title's modes (plugins/mode_clips.py); padvm_pbio.so picks one
+        # each time the game's video player opens the clip
+        from .. import mode_clips as MC
+        return MC.offer(rels)
 
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb):

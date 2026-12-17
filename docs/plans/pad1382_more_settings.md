@@ -36,7 +36,8 @@ The rows are watched by a thread of the runtime's own (every 50 ms), not the gam
 never hooks the tick, and the menu runs whatever the game does. The thread and its nap are looked up by name
 (`pthread_create`, `nanosleep`); MODE_SDK rule 2 is about a mode's code on the game's threads and still holds for
 every mode. For 3 s after the pick is first seen the row is held at our value (the game reads its store at boot).
-Spike 2 only: a 64-bit program never shares (its category table cannot grow yet; `plan_shared` refuses).
+Spike 3 shares too since PAD-2141 (64-byte descriptors, addresses relocated by the load base; see
+`docs/plans/pad2141_spike3_menu_rows.md`). The sub-pages stay Spike 2 only.
 
 ## Proof (emulator, Godzilla LE 1.16, `artifacts/PAD-1382/emulator`)
 

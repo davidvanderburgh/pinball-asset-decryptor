@@ -41,6 +41,7 @@ _PRELUDE = r"""
 set -u
 D=%(dir)s
 NAME=pad-test PAD_AUDIO=1 BOX_FIFO=/pad/rootfs/dump/audio.fifo
+# where a Spike 2 box keeps the format file and the rig (PAD-2186 made them variables)
 BOX_FMT=/pad/rootfs/dump/audio.fmt BOX_RIG=/pad/rig
 BOX_CTL=/tmp/pad_ctl/audio_ctl.json PAD_AUDIO_CTL="$D/audio_ctl.json"
 docker() {

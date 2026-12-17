@@ -59,8 +59,8 @@ TIMER_HELP = "Seconds the boot menu waits, then starts the game. 0 Off"
 #: where padmenu.so keeps the card's value (codeselect reads it at power-up): "menu <0|1>" and "timer <seconds>" lines
 CARD_FILE = "/data/padmenu.boot"
 SHOW_WHERE = ("For a multi-boot card (Multi-boot tab, Boot menu: \"the service menu can turn it on/off\"). On: "
-              "power-up shows the boot menu. Off: power-up starts the last game played, and holding the right "
-              "flipper on the start-up screen still opens the menu. It is one setting for the whole card: changing it "
+              "power-up shows the boot menu. Off: power-up starts the last game played. Holding the right "
+              "flipper on the start-up screen still opens the menu (on Spike 3, hold SELECT on the coin door). It is one setting for the whole card: changing it "
               "in any game's service menu changes it in all of them.")
 TIMER_WHERE = ("For a multi-boot card. How long the boot menu counts down before it starts the highlighted game: 0 "
                "(off, it waits for Start), 15 or 30 seconds. It is one setting for the whole card: changing it in any "

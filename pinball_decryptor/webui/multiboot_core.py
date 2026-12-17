@@ -232,6 +232,14 @@ def own_tool(be):
     return bool(be.update_file or be.own_tool)
 
 
+def s3_menu_rows_args(form, be):
+    """PAD-2141: ``--menu-rows`` / ``--no-menu-rows`` for a Spike 3 card: whether the games' BOOT MENU and BOOT MENU
+    TIMER rows may change the boot menu (the tab's Boot menu choice)."""
+    if backend_for(be).key != "s3":
+        return []
+    return ["--menu-rows"] if getattr(form, "menu_rows", False) else ["--no-menu-rows"]
+
+
 def s3_key_args(be):
     """``--keyfile <the user's padkeys.json>`` for a Spike 3 builder step
     (PAD-1263): it runs as root in the Linux, where ``~/.pad`` is root's, so
@@ -796,6 +804,7 @@ def repeats_allowed(be):
 
     Every other platform keeps one store per game and no way to tell two
     copies apart, so a second copy would be the same card twice: refused."""
+    # parity: other makers keep one store per game, so a second copy would be the same card
     return getattr(be, "key", "") == "stern"
 
 
@@ -2824,6 +2833,7 @@ def own_scores_args(form):
     BOF keep no such store: nothing."""
     # PAD-2148: a Spike 3 card too (padselect_s3.sh binds the image's own
     # /data/nv store over the title's)
+    # parity: Spike 2 and Spike 3 images can have a store of their own; JJP and BOF keep none
     if backend_for(form).key not in ("stern", "s3"):
         return []
     names = []
@@ -2845,6 +2855,7 @@ def hiscores_args(form):
     PAD-2088: a Spike 3 card too.  Its images keep one store for the
     cabinet (settings and audits always shared), so a table is the only
     thing an image can have of its own there."""
+    # parity: Spike 2 and Spike 3 images can have a store of their own; JJP and BOF keep none
     if backend_for(form).key not in ("stern", "s3"):
         return []
     trees = list(form_trees(form))
@@ -2910,6 +2921,7 @@ def platform_selector_dir(selector_dir, be):
     was missing until PAD-980)."""
     sel = (selector_dir or "").strip().rstrip("/")
     others = {DEFAULT_SELECTOR_DIR.rstrip("/")} | {
+        # parity: dispatch, each maker has its own default selector folder
         b.selector_default.rstrip("/") for b in BACKENDS.values() if b.key != "stern"}
     if not sel or (sel in others and sel != be.selector_default.rstrip("/")):
         return be.selector_default
@@ -3169,7 +3181,7 @@ def _bof_build_args(form):
         "--volume", str(int(form.volume)),
     ] + heading_args(form) + text_size_args(form) + menu_text_args(form) \
         + theme_args(form)
-    args += default_card_args(form) + s3_key_args(be)
+    args += default_card_args(form) + s3_key_args(be) + s3_menu_rows_args(form, be)
     args += editions_args(form)          # PAD-1325: a Spike 3 card of editions
     args += own_scores_args(form) + hiscores_args(form)   # PAD-2088 tables, PAD-2148 own stores
     if form_compact(form):
@@ -3195,6 +3207,7 @@ FLIP_GUARDS = (20, 60)
 def flip_args(form):
     """mkmulticard's ``--boot-menu`` / ``--flip-guard`` (Simon, 2026-11-22: "Multiboot menu alone ... plus facility
     to reinvoke the flippers ... No menu appears, available only through flippers")."""
+    # parity: the right flipper reads a Spike 2 node bus; other makers have no such bus
     if backend_for(form).key != "stern":
         return []                       # the right flipper reads a Spike 2 node bus; other makers' cards are as they were
     return (["--boot-menu", str(form.boot_menu or "menu"), "--flip-guard", str(int(form.flip_guard))]
@@ -3317,7 +3330,7 @@ def inject_args(form, card):
                 "--back-hold", str(int(form.back_hold)),
                 "--default", str(row_first_image(form, int(form.default))),
                 "--volume", str(int(form.volume))]
-        args += default_card_args(form) + s3_key_args(be)
+        args += default_card_args(form) + s3_key_args(be) + s3_menu_rows_args(form, be)
         args += (heading_args(form) + text_size_args(form)
                  + menu_text_args(form) + theme_args(form))
         args += editions_args(form)      # PAD-1325: a Spike 3 card of editions
@@ -4071,6 +4084,7 @@ def install_selector_args(form, cwd=None):
                                  wsl(card) if card else "", platform=be.key)
     if "selector" in be.root_steps:
         return root_shell_line(line, cwd)
+    # parity: dispatch, Stern installs the menu in the guest filesystem, BOF builds it from sources
     if be.key != "stern":
         # BOF (PAD-342): the menu program is built into /var/tmp from this
         # checkout's sources, nothing of a guest filesystem - the user's step
@@ -4346,6 +4360,7 @@ def write_preview_conf(form):
     # menu the right flipper comes back to, so the preview does too
     # (PR #48 review, David: BACK and the right flipper are a choice, each named on the menu) - the preview
     # says the ways back as the card will, so it carries both keys
+    # parity: the right flipper reads a Spike 2 node bus; other makers have no such bus
     if be.key == "stern":
         lines.append("back_hold=%d" % max(0, int(form.back_hold)))
         lines.append("boot_menu=%s" % (form.boot_menu or "menu"))
@@ -8394,6 +8409,7 @@ class MultibootPanel:
         """The ``platform=`` keyword for the module functions - and NOTHING
         on the Stern platform, so every call the Stern tests stub with the
         functions' old signatures is made exactly as it always was."""
+        # parity: dispatch, the platform keyword is passed only for non-Stern backends
         return {} if self._backend.key == "stern" else {"platform": self._backend.key}
 
     def set_platform(self, key):
@@ -8438,6 +8454,7 @@ class MultibootPanel:
             cur = sel.get().strip()
             defaults = (DEFAULT_SELECTOR_DIR, JJP.selector_default, BOF.selector_default,
                         DP.selector_default, SPOOKY.selector_default, S3.selector_default)
+            # parity: dispatch, each maker has its own default selector folder
             if be.key != "stern" and (not cur or cur in defaults):
                 sel.set(be.selector_default)
             elif be.key == "stern" and cur in (JJP.selector_default, BOF.selector_default,
@@ -9319,6 +9336,7 @@ class MultibootPanel:
         scores' when only one of the two is its own.  Blank on a JJP card,
         and on a random card that only stands in front of games other rows
         already hold."""
+        # parity: Spike 2 and Spike 3 images can have a store of their own; JJP and BOF keep none
         if self._backend.key not in ("stern", "s3") or (is_group(row) and row.keep):
             return ""
         settings, scores = row_own_settings(row), row_own_hiscores(row)
@@ -9588,6 +9606,7 @@ class MultibootPanel:
         later does not move the image to a new, empty store; untick and it
         shares again.  A JJP or BOF install keeps no such store; a Spike 3
         card (PAD-2088) only the high-score table."""
+        # parity: Spike 2 and Spike 3 images can have a store of their own; JJP and BOF keep none
         if self._backend.key not in ("stern", "s3"):
             return
         set_row_scores(row, bool(self._ed_own_settings.get()) and self._backend.own_settings,
@@ -11784,6 +11803,7 @@ class MultibootPanel:
         scores of its own - custom modes change the scoring, so that is the
         right answer for nearly every such image - and after that the tick is
         the owner's: a later plan never ticks it again."""
+        # parity: custom modes exist only on Stern, so only Stern images get mode-driven own scores
         if self._backend.key != "stern":
             return
         form = self.form()
@@ -13007,6 +13027,7 @@ class MultibootPanel:
             want = MN.saved()
             out = self._out_var.get().strip().strip('"')
             if (not want["multiboot"] or not out or not os.path.isfile(out)
+                    # parity: gap, not ported yet: multi-boot menu on the network for JJP, BOF and others
                     or getattr(backend_for(self.form()), "key", "") not in ("stern", "s3")):
                 return after() if after is not None else None
             if self._card_device:

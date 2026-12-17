@@ -1009,11 +1009,12 @@ def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=()
     the last start's set stays), *theme* THEMES' (0: no THEMES row), *sets* how many, *lines* ``[(card path, set, file name)]``, *only* when the card
     carries no modes, *force* a rig run's own set. Simon (2026-12-16): *music* ``{set: music mode}``, *marks* the
     game's video shaders' pieces (:func:`video_marks`), *looks* ``{set: GLSL}`` (:func:`video_look_glsl`); a look needs
-    *slots* to name glShaderSource."""
+    *slots* to name glShaderSource. PAD-2144: *slots* None on Spike 3 - no ``got`` lines (the
+    64-bit runtime finds the game's drmModePageFlip slot itself, and the program is position-independent)."""
     out = ["# image sets: which scene file a screen reads, by the operator's IMAGE SET"]
     if only:
         out.append("only")
-    for sym in SYMBOLS:
+    for sym in (SYMBOLS if slots is not None else ()):
         out.append("got\t%s\t0x%08x" % (sym, slots[sym]))
     if looks and marks:
         out.append("got\tglShaderSource\t0x%08x" % slots["glShaderSource"])
@@ -1036,18 +1037,22 @@ def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=()
     return "\n".join(out) + "\n"
 
 
-def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None, theme=0):
+def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None, theme=0, arch="arm"):
     """Write each variant's file and ``scenes.cfg`` under *work*; returns ``(cfg path, [variant paths])``, or
     ``("", [])`` when none could go (each reason logged). *read_card* ``(card path) -> bytes or None`` reads a scene
     off the card being written. *live* IMAGE SET's value, *theme* THEMES' (0: that row is not on the card). Simon
     (2026-12-16): "Image set ... only should apply if we are ONLY changing images" - a theme's video look and music
-    need THEMES; IMAGE SET alone carries the pictures."""
+    need THEMES; IMAGE SET alone carries the pictures.
+    PAD-2144: *arch* ``"a64"`` for a Spike 3 card (no import slots read)."""
     log = log or (lambda *a, **k: None)
-    try:
-        slots = import_slots(game_elf)
-    except SceneVariantError as e:
-        log("Image sets: left out - %s." % e, "warning")
-        return "", []
+    slots = None
+    # parity: Spike 3 cards have no import slots to read
+    if arch != "a64":
+        try:
+            slots = import_slots(game_elf)
+        except SceneVariantError as e:
+            log("Image sets: left out - %s." % e, "warning")
+            return "", []
     os.makedirs(work, exist_ok=True)
     lines, files = [], []
     for card, by_set in sorted(sets["scenes"].items()):
@@ -1075,7 +1080,12 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
     # Simon (2026-12-16): each theme's music mode and video look (a theme may have nothing else)
     music = {n: m for n, m in (sets.get("music") or {}).items() if n <= len(sets["names"])}
     looks, marks = {}, []
-    if not theme and (music or sets.get("video")):
+    # parity: gap, not ported yet: a theme's video look and music on Spike 3
+    if arch == "a64" and (music or sets.get("video")):     # PAD-2144
+        log("Themes: the themes' video looks and music are left out. A Spike 3 card swaps a theme's pictures only.",
+            "warning")
+        music = {}
+    elif not theme and (music or sets.get("video")):
         log("Themes: the themes' video looks and music are left out - they need the THEMES row in the service menu "
             "(IMAGE SET picks the pictures only).", "warning")
         music = {}

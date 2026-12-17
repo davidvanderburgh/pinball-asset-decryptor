@@ -102,10 +102,11 @@ def test_the_bar_loads_on_the_scenes_page(tmp_path):
     (tmp_path / "tabs").mkdir()
     (tmp_path / "core").mkdir()
     stubs = {}
-    for name in ("color.js", "color_pane.js", "scenes.js", "scene_fonts.js"):   # (PAD-452)
+    for name in ("color.js", "color_pane.js", "scenes.js", "scene_fonts.js",   # (PAD-452)
+                 "godot_scenes.js", "ap_screens.js"):   # (PAD-2160)
         src = open(os.path.join(_TABS, name), encoding="utf-8").read()
         (tmp_path / "tabs" / name).write_text(src, encoding="utf-8")
-        for m in re.finditer(r"import \{([^}]*)\} from \"\.\./core/(\w+)\.js\"", src):
+        for m in re.finditer(r"import \{([^}]*)\}\s*from \"\.\./core/(\w+)\.js\"", src):
             stubs.setdefault(m.group(2), set()).update(
                 n.strip() for n in m.group(1).split(",") if n.strip())
     for mod, names in stubs.items():

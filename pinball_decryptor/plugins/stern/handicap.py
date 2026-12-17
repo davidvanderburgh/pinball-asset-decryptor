@@ -380,6 +380,7 @@ def title_refusal(prof):
         return NO_PORT % prof.label
     if not all(s in port.get("site", {}) for s in PORT_SITES) or not all(d in port.get("data", {}) for d in PORT_DATA):
         return NO_PORT % prof.label
+    # parity: Spike 3 needs the port's 64-bit edge hook to read the flippers
     if getattr(prof, "arch", "arm") == "a64" and "switch_edge" not in port.get("site", {}):
         return NO_EDGE % prof.label                     # PAD-1326: the flippers are the 64-bit edge hook's
     return ""

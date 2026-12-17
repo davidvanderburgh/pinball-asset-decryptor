@@ -47,6 +47,8 @@ class SpookyManufacturer(Manufacturer):
         # (Rob Zombie, AMH, Domino's, Jetsons) get no rows: their text is
         # drawn by PIC32 firmware Write cannot rebuild.
         replace_text=True,
+        # PAD-2160: the Scenes tab lays out Looney Tunes' Godot scenes
+        godot_scenes=True,
         replace_audio=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Spooky games ship their video as loose files inside the archive,
@@ -81,6 +83,10 @@ class SpookyManufacturer(Manufacturer):
         # Custom modes (PAD-1417): the Modes tab's Spooky editor - mode files PAD's runtime
         # runs inside the Unity titles (tools/spooky_emu/modes), built into the update.
         spooky_modes=True,
+        # Default Settings tab (PAD-2140): Rick and Morty and Alice Cooper keep
+        # their factory settings and high-score names in SkeletonGame's YAML
+        # templates, as American Pinball's games do (plugins/spooky/settings.py).
+        settings_editor=True,
         # PAD-2126: Auto-name music.  Rob Zombie's songs come out code-named
         # (SFX/_FZ/ZAA.wav ... ZAJ.wav) and AcoustID knows several of them;
         # Alice Cooper's file names already say the song, so those get no
@@ -132,6 +138,17 @@ class SpookyManufacturer(Manufacturer):
             return unity_text.ensure_manifest(assets_dir, log_cb)
         from ..stern import godot_text
         return godot_text.ensure_manifest(assets_dir, log_cb)
+
+    def video_variants_offer(self, assets_dir, rels):
+        # PAD-2135: random clips, kept with the title's modes (plugins/mode_clips.py); the runtimes of Unity,
+        # Godot and Rick and Morty pick one each time the game plays the clip
+        from .. import mode_clips as MC
+        from . import custom_modes as SM
+        try:
+            why = SM.clips_refusal(SM.label_for_extract(assets_dir))
+        except Exception:                                   # noqa: BLE001 - a project the reader cannot place
+            why = SM.CLIPS_NO_TITLE
+        return MC.offer(rels, why)
 
     def video_slot_dirs(self, assets_dir):
         """Scan the tree the game shipped, not the scratch Extract generated.

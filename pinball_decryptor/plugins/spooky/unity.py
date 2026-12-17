@@ -12,6 +12,7 @@ Required files in the same directory:
 """
 
 import os
+import shutil
 import traceback
 
 try:
@@ -174,6 +175,9 @@ def extract_unity_assets(data_dir, output_dir, progress_cb=None, log_cb=None):
     audio_ok = 0
     audio_fail = 0
 
+    textures = {}
+    texture_names = set()
+    texture_fail = 0
     for asset_file in assets_files:
         env = UnityPy.load(asset_file)
         asset_basename = os.path.basename(asset_file)
@@ -296,8 +300,15 @@ def extract_unity_assets(data_dir, output_dir, progress_cb=None, log_cb=None):
                     name = data.m_Name
                     if data.m_Width > 0 and data.m_Height > 0:
                         img = data.image
-                        out_path = os.path.join(texture_dir, f"{name}.png")
+                        # PAD-2158: a name another texture already took
+                        # gets the object's id too, and the record says
+                        # where each picture goes back at Write
+                        fname = _texture_file_name(name, obj.path_id,
+                                                   texture_names)
+                        out_path = os.path.join(texture_dir, fname)
                         img.save(out_path)
+                        textures[fname] = {"assets": asset_basename,
+                                           "path_id": obj.path_id}
 
                         rel = os.path.relpath(out_path, output_dir)
                         extracted.append(rel)
@@ -306,6 +317,17 @@ def extract_unity_assets(data_dir, output_dir, progress_cb=None, log_cb=None):
                         progress_cb(count, total_objects, f"textures/{name}")
                 except Exception as e:
                     count += 1
+                    # PAD-2158: say so once, so a missing decoder (UnityPy's
+                    # export package needs fmod_toolkit) isn't silent
+                    texture_fail += 1
+                    if texture_fail == 1:
+                        log(f"  A picture could not be saved: "
+                            f"{type(e).__name__}: {e}", "warning")
+
+    if textures:
+        _save_texture_record(output_dir, textures)
+    if texture_fail:
+        log(f"Pictures: {texture_fail} could not be saved", "warning")
 
     if audio_ok > 0 or audio_fail > 0:
         log(f"Audio: {audio_ok} decoded, {audio_fail} saved as raw FSB5", "success" if audio_fail == 0 else "warning")
@@ -323,6 +345,154 @@ def extract_unity_assets(data_dir, output_dir, progress_cb=None, log_cb=None):
         pass
 
     return extracted
+
+
+# ---------------------------------------------------------------------------
+# Pictures back into the game (PAD-2158)
+# ---------------------------------------------------------------------------
+#
+# Extract writes each Texture2D as _extracted_assets/textures/<name>.png and
+# records where it came from (TEXTURE_RECORD: file name -> the .assets file
+# and the object's path id).  The Images tab edits those PNGs; Write puts
+# every one that differs from the extract back into its texture with UnityPy
+# (re-encoded in the texture's own format, mipmaps rebuilt) and saves the
+# .assets file in the game tree, which Write then packs as usual.  Each
+# .assets file is rebuilt from its pristine copy under .orig/ every time, so
+# a picture put back to stock leaves the game file stock too.
+
+TEXTURES_DIR = "textures"
+TEXTURE_RECORD = ".unity_textures.json"
+
+
+def _texture_file_name(name, path_id, taken):
+    """``<name>.png``, or ``<name>~<path id>.png`` when another texture of
+    the same name came first; *taken* collects the names given out."""
+    safe = "".join("_" if c in '<>:"/\\|?*' or ord(c) < 32 else c
+                   for c in (name or "texture")).strip() or "texture"
+    fname = f"{safe}.png"
+    if fname.lower() in taken:
+        fname = f"{safe}~{path_id}.png"
+    taken.add(fname.lower())
+    return fname
+
+
+def _save_texture_record(output_dir, textures):
+    import json
+    with open(os.path.join(output_dir, TEXTURE_RECORD), "w",
+              encoding="utf-8") as f:
+        json.dump({"version": 1, "textures": textures}, f, indent=1,
+                  sort_keys=True)
+
+
+def texture_record(extracted_dir, data_dir, log_cb=None):
+    """{png file name: {"assets", "path_id"}} for the project's exported
+    textures.  A project extracted before the record existed gets it built
+    now, the way that extract named its files: one PNG per name, the last
+    texture of that name in the walk."""
+    import json
+    path = os.path.join(extracted_dir, TEXTURE_RECORD)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)["textures"]
+    except (OSError, ValueError, KeyError):
+        pass
+    if not HAS_UNITYPY or not os.path.isdir(data_dir):
+        return {}
+    if log_cb:
+        log_cb("Finding where each exported picture came from "
+               "(once for this project)...", "info")
+    textures = {}
+    for f in os.listdir(data_dir):
+        if not f.endswith(".assets"):
+            continue
+        env = UnityPy.load(os.path.join(data_dir, f))
+        for obj in env.objects:
+            if obj.type.name != "Texture2D":
+                continue
+            try:
+                data = obj.read()
+            except Exception:
+                continue
+            if data.m_Width > 0 and data.m_Height > 0:
+                textures[f"{data.m_Name}.png"] = {"assets": f,
+                                                  "path_id": obj.path_id}
+    if textures:
+        _save_texture_record(extracted_dir, textures)
+    return textures
+
+
+def apply_texture_edits(project, data_dir, edited, log_cb=None):
+    """Put the edited exported PNGs back into the game's .assets files.
+
+    *edited*: PNG file names under ``_extracted_assets/textures`` whose
+    bytes differ from the extract (all of them, not only the ones changed
+    since the last Write).  Every .assets file one of them lives in, and
+    every one an earlier Write changed, is rebuilt from its pristine copy.
+    Returns the number of textures written; raises on a picture that
+    cannot go back."""
+    from ...core import staged_originals
+    from ...core.checksums import read_checksums
+    from PIL import Image
+
+    def log(msg, level="info"):
+        if log_cb:
+            log_cb(msg, level)
+
+    extracted = os.path.join(project, "_extracted_assets")
+    record = texture_record(extracted, data_dir, log_cb) if edited else {}
+    by_assets = {}
+    for fname in edited:
+        where = record.get(fname)
+        if where is None:
+            raise ValueError(f"{fname}: not a texture this game's files "
+                             f"hold (re-extract the project)")
+        by_assets.setdefault(where["assets"], []).append(
+            (fname, int(where["path_id"])))
+    data_rel = os.path.relpath(data_dir, project).replace(os.sep, "/")
+    snapped = {r.rsplit("/", 1)[-1] for r in
+               staged_originals.snapshot_rels(project)
+               if r.startswith(data_rel + "/") and r.endswith(".assets")}
+    baseline = read_checksums(project)
+    written = 0
+    for assets in sorted(set(by_assets) | snapped):
+        rel = f"{data_rel}/{assets}"
+        live = os.path.join(data_dir, assets)
+        pristine = staged_originals.snapshot_path(project, rel)
+        if pristine is None:
+            staged_originals.snapshot(project, rel, baseline.get(rel))
+            pristine = staged_originals.snapshot_path(project, rel)
+            if pristine is None:
+                raise ValueError(f"{assets} has changed since the extract "
+                                 f"and no copy of the original is kept")
+        shutil.copy2(pristine, live)
+        edits = by_assets.get(assets)
+        if not edits:
+            log(f"  {assets}: back to the original")
+            continue
+        env = UnityPy.load(live)
+        objects = {o.path_id: o for o in env.objects}
+        sf = None
+        for fname, path_id in edits:
+            obj = objects.get(path_id)
+            if obj is None or obj.type.name != "Texture2D":
+                raise ValueError(f"{fname}: texture {path_id} is not in "
+                                 f"{assets}")
+            sf = obj.assets_file
+            tex = obj.read()
+            with Image.open(os.path.join(extracted, TEXTURES_DIR,
+                                         fname)) as im:
+                im.load()
+                if im.size != (tex.m_Width, tex.m_Height):
+                    im = im.resize((tex.m_Width, tex.m_Height),
+                                   Image.LANCZOS)
+                tex.set_image(im, mipmap_count=max(1, tex.m_MipCount or 1))
+            tex.save()
+            written += 1
+        data = sf.save()
+        with open(live, "wb") as f:
+            f.write(data)
+        log(f"  {assets}: {len(edits)} picture(s) put back", "success")
+    return written
 
 
 def _make_video_path(original_path, name, ext):

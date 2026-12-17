@@ -24,7 +24,7 @@ import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { RuleCardsView, StoryView, ShotTableView, TimelineView, NodeGraphView } from "./modes_rules.js";
 import { ScriptView, CodeView, CEditor } from "./modes_script.js";
 import { RulesSheetDialog } from "./modes_sheet.js";
-import { JjpModes, SpookyModes, PbModes, BofModes } from "./modes_jjp.js";   // PAD-1350: the tab on a JJP game; PAD-1417 Spooky
+import { JjpModes, SpookyModes, PbModes, BofModes, ApModes, DpModes } from "./modes_jjp.js";   // PAD-1350: the tab on a JJP game; PAD-1417 Spooky
 
 export const css = true;
 
@@ -1569,6 +1569,8 @@ export default function ModesTab() {
   if (s.spk && s.spk.on) return html`<${SpookyModes} s=${s} />`;
   if (s.pb && s.pb.on) return html`<${PbModes} s=${s} />`;   // PAD-2032
   if (s.bof && s.bof.on) return html`<${BofModes} s=${s} />`;   // PAD-2156
+  if (s.apm && s.apm.on) return html`<${ApModes} s=${s} />`;  // PAD-2155
+  if (s.dpm && s.dpm.on) return html`<${DpModes} s=${s} />`;
   return html`<div class="page modes-page">
     <${Head} s=${s} />
     <${ReadingPanel} r=${s.reading} />

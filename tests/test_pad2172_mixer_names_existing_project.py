@@ -129,11 +129,97 @@ def test_the_audio_tab_names_the_songs_and_files_them_under_music(tmp_path, boxe
     assert checksums.changed_rels(assets, want) == set()       # renamed, not changed
 
 
-def test_a_project_without_a_request_map_says_so(tmp_path, boxes):
+def _old_project(tmp_path):
+    """The reporter's case: a project extracted before Extract wrote sound_requests.tsv."""
+    assets = _project(tmp_path)
+    os.remove(os.path.join(assets, CS.REQUESTS_TSV))
+    return assets
+
+
+def _fake_card_map(calls, mapped=True):
+    """engine.write_card_requests as it writes a Spike 2 card's map: the map and the songs
+    file into the folder it is given."""
+    def write(card, out_dir, log=None):
+        calls.append((card, out_dir))
+        if log:
+            log("Extracting firmware (1.0 MB)...", "info")
+        if not mapped:
+            return 0
+        CS.write_requests(os.path.join(out_dir, CS.REQUESTS_TSV), [[i] for i in range(160)],
+                          {r: [i] for r, i in IDX.items()}, {3: "SE JACKPOT"}, also={})
+        with open(os.path.join(out_dir, DJ.SONGS_TSV), "w", encoding="utf-8") as f:
+            f.write("127\t10\tGODZILLA\n")
+        return len(IDX)
+    return write
+
+
+def test_an_old_project_needs_the_map_and_gets_it_from_the_card(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.stern import engine
+    assets = _old_project(tmp_path)
+    assert DJ.needs_request_map(assets)
+    calls = []
+    monkeypatch.setattr(engine, "write_card_requests", _fake_card_map(calls))
+    assert DJ.build_request_map(assets, str(tmp_path / "card.raw")) == len(IDX)
+    assert calls and calls[0][1] != assets            # built aside, then the map copied in
+    assert not os.path.isdir(calls[0][1])             # the scratch folder is gone
+    assert not DJ.needs_request_map(assets)
+    assert CS.read_requests(assets)[127]["idx"] == [10]
+    # the songs file waits for the renames to be agreed to
+    assert not os.path.exists(os.path.join(assets, DJ.SONGS_TSV))
+
+
+def test_a_card_whose_map_cannot_be_read_leaves_the_project_alone(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.stern import engine
+    assets = _old_project(tmp_path)
+    monkeypatch.setattr(engine, "write_card_requests", _fake_card_map([], mapped=False))
+    assert DJ.build_request_map(assets, str(tmp_path / "card.raw")) == 0
+    assert not os.path.exists(os.path.join(assets, CS.REQUESTS_TSV))
+
+
+def test_the_audio_tab_names_the_songs_of_a_project_with_no_map(tmp_path, boxes, monkeypatch):
+    """PAD-2172 reopened: the reporter's project predates the map, and the item was hidden."""
+    from pinball_decryptor.plugins.stern import engine
+    assets = _old_project(tmp_path)
+    raw, _ids = _program(SONGS)
+    monkeypatch.setattr(DJ, "project_program", lambda p, card=None: (raw, "card.raw"))
+    calls = []
+    monkeypatch.setattr(engine, "write_card_requests", _fake_card_map(calls))
+    with web_app(tmp_path, mfr="stern") as w:
+        _load(w, assets)
+        assert w.state("audio")["mixer"] is True            # shown, though there is no map
+        assert w.state("audio")["req_note"] == CS.WHY_EXTRACT_AGAIN
+        assert w.call("audio.name_mixer_songs") is True
+        assert _wait(w, lambda: boxes and boxes[-1].startswith("Named"), timeout=30), boxes
+        assert calls and calls[0][0] == "card.raw"
+        assert "Named 3 song(s)." in boxes[-1]
+        want = ["audio/idx0010 - GODZILLA.wav", "audio/idx0011 - MAIN PLAY THEME.wav",
+                "audio/idx0012 - SE GZ MX SHOOTER GROOVE.wav",
+                "audio/idx0013 - MECHAGODZILLA BATTLE.wav", "audio/idx0014 - Jackpot.wav"]
+        assert _wait(w, lambda: sorted(_rows(w)) == want and not w.state("audio")["scanning"],
+                     timeout=20), _rows(w)
+        assert w.state("audio")["req_note"] == ""          # the Requests column is back
+        svc = w.window.service("audio")
+        assert all(svc._cats.get(r) == "music" for r in want[:4]), svc._cats
+    assert DJ.song_sounds(assets) == {10, 11, 12, 13}
+
+
+def test_an_old_project_whose_card_has_no_map_says_so(tmp_path, boxes, monkeypatch):
+    from pinball_decryptor.plugins.stern import engine
+    assets = _old_project(tmp_path)
+    raw, _ids = _program(SONGS)
+    monkeypatch.setattr(DJ, "project_program", lambda p, card=None: (raw, "card.raw"))
+    monkeypatch.setattr(engine, "write_card_requests", _fake_card_map([], mapped=False))
+    with web_app(tmp_path, mfr="stern") as w:
+        _load(w, assets)
+        assert w.call("audio.name_mixer_songs") is True
+        assert _wait(w, lambda: boxes and "couldn't be matched" in boxes[-1], timeout=30), boxes
+        assert "Extract the card again" in boxes[-1]
+    assert sorted(os.listdir(os.path.join(assets, "audio"))) == sorted(FILES.values())
+
+
+def test_a_project_with_no_decoded_sounds_has_no_item(tmp_path, boxes):
     assets = str(tmp_path / "proj")
-    _wav(os.path.join(assets, "audio", "idx0001.wav"))
+    _wav(os.path.join(assets, "video", "clip.wav"))
     with web_app(tmp_path, mfr="stern") as w:
         _load(w, assets)
         assert w.state("audio")["mixer"] is False
-        assert w.call("audio.name_mixer_songs") is False
-        assert "Extract the card again" in boxes[-1]

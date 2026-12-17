@@ -657,7 +657,7 @@ def _sidx_new_files(reader, jobs, work, log):
 
 
 def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, hand_setting=0, saved_setting=0,
-                cvd_setting=0, spk_setting=0, diff_setting=0):
+                cvd_setting=0, spk_setting=0, diff_setting=0, online_setting=0):
     """PAD-1272: ``(plan, remove)`` - the project's modes for this card, and its score
     feed (:func:`.spike3_modes.plan`, or None), and whether the card carries an
     earlier build's modes that this build, with none, takes off.  A mode that
@@ -668,7 +668,8 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
                                   log, coop_setting=coop_setting, coop_ok=coop_ok,
                                   hand_setting=hand_setting, saved_setting=saved_setting,
                                   cvd_setting=cvd_setting, spk_setting=spk_setting,    # PAD-1607
-                                  diff_setting=diff_setting)                          # PAD-2061
+                                  diff_setting=diff_setting,                          # PAD-2061
+                                  online_setting=online_setting)                      # PAD-2142
     except MW.ModeWriteError as e:
         raise PipelineError("Encode", "Modes: %s. Nothing was written." % e) from None
     if mplan is not None:
@@ -810,9 +811,11 @@ def write_card(original_path, assets_dir, output_path, log=None,
         saved_setting = menu.live(MS.SAVED_PROGRESS) if menu is not None else 0     # PAD-1402
         cvd_setting = menu.live(MS.COLOUR_BLIND) if menu is not None else 0        # PAD-1607
         spk_setting = menu.live(MS.SPOKEN_SCORES) if menu is not None else 0
+        online_setting = menu.live(MS.ONLINE_COOP) if menu is not None else 0      # PAD-2142
         mplan, mremove = _plan_modes(assets_dir, reader, work, log, coop_setting=coop_setting,
                                      coop_ok=coop_ok, hand_setting=hand_setting, saved_setting=saved_setting,
-                                     cvd_setting=cvd_setting, spk_setting=spk_setting, diff_setting=diff_setting)
+                                     cvd_setting=cvd_setting, spk_setting=spk_setting, diff_setting=diff_setting,
+                                     online_setting=online_setting)
         sounds = plan_sounds(reader, assets_dir, baseline, work, log, check,
                              adds=mplan.sound_adds if mplan is not None else None,
                              own_db=getattr(mplan, "own_db", None))

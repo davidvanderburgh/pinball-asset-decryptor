@@ -1577,6 +1577,29 @@ HELP_CONTENT = {
     # the mode maker is in every copy since PAD-763 (core/preview.RELEASED).
     # The key stays so every notebook tab has an entry.
     # PAD-1554: add-ons made by other people, pulled from their author's project (webui/tabs/plugins.py)
+    # Simon (2026-12-16): the Themes tab
+    "Themes": [
+        ("What a theme is",
+         "A theme is another look for the game that the operator picks in the service menu (the **Themes** "
+         "row). It shows from the next power up.\n\n"
+         "Theme 1 is the project as it is. Each other theme starts the same as theme 1 and keeps only what you "
+         "change for it:\n\n"
+         "- **Pictures**: choose them on the Images tab with the theme picked (**Edit pictures** takes you there).\n"
+         "- **Picture colors**: a color profile of its own for a picture, in the Colors bar on Images or Scenes.\n"
+         "- **Video look**: a color look over every video the game plays, such as black and white or sepia.\n"
+         "- **Music**: one of the project's Music modes.\n\n"
+         "A theme can hold any of these alone. A theme with only a video look, or only music, is fine."),
+        ("Video look",
+         "Tick **Video look** and the Colors bar opens on the theme's look. Use it as you would for a picture: "
+         "presets, sliders, curves. Saturation at 0 gives black and white.\n\n"
+         "The machine changes the colors as it plays each video, so the videos are not stored twice and the card "
+         "is no bigger. Pictures, text and scores drawn over the video are not changed."),
+        ("Music",
+         "Pick one of the project's Music modes. Picking the theme in the service menu sets the **Music Mode** "
+         "row to it, and the operator can still change that row afterwards. On a card with no Music Mode row, "
+         "the theme's music plays. With **As the Music Mode row**, the row decides as it does without themes.\n\n"
+         "Make Music modes on the Audio tab first."),
+    ],
     "Plugins": [
         ("What it's for", [
             "Optional add-ons that other people made and publish themselves. A plugin is not part of this app: "
@@ -4904,6 +4927,70 @@ PB_MODES_HELP = [
 ]
 
 
+def _proc_modes_games(key):
+    """PAD-2155: the American Pinball / Dutch Pinball games and versions custom modes run on, from their port reports."""
+    from ..plugins import proc_modes as P
+    names = [t["name"] for t in P.maker(key).titles() if t["can_run"]]
+    return ("Custom modes run on these games and versions: " + ", ".join(names) + ". The game is the selected "
+            "update's. Select another update to make modes for another game.") if names else ""
+
+
+def _proc_modes_help(key):
+    """PAD-2155: the Modes tab on an American Pinball or Dutch Pinball game (webui/modes_proc.py)."""
+    from ..plugins import proc_modes as P
+    name = P.MAKERS[key]["name"]
+    install = ("**Build** writes the stock game-code file again with your modes in it, under the same name. "
+               "Install it the way a stock game-code update installs: on a USB stick in the machine."
+               if key == "ap" else
+               "**Build** makes a folder of your modes. On the Multi-boot tab, choose it in the Custom modes row and "
+               "write the card: the game plays your modes from its next start.")
+    return [
+        ("What it's for", [
+            "Make modes of your own for a %s game. A mode runs inside the game. The game's own switches start "
+            "it, and its shots score through the game's own scoring. The game's own sounds announce it. A panel "
+            "in the game's fonts shows its title, its total and its time left over the game's screen. The "
+            "game's own modes go on as they were." % name,
+        ]),
+        ("Which games", lambda: _proc_modes_games(key)),
+        ("Making a mode", [
+            "Your modes are on the left. **New mode** starts one. Every switch, sound, lamp and font is picked "
+            "from the game's own list, so nothing can be misspelt.",
+            "**Started by** and **Hits to start** say what starts it. **Scoring shots** and **Points a shot** say "
+            "what it scores. **Seconds** is how long it runs (0: until the ball ends). **Shots to complete** and "
+            "**Completion bonus** end it early with a bonus. A mode also ends when the ball ends or the game "
+            "tilts.",
+            "**Coils** fires the game's own coils, only those a mode can fire safely. Holding a magnet or the "
+            "shaker on is off until **Coil holds on this title** in Every mode of this game is on.",
+            "On games whose screen the game draws itself (Hot Wheels, Galactic Tank Force, Barry-O's BBQ) there "
+            "is no panel: the mode plays and scores without one.",
+            "**Check** runs after every change and lists anything the game would not take.",
+        ]),
+        ("Changing the game's own modes", [
+            "A **.stock** file in the mode folder changes one of the game's own modes. **Open the mode folder** "
+            "to add one. Its `mode =` line names the game's mode, and the other lines say what changes.",
+            "`points_x = 2` doubles everything that mode scores (1.5 and 0.5 work too). `points = 5000` makes "
+            "each of its awards 5,000 points.",
+            "`shots_off = spinner` stops that mode scoring those switches. The game's other modes still score "
+            "them.",
+            "**Check** lists a mode or switch name the game does not have.",
+        ]),
+        ("Difficulty and handicap", [
+            "A `difficulty =` line in the folder's **title.cfg** makes every mode's time longer or shorter. The "
+            "levels are very_easy, easy, medium, hard and extra_hard. Medium keeps the times as written.",
+            "A `handicap = on` line gives each player their own time: -3 is the least and +3 the most.",
+            "With either line, the operator can change them at the machine. Hold both flipper buttons for five "
+            "seconds while the game is in attract. Left moves to the next setting, right changes it, and both "
+            "together save and close. The choice is kept from then on.",
+        ]),
+        ("Trying and installing", [
+            "**Try it** starts the stock update in the Emulate tab with your modes in it, without building "
+            "anything. Start a game there and make a mode's start shots.",
+            install,
+            "To take the modes out, install the stock update again.",
+        ]),
+    ]
+
+
 def _bof_modes_games():
     """The Barrels of Fun games and versions custom modes run on, read off their port reports now."""
     from ..plugins.bof import custom_modes as BM
@@ -5029,6 +5116,9 @@ def sections_for(tab_name, mfr=None):
         return _render_sections(SPOOKY_MODES_HELP)
     if tab_name == "Modes" and getattr(caps, "pb_modes", False) and not getattr(caps, "modes", False):
         return _render_sections(PB_MODES_HELP)
+    for key in ("ap", "dp"):                            # PAD-2155
+        if tab_name == "Modes" and getattr(caps, key + "_modes", False) and not getattr(caps, "modes", False):
+            return _render_sections(_proc_modes_help(key))
     if tab_name == "Modes" and getattr(caps, "bof_modes", False) and not getattr(caps, "modes", False):
         return _render_sections(BOF_MODES_HELP)
     out = list(HELP_CONTENT.get(tab_name) or [])

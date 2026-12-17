@@ -30,6 +30,7 @@ import { RulesSheetDialog } from "./modes_sheet.js";
 // PAD-1417: the page serves Spooky too (webui/modes_spooky.py): its calls go to modes.<ns>_*, the
 // namespace of the page on screen (JjpModes: jjp, SpookyModes: spk)
 let NS = "jjp";
+// PAD-2155: American Pinball (apm) and Dutch Pinball (dpm) pages are the Spooky page (webui/modes_proc.py)
 const R = (n) => `modes.${NS}_${n}`;
 const set = (k, v) => call(R("set"), k, v);
 const words = (v) => String(v || "").split(/[\s,]+/).filter(Boolean);
@@ -407,7 +408,7 @@ const SPK_KINDS = [
 // PAD-2156: a Barrels of Fun game's: the same runtime as Looney Tunes, so Spooky's kinds; Build writes a folder
 const BOF_KINDS = SPK_KINDS.map((k) => (k.key === "blocks" ? { ...k, workIn: "Build puts the blocks in the modes folder with the other modes." } : k));
 // the pages whose runtime is Spooky's (Looney Tunes' Godot runtime runs Barrels of Fun's too)
-const spkLike = (ns) => ns === "spk" || ns === "bof";
+const spkLike = (ns) => ns === "spk" || ns === "bof" || ns === "apm" || ns === "dpm";   // PAD-2155: AP, DP (Spooky P-ROC)
 const KIND_PILL = { blocks: ["Blocks", "Made of blocks", "bk-pill"], cpp: ["C++", "Its own C++", ""],
                     video: ["Video", "A video mode: its game is made on the Video modes tab", "vm-pill"] };
 
@@ -653,7 +654,7 @@ function JjpVideo({ j }) {
       <div><span class="jjpm-lbl">The ball</span><span>Held where it went in (${(j.form || {}).start || "its start switch"}), the flippers off, until the game is won or lost${(j.form || {}).video_hold
         ? html` <span class="muted">(held in ${j.form.video_hold})</span>` : null}</span></div>
       <div><span class="jjpm-lbl">Screens</span><span>Made on 1360×768; drawn on ${screens || "the game's screen"} at one scale, centered</span></div>
-      <div><span class="jjpm-lbl">Built</span><span>${b ? html`${b.pictures} pictures, ${b.sounds} sounds, ${b.clips} clips, ${Math.round((b.pack_bytes || 0) / 1024)} KB of game: goes on the game with ${j.ns === "spk" ? "Build, Write or Try it" : j.ns === "pb" ? "the custom modes, in the same update" : "Build or the stick"}`
+      <div><span class="jjpm-lbl">Built</span><span>${b ? html`${b.pictures} pictures, ${b.sounds} sounds, ${b.clips} clips, ${Math.round((b.pack_bytes || 0) / 1024)} KB of game: goes on the game with ${spkLike(j.ns) ? "Build, Write or Try it" : j.ns === "pb" ? "the custom modes, in the same update" : "Build or the stick"}`
         : html`<span class="muted">not yet: Check builds it</span>`}</span></div>
       ${j.ns === "pb" ? html`<div><span class="jjpm-lbl">Drawn</span><span>By the game's own screen program, frame by frame, in place of its screen until the play ends</span></div>` : null}
       ${j.ns === "spk" ? html`<div><span class="jjpm-lbl">Drawn</span><span>By the engine itself, frame by frame, over the game's screen (the same game the editor plays)</span></div>` : null}
@@ -964,6 +965,15 @@ export function BofModes({ s }) {
   return html`<${MakerModes} s=${s} ns="bof" />`;
 }
 
+// PAD-2155: the same page on an American Pinball or Dutch Pinball game (webui/modes_proc.py)
+export function ApModes({ s }) {
+  return html`<${MakerModes} s=${s} ns="apm" />`;
+}
+
+export function DpModes({ s }) {
+  return html`<${MakerModes} s=${s} ns="dpm" />`;
+}
+
 function MakerModes({ s, ns }) {
   NS = ns;
   const j = s[ns] || {};
@@ -998,7 +1008,7 @@ function MakerModes({ s, ns }) {
           <${SpookyBuildCard} j=${j} />
         </div>
       </div>` : null}
-    ${newMode ? html`<${NewJjpMode} j=${j} kinds=${ns === "spk" ? SPK_KINDS : ns === "bof" ? BOF_KINDS : PB_KINDS} onClose=${() => setNewMode(false)} />` : null}
+    ${newMode ? html`<${NewJjpMode} j=${j} kinds=${ns === "bof" ? BOF_KINDS : spkLike(ns) ? SPK_KINDS : PB_KINDS} onClose=${() => setNewMode(false)} />` : null}
     ${sheet && s.sheet ? html`<${RulesSheetDialog} s=${s} onClose=${() => setSheet(false)} />` : null}
   </div>`;
 }

@@ -30,6 +30,10 @@ class AmericanPinballManufacturer(Manufacturer):
         # any loose video clip (LCD attract / mode footage) round-trips the
         # same way audio does.  The tab self-empties for games that ship none.
         replace_video=True,
+        # Images tab (PAD-2158): the package's pictures (assets/dmd, the
+        # service-menu images, the playfield art) are loose PNG/JPG files the
+        # same whole-tree re-zip puts back.
+        replace_image=True,
         # PAD-2127: "Check card…" and "Best quality…" on the Video tab read
         # the clips straight out of the .pkg (extract_videos).
         video_quality_report=True,
@@ -37,6 +41,8 @@ class AmericanPinballManufacturer(Manufacturer):
         # Emulate tab: any title from its .pkg on the game's own
         # FakePinPROC (tools/ap_emu).
         emulate_ap=True,
+        # PAD-2155: custom modes inside the game's procgame (tools/proc_modes)
+        ap_modes=True,
     )
     input_spec = InputSpec(
         label="American Pinball game files",

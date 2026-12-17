@@ -96,9 +96,9 @@ def test_cfg_text_lines():
                       music={"intro": "0x1234 a b 30000"})
     lines = txt.splitlines()
     assert "battle on" in lines and "button left 60" in lines and "button action 34" in lines
-    assert "round 1 75 all 0 0 0 1 0 0 2 blink hit 10 0 blink hit 10" in lines
-    assert "round 2 60 rotate 2 10 0 1 2 30 2 blink hit 10 0 blink hit 10" in lines
-    assert "round 3 30 random 2 0 1 3 0 0 2 blink hit 10 0 blink hit 10" in lines
+    assert "round 1 75 all 0 0 0 1 0 0 2 blink hit 10 0 blink hit 10 0 blink hit 10" in lines and "card 5" in lines
+    assert "round 2 60 rotate 2 10 0 1 2 30 2 blink hit 10 0 blink hit 10 0 blink hit 10" in lines
+    assert "round 3 30 random 2 0 1 3 0 0 2 blink hit 10 0 blink hit 10 0 blink hit 10" in lines
     assert "numbers 100 5 20" in lines and "combo 1 3 3 1 3 3 20 4 3" in lines and "idle 60" in lines
     side1 = [x for x in lines if x.startswith("side 1 ")][0]
     m = int(side1.split()[2], 16)
@@ -492,7 +492,7 @@ def test_bonus_shots_clean_and_migrate():
     port = _port("godzilla_le-1.16.port")
     d = sb.defaults("godzilla_le", port)
     txt = sb.cfg_text(sb.clean(dict(d, rounds=[dict(d["rounds"][0], **r)] + d["rounds"][1:])), _masks(port))
-    assert [x for x in txt.splitlines() if x.startswith("round 1 ")][0].endswith(" 2 1 0 0 2 fade time 5 1 blink hit 10")
+    assert [x for x in txt.splitlines() if x.startswith("round 1 ")][0].endswith(" 2 1 0 0 2 fade time 5 1 blink hit 10 0 blink hit 10")
 
 
 def test_combo_intro_pause_and_idle_clean():
@@ -965,3 +965,81 @@ def test_round10_mode_source():
     light = _fn(src, "light")
     assert "pm_lamp_release_all" not in light and "lit_now" in light
     assert "SEL_ASPECT" in _fn(src, "draw_select")
+
+
+def test_round14_card_seconds_and_4x_group():
+    """Round 14: the round card's seconds (5 by default, 2 to 15) and a 4x bonus group, both written for the mode."""
+    port = _port("godzilla_le-1.16.port")
+    d = sb.defaults("godzilla_le", port)
+    assert d["card"] == sb.CARD_DEFAULT == 5
+    assert sb.clean(dict(d, card=99))["card"] == sb.CARD[1] and sb.clean(dict(d, card=0))["card"] == sb.CARD[0]
+    r = sb.clean(dict(d, rounds=[dict(d["rounds"][0], bonus4=2, bonus4_look="fade", bonus4_move="both",
+                                      bonus4_every=6)]))
+    assert (r["rounds"][0]["bonus4"], r["rounds"][0]["bonus4_look"]) == (2, "fade")
+    assert sb.clean(dict(d, rounds=[dict(d["rounds"][0], bonus4=9)]))["rounds"][0]["bonus4"] == sb.BONUS_MAX
+    txt = sb.cfg_text(dict(r, card=8), _masks(port))
+    assert "card 8" in txt.splitlines()
+    assert [x for x in txt.splitlines() if x.startswith("round 1 ")][0].endswith(" 2 fade both 6")
+    src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8").read()
+    assert 's_eq(w, "card")' in src and "in_phase() > cfg.card * 1000u" in src and "cfg.card = 3;" in src
+    assert "#define NBG 3" in src and "struct bgrp g[NBG];" in src
+    assert "pick_group(s, 2, avoid, fresh);" in _fn(src, "pick_bonus")
+    assert "(b.bon[s][2] & hit) ? 2" in src
+
+
+def test_round14_bio_wraps_and_fighter_colour_is_outlined():
+    """Round 14: the bio wraps inside the select panel, and words in a fighter's colour get a white rim."""
+    src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8").read()
+    sel = _fn(src, "draw_select")
+    assert "text_box(f->bio, 1090, 594, 420, 128, 22," in sel and "text(f->bio" not in sel
+    assert "otext(f->name, 1090, 460," in sel
+    assert 'pm_snprintf(line, sizeof line, "%s WINS!", fig(w)->name);\n        otext(line' in src
+    assert not re.search(r"\btext\([^;]*(->rgb|fig\([^)]*\)->rgb)\s*[,:]", src.replace("otext(", "o_t(")), \
+        "a fighter-coloured line without the white rim"
+    width = lambda t, px: len(t) * px * 0.5                 # a stand-in measure: half the size a letter
+    bio = "A three-headed golden dragon from space, pure evil incarnate, who levels cities with gravity beams"
+    lines = bb.bio_lines(bio, width)
+    assert len(lines) >= 2 and all(width(ln, px) <= 420 for ln, px in lines)
+    assert " ".join(ln for ln, _p in lines) == bio
+    assert len(lines) * lines[0][1] * 1.2 <= 128
+
+
+def test_round14_playfield_diagram():
+    """Round 14: the VS screen's playfield diagram - each player's shots as marks the mode tints, a swap shot as two
+    halves, drawn from the port's lamp places."""
+    port = _port("godzilla_le-1.16.port")
+    cfg = sb.defaults("godzilla_le", port)
+    cfg["rounds"][1]["swap"] = ["Left ramp"]
+    spots = bb.shot_spots(port)
+    assert "Left ramp" in spots and all(0 <= x <= 300 and 0 <= y <= 600 for x, y in spots.values())
+    maps = dict(bb.playfield_maps(port, cfg))
+    assert tuple(maps) == bb.MAP_NAMES and all(im.size == bb.MAP_SIZE for im in maps.values())
+    k = bb.MAP_SIZE[0] / 300.0
+    x, y = spots["Left ramp"]
+    px, py = round(x * k), round(y * k)
+    white = (255, 255, 255, 255)
+    assert maps["pfmapw1"].getpixel((px - 6, py)) == white and maps["pfmapw1"].getpixel((px + 6, py))[3] == 0
+    assert maps["pfmapw2"].getpixel((px + 6, py)) == white and maps["pfmapw2"].getpixel((px - 6, py))[3] == 0
+    assert maps["pfmap1"].getpixel((px, py))[3] == 0 and maps["pfmap2"].getpixel((px, py))[3] == 0
+    p1 = [n for n in cfg["sides"][0]["shots"] if n in spots and n != "Left ramp"][0]
+    x, y = spots[p1]
+    assert maps["pfmap1"].getpixel((round(x * k), round(y * k))) == (255, 255, 255, 255)
+    assert bb.playfield_maps("", cfg) == []
+    src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8").read()
+    assert '"pfmap", "pfmap1", "pfmap2", "pfmapw1", "pfmapw2"' in src and "draw_map(" in _fn(src, "draw_intro")
+    assert "playfield_maps(port_text, cfg)" in open(bb.__file__, encoding="utf-8").read()
+
+
+def test_round14_victory_cover_waits_for_the_games_end_of_ball():
+    """DoomWalrus666: the victory screen sometimes cut to the game's own screen before the match. Ended from the tick,
+    the game's in-game flag drops at once but its end of ball waits for the ball to reach the drain: the cover stays
+    up until that end of ball (the rig: 3 s; a real ball from the shooter lane: longer)."""
+    src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8").read()
+    eg = src[src.index("static int end_game("):]
+    assert "b.wait_ball = 1;" in eg[:eg.index("\n}\n")]
+    assert "if (!pm_in_game() && !b.wait_ball) { finish(\"the game ended\"); return; }" in _fn(src, "on_tick")
+    be = _fn(src, "on_ball_end")
+    assert be.index("b.ended && b.wait_ball") < be.index("b.ended) return;")
+    assert be.count("b.wait_ball = 0;") == 3       # the game's end of ball; and both ends made from a ball end
+    assert "#define ENDED_MAX_MS 45000u" in src
+

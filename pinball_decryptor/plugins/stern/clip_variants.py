@@ -90,6 +90,26 @@ def variant_name(stock, k):
     return NAME_FORMAT % (stock, k)
 
 
+#: Simon (2026-12-16): a theme's own clip in the bank, by the game's name and the theme's number
+THEME_FORMAT = "%s__PadThm%d"
+
+
+def theme_name(stock, n):
+    return THEME_FORMAT % (stock, n)
+
+
+def theme_clips(project):
+    """``{clip rel: {theme: file}}``: the themes' own clips (:mod:`.scene_variants`) a build carries - only while the
+    THEMES row is ticked on the Service menu tab (nothing else could pick one: IMAGE SET picks the pictures only)."""
+    try:
+        from . import scene_variants as SV, service_menu as SM
+        if "themes" not in SM.on_keys(project):
+            return {}
+        return SV.theme_clips(project)
+    except Exception:                                   # noqa: BLE001 - none then
+        return {}
+
+
 # ---- the project's record ------------------------------------------------------------------
 def clean(raw):
     """``{rel: [path, ...]}`` from a sidecar's value, every list cut to :data:`MAX_EXTRA`, empty
@@ -360,6 +380,8 @@ class Slot:
     paths: list = field(default_factory=list)    # their card paths
     scene: str = ""              # PAD-723: its bank scene's id when that is not the port's video_bank
     bank_sc: str = ""            # PAD-723: its bank scene's card path
+    themed: dict = field(default_factory=dict)   # Simon (2026-12-16): {theme: file} its themes' own clips
+    theme_names: dict = field(default_factory=dict)   # {theme: the bank name it was added under}
 
 
 @dataclass
@@ -381,7 +403,11 @@ def cfg_text(slots, only):
         out.append("only")
     for s in slots:
         head = ["sclip", s.scene] if s.scene else ["clip"]     # PAD-723: another bank scene's
-        out.append("\t".join(head + [s.stock] + list(s.names)))
+        if s.names:
+            out.append("\t".join(head + [s.stock] + list(s.names)))
+        # Simon (2026-12-16): the clip a theme plays in its place, while the game started on that theme
+        for n, name in sorted(s.theme_names.items()):
+            out.append("\t".join(["tclip", str(n), s.scene or "-", s.stock, name]))
     return "\n".join(out) + "\n"
 
 
@@ -546,9 +572,10 @@ def build(project, prof, bank, out_dir, only, variants=None, log=None, progress=
     log = log or (lambda *a, **k: None)
     variants = load(project) if variants is None else clean(variants)
     juke = jukebox_clips(project, prof)           # PAD-685: the jukebox's songs' intro videos
-    if not variants and not juke:
+    themes = theme_clips(project)                 # Simon (2026-12-16): the themes' own clips
+    if not variants and not juke and not themes:
         return None
-    why = title_refusal(prof) if variants else ""
+    why = title_refusal(prof) if variants or themes else ""
     if why:
         raise VariantError(why)
     cards = manifest(project)
@@ -576,7 +603,7 @@ def build(project, prof, bank, out_dir, only, variants=None, log=None, progress=
         return parsed[sc] if parsed[sc][0] is not None else None
 
     slots, left, stocks = [], [], set()
-    for rel in sorted(variants):
+    for rel in sorted(set(variants) | set(themes)):
         card = cards.get(rel, "").lstrip("/")
         sc = scene_of(prof, card) if card else None
         if not card:
@@ -592,13 +619,21 @@ def build(project, prof, bank, out_dir, only, variants=None, log=None, progress=
             why = NOT_BANK
         # a clip the project names that is not on this PC (a project moved here: Project >
         # Relink moved files... re-points them) is left out, as a gone replacement is
-        files = [f for f in variants[rel] if os.path.isfile(f)]
-        for f in variants[rel]:
+        files = [f for f in variants.get(rel, ()) if os.path.isfile(f)]
+        for f in variants.get(rel, ()):
             if f not in files and not why:
                 log("Random clips: %s is not there any more, so %s plays without it"
                     % (f, rel), "warning")
-        if not why and not files:
-            why = "none of its random clips is on this PC"
+        themed = {}
+        for n, f in sorted((themes.get(rel) or {}).items()):
+            if os.path.isfile(f):
+                themed[n] = f
+            elif not why:
+                log("Themes: %s (theme %d's clip for %s) is not there any more, so theme %d plays theme 1's"
+                    % (f, n, rel, n), "warning")
+        if not why and not files and not themed:
+            why = ("none of its random clips is on this PC" if variants.get(rel)
+                   else "none of its themes' clips is on this PC")
         stock = got[1][card] if not why else ""
         if not why and stock in stocks:
             # PAD-723: the runtime finds a line by the game's name, so two banks' clips of one
@@ -609,7 +644,7 @@ def build(project, prof, bank, out_dir, only, variants=None, log=None, progress=
             continue
         stocks.add(stock)
         slots.append(Slot(rel=rel, card=card, stock=stock, files=files,
-                          scene="" if bank_sc == own else sc[1], bank_sc=bank_sc))
+                          scene="" if bank_sc == own else sc[1], bank_sc=bank_sc, themed=themed))
     for rel, why in left:
         log("Random clips: %s is left out: %s" % (rel, why), "warning")
     if not slots and not juke:
@@ -626,7 +661,7 @@ def build(project, prof, bank, out_dir, only, variants=None, log=None, progress=
     # PAD-863: an Emulate Start on a card with 63 random clips logged 63 "kept" lines
     kept = []
     quiet = {"kept": kept} if stage_fn is _STAGE else {}
-    total = sum(len(s.files) for s in slots) + (len(juke[1]) if juke else 0)
+    total = sum(len(s.files) + len(s.themed) for s in slots) + (len(juke[1]) if juke else 0)
     done = 0
     new = []
     reused = []
@@ -668,7 +703,15 @@ def build(project, prof, bank, out_dir, only, variants=None, log=None, progress=
     for s in slots:
         if progress is not None:
             progress(done, total, "Converting the random clips for %s..." % s.rel)
-        s.staged = list(stage_fn(project, s.rel, s.files, log=log, cancel=cancel, **quiet))
+        s.staged = list(stage_fn(project, s.rel, s.files, log=log, cancel=cancel, **quiet)) if s.files else []
+        for n, f in sorted(s.themed.items()):          # Simon (2026-12-16): each theme's own, made like the slot's
+            made = list(stage_fn(project, s.rel, [f], log=log, cancel=cancel, tag="theme", first=n,
+                                 what="theme clip", **quiet))
+            name = theme_name(s.stock, n)
+            if not add(s.bank_sc, name, made[0]):
+                raise VariantError("%s is in the video bank twice" % name)
+            s.theme_names[n] = name
+            done += 1
         for k, src in enumerate(s.staged, 2):
             name = variant_name(s.stock, k)
             card = add(s.bank_sc, name, src)
@@ -679,7 +722,9 @@ def build(project, prof, bank, out_dir, only, variants=None, log=None, progress=
             done += 1
     lines = ["%s plays one of %d clips at random (%s)"
              % (s.rel, 1 + len(s.names), ", ".join(os.path.basename(f) for f in s.files))
-             for s in slots]
+             for s in slots if s.names]
+    lines += ["%s plays theme %d's own clip (%s) while the game started on that theme"
+              % (s.rel, n, os.path.basename(s.themed[n])) for s in slots for n in sorted(s.theme_names)]
     if juke:
         # PAD-685: each song's intro video, made like the title's first song mode's intro and added
         # under the name sounds.cfg's jsong line gives it; no clips.cfg line (the jukebox picks)

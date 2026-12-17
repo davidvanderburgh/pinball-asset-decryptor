@@ -456,7 +456,10 @@ class SpookyModesMixin:
             os.makedirs(os.path.dirname(out), exist_ok=True)
             SM.mk().build(stock, SM.title_dir(label), out, SM.load_port(label), log=log, progress=progress,
                           cancelled=lambda: self._spk_cancel)
-            ok, msg = True, "Built %s (%.1f GB)." % (os.path.basename(out), os.path.getsize(out) / 1e9)
+            if os.path.isdir(out):                          # PAD-2155: Dutch Pinball's modes folder
+                ok, msg = True, "Made the folder %s. Add it to the card on the Multi-boot tab." % os.path.basename(out)
+            else:
+                ok, msg = True, "Built %s (%.1f GB)." % (os.path.basename(out), os.path.getsize(out) / 1e9)
         except Exception as e:                              # noqa: BLE001 - the card says why
             msg = "Build canceled." if self._spk_cancel else "The build stopped: %s" % e
         self.ctx.loop.post(self._spk_build_end, ok, msg)

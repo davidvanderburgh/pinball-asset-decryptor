@@ -2287,8 +2287,8 @@ def coop_drawn_into(result, project, scratch, ffmpeg=None, progress=None):
     award cards cannot go into the HUD scene as on Spike 2: their pictures (the same :func:`.coop_play.pick_screens` /
     :func:`.coop_play.award_screens` draw for Spike 2, with no Classic patches) go into one picture set beside mode.so
     (:data:`.coop_play.DRAWN_SET`, with a font for their words), which the runtime draws over the game's display with
-    the picture layer. A character with a video gets its card's window and a FILM in the set (its video's first seconds
-    as frames, :func:`.coop_play.film_frames`), and the owner's awards ceremony video a film behind the award cards.
+    the picture layer. A character with a video gets its card's window and a FILM FILE beside mode.so
+    (:func:`.coop_play.film_file`), and the owner's awards ceremony video a film behind the award cards.
     Returns coop.cfg's lines for them ("" when the characters have no pick)."""
     from . import coop_play as CP
     from . import gfx_set
@@ -2301,6 +2301,20 @@ def coop_drawn_into(result, project, scratch, ffmpeg=None, progress=None):
                + CP.award_screens(project))
     if not screens:
         return ""
+    # PAD-2142: each character's card on its teammate's End of Ball Bonus (bottom right), its picture in the portrait,
+    # or the portrait left clear for its video under it; kept at twice its size and drawn at half
+    bonus = CP.bonus_entries(project, chars) if chars.get("pick") else []
+    theme = chars.get("theme")
+    bx, by, _bw, _bh = CP.bonus_strip()
+    for i, _clip, pic, vid in bonus:
+        c = chars["list"][i]
+        try:
+            card = CP.bonus_card(c["name"], c.get("colour") or CP.theme_of(theme)["accent"], theme,
+                                 picture="" if vid else pic, project=project, out_scale=2)
+        except (OSError, ValueError) as e:
+            raise ModeWriteError("character %d's bonus card: %s" % (i + 1, e)) from None
+        screens.append({"name": CP.DRAWN_BONUS % (i + 1), "art_rgba": np.asarray(card.convert("RGBA")),
+                        "x": bx, "y": by, "scale": 0.5})
     font = None
     for face in [f for f in VMB.PROMPT_FACES if os.path.isfile(f)] + [None]:
         try:
@@ -2314,53 +2328,59 @@ def coop_drawn_into(result, project, scratch, ffmpeg=None, progress=None):
     box = CP.film_window()
     cfw = int(round(box[2] * CP.DRAWN_FILM_SCALE / 2.0)) * 2
     cfh = int(round(box[3] * CP.DRAWN_FILM_SCALE / 2.0)) * 2
-    # every film's frames, and the set's room (the runtime's GFX_FILE_MAX): the cards first, then the films
-    sizes = [(cfw, cfh)] * len(clips) + ([CP.DRAWN_CER_FRAME] if cer_src else [])
-    per_frame = sum(w * h * 4 for w, h in sizes)
+    # the set's room (the runtime's GFX_FILE_MAX) is the cards' alone: PAD-2142's films are files of their own
     room = CP.DRAWN_SET_MAX - CP.DRAWN_SET_ROOM
     cards = sum(int(s["art_rgba"].shape[0]) * int(s["art_rgba"].shape[1]) * 4 for s in screens)
-    least = per_frame * CP.DRAWN_FILM_FPS                    # a second of every film
-    store = 1.0
-    if cards + least > room:                                 # many characters: their cards kept smaller in the set
-        store = max(0.25, ((room - least) / float(cards)) ** 0.5) if room > least else 0.25
+    if cards > room:                                         # many characters: their cards kept smaller in the set
+        store = max(0.25, (room / float(cards)) ** 0.5)
         screens = [dict(s, art_rgba=_shrunk(s["art_rgba"], store), store=store) for s in screens]
-        cards = sum(int(s["art_rgba"].shape[0]) * int(s["art_rgba"].shape[1]) * 4 for s in screens)
         result.lines.append("co-op characters: %d cards kept at %d%% of their size in the picture set, to fit its "
                             "%d MB (drawn back up to their size)" % (len(screens), round(store * 100),
                                                                      CP.DRAWN_SET_MAX >> 20))
-    most = CP.DRAWN_FILM_FPS * CP.DRAWN_FILM_SECONDS
-    want = max(CP.DRAWN_FILM_FPS, min(most, (room - cards) // per_frame)) if per_frame else 0
     pics = [(s["name"], Image.fromarray(np.asarray(s["art_rgba"], dtype=np.uint8), "RGBA")) for s in screens]
+    os.makedirs(scratch, exist_ok=True)
     films, extra = [], ""
+
+    def film(src, file, w, h, fit):
+        path = os.path.join(scratch, file)
+        try:
+            n = CP.film_file(src, path, w, h, ffmpeg, fit=fit)
+        except CP.CoopError as e:
+            raise ModeWriteError(str(e)) from None
+        result.asset_files.append((file, path))
+        return n, os.path.getsize(path)
+
     if clips:                                                # a character's video, in its card's window
         for k, (i, _clip, src) in enumerate(clips):
             if progress is not None:
                 progress(k, len(clips) + 1, "Making the co-op characters' videos...")
-            try:
-                sheet, n, cols = CP.film_sheet(CP.film_frames(src, cfw, cfh, want, ffmpeg))
-            except CP.CoopError as e:
-                raise ModeWriteError(str(e)) from None
-            name = CP.DRAWN_FILM % (i + 1)
-            pics.append((name, sheet))
-            films.append(CP.film_line(name, box, (cfw, cfh), n, cols))
+            name, file = CP.DRAWN_FILM % (i + 1), CP.FILM_FILE % (i + 1)
+            n, size = film(src, file, cfw, cfh, False)
+            films.append(CP.film_line(name, box, file))
             extra += "char_clip %d @%s\n" % (i + 1, name)
-        result.lines.append("co-op characters: %d character video(s) play in their cards' windows (each loops its "
-                            "first %.1f s)" % (len(clips), want / float(CP.DRAWN_FILM_FPS)))
+            result.lines.append("co-op characters: character %d's video plays in its card's window (%.1f s at %dx%d, "
+                                "%.1f MB)" % (i + 1, n / float(CP.DRAWN_FILM_FPS), cfw, cfh, size / 1e6))
+    made = {i for i, _clip, _src in clips}
+    for i, _clip, _pic, vid in bonus:                        # PAD-2142: the bonus card's portrait plays the video
+        file = CP.FILM_FILE % (i + 1)
+        if vid and i not in made:
+            film(vid, file, cfw, cfh, False)
+        line = "bonus_card %d %s %s" % (i + 1, CP.DRAWN_BONUS % (i + 1), "@" + CP.DRAWN_BONUS_FILM % (i + 1) if vid else "-")
+        if vid:
+            films.append(CP.film_line(CP.DRAWN_BONUS_FILM % (i + 1), CP.bonus_film_window(), file))
+        extra += line + "\n"
+    if bonus:
+        result.lines.append("co-op characters: %d character(s) show on their teammate's End of Ball Bonus, in the "
+                            "bottom-right corner" % len(bonus))
     if cer_src:                                              # PAD-1219's ceremony video, behind the award cards
         if progress is not None:
             progress(len(clips), len(clips) + 1, "Making the co-op awards ceremony video...")
         fw, fh = CP.DRAWN_CER_FRAME
-        try:
-            sheet, n, cols = CP.film_sheet(CP.film_frames(cer_src, fw, fh, want, ffmpeg, fit=True))
-        except CP.CoopError as e:
-            raise ModeWriteError(str(e)) from None
-        pics.append((CP.DRAWN_CER_FILM, sheet))
-        films.append(CP.film_line(CP.DRAWN_CER_FILM, (0.0, 0.0) + tuple(float(v) for v in CP.GLASS), (fw, fh), n,
-                                  cols))
+        n, size = film(cer_src, CP.CER_FILM_FILE, fw, fh, True)
+        films.append(CP.film_line(CP.DRAWN_CER_FILM, (0.0, 0.0) + tuple(float(v) for v in CP.GLASS), CP.CER_FILM_FILE))
         extra += "ceremony @%s -\n" % CP.DRAWN_CER_FILM
-        result.lines.append("co-op awards: %s plays behind the award cards (its first %.1f s, looped)"
-                            % (os.path.basename(cer_src), n / float(CP.DRAWN_FILM_FPS)))
-    os.makedirs(scratch, exist_ok=True)
+        result.lines.append("co-op awards: %s plays behind the award cards (%.1f s at %dx%d, %.1f MB)"
+                            % (os.path.basename(cer_src), n / float(CP.DRAWN_FILM_FPS), fw, fh, size / 1e6))
     path = os.path.join(scratch, CP.DRAWN_SET)
     try:
         size = gfx_set.write(path, pics, fonts=[font] if font else (), max_side=CP.DRAWN_SHEET_SIDE)
@@ -2656,7 +2676,8 @@ def variants_plan(project, stock_bank, game_elf, scratch, prof, log=None, progre
     if prof is None:
         raise ModeWriteError(CV.NO_TITLE)
     # PAD-685: a project whose only clips are its jukebox's intro videos needs a jukebox title
-    why = CV.title_refusal(prof) if CV.load(project) else JB.title_refusal(prof)
+    why = (CV.title_refusal(prof) if CV.load(project) or CV.theme_clips(project)   # Simon (2026-12-16): themes' clips
+           else JB.title_refusal(prof))
     if why:
         raise ModeWriteError(why)
     try:

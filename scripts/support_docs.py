@@ -73,6 +73,7 @@ TAB_LABELS = {
     "Replace Text": ("Replace Text", "Replace Text"),
     "Scenes": ("Scenes", "Scenes"),
     "Color Profile": ("Color Profile", None),
+    "Themes": ("Themes", None),                 # Simon (2026-12-16): the Themes tab
     "Write": ("Write", "Write"),
     "Mod Pack": ("Mod Pack", "Mod Pack"),
     "Partition Explorer": ("Partition Explorer", "Partition Explorer"),
@@ -119,7 +120,7 @@ DETAIL_FLAGS = {
     # tabs, through the rail's own rules
     "extract", "write", "modpack", "emulate", "emulate_jjp", "emulate_spike1",
     "emulate_ap", "emulate_bof", "emulate_dp", "emulate_spooky", "emulate_pb",
-    "multiboot", "modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "video_modes",
+    "multiboot", "modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes", "video_modes",
     "replace_audio", "replace_video", "replace_image", "scenes", "replace_text",
     "partition_explorer", "settings_editor", "compare", "dmd_shades",
     # options and details inside a tab
@@ -153,7 +154,7 @@ def _gates(mfr):
     caps = mfr.capabilities
     stub = types.SimpleNamespace(
         modes_preview_on=lambda m=None: any(getattr(caps, f, False) for f in (
-            "modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes")),
+            "modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes")),
         video_modes_on=lambda m=None: any(getattr(caps, f, False)
                                           for f in WebWindow.VIDEO_MODE_FLAGS),
         vpx_preview_on=lambda: True)

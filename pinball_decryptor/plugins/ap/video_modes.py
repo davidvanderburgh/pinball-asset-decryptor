@@ -72,71 +72,30 @@ def build(folder, doc, out_dir, slug, title="", log=None):
 
 #: the launchers the machine's xinitrc runs (tools/ap_emu/prepare.py's list: Hot Wheels' own one first)
 LAUNCHERS = ("houdini.py", "hotWheels/launcher.py", "launcher.py", "oktoberfest/oktoberfest.py")
-MARK = "# PAD video mode (PAD-1677)"
-MARK_END = "# end of the PAD video mode loader"
-_SKIP = ("padvm.log", ".start", ".replay", ".inputs", ".holds", ".go")
+def _procloader():
+    """tools/proc_modes/procloader.py: the launcher loader the video mode and the custom modes share (PAD-2155)."""
+    import importlib.util
+    p = os.path.join(_REPO, "tools", "proc_modes", "procloader.py")
+    spec = importlib.util.spec_from_file_location("pad_procloader", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
+
+_PL = _procloader()
+MARK, MARK_END = _PL.MARK, _PL.MARK_END
+_SKIP = ("padvm.log", ".start", ".replay", ".inputs", ".holds", ".go")
 #: put at the top of the launcher. The game runs on the machine's own Python (no preload is needed): once the game's
 #: own import of procgame.game has finished, padvm_proc.py (in pad/vm beside the launcher) runs once in it and puts
-#: the mode on procgame's tick and the HD display's flip. No folder = the game as it shipped.
-LOADER = MARK + '''
-def _pad_video_mode():
-    import os, sys
-    d = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pad", "vm"))
-    p = os.path.join(d, "padvm_proc.py")
-    if not os.path.isfile(p):
-        return
-    os.environ["PADVM_DIR"] = d
-    try:
-        import builtins as b
-    except ImportError:
-        import __builtin__ as b
-    imp0, depth = b.__import__, [0]
-    def imp(*a, **k):
-        depth[0] += 1
-        try:
-            m = imp0(*a, **k)
-        finally:
-            depth[0] -= 1
-        g = sys.modules.get("procgame.game")
-        if depth[0] == 0 and g is not None and hasattr(g, "GameController") and b.__import__ is imp:
-            b.__import__ = imp0
-            try:
-                exec(compile(open(p).read(), p, "exec"), {"__name__": "padvm_proc", "__file__": p})
-            except Exception:
-                import traceback
-                traceback.print_exc()
-        return m
-    b.__import__ = imp
-_pad_video_mode()
-''' + MARK_END + "\n"
+#: the mode on procgame's tick and the HD display's flip; the custom modes' runtime (pad/padmodes_proc.py), when the
+#: Modes tab's build put it there too, joins the game. No folder = the game as it shipped.
+LOADER = _PL.loader("pad")
 
 
-def add_loader(src, rel="pad/vm"):
-    """The launcher's source with the loader at its top (after a shebang, coding line, docstring and any
-    ``from __future__`` lines, which must stay first); a loader already there is replaced."""
-    lines = src.splitlines(True)
-    if MARK + "\n" in lines and MARK_END + "\n" in lines:
-        i, j = lines.index(MARK + "\n"), lines.index(MARK_END + "\n")
-        lines[i:j + 1] = []
-    import ast
-    at = 0
-    try:
-        body = ast.parse("".join(lines)).body
-    except SyntaxError:
-        body = []
-    for k, node in enumerate(body):
-        doc = k == 0 and isinstance(node, ast.Expr) and isinstance(getattr(node, "value", None), ast.Constant) \
-            and isinstance(node.value.value, str)
-        if doc or (isinstance(node, ast.ImportFrom) and node.module == "__future__"):
-            at = getattr(node, "end_lineno", node.lineno)
-        else:
-            break
-    if at == 0:
-        while at < len(lines) and (lines[at].startswith("#!") or "coding" in lines[at][:40] and lines[at].startswith("#")):
-            at += 1
-    loader = LOADER.replace('"pad", "vm"', ", ".join('"%s"' % x for x in rel.split("/"))) if rel != "pad/vm" else LOADER
-    return "".join(lines[:at]) + loader + "".join(lines[at:])
+def add_loader(src, rel="pad"):
+    """The launcher's source with the loader at its top (procloader.add_loader); ``rel`` is PAD's folder (the one
+    that holds vm/) from the launcher's folder."""
+    return _PL.add_loader(src, rel)
 
 
 #: an apiav title's A/V program: the package puts this script where it was and keeps it as apiav.pad (it is started
@@ -200,7 +159,7 @@ def write_pkg(vm_dir, src_pkg, out_pkg, log=None):
                         continue                                   # an older mode of ours
                     if info.filename in launchers:          # each launcher the machine might start: one mode folder
                         src = zin.read(info).decode("utf-8")
-                        rel = os.path.relpath(pad[:-1], os.path.dirname(info.filename) or ".").replace(os.sep, "/")
+                        rel = os.path.relpath(pad[:-4], os.path.dirname(info.filename) or ".").replace(os.sep, "/")
                         zout.writestr(info, add_loader(src, rel).encode("utf-8"))
                         continue
                     if native and info.filename in ("apiav", "apiav.pad", pad[:-3] + "padvm_pbio.so"):

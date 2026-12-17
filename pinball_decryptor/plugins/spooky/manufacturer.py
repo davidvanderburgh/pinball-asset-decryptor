@@ -47,6 +47,15 @@ class SpookyManufacturer(Manufacturer):
         # doesn't is the engine derivatives Extract generates — see
         # video_slot_dirs().
         replace_video=True,
+        # PAD-2158: pictures.  The loose ones a game ships round-trip like
+        # its video.  A Unity title's textures live inside its .assets
+        # files: Extract writes each out as a PNG under
+        # _extracted_assets/textures/ and Write puts an edited one back
+        # into its Texture2D (unity.apply_texture_edits).  A Godot title's
+        # (Looney Tunes) are .ctex files in the PCK inside main.x86_64,
+        # put back by godot.apply_pck_texture_edits.  See
+        # image_slot_dirs() for what stays out.
+        replace_image=True,
         # PAD-2127: "Check card…" and "Best quality…" on the Video tab read
         # the shipped clips with a clips-only Extract (extract_videos).
         video_quality_report=True,
@@ -133,6 +142,26 @@ class SpookyManufacturer(Manufacturer):
         return [os.path.join(assets_dir, n) for n in names
                 if n not in GENERATED_DIRS
                 and os.path.isdir(os.path.join(assets_dir, n))]
+
+    def image_slot_dirs(self, assets_dir):
+        """The shipped tree, as for video, plus the textures folder.
+
+        The texture pictures are the one derivative Write feeds back
+        (PAD-2158): into their .assets file on a Unity title, into the PCK
+        inside main.x86_64 on a Godot one (Looney Tunes).  Everything else
+        Extract writes (decoded audio and video, P3 derivatives, the raw
+        PCK dump) has no way back, so it stays out of the list.
+        """
+        roots = self.video_slot_dirs(assets_dir)
+        if roots is None:
+            return None
+        from .unity import TEXTURES_DIR
+        tex = os.path.join(assets_dir, "_extracted_assets", TEXTURES_DIR)
+        if os.path.isdir(tex):
+            roots.append(tex)
+        # an empty list would mean "scan everything"; a missing folder
+        # lists nothing
+        return roots or [tex]
 
     def detect(self, path):
         gf = _detect_game(path)

@@ -25,7 +25,9 @@ callables so this sequencing is testable without a card:
 * ``stage(workspace)`` — materialize the transferred Replace assignments
   into the workspace's files (the same staging a Write does).
 * ``write(raw, workspace, output)`` — build *output* from *raw* + the
-  staged workspace.
+  staged workspace.  It may return a short note on how it built the card
+  (PAD-2174: "built for a 16 GB SD card, ..."), added to the target's
+  report line.
 
 Each callable raises on failure; a failed target is reported and the run
 CONTINUES with the next target — four ports shouldn't die at one bad card.
@@ -99,7 +101,11 @@ def run_ports(jobs, extract, transfer, stage, write, log, cancel):
             if cancel():
                 results.extend((j, "cancelled", "") for j in jobs[i:])
                 break
-            write(job["raw"], job["workspace"], job["output"])
+            # (a write may say how it built the card: PAD-2174, built for
+            # a bigger SD card than the original's)
+            note = write(job["raw"], job["workspace"], job["output"])
+            if isinstance(note, str) and note:
+                detail = "%s; %s" % (detail, note) if detail else note
             results.append((job, "ok", detail or ""))
         except PortSkip as e:
             log("Port of %s skipped: %s" % (name, e), "warning")

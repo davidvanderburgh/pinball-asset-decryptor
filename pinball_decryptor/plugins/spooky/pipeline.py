@@ -14,7 +14,7 @@ from ...core.checksums import generate_checksums
 from ...core.pipeline_base import BasePipeline as _CoreBasePipeline
 from ...core.pipeline_base import PipelineError  # re-exported for callers
 from .crypto import AES_KEYS, decrypt_aes_pkg, encrypt_aes_pkg
-from .formats import (GameFile, create_tar, create_tar_gz, create_zip,
+from .formats import (GENERATED_DIRS, GameFile, create_tar, create_tar_gz, create_zip,
                       detect_game, extract_tar_gz, extract_zip)
 from .games import (GAME_DB, GODOT_GAMES, GPG_PASSPHRASES, P3_GAMES,
                     PINHECK_INSTALL, UNITY_GAMES, USB_NAMING)
@@ -711,6 +711,11 @@ class WritePipeline(_BasePipeline):
         if self.cancelled:
             self.done(False, "Canceled")
             return
+        if not self._process_textures(changed):
+            return
+        if self.cancelled:
+            self.done(False, "Canceled")
+            return
 
         # Phase 2: Repack
         self.phase(2)
@@ -895,6 +900,77 @@ class WritePipeline(_BasePipeline):
             self.log("Custom modes: %d mode(s) from the Modes tab go in, with the runtime; %s"
                      % (n, SM.loads_how(label)), "success")
         return pm
+
+    def _process_textures(self, changed_files):
+        """PAD-2158: pictures edited on the Images tab go back into the
+        game's own files before the tree is packed (Unity: .assets;
+        Godot: the PCK inside the game binary)."""
+        prefix = "_extracted_assets/textures/"
+        edited = [f[len(prefix):] for f in changed_files
+                  if f.startswith(prefix) and "/" not in f[len(prefix):]
+                  and f.lower().endswith((".png", ".webp"))]
+        data_dir = self._game_unity_data_dir()
+        if data_dir is None:
+            return self._process_godot_textures(edited)
+        edited = [f for f in edited if f.lower().endswith(".png")]
+        from ...core import staged_originals
+        rel = os.path.relpath(data_dir, self.assets_dir).replace(os.sep, "/")
+        if not edited and not any(
+                r.startswith(rel + "/")
+                for r in staged_originals.snapshot_rels(self.assets_dir)):
+            return True
+        from .unity import apply_texture_edits, check_unitypy
+        if not check_unitypy():
+            self.done(False, "Pictures were changed, but putting them back "
+                             "needs UnityPy, which is not installed.")
+            return False
+        self.log(f"Putting {len(edited)} picture(s) back into the game...")
+        try:
+            apply_texture_edits(self.assets_dir, data_dir, edited,
+                                log_cb=self.log)
+        except Exception as e:
+            self.done(False, f"A picture could not go back into the game: "
+                             f"{e}")
+            return False
+        return True
+
+    def _process_godot_textures(self, edited):
+        binary = self._game_godot_binary()
+        if binary is None:
+            return True
+        from .godot import apply_pck_texture_edits
+        if edited:
+            self.log(f"Putting {len(edited)} picture(s) back into the "
+                     f"game...")
+        try:
+            apply_pck_texture_edits(self.assets_dir, binary, edited,
+                                    log_cb=self.log)
+        except Exception as e:
+            self.done(False, f"A picture could not go back into the game: "
+                             f"{e}")
+            return False
+        return True
+
+    def _game_godot_binary(self):
+        """The game tree's Godot binary (its PCK holds the pictures), never
+        one inside the app's own folders."""
+        for root, dirs, files in os.walk(self.assets_dir):
+            dirs[:] = [d for d in dirs if not d.startswith(".")
+                       and d not in GENERATED_DIRS]
+            if "main.x86_64" in files:
+                return os.path.join(root, "main.x86_64")
+        return None
+
+    def _game_unity_data_dir(self):
+        """The game tree's ``main_Data`` (Unity titles), never one inside
+        the app's own folders (.orig/ keeps pristine copies)."""
+        for root, dirs, files in os.walk(self.assets_dir):
+            dirs[:] = [d for d in dirs if not d.startswith(".")
+                       and d not in GENERATED_DIRS]
+            if (os.path.basename(root) == "main_Data"
+                    and any(f.endswith(".assets") for f in files)):
+                return root
+        return None
 
     def _scan_changes(self):
         from ...core.checksums import pad_entries_at_root, read_checksums

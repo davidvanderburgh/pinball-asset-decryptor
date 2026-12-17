@@ -78,8 +78,13 @@ SETTINGS = (
                              "picks -3 to +3 at their first ball."),
     ("colour_blind", "Color Blind", "Play options tab: color-blind insert colors."),
     ("spoken_scores", "Spoken Scores", "Play options tab: the machine says each player's score."),
-    ("image_set", "Image Set", "Made on the Images tab (Themes, under Advanced): the operator picks which theme "
-                               "the screens show."),
+    # Simon (2026-12-16): "We need a new service item in there for THEMES"; Image Set "only should apply if we are
+    # ONLY changing images"
+    ("themes", "Themes", "Lets the operator pick a theme: its pictures, video look and music. It shows from the next "
+                         "power-up. Picking a theme also sets Image Set and Music Mode to the theme's, and changing "
+                         "either of those afterwards wins. Make the themes on the Themes tab."),
+    ("image_set", "Image Set", "Lets the operator pick which theme's pictures the screens show, and nothing else. It "
+                               "shows from the next power-up. Make the themes on the Themes tab."),
     ("brightness", "Picture settings", "Brightness, Contrast and Saturation (Write tab)."),
     ("saved_progress", "Saved Progress", "On the card when the project keeps progress from one game to the next (a "
                                          "variable saved between games). Clear wipes it, and so does a factory "
@@ -131,6 +136,7 @@ OFF_NOTES = {
     "audio_profile": "Not on the card: every sound plays as profile 1 sets it.",
     "edition": "Not on the card.",
     "image_set": "Not on the card: the screens show the project's own pictures.",
+    "themes": "Not on the card: the themes' video looks and music are left off.",
 }
 
 

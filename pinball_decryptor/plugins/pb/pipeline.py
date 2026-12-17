@@ -176,6 +176,26 @@ class IsoExtractPipeline(BasePipeline):
 # Write pipeline (assets folder → .upd)
 # ---------------------------------------------------------------------------
 
+def pb_random_clips(pipe, project, card):
+    """PAD-2135: the Video tab's random clips into the title's mode folder (plugins/mode_clips.py), where the Modes
+    tab's update takes them to the machine with the custom modes."""
+    from .. import mode_clips as MC
+    from ..stern import clip_variants as CV
+    from . import custom_modes as CM
+    want = CV.load(project)
+    label = CM.label_for_card(card) if card else ""
+    if not label:
+        if want:
+            pipe._log("Random clips: the app has no custom-mode runtime for this game's version, so its clips "
+                      "play as they are.", "warning")
+        return 0
+    n = MC.sync(project, CM.title_dir(label, seed=bool(want)), log=lambda m, lv="info": pipe._log(m, lv))
+    if n:
+        pipe._log("Random clips go to the machine with this game's custom modes. On the Modes tab, build the "
+                  "update for %s after this one." % CM.display_name(label), "info")
+    return n
+
+
 class WritePipeline(BasePipeline):
     """Re-pack assets into a new `.upd`, preserving the original layout."""
 
@@ -188,6 +208,12 @@ class WritePipeline(BasePipeline):
         # PAD-2140: {"settings": {row: value}, "high_scores": {label: {...}}}
         # from the Default Settings tab (app._hand_default_settings)
         self.default_settings = None
+
+    def _random_clips(self, card):
+        try:
+            pb_random_clips(self, self.assets_dir, card)
+        except Exception as e:                              # noqa: BLE001 - the update still goes
+            self._log("Random clips skipped: %s" % e, "warning")
 
     def _run(self):
         self._set_phase(0)
@@ -246,6 +272,8 @@ class WritePipeline(BasePipeline):
             raise PipelineError("Repack", f"Repack failed: {e}")
 
         self._check_cancel()
+
+        self._random_clips(self.original_upd)              # PAD-2135
 
         self._set_phase(3)
         size = os.path.getsize(self.output_upd)
@@ -372,6 +400,8 @@ class WritePipeline(BasePipeline):
         except (tarfile.TarError, OSError) as e:
             raise PipelineError("Repack", f"Building the update failed: {e}")
         self._check_cancel()
+
+        self._random_clips(self.original_upd)              # PAD-2135
 
         self._set_phase(3)
         size = os.path.getsize(self.output_upd)

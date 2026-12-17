@@ -564,3 +564,33 @@ def test_the_card_write_asks_the_plan_whether_dex_cfg_goes_along():
     from pinball_decryptor.plugins.stern import spike3_write
     src = inspect.getsource(spike3_write)
     assert src.count('dex_carried=bool(getattr(mplan, "dex_file", ""))') == 2
+
+
+def _section(src, start, end):
+    i = src.index(start)
+    return src[i:src.index(end, i)]
+
+
+def test_an_only_card_still_adds_the_species_on_its_first_tick():
+    """PokeyCat (v1.851.1): a clips.cfg with `only` (a screen time and no modes) returned before the tick was
+    hooked, so dex.cfg's new species were never put in the game's map and the catch screen named none of them."""
+    src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"),
+               encoding="utf-8").read()
+    hand = _section(src, "static void on_hand_tick(pm_reg *r)", "\n}\n")
+    assert "dex_slots();" in hand and "if (!started)" in hand
+    start = _section(src, "static void pad_mode_start(void)", "\n}\n")
+    gate = _section(start, 'say("armed: %s%s', "        return;\n    }\n")
+    assert "dex_wanted()) && !hook(fn(\"tick\"), on_hand_tick)" in gate
+    after = _section(start, "if (!insider_arm())", "saved_arm();")
+    assert "dex_wanted() && !hook(fn(\"tick\"), on_hand_tick)" in after
+    assert "static int dex_wanted(void) { return 0; }" in src
+
+
+def test_the_emulator_retires_mode_files_an_earlier_run_staged():
+    """PokeyCat: a clips.cfg from an earlier run stayed in the slot's /dump once the set had none."""
+    sh = open(os.path.join(ROOT, "tools", "spike3_emu", "s3run.sh"), encoding="utf-8").read()
+    retire = sh.index("MF=$R/connectivity/dump/.pad_staged")
+    copy = sh.index('-exec cp {} "$R/connectivity/dump/"')
+    assert retire < copy and retire < sh.index('if [ -n "${PAD_S3_MODE_SO:-}" ]; then', retire - 1)
+    assert "ls -1 -- *.cfg" in sh[retire:copy]
+    assert "-printf '%f\\n' > \"$MF\"" in sh[copy:copy + 300]

@@ -354,6 +354,7 @@ class ThemesService(TabService):
 
     def on_manufacturer(self, mfr):
         # the Video tab's "Video looks" button is for a Stern project only (the themes are Spike 2's)
+        # parity: themes are Stern Spike 2 scene variants
         self.set(stern=getattr(mfr, "key", "") == "stern" and not getattr(getattr(mfr, "capabilities", None),
                                                                            "dmd_shades", False))
         self.publish()

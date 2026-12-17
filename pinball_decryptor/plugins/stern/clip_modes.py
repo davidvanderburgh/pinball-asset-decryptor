@@ -704,6 +704,7 @@ def program_plan(elf, records, names, base_va, reading=None):
         want.update((r["name"], r["clip"]))
     reading = reading or analyse(raw, want)
     a64 = raw[4:5] == b"\x02"
+    # parity: dispatch, a 64-bit (Spike 3) program has its own reader
     if a64:                                      # PAD-2000: a Spike 3 card's 64-bit program
         from . import stock_scan64 as S64
         off2va = S64.file_off2va(raw)
@@ -1143,6 +1144,7 @@ def read_card(card, rows, cancel=None):
     from . import spike3
     names, banks, twins, scenes, own = set(), {}, {}, [], {}
     try:
+        # parity: dispatch, each era opens its own card format
         opened = _open_spike3 if spike3.is_spike3_card(card) else _open_spike2
         out.own_clips = True               # PAD-2000: a Spike 3 Write makes the copies too
         with opened(card) as (game, version, preview, fragments):

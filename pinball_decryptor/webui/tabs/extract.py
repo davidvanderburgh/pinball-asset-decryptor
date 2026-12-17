@@ -713,6 +713,7 @@ class ExtractTab(TabService):
         refresh = getattr(self.window, "refresh_spike3_key", None)
         if refresh:                     # the other Spike 3 tabs' key gate
             refresh()
+        # parity: Spike 3 cards are encrypted, so they stay locked without the OTP key
         locked = (res and res.get("era") == "spike3" and res.get("game")
                   and res.get("exists")
                   and not self._spike3_is_spk(path)

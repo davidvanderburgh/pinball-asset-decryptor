@@ -103,6 +103,12 @@ class PBManufacturer(Manufacturer):
             return extract_tar_videos(tf, out_dir, log=log,
                                       progress=progress, cancel=cancel)
 
+    def video_variants_offer(self, assets_dir, rels):
+        # PAD-2135: random clips, kept with the title's modes (plugins/mode_clips.py); padvm_pbio.so picks one
+        # each time the game's video player opens the clip
+        from .. import mode_clips as MC
+        return MC.offer(rels)
+
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb):
         return WritePipeline(

@@ -109,6 +109,7 @@ MULTIBOOT_WORDS = ("this is a multi-boot card; modes go on a card of the one gam
 #: start menu; the engine's `_comp_for_build` says why another is left out), and the expression
 #: light shows (:func:`cabs_wanted`, PAD-1379: on a title whose port names its cabinet's lights), and the
 #: image sets (PAD-2144: mode64.so swaps the scene files the game opens, IMAGE SET picks the set).
+# parity: gap, not ported yet: picture settings on a Spike 3 game
 FAMILY_LEFT_OUT = {
     "picture settings": "they cannot be added to a Spike 3 game yet",
 }

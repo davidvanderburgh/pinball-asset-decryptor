@@ -131,6 +131,7 @@ class ModPackTab(TabService):
         self.set(modpack_cap=bool(getattr(caps, "modpack", False)),
                  transfer_cap=transfer,
                  # PAD-1408: only Stern projects have modes to put in a pack
+                 # parity: only Stern projects have modes to put in a pack
                  modes_cap=getattr(mfr, "key", "") == "stern")
         self._bind_project_var()
         # Tk apply_manufacturer: the transfer section shows only for

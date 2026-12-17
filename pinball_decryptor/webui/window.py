@@ -540,6 +540,7 @@ class WebWindow:
             "Color Profile": ((g("replace_image") or g("replace_video"))
                               and not g("dmd_shades")),
             # Simon (2026-12-16): themes are Stern Spike 2's (scene_variants), where Scenes is
+            # parity: themes are Stern Spike 2 scene variants
             "Themes": g("scenes") and not g("dmd_shades") and getattr(mfr, "key", "") == "stern",
             "Write": g("write"),
             "Mod Pack": g("modpack"),

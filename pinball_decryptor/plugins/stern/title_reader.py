@@ -147,6 +147,7 @@ def game_program(card):
     from .explorer import CardImage
     from .mode_tryit import card_title, TryItError
     from . import spike3
+    # parity: dispatch, each era reads its game program its own way
     if spike3.is_spike3_card(card):
         return spike3_game_program(card)
     try:

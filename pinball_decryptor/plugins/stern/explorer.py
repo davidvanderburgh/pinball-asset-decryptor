@@ -221,6 +221,7 @@ class CardImage:
             s3 = spike3.parse_partitions(self._f)
         except Exception:
             return None
+        # parity: Spike 3 cards use a different partition layout
         if not spike3.is_spike3_card_parts(s3):
             return None
         self.spike3 = True

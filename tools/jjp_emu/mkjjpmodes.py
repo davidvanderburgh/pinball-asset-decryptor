@@ -168,7 +168,8 @@ install)
     rm -rf "$J/padmodes.new" && mkdir -p "$J/padmodes.new" \
         && cp -r "$SRC/padmodes/." "$J/padmodes.new/" || fail "could not copy the modes"
     chown -R 0:0 "$J/padmodes.new"; chmod 0755 "$J/padmodes.new/jjpmodes.so"
-    chmod 0644 "$J/padmodes.new/modes/"* "$J/padmodes.new/build.json" "$J/padmodes.new/version.txt" 2>/dev/null
+    find "$J/padmodes.new/modes" -type f -exec chmod 0644 {} + 2>/dev/null
+    chmod 0644 "$J/padmodes.new/build.json" "$J/padmodes.new/version.txt" 2>/dev/null
     rm -rf "$J/padmodes" && mv "$J/padmodes.new" "$J/padmodes" || fail "could not put the modes in place"
     cp "$SRC/padmodes.sh" "$J/scripts/padmodes.sh" && chmod 0755 "$J/scripts/padmodes.sh" \
         || fail "could not write scripts/padmodes.sh"
@@ -240,13 +241,16 @@ def stick(a):
             print("problem: " + p)
         if problems and not a.force:
             raise Refused("%d problem(s) in %s (--force writes it anyway)" % (len(problems), a.modes))
-        if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)):
+        if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)) \
+                and not os.path.isfile(os.path.join(a.modes, CLIPS_CFG)) \
+                and not os.path.isfile(os.path.join(a.modes, SEED_FILE)):     # PAD-2135 clips, PAD-2140 default settings: alone too
             raise Refused("no .mode files in %s" % a.modes)
         tc = os.path.join(a.modes, "title.cfg")
         if not game and os.path.isfile(tc):
             with open(tc, encoding="utf-8") as f:
                 game = next((v for _n, k, v in parse_cfg(f.read()) if k == "game"), "")
-        names = ", ".join(m.get("name") or m["file"] for m in modes) or "the score feed"
+        names = ", ".join(m.get("name") or m["file"] for m in modes) or (
+            "the score feed" if os.path.isfile(os.path.join(a.modes, FEED_CFG)) else "random clips")
         versions = content_version(a.modes, getattr(a, "pad_version", None))
     if not re.match(r"^[A-Za-z0-9_.-]*$", game):
         raise Refused("game %r: letters, digits, _ . - only" % game)
@@ -279,7 +283,7 @@ def stick(a):
             ("game", game),
             ("modes", [collections.OrderedDict((k, m_.get(k, "")) for k in ("file", "name", "start", "seconds", "points"))
                        for m_ in modes]),
-            ("media", [fn for fn, _p in folder_files(a.modes) if media_kind(fn)]),
+            ("media", [fn for fn, _p in folder_files(a.modes) if media_kind(fn) and "/" not in fn]),
             ("so_sha256", sums[0][0]),
         ])
         manifest.update(versions)                 # PAD-1997: content_version, pad_version, version_line
@@ -1388,6 +1392,8 @@ def video_problems(mode_dir, fn, m):
 
 # ============================================================================= build
 FEED_CFG = "scorefeed.cfg"                   # PAD-2101: the score feed's address, read by jjp_feed.c
+CLIPS_CFG = "clips.cfg"                      # PAD-2135: random clips (padclips.h), their files in clips/
+CLIPS_DIR = "clips"
 SEED_FILE = "pad_defaults.seed"              # PAD-2140: default settings, written by jjpmodes.c on a fresh machine
 
 
@@ -1396,13 +1402,18 @@ def folder_files(mode_dir):
     sound, picture and video file (a mode's own media, PAD-1352), every mode's built code
     (<name>.so, PAD-1384; its .cpp and blocks stay home) and every video mode's built files (its
     <slug>.vmpack and .vmcfg beside its pictures, sounds and clips, PAD-1674; its document stays home)
-    and the score feed's scorefeed.cfg (PAD-2101) and the default settings' pad_defaults.seed
-    (PAD-2140)."""
+    and the score feed's scorefeed.cfg (PAD-2101), the default settings' pad_defaults.seed (PAD-2140), and random
+    clips' clips.cfg with clips/<file> (PAD-2135)."""
     out = []
     for fn in sorted(os.listdir(mode_dir)):
         p = os.path.join(mode_dir, fn)
-        if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so", ".vmpack", ".vmcfg")) or fn in ("title.cfg", FEED_CFG, SEED_FILE) or media_kind(fn)):
+        if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so", ".vmpack", ".vmcfg")) or fn in ("title.cfg", FEED_CFG, SEED_FILE) or media_kind(fn)
+                               or (fn == CLIPS_CFG and os.path.isdir(os.path.join(mode_dir, CLIPS_DIR)))):
             out.append((fn, p))
+    d = os.path.join(mode_dir, CLIPS_DIR)              # PAD-2135: random clips' files, beside clips.cfg
+    if os.path.isfile(os.path.join(mode_dir, CLIPS_CFG)) and os.path.isdir(d):
+        out += [(CLIPS_DIR + "/" + fn, os.path.join(d, fn)) for fn in sorted(os.listdir(d))
+                if os.path.isfile(os.path.join(d, fn))]
     return out
 
 
@@ -1560,7 +1571,7 @@ def build(a):
                            for m_ in modes if not m_.get("stock")]),
                 ("stock", [collections.OrderedDict((k, m_.get(k, "")) for k in ("file",) + tuple(STOCK_KEYS))
                            for m_ in modes if m_.get("stock")]),
-                ("media", [fn for fn, _p in folder_files(a.modes) if media_kind(fn)]),
+                ("media", [fn for fn, _p in folder_files(a.modes) if media_kind(fn) and "/" not in fn]),
                 # so_sha256: stage_modes records it - with no --so the runtime is built there,
                 # against the root's own glibc (PAD-1350)
             ])
@@ -1572,6 +1583,7 @@ def build(a):
                 shutil.rmtree(iso_dir)
             os.makedirs(os.path.join(iso_dir, "modes"))
             for fn, p in folder_files(a.modes):
+                os.makedirs(os.path.dirname(os.path.join(iso_dir, "modes", fn)), exist_ok=True)
                 shutil.copyfile(p, os.path.join(iso_dir, "modes", fn))
             manifest["staged"] = dict(staged)
             with open(os.path.join(iso_dir, "build.json"), "w") as f:

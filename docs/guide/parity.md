@@ -1,0 +1,68 @@
+# Parity: what each platform can do
+
+[← Back to the README](../../README.md)
+
+Every feature of the app against every platform it supports. A new feature
+usually reaches Stern Spike 2 first, because that is where testing happens.
+This page shows where it has not reached yet, so nothing stays Spike 2 only
+by accident. The short version per maker is in
+[Supported manufacturers](manufacturers.md).
+
+The table is made from the app's own code each release, so it is always up to
+date. ✓ means the platform has the feature. A ticket number (PAD-n) means the
+work to bring it there is planned. · means it can't apply there; the notes
+under the table say why. An empty cell is a gap nobody has picked up yet.
+The last row is how much of what could apply each platform has.
+
+<!-- parity matrix: made by scripts/parity.py, do not edit by hand -->
+| Feature | AP | BoF | Capcom | CGC | DE | DP | JJP | Pedretti | PB | Sega | Spooky | Spike 3 | Spike 2 | Spike 1 | SAM | Whitestar | WPC |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Extract | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Replace Audio | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
+| Replace Video | ✓ | ✓ | · |  | · | ✓ | ✓ | PAD-2163 | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Replace Images | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
+| Replace Text |  | PAD-2159 |  |  |  | PAD-2159 | PAD-2159 |  | ✓ |  | PAD-2159 | ✓ | ✓ | ✓ | PAD-2159 |  |  |
+| Scenes | ✓ | ✓ | · |  | · | · | · | · | · | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Color Profile | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Themes |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Write | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
+| Mod Pack | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
+| Partition Explorer |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Default Settings | ✓ |  |  |  |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| Compare | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
+| Emulate | ✓ | ✓ |  |  |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| Key Server | · | · | · | · | · | · | ✓ | · | · | · | · | · | · | · | · | · | · |
+| Multi-boot |  | ✓ | · |  | · | ✓ | ✓ |  |  | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Test Card | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
+| Modes | ✓ | ✓ | · | PAD-2162 | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | PAD-2162 | · | · | · |
+| Attract |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Video Modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| Play Options |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Network | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Plugins |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Service Menu |  |  | · |  | · |  | ✓ |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Expression Lights |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Visual Pinball | ✓ | ✓ |  |  |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| PinMAME capture | · | · | ✓ | · | ✓ | · | · | · | · | ✓ | · | · | · | · | ✓ | ✓ | ✓ |
+| Apply Delta | · | · | · | · | · | ✓ | · | · | ✓ | · | · | · | · | · | · | · | · |
+| Direct card access |  |  | · |  | · | ✓ | ✓ |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Flash |  |  | · | ✓ | · |  | ✓ |  |  | · |  | ✓ | ✓ | ✓ | · | · | · |
+| Save card as image |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Auto-transcribe |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ | ✓ | ✓ | ✓ |  | ✓ |
+| Music ID |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
+| Remote access | PAD-2157 | PAD-2157 | · |  | · | PAD-2157 | ✓ |  | PAD-2157 | · | PAD-2157 | ✓ | ✓ |  | · | · | · |
+| Bluetooth |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Wi-Fi options |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
+| Remote buttons | PAD-2157 | PAD-2157 | · |  | · | PAD-2157 |  |  | PAD-2157 | · | PAD-2157 | ✓ | ✓ |  | · | · | · |
+| Score feed |  | ✓ | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| **Share of what applies** | 44% | 47% | 23% | 29% | 15% | 50% | 62% | 21% | 50% | 15% | 53% | 97% | 100% | 41% | 69% | 15% | 31% |
+
+Why a cell is · (can't apply there):
+
+- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: Attract, Bluetooth, Color Profile, Direct card access, Expression Lights, Flash, Modes, Multi-boot, Network, Partition Explorer, Play Options, Plugins, Remote access, Remote buttons, Replace Video, Save card as image, Scenes, Score feed, Service Menu, Themes, Video Modes, Wi-Fi options.
+- **Key Server**: only JJP games have a USB key for it to share.
+- **Apply Delta**: only Dutch Pinball and Pinball Brothers ship update deltas.
+- **PinMAME capture**: only ROM machines run under PinMAME.
+- **Test Card**: only Stern Spike 2 and Spike 3 have a factory test card.
+- **Scenes**: Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, and Dutch Pinball's screens are Python code and encoded clips, so there is no layout file to edit (PAD-2160).
+<!-- end of parity matrix -->

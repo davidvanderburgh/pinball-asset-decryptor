@@ -35,7 +35,7 @@ _STR_RE = re.compile(rb"[\x20-\x7e]{3,}")
 # printf conversions the program fills in; they stay exactly as they are
 _CODE_RE = re.compile(r"%[-+ 0#]*\d*(?:\.\d+)?[a-zA-Z]|#\d+#")
 _ALLOWED = re.compile(r"^[A-Z0-9 !\"#&'()*+,\-./:;<=>?@\[\]$]*$")
-_TITLE_ONLY = re.compile(r"[A-Z]{2}")
+_WORD = re.compile(r"[A-Z]{3}")
 
 
 def _sections(raw):
@@ -68,9 +68,12 @@ def is_program(raw):
 
 
 def _shown(text):
-    if not _TITLE_ONLY.search(text):
+    rest = _CODE_RE.sub("", text)
+    # lamp and switch tags ("GI3G", "PL4.3", "W4EL") are names in the
+    # program, not lines a player reads: a display line has a word in it
+    if not _WORD.search(rest):
         return False
-    return bool(_ALLOWED.match(_CODE_RE.sub("", text)))
+    return bool(_ALLOWED.match(rest))
 
 
 def spans(raw):

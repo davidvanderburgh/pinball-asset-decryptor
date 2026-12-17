@@ -75,7 +75,7 @@ def main():
     finally:
         with open(os.path.join(out, "write.log"), "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
-        for p in (card, card + ".pad_build.json"):
+        for p in (card, card + ".pad-build.json", card + ".p2.md5"):
             if os.path.exists(p):
                 os.remove(p)
     result["write_secs"] = round(time.time() - t0)

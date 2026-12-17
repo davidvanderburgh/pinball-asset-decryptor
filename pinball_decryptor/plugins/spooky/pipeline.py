@@ -426,6 +426,7 @@ class ExtractPipeline(_BasePipeline):
                      f"(video/audio/textures)", "success")
         except Exception as e:
             self.log(f"Unity extraction error: {e}", "error")
+        self._unity_text(self.output_dir)
 
     def _extract_unity_from_dir(self, output_dir):
         from .unity import check_unitypy, extract_unity_assets
@@ -450,6 +451,16 @@ class ExtractPipeline(_BasePipeline):
             self.log(f"Extracted {len(extracted)} loose assets", "success")
         except Exception as e:
             self.log(f"Unity extraction error: {e}", "error")
+        self._unity_text(output_dir)
+
+    def _unity_text(self, output_dir):
+        """PAD-2159: the Text tab's lines, from the scenes and the game's
+        code (spooky/unity_text)."""
+        from . import unity_text
+        try:
+            unity_text.extract_text(output_dir, self.log)
+        except Exception as e:
+            self.log(f"Could not read the game's text: {e}", "warning")
 
     @staticmethod
     def _find_unity_data_dir(root_dir):
@@ -919,23 +930,54 @@ class WritePipeline(_BasePipeline):
         edited = [f for f in edited if f.lower().endswith(".png")]
         from ...core import staged_originals
         rel = os.path.relpath(data_dir, self.assets_dir).replace(os.sep, "/")
-        if not edited and not any(
-                r.startswith(rel + "/")
+        rebuilt = set()
+        if edited or any(
+                r.startswith(rel + "/") and r.endswith(".assets")
                 for r in staged_originals.snapshot_rels(self.assets_dir)):
+            from .unity import apply_texture_edits, check_unitypy
+            if not check_unitypy():
+                self.done(False, "Pictures were changed, but putting them "
+                                 "back needs UnityPy, which is not installed.")
+                return False
+            self.log(f"Putting {len(edited)} picture(s) back into the "
+                     f"game...")
+            try:
+                apply_texture_edits(self.assets_dir, data_dir, edited,
+                                    log_cb=self.log, rebuilt=rebuilt)
+            except Exception as e:
+                self.done(False, f"A picture could not go back into the "
+                                 f"game: {e}")
+                return False
+        return self._process_unity_text(data_dir, rebuilt)
+
+    def _process_unity_text(self, data_dir, rebuilt):
+        """PAD-2159: the Text tab's lines go into the game's scenes and
+        code (spooky/unity_text), on top of the pictures."""
+        from ...core import text_manifest
+        from ...core import staged_originals
+        rel = os.path.relpath(data_dir, self.assets_dir).replace(os.sep, "/")
+        try:
+            edits = text_manifest.changed(self.assets_dir)
+        except (OSError, ValueError):
+            edits = {}
+        if not rebuilt and not any(k.startswith(rel + "/") for k in edits) \
+                and not any(r.startswith(rel + "/") for r in
+                            staged_originals.snapshot_rels(self.assets_dir)):
             return True
-        from .unity import apply_texture_edits, check_unitypy
+        from .unity import check_unitypy
         if not check_unitypy():
-            self.done(False, "Pictures were changed, but putting them back "
+            self.done(False, "Text was changed, but putting it into the game "
                              "needs UnityPy, which is not installed.")
             return False
-        self.log(f"Putting {len(edited)} picture(s) back into the game...")
+        from . import unity_text
         try:
-            apply_texture_edits(self.assets_dir, data_dir, edited,
-                                log_cb=self.log)
+            n = unity_text.apply_text_edits(self.assets_dir, data_dir,
+                                            rebuilt=rebuilt, log_cb=self.log)
         except Exception as e:
-            self.done(False, f"A picture could not go back into the game: "
-                             f"{e}")
+            self.done(False, f"The text could not go into the game: {e}")
             return False
+        if n:
+            self.log(f"Text: {n} line(s) put into the game", "success")
         return True
 
     def _process_godot_textures(self, edited):

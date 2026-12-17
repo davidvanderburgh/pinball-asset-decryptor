@@ -1213,6 +1213,30 @@ scores, and with `live` each ball, score and player change, to the owner's own s
 (docs/plans/score_feed.md). It is `jjp_feed.c`; it is armed even when the folder has no modes, and its log lines start
 `score feed:` in jjpmodes.log.
 
+## Random clips (PAD-2135)
+
+Stern's random clips (the Video tab's right-click > Random clips): one of the game's clips plays one of several at
+random, the game's own among them, and none plays again until all have. The Write converts the extra clips to the
+clip's own format and keeps them in the title's mode folder, so they reach the machine with the modes (build the
+install disc or stick on the Modes tab after the Write; a folder with only random clips builds too):
+
+    clips.cfg     a line a clip, TAB-separated: its path in the project, then its files in clips/
+    clips/        clipNNN_KK.<ext>, the extras
+
+A project path is the end of the path the game opens (`graphics/Attract Mode/Drip_quick.webm` is
+`/jjpe/gen1/<Game>/edata/graphics/...`). The game's assets are encrypted and read through its own I/O, so the
+runtime (`padclips.h`, included by `jjpmodes.c`) takes the clip at `avformat_open_input`: when the slot picks an
+extra, the open goes to that plain file by path; if that fails, the game's own opens as it would have. A second open
+of the same clip within 1.5 s (one play) gets the same answer. The bag is not refilled per game: it runs on across
+games until each clip has played. Clips under `system/` are the machine's, not the game's, and the Video tab refuses
+them. Log lines start `random clips:` in jjpmodes.log.
+
+The same `padclips.h` runs in Pinball Brothers' `padvm_pbio.so` (its open family) and Spooky's Unity `padunity.so`
+(the open family's GOT entries in every library the game loads, rescanned as Unity loads more). Spooky's Rick and
+Morty (P-ROC) loads each extra beside the clip at boot and the clip's key gives the pick (`padmodes_proc.py`), and
+Looney Tunes (Godot) swaps the stream as the player node joins (`pad_modes.gd`). The pinHeck titles (Jetsons,
+Domino's, Rob Zombie) and Alice Cooper (its screen is a separate Unity player) say why on the Video tab instead.
+
 ## How a mode behaves
 
 * A custom mode runs while a ball is in play and ends with the ball, as the

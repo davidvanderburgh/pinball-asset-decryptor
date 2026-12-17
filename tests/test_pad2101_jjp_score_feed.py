@@ -69,7 +69,8 @@ def test_the_folder_carries_the_cfg(root):
     names = [fn for fn, _p in mkjjpmodes.folder_files(str(root / label))]
     assert JF.CFG_NAME in names and mkjjpmodes.FEED_CFG == JF.CFG_NAME
     src = open(os.path.join(ROOT, "tools", "jjp_emu", "mkjjpmodes.py"), encoding="utf-8").read()
-    assert 'if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)):' in src   # stick: feed alone ok
+    assert 'if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)) \\' in src   # stick: feed alone ok
+    assert 'and not os.path.isfile(os.path.join(a.modes, CLIPS_CFG)):' in src                # PAD-2135: clips alone ok
 
 
 def test_contract_is_sterns_shape_without_insider_logins_or_modes():

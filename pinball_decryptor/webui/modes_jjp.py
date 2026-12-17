@@ -756,8 +756,11 @@ class JjpModesMixin:
         modes, problems = CM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-        if not modes and not JSF.wanted(label):
-            raise ValueError("Make a mode first, or turn on the score feed on the Network tab")
+        from ..plugins import mode_clips as _MC
+        if not modes and not JSF.wanted(label) \
+                and not _MC.wanted(CM.title_dir(label, seed=False)):   # PAD-2135: random clips alone too
+            raise ValueError("Make a mode first. Or turn on the score feed on the Network tab, or add random clips on the "
+                "Video tab and Write the card")
         if (self._jjp_code or {}).get("running") or CM.code_stale(label):
             self.jjp_build_code()
             raise ValueError("A mode's C++ is being built: Try it again once Check says it is built")
@@ -1141,8 +1144,11 @@ class JjpModesMixin:
             modes, problems = CM.check(label)
             if problems:
                 raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-            if not modes and not JSF.wanted(label):       # PAD-2101: the score feed alone goes too
-                raise ValueError("Make a mode first, or turn on the score feed on the Network tab")
+            from ..plugins import mode_clips as _MC
+            if not modes and not JSF.wanted(label) \
+                    and not _MC.wanted(CM.title_dir(label, seed=False)):   # PAD-2135: random clips alone too       # PAD-2101: the score feed alone goes too
+                raise ValueError("Make a mode first. Or turn on the score feed on the Network tab, or add random clips on the "
+                    "Video tab and Write the card")
             iso = s["iso"]
             if not iso or not os.path.isfile(iso):
                 raise ValueError("Pick the stock install ISO of %s first (under Build): the stick's "

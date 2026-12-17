@@ -101,6 +101,8 @@ static long now_ms(void)
 }
 
 static void *sym(const char *name) { return name && *name ? dlsym(RTLD_DEFAULT, name) : NULL; }
+#define PCL_LOG lg
+#include "padclips.h"                /* PAD-2135: random clips */
 
 /* PAD-1982: music_duck = game | light | none | <0-100>: the share of the music kept under a callout's full dip. */
 static int duck_of(const char *file, const char *v)
@@ -2803,7 +2805,9 @@ static struct {
 
 static void av_resolve(void)
 {
-    av.open_input = sym("avformat_open_input"); av.find_info = sym("avformat_find_stream_info");
+    av.open_input = gs_real("avformat_open_input");    /* PAD-2135: past our hook */
+    if (!av.open_input) av.open_input = sym("avformat_open_input");
+    av.find_info = sym("avformat_find_stream_info");
     av.best = sym("av_find_best_stream"); av.alloc_ctx = sym("avcodec_alloc_context3");
     av.par_to_ctx = sym("avcodec_parameters_to_context"); av.open2 = sym("avcodec_open2");
     av.pkt_alloc = sym("av_packet_alloc"); av.frame_alloc = sym("av_frame_alloc");
@@ -7650,15 +7654,24 @@ static struct { long tid, t; char path[160]; } gs_last[GS_PATHS];
 static struct { void *bmp; char name[64]; } *gs_files;
 static int gs_capfiles, gs_probe = -1, gs_nprobe[8];
 static long gs_tid(void) { return syscall(SYS_gettid); }
+static char gs_clip[400];                             /* PAD-2135: the clip file the game opened last */
+static long gs_clip_tid, gs_clip_t;
 static void gs_opened(const char *p, int which)
 {
-    if (!p || !installed) return;
+    if (!p || (!installed && !pcl_on)) return;
     const char *dot = strrchr(p, '.');
     if (!dot || strchr(dot, '/')) return;
     static const char *const ext[] = { ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga", ".dds", ".webm", ".mp4", ".ogv", NULL };
     int pic = 0;
-    for (int i = 0; ext[i]; i++) if (!strcasecmp(dot, ext[i])) pic = 1;
+    for (int i = 0; ext[i]; i++) if (!strcasecmp(dot, ext[i])) pic = 1 + (i >= 7);
     if (!pic || strstr(p, "/padmodes/") || !strstr(p, "/jjpe/")) return;     /* the game's own, never ours */
+    if (pic == 2 && pcl_on) {                         /* PAD-2135: a clip, for avformat_open_input below */
+        pthread_mutex_lock(&pcl_mx);
+        gs_clip_tid = gs_tid(); gs_clip_t = now_ms();
+        snprintf(gs_clip, sizeof gs_clip, "%s", p);
+        pthread_mutex_unlock(&pcl_mx);
+    }
+    if (!installed) return;
     if (gs_probe < 0) { const char *e = getenv("JJP_MODS_SCREEN_PROBE"); gs_probe = e && *e == '1'; }
     if (gs_probe && gs_nprobe[which]++ < 6) lg("screen probe: open%d %s", which, p);
     long t = gs_tid();
@@ -7723,6 +7736,40 @@ FILE *fopen64(const char *p, const char *m)
     static FILE *(*r)(const char *, const char *); if (!r) r = gs_real("fopen64");
     gs_opened(p, 3);
     return r(p, m);
+}
+/* PAD-2135: RANDOM CLIPS.  The game reads a clip through its file manager (opened by path, decrypted with a key
+ * from that path, checked against the signed list) and hands FFmpeg the bytes through its own I/O context, so the
+ * file it opens can't be swapped.  FFmpeg's open can: when the clip just opened (the URL, or the clip file this
+ * thread - or failing that any thread - opened in the last 3 s) has extras in clips.cfg, the open reads the plain
+ * extra from the modes folder instead, by path.  The game still frees its own I/O context.  AVFormatContext.pb is
+ * at 0x20 in every FFmpeg from 2 to 7. */
+int avformat_open_input(void **ps, const char *url, const void *fmt, void **opts)
+{
+    static int (*r)(void **, const char *, const void *, void **); if (!r) r = gs_real("avformat_open_input");
+    if (!r) return -1;
+    if (!pcl_on) return r(ps, url, fmt, opts);
+    const char *alt = url && strchr(url, '/') ? pcl_map(url) : NULL;
+    if (!alt) {
+        char clip[400] = "";
+        long t = gs_tid(), now = now_ms();
+        pthread_mutex_lock(&pcl_mx);
+        if (*gs_clip && now - gs_clip_t < 3000 && (gs_clip_tid == t || now - gs_clip_t < 1000)) {
+            snprintf(clip, sizeof clip, "%s", gs_clip);
+            *gs_clip = 0;
+        }
+        pthread_mutex_unlock(&pcl_mx);
+        if (*clip) alt = pcl_map(clip);
+    }
+    if (!alt) return r(ps, url, fmt, opts);
+    void *pb = ps && *ps ? *(void **)((char *)*ps + 0x20) : NULL;
+    if (pb) *(void **)((char *)*ps + 0x20) = NULL;   /* FFmpeg opens the file itself */
+    int rc = r(ps, alt, fmt, opts);
+    if (rc >= 0 || !pb) return rc;
+    lg("random clips: %s would not open (%d); the game's own plays", alt, rc);
+    static void *(*alloc)(void); if (!alloc) alloc = gs_real("avformat_alloc_context");
+    if (!alloc || !(*ps = alloc())) return rc;       /* FFmpeg freed the game's context on the failure */
+    *(void **)((char *)*ps + 0x20) = pb;
+    return r(ps, url, fmt, opts);
 }
 void *al_load_bitmap_flags_f(void *fp, const char *ident, int fl)
 {
@@ -8717,6 +8764,7 @@ static void *installer(void *arg)
         if (*game_name && gn && *gn && strcmp(gn, game_name)) lg("score feed: these files are for %s; not this game", game_name);
         else feed_install(moddir);
     }
+    pcl_load(moddir);                  /* PAD-2135: random clips, with modes or alone */
     cc_modes_loaded = 1;               /* PAD-2019: the modes' rows are declared */
     if (!npm && !nst) { watch_only(); return NULL; }
     /* Wait for the game's static constructors: a Switch gets its dispatch

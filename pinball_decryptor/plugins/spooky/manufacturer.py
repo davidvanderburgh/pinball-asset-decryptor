@@ -113,6 +113,17 @@ class SpookyManufacturer(Manufacturer):
                      install_hint="apt-get install zstd python3-zstandard (in WSL)"),
     )
 
+    def video_variants_offer(self, assets_dir, rels):
+        # PAD-2135: random clips, kept with the title's modes (plugins/mode_clips.py); the runtimes of Unity,
+        # Godot and Rick and Morty pick one each time the game plays the clip
+        from .. import mode_clips as MC
+        from . import custom_modes as SM
+        try:
+            why = SM.clips_refusal(SM.label_for_extract(assets_dir))
+        except Exception:                                   # noqa: BLE001 - a project the reader cannot place
+            why = SM.CLIPS_NO_TITLE
+        return MC.offer(rels, why)
+
     def video_slot_dirs(self, assets_dir):
         """Scan the tree the game shipped, not the scratch Extract generated.
 

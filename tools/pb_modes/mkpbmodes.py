@@ -1307,6 +1307,9 @@ def build_cfg(mode_dir, port, out_dir):
     feed = os.path.join(mode_dir, FEED_CFG)
     if os.path.isfile(feed):                        # PAD-2120: the score feed, read beside padmodes.cfg (pb_feed.h)
         shutil.copyfile(feed, os.path.join(out_dir, FEED_CFG))
+    for n, src in ms().clip_files(mode_dir):        # PAD-2135: random clips, read beside padmodes.cfg (padclips.h)
+        os.makedirs(os.path.dirname(os.path.join(out_dir, n)), exist_ok=True)
+        shutil.copyfile(src, os.path.join(out_dir, n))
     p = os.path.join(out_dir, CFG)
     with open(p, "w", encoding="utf-8", newline="\n") as f:
         f.write(cfg_text(modes, port))

@@ -596,7 +596,8 @@ def check_modes(mode_dir, port=None, blocks=True):
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
     stocks = stock_files(mode_dir, port)                 # PAD-2155: the game's own modes, changed (P-ROC)
     problems.extend(check_stock(mode_dir, port))
-    if not files and not stocks and not os.path.isfile(os.path.join(mode_dir, FEED_CFG)):   # PAD-2101: feed alone
+    if not files and not stocks and not os.path.isfile(os.path.join(mode_dir, FEED_CFG)) \
+            and not os.path.isfile(os.path.join(mode_dir, CLIPS_CFG)):   # PAD-2101 / PAD-2135: feed or clips alone
         problems.append("no .mode files in %s" % mode_dir)
     if len(files) > MAX_MODES:
         problems.append("%d modes: the runtime takes %d" % (len(files), MAX_MODES))
@@ -806,6 +807,21 @@ def video_problems(mode_dir, slug, port=None):
 #: the Network tab's Score feed (PAD-2101, pinball_decryptor/plugins/mode_feed.py): the runtime posts each game's
 #: scores to the owner's server
 FEED_CFG = "scorefeed.cfg"
+#: PAD-2135: random clips (pinball_decryptor/plugins/mode_clips.py): clips.cfg and the extra clips in clips/
+CLIPS_CFG = "clips.cfg"
+CLIPS_DIR = "clips"
+
+
+def clip_files(mode_dir):
+    """[(path in the mode folder, file)]: the random clips the runtime reads beside the modes."""
+    if not os.path.isfile(os.path.join(mode_dir, CLIPS_CFG)):
+        return []
+    out = [(CLIPS_CFG, os.path.join(mode_dir, CLIPS_CFG))]
+    d = os.path.join(mode_dir, CLIPS_DIR)
+    if os.path.isdir(d):
+        out += [(CLIPS_DIR + "/" + fn, os.path.join(d, fn)) for fn in sorted(os.listdir(d))
+                if os.path.isfile(os.path.join(d, fn))]
+    return out
 
 
 def pad_files(mode_dir, port):
@@ -836,6 +852,8 @@ def pad_files(mode_dir, port):
     out.append(("modes/title.cfg", title_cfg_text(mode_dir, port).encode("utf-8"), 0o644))
     if os.path.isfile(os.path.join(mode_dir, FEED_CFG)):      # PAD-2101: the score feed, read beside the modes
         out.append(("modes/" + FEED_CFG, os.path.join(mode_dir, FEED_CFG), 0o644))
+    if engine(port) != "pinheck":                        # PAD-2135: random clips, read beside the modes
+        out += [("modes/" + n, f, 0o644) for n, f in clip_files(mode_dir)]
     for n in stock_files(mode_dir, port):                # PAD-2155: the game's own modes, changed
         out.append(("modes/" + n, os.path.join(mode_dir, n), 0o644))
     sent = set()

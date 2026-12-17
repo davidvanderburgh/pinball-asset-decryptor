@@ -1,12 +1,11 @@
-"""PAD-2194 (Ben): the left menu collapses to its icons at any window size.
+"""PAD-2194 (Ben, David): the left menu's right edge drags like the log's top edge.
 
-A button at the foot of the menu sets ``rail-min`` on <html>, which takes the
-same icons-only look a narrow window gets (``w-rail``), and the choice is kept
-in localStorage between launches.
+Dragging it narrow folds the menu to its icons (the w-rail look a narrow window
+already gets), dragging it wider sets its width, double-click folds or unfolds
+it, and the choice is kept in localStorage between launches.
 """
 import json
 import os
-import re
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                     "pinball_decryptor", "webui", "static")
@@ -17,40 +16,33 @@ def _read(*p):
         return f.read()
 
 
-def test_toggle_is_on_the_rail_and_remembered():
+TIP = ("Drag to make the menu wider or narrower. Drag it all the way left to show "
+       "only the icons. Double-click to fold or unfold it.")
+
+
+def test_menu_edge_drags_and_is_remembered():
     js = _read("js", "shell.js")
-    assert 'const RAIL_MIN_KEY = "pad.rail.min"' in js
-    assert 'cl.toggle("rail-min", railMin)' in js
-    rail = js[js.index("function Rail("):js.index("function Spike3KeyGate(")]
-    assert 'class="rail-foot"' in rail and "rail-toggle" in rail
-    assert "setRailMin(!railMin)" in rail
-    ui = _read("js", "core", "ui.js")
-    assert '"rail-collapse":' in ui and '"rail-expand":' in ui
+    assert 'const RAIL_KEY = "pad.rail"' in js
+    # a dragged choice wins over the narrow-window fold; until then the window decides
+    assert 'cl.toggle("w-rail", railPref ? !!railPref.min : w < 1180)' in js
+    assert 'style.setProperty("--rail-w", rw + "px")' in js
+    split = js[js.index("function RailSplit("):js.index("function Spike3KeyGate(")]
+    assert 'class="railsplit" role="separator"' in split
+    assert "onPointerDown=${startDrag} onDblClick=${toggle}" in split
+    assert "w < RAIL_MIN_BELOW" in split
+    assert "<${Rail} shell=${shell} />\n        <${RailSplit} />" in js
+    assert "rail-toggle" not in js            # no button: the edge is the control
 
 
-def test_every_icons_only_rule_also_applies_when_collapsed():
+def test_splitter_styled_like_the_log_splitter():
     css = _read("css", "app.css")
-    # every rule that makes a narrow window's menu icons-only does the same for rail-min
-    for rule in re.findall(r"^([^{}\n]*html\.w-rail\b[^{]*)\{", css, re.M):
-        if ":not(.rail-min)" in rule:
-            continue
-        for sel in rule.split(","):
-            sel = sel.strip()
-            if sel.startswith("html.w-rail"):
-                twin = "html.rail-min" + sel[len("html.w-rail"):]
-                assert twin in css, "no collapsed twin for %r" % sel
-    # a narrow window is icons-only anyway: the button only shows once the user collapsed it
-    assert "html.w-rail:not(.rail-min) .rail .rail-foot { display: none; }" in css
+    assert ".railsplit {" in css and "cursor: ew-resize" in css
+    assert "html.dragging-rail .railsplit .knob" in css
 
 
-def test_new_strings_are_translated():
-    keys = ["Collapse menu",
-            "Collapse menu: show only the tab icons, to give the page more room.",
-            "Expand menu: show the tab names again."]
-    js = _read("js", "shell.js")
-    for k in keys:
-        assert k in js
+def test_tooltip_is_translated():
+    assert TIP in _read("js", "shell.js")
     for lang in ("de", "es", "fr"):
         cat = json.loads(_read("i18n", lang + ".json"))
-        for k in keys:
-            assert cat.get(k), (lang, k)
+        assert cat.get(TIP), lang
+        assert "Collapse menu" not in cat, lang

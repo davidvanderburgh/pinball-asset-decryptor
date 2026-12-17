@@ -116,6 +116,14 @@ svg.i.xl { width: 28px; height: 28px; stroke-width: 1.5; }
 .logsplit:hover, .logsplit:focus-visible, html.dragging-log .logsplit { border-top-color: var(--accent-line); }
 .logsplit:hover .knob, .logsplit:focus-visible .knob, html.dragging-log .logsplit .knob { background-image: radial-gradient(circle, var(--accent) 1.3px, transparent 1.7px); opacity: 1; }
 .logsplit:focus { outline: none; }
+/* PAD-2194: the menu's right edge, dragged like the log's (the knob's dots stand on end) */
+.rail { border-right: 0; }
+.railsplit { flex: 0 0 8px; width: 8px; cursor: ew-resize; display: flex; align-items: center; justify-content: center; border-right: 1px solid var(--line); background: var(--bg-2); touch-action: none; }
+.railsplit .knob { width: 6px; height: 38px; background-image: radial-gradient(circle, var(--ink-3) 1.3px, transparent 1.7px); background-size: 6px 6.33px; opacity: .8; transition: opacity .12s; }
+.railsplit:hover, .railsplit:focus-visible, html.dragging-rail .railsplit { border-right-color: var(--accent-line); }
+.railsplit:hover .knob, .railsplit:focus-visible .knob, html.dragging-rail .railsplit .knob { background-image: radial-gradient(circle, var(--accent) 1.3px, transparent 1.7px); opacity: 1; }
+.railsplit:focus { outline: none; }
+html.dragging-rail, html.dragging-rail * { cursor: ew-resize !important; user-select: none; }
 html.dragging-log, html.dragging-log * { cursor: ns-resize !important; user-select: none !important; }
 .logbar { display: flex; align-items: center; gap: 12px; padding: 0 12px 7px 16px; }
 .lprog { flex: 1 1 auto; display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12.5px; }
@@ -472,19 +480,12 @@ html.bp-1100 .mach-remote { grid-template-columns: minmax(0, 1fr); }
    (window width / zoom): CSS zoom is invisible to media queries, so a 1440 px
    window at 150% must lay out like a 960 px one.  w-rail: the rail shows
    icons only; w-stack: two-column layouts stack; h-short: a short window. */
-/* rail-min (PAD-2194): the user collapsed the menu - the same icons-only rail at any width */
-html.w-rail, html.rail-min { --rail-w: 60px; }
-html.w-rail .rail, html.rail-min .rail { padding: 8px 6px; align-items: stretch; }
-html.w-rail .rail .group, html.rail-min .rail .group { display: none; }
-html.w-rail .rail .item, html.rail-min .rail .item { justify-content: center; padding: 9px 0; gap: 0; }
-html.w-rail .rail .item .lbl, html.w-rail .rail .item .n, html.w-rail .rail .item .lk,
-html.rail-min .rail .item .lbl, html.rail-min .rail .item .n, html.rail-min .rail .item .lk { display: none; }
-html.w-rail .rail hr.gsep, html.rail-min .rail hr.gsep { display: block; }
-/* the collapse button: pinned to the menu's foot; a narrow window is icons-only anyway, so it goes there */
-.rail .rail-foot { position: sticky; bottom: -12px; margin: auto -10px -12px; padding: 6px 10px 8px; background: var(--bg-2); border-top: 1px solid var(--line); }
-.rail .rail-foot .item { color: var(--ink-3); min-height: 32px; font-size: 14px; }
-html.w-rail .rail .rail-foot, html.rail-min .rail .rail-foot { margin: auto -6px -12px; padding: 6px 6px 8px; }
-html.w-rail:not(.rail-min) .rail .rail-foot { display: none; }
+html.w-rail { --rail-w: 60px; }
+html.w-rail .rail { padding: 8px 6px; align-items: stretch; }
+html.w-rail .rail .group { display: none; }
+html.w-rail .rail .item { justify-content: center; padding: 9px 0; gap: 0; }
+html.w-rail .rail .item .lbl, html.w-rail .rail .item .n, html.w-rail .rail .item .lk { display: none; }
+html.w-rail .rail hr.gsep { display: block; }
 .rail hr.gsep { display: none; border: 0; height: 1px; background: var(--line); margin: 6px 8px; }
 html.w-stack .cols.c75, html.w-stack .cols.c57, html.w-stack .grid2, html.w-stack .cols.side { grid-template-columns: minmax(0, 1fr); }
 html.w-stack .page { padding: 14px 14px 18px; }
@@ -626,8 +627,8 @@ html.h-short .page { padding-top: 12px; gap: 10px; }
 .rail .rail-sub .item .st { margin-left: auto; width: 7px; height: 7px; border-radius: 50%; flex: 0 0 7px;
   box-shadow: inset 0 0 0 1.5px var(--line-2); }
 .rail .rail-sub .item .st.on { background: var(--ok); box-shadow: none; }
-html.w-rail .rail .rail-sub, html.rail-min .rail .rail-sub { margin: 0; padding: 0; border-left: 0; }
-html.w-rail .rail .rail-sub .item .st, html.rail-min .rail .rail-sub .item .st { display: none; }
+html.w-rail .rail .rail-sub { margin: 0; padding: 0; border-left: 0; }
+html.w-rail .rail .rail-sub .item .st { display: none; }
 
 /* Simon (2026-12-04): the Service menu tab's "Take me to this setting's tab" icon - the section it lands on flashes a
    red border for a few seconds (core/goto.js) */

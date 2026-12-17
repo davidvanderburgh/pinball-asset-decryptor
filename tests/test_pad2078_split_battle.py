@@ -957,7 +957,7 @@ def test_combo_ball_stays_in_the_trough():
 def test_round10_mode_source():
     src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8").read()
     assert "static void flips_tick(" in src and "pm_flippers(0)" in _fn(src, "flips_tick")
-    assert "#define END_SECS 8u" in src and "PRESS ACTION OR BOTH FLIPPERS" in src
+    assert "#define END_MS (cfg.end_s * 1000u)" in src and "cfg.end_s = 8;" in src and "PRESS ACTION OR BOTH FLIPPERS" in src
     assert "static unsigned serve_secs(" in src and "SERVE_STOP_MS" in src
     assert "pm_multiball_start(" in src and "serve_secs(" in src
     assert "static uint64_t repeat_cut(" in src and "REPEAT_MS" in src
@@ -1043,3 +1043,83 @@ def test_round14_victory_cover_waits_for_the_games_end_of_ball():
     assert be.count("b.wait_ball = 0;") == 3       # the game's end of ball; and both ends made from a ball end
     assert "#define ENDED_MAX_MS 45000u" in src
 
+
+
+def _mode_src():
+    return open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8").read()
+
+
+def test_round15_victory_seconds():
+    """DoomWalrus666: "allowing for the adjustment of the length of the victory screen". The owner's seconds go on the
+    card as an "end" line; a card from before has none and keeps 8 s."""
+    assert sb.clean({})["victory"] == sb.VICTORY_DEFAULT == 8
+    assert sb.clean({"victory": 99})["victory"] == sb.VICTORY[1]
+    assert sb.clean({"victory": 1})["victory"] == sb.VICTORY[0]
+    cfg = dict(sb.defaults("godzilla_le", _port("godzilla_le-1.16.port")), victory=15)
+    assert "\nend 15\n" in sb.cfg_text(sb.clean(cfg), _masks(_port("godzilla_le-1.16.port")))
+    src = _mode_src()
+    assert 'else if (s_eq(w, "end"))' in src and "END_SECS" not in src
+    assert _fn(src, "draw_count").count("END_MS") == 2 and "in_phase() >= END_MS" in _fn(src, "quit_tick")
+
+
+def test_round15_preset_colours():
+    """"pre-selected colors ... that will all appear very distinct from each other on the playfield. 12 minimum"."""
+    cols = [c for c, _n in sb.PRESET_COLOURS]
+    assert len(cols) >= 12 and len(set(cols)) == len(cols)
+    assert all(re.fullmatch(r"#[0-9a-f]{6}", c) for c in cols)
+    import colorsys
+    hues = sorted(colorsys.rgb_to_hsv(*(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)))[0] * 360
+                  for c in cols if c != "#ffffff")
+    gaps = [b - a for a, b in zip(hues, hues[1:])] + [hues[0] + 360 - hues[-1]]
+    assert min(gaps) >= 20                          # no two of them a near shade of the same hue
+    page = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "battle_page.js"),
+                encoding="utf-8").read()
+    assert "b.colour_presets" in page and "bt-swatch" in page
+
+
+def test_round15_fonts_per_part(tmp_path):
+    """"different font options for the authors for different parts of the mode": titles, names and the other text
+    each have a face of the computer's or a font file of the owner's; the set gets a font named after each part."""
+    assert sb.clean({})["fonts"] == sb.FONT_DEFAULTS
+    got = sb.clean({"fonts": {"title": "stencil", "name": "nope", "text": "battle/fonts_text.ttf"}})["fonts"]
+    assert got == {"title": "stencil", "name": sb.FONT_DEFAULTS["name"], "text": "battle/fonts_text.ttf"}
+    assert sb.clean({"fonts": {"text": "battle/../x.ttf"}})["fonts"]["text"] == "standard"
+    assert sb.clean({"fonts": {"text": "battle/x.png"}})["fonts"]["text"] == "standard"
+    assert "battle/fonts_text.ttf" in sb.file_refs({"fonts": got})
+    assert sb._member_name("battle/fonts_text.ttf") == "battle/fonts_text.ttf"
+    src = tmp_path / "Mine.TTF"
+    src.write_bytes(b"x")
+    assert sb.store_file(str(tmp_path / "p"), str(src), "fonts_title") == "battle/fonts_title.ttf"
+    files = bb.font_files(str(tmp_path / "p"), {"fonts": {"title": "battle/fonts_title.ttf", "name": "standard"}})
+    assert files["title"].endswith("fonts_title.ttf") and set(files) == {"title", "name", "text"}
+    # a font file that does not load falls back to the standard face, named for its part
+    _path, spec = bb._font(24, files["title"], name="title")
+    assert spec is not None
+    m = _mode_src()
+    for part in ("title", "name", "text"):
+        assert 'pm_gfx_font(set_h, "%s")' % part in m
+    assert "if (!font_n) font_n = font;" in m
+    assert "return use_f ? use_f : size >= 44.0f ? font_t : font_x;" in m
+    assert m.count("notext(") >= 5 and m.count("ntext(") >= 3
+    assert "pm_gfx_text_width(fnt(size), t, size)" in m[m.index("static int wrap("):m.index("static void text_box(")]
+
+
+def test_round15_more_insert_looks():
+    """"Besides blinking and fading what other animations can we do with the LEDs": strobe, heartbeat, colour and white
+    (painted by the mode at each step) and chase (the runtime's pattern)."""
+    assert sb.BONUS_LOOKS == ("blink", "fade", "strobe", "beat", "white", "chase")
+    r = sb.clean({"rounds": [{"bonus": 2, "bonus_look": "strobe", "bonus3": 1, "bonus3_look": "chase",
+                              "bonus4": 1, "bonus4_look": "white", "count": 4}]})["rounds"][0]
+    assert (r["bonus_look"], r["bonus3_look"], r["bonus4_look"]) == ("strobe", "chase", "white")
+    cfg = sb.defaults("godzilla_le", _port("godzilla_le-1.16.port"))
+    cfg["rounds"][0] = r
+    line = [x for x in sb.cfg_text(sb.clean(cfg), _masks(_port("godzilla_le-1.16.port"))).splitlines() if x.startswith("round 1 ")][0]
+    assert " strobe " in line and " chase " in line and " white " in line
+    m = _mode_src()
+    assert 'static const char *const look_word[LK_N] = { "blink", "fade", "strobe", "beat", "white", "chase" };' in m
+    assert "g->look = look_of(w);" in m
+    light = _fn(m, "light")
+    assert "if (fx_paints(bg->look)) { fx_dirty = 1; continue; }" in light and "PM_LAMP_CHASE" in light
+    fx = _fn(m, "fx_tick")
+    assert "PM_LAMP_SOLID" in fx and "if (st == last && !fx_dirty) return;" in fx
+    assert "    fx_tick();\n" in _fn(m, "on_tick")

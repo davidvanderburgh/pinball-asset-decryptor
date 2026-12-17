@@ -63,9 +63,21 @@ struct fighter { unsigned rgb; char kind[10]; unsigned value; int autofire; char
 enum { A_IDLE, A_HIT, A_SPECIAL, A_HURT, A_N };     /* round 10: A_HURT, the owner's picture as it is hit */
 struct anim { char pic[16]; unsigned fw, fh, cols, n, fps, loop; };
 /* a bonus group (round 6, two of them from round 7, three from round 14): n of a player's lit shots, g[0] worth 2x,
- * g[1] 3x and g[2] 4x, all lit at once; look 0 blink, 1 fade; move 0 stay, 1 once hit, 2 every *every* s, 3 both */
+ * g[1] 3x and g[2] 4x, all lit at once; look 0 blink, 1 fade (round 15: 2 strobe, 3 heartbeat, 4 colour and white,
+ * 5 chase); move 0 stay, 1 once hit, 2 every *every* s, 3 both */
 struct bgrp { unsigned n, look, move, every; };
 #define NBG 3
+enum { LK_BLINK, LK_FADE, LK_STROBE, LK_BEAT, LK_WHITE, LK_CHASE, LK_N };
+static const char *const look_word[LK_N] = { "blink", "fade", "strobe", "beat", "white", "chase" };
+static const char *const look_shown[LK_N] = { "BLINKING", "FADING", "STROBE", "HEARTBEAT", "COLOR AND WHITE",
+                                              "CHASING" };
+static int s_eq(const char *a, const char *b);
+static unsigned look_of(const char *w)
+{
+    unsigned k;
+    for (k = 0; k < LK_N; k++) if (s_eq(w, look_word[k])) return k;
+    return LK_BLINK;
+}
 /* round 9: the round's swap shots (mask) are one player's for swap_secs, then the other's, back and forth, player
  * swap_first (0, 1) first; 0 none */
 struct round { unsigned secs; char lit[8]; unsigned count, every, balls, add_balls, add_at; struct bgrp g[NBG];
@@ -82,6 +94,7 @@ static struct {
     unsigned idle;                           /* round 6: seconds with no flipper before the battle quits, 0 never */
     unsigned size;                           /* round 10: the fighters' height on the fight screen, % of FIGHTER_H */
     unsigned card;                           /* round 14: seconds each round's card (its objectives) shows */
+    unsigned end_s;                          /* round 15: seconds the victory screen (and BATTLE OVER) stays up */
     uint64_t side[2];
     char side_title[2][24];
     struct fighter f[2][NF];
@@ -155,6 +168,7 @@ static void parse(void)
     char w[64];
     cfg.flipper[0] = 1u; cfg.flipper[1] = 2u;
     cfg.health = 100; cfg.damage = 5; cfg.power = 20; cfg.idle = 60; cfg.size = 200; cfg.card = 3;
+    cfg.end_s = 8;
     while (*s) {
         const char *line = s;
         s = word(s, w, sizeof w);
@@ -169,6 +183,10 @@ static void parse(void)
             word(s, w, sizeof w); cfg.size = (unsigned)num(w);
             if (cfg.size < 100) cfg.size = 100;
             if (cfg.size > 200) cfg.size = 200;
+        } else if (s_eq(w, "end")) {       /* round 15: end <seconds> */
+            word(s, w, sizeof w); cfg.end_s = (unsigned)num(w);
+            if (cfg.end_s < 3) cfg.end_s = 3;
+            if (cfg.end_s > 60) cfg.end_s = 60;
         } else if (s_eq(w, "card")) {      /* round 14: card <seconds> */
             word(s, w, sizeof w); cfg.card = (unsigned)num(w);
             if (cfg.card < 1) cfg.card = 1;
@@ -196,7 +214,7 @@ static void parse(void)
                     for (k2 = 0; k2 < NBG; k2++, gi = k2) {    /* the first group, then the 3x (round 7), the 4x */
                         struct bgrp *g = &r->g[gi];
                         if (k2) { s = word(s, w, sizeof w); if (!*w) break; g->n = (unsigned)num(w); }
-                        s = word(s, w, sizeof w); g->look = s_eq(w, "fade") ? 1u : 0u;
+                        s = word(s, w, sizeof w); g->look = look_of(w);
                         s = word(s, w, sizeof w);
                         g->move = s_eq(w, "stay") ? 0u : s_eq(w, "time") ? 2u : s_eq(w, "both") ? 3u : 1u;
                         s = word(s, w, sizeof w); g->every = (unsigned)num(w);
@@ -376,7 +394,7 @@ static struct {
     int combo, powers;                       /* PAD-2169: the combo phase plays; the power bar and abilities are on */
 } b;
 
-static int set_h, font, pic_f[2][NF], pic_place[NPLACE], pic_a[2][NF][A_N];
+static int set_h, font, font_t, font_n, font_x, use_f, pic_f[2][NF], pic_place[NPLACE], pic_a[2][NF][A_N];
 static int pic_map[5];                       /* round 14: the VS screen's playfield, each player's shots, swap halves */
 static unsigned rng = 2078u;
 static unsigned rnd(unsigned n) { rng = rng * 1103515245u + 12345u; return n ? (rng >> 16) % n : 0; }
@@ -449,7 +467,13 @@ static uint64_t shots_of(int s)
  * dark are given back. Letting every insert go and holding them again showed the game's own colours between the two
  * (a lamp tick), and the bonus shots that move in time are lit again every few seconds */
 static uint64_t lit_now;
+static int fx_dirty;                       /* round 15: light() changed the lamps; fx_tick paints its looks again */
+static int fx_logs;                        /* round 15: the first steps of each round are logged (the proof reads them) */
 static void lamps_off(void) { pm_lamp_release_all(); lit_now = 0; }
+/* side s's lit shots now */
+static uint64_t lit_of(int s) { return b.until_all[s] > now_ms() ? shots_of(s) : b.lit[s]; }
+/* round 15: the looks the runtime has no pattern for, painted by the mode at each step (fx_tick) */
+static int fx_paints(unsigned look) { return look == LK_STROBE || look == LK_BEAT || look == LK_WHITE; }
 static void light(void)
 {
     int s;
@@ -469,15 +493,64 @@ static void light(void)
         uint64_t warn = b.swap_warn ? m & ~any & cfg.r[b.round].swap : 0;   /* round 9: about to change hands */
         int g;
         for (g = 0; g < NBG; g++) {                /* each bonus group its own look (round 7: all at once) */
-            static const unsigned pulse[NBG] = { 700, 500, 340 }, flash[NBG] = { 160, 110, 70 };
+            static const unsigned pulse[NBG] = { 700, 500, 340 }, flash[NBG] = { 160, 110, 70 },
+                                  step[NBG] = { 260, 200, 140 };
             const struct bgrp *bg = &cfg.r[b.round].g[g];
-            if (b.bon[s][g] & m) pm_lamp_shot(b.bon[s][g] & m, rgb, bg->look ? PM_LAMP_PULSE : PM_LAMP_BLINK,
-                                              bg->look ? pulse[g] : flash[g]);
+            if (!(b.bon[s][g] & m)) continue;
+            if (fx_paints(bg->look)) { fx_dirty = 1; continue; }
+            pm_lamp_shot(b.bon[s][g] & m, rgb, bg->look == LK_FADE ? PM_LAMP_PULSE : bg->look == LK_CHASE
+                         ? PM_LAMP_CHASE : PM_LAMP_BLINK, bg->look == LK_FADE ? pulse[g] : bg->look == LK_CHASE
+                         ? step[g] : flash[g]);
         }
         if (warn) pm_lamp_shot(warn, rgb, PM_LAMP_BLINK, 250);
         if (m & ~any & ~warn)
             pm_lamp_shot(m & ~any & ~warn, rgb, b.until_steal[!s] > now_ms() ? PM_LAMP_PULSE : PM_LAMP_SOLID, 600);
     }
+}
+
+/* round 15 (DoomWalrus666: "Besides blinking and fading what other animations can we do with the LEDs"): strobe, three
+ * quick flashes then a rest; heartbeat, two beats then a rest; colour and white, the player's colour then white in
+ * turn. The 3x and 4x groups go a little faster than the 2x. Each group is held solid in its step's colour (dark: 0),
+ * painted again only when the step changes or light() changed the lamps */
+static int fx_step(unsigned look, int g, unsigned long t)
+{
+    unsigned long ph;
+    t = t * (unsigned long)(4 + g) / 4u;
+    if (look == LK_STROBE) { ph = t % 1000u; return ph < 300u && ph % 100u < 50u; }
+    if (look == LK_BEAT) { ph = t % 1100u; return ph < 130u || (ph >= 260u && ph < 390u); }
+    return (t / 300u) & 1u ? 2 : 1;                /* LK_WHITE */
+}
+static void fx_tick(void)
+{
+    static unsigned last;
+    unsigned st = 0, now_st;
+    unsigned long t = now_ms();
+    int s, g;
+    if (!lit_now) { last = 0; return; }
+    for (s = 0; s < 2; s++)
+        for (g = 0; g < NBG; g++) {
+            unsigned look = cfg.r[b.round].g[g].look;
+            if (fx_paints(look) && (b.bon[s][g] & lit_of(s) & lit_now))
+                st |= (unsigned)fx_step(look, g, t) << (2 * (s * NBG + g));
+        }
+    if (st == last && !fx_dirty) return;
+    for (s = 0; s < 2; s++)
+        for (g = 0; g < NBG; g++) {
+            uint64_t mask = b.bon[s][g] & lit_of(s) & lit_now;
+            unsigned look = cfg.r[b.round].g[g].look, sh = 2u * (unsigned)(s * NBG + g);
+            if (!mask || !fx_paints(look)) continue;
+            now_st = (st >> sh) & 3u;
+            if (!fx_dirty && now_st == ((last >> sh) & 3u)) continue;
+            pm_lamp_shot(mask, now_st == 2 ? PM_RGB(255, 255, 255) : now_st ? fig(s)->rgb : 0, PM_LAMP_SOLID, 0);
+            if (fx_logs < 12) {
+                fx_logs++;
+                pm_log("battle: lamps - player %d's %ux shots (0x%llx) %s: %s", s + 1, 2u + (unsigned)g,
+                       (unsigned long long)mask, look_word[look % LK_N],
+                       now_st == 2 ? "white" : now_st ? "the player's colour" : "dark");
+            }
+        }
+    last = st;
+    fx_dirty = 0;
 }
 
 /* round 6: side s's bonus shots of group g (0 2x, 1 3x, 2 4x) - the round's number of its lit shots in no other group
@@ -664,7 +737,7 @@ static void on_shot(uint64_t shot)
             if (bonus) {
                 pm_snprintf(line, sizeof line, "%dX BONUS HIT!", bx);
                 note(line, fig(by)->rgb, 1000);
-                pm_log("battle: player %d hits a bonus shot (%dx, %s)", by + 1, bx, r->g[g].look ? "fade" : "blink");
+                pm_log("battle: player %d hits a bonus shot (%dx, %s)", by + 1, bx, look_word[r->g[g].look % LK_N]);
             }
             harm(!by, (int)cfg.damage * x, bonus ? "a bonus hit" : x > 1 ? "a double hit" : "a lit hit");
             power_up(by, (int)cfg.power * bx);
@@ -708,6 +781,7 @@ static void round_begin(void)
 {
     struct round *r = &cfg.r[b.round];
     int s;
+    fx_logs = 0;
     b.swap_who = (int)r->swap_first;               /* round 9: the swap shots' first holder */
     b.swap_warn = 0;
     b.next_swap = now_ms() + (unsigned long)r->swap_secs * 1000u;
@@ -743,7 +817,7 @@ static void round_begin(void)
     for (s = 0; s < NBG; s++)
         if (r->g[s].n)
             pm_log("battle: round %d - %u %ux bonus shot(s) %s %s", b.round + 1, r->g[s].n, 2u + (unsigned)s,
-                   r->g[s].look ? "fade" : "blink",
+                   look_word[r->g[s].look % LK_N],
                    r->g[s].move == 0 ? "stay" : r->g[s].move == 1 ? "move once hit" : r->g[s].move == 2
                    ? "move in time" : "move once hit and in time");
 }
@@ -897,8 +971,8 @@ static void combo_over(void)
 }
 
 /* round 10 (DoomWalrus666: "the final victory screen freezes with no way back"): the ending and the auto quit's
- * screen count down END_SECS to the game's end; Action, or both flippers at once, skip the wait */
-#define END_SECS 8u
+ * screen count down END_MS to the game's end; Action, or both flippers at once, skip the wait */
+#define END_MS (cfg.end_s * 1000u)           /* round 15: the owner's seconds (8 on a card before them) */
 static int skip_pressed(const struct pm_input *in)
 {
     if (in->b[PM_BTN_ACTION].pressed) return 1;
@@ -974,9 +1048,12 @@ static void frame(float x, float y, float w, float h, float t, unsigned rgb, flo
     box(x, y, w, t, rgb, a, d); box(x, y + h - t, w, t, rgb, a, d);
     box(x, y, t, h, rgb, a, d); box(x + w - t, y, t, h, rgb, a, d);
 }
+/* PAD-2078 round 15 (DoomWalrus666: "different font options for the authors for different parts of the mode"): the
+ * set's fonts "title" (big words, 44 and up), "name" (the fighters' names: ntext, notext, nfit) and "text" (the rest) */
+static int fnt(float size) { return use_f ? use_f : size >= 44.0f ? font_t : font_x; }
 static void text(const char *s, float x, float y, float size, int align, unsigned rgb, float a, float d)
 {
-    if (font) pm_gfx_text(font, s, x, y, size, align, rgb, a, d);
+    if (font) pm_gfx_text(fnt(size), s, x, y, size, align, rgb, a, d);
 }
 /* PAD-2078 round 14 (DoomWalrus666: "SPACEGODZILLA WINS ... sometimes it cannot be read against the background.
  * Please always apply a white outline"): words in a fighter's colour get a white rim, the words drawn round it */
@@ -985,18 +1062,33 @@ static void otext(const char *s, float x, float y, float size, int align, unsign
     static const float ox[8] = { 1, 0.7071f, 0, -0.7071f, -1, -0.7071f, 0, 0.7071f };
     static const float oy[8] = { 0, 0.7071f, 1, 0.7071f, 0, -0.7071f, -1, -0.7071f };
     float t = clampf(size / 18.0f, 1.5f, 4.0f);
-    int k;
+    int k, f = fnt(size);
     if (!font || !s || !*s) return;
     for (k = 0; k < 8; k++)
-        pm_gfx_text(font, s, x + ox[k] * t, y + oy[k] * t, size, align, PM_RGB(255, 255, 255), a, d - 0.01f);
-    pm_gfx_text(font, s, x, y, size, align, rgb, a, d);
+        pm_gfx_text(f, s, x + ox[k] * t, y + oy[k] * t, size, align, PM_RGB(255, 255, 255), a, d - 0.01f);
+    pm_gfx_text(f, s, x, y, size, align, rgb, a, d);
 }
 /* round 14: *size*, made smaller (to *least*) when *s* would be wider than *w* */
 static float fit(const char *s, float size, float w, float least)
 {
-    float tw = font && s && *s ? pm_gfx_text_width(font, s, size) : 0;
+    float tw = font && s && *s ? pm_gfx_text_width(fnt(size), s, size) : 0;
     if (tw > w) size = size * w / tw;
     return size < least ? least : size;
+}
+/* round 15: a fighter's name, in the names' font */
+static void ntext(const char *s, float x, float y, float size, int align, unsigned rgb, float a, float d)
+{
+    use_f = font_n; text(s, x, y, size, align, rgb, a, d); use_f = 0;
+}
+static void notext(const char *s, float x, float y, float size, int align, unsigned rgb, float a, float d)
+{
+    use_f = font_n; otext(s, x, y, size, align, rgb, a, d); use_f = 0;
+}
+static float nfit(const char *s, float size, float w, float least)
+{
+    float r;
+    use_f = font_n; r = fit(s, size, w, least); use_f = 0;
+    return r;
 }
 /* round 14 (DoomWalrus666: "Bio text ... doesn't fit properly under their portrait. Please wrap the text"): *s* cut
  * into lines no wider than *w* at *size*, at the spaces; the number of lines, max + 1 when they do not all fit */
@@ -1012,7 +1104,7 @@ static int wrap(const char *s, float size, float w, char out[WRAP_LINES][96], in
         for (k = 0; *s && *s != ' '; s++) if (k < 95) word_[k++] = *s;
         word_[k] = 0;
         pm_snprintf(t, sizeof t, cur[0] ? "%s %s" : "%s%s", cur, word_);
-        if (cur[0] && pm_gfx_text_width(font, t, size) > w) {
+        if (cur[0] && pm_gfx_text_width(fnt(size), t, size) > w) {
             if (n >= max) return max + 1;
             pm_snprintf(out[n++], 96, "%s", cur);
             pm_snprintf(cur, sizeof cur, "%s", word_);
@@ -1061,7 +1153,7 @@ static void portrait(int side, int i, float x, float y, float w, float h, float 
     int pic = i >= 0 && i < NF ? pic_f[side][i] : 0;
     if (!pic || !pm_gfx_picture_size(pic, &pw, &ph) || !pw || !ph) {
         box(x - w / 2, y - h / 2, w, h, cfg.f[side][i].rgb, a * 0.8f, d);
-        text(cfg.f[side][i].name, x, y - 14, 26, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), a, d + 0.1f);
+        ntext(cfg.f[side][i].name, x, y - 14, 26, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), a, d + 0.1f);
         return;
     }
     q.pic = pic;
@@ -1118,7 +1210,7 @@ static void draw_select(void)
             int on = i == b.cur[s];
             portrait(s, i, x + cw / 2, y + chh / 2, cw - 4, chh - 4, on ? 1.0f : 0.55f, 0, 1);
             frame(x, y, cw, chh, on ? 6 : 3, cfg.f[s][i].rgb, on && blink(250) ? 0.6f : 1.0f, 3);
-            text(cfg.f[s][i].name, x + cw / 2, y + chh + 4, fit(cfg.f[s][i].name, ts, cw + gx - 4, 12), PM_ALIGN_CENTER,
+            ntext(cfg.f[s][i].name, x + cw / 2, y + chh + 4, nfit(cfg.f[s][i].name, ts, cw + gx - 4, 12), PM_ALIGN_CENTER,
                  PM_RGB(255, 255, 255), on ? 1 : 0.7f, 2);
         }
     }
@@ -1126,7 +1218,7 @@ static void draw_select(void)
     box(860, 130, 460, 600, f->rgb, 0.18f, 1);
     frame(860, 130, 460, 600, 4, f->rgb, 1, 3);
     portrait(s, b.cur[s], 1090, 300, 260, 300, 1, 0, 2);
-    otext(f->name, 1090, 460, fit(f->name, 40, 430, 20), PM_ALIGN_CENTER, f->rgb, 1, 3);
+    notext(f->name, 1090, 460, nfit(f->name, 40, 430, 20), PM_ALIGN_CENTER, f->rgb, 1, 3);
     text(f->sub, 1090, 506, fit(f->sub, 22, 430, 14), PM_ALIGN_CENTER, PM_RGB(220, 220, 230), 1, 3);
     pm_snprintf(line, sizeof line, "%s", b.powers ? f->ability : "");   /* PAD-2169: no ability with it Off */
     text(line, 1090, 548, fit(line, 28, 430, 16), PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 3);
@@ -1181,8 +1273,8 @@ static void draw_intro(void)
     box(SW / 2, 0, SW / 2, SH, fig(1)->rgb, 0.25f, 0.6f);
     portrait(0, b.pick[0], -300 + k * 640, 380, 380, 460, 1, 0, 1);
     portrait(1, b.pick[1], SW + 300 - k * 640, 380, 380, 460, 1, 0, 1);
-    otext(fig(0)->name, 340, 630, 44, PM_ALIGN_CENTER, fig(0)->rgb, k, 2);
-    otext(fig(1)->name, SW - 340, 630, 44, PM_ALIGN_CENTER, fig(1)->rgb, k, 2);
+    notext(fig(0)->name, 340, 630, 44, PM_ALIGN_CENTER, fig(0)->rgb, k, 2);
+    notext(fig(1)->name, SW - 340, 630, 44, PM_ALIGN_CENTER, fig(1)->rgb, k, 2);
     text(fig(0)->sub, 340, 682, 22, PM_ALIGN_CENTER, PM_RGB(230, 230, 230), k, 2);
     text(fig(1)->sub, SW - 340, 682, 22, PM_ALIGN_CENTER, PM_RGB(230, 230, 230), k, 2);
     if (t > 1.2f) {
@@ -1377,7 +1469,7 @@ static void draw_hud(void)
         box(x, 6, 460, 118, PM_RGB(0, 0, 0), 0.55f, 5);
         frame(x, 6, 460, 118, 3, f->rgb, 1, 5.1f);
         portrait(s, b.pick[s], ix + 35, 52, 64, 80, 1, 0, 5.2f);
-        otext(f->name, nx, 12, 30, s ? PM_ALIGN_RIGHT : PM_ALIGN_LEFT, f->rgb, 1, 5.3f);
+        notext(f->name, nx, 12, 30, s ? PM_ALIGN_RIGHT : PM_ALIGN_LEFT, f->rgb, 1, 5.3f);
         bar(s ? SW - 460 : 90, 50, 370, 24, (float)b.health[s] / (float)(cfg.health ? cfg.health : 100),
             fl ? PM_RGB(255, 255, 255) : PM_RGB(60, 220, 90), s, 5.3f);
         if (!b.powers) continue;                   /* PAD-2169: BATTLE ABILITIES Off - no power bar */
@@ -1435,7 +1527,7 @@ static void draw_ready(void)
         for (g = NBG - 1; g >= 0; g--) {
             if (!r->g[g].n) continue;
             pm_snprintf(line, sizeof line, "%u %uX BONUS SHOT%s EACH (%s)", r->g[g].n, 2u + (unsigned)g,
-                         r->g[g].n > 1 ? "S" : "", r->g[g].look ? "FADING" : "BLINKING");
+                         r->g[g].n > 1 ? "S" : "", look_shown[r->g[g].look % LK_N]);
             text(line, 680, (float)y, 30, PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 5.0f);
             y += 44;
         }
@@ -1482,7 +1574,7 @@ static void draw_combo(void)
             frame(680 - 156, 400 - 186, 312, 372, 6, f->rgb, k, 6.1f);
             pm_snprintf(line, sizeof line, "PLAYER %d - YOUR TURN", b.who + 1);
             otext(line, 680, 150, 64, PM_ALIGN_CENTER, f->rgb, 1, 6.2f);
-            text(fig(b.who)->name, 680, 600, 40, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 6.2f);
+            ntext(fig(b.who)->name, 680, 600, 40, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 6.2f);
         }
         pm_snprintf(line, sizeof line, "%lu", ((unsigned long)lim_s * 1000u > used
                                                ? (unsigned long)lim_s * 1000u - used + 999u : 0u) / 1000u);
@@ -1535,7 +1627,7 @@ static void draw_count(void)
 {
     char line[80];
     unsigned long el = in_phase();
-    unsigned left = el >= END_SECS * 1000u ? 0u : (unsigned)((END_SECS * 1000u - el + 999u) / 1000u);
+    unsigned left = el >= END_MS ? 0u : (unsigned)((END_MS - el + 999u) / 1000u);
     box(0, SH - 70, SW, 70, PM_RGB(0, 0, 0), 0.55f, 4);
     if (b.ended) {
         text("GAME OVER - BACK TO THE START MENU", 680, SH - 56, 34, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, 5);
@@ -1632,6 +1724,12 @@ static void begin_fight(void)
     hold(1);
     set_h = pm_gfx_load(cfg.gfx);
     font = set_h ? pm_gfx_font(set_h, "") : 0;
+    font_t = set_h ? pm_gfx_font(set_h, "title") : 0;      /* round 15: a set from before has one font: all use it */
+    font_n = set_h ? pm_gfx_font(set_h, "name") : 0;
+    font_x = set_h ? pm_gfx_font(set_h, "text") : 0;
+    if (!font_t) font_t = font;
+    if (!font_n) font_n = font;
+    if (!font_x) font_x = font;
     for (s = 0; s < 2; s++)
         for (i = 0; i < cfg.nf[s]; i++) pic_f[s][i] = set_h ? pm_gfx_picture(set_h, cfg.f[s][i].pic) : 0;
     for (i = 0; i < cfg.nplace; i++) pic_place[i] = set_h ? pm_gfx_picture(set_h, cfg.place_pic[i]) : 0;
@@ -1785,9 +1883,9 @@ static void quit_tick(const struct pm_input *in)
     int lane = pm_ball_in_shooter_lane(), held = pm_ball_held(), skip = in_phase() > 1500u && skip_pressed(in);
     if (b.ended) return;
     /* round 10 (DoomWalrus666: "BATTLE OVER stays up very long until pinballs missing"): the screen counts down
-     * END_SECS and the game ends at 0 or at Action / both flippers, wherever the ball is - with the flippers dead a
+     * END_MS and the game ends at 0 or at Action / both flippers, wherever the ball is - with the flippers dead a
      * ball out drains, one in the lane goes out to drain as the game's challenges end (PAD-1715) */
-    if (skip || in_phase() >= END_SECS * 1000u) {
+    if (skip || in_phase() >= END_MS) {
         pm_log("battle: auto quit - %s, the ball %s", skip ? "a player skips the wait" : "the count is over",
                lane == 1 || held == PM_HELD_LANE ? "in the shooter lane" : held == PM_HELD_SCOOP ? "in the scoop"
                : "out");
@@ -1986,8 +2084,8 @@ static void on_tick(void)
     case P_ENDING:
         if (b.winner >= 0 && b.cheer == 0 && in_phase() > 1000u) { b.cheer = 1; act(b.winner, A_HIT); }
         if (b.winner >= 0 && b.cheer == 1 && in_phase() > 2600u) { b.cheer = 2; act(b.winner, A_SPECIAL); }
-        if (!b.ended && (in_phase() >= END_SECS * 1000u || (in_phase() > 1500u && skip_pressed(in)))
-            && !end_game(in_phase() >= END_SECS * 1000u ? "the ending is over" : "a player skips the ending"))
+        if (!b.ended && (in_phase() >= END_MS || (in_phase() > 1500u && skip_pressed(in)))
+            && !end_game(in_phase() >= END_MS ? "the ending is over" : "a player skips the ending"))
             finish("the ending is over");
         if (b.ended) ended_tick(in);
         break;
@@ -1997,6 +2095,7 @@ static void on_tick(void)
         break;
     }
     drain_tick();
+    fx_tick();
     if (running) draw();
 }
 
@@ -2014,10 +2113,10 @@ static void on_ball_end(void)
         return;
     }
     if (b.phase != P_ENDING) {
-        pm_ball_end_hold(END_SECS * 1000u + 500u); /* the ending plays before the game's own end of ball */
+        pm_ball_end_hold(END_MS + 500u); /* the ending plays before the game's own end of ball */
         ending("the ball drained for good");
-    } else if (in_phase() < END_SECS * 1000u)
-        pm_ball_end_hold((unsigned)(END_SECS * 1000u + 500u - in_phase()));
+    } else if (in_phase() < END_MS)
+        pm_ball_end_hold((unsigned)(END_MS + 500u - in_phase()));
     end_game("the ball drained");                  /* round 6: from here, no bonus: the game is over */
     b.wait_ball = 0;                               /* round 14: this ball end is the game's end already */
 }

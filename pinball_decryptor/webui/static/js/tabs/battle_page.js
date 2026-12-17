@@ -15,7 +15,7 @@ function NumField({ value, path, width = 64, title, min, max }) {
 function FileBtn({ path, kind, file, label, tip }) {
   const name = file ? file.split("/").pop() : "";
   return html`<span class="row bt-file">
-    <${Button} size="xs" kind="ghost" icon=${kind === "music" ? "wave" : "image"}
+    <${Button} size="xs" kind="ghost" icon=${kind === "music" ? "wave" : kind === "font" ? "text" : "image"}
       title=${file ? "Choose another file." : tip || (kind === "picture" ? "Pick a picture of your own. With none, the card shows a plain panel in the fighter's color." : "Pick a WAV music file of your own. With none, the game's own music plays.")}
       onClick=${() => call("playopts.battle_file", path, kind)}>${name || label}<//>
     ${file ? html`<${Button} size="xs" kind="ghost" icon="x" title="Take this file off." onClick=${() => call("playopts.battle_file", path, kind, true)} />` : null}
@@ -53,7 +53,7 @@ function RoundsCard({ b }) {
         title=${`How many of each player's lit shots are ${x}x bonus shots. 0 gives this round none.`} /></td>
       ${r[g] ? html`
       <td><${Select} sm width=${100} value=${r[`${g}_look`]} options=${b.bonus_looks || []}
-        title="How the shot's insert shows. Blinking flashes it fast. Fading glows it up and down."
+        title="How the shot's insert shows. Blinking flashes it fast. Fading glows it up and down. Strobe gives three quick flashes, then a rest. Heartbeat beats twice, then rests. Color and white swaps between the player's color and white. Chasing lights the bonus shots one at a time in turn."
         onChange=${(v) => set(`rounds.${i}.${g}_look`, v)} /></td>
       <td><${Select} sm width=${130} value=${r[`${g}_move`]} options=${b.bonus_moves || []}
         title="Stay put: the shots stay where they are. Move when hit: a shot moves to another lit shot once it is hit. Move in time: they move every few seconds. Both: they do both."
@@ -108,6 +108,9 @@ function FightCard({ b }) {
       <span class="k">Round card</span><span><${NumField} value=${c.card} path="card" min=${b.card_min || 2} max=${b.card_max || 15}
         title="How long each round's objectives stay on screen before the round starts: its time, its bonus shots and its balls. 5 seconds by default." />
         <span class="small muted"> seconds</span></span>
+      <span class="k">Victory screen</span><span><${NumField} value=${c.victory} path="victory" min=${b.victory_min || 3} max=${b.victory_max || 30}
+        title="How long the victory screen stays up before the game ends and goes to the match. The players can still skip it with Action or both flippers. 8 seconds by default." />
+        <span class="small muted"> seconds</span></span>
     </div>
     <h4 class="bt-h">Combo phase, between rounds 2 and 3</h4>
     <${Check} checked=${k.on} wrap label="Play the combo phase" title="The players take turns to copy a button combination, like L R L A. It shows for a moment, then hides, and the player enters it from memory. Each player gets a different one."
@@ -122,6 +125,30 @@ function FightCard({ b }) {
       <span class="k">Pause between turns</span><span><${NumField} value=${k.pause} path="combo.pause" min=0 max=15 title="Seconds between turns to change places. The next player's portrait shows. 0 skips it." /></span>
       <span class="k">Health back</span><span><${NumField} value=${k.heal} path="combo.heal" min=0 max=100 title="The player who makes more combinations gets back this much health, in percent of full health. A tie gives none." /></span>
     </div>` : null}
+  <//>`;
+}
+
+// PAD-2078 round 15 (DoomWalrus666: "different font options for the authors for different parts of the mode")
+function FontsCard({ b }) {
+  const fonts = b.cfg.fonts || {};
+  const tips = {
+    title: "The font of the big words: VS, the round titles, COMBO BATTLE and the winner's name.",
+    name: "The font of the fighters' names on every screen.",
+    text: "The font of everything else: bios, abilities, the round's objectives and the hints.",
+  };
+  return html`<${Card} cls="po-opt" title="Fonts">
+    <div class="po-kvs bt-kvs">${(b.font_parts || []).map((part) => {
+      const v = fonts[part.key] || "";
+      const own = v.startsWith("battle/");
+      const opts = own ? [{ value: v, label: "Your file: " + v.split("/").pop() }, ...(b.font_faces || [])] : (b.font_faces || []);
+      return html`<span class="k" key=${part.key + "k"}>${part.label}</span><span class="row bt-file" key=${part.key}>
+        <${Select} sm width=${220} value=${v} options=${opts} title=${tips[part.key] || ""}
+          onChange=${(x) => set(`fonts.${part.key}`, x)} />
+        <${FileBtn} path=${`fonts.${part.key}`} kind="font" file=${own ? v : ""} label="Font file…"
+          tip="Pick a font file of your own (TTF or OTF) for this part. It is kept in the project." />
+      </span>`;
+    })}</div>
+    <p class="hint">Fonts listed are the ones on this computer. Impact is the default for titles and names.</p>
   <//>`;
 }
 
@@ -271,6 +298,13 @@ export function FightersDialog({ b, onClose }) {
             onClick=${() => open(i, "fight")}>Preview<//>
           ${list.length > 1 ? html`<${Button} size="xs" kind="ghost" icon="x" title="Remove this fighter." onClick=${() => set(`fighters.${side}.${i}`, null)} />` : null}
         </div>
+        <div class="row bt-swatches">
+          <span class="small muted">Quick colors</span>
+          ${(b.colour_presets || []).map((c) => html`<button type="button" key=${c.value}
+            class=${cx("bt-swatch", (f.color || "").toLowerCase() === c.value && "on")} style=${`background:${c.value}`}
+            title=${`${c.label}. These 12 colors stay easy to tell apart on the playfield inserts, even side by side.`}
+            onClick=${() => set(at(i, "color"), c.value)}></button>`)}
+        </div>
         <div class="row" style="gap:6px;margin-top:4px">
           <${Field} sm width=${150} value=${f.ability.name} maxLength=${16} title="The ability's name, as the screen shows it."
             onCommit=${(v) => { if (v !== f.ability.name) set(at(i, "ability.name"), v); }} />
@@ -367,6 +401,7 @@ export function BattlePage({ p }) {
       <//>
       <${RoundsCard} b=${b} />
       <${FightCard} b=${b} />
+      <${FontsCard} b=${b} />
     </div>
     <div class="po-col">
       <${ShotsCard} b=${b} />

@@ -1253,6 +1253,7 @@ class VideoModesTab(VmMachineMixin, TabService):
     def _write_note(self):
         mfr = getattr(self.window, "current_mfr", None)
         key = getattr(mfr, "key", "") or ""
+        # parity: dispatch, only Spike 1 and Chicago Gaming need this write note
         if key == "cgc" or (key == "stern" and (getattr(mfr, "current_era", "") or "") == "spike1"):
             return self.WRITE_NOTE
         return ""
@@ -1261,6 +1262,7 @@ class VideoModesTab(VmMachineMixin, TabService):
         _, B, _, _ = _mods()
         note = "" if self._place is not None else self._write_note()
         # PAD-2119: recorded games come from a Stern Spike 2 / Spike 3 card's flight recorder; other machines keep none
+        # parity: recorded games come from the Stern flight recorder
         self.set(recorded=self._home_machine() in ("", "spike2", "spike3"))
         self.set(machines=[{"key": k, "label": B.MACHINES[k]["label"], "files": k in _deliver().SOURCES,
                             "note": note if k == "dots" else ""}

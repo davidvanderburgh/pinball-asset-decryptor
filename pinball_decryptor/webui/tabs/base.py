@@ -152,6 +152,7 @@ class TabService:
     def _spike3_era(self):
         """True on a Stern Spike 3 card, where everything needs the user's
         own OTP key (PAD-1090: rail_needs "spike3key")."""
+        # parity: Spike 3 cards need the user's own OTP key; only Stern has Spike 3
         return getattr(self.mfr, "_era", None) == "spike3"
 
     def on_field(self, key, value):

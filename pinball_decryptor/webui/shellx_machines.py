@@ -598,9 +598,11 @@ class MachinesMixin:
                # PAD-1585: the game it runs (to find it on the network) and the address remote access reaches it at
                "game": (info or {}).get("key") or "", "address": m.get("address") or "",
                # PAD-1585: Update on a multi-boot card updates every image of the game on it
+               # parity: gap, not ported yet: multi-boot Update for other makers' cards
                "multi": mfr == "stern" and os.path.isfile(card) and _multi(card)}
         # PAD-1632 (David: "I want this icon to be more informative ... if it's a multi-boot show it as such, or
         # if it's a single game, show its splash screen"): the games on the card, and a small picture of each
+        # parity: gap, not ported yet: game list and pictures on other makers' machine cards
         row["games"] = _games(card) if mfr == "stern" and not row["card_missing"] else []
         row["art"] = _art(card) if row["games"] else []
         row.update(self._backup_fields(m))
@@ -612,6 +614,7 @@ class MachinesMixin:
                 row["newer_url"] = code_watch.page_url(mfr, info["key"])
         # PAD-2122: a Spike 3 multi-boot card offers Update too, which says it can't update one in place yet
         # (looked at only when there is newer code: it opens the card's encrypted games partition)
+        # parity: Spike 3 multi-boot games sit on an encrypted partition only Stern uses
         row["multi_s3"] = bool(row["newer"] and mfr == "stern" and not row["multi"]
                                and not row["card_missing"] and _multi_s3(card))
         if row["multi_s3"]:
@@ -1129,6 +1132,7 @@ class MachinesMixin:
             self.window.show_mfr_view()
         # PAD-2122: a Spike 3 machine's Update, Write, Extract and Transfer ran the Spike 2 pipelines (its card
         # "not a recognized Stern Spike card image"): the era is the card's own
+        # parity: dispatch, only Stern cards have eras, each with its own pipeline
         era = "spike3" if mfr_key == "stern" and _is_spike3(card) else "spike2"
         if mfr_key == "stern" and getattr(mfr, "current_era", "spike2") != era:
             self.window.set_era(era)
@@ -1437,7 +1441,7 @@ def _is_spike3(card):
         return False
     try:
         from ..plugins.stern import spike3
-        return bool(spike3.is_spike3_card(card))
+        return bool(spike3.is_spike3_card(card))  # parity: dispatch, each era has its own card detection
     except Exception:                                   # noqa: BLE001 - no card, no plugin: Spike 2 as before
         return False
 

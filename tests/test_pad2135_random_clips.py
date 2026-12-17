@@ -121,6 +121,12 @@ def test_jjp_folder_files_carry_clips(tmp_path):
     _clips_folder(str(tmp_path))
     names = [n if isinstance(n, str) else n[0] for n in mk.folder_files(str(tmp_path))]
     assert "clips.cfg" in names and "clips/clip001_01.webm" in names
+    open(os.path.join(str(tmp_path), mk.SEED_FILE), "w").write("x\n")      # PAD-2140's default settings beside them
+    names = [n if isinstance(n, str) else n[0] for n in mk.folder_files(str(tmp_path))]
+    assert mk.SEED_FILE in names and "clips.cfg" in names and "clips/clip001_01.webm" in names
+    src = open(os.path.join(ROOT, "tools", "jjp_emu", "mkjjpmodes.py"), encoding="utf-8").read()
+    gate = src[src.index("if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG))"):src.index('raise Refused("no .mode files')]
+    assert "CLIPS_CFG" in gate and "SEED_FILE" in gate                    # either alone builds
 
 
 def test_spooky_clip_files_and_pinheck_left_out(tmp_path):

@@ -6,14 +6,15 @@ What the app can do for each manufacturer's machines, and the files it
 reads. The README has the short table; this page has the detail. How
 each tab works is in [Using the app](using-the-app.md), [Emulate](emulate.md)
 and [Multi-boot cards](multi-boot.md).
+[Parity](parity.md) has every feature against every platform in one table.
 
 ## American Pinball
 
 - **Games:** 6 (Houdini, Oktoberfest, Hot Wheels, Legends of Valhalla, Galactic Tank Force, Barry-O's BBQ)
 - **Reads:** `.pkg` (AES-256-CBC encrypted ZIP)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
-  Profile, Write, Mod Pack, Compare, Emulate, Modes, Video Modes, Network,
-  Visual Pinball
+  Profile, Write, Mod Pack, Default Settings, Compare, Emulate, Modes, Video
+  Modes, Network, Visual Pinball
 
 - **One key opens every title.** The game tree is an encrypted ZIP behind
   a small header, and a single static key decrypts every title from 2020
@@ -181,8 +182,8 @@ per scene.
 - **Games:** 2 (The Big Lebowski, Alice's Adventures in Wonderland)
 - **Reads:** The Big Lebowski: `.zip` (full + delta updates); Alice: `.img` (Clonezilla auto-installer)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
-  Profile, Write, Mod Pack, Compare, Emulate, Multi-boot, Modes, Video
-  Modes, Network, Visual Pinball
+  Profile, Write, Mod Pack, Default Settings, Compare, Emulate, Multi-boot,
+  Modes, Video Modes, Network, Visual Pinball
 - **Inside the tabs:** Apply Delta, Direct SSD
 
 - **Unencrypted.** Both games ship plain files.
@@ -201,8 +202,8 @@ per scene.
 - **Games:** 12 (Wonka, GnR, Hobbit, Wizard of Oz, Avatar, Sonic the Hedgehog, etc.)
 - **Reads:** `.iso` Clonezilla image, or **directly from the game SSD**
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
-  Profile, Write, Mod Pack, Compare, Emulate, Key Server, Multi-boot, Modes,
-  Video Modes, Network, Service Menu, Visual Pinball
+  Profile, Write, Mod Pack, Default Settings, Compare, Emulate, Key Server,
+  Multi-boot, Modes, Video Modes, Network, Service Menu, Visual Pinball
 - **Inside the tabs:** Direct SSD, Flash
 
 - **No dongle needed** to extract or write, on every title including the
@@ -302,8 +303,8 @@ DRIVE in the machine's menu.
 - **Games:** 4 (ABBA, Alien, Queen, Predator)
 - **Reads:** `.upd`, `.iso` (Clonezilla)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Color Profile, Write, Mod Pack, Compare, Emulate, Modes, Video
-  Modes, Network, Visual Pinball
+  Text, Color Profile, Write, Mod Pack, Default Settings, Compare, Emulate,
+  Modes, Video Modes, Network, Visual Pinball
 - **Inside the tabs:** Apply Delta
 
 **Emulate PB** plays Predator, Alien, ABBA and Queen from their update
@@ -326,8 +327,8 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
 - **Games:** 14 (Beetlejuice, Evil Dead, R&M, Halloween, Looney Tunes, etc.)
 - **Reads:** `.pkg`, `.ed`, `.scooby`, `.beetlejuice`, `.looney`, `.iso`, `.zip`
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
-  Profile, Write, Mod Pack, Compare, Emulate, Multi-boot, Modes, Video
-  Modes, Network, Visual Pinball
+  Profile, Write, Mod Pack, Default Settings, Compare, Emulate, Multi-boot,
+  Modes, Video Modes, Network, Visual Pinball
 - **Inside the tabs:** Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in

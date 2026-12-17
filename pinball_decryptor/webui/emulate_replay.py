@@ -79,6 +79,7 @@ def modes_stage(game, dest, tryit_stage=None):
     can be compared); else PAD's mode runtime and the game's port alone, which still record the replay's switches
     and scores. ``(None, why)`` when there is no port for the build (no mode can run on it)."""
     from ..plugins.stern.mode_project import version_key
+    # parity: dispatch, a Spike 3 game runs 64-bit modes, Spike 2 runs 32-bit ones
     arch = "a64" if MRP.platform_of(game) == "spike3" else "arm"     # PAD-1804: a Spike 3 game, 64-bit modes
     tryit_stage = tryit_stage or MT.stage_dir()
     port = os.path.join(tryit_stage, MT.PORT_NAME)
@@ -364,6 +365,7 @@ class MachineReplayMixin:
         return modes_stage(g, dest)
 
     def _mr_command(self, rec, out, ctl, state, g):
+        # parity: dispatch, Spike 3 and Spike 2 rigs each have their own replay runner
         script = S3_REPLAY if MRP.platform_of(g) == "spike3" else "replayrun.sh"
         return self._cmd_root(script, _wsl(rec), "--show", "--after", "8", "--out", _wsl(out),
                               "--who", "PAD-replay", "--", "--ctl", _wsl(ctl), "--state", _wsl(state))

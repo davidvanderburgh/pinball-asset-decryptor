@@ -299,7 +299,7 @@ def is_spike1_card_parts(parts):
 
 
 def _is_spike1_card(path):
-    return is_spike1_card_parts(parse_mbr_partitions(path))
+    return is_spike1_card_parts(parse_mbr_partitions(path))  # parity: dispatch, each era has its own card detection
 
 
 def spike1_linux_partitions(path, sector_size=512):
@@ -329,7 +329,7 @@ def detect_spike1_game(path):
     if not (is_device_path(path) or low.endswith((".iso", ".img", ".bin",
                                                   ".raw"))):
         return None
-    if not _is_spike1_card(path):
+    if not _is_spike1_card(path):  # parity: dispatch, each era has its own card detection
         return None
     for key in SPIKE1_GAME_DB:
         if _filename_hint(path, key, SPIKE1_GAME_DB):

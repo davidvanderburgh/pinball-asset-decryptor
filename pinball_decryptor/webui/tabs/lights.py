@@ -738,6 +738,7 @@ def project_stock(project):
         return "", None
     # PAD-2150: a Spike 3 program's are read too (cab_stock.read_a64: AC/DC Remastered keeps them), its songs placed
     # off the Spike 3 sound tables
+    # parity: dispatch, a Spike 3 program has its own 64-bit reader
     a64 = MP.card_arch(card) == "a64"
     key = _card_key(card)
     base = os.path.join(TR.cache_dir("cab_stock"), hashlib.sha1(key.encode("utf-8")).hexdigest())
@@ -756,6 +757,7 @@ def project_stock(project):
     stock = None
     if found:
         songs = ST.songs(found)
+        # parity: dispatch, each era has its own song-slot reader (64-bit vs 32-bit program)
         slots = (ST.request_slots_a64 if a64 else ST.request_slots)(card, [x["req"] for x in songs])
         row_of = {r["request"]: r["row"] for r in found["rows"]}
         for x in songs:
@@ -781,6 +783,7 @@ def project_is_spike3(project):
     try:
         got = MP.project_card(project) if project else None
         card = getattr(got, "image", "") if got is not None else ""
+        # parity: dispatch, a Spike 3 program has its own 64-bit reader
         return bool(card) and os.path.isfile(card) and MP.card_arch(card) == "a64"
     except Exception:                                   # noqa: BLE001 - unknown: Spike 2's songs
         return False
@@ -840,6 +843,7 @@ def _card_layout(project):
     if not card or not os.path.isfile(card):
         return ("The card this project was extracted from is not on this PC, so the app cannot read its cabinet's "
                 "lights. Point the project at its card on the Extract tab."), []
+    # parity: dispatch, a Spike 3 program has its own 64-bit reader
     if MP.card_arch(card) == "a64":
         # PAD-1328: a Spike 3 program is not read by the Spike 2 tables' reader (it failed with "list index out of
         # range"). PAD-1379: its cabinet is its port's `cablamp` lines (drafted off the 64-bit tables), the lights

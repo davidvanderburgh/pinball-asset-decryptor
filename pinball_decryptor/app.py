@@ -2348,6 +2348,7 @@ class App:
             if os.path.exists(out):
                 out = os.path.join(os.path.dirname(in_path), "%s (original)%s" % (stem, ext or ".raw"))
             return {"original_out": out}
+        # parity: a Spike 3 card is encrypted and keeps no undo data
         why = ("a Spike 3 card never keeps them" if POC.is_spike3(in_path)      # PAD-2146
                else "the card had no room for them")
         messagebox.showinfo(
@@ -3119,6 +3120,8 @@ class App:
             log_cb, phase_cb, progress_cb, done_cb,
             **write_kwargs,
         )
+        # PAD-2140: another maker's default settings ride inside its build
+        self._hand_default_settings(self.pipeline, assets_dir)
         # DragonRR (2026-12-07, PLAN-progress-bar.md): the line under the bar
         self._wire_pipeline(self.pipeline)
         threading.Thread(
@@ -4147,6 +4150,7 @@ class App:
             except Exception:                                    # noqa: BLE001
                 return True
         files = ticked("pack_files_var")
+        # parity: gap, not ported yet: packing mode projects on other makers
         modes = ticked("pack_modes_var") and self._current_mfr.key == "stern"
         if modes:
             try:
@@ -5484,9 +5488,11 @@ class App:
         builds of one generation, so another generation's card is refused
         here in words instead of failing half way through the chain."""
         era = getattr(self._current_mfr, "_era", None)
+        # parity: mods only exist on Stern Spike 2 and Spike 3 cards
         if era not in ("spike2", "spike3"):
             return ""
         from .plugins.stern.mode_project import card_arch
+        # parity: dispatch, each era has its own card architecture
         want = "a64" if era == "spike3" else "arm"
         try:
             odd = [r for r in raws if card_arch(r) != want]
@@ -5494,6 +5500,7 @@ class App:
             return ""
         if not odd:
             return ""
+        # parity: dispatch, each era names the other generation
         this, that = (("Spike 3", "Spike 2") if era == "spike3"
                       else ("Spike 2", "Spike 3"))
         return ("This project is a Stern %s card's, and %s %s card "
@@ -7118,7 +7125,11 @@ class App:
                         f"{h:02d}:{m:02d}:{s:02d}.", "success")
                 # Bake in the auto-apply Default Settings preset, if any, so a
                 # user who set it up never has to revisit the Defaults tab.
-                self._defaults_baked = False
+                # (PAD-2140: a non-Stern Write set it when it took the values)
+                # parity: dispatch, Stern bakes defaults after the build, other makers inside it
+                self._defaults_baked = bool(
+                    getattr(self, "_defaults_baked", False)
+                    and getattr(self._current_mfr, "key", "") != "stern")
                 if not flash_run:
                     self._apply_active_preset_to_build()
                     # Then the folder's staged settings (Defaults tab "Apply
@@ -9323,6 +9334,7 @@ class App:
         its encrypted games volume.  Returns True when *out* is a Spike 3 card
         (handled here), False to fall through to the Spike 2 path."""
         from .plugins.stern import spike3
+        # parity: dispatch, each era has its own card writer
         if not spike3.is_spike3_card(out):
             return False
         if not vals and not ranges and not names and not expose:
@@ -9344,6 +9356,41 @@ class App:
                 "warning")
         return True
 
+    def _defaults_for_run(self, assets_dir):
+        """PAD-2140: what a non-Stern Write bakes into its build - the
+        active Default Settings preset, then the project's staged settings
+        and high-score names over it (``core.default_settings.for_run``).
+        None for Stern (baked after the build, below) and for a maker the
+        tab doesn't cover."""
+        # parity: dispatch, Stern bakes defaults after the build, other makers inside it
+        mfr = self._current_mfr
+        if (mfr is None or getattr(mfr, "key", "") == "stern"
+                or not getattr(mfr.capabilities, "settings_editor", False)):
+            return None
+        from .core import default_settings
+        from .plugins.stern.adjustments import PRESET_RANGES_KEY
+        blob = self._settings.get("default_settings_presets") or {}
+        active = blob.get("active")
+        preset = dict((blob.get("presets") or {}).get(active) or {})
+        preset.pop(PRESET_RANGES_KEY, None)
+        staged, names = {}, {}
+        if assets_dir and os.path.isdir(assets_dir):
+            try:
+                staged = self.window.staged_default_settings(assets_dir)
+                names = self.window.staged_high_scores(assets_dir)
+            except AttributeError:
+                pass
+        want = default_settings.for_run(preset, staged, names)
+        return None if default_settings.is_empty(want) else want
+
+    def _hand_default_settings(self, pipeline, assets_dir):
+        self._defaults_baked = False
+        want = self._defaults_for_run(assets_dir)
+        if want is None or not hasattr(pipeline, "default_settings"):
+            return
+        pipeline.default_settings = want
+        self._defaults_baked = True
+
     def _apply_active_preset_to_build(self):
         """After a successful Stern build, bake the active Default Settings
         preset into the output card image (only the adjustments that title
@@ -9353,6 +9400,9 @@ class App:
         if mfr is None or not getattr(mfr.capabilities, "settings_editor",
                                       False):
             return
+        # parity: dispatch, Stern bakes defaults after the build, other makers inside it
+        if getattr(mfr, "key", "stern") != "stern":
+            return          # PAD-2140: baked inside the build itself
         from .plugins.stern.adjustments import PRESET_RANGES_KEY
         blob = self._settings.get("default_settings_presets") or {}
         active = blob.get("active")
@@ -9404,6 +9454,13 @@ class App:
         default only for a setting it still has at the old one, and keeps any
         changed on it (emulator-proven, plugins/stern/machine_settings.py).
         A reporter read the build's "Applied" as the machine's settings."""
+        # parity: dispatch, Stern bakes defaults after the build, other makers inside it
+        if getattr(self._current_mfr, "key", "stern") != "stern":
+            self.window.append_log(
+                "The build carries your default settings. A fresh machine, "
+                "or one after a factory reset, starts with them. A machine "
+                "that already has settings of its own keeps those.", "info")
+            return
         from .plugins.stern.machine_settings import RESET_PATH
         self.window.append_log(
             "These are the card's default settings. A fresh card starts with "
@@ -9424,6 +9481,9 @@ class App:
         if mfr is None or not getattr(mfr.capabilities, "settings_editor",
                                       False):
             return
+        # parity: dispatch, Stern bakes defaults after the build, other makers inside it
+        if getattr(mfr, "key", "stern") != "stern":
+            return          # PAD-2140: baked inside the build itself
         assets_dir = self.window.write_assets_var.get().strip()
         if not assets_dir or not os.path.isdir(assets_dir):
             return
@@ -9770,6 +9830,7 @@ class App:
         encoder drops idxNNNN_machine_render.wav files there; cleared
         otherwise so a stale dir never collects files from a later build."""
         cfg = self._settings.get("audio_advanced") or {}
+        # parity: the audio preview renders come from Stern's sound encoder only
         on = (bool(cfg.get("previews"))
               and self._current_mfr is not None
               and self._current_mfr.key == "stern"

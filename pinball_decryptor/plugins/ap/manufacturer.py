@@ -41,6 +41,9 @@ class AmericanPinballManufacturer(Manufacturer):
         # Emulate tab: any title from its .pkg on the game's own
         # FakePinPROC (tools/ap_emu).
         emulate_ap=True,
+        # PAD-2140: the Default Settings tab edits the package's
+        # game_default_settings / game_default_data templates
+        settings_editor=True,
         # PAD-2155: custom modes inside the game's procgame (tools/proc_modes)
         ap_modes=True,
     )

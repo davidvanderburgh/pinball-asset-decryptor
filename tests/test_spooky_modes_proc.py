@@ -199,7 +199,7 @@ def test_write_zip_carries_the_modes(sm, tmp_path):
 
 def test_pipeline_packs_modes_for_rm_pkg():
     src = open(os.path.join(ROOT, "pinball_decryptor", "plugins", "spooky", "pipeline.py"), encoding="utf-8").read()
-    assert '"rm_pkg", "ac_pkg"' in src and "pad_modes=self.pad_modes)" in src.split("def _build_aes_pkg")[1][:900]
+    assert '"rm_pkg", "ac_pkg"' in src and "pad_modes=self.pad_modes" in src.split("def _build_aes_pkg")[1][:900]
 
 
 # ============================================================================ the runtime (stand-in game)

@@ -217,6 +217,7 @@ def _spike3_card(project):
         card = MP.project_card(project)
     except (OSError, ValueError):
         return None
+    # parity: dispatch, this path serves Spike 3 cards, other eras have their own
     if card is None or not card.image or MP.card_arch(card.image) != "a64":
         return None
     return card

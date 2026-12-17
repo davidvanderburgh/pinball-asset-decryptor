@@ -17,9 +17,15 @@ addresses from literal pools, so lines never grow.
 Left out on purpose: a string another pointer lands inside (the linker folded
 a shorter line into its tail, and an edit would change both), lines with
 lowercase letters or identifier marks (``_``, file names, debug ``printf``),
-and strings reached only as base + offset (no pointer to find).  Pulp
-Fiction's ``pin`` is a different program that this scanner has not been
-checked against, so it is not offered.
+and strings reached only as base + offset (no pointer to find).
+
+Pulp Fiction's ``pin`` (1.02) is built the same way, and gives 128 rows: its
+service, test and audit screens.  Its in-play words (JACKPOT, GAME OVER) are
+not strings at all but pictures packed inside the program, so they are not
+on this tab.  The program checks only its audits, adjustments and SPI
+packets, never itself, and an edit changes the bytes of the line alone.
+There is no Pulp Fiction rig, so that was checked on the card's own program
+rather than run.
 """
 from __future__ import absolute_import
 

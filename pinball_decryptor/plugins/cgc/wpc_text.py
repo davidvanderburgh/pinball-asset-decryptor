@@ -25,8 +25,8 @@ balance word alone can't take it up: the low byte is the game's version).
 
 Cactus Canyon's text is not in its ROM: the remake's own ``pin`` program
 draws it and never opens the ROM, so its rows come from that program
-(pin_text.py), through the same extract and Write below.  Pulp Fiction runs
-a different ``pin`` that has not been checked, and gets no rows.
+(pin_text.py), through the same extract and Write below.  So does Pulp
+Fiction's: its rows are the service and test screens (see pin_text.py).
 """
 
 import os

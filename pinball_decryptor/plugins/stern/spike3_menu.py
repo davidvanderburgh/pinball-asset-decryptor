@@ -167,12 +167,75 @@ def comp_rows(project):
     return [(PCo.ROW_KEY, 2, (), {"default": 2, "help_text": PCo.ROW_HELP, "onoff": True})]
 
 
-def more_rows(project):
+def practice_refusal(project, raw):
+    """PAD-2141: why PRACTICE MODE cannot go on the Spike 3 game program *raw* (bytes), or "". It starts the game's own
+    modes through the card's port, so the port must list them (only the Pokemon ports do so far)."""
+    from . import game_mode_start as GMS
+    from . import mode_write as MW
+    from .clip_variants import project_title
+    prof = project_title(project, probe=True)
+    if prof is None:
+        return "the app cannot tell which game this project is for"
+    try:
+        port = MW.find_port(prof, raw)
+        with open(port, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except (MW.ModeWriteError, OSError) as e:
+        return str(e)
+    if not GMS.modes(text):
+        return "PAD cannot start this game's modes on Spike 3 yet"
+    return ""
+
+
+def practice_rows(project, raw=None):
+    """PAD-2141: PRACTICE MODE, with PRACTICE BALL SAVE and PRACTICE AUTO QUIT beside it, as the Service menu tab ticks
+    them (the engine's _ModeSelectMenu, _PracticeSaveMenu and _PracticeIdleMenu rows). With the game program *raw*,
+    none when :func:`practice_refusal` says the card cannot run it."""
+    from . import mode_select as MSel
+    from . import service_menu as SvM
+    on = SvM.on_keys(project)
+    if SvM.MSEL_KEY not in on or (raw is not None and practice_refusal(project, raw)):
+        return []
+    rows = [(MSel.KEY, 2, (), {"default": MSel.MENU_DEFAULT, "help_text": MSel.MENU_HELP, "onoff": True})]
+    if SvM.PSAVE_KEY in on:
+        names = MSel.save_names(SvM.most_of(project, SvM.PSAVE_KEY))
+        rows.append((MSel.SAVE_KEY, len(names), names, {"default": MSel.SAVE_DEFAULT, "help_text": MSel.SAVE_HELP,
+                                                         "from_zero": True}))
+    if SvM.PIDLE_KEY in on:
+        n = MSel.idle_values(SvM.most_of(project, SvM.PIDLE_KEY))
+        rows.append((MSel.IDLE_KEY, n, (), {"default": min(MSel.IDLE_DEFAULT, n), "help_text": MSel.IDLE_HELP,
+                                            "from_zero": True}))
+    return rows
+
+
+def more_rows(project, raw=None):
     """PAD-2141: the Spike-2 rows a Spike 3 card now carries too, in the engine's order."""
     return (coop_more_rows(project) + comp_rows(project)
             + ([_video_row()] if video_row_asked(project) else [])
             + ([_history_row()] if history_row_asked(project) else [])
+            + practice_rows(project, raw)
             + boot_rows(project))
+
+
+def owner_defaults(project, rows):
+    """PAD-2141: *rows* with the values the owner picked on the Service menu tab as their defaults, as a Spike 2 card
+    has them (service_menu.arrange): a value the row no longer offers is left out, a lowered top caps it."""
+    from . import service_menu as SvM
+    try:
+        values = SvM.load(project).get("values") or {}
+    except Exception:                                   # noqa: BLE001 - no tab file: the rows' own defaults
+        values = {}
+    out = []
+    for row in rows:
+        if row[0] in values:
+            try:
+                d = min(int(values[row[0]]), int(row[1]))
+            except (TypeError, ValueError):
+                d = 0
+            if d >= 1:
+                row = tuple(row[:3]) + (dict(row[3] if len(row) > 3 else {}, default=d),)
+        out.append(row)
+    return out
 
 
 def boot_rows(project):
@@ -201,7 +264,7 @@ def boot_cfg_text(settings):
                          (timer.live, timer.key, timer.default) if timer is not None and timer.live else None)
 
 
-def rows_wanted(project):
+def rows_wanted(project, raw=None):
     """The project's rows this module puts on a Spike 3 card (``[(key, values, names)]``, for
     :func:`grow`), quietly: :func:`plan` says why one is left out. PAD-1324's music modes grow their
     own copy of the program (``game.pad``, which the modes' hook runs in the card's program's place)
@@ -220,8 +283,8 @@ def rows_wanted(project):
     if saved_row_asked(project):                        # PAD-1402
         rows.append(_saved_row())
     rows += access_rows(project)                        # PAD-1607
-    rows += more_rows(project)                          # PAD-2141
-    return rows
+    rows += more_rows(project, raw)                     # PAD-2141 (*raw*: the game program, for PRACTICE MODE)
+    return owner_defaults(project, rows)
 
 
 def grow(raw, wanted):
@@ -285,6 +348,12 @@ _LEFT = {
                      "always play as made (Normal)."),
     MS.GAME_HISTORY: ("Game history: GAME HISTORY could not be added to the operator menu (%s). The machine records "
                       "its games; Machine care turns that off."),
+    MS.MODE_SELECT: ("Practice mode: PRACTICE MODE could not be added to the operator menu (%s), so the card has no "
+                     "practice mode."),
+    MS.PRACTICE_SAVE: ("Practice mode: PRACTICE BALL SAVE could not be added to the operator menu (%s), so practice "
+                       "balls get the game's own ball save only."),
+    MS.PRACTICE_IDLE: ("Practice mode: PRACTICE AUTO QUIT could not be added to the operator menu (%s), so a practice "
+                       "game never quits on its own."),
     MS.BOOT_SHOW: ("Boot menu: BOOT MENU could not be added to the operator menu (%s), so this game cannot change the "
                    "boot menu. The Multi-boot tab's choice, or another game's row, decides."),
     MS.BOOT_TIMER: ("Boot menu timer: BOOT MENU TIMER could not be added to the operator menu (%s), so this game "
@@ -305,6 +374,11 @@ _DOES = {
     MS.VIDEO_MODES: "Normal by default. 0 turns the video modes off.",
     MS.GAME_HISTORY: "On by default. Off: the machine records no more games. Clear: it deletes the games it holds and "
                      "stops recording.",
+    MS.MODE_SELECT: "On by default. On: the start menu can begin any of the game's modes, and a practice game sends "
+                    "nothing to Insider Connected. Off: the start menu has no Practice entry.",
+    MS.PRACTICE_SAVE: "Off by default. It adds seconds to the ball save of each practice ball.",
+    MS.PRACTICE_IDLE: "when nobody presses a flipper for that many seconds, a practice game goes back to the start "
+                      "menu. 0 turns it off.",
     MS.BOOT_SHOW: "on a multi-boot card, On shows the boot menu at power-up. Off starts the last game played. One "
                   "setting for the whole card.",
     MS.BOOT_TIMER: "the seconds the boot menu counts down before it starts the highlighted game. 0: it waits for "
@@ -372,6 +446,15 @@ def plan(project, reader, work, log=None):
     if node is None:
         return left("the game program %s is not on the card" % target)
     raw = bytes(reader.read_file_bytes(node))
+    from . import service_menu as SvM
+    if SvM.MSEL_KEY in SvM.on_keys(project):            # PAD-2141: PRACTICE MODE only where the port lists modes
+        why = practice_refusal(project, raw)
+        if why:
+            keys = {w[0] for w in practice_rows(project)}
+            left(why, [k for k in (w[0] for w in wanted) if k in keys])
+            wanted = [w for w in wanted if w[0] not in keys]
+            if not wanted:
+                return None
     try:
         out, settings, refused = grow(raw, wanted)
     except (MS.MenuSettingError, ValueError) as e:

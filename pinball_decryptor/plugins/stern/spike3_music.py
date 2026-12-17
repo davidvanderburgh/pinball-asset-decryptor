@@ -442,7 +442,7 @@ def plan(project, modes, prof, reader, game_raw, log=None, only=False, adds=None
     from . import spike3_menu
     rows = gain_rows(project, modes)                    # PAD-1909: after the card's other rows, theirs unmoved
     placed = []
-    extra = list(spike3_menu.rows_wanted(project)) + rows
+    extra = list(spike3_menu.rows_wanted(project, game_raw)) + rows
     psetting = None
     if modes.profile_n > 1:                             # PAD-1908: AUDIO PROFILE beside MUSIC MODE
         setting, psetting, program = (menu_rows(game_raw, modes, extra, placed) if rows

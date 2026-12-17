@@ -106,7 +106,7 @@ def test_settings_cfg_goes_beside_the_spike3_runtime(monkeypatch, tmp_path):
     are a reason for a plan)"""
     import inspect
     src = inspect.getsource(spike3_modes.plan)
-    assert src.count("not shared_cfg and not boot_cfg)") == 4
+    assert src.count("not shared_cfg and not boot_cfg and not practice)") == 4
     assert "result.settings_file" in src and "MS.shared_cfg_text(_placed)" in src
     from pinball_decryptor.plugins.stern import spike3_write
     w = inspect.getsource(spike3_write.write_card)
@@ -218,3 +218,123 @@ def test_the_tab_passes_menu_rows_for_spike3():
         assert mc.s3_menu_rows_args(SimpleNamespace(menu_rows=True), stern) == []
     finally:
         mc.backend_for = orig
+
+
+# --- PAD-2141: PRACTICE MODE on Spike 3 (the game's own modes started through its rule table) ------------------------
+
+def _practice(monkeypatch, on, mosts=None):
+    _nothing_else(monkeypatch, on=on)
+    monkeypatch.setattr(spike3_menu, "history_row_asked", lambda p: False)
+    monkeypatch.setattr(spike3_menu, "boot_rows", lambda p: [])
+    monkeypatch.setattr(spike3_menu, "practice_refusal", lambda p, raw: "")
+    monkeypatch.setattr(SvM, "most_of", lambda p, k: (mosts or {}).get(k))
+
+
+def test_practice_rows_follow_the_service_menu_ticks(monkeypatch):
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    _practice(monkeypatch, [SvM.PSAVE_KEY, SvM.PIDLE_KEY])          # the two rows go only beside PRACTICE MODE
+    assert spike3_menu.more_rows("x") == []
+    _practice(monkeypatch, [SvM.MSEL_KEY, SvM.PSAVE_KEY, SvM.PIDLE_KEY], {SvM.PSAVE_KEY: 30, SvM.PIDLE_KEY: 60})
+    rows = spike3_menu.more_rows("x")
+    assert [r[0] for r in rows] == [MS.MODE_SELECT, MS.PRACTICE_SAVE, MS.PRACTICE_IDLE]
+    assert rows[0][1] == 2 and rows[0][3]["onoff"] and rows[0][3]["default"] == MSel.MENU_DEFAULT
+    assert rows[1][2] == MSel.save_names(30) and rows[1][3]["default"] == MSel.SAVE_DEFAULT
+    assert rows[2][1] == MSel.idle_values(60) and rows[2][3]["default"] == MSel.IDLE_DEFAULT
+
+
+def test_practice_rows_stay_off_a_card_that_cannot_run_them(monkeypatch):
+    _practice(monkeypatch, [SvM.MSEL_KEY])
+    monkeypatch.setattr(spike3_menu, "practice_refusal", lambda p, raw: "no modes")
+    assert spike3_menu.more_rows("x", b"prog") == []
+    assert [r[0] for r in spike3_menu.more_rows("x")] == [MS.MODE_SELECT]   # no program: the tab's preview
+
+
+def test_spike3_rows_start_where_the_owner_set_them(monkeypatch):
+    monkeypatch.setattr(SvM, "load", lambda p: {"values": {MS.GAME_HISTORY: 1, MS.PRACTICE_IDLE: 99}})
+    rows = [(MS.GAME_HISTORY, 3, ("Off", "On", "Clear"), {"default": 2}), (MS.PRACTICE_IDLE, 13, (), {"default": 4}),
+            (MS.VIDEO_MODES, 4, ())]
+    out = spike3_menu.owner_defaults("x", rows)
+    assert out[0][3]["default"] == 1 and out[1][3]["default"] == 13 and out[2] == rows[2]
+
+
+def test_practice_rows_say_why_and_what_they_do():
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    for key in (MS.MODE_SELECT, MS.PRACTICE_SAVE, MS.PRACTICE_IDLE):
+        assert "%s" in spike3_menu._LEFT[key] and key in spike3_menu._DOES
+    for h in (MSel.MENU_HELP, MSel.SAVE_HELP, MSel.IDLE_HELP):
+        assert len(h) <= 63
+
+
+def test_the_tab_offers_practice_on_spike3():
+    src = _src("pinball_decryptor", "webui", "tabs", "svcmenu.py")
+    assert "key in (SM.MSEL_KEY, SM.PSAVE_KEY, SM.PIDLE_KEY) and spike3" not in src
+    assert "S3.rows_wanted(project, elf)" in src
+
+
+_POKEMON = os.path.join(_ROOT, "tools", "spike2_emu", "modes", "sdk", "ports", "spike3", "pokemon_le-0.88.port")
+
+
+def test_the_pokemon_port_lists_its_modes_by_rule():
+    from pinball_decryptor.plugins.stern import game_mode_start as GMS
+    modes = GMS.modes(_src(_POKEMON))
+    assert len(modes) >= 25 and all(m["route"] == "rule" for m in modes)
+    names = {m["label"] for m in modes}
+    assert {"Team Rocket Multiball 1", "Battle Coast", "Pokemon Master"} <= names and "Generic" not in names
+
+
+def test_modeselect_cfg_for_spike3(monkeypatch, tmp_path):
+    from pinball_decryptor.plugins.stern import mode_select as MSel, sound_modes as SMo, coop_play as CP
+    monkeypatch.setattr(SMo, "flipper_buttons", lambda raw: [23, 24])
+    monkeypatch.setattr(CP, "action_button", lambda raw: 77)
+    monkeypatch.setattr(MSel, "reset_of", lambda raw: None)
+    monkeypatch.setattr(MSel, "save_adj_of", lambda raw: 92)
+    said = []
+    path = spike3_modes._practice_cfg(str(tmp_path), {MS.MODE_SELECT: 0x100, MS.PRACTICE_SAVE: 0x200,
+                                                      MS.PRACTICE_IDLE: 0x300},
+                                      _POKEMON, b"", False, lambda m, l="info": said.append(m))
+    text = open(path, encoding="utf-8").read()
+    assert text.startswith("row\t0x00000100\n") and "\nleft 23\nright 24\naction 77\n" in text
+    assert "\nsave_row 0x00000200\nsave_adj 92\nidle_row 0x00000300\n" in text
+    assert "\nmode\trule 10\tTeam Rocket Multiball 1\n" in text and "\nonly\n" not in text
+    assert any("GAME MODES" in m for m in said)
+    other = os.path.join(os.path.dirname(_POKEMON), "fallout_le-0.82.port")
+    assert spike3_modes._practice_cfg(str(tmp_path / "f"), {MS.MODE_SELECT: 1}, other, b"", True,
+                                      lambda *a: None) == ""
+
+
+def test_the_spike3_write_carries_practice():
+    import inspect
+    from pinball_decryptor.plugins.stern import spike3_write
+    w = inspect.getsource(spike3_write.write_card)
+    assert "menu.live(MS.MODE_SELECT)" in w and "practice=practice" in w
+    src = inspect.getsource(spike3_modes.plan)
+    assert "result.modeselect_file = _practice_cfg(" in src and "rows_wanted(project, game_raw)" in src
+
+
+def test_the_runtime_runs_practice_on_64_bit():
+    src = _src("tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c")
+    body = src[src.index("static int s3rule_running("):]
+    assert "stock_slot_running" in body[:body.index("\n}\n")]
+    call = src[src.index("static int startm_call("):]
+    call = call[:call.index("\n}\n")]
+    assert "s3rule_obj(" in call and "stock_slot_start" in call
+    assert "hook_veto_refused_set(" in src and "hook_veto_refused_set" in _src("tools", "spike2_emu", "modes",
+                                                                               "sdk", "hook_a64.h")
+    assert '"stock_rule_table"' in src
+
+
+def test_rule_tables_read_off_the_real_programs():
+    """spike3_rules finds the rule table, the Start / running slots and the modes the shipped Pokemon ports carry"""
+    from pinball_decryptor.plugins.stern import spike3_rules as R
+    for name in ("pokemon_le-0.88.game", "pokemon_le-0.88.0.elf"):
+        if _PROGS and os.path.isfile(os.path.join(_PROGS, name)):
+            raw = open(os.path.join(_PROGS, name), "rb").read()
+            break
+    else:
+        pytest.skip("no Spike 3 program (PAD_S3_PROGRAMS)")
+    found = R.read(raw)
+    assert (found["table"], found["count"], found["start_slot"], found["running_slot"]) == (0x3222db0, 52, 50, 54)
+    port = _src(_POKEMON)
+    for line in R.port_lines(found):
+        if line.startswith(("rule ", "data ", "value ")):
+            assert " ".join(line.split()) in " ".join(port.split()), line

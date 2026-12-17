@@ -618,3 +618,37 @@ site device_fire_1       0x00641e30 0xd10243ff 0xa9066bf9
 site device_fire_2       0x00641a00 0xd10243ff 0xa90563f7
 site device_fire_3       0x00642720 0xd101c3ff 0xa90363f7
 data plunger_device      0x03329992
+
+# PAD-2141: the game's own modes, for PRACTICE MODE's start (spike3_rules.port_lines, from the game
+# program): the rule table, its length, the START virtual (Start(this)), then every mode
+data  stock_rule_table  0x03222a90
+value stock_rule_count  52
+value stock_slot_start  50
+value stock_slot_running  54
+rule 10  0x03161d08 Team Rocket Multiball 1
+rule 20  0x03168fb0 Feature Pikachu
+rule 21  0x03169720 Feature Squirtle
+rule 22  0x03169f48 Feature Charmander
+rule 23  0x0316a668 Feature Bulbasaur
+rule 24  0x0316ae10 Magikarp Multiball
+rule 26  0x0315bff8 Story Bulbasaur 1
+rule 27  0x0315c908 Story Bulbasaur 2
+rule 28  0x0315d140 Story Charmander 1
+rule 29  0x0315db58 Story Charmander 2
+rule 30  0x0315e378 Story Pikachu 1
+rule 31  0x0315ec90 Story Pikachu 2
+rule 32  0x0315f4e8 Story Squirtle 1
+rule 33  0x03160020 Story Squirtle 2
+rule 34  0x03160948 Story Wizard 1
+rule 35  0x031610e0 Story Wizard 1 Hurry Up
+rule 36  0x031614f8 Story Wizard 2
+rule 41  0x03156a70 Battle Coast
+rule 42  0x03157268 Battle Desert
+rule 43  0x03157a78 Battle Forest
+rule 44  0x031583b0 Battle Mountain
+rule 45  0x03154080 Area Catch
+rule 47  0x03162518 Team Rocket Multiball 2
+rule 48  0x03162d28 Team Rocket Multiball 3
+rule 49  0x03158c00 Battle Wizard
+rule 50  0x03163538 Team Rocket Wizard
+rule 51  0x0315b5f0 Pokemon Master

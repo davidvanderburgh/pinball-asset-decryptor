@@ -160,7 +160,7 @@ def project_menu(project):
     try:
         if wide:                                        # Spike 3: the rows its own Write puts on a card
             from ...plugins.stern import spike3_menu as S3
-            rows = S3.rows_wanted(project)
+            rows = S3.rows_wanted(project, elf)
         else:
             rows = SM.wanted(project)
         menu = SM.pages(elf, rows)
@@ -234,9 +234,8 @@ class ServiceMenuTab(TabService):
                 continue
             if key == "video_modes" and not preview.enabled("modes"):   # PAD-1668: part of the mode maker's preview
                 continue
-            if (key == "coop_play" and not spike3
-                    or key in (SM.MSEL_KEY, SM.PSAVE_KEY, SM.PIDLE_KEY) and spike3):
-                continue                                # Simon (2026-12-02): Spike 3's row; PAD-2141: the style rows too
+            if key == "coop_play" and not spike3:
+                continue                                # Simon (2026-12-02): Spike 3's row; PAD-2141: practice on both
             if key in SM.GAIN_KEYS:                     # PAD-1909: only for the music modes the project has
                 if key not in has:
                     continue

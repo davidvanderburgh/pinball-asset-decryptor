@@ -15,7 +15,7 @@ Each row the Service menu tab offered only on Spike 2, and where it stands on Sp
 | BATTLE AUTO QUIT | cannot apply | the Split Flipper Battle is Godzilla's, a Spike 2 title |
 | BOOT MENU, BOOT MENU TIMER | **done here** | `spike3_menu.boot_rows` grows them (Adjustments > Machine Settings > Attract Mode); the modes plan writes padmenu.cfg to /games/pad/padmode. padmenu.so's row code now builds for Spike 3 too: rows rebased by the game's load address, polled from the game's coin-door ioctl calls, the card's value kept in /data/padmenu.boot. padselect_s3.sh copies images.conf to /tmp/padmenu.conf for it; mks3multi writes `menu_rows=on` (`--menu-rows`, the Multi-boot tab's Boot menu choice for Spike 3). Hidden boot menu: the start-up screen waits for SELECT held (no flipper read on Spike 3), and a BACK hold leaves /data/codeselect.menu so the menu shows. |
 | BOOT MENU VIA FLIPPER | cannot apply | the flipper buttons reach a Spike 3 game through the node-bus bridge, not a line padmenu.so can watch; holding BACK on the coin door is Spike 3's way back to the boot menu. The row stays off on the Spike 3 tab with that note. |
-| PRACTICE MODE, PRACTICE BALL SAVE, PRACTICE AUTO QUIT | next round | the runtime's start-menu/practice code is `#if !PM_A64`; it needs a 64-bit port, Spike 3 port rows for the mode starts (none yet; only ELG has block_start_0..2), and modeselect.cfg from spike3_modes. Hidden on the Spike 3 tab until then. |
+| PRACTICE MODE, PRACTICE BALL SAVE, PRACTICE AUTO QUIT | **done here** (Pokemon LE / Pro) | `spike3_menu.practice_rows` grows them when PRACTICE MODE is ticked; `spike3_modes._practice_cfg` writes modeselect.cfg (rows, buttons, font, the game's modes). The runtime's practice code now builds for 64-bit (`#if !PM_A64` guards gone; the ball-count veto rewrites its trampoline's `movz`). Spike 3 games start their modes by rule: `spike3_rules.py` finds the game's rule table (8-byte pointers, each rule's vtable; cmode::Start is slot 50, the running byte slot 54 on Pokemon), and the ports carry `rule <id> <vt> <name>` lines. Only the Pokemon programs have that table: Fallout, Transformers, ELG, Walking Dead Remastered and AC/DC have none, and Star Wars 2025's has no start slot, so on those cards the rows stay off with "PAD cannot start this game's modes on Spike 3 yet". Spike 3 ports have no coop_lobby_add / coop_start_game, so REPLAY and NEW MODE play on in the same game. |
 
 ## Room on the card: MORE SETTINGS on Spike 3 (from PAD-2142)
 
@@ -63,3 +63,19 @@ Two padmenu bugs showed only on the rig and are fixed: a 64-bit game's rebased r
 0xfade0000, so its rows were taken for MORE SETTINGS rows (now a `shared` flag from the cfg's word); and the
 rows' words were checked in /proc/self/maps, which the rig's chroot lacks (now the game's load segments).
 Trace and frame: `artifacts/PAD-2141/rig_boot_menu_rows.*`.
+
+### Rig proof: PRACTICE MODE (Pokemon LE 0.88, Spike 3 rig, muted and hidden)
+
+Card staged with PRACTICE MODE, PRACTICE BALL SAVE and PRACTICE AUTO QUIT ticked (the rows went in Adjustments >
+Machine Settings > Attract Mode). `PROOF=practice` in tools/spike3_emu/proofs/play.sh, MENU_OPEN=flippers with
+MENU_STAGGER=1 (Pokemon shuts its CHOOSE YOUR MODE OF PLAY menu when both flippers let go at once), PICK=BATTLE COAST:
+
+- `practice mode: armed - 27 of the game's own modes on the start menu's PRACTICE entry; PRACTICE MODE row found`
+- the start menu reads PRACTICE / BATTLE COAST; the right flipper steps the 27 modes (AREA CATCH ... TEAM ROCKET WIZARD)
+- Start: `BATTLE COAST picked on the start menu - a practice game`, `start a mode: Battle Coast started (the game's own
+  start, rule 41, player 1)`, `BATTLE COAST is running - its end ends the ball`
+- after the drain: `every player has played BATTLE COAST - the menu, after the bonus`, `the menu shows REPLAY BATTLE COAST`
+  (REPLAY / NEW MODE / START MENU drawn over the game)
+
+Frames: work/artifacts/PAD-2141/practice_s3_menu_pick.png, practice_s3_started.png, practice_s3_menu.png.
+s3run.sh now waits 30 s (was 5 s) for the bridge's pty: two runs on the loaded rig died at "s3bridge made no pty".

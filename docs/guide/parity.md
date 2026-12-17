@@ -21,7 +21,7 @@ The last row is how much of what could apply each platform has.
 | Replace Audio | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Replace Video | ✓ | ✓ | · |  | · | ✓ | ✓ | PAD-2163 | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replace Images | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
-| Replace Text |  | PAD-2159 |  |  |  | PAD-2159 | PAD-2159 |  | ✓ |  | PAD-2159 | ✓ | ✓ | ✓ | PAD-2159 |  |  |
+| Replace Text | ✓ | ✓ |  | ✓ |  | ✓ | PAD-2159 | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Scenes | ✓ | ✓ | · |  | · | · | · | · | · | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Color Profile | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Themes |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
@@ -35,13 +35,13 @@ The last row is how much of what could apply each platform has.
 | Multi-boot |  | ✓ | · |  | · | ✓ | ✓ |  |  | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Test Card | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | Modes | ✓ | ✓ | · | PAD-2162 | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | PAD-2162 | · | · | · |
-| Attract |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Attract |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Video Modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Play Options |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Network | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Plugins |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Service Menu |  |  | · |  | · |  | ✓ |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| Expression Lights |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Expression Lights |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Visual Pinball | ✓ | ✓ |  |  |  | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  |  |  |
 | PinMAME capture | · | · | ✓ | · | ✓ | · | · | · | · | ✓ | · | · | · | · | ✓ | ✓ | ✓ |
 | Apply Delta | · | · | · | · | · | ✓ | · | · | ✓ | · | · | · | · | · | · | · | · |
@@ -55,7 +55,7 @@ The last row is how much of what could apply each platform has.
 | Wi-Fi options |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Remote buttons | PAD-2157 | PAD-2157 | · |  | · | PAD-2157 |  |  | PAD-2157 | · | PAD-2157 | ✓ | ✓ |  | · | · | · |
 | Score feed |  | ✓ | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 44% | 47% | 23% | 29% | 15% | 50% | 62% | 21% | 50% | 15% | 53% | 97% | 100% | 41% | 69% | 15% | 31% |
+| **Share of what applies** | 47% | 50% | 23% | 32% | 15% | 53% | 68% | 24% | 56% | 15% | 62% | 97% | 100% | 41% | 77% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 

@@ -72,7 +72,7 @@ def test_the_folder_carries_the_cfg(root):
     assert 'if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)) \\' in src   # stick: feed alone ok
     assert 'and not os.path.isfile(os.path.join(a.modes, CLIPS_CFG)) \\' in src             # PAD-2135: clips alone ok
     assert 'and not os.path.isfile(os.path.join(a.modes, LIGHTS_FILE)) \\' in src           # PAD-2139: light shows alone ok
-    assert 'and not os.path.isfile(os.path.join(a.modes, SEED_FILE)):' in src                # PAD-2140: settings alone ok
+    assert 'and not os.path.isfile(os.path.join(a.modes, SEED_FILE))' in src                # PAD-2140: settings alone ok
 
 
 def test_contract_is_sterns_shape_without_insider_logins_or_modes():

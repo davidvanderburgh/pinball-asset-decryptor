@@ -1686,6 +1686,12 @@ class SamExtractPipeline(BasePipeline):
                 self._check_cancel()   # a cancel raises PipelineError
                 self._log("  ! %s - the animations are left out" % e,
                           "warning")
+        # PAD-2159: the DMD's text lines, for the Text tab
+        result["text"] = 0
+        if data is not None:
+            from . import sam_text
+            result["text"] = sam_text.extract_text(data, self.output_dir,
+                                                   log)
         return result
 
     def _run(self):

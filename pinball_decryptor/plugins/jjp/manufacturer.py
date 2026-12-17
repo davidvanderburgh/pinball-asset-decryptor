@@ -191,6 +191,11 @@ class JJPManufacturer(Manufacturer):
     games = _GAMES
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=False, iso=True,
+        # No Text tab (PAD-2159): the game program is a native ELF sealed by
+        # Sentinel LDK, string literals included, so its words can't be
+        # found or patched; edata holds pictures, clips, sounds and fonts,
+        # and the words in pictures are on the Images tab already.  (The
+        # Godfather's .rtf files are artists' layout notes, never drawn.)
         # PAD-2127: the Video tab's "Check image..." quality report and its
         # source search read this maker's clips through extract_videos().
         video_quality_report=True, video_source_search=True,

@@ -6,7 +6,8 @@ Write builds a small update carrying only the changed packs.
 
 Tales of the Arabian Nights Remake (PAD-2106): its update zip's sounds and
 display pictures are decoded to WAV and PNG files (``totan.py``), and Write
-builds a full update zip with the changed ones in it.
+builds a full update zip with the changed ones in it.  Its display text
+is edited in place in its program on the Text tab (``pp_text``, PAD-2159).
 """
 
 import os
@@ -31,6 +32,11 @@ class PedrettiManufacturer(Manufacturer):
         extract=True, write=True, modpack=True, apply_delta=False,
         iso=False, replace_audio=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
+        # PAD-2159: the Text tab, for TOTAN Remake only.  Its words are C
+        # strings in its aarch64 program update/pp, edited in place
+        # (pp_text), so none may grow.  Funhouse 2.0 has none: its game
+        # checks its files, so its Write takes sounds only.
+        replace_text=True,
         # TOTAN Remake's display pictures (Funhouse 2.0 has none to swap:
         # image_slot_dirs finds no pictures folder in its projects)
         replace_image=True)
@@ -98,6 +104,16 @@ class PedrettiManufacturer(Manufacturer):
     def audio_length_note(self):
         return ("A new sound plays at its own length, so it doesn't need to "
                 "match the old one.")
+
+    # PAD-2159: TOTAN's lines are edited in place in update/pp (pp_text)
+    text_can_grow = False
+    text_empty_hint = ("Extract a Tales of the Arabian Nights Remake update "
+                       "to edit its text. Funhouse 2.0 has no text to edit "
+                       "here.")
+
+    def ensure_text_manifest(self, assets_dir, log_cb=None):
+        from . import pp_text
+        return pp_text.ensure_manifest(assets_dir, log_cb)
 
     def extract_input_help(self):
         return ("Extract a Funhouse 2.0 (Rudy's Nightmare) update file "

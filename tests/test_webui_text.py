@@ -15,6 +15,7 @@ import pytest
 from tests.webui_harness import web_app
 
 MFRS = ["stern", "jjp", "spooky", "pb", "williams", "cgc", "dp", "ap", "bof",
+        "pedretti",
         "data_east", "sega", "capcom"]
 
 
@@ -127,7 +128,7 @@ def test_rules_scene_menu_and_filters():
 
 
 # ------------------------------------------------------ per manufacturer
-def test_the_tab_is_shown_only_for_stern_spike2_spike1_and_pb(tmp_path):
+def test_the_tab_is_shown_only_where_the_game_text_can_be_edited(tmp_path):
     with web_app(tmp_path) as w:
         keys = {m.key for m in w.window.manufacturers}
         for mfr in MFRS:
@@ -137,8 +138,11 @@ def test_the_tab_is_shown_only_for_stern_spike2_spike1_and_pb(tmp_path):
             w.drain()
             tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}
             st = w.state("text")
-            # PAD-1732: Pinball Brothers' lines live in its game programs
-            assert tabs["text"]["visible"] == (mfr in ("stern", "pb")), mfr
+            # PAD-1732: Pinball Brothers' lines live in its game programs;
+            # PAD-2159: BoF, Spooky and AP read theirs from the game too
+            assert tabs["text"]["visible"] == (
+                mfr in ("stern", "pb", "bof", "spooky", "ap", "cgc", "dp",
+                        "pedretti")), mfr
             # a manufacturer switch leaves nothing of the last one behind
             assert st["rows"] == [] and st["view"] == []
             assert st["sel"] is None and not st["can_edit"]
@@ -271,7 +275,9 @@ def test_an_empty_folder_says_what_to_do(tmp_path):
     with web_app(tmp_path, mfr="stern") as w:
         _set_folder(w, str(folder))
         w.call("ui.select_tab", "text")
-        _wait(w, lambda: not w.state("text")["scanning"])
+        # the scan can start after the tab is picked: wait for its answer
+        _wait(w, lambda: not w.state("text")["scanning"]
+              and not w.state("text")["empty"].startswith("Scanning"))
         assert w.state("text")["empty"].startswith(
             "No editable on-screen text found in this folder.")
 

@@ -602,7 +602,7 @@ def skipped(rel):
     return name in _SKIP_NAMES or name.lower().endswith(_SKIP_EXTS)
 
 
-def changed(assets_dir, baseline):
+def changed(assets_dir, baseline, log=None):
     """``{card path: (project folder, engine, [(rel, file)])}`` for project
     files that differ from the Extract baseline or are new."""
     from .engine import _scan_md5
@@ -621,6 +621,9 @@ def changed(assets_dir, baseline):
                 if base is not None and _scan_md5(assets_dir, path) == base:
                     continue
                 items.append((rel, path))
+        # PAD-2159: the Text tab's edits, laid over the files they change
+        from . import godot_text
+        items = godot_text.overlay(assets_dir, proj, items, log)
         if items:
             out[card_path] = (proj, engine, items)
     return out

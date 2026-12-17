@@ -214,6 +214,8 @@ func _ready() -> void:
 	_Ev.game_ended.connect(co_game_end)
 	if lv_hc_on or lv_df_on or co_on:     # PAD-2130: the operator's page, in attract
 		page_setup()
+	if not at_items.is_empty():  # PAD-2136: the owner's pictures, clips and text cards, in attract
+		at_join()
 	plog("PadModes joined the game: %d custom mode(s), %d game modes in Modes.all_modes" % [
 		all.size(), _Modes.all_modes.size()])
 
@@ -235,6 +237,7 @@ func load_modes() -> void:
 		title = parse(FileAccess.get_file_as_string(dir.path_join("title.cfg")))
 	load_levels(title)      # PAD-2130
 	co_style = title.duplicate()      # PAD-2137: co-op's panel in title.cfg's fonts and colours
+	at_setup(title)         # PAD-2136
 	var files := []
 	for fn in DirAccess.get_files_at(dir):
 		if fn.ends_with(".mode"):
@@ -663,7 +666,7 @@ static func _words(v: String) -> Array:
 
 
 # keys a mode file may give on several lines (PAD-1508), newline-joined as the check reads them
-const REPEATABLE := {"shot_points": 8, "start_also": 3, "sound_at": 8, "online": 8}     # online: PAD-2137
+const REPEATABLE := {"shot_points": 8, "start_also": 3, "sound_at": 8, "attract_item": 16, "online": 8}     # online: PAD-2137
 
 
 static func parse(text: String, into: Dictionary = {}) -> Dictionary:
@@ -1349,6 +1352,8 @@ func _process(delta: float) -> void:
 		page_tick()
 	if co_in_game or co_until > 0.0:      # PAD-2137
 		co_tick()
+	if not at_items.is_empty():      # PAD-2136
+		at_tick()
 	if feed_http != null:
 		_feed_tick()
 	if not place_early.is_empty() and Time.get_ticks_msec() - place_early_at > 2000:     # PAD-2042
@@ -2976,6 +2981,205 @@ func _online(m: Dictionary, when: int, sw) -> void:
 		if now != null:
 			plog('"%s": online %s: %s %s%d (now %d)' % [m["name"], CO_WHENS[when], o[1], "+" if o[2] > 0 else "", o[2], now])
 
+# ------------------------------------------------------------------ attract items (PAD-2136)
+# tools/jjp_emu/jjp_attract.c is the reference; every runtime plays them the same way.  title.cfg:
+#   attract_item = <picture or clip of the mode folder> [seconds]   (a picture 6 s, a clip to its end)
+#   attract_item = text [seconds] <line>|<line>                      (up to 6 lines, 6 s)
+#   attract_every = <seconds>                                        (the game's own attract between rounds, 60)
+# Up to 16 items, a round of them in order, full screen on black over the game's attract.  A flipper
+# button, the game leaving attract or the settings page takes the one up down.
+const AT_MAX := 16
+const AT_LINES := 6
+const AT_LINE_CHARS := 63
+var at_items := []          # [{kind: 0 picture / 1 clip / 2 text, file, lines, secs, tex, bad}]
+var at_every := 60.0
+var at_font := ""
+var at_color := "ffffff"
+var at_cur := -1
+var at_in := false
+var at_next := 0.0
+var at_until := 0.0
+var at_ended := false
+var at_root: ColorRect = null
+var at_layer: CanvasLayer = null
+var at_left := -1
+var at_right := -1
+
+
+func at_setup(title: Dictionary) -> void:
+	at_items = []
+	var ev := str(title.get("attract_every", "")).strip_edges()
+	at_every = 60.0 if ev == "" else clampf(float(to_int(ev)), 5.0, 3600.0)
+	at_font = str(title.get("font_title", ""))
+	at_color = str(title.get("title_color", "ffffff"))
+	for raw in str(title.get("attract_item", "")).split("\n", false):
+		var v := raw.strip_edges()
+		if v == "":
+			continue
+		if at_items.size() >= AT_MAX:
+			plog("title.cfg: more than %d attract_item lines; %s left out" % [AT_MAX, v])
+			continue
+		var sp := v.find(" ")
+		var w := v if sp < 0 else v.substr(0, sp)
+		var rest := "" if sp < 0 else v.substr(sp + 1).strip_edges()
+		var it := {"kind": 0, "file": "", "lines": [], "secs": 0.0, "tex": null, "bad": false}
+		if w == "text":
+			it["kind"] = 2
+			var sp2 := rest.find(" ")
+			var first := rest if sp2 < 0 else rest.substr(0, sp2)
+			var secs := 0
+			if first.is_valid_int():
+				secs = first.to_int()
+				rest = "" if sp2 < 0 else rest.substr(sp2 + 1).strip_edges()
+			it["secs"] = float(secs) if secs > 0 else 6.0
+			for l in rest.split("|"):
+				if it["lines"].size() < AT_LINES:
+					it["lines"].append(l.strip_edges().left(AT_LINE_CHARS))
+			if rest == "":
+				plog("title.cfg: attract_item text with no words: left out")
+				continue
+		else:
+			it["file"] = w
+			it["kind"] = 1 if w.get_extension().to_lower() == "ogv" else 0
+			it["secs"] = maxf(0.0, float(rest)) if rest != "" else 0.0
+			if it["kind"] == 0 and it["secs"] <= 0.0:
+				it["secs"] = 6.0
+			if it["kind"] == 0:
+				var img := Image.load_from_file(dir.path_join(w))
+				if img == null:
+					it["bad"] = true
+					plog("attract item %d: picture %s could not be read (png or jpg); left out" % [at_items.size() + 1, w])
+				else:
+					it["tex"] = ImageTexture.create_from_image(img)
+					plog("attract item %d: picture %s %dx%d" % [at_items.size() + 1, w, img.get_width(), img.get_height()])
+			elif not FileAccess.file_exists(dir.path_join(w)):
+				it["bad"] = true
+				plog("attract item %d: no clip %s in the mode folder; left out" % [at_items.size() + 1, w])
+		at_items.append(it)
+
+
+func at_join() -> void:
+	var f := _flipper_buttons()
+	at_left = f[0]
+	at_right = f[1]
+	_Hw.sw_active.connect(_at_switch)
+	plog("attract items: %d, a round every %d s of the game's attract%s" % [at_items.size(), int(at_every),
+		"; a flipper button takes one down" if at_left >= 0 or at_right >= 0 else ""])
+
+
+func _at_switch(sw) -> void:
+	var n := int(sw)
+	if at_cur >= 0 and n >= 0 and (n == at_left or n == at_right):
+		at_stop("a flipper button")
+		at_next = b_now() + at_every
+
+
+func at_stop(why: String) -> void:
+	if at_cur < 0:
+		return
+	plog("attract item %d down: %s" % [at_cur + 1, why])
+	if at_root != null and is_instance_valid(at_root):
+		at_root.queue_free()
+	at_root = null
+	at_cur = -1
+
+
+func at_begin(i: int, t: float) -> bool:
+	var it: Dictionary = at_items[i]
+	if it["bad"]:
+		return false
+	if at_layer == null:
+		at_layer = CanvasLayer.new()
+		at_layer.layer = 127                     # over the game's attract, as a mode's picture is
+		add_child(at_layer)
+	var size := get_viewport().get_visible_rect().size
+	at_root = ColorRect.new()
+	at_root.color = Color.BLACK                  # the game's attract never shows through
+	at_root.position = Vector2.ZERO
+	at_root.size = size
+	at_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	at_layer.add_child(at_root)
+	at_ended = false
+	if it["kind"] == 0:
+		var tr := TextureRect.new()
+		tr.texture = it["tex"]
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.position = Vector2.ZERO
+		tr.size = size
+		at_root.add_child(tr)
+	elif it["kind"] == 1:
+		var v := VideoStreamTheora.new()
+		v.file = dir.path_join(it["file"])
+		var vp := VideoStreamPlayer.new()
+		vp.name = "clip"
+		vp.stream = v
+		vp.expand = true
+		vp.loop = false
+		vp.volume_db = -80.0                     # silent
+		vp.finished.connect(func(): at_ended = true)
+		at_root.add_child(vp)
+		vp.play()
+		_place(vp, [0, 0, 100, 100], size, Vector2(16, 9))
+	else:
+		var n: int = it["lines"].size()
+		var lh := size.y * 0.8 / maxf(3.0, float(n))
+		var y := (size.y - lh * n) / 2.0
+		var f := font(at_font)
+		for k in n:
+			var l := Label.new()
+			l.text = it["lines"][k]
+			l.position = Vector2(size.x * 0.06, y + k * lh + lh * 0.12)
+			l.size = Vector2(size.x * 0.88, lh * 0.76)
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			if f != null:
+				l.add_theme_font_override("font", f)
+			l.add_theme_color_override("font_color", colour(at_color))
+			l.set_meta("max", int(lh * 0.76 * 0.78))
+			l.add_theme_font_size_override("font_size", int(lh * 0.76 * 0.78))
+			at_root.add_child(l)
+			_fit(l)
+	at_cur = i
+	at_until = t + (it["secs"] if it["secs"] > 0.0 else 600.0)     # a clip with no seconds: its end, at most 10 min
+	plog("attract item %d up: %s for %s" % [i + 1, ("text card " + it["lines"][0]) if it["kind"] == 2 else it["file"],
+		"its seconds" if it["secs"] > 0.0 else "its length"])
+	return true
+
+
+func at_tick() -> void:
+	var t := b_now()
+	if not _attract() or page_open:
+		if at_cur >= 0:
+			at_stop("the settings page opened" if page_open else "the game left attract")
+		at_in = false
+		return
+	if not at_in:
+		at_in = true
+		at_next = t + at_every
+	if at_cur >= 0:
+		var it: Dictionary = at_items[at_cur]
+		if it["kind"] == 1 and at_root != null:
+			var vp = at_root.get_node_or_null("clip")
+			var tex = vp.get_video_texture() if vp != null else null
+			if tex != null and tex.get_width() > 0:
+				_place(vp, [0, 0, 100, 100], at_root.size, Vector2(tex.get_width(), tex.get_height()))
+		if t < at_until and not (it["kind"] == 1 and at_ended):
+			return
+		var nxt := at_cur + 1
+		at_stop("its time" if not at_ended else "the clip ended")
+		while nxt < at_items.size():
+			if at_begin(nxt, t):
+				return
+			nxt += 1
+		at_next = t + at_every
+		return
+	if t < at_next or co_until > 0.0:      # PAD-2137: co-op's result and records first
+		return
+	for i in at_items.size():
+		if at_begin(i, t):
+			return
+	at_next = t + at_every
 # ---------------------------------------------------------------------------------------------- random clips (PAD-2135)
 # Stern's random clips on a Godot game: one of the game's clips plays one of several at random, the game's own among
 # them, and none again until all have played.  The app's Write puts the extras (converted to .ogv) in modes/clips/

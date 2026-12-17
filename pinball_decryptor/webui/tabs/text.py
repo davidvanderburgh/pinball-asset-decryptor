@@ -377,7 +377,10 @@ class TextTab(TabService):
         self._text_scan_dir = scan_dir
         self._clear_edit_panel()
         self._refresh_list(rebuild_rows=True)
-        self.set(empty=EMPTY_NONE if not rows else "")
+        hint = getattr(self.mfr, "text_empty_hint", "") or ""
+        none = ("%s\n%s" % (EMPTY_NONE.split("\n")[0], hint) if hint
+                else EMPTY_NONE)
+        self.set(empty=none if not rows else "")
         # PAD-513: the scan may have read the card again (the program's node paths), and the
         # Scenes tab marks the boxes the game fills from that reading
         if getattr(self.scenes, "_filled_memo", None) is not None:

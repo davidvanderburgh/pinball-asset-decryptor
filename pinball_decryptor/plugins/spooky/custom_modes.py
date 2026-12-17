@@ -310,7 +310,7 @@ def read_cfg(path):
     except OSError:
         return collections.OrderedDict()
     out = collections.OrderedDict()
-    rep = getattr(mk(), "REPEATABLE", {})
+    rep = set(getattr(mk(), "REPEATABLE", {})) | set(getattr(mk(), "TITLE_REPEATABLE", ()))
     for _n, k, v in mk().MJ.parse_cfg(text):
         out[k] = out[k] + "\n" + v if k in rep and out.get(k) else v   # PAD-1508: every line of a repeated key
     return out

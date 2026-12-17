@@ -403,6 +403,9 @@ static int co_show, co_installed, co_players;
 static long co_banner_until;
 static void co_frame(void), co_draw_screen(void), co_draw_banner(void);
 static void on_cfg(pm_t *m, const char *v), on_fire(pm_t *m, int when, const char *sw);
+/* PAD-2136: the owner's photos, clips and text cards in attract (jjp_attract.c) */
+static void at_cfg(const char *k, const char *v); static void at_style(const pm_t *base);
+static int at_champions, at_cur;
 static int hc_player(void);                                    /* PAD-2130: the player up, getter looked up */
 static int hc_need(pm_t *m);                                  /* PAD-2130: the starts it needs, player up */
 static volatile int cc_modes_loaded;
@@ -1033,6 +1036,10 @@ static void apply_kv(pm_t *m, const char *k, char *v)
         else co_cfg(v);
     }
     else if (!strcmp(k, "online")) on_cfg(m, v);              /* PAD-2137: online co-op counts */
+    else if (!strcmp(k, "attract_item") || !strcmp(k, "attract_every") || !strcmp(k, "attract_champions")) {
+        if (strcmp(m->file, "title.cfg")) lg("%s: %s belongs in title.cfg (ignored)", m->file, k);   /* PAD-2136 */
+        else at_cfg(k, v);
+    }
     else if (!strcmp(k, "use_handicap")) m->hc_off = !strcmp(v, "no") || !strcmp(v, "off");   /* PAD-2130 */
     else if (!strcmp(k, "setting")) {                         /* PAD-2019: a row of its own under CUSTOM CODE */
         if (!strcmp(m->file, "title.cfg")) lg("title.cfg: setting belongs in a .mode file (ignored)");
@@ -1154,6 +1161,7 @@ static void load_modes(void)
     snprintf(base.file, sizeof base.file, "title.cfg");
     snprintf(path, sizeof path, "%s/title.cfg", moddir);
     if (load_file(&base, path)) lg("title defaults from %s", path);
+    at_style(&base);                     /* PAD-2136: a text card's font and colour */
     /* A mode ISO made from a multi-boot ISO hooks root A's rungame.sh, which
      * also starts image 1's game: modes written for one title stay out of
      * another. */
@@ -6199,7 +6207,7 @@ static void ts_frame(void)
                ball_flag ? ball_flag() : -1, attract_hooked, ini_active ? ini_active() & 0xff : -1);
         }
     }
-    if (!attract) { ts_show = NULL; ts_in_attract = 0; return; }
+    if (!attract || !at_champions) { ts_show = NULL; ts_in_attract = 0; ch_game_ended = 0; return; }   /* PAD-2136: attract_champions */
     if (!ts_in_attract) {                    /* attract again: straight after a challenge game, else a while in */
         ts_in_attract = 1;
         ts_next_at = t + 15000L;
@@ -6210,6 +6218,7 @@ static void ts_frame(void)
         ch_game_ended = 0; ts_lit = -1;
     }
     if (gt_open) { ts_show = NULL; return; }
+    if (at_cur >= 0) return;                 /* PAD-2136: an attract item of the owner's is up */
     if (ts_show && t >= ts_show_until) { ts_next_at = t + ts_show->ts_every * 1000L; ts_show = NULL; ts_hl = -1; }
     if (!ts_show && t >= ts_next_at) {
         for (int k = 0; k < npm; k++) {        /* each table its turn */
@@ -8128,6 +8137,7 @@ static int stage_waiting(pm_t *m)
     return 0;
 }
 
+#include "jjp_attract.c"                  /* PAD-2136 */
 #include "jjp_lights.c"                   /* PAD-2139: light shows */
 
 void al_flip_display(void)
@@ -8147,6 +8157,7 @@ void al_flip_display(void)
         ts_frame();                               /* PAD-1992: a challenge's score table in attract */
         co_frame();                               /* PAD-2137: co-op's result and records in attract */
         lsh_frame();                              /* PAD-2139: a light show, while its song plays */
+        int at_up = at_frame();                   /* PAD-2136: the owner's attract items */
         int drew = 0; pm_t *shown = NULL;
         for (int i = 0; i < npm && !drew; i++)
             if (running(&pms[i]) && !pms[i].paused) {
@@ -8163,6 +8174,7 @@ void al_flip_display(void)
         if (gt_pick >= 0 && gt_cover_until && ((running(&pms[gt_pick]) && !stage_waiting(&pms[gt_pick])) || now_ms() >= gt_cover_until))
             gt_cover_until = 0;
         if (gt_open) draw_menu();
+        else if (at_up) at_draw();
         else if (ts_show) draw_table(ts_show);
         else if (co_show) co_draw_screen();      /* PAD-2137 */
         else if (!drew && gt_cover_until) gt_black();
@@ -8176,6 +8188,7 @@ void al_flip_display(void)
     } else if (watching) {                       /* PAD-1816: no modes: the game's events only */
         pthread_mutex_lock(&mu);
         per_frame();
+        if (at_frame()) at_draw();               /* PAD-2136: attract items on a folder of no modes */
         pthread_mutex_unlock(&mu);
     }
     if (real_flip) real_flip();
@@ -8244,6 +8257,7 @@ static void watch_only(void)
     attract_state = last_state = state_get();
     lg("no modes to run; logging the game's events only (ball-in-play state %d, now %d)", ingame_state, attract_state);
     watching = 1;
+    at_install();                        /* PAD-2136 */
 }
 
 /* ---- install --------------------------------------------------------------- */
@@ -9298,6 +9312,7 @@ static void *installer(void *arg)
         lg("every switch: %d left alone, their dispatch not a shot's:%s%s", every_off, every_skip, every_off > 4 ? " ..." : "");
     attract_state = last_state = state_get();
     if (attract_st == -1) attract_st = attract_state;   /* until the game's attract hook says (PAD-1512) */
+    at_install();                        /* PAD-2136 */
     lg("installed: %d mode(s), %d changed game mode file(s), %d shot switch(es), ball-in-play state %d (now %d)", npm, nst,
        hooked, ingame_state, attract_state);
     installed = 1;

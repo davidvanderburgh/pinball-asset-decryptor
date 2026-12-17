@@ -156,6 +156,10 @@ class TblExtractPipeline(BasePipeline):
             n_ok = 0
         self._check_cancel()
 
+        # PAD-2159: the Text tab's rows, the lines the merged program draws
+        from . import tbl_text
+        tbl_text.extract_text(self.output_dir, self._log)
+
         self._set_phase(3)
         # base_version can be None when the base zip carries no detectable
         # version (e.g. a full image) — every other use of it guards for that,
@@ -274,6 +278,8 @@ class DpDirectSsdExtractPipeline(BasePipeline):
         self._log("Generating baseline checksums...", "info")
         n_ck = generate_checksums(
             self.output_dir, log_cb=self._log, progress_cb=self._progress)
+        from . import tbl_text                          # PAD-2159
+        tbl_text.extract_text(self.output_dir, self._log)
         self._done(True,
             f"Extracted {n_ck} asset file(s) directly from the game SSD.\n\n"
             f"Output: {self.output_dir}\n\n"
@@ -281,8 +287,22 @@ class DpDirectSsdExtractPipeline(BasePipeline):
             f"them. Always keep a backup of the machine first.")
 
 
+def _apply_text(self):
+    """PAD-2159: put the Text tab's edits into the game program before
+    the scan for changed files, which then ships it."""
+    from . import tbl_text
+    try:
+        n = tbl_text.apply_text_edits(self.assets_dir, log_cb=self._log)
+    except (OSError, ValueError) as e:
+        raise PipelineError("Text", "Couldn't put the text in: %s" % e)
+    if n:
+        self._log("Text: %d line(s) put into the game program" % n,
+                  "success")
+
+
 class DpDirectSsdWritePipeline(BasePipeline):
     """Write modified asset files directly back onto a connected game SSD."""
+    _apply_text = _apply_text
 
     def __init__(self, device_path, assets_dir,
                  log_cb, phase_cb, progress_cb, done_cb,
@@ -295,6 +315,7 @@ class DpDirectSsdWritePipeline(BasePipeline):
 
     def _run(self):
         self._set_phase(0)  # Scan
+        self._apply_text()
         self._log("Scanning for modified files...", "info")
         baseline = read_checksums(self.assets_dir)
         if not baseline:
@@ -342,6 +363,7 @@ class DpDirectSsdWritePipeline(BasePipeline):
 
 class TblWritePipeline(BasePipeline):
     """Rebuild a TBL update zip, swapping in modified files from the folder."""
+    _apply_text = _apply_text
 
     def __init__(self, original_zip, assets_dir, output_zip,
                  log_cb, phase_cb, progress_cb, done_cb):
@@ -387,6 +409,7 @@ class TblWritePipeline(BasePipeline):
         self._check_cancel()
 
         self._set_phase(1)
+        self._apply_text()
         self._log("Scanning for modified files...", "info")
         baseline = read_checksums(self.assets_dir)
         if not baseline:

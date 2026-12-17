@@ -54,7 +54,7 @@ def test_the_runtime_arms_the_rows_and_nothing_else_on_such_a_card():
     src = open(RUNTIME, encoding="utf-8").read()
     assert 'if (n == 1 && str_eq(f[0], "only")) { mset_only = 1; return; }' in src
     assert "static int mset_cfg_only(void) { return mset_n && mset_only; }" in src
-    gate = src[src.index("    mset_arm();                               /* PAD-1382"):src.index("if (!insider_arm()) return;")]
+    gate = src[src.index("    mset_arm();                               /* PAD-1382"):src.index("if (!insider_arm()) {")]
     assert "|| acc_cfg_only() || mset_cfg_only())" in gate          # the "no modes" way out, before the score gate
     assert 'mset_cfg_only() ? "settings.cfg"' in gate
     # the armed line's slots match its arguments (13 %s: 12 names and the file)

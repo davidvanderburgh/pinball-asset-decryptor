@@ -282,6 +282,9 @@ _SAM_CAPS = Capabilities(
     transcribe=True,
     music_id=True,
     audio_duration_names=True,
+    # PAD-2159: the DMD's text lines are strings in the code update
+    # (sam_text.py), edited in place
+    replace_text=True,
 )
 
 # Spike 1: audio, display text and DMD pictures extract + write.  The master
@@ -836,6 +839,19 @@ class SternManufacturer(Manufacturer):
         program in place (shader_profile.patch64, spike3_settings.colour)."""
         # parity: only Spike 2 and 3 games draw through the patched shaders
         return self._era in ("spike2", "spike3")
+
+    @property
+    def text_can_grow(self):
+        """SAM edits its text in place (sam_text.py): never longer."""
+        return self._era != "sam"  # parity: SAM edits its text in place, so a line can never grow
+
+    def ensure_text_manifest(self, assets_dir, log_cb=None):
+        # PAD-2159: a SAM project extracted before its Text tab
+        # parity: only a SAM project made before the Text tab lacks its text list
+        if self._era != "sam":
+            return False
+        from . import sam_text
+        return sam_text.ensure_manifest(assets_dir, log_cb)
 
     @property
     def capabilities(self):

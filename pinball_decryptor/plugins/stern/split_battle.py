@@ -29,7 +29,7 @@ MAX_LOCATIONS = 8
 NAME_MAX = 14
 TITLE_MAX = 28
 ABILITY_NAME_MAX = 16
-BIO_MAX = 90
+BIO_MAX = 180   # round 14: the select screen wraps it into a box under the portrait
 SUB_MAX = 60
 
 #: what a fighter's ability can do: kind -> (the Fighters dialog's label, what its value is, the value's
@@ -52,7 +52,8 @@ LIT_KINDS = ("all", "rotate", "random")
 #: PAD-2078 round 6: a round's bonus shots (any round, the owner's number of them for each player): worth 2x or 3x,
 #: their lamps blinking or fading in and out, and how they move to another lit shot: never, once hit, every few
 #: seconds, or both. Round 7: a round has a 2x group ("bonus*") and a 3x group ("bonus3*"), each with its own count,
-#: look and movement, so both can be lit at once
+#: look and movement, so both can be lit at once. Round 14 (DoomWalrus666: "please allow for 4x shots as well"): a 4x
+#: group too ("bonus4*"), given the lit shots first, then the 3x, then the 2x
 BONUS_MAX = 4
 BONUS_LOOKS = ("blink", "fade")
 BONUS_MOVES = ("stay", "hit", "time", "both")
@@ -66,9 +67,10 @@ SWAP_EVERY = (2, 120, 10)
 #: way; 30 s at random with one worth double, multiball (three balls) all round
 _NO_BONUS = {"bonus": 0, "bonus_look": "blink", "bonus_move": "hit", "bonus_every": 10,
              "bonus3": 0, "bonus3_look": "blink", "bonus3_move": "hit", "bonus3_every": 10,
+             "bonus4": 0, "bonus4_look": "blink", "bonus4_move": "hit", "bonus4_every": 10,
              "swap": [], "swap_every": SWAP_EVERY[2], "swap_first": 1}
-#: the two bonus groups: their key prefix and what a hit on one is worth
-BONUS_GROUPS = (("bonus", 2), ("bonus3", 3))
+#: the bonus groups: their key prefix and what a hit on one is worth
+BONUS_GROUPS = (("bonus", 2), ("bonus3", 3), ("bonus4", 4))
 ROUNDS = [
     dict({"seconds": 75, "lit": "all", "count": 0, "every": 0, "balls": 1, "add_balls": 0, "add_at": 0}, **_NO_BONUS),
     dict({"seconds": 60, "lit": "rotate", "count": 2, "every": 10, "balls": 1, "add_balls": 2, "add_at": 30},
@@ -97,6 +99,11 @@ SIZE_DEFAULT = 200
 #: fighter's own size, percent of SIZE; the mode keeps the tallest of them on the screen, the rest shrink with it
 FIGHTER_SIZE = (50, 150)
 FIGHTER_SIZE_DEFAULT = 100
+#: PAD-2078 round 14 (DoomWalrus666: "Please add a setting for how long to show the round objectives ... This goes by
+#: too quickly for most players to read"): the seconds each round's card shows before the round starts. A card built
+#: before it has no "card" line and the mode keeps its old 3 s.
+CARD = (2, 15)
+CARD_DEFAULT = 5
 IDLE_STEP = 5
 IDLE_MAX = 120
 IDLE_VALUES = IDLE_MAX // IDLE_STEP + 1
@@ -455,6 +462,7 @@ def clean(cfg):
         "power": _int(cfg.get("power"), 5, 100, NUMBERS["power"]),
         "idle": idle_clean(cfg.get("idle", NUMBERS["idle"])),
         "size": _int(cfg.get("size"), SIZE[0], SIZE[1], SIZE_DEFAULT),
+        "card": _int(cfg.get("card"), CARD[0], CARD[1], CARD_DEFAULT),
         "music": {k: str(music.get(k) or "") for k in MUSIC_KEYS if music.get(k)},
     }
 
@@ -597,11 +605,13 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     L.append("numbers %d %d %d" % (cfg["health"], cfg["damage"], cfg["power"]))
     L.append("idle %d" % cfg.get("idle", NUMBERS["idle"]))       # PAD-2078 round 6: 0 never
     L.append("size %d" % cfg.get("size", SIZE_DEFAULT))           # round 10: the fighters' size, %
+    L.append("card %d" % cfg.get("card", CARD_DEFAULT))           # round 14: seconds a round's card shows
     for k, r in enumerate(cfg["rounds"]):
         L.append("round %d %d %s %d %d %d %d %d %d 2 %s %s %d %d %s %s %d" % (     # round 7: the 2x group, the 3x
             k + 1, r["seconds"], r["lit"], r["count"], r["every"], r["bonus"], r["balls"], r["add_balls"], r["add_at"],
             r["bonus_look"], r["bonus_move"], r["bonus_every"],
-            r["bonus3"], r["bonus3_look"], r["bonus3_move"], r["bonus3_every"]))
+            r["bonus3"], r["bonus3_look"], r["bonus3_move"], r["bonus3_every"])
+            + " %d %s %s %d" % (r["bonus4"], r["bonus4_look"], r["bonus4_move"], r["bonus4_every"]))   # round 14: 4x
         if r.get("swap"):                         # round 9: "swap <round> <mask> <seconds> <first player>"
             mask = 0
             for n in r["swap"]:
@@ -871,6 +881,7 @@ def page_state(project, game, port_text):
                         {"value": "time", "label": "Move in time"}, {"value": "both", "label": "Both"}],
         "idle_max": IDLE_MAX, "idle_step": IDLE_STEP,
         "size_min": SIZE[0], "size_max": SIZE[1],
+        "card_min": CARD[0], "card_max": CARD[1],
         "fsize_min": FIGHTER_SIZE[0], "fsize_max": FIGHTER_SIZE[1],
         "hold_min": SPECIAL_HOLD[0], "hold_max": SPECIAL_HOLD[1],
         "zoom_min": FRAME_ZOOM[0], "zoom_max": FRAME_ZOOM[1],

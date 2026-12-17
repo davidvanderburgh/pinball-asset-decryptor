@@ -419,6 +419,80 @@ def pictures(project, cfg, face):
     return out
 
 
+#: PAD-2078 round 14 (DoomWalrus666: "On the Characters Vs screen ... can a diagram of the playfield be shown with each
+#: player's shots highlighted in their color, the shots that switch should show both colors"): the diagram's pictures,
+#: drawn by the app from the port's lamp places (x 0-300, y 0-600: no art of the game's). MAP_NAMES[0] is the
+#: playfield; the others are white marks the mode tints: player 1's shots, player 2's, and a swap shot's two halves
+#: (the left half player 1's colour, the right half player 2's)
+MAP_NAMES = ("pfmap", "pfmap1", "pfmap2", "pfmapw1", "pfmapw2")
+MAP_SIZE = (220, 440)
+
+
+def shot_spots(port_text):
+    """``{shot name: (x, y)}``, the middle of each shot's inserts on the 300 x 600 playfield (shots with none left
+    out)."""
+    import re
+    bits = {}
+    for line in (port_text or "").splitlines():
+        m = re.match(r"shot\s+(0x[0-9a-fA-F]+)\s+(.+?)\s*$", line)
+        if m:
+            bits[m.group(2)] = int(m.group(1), 16)
+    pts = {}
+    for line in (port_text or "").splitlines():
+        m = re.match(r"lamp\s+\S+\s+(0x[0-9a-fA-F]+|0)\s+.*\bat (\d+),(\d+)", line)
+        if not m:
+            continue
+        mask, x, y = int(m.group(1), 16), int(m.group(2)), int(m.group(3))
+        if mask and (x or y):
+            for name, bit in bits.items():
+                if mask & bit:
+                    pts.setdefault(name, []).append((x, y))
+    return {n: (sum(p[0] for p in v) / len(v), sum(p[1] for p in v) / len(v)) for n, v in pts.items()}
+
+
+def playfield_maps(port_text, cfg):
+    """``[(name, PIL image)]``: the VS screen's playfield diagram (MAP_NAMES), [] when no shot has a place."""
+    from PIL import Image, ImageDraw
+    spots = shot_spots(port_text)
+    swap = {s for r in cfg.get("rounds") or [] for s in r.get("swap") or []}
+    side = [[s for s in (cfg["sides"][k].get("shots") or []) if s in spots and s not in swap] for k in range(2)]
+    swap = [s for s in swap if s in spots]
+    if not (side[0] or side[1] or swap):
+        return []
+    W, H = MAP_SIZE
+    k = W / 300.0
+
+    def pt(x, y):
+        return x * k, y * k
+    base = Image.new("RGBA", MAP_SIZE, (0, 0, 0, 0))
+    d = ImageDraw.Draw(base)
+    d.rounded_rectangle([3, 3, W - 4, H - 4], radius=round(60 * k), fill=(14, 14, 30, 225),
+                        outline=(235, 235, 245, 255), width=3)
+    for a, b2 in (((70, 470), (112, 540)), ((230, 470), (188, 540))):        # the slingshots' walls, the flippers
+        d.line([pt(*a), pt(*b2)], fill=(150, 150, 170, 255), width=3)
+    d.line([pt(112, 540), pt(140, 562)], fill=(235, 235, 245, 255), width=6)
+    d.line([pt(188, 540), pt(160, 562)], fill=(235, 235, 245, 255), width=6)
+    r = 11
+    for name, (x, y) in spots.items():                                     # every shot: a dim spot of its own
+        cx, cy = pt(x, y)
+        d.ellipse([cx - 5, cy - 5, cx + 5, cy + 5], fill=(90, 90, 110, 255))
+    out = [(MAP_NAMES[0], base)]
+
+    def marks(names, start=0, end=360):
+        im = Image.new("RGBA", MAP_SIZE, (0, 0, 0, 0))
+        dm = ImageDraw.Draw(im)
+        for name in names:                                  # a dark rim that stays dark when tinted, under them all;
+            cx, cy = pt(*spots[name])                       # a half mark's rim is only its own half, so the other
+            dm.pieslice([cx - r - 2, cy - r - 2, cx + r + 2, cy + r + 2], start, end, fill=(0, 0, 0, 255))   # half shows
+        for name in names:
+            cx, cy = pt(*spots[name])
+            dm.pieslice([cx - r, cy - r, cx + r, cy + r], start, end, fill=(255, 255, 255, 255))
+        return im
+    out += [(MAP_NAMES[1], marks(side[0])), (MAP_NAMES[2], marks(side[1])),
+            (MAP_NAMES[3], marks(swap, 90, 270)), (MAP_NAMES[4], marks(swap, 270, 450))]
+    return out
+
+
 def c_text(cfg_text):
     """The generated C: the settings as BATTLE_CFG, then battle_mode.c."""
     lines = ['"%s\\n"' % line.replace("\\", "\\\\").replace('"', '\\"')
@@ -461,7 +535,7 @@ def refresh(project, log=None):
     with open(source_file(), "rb") as f:
         src_digest = hashlib.sha1(f.read()).hexdigest()
     made_from = {"cfg": text, "source": src_digest, "pictures": [_stamp(p) if p else None for p in pics_src],
-                 "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 4,
+                 "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 5,
                  "frames": [SB.clean_frame(f.get("frame")) for side in cfg["fighters"] for f in side],
                  "intros": [[cue, _stamp(s)] for _k, _i, cue, s in intros],
                  "sprites": [f.get("sprite") for side in cfg["fighters"] for f in side]}
@@ -476,7 +550,7 @@ def refresh(project, log=None):
     from . import gfx_set
     os.makedirs(os.path.join(out, GEN_DIR), exist_ok=True)
     face, font = _font(FONT_PX)
-    pics = pictures(project, cfg, face)
+    pics = pictures(project, cfg, face) + playfield_maps(port_text, cfg)      # round 14: the VS screen's diagram
     from . import coop_play as CP
     gfx = os.path.join(out, GEN_DIR, SLUG + ".padgfx")
     cap = CP.DRAWN_SET_MAX - CP.DRAWN_SET_ROOM              # the runtime loads no set over 96 MB: no pictures at all
@@ -667,6 +741,31 @@ def _portrait_of(project, f, face):
     return placeholder(f, face)
 
 
+def bio_lines(text, width, w=420, h=128, size=22):
+    """PAD-2078 round 14: *text* wrapped as battle_mode.c text_box wraps a bio - lines no wider than *w* at the
+    spaces, the size coming down 2 px at a time (to 12) till they all fit in *h*. [(line, size)]; *width(t, px)*
+    measures."""
+    words = text.split()
+
+    def wrap(px):
+        out, cur = [], ""
+        for wd in words:
+            t = (cur + " " + wd) if cur else wd
+            if cur and width(t, px) > w:
+                out.append(cur)
+                cur = wd
+            else:
+                cur = t
+        return out + ([cur] if cur else [])
+    px = size
+    while px >= 12:
+        lines = wrap(px)
+        if len(lines) <= int(h / (px * 1.2)):
+            return [(ln, px) for ln in lines]
+        px -= 2
+    return [(ln, 12) for ln in wrap(12)[:6]]
+
+
 def select_preview(project, cfg, side, index):
     """PNG bytes of the fighter select screen of *side* with fighter *index* chosen, as battle_mode.c draw_select lays
     it out: the grid of cards and the chosen fighter's big card (the owner frames a portrait by it)."""
@@ -715,8 +814,20 @@ def select_preview(project, cfg, side, index):
     bx, by, bw, bh = _SEL_BIG
     card(index, bx, by, bw, bh, 1.0)
     d = ImageDraw.Draw(canvas)
-    d.text((bx, 460), str(cur.get("name") or ""), font=font(40), anchor="ma", fill=col + (255,))
-    d.text((bx, 506), str(cur.get("sub") or ""), font=font(22), anchor="ma", fill=(220, 220, 230, 255))
+    rim = {"stroke_fill": (255, 255, 255, 255)}             # round 14: the mode's white rim on a fighter's colour
+
+    def fit(text, px, w, least):
+        tw = d.textlength(text, font=font(px)) if text else 0
+        return max(least, px * w / tw) if tw > w else px
+    name, sub = str(cur.get("name") or ""), str(cur.get("sub") or "")
+    px = fit(name, 40, 430, 20)
+    d.text((bx, 460), name, font=font(px), anchor="ma", fill=col + (255,), stroke_width=round(min(4, max(1.5, px / 18))),
+           **rim)
+    d.text((bx, 506), sub, font=font(fit(sub, 22, 430, 14)), anchor="ma", fill=(220, 220, 230, 255))
+    ability = str((cur.get("ability") or {}).get("name") or "")
+    d.text((bx, 548), ability, font=font(fit(ability, 28, 430, 16)), anchor="ma", fill=(255, 230, 90, 255))
+    for k, (line, lpx) in enumerate(bio_lines(str(cur.get("bio") or "")[:91], lambda t, q: d.textlength(t, font=font(q)))):
+        d.text((bx, 594 + k * lpx * 1.2), line, font=font(lpx), anchor="ma", fill=(230, 230, 240, 255))
     out = io.BytesIO()
     canvas.convert("RGB").save(out, "PNG")
     return out.getvalue()

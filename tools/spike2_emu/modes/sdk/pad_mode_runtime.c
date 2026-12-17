@@ -3992,6 +3992,7 @@ static void drawn_add(const char *line);
 static void drawn_cover_set(int on, unsigned rgb);
 static void drawn_tick(void);
 static void drawn_film_add(const char *line);
+static void drawn_video_add(const char *line);
 static int drawn_film_show(const char *name, int on);
 static unsigned drawn_film_frames(const char *name);
 
@@ -19946,6 +19947,8 @@ static void on_acc_ball_end(pm_reg *r);
 
 static int coop_bonus_id;                   /* PAD-1028 round 3, the co-op section */
 static void coop_bonus_end(void);
+static int bcard_armed;                     /* PAD-2142, the co-op section */
+static void bcard_event(unsigned id);
 static int prc_bonus_id = -1;               /* PAD-2004 round 6: `event bonus_end` for the practice menu's loop */
 static void prc_bonus_seen(void);
 static int prc_held;                        /* PAD-2004 round 6: the practice menu owed in the player change */
@@ -19968,6 +19971,7 @@ static void on_event_dispatch(pm_reg *r)
         else on_ball_end(r);
     }
     if (coop_bonus_id >= 0 && r[0] == (unsigned)coop_bonus_id) coop_bonus_end();   /* PAD-1028: the cards on its screen */
+    if (bcard_armed) bcard_event((unsigned)r[0]);   /* PAD-2142: the teammate's card on the End of Ball Bonus */
     if (prc_bonus_id >= 0 && r[0] == (unsigned)prc_bonus_id) prc_bonus_seen();   /* PAD-2004 round 6 */
     on_team_dispatch(r);                         /* PAD-1052: ball 1 of the start menu's TEAM PLAY */
     /* PAD-663: from a process of the game's - a bus call on the game-logic thread only: the bus is called from other
@@ -26386,9 +26390,11 @@ static void coop_final_words_of(char *out, unsigned cap, int teams, unsigned lon
 #define COOP_CER_COVER 0x080c1cu
 
 /* PAD-1219: the ceremony begins - the cards' scene alone (and the clip behind it) on the glass, the final score up */
+static void bcard_off(const char *why);
 static void coop_cer_begin(void)
 {
     char words[80];
+    bcard_off("the awards ceremony began");
     coop_cer_keep = scene(coop_scr_scene);
     coop_cer_keep_player = scene_player_of(coop_scr_scene);
     if (!coop_final) coop_final = pm_node(coop_scr_scene, "PadCoopFinal");
@@ -26464,6 +26470,99 @@ static void coop_bonus_arm(void)
     else
         say("co-op awards: the cards show over the main play - this port names no %s",
             coop_bonus_id < 0 ? "bonus_end event" : "backdrop");
+}
+
+/* ---- PAD-2142: the teammate's character on their End of Ball Bonus, on Spike 3 --------------------------------------
+ * Spike 2 plays a copy of the game's bonus loop with the character in it (PAD-1123, cb above). Spike 3's bonus is a
+ * Godot scene with no loop the app can copy, so the runtime draws the character's bonus card itself (the picture
+ * layer, a drawn screen in coop.padgfx: the portrait in the bottom-right corner, the name across its foot) from the
+ * game's bonus_start to its bonus_end (every Spike 3 port names both), with the character's video, when it has one,
+ * streamed in the portrait under the card (coop.cfg `bonus_card <n> <screen> <@film or ->`). coop.turn is still the
+ * teammate whose ball ended: it moves on at the player change, after the bonus. */
+static struct {
+    char scr[CPK_CHARS][24];             /* the character's bonus card (a drawn screen), "" none */
+    char film[CPK_CHARS][24];            /* its video in the portrait ("@name"), "" none */
+    int start_id, end_id, ball_id, over_id;
+    int on;                              /* the character whose card is up, -1 none */
+    void *node;
+    unsigned says;
+} bcard = { .on = -1 };
+
+static void bcard_off(const char *why)
+{
+    int c = bcard.on;
+    if (c < 0) return;
+    bcard.on = -1;
+    if (bcard.node) pm_show(bcard.node, 0);
+    bcard.node = 0;
+    if (bcard.film[c][0]) drawn_film_show(bcard.film[c], 0);
+    if (bcard.says < 80) {
+        bcard.says++;
+        say("co-op characters: %s's bonus card taken off (%s)", coop_ch[c].name, why);
+    }
+}
+
+static void bcard_on(void)
+{
+    int c = coop.turn >= 1 && coop.turn <= 4 ? coop_pick_of[coop.turn] : -1;
+    if (bcard.on >= 0) bcard_off("another bonus began");
+    if (!pm_in_game() || coop_cer_up || !coop_teammates()) return;
+    if (c < 0 || c >= coop_ch_n || c >= CPK_CHARS || !bcard.scr[c][0]) {
+        if (bcard.says < 80) {
+            bcard.says++;
+            say("co-op characters: teammate %u's End of Ball Bonus - %s", coop.turn,
+                c < 0 ? "no character picked, the game's own bonus" : "this character has no picture or video");
+        }
+        return;
+    }
+    bcard.node = pm_node(coop_scr_scene, bcard.scr[c]);
+    if (!bcard.node) {
+        if (bcard.says < 80) {
+            bcard.says++;
+            say("co-op characters: %s's bonus card %s is not in the drawn set", coop_ch[c].name, bcard.scr[c]);
+        }
+        return;
+    }
+    bcard.on = c;
+    if (bcard.film[c][0] && !drawn_film_show(bcard.film[c], 1)) bcard.film[c][0] = 0;
+    pm_show(bcard.node, 1);
+    if (bcard.says < 80) {
+        bcard.says++;
+        say("co-op characters: teammate %u's End of Ball Bonus - %s's card in the bottom-right corner%s", coop.turn,
+            coop_ch[c].name, bcard.film[c][0] ? ", its video playing in it" : "");
+    }
+}
+
+/* the bus's events, on the game's thread (from on_event_dispatch) */
+static void bcard_event(unsigned id)
+{
+    if (bcard.start_id >= 0 && id == (unsigned)bcard.start_id) bcard_on();
+    else if (bcard.on >= 0 && bcard.end_id >= 0 && id == (unsigned)bcard.end_id) bcard_off("the bonus ended");
+    else if (bcard.on >= 0 && bcard.ball_id >= 0 && id == (unsigned)bcard.ball_id) bcard_off("the next ball began");
+    else if (bcard.on >= 0 && bcard.over_id >= 0 && id == (unsigned)bcard.over_id) bcard_off("the game ended");
+}
+
+static void bcard_arm(void)
+{
+    int k, n = 0;
+    for (k = 0; k < CPK_CHARS; k++) n += bcard.scr[k][0] != 0;
+    if (!n) return;
+    if (coop_scr_scene[0] != '@') {
+        say("co-op characters: bonus cards are for drawn screens (Spike 3) - left out");
+        return;
+    }
+    bcard.start_id = pm_event("bonus_start");
+    bcard.end_id = pm_event("bonus_end");
+    bcard.ball_id = pm_event("ball_start");
+    bcard.over_id = pm_event("game_over");
+    if (bcard.start_id < 0 || bcard.end_id < 0) {
+        say("co-op characters: this port names no bonus_start / bonus_end event - the characters stay off the End of "
+            "Ball Bonus");
+        return;
+    }
+    bcard_armed = 1;                            /* (on_event_dispatch hears them once events_arm hooks the bus) */
+    say("co-op characters: %d character(s) on their teammate's End of Ball Bonus (bonus_start %d to bonus_end %d)",
+        n, bcard.start_id, bcard.end_id);
 }
 
 /* the cards' backdrop: the bonus's loop behind the HUD (1 = up); 0 with an empty name: given back */
@@ -29850,6 +29949,20 @@ static void coop_line(const char *s)
         coop_cer_crop[k] = 0;
         return;
     }
+    if (str_starts(s, "bonus_card ")) {                                   /* PAD-2142: Spike 3's bonus card */
+        int n, k;
+        p = s + 11;
+        n = (int)number(&p, &ok);
+        if (!ok || n < 1 || n > CPK_CHARS) return;
+        while (*p == ' ') p++;
+        for (k = 0; p[k] && p[k] != ' ' && p[k] != '\r' && k + 1 < (int)sizeof bcard.scr[0]; k++) bcard.scr[n - 1][k] = p[k];
+        bcard.scr[n - 1][k] = 0;
+        for (p += k; *p == ' '; p++) ;
+        for (k = 0; *p == '@' && p[k] && p[k] != ' ' && p[k] != '\r' && p[k] != '\n' && k + 1 < (int)sizeof bcard.film[0]; k++)
+            bcard.film[n - 1][k] = p[k];
+        bcard.film[n - 1][k] = 0;
+        return;
+    }
     if (str_starts(s, "bonus_loop ")) {                                   /* PAD-1123: the game's bonus loop */
         int k;
         for (p = s + 11; *p == ' '; p++) ;
@@ -29891,6 +30004,7 @@ static void coop_line(const char *s)
         return;
     }
     if (str_starts(s, "drawn_film ")) { drawn_film_add(s + 11); return; }   /* PAD-2015: a video as frames */
+    if (str_starts(s, "drawn_video ")) { drawn_video_add(s + 12); return; } /* PAD-2142: a video streamed */
     if (str_starts(s, "drawn ")) { drawn_add(s + 6); return; }            /* PAD-2015: a drawn screen */
     if (str_starts(s, "screens ")) {                                      /* PAD-1031: the pick's own screens */
         for (p = s + 8; *p == ' '; p++) ;
@@ -30122,6 +30236,7 @@ static void coop_arm(void)
     if (coop_cards_on) coop_bonus_arm();                      /* PAD-1028 round 3: the cards over the last bonus */
     coop_chars_arm(e);                                        /* PAD-1031 */
     coop_bonus_chars_arm();                                   /* PAD-1123: the characters on the bonus */
+    bcard_arm();                                              /* PAD-2142: the characters on Spike 3's bonus */
     coop_users_arm();                                         /* PAD-1108 */
     say("co-op: armed - hold switch %u and press Start to add a teammate (add player 0x%08" PMA ", player change 0x%08" PMA ", "
         "player 0x%08" PMA ", ball 0x%08" PMA ", players 0x%08" PMA ")", coop.button, fn("coop_add_player"), fn("coop_player_change"),
@@ -43096,12 +43211,321 @@ static unsigned long gfx_sets_work(void)
     return sent;
 }
 
+#if PM_A64
+/* ---- PAD-2142: streamed films ----------------------------------------------------------------------------------------
+ * A co-op character's video and the awards ceremony video on a Spike 3 card play whole, at the size the glass shows
+ * them and 30 frames a second, as on Spike 2: no longer a few seconds of small frames packed in the picture set. The
+ * build encodes each into a FILM FILE beside mode.so (coop_play.film_file: "PADFILM1", width, height, frames a second,
+ * frames, then each frame's offset and size, each frame a JPEG followed by 64 zero bytes). A shown film is decoded by
+ * the game's own FFmpeg (libavcodec's MJPEG decoder, libswscale to RGBA; looked up on the libraries themselves, so
+ * the emulator's video stand-in never sees it) on a thread of ours: the frame due by the clock since it was shown,
+ * the ones it is too late for skipped. Each decoded frame is handed over (three buffers, as the lists are) to the
+ * renderer, which puts the newest on the film's texture before it draws. A film's quad names picture GFX_PICS + 1 +
+ * its stream, drawn like any picture; until a frame of the current showing is on GL it is left out. */
+#define GFX_STREAMS     20
+#define GFX_STREAM_SIDE 2048
+#define GFX_STREAM_PAD  64
+enum { GS_FREE, GS_OPEN };
+static struct gfx_stream {
+    volatile int state;
+    unsigned w, h, fps, n;
+    const unsigned char *map;
+    unsigned long len;
+    const unsigned *idx;                         /* n pairs: offset, size */
+    volatile int shown;
+    volatile unsigned long at;                   /* pm_ms() when it was shown */
+    volatile unsigned gen;                       /* each showing's number: the decoder starts over on a new one */
+    unsigned dgen;                               /* the decoder's: the showing it decodes for, the frame it did last */
+    long last;
+    unsigned char *buf[3];
+    unsigned bgen[3];
+    volatile unsigned ready;                     /* the buffer handed over last (| GFX_FRESH: not taken yet) */
+    unsigned back, front;
+    void *ctx, *sws;
+    int sws_fmt;
+    unsigned tex;                                /* the renderer's */
+    volatile unsigned tex_gen;
+    volatile unsigned decoded, skipped, put, bad;   /* this showing's: decoded, too late for, put on GL, refused */
+    volatile int why;                            /* the decoder's trouble (GSW_*), said by the tick */
+    int said;
+    char file[48];
+} gfx_stream[GFX_STREAMS];
+enum { GSW_NONE, GSW_LIB, GSW_OPEN, GSW_MEM, GSW_FRAME };
+static struct {
+    int looked, ok;
+    void *(*find)(int);
+    void *(*alloc_ctx)(const void *);
+    int (*open2)(void *, const void *, void *);
+    int (*send)(void *, const void *);
+    int (*recv)(void *, void *);
+    void *(*pkt_alloc)(void);
+    void *(*frame_alloc)(void);
+    void *(*sws_get)(int, int, int, int, int, int, int, void *, void *, const double *);
+    int (*sws_scale)(void *, const unsigned char *const *, const int *, int, int, unsigned char *const *, const int *);
+    void (*sws_free)(void *);
+    void *pkt, *frame;
+} gs_av;
+struct gs_ts { long s, ns; };
+static int (*gs_thread)(unsigned long *, const void *, void *(*)(void *), void *);
+static int (*gs_nap)(const struct gs_ts *, struct gs_ts *);
+static int gs_running;
+extern void *mmap(void *, __SIZE_TYPE__, int, int, int, long);
+extern int munmap(void *, __SIZE_TYPE__);
+
+/* the decoder's libraries, on the decoder's thread: 1 when every call is there */
+static int gs_av_look(void)
+{
+    void *c, *u, *s;
+    if (gs_av.looked) return gs_av.ok;
+    gs_av.looked = 1;
+    c = dlopen("libavcodec.so.59", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+    if (!c) c = dlopen("libavcodec.so.59", PIC_RTLD_NOW);
+    u = dlopen("libavutil.so.57", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+    if (!u) u = dlopen("libavutil.so.57", PIC_RTLD_NOW);
+    s = dlopen("libswscale.so.6", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+    if (!s) s = dlopen("libswscale.so.6", PIC_RTLD_NOW);
+    if (!c || !u || !s) return 0;
+    *(void **)&gs_av.find = dlsym(c, "avcodec_find_decoder");
+    *(void **)&gs_av.alloc_ctx = dlsym(c, "avcodec_alloc_context3");
+    *(void **)&gs_av.open2 = dlsym(c, "avcodec_open2");
+    *(void **)&gs_av.send = dlsym(c, "avcodec_send_packet");
+    *(void **)&gs_av.recv = dlsym(c, "avcodec_receive_frame");
+    *(void **)&gs_av.pkt_alloc = dlsym(c, "av_packet_alloc");
+    *(void **)&gs_av.frame_alloc = dlsym(u, "av_frame_alloc");
+    *(void **)&gs_av.sws_get = dlsym(s, "sws_getContext");
+    *(void **)&gs_av.sws_scale = dlsym(s, "sws_scale");
+    *(void **)&gs_av.sws_free = dlsym(s, "sws_freeContext");
+    if (!gs_av.find || !gs_av.alloc_ctx || !gs_av.open2 || !gs_av.send || !gs_av.recv || !gs_av.pkt_alloc
+        || !gs_av.frame_alloc || !gs_av.sws_get || !gs_av.sws_scale || !gs_av.sws_free)
+        return 0;
+    gs_av.pkt = gs_av.pkt_alloc();
+    gs_av.frame = gs_av.frame_alloc();
+    gs_av.ok = gs_av.pkt && gs_av.frame;
+    return gs_av.ok;
+}
+
+/* frame k of stream g into its back buffer and handed over; 1 when it was */
+static int gs_decode(struct gfx_stream *g, unsigned k)
+{
+    /* FFmpeg 5.1 (libavcodec 59): AVPacket data @24, size @32; AVFrame data[] @0, linesize[] @64, width @104,
+     * height @108, format @116. AV_CODEC_ID_MJPEG 7, AV_PIX_FMT_RGBA 26, SWS_BILINEAR 2. */
+    unsigned char *f;
+    unsigned char *dst[4] = { 0, 0, 0, 0 };
+    int stride[4] = { 0, 0, 0, 0 }, fw, fh, fmt, i;
+    if (!g->ctx) {
+        const void *codec = gs_av.find(7);
+        void *ctx = codec ? gs_av.alloc_ctx(codec) : 0;
+        if (!ctx || gs_av.open2(ctx, codec, 0) < 0) { g->why = GSW_OPEN; return 0; }
+        g->ctx = ctx;
+    }
+    if (!g->buf[0]) {
+        unsigned long sz = (unsigned long)g->w * g->h * 4;
+        for (i = 0; i < 3; i++) {
+            void *m = mmap(0, sz, 3, 0x22, -1, 0);
+            if (m == (void *)-1) { g->why = GSW_MEM; return 0; }
+            g->buf[i] = (unsigned char *)m;
+        }
+    }
+    *(const unsigned char **)((char *)gs_av.pkt + 24) = g->map + g->idx[2 * k];
+    *(int *)((char *)gs_av.pkt + 32) = (int)g->idx[2 * k + 1];
+    if (gs_av.send(g->ctx, gs_av.pkt) < 0 || gs_av.recv(g->ctx, gs_av.frame) < 0) { g->bad++; return 0; }
+    f = (unsigned char *)gs_av.frame;
+    fw = *(int *)(f + 104);
+    fh = *(int *)(f + 108);
+    fmt = *(int *)(f + 116);
+    if (fw != (int)g->w || fh != (int)g->h) { g->bad++; g->why = GSW_FRAME; return 0; }
+    if (!g->sws || fmt != g->sws_fmt) {
+        if (g->sws) gs_av.sws_free(g->sws);
+        g->sws = gs_av.sws_get(fw, fh, fmt, fw, fh, 26, 2, 0, 0, 0);
+        g->sws_fmt = fmt;
+        if (!g->sws) { g->bad++; g->why = GSW_FRAME; return 0; }
+    }
+    dst[0] = g->buf[g->back];
+    stride[0] = (int)g->w * 4;
+    gs_av.sws_scale(g->sws, (const unsigned char *const *)f, (const int *)(f + 64), 0, fh, dst, stride);
+    g->bgen[g->back] = g->dgen;
+    __sync_synchronize();
+    g->back = __sync_lock_test_and_set(&g->ready, g->back | GFX_FRESH) & 3u;
+    return 1;
+}
+
+/* the decoder's thread: every shown film's due frame */
+static void *gs_run(void *u)
+{
+    static const struct gs_ts busy = { 0, 2000000l }, idle = { 0, 20000000l };
+    (void)u;
+    if (!gs_av_look()) {
+        int s;
+        for (s = 0; s < GFX_STREAMS; s++) gfx_stream[s].why = GSW_LIB;
+        gs_running = -1;
+        return 0;
+    }
+    for (;;) {
+        int s, any = 0;
+        for (s = 0; s < GFX_STREAMS; s++) {
+            struct gfx_stream *g = &gfx_stream[s];
+            unsigned gen;
+            unsigned long due;
+            if (g->state != GS_OPEN || !g->shown || g->why == GSW_OPEN || g->why == GSW_MEM) continue;
+            any = 1;
+            gen = g->gen;
+            if (g->dgen != gen) g->dgen = gen, g->last = -1;
+            due = (unsigned long)((unsigned long long)(pm_ms() - g->at) * g->fps / 1000ull % g->n);
+            if ((long)due == g->last) continue;
+            if (g->last >= 0) g->skipped += (unsigned)((due + g->n - (unsigned long)g->last - 1) % g->n);
+            g->last = (long)due;
+            if (gs_decode(g, (unsigned)due)) g->decoded++;
+        }
+        gs_nap(any ? &busy : &idle, 0);
+    }
+    return 0;
+}
+
+/* a film file (beside mode.so) opened: its stream, or -1 (said why) */
+static int gfx_stream_open(const char *file)
+{
+    static const char *const dirs[] = { "/usr/local/padmode/", "/dump/" };
+    char path[160];
+    int s, d, fd = -1;
+    long len;
+    unsigned char *m;
+    const unsigned *h;
+    unsigned k;
+    for (s = 0; s < GFX_STREAMS && gfx_stream[s].state != GS_FREE; s++)
+        if (gfx_streq(gfx_stream[s].file, file)) return s;
+    if (s == GFX_STREAMS) { say("films: more than %d - %s left out", GFX_STREAMS, file); return -1; }
+    for (d = 0; d < 2 && fd < 0; d++) {
+        pm_snprintf(path, sizeof path, "%s%s", dirs[d], file);
+        fd = open(path, O_RDONLY);
+    }
+    if (fd < 0) { say("films: %s is not beside mode.so - left out", file); return -1; }
+    len = lseek(fd, 0, 2);
+    m = len >= 24 ? (unsigned char *)mmap(0, (unsigned long)len, 1, 2, fd, 0) : (unsigned char *)-1;
+    close(fd);
+    if (m == (unsigned char *)-1) { say("films: %s could not be read - left out", path); return -1; }
+    h = (const unsigned *)(m + 8);
+    if (m[0] != 'P' || m[1] != 'A' || m[2] != 'D' || m[3] != 'F' || m[4] != 'I' || m[5] != 'L' || m[6] != 'M' || m[7] != '1'
+        || !h[0] || !h[1] || h[0] > GFX_STREAM_SIDE || h[1] > GFX_STREAM_SIDE || !h[2] || h[2] > 60 || !h[3]
+        || (unsigned long)len < 24 + 8ul * h[3]) {
+        munmap(m, (unsigned long)len);
+        say("films: %s is not a film file this runtime reads - left out", path);
+        return -1;
+    }
+    for (k = 0; k < h[3]; k++) {
+        unsigned long off = h[4 + 2 * k], sz = h[5 + 2 * k];
+        if (!sz || off < 24 + 8ul * h[3] || off + sz + GFX_STREAM_PAD > (unsigned long)len) {
+            munmap(m, (unsigned long)len);
+            say("films: %s's frame %u is not in the file - left out", path, k);
+            return -1;
+        }
+    }
+    gfx_stream[s].w = h[0];
+    gfx_stream[s].h = h[1];
+    gfx_stream[s].fps = h[2];
+    gfx_stream[s].n = h[3];
+    gfx_stream[s].idx = h + 4;
+    gfx_stream[s].map = m;
+    gfx_stream[s].len = (unsigned long)len;
+    gfx_stream[s].back = 0;
+    gfx_stream[s].front = 2;
+    gfx_stream[s].ready = 1;
+    str_copy(gfx_stream[s].file, sizeof gfx_stream[s].file, file, sizeof gfx_stream[s].file);
+    __sync_synchronize();
+    gfx_stream[s].state = GS_OPEN;
+    return s;
+}
+
+/* stream s shown from its first frame (on 1) or taken off */
+static void gfx_stream_show(int s, int on)
+{
+    struct gfx_stream *g = &gfx_stream[s];
+    unsigned long tid;
+    if (s < 0 || s >= GFX_STREAMS || g->state != GS_OPEN) return;
+    if (on) {
+        g->decoded = g->skipped = g->put = g->bad = 0;
+        g->at = pm_ms();
+        __sync_synchronize();
+        g->gen++;
+    }
+    g->shown = on != 0;
+    if (on && !gs_running) {
+        gs_running = 1;
+        *(void **)&gs_thread = dlsym((void *)0, "pthread_create");
+        *(void **)&gs_nap = dlsym((void *)0, "nanosleep");
+        if (!gs_thread || !gs_nap || gs_thread(&tid, 0, gs_run, 0) != 0) {
+            gs_running = -1;
+            say("films: no thread to decode them on - the films are left out");
+        }
+    }
+}
+
+/* the decoder's trouble with stream s, said once a showing (by the tick) */
+static const char *gfx_stream_trouble(int s)
+{
+    static const char *const words[] = { "", "this card's FFmpeg libraries (libavcodec.so.59, libavutil.so.57, "
+        "libswscale.so.6) are not all there", "FFmpeg's MJPEG decoder did not open", "no memory for its frames",
+        "a frame is not the film's size" };
+    int w;
+    if (s < 0 || s >= GFX_STREAMS) return 0;
+    w = gfx_stream[s].why;
+    return w > 0 && w <= GSW_FRAME ? words[w] : 0;
+}
+
+/* the renderer's: each stream's newest frame onto its texture; the bytes sent */
+static unsigned long gfx_streams_work(void)
+{
+    unsigned long sent = 0;
+    int s;
+    for (s = 0; s < GFX_STREAMS; s++) {
+        struct gfx_stream *g = &gfx_stream[s];
+        if (g->state != GS_OPEN || !(g->ready & GFX_FRESH)) continue;
+        g->front = __sync_lock_test_and_set(&g->ready, g->front) & 3u;
+        __sync_synchronize();
+        if (g->w > (unsigned)gx_max_side || g->h > (unsigned)gx_max_side) continue;
+        if (!g->tex) {
+            gx.GenTextures(1, &g->tex);
+            gx.BindTexture(GX_TEXTURE_2D, g->tex);
+            gfx_tex_params();
+            gx.TexImage2D(GX_TEXTURE_2D, 0, GX_RGBA, (int)g->w, (int)g->h, 0, GX_RGBA, GX_UNSIGNED_BYTE, g->buf[g->front]);
+        } else {
+            gx.BindTexture(GX_TEXTURE_2D, g->tex);
+            if (gx.TexSubImage2D)
+                gx.TexSubImage2D(GX_TEXTURE_2D, 0, 0, 0, (int)g->w, (int)g->h, GX_RGBA, GX_UNSIGNED_BYTE, g->buf[g->front]);
+            else
+                gx.TexImage2D(GX_TEXTURE_2D, 0, GX_RGBA, (int)g->w, (int)g->h, 0, GX_RGBA, GX_UNSIGNED_BYTE, g->buf[g->front]);
+        }
+        g->tex_gen = g->bgen[g->front];
+        if (g->tex_gen == g->gen) g->put++;
+        sent += (unsigned long)g->w * g->h * 4;
+    }
+    return sent;
+}
+
+static int gfx_streams_fresh(void)
+{
+    int s;
+    for (s = 0; s < GFX_STREAMS; s++) if (gfx_stream[s].state == GS_OPEN && (gfx_stream[s].ready & GFX_FRESH)) return 1;
+    return 0;
+}
+
+static unsigned gfx_stream_tex(unsigned pic)
+{
+    unsigned s = pic - GFX_PICS - 1;
+    if (s >= GFX_STREAMS || gfx_stream[s].state != GS_OPEN || !gfx_stream[s].tex) return 0;
+    return gfx_stream[s].tex_gen == gfx_stream[s].gen ? gfx_stream[s].tex : 0;   /* this showing's frame, or none */
+}
+#endif
+
 static unsigned gfx_pic_tex(unsigned pic)
 {
     const struct gfx_pic *p;
     int st;
     if (!pic) return gx_white;
+#if PM_A64
+    if (pic > GFX_PICS) return gfx_stream_tex(pic);          /* PAD-2142: a film's */
+#else
     if (pic > GFX_PICS) return 0;
+#endif
     p = &gfx_pic[pic];
     if (!p->set || !p->tex) return 0;
     st = gfx_set[p->set - 1].state;
@@ -43159,7 +43583,7 @@ static void gfx_draw(struct gfx_list *L, int sw, int sh)
         gx.DrawArrays(GX_TRIANGLES, 0, 6);
     }
     for (b = 0; b < L->n_b; b++) {
-        unsigned t = gfx_pic_tex(L->b_pic[b]), pm = L->b_pic[b] ? gfx_pic[L->b_pic[b]].pm : 1;
+        unsigned t = gfx_pic_tex(L->b_pic[b]), pm = L->b_pic[b] && L->b_pic[b] <= GFX_PICS ? gfx_pic[L->b_pic[b]].pm : 1;
         if (!t) continue;                                    /* its picture is not on GL (yet, or any more) */
         if (pm != gfx_cur_pm) gx.Uniform1f(gx_u_pm, (float)(gfx_cur_pm = pm));
         if (L->b_add[b] != gfx_cur_add) {
@@ -43210,6 +43634,9 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int draw)
         gx.BindVertexArray(gx_vao);
         gx.BindBuffer(GX_ARRAY_BUFFER, gx_buf);
         sent = gfx_sets_work();
+#if PM_A64
+        sent += gfx_streams_work();                           /* PAD-2142: the films' newest frames */
+#endif
         gfx_up_bytes += sent;
 #if PM_A64
         if (flip_next && !draw && flip_fb[0].fb) flip_forget();   /* PAD-1673: nothing to draw: the game's buffers let go */
@@ -43279,6 +43706,9 @@ static unsigned gfx_swap(void *dpy, void *surf)
     }
     L = &gfx_list[gfx_front];
     for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
+#if PM_A64
+    work |= gfx_streams_fresh();
+#endif
     if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover)) {
         unsigned long long t = gfx_now_us(), dt;
         int draw = L->n_v > 6 || L->cover;
@@ -43935,12 +44365,23 @@ int pm_gfx_quad(const struct pm_quad *q)
     if (gfx_nq >= GFX_QUADS) { gfx_over++; return 0; }
     if (q->pic) {
         const struct gfx_pic *p;
-        if (q->pic < 1 || q->pic > GFX_PICS || !gfx_pic[q->pic].set) return 0;
-        p = &gfx_pic[q->pic];
-        sw = q->sw > 0 ? q->sw : p->lw;
-        sh = q->sh > 0 ? q->sh : p->lh;
-        u0 = (q->sw > 0 ? q->sx : 0) / p->lw; u1 = u0 + sw / p->lw;
-        v0 = (q->sh > 0 ? q->sy : 0) / p->lh; v1 = v0 + sh / p->lh;
+        float lw, lh;
+#if PM_A64
+        if (q->pic > GFX_PICS && q->pic <= GFX_PICS + GFX_STREAMS && gfx_stream[q->pic - GFX_PICS - 1].state == GS_OPEN) {
+            lw = (float)gfx_stream[q->pic - GFX_PICS - 1].w;          /* PAD-2142: a film's frame */
+            lh = (float)gfx_stream[q->pic - GFX_PICS - 1].h;
+        } else
+#endif
+        {
+            if (q->pic < 1 || q->pic > GFX_PICS || !gfx_pic[q->pic].set) return 0;
+            p = &gfx_pic[q->pic];
+            lw = p->lw;
+            lh = p->lh;
+        }
+        sw = q->sw > 0 ? q->sw : lw;
+        sh = q->sh > 0 ? q->sh : lh;
+        u0 = (q->sw > 0 ? q->sx : 0) / lw; u1 = u0 + sw / lw;
+        v0 = (q->sh > 0 ? q->sy : 0) / lh; v1 = v0 + sh / lh;
     } else {
         sw = q->sw;
         sh = q->sh;
@@ -44140,7 +44581,7 @@ void pm_gfx_clear(void)
  * then shows, until the next. The co-op code does not tell the two apart. The set is read on a thread of its own
  * first (pm_gfx_preload), so the game does not stop while it is read; until then the screens are "not found yet",
  * which the co-op code asks again for a second later. */
-#define DRAWN_MAX       64
+#define DRAWN_MAX       96               /* PAD-2142: 16 characters' pick, view, award and bonus cards */
 #define DRAWN_WORDS_PX  44.0f                  /* the words' size at scale 1: ~32 px capitals, as the HUD's text draws */
 #define DRAWN_WORDS_RGB 0xffe600u              /* scene_write.screen's words colour (1.0, 0.9, 0.0) */
 static struct drawn_scr {
@@ -44159,13 +44600,15 @@ static char drawn_file[64];
  * <frame h> <frames> <columns> <fps>`, the box in tenths of a stage pixel), drawn in turn under the cards: a
  * character's video in its card's window, the ceremony video behind the award cards (Spike 3 has no backdrop to play
  * a clip in, coop_play.film_frames) */
-#define DRAWN_FILMS 18
+#define DRAWN_FILMS 36                         /* PAD-2142: each character's pick and bonus films, and the ceremony */
 static struct drawn_film {
     char name[24];
     float x, y, w, h;
     unsigned fw, fh, frames, cols, fps, drawn;  /* drawn: frames put on the glass since it was shown */
     int pic, shown, frame;
     unsigned long at;
+    int stream;                                 /* PAD-2142: a streamed film's (-1: frames on a sheet) */
+    char file[48];                              /* its film file beside mode.so ("": a sheet's) */
 } drawn_film[DRAWN_FILMS];
 static int drawn_film_n;
 
@@ -44231,6 +44674,38 @@ static void drawn_film_add(const char *line)
     }
     f->pic = f->shown = f->frame = 0;
     f->drawn = 0;
+    f->stream = -1;
+    f->file[0] = 0;
+    drawn_film_n++;
+}
+
+/* PAD-2142: coop.cfg `drawn_video <name> <x> <y> <w> <h> <film file>` (the box in tenths of a stage pixel): a video
+ * played whole from its film file (the streamed films, above), its frame stretched over the box */
+static void drawn_video_add(const char *line)
+{
+    struct drawn_film *f;
+    unsigned k = 0;
+    const char *p = line;
+    if (drawn_film_n >= DRAWN_FILMS) { say("drawn screens: more than %d films - the rest left out", DRAWN_FILMS); return; }
+    f = &drawn_film[drawn_film_n];
+    while (*p == ' ') p++;
+    while (*p && *p != ' ' && *p != '\r' && *p != '\n' && k + 1 < sizeof f->name) f->name[k++] = *p++;
+    f->name[k] = 0;
+    f->x = drawn_num(&p) / 10.0f;
+    f->y = drawn_num(&p) / 10.0f;
+    f->w = drawn_num(&p) / 10.0f;
+    f->h = drawn_num(&p) / 10.0f;
+    while (*p == ' ') p++;
+    for (f->file[0] = 0, k = 0; *p && *p != ' ' && *p != '\r' && *p != '\n' && k + 1 < sizeof f->file; ) f->file[k++] = *p++;
+    f->file[k] = 0;
+    if (!f->name[0] || !f->file[0] || f->w <= 0 || f->h <= 0) {
+        say("drawn screens: a drawn_video line that does not hold together (\"%s\") - left out", line);
+        return;
+    }
+    f->fw = f->fh = f->frames = f->cols = f->fps = 0;
+    f->pic = f->shown = f->frame = 0;
+    f->drawn = 0;
+    f->stream = -1;
     drawn_film_n++;
 }
 
@@ -44263,6 +44738,22 @@ static int drawn_load(const char *file)
     }
     for (i = 0; i < drawn_film_n; i++) {
         unsigned w = 0, h = 0;
+#if PM_A64
+        if (drawn_film[i].file[0]) {           /* PAD-2142: streamed from its film file */
+            struct drawn_film *f = &drawn_film[i];
+            f->stream = gfx_stream_open(f->file);
+            f->pic = f->stream >= 0 ? GFX_PICS + 1 + f->stream : 0;
+            if (f->pic) {
+                f->fw = gfx_stream[f->stream].w;
+                f->fh = gfx_stream[f->stream].h;
+                f->frames = gfx_stream[f->stream].n;
+                f->fps = gfx_stream[f->stream].fps;
+                say("drawn screens: film %s - %u frames of %ux%u, %u a second (%.1f s), streamed from %s, in a %.0fx%.0f box",
+                    f->name, f->frames, f->fw, f->fh, f->fps, (double)f->frames / f->fps, f->file, f->w, f->h);
+            }
+            continue;
+        }
+#endif
         drawn_film[i].pic = pm_gfx_picture(drawn_set, drawn_film[i].name);
         if (drawn_film[i].pic) pm_gfx_picture_size(drawn_film[i].pic, &w, &h);
         if (drawn_film[i].pic && (w < drawn_film[i].fw * drawn_film[i].cols
@@ -44341,6 +44832,17 @@ static void drawn_publish(void)
         struct drawn_film *f = &drawn_film[i];
         struct pm_quad q = { 0 };
         if (!f->shown || !f->pic) continue;
+        if (f->stream >= 0) {                  /* PAD-2142: the whole frame, its texture kept new by the renderer */
+            q.pic = f->pic;
+            q.x = f->x;
+            q.y = f->y;
+            q.scale_x = f->w / f->fw;
+            q.scale_y = f->h / f->fh;
+            q.alpha = 1;
+            q.depth = -2.0f + i * 0.01f;
+            pm_gfx_quad(&q);
+            continue;
+        }
         f->frame = (int)(((pm_ms() - f->at) * f->fps / 1000) % f->frames);
         q.pic = f->pic;
         q.sx = (float)((unsigned)f->frame % f->cols * f->fw);
@@ -44418,6 +44920,16 @@ static void drawn_tick(void)
     if (drawn_state != 2) return;
     for (i = 0; i < drawn_film_n && !drawn_dirty; i++) {   /* a film shown: its next frame is a new list */
         struct drawn_film *f = &drawn_film[i];
+#if PM_A64
+        if (f->stream >= 0) {                  /* PAD-2142: no new list for its frames; its decoder's trouble said */
+            const char *why = f->shown ? gfx_stream_trouble(f->stream) : 0;
+            if (why && !gfx_stream[f->stream].said) {
+                gfx_stream[f->stream].said = 1;
+                say("drawn screens: film %s is not played - %s", f->name, why);
+            }
+            continue;
+        }
+#endif
         if (f->shown && f->pic && (int)(((pm_ms() - f->at) * f->fps / 1000) % f->frames) != f->frame) drawn_dirty = 1;
     }
     if (!(drawn_dirty || drawn_unready)) return;
@@ -44441,6 +44953,16 @@ static int drawn_film_show(const char *name, int on)
         if (f->shown == (on != 0)) return 1;
         f->shown = on != 0;
         if (on) f->at = pm_ms(), f->frame = 0, f->drawn = 0;
+#if PM_A64
+        if (f->stream >= 0) {                  /* PAD-2142 */
+            struct gfx_stream *g = &gfx_stream[f->stream];
+            if (on) g->said = 0;
+            else
+                say("drawn screens: film %s played %.1f s - %u frames decoded, %u on the glass, %u skipped (late), %u bad",
+                    f->name, (pm_ms() - f->at) / 1000.0, g->decoded, g->put, g->skipped, g->bad);
+            gfx_stream_show(f->stream, on);
+        }
+#endif
         drawn_publish();
         return 1;
     }
@@ -44453,7 +44975,12 @@ static unsigned drawn_film_frames(const char *name)
     int i;
     if (name && name[0] == '@') name++;
     for (i = 0; name && i < drawn_film_n; i++)
-        if (str_eq(drawn_film[i].name, name)) return drawn_film[i].drawn;
+        if (str_eq(drawn_film[i].name, name))
+#if PM_A64
+            return drawn_film[i].stream >= 0 ? gfx_stream[drawn_film[i].stream].put : drawn_film[i].drawn;
+#else
+            return drawn_film[i].drawn;
+#endif
     return 0;
 }
 

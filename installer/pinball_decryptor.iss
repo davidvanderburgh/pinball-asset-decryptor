@@ -228,6 +228,12 @@ Source: "{#ProjectDir}\tools\pbio_emu\*"; DestDir: "{app}\tools\pbio_emu"; \
 Source: "{#ProjectDir}\tools\pb_modes\*"; DestDir: "{app}\tools\pb_modes"; \
     Flags: recursesubdirs ignoreversion; \
     Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.upd"
+; PAD-2155: the American Pinball / Dutch Pinball custom modes (the Modes tab): the build
+; (mkprocmodes.py), the launcher loader, every game's port (ports/*.json) and the example
+; modes the Modes tab seeds a game's folder with.  The runtime is tools/spooky_emu's proc/.
+Source: "{#ProjectDir}\tools\proc_modes\*"; DestDir: "{app}\tools\proc_modes"; \
+    Flags: recursesubdirs ignoreversion; \
+    Excludes: "__pycache__\*,*.pyc,*.pyo,*.log,*.png,*.pkg"
 ; The video-mode player (tools/padvm, PAD-1677): runs the custom video modes
 ; of Spike 1, AP, BoF, DP, PB and Spooky games.  It carries BUILT files - padvm_fast.so,
 ; padvm_pbio.so, padvm_py.so - so .so must never join the excludes.

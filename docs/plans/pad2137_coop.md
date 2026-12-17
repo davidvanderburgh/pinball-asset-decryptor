@@ -58,8 +58,8 @@ Co-op Play: Off / Co-op / Teams, read at each game's start.
 
 ## Status
 
-- [ ] JJP runtime, checker, editor, Service menu row, MODES.md, tests, rig proof
-- [ ] Spooky Unity, Godot, P-ROC, pinHeck
-- [ ] Pinball Brothers
-- [ ] Online co-op on the Network tab for JJP, Spooky and PB
-- [ ] After shots
+- [x] JJP runtime, checker, editor, Service menu row, MODES.md, tests, rig proof (Godfather 02.03: banner, co-op result and records, Teams result, feed "cooperation" and "team" with online counts)
+- [x] Spooky Unity (Halloween 78), Godot (Looney), P-ROC (Rick and Morty), pinHeck (Domino's) - all rig proven; pinHeck keeps records in RAM and has no online co-op (no network on the machine)
+- [x] Pinball Brothers (Queen rig proof)
+- [x] Online co-op on the Network tab for JJP, Spooky and PB
+- [x] After shots

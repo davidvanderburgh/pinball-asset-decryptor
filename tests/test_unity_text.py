@@ -106,3 +106,19 @@ def test_real_unity_title_write_and_revert(tmp_path):
     unity_text.apply_text_edits(P, str(data))
     seen = {r["original"] for r in unity_text.scan(P, str(data))}
     assert "SHAGGY" in seen and "EXTRA BALL!" in seen
+
+
+def test_the_text_tabs_folder_stays_out_of_a_build(tmp_path):
+    from pinball_decryptor.core.checksums import (CHECKSUMS_FILE,
+                                                  pad_entries_at_root)
+    (tmp_path / "text").mkdir()
+    (tmp_path / "text" / "strings.tsv").write_text("x")
+    (tmp_path / "game").mkdir()
+    (tmp_path / CHECKSUMS_FILE).write_text("%s  game/a\n" % ("0" * 32))
+    skip = pad_entries_at_root(str(tmp_path))
+    assert "text" in skip and "game" not in skip
+    (tmp_path / CHECKSUMS_FILE).write_text(
+        "%s  game/a\n%s  text/a\n" % ("0" * 32, "1" * 32))
+    assert "text" in pad_entries_at_root(str(tmp_path))  # only the manifest
+    (tmp_path / "text" / "a").write_text("the game's")
+    assert "text" not in pad_entries_at_root(str(tmp_path))

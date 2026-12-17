@@ -84,16 +84,29 @@ def pad_entries_at_root(source_dir, extra=()):
     ``.hashcache.json`` ...). A packer that zips the whole project folder
     leaves these out (PAD-2124: an American Pinball build shipped them).
 
-    The baseline check keeps a game's own root dotfile in the build."""
+    The baseline check keeps a game's own root dotfile in the build.  The
+    Text tab's ``text/`` folder (core.text_manifest, PAD-2159) is ours by
+    the same test, and also when it holds nothing but the manifest (Extract
+    writes it before the baseline, so the baseline lists it)."""
     skips = set(NON_ASSET_DIRS) | set(extra)
     try:
         names = os.listdir(source_dir)
     except OSError:
         return skips
-    if not any(n.startswith(".") for n in names):
+    from .text_manifest import FILENAME as text_manifest_file
+    from .text_manifest import RELDIR as text_dir
+    ours = [n for n in names if n.startswith(".") or n == text_dir]
+    if not ours:
         return skips
     shipped = {rel.split("/")[0] for rel in read_baseline_any(source_dir)}
-    skips.update(n for n in names if n.startswith(".") and n not in shipped)
+    skips.update(n for n in ours if n not in shipped)
+    if text_dir in names:
+        try:
+            if os.listdir(os.path.join(source_dir, text_dir)) == [
+                    text_manifest_file]:
+                skips.add(text_dir)
+        except OSError:
+            pass
     return skips
 
 

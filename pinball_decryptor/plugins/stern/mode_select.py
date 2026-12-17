@@ -132,7 +132,7 @@ def save_adj_of(game_elf):
     """PAD-2004 round 7: the id of the game's BALL SAVE TIME adjustment in program *game_elf* (bytes), or None."""
     try:
         from .adjustments import AdjustmentTable
-        return AdjustmentTable(bytes(game_elf)).by_name.get(SAVE_ADJ)
+        return AdjustmentTable(bytes(game_elf), wide_ok=True).by_name.get(SAVE_ADJ)   # PAD-2141: Spike 3's too
     except Exception:                                   # noqa: BLE001 - a program the reader cannot read: no id
         return None
 

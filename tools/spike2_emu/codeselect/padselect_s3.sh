@@ -99,6 +99,7 @@ good_dir() {
 # gets (a mode hook appends its own after it).
 MENU_SO=${PADSELECT_MENU_SO:-$P/padmenu.so}
 MENU_RUN=${PADSELECT_MENU_RUN:-/tmp/padmenu.so}
+MENU_CONF=${PADSELECT_MENU_CONF:-/tmp/padmenu.conf}
 menu_back() {
     [ -f "$MENU_SO" ] || return 0
     if cp -f "$MENU_SO" "$MENU_RUN" 2>/dev/null; then
@@ -107,6 +108,9 @@ menu_back() {
     # the card's back_hold=<seconds> (Menu settings; 0 = off), else padmenu's own 3 s
     _bh=$(awk -F= '/^[ \t]*back_hold[ \t]*=/ { v = $2; gsub(/[^0-9]/, "", v); print v }' "$CONF" 2>/dev/null | tail -n 1)
     [ -n "$_bh" ] && export PADMENU_HOLD_MS=$((_bh * 1000))
+    # PAD-2141: the card's images.conf where padmenu.so and the mode runtime read it after the bind (the BOOT MENU
+    # and BOOT MENU TIMER rows: menu_rows=, boot_menu=, timeout=)
+    cp -f "$CONF" "$MENU_CONF" 2>/dev/null || log "could not copy $CONF to $MENU_CONF: the BOOT MENU rows do nothing"
         log "holding BACK (back_hold=, else 3 s) restarts into this menu ($MENU_RUN)"
     else
         log "could not copy $MENU_SO to $MENU_RUN: no way back to the menu without a power cycle"

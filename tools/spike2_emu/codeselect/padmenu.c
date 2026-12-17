@@ -42,6 +42,9 @@
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#ifdef PADMENU_S3
+#include <link.h>
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -89,7 +92,9 @@
 #define BACK_SW_DEFAULT 5
 #elif defined(PADMENU_S3)
 #define CMD_DEFAULT     ""
-#define REBOOT_SH       "sync; exec ${CODESELECT_REBOOT:-reboot}"
+/* PAD-2141: the note on /data asks s3select for its menu, so a hold restarts into it even when the service
+ * menu's BOOT MENU is Off (the menu hidden at power-up) */
+#define REBOOT_SH       ": > /data/codeselect.menu 2>/dev/null; sync; exec ${CODESELECT_REBOOT:-reboot}"
 #define BACK_BYTE       0
 #define CAB_DEV         "/dev/spidev4.0"
 #else
@@ -118,7 +123,9 @@ __asm__(".symver pthread_create,pthread_create@GLIBC_2.2.5");
 #if defined(PADMENU_FAST)
 #define CONF_PATH       "/home/pinball/extracted/decrypt/padselect/images.conf"
 #elif defined(PADMENU_S3)
-#define CONF_PATH       ""
+/* padselect.sh's copy of the card's images.conf (PAD-2141): the bind hides /games/pad, and a shell between it and
+ * the game (a mode card's hook) drops PADMENU_CONF, so the place is fixed; a single-game card has none */
+#define CONF_PATH       "/tmp/padmenu.conf"
 #else
 #define CONF_PATH       "/usr/local/codeselect/images.conf"
 #endif
@@ -176,6 +183,9 @@ static int is_cab_path(const char *p)
 
 static void fd_reset(int fd);              /* a reader's per-fd state, afresh */
 static void nb_forget(int fd);             /* the node bus watcher's, afresh (Spike 2) */
+#ifdef PADMENU_S3
+static void card_poll(void);               /* BOOT MENU / BOOT MENU TIMER: the card's value kept (PAD-2141) */
+#endif
 
 static void note_open(int fd, const char *path)
 {
@@ -609,11 +619,336 @@ int ioctl(int fd, unsigned long req, ...)
     r = real_ioctl(fd, req, arg);
     if (r >= 0 && hold_ms > 0)
         look(fd, req, arg);
+#ifdef PADMENU_S3
+    if (r >= 0)
+        card_poll();                     /* BOOT MENU / BOOT MENU TIMER (PAD-2141) */
+#endif
     return r;
 }
 #endif
 
 static int conf_word(const char *path, const char *key, char *out, size_t outlen);
+#if !defined(PADMENU_FAST)
+/* ---- WHAT THE ROWS' FILES ARE, ON BOTH CPU BOARDS ----------------------------------------------
+ * padmenu.cfg (boot_flip.py) is written by the app beside the mode runtime: /usr/local/padmode on Spike 2,
+ * /games/pad/padmode on Spike 3 (PAD-2141; a multi-boot card binds the chosen game's tree over /games, so it is
+ * that game's).  A shared row's value is the runtime's, in ROW_STATE. */
+#ifdef PADMENU_S3
+#define ROW_CFG     "/games/pad/padmode/padmenu.cfg"
+#else
+#define ROW_CFG     "/usr/local/padmode/padmenu.cfg"
+#endif
+#define ROW_CFG_RIG "/dump/padmenu.cfg"           /* the emulator puts a card's runtime files in /dump */
+#define ROW_STATE   "/dump/pad_settings.state"
+#define ROW_SHARED  0xfade0000ul
+static char row_state[128] = ROW_STATE;
+static FILE *trace;
+
+
+static void tr(const char *fmt, ...)
+{
+    va_list ap;
+    if (!trace)
+        return;
+    fprintf(trace, "%lld ", now_ms());
+    va_start(ap, fmt);
+    vfprintf(trace, fmt, ap);
+    va_end(ap);
+    fputc('\n', trace);
+    fflush(trace);
+}
+
+#ifdef PADMENU_S3
+/* the game's load base: Spike 3's game is a PIE, and padmenu.cfg names a row's word by its address in the program
+ * file (PAD-2141).  The first object dl_iterate_phdr reports is the program itself. */
+static int base_cb(struct dl_phdr_info *info, size_t size, void *data)
+{
+    (void)size;
+    *(unsigned long *)data = (unsigned long)info->dlpi_addr;
+    return 1;
+}
+
+static unsigned long game_base(void)
+{
+    static unsigned long base;
+    static int known;
+    if (!known) {
+        dl_iterate_phdr(base_cb, &base);
+        known = 1;
+    }
+    return base;
+}
+#endif
+
+
+/* ---- BOOT MENU and BOOT MENU TIMER: THE CARD'S ONE VALUE (Simon, 2026-11-27) -------------------
+ * Simon: "No boot menu with facility to enable/disable via service menu. Boot menu with ditto. Bootmenu - no service
+ * menu option (always boots to menu). We should also be able to set boot menu timer OFF/15 seconds. 30 seconds".
+ * A game the app wrote with those rows ticked has, in padmenu.cfg (boot_flip.py card_lines):
+ *     boot_show  <the value's word> <key> <default>      0 Off (the start-up screen, then the last game), 1 On
+ *     boot_timer <the value's word> <key> <default>      the menu's countdown, seconds, 0 Off (wait for START)
+ * The boot menu is the CARD's, so its value is one for the whole card: CARD_FILE on the data partition every game of the
+ * card shares, "menu <0|1>" and "timer <s>", which codeselect reads at power-up.  Only where the Multi-boot tab lets the
+ * service menu decide (images.conf menu_rows=on).  Until a game's menu changes it the card's value is images.conf's
+ * (boot_menu=hidden is Off, timeout= the seconds).
+ *
+ * EVERY GAME SHOWS THE CARD'S VALUE.  A row of the game's own is a word of the game's settings, which it reads from its
+ * store at boot (0 first, then the stored value): once the game has been talking to its boards for CARD_SETTLE_MS, the
+ * card's value is written into the word (where the mapping is writable) and that is what the menu shows; the game stores
+ * it with its settings the next time it saves them.  A shared row (MORE SETTINGS, the word at 0xfade0000 and up) is the
+ * mode runtime's, which loads the card's value itself (pad_mode_runtime.c "the boot menu's own"); its value is read
+ * from /dump/pad_settings.state, as BOOT MENU FLIPPER's.
+ *
+ * A CHANGE.  The word (or the state file's line) is looked at every CARD_POLL_MS; a value other than the one last
+ * seen is the operator's, and goes in CARD_FILE - the last change in any game's menu wins. */
+#define CARD_FILE      "/data/padmenu.boot"
+#define CARD_SETTLE_MS 5000
+#define CARD_POLL_MS   500
+struct card_row { unsigned long addr; char key[40]; int def, seen, ok, shared; };   /* shared: a MORE SETTINGS row's
+                                                 * (its word the runtime's); a 64-bit game's own rows lie above it */
+static struct card_row card_show, card_timer;   /* addr 0: not on this game */
+static int card_on;                             /* images.conf menu_rows=on, and a row here */
+static int card_menu = 1, card_secs = -1;       /* the card's value: menu shown, the countdown (-1: codeselect's own) */
+static char card_path[160] = CARD_FILE;
+static long long card_first = -1, card_due;
+static long card_settle = CARD_SETTLE_MS;          /* PADMENU_CARD_SETTLE_MS: the tests' */
+static int card_put;                            /* the card's value is in the rows (or there was nothing to put) */
+
+#ifdef PADMENU_S3
+/* Spike 3: a row of the game's own lies in one of the program's load segments (its headers say which, and whether
+ * it is writable) - no /proc needed, which the rig's chroot does not have */
+struct seg_q { unsigned long a; int write, ok; };
+static int seg_cb(struct dl_phdr_info *info, size_t size, void *data)
+{
+    struct seg_q *q = data;
+    int i;
+    (void)size;
+    for (i = 0; i < info->dlpi_phnum; i++) {
+        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+        unsigned long lo = info->dlpi_addr + ph->p_vaddr;
+        if (ph->p_type == PT_LOAD && q->a >= lo && q->a + 4 <= lo + ph->p_memsz
+                && (ph->p_flags & PF_R) && (!q->write || (ph->p_flags & PF_W)))
+            q->ok = 1;
+    }
+    return 1;                                   /* the first object, the game, only */
+}
+#endif
+
+static int card_mapped(unsigned long a, int write)
+{
+    FILE *f;
+    char line[256];
+    int ok = 0;
+#ifdef PADMENU_S3
+    {
+        struct seg_q q = { a, write, 0 };
+        dl_iterate_phdr(seg_cb, &q);
+        if (q.ok)
+            return 1;
+    }
+#endif
+    if (!(f = fopen("/proc/self/maps", "r")))
+        return 0;
+    while (fgets(line, sizeof line, f)) {
+        unsigned long lo, hi;
+        char perm[8];
+        if (sscanf(line, "%lx-%lx %7s", &lo, &hi, perm) == 3 && a >= lo && a + 4 <= hi
+                && perm[0] == 'r' && (!write || perm[1] == 'w')) {
+            ok = 1;
+            break;
+        }
+    }
+    fclose(f);
+    return ok;
+}
+
+/* the card's value, as CARD_FILE has it (lines not there keep what images.conf said) */
+static void card_read(void)
+{
+    FILE *f = fopen(card_path, "r");
+    char line[64];
+    int v;
+    if (!f)
+        return;
+    while (fgets(line, sizeof line, f)) {
+        if (sscanf(line, "menu %d", &v) == 1 && (v == 0 || v == 1))
+            card_menu = v;
+        else if (sscanf(line, "timer %d", &v) == 1 && v >= 0 && v <= 600)
+            card_secs = v;
+    }
+    fclose(f);
+}
+
+static void card_write(void)
+{
+    char tmp[200];
+    FILE *f;
+    snprintf(tmp, sizeof tmp, "%s.tmp", card_path);
+    if (!(f = fopen(tmp, "w"))) {
+        tr("BOOT MENU: %s cannot be written - the change is this game's only", tmp);
+        return;
+    }
+    fprintf(f, "menu %d\n", card_menu);
+    if (card_secs >= 0)
+        fprintf(f, "timer %d\n", card_secs);
+    fflush(f);
+    fsync(fileno(f));
+    fclose(f);
+    if (rename(tmp, card_path) != 0)
+        tr("BOOT MENU: %s could not be put in place", card_path);
+    else
+        tr("BOOT MENU: the card's value is now menu %d, timer %d (%s)", card_menu, card_secs, card_path);
+}
+
+/* a row's value now: its word, or the runtime's file by key; -1 when there is none to read */
+static int card_value(struct card_row *r)
+{
+    if (!r->shared) {
+        if (r->ok < 0)
+            r->ok = card_mapped(r->addr, 0);
+        return r->ok ? (int)*(volatile uint32_t *)(uintptr_t)r->addr : -1;
+    } else {
+        FILE *f = fopen(row_state, "r");
+        char line[96];
+        size_t k = strlen(r->key);
+        int v = -1;
+        if (f) {
+            while (fgets(line, sizeof line, f))
+                if (!strncmp(line, r->key, k) && line[k] == ' ')
+                    v = atoi(line + k + 1);
+            fclose(f);
+        }
+        return v;
+    }
+}
+
+/* the card's value as the row shows it: Off / On; the countdown in the row's 0 / 15 / 30 (a row of its own steps by
+ * 15: another tab value shows as the nearest) */
+static int card_shown(struct card_row *r)
+{
+    if (r == &card_show)
+        return card_menu;
+    if (card_secs < 0)
+        return r->def;
+    if (r->shared)
+        return card_secs > 30 ? 30 : card_secs;
+    return card_secs == 0 ? 0 : card_secs <= 22 ? 15 : 30;
+}
+
+static void card_tick(long long t)
+{
+    struct card_row *rows[2] = { &card_show, &card_timer };
+    int i, changed = 0;
+    if (!card_on)
+        return;
+    if (card_first < 0)
+        card_first = t;
+    if (t - card_first < card_settle || t < card_due)
+        return;
+    card_due = t + CARD_POLL_MS;
+    for (i = 0; i < 2; i++) {
+        struct card_row *r = rows[i];
+        int v;
+        if (!r->addr)
+            continue;
+        if (!card_put && !r->shared && card_mapped(r->addr, 1)) {
+            /* the menu shows the card's: the word and its check byte (the inverse of the word's byte sum, as the
+             * runtime's mset_put) - a word alone is a bad record to the game, which shows the row's default */
+            uint32_t v = (uint32_t)card_shown(r);
+            *(volatile uint32_t *)(uintptr_t)r->addr = v;
+            ((volatile unsigned char *)(uintptr_t)r->addr)[4] = (unsigned char)~(unsigned char)(v + (v >> 8) + (v >> 16)
+                                                                                             + (v >> 24));
+            tr("%s: the card's value %d put in the row (0x%08lx)", r->key, card_shown(r), r->addr);
+        }
+        v = card_value(r);
+        if (!card_put) {
+            if (v < 0)
+                tr("%s: the row's word 0x%08lx cannot be read here: its changes are not kept", r->key, r->addr);
+            r->seen = v;                         /* the value from here on; a change from it is the operator's */
+            continue;
+        }
+        if (v < 0 || v == r->seen)
+            continue;
+        tr("%s: %d -> %d in the service menu", r->key, r->seen, v);
+        r->seen = v;
+        if (r == &card_show && (v == 0 || v == 1)) {
+            card_menu = v;
+            changed = 1;
+        } else if (r == &card_timer && v >= 0 && v <= 600) {
+            card_secs = v;
+            changed = 1;
+        }
+    }
+    card_put = 1;
+    if (changed)
+        card_write();
+}
+
+/* padmenu.cfg's boot_show / boot_timer lines, and the card's value to start from (flip_init) */
+static void card_init(const char *conf, const char *line)
+{
+    struct card_row *r = !strncmp(line, "boot_show", 9) ? &card_show : !strncmp(line, "boot_timer", 10) ? &card_timer
+                       : NULL;
+    unsigned long a;
+    char key[40], w[32];
+    int d;
+    if (r && sscanf(line, "%*s %lx %39s %d", &a, key, &d) == 3 && a) {
+        r->shared = a >= ROW_SHARED;
+#ifdef PADMENU_S3
+        if (!r->shared)
+            a += game_base();                   /* Spike 3's game is PIE: the cfg's word is from its load base */
+#endif
+        r->addr = a;
+        snprintf(r->key, sizeof r->key, "%s", key);
+        r->def = d;
+        r->seen = -1;
+        r->ok = -1;
+    }
+    if (line[0])
+        return;
+    /* the end of padmenu.cfg: the card's value, only where the Multi-boot tab lets the service menu decide */
+    if (!card_show.addr && !card_timer.addr)
+        return;
+    if (!conf_word(conf, "menu_rows", w, sizeof w) || strcmp(w, "on")) {
+        tr("BOOT MENU rows here, but the card's images.conf has no menu_rows=on: they do nothing on this card");
+        return;
+    }
+    card_on = 1;
+    {
+        const char *s = getenv("PADMENU_CARD_SETTLE_MS");                /* the tests' */
+        if (s && *s)
+            card_settle = atol(s);
+        unsetenv("PADMENU_CARD_SETTLE_MS");
+    }
+    if (conf_word(conf, "boot_menu", w, sizeof w))
+        card_menu = strcmp(w, "hidden") != 0;
+    if (conf_word(conf, "timeout", w, sizeof w) && w[0] >= '0' && w[0] <= '9')
+        card_secs = atoi(w);
+    {
+        const char *p = getenv("PADMENU_CARD_FILE");                 /* the tests' */
+        if (p && *p)
+            snprintf(card_path, sizeof card_path, "%s", p);
+        unsetenv("PADMENU_CARD_FILE");
+    }
+    card_read();
+    tr("BOOT MENU: the card's value is menu %d, timer %d; rows: show 0x%08lx, timer 0x%08lx", card_menu, card_secs,
+       card_show.addr, card_timer.addr);
+}
+
+/* the poll, from the game's own coin-door read (Spike 3: there is no node bus watcher to drive it) */
+static void card_poll(void)
+{
+    static int said;
+    if (!card_on)
+        return;
+    if (!said) {
+        said = 1;
+        tr("BOOT MENU: polled from the game's coin-door reads");
+    }
+    card_tick(now_ms());
+}
+#endif /* !PADMENU_FAST */
+
 #if !defined(PADMENU_FAST) && !defined(PADMENU_S3)
 /* ---- THE RIGHT FLIPPER, HELD, WITH NO GAME ON (Simon, 2026-11-22) ------------------------------
  * Simon: "get back to the multiboot menu from a running game", then: "This should not run during
@@ -647,7 +982,6 @@ static long long flip_since = -1, flip_last = -1;
 static int flip_was = -1;
 static long flip_hold_cur;                 /* the hold now counting, ms (the ring) */
 static const char *ring_who = "";          /* which hold the ring shows (the trace) */
-static FILE *trace;
 /* THE SERVICE MENU ROW (Simon, 2026-11-25: "there is no way to enable or disable the right flipper action").  A
  * game the app wrote with BOOT MENU FLIPPER ticked has /usr/local/padmode/padmenu.cfg (boot_flip.py):
  *     flip_secs <the value's word> <key> <default>
@@ -656,31 +990,14 @@ static FILE *trace;
  * object runs inside the game), or, at 0xfade0000 and up, one of the mode runtime's MORE SETTINGS words, whose value
  * the runtime keeps in /dump/pad_settings.state as "<key> <value>".  Where the card has the row, it wins over
  * images.conf's boot_menu= / flip_guard=.  An address the game has not mapped is never read (flip_row_ok). */
-#define ROW_CFG     "/usr/local/padmode/padmenu.cfg"
-#define ROW_CFG_RIG "/dump/padmenu.cfg"           /* the emulator puts a card's runtime files in /dump */
-#define ROW_STATE   "/dump/pad_settings.state"
-#define ROW_SHARED  0xfade0000ul
 #define ROW_HOLD_MS 5000
 #define ROW_MAX_S   600
 #define ROW_MIN_S   15
 static unsigned long row_addr;             /* 0: no row on this card */
-static char row_key[40], row_state[128] = ROW_STATE;
+static char row_key[40];
 static int row_def = 15, row_val = -1, row_ok = -1;
 static int guard_env;                      /* PADMENU_FLIP_GUARD_MS given (the tests): it wins over the row's too */
 static long long row_due;
-
-static void tr(const char *fmt, ...)
-{
-    va_list ap;
-    if (!trace)
-        return;
-    fprintf(trace, "%lld ", now_ms());
-    va_start(ap, fmt);
-    vfprintf(trace, fmt, ap);
-    va_end(ap);
-    fputc('\n', trace);
-    fflush(trace);
-}
 
 static void nb_forget(int fd)
 {
@@ -792,224 +1109,6 @@ static int flip_row(long long t)
     else if (v > 0 && v < ROW_MIN_S)
         v = ROW_MIN_S;                         /* the shared row steps by one: 1 to 14 is the least, 15 (Simon) */
     return v;
-}
-
-/* ---- BOOT MENU and BOOT MENU TIMER: THE CARD'S ONE VALUE (Simon, 2026-11-27) -------------------
- * Simon: "No boot menu with facility to enable/disable via service menu. Boot menu with ditto. Bootmenu - no service
- * menu option (always boots to menu). We should also be able to set boot menu timer OFF/15 seconds. 30 seconds".
- * A game the app wrote with those rows ticked has, in padmenu.cfg (boot_flip.py card_lines):
- *     boot_show  <the value's word> <key> <default>      0 Off (the start-up screen, then the last game), 1 On
- *     boot_timer <the value's word> <key> <default>      the menu's countdown, seconds, 0 Off (wait for START)
- * The boot menu is the CARD's, so its value is one for the whole card: CARD_FILE on the data partition every game of the
- * card shares, "menu <0|1>" and "timer <s>", which codeselect reads at power-up.  Only where the Multi-boot tab lets the
- * service menu decide (images.conf menu_rows=on).  Until a game's menu changes it the card's value is images.conf's
- * (boot_menu=hidden is Off, timeout= the seconds).
- *
- * EVERY GAME SHOWS THE CARD'S VALUE.  A row of the game's own is a word of the game's settings, which it reads from its
- * store at boot (0 first, then the stored value): once the game has been talking to its boards for CARD_SETTLE_MS, the
- * card's value is written into the word (where the mapping is writable) and that is what the menu shows; the game stores
- * it with its settings the next time it saves them.  A shared row (MORE SETTINGS, the word at 0xfade0000 and up) is the
- * mode runtime's, which loads the card's value itself (pad_mode_runtime.c "the boot menu's own"); its value is read
- * from /dump/pad_settings.state, as BOOT MENU FLIPPER's.
- *
- * A CHANGE.  The word (or the state file's line) is looked at every CARD_POLL_MS; a value other than the one last
- * seen is the operator's, and goes in CARD_FILE - the last change in any game's menu wins. */
-#define CARD_FILE      "/data/padmenu.boot"
-#define CARD_SETTLE_MS 5000
-#define CARD_POLL_MS   500
-struct card_row { unsigned long addr; char key[40]; int def, seen, ok; };
-static struct card_row card_show, card_timer;   /* addr 0: not on this game */
-static int card_on;                             /* images.conf menu_rows=on, and a row here */
-static int card_menu = 1, card_secs = -1;       /* the card's value: menu shown, the countdown (-1: codeselect's own) */
-static char card_path[160] = CARD_FILE;
-static long long card_first = -1, card_due;
-static long card_settle = CARD_SETTLE_MS;          /* PADMENU_CARD_SETTLE_MS: the tests' */
-static int card_put;                            /* the card's value is in the rows (or there was nothing to put) */
-
-static int card_mapped(unsigned long a, int write)
-{
-    FILE *f;
-    char line[256];
-    int ok = 0;
-    if (!(f = fopen("/proc/self/maps", "r")))
-        return 0;
-    while (fgets(line, sizeof line, f)) {
-        unsigned long lo, hi;
-        char perm[8];
-        if (sscanf(line, "%lx-%lx %7s", &lo, &hi, perm) == 3 && a >= lo && a + 4 <= hi
-                && perm[0] == 'r' && (!write || perm[1] == 'w')) {
-            ok = 1;
-            break;
-        }
-    }
-    fclose(f);
-    return ok;
-}
-
-/* the card's value, as CARD_FILE has it (lines not there keep what images.conf said) */
-static void card_read(void)
-{
-    FILE *f = fopen(card_path, "r");
-    char line[64];
-    int v;
-    if (!f)
-        return;
-    while (fgets(line, sizeof line, f)) {
-        if (sscanf(line, "menu %d", &v) == 1 && (v == 0 || v == 1))
-            card_menu = v;
-        else if (sscanf(line, "timer %d", &v) == 1 && v >= 0 && v <= 600)
-            card_secs = v;
-    }
-    fclose(f);
-}
-
-static void card_write(void)
-{
-    char tmp[200];
-    FILE *f;
-    snprintf(tmp, sizeof tmp, "%s.tmp", card_path);
-    if (!(f = fopen(tmp, "w"))) {
-        tr("BOOT MENU: %s cannot be written - the change is this game's only", tmp);
-        return;
-    }
-    fprintf(f, "menu %d\n", card_menu);
-    if (card_secs >= 0)
-        fprintf(f, "timer %d\n", card_secs);
-    fflush(f);
-    fsync(fileno(f));
-    fclose(f);
-    if (rename(tmp, card_path) != 0)
-        tr("BOOT MENU: %s could not be put in place", card_path);
-    else
-        tr("BOOT MENU: the card's value is now menu %d, timer %d (%s)", card_menu, card_secs, card_path);
-}
-
-/* a row's value now: its word, or the runtime's file by key; -1 when there is none to read */
-static int card_value(struct card_row *r)
-{
-    if (r->addr < ROW_SHARED) {
-        if (r->ok < 0)
-            r->ok = card_mapped(r->addr, 0);
-        return r->ok ? (int)*(volatile uint32_t *)(uintptr_t)r->addr : -1;
-    } else {
-        FILE *f = fopen(row_state, "r");
-        char line[96];
-        size_t k = strlen(r->key);
-        int v = -1;
-        if (f) {
-            while (fgets(line, sizeof line, f))
-                if (!strncmp(line, r->key, k) && line[k] == ' ')
-                    v = atoi(line + k + 1);
-            fclose(f);
-        }
-        return v;
-    }
-}
-
-/* the card's value as the row shows it: Off / On; the countdown in the row's 0 / 15 / 30 (a row of its own steps by
- * 15: another tab value shows as the nearest) */
-static int card_shown(struct card_row *r)
-{
-    if (r == &card_show)
-        return card_menu;
-    if (card_secs < 0)
-        return r->def;
-    if (r->addr >= ROW_SHARED)
-        return card_secs > 30 ? 30 : card_secs;
-    return card_secs == 0 ? 0 : card_secs <= 22 ? 15 : 30;
-}
-
-static void card_tick(long long t)
-{
-    struct card_row *rows[2] = { &card_show, &card_timer };
-    int i, changed = 0;
-    if (!card_on)
-        return;
-    if (card_first < 0)
-        card_first = t;
-    if (t - card_first < card_settle || t < card_due)
-        return;
-    card_due = t + CARD_POLL_MS;
-    for (i = 0; i < 2; i++) {
-        struct card_row *r = rows[i];
-        int v;
-        if (!r->addr)
-            continue;
-        if (!card_put && r->addr < ROW_SHARED && card_mapped(r->addr, 1)) {
-            /* the menu shows the card's: the word and its check byte (the inverse of the word's byte sum, as the
-             * runtime's mset_put) - a word alone is a bad record to the game, which shows the row's default */
-            uint32_t v = (uint32_t)card_shown(r);
-            *(volatile uint32_t *)(uintptr_t)r->addr = v;
-            ((volatile unsigned char *)(uintptr_t)r->addr)[4] = (unsigned char)~(unsigned char)(v + (v >> 8) + (v >> 16)
-                                                                                             + (v >> 24));
-            tr("%s: the card's value %d put in the row (0x%08lx)", r->key, card_shown(r), r->addr);
-        }
-        v = card_value(r);
-        if (!card_put) {
-            r->seen = v;                         /* the value from here on; a change from it is the operator's */
-            continue;
-        }
-        if (v < 0 || v == r->seen)
-            continue;
-        tr("%s: %d -> %d in the service menu", r->key, r->seen, v);
-        r->seen = v;
-        if (r == &card_show && (v == 0 || v == 1)) {
-            card_menu = v;
-            changed = 1;
-        } else if (r == &card_timer && v >= 0 && v <= 600) {
-            card_secs = v;
-            changed = 1;
-        }
-    }
-    card_put = 1;
-    if (changed)
-        card_write();
-}
-
-/* padmenu.cfg's boot_show / boot_timer lines, and the card's value to start from (flip_init) */
-static void card_init(const char *conf, const char *line)
-{
-    struct card_row *r = !strncmp(line, "boot_show", 9) ? &card_show : !strncmp(line, "boot_timer", 10) ? &card_timer
-                       : NULL;
-    unsigned long a;
-    char key[40], w[32];
-    int d;
-    if (r && sscanf(line, "%*s %lx %39s %d", &a, key, &d) == 3 && a) {
-        r->addr = a;
-        snprintf(r->key, sizeof r->key, "%s", key);
-        r->def = d;
-        r->seen = -1;
-        r->ok = -1;
-    }
-    if (line[0])
-        return;
-    /* the end of padmenu.cfg: the card's value, only where the Multi-boot tab lets the service menu decide */
-    if (!card_show.addr && !card_timer.addr)
-        return;
-    if (!conf_word(conf, "menu_rows", w, sizeof w) || strcmp(w, "on")) {
-        tr("BOOT MENU rows here, but the card's images.conf has no menu_rows=on: they do nothing on this card");
-        return;
-    }
-    card_on = 1;
-    {
-        const char *s = getenv("PADMENU_CARD_SETTLE_MS");                /* the tests' */
-        if (s && *s)
-            card_settle = atol(s);
-        unsetenv("PADMENU_CARD_SETTLE_MS");
-    }
-    if (conf_word(conf, "boot_menu", w, sizeof w))
-        card_menu = strcmp(w, "hidden") != 0;
-    if (conf_word(conf, "timeout", w, sizeof w) && w[0] >= '0' && w[0] <= '9')
-        card_secs = atoi(w);
-    {
-        const char *p = getenv("PADMENU_CARD_FILE");                 /* the tests' */
-        if (p && *p)
-            snprintf(card_path, sizeof card_path, "%s", p);
-        unsetenv("PADMENU_CARD_FILE");
-    }
-    card_read();
-    tr("BOOT MENU: the card's value is menu %d, timer %d; rows: show 0x%08lx, timer 0x%08lx", card_menu, card_secs,
-       card_show.addr, card_timer.addr);
 }
 
 static void flip_check(long long t)
@@ -1621,6 +1720,33 @@ unsigned eglSwapBuffers(void *dpy, void *surf)
         said = 0;
     }
     return next(dpy, surf);
+}
+#elif defined(PADMENU_S3)
+static void nb_forget(int fd) { (void)fd; }
+/* SPIKE 3 (PAD-2141): BOOT MENU and BOOT MENU TIMER keep the card's value as on Spike 2.  The right flipper hold is
+ * Spike 2's alone: Spike 3's flipper buttons reach the game through the node-bus bridge, not a tty this object reads,
+ * and BACK held on the coin door is Spike 3's way back to the menu. */
+static void flip_init(const char *conf)
+{
+    const char *t = getenv("PADMENU_TRACE"), *rc = getenv("PADMENU_ROW_CFG"), *rs = getenv("PADMENU_ROW_STATE");
+    FILE *cf;
+    char line[160];
+    if (t && *t)
+        trace = fopen(t, "a");
+    cf = fopen(rc && *rc ? rc : ROW_CFG, "r");
+    if (!cf && !(rc && *rc))
+        cf = fopen(ROW_CFG_RIG, "r");
+    if (cf) {
+        while (fgets(line, sizeof line, cf))
+            card_init(conf, line);
+        fclose(cf);
+    }
+    if (rs && *rs)
+        snprintf(row_state, sizeof row_state, "%s", rs);
+    card_init(conf, "");
+    unsetenv("PADMENU_ROW_CFG");
+    unsetenv("PADMENU_ROW_STATE");
+    unsetenv("PADMENU_TRACE");
 }
 #else
 static void nb_forget(int fd) { (void)fd; }

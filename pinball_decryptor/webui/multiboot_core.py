@@ -232,6 +232,14 @@ def own_tool(be):
     return bool(be.update_file or be.own_tool)
 
 
+def s3_menu_rows_args(form, be):
+    """PAD-2141: ``--menu-rows`` / ``--no-menu-rows`` for a Spike 3 card: whether the games' BOOT MENU and BOOT MENU
+    TIMER rows may change the boot menu (the tab's Boot menu choice)."""
+    if backend_for(be).key != "s3":
+        return []
+    return ["--menu-rows"] if getattr(form, "menu_rows", False) else ["--no-menu-rows"]
+
+
 def s3_key_args(be):
     """``--keyfile <the user's padkeys.json>`` for a Spike 3 builder step
     (PAD-1263): it runs as root in the Linux, where ``~/.pad`` is root's, so
@@ -3173,7 +3181,7 @@ def _bof_build_args(form):
         "--volume", str(int(form.volume)),
     ] + heading_args(form) + text_size_args(form) + menu_text_args(form) \
         + theme_args(form)
-    args += default_card_args(form) + s3_key_args(be)
+    args += default_card_args(form) + s3_key_args(be) + s3_menu_rows_args(form, be)
     args += editions_args(form)          # PAD-1325: a Spike 3 card of editions
     args += own_scores_args(form) + hiscores_args(form)   # PAD-2088 tables, PAD-2148 own stores
     if form_compact(form):
@@ -3322,7 +3330,7 @@ def inject_args(form, card):
                 "--back-hold", str(int(form.back_hold)),
                 "--default", str(row_first_image(form, int(form.default))),
                 "--volume", str(int(form.volume))]
-        args += default_card_args(form) + s3_key_args(be)
+        args += default_card_args(form) + s3_key_args(be) + s3_menu_rows_args(form, be)
         args += (heading_args(form) + text_size_args(form)
                  + menu_text_args(form) + theme_args(form))
         args += editions_args(form)      # PAD-1325: a Spike 3 card of editions

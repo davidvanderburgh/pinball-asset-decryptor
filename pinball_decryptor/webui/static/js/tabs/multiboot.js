@@ -766,7 +766,15 @@ function MenuDialog({ s, w }) {
         : md.back_hold_ok !== false && html`
         <label class="k" for=${fid("back_hold")}>Hold BACK (s):</label>
         <div class="row wrap"><${Field} id=${fid("back_hold")} ns=${NS} k="back_hold" value=${s.back_hold} ...${num} max=${60} />
-          <span class="small muted">in a game, holding the coin door's BACK (EXIT on some machines) this long restarts into this menu; 0 = off</span></div>`}
+          <span class="small muted">in a game, holding the coin door's BACK (EXIT on some machines) this long restarts into this menu; 0 = off</span></div>
+        ${md.menu_rows_ok ? html`
+        <label class="k" for=${fid("power_up_s3")}>Boot menu:</label>
+        <div class="row wrap"><${Select} id=${fid("power_up_s3")} value=${s.menu_rows ? "shown" : "always"} width=${400}
+            options=${POWER_UP_OPTS.filter((o) => o.value !== "hidden")}
+            onChange=${(v) => setField(NS, "menu_rows", v === "shown", { flush: true })} />
+          <span class="small muted">${s.menu_rows
+            ? "This menu at power-up, unless a game's operator menu turns it off or changes its countdown (its Boot Menu and Boot Menu Timer rows). Off: power-up starts the last game played. Holding SELECT on the coin door during the start-up screen still opens the menu. The last change in any game counts for the whole card."
+            : "This menu at power-up. The games' service menus cannot change it."}</span></div>` : null}`}
       </div>
     <//>
     ${w.menu_network ? html`<${MbNetwork} />` : null}

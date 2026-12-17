@@ -1282,6 +1282,8 @@ class WebMultibootPanel(_Base):
             # so the Boot menu choice is a Stern Spike 2 card's alone
             # parity: the right flipper reads a Spike 2 node bus; other makers have no such bus
             "flip_ok": self._backend.key == "stern",
+            # PAD-2141: a Spike 3 card's games may change its boot menu too (their BOOT MENU rows; no flipper there)
+            "menu_rows_ok": self._backend.key == "s3",
             "own_note": own,
             "sounds_note": (
                 "auto = a click and a stinger pulled from the primary "

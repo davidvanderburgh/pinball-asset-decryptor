@@ -2441,8 +2441,7 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
             text += CP.grid_line(project)                    # Nathan Hestley (2026-12-01): the Co-op & Teams grid
         if setting:
             text += CP.place_line(project, game_elf)         # PR #53 review: the row picks the style
-        # parity: dispatch, the co-op & teams grid line is Spike 2 only, Spike 3 has its own row
-        if rows and not a64:
+        if rows:                                             # PAD-2141: Spike 3's too
             text += CP.rows_text(rows)                       # Simon (2026-12-02): the three rows, each on its own
             text += CP.extra_lines(rows)                     # Simon (2026-12-03): CO-OP AWARDS, PICK TIME, ON BONUS
         # parity: dispatch, Spike 2 has the three co-op rows, Spike 3 one

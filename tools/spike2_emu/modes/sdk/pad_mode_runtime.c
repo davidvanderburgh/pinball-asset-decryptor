@@ -22350,6 +22350,7 @@ static const char *const IN_SHOTS[PM_BTN_N] = { "Left flipper button", "Right fl
                                                 "Start button" };
 static unsigned in_id[PM_BTN_N];
 static unsigned svc_id;                      /* PAD-1660: the coin door's Service Select (buttons.cfg `input service`) */
+static unsigned door_id;                     /* PAD-2193: the coin door's interlock (`input door`), held while it is shut */
 static int in_from_cfg;                      /* the ids came from `input` lines */
 static unsigned in_press_seen[PM_BTN_N], in_release_seen[PM_BTN_N], in_alt_seen;
 static volatile unsigned in_alt_n, in_last_flip;
@@ -22591,6 +22592,7 @@ static int in_line(const char *s)
     id = (unsigned)number(&s, &ok);
     if (!ok || !id || id >= N_SWITCH_IDS) return 0;
     if (str_eq(nm, "service")) { svc_id = id; return 1; }   /* PAD-1660 */
+    if (str_eq(nm, "door")) { door_id = id; return 1; }      /* PAD-2193 */
     for (k = 0; k < PM_BTN_N; k++)
         if (str_eq(nm, IN_NAMES[k])) {
             in_id[k] = id;
@@ -23020,9 +23022,9 @@ static void buttons_arm(void)
     if (n_btn)
         say("button shots: %d from buttons.cfg on %d switch(es) (%d named), from the switch drain's edges (switch_edge "
             "0x%08" PMA ")", n_btn, n_btn_ids, added, e->addr);
-    say("input: left flipper %u, right flipper %u, Action %u, Start %u, Service Select %u (0 = none) - %s; pm_input "
-        "reads them every tick", in_id[PM_BTN_LEFT], in_id[PM_BTN_RIGHT], in_id[PM_BTN_ACTION], in_id[PM_BTN_START], svc_id,
-        in_from_cfg ? "buttons.cfg's input lines" : "by the button shots' names");
+    say("input: left flipper %u, right flipper %u, Action %u, Start %u, Service Select %u, coin door %u (0 = none) - %s; "
+        "pm_input reads them every tick", in_id[PM_BTN_LEFT], in_id[PM_BTN_RIGHT], in_id[PM_BTN_ACTION], in_id[PM_BTN_START],
+        svc_id, door_id, in_from_cfg ? "buttons.cfg's input lines" : "by the button shots' names");
 }
 
 /* ---- PAD-1017: co-op play (MODE_SDK.md "Co-op play"; docs/plans/pad1017_coop.md) ------------------------------
@@ -41340,7 +41342,7 @@ static struct { int armed, only, n, ball; pm_addr at; unsigned left, right, acti
 /* PAD-2004 round 7: PRACTICE BALL SAVE's word and the game's BALL SAVE TIME id (prc_save_tick, below) */
 static struct { pm_addr row; unsigned adj; int lane_was, given; } psv;
 /* PAD-2069: PRACTICE AUTO QUIT's word, and the last flipper press seen (pm_ms() | 1; prc_idle_tick, below) */
-static struct { pm_addr row; volatile unsigned long press; unsigned said; } pidle;
+static struct { pm_addr row; volatile unsigned long press; unsigned said, svc; } pidle;
 static pm_addr prc_reset_fn;                /* PAD-2004 round 6: `reset`, the game's own reset (no match, no game over) */
 static char prc_gfx_file[64];               /* `gfx`, the practice menu's font set beside mode.so */
 
@@ -41873,6 +41875,7 @@ static void prc_off(const char *why)
 }
 
 static int prc_sw(unsigned id);              /* below */
+static int prc_door_open(void);              /* PAD-2193, below */
 /* PAD-2021: Start held with the left flipper now (the game's own reset) - the card's buttons, else MODE SELECT's left */
 static int prc_reset_held(void)
 {
@@ -41931,7 +41934,14 @@ static int prc_idle_tick(void)
     unsigned long now = pm_ms();
     proc_create_fn mk = (proc_create_fn)(unsigned long)fn("proc_create");
     if (!secs) return 0;
-    if (!pidle.press || !pm_in_game() || prc.state == PRC_ENDED || prc_sw(msel.left) || prc_sw(msel.right)) {
+    if (pm_service_presses() != pidle.svc) {  /* PAD-2193: the service menu was asked for in this game - no reset */
+        if (pidle.said != 2u) say("practice mode: PRACTICE AUTO QUIT is off for the rest of this game - Service Select "
+                                  "was pressed (a reset under the service menu stops the game)");
+        pidle.said = 2u;
+        return 0;
+    }
+    if (!pidle.press || !pm_in_game() || prc.state == PRC_ENDED || prc_sw(msel.left) || prc_sw(msel.right)
+        || prc_door_open()) {                /* PAD-2193: the operator is at the open coin door */
         pidle.press = now | 1;
         return 0;
     }
@@ -41958,6 +41968,8 @@ static void prc_begin(int i, const char *how)
     prc_cover_hold();                        /* round 9: the cover goes once the game's own clip is on the glass */
     prc.on = 1;
     pidle.press = pm_ms() | 1;               /* PAD-2069 */
+    pidle.svc = pm_service_presses();        /* PAD-2193: a Service Select from now on holds AUTO QUIT off */
+    if (pidle.said == 2u) pidle.said = 0;
     prc.reset_at = 0;
     prc.overs = prc_overs();
     prc.mode = i;
@@ -42061,6 +42073,30 @@ static int prc_sw(unsigned id)
     return sw_level((long)id) > 0;
 }
 
+/* PAD-2193 (DoomWalrus666: on the practice menu "I opened the service door to change the setting and realized the menu
+ * did not come up. So I closed the service door and selected to go to the start menu ... when I tried to open the
+ * service door then the machine froze"): the menu holds the game in its player change, drawn over the whole glass with
+ * every scene of the game's kept off it, so the coin door's 48V notice and the service menu that Service Select opens
+ * over a game were both under it, unseen. START MENU then ran the game's reset with that service menu open, and the
+ * next Service Select, at the start menu, stopped the game for good (emulator, Godzilla LE 1.16: no frame, no switch
+ * read after it). The stock game's own reset, and START MENU with the door left shut, open the service menu at the
+ * start menu as ever. So on the menu the coin door opening takes START MENU at once (the game back in attract with
+ * its door notice before Select can be pressed), and a Service Select seen first (a door switch this build does not
+ * name) takes the menu down so the service menu shows, and the game ends as its own, with no reset of ours under it.
+ * The door's interlock is held while the door is shut; it counts as opened only after it was seen shut (a build whose
+ * switch reads the other way never ends a menu) and stays open PRC_DOOR_MS. */
+#define PRC_DOOR_MS 150u
+static int prc_door_shut_seen;
+static int prc_door_open(void)
+{
+    if (!door_id) return 0;
+    if (prc_sw(door_id)) {
+        prc_door_shut_seen = 1;
+        return 0;
+    }
+    return prc_door_shut_seen;
+}
+
 static void prc_draw(int level, int at);    /* PAD-2004 round 6: below */
 /* the menu's line: level 0 REPLAY <mode> / NEW MODE / START MENU, level 1 the modes */
 #define PRC_SWAP_MS 1500u
@@ -42087,11 +42123,13 @@ static void prc_menu_say(int level, int at)
     prc_draw(level, at);
 }
 
-/* on the game thread at the last player's end of ball: 0 replay, 1 a new mode (*mode), 2 the start menu */
+/* on the game thread at the last player's end of ball: 0 replay, 1 a new mode (*mode), 2 the start menu, 3 the game
+ * ends as its own (PAD-2193: Service Select pressed) */
 static int prc_menu(int *mode)
 {
     void (*sleep1)(unsigned) = (void (*)(unsigned))(unsigned long)fn("proc_sleep");
-    unsigned long t0 = pm_ms(), swap = t0;
+    unsigned long t0 = pm_ms(), swap = t0, door_at = 0;
+    unsigned svc0 = pm_service_presses();
     int level = 0, at = 0, m, lw = 1, rw = 1, aw = 1, l, rr, a, off, take;
     unsigned long idle = t0 | 1;               /* PAD-2069: the last press on the menu */
     const char *how = "taken";
@@ -42103,6 +42141,12 @@ static int prc_menu(int *mode)
         if (!pm_player()) { how = "the game was gone"; at = 2; level = 0; break; }
         if (prc_reset_held()) { how = "for the game's reset (Start + left flipper)"; at = 2; level = 0; break; }
         if (pm_ms() - t0 >= PRC_MENU_MS) { how = "left alone"; at = 2; level = 0; break; }
+        if (pm_service_presses() != svc0) {  /* PAD-2193: the service menu is opening over the game */
+            how = "for the service menu (Service Select pressed)"; at = 3; level = 0; break;
+        }
+        if (!prc_door_open()) door_at = 0;   /* PAD-2193: the coin door opened - back to the start menu */
+        else if (!door_at) door_at = pm_ms() | 1;
+        else if (pm_ms() - door_at >= PRC_DOOR_MS) { how = "for the open coin door"; at = 2; level = 0; break; }
         l = prc_sw(msel.left);
         rr = prc_sw(msel.right);
         a = msel.action ? prc_sw(msel.action) : 0;
@@ -42129,10 +42173,10 @@ static int prc_menu(int *mode)
     }
     fl_hold(0);
     pm_message_restore(MSEL_MSG_ID);
-    say("practice mode: %s %s after %lu ms", level ? msel_mode[at].name : at == 0 ? "REPLAY" : "START MENU", how,
-        pm_ms() - t0);
+    say("practice mode: %s %s after %lu ms", level ? msel_mode[at].name : at == 0 ? "REPLAY" : at == 3
+        ? "the game's own end" : "START MENU", how, pm_ms() - t0);
     if (level) { *mode = at; return 1; }
-    return at == 0 ? 0 : 2;
+    return at == 0 ? 0 : at;
 }
 
 /* ---- PAD-2004 round 6: the practice menu, full screen, after the last player's bonus ------------------------------
@@ -42468,9 +42512,19 @@ static unsigned prc_change(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
     prc.menu = 1;
     how = prc_menu(&mode);
     prc.menu = 0;
-    if (how != 2) prc_cover(mode);           /* round 8: no attract between the pick and the new game's ball */
+    if (how < 2) prc_cover(mode);            /* round 8: no attract between the pick and the new game's ball */
     prc_screen(0);
     if (how == 2) return prc_to_start(ball, prc_reset_seen(), r0, r1, r2, r3);
+    if (how == 3) {                          /* PAD-2193: the service menu over the game, no reset under it: this
+                                              * ball the last (practice stays on so the game reads it, and goes off
+                                              * at the game's end), nothing of ours owed */
+        prc.state = PRC_IDLE;
+        prc.owed = 0;
+        chg_balls_set(ball);
+        say("practice mode: Service Select on the practice menu - round %u is the last, the game ends as its own "
+            "with the service menu over it", prc.round);
+        return coop_change_game(r0, r1, r2, r3);
+    }
     if (!prc_fresh(mode, players)) prc_cover_down("the round plays on in this game");
     else {                                   /* round 7: a new game - the ball's end waits for the reset */
         void (*sleep1)(unsigned) = (void (*)(unsigned))(unsigned long)fn("proc_sleep");
@@ -42535,9 +42589,10 @@ static void prc_ball_end(void)
         prc_off("the game was reset with Start + left flipper on the practice menu");
         return;
     }
-    if (how == 2) {
+    if (how >= 2) {                          /* PAD-2193: 3, Service Select - the game ends as its own too */
         chg_balls_set(ball);
-        say("practice mode: START MENU - round %u is the last, the game ends to the start menu", prc.round);
+        say("practice mode: %s - round %u is the last, the game ends to the start menu",
+            how == 3 ? "Service Select" : "START MENU", prc.round);
         return;
     }
     prc.mode = mode;

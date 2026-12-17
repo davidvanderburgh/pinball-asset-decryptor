@@ -311,7 +311,7 @@ def test_round_2_the_practice_game():
     turn = _lift(src, "static void prc_ball_end(")
     assert "if (p < players) {" in turn and "prc_menu(&mode)" in turn
     assert re.search(r"prc\.menu = 1;\s*how = prc_menu\(&mode\);\s*prc\.menu = 0;", turn)
-    assert re.search(r"if \(how == 2\) \{\s*chg_balls_set\(ball\);", turn)
+    assert re.search(r"if \(how >= 2\) \{[^\n]*\n\s*chg_balls_set\(ball\);", turn)   # PAD-2193: 3 too
     assert turn.count("chg_balls_set(ball + 1u);") == 2
     menu = _lift(src, "static int prc_menu(")
     assert 'fn("proc_sleep")' in menu and "fl_hold(1)" in menu and "pm_message_restore(MSEL_MSG_ID);" in menu
@@ -741,7 +741,7 @@ def test_round8_a_cover_hides_the_attract_between_the_pick_and_the_new_game():
     """DoomWalrus666: after NEW MODE "the main menu attract mode is shown briefly before the new mode is started"."""
     src = _rt()
     change = _lift(src, "static unsigned prc_change(")
-    assert change.index("if (how != 2) prc_cover(mode);") < change.index("prc_screen(0);")
+    assert change.index("if (how < 2) prc_cover(mode);") < change.index("prc_screen(0);")   # PAD-2193: 3 as 2
     assert 'if (!prc_fresh(mode, players)) prc_cover_down("the round plays on in this game");' in change
     screen = _lift(src, "static void prc_screen(")
     assert "if (!prc_cover_at) pm_gfx_clear();" in screen           # the cover stays when the menu goes down
@@ -861,3 +861,31 @@ def test_pad2168_a_refused_runtime_install_says_do_not_use_the_card(monkeypatch)
     assert "this card carries no modes and co-op play" in errs[0] and "battleidle.cfg" in errs[0]
     assert errs[1] == ("Modes: the game's own changes that need it are already on the card, so its menus and "
                        "screens will look wrong. Do not use this card: fix the issue above and Write again.")
+
+
+def test_pad2193_the_practice_menu_gives_way_to_the_coin_door():
+    """PAD-2193 (DoomWalrus666: on the practice menu the open coin door brought no service menu, and after START MENU
+    the coin door at the start menu froze the machine): the open door takes START MENU, a Service Select ends the
+    game as its own (no reset of ours under the service menu), and PRACTICE AUTO QUIT waits for both."""
+    from pinball_decryptor.plugins.stern import cabinet_buttons as CB
+    assert CB.INPUT_BUTTONS[-1] == "door" and "COIN DOOR INTERLOCK" in CB.DOOR_NAMES
+    assert CB.input_lines({"left": 60, "right": 59, "service": 25, "door": 33})[-2:] == [
+        "input service 25", "input door 33"]
+    src = _rt()
+    assert 'if (str_eq(nm, "door")) { door_id = id; return 1; }' in src
+    door = _lift(src, "static int prc_door_open(")
+    assert "prc_door_shut_seen = 1;" in door and "return prc_door_shut_seen;" in door   # open only after seen shut
+    menu = _lift(src, "static int prc_menu(")
+    assert "if (pm_service_presses() != svc0) {" in menu and "at = 3;" in menu
+    assert 'how = "for the open coin door"; at = 2;' in menu and "PRC_DOOR_MS" in menu
+    assert "return at == 0 ? 0 : at;" in menu
+    change = _lift(src, "static unsigned prc_change(")
+    assert "if (how < 2) prc_cover(mode);" in change
+    three = change[change.index("if (how == 3) {"):]
+    assert three.index("chg_balls_set(ball);") < three.index("return coop_change_game(r0, r1, r2, r3);")
+    assert "prc_off(" not in three[:three.index("return")]          # the balls-per-game answer holds till the end
+    assert "prc_to_start" not in three[:three.index("}")]
+    assert "if (how >= 2) {" in _lift(src, "static void prc_ball_end(")
+    tick = _lift(src, "static int prc_idle_tick(")
+    assert "pm_service_presses() != pidle.svc" in tick and "|| prc_door_open()) {" in tick
+    assert "pidle.svc = pm_service_presses();" in _lift(src, "static void prc_begin(")

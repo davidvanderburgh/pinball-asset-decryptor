@@ -111,6 +111,10 @@ def with_button_shots(shots, game, arch="arm", reserved=0, proven=False):
     return tuple(shots), tuple(names)
 
 
+#: PAD-2193: the coin door's interlock switch (held while the door is shut), by the names the titles give it
+DOOR_NAMES = ("COIN DOOR INTERLOCK", "COIN DOOR CLOSED", "COIN DOOR POWER INTERLOCK")
+
+
 def switch_ids(game_elf):
     """``{"action": id, "left": id, "right": id, "start": id}`` of the game program *game_elf* (bytes): the ones its
     switch table names (a button it lacks is left out)."""
@@ -130,6 +134,11 @@ def switch_ids(game_elf):
     service = HC.named_switch(game_elf, "SERVICE SELECT")   # PAD-1660: the service menu asked for in a game
     if service:
         out["service"] = int(service)
+    for name in DOOR_NAMES:   # PAD-2193: the coin door, so the practice menu gives way to it
+        door = HC.named_switch(game_elf, name)
+        if door:
+            out["door"] = int(door)
+            break
     return out
 
 
@@ -150,7 +159,8 @@ def cfg_lines(shots, ids):
 
 
 #: PAD-1656: the buttons the runtime reads as levels (pad_mode.h pm_input), in its order
-INPUT_BUTTONS = ("left", "right", "action", "start", "service")   # PAD-1660: service = the coin door's Select
+#: PAD-1660: service = the coin door's Select; PAD-2193: door = its interlock (the practice menu ends when it opens)
+INPUT_BUTTONS = ("left", "right", "action", "start", "service", "door")
 
 
 def input_lines(ids):

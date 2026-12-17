@@ -59,7 +59,7 @@ RUNTIME = os.path.join(HERE, os.pardir, "tools", "spike2_emu", "modes", "sdk", "
 def _hl_slot_body():
     with open(RUNTIME, encoding="utf-8", errors="replace") as f:
         src = f.read()
-    at = src.index("static void *hl_slot(const char *sym, const char *lib, void *wrap)")
+    at = src.index("static void *hl_slot(const char *sym, const char *lib, void *wrap)\n{")   # the body, not its declaration
     return src[at:src.index("\n}\n", at)]
 
 

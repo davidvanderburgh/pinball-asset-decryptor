@@ -9,6 +9,7 @@ asked, as test_padbox_mac_sharing.py does.
 """
 import os
 import subprocess
+import sys
 
 import pytest
 
@@ -268,6 +269,7 @@ def test_spike3_windows_are_titled_for_the_game_and_spike3():
                 if "snprintf" in ln and "Spike 2 emulator" in ln]
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="zorder.py loads Windows' user32 as it is imported")
 def test_the_window_finders_take_a_spike3_title_as_the_same_window():
     import importlib.util
     spec = importlib.util.spec_from_file_location(

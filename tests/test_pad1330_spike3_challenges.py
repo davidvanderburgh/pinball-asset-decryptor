@@ -152,6 +152,7 @@ BALLS_MAIN = r"""
 typedef unsigned long pm_reg;
 #define FULL_REG_LAST 28
 static int ours;
+static unsigned chg_balls_v = 1;   /* PAD-2141: what the reads say - 1 outside a practice game */
 static int challenge_balls_veto(pm_reg *r, unsigned n) { (void)r; (void)n; return ours; }
 static long pm_port_value(const char *k, long d)
 {

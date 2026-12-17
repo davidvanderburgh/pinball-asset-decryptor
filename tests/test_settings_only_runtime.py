@@ -98,7 +98,7 @@ def _lift(src, signature):
 def test_mode_select_takes_the_whole_arming():
     src = open(RUNTIME, encoding="utf-8").read()
     assert "&& !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted()) {" in src
-    assert "static int msel_wanted(void) { return 0; }" in src          # the 64-bit build's stand-in (no MODE SELECT)
+    assert "static int msel_wanted(void) { return 0; }" not in src      # PAD-2141: Spike 3 has MODE SELECT too
     assert src.index("static int msel_wanted(void)\n") < src.index("static void pad_mode_start(void)")
 
 

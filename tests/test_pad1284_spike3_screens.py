@@ -167,7 +167,7 @@ def test_the_spike3_build_offers_a_screen_and_a_clip():
     s3 = MP.profiles()["star_wars_elg_1_10_spike3"]
     assert s3.can("screen") and s3.can("clip"), (s3.why_not("screen"), s3.why_not("clip"))
     hud, bank = MW.scene_rels(s3)
-    assert hud.endswith("7b4db7ef1fa23cfb5e115a2a2c89d46a6a2ebc4a/835949dafb924a7cfeb0ec0fe2a3a4d8696d4aea/scene.radium")
+    assert s3.drawn_screens and hud == ""      # PAD-2152: the runtime draws Spike 3's screens, no HUD scene grafted
     assert bank.endswith("60ed7e5036b8ce09d35a3e101ea6fc1380b37d97/scene.radium")
     s = MP.TITLE_SCENES["star_wars_elg-1.10/spike3"]
     assert s["bank"] == MP.TITLE_SCENES["star_wars_elg-1.10"]["bank"]       # the same file on both cards

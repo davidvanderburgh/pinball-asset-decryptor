@@ -109,7 +109,7 @@ jobs:
           # are listed by the "Flaky tests" step below: delete them.
           # pyyaml: the P-ROC and American Pinball rigs read their machine
           # yaml (tools/proc_emu, tools/ap_emu), and their tests with them.
-          pip install pytest pytest-xdist pytest-rerunfailures pycryptodome pyyaml olefile
+          pip install pytest pytest-xdist pytest-rerunfailures pytest-timeout pycryptodome pyyaml olefile
           # Pillow is in requirements/requirements.txt — Williams' DMD render
           # path (dmd_render.py, capture_pipeline.py) imports it at
           # module load, so missing it causes the Williams plugin
@@ -158,7 +158,7 @@ jobs:
       - name: Run tests (Linux)
         if: runner.os == 'Linux'
         shell: bash
-        run: python -m pytest tests -n auto --dist loadgroup -v --reruns 2 --reruns-delay 1 -r fER | tee pytest.log
+        run: python -m pytest tests -n auto --dist loadgroup -v --timeout 900 --reruns 2 --reruns-delay 1 -r fER | tee pytest.log
 
       - name: Save the Spike 3 compiler kit's packages (Linux)
         if: always() && runner.os == 'Linux' && steps.xgcc-debs.outputs.cache-hit != 'true'
@@ -179,7 +179,7 @@ jobs:
       - name: Run tests (macOS)
         if: runner.os == 'macOS'
         shell: bash
-        run: python -m pytest tests -n auto --dist loadgroup -v --reruns 2 --reruns-delay 1 -r fER | tee pytest.log
+        run: python -m pytest tests -n auto --dist loadgroup -v --timeout 900 --reruns 2 --reruns-delay 1 -r fER | tee pytest.log
 
       # Every test that failed and then passed on a retry is a FLAKE: it can
       # pass or fail on the same code, so it finds no regressions and only

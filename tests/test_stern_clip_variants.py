@@ -862,12 +862,13 @@ def clipv_reader(tmp_path_factory):
              + rd + struct + "\nstatic const char *CLIPV_FILES_0;\n"
              "static char clipv_raw[CLIPV_FILE_MAX + 1];\nstatic struct clipv clipv[CLIPV_SLOTS];\n"
              "static unsigned n_clipv;\nstatic int clipv_only, clipv_dropped;\n")
-    funcs = [_c_function(src, r) for r in (r"static void clipv_line\(", r"static int clipv_read\(void\)",
+    funcs = [_c_function(src, r) for r in (r"static int hexval\(", r"static uint64_t number\(",
+                                            r"static void clipv_line\(", r"static int clipv_read\(void\)",
                                             r"static struct clipv \*clipv_find\(",
                                             r"static unsigned bag_pick\(",
                                             r"static unsigned clipv_pick\(")]
-    funcs.insert(3, rand)
-    funcs[1] = funcs[1].replace("sizeof CLIPV_FILES / sizeof CLIPV_FILES[0]", "1") \
+    funcs.insert(5, rand)
+    funcs[3] = funcs[3].replace("sizeof CLIPV_FILES / sizeof CLIPV_FILES[0]", "1") \
                        .replace("CLIPV_FILES[k]", "CLIPV_FILES_0")
     d = tmp_path_factory.mktemp("clipv")
     (d / "h.c").write_text(_HARNESS.replace("@DEFINES@", defines + "\n" + state)

@@ -56,6 +56,9 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2004").replace(
     '    tilt)    python3 modes/newbuild/vmdrive.py tilt "$CFG" ;;\n'
     '    endmode) touch "$ROOT/dump/practice.end" && chmod 666 "$ROOT/dump/practice.end" && echo asked ;;\n'
     '    start)   python3 plunge.py start ;;\n'
+    '    door)    python3 -c "import sys, padsw; m = padsw.open_block(); padsw.take(m, [33]); '
+    'print(\\"door closed\\" if sys.argv[1] == \\"1\\" else \\"door open\\", padsw.set_confirmed(m, 33, int(sys.argv[1])))" "$2" ;;\n'
+    '    alive)   ps -eo pid,stat,etime,args | grep -E "qemu" | grep "padslots/%(slot)s" | grep -v grep | cut -c1-90 ;;\n'
     '    speed)   python3 padspeed.py "$2" >/dev/null; echo speed $2 ;;\n'
     '    burst)   python3 padspeed.py 0.05 >/dev/null; python3 swpoke.py 60 2500 & '
     'for i in 01 02 03 04 05 06 07 08 09 10 11 12; do bash glshot.sh "$2/b${3}_$i.png"; done; wait; '
@@ -169,6 +172,12 @@ def main():
         result["tryit"] = {"state": ts.get("state"), "reason": ts.get("reason")}
         if (ts.get("state") or "") != "live":
             return 2
+        if "--door" in sys.argv:                             # PAD-2193: what the Emulate tab says once Try it is live
+            try:
+                em = state(url).get("emulate", {}) or {}
+                say("emulate:", json.dumps(em, default=str)[:900])
+            except Exception as e:                           # noqa: BLE001
+                say("emulate state:", e)
         ln, _m = P.wait_line(rig, r"practice mode: (armed|off)", 300, keep)
         result["armed"] = ln
         say("armed:", ln)
@@ -179,6 +188,8 @@ def main():
         if BALL:
             rc = ball_way(rig, result, keep, stock, want)
             return rc
+        if "--door-stock" in sys.argv:                       # PAD-2193 control: no practice game at all
+            return door_stock(rig, result, keep)
         for _ in range(3):
             say("coin", rig("coin").strip()[-80:])
         time.sleep(3)
@@ -444,6 +455,8 @@ def practice_flow(rig, result, keep, left, right):
             time.sleep(1.5)
         return None
 
+    if "--door" in sys.argv:                              # PAD-2193: the coin door on the practice menu
+        return door_flow(rig, result, keep, watch, left, right)
     if "--timeout" in sys.argv:                           # round 8: the battle's timer alone ends it, then the menu
         t4 = time.time()
         ln = None
@@ -540,6 +553,131 @@ def practice_flow(rig, result, keep, left, right):
             time.sleep(3)
             say("plunge", rig("plunge").strip()[-120:])
     return 1
+
+
+def door_flow(rig, result, keep, watch, left, right):
+    """PAD-2193 (DoomWalrus666: at the practice menu he opened the coin door and the service menu did not come up; he
+    closed it, took START MENU, and at the start menu the coin door froze the machine): at the first practice menu the
+    door is opened and Select pressed, then the door shut, START MENU taken, and at the start menu the door opened and
+    Select pressed again. Each step shot; the game must stay alive (its frames change) and the service menu show."""
+    import hashlib
+
+    def frames(tag):
+        rig.shot("%s_a.png" % tag)
+        time.sleep(2.5)
+        rig.shot("%s_b.png" % tag)
+        h = []
+        for k in "ab":
+            try:
+                with open(os.path.join(rig.out, "%s_%s.png" % (tag, k)), "rb") as f:
+                    h.append(hashlib.md5(f.read()).hexdigest())
+            except OSError:
+                return False                               # no shot: the game's glass stopped (glshot timed out)
+        return h[0] != h[1]
+
+    def logs(secs):
+        t0, got = time.time(), []
+        while time.time() - t0 < secs:
+            for ln in rig.new_lines():
+                keep.append(ln)
+                if re.search(r"practice mode:|service|coin door|door", ln, re.I):
+                    got.append(ln.strip()[-200:])
+                    say("  ", ln.strip()[-160:])
+            time.sleep(1)
+        return got
+
+    d = result.setdefault("door", {})
+    if not watch(r"practice mode: the menu shows", 480, tap=50, end_after=60):
+        say("no practice menu came")
+        return 1
+    time.sleep(1.5)
+    rig.shot("d0_menu.png")
+    if "--no-menu-door" in sys.argv:                       # control: the menu left alone, the door only at attract
+        d["menu_select_alive"] = True
+    else:
+        sel_only = "--menu-select-only" in sys.argv       # Select on the menu with the door left shut
+        if not sel_only:
+            say(rig("door", 0).strip())
+        d["menu_door_open"] = logs(4)
+        rig.shot("d1_menu_door_open.png")
+        rig("press", 25, 300)                              # Service Select
+        d["menu_select"] = logs(6)
+        d["menu_select_alive"] = frames("d2_menu_select")
+        for _ in range(6):                                 # Back out of whatever came up
+            rig("press", 28, 200)
+            time.sleep(0.8)
+        if not sel_only:
+            say(rig("door", 1).strip())
+        d["menu_door_closed"] = logs(5)
+        rig.shot("d3_menu_door_closed.png")
+    for _ in range(2):                                     # START MENU, as he did
+        rig("press", right, 150)
+        watch(r"the menu shows", 20)
+    time.sleep(1)
+    rig("both", 300, left, right)
+    d["start_menu"] = logs(25)
+    return door_attract(rig, d, frames, logs)
+
+
+def door_attract(rig, d, frames, logs):
+    """PAD-2193: at attract after the game ended, the coin door opened and Select pressed; the game must go on."""
+    d["attract_alive"] = frames("d4_attract")
+    say(rig("door", 0).strip())
+    d["attract_door_open"] = logs(4)
+    rig.shot("d5_attract_door_open.png")
+    rig("press", 25, 300)
+    d["attract_select"] = logs(6)
+    d["attract_select_alive"] = frames("d6_attract_select")
+    for _ in range(6):
+        rig("press", 28, 200)
+        time.sleep(0.8)
+    say(rig("door", 1).strip())
+    d["attract_closed"] = logs(5)
+    d["after_alive"] = frames("d7_after")
+    d["qemu"] = rig("alive").strip()
+    say("door result:", json.dumps({k: v for k, v in d.items() if not isinstance(v, list)}))
+    return 0 if d["menu_select_alive"] and d["attract_select_alive"] and d["after_alive"] else 1
+
+
+def door_stock(rig, result, keep):
+    """PAD-2193 control: a stock game (coins, Start, the ball launched), ended by the game's own reset (Start held with
+    the left flipper), then the coin door and Select at attract as door_flow does."""
+    import hashlib
+    d = result.setdefault("door", {})
+    for _ in range(3):
+        rig("coin")
+    say("start", rig("start").strip()[-80:])
+    time.sleep(15)
+    say("plunge", rig("plunge").strip()[-80:])
+    time.sleep(10)
+    rig.shot("s1_game.png")
+    say("reset", rig("both", 3000, 36, 60).strip()[-80:])  # Start + left flipper held 3 s
+    t0 = time.time()
+    while time.time() - t0 < 25:
+        keep.extend(rig.new_lines())
+        time.sleep(1)
+
+    def frames(tag):
+        rig.shot("%s_a.png" % tag)
+        time.sleep(2.5)
+        rig.shot("%s_b.png" % tag)
+        h = []
+        for k in "ab":
+            try:
+                with open(os.path.join(rig.out, "%s_%s.png" % (tag, k)), "rb") as f:
+                    h.append(hashlib.md5(f.read()).hexdigest())
+            except OSError:
+                return False
+        return h[0] != h[1]
+
+    def logs(secs):
+        t1 = time.time()
+        while time.time() - t1 < secs:
+            keep.extend(rig.new_lines())
+            time.sleep(1)
+        return []
+    d["menu_select_alive"] = True
+    return door_attract(rig, d, frames, logs)
 
 
 if __name__ == "__main__":

@@ -52,6 +52,15 @@ from .tabs.base import rpc
 SETTINGS_KEY = "jjp_modes"
 
 
+
+def _has_lights(label):
+    """PAD-2139: the title has light shows of its own (its mode folder's lights.show)."""
+    from ..plugins import maker_lights as ML
+    try:
+        return os.path.isfile(ML.path(CM.title_dir(label, seed=False)))
+    except Exception:                                       # noqa: BLE001 - no folder: none
+        return False
+
 class JjpModesMixin:
     _jjp_label = ""
     _jjp_file = ""
@@ -756,8 +765,8 @@ class JjpModesMixin:
         modes, problems = CM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-        if not modes and not JSF.wanted(label):
-            raise ValueError("Make a mode first, or turn on the score feed on the Network tab")
+        if not modes and not JSF.wanted(label) and not _has_lights(label):     # PAD-2139: light shows alone go too
+            raise ValueError("Make a mode or a light show first, or turn on the score feed on the Network tab")
         if (self._jjp_code or {}).get("running") or CM.code_stale(label):
             self.jjp_build_code()
             raise ValueError("A mode's C++ is being built: Try it again once Check says it is built")
@@ -1141,8 +1150,8 @@ class JjpModesMixin:
             modes, problems = CM.check(label)
             if problems:
                 raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-            if not modes and not JSF.wanted(label):       # PAD-2101: the score feed alone goes too
-                raise ValueError("Make a mode first, or turn on the score feed on the Network tab")
+            if not modes and not JSF.wanted(label) and not _has_lights(label):   # PAD-2101 / PAD-2139
+                raise ValueError("Make a mode or a light show first, or turn on the score feed on the Network tab")
             iso = s["iso"]
             if not iso or not os.path.isfile(iso):
                 raise ValueError("Pick the stock install ISO of %s first (under Build): the stick's "

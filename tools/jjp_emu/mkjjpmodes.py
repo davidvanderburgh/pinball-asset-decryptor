@@ -240,7 +240,7 @@ def stick(a):
             print("problem: " + p)
         if problems and not a.force:
             raise Refused("%d problem(s) in %s (--force writes it anyway)" % (len(problems), a.modes))
-        if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)):
+        if not modes and not any(os.path.isfile(os.path.join(a.modes, n)) for n in (FEED_CFG, LIGHTS_FILE)):
             raise Refused("no .mode files in %s" % a.modes)
         tc = os.path.join(a.modes, "title.cfg")
         if not game and os.path.isfile(tc):
@@ -1388,6 +1388,7 @@ def video_problems(mode_dir, fn, m):
 
 # ============================================================================= build
 FEED_CFG = "scorefeed.cfg"                   # PAD-2101: the score feed's address, read by jjp_feed.c
+LIGHTS_FILE = "lights.show"                  # PAD-2139: the light shows, read by jjpmodes.c (pinball_decryptor/plugins/maker_lights.py)
 
 
 def folder_files(mode_dir):
@@ -1395,11 +1396,11 @@ def folder_files(mode_dir):
     sound, picture and video file (a mode's own media, PAD-1352), every mode's built code
     (<name>.so, PAD-1384; its .cpp and blocks stay home) and every video mode's built files (its
     <slug>.vmpack and .vmcfg beside its pictures, sounds and clips, PAD-1674; its document stays home)
-    and the score feed's scorefeed.cfg (PAD-2101)."""
+    and the score feed's scorefeed.cfg (PAD-2101), and the title's light shows, lights.show (PAD-2139)."""
     out = []
     for fn in sorted(os.listdir(mode_dir)):
         p = os.path.join(mode_dir, fn)
-        if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so", ".vmpack", ".vmcfg")) or fn in ("title.cfg", FEED_CFG) or media_kind(fn)):
+        if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so", ".vmpack", ".vmcfg")) or fn in ("title.cfg", FEED_CFG, LIGHTS_FILE) or media_kind(fn)):
             out.append((fn, p))
     return out
 

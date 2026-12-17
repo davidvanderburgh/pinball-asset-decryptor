@@ -583,7 +583,8 @@ class WebWindow:
             # PAD-2019: a JJP game's CUSTOM CODE page, with the JJP Modes tab's modes
             "Service Menu JJP": g("jjp_modes") and self.modes_preview_on(mfr),
             # PAD-1040: the expression light shows ride it too, and are no part of the mode maker
-            "Expression Lights": g("modes"),
+            # PAD-2139: and the JJP, Spooky and Pinball Brothers titles', their shows kept with the title's modes
+            "Expression Lights": g("modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes"),
             # PAD-802: Visual Pinball on the Spike 2 emulator (a preview until
             # PAD-1136); PAD-943 (David): on every manufacturer the app emulates.
             # PAD-1998: Spike 3 too, its bridge since PAD-1560 (the tab lists every

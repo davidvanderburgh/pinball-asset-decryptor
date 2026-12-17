@@ -1229,7 +1229,12 @@ runtime (`padclips.h`, included by `jjpmodes.c`) takes the clip at `avformat_ope
 extra, the open goes to that plain file by path; if that fails, the game's own opens as it would have. A second open
 of the same clip within 1.5 s (one play) gets the same answer. The bag is not refilled per game: it runs on across
 games until each clip has played. Clips under `system/` are the machine's, not the game's, and the Video tab refuses
-them. Log lines start `random clips:` in jjpmodes.log.
+them. Log lines start `random clips:` in jjpmodes.log. The swap clears FFmpeg's custom-I/O flag, so FFmpeg closes the
+extra itself even when the game marked its own reader as custom (left set, each play kept a file open). Proven
+without a key in Wonka 03.03's own root and FFmpeg 4.4 (2026-12-16): a stand-in game opened
+`graphics/Wonkatania Mania/Poem_6_1.a.webm` by path, then through FFmpeg with its own reader; 9 plays went
+through the bag of three, each extra read at its own size, no file left open. The game reaches the hook as it
+reaches `al_flip_display` (proven live on Wonka, PAD-1515): its envelope binds its calls through the loader.
 
 The same `padclips.h` runs in Pinball Brothers' `padvm_pbio.so` (its open family) and Spooky's Unity `padunity.so`
 (the open family's GOT entries in every library the game loads, rescanned as Unity loads more). Spooky's Rick and

@@ -60,7 +60,9 @@ The shared helper is `plugins/jjp/maker_attract.py`. The checkers are `mkjjpmode
 ## Proven (muted, hidden emulator rigs)
 
 - JJP, Godfather 02.03: `attract items: 3, a round every 10 s`, then the picture (1280x720),
-  the text card and the clip each up and down in turn, and the next round 10 s later.
+  the text card and the clip each up and down in turn (the clip: "the clip ended"), and the next
+  round 10 s later, when the left flipper button (both its switches held 0.5 s) took item 1 down
+  at once. A single switch press is not the cabinet button to the game.
 - Pinball Brothers, Queen 2.1G: picture 5 s, clip to its end, a three-line cyan text card,
   rounds every 10 s; the left flipper took item 1 down; Enter (coin door) and Start took it down.
 - P-ROC, Rick and Morty: picture, clip (`intro.mp4 5`) and text card each up and down in turn;

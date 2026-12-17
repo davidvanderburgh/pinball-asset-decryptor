@@ -172,7 +172,7 @@ static int at_frame(void)
         if (it->kind == 1 && at_vid && at_vid->failed && !at_vid->seq) it->bad = 1;
         if (!over) return 1;
         int next = at_cur + 1;
-        at_stop("its time");
+        at_stop(t < at_until && it->bad ? "the clip would not play" : t < at_until ? "the clip ended" : "its time");
         for (; next < nat_items; next++) if (at_begin(next, t)) return 1;
         at_next_at = t + at_every_s * 1000L;
         return 0;

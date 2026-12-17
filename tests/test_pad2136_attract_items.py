@@ -175,7 +175,7 @@ def test_jjp_runtime_parses_without_newer_glibc_calls():
     code = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
     for call in ("sscanf(", "strtol(", "atol(", "atoi("):  # the game image's glibc lacks __isoc23_*
         assert call not in code
-    for line in ("attract item %d up:", "attract item %d down:", "a flipper button"):
+    for line in ("attract item %d up:", "attract item %d down:", "a flipper button", "the clip ended"):
         assert line in src
     assert '#include "jjp_attract.c"' in open(os.path.join(ROOT, "tools", "jjp_emu", "jjpmodes.c"),
                                               encoding="utf-8").read()

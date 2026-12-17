@@ -1,0 +1,18 @@
+runtime ('ready', 'Runtime 6 (full), built 2026-09-09T12:52:13Z.') PAD-Runtime
+[    0s info] Using gpg: /usr/bin/gpg
+[    0s info] Decrypting original lab.fun...
+[   22s success] Original decrypted.
+[   41s success] Original extracted to temp dir.
+[   41s info] Binary: GDCraze_linux_20260130.x86_64
+[   41s info] No modified PCK files — using original binary.
+[   41s success] Remote access off: the update takes PAD's SSH server off and gives the machine its own back.
+[   41s info] Bumping update version date...
+[   42s info]   No update-version date found — nothing to bump.
+[   42s info] Repacking archive...
+[  131s success] Archive created (2.8G).
+[  131s info] Encrypting to lab.fun...
+[  164s success] GPG encryption complete.
+[  165s success] Cleanup complete.
+[  165s info] This build is rev 2 of official Jim Henson's Labyrinth 2026.01.30.
+RESULT {'ok': True, 's': "Jim Henson's Labyrinth re-packed successfully.\n\nOutput: C:\\tmp\\PAD-2157\\bof\\out\\off\\lab.fun\n\nCopy this .fun file to a USB drive (FAT32) and insert it into the machine to install the update."}
+send record None

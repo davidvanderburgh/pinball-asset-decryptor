@@ -1,0 +1,47 @@
+VERDICT found on the network           PASS  {'address': '192.168.78.50', 'banner': 'SSH-2.0-dropbear_2025.88', 'lets_in': True, 'game': 'legends_of_valhalla', 'note': '', 'announces': True} in 65.0 s
+status: [('Game on the card', 'legends_of_valhalla'), ('System', 'Arch Linux'), ('Switched on for', '23 h 39 min'), ('Room on /game', '13.7 GB free of 15.6 GB'), ('From PAD on this card', ['Remote access'])]
+VERDICT status                         PASS  [('Game on the card', 'legends_of_valhalla'), ('System', 'Arch Linux'), ('Switched on for', '23 h 39 min'), ('Room on /game', '13.7 GB free of 15.6 GB'), ('From PAD on this card', ['Remote access'])]
+record: 30 entries
+setup: the machine file now 1b3c57a07b5ca31ef1070d86f9025ed1156d60d3 the update has 0d2b55f1535a07f5844cf3588464386a2cf209fd root ro root 644
+  send log: Sending lov-gamecode_26.08.22.pkg to the machine at 192.168.78.50...
+  send log: Sending over two connections at once.
+  send log: Holding the machine's game for the Send (a game being played ends).
+  send log: Sent 1 changed file (26 bytes) to the machine; the game restarted on them.
+send result (7 s): {'ok': True, 's': 'Sent 1 changed file (26 bytes) to the machine; the game restarted on them.'}
+VERDICT send as a delta                PASS  Sent 1 changed file (26 bytes) to the machine; the game restarted on them.
+VERDICT game restarted on it           PASS  09:26:41 game started: pid 2030442 launcher.py in /game/legends as root, sha1 3f0158e00bc6, PAD line yes
+VERDICT no reboot, no hold left        PASS  reboots 0 -> 0
+VERDICT root read-only again           PASS  ro
+VERDICT original kept                  PASS  {"build": "lov-gamecode_26.08.22.pkg", "game": "legends_of_valhalla", "paths": {"/game/legends/config/version.txt": "saved"}, "sent": "2026-12-17 09:26:37"}
+VERDICT owner kept                     PASS  root 644 -> root 644
+VERDICT second send no-op              PASS  The machine already has this build: nothing to send.
+VERDICT logs pulled                    PASS  8 files, 2815439 bytes: ['README.txt', 'report.txt', 'game/log.txt', 'game/log.txt.1', 'game/log.txt.2', 'game/xlog.txt', 'game/configure.txt', 'journal.txt', 'pad-machine-settings.json', 'local_config.tar']
+report head: == when
+Thu Dec 17 09:26:53 EST 2026
+ 09:26:53 up 23:39,  0 user,  load average: 0.12, 0.29, 0.25
+== versions
+game legends_of_valhalla
+6.6.87.2-microsoft-standard-WSL2
+lov-standin
+== disk
+Filesystem     1K-blocks    Used Available Use% Mounted on
+overlay          8154588    5820   7712956   1% /
+/de
+VERDICT replay reads them              PASS  These logs have no games in them. American Pinball games don't record the games played where PAD can read them, so there is no game to replay.
+VERDICT settings backed up             PASS  {'game': 'legends_of_valhalla', 'files': 2, 'bytes': 39} ['local_config/config.yaml', 'local_config/game_user_data.yaml']
+  restore log: Holding the machine's game while its settings are put back...
+VERDICT settings restored              PASS  {'game': 'legends_of_valhalla', 'files': 2}; data 'games_played: 12'; owners 'root root' -> 'root root'; old kept: local_config/ local_config/config.yaml local_config/game_user_data.yaml local_config/game_user_new-after-backup.yaml
+VERDICT game back, root ro, no reboot  PASS  09:27:00 game started: pid 2030804 launcher.py in /game/legends as root, sha1 3f0158e00bc6, PAD line yes; root ro
+VERDICT restart the game               PASS  PAD_SEND_RESTARTED 2030970; 09:27:16 game started: pid 2030970 launcher.py in /game/legends as root, sha1 3f0158e00bc6, PAD line yes
+announce: already
+machine log tail: 09:26:55 STANDIN systemctl stop getty@tty1.service
+09:26:58 STANDIN systemctl start getty@tty1.service
+09:27:00 startx as root in /root
+09:27:00 STANDIN configure_monitors.sh 
+09:27:00 STANDIN systemctl is-active --quiet pad-remote.service
+09:27:11 STANDIN systemctl stop getty@tty1.service
+09:27:13 STANDIN systemctl start getty@tty1.service
+09:27:16 startx as root in /root
+09:27:16 STANDIN configure_monitors.sh 
+09:27:16 STANDIN systemctl is-active --quiet pad-remote.service
+ALL PASS 15/15

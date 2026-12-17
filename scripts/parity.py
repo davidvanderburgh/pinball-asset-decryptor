@@ -115,8 +115,6 @@ NATIVE = [
 #: The matrix shows the ticket in the cells it covers. When the ticket ships,
 #: its cells turn into "on" by themselves and the entry here can go.
 PORTS = {
-    "Remote access": [("PAD-2157", ["Spooky", "PB", "BoF", "DP", "AP"])],
-    "Remote buttons": [("PAD-2157", ["Spooky", "PB", "BoF", "DP", "AP"])],
     "Replace Text": [("PAD-2159", ["SAM", "JJP", "Spooky", "BoF", "DP"])],
     "Modes": [("PAD-2162", ["Spike 1", "CGC"])],
     "Replace Video": [("PAD-2163", ["Pedretti"])],

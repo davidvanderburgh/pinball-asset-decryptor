@@ -1,0 +1,47 @@
+VERDICT found on the network           PASS  {'address': '192.168.78.50', 'banner': 'SSH-2.0-dropbear_2025.88', 'lets_in': True, 'game': 'rick_and_morty', 'note': '', 'announces': True} in 65.1 s
+status: [('Game on the card', 'rick_and_morty'), ('System', 'Ubuntu 24.04.4 LTS'), ('Switched on for', '15 h 8 min'), ('Room on /home', '11.5 GB free of 15.6 GB'), ('From PAD on this card', ['Remote access'])]
+VERDICT status                         PASS  [('Game on the card', 'rick_and_morty'), ('System', 'Ubuntu 24.04.4 LTS'), ('Switched on for', '15 h 8 min'), ('Room on /home', '11.5 GB free of 15.6 GB'), ('From PAD on this card', ['Remote access'])]
+record: 29 entries
+setup: the machine file now 10ca535af80f26811fd54af6dce6f5a229ee8481 the update has 275173905be02ef73c4879dfb52092f6a2d35699 root ro launch 750
+  send log: Sending rm-gamecode-20220902.pkg to the machine at 192.168.78.50...
+  send log: Sending over two connections at once.
+  send log: Holding the machine's game for the Send (a game being played ends).
+  send log: Sent 1 changed file (1.2 KB) to the machine; the game restarted on them.
+send result (6 s): {'ok': True, 's': 'Sent 1 changed file (1.2 KB) to the machine; the game restarted on them.'}
+VERDICT send as a delta                PASS  Sent 1 changed file (1.2 KB) to the machine; the game restarted on them.
+VERDICT game restarted on it           PASS  00:55:43 game started: pid 1712635 python RMGame.pyc in /game/RickAndMorty as launch, sha1 8cbb3d95f294
+VERDICT no reboot, no hold left        PASS  reboots 0 -> 0
+VERDICT root read-only again           PASS  ro
+VERDICT original kept                  PASS  {"build": "rm-gamecode-20220902.pkg", "game": "rick_and_morty", "paths": {"/game/RickAndMorty/new_events.txt": "saved"}, "sent": "2026-12-17 00:55:40"}
+VERDICT owner kept                     PASS  launch 750 -> launch 750
+VERDICT second send no-op              PASS  The machine already has this build: nothing to send.
+VERDICT logs pulled                    PASS  5 files, 2191503 bytes: ['README.txt', 'report.txt', 'game/log.txt', 'tmp/runlog', 'journal.txt', 'pad-machine-settings.json', 'game.tar']
+report head: == when
+Thu Dec 17 00:55:55 EST 2026
+ 00:55:55 up 15:08,  0 user,  load average: 0.55, 1.08, 1.12
+== versions
+game rick_and_morty
+PRETTY_NAME="Ubuntu 24.04.4 LTS"
+6.6.87.2-microsoft-standard-WSL2
+rick-standin
+== disk
+Filesystem     1K-blocks    Used Available Use% Mounted on
+overlay          8154588
+VERDICT replay reads them              PASS  These logs have no games in them. A Spooky game's games are recorded by PAD's modes on the machine's USB stick, and no stick was in when the logs were taken. Open the pad_logs folder on the stick instead.
+VERDICT settings backed up             PASS  {'game': 'rick_and_morty', 'files': 4, 'bytes': 102} ['game/RickAndMorty/config/game_user_data.yaml', 'game/RickAndMorty/config/game_user_data_1797486822', 'game/RickAndMorty/config/game_user_settings.yaml', 'game/RickAndMorty/config/game_user_settings_1797486822']
+  restore log: Holding the machine's game while its settings are put back...
+VERDICT settings restored              PASS  {'game': 'rick_and_morty', 'files': 4}; data 'games_played: 12  # Morty'; owners 'launch launch' -> 'launch launch'; old kept: game/RickAndMorty/config/game_user_data.yaml game/RickAndMorty/config/game_user_data_1797486822 game/RickAndMorty/config/game_user_new-after-backup.yaml game/RickAndMorty/config/game_user_settings.yaml game/RickAndMorty/config/game_user_settings_1797486822
+VERDICT game back, root ro, no reboot  PASS  00:56:00 game started: pid 1713040 python RMGame.pyc in /game/RickAndMorty as launch, sha1 8cbb3d95f294; root ro
+VERDICT restart the game               PASS  PAD_SEND_RESTARTED 1713239; 00:56:14 game started: pid 1713239 python RMGame.pyc in /game/RickAndMorty as launch, sha1 8cbb3d95f294
+announce: already
+machine log tail: 00:55:43 tty1: launch logged in
+00:55:55 STANDIN systemctl status --no-pager pad-remote.service
+00:55:57 tty1: the login ended
+00:55:57 STANDIN systemctl stop getty@tty1.service
+00:56:00 STANDIN systemctl start getty@tty1.service
+00:56:00 tty1: launch logged in
+00:56:12 tty1: the login ended
+00:56:12 STANDIN systemctl stop getty@tty1.service
+00:56:14 STANDIN systemctl start getty@tty1.service
+00:56:14 tty1: launch logged in
+ALL PASS 15/15

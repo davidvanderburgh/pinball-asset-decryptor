@@ -238,7 +238,7 @@ function ProjectRemote({ n }) {
   }, [keys, enabled, dirty, locked, n.project]);
   if (!n.project) return null;
   // PAD-1587: a JJP machine gets it with an install the Write tab builds, not with a card
-  const jjp = n.maker === "jjp";
+  const jjp = byInstall(n);
   const cards = jjp ? "installs" : "cards";
   return html`<div class="net-sub">
     ${!n.supported ? html`<${Note}>${n.reason}<//>` : null}
@@ -309,6 +309,9 @@ function Others({ n, locked }) {
 // PAD-1427 (David: "modify an attached SD card with the push of a button ... they don't have to manually enter
 // secrets or keys"): the machine's card in this computer's reader gets remote access in place
 // PAD-1587: a JJP machine gets remote access with an install (the Write tab's build, on a USB stick once)
+// PAD-2157: a Pinball Brothers, Barrels of Fun, Spooky or American Pinball machine gets it the same way, with the game update the Write tab builds
+const byInstall = (n) => ["jjp", "pb", "bof", "spooky", "ap", "dp"].includes(n.maker);
+
 function RemoteAccessJjp({ n }) {
   return html`<${Card} cls="net-opt" title="Remote access">
     <p class="net-does">Lets PAD send your changes to the machine over your home network, without making a USB
@@ -319,7 +322,7 @@ function RemoteAccessJjp({ n }) {
 }
 
 function RemoteAccess({ n }) {
-  if (n.maker === "jjp") return html`<${RemoteAccessJjp} n=${n} />`;
+  if (byInstall(n)) return html`<${RemoteAccessJjp} n=${n} />`;
   const cards = n.cards || [];
   const opts = cards.length ? cards.map((c) => ({ value: c.device, label: c.display }))
     : [{ value: "", label: n.cards_state === "detecting" ? "Looking for cards…" : "No card found" }];
@@ -670,7 +673,7 @@ export default function NetworkTab() {
         </div>
       </section>` : null}
       ${n.offered !== false ? html`<section class="net-group" aria-label="Remote access">
-        <div class="net-group-hd"><b>Remote access</b><span class="muted small">${n.maker === "jjp"
+        <div class="net-group-hd"><b>Remote access</b><span class="muted small">${byInstall(n)
           ? "Reach the machine from this computer over your network: send changes, look after it. Set it up once, with an install"
           : "Reach the machine from this computer over your network: send changes, see its screen, look after it. Set it up once, on the card"}</span></div>
         <div class="net-cols2">
@@ -679,8 +682,8 @@ export default function NetworkTab() {
             <${SendToMachine} n=${n} />
           </div>
           <div class="net-col">
-            ${n.maker === "jjp" ? null : html`<${MachineScreen} n=${n} />`}
-            ${n.maker === "jjp" ? null : html`<${HealthCard} n=${n} />`}
+            ${byInstall(n) ? null : html`<${MachineScreen} n=${n} />`}
+            ${byInstall(n) ? null : html`<${HealthCard} n=${n} />`}
             ${n.buttons_offered ? html`<${RemoteButtonsOption} n=${n} />` : null}
             <${MachineCare} n=${n} />
           </div>

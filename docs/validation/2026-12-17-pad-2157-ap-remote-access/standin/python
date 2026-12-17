@@ -1,0 +1,11 @@
+#!/bin/sh
+# PAD-2157 American proof: the stand-in machine's python / python2, as the machine's X start file runs the game
+# ("python2 launcher.py" in /game/legends).  The launcher's own lines before its "if __name__ == '__main__':" run in
+# real Python (standin/aprun.py), which is where PAD's update puts its start line; then it logs the game's start in
+# /standin/game.log and runs until it is stopped, as the game does.  Anything else fails.
+case "$1" in launcher.py|houdini.py|*/launcher.py|*/oktoberfest.py) ;; *) exit 1 ;; esac
+if [ ! -f "$1" ]; then
+  echo "$(date +%T) $(basename "$0") $1: no such file in $(pwd)" >> /standin/game.log
+  exit 1
+fi
+exec /usr/bin/python3 /standin/aprun.py "$1"

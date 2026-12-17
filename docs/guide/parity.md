@@ -50,12 +50,12 @@ The last row is how much of what could apply each platform has.
 | Save card as image |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Auto-transcribe |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ | ✓ | ✓ | ✓ |  | ✓ |
 | Music ID |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
-| Remote access | PAD-2157 | PAD-2157 | · |  | · | PAD-2157 | ✓ |  | PAD-2157 | · | PAD-2157 | ✓ | ✓ |  | · | · | · |
+| Remote access | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Bluetooth |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Wi-Fi options |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
-| Remote buttons | PAD-2157 | PAD-2157 | · |  | · | PAD-2157 |  |  | PAD-2157 | · | PAD-2157 | ✓ | ✓ |  | · | · | · |
+| Remote buttons |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Score feed |  | ✓ | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 47% | 50% | 23% | 32% | 15% | 53% | 68% | 24% | 56% | 15% | 62% | 97% | 100% | 41% | 77% | 15% | 31% |
+| **Share of what applies** | 50% | 53% | 23% | 32% | 15% | 56% | 68% | 24% | 59% | 15% | 65% | 97% | 100% | 41% | 77% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 

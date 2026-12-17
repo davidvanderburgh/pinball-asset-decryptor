@@ -1,0 +1,28 @@
+-- the machine after power-up 3-on-again
+probe: {'lets_in': True, 'game': 'tbl', 'note': ''}
+login: in as dp, it says 'dp\n1.16'
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157dp/machine/rootlo,upperdir=/var/tmp/pad2157dp/machine/fs/up,workdir=/var/tmp/pad2157dp/machine/fs/wk,uuid=on
+overlay /home overlay rw,relatime,lowerdir=/var/tmp/pad2157dp/machine/homelo,upperdir=/var/tmp/pad2157dp/machine/fs/hup,workdir=/var/tmp/pad2157dp/machine/fs/hwk,uuid=on
+version: 1.16
+drwxr-xr-x 3 dp dp 4096 /home/dp/.pad
+-rwxr-xr-x 1 dp dp  550 /home/dp/.pad/gate
+drwx------ 2 dp dp 4096 /home/dp/.ssh
+-rw------- 1 dp dp  366 /home/dp/.ssh/authorized_keys
+PAD's key lines: 2
+authorized_keys gate on selfpath.so 
+1
+your 131072x1 screen size is bogus. expect trouble
+   2020 dp       /bin/sh ./start fullscreen os_version 2021-10-14-21
+   2053 dp       ./start.game fullscreen os_version 2021-10-14-21
+   2100 root     sshd: /usr/bin/sshd -E /standin/sshd.log [listener] 0 of 10-100 startups
+   2105 dp       /bin/bash /standin/session.sh
+   2115 dp       /bin/sh ./start fullscreen os_version 2021-10-14-21
+   2133 dp       ./start.game fullscreen os_version 2021-10-14-21
+10:53:36 systemd: sshd.service
+10:56:31 systemd: sshd.service
+10:57:25 systemd: sshd.service
+15:57:23 game started: /home/dp/game/1.16/start.game, pid 2053
+15:57:25 game started: /home/dp/game/1.16/start.game, pid 2133
+Connection closed by authenticating user root 192.168.78.1 port 46084 [preauth]
+Accepted publickey for dp from 192.168.78.1 port 46102 ssh2: ED25519 SHA256:J2raCwoE3eGSUZV6GU5q3RLwEvpnV2z3b/9mRpRLass
+Connection closed by authenticating user root 192.168.78.1 port 46096 [preauth]

@@ -852,6 +852,10 @@ def _q(path):
     return shlex.quote(path)
 
 
+#: PAD-2157: which processes are the game's loop and the game itself, by maker (core/maker_machines.py): the
+#: scripts below say ``$PAD_LOOPS`` and ``$PAD_GAMES``
+from .maker_machines import names_script as _names_script, PB_GAMEDIR as _PB_GAMEDIR, GAME_SH as _GAME_SH  # noqa: E402
+
 #: Processes by the KERNEL's name for them (``/proc/<pid>/stat``): ``game`` is the program /games/game started on
 #: both platforms, with or without modes (a hook that execs it hands the name on), ``game_monitor`` the card's
 #: loop.  Not ``pidof``: Spike 2's is sysvinit's, which goes by the command line (a hook changes that), and not
@@ -863,7 +867,10 @@ pids_named() {
     case "$s" in *" ($1) "*) printf '%s ' "${d#/proc/}" ;; esac
   done
 }
-"""
+pids_of() {
+  for n in "$@"; do pids_named "$n"; done
+}
+""" + _names_script()
 
 #: the restart, as the card's own tools do it: kill -9 is a crash game_monitor restarts from, where a polite TERM
 #: could be the game's own "exit" (Spike 3's game_monitor stops looping on exit reason 2).  Spike 3 counts the
@@ -871,14 +878,23 @@ pids_named() {
 RESTART_SCRIPT = PIDS_FN + r"""
 R=/tmp/game_restarts
 before=" $(ls $R 2>/dev/null | tr '\n' ' ') "
-old=$(pids_named game)
+old=$(pids_of $PAD_GAMES)
 if [ -z "$old" ]; then echo "PAD_SEND_NOT_RUNNING"; exit 0; fi
+# PAD-2157: on a Barrels of Fun machine a game that ends sends its loop (the login profile) to the error screen and a
+# reboot; held for a moment, the profile waits, then starts the game again
+[ -n "$PAD_HOLD" ] && : > "$PAD_HOLD"
 kill -9 $old
+if [ -n "$PAD_HOLD" ]; then
+  i=0
+  while [ $i -lt 20 ] && [ -n "$(pids_of $PAD_GAMES)" ]; do sleep 0.5; i=$((i+1)); done
+  sleep 2
+  rm -f "$PAD_HOLD"
+fi
 i=0
 new=""
 while [ $i -lt 40 ]; do
   sleep 1
-  new=$(pids_named game)
+  new=$(pids_of $PAD_GAMES)
   if [ -n "$new" ] && [ "$new" != "$old" ]; then break; fi
   new=""
   i=$((i+1))
@@ -1160,15 +1176,19 @@ pad_resume() {
   [ -n "$c" ] && kill -CONT $c 2>/dev/null
   rm -f $W/menu
   m=$(cat $W/monitor 2>/dev/null)
-  if [ -z "$m" ]; then echo "PAD_SEND_NOT_RUNNING"; return 0; fi
+  h=$(cat $W/held 2>/dev/null)
+  if [ -z "$m" ] && [ -z "$h" ]; then echo "PAD_SEND_NOT_RUNNING"; return 0; fi
   old=" $(cat $W/game 2>/dev/null) "
   before=" $(cat $W/marks 2>/dev/null) "
-  kill -CONT $m
+  [ -n "$m" ] && kill -CONT $m
+  # PAD-2157: the hold file gone, a Barrels of Fun machine's profile starts the game again
+  [ -n "$h" ] && rm -f "$h"
+  rm -f $W/held
   i=0
   new=""
   while [ $i -lt 40 ]; do
     sleep 1
-    for p in $(pids_named game); do
+    for p in $(pids_of $PAD_GAMES); do
       case "$old" in *" $p "*) ;; *) new=$p ;; esac
     done
     [ -n "$new" ] && break
@@ -1245,10 +1265,13 @@ date +%s > $W/alive
 echo safe > $W/phase
 ls /tmp/game_restarts 2>/dev/null | tr '
 ' ' ' > $W/marks
-m=$(pids_named game_monitor)
-# PAD-1587: a JJP machine's loop is rungame.sh (jjp.service: xinit runs it; it starts the game again when it ends)
-[ -n "$m" ] || m=$(pids_named rungame.sh)
-g=$(pids_named game)
+# the loop that starts the game again when it ends: game_monitor on a Stern; PAD-1587: rungame.sh on a JJP
+# (jjp.service: xinit runs it); PAD-2157: S02pinprog and S11vidprog on a Pinball Brothers machine.  A Barrels of
+# Fun machine's loop is its login profile, which waits while the hold file is there (core/ssh_bof.py)
+rm -f $W/held
+if [ -n "$PAD_HOLD" ]; then : > "$PAD_HOLD" && echo "$PAD_HOLD" > $W/held; fi
+m=$(pids_of $PAD_LOOPS)
+g=$(pids_of $PAD_GAMES)
 echo "$m" > $W/monitor
 echo "$g" > $W/game
 [ -n "$m" ] && kill -STOP $m
@@ -1271,7 +1294,7 @@ echo "$c" > $W/menu
 sleep 1
 # PAD-1587: a game the loop started as the hold began (its restart and the hold crossed) is ended too, so no game
 # runs on files a Send changes; the loop is stopped now, so none comes after it
-for p in $(pids_named game); do
+for p in $(pids_of $PAD_GAMES); do
   read -r st < /proc/$p/stat 2>/dev/null || continue
   case "${st##*) }" in Z*) continue ;; esac
   case " $g " in *" $p "*) ;; *) kill -9 $p 2>/dev/null; g="$g $p" ;; esac
@@ -1284,8 +1307,18 @@ echo "PAD_SEND_PAUSED $m"
 
 #: the game a machine runs, as the /games/game link names it; a JJP machine (PAD-1587) has no /games: its
 #: setenv.sh names the game, said the same way (``/jjpe/<game>/game``) so machine_scan.game_of reads both
+# PAD-2157: a Pinball Brothers machine says its game folder's program (/game/alien/pinprog: the game is "alien")
 GAME_LINK = ('readlink /games/game 2>/dev/null || { [ -f /jjpe/gen1/setenv.sh ] && '
-             '. /jjpe/gen1/setenv.sh >/dev/null 2>&1 && echo "/jjpe/$GAMENAME/game"; }')
+             '. /jjpe/gen1/setenv.sh >/dev/null 2>&1 && echo "/jjpe/$GAMENAME/game"; } || '
+             '{ [ -f /etc/init.d/S02pinprog ] && { ' + _PB_GAMEDIR + '; } && echo "$G/pinprog"; } || '
+             # PAD-2157: a Barrels of Fun machine has no game folder: its updater names the update it takes
+             '{ [ -d /home/pinball/craze ] && G=$(' + _GAME_SH['bof'] + ') && [ -n "$G" ] && echo "/bof/$G/game"; } || '
+             # PAD-2157: a Spooky machine: the title PAD's update named (scooby_doo)
+             '{ { [ -d /game/code/uptest ] || [ -d /usr/local/lib/pad ]; } && G=$(' + _GAME_SH['spooky'] + ') && [ -n "$G" ] && echo "/spooky/$G/game"; } || '
+             # PAD-2157: an American Pinball machine: the title PAD's update named (legends_of_valhalla)
+             '{ [ -f /usr/local/lib/pad/src ] && G=$(' + _GAME_SH['ap'] + ') && [ -n "$G" ] && echo "/ap/$G/game"; } || '
+             # PAD-2157: a Dutch Pinball machine (The Big Lebowski)
+             '{ [ -f /home/dp/game/run.sh ] && echo "/dp/tbl/game"; }')
 DESCRIBE_SCRIPT = GAME_LINK + '; cat /etc/hostname 2>/dev/null; df -k /games 2>/dev/null | tail -n 1'
 
 #: the delta's view of a machine file: its size, then the sha1 of each block (busybox dd + sha1sum, both cards)
@@ -1567,6 +1600,29 @@ class _RawLane:
         self.sock = self.chan = None
 
 
+class _NotLetIn(Exception):
+    """The machine refused this computer's key for one user."""
+
+
+class _UserSftp:
+    """PAD-2157: file transfer for a login that isn't root: root's folders (``/var/lib/pad``, ``/run/pad...``)
+    are the user's own (core/maker_machines.py USER_PATHS)."""
+
+    def __init__(self, sftp, user):
+        self._sftp, self._user = sftp, user
+
+    def __getattr__(self, name):
+        attr = getattr(self._sftp, name)
+        if not callable(attr):
+            return attr
+        from . import maker_machines
+
+        def call(*args, **kw):
+            args = [maker_machines.user_path(a, self._user) if isinstance(a, str) else a for a in args]
+            return attr(*args, **kw)
+        return call
+
+
 class SshMachine(Machine):
     """A machine over remote access, logged in as root with this computer's key."""
 
@@ -1584,6 +1640,23 @@ class SshMachine(Machine):
             self._boot = out.strip()
 
     def _dial(self):
+        from . import maker_machines
+        # PAD-2157: root first, as every machine but The Big Lebowski lets in; then its console user (a fresh
+        # connection: a server won't take another user on the same one).  A reconnect tries the one that worked.
+        users = list(maker_machines.LOGINS)
+        if getattr(self, "user", None) in users:
+            users.remove(self.user)
+            users.insert(0, self.user)
+        for n, user in enumerate(users):
+            try:
+                return self._dial_as(user)
+            except _NotLetIn:
+                if n == len(users) - 1:
+                    raise SendError("%s didn't let this computer in. Write the card onto the machine once with "
+                                    "Remote access on, from this computer, and Send works after that."
+                                    % self.host) from None
+
+    def _dial_as(self, user):
         import socket
         import paramiko
         from . import pad_ssh_key
@@ -1607,15 +1680,15 @@ class SshMachine(Machine):
                                 "won't log in to it. If the machine's card was rewritten from scratch, use "
                                 "Forget this machine on the Network tab and try again." % host)
             try:
-                t.auth_publickey("root", pad_ssh_key.load_private())
+                t.auth_publickey(user, pad_ssh_key.load_private())
             except paramiko.AuthenticationException:
-                raise SendError("%s didn't let this computer in. Write the card onto the machine once with "
-                                "Remote access on, from this computer, and Send works after that." % host) from None
+                raise _NotLetIn() from None
             if known is None:
                 pad_ssh_key.remember_host(host, self.port, *mine)
             t.set_keepalive(KEEPALIVE)
-            self.t = t
-            self.sftp = paramiko.SFTPClient.from_transport(t)
+            self.t, self.user = t, user
+            sftp = paramiko.SFTPClient.from_transport(t)
+            self.sftp = sftp if user == "root" else _UserSftp(sftp, user)
         except BaseException:
             t.close()
             raise
@@ -1964,6 +2037,10 @@ class SshMachine(Machine):
     def sh(self, script, stdin=b"", timeout=600, check=True):
         # the server gives a session a short PATH (/usr/bin:/bin): the card's own tools are in sbin too
         full = "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\nexport PATH\n" + script
+        if getattr(self, "user", "root") != "root":
+            # PAD-2157: a login that isn't root keeps PAD's state in its own folders (maker_machines.USER_PATHS)
+            from . import maker_machines
+            full = maker_machines.user_path(full, self.user)
         if len(full) > SCRIPT_INLINE_MAX:
             # dropbear drops the connection on a command line past ~9000 bytes (MAX_CMD_LEN): a long one (a
             # hundred files' names) goes as a script file in the machine's /run tmpfs
@@ -2469,7 +2546,12 @@ class SshMachine(Machine):
 
     # ---- PAD-1427: the machine's screen while a Send changes it
     def _fns(self, script):
-        return script.replace("@W@", SCREEN_DIR)
+        script = script.replace("@W@", SCREEN_DIR)
+        if getattr(self, "user", "root") != "root":
+            # PAD-2157: the screen scripts go up as files, where sh()'s swap of root's folders doesn't reach
+            from . import maker_machines
+            script = maker_machines.user_path(script, self.user)
+        return script
 
     def game_held(self):
         return bool(getattr(self, "_paused", False))

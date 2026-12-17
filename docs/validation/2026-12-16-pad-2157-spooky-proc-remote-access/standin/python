@@ -1,0 +1,11 @@
+#!/bin/sh
+# PAD-2157 P-ROC proof: the stand-in machine's python / python2, as the game uses it.  Given the game's program
+# (RMGame.pyc, ACGame.py), which must be in the folder it runs in, it logs its start in /standin/game.log and runs
+# until it is stopped, as the game does.  Anything else (the update script's "python -c import pinproc") fails.
+case "$1" in RMGame.pyc|ACGame.py) ;; *) exit 1 ;; esac
+if [ ! -f "$1" ]; then
+  echo "$(date +%T) $(basename "$0") $1: no such file in $(pwd)" >> /standin/game.log
+  exit 1
+fi
+echo "$(date +%T) game started: pid $$ $(basename "$0") $1 in $(pwd) as $(id -un), sha1 $(sha1sum "$1" | cut -c1-12)" >> /standin/game.log
+while :; do sleep 1; done

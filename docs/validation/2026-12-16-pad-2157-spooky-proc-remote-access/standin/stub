@@ -1,0 +1,6 @@
+#!/bin/sh
+# PAD-2157 P-ROC proof: a command the stand-in machine has no use for (reboot, the window manager, the P-ROC
+# firmware and disk tools the update script may run): logged, does nothing.  blkid finds no disks.
+echo "$(date +%T) STANDIN $(basename "$0") $*" >> /standin/machine.log
+case "$(basename "$0")" in openbox|.fehbg) while :; do sleep 60; done ;; esac
+exit 0

@@ -37,8 +37,30 @@ JJP_SEND_INTRO = ("Changes go to the machine over your network instead of instal
                   "Use Send to machine on the Write tab after you change something. Install a build with Remote "
                   "access on from a USB stick once first; the machine's settings, audits and high scores stay as "
                   "they are.")
+#: PAD-2157: a Pinball Brothers machine's Send: the update's files go over, no USB stick
+PB_SEND_INTRO = ("Changes go to the machine over your network instead of installing from a USB stick: only the "
+                 "files your update changed are copied, and the game restarts on them (a game being played ends). "
+                 "Use Send to machine on the Write tab after you change something. Install an update with Remote "
+                 "access on once first, from a USB stick with GAME UPDATE in the service menu. The machine's "
+                 "settings, audits and high scores stay as they are.")
+#: PAD-2157: a Barrels of Fun machine's Send: the update's game program goes over, no USB stick
+BOF_SEND_INTRO = ("Changes go to the machine over your network instead of installing from a USB stick: your "
+                  "update's game program is copied over, and the game restarts on it (a game being played ends). "
+                  "Use Send to machine on the Write tab after you change something. Install an update with Remote "
+                  "access on once first, from a USB stick. The machine's settings, audits and high scores stay as "
+                  "they are.")
+#: PAD-2157: a Spooky machine's Send: the update's changed files go over, no USB stick
+SPOOKY_SEND_INTRO = ("Changes go to the machine over your network instead of installing from a USB stick: only the "
+                     "files your update changed are copied, and the game restarts on them (a game being played "
+                     "ends). Use Send to machine on the Write tab after you change something. Install an update "
+                     "with Remote access on once first, from a USB stick. The machine's settings, audits and high "
+                     "scores stay as they are.")
+SEND_INTROS = {'jjp': JJP_SEND_INTRO, 'pb': PB_SEND_INTRO, 'bof': BOF_SEND_INTRO, 'spooky': SPOOKY_SEND_INTRO,
+               'ap': SPOOKY_SEND_INTRO, 'dp': SPOOKY_SEND_INTRO}
 #: the makers remote access works on, for the note where it does not
-NOT_OFFERED = 'Remote access works on Stern Spike 2 and Spike 3 cards and Jersey Jack Pinball installs only.'
+NOT_OFFERED = ('Remote access works on Stern Spike 2 and Spike 3 cards, Jersey Jack Pinball installs, '
+               'Pinball Brothers Alien, Queen and ABBA updates, Barrels of Fun Labyrinth and Dune updates, '
+               'the updates of Spooky\'s Linux games, American Pinball updates and The Big Lebowski updates.')
 
 
 def _maker(mfr):
@@ -241,6 +263,22 @@ class NetworkTab(TabService):
             # PAD-1399: no card picked yet read as "needs a regular card image file, not a device"
             return dict(supported=False, reason='Select the card image first (Select card tab).',
                         enabled=False, public_keys='')
+        if _maker(mfr) == 'pb':
+            # PAD-2157: the choice rides each update built from the project (core/ssh_pb.py)
+            from ...core import ssh_pb
+            return ssh_pb.inspect_source(self._source(), self._project())
+        if _maker(mfr) == 'bof':
+            from ...core import ssh_bof
+            return ssh_bof.inspect_source(self._source(), self._project())
+        if _maker(mfr) == 'spooky':
+            from ...core import ssh_spooky
+            return ssh_spooky.inspect_source(self._source(), self._project())
+        if _maker(mfr) == 'ap':
+            from ...core import ssh_ap
+            return ssh_ap.inspect_source(self._source(), self._project())
+        if _maker(mfr) == 'dp':
+            from ...core import ssh_dp
+            return ssh_dp.inspect_source(self._source(), self._project())
         return ssh_card.inspect_image(self._source())
 
     def _inspect_wifi(self):
@@ -374,7 +412,7 @@ class NetworkTab(TabService):
                  reason=info['reason'] if project else 'Select a project folder on the Extract tab first.',
                  enabled=enabled, public_keys=keys, error=error, offered=ssh_card.offered(self.mfr),
                  known=self._known(), maker=_maker(self.mfr), pad_key=pad_ssh_key.public_line(),
-                 send_intro=JJP_SEND_INTRO if _maker(self.mfr) == 'jjp' else SEND_INTRO)
+                 send_intro=SEND_INTROS.get(_maker(self.mfr), SEND_INTRO))
 
     # ---- PAD-1479: online co-op - machines in different places, one shared goal (plugins/stern/online_coop.py)
     #: PAD-1486: in place of the Score feed and Online co-op boxes when they cannot show yet, so they do not just
@@ -957,6 +995,27 @@ class NetworkTab(TabService):
             # PAD-1587: a JJP build (an install ISO with its Send record beside it)
             path = self.window.ask_open('send_image', 'Select the JJP build to send to the machine',
                                         filetypes=[('JJP install builds', '*.iso'), ('All files', '*.*')])
+        elif _maker(self.mfr) == 'pb':
+            # PAD-2157: a Pinball Brothers game update (its Send record beside it)
+            path = self.window.ask_open('send_image', 'Select the game update to send to the machine',
+                                        filetypes=[('Game updates', '*.upd'), ('All files', '*.*')])
+        elif _maker(self.mfr) == 'bof':
+            # PAD-2157: a Barrels of Fun game update (its Send record beside it)
+            path = self.window.ask_open('send_image', 'Select the game update to send to the machine',
+                                        filetypes=[('Game updates', '*.fun'), ('All files', '*.*')])
+        elif _maker(self.mfr) == 'spooky':
+            # PAD-2157: a Spooky game update (its Send record beside it)
+            path = self.window.ask_open('send_image', 'Select the game update to send to the machine',
+                                        filetypes=[('Game updates', '*.scooby *.beetlejuice *.ed *.looney *.pkg'),
+                                                   ('All files', '*.*')])
+        elif _maker(self.mfr) == 'ap':
+            # PAD-2157: an American Pinball game update (its Send record beside it)
+            path = self.window.ask_open('send_image', 'Select the game update to send to the machine',
+                                        filetypes=[('Game updates', '*.pkg'), ('All files', '*.*')])
+        elif _maker(self.mfr) == 'dp':
+            # PAD-2157: a Dutch Pinball game update (its Send record beside it)
+            path = self.window.ask_open('send_image', 'Select the game update to send to the machine',
+                                        filetypes=[('Game updates', '*.zip'), ('All files', '*.*')])
         else:
             path = self.window.ask_open('send_image', 'Select the card image to send to the machine',
                                         filetypes=[('SD card images', '*.raw *.img'), ('All files', '*.*')])
@@ -967,7 +1026,7 @@ class NetworkTab(TabService):
         # Simon (2026-11-27): "whatever they write it must be possible to change it to anything else" - a Send that
         # changes what kind of card the machine runs (deleting its games, or laying the card out for a multi-boot
         # image) asks that instead
-        if _maker(self.mfr) != 'jjp':
+        if _maker(self.mfr) not in ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp'):
             from ...core import remote_send
             try:
                 machine = remote_send.connect(address)
@@ -1452,7 +1511,7 @@ class NetworkTab(TabService):
             rows = machine_care.status(m)
             self.ctx.loop.post(lambda: self.set(care_status=[list(r) for r in rows]))
             # the machine's own kind, not the maker picked in the app: My machines shows this panel for any
-            if machine_care.kind(m) != 'jjp':
+            if machine_care.kind(m) == 'stern':   # parity: remote buttons hook Stern's game program only
                 self._buttons_look(m)
             return 'Read from the machine at %s.' % time.strftime('%H:%M:%S')
         return self._care('Reading the status', work)
@@ -1543,7 +1602,7 @@ class NetworkTab(TabService):
 
         def work(m):
             from ...core import machine_care
-            if machine_care.kind(m) == 'jjp':
+            if machine_care.kind(m) != 'stern':   # parity: only Stern's game records its game history
                 return 'Only a Stern Spike 2 machine records its games.'
             res = machine_history.collect(m, cap_mb=cap, game=game,
                                           progress=self._care_progress)
@@ -2104,7 +2163,7 @@ class NetworkTab(TabService):
     def on_show(self):
         self.publish()
         self._show_machine()
-        if not self.get('cards_state') and _maker(self.mfr) != 'jjp':     # PAD-1587: no SD card on a JJP
+        if not self.get('cards_state') and _maker(self.mfr) not in ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp'):   # no SD card there
             self.refresh_cards()
 
     def on_hide(self):

@@ -1,0 +1,123 @@
+== boot 2-stick-on (stick: /mnt/c/tmp/PAD-2157/out/on/pbq0210G_pad2157.upd)
+Checking for persistent log: already mounted
+Starting pinball game code: OK
+Checking for persistent log: already mounted
+Starting pinball display code: OK
+hostname: queen-standin: Host name lookup failure
+xauth:  file /root/.serverauth.898195 does not exist
+
+
+X.Org X Server 1.20.9
+X Protocol Version 11, Revision 0
+Build Operating System: Linux 5.13.0-1029-aws x86_64 
+Current Operating System: Linux queen-standin 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64
+Kernel command line: initrd=\initrd.img WSL_ROOT_INIT=1 panic=-1 nr_cpus=10 hv_utils.timesync_implicit=1 console=hvc0 debug pty.legacy_count=0 WSL_ENABLE_CRASH_DUMP=1
+Build Date: 24 July 2022  05:14:15AM
+ 
+Current version of pixman: 0.38.4
+	Before reporting problems, check http://wiki.x.org
+	to make sure that you have the latest version.
+Markers: (--) probed, (**) from config file, (==) default setting,
+	(++) from command line, (!!) notice, (II) informational,
+	(WW) warning, (EE) error, (NI) not implemented, (??) unknown.
+(==) Log file: "/var/log/Xorg.0.log", Time: Thu Dec 17 00:29:57 2026
+(==) Using system config directory "/usr/share/X11/xorg.conf.d"
+(EE) 
+Fatal server error:
+(EE) parse_vt_settings: Cannot open /dev/tty0 (No such file or directory)
+(EE) 
+(EE) 
+Please consult the The X.Org Foundation support 
+	 at http://wiki.x.org
+ for help. 
+(EE) Please also check the log file at "/var/log/Xorg.0.log" for additional information.
+(EE) 
+(EE) Server terminated with error (1). Closing log file.
+Installing from premounted directory...
+Scanning updates from USB input device...
+Updating from /mnt/usb/pbq0210G_pad2157.upd...
+tar: ./game: Cannot unlink: Directory not empty
+tar: ./game/queen: Cannot unlink: Directory not empty
+tar: ./game/queen/media: Cannot unlink: Directory not empty
+tar: ./game/queen/media/Animations: Cannot unlink: Directory not empty
+tar: ./game/queen/media/Animations/UI_SPRITES: Cannot unlink: Directory not empty
+tar: ./game/queen/media/Animations/UI_SPRITES/Tickets: Cannot unlink: Directory not empty
+tar: ./game/queen/media/pics: Cannot unlink: Directory not empty
+tar: ./game/queen/media/pics/service: Cannot unlink: Directory not empty
+tar: ./game/queen/audio: Cannot unlink: Directory not empty
+tar: ./game/queen/audio/Audio_Master_Files: Cannot unlink: Directory not empty
+tar: ./game/queen/audio/Audio_Master_Files/VO: Cannot unlink: Directory not empty
+tar: Exiting with failure status due to previous errors
+Running post-install script from /mnt/usb/pbq0210G_pad2157.upd...
+Generating 2048 bit rsa key, this may take a while...
+Public key portion is:
+ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCB8HXmSQYPzXUXA0JFtAsctsxvq6kMgcM6yRJmycRMp8Cu0vtTTbtI6AvUrXPZCj+ldz2KwwASCuu9IyiYXk7BxPby5oPBteMUonSHl3eBnJN1NnLX/jiUvNvTob9duORm294ebDCyg90tgn2mjm8FtI2Rhh+caPvgZJmGYJdPT37Nyv8AczNZ2+UaZoLVhgPnayw0OAWMgYKdEZeP6/LrNRoHzplOypfz5Dqn8e6IRNkNtGqVcjnZ0kVHnFGrIGQup8u9tw2THQpFc+DGvkNdyplQxdjnO+eKBr0JiOaUD+DFZjiBjiVYfdRrHUmKjMoxYSOuGyLrB++t43ejIzgv root@queen-standin
+Fingerprint: SHA256:Drl2/HlJ5CtqhH3r3gLinSpuvqBmAcjsLnjoxLBQSws
+Generating 256 bit ecdsa key, this may take a while...
+Public key portion is:
+ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBCIHelccOFAGVKuQfGlUod3qJqGC52TQKFbe1yul0b5cmE6tOO8fLMxI3UahVBaLf88CRC3l4rWxmy9xSGlz5GM= root@queen-standin
+Fingerprint: SHA256:hIo9EPBhG5CXGMzrPWWZmR81AseJLPb1wZn4OW8XOb8
+Generating 256 bit ed25519 key, this may take a while...
+Public key portion is:
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHSuUWhX3FK6EbxfzbGE6wVhQBnZlQfY4ceQrT7gohml root@queen-standin
+Fingerprint: SHA256:GO00Ws+Qq43eepspo0aifL35tVuZyxXZerKGKok9hBo
+Update check complete.
+rcS rc=0
+Checking for persistent log: already mounted
+Stopping pinball game code: OK
+Checking for persistent log: already mounted
+Stopping pinball display code: OK
+Checking for persistent log: already mounted
+Starting pinball game code: OK
+Checking for persistent log: already mounted
+Starting pinball display code: OK
+hostname: queen-standin: Host name lookup failure
+xauth:  file /root/.serverauth.898352 does not exist
+
+
+X.Org X Server 1.20.9
+X Protocol Version 11, Revision 0
+Build Operating System: Linux 5.13.0-1029-aws x86_64 
+Current Operating System: Linux queen-standin 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64
+Kernel command line: initrd=\initrd.img WSL_ROOT_INIT=1 panic=-1 nr_cpus=10 hv_utils.timesync_implicit=1 console=hvc0 debug pty.legacy_count=0 WSL_ENABLE_CRASH_DUMP=1
+Build Date: 24 July 2022  05:14:15AM
+ 
+Current version of pixman: 0.38.4
+	Before reporting problems, check http://wiki.x.org
+	to make sure that you have the latest version.
+Markers: (--) probed, (**) from config file, (==) default setting,
+	(++) from command line, (!!) notice, (II) informational,
+	(WW) warning, (EE) error, (NI) not implemented, (??) unknown.
+(==) Log file: "/var/log/Xorg.0.log", Time: Thu Dec 17 00:29:59 2026
+(==) Using system config directory "/usr/share/X11/xorg.conf.d"
+(EE) 
+Fatal server error:
+(EE) parse_vt_settings: Cannot open /dev/tty0 (No such file or directory)
+(EE) 
+(EE) 
+Please consult the The X.Org Foundation support 
+	 at http://wiki.x.org
+ for help. 
+(EE) Please also check the log file at "/var/log/Xorg.0.log" for additional information.
+(EE) 
+(EE) Server terminated with error (1). Closing log file.
+-- the machine after boot 2-stick-on
+port 22 answers: SSH-2.0-dropbear_2025.88
+ls: cannot access '/etc/init.d/S50sshd': No such file or directory
+-rwxr-xr-x 1 root root    990 Dec 17 00:26 /etc/init.d/S49padsshd
+-rw------- 1 root root    210 Dec 17 00:26 /root/.ssh/authorized_keys
+-rwxr-xr-x 1 root root 335344 Dec 17 00:26 /usr/local/bin/dropbear
+-rwxr-xr-x 1 root root  10067 Dec 17 00:26 /usr/local/sbin/pad-sshd
+
+/var/lib/pad/stock/:
+total 8
+-rwxr-xr-x 1 root root 532 Jul 24  2022 S50sshd
+-rw-r--r-- 1 root root  11 Dec 17 00:29 root-mode
+drwxr-xr-x 1 root root 4096 Dec 17 00:29 /root
+898308 /usr/local/bin/dropbear -P /var/run/pad-sshd.pid -W 4194304 -r /var/lib/pad/dropbear/dropbear_rsa_host_key -r /var/lib/pad/dropbear/dropbear_ecdsa_host_key -r /var/lib/pad/dropbear/dropbear_ed25519_host_key
+898347 {S02pinprog} /bin/sh /etc/init.d/S02pinprog fork_program
+898349 {pinprog} /bin/sh ./pinprog -o /mnt/log/pinprog.log
+898353 {S11vidprog} /bin/sh /etc/init.d/S11vidprog fork_program
+898403 {vidprog} /bin/sh ./vidprog -2 -o /mnt/log/vidprog.log
+00:29:59 stand-in pinprog started, pid 898349, Service_Down.ogg c4a051390ed8
+00:30:00 stand-in vidprog started, pid 898403, Service_Down.ogg c4a051390ed8

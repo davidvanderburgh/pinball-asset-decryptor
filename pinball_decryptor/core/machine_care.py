@@ -32,7 +32,8 @@ import tarfile
 import time
 import zipfile
 
-from . import machine_screen
+from . import machine_screen, maker_machines
+from .maker_machines import PB_GAMEDIR
 
 SETTINGS_DIR = '/data/nv'
 MODE_LOG = '/dump/mode.log'
@@ -150,6 +151,78 @@ v=$(head -n 1 /jjpe/gen1/padmodes/version.txt 2>/dev/null); [ -d /jjpe/gen1/padm
 [ -r /jjpe/gen1/scripts/padkeyclient.sh ] && echo "keyclient $(pgrep -f 'padkeyclient/[p]adkeyclient.py' >/dev/null && echo running || echo stopped) $(tail -n 1 /jjpe/temp/padkeyclient.log 2>/dev/null | cut -c1-160)"
 '''
 
+#: PAD-2157: a Pinball Brothers machine (Alien, Queen, ABBA): Buildroot and BusyBox, the game in /game/<title> started
+#: by /etc/init.d/S02pinprog (pinprog, the rules, logs to /mnt/log, a partition of its own) and S11vidprog (vidprog,
+#: the display); its settings, audits and high scores are in the game folder's nvram/
+PB_LOG_LIST = (PB_GAMEDIR + '; for f in /mnt/log/*.log* /var/log/messages /var/log/messages.0 /var/log/vidprog.log '
+               '/var/log/Xorg.0.log /etc/pinball.conf; do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
+PB_REPORT = PB_GAMEDIR + r'''
+echo "== when"; date; uptime
+echo "== versions"; echo "game $(basename "$G")"; grep PRETTY_NAME /etc/os-release; uname -r; cat /etc/hostname 2>/dev/null; cat /etc/pinball.conf 2>/dev/null
+echo "== disk"; df -k / /mnt/log 2>/dev/null
+echo "== memory"; sed -n 1,5p /proc/meminfo
+echo "== processes"; ps -o pid,time,rss,args 2>/dev/null | grep -v " \[" | cut -c1-140
+echo "== network"; ip addr 2>/dev/null; ip route 2>/dev/null | head -5
+echo "== wifi"; iw dev 2>/dev/null | grep -E "Interface|ssid|channel"
+echo "== usb"; lsusb 2>/dev/null
+echo "== pad"; ls -la /usr/local/bin/dropbear /usr/local/sbin/pad-sshd /etc/init.d/S49padsshd /var/lib/pad/send /var/lib/pad/stock 2>/dev/null
+echo "== game"; ls -la "$G" "$G/nvram" 2>/dev/null
+echo "== kernel log now"; dmesg 2>/dev/null | tail -n 200
+'''
+PB_STATUS = PB_GAMEDIR + r'''
+echo "game $(basename "$G")"
+echo "system $(. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME")"
+read u _ < /proc/uptime; echo "up ${u%%.*}"
+d=$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}'); [ -n "$d" ] && echo "net $d $(ip -4 addr show "$d" 2>/dev/null | awk '/inet / {print $2; exit}')"
+df -k / /mnt/log 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " " $2}'
+[ -f /etc/init.d/S49padsshd ] && grep -q pad-sshd /etc/init.d/S49padsshd && [ -x /usr/local/sbin/pad-sshd ] && echo "pad remote yes"
+[ -f /var/lib/pad/send/ledger.json ] && echo "pad send yes"
+'''
+PB_README = ('Logs from a Pinball Brothers machine, collected by Pinball Asset Decryptor over remote access.\n\n'
+             'report.txt          the machine at that moment: versions, disk space, processes, network\n'
+             'mnt/log/*.log       the game\'s own logs (pinprog.log is what the rules program prints)\n'
+             'var/log/...         the system log and the display program\'s log\n'
+             'dmesg.txt           the kernel log since the machine was switched on\n'
+             'nvram.tar           the game\'s settings, audits and high scores (the game folder\'s nvram)\n\n'
+             'It names your network and the machine\'s addresses. It holds no password.\n'
+             'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
+
+#: PAD-2157: a Barrels of Fun machine (Arch Linux, systemd): the game program in ~pinball/craze, started by the
+#: console login's profile; its settings, audits and high scores are in Godot's user folder (app_userdata/<program>)
+BOF_GAME = maker_machines.GAME_SH['bof']
+BOF_USER = '/home/pinball/.local/share/godot'
+BOF_LOG_LIST = ('for f in ' + BOF_USER + '/app_userdata/*/logs/*.log /home/pinball/log.txt '
+                '/home/pinball/craze/nohup.out; do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
+BOF_REPORT = r'''
+echo "== when"; date; uptime
+echo "== versions"; echo "game $(''' + BOF_GAME + r''')"; grep PRETTY_NAME /etc/os-release; uname -r; cat /etc/hostname 2>/dev/null
+echo "== disk"; df -k / 2>/dev/null; grep " / " /proc/mounts
+echo "== memory"; sed -n 1,5p /proc/meminfo
+echo "== processes"; ps -eo pid,time,rss,args 2>/dev/null | grep -v " \[" | cut -c1-140
+echo "== network"; ip addr 2>/dev/null; ip route 2>/dev/null | head -5
+echo "== wifi"; iw dev 2>/dev/null | grep -E "Interface|ssid|channel"
+echo "== usb"; lsusb 2>/dev/null
+echo "== pad"; ls -la /usr/local/bin/dropbear /usr/local/sbin/pad-sshd /home/pinball/extracted/decrypt/padssh /var/lib/pad/send 2>/dev/null
+echo "== game"; ls -la /home/pinball/craze 2>/dev/null; ls -la ''' + BOF_USER + r'''/app_userdata/* 2>/dev/null
+echo "== system log now"; journalctl -b --no-pager 2>/dev/null | tail -n 200
+'''
+BOF_STATUS = r'''
+echo "game $(''' + BOF_GAME + r''')"
+echo "system $(. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME")"
+read u _ < /proc/uptime; echo "up ${u%%.*}"
+d=$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}'); [ -n "$d" ] && echo "net $d $(ip -4 addr show "$d" 2>/dev/null | awk '/inet / {print $2; exit}')"
+df -k / 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " " $2}'
+[ -x /usr/local/sbin/pad-sshd ] && grep -q pad_startgame /home/pinball/.bash_profile 2>/dev/null && echo "pad remote yes"
+[ -f /var/lib/pad/send/ledger.json ] && echo "pad send yes"
+'''
+BOF_README = ('Logs from a Barrels of Fun machine, collected by Pinball Asset Decryptor over remote access.\n\n'
+              'report.txt          the machine at that moment: versions, disk space, processes, network\n'
+              'home/pinball/...    the game\'s own logs\n'
+              'journal.txt         the system log since the machine was switched on\n'
+              'app_userdata.tar    the game\'s settings, audits and high scores\n\n'
+              'It names your network and the machine\'s addresses. It holds no password.\n'
+              'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
+
 
 class CareError(Exception):
     """Why it could not be done, in words for the user."""
@@ -164,11 +237,13 @@ def _sh(machine, script, timeout=60):
 
 
 def kind(machine):
-    """PAD-1587: ``'jjp'`` for a Jersey Jack Pinball machine, ``'stern'`` otherwise (asked once a connection)."""
+    """PAD-1587: ``'jjp'`` for a Jersey Jack Pinball machine, ``'pb'`` / ``'bof'`` for a Pinball Brothers or
+    Barrels of Fun one (PAD-2157),
+    ``'stern'`` otherwise (asked once a connection; core/maker_machines.py)."""
     got = getattr(machine, '_care_kind', None)
     if got is None:
-        out = _sh(machine, '[ -d /jjpe/gen1 ] && [ -f /jjpe/gen1/setenv.sh ] && echo jjp || echo stern', 20).strip()
-        got = 'jjp' if out.endswith('jjp') else 'stern'
+        out = (_sh(machine, maker_machines.kind_script(), 20).strip().splitlines() or ['stern'])[-1].strip()
+        got = out if out in maker_machines.DETECT else 'stern'
         try:
             machine._care_kind = got
         except AttributeError:
@@ -178,8 +253,9 @@ def kind(machine):
 
 def game_on(machine):
     """The game the machine runs."""
-    if kind(machine) == 'jjp':
-        return _sh(machine, JJP_GAME, 20).strip()
+    k = kind(machine)
+    if k != 'stern':           # parity: dispatch, each maker names its game its own way
+        return _sh(machine, maker_machines.GAME_SH[k], 20).strip()
     return _sh(machine, 'readlink /games/game', 20).strip().split('/')[0]
 
 
@@ -203,7 +279,7 @@ def _duration(seconds):
 _DISKS = {'/games': 'Room on the card, games', '/dump': 'Room on the card, logs',
           '/var/volatile/multi': 'Room on the card, games',     # a multi-boot card: where its games are mounted
           '/': 'Room on the disk, system', '/jjpe/perm': 'Room on the disk, settings',
-          '/jjpe/temp': 'Room on the disk, logs'}
+          '/jjpe/temp': 'Room on the disk, logs', '/mnt/log': 'Room on the disk, logs'}
 
 
 def _bluetooth_installed():
@@ -591,13 +667,13 @@ def recorder_rows(health_lines, rec):
 
 
 def status(machine):
-    return parse_status(_sh(machine, JJP_STATUS if kind(machine) == 'jjp' else STATUS, 40), _bluetooth_installed())
+    return parse_status(_sh(machine, _p(machine)['status'], 40), _bluetooth_installed())
 
 
 # ------------------------------------------------------------------ logs
 def _files(machine):
     out = []
-    for line in _sh(machine, JJP_LOG_LIST if kind(machine) == 'jjp' else LOG_LIST, 60).splitlines():
+    for line in _sh(machine, _p(machine)['logs'], 60).splitlines():
         a = line.split(None, 1)
         if len(a) == 2 and a[0].isdigit() and a[1].startswith('/'):
             out.append((a[1], int(a[0])))
@@ -659,7 +735,10 @@ GAME_WAIT_CAP = 90 * 60
 def game_in_play(machine):
     """The game being played on the machine now, as ``(game number, seconds since it started)``; None when no game
     is in play, or the card's modes do not record games."""
-    text = _sh(machine, GAME_ON % (JJP_INPUT_TRACE if kind(machine) == 'jjp' else INPUT_TRACE), 30)
+    trace = _p(machine)['trace']
+    if not trace:
+        return None                             # PAD-2157: no PAD mode runtime records games there
+    text = _sh(machine, GAME_ON % trace, 30)
     game = clock = None
     for line in text.splitlines():
         game = _GAME_LINE.match(line.strip()) or game
@@ -702,15 +781,17 @@ def wait_for_game_over(machine, said=None, skip=None, poll=None, cap=None, sleep
 def grab_logs(machine, dest, progress=None, history='all'):
     """Write the machine's logs and a status report to the zip at *dest*; ``(files, bytes)``.  *history* is how
     much of the game history goes in (PAD-1790): ``'all'``, ``'week'``, ``'day'``, ``'last'`` game or ``'none'``."""
-    jjp = kind(machine) == 'jjp'
-    report = _sh(machine, JJP_REPORT if jjp else REPORT, 90)
-    if not jjp:
+    p = _p(machine)
+    stern = p['key'] == 'stern'    # parity: only Stern's game keeps a flight recorder to flush
+    report = _sh(machine, p['report'], 90)
+    if stern:
         _sh(machine, FLIGHT_FLUSH, 20)         # PAD-1787: the recorder writes what it holds first
     files = _files(machine)
-    steps = len(files) + 1 + jjp               # the journal (JJP), the settings
+    extra = 1 if p['kernel'] else 0
+    steps = len(files) + 1 + extra             # the journal (JJP) or kernel log (PB), the settings
     total = 0
     with zipfile.ZipFile(dest, 'w', zipfile.ZIP_DEFLATED) as z:
-        z.writestr('README.txt', JJP_README if jjp else README)
+        z.writestr('README.txt', p['readme'])
         z.writestr('report.txt', report)
         total += len(report)
         for i, (path, size) in enumerate(files):
@@ -719,7 +800,7 @@ def grab_logs(machine, dest, progress=None, history='all'):
             data = machine_screen._bytes_of(machine, 'tail -c %d %s 2>/dev/null' % (LOG_CAP, _quote(path)), 120)
             z.writestr(path.lstrip('/'), data)
             total += len(data)
-        if not jjp and history != 'none':
+        if stern and history != 'none':
             from . import machine_history
             seen = machine_history.look(machine)
             names = machine_history.since(seen['files'], seen['now'], history)
@@ -729,26 +810,28 @@ def grab_logs(machine, dest, progress=None, history='all'):
                 z.writestr('dump/pad_history/' + name, data)
                 total += len(data)
             steps += len(names)
-        if jjp:
-            # the systemd journal: what the game's service, the display and the network said since start-up
+        if p['kernel']:
+            # JJP: the systemd journal, what the game's service, the display and the network said since start-up;
+            # PB: the kernel log (its system log is in var/log already)
+            name, cmd = p['kernel']
             if progress:
-                progress(len(files), steps, 'journal')
-            journal = machine_screen._bytes_of(
-                machine, 'journalctl -b -o short-precise --no-pager 2>/dev/null | tail -c %d' % LOG_CAP, 180)
-            z.writestr('journal.txt', journal)
+                progress(len(files), steps, name.split('.')[0])
+            journal = machine_screen._bytes_of(machine, '%s 2>/dev/null | tail -c %d' % (cmd, LOG_CAP), 180)
+            z.writestr(name, journal)
             total += len(journal)
         # PAD-1786 (PAD-1805 on JJP): what a replay on the emulator needs beside the logs: the installed modes
         # and the settings
         if progress:
-            progress(len(files) + jjp, steps, 'settings')
-        z.writestr('padmode.txt', _sh(machine, JJP_PADMODE_LIST if jjp else PADMODE_LIST, 60))
+            progress(len(files) + extra, steps, 'settings')
+        if p['padmodes']:
+            z.writestr('padmode.txt', _sh(machine, p['padmodes'], 60))
         try:
-            manifest, raw = _settings_tar(machine, jjp)
+            manifest, raw = _settings_tar(machine, p)
         except CareError as e:
-            z.writestr('perm-missing.txt' if jjp else 'nv-missing.txt', str(e) + '\n')
+            z.writestr(p['root'] + '-missing.txt', str(e) + '\n')
         else:
             z.writestr(MANIFEST, json.dumps(manifest, indent=1, sort_keys=True))
-            z.writestr(JJP_TAR if jjp else TAR_NAME, raw)
+            z.writestr(p['tar'], raw)
             total += len(raw)
     return steps + 1, total
 
@@ -768,11 +851,15 @@ JJP_TAR = 'perm.tar'
 JJP_BACKUP = 'cd /jjpe && tar cf - --exclude=perm/lost+found perm 2>/dev/null'
 JJP_UPLOAD = '/var/lib/pad/settings-restore.tar'
 JJP_OLD = '/var/lib/pad/perm.pad-old.tar'
+#: PAD-2157: a Pinball Brothers machine's settings folder (the game folder's nvram), and what of it a backup holds
+PB_BACKUP = PB_GAMEDIR + '; cd "$G" && tar cf - nvram 2>/dev/null'
+PB_OLD = '/var/lib/pad/nvram.pad-old.tar'
 
 
-def _settings_tar(machine, jjp):
-    """``(manifest, tar bytes)`` of the machine's settings, audits and high scores, read now."""
-    raw = machine_screen._bytes_of(machine, JJP_BACKUP if jjp else 'cd /data && tar cf - nv 2>/dev/null', 180)
+def _settings_tar(machine, p):
+    """``(manifest, tar bytes)`` of the machine's settings, audits and high scores, read now (*p*: its maker's
+    entry in :data:`PROFILES`)."""
+    raw = machine_screen._bytes_of(machine, p['backup'], 180)
     try:
         with tarfile.open(fileobj=io.BytesIO(raw)) as t:
             members = [m for m in t.getmembers() if m.isfile()]
@@ -780,23 +867,23 @@ def _settings_tar(machine, jjp):
     except tarfile.TarError as e:
         raise CareError("The machine's settings did not arrive whole (%s); try again." % e) from None
     if not sums:
-        raise CareError('The machine has no saved settings yet (%s is empty).' % (JJP_DIR if jjp else SETTINGS_DIR))
+        raise CareError('The machine has no saved settings yet (%s is empty).' % p['dir'])
     games = sorted({n.split('/')[1] for n in sums if n.count('/') >= 2})
     manifest = dict(kind='pad-machine-settings', version=1, taken=time.strftime('%Y-%m-%d %H:%M:%S'),
                     games=games, game=game_on(machine), files=sums, bytes=sum(m.size for m in members))
-    if jjp:
-        manifest.update(maker='jjp', root='perm')
+    if p['key'] != 'stern':        # parity: dispatch, the other makers' settings carry their maker and folder
+        manifest.update(maker=p['key'], root=p['root'])
     return manifest, raw
 
 
 def backup_settings(machine, dest):
     """Save the machine's settings, audits and high scores (``/data/nv``; ``/jjpe/perm`` on JJP) to the zip at
     *dest*.  ``dict(game, files, bytes)``."""
-    jjp = kind(machine) == 'jjp'
-    manifest, raw = _settings_tar(machine, jjp)
+    p = _p(machine)
+    manifest, raw = _settings_tar(machine, p)
     with zipfile.ZipFile(dest, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr(MANIFEST, json.dumps(manifest, indent=1, sort_keys=True))
-        z.writestr(JJP_TAR if jjp else TAR_NAME, raw)
+        z.writestr(p['tar'], raw)
     return dict(game=manifest['game'], files=len(manifest['files']), bytes=manifest['bytes'])
 
 
@@ -805,18 +892,21 @@ def read_backup(path):
     try:
         with zipfile.ZipFile(path) as z:
             manifest = json.loads(z.read(MANIFEST).decode('utf-8'))
-            jjp = isinstance(manifest, dict) and manifest.get('root') == 'perm'
-            raw = z.read(JJP_TAR if jjp else TAR_NAME)
+            top = (manifest.get('root') if isinstance(manifest, dict) else None) or 'nv'
+            if top not in {q['root'] for q in PROFILES.values()}:
+                raise KeyError(top)
+            raw = z.read(top + '.tar')
+            # PAD-2157: a Spooky game keeps its settings under /game, and a Godot title's in its user's home
+            tops = SPK_TOPS if top == 'game' else (top,)
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         raise CareError('That file is not a settings backup this app made.') from None
     if not isinstance(manifest, dict) or manifest.get('kind') != 'pad-machine-settings' or not manifest.get('files'):
         raise CareError('That file is not a settings backup this app made.')
-    top = 'perm' if jjp else 'nv'
     try:
         with tarfile.open(fileobj=io.BytesIO(raw)) as t:
             sums = {m.name: hashlib.sha1(t.extractfile(m).read()).hexdigest() for m in t.getmembers() if m.isfile()}
             bad = [m.name for m in t.getmembers()
-                   if not (m.name == top or m.name.startswith(top + '/')) or '..' in m.name.split('/')
+                   if not any(m.name == r or m.name.startswith(r + '/') for r in tops) or '..' in m.name.split('/')
                    or not (m.isfile() or m.isdir())]
     except tarfile.TarError:
         raise CareError('The settings backup is damaged.') from None
@@ -841,22 +931,233 @@ cd /data && find nv -type f | sort | while read f; do echo "$(sha1sum "$f" | cut
 ROLL_BACK = 'cd /data && [ -d nv.pad-old ] && { rm -rf nv; mv nv.pad-old nv; sync; }; rm -rf /data/nv.pad-new'
 #: PAD-1587: /jjpe/perm is a partition (its folder can't be renamed away): what is on it goes into a tar first, it
 #: is emptied and filled from the backup; the rollback empties it and unpacks that tar
-JJP_RESTORE = r'''
+#: PAD-2157: the same refill for a Pinball Brothers machine's nvram folder (its base, the game folder, is looked up)
+REFILL = r'''
 set -e
-[ -d /jjpe/perm ]
+@CD@
+[ -d @R@ ]
+B=$(pwd)
 rm -rf /var/lib/pad/settings-new && mkdir -p /var/lib/pad/settings-new
 tar xf @UP@ -C /var/lib/pad/settings-new
-[ -d /var/lib/pad/settings-new/perm ]
-cd /jjpe && tar cf @OLD@.tmp --exclude=perm/lost+found perm && mv -f @OLD@.tmp @OLD@
-find /jjpe/perm -mindepth 1 -maxdepth 1 ! -name lost+found -exec rm -rf {} +
-cp -a /var/lib/pad/settings-new/perm/. /jjpe/perm/
+[ -d /var/lib/pad/settings-new/@R@ ]
+tar cf @OLD@.tmp --exclude=@R@/lost+found @R@ && mv -f @OLD@.tmp @OLD@
+find "$B/@R@" -mindepth 1 -maxdepth 1 ! -name lost+found -exec rm -rf {} +
+cp -a /var/lib/pad/settings-new/@R@/. "$B/@R@/"
 rm -rf /var/lib/pad/settings-new @UP@
 sync
-cd /jjpe && find perm -type f ! -path "perm/lost+found/*" | sort | while read f; do echo "$(sha1sum "$f" | cut -d" " -f1) $f"; done
-'''.replace('@UP@', JJP_UPLOAD).replace('@OLD@', JJP_OLD)
-JJP_ROLL_BACK = ('[ -f %s ] && { find /jjpe/perm -mindepth 1 -maxdepth 1 ! -name lost+found -exec rm -rf {} +; '
-                 'cd /jjpe && tar xf %s; sync; }; rm -rf /var/lib/pad/settings-new %s'
-                 % (JJP_OLD, JJP_OLD, JJP_UPLOAD))
+cd "$B" && find @R@ -type f ! -path "@R@/lost+found/*" | sort | while read f; do echo "$(sha1sum "$f" | cut -d" " -f1) $f"; done
+'''
+REFILL_BACK = ('@CD@; B=$(pwd); [ -f @OLD@ ] && { find "$B/@R@" -mindepth 1 -maxdepth 1 ! -name lost+found -exec rm -rf {} +; '
+               'tar xf @OLD@; sync; }; rm -rf /var/lib/pad/settings-new @UP@')
+
+
+def _refill(script, cd, root, old):
+    return script.replace('@CD@', cd).replace('@R@', root).replace('@UP@', JJP_UPLOAD).replace('@OLD@', old)
+
+
+JJP_RESTORE = _refill(REFILL, 'cd /jjpe', 'perm', JJP_OLD)
+JJP_ROLL_BACK = _refill(REFILL_BACK, 'cd /jjpe', 'perm', JJP_OLD)
+PB_RESTORE = _refill(REFILL, PB_GAMEDIR + '; cd "$G"', 'nvram', PB_OLD)
+PB_ROLL_BACK = _refill(REFILL_BACK, PB_GAMEDIR + '; cd "$G"', 'nvram', PB_OLD)
+BOF_OLD = '/var/lib/pad/app_userdata.pad-old.tar'
+BOF_RESTORE = _refill(REFILL, 'cd ' + BOF_USER, 'app_userdata', BOF_OLD)
+BOF_ROLL_BACK = _refill(REFILL_BACK, 'cd ' + BOF_USER, 'app_userdata', BOF_OLD)
+
+#: PAD-2157: a Spooky machine (Debian, the game started by norville's console login: sway or i3 runs
+#: /game/code/uptest/main.x86_64).  Its settings, audits and high scores are spread over /game: audits/,
+#: highscores.config and other top-level .config/.json files, code/config/settings.json on a title whose update is
+#: the game folder itself (Scooby-Doo, Beetlejuice; on the others code/config comes with the update), and the user
+#: folder of a Godot title.  The backup is a tar of them from /, and the restore swaps just those paths.
+#: A P-ROC title (Alice Cooper, Rick and Morty) keeps them in its game folder's config/: game_user_data.yaml (audits,
+#: high scores), game_user_settings.yaml and their .bak copies, game_user_volume.txt, and Alice Cooper's
+#: servodata.txt.  Its logs are /game/log.txt (the game's), the updater's and Rick and Morty's /tmp/runlog.
+SPK_GAME = maker_machines.GAME_SH['spooky']
+SPK_PATHS = ('L=; for p in game/audits game/settings game/game_settings game/*.config game/*.json '
+             'home/*/.local/share/godot/app_userdata root/.local/share/godot/app_userdata '
+             'game/code/config/game_user_* game/code/config/servodata.txt game/RickAndMorty/config/game_user_*; '
+             'do [ -e "/$p" ] && L="$L $p"; done; '
+             # (an if: the restore runs under set -e, and Rick and Morty has no /game/code at all)
+             'if [ ! -d /game/code/assets ] && [ -d /game/code/config ]; then L="$L game/code/config"; fi')
+SPK_LOG_LIST = ('for f in /game/logs/*log /game/logs/*.txt /home/*/.config/unity3d/*/*/Player*.log '
+                '/root/.config/unity3d/*/*/Player*.log /home/*/.local/share/godot/app_userdata/*/logs/*.log '
+                '/game/media/pad_logs/* /game/media/pad_logs/*/* /game/log.txt /game/updatelog.txt /game/updatemon.log '
+                '/game/display.log /tmp/runlog; do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
+SPK_REPORT = r'''
+echo "== when"; date; uptime
+echo "== versions"; echo "game $(''' + SPK_GAME + r''')"; cat /game/code/uptest/version*.txt 2>/dev/null | head -3; grep PRETTY_NAME /etc/os-release; uname -r; cat /etc/hostname 2>/dev/null
+echo "== disk"; df -k / /game 2>/dev/null; grep -E " / | /game " /proc/mounts
+echo "== memory"; sed -n 1,5p /proc/meminfo
+echo "== processes"; ps -eo pid,time,rss,args 2>/dev/null | grep -v " \[" | cut -c1-140
+echo "== network"; ip addr 2>/dev/null; ip route 2>/dev/null | head -5
+echo "== usb"; lsusb 2>/dev/null
+echo "== pad"; ls -la /usr/local/bin/dropbear /usr/local/sbin/pad-sshd /game/code/uptest/pad-run /game/code/uptest/padssh /usr/local/lib/pad /var/lib/pad/send 2>/dev/null; systemctl status --no-pager pad-remote.service 2>/dev/null | head -5
+echo "== game"; ls -la /game /game/code/uptest /game/RickAndMorty 2>/dev/null | head -60
+echo "== system log now"; journalctl -b --no-pager 2>/dev/null | tail -n 200
+'''
+SPK_STATUS = r'''
+echo "game $(''' + SPK_GAME + r''')"
+echo "system $(. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME")"
+read u _ < /proc/uptime; echo "up ${u%%.*}"
+d=$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}'); [ -n "$d" ] && echo "net $d $(ip -4 addr show "$d" 2>/dev/null | awk '/inet / {print $2; exit}')"
+df -k /game 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " " $2}'
+[ -x /usr/local/sbin/pad-sshd ] && { [ -f /game/code/uptest/pad-run ] || [ -f /etc/systemd/system/pad-remote.service ]; } && echo "pad remote yes"
+[ -f /var/lib/pad/send/ledger.json ] && echo "pad send yes"
+'''
+SPK_README = ('Logs from a Spooky Pinball machine, collected by Pinball Asset Decryptor over remote access.\n\n'
+              'report.txt          the machine at that moment: versions, disk space, processes, network\n'
+              'game/logs/...       the game\'s own logs\n'
+              'game/media/pad_logs the games PAD\'s modes recorded on the USB stick, when one is in\n'
+              'journal.txt         the system log since the machine was switched on\n'
+              'game.tar            the game\'s settings, audits and high scores\n\n'
+              'It names your network and the machine\'s addresses. It holds no password.\n'
+              'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
+SPK_BACKUP = 'cd / && ' + SPK_PATHS + '; [ -n "$L" ] && tar cf - $L 2>/dev/null'
+SPK_OLD = '/var/lib/pad/game-settings.pad-old.tar'
+SPK_TOPS = ('game', 'home', 'root')
+#: PAD-2157: unpack a settings tar onto the machine, each top folder into where it really is.  Rick and Morty's
+#: /game is a link onto the /home disk, and tar 1.35 will not write through a link that crosses onto another disk
+#: ("Invalid cross-device link"), so each top is unpacked inside the folder the link names.
+SPK_UNTAR = ('for t in $(tar tf @F@ | cut -d/ -f1 | sort -u); do '
+             'tar xpf @F@ -C "$(readlink -f "/$t")" --strip-components=1 --no-overwrite-dir "$t" || exit 1; done')
+SPK_RESTORE = (r'''
+set -e
+tar tf @UP@ | grep -v '/$' | sort > /var/lib/pad/settings-new.list
+[ -s /var/lib/pad/settings-new.list ]
+cd /
+''' + SPK_PATHS + r'''
+if [ -n "$L" ]; then tar cf @OLD@.tmp $L; else tar cf @OLD@.tmp -T /dev/null; fi
+mv -f @OLD@.tmp @OLD@
+rm -rf $L
+''' + SPK_UNTAR.replace('@F@', '@UP@') + r'''
+while read f; do echo "$(sha1sum "/$f" | cut -d" " -f1) $f"; done < /var/lib/pad/settings-new.list
+rm -f /var/lib/pad/settings-new.list @UP@
+sync
+''').replace('@UP@', JJP_UPLOAD).replace('@OLD@', SPK_OLD)
+#: (the machine's own folders, /game and /home/norville, keep their owner: only what is in the backup is put back)
+SPK_ROLL_BACK = ('cd /; [ -f @OLD@ ] && { ' + SPK_PATHS + '; rm -rf $L; ' + SPK_UNTAR.replace('@F@', '@OLD@') + '; '
+                 'sync; }; rm -f /var/lib/pad/settings-new.list @UP@').replace('@UP@', JJP_UPLOAD).replace('@OLD@', SPK_OLD)
+
+#: PAD-2157: an American Pinball machine (Arch Linux, systemd): the game folder is the title's own (/game/legends),
+#: which PAD's files name (core/ssh_ap.py); every title keeps its settings, audits and high scores in
+#: /game/local_config, and its logs in /game (log.txt, rotated as log.txt.1 and on, and the X and updater logs)
+AP_GAME = maker_machines.GAME_SH['ap']
+AP_DIR = 'S=$(cat /usr/local/lib/pad/src 2>/dev/null); G=${S%/*}'
+AP_LOG_LIST = ('for f in /game/log.txt* /game/xlog.txt /game/updatelog.txt /game/configure.txt; '
+               'do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
+AP_REPORT = r"""
+echo "== when"; date; uptime
+echo "== versions"; echo "game $(""" + AP_GAME + r""")"; cat /etc/osversion 2>/dev/null; uname -r; cat /etc/hostname 2>/dev/null
+echo "== disk"; df -k / /game 2>/dev/null; grep -E " / | /game " /proc/mounts
+echo "== memory"; sed -n 1,5p /proc/meminfo
+echo "== processes"; ps -eo pid,time,rss,args 2>/dev/null | grep -v " \[" | cut -c1-140
+echo "== network"; ip addr 2>/dev/null; ip route 2>/dev/null | head -5
+echo "== usb"; lsusb 2>/dev/null
+echo "== pad"; ls -la /usr/local/bin/dropbear /usr/local/sbin/pad-sshd /usr/local/lib/pad /var/lib/pad/send 2>/dev/null; cat /usr/local/lib/pad/src 2>/dev/null; systemctl status --no-pager pad-remote.service 2>/dev/null | head -5
+echo "== game"; """ + AP_DIR + r"""; ls -la /game "$G" /game/local_config 2>/dev/null | head -80
+echo "== system log now"; journalctl -b --no-pager 2>/dev/null | tail -n 200
+"""
+AP_STATUS = r"""
+echo "game $(""" + AP_GAME + r""")"
+echo "system Arch Linux $(cat /etc/osversion 2>/dev/null)"
+read u _ < /proc/uptime; echo "up ${u%%.*}"
+d=$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}'); [ -n "$d" ] && echo "net $d $(ip -4 addr show "$d" 2>/dev/null | awk '/inet / {print $2; exit}')"
+df -k /game 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " " $2}'
+[ -x /usr/local/sbin/pad-sshd ] && [ -f /etc/systemd/system/pad-remote.service ] && echo "pad remote yes"
+[ -f /var/lib/pad/send/ledger.json ] && echo "pad send yes"
+"""
+AP_README = ('Logs from an American Pinball machine, collected by Pinball Asset Decryptor over remote access.\n\n'
+             'report.txt          the machine at that moment: versions, disk space, processes, network\n'
+             'game/log.txt...     the game\'s own logs, and the updater\'s\n'
+             'journal.txt         the system log since the machine was switched on\n'
+             'local_config.tar    the game\'s settings, audits and high scores\n\n'
+             'It names your network and the machine\'s addresses. It holds no password.\n'
+             'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
+AP_OLD = '/var/lib/pad/local_config.pad-old.tar'
+AP_RESTORE = _refill(REFILL, 'cd /game', 'local_config', AP_OLD)
+AP_ROLL_BACK = _refill(REFILL_BACK, 'cd /game', 'local_config', AP_OLD)
+
+#: PAD-2157: a Dutch Pinball machine (The Big Lebowski: Arch Linux, the game run as the user dp, whom PAD logs in
+#: as): the game is in a folder named after its version (/home/dp/game/1.15), which keeps the settings, audits and
+#: high scores in database/; the game's output goes to /home/dp/game/run.log.  PAD's own state is in
+#: /home/dp/.pad/lib (core/maker_machines.py USER_PATHS: the scripts here say /var/lib/pad)
+DP_DIR = 'V=$(cat /home/dp/game/version 2>/dev/null); G=/home/dp/game/$V'
+DP_LOG_LIST = ('for f in /home/dp/game/run.log /home/dp/.local/share/xorg/Xorg.0.log '
+               '/home/dp/.local/share/xorg/Xorg.0.log.old; do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
+DP_REPORT = r"""
+echo "== when"; date; uptime
+echo "== versions"; echo "game tbl $(cat /home/dp/game/version 2>/dev/null)"; uname -r; cat /etc/hostname 2>/dev/null
+echo "== disk"; df -k / /home 2>/dev/null; grep -E " / | /home " /proc/mounts
+echo "== memory"; sed -n 1,5p /proc/meminfo
+echo "== processes"; ps -eo pid,time,rss,args 2>/dev/null | grep -v " \[" | cut -c1-140
+echo "== network"; ip addr 2>/dev/null; ip route 2>/dev/null | head -5
+echo "== usb"; lsusb 2>/dev/null
+echo "== pad"; """ + DP_DIR + r"""; ls -la "$G/start" "$G/start.game" "$G/padssh" /home/dp/.pad /var/lib/pad/send 2>/dev/null
+echo "== game"; ls -la /home/dp/game "$G" "$G/database" 2>/dev/null | head -80
+echo "== system log now"; journalctl -b --no-pager 2>/dev/null | tail -n 200
+"""
+DP_STATUS = r"""
+echo "game tbl $(cat /home/dp/game/version 2>/dev/null)"
+echo "system Arch Linux $(uname -r)"
+read u _ < /proc/uptime; echo "up ${u%%.*}"
+d=$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}'); [ -n "$d" ] && echo "net $d $(ip -4 addr show "$d" 2>/dev/null | awk '/inet / {print $2; exit}')"
+df -k /home 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " " $2}'
+""" + DP_DIR + r"""; [ -f "$G/padssh/on" ] && grep -q "PAD remote access" "$G/start" 2>/dev/null && echo "pad remote yes"
+[ -f /var/lib/pad/send/ledger.json ] && echo "pad send yes"
+"""
+DP_README = ('Logs from a Dutch Pinball machine, collected by Pinball Asset Decryptor over remote access.\n\n'
+             'report.txt          the machine at that moment: versions, disk space, processes, network\n'
+             'game/run.log        the game\'s own output, and the screen\'s logs\n'
+             'journal.txt         the system log since the machine was switched on\n'
+             'database.tar        the game\'s settings, audits and high scores\n\n'
+             'It names your network and the machine\'s addresses. It holds no password.\n'
+             'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
+DP_OLD = '/var/lib/pad/database.pad-old.tar'
+DP_RESTORE = _refill(REFILL, DP_DIR + '; cd "$G"', 'database', DP_OLD)
+DP_ROLL_BACK = _refill(REFILL_BACK, DP_DIR + '; cd "$G"', 'database', DP_OLD)
+
+#: PAD-2157: what machine care runs and reads on each maker's machine (core/maker_machines.py says which it is)
+PROFILES = {
+    'stern': dict(key='stern', status=STATUS, logs=LOG_LIST, report=REPORT, readme=README, kernel=None,
+                  padmodes=PADMODE_LIST, trace=INPUT_TRACE, backup='cd /data && tar cf - nv 2>/dev/null',
+                  dir=SETTINGS_DIR, root='nv', tar=TAR_NAME, upload='/dump/pad-settings-restore.tar',
+                  restore=RESTORE, roll_back=ROLL_BACK),
+    'jjp': dict(key='jjp', status=JJP_STATUS, logs=JJP_LOG_LIST, report=JJP_REPORT, readme=JJP_README,
+                kernel=('journal.txt', 'journalctl -b -o short-precise --no-pager'), padmodes=JJP_PADMODE_LIST,
+                trace=JJP_INPUT_TRACE, backup=JJP_BACKUP, dir=JJP_DIR, root='perm', tar=JJP_TAR, upload=JJP_UPLOAD,
+                restore=JJP_RESTORE, roll_back=JJP_ROLL_BACK),
+    'pb': dict(key='pb', status=PB_STATUS, logs=PB_LOG_LIST, report=PB_REPORT, readme=PB_README,
+               kernel=('dmesg.txt', 'dmesg'), padmodes=None, trace=None, backup=PB_BACKUP,
+               dir="the game folder's nvram", root='nvram', tar='nvram.tar', upload=JJP_UPLOAD,
+               restore=PB_RESTORE, roll_back=PB_ROLL_BACK),
+    'bof': dict(key='bof', status=BOF_STATUS, logs=BOF_LOG_LIST, report=BOF_REPORT, readme=BOF_README,
+                kernel=('journal.txt', 'journalctl -b -o short-precise --no-pager'), padmodes=None, trace=None,
+                backup='cd %s && tar cf - app_userdata 2>/dev/null' % BOF_USER,
+                dir="the game's user folder", root='app_userdata', tar='app_userdata.tar', upload=JJP_UPLOAD,
+                restore=BOF_RESTORE, roll_back=BOF_ROLL_BACK),
+    'spooky': dict(key='spooky', status=SPK_STATUS, logs=SPK_LOG_LIST, report=SPK_REPORT, readme=SPK_README,
+                   kernel=('journal.txt', 'journalctl -b -o short-precise --no-pager'), padmodes=None, trace=None,
+                   backup=SPK_BACKUP, dir="the game's settings in /game", root='game', tar='game.tar',
+                   upload=JJP_UPLOAD, restore=SPK_RESTORE, roll_back=SPK_ROLL_BACK),
+    'ap': dict(key='ap', status=AP_STATUS, logs=AP_LOG_LIST, report=AP_REPORT, readme=AP_README,
+               kernel=('journal.txt', 'journalctl -b -o short-precise --no-pager'), padmodes=None, trace=None,
+               backup='cd /game && tar cf - local_config 2>/dev/null', dir='the game settings folder in /game',
+               root='local_config', tar='local_config.tar', upload=JJP_UPLOAD, restore=AP_RESTORE,
+               roll_back=AP_ROLL_BACK),
+    'dp': dict(key='dp', status=DP_STATUS, logs=DP_LOG_LIST, report=DP_REPORT, readme=DP_README,
+               kernel=('journal.txt', 'journalctl -b -o short-precise --no-pager'), padmodes=None, trace=None,
+               backup=DP_DIR + '; cd "$G" && tar cf - database 2>/dev/null', dir="the game's database folder",
+               root='database', tar='database.tar', upload=JJP_UPLOAD, restore=DP_RESTORE,
+               roll_back=DP_ROLL_BACK),
+}
+
+
+def _p(machine):
+    return PROFILES[kind(machine)]
+
+
+def _maker_of(manifest):
+    """The maker a settings backup is from (backups from before PAD-2157 say only their root)."""
+    return manifest.get('maker') or ('jjp' if manifest.get('root') == 'perm' else 'stern')
 
 
 def restore_settings(machine, path, log=None):
@@ -864,10 +1165,10 @@ def restore_settings(machine, path, log=None):
     as ``/data/nv.pad-old``; on JJP ``/jjpe/perm`` refilled, its old contents kept as
     ``/var/lib/pad/perm.pad-old.tar``), every file checked, and the game started again.  ``dict(game, files)``."""
     manifest, raw = read_backup(path)
-    jjp = kind(machine) == 'jjp'
-    if jjp != (manifest.get('root') == 'perm'):
+    p = _p(machine)
+    if _maker_of(manifest) != p['key']:
         raise CareError('That backup is from a %s machine and this one is a %s machine. It is not put on.'
-                        % (('Stern', 'Jersey Jack Pinball') if jjp else ('Jersey Jack Pinball', 'Stern')))
+                        % (maker_machines.NAMES.get(_maker_of(manifest), 'another'), maker_machines.NAMES[p['key']]))
     game = game_on(machine)
     if manifest.get('game') and game and manifest['game'] != game:
         raise CareError('That backup is from another game (%s); this machine runs %s. It is not put on.'
@@ -876,12 +1177,16 @@ def restore_settings(machine, path, log=None):
     say("Holding the machine's game while its settings are put back...", 'info')
     machine.pause_game()
     ok = False
+    # PAD-2157: a Barrels of Fun machine's system disk is read-only but while its game saves settings
+    ro = maker_machines.READ_ONLY.get(p['key'])
     try:
-        if jjp:
+        if ro:
+            machine.remount(ro, True)
+        if p['key'] != 'stern':    # parity: dispatch, Stern's settings folder is always there
             _sh(machine, 'mkdir -p /var/lib/pad', 20)
-        with machine.sftp.open(JJP_UPLOAD if jjp else '/dump/pad-settings-restore.tar', 'wb') as f:
+        with machine.sftp.open(p['upload'], 'wb') as f:
             f.write(raw)
-        out = _sh(machine, JJP_RESTORE if jjp else RESTORE, 180)
+        out = _sh(machine, p['restore'], 180)
         got = {}
         for line in out.splitlines():
             a = line.split(None, 1)
@@ -894,8 +1199,13 @@ def restore_settings(machine, path, log=None):
     finally:
         if not ok:
             try:
-                _sh(machine, JJP_ROLL_BACK if jjp else ROLL_BACK, 60)
+                _sh(machine, p['roll_back'], 60)
             except Exception:                               # noqa: BLE001 - the first failure is the one to report
+                pass
+        if ro:
+            try:
+                machine.remount(ro, False)
+            except Exception:                               # noqa: BLE001 - its next start-up mounts it read-only
                 pass
         machine.resume_game()
     return dict(game=game, files=len(manifest['files']))

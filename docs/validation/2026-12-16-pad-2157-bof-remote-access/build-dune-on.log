@@ -1,0 +1,21 @@
+runtime ('ready', 'Runtime 6 (full), built 2026-09-09T12:52:13Z.') PAD-Runtime
+[    0s info] Using gpg: /usr/bin/gpg
+[    0s info] Decrypting original dune.fun...
+[ 1203s success] Original decrypted.
+[ 1220s success] Original extracted to temp dir.
+[ 1220s info] Binary: GDHarvest_20261110.x86_64
+[ 1220s info] No modified PCK files — using original binary.
+[ 1221s success] Remote access on (key-only, port 22): this computer can reach the machine and Send to it. Any SSH server of the machine's own stays off while it is on.
+[ 1221s info] Bumping update version date...
+[ 1221s info]   updated_bash_profile: update version -> 2025.06.24
+[ 1221s info]   updated_updatecode: update version -> 2025.06.24
+[ 1221s info]   (stock baseline 2025.06.23; this build is 2025.06.24 — any later official BOF release still supersedes it.)
+[ 1221s info] Repacking archive...
+[ 1293s success] Archive created (1.6G).
+[ 1293s info] Encrypting to dune.fun...
+[ 1407s success] GPG encryption complete.
+[ 1459s info] Send record written beside the update: 13 files a Send to the machine puts on it.
+[ 1460s success] Cleanup complete.
+[ 1462s info] This build is rev 1 of official Dune 2026.11.10.
+RESULT {'ok': True, 's': 'Dune re-packed successfully.\n\nOutput: C:\\tmp\\PAD-2157\\bof\\out\\on\\dune.fun\n\nCopy this .fun file to a USB drive (FAT32) and insert it into the machine to install the update.'}
+send record {'maker': 'bof', 'game': 'dune', 'files': [('/home/pinball/craze/game.x86_64', 'folder', 493), ('/home/pinball/.bash_profile', 'folder', 420), ('/home/pinball/extracted/decrypt/padssh/dropbear', 'folder', 493), ('/usr/local/bin/dropbear', None, 493), ('/home/pinball/extracted/decrypt/padssh/dropbearkey', 'folder', 493), ('/usr/local/bin/dropbearkey', None, 493), ('/home/pinball/extracted/decrypt/padssh/sftp-server', 'folder', 493), ('/usr/local/libexec/pad-sftp-server', None, 493), ('/home/pinball/extracted/decrypt/padssh/sshd', 'folder', 493), ('/usr/local/sbin/pad-sshd', None, 493), ('/home/pinball/extracted/decrypt/padssh/authorized_keys', 'folder', 384), ('/root/.ssh/authorized_keys', None, 384), ('/home/pinball/extracted/decrypt/padssh/pad-boot', 'folder', 493)], 'remote': True}

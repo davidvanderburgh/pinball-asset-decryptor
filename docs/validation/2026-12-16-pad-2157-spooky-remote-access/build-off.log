@@ -1,0 +1,12 @@
+[    0s info] Game: Scooby-Doo (.scooby)
+[    6s success] Remote access off: the update takes PAD's SSH server off and gives the machine its own back.
+[    6s success] Changes detected: 1 modified, 0 added, 0 removed
+[    6s info]   Modified: lightshows/CutlerBash.lightshow
+[    6s info] Creating tar.gz archive...
+[  107s success] Archive created: 1.65 GB
+[  107s info] --- Installation Instructions ---
+[  107s info] 1. Copy to USB drive root
+[  107s info] 2. Naming convention: vYYYY.MM.DD.HH.scooby
+[  107s info] 3. Insert USB into machine and follow update prompts
+RESULT {'ok': True, 's': 'Successfully packaged modified Scooby-Doo assets to:\nC:\\tmp\\PAD-2157\\spk\\out\\off\\v2025.12.01.09.scooby\n\nUSB naming: vYYYY.MM.DD.HH.scooby'}
+send record None

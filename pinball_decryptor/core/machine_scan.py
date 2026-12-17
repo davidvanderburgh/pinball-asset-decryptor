@@ -225,16 +225,24 @@ def probe(host, port=PORT, timeout=8):
     except OSError as e:
         res["note"] = str(e)
         return res
+    from . import maker_machines
+    users = list(maker_machines.LOGINS)
     t = paramiko.Transport(sock)
     try:
-        t.start_client(timeout=timeout)
-        key = t.get_remote_server_key()
-        res["host_key"] = (key.get_name(), key.get_base64())
-        try:
-            t.auth_publickey("root", pad_ssh_key.load_private())
-        except paramiko.AuthenticationException:
-            res["note"] = "doesn't let this computer in"
-            return res
+        while True:
+            t.start_client(timeout=timeout)
+            key = t.get_remote_server_key()
+            res["host_key"] = (key.get_name(), key.get_base64())
+            try:
+                t.auth_publickey(users.pop(0), pad_ssh_key.load_private())
+                break
+            except paramiko.AuthenticationException:
+                if not users:
+                    res["note"] = "doesn't let this computer in"
+                    return res
+            # PAD-2157: The Big Lebowski lets its console user in, not root: a fresh connection for that user
+            t.close()
+            t = paramiko.Transport(socket.create_connection((str(host), int(port)), timeout=timeout))
         res["lets_in"] = True
         ch = t.open_session(timeout=timeout)
         ch.settimeout(timeout)

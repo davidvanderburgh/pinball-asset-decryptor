@@ -173,6 +173,14 @@ class WritePipeline(BasePipeline):
         else:
             self._log("  No modified files found — output will be a faithful "
                       "rebuild of the original package.", "info")
+        # PAD-2157: the project's remote access setting rides the update (plugins/ap/remote_access.py)
+        from . import remote_access as ap_remote
+        game_key = gf.game_key if gf else None
+        try:
+            remote = ap_remote.config_for(self.assets_dir)
+            extras = ap_remote.extras(self.assets_dir, remote, game_key, self._log)
+        except ap_remote.RemoteAccessError as e:
+            raise PipelineError("Scan", str(e)) from None
         self._check_cancel()
         baked = self._baked_defaults()
 
@@ -183,7 +191,7 @@ class WritePipeline(BasePipeline):
         try:
             create_zip(self.assets_dir, temp_zip,
                        progress_cb=lambda d, t, n: self._progress(d, t, n),
-                       replace=baked)
+                       replace=baked, extras=extras)
             self._log(f"  ZIP staged: {format_size(os.path.getsize(temp_zip))}",
                       "info")
             self._check_cancel()
@@ -194,6 +202,18 @@ class WritePipeline(BasePipeline):
         finally:
             if os.path.exists(temp_zip):
                 os.remove(temp_zip)
+
+        if remote is not None:
+            added = []
+            for root, _dirs, names in os.walk(self.assets_dir):
+                for name in names:
+                    rel = os.path.relpath(os.path.join(root, name), self.assets_dir).replace("\\", "/")
+                    # (a dot-entry at the root the game never had is the project's own: .staged_changes.json)
+                    if rel not in baseline and not rel.split("/")[0].startswith("."):
+                        added.append(rel)
+            ap_remote.write_send_record(self.output_pkg, self.assets_dir, game_key,
+                                        list(changed) + added, remote,
+                                        self.original_pkg, self._log)
 
         self._set_phase(3)
         self._log(f"  Output size: {format_size(os.path.getsize(self.output_pkg))}",

@@ -7159,6 +7159,10 @@ class App:
                 if chain_send:
                     # PAD-1397: Write tab's Send to machine - the fresh build goes over the network instead
                     address, image_path = chain_send
+                    # PAD-2157: a Pinball Brothers build from a restore image names its update itself
+                    # (a Barrels of Fun one its .fun)
+                    image_path = (getattr(self.pipeline, "output_upd", None)
+                                  or getattr(self.pipeline, "output_fun_path", None) or image_path)
                     self.window.append_log("Build complete — sending its changes to the machine...", "info")
                     self.root.after(0, lambda: self._start_send(image_path, address))
                 if chain_flash:

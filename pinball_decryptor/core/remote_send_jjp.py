@@ -56,8 +56,12 @@ def write_set(iso, manifest):
     d = set_dir(iso)
     for f in manifest['files']:
         if f.get('file'):
+            h = hashlib.sha1()
             with open(os.path.join(d, f['file']), 'rb') as fh:
-                got = hashlib.sha1(fh.read()).hexdigest()
+                # PAD-2157: in pieces: a Barrels of Fun game program is a few GB
+                for block in iter(lambda: fh.read(8 << 20), b''):
+                    h.update(block)
+            got = h.hexdigest()
             if got != f['sha1']:
                 raise SendError('The Send record of %s does not match what was built (%s).' % (iso, f['path']))
     manifest = dict(manifest, kind=KIND, version=1, iso=_iso_stamp(iso))
@@ -116,13 +120,20 @@ def is_build(iso):
 
 
 # ------------------------------------------------------------------ the machine
-def machine_game(machine):
-    _rc, out = machine.sh(GAME_SH, check=False, timeout=30)
+def machine_game(machine, maker='jjp'):
+    from .maker_machines import GAME_SH as games
+    _rc, out = machine.sh(games[maker], check=False, timeout=30)
     return out.strip().splitlines()[-1].strip() if out.strip() else ''
 
 
 def is_jjp_machine(machine):
-    rc, _out = machine.sh('[ -d /jjpe/gen1 ] && [ -f /jjpe/gen1/setenv.sh ]', check=False, timeout=30)
+    return is_maker_machine(machine, 'jjp')
+
+
+def is_maker_machine(machine, maker):
+    """PAD-2157: True when *machine* is one of *maker*'s (core/maker_machines.py)."""
+    from .maker_machines import DETECT
+    rc, _out = machine.sh(DETECT[maker], check=False, timeout=30)
     return rc == 0
 
 
@@ -144,8 +155,10 @@ def write_ledger(machine, data):
 
 #: the hold checked before anything changes: the game's loop stopped, and no game running (``LOOP T`` / ``GAME <pid>``)
 HELD_SCRIPT = PIDS_FN + r'''
-for p in $(pids_named rungame.sh); do read -r st < /proc/$p/stat 2>/dev/null && echo "LOOP ${st##*) }"; done
-for p in $(pids_named game); do
+for p in $(pids_of $PAD_LOOPS); do read -r st < /proc/$p/stat 2>/dev/null && echo "LOOP ${st##*) }"; done
+# PAD-2157: a Barrels of Fun machine's loop (its login profile) is held by the hold file
+[ -n "$PAD_HOLD" ] && [ -e "$PAD_HOLD" ] && echo "LOOP T"
+for p in $(pids_of $PAD_GAMES); do
   read -r st < /proc/$p/stat 2>/dev/null || continue
   case "${st##*) }" in Z*) ;; *) echo "GAME $p" ;; esac
 done
@@ -239,6 +252,25 @@ def build_modes_version(iso, puts):
     return ''
 
 
+def _ap_paths(rec, machine, maker='ap'):
+    """PAD-2157: *rec* with its game folder paths (``@GAME@``) made the machine's own.  An American Pinball title
+    has its own folder (core/ssh_ap.py); a Dutch Pinball game is in a folder named after its version
+    (core/ssh_dp.py).  PAD's files on the machine name it."""
+    from . import ssh_ap, ssh_dp
+    mod, top_dir = (ssh_dp, '/home/dp/game/') if maker == 'dp' else (ssh_ap, '/game/')
+    _rc, out = machine.sh(mod.GAME_DIR_SH, check=False, timeout=30)
+    lines = out.strip().splitlines()
+    top = lines[-1].strip() if lines else ''
+    if not top.startswith(top_dir) or len(top) <= len(top_dir) or '@' in top:
+        raise SendError("The machine doesn't say which folder its game is in, so nothing was sent. Install an "
+                        "update with Remote access on from a USB stick once, then send.")
+
+    def fix(path):
+        return top + path[len(mod.GAME):] if path.startswith(mod.GAME + '/') else path
+    return dict(rec, files=[dict(f, path=fix(f['path'])) for f in rec.get('files') or ()],
+                identity={fix(p): v for p, v in (rec.get('identity') or {}).items()})
+
+
 def send_build(iso, machine, log=None, progress=None, cancel=None):
     """Send the JJP build at *iso* to *machine*; a summary line."""
     log = log or (lambda *a, **k: None)
@@ -246,8 +278,11 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
     cancelled = cancel or (lambda: False)
     rec = read_set(iso)
     if rec is None:
-        raise SendError('%s has no Send record: it was built by an older version, or is not a JJP build. Build '
-                        'it again, then send.' % os.path.basename(iso))
+        raise SendError('%s has no Send record: it was built by an older version, or is not a build PAD can send. '
+                        'Build it again, then send.' % os.path.basename(iso))
+    # PAD-2157: a Pinball Brothers game update has a Send record too (plugins/pb/remote_access.py)
+    maker = rec.get('maker') or 'jjp'
+    from .maker_machines import NAMES
     from . import pad_ssh_key
     remote = rec.get('remote') or {}
     mine = pad_ssh_key.public_line().split()
@@ -256,12 +291,15 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
                         "machine couldn't be reached from here again. Turn Remote access on (Network tab) and "
                         "build again.")
     progress(0, 1, 'Comparing the build with the machine')
-    if not is_jjp_machine(machine):
-        raise NotThisCard('The machine at this address is not a Jersey Jack Pinball machine; this is a JJP build.')
-    game = machine_game(machine)
+    if not is_maker_machine(machine, maker):
+        raise NotThisCard('The machine at this address is not a %s machine, and this build is for one.'
+                          % NAMES[maker])
+    game = machine_game(machine, maker)
     if rec.get('game') and game != rec['game']:
         raise NotThisCard('The machine runs %s, and this build is of %s. Pick the right machine.'
                           % (game or 'another game', rec['game']))
+    if maker in ('ap', 'dp'):
+        rec = _ap_paths(rec, machine, maker)
     ledger = read_ledger(machine)
     _check_identity(rec, machine, ledger)
     puts, backs = _plan(rec, machine, ledger)
@@ -274,6 +312,12 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
     known = ledger.get('paths') or {}
     need = sum(f.get('size', 0) for f in puts) * 2 + SPARE
     free = machine.free('/')
+    if maker in ('spooky', 'ap'):
+        # PAD-2157: a Spooky or American Pinball game is on its own disk (/game); the originals stay on the root
+        free = min(free, machine.free('/game'))
+    elif maker == 'dp':
+        # PAD-2157: a Dutch Pinball game is in /home, its own partition
+        free = min(free, machine.free('/home/dp'))
     if free < need:
         raise SendError('The machine has %s free on its system disk and this Send needs about %s (each changed '
                         "file goes beside the one it replaces, and PAD keeps the original). Install the build "
@@ -291,7 +335,12 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
     total = sum(f.get('size', 0) for f in puts) or 1
     done = 0
     changed = False
+    # PAD-2157: a Barrels of Fun machine's system disk is read-only but while its game saves settings
+    from .maker_machines import READ_ONLY
+    ro = READ_ONLY.get(maker)
     try:
+        if ro:
+            machine.remount(ro, True)
         new_ledger = dict(ledger, game=game, paths=dict(known))
         # every original is kept, and the ledger says so, before anything of the machine changes
         for f in puts:
@@ -312,10 +361,22 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
             path = f['path']
             tmp = posixpath.join(posixpath.dirname(path), '.' + posixpath.basename(path) + TMP_TAG)
             machine.sh('mkdir -p %s' % _q(posixpath.dirname(path)))
+            uid, gid = f['uid'], f['gid']
+            if f.get('owner') == 'folder':
+                # PAD-2157: owned as the folder it goes in is (a Barrels of Fun game is its pinball user's)
+                _rc, out = machine.sh("stat -c '%%u %%g' %s" % _q(posixpath.dirname(path)))
+                uid, gid = (int(v) for v in out.split()[:2])
+            mode = f['mode']
+            if f.get('mode_from') == 'file':
+                # PAD-2157: a game file the update replaces keeps the mode it has on the machine (a Dutch Pinball
+                # update carries none: the machine's updater gives its files their own)
+                _rc, out = machine.sh("stat -c '%%a' %s 2>/dev/null; true" % _q(path))
+                if out.strip().isdigit():
+                    mode = int(out.strip(), 8) & 0o7777
             size = f['size']
             base = done
             with open(os.path.join(set_dir(iso), f['file']), 'rb') as fh:
-                machine.upload(tmp, fh, size, f['mode'], f['uid'], f['gid'],
+                machine.upload(tmp, fh, size, mode, uid, gid,
                                callback=lambda n, _t, b=base: progress(b + n, total, 'Uploading %s'
                                                                        % posixpath.basename(path)))
             done += size
@@ -340,6 +401,9 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
         new_ledger.pop('sending', None)
         new_ledger['sent'] = time.strftime('%Y-%m-%d %H:%M:%S')
         write_ledger(machine, new_ledger)
+        if ro:
+            machine.remount(ro, False)
+            ro = None
         progress(total, total, 'Finishing: restarting the game')
         said = machine.resume_game(screen_text('UPDATE DONE', 'RESTARTING GAME'))
     except BaseException:
@@ -349,6 +413,12 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
             except Exception:                           # noqa: BLE001 - the first failure is the one to report
                 pass
         raise
+    finally:
+        if ro:
+            try:
+                machine.remount(ro, False)
+            except Exception:                           # noqa: BLE001 - its next start-up mounts it read-only
+                pass
     parts = ['%d changed file%s (%s)' % (len(puts), '' if len(puts) == 1 else 's',
                                          _human(sum(f.get('size', 0) for f in puts)))]
     if backs:

@@ -15,6 +15,7 @@ import zipfile
 
 import pytest
 
+from pinball_decryptor.core import maker_machines
 from pinball_decryptor.core import machine_care as C
 from pinball_decryptor.core import machine_scan, pad_ssh_key, remote_send, remote_send_jjp as J, ssh_card, ssh_jjp
 
@@ -60,8 +61,9 @@ def test_offered_on_jjp_and_stern_only():
                 self._era = era
     assert ssh_card.offered(M('jjp'))
     assert ssh_card.offered(M('stern', 'spike2')) and ssh_card.offered(M('stern', 'spike3'))
-    for key in ('spooky', 'bof', 'dp', 'pb', 'ap'):
-        assert not ssh_card.offered(M(key))
+    assert ssh_card.offered(M('pb')) and ssh_card.offered(M('bof')) and ssh_card.offered(M('spooky'))  # PAD-2157
+    assert ssh_card.offered(M('ap')) and ssh_card.offered(M('dp'))
+    assert not ssh_card.offered(M('williams'))
     assert 'jjp' in ssh_card.QUALIFIED_PLATFORMS and ssh_card.layout('jjp')['arch'] == 'x86_64'
 
 
@@ -287,7 +289,8 @@ def test_a_jjp_machine_names_its_game():
     assert machine_scan.game_of('/jjpe/Wonka/game\nWonka-standin\n') == 'Wonka'
     assert '/jjpe/gen1/setenv.sh' in remote_send.GAME_LINK and remote_send.GAME_LINK.startswith('readlink /games/game')
     # the loop a Send holds on JJP, and the message screen it uses there
-    assert 'pids_named rungame.sh' in remote_send.PAUSE_SCRIPT and '/jjpe/gen1/scripts/jimg' in remote_send.SCREEN_FNS
+    # PAD-2157: the names come from maker_machines.names_script(), set per maker in the shared helpers
+    assert 'PAD_LOOPS="rungame.sh"' in remote_send.PIDS_FN and 'pids_of $PAD_LOOPS' in remote_send.PAUSE_SCRIPT and '/jjpe/gen1/scripts/jimg' in remote_send.SCREEN_FNS
 
 
 # ------------------------------------------------------------------ logs, status, settings on JJP
@@ -317,9 +320,9 @@ class Care:
         self.files = files
 
     def sh(self, script, timeout=60, check=True):
-        if script.startswith('[ -d /jjpe/gen1 ]'):
+        if script == maker_machines.kind_script():          # PAD-2157: one check names every maker
             return 0, 'jjp\n'
-        if script == C.JJP_GAME:
+        if script in (C.JJP_GAME, maker_machines.GAME_SH['jjp']):
             return 0, 'Wonka\n'
         raise AssertionError(script[:60])
 

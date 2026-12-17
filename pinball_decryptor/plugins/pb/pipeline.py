@@ -7,12 +7,13 @@ import os
 import shutil
 import tarfile
 
-from ...core import clonezilla, pad_temp
+from ...core import clonezilla, pad_temp, remote_send_jjp
 from ...core.checksums import (CHECKSUMS_FILE, NON_ASSET_DIRS,
                                generate_checksums, md5_file,
                                note_extract_files, read_checksums)
 from ...core.staged_originals import ORIG_DIR
 from ...core.text_manifest import RELDIR as TEXT_DIR
+from . import remote_access as pb_remote
 from . import text as pb_text
 
 #: project folders that are the app's own, never game files to ship
@@ -205,9 +206,31 @@ class WritePipeline(BasePipeline):
         self.original_upd = original_upd
         self.assets_dir = assets_dir
         self.output_upd = output_upd
+        self._remote = None
+        self._sent = {}
         # PAD-2140: {"settings": {row: value}, "high_scores": {label: {...}}}
         # from the Default Settings tab (app._hand_default_settings)
         self.default_settings = None
+
+    def _remote_config(self, game_key):
+        """PAD-2157: the project's Remote access choice, when this game can
+        take it (plugins/pb/remote_access.py)."""
+        try:
+            config = pb_remote.config_for(self.assets_dir)
+        except pb_remote.RemoteAccessError as e:
+            raise PipelineError("Scan", str(e))
+        return pb_remote.usable(game_key, config, self._log)
+
+    def _send_record(self, game_key, info):
+        """The Send record beside the built update, when it has remote
+        access on (a Send needs it to reach the machine again)."""
+        rec_dir = remote_send_jjp.set_dir(self.output_upd)
+        if not (self._remote and self._remote.get("enabled")):
+            shutil.rmtree(rec_dir, ignore_errors=True)
+            return
+        pb_remote.write_send_record(
+            self.output_upd, game_key, info["internal_dir"], self._sent,
+            self._remote, self.assets_dir, self.original_upd, self._log)
 
     def _random_clips(self, card):
         try:
@@ -249,6 +272,7 @@ class WritePipeline(BasePipeline):
             if md5_file(abs_path) != orig_md5:
                 changed[rel] = abs_path
         changed = self._with_text(changed)
+        self._remote = self._remote_config(game_key)
 
         if changed:
             self._log(f"  {len(changed)} modified file(s):", "info")
@@ -268,6 +292,7 @@ class WritePipeline(BasePipeline):
         try:
             os.makedirs(os.path.dirname(self.output_upd) or ".", exist_ok=True)
             self._repack(changed)
+            self._send_record(game_key, info)
         except (tarfile.TarError, OSError) as e:
             raise PipelineError("Repack", f"Repack failed: {e}")
 
@@ -379,7 +404,8 @@ class WritePipeline(BasePipeline):
         self._set_phase(1)
         self._log("Scanning for modified files...", "info")
         changed = self._with_text(self._changed_files())
-        if not changed:
+        self._remote = self._remote_config(game_key)
+        if not changed and self._remote is None:
             raise PipelineError("Scan",
                 "No modified files found: nothing to put in the update.\n\n"
                 "Replace some audio, images, text or other files first.")
@@ -397,6 +423,7 @@ class WritePipeline(BasePipeline):
         try:
             os.makedirs(os.path.dirname(self.output_upd) or ".", exist_ok=True)
             self._pack_delta(changed)
+            self._send_record(game_key, info)
         except (tarfile.TarError, OSError) as e:
             raise PipelineError("Repack", f"Building the update failed: {e}")
         self._check_cancel()
@@ -443,7 +470,9 @@ class WritePipeline(BasePipeline):
                 m.mode = self._guess_mode(abs_path, rel)
                 with open(abs_path, "rb") as f:
                     dst.addfile(m, f)
+                self._sent[rel.replace("\\", "/")] = (abs_path, m.mode)
                 self._progress(i + 1, len(items), rel)
+            pb_remote.add(dst, self._remote, os.path.basename(self.output_upd), self._log)
         os.replace(tmp, self.output_upd)
 
     def _repack(self, changed):
@@ -477,6 +506,7 @@ class WritePipeline(BasePipeline):
                         new_m.type = m.type
                         with open(new_path, "rb") as f:
                             dst.addfile(new_m, f)
+                        self._sent[rel] = (new_path, m.mode)
                     elif m.isfile():
                         f = src.extractfile(m)
                         if f is None:
@@ -507,9 +537,12 @@ class WritePipeline(BasePipeline):
                         new_m.type = tarfile.REGTYPE
                         with open(abs_path, "rb") as f:
                             dst.addfile(new_m, f)
+                        self._sent[rel.replace("\\", "/")] = (abs_path, new_m.mode)
                         if j % 25 == 0 or j == len(extras) - 1:
                             self._progress(j + 1, len(extras),
                                            f"appending: {rel}")
+                pb_remote.add(dst, self._remote,
+                              os.path.basename(self.output_upd), self._log)
 
     @staticmethod
     def _norm_member_name(name):

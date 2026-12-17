@@ -606,6 +606,8 @@ class ExtractPipeline(_BasePipeline):
 # ---------------------------------------------------------------------------
 
 class WritePipeline(_BasePipeline):
+    #: the files remote access adds to the update (PAD-2157), set by run(); None leaves it out
+    pad_extras = None
 
     def __init__(self, original_path, assets_dir, output_path,
                  log_cb, phase_cb, progress_cb, done_cb,
@@ -622,6 +624,9 @@ class WritePipeline(_BasePipeline):
         self.audio_actions = {}
         #: PAD-1417: the Modes tab's custom modes for this title, packed with the update
         self.pad_modes = None
+        #: PAD-2157: the files remote access adds (plugins/spooky/remote_access.py), and its setting
+        self.pad_extras = None
+        self._remote = None
         #: PAD-2140: {"settings": {row: value}, "high_scores": {label: {...}}}
         #: from the Default Settings tab (app._hand_default_settings)
         self.default_settings = None
@@ -660,6 +665,14 @@ class WritePipeline(_BasePipeline):
         changed, added, removed = self._scan_changes()
         total_changes = len(changed) + len(added) + len(removed)
         self.pad_modes = self._custom_modes(meta, format_type)
+        game_key = next((k for k, v in GAME_DB.items() if v["display"] == game_name), "")
+        try:
+            from . import remote_access as spooky_remote
+            self._remote = spooky_remote.usable(game_key, spooky_remote.config_for(self.assets_dir), self.log)
+            self.pad_extras = spooky_remote.extras(self.assets_dir, self._remote, game_key, self.log)
+        except spooky_remote.RemoteAccessError as e:
+            self.done(False, str(e))
+            return
         self._baked = self._baked_defaults(format_type)
         total_changes += len(self._baked)
         work = None
@@ -710,6 +723,8 @@ class WritePipeline(_BasePipeline):
             self.log("No asset changes: the update carries your default settings.")
         elif total_changes == 0 and self.pad_modes:
             self.log("No asset changes: the update carries your custom modes alone.")
+        elif total_changes == 0 and self.pad_extras:
+            self.log("No asset changes: the update carries the remote access setting alone.")
         elif total_changes == 0:
             self.done(False,
                 "No changes detected. Modify some files in the assets "
@@ -745,6 +760,10 @@ class WritePipeline(_BasePipeline):
         self.phase(2)
         if not self._build_output(format_type):
             return
+        if self._remote is not None:
+            from . import remote_access as spooky_remote
+            spooky_remote.write_send_record(self.output_path, self.assets_dir, game_key, changed + added,
+                                            self._remote, self.pad_modes, meta.get("source", ""), self.log)
 
         if self.cancelled:
             self.done(False, "Canceled")
@@ -791,7 +810,7 @@ class WritePipeline(_BasePipeline):
             create_tar_gz(self.assets_dir, out,
                           progress_cb=lambda d, t, n: self.progress(d, t, n),
                           pad_modes=self.pad_modes,
-                          swaps=self.programs)
+                          swaps=self.programs, extras=self.pad_extras)
             self.log(f"Archive created: "
                      f"{os.path.getsize(out) / (1024**3):.2f} GB", "success")
             return True
@@ -800,7 +819,7 @@ class WritePipeline(_BasePipeline):
             create_tar(self.assets_dir, out,
                        progress_cb=lambda d, t, n: self.progress(d, t, n),
                        pad_modes=self._modes_beside_defaults(),
-                       replace=self._baked, swaps=self.programs)
+                       replace=self._baked, swaps=self.programs, extras=self.pad_extras)
             self.log(f"Archive created: "
                      f"{os.path.getsize(out) / (1024**3):.2f} GB", "success")
             return True
@@ -808,7 +827,7 @@ class WritePipeline(_BasePipeline):
             self.log("Creating ZIP archive...")
             create_zip(self.assets_dir, out,
                        progress_cb=lambda d, t, n: self.progress(d, t, n),
-                       pad_modes=self.pad_modes)
+                       pad_modes=self.pad_modes, extras=self.pad_extras)
             self.log(f"ZIP created: "
                      f"{os.path.getsize(out) / (1024**3):.2f} GB", "success")
             return True
@@ -873,7 +892,7 @@ class WritePipeline(_BasePipeline):
         try:
             create_zip(self.assets_dir, temp_zip,
                        progress_cb=lambda d, t, n: self.progress(d, t, n),
-                       pad_modes=self.pad_modes, replace=self._baked)
+                       pad_modes=self.pad_modes, replace=self._baked, extras=self.pad_extras)
             self.log(f"ZIP created: "
                      f"{os.path.getsize(temp_zip) / (1024**3):.2f} GB",
                      "success")
@@ -898,7 +917,7 @@ class WritePipeline(_BasePipeline):
         try:
             create_tar_gz(self.assets_dir, temp_tar,
                           progress_cb=lambda d, t, n: self.progress(d, t, n),
-                          pad_modes=self.pad_modes, replace=self._baked)
+                          pad_modes=self.pad_modes, replace=self._baked, extras=self.pad_extras)
             self.log(f"tar.gz created: "
                      f"{os.path.getsize(temp_tar) / (1024**3):.2f} GB",
                      "success")
@@ -922,7 +941,7 @@ class WritePipeline(_BasePipeline):
         try:
             create_tar_gz(self.assets_dir, temp_tar,
                           progress_cb=lambda d, t, n: self.progress(d, t, n),
-                          pad_modes=self.pad_modes)
+                          pad_modes=self.pad_modes, extras=self.pad_extras)
             self.log(f"tar.gz created: "
                      f"{os.path.getsize(temp_tar) / (1024**3):.2f} GB",
                      "success")

@@ -243,7 +243,7 @@ def details(platform=SPIKE2):
 
 def offered(mfr):
     """Whether *mfr*'s current platform could ever take the option (Stern Spike 2 or Spike 3)."""
-    # parity: PAD-2157
+    # parity: the button shim hooks Stern's own game program (Spike 2 and Spike 3)
     return bool(mfr is not None and getattr(mfr, 'key', '') == 'stern'
                 and getattr(mfr, '_era', '') in ('spike2', 'spike3'))
 

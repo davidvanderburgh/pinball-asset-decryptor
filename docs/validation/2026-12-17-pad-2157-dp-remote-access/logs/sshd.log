@@ -1,0 +1,56 @@
+Server listening on 0.0.0.0 port 22.
+Server listening on :: port 22.
+Connection closed by authenticating user root 192.168.78.1 port 50816 [preauth]
+Connection closed by authenticating user dp 192.168.78.1 port 50832 [preauth]
+Connection closed by authenticating user root 192.168.78.1 port 50844 [preauth]
+Connection closed by authenticating user dp 192.168.78.1 port 50850 [preauth]
+Server listening on 0.0.0.0 port 22.
+Server listening on :: port 22.
+Accepted publickey for dp from 192.168.78.1 port 41932 ssh2: ED25519 SHA256:J2raCwoE3eGSUZV6GU5q3RLwEvpnV2z3b/9mRpRLass
+Connection closed by authenticating user root 192.168.78.1 port 41930 [preauth]
+Accepted publickey for dp from 192.168.78.1 port 41956 ssh2: ED25519 SHA256:J2raCwoE3eGSUZV6GU5q3RLwEvpnV2z3b/9mRpRLass
+Connection closed by authenticating user root 192.168.78.1 port 41946 [preauth]
+kex_exchange_identification: Connection closed by remote host
+Connection closed by 192.168.78.1 port 41970
+Accepted publickey for dp from 192.168.78.1 port 41984 ssh2: ED25519 SHA256:J2raCwoE3eGSUZV6GU5q3RLwEvpnV2z3b/9mRpRLass
+Connection closed by authenticating user root 192.168.78.1 port 41972 [preauth]
+Accepted publickey for dp from 192.168.78.1 port 42006 ssh2: ED25519 SHA256:J2raCwoE3eGSUZV6GU5q3RLwEvpnV2z3b/9mRpRLass
+Connection closed by authenticating user root 192.168.78.1 port 42000 [preauth]
+Accepted publickey for dp from 192.168.78.1 port 42018 ssh2: ED25519 SHA256:J2raCwoE3eGSUZV6GU5q3RLwEvpnV2z3b/9mRpRLass
+Connection closed by authenticating user root 192.168.78.1 port 42008 [preauth]
+Accepted publickey for dp from 192.168.78.1 port 41350 ssh2: ED25519 SHA256:J2raCwoE3eGSUZV6GU5q3RLwEvpnV2z3b/9mRpRLass
+Connection closed by authenticating user root 192.168.78.1 port 41340 [preauth]
+Accepted publickey for dp from 192.168.78.1 port 39930 ssh2: ED25519 SHA256:J2raCwoE3eGSUZV6GU5q3RLwEvpnV2z3b/9mRpRLass
+Connection closed by authenticating user root 192.168.78.1 port 39926 [preauth]
+Accepted publickey for dp from 192.168.78.1 port 39948 ssh2: ED25519 SHA256:J2raCwoE3eGSUZV6GU5q3RLwEvpnV2z3b/9mRpRLass
+Connection closed by authenticating user root 192.168.78.1 port 39934 [preauth]
+Server listening on 0.0.0.0 port 22.
+Server listening on :: port 22.
+Accepted publickey for dp from 192.168.78.1 port 46088 ssh2: ED25519 SHA256:J2raCwoE3eGSUZV6GU5q3RLwEvpnV2z3b/9mRpRLass
+Connection closed by authenticating user root 192.168.78.1 port 46084 [preauth]
+Accepted publickey for dp from 192.168.78.1 port 46102 ssh2: ED25519 SHA256:J2raCwoE3eGSUZV6GU5q3RLwEvpnV2z3b/9mRpRLass
+Connection closed by authenticating user root 192.168.78.1 port 46096 [preauth]
+Server listening on 0.0.0.0 port 22.
+Server listening on :: port 22.
+Connection closed by authenticating user root 192.168.78.1 port 54156 [preauth]
+Connection closed by authenticating user dp 192.168.78.1 port 54172 [preauth]
+Connection closed by authenticating user root 192.168.78.1 port 54188 [preauth]
+Connection closed by authenticating user dp 192.168.78.1 port 54204 [preauth]
+Server listening on 0.0.0.0 port 22.
+Server listening on :: port 22.
+Connection closed by authenticating user root 192.168.78.1 port 50642 [preauth]
+Connection closed by authenticating user dp 192.168.78.1 port 50658 [preauth]
+Connection closed by authenticating user dp 192.168.78.1 port 50684 [preauth]
+Connection closed by authenticating user root 192.168.78.1 port 50674 [preauth]
+Server listening on 0.0.0.0 port 22.
+Server listening on :: port 22.
+Accepted publickey for dp from 192.168.78.1 port 60638 ssh2: ED25519 SHA256:J2raCwoE3eGSUZV6GU5q3RLwEvpnV2z3b/9mRpRLass
+Connection closed by authenticating user root 192.168.78.1 port 60626 [preauth]
+Accepted publickey for dp from 192.168.78.1 port 60658 ssh2: ED25519 SHA256:J2raCwoE3eGSUZV6GU5q3RLwEvpnV2z3b/9mRpRLass
+Connection closed by authenticating user root 192.168.78.1 port 60644 [preauth]
+Server listening on 0.0.0.0 port 22.
+Server listening on :: port 22.
+Accepted publickey for dp from 192.168.78.1 port 44500 ssh2: ED25519 SHA256:J2raCwoE3eGSUZV6GU5q3RLwEvpnV2z3b/9mRpRLass
+Connection closed by authenticating user root 192.168.78.1 port 44498 [preauth]
+Connection closed by authenticating user dp 192.168.78.1 port 44510 [preauth]
+Connection closed by authenticating user root 192.168.78.1 port 44506 [preauth]

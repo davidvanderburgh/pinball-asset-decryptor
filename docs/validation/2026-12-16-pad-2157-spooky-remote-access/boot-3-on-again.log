@@ -1,0 +1,23 @@
+-- the machine after power-up 3-on-again
+port 22: no answer ([Errno 111] Connection refused)
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157spk/machine/lower,upperdir=/var/tmp/pad2157spk/machine/fs/up,workdir=/var/tmp/pad2157spk/machine/fs/wk,uuid=on
+/dev/loop24 /game ext4 rw,relatime,discard
+-rw------- 1 root root    210 /root/.ssh/authorized_keys
+-rwxr-xr-x 1 root root 335344 /usr/local/bin/dropbear
+-rwxr-xr-x 1 root root   9995 /usr/local/sbin/pad-sshd
+-rw-r--r-- 1 norville norville        0 .update_file
+-rwxr-xr-x 1 norville norville    14720 main.x86_64
+drwxr-xr-x 6 norville norville     4096 main_Data
+links in /game/pad/ra: 22
+your 131072x1 screen size is bogus. expect trouble
+1528704 norville sway            /bin/sh /usr/local/bin/sway
+1528711 norville main.x86_64     /game/code/uptest/main.x86_64 -batchmode -nographics -logFile /game/logs/unity.log
+drwxr-xr-x 10 norville norville 4096 Dec
+drwxr-x---  3 norville norville  120 Dec
+23:12:23 tty1: norville logged in
+23:13:33 tty1: norville logged in
+23:14:00 STANDIN systemctl mask --runtime ssh.service ssh.socket sshd.service sshd.socket
+23:14:00 STANDIN systemctl stop ssh.service ssh.socket sshd.service sshd.socket
+23:16:11 tty1: norville logged in
+23:16:00 game started: pid 1526872 program /var/tmp/pad2157spk/machine/root/game/pad/ra/main.x86_64 inode 131361
+23:16:23 game started: pid 1528711 program /var/tmp/pad2157spk/machine/root/game/code/uptest/main.x86_64 inode 131193

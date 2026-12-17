@@ -1,0 +1,42 @@
+VERDICT found on the network           PASS  {'address': '192.168.78.50', 'banner': 'SSH-2.0-dropbear_2025.88', 'lets_in': True, 'game': 'scooby_doo', 'note': '', 'announces': True} in 65.9 s
+status: [('Game on the card', 'scooby_doo'), ('System', 'Ubuntu 24.04.4 LTS'), ('Switched on for', '13 h 28 min'), ('Room on /game', '21.2 GB free of 31.2 GB'), ('From PAD on this card', ['Remote access'])]
+VERDICT status                         PASS  [('Game on the card', 'scooby_doo'), ('System', 'Ubuntu 24.04.4 LTS'), ('Switched on for', '13 h 28 min'), ('Room on /game', '21.2 GB free of 31.2 GB'), ('From PAD on this card', ['Remote access'])]
+record: 15 entries: ['/game/code/uptest/lightshows/CutlerBash.lightshow', '/game/code/uptest/main.x86_64', '/game/code/uptest/pad-run', '/game/code/uptest/padssh/authorized_keys', '/game/code/uptest/padssh/dropbear', '/game/code/uptest/padssh/dropbearkey', '/game/code/uptest/padssh/game', '/game/code/uptest/padssh/pad-boot', '/game/code/uptest/padssh/sftp-server', '/game/code/uptest/padssh/sshd', '/root/.ssh/authorized_keys', '/usr/local/bin/dropbear', '/usr/local/bin/dropbearkey', '/usr/local/libexec/pad-sftp-server', '/usr/local/sbin/pad-sshd']
+setup: the machine file now 26e49e98b7945986f28bbfdd840a0f5fb03dd77e the update has 194acd59843bda49417ddeff154c2229350f9097 root ro
+  send log: Sending v2025.12.01.09.scooby to the machine at 192.168.78.50...
+  send log: Sending over two connections at once.
+  send log: Holding the machine's game for the Send (a game being played ends).
+  send log: Sent 1 changed file (4.0 KB) to the machine; the game restarted on them.
+send result (7 s): {'ok': True, 's': 'Sent 1 changed file (4.0 KB) to the machine; the game restarted on them.'}
+VERDICT send as a delta                PASS  Sent 1 changed file (4.0 KB) to the machine; the game restarted on them.
+VERDICT game restarted on it           PASS  23:15:30 game started: pid 1524187 program /var/tmp/pad2157spk/machine/root/game/pad/ra/main.x86_64 inode 131361
+VERDICT no reboot, no hold left        PASS  reboots 0 -> 0
+VERDICT root read-only again           PASS  ro
+VERDICT original kept                  PASS  {"build": "v2025.12.01.09.scooby", "game": "scooby_doo", "paths": {"/game/code/uptest/lightshows/CutlerBash.lightshow": "saved"}, "sent": "2026-12-16 23:15:27"}
+VERDICT owner kept                     PASS  norville 644
+VERDICT second send no-op              PASS  The machine already has this build: nothing to send.
+VERDICT logs pulled                    PASS  7 files, 2013230 bytes: ['README.txt', 'report.txt', 'game/logs/2026-12-16-23-12-34.log', 'game/logs/2026-12-16-23-14-01.log', 'game/logs/2026-12-16-23-15-30.log', 'game/logs/unity.log', 'journal.txt', 'pad-machine-settings.json', 'game.tar']
+report head: == when
+Wed Dec 16 23:15:40 EST 2026
+ 23:15:40 up 13:28,  0 user,  load average: 11.86, 7.58, 12.37
+== versions
+game scooby_doo
+v2025.12.01.09
+PRETTY_NAME="Ubuntu 24.04.4 LTS"
+6.1.0-21-amd64
+scooby-standin
+== disk
+Filesystem     1K-blocks    Used Available Use% Mounted on
+overlay          8154588   
+VERDICT replay reads them              PASS  These logs have no games in them. A Spooky game's games are recorded by PAD's modes on the machine's USB stick, and no stick was in when the logs were taken. Open the pad_logs folder on the stick instead.
+VERDICT settings backed up             PASS  {'game': 'scooby_doo', 'files': 3, 'bytes': 45} ['game/audits/audits.dat', 'game/code/config/settings.json', 'game/highscores.config']
+  restore log: Holding the machine's game while its settings are put back...
+VERDICT settings restored              PASS  {'game': 'scooby_doo', 'files': 3}; audits 'games played 12'; stray audits.dat; owners norville norville -> norville norville; old kept: game/audits/ game/audits/audits.dat game/audits/new-after-backup.cfg game/code/config/ game/code/config/settings.json game/highscores.config
+VERDICT game back, root ro, no reboot  PASS  23:15:48 game started: pid 1525909 program /var/tmp/pad2157spk/machine/root/game/pad/ra/main.x86_64 inode 131361; root ro
+VERDICT restart the game               PASS  PAD_SEND_RESTARTED 1526872; 23:16:00 game started: pid 1526872 program /var/tmp/pad2157spk/machine/root/game/pad/ra/main.x86_64 inode 131361
+announce: already
+machine log tail: 23:12:23 tty1: norville logged in
+23:13:33 tty1: norville logged in
+23:14:00 STANDIN systemctl mask --runtime ssh.service ssh.socket sshd.service sshd.socket
+23:14:00 STANDIN systemctl stop ssh.service ssh.socket sshd.service sshd.socket
+ALL PASS 15/15

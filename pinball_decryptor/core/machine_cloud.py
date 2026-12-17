@@ -179,7 +179,8 @@ def _put_files(machine, files, removes=()):
 def turn_on(machine, share=False, mid=None, server=None, ca=None):
     """Put the uploader on the card and start it.  Returns the machine's id."""
     from . import machine_care
-    if machine_care.kind(machine) == 'jjp':
+    if machine_care.kind(machine) != 'stern':   # parity: only Stern's game has the report uploader
+        # PAD-2157: only Stern (Spike 2 or Spike 3) has the uploader; the newer makers' machines don't
         raise CloudError('Only a Stern Spike 2 or Spike 3 machine can send its own reports for now.')
     if not (server or url()):
         raise CloudError('This copy of the app has no report server set.')

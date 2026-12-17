@@ -445,7 +445,8 @@ def keys_to_machine(machine, keys, log=None):
 
 
 # ---- PAD-1627: a machine that says where it is ------------------------------------------------------------------
-#: where remote access's start script sits on a machine, and the card platform each place means
+#: where remote access's start script sits on a machine, and the card platform each place means (PAD-2157: a
+#: Pinball Brothers machine keeps it where a JJP does; the machine says which it is)
 ANNOUNCE_SCRIPTS = (('/etc/init.d/sshd', 'stern'), ('/usr/local/sbin/pad-sshd', 'jjp'))
 
 
@@ -454,6 +455,18 @@ def _start_script(kind):
     if kind == 'jjp':
         from . import ssh_jjp
         return ssh_jjp.start_script()
+    if kind == 'pb':
+        from . import ssh_pb
+        return ssh_pb.start_script()
+    if kind == 'bof':
+        from . import ssh_bof
+        return ssh_bof.start_script()
+    if kind == 'spooky':
+        from . import ssh_spooky
+        return ssh_spooky.start_script()
+    if kind == 'ap':
+        from . import ssh_ap
+        return ssh_ap.start_script()
     from . import ssh_card
     return ssh_card.payload_bytes('sshd', {}, ssh_card.layout('stern-spike2'))
 
@@ -466,6 +479,9 @@ def announce_to_machine(machine, log=None):
     ``'on'`` (it announces now), ``'already'`` (its card had the script; the announce is running) or ``'none'``
     (its system has neither avahi nor python3 to answer with: the card is as it was)."""
     say = log or (lambda *_a: None)
+    if getattr(machine, 'user', 'root') == 'dp':
+        # PAD-2157: a Dutch Pinball machine is reached as its game's user, with no start script of PAD's
+        return 'none'
     found = None
     for path, kind in ANNOUNCE_SCRIPTS:
         have = _read(machine, path)
@@ -476,6 +492,11 @@ def announce_to_machine(machine, log=None):
         raise ExtrasError("This machine's card has no remote access start script of PAD's: put remote access on "
                           "it again (Network tab).")
     path, kind, have = found
+    if kind == 'jjp':
+        from . import maker_machines
+        rc, out = _sh(machine, maker_machines.kind_script(), 30)
+        got = out.strip().rsplit(None, 1)[-1] if out.strip() else ''
+        kind = got if got in ('pb', 'bof', 'spooky', 'ap') else 'jjp'
     # PAD-1631: avahi (Spike 2, JJP) or, where the system has none, python3 for the script's own answerer (Spike 3)
     rc, out = _sh(machine, '{ [ -x /usr/sbin/avahi-daemon ] && [ -d /etc/avahi/services ]; } '
                            '|| command -v python3 >/dev/null 2>&1 && echo PAD_HAS', 30)

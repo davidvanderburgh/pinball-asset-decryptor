@@ -1,0 +1,93 @@
+== boot 5-off 
+Checking for persistent log: already mounted
+Starting pinball game code: OK
+Checking for persistent log: already mounted
+Starting pinball display code: OK
+hostname: queen-standin: Host name lookup failure
+xauth:  file /root/.serverauth.908430 does not exist
+
+
+X.Org X Server 1.20.9
+X Protocol Version 11, Revision 0
+Build Operating System: Linux 5.13.0-1029-aws x86_64 
+Current Operating System: Linux queen-standin 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64
+Kernel command line: initrd=\initrd.img WSL_ROOT_INIT=1 panic=-1 nr_cpus=10 hv_utils.timesync_implicit=1 console=hvc0 debug pty.legacy_count=0 WSL_ENABLE_CRASH_DUMP=1
+Build Date: 24 July 2022  05:14:15AM
+ 
+Current version of pixman: 0.38.4
+	Before reporting problems, check http://wiki.x.org
+	to make sure that you have the latest version.
+Markers: (--) probed, (**) from config file, (==) default setting,
+	(++) from command line, (!!) notice, (II) informational,
+	(WW) warning, (EE) error, (NI) not implemented, (??) unknown.
+(==) Log file: "/var/log/Xorg.0.log", Time: Thu Dec 17 00:31:48 2026
+(==) Using system config directory "/usr/share/X11/xorg.conf.d"
+(EE) 
+Fatal server error:
+(EE) parse_vt_settings: Cannot open /dev/tty0 (No such file or directory)
+(EE) 
+(EE) 
+Please consult the The X.Org Foundation support 
+	 at http://wiki.x.org
+ for help. 
+(EE) Please also check the log file at "/var/log/Xorg.0.log" for additional information.
+(EE) 
+(EE) Server terminated with error (1). Closing log file.
+Starting sshd: OK
+rcS rc=0
+Checking for persistent log: already mounted
+Stopping pinball game code: OK
+Checking for persistent log: already mounted
+Stopping pinball display code: OK
+Checking for persistent log: already mounted
+Starting pinball game code: OK
+Checking for persistent log: already mounted
+Starting pinball display code: OK
+hostname: queen-standin: Host name lookup failure
+xauth:  file /root/.serverauth.908986 does not exist
+
+
+X.Org X Server 1.20.9
+X Protocol Version 11, Revision 0
+Build Operating System: Linux 5.13.0-1029-aws x86_64 
+Current Operating System: Linux queen-standin 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64
+Kernel command line: initrd=\initrd.img WSL_ROOT_INIT=1 panic=-1 nr_cpus=10 hv_utils.timesync_implicit=1 console=hvc0 debug pty.legacy_count=0 WSL_ENABLE_CRASH_DUMP=1
+Build Date: 24 July 2022  05:14:15AM
+ 
+Current version of pixman: 0.38.4
+	Before reporting problems, check http://wiki.x.org
+	to make sure that you have the latest version.
+Markers: (--) probed, (**) from config file, (==) default setting,
+	(++) from command line, (!!) notice, (II) informational,
+	(WW) warning, (EE) error, (NI) not implemented, (??) unknown.
+(==) Log file: "/var/log/Xorg.0.log", Time: Thu Dec 17 00:31:51 2026
+(==) Using system config directory "/usr/share/X11/xorg.conf.d"
+(EE) 
+Fatal server error:
+(EE) parse_vt_settings: Cannot open /dev/tty0 (No such file or directory)
+(EE) 
+(EE) 
+Please consult the The X.Org Foundation support 
+	 at http://wiki.x.org
+ for help. 
+(EE) Please also check the log file at "/var/log/Xorg.0.log" for additional information.
+(EE) 
+(EE) Server terminated with error (1). Closing log file.
+-- the machine after boot 5-off
+port 22 answers: SSH-2.0-OpenSSH_8.1
+ls: cannot access '/etc/init.d/S49padsshd': No such file or directory
+ls: cannot access '/usr/local/bin/dropbear': No such file or directory
+ls: cannot access '/usr/local/sbin/pad-sshd': No such file or directory
+ls: cannot access '/root/.ssh/authorized_keys': No such file or directory
+-rwxr-xr-x 1 root root  532 Jul 24  2022 /etc/init.d/S50sshd
+
+/var/lib/pad/stock/:
+total 0
+drwxrwxr-x 1 root root 4096 Dec 17 00:31 /root
+908934 /usr/sbin/sshd
+908981 {S02pinprog} /bin/sh /etc/init.d/S02pinprog fork_program
+908983 {pinprog} /bin/sh ./pinprog -o /mnt/log/pinprog.log
+908987 {S11vidprog} /bin/sh /etc/init.d/S11vidprog fork_program
+909418 {vidprog} /bin/sh ./vidprog -2 -o /mnt/log/vidprog.log
+00:31:51 stand-in pinprog started, pid 908983, Service_Down.ogg c4a051390ed8
+00:31:52 stand-in vidprog started, pid 909418, Service_Down.ogg c4a051390ed8

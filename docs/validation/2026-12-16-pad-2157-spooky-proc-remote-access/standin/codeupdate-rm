@@ -1,0 +1,37 @@
+#!/bin/sh
+# PAD-2157 P-ROC proof: Rick and Morty's update from a USB stick, run as root, as the machine's own
+# /usr/bin/codeupdate does it (its steps, in its order; its screen is left out).  The game's settings go to the stick
+# first and come back after (from the update's run-on-update.sh, and codeupdate's own copy).
+# The update is decrypted and unpacked by the machine's own /usr/bin/pkgprocess (its Python 3 form, same key).
+F=$(ls /media/*/rm-gamecode*.pkg | tail -n 1)
+D=$(dirname "$F")
+echo "$(date +%T) codeupdate: $F" >> /standin/machine.log
+ts=$(date +%s)
+touch /game/.nostart
+cp -rf /game/RickAndMorty/config/game_user_data.yaml "$D/game_user_data_$ts"
+cp -rf /game/RickAndMorty/config/game_user_settings.yaml "$D/game_user_settings_$ts"
+if [ -f /game/log.txt ]; then cp -rf /game/log.txt "$D/log_$ts.txt"; echo _ > /game/log.txt; fi
+unlock-root
+rm -rf /game/RickAndMorty/*
+mkdir /game/tmp
+sync
+echo "Copying game updates..."
+python3 /usr/bin/pkgprocess "$F"
+if [ -f /game/RickAndMorty/run-on-update.sh ]; then
+  (cd / && /bin/bash /game/RickAndMorty/run-on-update.sh)
+  echo "$(date +%T) codeupdate: run-on-update.sh returned $?" >> /standin/machine.log
+  rm /game/RickAndMorty/run-on-update.sh
+else
+  echo "Nothing left to do"
+fi
+rm /game/.nostart
+cp -rf "$D"/game_user_* /game/RickAndMorty/config/ 2>/dev/null
+chmod -R 750 /game/RickAndMorty/
+chown -R launch:launch /game/RickAndMorty/
+chmod -R 770 /game/RickAndMorty/config/
+rm -rf /game/tmp/*
+rm -rf /game/RickAndMorty/log_*.txt
+rm -rf /game/tmp
+sync
+lock-root
+echo "$(date +%T) codeupdate: done" >> /standin/machine.log

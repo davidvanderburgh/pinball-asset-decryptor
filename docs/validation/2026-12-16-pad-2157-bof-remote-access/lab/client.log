@@ -1,0 +1,42 @@
+VERDICT found on the network       PASS  {'address': '192.168.78.50', 'banner': 'SSH-2.0-dropbear_2025.88', 'lets_in': True, 'game': 'lab', 'note': '', 'announces': True} in 65.1 s
+status: [('Game on the card', 'lab'), ('System', 'Ubuntu 24.04.4 LTS'), ('Switched on for', '10 h 49 min'), ('Room on the disk, system', '26.4 GB free of 39.1 GB'), ('From PAD on this card', ['Remote access'])]
+VERDICT status                     PASS  [('Game on the card', 'lab'), ('System', 'Ubuntu 24.04.4 LTS'), ('Switched on for', '10 h 49 min'), ('Room on the disk, system', '26.4 GB free of 39.1 GB'), ('From PAD on this card', ['Remote access'])]
+record: 14 entries: ['/home/pinball/.bash_profile', '/home/pinball/craze/GAMEFILESIZE', '/home/pinball/craze/GDCraze.x86_64', '/home/pinball/extracted/decrypt/padssh/authorized_keys', '/home/pinball/extracted/decrypt/padssh/dropbear', '/home/pinball/extracted/decrypt/padssh/dropbearkey', '/home/pinball/extracted/decrypt/padssh/pad-boot', '/home/pinball/extracted/decrypt/padssh/sftp-server', '/home/pinball/extracted/decrypt/padssh/sshd', '/root/.ssh/authorized_keys', '/usr/local/bin/dropbear', '/usr/local/bin/dropbearkey', '/usr/local/libexec/pad-sftp-server', '/usr/local/sbin/pad-sshd']
+setup: the machine program now 3c051b4a1d00db7ac8fe7fcb3531949c2d020cff the update has 58e98b75805c3a3dbefd86369d18f6e7662ed752 root ro
+  send log: Sending lab.fun to the machine at 192.168.78.50...
+  send log: Sending over two connections at once.
+  send log: Holding the machine's game for the Send (a game being played ends).
+  send log: Sent 1 changed file (4.0 GB) to the machine; the game restarted on them.
+send result (88 s): {'ok': True, 's': 'Sent 1 changed file (4.0 GB) to the machine; the game restarted on them.'}
+VERDICT send as a delta            PASS  Sent 1 changed file (4.0 GB) to the machine; the game restarted on them.
+VERDICT game restarted on it       PASS  20:37:38 game started: program inode 2097249 size 4271247624 GAMEFILESIZE 4271247624
+VERDICT no reboot, no hold left    PASS  reboots 0 -> 0
+VERDICT root read-only again       PASS  ro
+VERDICT original kept              PASS  {"build": "lab.fun", "game": "lab", "paths": {"/home/pinball/craze/GDCraze.x86_64": "saved"}, "sent": "2026-12-16 20:37:35"}
+VERDICT owner kept                 PASS  pinball 755
+VERDICT second send no-op          PASS  The machine already has this build: nothing to send.
+VERDICT logs pulled                PASS  4 files, 1613859 bytes: ['README.txt', 'report.txt', 'home/pinball/.local/share/godot/app_userdata/GDCraze/logs/godot.log', 'journal.txt', 'pad-machine-settings.json', 'app_userdata.tar']
+report head: == when
+Wed Dec 16 20:37:52 EST 2026
+ 20:37:52 up 10:50,  0 user,  load average: 6.33, 5.61, 4.54
+== versions
+game lab
+PRETTY_NAME="Ubuntu 24.04.4 LTS"
+6.6.87.2-microsoft-standard-WSL2
+lab-standin
+== disk
+Filesystem     1K-blocks     Used Available Use% Mounted on
+overlay         40973536 15383776  
+VERDICT replay reads them          PASS  These logs have no games in them. Barrels of Fun games don't record the games played where PAD can read them, so there is no game to replay.
+VERDICT settings backed up         PASS  {'game': 'lab', 'files': 3, 'bytes': 51} ['app_userdata/GDCraze/audits.dat', 'app_userdata/GDCraze/logs/godot.log', 'app_userdata/GDCraze/settings.cfg']
+  restore log: Holding the machine's game while its settings are put back...
+VERDICT settings restored          PASS  {'game': 'lab', 'files': 3}; old kept: app_userdata/ app_userdata/GDCraze/ app_userdata/GDCraze/audits.dat app_userdata/GDCraze/logs/ app_userdata/GDCraze/logs/godot.log app_userdata/GDCraze/new-afte
+VERDICT game back, root ro, no reboot PASS  20:37:58 game started: program inode 2097249 size 4271247624 GAMEFILESIZE 4271247624; root ro
+VERDICT restart the game           PASS  PAD_SEND_RESTARTED 1019867; 20:38:05 game started: program inode 2097249 size 4271247624 GAMEFILESIZE 4271247624
+announce: already
+machine log tail: 20:33:29 tty1: pinball logged in
+20:33:29 STANDIN nocode 
+20:34:55 tty1: pinball logged in
+20:34:55 STANDIN systemctl mask --runtime sshd.service sshd.socket
+20:34:55 STANDIN systemctl stop sshd.socket sshd.service
+ALL PASS 15/15

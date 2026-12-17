@@ -1,0 +1,20 @@
+config False
+changed sha1 c4a051390ed85552d4855a0bf2392165a01d8f93
+[    0s info] Detecting game...
+[    0s success] Game: Queen
+[    0s info] Scanning for modified files...
+[    0s info]   1 modified file(s):
+[    0s info]     game/queen/audio/Audio_Master_Files/Service_Down.ogg
+[    0s info] Building pbq0210G_pad2157.upd...
+[    0s success] Remote access off: the update takes PAD's SSH server off and gives the machine its own back.
+[    1s info]   Output size: 6.6 MiB
+[    1s success] Done.
+RESULT {'ok': True, 'summary': 'Queen update file built successfully.\n\nOutput: C:\\tmp\\PAD-2157\\out\\off\\pbq0210G_pad2157.upd\nModified files: 1\n\nCopy to a FAT32 USB drive and insert it into the machine to install.'}
+member .                                                            755 0/0 0
+member ./game                                                       755 0/0 0
+member ./game/queen                                                 755 0/0 0
+member ./game/queen/audio/Audio_Master_Files/AudioMasterFiles_221120/Service_Down.ogg 644 0/0 10642
+member ./game/queen/audio/Audio_Master_Files/Service_Down.ogg       644 0/0 10672
+member ./etc/init.d/S49padsshd                                      755 0/0 880
+member ./tmp/mnt/usb/pbq0210G_pad2157.upd.install.sh                755 0/0 105
+send record None

@@ -1,0 +1,22 @@
+-- the machine after power-up 1-factory-stock
+port 22: no answer ([Errno 111] Connection refused)
+src: cat: /usr/local/lib/pad/src: No such file or directory
+-- the machine after power-up 2-on
+port 22 answers: SSH-2.0-dropbear_2025.88
+src: /game/legends/padssh
+announce: already
+-- the machine after power-up 3-on-again
+port 22 answers: SSH-2.0-dropbear_2025.88
+src: /game/legends/padssh
+-- the machine after power-up 4-off
+port 22: no answer ([Errno 111] Connection refused)
+src: cat: /usr/local/lib/pad/src: No such file or directory
+-- the machine after power-up 5-off-again
+port 22: no answer ([Errno 111] Connection refused)
+src: cat: /usr/local/lib/pad/src: No such file or directory
+-- the machine after power-up 6-on-once-more
+port 22 answers: SSH-2.0-dropbear_2025.88
+src: /game/legends/padssh
+-- the machine after power-up 7-stock-update
+port 22: no answer ([Errno 111] Connection refused)
+src: cat: /usr/local/lib/pad/src: No such file or directory

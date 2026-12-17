@@ -193,6 +193,10 @@ per scene.
   with an optional dot-matrix look, and re-encodes back into `.cdmd`.
 - **Alice:** the game disk is rebuilt from the Clonezilla image, with no
   WSL needed. An option converts its ProRes `.mov` videos to H.264 MP4.
+- **Network (The Big Lebowski):** with Remote access on, the update you
+  build lets this PC log in to the machine, Send it later updates and
+  look after its settings and logs. Alice can't take it: it has no update
+  to carry it.
 - **Emulate DP** plays either game from its disk image: see
   [Emulate](emulate.md#dutch-pinball).
 

@@ -1,0 +1,39 @@
+-- the machine after power-up 1-factory-no-game
+port 22: no answer ([Errno 111] Connection refused)
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157bof/lower,upperdir=/var/tmp/pad2157bof/fs/up,workdir=/var/tmp/pad2157bof/fs/wk,uuid=on
+drwx------ 26 root root 4096 Dec 15 07:02 /root
+ls: cannot access '/usr/local/bin/dropbear': No such file or directory
+ls: cannot access '/usr/local/sbin/pad-sshd': No such file or directory
+ls: cannot access '/root/.ssh/authorized_keys': No such file or directory
+ls: cannot access '/home/pinball/extracted/decrypt/padssh': No such file or directory
+your 131072x1 screen size is bogus. expect trouble
+1012158 root     bash -c echo $$ > /var/tmp/pad2157bof/getty.pid; while :; do       echo "$(date +%T) tty1: pinball logged in" >> /var/tmp/pad2157bof/standin/machine.log       chroot --userspec=pinball:pinball --groups=pinball /var/tmp/pad2157bof/machine /usr/bin/env -i HOME=/home/pinball USER=pinball LOGNAME=pinball SHELL=/bin/bash         TERM=linux PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/bin /bin/bash -c 'cd && exec bash --login' </dev/null >/dev/null 2>&1       echo "$(date +%T) tty1: the login ended" >> /var/tmp/pad2157bof/standin/machine.log; sleep 1; done
+1012160 pinball  bash --login
+1012189 pinball  /bin/sh /standin/GDCraze.x86_64
+pad_startgame lines in the profile: 0
+20:33:29 tty1: pinball logged in
+20:33:29 STANDIN nocode 
+20:33:29 game started: program  GAMEFILESIZE 
+== the vendor's updater installs /mnt/c/tmp/PAD-2157/bof/out/on/lab.fun
+updater exit 0, state 6
+/home/pinball/craze:
+total 4171152
+-rw-r--r-- 1 pinball pinball         11 GAMEFILESIZE
+-rwxr-xr-x 1 pinball pinball 4271247624 GDCraze.x86_64
+
+/home/pinball/extracted/decrypt:
+total 4171152
+-rwxr-xr-x 1 pinball pinball 4271247624 GDCraze.x86_64
+drwxr-xr-x 2 pinball pinball       4096 padssh
+#
+# ~/.bash_profile
+#
+
+# PRODUCTION PROFILE
+
+# PAD remote access (PAD-2157), added by Pinball Asset Decryptor: the remote access server is started
+# (as root) at each start-up, and while a Send from PAD changes the game, the game waits here.
+[ -f /home/pinball/extracted/decrypt/padssh/pad-boot ] && sudo -n /bin/sh /home/pinball/extracted/decrypt/padssh/pad-boot >/dev/null 2>&1
+10:pad_startgame() {
+13:    ./startgame
+115: pad_startgame

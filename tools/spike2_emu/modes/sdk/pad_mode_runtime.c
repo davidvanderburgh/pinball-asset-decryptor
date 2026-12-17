@@ -13128,6 +13128,7 @@ static void hl_tick_begin(void);               /* PAD-1789: the health numbers, 
 static void hl_tick_end(void);
 static void on_tick_timed(pm_reg *r);           /* PAD-1789: on_tick, timed (the end of this file) */
 static void dex_slots(void);                    /* PAD-2177: catchable species (dex.cfg) */
+static int dex_wanted(void);                    /* PAD-2177: dex.cfg has species for the first tick */
 
 static void on_tick(pm_reg *r)
 {
@@ -30769,7 +30770,13 @@ static void hand_tick(void)
 /* the tick of a card of handicaps and nothing else (on_tick calls hand_tick on any other) */
 static void on_hand_tick(pm_reg *r)
 {
+    static int started;
     (void)r;
+    if (!started) {                             /* PAD-2177: an "only" card's added species (PokeyCat: a clips.cfg
+                                                 * with `only` left 648 new species unnamed on the catch screen) */
+        started = 1;
+        dex_slots();
+    }
     hl_tick_begin();                            /* PAD-1789: an "only" card's health numbers too */
     cr_tick();                                /* PAD-1788: the hang watchdog's heartbeat */
     if (hand.on) hand_tick();
@@ -40128,6 +40135,11 @@ static int dex_insert(dex_rb_insert ins, unsigned k)
 }
 
 /* the first tick: the species map is built (a static constructor's) */
+static int dex_wanted(void)
+{
+    return (dex_nslot || dex_nnew) && dex_map;
+}
+
 static void dex_slots(void)
 {
     unsigned got, k, made = 0;
@@ -40153,6 +40165,7 @@ static void dex_slots(void)
 #else
 static void dex_arm(void) { }
 static void dex_slots(void) { }
+static int dex_wanted(void) { return 0; }
 #endif
 
 /* ---- accessibility (PAD-1589): colour-blind insert colours and spoken scores -------------------------------------
@@ -42478,7 +42491,8 @@ static void pad_mode_start(void)
         if (n_cabs || acc.cvd_wanted) lamps_arm();   /* PAD-1040: the shows hold the cabinet's lights on the lamp layer;
                                                       * PAD-1589: the colour-blind inserts the game's */
         if (lv.on) events_arm();              /* PAD-1575: counting only - the live feed's multiball site events */
-        if ((hand.on || n_cabs || acc.on || mgain_any) && !hook(fn("tick"), on_hand_tick)) {
+        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted()) && !hook(fn("tick"), on_hand_tick)) {
+            if (dex_wanted()) say("species: none added or made catchable - the game's tick could not be hooked");
             hand.on = 0;
             mgain_any = 0;
             n_cabs = 0;
@@ -42513,7 +42527,12 @@ static void pad_mode_start(void)
         }
         return;
     }
-    if (!insider_arm()) return;               /* no score gate, no modes: see insider_arm */
+    if (!insider_arm()) {                     /* no score gate, no modes: see insider_arm */
+        if (dex_wanted() && !hook(fn("tick"), on_hand_tick))   /* PAD-2177: but the species dex.cfg adds, which
+                                                                * the pools already pick, still get their names */
+            say("species: none added or made catchable - the game's tick could not be hooked");
+        return;
+    }
     saved_arm();                              /* PAD-1402: the modes' saved progress (after mset_arm: its row may be shared) */
     {
         static const char *const callout_s[] = { "callout", "callout_nth", 0 };

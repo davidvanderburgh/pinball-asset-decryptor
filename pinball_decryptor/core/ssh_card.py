@@ -19,7 +19,8 @@ from ..plugins.stern.ext4 import Ext4Reader, Ext4Error
 QUALIFIED_PLATFORMS = {'stern-spike2', 'stern-spike3',  # docs/validation/2026-11-17-extras-ssh*.md
                        'jjp',  # PAD-1587: docs/validation/2026-11-25-pad-1587-jjp-remote-access.md
                        'pb',  # PAD-2157: docs/validation/2026-12-16-pad-2157-pb-remote-access.md
-                       'bof'}  # PAD-2157: docs/validation/2026-12-16-pad-2157-bof-remote-access.md
+                       'bof',  # PAD-2157: docs/validation/2026-12-16-pad-2157-bof-remote-access.md
+                       'spooky'}  # PAD-2157: docs/validation/2026-12-16-pad-2157-spooky-remote-access.md
 RESOURCES = Path(__file__).resolve().parents[1] / 'resources' / 'ssh'
 HASHES = {
     'dropbear': '01ccdc69e1047f3c301fad7f0de7d522dde16a5c8cc6684d6846d54714dfe236',
@@ -41,8 +42,9 @@ ERAS = ('spike2', 'spike3')
 
 #: PAD-1587: the other makers remote access is qualified on (an install ISO the JJP Write builds); PAD-2157:
 #: Pinball Brothers (Alien, Queen, ABBA: the game update the PB Write builds carries it, core/ssh_pb.py) and
-#: Barrels of Fun (Labyrinth, Dune: likewise, core/ssh_bof.py)
-MAKERS = ('jjp', 'pb', 'bof')
+#: Barrels of Fun (Labyrinth, Dune: likewise, core/ssh_bof.py) and Spooky Pinball (its Linux titles: likewise,
+#: core/ssh_spooky.py)
+MAKERS = ('jjp', 'pb', 'bof', 'spooky')
 
 
 def offered(mfr):
@@ -81,6 +83,10 @@ def layout(platform='stern-spike2'):
         from . import ssh_bof
         return dict(files=dict(ssh_bof.FILES), dirs=(), hook=ssh_bof.BOOT, target=ssh_bof.BOOT, linked=False,
                     ssh_dir=ssh_bof.SSH_DIR, arch=ssh_bof.ARCH, hashes=ssh_bof.HASHES)
+    if platform == 'spooky':
+        from . import ssh_spooky
+        return dict(files=dict(ssh_spooky.FILES), dirs=(), hook=ssh_spooky.BOOT, target=ssh_spooky.BOOT,
+                    linked=False, ssh_dir=ssh_spooky.SSH_DIR, arch=ssh_spooky.ARCH, hashes=ssh_spooky.HASHES)
     raise ExtrasError('SSH has not been qualified for this card platform.')
 
 def ensure_not_incomplete(path, links_ok=True):
@@ -227,7 +233,10 @@ def _managed(reader):
 
 def _inspect(path, allow_pending=False, key_source=None):
     _regular(path, allow_pending=allow_pending)
-    from . import ssh_bof, ssh_jjp, ssh_pb
+    from . import ssh_bof, ssh_jjp, ssh_pb, ssh_spooky
+    if ssh_spooky.is_update(path):
+        # PAD-2157: a Spooky game update (a PAD build's Send record says what it carries)
+        return ssh_spooky.read_update(path)
     if ssh_bof.is_update(path):
         # PAD-2157: a Barrels of Fun game update (a PAD build's Send record says what it carries)
         return ssh_bof.read_update(path)

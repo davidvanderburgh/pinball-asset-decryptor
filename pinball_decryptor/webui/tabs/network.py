@@ -49,10 +49,17 @@ BOF_SEND_INTRO = ("Changes go to the machine over your network instead of instal
                   "Use Send to machine on the Write tab after you change something. Install an update with Remote "
                   "access on once first, from a USB stick. The machine's settings, audits and high scores stay as "
                   "they are.")
-SEND_INTROS = {'jjp': JJP_SEND_INTRO, 'pb': PB_SEND_INTRO, 'bof': BOF_SEND_INTRO}
+#: PAD-2157: a Spooky machine's Send: the update's changed files go over, no USB stick
+SPOOKY_SEND_INTRO = ("Changes go to the machine over your network instead of installing from a USB stick: only the "
+                     "files your update changed are copied, and the game restarts on them (a game being played "
+                     "ends). Use Send to machine on the Write tab after you change something. Install an update "
+                     "with Remote access on once first, from a USB stick. The machine's settings, audits and high "
+                     "scores stay as they are.")
+SEND_INTROS = {'jjp': JJP_SEND_INTRO, 'pb': PB_SEND_INTRO, 'bof': BOF_SEND_INTRO, 'spooky': SPOOKY_SEND_INTRO}
 #: the makers remote access works on, for the note where it does not
 NOT_OFFERED = ('Remote access works on Stern Spike 2 and Spike 3 cards, Jersey Jack Pinball installs, '
-               'Pinball Brothers Alien, Queen and ABBA updates, and Barrels of Fun Labyrinth and Dune updates.')
+               'Pinball Brothers Alien, Queen and ABBA updates, Barrels of Fun Labyrinth and Dune updates, '
+               'and the updates of Spooky\'s Linux games.')
 
 
 def _maker(mfr):
@@ -261,6 +268,9 @@ class NetworkTab(TabService):
         if _maker(mfr) == 'bof':
             from ...core import ssh_bof
             return ssh_bof.inspect_source(self._source(), self._project())
+        if _maker(mfr) == 'spooky':
+            from ...core import ssh_spooky
+            return ssh_spooky.inspect_source(self._source(), self._project())
         return ssh_card.inspect_image(self._source())
 
     def _inspect_wifi(self):
@@ -911,6 +921,11 @@ class NetworkTab(TabService):
             # PAD-2157: a Barrels of Fun game update (its Send record beside it)
             path = self.window.ask_open('send_image', 'Select the game update to send to the machine',
                                         filetypes=[('Game updates', '*.fun'), ('All files', '*.*')])
+        elif _maker(self.mfr) == 'spooky':
+            # PAD-2157: a Spooky game update (its Send record beside it)
+            path = self.window.ask_open('send_image', 'Select the game update to send to the machine',
+                                        filetypes=[('Game updates', '*.scooby *.beetlejuice *.ed *.looney *.pkg'),
+                                                   ('All files', '*.*')])
         else:
             path = self.window.ask_open('send_image', 'Select the card image to send to the machine',
                                         filetypes=[('SD card images', '*.raw *.img'), ('All files', '*.*')])
@@ -921,7 +936,7 @@ class NetworkTab(TabService):
         # Simon (2026-11-27): "whatever they write it must be possible to change it to anything else" - a Send that
         # changes what kind of card the machine runs (deleting its games, or laying the card out for a multi-boot
         # image) asks that instead
-        if _maker(self.mfr) not in ('jjp', 'pb', 'bof'):
+        if _maker(self.mfr) not in ('jjp', 'pb', 'bof', 'spooky'):
             from ...core import remote_send
             try:
                 machine = remote_send.connect(address)
@@ -2040,7 +2055,7 @@ class NetworkTab(TabService):
     def on_show(self):
         self.publish()
         self._show_machine()
-        if not self.get('cards_state') and _maker(self.mfr) not in ('jjp', 'pb', 'bof'):   # no SD card on a JJP, PB or BoF
+        if not self.get('cards_state') and _maker(self.mfr) not in ('jjp', 'pb', 'bof', 'spooky'):   # no SD card there
             self.refresh_cards()
 
     def on_hide(self):

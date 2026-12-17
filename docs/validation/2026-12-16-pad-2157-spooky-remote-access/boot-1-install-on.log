@@ -1,0 +1,20 @@
+-- the machine after power-up 1-factory-stock
+port 22: no answer ([Errno 111] Connection refused)
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157spk/machine/lower,upperdir=/var/tmp/pad2157spk/machine/fs/up,workdir=/var/tmp/pad2157spk/machine/fs/wk,uuid=on
+/dev/loop24 /game ext4 rw,relatime,discard
+ls: cannot access '/usr/local/bin/dropbear': No such file or directory
+ls: cannot access '/usr/local/sbin/pad-sshd': No such file or directory
+ls: cannot access '/root/.ssh/authorized_keys': No such file or directory
+-rw-r--r-- 1 norville norville        0 .update_file
+-rwxr-xr-x 1 norville norville    14720 main.x86_64
+drwxr-xr-x 6 norville norville     4096 main_Data
+links in /game/pad/ra: 0
+your 131072x1 screen size is bogus. expect trouble
+1516214 norville sway            /bin/sh /usr/local/bin/sway
+1516221 norville main.x86_64     /game/code/uptest/main.x86_64 -batchmode -nographics -logFile /game/logs/unity.log
+drwxr-xr-x 9 norville norville 4096 Dec 
+drwxr-x--- 3 norville norville  120 Dec 
+23:12:23 tty1: norville logged in
+23:12:34 game started: pid 1516221 program /var/tmp/pad2157spk/machine/root/game/code/uptest/main.x86_64 inode 131086
+== the game installs /mnt/c/tmp/PAD-2157/spk/out/on/v2025.12.01.09.scooby from the stick, as its update menu does
+installed: 25 files waiting in /game/update

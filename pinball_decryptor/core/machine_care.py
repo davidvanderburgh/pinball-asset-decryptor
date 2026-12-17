@@ -895,6 +895,8 @@ def read_backup(path):
             if top not in {q['root'] for q in PROFILES.values()}:
                 raise KeyError(top)
             raw = z.read(top + '.tar')
+            # PAD-2157: a Spooky game keeps its settings under /game, and a Godot title's in its user's home
+            tops = SPK_TOPS if top == 'game' else (top,)
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         raise CareError('That file is not a settings backup this app made.') from None
     if not isinstance(manifest, dict) or manifest.get('kind') != 'pad-machine-settings' or not manifest.get('files'):
@@ -903,7 +905,7 @@ def read_backup(path):
         with tarfile.open(fileobj=io.BytesIO(raw)) as t:
             sums = {m.name: hashlib.sha1(t.extractfile(m).read()).hexdigest() for m in t.getmembers() if m.isfile()}
             bad = [m.name for m in t.getmembers()
-                   if not (m.name == top or m.name.startswith(top + '/')) or '..' in m.name.split('/')
+                   if not any(m.name == r or m.name.startswith(r + '/') for r in tops) or '..' in m.name.split('/')
                    or not (m.isfile() or m.isdir())]
     except tarfile.TarError:
         raise CareError('The settings backup is damaged.') from None
@@ -960,6 +962,69 @@ BOF_OLD = '/var/lib/pad/app_userdata.pad-old.tar'
 BOF_RESTORE = _refill(REFILL, 'cd ' + BOF_USER, 'app_userdata', BOF_OLD)
 BOF_ROLL_BACK = _refill(REFILL_BACK, 'cd ' + BOF_USER, 'app_userdata', BOF_OLD)
 
+#: PAD-2157: a Spooky machine (Debian, the game started by norville's console login: sway or i3 runs
+#: /game/code/uptest/main.x86_64).  Its settings, audits and high scores are spread over /game: audits/,
+#: highscores.config and other top-level .config/.json files, code/config/settings.json on a title whose update is
+#: the game folder itself (Scooby-Doo, Beetlejuice; on the others code/config comes with the update), and the user
+#: folder of a Godot title.  The backup is a tar of them from /, and the restore swaps just those paths.
+SPK_GAME = maker_machines.GAME_SH['spooky']
+SPK_PATHS = ('L=; for p in game/audits game/settings game/game_settings game/*.config game/*.json '
+             'home/*/.local/share/godot/app_userdata root/.local/share/godot/app_userdata; '
+             'do [ -e "/$p" ] && L="$L $p"; done; '
+             '[ -d /game/code/assets ] || { [ -d /game/code/config ] && L="$L game/code/config"; }')
+SPK_LOG_LIST = ('for f in /game/logs/*log /game/logs/*.txt /home/*/.config/unity3d/*/*/Player*.log '
+                '/root/.config/unity3d/*/*/Player*.log /home/*/.local/share/godot/app_userdata/*/logs/*.log '
+                '/game/media/pad_logs/* /game/media/pad_logs/*/*; do [ -f "$f" ] && echo "$(wc -c < "$f") $f"; done')
+SPK_REPORT = r'''
+echo "== when"; date; uptime
+echo "== versions"; echo "game $(''' + SPK_GAME + r''')"; cat /game/code/uptest/version*.txt 2>/dev/null | head -3; grep PRETTY_NAME /etc/os-release; uname -r; cat /etc/hostname 2>/dev/null
+echo "== disk"; df -k / /game 2>/dev/null; grep -E " / | /game " /proc/mounts
+echo "== memory"; sed -n 1,5p /proc/meminfo
+echo "== processes"; ps -eo pid,time,rss,args 2>/dev/null | grep -v " \[" | cut -c1-140
+echo "== network"; ip addr 2>/dev/null; ip route 2>/dev/null | head -5
+echo "== usb"; lsusb 2>/dev/null
+echo "== pad"; ls -la /usr/local/bin/dropbear /usr/local/sbin/pad-sshd /game/code/uptest/pad-run /game/code/uptest/padssh /var/lib/pad/send 2>/dev/null
+echo "== game"; ls -la /game /game/code/uptest 2>/dev/null | head -60
+echo "== system log now"; journalctl -b --no-pager 2>/dev/null | tail -n 200
+'''
+SPK_STATUS = r'''
+echo "game $(''' + SPK_GAME + r''')"
+echo "system $(. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME")"
+read u _ < /proc/uptime; echo "up ${u%%.*}"
+d=$(ip route 2>/dev/null | awk '/^default/ {print $5; exit}'); [ -n "$d" ] && echo "net $d $(ip -4 addr show "$d" 2>/dev/null | awk '/inet / {print $2; exit}')"
+df -k /game 2>/dev/null | awk 'NR>1 && NF>=6 {print "disk " $6 " " $4 " " $2}'
+[ -x /usr/local/sbin/pad-sshd ] && [ -f /game/code/uptest/pad-run ] && echo "pad remote yes"
+[ -f /var/lib/pad/send/ledger.json ] && echo "pad send yes"
+'''
+SPK_README = ('Logs from a Spooky Pinball machine, collected by Pinball Asset Decryptor over remote access.\n\n'
+              'report.txt          the machine at that moment: versions, disk space, processes, network\n'
+              'game/logs/...       the game\'s own logs\n'
+              'game/media/pad_logs the games PAD\'s modes recorded on the USB stick, when one is in\n'
+              'journal.txt         the system log since the machine was switched on\n'
+              'game.tar            the game\'s settings, audits and high scores\n\n'
+              'It names your network and the machine\'s addresses. It holds no password.\n'
+              'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
+SPK_BACKUP = 'cd / && ' + SPK_PATHS + '; [ -n "$L" ] && tar cf - $L 2>/dev/null'
+SPK_OLD = '/var/lib/pad/game-settings.pad-old.tar'
+SPK_TOPS = ('game', 'home', 'root')
+SPK_RESTORE = (r'''
+set -e
+tar tf @UP@ | grep -v '/$' | sort > /var/lib/pad/settings-new.list
+[ -s /var/lib/pad/settings-new.list ]
+cd /
+''' + SPK_PATHS + r'''
+if [ -n "$L" ]; then tar cf @OLD@.tmp $L; else tar cf @OLD@.tmp -T /dev/null; fi
+mv -f @OLD@.tmp @OLD@
+rm -rf $L
+tar xpf @UP@ -C / --no-overwrite-dir
+while read f; do echo "$(sha1sum "/$f" | cut -d" " -f1) $f"; done < /var/lib/pad/settings-new.list
+rm -f /var/lib/pad/settings-new.list @UP@
+sync
+''').replace('@UP@', JJP_UPLOAD).replace('@OLD@', SPK_OLD)
+#: (the machine's own folders, /game and /home/norville, keep their owner: only what is in the backup is put back)
+SPK_ROLL_BACK = ('cd /; [ -f @OLD@ ] && { ' + SPK_PATHS + '; rm -rf $L; tar xpf @OLD@ -C / --no-overwrite-dir; '
+                 'sync; }; rm -f /var/lib/pad/settings-new.list @UP@').replace('@UP@', JJP_UPLOAD).replace('@OLD@', SPK_OLD)
+
 #: PAD-2157: what machine care runs and reads on each maker's machine (core/maker_machines.py says which it is)
 PROFILES = {
     'stern': dict(key='stern', status=STATUS, logs=LOG_LIST, report=REPORT, readme=README, kernel=None,
@@ -979,6 +1044,10 @@ PROFILES = {
                 backup='cd %s && tar cf - app_userdata 2>/dev/null' % BOF_USER,
                 dir="the game's user folder", root='app_userdata', tar='app_userdata.tar', upload=JJP_UPLOAD,
                 restore=BOF_RESTORE, roll_back=BOF_ROLL_BACK),
+    'spooky': dict(key='spooky', status=SPK_STATUS, logs=SPK_LOG_LIST, report=SPK_REPORT, readme=SPK_README,
+                   kernel=('journal.txt', 'journalctl -b -o short-precise --no-pager'), padmodes=None, trace=None,
+                   backup=SPK_BACKUP, dir="the game's settings in /game", root='game', tar='game.tar',
+                   upload=JJP_UPLOAD, restore=SPK_RESTORE, roll_back=SPK_ROLL_BACK),
 }
 
 

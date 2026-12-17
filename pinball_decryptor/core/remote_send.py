@@ -1312,7 +1312,9 @@ GAME_LINK = ('readlink /games/game 2>/dev/null || { [ -f /jjpe/gen1/setenv.sh ] 
              '. /jjpe/gen1/setenv.sh >/dev/null 2>&1 && echo "/jjpe/$GAMENAME/game"; } || '
              '{ [ -f /etc/init.d/S02pinprog ] && { ' + _PB_GAMEDIR + '; } && echo "$G/pinprog"; } || '
              # PAD-2157: a Barrels of Fun machine has no game folder: its updater names the update it takes
-             '{ [ -d /home/pinball/craze ] && G=$(' + _GAME_SH['bof'] + ') && [ -n "$G" ] && echo "/bof/$G/game"; }')
+             '{ [ -d /home/pinball/craze ] && G=$(' + _GAME_SH['bof'] + ') && [ -n "$G" ] && echo "/bof/$G/game"; } || '
+             # PAD-2157: a Spooky machine: the title PAD's update named (scooby_doo)
+             '{ [ -d /game/code/uptest ] && G=$(' + _GAME_SH['spooky'] + ') && [ -n "$G" ] && echo "/spooky/$G/game"; }')
 DESCRIBE_SCRIPT = GAME_LINK + '; cat /etc/hostname 2>/dev/null; df -k /games 2>/dev/null | tail -n 1'
 
 #: the delta's view of a machine file: its size, then the sha1 of each block (busybox dd + sha1sum, both cards)

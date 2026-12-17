@@ -19,6 +19,11 @@ Where each maker stands (the reasons for the ones that cannot take remote access
   docs/validation/2026-12-16-pad-2157-bof-remote-access.md).  Its game's loop is the console login's profile, not
   a process a Send can freeze, so a Send holds the game with a file the profile waits on (:data:`HOLD`), and
   makes the read-only system disk writable while it changes files (:data:`READ_ONLY`).
+- ``spooky``: Spooky Pinball's Linux titles (Scooby-Doo, Beetlejuice, Evil Dead, Texas Chainsaw Massacre,
+  Halloween, Ultraman, Legends of Tera), through the machine's own game update (core/ssh_spooky.py,
+  docs/validation/2026-12-16-pad-2157-spooky-remote-access.md).  The game is the program the console login's
+  window manager starts; the update's launcher in its place starts the server and holds the game like Barrels of
+  Fun's profile does.
 """
 
 #: The shell test that is true on a machine of the maker (run over the connection, any shell: busybox ash too)
@@ -29,6 +34,8 @@ DETECT = {
     'pb': '[ -f /etc/init.d/S02pinprog ] && [ -d /game ]',
     # Barrels of Fun: the game program in ~pinball/craze, started by pinball's login profile
     'bof': '[ -d /home/pinball/craze ] && [ -f /home/pinball/.bash_profile ]',
+    # Spooky: the game folder the console login's window manager runs main.x86_64 from
+    'spooky': '[ -d /game/code/uptest ] && [ -f /game/code/uptest/main.x86_64 ]',
 }
 
 #: Pinball Brothers: sets ``G`` to the game's folder (``/game/alien``), S02pinprog's own default, then
@@ -44,10 +51,13 @@ GAME_SH = {
     # the update file the machine's updater looks for (lab.fun, dune.fun): ``lab``, ``dune``
     'bof': ("sed -n 's#.*/\\([A-Za-z0-9_-]*\\)\\.fun.*#\\1#p' /home/pinball/updatecode.sh "
             "/home/pinball/updatecode.py 2>/dev/null | head -n 1"),
+    # the title PAD's update named (core/ssh_spooky.py GAME_FILE): ``scooby_doo``
+    'spooky': 'cat /game/code/uptest/padssh/game 2>/dev/null',
 }
 
 #: in words, for messages
-NAMES = {'stern': 'Stern', 'jjp': 'Jersey Jack Pinball', 'pb': 'Pinball Brothers', 'bof': 'Barrels of Fun'}
+NAMES = {'stern': 'Stern', 'jjp': 'Jersey Jack Pinball', 'pb': 'Pinball Brothers', 'bof': 'Barrels of Fun',
+         'spooky': 'Spooky Pinball'}
 
 #: How the machine's game runs, by the KERNEL's names of the processes (``/proc/<pid>/stat``): the loop that starts
 #: the game again when it ends (frozen while a Send holds the game), and the game's own programs (ended, then
@@ -55,13 +65,15 @@ NAMES = {'stern': 'Stern', 'jjp': 'Jersey Jack Pinball', 'pb': 'Pinball Brothers
 #: Brothers machine two loops (``S02pinprog fork_program`` runs pinprog, ``S11vidprog fork_program`` vidprog: the
 #: init scripts run themselves as the loop).
 #: A Barrels of Fun machine has no such loop process (the console login's profile is the loop): :data:`HOLD`.
-LOOPS = {'stern': 'game_monitor', 'jjp': 'rungame.sh', 'pb': 'S02pinprog S11vidprog', 'bof': ''}
-GAMES = {'stern': 'game', 'jjp': 'game', 'pb': 'pinprog vidprog', 'bof': 'GDCraze.x86_64 game.x86_64'}
+LOOPS = {'stern': 'game_monitor', 'jjp': 'rungame.sh', 'pb': 'S02pinprog S11vidprog', 'bof': '',
+         'spooky': ''}
+GAMES = {'stern': 'game', 'jjp': 'game', 'pb': 'pinprog vidprog', 'bof': 'GDCraze.x86_64 game.x86_64',
+         'spooky': 'main.x86_64'}
 #: The file whose being there holds the game (its loop waits instead of starting it), for a maker whose loop a Send
 #: can't freeze (core/ssh_bof.py puts the wait in the profile)
-HOLD = {'bof': '/run/pad-hold'}
+HOLD = {'bof': '/run/pad-hold', 'spooky': '/run/pad-hold'}
 #: The makers whose system disk is mounted read-only: a Send makes it writable while it changes files
-READ_ONLY = {'bof': '/'}
+READ_ONLY = {'bof': '/', 'spooky': '/'}
 
 
 def kind_script():
@@ -100,4 +112,11 @@ CANNOT = {
                        "program, so they can't add the start-up step remote access needs."),
     'bof-bonjovi': ("Remote access can't go on Bon Jovi. Its updates are signed by Barrels of Fun, and the "
                     "machine only installs one carrying their signature, so PAD can't build an update for it."),
+    # pinHeck's titles (America's Most Haunted, Rob Zombie, Domino's, The Jetsons) have no Linux computer: the
+    # game runs from an SD card on the pinHeck board, so there is nothing for a server to run on.
+    'spooky-pinheck': ("Remote access can't go on %(game)s. The game runs on its own pinball board, not on a "
+                       "computer, so there is nothing that could run the server."),
+    # Total Nuclear Annihilation's updates are locked with a key PAD doesn't have, so PAD can't build one.
+    'spooky-tna': ("Remote access can't go on %(game)s. Its updates are locked with a key PAD doesn't have, so "
+                   "PAD can't build an update for it."),
 }

@@ -1,0 +1,168 @@
+== the factory machine: the stock update unpacked into /game/update
+-- the machine after power-up 1-factory-stock
+port 22: no answer ([Errno 111] Connection refused)
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157spk/machine/lower,upperdir=/var/tmp/pad2157spk/machine/fs/up,workdir=/var/tmp/pad2157spk/machine/fs/wk,uuid=on
+/dev/loop24 /game ext4 rw,relatime,discard
+ls: cannot access '/usr/local/bin/dropbear': No such file or directory
+ls: cannot access '/usr/local/sbin/pad-sshd': No such file or directory
+ls: cannot access '/root/.ssh/authorized_keys': No such file or directory
+-rw-r--r-- 1 norville norville        0 .update_file
+-rwxr-xr-x 1 norville norville    14720 main.x86_64
+drwxr-xr-x 6 norville norville     4096 main_Data
+links in /game/pad/ra: 0
+your 131072x1 screen size is bogus. expect trouble
+1516214 norville sway            /bin/sh /usr/local/bin/sway
+1516221 norville main.x86_64     /game/code/uptest/main.x86_64 -batchmode -nographics -logFile /game/logs/unity.log
+drwxr-xr-x 9 norville norville 4096 Dec 
+drwxr-x--- 3 norville norville  120 Dec 
+23:12:23 tty1: norville logged in
+23:12:34 game started: pid 1516221 program /var/tmp/pad2157spk/machine/root/game/code/uptest/main.x86_64 inode 131086
+== the game installs /mnt/c/tmp/PAD-2157/spk/out/on/v2025.12.01.09.scooby from the stick, as its update menu does
+installed: 25 files waiting in /game/update
+-- the machine after power-up 2-on
+port 22 answers: SSH-2.0-dropbear_2025.88
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157spk/machine/lower,upperdir=/var/tmp/pad2157spk/machine/fs/up,workdir=/var/tmp/pad2157spk/machine/fs/wk,uuid=on
+/dev/loop24 /game ext4 rw,relatime,discard
+-rw------- 1 root root    210 /root/.ssh/authorized_keys
+-rwxr-xr-x 1 root root 335344 /usr/local/bin/dropbear
+-rwxr-xr-x 1 root root   9995 /usr/local/sbin/pad-sshd
+-rw-r--r-- 1 norville norville        0 .update_file
+-rwxr-xr-x 1 norville norville      255 main.x86_64
+drwxr-xr-x 6 norville norville     4096 main_Data
+-rwxr-xr-x 2 norville norville    14720 pad-game.x86_64
+-rwxr-xr-x 1 norville norville     1136 pad-run
+drwxr-xr-x 2 norville norville     4096 padssh
+links in /game/pad/ra: 22
+your 131072x1 screen size is bogus. expect trouble
+1519019 norville sway            /bin/sh /usr/local/bin/sway
+1519026 norville sh              /bin/sh /game/code/uptest/pad-run -batchmode -nographics -logFile /game/logs/unity.log
+1519102 root     dropbear        /usr/local/bin/dropbear -P /var/run/pad-sshd.pid -W 4194304 -r /var/lib/pad/dropbear/dropbear_rsa_host_key -r /var/li
+1519147 norville main.x86_64     /game/pad/ra/main.x86_64 -batchmode -nographics -logFile /game/logs/unity.log
+drwxr-xr-x 10 norville norville 4096 Dec
+drwxr-x---  3 norville norville  120 Dec
+23:12:23 tty1: norville logged in
+23:13:33 tty1: norville logged in
+23:14:00 STANDIN systemctl mask --runtime ssh.service ssh.socket sshd.service sshd.socket
+23:14:00 STANDIN systemctl stop ssh.service ssh.socket sshd.service sshd.socket
+23:12:34 game started: pid 1516221 program /var/tmp/pad2157spk/machine/root/game/code/uptest/main.x86_64 inode 131086
+23:14:01 game started: pid 1519147 program /var/tmp/pad2157spk/machine/root/game/pad/ra/main.x86_64 inode 131361
+VERDICT found on the network           PASS  {'address': '192.168.78.50', 'banner': 'SSH-2.0-dropbear_2025.88', 'lets_in': True, 'game': 'scooby_doo', 'note': '', 'announces': True} in 65.9 s
+status: [('Game on the card', 'scooby_doo'), ('System', 'Ubuntu 24.04.4 LTS'), ('Switched on for', '13 h 28 min'), ('Room on /game', '21.2 GB free of 31.2 GB'), ('From PAD on this card', ['Remote access'])]
+VERDICT status                         PASS  [('Game on the card', 'scooby_doo'), ('System', 'Ubuntu 24.04.4 LTS'), ('Switched on for', '13 h 28 min'), ('Room on /game', '21.2 GB free of 31.2 GB'), ('From PAD on this card', ['Remote access'])]
+record: 15 entries: ['/game/code/uptest/lightshows/CutlerBash.lightshow', '/game/code/uptest/main.x86_64', '/game/code/uptest/pad-run', '/game/code/uptest/padssh/authorized_keys', '/game/code/uptest/padssh/dropbear', '/game/code/uptest/padssh/dropbearkey', '/game/code/uptest/padssh/game', '/game/code/uptest/padssh/pad-boot', '/game/code/uptest/padssh/sftp-server', '/game/code/uptest/padssh/sshd', '/root/.ssh/authorized_keys', '/usr/local/bin/dropbear', '/usr/local/bin/dropbearkey', '/usr/local/libexec/pad-sftp-server', '/usr/local/sbin/pad-sshd']
+setup: the machine file now 26e49e98b7945986f28bbfdd840a0f5fb03dd77e the update has 194acd59843bda49417ddeff154c2229350f9097 root ro
+  send log: Sending v2025.12.01.09.scooby to the machine at 192.168.78.50...
+  send log: Sending over two connections at once.
+  send log: Holding the machine's game for the Send (a game being played ends).
+  send log: Sent 1 changed file (4.0 KB) to the machine; the game restarted on them.
+send result (7 s): {'ok': True, 's': 'Sent 1 changed file (4.0 KB) to the machine; the game restarted on them.'}
+VERDICT send as a delta                PASS  Sent 1 changed file (4.0 KB) to the machine; the game restarted on them.
+VERDICT game restarted on it           PASS  23:15:30 game started: pid 1524187 program /var/tmp/pad2157spk/machine/root/game/pad/ra/main.x86_64 inode 131361
+VERDICT no reboot, no hold left        PASS  reboots 0 -> 0
+VERDICT root read-only again           PASS  ro
+VERDICT original kept                  PASS  {"build": "v2025.12.01.09.scooby", "game": "scooby_doo", "paths": {"/game/code/uptest/lightshows/CutlerBash.lightshow": "saved"}, "sent": "2026-12-16 23:15:27"}
+VERDICT owner kept                     PASS  norville 644
+VERDICT second send no-op              PASS  The machine already has this build: nothing to send.
+VERDICT logs pulled                    PASS  7 files, 2013230 bytes: ['README.txt', 'report.txt', 'game/logs/2026-12-16-23-12-34.log', 'game/logs/2026-12-16-23-14-01.log', 'game/logs/2026-12-16-23-15-30.log', 'game/logs/unity.log', 'journal.txt', 'pad-machine-settings.json', 'game.tar']
+report head: == when
+Wed Dec 16 23:15:40 EST 2026
+ 23:15:40 up 13:28,  0 user,  load average: 11.86, 7.58, 12.37
+== versions
+game scooby_doo
+v2025.12.01.09
+PRETTY_NAME="Ubuntu 24.04.4 LTS"
+6.1.0-21-amd64
+scooby-standin
+== disk
+Filesystem     1K-blocks    Used Available Use% Mounted on
+overlay          8154588   
+VERDICT replay reads them              PASS  These logs have no games in them. A Spooky game's games are recorded by PAD's modes on the machine's USB stick, and no stick was in when the logs were taken. Open the pad_logs folder on the stick instead.
+VERDICT settings backed up             PASS  {'game': 'scooby_doo', 'files': 3, 'bytes': 45} ['game/audits/audits.dat', 'game/code/config/settings.json', 'game/highscores.config']
+  restore log: Holding the machine's game while its settings are put back...
+VERDICT settings restored              PASS  {'game': 'scooby_doo', 'files': 3}; audits 'games played 12'; stray audits.dat; owners norville norville -> norville norville; old kept: game/audits/ game/audits/audits.dat game/audits/new-after-backup.cfg game/code/config/ game/code/config/settings.json game/highscores.config
+VERDICT game back, root ro, no reboot  PASS  23:15:48 game started: pid 1525909 program /var/tmp/pad2157spk/machine/root/game/pad/ra/main.x86_64 inode 131361; root ro
+VERDICT restart the game               PASS  PAD_SEND_RESTARTED 1526872; 23:16:00 game started: pid 1526872 program /var/tmp/pad2157spk/machine/root/game/pad/ra/main.x86_64 inode 131361
+announce: already
+machine log tail: 23:12:23 tty1: norville logged in
+23:13:33 tty1: norville logged in
+23:14:00 STANDIN systemctl mask --runtime ssh.service ssh.socket sshd.service sshd.socket
+23:14:00 STANDIN systemctl stop ssh.service ssh.socket sshd.service sshd.socket
+ALL PASS 15/15
+-- the machine after power-up 3-on-again
+port 22: no answer ([Errno 111] Connection refused)
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157spk/machine/lower,upperdir=/var/tmp/pad2157spk/machine/fs/up,workdir=/var/tmp/pad2157spk/machine/fs/wk,uuid=on
+/dev/loop24 /game ext4 rw,relatime,discard
+-rw------- 1 root root    210 /root/.ssh/authorized_keys
+-rwxr-xr-x 1 root root 335344 /usr/local/bin/dropbear
+-rwxr-xr-x 1 root root   9995 /usr/local/sbin/pad-sshd
+-rw-r--r-- 1 norville norville        0 .update_file
+-rwxr-xr-x 1 norville norville    14720 main.x86_64
+drwxr-xr-x 6 norville norville     4096 main_Data
+links in /game/pad/ra: 22
+your 131072x1 screen size is bogus. expect trouble
+1528704 norville sway            /bin/sh /usr/local/bin/sway
+1528711 norville main.x86_64     /game/code/uptest/main.x86_64 -batchmode -nographics -logFile /game/logs/unity.log
+drwxr-xr-x 10 norville norville 4096 Dec
+drwxr-x---  3 norville norville  120 Dec
+23:12:23 tty1: norville logged in
+23:13:33 tty1: norville logged in
+23:14:00 STANDIN systemctl mask --runtime ssh.service ssh.socket sshd.service sshd.socket
+23:14:00 STANDIN systemctl stop ssh.service ssh.socket sshd.service sshd.socket
+23:16:11 tty1: norville logged in
+23:16:00 game started: pid 1526872 program /var/tmp/pad2157spk/machine/root/game/pad/ra/main.x86_64 inode 131361
+23:16:23 game started: pid 1528711 program /var/tmp/pad2157spk/machine/root/game/code/uptest/main.x86_64 inode 131193
+== the game installs /mnt/c/tmp/PAD-2157/spk/out/off/v2025.12.01.09.scooby from the stick, as its update menu does
+installed: 25 files waiting in /game/update
+-- the machine after power-up 4-off
+port 22: no answer ([Errno 111] Connection refused)
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157spk/machine/lower,upperdir=/var/tmp/pad2157spk/machine/fs/up,workdir=/var/tmp/pad2157spk/machine/fs/wk,uuid=on
+/dev/loop24 /game ext4 rw,relatime,discard
+ls: cannot access '/usr/local/bin/dropbear': No such file or directory
+ls: cannot access '/usr/local/sbin/pad-sshd': No such file or directory
+ls: cannot access '/root/.ssh/authorized_keys': No such file or directory
+-rw-r--r-- 1 norville norville        0 .update_file
+-rwxr-xr-x 1 norville norville      255 main.x86_64
+drwxr-xr-x 6 norville norville     4096 main_Data
+-rwxr-xr-x 2 norville norville    14720 pad-game.x86_64
+-rwxr-xr-x 1 norville norville     1136 pad-run
+links in /game/pad/ra: 22
+your 131072x1 screen size is bogus. expect trouble
+1532491 norville sway            /bin/sh /usr/local/bin/sway
+1532498 norville sh              /bin/sh /game/code/uptest/pad-run -batchmode -nographics -logFile /game/logs/unity.log
+1532587 norville main.x86_64     /game/pad/ra/main.x86_64 -batchmode -nographics -logFile /game/logs/unity.log
+drwxr-xr-x 10 norville norville 4096 Dec
+drwxr-x---  3 norville norville  120 Dec
+23:17:17 tty1: norville logged in
+23:17:40 STANDIN systemctl unmask --runtime ssh.service ssh.socket sshd.service sshd.socket
+23:17:40 STANDIN systemctl is-enabled --quiet ssh.service
+23:17:40 STANDIN systemctl is-enabled --quiet ssh.socket
+23:17:40 STANDIN systemctl is-enabled --quiet sshd.service
+23:17:40 STANDIN systemctl is-enabled --quiet sshd.socket
+23:16:23 game started: pid 1528711 program /var/tmp/pad2157spk/machine/root/game/code/uptest/main.x86_64 inode 131193
+23:17:41 game started: pid 1532587 program /var/tmp/pad2157spk/machine/root/game/pad/ra/main.x86_64 inode 131087
+-- the machine after power-up 5-off-again
+port 22: no answer ([Errno 111] Connection refused)
+overlay / overlay ro,relatime,lowerdir=/var/tmp/pad2157spk/machine/lower,upperdir=/var/tmp/pad2157spk/machine/fs/up,workdir=/var/tmp/pad2157spk/machine/fs/wk,uuid=on
+/dev/loop24 /game ext4 rw,relatime,discard
+ls: cannot access '/usr/local/bin/dropbear': No such file or directory
+ls: cannot access '/usr/local/sbin/pad-sshd': No such file or directory
+ls: cannot access '/root/.ssh/authorized_keys': No such file or directory
+-rw-r--r-- 1 norville norville        0 .update_file
+-rwxr-xr-x 1 norville norville    14720 main.x86_64
+drwxr-xr-x 6 norville norville     4096 main_Data
+links in /game/pad/ra: 22
+your 131072x1 screen size is bogus. expect trouble
+1536562 norville sway            /bin/sh /usr/local/bin/sway
+1536569 norville main.x86_64     /game/code/uptest/main.x86_64 -batchmode -nographics -logFile /game/logs/unity.log
+drwxr-xr-x 10 norville norville 4096 Dec
+drwxr-x---  3 norville norville  120 Dec
+23:17:40 STANDIN systemctl unmask --runtime ssh.service ssh.socket sshd.service sshd.socket
+23:17:40 STANDIN systemctl is-enabled --quiet ssh.service
+23:17:40 STANDIN systemctl is-enabled --quiet ssh.socket
+23:17:40 STANDIN systemctl is-enabled --quiet sshd.service
+23:17:40 STANDIN systemctl is-enabled --quiet sshd.socket
+23:17:58 tty1: norville logged in
+23:17:41 game started: pid 1532587 program /var/tmp/pad2157spk/machine/root/game/pad/ra/main.x86_64 inode 131087
+23:18:06 game started: pid 1536569 program /var/tmp/pad2157spk/machine/root/game/code/uptest/main.x86_64 inode 131086
+== stopping
+== stand-in gone

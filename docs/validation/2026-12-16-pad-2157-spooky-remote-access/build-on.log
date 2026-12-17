@@ -1,0 +1,13 @@
+[    0s info] Game: Scooby-Doo (.scooby)
+[    6s success] Remote access on (key-only, port 22): this computer can reach the machine and Send to it. Any SSH server of the machine's own stays off while it is on.
+[    6s success] Changes detected: 1 modified, 0 added, 0 removed
+[    6s info]   Modified: lightshows/CutlerBash.lightshow
+[    6s info] Creating tar.gz archive...
+[  108s success] Archive created: 1.65 GB
+[  108s info] Send record written beside the update: 15 files a Send to the machine puts on it.
+[  108s info] --- Installation Instructions ---
+[  108s info] 1. Copy to USB drive root
+[  108s info] 2. Naming convention: vYYYY.MM.DD.HH.scooby
+[  108s info] 3. Insert USB into machine and follow update prompts
+RESULT {'ok': True, 's': 'Successfully packaged modified Scooby-Doo assets to:\nC:\\tmp\\PAD-2157\\spk\\out\\on\\v2025.12.01.09.scooby\n\nUSB naming: vYYYY.MM.DD.HH.scooby'}
+send record {'maker': 'spooky', 'game': 'scooby_doo', 'identity': {'/game/code/uptest/version.txt': '59d2421cb2f3211d84526048361acddf05dde0cd'}, 'files': [('/game/code/uptest/main.x86_64', 'folder', '0o755', 255), ('/game/code/uptest/pad-run', 'folder', '0o755', 1136), ('/game/code/uptest/padssh/dropbear', 'folder', '0o755', 335344), ('/usr/local/bin/dropbear', 'folder', '0o755', 335344), ('/game/code/uptest/padssh/dropbearkey', 'folder', '0o755', 203312), ('/usr/local/bin/dropbearkey', 'folder', '0o755', 203312), ('/game/code/uptest/padssh/sftp-server', 'folder', '0o755', 2281624), ('/usr/local/libexec/pad-sftp-server', 'folder', '0o755', 2281624), ('/game/code/uptest/padssh/sshd', 'folder', '0o755', 9995), ('/usr/local/sbin/pad-sshd', 'folder', '0o755', 9995), ('/game/code/uptest/padssh/authorized_keys', 'folder', '0o600', 210), ('/root/.ssh/authorized_keys', 'folder', '0o600', 210), ('/game/code/uptest/padssh/pad-boot', 'folder', '0o755', 1657), ('/game/code/uptest/padssh/game', 'folder', '0o644', 11), ('/game/code/uptest/lightshows/CutlerBash.lightshow', 'folder', '0o644', 4110)], 'remote': True}

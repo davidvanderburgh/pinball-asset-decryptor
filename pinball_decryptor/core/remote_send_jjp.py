@@ -291,6 +291,9 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
     known = ledger.get('paths') or {}
     need = sum(f.get('size', 0) for f in puts) * 2 + SPARE
     free = machine.free('/')
+    if maker == 'spooky':
+        # PAD-2157: a Spooky game is on its own disk (/game); the originals stay on the root
+        free = min(free, machine.free('/game'))
     if free < need:
         raise SendError('The machine has %s free on its system disk and this Send needs about %s (each changed '
                         "file goes beside the one it replaces, and PAD keeps the original). Install the build "

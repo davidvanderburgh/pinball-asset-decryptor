@@ -17,7 +17,8 @@ from ..plugins.stern.ext4 import Ext4Reader, Ext4Error
 
 # Add entries ONLY with committed functional emulator evidence for this adapter.
 QUALIFIED_PLATFORMS = {'stern-spike2', 'stern-spike3',  # docs/validation/2026-11-17-extras-ssh*.md
-                       'jjp'}  # PAD-1587: docs/validation/2026-11-25-pad-1587-jjp-remote-access.md
+                       'jjp',  # PAD-1587: docs/validation/2026-11-25-pad-1587-jjp-remote-access.md
+                       'pb'}  # PAD-2157: docs/validation/2026-12-15-pad-2157-pb-remote-access.md
 RESOURCES = Path(__file__).resolve().parents[1] / 'resources' / 'ssh'
 HASHES = {
     'dropbear': '01ccdc69e1047f3c301fad7f0de7d522dde16a5c8cc6684d6846d54714dfe236',
@@ -37,13 +38,14 @@ DIRS = ('/usr', '/usr/local', '/usr/local/bin', '/usr/libexec', '/etc', '/etc/in
 ERAS = ('spike2', 'spike3')
 
 
-#: PAD-1587: the other makers remote access is qualified on (an install ISO the JJP Write builds)
-MAKERS = ('jjp',)
+#: PAD-1587: the other makers remote access is qualified on (an install ISO the JJP Write builds); PAD-2157:
+#: Pinball Brothers (Alien, Queen, ABBA: the game update the PB Write builds carries it, core/ssh_pb.py)
+MAKERS = ('jjp', 'pb')
 
 
 def offered(mfr):
-    """True when remote access can go on a card of *mfr* as it is set now (Stern Spike 2 or Spike 3, or a JJP
-    install, PAD-1587).
+    """True when remote access can go on a card of *mfr* as it is set now (Stern Spike 2 or Spike 3, a JJP
+    install, PAD-1587, or a Pinball Brothers game update, PAD-2157).
 
     PAD-1399: the Network tab's rail gate and the tab itself both ask this, so the tab is never hidden on an era
     remote access supports (it was gated on the Spike 2 mode runtime, and so vanished on Spike 3)."""
@@ -69,6 +71,10 @@ def layout(platform='stern-spike2'):
     if platform == 'jjp':
         from . import ssh_jjp
         return ssh_jjp.layout()
+    if platform == 'pb':
+        from . import ssh_pb
+        return dict(files=dict(ssh_pb.FILES), dirs=(), hook=ssh_pb.HOOK, target=ssh_pb.HOOK, linked=False,
+                    ssh_dir=ssh_pb.SSH_DIR, arch=ssh_pb.ARCH, hashes=ssh_pb.HASHES)
     raise ExtrasError('SSH has not been qualified for this card platform.')
 
 def ensure_not_incomplete(path, links_ok=True):
@@ -215,7 +221,10 @@ def _managed(reader):
 
 def _inspect(path, allow_pending=False, key_source=None):
     _regular(path, allow_pending=allow_pending)
-    from . import ssh_jjp
+    from . import ssh_jjp, ssh_pb
+    if ssh_pb.is_update(path):
+        # PAD-2157: a Pinball Brothers game update (a PAD build's Send record says what it carries)
+        return ssh_pb.read_update(path)
     if ssh_jjp.is_iso(path):
         # PAD-1587: a JJP install ISO (its root is partclone inside; a PAD build's Send record says what it carries)
         return ssh_jjp.inspect_iso(path)

@@ -175,7 +175,7 @@ def _put_files(machine, files, removes=()):
 def turn_on(machine, share=False, mid=None, server=None, ca=None):
     """Put the uploader on the card and start it.  Returns the machine's id."""
     from . import machine_care
-    if machine_care.kind(machine) == 'jjp':
+    if machine_care.kind(machine) != 'stern':
         raise CloudError('Only a Stern Spike 2 machine can send its own reports for now.')
     if not (server or url()):
         raise CloudError('This copy of the app has no report server set.')

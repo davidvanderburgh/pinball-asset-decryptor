@@ -356,7 +356,8 @@ def to_machine(machine, *, wifi=None, buttons=None, stern_module=None, log=None,
 
 
 # ---- PAD-1627: a machine that says where it is ------------------------------------------------------------------
-#: where remote access's start script sits on a machine, and the card platform each place means
+#: where remote access's start script sits on a machine, and the card platform each place means (PAD-2157: a
+#: Pinball Brothers machine keeps it where a JJP does; the machine says which it is)
 ANNOUNCE_SCRIPTS = (('/etc/init.d/sshd', 'stern'), ('/usr/local/sbin/pad-sshd', 'jjp'))
 
 
@@ -365,6 +366,9 @@ def _start_script(kind):
     if kind == 'jjp':
         from . import ssh_jjp
         return ssh_jjp.start_script()
+    if kind == 'pb':
+        from . import ssh_pb
+        return ssh_pb.start_script()
     from . import ssh_card
     return ssh_card.payload_bytes('sshd', {}, ssh_card.layout('stern-spike2'))
 
@@ -387,6 +391,10 @@ def announce_to_machine(machine, log=None):
         raise ExtrasError("This machine's card has no remote access start script of PAD's: put remote access on "
                           "it again (Network tab).")
     path, kind, have = found
+    if kind == 'jjp':
+        from . import maker_machines
+        rc, out = _sh(machine, maker_machines.kind_script(), 30)
+        kind = 'pb' if out.strip().endswith('pb') else 'jjp'
     # PAD-1631: avahi (Spike 2, JJP) or, where the system has none, python3 for the script's own answerer (Spike 3)
     rc, out = _sh(machine, '{ [ -x /usr/sbin/avahi-daemon ] && [ -d /etc/avahi/services ]; } '
                            '|| command -v python3 >/dev/null 2>&1 && echo PAD_HAS', 30)

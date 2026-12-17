@@ -852,6 +852,10 @@ def _q(path):
     return shlex.quote(path)
 
 
+#: PAD-2157: which processes are the game's loop and the game itself, by maker (core/maker_machines.py): the
+#: scripts below say ``$PAD_LOOPS`` and ``$PAD_GAMES``
+from .maker_machines import names_script as _names_script, PB_GAMEDIR as _PB_GAMEDIR  # noqa: E402
+
 #: Processes by the KERNEL's name for them (``/proc/<pid>/stat``): ``game`` is the program /games/game started on
 #: both platforms, with or without modes (a hook that execs it hands the name on), ``game_monitor`` the card's
 #: loop.  Not ``pidof``: Spike 2's is sysvinit's, which goes by the command line (a hook changes that), and not
@@ -863,7 +867,10 @@ pids_named() {
     case "$s" in *" ($1) "*) printf '%s ' "${d#/proc/}" ;; esac
   done
 }
-"""
+pids_of() {
+  for n in "$@"; do pids_named "$n"; done
+}
+""" + _names_script()
 
 #: the restart, as the card's own tools do it: kill -9 is a crash game_monitor restarts from, where a polite TERM
 #: could be the game's own "exit" (Spike 3's game_monitor stops looping on exit reason 2).  Spike 3 counts the
@@ -871,14 +878,14 @@ pids_named() {
 RESTART_SCRIPT = PIDS_FN + r"""
 R=/tmp/game_restarts
 before=" $(ls $R 2>/dev/null | tr '\n' ' ') "
-old=$(pids_named game)
+old=$(pids_of $PAD_GAMES)
 if [ -z "$old" ]; then echo "PAD_SEND_NOT_RUNNING"; exit 0; fi
 kill -9 $old
 i=0
 new=""
 while [ $i -lt 40 ]; do
   sleep 1
-  new=$(pids_named game)
+  new=$(pids_of $PAD_GAMES)
   if [ -n "$new" ] && [ "$new" != "$old" ]; then break; fi
   new=""
   i=$((i+1))
@@ -1168,7 +1175,7 @@ pad_resume() {
   new=""
   while [ $i -lt 40 ]; do
     sleep 1
-    for p in $(pids_named game); do
+    for p in $(pids_of $PAD_GAMES); do
       case "$old" in *" $p "*) ;; *) new=$p ;; esac
     done
     [ -n "$new" ] && break
@@ -1245,10 +1252,10 @@ date +%s > $W/alive
 echo safe > $W/phase
 ls /tmp/game_restarts 2>/dev/null | tr '
 ' ' ' > $W/marks
-m=$(pids_named game_monitor)
-# PAD-1587: a JJP machine's loop is rungame.sh (jjp.service: xinit runs it; it starts the game again when it ends)
-[ -n "$m" ] || m=$(pids_named rungame.sh)
-g=$(pids_named game)
+# the loop that starts the game again when it ends: game_monitor on a Stern; PAD-1587: rungame.sh on a JJP
+# (jjp.service: xinit runs it); PAD-2157: S02pinprog and S11vidprog on a Pinball Brothers machine
+m=$(pids_of $PAD_LOOPS)
+g=$(pids_of $PAD_GAMES)
 echo "$m" > $W/monitor
 echo "$g" > $W/game
 [ -n "$m" ] && kill -STOP $m
@@ -1271,7 +1278,7 @@ echo "$c" > $W/menu
 sleep 1
 # PAD-1587: a game the loop started as the hold began (its restart and the hold crossed) is ended too, so no game
 # runs on files a Send changes; the loop is stopped now, so none comes after it
-for p in $(pids_named game); do
+for p in $(pids_of $PAD_GAMES); do
   read -r st < /proc/$p/stat 2>/dev/null || continue
   case "${st##*) }" in Z*) continue ;; esac
   case " $g " in *" $p "*) ;; *) kill -9 $p 2>/dev/null; g="$g $p" ;; esac
@@ -1284,8 +1291,10 @@ echo "PAD_SEND_PAUSED $m"
 
 #: the game a machine runs, as the /games/game link names it; a JJP machine (PAD-1587) has no /games: its
 #: setenv.sh names the game, said the same way (``/jjpe/<game>/game``) so machine_scan.game_of reads both
+# PAD-2157: a Pinball Brothers machine says its game folder's program (/game/alien/pinprog: the game is "alien")
 GAME_LINK = ('readlink /games/game 2>/dev/null || { [ -f /jjpe/gen1/setenv.sh ] && '
-             '. /jjpe/gen1/setenv.sh >/dev/null 2>&1 && echo "/jjpe/$GAMENAME/game"; }')
+             '. /jjpe/gen1/setenv.sh >/dev/null 2>&1 && echo "/jjpe/$GAMENAME/game"; } || '
+             '{ [ -f /etc/init.d/S02pinprog ] && ' + _PB_GAMEDIR + ' && echo "$G/pinprog"; }')
 DESCRIBE_SCRIPT = GAME_LINK + '; cat /etc/hostname 2>/dev/null; df -k /games 2>/dev/null | tail -n 1'
 
 #: the delta's view of a machine file: its size, then the sha1 of each block (busybox dd + sha1sum, both cards)

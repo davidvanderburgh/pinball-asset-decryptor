@@ -245,7 +245,7 @@ def gather(machine, label="", cap=CAP, progress=None):
         except OSError:
             pass
     history = []
-    if machine_care.kind(machine) != "jjp":
+    if machine_care.kind(machine) == "stern":
         try:
             seen = machine_history.look(machine)
             sizes = seen.get("files") or {}

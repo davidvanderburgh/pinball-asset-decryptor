@@ -1,0 +1,75 @@
+"""What PAD knows of each maker's machine once it is reached over remote access (PAD-2157).
+
+David (2026-12-14): "we should strive for parity for all of the major manufacturers and architectures".  Remote
+access began on Stern (Spike 2, Spike 3) and came to Jersey Jack Pinball (PAD-1587); every part of it that runs ON
+the machine (Send's hold of the game, Machine care's status, logs and settings backup, a restart) needs a few facts
+that differ by maker: how to tell the machine is one of theirs, which program is the game and which loop restarts
+it, what the game is called, and where it keeps its settings.  They are said once here, for every maker.
+
+Stern needs no entry: it is what a machine is when it is none of these.
+
+Where each maker stands (the reasons for the ones that cannot take remote access are in :data:`CANNOT`):
+
+- ``jjp``: PAD-1587, an install ISO (docs/validation/2026-11-25-pad-1587-jjp-remote-access.md).
+- ``pb``: Pinball Brothers' Alien, Queen and ABBA, through the machine's own game update (core/ssh_pb.py,
+  docs/validation/2026-12-15-pad-2157-pb-remote-access.md).
+"""
+
+#: The shell test that is true on a machine of the maker (run over the connection, any shell: busybox ash too)
+#: and the line that prints its game's name.  The game is named as the maker's own update names it.
+DETECT = {
+    'jjp': '[ -d /jjpe/gen1 ] && [ -f /jjpe/gen1/setenv.sh ]',
+    # Pinball Brothers (Alien, Queen, ABBA): Buildroot, the game started by /etc/init.d/S02pinprog from /game/<title>
+    'pb': '[ -f /etc/init.d/S02pinprog ] && [ -d /game ]',
+}
+
+#: Pinball Brothers: sets ``G`` to the game's folder (``/game/alien``), S02pinprog's own default, then
+#: /etc/pinball.conf (which the game update may carry), as S02pinprog reads them
+PB_GAMEDIR = ('G=$(sed -n "s/^gamedir=//p" /etc/init.d/S02pinprog /etc/pinball.conf 2>/dev/null | tail -n 1 '
+              '| tr -d "\\"\'"); G=${G:-/game/unknown}')
+
+#: the game's name, as the maker's builds name it (JJP: setenv.sh's GAMENAME; PB: the game folder, ``alien``)
+GAME_SH = {
+    'jjp': '. /jjpe/gen1/setenv.sh >/dev/null 2>&1; echo "$GAMENAME"',
+    # S02pinprog's own default, then /etc/pinball.conf (which the game update may carry), as S02pinprog reads them
+    'pb': PB_GAMEDIR + '; basename "$G"',
+}
+
+#: in words, for messages
+NAMES = {'stern': 'Stern', 'jjp': 'Jersey Jack Pinball', 'pb': 'Pinball Brothers'}
+
+#: How the machine's game runs, by the KERNEL's names of the processes (``/proc/<pid>/stat``): the loop that starts
+#: the game again when it ends (frozen while a Send holds the game), and the game's own programs (ended, then
+#: started again by the loop).  On a Stern the loop is ``game_monitor``; on a JJP ``rungame.sh``; on a Pinball
+#: Brothers machine two loops (``S02pinprog fork_program`` runs pinprog, ``S11vidprog fork_program`` vidprog: the
+#: init scripts run themselves as the loop).
+LOOPS = {'stern': 'game_monitor', 'jjp': 'rungame.sh', 'pb': 'S02pinprog S11vidprog'}
+GAMES = {'stern': 'game', 'jjp': 'game', 'pb': 'pinprog vidprog'}
+
+
+def kind_script():
+    """One shell line that prints the machine's kind: a key of :data:`DETECT`, else ``stern``."""
+    tests = ''.join('if %s; then echo %s; el' % (test, key) for key, test in DETECT.items())
+    return tests + 'se echo stern; fi'
+
+
+def names_script():
+    """Shell that sets ``PAD_LOOPS`` and ``PAD_GAMES`` (the loop and game process names) for the machine it runs
+    on, for the hold, restart and resume scripts (core/remote_send.py)."""
+    lines = []
+    for key, test in DETECT.items():
+        lines.append('if %s; then PAD_LOOPS="%s"; PAD_GAMES="%s"; el' % (test, LOOPS[key], GAMES[key]))
+    # a Stern, and a JJP: both names, as before PAD-2157 (game_monitor is never on a JJP, rungame.sh never on a Stern)
+    return (''.join(lines) + 'se PAD_LOOPS="game_monitor rungame.sh"; PAD_GAMES="game"; fi\n')
+
+
+#: PAD-2157: the makers and titles remote access cannot go on, and why, so the gap is not taken for an oversight.
+CANNOT = {
+    # Predator runs on Pinball Brothers' newer system (pb-os, built with Yocto), and no image PAD has carries it.
+    # Its updates (pbpp_predator_game_1_0*.upd) hold only opt/game, and the script that installs them
+    # (/opt/utils/game_update.sh) is on the machine, not in the update, so nothing shows an update may put files
+    # anywhere else.  Remote access needs a start-up script and a server outside the game folder.
+    'pb-predator': ("Remote access can't go on Predator. Its updates only change the game folder, so they can't "
+                    "add the server and start-up script remote access needs. Predator runs on Pinball Brothers' "
+                    "newer system, and PAD has no copy of it to look further."),
+}

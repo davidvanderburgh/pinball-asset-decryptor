@@ -116,13 +116,20 @@ def is_build(iso):
 
 
 # ------------------------------------------------------------------ the machine
-def machine_game(machine):
-    _rc, out = machine.sh(GAME_SH, check=False, timeout=30)
+def machine_game(machine, maker='jjp'):
+    from .maker_machines import GAME_SH as games
+    _rc, out = machine.sh(games[maker], check=False, timeout=30)
     return out.strip().splitlines()[-1].strip() if out.strip() else ''
 
 
 def is_jjp_machine(machine):
-    rc, _out = machine.sh('[ -d /jjpe/gen1 ] && [ -f /jjpe/gen1/setenv.sh ]', check=False, timeout=30)
+    return is_maker_machine(machine, 'jjp')
+
+
+def is_maker_machine(machine, maker):
+    """PAD-2157: True when *machine* is one of *maker*'s (core/maker_machines.py)."""
+    from .maker_machines import DETECT
+    rc, _out = machine.sh(DETECT[maker], check=False, timeout=30)
     return rc == 0
 
 
@@ -144,8 +151,8 @@ def write_ledger(machine, data):
 
 #: the hold checked before anything changes: the game's loop stopped, and no game running (``LOOP T`` / ``GAME <pid>``)
 HELD_SCRIPT = PIDS_FN + r'''
-for p in $(pids_named rungame.sh); do read -r st < /proc/$p/stat 2>/dev/null && echo "LOOP ${st##*) }"; done
-for p in $(pids_named game); do
+for p in $(pids_of $PAD_LOOPS); do read -r st < /proc/$p/stat 2>/dev/null && echo "LOOP ${st##*) }"; done
+for p in $(pids_of $PAD_GAMES); do
   read -r st < /proc/$p/stat 2>/dev/null || continue
   case "${st##*) }" in Z*) ;; *) echo "GAME $p" ;; esac
 done
@@ -246,8 +253,11 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
     cancelled = cancel or (lambda: False)
     rec = read_set(iso)
     if rec is None:
-        raise SendError('%s has no Send record: it was built by an older version, or is not a JJP build. Build '
-                        'it again, then send.' % os.path.basename(iso))
+        raise SendError('%s has no Send record: it was built by an older version, or is not a build PAD can send. '
+                        'Build it again, then send.' % os.path.basename(iso))
+    # PAD-2157: a Pinball Brothers game update has a Send record too (plugins/pb/remote_access.py)
+    maker = rec.get('maker') or 'jjp'
+    from .maker_machines import NAMES
     from . import pad_ssh_key
     remote = rec.get('remote') or {}
     mine = pad_ssh_key.public_line().split()
@@ -256,9 +266,10 @@ def send_build(iso, machine, log=None, progress=None, cancel=None):
                         "machine couldn't be reached from here again. Turn Remote access on (Network tab) and "
                         "build again.")
     progress(0, 1, 'Comparing the build with the machine')
-    if not is_jjp_machine(machine):
-        raise NotThisCard('The machine at this address is not a Jersey Jack Pinball machine; this is a JJP build.')
-    game = machine_game(machine)
+    if not is_maker_machine(machine, maker):
+        raise NotThisCard('The machine at this address is not a %s machine, and this build is for one.'
+                          % NAMES[maker])
+    game = machine_game(machine, maker)
     if rec.get('game') and game != rec['game']:
         raise NotThisCard('The machine runs %s, and this build is of %s. Pick the right machine.'
                           % (game or 'another game', rec['game']))

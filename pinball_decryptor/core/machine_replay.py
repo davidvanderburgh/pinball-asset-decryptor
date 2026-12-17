@@ -277,6 +277,8 @@ def read_logs(path):
             names = set(z.namelist())
             # PAD-1805: a Jersey Jack machine's logs keep the game's own logs under jjpe/
             jjp = any(n.startswith("jjpe/") for n in names)
+            # PAD-2157: a Pinball Brothers machine's logs keep its game folder's nvram and its log disk's files
+            pb = not jjp and ("nvram.tar" in names or any(n.startswith("mnt/log/") for n in names))
 
             def text(name):
                 return z.read(name).decode("utf-8", "replace") if name in names else ""
@@ -315,7 +317,7 @@ def read_logs(path):
         title, version = (mm.group(1), mm.group(2)) if mm else ("", "")
         games, flight = _with_flight_games(games, flight_blobs, title, version)
     return Logs(path, games, build, padmode, settings if isinstance(settings, dict) else None, mode_log, title,
-                chip, flight=flight, maker="jjp" if jjp else "stern")
+                chip, flight=flight, maker="jjp" if jjp else "pb" if pb else "stern")
 
 
 def _with_flight_games(trace_games, blobs, title, version):
@@ -395,6 +397,9 @@ def why_no_games(logs):
     if logs.mode_log:
         return ("The modes on this card are older than the game recorder. Put the modes on the card again, play "
                 "a game, then grab the logs.")
+    if logs.maker == "pb":
+        return ("These logs have no games in them. PAD's modes for Pinball Brothers games don't record the games "
+                "played, so there is no game to replay.")
     if logs.maker == "jjp":
         return ("These logs have no games in them. The machine needs PAD's modes installed to record its games "
                 "(the Modes tab's USB stick puts them on).")

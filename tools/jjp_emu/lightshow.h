@@ -208,6 +208,40 @@ static int ls_fx(const char *w)
     return -1;
 }
 
+/* Own readers, no sscanf / strtol: glibc 2.38+ headers send those to __isoc23_* under _GNU_SOURCE, which a JJP
+ * image's older glibc does not have (the game then dies at load: "undefined symbol: __isoc23_sscanf"). */
+static const char *ls_skip(const char *p) { while (*p == ' ' || *p == '\t') p++; return p; }
+
+static int ls_word(const char **pp, char *out, size_t cap)      /* the next word -> out; 0 when none */
+{
+    const char *p = ls_skip(*pp);
+    size_t n = 0;
+    if (!*p) return 0;
+    while (*p && *p != ' ' && *p != '\t') { if (n + 1 < cap) out[n++] = *p; p++; }
+    out[n] = 0;
+    *pp = p;
+    return 1;
+}
+
+static int ls_num(const char **pp, int base, long *v)           /* the next word as a number; 0 when it is not one */
+{
+    const char *p = ls_skip(*pp);
+    int neg = 0, any = 0;
+    long r = 0;
+    if (*p == '-' || *p == '+') neg = *p++ == '-';
+    for (;; p++) {
+        int d = *p >= '0' && *p <= '9' ? *p - '0' : base == 16 && *p >= 'a' && *p <= 'f' ? *p - 'a' + 10
+              : base == 16 && *p >= 'A' && *p <= 'F' ? *p - 'A' + 10 : -1;
+        if (d < 0) break;
+        if (r < 0x7fffffffL) r = r * base + d;
+        any = 1;
+    }
+    if (!any || (*p && *p != ' ' && *p != '\t')) return 0;
+    *v = neg ? -r : r;
+    *pp = p;
+    return 1;
+}
+
 /* read lights.show at path into ls (zeroed first) -> its number of shows, -1 when there is no file */
 static int ls_load(ls_t *ls, const char *path)
 {
@@ -218,32 +252,36 @@ static int ls_load(ls_t *ls, const char *path)
     if (!f) return -1;
     while (fgets(line, sizeof line, f)) {
         char *p = line + strlen(line);
-        int a, b, c, n = 0;
+        const char *q = line;
+        long a, b, c;
         while (p > line && (p[-1] == '\n' || p[-1] == '\r' || p[-1] == ' ' || p[-1] == '\t')) *--p = 0;
         if (!*line || *line == '#') continue;
-        if (sscanf(line, "%31s%n", w, &n) != 1) continue;
+        if (!ls_word(&q, w, sizeof w)) continue;
         if (!strcmp(w, "light") && ls->nl < LS_LIGHTS) {
-            int m = 0;
-            if (sscanf(line + n, "%d %d %d %n", &a, &b, &c, &m) == 3 && m) {
+            if (ls_num(&q, 10, &a) && ls_num(&q, 10, &b) && ls_num(&q, 10, &c) && *(q = ls_skip(q))) {
                 ls_light_t *l = &ls->L[ls->nl++];
                 l->lane = a ? 1 : 0; l->side = b < 0 ? -1 : b > 0; l->u = c < 0 ? 0u : c > 999 ? 999u : (unsigned)c;
-                snprintf(l->name, sizeof l->name, "%s", line + n + m);
+                snprintf(l->name, sizeof l->name, "%s", q);
             }
         } else if (!strcmp(w, "show")) {
-            int m = 0;
             cur = NULL;
-            if (ls->ns < LS_SHOWS && sscanf(line + n, "%d %n", &a, &m) == 1) {
+            if (ls->ns < LS_SHOWS && ls_num(&q, 10, &a)) {
+                q = ls_skip(q);
                 cur = &ls->S[ls->ns++];
                 cur->loop = a == 1;
-                snprintf(cur->name, sizeof cur->name, "%s", m ? line + n + m : "Show");
+                snprintf(cur->name, sizeof cur->name, "%s", *q ? q : "Show");
             }
         } else if (!strcmp(w, "song") && cur) {
-            ls_key(cur->song, line + n);
+            ls_key(cur->song, q);
         } else if ((!strcmp(w, "blades") || !strcmp(w, "speakers")) && cur) {
             int lane = w[0] == 's';
-            unsigned ms, ca, cb, rate, blend;
-            if (sscanf(line + n, "%31s %u %x %x %u %u", fx, &ms, &ca, &cb, &rate, &blend) == 6 && ls_fx(fx) >= 0
-                && cur->n[lane] < LS_STEPS) {
+            long l_ms, l_ca, l_cb, l_rate, l_blend;
+            unsigned ms = 0, ca = 0, cb = 0, rate = 0, blend = 0;
+            int ok = ls_word(&q, fx, sizeof fx) && ls_num(&q, 10, &l_ms) && ls_num(&q, 16, &l_ca)
+                     && ls_num(&q, 16, &l_cb) && ls_num(&q, 10, &l_rate) && ls_num(&q, 10, &l_blend)
+                     && l_ms >= 0 && l_rate >= 0 && l_blend >= 0;
+            if (ok) { ms = (unsigned)l_ms; ca = (unsigned)l_ca; cb = (unsigned)l_cb; rate = (unsigned)l_rate; blend = (unsigned)l_blend; }
+            if (ok && ls_fx(fx) >= 0 && cur->n[lane] < LS_STEPS) {
                 struct cx_step *s = &cur->st[lane][cur->n[lane]++];
                 s->fx = ls_fx(fx); s->ms = ms ? ms : 1; s->a = ca & 0xffffffu; s->b = cb & 0xffffffu;
                 s->rate = rate; s->blend = blend < s->ms ? blend : s->ms;

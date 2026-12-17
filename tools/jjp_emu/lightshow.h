@@ -1,10 +1,11 @@
 /* PAD-2139: light shows of your own on a JJP, Spooky or Pinball Brothers game's cabinet lights.
  *
- * One header, included by the runtimes that are C (JJP's jjpmodes.c, the Pinball Brothers padvm), the arithmetic
+ * One header, beside jjpmodes.c so it ships wherever the JJP runtime is built, included by the runtimes that are
+ * C (JJP's jjpmodes.c, the Pinball Brothers padvm's padvm_pbio.c), the arithmetic
  * of the patterns the Stern runtime's "CAB FX" slice (tools/spike2_emu/modes/sdk/pad_mode_runtime.c) and the app's
  * preview (webui/static/js/tabs/cabfx.js) paint, integer for integer: the slice below is a copy of Stern's, and
  * tests/test_pad2139_maker_lights.py checks it still is. The ports in C# (Unity), GDScript (Godot) and Python
- * (P-ROC, lightshow.py) are checked against it by the same test.
+ * (P-ROC, tools/spooky_emu/modes/proc/lightshow.py) are checked against it by the same test.
  *
  * lights.show (pinball_decryptor/plugins/maker_lights.py writes it, in the title's mode folder):
  *

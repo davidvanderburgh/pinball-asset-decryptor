@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """PAD-2139: light shows on a game's cabinet lights, in Python (the Spooky P-ROC runtime, padmodes_proc.py).
 
-The same arithmetic as tools/lightshow/lightshow.h (Stern's "CAB FX" slice), integer for integer, and the same
+The same arithmetic as tools/jjp_emu/lightshow.h (Stern's "CAB FX" slice), integer for integer, and the same
 reading of ``lights.show``; tests/test_pad2139_maker_lights.py runs both over every pattern. Python 2.7 and 3 both
 (the P-ROC games' Python is 2.7).
 """

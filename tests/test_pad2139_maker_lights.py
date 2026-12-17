@@ -1,7 +1,7 @@
 """PAD-2139: light shows on JJP, Spooky and Pinball Brothers games' cabinet lights.
 
-The app side (plugins/maker_lights.py: which lamps, the file it writes), the shared player (tools/lightshow: C for
-JJP and the Pinball Brothers padvm, Python for Spooky's P-ROC games) agreeing with Stern's runtime colour for colour,
+The app side (plugins/maker_lights.py: which lamps, the file it writes), the shared player (tools/jjp_emu/lightshow.h: C for
+JJP and the Pinball Brothers padvm; tools/spooky_emu/modes/proc/lightshow.py: Python for Spooky's P-ROC games) agreeing with Stern's runtime colour for colour,
 and the wiring: the Lights tab offered on the makers' games, the builds carrying the file."""
 import os
 import subprocess
@@ -12,9 +12,10 @@ from pinball_decryptor.plugins.stern import cab_shows as CS
 from tests import test_stern_block_modes as T
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LS = os.path.join(ROOT, "tools", "lightshow")
+LS = os.path.join(ROOT, "tools", "jjp_emu")                          # lightshow.h, beside jjpmodes.c
+LSPY = os.path.join(ROOT, "tools", "spooky_emu", "modes", "proc")    # lightshow.py, beside padmodes_proc.py
 SDK = os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk")
-sys.path.insert(0, LS)
+sys.path.insert(0, LSPY)
 import lightshow as PY  # noqa: E402
 
 

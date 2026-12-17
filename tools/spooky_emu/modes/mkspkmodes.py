@@ -831,7 +831,8 @@ def pad_files(mode_dir, port):
                ("padblocks_proc.py", os.path.join(PROC, "padblocks_proc.py"), 0o644),   # PAD-2039: blocks
                # PAD-1796: the health counts and crash record, the other makers' Python games' own
                ("padvm_proc.py", os.path.join(PADVM, "padvm_proc.py"), 0o644),
-               ("padvm_py.so", os.path.join(PADVM, "padvm_py.so"), 0o755)]
+               ("padvm_py.so", os.path.join(PADVM, "padvm_py.so"), 0o755),
+               ("lightshow.py", os.path.join(PROC, "lightshow.py"), 0o644)]                # PAD-2139: light shows
     else:
         out = [("padunity.so", rt[0], 0o755), ("PadModes.dll", rt[1], 0o644)]
     out.append(("modes/title.cfg", title_cfg_text(mode_dir, port).encode("utf-8"), 0o644))

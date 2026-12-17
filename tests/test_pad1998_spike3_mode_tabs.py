@@ -24,6 +24,8 @@ def _gates(era):
     win.current_mfr = m
     win.modes_preview_on = lambda mfr=None: WebWindow.modes_preview_on(win, mfr)
     win.vpx_preview_on = lambda: WebWindow.vpx_preview_on()
+    win.VIDEO_MODE_FLAGS = WebWindow.VIDEO_MODE_FLAGS
+    win.video_modes_on = lambda mfr=None: WebWindow.video_modes_on(win, mfr)
     return WebWindow._gate(win, m)
 
 
@@ -48,7 +50,8 @@ def test_spike3_keeps_its_own_tabs():
 def test_older_eras_still_have_no_mode_tabs(era):
     gates = _gates(era)
     for tab in MODE_TABS:
-        assert not gates[tab], (era, tab)
+        # PAD-2119: a Spike 1 Write builds the project's video mode into the card, so its tab shows
+        assert gates[tab] == (era == "spike1" and tab == "Video Modes"), (era, tab)
 
 
 def test_video_tab_reads_mode_clips_off_a_spike3_card(monkeypatch):
@@ -216,7 +219,7 @@ def test_a_spike3_build_bakes_staged_settings_through_spike3_settings(
     seen, logs = [], []
     monkeypatch.setattr(spike3, "is_spike3_card", lambda p: True)
     monkeypatch.setattr(spike3_settings, "bake",
-                        lambda card, vals, ranges=None, names=None, log=None:
+                        lambda card, vals, ranges=None, names=None, log=None, expose=None:
                         seen.append((card, vals, ranges, names)) or 3)
     obj = A.App.__new__(A.App)
     obj._defaults_baked = False

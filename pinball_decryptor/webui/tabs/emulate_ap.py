@@ -439,14 +439,22 @@ class EmulateAPTab(RigTabMixin, TabService):
                          name="pad-ap-cache-drop").start()
         return True
 
-    def launch_pkg(self, path):
-        """Start the rig on *path* (a .pkg), exactly as the Start button."""
+    def launch_pkg(self, path, pad_overlay=""):
+        """Start the rig on *path* (a .pkg), exactly as the Start button.  *pad_overlay* (PAD-2155:
+        the Modes tab's Try it) is a folder of PAD's mode runtime and modes the run puts beside
+        the game's launcher as pad/, as a .pkg PAD wrote would (run_game.sh PADMODES_DIR)."""
         path = (path or "").strip()
         if not path or self._busy:
             return False
+        self._pad_overlay = pad_overlay or ""
         self.ap_emulate_pkg_var.set(path)
-        self._start_async()
+        try:
+            self._start_async()             # reads it before any worker starts
+        finally:
+            self._pad_overlay = ""          # a refused start leaves nothing for the next one
         return True
+
+    launch_file = launch_pkg                # the Modes tab's Try it calls launch_file
 
     # ------------------------------------------------------------------
     # the switch window
@@ -602,8 +610,15 @@ class EmulateAPTab(RigTabMixin, TabService):
         self._started_here = True
         self._set_go("Cancel", True)
 
+        # PAD-2155: a Try it from the Modes tab, for this start only
+        pad = getattr(self, "_pad_overlay", "") or ""
+        self._pad_overlay = ""
+        overlay = ["PADMODES_DIR=%s" % _rig.wsl_path(pad)] if pad else []
+
         def work():
             try:
+                if pad:
+                    self._log("AP: with your custom modes (Modes tab, Try it): %s" % pad)
                 self._log("AP: starting %s%s." % (
                     os.path.basename(pkg), " (%s)" % title if title else ""))
                 timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
@@ -617,7 +632,7 @@ class EmulateAPTab(RigTabMixin, TabService):
                              "PAD_AUDIO_CTL=%s" % _rig.wsl_path(audio_ctl_file()),
                              "PAD_LABEL=PAD",
                              "PAD_TITLE=%s" % title] + rigslot.board_env()
-                             + rigslot.quiet_env()),
+                             + rigslot.quiet_env() + overlay),
                     timeout=3600, on_line=self._footer_line)
                 if self._cancelling:
                     self._started_here = False

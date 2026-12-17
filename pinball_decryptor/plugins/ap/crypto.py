@@ -59,6 +59,89 @@ def decrypt_aes_pkg(in_path, out_path, key=AP_AES_KEY, progress_cb=None):
             "Wrong key or corrupt input.")
 
 
+class AesPkgReader:
+    """A read-only, seekable file of the plaintext inside a ``.pkg``,
+    decrypted only where it is read (PAD-2127).
+
+    CBC decrypts any block from its own ciphertext and the block before it,
+    so ``zipfile`` can open the package's ZIP in place: the central directory
+    at the end and the members asked for are all that is decrypted, instead of
+    the whole multi-GB archive written out first.  Shared with Spooky's P-ROC
+    packages, which use the same container."""
+
+    _WINDOW = 1 << 20          # decrypt a MB at a time: zipfile reads 4 KB
+
+    def __init__(self, path, key=AP_AES_KEY):
+        self._f = open(path, "rb")
+        try:
+            self.size = struct.unpack("<Q", self._f.read(8))[0]
+            self._iv = self._f.read(16)
+        except Exception:
+            self._f.close()
+            raise
+        self._key = key
+        self._pos = 0
+        self._win = (0, b"")
+
+    # -- file protocol ------------------------------------------------------
+    def seekable(self):
+        return True
+
+    def readable(self):
+        return True
+
+    def tell(self):
+        return self._pos
+
+    def seek(self, off, whence=0):
+        if whence == 1:
+            off += self._pos
+        elif whence == 2:
+            off += self.size
+        self._pos = max(0, off)
+        return self._pos
+
+    def _window(self, pos):
+        start = pos - pos % self._WINDOW
+        if self._win[0] == start and self._win[1]:
+            return self._win
+        if start == 0:
+            prev = self._iv
+        else:
+            self._f.seek(24 + start - 16)
+            prev = self._f.read(16)
+        self._f.seek(24 + start)
+        data = self._f.read(self._WINDOW)
+        data = data[:len(data) - len(data) % 16]
+        plain = AES.new(self._key, AES.MODE_CBC, prev).decrypt(data)
+        self._win = (start, plain)
+        return self._win
+
+    def read(self, n=-1):
+        end = self.size if n is None or n < 0 else min(self.size,
+                                                        self._pos + n)
+        out = []
+        while self._pos < end:
+            start, plain = self._window(self._pos)
+            if not plain:
+                break
+            piece = plain[self._pos - start:end - start]
+            if not piece:
+                break
+            out.append(piece)
+            self._pos += len(piece)
+        return b"".join(out)
+
+    def close(self):
+        self._f.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
 def encrypt_aes_pkg(in_path, out_path, key=AP_AES_KEY, progress_cb=None):
     """Encrypt a ZIP archive into an American Pinball AES-256-CBC .pkg.
 

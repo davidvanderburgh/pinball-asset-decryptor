@@ -539,6 +539,8 @@ class WebWindow:
             "Scenes": g("scenes") and not g("dmd_shades"),
             "Color Profile": ((g("replace_image") or g("replace_video"))
                               and not g("dmd_shades")),
+            # Simon (2026-12-16): themes are Stern Spike 2's (scene_variants), where Scenes is
+            "Themes": g("scenes") and not g("dmd_shades") and getattr(mfr, "key", "") == "stern",
             "Write": g("write"),
             "Mod Pack": g("modpack"),
             "Partition Explorer": g("partition_explorer"),
@@ -564,13 +566,16 @@ class WebWindow:
             # PAD-1658: the video mode maker starts on Stern Spike 2 (the mode runtime's); the others follow:
             # PAD-1674 JJP (the custom modes runtime carries the engine; a title's video modes sit in its mode folder),
             # PAD-1675 Spooky (its runtimes load the engine as a native library)
-            "Video Modes": bool(g("modes") or g("jjp_modes") or g("spooky_modes")) and self.modes_preview_on(mfr),
+            # PAD-2119: and every other platform the engine delivers to: Pinball Brothers (pb_modes), Barrels of Fun,
+            # Dutch Pinball, American Pinball, Chicago Gaming and Stern Spike 1 (video_modes)
+            "Video Modes": self.video_modes_on(mfr),
             # PAD-1204: the play options ride it too, and keep Insider Connected
             "Play Options": g("modes"),
             # PR #38 review: the score feed and remote access, both for a machine on the owner's network.
             # PAD-1399: remote access is Spike 3's too, so the tab is shown wherever either one is offered
-            # PAD-2101: and the score feed is JJP's and Spooky's too (kept with the title's modes)
-            "Network": g("modes") or g("jjp_modes") or g("spooky_modes") or _ssh_offered(mfr),
+            # PAD-2101: and the score feed is JJP's and Spooky's too (kept with the title's modes); PAD-2120: and PB's; PAD-2156: and BoF's
+            # PAD-2155: and American Pinball's and Dutch Pinball's (their modes are the Spooky P-ROC runtime's)
+            "Network": g("modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes") or g("ap_modes") or g("dp_modes") or _ssh_offered(mfr),
             # PAD-1554: add-ons from other people's projects, shown where one could go on this kind of card
             "Plugins": _plugins_offered(mfr),
             # PAD-1382: the service menu with the app's rows in it (Stern Spike 2, the mode runtime's)
@@ -605,12 +610,28 @@ class WebWindow:
         if mfr is None or not (getattr(mfr.capabilities, "modes", False)
                                or getattr(mfr.capabilities, "jjp_modes", False)
                                or getattr(mfr.capabilities, "spooky_modes", False)
-                               or getattr(mfr.capabilities, "pb_modes", False)):
+                               or getattr(mfr.capabilities, "pb_modes", False)
+                               or getattr(mfr.capabilities, "bof_modes", False)
+
+                               or getattr(mfr.capabilities, "ap_modes", False)      # PAD-2155
+                               or getattr(mfr.capabilities, "dp_modes", False)):
             return False
         from ..core import preview
         return preview.enabled("modes")
 
     _modes_preview_on = modes_preview_on
+
+    #: the capabilities that each put the Video Modes tab on the rail (PAD-2119)
+    VIDEO_MODE_FLAGS = ("modes", "jjp_modes", "spooky_modes", "pb_modes", "video_modes")
+
+    def video_modes_on(self, mfr=None):
+        """The Video Modes tab: on every platform the video mode engine delivers to, behind the mode maker's
+        preview switch (released, so on with no code)."""
+        mfr = mfr if mfr is not None else self.current_mfr
+        if mfr is None or not any(getattr(mfr.capabilities, f, False) for f in self.VIDEO_MODE_FLAGS):
+            return False
+        from ..core import preview
+        return preview.enabled("modes")
 
     def _mfr_state(self, mfr):
         eras = []

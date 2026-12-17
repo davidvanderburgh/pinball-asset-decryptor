@@ -285,6 +285,7 @@ def test_write_pipeline_packs_defaults_beside_the_modes(looney, tmp_path):
     modes_cfg = b'[autoload]\n\nPadModes="*/game/code/uptest/pad/pad_modes.gd"\n'
     wp.pad_modes = ([("pad_modes.gd", b"extends Node\n", 0o644)], rewrite, "pad",
                     [("override.cfg", modes_cfg, 0o644)])
+    wp.programs = {}                    # PAD-2125: no Godot project here
     wp._baked = wp._baked_defaults("plain_tar")
     assert "pad_defaults/settings.gd" in wp._baked
     assert wp._build_output("plain_tar")

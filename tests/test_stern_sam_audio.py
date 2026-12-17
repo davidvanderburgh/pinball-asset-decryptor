@@ -644,7 +644,8 @@ def test_sam_era_surface(stern, sam_file, tmp_path):
     assert stern.combined_phases == SamExtractPlusCapturePipeline.PHASES
     assert stern.write_output_ext() == ".bin"
     assert stern.audio_forces_length_match()
-    assert "ADPCM" in stern.audio_length_note()
+    assert "fixed size" in stern.audio_length_note()
+    assert not stern.audio_grows()  # PAD-2161: why, in _GROW_ERAS
     noop = (lambda *a, **k: None, lambda *a: None, lambda *a, **k: None,
             lambda *a: None)
     assert isinstance(stern.make_extract_pipeline(path, str(tmp_path), *noop),

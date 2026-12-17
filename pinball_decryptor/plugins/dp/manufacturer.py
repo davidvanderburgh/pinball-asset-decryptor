@@ -20,12 +20,25 @@ class DutchPinballManufacturer(Manufacturer):
     games = _GAMES
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=True,
+        # PAD-2119: the Video Modes tab; its Make the machine's files writes the folder the Multi-boot tab's
+        # Video mode row puts in the multi-boot update (core/video_mode/deliver.py).
+        video_modes=True,
         decode_dmd=True, chain_deltas=True, direct_ssd=True,
         replace_audio=True,
+        audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # AAIW ships loose .mp4 / .mov (ProRes 4444 with alpha) that the
         # Direct-SSD write repacks in place.  TBL's videos are .cdmd with no
         # inverse encoder, so video_slot_dirs() hides its decoded derivatives.
         replace_video=True,
+        # Images tab (PAD-2158): AAIW's loose PNGs and TBL's single-frame
+        # .cdmd stills (read and written by cdmd's picture codec).  Write
+        # puts every changed file back on the card, so both ship.  TBL's
+        # multi-frame .cdmd are clips (Videos tab), and the stills Extract
+        # decodes under _DECODED VIDEOS are views only.
+        replace_image=True,
+        # PAD-2127: the Video tab's "Check image..." quality report and its
+        # source search read this maker's clips through extract_videos().
+        video_quality_report=True, video_source_search=True,
         # Emulate tab: The Big Lebowski off a machine's disk image, on the
         # game's own FakePinPROC (tools/dp_emu).
         emulate_dp=True,
@@ -37,6 +50,8 @@ class DutchPinballManufacturer(Manufacturer):
         # settings live in the update's database_default.db and its default
         # high-score initials in the attract module (plugins/dp/settings.py)
         settings_editor=True,
+        # PAD-2155: custom modes inside the game's procgame (tools/proc_modes)
+        dp_modes=True,
     )
     # Direct-SSD: read/write the game's physical SSD without an .img/.zip.
     direct_ssd_extract_phases = ("Copy from SSD", "Checksums")
@@ -123,6 +138,21 @@ class DutchPinballManufacturer(Manufacturer):
                  and os.path.isdir(os.path.join(assets_dir, d))]
         return roots or None
 
+    def image_slot_dirs(self, assets_dir):
+        # Every folder of the card except the stills and clips Extract
+        # decodes for viewing (they never go back to the card).  A
+        # nonexistent root lists nothing rather than the whole tree.
+        import os
+        roots = self.video_slot_dirs(assets_dir)
+        if roots is None:
+            return [os.path.join(assets_dir or "", ".no-pictures")]
+        return roots
+
+    def image_slot_exts(self, assets_dir):
+        # The Big Lebowski's single-frame .cdmd stills are pictures too.
+        from ...core.image import IMAGE_EXTS
+        return IMAGE_EXTS + (".cdmd",)
+
     def video_slot_exts(self, assets_dir):
         # Add The Big Lebowski's native .cdmd colour-DMD clips to the standard
         # video set so they're replaceable (re-encoded back into .cdmd via the
@@ -197,3 +227,17 @@ class DutchPinballManufacturer(Manufacturer):
         return ("Extract a Big Lebowski update `.zip` (full or delta), or an "
                 "Alice's Adventures in Wonderland full-image `.img`.")
 
+
+
+# My machines (PAD-2128): a Dutch Pinball machine is the update or image it
+# runs, and each game's page on dutchpinball.com says when a newer build is out.
+from ...core import machine_kinds as _machine_kinds  # noqa: E402
+from . import machine_info as _machine_info  # noqa: E402
+_machine_kinds.register(
+    "dp", "Dutch Pinball", _machine_info.identify, _machine_info.titles(),
+    _machine_info.version_words, "update file",
+    [("Dutch Pinball updates and images", "*.zip *.img")],
+    "a Dutch Pinball update .zip or full image", "dp-file",
+    stock=_machine_info.STOCK,
+    page=_machine_info.HUB, parse=_machine_info.parse_code_page,
+    pages=_machine_info.PAGES, page_words="Dutch Pinball's game pages")

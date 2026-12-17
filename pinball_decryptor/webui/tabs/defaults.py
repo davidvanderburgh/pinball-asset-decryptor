@@ -200,8 +200,13 @@ def read_image(path, mfr_key="stern"):
         s3 = spike3.is_spike3_card(path)
         if s3:
             # PAD-1998: a Spike 3 card's 64-bit program, off its encrypted
-            # games volume.  Its defaults and high scores are editable; the
-            # Spike 2 (32-bit) patches below are not offered.
+            # games volume.  Its defaults and high scores are editable, and
+            # (PAD-2154) its menu reveal and start volume: the readers below
+            # take a 64-bit table.  The coin door and final wizard stay Spike
+            # 2 only: no Spike 3 build has a cut coin door to relink or a
+            # final wizard that ends the game (plugins.stern.coin_door).  The
+            # topper unlock too: Transformers' topper mode is not gated by a
+            # device check (docs/plans/pad2154_spike3_menu_patches.md).
             from ...plugins.stern.adjustments import AdjustmentTable
             from ...plugins.stern.title_reader import spike3_game_program
             game, _ver, elf = spike3_game_program(path)
@@ -213,11 +218,11 @@ def read_image(path, mfr_key="stern"):
         # Best-effort by design: a build whose menu can't be read still gets
         # the list and the editor, just without the flags.
         try:
-            menu = {} if s3 else statuses(table)
+            menu = statuses(table)
         except Exception:                               # noqa: BLE001
             menu = {}
         try:
-            plan = None if s3 else widen_plan(table)
+            plan = widen_plan(table)
         except Exception:                               # noqa: BLE001
             plan = None
         # PAD-755: a Home Edition's coin door (None on a build that has one
@@ -244,7 +249,7 @@ def read_image(path, mfr_key="stern"):
         # The volume a machine actually starts at is a byte of its own, not
         # the (inert) compiled default - see plugins.stern.factory_volume.
         try:
-            master_volume = None if s3 else factory_volume.find(table)
+            master_volume = factory_volume.find(table)
         except Exception:                               # noqa: BLE001
             master_volume = None
         rows = curated_rows(table, menu, master_volume=master_volume)
@@ -1705,15 +1710,27 @@ class DefaultsTab(TabService):
             useful = [c["name"] for c in cands
                       if not c["name"].endswith("_CHANGED")]
             pre = useful[-1] if useful else cands[-1]["name"]
-        return {
-            "text": "The machine's Feature Adjustments page stops at setting "
+        if plan.get("form") == "movk64":
+            # PAD-2154: Spike 3 has no Feature Adjustments page; the game's
+            # pages share one range, and each row shows on its own page.
+            text = ("Shows the settings below in the machine's Adjustments "
+                    "menu, so they can be changed there. The game's menu "
+                    "stops at setting 0x%02X. Picking one moves that stop, "
+                    "and each setting down to your pick shows up on the "
+                    "page it belongs to, such as Game Types.\n\nSettings "
+                    "above your pick come with it. You can't skip one."
+                    % plan["last"])
+        else:
+            text = ("The machine's Feature Adjustments page stops at setting "
                     "0x%02X, which is the only reason the settings below "
                     "can't be reached on the machine. Picking one moves that "
                     "stopping point: everything down to and including your "
                     "pick becomes visible in the Adjustments menu, and can be "
                     "changed there like any other setting.\n\nThe page is a "
                     "straight run, so settings above your pick come with it "
-                    "— you can't skip one." % plan["last"],
+                    "— you can't skip one." % plan["last"])
+        return {
+            "text": text,
             "caveat": "This edits the game's code, not just a value. It has "
                       "been verified against the firmware but not yet on a "
                       "real machine — the settings it exposes include factory "

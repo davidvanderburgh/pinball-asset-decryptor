@@ -293,8 +293,11 @@ class Play(object):
         from procgame import dmd
         from procgame.dmd.sdl2_displaymanager import sdl2_DisplayManager
         g = self.game
-        self.dw = int(getattr(g, "display_width", 1280) or 1280)
-        self.dh = int(getattr(g, "display_height", 720) or 720)
+        self.dw, self.dh = int(getattr(g, "display_width", 0) or 0), int(getattr(g, "display_height", 0) or 0)
+        if not (self.dw and self.dh):                       # American Pinball's older procgame: config.yaml
+            from procgame import config
+            self.dw = self.dw or int(config.value_for_key_path("dmd_dots_w", 0) or 1280)
+            self.dh = self.dh or int(config.value_for_key_path("dmd_dots_h", 0) or 720)
         self.fw, self.fh = self.dw, self.dh
         dm = sdl2_DisplayManager.inst()
         tr = getattr(dm, "texture_renderer", None)

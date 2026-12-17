@@ -1,0 +1,74 @@
+== run 1: edited pools, natural play (Forest only)
+14 picks checked against the program's pools (0 without a logged roll: total + species only), 0 mismatches
+Forest   pool 3 species with weight (sum 100); met 14 times:
+    Caterpie     dex  10  met   7   weight  60 (60%)
+    Pikachu      dex  25  met   5   weight  30 (30%)
+    Bulbasaur    dex   1  met   2   weight  10 (10%)
+Lake     pool 3 species with weight (sum 125); met 0 times:
+Desert   pool 1 species with weight (sum 1); met 0 times:
+Mountain pool 3 species with weight (sum 20); met 0 times:
+
+== run 2: edited pools, biome rotated each pick
+105 picks checked against the program's pools (5 without a logged roll: total + species only), 0 mismatches
+Forest   pool 3 species with weight (sum 100); met 26 times:
+    Caterpie     dex  10  met  12   weight  60 (60%)
+    Pikachu      dex  25  met  12   weight  30 (30%)
+    Bulbasaur    dex   1  met   2   weight  10 (10%)
+Lake     pool 3 species with weight (sum 125); met 27 times:
+    Magikarp     dex 129  met  20   weight  95 (76%)
+    Lapras       dex 131  met   6   weight  25 (20%)
+    Squirtle     dex   7  met   1   weight   5 (4%)
+Desert   pool 1 species with weight (sum 1); met 26 times:
+    Charmander   dex   4  met  26   weight   1 (100%)
+Mountain pool 3 species with weight (sum 20); met 26 times:
+    Dratini      dex 147  met  13   weight  10 (50%)
+    Onix         dex  95  met   8   weight   7 (35%)
+    Larvitar     dex 246  met   5   weight   3 (15%)
+
+== run 3: stock pools, biome rotated each pick
+32 picks checked against the program's pools (0 without a logged roll: total + species only), 0 mismatches
+Forest   pool 75 species with weight (sum 880); met 8 times:
+    Metapod      dex  11  met   1   weight  10 (1%)
+    Sirfetch'd   dex 865  met   1   weight   5 (1%)
+    Stufful      dex 759  met   1   weight  20 (2%)
+    Murkrow      dex 198  met   1   weight  20 (2%)
+    Joltik       dex 595  met   1   weight  20 (2%)
+    Parasect     dex  47  met   1   weight  10 (1%)
+    Igglybuff    dex 174  met   1   weight  20 (2%)
+    Farfetch'd   dex  83  met   1   weight  20 (2%)
+Lake     pool 53 species with weight (sum 650); met 8 times:
+    Lapras       dex 131  met   1   weight  10 (2%)
+    Seel         dex  86  met   1   weight  20 (3%)
+    Swanna       dex 581  met   1   weight  10 (2%)
+    Delcatty     dex 301  met   1   weight  10 (2%)
+    Skitty       dex 300  met   1   weight  20 (3%)
+    Spheal       dex 363  met   1   weight  20 (3%)
+    Sinistea     dex 854  met   1   weight  20 (3%)
+    Milcery      dex 868  met   1   weight  20 (3%)
+Desert   pool 56 species with weight (sum 730); met 8 times:
+    Koffing      dex 109  met   2   weight  20 (3%)
+    Meowstic     dex 678  met   1   weight  10 (1%)
+    Impidimp     dex 859  met   1   weight  20 (3%)
+    Unown        dex 201  met   1   weight  20 (3%)
+    Zorua        dex 570  met   1   weight  20 (3%)
+    Pansear      dex 513  met   1   weight  10 (1%)
+    Deino        dex 633  met   1   weight  20 (3%)
+Mountain pool 56 species with weight (sum 715); met 8 times:
+    Golbat       dex  42  met   1   weight  10 (1%)
+    Sandslash    dex  28  met   1   weight  10 (1%)
+    Swinub       dex 220  met   1   weight  20 (3%)
+    Bagon        dex 371  met   1   weight  20 (3%)
+    Geodude      dex  74  met   1   weight  20 (3%)
+    Sneasel      dex 215  met   1   weight  20 (3%)
+    Nidoking     dex  34  met   1   weight   5 (1%)
+    Blipbug      dex 824  met   1   weight  20 (3%)
+
+== Round 6 (PokeyCat, v1.851.1): a clips-only card (clips.cfg `only`) skipped species registration
+clips_only.sh, slot 177, the override set with Shinx (403) added, Pokemon LE 0.88:
+  run a, shipped mode64.so + clips.cfg only: pools + player property load, "armed: clip variants only",
+         NO "species:" line (the reporter's fault reproduced)
+  run b, fixed mode64.so + clips.cfg only:   "armed: clip variants only" then
+         "6631 [pad] species: 1 of 1 new species added (Shinx .. ), the map holds 378"
+  run c, fixed mode64.so, set without clips.cfg, slot kept: s3run "retired /dump/clips.cfg from an earlier run",
+         full arm, "5896 [pad] species: 1 of 1 new species added (Shinx .. ), the map holds 378";
+         scores_backup.txt and pad_health kept

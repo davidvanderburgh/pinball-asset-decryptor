@@ -22,6 +22,7 @@ them — a missing dep is reported by the manufacturer's prerequisite probe.
 import hashlib
 import hmac
 import os
+import posixpath
 import pickle
 import re
 import shutil
@@ -2808,6 +2809,42 @@ def _write_sound_requests(emu, game_real_path, image_path, params, output_dir,
         return 0
 
 
+def write_card_requests(card, output_dir, log=None):
+    """PAD-2172: :func:`_write_sound_requests` for a Spike 2 *card* outside an extract, for a
+    project extracted before Extract wrote the map: reads the card's program and
+    ``image.bin``, boots the codec emulator as an extract does (its params and the map are
+    cached per card, so a card extracted here since is quick) and writes
+    ``sound_requests.tsv`` (and the DJ Mixer's ``dj_mixer_songs.tsv``) into *output_dir*.
+    Returns the number of requests mapped; 0 writes no map."""
+    log = log or (lambda *a, **k: None)
+    from .spike2.emulator import Spike2Emu
+    work = _work_dir("requests")
+    emu = name_emu = None
+    try:
+        parts = _linux_partitions(card)
+        with open(_lp(card), "rb") as disk_f:
+            gr_path, img_path, reader, _fw, _img = _extract_inputs(disk_f, parts, work, log)
+            try:
+                from . import bank_build as _BBn
+                sid_map = _BBn.card_sid_map(reader)
+            except Exception:  # noqa: BLE001 - named as a card with no banks
+                sid_map = {}
+        emu = Spike2Emu(gr_path, img_path)
+        emu.boot()
+        params = _load_or_derive_params(emu, gr_path, img_path, log, None)
+        name_emu = _resolver_emu(emu, gr_path, img_path)
+        return _write_sound_requests(name_emu, gr_path, img_path, params, output_dir, log,
+                                     sid_map=sid_map)
+    finally:
+        for e in ([name_emu] if name_emu is not emu else []) + [emu]:
+            if e is not None:
+                try:
+                    e.close()
+                except Exception:  # noqa: BLE001
+                    pass
+        _rmtree(work)
+
+
 SOUND_TEST_NAMES_CSV = "sound_test_names.csv"
 
 
@@ -3974,19 +4011,16 @@ def _intact_copy_source(src, staged, fname, slot_size, log, verdict=None):
 
 def _colour_baked_videos(assets_dir, video_edits, disk_f):
     """PAD-1186: the ``video/<name>`` rels whose staged copy has a color
-    profile baked in, on a Spike 3 card, where the profile reaches the
-    machine only that way (its plugin's colour_profile_on_display is False):
-    the project's profile while one is active, else each clip's own (as
+    profile baked in, on a Spike 3 card: each clip's own profile (as
     video_slots._staging_items bakes them).  Their user files never go on
-    intact, which would drop the colors.  A Spike 2 card's whole-screen
-    profile is its game program's shaders, so nothing changes there."""
+    intact, which would drop the colors.  PAD-2149: the project's profile is
+    the game program's shaders on Spike 3 too, so it is not in the files.
+    A Spike 2 card keeps its own intact check, so nothing changes there."""
     if not _is_spike3(disk_f):
         return set()
     rels = ["video/" + f for f, _cp, _s in video_edits]
     try:
         from ...core import colour_profile as _colour
-        if _colour.active(assets_dir) is not None:
-            return set(rels)
         return set(_colour.asset_map(assets_dir, "videos", rels) or {})
     except Exception:                                   # noqa: BLE001
         return set()
@@ -5052,30 +5086,17 @@ _CUT_ONE_WHY = "\"Cut to the original's length\" is ticked for it on the Audio t
 def _cut_to_original(assets_dir):
     """PAD-1741: does the project ask for every longer replacement (and every music mode's
     file) to be cut to the length of the sound it replaces?  The Audio tab's "Cut to the
-    original's length" box, ``"audio_cut"`` in ``.staged_changes.json`` (read the way
-    :func:`_grow_priority_idxs` reads ``grow_keep_whole``, so a headless build agrees with
-    the app).  False for a project that never ticked it: such a build is unchanged."""
-    if not assets_dir:
-        return False
-    try:
-        from ...core import staged_changes as _sc
-        return bool((_sc.load(assets_dir) or {}).get("audio_cut"))
-    except Exception:  # noqa: BLE001 - an unreadable file asks for nothing
-        return False
+    original's length" box (:func:`core.audio_cut.cut_all`).  False for a project that
+    never ticked it: such a build is unchanged."""
+    from ...core import audio_cut
+    return audio_cut.cut_all(assets_dir)
 
 
 def _cut_rels(assets_dir):
     """PAD-1741: the replacements the project asks to cut one at a time (the Audio tab's
-    right-click "Cut to the original's length", ``"audio_cut_rels"`` in
-    ``.staged_changes.json``): their paths in the project, with forward slashes."""
-    if not assets_dir:
-        return set()
-    try:
-        from ...core import staged_changes as _sc
-        rels = (_sc.load(assets_dir) or {}).get("audio_cut_rels") or ()
-        return {str(r).replace("\\", "/") for r in rels if r}
-    except Exception:  # noqa: BLE001 - an unreadable file asks for nothing
-        return set()
+    right-click "Cut to the original's length", :func:`core.audio_cut.cut_rels`)."""
+    from ...core import audio_cut
+    return audio_cut.cut_rels(assets_dir)
 
 
 def _cut_idxs(assets_dir, audio_edits, rels=None):
@@ -9083,8 +9104,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # PAD-305: the color profile, applied to everything the game draws by
     # patching its drawing shaders (plugins/stern/shader_profile.py) - a game
     # program edit with no file of the project behind it
-    # PAD-1186: a Spike 3 card's profile went into the replaced files as
-    # they were staged (colour_profile_on_display is Spike 2's alone)
+    # PAD-2149: a Spike 3 card's 64-bit program is patched in place after the
+    # card is written (spike3_write._colour_pass), not here
     shader_prof = (None if _is_spike3(disk_f)
                    else _shader_colour_profile(assets_dir))
     # PAD-444: a mode's own copy of a clip it shares with another mode - a new
@@ -9312,9 +9333,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     picture_prof = _picture_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
     # image sets: a scene's variants, the one IMAGE SET picks read in its place (the modes' delivery)
     scenes_prof, scenes_sets = _scenes_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
-    if scenes_sets and "image_set" in _menu_off:
+    if scenes_sets and "image_set" in _menu_off and "themes" in _menu_off:
+        # Simon (2026-12-16): THEMES picks the whole theme, IMAGE SET the pictures only - either one carries them
         scenes_prof, scenes_sets = None, None
-        log("Image sets: IMAGE SET is not ticked on the Service menu tab, so the scenes' variants are left out of "
+        log("Themes: neither THEMES nor IMAGE SET is ticked on the Service menu tab, so the themes are left out of "
             "this card.", "info")
     # PAD-782: the owner's attract items: clips in the video bank and attract.cfg beside the runtime
     attract_prof = _attract_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
@@ -9378,8 +9400,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _juke_clips = _clips_on = False
         editions, picture_prof = [], None
         scenes_prof, scenes_sets = None, None
-        if _wqr_on:                                     # PAD-1894: a Spike 2 port's feature only
-            log("Phone Wi-Fi QR codes: left out of this build: a Spike 3 card cannot have them yet.", "warning")
+        # PAD-2143: phone Wi-Fi QR codes are spike3_modes.wifi_wanted's (_wifi_qr_for_build above has said whether
+        # they go on)
         attract_prof = coop_prof = idle_prof = wqr_prof = hand_prof = comp_prof = None
         _attract_on = _coop_on = _idle_on = _wqr_on = _hand_on = _comp_on = False
         # PAD-1607: the accessibility options are spike3_modes.access_wanted's (_access_for_build above has said
@@ -10822,7 +10844,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             log("Spoken scores: left out of this build: the card's sounds carry none of the spoken numbers.", "warning")
         spk_menu = _SpokenScoresMenu(log) if _spoken_on else None
         # PAD-1390: IMAGE SET, which of the project's image sets the screens show (a row of its own, or shared)
-        image_menu = _ImageSetMenu(scenes_sets["names"], log) if scenes_sets else None
+        image_menu = (_ImageSetMenu(scenes_sets["names"], log)
+                      if scenes_sets and scenes_sets.get("scenes") and "image_set" not in _menu_off else None)
+        # Simon (2026-12-16): THEMES, the whole theme - a change of it sets IMAGE SET and MUSIC MODE to the theme's
+        theme_menu = (_ThemesMenu(scenes_sets["names"], log)
+                      if scenes_sets and "themes" not in _menu_off else None)
         # PAD-1402: SAVED PROGRESS, when one of the card's modes keeps progress between games (Keep / Clear)
         from . import saved_progress as _SP
         _saved_modes = _SP.wanted(assets_dir, list(mode_list) + list(code_list))
@@ -10835,6 +10861,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         from . import battle_build as _BB_i
         bidle_menu = (_BattleIdleMenu(log, _BB_i.idle_row_secs(assets_dir))
                       if not _is_spike3(disk_f) and _BB_i.row_wanted(assets_dir) else None)
+        # PAD-2169: the battle's other rows (start menu entry, rounds, combo phase, abilities)
+        battle_menus = _battle_row_jobs(assets_dir, log) if bidle_menu is not None else []
         # Simon (2026-11-25): BOOT MENU FLIPPER, the multi-boot card's right flipper hold, when its row is ticked
         from . import service_menu as _SvM_f
         flip_menu = (_BootFlipMenu(log) if not _is_spike3(disk_f) and _SvM_f.FLIP_KEY in _SvM_f.on_keys(assets_dir)
@@ -10868,17 +10896,21 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if not _is_spike3(disk_f):
             # a row the owner ticked with nothing behind it yet still goes on as a stand-in (0, "not set up yet")
             for _ph in _SvM.placeholder_jobs(assets_dir, {j.KEY for j in (music_menu, profile_menu, edition_menu, image_menu,
+                                                                          theme_menu,
                                                                           online_menu, *extra_menus, *alt_menus,
                                                                           *gain_menus,
                                                                           diff_menu, hand_menu, cvd_menu, spk_menu,
                                                                           saved_menu,
-                                                                          video_menu, bidle_menu, flip_menu, show_menu,
+                                                                          video_menu, bidle_menu, *battle_menus,
+                                                                          flip_menu, show_menu,
                                                                           timer_menu, hist_menu, msel_menu, psave_menu, pidle_menu)
                                                           if j is not None}, log):
                 if _ph.KEY == "online_coop":            # Simon (2026-12-02): placed before online co-op is set up
                     online_menu = _ph
                 elif _ph.KEY in _SvM.EXTRA_KEYS:        # Simon (2026-12-03): before awards / a pick are set up
                     extra_menus.append(_ph)
+                elif _ph.KEY == "themes":
+                    theme_menu = _ph
                 elif _ph.KEY not in ("music_mode", "audio_profile", "edition", "image_set"):
                     standin_menus.append(_ph)           # Simon (2026-12-03): the map's stand-ins
                 elif _ph.KEY == "music_mode":
@@ -10891,7 +10923,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     image_menu = _ph
         _menu_list = _SvM.arrange(assets_dir, [music_menu, *gain_menus, profile_menu, edition_menu, *picture_menus, coop_menu, *alt_menus,
                                               diff_menu, hand_menu,
-                                              image_menu, saved_menu, video_menu, bidle_menu, cvd_menu, spk_menu, flip_menu,
+                                              theme_menu, image_menu, saved_menu, video_menu, bidle_menu, *battle_menus,
+                                              cvd_menu, spk_menu, flip_menu,
                                               show_menu, timer_menu, online_menu, hist_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
                                               *standin_menus], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
@@ -10904,9 +10937,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         hand_setting = 0
         diff_setting = 0                     # PAD-2061: the GAME DIFFICULTY row's value (0: no row, no presets)
         image_setting = 0
+        theme_setting = 0                    # Simon (2026-12-16): the THEMES row's value (0: no row)
         saved_setting = 0
         video_setting = 0                    # PAD-1668: the VIDEO MODES row's value (0: no row)
         bidle_setting = 0                    # PAD-2078 round 6: the BATTLE AUTO QUIT row's value (0: no row)
+        battle_row_settings = {}             # PAD-2169: the battle's other rows' values, by key (none: no row)
         cvd_setting = spk_setting = 0
         flip_cfg = ""
         hist_cfg = ""
@@ -10941,10 +10976,12 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                  if m.ok and not m.placeholder and m.KEY == "prolonged_comp"), 0)
             if online_menu is not None and online_menu.ok and not online_menu.placeholder:
                 online_setting = online_menu.setting.live           # Simon: ONLINE CO-OP, for scorefeed.cfg
-            if image_menu is not None and image_menu.ok:
+            if image_menu is not None and image_menu.ok and not image_menu.placeholder:
                 image_setting = image_menu.setting.live
-            elif image_menu is not None:
-                # PAD-1390: no IMAGE SET, no way to pick a set: the variants stay off the card
+            if theme_menu is not None and theme_menu.ok and not theme_menu.placeholder:
+                theme_setting = theme_menu.setting.live
+            if scenes_sets and not image_setting and not theme_setting:
+                # PAD-1390: no IMAGE SET and no THEMES, no way to pick a theme: the themes stay off the card
                 scenes_sets = None
             if hand_menu is not None and hand_menu.ok:
                 # PAD-1033: no HANDICAP row (no spare setting left): the handicaps are always on
@@ -10970,6 +11007,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             if bidle_menu is not None and bidle_menu.ok:
                 # PAD-2078 round 6: no BATTLE AUTO QUIT row: the battle keeps the owner's idle time
                 bidle_setting = bidle_menu.setting.live
+            # PAD-2169: a battle row that did not go on: the battle plays that part as the owner made it
+            battle_row_settings = {m.KEY: m.setting.live for m in battle_menus if m.ok and m.setting.live}
             if cvd_menu is not None and cvd_menu.ok:
                 # PAD-1589: no COLOR BLIND row: the project's preset always on
                 cvd_setting = cvd_menu.setting.live
@@ -11265,7 +11304,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 assets_dir, scenes_sets, bytes(reader.read_file_bytes(fw_node)),
                 lambda _card: (lambda _n: bytes(reader.read_file_bytes(_n)) if _n is not None else None)(
                     _MWs.lookup(reader, _card)),
-                os.path.join(grow_work, "scenes"), live=image_setting,
+                os.path.join(grow_work, "scenes"), live=image_setting, theme=theme_setting,
                 only=not (mode_list or code_list), log=log)
         _scenes_on = bool(scenes_staged[0])
         # PAD-1589: neither of the accessibility options survived (no voice for the words, no row for them): nothing
@@ -11430,6 +11469,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     saved=bool(_saved_modes), saved_setting=saved_setting,   # PAD-1402
                     video_setting=video_setting,                       # PAD-1668: VIDEO MODES
                     battle_idle_setting=bidle_setting,                 # PAD-2078 round 6: BATTLE AUTO QUIT
+                    battle_row_settings=battle_row_settings,           # PAD-2169: the battle's other rows
                     scenes=scenes_staged, scenes_prof=scenes_prof,    # image sets
                     menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or msel_cfg) else None,   # rows alone
                     find_scene=lambda _clip: _AIS.element_scene(reader, _mprof.game_dir, _clip),
@@ -11862,8 +11902,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 "names": ([s.name for _g, s in mode_list]
                           + [c.name for _g, c in code_list]),
                 # PAD-446: the slots that play one of several clips at random
-                "variants": ([v.rel for v in mode_plan.variants.slots]
-                             if mode_plan.variants is not None else []),
+                "variants": ([v.rel for v in mode_plan.variants.slots if v.names]   # Simon (2026-12-16): a theme's
+                             if mode_plan.variants is not None else []),                 # own clip is no random one
                 # PAD-494: the slots with files for other music modes
                 "music_modes": ([_SMo_tag(u["rel"], u["mode"]) for u in sound_mode_used]
                                 if getattr(mode_plan, "sounds_file", "") else []),
@@ -11899,8 +11939,11 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # PAD-1462: the themes with scenes of their own on the card (Simon: the finished Write names them)
                 # Simon (2026-12-09): the service menu's own settings (settings.cfg: sub-pages, MORE SETTINGS)
                 "service_menu": bool(getattr(mode_plan, "settings_file", "")),
+                # (Simon, 2026-12-16: and the themes with a video look or music of their own)
                 "themes": ([scenes_sets["names"][n - 1] for n in sorted(
-                    {n for per in (scenes_sets.get("scenes") or {}).values() for n in per})
+                    {n for per in (scenes_sets.get("scenes") or {}).values() for n in per}
+                    | set(scenes_sets.get("music") or ()) | set(scenes_sets.get("video") or ())
+                    | set(scenes_sets.get("clips") or ()))
                     if n - 1 < len(scenes_sets["names"])] if scenes_staged[0] and scenes_sets else []),
                 "lines": list(mode_plan.lines),
                 "added": [r for r, _s in mode_plan.new] + [r for r, _s in bank_new],
@@ -12765,8 +12808,11 @@ def _variants_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     from . import clip_variants as _CV
     from . import mode_write as _MW
     slots = _CV.load(assets_dir)
-    if not slots:
+    themed = _CV.theme_clips(assets_dir)               # Simon (2026-12-16): the themes' own clips ride this road
+    if not slots and not themed:
         return {}, None
+    if not slots:
+        slots = {rel: [] for rel in themed}
     if not _CV.enabled():
         why = "%s=0 leaves them out" % _CV.GATE_ENV
     elif dest_is_device:
@@ -12789,8 +12835,11 @@ def _variants_for_build(assets_dir, dest_is_device, log, ext4_available=None):
         log("Random clips: %d clip(s) set to play one of several at random are left out "
             "of this build: %s." % (len(slots), why.rstrip(".")), "warning")
         return {}, None
-    log("Found %d clip(s) that play one of several at random: %s."
-        % (len(slots), ", ".join(sorted(slots))), "info")
+    if any(slots.values()):
+        log("Found %d clip(s) that play one of several at random: %s."
+            % (len([r for r in slots if slots[r]]), ", ".join(sorted(r for r in slots if slots[r]))), "info")
+    if themed:
+        log("Themes: %d clip(s) have a theme's own clip: %s." % (len(themed), ", ".join(sorted(themed))), "info")
     return slots, prof
 
 
@@ -13509,6 +13558,10 @@ def _feed_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     prof = None
     if not why:
         prof = _SF.project_title(assets_dir, probe=True)
+        if prof is None:                                # PAD-2185: a build the app has no port for yet
+            prof = _SF.derive_title(assets_dir, say=lambda label: log(
+                "Score feed: %s is new to the app, so it first works out how the game plays. The first time takes "
+                "a few minutes." % label, "info"))
         why = _SF.title_refusal(prof)
     if why:
         log("Score feed: left out of this build: %s." % why.rstrip("."), "warning")
@@ -13869,6 +13922,34 @@ class _ImageSetMenu(_MusicModeMenu):
                  "left out of this card." % self.why, "warning")
 
 
+class _ThemesMenu(_MusicModeMenu):
+    """Simon (2026-12-16): "We need a new service item in there for THEMES" - which of the project's themes the game
+    shows, 1 to n by the themes' names: its pictures, its video look and its music. IMAGE SET (beside it, or not) then
+    picks the pictures only. A change of THEMES sets IMAGE SET and MUSIC MODE to the theme's (pad_mode_runtime.c
+    "IMAGE SETS"), so the rows always show what plays and a later change of either wins. Without it a theme's video
+    look and music stay off the card."""
+
+    KEY = "themes"
+
+    def __init__(self, names, log):
+        super().__init__(len(names), names, log)
+
+    def done(self):
+        if self._placeholder_done():
+            return
+        self.ok = True
+        self.log("Themes: THEMES is in the operator menu (%s), values 1 to %d, its help line \"%s\". A change shows "
+                 "from the next start of the game." % (self.setting.where, self.count, self.setting.help), "info")
+
+    def fail(self, why):
+        if self._placeholder_fail(why):
+            return
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Themes: THEMES could not be added to the operator menu (%s)." % self.why, "warning")
+
+
 class _AudioProfileMenu(_MusicModeMenu):
     """PAD-1908: AUDIO PROFILE in the game's own service menu (:mod:`.audio_profiles`): which of the project's audio
     profiles (each sound's loudness and EQ) plays, 1 to n by the profiles' names, 1 to start with. Without it the card
@@ -13985,6 +14066,48 @@ class _BattleIdleMenu(_MusicModeMenu):
         self.why = str(why).rstrip(".") or "unknown"
         self.log("Split Flipper Battle: BATTLE AUTO QUIT could not be added to the operator menu (%s), so the battle "
                  "keeps its own idle time (%d seconds)." % (self.why, self.secs), "warning")
+
+
+class _BattleRowMenu(_MusicModeMenu):
+    """PAD-2169 (DoomWalrus666): one of the Split Flipper Battle's other rows in the game's own service menu
+    (:data:`.split_battle.ROWS`): SPLIT FLIPPER BATTLE (its start menu entry), BATTLE ROUNDS, BATTLE COMBO PHASE and
+    BATTLE ABILITIES. A row of its own, or one of the MORE SETTINGS rows' settings. Without it the battle plays as the
+    owner made it."""
+
+    def __init__(self, key, log):
+        from . import split_battle as _SB
+        self.KEY = key
+        self.spec = _SB.ROWS[key]
+        super().__init__(self.spec[3], (), log)
+
+    def wanted(self):
+        _cap, _label, _cfg, _n, default, opts, help_text, _where = self.spec
+        return self.KEY, self.count, (), dict(opts, default=default, help_text=help_text)
+
+    def done(self):
+        if self._placeholder_done():
+            return
+        self.ok = True
+        self.log("Split Flipper Battle: %s is in the operator menu (%s), its help line \"%s\"."
+                 % (self.spec[0], self.setting.where, self.setting.help), "info")
+
+    def fail(self, why):
+        if self._placeholder_fail(why):
+            return
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Split Flipper Battle: %s could not be added to the operator menu (%s), so the battle plays that part "
+                 "as it was made." % (self.spec[0], self.why), "warning")
+
+
+def _battle_row_jobs(project, log):
+    """PAD-2169: the :class:`_BattleRowMenu` jobs of *project*'s battle (none without the battle on the card)."""
+    from . import battle_build as _BB
+    from . import split_battle as _SB
+    if not _BB.row_wanted(project):
+        return []
+    return [_BattleRowMenu(k, log) for k in _SB.row_keys_of(project)]
 
 
 class _CoopMenu(_MusicModeMenu):
@@ -16989,12 +17112,16 @@ def _install_modes(output_path, modes, landed, planned, log):
         _MW.install_p2(output_path, modes["payload"], modes["p2_epoch"],
                        log=log, modes=who == "Modes", who=who)
     except Exception as e:                   # the executor's CommandError too
+        # PAD-2168: the game program and scenes that need it are already on the card by now (menu rows named
+        # "Setting 1", co-op screens, a start menu missing its items), so say so plainly as the branch above does
         log("%s: the %s could not be put on the card's system partition, so "
             "this card carries no %s: %s"
             % (who, "mode runtime" if who == "Modes" else "program that applies them"
                if who in ("Picture settings", "Service menu settings", "Game difficulty") else "program that picks them",
                _p2_lost_words(modes, who), e),
             "error")
+        log("%s: the game's own changes that need it are already on the card, so its menus and screens will look "
+            "wrong. Do not use this card: fix the issue above and Write again." % who, "error")
         return None, False
     for rel in modes.get("added") or ():
         log("%s: added %s." % (who, rel), "info")
@@ -20428,23 +20555,28 @@ def audio_profile_report(assets_dir, log, progress=None):
     from ...core.checksums import read_checksums
 
     baseline = read_checksums(assets_dir)
+    # PAD-2145: keyed by folder and idx - a Spike 3 extract has two idx
+    # folders (the game's sounds and the service menu's), each from idx0000
     base_by_idx = {}
     rel_by_idx = {}
     for rel in baseline:
         idx = _wav_idx(os.path.splitext(os.path.basename(rel))[0])
         if idx is not None:
-            base_by_idx[idx] = baseline[rel]
-            rel_by_idx[idx] = rel
+            key = (posixpath.dirname(rel.replace("\\", "/")), idx)
+            base_by_idx[key] = baseline[rel]
+            rel_by_idx[key] = rel
 
     files = []
     for root, _dirs, fns in os.walk(assets_dir):
         _dirs[:] = [d for d in _dirs if not d.startswith(".")
                     and not is_other_extract(os.path.join(root, d))]
+        folder = os.path.relpath(root, assets_dir).replace(os.sep, "/")
+        folder = "" if folder == "." else folder
         for fn in fns:
             if fn.lower().endswith(".wav"):
                 idx = _wav_idx(os.path.splitext(fn)[0])
                 if idx is not None:
-                    files.append((idx, os.path.join(root, fn)))
+                    files.append(((folder, idx), os.path.join(root, fn)))
     # One row per idx (renamed twins share content; prefer the changed twin).
     by_idx = {}
     for idx, path in sorted(files):
@@ -20460,7 +20592,7 @@ def audio_profile_report(assets_dir, log, progress=None):
     stock_profiles = []
     n_rep = 0
     items = sorted(by_idx.items())
-    for i, (idx, (path, changed)) in enumerate(items):
+    for i, ((folder, idx), (path, changed)) in enumerate(items):
         if progress:
             progress(i, len(items), os.path.basename(path))
         try:
@@ -20473,7 +20605,7 @@ def audio_profile_report(assets_dir, log, progress=None):
         ref = None
         if changed:
             n_rep += 1
-            rel = rel_by_idx.get(idx)
+            rel = rel_by_idx.get((folder, idx))
             snap = staged_originals.snapshot_path(assets_dir, rel) if rel else None
             if snap:
                 try:
@@ -20482,7 +20614,8 @@ def audio_profile_report(assets_dir, log, progress=None):
                     ref = None
         else:
             stock_profiles.append(prof)
-        rows.append({"idx": idx, "file": os.path.basename(path),
+        rows.append({"idx": idx, "file": os.path.basename(path) if folder in ("", "audio")
+                     else folder + "/" + os.path.basename(path),
                      "status": "replaced" if changed else "stock",
                      "prof": prof, "ref": ref})
 

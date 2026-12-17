@@ -257,7 +257,8 @@ def test_the_runtime_arms_the_sound_log_right_after_the_port_gate_and_stops_ther
     start = src[src.index("static void pad_mode_start(void)"):]
     # PAD-1448: the added cabinet lights arm between them (before the game's static initialisers read its tables);
     # PAD-1988: so does the Emulate tab's Start a mode, which a stock card's run needs as well
-    assert re.search(r"if \(!port_gate\(\)\) return;\s*\n\s*(addcab_arm\(\);[^\n]*\n\s*)?"
+    # PAD-2177: and the species a Pokemon card adds, before the same initialisers
+    assert re.search(r"if \(!port_gate\(\)\) return;\s*\n\s*(addcab_arm\(\);[^\n]*\n\s*)?(dex_arm\(\);[^\n]*\n\s*)?"
                      r"(startm_arm\(\);[^\n]*\n(\s*\*[^\n]*\n)*\s*)?if \(soundlog_arm\(\)\) return;", start)
     arm = src[src.index("static int soundlog_arm(void)"):src.index("static void pad_mode_start(void)")]
     assert 'pm_trigger("soundlog.only")' in arm and 'pm_trigger("soundlog.on")' in arm

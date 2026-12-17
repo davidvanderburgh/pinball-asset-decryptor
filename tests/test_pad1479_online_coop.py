@@ -214,7 +214,7 @@ def test_the_modes_scoring_page_keeps_a_modes_online_counts(tmp_path):
         preview.enabled = old
 
 
-def test_the_network_tab_sets_up_online_coop(tmp_path):
+def test_the_network_tab_sets_up_online_coop(tmp_path, monkeypatch):
     from tests.test_webui_modes import _card_project, _project
     from tests.webui_harness import web_app
     from pinball_decryptor.plugins.stern import online_coop as OC

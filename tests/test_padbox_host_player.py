@@ -41,6 +41,8 @@ _PRELUDE = r"""
 set -u
 D=%(dir)s
 NAME=pad-test PAD_AUDIO=1 BOX_FIFO=/pad/rootfs/dump/audio.fifo
+# where a Spike 2 box keeps the format file and the rig (PAD-2186 made them variables)
+BOX_FMT=/pad/rootfs/dump/audio.fmt BOX_RIG=/pad/rig
 BOX_CTL=/tmp/pad_ctl/audio_ctl.json PAD_AUDIO_CTL="$D/audio_ctl.json"
 docker() {
   [ "$1" = exec ] || return 0
@@ -392,7 +394,7 @@ BOXCTL = os.path.join(RIG, "docker", "boxctl.py")
 _CTL_PRELUDE = r"""
 set -u
 D=%(dir)s
-NAME=pad-test PAD_AUDIO=1 BOX_CTL_DIR=/tmp/pad_ctl
+NAME=pad-test PAD_AUDIO=1 BOX_CTL_DIR=/tmp/pad_ctl BOX_RIG=/pad/rig
 mkdir -p "$D/mac"
 PAD_AUDIO_CTL="$D/mac/audio_ctl.json"
 cat > "$D/boxctl.py" <<'BOXCTLEOF'

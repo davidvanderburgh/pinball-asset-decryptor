@@ -228,7 +228,8 @@ function FileLine({ s, host, tools }) {
   const names = sets.names || [];
   const themesOn = !!(sets.on && sets.enabled && names.length > 1);
   const themeHost = host === "images" || host === "scenes";
-  const m = f ? /^@(\d+):/.exec(f.rel || "") : null;
+  // (a theme's video look, "@<n>:theme video" from the Themes tab, is a file of its own: no theme 1 to fall back to)
+  const m = f && !/^@\d+:theme video$/.test(f.rel || "") ? /^@(\d+):/.exec(f.rel || "") : null;
   // the theme the bar works on (Simon, 2026-11-19: on Scenes, the theme Scenes shows - he copied into theme 1 while
   // looking at theme 2): the file's own key names it (plain = theme 1); with no file, the theme on show
   const scn = useNs("text_scenes");

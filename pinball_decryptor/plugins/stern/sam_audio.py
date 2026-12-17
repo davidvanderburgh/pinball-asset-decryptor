@@ -388,6 +388,8 @@ def write_image(original_path, assets_dir, output_path, log=None,
                                         1)
                 orig = np.asarray(sam_sound.decode(data, s),
                                   dtype=np.float32).reshape(-1, 1)
+                # Always fitted to the slot: a SAM sample can't grow or
+                # shrink (stern.manufacturer._GROW_ERAS says why, PAD-2161).
                 rep = _fit_and_level(rep, orig, s.count,
                                      build_db + gains.get(idx, 0.0),
                                      match_on, name, log, rate=s.rate)

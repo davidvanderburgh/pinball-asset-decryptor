@@ -67,6 +67,8 @@ KNOWN_STOCK = {
     "ea8c6d36f130bfe1421b36c0a071bc66c9be4e99": "godzilla_le 1.16.0",
     "08d502998706d327bfbb6ea5f92ac0cee76be63b": "godzilla_pro 1.15.0",
     "c9fbe1ba3a4f83a93259402fa2abee8f2bdafdb7": "godzilla_pro 1.16.0",
+    "4e007210a036efc47f71c413b68a5ce03d07a8cb": "godzilla_le 1.17.0",          # PAD-2185
+    "1cdd730ed59c5ba34ebefb61fea5892c039bc2f5": "godzilla_pro 1.17.0",         # PAD-2185
     "5f0ae92299969d73d0430d1bd43a5c36006186d3": "guardians_le 1.14.0",
     "53a80db3967517380866945587eeda0b33519124": "iron_maiden_le 1.16.0",
     "c870f3bc6c56333dae1b27766c6dcdce5a9e8ba2": "james_bond_60th_le 1.11.0",

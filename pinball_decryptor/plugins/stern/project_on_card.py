@@ -1,4 +1,4 @@
-"""Stern Spike 2: the project a card was built from, on the card itself (core/project_bundle).
+"""Stern Spike 2 and Spike 3: the project a card was built from, on the card itself (core/project_bundle).
 
 Simon (2026-12-04): "I don't really understand how on earth we can lose settings etc.. when the entire build was
 created by PAD itself. Can we fix this?" - after a Write, :func:`put_on_card` puts the project's bundle in
@@ -10,7 +10,12 @@ a card that carries its project restores it (:func:`read_from_card`, then core/p
 Simon's choices (2026-12-04): on for every Write, off for a Write built for sharing unless the author ticks it; the
 undo data goes on only when the card has room (a restore then asks for the official release); a Write never fails
 because the project did not fit - it says so and the card is written without it.
+
+PAD-2146: a Spike 3 card carries it too, in ``/games/.pad_project`` of its encrypted games volume (p6, LUKS2 over
+ext4), put on through the volume's own key as the Spike 3 Write's grown files are. A Spike 3 card never carries the
+undo data (its Write is not a Spike 2 tree diff): a restore of its whole project asks for the card it was built from.
 """
+import contextlib
 import os
 import shutil
 import tempfile
@@ -229,6 +234,8 @@ def put_on_card(output, assets_dir, log=None, cancel=None, lvl=None, prepared=No
             return _too_big(output, assets_dir, work, rec, log, cancel, project_bytes, free)
         undo_dir = os.path.join(work, "undo")
         try:
+            if is_spike3(output):
+                raise PB.BundleError("a Spike 3 card does not keep them")
             undo, undo_bytes = undo_entries(output, rec, undo_dir, log)
         except Exception as e:                          # noqa: BLE001 - no undo data: a restore asks for the original
             log("The original card's bytes could not be kept with the project (%s); a restore of this card will ask "
@@ -284,10 +291,13 @@ def clear_from_card(output, log=None):
     try:
         empty = os.path.join(work, ".empty")
         open(empty, "wb").close()
-        off = _p3_offset()
         jobs = [("%s/%s" % (PB.CARD_DIR, n), empty) for n in sorted(names)]
-        epoch = ext4_grow.partition_epoch(output, off)
-        ext4_grow.grow_files_pinned(output, off, jobs, epoch, log=log)
+        if is_spike3(output):
+            _spike3_grow(output, jobs, log)
+        else:
+            off = _p3_offset()
+            epoch = ext4_grow.partition_epoch(output, off)
+            ext4_grow.grow_files_pinned(output, off, jobs, epoch, log=log)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     if log:
@@ -333,14 +343,84 @@ def _original_id(rec):
     """What names the card the build was made from, without where it was: its name, size and fingerprint."""
     stock = rec.get("stock") or {}
     lin = rec.get("lineage") or {}
+    if not stock and rec.get("spike3"):                 # PAD-2146: the Spike 3 Write's record
+        stock = {"path": rec.get("original") or rec.get("source_path"), "size": rec.get("original_size")}
     return {"name": os.path.basename(str(stock.get("path") or "")), "size": stock.get("size"),
             "print": lin.get("parent") or (rec.get("stock_print") if isinstance(rec.get("stock_print"), str) else None)}
 
 
 def _free_bytes(output):
     from . import card_size
-    sp = card_size.read_space(output)
+    if is_spike3(output):
+        with _games_tree(output) as r:
+            sp = card_size.p3_space(r)
+    else:
+        sp = card_size.read_space(output)
     return int(sp.free) * int(sp.block_size)
+
+
+def is_spike3(image):
+    """True when *image* is a Stern Spike 3 card (its project lives on the encrypted games volume)."""
+    try:
+        from . import spike3
+        return spike3.is_spike3_card(image)
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
+#: PAD-2146: the key a Spike 3 Write was given, by the card it built (:func:`remember_keys`)
+_S3_KEYS = {}
+
+
+def remember_keys(image, key_source):
+    """The key that opens the Spike 3 card *image* (the Write's own, when it was given one)."""
+    if key_source is not None:
+        _S3_KEYS[os.path.normcase(os.path.abspath(image))] = key_source
+
+
+def _spike3_keys(image):
+    ks = _S3_KEYS.get(os.path.normcase(os.path.abspath(image)))
+    if ks is not None:
+        return ks
+    from ...core import ssh_spike3
+    try:
+        return ssh_spike3.key_for(image)                # the built card's original's key, or the user's own
+    except Exception:                                   # noqa: BLE001 - open_games says there is none
+        return None
+
+
+@contextlib.contextmanager
+def _games_tree(image):
+    """An :class:`.ext4.Ext4Reader` over the games partition of the card image *image*: Spike 2's p3, or Spike 3's
+    games volume unlocked with its key."""
+    if is_spike3(image):
+        from . import spike3_card
+        from .ext4 import Ext4Reader
+        vol = spike3_card.open_games(image, key_source=_spike3_keys(image))
+        try:
+            yield Ext4Reader(vol, 0, vol.size)
+        finally:
+            vol.close()
+    else:
+        with open(image, "rb") as f:
+            yield _reader(f)
+
+
+def _spike3_grow(output, jobs, log):
+    """Copy each ``(card_rel, host file)`` of *jobs* onto the Spike 3 card *output*'s games volume, through its key."""
+    from ...core import ext4_grow
+    from . import spike3_card
+    vol = spike3_card.open_games(output, key_source=_spike3_keys(output))
+    try:
+        luks = {"key": vol.master_key, "offset": vol.segment_offset, "sector_size": vol._sector,
+                "cipher": vol.header.segment("0")["encryption"]}
+        poff, psize = vol.part_offset, vol.part["sectors"] * 512
+    finally:
+        vol.close()
+    grown = ext4_grow.grow_files(output, poff, jobs, log=log, luks=luks, part_size=psize)
+    if grown < len(jobs):
+        raise PB.BundleError("%d of the project's %d file(s) could not be copied onto the card"
+                             % (len(jobs) - grown, len(jobs)))
 
 
 def undo_entries(output, rec, out_dir, log):
@@ -388,7 +468,6 @@ def _write(output, bundle, log):
     """Copy every file of *bundle* into ``/.pad_project`` of the games partition of *output*; pieces an earlier
     Write left there that this bundle does not use are emptied."""
     from ...core import ext4_grow
-    off = _p3_offset()
     have = set(os.listdir(bundle))
     jobs = [("%s/%s" % (PB.CARD_DIR, n), os.path.join(bundle, n)) for n in sorted(have) if n != PB.MANIFEST]
     stale = [n for n in _on_card_names(output) if n not in have]
@@ -398,8 +477,12 @@ def _write(output, bundle, log):
         open(empty, "wb").close()
         jobs += [("%s/%s" % (PB.CARD_DIR, n), empty) for n in stale]
     jobs.append(("%s/%s" % (PB.CARD_DIR, PB.MANIFEST), os.path.join(bundle, PB.MANIFEST)))  # last: a whole bundle
-    epoch = ext4_grow.partition_epoch(output, off)
-    ext4_grow.grow_files_pinned(output, off, jobs, epoch, log=log)
+    if is_spike3(output):
+        _spike3_grow(output, jobs, log)
+    else:
+        off = _p3_offset()
+        epoch = ext4_grow.partition_epoch(output, off)
+        ext4_grow.grow_files_pinned(output, off, jobs, epoch, log=log)
     if empty:
         os.remove(empty)
 
@@ -413,25 +496,39 @@ def _reader(f, size=None):
     return Ext4Reader(f, off, size - off)
 
 
+def _bundle_files(r):
+    """``[(name, inode)]`` of the regular files in ``/.pad_project`` of the partition *r* reads (looked up, never the
+    whole tree walked: a Spike 3 games volume is tens of GB, decrypted as it is read)."""
+    from .mode_write import lookup
+    d = lookup(r, PB.CARD_DIR)
+    if d is None or (d["mode"] & 0xF000) != 0x4000:
+        return []
+    out = []
+    for name, ino, _t in r._iter_dir(d):
+        if name in (".", ".."):
+            continue
+        node = r.read_inode(ino)
+        if (node["mode"] & 0xF000) == 0x8000:
+            out.append((name, node))
+    return out
+
+
 def _on_card_names(image):
     """The file names in ``/.pad_project`` of *image*'s games partition (none when there is no such folder)."""
     try:
-        with open(image, "rb") as f:
-            r = _reader(f)
-            return [rel.split("/", 1)[1] for rel, kind, _ino, _node in r.iter_tree()
-                    if kind == "file" and rel.startswith(PB.CARD_DIR + "/") and rel.count("/") == 1]
-    except Exception:                                   # noqa: BLE001 - not a Spike 2 card, or none there
+        with _games_tree(image) as r:
+            return [name for name, _node in _bundle_files(r)]
+    except Exception:                                   # noqa: BLE001 - not a Stern card, or none there
         return []
 
 
 def card_manifest(image):
-    """The manifest of the project card image *image* carries, or None (no project on it, or not a Spike 2 card)."""
+    """The manifest of the project card image *image* carries, or None (no project on it, or not a Stern card)."""
     import json
     try:
-        with open(image, "rb") as f:
-            r = _reader(f)
-            for rel, kind, _ino, node in r.iter_tree():
-                if kind == "file" and rel == "%s/%s" % (PB.CARD_DIR, PB.MANIFEST):
+        with _games_tree(image) as r:
+            for name, node in _bundle_files(r):
+                if name == PB.MANIFEST:
                     data = b"".join(chunk for _off, chunk in r.read_file_chunks(node))
                     return json.loads(data.decode("utf-8"))
     except Exception:                                   # noqa: BLE001
@@ -448,12 +545,8 @@ def carries_project(image):
 def read_from_card(image, dst):
     """Copy the project bundle of card image *image* into folder *dst*; returns its manifest."""
     os.makedirs(dst, exist_ok=True)
-    with open(image, "rb") as f:
-        r = _reader(f)
-        for rel, kind, _ino, node in r.iter_tree():
-            if kind != "file" or not rel.startswith(PB.CARD_DIR + "/") or rel.count("/") != 1:
-                continue
-            name = rel.split("/", 1)[1]
+    with _games_tree(image) as r:
+        for name, node in _bundle_files(r):
             if name in ("", ".", "..") or "\\" in name or ":" in name:
                 continue                                # PAD-1905 review: never a name outside dst
             if node["size"] == 0 and name != PB.MANIFEST:

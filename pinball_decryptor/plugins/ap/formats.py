@@ -77,13 +77,22 @@ def create_zip(source_dir, out_path, progress_cb=None, replace=None):
     """Create a deflate ZIP from *source_dir*, preserving relative paths.
 
     Skips the ``.checksums.md5`` baseline so it doesn't end up inside the
-    rebuilt package.  *replace* (``{relative path: bytes}``, PAD-2140) puts
-    those bytes in the package in place of the folder's own file, so the
-    default settings ride in without the project folder being changed.
+    rebuilt package, and everything else the app keeps in the project folder
+    (``core.checksums.pad_entries_at_root``: the build output, the log, the
+    ``.orig/`` stock snapshots and the caches; PAD-2124).  *replace*
+    (``{relative path: bytes}``, PAD-2140) puts those bytes in the package in
+    place of the folder's own file, so the default settings ride in without
+    the project folder being changed.
     """
+    from ...core.checksums import pad_entries_at_root
+    skip = pad_entries_at_root(source_dir)
     replace = {k.replace("\\", "/"): v for k, v in (replace or {}).items()}
     files = []
-    for root, _dirs, names in os.walk(source_dir):
+    for root, dirs, names in os.walk(source_dir):
+        if os.path.normcase(os.path.abspath(root)) == \
+                os.path.normcase(os.path.abspath(source_dir)):
+            dirs[:] = [d for d in dirs if d not in skip]
+            names = [n for n in names if n not in skip]
         for name in names:
             if name == CHECKSUMS_FILE:
                 continue

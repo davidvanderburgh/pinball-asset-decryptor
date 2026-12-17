@@ -65,12 +65,13 @@ NOT_PROVEN = "Music modes are not offered on %s yet: on Spike 3 they go on the g
 NO_ROW_WORDS = ("Music modes are not offered on %s: its operator menu has no setting the game "
                 "stopped using, so it cannot take MUSIC MODE.")
 #: the parts of the Audio tab's sound pane that ride sounds.cfg and stay Spike 2's
+#: PAD-2145: the part of the sound pane a Spike 3 card still leaves out (no Spike 3 port names the game's mode
+#: objects, so the runtime cannot tell when one of them runs); sounds in turn, the attract flipper sounds and the
+#: jukebox go by their own rules (:mod:`.spike3_sounds`, :func:`.jukebox.title_refusal`)
 LEFT_OUT = {
-    "turns": "sounds in turn",
-    "attract": "sounds for the flipper buttons in attract",
     "shots": "sounds on the shots of the game's modes",
-    "jukebox": "the jukebox",
 }
+TURNS_NO_LOOKUP = "Sounds in turn are not offered on %s: the app has not found where its game looks its sounds up."
 
 
 class Spike3MusicError(ValueError):
@@ -82,19 +83,23 @@ def is_spike3(prof):
 
 
 def other_refusal(prof, what):
-    """Why *what* (a part of the sound pane other than the music modes) is not offered on Spike 3 title
-    *prof*, or ``""`` on a Spike 2 one: a Spike 3 card carries the music modes only."""
+    """Why *what* (:data:`LEFT_OUT`'s words) is not offered on Spike 3 title *prof*, or ``""`` on a Spike 2 one."""
     if not is_spike3(prof):
         return ""
-    return "%s %s not offered on %s: on Spike 3 cards only the music modes are." % (
+    return "%s %s not offered on %s yet: the app cannot tell when one of its modes runs." % (
         what[0].upper() + what[1:], "is" if what.startswith("the ") else "are", getattr(prof, "label", "this game"))
 
 
 def title_refusal(prof, turns=False):
     """Why a Spike 3 title takes no music modes (*turns*: sounds in turn, Spike 2's only), or ``""``."""
     label = getattr(prof, "label", "this game")
-    if turns:
-        return other_refusal(prof, LEFT_OUT["turns"])
+    if turns:                                           # PAD-2145: the record lookup is all they need
+        from . import mode_project as MP
+        try:
+            port = MP.read_port(MP.port_path(prof))
+        except OSError:
+            return TURNS_NO_LOOKUP % label
+        return "" if "sound_lookup" in port["site"] else TURNS_NO_LOOKUP % label
     key = SMo.title_key(prof)
     if key in NO_ROW:
         return NO_ROW_WORDS % label
@@ -129,7 +134,7 @@ def wanted(project, real_card=True):
         except Exception:                               # noqa: BLE001 - an unreadable sidecar: no profiles
             staged = {}
         APr.expand(modes, staged if isinstance(staged, dict) else {}, project)
-    if not modes.swaps:
+    if not (modes.swaps or modes.turns or modes.mode_turns or modes.attract):   # PAD-2145: or turns / attract alone
         return None, None
     if not SMo.enabled():
         return None, None
@@ -138,18 +143,22 @@ def wanted(project, real_card=True):
 
 
 def left_out_lines(project):
-    """The log's sentences for what the project's sound pane asked that a Spike 3 card leaves out."""
+    """The log's sentences for what the project's sound pane asked that a Spike 3 card leaves out (PAD-2145: the
+    sounds on the shots of the game's modes; the jukebox's own refusal, every Spike 3 title having no song modes)."""
     modes = SMo.load(project)
     from . import jukebox as JB
     out = []
-    for attr, words in (("turns", LEFT_OUT["turns"]), ("attract", LEFT_OUT["attract"]),
-                        ("shots", LEFT_OUT["shots"])):
-        if getattr(modes, attr):
-            out.append("%s: left out of this build: a Spike 3 card carries the music modes only."
-                       % (words[0].upper() + words[1:]))
+    if modes.shots:
+        prof = SMo.project_title(project, probe=True)
+        why = SMo.shot_refusal(prof) if prof is not None else SMo.NO_TITLE_SHOTS
+        out.append("Sounds on shots: %d sound(s) on the shots of the game's modes are left out of this build: %s."
+                   % (len(modes.shots), why.rstrip(".")))
     try:
         if JB.load(project).any:
-            out.append("The jukebox: left out of this build: a Spike 3 card carries the music modes only.")
+            prof = JB.project_title(project, probe=True)
+            why = JB.title_refusal(prof)
+            if why:
+                out.append("Jukebox: left out of this build: %s." % why.rstrip("."))
     except Exception:                                   # noqa: BLE001 - no jukebox record: nothing asked
         pass
     return out
@@ -419,6 +428,7 @@ class Spike3Music:
         self.gains = []                 # PAD-1909: [(mode, MenuSetting)] of the loudness rows that went in
         self.own_db = {}                # PAD-1909: {own_key: dB} MODE 1 LOUDNESS adds to mode 1's files
         self.n_reqs = 0                 # requests the runtime turns for them
+        self.mswaps = []                # PAD-2145: [(mode, stock key, mode's key)]
 
 
 def plan(project, modes, prof, reader, game_raw, log=None, only=False, adds=None, _room=True):
@@ -533,6 +543,7 @@ def plan(project, modes, prof, reader, game_raw, log=None, only=False, adds=None
     out = Spike3Music(setting, program, cfg, news, modes.count, len(mswaps),
                       profile=psetting if "\nprofile\t" in cfg else None)
     out.gains, out.n_reqs, out.own_db = gset, len(reqs), own_db
+    out.mswaps = mswaps                                 # PAD-2145: a mode's own files in turn key on them
     for m, s in gset:
         log("Music modes: MODE %d LOUDNESS is in the operator menu: it turns that mode's music up or down, "
             "-12 to +12 dB, starting at %+d." % (m, gains[m]), "info")

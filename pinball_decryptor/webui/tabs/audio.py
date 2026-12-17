@@ -523,6 +523,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._eq_job = None
         self._eq_busy = False
         self._uses = None           # rel -> [(request, name)] (PAD-635)
+        self._mixer_busy = False    # More > Name songs from the DJ Mixer (PAD-2172)
         self._variants = {}         # rel -> variants its file holds (PAD-637)
         self._parts = {}            # rel -> its song's pieces (PAD-1542)
         self._keep_whole = []       # ordered rels (Stern Spike 2 grow)
@@ -613,14 +614,14 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self.set(rows=[], sel=[], cur=None, status="", empty="",
                  scanning=False, folder="", folder_note=_NO_PROJECT_NOTE,
                  ffmpeg_missing=False, ffmpeg_text=_FFMPEG_WARN,
-                 col=None, level_cap=False, dups_cap=False, adv_cap=False,
+                 col=None, level_cap=False, level_staged=False, dups_cap=False, adv_cap=False,
                  trim_visible=True, trim_tip="", type_useful=False,
                  level="0", level_enabled=False, level_label="", level_all=True, level_modes=[],
                  can_clear=False,
                  running=False, profile_busy=False, adv_marker=False,
                  prefix="", sort={"key": "#0", "desc": False},
                  panes=dict(self._panes), dup_scanning=False,
-                 widths=self._saved_widths(), pex=False, modes_share=False, attract=None, mem=None)
+                 widths=self._saved_widths(), pex=False, modes_share=False, mixer=False, mixer_busy=False, attract=None, mem=None)
 
     # ------------------------------------------------------------------
     # small helpers
@@ -716,6 +717,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._eq = {}
         self._profiles = None
         self._uses = None
+        self.set(mixer=False)
         self._rep_mode = None
         self._scan_dir = ""
         self._dup_groups = None
@@ -726,7 +728,10 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self.audio_group_dups_var.set(False)
         if getattr(caps, "audio_loop_inject", False):
             col = "loop"
-        elif getattr(caps, "audio_keep_length_override", False):
+        elif getattr(caps, "audio_keep_length_override", False) \
+                and not self._audio_grow_active():
+            # PAD-2161: where the maker grows, "Cut to the original's length"
+            # takes the Full tick's place
             col = "keep"
         elif getattr(caps, "audio_level_offset", False):
             col = "lvl"
@@ -737,11 +742,23 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._adv_full = (mfr.key == "stern"
                           and getattr(mfr, "current_era", "spike2")
                           == "spike2")
+        # PAD-2124: the makers leveled at staging get the Level column beside
+        # their Loop / Full one, and the Advanced dialog's loudness row alone
+        staged = bool(getattr(caps, "audio_level_at_staging", False))
+        self._level_staged = staged
+        # PAD-2145: Spike 3's encoder reads the loudness row alone, but its
+        # "full" normalizes to the peak cap as Spike 2's does, and Profile vs
+        # stock reads its idx files the same way
+        self._adv_norm = self._adv_full or (
+            mfr.key == "stern"
+            and getattr(mfr, "current_era", "spike2") == "spike3")
         self.set(col=col, req_cap=False, req_note="",
                  level_cap=bool(getattr(caps, "audio_level_offset", False)),
+                 level_staged=staged,
                  dups_cap=getattr(mfr, "find_duplicate_sounds", None)
                  is not None,
-                 adv_cap=(mfr.key == "stern"), adv_full=self._adv_full,
+                 adv_cap=(mfr.key == "stern" or staged), adv_full=self._adv_full,
+                 adv_profile=self._adv_norm,
                  sel=[],
                  pex=bool(getattr(caps, "partition_explorer", False)),
                  profile_busy=False)
@@ -906,6 +923,12 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return frozenset()
         if not self._folder_matches(assets_dir):
             return frozenset()
+        if self._audio_grow_active():
+            # PAD-2161: every replacement keeps its own length unless it is
+            # cut to the original's (the box, or the right-click tick)
+            return frozenset(rel for rel, rep in self._assign.items()
+                             if rep and rel in self._by_rel
+                             and not self._cut_on(rel))
         return frozenset(rel for rel, rep in self._assign.items()
                          if rep and rel in self._by_rel
                          and self._keep.get(rel))
@@ -924,17 +947,17 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                          and self._loop.get(rel))
 
     def _audio_grow_active(self):
+        """Does this maker's Write play a longer replacement at its own length
+        (PAD-1186 Spike 3, PAD-843 Spike 2, PAD-2161 the rest)?  Then the tab
+        offers "Cut to the original's length" instead of Trim / pad."""
         mfr = self.mfr
-        if getattr(mfr, "key", None) != "stern":
+        grows = getattr(mfr, "audio_grows", None)
+        if grows is None:
             return False
-        # PAD-1186: a Spike 3 Write plays each sound at its own length too
-        # (spike3_write.plan_sounds: shorter in place, longer grows the
-        # container), so a replacement is staged whole there as well
-        if getattr(mfr, "current_era", "spike2") not in ("spike2", "spike3"):
+        try:
+            return bool(grows(self._scan_dir or None))
+        except Exception:                               # noqa: BLE001 - a plugin's guess is not fatal
             return False
-        # Always on since PAD-843 (no Advanced checkbox any more); only the
-        # engine-level PAD_STERN_AUDIO_GROW=0 turns it off.
-        return os.environ.get("PAD_STERN_AUDIO_GROW") != "0"
 
     # ------------------------------------------------------------------
     # scanning
@@ -1076,6 +1099,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         except Exception:                               # noqa: BLE001
             self._songs = set()
         self._uses = uses if isinstance(uses, dict) else None
+        # PAD-2172: a project too old for a request map gets one off its card first
+        self.set(mixer=self._uses is not None or bool(req_why))
         self._variants = variants if isinstance(variants, dict) else {}
         self._parts = parts if isinstance(parts, dict) else {}
         if self._uses is None and self._sort[0] == "rq":
@@ -3365,7 +3390,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return False
         if name is None:
             name = compat.simpledialog.askstring(
-                "Audio profiles", "The profile's name, as the operator menu shows it (up to %d characters):"
+                "Audio profiles", ("The profile's name (up to %d characters):"
+                                   if getattr(self, "_level_staged", False) else
+                                   "The profile's name, as the operator menu shows it (up to %d characters):")
                 % APr.NAME_MAX, initialvalue=pr["names"][p - 1] or APr.default_name(p))
             if name is None:
                 return False
@@ -3552,7 +3579,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         from ...core import audio_balance as AB
         adv = self._advanced or {}
         how = AB.MATCH if adv.get("loudness", "match") == "match" else (
-            AB.FULL if getattr(self, "_adv_full", True) else AB.OWN)
+            AB.FULL if getattr(self, "_adv_norm", getattr(self, "_adv_full", True)) else AB.OWN)
         try:
             project = int(float(adv.get("loudness_db") or 0))
         except (TypeError, ValueError):
@@ -6585,6 +6612,166 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         return True
 
     # ------------------------------------------------------------------
+    # More > Name songs from the DJ Mixer (PAD-2172)
+    # ------------------------------------------------------------------
+    _MIXER_TITLE = "Name songs from the DJ Mixer"
+
+    @rpc
+    def name_mixer_songs(self):
+        """More > Name songs from the DJ Mixer…: give a project extracted before PAD-2118 the
+        song names the game's DJ Mixer shows, without extracting it again. The game program is
+        read off the card the project came from (one picked by hand when that card has moved);
+        the project's own request map says which sound each song is."""
+        if self._running() or self._mixer_busy:
+            return False
+        if not self._slots or not self._scan_dir:
+            compat.messagebox.showinfo(
+                self._MIXER_TITLE, "Scan an assets folder first: the audio table is empty.")
+            return False
+        self._read_mixer(self._scan_dir, None)
+        return True
+
+    def _read_mixer(self, project, card):
+        """Read the DJ Mixer off *card* (None: the one the extract recorded) on a worker
+        thread, then :meth:`_mixer_read`."""
+        from ...plugins.stern import dj_mixer
+        self._mixer_busy = True
+        self.set(mixer_busy=True)
+        self.log("Reading the game's DJ Mixer songs off the card…", "info")
+
+        def log(msg, level="info", *_a, **_k):
+            self._post(self.log, msg, level)
+
+        def work():
+            got = songs = err = None
+            built = 0
+            try:
+                got = dj_mixer.project_program(project, card)
+                if got is not None and dj_mixer.needs_request_map(project):
+                    # PAD-2172: an extract older than the request map; read it off the card
+                    log("This project has no record of which sound each game request plays, "
+                        "so that is read off the card too. This can take a minute.")
+                    built = dj_mixer.build_request_map(project, got[1], log=log)
+                if got is not None:
+                    songs = dj_mixer.project_songs(project, got[0])
+            except Exception as e:                          # noqa: BLE001
+                err = e
+            self._post(self._mixer_read, project, got, songs, err, built)
+
+        threading.Thread(target=work, daemon=True, name="pad-audio-mixer").start()
+
+    def _mixer_read(self, project, got, songs, err, built=0):
+        self._mixer_busy = False
+        self.set(mixer_busy=False)
+        if project != self._scan_dir:
+            return                       # the tab moved to another project meanwhile
+        if built:
+            self.log("Replace Audio: recorded which sounds %d of the game's requests play, off "
+                     "the card." % built, "info")
+        if not self._mixer_apply(project, got, songs, err) and built:
+            self._scan_async()           # the new map's Requests column, whatever was decided
+
+    def _mixer_apply(self, project, got, songs, err):
+        """The rest of :meth:`_mixer_read`; True when it rescanned."""
+        from ...core import name_memory
+        from ...plugins.stern import dj_mixer
+        from ...plugins.stern.clip_sounds import _IDX_RE
+        title = self._MIXER_TITLE
+        if err is not None:
+            self.log("Replace Audio: couldn't read the DJ Mixer songs (%s)." % err, "error")
+            compat.messagebox.showerror(title, "Couldn't read the song names:\n%s" % err)
+            return
+        if got is None:
+            from ...plugins.stern.mode_project import project_card
+            rec = project_card(project)
+            where = rec.image if rec is not None and rec.image else ""
+            if not compat.messagebox.askyesno(
+                    title, "The song names are read from the card this project was extracted "
+                           "from, and that card isn't on this computer any more%s.\n\nPick the "
+                           "card image now?" % (":\n" + where if where else "")):
+                return
+            path = self._ask_path("open", "audio_mixer_card", "Pick the card image this "
+                                  "project came from", filetypes=[
+                                      ("SD-card image", "*.raw *.img *.bin"),
+                                      ("All files", "*.*")])
+            if path:
+                self._read_mixer(project, path)
+            return
+        if songs is None:
+            compat.messagebox.showinfo(
+                title, "The card's sound requests couldn't be matched to this project's sounds, "
+                       "so the songs can't be named.\n\nExtract the card again to get the song "
+                       "names.")
+            return
+        names, songs = songs
+        if not names:
+            compat.messagebox.showinfo(
+                title, "This game has no DJ Mixer song list, so there are no song names to "
+                       "add.")
+            return
+        by_idx = {}
+        for rel in self._by_rel:
+            folder, _s, base = rel.rpartition("/")
+            parts = name_memory.split_decode_name(base) if folder == "audio" else None
+            m = _IDX_RE.search(parts[0]) if parts else None
+            if m:
+                by_idx.setdefault(int(m.group(1)), rel)
+        # only a placeholder gives way (no name, Auto-name's "music" tag or words it guessed):
+        # a Sound Test name, a music ID title or one typed in Audio Properties stays
+        guesses = dj_mixer.placeholder_labels(project)
+        plan, named = [], 0
+        for _req, idx, name in songs:
+            rel = by_idx.get(idx)
+            if rel is None:
+                continue
+            have = name_memory.split_decode_name(rel.rpartition("/")[2])[1]
+            if not dj_mixer.is_placeholder(rel, have, guesses):
+                named += 1
+                continue
+            label = self._fit_label(rel, name_memory.sanitize_label(name))
+            if label and all(r != rel for r, _l in plan):
+                plan.append((rel, label))
+        if plan and not compat.messagebox.askyesno(
+                title, "Name %d song(s) with the names the game's DJ Mixer gives them?\n\n"
+                       "Each keeps its idx number, a song that already has a real name keeps "
+                       "it, and every DJ Mixer song is filed under Music." % len(plan)):
+            return
+        dj_mixer.write_songs(project, songs)
+        dj_mixer.fill_request_names(project, names)
+        self._stop_playback()
+        renames, failed = {}, []
+        for rel, label in plan:
+            try:
+                new_rel, _md5 = self._rename_slot(rel, label, "music")
+            except OSError as e:
+                failed.append("%s: %s" % (rel, e))
+                continue
+            renames[rel] = new_rel
+        self._repoint_baseline(renames)
+        if renames:
+            self._sel = [renames.get(r, r) for r in self._sel]
+            self._save_staged_changes()
+        for line in failed:
+            self.log("Replace Audio: couldn't rename %s" % line, "error")
+        self.log("Replace Audio: named %d song(s) from the game's DJ Mixer (%d found)."
+                 % (len(renames), len(names)), "success" if renames else "info")
+        # the scan files the songs under Music and shows their names in the Requests column
+        self._scan_async()
+        msg = ("Named %d song(s)." % len(renames) if renames else
+               "Every DJ Mixer song already has its name, so none were renamed.")
+        notes = ["All %d of the game's DJ Mixer songs are now filed under Music." % len(songs)
+                 if len(songs) == len(names) else
+                 "%d of the game's %d DJ Mixer songs are sounds in this project. They are now "
+                 "filed under Music." % (len(songs), len(names))]
+        if named and renames:
+            notes.append("%d already had a real name and kept it." % named)
+        if failed:
+            notes.append("%d couldn't be renamed:\n%s" % (
+                len(failed), "\n".join(failed[:10]) + ("\n…" if len(failed) > 10 else "")))
+        compat.messagebox.showinfo(title, msg + "".join("\n\n" + n for n in notes))
+        return True
+
+    # ------------------------------------------------------------------
     # More > Update callouts.csv from the names (PAD-1048)
     # ------------------------------------------------------------------
     def _callouts_from_names(self, callouts, rels=None, words=None):
@@ -7035,9 +7222,11 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         cfg["slot_seed_db"] = cfg.get("slot_seed_db") or 65
         cfg["experiment_idxs"] = str(cfg.get("experiment_idxs") or "")
         full = getattr(self, "_adv_full", True)
+        norm = getattr(self, "_adv_norm", full)
         return {"cfg": cfg, "defaults": dict(ADV_DEFAULTS), "full": full,
+                "norm": norm,
                 "loudness": [{"value": k, "label": v}
-                             for k, v in (LOUDNESS_CHOICES if full
+                             for k, v in (LOUDNESS_CHOICES if norm
                                           else LOUDNESS_CHOICES_OWN)],
                 "head": [{"value": k, "label": v} for k, v in HEAD_CHOICES],
                 "leadout": [{"value": k, "label": v}

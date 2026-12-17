@@ -536,7 +536,7 @@ class WebWindow:
             "Replace Images": g("replace_image"),
             "Replace Text": g("replace_text"),
             # not for a display of shades of one color (Stern SAM's DMD)
-            "Scenes": (g("scenes") and not g("dmd_shades")) or g("godot_scenes"),
+            "Scenes": (g("scenes") and not g("dmd_shades")) or g("godot_scenes") or g("ap_screens"),
             "Color Profile": ((g("replace_image") or g("replace_video"))
                               and not g("dmd_shades")),
             "Write": g("write"),

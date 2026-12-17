@@ -9,6 +9,7 @@ import { ScenesPage, ScenesActions } from "./text_scenes.js";
 import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
 import { FontBar, fontBarOpenAtStart, rememberFontBarOpen } from "./scene_fonts.js";
 import { GodotScenesPage, GodotActions, GODOT_INTRO } from "./godot_scenes.js";
+import { ApScreensPage, ApActions, AP_INTRO } from "./ap_screens.js";
 
 const INTRO = "Each scene of the card, drawn the way the machine draws it. Click a picture or a line of text to move, resize, recolour, hide or re-layer it, or add your own; Write puts it on the card. Preview colors change only the preview: the card is not changed.";
 
@@ -43,6 +44,7 @@ export default function ScenesTab() {
   const s = useNs("text_scenes");
   // PAD-2160: a game made with Godot has a scene editor of its own
   if (p.kind === "godot") return html`<${GodotTab} p=${p} />`;
+  if (p.kind === "ap") return html`<${ApTab} p=${p} />`;
   return html`<${SternScenes} p=${p} s=${s} />`;
 }
 
@@ -56,6 +58,17 @@ function GodotTab({ p }) {
   }
   return html`<div class="cpd-shell"><div class="page scenes-page">
     <${PageHead} title="Scenes" sub=${GODOT_INTRO}><${GodotActions} g=${g} /><//>
+    ${body}
+  </div></div>`;
+}
+
+function ApTab({ p }) {
+  const a = p.ap || {};
+  const body = p.empty === "no_project"
+    ? html`<${Empty} title="No project folder yet" icon="folder">Extract a card on the Extract tab (or open a project), and its loading screen and text styles show here.<//>`
+    : html`<${ApScreensPage} a=${a} empty=${p.empty} />`;
+  return html`<div class="cpd-shell"><div class="page scenes-page">
+    <${PageHead} title="Scenes" sub=${AP_INTRO}><${ApActions} a=${a} /><//>
     ${body}
   </div></div>`;
 }

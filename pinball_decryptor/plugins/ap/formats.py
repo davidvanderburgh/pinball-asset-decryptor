@@ -77,10 +77,13 @@ def create_zip(source_dir, out_path, progress_cb=None):
     """Create a deflate ZIP from *source_dir*, preserving relative paths.
 
     Skips the ``.checksums.md5`` baseline so it doesn't end up inside the
-    rebuilt package.
+    rebuilt package, and the ``.pad`` folder at the top, where the Scenes tab
+    keeps the untouched copy of each file it edits (PAD-2160).
     """
     files = []
-    for root, _dirs, names in os.walk(source_dir):
+    for root, dirs, names in os.walk(source_dir):
+        if os.path.normcase(os.path.abspath(root)) == os.path.normcase(os.path.abspath(source_dir)):
+            dirs[:] = [d for d in dirs if d != ".pad"]
         for name in names:
             if name == CHECKSUMS_FILE:
                 continue

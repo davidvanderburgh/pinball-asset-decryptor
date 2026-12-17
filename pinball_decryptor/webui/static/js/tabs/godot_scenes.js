@@ -50,8 +50,11 @@ function SceneList({ g }) {
   </div>`;
 }
 
-// the picture, with a box over each item; the picked one can be dragged and resized
-function Stage({ g }) {
+const GODOT_API = { select: "scenes.g_select", move: "scenes.g_move", box: "scenes.g_box" };
+
+// the picture, with a box over each item; the picked one can be dragged and resized.  The American Pinball page
+// (ap_screens.js) uses it too, with its own calls in *api*
+export function Stage({ g, api = GODOT_API }) {
   const wrap = useRef(null);
   const [fit, setFit] = useState(1);
   const [drag, setDrag] = useState(null);        // {mode, sx, sy, box}
@@ -78,7 +81,7 @@ function Stage({ g }) {
     // the last item drawn is the one on top
     const hit = [...nodes].reverse().find((n) => n.shown && n.box && x >= n.box[0] && y >= n.box[1]
       && x <= n.box[0] + n.box[2] && y <= n.box[1] + n.box[3]);
-    call("scenes.g_select", hit ? hit.path : "");
+    call(api.select, hit ? hit.path : "");
   };
   const start = (mode) => (e) => {
     if (!sel || !sel.box || !sel.movable) return;
@@ -107,9 +110,9 @@ function Stage({ g }) {
       const [x0, y0, w0, h0] = drag.box;
       setDrag(null);
       if (drag.mode === "move") {
-        if (Math.round(bx - x0) || Math.round(by - y0)) call("scenes.g_move", sel.path, Math.round(bx - x0), Math.round(by - y0));
+        if (Math.round(bx - x0) || Math.round(by - y0)) call(api.move, sel.path, Math.round(bx - x0), Math.round(by - y0));
       } else if (bx !== Math.round(x0) || by !== Math.round(y0) || bw !== Math.round(w0) || bh !== Math.round(h0)) {
-        call("scenes.g_box", sel.path, bx, by, bw, bh);
+        call(api.box, sel.path, bx, by, bw, bh);
       }
     };
     window.addEventListener("mousemove", move);
@@ -122,7 +125,7 @@ function Stage({ g }) {
     const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
     if (!d) return;
     e.preventDefault();
-    call("scenes.g_move", sel.path, d[0], d[1]);
+    call(api.move, sel.path, d[0], d[1]);
   };
   const box = drag ? drag.cur : sel && sel.box;
   const css = (b) => `left:${(b[0] - ox) * fit}px;top:${(b[1] - oy) * fit}px;width:${b[2] * fit}px;height:${b[3] * fit}px`;
@@ -155,7 +158,7 @@ function ItemTree({ g }) {
   </div>`;
 }
 
-function Num({ label, value, onCommit, disabled, title }) {
+export function Num({ label, value, onCommit, disabled, title }) {
   return html`<label class="gsc-num" ...${tip(title)}><span class="muted small">${label}</span>
     <${Field} sm type="number" value=${value == null ? "" : String(Math.round(value))} disabled=${disabled}
       onCommit=${(v) => { const n = Number(v); if (v !== "" && Number.isFinite(n) && n !== Math.round(value)) onCommit(n); }} />

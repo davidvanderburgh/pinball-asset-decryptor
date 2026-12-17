@@ -35,3 +35,10 @@
 .gsc-row input[type=color] { width: 44px; height: 24px; padding: 0; border: 1px solid var(--line-2); background: none; }
 .gsc-nudge { display: flex; gap: 4px; }
 .gsc-hint { padding: 8px; border: 1px dashed var(--line); border-radius: 6px; }
+
+/* PAD-2160: American Pinball's text styles (ap_screens.js) */
+.aps-styles { display: flex; flex-direction: column; gap: 10px; overflow: auto; min-height: 0; }
+.aps-style { display: flex; gap: 14px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+.aps-sample { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.aps-sample img { max-width: 100%; max-height: 90px; display: block; }
+.aps-ctl { flex: 0 0 220px; display: flex; flex-direction: column; gap: 4px; }

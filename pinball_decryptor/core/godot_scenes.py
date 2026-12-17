@@ -27,8 +27,9 @@ Other makers, and why they have no such editor (PAD-2160 survey): JJP and
 Pinball Brothers draw their screens in compiled code; Pedretti's layout is
 compiled into its ``pp`` program; Dutch Pinball's screens are Python code and
 encoded clips; Spooky's Unity titles keep scenes in Unity's binary asset
-files.  American Pinball lays its screens out in code too, but keeps its text
-colours in ``config/asset_list.yaml``; see core/ap_text_styles.py.
+files.  American Pinball keeps its loading bar and text styles in
+``config/asset_list.yaml``, and its newer titles' screens in
+``assets/defs/*.json``; see core/ap_screens.py.
 """
 
 import math

@@ -30,6 +30,9 @@ class AmericanPinballManufacturer(Manufacturer):
         # Emulate tab: any title from its .pkg on the game's own
         # FakePinPROC (tools/ap_emu).
         emulate_ap=True,
+        # PAD-2160: the Scenes tab's loading screen, text styles and (apiav
+        # titles) screen files (core/ap_screens.py).
+        ap_screens=True,
     )
     input_spec = InputSpec(
         label="American Pinball game files",

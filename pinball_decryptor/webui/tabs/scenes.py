@@ -15,6 +15,7 @@ instead (``kind`` "godot", the state under ``godot``).
 
 import os
 
+from ..ap_screens import ApScreens
 from ..godot_scenes import GodotScenes
 from ..rpc import rpc
 from .base import TabService
@@ -28,7 +29,8 @@ class ScenesTab(TabService):
         super().__init__(window)
         self._folder_var = None
         self.godot = GodotScenes(self)
-        self.set(folder="", empty="", kind="", godot={"on": False})
+        self.ap = ApScreens(self)
+        self.set(folder="", empty="", kind="", godot={"on": False}, ap={"on": False})
 
     def _scenes(self):
         text = self.window.service("text")
@@ -67,6 +69,15 @@ class ScenesTab(TabService):
         svc = self._scenes()
         assets = self._assets()
         # PAD-2160: a Godot game's scenes (and Spike 3 Pokemon's, which has no Stern scene trees)
+        # PAD-2160: American Pinball's loading screen, text styles and screen files
+        if self.cap("ap_screens"):
+            if assets and os.path.isdir(assets) and self.ap.open(assets):
+                self.set(empty="", folder=assets, kind="ap")
+                return True
+            self.set(empty=("apiav" if self.ap.kind == "apiav" else "no_ap")
+                     if assets and os.path.isdir(assets) else "no_project",
+                     folder="", kind="ap", maker="ap")
+            return False
         if self.cap("godot_scenes") or self.cap("scenes"):
             if assets and os.path.isdir(assets) and self.godot.open(assets):
                 self.set(empty="", folder=assets, kind="godot")
@@ -145,6 +156,39 @@ class ScenesTab(TabService):
     def g_revert(self):
         return self.godot.revert()
 
+    # -- American Pinball (webui/ap_screens.py) -----------------------------
+    @rpc
+    def a_page(self, page):
+        self.ap.pick_page(page)
+
+    @rpc
+    def a_select(self, path):
+        self.ap.select(path)
+
+    @rpc
+    def a_move(self, path, dx, dy):
+        return self.ap.move(path, dx, dy)
+
+    @rpc
+    def a_box(self, path, x, y, w, h):
+        return self.ap.set_box(path, x, y, w, h)
+
+    @rpc
+    def a_colour(self, path, hex_rgb):
+        return self.ap.set_colour(path, hex_rgb)
+
+    @rpc
+    def a_style(self, key, field, value):
+        return self.ap.set_style(key, field, value)
+
+    @rpc
+    def a_undo(self):
+        return self.ap.undo_last()
+
+    @rpc
+    def a_revert(self):
+        return self.ap.revert()
+
     # -- hooks -------------------------------------------------------------
     def refresh_after_revert(self):
         """PAD-569: Reset… closed the scenes (their undo could put back what it reset); the
@@ -160,6 +204,7 @@ class ScenesTab(TabService):
         # the selected one it opens the scenes again
         self.set(folder="", empty="", kind="")
         self.godot.close()
+        self.ap.close()
         if getattr(self, "_visible", False):
             self.ctx.loop.post(self._folder_changed)
 

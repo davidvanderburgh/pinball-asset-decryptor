@@ -12,6 +12,10 @@ emulator starts the Emulate tab with the project's changes.
 Everything is the project's (``attract_items`` in ``.staged_changes.json``,
 :mod:`...plugins.stern.attract_items`); the build makes the items clips of the game's video bank and the mode runtime
 plays them between the game's screens.
+
+PAD-2136: on a Jersey Jack Pinball, Spooky or Pinball Brothers card the page edits the title's own items instead
+(:mod:`...plugins.jjp.maker_attract`, the ``mk`` state and the ``mk_*`` calls): a round of photos, clips and text
+cards the game shows full screen in its attract every so often, kept in the title's mode folder with its modes.
 """
 
 import os
@@ -51,6 +55,15 @@ def _sound_of(it):
     return {"sound": it.sound, "sound_label": it.sound_label(),
             "sound_missing": bool(src) and it.sound != "own" and not os.path.isfile(src)}
 
+#: PAD-2136: the page on a JJP, Spooky or Pinball Brothers card
+MK_INTRO = ("Put your own photos, clips and text cards in the game's attract mode. Every so often the game shows "
+            "them full screen, one after another, then goes back to its own attract.")
+MK_NONE = "Pick the game's card on the Select card tab first: its attract items are kept with that game's modes."
+MK_MAKERS = {".jjp.": "Jersey Jack Pinball", ".spooky.": "Spooky", ".pb.": "Pinball Brothers"}
+MK_ITEM_TYPES = [("Pictures and clips", "*.png *.jpg *.jpeg *.bmp *.gif *.webp *.tif *.tiff *.mp4 *.mov *.m4v *.mkv "
+                  "*.avi *.webm *.wmv *.mpg *.mpeg *.ogv"), ("All files", "*.*")]
+MK_TEXT = "YOUR WORDS HERE"
+
 #: PAD-1407: the title card Replace the game's attract puts first when the project has no item of its own yet
 TITLE_TEXT = "YOUR GAME'S NAME\nPRESS START"
 
@@ -77,6 +90,185 @@ class AttractTab(TabService):
         self._look = None               # PAD-1843: the item whose look is open: ("round" | "set", index)
         self._screen = None             # the game's screen size the items are made at
         self._seq = 0
+        self.set(mk=None)               # PAD-2136: the JJP / Spooky / Pinball Brothers page
+
+    # -- PAD-2136: a JJP, Spooky or Pinball Brothers card -----------------------------------------------------------
+    def _mk(self):
+        """(custom modes module, title label) of the picked card when it is a JJP, Spooky or PB game, else (None, "")."""
+        from ...plugins.jjp import maker_attract as MA
+        CM = MA.maker(getattr(self.window, "current_mfr", None))
+        if CM is None:
+            return None, ""
+        v = getattr(self.window, "extract_input_var", None)
+        try:
+            card = (v.get() if v is not None else "").strip()
+        except Exception:                               # noqa: BLE001
+            card = ""
+        try:
+            label = CM.label_for_card(card) if card else ""
+        except Exception:                               # noqa: BLE001
+            label = ""
+        return CM, label or ""
+
+    def _mk_publish(self, error=""):
+        """Paint the maker page; False when the card is not a JJP, Spooky or PB game."""
+        from ...plugins.jjp import maker_attract as MA
+        CM, label = self._mk()
+        if CM is None:
+            if self.get("mk") is not None:
+                self.set(mk=None, intro=INTRO)
+            return False
+        maker = next((v for k, v in MK_MAKERS.items() if k in CM.__name__), "")
+        st = {"maker": maker, "label": label, "title": "", "items": [], "every": 60, "champions": True,
+              "champions_shown": MA.is_jjp(CM), "why": "" if label else MK_NONE, "error": error,
+              "limits": MA.limits(CM), "accept": ""}
+        if label:
+            try:
+                st["title"] = CM.display_name(label)
+                st["why"] = MA.why_not(CM, label)
+                got = MA.read(CM, label)
+                st.update(items=[dict(it, i=n) for n, it in enumerate(got["items"])], every=got["every"],
+                          champions=got["champions"])
+                ex = MA.exts(CM, label)
+                st["accept"] = ", ".join(ex["picture_file"] + ex["video_file"])
+            except Exception as e:                      # noqa: BLE001
+                st["error"] = error or "Could not read this game's mode folder: %s" % e
+        self.set(mk=st, intro=MK_INTRO, available=False, reading=False, why="")
+        return True
+
+    def _mk_items(self):
+        from ...plugins.jjp import maker_attract as MA
+        CM, label = self._mk()
+        if CM is None or not label or MA.why_not(CM, label):
+            raise ValueError("no JJP, Spooky or Pinball Brothers card picked")
+        return MA, CM, label, MA.read(CM, label)
+
+    def _mk_save(self, MA, CM, label, got, what="", **kw):
+        MA.write(CM, label, got["items"], **kw)
+        if what:
+            self.log("Attract: %s." % what, "info")
+        self._mk_publish()
+        modes = self.window.service("modes")            # the Modes tab shows the same title.cfg
+        if modes is not None and hasattr(modes, "jjp_refresh") and getattr(modes, "_jjp_label", ""):
+            try:
+                modes.jjp_refresh()
+            except Exception:                           # noqa: BLE001
+                pass
+        return True
+
+    @rpc
+    def mk_add_files(self, paths=None):
+        """Add pictures and clips (a dialog when *paths* is None), each copied into the title's mode folder."""
+        MA, CM, label, got = self._mk_items()
+        room = MA.limits(CM)["max"] - len(got["items"])
+        if room <= 0:
+            compat.messagebox.showinfo("Attract", "A game takes at most %d attract items." % MA.limits(CM)["max"])
+            return False
+        if paths is None:
+            start = self.window.last_browse_dir("attract")
+            picked = compat.filedialog.askopenfilenames(
+                title="Choose photos and clips for the attract mode", filetypes=MK_ITEM_TYPES,
+                initialdir=start if start and os.path.isdir(start) else "")
+            paths = list(picked) if isinstance(picked, (list, tuple)) else ([picked] if picked else [])
+        paths = [os.path.normpath(p) for p in paths if p][:room]
+        if not paths:
+            return False
+        self.window.remember_browse_dir("attract", os.path.dirname(paths[0]))
+        added, why = [], []
+        for p in paths:
+            it, w = MA.bring_in(CM, label, p)
+            if it is None:
+                why.append(w)
+                continue
+            got["items"].append(it)
+            added.append(it["file"])
+        if why:
+            self.log("Attract: " + " ".join(why), "warn")
+        if not added:
+            self._mk_publish(error=" ".join(why))
+            return False
+        return self._mk_save(MA, CM, label, got, "added %s" % ", ".join(added))
+
+    @rpc
+    def mk_add_text(self, text=None):
+        MA, CM, label, got = self._mk_items()
+        if len(got["items"]) >= MA.limits(CM)["max"]:
+            return False
+        lines = (text or MK_TEXT).replace("|", "\n").splitlines()
+        got["items"].append({"kind": "text", "file": "", "seconds": MA.limits(CM)["picture_seconds"],
+                             "text": "\n".join(lines)})
+        return self._mk_save(MA, CM, label, got, "a text card")
+
+    @rpc
+    def mk_text(self, i, text):
+        MA, CM, label, got = self._mk_items()
+        it = got["items"][int(i)]
+        lim = MA.limits(CM)
+        lines = [x.strip()[:lim["chars"]] for x in str(text or "").splitlines() if x.strip()][:lim["lines"]]
+        if not lines or it["kind"] != "text":
+            self._mk_publish()
+            return False
+        it.update(text="\n".join(lines), problem="")
+        return self._mk_save(MA, CM, label, got)
+
+    @rpc
+    def mk_seconds(self, i, seconds):
+        MA, CM, label, got = self._mk_items()
+        it = got["items"][int(i)]
+        lim = MA.limits(CM)
+        try:
+            s = int(float(seconds))
+        except (TypeError, ValueError):
+            s = it["seconds"]
+        it.update(seconds=max(0 if it["kind"] == "clip" else 1, min(lim["seconds_max"], s)), problem="")
+        return self._mk_save(MA, CM, label, got)
+
+    @rpc
+    def mk_move(self, i, delta):
+        MA, CM, label, got = self._mk_items()
+        i, j = int(i), int(i) + int(delta)
+        items = got["items"]
+        if 0 <= i < len(items) and 0 <= j < len(items):
+            items[i], items[j] = items[j], items[i]
+            return self._mk_save(MA, CM, label, got)
+        return False
+
+    @rpc
+    def mk_remove(self, i):
+        MA, CM, label, got = self._mk_items()
+        it = got["items"].pop(int(i))
+        return self._mk_save(MA, CM, label, got, "took off %s" % (it["file"] or "a text card"))
+
+    @rpc
+    def mk_set_every(self, seconds):
+        MA, CM, label, got = self._mk_items()
+        try:
+            s = int(float(seconds))
+        except (TypeError, ValueError):
+            return self._mk_publish()
+        return self._mk_save(MA, CM, label, got, every=s)
+
+    @rpc
+    def mk_champions(self, on):
+        MA, CM, label, got = self._mk_items()
+        return self._mk_save(MA, CM, label, got, champions=bool(on))
+
+    @rpc
+    def mk_open_folder(self):
+        _MA, CM, label, _got = self._mk_items()
+        from ...core import desktop
+        desktop.open_path(CM.title_dir(label))
+        return True
+
+    def on_manufacturer(self, mfr):
+        if self.shown():
+            if not self._mk_publish():
+                self._read()
+
+    def rail_needs(self):
+        # PAD-2136: a JJP, Spooky or PB title's items are its mode folder's, like the Modes tab's: no project
+        from ...plugins.jjp import maker_attract as MA
+        return "none" if MA.maker(getattr(self.window, "current_mfr", None)) is not None else None
 
     # -- the project ---------------------------------------------------------------------------------------------
     def _folder(self):
@@ -84,10 +276,12 @@ class AttractTab(TabService):
         return ((var.get() if var is not None else "") or "").strip()
 
     def on_project(self, folder):
-        if self.shown():                # PAD-1546: else on_show reads it
+        if self.shown() and not self._mk_publish():      # PAD-1546: else on_show reads it
             self._read()
 
     def on_show(self):
+        if self._mk_publish():                         # PAD-2136
+            return
         if self._folder() != self._project or self._rec is None:
             self._read()
         self._audio_ready()
@@ -224,6 +418,8 @@ class AttractTab(TabService):
     # -- the buttons -----------------------------------------------------------------------------------------------
     @rpc
     def refresh(self):
+        if self._mk_publish():
+            return True
         self._read()
         return True
 

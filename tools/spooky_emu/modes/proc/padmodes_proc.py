@@ -531,8 +531,9 @@ def join(game, mode_dir=None):
     port = os.environ.get("PADMODES_PORT", "")
     tr = make_trace(title, mode_dir or MODE_DIR)
     fd = make_feed(mode_dir or MODE_DIR)                 # PAD-2101: the score feed, modes or none
+    at = load_attract(title, mode_dir or MODE_DIR)       # PAD-2136: the owner's pictures, clips and cards
     _state["lights"] = make_lights(game, mode_dir or MODE_DIR)     # PAD-2139: shows need no PadRuntime
-    if not modes and not port and tr is None and fd is None:
+    if not modes and not port and tr is None and fd is None and not at["items"]:
         return None
     rt = make_runtime(game, modes, title, port)
     _state["runtime"] = rt                    # SkeletonGame holds only a weakref
@@ -546,6 +547,11 @@ def join(game, mode_dir=None):
             _state["page"] = make_page(game)
         except Exception:
             log("settings page: FAIL - %s" % traceback.format_exc())
+    if at["items"]:                                      # PAD-2136
+        try:
+            _state["attract"] = make_attract(game, at)
+        except Exception:
+            log("attract items: FAIL - %s" % traceback.format_exc())
     return rt
 
 
@@ -928,9 +934,234 @@ def _page_class(base):
                 log("settings page: drawing failed: %s" % traceback.format_exc())
     return PadPage
 
+# ============================================================================ attract items (PAD-2136)
+# tools/jjp_emu/jjp_attract.c is the reference; every runtime plays them the same way.  title.cfg:
+#   attract_item = <picture or clip of the mode folder> [seconds]   (a picture 6 s, a clip to its end)
+#   attract_item = text [seconds] <line>|<line>                      (up to 6 lines, 6 s)
+#   attract_every = <seconds>                                        (the game's own attract between rounds, 60)
+# Up to 16 items, a round of them in order, full screen on black over the game's attract.  A flipper button,
+# the game leaving attract (a game, the service menu) or the settings page takes the one up down.
+AT_MAX, AT_LINES, AT_LINE_CHARS = 16, 6, 63
+AT_CLIPS = ("mp4",)
+
+
+def load_attract(title, d):
+    """{items: [{kind 0 picture / 1 clip / 2 text, file, lines, secs}], every, font, color} from title.cfg."""
+    ev = (title.get("attract_every") or "").strip()
+    at = {"items": [], "every": 60 if not ev else min(3600, max(5, to_int(ev, 5))),
+          "font": title.get("font_title", ""), "color": title.get("title_color", ""), "dir": d}
+    for v in (title.get("attract_item") or "").split("\n"):
+        v = v.strip()
+        if not v:
+            continue
+        if len(at["items"]) >= AT_MAX:
+            log("title.cfg: more than %d attract_item lines; %s left out" % (AT_MAX, v))
+            continue
+        w, _sp, rest = v.partition(" ")
+        rest = rest.strip()
+        it = {"kind": 0, "file": "", "lines": [], "secs": 0.0}
+        if w == "text":
+            first, _sp, after = rest.partition(" ")
+            secs = 0
+            if re.match(r"^\d+$", first):
+                secs, rest = int(first), after.strip()
+            if not rest:
+                log("title.cfg: attract_item text with no words: left out")
+                continue
+            it.update(kind=2, secs=float(secs) if secs > 0 else 6.0,
+                      lines=[x.strip()[:AT_LINE_CHARS] for x in rest.split("|")][:AT_LINES])
+        else:
+            try:
+                secs = max(0.0, float(rest)) if rest else 0.0
+            except ValueError:
+                secs = 0.0
+            kind = 1 if w.rsplit(".", 1)[-1].lower() in AT_CLIPS else 0
+            it.update(kind=kind, file=w, secs=secs if secs > 0 or kind else 6.0)
+            if not os.path.isfile(os.path.join(d, w)):
+                log("attract item %d: no %s in the mode folder; left out" % (len(at["items"]) + 1, w))
+                it["bad"] = True
+        at["items"].append(it)
+    return at
+
+
+def _fit_layer(dmd, inner, w, h):
+    """inner's frames shown at w x h, the way a picture's frame is (Frame.scale(None, w, h)).  A clip's frames can
+    say the clip's size while the decoder has already drawn them at the screen's (the SDL2 builds), so the drawn
+    size is taken from the frame's surface; procgame's own ScaledLayer would crop such a frame and blow it up."""
+    class FitLayer(dmd.Layer):
+        def __init__(self):
+            dmd.Layer.__init__(self, False)
+            self.inner, self.fw, self.fh, self.said = inner, w, h, False
+
+        def next_frame(self):
+            f = self.inner.next_frame()
+            if f is None:
+                return None
+            size = getattr(getattr(f, "pySurface", None), "size", None)
+            if size and tuple(size) != (f.width, f.height):
+                if not self.said:
+                    log("clip: its frames come %dx%d, drawn at %dx%d" % (f.width, f.height, size[0], size[1]))
+                    self.said = True
+                f.width, f.height = int(size[0]), int(size[1])    # before any copy: a copy takes only that much
+            if (f.width, f.height) != (self.fw, self.fh):
+                f = f.copy()
+                f.scale(None, self.fw, self.fh)
+            return f
+    return FitLayer()
+
+
+def _service_on(game):
+    """The game's service menu is up (SkeletonGame's ServiceMode, or a mode of the game's named so)."""
+    try:
+        return any("service" in type(m).__name__.lower() for m in game.modes.modes)
+    except Exception:
+        return False
+
+
+def make_attract(game, at):
+    from procgame.game.advancedmode import AdvancedMode
+    return _attract_class(AdvancedMode)(game, at)
+
+
+def _attract_class(base):
+    class PadAttract(base):
+        """The owner's attract items, a round every attract_every seconds of the game's attract."""
+
+        def __init__(self, game, at):
+            super(PadAttract, self).__init__(game=game, priority=PRIORITY + 40, mode_type=getattr(base, "System", 1))
+            self.at, self.items, self.every = at, at["items"], float(at["every"])
+            self.cur, self.inside, self.next_at, self.until, self.clip = -1, False, 0.0, 0.0, None
+            self.layer = None
+            self.left, self.right = _flipper_names(game)
+            for n in (self.left, self.right):
+                if n:
+                    self.add_switch_handler(name=n, event_type="active", delay=None, handler=self.flipper)
+            q = getattr(game, "modes", None)
+            if q is not None and self not in q:
+                q.add(self)
+            log("attract items: %d, a round every %d s of the game's attract%s" % (
+                len(self.items), int(self.every), "; a flipper button takes one down" if self.left or self.right else ""))
+
+        def flipper(self, sw):
+            if self.cur >= 0:
+                self.stop("a flipper button")
+                self.next_at = time.time() + self.every
+            return None
+
+        def stop(self, why):
+            if self.cur < 0:
+                return
+            log("attract item %d down: %s" % (self.cur + 1, why))
+            self.cur, self.layer, self.clip = -1, None, None
+
+        def begin(self, i, t):
+            it = self.items[i]
+            if it.get("bad"):
+                return False
+            try:
+                self.layer = self.make_layer(it)
+            except Exception:
+                log("attract item %d: %s; left out" % (i + 1, traceback.format_exc().strip().splitlines()[-1]))
+                it["bad"] = True
+                self.layer = self.clip = None
+                return False
+            if self.layer is None:
+                it["bad"] = True
+                return False
+            self.cur = i
+            self.until = t + (it["secs"] if it["secs"] > 0 else 600.0)     # a clip with no seconds: its end, at most 10 min
+            log("attract item %d up: %s for %s" % (i + 1, ("text card " + it["lines"][0]) if it["kind"] == 2 else
+                                                   it["file"], "its seconds" if it["secs"] > 0 else "its length"))
+            return True
+
+        def make_layer(self, it):
+            from procgame import dmd
+            W, H = _display_size(self.game)
+            black = dmd.Frame(W, H)
+            black.fill_rect(0, 0, W, H, (0, 0, 0, 255))          # the game's attract never shows through
+            path = os.path.join(self.at["dir"], it["file"])
+            if it["kind"] == 2:
+                n = len(it["lines"])
+                lh = H * 0.8 / max(3, n)
+                y = (H - lh * n) / 2.0
+                f = _font(self.game, self.at["font"])
+                c = colour(self.at["color"])
+                for k, text in enumerate(it["lines"]):
+                    if f is None or not text:
+                        continue
+                    size, (tw, th) = _fit(f, text, int(W * 0.88), int(lh * 0.76 * 0.78))
+                    f.draw(black, text, int((W - tw) / 2), int(y + k * lh + (lh - th) / 2), c[:3], None, font_size=size)
+                return dmd.FrameLayer(opaque=True, frame=black)
+            if it["kind"] == 1:
+                v = dmd.MovieLayer(opaque=False, hold=True, repeat=False, movie_file_path=path)
+                self.clip = v
+                top = self.place(dmd, v, W, H, v.get_width(), v.get_height())
+            else:
+                fr = dmd.Animation().load(path).frames[0]
+                top = self.place(dmd, dmd.FrameLayer(opaque=False, frame=fr), W, H, fr.width, fr.height, frame=fr)
+            return dmd.GroupedLayer(W, H, [dmd.FrameLayer(opaque=True, frame=black), top], opaque=True)
+
+        def place(self, dmd, layer, W, H, w, h, frame=None):
+            w, h = max(1, int(w or W)), max(1, int(h or H))
+            k = min(float(W) / w, float(H) / h)
+            nw, nh = max(1, int(w * k)), max(1, int(h * k))
+            if frame is not None:
+                if (nw, nh) != (w, h):
+                    frame.scale(None, nw, nh)
+            else:
+                layer = _fit_layer(dmd, layer, nw, nh)     # a clip: always, its frames may not be the size they say
+            layer.set_target_position((W - nw) // 2, (H - nh) // 2)
+            return layer
+
+        def clip_over(self):
+            v = self.clip
+            if v is None:
+                return False
+            n = getattr(v, "frame_count", None) or getattr(getattr(v, "movie", None), "frame_count", None)
+            fp = getattr(v, "frame_pointer", None)
+            return bool(n) and fp is not None and fp >= int(n) - 1
+
+        def mode_tick(self):
+            try:
+                self.tick(time.time())
+            except Exception:
+                log("attract items: %s" % traceback.format_exc())
+
+        def tick(self, t):
+            page = _state.get("page")
+            page_open = page is not None and getattr(page, "open", False)
+            if _in_game(self.game) or _service_on(self.game) or page_open:
+                if self.cur >= 0:
+                    self.stop("the settings page opened" if page_open else
+                              "the service menu opened" if _service_on(self.game) else "the game left attract")
+                self.inside = False
+                return
+            if not self.inside:
+                self.inside, self.next_at = True, t + self.every
+            if self.cur >= 0:
+                ended = self.items[self.cur]["kind"] == 1 and self.clip_over()
+                if t < self.until and not ended:
+                    return
+                nxt = self.cur + 1
+                self.stop("the clip ended" if ended else "its time")
+                while nxt < len(self.items):
+                    if self.begin(nxt, t):
+                        return
+                    nxt += 1
+                self.next_at = t + self.every
+                return
+            if t < self.next_at:
+                return
+            for i in range(len(self.items)):
+                if self.begin(i, t):
+                    return
+            self.next_at = t + self.every
+    return PadAttract
+
+
 # ============================================================================ the mode files
 #: keys a mode file may give on several lines (PAD-1508), newline-joined as mkjjpmodes.py reads them
-REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "penalty": 8}
+REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "penalty": 8, "attract_item": 16}
 
 
 def parse(text, into=None):
@@ -2203,8 +2434,8 @@ def _runtime_class(base):
             if frame is not None:
                 if (nw, nh) != (w, h):
                     frame.scale(None, nw, nh)
-            elif (nw, nh) != (w, h):
-                layer = dmd.ScaledLayer(nw, nh, layer)
+            else:
+                layer = _fit_layer(dmd, layer, nw, nh)     # a video: always, its frames may not be the size they say
             layer.set_target_position(bx + (bw - nw) // 2, by + (bh - nh) // 2)
             return layer
 

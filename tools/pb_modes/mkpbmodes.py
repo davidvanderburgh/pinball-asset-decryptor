@@ -1167,8 +1167,67 @@ def level_lines(modes, port):
     return out
 
 
-def cfg_text(modes, port, font=None):
-    """padmodes.cfg (pbmodes.h reads it) for checked *modes*."""
+#: PAD-2136: the buttons whose press takes an attract item down, and the coin-door ones that keep them away a while
+ATTRACT_SERVICE = ("enter", "escape", "up", "down")
+
+
+def read_title(mode_dir):
+    """title.cfg as {key: value}, a repeated key's lines newline-joined."""
+    out = {}
+    p = os.path.join(mode_dir, "title.cfg")
+    if os.path.isfile(p):
+        with open(p, encoding="utf-8", errors="replace") as f:
+            for _n, k, v in ms().MJ.parse_cfg(f.read()):
+                out[k] = out[k] + "\n" + v if k in out and k == "attract_item" else v
+    return out
+
+
+def attract_items(title, port):
+    """PAD-2136: [{kind, file, seconds, lines}] of title.cfg's attract_item lines this game shows, in order."""
+    MJ = ms().MJ
+    exts = {k: ms().media_exts(port, k) for k in ("picture_file", "video_file")}
+    out = []
+    for v in (title.get("attract_item") or "").splitlines():
+        p, it = MJ.parse_attract_item(v.strip(), exts)
+        if p is None and len(out) < MJ.ATTRACT_MAX_ITEMS:
+            out.append(it)
+    return out
+
+
+def attract_lines(title, port):
+    """PAD-2136: padmodes.cfg's attract lines (pbmodes.h pa_cfg): the items, their round, look and buttons."""
+    items = attract_items(title, port)
+    if not items:
+        return []
+    MJ = ms().MJ
+    every = (title.get("attract_every") or "").strip()
+    every = min(max(int(every), MJ.ATTRACT_EVERY[0]), MJ.ATTRACT_EVERY[1]) if every.isdigit() else MJ.ATTRACT_EVERY[2]
+    out = ["attract_every %d" % every]
+    for it in items:
+        secs = it["seconds"] if it["kind"] != "clip" else it["seconds"] or 0
+        if it["kind"] == "text":
+            out.append("attract_item text %d %s" % (secs, "|".join(it["lines"])))
+        else:
+            out.append("attract_item %s %d %s" % ("pic" if it["kind"] == "picture" else "clip", secs,
+                                                    media_name(it["file"])))
+    if (title.get("font_title") or "").strip():
+        out.append("attract_font %s" % title["font_title"].strip())
+    h = (title.get("title_color") or "").strip().lstrip("#")
+    if re.match(r"^([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$", h):
+        out.append("attract_rgb %s" % (h if len(h) == 8 else h + "ff"))
+    ids = port.get("switch_ids") or {}
+    btn = [ids[k] for k in sorted(ids) if (k.endswith("_button") or re.match(r"^(left|right)_button_\d$", k)
+                                          or re.match(r"^coin_\d$", k) or k in ATTRACT_SERVICE)]
+    if btn:
+        out.append("abuttons %s" % " ".join("%d" % x for x in btn))
+    svc = [ids[k] for k in ATTRACT_SERVICE if k in ids]
+    if svc:
+        out.append("aservice %s" % " ".join("%d" % x for x in svc))
+    return out
+
+
+def cfg_text(modes, port, font=None, title=None):
+    """padmodes.cfg (pbmodes.h reads it) for checked *modes*; *title*: title.cfg's keys (PAD-2136's attract items)."""
     a = port["addr"]
     out = ["# PAD custom modes (PAD-2032): %s %s, %d mode%s" % (port["title"], port["version"], len(modes),
                                                                  "" if len(modes) == 1 else "s"),
@@ -1184,6 +1243,7 @@ def cfg_text(modes, port, font=None):
     gm = port.get("game_mode_addr") or {}
     index = {m.get("name"): k for k, m in enumerate(modes)}
     out += level_lines(modes, port)                 # PAD-2130
+    out += attract_lines(title or {}, port)         # PAD-2136
     for m in modes:
         out.append("mode")
         out.append("title %s" % (m.get("title") or m.get("name") or "MODE")[:47])
@@ -1300,7 +1360,8 @@ def build_cfg(mode_dir, port, out_dir):
     if problems:
         raise Refused("\n".join(problems))
     os.makedirs(out_dir, exist_ok=True)
-    for v in media_files(modes):
+    title = read_title(mode_dir)
+    for v in media_files(modes) + [it["file"] for it in attract_items(title, port) if it["file"]]:   # PAD-2136
         shutil.copyfile(os.path.join(mode_dir, v), os.path.join(out_dir, media_name(v)))
     for slug in sorted({m["video_mode"] for m in modes if m.get("video_mode")}):   # PAD-2037: its built files
         for n in ms().video_files(mode_dir, slug):
@@ -1316,7 +1377,7 @@ def build_cfg(mode_dir, port, out_dir):
         shutil.copyfile(src, os.path.join(out_dir, n))
     p = os.path.join(out_dir, CFG)
     with open(p, "w", encoding="utf-8", newline="\n") as f:
-        f.write(cfg_text(modes, port))
+        f.write(cfg_text(modes, port, title=title))
         if os.path.isfile(shows):                   # PAD-2139: each show light's lamp number (pb_lights.h)
             f.write("".join("lampid %d %s\n" % (n, name) for n, name in light_ids(shows, port)))
     return p, modes

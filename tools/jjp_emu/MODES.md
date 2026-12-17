@@ -175,6 +175,9 @@ lamp_blink = 4
 | `coil_holds` | `on` lets this title's modes hold coils (`coil_hold`). Off by default: a hold is a coil kept energised, so it is turned on per title once it has been watched on that machine. `mkjjpmodes.py check` names a `coil_hold` without it |
 | `handicap` | `on` adds a Handicap row for each of 4 players to CUSTOM CODE, so each player can get easier or harder custom modes. `<p1> [p2 p3 p4]` (each -3 to 3) is on, with those levels to start with. Off by default (PAD-2130) |
 | `difficulty` | `on` adds a Custom Mode Difficulty row (Very Easy to Extra Hard) to CUSTOM CODE, for every player. `very_easy`, `easy`, `medium`, `hard` or `extra_hard` is on, with that level to start with. Off by default (PAD-2130) |
+| `attract_item` | one of your own pictures, clips or text cards, shown full screen between the game's attract screens (PAD-2136). A line each, up to 16, played in order: `<file> [seconds]` for a picture (6 s by default) or a clip (to its end), or `text [seconds] <line>|<line>` (up to 6 lines). "Your photos, clips and text cards in attract" below |
+| `attract_every` | how often a round of `attract_item`s plays while the game is in attract: 5 to 3600 seconds, 60 by default (PAD-2136) |
+| `attract_champions` | `off` keeps the champion score tables of our modes out of attract (PAD-2136). On by default. JJP only |
 
 ## The game's own screen (PAD-1515)
 
@@ -384,6 +387,30 @@ Example: a 20 s mode needing 5 shots, for a +2 player on Easy: 20 x 120% x 110% 
 
 Spooky and Pinball Brothers games have no operator menu for us to add rows to. They get a page
 of their own for the same rows (docs/plans/pad2130_handicap.md).
+
+## Your photos, clips and text cards in attract (PAD-2136)
+
+The same idea as Stern's Attract tab (plugins/stern/attract_items.py), for JJP, Spooky and
+Pinball Brothers games. The owner's pictures, clips and text cards play full screen on black,
+as a round, every `attract_every` seconds while the game sits in attract.
+
+- Files live in the title's mode folder, named alone. The Attract tab copies a picked file in,
+  and makes it into a picture or clip format the game plays when it is not one already.
+- A flipper button, a game starting, or an operator menu takes an item down at once.
+- The checker (`mkjjpmodes.py`, `mkspkmodes.py`) refuses a file that is not in the folder,
+  a 17th item, seconds outside 1 to 600 and a text card of more than 6 lines.
+- A mode folder with attract items alone, and no `.mode` file, is a valid build.
+- `attract_champions = off` (JJP only) leaves our champion score tables out of attract.
+
+Runtimes:
+- JJP: `jjp_attract.c`, inside `jjpmodes.so`. It logs `attract items: N, a round every S s`,
+  then `attract item N up: ...` and `attract item N down: <why>`.
+- Pinball Brothers: `tools/padvm/pbmodes.h`. Any coin-door button keeps items away for 600 s,
+  as the game has no known service-menu flag.
+- Spooky: P-ROC, Unity and Godot titles. On Unity any coin-door button keeps items away for
+  300 s, as the game has no service-menu signal. Not on pinHeck titles: their dot-matrix display is run
+  by its own chip, with no files to show. Not on Alice Cooper: its screen is a separate player.
+
 
 ## Balls and coils (PAD-1353)
 

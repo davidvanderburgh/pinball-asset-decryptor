@@ -442,6 +442,7 @@ def set_files(project, slug, arch="arm"):
     has any, under the same name."""
     gen = os.path.join(MP.mode_folder(project, slug), GEN_DIR)
     sharp = os.path.join(gen, slug + SHARP_SUFFIX)
+    # parity: dispatch, Spike 3 takes the sharper art set
     if arch == "a64" and os.path.isfile(sharp):
         return [(slug + ".padgfx", sharp)]
     p = os.path.join(gen, slug + ".padgfx")

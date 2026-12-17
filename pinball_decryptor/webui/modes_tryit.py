@@ -77,6 +77,7 @@ def run_spike3_project(window, project):
     Spike 3 card as it is. True when the run was handed over, False when it was refused (the Emulate tab says why),
     None when *project* is not a Spike 3 card's (the caller starts the run its own way)."""
     from .tabs.lights import project_is_spike3
+    # parity: dispatch, Spike 3 Try it runs through spike3_modes
     if not project_is_spike3(project):
         return None
     emu, modes = window.service("emulate"), window.service("modes")
@@ -674,6 +675,7 @@ class TryItMixin:
                 % ("a %s card" % prof.label if prof is not None
                    else "the card this project was made from"))
         from ..plugins.stern import spike3 as _S3
+        # parity: dispatch, Spike 3 Try it runs through spike3_modes
         if _S3.is_spike3_card(card):
             return self._tryit_prepare_s3(project, card)      # PAD-1272
         found_modes, broken = MP.list_modes(project) if project else ([], [])

@@ -41,3 +41,29 @@ Example, the Co-op Play row on the Service menu tab:
   operator menu (On by default). On: the start menu offers the co-op and team
   games. Off: no co-op or team games, and scores go to Insider Connected as
   usual."
+
+## Platform parity
+
+New features usually land on Stern Spike 2 first. Keep "Spike 2 first" from
+turning into "Spike 2 only":
+
+- **Shared layer first, Spike 2 adapter second.** Put a feature's logic in
+  `core/` or in the shared mode-file format (`tools/jjp_emu/MODES.md`), and
+  keep the Stern-specific part (card layout, menu rows, the Spike 2 runtime)
+  behind it in `plugins/stern/`.
+- **Say which platforms it is for.** Every feature ticket names the platforms
+  it targets and the ones it ships on now.
+- **Every platform gate says why.** A line that keeps a feature to one maker,
+  era or CPU (`key == "stern"`, `_era == "spike2"`, `arch == "a64"`,
+  `is_spike3(prof)`, `if spike3:`, a `LEFT_OUT` list) carries a
+  `# parity: PAD-n` marker naming the ticket that ports it, or
+  `# parity: <the technical reason>`. Picking each era's own code for the
+  same feature is a reason too ("dispatch, each era has its own reader").
+  `tests/test_pad2165_parity.py` fails on a gate without one.
+- **The matrix is made from the code.** `python scripts/parity.py --write`
+  rewrites `docs/guide/parity.md` (every feature against every platform);
+  `python scripts/support_docs.py --write` rewrites the README table and
+  `docs/guide/manufacturers.md`. Both have tests that fail when the pages
+  drift. A new core feature with an `offered()` check goes in `CORE_ROWS` in
+  `scripts/parity.py`; a ticket that ports a feature to more platforms goes
+  in `PORTS` there until it ships.

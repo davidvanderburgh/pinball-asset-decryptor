@@ -234,6 +234,7 @@ def put_on_card(output, assets_dir, log=None, cancel=None, lvl=None, prepared=No
             return _too_big(output, assets_dir, work, rec, log, cancel, project_bytes, free)
         undo_dir = os.path.join(work, "undo")
         try:
+            # parity: a Spike 3 card is encrypted and keeps no undo data
             if is_spike3(output):
                 raise PB.BundleError("a Spike 3 card does not keep them")
             undo, undo_bytes = undo_entries(output, rec, undo_dir, log)
@@ -292,6 +293,7 @@ def clear_from_card(output, log=None):
         empty = os.path.join(work, ".empty")
         open(empty, "wb").close()
         jobs = [("%s/%s" % (PB.CARD_DIR, n), empty) for n in sorted(names)]
+        # parity: dispatch, each era has its own card writer
         if is_spike3(output):
             _spike3_grow(output, jobs, log)
         else:
@@ -351,6 +353,7 @@ def _original_id(rec):
 
 def _free_bytes(output):
     from . import card_size
+    # parity: dispatch, each era has its own free-space reader
     if is_spike3(output):
         with _games_tree(output) as r:
             sp = card_size.p3_space(r)
@@ -363,6 +366,7 @@ def is_spike3(image):
     """True when *image* is a Stern Spike 3 card (its project lives on the encrypted games volume)."""
     try:
         from . import spike3
+        # parity: dispatch, each era has its own card check, Spike 3 is encrypted
         return spike3.is_spike3_card(image)
     except Exception:                                   # noqa: BLE001
         return False
@@ -393,6 +397,7 @@ def _spike3_keys(image):
 def _games_tree(image):
     """An :class:`.ext4.Ext4Reader` over the games partition of the card image *image*: Spike 2's p3, or Spike 3's
     games volume unlocked with its key."""
+    # parity: dispatch, each era has its own games volume reader
     if is_spike3(image):
         from . import spike3_card
         from .ext4 import Ext4Reader
@@ -477,6 +482,7 @@ def _write(output, bundle, log):
         open(empty, "wb").close()
         jobs += [("%s/%s" % (PB.CARD_DIR, n), empty) for n in stale]
     jobs.append(("%s/%s" % (PB.CARD_DIR, PB.MANIFEST), os.path.join(bundle, PB.MANIFEST)))  # last: a whole bundle
+    # parity: dispatch, each era has its own card writer
     if is_spike3(output):
         _spike3_grow(output, jobs, log)
     else:

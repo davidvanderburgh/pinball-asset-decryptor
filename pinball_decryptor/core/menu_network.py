@@ -381,10 +381,10 @@ def apply_to_build(original, output, config, log=None, cancel=None, key_source=N
     ssh_card._regular(original)
     ssh_card._regular(output, allow_pending=True, writable=True)
     try:
-        s3 = _is_spike3(output)
+        s3 = _is_spike3(output)  # parity: dispatch, each era has its own card format
     except (OSError, ValueError, struct.error, ExtrasError) as e:
         raise ExtrasError(str(e)) from None
-    if s3:
+    if s3:  # parity: dispatch, each era has its own card format
         _apply_spike3(original, output, config, cancel=cancel, key_source=key_source)
         text = note(config, SPIKE3)
         if log:

@@ -23,13 +23,14 @@ def multiboot_platform(mfr):
     Stern card of the Spike 3 era, whose multi-boot card is built another way
     (PAD-1263: the "s3" platform)."""
     key = getattr(mfr, "key", "stern") or "stern"
+    # parity: dispatch, a Spike 3 multi-boot card is built another way
     if key == "stern":
         era = getattr(mfr, "current_era", None)
         try:
             era = era() if callable(era) else getattr(mfr, "_era", None)
         except Exception:                               # noqa: BLE001
             era = None
-        if era == "spike3":
+        if era == "spike3":  # parity: dispatch, a Spike 3 multi-boot card is built another way
             return "s3"
     return key
 
@@ -296,6 +297,7 @@ class MultibootTab(TabService):
         card…), only on the Stern platform, never during a run, and never
         over unsaved edits without the same question Browse… asks."""
         ext = self.window.service("extract")
+        # parity: gap, not ported yet: opening a multi-game card from Extract on other makers
         if ext is None or ext.get("ssd") or panel.platform != "stern":
             return False
         path = (ext.extract_input_var.get() or "").strip().strip('"')

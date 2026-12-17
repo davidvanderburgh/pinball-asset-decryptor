@@ -739,6 +739,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             col = None
         # Spike 2's encoder reads every Advanced lever; SAM and Spike 1 only
         # the loudness row (PAD-588), so they get that row alone
+        # parity: Spike 2 encoder reads every Advanced lever; other makers only the loudness row
         self._adv_full = (mfr.key == "stern"
                           and getattr(mfr, "current_era", "spike2")
                           == "spike2")
@@ -749,6 +750,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         # PAD-2145: Spike 3's encoder reads the loudness row alone, but its
         # "full" normalizes to the peak cap as Spike 2's does, and Profile vs
         # stock reads its idx files the same way
+        # parity: Spike 3 normalizes like Spike 2; other makers do not
         self._adv_norm = self._adv_full or (
             mfr.key == "stern"
             and getattr(mfr, "current_era", "spike2") == "spike3")
@@ -757,6 +759,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                  level_staged=staged,
                  dups_cap=getattr(mfr, "find_duplicate_sounds", None)
                  is not None,
+                 # parity: Advanced levers need the Stern encoder or leveling at staging
                  adv_cap=(mfr.key == "stern" or staged), adv_full=self._adv_full,
                  adv_profile=self._adv_norm,
                  sel=[],

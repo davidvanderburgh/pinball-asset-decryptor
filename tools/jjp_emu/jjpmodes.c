@@ -2324,6 +2324,10 @@ static int sg_recent_sample(void *smp)
     for (int k = 0; k < 16; k++) if (sg_recent[k] == smp && t - sg_recent_at[k] < 3000) return 1;
     return 0;
 }
+static void lsh_sound(void *v, int stream);     /* PAD-2139: light shows (jjp_lights.c) */
+static volatile int lsh_ses_ready;              /* PAD-2139: media_loader listed the game's se_ */
+static void *lsh_ptr(void);
+static void lsh_voice_end(void *v);
 /* the game's name for a voice: the se_ whose sample it plays (a stream has none) */
 static const char *sg_name(void *v, int stream)
 {
@@ -2349,7 +2353,7 @@ static int sg_start(void *v, int stream)
         if (hz) { sg_len_logged++; lg("mode sound: %.2f s long", (double)n / hz); }
     }
     if (mute && !ours) sg_starts[ch >= 0 && ch < 7 ? ch + 1 : 0]++;
-    if (ours || ch < 0 || !(mute & (1u << ch))) return 1;
+    if (ours || ch < 0 || !(mute & (1u << ch))) { if (!ours) lsh_sound(v, stream); return 1; }
     sg_refused++;
     if (sg_refused_logged < 80) { sg_refused_logged++; lg("game sounds: the game's %s (channel %d) not played: muted", sg_name(v, stream), ch); }
     return 0;
@@ -2365,6 +2369,7 @@ static void sg_forget(void *v)
 {
     pthread_mutex_lock(&sg_mu);
     sg_voice_t *e = sg_slot(v, 0);
+    lsh_voice_end(v);                      /* PAD-2139 */
     if (e) { e->dead = 1; e->mixer = NULL; }
     for (int i = 0; i < sg_nfades; i++) if (sg_fades[i].v == v) sg_fades[i--] = sg_fades[--sg_nfades];
     pthread_mutex_unlock(&sg_mu);
@@ -2707,7 +2712,7 @@ bool al_set_sample_instance_playing(void *i, bool on)
     static bool (*r)(void *, bool); if (!r) r = gs_real("al_set_sample_instance_playing");
     if (on && !sg_start(i, 0)) return false;
     if (!on && !sg_game_may_stop(i)) return true;     /* PAD-1991 */
-    if (!on) ov_stop(i);                   /* PAD-1991 */
+    if (!on) { ov_stop(i); lsh_voice_end(i); }        /* PAD-1991, PAD-2139 */
     return r(i, on);
 }
 bool al_stop_sample_instance(void *i)
@@ -2715,6 +2720,7 @@ bool al_stop_sample_instance(void *i)
     static bool (*r)(void *); if (!r) r = gs_real("al_stop_sample_instance");
     if (!sg_game_may_stop(i)) return true;                 /* PAD-1991 */
     ov_stop(i);                            /* PAD-1991 */
+    lsh_voice_end(i);                      /* PAD-2139 */
     return r(i);
 }
 bool al_detach_sample_instance(void *i)
@@ -2727,6 +2733,7 @@ bool al_set_audio_stream_playing(void *st, bool on)
 {
     static bool (*r)(void *, bool); if (!r) r = gs_real("al_set_audio_stream_playing");
     if (on && !sg_start(st, 1)) return false;
+    if (!on) lsh_voice_end(st);            /* PAD-2139 */
     return r(st, on);
 }
 void al_destroy_sample_instance(void *i)
@@ -3004,6 +3011,7 @@ static void *media_loader(void *arg)
         for (int k = 0; k < pms[i].nat; k++) want |= pms[i].at[k].own;
     }
     want |= vm_wants_music();
+    want |= lsh_ptr() != NULL;                  /* PAD-2139: a light show finds its song among the game's se_ */
     if (!want) return NULL;
     al_load_sample_ = sym("al_load_sample");
     se_csi = sym("_ZN11SoundEffect23create_sample_instancesEPKc");
@@ -3021,6 +3029,7 @@ static void *media_loader(void *arg)
     }
     lg("own sounds: %d of the game's %d sounds loaded", last, nses);
     learn_se_layout();
+    lsh_ses_ready = 1;                    /* PAD-2139: ses[] is whole */
     for (int i = 0; i < npm; i++) {              /* music = se_*: one of the game's own (PAD-1948) */
         pm_t *m = &pms[i];
         if (strncmp(m->music_file, "se_", 3) || !update_music_fn) continue;
@@ -8088,6 +8097,8 @@ static int stage_waiting(pm_t *m)
     return 0;
 }
 
+#include "jjp_lights.c"                   /* PAD-2139: light shows */
+
 void al_flip_display(void)
 {
     if (!real_flip) real_flip = dlsym(RTLD_NEXT, "al_flip_display");
@@ -8096,13 +8107,14 @@ void al_flip_display(void)
         pthread_mutex_lock(&mu);
         hud_in_flip = 1;                          /* PAD-1987: our own draws are never the game's bar */
         gs_frame();                               /* PAD-1515: a census of the game's own frame, before ours */
-        if (!our_lb && npm) build_lamp_buffer();
+        if (!our_lb && (npm || lsh)) build_lamp_buffer();
         load_pictures();                          /* on the render thread: bitmaps are GL textures */
         vm_start_loader();                        /* PAD-1674: a video mode's pictures, read into memory */
         per_frame();
         stock_frame();
         menu_frame();
         ts_frame();                               /* PAD-1992: a challenge's score table in attract */
+        lsh_frame();                              /* PAD-2139: a light show, while its song plays */
         int drew = 0; pm_t *shown = NULL;
         for (int i = 0; i < npm && !drew; i++)
             if (running(&pms[i]) && !pms[i].paused) {
@@ -8774,7 +8786,8 @@ static void *installer(void *arg)
     }
     pcl_load(moddir);                  /* PAD-2135: random clips, with modes or alone */
     cc_modes_loaded = 1;               /* PAD-2019: the modes' rows are declared */
-    if (!npm && !nst) { watch_only(); return NULL; }
+    lsh_load();                        /* PAD-2139: the light shows, on a card of modes or of only them */
+    if (!npm && !nst && !lsh) { watch_only(); return NULL; }
     /* Wait for the game's static constructors: a Switch gets its dispatch
      * pointer at +0x10 when its ctor runs. */
     for (int t = 0; t < 600; t++) {

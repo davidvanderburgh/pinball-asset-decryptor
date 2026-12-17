@@ -354,6 +354,169 @@ def _hook_run_loop(game):
     game.run_loop = run_loop      # run_proc_game: game = game_class(); game.run_loop(...)
 
 
+# ============================================================================ light shows (PAD-2139)
+# The Expression lights tab's shows (lights.show, lightshow.py beside this file: Stern's CAB FX arithmetic) on the
+# game's cabinet LEDs.  A show starts when the game plays its song (game.sound.play_music with that music key) and
+# ends with it (stop_music, another song, or the music no longer busy); the colours go through the game's own LED
+# controller at our priority and are handed back after.  It runs from game.tick, so attract has shows too.
+class LightShows(object):
+    def __init__(self, game, ls, lights, shows):
+        self.game, self.ls, self.lights, self.shows = game, ls, lights, shows
+        self.leds = []                 # (index into lights, led name)
+        self.cur, self.t0, self.painted, self.last = -1, 0.0, {}, 0.0
+        self.logged, self.heard, self.snd = 0, 0, None
+
+    def resolve(self):
+        g = self.game
+        self.ctl = getattr(g, "LEDs", None)
+        for k, (_lane, _side, _u, name) in enumerate(self.lights):
+            led = _item(getattr(g, "leds", None), name)
+            if led is not None and self.ctl is not None:
+                self.leds.append((k, led.name))
+        log("light shows: %d of %d lights on this machine" % (len(self.leds), len(self.lights)))
+
+    def hook_sound(self):
+        """Wrap the game's sound object's music calls (again when the game makes itself a new one)."""
+        snd = self.snd = getattr(self.game, "sound", None)
+        if snd is None:
+            return
+        me = self
+
+        def wrapped(f, n):              # each wrap its own call (a closure in the loop would share the last)
+            def wrap(*a, **k):
+                r = f(*a, **k)
+                try:
+                    me.music(n, (a[0] if a else k.get("key")) if n == "play_music" else None)
+                except Exception:
+                    log("light shows: %s failed: %s" % (n, traceback.format_exc()))
+                return r
+            return wrap
+        for nm in ("play_music", "stop_music", "fadeout_music"):
+            orig = getattr(snd, nm, None)
+            if orig is not None:
+                setattr(snd, nm, wrapped(orig, nm))
+
+    def hook(self):
+        me, snd = self, self.game.sound
+        self.hook_sound()
+        orig_tick = self.game.tick
+
+        def tick(*a, **k):
+            try:
+                me.tick()
+            except Exception:
+                log("light shows: tick failed: %s" % traceback.format_exc())
+                me.cur = -1
+            return orig_tick(*a, **k)
+        self.game.tick = tick           # run_loop calls self.tick() every pass
+        for s in self.shows:
+            if s.song and s.song not in [self.ls.key(m) for m in (getattr(snd, "music", {}) or {})]:
+                log("light show \"%s\": this game has no music %s" % (s.name, s.song))
+            elif s.song:
+                log("light show \"%s\" plays with %s" % (s.name, s.song))
+
+    def music(self, what, key):
+        if what == "play_music":
+            i = self.ls.find(self.shows, key)
+            if i < 0 and self.heard < 12:
+                self.heard += 1
+                log("light shows: the game plays %s, a song no show has" % key)
+            if self.cur >= 0:
+                self.stop("its song played again" if i == self.cur else "another song began")
+            if i >= 0:
+                self.cur, self.t0, self.logged = i, time.time(), 0
+                log("light show \"%s\" on: its song started (%s)" % (self.shows[i].name, key))
+        elif self.cur >= 0:
+            self.stop("the game stopped its song")
+
+    def stop(self, why):
+        s, el = self.shows[self.cur], time.time() - self.t0
+        self.cur = -1
+        for name in list(self.painted):
+            try:
+                self.ctl.disable(name, priority=PRIORITY)
+            except Exception:
+                pass
+        n, self.painted = len(self.painted), {}
+        if n and hasattr(self.game, "update_lamps"):
+            try:
+                self.game.update_lamps()
+            except Exception:
+                pass
+        log("light show \"%s\" over (%s) after %.1f s: %d lights back to the game" % (s.name, why, el, n))
+
+    def tick(self):
+        if getattr(self.game, "sound", None) is not self.snd:
+            self.hook_sound()
+            log("light shows: the game made a new sound player; its music is heard again")
+        if self.cur < 0:
+            return
+        now = time.time()
+        if now - self.last < 0.02:      # 50 frames a second, as the other makers' runtimes
+            return
+        self.last = now
+        el = int((now - self.t0) * 1000)
+        s = self.shows[self.cur]
+        if el > 500:
+            try:
+                import pygame
+                if not pygame.mixer.music.get_busy():
+                    self.stop("its song ended")
+                    return
+            except Exception:
+                pass
+        if self.ls.done(s, el):
+            self.stop("the show's steps ran out")
+            return
+        shown = []
+        for k, name in self.leds:
+            c = self.ls.show_colour(self.lights, s, k, el)
+            if c is None:
+                if name in self.painted:
+                    del self.painted[name]
+                    self.ctl.disable(name, priority=PRIORITY)
+                continue
+            hx = "%06x" % c
+            if self.painted.get(name) != hx:
+                self.ctl.enable(name, priority=PRIORITY, color=hx)
+                self.painted[name] = hx
+            shown.append("%s #%s" % (name, hx))
+        if el // 1000 >= self.logged and self.logged < 3:
+            self.logged += 1
+            log("light show \"%s\" %d ms in: %s" % (s.name, el, ", ".join(shown[:3]) or "game's own"))
+
+
+def make_lights(game, d):
+    """The light-show player when the folder has a lights.show with shows, else None."""
+    p, lp = os.path.join(d, "lights.show"), os.path.join(_HERE, "lightshow.py")
+    if not os.path.isfile(p) or os.path.exists(os.path.join(d, "off")):
+        return None
+    try:
+        ns = {"__name__": "lightshow", "__file__": lp}
+        with open(lp) as f:
+            exec(compile(f.read(), lp, "exec"), ns)
+
+        class _LS(object):
+            pass
+        ls = _LS()
+        ls.__dict__.update(ns)
+        lights, shows = ls.load(p)
+        log("light shows: %d from %s, %d lights" % (len(shows), p, len(lights)))
+        if not shows or not lights:
+            return None
+        for s in shows:
+            log("  show \"%s\" song %s%s" % (s.name, s.song or "(none)", ", looped" if s.loop else ""))
+        pl = LightShows(game, ls, lights, shows)
+        pl.resolve()
+        if not pl.leds:
+            return None
+        pl.hook()
+        return pl
+    except Exception:
+        log("light shows: off - %s" % traceback.format_exc())
+        return None
+
+
 def join(game, mode_dir=None):
     """Read the mode files and add PadRuntime to the game (once)."""
     if _state["made"]:
@@ -368,6 +531,7 @@ def join(game, mode_dir=None):
     port = os.environ.get("PADMODES_PORT", "")
     tr = make_trace(title, mode_dir or MODE_DIR)
     fd = make_feed(mode_dir or MODE_DIR)                 # PAD-2101: the score feed, modes or none
+    _state["lights"] = make_lights(game, mode_dir or MODE_DIR)     # PAD-2139: shows need no PadRuntime
     if not modes and not port and tr is None and fd is None:
         return None
     rt = make_runtime(game, modes, title, port)

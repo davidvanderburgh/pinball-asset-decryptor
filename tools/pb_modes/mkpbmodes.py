@@ -33,6 +33,7 @@ CFG = "padmodes.cfg"
 #: the Network tab's Score feed (PAD-2120, pinball_decryptor/plugins/pb/score_feed.py): the runtime posts each game's
 #: scores to the owner's server
 FEED_CFG = "scorefeed.cfg"
+LIGHTS_FILE = "lights.show"                    # PAD-2139: the light shows (pinball_decryptor/plugins/maker_lights.py)
 
 _MS = []
 
@@ -1307,13 +1308,30 @@ def build_cfg(mode_dir, port, out_dir):
     feed = os.path.join(mode_dir, FEED_CFG)
     if os.path.isfile(feed):                        # PAD-2120: the score feed, read beside padmodes.cfg (pb_feed.h)
         shutil.copyfile(feed, os.path.join(out_dir, FEED_CFG))
+    shows = os.path.join(mode_dir, LIGHTS_FILE)
+    if os.path.isfile(shows):                       # PAD-2139: the title's light shows, read beside padmodes.cfg
+        shutil.copyfile(shows, os.path.join(out_dir, LIGHTS_FILE))
     for n, src in ms().clip_files(mode_dir):        # PAD-2135: random clips, read beside padmodes.cfg (padclips.h)
         os.makedirs(os.path.dirname(os.path.join(out_dir, n)), exist_ok=True)
         shutil.copyfile(src, os.path.join(out_dir, n))
     p = os.path.join(out_dir, CFG)
     with open(p, "w", encoding="utf-8", newline="\n") as f:
         f.write(cfg_text(modes, port))
+        if os.path.isfile(shows):                   # PAD-2139: each show light's lamp number (pb_lights.h)
+            f.write("".join("lampid %d %s\n" % (n, name) for n, name in light_ids(shows, port)))
     return p, modes
+
+
+def light_ids(shows, port):
+    """(lamp number, name) of each light lights.show names that the port's game has."""
+    ids = dict(port.get("lamp_ids") or [])
+    out = []
+    with open(shows, encoding="utf-8") as f:
+        for ln in f:
+            w = ln.split(None, 4)
+            if len(w) == 5 and w[0] == "light" and w[4].strip() in ids:
+                out.append((int(ids[w[4].strip()]), w[4].strip()))
+    return out
 
 
 def main(argv=None):

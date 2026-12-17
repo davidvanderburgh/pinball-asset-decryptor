@@ -1213,6 +1213,18 @@ scores, and with `live` each ball, score and player change, to the owner's own s
 (docs/plans/score_feed.md). It is `jjp_feed.c`; it is armed even when the folder has no modes, and its log lines start
 `score feed:` in jjpmodes.log.
 
+## Light shows (PAD-2139)
+
+`lights.show` in a title's folder (the Hot rails page writes it: the app names the page as JJP names these lights) holds shows for the cabinet lights: rails,
+cabinet sides, back panel and topper. Each show belongs to one of the game's songs (`se_BG_Main` is the song
+`bg_main`). While the game plays that song, the runtime paints the show's lights over the game's own, at 50 frames a
+second, with Stern's patterns (`lightshow.h`, copied from Stern's cabinet code). When the song stops or the show
+runs out, it gives the lights back to the game. It is `jjp_lights.c`; it runs even when the folder has no modes, and
+its log lines start `light show` in jjpmodes.log. The cabinet strips on Godfather sit on the CAB board, which only the
+Collector's Edition has, so an SE or LE paints none of them (`light shows: 0 of 449 lights on this machine`).
+The same file plays on Spooky (P-ROC `padmodes_proc.py`, Unity `PadLights.cs`) and Pinball Brothers games
+(`tools/padvm/pb_lights.h`). On titles without cabinet lights (Wonka, Godot and pinHeck Spooky titles) the tab says so.
+
 ## Random clips (PAD-2135)
 
 Stern's random clips (the Video tab's right-click > Random clips): one of the game's clips plays one of several at

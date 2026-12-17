@@ -127,7 +127,7 @@ def test_rules_scene_menu_and_filters():
 
 
 # ------------------------------------------------------ per manufacturer
-def test_the_tab_is_shown_only_for_stern_spike2_spike1_and_pb(tmp_path):
+def test_the_tab_is_shown_only_where_the_game_text_can_be_edited(tmp_path):
     with web_app(tmp_path) as w:
         keys = {m.key for m in w.window.manufacturers}
         for mfr in MFRS:
@@ -137,8 +137,10 @@ def test_the_tab_is_shown_only_for_stern_spike2_spike1_and_pb(tmp_path):
             w.drain()
             tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}
             st = w.state("text")
-            # PAD-1732: Pinball Brothers' lines live in its game programs
-            assert tabs["text"]["visible"] == (mfr in ("stern", "pb")), mfr
+            # PAD-1732: Pinball Brothers' lines live in its game programs;
+            # PAD-2159: BoF, Spooky and AP read theirs from the game too
+            assert tabs["text"]["visible"] == (
+                mfr in ("stern", "pb", "bof", "spooky", "ap")), mfr
             # a manufacturer switch leaves nothing of the last one behind
             assert st["rows"] == [] and st["view"] == []
             assert st["sel"] is None and not st["can_edit"]

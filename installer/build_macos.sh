@@ -249,6 +249,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.emulator_log" \
     --hidden-import "pinball_decryptor.plugins.stern.cards" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1" \
+    --hidden-import "pinball_decryptor.plugins.stern.sam_text" \
+    --hidden-import "pinball_decryptor.plugins.stern.godot_text" \
     --hidden-import "pinball_decryptor.plugins.stern.sam_audio" \
     --hidden-import "pinball_decryptor.plugins.pinmame_classic.sam_sound" \
     --hidden-import "pinball_decryptor.plugins.pinmame_classic.capcom" \

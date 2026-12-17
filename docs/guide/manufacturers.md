@@ -11,9 +11,9 @@ and [Multi-boot cards](multi-boot.md).
 
 - **Games:** 6 (Houdini, Oktoberfest, Hot Wheels, Legends of Valhalla, Galactic Tank Force, Barry-O's BBQ)
 - **Reads:** `.pkg` (AES-256-CBC encrypted ZIP)
-- **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
-  Profile, Write, Mod Pack, Compare, Emulate, Modes, Video Modes, Network,
-  Visual Pinball
+- **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
+  Text, Color Profile, Write, Mod Pack, Compare, Emulate, Modes, Video
+  Modes, Network, Visual Pinball
 
 - **One key opens every title.** The game tree is an encrypted ZIP behind
   a small header, and a single static key decrypts every title from 2020
@@ -27,9 +27,9 @@ and [Multi-boot cards](multi-boot.md).
 
 - **Games:** 4 (Labyrinth, Dune, Winchester, Bon Jovi)
 - **Reads:** `.fun`
-- **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
-  Profile, Write, Mod Pack, Compare, Emulate, Multi-boot, Modes, Video
-  Modes, Network, Visual Pinball
+- **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
+  Text, Color Profile, Write, Mod Pack, Compare, Emulate, Multi-boot, Modes,
+  Video Modes, Network, Visual Pinball
 
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
   4/29, Dune 5/13) BOF ships a custom Godot pack no public extractor reads,
@@ -325,9 +325,9 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
 
 - **Games:** 14 (Beetlejuice, Evil Dead, R&M, Halloween, Looney Tunes, etc.)
 - **Reads:** `.pkg`, `.ed`, `.scooby`, `.beetlejuice`, `.looney`, `.iso`, `.zip`
-- **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
-  Profile, Write, Mod Pack, Compare, Emulate, Multi-boot, Modes, Video
-  Modes, Network, Visual Pinball
+- **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
+  Text, Color Profile, Write, Mod Pack, Compare, Emulate, Multi-boot, Modes,
+  Video Modes, Network, Visual Pinball
 - **Inside the tabs:** Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in
@@ -526,7 +526,8 @@ needed, so a PC with WSL but no distro can emulate.
 - **Games:** 26 (Mustang, Metallica, AC/DC, TRON: Legacy, The Walking Dead, Star Trek, X-Men, The Avengers, Avatar, Iron Man, Spider-Man, Batman: The Dark Knight, Indiana Jones, CSI, Family Guy, Shrek, Pirates of the Caribbean, World Poker Tour, etc.), every version PinMAME has (375)
 - **Reads:** the code update as Stern ships it for the USB stick: the `.bin` (The Walking Dead 1.05: `.ebi`), the `.zip` it comes in, or a MAME romset zip
 - **Writes:** a copy of that `.bin` with your sounds, pictures and animation frames in, for the game's USB update
-- **Tabs:** Extract, Replace Audio, Replace Images, Write, Mod Pack, Compare
+- **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Write, Mod
+  Pack, Compare
 - **Inside the tabs:** PinMAME capture, Auto-transcribe, Music ID
 
 | Extracted | Count on TRON | Replace notes |

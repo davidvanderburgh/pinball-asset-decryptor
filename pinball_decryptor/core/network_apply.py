@@ -86,8 +86,10 @@ def to_card(path, *, wifi=None, buttons=None, stern_from=None, log=None, progres
         work = Path(tmp)
         part = work / 'rootfs.img'
         with remote_setup._Opened(path) as (info, plain):
-            if info.get('platform') != 'stern-spike2':
-                raise ExtrasError('These options are for Stern Spike 2 cards only.')
+            platform = info.get('platform')
+            # PAD-2147: remote buttons go on a Spike 3 card too; the Wi-Fi start-up is Spike 2's alone
+            if platform != 'stern-spike2' and not (platform == 'stern-spike3' and wifi is None):
+                raise ExtrasError(NOT_HERE)
             size = plain.size
             if shutil.disk_usage(tmp).free < size + (64 << 20):
                 raise ExtrasError('Not enough free space on this computer (%d MB needed) to change the card.'
@@ -114,7 +116,8 @@ def to_card(path, *, wifi=None, buttons=None, stern_from=None, log=None, progres
                 if ws['enabled'] == want_on and ws['band5'] == want_band and (want_band or ws['stern_module']):
                     wifi = None
             if buttons is not None:
-                bs = remote_buttons.inspect_root(r)
+                bs = (remote_buttons.inspect_root_s3(r) if platform == remote_buttons.SPIKE3
+                      else remote_buttons.inspect_root(r))
                 want = bool(buttons.get('enabled'))
                 if bs['enabled'] == want and (want or not (bs['hooked'] or bs['file'])):
                     buttons = None
@@ -133,7 +136,8 @@ def to_card(path, *, wifi=None, buttons=None, stern_from=None, log=None, progres
                 stern = wifi_card._stern_module(stern_from)
             wifi_card.prepare_rootfs(part, work, {'enabled': on, 'band5': band}, stern, cancel=cancel)
         if buttons is not None:
-            remote_buttons.prepare_rootfs(part, work, bool(buttons.get('enabled')), cancel=cancel)
+            remote_buttons.prepare_rootfs(part, work, bool(buttons.get('enabled')), cancel=cancel,
+                                          platform=platform)
         expected = ssh_card._hash_file(part)
         if expected == before:
             say('%s already has %s.' % (what, _said(wifi, buttons)), 'ok')
@@ -240,6 +244,11 @@ def _real(machine, path):
     return real if re.match(r'^/[A-Za-z0-9._/+-]{1,200}$', real) and '/../' not in real else path
 
 
+#: PAD-2147: what marks a Spike 3 machine (its system folder on the games partition)
+S3_MARK = '/games/spike3'
+NOT_HERE = 'The Wi-Fi start-up is for Stern Spike 2 cards only. Remote buttons work on Spike 2 and Spike 3.'
+
+
 def plan_machine(machine, *, wifi=None, buttons=None, stern_module=None):
     """What :func:`to_machine` would do: ``(puts, links, removes)``, *puts* ``{path: (bytes, mode)}`` only for
     files that differ from what the machine has.  Raises ExtrasError for a machine that cannot take it."""
@@ -248,10 +257,28 @@ def plan_machine(machine, *, wifi=None, buttons=None, stern_module=None):
                   % ' '.join(_q(p) for p in (wifi_card.OVERRIDE, wifi_card.LINK) + wifi_card.BAND_PATHS + (
                                               wifi_card.HOOK, remote_buttons.SO, remote_buttons.MONITOR,
                                               remote_buttons.MODE_SO, remote_buttons.MENU_SO,
-                                              remote_buttons.REC_SO) + remote_buttons.rec_owners()), 40)
+                                              remote_buttons.REC_SO, remote_buttons.S3_WRAP, S3_MARK)
+                                              + remote_buttons.rec_owners()), 40)
     lines = out.splitlines()
     kernel = lines[0].strip() if lines else ''
     have = {line[5:] for line in lines if line.startswith('have ')}
+    if S3_MARK in have:
+        # PAD-2147: a Spike 3 machine takes remote buttons (its own form of them) and nothing else here
+        if wifi is not None:
+            raise ExtrasError(NOT_HERE)
+    if S3_MARK in have and buttons is not None:
+        on = bool(buttons.get('enabled'))
+        script = _read(machine, remote_buttons.MONITOR)
+        if script is None:
+            raise ExtrasError(remote_buttons.NOT_STOCK)
+        puts[_real(machine, remote_buttons.MONITOR)] = (remote_buttons.s3_monitor_text(script, on).encode('utf-8'),
+                                                        0o755)
+        if on:
+            puts[remote_buttons.SO] = (remote_buttons.shim_bytes(remote_buttons.SPIKE3), 0o755)
+            puts[remote_buttons.S3_WRAP] = (remote_buttons.S3_WRAP_TEXT.encode(), 0o755)
+        else:
+            removes += [p for p in (remote_buttons.SO, remote_buttons.S3_WRAP) if p in have]
+        buttons = None
     if wifi is not None:
         on, band = bool(wifi.get('enabled')), bool(wifi.get('enabled') and wifi.get('band5'))
         if on and wifi_card.HOOK not in have:
@@ -352,6 +379,68 @@ def to_machine(machine, *, wifi=None, buttons=None, stern_module=None, log=None,
     if restart:
         say('Restarting the machine: it reads these files only when it starts.', 'info')
         machine.reboot()
+    return 'done'
+
+
+# ---- PAD-2173: let another computer in, over remote access, without pulling the card ------------------------------
+#: where remote access keeps the keys it trusts on a running machine: Stern Spike 2, then Spike 3 and JJP
+KEY_FILES = ('/home/root/.ssh/authorized_keys', '/root/.ssh/authorized_keys')
+
+
+def keys_to_machine(machine, keys, log=None):
+    """Add *keys* (authorized_keys lines: another computer's PAD key, your own SSH program's) to the keys *machine*
+    (a connected ``remote_send`` machine) already trusts, and this computer's own.  None is taken off, so the
+    computer doing it can never lock itself or anyone else out; taking a key off is a Write without it.  The
+    machine reads the file at every login, so it is not restarted.  ``'done'``, or ``'already'`` when it trusted
+    them all (nothing is written)."""
+    from . import card_extras
+    say = log or (lambda *_a: None)
+    wanted = card_extras.validate_keys(card_extras.with_pad_key(keys or ''))
+    path = next((p for p in KEY_FILES if _read(machine, p) is not None), '')
+    if not path:
+        raise ExtrasError("This machine's remote access keeps its keys somewhere PAD does not know, so none "
+                          "were added.")
+    had = _read(machine, path).decode('utf-8', 'replace').replace('\r\n', '\n')
+    had_ids = {card_extras.key_id(line.strip()) for line in had.splitlines()} - {None}
+    seen, lines = set(), []
+    for line in had.splitlines() + wanted.splitlines():
+        line = line.strip()
+        ident = card_extras.key_id(line)
+        if line and ident is None:
+            lines.append(line)                          # a comment the machine had stays where it was
+            continue
+        if not line or ident in seen:
+            continue
+        seen.add(ident)
+        lines.append(line)
+    data = ('\n'.join(lines) + '\n').encode('utf-8')
+    added = len(seen - had_ids)
+    if not added:
+        say('The machine already lets these computers in.', 'ok')
+        return 'already'
+    path = _real(machine, path)
+    tmp = path + '.pad-new'
+    rc, out = _sh(machine, 'touch %s 2>/dev/null && echo PAD_W' % _q(tmp), 30)
+    remounted = 'PAD_W' not in out
+    if remounted:                                       # Stern's system partition is read-only while it runs
+        rc, out = _sh(machine, 'mount -o remount,rw / 2>&1 && echo PAD_RW', 60)
+        if 'PAD_RW' not in out:
+            raise ExtrasError("The machine's system partition could not be opened for writing: %s"
+                              % out.strip()[-160:])
+    try:
+        with machine.sftp.open(tmp, 'wb') as f:
+            f.write(data)
+        rc, out = _sh(machine, 'sha1sum %s' % _q(tmp), 60)
+        if (out.split() or [''])[0] != hashlib.sha1(data).hexdigest():
+            _sh(machine, 'rm -f %s' % _q(tmp), 30)
+            raise ExtrasError('The keys did not arrive on the machine as sent; nothing was changed.')
+        rc, out = _sh(machine, 'chmod 600 %s && mv -f %s %s && sync && echo PAD_PUT' % (_q(tmp), _q(tmp), _q(path)), 60)
+        if 'PAD_PUT' not in out:
+            raise ExtrasError('The machine did not take the keys: %s' % out.strip()[-200:])
+    finally:
+        if remounted:
+            _sh(machine, 'sync; mount -o remount,ro / 2>/dev/null; true', 60)
+    say('The machine trusts %d more key%s now.' % (added, '' if added == 1 else 's'), 'ok')
     return 'done'
 
 

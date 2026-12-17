@@ -34,6 +34,7 @@ class ImageSetsService(TabService):
 
     def _stern(self):
         mfr = self.mfr
+        # parity: image sets are Stern scene variants
         return mfr is not None and getattr(mfr, "key", "") == "stern"
 
     def _hook(self):
@@ -166,7 +167,8 @@ class ImageSetsService(TabService):
     #: the services told when the set picked changes (each has ``on_image_set(n)``)
     # Simon (2026-11-29): "I don't see why the user can't managed themes [in Scenes] as he can in images" - Scenes has
     # the same picker now, and one theme is picked for both tabs
-    LISTENERS = ("images", "text_scenes")
+    # Simon (2026-12-16, "Go with the tied version"): the Video tab picks a theme's clips on the same picker
+    LISTENERS = ("images", "text_scenes", "video")
 
     def _use(self, n, **more):
         """Pick set *n* and tell the tabs that show it; told once per real change."""

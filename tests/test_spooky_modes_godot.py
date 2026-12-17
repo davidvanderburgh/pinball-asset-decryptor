@@ -179,7 +179,7 @@ def test_health_counts_load_with_the_runtime_whether_or_not_a_mode_plays():
     points the game program's own write/read/close at the Warden counters (padgdhealth.c)."""
     g = os.path.join(ROOT, "tools", "spooky_emu", "modes", "godot")
     gd = open(os.path.join(g, "pad_modes.gd"), encoding="utf-8").read()
-    ready = gd[gd.index("func _ready()"):gd.index("Warden.sw_active.connect")]
+    ready = gd[gd.index("func _ready()"):gd.index("_Hw.sw_active.connect")]
     assert "\t_health()\n" in ready
     body = gd[gd.index("func _health()"):gd.index("func playing()")]
     assert 'OS.set_environment("PAD_HEALTH_DIR", log_path.get_base_dir())' in body

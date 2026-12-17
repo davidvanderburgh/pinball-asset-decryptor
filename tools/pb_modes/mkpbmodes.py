@@ -30,6 +30,10 @@ PORTS = os.path.join(HERE, "ports")
 EXAMPLES = os.path.join(HERE, "examples")
 ENGINE = "freewpc"
 CFG = "padmodes.cfg"
+#: the Network tab's Score feed (PAD-2120, pinball_decryptor/plugins/pb/score_feed.py): the runtime posts each game's
+#: scores to the owner's server
+FEED_CFG = "scorefeed.cfg"
+LIGHTS_FILE = "lights.show"                    # PAD-2139: the light shows (pinball_decryptor/plugins/maker_lights.py)
 
 _MS = []
 
@@ -1147,6 +1151,22 @@ def lamp_rgb(h):
     return sum(((v * 15 + 127) // 255) << sh for v, sh in ((r, 16), (g, 8), (b, 0)))
 
 
+def level_lines(modes, port):
+    """PAD-2130: title.cfg's handicap and difficulty (every mode carries the title's keys) and the flipper buttons
+    that drive the operator's page (pbmodes.h pl_tick)."""
+    MJ = ms().MJ
+    t = modes[0] if modes else {}
+    _p, (hc_on, hc) = MJ.parse_handicap(t.get("handicap", ""))
+    _p, (df_on, df) = MJ.parse_difficulty(t.get("difficulty", ""))
+    if not (hc_on or df_on):
+        return []
+    ids = port.get("switch_ids") or {}
+    out = ["levels %d %s %d %d" % (int(hc_on), " ".join("%d" % x for x in hc), int(df_on), df)]
+    if ids.get("left_button") is not None and ids.get("right_button") is not None:
+        out.append("pbuttons %d %d" % (ids["left_button"], ids["right_button"]))
+    return out
+
+
 def cfg_text(modes, port, font=None):
     """padmodes.cfg (pbmodes.h reads it) for checked *modes*."""
     a = port["addr"]
@@ -1163,9 +1183,12 @@ def cfg_text(modes, port, font=None):
     snd = port.get("sound_ids") or {}
     gm = port.get("game_mode_addr") or {}
     index = {m.get("name"): k for k, m in enumerate(modes)}
+    out += level_lines(modes, port)                 # PAD-2130
     for m in modes:
         out.append("mode")
         out.append("title %s" % (m.get("title") or m.get("name") or "MODE")[:47])
+        if (m.get("use_handicap") or "yes").strip().lower() == "no":
+            out.append("hc_off 1")
         parent = (m.get("inside") or "").strip()
         if parent in index and parent != m.get("name"):
             out.append("inside %d" % index[parent])
@@ -1282,10 +1305,33 @@ def build_cfg(mode_dir, port, out_dir):
     for slug in sorted({m["video_mode"] for m in modes if m.get("video_mode")}):   # PAD-2037: its built files
         for n in ms().video_files(mode_dir, slug):
             shutil.copyfile(os.path.join(mode_dir, n), os.path.join(out_dir, n))
+    feed = os.path.join(mode_dir, FEED_CFG)
+    if os.path.isfile(feed):                        # PAD-2120: the score feed, read beside padmodes.cfg (pb_feed.h)
+        shutil.copyfile(feed, os.path.join(out_dir, FEED_CFG))
+    shows = os.path.join(mode_dir, LIGHTS_FILE)
+    if os.path.isfile(shows):                       # PAD-2139: the title's light shows, read beside padmodes.cfg
+        shutil.copyfile(shows, os.path.join(out_dir, LIGHTS_FILE))
+    for n, src in ms().clip_files(mode_dir):        # PAD-2135: random clips, read beside padmodes.cfg (padclips.h)
+        os.makedirs(os.path.dirname(os.path.join(out_dir, n)), exist_ok=True)
+        shutil.copyfile(src, os.path.join(out_dir, n))
     p = os.path.join(out_dir, CFG)
     with open(p, "w", encoding="utf-8", newline="\n") as f:
         f.write(cfg_text(modes, port))
+        if os.path.isfile(shows):                   # PAD-2139: each show light's lamp number (pb_lights.h)
+            f.write("".join("lampid %d %s\n" % (n, name) for n, name in light_ids(shows, port)))
     return p, modes
+
+
+def light_ids(shows, port):
+    """(lamp number, name) of each light lights.show names that the port's game has."""
+    ids = dict(port.get("lamp_ids") or [])
+    out = []
+    with open(shows, encoding="utf-8") as f:
+        for ln in f:
+            w = ln.split(None, 4)
+            if len(w) == 5 and w[0] == "light" and w[4].strip() in ids:
+                out.append((int(ids[w[4].strip()]), w[4].strip()))
+    return out
 
 
 def main(argv=None):

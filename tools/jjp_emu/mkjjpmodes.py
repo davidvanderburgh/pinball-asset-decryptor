@@ -168,7 +168,8 @@ install)
     rm -rf "$J/padmodes.new" && mkdir -p "$J/padmodes.new" \
         && cp -r "$SRC/padmodes/." "$J/padmodes.new/" || fail "could not copy the modes"
     chown -R 0:0 "$J/padmodes.new"; chmod 0755 "$J/padmodes.new/jjpmodes.so"
-    chmod 0644 "$J/padmodes.new/modes/"* "$J/padmodes.new/build.json" "$J/padmodes.new/version.txt" 2>/dev/null
+    find "$J/padmodes.new/modes" -type f -exec chmod 0644 {} + 2>/dev/null
+    chmod 0644 "$J/padmodes.new/build.json" "$J/padmodes.new/version.txt" 2>/dev/null
     rm -rf "$J/padmodes" && mv "$J/padmodes.new" "$J/padmodes" || fail "could not put the modes in place"
     cp "$SRC/padmodes.sh" "$J/scripts/padmodes.sh" && chmod 0755 "$J/scripts/padmodes.sh" \
         || fail "could not write scripts/padmodes.sh"
@@ -240,13 +241,17 @@ def stick(a):
             print("problem: " + p)
         if problems and not a.force:
             raise Refused("%d problem(s) in %s (--force writes it anyway)" % (len(problems), a.modes))
-        if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)):
+        if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)) \
+                and not os.path.isfile(os.path.join(a.modes, CLIPS_CFG)) \
+                and not os.path.isfile(os.path.join(a.modes, LIGHTS_FILE)) \
+                and not os.path.isfile(os.path.join(a.modes, SEED_FILE)):     # PAD-2135 clips, PAD-2139 light shows, PAD-2140 default settings: alone too
             raise Refused("no .mode files in %s" % a.modes)
         tc = os.path.join(a.modes, "title.cfg")
         if not game and os.path.isfile(tc):
             with open(tc, encoding="utf-8") as f:
                 game = next((v for _n, k, v in parse_cfg(f.read()) if k == "game"), "")
-        names = ", ".join(m.get("name") or m["file"] for m in modes) or "the score feed"
+        names = ", ".join(m.get("name") or m["file"] for m in modes) or (
+            "the score feed" if os.path.isfile(os.path.join(a.modes, FEED_CFG)) else "random clips")
         versions = content_version(a.modes, getattr(a, "pad_version", None))
     if not re.match(r"^[A-Za-z0-9_.-]*$", game):
         raise Refused("game %r: letters, digits, _ . - only" % game)
@@ -279,7 +284,7 @@ def stick(a):
             ("game", game),
             ("modes", [collections.OrderedDict((k, m_.get(k, "")) for k in ("file", "name", "start", "seconds", "points"))
                        for m_ in modes]),
-            ("media", [fn for fn, _p in folder_files(a.modes) if media_kind(fn)]),
+            ("media", [fn for fn, _p in folder_files(a.modes) if media_kind(fn) and "/" not in fn]),
             ("so_sha256", sums[0][0]),
         ])
         manifest.update(versions)                 # PAD-1997: content_version, pad_version, version_line
@@ -411,6 +416,8 @@ KEYS = collections.OrderedDict([
     ("score_table_every", "int"), ("score_table_seconds", "int"),
     # PAD-2019: a row of its own under CUSTOM CODE in the game's SETTINGS menu, read with jm_setting
     ("setting", "setting"),
+    # PAD-2130: no: the mode plays as written whatever the handicap and difficulty rows say
+    ("use_handicap", ("yes", "no")),
 ])
 #: keys a mode file may give on several lines, and how many lines the runtime takes (PAD-1508)
 REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "progress": 32, "setting": 16}
@@ -458,6 +465,8 @@ TITLE_KEYS = collections.OrderedDict([
     ("hud_bar", "hud_bar"),
     # PAD-2019: a stock CUSTOM CODE row's default, or "off the card" (the Service menu tab's ticks)
     ("stock_setting", "stock_setting"),
+    # PAD-2130: a handicap row per player, a difficulty row for every player (MODES.md "Handicap and difficulty")
+    ("handicap", "handicap"), ("difficulty", "difficulty"),
 ])
 #: how many screen_move + screen_hide lines the runtime takes (jjpmodes.c GS_MOVES)
 MAX_SCREEN_LINES = 64
@@ -599,6 +608,84 @@ STOCK_SETTINGS = (
 )
 STOCK_OFF = "off the card"
 
+# ---- PAD-2130: a handicap for each player and a difficulty for every player --------------------------------------
+# The same rows and sums on every runtime (jjpmodes.c hc_*, the Spooky and PB runtimes): MODES.md "Handicap and
+# difficulty". They change our modes only: a mode's seconds and ball saves are the level's share of what the file
+# says, its shots to finish (complete) and starts needed (start_count above 1) the other way round.
+#: handicap levels, the lowest the hardest; the time share of each (the count share is 200 - it)
+HANDICAP_LEVELS = (-3, -2, -1, 0, 1, 2, 3)
+HANDICAP_TIME = (70, 80, 90, 100, 110, 120, 130)
+#: the players a row each
+HANDICAP_PLAYERS = 4
+#: Spike 2's GAME DIFFICULTY presets (plugins/stern/handicap.py DIFF_TIMER_PCT, Medium the file as written)
+DIFFICULTY_NAMES = ("Very Easy", "Easy", "Medium", "Hard", "Extra Hard")
+DIFFICULTY_KEYS = ("very_easy", "easy", "medium", "hard", "extra_hard")
+DIFFICULTY_TIME = (125, 110, 100, 90, 75)
+DIFFICULTY_MEDIUM = 2
+#: the rows (jjpmodes.c hc_rows, word for word): key, label, help without its "<default> by default."
+HANDICAP_ROW = ("hcap%d", "Player %d Handicap", "Player %d's custom modes: + easier, - harder.")
+DIFFICULTY_ROW = ("difficulty", "Custom Mode Difficulty", "Makes custom modes easier or harder.")
+
+
+def parse_handicap(v):
+    """title.cfg `handicap = on | off | <p1> [p2 p3 p4]` -> (problem or None, (on, [four default levels]))."""
+    w = (v or "").strip().lower()
+    if w in ("", "off", "no"):
+        return None, (False, [0] * HANDICAP_PLAYERS)
+    if w in ("on", "yes"):
+        return None, (True, [0] * HANDICAP_PLAYERS)
+    got = [x for x in re.split(r"[\s,]+", w) if x]
+    if len(got) > HANDICAP_PLAYERS or not all(re.match(r"^[-+]?\d+$", x) for x in got):
+        return "must be on, off or up to %d levels, -3 to 3 (player 1 first)" % HANDICAP_PLAYERS, None
+    lv = [int(x) for x in got]
+    if any(x < -3 or x > 3 for x in lv):
+        return "a level is -3 to 3", None
+    return None, (True, lv + [0] * (HANDICAP_PLAYERS - len(lv)))
+
+
+def parse_difficulty(v):
+    """title.cfg `difficulty = on | off | very_easy ... extra_hard` -> (problem or None, (on, default index))."""
+    w = (v or "").strip().lower()
+    if w in ("", "off", "no"):
+        return None, (False, DIFFICULTY_MEDIUM)
+    if w in ("on", "yes"):
+        return None, (True, DIFFICULTY_MEDIUM)
+    for i, (k, n) in enumerate(zip(DIFFICULTY_KEYS, DIFFICULTY_NAMES)):
+        if w in (k, n.lower()):
+            return None, (True, i)
+    return "must be on, off or one of %s" % ", ".join(DIFFICULTY_KEYS), None
+
+
+def level_scale(n, handicap=0, difficulty=DIFFICULTY_MEDIUM, count=False):
+    """*n* (seconds, or a count of shots with *count*) at a handicap level and a difficulty, as every runtime
+    works it out: integer shares, rounded, never below 1; 0 stays 0."""
+    if n <= 0:
+        return n
+    th = HANDICAP_TIME[handicap + 3]
+    td = DIFFICULTY_TIME[difficulty]
+    if count:
+        th, td = 200 - th, 200 - td
+    return max(1, (n * th * td + 5000) // 10000)
+
+
+def level_rows(title_cfg):
+    """[{key, label, values, default, help}] of the handicap and difficulty rows *title_cfg* (a dict) asks for,
+    in the runtime's order; the default as the value's name (handicap: "-3" ... "3")."""
+    rows = []
+    bad, got = parse_handicap(title_cfg.get("handicap", ""))
+    if not bad and got[0]:
+        for p in range(1, HANDICAP_PLAYERS + 1):
+            d = str(got[1][p - 1])
+            rows.append({"key": HANDICAP_ROW[0] % p, "label": HANDICAP_ROW[1] % p,
+                         "values": [str(x) for x in HANDICAP_LEVELS], "default": d,
+                         "help": stock_help(HANDICAP_ROW[2] % p, d)})
+    bad, got = parse_difficulty(title_cfg.get("difficulty", ""))
+    if not bad and got[0]:
+        d = DIFFICULTY_NAMES[got[1]]
+        rows.append({"key": DIFFICULTY_ROW[0], "label": DIFFICULTY_ROW[1], "values": list(DIFFICULTY_NAMES),
+                     "default": d, "help": stock_help(DIFFICULTY_ROW[2], d)})
+    return rows
+
 
 def stock_help(help_, default):
     """A stock row's help line as the machine shows it."""
@@ -626,6 +713,10 @@ def parse_stock_setting(v):
 def check_value(kind, v, port=None):
     """-> a problem string, or None."""
     words = _names(v)
+    if kind == "handicap":
+        return parse_handicap(v)[0]
+    if kind == "difficulty":
+        return parse_difficulty(v)[0]
     if kind == "stock_setting":
         return parse_stock_setting(v)[0]
     if kind == "setting":
@@ -990,7 +1081,7 @@ def check_modes(mode_dir, port=None):
         problems.append("title.cfg: game_type_picture = %s, but there is no %s in the mode folder" % (pic, pic))
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
     stocks = sorted(f for f in os.listdir(mode_dir) if f.endswith(".stock"))
-    if not files and not stocks:
+    if not files and not stocks and not os.path.isfile(os.path.join(mode_dir, "pad_defaults.seed")):
         problems.append("no .mode or .stock files in %s" % mode_dir)
     if len(files) > MAX_MODES:
         problems.append("%d modes: the runtime takes %d, the rest are ignored" % (len(files), MAX_MODES))
@@ -1302,6 +1393,10 @@ def video_problems(mode_dir, fn, m):
 
 # ============================================================================= build
 FEED_CFG = "scorefeed.cfg"                   # PAD-2101: the score feed's address, read by jjp_feed.c
+LIGHTS_FILE = "lights.show"                  # PAD-2139: the light shows, read by jjpmodes.c (pinball_decryptor/plugins/maker_lights.py)
+CLIPS_CFG = "clips.cfg"                      # PAD-2135: random clips (padclips.h), their files in clips/
+CLIPS_DIR = "clips"
+SEED_FILE = "pad_defaults.seed"              # PAD-2140: default settings, written by jjpmodes.c on a fresh machine
 
 
 def folder_files(mode_dir):
@@ -1309,12 +1404,18 @@ def folder_files(mode_dir):
     sound, picture and video file (a mode's own media, PAD-1352), every mode's built code
     (<name>.so, PAD-1384; its .cpp and blocks stay home) and every video mode's built files (its
     <slug>.vmpack and .vmcfg beside its pictures, sounds and clips, PAD-1674; its document stays home)
-    and the score feed's scorefeed.cfg (PAD-2101)."""
+    and the score feed's scorefeed.cfg (PAD-2101), the default settings' pad_defaults.seed (PAD-2140), random
+    clips' clips.cfg with clips/<file> (PAD-2135), and the title's light shows, lights.show (PAD-2139)."""
     out = []
     for fn in sorted(os.listdir(mode_dir)):
         p = os.path.join(mode_dir, fn)
-        if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so", ".vmpack", ".vmcfg")) or fn in ("title.cfg", FEED_CFG) or media_kind(fn)):
+        if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so", ".vmpack", ".vmcfg")) or fn in ("title.cfg", FEED_CFG, SEED_FILE, LIGHTS_FILE) or media_kind(fn)
+                               or (fn == CLIPS_CFG and os.path.isdir(os.path.join(mode_dir, CLIPS_DIR)))):
             out.append((fn, p))
+    d = os.path.join(mode_dir, CLIPS_DIR)              # PAD-2135: random clips' files, beside clips.cfg
+    if os.path.isfile(os.path.join(mode_dir, CLIPS_CFG)) and os.path.isdir(d):
+        out += [(CLIPS_DIR + "/" + fn, os.path.join(d, fn)) for fn in sorted(os.listdir(d))
+                if os.path.isfile(os.path.join(d, fn))]
     return out
 
 
@@ -1472,7 +1573,7 @@ def build(a):
                            for m_ in modes if not m_.get("stock")]),
                 ("stock", [collections.OrderedDict((k, m_.get(k, "")) for k in ("file",) + tuple(STOCK_KEYS))
                            for m_ in modes if m_.get("stock")]),
-                ("media", [fn for fn, _p in folder_files(a.modes) if media_kind(fn)]),
+                ("media", [fn for fn, _p in folder_files(a.modes) if media_kind(fn) and "/" not in fn]),
                 # so_sha256: stage_modes records it - with no --so the runtime is built there,
                 # against the root's own glibc (PAD-1350)
             ])
@@ -1484,6 +1585,7 @@ def build(a):
                 shutil.rmtree(iso_dir)
             os.makedirs(os.path.join(iso_dir, "modes"))
             for fn, p in folder_files(a.modes):
+                os.makedirs(os.path.dirname(os.path.join(iso_dir, "modes", fn)), exist_ok=True)
                 shutil.copyfile(p, os.path.join(iso_dir, "modes", fn))
             manifest["staged"] = dict(staged)
             with open(os.path.join(iso_dir, "build.json"), "w") as f:

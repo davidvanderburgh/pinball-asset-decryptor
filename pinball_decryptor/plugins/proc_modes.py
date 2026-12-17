@@ -1,0 +1,188 @@
+"""Custom modes on American Pinball and Dutch Pinball games (PAD-2155): the Tk-free half of their Modes tab.
+
+Both makers' games are Python on procgame, so they run Spooky's P-ROC mode runtime
+(tools/spooky_emu/modes/proc/padmodes_proc.py) with the same mode files, the same form and the same blocks.
+``tools/proc_modes/mkprocmodes.py`` is the checker and the build (each maker's way in and update), and this
+module is Spooky's tab module (plugins/spooky/custom_modes.py) run on those games: ``maker("ap")`` /
+``maker("dp")`` is a copy of it with its places replaced -
+
+* the titles: the port reports in ``tools/proc_modes/ports`` of that maker's games;
+* the selected card's title: the port whose stock update has its name (or game and version);
+* a mode folder per title in the app's settings folder (``ap_modes`` / ``dp_modes``), seeded from
+  ``tools/proc_modes/examples/<label>``;
+* the stock update in the maker's image library, the build (mkprocmodes.build) and the Try it folder.
+"""
+import importlib.util
+import os
+import re
+
+from .spooky import custom_modes as _SM
+
+#: per maker: (settings folder name and env, the image library, the update's kind)
+MAKERS = {
+    "ap": {"name": "American Pinball", "folder": "ap_modes", "env": "PAD_AP_MODES_DIR",
+           "library": r"D:\Pinball\images\AP"},
+    "dp": {"name": "Dutch Pinball", "folder": "dp_modes", "env": "PAD_DP_MODES_DIR",
+           "library": r"D:\Pinball\images\Dutch Pinball"},
+}
+#: the form's keys a title whose screen is AP's own video player (apiav: Hot Wheels, Galactic Tank Force,
+#: Barry-O's BBQ) cannot show: PAD's panel, pictures and videos are drawn with the game's procgame layers
+APIAV_NOT = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
+             "panel_color", "picture", "picture_at", "video", "video_at", "video_loop")
+
+_MODS = {}
+
+
+def tools_dir():
+    """tools/proc_modes, from this file (a checkout or the installed app alike)."""
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                        "tools", "proc_modes")
+
+
+def maker(key):
+    """Spooky's tab module for *key*'s games ("ap" or "dp"), loaded once."""
+    if key not in MAKERS:
+        raise ValueError("no custom modes for %r" % key)
+    if key not in _MODS:
+        name = "%s._proc_%s" % (_SM.__package__, key)
+        spec = importlib.util.spec_from_file_location(name, _SM.__file__)
+        mod = importlib.util.module_from_spec(spec)
+        mod.__package__ = _SM.__package__
+        spec.loader.exec_module(mod)
+        _adapt(mod, key)
+        _MODS[key] = mod
+    return _MODS[key]
+
+
+_FEEDS = {}
+
+
+def score_feed(key):
+    """PAD-2101's score feed for *key*'s games: Spooky's (plugins/spooky/score_feed.py, the P-ROC runtime posts it)
+    kept in this maker's own mode folders, sent with the modes as ``pad/modes/scorefeed.cfg``."""
+    if key not in _FEEDS:
+        from .spooky import score_feed as _KF
+        from . import mode_feed as _MF
+        spec = importlib.util.spec_from_file_location("%s._proc_feed_%s" % (_KF.__package__, key), _KF.__file__)
+        mod = importlib.util.module_from_spec(spec)
+        mod.__package__ = _KF.__package__
+        spec.loader.exec_module(mod)
+        mod._mk = lambda: maker(key)
+        f = _MF.ModeFolderFeed(mod._mk, mod._version)
+        mod._F = f
+        mod.cfg_path, mod._read, mod.load, mod.live_on, mod.wanted = f.cfg_path, f.read, f.load, f.live_on, f.wanted
+        mod.cfg_text, mod._write, mod.save, mod.save_live = f.cfg_text, f.write, f.save, f.save_live
+        mod.NO_TITLE = ("Pick the %s game's update first: the feed goes on the machine with that game's modes."
+                        % MAKERS[key]["name"])
+        _FEEDS[key] = mod
+    return _FEEDS[key]
+
+
+def _adapt(M, key):
+    info = MAKERS[key]
+    M.MAKER = key
+    M.MAKER_NAME = info["name"]
+    M.LIBRARY = info["library"]
+    M._PORTS = {}
+    M._MK = None
+    M.NOT_ON_FORM = tuple(_SM.NOT_ON_FORM)
+
+    def tools_dir_():
+        return tools_dir()
+
+    def modes_root():
+        env = os.environ.get(info["env"])
+        if env:
+            return env
+        from ..core import config
+        return os.path.join(os.path.dirname(config.SETTINGS_FILE), info["folder"])
+
+    def mk():
+        """mkprocmodes.py as a module (mkspkmodes' keys and checks behind it)."""
+        path = os.path.join(tools_dir(), "mkprocmodes.py")
+        if M._MK is None or getattr(M._MK, "__file__", None) != path:
+            spec = importlib.util.spec_from_file_location("pad_mkprocmodes", path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            M._MK = mod
+        return M._MK
+
+    orig_titles = M.titles
+
+    def titles():
+        """This maker's titles only (the ports folder holds both makers')."""
+        return [t for t in orig_titles() if (M.load_port(t["label"]) or {}).get("maker") == key]
+
+    def labels_of(game):
+        return [t["label"] for t in titles() if t["game"] == game]
+
+    def version_of(path):
+        """An update's version from its name: houdini-gamecode_21.10.25.pkg -> 21.10.25, tank-gamecode_26.07.27B.pkg
+        -> 26.07.27B, TBL-v1.15.zip -> 1.15."""
+        base = os.path.basename(path or "")
+        m = re.search(r"_(\d{2}\.\d{2}\.\d{2}[A-Za-z]?)\.", base) or re.search(r"-v(\d+\.\d+)", base)
+        return m.group(1) if m else ""
+
+    def label_for_card(path):
+        """The port whose stock update this is: by its name, else its game and version."""
+        path = (path or "").strip()
+        if not path or not os.path.isfile(path):
+            return ""
+        base = os.path.basename(path)
+        ports = [(t["label"], M.load_port(t["label"]) or {}) for t in titles()]
+        for lb, p in ports:
+            if base in (p.get("version_match") or ()) or base == p.get("update_name"):
+                return lb
+        ver = version_of(path)
+        for lb, p in ports:
+            if ver and p.get("version") == ver and re.match(r"(?i)%s" % re.escape(_short(p)), base):
+                return lb
+        return ""
+
+    def screen_keys_out(port):
+        out = set(mk().keys_not_here(port)) | {"video_mode"}
+        if (port or {}).get("screen") == "apiav":
+            out |= set(APIAV_NOT)
+        return out
+
+    def install_note(label):
+        p = M.load_port(label) or {}
+        if p.get("maker") == "dp":
+            return ("Put it on the machine with the Multi-boot tab, as a game of the card: the machine boots the game "
+                    "with the modes from then on. To take them out, write the card without them.")
+        return ("Install it the way a stock game-code update installs: on a USB stick, under its own name. The "
+                "modes are in the game from its first start after the update. To take them out, install the stock "
+                "update again.")
+
+    def loads_how(label):
+        p = M.load_port(label) or {}
+        if p.get("load") == "padvm":
+            return "the game's Python starter (padvm) loads it"
+        return "a few lines at the top of the game's launcher load it"
+
+    def default_out(stock, folder):
+        """AP: the new .pkg, under the stock one's name.  DP: the modes folder the Multi-boot tab's Custom modes
+        row carries (TBL-v1.15 modes), as the game cannot take them in an update of its own."""
+        out = _SM.default_out(stock, folder)
+        if key == "dp" and out:
+            out = os.path.splitext(out)[0] + " modes"
+        return out
+
+    def refresh_video(label):
+        return []                                   # no video modes started by a mode here yet
+
+    def label_for_extract(folder, meta=None):
+        return ""
+
+    for name, fn in (("tools_dir", tools_dir_), ("modes_root", modes_root), ("mk", mk), ("titles", titles),
+                     ("labels_of", labels_of), ("version_of", version_of), ("label_for_card", label_for_card),
+                     ("screen_keys_out", screen_keys_out), ("install_note", install_note),
+                     ("loads_how", loads_how), ("refresh_video", refresh_video),
+                     ("label_for_extract", label_for_extract), ("default_out", default_out)):
+        setattr(M, name, fn)
+
+
+def _short(port):
+    """The start of the title's update names: houdini-gamecode_..., TBL-v..."""
+    n = port.get("update_name") or ""
+    return re.split(r"[-_]", n)[0] if n else port.get("game", "")

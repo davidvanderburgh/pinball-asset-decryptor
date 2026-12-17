@@ -66,7 +66,8 @@ def test_a_press_is_one_line_and_only_with_the_door_open():
     with pytest.raises(ExtrasError):
         B.press_script('start')
     open_word, closed_word = 'ffffffffffffffff', 'ffff7fffffffffff'
-    assert B.parse_status('up 5000\n4980 %s\n' % open_word) == dict(ready=True, door_open=True, reason='', need='')
+    assert B.parse_status('up 5000\n4980 %s\n' % open_word) == dict(ready=True, door_open=True, reason='', need='',
+                                                                     platform=B.SPIKE2)
     closed = B.parse_status('up 5000\n4980 %s\n' % closed_word)
     assert closed['ready'] and not closed['door_open'] and 'coin door is closed' in closed['reason']
     assert closed['need'] == 'door'
@@ -171,6 +172,8 @@ def test_not_a_spike2_card_and_the_offer(tmp_path):
         key, _era = 'stern', 'spike2'
     assert B.offered(Mfr())
     Mfr._era = 'spike3'
+    assert B.offered(Mfr())                                     # PAD-2147
+    Mfr._era = 'spike1'
     assert not B.offered(Mfr()) and not B.offered(None)
     junk = tmp_path / 'x.raw'; junk.write_bytes(b'\0' * 4096)
     assert not B.inspect_image(str(junk))['supported']
@@ -243,10 +246,10 @@ def test_what_is_in_the_way_is_one_thing_and_names_no_other_page():
     context"."""
     assert '[ -f %s ]' % B.SO in B.STATUS
     none = B.parse_status('up 5000\ncard off\nnone\n')
-    assert none == dict(ready=False, door_open=False, reason=B.NOT_ON_CARD, need='install')
+    assert none == dict(ready=False, door_open=False, reason=B.NOT_ON_CARD, need='install', platform=B.SPIKE2)
     assert B.parse_status('up 5000\nnone\n')['need'] == 'install'            # a machine that says nothing of it
     late = B.parse_status('up 5000\ncard on\nnone\n')
-    assert late == dict(ready=False, door_open=False, reason=B.NOT_ANSWERING, need='wait')
+    assert late == dict(ready=False, door_open=False, reason=B.NOT_ANSWERING, need='wait', platform=B.SPIKE2)
     assert B.parse_status('up 9000\ncard on\n4980 ffffffffffffffff\n')['need'] == 'wait'     # a game long gone
     assert B.parse_status('up 5000\ncard on\n4990 ffffffffffffffff\n')['need'] == ''
     for text in (B.NOT_ON_CARD, B.NOT_ANSWERING, B.DOOR_CLOSED):
@@ -320,3 +323,99 @@ def test_remote_buttons_go_on_the_machine_from_under_its_buttons(tmp_path, monke
         _wait(w, lambda s: not s.get('buttons_busy'))
         st = w.state('network')
         assert st['buttons_kind'] == 'err' and 'no room' in st['buttons_note'] and st['buttons_need'] == 'install'
+
+
+# ---------------------------------------------------------------- PAD-2147: Spike 3
+#: Stern's Spike 3 game_monitor, cut to the lines the hook depends on (the real one: 12 library cards, one form)
+S3_STOCK = ('#!/bin/sh\n\nsource /etc/init.d/shared\n\nRESTART_REQUESTED="0"\n\nif [ -x $GAME ]; then\n'
+            '\trm -rf $GAME_RESTARTS_PATH\n\twhile [ true ] ;\n\tdo\n\t\t$GAME\n\t\tGAME_EXIT_REASON="$?"\n'
+            '\tdone\nfi\n')
+
+
+def test_spike3_hook_is_one_line_before_the_loop_and_lives_beside_bluetooth():
+    from pinball_decryptor.core import bluetooth_card as BT
+    on = B.s3_monitor_text(S3_STOCK, True)
+    lines = on.split('\n')
+    k = lines.index(B.S3_LOOP_LINE)
+    assert lines[k - 2:k] == B.S3_HOOK_LINES and '\t\t$GAME' in lines             # Stern's loop left as it is
+    assert B.s3_monitor_text(on, True) == on and B.s3_monitor_text(on, False) == S3_STOCK
+    # the Bluetooth plugin rewrites the loop's line; each keeps the other's change, either way round
+    both = BT.s3_monitor_text(on, True)
+    assert B.s3_monitor_text(both, True) == both and BT.s3_monitor_text(B.s3_monitor_text(both, False), False) \
+        == S3_STOCK
+    assert B.s3_monitor_text(BT.s3_monitor_text(S3_STOCK, True), True) == both
+    with pytest.raises(ExtrasError):
+        B.s3_monitor_text(S3_STOCK.replace('source /etc/init.d/shared', ''), True)
+    with pytest.raises(ExtrasError):
+        B.s3_monitor_text(S3_STOCK + B.S3_LOOP_LINE + '\n', True)
+    # the wrapper puts the shim in front of what the game inherits and runs the program game_monitor named
+    assert B.S3_WRAP_TEXT.startswith('#!/bin/sh\n') and 'exec "${PADBTN_GAME:-/games/game}" "$@"' in B.S3_WRAP_TEXT
+    assert 'LD_PRELOAD="%s${LD_PRELOAD:+:$LD_PRELOAD}"' % B.SO in B.S3_WRAP_TEXT
+
+
+def test_the_spike3_shim_is_the_one_committed_and_needs_no_library():
+    data = B.shim_bytes(B.SPIKE3)
+    assert hashlib.sha256(data).hexdigest() == B.SHIM64_SHA256 and data[:4] == b'\x7fELF' and data[4] == 2
+    assert int.from_bytes(data[18:20], 'little') == 183                          # EM_AARCH64
+    assert len(data) < 16 << 10 and b'libc.so' not in data
+
+
+def test_a_spike3_press_uses_its_own_bits_and_door():
+    assert B.bits(B.SPIKE3) == (dict(enter=0, plus=1, minus=2, back=3), 15)
+    assert '"1 $((u + 15)) 15 1" > /run/pad-buttons' in B.press_script('enter', platform=B.SPIKE3)
+    assert '"a $((u + 15)) 15 1"' in B.press_script(['plus', 'back'], platform=B.SPIKE3)
+    open_word, closed_word = 'ffffffffffffffff', 'ff7fffffffffffff'           # bit 15: byte 1, bit 7
+    st = B.parse_status('up 5000\ncard on\nplat spike3\n4980 %s\n' % open_word)
+    assert st == dict(ready=True, door_open=True, reason='', need='', platform=B.SPIKE3)
+    assert B.parse_status('up 5000\ncard on\nplat spike3\n4980 %s\n' % closed_word)['need'] == 'door'
+    # Spike 2's door bit says nothing on Spike 3
+    assert B.parse_status('up 5000\nplat spike3\n4980 ffff7fffffffffff\n')['door_open']
+    assert 'plat spike3' in B.STATUS and '/games/spike3' in B.STATUS
+
+    class M:
+        def __init__(self):
+            self.ran = []
+
+        def sh(self, script, timeout=20, check=True):
+            self.ran.append(script)
+            return 0, 'up 5000\ncard on\nplat spike3\n4990 %s\n' % open_word
+    m = M()
+    assert B.press(m, 'back')['ok'] and '"8 $((u + 15)) 15 1"' in m.ran[1]
+    assert [r[1] for r in B.details(B.SPIKE3)][0].count('/usr/local/bin/') == 2
+    assert any('/dev/spidev4.0' in r[1] for r in B.details(B.SPIKE3))
+    assert not any('spidev1.0' in r[1] for r in B.details(B.SPIKE3))
+
+
+def test_a_spike3_machine_gets_its_own_files_over_remote_access():
+    from pinball_decryptor.core import network_apply as NA
+
+    class SFTP:
+        def __init__(self, files):
+            self.files = files
+
+        def open(self, path, mode='rb'):
+            if path not in self.files:
+                raise IOError(path)
+            import io
+            return io.BytesIO(self.files[path])
+
+    class M:
+        def __init__(self, files):
+            self.files, self.sftp = files, SFTP(files)
+
+        def sh(self, script, timeout=20, check=True):
+            if script.startswith('uname'):
+                return 0, '6.1.0\n' + ''.join('have %s\n' % p for p in self.files)
+            return 0, ''
+    m = M({B.MONITOR: S3_STOCK.encode(), NA.S3_MARK: b''})
+    puts, links, removes = NA.plan_machine(m, buttons={'enabled': True})
+    assert puts[B.SO][0] == B.shim_bytes(B.SPIKE3) and puts[B.S3_WRAP][0] == B.S3_WRAP_TEXT.encode()
+    assert puts[B.MONITOR][0] == B.s3_monitor_text(S3_STOCK, True).encode()
+    assert B.REC_SO not in puts and not links and not removes
+    with pytest.raises(ExtrasError):
+        NA.plan_machine(m, wifi={'enabled': True})
+    m = M({B.MONITOR: B.s3_monitor_text(S3_STOCK, True).encode(), NA.S3_MARK: b'',
+           B.SO: B.shim_bytes(B.SPIKE3), B.S3_WRAP: B.S3_WRAP_TEXT.encode()})
+    assert NA.plan_machine(m, buttons={'enabled': True}) == ({}, {}, [])
+    puts, _l, removes = NA.plan_machine(m, buttons={'enabled': False})
+    assert puts[B.MONITOR][0] == S3_STOCK.encode() and sorted(removes) == sorted([B.SO, B.S3_WRAP])

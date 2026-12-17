@@ -23,6 +23,7 @@ asset tree the rest of the extract reads.  Here:
 from __future__ import annotations
 
 import os
+import time
 
 from . import godot_pck as G
 
@@ -197,11 +198,15 @@ class Plan:
         self.n_project = 0      # PAD-2090: Godot project files written
 
 
-def plan_write(assets_dir, reader, baseline, work_dir, log, cancel=None):
+def plan_write(assets_dir, reader, baseline, work_dir, log, cancel=None,
+               progress=None, fast=False):
     """The rebuilt packs a Write puts onto the card, or ``None`` when no
-    Godot picture, clip or project file changed."""
-    from PIL import Image
+    Godot picture, clip or project file changed.  *progress* ``(done, total,
+    text)`` while the pictures are encoded; *fast* (PAD-2166, an emulator
+    set): the quicker lossless WebP settings."""
+    from . import godot_textures as T
     from . import spike3_godot_project as GP
+    from .engine import _scan_md5
     from .spike3_extract import _node_at
     cancel = cancel or (lambda: False)
     todo = changed(assets_dir, baseline)
@@ -210,6 +215,7 @@ def plan_write(assets_dir, reader, baseline, work_dir, log, cancel=None):
         return None
     plan = Plan()
     os.makedirs(work_dir, exist_ok=True)
+    cache_dir = os.path.join(assets_dir, T.CACHE_DIR)
     for card_path in sorted(set(todo) | set(proj)):
         items = todo.get(card_path, [])
         node = _node_at(reader, card_path)
@@ -218,7 +224,6 @@ def plan_write(assets_dir, reader, baseline, work_dir, log, cancel=None):
         read = node_reader(reader, node)
         pack = G.parse(read)
         subs, adds, source = {}, {}, {}
-        resized = 0
         for kind, entry, path in items:
             if cancel():
                 return None
@@ -226,13 +231,10 @@ def plan_write(assets_dir, reader, baseline, work_dir, log, cancel=None):
             if e is None:
                 raise G.PckError("%s has no %s" % (card_path, entry))
             if kind == "img":
-                orig = read(e.offset, e.size)
-                with Image.open(path) as im:
-                    im.load()
-                    tex = G.Texture(orig)
-                    if im.size != tex.picture_size():
-                        resized += 1
-                    subs[entry] = G.encode_texture(im, orig)
+                # PAD-2166: encoded below, once it is known to go in
+                subs[entry] = T.Job(path, entry,
+                                    orig=lambda e=e: read(e.offset, e.size),
+                                    orig_md5=e.md5)
                 plan.n_image += 1
             else:
                 with open(path, "rb") as f:
@@ -245,12 +247,18 @@ def plan_write(assets_dir, reader, baseline, work_dir, log, cancel=None):
             pdir, engine, pitems = proj[card_path]
             b = GP.build(pack, read, pdir, engine, pitems,
                          os.path.join(work_dir, "project_%d" % len(plan.jobs)),
-                         log, cancel=cancel)
+                         log, cancel=cancel, lazy=True,
+                         cache_dir=os.path.join(assets_dir, T.CONVERT_DIR))
             if b is None:
                 return None
+            same = 0
             for entry, data in b.subs.items():
                 old = source.get(entry)
                 if old is not None:
+                    if _scan_md5(assets_dir, old) == _scan_md5(
+                            assets_dir, b.source[entry]) is not None:
+                        same += 1        # PAD-2166: the same picture both places
+                        continue
                     newer = _mtime(b.source[entry]) >= _mtime(old)
                     log("Godot pack %s: %s was changed both in %s and in %s; "
                         "the newer one (%s) goes in." % (
@@ -261,6 +269,11 @@ def plan_write(assets_dir, reader, baseline, work_dir, log, cancel=None):
                     if not newer:
                         continue
                 subs[entry] = data
+            if same:
+                log("Godot pack %s: %d file(s) are the same in %s and in the "
+                    "Godot project; each goes in once." % (
+                        card_path, same, "/".join(IMAGE_DIR)),
+                    "info")
             adds.update(b.adds)
             n = b.n_script + b.n_scene + b.n_picture + b.n_other
             plan.n_project += n
@@ -268,6 +281,10 @@ def plan_write(assets_dir, reader, baseline, work_dir, log, cancel=None):
                 n, (" (%d new)" % b.n_new) if b.n_new else ""))
             if not subs and not adds:
                 continue
+        resized = _encode(subs, adds, card_path, assets_dir, cache_dir, fast,
+                          log, progress, cancel)
+        if resized is None:
+            return None
         if items:
             what.insert(0, "%d changed picture(s) and clip(s)" % len(items))
         staged = os.path.join(work_dir, "godot_%d_%s" % (
@@ -280,6 +297,45 @@ def plan_write(assets_dir, reader, baseline, work_dir, log, cancel=None):
              % resized) if resized else ""), "info")
         plan.jobs.append((card_path.lstrip("/"), staged))
     return plan if plan.jobs else None
+
+
+def _encode(subs, adds, card_path, assets_dir, cache_dir, fast, log, progress,
+            cancel):
+    """Encode the pictures (:class:`.godot_textures.Job`) among *subs* and
+    *adds* in place (PAD-2166): the unchanged ones read back from the cache, the
+    rest on a pool of threads.  The number scaled to their texture's size, or
+    ``None`` when canceled."""
+    from . import godot_textures as T
+    from .engine import _scan_md5
+    jobs = [v for d in (subs, adds) for v in d.values() if isinstance(v, T.Job)]
+    if not jobs:
+        return 0
+    for j in jobs:
+        j.name = card_path + "|" + j.name
+        j.src_md5 = _scan_md5(assets_dir, j.path)
+    total = len(jobs)
+    t0 = time.monotonic()
+
+    def tick(done, _total):
+        if progress:
+            reused = sum(1 for j in jobs if j.reused)
+            progress(done, total, "Encoding the Godot game's pictures: %d of %d%s"
+                     % (done, total, (" (%d unchanged, reused)" % reused)
+                        if reused else ""))
+
+    tick(0, total)
+    if not T.encode(jobs, fast=fast, cache_dir=cache_dir, progress=tick,
+                    cancel=cancel):
+        return None
+    reused = sum(1 for j in jobs if j.reused)
+    log("Godot pack %s: %d picture(s) encoded, %d unchanged since the last "
+        "build and reused (%.1f s)." % (card_path, total - reused, reused,
+                                        time.monotonic() - t0), "info")
+    for d in (subs, adds):
+        for k, v in d.items():
+            if isinstance(v, T.Job):
+                d[k] = v.data
+    return sum(1 for j in jobs if j.resized and j.orig is not None)
 
 
 def _mtime(path):

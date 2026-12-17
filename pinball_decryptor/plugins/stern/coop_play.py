@@ -161,9 +161,9 @@ HOW_A64 = ("hold both flipper buttons in attract to open the start menu. It offe
 A64_LEFT_OUT = ("each player picks a character on a picture card, and the winners' award cards show at the game's end. "
                 "A character gives a longer ball save, an Action button ball save or an added ball. "
                 "A character's own video plays in its card's window, and the awards ceremony video plays behind the "
-                "award cards. Each loops up to its first 6 seconds (less with many characters), at a lower picture quality "
-                "than on Spike 2. "
-                "The End of Ball Bonus video is left out")
+                "award cards. Each plays up to its first 2 minutes, looped and silent. "
+                "With the End of Ball Bonus option on, a teammate's character card shows in the bottom-right corner "
+                "while their bonus counts")
 #: PAD-2015: a Spike 3 card's co-op cards, one picture set beside mode.so that the runtime draws itself (coop.cfg's
 #: ``screens @coop.padgfx``), and the size its words' font is packed at
 DRAWN_SET = "coop.padgfx"
@@ -602,6 +602,7 @@ def title_refusal(prof):
         return NO_PORT % prof.label
     if not all(s in port.get("site", {}) for s in PORT_SITES) or not all(d in port.get("data", {}) for d in PORT_DATA):
         return NO_PORT % prof.label
+    # parity: Spike 3 needs the port's 64-bit edge hook to read the held button
     if getattr(prof, "arch", "arm") == "a64" and "switch_edge" not in port.get("site", {}):
         return NO_EDGE % prof.label                     # PAD-1326: the held button is the 64-bit edge hook's
     return ""
@@ -1169,8 +1170,8 @@ POWERS = (
      "Every multiball's and wizard mode's own ball save lasts twice its timer (Godzilla: 13 of them, read through the "
      "getter as each begins).", ("many", [("adj", m, "x200:%d:%d" % (lo, 2 * hi)) for m, lo, hi in _MB_SAVES])),
     ("addball_save_x2", "Ball save", "LONGER SAVE AFTER AN ADDED BALL",
-     "Ten seconds of ball save after every added ball, Anguirus's included.",
-     "The ball save after any added ball (Anguirus's, a multiball's add-a-ball) lasts twice its ADD A BALL SAVE "
+     "Ten seconds of ball save after every added ball.",
+     "The ball save after any added ball, a multiball's add-a-ball too, lasts twice the game's ADD A BALL SAVE "
      "TIMER: 5 to 10 seconds.", ("adj", "AD_ADD_A_BALL_SAVE_TIMER", "x200:5:20")),
     ("o2_x2", "Ball save", "LONGER OXYGEN DESTROYER", "Longer Oxygen Destroyer.",
      "The Oxygen Destroyer timer runs twice its setting.", ("adj", "AD_O2_DESTROYER_TIMER", "x200:8:40")),
@@ -1362,8 +1363,8 @@ _TIMED_TEXT = {
                      "The ball save at each of their balls lasts %(x)s the game's BALL SAVE TIME (at most its top)."),
     "multiball_saves_x2": ("%(X)s the ball save in multiball modes.",
                            "Every multiball's and wizard mode's own ball save lasts %(x)s its timer."),
-    "addball_save_x2": ("%(X)s the ball save after every added ball, Anguirus's included.",
-                        "The ball save after any added ball (Anguirus's, a multiball's add-a-ball) lasts %(x)s its ADD "
+    "addball_save_x2": ("%(X)s the ball save after every added ball.",
+                        "The ball save after any added ball, a multiball's add-a-ball too, lasts %(x)s the game's ADD "
                         "A BALL SAVE TIMER."),
     "o2_x2": ("The Oxygen Destroyer lasts %(x)s as long.", "The Oxygen Destroyer timer runs %(x)s its setting."),
     "rodan_x2": ("Rodan lasts %(x)s as long.", "Rodan's playfield multiplier runs %(x)s its timer."),
@@ -2421,8 +2422,9 @@ def save_video(project, index, source=None):
 def can_video(prof):
     """Whether *prof*'s port has the backdrop a character's video plays in (its ``backdrop_draw``). PAD-2015: a Spike 3
     game always can: its cards are drawn by the runtime, and a video is drawn as frames in the card's window
-    (:func:`film_frames`)."""
+    (:func:`film_file`)."""
     from . import mode_project as MP
+    # parity: dispatch, Spike 3 cards are drawn by the runtime, no backdrop site
     if prof is not None and getattr(prof, "arch", "arm") == "a64":
         return True
     if prof is None or not getattr(prof, "port", None):
@@ -2459,87 +2461,117 @@ def window_clip(src, out, w, h, ffmpeg, max_seconds=None):
     return out
 
 
-# ---- PAD-2015: a Spike 3 card's co-op videos, drawn as frames ------------------------------------------------------
+# ---- PAD-2015 / PAD-2142: a Spike 3 card's co-op videos, as film files -------------------------------------------
 # Spike 3 has no backdrop to play a clip behind the drawn cards, and its own clips fill only part of the glass. So a
-# character's video and the ceremony video go into the cards' picture set as FILMS: a few seconds of frames, laid out
-# on one sheet, that the runtime draws in turn under the cards (coop.cfg `drawn_film`, pad_mode_runtime.c "drawn
-# screens"). A film loops its first DRAWN_FILM_SECONDS, at a smaller size than the glass shows it.
-#: a character's film (1-based) and the ceremony's, as pictures in the set
+# character's video and the ceremony video each go beside mode.so as a FILM FILE (:func:`film_file`): its frames as
+# JPEG pictures, which the runtime decodes one at a time with the game's own FFmpeg and draws under the cards
+# (coop.cfg `drawn_video`, pad_mode_runtime.c "streamed films"). PAD-2142: before, a film was a few seconds of small
+# frames in the cards' picture set, and looked blurred.
+#: a character's film (1-based) and the ceremony's, as the cards name them
 DRAWN_FILM = "PadCoopFilm%d"
 DRAWN_CER_FILM = "PadCoopCerFilm"
-#: frames a second, and the seconds a film loops
-DRAWN_FILM_FPS = 10
-DRAWN_FILM_SECONDS = 6
-#: a character's frame, as a share of its window's size on the 1360x768 stage
-DRAWN_FILM_SCALE = 0.6
+#: PAD-2142: a character's card on its teammate's End of Ball Bonus (1-based), and its video in the portrait
+DRAWN_BONUS = "coop_bonus_%d"
+DRAWN_BONUS_FILM = "PadCoopBonusFilm%d"
+#: their files beside mode.so
+FILM_FILE = "coopfilm%d.padfilm"
+CER_FILM_FILE = "coopcer.padfilm"
+#: frames a second, and the seconds a film plays at most (then it starts again)
+DRAWN_FILM_FPS = 25
+DRAWN_FILM_SECONDS = 120
+#: a character's frame, as a share of its window's size on the 1360x768 stage (the glass is 1920x1080)
+DRAWN_FILM_SCALE = 1920 / 1360.0
 #: the ceremony's frame (it is stretched over the whole stage)
-DRAWN_CER_FRAME = (384, 216)
-#: the side of a film's sheet (Spike 3's GPU takes 4096)
+DRAWN_CER_FRAME = (960, 540)
+#: the side of a picture in the cards' set (Spike 3's GPU takes 4096)
 DRAWN_SHEET_SIDE = 4096
-#: the whole picture set at most (bytes): the runtime's GFX_FILE_MAX. The cards come first; the films share what they
-#: leave (every film the same length, from 1 s up to DRAWN_FILM_SECONDS), and when even 1 s of film does not fit the
-#: cards are stored smaller and drawn back up to their size
+#: the whole picture set at most (bytes): the runtime's GFX_FILE_MAX. When the cards do not fit they are stored
+#: smaller and drawn back up to their size
 DRAWN_SET_MAX = 96 << 20
 #: room kept in it for the font and the set's headers
 DRAWN_SET_ROOM = 2 << 20
+#: a film file's first bytes, and the zero bytes after each frame (FFmpeg's decoder reads a little past its input)
+FILM_MAGIC = b"PADFILM1"
+FILM_PAD = 64
+#: JPEG quality for ffmpeg's -q:v (2 best, 31 worst)
+FILM_QUALITY = 4
 
 
-def film_frames(src, w, h, frames, ffmpeg, fit=False, fps=DRAWN_FILM_FPS):
-    """Up to *frames* frames of *src* from its start, w x h RGBA PIL images at *fps*: cropped to fill (never
-    stretched), or with *fit* the whole picture fitted in, black round it (as :func:`intro_clip`)."""
+def film_file(src, out, w, h, ffmpeg, fit=False, fps=DRAWN_FILM_FPS, max_seconds=DRAWN_FILM_SECONDS):
+    """*src*'s first *max_seconds* as a film file at *out*: w x h, *fps* frames a second, cropped to fill (never
+    stretched), or with *fit* the whole picture fitted in, black round it. Returns the frames in it.
+
+    The file: :data:`FILM_MAGIC`, then width, height, frames a second and the frame count (little-endian u32 each),
+    then each frame's (offset, size), then the frames, each a JPEG followed by :data:`FILM_PAD` zero bytes."""
     import os
     import shutil
-    import tempfile
-    from PIL import Image
+    import struct
+    from ...core import pad_temp
     if fit:
         vf = ("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,fps=%d"
               % (w, h, w, h, fps))
     else:
         vf = "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,fps=%d" % (w, h, w, h, fps)
-    from ...core import pad_temp
     folder = pad_temp.mkdtemp(prefix="pad_coopfilm_")
     try:
-        cmd = [ffmpeg, "-v", "error", "-y", "-i", src, "-vf", vf, "-frames:v", str(int(frames)),
-               os.path.join(folder, "f%05d.png")]
-        r = _ffmpeg_run(cmd, "the frames of %s" % os.path.basename(src))
-        names = sorted(n for n in os.listdir(folder) if n.endswith(".png"))
+        cmd = [ffmpeg, "-v", "error", "-y", "-i", src, "-t", str(max_seconds), "-an", "-vf", vf + ",format=yuvj420p",
+               "-c:v", "mjpeg", "-q:v", str(FILM_QUALITY), "-f", "image2", os.path.join(folder, "f%06d.jpg")]
+        r = _ffmpeg_run(cmd, "the film of %s" % os.path.basename(src))
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".jpg"))
         if r.returncode != 0 or not names:
-            raise CoopError("ffmpeg could not read the frames of %s: %s"
+            raise CoopError("ffmpeg could not make the film of %s: %s"
                             % (src, (r.stderr or "").strip()[-300:] or "no frames"))
-        out = []
+        head = len(FILM_MAGIC) + 16 + 8 * len(names)
+        index, at = [], head
         for n in names:
-            with Image.open(os.path.join(folder, n)) as im:
-                out.append(im.convert("RGBA"))
-        return out
+            size = os.path.getsize(os.path.join(folder, n))
+            index.append((at, size))
+            at += size + FILM_PAD
+        with open(out, "wb") as f:
+            f.write(FILM_MAGIC + struct.pack("<4I", w, h, fps, len(names)))
+            for off, size in index:
+                f.write(struct.pack("<2I", off, size))
+            for n in names:
+                with open(os.path.join(folder, n), "rb") as g:
+                    f.write(g.read())
+                f.write(bytes(FILM_PAD))
+        return len(names)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def film_sheet(frames, side=DRAWN_SHEET_SIDE):
-    """*frames* (same size) laid out left to right, top to bottom on one picture: ``(PIL image, frames on it, columns)``;
-    the frames that do not fit on a *side* x *side* sheet are left off."""
-    from PIL import Image
-    fw, fh = frames[0].size
-    cols = max(1, min(len(frames), side // fw))
-    n = min(len(frames), cols * max(1, side // fh))
-    rows = (n + cols - 1) // cols
-    sheet = Image.new("RGBA", (cols * fw, rows * fh), (0, 0, 0, 255))
-    for i in range(n):
-        sheet.paste(frames[i], ((i % cols) * fw, (i // cols) * fh))
-    return sheet, n, cols
+def film_read(path):
+    """A film file's ``{"w", "h", "fps", "frames": [jpeg bytes]}`` (for tests and checks)."""
+    import struct
+    with open(path, "rb") as f:
+        data = f.read()
+    if data[:8] != FILM_MAGIC:
+        raise ValueError("%s is not a film file" % path)
+    w, h, fps, n = struct.unpack_from("<4I", data, 8)
+    frames = []
+    for k in range(n):
+        off, size = struct.unpack_from("<2I", data, 24 + 8 * k)
+        frames.append(data[off:off + size])
+    return {"w": w, "h": h, "fps": fps, "frames": frames}
 
 
-def film_line(name, box, frame, frames, cols, fps=DRAWN_FILM_FPS):
-    """coop.cfg's ``drawn_film`` line: the sheet's name, the box it is drawn in on the 1360x768 stage (x, y, w, h in
-    tenths of a pixel), one frame's size on the sheet, the frames, the sheet's columns and the frames a second."""
+def film_line(name, box, file):
+    """coop.cfg's ``drawn_video`` line: the film's name, the box it is drawn in on the 1360x768 stage (x, y, w, h in
+    tenths of a pixel) and its file beside mode.so."""
     x, y, w, h = box
-    return "drawn_film %s %d %d %d %d %d %d %d %d %d" % (name, round(x * 10), round(y * 10), round(w * 10),
-                                                         round(h * 10), frame[0], frame[1], frames, cols, fps)
+    return "drawn_video %s %d %d %d %d %s" % (name, round(x * 10), round(y * 10), round(w * 10), round(h * 10), file)
 
 
 def film_window():
     """A character's film's box on the stage: its pick card's window (x, y, w, h)."""
     return (float(CARD_AT[0] + PORTRAIT[0]), float(CARD_AT[1] + PORTRAIT[1]), float(PORTRAIT[2]), float(PORTRAIT[3]))
+
+
+def bonus_film_window():
+    """PAD-2142: a character's video on its bonus card, drawn on Spike 3: the card's portrait on the stage (x, y,
+    w, h)."""
+    x, y, _w, _h = bonus_strip()
+    return (float(x + BONUS_PHOTO[0]), float(y + BONUS_PHOTO[1]), float(BONUS_PHOTO[2]), float(BONUS_PHOTO[3]))
 
 
 def clip_entries(project, characters=None):
@@ -3194,8 +3226,9 @@ def bonus_box(transform, w, h, rect=None):
     return (ev((gx - tx) / sx * kx), ev((gy - ty) / sy * ky), max(2, ev(gw / sx * kx)), max(2, ev(gh / sy * ky)))
 
 
-def bonus_card(name, colour="#ffb400", theme=None, picture="", project="", scale=2):
-    """The card as an RGBA PIL image, :func:`bonus_strip`'s size in glass pixels, in the award card's look (its body,
+def bonus_card(name, colour="#ffb400", theme=None, picture="", project="", scale=2, out_scale=1):
+    """The card as an RGBA PIL image, :func:`bonus_strip`'s size in glass pixels (times *out_scale*: PAD-2142's
+    drawn card on Spike 3 is kept at twice it, for the 1080p glass), in the award card's look (its body,
     a lit frame in *colour*): *picture* (a still's path) in the portrait - without one the portrait is left clear, for a
     video under it - and *name* big in the theme's name colour across the portrait's foot, over a dark fade."""
     from PIL import Image, ImageDraw, ImageFilter
@@ -3248,7 +3281,7 @@ def bonus_card(name, colour="#ffb400", theme=None, picture="", project="", scale
     img.paste(photo, (px, py), pm)
     ImageDraw.Draw(img).rounded_rectangle((px, py, px + pw - 1, py + ph - 1), radius=10 * S, outline=A[:3] + (255,),
                                           width=2 * S)
-    return img.resize((gw, gh), Image.LANCZOS)
+    return img.resize((gw * out_scale, gh * out_scale), Image.LANCZOS)
 
 
 def bonus_clip(loop_src, out, box, ffmpeg, picture="", video="", colour="#ffb400", seconds=None, size=(1360, 768),

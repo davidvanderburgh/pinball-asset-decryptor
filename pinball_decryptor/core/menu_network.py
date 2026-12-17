@@ -16,7 +16,14 @@ from the name and password the standard way (PBKDF2-SHA1, 4096 rounds), which is
 them anyway.
 
 Written the checked way the other extras are (core/ssh_card.py): a scratch copy changed with debugfs, read back,
-then written in."""
+then written in.
+
+SPIKE 3 (PAD-2147).  A Spike 3 card brings its wired port up on its own: its start-up runs ``ifup -a`` (S40network)
+and its ``/etc/network/interfaces`` says ``auto eth0`` / ``iface eth0 inet dhcp``, long before the game.  Only the
+Wi-Fi waits for the game.  So the Spike 3 script (SCRIPT_S3) joins the owner's Wi-Fi and nothing else, and its stop
+leaves the wired port alone: taking it down would take the game's own network with it.  It goes into the locked
+system partition the way remote access does (core/ssh_spike3.rewrite_rootfs, the user's own key), and the Spike 3
+menu's hook (codeselect/padselect_s3.sh) starts and stops it around the menu, test card menu included."""
 
 import binascii
 import hashlib
@@ -77,7 +84,48 @@ case "$1" in
 esac
 exit 0
 '''
-NOT_SPIKE2 = 'The menu network needs a Stern Spike 2 card.'
+#: the Spike 3 card's own: its wired port is up already (S40network: ifup -a, auto eth0), so Wi-Fi only, and a stop
+#: never touches eth0, which the game keeps using
+SCRIPT_S3 = b'''#!/bin/sh
+# PAD (PAD-2147): the Spike 3 boot menu and test card on the owner's Wi-Fi with no game running.
+# The card's own start-up has the wired port up already (S40network, auto eth0), so this joins the
+# Wi-Fi only, and stop leaves eth0 alone. padselect.sh starts it before the menu and stops it when a
+# game is chosen; the game then brings up its own Wi-Fi as Stern ships it.
+RUN=${PADNET_RUN:-/var/run/padnet}
+CONF=${PADNET_CONF:-/etc/padnet/wpa.conf}
+NET=${PADNET_SYS:-/sys/class/net}
+start() {
+    [ -s $CONF ] || return 0
+    mkdir -p $RUN
+    i=0
+    while [ ! -d $NET/wlan0 ] && [ $i -lt 20 ]; do sleep 1; i=$((i + 1)); done
+    [ -d $NET/wlan0 ] || return 0
+    ip link set wlan0 up 2>/dev/null
+    wpa_supplicant -B -P $RUN/wpa.pid -i wlan0 -c $CONF -D nl80211,wext >/dev/null 2>&1
+    udhcpc -b -R -p $RUN/wlan0.pid -i wlan0 -H stern-spike3 >/dev/null 2>&1
+}
+stop() {
+    for f in $RUN/wlan0.pid $RUN/wpa.pid; do
+        [ -s $f ] && kill $(cat $f) 2>/dev/null
+        rm -f $f
+    done
+    sleep 1
+    if [ -d $NET/wlan0 ]; then
+        ip addr flush dev wlan0 2>/dev/null
+        ip link set wlan0 down 2>/dev/null
+    fi
+    rm -rf ${PADNET_CTRL:-/var/run/padnet_wpa}
+}
+case "$1" in
+    start) start ;;
+    stop) stop ;;
+    *) echo "usage: $0 start|stop" >&2; exit 1 ;;
+esac
+exit 0
+'''
+SPIKE2 = 'stern-spike2'
+SPIKE3 = 'stern-spike3'
+NOT_SPIKE2 = 'The menu network needs a Stern Spike 2 or Spike 3 card.'
 NO_TOOLS = "This card has no wpa_supplicant or udhcpc where the menu network expects them."
 
 
@@ -152,14 +200,18 @@ def shown():
     return {"name": s["wifi_name"], "open": bool(s["wifi_name"]) and not s["wifi_key"], "multiboot": s["multiboot"]}
 
 
-def has_remote_access(image):
+def has_remote_access(image, key_source=None):
     """Whether the card image *image* starts an SSH server (core/ssh_card.py): the menu network is for reaching it."""
     try:
         with open(image, 'rb') as f:
             p2 = next((p for p in ssh_card._partitions(f) if p[0] == 2 and p[1] == 0x83), None)
             if p2 is None:
                 return False
-            return ssh_card._node(Ext4Reader(f, p2[2], p2[3]), ssh_card.HOOK) is not None
+            f.seek(p2[2])
+            if f.read(6) != b'LUKS\xba\xbe':
+                return ssh_card._node(Ext4Reader(f, p2[2], p2[3]), ssh_card.HOOK) is not None
+        # PAD-2147: a Spike 3 card's system partition is locked; its remote access is read through the user's key
+        return bool(ssh_card.inspect_image(image, key_source=key_source).get('enabled'))
     except (OSError, ValueError, Ext4Error, struct.error, ExtrasError):
         return False
 
@@ -204,17 +256,25 @@ def _read(reader, path, limit):
     return bytes(reader.read_file_bytes(node))
 
 
-def _wanted(config):
+def _wanted(config, platform=SPIKE2):
     """``{path: (bytes, mode)}`` the card should end with, from *config* ``{'wifi_name', 'wifi_key'}``."""
-    want = {INIT: (SCRIPT, 0o755)}
+    want = {INIT: (SCRIPT_S3 if platform == SPIKE3 else SCRIPT, 0o755)}
     name = (config or {}).get('wifi_name') or ''
     if name:
         want[WPA] = (wpa_conf(name, (config or {}).get('wifi_key') or ''), 0o600)
     return want
 
 
-def inspect_root(reader):
+def inspect_root(reader, platform=SPIKE2):
     """Raises ExtrasError when the system filesystem behind *reader* cannot take the menu network."""
+    if platform == SPIKE3:
+        # the game's start-up (S95game, game_monitor) and the card's own wired port (S40network: ifup -a)
+        if ssh_card._node(reader, '/etc/init.d/S95game') is None:
+            raise ExtrasError(NOT_SPIKE2)
+        for tool in ('/usr/sbin/wpa_supplicant', '/sbin/udhcpc', '/sbin/ip'):
+            if ssh_card.resolve(reader, tool)[1] is None:
+                raise ExtrasError(NO_TOOLS)
+        return
     game = _read(reader, '/etc/init.d/game', 1 << 20)
     if game is None or b'/usr/local/spike' not in game:
         raise ExtrasError(NOT_SPIKE2)
@@ -233,18 +293,18 @@ def _verify(reader, want):
         raise ExtrasError('An earlier Wi-Fi network could not be taken off the card.')
 
 
-def prepare_rootfs(part, work, config, cancel=None):
+def prepare_rootfs(part, work, config, cancel=None, platform=SPIKE2):
     """Bring a scratch copy *part* of the system filesystem to *config*, checked before and after; never a card."""
     part, work = Path(part), Path(work)
     size = part.stat().st_size
-    want = _wanted(config)
+    want = _wanted(config, platform)
     ex = create_executor()
     exec_part = ex.to_exec_path(str(part))
     ssh_card._command(ex, 'e2fsck', '-fn', exec_part)
     commands = []
     with part.open('rb') as f:
         r = Ext4Reader(f, 0, size)
-        inspect_root(r)
+        inspect_root(r, platform)
         if ssh_card._node(r, DIR) is None and WPA in want:
             commands.append('mkdir %s' % DIR)
         for i, (path, (data, mode)) in enumerate(want.items()):
@@ -276,18 +336,60 @@ def prepare_rootfs(part, work, config, cancel=None):
         _verify(Ext4Reader(f, 0, size), want)
 
 
-def note(config):
+def note(config, platform=SPIKE2):
     name = (config or {}).get('wifi_name') or ''
+    if platform == SPIKE3:
+        if name:
+            return ('Menu network: the menu and test card join the Wi-Fi network "%s". The wired port comes up '
+                    'by itself on Spike 3.' % name)
+        return ('Menu network: no Wi-Fi network is saved, so the menu and test card use the wired port, which '
+                'comes up by itself on Spike 3.')
     return ('Menu network: the menu and test card start the wired port%s.'
             % (' and join the Wi-Fi network "%s"' % name if name else ''))
 
 
-def apply_to_build(original, output, config, log=None, cancel=None):
+def _is_spike3(path):
+    with open(path, 'rb') as f:
+        p2 = next((p for p in ssh_card._partitions(f) if p[0] == 2 and p[1] == 0x83), None)
+        if p2 is None:
+            return False
+        f.seek(p2[2])
+        return f.read(6) == b'LUKS\xba\xbe'
+
+
+def _apply_spike3(original, output, config, cancel=None, key_source=None):
+    """PAD-2147: the Spike 3 script and Wi-Fi into the locked system partition of *output*, through the user's
+    own key, checked and read back the way remote access is (core/ssh_spike3.rewrite_rootfs)."""
+    from . import ssh_spike3
+    from ..plugins.stern.ext4 import Ext4Reader as R
+    keys = ssh_spike3.key_for(original, key_source)
+    try:
+        with ssh_spike3.open_rootfs(output, key_source=keys) as vol:
+            inspect_root(R(vol, 0, vol.size), SPIKE3)
+            size = vol.size
+    except (OSError, ValueError, Ext4Error, struct.error) as e:
+        raise ExtrasError(str(e)) from None
+    ssh_spike3.rewrite_rootfs(output, lambda part, work: prepare_rootfs(part, work, config, cancel=cancel,
+                                                                        platform=SPIKE3),
+                              keys, cancel=cancel, size=size, what='Menu network')
+
+
+def apply_to_build(original, output, config, log=None, cancel=None, key_source=None):
     """Put the menu network on the built image *output* (a copy, never *original*), or raise before success.
     *config* ``{'wifi_name': str, 'wifi_key': str}`` (both may be empty: the wired port only).  Returns the build
     summary's line."""
     ssh_card._regular(original)
     ssh_card._regular(output, allow_pending=True, writable=True)
+    try:
+        s3 = _is_spike3(output)  # parity: dispatch, each era has its own card format
+    except (OSError, ValueError, struct.error, ExtrasError) as e:
+        raise ExtrasError(str(e)) from None
+    if s3:  # parity: dispatch, each era has its own card format
+        _apply_spike3(original, output, config, cancel=cancel, key_source=key_source)
+        text = note(config, SPIKE3)
+        if log:
+            log(text, 'info')
+        return text
     with open(output, 'rb') as f:
         try:
             p2 = next((p for p in ssh_card._partitions(f) if p[0] == 2 and p[1] == 0x83), None)

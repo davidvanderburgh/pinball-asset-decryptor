@@ -1,0 +1,16 @@
+name = Worm Frenzy
+title = WORM FRENZY
+start = target1 target2 target3
+start_count = 3
+shots = orbit_lower_left orbit_lower_right ramp_left_made
+points = 500000
+seconds = 40
+complete = 4
+complete_points = 3000000
+sound_start = dpmb_jackpot1
+sound_shot = dpmb_jackpot2
+sound_complete = fedaykin_jackpot
+coil_start = KNOCKER
+coil_shot = FLASHER_ORBIT
+ball_save = 10
+add_ball = sand_trap_target 1

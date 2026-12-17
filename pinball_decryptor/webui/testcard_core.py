@@ -331,6 +331,7 @@ def available(mfr):
     caps = getattr(mfr, "capabilities", None)
     if caps is None:
         return False
+    # parity: dispatch, a Spike 3 test card needs only multi-boot, Spike 2 also needs modes
     if getattr(mfr, "_era", None) == "spike3":
         return bool(getattr(caps, "multiboot", False))
     return bool(getattr(caps, "multiboot", False)) and bool(getattr(caps, "modes", False))
@@ -351,15 +352,17 @@ def is_spike3_source(path):
     got = _S3_SOURCE.get(k)
     if got is None:
         from ..plugins.stern import spike3
-        got = _S3_SOURCE[k] = bool(spike3.is_spike3_card(path))
+        got = _S3_SOURCE[k] = bool(spike3.is_spike3_card(path))  # parity: dispatch, each era has its own card detection
     return got
 
 
 #: what a Spike 3 test card leaves off, in the words the build says
 S3_NO_SOUND = ("a Spike 3 machine's menu plays no sound (the cabinet amplifier is the game's to "
                "start), so the sounds are left off this card")
-S3_NO_NETWORK = ("remote access, Wi-Fi start-up and extra room are for a Spike 2 test card; a "
-                 "Spike 3 one is the size of the card it is made from")
+#: PAD-2147: a Spike 3 test card takes remote access and the menu's Wi-Fi, but no extra room (it is the size of
+#: the card it is made from) and no Wi-Fi start-up (that is the game's, and a test card never starts its game)
+S3_NO_NETWORK = ("extra room and Wi-Fi start-up are left off: a Spike 3 test card is the size of the card it "
+                 "is made from, and it joins your Wi-Fi from its menu instead")
 
 
 _SHARED = []

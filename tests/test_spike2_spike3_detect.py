@@ -215,11 +215,36 @@ def test_cardmount_refuses_a_spike3_card_before_the_copy():
 
 def test_watch_names_a_spike3_card_instead_of_could_not_mount():
     sh = _text("watch.sh")
-    guard = sh.index('parts.py" --spike3')
-    # before the cardmount.sh call that would otherwise fail with the generic
-    # "could not mount"
+    guard = sh.index('pad_spike3_refuse "$PAD_CARD" watch')
+    # PAD-2186: before ensurebuild.sh, whose first-run guest build would
+    # otherwise try to extract the encrypted card and fail in debugfs - and
+    # so before the cardmount.sh call too
+    assert guard < sh.index('. "$(dirname "$0")/ensurebuild.sh"')
     assert guard < sh.index('CARD_OUT=$(bash "$S/cardmount.sh"')
-    assert "is a Stern Spike 3 card" in sh
-    # exit 1 means watch.sh does not then also print could-not-mount
-    tail = sh[guard:sh.index('CARD_OUT=$(bash "$S/cardmount.sh"')]
+    tail = sh[guard:sh.index('. "$(dirname "$0")/ensurebuild.sh"')]
     assert "exit 1" in tail
+
+
+def test_the_guest_build_refuses_a_spike3_card_before_debugfs():
+    sh = _text("rootfs.sh")
+    guard = sh.index('pad_spike3_refuse "$IMG" rootfs')
+    assert guard < sh.index('debugfs -R "rdump / $STAGE"')
+    # and a partition that is not ext4 is named so, not as a missing file
+    assert "is not an ext4 filesystem" in sh
+
+
+def test_pad_spike3_refuse_says_so_for_a_spike3_card_and_not_a_spike2_one(tmp_path):
+    import shutil
+    import subprocess
+    bash = shutil.which("bash")
+    if not bash or sys.platform == "win32":
+        pytest.skip("runs the rig's bash helper natively (Linux / macOS)")
+    rig = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                       "tools", "spike2_emu")
+    def ask(card):
+        return subprocess.run(
+            [bash, "-c", '. "$1/padpath.sh" >/dev/null 2>&1; pad_spike3_refuse "$2" t', "x",
+             rig, str(card)], capture_output=True, text=True)
+    r = ask(_spike3_card(tmp_path))
+    assert r.returncode == 0 and "is a Stern Spike 3 card" in r.stderr
+    assert ask(_spike2_card(tmp_path)).returncode == 1

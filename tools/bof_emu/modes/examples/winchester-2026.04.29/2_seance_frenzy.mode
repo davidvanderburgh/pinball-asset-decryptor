@@ -1,0 +1,16 @@
+name = Seance Frenzy
+title = SEANCE FRENZY
+start = target_bell target_gong target_horn
+start_count = 3
+shots = ramp_right_made orbit_upper_left orbit_upper_right
+points = 500000
+seconds = 40
+complete = 4
+complete_points = 3000000
+sound_start = jackpot1
+sound_shot = jackpot2
+sound_complete = clyde_super_jackpot
+coil_start = KNOCKER
+coil_shot = FLASHER_MAIN
+ball_save = 10
+add_ball = captive_ball 1

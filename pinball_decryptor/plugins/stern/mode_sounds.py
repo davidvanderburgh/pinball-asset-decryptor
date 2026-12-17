@@ -318,6 +318,7 @@ def profile_carriers(profile_key):
     ``star_wars_elg_1_10_spike3``), or ``None`` when none have been measured for that build."""
     key = str(profile_key)
     arch = "a64" if key.endswith(SPIKE3_SUFFIX) else "arm"
+    # parity: dispatch, each arch has its own carrier table
     game, version = title_version(key[:-len(SPIKE3_SUFFIX)] if arch == "a64" else key)
     return carriers(game, version, arch) if game else None
 
@@ -352,6 +353,7 @@ class ModeSoundError(ValueError):
 def carriers(game, version, arch="arm"):
     """The title's :class:`Carriers`, or ``None`` when no carrier has been measured for it. *arch*
     "a64" is its Spike 3 build's (:data:`TITLES_A64`, PAD-1296)."""
+    # parity: dispatch, each arch has its own carrier table
     return (TITLES_A64 if arch == "a64" else TITLES).get((game, str(version)))
 
 

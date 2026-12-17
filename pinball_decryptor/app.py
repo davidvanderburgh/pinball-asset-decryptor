@@ -2348,11 +2348,14 @@ class App:
             if os.path.exists(out):
                 out = os.path.join(os.path.dirname(in_path), "%s (original)%s" % (stem, ext or ".raw"))
             return {"original_out": out}
+        # parity: a Spike 3 card is encrypted and keeps no undo data
+        why = ("a Spike 3 card never keeps them" if POC.is_spike3(in_path)      # PAD-2146
+               else "the card had no room for them")
         messagebox.showinfo(
             "Pick the original card",
-            "This card's project was written without the original card's bytes (the card had no room for them), "
+            "This card's project was written without the original card's bytes (%s), "
             "so PAD needs the card it was built from: %s.\n\nPick that card image next. It is the official "
-            "release, downloadable from Stern." % name)
+            "release, downloadable from Stern." % (why, name))
         picked = self.window.ask_open("extract_input", "Pick the original card image (%s)" % name)
         if not picked:
             return None
@@ -2761,6 +2764,9 @@ class App:
             return False
         cats = (self._collect_extract_category_kwargs()
                 .get("extract_categories"))
+        if getattr(self._current_mfr.capabilities if self._current_mfr
+                   else None, "extract_categories_extra", False):
+            cats = None
         try:
             if not cats:
                 return bool(os.listdir(output_path))
@@ -3114,6 +3120,8 @@ class App:
             log_cb, phase_cb, progress_cb, done_cb,
             **write_kwargs,
         )
+        # PAD-2140: another maker's default settings ride inside its build
+        self._hand_default_settings(self.pipeline, assets_dir)
         # DragonRR (2026-12-07, PLAN-progress-bar.md): the line under the bar
         self._wire_pipeline(self.pipeline)
         threading.Thread(
@@ -4142,6 +4150,7 @@ class App:
             except Exception:                                    # noqa: BLE001
                 return True
         files = ticked("pack_files_var")
+        # parity: gap, not ported yet: packing mode projects on other makers
         modes = ticked("pack_modes_var") and self._current_mfr.key == "stern"
         if modes:
             try:
@@ -4910,6 +4919,9 @@ class App:
                           % res["sound_modes"])
         if res.get("defaults"):
             tags_note += ", %d staged default(s)" % res["defaults"]
+        tags_note += mod_transfer.carried_words(res).replace("; ", ", ")
+        for level, line in res.get("carry_lines") or ():
+            self.window.append_log(line, level)
         # An earlier transfer of the same mods onto this folder is replaced,
         # not added to — say so, and say it in the log as well as the dialog
         # (PAD-108: the run that fixes the first run's over-broad result must
@@ -5172,6 +5184,11 @@ class App:
             return False
         if self.window._running:
             messagebox.showinfo("Update", "Finish or cancel the current operation first.")
+            return False
+        if card and game_update.spike3_multiboot(card):
+            # PAD-2122: the Spike 3 multi-boot builder cannot read a card back or update one in place, and the
+            # one-game way would build a one-game card over the machine's multi-boot one
+            messagebox.showinfo("Update", game_update.SPIKE3_MULTI_WORDS)
             return False
         raw = filedialog.askopenfilename(
             title="The new card image from Stern, for this machine",
@@ -5471,9 +5488,11 @@ class App:
         builds of one generation, so another generation's card is refused
         here in words instead of failing half way through the chain."""
         era = getattr(self._current_mfr, "_era", None)
+        # parity: mods only exist on Stern Spike 2 and Spike 3 cards
         if era not in ("spike2", "spike3"):
             return ""
         from .plugins.stern.mode_project import card_arch
+        # parity: dispatch, each era has its own card architecture
         want = "a64" if era == "spike3" else "arm"
         try:
             odd = [r for r in raws if card_arch(r) != want]
@@ -5481,6 +5500,7 @@ class App:
             return ""
         if not odd:
             return ""
+        # parity: dispatch, each era names the other generation
         this, that = (("Spike 3", "Spike 2") if era == "spike3"
                       else ("Spike 2", "Spike 3"))
         return ("This project is a Stern %s card's, and %s %s card "
@@ -5785,10 +5805,12 @@ class App:
                        % totals["flagged"], "warning")
             res = mod_transfer.apply_transfer(src, ws, plan,
                                               include_flagged=False)
+            for level, line in res.get("carry_lines") or ():
+                log_cb(line, level)
             more = post(ws) if callable(post) else ""
-            return ("%d audio, %d video, %d image, %d text transferred%s%s%s"
+            return ("%d audio, %d video, %d image, %d text transferred%s%s%s%s"
                     % (res["audio"], res["video"], res["image"],
-                       res["text"],
+                       res["text"], mod_transfer.carried_words(res),
                        ("; %d slot(s) with random clips"
                         % res["video_variants"])
                        if res.get("video_variants") else "",
@@ -5819,8 +5841,42 @@ class App:
             err = build_output.ensure_dir_for(out)
             if err:
                 raise RuntimeError(err)
-            run_sub(self._current_mfr.make_write_pipeline(
-                raw, ws, out, log_cb, phase_cb, progress_cb, step_done))
+            # PAD-2174: DoomWalrus666's 16 GB project ported onto Stern's 8 GB
+            # card of the new code was refused for room.  A card the project
+            # doesn't fit at its own size is built again for the smallest SD
+            # card size that holds it (card_size.port_grow), for this card
+            # alone; the replacements the first try converted are reused.
+            tried = []
+            try:
+                while True:
+                    pipe = self._current_mfr.make_write_pipeline(
+                        raw, ws, out, log_cb, phase_cb, progress_cb, step_done)
+                    try:
+                        run_sub(pipe)
+                        break
+                    except RuntimeError:
+                        refusal = getattr(pipe, "card_size_refusal", None)
+                        if refusal is None or self._cancel_requested:
+                            raise
+                        from .plugins.stern import card_size as cs
+                        grow = cs.port_grow(refusal, tried)
+                        if not grow:
+                            raise
+                        tried.append(grow)
+                        log_cb("The project doesn't fit on %s at its own size, "
+                               "so it is built again for a %s SD card, the "
+                               "smallest that holds it. The machine needs an "
+                               "SD card of %s or bigger for it."
+                               % (os.path.basename(raw), cs.words(grow),
+                                  cs.words(grow)), "warning")
+                        os.environ[self._CARD_SIZE_ENV] = grow
+            finally:
+                os.environ.pop(self._CARD_SIZE_ENV, None)
+            if tried:
+                from .plugins.stern import card_size as cs
+                return ("built for a %s SD card, so the machine needs one "
+                        "that big" % cs.words(tried[-1]))
+            return None
 
         # The SD card size on the Write tab (PAD_STERN_CARD_SIZE, process-wide)
         # is the size of the SD card in THIS project's machine.  The cards a
@@ -5829,14 +5885,16 @@ class App:
         # size; the Write tab's choice is back in force when the chain ends.
         # PAD_STERN_CARD_SIZE_FIXED tells a ported card that runs out of room
         # to build that card on its own for a bigger size, never to set a
-        # size this chain ignores.
+        # size this chain ignores.  PAD-2174: write() builds such a card
+        # again for the smallest size that holds it before it gives up.
         fixed_env = "PAD_STERN_CARD_SIZE_FIXED"     # card_size.FIXED_ENV
         asked = os.environ.pop(self._CARD_SIZE_ENV, None)
         os.environ[fixed_env] = "1"
         if asked:
-            log_cb("Each ported card is built at its own original's size: "
-                   "the SD card size on the Write tab (%s) is for this "
-                   "project's own card." % (
+            log_cb("Each ported card is built at its own original's size, "
+                   "or bigger when the project doesn't fit there: the SD "
+                   "card size on the Write tab (%s) is for this project's "
+                   "own card." % (
                        "smaller 16 GB" if asked == "16S"    # card_size.SMALL
                        else asked.replace("G", " GB")), "info")
         try:
@@ -6138,11 +6196,22 @@ class App:
         try:
             # PAD-1774: each sound's EQ, as the Replace Audio tab saved it
             from .core import staged_changes as _sc
-            eqs = (_sc.load(assets_dir) or {}).get("audio_eq") or {}
+            sidecar = _sc.load(assets_dir) or {}
+            eqs = sidecar.get("audio_eq") or {}
+            levels, rule = None, None
+            mfr = getattr(self, "_current_mfr", None)
+            if mfr is not None and getattr(mfr.capabilities,
+                                           "audio_level_at_staging", False):
+                # PAD-2124: these makers' games play the staged file as it
+                # is, so it is leveled here, as a Stern encoder levels it
+                from .plugins.stern import audio_profiles as _APr
+                levels, eqs = _APr.shown_set(sidecar)
+                rule = self._audio_level_rule()
             staged, failures = stage_replacements(
                 slots_by_rel, assignments, trim_to_length=trim, log_cb=log_cb,
                 assets_dir=assets_dir, keep_full_rels=keep_full,
-                eq_by_rel=eqs, progress_cb=progress_cb)
+                eq_by_rel=eqs, progress_cb=progress_cb,
+                level_by_rel=levels, level_rule=rule)
             self.msg_queue.put(LogMsg(
                 f"Applied {staged} audio replacement(s)."
                 + (f"  {len(failures)} could not be converted (see above)."
@@ -6159,6 +6228,20 @@ class App:
             self.msg_queue.put(LogMsg(
                 f"Audio replacement failed: {e}", "error"))
             return (len(assignments), 0, [("audio replacements", str(e))])
+
+    def _audio_level_rule(self):
+        """PAD-2124: how staging levels replacements, from the Advanced Audio
+        Options' Replacement loudness row: ``{"how", "project"}``, "how" the
+        match to the stock sound (the default) or the file's own level."""
+        from .core import audio_balance as AB
+        d = dict(self._AUDIO_ADV_DEFAULTS)
+        d.update(self._settings.get("audio_advanced") or {})
+        try:
+            ldb = int(d.get("loudness_db") or 0)
+        except (TypeError, ValueError):
+            ldb = 0
+        return {"how": AB.MATCH if d.get("loudness", "match") == "match" else AB.OWN,
+                "project": max(min(ldb, AB.OFFSET_MAX), -AB.OFFSET_MAX)}
 
     def _stage_pending_video(self, assets_dir, cancel_cb=None,
                              progress_cb=None, staging=None):
@@ -7042,7 +7125,11 @@ class App:
                         f"{h:02d}:{m:02d}:{s:02d}.", "success")
                 # Bake in the auto-apply Default Settings preset, if any, so a
                 # user who set it up never has to revisit the Defaults tab.
-                self._defaults_baked = False
+                # (PAD-2140: a non-Stern Write set it when it took the values)
+                # parity: dispatch, Stern bakes defaults after the build, other makers inside it
+                self._defaults_baked = bool(
+                    getattr(self, "_defaults_baked", False)
+                    and getattr(self._current_mfr, "key", "") != "stern")
                 if not flash_run:
                     self._apply_active_preset_to_build()
                     # Then the folder's staged settings (Defaults tab "Apply
@@ -9241,20 +9328,22 @@ class App:
         return True
 
     def _apply_spike3_default_settings(self, out, vals, source, ranges=None,
-                                       names=None):
+                                       names=None, expose=None):
         """PAD-1998: bake staged/preset default settings (and high-score
         initials / names) into a built Spike 3 card's game program, through
         its encrypted games volume.  Returns True when *out* is a Spike 3 card
         (handled here), False to fall through to the Spike 2 path."""
         from .plugins.stern import spike3
+        # parity: dispatch, each era has its own card writer
         if not spike3.is_spike3_card(out):
             return False
-        if not vals and not ranges and not names:
+        if not vals and not ranges and not names and not expose:
             return True
         try:
             from .plugins.stern import spike3_settings
+            # PAD-2154: the menu reveal and the start volume ride along
             n = spike3_settings.bake(out, vals, ranges=ranges, names=names,
-                                     log=self.window.append_log)
+                                     log=self.window.append_log, expose=expose)
             if n:
                 self.window.append_log(
                     "Applied %s (%d setting(s)) to the built Spike 3 card."
@@ -9267,6 +9356,41 @@ class App:
                 "warning")
         return True
 
+    def _defaults_for_run(self, assets_dir):
+        """PAD-2140: what a non-Stern Write bakes into its build - the
+        active Default Settings preset, then the project's staged settings
+        and high-score names over it (``core.default_settings.for_run``).
+        None for Stern (baked after the build, below) and for a maker the
+        tab doesn't cover."""
+        # parity: dispatch, Stern bakes defaults after the build, other makers inside it
+        mfr = self._current_mfr
+        if (mfr is None or getattr(mfr, "key", "") == "stern"
+                or not getattr(mfr.capabilities, "settings_editor", False)):
+            return None
+        from .core import default_settings
+        from .plugins.stern.adjustments import PRESET_RANGES_KEY
+        blob = self._settings.get("default_settings_presets") or {}
+        active = blob.get("active")
+        preset = dict((blob.get("presets") or {}).get(active) or {})
+        preset.pop(PRESET_RANGES_KEY, None)
+        staged, names = {}, {}
+        if assets_dir and os.path.isdir(assets_dir):
+            try:
+                staged = self.window.staged_default_settings(assets_dir)
+                names = self.window.staged_high_scores(assets_dir)
+            except AttributeError:
+                pass
+        want = default_settings.for_run(preset, staged, names)
+        return None if default_settings.is_empty(want) else want
+
+    def _hand_default_settings(self, pipeline, assets_dir):
+        self._defaults_baked = False
+        want = self._defaults_for_run(assets_dir)
+        if want is None or not hasattr(pipeline, "default_settings"):
+            return
+        pipeline.default_settings = want
+        self._defaults_baked = True
+
     def _apply_active_preset_to_build(self):
         """After a successful Stern build, bake the active Default Settings
         preset into the output card image (only the adjustments that title
@@ -9276,6 +9400,9 @@ class App:
         if mfr is None or not getattr(mfr.capabilities, "settings_editor",
                                       False):
             return
+        # parity: dispatch, Stern bakes defaults after the build, other makers inside it
+        if getattr(mfr, "key", "stern") != "stern":
+            return          # PAD-2140: baked inside the build itself
         from .plugins.stern.adjustments import PRESET_RANGES_KEY
         blob = self._settings.get("default_settings_presets") or {}
         active = blob.get("active")
@@ -9327,6 +9454,13 @@ class App:
         default only for a setting it still has at the old one, and keeps any
         changed on it (emulator-proven, plugins/stern/machine_settings.py).
         A reporter read the build's "Applied" as the machine's settings."""
+        # parity: dispatch, Stern bakes defaults after the build, other makers inside it
+        if getattr(self._current_mfr, "key", "stern") != "stern":
+            self.window.append_log(
+                "The build carries your default settings. A fresh machine, "
+                "or one after a factory reset, starts with them. A machine "
+                "that already has settings of its own keeps those.", "info")
+            return
         from .plugins.stern.machine_settings import RESET_PATH
         self.window.append_log(
             "These are the card's default settings. A fresh card starts with "
@@ -9347,6 +9481,9 @@ class App:
         if mfr is None or not getattr(mfr.capabilities, "settings_editor",
                                       False):
             return
+        # parity: dispatch, Stern bakes defaults after the build, other makers inside it
+        if getattr(mfr, "key", "stern") != "stern":
+            return          # PAD-2140: baked inside the build itself
         assets_dir = self.window.write_assets_var.get().strip()
         if not assets_dir or not os.path.isdir(assets_dir):
             return
@@ -9383,7 +9520,7 @@ class App:
             return
         if self._apply_spike3_default_settings(
                 out, vals, "staged default setting(s)", ranges=ranges,
-                names=names):
+                names=names, expose=expose):
             return
         try:
             from .plugins.stern.adjustments import resolve_overrides
@@ -9693,6 +9830,7 @@ class App:
         encoder drops idxNNNN_machine_render.wav files there; cleared
         otherwise so a stale dir never collects files from a later build."""
         cfg = self._settings.get("audio_advanced") or {}
+        # parity: the audio preview renders come from Stern's sound encoder only
         on = (bool(cfg.get("previews"))
               and self._current_mfr is not None
               and self._current_mfr.key == "stern"

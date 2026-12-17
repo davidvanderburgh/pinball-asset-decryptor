@@ -30,19 +30,51 @@ def _label(game, version):
 
 
 def _key(version):
+    """*version* ("0.88.0", "1_16_0") as a tuple of numbers to compare, or ``None`` when it is not one (a card
+    that does not say its build)."""
     try:
-        return tuple(int(p) for p in str(version).replace("_", ".").split("."))
+        return tuple(int(p) for p in str(version or "").replace("_", ".").split("."))
     except ValueError:
-        return (str(version),)
+        return None
 
 
 def read_build(card, reader=None):
-    """``(game, version)`` of the Spike 2 card image *card* (its game program's own words)."""
+    """``(game, version)`` of the Stern Spike 2 or Spike 3 card image *card* (its game program's and index's own
+    words)."""
     if reader is None:
         from ..plugins.stern import title_reader
         reader = title_reader.game_program
     game, version = reader(card)[:2]
     return game, version
+
+
+#: PAD-2122: said when Update is pressed on a machine whose card is a Spike 3 multi-boot card
+SPIKE3_MULTI_WORDS = (
+    "This machine's card is a Spike 3 multi-boot card. PAD can't update one in place yet.\n\n"
+    "To update it, carry each game's project onto Stern's new card image with \"Transfer Mods to New Version\" "
+    "on the Mod Pack tab and build it. Then build the multi-boot card again on the Multi-boot tab from the new "
+    "builds.")
+
+
+def spike3_multiboot(card):
+    """True when *card* is a Stern Spike 3 card whose game is PAD's multi-boot menu (tools/spike3_emu/mks3multi.py:
+    every image's games tree in /games/pad/imgN). False for any other card, and when it cannot be read (no key)."""
+    try:
+        from ..plugins.stern import spike3
+        # parity: only a Spike 3 card can carry PAD's multi-boot menu
+        if not spike3.is_spike3_card(card):
+            return False
+        from ..plugins.stern import spike3_card, spike3_modes
+        from ..plugins.stern.ext4 import Ext4Reader
+        vol = spike3_card.open_games(card)
+    except Exception:                                   # noqa: BLE001 - not Spike 3, no key, unreadable
+        return False
+    try:
+        return spike3_modes.card_state(Ext4Reader(vol, 0, vol.size))[0] == "multiboot"
+    except Exception:                                   # noqa: BLE001
+        return False
+    finally:
+        vol.close()
 
 
 def check_new_card(machine_card, new_card, reader=None):
@@ -51,7 +83,7 @@ def check_new_card(machine_card, new_card, reader=None):
     try:
         new_game, new_ver = read_build(new_card, reader)
     except Exception as e:                              # noqa: BLE001
-        raise UpdateRefused("%s is not a Stern Spike 2 card image the app can read (%s)."
+        raise UpdateRefused("%s is not a Stern card image the app can read (%s)."
                             % (os.path.basename(new_card), e)) from None
     try:
         old_game, old_ver = read_build(machine_card, reader)
@@ -64,7 +96,10 @@ def check_new_card(machine_card, new_card, reader=None):
     if old_game != new_game:
         raise UpdateRefused("%s is %s, but this machine is %s: pick the new card image of its own game."
                             % (os.path.basename(new_card), new_label, old_label))
-    if _key(new_ver) <= _key(old_ver):
+    if _key(new_ver) is None:
+        raise UpdateRefused("%s does not say which build of %s it is: pick the new card image as it came from "
+                            "Stern." % (os.path.basename(new_card), new_label))
+    if _key(old_ver) is not None and _key(new_ver) <= _key(old_ver):
         raise UpdateRefused("%s is %s, and this machine already runs %s: pick the newer build."
                             % (os.path.basename(new_card), new_label, old_label))
     return old_label, new_label
@@ -198,7 +233,7 @@ def multiboot_plan(rows, new_card, reader=None, project_of=None):
     try:
         new_game, new_ver = read_build(new_card, reader)
     except Exception as e:                              # noqa: BLE001
-        raise UpdateRefused("%s is not a Stern Spike 2 card image the app can read (%s)."
+        raise UpdateRefused("%s is not a Stern card image the app can read (%s)."
                             % (os.path.basename(new_card), e)) from None
     new_label = _label(new_game, new_ver)
     out, same = [], 0
@@ -215,6 +250,9 @@ def multiboot_plan(rows, new_card, reader=None, project_of=None):
             out.append((index, "keep", "another game (%s)" % _label(game, ver)))
             continue
         same += 1
+        if _key(ver) is None or _key(new_ver) is None:
+            out.append((index, "keep", "its build of %s could not be read" % _label(game, "").strip()))
+            continue
         if _key(ver) >= _key(new_ver):
             out.append((index, "keep", "already %s" % _label(game, ver)))
             continue

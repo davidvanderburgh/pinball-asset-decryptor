@@ -680,6 +680,8 @@ value pikachu_post_dev     15
 value pikachu_post_off_adj 163
 value pikachu_post_max_ms  12000
 
+# ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
+site wifi_qr_store  0x007ed130 0xd00150e3 0xf9461c63
 # PAD-2141: the game's own modes, for PRACTICE MODE's start (spike3_rules.port_lines, from the game
 # program): the rule table, its length, the START virtual (Start(this)), then every mode
 data  stock_rule_table  0x03222db0

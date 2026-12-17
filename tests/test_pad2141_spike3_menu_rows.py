@@ -106,7 +106,7 @@ def test_settings_cfg_goes_beside_the_spike3_runtime(monkeypatch, tmp_path):
     are a reason for a plan)"""
     import inspect
     src = inspect.getsource(spike3_modes.plan)
-    assert src.count("not shared_cfg and not boot_cfg and not practice)") == 4
+    assert src.count("not shared_cfg and not boot_cfg and not practice\n") == 4
     assert "result.settings_file" in src and "MS.shared_cfg_text(_placed)" in src
     from pinball_decryptor.plugins.stern import spike3_write
     w = inspect.getsource(spike3_write.write_card)

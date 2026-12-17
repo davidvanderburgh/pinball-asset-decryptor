@@ -245,10 +245,12 @@ def details(platform=SPIKE2):
         ('Files added to the card', DIR + "/ (system partition, owner root): the release's files exactly as its "
          'author published them (menu.so, spikebt, run-live.sh, rollback.sh, %sits licence and checksums), an '
          'empty file named enabled, and pad-release holding the version'
+         # parity: Spike 3 has no radio-start.sh or btusb.ko, its radio is already set up
          % ('' if s3 else 'radio-start.sh, btusb.ko, '), True),
         ('File changed', MONITOR + ': the one line that starts the game runs ' + B.BT_RUN + ' with the game instead',
          True),
     ]
+    # parity: dispatch, each era has its own card format, Spike 3 is encrypted
     if s3:
         rows += [
             ('How the card is changed', 'A Spike 3 system partition is encrypted. It is opened with your own key, '
@@ -298,6 +300,7 @@ DETAILS = details(SPIKE2)
 
 def platform_of(mfr):
     """The card platform of *mfr*'s current era that the plugin goes on, or None."""
+    # parity: gap, not ported yet: Bluetooth card options beyond Stern
     if mfr is None or getattr(mfr, 'key', '') != 'stern':
         return None
     return {'spike2': SPIKE2, 'spike3': SPIKE3}.get(getattr(mfr, '_era', ''))
@@ -655,6 +658,7 @@ def prepare_rootfs(part, work, on, members=None, tag='', cancel=None, platform=S
     _command(ex, 'e2fsck', '-fn', exec_part)
     commands, staged_n = [], [0]
     want = card_files(members, tag) if on else {}
+    # parity: Realtek adapter files only go on Spike 2, Spike 3 has its own drivers
     rtl = realtek_files() if on and not s3 else {}         # Realtek Wi-Fi + Bluetooth adapters (PAD-1685)
     dirs = ('/usr', '/usr/local', DIR) if s3 else ('/usr', '/usr/local', '/usr/local/bin', '/etc', '/etc/init.d', DIR)
     if rtl:
@@ -687,6 +691,7 @@ def prepare_rootfs(part, work, on, members=None, tag='', cancel=None, platform=S
         state = inspect_root(r, platform)
         script = _read(r, MONITOR, 64 << 10)
         there, there_dirs = _tree(r, DIR)
+        # parity: dispatch, each era has its own monitor script
         if s3:
             want_script = s3_monitor_text(script, on).encode('utf-8')
         else:
@@ -720,6 +725,7 @@ def prepare_rootfs(part, work, on, members=None, tag='', cancel=None, platform=S
             for name, (data, mode) in sorted(want.items()):
                 if name not in there or _read(r, DIR + '/' + name) != data:
                     put(r, DIR + '/' + name, data, mode)
+            # parity: the wrapper script is only used on Spike 2
             if not s3 and _read(r, WRAPPER, 64 << 10) != WRAPPER_TEXT.encode():
                 put(r, WRAPPER, WRAPPER_TEXT.encode(), 0o755)
             for dest, (data, mode) in sorted(rtl.items()):
@@ -733,6 +739,7 @@ def prepare_rootfs(part, work, on, members=None, tag='', cancel=None, platform=S
             commands += ['rmdir %s/%s' % (DIR, sub) for sub in there_dirs]
             if ssh_card._node(r, DIR) is not None:
                 commands.append('rmdir %s' % DIR)
+            # parity: the wrapper script is only used on Spike 2
             if not s3 and plain(r, WRAPPER) is not None:
                 commands.append('rm %s' % WRAPPER)
         if not rtl:                                         # off (or Spike 3): PAD's Realtek files go
@@ -741,6 +748,7 @@ def prepare_rootfs(part, work, on, members=None, tag='', cancel=None, platform=S
         if want_script != script:
             put(r, monitor, want_script, 0o755)
         want_s40 = None                                     # Spike 3's saved pairings: (script, the copy kept)
+        # parity: Spike 3 keeps saved pairings in its own S40 script
         if s3:
             keep = keep_bonds_state(r)
             if on:
@@ -1112,6 +1120,7 @@ def plan_machine(machine, on):
     if not script:
         raise ExtrasError(not_stock)
     try:
+        # parity: dispatch, each era has its own monitor script
         if s3:
             want_script = s3_monitor_text(script, on).encode('utf-8')
         else:
@@ -1127,12 +1136,14 @@ def plan_machine(machine, on):
         except PluginError as e:
             raise ExtrasError(str(e)) from None
         want = {DIR + '/' + n: v for n, v in card_files(members, tag).items()}
+        # parity: the wrapper and Realtek files only exist on Spike 2
         if not s3:
             want[WRAPPER] = (WRAPPER_TEXT.encode(), 0o755)
             want.update(realtek_files())                    # Realtek Wi-Fi + Bluetooth adapters (PAD-1685)
     there = [DIR + '/' + n for n in state['names']]
     # Spike 3's saved pairings (v0.4.4 on): the one line of S40bluetoothd, as a card build changes it
     back, rmdir_kept = None, False
+    # parity: Spike 3 keeps saved pairings in its own S40 script
     if s3 and S40 in have:
         script40 = _mread(machine, S40)
         kept40 = _mread(machine, S40_KEPT) if S40_KEPT in have else None
@@ -1155,6 +1166,7 @@ def plan_machine(machine, on):
     if not on and WRAPPER in have:
         removes.append(WRAPPER)
     rmdir_rtl = []
+    # parity: Realtek files only exist on Spike 2
     if not on or s3:
         gone = [p for p in sorted(RTL.FILES) if p in have]
         removes += gone
@@ -1162,6 +1174,7 @@ def plan_machine(machine, on):
             n = state.get('rtl_dirs', {}).get(folder)
             if n is not None and n == sum(1 for p in gone if p.rsplit('/', 1)[0] == folder):
                 rmdir_rtl.append(folder)
+    # parity: Spike 3 keeps saved pairings in its own S40 script
     if not on and s3:
         if back is not None:
             puts[S40] = (back, 0o755)

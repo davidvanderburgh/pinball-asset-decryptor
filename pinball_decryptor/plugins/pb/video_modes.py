@@ -147,6 +147,21 @@ MODES_CFG = "padmodes.cfg"
 _SKIP = ("padvm.log", "padvm.shared", "padmodes.shared", ".start", ".replay", ".inputs", ".holds", ".go")
 
 
+def _vm_names(vm_dir):
+    """The files of ``vm_dir`` an update carries, as paths under it: its own files, then one level of sub-folders
+    (PAD-2135: ``clips/``, the random clips the Video tab added). Sub-folders come with a trailing ``/``."""
+    out = []
+    for n in sorted(os.listdir(vm_dir)):
+        p = os.path.join(vm_dir, n)
+        if os.path.isdir(p):
+            out.append(n + "/")
+            out += [n + "/" + c for c in sorted(os.listdir(p))
+                    if os.path.isfile(os.path.join(p, c)) and not c.endswith(_SKIP)]
+        elif not n.endswith(_SKIP):
+            out.append(n)
+    return out
+
+
 def conf_text(title):
     """/etc/pinball.conf for the machine: its own ``gamedir=`` line, then the preload. Both init scripts (S02pinprog,
     S11vidprog) source it just before ``cd $gamedir; ./pinprog`` / ``./vidprog``; the preload is exported only while
@@ -176,7 +191,7 @@ def write_update(vm_dir, title, pinprog, out, runtime=None):
     name = os.path.basename(out)
     if not (name.startswith("pb") and name.endswith(".upd")):
         raise ValueError("%s: the machine only installs pb*.upd" % name)
-    names = sorted(n for n in os.listdir(vm_dir) if not n.endswith(_SKIP))
+    names = _vm_names(vm_dir)
     if not any(n.endswith(".vmcfg") or n == MODES_CFG for n in names):   # PAD-2032: custom modes alone do
         raise ValueError("%s holds no video mode or custom modes the app built" % vm_dir)
     runtime = runtime or os.path.join(_TOOLS, "padvm", RUNTIME)
@@ -205,6 +220,9 @@ def write_update(vm_dir, title, pinprog, out, runtime=None):
         add(pad + "pinprog.md5", hashlib.md5(_blob(pinprog)).hexdigest().encode("ascii") + b"\n")
         add(pad + "vm/", mode=0o777, is_dir=True)
         for n in names:
+            if n.endswith("/"):
+                add(pad + "vm/" + n, mode=0o777, is_dir=True)
+                continue
             with open(os.path.join(vm_dir, n), "rb") as f:
                 add(pad + "vm/" + n, f.read(), 0o666)
     return members
@@ -255,7 +273,7 @@ def write_fast_update(vm_dir, src, out, runtime=None):
     import io
     import tarfile
     import time
-    names = sorted(n for n in os.listdir(vm_dir) if not n.endswith(_SKIP))
+    names = _vm_names(vm_dir)
     if not any(n.endswith(".vmcfg") or n == MODES_CFG for n in names):   # PAD-2032: custom modes alone do
         raise ValueError("%s holds no video mode or custom modes the app built" % vm_dir)
     progs = programs_of(src)
@@ -284,6 +302,9 @@ def write_fast_update(vm_dir, src, out, runtime=None):
             add("opt/game/" + prog, (WRAPPER % {"prog": prog, "rt": RUNTIME}).encode("ascii"), 0o775)
         add("opt/game/pad/vm/", mode=0o777, is_dir=True)
         for n in names:
+            if n.endswith("/"):
+                add("opt/game/pad/vm/" + n, mode=0o777, is_dir=True)
+                continue
             with open(os.path.join(vm_dir, n), "rb") as f:
                 add("opt/game/pad/vm/" + n, f.read(), 0o666)
     return members

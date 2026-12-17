@@ -40,7 +40,7 @@ NOT_ON_FORM = ("video_mode",)
 #: the form's groups: every key of mkspkmodes.KEYS once, but NOT_ON_FORM
 FORM_GROUPS = (
     ("Mode", ("name", "title", "start", "start_count", "shots", "points", "seconds", "complete",
-              "complete_points")),
+              "complete_points", "use_handicap")),     # PAD-2130
     # PAD-1424: JJP's start rules, lamps, balls and coils (the JJP form's groups)
     ("Starts", ("start_hold", "start_on", "start_after", "start_score", "start_combo", "combo_seconds",
                 "start_count_reset", "start_once")),
@@ -57,7 +57,8 @@ FORM_GROUPS = (
                             "inside", "in_place_of")),
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color",
-              "timer_color", "panel_color", "lamp_color", "lamp_blink", "coil_holds")
+              "timer_color", "panel_color", "lamp_color", "lamp_blink", "coil_holds",
+              "handicap", "difficulty")                             # PAD-2130
 
 
 def screen_keys_out(port):
@@ -93,6 +94,7 @@ DEFAULTS = {
     "combo_seconds": "5", "start_count_reset": "game", "start_once": "no",
     "start_hold": "no",
     "points_ladder": "fixed",
+    "use_handicap": "yes", "handicap": "off", "difficulty": "off",   # PAD-2130
 }
 LABELS = {
     "name": "Name", "title": "Title on the screen", "start": "Started by", "start_count": "Hits to start",
@@ -108,6 +110,9 @@ LABELS = {
     "coil_start": "Coil at the start", "coil_shot": "Coil on each shot",
     "coil_complete": "Coil on completion", "coil_hold": "Hold a coil",
     "coil_hold_on": "Hold it on", "coil_holds": "Coil holds on this title",
+    # PAD-2130: settings on the machine that make our modes easier or harder
+    "handicap": "Handicap for each player", "difficulty": "Custom mode difficulty",
+    "use_handicap": "Handicap and difficulty change it",
     "start_on": "Starts on a game event", "start_after": "Starts after a game mode ends",
     "start_score": "Starts at a score", "start_combo": "Starts on a combo (in order)",
     "combo_seconds": "Combo seconds between shots", "start_count_reset": "Start count resets every",
@@ -688,13 +693,51 @@ def _find_prg(folder, name):
     return ""
 
 
+# ---- random clips (PAD-2135, :mod:`..mode_clips`) ------------------------------------------------------------------
+CLIPS_NO_TITLE = ("The app cannot tell which Spooky game and version this project is, so it cannot put random clips "
+                  "on it.")
+CLIPS_NO_PORT = "Random clips do not work on %s yet: the app has no mode runtime for it."
+CLIPS_PINHECK = ("Random clips do not work on %s: its clips are drawn by the board's own processor from the game's "
+                 "program, so there is nothing to swap.")
+CLIPS_COOPER = ("Random clips do not work on %s: its screen is a separate player program the app does not "
+                "reach.")
+
+
+def clips_refusal(label):
+    """Why *label*'s game cannot play one of several clips, or ``""`` (Unity, Godot and Rick and Morty can)."""
+    if not label:
+        return CLIPS_NO_TITLE
+    port = load_port(label)
+    name = display_name(label, port)
+    if not port:
+        return CLIPS_NO_PORT % name
+    eng = mk().engine(port)
+    if eng == "pinheck":
+        return CLIPS_PINHECK % name
+    if eng == "proc" and not label.startswith("rick_and_morty"):
+        return CLIPS_COOPER % name
+    if eng not in ("unity", "godot", "proc"):
+        return CLIPS_NO_PORT % name
+    return ""
+
+
+def sync_clips(label, project, log=None, cancel=None):
+    """The project's random clips into *label*'s mode folder (the Write, before it packs the modes)."""
+    from .. import mode_clips as MC
+    if clips_refusal(label):
+        return 0
+    return MC.sync(project, title_dir(label, seed=False), log=log, cancel=cancel)
+
+
 def write_pad_modes(label, folder=None):
     """The person's modes for *label* as the Write tab packs them -> ``(files, rewrite, pad, top)``
     for formats.create_tar_gz / create_tar (*pad*: where pad/ goes, beside the extract's
     main.x86_64; ``top``: files beside main.x86_64, Godot's override.cfg), None when they have
     none; ValueError with the check's problems."""
     d = title_dir(label, seed=False)
-    if not os.path.isdir(d) or not any(f.endswith(".mode") for f in os.listdir(d)):
+    # PAD-2135: a folder of only the score feed (PAD-2101) or only random clips goes too
+    if not os.path.isdir(d) or not any(f.endswith((".mode", ".stock")) or f in ("scorefeed.cfg", "clips.cfg")
+                                       for f in os.listdir(d)):
         return None
     broken = refresh_video(label)                    # PAD-1675: the video modes built as they are now
     if broken:

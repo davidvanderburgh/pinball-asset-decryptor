@@ -49,6 +49,95 @@ FIND_INTRO = (
     "same video more than once, the best copy is used.")
 
 
+# PAD-2127: the check and the search run on every maker's image, not only a
+# Stern card.  These are the words for an image that isn't an SD card.
+IMAGE_BEST_TIP = (
+    "Convert every replacement at full quality instead of holding it to the "
+    "size of the clip it replaces. A detailed clip comes out bigger than the "
+    "stock one, a simple one can come out smaller. A replacement that "
+    "already suits its slot still goes on exactly as it is.")
+
+IMAGE_INTRO = (
+    "Every replaced clip is re-encoded from your own file at full quality, "
+    "instead of being squeezed to the size of the clip it replaces. The "
+    "built image comes out bigger.")
+
+PINNED_INTRO = (
+    "This game needs every replacement at the byte size of the clip it "
+    "replaces, so the app always converts to that size. Here you can find "
+    "the files your clips came from, and the next build converts from those.")
+
+IMAGE_FIND_INTRO = (
+    "Don't have the files recorded here, or want the originals behind them? "
+    "Pick an image that was built with your videos and the folder they are "
+    "in. Every clip in that image is compared with every video in the folder "
+    "by what it looks like, so the names don't matter. Where the folder has "
+    "the same video more than once, the best copy is used.")
+
+
+def pins_byte_size(mfr):
+    """True when *mfr* holds every replacement to its clip's byte size, so
+    the Best quality tick can't do anything there (JJP)."""
+    try:
+        return bool(mfr.video_pins_byte_size())
+    except Exception:                                       # noqa: BLE001
+        return False
+
+
+def image_words(mfr):
+    """The words and file filter the Check and Best quality windows use for
+    *mfr*: a Stern card is a "card", every other maker's file an "image"."""
+    # parity: dispatch, Stern says "card", every other maker says "image"
+    stern = mfr is None or getattr(mfr, "key", "") == "stern"
+    if stern:
+        return {
+            "stern": True, "best_tick": True,
+            "noun": "card", "the": "the card", "on": "on the card",
+            "filter": [("Card images", "*.raw *.img *.bin")],
+            "check_menu": "Check card…",
+            "check_tip": None, "best_btn_tip": None,
+            "q_win": "Check the videos on a card", "q_title": None,
+            "q_intro": None, "q_label": "Card image:",
+            "b_card": "Built card:", "b_stock": "Stock card:",
+            "best_tip": BEST_TIP, "intro": INTRO, "find_intro": FIND_INTRO,
+        }
+    pinned = pins_byte_size(mfr)
+    spec = getattr(mfr, "input_spec", None)
+    exts = [e if e.startswith("*") else "*" + e
+            for e in (getattr(spec, "extensions", ()) or ())]
+    filt = [(getattr(spec, "label", "") or "Game images", " ".join(exts))] \
+        if exts and exts != ["*"] else []
+    return {
+        "stern": False, "best_tick": not pinned,
+        "noun": "image", "the": "the image", "on": "in the image",
+        "filter": filt,
+        "check_menu": "Check image…",
+        "check_tip": ("Measure every clip in a game image and list the ones "
+                      "low enough in bitrate to look blocky. It reads the "
+                      "image only; your project is not changed."),
+        "best_btn_tip": (
+            "Find the files your clips came from: point it at an image "
+            "built with your videos and the folder they are in."
+            if pinned else
+            "Convert every replaced clip at full quality from your own "
+            "files. If this project doesn't know which files your clips "
+            "came from, it finds them: point it at an image built with your "
+            "videos and the folder they are in."),
+        "q_win": "Check the videos in an image",
+        "q_title": "Check the videos in a game image",
+        "q_intro": ("Measures every clip in a stock or built game image and "
+                    "lists the ones whose bitrate is low enough to look "
+                    "blocky. A Write runs the same test on each replacement. "
+                    "The clips are read into a temporary folder that is "
+                    "deleted after; your project is not changed."),
+        "q_label": "Image:",
+        "b_card": "Built image:", "b_stock": "Stock image:",
+        "best_tip": IMAGE_BEST_TIP,
+        "intro": PINNED_INTRO if pinned else IMAGE_INTRO,
+        "find_intro": IMAGE_FIND_INTRO,
+    }
+
+
 def _rate(bps):
     if not bps:
         return ""
@@ -74,9 +163,14 @@ class BestQualityMixin:
     # ------------------------------------------------------------------
     # state
     # ------------------------------------------------------------------
+    def _words(self):
+        """image_words() for the current maker (Stern's when none)."""
+        return image_words(getattr(self, "mfr", None))
+
     def _best_state(self, open_=True, **kw):
+        w = self._words()
         st = {"open": bool(open_), "on": False, "summary": "",
-              "intro": INTRO, "find_intro": FIND_INTRO,
+              "intro": w["intro"], "find_intro": w["find_intro"],
               "card": "", "stock": "", "folder": "",
               "busy": False, "status": "", "rows": [], "found": 0,
               "can_apply": False, "supported": False}
@@ -177,8 +271,9 @@ class BestQualityMixin:
             open_=True, on=bool(self.video_best_quality_var.get()),
             summary=self._best_summary(), card=card, stock=stock,
             folder=folder, supported=True,
-            status="Pick the built card, the stock card and your folder, "
-                   "then press Find."))
+            status="Pick the built %s, the stock %s and your folder, "
+                   "then press Find." % (self._words()["noun"],
+                                         self._words()["noun"])))
         return True
 
     @rpc
@@ -205,11 +300,13 @@ class BestQualityMixin:
                 "video_sources", "Choose the folder your videos are in",
                 initialdir=self.window._initialdir_for(cur))
         elif field in ("card", "stock"):
+            w = self._words()
+            noun = "card image" if w["stern"] else "image"
             path = self.window.ask_open(
                 "video_quality_card",
-                "Pick the card image built with your videos" if field ==
-                "card" else "Pick the stock card image",
-                [("Card images", "*.raw *.img *.bin"), ("All files", "*.*")],
+                "Pick the %s built with your videos" % noun if field ==
+                "card" else "Pick the stock %s" % noun,
+                w["filter"] + [("All files", "*.*")],
                 initialdir=self.window._initialdir_for(cur))
         else:
             return False
@@ -227,9 +324,10 @@ class BestQualityMixin:
             return True
         card, stock, folder = (b.get("card") or "", b.get("stock") or "",
                                b.get("folder") or "")
+        noun = self._words()["noun"]
         missing = [label for label, ok in (
-            ("the built card", os.path.isfile(card)),
-            ("the stock card", os.path.isfile(stock)),
+            ("the built " + noun, os.path.isfile(card)),
+            ("the stock " + noun, os.path.isfile(stock)),
             ("the folder your videos are in", os.path.isdir(folder)))
             if not ok]
         if missing:
@@ -242,14 +340,15 @@ class BestQualityMixin:
             compat.messagebox.showwarning(
                 "Find your source files",
                 "Scan this project on the Video tab first: its slots are "
-                "what the clips on the card are named by.")
+                "what the clips %s are named by." % self._words()["on"])
             return False
         if os.path.normcase(os.path.abspath(card)) == \
                 os.path.normcase(os.path.abspath(stock)):
             compat.messagebox.showwarning(
                 "Find your source files",
-                "The built card and the stock card are the same file. Pick "
-                "the card that was built with your videos.")
+                "The built %s and the stock %s are the same file. Pick "
+                "the %s that was built with your videos." % (noun, noun,
+                                                              noun))
             return False
         self._b_run += 1
         run = self._b_run
@@ -326,7 +425,8 @@ class BestQualityMixin:
                 if not m.sure:
                     notes.append("worth a look")
                 if m.card_copy:
-                    notes.append("already on the card untouched")
+                    notes.append("already %s untouched"
+                                 % self._words()["on"])
                 if m.same:
                     notes.append("%d other cop%s" % (
                         len(m.same), "y" if len(m.same) == 1 else "ies"))
@@ -359,7 +459,9 @@ class BestQualityMixin:
                        "project (a different game or code version?)."
                        % unnamed)
         if not rows:
-            status = "No clip on that card differs from the stock card."
+            noun = self._words()["noun"]
+            status = "No clip %s differs from the stock %s." % (
+                self._words()["on"].replace("the ", "that "), noun)
         self._best_set(busy=False, rows=rows, found=found, status=status,
                        can_apply=any(r["use"] and r["path"] for r in rows))
 
@@ -407,11 +509,12 @@ class BestQualityMixin:
             # build; without it the next Write puts the whole file on.
             if compat.messagebox.askyesno(
                     "Files longer than their clips",
-                    "%d of these files run longer than the clip on the card "
-                    "(it was cut to its slot's length when it was built).\n\n"
-                    "Turn on \"Trim / pad to the original clip length\" so "
-                    "they are cut the same way again?\n\nNo leaves those "
-                    "%d clip(s) as they are." % (len(longer), len(longer))):
+                    ("%d of these files run longer than the clip %s "
+                     "(it was cut to its slot's length when it was built)."
+                     "\n\nTurn on \"Trim / pad to the original clip length\""
+                     " so they are cut the same way again?\n\nNo leaves "
+                     "those %d clip(s) as they are."
+                     % (len(longer), self._words()["on"], len(longer)))):
                 self.video_trim_var.set(True)
             else:
                 skip = {r["rel"] for r in longer}
@@ -421,6 +524,20 @@ class BestQualityMixin:
             if self._assign.get(rel) != path:
                 self._assign[rel] = path
                 changed += 1
+        w = self._words()
+        if not w["best_tick"]:
+            # This game holds every clip to its byte size (JJP): there is
+            # no best quality to turn on, only the files to convert from.
+            self._save_staged()
+            self._update_trim_enabled()
+            self._refresh_list()
+            self.log("Replace Video: %d clip(s) now use the file found for "
+                     "them (%d changed)." % (len(picked), changed),
+                     "success" if picked else "info")
+            self._best_set(summary=self._best_summary(), status=(
+                "Done: %d file(s) in use. Build on the Write tab."
+                % len(picked)) if picked else "No file was ticked.")
+            return True
         was_on = bool(self.video_best_quality_var.get())
         self.video_best_quality_var.set(True)
         self._save_staged()
@@ -430,10 +547,11 @@ class BestQualityMixin:
         if picked:
             self.log("Replace Video: %d clip(s) now use the file found for "
                      "them (%d changed)." % (len(picked), changed), "success")
+        sd = (" Build for a 16, 32 or 64 GB SD card if they don't fit on "
+              "8 GB.") if w["stern"] else ""
         self.log("Replace Video: best quality is on — the next Write "
-                 "converts %d replacement(s) at full quality. Build for a "
-                 "16, 32 or 64 GB SD card if they don't fit on 8 GB."
-                 % live, "success" if not was_on or picked else "info")
+                 "converts %d replacement(s) at full quality.%s"
+                 % (live, sd), "success" if not was_on or picked else "info")
         self._best_set(on=True, summary=self._best_summary(),
                        status=("Done: %d file(s) in use and best quality is "
                                "on. Build on the Write tab." % len(picked))

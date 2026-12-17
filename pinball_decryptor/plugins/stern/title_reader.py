@@ -109,7 +109,8 @@ def spike3_game_program(card):
     stock link in ``pad/padmode/game.target``), opened with the user's own key."""
     from . import mode_project as MP, spike3_card, spike3_modes
     from .ext4 import Ext4Reader
-    game, version = MP.card_from_name(card) or ("", "")
+    game, version = MP.card_from_name(card)
+    game, version = game or "", version or ""
     try:
         vol = spike3_card.open_games(card)
     except Exception as e:                              # noqa: BLE001 - no key, unreadable
@@ -122,6 +123,14 @@ def spike3_game_program(card):
         if node is None:
             raise TitleReadError("%s has no game program at /games/game (%s)."
                                  % (os.path.basename(card), state))
+        if not version:
+            # PAD-2122: a card the owner (or a build) renamed says its build in its own index
+            # (/games/spk/index/<title>-0_88_0.sidx), which no renaming touches
+            from .info import index_name
+            idx = spike3_modes.MW.lookup(reader, "spk/index")
+            names = [n for n, _c, _t in reader._iter_dir(idx)] if idx is not None else []
+            g2, v2 = MP.card_from_name(index_name(names))
+            game, version = game or g2 or "", v2 or ""
         if not game:
             game = target.split("/")[-2] if "/" in target else ""
         elf = bytes(reader.read_file_bytes(node))
@@ -138,6 +147,7 @@ def game_program(card):
     from .explorer import CardImage
     from .mode_tryit import card_title, TryItError
     from . import spike3
+    # parity: dispatch, each era reads its game program its own way
     if spike3.is_spike3_card(card):
         return spike3_game_program(card)
     try:

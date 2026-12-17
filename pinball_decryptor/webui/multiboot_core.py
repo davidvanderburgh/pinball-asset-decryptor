@@ -804,6 +804,7 @@ def repeats_allowed(be):
 
     Every other platform keeps one store per game and no way to tell two
     copies apart, so a second copy would be the same card twice: refused."""
+    # parity: other makers keep one store per game, so a second copy would be the same card
     return getattr(be, "key", "") == "stern"
 
 
@@ -1072,6 +1073,7 @@ class MultibootForm:
     # to make it optional. it should always be on now.")
     media_dir: str = ""            # a prepared media dir (holds media.json)
     video_mode: str = ""           # PAD-1677: a video mode folder for the game (BOF / Big Lebowski: --video-mode)
+    custom_modes: str = ""         # PAD-2156 / PAD-2155: the Modes tab's built folder for the game (BOF, TBL: --modes)
     selector_dir: str = DEFAULT_SELECTOR_DIR
     force: bool = False
     #: PAD-1721: build although the images are not the same game code - set
@@ -1950,6 +1952,18 @@ def validate_form(form, sources=True):
         elif not os.path.isdir(vm) or not any(n.endswith(".vmcfg") for n in os.listdir(vm)):
             errs.append("The video mode folder %s holds no video mode: make it again with the video mode "
                         "editor's Make the machine's files." % vm)
+    cm = (getattr(form, "custom_modes", "") or "").strip()
+    if cm:                                     # PAD-2156, PAD-2155
+        be_cm = backend_for(form)
+        if not getattr(be_cm, "custom_modes", False):
+            errs.append("Custom modes ride only in a Barrels of Fun or Big Lebowski update.")
+        elif getattr(be_cm, "key", "") == "bof" and not os.path.isfile(os.path.join(cm, "pad_modes.gd")):
+            errs.append("The custom modes folder %s holds no modes: write it again with Build on the Modes tab."
+                        % cm)
+        elif getattr(be_cm, "key", "") != "bof" and not (os.path.isdir(cm) and any(
+                n.endswith((".mode", ".stock")) for n in os.listdir(cm))):
+            errs.append("The custom modes folder %s holds no modes: write it again with Build on the Modes tab."
+                        % cm)
     be = backend_for(form)
     n = len(form.images)
     if sources and n < 2:
@@ -2817,7 +2831,10 @@ def own_scores_args(form):
     off the card too.  A group's games carry the group card's name, so a
     random pick among modded images keeps one table between them.  JJP and
     BOF keep no such store: nothing."""
-    if backend_for(form).key != "stern":
+    # PAD-2148: a Spike 3 card too (padselect_s3.sh binds the image's own
+    # /data/nv store over the title's)
+    # parity: Spike 2 and Spike 3 images can have a store of their own; JJP and BOF keep none
+    if backend_for(form).key not in ("stern", "s3"):
         return []
     names = []
     for _i, _path, ri, _mi in form_trees(form):
@@ -2838,6 +2855,7 @@ def hiscores_args(form):
     PAD-2088: a Spike 3 card too.  Its images keep one store for the
     cabinet (settings and audits always shared), so a table is the only
     thing an image can have of its own there."""
+    # parity: Spike 2 and Spike 3 images can have a store of their own; JJP and BOF keep none
     if backend_for(form).key not in ("stern", "s3"):
         return []
     trees = list(form_trees(form))
@@ -2903,6 +2921,7 @@ def platform_selector_dir(selector_dir, be):
     was missing until PAD-980)."""
     sel = (selector_dir or "").strip().rstrip("/")
     others = {DEFAULT_SELECTOR_DIR.rstrip("/")} | {
+        # parity: dispatch, each maker has its own default selector folder
         b.selector_default.rstrip("/") for b in BACKENDS.values() if b.key != "stern"}
     if not sel or (sel in others and sel != be.selector_default.rstrip("/")):
         return be.selector_default
@@ -3093,6 +3112,8 @@ def plan_args(form):
     be = backend_for(form)
     if be.key == "jjp" or own_tool(be):
         args = [be.tool, "plan"] + _image_args(form) + group_roll_args(form) + s3_key_args(be)
+        if be.key == "s3" and form_compact(form):
+            args += ["--layout", "store"]    # PAD-2148: the saving, as a Stern plan shows it
         if form.media_dir:
             args += ["--media-dir", wsl(form.media_dir)]
         if be.key == "dp" and (form.out or "").strip():
@@ -3162,13 +3183,17 @@ def _bof_build_args(form):
         + theme_args(form)
     args += default_card_args(form) + s3_key_args(be) + s3_menu_rows_args(form, be)
     args += editions_args(form)          # PAD-1325: a Spike 3 card of editions
-    args += hiscores_args(form)          # PAD-2088: a Spike 3 card's high-score tables
+    args += own_scores_args(form) + hiscores_args(form)   # PAD-2088 tables, PAD-2148 own stores
+    if form_compact(form):
+        args += ["--layout", "store"]    # PAD-2148: a file the trees share kept once
     if any(subtitles):
         args += ["--subtitles", ";".join(subtitles)]
     if form.media_dir:
         args += ["--media-dir", wsl(form.media_dir)]
     if form.video_mode and be.video_mode:      # PAD-1677: the video mode plays in the game
         args += ["--video-mode", wsl(form.video_mode)]
+    if getattr(form, "custom_modes", "") and getattr(be, "custom_modes", False):   # PAD-2156: modes in the game
+        args += ["--modes", wsl(form.custom_modes)]
     if form.force:
         args.append("--force")
     return args
@@ -3182,6 +3207,7 @@ FLIP_GUARDS = (20, 60)
 def flip_args(form):
     """mkmulticard's ``--boot-menu`` / ``--flip-guard`` (Simon, 2026-11-22: "Multiboot menu alone ... plus facility
     to reinvoke the flippers ... No menu appears, available only through flippers")."""
+    # parity: the right flipper reads a Spike 2 node bus; other makers have no such bus
     if backend_for(form).key != "stern":
         return []                       # the right flipper reads a Spike 2 node bus; other makers' cards are as they were
     return (["--boot-menu", str(form.boot_menu or "menu"), "--flip-guard", str(int(form.flip_guard))]
@@ -3308,7 +3334,7 @@ def inject_args(form, card):
         args += (heading_args(form) + text_size_args(form)
                  + menu_text_args(form) + theme_args(form))
         args += editions_args(form)      # PAD-1325: a Spike 3 card of editions
-        args += hiscores_args(form)      # PAD-2088: a Spike 3 card's high-score tables
+        args += own_scores_args(form) + hiscores_args(form)   # PAD-2088 tables, PAD-2148 own stores
         if form.media_dir:
             args += ["--media-dir", wsl(form.media_dir)]
         return args
@@ -3358,6 +3384,8 @@ def update_args(form, card, dry_run=False, expect_bytes=None):
     inject's (every field spelled out); ``--dry-run`` says what it would
     write and writes nothing; ``--expect-bytes`` is the number the dialog
     showed, and the tool refuses when a source moved under it."""
+    if backend_for(form).key == "s3":
+        return s3_update_args(form, card, dry_run, expect_bytes)
     titles, subtitles = game_titles(form)
     args = [MKMULTICARD, "update",
             "--card", wsl(card.strip().strip('"'))] + _image_args(form)
@@ -3390,6 +3418,35 @@ def update_args(form, card, dry_run=False, expect_bytes=None):
     return args
 
 
+def s3_update_args(form, card, dry_run=False, expect_bytes=None):
+    """PAD-2148: ``mks3multi.py update --card`` - the Spike 3 card's in-place
+    update.  Its menu flags are inject's; a Spike 3 card has no validator to
+    bypass (each image is checked against its own game's list, which names
+    only its own tree), no flipper way back and no random cards."""
+    be = backend_for(form)
+    titles, subtitles = game_titles(form, platform=be.key)
+    args = [be.tool, "update", "--card", wsl(card.strip().strip('"'))] + _image_args(form)
+    args += [
+        "--selector-dir", form.selector_dir or be.selector_default,
+        "--titles", ";".join(titles),
+        "--subtitles", ";".join(subtitles),
+        "--timeout", str(int(form.timeout)),
+        "--back-hold", str(int(form.back_hold)),
+        "--default", str(row_first_image(form, int(form.default))),
+        "--volume", str(int(form.volume))]
+    args += (heading_args(form) + text_size_args(form)
+             + menu_text_args(form) + theme_args(form))
+    args += own_scores_args(form) + hiscores_args(form) + editions_args(form)
+    args += s3_key_args(be)
+    if form.media_dir:
+        args += ["--media-dir", wsl(form.media_dir)]
+    if dry_run:
+        args.append("--dry-run")
+    if expect_bytes is not None:
+        args += ["--expect-bytes", str(int(expect_bytes))]
+    return args
+
+
 def inspect_args(card, media_out=None, as_json=False, platform="stern"):
     """``mkmulticard.py inspect --card``: what a card carries.  Plain it
     prints a table; ``--json`` prints one object for the tab to read, and
@@ -3398,7 +3455,7 @@ def inspect_args(card, media_out=None, as_json=False, platform="stern"):
     inspect --iso`` for a JJP ISO: the same object, read off the ISO's own
     copy of the menu without a mount.)"""
     be = backend_for(platform)
-    args = [be.tool, "inspect", be.card_flag, wsl(card.strip().strip('"'))]
+    args = [be.tool, "inspect", be.card_flag, wsl(card.strip().strip('"'))] + s3_key_args(be)
     if as_json:
         args.append("--json")
     if media_out:
@@ -4027,6 +4084,7 @@ def install_selector_args(form, cwd=None):
                                  wsl(card) if card else "", platform=be.key)
     if "selector" in be.root_steps:
         return root_shell_line(line, cwd)
+    # parity: dispatch, Stern installs the menu in the guest filesystem, BOF builds it from sources
     if be.key != "stern":
         # BOF (PAD-342): the menu program is built into /var/tmp from this
         # checkout's sources, nothing of a guest filesystem - the user's step
@@ -4302,6 +4360,7 @@ def write_preview_conf(form):
     # menu the right flipper comes back to, so the preview does too
     # (PR #48 review, David: BACK and the right flipper are a choice, each named on the menu) - the preview
     # says the ways back as the card will, so it carries both keys
+    # parity: the right flipper reads a Spike 2 node bus; other makers have no such bus
     if be.key == "stern":
         lines.append("back_hold=%d" % max(0, int(form.back_hold)))
         lines.append("boot_menu=%s" % (form.boot_menu or "menu"))
@@ -4638,14 +4697,18 @@ def inspect_commands(card, media_out=None, cwd=None, platform="stern"):
                 inspect_args(card, media_out, as_json=True, platform=platform), cwd))]
 
 
-def extract_args(card, out_dir, media_out=None, indexes=()):
+def extract_args(card, out_dir, media_out=None, indexes=(), platform="stern"):
     """``mkmulticard.py extract --card``: the card's images written back out
     as stock-shaped .raw files of their own (the games tree as p3, the menu
     taken out of p2), each named after the .raw the card records it was
     built from, plus the card's menu media copied flat into *media_out*.
-    Reads the card; writes only into *out_dir*."""
-    args = [MKMULTICARD, "extract", "--card", wsl(card.strip().strip('"')),
-            "--out-dir", wsl(out_dir)]
+    Reads the card; writes only into *out_dir*.  PAD-2148: ``mks3multi.py
+    extract`` on a Spike 3 card - each image a card of its own, its games
+    partition holding that image's tree alone."""
+    be = backend_for(platform)
+    tool = be.tool if be.key == "s3" else MKMULTICARD
+    args = [tool, "extract", "--card", wsl(card.strip().strip('"')),
+            "--out-dir", wsl(out_dir)] + s3_key_args(be)
     for i in indexes:
         args += ["--image", str(int(i))]
     if media_out:
@@ -4653,11 +4716,14 @@ def extract_args(card, out_dir, media_out=None, indexes=()):
     return args
 
 
-def extract_commands(card, out_dir, media_out=None, indexes=(), cwd=None):
+def extract_commands(card, out_dir, media_out=None, indexes=(), cwd=None, platform="stern"):
     """The 'Recover images…' run: one tool step, as the user (debugfs and
-    mke2fs need no root to read a card and write files)."""
-    return [("extract", wsl_command(extract_args(card, out_dir, media_out,
-                                                 indexes), cwd))]
+    mke2fs need no root to read a card and write files).  A Spike 3 card's
+    is root's: its games partition is opened through dm-crypt and mounted."""
+    args = extract_args(card, out_dir, media_out, indexes, platform)
+    if "extract" in backend_for(platform).root_steps:
+        return [("extract", root_command(args, cwd))]
+    return [("extract", wsl_command(args, cwd))]
 
 
 #: What the tool prints for each image it wrote out, and for the media.
@@ -7954,6 +8020,9 @@ class MultibootPanel:
         #: PAD-1677: the video mode folder the update carries ("" = none)
         if not hasattr(self, "_vmode_var"):
             self._vmode_var = tk.StringVar(value="")
+        #: PAD-2156: the custom modes folder the update carries ("" = none)
+        if not hasattr(self, "_cmodes_var"):
+            self._cmodes_var = tk.StringVar(value="")
         # THE SELECTOR BUILD PATH is no longer an entry box (David: the
         # Advanced section - "people are likely to mess it up").  It is the
         # default, overridable only by an env var for the rig.
@@ -8328,7 +8397,7 @@ class MultibootPanel:
         here) that carries the record the update diffs against, and that
         the tool has not already refused.  The same test the write dialog's
         'Update the loaded card in place' makes (:meth:`_write_plan`)."""
-        if self._backend.key != "stern" or not self._loaded_card:
+        if not self._backend.update or not self._loaded_card:
             return False
         if getattr(self, "_card_device", None) \
                 or getattr(self, "_loaded_trees", None) is None:
@@ -8340,6 +8409,7 @@ class MultibootPanel:
         """The ``platform=`` keyword for the module functions - and NOTHING
         on the Stern platform, so every call the Stern tests stub with the
         functions' old signatures is made exactly as it always was."""
+        # parity: dispatch, the platform keyword is passed only for non-Stern backends
         return {} if self._backend.key == "stern" else {"platform": self._backend.key}
 
     def set_platform(self, key):
@@ -8384,6 +8454,7 @@ class MultibootPanel:
             cur = sel.get().strip()
             defaults = (DEFAULT_SELECTOR_DIR, JJP.selector_default, BOF.selector_default,
                         DP.selector_default, SPOOKY.selector_default, S3.selector_default)
+            # parity: dispatch, each maker has its own default selector folder
             if be.key != "stern" and (not cur or cur in defaults):
                 sel.set(be.selector_default)
             elif be.key == "stern" and cur in (JJP.selector_default, BOF.selector_default,
@@ -8816,7 +8887,7 @@ class MultibootPanel:
             for line in notes:
                 self._write("[recover] " + line)
         return self._run_commands(
-            extract_commands(card, out_dir, media_out, want), on_done=done)
+            extract_commands(card, out_dir, media_out, want, **self._pk()), on_done=done)
 
     def load_from_card(self, device_path, drive, whole=False):
         """Read the card at *device_path* (elevated, off-thread) and load
@@ -8831,6 +8902,10 @@ class MultibootPanel:
             self._error("A run is already in progress.")
             return False
         name = getattr(drive, "display", None) or device_path
+        if self._backend.key == "s3":
+            # PAD-2148: a Spike 3 card's menu sits in its encrypted games
+            # partition, at its end - only the whole card holds it
+            whole = True
         if whole:
             path = self._ask_card_image_path(drive)
             if not path:
@@ -9261,6 +9336,7 @@ class MultibootPanel:
         scores' when only one of the two is its own.  Blank on a JJP card,
         and on a random card that only stands in front of games other rows
         already hold."""
+        # parity: Spike 2 and Spike 3 images can have a store of their own; JJP and BOF keep none
         if self._backend.key not in ("stern", "s3") or (is_group(row) and row.keep):
             return ""
         settings, scores = row_own_settings(row), row_own_hiscores(row)
@@ -9530,6 +9606,7 @@ class MultibootPanel:
         later does not move the image to a new, empty store; untick and it
         shares again.  A JJP or BOF install keeps no such store; a Spike 3
         card (PAD-2088) only the high-score table."""
+        # parity: Spike 2 and Spike 3 images can have a store of their own; JJP and BOF keep none
         if self._backend.key not in ("stern", "s3"):
             return
         set_row_scores(row, bool(self._ed_own_settings.get()) and self._backend.own_settings,
@@ -11044,6 +11121,7 @@ class MultibootPanel:
             images=[replace(r) for r in self._rows],
             out=out,
             video_mode=(self._vmode_var.get().strip() if hasattr(self, "_vmode_var") else ""),
+            custom_modes=(self._cmodes_var.get().strip() if hasattr(self, "_cmodes_var") else ""),
             sound_move=self._move_var.get().strip() or "none",
             sound_confirm=self._confirm_var.get().strip() or "none",
             volume=_int(self._volume_var, self._backend.volume_default),
@@ -11725,6 +11803,7 @@ class MultibootPanel:
         scores of its own - custom modes change the scoring, so that is the
         right answer for nearly every such image - and after that the tick is
         the owner's: a later plan never ticks it again."""
+        # parity: custom modes exist only on Stern, so only Stern images get mode-driven own scores
         if self._backend.key != "stern":
             return
         form = self.form()
@@ -12948,7 +13027,8 @@ class MultibootPanel:
             want = MN.saved()
             out = self._out_var.get().strip().strip('"')
             if (not want["multiboot"] or not out or not os.path.isfile(out)
-                    or getattr(backend_for(self.form()), "key", "") != "stern"):
+                    # parity: gap, not ported yet: multi-boot menu on the network for JJP, BOF and others
+                    or getattr(backend_for(self.form()), "key", "") not in ("stern", "s3")):
                 return after() if after is not None else None
             if self._card_device:
                 self._write("[card] menu network: not added - the menu was written straight onto the SD card")

@@ -1,5 +1,5 @@
-"""Port line for phone Wi-Fi QR codes on a Spike 2 build, read from the game's own code (PAD-1894; MODE_SDK.md
-"Phone Wi-Fi QR codes").
+"""Port line for phone Wi-Fi QR codes on a Spike 2 or Spike 3 build, read from the game's own code (PAD-1894;
+PAD-2143 for Spike 3: :func:`lines_a64`; MODE_SDK.md "Phone Wi-Fi QR codes").
 
 DoomWalrus666: "Can we make the game read the QR code from a smart phone sharing the Wi-Fi access?" Stern's game
 already joins Wi-Fi from a scanned code (Stern Insider Connected Setup > Scan WiFi QR Code), but it reads only Stern's
@@ -142,8 +142,136 @@ def find(e):
     return e.text_va + 4 * stores[0], ""
 
 
+# ---- PAD-2143: the same store in a Spike 3 (64-bit ARM) program -----------------------------------------------------
+# Every Spike 3 title has Stern's Scan WiFi QR Code and the same parser (NetworkQrParser, "REG:T:WPA"). The store is the
+# same function, (bytes x0, length w1 & 0xffff, in the menu bit 0 of w2), built by GCC for AArch64 (Pokemon LE 0.88
+# 0x7ed130, AC/DC Remastered 0.87 its own):
+#     the store:          ... tbz w2, #0, <X> ; mov wN, #'T' ; ...          <X>: mov wN, #'X' ; ... ; b back
+#                         ... adrp xG, <globals> ; add xK, xG, #<off> ; ... the kept text (a std::string) assigned
+#     the parser's caller ... adrp xG, <globals> ; add xG, xG, #<off> ; add xK, xG, #<off2> ; mov x1, xK ; bl <parser>
+#     the parser          ... adrp x0, <"REG:T:WPA"> ; add x0, x0, #<lo> ...
+TBZ_W2_0_MASK, TBZ_W2_0 = 0xFFF8001F, 0x36000002       # tbz w2, #0, <label>
+MOVZ_W_MASK = 0xFFFFFFE0                                # movz wN, #imm16 (no shift): the rd bits left out
+MOVZ_W_T, MOVZ_W_X = 0x52800000 | ord("T") << 5, 0x52800000 | ord("X") << 5
+
+
+def _a64_values(words, va0):
+    """{register: value} of the adrp / add-immediate / mov-register chains in *words* read straight through (branches
+    not followed): a ``bl`` forgets the registers a call may change (x0-x18, x30), a ``movz`` its own."""
+    from .screen_time import _a64_adrp
+    regs = {}
+    for k, w in enumerate(words):
+        w = int(w)
+        if (w & 0x9F000000) == 0x90000000:                  # adrp
+            regs[w & 31] = _a64_adrp(va0 + 4 * k, w)
+        elif (w & 0xFF800000) == 0x91000000:                 # add xd, xn, #imm{, lsl 12}
+            rd, rn, imm = w & 31, (w >> 5) & 31, (w >> 10) & 0xFFF
+            if w & 0x00400000:
+                imm <<= 12
+            if rn in regs and rn != 31:
+                regs[rd] = regs[rn] + imm
+            else:
+                regs.pop(rd, None)
+        elif (w & 0xFFE0FFE0) == 0xAA0003E0:                 # mov xd, xm (orr xd, xzr, xm)
+            rd, rm = w & 31, (w >> 16) & 31
+            if rm in regs:
+                regs[rd] = regs[rm]
+            else:
+                regs.pop(rd, None)
+        elif (w & 0xFC000000) == 0x94000000:                 # bl: the caller-saved registers are the callee's
+            for r in list(regs):
+                if r <= 18 or r == 30:
+                    del regs[r]
+        elif (w & 0x7F800000) == 0x52800000:                 # movz
+            regs.pop(w & 31, None)
+    return regs
+
+
+def _cstr_va64(p, text):
+    o = p.b.find(b"\0" + text.encode() + b"\0")
+    return p.off2va(o + 1) if o >= 0 else None
+
+
+def find_a64(p):
+    """(address of the store, why-not) on a Spike 3 program (a :class:`.stock_scan64.Program64`)."""
+    import numpy as np
+    from .screen_time import _a64_adrp
+    reg = _cstr_va64(p, "REG:T:WPA")
+    if reg is None:
+        return None, "no Wi-Fi QR parser (REG:T:WPA) in this build"
+    parsers = {p.func_start(u) for _a, u, _k in p.address_sites(reg)}
+    if len(parsers) != 1:
+        return None, "the Wi-Fi QR parser is not one function (%d)" % len(parsers)
+    parser = parsers.pop()
+    kept = set()
+    for c in p.callers(parser):
+        f = p.func_start(c)
+        lo = max(f, c - 4 * 24)
+        i0 = (lo - p.tlo) // 4
+        v = _a64_values(p.tw[i0:(c - p.tlo) // 4], lo).get(1)
+        if v is not None:
+            kept.add(v)
+    if len(kept) != 1:
+        return None, "the parser's text is not one place (%d)" % len(kept)
+    kept = kept.pop()
+    tw = p.tw
+    stores = set()
+    for i in np.nonzero((tw & TBZ_W2_0_MASK) == TBZ_W2_0)[0].tolist():
+        va = p.tlo + 4 * i
+        f = p.func_start(va)
+        if va - f > 4 * 24:                                 # the choice is made as the function opens
+            continue
+        imm14 = (int(tw[i]) >> 5) & 0x3FFF
+        if imm14 & 0x2000:
+            imm14 -= 0x4000
+        j = i + imm14
+        if not 0 <= j < len(tw) or (int(tw[j]) & MOVZ_W_MASK) != MOVZ_W_X:
+            continue
+        rd = int(tw[j]) & 31
+        if not any(int(tw[k]) == MOVZ_W_T | rd for k in range(i + 1, min(len(tw), i + 4))):
+            continue
+        n = (p.next_start(f) - f) // 4
+        fi = (f - p.tlo) // 4
+        words = tw[fi:fi + min(n, 1024)]
+        # the kept text's address made anywhere in the function (an adrp / add chain)
+        vals, cur = set(), {}
+        for k, w in enumerate(words.tolist()):
+            if (w & 0x9F000000) == 0x90000000:
+                cur[w & 31] = _a64_adrp(f + 4 * k, w)
+            elif (w & 0xFF800000) == 0x91000000 and ((w >> 5) & 31) in cur and (w >> 5) & 31 != 31:
+                cur[w & 31] = cur[(w >> 5) & 31] + (((w >> 10) & 0xFFF) << (12 if w & 0x00400000 else 0))
+                vals.add(cur[w & 31])
+        if kept in vals:
+            stores.add(f)
+    if len(stores) != 1:
+        return None, "the scan's store is not one function (%d)" % len(stores)
+    return stores.pop(), ""
+
+
+def lines_a64(data):
+    """([port lines], why-not) for a Spike 3 program's bytes (or a parsed Program64)."""
+    from .stock_scan64 import Program64, ScanError
+    try:
+        p = data if isinstance(data, Program64) else Program64(data)
+        at, why = find_a64(p)
+    except (ScanError, IndexError, ValueError, TypeError) as exc:
+        return [], "could not read this build (%s)" % exc
+    if at is None:
+        return [], why
+    return ["site %s  0x%08x 0x%08x 0x%08x" % (SITE, at, p.word(at), p.word(at + 4))], ""
+
+
+def _is_a64(data):
+    if isinstance(data, Elf):
+        return False
+    head = bytes(data[:5]) if not hasattr(data, "tw") else b"\x7fELF\x02"
+    return head[:4] == b"\x7fELF" and head[4:5] == b"\x02"
+
+
 def lines(data):
-    """([port lines], why-not) for a build's bytes (or a parsed :class:`Elf`)."""
+    """([port lines], why-not) for a build's bytes (or a parsed :class:`Elf`). PAD-2143: a Spike 3 program's too."""
+    if _is_a64(data):
+        return lines_a64(data)
     e = data if isinstance(data, Elf) else Elf(data)
     try:
         at, why = find(e)

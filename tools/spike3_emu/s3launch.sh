@@ -12,6 +12,8 @@
 #                                           state instead of booting (PAD-1147)
 #   ... --mode-so SO --mode-files DIR      (with the run) Try it: preload a mode
 #                                           build into the game (PAD-1272)
+#   ... --screen-glsl FILE                  (with the run) draw the window through
+#                                           the Machine screen (PAD-408, PAD-2149)
 #   s3launch.sh --load SLOT NAME            load save state NAME into the run
 #                                           on rig slot SLOT
 #   s3launch.sh --slots list|label|delete ...   the Spike 3 save states
@@ -58,8 +60,11 @@ missing_pkgs() {
         m=${kv%%:*}; python3 -c "import $m" 2>/dev/null || pk+=("${kv#*:}")
     done
     # the game is aarch64: binfmt runs it through qemu-user, and inside a
-    # chroot only a FIXED (F) registration can still find the interpreter
-    grep -qs '^flags:.*F' /proc/sys/fs/binfmt_misc/qemu-aarch64 || pk+=(qemu-user-static binfmt-support)
+    # chroot only a FIXED (F) registration can still find the interpreter.
+    # An aarch64 host (an Apple silicon Mac's container, PAD-2186) runs it
+    # natively and needs neither.
+    [ "$(uname -m)" = aarch64 ] ||
+        grep -qs '^flags:.*F' /proc/sys/fs/binfmt_misc/qemu-aarch64 || pk+=(qemu-user-static binfmt-support)
     [ ${#pk[@]} -gt 0 ] && echo "${pk[*]}"
 }
 
@@ -87,7 +92,7 @@ setup() {
         DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq $pk 2>&1 | tail -3 | sed 's/^/s3launch:   /'
     fi
     # binfmt-support registers qemu-aarch64 without F on some releases
-    if ! grep -qs '^flags:.*F' /proc/sys/fs/binfmt_misc/qemu-aarch64 && [ -x /usr/bin/qemu-aarch64-static ]; then
+    if [ "$(uname -m)" != aarch64 ] && ! grep -qs '^flags:.*F' /proc/sys/fs/binfmt_misc/qemu-aarch64 && [ -x /usr/bin/qemu-aarch64-static ]; then
         [ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ] && echo -1 > /proc/sys/fs/binfmt_misc/qemu-aarch64
         echo ':qemu-aarch64:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\xb7\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/usr/bin/qemu-aarch64-static:POCF' \
             > /proc/sys/fs/binfmt_misc/register 2>/dev/null && echo "s3launch: registered qemu-aarch64 (binfmt, F)"
@@ -109,7 +114,7 @@ setup() {
 
 build_ok() {
     local f
-    for f in libGLESv2.so.2 libEGL.so.1 s3kms.so s3alsa.so s3dev.so s3vid.so pad_nosync.so padglhost; do
+    for f in libGLESv2.so.2 libEGL.so.1 s3kms.so s3alsa.so s3dev.so s3speed.so s3vid.so pad_nosync.so padglhost; do
         [ -e "$B/$f" ] || return 1
     done
     # built from these sources? (s3build.sh --sum: an app update that changed
@@ -188,6 +193,8 @@ while [ $# -gt 0 ]; do
         # s3run.sh's PAD_S3_MODE_SO / PAD_S3_MODE_FILES (both Linux paths)
         --mode-so) export PAD_S3_MODE_SO=${2:-}; shift ;;
         --mode-files) export PAD_S3_MODE_FILES=${2:-}; shift ;;
+        # PAD-2149: the Machine screen's GLSL (a Linux path), padglhost's PAD_SCREEN_GLSL
+        --screen-glsl) export PAD_SCREEN_GLSL=${2:-}; shift ;;
     esac
     shift
 done

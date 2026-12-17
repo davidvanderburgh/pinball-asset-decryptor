@@ -64,6 +64,36 @@ class GamesVolume(_s3.DecryptingSegmentReader):
         self.part_offset = part["start_lba"] * _SS
         self.segment_offset = self._seg_off
 
+    @classmethod
+    def from_luks(cls, fileobj, part_offset, luks, part_size, writable=False):
+        """PAD-2175: the same view from what a grow or mode step is handed - the volume's
+        ``{key, offset, sector_size, cipher}`` and the partition's byte offset and size on
+        the card - with no LUKS header to read (the key was checked when it was found)."""
+        if luks.get("cipher", "aes-xts-plain64") != "aes-xts-plain64":
+            raise NotImplementedError("Only aes-xts-plain64 volumes are supported (got %r)"
+                                      % luks.get("cipher"))
+        self = cls.__new__(cls)
+        self._f = fileobj
+        self._xts = _s3._luks_otp().aes_xts_decrypt
+        self._enc = _s3._luks_otp().aes_xts_encrypt
+        self._mk = self.master_key = bytes(luks["key"])
+        self._sector = int(luks.get("sector_size") or 512)
+        self._iv_step = max(1, self._sector // 512)
+        self._seg_off = self.segment_offset = int(luks.get("offset", 0))
+        self.part_offset = int(part_offset)
+        self._phys_base = self.part_offset + self._seg_off
+        self.size = max(0, int(part_size) - self._seg_off)
+        self._pos = 0
+        self._cache = {}
+        self._cache_cap = 4096
+        self.part = {"start_lba": self.part_offset // _SS, "sectors": int(part_size) // _SS}
+        self.header = None
+        self.writable = bool(writable)
+        self._cow = None
+        self.written = []
+        self.sectors_written = 0
+        return self
+
     def write(self, data):
         if not self.writable:
             raise OSError("this Spike 3 volume is open read-only")
@@ -165,6 +195,7 @@ def open_games(path, writable=False, key_source=None, cow=False):
     f = _s3.open_card_file(path, writable)          # PAD-1998: an SD card in the reader too
     try:
         parts = _s3.parse_partitions(f)
+        # parity: dispatch, this reader only opens Spike 3 cards
         if not _s3.is_spike3_card_parts(parts):
             raise ValueError("%s is not a Stern Spike 3 secure SD-card image"
                              % path)

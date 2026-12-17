@@ -66,6 +66,7 @@ case "$1" in
     plunge)  python3 plunge.py plunge ;;
     drain)   python3 plunge.py drain ;;
     press)   python3 swpoke.py "$2" "$3" ;;
+    speed)   python3 padspeed.py "$2" ;;
     names)   python3 modes/newbuild/vmdrive.py names "$CFG" ;;
     modelog) cat "$ROOT/dump/mode.log" 2>/dev/null ;;
     put)     cp "$2" "$ROOT/dump/$3" && chmod 666 "$ROOT/dump/$3" ;;

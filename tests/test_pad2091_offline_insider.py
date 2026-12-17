@@ -393,3 +393,74 @@ def test_a_spike3_build_puts_offline_insider_on_with_the_owners_key(tmp_path, mo
     assert events[:3] == ['engine', ('insider', 'KEYS'), 'noted']
     ok, msg = events[-1]
     assert ok is True and msg.startswith('Wrote Offline Insider to ') and msg.endswith('Offline Insider: on.')
+
+
+def _model_check(codes, base=0x10000, runtime=0):
+    """A tiny ARM ELF whose code compares the status's model code with *codes*, each behind a pointer, the way
+    the games do (movw/movt r3; ldr r1, [r3]; cmp r1, #0; beq; mov r0, r4; mov r2, #4; bl strncmp), with
+    *runtime* more pointers left in bss (filled in only at run time)."""
+    import struct
+    n = len(codes) + runtime
+    strings = 0x34 + 32
+    ptrs = strings + 4 * len(codes)
+    code = ptrs + 4 * len(codes)
+    insns = [0xE92D4038]                                          # push {r3, r4, r5, lr}
+    for i in range(n):
+        a = base + ptrs + 4 * i if i < len(codes) else base + 0x100000 + 4 * i
+        insns += [0xE3003000 | (a & 0xF000) << 4 | (a & 0xFFF),  # movw r3
+                  0xE3403000 | (a >> 16 & 0xF000) << 4 | (a >> 16 & 0xFFF),   # movt r3
+                  0xE5931000, 0xE3510000, 0x0A000000, 0xE1A00004, 0xE3A02004, 0xEB000000, 0xE3500000]
+    insns.append(0xE8BD8038)                                      # pop {r3, r4, r5, pc}
+    size = code + 4 * len(insns)
+    elf = bytearray(size)
+    elf[:5] = b"\x7fELF\x01"
+    struct.pack_into("<I", elf, 0x1c, 0x34)
+    struct.pack_into("<H", elf, 0x2c, 1)
+    struct.pack_into("<8I", elf, 0x34, 1, 0, base, base, size, size, 5, 0x1000)
+    for i, c in enumerate(codes):
+        elf[strings + 4 * i:strings + 4 * i + 4] = c.encode() + b"\0\0"
+        struct.pack_into("<I", elf, ptrs + 4 * i, base + strings + 4 * i)
+    struct.pack_into("<%dI" % len(insns), elf, code, *insns)
+    return bytes(elf)
+
+
+def test_the_codes_the_games_status_check_takes_are_read_from_its_code():
+    # PAD-2187: Godzilla Pro takes T5 05 08 only; LE also has codes filled in at run time, which are left out
+    assert OI.accepted_models(_model_check(['T5', '05', '08'])) == ['T5', '05', '08']
+    assert OI.accepted_models(_model_check(['T6', '0B'], runtime=2)) == ['T6', '0B']
+    assert OI.accepted_models(_model_check(['T5'])) == []          # one compare is not a list
+    assert OI.accepted_models(b'\x7fELF\x02' + b'\0' * 100) == []  # 64-bit (Spike 3): not read
+    assert OI.accepted_models(b'not a program') == []
+
+
+@pytest.mark.parametrize('title, accepted, pick', [
+    (['T8'], ['T5', '05', '08'], 'T5'),                 # Godzilla Pro: its title block's T8 is turned away
+    (['T8'], ['T6', '0B', '06', '0A', 'T7', 'T8', '09'], 'T8'),   # Godzilla LE takes it
+    (['X9', 'X8', 'X7'], [], 'X8'),                     # not found: the title block's pick, as before
+    (['X9', 'X8', 'X7'], ['X8', '0B'], 'X8'),
+    (['W8'], ['0B', '06'], '0B'),                       # no shared letter: the first one taken
+    ([], ['0B'], '0B'),
+    ([], [], ''),
+])
+def test_the_reported_code_is_one_the_game_takes(title, accepted, pick):
+    assert OI.choose_model(title, accepted) == pick
+
+
+@pytest.mark.parametrize('runner', ['tools/spike3_emu/s3run.sh', 'tools/spike2_emu/run_game.sh'])
+def test_the_emulator_starts_the_cards_agent(runner):
+    # The emulator never runs the card's init scripts, so it starts padagent itself, and only for a card whose
+    # conagent_monitor carries the Offline Insider hook (PokeyCat: no Home Team on the emulator).
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / runner).read_text(encoding='utf-8')
+    assert OI.HOOK_BEGIN.startswith('# PAD-2091 Offline Insider')
+    assert '"# PAD-2091 Offline Insider"' in src and 'conagent_monitor' in src
+    assert 'padagent -c ' in src and '/usr/local/padinsider' in src
+
+
+def test_players_get_an_avatar_link_that_fails_at_once():
+    # An empty avatar_url leaves Pokemon showing a loading spinner for each Home Team player
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / 'tools/spike2_emu/insider/padagent.c').read_text(encoding='utf-8')
+    assert '"avatar_url\\":\\"\\"' not in src and '#define NO_AVATAR_URL "http://127.0.0.1:9/' in src
+    assert OI.agent_bytes(OI.SPIKE3).find(b'http://127.0.0.1:9/pad-no-avatar.png') >= 0
+    assert OI.agent_bytes(OI.SPIKE2).find(b'http://127.0.0.1:9/pad-no-avatar.png') >= 0

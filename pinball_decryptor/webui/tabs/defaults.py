@@ -165,11 +165,20 @@ def _as_int(value):
     return int(f) if math.isfinite(f) else None
 
 
-def read_image(path):
+def read_image(path, mfr_key="stern"):
     """The worker half of Tk's ``_settings_open_image``: read *path*'s
     adjustments.  Returns ``("ok_spike1", rows, path)``,
-    ``("ok", table, part, fw, rows, path, hstd, every, plan)`` or
+    ``("ok", table, part, fw, rows, path, hstd, every, plan)``,
+    ``("ok_generic", defaults, path)`` (PAD-2140: another maker's game file,
+    read by its settings module in ``core.default_settings``) or
     ``("err", exception)``.  Runs off the UI loop; read-only."""
+    # parity: dispatch, Stern has its own card reader, other makers use their settings module
+    if mfr_key and mfr_key != "stern":
+        try:
+            from ...core import default_settings
+            return ("ok_generic", default_settings.read(mfr_key, path), path)
+        except Exception as e:                          # noqa: BLE001
+            return ("err", e)
     try:
         # Spike 1 (DMD era) is a different card + firmware format: the
         # operator-adjustment defaults live in the game ELF, decoded by
@@ -189,11 +198,18 @@ def read_image(path):
         from ...plugins.stern.explorer import CardImage
         from ...plugins.stern.menu_visibility import statuses, widen_plan
         from ...plugins.stern import spike3
+        # parity: dispatch, Spike 3 reads its program from the encrypted games volume
         s3 = spike3.is_spike3_card(path)
+        # parity: dispatch, Spike 3 reads its program from the encrypted games volume
         if s3:
             # PAD-1998: a Spike 3 card's 64-bit program, off its encrypted
-            # games volume.  Its defaults and high scores are editable; the
-            # Spike 2 (32-bit) patches below are not offered.
+            # games volume.  Its defaults and high scores are editable, and
+            # (PAD-2154) its menu reveal and start volume: the readers below
+            # take a 64-bit table.  The coin door and final wizard stay Spike
+            # 2 only: no Spike 3 build has a cut coin door to relink or a
+            # final wizard that ends the game (plugins.stern.coin_door).  The
+            # topper unlock too: Transformers' topper mode is not gated by a
+            # device check (docs/plans/pad2154_spike3_menu_patches.md).
             from ...plugins.stern.adjustments import AdjustmentTable
             from ...plugins.stern.title_reader import spike3_game_program
             game, _ver, elf = spike3_game_program(path)
@@ -205,23 +221,25 @@ def read_image(path):
         # Best-effort by design: a build whose menu can't be read still gets
         # the list and the editor, just without the flags.
         try:
-            menu = {} if s3 else statuses(table)
+            menu = statuses(table)
         except Exception:                               # noqa: BLE001
             menu = {}
         try:
-            plan = None if s3 else widen_plan(table)
+            plan = widen_plan(table)
         except Exception:                               # noqa: BLE001
             plan = None
         # PAD-755: a Home Edition's coin door (None on a build that has one
         # wired, or whose tables can't be read with certainty)
         try:
             from ...plugins.stern import coin_door
+            # parity: coin door tables are only known for Spike 2 programs, gap not ported to Spike 3 yet
             coin = None if s3 else coin_door.plan(elf, table)
         except Exception:                               # noqa: BLE001
             coin = None
         # PAD-786: a final wizard that ends the game (None on a build whose final wizard is not one the app knows)
         try:
             from ...plugins.stern import final_wizard
+            # parity: final wizard tables are only known for Spike 2 programs, gap not ported to Spike 3 yet
             wizard = None if s3 else final_wizard.plan(elf)
         except Exception:                               # noqa: BLE001
             wizard = None
@@ -230,13 +248,14 @@ def read_image(path):
         try:
             from ...plugins.stern import topper
             title = (fw or "").strip("/").split("/")[0]
+            # parity: topper tables are only known for Spike 2 programs, gap not ported to Spike 3 yet
             topper_plan = None if s3 else topper.plan(elf, title)
         except Exception:                               # noqa: BLE001
             topper_plan = None
         # The volume a machine actually starts at is a byte of its own, not
         # the (inert) compiled default - see plugins.stern.factory_volume.
         try:
-            master_volume = None if s3 else factory_volume.find(table)
+            master_volume = factory_volume.find(table)
         except Exception:                               # noqa: BLE001
             master_volume = None
         rows = curated_rows(table, menu, master_volume=master_volume)
@@ -253,6 +272,14 @@ def read_image(path):
         return ("ok", table, part, fw, rows, path, hstd, every, plan, coin, wizard, topper_plan)
     except Exception as e:                              # noqa: BLE001
         return ("err", e)
+
+
+class _Slots:
+    """Another maker's high-score slots in the shape the High Scores block
+    reads off Stern's ``HighScoreDefaults`` (PAD-2140)."""
+
+    def __init__(self, rows):
+        self.rows = list(rows)
 
 
 class DefaultsTab(TabService):
@@ -287,6 +314,9 @@ class DefaultsTab(TabService):
         # Spike 1 has no table object; this flag lets staging / editing /
         # logging run anyway (Tk _settings_spike1).
         self._spike1 = False
+        # PAD-2140: another maker's defaults (core.default_settings.Defaults)
+        self._generic = None
+        self._mfr_key = "stern"
         self._busy = False
         self._loading = False         # True while the form is being filled
         self._stage_job = None        # debounced auto-stage timer
@@ -323,6 +353,11 @@ class DefaultsTab(TabService):
     # ------------------------------------------------------------------
     def on_manufacturer(self, mfr):
         self.set(era=getattr(mfr, "current_era", "") or "")
+        key = getattr(mfr, "key", None) or "stern"
+        if key != self._mfr_key:
+            # another maker reads the same path its own way
+            self._mfr_key = key
+            self._image_path = None
         # An era switch with this tab still selected never re-selects it,
         # so follow the Extract tab's card here too (Tk's tab-change did).
         if (getattr(self, "_visible", False)
@@ -353,24 +388,58 @@ class DefaultsTab(TabService):
         src_var = self._win_var("extract_input_var")
         src = (src_var.get() if src_var is not None else "") or ""
         src = src.strip()
-        if src and os.path.isfile(src):
+        # parity: dispatch, Stern has its own card reader, other makers use their settings module
+        if (self._mfr_key != "stern" and src.lower().endswith(".iso")
+                and not self._reads_iso()):
+            # PAD-2140: a restore image (Pinball Brothers) can't be read in
+            # place - its extracted project folder holds the same files.
+            proj = self._win_var("write_assets_var")
+            proj = (proj.get() if proj is not None else "") or ""
+            src = proj.strip() if os.path.isdir(proj.strip()) else ""
+        # parity: dispatch, Stern has its own card reader, other makers use their settings module
+        elif self._mfr_key not in ("stern", "") and os.path.isfile(src):
+            # PAD-2140: a package whose settings sit too deep to read in
+            # place (Halloween, Ultraman) - its project folder has them.
+            from ...core import default_settings
+            mod = default_settings.module_for(self._mfr_key)
+            hook = getattr(mod, "prefer_project", None) if mod else None
+            proj = self._win_var("write_assets_var")
+            proj = ((proj.get() if proj is not None else "") or "").strip()
+            if hook and proj and os.path.isdir(proj) and hook(src, proj):
+                src = proj
+        # parity: dispatch, Stern has its own card reader, other makers use their settings module
+        if src and (os.path.isfile(src) or (self._mfr_key != "stern"
+                                            and os.path.isdir(src))):
             self.settings_image_var.set(os.path.normpath(src))
         img = (self.settings_image_var.get() or "").strip()
-        if (img and os.path.isfile(img) and not self._busy
-                and img != self._image_path):
+        if (img and (os.path.isfile(img) or os.path.isdir(img))
+                and not self._busy and img != self._image_path):
             self._open_image()
 
     # ------------------------------------------------------------------
     # helpers
     # ------------------------------------------------------------------
+    def _reads_iso(self):
+        """PAD-2140: a maker whose module reads the install ISO itself (JJP:
+        the ISO names the title, the project folder doesn't)."""
+        from ...core import default_settings
+        mod = default_settings.module_for(self._mfr_key)
+        return bool(getattr(mod, "READS_ISO", False))
+
     def _win_var(self, name):
         try:
             return getattr(self.window, name)
         except AttributeError:
             return None
 
+    def _noun(self):
+        """What the defaults are read from, for the log: a Stern card, or
+        another maker's game file (PAD-2140)."""
+        return "game" if self._generic is not None else "card"
+
     def _loaded(self):
-        return self._table is not None or self._spike1
+        return (self._table is not None or self._spike1
+                or self._generic is not None)
 
     def _staged_dir(self):
         """The shared assets folder staged settings ride with ('' if unset)."""
@@ -543,7 +612,10 @@ class DefaultsTab(TabService):
     # ------------------------------------------------------------------
     def _open_image(self):
         path = (self.settings_image_var.get() or "").strip()
-        if not path or not os.path.isfile(path) or self._busy:
+        # parity: dispatch, Stern has its own card reader, other makers use their settings module
+        ok = os.path.isfile(path) or (self._mfr_key != "stern"
+                                      and os.path.isdir(path))
+        if not path or not ok or self._busy:
             return
         self._busy = True
         self._menu_plan = None
@@ -554,8 +626,12 @@ class DefaultsTab(TabService):
         self.set(phase="loading", message=LOADING_TEXT, status="",
                  reset_enabled=False)
 
+        mfr_key = self._mfr_key
+
         def _work():
-            res = read_image(path)
+            # parity: dispatch, Stern has its own card reader, other makers use their settings module
+            res = (read_image(path) if mfr_key == "stern"
+                   else read_image(path, mfr_key))
             self.ctx.loop.post(self._load_done, path, res)
 
         threading.Thread(target=_work, name="pad-defaults-read",
@@ -572,14 +648,35 @@ class DefaultsTab(TabService):
         self._apply_result(res)
 
     def _apply_result(self, res):
+        self._generic = None
         if res[0] == "err":
             self._table = None
             self._spike1 = False
+            hint = ("(The Extract tab's card image must be a Stern Spike 1, "
+                    "2 or 3 card. Some newer game builds aren't decoded "
+                    # parity: dispatch, Stern has its own card reader, other makers use their settings module
+                    "yet.)" if self._mfr_key == "stern" else
+                    "(Pick this game's own file on the Extract tab.)")
             self.set(phase="error", reset_enabled=False, loaded=False,
-                     message="Couldn't read settings from this image:\n%s\n\n"
-                             "(The Extract tab's card image must be a Stern "
-                             "Spike 1, 2 or 3 card. Some newer game builds "
-                             "aren't decoded yet.)" % res[1])
+                     message="Couldn't read settings from this image:\n%s"
+                             "\n\n%s" % (res[1], hint))
+            return
+        if res[0] == "ok_generic":
+            # PAD-2140: the curated form is every setting the game file has,
+            # grouped as its own menu groups them; its high-score slots go
+            # to the High Scores block.
+            _ok, defaults, ipath = res
+            self._table = None
+            self._spike1 = False
+            self._generic = defaults
+            self._part = self._fw = None
+            self._image_path = ipath
+            self._hstd = _Slots(defaults.slots)
+            self._every = []
+            self._menu_plan = self._coin = self._wizard = None
+            self._topper = None
+            self._build_form([dict(r) for r in defaults.rows])
+            self.set(generic=True, where=defaults.where or "")
             return
         if res[0] == "ok_spike1":
             # Spike 1: no curated form / high scores / menu widening - just
@@ -630,7 +727,7 @@ class DefaultsTab(TabService):
                  coin_offer=False, coin_fitted=False,
                  wizard_offer=False, wizard_on=False,
                  topper_offer=False, topper_on=False, topper_feature="",
-                 loaded=False, spike1=False)
+                 loaded=False, spike1=False, generic=False, where="")
 
     # ------------------------------------------------------------------
     # the form
@@ -671,13 +768,17 @@ class DefaultsTab(TabService):
         self._publish_topper()
         if self._all_rows:
             self._fill_all()
-        if not rows:
+        if not rows and self._generic is None:
             # Only the curated form is empty - the all-settings list below it
             # still edits everything this firmware has.
             self.set(phase="ready", message=NO_CURATED_TEXT)
             self._apply_staged_overlay()
             return
-        from ...plugins.stern.adjustments import is_score_adjustment
+        if self._generic is not None:
+            def is_score_adjustment(_name):
+                return False
+        else:
+            from ...plugins.stern.adjustments import is_score_adjustment
         hstd = self._hstd
         hs_adj = {r["adjustment"] for r in hstd.rows} if hstd else set()
         hs_adj.discard(None)
@@ -767,12 +868,13 @@ class DefaultsTab(TabService):
             return
         items, values = [], []
         for i, rec in enumerate(hs_rows):
-            item = {"type": "slot", "index": i, "display": rec["display"]}
+            item = {"type": "slot", "index": i, "display": rec["display"],
+                    "score_text": rec.get("score_text") or ""}
             for key in ("initials", "name"):
                 cap = rec["%s_max" % key]
                 item["%s_max" % key] = cap
                 item["card_%s" % key] = rec[key]
-                item["%s_tip" % key] = (
+                item["%s_tip" % key] = rec.get("%s_tip" % key) or (
                     "On card: \"%s\".\nUp to %d character(s) — the text is "
                     "written into the slot's own space in the firmware, so "
                     "it can't grow." % (rec[key], cap))
@@ -1156,8 +1258,10 @@ class DefaultsTab(TabService):
                 old = row["record"][key]
                 if val == old:
                     continue
+                who = (row["record"].get("display") if self._generic
+                       else None) or row["label"]
                 state[("hs", row["label"], key)] = (
-                    "%s %s" % (row["label"],
+                    "%s %s" % (who,
                                "initials" if key == "initials" else "name"),
                     '"%s"' % old, '"%s"' % val)
         return state
@@ -1195,16 +1299,16 @@ class DefaultsTab(TabService):
                 continue
             if now is None:
                 what, card, _prev = was
-                self.log("Defaults: %s back to the card's %s — no longer "
-                         "staged." % (what, card), "info")
+                self.log("Defaults: %s back to the %s's %s — no longer "
+                         "staged." % (what, self._noun(), card), "info")
             else:
                 what, card, val = now
                 # From the value last reported, or the card's own on a first
                 # edit (Tk's ``(was or now)[2]`` printed the NEW value twice
                 # there: "Master Volume 24 → 24").
                 self.log("Defaults: %s %s → %s staged for the next Build "
-                         "(card has %s)." % (what, was[2] if was else card,
-                                             val, card), "info")
+                         "(%s has %s)." % (what, was[2] if was else card,
+                                           val, self._noun(), card), "info")
         self._logged = state
 
     def _autostage(self):
@@ -1618,15 +1722,27 @@ class DefaultsTab(TabService):
             useful = [c["name"] for c in cands
                       if not c["name"].endswith("_CHANGED")]
             pre = useful[-1] if useful else cands[-1]["name"]
-        return {
-            "text": "The machine's Feature Adjustments page stops at setting "
+        if plan.get("form") == "movk64":
+            # PAD-2154: Spike 3 has no Feature Adjustments page; the game's
+            # pages share one range, and each row shows on its own page.
+            text = ("Shows the settings below in the machine's Adjustments "
+                    "menu, so they can be changed there. The game's menu "
+                    "stops at setting 0x%02X. Picking one moves that stop, "
+                    "and each setting down to your pick shows up on the "
+                    "page it belongs to, such as Game Types.\n\nSettings "
+                    "above your pick come with it. You can't skip one."
+                    % plan["last"])
+        else:
+            text = ("The machine's Feature Adjustments page stops at setting "
                     "0x%02X, which is the only reason the settings below "
                     "can't be reached on the machine. Picking one moves that "
                     "stopping point: everything down to and including your "
                     "pick becomes visible in the Adjustments menu, and can be "
                     "changed there like any other setting.\n\nThe page is a "
                     "straight run, so settings above your pick come with it "
-                    "— you can't skip one." % plan["last"],
+                    "— you can't skip one." % plan["last"])
+        return {
+            "text": text,
             "caveat": "This edits the game's code, not just a value. It has "
                       "been verified against the firmware but not yet on a "
                       "real machine — the settings it exposes include factory "

@@ -52,6 +52,15 @@ from .tabs.base import rpc
 SETTINGS_KEY = "jjp_modes"
 
 
+
+def _has_lights(label):
+    """PAD-2139: the title has light shows of its own (its mode folder's lights.show)."""
+    from ..plugins import maker_lights as ML
+    try:
+        return os.path.isfile(ML.path(CM.title_dir(label, seed=False)))
+    except Exception:                                       # noqa: BLE001 - no folder: none
+        return False
+
 class JjpModesMixin:
     _jjp_label = ""
     _jjp_file = ""
@@ -74,6 +83,30 @@ class JjpModesMixin:
     def _jjp_on(self):
         mfr = getattr(getattr(self, "window", None), "current_mfr", None)
         return bool(mfr is not None and getattr(mfr.capabilities, "jjp_modes", False))
+
+    def _jjp_seed_defaults(self, label):
+        """PAD-2140: put the Default Settings tab's changes for this title (the active preset,
+        then the project's staged ones) in its mode folder as pad_defaults.seed, which the runtime
+        writes on a fresh machine; removed when there are none.  Only when the selected card is
+        this title, so another title's staging never lands here.  -> how many it carries."""
+        card = self._jjp_card()
+        if not (card.lower().endswith(".iso") and CM.label_for_card(card) == label):
+            return 0
+        want = None
+        app = getattr(self, "app", None)
+        proj = getattr(self.window, "write_assets_var", None)
+        try:
+            proj = (proj.get() if proj is not None else "").strip()
+            if hasattr(app, "_defaults_for_run"):
+                want = app._defaults_for_run(proj)
+            from ..plugins.jjp import settings as JS
+            n = JS.write_seed(label, want, log=self.log)
+        except Exception as e:                              # noqa: BLE001
+            self.log("JJP modes: the default settings could not be added (%s)." % e, "warning")
+            return 0
+        if n:
+            self.log("JJP modes: %d default setting(s) and name(s) go with the modes." % n, "info")
+        return n
 
     def _jjp_card(self):
         """The selected card (Select card's path), or ""."""
@@ -753,11 +786,14 @@ class JjpModesMixin:
         if not iso or not os.path.isfile(iso):
             raise ValueError("Pick the stock install ISO of %s under Build first: the game runs from it"
                              % CM.display_name(label))
+        seeded = self._jjp_seed_defaults(label)
         modes, problems = CM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-        if not modes and not JSF.wanted(label):
-            raise ValueError("Make a mode first, or turn on the score feed on the Network tab")
+        from ..plugins import mode_clips as _MC
+        if not modes and not JSF.wanted(label) and not seeded and not _has_lights(label) \
+                and not _MC.wanted(CM.title_dir(label, seed=False)):   # PAD-2101 feed, PAD-2140 seed, PAD-2135 clips, PAD-2139 light shows: each alone goes too
+            raise ValueError("Make a mode or a light show first. Or turn on the score feed on the Network tab, or add random clips on the Video tab and Write the card")
         if (self._jjp_code or {}).get("running") or CM.code_stale(label):
             self.jjp_build_code()
             raise ValueError("A mode's C++ is being built: Try it again once Check says it is built")
@@ -944,6 +980,7 @@ class JjpModesMixin:
             raise ValueError("Say where the new ISO goes first")
         if os.path.normcase(os.path.abspath(iso)) == os.path.normcase(os.path.abspath(out)):
             raise ValueError("The new ISO cannot replace the stock one")
+        self._jjp_seed_defaults(label)
         modes, problems = CM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
@@ -1138,11 +1175,14 @@ class JjpModesMixin:
                              "or delete its hotfix folder first" % path)
         rt_argv, rt = None, ""
         if action == "install":
+            seeded = self._jjp_seed_defaults(label)
             modes, problems = CM.check(label)
             if problems:
                 raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
-            if not modes and not JSF.wanted(label):       # PAD-2101: the score feed alone goes too
-                raise ValueError("Make a mode first, or turn on the score feed on the Network tab")
+            from ..plugins import mode_clips as _MC
+            if not modes and not JSF.wanted(label) and not seeded and not _has_lights(label) \
+                    and not _MC.wanted(CM.title_dir(label, seed=False)):   # PAD-2101 feed, PAD-2140 seed, PAD-2135 clips, PAD-2139 light shows: each alone goes too
+                raise ValueError("Make a mode or a light show first. Or turn on the score feed on the Network tab, or add random clips on the Video tab and Write the card")
             iso = s["iso"]
             if not iso or not os.path.isfile(iso):
                 raise ValueError("Pick the stock install ISO of %s first (under Build): the stick's "

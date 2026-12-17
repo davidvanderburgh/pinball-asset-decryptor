@@ -258,3 +258,7 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .sm-reset { all: unset; cursor: pointer; color: #2fe3e8; text-decoration: underline; }
 .sm-reset:hover { color: #fff; }
 .sm-list-rows .sm-row.ours { cursor: pointer; }
+/* Simon (2026-12-16): "any setting which has been setup - make it have a colour - perhaps a dim green" */
+/* (Simon: "just crazy dim. We need to get them a bit more visible") */
+.mm-tile.mm-setup:not(.mm-blank) { background: rgba(76, 196, 124, .34) !important; }
+.mm-tile.mm-setup.in-off { background: rgba(76, 196, 124, .2) !important; }

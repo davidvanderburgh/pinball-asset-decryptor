@@ -101,6 +101,8 @@ static struct { int need, pos; uint8_t f[8]; } rx[MAXFD];   /* a board frame spl
 static int pm_menu_hides(int sw);                    /* PAD-2036: a menu's buttons, hidden from the game */
 #include "pbio_fast.h"
 #include "padvm_health.h"
+#define PCL_LOG say
+#include "../jjp_emu/padclips.h"        /* PAD-2135: random clips, the screen program's opens */
 /* PAD-2032: custom rule modes (pbmodes.h, included with the screen's half below) */
 static void pm_edge(int sw, int on);
 static void pm_fast_line(const char *s);
@@ -484,6 +486,8 @@ HOOK int open(const char *p, int fl, ...)
     int mode = (fl & O_CREAT) ? va_arg(ap, int) : 0;
     va_end(ap);
     if (!real_open) real_open = (int (*)(const char *, int, ...))dlsym(RTLD_NEXT, "open");
+    const char *alt = pcl_map(p);                      /* PAD-2135: a random clip in its place */
+    if (alt) p = alt;
     int fd = real_open(p, fl, mode);
     mark(fd, p);
     return fd;
@@ -496,6 +500,8 @@ HOOK int open64(const char *p, int fl, ...)
     int mode = (fl & O_CREAT) ? va_arg(ap, int) : 0;
     va_end(ap);
     if (!real_open64) real_open64 = (int (*)(const char *, int, ...))dlsym(RTLD_NEXT, "open64");
+    const char *alt = pcl_map(p);                      /* PAD-2135: a random clip in its place */
+    if (alt) p = alt;
     int fd = real_open64(p, fl, mode);
     mark(fd, p);
     return fd;
@@ -509,6 +515,8 @@ HOOK int openat(int dfd, const char *p, int fl, ...)
     int mode = (fl & O_CREAT) ? va_arg(ap, int) : 0;
     va_end(ap);
     if (!next) next = (int (*)(int, const char *, int, ...))dlsym(RTLD_NEXT, "openat");
+    const char *alt = pcl_map(p);                      /* PAD-2135 */
+    if (alt) p = alt;
     int fd = next(dfd, p, fl, mode);
     mark(fd, p);
     return fd;
@@ -522,6 +530,8 @@ HOOK int openat64(int dfd, const char *p, int fl, ...)
     int mode = (fl & O_CREAT) ? va_arg(ap, int) : 0;
     va_end(ap);
     if (!next) next = (int (*)(int, const char *, int, ...))dlsym(RTLD_NEXT, "openat64");
+    const char *alt = pcl_map(p);                      /* PAD-2135 */
+    if (alt) p = alt;
     int fd = next(dfd, p, fl, mode);
     mark(fd, p);
     return fd;
@@ -707,4 +717,6 @@ __attribute__((constructor)) static void padvm_init(void)
     if (C.ok && role == 2) { seen_start_v = S->start_seq; seen_stop_v = S->stop_seq; }
     if (C.ok && role == 1) { seen_done = S->done_seq; seen_start = S->start_seq; find_score(); }
     if (strcmp(base, "apiav") && strcmp(base, "apiav.pad")) pm_init();   /* PAD-2032: padmodes.cfg */
+    /* PAD-2135: random clips - the screen program opens a clip each time it plays it (GStreamer's filesrc) */
+    if (role == 2 && strcmp(base, "apiav") && strcmp(base, "apiav.pad")) pcl_load(getenv("PADVM_DIR"));
 }

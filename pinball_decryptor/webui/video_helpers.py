@@ -163,6 +163,7 @@ def extra_audio(slot, path):
 def slot_unplayable(mfr_key, slot):
     """MainWindow._slot_unplayable: whether the slot's CURRENT clip is a
     format the machine can't decode.  Stern only (a Spike 2 VPU fact)."""
+    # parity: a Spike 2 video decoder fact; other makers have no such limit
     if mfr_key != "stern":
         return None
     info = getattr(slot, "info", None)

@@ -126,6 +126,11 @@ from pinball_decryptor.plugins.stern.info import (card_info, container_counts,
     ("jurassic_park-2_02_0.Release.8G.sdcard.raw", ("2.02.0", None)),
     ("my_backup_card.raw", (None, None)),          # renamed: nothing to parse
     ("card-final.raw", (None, None)),              # dash but not a version
+    # PAD-2173: Stern's newer builds tag the platform after the version
+    ("foo_fighters_le-1_05_0_spike2.Release.16G.sdcard.raw", ("1.05.0", "LE")),
+    ("godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw", ("1.16.0", "Pro")),
+    ("turtles_le-1_58_1.1987.sdcard.raw", ("1.58.1", "LE")),
+    ("x-abc_spike2.raw", (None, None)),            # the tag alone is not a version
 ])
 def test_version_from_filename(name, expected):
     assert version_from_filename("D:\\cards\\" + name) == expected

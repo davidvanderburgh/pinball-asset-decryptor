@@ -1133,6 +1133,12 @@ def _find_project_file(filename):
     return candidate  # fall back (caller checks isfile and reports)
 
 
+def _video_exts():
+    """The video file extensions the app knows, lower case with the dot."""
+    from ...core.video import VIDEO_EXTS
+    return {e.lower() for e in VIDEO_EXTS}
+
+
 def _stage_project_file(filename, cache_dir):
     """Copy a project file into the Docker cache directory.
 
@@ -1638,6 +1644,10 @@ EDATA_DIR = "{edata_dir}"
 GAME_NAME = "{game_name}"
 EXTRACT_GRAPHICS = {extract_graphics}
 EXTRACT_SOUNDS = {extract_sounds}
+# Only the video clips (PAD-2127: the Video tab's quality check and source
+# search read the clips alone, not the whole game).
+VIDEOS_ONLY = {videos_only}
+VIDEO_EXTS = {video_exts}
 
 # The engine's shared trees, which no game's fl.dat lists and which the
 # original pipeline never decrypted — they shipped into system/ as ciphertext
@@ -1828,6 +1838,13 @@ def main():
             print("Asset crypto: scheme 3 on {{}}/{{}} files "
                   "(key '{{}}')".format(len(SCHEME_BY_PATH), len(entries),
                                         GAME_NAME), flush=True)
+
+    if VIDEOS_ONLY:
+        before = len(entries)
+        entries = [e for e in entries
+                   if os.path.splitext(e.path)[1].lower() in VIDEO_EXTS]
+        print("Filtered to {{}}/{{}} video files".format(
+            len(entries), before), flush=True)
 
     # Filter entries by selected categories
     if not EXTRACT_GRAPHICS or not EXTRACT_SOUNDS:
@@ -2360,6 +2377,13 @@ class DecryptionPipeline:
             self.log(f"  Tools: not checked, {name} did not start"
                      f"{' (%s)' % why if why else ''}.", "info")
             return False
+
+    def _random_clips(self):
+        """PAD-2135: :func:`_jjp_random_clips`; a problem is logged, the card still goes."""
+        try:
+            _jjp_random_clips(self, getattr(self, "assets_folder", ""), getattr(self, "image_path", ""))
+        except Exception as e:                              # noqa: BLE001 - the card still goes
+            self.log("Random clips skipped: %s" % e, "warning")
 
     def _is_iso(self):
         """Check if the input file is an ISO image."""
@@ -5779,11 +5803,13 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
     def __init__(self, image_path, output_path, fl_dat_path,
                  log_cb, phase_cb, progress_cb, done_cb,
                  full_dump=False, extract_graphics=True,
-                 extract_sounds=True):
+                 extract_sounds=True, videos_only=False):
         super().__init__(image_path, output_path,
                          log_cb, phase_cb, progress_cb, done_cb)
         self.fl_dat_path = fl_dat_path  # can be None for fully dongle-free
         self.full_dump = full_dump
+        # Decrypt the video clips alone and skip the checksums (PAD-2127).
+        self.videos_only = videos_only
         self.extract_graphics = extract_graphics
         self.extract_sounds = extract_sounds
 
@@ -5875,7 +5901,8 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
             # the output folder, so the mod pipeline can detect changes to
             # any of them.
             wsl_out = self.executor.to_exec_path(self.output_path)
-            self._generate_checksums(wsl_out)
+            if not getattr(self, "videos_only", False):
+                self._generate_checksums(wsl_out)
 
             self._succeeded = True
             self.on_phase(cleanup_phase)  # Cleanup
@@ -6012,6 +6039,8 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
             game_name=game_name,
             extract_graphics="True" if self.extract_graphics else "False",
             extract_sounds="True" if self.extract_sounds else "False",
+            videos_only=repr(bool(getattr(self, "videos_only", False))),
+            video_exts=repr(tuple(sorted(_video_exts()))),
         )
 
         # Write script to WSL /tmp
@@ -6285,6 +6314,28 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
         self.log("Cleanup complete.", "success")
 
 
+def _jjp_random_clips(pipe, project, card):
+    """PAD-2135: the Video tab's random clips into the title's mode folder (plugins/mode_clips.py), where the Modes
+    tab's build takes them to the machine with the custom modes."""
+    from .. import mode_clips as MC
+    from ..stern import clip_variants as CV
+    from . import custom_modes as CM
+    from .manufacturer import MC_SYSTEM
+    want = CV.load(project)
+    label = CM.label_for_card(card) if card else ""
+    if not label:
+        if want:
+            pipe.log("Random clips: the app has no custom-mode runtime for this game's version, so its clips "
+                     "play as they are.", "warning")
+        return 0
+    n = MC.sync(project, CM.title_dir(label, seed=bool(want)), log=lambda m, lv="info": pipe.log(m, lv),
+                can=lambda rel: MC_SYSTEM if rel.startswith("system/") else "")
+    if n:
+        pipe.log("Random clips go to the machine with this game's custom modes. On the Modes tab, build the "
+                 "install disc or USB stick for %s after this card." % CM.display_name(label), "info")
+    return n
+
+
 class StandaloneModPipeline(ModPipeline):
     """Mod pipeline using pure Python crypto instead of dongle/chroot.
 
@@ -6381,6 +6432,7 @@ class StandaloneModPipeline(ModPipeline):
             except remote_access.RemoteAccessError as e:
                 raise PipelineError("Encrypt", str(e)) from None
             self._check_cancel()
+            self._random_clips()                         # PAD-2135
 
             if self._is_iso():
                 self.on_phase(4)  # Convert
@@ -6907,16 +6959,14 @@ class StandaloneModPipeline(ModPipeline):
                                              frozenset()))
         if wants_full and pinned:
             self.log(
-                f"  {rel_path}: this game stores every sound at a fixed "
-                f"size, so the full-length option cannot apply — fitting to "
-                f"the original slot instead.", "info")
+                f"  {rel_path}: fitted to the original's length, because "
+                f"this game stores every sound at a fixed size.", "info")
         elif getattr(self, 'skip_duration_match', False):
             self.log(f"  Duration matching skipped (keep original length)",
                      "info")
             return content
         elif rel_path in getattr(self, 'keep_full_length_paths', frozenset()):
-            self.log(f"  {rel_path}: keeping full length (per-slot override) — "
-                     "not trimming to the original slot length", "info")
+            self.log(f"  {rel_path}: plays at its own length", "info")
             return content
 
         import io as _io
@@ -7153,8 +7203,7 @@ class StandaloneModPipeline(ModPipeline):
                      "info")
             return content
         if rel_path in getattr(self, 'keep_full_length_paths', frozenset()):
-            self.log(f"  {rel_path}: keeping full length (per-slot override) — "
-                     "not trimming to the original slot length", "info")
+            self.log(f"  {rel_path}: plays at its own length", "info")
             return content
 
         import os
@@ -10170,6 +10219,7 @@ class DirectSSDModPipeline(StandaloneModPipeline):
             self._check_cancel()
 
             self.on_phase(2)  # Encrypt
+            self._random_clips()                             # PAD-2135
             if isinstance(self.executor, DockerExecutor):
                 # macOS: use debugfs to write to raw image / raw device
                 self._phase_encrypt_standalone()

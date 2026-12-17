@@ -66,3 +66,7 @@ David (2026-11-07): "We should have an expression light show creator just like t
       tied show B01R0 to bank 01's song as sound 65536 (0x10000); on the rig the runtime hooked 1 request, request 89
       started the show, it followed the song's voice from 0.01 s in, and stopping the song ended it and gave the 119
       cabinet lights back (C:\tmp\PAD-1414: write_rush.py, job_cab.sh). Tests: tests/test_pad1414_spike2_bank_song_shows.py.
+- [x] Spike 3 (PAD-2150): AC/DC Remastered 0.87 keeps 21 song shows as 64-bit rows (`songs <table> <rows> <pixels>
+      <ids> <n>`, the request ids in a list of their own); the tab lists and plays them and the runtime plays a `game`
+      step from them. The outer strips are in no frame: the game copies inner pixels there (L-OUT 97..120 = pixels
+      0..23, R-OUT 121..144 = pixels 95 down to 72), proven on the rig. The other Spike 3 titles keep no shows.

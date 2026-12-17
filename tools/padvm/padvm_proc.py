@@ -774,9 +774,28 @@ def _health():
 
 
 # ================================================================================================ putting it in
+def _modes():
+    """PAD-2155: custom modes in a dp game (The Big Lebowski). padmodes_dp.py beside this file (pad/vm on the machine,
+    with padmodes_proc.py and the modes/ folder) puts the shared mode runtime into the game: in the rules' process on
+    the game's tick, in the screen's process on the display's flip. A procgame game (American Pinball) gets its modes
+    another way (padmodes_proc.attach), so this is dp only. Never into the game."""
+    p = os.path.join(DIR, "padmodes_dp.py")
+    if not (DIR and os.path.isfile(p)) or ("procgame.game" in sys.modules and "dp.main" not in sys.modules):
+        return
+    try:
+        mod = sys.modules.get("padmodes_dp")
+        if mod is None:
+            import imp
+            mod = imp.load_source("padmodes_dp", p)
+        mod.install()
+    except Exception as e:
+        say("custom modes: not loaded: %r" % (e,))
+
+
 def _install():
     import multiprocessing
     _health()
+    _modes()
     cfg = read_cfg()
     if not cfg or "buttons" not in cfg:
         say("no video mode in %s" % DIR)

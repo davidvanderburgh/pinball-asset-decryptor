@@ -148,7 +148,7 @@ from .machine_info import short_version as _short_version  # noqa: E402
 _machines.register_kind(
     "stern", "Stern", _spike2_release, _short_version, "card image",
     [("Stern card images", "*.raw *.img *.bin")],
-    "a Stern Spike 2 card image (.raw or .img of the SD card)")
+    "a Stern Spike 2 or Spike 3 card image (.raw or .img of the SD card)")
 
 _SPIKE2_GAMES = tuple(
     Game(key=k, display=info["display"], manufacturer_key="stern",
@@ -292,6 +292,9 @@ _SAM_CAPS = Capabilities(
 _SPIKE1_CAPS = Capabilities(
     extract=True,
     write=True,
+    # PAD-2119: the Video Modes tab; Write grows the card's game program by the
+    # project's video mode (plugins/stern/spike1_video_modes.py, PAD-1677).
+    video_modes=True,
     modpack=True,
     replace_audio=True,
     audio_level_offset=True,
@@ -610,6 +613,9 @@ class SternManufacturer(Manufacturer):
     _SPIKE1_WRITE_PHASES = Spike1WritePipeline.PHASES
     transcribe_phases = ("Load model", "Transcribe", "Rename", "Write CSV")
     music_id_phases = ("Scan", "Identify", "Write CSV")
+    # PAD-2126: Write finds a renamed sound by the idx number kept in its
+    # name, so Auto-name music renames each song file it titles.
+    music_id_renames = True
     # Direct-SD extract drives the same engine phases as the file Extract (its
     # phase indices 2-5 must line up), with phase 0/1 reworded for the card.
     _SPIKE2_DIRECT_PHASES = ("Read SD card", "Locate partitions",
@@ -619,6 +625,7 @@ class SternManufacturer(Manufacturer):
     @property
     def direct_ssd_extract_phases(self):
         # PAD-1998: a Spike 3 card in the reader is read by the Spike 3 extractor
+        # parity: dispatch, each era has its own extractor for a card in the reader
         if getattr(self, "_era", "") == "spike3":
             return tuple(Spike3ExtractPipeline.PHASES)
         return self._SPIKE2_DIRECT_PHASES
@@ -633,6 +640,7 @@ class SternManufacturer(Manufacturer):
     #: its own) has no Spike 2 menu partition, /data or network files to carry over.
     @property
     def menu_flash_phases(self):
+        # parity: Spike 3 card has no Spike 2 menu partition to write
         return () if self._era == "spike3" else (
             "Check the card", "Write the menu", "Verify", "Flush")
 
@@ -641,12 +649,12 @@ class SternManufacturer(Manufacturer):
     #: back.  make_flash_pipeline takes ``keep_data=``; no other brand does.
     @property
     def flash_keep_data(self):
-        return self._era != "spike3"
+        return self._era != "spike3"  # parity: Spike 3 card is encrypted, no Spike 2 /data to keep
 
     #: PAD-1467 "Keep my network settings": make_flash_pipeline takes ``network_from=`` (a Spike 2 card only)
     @property
     def flash_keep_network(self):
-        return self._era != "spike3"
+        return self._era != "spike3"  # parity: Spike 3 card has no Spike 2 network files to keep
     # "Revert all changes" fallback: re-derive originals with no .orig snapshot
     # straight from the source card.
     revert_phases = ("Read source", "Restore")
@@ -718,6 +726,7 @@ class SternManufacturer(Manufacturer):
     @property
     def write_build_button(self):
         # SAM builds the game's code update, not a card
+        # parity: SAM builds a code update, not a card
         return "Build game file" if self._era == "sam" \
             else "Build SD-card image"
 
@@ -729,6 +738,7 @@ class SternManufacturer(Manufacturer):
     capture_simulates_gameplay = False
 
     def capture_help_text(self, basic, capture):
+        # parity: only SAM has both a basic extract and a capture
         if self._era != "sam":
             return None
         if basic and capture:
@@ -781,6 +791,7 @@ class SternManufacturer(Manufacturer):
         self._era = "spike2"
 
     def set_era(self, era):
+        # parity: dispatch, each era has its own name the GUI can set
         self._era = era if era in ("whitestar", "sam", "spike1", "spike3") \
             else "spike2"
 
@@ -793,6 +804,7 @@ class SternManufacturer(Manufacturer):
         video_helpers.machine_codecs): Spike 2's i.MX6 VPU plays H.264;
         Spike 3's game opens the Pi 4's HEVC and H.264 decoders itself
         (PAD-1090 stage 5, PAD-1186)."""
+        # parity: Spike 3 plays HEVC on a Pi 4, Spike 2's VPU plays H.264 only
         return ("h264", "hevc") if self._era == "spike3" else ("h264",)
 
     def video_size_limit(self, assets_dir, rel, slot):
@@ -800,6 +812,7 @@ class SternManufacturer(Manufacturer):
         clip on tilt_warning showed right in the emulator, scaled into its
         box (Simon, 2026-11-21).  Spike 3: the Pi 4 decodes HEVC up to 4K and
         H.264 up to 1920x1088 (the slot's own codec is kept); not yet tested."""
+        # parity: dispatch, each era has its own video decoder limits (Pi 4 vs i.MX6)
         if self._era == "spike3":
             codec = ((getattr(getattr(slot, "info", None), "vcodec", "") or "")
                      .lower())
@@ -810,25 +823,31 @@ class SternManufacturer(Manufacturer):
     def video_players(self, assets_dir):
         """Spike 2: the scenes' video players (plugins/stern/video_sizes.py);
         Spike 3 keeps every clip at its slot's size."""
+        # parity: only Spike 2 scenes carry video players to zoom
         if self._era == "spike3":
             return None
         from . import video_sizes
         return video_sizes.player_zooms(assets_dir)
 
     def colour_profile_on_display(self):
-        """Spike 2: the Write patches the game's drawing shaders
+        """Spike 2 and Spike 3: the Write patches the game's drawing shaders
         (shader_profile.py), which reach every picture, clip and line of
-        text, the user's replacements included."""
-        return self._era == "spike2"
+        text, the user's replacements included.  PAD-2149: Spike 3's 64-bit
+        program in place (shader_profile.patch64, spike3_settings.colour)."""
+        # parity: only Spike 2 and 3 games draw through the patched shaders
+        return self._era in ("spike2", "spike3")
 
     @property
     def capabilities(self):
+        # parity: dispatch, each era has its own capability set
         if self._era == "sam":
             return _SAM_CAPS
         if self._era in _CAPTURE_ERAS:
             return _WHITESTAR_CAPS
+        # parity: dispatch, each era has its own capability set
         if self._era == "spike1":
             return _SPIKE1_CAPS
+        # parity: dispatch, each era has its own capability set
         if self._era == "spike3":
             return _SPIKE3_CAPS
         return self._SPIKE2_CAPS
@@ -837,8 +856,10 @@ class SternManufacturer(Manufacturer):
     def prerequisites(self):
         if self._era in _CAPTURE_ERAS:
             return _WHITESTAR_PREREQS
+        # parity: dispatch, each era has its own tool needs
         if self._era in ("sam", "spike1"):
             return (*_SPIKE1_PREREQS, _MUSIC_FINGERPRINT_PREREQ)
+        # parity: dispatch, each era has its own tool needs
         if self._era == "spike3":
             # LUKS decrypt is pure Python over the bundled crypto backend;
             # videos copy out verbatim. The naming tools are optional.
@@ -847,23 +868,29 @@ class SternManufacturer(Manufacturer):
 
     @property
     def extract_phases(self):
+        # parity: dispatch, each era has its own extract phases
         if self._era == "sam":
             return SamExtractPipeline.PHASES
         if self._era in _CAPTURE_ERAS:
             return _wscapture.PHASES
+        # parity: dispatch, each era has its own extract phases
         if self._era == "spike1":
             return self._SPIKE1_EXTRACT_PHASES
+        # parity: dispatch, each era has its own extract phases
         if self._era == "spike3":
             return Spike3ExtractPipeline.PHASES
         return self._SPIKE2_EXTRACT_PHASES
 
     @property
     def write_phases(self):
+        # parity: dispatch, each era has its own write phases
         if self._era == "sam":
             return SamWritePipeline.PHASES
+        # parity: dispatch, each era has its own write phases
         if self._era == "spike3":
             from .spike3_write import PHASES as _S3_WRITE_PHASES
             return _S3_WRITE_PHASES
+        # parity: dispatch, each era has its own write phases
         return self._SPIKE1_WRITE_PHASES if self._era == "spike1" \
             else self._SPIKE2_WRITE_PHASES
 
@@ -875,6 +902,7 @@ class SternManufacturer(Manufacturer):
     def combined_phases(self):
         # SAM's Basic + Capture: the sounds, then the capture (Whitestar has
         # no Basic box, so it never asks)
+        # parity: only SAM has a basic extract plus capture; Whitestar has no basic box
         return SamExtractPlusCapturePipeline.PHASES \
             if self._era == "sam" else ()
 
@@ -885,10 +913,13 @@ class SternManufacturer(Manufacturer):
         # loads a MAME ROM zip.  Reads better than the bare ".img:"/".zip:" the
         # raw extension would otherwise produce.
         # SAM: Stern's .bin code update, bare or in a zip.
+        # parity: dispatch, each era has its own input medium (game file, secure image, ROM zip, card image)
         if self._era == "sam":
             return "Game file"
+        # parity: dispatch, each era has its own input medium (game file, secure image, ROM zip, card image)
         if self._era == "spike3":
             return "Secure SD-card image"
+        # parity: dispatch, each era has its own input medium (game file, secure image, ROM zip, card image)
         return "ROM zip" if self._era == "whitestar" else "Card image"
 
     def write_output_ext(self):
@@ -898,40 +929,61 @@ class SternManufacturer(Manufacturer):
         # updates ship as ".iso" (still a raw MBR image), so a built Spike 1
         # card keeps that extension.  Whitestar is MAME capture-only (no
         # build), so it pins nothing.
+        # parity: dispatch, each era has its own output file extension
         if self._era == "spike1":
             return ".iso"
         # SAM: the code update itself, which the machine's USB update reads
+        # parity: dispatch, each era has its own output file extension
         if self._era == "sam":
             return ".bin"
         # Spike 3 (PAD-1186): a secure SD-card image, raw like Spike 2's
+        # parity: dispatch, each era has its own output file extension
         return ".raw" if self._era in ("spike2", "spike3") else ""
 
     def audio_forces_length_match(self, assets_dir=None):
-        # Spike audio (both generations) is a size-neutral in-place patch:
-        # each sound is fit to its original slot length (longer trimmed,
-        # shorter padded) and the body is written back in place — keeping a
-        # different length would strand every following offset in image.bin.
-        # So trim/pad is mandatory, not a user choice: the GUI forces the
-        # checkbox on and disables it.
+        # Trim / pad is never a user choice on Stern.  Where the era grows
+        # (audio_grows) the Audio tab offers "Cut to the original's length"
+        # instead; elsewhere (SAM) every sound is fit to its original slot.
         return True
+
+    #: PAD-2161: the eras whose Write plays a longer replacement at its own
+    #: length (Spike 2 since PAD-843, Spike 3 since PAD-1186, Spike 1 since
+    #: PAD-2161: spike1._grow_image_bin moves image.bin's tail down).
+    #: SAM can't, and not for want of trying (PAD-2161, proven in PinMAME):
+    #: the file is a fixed-size flash image, and a sample placed in a bank's
+    #: erased tail never plays -- even a byte-exact copy of a stock sample,
+    #: checksums fixed -- while the same copy inside the sound data does.
+    #: Cutting a sample's header count also changes the game's sound flow
+    #: (TRON's coin sound dropped out).  So a longer SAM sound could only
+    #: take another sound's room, and SAM stays fitted (sam_audio).
+    _GROW_ERAS = ("spike1", "spike2", "spike3")
+
+    def audio_grows(self, assets_dir=None):
+        # Always on where the era can grow; only the engine-level
+        # PAD_STERN_AUDIO_GROW=0 turns it off.  Whitestar is capture-only.
+        if os.environ.get("PAD_STERN_AUDIO_GROW") == "0":
+            return False
+        return self._era in self._GROW_ERAS
 
     def audio_length_note(self):
         # The Audio tab shows this only in the Trim / pad checkbox's tooltip,
         # and hides that checkbox wherever audio_forces_length_match() is
         # True, which it always is here.  Kept correct anyway: it is the
         # plugin's own summary of the rule (docs/architecture/stern.md).
+        # parity: dispatch, each era has its own audio length rule
         if self._era == "spike1":
-            return ("Replacements are patched in place as raw PCM: each "
-                    "sound is fit to its original slot length (longer is "
-                    "trimmed, shorter padded with silence) and loudness-"
-                    "matched to the original (soft-limited).")
+            return ("Each replacement plays at its own length, longer or "
+                    "shorter than the original, unless you tick Cut to the "
+                    "original's length. A longer one makes the game's sound "
+                    "file bigger, so it needs that much free room on the "
+                    "card.")
+        # parity: dispatch, each era has its own audio length rule
         if self._era == "sam":
-            return ("Replacements are re-encoded in place, in the game's own "
-                    "4-bit ADPCM at the original's rate (24 kHz, or 12 or "
-                    "8 kHz for most speech), mono: each sound is fit to its "
-                    "original slot length (longer is trimmed, shorter padded "
-                    "with silence) and loudness-matched to the original "
-                    "(soft-limited).")
+            return ("Each replacement is cut to the original's length, or "
+                    "padded with silence if it is shorter. The game file has "
+                    "a fixed size, and the game won't play sound stored past "
+                    "its own, so there is no room for a longer one.")
+        # parity: dispatch, each era has its own audio length rule
         if self._era == "spike3":
             return ("Each replacement plays at its own length, longer or "
                     "shorter than the original (always on), as 16-bit PCM "
@@ -978,6 +1030,7 @@ class SternManufacturer(Manufacturer):
         # "?" help window (a tester: the tab read as cluttered; the earlier
         # one-line summary went too).  SAM's DMD has its own rules, short
         # enough to say.
+        # parity: only SAM has a 16-shade DMD with its own picture rules
         if self._era == "sam":
             return ("The DMD shows 16 shades of one color: a replacement is "
                     "scaled to the original's size and its grays are taken "
@@ -988,6 +1041,7 @@ class SternManufacturer(Manufacturer):
     def image_slot_dirs(self, assets_dir):
         # SAM: the pictures Write puts back (images/), and the decoded
         # animations (animations/, PAD-584) - not the capture's frames
+        # parity: dispatch, each era has its own picture folders
         if self._era == "sam":
             return [os.path.join(assets_dir, d)
                     for d in ("images", "animations")]
@@ -1005,6 +1059,7 @@ class SternManufacturer(Manufacturer):
         # works for ANY title (fleet key), so it is always "supported".
         # A Spike 2 update package has the same .spk.zip name; its content
         # (an unencrypted SquashFS) says which it is (PAD-1641).
+        # parity: dispatch, each era has its own reader (Spike 2 update package)
         if _spike2_spk.is_spike2_spk(path):
             key = _spike2_spk.game_key(path)
             return Game(key=key, display=display_for_key(key, path),
@@ -1041,6 +1096,7 @@ class SternManufacturer(Manufacturer):
         noun = "card" if is_device_path(path) else "card image"
         # Spike 3 (secure SD image) before Spike 2: its boot/LUKS layout is
         # distinct, and detect_game only matches the Spike 2 signature.
+        # parity: dispatch, each era has its own card layout
         if _spike3.is_spike3_card(path):
             key = spike3_key_for_path(path)
             info = SPIKE3_DB.get(key, {})
@@ -1076,6 +1132,7 @@ class SternManufacturer(Manufacturer):
         # the place that reports it as a fact, and it names the source it used.
         disp = re.sub(r"\s*\((?:Spike [12]|Whitestar[^)]*)\)$", "",
                       game.display)
+        # parity: dispatch, each era has its own way of naming the game version
         if game.era == "spike2":
             from .info import version_from_filename
             version, edition = version_from_filename(path)
@@ -1083,6 +1140,7 @@ class SternManufacturer(Manufacturer):
                 disp += " v%s" % version
             if edition:
                 disp += " %s" % edition
+        # parity: dispatch, each era has its own way of naming the game version
         elif game.era == "spike1":
             # Spike 1 updates are named "<TITLE>_<EDITION>-<V>_<vv>[_p].iso"
             # (GOT_LE-1_37.iso -> v1.37 LE); a renamed card shows bare title.
@@ -1092,12 +1150,14 @@ class SternManufacturer(Manufacturer):
                 em = re.search(r"_(le|pro|se)$", m.group(1).lower())
                 if em:
                     disp += " %s" % em.group(1).upper()
+        # parity: dispatch, each era has its own way of naming the game version
         elif game.era == "sam" and ", " in game.notes:
             # notes = "SAM 2014, Mustang Limited Edition (V1.45)": the
             # version PinMAME matched names the game fully on its own.
             disp = game.notes.split(", ", 1)[1]
             if not disp.startswith(game.display):
                 disp = "%s (%s)" % (game.display, disp)
+        # parity: dispatch, each era has its own way of naming the game version
         elif game.era == "whitestar" and game.notes:
             disp += " (%s)" % game.notes
         return disp
@@ -1133,6 +1193,7 @@ class SternManufacturer(Manufacturer):
         named by its era alone rather than guessed at.
         """
         from .multiimage import card_images, pretty
+        # parity: dispatch, each era has its own card folder reader
         if _spike3.is_spike3_card(path):
             # PAD-1998: its game folders are on the encrypted games volume
             from . import spike3_card
@@ -1234,6 +1295,7 @@ class SternManufacturer(Manufacturer):
         yours = ("this project's %d mode%s" % (n, "" if n == 1 else "s")
                  if n else "modes")
         from .mode_project import card_arch
+        # parity: dispatch, each era has its own mode reader (a64 Spike 3 vs armv7 others)
         if card_arch(raw) == "a64":
             return self._spike3_mode_news(raw, yours)
         try:
@@ -1411,15 +1473,18 @@ class SternManufacturer(Manufacturer):
     def make_extract_pipeline(self, input_path, output_dir,
                               log_cb, phase_cb, progress_cb, done_cb,
                               extract_categories=None, duration_names=False):
+        # parity: dispatch, each era has its own extract pipeline
         if self._era == "sam":
             return SamExtractPipeline(
                 input_path, output_dir, log_cb, phase_cb, progress_cb,
                 done_cb, duration_names=duration_names)
+        # parity: dispatch, each era has its own extract pipeline
         if self._era == "spike1":
             return Spike1ExtractPipeline(
                 input_path, output_dir, log_cb, phase_cb, progress_cb,
                 done_cb, extract_categories=extract_categories,
                 duration_names=duration_names)
+        # parity: dispatch, each era has its own extract pipeline
         if self._era == "spike3":
             # A .spk package vs a secure SD-card image take different front
             # ends (reconstruct+SPKS vs LUKS partition), same asset backend.
@@ -1432,6 +1497,7 @@ class SternManufacturer(Manufacturer):
                 input_path, output_dir, log_cb, phase_cb, progress_cb,
                 done_cb, extract_categories=extract_categories,
                 duration_names=duration_names)
+        # parity: dispatch, each era has its own extract pipeline
         if _spike2_spk.is_spike2_spk(input_path):
             # Stern's own download: read as the card would be (PAD-1641)
             return Spike2SpkExtractPipeline(
@@ -1448,6 +1514,7 @@ class SternManufacturer(Manufacturer):
                               **kwargs):
         # Whitestar / SAM era: libpinmame attract-mode DMD capture (same as
         # the Data East / Sega entries).
+        # parity: only SAM and Whitestar are ROM machines the capture can run
         if self._era == "sam":
             cap_kwargs = dict(
                 duration_seconds=kwargs.get("duration_seconds", 180.0),
@@ -1470,14 +1537,17 @@ class SternManufacturer(Manufacturer):
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb,
                             update=None, update_from=None):
+        # parity: dispatch, each era has its own write pipeline
         if self._era == "sam":
             return SamWritePipeline(
                 original_path, assets_dir, output_path,
                 log_cb, phase_cb, progress_cb, done_cb)
+        # parity: dispatch, each era has its own write pipeline
         if self._era == "spike1":
             return Spike1WritePipeline(
                 original_path, assets_dir, output_path,
                 log_cb, phase_cb, progress_cb, done_cb)
+        # parity: dispatch, each era has its own write pipeline
         if self._era == "spike3":
             from .spike3_write import Spike3WritePipeline
             return Spike3WritePipeline(
@@ -1493,9 +1563,10 @@ class SternManufacturer(Manufacturer):
     # patch only what changed since (engine.write_image).  The Build button
     # asks these two before its overwrite prompt.
     def supports_build_update(self):
-        return self._era == "spike2"
+        return self._era == "spike2"  # parity: gap, not ported yet: build update (patch only what changed) on Spike 1 and Spike 3
 
     def build_update_reason(self, original_path, assets_dir, output_path):
+        # parity: gap, not ported yet: build update (patch only what changed) on Spike 1 and Spike 3
         if self._era != "spike2":
             return super().build_update_reason(original_path, assets_dir,
                                                output_path)
@@ -1525,6 +1596,7 @@ class SternManufacturer(Manufacturer):
         re-encodes can take.  Only when this computer is known to copy whole
         files (:meth:`_copies_whole_known`), and never on a port
         (card_size.size_fixed), which builds each card at its own size."""
+        # parity: gap, not ported yet: build pre-flight card check on Spike 1 and Spike 3
         if self._era != "spike2":
             return None
         why = _spike2_spk.not_a_card_words(original_path)     # PAD-1644
@@ -1707,6 +1779,7 @@ class SternManufacturer(Manufacturer):
         """PAD-1998: ``"spike3"`` or ``"spike2"`` for the SD card in the reader at
         *path* (the eras that read a card in place), else "".  Picking a drive
         switches the app to it, as picking an image file does."""
+        # parity: dispatch, each era has its own card reader
         if _spike3.is_spike3_card(path):
             return "spike3"
         try:
@@ -1721,13 +1794,14 @@ class SternManufacturer(Manufacturer):
     def direct_ssd_write(self):
         """Whether the Write tab offers writing in place onto the SD card in the
         reader.  Not on Spike 3 (PAD-1998): its Write builds an image to flash."""
-        return self._era != "spike3"
+        return self._era != "spike3"  # parity: Spike 3 card is encrypted, so no writing in place
 
     def make_direct_ssd_extract_pipeline(
             self, device_path, output_dir,
             log_cb, phase_cb, progress_cb, done_cb,
             partition_override=None, extract_categories=None,
             duration_names=False):
+        # parity: dispatch, each era has its own extractor for a card in the reader
         if self._era == "spike3":
             # PAD-1998: the Spike 3 extractor reads the card through RawDeviceFile
             return Spike3ExtractPipeline(
@@ -1744,6 +1818,7 @@ class SternManufacturer(Manufacturer):
             self, device_path, assets_dir,
             log_cb, phase_cb, progress_cb, done_cb,
             partition_override=None):
+        # parity: Spike 3 card is encrypted, so no writing in place
         if self._era == "spike3":
             raise ValueError("A Spike 3 card is not written in place: build an "
                              "image, then put it on the card with Build / flash.")
@@ -1757,7 +1832,7 @@ class SternManufacturer(Manufacturer):
         return SternFlashImagePipeline(
             image_path, device_path, log_cb, phase_cb, progress_cb, done_cb,
             menu_only=menu_only, verify=verify, keep_data=keep_data,
-            network_from=network_from if self._era == "spike2" else None)
+            network_from=network_from if self._era == "spike2" else None)  # parity: only a Spike 2 card has network files to carry over
 
     def make_revert_pipeline(self, source, assets_dir, rels,
                              log_cb, phase_cb, progress_cb, done_cb,
@@ -1765,10 +1840,12 @@ class SternManufacturer(Manufacturer):
         """Build the fallback pipeline that re-derives pre-snapshot originals
         from the source card (the GUI calls this only for changed files with no
         ``.orig`` snapshot)."""
+        # parity: dispatch, each era has its own revert pipeline
         if self._era == "sam":
             return SamRevertPipeline(
                 source, assets_dir, rels, log_cb, phase_cb, progress_cb,
                 done_cb)
+        # parity: dispatch, each era has its own revert pipeline
         if self._era == "spike1":
             return Spike1RevertPipeline(
                 source, assets_dir, rels, log_cb, phase_cb, progress_cb,
@@ -1793,6 +1870,7 @@ class SternManufacturer(Manufacturer):
             rename_after=rename_after)
 
     def extract_input_help(self):
+        # parity: dispatch, each era has its own help text
         if self._era == "spike3":
             return ("Select a Stern Spike 3 secure SD-card image (.raw) or a "
                     ".spk package. Extract decrypts the games partition, "
@@ -1801,6 +1879,7 @@ class SternManufacturer(Manufacturer):
                     "copies out the videos and pictures. Tick Auto-transcribe "
                     "to name the rest of the voice callouts by their spoken "
                     "text.")
+        # parity: dispatch, each era has its own help text
         if self._era == "spike1":
             return ("Select a Stern Spike 1 SD-card image — Stern's update "
                     ".iso files are raw card images and work directly. "

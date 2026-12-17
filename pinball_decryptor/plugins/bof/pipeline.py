@@ -18,6 +18,12 @@ from .games import (
 )
 from .executor import CommandError
 
+# Temp names under /var/tmp carry this process's id: two runs of the same
+# title (two app windows, or two sessions) must never share one, or both
+# decrypt into the same file at once.  The bof_ prefix is what
+# core.wsl_disk clears stale ones by.
+_RUN = os.getpid()
+
 CHECKSUMS_FILE = ".checksums.md5"
 
 # BOF's newer Godot builds (May 2026 onward) rename the embedded PCK magic
@@ -112,6 +118,15 @@ def _parse_import_remap(import_file_path):
     except Exception:
         pass
     return None
+
+
+def _wsl_tmp(game_key, suffix):
+    """A /var/tmp staging path of this run's own: two runs on one game (two
+    sessions, or the app and a test) shared one name, and the second gpg
+    overwrote the first's tarball under it (PAD-2124)."""
+    import uuid
+    return "/var/tmp/bof_%s_%d_%s%s" % (game_key, os.getpid(), uuid.uuid4().hex[:8], suffix)
+
 
 class _nullctx:
     """No-op context manager."""
@@ -498,13 +513,7 @@ def export_mod_pack(assets_folder, zip_path, log_cb=None, progress_cb=None):
     if not os.path.isfile(checksums_file):
         raise FileNotFoundError(f"No {CHECKSUMS_FILE} found in {assets_folder}")
 
-    baseline = {}
-    with open(checksums_file, "r", encoding="utf-8", errors="replace") as f:
-        for line in f:
-            line = line.strip()
-            if "\t" in line:
-                path, md5 = line.rsplit("\t", 1)
-                baseline[path] = md5
+    baseline = _read_baseline(assets_folder)
 
     changed = []
     for rel_path, orig_md5 in baseline.items():
@@ -552,6 +561,27 @@ def _md5_file(path):
     return h.hexdigest()
 
 
+def _read_baseline(folder):
+    """``{rel path: md5}`` from *folder*'s ``.checksums.md5``.  Extracts
+    before PAD-2125 wrote it in the Windows code page, so a line that isn't
+    UTF-8 is read as cp1252."""
+    baseline = {}
+    path = os.path.join(folder, CHECKSUMS_FILE)
+    if not os.path.isfile(path):
+        return baseline
+    with open(path, "rb") as f:
+        for raw in f:
+            try:
+                line = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                line = raw.decode("cp1252", "replace")
+            line = line.strip()
+            if "\t" in line:
+                rel, md5 = line.rsplit("\t", 1)
+                baseline[rel.replace("\\", "/")] = md5
+    return baseline
+
+
 def _generate_checksums(folder, log_cb, progress_cb):
     """Walk folder and write .checksums.md5. Returns file count."""
     files = []
@@ -564,7 +594,9 @@ def _generate_checksums(folder, log_cb, progress_cb):
             files.append((rel_path, abs_path))
 
     checksums_path = os.path.join(folder, CHECKSUMS_FILE)
-    with open(checksums_path, "w") as out:
+    # UTF-8 whatever the Windows code page: names like "we’ll" must read
+    # back the same, or Write takes those files as changed (PAD-2125)
+    with open(checksums_path, "w", encoding="utf-8") as out:
         for i, (rel_path, abs_path) in enumerate(files):
             md5 = _md5_file(abs_path)
             out.write(f"{rel_path}\t{md5}\n")
@@ -585,12 +617,18 @@ class DecryptPipeline(_BasePipeline):
 
     def __init__(self, fun_path, output_dir, executor,
                  log_cb, phase_cb, progress_cb, done_cb,
-                 unpack_pck=False):
+                 unpack_pck=False, godot_project=False, videos_only=False):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.fun_path = fun_path
         self.output_dir = output_dir
         self.executor = executor
         self.unpack_pck = unpack_pck
+        #: PAD-2125: also save the game as a Godot editor project
+        self.godot_project = godot_project
+        # The Video tab's quality check and source search need the clips
+        # alone: skip the editable-format conversion and the checksums
+        # (PAD-2127).
+        self.videos_only = videos_only
         self._tmp_dir = None
 
     def _extract_ddi_binaries(self, game_key):
@@ -647,7 +685,7 @@ class DecryptPipeline(_BasePipeline):
         # extracted tree can run to several GiB, and on WSL configs where
         # systemd mounts /tmp as a RAM-backed tmpfs that staging truncates once
         # it exceeds RAM.  /var/tmp is always on the persistent ext4 disk.
-        tmp_tar_wsl = f"/var/tmp/bof_{game_key}.tar.gz"
+        tmp_tar_wsl = self._tmp_tar_wsl = _wsl_tmp(game_key, ".tar.gz")
         try:
             with self._poll_file_progress(tmp_tar_wsl, fun_size, "Decrypting..."):
                 self.executor.run(
@@ -682,7 +720,7 @@ class DecryptPipeline(_BasePipeline):
             pass
         estimated_uncompressed = tar_size * 2 if tar_size else 0
 
-        tmp_extract_wsl = f"/var/tmp/bof_{game_key}_extracted"
+        tmp_extract_wsl = self._tmp_extract_wsl = _wsl_tmp(game_key, "_extracted")
         try:
             self.executor.run(
                 f"rm -rf {tmp_extract_wsl!r} && mkdir -p {tmp_extract_wsl!r}",
@@ -872,15 +910,17 @@ class DecryptPipeline(_BasePipeline):
                     # clips are standalone .ogv PCK entries, already sitting
                     # at pck/assets/videos/ in a playable form.  Only the
                     # imported Godot binaries need decoding.
-                    self._log(
-                        "Converting imported assets to editable formats "
-                        "(audio→wav, textures→webp, fonts→ttf/otf)...",
-                        "info")
+                    if not self.videos_only:
+                        self._log(
+                            "Converting imported assets to editable formats "
+                            "(audio→wav, textures→webp, fonts→ttf/otf)...",
+                            "info")
                     from .source_converter import EDITABLE_DIR_NAME
                     src_dir = os.path.join(pck_win, EDITABLE_DIR_NAME)
-                    conv_stats = convert_imported_tree(
-                        pck_win, src_dir, log_cb=self._log,
-                        progress_cb=_convert_progress)
+                    conv_stats = ({"success": False} if self.videos_only
+                                  else convert_imported_tree(
+                                      pck_win, src_dir, log_cb=self._log,
+                                      progress_cb=_convert_progress))
                     if conv_stats["success"]:
                         ext_summary = ", ".join(
                             f"{n} {ext}" for ext, n in
@@ -1000,11 +1040,15 @@ class DecryptPipeline(_BasePipeline):
                         f"binary): {e.output}")
                     self._log(unpack_error, "error")
 
+        if self.godot_project and not unpack_error:
+            self._godot_project(binary_name)
+
         # Phase 3 — Checksums
         self._set_phase(3)
-        self._log("Generating baseline checksums...", "info")
-        _generate_checksums(self.output_dir, self._log,
-                            lambda c, t, d: self._progress(c, t, d))
+        if not self.videos_only:
+            self._log("Generating baseline checksums...", "info")
+            _generate_checksums(self.output_dir, self._log,
+                                lambda c, t, d: self._progress(c, t, d))
         self._check_cancel()
 
         # Phase 4 — Cleanup
@@ -1012,7 +1056,9 @@ class DecryptPipeline(_BasePipeline):
         self._log("Cleaning up temporary files...", "info")
         try:
             self.executor.run(
-                f"rm -rf {tmp_tar_wsl!r} {tmp_extract_wsl!r} 2>/dev/null; true",
+                "rm -rf %s 2>/dev/null; true" % " ".join(
+                    repr(p) for p in (getattr(self, "_tmp_tar_wsl", None),
+                                      getattr(self, "_tmp_extract_wsl", None)) if p),
                 timeout=30,
             )
         except Exception:
@@ -1034,6 +1080,27 @@ class DecryptPipeline(_BasePipeline):
         self._done(True,
             f"{game_info['display']} decrypted successfully.\n\n"
             f"Output: {self.output_dir}\n\n{tail}".rstrip())
+
+
+    def _godot_project(self, binary_name):
+        """PAD-2125: the game's Godot pack as a project the Godot editor
+        opens, in ``godot_project/``."""
+        from . import godot_project as GPJ
+        local = (os.path.join(self.output_dir, os.path.basename(binary_name))
+                 if binary_name else "")
+        if not (local and os.path.isfile(local)):
+            self._log("Godot project left out: no copy of the game program "
+                      "in the output folder.", "warning")
+            return
+        self._log("Saving the game's Godot screens as a Godot editor "
+                  "project...", "info")
+        self._progress(0, 100, "Godot project...")
+        try:
+            GPJ.extract(local, self.output_dir, self._log,
+                        cancel=lambda: self._cancelled,
+                        executor=self.executor)
+        except Exception as e:                            # noqa: BLE001
+            self._log(f"Godot project left out: {e}", "warning")
 
 
 # ---------------------------------------------------------------------------
@@ -1129,6 +1196,33 @@ class ModifyPipeline(_BasePipeline):
         # version field (Auto unchecked).  None => auto-climb.  Used to
         # force-install, e.g. stamping official code above a higher-dated mod.
         self.version_date_override = version_date_override
+        # PAD-2140: {"settings": {row: value}, "high_scores": {label: {...}}}
+        # from the Default Settings tab (app._hand_default_settings)
+        self.default_settings = None
+
+    def _wants_defaults(self):
+        ds = self.default_settings or {}
+        return bool(ds.get("settings") or ds.get("high_scores"))
+
+    def _bake_defaults(self, local_binary):
+        """PAD-2140: ``{pck path: bytes}`` carrying the Default Settings
+        tab's factory settings and high-score names (the game's settings
+        and data scripts, plugins/bof/settings.py)."""
+        if not self._wants_defaults():
+            return {}
+        from . import settings as bof_settings
+        from .gdc_tokens import GdcError
+        ds = self.default_settings
+        self._log("Writing the default settings and high scores...", "info")
+        try:
+            _n, files = bof_settings.bake(
+                local_binary, ds.get("settings") or {},
+                ds.get("high_scores") or {}, self._log)
+        except (GdcError, ValueError, OSError) as e:
+            self._log("  ! Couldn't write the default settings (%s); the "
+                      "build keeps the game's own." % e, "warning")
+            return {}
+        return files
 
     # ------------------------------------------------------------------
     # BOF May 2026+ custom-format detection + native packer
@@ -1326,7 +1420,16 @@ class ModifyPipeline(_BasePipeline):
         except OSError:
             pass  # best-effort; iteration still works if installs advance it
 
-    def _may_pack_binary(self, binary_wsl, pck_dir, changed_pck):
+    def _godot_project_todo(self):
+        """PAD-2125: ``{program: (project, engine, items)}`` for the Godot
+        editor project's files changed since Extract (``{}`` for none)."""
+        from . import godot_project as GPJ
+        if not os.path.isdir(os.path.join(self.assets_dir, GPJ.PROJECT_DIR)):
+            return {}
+        return GPJ.changed(self.assets_dir, _read_baseline(self.assets_dir))
+
+    def _may_pack_binary(self, binary_wsl, pck_dir, changed_pck,
+                         project_todo=None):
         """Use our native may_packer to replace the modified files
         directly inside a BOF May 2026+ binary, in place via the
         executor's filesystem.
@@ -1375,11 +1478,33 @@ class ModifyPipeline(_BasePipeline):
             # Forward the packer's byte-level progress to the GUI (banded)
             # so the native pack shows a moving, monotonic bar instead of
             # sitting frozen at 0% for the whole multi-minute rebuild.
+            baked = self._bake_defaults(local_tmp_in)
+            project = None
+            if project_todo:
+                from . import godot_project as GPJ
+                from ...core import pad_temp
+                work = pad_temp.mkdtemp(prefix="pad_bof_godot_")
+                try:
+                    project = GPJ.build(local_tmp_in, project_todo, work,
+                                        _packer_log,
+                                        cancel=lambda: self._cancelled,
+                                        name=os.path.basename(binary_wsl))
+                except Exception as e:                    # noqa: BLE001
+                    raise PipelineError("Patch",
+                        f"The Godot project's changes can't go into the "
+                        f"game: {e}")
+                finally:
+                    shutil.rmtree(work, ignore_errors=True)
+                if project is None:
+                    self._check_cancel()
+                    raise PipelineError("Patch",
+                        "The Godot project's changes can't go into the game.")
             stats = pack_pck(local_tmp_in, pck_dir, local_tmp_out,
                              log_cb=_packer_log,
                              cancel_cb=lambda: self._cancelled,
                              progress_cb=self._bp,
-                             changed_pck=changed_pck)
+                             changed_pck=changed_pck, extra=baked,
+                             project=project)
             self._check_cancel()
             self._log(
                 f"  Replaced {stats['files_replaced']} files "
@@ -1737,7 +1862,7 @@ class ModifyPipeline(_BasePipeline):
 
         gdre_prefix = self._gdre_prefix()
         compiled = []
-        tmp_out = "/var/tmp/bof_gdc_compile"
+        tmp_out = f"/var/tmp/bof_{_RUN}_gdc_compile"
 
         for rel in gd_rels:
             src_wsl = f"{pck_dir_wsl}/{rel}"
@@ -1801,7 +1926,7 @@ class ModifyPipeline(_BasePipeline):
             # Convert source image to WebP lossless, get size, assemble ctex
             src_wsl = f"{pck_dir_wsl}/{rel_src}"
             dest_wsl = self.executor.to_exec_path(dest_abs)
-            tmp_webp = "/var/tmp/bof_tex.webp"
+            tmp_webp = f"/var/tmp/bof_{_RUN}_tex.webp"
             header_b64 = _b64.b64encode(bytes(header)).decode()
 
             try:
@@ -1873,8 +1998,8 @@ class ModifyPipeline(_BasePipeline):
 
         fun_wsl = self.executor.to_exec_path(self.original_fun)
         out_fun_wsl = self.executor.to_exec_path(self.output_fun_path)
-        tmp_tar_wsl = f"/var/tmp/bof_{game_key}_mod.tar.gz"
-        tmp_dir_wsl = f"/var/tmp/bof_{game_key}_repack"
+        tmp_tar_wsl = _wsl_tmp(game_key, "_mod.tar.gz")
+        tmp_dir_wsl = _wsl_tmp(game_key, "_repack")
 
         # Phase 0 — Decrypt original .fun → tar.gz → extract to temp dir.
         # Banded progress (0→100 across all 5 phases, never resetting):
@@ -1953,15 +2078,7 @@ class ModifyPipeline(_BasePipeline):
             # not inside pck/ — it covers the whole extract.  Each
             # line is `<rel_path_from_assets_dir>\t<md5>`.
             checksums_file = os.path.join(self.assets_dir, ".checksums.md5")
-            baseline_md5 = {}
-            if os.path.isfile(checksums_file):
-                with open(checksums_file, "r", encoding="utf-8",
-                          errors="replace") as f:
-                    for line in f:
-                        line = line.strip()
-                        if "\t" in line:
-                            path, md5 = line.rsplit("\t", 1)
-                            baseline_md5[path.replace("\\", "/")] = md5
+            baseline_md5 = _read_baseline(self.assets_dir)
 
             # First: re-encode anything the user edited under
             # pck/_EDITABLE ASSETS/ back into the corresponding imported
@@ -2034,24 +2151,39 @@ class ModifyPipeline(_BasePipeline):
                 f"{len(changed_pck)} changed since Extract.",
                 "info")
 
-        if changed_pck:
-            self._log(f"Found {len(changed_pck)} modified source file(s):", "info")
-            for f in changed_pck[:20]:
-                self._log(f"  {f}", "info")
-            if len(changed_pck) > 20:
-                self._log(f"  ... and {len(changed_pck) - 20} more", "info")
+        # PAD-2125: scripts and scenes changed in the Godot editor project
+        project_todo = self._godot_project_todo()
+        if project_todo:
+            n = sum(len(v[2]) for v in project_todo.values())
+            self._log(f"Godot project: {n} changed file(s) since Extract.",
+                      "info")
 
-            # Reimport: for files with .import sidecars, regenerate the
-            # imported version (.sample, .oggvorbisstr, .ctex) so Godot
-            # picks up the change at runtime.
-            pck_dir_wsl = self.executor.to_exec_path(pck_dir)
-            self._log("Reimporting assets for Godot...", "info")
-            self._set_band(30, 33)
-            self._bp(0, 100, "Reimporting assets...")
-            extra = self._reimport_assets(changed_pck, pck_dir, pck_dir_wsl)
-            if extra:
-                self._log(f"Reimported {len(extra)} imported asset(s)", "success")
-                changed_pck.extend(extra)
+        want_defaults = self._wants_defaults()
+        if want_defaults and not changed_pck and not (
+                self._detect_may_format(binary_wsl)
+                or self._detect_pck_directory(binary_wsl)):
+            self._log("  ! This game's pack has no file directory, so the "
+                      "default settings can't be written into it.", "warning")
+            want_defaults = False
+        if changed_pck or want_defaults or project_todo:
+            if changed_pck:
+                self._log(f"Found {len(changed_pck)} modified source file(s):", "info")
+                for f in changed_pck[:20]:
+                    self._log(f"  {f}", "info")
+                if len(changed_pck) > 20:
+                    self._log(f"  ... and {len(changed_pck) - 20} more", "info")
+
+                # Reimport: for files with .import sidecars, regenerate the
+                # imported version (.sample, .oggvorbisstr, .ctex) so Godot
+                # picks up the change at runtime.
+                pck_dir_wsl = self.executor.to_exec_path(pck_dir)
+                self._log("Reimporting assets for Godot...", "info")
+                self._set_band(30, 33)
+                self._bp(0, 100, "Reimporting assets...")
+                extra = self._reimport_assets(changed_pck, pck_dir, pck_dir_wsl)
+                if extra:
+                    self._log(f"Reimported {len(extra)} imported asset(s)", "success")
+                    changed_pck.extend(extra)
 
             self._log(f"Patching {len(changed_pck)} file(s) into binary...", "info")
             self._bp(100, 100, "Patching PCK...")
@@ -2088,22 +2220,32 @@ class ModifyPipeline(_BasePipeline):
             else:
                 was_bof_magic = True   # will be preserved by may_packer
 
+            if project_todo and not use_may_packer:
+                raise PipelineError("Patch",
+                    "The Godot project's changes can't go into this game: "
+                    "PAD can only rebuild Godot 4 packs that list their "
+                    "files.")
             if use_may_packer:
                 self._log(f"Detected {native_why} — using native packer.",
                           "info")
                 self._set_band(33, 78)   # native pack owns 33–78%
-                self._may_pack_binary(binary_wsl, pck_dir, changed_pck)
+                self._may_pack_binary(binary_wsl, pck_dir, changed_pck,
+                                      project_todo)
                 # may_packer preserves the GBOF magic natively, so no
                 # post-patch magic restore is needed.
             else:
+                if want_defaults:
+                    self._log("  ! This game's pack has no file directory, "
+                              "so the default settings can't be written "
+                              "into it.", "warning")
                 self._set_band(33, 78)   # GDRE patch owns 33–78%
                 pck_dir_wsl = self.executor.to_exec_path(pck_dir)
-                tmp_binary_wsl = f"/var/tmp/bof_{game_key}_patched.x86_64"
+                tmp_binary_wsl = f"/var/tmp/bof_{_RUN}_{game_key}_patched.x86_64"
                 gdre_prefix = self._gdre_prefix()
 
                 # Write patch args to a temp script to avoid quoting / arg-length limits
                 import base64 as _b64
-                patch_script = f"/var/tmp/bof_{game_key}_patch.sh"
+                patch_script = f"/var/tmp/bof_{_RUN}_{game_key}_patch.sh"
                 script_lines = [
                     "#!/bin/bash",
                     "set -e",
@@ -2196,7 +2338,7 @@ class ModifyPipeline(_BasePipeline):
         self._log("Repacking archive...", "info")
         self._bp(0, 100, "Creating tar.gz...")
 
-        repack_tar_wsl = f"/var/tmp/bof_{game_key}_repack.tar.gz"
+        repack_tar_wsl = tmp_dir_wsl + ".tar.gz"
         try:
             # Use * glob (not .) to avoid ./ prefix and ./ directory entry,
             # matching the original tar structure exactly.
@@ -2255,8 +2397,8 @@ class ModifyPipeline(_BasePipeline):
         try:
             self.executor.run(
                 f"rm -rf {tmp_tar_wsl!r} {tmp_dir_wsl!r} {repack_tar_wsl!r} "
-                f"/var/tmp/bof_{game_key}_patch.sh /var/tmp/bof_convert.gd "
-                f"/var/tmp/bof_tex.webp 2>/dev/null; true",
+                f"/var/tmp/bof_{_RUN}_{game_key}_patch.sh /var/tmp/bof_convert.gd "
+                f"/var/tmp/bof_{_RUN}_tex.webp 2>/dev/null; true",
                 timeout=30,
             )
         except Exception:

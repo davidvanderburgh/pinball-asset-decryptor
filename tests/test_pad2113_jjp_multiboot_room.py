@@ -57,8 +57,9 @@ def test_reporters_build_is_refused_up_front_on_a_full_mac_drive(mj, monkeypatch
     msg = mj.room_message(kind, need, free, drive, host)
     assert msg.startswith("There isn't enough free space to build this multi-boot ISO.")
     assert "Docker keeps its work files on this Mac's startup disk" in msg
-    assert "together with the new ISO they need about 48.9 GB there" in msg
-    assert "That drive has 8.7 GB free. Free up at least 40.2 GB on it" in msg
+    # Linux's 31.6 GB of work files count at ENGINE_DISK_GROWTH on a Mac, + the 17.2 GB ISO
+    assert "together with the new ISO they need about 59.9 GB there" in msg
+    assert "That drive has 8.7 GB free. Free up at least 51.3 GB on it" in msg
 
 
 def test_build_that_fits_goes_ahead(mj, monkeypatch):
@@ -178,3 +179,59 @@ def test_mac_host_disk_reads_the_engine_disk_drive(monkeypatch):
     assert mac_docker.host_disk() == "8700000000:%d:Docker:this Mac's startup disk" % MAC_TOTAL
     monkeypatch.setattr(mac_docker, "_mount_point", lambda p: "/Volumes/Big")
     assert mac_docker.host_disk().endswith(":Docker:the drive /Volumes/Big")
+
+
+# ---- reopened: the 2026-12-15 run passed the check with 49.1 GB free (48.9 GB estimated) and
+# xorriso then found 7.2 GB left on /Volumes/Mac SSD (the startup disk) for the 17.2 GB ISO:
+# the Mac's drive lost ~41.9 GB to ~31.7 GB of Linux writes.
+
+REPORTER_FREE_1215 = 49144246272
+REPORTER_TOTAL = 245107195904
+
+
+def test_reporters_second_run_is_now_refused_up_front(mj, monkeypatch):
+    fake_drives(mj, monkeypatch, {"/var/tmp": (1, 200 * GB, 250 * GB),
+                                  "/host/": (2, REPORTER_FREE_1215, REPORTER_TOTAL)})
+    host = mj.parse_host_disk("%d:%d:Docker:this Mac's startup disk" % (REPORTER_FREE_1215, REPORTER_TOTAL))
+    (kind, need, free, drive), = mj.room_shortfalls(reporter_needs(mj), host=host)
+    assert kind == "host" and need > 17.23 * GB + 41.9 * GB - 1 * GB   # what the run really took
+    msg = mj.room_message(kind, need, free, drive, host)
+    assert "That drive has 49.1 GB free. Free up at least 10.8 GB on it" in msg
+
+
+def test_overwritten_leftovers_earn_no_room_on_a_mac_but_do_on_wsl(mj, monkeypatch, tmp_path):
+    left = tmp_path / "sda3.raw"
+    left.write_bytes(b"x")
+    dev = os.stat(tmp_path).st_dev
+    monkeypatch.setattr(mj, "_drive", lambda path: {"dev": dev, "dir": path, "free": 900 * GB, "total": 1000 * GB,
+                                                     "linux": True, "need": 0, "work": False})
+    monkeypatch.setattr(mj, "_allocated", lambda p: 20 * GB)
+    needs = [(str(tmp_path), 30 * GB, True)]
+    wsl = mj.parse_host_disk("%d:%d:WSL:drive C:" % (15 * GB, 500 * GB))
+    assert mj.room_shortfalls(needs, replaced=[str(left)], host=wsl) == []     # 15 + 20 reused >= 30
+    mac = mj.parse_host_disk("%d:%d:Docker:this Mac's startup disk" % (35 * GB, 500 * GB))
+    (kind, need, free, _d), = mj.room_shortfalls(needs, replaced=[str(left)], host=mac)
+    assert kind == "host" and free == 35 * GB and need == int(30 * GB * mj.ENGINE_DISK_GROWTH)
+
+
+XORRISO_TAIL = ("xorriso : FAILURE : Image size 8384000s exceeds free space on media 3502616s\n"
+                "libisofs: MISHAP : Image write cancelled")
+OUT = "/host/Volumes/Mac SSD/sonichedgehogcode/multi/sonichedgehogcode.multi.iso"
+
+
+def test_xorriso_out_of_room_reads_plainly_on_the_startup_disk(mj, monkeypatch):
+    fake_drives(mj, monkeypatch, {"/host/": (2, 7 * GB, REPORTER_TOTAL)})
+    mj.HOST_DISK = mj.parse_host_disk("%d:%d:Docker:this Mac's startup disk" % (REPORTER_FREE_1215, REPORTER_TOTAL))
+    msg = mj.iso_short_words(XORRISO_TAIL, OUT)
+    assert msg.startswith("There wasn't enough free space left to save the multi-boot ISO in "
+                          "/Volumes/Mac SSD/sonichedgehogcode/multi. It needs about 17.2 GB, and that drive had 7.2 GB left.")
+    assert "Docker keeps the build's work files on that same drive" in msg
+    assert msg.endswith("Free up at least 10.0 GB more there, then try again.")
+
+
+def test_xorriso_out_of_room_on_another_drive_leaves_docker_out(mj, monkeypatch):
+    fake_drives(mj, monkeypatch, {"/host/": (2, 7 * GB, 128 * GB)})
+    mj.HOST_DISK = mj.parse_host_disk("%d:%d:Docker:this Mac's startup disk" % (REPORTER_FREE_1215, REPORTER_TOTAL))
+    msg = mj.iso_short_words(XORRISO_TAIL, OUT)
+    assert msg and "Docker" not in msg
+    assert mj.iso_short_words("xorriso : FAILURE : something else", OUT) == ""

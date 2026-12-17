@@ -38,6 +38,14 @@ tail always sits immediately above the feature page's last id, so raising that
 one id exposes it — see :func:`widen_plan` and :func:`widened_bytes`, which
 rewrite the single immediate the caller uses to set it (a tester: "it would be
 cool to be able to write and activate these").
+
+SPIKE 3 (PAD-2154).  A Spike 3 (64-bit) program draws its pages the same way:
+one routine takes ``(x0 = id list or NULL, w1 = first, w2 = last, ...)``.  The
+Standard page passes a NUL-terminated ``u16`` list a one-line getter returns
+(``adrp x0 ; add x0 ; ret``), the Feature page ``mov x0, #0`` and the range as
+two ``mov wN, #imm`` (Star Wars ELG 1.10: 159..193, so ``AD_PHOTO_SHOOT``, 194,
+is above the end exactly as on its Spike 2 build).  :class:`MenuVisibility64`
+reads them; the widening rewrites the ``mov w2, #last`` the same way.
 """
 import collections
 import struct
@@ -84,7 +92,8 @@ _MIN_RANGE = 4
 # through another register or a literal pool has no single immediate to edit,
 # and the literal could be shared with code we haven't read.
 _Arg = collections.namedtuple("_Arg", "value off form")
-_PATCHABLE_FORMS = ("mov", "movw")
+_PATCHABLE_FORMS = ("mov", "movw", "movz64", "movk64")
+_S3_NO_PAGE = (0, 0x17)       # Spike 3 row categories with no page a stock machine draws (PAD-2154)
 
 
 def _kind(name):
@@ -358,6 +367,283 @@ class MenuVisibility(object):
         return ids[0], ids[-1], call, end
 
 
+class MenuVisibility64(MenuVisibility):
+    """:class:`MenuVisibility` for a Spike 3 (AArch64) program (PAD-2154).
+
+    The pages (which ids the menu can reach, for :func:`statuses`) are read
+    from the page builder: every ``b``/``bl`` whose ``x0`` is ``mov x0, #0`` and
+    whose ``w1``/``w2`` are ``mov`` immediates making a range of setting ids is a
+    range page; the routine they call is the page routine only when it also has
+    a caller handing it an id list, and it loads the settings table's pointer
+    itself (the audits pages have a routine of the very same shape, which does
+    not).  Exactly one such routine, or nothing.
+
+    Widening does NOT patch that builder: the game pages read their range from
+    the getter :meth:`range_getter` finds, and only rewriting that getter put
+    hidden rows on the machine's menu (rig, Pokemon LE 0.88).  See
+    docs/plans/pad2154_spike3_menu_patches.md."""
+
+    _BACK = 12
+
+    def __init__(self, table):
+        self.t = table
+        self.data = table.data
+        from .stock_scan64 import Program64
+        self.p = Program64(table.data)
+
+    def _word(self, va):
+        off = self.p.va2off(va)
+        return struct.unpack_from("<I", self.data, off)[0] if off is not None else None
+
+    def _args(self, call_va, back=None):
+        """``{reg: _Arg}`` of ``x0``..``x2`` set in the run of code before the call at
+        *call_va* (stopping at another call, branch or return): a ``mov`` immediate
+        (``movz64``), or for ``x0`` an ``adrp``/``add`` address or a call of a getter
+        that returns one (``getter``)."""
+        out, pages = {}, {}
+        seq = []
+        for k in range(1, (back or self._BACK) + 1):
+            w = self._word(call_va - 4 * k)
+            if w is None or (w & 0x7C000000) == 0x14000000 or w == 0xD65F03C0 \
+                    or (w & 0xFF000010) == 0x54000000 or (w & 0x7E000000) == 0x34000000:
+                if w is not None and (w & 0xFC000000) == 0x94000000 and 0 not in out:
+                    # x0 is the result of the call just before: a getter of a list?
+                    tgt = call_va - 4 * k + 4 * _sext26(w)
+                    got = self._getter(tgt)
+                    if got is not None:
+                        out[0] = _Arg(got, None, "getter")
+                break
+            seq.append((call_va - 4 * k, w))
+        for va, w in reversed(seq):              # forwards, so adrp precedes its add
+            rd = w & 31
+            if (w & 0x7F800000) == 0x52800000 and not (w >> 21) & 3:      # movz w/x, #imm16
+                out[rd] = _Arg((w >> 5) & 0xFFFF, self.p.va2off(va), "movz64")
+            elif (w & 0x9F000000) == 0x90000000:
+                pages[rd] = _adrp_target(w, va)
+                out.pop(rd, None)
+            elif (w & 0xFFC00000) == 0x91000000 and ((w >> 5) & 31) in pages:
+                out[rd] = _Arg(pages[(w >> 5) & 31] + ((w >> 10) & 0xFFF), None, "addr")
+            elif rd in out and not (w & 0xFF000000) in (0xF9000000, 0xB9000000, 0x79000000,
+                                                       0x39000000, 0xA9000000, 0x29000000):
+                out.pop(rd, None)                # overwritten some other way (stores write no reg)
+        return out
+
+    def _getter(self, va):
+        w0, w1, w2 = (self._word(va + 4 * k) for k in range(3))
+        if None in (w0, w1, w2) or w2 != 0xD65F03C0:
+            return None
+        if (w0 & 0x9F00001F) != 0x90000000 or (w1 & 0xFFC003FF) != 0x91000000:
+            return None
+        return _adrp_target(w0, va) + ((w1 >> 10) & 0xFFF)
+
+    def _pages_raw(self):
+        import numpy as np
+        p, count = self.p, self.t.count
+        w = p.tw
+        calls = np.nonzero((w & 0x7C000000) == 0x14000000)[0]          # b and bl
+        near = np.zeros(len(w), dtype=bool)
+        zero_x0 = np.nonzero(w == 0xD2800000)[0]                        # mov x0, #0
+        for k in range(1, self._BACK + 1):
+            j = zero_x0 + k
+            near[j[j < len(w)]] = True
+        by_target = {}
+        for i in calls[near[calls]].tolist():
+            va = p.tlo + 4 * i
+            a = self._args(va)
+            x0, f, l = a.get(0), a.get(1), a.get(2)
+            if x0 is None or x0.form != "movz64" or x0.value != 0 or f is None or l is None:
+                continue
+            if not (0 < f.value < l.value < count and l.value - f.value >= _MIN_RANGE):
+                continue
+            tgt = va + 4 * _sext26(int(w[i]))
+            by_target.setdefault(tgt, []).append(
+                ("range", list(range(f.value, l.value + 1)), va, a))
+        found = []
+        slots = self._table_slots()
+        for tgt, ranges in by_target.items():
+            if not self._loads_any(tgt, slots):
+                continue
+            lists = []
+            ii = np.nonzero(((w & 0x7C000000) == 0x14000000)
+                            & ((p.tlo + 4 * (np.arange(len(w)) + _sext26_np(w))) == tgt))[0]
+            for i in ii.tolist():
+                va = p.tlo + 4 * i
+                a = self._args(va)
+                x0 = a.get(0)
+                if x0 is None or x0.form not in ("getter", "addr"):
+                    continue
+                ids = self._id_list(x0.value)
+                if ids and len(ids) >= _MIN_LIST:
+                    lists.append(("list", ids, va, a))
+            if lists:
+                found.append(lists + ranges)
+        return found[0] if len(found) == 1 else []
+
+    def pages(self):
+        return [(k, ids) for k, ids, _c, _a in self._pages_raw()]
+
+    def visible(self):
+        """As :meth:`MenuVisibility.visible`, less the rows the game's own
+        per-row filter keeps off the pages (:meth:`hidden_rows`)."""
+        ids = MenuVisibility.visible(self)
+        return None if ids is None else ids - self.hidden_rows()
+
+    def range_getter(self):
+        """``(first, last, getter_va, movk_off)`` of the game's settings range, or None.
+
+        On Spike 3 the operator menu's game pages (Game Settings, Game Types,
+        Device Enables, Coil Settings ...) each list the rows of one category
+        out of ONE range of ids, and the game hands that range over through a
+        five-instruction getter::
+
+            mov x1, x0 ; mov w2, #first ; movk w2, #last, lsl #16 ; mov w0, #1 ; str w2, [x1]
+
+        Every one of the nine titles surveyed has it.  Some have a second,
+        narrower one (Game Settings' own); the game range is the one reaching
+        furthest, and it must be the only one that does.  Rows above ``last``
+        are on no page at all, whatever their category.  Rewriting the movk
+        (rig-proven on Pokemon LE 0.88) is what puts them on the menu; the
+        builder call :meth:`_pages_raw` finds is not used by those pages.
+        """
+        import numpy as np
+        w, count = self.p.tw, self.t.count
+        hits = []
+        for i in np.nonzero(w[:-4] == 0xAA0003E1)[0].tolist():            # mov x1, x0
+            a, b, c, e = (int(x) for x in w[i + 1:i + 5])
+            if (a & 0xFFE0001F) == 0x52800002 and (b & 0xFFE0001F) == 0x72A00002 \
+                    and c == 0x52800020 and e == 0xB9000022:
+                lo, hi = (a >> 5) & 0xFFFF, (b >> 5) & 0xFFFF
+                if 0 < lo < hi < count and hi - lo >= _MIN_RANGE:
+                    va = self.p.tlo + 4 * i
+                    hits.append((lo, hi, va, self.p.va2off(va + 8)))
+        if not hits:
+            return None
+        top = max(h[1] for h in hits)
+        best = [h for h in hits if h[1] == top]
+        return best[0] if len(best) == 1 else None
+
+    def hidden_rows(self):
+        """Ids the game keeps off its menu pages even inside the range.
+
+        Pokemon and Fallout check each row against a 64-bit mask next to the
+        range getter (``sub wB, wB, #base ; ... lsr x0, xMask, xB ; cmp wB, #n``):
+        a set bit hides the row.  Pokemon LE 0.88 hides 282/283 (the two Light
+        Pokemon Master rows) this way, which the rig shows.  Empty when there
+        is no such filter."""
+        got = self.range_getter()
+        if got is None:
+            return set()
+        w, tlo = self.p.tw, self.p.tlo
+        gi = (got[2] - tlo) // 4
+        found = []
+        for i in range(max(12, gi - 64), min(len(w) - 4, gi + 64)):
+            x = int(w[i])
+            if (x & 0xFFE0FC1F) != 0x9AC02400:                  # lsr x0, xn, xm
+                continue
+            rn, rm = (x >> 5) & 31, (x >> 16) & 31
+            mask, base, top = None, None, 64
+            for k in range(1, 12):
+                y = int(w[i - k])
+                if (y & 0x7F80001F) == (0x51000000 | rm) and ((y >> 5) & 31) == rm:
+                    base = (y >> 10) & 0xFFF                    # sub wB, wB, #base
+                elif (y & 0xFF80001F) in (0xD2800000 | rn, 0xF2800000 | rn):
+                    mask = (mask or 0) | (((y >> 5) & 0xFFFF) << (16 * ((y >> 21) & 3)))
+            for k in range(1, 4):
+                y = int(w[i + k])
+                if (y & 0xFF80001F) == 0x7100001F:
+                    top = min(64, (y >> 10) & 0xFFF)
+            if mask is not None and base is not None:
+                found.append({base + b for b in range(top) if mask >> b & 1})
+        return found[0] if len(found) == 1 else set()
+
+    def category(self, i):
+        """Row *i*'s menu page number (the halfword at +0x3a of its record)."""
+        off = self.p.va2off(self.t.table_va + 64 * i + 0x3A)
+        return struct.unpack_from("<H", self.data, off)[0]
+
+    def offerable(self, plan_first, plan_last):
+        """A test ``f(i)`` for whether widening up to row *i* really shows it.
+
+        Spike 3 menu pages each list ONE category out of the game range, so a
+        row only shows when its category has a page.  Categories 0 and 0x17
+        have none: they hold the rows a title keeps in its range yet off every
+        page (Transformers' Debug Menu Show and fixture tests, Pokemon's Photo
+        Shoot rows; 0x17 is Pokemon's Magikarp topper page, drawn only with that
+        topper fitted), so rows in them are never offered.  Any other
+        category counts as a page when more than one stock row in the range
+        already sits in it (Pokemon's Game Types, rig-proven).  Rows
+        :meth:`hidden_rows` names stay hidden whatever the range."""
+        hidden = self.hidden_rows()
+        count = {}
+        for i in range(plan_first, plan_last + 1):
+            if i not in hidden:
+                c = self.category(i)
+                count[c] = count.get(c, 0) + 1
+
+        def shows(i):
+            c = self.category(i)
+            return i not in hidden and c not in _S3_NO_PAGE and count.get(c, 0) > 1
+        return shows
+
+    def range_page(self):
+        """The game range from :meth:`range_getter`, as ``(first, last, getter_va,
+        end_arg)`` with *end_arg* the ``movk`` holding ``last``; or None."""
+        got = self.range_getter()
+        if got is None:
+            return None
+        lo, hi, va, off = got
+        return lo, hi, va, _Arg(hi, off, "movk64")
+
+    def _table_slots(self):
+        """The addresses holding a pointer to the settings table's record (or to the table)."""
+        import numpy as np
+        rt, ra = self.p.rel_to, self.p.rel_at
+        sections = ra[rt == self.t.table_va]
+        return set(ra[np.isin(rt, sections)].tolist()) | set(sections.tolist())
+
+    def _loads_any(self, fn, slots):
+        """Whether the function at *fn* builds one of *slots* (``adrp`` + ``ldr``/``add``)."""
+        from .stock_scan64 import function_extent
+        end = function_extent(self.p, fn)[0]
+        pages = {}
+        for va in range(fn, end, 4):
+            w = self._word(va)
+            if w is None:
+                return False
+            if (w & 0x9F000000) == 0x90000000:
+                pages[w & 31] = _adrp_target(w, va)
+            elif (w & 0xFFC00000) in (0xF9400000, 0x91000000) and ((w >> 5) & 31) in pages:
+                scale = 8 if (w & 0xFFC00000) == 0xF9400000 else 1
+                if pages[(w >> 5) & 31] + ((w >> 10) & 0xFFF) * scale in slots:
+                    return True
+        return False
+
+
+def _sext26(w):
+    o = w & 0x3FFFFFF
+    return o - (1 << 26) if o & 0x2000000 else o
+
+
+def _sext26_np(w):
+    import numpy as np
+    o = (w & 0x3FFFFFF).astype(np.int64)
+    return np.where(o & 0x2000000, o - (1 << 26), o)
+
+
+def _adrp_target(w, va):
+    imm = (((w >> 5) & 0x7FFFF) << 2) | ((w >> 29) & 3)
+    if imm & (1 << 20):
+        imm -= 1 << 21
+    return (va & ~0xFFF) + (imm << 12)
+
+
+def _visibility(table):
+    """The page reader for *table*'s program: 32-bit Spike 2 or 64-bit Spike 3."""
+    if getattr(table, "wide", False):
+        return MenuVisibility64(table)
+    return MenuVisibility(table)
+
+
 def statuses(table):
     """``{id: VISIBLE | SERVICE | DEBUG}``, or ``None`` if unreadable.
 
@@ -365,7 +651,7 @@ def statuses(table):
     another service-menu screen; ``DEBUG`` is one no menu reaches at all.
     """
     try:
-        vis = MenuVisibility(table).visible()
+        vis = _visibility(table).visible()
     except Exception:
         return None
     if vis is None:
@@ -408,7 +694,15 @@ def _enc_movw(word, value):
     return (word & ~0x000F0FFF) | ((value & 0xF000) << 4) | (value & 0xFFF)
 
 
-_ENCODERS = {"mov": _enc_mov_imm, "movw": _enc_movw}
+def _enc_movz64(word, value):
+    """AArch64 ``mov wN, #value`` (movz) reusing *word*'s register, or None."""
+    if not 0 <= value <= 0xFFFF:
+        return None
+    return (word & ~(0xFFFF << 5)) | (value << 5)
+
+
+_ENCODERS = {"mov": _enc_mov_imm, "movw": _enc_movw, "movz64": _enc_movz64,
+             "movk64": _enc_movz64}     # same imm16 field, at lsl #16
 
 
 def widen_plan(table):
@@ -427,7 +721,7 @@ def widen_plan(table):
     because the page is a range and cannot skip.
     """
     try:
-        page = MenuVisibility(table).range_page()
+        page = _visibility(table).range_page()
     except Exception:
         return None
     if page is None:
@@ -437,6 +731,11 @@ def widen_plan(table):
         return None
     word = struct.unpack_from("<I", table.data, end.off)[0]
     enc = _ENCODERS[end.form]
+    try:
+        vis = _visibility(table)
+        shows = vis.offerable(first, last) if hasattr(vis, "offerable") else None
+    except Exception:
+        return None
     cands = []
     for i in range(last + 1, table.count):
         name = table.names[i] or ""
@@ -444,6 +743,8 @@ def widen_plan(table):
             continue
         if enc(word, i) is None:
             break                      # no further id is reachable either
+        if shows is not None and not shows(i):
+            continue                   # in range, yet on no page (Spike 3)
         cands.append({"id": i, "name": name})
     if not cands:
         return None
@@ -480,8 +781,16 @@ def widened_bytes(table, buf, last_id, plan=None):
         raise ValueError("0x%02X doesn't fit this build's instruction" % last_id)
     struct.pack_into("<I", out, plan["off"], new)
     out = bytes(out)
-    check = MenuVisibility(table)
+    check = _visibility(table)
     check.data = out
+    if plan["form"] == "movk64":
+        from .stock_scan64 import Program64
+        check.p = Program64(out)
+        got = check.range_getter()
+        if got is None or got[0] != plan["first"] or got[1] != last_id:
+            raise ValueError("the patched menu range didn't read back as "
+                             "0x%02X..0x%02X" % (plan["first"], last_id))
+        return out
     args = check._args(plan["call"])
     got = args.get(1), args.get(2)
     if (got[0] is None or got[0].value != plan["first"]

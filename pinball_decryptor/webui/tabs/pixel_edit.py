@@ -107,6 +107,7 @@ SONIC_RINGS = (
 def decode_rgba(w, h, data):
     """The PIL picture of *w* x *h* RGBA bytes sent as base64 *data*."""
     from PIL import Image
+    from ...core.image import open_picture
     raw = base64.b64decode(data or "")
     if w <= 0 or h <= 0 or len(raw) != w * h * 4:
         raise ValueError("the picture sent is %d bytes, not %d x %d x 4" % (len(raw), w, h))
@@ -133,8 +134,9 @@ class PixelEditMixin:
     # -- what can be edited ---------------------------------------------
     def _pixel_size(self, path):
         from PIL import Image
+        from ...core.image import open_picture
         try:
-            with Image.open(path) as im:
+            with open_picture(path) as im:
                 return im.size
         except Exception:                                # noqa: BLE001
             return None
@@ -223,12 +225,13 @@ class PixelEditMixin:
         if not self._pixel_offered(rel):
             return None
         from PIL import Image
+        from ...core.image import open_picture
         start = self._pixel_start_path(rel)
         orig = self._pixel_orig_path(rel)
         try:
-            with Image.open(start) as im:
+            with open_picture(start) as im:
                 pic = im.convert("RGBA")
-            with Image.open(orig) as im:
+            with open_picture(orig) as im:
                 stock = im.convert("RGBA")
         except Exception as e:                           # noqa: BLE001
             self.log("Edit pixels: could not open %s: %s" % (rel, e), "error")
@@ -271,10 +274,11 @@ class PixelEditMixin:
         if not self._pixel_offered(rel):
             return {"ok": False, "msg": "This picture can't be edited here."}
         from PIL import Image
+        from ...core.image import open_picture
         from ...core.png_small import smallest_png
         try:
             pic = decode_rgba(int(w), int(h), data)
-            with Image.open(self._pixel_orig_path(rel)) as im:
+            with open_picture(self._pixel_orig_path(rel)) as im:
                 stock = im.convert("RGBA")
         except Exception as e:                           # noqa: BLE001
             return {"ok": False, "msg": "Could not read the picture: %s" % e}

@@ -138,8 +138,8 @@ David took the branch onto main after PAD-1382 built option B of section 4 (MORE
   reader. `pad_imageset.state` stays: it is the set the game LAST ran with (auto_loaded scenes are read before the
   settings), the shared value is the operator's pick.
 - At most 8 sets (`MAX_SETS = menu_settings.MAX_VALUES`, a menu setting's ceiling); the runtime's table holds 16.
-- The Service menu tab lists Image Set (on while the project has image sets); a Spike 3 build says image sets are
-  left out. `scene_variants` (and `bank_songs`, missing since PAD-1378) are in the Linux/macOS `--hidden-import`s.
+- The Service menu tab lists Image Set (on while the project has image sets); on Spike 3 the 64-bit runtime
+  swaps the scenes too (PAD-2144, docs/plans/spike3_modes.md). `scene_variants` (and `bank_songs`, missing since PAD-1378) are in the Linux/macOS `--hidden-import`s.
 - **Proof** (emulator, Godzilla LE 1.16, `artifacts/PAD-1390/emulator`): co-op, handicaps, the three picture settings
   and image sets Standard/Red (set 2 = Battle Select `cac32730` tinted red) - six settings on three spare rows. The
   Custom Code page: MORE SETTINGS -> 6 makes the row under it **Image Set 1**, help "1 = Standard, 2 = Red"; set 2:

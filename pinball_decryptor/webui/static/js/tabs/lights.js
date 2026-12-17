@@ -71,6 +71,13 @@ const SWATCHES = ["#ffffff", "#ffd000", "#ffb000", "#ff7800", "#ff3000", "#ff000
   "#0050ff", "#00a0ff", "#00e0ff", "#00c040", "#00ff60", "#000000"];
 const LANES = ["blades", "speakers"];
 const LANE_WORD = ["Blades", "Speaker lights"];
+// PAD-2139: a JJP, Spooky or Pinball Brothers game's two lanes are its cabinet's lights and its backbox's
+const laneWord = (s, lane) => (s && s.maker ? s.maker.lanes[lane] : LANE_WORD[lane]);
+const MAKER_TIP = {
+  lane: { 0: "The lights down the cabinet's sides and rails: their steps, one bar each, as wide as the step is long.",
+          1: "The lights on the backbox and topper: their steps. A lane with no steps leaves those lights to the game." },
+  tryit: "Start the game in the emulator with this game's modes and these shows. Play a game and watch the cabinet's lights.",
+};
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const secs = (ms) => {
   const s = Math.max(0, ms) / 1000;
@@ -158,14 +165,16 @@ function useClock(total, audioRef, src) {
 // ------------------------------------------------------------------ the cabinet, playing the show
 function Cabinet({ lights, show, t, meta, frames, recs, recFrames }) {
   const lanes = LANES.map((k) => (show[k] || []).map(compileStep));
+  const nLeft = lights.filter((l) => /^SPEAKER L /.test(l.name || "")).length;   // PAD-2150
   const game = (st, L, at, k) => (st.fx === CX_REC
     ? recColour(st, k, at, (recs || []).find((r) => r.name === st.rec), recFrames ? recFrames(st.rec) : null)
-    : gameColour(st, srcOf(L.name), at, meta, frames(st.a, st.b ? "remix" : "original")));
+    : gameColour(st, srcOf(L.name, nLeft), at, meta, frames(st.a, st.b ? "remix" : "original")));
   const cols = showColours(lights, lanes, !!show.loop, Math.floor(t), game);
   const ring = lights.filter((l) => l.lane === 1);
   const blade = lights.filter((l) => l.lane === 0);
+  const strips = lights.some((l) => l.row !== undefined);     // PAD-2139: a JJP / Spooky / PB game's strips of lamps
   // the backbox's speakers: a grille under each ring of lights (left and right), centred on its lights
-  const grilles = [-1, 0, 1].map((side) => {
+  const grilles = strips ? [] : [-1, 0, 1].map((side) => {
     const r = ring.filter((l) => l.side === side);
     if (!r.length) return null;
     const x = r.reduce((a, l) => a + l.x, 0) / r.length, y = r.reduce((a, l) => a + l.y, 0) / r.length;
@@ -182,12 +191,12 @@ function Cabinet({ lights, show, t, meta, frames, recs, recFrames }) {
       const style = c ? { fill: hexOf(c), color: hexOf(c) } : null;
       const cls = cx("xl-led", c === null && "game", c && "lit");
       return l.lane === 1
-        ? html`<circle key=${k} class=${cls} cx=${l.x} cy=${l.y} r="5.5" style=${style} ...${tip({ head: l.name, lines: [c === null ? TIP.game : ""] })} />`
+        ? html`<circle key=${k} class=${cls} cx=${l.x} cy=${l.y} r=${l.r || 5.5} style=${style} ...${tip({ head: l.name, lines: [c === null ? TIP.game : ""] })} />`
         : html`<rect key=${k} class=${cls} x=${l.x - 5} y=${l.y - pitch / 2} width="10" height=${pitch} rx="2" style=${style}
             ...${tip({ head: l.name, lines: [c === null ? TIP.game : ""] })} />`;
     })}
-    ${!ring.length ? html`<text class="xl-none" x="150" y="72" text-anchor="middle">no speaker lights</text>` : null}
-    ${!blade.length ? html`<text class="xl-none" x="150" y="380" text-anchor="middle">no blades on this game</text>` : null}
+    ${!ring.length ? html`<text class="xl-none" x="150" y="72" text-anchor="middle">${strips ? "no backbox lights" : "no speaker lights"}</text>` : null}
+    ${!blade.length ? html`<text class="xl-none" x="150" y="380" text-anchor="middle">${strips ? "no cabinet lights on this game" : "no blades on this game"}</text>` : null}
   </svg>`;
 }
 
@@ -207,7 +216,7 @@ function Lane({ s, lane, steps, total, sel, onSel, onSeek, t }) {
     onSeek(((e.clientX - r.left) / r.width) * total);
   };
   let at = 0;
-  return html`<div class="xl-lane" ref=${ref} onClick=${seekAt} ...${tip(TIP.lane[lane])}>
+  return html`<div class="xl-lane" ref=${ref} onClick=${seekAt} ...${tip((s && s.maker ? MAKER_TIP : TIP).lane[lane])}>
     ${steps.map((st, i) => {
       const left = (at / total) * 100, w = ((Number(st.ms) || 0) / total) * 100;
       at += Number(st.ms) || 0;
@@ -282,7 +291,8 @@ function StepCard({ s, show, sel, edit }) {
   if (!st) return null;
   const n = steps.length, lim = s.limits || {};
   const groups = [...new Set((s.fx || []).map((f) => f.group))];
-  const fxOpts = groups.flatMap((g) => (s.fx || []).filter((f) => f.group === g).map((f) => ({ value: f.key, label: f.label, group: g })));
+  const fxOpts = groups.flatMap((g) => (s.fx || []).filter((f) => f.group === g && (!s.maker || s.maker.fx.includes(f.key)))
+    .map((f) => ({ value: f.key, label: f.label, group: g })));
   const uses = ((s.fx || []).find((f) => f.key === st.fx) || {}).uses ?? "a";
   const setK = (k, v) => edit((d) => { d[LANES[sel.lane]][sel.i][k] = v; });
   // PAD-1063: a step of the game's own show names its song, its set and where in it it starts
@@ -302,7 +312,7 @@ function StepCard({ s, show, sel, edit }) {
   const move = (dir) => edit((d) => { const l = d[LANES[sel.lane]]; const [x] = l.splice(sel.i, 1); l.splice(sel.i + dir, 0, x); }, { lane: sel.lane, i: sel.i + dir });
   return html`<div class="xl-step">
     <div class="row xl-step-hd">
-      <span class="h3">${LANE_WORD[sel.lane]}: step ${sel.i + 1} of ${n}</span><span class="sp"></span>
+      <span class="h3">${laneWord(s, sel.lane)}: step ${sel.i + 1} of ${n}</span><span class="sp"></span>
       <button type="button" class="bk-x" disabled=${sel.i === 0} aria-label=${TIP.stepUp} ...${tip(TIP.stepUp)} onClick=${() => move(-1)}>↑</button>
       <button type="button" class="bk-x" disabled=${sel.i === n - 1} aria-label=${TIP.stepDown} ...${tip(TIP.stepDown)} onClick=${() => move(1)}>↓</button>
       <button type="button" class="bk-x" disabled=${n >= lim.steps} aria-label=${TIP.stepDup} ...${tip(TIP.stepDup)}
@@ -425,14 +435,13 @@ export default function LightsTab() {
       ...(s.presets || []).map((p) => ({
         label: p.key === "blank" ? "Blank" : `From “${p.label}”`,
         onClick: () => call("lights.new_show", p.key, show ? show.slot : null).then((i) => { if (i >= 0) setPick(i); }) })),
-      { sep: true },
-      fromOthers(others || [])]));
+      ...(s.maker ? [] : [{ sep: true }, fromOthers(others || [])])]));
   };
 
-  const head = html`<${PageHead} title="Expression lights" sub=${s.intro}>
+  const head = html`<${PageHead} title=${(s.maker && s.maker.page) || "Expression lights"} sub=${s.intro}>
     ${shows.length ? html`<${Chip} kind="acc">${shows.length} of ${s.max} shows<//>` : null}
     <${Button} icon="refresh" disabled=${s.reading} onClick=${() => call("lights.refresh")}>Read again<//>
-    <${Button} kind="primary" icon="play" disabled=${!s.available || s.running || !shows.length} title=${TIP.tryit}
+    <${Button} kind="primary" icon="play" disabled=${!s.available || s.running || !shows.length} title=${s.maker ? MAKER_TIP.tryit : TIP.tryit}
       onClick=${() => call("lights.try_it")}>Run in emulator<//>
   <//>`;
   if (s.reading && !(s.lights || []).length) {
@@ -445,11 +454,11 @@ export default function LightsTab() {
   const probs = (s.problems || [])[si] || [];
   return html`<div class="page xl-page">
     ${head}
-    <${Note}>${s.insider}<//>
+    ${s.insider ? html`<${Note}>${s.insider}<//>` : null}
     ${s.addable && (s.added || {}).on ? html`<${AddedBar} s=${s} />` : null}
     <div class="xl-cols">
       <${Card} title="Shows" cls="xl-list">
-        <div class="list" role="listbox" aria-label="The project's expression light shows">
+        <div class="list" role="listbox" aria-label=${s.maker ? "The game's light shows" : "The project's expression light shows"}>
           ${shows.map((x, i) => {
             const sg = (s.songs || []).find((g) => g.slot === x.slot);
             return html`<button type="button" key=${i} role="option" aria-selected=${i === si} class=${cx("li xl-li", i === si && "sel")}
@@ -482,7 +491,7 @@ export default function LightsTab() {
         ${s.rec_note ? html`<div class="small muted xl-stock-hd">${s.rec_note}</div>` : null}
         <div class="row xl-list-acts">
           <${Button} size="sm" kind="primary" icon="plus" iconRight="down" disabled=${shows.length >= s.max} title=${TIP.newShow} onClick=${newMenu}>New show<//>
-          <${Button} size="sm" icon=${s.recording ? undefined : "video"} disabled=${!!s.recording || !s.lights || !s.lights.length} title=${TIP.record} onClick=${recMenu}>${s.recording ? html`<${Spinner} /> Recording` : "Record"}<//>
+          ${s.maker ? null : html`<${Button} size="sm" icon=${s.recording ? undefined : "video"} disabled=${!!s.recording || !s.lights || !s.lights.length} title=${TIP.record} onClick=${recMenu}>${s.recording ? html`<${Spinner} /> Recording` : "Record"}<//>`}
           <${Button} size="sm" disabled=${!saved || !!gameShow || !!recShow} title=${TIP.dup} onClick=${() => call("lights.duplicate", si).then((i) => { if (i >= 0) setPick(i); })}>Duplicate<//>
           <${Button} size="sm" kind="ghost" icon="trash" disabled=${!saved || !!gameShow || !!recShow} title=${TIP.del} onClick=${() => call("lights.delete", si)} />
         </div>
@@ -515,7 +524,7 @@ export default function LightsTab() {
         <div class="xl-tl">
           <div class="xl-tl-wave"><${Wave} peaks=${song && ((s.peaks || {})[String(song.slot)] || {}).v} /></div>
           ${LANES.map((k, lane) => html`<div key=${k} class="xl-tl-row">
-            <span class="xl-tl-lbl small">${LANE_WORD[lane]}</span>
+            <span class="xl-tl-lbl small">${laneWord(s, lane)}</span>
             <${Lane} s=${s} lane=${lane} steps=${show[k] || []} total=${total} sel=${null} t=${clock.t} onSel=${() => {}} onSeek=${clock.seek} />
           </div>`)}
         </div>
@@ -536,7 +545,7 @@ export default function LightsTab() {
           <span class="lbl" ...${tip(TIP.song)}>Plays with</span>
           <${Select} sm value=${show.slot == null ? "" : String(show.slot)} width=${320} title=${TIP.song}
             options=${[{ value: "", label: "(pick a song)" }, ...(s.songs || []).map((g) => ({ value: String(g.slot),
-              label: `${g.name} (${secs(g.seconds * 1000)})${g.replaced ? " - replaced: " + g.file : ""}` }))]}
+              label: `${g.name}${g.seconds ? ` (${secs(g.seconds * 1000)})` : ""}${g.replaced ? " - replaced: " + g.file : ""}` }))]}
             onChange=${(v) => edit((d) => { d.slot = v === "" ? null : Number(v); })} />
           <span class="lbl"></span>
           <span class="row xl-inl">
@@ -554,7 +563,7 @@ export default function LightsTab() {
         <div class="xl-tl">
           <div class="xl-tl-wave"><${Wave} peaks=${song && ((s.peaks || {})[String(song.slot)] || {}).v} /></div>
           ${LANES.map((k, lane) => html`<div key=${k} class="xl-tl-row">
-            <span class="xl-tl-lbl small">${LANE_WORD[lane]}</span>
+            <span class="xl-tl-lbl small">${laneWord(s, lane)}</span>
             <${Lane} s=${s} lane=${lane} steps=${show[k] || []} total=${total} sel=${sel} t=${clock.t}
               onSel=${(x) => { setSel(x); }} onSeek=${clock.seek} />
             <${Button} size="xs" kind="ghost" icon="plus" title=${TIP.addStep}

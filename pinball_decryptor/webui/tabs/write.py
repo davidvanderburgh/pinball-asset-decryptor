@@ -147,6 +147,13 @@ PROJECT_LEVELS = (
      "Not for a public release: anyone who has the card gets your original files.\n"
      "It needs room on the card. When there is not enough, the card is written without it and the log says so."),
 )
+#: PAD-2146: a Spike 3 card never carries the original card's bytes, so restoring its whole project needs that card
+PROJECT_FULL_SPIKE3 = (
+    "The whole project, for your own backup or your team: its settings, edits and the files you picked, as they "
+    "were before PAD fitted them.\n"
+    "Restoring it later needs the card image it was built from.\n"
+    "Not for a public release: anyone who has the card gets your original files.\n"
+    "It needs room on the card. When there is not enough, the card carries the settings only and the log says so.")
 PROJECT_CHARS_LABEL = "With the co-op characters' pictures, clips and sounds"
 PROJECT_CHARS_TIP = ("Standard also carries the co-op characters' pictures, clips and sounds, as you picked them, so "
                     "co-op can be written again exactly.\n"
@@ -1549,6 +1556,7 @@ class WriteTab(TabService):
         """A Stern Spike 2 build on a computer that can grow one: the only
         build card_size.py grows (not on macOS: see card_size_supported)."""
         mfr = self.mfr
+        # parity: only Spike 2 builds can be grown by card_size
         return bool(mfr is not None and mfr.key == "stern"
                     and getattr(mfr, "current_era", "spike2") == "spike2"
                     and self.cap("write") and card_size_supported())
@@ -1894,6 +1902,7 @@ class WriteTab(TabService):
         """A Stern Spike 2 image build: EDITION grows the game program. PAD-1325: a Spike 3
         card's too (its 64-bit program's menu, spike3_menu)."""
         mfr = self.mfr
+        # parity: EDITION grows the Stern Spike 2 and Spike 3 game program
         return bool(mfr is not None and mfr.key == "stern"
                     and getattr(mfr, "current_era", "spike2") in ("spike2", "spike3")
                     and self.cap("write") and not self._is_direct())
@@ -2018,9 +2027,12 @@ class WriteTab(TabService):
                  picture_note_kind=kind)
 
     def _publish_project_card(self):
-        """Simon (2026-12-04/05): what goes on the card for PAD - Minimum / Standard / Full (Stern Spike 2 image builds)."""
+        """Simon (2026-12-04/05): what goes on the card for PAD - Minimum / Standard / Full (Stern Spike 2 image builds;
+        PAD-2146: Spike 3 too)."""
         mfr = self.mfr
-        if not (mfr is not None and mfr.key == "stern" and getattr(mfr, "current_era", "spike2") == "spike2"
+        era = getattr(mfr, "current_era", "spike2") if mfr is not None else ""
+        # parity: PAD card levels are built into Stern Spike 2 and Spike 3 images
+        if not (mfr is not None and mfr.key == "stern" and era in ("spike2", "spike3")
                 and self.cap("write") and not self._is_direct()):
             self.set(project_card_cap=False)
             return
@@ -2040,7 +2052,10 @@ class WriteTab(TabService):
                  project_card_chars=coop, project_card_chars_label=PROJECT_CHARS_LABEL,
                  project_card_chars_tip=PROJECT_CHARS_TIP,
                  project_card_label=PROJECT_CARD_LABEL, project_card_tip=PROJECT_CARD_TIP,
-                 project_card_levels=[{"value": v, "label": label, "title": tip} for v, label, tip in PROJECT_LEVELS])
+                 project_card_levels=[{"value": v, "label": label,
+                                       # parity: dispatch, Spike 3 has its own wording for Full
+                                       "title": PROJECT_FULL_SPIKE3 if era == "spike3" and v == "full" else tip}
+                                      for v, label, tip in PROJECT_LEVELS])
 
     @rpc
     def set_project_level(self, lvl):
@@ -2604,6 +2619,7 @@ class WriteTab(TabService):
         self._flash = FlashDialog(
             self.ctx.loop, mfr, on_flash,
             network_project=(self.window.write_assets_var.get().strip()
+                             # parity: gap, not ported yet: network project in the flash dialog for Spike 3
                              if getattr(mfr, "_era", "") == "spike2" else ""),
             original_size=orig_size, original_path=orig,
             initial_image=initial,

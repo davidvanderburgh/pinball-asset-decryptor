@@ -331,6 +331,7 @@ def available(mfr):
     caps = getattr(mfr, "capabilities", None)
     if caps is None:
         return False
+    # parity: dispatch, a Spike 3 test card needs only multi-boot, Spike 2 also needs modes
     if getattr(mfr, "_era", None) == "spike3":
         return bool(getattr(caps, "multiboot", False))
     return bool(getattr(caps, "multiboot", False)) and bool(getattr(caps, "modes", False))
@@ -351,7 +352,7 @@ def is_spike3_source(path):
     got = _S3_SOURCE.get(k)
     if got is None:
         from ..plugins.stern import spike3
-        got = _S3_SOURCE[k] = bool(spike3.is_spike3_card(path))
+        got = _S3_SOURCE[k] = bool(spike3.is_spike3_card(path))  # parity: dispatch, each era has its own card detection
     return got
 
 

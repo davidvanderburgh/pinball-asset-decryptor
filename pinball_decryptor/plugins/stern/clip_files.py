@@ -463,6 +463,7 @@ def owners(S, prog, model=None, modes=None, anchors=None):
     if not inits:
         return None, {}
     a64 = getattr(prog, "a64", False)
+    # parity: dispatch, 64-bit (Spike 3) and 32-bit programs each have their own reader
     graph = _Graph64(prog, inits) if a64 else _Graph(prog, inits)
     if modes and a64:
         return None, {}             # PAD-2000: the display-effect reading is 32-bit
@@ -477,6 +478,7 @@ def owners(S, prog, model=None, modes=None, anchors=None):
         if not keys:
             return None, {}
         own = {}
+        # parity: dispatch, 64-bit programs name display layers differently
         if a64 and model:
             # PAD-2000: a 64-bit plain-C title's display layers are classes named for the mode
             # they show (AC/DC's BDLTntModeBackground: TNT_MODE): their virtuals are its own

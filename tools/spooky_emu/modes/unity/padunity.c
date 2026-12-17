@@ -15,6 +15,12 @@
  * constructor does nothing unless the program is a Unity player.
  *
  * PAD-1675: padgate.c, the coil gate a video mode holds the ball with (write and Mono's write_serial pass through it).
+ *
+ * PAD-2135: RANDOM CLIPS (tools/jjp_emu/padclips.h).  The game opens a clip's .webm each time it plays it (seen on
+ * Halloween's rig), from UnityPlayer.  A dllmap title loads this file only when Mono opens the board, long after
+ * UnityPlayer was bound to libc's open, so an interposed open would never be called there: instead the import tables
+ * (GOT) of every loaded library but libc, the loader and this one get our open/fopen, again every 2 s for libraries
+ * loaded since.  Only while <PADMODES_DIR or modes/ beside this file>/clips.cfg names a clip.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -76,6 +82,122 @@ static double now_s(void)
 #include "../../../padvm/padvm_health.h"   /* PAD-1796: health counts and crash records */
 #undef say
 #include "padgate.c"           /* PAD-1675: the ball held while a video mode plays */
+
+/* ---- PAD-2135: random clips -------------------------------------------------------------------------------- */
+#include <elf.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#define PCL_LOG plog
+#include "../../../jjp_emu/padclips.h"
+
+static int (*pu_r_open)(const char *, int, ...), (*pu_r_open64)(const char *, int, ...);
+static int (*pu_r_open2)(const char *, int), (*pu_r_open64_2)(const char *, int);
+static int (*pu_r_openat)(int, const char *, int, ...), (*pu_r_openat64)(int, const char *, int, ...);
+static FILE *(*pu_r_fopen)(const char *, const char *), *(*pu_r_fopen64)(const char *, const char *);
+#define PU_SWAP(p) do { const char *alt_ = pcl_map(p); if (alt_) p = alt_; } while (0)
+#define PU_MODE(fl) int mode = 0; if ((fl) & (O_CREAT | O_TMPFILE)) { va_list ap; va_start(ap, fl); mode = va_arg(ap, int); va_end(ap); }
+static int pu_open(const char *p, int fl, ...) { PU_MODE(fl); PU_SWAP(p); return pu_r_open(p, fl, mode); }
+static int pu_open64(const char *p, int fl, ...) { PU_MODE(fl); PU_SWAP(p); return pu_r_open64(p, fl, mode); }
+static int pu_open2(const char *p, int fl) { PU_SWAP(p); return pu_r_open2(p, fl); }
+static int pu_open64_2(const char *p, int fl) { PU_SWAP(p); return pu_r_open64_2(p, fl); }
+static int pu_openat(int d, const char *p, int fl, ...) { PU_MODE(fl); PU_SWAP(p); return pu_r_openat(d, p, fl, mode); }
+static int pu_openat64(int d, const char *p, int fl, ...) { PU_MODE(fl); PU_SWAP(p); return pu_r_openat64(d, p, fl, mode); }
+static FILE *pu_fopen(const char *p, const char *m) { PU_SWAP(p); return pu_r_fopen(p, m); }
+static FILE *pu_fopen64(const char *p, const char *m) { PU_SWAP(p); return pu_r_fopen64(p, m); }
+
+static const struct { const char *name; void *ours; void **real; } pu_hooks[] = {
+    { "open", (void *)pu_open, (void **)&pu_r_open }, { "open64", (void *)pu_open64, (void **)&pu_r_open64 },
+    { "__open_2", (void *)pu_open2, (void **)&pu_r_open2 }, { "__open64_2", (void *)pu_open64_2, (void **)&pu_r_open64_2 },
+    { "openat", (void *)pu_openat, (void **)&pu_r_openat }, { "openat64", (void *)pu_openat64, (void **)&pu_r_openat64 },
+    { "fopen", (void *)pu_fopen, (void **)&pu_r_fopen }, { "fopen64", (void *)pu_fopen64, (void **)&pu_r_fopen64 },
+};
+#define PU_NHOOK ((int)(sizeof pu_hooks / sizeof pu_hooks[0]))
+#define PU_SEEN 256
+static uintptr_t pu_seen[PU_SEEN];
+static int pu_nseen, pu_patched;
+
+static void pu_patch_rel(uintptr_t base, const ElfW(Rela) *rel, size_t n, const ElfW(Sym) *symtab, const char *strtab)
+{
+    long pg = sysconf(_SC_PAGESIZE);
+    for (size_t i = 0; i < n; i++) {
+        unsigned t = ELF64_R_TYPE(rel[i].r_info);
+        if (t != R_X86_64_JUMP_SLOT && t != R_X86_64_GLOB_DAT) continue;
+        const char *nm = strtab + symtab[ELF64_R_SYM(rel[i].r_info)].st_name;
+        for (int h = 0; h < PU_NHOOK; h++) {
+            if (strcmp(nm, pu_hooks[h].name) || !*pu_hooks[h].real) continue;
+            void **slot = (void **)(base + rel[i].r_offset);
+            if (*slot == pu_hooks[h].ours) break;
+            uintptr_t a = (uintptr_t)slot & ~(uintptr_t)(pg - 1);
+            if (mprotect((void *)a, (size_t)pg * 2, PROT_READ | PROT_WRITE)) break;   /* RELRO pages stay writable */
+            *slot = pu_hooks[h].ours;
+            pu_patched++;
+            break;
+        }
+    }
+}
+
+static int pu_each(struct dl_phdr_info *i, size_t sz, void *self)
+{
+    (void)sz;
+    const char *n = i->dlpi_name ? i->dlpi_name : "";
+    if (!*n || i->dlpi_addr == (uintptr_t)self || strstr(n, "/libc.so") || strstr(n, "/libc-") || strstr(n, "ld-linux")
+        || strstr(n, "linux-vdso") || strstr(n, "padunity")) return 0;
+    for (int k = 0; k < pu_nseen; k++) if (pu_seen[k] == i->dlpi_addr) return 0;
+    if (pu_nseen < PU_SEEN) pu_seen[pu_nseen++] = i->dlpi_addr;
+    const ElfW(Dyn) *dyn = NULL;
+    for (int k = 0; k < i->dlpi_phnum; k++) if (i->dlpi_phdr[k].p_type == PT_DYNAMIC) dyn = (const void *)(i->dlpi_addr + i->dlpi_phdr[k].p_vaddr);
+    if (!dyn) return 0;
+    const ElfW(Sym) *symtab = NULL; const char *strtab = NULL;
+    const ElfW(Rela) *jmprel = NULL, *rela = NULL; size_t njmp = 0, nrela = 0;
+    for (; dyn->d_tag != DT_NULL; dyn++) {
+        uintptr_t v = dyn->d_un.d_ptr;
+        switch (dyn->d_tag) {
+        case DT_SYMTAB: symtab = (const void *)v; break;
+        case DT_STRTAB: strtab = (const void *)v; break;
+        case DT_JMPREL: jmprel = (const void *)v; break;
+        case DT_PLTRELSZ: njmp = dyn->d_un.d_val / sizeof(ElfW(Rela)); break;
+        case DT_RELA: rela = (const void *)v; break;
+        case DT_RELASZ: nrela = dyn->d_un.d_val / sizeof(ElfW(Rela)); break;
+        }
+    }
+    if (!symtab || !strtab) return 0;
+    /* d_ptr is the address already relocated by the loader on glibc (absolute), or an offset on a few others */
+    if ((uintptr_t)symtab < i->dlpi_addr) { symtab = (const void *)((uintptr_t)symtab + i->dlpi_addr); strtab += i->dlpi_addr;
+        if (jmprel) jmprel = (const void *)((uintptr_t)jmprel + i->dlpi_addr);
+        if (rela) rela = (const void *)((uintptr_t)rela + i->dlpi_addr);
+    }
+    if (jmprel) pu_patch_rel(i->dlpi_addr, jmprel, njmp, symtab, strtab);
+    if (rela) pu_patch_rel(i->dlpi_addr, rela, nrela, symtab, strtab);
+    return 0;
+}
+
+static void *pu_clips(void *arg)
+{
+    (void)arg;
+    for (int h = 0; h < PU_NHOOK; h++) *pu_hooks[h].real = dlsym(RTLD_NEXT, pu_hooks[h].name);
+    Dl_info di; uintptr_t self = 0;
+    if (dladdr((void *)pu_clips, &di)) self = (uintptr_t)di.dli_fbase;
+    for (int t = 0;; t++) {
+        int before = pu_patched;
+        dl_iterate_phdr(pu_each, (void *)self);
+        if (pu_patched != before) plog("random clips: %d import(s) now open through us", pu_patched);
+        sleep(t < 60 ? 2 : 10);
+    }
+    return NULL;
+}
+
+static void pu_clips_start(void)
+{
+    const char *d = getenv("PADMODES_DIR");
+    char dir[600];
+    if (d && *d) snprintf(dir, sizeof dir, "%s", d);
+    else snprintf(dir, sizeof dir, "%s/modes", so_dir);
+    if (!pcl_load(dir)) return;
+    pthread_t t;
+    pthread_attr_t at; pthread_attr_init(&at);
+    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+    pthread_create(&t, &at, pu_clips, NULL);
+}
 
 static char mono_path[512];
 static int find_mono(struct dl_phdr_info *i, size_t n, void *d)
@@ -181,6 +303,7 @@ __attribute__((constructor)) static void padunity_init(void)
     snprintf(dir, sizeof dir, "%s", log_path);
     char *s = strrchr(dir, '/');
     if (s) { *s = 0; ph_handled_ok = 1; ph_init(dir); }
+    pu_clips_start();                               /* PAD-2135 */
     pthread_t t;
     pthread_attr_t at; pthread_attr_init(&at);
     pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);

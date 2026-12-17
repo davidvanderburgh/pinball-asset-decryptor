@@ -68,6 +68,7 @@ NO_ROW_WORDS = ("Music modes are not offered on %s: its operator menu has no set
 #: PAD-2145: the part of the sound pane a Spike 3 card still leaves out (no Spike 3 port names the game's mode
 #: objects, so the runtime cannot tell when one of them runs); sounds in turn, the attract flipper sounds and the
 #: jukebox go by their own rules (:mod:`.spike3_sounds`, :func:`.jukebox.title_refusal`)
+# parity: gap, not ported yet: sounds on the shots of a Spike 3 game's modes
 LEFT_OUT = {
     "shots": "sounds on the shots of the game's modes",
 }
@@ -79,12 +80,13 @@ class Spike3MusicError(ValueError):
 
 
 def is_spike3(prof):
+    # parity: dispatch, Spike 3 has its own music-mode rules
     return prof is not None and getattr(prof, "arch", "arm") == "a64"
 
 
 def other_refusal(prof, what):
     """Why *what* (:data:`LEFT_OUT`'s words) is not offered on Spike 3 title *prof*, or ``""`` on a Spike 2 one."""
-    if not is_spike3(prof):
+    if not is_spike3(prof):  # parity: gap, not ported yet: sounds on the shots of a Spike 3 game's modes
         return ""
     return "%s %s not offered on %s yet: the app cannot tell when one of its modes runs." % (
         what[0].upper() + what[1:], "is" if what.startswith("the ") else "are", getattr(prof, "label", "this game"))

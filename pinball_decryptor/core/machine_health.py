@@ -143,16 +143,19 @@ def rig_scripts(slot, game_pid, emu='spike2', record='', top=0):
     """(records, numbers, stop) for rig *slot*'s game (*game_pid*, as the numbers' ``@t`` line names it).
     *emu* ``'spike3'``: a Spike 3 rig, whose game is found under *top* (the pid its run *record* names, the record
     being read again as a path in WSL)."""
+    # parity: dispatch, each era finds its game process differently
     s3 = emu == 'spike3'
     pidf = '/tmp/pad-health-%s%d.pid' % ('s3-' if s3 else '', int(slot))
     root = '/proc/%d/root' % int(game_pid) if game_pid else ''
     rec = REC_SCRIPT.format(pidf=pidf, root=root, fifo=LIVE_FIFO, secs=VIEW_SECONDS)
+    # parity: dispatch, Spike 3 rigs use their own process and log paths
     if s3:
         clean = ''.join(c for c in str(record or '') if c.isalnum() or c in '/._-')
         find_def = RIG_FIND_DEF_S3 % (clean or '/nonexistent', int(top or 0))
     else:
         find_def = RIG_FIND_DEF % int(slot)
     sample = SAMPLE_SCRIPT.format(find_def=find_def, find=RIG_FIND, count=VIEW_SECONDS // SAMPLE_SECONDS,
+                                  # parity: dispatch, Spike 3 rigs use their own process and log paths
                                   every=SAMPLE_SECONDS, mlog=MODE_LOG_S3 if s3 else MODE_LOG)
     return rec, sample, STOP_SCRIPT.format(pidf=pidf, root=root, fifo=LIVE_FIFO)
 
@@ -708,6 +711,7 @@ def rig_runs():
                 rec = json.load(f)
         except (OSError, ValueError):
             continue
+        # parity: dispatch, Spike 3 rig runs are listed on their own path
         if rec.get('emu', 'spike2') != 'spike2':
             continue
         out.append({'slot': row['slot'], 'game': run['game'], 'distro': rec.get('distro') or run.get('distro') or '',
@@ -729,9 +733,11 @@ def tables_dir(title, runs=None):
     if not title:
         return ''
     for run in (rig_runs() if runs is None else runs):
+        # parity: dispatch, Spike 3 rigs keep one game's tables
         if run.get('emu') == 'spike3' and run.get('game') != title:
             continue
         if run.get('distro') and run.get('root'):
+            # parity: dispatch, Spike 2 and Spike 3 rigs keep tables in different places
             # a Spike 3 rig's bridge (PAD-2147) keeps its game's tables in <slot>/tables/game
             d = _win_path(run['distro'], run['root'].rstrip('/') + ('/tables/game' if run.get('emu') == 'spike3'
                                                                      else '/dump/tables/' + title))

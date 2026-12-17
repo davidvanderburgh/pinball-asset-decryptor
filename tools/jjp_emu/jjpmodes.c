@@ -101,6 +101,8 @@ static long now_ms(void)
 }
 
 static void *sym(const char *name) { return name && *name ? dlsym(RTLD_DEFAULT, name) : NULL; }
+#define PCL_LOG lg
+#include "padclips.h"                /* PAD-2135: random clips */
 
 /* PAD-1982: music_duck = game | light | none | <0-100>: the share of the music kept under a callout's full dip. */
 static int duck_of(const char *file, const char *v)
@@ -2810,7 +2812,9 @@ static struct {
 
 static void av_resolve(void)
 {
-    av.open_input = sym("avformat_open_input"); av.find_info = sym("avformat_find_stream_info");
+    av.open_input = gs_real("avformat_open_input");    /* PAD-2135: past our hook */
+    if (!av.open_input) av.open_input = sym("avformat_open_input");
+    av.find_info = sym("avformat_find_stream_info");
     av.best = sym("av_find_best_stream"); av.alloc_ctx = sym("avcodec_alloc_context3");
     av.par_to_ctx = sym("avcodec_parameters_to_context"); av.open2 = sym("avcodec_open2");
     av.pkt_alloc = sym("av_packet_alloc"); av.frame_alloc = sym("av_frame_alloc");
@@ -7659,15 +7663,24 @@ static struct { long tid, t; char path[160]; } gs_last[GS_PATHS];
 static struct { void *bmp; char name[64]; } *gs_files;
 static int gs_capfiles, gs_probe = -1, gs_nprobe[8];
 static long gs_tid(void) { return syscall(SYS_gettid); }
+static char gs_clip[400];                             /* PAD-2135: the clip file the game opened last */
+static long gs_clip_tid, gs_clip_t;
 static void gs_opened(const char *p, int which)
 {
-    if (!p || !installed) return;
+    if (!p || (!installed && !pcl_on)) return;
     const char *dot = strrchr(p, '.');
     if (!dot || strchr(dot, '/')) return;
     static const char *const ext[] = { ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga", ".dds", ".webm", ".mp4", ".ogv", NULL };
     int pic = 0;
-    for (int i = 0; ext[i]; i++) if (!strcasecmp(dot, ext[i])) pic = 1;
+    for (int i = 0; ext[i]; i++) if (!strcasecmp(dot, ext[i])) pic = 1 + (i >= 7);
     if (!pic || strstr(p, "/padmodes/") || !strstr(p, "/jjpe/")) return;     /* the game's own, never ours */
+    if (pic == 2 && pcl_on) {                         /* PAD-2135: a clip, for avformat_open_input below */
+        pthread_mutex_lock(&pcl_mx);
+        gs_clip_tid = gs_tid(); gs_clip_t = now_ms();
+        snprintf(gs_clip, sizeof gs_clip, "%s", p);
+        pthread_mutex_unlock(&pcl_mx);
+    }
+    if (!installed) return;
     if (gs_probe < 0) { const char *e = getenv("JJP_MODS_SCREEN_PROBE"); gs_probe = e && *e == '1'; }
     if (gs_probe && gs_nprobe[which]++ < 6) lg("screen probe: open%d %s", which, p);
     long t = gs_tid();
@@ -7732,6 +7745,48 @@ FILE *fopen64(const char *p, const char *m)
     static FILE *(*r)(const char *, const char *); if (!r) r = gs_real("fopen64");
     gs_opened(p, 3);
     return r(p, m);
+}
+/* PAD-2135: RANDOM CLIPS.  The game reads a clip through its file manager (opened by path, decrypted with a key
+ * from that path, checked against the signed list) and hands FFmpeg the bytes through its own I/O context, so the
+ * file it opens can't be swapped.  FFmpeg's open can: when the clip just opened (the URL, or the clip file this
+ * thread - or failing that any thread - opened in the last 3 s) has extras in clips.cfg, the open reads the plain
+ * extra from the modes folder instead, by path.  The game still frees its own I/O context.  AVFormatContext.pb is
+ * at 0x20 in every FFmpeg from 2 to 7. */
+int avformat_open_input(void **ps, const char *url, const void *fmt, void **opts)
+{
+    static int (*r)(void **, const char *, const void *, void **); if (!r) r = gs_real("avformat_open_input");
+    if (!r) return -1;
+    if (!pcl_on) return r(ps, url, fmt, opts);
+    const char *alt = url && strchr(url, '/') ? pcl_map(url) : NULL;
+    if (!alt) {
+        char clip[400] = "";
+        long t = gs_tid(), now = now_ms();
+        pthread_mutex_lock(&pcl_mx);
+        if (*gs_clip && now - gs_clip_t < 3000 && (gs_clip_tid == t || now - gs_clip_t < 1000)) {
+            snprintf(clip, sizeof clip, "%s", gs_clip);
+            *gs_clip = 0;
+        }
+        pthread_mutex_unlock(&pcl_mx);
+        if (*clip) alt = pcl_map(clip);
+    }
+    if (!alt) return r(ps, url, fmt, opts);
+    void *pb = ps && *ps ? *(void **)((char *)*ps + 0x20) : NULL;
+    if (pb) *(void **)((char *)*ps + 0x20) = NULL;   /* FFmpeg opens the file itself */
+    if (ps && *ps) {                                   /* and closes it: a game that marked its own I/O as custom */
+        static int (*og)(void *, const char *, int, int64_t *);       /* would leave ours open at every close */
+        static int (*os)(void *, const char *, int64_t, int);
+        if (!og) og = gs_real("av_opt_get_int");
+        if (!os) os = gs_real("av_opt_set_int");
+        int64_t ff = 0;
+        if (og && os && og(*ps, "fflags", 0, &ff) >= 0 && (ff & 0x80)) os(*ps, "fflags", ff & ~(int64_t)0x80, 0);
+    }
+    int rc = r(ps, alt, fmt, opts);
+    if (rc >= 0 || !pb) return rc;
+    lg("random clips: %s would not open (%d); the game's own plays", alt, rc);
+    static void *(*alloc)(void); if (!alloc) alloc = gs_real("avformat_alloc_context");
+    if (!alloc || !(*ps = alloc())) return rc;       /* FFmpeg freed the game's context on the failure */
+    *(void **)((char *)*ps + 0x20) = pb;
+    return r(ps, url, fmt, opts);
 }
 void *al_load_bitmap_flags_f(void *fp, const char *ident, int fl)
 {
@@ -8729,6 +8784,7 @@ static void *installer(void *arg)
         if (*game_name && gn && *gn && strcmp(gn, game_name)) lg("score feed: these files are for %s; not this game", game_name);
         else feed_install(moddir);
     }
+    pcl_load(moddir);                  /* PAD-2135: random clips, with modes or alone */
     cc_modes_loaded = 1;               /* PAD-2019: the modes' rows are declared */
     lsh_load();                        /* PAD-2139: the light shows, on a card of modes or of only them */
     if (!npm && !nst && !lsh) { watch_only(); return NULL; }
@@ -9042,6 +9098,139 @@ static void model_override(void)
     lg("model: %s Edition (JJP_MODEL=%s), whatever the key says", names[m], v);
 }
 
+/* PAD-2140: default settings and high-score names baked by PAD's Defaults tab.
+ * <moddir>/pad_defaults.seed is text: "game <GAMENAME>", then one
+ * "<path under the game's folder> <hex bytes>" line per file (vf/adj/<name>,
+ * vf/misc/high_scores4, ...).  Each file is written only when the game has
+ * none yet, so a fresh machine starts from these values and a machine with
+ * its own saved settings keeps them.  Runs before the game reads anything. */
+static int seed_mkdirs(char *p)
+{
+    for (char *s = p + 1; *s; s++) {
+        if (*s != '/') continue;
+        *s = 0; int r = mkdir(p, 0755); *s = '/';
+        if (r && errno != EEXIST) return -1;
+    }
+    return 0;
+}
+static int seed_hex(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+static void seed_defaults(void)
+{
+    char path[600]; snprintf(path, sizeof path, "%s/pad_defaults.seed", moddir);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    const char *gn = getenv("GAMENAME"), *jd = getenv("JJPEDIR");
+    if (!jd || !*jd) jd = "/jjpe/gen1";
+    char *line = NULL; size_t cap = 0; ssize_t n;
+    int wrote = 0, kept = 0, bad = 0, ok_game = 0;
+    while ((n = getline(&line, &cap, f)) > 0) {
+        while (n && (line[n - 1] == '\n' || line[n - 1] == '\r' || line[n - 1] == ' ')) line[--n] = 0;
+        if (!n || line[0] == '#') continue;
+        if (!strncmp(line, "game ", 5)) {
+            ok_game = gn && *gn && !strcmp(line + 5, gn);
+            if (!ok_game) { lg("defaults: %s is for %s; this game is %s - not seeding", path, line + 5, gn ? gn : "?"); break; }
+            continue;
+        }
+        char *sp = strchr(line, ' ');
+        if (!ok_game || !sp || line[0] == '/' || strstr(line, "..")) { bad++; continue; }
+        *sp = 0; const char *hx = sp + 1; size_t hl = strlen(hx);
+        if (hl % 2) { bad++; continue; }
+        char dst[800]; snprintf(dst, sizeof dst, "%s/%s/%s", jd, gn, line);
+        struct stat st;
+        if (stat(dst, &st) == 0) { kept++; continue; }
+        unsigned char *buf = malloc(hl / 2 + 1); size_t bl = 0; int okh = buf != NULL;
+        for (size_t i = 0; okh && i < hl; i += 2) {
+            int a = seed_hex(hx[i]), b = seed_hex(hx[i + 1]);
+            if (a < 0 || b < 0) okh = 0; else buf[bl++] = (unsigned char)(a << 4 | b);
+        }
+        FILE *o = NULL;
+        if (okh && seed_mkdirs(dst) == 0) o = fopen(dst, "wbx");
+        if (o && fwrite(buf, 1, bl, o) == bl && fclose(o) == 0) wrote++;
+        else { if (o) fclose(o); bad++; lg("defaults: could not write %s", dst); }
+        free(buf);
+    }
+    free(line); fclose(f);
+    if (ok_game) lg("defaults: %d file(s) seeded, %d kept (the game's own), %d bad line(s)", wrote, kept, bad);
+}
+/* PAD-2140: on the emulator, keep what a boot shows of the title's factory settings in
+ * <game>/pad_factory for PAD's Default Settings tab: the adj_info.json the game writes every boot
+ * (each setting's name, default and range), its name and version, and the high-score files the
+ * game made itself this boot (missing at load and not seeded - so the stock names and scores). */
+static char fs_game[700];
+static char fs_had[96][80];
+static int fs_nhad = -1;
+static int fs_score_name(const char *n) { return !strncmp(n, "high_scores", 11) || strstr(n, "champ") != NULL; }
+static int fs_had_it(const char *n) { for (int i = 0; i < fs_nhad; i++) if (!strcmp(fs_had[i], n)) return 1; return 0; }
+static int fs_copy(const char *src, const char *dst)
+{
+    char tmp[900]; snprintf(tmp, sizeof tmp, "%s.tmp", dst);
+    if (seed_mkdirs(tmp)) return -1;
+    FILE *i = fopen(src, "rb"); if (!i) return -1;
+    FILE *o = fopen(tmp, "wb"); if (!o) { fclose(i); return -1; }
+    char b[8192]; size_t k; int ok = 1;
+    while ((k = fread(b, 1, sizeof b, i)) > 0) if (fwrite(b, 1, k, o) != k) { ok = 0; break; }
+    fclose(i); if (fclose(o)) ok = 0;
+    if (!ok || rename(tmp, dst)) { unlink(tmp); return -1; }
+    return 0;
+}
+static void fs_list_misc(void)
+{
+    char d[800]; snprintf(d, sizeof d, "%s/vf/misc", fs_game);
+    fs_nhad = 0;
+    DIR *dir = opendir(d); if (!dir) return;
+    struct dirent *e;
+    while ((e = readdir(dir)) && fs_nhad < 96)
+        if (fs_score_name(e->d_name) && strlen(e->d_name) < 80) snprintf(fs_had[fs_nhad++], 80, "%s", e->d_name);
+    closedir(dir);
+}
+static void *factory_snapshot(void *arg)
+{
+    time_t t0 = (time_t)(intptr_t)arg;
+    char p[900], q[900]; struct stat st;
+    snprintf(p, sizeof p, "%s/vf/info/adj_info.json", fs_game);
+    int w = 0;
+    while (w < 300 && !(stat(p, &st) == 0 && st.st_mtime >= t0)) { sleep(2); w += 2; }
+    if (w >= 300) return NULL;
+    sleep(20);                         /* the score files come with the first attract */
+    snprintf(q, sizeof q, "%s/pad_factory/adj_info.json", fs_game);
+    if (fs_copy(p, q)) { lg("defaults: could not keep %s", p); return NULL; }
+    char ver[64] = "";
+    snprintf(p, sizeof p, "%s/vf/info/game_info.json", fs_game);
+    FILE *f = fopen(p, "r");
+    if (f) {                           /* only the version: the file also names the key */
+        char buf[4096]; size_t k = fread(buf, 1, sizeof buf - 1, f); buf[k] = 0; fclose(f);
+        char *v = strstr(buf, "\"software_version\"");
+        if (v && (v = strchr(v + 18, '"'))) { v++; int j = 0; while (*v && *v != '"' && j < 63) { char c = *v++; if (isalnum((unsigned char)c) || c == '.' || c == '-' || c == '_') ver[j++] = c; } ver[j] = 0; }
+    }
+    const char *gn = getenv("GAMENAME");
+    snprintf(q, sizeof q, "%s/pad_factory/info.json", fs_game);
+    if ((f = fopen(q, "w"))) { fprintf(f, "{\"game\": \"%s\", \"version\": \"%s\"}\n", gn ? gn : "", ver); fclose(f); }
+    int kept = 0;
+    snprintf(p, sizeof p, "%s/vf/misc", fs_game);
+    DIR *dir = opendir(p);
+    struct dirent *e;
+    while (dir && (e = readdir(dir))) {
+        if (!fs_score_name(e->d_name) || fs_had_it(e->d_name) || strstr(e->d_name, ".tmp")) continue;
+        char s2[900]; snprintf(s2, sizeof s2, "%s/%s", p, e->d_name);
+        if (stat(s2, &st) || !S_ISREG(st.st_mode) || st.st_size > (1 << 20)) continue;
+        snprintf(q, sizeof q, "%s/pad_factory/misc/%s", fs_game, e->d_name);
+        if (fs_copy(s2, q) == 0) kept++;
+    }
+    if (dir) closedir(dir);
+    lg("defaults: kept this boot's settings list and %d fresh score file(s) in %s/pad_factory", kept, fs_game);
+    return NULL;
+}
+static void factory_snapshot_start(void)
+{
+    const char *gn = getenv("GAMENAME"), *jd = getenv("JJPEDIR");
+    if (!getenv("PAD_JJP_EMU") || !gn || !*gn || strchr(gn, '/')) return;
+    if (!jd || !*jd) jd = "/jjpe/gen1";
+    snprintf(fs_game, sizeof fs_game, "%s/%s", jd, gn);
+    fs_list_misc();
+    pthread_t t;
+    if (pthread_create(&t, NULL, factory_snapshot, (void *)(intptr_t)(time(NULL) - 1)) == 0) pthread_detach(t);
+}
+
 __attribute__((constructor)) static void jjpmodes_init(void)
 {
     /* LD_PRELOAD rides into every child the game starts (its shell scripts,
@@ -9060,6 +9249,8 @@ __attribute__((constructor)) static void jjpmodes_init(void)
         }
     }
     lg("loaded into pid %d", getpid());
+    seed_defaults();                   /* PAD-2140: before the game reads vf/ */
+    factory_snapshot_start();          /* PAD-2140: the emulator keeps a fresh boot's own files */
     read_version_line();
     hook_crashes(0);
     if (getenv("JJP_MODS_SELFTEST")) selftest();

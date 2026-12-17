@@ -128,7 +128,7 @@ def open_volume(path, role, writable=False, key_source=None):
         S._partitions(f, size)  # file bounds and non-overlapping primary partitions
         parts = spike3.parse_partitions(f)
         validate_partitions(parts, size)
-        if not spike3.is_spike3_card_parts(parts):
+        if not spike3.is_spike3_card_parts(parts):  # parity: Spike 3 cards are encrypted, other layouts are refused
             raise ExtrasError('Not a recognized Spike 3 encrypted card layout.')
         part = spike3.partition_for_role(parts, role)
         if part is None or not part.get('luks'):

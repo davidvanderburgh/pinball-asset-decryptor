@@ -309,6 +309,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                       + (("\n\n" + note) if note else "")),
             quality_report=bool(getattr(caps, "video_quality_report", False)),
             best_supported=bool(getattr(caps, "video_source_search", False)),
+            # parity: Video extras (scenes, modes, themes) read the Stern game program
             stern=getattr(mfr, "key", "") == "stern",
             # PAD-2127: a Stern card is a "card"; any other maker's an image.
             words=image_words(mfr), best_tip=image_words(mfr)["best_tip"],
@@ -1036,6 +1037,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         (:mod:`.screen_time`), then flag their rows (the Length cell). Stern only; a card that cannot
         be read flags nothing."""
         self._screens = {}
+        # parity: screen times are read from the Stern game program
         if self._mfr_key() != "stern" or not scan_dir:
             return
         box = {}
@@ -1428,6 +1430,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         """The theme picked on the theme picker (1 = the project as it is; a Stern project with themes only)."""
         svc = self.window.service("imgsets")
         try:
+            # parity: themes are Stern Spike 2 scene variants
             return int(svc.current()) if svc is not None and self._mfr_key() == "stern" else 1
         except Exception:                               # noqa: BLE001
             return 1
@@ -3070,6 +3073,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             "has_pick": bool(self._assign.get(rel)),
             "open_rep": bool(self._open_target(rel, "rep")),
             "can_clear": bool(self._targets([rel])),
+            # parity: Video extras (scenes, modes, themes) read the Stern game program
             "stern": self._mfr_key() == "stern",
             "scenes": self._scene_browser() is not None,
             "asis": {None: "box", True: "asis", False: "convert"}[flag],

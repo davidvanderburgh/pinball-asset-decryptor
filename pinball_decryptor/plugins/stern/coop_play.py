@@ -602,6 +602,7 @@ def title_refusal(prof):
         return NO_PORT % prof.label
     if not all(s in port.get("site", {}) for s in PORT_SITES) or not all(d in port.get("data", {}) for d in PORT_DATA):
         return NO_PORT % prof.label
+    # parity: Spike 3 needs the port's 64-bit edge hook to read the held button
     if getattr(prof, "arch", "arm") == "a64" and "switch_edge" not in port.get("site", {}):
         return NO_EDGE % prof.label                     # PAD-1326: the held button is the 64-bit edge hook's
     return ""
@@ -2423,6 +2424,7 @@ def can_video(prof):
     game always can: its cards are drawn by the runtime, and a video is drawn as frames in the card's window
     (:func:`film_file`)."""
     from . import mode_project as MP
+    # parity: dispatch, Spike 3 cards are drawn by the runtime, no backdrop site
     if prof is not None and getattr(prof, "arch", "arm") == "a64":
         return True
     if prof is None or not getattr(prof, "port", None):

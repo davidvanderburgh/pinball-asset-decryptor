@@ -234,6 +234,7 @@ class ServiceMenuTab(TabService):
         mine = SM.load(project)
         ticked = SM.on_keys(project)
         from .lights import project_is_spike3
+        # parity: dispatch, Spike 3 and Spike 2 show different co-op rows
         spike3 = project_is_spike3(project)
         from ...core import preview
         for key, name, where in SETTINGS:
@@ -241,7 +242,9 @@ class ServiceMenuTab(TabService):
                 continue
             if key == "video_modes" and not preview.enabled("modes"):   # PAD-1668: part of the mode maker's preview
                 continue
+            # parity: dispatch, Spike 3 and Spike 2 show different co-op rows
             if (key == "coop_play" and not spike3
+                    # parity: dispatch, Spike 3 and Spike 2 show different co-op rows
                     or (key in SM.ALT_SUB_KEYS or key in (SM.MSEL_KEY, SM.PSAVE_KEY, SM.PIDLE_KEY)) and spike3):
                 continue                                # Simon (2026-12-02): Spike 3's row, or Spike 2's three
             if key in SM.GAIN_KEYS:                     # PAD-1909: only for the music modes the project has

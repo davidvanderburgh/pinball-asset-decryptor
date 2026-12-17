@@ -117,6 +117,131 @@ def _log_paths():
     return [env] if env else [os.path.join(_HERE, "padmodes.log"), "/tmp/pad_modes.log"]
 
 
+# ============================================================================ random clips (PAD-2135)
+# Stern's random clips on a P-ROC game: one of the game's clips plays one of several at random, the game's own among
+# them, and none again until all have played.  The app's Write puts the extras (converted to the clip's own format)
+# in ``modes/clips/`` with ``modes/clips.cfg``: a line a clip, TAB-separated, its path in the game then the files.
+# These games load every clip once at boot (procgame's AssetManager.loadIntoCache: the frames, or a streaming
+# MovieLayer that keeps the file open), so a swap of the file would pick once a boot.  Instead each extra is loaded
+# beside the clip under a key of its own, and the clip's key, looked up when the game plays it, gives the pick.
+# tools/jjp_emu/padclips.h is the same for the C runtimes; the rules match it.
+CLIPS_CFG = "clips.cfg"
+CLIPS_STICKY = 1.5                     # seconds: a lookup again for the same play gets the same layer
+CLIPS = {"slots": [], "keys": {}, "hooked": False}
+
+
+def load_clips(mode_dir):
+    """Read <mode_dir>/clips.cfg: [(path tail "/a/b.mp4", [full paths of the extras])]."""
+    path = os.path.join(mode_dir, CLIPS_CFG)
+    slots = []
+    try:
+        text = _read(path)
+    except (IOError, OSError):
+        return slots
+    for line in text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        tail = "/" + parts[0].lstrip("/")
+        files = []
+        for f in parts[1:]:
+            full = os.path.join(mode_dir, "clips", f)
+            if f and "/" not in f and os.path.isfile(full):
+                files.append(full)
+            elif f:
+                log("random clips: %s is missing; left out" % full)
+        if files and len(tail) > 1:
+            slots.append((tail, files))
+    log("random clips: %d clip(s) play one of several (%s)" % (len(slots), path))
+    return slots
+
+
+class ClipBag(object):
+    """One clip's picks: 0 is the game's own, 1.. the extras; a shuffle bag, as padclips.h's pcl_map."""
+
+    def __init__(self, name, n, rand=None, clock=None):
+        import random
+        self.name, self.n, self.left, self.last, self.last_t = name, n, [], -1, -1e9
+        self.rand = rand or random.Random()
+        self.clock = clock or time.time
+
+    def pick(self):
+        t = self.clock()
+        if self.last < 0 or t - self.last_t > CLIPS_STICKY:
+            if not self.left:
+                self.left = list(range(self.n))
+            k = self.left.pop(self.rand.randrange(len(self.left)))
+            log("random clips: %s plays %s (%d of %d)" % (self.name, "the game's own" if k == 0 else "extra %d" % k,
+                                                         k + 1, self.n))
+            self.last = k
+        self.last_t = t
+        return self.last
+
+
+def _clip_slot(path):
+    p = os.path.abspath(path).replace("\\", "/")
+    for tail, files in CLIPS["slots"]:
+        if p.endswith(tail):
+            return tail, files
+    return None
+
+
+def hook_clips(mode_dir=None):
+    """Patch procgame's asset manager before the game builds it (its __init__ makes the board first)."""
+    if CLIPS["hooked"]:
+        return
+    CLIPS["hooked"] = True
+    CLIPS["slots"] = load_clips(mode_dir or MODE_DIR)
+    if not CLIPS["slots"]:
+        return
+    from procgame import assetmanager
+    am = assetmanager.AssetManager
+    orig = am.loadIntoCache
+
+    def loadIntoCache(self, key, frametime=1, file=None, *a, **k):
+        r = orig(self, key, frametime, file, *a, **k)
+        try:
+            hit = file and _clip_slot(self.dmd_path + file)
+            if hit:
+                keys = [key]
+                for i, full in enumerate(hit[1]):
+                    alt = "%s\0pad2135_%d" % (key, i + 1)
+                    orig(self, alt, frametime, os.path.relpath(full, self.dmd_path or "."), *a, **k)
+                    keys.append(alt)
+                CLIPS["keys"][key] = (keys, ClipBag(hit[0][1:], len(keys)))
+                _swap_lookup(self.animations)
+        except Exception:
+            log("random clips: %s stays the game's own: %s" % (key, traceback.format_exc()))
+        return r
+    am.loadIntoCache = loadIntoCache
+
+
+def _clips_safe():
+    try:
+        hook_clips()
+    except Exception:
+        log("random clips: off, the game's own play: %s" % traceback.format_exc())
+
+
+def _swap_lookup(anims):
+    """The game's lookup of a clip's key gives the pick (the asset table is a dict subclass of procgame's)."""
+    cls = type(anims)
+    if getattr(cls, "_pad_clips", False):
+        return
+    base_get = cls.__getitem__
+
+    def __getitem__(self, key):
+        try:
+            ent = CLIPS["keys"].get(key)
+        except TypeError:                                  # a key that can't be hashed: the dict's own error
+            ent = None
+        if ent is not None:
+            key = ent[0][ent[1].pick()]
+        return base_get(self, key)
+    cls.__getitem__ = __getitem__
+    cls._pad_clips = True
+
+
 # ============================================================================ the way in
 def PinPROC(machine_type, *a, **k):
     """procgame's pinproc_class: the machine's own board object, with our hook set."""
@@ -132,6 +257,7 @@ def PinPROC(machine_type, *a, **k):
         log("hook failed, the game runs stock: %s" % traceback.format_exc())
         _health()
         return proc
+    _clips_safe()
     _health()
     _state["proc"] = proc
     return _TraceProc(proc)
@@ -157,6 +283,7 @@ def attach():
                 log("loaded: PadModes runtime %s from %s into %s (%s)"
                     % (VERSION, __file__, type(self).__name__, sys.argv[0]))
                 _hook_run_loop(self)
+                _clips_safe()
                 _health()
                 _state["proc"] = proc
                 return _TraceProc(proc)

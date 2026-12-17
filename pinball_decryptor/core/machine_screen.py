@@ -56,6 +56,7 @@ def parse_geometry(text):
     (from ``modes``, ``U:1360x768p-60``), not the taller virtual one; without a usable mode line it is the
     virtual height, halved when that is two pages."""
     lines = [l.strip() for l in (text or '').splitlines()]
+    # parity: Spike 3 has no readable framebuffer to capture
     if lines and lines[0] == 'spike3':
         raise ScreenError(NO_SCREEN_S3)
     if not lines or lines[0] == 'none':

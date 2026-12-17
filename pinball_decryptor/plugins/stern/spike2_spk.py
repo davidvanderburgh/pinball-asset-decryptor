@@ -109,6 +109,7 @@ def package_kind(path):
 def is_spike2_spk(path):
     """True if *path* is a Stern Spike 2 update package (a ``.spk.zip``, a
     raw ``.spk`` or a split part) - an unencrypted SquashFS inside."""
+    # parity: dispatch, each era has its own package kind
     return package_kind(path) == "spike2"
 
 
@@ -401,6 +402,7 @@ class Spike2SpkExtractPipeline(BasePipeline):
         from ...core.staged_originals import discard as discard_snapshots
 
         self._set_phase(0)  # Detect
+        # parity: .spk update packages only exist for Spike 2
         if not is_spike2_spk(self.input_path):
             raise PipelineError("Detect",
                                 "Not a Stern Spike 2 update package (.spk).")

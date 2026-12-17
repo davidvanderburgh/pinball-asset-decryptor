@@ -224,6 +224,16 @@ The other families keep their defaults inside the game program:
 - **Cactus Canyon and Pulp Fiction.** Their defaults are unknown.
 - **Live settings.** These are in FRAM.
 
+### Williams WPC, Data East, Sega, Capcom and Stern SAM (ROM games): not found
+
+- **What runs.** Each game is its CPU ROM, run in PinMAME (the `williams` and
+  `pinmame_classic` plugins). Its settings live in battery RAM (PinMAME's `.nv`).
+- **Why not.** The factory defaults are a table inside each title's ROM code,
+  found the way CGC's would be: by disassembling that ROM (6809 for WPC and Data
+  East, 68000 for Capcom, ARM for SAM). A patched ROM also needs its checksum
+  fixed, or the game halts at boot. That is a separate job for each title, so
+  none was done here.
+
 ### Pedretti: can't be done
 
 There are no game files on hand and no emulator. Funhouse 2.0's config is encrypted.

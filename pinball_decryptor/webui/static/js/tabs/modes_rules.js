@@ -8,6 +8,7 @@
 
 import { html, useEffect, useRef, useState, Button, tip, cx, openMenu } from "../core/ui.js";
 import { Script, Stack, HatBody, useEd, hatTemplates, paletteHatLabel } from "./modes_blocks.js";
+import { paletteHelp } from "./modes_palette_help.js";   // PAD-2195: what each When block does, on hover
 import { lights, hatWords, countBlocks, ruleLines, storyOf, storyArrows, MOVABLE, BOX_WHEN, shotGrid, cellHat,
   timelineOf, LANES, sharedUses, withForm } from "./modes_views.js";
 
@@ -81,7 +82,7 @@ function RuleLine({ sc, si, ed, open, onOpen, drag, hat = true }) {
 // "+ Add a rule": a menu of what can set a rule off (only `kinds`, each with `extra` fields, when given)
 function addRuleMenu(e, ed, kinds, extra = {}) {
   const items = hatTemplates(ed.ch, ed.timers).filter((h) => !kinds || kinds.includes(h.kind))
-    .map((h) => ({ label: paletteHatLabel(ed.ch, h), onClick: () => ed.addScript({ ...h, ...(h.when !== undefined || MOVABLE.has(h.kind) ? extra : {}) }) }));
+    .map((h) => ({ label: paletteHatLabel(ed.ch, h), title: paletteHelp(ed.ch, "hat", h), onClick: () => ed.addScript({ ...h, ...(h.when !== undefined || MOVABLE.has(h.kind) ? extra : {}) }) }));
   openMenu(e.currentTarget, items);
 }
 

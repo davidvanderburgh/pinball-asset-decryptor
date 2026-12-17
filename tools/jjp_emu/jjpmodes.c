@@ -8780,7 +8780,7 @@ static void co_frame(void)
     }
     if (co_hook_at && co_att_st < 0 && t - co_hook_at >= 500) co_att_st = st;
     int att = co_att_st >= 0 ? co_att_st : attract_st;
-    int attract = !co_in_game && att >= 0 && st == att && (attract_hooked || !(ball_flag && ball_flag()))
+    int attract = !co_in_game && att >= 0 && st == att && (attract_hooked || co_hook_at || !(ball_flag && ball_flag()))
                && !(ini_active && (ini_active() & 0xff));     /* the game's own initials go first */
     if (!attract) { co_show = 0; return; }
     if (co_pending) {

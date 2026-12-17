@@ -54,6 +54,17 @@ MAKERS = {
     "pb": ("pb_modes", "pinball_decryptor.plugins.pb.custom_modes"),
 }
 MAKER_NAMES = {"jjp": "JJP", "spooky": "Spooky", "pb": "Pinball Brothers"}
+#: PAD-2139: what the maker calls these lights, the page's name on its games (Stern's "Expression lights" is
+#: Stern's own; JJP calls its cabinet strips "Hot Rails")
+PAGE_NAMES = {"jjp": "Hot rails"}
+PAGE_NAME = "Expression lights"
+
+
+def page_name(maker):
+    """The page's name on *maker*'s games."""
+    return PAGE_NAMES.get(maker or "", PAGE_NAME)
+
+
 #: the lane words on the page, per maker
 LANE_WORDS = ("Cabinet", "Backbox")
 

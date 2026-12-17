@@ -438,7 +438,7 @@ export default function LightsTab() {
       ...(s.maker ? [] : [{ sep: true }, fromOthers(others || [])])]));
   };
 
-  const head = html`<${PageHead} title="Expression lights" sub=${s.intro}>
+  const head = html`<${PageHead} title=${(s.maker && s.maker.page) || "Expression lights"} sub=${s.intro}>
     ${shows.length ? html`<${Chip} kind="acc">${shows.length} of ${s.max} shows<//>` : null}
     <${Button} icon="refresh" disabled=${s.reading} onClick=${() => call("lights.refresh")}>Read again<//>
     <${Button} kind="primary" icon="play" disabled=${!s.available || s.running || !shows.length} title=${s.maker ? MAKER_TIP.tryit : TIP.tryit}
@@ -458,7 +458,7 @@ export default function LightsTab() {
     ${s.addable && (s.added || {}).on ? html`<${AddedBar} s=${s} />` : null}
     <div class="xl-cols">
       <${Card} title="Shows" cls="xl-list">
-        <div class="list" role="listbox" aria-label="The project's expression light shows">
+        <div class="list" role="listbox" aria-label=${s.maker ? "The game's light shows" : "The project's expression light shows"}>
           ${shows.map((x, i) => {
             const sg = (s.songs || []).find((g) => g.slot === x.slot);
             return html`<button type="button" key=${i} role="option" aria-selected=${i === si} class=${cx("li xl-li", i === si && "sel")}

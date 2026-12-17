@@ -2,7 +2,7 @@
 
 ## Goal
 
-Bring Stern's Expression lights tab and its cabinet light shows to the other makers' games, and give a show the
+Bring Stern's Expression lights tab and its cabinet light shows to the other makers' games (on JJP the page is "Hot rails", JJP's name for its cabinet light strips), and give a show the
 same look on every runtime.
 
 ## Shape

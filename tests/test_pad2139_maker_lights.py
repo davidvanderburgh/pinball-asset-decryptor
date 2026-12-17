@@ -270,3 +270,18 @@ def test_proc_player_wraps_each_music_call_on_its_own(tmp_path):
     g.sound.play_music("base-music-bgm", loops=-1)
     g.sound.stop_music()
     assert calls == [("play", "foyer", -1), ("fade", 300), ("play", "base-music-bgm", -1), ("stop",)]
+
+
+def test_the_page_is_named_as_the_maker_names_it():
+    """JJP calls its cabinet light strips Hot Rails; "Expression lights" is Stern's name."""
+    from pinball_decryptor.plugins import maker_lights as ML
+    assert ML.page_name("jjp") == "Hot rails"
+    assert ML.page_name("spooky") == ML.page_name("pb") == ML.page_name("") == "Expression lights"
+    web = os.path.join(ROOT, "pinball_decryptor", "webui")
+    with open(os.path.join(web, "window.py"), encoding="utf-8") as f:
+        assert "svc.rail_label()" in f.read()
+    with open(os.path.join(web, "tabs", "lights.py"), encoding="utf-8") as f:
+        src = f.read()
+    assert '"page": ML.page_name(mk)' in src and "JJP_INTRO if mk == \"jjp\"" in src
+    with open(os.path.join(web, "static", "js", "tabs", "lights.js"), encoding="utf-8") as f:
+        assert "s.maker.page" in f.read()

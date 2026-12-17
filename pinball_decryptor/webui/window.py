@@ -405,7 +405,11 @@ class WebWindow:
                 needs = svc.rail_needs()
             except Exception:                           # noqa: BLE001
                 needs = None
-            rail.append({"ns": svc.ns, "key": svc.key, "label": svc.label,
+            try:                                        # PAD-2139: a page named as the maker names it
+                label = svc.rail_label() if hasattr(svc, "rail_label") else svc.label
+            except Exception:                           # noqa: BLE001
+                label = svc.label
+            rail.append({"ns": svc.ns, "key": svc.key, "label": label,
                          "group": svc.group, "icon": svc.icon,
                          "visible": bool(getattr(svc, "_visible", False)),
                          "badge": getattr(svc, "_badge", None),

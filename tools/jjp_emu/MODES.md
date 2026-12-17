@@ -1215,7 +1215,7 @@ scores, and with `live` each ball, score and player change, to the owner's own s
 
 ## Light shows (PAD-2139)
 
-`lights.show` in a title's folder (the Expression lights tab writes it) holds shows for the cabinet lights: rails,
+`lights.show` in a title's folder (the Hot rails page writes it: the app names the page as JJP names these lights) holds shows for the cabinet lights: rails,
 cabinet sides, back panel and topper. Each show belongs to one of the game's songs (`se_BG_Main` is the song
 `bg_main`). While the game plays that song, the runtime paints the show's lights over the game's own, at 50 frames a
 second, with Stern's patterns (`lightshow.h`, copied from Stern's cabinet code). When the song stops or the show

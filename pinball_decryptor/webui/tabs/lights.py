@@ -32,6 +32,10 @@ INSIDER = ("These shows change only the cabinet's lights, not the game or its sc
 MAKER_INTRO = ("Light shows of your own for the cabinet's lights - the strips down its sides and rails and the lights "
                "on its backbox. Each show plays whenever the game plays its song, and goes onto the card with this "
                "game's modes.")
+#: PAD-2139: a JJP game's intro: JJP calls the cabinet's light strips its Hot Rails
+JJP_INTRO = ("Light shows of your own for the game's hot rails, the light strips along its cabinet, and the lights "
+             "on its backbox. Each show plays whenever the game plays its song, and goes onto the card with this "
+             "game's modes.")
 #: the shortest sound the song list offers (audio_categories' music length)
 SONG_MIN_SECONDS = 20.0
 PEAKS = 600
@@ -161,6 +165,14 @@ class LightsTab(TabService):
                  limits={"steps": CS.STEPS_MAX, "ms": [CS.STEP_MS_MIN, CS.STEP_MS_MAX], "rate": CS.RATE_MAX,
                          "name": CS.NAME_MAX})
 
+    def rail_label(self):
+        """PAD-2139: the rail's name for the page, the maker's own (JJP: Hot rails)."""
+        from ...plugins import maker_lights as ML
+        return ML.page_name(self._maker()) if self._maker() else self.label
+
+    def _page(self):
+        return self.rail_label()
+
     def rail_needs(self):
         # PAD-2139: a JJP / Spooky / PB title's shows are kept with its modes, not in a project
         return "none" if self._maker() else None
@@ -229,9 +241,9 @@ class LightsTab(TabService):
         self._maker_port = port
         self._shows = ML.load(folder) if folder and not why else []
         self._added = {}
-        self.set(intro=MAKER_INTRO, insider="", project=self._project, reading=False, available=not why, why=why, lights=lights, stock=[],
+        self.set(intro=JJP_INTRO if mk == "jjp" else MAKER_INTRO, insider="", project=self._project, reading=False, available=not why, why=why, lights=lights, stock=[],
                  stock_meta={}, stock_why="", addable=False, added={}, recs=[],
-                 maker={"key": mk, "name": ML.MAKER_NAMES[mk], "label": label,
+                 maker={"key": mk, "name": ML.MAKER_NAMES[mk], "label": label, "page": ML.page_name(mk),
                         "title": getattr(CM, "display_name", lambda x: x)(label) if label else "",
                         "lanes": list(ML.LANE_WORDS), "fx": list(ML.FX_KEYS)})
         self._paint()
@@ -564,7 +576,7 @@ class LightsTab(TabService):
             ML.save(self._project, self._maker_lights, self._shows)
             after = ML.text(self._maker_lights, self._shows) if self._shows else ""
             if what and before != after:
-                self.log("Expression lights (%s): %s." % (self._maker_label, what), "info")
+                self.log("%s (%s): %s." % (self._page(), self._maker_label, what), "info")
             self._paint()
             return True
         data = staged_changes.load(self._project)

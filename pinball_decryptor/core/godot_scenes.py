@@ -17,9 +17,18 @@ What it does not do, on purpose:
 * Scripts often move items when the game runs (a badge is centred where the
   script puts it).  The preview shows the scene as saved, as the Godot editor
   does.
-* Items placed by a container (``layout_mode = 2``) are laid out by Godot at
-  run time; they are shown where the scene saved them but cannot be moved
-  here.  Neither game uses one today.
+* Items inside a container (a VBoxContainer, CenterContainer and the like)
+  are placed by the container when the game runs, whatever the file says.
+  They are shown where Godot puts them (Scene._arrange follows its rules) but
+  cannot be moved on their own; the container itself moves and resizes.
+  Pokemon's Pokedex grid is built that way; BoF and Looney Tunes use none.
+
+Other makers, and why they have no such editor (PAD-2160 survey): JJP and
+Pinball Brothers draw their screens in compiled code; Pedretti's layout is
+compiled into its ``pp`` program; Dutch Pinball's screens are Python code and
+encoded clips; Spooky's Unity titles keep scenes in Unity's binary asset
+files.  American Pinball lays its screens out in code too, but keeps its text
+colours in ``config/asset_list.yaml``; see core/ap_text_styles.py.
 """
 
 import math
@@ -43,6 +52,12 @@ CONTROL_TYPES = {
     "VBoxContainer", "HBoxContainer", "GridContainer", "AspectRatioContainer",
     "ScrollContainer", "Container", "HSeparator", "VSeparator",
 }
+# containers that place their children themselves (Godot's own rules, redone in
+# Scene._arrange): a child's offsets in the file mean nothing while it is in one
+BOX_TYPES = {"VBoxContainer": True, "HBoxContainer": False, "BoxContainer": None}
+FIT_TYPES = {"CenterContainer", "MarginContainer", "PanelContainer", "ScrollContainer"}
+SIZE_FILL, SIZE_EXPAND, SIZE_SHRINK_CENTER, SIZE_SHRINK_END = 1, 2, 4, 8
+
 NODE2D_TYPES = {
     "Node2D", "Sprite2D", "AnimatedSprite2D", "Marker2D", "Path2D", "PathFollow2D",
     "Line2D", "Polygon2D", "GPUParticles2D", "CPUParticles2D", "Camera2D",
@@ -372,6 +387,13 @@ class Scene:
 
     def _layout(self):
         vw, vh = self.viewport
+        self.kids = {}
+        for n in self.nodes:
+            if n.parent is not None:
+                self.kids.setdefault(n.parent, []).append(n)
+        self._placed = {}           # path -> (x, y, w, h) given by its container
+        self._min = {}
+        self._mcache = getattr(self, "_mcache", {})
         for n in self.nodes:
             parent = self.by_path.get(n.parent) if n.parent is not None else None
             n.depth = 0 if parent is None else parent.depth + 1
@@ -379,8 +401,7 @@ class Scene:
             pmod = parent.modulate if parent is not None else (1.0, 1.0, 1.0, 1.0)
             pvis = parent.drawn if parent is not None else True
             t = n.type
-            if t in CONTROL_TYPES or (t not in NODE2D_TYPES and t not in NON_CANVAS
-                                      and any(k.startswith("offset_") for k in n.section.props)):
+            if _controlish(n):
                 n.kind = "control"
             elif t in NODE2D_TYPES:
                 n.kind = "node2d"
@@ -392,11 +413,14 @@ class Scene:
                 psize = parent.size if parent is not None and parent.kind == "control" else (vw, vh)
                 n.xform, n.size = self._control_local(n, psize)
                 n.xform = mul(pxf, n.xform)
-                if parent is not None and parent.type.endswith("Container") and \
-                        parent.type != "SubViewportContainer":
-                    n.why_fixed = "Its container places it when the game runs."
-                elif n.prop("layout_mode") == 2:
-                    n.why_fixed = "Its container places it when the game runs."
+                if n.type in BOX_TYPES or n.type in FIT_TYPES:
+                    mw, mh = self.min_size(n)
+                    n.size = (max(n.size[0], mw), max(n.size[1], mh))
+                    self._arrange(n)
+                if parent is not None and parent.kind == "control" and \
+                        parent.type.endswith("Container") and parent.type != "SubViewportContainer":
+                    n.why_fixed = ("The box around it (%s) lines it up with the items next to it. "
+                                   "Move or resize that box instead." % parent.name)
             elif n.kind == "node2d":
                 pos = n.prop("position", (0.0, 0.0))
                 rot = n.prop("rotation", 0.0) or 0.0
@@ -415,13 +439,16 @@ class Scene:
 
     def _control_local(self, n, psize):
         pw, ph = psize
+        placed = self._placed.get(n.path)
         al = n.prop("anchor_left", 0.0) or 0.0
         at = n.prop("anchor_top", 0.0) or 0.0
         ar = n.prop("anchor_right", 0.0) or 0.0
         ab = n.prop("anchor_bottom", 0.0) or 0.0
         has_off = any(k in n.section.props for k in
                       ("offset_left", "offset_top", "offset_right", "offset_bottom"))
-        if not has_off and ("position" in n.section.props or "size" in n.section.props):
+        if placed is not None:
+            x, y, w, h = placed
+        elif not has_off and ("position" in n.section.props or "size" in n.section.props):
             x, y = n.prop("position", (0.0, 0.0))[:2]
             w, h = n.prop("size", (0.0, 0.0))[:2]
         else:
@@ -443,6 +470,187 @@ class Scene:
         local = mul(translate(x, y), mul(translate(*piv[:2]),
                     mul(rotate(rot), mul(scale(*sc[:2]), translate(-piv[0], -piv[1])))))
         return local, (w, h)
+
+    # -- containers ----------------------------------------------------------
+    def _flow(self, n):
+        """The children a container lines up: shown UI items, in order."""
+        return [c for c in self.kids.get(n.path, ())
+                if _controlish(c) and c.prop("visible", True) is not False
+                and c.prop("top_level", False) is not True]
+
+    def min_size(self, n):
+        """Godot's smallest size for UI item *n* (w, h): its custom minimum,
+        its text or picture, or for a container what its children need."""
+        got = self._min.get(n.path)
+        if got is not None:
+            return got
+        self._min[n.path] = (0.0, 0.0)          # guards a loop in a broken file
+        t = n.type
+        w = h = 0.0
+        if t in ("Label", "Button") or (t == "RichTextLabel" and n.prop("fit_content", False) is True):
+            w, h = self._text_extent(n)
+            if t == "RichTextLabel" or int(n.prop("autowrap_mode", 0) or 0) \
+                    or n.prop("clip_text", False) is True or int(n.prop("text_overrun_behavior", 0) or 0):
+                w = 0.0
+            if t == "Button":
+                w, h = w + 8.0, h + 8.0
+        elif t == "TextureRect" and not n.prop("expand_mode", 0):
+            w, h = self._tex_size(n.prop("texture")) or (0.0, 0.0)
+        elif t == "VSeparator":
+            w = float(n.prop("theme_override_constants/separation", 4) or 0)
+        elif t == "HSeparator":
+            h = float(n.prop("theme_override_constants/separation", 4) or 0)
+        elif t in BOX_TYPES:
+            vert = self._vertical(n)
+            kids = [self.min_size(c) for c in self._flow(n)]
+            sep = float(n.prop("theme_override_constants/separation", 4) or 0)
+            along = sum(k[1 if vert else 0] for k in kids) + sep * max(len(kids) - 1, 0)
+            across = max([k[0 if vert else 1] for k in kids] or [0.0])
+            w, h = (across, along) if vert else (along, across)
+        elif t in FIT_TYPES:
+            ml, mt, mr, mb = self._margins(n)
+            kids = [self.min_size(c) for c in self._flow(n)]
+            w = max([k[0] for k in kids] or [0.0]) + ml + mr
+            h = max([k[1] for k in kids] or [0.0]) + mt + mb
+            if t == "ScrollContainer":
+                w = h = 0.0
+        cm = n.prop("custom_minimum_size", (0.0, 0.0)) or (0.0, 0.0)
+        got = (max(float(cm[0]), w), max(float(cm[1]), h))
+        self._min[n.path] = got
+        return got
+
+    def _vertical(self, n):
+        v = BOX_TYPES.get(n.type)
+        return bool(n.prop("vertical", False)) if v is None else v
+
+    def _margins(self, n):
+        if n.type != "MarginContainer":
+            return (0.0, 0.0, 0.0, 0.0)
+        return tuple(float(n.prop("theme_override_constants/margin_" + k, 0) or 0)
+                     for k in ("left", "top", "right", "bottom"))
+
+    def _arrange(self, n):
+        """Place *n*'s children the way the container does when the game runs."""
+        W, H = n.size
+        kids = self._flow(n)
+        if not kids:
+            return
+        if n.type in BOX_TYPES:
+            vert = self._vertical(n)
+            ax = 1 if vert else 0
+            sep = float(n.prop("theme_override_constants/separation", 4) or 0)
+            mins = [self.min_size(c) for c in kids]
+            avail = (H if vert else W)
+            extra = max(avail - sum(m[ax] for m in mins) - sep * (len(kids) - 1), 0.0)
+            along_key = "size_flags_vertical" if vert else "size_flags_horizontal"
+            cross_key = "size_flags_horizontal" if vert else "size_flags_vertical"
+            length = [m[ax] for m in mins]
+            # Godot shares the room among the items that expand by their stretch
+            # ratio; one whose share is under its minimum keeps the minimum
+            grow = [i for i, c in enumerate(kids) if int(c.prop(along_key, SIZE_FILL) or 0) & SIZE_EXPAND]
+            pool = extra + sum(length[i] for i in grow)
+            ratio = {i: float(kids[i].prop("size_flags_stretch_ratio", 1.0) or 1.0) for i in grow}
+            while grow:
+                total = sum(ratio[i] for i in grow) or 1.0
+                small = [i for i in grow if pool * ratio[i] / total < length[i]]
+                if not small:
+                    for i in grow:
+                        length[i] = pool * ratio[i] / total
+                    break
+                for i in small:
+                    pool -= length[i]
+                    grow.remove(i)
+            pos = 0.0
+            if not any(int(c.prop(along_key, SIZE_FILL) or 0) & SIZE_EXPAND for c in kids):
+                align = int(n.prop("alignment", 0) or 0)
+                pos = extra / 2.0 if align == 1 else extra if align == 2 else 0.0
+            cross = W if vert else H
+            for c, m, ln in zip(kids, mins, length):
+                cs, co = _fit_axis(int(c.prop(cross_key, SIZE_FILL) or 0), cross, m[1 - ax])
+                self._placed[c.path] = (co, pos, cs, ln) if vert else (pos, co, ln, cs)
+                pos += ln + sep
+        else:
+            ml, mt, mr, mb = self._margins(n)
+            aw, ah = max(W - ml - mr, 0.0), max(H - mt - mb, 0.0)
+            for c in kids:
+                mw, mh = self.min_size(c)
+                if n.type == "CenterContainer":
+                    self._placed[c.path] = ((W - mw) / 2.0, (H - mh) / 2.0, mw, mh)
+                    continue
+                w, x = _fit_axis(int(c.prop("size_flags_horizontal", SIZE_FILL) or 0), aw, mw)
+                h, y = _fit_axis(int(c.prop("size_flags_vertical", SIZE_FILL) or 0), ah, mh)
+                self._placed[c.path] = (ml + x, mt + y, w, h)
+
+    # -- text ----------------------------------------------------------------
+    def text_style(self, n):
+        """(text, size, colour, outline size, outline colour, h align, v align)
+        of a Label, RichTextLabel or Button, as the game draws it."""
+        text = n.prop("text", "")
+        text = text if isinstance(text, str) else ""
+        align_h = int(n.prop("horizontal_alignment", 1 if n.type == "Button" else 0) or 0)
+        align_v = int(n.prop("vertical_alignment", 0) or 0)
+        if n.type == "RichTextLabel":
+            if "[center]" in text:
+                align_h = 1
+            elif "[right]" in text:
+                align_h = 2
+            text = re.sub(r'\[/?[^\]]*\]', "", text)
+        if n.prop("uppercase", False) is True:
+            text = text.upper()
+        ls = self.resource(n.prop("label_settings")) if n.type == "Label" else None
+        lsp = (lambda k, d: parse_value(ls[1].props[k][0]) if k in ls[1].props else d) \
+            if ls and ls[0] == "sub" else (lambda k, d: d)
+        if n.type == "RichTextLabel":
+            size = int(n.prop("theme_override_font_sizes/normal_font_size", 16) or 16)
+            colour = n.prop("theme_override_colors/default_color", _DEFAULT_FONT_COLOUR)
+            osz = int(n.prop("theme_override_constants/outline_size", 0) or 0)
+            ocol = n.prop("theme_override_colors/font_outline_color", (0.0, 0.0, 0.0, 1.0))
+        else:
+            size = int(lsp("font_size", n.prop("theme_override_font_sizes/font_size", 16)) or 16)
+            colour = lsp("font_color", n.prop("theme_override_colors/font_color", _DEFAULT_FONT_COLOUR))
+            osz = int(lsp("outline_size", n.prop("theme_override_constants/outline_size", 0)) or 0)
+            ocol = lsp("outline_color", n.prop("theme_override_colors/font_outline_color",
+                                               (0.0, 0.0, 0.0, 1.0)))
+        return text, max(size, 1), colour, osz, ocol, align_h, align_v
+
+    def font_for(self, n, size, cache):
+        """The Pillow font *n* draws with at *size* (the game's own when it can
+        be read, else Pillow's)."""
+        from PIL import ImageFont
+        ref = n.prop("theme_override_fonts/normal_font") if n.type == "RichTextLabel" else \
+            n.prop("theme_override_fonts/font")
+        ls = self.resource(n.prop("label_settings")) if n.type == "Label" else None
+        if ls and ls[0] == "sub" and "font" in ls[1].props:
+            ref = parse_value(ls[1].props["font"][0])
+        got = self.resource(ref)
+        path = self.res_path(got[1]) if got and got[0] == "ext" else None
+        key = ("font", path, size)
+        if key in cache:
+            return cache[key]
+        font = None
+        if path:
+            try:
+                font = ImageFont.truetype(_ttf_for(path, cache), size)
+            except Exception:                            # noqa: BLE001
+                font = None
+        if font is None:
+            try:
+                font = ImageFont.load_default(size)
+            except TypeError:
+                font = ImageFont.load_default()
+        cache[key] = font
+        return font
+
+    def _text_extent(self, n):
+        text, size, _c, _o, _oc, _h, _v = self.text_style(n)
+        try:
+            font = self.font_for(n, size, self._mcache)
+            asc, desc = font.getmetrics()
+            lines = text.split("\n")
+            w = max(font.getlength(ln) for ln in lines)
+        except Exception:                                # noqa: BLE001
+            return (0.0, float(size) * 1.25)
+        return (float(w), float((asc + desc) * len(lines)))
 
     def _tex_size(self, ref):
         got = self.resource(ref)
@@ -649,8 +857,9 @@ class Scene:
             ch = {}
             for k, d in (("offset_left", lx), ("offset_right", lx),
                          ("offset_top", ly), ("offset_bottom", ly)):
-                ch[k] = fmt_float((n.prop(k, 0.0) or 0.0) + d)
-            return self.set_props(n.section, ch)
+                if d:           # a value that does not change keeps its line (or its absence)
+                    ch[k] = fmt_float((n.prop(k, 0.0) or 0.0) + d)
+            return self.set_props(n.section, ch) if ch else None
         if n.kind == "node2d":
             x, y = n.prop("position", (0.0, 0.0))[:2]
             return self.set_props(n.section, {"position": fmt_vec2((x + lx, y + ly))})
@@ -1034,62 +1243,13 @@ class Renderer:
         return self.cache[key]
 
     def _font(self, n, size):
-        from PIL import ImageFont
-        s = self.s
-        ref = n.prop("theme_override_fonts/font") if n.type == "Label" else \
-            n.prop("theme_override_fonts/normal_font")
-        ls = s.resource(n.prop("label_settings")) if n.type == "Label" else None
-        if ls and ls[0] == "sub" and "font" in ls[1].props:
-            ref = parse_value(ls[1].props["font"][0])
-        got = s.resource(ref)
-        path = s.res_path(got[1]) if got and got[0] == "ext" else None
-        key = ("font", path, size)
-        if key in self.cache:
-            return self.cache[key]
-        font = None
-        if path:
-            try:
-                font = ImageFont.truetype(_ttf_for(path, self.cache), size)
-            except Exception:                            # noqa: BLE001
-                font = None
-        if font is None:
-            try:
-                font = ImageFont.load_default(size)
-            except TypeError:
-                font = ImageFont.load_default()
-        self.cache[key] = font
-        return font
+        return self.s.font_for(n, size, self.cache)
 
     def _text(self, n, w, h):
         from PIL import Image, ImageDraw
-        s = self.s
-        text = n.prop("text", "")
-        if not isinstance(text, str) or not text.strip():
+        text, size, colour, osz, ocol, align_h, align_v = self.s.text_style(n)
+        if not text.strip():
             return None
-        align_h = int(n.prop("horizontal_alignment", 0) or 0)
-        align_v = int(n.prop("vertical_alignment", 0) or 0)
-        if n.type == "RichTextLabel":
-            if "[center]" in text:
-                align_h = 1
-            elif "[right]" in text:
-                align_h = 2
-            text = re.sub(r'\[/?[^\]]*\]', "", text)
-        if n.prop("uppercase", False) is True:
-            text = text.upper()
-        ls = s.resource(n.prop("label_settings")) if n.type == "Label" else None
-        lsp = (lambda k, d: parse_value(ls[1].props[k][0]) if k in ls[1].props else d) \
-            if ls and ls[0] == "sub" else (lambda k, d: d)
-        if n.type == "Label":
-            size = int(lsp("font_size", n.prop("theme_override_font_sizes/font_size", 16)) or 16)
-            colour = lsp("font_color", n.prop("theme_override_colors/font_color", _DEFAULT_FONT_COLOUR))
-            osz = int(lsp("outline_size", n.prop("theme_override_constants/outline_size", 0)) or 0)
-            ocol = lsp("outline_color", n.prop("theme_override_colors/font_outline_color",
-                                               (0.0, 0.0, 0.0, 1.0)))
-        else:
-            size = int(n.prop("theme_override_font_sizes/normal_font_size", 16) or 16)
-            colour = n.prop("theme_override_colors/default_color", _DEFAULT_FONT_COLOUR)
-            osz = int(n.prop("theme_override_constants/outline_size", 0) or 0)
-            ocol = n.prop("theme_override_colors/font_outline_color", (0.0, 0.0, 0.0, 1.0))
         font = self._font(n, max(size, 1))
         img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
@@ -1109,6 +1269,28 @@ class Renderer:
             d.text((x0, y0 + i * lh), ln, font=font, fill=_rgba8(colour),
                    stroke_width=max(osz // 2, 0), stroke_fill=_rgba8(ocol) if osz else None)
         return img
+
+
+def _controlish(n):
+    """Whether node *n* is a UI item (a Control) rather than a 2D one."""
+    t = n.type
+    if t in CONTROL_TYPES or t.endswith("Container") or t.endswith("Separator"):
+        return True
+    if t in NODE2D_TYPES or t in NON_CANVAS:
+        return False
+    return "layout_mode" in n.section.props or any(k.startswith("offset_") for k in n.section.props)
+
+
+def _fit_axis(flags, room, need):
+    """(size, offset) of an item across *room* by its size flags: fill it, or
+    keep its minimum *need* at the start, the centre or the end."""
+    if flags & SIZE_FILL:
+        return room, 0.0
+    if flags & SIZE_SHRINK_CENTER:
+        return need, (room - need) / 2.0
+    if flags & SIZE_SHRINK_END:
+        return need, room - need
+    return need, 0.0
 
 
 def _wrap(d, text, font, width):

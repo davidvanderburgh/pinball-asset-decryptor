@@ -27,8 +27,9 @@ const TIPS = {
   items: "Every item in the scene. Click one to pick it; it shows dimmed when it is hidden.",
 };
 
+// the path without "scenes/" and ".tscn"; the list clips it on the left, where the folders are
 function sceneLabel(r) {
-  return r.rel.replace(/\.tscn$/, "");
+  return r.rel.replace(/\.tscn$/, "").replace(/^scenes\//, "");
 }
 
 function SceneList({ g }) {
@@ -40,9 +41,9 @@ function SceneList({ g }) {
     <div class="gsc-scenes" role="listbox">
       ${rows.map((r) => html`<div key=${r.rel} role="option" aria-selected=${r.rel === g.rel}
           class=${cx("gsc-scene", r.rel === g.rel && "on")} onClick=${() => call("scenes.g_scene", r.rel)}
-          title=${r.rel + (r.main ? "\nThe game's first scene." : "")}>
-        <span class="ellip">${sceneLabel(r)}</span>
-        ${r.changed ? html`<span class="gsc-dot" title="Changed since Extract"></span>` : null}
+          ...${tip(r.rel + (r.main ? ". The scene the game starts with." : "") + (r.changed ? " Changed since Extract." : ""))}>
+        <span class="ellip gsc-path">${sceneLabel(r)}\u200E</span>
+        ${r.changed ? html`<span class="gsc-dot"></span>` : null}
       </div>`)}
       ${rows.length ? null : html`<div class="muted small gsc-none">No scene matches.</div>`}
     </div>
@@ -129,7 +130,7 @@ function Stage({ g }) {
     <div class="gsc-canvas" style=${`width:${iw * fit}px;height:${ih * fit}px`} onMouseDown=${pick}>
       ${g.img ? html`<img src=${mediaUrl(g.img)} draggable="false" style=${`width:${iw * fit}px;height:${ih * fit}px`} />` : null}
       ${g.screen && (ox < 0 || oy < 0 || iw + ox > g.screen[0] || ih + oy > g.screen[1])
-        ? html`<div class="gsc-screen" style=${css([0, 0, g.screen[0], g.screen[1]])} title="The edge of the screen"></div>` : null}
+        ? html`<div class="gsc-screen" style=${css([0, 0, g.screen[0], g.screen[1]])} ...${tip("The edge of the screen.")}></div>` : null}
       ${box ? html`<div class=${cx("gsc-sel", sel && sel.movable && "can")} style=${css(box)}
           onMouseDown=${start("move")}>
         ${sel && sel.resizable ? ["tl", "tr", "bl", "br"].map((h) => html`<span key=${h} class=${"gsc-h " + h}
@@ -140,7 +141,12 @@ function Stage({ g }) {
 }
 
 function ItemTree({ g }) {
-  return html`<div class="gsc-items" role="listbox" ...${tip(TIPS.items)}>
+  const box = useRef(null);
+  useEffect(() => {
+    const on = box.current && box.current.querySelector(".gsc-item.on");
+    if (on) on.scrollIntoView({ block: "nearest" });
+  }, [g.sel, g.rel]);
+  return html`<div class="gsc-items" role="listbox" ref=${box} ...${tip(TIPS.items)}>
     ${(g.nodes || []).map((n) => html`<div key=${n.path} role="option" aria-selected=${n.path === g.sel}
         class=${cx("gsc-item", n.path === g.sel && "on", !n.shown && "off")}
         style=${`padding-left:${6 + n.depth * 12}px`} onClick=${() => call("scenes.g_select", n.path)}>
@@ -183,7 +189,7 @@ function Props({ g }) {
       ${n.tint !== "#ffffff" ? html`<${Button} size="sm" kind="ghost" title="Takes the tint off."
         onClick=${() => call("scenes.g_tint", n.path, "#ffffff", 1)}>Clear<//>` : null}</label>
     <${Check} checked=${n.visible} label="Shown" title=${TIPS.shown} onChange=${(v) => call("scenes.g_visible", n.path, v)} />
-    ${n.picture ? html`<div class="muted small ellip" title=${n.picture}>Shows ${n.picture}</div>` : null}
+    ${n.picture ? html`<div class="muted small ellip" ...${tip(n.picture)}>Shows ${n.picture}</div>` : null}
     ${n.text ? html`<div class="muted small ellip" title=${n.text}>Text: ${n.text}</div>` : null}
   </div>`;
 }

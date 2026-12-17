@@ -129,6 +129,7 @@ public static class Loader {
             if (!ported) { ported = true; Port.WriteIfAsked(); }
             Glue.Poll(Runtime);
             Runtime.Frame();
+            try { PadLights.Frame(); } catch (Exception e) { Log("light shows: " + e); }   // PAD-2139
         } catch (Exception e) { Log("frame: " + e); }
     }
 }
@@ -246,6 +247,7 @@ public class PadRuntime {
         Feed.Make(Dir);            // PAD-2101: the score feed, modes or none
         if (!Directory.Exists(Dir)) { Loader.Log("no mode folder " + Dir + ": no custom modes"); return; }
         if (System.IO.File.Exists(Path.Combine(Dir, "off"))) { Loader.Log(Dir + "/off is there: custom modes are off"); return; }
+        PadLights.Load(Dir);            // PAD-2139: the light shows (PadLights.cs), modes or none
         string tp = Path.Combine(Dir, "title.cfg");
         if (System.IO.File.Exists(tp))
             foreach (var kv in Parse(System.IO.File.ReadAllText(tp))) Title[kv.Key] = kv.Value;

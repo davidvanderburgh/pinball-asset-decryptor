@@ -135,6 +135,10 @@ NAMES = (
        exact=True),
     _n("pad_ap_stop_", "American Pinball", "playfield window's Stop emulator request"),
     # -- the app's own ----------------------------------------------------
+    _n("pad_godot_scenes", APP, "Scenes tab pictures of Godot scenes",
+       exact=True, kept=True, child_days=1),
+    _n("pad_ap_screens", APP, "Scenes tab pictures of American Pinball screens",
+       exact=True, kept=True, child_days=1),
     _n("pad-ffmpeg-", SHARED, "ffmpeg helper"),
     _n("pad_iso_", SHARED, "ISO mount"),
     _n("pad_flash_", SHARED, "card write hand-over"),

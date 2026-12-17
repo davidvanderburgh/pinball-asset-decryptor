@@ -2378,6 +2378,13 @@ class DecryptionPipeline:
                      f"{' (%s)' % why if why else ''}.", "info")
             return False
 
+    def _random_clips(self):
+        """PAD-2135: :func:`_jjp_random_clips`; a problem is logged, the card still goes."""
+        try:
+            _jjp_random_clips(self, getattr(self, "assets_folder", ""), getattr(self, "image_path", ""))
+        except Exception as e:                              # noqa: BLE001 - the card still goes
+            self.log("Random clips skipped: %s" % e, "warning")
+
     def _is_iso(self):
         """Check if the input file is an ISO image."""
         return self.image_path.lower().endswith(".iso")
@@ -6307,6 +6314,28 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
         self.log("Cleanup complete.", "success")
 
 
+def _jjp_random_clips(pipe, project, card):
+    """PAD-2135: the Video tab's random clips into the title's mode folder (plugins/mode_clips.py), where the Modes
+    tab's build takes them to the machine with the custom modes."""
+    from .. import mode_clips as MC
+    from ..stern import clip_variants as CV
+    from . import custom_modes as CM
+    from .manufacturer import MC_SYSTEM
+    want = CV.load(project)
+    label = CM.label_for_card(card) if card else ""
+    if not label:
+        if want:
+            pipe.log("Random clips: the app has no custom-mode runtime for this game's version, so its clips "
+                     "play as they are.", "warning")
+        return 0
+    n = MC.sync(project, CM.title_dir(label, seed=bool(want)), log=lambda m, lv="info": pipe.log(m, lv),
+                can=lambda rel: MC_SYSTEM if rel.startswith("system/") else "")
+    if n:
+        pipe.log("Random clips go to the machine with this game's custom modes. On the Modes tab, build the "
+                 "install disc or USB stick for %s after this card." % CM.display_name(label), "info")
+    return n
+
+
 class StandaloneModPipeline(ModPipeline):
     """Mod pipeline using pure Python crypto instead of dongle/chroot.
 
@@ -6403,6 +6432,7 @@ class StandaloneModPipeline(ModPipeline):
             except remote_access.RemoteAccessError as e:
                 raise PipelineError("Encrypt", str(e)) from None
             self._check_cancel()
+            self._random_clips()                         # PAD-2135
 
             if self._is_iso():
                 self.on_phase(4)  # Convert
@@ -10189,6 +10219,7 @@ class DirectSSDModPipeline(StandaloneModPipeline):
             self._check_cancel()
 
             self.on_phase(2)  # Encrypt
+            self._random_clips()                             # PAD-2135
             if isinstance(self.executor, DockerExecutor):
                 # macOS: use debugfs to write to raw image / raw device
                 self._phase_encrypt_standalone()

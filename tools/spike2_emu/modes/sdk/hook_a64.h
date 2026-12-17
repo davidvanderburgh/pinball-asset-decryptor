@@ -349,6 +349,18 @@ static int hook_veto(pm_addr addr, veto_fn logger)
     return hook_veto_at(addr, (void *)logger, 0, 1);
 }
 
+/* PAD-2141: veto slot `slot`'s refused answer rewritten to `v` (PRACTICE MODE's rounds: the balls-per-game getters
+ * say the practice game's round count), as the 32-bit layer rewrites its word 7. The area is mapped rwx. */
+static void hook_veto_refused_set(int slot, unsigned v)
+{
+    unsigned *t;
+    int k = TPL_AT(pm_a64_tpl_veto) + 1;
+    if (!tramp || slot < 0 || slot >= tramp_used || v > 0xffff) return;
+    t = tramp + slot * SLOT_WORDS;
+    t[k] = 0xd2800000u | (v << 5);                                    /* movz x0, #v */
+    __builtin___clear_cache((char *)(t + k), (char *)(t + k + 1));
+}
+
 static int hook_veto_n(pm_addr addr, veto_n_fn logger, unsigned n, unsigned refused)
 {
     if (n > 255 || refused > 1) return 0;

@@ -172,6 +172,7 @@ def read_image(path, mfr_key="stern"):
     ``("ok_generic", defaults, path)`` (PAD-2140: another maker's game file,
     read by its settings module in ``core.default_settings``) or
     ``("err", exception)``.  Runs off the UI loop; read-only."""
+    # parity: dispatch, Stern has its own card reader, other makers use their settings module
     if mfr_key and mfr_key != "stern":
         try:
             from ...core import default_settings
@@ -197,7 +198,9 @@ def read_image(path, mfr_key="stern"):
         from ...plugins.stern.explorer import CardImage
         from ...plugins.stern.menu_visibility import statuses, widen_plan
         from ...plugins.stern import spike3
+        # parity: dispatch, Spike 3 reads its program from the encrypted games volume
         s3 = spike3.is_spike3_card(path)
+        # parity: dispatch, Spike 3 reads its program from the encrypted games volume
         if s3:
             # PAD-1998: a Spike 3 card's 64-bit program, off its encrypted
             # games volume.  Its defaults and high scores are editable, and
@@ -229,12 +232,14 @@ def read_image(path, mfr_key="stern"):
         # wired, or whose tables can't be read with certainty)
         try:
             from ...plugins.stern import coin_door
+            # parity: coin door tables are only known for Spike 2 programs, gap not ported to Spike 3 yet
             coin = None if s3 else coin_door.plan(elf, table)
         except Exception:                               # noqa: BLE001
             coin = None
         # PAD-786: a final wizard that ends the game (None on a build whose final wizard is not one the app knows)
         try:
             from ...plugins.stern import final_wizard
+            # parity: final wizard tables are only known for Spike 2 programs, gap not ported to Spike 3 yet
             wizard = None if s3 else final_wizard.plan(elf)
         except Exception:                               # noqa: BLE001
             wizard = None
@@ -243,6 +248,7 @@ def read_image(path, mfr_key="stern"):
         try:
             from ...plugins.stern import topper
             title = (fw or "").strip("/").split("/")[0]
+            # parity: topper tables are only known for Spike 2 programs, gap not ported to Spike 3 yet
             topper_plan = None if s3 else topper.plan(elf, title)
         except Exception:                               # noqa: BLE001
             topper_plan = None
@@ -382,6 +388,7 @@ class DefaultsTab(TabService):
         src_var = self._win_var("extract_input_var")
         src = (src_var.get() if src_var is not None else "") or ""
         src = src.strip()
+        # parity: dispatch, Stern has its own card reader, other makers use their settings module
         if (self._mfr_key != "stern" and src.lower().endswith(".iso")
                 and not self._reads_iso()):
             # PAD-2140: a restore image (Pinball Brothers) can't be read in
@@ -389,6 +396,7 @@ class DefaultsTab(TabService):
             proj = self._win_var("write_assets_var")
             proj = (proj.get() if proj is not None else "") or ""
             src = proj.strip() if os.path.isdir(proj.strip()) else ""
+        # parity: dispatch, Stern has its own card reader, other makers use their settings module
         elif self._mfr_key not in ("stern", "") and os.path.isfile(src):
             # PAD-2140: a package whose settings sit too deep to read in
             # place (Halloween, Ultraman) - its project folder has them.
@@ -399,6 +407,7 @@ class DefaultsTab(TabService):
             proj = ((proj.get() if proj is not None else "") or "").strip()
             if hook and proj and os.path.isdir(proj) and hook(src, proj):
                 src = proj
+        # parity: dispatch, Stern has its own card reader, other makers use their settings module
         if src and (os.path.isfile(src) or (self._mfr_key != "stern"
                                             and os.path.isdir(src))):
             self.settings_image_var.set(os.path.normpath(src))
@@ -603,6 +612,7 @@ class DefaultsTab(TabService):
     # ------------------------------------------------------------------
     def _open_image(self):
         path = (self.settings_image_var.get() or "").strip()
+        # parity: dispatch, Stern has its own card reader, other makers use their settings module
         ok = os.path.isfile(path) or (self._mfr_key != "stern"
                                       and os.path.isdir(path))
         if not path or not ok or self._busy:
@@ -619,6 +629,7 @@ class DefaultsTab(TabService):
         mfr_key = self._mfr_key
 
         def _work():
+            # parity: dispatch, Stern has its own card reader, other makers use their settings module
             res = (read_image(path) if mfr_key == "stern"
                    else read_image(path, mfr_key))
             self.ctx.loop.post(self._load_done, path, res)
@@ -643,6 +654,7 @@ class DefaultsTab(TabService):
             self._spike1 = False
             hint = ("(The Extract tab's card image must be a Stern Spike 1, "
                     "2 or 3 card. Some newer game builds aren't decoded "
+                    # parity: dispatch, Stern has its own card reader, other makers use their settings module
                     "yet.)" if self._mfr_key == "stern" else
                     "(Pick this game's own file on the Extract tab.)")
             self.set(phase="error", reset_enabled=False, loaded=False,

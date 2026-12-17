@@ -87,6 +87,7 @@ class CardTab(TabService):
         self._key, self._path = key, path
         seq = self._seq
         self._start_info(seq, mfr, path)
+        # parity: gap, not ported yet: card preview for other makers
         if getattr(mfr, "key", "") == "stern":
             self._start_preview(seq, path)
         return True

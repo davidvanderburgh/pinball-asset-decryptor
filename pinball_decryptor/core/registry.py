@@ -336,6 +336,22 @@ class Capabilities:
     # loose files with no scenes, and the Scenes tab used to follow
     # replace_image alone.
     scenes: bool = False
+    # PAD-2160: the Scenes tab for a game made with Godot (Barrels of Fun,
+    # Spooky's Looney Tunes): it lays out the text scenes of the Godot project
+    # the Extract tab's "Godot project" box recovers (core/godot_scenes.py).
+    # Stern Spike 3 Pokemon is Godot too; with ``scenes`` on, the tab shows
+    # its Godot scenes when the project has them and no Stern scene trees.
+    # Not offered, and why (so the gap is not taken for an oversight):
+    # JJP, Pinball Brothers and Pedretti's Tales of the Arabian Nights draw
+    # their screens in compiled code, with no scene file to change; Dutch
+    # Pinball's screens are Python code and encoded clips; Spooky's Unity
+    # titles keep theirs in Unity's binary asset files (see
+    # plugins/spooky/unity.py).
+    godot_scenes: bool = False
+    # PAD-2160: the Scenes tab for American Pinball: the loading screen's
+    # bar and the text styles in the card's asset lists
+    # (core/ap_screens.py).
+    ap_screens: bool = False
     # The pictures are shades of one color (Stern SAM's 16-shade DMD,
     # PAD-583): there is nothing for a color profile to do and no scenes to
     # lay them out in, so the Scenes and Color Profile tabs and the Images

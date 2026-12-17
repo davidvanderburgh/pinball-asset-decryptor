@@ -51,6 +51,7 @@ def is_spk_input(path):
     if os.path.isfile(path):
         kind = _s2.package_kind(path)
         if kind is not None:
+            # parity: dispatch, each era has its own package kind
             return kind == "spike3"
     if "_spike2." in os.path.basename(low):
         return False

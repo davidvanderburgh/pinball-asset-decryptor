@@ -28,6 +28,14 @@ INTRO = ("Light shows of your own for the cabinet's expression lights - the blad
          "lights - each played with the song it goes with, so a song you replaced gets lights that follow it.")
 INSIDER = ("These shows change only the cabinet's lights, not the game or its scores: a card that carries only these "
            "shows stays on Insider Connected.")
+#: PAD-2139: the page's intro on a JJP, Spooky or Pinball Brothers game
+MAKER_INTRO = ("Light shows of your own for the cabinet's lights - the strips down its sides and rails and the lights "
+               "on its backbox. Each show plays whenever the game plays its song, and goes onto the card with this "
+               "game's modes.")
+#: PAD-2139: a JJP game's intro: JJP calls the cabinet's light strips its Hot Rails
+JJP_INTRO = ("Light shows of your own for the game's hot rails, the light strips along its cabinet, and the lights "
+             "on its backbox. Each show plays whenever the game plays its song, and goes onto the card with this "
+             "game's modes.")
 #: the shortest sound the song list offers (audio_categories' music length)
 SONG_MIN_SECONDS = 20.0
 PEAKS = 600
@@ -81,6 +89,30 @@ def _songs(audio, keep=(), seen=None, banks=False):
     return out
 
 
+def _plain_songs(audio):
+    """PAD-2139: a JJP / Spooky / PB project's songs off the Audio tab's scan, by file: every sound at least
+    :data:`SONG_MIN_SECONDS` long (the scan's length, or its header's)."""
+    from ...core import audio as _A
+    assign = dict(getattr(audio, "_assign", {}) or {})
+    out = []
+    for s in list(getattr(audio, "_slots", ()) or ()):
+        secs = s.duration
+        if s.info is None:
+            try:
+                got = _A.detect_audio_info(s.abs_path)
+                secs = got.duration if got is not None else 0.0
+            except Exception:                           # noqa: BLE001 - unknown length: not offered
+                secs = 0.0
+        if secs < SONG_MIN_SECONDS:
+            continue
+        repl = assign.get(s.rel_path)
+        path = repl if repl and os.path.isfile(repl) else s.abs_path
+        out.append({"slot": 0, "rel": s.rel_path, "name": os.path.splitext(os.path.basename(s.rel_path))[0],
+                    "seconds": round(secs, 3), "path": path, "replaced": bool(repl),
+                    "file": os.path.basename(repl) if repl else ""})
+    return out
+
+
 def peaks(path, n=PEAKS):
     """The waveform of a WAV for the timeline: ``n`` loudness values 0..255 (empty when it cannot be read)."""
     import wave
@@ -126,24 +158,127 @@ class LightsTab(TabService):
         from ...plugins.stern import cab_shows as CS
         self.set(project="", available=False, why="", reading=False, lights=[], songs=[], shows=[], intro=INTRO,
                  insider=INSIDER, running=False, peaks={}, problems=[], max=CS.SHOWS_MAX, making=False, auto_note="",
-                 stock=[], stock_meta={}, stock_why="", song_missing={}, recs=[], recording=False, rec_note="",
+                 stock=[], stock_meta={}, stock_why="", song_missing={}, recs=[], recording=False, rec_note="", maker=None,
                  fx=[{"key": k, "label": v[0], "group": v[1], "uses": v[2]} for k, v in CS.FX.items()],
                  presets=[{"key": p[0], "label": p[1]} for p in CS.PRESETS],
                  styles=[{"key": k, "label": v[0]} for k, v in _auto_styles().items()],
                  limits={"steps": CS.STEPS_MAX, "ms": [CS.STEP_MS_MIN, CS.STEP_MS_MAX], "rate": CS.RATE_MAX,
                          "name": CS.NAME_MAX})
 
+    def rail_label(self):
+        """PAD-2139: the rail's name for the page, the maker's own (JJP: Hot rails)."""
+        from ...plugins import maker_lights as ML
+        return ML.page_name(self._maker()) if self._maker() else self.label
+
+    def _page(self):
+        return self.rail_label()
+
+    def rail_needs(self):
+        # PAD-2139: a JJP / Spooky / PB title's shows are kept with its modes, not in a project
+        return "none" if self._maker() else None
+
     # -- the project ---------------------------------------------------------------------------------------------
     def _folder(self):
+        """The folder the shows are kept in: the Stern project's, or (PAD-2139) the JJP / Spooky / PB title's mode
+        folder, the selected card's game."""
+        mk = self._maker()
+        if mk:
+            return self._maker_title()[1]
+        return self._project_folder()
+
+    def _project_folder(self):
         var = getattr(self.window, "write_assets_var", None)
         return ((var.get() if var is not None else "") or "").strip()
+
+    # -- PAD-2139: JJP, Spooky and Pinball Brothers ----------------------------------------------------------------
+    def _maker(self):
+        """``jjp`` / ``spooky`` / ``pb`` when the selected card is one of theirs, else "" (a Stern card)."""
+        from ...plugins import maker_lights as ML
+        mfr = getattr(self.window, "current_mfr", None)
+        caps = getattr(mfr, "capabilities", None)
+        if caps is not None and getattr(caps, "modes", False):
+            return ""
+        return ML.maker_of(mfr)
+
+    def _maker_title(self):
+        """``(label, folder)`` of the selected card's title on its maker's Modes tab ("" for none)."""
+        from ...plugins import maker_lights as ML
+        CM = ML.maker_module(self._maker())
+        v = getattr(self.window, "extract_input_var", None)
+        try:
+            card = ((v.get() if v is not None else "") or "").strip()
+        except Exception:                               # noqa: BLE001 - no card picked
+            card = ""
+        label = CM.label_for_card(card) if CM is not None and card else ""
+        if not label:
+            return "", ""
+        try:
+            return label, CM.title_dir(label)
+        except Exception:                               # noqa: BLE001 - not a title the app ports
+            return label, ""
+
+    def _song_keys(self):
+        return {x["slot"]: x.get("key", "") for x in self.get("songs") or []}
+
+    def _maker_norm(self, show):
+        from ...plugins import maker_lights as ML
+        return ML.norm_show(show, self._song_keys())
+
+    def _maker_read(self, mk):
+        """PAD-2139: the title's shows (its mode folder's ``lights.show``) and its cabinet lights (its port's)."""
+        from ...plugins import maker_lights as ML
+        CM = ML.maker_module(mk)
+        label, folder = self._maker_title()
+        port = (CM.load_port(label) or {}) if label else {}
+        can_run = True
+        if label and mk == "jjp":
+            can_run = bool(port.get("can_run_modes", True))
+        why = ML.title_refusal(mk, label, port, can_run)
+        lights = [] if why else ML.layout(port.get("lamps"))
+        self._project = folder if not why else ""
+        self._maker_label = label
+        self._maker_lights = lights
+        self._maker_port = port
+        self._shows = ML.load(folder) if folder and not why else []
+        self._added = {}
+        self.set(intro=JJP_INTRO if mk == "jjp" else MAKER_INTRO, insider="", project=self._project, reading=False, available=not why, why=why, lights=lights, stock=[],
+                 stock_meta={}, stock_why="", addable=False, added={}, recs=[],
+                 maker={"key": mk, "name": ML.MAKER_NAMES[mk], "label": label, "page": ML.page_name(mk),
+                        "title": getattr(CM, "display_name", lambda x: x)(label) if label else "",
+                        "lanes": list(ML.LANE_WORDS), "fx": list(ML.FX_KEYS)})
+        self._paint()
+        self._songs_now()
+
+    def _maker_songs(self, mk):
+        """PAD-2139: the title's songs - the music its port names, and every sound at least
+        :data:`SONG_MIN_SECONDS` long of the project the Audio tab has open (its file to hear and to make a show
+        from), one entry a :func:`.maker_lights.song_key`."""
+        from ...plugins import maker_lights as ML
+        got = {}
+        for x in ML.port_songs(mk, getattr(self, "_maker_port", None)):
+            got[x["key"]] = {"slot": ML.song_slot(x["key"]), "key": x["key"], "rel": x["name"], "name": x["name"],
+                             "seconds": 0.0, "path": "", "replaced": False, "file": ""}
+        audio = self.window.service("audio")
+        try:
+            scanned = _songs(audio, banks=True) if audio is not None and \
+                getattr(audio, "_scan_dir", "") == self._project_folder() else []
+        except Exception:                               # noqa: BLE001 - the Stern slot reader refused a name
+            scanned = []
+        if not scanned and audio is not None and getattr(audio, "_scan_dir", "") == self._project_folder():
+            scanned = _plain_songs(audio)
+        for s in scanned:
+            k = ML.song_key(s["rel"])
+            if not k:
+                continue
+            got[k] = dict(s, slot=ML.song_slot(k), key=k, name=got.get(k, {}).get("name") or s["name"])
+        return sorted(got.values(), key=lambda r: r["name"].lower())
 
     def on_project(self, folder):
         if self.shown():                # PAD-1546: else on_show reads it
             self._read()
 
     def on_show(self):
-        if self._folder() != self._project:
+        if self._maker() or self._folder() != self._project:      # PAD-2139: a maker's title is read each time
             self._read()
         else:
             self._songs_now()
@@ -156,7 +291,7 @@ class LightsTab(TabService):
         """The songs are the Audio tab's scan of this project: start one when it has not read it (the list comes in
         when it is done, :meth:`on_audio_scanned`)."""
         audio = self.window.service("audio")
-        folder = self._folder()
+        folder = self._project_folder()
         if audio is None or not folder:
             return
         if getattr(audio, "_scan_dir", "") != folder and not getattr(audio, "_scanning", False):
@@ -168,7 +303,7 @@ class LightsTab(TabService):
     def on_audio_scanned(self, folder):
         """PAD-1068: an Audio scan is in, however long it took (BEN's ran past the two minutes this page used to wait,
         and its songs never came: the game's own show played with no sound)."""
-        if folder and folder == self._folder():
+        if folder and folder == self._project_folder():
             self._songs_now()
 
     def _songs_now(self):
@@ -176,8 +311,18 @@ class LightsTab(TabService):
         audio = self.window.service("audio")
         self._songs_id += 1
         sid = self._songs_id
+        mk = self._maker()
+        if mk:                                          # PAD-2139: songs by name
+            def mwork():
+                try:
+                    songs = self._maker_songs(mk)
+                except Exception:                       # noqa: BLE001 - a scan replaced under it: the next one's
+                    return
+                self.ctx.loop.post(lambda: self._songs_done(sid, songs, {}))
+            threading.Thread(target=mwork, daemon=True, name="lights-songs").start()
+            return
         keep = {x.get("slot") for x in self.get("stock") or []} - {None}
-        scanned = audio is not None and not getattr(audio, "_scanning", False)             and getattr(audio, "_scan_dir", "") == self._folder()
+        scanned = audio is not None and not getattr(audio, "_scanning", False)             and getattr(audio, "_scan_dir", "") == self._project_folder()
 
         def work():
             seen = set()
@@ -202,9 +347,14 @@ class LightsTab(TabService):
         """The project's shows now, and the cabinet's lights off its card (a worker: it may open the card)."""
         from ...core import staged_changes
         from ...plugins.stern import cab_shows as CS
+        self._read_id += 1
+        mk = self._maker()
+        if mk:
+            self._maker_read(mk)
+            return
+        self.set(maker=None, intro=INTRO, insider=INSIDER)
         folder = self._folder()
         self._project = folder
-        self._read_id += 1
         rid = self._read_id
         if not folder:
             self._shows = []
@@ -273,6 +423,8 @@ class LightsTab(TabService):
         from ...plugins.stern import cab_rec as CR
         lights = self.get("lights") or []
         out = []
+        if self._maker():
+            return out
         for r in CR.listing(self._project):
             out.append({"name": r["name"], "source": r["source"], "seconds": r["seconds"], "period": r["period"],
                         "frames": r["frames"], "lights": r["lights"], "file": r["file"],
@@ -291,6 +443,8 @@ class LightsTab(TabService):
     def record(self, seconds=60):
         """Record what the game in the emulator shows on its cabinet lights now, for *seconds*, as a recording of
         this project's: the card's own lights (its program's), sampled beside the game (cab_rec, cabrec.sh)."""
+        if self._maker():                           # PAD-2139: Stern's only
+            return False
         from ...plugins.stern import cab_rec as CR
         if not self._project or self.get("recording"):
             return False
@@ -374,6 +528,8 @@ class LightsTab(TabService):
     def from_rec(self, name):
         """A new show of the project's that plays recording *name* whole, over and over, on each lane it has
         lights for here; returns its index."""
+        if self._maker():                           # PAD-2139: Stern's only
+            return False
         from ...plugins.stern import cab_rec as CR
         from ...plugins.stern import cab_shows as CS
         r = CR.find(self._project, str(name)) if self._project else None
@@ -399,6 +555,8 @@ class LightsTab(TabService):
     @rpc
     def delete_rec(self, name):
         from ...plugins.stern import cab_rec as CR
+        if self._maker():                           # PAD-2139: Stern's only
+            return False
         if not self._project or CR.find(self._project, str(name)) is None:
             return False
         CR.remove(self._project, str(name))
@@ -411,6 +569,16 @@ class LightsTab(TabService):
         from ...plugins.stern import cab_shows as CS
         if not self._project:
             return False
+        if self._maker():                               # PAD-2139: the title's lights.show
+            from ...plugins import maker_lights as ML
+            before = ML.text(self._maker_lights, ML.load(self._project)) if os.path.isfile(
+                ML.path(self._project)) else ""
+            ML.save(self._project, self._maker_lights, self._shows)
+            after = ML.text(self._maker_lights, self._shows) if self._shows else ""
+            if what and before != after:
+                self.log("%s (%s): %s." % (self._page(), self._maker_label, what), "info")
+            self._paint()
+            return True
         data = staged_changes.load(self._project)
         before = json.dumps(data.get(CS.STAGED_KEY), sort_keys=True)
         added = getattr(self, "_added", None) or {}
@@ -438,6 +606,8 @@ class LightsTab(TabService):
     def set_added(self, on, speakers=None, blades=None):
         """PAD-1448: the cabinet lights the owner's cabinet adds on its Cabinet Lights board (node 2): *on*, the
         speaker lights (both rings) and the blade pixels a side. The page reads the cabinet again with them."""
+        if self._maker():                           # PAD-2139: Stern's only
+            return False
         from ...plugins.stern import cab_shows as CS
         if not self._project:
             return False
@@ -463,6 +633,8 @@ class LightsTab(TabService):
             song = next((x for x in self.get("songs") or [] if x["slot"] == slot), None)
             if song:
                 s["name"] = song["name"].split(" - ")[-1][:CS.NAME_MAX] or s["name"]
+        if self._maker():
+            s = self._maker_norm(s)
         names = {x["name"] for x in self._shows}
         base, n = s["name"], 2
         while s["name"] in names:
@@ -476,6 +648,8 @@ class LightsTab(TabService):
     def from_stock(self, req, which="original"):
         """PAD-1063: a new show of the project's that is the game's own show of song request *req* (set *which*),
         whole, on both lanes, for the same song: one step a lane to cut, move and colour round. Returns its index."""
+        if self._maker():                           # PAD-2139: Stern's only
+            return -1
         from ...plugins.stern import cab_shows as CS
         req = int(req)
         got = next((x for x in self.get("stock") or [] if x["req"] == req), None)
@@ -529,7 +703,7 @@ class LightsTab(TabService):
         ``[{folder, name, game, same, shows: [{i, name, stays}]}]`` (``stays``: why that show cannot come here, or
         ""), only the projects that have shows."""
         from ...plugins.stern import cab_shows as CS
-        if not self._project:
+        if not self._project or self._maker():
             return []
         mine = self._title_of(self._project)
         out = []
@@ -550,6 +724,8 @@ class LightsTab(TabService):
     def copy_in(self, folder, which=None):
         """PAD-1516: copies of another project's shows (*which*: their indexes, None = every one) added to this
         project's; on another game each comes without its song. Returns the first copy's index, -1 for none."""
+        if self._maker():                           # PAD-2139: Stern's only
+            return -1
         from ...plugins.stern import cab_shows as CS
         if not self._project or not folder or folder not in self._other_folders():
             return -1
@@ -585,6 +761,8 @@ class LightsTab(TabService):
         if not 0 <= i < len(self._shows) or len(self._shows) >= CS.SHOWS_MAX:
             return -1
         s = CS.norm_show(json.loads(json.dumps(self._shows[i])))
+        if self._maker():
+            s = self._maker_norm(dict(s, song=self._shows[i].get("song", "")))
         s["name"] = ("%s copy" % s["name"])[:CS.NAME_MAX]
         self._shows.insert(i + 1, s)
         self._save("show \"%s\" added" % s["name"])
@@ -605,7 +783,7 @@ class LightsTab(TabService):
         i = int(i)
         if not 0 <= i < len(self._shows) or not isinstance(show, dict):
             return False
-        s = CS.norm_show(show)
+        s = self._maker_norm(show) if self._maker() else CS.norm_show(show)
         if s == self._shows[i]:
             return False
         self._shows[i] = s
@@ -616,7 +794,7 @@ class LightsTab(TabService):
         """The waveform of the song in *slot* (its replacement's when it has one), for the timeline."""
         slot = int(slot)
         song = next((x for x in self.get("songs") or [] if x["slot"] == slot), None)
-        if not song:
+        if not song or not song.get("path"):
             return False
         got = dict(self.get("peaks") or {})
         key = str(slot)
@@ -647,6 +825,10 @@ class LightsTab(TabService):
         if not song:
             self.set(auto_note="Pick the show's song first: the show is made from it.")
             return False
+        if not song.get("path"):
+            self.set(auto_note="The app has no file of this song to listen to. Open a project with the game's "
+                               "audio extracted on the Extract tab, then try again.")
+            return False
         style = style if style in CA.STYLES else CA.DEFAULT_STYLE
         self.set(making=True, auto_note="Listening to %s..." % song["name"])
         name, slot = show["name"], show["slot"]
@@ -672,11 +854,20 @@ class LightsTab(TabService):
             return
         self._shows[i]["blades"], self._shows[i]["speakers"] = made["blades"], made["speakers"]
         self._shows[i]["loop"] = False
+        if self._maker():
+            self._shows[i] = self._maker_norm(self._shows[i])
         self._save("show \"%s\" made from its song" % name)
 
     @rpc
     def try_it(self):
         """Run in emulator: the Emulate tab, started with the project's changes (the shows among them)."""
+        mk = self._maker()
+        if mk:                                          # PAD-2139: the title's Modes Try it, which carries them
+            modes = self.window.service("modes")
+            go = getattr(modes, {"jjp": "jjp_try", "spooky": "spk_try", "pb": "pb_try"}[mk], None)
+            if go is None:
+                return False
+            return go()
         from ..modes_tryit import run_spike3_project
         handed = run_spike3_project(self.window, self._folder())          # PAD-1379: a Spike 3 card's
         if handed is not None:
@@ -738,6 +929,7 @@ def project_stock(project):
         return "", None
     # PAD-2150: a Spike 3 program's are read too (cab_stock.read_a64: AC/DC Remastered keeps them), its songs placed
     # off the Spike 3 sound tables
+    # parity: dispatch, a Spike 3 program has its own 64-bit reader
     a64 = MP.card_arch(card) == "a64"
     key = _card_key(card)
     base = os.path.join(TR.cache_dir("cab_stock"), hashlib.sha1(key.encode("utf-8")).hexdigest())
@@ -756,6 +948,7 @@ def project_stock(project):
     stock = None
     if found:
         songs = ST.songs(found)
+        # parity: dispatch, each era has its own song-slot reader (64-bit vs 32-bit program)
         slots = (ST.request_slots_a64 if a64 else ST.request_slots)(card, [x["req"] for x in songs])
         row_of = {r["request"]: r["row"] for r in found["rows"]}
         for x in songs:
@@ -781,6 +974,7 @@ def project_is_spike3(project):
     try:
         got = MP.project_card(project) if project else None
         card = getattr(got, "image", "") if got is not None else ""
+        # parity: dispatch, a Spike 3 program has its own 64-bit reader
         return bool(card) and os.path.isfile(card) and MP.card_arch(card) == "a64"
     except Exception:                                   # noqa: BLE001 - unknown: Spike 2's songs
         return False
@@ -840,6 +1034,7 @@ def _card_layout(project):
     if not card or not os.path.isfile(card):
         return ("The card this project was extracted from is not on this PC, so the app cannot read its cabinet's "
                 "lights. Point the project at its card on the Extract tab."), []
+    # parity: dispatch, a Spike 3 program has its own 64-bit reader
     if MP.card_arch(card) == "a64":
         # PAD-1328: a Spike 3 program is not read by the Spike 2 tables' reader (it failed with "list index out of
         # range"). PAD-1379: its cabinet is its port's `cablamp` lines (drafted off the 64-bit tables), the lights

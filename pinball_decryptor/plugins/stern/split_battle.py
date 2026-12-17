@@ -55,7 +55,12 @@ LIT_KINDS = ("all", "rotate", "random")
 #: look and movement, so both can be lit at once. Round 14 (DoomWalrus666: "please allow for 4x shots as well"): a 4x
 #: group too ("bonus4*"), given the lit shots first, then the 3x, then the 2x
 BONUS_MAX = 4
-BONUS_LOOKS = ("blink", "fade")
+#: round 15 (DoomWalrus666: "Besides blinking and fading what other animations can we do with the LEDs"): strobe (three
+#: quick flashes, then a rest), a heartbeat (two beats, then a rest), colour and white (the player's colour, then white,
+#: in turn) and a chase (one insert of the group at a time, stepping on)
+BONUS_LOOKS = ("blink", "fade", "strobe", "beat", "white", "chase")
+LOOK_LABELS = {"blink": "Blinking", "fade": "Fading", "strobe": "Strobe", "beat": "Heartbeat",
+               "white": "Color and white", "chase": "Chasing"}
 BONUS_MOVES = ("stay", "hit", "time", "both")
 #: PAD-2078 round 9 (DoomWalrus666: "some shots on the playfield to rotate between players"): a round's swap shots
 #: belong to one player for `swap_every` seconds, then to the other, back and forth, starting with player
@@ -104,6 +109,73 @@ FIGHTER_SIZE_DEFAULT = 100
 #: before it has no "card" line and the mode keeps its old 3 s.
 CARD = (2, 15)
 CARD_DEFAULT = 5
+#: round 15 (DoomWalrus666: "allow the author to choose the length of countdown of the victory screen"): the seconds the
+#: victory screen (and the auto quit's BATTLE OVER) stays up before the game ends. A card built before it has no "end"
+#: line and the mode keeps its old 8 s.
+VICTORY = (3, 30)
+VICTORY_DEFAULT = 8
+#: round 15 ("Although I tried to make two different blue colors ... pre-selected colors ... that will all appear very
+#: distinct from each other on the playfield. 12 minimum please"): colours far apart in hue, at full strength, so two
+#: of them side by side on the inserts never look alike. The colour wheel stays for any other colour.
+PRESET_COLOURS = (("#ff0000", "Red"), ("#ff6000", "Orange"), ("#ffc000", "Yellow"), ("#8cff00", "Lime"),
+                  ("#00ff30", "Green"), ("#00ffff", "Cyan"), ("#0078ff", "Sky blue"), ("#0000ff", "Blue"),
+                  ("#8000ff", "Purple"), ("#ff00ff", "Magenta"), ("#ff0070", "Pink"), ("#ffffff", "White"))
+#: round 15 ("Please add different font options for the authors for different parts of the mode"): each part of the
+#: screen has its own font, a face of the computer's (FONT_FACES, the first file of it found) or a font file of the
+#: owner's kept in the project (``battle/fonts_<part>.ttf``). Titles: the big words (VS, ROUND 1, X WINS!, COMBO
+#: BATTLE). Names: the fighters' names. Text: everything else (bios, abilities, the round's objectives, the hints).
+FONT_PARTS = (("title", "Titles"), ("name", "Names"), ("text", "Other text"))
+FONT_DEFAULTS = {"title": "impact", "name": "impact", "text": "standard"}
+FONT_EXTS = (".ttf", ".otf")
+_WIN = r"C:\Windows\Fonts" + "\\"
+_MAC = "/System/Library/Fonts/Supplemental/"
+_MS = "/usr/share/fonts/truetype/msttcorefonts/"
+FONT_FACES = (
+    ("standard", "Standard (Arial Bold)", (_WIN + "arialbd.ttf", _WIN + "segoeuib.ttf", _MAC + "Arial Bold.ttf",
+                                           "/Library/Fonts/Arial Bold.ttf", _MS + "Arial_Bold.ttf",
+                                           "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                                           "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf")),
+    ("impact", "Impact (movie poster)", (_WIN + "impact.ttf", _MAC + "Impact.ttf", "/Library/Fonts/Impact.ttf",
+                                         _MS + "Impact.ttf")),
+    ("arial_black", "Arial Black", (_WIN + "ariblk.ttf", _MAC + "Arial Black.ttf", _MS + "Arial_Black.ttf")),
+    ("segoe_black", "Segoe UI Black", (_WIN + "seguibl.ttf",)),
+    ("bahnschrift", "Bahnschrift (narrow)", (_WIN + "bahnschrift.ttf",)),
+    ("franklin", "Franklin Gothic", (_WIN + "framd.ttf", _MAC + "Franklin Gothic Medium.ttf")),
+    ("stencil", "Stencil (army)", (_WIN + "STENCIL.TTF", _MAC + "Stencil.ttf")),
+    ("copperplate", "Copperplate", (_WIN + "COPRGTB.TTF", "/System/Library/Fonts/Supplemental/Copperplate.ttc")),
+    ("trebuchet", "Trebuchet Bold", (_WIN + "trebucbd.ttf", _MAC + "Trebuchet MS Bold.ttf", _MS + "Trebuchet_MS_Bold.ttf")),
+    ("georgia", "Georgia Bold (serif)", (_WIN + "georgiab.ttf", _MAC + "Georgia Bold.ttf", _MS + "Georgia_Bold.ttf")),
+    ("ink_free", "Ink Free (hand drawn)", (_WIN + "Inkfree.ttf",)),
+    ("comic", "Comic Sans Bold", (_WIN + "comicbd.ttf", _MAC + "Comic Sans MS Bold.ttf", _MS + "Comic_Sans_MS_Bold.ttf")),
+)
+_FACE_KEYS = {k for k, _l, _p in FONT_FACES}
+
+
+def face_file(key):
+    """The first file of face *key* on this computer, or ""."""
+    for k, _label, paths in FONT_FACES:
+        if k == key:
+            return next((p for p in paths if os.path.isfile(p)), "")
+    return ""
+
+
+def clean_fonts(v):
+    """Each part's font: a face key, or the owner's font file (``battle/<name>.ttf``); the default for anything else."""
+    v = v if isinstance(v, dict) else {}
+    out = {}
+    for part, _label in FONT_PARTS:
+        x = str(v.get(part) or "")
+        own = x.startswith(ASSET_DIR + "/") and os.path.splitext(x)[1].lower() in FONT_EXTS and ".." not in x
+        out[part] = x if (x in _FACE_KEYS or own) else FONT_DEFAULTS[part]
+    return out
+
+
+def font_file(project, choice):
+    """The font file for a part's *choice* (a face key or the owner's file), "" when there is none here (the build then
+    takes the standard face)."""
+    if choice in _FACE_KEYS:
+        return face_file(choice)
+    return asset_path(project, choice) if project and choice else ""
 IDLE_STEP = 5
 IDLE_MAX = 120
 IDLE_VALUES = IDLE_MAX // IDLE_STEP + 1
@@ -463,6 +535,8 @@ def clean(cfg):
         "idle": idle_clean(cfg.get("idle", NUMBERS["idle"])),
         "size": _int(cfg.get("size"), SIZE[0], SIZE[1], SIZE_DEFAULT),
         "card": _int(cfg.get("card"), CARD[0], CARD[1], CARD_DEFAULT),
+        "victory": _int(cfg.get("victory"), VICTORY[0], VICTORY[1], VICTORY_DEFAULT),
+        "fonts": clean_fonts(cfg.get("fonts")),
         "music": {k: str(music.get(k) or "") for k in MUSIC_KEYS if music.get(k)},
     }
 
@@ -606,6 +680,7 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     L.append("idle %d" % cfg.get("idle", NUMBERS["idle"]))       # PAD-2078 round 6: 0 never
     L.append("size %d" % cfg.get("size", SIZE_DEFAULT))           # round 10: the fighters' size, %
     L.append("card %d" % cfg.get("card", CARD_DEFAULT))           # round 14: seconds a round's card shows
+    L.append("end %d" % cfg.get("victory", VICTORY_DEFAULT))       # round 15: seconds the victory screen stays up
     for k, r in enumerate(cfg["rounds"]):
         L.append("round %d %d %s %d %d %d %d %d %d 2 %s %s %d %d %s %s %d" % (     # round 7: the 2x group, the 3x
             k + 1, r["seconds"], r["lit"], r["count"], r["every"], r["bonus"], r["balls"], r["add_balls"], r["add_at"],
@@ -716,8 +791,8 @@ def store_file(project, src, stem):
     stem goes) and return the name kept in the settings (``battle/<stem><ext>``)."""
     import shutil
     ext = os.path.splitext(src)[1].lower()
-    if ext not in SPRITE_EXTS + MUSIC_EXTS:
-        raise BattleError("%s is not a picture or a sound file." % os.path.basename(src))
+    if ext not in SPRITE_EXTS + MUSIC_EXTS + FONT_EXTS:
+        raise BattleError("%s is not a picture, a sound or a font file." % os.path.basename(src))
     folder = os.path.join(project, ASSET_DIR)
     os.makedirs(folder, exist_ok=True)
     for old in os.listdir(folder):
@@ -744,6 +819,7 @@ def file_refs(cfg):
             refs += [f.get("picture"), f.get("intro")] + [(f.get("sprite") or {}).get(k) for k in SPRITE_STATES]
     refs += [x.get("picture") for x in cfg.get("locations") or []]
     refs += list((cfg.get("music") or {}).values())
+    refs += [v for v in (cfg.get("fonts") or {}).values() if isinstance(v, str) and v.startswith(ASSET_DIR + "/")]
     return list(dict.fromkeys(r for r in refs if isinstance(r, str) and r))
 
 
@@ -772,7 +848,7 @@ def _member_name(name):
     parts = name.replace("\\", "/").split("/")
     if len(parts) != 2 or parts[0] != ASSET_DIR or not parts[1] or parts[1].startswith("."):
         return ""
-    if os.path.splitext(parts[1])[1].lower() not in SPRITE_EXTS + MUSIC_EXTS:
+    if os.path.splitext(parts[1])[1].lower() not in SPRITE_EXTS + MUSIC_EXTS + FONT_EXTS:
         return ""
     return ASSET_DIR + "/" + parts[1]
 
@@ -876,12 +952,20 @@ def page_state(project, game, port_text):
                          "files": {str(m): cfg["music"].get(music_key(k, m), "") for m in range(1, MUSIC_MODES_MAX + 1)}}
                         for k in MUSIC_SLOTS],
         "music_modes": _music_mode_names(project),
-        "bonus_looks": [{"value": "blink", "label": "Blinking"}, {"value": "fade", "label": "Fading"}],
+        "bonus_looks": [{"value": k, "label": LOOK_LABELS[k]} for k in BONUS_LOOKS],
         "bonus_moves": [{"value": "stay", "label": "Stay put"}, {"value": "hit", "label": "Move when hit"},
                         {"value": "time", "label": "Move in time"}, {"value": "both", "label": "Both"}],
         "idle_max": IDLE_MAX, "idle_step": IDLE_STEP,
         "size_min": SIZE[0], "size_max": SIZE[1],
         "card_min": CARD[0], "card_max": CARD[1],
+        "victory_min": VICTORY[0], "victory_max": VICTORY[1],
+        "colour_presets": [{"value": c, "label": n} for c, n in PRESET_COLOURS],
+        "font_parts": [{"key": k, "label": n} for k, n in FONT_PARTS],
+        "font_faces": [{"value": k, "label": n} for k, n, _p in FONT_FACES if k == "standard" or face_file(k)]
+                      + [{"value": v, "label": "%s (not on this computer: Standard is used)" % dict(
+                          (k, n) for k, n, _p in FONT_FACES)[v]}
+                         for v in dict.fromkeys(cfg["fonts"].values()) if v in _FACE_KEYS and v != "standard"
+                         and not face_file(v)],
         "fsize_min": FIGHTER_SIZE[0], "fsize_max": FIGHTER_SIZE[1],
         "hold_min": SPECIAL_HOLD[0], "hold_max": SPECIAL_HOLD[1],
         "zoom_min": FRAME_ZOOM[0], "zoom_max": FRAME_ZOOM[1],

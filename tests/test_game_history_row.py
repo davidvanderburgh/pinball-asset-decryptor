@@ -89,6 +89,8 @@ def test_the_runtime_acts_on_a_change_only():
     assert "HIST_SETTLE_MS" in body and "if (!hist_boot)" in body                  # the value at boot is left as it is
     settled = src[src.index("static void hist_settled(unsigned v)"):src.index("static void hist_tick(void)\n{")]
     assert 'HIST_DIR_RT "/off"' in settled and 'HIST_DIR_RT "/wipe"' in settled and "unlink(" in settled
+    # PAD-2141: the row counts from 1 (On, its default, is 2): 1 Off, 2 On, 3 Clear - 2 once read as Clear
+    assert "if (v <= 1)" in settled and "else if (v == 2)" in settled and "else if (v == 3)" in settled
     assert "*(volatile" in body and "hist_at =" not in body                        # read only, never written back
 
 

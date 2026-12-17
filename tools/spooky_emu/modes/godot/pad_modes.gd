@@ -189,6 +189,7 @@ func _ready() -> void:
 	_health()
 	_find_fonts()
 	load_modes()
+	_clips_join()                                    # PAD-2135: random clips
 	if OS.has_environment("PADMODES_PORT"):
 		port_path = OS.get_environment("PADMODES_PORT")
 		write_port()
@@ -2974,3 +2975,103 @@ func _online(m: Dictionary, when: int, sw) -> void:
 		var now = feed_count(o[1], o[2])
 		if now != null:
 			plog('"%s": online %s: %s %s%d (now %d)' % [m["name"], CO_WHENS[when], o[1], "+" if o[2] > 0 else "", o[2], now])
+
+# ---------------------------------------------------------------------------------------------- random clips (PAD-2135)
+# Stern's random clips on a Godot game: one of the game's clips plays one of several at random, the game's own among
+# them, and none again until all have played.  The app's Write puts the extras (converted to .ogv) in modes/clips/
+# and modes/clips.cfg names them, a line a clip: its path in the project, then its files (TAB-separated).  The game
+# keeps its clips in its pack and makes a VideoStreamPlayer for one with the clip's stream set; the player's stream becomes
+# the pick as it joins the tree and again each time it is hidden.  A clip is known by its path's end, or by its file name (Extract puts the
+# pack's videos in one folder).  tools/jjp_emu/padclips.h is the same for the C runtimes; the rules match it.
+var clip_slots := []          # [{"tail", "name", "files": [abs], "left": [], "last", "last_ms"}]
+
+
+func _clips_join() -> void:
+	var p := dir.path_join("clips.cfg")
+	if not FileAccess.file_exists(p):
+		return
+	var names := {}
+	for raw in FileAccess.get_file_as_string(p).split("\n"):
+		var ln: String = raw.strip_edges(false, true)
+		if ln == "" or ln.begins_with("#"):
+			continue
+		var parts := ln.split("\t")
+		var files := []
+		for i in range(1, parts.size()):
+			var f: String = dir.path_join("clips").path_join(parts[i])
+			if parts[i] != "" and not "/" in parts[i] and FileAccess.file_exists(f):
+				files.append(f)
+			elif parts[i] != "":
+				plog("random clips: %s is missing; left out" % f)
+		if files.is_empty():
+			continue
+		var tail: String = "/" + parts[0].trim_prefix("/")
+		var nm: String = tail.get_file().to_lower()
+		names[nm] = names.get(nm, 0) + 1
+		clip_slots.append({"tail": tail, "name": nm, "files": files, "left": [], "last": -1, "last_ms": -100000})
+	for s in clip_slots:
+		if names[s["name"]] > 1:
+			s["name"] = ""                           # two clips of that name: by the path's end only
+	plog("random clips: %d clip(s) play one of several (%s)" % [clip_slots.size(), p])
+	if not clip_slots.is_empty():
+		get_tree().node_added.connect(_clip_node)
+
+
+func _clip_pick(path: String) -> String:
+	var low := path.to_lower()
+	for s in clip_slots:
+		if not (path.ends_with(s["tail"]) or (s["name"] != "" and low.get_file() == s["name"])):
+			continue
+		var t := Time.get_ticks_msec()
+		var n: int = s["files"].size() + 1
+		if s["last"] < 0 or t - s["last_ms"] > 1500:
+			if s["left"].is_empty():
+				s["left"] = range(n)
+			var k: int = s["left"].pop_at(randi() % s["left"].size())
+			plog("random clips: %s plays %s (%d of %d)" % [s["tail"].substr(1),
+				"the game's own" if k == 0 else s["files"][k - 1].get_file(), k + 1, n])
+			s["last"] = k
+		s["last_ms"] = t
+		return "" if s["last"] == 0 else s["files"][s["last"] - 1]
+	return ""
+
+
+func _clip_has(path: String) -> bool:
+	var low := path.to_lower()
+	for s in clip_slots:
+		if path.ends_with(s["tail"]) or (s["name"] != "" and low.get_file() == s["name"]):
+			return true
+	return false
+
+
+# A player joins the tree once and is shown and hidden for each showing (Looney's attract clip joins once per
+# boot), so the pick is made when it joins and again each time it is hidden.
+func _clip_node(n: Node) -> void:
+	if not n is VideoStreamPlayer or n.has_meta("pad_clip_src"):
+		return
+	var st = n.stream
+	if not st is VideoStreamTheora or st.file == "" or st.file.begins_with(dir) or not _clip_has(st.file):
+		return
+	n.set_meta("pad_clip_src", st.file)
+	_clip_set(n)
+	n.visibility_changed.connect(_clip_again.bind(n))
+
+
+func _clip_set(n: VideoStreamPlayer) -> void:
+	var src: String = n.get_meta("pad_clip_src")
+	var alt := _clip_pick(src)
+	var want := alt if alt != "" else src
+	var cur = n.stream
+	if cur is VideoStreamTheora and cur.file == want:
+		return
+	var was := n.is_playing()
+	var v := VideoStreamTheora.new()
+	v.file = want
+	n.stream = v
+	if was:
+		n.play()
+
+
+func _clip_again(n: VideoStreamPlayer) -> void:
+	if is_instance_valid(n) and n.is_inside_tree() and not n.is_visible_in_tree():
+		_clip_set(n)

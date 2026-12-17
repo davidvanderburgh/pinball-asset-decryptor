@@ -167,7 +167,7 @@ def project_menu(project):
     try:
         if wide:                                        # Spike 3: the rows its own Write puts on a card
             from ...plugins.stern import spike3_menu as S3
-            rows = S3.rows_wanted(project)
+            rows = S3.rows_wanted(project, elf)
         else:
             rows = SM.wanted(project)
         menu = SM.pages(elf, rows)
@@ -234,6 +234,7 @@ class ServiceMenuTab(TabService):
         mine = SM.load(project)
         ticked = SM.on_keys(project)
         from .lights import project_is_spike3
+        # parity: dispatch, Spike 3 and Spike 2 show different co-op rows
         spike3 = project_is_spike3(project)
         from ...core import preview
         for key, name, where in SETTINGS:
@@ -241,9 +242,8 @@ class ServiceMenuTab(TabService):
                 continue
             if key == "video_modes" and not preview.enabled("modes"):   # PAD-1668: part of the mode maker's preview
                 continue
-            if (key == "coop_play" and not spike3
-                    or (key in SM.ALT_SUB_KEYS or key in (SM.MSEL_KEY, SM.PSAVE_KEY, SM.PIDLE_KEY)) and spike3):
-                continue                                # Simon (2026-12-02): Spike 3's row, or Spike 2's three
+            if key == "coop_play" and not spike3:
+                continue                                # Simon (2026-12-02): Spike 3's row; PAD-2141: practice on both
             if key in SM.GAIN_KEYS:                     # PAD-1909: only for the music modes the project has
                 if key not in has:
                     continue
@@ -263,6 +263,9 @@ class ServiceMenuTab(TabService):
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on and SM.MSEL_KEY in ticked else (
                     "Ticked, but Practice Mode is not, so it is not on the card." if on else "Not on the card."))
+            elif key == SM.FLIP_KEY and spike3:         # PAD-2141: Spike 3's way back is BACK held on the coin door
+                row.update(note="Spike 2 cards only. On Spike 3, holding BACK on the coin door goes back to the boot "
+                                "menu.")
             elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.MSEL_KEY):   # needs nothing in the project; unticked to start with
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on else "Not on the card.")

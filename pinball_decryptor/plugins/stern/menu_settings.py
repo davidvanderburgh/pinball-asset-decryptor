@@ -1061,7 +1061,8 @@ def grow_wide_program(table, cat, *settings):
     sites = wide_copy_sites(table, cat)
     buf = bytearray(table.data)
     blob = cat.blob(*settings)
-    new_size = len(cat.records) * REC + len(add) * REC
+    new_size = cat.records_with(*settings) * REC        # PAD-2141: each new row once (the shared rows' settings
+                                                         # all name the value row)
     new_va = _wide_append_segment(buf, blob)
     # re-point the copy at the grown table
     struct.pack_into("<I", buf, sites["adrp"], _w_adrp(1, sites["adrp"], new_va))
@@ -1819,10 +1820,12 @@ def _plan_many(table, wanted, share=True):
         if subs is not None:
             return best(subs)
     got = with_page(_plan_rows(table, wanted))
-    if not share or getattr(table, "wide", False):
+    if not share:
         return got
     # Simon (2026-12-02): too many for rows of their own - on sub-pages of Custom Code first, where the menu allows
-    if SUB_PAGES and page and any(k not in PAGES_NOT_SHARED for k in got[3]) and many:
+    # (PAD-2141: a Spike 3 program goes straight to MORE SETTINGS: the sub-pages' runtime is 32-bit)
+    if (SUB_PAGES and page and not getattr(table, "wide", False) and any(k not in PAGES_NOT_SHARED for k in got[3])
+            and many):
         subs = on_pages()
         if subs is not None:
             return best(subs)
@@ -1836,7 +1839,7 @@ def _shared_after(table, rows, got, share=True):
     refused = dict(refused)
     # a shareable setting refused a row of its own - no spare left, or the spare it last tried cannot be used (Iron
     # Maiden Pro 1.18's first shares its row caption: the library sweep, round 4) - is tried on the shared rows
-    if (not share or getattr(table, "wide", False) or not any(k not in NOT_SHARED for k in refused)
+    if (not share or not any(k not in NOT_SHARED for k in refused)                 # PAD-2141: Spike 3's too
             or len([r for r in rows if r[0] not in NOT_SHARED]) < 2):
         return settings, writes, cat, refused
     try:
@@ -1915,8 +1918,17 @@ def _plan_rows(table, wanted):
 
 
 def _row_places(table, i):
-    """Where the runtime rewrites row *i* (a Spike 2 program's): ``(descriptor, help string, its room, row caption
-    string, its room)`` as addresses in the running game."""
+    """Where the runtime rewrites row *i*: ``(descriptor, help string, its room, row caption string, its room)`` as
+    addresses in the running game (PAD-2141: a Spike 3 program's as the file has them; the runtime adds the load base)."""
+    if getattr(table, "wide", False):
+        consts = wide_consts(table)
+        desc = table.table_va + i * table.elem
+        help_va = table.word(table._off(desc) + table.fields["help"])
+        row = _row_caption_line(table, i)
+        if row is None or table._off(help_va) is None:
+            raise MenuSettingError("the game's menu captions could not be read")
+        row_va = table._va(row[0])
+        return desc, help_va, _room(table, help_va, consts), row_va, _room(table, row_va, consts)
     from . import menu_visibility as MV
     reading = MV.MenuVisibility(table)
     reading._scan()
@@ -1936,8 +1948,6 @@ def plan_shared(table, rows):
     under it, then each shared setting with ``live`` its runtime word (``SHARED_BASE + 4k``) and ``shared`` ``(k,)``;
     :func:`shared_cfg_text` writes the runtime's table of them. Raises :class:`MenuSettingError` when the program
     cannot give the two rows; a setting that cannot be shown on them is refused on its own."""
-    if getattr(table, "wide", False):
-        raise MenuSettingError("a 64-bit game's settings cannot share rows yet")
     own = [r for r in rows if r[0] in NOT_SHARED]
     share, refused = [], {}
     for key, values, names, opts in [r for r in rows if r[0] not in NOT_SHARED]:
@@ -1980,10 +1990,11 @@ def plan_shared(table, rows):
     if pick is None or value is None:
         raise MenuSettingError(own_refused.get(MORE_SELECT) or own_refused.get(MORE_VALUE) or "unknown")
     desc, help_va, help_room, row_va, row_room = _row_places(table, value.id)
-    kind_off = OFF_KIND if table.elem == _kind_elem(table) else -1
+    f = getattr(table, "fields", None) or {"default": OFF_DEFAULT, "min": OFF_MIN, "max": OFF_MAX, "kind": OFF_KIND}
+    kind_off = f["kind"] if table.elem == _kind_elem(table) else -1     # PAD-2141: Spike 3's u16 at 0x38
     _pd, pick_help_va, pick_help_room, _pr, _prr = _row_places(table, pick.id)      # Simon (2026-12-02)
-    value = dataclasses.replace(value, shared=(desc, help_va, help_room, row_va, row_room, OFF_DEFAULT, OFF_MIN,
-                                               OFF_MAX, kind_off, pick_help_va, pick_help_room))
+    value = dataclasses.replace(value, shared=(desc, help_va, help_room, row_va, row_room, f["default"], f["min"],
+                                               f["max"], kind_off, pick_help_va, pick_help_room))
     pick = dataclasses.replace(pick, help=pick_help(1, shown_caption(share[0][0], row_room), pick_help_room))
     out = [st for st in settings if st.key not in (MORE_SELECT, MORE_VALUE)] + [pick, value]
     for k, (key, values, names, opts, kind) in enumerate(share, 1):

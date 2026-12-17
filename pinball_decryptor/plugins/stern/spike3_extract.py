@@ -407,6 +407,7 @@ class Spike3ExtractPipeline(BasePipeline):
         from . import spike3_card
         self._set_phase(0)  # Detect
         self._log("Detecting Stern Spike 3 card...", "info")
+        # parity: this extractor only handles Spike 3 cards
         if not spike3.is_spike3_card(self.input_path):
             raise PipelineError(
                 "Detect",

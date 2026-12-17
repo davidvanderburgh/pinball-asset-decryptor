@@ -657,7 +657,8 @@ def _sidx_new_files(reader, jobs, work, log):
 
 
 def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, hand_setting=0, saved_setting=0,
-                cvd_setting=0, spk_setting=0, diff_setting=0, online_setting=0,
+                cvd_setting=0, spk_setting=0, diff_setting=0, coop_rows=None, comp_setting=0, video_setting=0,
+                history_setting=0, shared_cfg="", boot_cfg="", practice=None, online_setting=0,
                 scene_sets=None, image_setting=0):
     """PAD-1272: ``(plan, remove)`` - the project's modes for this card, and its score
     feed (:func:`.spike3_modes.plan`, or None), and whether the card carries an
@@ -670,6 +671,9 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
                                   hand_setting=hand_setting, saved_setting=saved_setting,
                                   cvd_setting=cvd_setting, spk_setting=spk_setting,    # PAD-1607
                                   diff_setting=diff_setting,                          # PAD-2061
+                                  coop_rows=coop_rows, comp_setting=comp_setting,     # PAD-2141
+                                  video_setting=video_setting, history_setting=history_setting,
+                                  shared_cfg=shared_cfg, boot_cfg=boot_cfg, practice=practice,
                                   online_setting=online_setting,                      # PAD-2142
                                   scene_sets=scene_sets, image_setting=image_setting)   # PAD-2144
     except MW.ModeWriteError as e:
@@ -684,6 +688,7 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
             log(line if line.startswith(("Score feed:", "Random clips:", "Screen times:", "Co-op play:", "Handicap",
                                         "Prolonged Competition:", "Records on the high scores:",   # PAD-1327
                                         "Color-blind inserts:", "Spoken scores:",                  # PAD-1607
+                                        "Video modes:", "Game history:", "Practice mode:",       # PAD-2141
                                         "Image sets:"))                                            # PAD-2144
                 else "Modes: %s" % line,
                 "info")
@@ -821,12 +826,25 @@ def write_card(original_path, assets_dir, output_path, log=None,
         saved_setting = menu.live(MS.SAVED_PROGRESS) if menu is not None else 0     # PAD-1402
         cvd_setting = menu.live(MS.COLOUR_BLIND) if menu is not None else 0        # PAD-1607
         spk_setting = menu.live(MS.SPOKEN_SCORES) if menu is not None else 0
+        # PAD-2141: the co-op rows (coop.cfg), PROLONGED COMPETITION (comp.cfg), VIDEO MODES and GAME HISTORY
+        coop_rows = ({k: menu.live(k) for k in (MS.ALT_AVAIL, MS.ALT_STYLE, MS.ALT_PICK, MS.COOP_AWARDS,
+                                                MS.COOP_PICK_TIME) if menu.live(k)} if menu is not None else {})
+        comp_setting = menu.live(MS.PROLONGED_COMP) if menu is not None else 0
+        video_setting = menu.live(MS.VIDEO_MODES) if menu is not None else 0
+        history_setting = menu.live(MS.GAME_HISTORY) if menu is not None else 0
+        shared_cfg = MS.shared_cfg_text(menu.settings) if menu is not None else ""   # PAD-2141: settings.cfg
+        boot_cfg = spike3_menu.boot_cfg_text(menu.settings) if menu is not None else ""   # PAD-2141: padmenu.cfg
+        # PAD-2141: PRACTICE MODE and its two rows (modeselect.cfg)
+        practice = ({k: menu.live(k) for k in (MS.MODE_SELECT, MS.PRACTICE_SAVE, MS.PRACTICE_IDLE) if menu.live(k)}
+                    if menu is not None and menu.live(MS.MODE_SELECT) else {})
         image_setting = menu.live(MS.IMAGE_SET) if menu is not None else 0          # PAD-2144
         online_setting = menu.live(MS.ONLINE_COOP) if menu is not None else 0      # PAD-2142
         mplan, mremove = _plan_modes(assets_dir, reader, work, log, coop_setting=coop_setting,
                                      coop_ok=coop_ok, hand_setting=hand_setting, saved_setting=saved_setting,
                                      cvd_setting=cvd_setting, spk_setting=spk_setting, diff_setting=diff_setting,
-                                     online_setting=online_setting,
+                                     coop_rows=coop_rows, comp_setting=comp_setting, video_setting=video_setting,
+                                     history_setting=history_setting, shared_cfg=shared_cfg, boot_cfg=boot_cfg,
+                                     practice=practice, online_setting=online_setting,
                                      scene_sets=scene_sets, image_setting=image_setting)
         sounds = plan_sounds(reader, assets_dir, baseline, work, log, check,
                              adds=mplan.sound_adds if mplan is not None else None,
@@ -1379,6 +1397,7 @@ class Spike3WritePipeline(BasePipeline):
                 ssh_card.validate_output(self.original_path, self.output_path)
         except ExtrasError as e:
             raise PipelineError('Offline Insider', str(e)) from e
+        # parity: dispatch, this pipeline only writes Spike 3 cards
         if not spike3.is_spike3_card(self.original_path):
             raise PipelineError("Detect", "The original is not a Stern Spike 3 "
                                 "secure SD-card image.")

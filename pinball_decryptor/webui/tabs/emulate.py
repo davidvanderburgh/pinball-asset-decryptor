@@ -902,7 +902,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
             # its 60 GB into the Spike 2 card cache helps nothing (PAD-1090)
             try:
                 from ...plugins.stern import spike3 as _s3
-                if _s3.is_spike3_card(path):
+                if _s3.is_spike3_card(path):  # parity: Spike 3 cards are not cached like Spike 2 ones
                     return
             except Exception:                            # noqa: BLE001
                 pass
@@ -4029,7 +4029,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
         def run():
             needs_restart = False
             s3 = self._s3_slot
-            if s3 is None and self._spike3_era() and rig.spike3_rig_present():
+            if s3 is None and self._spike3_era() and rig.spike3_rig_present():  # parity: dispatch, each era has its own rig
                 # a Spike 3 card after an app restart: this app no longer
                 # knows the run's slot, and the Spike 2 stop (killgame.sh on
                 # slot 0) cannot end it (David: "it looks like it's already
@@ -4037,7 +4037,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
                 # slot, which also ends anything a run left behind there.
                 from ...core import rigslot as _rs
                 s3 = _rs.slot()
-                if not s3:
+                if not s3:  # parity: dispatch, each era has its own rig
                     try:            # the slot the lock board says is ours
                         mine = [r["slot"] for r in _rs.board()[1:]
                                 if r.get("holder") and r["holder"] == _rs.label()]
@@ -4045,7 +4045,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
                         mine = []
                     s3 = mine[0] if mine else 1
             try:
-                kill = (rig.spike3_stop_cmd(s3) if s3 is not None
+                kill = (rig.spike3_stop_cmd(s3) if s3 is not None  # parity: dispatch, each era has its own stop command
                         else self._kill_cmd())
                 out = self._run(kill, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, timeout=60)
@@ -4184,7 +4184,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
         from ...core import rigslot
         rigs = [rigslot.slot()]
         s3 = getattr(self, "_s3_slot", None)
-        if s3 is not None and s3 not in rigs:
+        if s3 is not None and s3 not in rigs:  # parity: dispatch, each era has its own rig
             rigs.append(s3)
         got = None
         for n in rigs:

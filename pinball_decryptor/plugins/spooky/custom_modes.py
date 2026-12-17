@@ -698,13 +698,51 @@ def _find_prg(folder, name):
     return ""
 
 
+# ---- random clips (PAD-2135, :mod:`..mode_clips`) ------------------------------------------------------------------
+CLIPS_NO_TITLE = ("The app cannot tell which Spooky game and version this project is, so it cannot put random clips "
+                  "on it.")
+CLIPS_NO_PORT = "Random clips do not work on %s yet: the app has no mode runtime for it."
+CLIPS_PINHECK = ("Random clips do not work on %s: its clips are drawn by the board's own processor from the game's "
+                 "program, so there is nothing to swap.")
+CLIPS_COOPER = ("Random clips do not work on %s: its screen is a separate player program the app does not "
+                "reach.")
+
+
+def clips_refusal(label):
+    """Why *label*'s game cannot play one of several clips, or ``""`` (Unity, Godot and Rick and Morty can)."""
+    if not label:
+        return CLIPS_NO_TITLE
+    port = load_port(label)
+    name = display_name(label, port)
+    if not port:
+        return CLIPS_NO_PORT % name
+    eng = mk().engine(port)
+    if eng == "pinheck":
+        return CLIPS_PINHECK % name
+    if eng == "proc" and not label.startswith("rick_and_morty"):
+        return CLIPS_COOPER % name
+    if eng not in ("unity", "godot", "proc"):
+        return CLIPS_NO_PORT % name
+    return ""
+
+
+def sync_clips(label, project, log=None, cancel=None):
+    """The project's random clips into *label*'s mode folder (the Write, before it packs the modes)."""
+    from .. import mode_clips as MC
+    if clips_refusal(label):
+        return 0
+    return MC.sync(project, title_dir(label, seed=False), log=log, cancel=cancel)
+
+
 def write_pad_modes(label, folder=None):
     """The person's modes for *label* as the Write tab packs them -> ``(files, rewrite, pad, top)``
     for formats.create_tar_gz / create_tar (*pad*: where pad/ goes, beside the extract's
     main.x86_64; ``top``: files beside main.x86_64, Godot's override.cfg), None when they have
     none; ValueError with the check's problems."""
     d = title_dir(label, seed=False)
-    if not os.path.isdir(d) or not any(f.endswith(".mode") for f in os.listdir(d)):
+    # PAD-2135: a folder of only the score feed (PAD-2101) or only random clips goes too
+    if not os.path.isdir(d) or not any(f.endswith((".mode", ".stock")) or f in ("scorefeed.cfg", "clips.cfg")
+                                       for f in os.listdir(d)):
         return None
     broken = refresh_video(label)                    # PAD-1675: the video modes built as they are now
     if broken:

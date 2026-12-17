@@ -6153,11 +6153,7 @@ static void sf_look(void)
 
 /* a clip the game asks for (never ours): `surf` the surface or layer object, `path` the call, `loop` 1 looped, 0 not,
  * -1 not known yet (a surface's: its surface_play says); `bank` 1 on the video bank's surface (or the one clip call) */
-#if !PM_A64
 static void prc_cover_clip(const char *name);   /* PAD-2004 round 9: the practice cover waits for the game's clip */
-#else
-#define prc_cover_clip(name) ((void)(name))      /* practice mode is Spike 2 (32-bit) only */
-#endif
 static void sf_asked(const char *name, pm_addr surf, int path, int loop, int bank)
 {
     struct sf_clip c;
@@ -12477,6 +12473,8 @@ static void stock_arm(void)
     struct site *g = site("stock_rule_get");
     int found;
     if (!n_stock_rules) return;
+    /* PAD-2141: a Spike 3 rule table's rows are PRACTICE MODE's starts alone */
+    if (!g && data("stock_rule_table") && !stock_rules_placed()) return;
     found = stock_rules_placed() || (g && g->ok && data("stock_mode_manager"));   /* PAD-2153: placed, or the get */
     if (!found || stock_slot("stock_slot_shot", -1) < 0
         || stock_slot("stock_slot_active", -1) < 0 || pm_port_value("stock_field", -1) < 0) {
@@ -19474,6 +19472,8 @@ static int challenge_balls_veto(pm_reg *r, unsigned n)
  * challenge_balls_at_<k>_reg` the register (hook_full's numbering: x19 = 19 on Spike 3). In a mode's challenge game it
  * says 1 there, as the getter does on Spike 2. */
 #define N_BALLS_AT 4
+static unsigned chg_balls_v = 1;        /* PAD-2141: what the reads say - 1, or a practice game's rounds (chg_balls_set) */
+static int balls_at_n;                  /* PAD-2141: the reads hooked (Spike 3's practice rounds go through them too) */
 static void balls_at(pm_reg *r, int k)
 {
     char key[40];
@@ -19481,7 +19481,7 @@ static void balls_at(pm_reg *r, int k)
     if (!challenge_balls_veto(r, 0)) return;
     pm_snprintf(key, sizeof key, "challenge_balls_at_%d_reg", k);
     reg = pm_port_value(key, -1);
-    if (reg >= 0 && reg <= FULL_REG_LAST) r[reg] = 1;
+    if (reg >= 0 && reg <= FULL_REG_LAST) r[reg] = chg_balls_v;   /* PAD-2141: a practice game's rounds, else 1 */
 }
 #define BALLS_AT(k) static void balls_at_##k(pm_reg *r) { balls_at(r, k); }
 BALLS_AT(0) BALLS_AT(1) BALLS_AT(2) BALLS_AT(3)
@@ -19489,8 +19489,10 @@ static void (*const balls_at_fns[N_BALLS_AT])(pm_reg *) = { balls_at_0, balls_at
 
 static void balls_at_arm(void)
 {
+    static int done;                     /* PAD-2141: from the challenges' arm or PRACTICE MODE's, once */
     char key[40], rkey[48];
     int k, n = 0;
+    if (done++) return;
     for (k = 0; k < N_BALLS_AT; k++) {
         pm_snprintf(key, sizeof key, "challenge_balls_at_%d", k);
         if (!site(key)) continue;
@@ -19502,6 +19504,7 @@ static void balls_at_arm(void)
         }
         n++;
     }
+    balls_at_n = n;
     if (n) say("challenges: %d of the game's balls-per-game reads say 1 in a mode's challenge game", n);
 }
 
@@ -19525,24 +19528,25 @@ static int chg_balls_slot[2] = { -1, -1 };
 
 static __attribute__((unused)) void chg_balls_set(unsigned v)
 {
-#if !PM_A64
     int k;
     if (v < 1u) v = 1u;
     if (v > 255u) v = 255u;
+    chg_balls_v = v;                         /* PAD-2141: Spike 3's balls reads built into their callers (balls_at) */
     for (k = 0; k < 2; k++)
         if (chg_balls_slot[k] >= 0) {
+#if !PM_A64
             unsigned *t = tramp + chg_balls_slot[k] * 16;
             t[7] = 0x13a00000u | v;          /* movne r0, #v */
             __builtin___clear_cache((char *)(t + 7), (char *)(t + 8));
-        }
 #else
-    (void)v;
+            hook_veto_refused_set(chg_balls_slot[k], v);   /* PAD-2141: movz x0, #v */
 #endif
+        }
 }
 
 static __attribute__((unused)) int chg_balls_hooked(void)
 {
-    return chg_balls_slot[0] >= 0 || chg_balls_slot[1] >= 0;
+    return chg_balls_slot[0] >= 0 || chg_balls_slot[1] >= 0 || balls_at_n > 0;
 }
 
 /* the balls-per-game getters and the extra-ball test, hooked once: from challenges_arm, or PRACTICE MODE's arm on a
@@ -19552,20 +19556,14 @@ static void chg_getters_hook(void)
     static int done;
     int was;
     if (done++) return;
-#if !PM_A64
-    was = tramp_used;
-#else
-    was = -1;
-#endif
+    was = tramp_used;                        /* PAD-2141: Spike 3's slot too (hook_veto_refused_set) */
     if (site("challenge_balls") && (!fn("challenge_balls") || !hook_veto_n(fn("challenge_balls"), challenge_balls_veto, 0, 1)))
         say("challenges: the balls-per-game getter could not be hooked - a mode's challenge game is as long as the game's");
     else if (site("challenge_balls"))
         chg_balls_slot[0] = was;
     /* PAD-619: the older builds (Batman 1.13, Iron Maiden LE 1.16, Rush LE 1.18, ...) also ask a per-player sum of the
      * balls-per-game setting and the next one (`site challenge_balls_2`) when they decide the game is over */
-#if !PM_A64
     was = tramp_used;
-#endif
     if (site("challenge_balls_2") && (!fn("challenge_balls_2") || !hook_veto_n(fn("challenge_balls_2"), challenge_balls_veto, 1, 1)))
         say("challenges: the per-player balls getter could not be hooked - an older build's challenge game may run on");
     else if (site("challenge_balls_2"))
@@ -37659,14 +37657,18 @@ static void pic_arm(void)
  *   value   <its value row's record> <descriptor> <help string> <help room> <row caption string> <caption room>
  *   fields  <default> <min> <max> <kind>        descriptor offsets (kind -1: the descriptors have none)
  *   option  <k> <key> <min> <max> <default> <kind> <row caption> <help line>      k = 1..n, as the menu numbers them
- * Spike 2 only (the app never shares rows on a 64-bit program). */
+ * PAD-2141: Spike 3 too (/games/pad/padmode/settings.cfg): its addresses are the program's own, moved by game_base as
+ * a PIE's are; the descriptor is 64 bytes and its display kind a u16 (the page number is the u16 after it). The
+ * sub-pages stay Spike 2's (their page tree hook and navigation stack are 32-bit). */
 #define MSET_BASE  0xfade0000u
 #define MSET_N     64                                     /* PAD-2184: every setting of PAD's (47), more than the 33 folders hold */
 #define MSET_CFG   65536u                                 /* PAD-2184: settings.cfg read whole (33 folders came to 4.5 KB) */
 #define MSET_KEEP  8192u                                  /* PAD-2184: MSET_STATE, a line per setting */
 #define MSET_NAP   50u
 #define MSET_GRACE 3000u
-static const char *const MSET_FILES[] = { "/usr/local/padmode/settings.cfg", "/dump/settings.cfg" };
+static const char *const MSET_FILES[] = { "/usr/local/padmode/settings.cfg", "/games/pad/padmode/settings.cfg",
+                                          "/dump/settings.cfg" };          /* PAD-2141: Spike 3's beside its runtime */
+#define MSET_DESC_SIZE (PM_A64 ? 64u : 44u)                   /* PAD-2141: a descriptor's bytes */
 static const char MSET_STATE[] = "/dump/pad_settings.state";
 static struct mset_opt { int min, max, def, kind; char key[40], cap[48], help[176], pick[176]; } mset_opt[MSET_N + 1];
 /* Simon (2026-12-02: "the two do not appear to be connected in any way"): MORE SETTINGS' own help line, rewritten at
@@ -37867,6 +37869,8 @@ static void mset_line(char *s)
 static const char MSET_BOOT_FILE[] = "/data/padmenu.boot";
 static const char MSET_BOOT_CONF[] = "/usr/local/codeselect/images.conf";
 static const char MSET_BOOT_RIG[] = "/dump/codeselect.conf";   /* the rig's copy of the card's (run_game.sh) */
+/* Spike 3 (PAD-2141): padselect.sh copies the card's images.conf here before it binds the game's tree over /games */
+static const char MSET_BOOT_S3[] = "/tmp/padmenu.conf";
 
 /* "<key>=<value>" or "<key> <value>" at a line's start in raw[0..n): the value's number, else -1 (a word: -2 for
  * "hidden" / "on", -3 for anything else) */
@@ -37895,6 +37899,7 @@ static void mset_boot_card(void)
     static char conf[4096], card[128];
     long n = pm_read_file(MSET_BOOT_CONF, conf, sizeof conf - 1), m, v;
     if (n <= 0) n = pm_read_file(MSET_BOOT_RIG, conf, sizeof conf - 1);
+    if (n <= 0) n = pm_read_file(MSET_BOOT_S3, conf, sizeof conf - 1);
     int menu = 1;
     long secs = -1;
     unsigned k;
@@ -38034,6 +38039,16 @@ static void mset_text(pm_addr at, unsigned room, const char *s)
     for (; i <= room; i++) d[i] = 0;
 }
 
+/* a descriptor's display kind: a u32 on Spike 2; on Spike 3 a u16, the page number the u16 after it (PAD-2141) */
+static void mset_kind(volatile int *d, int kind)
+{
+#if PM_A64
+    *(volatile unsigned short *)((volatile unsigned char *)d + mset_off[3]) = (unsigned short)kind;
+#else
+    d[mset_off[3] / 4] = kind;
+#endif
+}
+
 /* the value row becomes setting k's: range and kind first (the menu's own checks), then its words, then the value */
 static void mset_show(unsigned k)
 {
@@ -38042,7 +38057,7 @@ static void mset_show(unsigned k)
     d[mset_off[1] / 4] = o->min;
     d[mset_off[2] / 4] = o->max;
     d[mset_off[0] / 4] = o->def;
-    if (mset_off[3] >= 0 && o->kind > 0) d[mset_off[3] / 4] = o->kind;
+    if (mset_off[3] >= 0 && o->kind > 0) mset_kind(d, o->kind);
     mset_text(mset_row, mset_row_room, o->cap);
     mset_text(mset_help, mset_help_room, o->help);
     if (mset_sel_help && o->pick[0]) mset_text(mset_sel_help, mset_sel_room, o->pick);   /* Simon (2026-12-02) */
@@ -38056,8 +38071,11 @@ static void mset_step(void)
     unsigned long now = pm_ms();
     if (s < 1 || s > mset_n) return;               /* the store not read yet (0), or nothing of ours */
     if (!mset_cur) {
+        const volatile unsigned char *b = (const volatile unsigned char *)(unsigned long)mset_sel;
         mset_cur = s;
         mset_since = now;
+        say("more settings: MORE SETTINGS's record reads %02x %02x %02x %02x %02x %02x %02x %02x", b[0], b[1], b[2],
+            b[3], b[4], b[5], b[6], b[7]);            /* PAD-2141: the store's record, as the game loaded it */
         mset_show(s);
         say("more settings: MORE SETTINGS reads %u - the next row is %s (%u)", s, mset_opt[s].cap, mset_word[s]);
         return;
@@ -38232,9 +38250,17 @@ static void mset_arm(void)
     mset_load();
     if (!mset_n) return;
 #if PM_A64
-    say("more settings: off - the shared rows are Spike 2's only");
-    mset_n = 0;
-    return;
+    if (msub_slots) {                                         /* PAD-2141: the sub-pages are Spike 2's */
+        say("more settings: off - settings.cfg names sub-pages, which are Spike 2's only");
+        mset_n = 0;
+        return;
+    }
+    mset_sel += (pm_addr)game_base;                           /* PAD-2141: the program's own addresses, moved */
+    mset_val += (pm_addr)game_base;
+    mset_desc += (pm_addr)game_base;
+    if (mset_help) mset_help += (pm_addr)game_base;
+    if (mset_row) mset_row += (pm_addr)game_base;
+    if (mset_sel_help) mset_sel_help += (pm_addr)game_base;
 #endif
     if (msub_slots) {                                         /* Simon (2026-12-02): sub-pages of Custom Code */
         for (k = 0; k < msub_slots; k++) {
@@ -38269,7 +38295,7 @@ static void mset_arm(void)
                 mset_opt[msub_on[k].k].cap, mset_opt[msub_on[k].k].key, mset_word[msub_on[k].k]);
         return;
     }
-    if (!maps_has(mset_sel, 5, MAP_R) || !maps_has(mset_val, 5, MAP_R) || !maps_has(mset_desc, 44, MAP_R)
+    if (!maps_has(mset_sel, 5, MAP_R) || !maps_has(mset_val, 5, MAP_R) || !maps_has(mset_desc, MSET_DESC_SIZE, MAP_R)
         || (mset_help && !maps_has(mset_help, mset_help_room + 1, MAP_R))
         || (mset_row && !maps_has(mset_row, mset_row_room + 1, MAP_R))
         || (mset_sel_help && !maps_has(mset_sel_help, mset_sel_room + 1, MAP_R))) {
@@ -38278,7 +38304,7 @@ static void mset_arm(void)
         return;
     }
     /* the descriptor and the strings may sit in the program's read-only pages (and pages that hold code: kept so) */
-    span = ((unsigned long)mset_desc & 0xfffu) + 44u;
+    span = ((unsigned long)mset_desc & 0xfffu) + MSET_DESC_SIZE;
     mprotect((void *)((unsigned long)mset_desc & ~0xffful), (span + 0xfffu) & ~0xffful, 7);
     if (mset_help) {
         span = ((unsigned long)mset_help & 0xfffu) + mset_help_room + 1u;
@@ -38832,13 +38858,15 @@ static void hist_settled(unsigned v)
 #else
     syscall(39 /* mkdir */, HIST_DIR_RT, 0755);
 #endif
-    if (v == 0) {
+    /* PAD-2141: the row counts from 1 (1 Off, 2 On - its default - 3 Clear), on a row of its own and on MORE
+     * SETTINGS' alike; 0 was read as Off and 2 as Clear, so setting it back to On wiped the games */
+    if (v <= 1) {
         hist_touch(HIST_DIR_RT "/off");
         say("game history: GAME HISTORY set to Off - the machine records no more games");
-    } else if (v == 1) {
+    } else if (v == 2) {
         unlink(HIST_DIR_RT "/off");
         say("game history: GAME HISTORY set to On - the machine records every game");
-    } else if (v == 2) {
+    } else if (v == 3) {
         hist_touch(HIST_DIR_RT "/off");
         hist_touch(HIST_DIR_RT "/wipe");
         say("game history: GAME HISTORY set to Clear - the recorded games are deleted, recording stops");
@@ -41060,8 +41088,9 @@ static void cr_arm(void)
  *   block <id>    a named mode's start (`site block_start_<id>`) with its object (`data block_obj_<id>`); never one
  *                 without an object (a plain-C start's arguments are its own)
  * A request with no player up waits up to STARTM_WAIT_MS for one: the app puts a game in play when it sees the wait.
- * Every outcome is one "start a mode:" line in mode.log, which the tab shows. */
-#if !PM_A64
+ * Every outcome is one "start a mode:" line in mode.log, which the tab shows.
+ * PAD-2141: Spike 3 too. Its `rule` route reads the port's rule table (s3rule_obj, below): the manager's getter is a
+ * virtual the 64-bit compiler inlined into its callers, so the table it reads is named instead. */
 #define STARTM_WAIT_MS 90000u
 #define STARTM_POLL_TICKS 8u
 /* PAD-2004: `after` - a start-menu pick's start waits this long after its ball starts (the game's own ball start first) */
@@ -41086,10 +41115,65 @@ static const char *startm_name(const char *route, unsigned n, char *buf, unsigne
 }
 
 /* the start itself: 1 called, 0 refused (why says why) */
+#if PM_A64
+/* PAD-2141: rule `id`'s object on Spike 3: entry `id` of the port's rule table (`data stock_rule_table`, `value
+ * stock_rule_count` entries of 8 bytes), taken only while it is mapped and holds the vtable pointer the port's `rule`
+ * row names (a program address, moved by game_base); 0 with `why` said, else */
+static pm_addr s3rule_obj(unsigned id, const char **why)
+{
+    struct stock_rule *x = stock_rule(id);
+    pm_addr t = data("stock_rule_table"), obj;
+    long n = pm_port_value("stock_rule_count", 0);
+    if (!x || !t || (long)id >= n) {
+        *why = "this build's port cannot fetch that mode";
+        return 0;
+    }
+    if (!maps_has(t + 8ul * id, 8, MAP_R) || !(obj = *(const pm_addr *)(unsigned long)(t + 8ul * id))) {
+        *why = "the game's rule table has no object for it yet";
+        return 0;
+    }
+    if (!maps_has(obj, 8, MAP_R) || *(const pm_addr *)(unsigned long)obj != x->vt) {   /* rule_line moved it by game_base */
+        *why = "its object is not the mode the port names (another build?)";
+        return 0;
+    }
+    return obj;
+}
+
+/* the object's virtual `slot` (8-byte slots), mapped in the game's code, else 0 */
+static pm_addr s3rule_fn(pm_addr obj, long slot)
+{
+    pm_addr vt = *(const pm_addr *)(unsigned long)obj, f;
+    if (slot < 0 || slot > 255 || !maps_has(vt + 8ul * (unsigned long)slot, 8, MAP_R)) return 0;
+    f = ((const pm_addr *)(unsigned long)vt)[slot];
+    return f && maps_has(f, 4, MAP_R | MAP_X | MAP_GAME) ? f : 0;
+}
+
+/* the mode runs for the player up: its running virtual (`value stock_slot_running`), 1 or 0; -1 cannot tell */
+static int s3rule_running(unsigned id)
+{
+    const char *why;
+    pm_addr obj = s3rule_obj(id, &why), f = obj ? s3rule_fn(obj, pm_port_value("stock_slot_running", -1)) : 0;
+    if (!f) return -1;
+    return (((unsigned (*)(pm_addr))(unsigned long)f)(obj) & 1u) != 0;
+}
+#endif
+
 static int startm_call(const char *route, unsigned n, const char **why)
 {
     char key[32];
     *why = "";
+#if PM_A64
+    if (str_eq(route, "rule") && data("stock_rule_table")) {   /* else PAD-2153's placed rules */
+        pm_addr obj = s3rule_obj(n, why), f;
+        if (!obj) return 0;
+        if (!(f = s3rule_fn(obj, pm_port_value("stock_slot_start", -1)))) {
+            *why = "its start is not in the game's code";
+            return 0;
+        }
+        ((void (*)(pm_addr))(unsigned long)f)(obj);          /* Start(this) */
+        return 1;
+    }
+#endif
     if (str_eq(route, "rule")) {
         struct stock_rule *x = stock_rule(n);
         long s = pm_port_value("stock_slot_start", -1);
@@ -41387,7 +41471,7 @@ static void msel_arm(void)
                 msel.only = 1;
             } else if (str_starts(p, "reset ")) {
                 p += 6;
-                prc_reset_fn = (pm_addr)number(&p, &ok);
+                prc_reset_fn = (pm_addr)number(&p, &ok) + (pm_addr)game_base;   /* PAD-2141: a PIE's, moved */
                 if (!ok || !maps_has(prc_reset_fn, 4, MAP_R)) prc_reset_fn = 0;
             } else if (str_starts(p, "save_row ")) {          /* round 7: PRACTICE BALL SAVE's word */
                 p += 9;
@@ -41416,7 +41500,7 @@ static void msel_arm(void)
                 p += is_ball ? 5 : 6;
                 v = (pm_addr)number(&p, &ok);
                 if (ok && is_ball) cfg_ball = (long)v;
-                else if (ok) cfg_table = v;
+                else if (ok) cfg_table = v + (pm_addr)game_base;   /* PAD-2141: a PIE's, moved (0 on Spike 2) */
             } else if ((str_starts(p, "mode ") || str_starts(p, "mode\t")) && msel.n < N_MSEL
                        && msel_line(p + 5, route, sizeof route, &num, &name)) {
                 str_copy(msel_mode[msel.n].route, sizeof msel_mode[msel.n].route, route, sizeof route);
@@ -41636,8 +41720,14 @@ static int prc_running(int i)
     unsigned n = msel_mode[i].n;
     int k = -1;
     if (str_eq(r, "rule")) {
-        struct pm_stock_rule *x = pm_stock_rule(n);
-        k = x ? pm_stock_active(x) : -1;
+#if PM_A64
+        if (data("stock_rule_table")) k = s3rule_running(n);   /* PAD-2141: the mode's own running virtual */
+        else
+#endif
+        {
+            struct pm_stock_rule *x = pm_stock_rule(n);
+            k = x ? pm_stock_active(x) : -1;
+        }
     } else if (str_eq(r, "wizard")) {
         const unsigned *o = wizm_obj((int)n, 0);
         k = o ? wizm_active(o) : -1;
@@ -42314,8 +42404,13 @@ static unsigned (*prc_add_fn(void))(unsigned, unsigned, unsigned, unsigned)
     if (lb_add_game) return lb_add_game;
     if (!a || !maps_has(a, 4, MAP_R)) return 0;
     w = *(const unsigned *)(unsigned long)a;
+#if PM_A64
+    if (!a64_is_bl(w)) return 0;                 /* PAD-2141: a bl */
+    return (unsigned (*)(unsigned, unsigned, unsigned, unsigned))a64_bl_target((unsigned long)a, w);
+#else
     if ((w & 0xFF000000u) != 0xEB000000u) return 0;
     return (unsigned (*)(unsigned, unsigned, unsigned, unsigned))(unsigned long)bl_target((unsigned)a, w);
+#endif
 }
 
 static void prc_fresh_proc(void)
@@ -42456,6 +42551,7 @@ static void prc_ball_end(void)
 static void prc_arm(void)
 {
     chg_getters_hook();
+    balls_at_arm();                          /* PAD-2141: Spike 3's balls reads say the practice game's rounds */
     if (coop_ball_msg < 0) coop_ball_find();
     msel_live = 1;
     prc.end_ok = fn("challenge_end_ball") != 0;
@@ -42475,27 +42571,6 @@ static void prc_arm(void)
         ? "the menu on the BALL line" : !chg_balls_hooked() ? "the game as long as its own (no balls getter: no menu)"
         : "the game's end (no BALL line, proc_sleep or flipper buttons: no menu)");
 }
-#else
-static void startm_arm(void) {}
-static void msel_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity)
-{
-    (void)id; (void)level; (void)flags; (void)polarity;
-}
-static int msel_shows(void) { return 0; }
-static void msel_picked(int k) { (void)k; }
-static int msel_insider(void) { return -1; }
-static void msel_session_start(void) {}
-static void msel_arm(void) {}
-static int msel_wanted(void) { return 0; }
-static int prc_on(void) { return 0; }
-static void prc_ball_end(void) {}
-static void prc_bonus_seen(void) {}
-static unsigned prc_change(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
-{
-    prc_held = 0;
-    return coop_change_game(r0, r1, r2, r3);
-}
-#endif
 
 /* PAD-1793: the app's "Play one game with PAD's modes off" puts this file on the card and restarts the game. The
  * runtime deletes it first (so a crash in that game still leaves the next start with PAD's modes) and hooks

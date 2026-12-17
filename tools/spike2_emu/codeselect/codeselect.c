@@ -125,7 +125,16 @@
 /* boot_menu=hidden: how long the start-up screen waits for the right flipper,
  * and what it says (Simon, 2026-11-22: "The short menu is OK at power up") */
 #define PEEK_MS 2500
+#ifdef SEL_COIN_DOOR
+/* Spike 3 (PAD-2141): the menu cannot read the flippers, so the coin door's SELECT opens it */
+#define PEEK_TEXT "Hold SELECT on the coin door for the boot menu"
+#define PEEK_EV   EV_SELECT
+#define PEEK_KEY  "SELECT"
+#else
 #define PEEK_TEXT "Hold the right flipper for the boot menu"
+#define PEEK_EV   EV_RIGHT
+#define PEEK_KEY  "the right flipper"
+#endif
 /* select.sh --reboot's note: the game asked for the menu (CODESELECT_MENU_FLAG overrides) */
 #define MENU_FLAG "/data/codeselect.menu"
 /* the service menus' BOOT MENU / BOOT MENU TIMER: the card's one value, kept by padmenu.so (menu_rows=on) */
@@ -2506,13 +2515,13 @@ int main(int argc, char **argv)
             gfx_text_center(&g, font, px, g.w / 2, (int)(718 * s), cut, L.th.rgb[TH_FOOTER]);
         }
         screen_texture(&g, &egl, headless, invert);
-        sel_say("boot menu hidden: %d ms to hold the right flipper, else card %d (%s)",
-                PEEK_MS, home + 1, conf_card_face(&c, home)->title);
+        sel_say("boot menu hidden: %d ms to hold %s, else card %d (%s)",
+                PEEK_MS, PEEK_KEY, home + 1, conf_card_face(&c, home)->title);
         while (!g_stop && !want) {
             long long now = sel_now_ms();
             while ((ev = input_poll(in, now)) != EV_NONE)
-                if (ev == EV_RIGHT) want = 1;
-            if (input_held(in, EV_RIGHT)) want = 1;
+                if (ev == PEEK_EV) want = 1;
+            if (input_held(in, PEEK_EV)) want = 1;
             if (now >= until) break;
             audio_pump(au, now);
             present(&g, &egl, headless, invert);
@@ -2520,10 +2529,10 @@ int main(int argc, char **argv)
         }
         if (!want) {
             chosen = home;
-            sel_say("boot menu hidden: no right flipper - booting card %d", chosen + 1);
+            sel_say("boot menu hidden: no %s - booting card %d", PEEK_KEY, chosen + 1);
             goto testcard_done;
         }
-        sel_say("boot menu hidden: right flipper - the menu opens");
+        sel_say("boot menu hidden: %s - the menu opens", PEEK_KEY);
     }
 
     /* the menu comes up here, and again on the way back from the TEST CARD ENTRY */

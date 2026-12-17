@@ -92,6 +92,7 @@ def with_button_shots(shots, game, arch="arm", reserved=0, proven=False):
     is the game's "a playfield switch was hit"). A Spike 3 port (*arch* ``a64``) gets them only when *proven* (PAD-2074:
     its edge point feeds the buttons as Spike 2's does, run on Pokemon 0.88); the others get none."""
     shots = list(shots)
+    # parity: Spike 3 gets button shots only once its edge hook is proven on the emulator
     if arch == "a64" and not proven:
         return tuple(shots), ()
     used = 1 | int(reserved)

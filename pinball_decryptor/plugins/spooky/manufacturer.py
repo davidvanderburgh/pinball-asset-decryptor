@@ -39,6 +39,8 @@ class SpookyManufacturer(Manufacturer):
         # (off by default: recovering the pack adds minutes)
         extract_categories=(("godot", "Godot project", False),),
         extract_categories_extra=True,
+        # PAD-2160: the Scenes tab lays out Looney Tunes' Godot scenes
+        godot_scenes=True,
         replace_audio=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Spooky games ship their video as loose files inside the archive,
@@ -116,6 +118,17 @@ class SpookyManufacturer(Manufacturer):
                      reason="zstd-compressed Clonezilla images (BJ, LT)",
                      install_hint="apt-get install zstd python3-zstandard (in WSL)"),
     )
+
+    def video_variants_offer(self, assets_dir, rels):
+        # PAD-2135: random clips, kept with the title's modes (plugins/mode_clips.py); the runtimes of Unity,
+        # Godot and Rick and Morty pick one each time the game plays the clip
+        from .. import mode_clips as MC
+        from . import custom_modes as SM
+        try:
+            why = SM.clips_refusal(SM.label_for_extract(assets_dir))
+        except Exception:                                   # noqa: BLE001 - a project the reader cannot place
+            why = SM.CLIPS_NO_TITLE
+        return MC.offer(rels, why)
 
     def video_slot_dirs(self, assets_dir):
         """Scan the tree the game shipped, not the scratch Extract generated.

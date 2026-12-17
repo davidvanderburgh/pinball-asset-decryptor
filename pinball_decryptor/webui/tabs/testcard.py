@@ -71,7 +71,7 @@ class TestCardTab(TabService):
         self.set(rows=rows, counts=lst.counts(), source=lst.source,
                  source_ok=source_ok, out=lst.out,
                  # PAD-1586: the card it is made from is a Spike 3 one: its own words and route
-                 s3=bool(source_ok and tc.is_spike3_source(lst.source)),
+                 s3=bool(source_ok and tc.is_spike3_source(lst.source)),  # parity: dispatch, each era has its own test card source
                  busy=self._busy, log=self._lines[-400:], pct=self._pct, step=self._step,
                  msg=list(self._msg), max=tc.MAX_ITEMS, full=len(lst.items) >= tc.MAX_ITEMS,
                  network=dict(lst.network, wifi_name=_wifi["name"]), wifi_open=_wifi["open"],
@@ -229,7 +229,7 @@ class TestCardTab(TabService):
             return False
         lst = tc.shared()
         address = self._address()
-        if tc.is_spike3_source(lst.source):
+        if tc.is_spike3_source(lst.source):  # parity: gap, not ported yet: Send to machine of a Spike 3 test card
             raise RpcError("Send to machine is for a Spike 2 test card: write a Spike 3 one to an SD card")
         if not lst.network.get("ssh"):
             raise RpcError("Tick Remote access first: the test card you send must let this computer in again")
@@ -394,8 +394,8 @@ class TestCardTab(TabService):
         work = pad_temp.mkdtemp(prefix="pad_testcard_")
         ok, why = False, ""
         try:
-            s3 = tc.is_spike3_source(source)
-            if s3:
+            s3 = tc.is_spike3_source(source)  # parity: dispatch, each era has its own test card builder
+            if s3:  # parity: dispatch, each era has its own test card builder
                 # PAD-1586: a Spike 3 test card carries no sounds; PAD-2147: remote access and the menu's Wi-Fi,
                 # but no extra room and no Wi-Fi start-up
                 if any(it.kind == "sound" for it in items):
@@ -406,16 +406,18 @@ class TestCardTab(TabService):
                     self._say("test card: " + tc.S3_NO_NETWORK)
                 net = dict(tc.NETWORK_DEFAULTS, ssh=net["ssh"])
             staged = tc.stage(items, os.path.join(work, "files"), None, log=self._say,
-                              cancel=lambda: self._cancel, clips=not s3)
+                              cancel=lambda: self._cancel, clips=not s3)  # parity: Spike 3 test card has no clips
             if self._cancel:
                 why = "canceled"
                 return
             self._say("test card: %d of %d item%s, and the default PAD test card"
                       % (len(staged), len(items), "" if len(items) == 1 else "s"))
             sel = os.environ.get("PAD_MULTIBOOT_SELECTOR") or (
+                # parity: dispatch, each era has its own selector
                 mbc.backend_for("s3").selector_default if s3 else mbc.DEFAULT_SELECTOR_DIR)
             form = types.SimpleNamespace(images=[types.SimpleNamespace(path=source)], volume=50,
                                          selector_dir=sel, tests=[],
+                                         # parity: dispatch, each era has its own platform name
                                          platform="s3" if s3 else "stern", colour_profiles={})
             media = os.path.join(work, "media")
             cmds = mbc.testcard_commands(form, out, media, test_specs=tc.test_specs(staged, mbc.wsl),
@@ -548,6 +550,7 @@ class TestCardTab(TabService):
             self._msg = ("ok", "Test card built: %s (%.2f GB). Write it to a card like any card image; "
                                "it boots %s into the TEST CARD menu." % (
                                    out, size, "your Stern Spike 3 machine"
+                                   # parity: dispatch, each era has its own wording
                                    if tc.is_spike3_source(tc.shared().source) else "any Stern Spike 2 machine"))
         elif why == "canceled":
             self._msg = ("warn", "Test card canceled. %s is unfinished." % os.path.basename(out))

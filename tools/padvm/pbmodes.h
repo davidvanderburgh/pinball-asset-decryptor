@@ -270,6 +270,10 @@ static void pm_box(int *at, const char *v)
 }
 
 static int pbf_wanted(const char *dir);                           /* PAD-2120: the score feed (pb_feed.h) */
+static int pbl_wanted(const char *dir);                           /* PAD-2139: the light shows (pb_lights.h) */
+static void pbl_id(const char *v);
+static void pbl_load(void);
+static void pbl_tick(void);
 static void pb_feed_arm(const char *dir);
 static int feed_count_name_ok(const char *s);                     /* PAD-2137: jjp_feed.c's, via pb_feed.h */
 
@@ -314,6 +318,7 @@ static void pm_init(void)
             sscanf(v, "%d %d %d %d %d %d %d", &PL.hc_on, &PL.hc[0], &PL.hc[1], &PL.hc[2], &PL.hc[3], &PL.df_on, &PL.df);
         else if (!strcmp(k, "pbuttons")) sscanf(v, "%d %d", &PL.btn[0], &PL.btn[1]);
         else if (!strcmp(k, "coop")) { PL.co_style = atoi(v) == 2 ? 2 : atoi(v) == 1 ? 1 : 0; PL.co = PL.co_style; }
+        else if (!strcmp(k, "lampid")) pbl_id(v);                 /* PAD-2139: a show light's lamp number */
         else if (!strcmp(k, "addr")) {
             char nm[40];
             unsigned long x;
@@ -420,7 +425,7 @@ static void pm_init(void)
     }
     free(ln);
     fclose(f);
-    if (!PM.n && (role == 2 || !pbf_wanted(d))) { say("modes: %s has no modes", p); return; }   /* PAD-2120: the feed alone */
+    if (!PM.n && (role == 2 || (!pbf_wanted(d) && !pbl_wanted(d)))) { say("modes: %s has no modes", p); return; }   /* PAD-2120: the feed alone */
     for (int i = 0; i < PM.n; i++) {                              /* PAD-2130: each start scales from these */
         pm_mode_t *b = &PM.m[i];
         b->b_seconds = b->seconds; b->b_complete = b->complete; b->b_ball_save = b->ball_save;
@@ -518,6 +523,7 @@ static void pm_init(void)
     PM.on = 1;
     pm_place_hook();
     pb_feed_arm(d);                                               /* PAD-2120: the score feed, when scorefeed.cfg asks */
+    pbl_load();                                                   /* PAD-2139: the light shows, when lights.show is here */
     say("modes: %d mode%s for this game (%s board)%s", PM.n, PM.n == 1 ? "" : "s", PM.fast ? "a FAST" : "PB's I/O",
         PM.ball_set ? "" : "; an older cfg: no balls, ball save, holds, music or lamp colours");
 }
@@ -534,6 +540,7 @@ static long pm_player_score(int up)
 }
 
 #include "pb_feed.h"                                              /* PAD-2120: the score feed */
+#include "pb_lights.h"                                            /* PAD-2139: the light shows */
 
 static void pm_pay(long pts)
 {
@@ -1384,6 +1391,7 @@ static void pm_tick(void)
 {
     if (!PM.on || role != 1 || pm_busy) return;
     pm_busy = 1;
+    pbl_tick();                                                   /* PAD-2139 */
     if (vm_done_mode >= 0) {                                       /* PAD-2037: a mode's video mode is over */
         int i = vm_done_mode, won = vm_done_result == 1;
         long pts = vm_done_pts;

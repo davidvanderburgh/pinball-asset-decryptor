@@ -101,6 +101,8 @@ static long now_ms(void)
 }
 
 static void *sym(const char *name) { return name && *name ? dlsym(RTLD_DEFAULT, name) : NULL; }
+#define PCL_LOG lg
+#include "padclips.h"                /* PAD-2135: random clips */
 
 /* PAD-1982: music_duck = game | light | none | <0-100>: the share of the music kept under a callout's full dip. */
 static int duck_of(const char *file, const char *v)
@@ -2340,6 +2342,10 @@ static int sg_recent_sample(void *smp)
     for (int k = 0; k < 16; k++) if (sg_recent[k] == smp && t - sg_recent_at[k] < 3000) return 1;
     return 0;
 }
+static void lsh_sound(void *v, int stream);     /* PAD-2139: light shows (jjp_lights.c) */
+static volatile int lsh_ses_ready;              /* PAD-2139: media_loader listed the game's se_ */
+static void *lsh_ptr(void);
+static void lsh_voice_end(void *v);
 /* the game's name for a voice: the se_ whose sample it plays (a stream has none) */
 static const char *sg_name(void *v, int stream)
 {
@@ -2365,7 +2371,7 @@ static int sg_start(void *v, int stream)
         if (hz) { sg_len_logged++; lg("mode sound: %.2f s long", (double)n / hz); }
     }
     if (mute && !ours) sg_starts[ch >= 0 && ch < 7 ? ch + 1 : 0]++;
-    if (ours || ch < 0 || !(mute & (1u << ch))) return 1;
+    if (ours || ch < 0 || !(mute & (1u << ch))) { if (!ours) lsh_sound(v, stream); return 1; }
     sg_refused++;
     if (sg_refused_logged < 80) { sg_refused_logged++; lg("game sounds: the game's %s (channel %d) not played: muted", sg_name(v, stream), ch); }
     return 0;
@@ -2381,6 +2387,7 @@ static void sg_forget(void *v)
 {
     pthread_mutex_lock(&sg_mu);
     sg_voice_t *e = sg_slot(v, 0);
+    lsh_voice_end(v);                      /* PAD-2139 */
     if (e) { e->dead = 1; e->mixer = NULL; }
     for (int i = 0; i < sg_nfades; i++) if (sg_fades[i].v == v) sg_fades[i--] = sg_fades[--sg_nfades];
     pthread_mutex_unlock(&sg_mu);
@@ -2723,7 +2730,7 @@ bool al_set_sample_instance_playing(void *i, bool on)
     static bool (*r)(void *, bool); if (!r) r = gs_real("al_set_sample_instance_playing");
     if (on && !sg_start(i, 0)) return false;
     if (!on && !sg_game_may_stop(i)) return true;     /* PAD-1991 */
-    if (!on) ov_stop(i);                   /* PAD-1991 */
+    if (!on) { ov_stop(i); lsh_voice_end(i); }        /* PAD-1991, PAD-2139 */
     return r(i, on);
 }
 bool al_stop_sample_instance(void *i)
@@ -2731,6 +2738,7 @@ bool al_stop_sample_instance(void *i)
     static bool (*r)(void *); if (!r) r = gs_real("al_stop_sample_instance");
     if (!sg_game_may_stop(i)) return true;                 /* PAD-1991 */
     ov_stop(i);                            /* PAD-1991 */
+    lsh_voice_end(i);                      /* PAD-2139 */
     return r(i);
 }
 bool al_detach_sample_instance(void *i)
@@ -2743,6 +2751,7 @@ bool al_set_audio_stream_playing(void *st, bool on)
 {
     static bool (*r)(void *, bool); if (!r) r = gs_real("al_set_audio_stream_playing");
     if (on && !sg_start(st, 1)) return false;
+    if (!on) lsh_voice_end(st);            /* PAD-2139 */
     return r(st, on);
 }
 void al_destroy_sample_instance(void *i)
@@ -2821,7 +2830,9 @@ static struct {
 
 static void av_resolve(void)
 {
-    av.open_input = sym("avformat_open_input"); av.find_info = sym("avformat_find_stream_info");
+    av.open_input = gs_real("avformat_open_input");    /* PAD-2135: past our hook */
+    if (!av.open_input) av.open_input = sym("avformat_open_input");
+    av.find_info = sym("avformat_find_stream_info");
     av.best = sym("av_find_best_stream"); av.alloc_ctx = sym("avcodec_alloc_context3");
     av.par_to_ctx = sym("avcodec_parameters_to_context"); av.open2 = sym("avcodec_open2");
     av.pkt_alloc = sym("av_packet_alloc"); av.frame_alloc = sym("av_frame_alloc");
@@ -3018,6 +3029,7 @@ static void *media_loader(void *arg)
         for (int k = 0; k < pms[i].nat; k++) want |= pms[i].at[k].own;
     }
     want |= vm_wants_music();
+    want |= lsh_ptr() != NULL;                  /* PAD-2139: a light show finds its song among the game's se_ */
     if (!want) return NULL;
     al_load_sample_ = sym("al_load_sample");
     se_csi = sym("_ZN11SoundEffect23create_sample_instancesEPKc");
@@ -3035,6 +3047,7 @@ static void *media_loader(void *arg)
     }
     lg("own sounds: %d of the game's %d sounds loaded", last, nses);
     learn_se_layout();
+    lsh_ses_ready = 1;                    /* PAD-2139: ses[] is whole */
     for (int i = 0; i < npm; i++) {              /* music = se_*: one of the game's own (PAD-1948) */
         pm_t *m = &pms[i];
         if (strncmp(m->music_file, "se_", 3) || !update_music_fn) continue;
@@ -7681,15 +7694,24 @@ static struct { long tid, t; char path[160]; } gs_last[GS_PATHS];
 static struct { void *bmp; char name[64]; } *gs_files;
 static int gs_capfiles, gs_probe = -1, gs_nprobe[8];
 static long gs_tid(void) { return syscall(SYS_gettid); }
+static char gs_clip[400];                             /* PAD-2135: the clip file the game opened last */
+static long gs_clip_tid, gs_clip_t;
 static void gs_opened(const char *p, int which)
 {
-    if (!p || !installed) return;
+    if (!p || (!installed && !pcl_on)) return;
     const char *dot = strrchr(p, '.');
     if (!dot || strchr(dot, '/')) return;
     static const char *const ext[] = { ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga", ".dds", ".webm", ".mp4", ".ogv", NULL };
     int pic = 0;
-    for (int i = 0; ext[i]; i++) if (!strcasecmp(dot, ext[i])) pic = 1;
+    for (int i = 0; ext[i]; i++) if (!strcasecmp(dot, ext[i])) pic = 1 + (i >= 7);
     if (!pic || strstr(p, "/padmodes/") || !strstr(p, "/jjpe/")) return;     /* the game's own, never ours */
+    if (pic == 2 && pcl_on) {                         /* PAD-2135: a clip, for avformat_open_input below */
+        pthread_mutex_lock(&pcl_mx);
+        gs_clip_tid = gs_tid(); gs_clip_t = now_ms();
+        snprintf(gs_clip, sizeof gs_clip, "%s", p);
+        pthread_mutex_unlock(&pcl_mx);
+    }
+    if (!installed) return;
     if (gs_probe < 0) { const char *e = getenv("JJP_MODS_SCREEN_PROBE"); gs_probe = e && *e == '1'; }
     if (gs_probe && gs_nprobe[which]++ < 6) lg("screen probe: open%d %s", which, p);
     long t = gs_tid();
@@ -7754,6 +7776,48 @@ FILE *fopen64(const char *p, const char *m)
     static FILE *(*r)(const char *, const char *); if (!r) r = gs_real("fopen64");
     gs_opened(p, 3);
     return r(p, m);
+}
+/* PAD-2135: RANDOM CLIPS.  The game reads a clip through its file manager (opened by path, decrypted with a key
+ * from that path, checked against the signed list) and hands FFmpeg the bytes through its own I/O context, so the
+ * file it opens can't be swapped.  FFmpeg's open can: when the clip just opened (the URL, or the clip file this
+ * thread - or failing that any thread - opened in the last 3 s) has extras in clips.cfg, the open reads the plain
+ * extra from the modes folder instead, by path.  The game still frees its own I/O context.  AVFormatContext.pb is
+ * at 0x20 in every FFmpeg from 2 to 7. */
+int avformat_open_input(void **ps, const char *url, const void *fmt, void **opts)
+{
+    static int (*r)(void **, const char *, const void *, void **); if (!r) r = gs_real("avformat_open_input");
+    if (!r) return -1;
+    if (!pcl_on) return r(ps, url, fmt, opts);
+    const char *alt = url && strchr(url, '/') ? pcl_map(url) : NULL;
+    if (!alt) {
+        char clip[400] = "";
+        long t = gs_tid(), now = now_ms();
+        pthread_mutex_lock(&pcl_mx);
+        if (*gs_clip && now - gs_clip_t < 3000 && (gs_clip_tid == t || now - gs_clip_t < 1000)) {
+            snprintf(clip, sizeof clip, "%s", gs_clip);
+            *gs_clip = 0;
+        }
+        pthread_mutex_unlock(&pcl_mx);
+        if (*clip) alt = pcl_map(clip);
+    }
+    if (!alt) return r(ps, url, fmt, opts);
+    void *pb = ps && *ps ? *(void **)((char *)*ps + 0x20) : NULL;
+    if (pb) *(void **)((char *)*ps + 0x20) = NULL;   /* FFmpeg opens the file itself */
+    if (ps && *ps) {                                   /* and closes it: a game that marked its own I/O as custom */
+        static int (*og)(void *, const char *, int, int64_t *);       /* would leave ours open at every close */
+        static int (*os)(void *, const char *, int64_t, int);
+        if (!og) og = gs_real("av_opt_get_int");
+        if (!os) os = gs_real("av_opt_set_int");
+        int64_t ff = 0;
+        if (og && os && og(*ps, "fflags", 0, &ff) >= 0 && (ff & 0x80)) os(*ps, "fflags", ff & ~(int64_t)0x80, 0);
+    }
+    int rc = r(ps, alt, fmt, opts);
+    if (rc >= 0 || !pb) return rc;
+    lg("random clips: %s would not open (%d); the game's own plays", alt, rc);
+    static void *(*alloc)(void); if (!alloc) alloc = gs_real("avformat_alloc_context");
+    if (!alloc || !(*ps = alloc())) return rc;       /* FFmpeg freed the game's context on the failure */
+    *(void **)((char *)*ps + 0x20) = pb;
+    return r(ps, url, fmt, opts);
 }
 void *al_load_bitmap_flags_f(void *fp, const char *ident, int fl)
 {
@@ -8064,6 +8128,8 @@ static int stage_waiting(pm_t *m)
     return 0;
 }
 
+#include "jjp_lights.c"                   /* PAD-2139: light shows */
+
 void al_flip_display(void)
 {
     if (!real_flip) real_flip = dlsym(RTLD_NEXT, "al_flip_display");
@@ -8072,7 +8138,7 @@ void al_flip_display(void)
         pthread_mutex_lock(&mu);
         hud_in_flip = 1;                          /* PAD-1987: our own draws are never the game's bar */
         gs_frame();                               /* PAD-1515: a census of the game's own frame, before ours */
-        if (!our_lb && npm) build_lamp_buffer();
+        if (!our_lb && (npm || lsh)) build_lamp_buffer();
         load_pictures();                          /* on the render thread: bitmaps are GL textures */
         vm_start_loader();                        /* PAD-1674: a video mode's pictures, read into memory */
         per_frame();
@@ -8080,6 +8146,7 @@ void al_flip_display(void)
         menu_frame();
         ts_frame();                               /* PAD-1992: a challenge's score table in attract */
         co_frame();                               /* PAD-2137: co-op's result and records in attract */
+        lsh_frame();                              /* PAD-2139: a light show, while its song plays */
         int drew = 0; pm_t *shown = NULL;
         for (int i = 0; i < npm && !drew; i++)
             if (running(&pms[i]) && !pms[i].paused) {
@@ -9109,8 +9176,10 @@ static void *installer(void *arg)
         if (*game_name && gn && *gn && strcmp(gn, game_name)) lg("score feed: these files are for %s; not this game", game_name);
         else feed_install(moddir);
     }
+    pcl_load(moddir);                  /* PAD-2135: random clips, with modes or alone */
     cc_modes_loaded = 1;               /* PAD-2019: the modes' rows are declared */
-    if (!npm && !nst) { watch_only(); return NULL; }
+    lsh_load();                        /* PAD-2139: the light shows, on a card of modes or of only them */
+    if (!npm && !nst && !lsh) { watch_only(); return NULL; }
     /* Wait for the game's static constructors: a Switch gets its dispatch
      * pointer at +0x10 when its ctor runs. */
     for (int t = 0; t < 600; t++) {

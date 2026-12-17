@@ -73,8 +73,16 @@ if [ -n "${MENU_PICK:-}" ] && [ "${MENU_OPEN:-}" = flippers ]; then
     for m in $(seq 1 10); do grep -aqE "${MENU_SEEN:-appended|on the start menu as entry}" $L && break 2; sleep 1; done
   done
   echo "[play] attract menu after $t try(s): $(grep -aE "${MENU_SEEN:-appended|on the start menu as entry}" $L | tail -1 | cut -c1-160)"
-  for m in $(seq 1 ${MENU_STEPS:-16}); do grep -aqE "$MENU_PICK" $L && break; $P sw "$SLOT" "${MENU_SW:-RIGHT FLIPPER BUTTON}"; sleep 2; done
+  # PAD-2141: MENU_FOLDER (a mode.log regex: a folder entry on the way, PRACTICE's GAME MODES) is opened with ACTION_SW
+  opened=0
+  for m in $(seq 1 ${MENU_STEPS:-16}); do grep -aqE "$MENU_PICK" $L && break
+    if [ -n "${MENU_FOLDER:-}" ] && [ $opened = 0 ] && grep -aqE "$MENU_FOLDER" $L; then
+      opened=1; echo "[play] folder at $(date +%T): Action opens it"; $P sw "$SLOT" "${ACTION_SW:-ACTION BUTTON}"; sleep 3; continue
+    fi
+    $P sw "$SLOT" "${MENU_SW:-RIGHT FLIPPER BUTTON}"; sleep 2; done
   echo "[play] menu after $m step(s) at $(date +%T): $(grep -aE "$MENU_PICK" $L | tail -1 | cut -c1-160)"
+  [ -n "${SHOTS:-}" ] && { sleep 1.5; F=$(ls /var/tmp/pad-s3/slot$SLOT/frames/frame_*.png 2>/dev/null | sort -t_ -k2 -n | tail -2 | head -1)
+    [ -n "$F" ] && cp "$F" "$SHOTS/menu_pick.png"; }
 fi
 for k in $(seq 1 8); do
   # a retry drops its coins again: coins dropped while the game is still booting are not counted (PAD-1289, Pokemon)
@@ -246,6 +254,18 @@ edge)
     for s in "${fl[@]}"; do $P sw "$SLOT" "$s" 600; sleep 2; done
   done
   sleep 10 ;;
+practice)   # PAD-2141 (MENU_FOLDER + MENU_PICK: one of the game's own modes under PRACTICE): the game's own Start of the
+  # mode, the mode running HOLD s, the ball drained, then the practice menu; SHOTS (a dir) gets the glass at each step
+  shot() { [ -n "${SHOTS:-}" ] || return 0; sleep 1.5
+    F=$(ls /var/tmp/pad-s3/slot$SLOT/frames/frame_*.png 2>/dev/null | sort -t_ -k2 -n | tail -2 | head -1)
+    [ -n "$F" ] && cp "$F" "$SHOTS/$1.png"; }
+  for k in $(seq 1 120); do grep -aqE "start a mode: .*started|is running" $L && break; sleep 1; done
+  echo "[play] mode after ${k}s: $(grep -aE "start a mode|is running" $L | tail -1 | cut -c1-180)"; shot started
+  sws "$SHOT_SWS" 2; sleep "${HOLD:-25}"; shot running
+  for d in $(seq 1 ${DRAINS:-1}); do echo "[play] drain $d at $(date +%T): $(drain)"; sleep 10; done
+  for k in $(seq 1 90); do grep -aqE "practice mode: (the )?menu|practice menu" $L && break; sleep 1; done
+  sleep 4; shot menu
+  grep -aE "practice|start a mode|PRACTICE" $L | grep -av "row found\|armed\|waits in\|a pick is" | cut -c1-200 | tail -24 ;;
 challenge)   # PAD-1506 (MENU_PICK picked the entry): wait out the picked game's first ball, then drain to its end
   for k in $(seq 1 120); do grep -aqE "END|ended" $L && break; sleep 1; done
   for d in $(seq 1 ${DRAINS:-3}); do echo "[play] drain $d: $(drain)"; sleep 8; plunge > /dev/null; sleep 4; done

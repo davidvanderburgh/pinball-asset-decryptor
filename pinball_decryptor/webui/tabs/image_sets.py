@@ -34,6 +34,7 @@ class ImageSetsService(TabService):
 
     def _stern(self):
         mfr = self.mfr
+        # parity: image sets are Stern scene variants
         return mfr is not None and getattr(mfr, "key", "") == "stern"
 
     def _hook(self):

@@ -384,6 +384,7 @@ def read_layout(f, size=None, any_size=False):
         raise CardSizeError("its boot and system partitions are not where a "
                             "Spike 2 card has them")
     t3, s3, c3 = e[2]
+    # parity: this resize only handles the Spike 2 card layout
     if t3 != LINUX or s3 != P3_START or not c3:
         raise CardSizeError("its games partition is not where a Spike 2 card "
                             "has it")

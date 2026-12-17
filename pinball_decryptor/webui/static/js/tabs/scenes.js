@@ -8,6 +8,8 @@ import { SetPicker } from "../core/image_sets.js";
 import { ScenesPage, ScenesActions } from "./text_scenes.js";
 import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
 import { FontBar, fontBarOpenAtStart, rememberFontBarOpen } from "./scene_fonts.js";
+import { GodotScenesPage, GodotActions, GODOT_INTRO } from "./godot_scenes.js";
+import { ApScreensPage, ApActions, AP_INTRO, AP_DEFS_INTRO } from "./ap_screens.js";
 
 const INTRO = "Each scene of the card, drawn the way the machine draws it. Click a picture or a line of text to move, resize, recolour, hide or re-layer it, or add your own; Write puts it on the card. Preview colors change only the preview: the card is not changed.";
 
@@ -40,6 +42,38 @@ function ThemeStrip({ s }) {
 export default function ScenesTab() {
   const p = useNs("scenes");
   const s = useNs("text_scenes");
+  // PAD-2160: a game made with Godot has a scene editor of its own
+  if (p.kind === "godot") return html`<${GodotTab} p=${p} />`;
+  if (p.kind === "ap") return html`<${ApTab} p=${p} />`;
+  return html`<${SternScenes} p=${p} s=${s} />`;
+}
+
+function GodotTab({ p }) {
+  const g = p.godot || {};
+  let body;
+  if (p.empty === "no_project") {
+    body = html`<${Empty} title="No project folder yet" icon="folder">Extract a card on the Extract tab with Godot project ticked (or open a project), and its scenes show here.<//>`;
+  } else {
+    body = html`<${GodotScenesPage} g=${g} empty=${p.empty} mfr=${p.maker} />`;
+  }
+  return html`<div class="cpd-shell"><div class="page scenes-page">
+    <${PageHead} title="Scenes" sub=${GODOT_INTRO}><${GodotActions} g=${g} /><//>
+    ${body}
+  </div></div>`;
+}
+
+function ApTab({ p }) {
+  const a = p.ap || {};
+  const body = p.empty === "no_project"
+    ? html`<${Empty} title="No project folder yet" icon="folder">Extract a card on the Extract tab (or open a project), and its loading screen and text styles show here.<//>`
+    : html`<${ApScreensPage} a=${a} empty=${p.empty} />`;
+  return html`<div class="cpd-shell"><div class="page scenes-page">
+    <${PageHead} title="Scenes" sub=${a.defs ? AP_DEFS_INTRO : AP_INTRO}><${ApActions} a=${a} /><//>
+    ${body}
+  </div></div>`;
+}
+
+function SternScenes({ p, s }) {
   // PAD-350: the Color profiles bar on the right edge, open as it was left; PAD-452: the Font
   // bar's tab under it.  One of the two is open at a time, so the preview keeps its room
   const [colors, setColorsState] = useState(() => barOpenAtStart("scenes"));

@@ -657,7 +657,8 @@ def _sidx_new_files(reader, jobs, work, log):
 
 
 def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, hand_setting=0, saved_setting=0,
-                cvd_setting=0, spk_setting=0, diff_setting=0):
+                cvd_setting=0, spk_setting=0, diff_setting=0, coop_rows=None, comp_setting=0, video_setting=0,
+                history_setting=0):
     """PAD-1272: ``(plan, remove)`` - the project's modes for this card, and its score
     feed (:func:`.spike3_modes.plan`, or None), and whether the card carries an
     earlier build's modes that this build, with none, takes off.  A mode that
@@ -668,7 +669,9 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
                                   log, coop_setting=coop_setting, coop_ok=coop_ok,
                                   hand_setting=hand_setting, saved_setting=saved_setting,
                                   cvd_setting=cvd_setting, spk_setting=spk_setting,    # PAD-1607
-                                  diff_setting=diff_setting)                          # PAD-2061
+                                  diff_setting=diff_setting,                          # PAD-2061
+                                  coop_rows=coop_rows, comp_setting=comp_setting,     # PAD-2141
+                                  video_setting=video_setting, history_setting=history_setting)
     except MW.ModeWriteError as e:
         raise PipelineError("Encode", "Modes: %s. Nothing was written." % e) from None
     if mplan is not None:
@@ -680,7 +683,8 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
                 line = "Handicaps: " + line[len("handicaps: "):] if line.startswith("handicaps: ") else "H" + line[1:]
             log(line if line.startswith(("Score feed:", "Random clips:", "Screen times:", "Co-op play:", "Handicap",
                                         "Prolonged Competition:", "Records on the high scores:",   # PAD-1327
-                                        "Color-blind inserts:", "Spoken scores:"))                 # PAD-1607
+                                        "Color-blind inserts:", "Spoken scores:",                  # PAD-1607
+                                        "Video modes:", "Game history:"))                          # PAD-2141
                 else "Modes: %s" % line,
                 "info")
         return mplan, False
@@ -773,9 +777,17 @@ def write_card(original_path, assets_dir, output_path, log=None,
         saved_setting = menu.live(MS.SAVED_PROGRESS) if menu is not None else 0     # PAD-1402
         cvd_setting = menu.live(MS.COLOUR_BLIND) if menu is not None else 0        # PAD-1607
         spk_setting = menu.live(MS.SPOKEN_SCORES) if menu is not None else 0
+        # PAD-2141: the co-op rows (coop.cfg), PROLONGED COMPETITION (comp.cfg), VIDEO MODES and GAME HISTORY
+        coop_rows = ({k: menu.live(k) for k in (MS.ALT_AVAIL, MS.ALT_STYLE, MS.ALT_PICK, MS.COOP_AWARDS,
+                                                MS.COOP_PICK_TIME) if menu.live(k)} if menu is not None else {})
+        comp_setting = menu.live(MS.PROLONGED_COMP) if menu is not None else 0
+        video_setting = menu.live(MS.VIDEO_MODES) if menu is not None else 0
+        history_setting = menu.live(MS.GAME_HISTORY) if menu is not None else 0
         mplan, mremove = _plan_modes(assets_dir, reader, work, log, coop_setting=coop_setting,
                                      coop_ok=coop_ok, hand_setting=hand_setting, saved_setting=saved_setting,
-                                     cvd_setting=cvd_setting, spk_setting=spk_setting, diff_setting=diff_setting)
+                                     cvd_setting=cvd_setting, spk_setting=spk_setting, diff_setting=diff_setting,
+                                     coop_rows=coop_rows, comp_setting=comp_setting, video_setting=video_setting,
+                                     history_setting=history_setting)
         sounds = plan_sounds(reader, assets_dir, baseline, work, log, check,
                              adds=mplan.sound_adds if mplan is not None else None,
                              own_db=getattr(mplan, "own_db", None))

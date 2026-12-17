@@ -235,8 +235,8 @@ class ServiceMenuTab(TabService):
             if key == "video_modes" and not preview.enabled("modes"):   # PAD-1668: part of the mode maker's preview
                 continue
             if (key == "coop_play" and not spike3
-                    or (key in SM.ALT_SUB_KEYS or key in (SM.MSEL_KEY, SM.PSAVE_KEY, SM.PIDLE_KEY)) and spike3):
-                continue                                # Simon (2026-12-02): Spike 3's row, or Spike 2's three
+                    or key in (SM.MSEL_KEY, SM.PSAVE_KEY, SM.PIDLE_KEY) and spike3):
+                continue                                # Simon (2026-12-02): Spike 3's row; PAD-2141: the style rows too
             if key in SM.GAIN_KEYS:                     # PAD-1909: only for the music modes the project has
                 if key not in has:
                     continue
@@ -256,6 +256,8 @@ class ServiceMenuTab(TabService):
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on and SM.MSEL_KEY in ticked else (
                     "Ticked, but Practice Mode is not, so it is not on the card." if on else "Not on the card."))
+            elif key in SM.BOOT_KEYS and spike3:        # PAD-2141: the Spike 3 boot menu has no rows yet
+                row.update(note="Spike 2 cards only for now. A Spike 3 card leaves this row out.")
             elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.MSEL_KEY):   # needs nothing in the project; unticked to start with
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on else "Not on the card.")

@@ -119,6 +119,61 @@ def editions_wanted(project, log):
     return names
 
 
+def history_row_asked(project):
+    """PAD-2141: whether the Service menu tab ticks GAME HISTORY (pad-rec.so records each game on Spike 3 too)."""
+    from . import service_menu as SvM
+    return SvM.HISTORY_KEY in SvM.on_keys(project)
+
+
+def _history_row():
+    from . import game_history as GH
+    return (MS.GAME_HISTORY, GH.MENU_VALUES, GH.MENU_NAMES, {"default": GH.MENU_DEFAULT, "help_text": GH.MENU_HELP})
+
+
+def video_row_asked(project):
+    """PAD-2141: whether the project has a video mode, so VIDEO MODES goes in the operator menu (as on Spike 2: the
+    runtime reads the row through videomodes.cfg once the mode is on the card)."""
+    from . import video_modes_setting as VMS
+    return VMS.project_wants(project)
+
+
+def _video_row():
+    from . import video_modes_setting as VMS
+    return (MS.VIDEO_MODES, VMS.MENU_VALUES, (), {"default": VMS.MENU_DEFAULT, "help_text": VMS.MENU_HELP,
+                                                  "from_zero": True})
+
+
+def coop_more_rows(project):
+    """PAD-2141: the co-op rows the Service menu tab ticks each on its own (MODES AVAILABLE, DEFAULT STYLE, STYLE
+    SELECTION, CO-OP AWARDS, CHARACTER PICK TIME), when co-op play goes on this Spike 3 build. coop.cfg names their
+    live values, as on Spike 2 (coop_play.rows_text, extra_lines)."""
+    from . import coop_play as CP
+    from . import spike3_modes
+    if not CP.load(project) or spike3_modes.coop_wanted(project) is None:
+        return []
+    rows = [(k, n, (), {"default": d, "help_text": h, "from_zero": True}) for k, n, h, d in CP.alt_rows(project)]
+    rows += [(k, n, (), dict(o, default=d, help_text=h)) for k, n, h, d, o in CP.extra_rows(project)]
+    return rows
+
+
+def comp_rows(project):
+    """PAD-2141: PROLONGED COMPETITION, ticked on the Service menu tab, when Prolonged Competition goes on this build
+    (comp.cfg ``setting`` names its live value)."""
+    from . import prolonged_comp as PCo
+    from . import service_menu as SvM
+    from . import spike3_modes
+    if PCo.ROW_KEY not in SvM.on_keys(project) or spike3_modes.comp_wanted(project) is None:
+        return []
+    return [(PCo.ROW_KEY, 2, (), {"default": 2, "help_text": PCo.ROW_HELP, "onoff": True})]
+
+
+def more_rows(project):
+    """PAD-2141: the Spike-2 rows a Spike 3 card now carries too, in the engine's order."""
+    return (coop_more_rows(project) + comp_rows(project)
+            + ([_video_row()] if video_row_asked(project) else [])
+            + ([_history_row()] if history_row_asked(project) else []))
+
+
 def rows_wanted(project):
     """The project's rows this module puts on a Spike 3 card (``[(key, values, names)]``, for
     :func:`grow`), quietly: :func:`plan` says why one is left out. PAD-1324's music modes grow their
@@ -138,6 +193,7 @@ def rows_wanted(project):
     if saved_row_asked(project):                        # PAD-1402
         rows.append(_saved_row())
     rows += access_rows(project)                        # PAD-1607
+    rows += more_rows(project)                          # PAD-2141
     return rows
 
 
@@ -181,9 +237,42 @@ _LEFT = {
                       "color-blind colors are always on on this card."),             # PAD-1607, as on Spike 2
     MS.SPOKEN_SCORES: ("Spoken scores: SPOKEN SCORES could not be added to the operator menu (%s), so this card "
                        "says no scores."),
+    # PAD-2141
+    MS.SAVED_PROGRESS: ("Saved progress: SAVED PROGRESS could not be added to the operator menu (%s), so the modes' "
+                        "saved progress is kept but nothing on the machine clears it."),
+    MS.ALT_AVAIL: ("Co-op play: MODES AVAILABLE could not be added to the operator menu (%s), so the start menu "
+                   "offers the co-op games the project picked."),
+    MS.ALT_STYLE: ("Co-op play: DEFAULT STYLE could not be added to the operator menu (%s), so co-op games start in "
+                   "the project's default style."),
+    MS.ALT_PICK: ("Co-op play: STYLE SELECTION could not be added to the operator menu (%s), so players pick the style "
+                  "as the project set it."),
+    MS.COOP_AWARDS: ("Co-op play: CO-OP AWARDS could not be added to the operator menu (%s), so co-op games always "
+                     "end with the awards."),
+    MS.COOP_PICK_TIME: ("Co-op play: CHARACTER PICK TIME could not be added to the operator menu (%s), so players "
+                        "get the project's pick time."),
+    MS.PROLONGED_COMP: ("Prolonged Competition: PROLONGED COMPETITION could not be added to the operator menu (%s), "
+                        "so it is always on the start menu."),
+    MS.VIDEO_MODES: ("Video modes: VIDEO MODES could not be added to the operator menu (%s), so the video modes "
+                     "always play as made (Normal)."),
+    MS.GAME_HISTORY: ("Game history: GAME HISTORY could not be added to the operator menu (%s). The machine records "
+                      "its games; Machine care turns that off."),
 }
 #: PAD-1326: a row whose absence is no warning (the part goes on without it)
 _QUIET = (MS.HANDICAP, MS.COLOUR_BLIND)
+
+#: PAD-2141: what each newer row does, once it is on (the Spike 2 engine's own words)
+_DOES = {
+    MS.SAVED_PROGRESS: "set it to Clear to delete what the modes saved. A factory reset clears it too.",
+    MS.ALT_AVAIL: "it picks which co-op games the start menu offers.",
+    MS.ALT_STYLE: "it picks the style a co-op game starts in.",
+    MS.ALT_PICK: "it says whether players pick the co-op style.",
+    MS.COOP_AWARDS: "On by default. Off: co-op games end without the awards.",
+    MS.COOP_PICK_TIME: "the seconds players get to pick a character. 0: no limit.",
+    MS.PROLONGED_COMP: "On by default. Off: the start menu has no Prolonged Competition.",
+    MS.VIDEO_MODES: "Normal by default. 0 turns the video modes off.",
+    MS.GAME_HISTORY: "On by default. Off: the machine records no more games. Clear: it deletes the games it holds and "
+                     "stops recording.",
+}
 
 
 def _placed(s, names, log):
@@ -209,6 +298,9 @@ def _placed(s, names, log):
     elif s.key == MS.SPOKEN_SCORES:
         log("Spoken scores: SPOKEN SCORES is in the operator menu (%s), Off to start with: set it to On and the "
             "machine says each player's score at the end of each ball." % s.where, "info")
+    elif s.key in _DOES:                                # PAD-2141
+        lead = _LEFT[s.key].split(":", 1)[0]
+        log("%s: %s is in the operator menu (%s): %s" % (lead, MS.SETTINGS[s.key][1], s.where, _DOES[s.key]), "info")
 
 
 def plan(project, reader, work, log=None):
@@ -220,11 +312,9 @@ def plan(project, reader, work, log=None):
     from . import spike3_modes
     log = log or (lambda *a, **k: None)
     names = editions_wanted(project, log)
-    coop = coop_row_asked(project)
-    hand = hand_row_asked(project)
-    wanted = (([(MS.EDITION, len(names), names)] if names else [])
-              + ([_coop_row()] if coop else []) + ([_hand_row()] if hand else [])
-              + access_rows(project))                   # PAD-1607: COLOR BLIND, SPOKEN SCORES
+    # PAD-2141: every row rows_wanted lists (GAME DIFFICULTY and SAVED PROGRESS went only into the music modes'
+    # program before, so a card without music modes had neither), EDITION when editions_wanted said it goes
+    wanted = [w for w in rows_wanted(project) if w[0] != MS.EDITION or names]
     if not wanted:
         return None
 

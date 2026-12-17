@@ -656,8 +656,26 @@ def screen_times_wanted(project, game_raw, log, real_card=True):
                                 ext4_available=None if real_card else (lambda: (True, "")))
 
 
+def _menu_prof(project, history_setting):
+    """PAD-2141: the title a plan carrying only service menu rows names (GAME HISTORY alone), else None."""
+    if not history_setting:
+        return None
+    from .clip_variants import project_title
+    return project_title(project, probe=True)
+
+
+def _history_cfg(work, setting):
+    from . import game_history as GH
+    os.makedirs(work, exist_ok=True)
+    path = os.path.join(work, GH.CFG_NAME)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(GH.cfg_text(setting))
+    return path
+
+
 def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, ""), coop_setting=0, coop_ok=True,
-         hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0):
+         hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0, coop_rows=None,
+         comp_setting=0, video_setting=0, history_setting=0):
     """The project's modes for the Spike 3 games volume *reader*, built into *scratch*, or
     None when it has none this card can carry (each reason said in the log, as a Spike 2
     Write leaves modes out: the rest of the project is still written). Raises
@@ -710,7 +728,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         code = MW.code_mode_list(project)        # PAD-1295: compiled for the card's 64-bit ARM
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None):
+            and not cabs and acc_opts is None and not history_setting):    # PAD-2141: GAME HISTORY alone too
         return None
 
     def left(why):
@@ -727,7 +745,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             modes, code = left(why)
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None):
+            and not cabs and acc_opts is None and not history_setting):    # PAD-2141: GAME HISTORY alone too
         return None
     state, target = card_state(reader)
     if state == "multiboot":
@@ -773,7 +791,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                          else ([], None))
     if (not modes and not code and not feed and not slots and not stime and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None):
+            and not cabs and acc_opts is None and not history_setting):
         return None
     used, adds = [], {}
     hud, bank = b"", b""
@@ -833,7 +851,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             with open(mus_prog, "wb") as f:
                 f.write(mus.program)
             if (coop_prof is not None or hand_prof is not None or saved_setting or cvd_setting
-                    or spk_setting):
+                    or spk_setting or coop_rows or comp_setting or video_setting or history_setting):   # PAD-2141
                 # PAD-1326: the machine runs the music modes' program, MUSIC MODE grown first and then the rows
                 # of spike3_menu.rows_wanted: CO-OP PLAY's and HANDICAP's live values are read off that same grow
                 # (PAD-1607: and COLOR BLIND's and SPOKEN SCORES')
@@ -856,6 +874,14 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                     saved_setting = live.get(MS.SAVED_PROGRESS, 0)   # PAD-1402: the same grow's row
                 if cvd_setting:
                     cvd_setting = live.get(MS.COLOUR_BLIND, 0)       # none: the preset always on, as on Spike 2
+                if coop_rows:                                  # PAD-2141: the co-op rows, the same grow's
+                    coop_rows = {k: live[k] for k in coop_rows if live.get(k)}
+                if comp_setting:
+                    comp_setting = live.get(MS.PROLONGED_COMP, 0)
+                if video_setting:
+                    video_setting = live.get(MS.VIDEO_MODES, 0)
+                if history_setting:
+                    history_setting = live.get(MS.GAME_HISTORY, 0)
                 if spk_setting:
                     spk_setting = live.get(MS.SPOKEN_SCORES, 0)
                     if not spk_setting and speak is not None:
@@ -868,8 +894,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                 adds[cp] = list(adds.get(cp) or ()) + list(news)
     if (not modes and not code and not feed and not slots and not stime and mus is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
-            and not cabs and acc_opts is None):   # PAD-1326: co-op or handicaps alone; PAD-1327: or Competition
-        return None
+            and not cabs and acc_opts is None and not history_setting):   # PAD-1326: co-op or handicaps alone;
+        return None                                                        # PAD-1327: or Competition; PAD-2141
 
     words_cfg = ""
     if speak is not None:                           # PAD-1607: the words' sword lines, in the music modes' file or own
@@ -909,9 +935,14 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      cabs=cabs or None, cabs_prof=cabs_prof,                          # PAD-1379
                      cabs_sids=cab_sids(reader, os.path.dirname(target), game_raw, cabs, log) if cabs else None,
                      access=access, access_prof=acc_prof,                            # PAD-1607
+                     coop_rows=coop_rows or None, comp_setting=comp_setting,          # PAD-2141
+                     video_setting=video_setting, menu_prof=_menu_prof(project, history_setting),
                      read_card=read_card, scan_card=scan_card)
     if result is None:
         return None
+    if history_setting:                             # PAD-2141: history.cfg, GAME HISTORY for the runtime
+        result.history_file = _history_cfg(os.path.join(scratch, "history"), history_setting)
+        result.lines.append("game history: the service menu's GAME HISTORY (Off, On, Clear) reaches the game recorder")
     if words_cfg:                                   # PAD-1607: the words alone (no music modes): their sounds.cfg
         result.sounds_file = words_cfg
     payload = MW.p2_payload(result, os.path.join(scratch, "modes", "padmode"), project=project,
@@ -930,7 +961,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      ("attract items: ", "Attract items: "),                            # PAD-1328
                      ("expression lights: ", "Expression lights: "),                    # PAD-1379
                      ("color-blind inserts: ", "Color-blind inserts: "),                # PAD-1607
-                     ("spoken scores: ", "Spoken scores: ")):
+                     ("spoken scores: ", "Spoken scores: "),
+                     ("video modes: ", "Video modes: "), ("game history: ", "Game history: ")):   # PAD-2141
         lines = [(cap + l[len(low):]) if l.startswith(low) else l for l in lines]
     if mus is not None and getattr(mus, "profile", None) is not None:      # PAD-1908
         lines.append("Audio profiles: AUDIO PROFILE (%s) goes on the operator menu's %s."

@@ -31,6 +31,12 @@ class PedrettiManufacturer(Manufacturer):
         extract=True, write=True, modpack=True, apply_delta=False,
         iso=False, replace_audio=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
+        # No Text tab (PAD-2159).  Funhouse 2.0's game checks its files,
+        # so its Write takes sounds only.  TOTAN Remake's words are in its
+        # aarch64 ``update/pp``, which reaches them through adrp/add pairs
+        # rather than stored pointers (Cactus Canyon's ARM ``pin`` editor,
+        # cgc/pin_text, can't find them), and no TOTAN update has been on
+        # hand to build and prove an editor for it against.
         # TOTAN Remake's display pictures (Funhouse 2.0 has none to swap:
         # image_slot_dirs finds no pictures folder in its projects)
         replace_image=True)

@@ -64,11 +64,12 @@ class _Reader(object):
         start = self.i
         t = self.d[self.i:self.i + 1]
         self.i += 1
-        if t in (b"0", b"N", b"F", b"T", b"S", b"."):
+        if t in (b"T", b"F"):
+            return t == b"T"
+        if t in (b"0", b"N", b"S", b"."):
             return None
         if t == b"i":
-            self.i += 4
-            return None
+            return self.u32()
         if t == b"I" or t == b"g":
             self.i += 8
             return None

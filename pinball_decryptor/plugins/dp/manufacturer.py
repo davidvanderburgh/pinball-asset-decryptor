@@ -36,6 +36,12 @@ class DutchPinballManufacturer(Manufacturer):
         # multi-frame .cdmd are clips (Videos tab), and the stills Extract
         # decodes under _DECODED VIDEOS are views only.
         replace_image=True,
+        # PAD-2159: the Text tab.  TBL and Bride of Pinbot 2.0 are Python
+        # games in a PyInstaller program; the rows are the lines their code
+        # draws, edited in that program (tbl_text).  Most of their words are
+        # pictures, on the Images tab.  AAIW's game is a native program on
+        # its disk image that never comes into the project, so it has none.
+        replace_text=True,
         # PAD-2127: the Video tab's "Check image..." quality report and its
         # source search read this maker's clips through extract_videos().
         video_quality_report=True, video_source_search=True,
@@ -49,6 +55,14 @@ class DutchPinballManufacturer(Manufacturer):
         # PAD-2155: custom modes inside the game's procgame (tools/proc_modes)
         dp_modes=True,
     )
+    # PAD-2159: AAIW has no text rows (see replace_text)
+    text_empty_hint = ("Extract the game again to read its text. Alice in "
+                       "Wonderland has no text to edit here.")
+
+    def ensure_text_manifest(self, assets_dir, log_cb=None):
+        from . import tbl_text
+        return tbl_text.ensure_manifest(assets_dir, log_cb)
+
     # Direct-SSD: read/write the game's physical SSD without an .img/.zip.
     direct_ssd_extract_phases = ("Copy from SSD", "Checksums")
     direct_ssd_write_phases = ("Scan", "Write to SSD")

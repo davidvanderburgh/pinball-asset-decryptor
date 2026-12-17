@@ -180,9 +180,9 @@ per scene.
 
 - **Games:** 2 (The Big Lebowski, Alice's Adventures in Wonderland)
 - **Reads:** The Big Lebowski: `.zip` (full + delta updates); Alice: `.img` (Clonezilla auto-installer)
-- **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
-  Profile, Write, Mod Pack, Compare, Emulate, Multi-boot, Modes, Video
-  Modes, Network, Visual Pinball
+- **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
+  Text, Color Profile, Write, Mod Pack, Compare, Emulate, Multi-boot, Modes,
+  Video Modes, Network, Visual Pinball
 - **Inside the tabs:** Apply Delta, Direct SSD
 
 - **Unencrypted.** Both games ship plain files.

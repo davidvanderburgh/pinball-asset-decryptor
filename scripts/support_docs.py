@@ -123,6 +123,7 @@ DETAIL_FLAGS = {
     "multiboot", "modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes", "video_modes",
     "replace_audio", "replace_video", "replace_image", "scenes", "replace_text",
     "partition_explorer", "settings_editor", "compare", "dmd_shades",
+    "godot_scenes", "ap_screens",
     # options and details inside a tab
     "iso", "audio_duration_names", "dongle_extract", "asset_filters",
     "write_version_date", "audio_loop_inject", "audio_keep_length_override",

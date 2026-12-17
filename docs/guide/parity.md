@@ -22,7 +22,7 @@ The last row is how much of what could apply each platform has.
 | Replace Video | ✓ | ✓ | · |  | · | ✓ | ✓ | PAD-2163 | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replace Images | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Replace Text |  | PAD-2159 |  |  |  | PAD-2159 | PAD-2159 |  | ✓ |  | PAD-2159 | ✓ | ✓ | ✓ | PAD-2159 |  |  |
-| Scenes | PAD-2160 | PAD-2160 | · |  | · | PAD-2160 | PAD-2160 |  | PAD-2160 | · | PAD-2160 | ✓ | ✓ |  | · | · | · |
+| Scenes | ✓ | ✓ | · |  | · | · | · | · | · | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Color Profile | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Themes |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Write | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
@@ -55,7 +55,7 @@ The last row is how much of what could apply each platform has.
 | Wi-Fi options |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Remote buttons | PAD-2157 | PAD-2157 | · |  | · | PAD-2157 |  |  | PAD-2157 | · | PAD-2157 | ✓ | ✓ |  | · | · | · |
 | Score feed |  | ✓ | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 41% | 44% | 23% | 29% | 15% | 49% | 60% | 21% | 49% | 15% | 50% | 97% | 100% | 41% | 69% | 15% | 31% |
+| **Share of what applies** | 44% | 47% | 23% | 29% | 15% | 50% | 62% | 21% | 50% | 15% | 53% | 97% | 100% | 41% | 69% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 
@@ -64,4 +64,5 @@ Why a cell is · (can't apply there):
 - **Apply Delta**: only Dutch Pinball and Pinball Brothers ship update deltas.
 - **PinMAME capture**: only ROM machines run under PinMAME.
 - **Test Card**: only Stern Spike 2 and Spike 3 have a factory test card.
+- **Scenes**: Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, and Dutch Pinball's screens are Python code and encoded clips, so there is no layout file to edit (PAD-2160).
 <!-- end of parity matrix -->

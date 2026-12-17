@@ -118,10 +118,19 @@ PORTS = {
     "Remote access": [("PAD-2157", ["Spooky", "PB", "BoF", "DP", "AP"])],
     "Remote buttons": [("PAD-2157", ["Spooky", "PB", "BoF", "DP", "AP"])],
     "Replace Text": [("PAD-2159", ["SAM", "JJP", "Spooky", "BoF", "DP"])],
-    "Scenes": [("PAD-2160", ["JJP", "Spooky", "PB", "BoF", "AP", "DP"])],
     "Modes": [("PAD-2162", ["Spike 1", "CGC"])],
     "Replace Video": [("PAD-2163", ["Pedretti"])],
 }
+
+
+#: rows a few platforms can't take, for a reason found when the feature was ported:
+#: (row, platforms, why). Shown as · with the reason under the table.
+CANT = [
+    ("Scenes", {"JJP", "PB", "Pedretti", "DP"},
+     "Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, "
+     "and Dutch Pinball's screens are Python code and encoded clips, so there is no "
+     "layout file to edit (PAD-2160)"),
+]
 
 
 def _native(row):
@@ -171,8 +180,12 @@ def matrix():
                 cells[p] = "on"
                 continue
             port = next((t for t, ps in PORTS.get(row, []) if p in ps), "")
+            cant = next((w for r, ps, w in CANT if r == row and p in ps), "")
             if port:
                 cells[p] = port
+            elif cant:
+                cells[p] = "n/a"
+                reasons[(row, p)] = cant
             elif native is not None and p not in native:
                 cells[p] = "n/a"
                 reasons[(row, p)] = why
@@ -229,7 +242,7 @@ def page_table(m):
              "- **ROM machines** (%s) run a game from a CPU's ROM with no operating system "
              "or files, so these can't go on them: %s." % (", ".join(p for p in m["platforms"] if p in ROM),
                                                            ", ".join(rom))]
-    for row, _plats, why in NATIVE:
+    for row, _plats, why in NATIVE + CANT:
         if any(r == row for r, _p in m["reasons"]):
             notes.append("- **%s**: %s." % (row, why))
     return _BEGIN + "\n".join(lines + notes) + "\n" + _END

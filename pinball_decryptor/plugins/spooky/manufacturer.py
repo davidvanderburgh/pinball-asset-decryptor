@@ -39,6 +39,8 @@ class SpookyManufacturer(Manufacturer):
         # (off by default: recovering the pack adds minutes)
         extract_categories=(("godot", "Godot project", False),),
         extract_categories_extra=True,
+        # PAD-2160: the Scenes tab lays out Looney Tunes' Godot scenes
+        godot_scenes=True,
         replace_audio=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Spooky games ship their video as loose files inside the archive,

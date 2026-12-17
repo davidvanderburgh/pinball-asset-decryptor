@@ -6,15 +6,14 @@ What the app can do for each manufacturer's machines, and the files it
 reads. The README has the short table; this page has the detail. How
 each tab works is in [Using the app](using-the-app.md), [Emulate](emulate.md)
 and [Multi-boot cards](multi-boot.md).
-[Parity](parity.md) has every feature against every platform in one table.
 
 ## American Pinball
 
 - **Games:** 6 (Houdini, Oktoberfest, Hot Wheels, Legends of Valhalla, Galactic Tank Force, Barry-O's BBQ)
 - **Reads:** `.pkg` (AES-256-CBC encrypted ZIP)
-- **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
-  Profile, Write, Mod Pack, Default Settings, Compare, Emulate, Modes, Video
-  Modes, Network, Visual Pinball
+- **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Scenes,
+  Color Profile, Write, Mod Pack, Default Settings, Compare, Emulate, Modes,
+  Video Modes, Network, Visual Pinball
 
 - **One key opens every title.** The game tree is an encrypted ZIP behind
   a small header, and a single static key decrypts every title from 2020
@@ -28,8 +27,8 @@ and [Multi-boot cards](multi-boot.md).
 
 - **Games:** 4 (Labyrinth, Dune, Winchester, Bon Jovi)
 - **Reads:** `.fun`
-- **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
-  Profile, Write, Mod Pack, Compare, Emulate, Multi-boot, Modes, Video
+- **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Scenes,
+  Color Profile, Write, Mod Pack, Compare, Emulate, Multi-boot, Modes, Video
   Modes, Network, Visual Pinball
 
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
@@ -326,9 +325,9 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
 
 - **Games:** 14 (Beetlejuice, Evil Dead, R&M, Halloween, Looney Tunes, etc.)
 - **Reads:** `.pkg`, `.ed`, `.scooby`, `.beetlejuice`, `.looney`, `.iso`, `.zip`
-- **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
-  Profile, Write, Mod Pack, Default Settings, Compare, Emulate, Multi-boot,
-  Modes, Video Modes, Network, Visual Pinball
+- **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Scenes,
+  Color Profile, Write, Mod Pack, Default Settings, Compare, Emulate,
+  Multi-boot, Modes, Video Modes, Network, Visual Pinball
 - **Inside the tabs:** Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in

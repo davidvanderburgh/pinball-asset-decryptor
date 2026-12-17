@@ -219,7 +219,7 @@ def test_a_spike3_build_bakes_staged_settings_through_spike3_settings(
     seen, logs = [], []
     monkeypatch.setattr(spike3, "is_spike3_card", lambda p: True)
     monkeypatch.setattr(spike3_settings, "bake",
-                        lambda card, vals, ranges=None, names=None, log=None:
+                        lambda card, vals, ranges=None, names=None, log=None, expose=None:
                         seen.append((card, vals, ranges, names)) or 3)
     obj = A.App.__new__(A.App)
     obj._defaults_baked = False

@@ -1,0 +1,15 @@
+# Strike Rush - a starter mode: the spinner starts it, the two jets score it
+name = Strike Rush
+title = STRIKE RUSH
+start = spinner
+shots = leftJet rightJet
+points = 25000
+seconds = 20
+complete = 6
+complete_points = 250000
+sound_start = bowling_strike1
+sound_shot = buttons_confirm
+sound_complete = bowling_won
+font_title = 19px_clarendon_yellow
+font_value = 13px_score
+font_timer = 10px_cambriabold_white

@@ -74,7 +74,7 @@ class _Prof:
 
 
 def test_every_proven_title_is_offered_and_the_three_without_room_say_why():
-    assert len(MS.PROVEN) == 50 and not MS.PROVEN & MS.NO_ROOM
+    assert len(MS.PROVEN) == 52 and not MS.PROVEN & MS.NO_ROOM   # PAD-2185: + Godzilla LE/Pro 1.17 beside 1.16
     assert Ed.PROVEN is MS.PROVEN and SMo.PROVEN is MS.PROVEN
     assert Ed.title_refusal(_Prof("aerosmith-1.16", "Aerosmith 1.16")) == ""
     for key in MS.NO_ROOM:

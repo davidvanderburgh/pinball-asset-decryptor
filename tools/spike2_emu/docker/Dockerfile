@@ -94,6 +94,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         xvfb x11vnc x11-utils openbox \
         libegl1 libgl1-mesa-dri libx11-6 libgles2 \
         ffmpeg \
+        `# SPIKE 3 (PAD-2186): what s3launch.sh --check asks for. cryptography` \
+        `# decrypts the card in Python (no dm-crypt in the engine's Linux),` \
+        `# numpy and PIL feed the rig's display and playfield helpers, curl and` \
+        `# xz fetch the FFmpeg headers s3vid.so is built against, and the` \
+        `# aarch64 binutils are the shims' assembler. On Apple silicon the` \
+        `# card's aarch64 game runs natively; an Intel Mac runs it through the` \
+        `# qemu-user-static above, as WSL does.` \
+        python3-cryptography python3-numpy curl xz-utils ca-certificates \
+        binutils-aarch64-linux-gnu \
         `# SAVE STATES (PAD-835). busybox-static is the static /bin/busybox` \
         `# the checkpointable (PAD_PIVOT) boot needs; the libraries are what` \
         `# the criu built above links against; sudo is how the playfield,` \

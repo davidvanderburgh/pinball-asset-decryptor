@@ -66,10 +66,13 @@ that writes it reads a 64-bit program. Census against `ports/spike3/star_wars_el
 | random clips | clips.cfg, clips in the video bank | **goes on (PAD-1323)** | done: the clip v2 route asks for no `string_new` (the runtime builds the name), the name read as an 8-byte pointer, surfaces compared at full width. A port with the clip v2 lines: Star Wars ELG's today |
 | screen times | `stime` lines in clips.cfg | **goes on (PAD-1323)** | done: the slot read and written as 8 bytes, moved by the PIE's load address; screen_time.py reads 64-bit programs (Fallout LE, Pokemon LE, Transformers LE have the screens) |
 | music modes | sounds.cfg, bank records, MUSIC MODE row | **goes on (PAD-1324)** | done: the files appended to image.bin (a music-bank song's to its own bank, PAD-1358), the record key swapped at the lookup while the setting says the mode (`mswap`), MUSIC MODE on Audio Content (found by name) in game.pad, which the hook runs; Star Wars ELG 1.10, Fallout LE 0.82, Transformers LE 0.96 (PAD-1359), Pokemon LE 0.87 (PAD-1505), Pokemon Pro 0.87 (PAD-1553) and Pokemon LE / Pro 0.88 (PAD-2016) (below) |
+| sounds in turn, attract flipper sounds | sounds.cfg `turn` / `random` / `attract` lines, records appended to image.bin | **goes on (PAD-2145)** on all eleven ported programs | `spike3_sounds`: the files appended beside their sound's record; the runtime's `sndt` and `att` read the 8-byte record key; a music mode's own files in turn are keyed on its swapped record. No menu row, so the titles with no MUSIC MODE row take them too |
+| shot sounds, jukebox | sounds.cfg `shot` lines; JUKEBOX row | left out (PAD-2145 says why) | shots: no Spike 3 port names the game's mode objects, and the runtime's "is this mode running" call is 32-bit. Jukebox: Beatles 1.29 only, as on Spike 2 |
 | editions | EDITION row, codeselect's `edition=` | **goes on (PAD-1325)** | done: `spike3_menu` grows the 64-bit program's menu (Attract Mode, found by its name); `mks3multi --editions`; nvm.c reads the Spike 3 store (tools/spike3_emu/MULTIBOOT.md). ELG 1.10, Fallout 0.81/0.82, Transformers 0.96, Pokemon LE 0.87 (PAD-1505), Pokemon Pro 0.87 (PAD-1553), Pokemon LE / Pro 0.88 (PAD-2016) take it |
 | picture settings | picture.cfg, 3 menu rows | left out | 8-byte GOT writes in a PIE; menu rows; switched off for every card anyway (OFFERED False) |
-| image sets | scenes.cfg, scn_*.radium, IMAGE SET row | **goes on (PAD-2144)** on AC/DC Remastered 0.87, Fallout LE 0.82, Pokemon LE / Pro 0.88, Star Wars ELG 1.10 and Transformers LE 0.96 | the runtime's fopen64 and fopen (every Spike 3 program opens its scenes through them) open a listed scene as the picked set's file; it reads IMAGE SET at each drmModePageFlip and keeps the pick in `pad_imageset.state` for the next start; no GOT slots (`scene_variants.stage(arch="a64")`). Census 2026-12-15: every latest build has radium scenes and imports all three calls. Star Wars 2025 LE 0.96 / Pro 0.84 and Walking Dead Remastered LE 0.92 have no DEPRECATED adjustment to take, so IMAGE SET is refused there (as CO-OP PLAY and HANDICAP are) and the build says the themes are left out. Proof: rig, Pokemon LE 0.88, `artifacts/PAD-2144/rig` |
+| image sets | scenes.cfg, scn_*.radium, IMAGE SET row | **goes on (PAD-2144)** on AC/DC Remastered 0.87, Fallout LE 0.82, Pokemon LE / Pro 0.88, Star Wars ELG 1.10 and Transformers LE 0.96 | the runtime's fopen64 and fopen (every Spike 3 program opens its scenes through them) open a listed scene as the picked set's file; it reads IMAGE SET at each drmModePageFlip and keeps the pick in `pad_imageset.state` for the next start; no GOT slots (`scene_variants.stage(arch="a64")`). Census 2026-12-15: every latest build has radium scenes and imports all three calls. Star Wars 2025 LE 0.96 / Pro 0.84 and Walking Dead Remastered LE 0.92 have no DEPRECATED adjustment to take, so IMAGE SET is refused there (as CO-OP PLAY and HANDICAP are) and the build says the themes are left out. THEMES (Simon, 2026-12-16: the whole theme, pictures, video look and music) stays Spike 2's: a Spike 3 card swaps the pictures only, so a THEMES-only tick leaves the themes off a Spike 3 card with a sentence saying to tick Image Set. Proof: rig, Pokemon LE 0.88, `artifacts/PAD-2144/rig` (again on the merged runtime, M_force2 / M_state2) |
 | co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | **goes on** (PAD-1326 core; PAD-2002 start menu, awards, characters) on all eight library programs and Pokemon LE 0.87; beside the handicaps too (PAD-2003) | PAD-2015: the pick, view, style and award cards are drawn over the game's display (picture layer, `@coop.padgfx`); the intro and picked clips play; a character's own video and the ceremony video are drawn as films (frame sheets, up to 6 s looped). Still left out: the End of Ball Bonus character (it swaps the game's own bonus clip, unmapped on Spike 3); characters get the general powers only (ball saves, Action save, add a ball) |
+| co-op play | coop.cfg, CO-OP PLAY row, HUD screens, clips | **goes on** (PAD-1326 core; PAD-2002 start menu, awards, characters) on all eight library programs and Pokemon LE 0.87; beside the handicaps too (PAD-2003) | PAD-2015: the pick, view, style and award cards are drawn over the game's display (picture layer, `@coop.padgfx`); the intro and picked clips play; a character's own video and the ceremony video are drawn as films (PAD-2142: film files streamed at full quality, up to 2 minutes looped); PAD-2142: the End of Ball Bonus character card and the ONLINE CO-OP row. Still left out: characters get the general powers only (ball saves, Action save, add a ball) |
 | handicaps | handicap.cfg, HANDICAP row | **goes on (PAD-1326, PAD-2003)** | every latest build with a port: Fallout LE, Pokemon LE/Pro, Star Wars 2025 LE/Pro, ELG, Transformers LE, Walking Dead LE; beside co-op too (PAD-2003) |
 | Prolonged Competition | comp.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | done there: the 64-bit `hook_full`, the menu's sites in its Spike 3 port, an 8-byte entry name, comp.cfg read off 64-bit programs. The newer titles' menus are of game-mode indices (Spike 2's Godzilla shape): their round is next |
 | records on the high scores | records.cfg | **goes on (PAD-1327)** on every Spike 3 title with a port | points records (the whole game or a mode of the owner's); the champion in attract on ELG and WDR (round 5); counts wait on 64-bit readers |
@@ -1437,6 +1440,8 @@ RHYTHM, IF YOU WANT BLOOD ...), so every press of the pick changes the song too,
 BALL n, so the pick never shows. Its message table (the draft could not place it) is 0x04578d38, 3683 lines, BALL %d
 line 1258, the songs 3620-3639 (the walk from "BALL %d" back over the group pointers lands on Fallout 0.82's own
 0x065fbdb8). A handicap for AC/DC needs a pick of its own (other buttons, its own line), not this one.
+AC/DC now has a port (PAD-2150, `ac_dc_remastered-0.87.port`) for its cabinet lights and song shows; it refuses
+handicaps for the reason above and co-op (no start-menu work for it yet).
 
 ## Music modes on Spike 3 (PAD-1324)
 
@@ -1471,7 +1476,9 @@ file under a 26 s carrier looped past it), so no descriptor of the game's is nee
   game stopped using; Transformers LE 0.96 joined PROVEN with PAD-1359 once PAD-1293 gave it its port. Before, a Spike 3 ELG project passed
   the Spike 2 gate by its shared `star_wars_elg-1.10` key and the Write then dropped the modes; Fallout's was refused
   with Spike 2's "update the machine's code". The rest of the sound pane that rides sounds.cfg (sounds in turn, attract
-  and shot sounds, the jukebox) says it is Spike 2's on a Spike 3 title, and a Write logs each one asked as left out.
+  and shot sounds, the jukebox) said it was Spike 2's on a Spike 3 title until PAD-2145: sounds in turn and attract
+  flipper sounds now go on every Spike 3 title with a port; shot sounds and the jukebox still say why not
+  (docs/plans/pad2145_spike3_sounds.md).
 
 Proof (2026-11-16, Spike 3 rig slot 1, hidden and MUTED, `PAD_S3_AUDIO_OUT=1` keeping the PCM; Star Wars ELG 1.10 from
 the library): a project giving 42 music beds (every stereo sound of 20 s or more) a 700 Hz tone for mode 2 and an
@@ -1739,6 +1746,25 @@ shows: the song timing, the app's Spike 3 side and the family line above.
   at 127.0 s, red at 137.0, green at 146.5 and back to the game at 156.6 (`over (its steps are over) after 30003
   ms`). The strips take G, R, B per pixel.
 
+### The game's own light shows on Spike 3 (PAD-2150)
+
+Of the nine Spike 3 programs, only AC/DC Remastered 0.87 keeps song shows of its own; Fallout keeps operator colour
+settings only, the rest hardware and brightness rows, so `cab_stock.read` gives None for them and the tab says so.
+AC/DC's rows (aarch64 PIE): 22 rows of 24 bytes `{u32 period, u32 frames, u64 original, u64 remix}` at 0x89b2b8
+(row 0 empty, period 50 ms), the requests in a list of `{u16 request, u16 0, s32 row}` at 0x752390 (21 songs,
+requests 90..110), 96 RGB pixels a frame, the frame pointers filled by the static constructor (read under unicorn).
+40 speakers take frame pixels through a fixed map (L1..L20 then R1..R20). The runtime's line is
+`songs <table> <rows> <pixels> <ids> <n>` with 64-bit rows.
+
+Rig proof (Spike 3 slot 7, AC/DC library card, hidden, muted with `PAD_S3_AUDIO_OUT=1`; kit C:/tmp/PAD-2150/rig):
+padled node 2 has 432 channels (144 pixels, G,R,B), node 7 120 (the 40 speakers). In play and attract the game's own
+painting matched the read frames exactly (request 110 original; attract songs 91, 95, 97, 104). The game copies inner
+pixels onto the outer strips: L-OUT 97..120 shows pixels 0..23, R-OUT 121..144 pixels 95 down to 72; the runtime, the
+editor and `cab_stock.pixel_of` map them the same way. A card show of request 110's remix followed its song 13 ms
+after the request and handed back after 7996 ms; a show playing request 102's frames on song 101 matched them on 156
+of 156 samples, outer strips included. Setup: fresh AC/DC settings are not free play (COINS=4, ATTRACT_WAIT=90), and
+padled needs its own folder (`PAD_S3_PADLED`), as the dump folder is made after the bridge opens it.
+
 ## Co-op and team games on the Spike 3 start menu (PAD-2002)
 
 PAD-1326 put co-op's core on four Spike 3 programs (a teammate joins with the right flipper button held and Start).
@@ -1891,3 +1917,37 @@ the game's frames at the page flip:
   ended it mid-ceremony). Pokemon LE 0.87's card is no longer on D: (0.88 replaced it), so it was not rerun; its
   0.82 pick card was drawn in the first run. A 119 MB set (films before the budget) was refused by the runtime's 96 MB
   cap - that is why the films now share the set's room with the cards.
+
+### PAD-2142: online co-op, the bonus card and full-quality films on Spike 3
+
+- **ONLINE CO-OP row.** `spike3_menu` grows the row as it does on Spike 2 (`online_row_asked`), and the score feed's
+  `online_row` reads it; 0 is Off.
+- **Films streamed.** PAD-2015's frame sheets (10 frames a second, at most 6 s, sharing the 96 MB picture set) are
+  gone. `coop_play.film_file` has ffmpeg write each video's first 2 minutes as a FILM FILE beside mode.so:
+  `PADFILM1`, width, height, frames a second, count, then an index of (offset, size) and the JPEG frames, each followed
+  by 64 zero bytes (the decoder's padding). A character's film is its card's window times 1920/1360 (the glass's
+  pixels, not the stage's); the ceremony's is 960x540. coop.cfg gets `drawn_video NAME x y w h FILE`. The runtime
+  (`gfx_stream_*`, a64 only) maps the file, decodes the frames on a thread with the game's own FFmpeg (libavcodec.so.59
+  MJPEG, libswscale to RGBA; no copy of FFmpeg ships), keeps three frames and uploads the newest with
+  glTexSubImage2D each display frame. A film shown twice (a character's pick card and bonus card) is one stream. On
+  take-off it logs frames decoded, drawn, skipped (late) and bad.
+- **End of Ball Bonus.** Spike 2 swaps the game's bonus clip; on Spike 3 the clips are not mapped, but every port names
+  the bus events `bonus_start` (0x27) and `bonus_end` (0x28). With the bonus option on, each character with a picture
+  or video gets a drawn card (`coop_play.bonus_card`, kept at twice its 360x290 and drawn at half, in `bonus_strip`'s
+  bottom-right place) and `bonus_card N SCREEN @FILM|-`; a video plays in its portrait (`bonus_film_window`, the same
+  film file). The runtime (`bcard_*`) shows the card of the teammate whose ball ended (`coop_pick_of[coop.turn]`) on
+  `bonus_start` and takes it off on `bonus_end`, the next ball start, game over or the awards ceremony.
+- **Room.** `DRAWN_MAX` 96 (16 characters' cards come to 70) and `DRAWN_FILMS` 36 (pick and bonus films and the
+  ceremony); `GFX_STREAMS` 20 files.
+- **Rig proof** (scripts/proof_pad2142_rig.py stages the card; muted, hidden; coop.cfg `hold on` so the held right
+  flipper adds the teammate): Fallout LE 0.82, two teammates, three characters. Teammate 1's pick played SAVER's
+  40 s 1280x720 test video in its card ("813 frames decoded, 785 on the glass, 0 skipped (late), 0 bad" over 32.5 s;
+  the frame counter on the glass matched 25 a second); each of SAVER's End of Ball Bonuses drew its card bottom-right
+  with the video playing (0 late, 0 bad) and took it off at `bonus_end`; GUARD, with no picture, got none; at game
+  over the ceremony video played behind the award cards (171 frames in 7 s). The films and cards were staged for
+  Star Wars ELG 1.10, Pokemon LE 0.88 and Pokemon Pro 0.88 too (every port names `bonus_start` / `bonus_end`).
+- **Menu room.** Spike 3 programs have three spare settings and no shared rows (`_shared_after` skips wide
+  tables). Grown on the real programs of those four cards: CO-OP PLAY, GAME DIFFICULTY and ONLINE CO-OP all go on;
+  with SAVED PROGRESS ticked as well, ONLINE CO-OP is the one left out (the plan says so) and online co-op then runs
+  as set up, always on, as with no row.
+- The added-ball save power's words no longer say "Anguirus's included" on games other than Godzilla.

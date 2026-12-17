@@ -473,18 +473,24 @@ def _jjp_detail(base):
 def _bof_detail(base):
     """Pull a readable label out of a `bof_*` staging name.
 
-    Names look like ``bof_<game>_extracted`` / ``bof_<game>_repack`` /
+    Names look like ``bof_[<pid>_]<game>_extracted`` / ``bof_<game>_repack`` /
     ``bof_<game>.tar.gz`` / ``bof_convert.gd`` / ``bof_tex.webp`` /
     ``bof_gdc_compile``.  We strip the known role suffixes to recover the
     game token where there is one, else fall back to the bare name.
     """
     stem = base[len("bof_"):]
+    # since PAD-2158 the names carry the run's process id: bof_<pid>_<game>
+    head, sep, rest = stem.partition("_")
+    if sep and head.isdigit():
+        stem = rest
     for suffix in ("_extracted", "_repack.tar.gz", "_repack",
                    "_mod.tar.gz", "_patched.x86_64", "_patch.sh",
                    ".tar.gz"):
         if stem.endswith(suffix):
             stem = stem[: -len(suffix)]
             break
+    # a run's own tag (pid + 8 hex, PAD-2124): bof_<game>_<pid>_<tag>_extracted
+    stem = re.sub(r"_\d+_[0-9a-f]{8}$", "", stem)
     if stem in ("convert.gd", "tex.webp", "gdc_compile"):
         return "build scratch"
     return _prettify(stem) if stem else "build scratch"

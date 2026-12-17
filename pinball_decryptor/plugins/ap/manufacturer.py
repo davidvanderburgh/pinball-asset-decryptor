@@ -1,5 +1,7 @@
 """American Pinball manufacturer plugin."""
 
+import os
+
 from ...core.registry import Capabilities, Game, InputSpec, Manufacturer
 from .formats import detect_game as _detect_game
 from .games import GAME_DB
@@ -18,8 +20,9 @@ class AmericanPinballManufacturer(Manufacturer):
     display = "American Pinball"
     games = _GAMES
     capabilities = Capabilities(
-        extract=True, write=True, modpack=False, apply_delta=False, iso=False,
+        extract=True, write=True, modpack=True, apply_delta=False, iso=False,
         replace_audio=True,
+        audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # PAD-2119: the Video Modes tab; its Make the machine's files puts the mode in the game-code package
         # (core/video_mode/deliver.py).
         video_modes=True,
@@ -27,9 +30,19 @@ class AmericanPinballManufacturer(Manufacturer):
         # any loose video clip (LCD attract / mode footage) round-trips the
         # same way audio does.  The tab self-empties for games that ship none.
         replace_video=True,
+        # Images tab (PAD-2158): the package's pictures (assets/dmd, the
+        # service-menu images, the playfield art) are loose PNG/JPG files the
+        # same whole-tree re-zip puts back.
+        replace_image=True,
+        # PAD-2127: "Check card…" and "Best quality…" on the Video tab read
+        # the clips straight out of the .pkg (extract_videos).
+        video_quality_report=True,
+        video_source_search=True,
         # Emulate tab: any title from its .pkg on the game's own
         # FakePinPROC (tools/ap_emu).
         emulate_ap=True,
+        # PAD-2155: custom modes inside the game's procgame (tools/proc_modes)
+        ap_modes=True,
     )
     input_spec = InputSpec(
         label="American Pinball game files",
@@ -57,6 +70,23 @@ class AmericanPinballManufacturer(Manufacturer):
             input_path, output_dir,
             log_cb, phase_cb, progress_cb, done_cb)
 
+    def extract_videos(self, image_path, out_dir, log=None, progress=None,
+                       cancel=None):
+        """The .pkg's clips only, decrypted in place (PAD-2127): the ZIP's
+        directory and its video members, not the whole archive."""
+        import zipfile
+        from ...core.image_videos import extract_zip_videos
+        from .crypto import AesPkgReader
+        with AesPkgReader(image_path) as raw:
+            if raw.read(4) != b"PK\x03\x04":
+                raise ValueError("%s isn't an American Pinball package (wrong "
+                                 "key or a damaged file)."
+                                 % os.path.basename(image_path))
+            raw.seek(0)
+            with zipfile.ZipFile(raw) as zf:
+                return extract_zip_videos(zf, out_dir, log=log,
+                                          progress=progress, cancel=cancel)
+
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb):
         return WritePipeline(
@@ -75,3 +105,17 @@ class AmericanPinballManufacturer(Manufacturer):
                 "3. Insert the USB drive and run CODE UPDATE from the coin-door "
                 "menu.\n"
                 "4. The machine decrypts, unzips, and reboots into the new code.")
+
+
+# My machines (PAD-2128): an American Pinball machine is the game code it
+# runs, and AP's updates page says when a newer build is out.
+from ...core import machine_kinds as _machine_kinds  # noqa: E402
+from . import machine_info as _machine_info  # noqa: E402
+_machine_kinds.register(
+    "ap", "American Pinball", _machine_info.identify, _machine_info.titles(),
+    _machine_info.version_words, "game code",
+    [("American Pinball game code", "*.pkg")],
+    "an American Pinball game code .pkg", "ap-pkg",
+    stock=_machine_info.STOCK,
+    page=_machine_info.PAGE, parse=_machine_info.parse_code_page,
+    page_words="American Pinball's updates page")

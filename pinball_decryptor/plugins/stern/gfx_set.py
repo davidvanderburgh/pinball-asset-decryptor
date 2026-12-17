@@ -51,13 +51,15 @@ def _name(n):
     return b + b"\0" * (24 - len(b))
 
 
-def pack(pictures, fonts=(), premultiplied=False, scales=None, max_side=MAX_SIDE, fonts_first=False):
+def pack(pictures, fonts=(), premultiplied=False, scales=None, max_side=MAX_SIDE, fonts_first=False, as_is=False):
     """The file's bytes. *pictures*: ``[(name, PIL image)]``; *fonts*: font specs from :func:`card_font` /
     :func:`ttf_font` (each adds its atlas as a picture named after the font; *fonts_first* puts those atlases before
     the pictures, so the runtime sends them to the GPU first - PAD-1801). *premultiplied*: store every picture's
     colours multiplied by its alpha (and say so in its flags). PAD-1673: *scales* ``{name: k}`` marks a picture drawn k
     times its size (sharper art, 1 to 4): its texels are k times the boxes the mode names, the runtime samples them so;
-    *max_side* lets such a set exceed Spike 2's side limit (Spike 3's GPU takes 4096)."""
+    *max_side* lets such a set exceed Spike 2's side limit (Spike 3's GPU takes 4096). PAD-2152: *as_is* with
+    *premultiplied*: the pictures are premultiplied already (a mode's screens, made for the game's blend), so their
+    colours are stored as they are and only flagged (a font's atlas is still premultiplied here)."""
     scales = dict(scales or {})
     pics = [(str(n), im.convert("RGBA")) for n, im in pictures]
     fonts = list(fonts)
@@ -93,8 +95,9 @@ def pack(pictures, fonts=(), premultiplied=False, scales=None, max_side=MAX_SIDE
     for cp, x, y, w, h, ox, oy, adv in glyph_rows:
         out += struct.pack("<HHHHHhhh", cp, x, y, w, h, _eighths(ox), _eighths(oy), _eighths(adv))
     assert len(out) == head
-    for _n, im in pics:
-        out += _premultiply(im.tobytes()) if premultiplied else im.tobytes()
+    atlases = {f["name"] for f in fonts}               # PAD-2152: a font's atlas is always straight, premultiplied here
+    for n, im in pics:
+        out += _premultiply(im.tobytes()) if premultiplied and (not as_is or n in atlases) else im.tobytes()
     return bytes(out)
 
 
@@ -113,8 +116,9 @@ def _eighths(v):
     return max(-32768, min(32767, int(round(v * 8))))
 
 
-def write(path, pictures, fonts=(), premultiplied=False, scales=None, max_side=MAX_SIDE, fonts_first=False):
-    data = pack(pictures, fonts, premultiplied, scales, max_side, fonts_first)
+def write(path, pictures, fonts=(), premultiplied=False, scales=None, max_side=MAX_SIDE, fonts_first=False,
+          as_is=False):
+    data = pack(pictures, fonts, premultiplied, scales, max_side, fonts_first, as_is)
     with open(path, "wb") as f:
         f.write(data)
     return len(data)

@@ -55,6 +55,7 @@ and must agree with this one byte for byte).
 """
 
 import dataclasses
+import struct
 import re
 
 from . import progreloc
@@ -616,3 +617,187 @@ def describe(report):
             % (len(done), len(report))
             + ("; %d left as they are (%s)" % (len(left), ", ".join(
                 "0x%x %s" % (r[0], r[3]) for r in left)) if left else ""))
+
+
+# ---- Spike 3: the 64-bit game program, patched in place (PAD-2149) ----------------------------
+#
+# Spike 3's game program is a 64-bit build of the same Radium renderer, with the same shaders as
+# plain text in its read-only data.  Its extension segment is not free to take (the operator
+# menu's longer rows and a mode's own clips use the one spare program header,
+# menu_settings._wide_append_segment), and a Spike 3 card is patched where it lies, file for file
+# the same size.  So the corrected shaders go into the run of zeros the linker leaves between the
+# end of the first (read-only) load segment and the page the code starts on, and that segment's
+# sizes are stretched over them: no new header, no byte added.  Measured on every Spike 3 card on
+# hand: 7 to 63 KB of zeros there, and 7 to 10 KB needed for the recommended profile.
+#
+# The program records what it changed right where the shaders go (:data:`MARK64`): every word it
+# rewrote, with the bytes that were there, and the segment's old sizes.  :func:`unpatch64` puts
+# them back, so a rebuild with another profile (or with No change) starts from the stock program.
+
+MARK64 = b"PADCP64\x00"
+_HEAD64 = struct.Struct("<8sIIQQ")            # magic, length of all of it, writes, filesz, memsz
+
+
+def _phdr_load0(raw):
+    """``(phdr file offset, p_offset, p_vaddr, p_filesz, p_memsz)`` of the first PT_LOAD, and
+    ``(p_offset, p_vaddr)`` of the second."""
+    phoff = struct.unpack_from("<Q", raw, 0x20)[0]
+    phent, phnum = struct.unpack_from("<HH", raw, 0x36)
+    loads = []
+    for i in range(phnum):
+        at = phoff + i * phent
+        typ, _fl, off, va, _pa, fsz, msz = struct.unpack_from("<IIQQQQQ", raw, at)
+        if typ == 1:
+            loads.append((at, off, va, fsz, msz))
+    if len(loads) < 2:
+        return None, None
+    return loads[0], loads[1][1:3]
+
+
+def is_a64(raw):
+    """Is *raw* a 64-bit AArch64 ELF (a Spike 3 game program)?"""
+    return raw[:5] == b"\x7fELF\x02" and struct.unpack_from("<H", raw, 0x12)[0] == 183
+
+
+def _mark64(raw):
+    """``(file offset, length, [(file offset, original bytes)], filesz, memsz)`` of the record a
+    patched 64-bit program carries, or None."""
+    l0, _l1 = _phdr_load0(raw)
+    if l0 is None:
+        return None
+    _at, off, _va, fsz, _msz = l0
+    at = raw.find(MARK64, off, off + fsz)
+    if at < 0:
+        return None
+    _m, length, n, ofsz, omsz = _HEAD64.unpack_from(raw, at)
+    p, writes = at + _HEAD64.size, []
+    for _ in range(n):
+        wo, wl = struct.unpack_from("<QB", raw, p)
+        writes.append((wo, raw[p + 9:p + 9 + wl]))
+        p += 9 + wl
+    return at, length, writes, ofsz, omsz
+
+
+def unpatch64(raw):
+    """The 64-bit game program *raw* as it was before :func:`patch64` (itself when unpatched)."""
+    m = _mark64(raw)
+    if m is None:
+        return raw
+    at, length, writes, ofsz, omsz = m
+    out = bytearray(raw)
+    for wo, old in writes:
+        out[wo:wo + len(old)] = old
+    out[at:at + length] = bytes(length)
+    l0, _l1 = _phdr_load0(raw)
+    struct.pack_into("<QQ", out, l0[0] + 0x20, ofsz, omsz)
+    return bytes(out)
+
+
+def _room64(raw):
+    """``(start, end)`` file offsets of the zeros after the first load segment that may carry
+    the shaders, or None.  Only where file offset and address agree, up to the page the next
+    segment starts on (a page shared with it would be mapped over)."""
+    l0, l1 = _phdr_load0(raw)
+    if l0 is None:
+        return None
+    _at, off, va, fsz, msz = l0
+    if off != va or fsz != msz:
+        return None
+    start = (off + fsz + 15) & ~15
+    end = min(l1[0], l1[1] & ~0xFFF)
+    if end - start < _HEAD64.size + 64 or any(raw[start:end]):
+        return None
+    return start, end
+
+
+def _rec_room(ref):
+    """The most room the record of one moved reference takes: an adrp + add pair is two
+    4-byte words, a relocated pointer its addend and its stored copy, 8 bytes each."""
+    from . import stock_scan64 as S64
+    return 2 * (9 + (8 if ref["kind"] == S64.KIND_REL else 4))
+
+
+def plan64(raw, prof):
+    """``(patched program, report)`` for a stock (or :func:`unpatch64`-ed) 64-bit program *raw*:
+    each shader that is corrected placed in the zeros after the first load segment, its
+    references retargeted at it, the record :func:`unpatch64` reads put first.  *report* is
+    :func:`plan`'s.  Shaders are placed in the program's order until the room runs out; one
+    left out says so in the report and keeps its stock colours."""
+    from . import stock_scan64 as S64
+    room = _room64(raw)
+    shaders = fragment_shaders(raw)
+    if room is None or not shaders:
+        return raw, [(off, 0, 0, "no room in the game program") for off, _t in shaders]
+    start, end = room
+    prog = S64.Program64(raw)
+    off2va = S64.file_off2va(raw)
+    census = S64.reference_census(prog, shaders)
+    placed, report = [], []            # (text bytes, [refs])
+    size = _HEAD64.size
+    for off, text in shaders:
+        new = patch_source(text, prof)
+        if new is None:
+            report.append((off, 0, 0, "left alone"))
+            continue
+        refs = census.get(off) or []
+        head = []
+        for r in refs:
+            if r["delta"] != 0:
+                continue
+            ref = {"kind": r["kind"], "offs": list(r["offs"]), "at": off2va(r["offs"][0])}
+            if S64.retarget_check(raw, ref, prog):
+                head = None
+                break
+            head.append(ref)
+        if not head:
+            report.append((off, 0, len(refs), "no reference found" if head is not None
+                           else "a reference the app can't move"))
+            continue
+        blob = new.encode("ascii") + b"\x00"
+        blob += bytes(-len(blob) % 16)
+        rec = sum(_rec_room(r) for r in head)
+        if start + size + rec + len(blob) > end:
+            report.append((off, 0, len(refs), "no room in the game program"))
+            continue
+        size += rec + len(blob)
+        placed.append((off, blob, head, len(refs)))
+    if not placed:
+        return raw, report
+    out = bytearray(raw)
+    rec_len = sum(_rec_room(r) for _o, _b, head, _n in placed for r in head)
+    p = start + _HEAD64.size + rec_len
+    p += -p % 16
+    writes, order = [], {}
+    for off, blob, head, n in placed:
+        va = p                                   # file offset == address in this segment
+        out[p:p + len(blob)] = blob
+        for ref in head:
+            writes += S64.retarget_writes(raw, ref, va)
+        order[off] = (len(head), n - len(head))
+        p += len(blob)
+    recs = bytearray()
+    for wo, data in writes:
+        recs += struct.pack("<QB", wo, len(data)) + raw[wo:wo + len(data)]
+        out[wo:wo + len(data)] = data
+    l0, _l1 = _phdr_load0(raw)
+    _at, _off, _va, fsz, msz = l0
+    head_end = start + _HEAD64.size + len(recs)
+    if head_end > start + _HEAD64.size + rec_len:
+        raise ValueError("the color profile's record outgrew its room")
+    out[start:start + _HEAD64.size] = _HEAD64.pack(MARK64, p - start, len(writes), fsz, msz)
+    out[start + _HEAD64.size:head_end] = recs
+    struct.pack_into("<QQ", out, l0[0] + 0x20, p - _off, p - _off)
+    for off, _b, _h, _n in placed:
+        report.append((off,) + order[off] + ("corrected",))
+    report.sort()
+    return bytes(out), report
+
+
+def patch64(raw, prof):
+    """``(program, report)``: the 64-bit game program *raw* with *prof* applied to everything it
+    draws, from the stock program (a previous profile taken out first).  *prof* None gives the
+    stock program back and an empty report."""
+    raw = unpatch64(raw)
+    if prof is None:
+        return raw, []
+    return plan64(raw, prof)

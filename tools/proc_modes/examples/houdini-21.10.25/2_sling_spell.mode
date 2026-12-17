@@ -1,0 +1,13 @@
+# Sling Spell - a starter mode: both inlanes start it, the slings score it for 30 seconds
+name = Sling Spell
+title = SLING SPELL
+start = leftInlane rightInlane
+start_count = 2
+shots = leftSling rightSling
+points = 50000
+seconds = 30
+sound_start = choose_illusion
+sound_shot = count_2
+font_title = houdini_72
+font_value = largehd
+font_timer = medhd

@@ -113,7 +113,7 @@ def test_image_set_unticked_the_rows_say_left_off(tmp_path):
     _tick_image_set(p, False)
     rows = W.theme_rows(_Stern(), p)
     assert len(rows) == 1 and rows[0][2] == W.PENDING_THEMES_OFF
-    assert "Image Set" in W.PENDING_THEMES_OFF
+    assert "Themes" in W.PENDING_THEMES_OFF
     assert W.fingerprint(window, p, 0, True) != on
 
 
@@ -121,9 +121,9 @@ def test_the_finished_write_names_the_themes():
     """Simon: a Write whose only change is a theme's pictures does not say "no changes" (the build record's
     ``themes``, engine)."""
     from pinball_decryptor.plugins.stern.pipeline import _write_summary_with_modes as summary
-    assert summary((0, 0, 0, 0), {"themes": ["LIGHT"]}) == "the pictures of 1 theme(s) (LIGHT)"
+    assert summary((0, 0, 0, 0), {"themes": ["LIGHT"]}) == "1 theme(s) (LIGHT)"
     assert summary((0, 0, 2, 0), {"themes": ["LIGHT", "NIGHT"]}) == \
-        "2 image(s) and the pictures of 2 theme(s) (LIGHT, NIGHT)"
+        "2 image(s) and 2 theme(s) (LIGHT, NIGHT)"
     assert summary((0, 0, 2, 0), {"names": ["M1"], "themes": ["LIGHT"]}).endswith(
-        "and the pictures of 1 theme(s) (LIGHT)")
+        "and 1 theme(s) (LIGHT)")
     assert summary((0, 0, 0, 0), {}) == "no changes"

@@ -34,7 +34,7 @@ def test_every_setting_but_game_history_has_a_place():
 
 def test_every_place_is_marked_in_its_tab():
     files = {"playopts": "playopts.js", "write": "write.js", "audio": "audio.js", "modes": "modes.js",
-             "vmodes": "vmodes.js", "multiboot": "multiboot.js"}
+             "vmodes": "vmodes.js", "multiboot": "multiboot.js", "themes": "themes.js"}
     for key, (tab, sel) in _goto().items():
         cls = sel.lstrip(".")
         if tab == "images":

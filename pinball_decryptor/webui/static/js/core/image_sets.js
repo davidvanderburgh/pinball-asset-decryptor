@@ -1,7 +1,8 @@
 // The themes picker (Simon, 2026-11-18; "image sets" in the code): "a drop down ... which would let the user switch
 // between ... sets. The first option would be the main set, then SET 2 and so on". Simplified with him: a theme is the
-// project's PICTURES, each picture chosen and color profiled per theme; nothing else (no scene layout, no clips). On
-// the Images tab only (Python: webui/tabs/image_sets.py, namespace "imgsets"). Theme 1 is the project as it is; each
+// project's PICTURES, each picture chosen and color profiled per theme; no scene layout. Simon (2026-12-16, "Go with the
+// tied version"): the same themes hold their own CLIPS too, picked on the Video tab with this picker, and a video look
+// and music on the Themes tab - one list of themes (Python: webui/tabs/image_sets.py, namespace "imgsets"). Theme 1 is the project as it is; each
 // other theme starts the same as theme 1 and holds only what differs. Behind an Advanced switch (ThemesSwitch: "hide
 // ... behind an advanced curtain because to a new user it will be very hard to understand"), so a project that never
 // switches themes on shows none of it. SetPicker goes in the toolbar, SetStrip above the list, so a change made in
@@ -10,9 +11,9 @@ import { html, useState, Select, Button, Field, Modal, Note, Check, call } from 
 import { useNs } from "./store.js";
 
 const MANAGE = "__manage";
-const PICK_TIP = "Which theme you are looking at and changing. Theme 1 is the project as it is; each other theme "
-  + "starts the same as theme 1 and keeps only the pictures you change while it is picked. The operator chooses the "
-  + "theme in the game's service menu (Image Set); it takes effect on the next power up.";
+const PICK_TIP = "Which theme you are looking at and changing. Theme 1 is the project as it is. Each other theme "
+  + "starts the same as theme 1 and keeps only what you change while it is picked. The operator chooses the theme in "
+  + "the service menu (Themes), and it shows from the next power up.";
 const SWITCH_TIP = "Themes: other versions of the game's pictures (a dark and a light Battle Select, say), each picture "
   + "chosen and color profiled per theme. The operator picks one in the service menu. Off, none of it shows.";
 
@@ -46,15 +47,18 @@ export function SetPicker({ cls = "" }) {
 // changes theme 1
 const STRIP_NOTE = " Choose…, Clear and color profiles (the Color column and the Colors bar) work on this theme's "
   + "pictures (pictures in scenes only). Replace from folder, groups and Imported size still change theme 1.";
+// Simon (2026-12-16): the Video tab's - a theme's own clips
+const STRIP_CLIPS = " Choose… and Clear work on this theme's clips. Replace from folder, random clips, lengths and "
+  + "color profiles still change theme 1.";
 
-export function SetStrip() {
+export function SetStrip({ what = "pictures" }) {
   const s = useNs("imgsets");
   if (!s.on || !s.enabled || (s.current || 1) === 1) return null;
   const name = (s.names || [])[(s.current || 1) - 1] || "";
   return html`<div class="imgsets-strip"><${Note} kind="warn" action=${html`<${Button} size="sm"
       onClick=${() => call("imgsets.pick", 1)}>Back to theme 1<//>`}>
-    <b>Editing theme ${s.current}: ${name}.</b> The pictures you choose now are for this theme only; anything you
-    leave alone is the same as theme 1.${STRIP_NOTE}<//></div>`;
+    <b>Editing theme ${s.current}: ${name}.</b> The ${what} you choose now are for this theme only. Anything you
+    leave alone is the same as theme 1.${what === "clips" ? STRIP_CLIPS : STRIP_NOTE}<//></div>`;
 }
 
 function ManageSets({ onClose }) {

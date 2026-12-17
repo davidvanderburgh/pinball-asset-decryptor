@@ -1350,9 +1350,69 @@ def resolve_keys(values, build):
     return out
 
 
+# ---- a record staged for another build ---------------------------------------------------------
+#: a row whose value is an amount (points, seconds, a count): the same staged amount means the same
+#: thing on another build. Any other row (a message, a mode or event number, an audit, a mask, a
+#: path position) names something of its own build, and goes over only when both builds hold the
+#: same stock value there.
+_AMOUNT_ROW = re.compile(r"(^|\.)(caward_add|score_add|seconds|award_[a-z]+_?\d*|mult|n|value)(@\d+)?$")
+
+
+def _row_on(build, old_build, old):
+    """The row of *build* that is *old* (a Number of *old_build*, another build of the game): the
+    same operator setting, or the same row of the mode with the same name. None when there is
+    none (the mode is gone, the new build has no such row, or the row names something whose
+    number the new build changed)."""
+    name = old_build.mode_name(old.mode_id)
+    for n in build.numbers:
+        if old.kind == "adj":
+            if n.kind == "adj" and n.adj_name == old.adj_name:
+                return n
+        elif n.key == old.key and build.mode_name(n.mode_id) == name and (
+                n.kind == old.kind or (n.kind in WORD_KINDS and old.kind in WORD_KINDS)):
+            # a staged value is the number itself: a new program may load it another way
+            if n.value != old.value and not _AMOUNT_ROW.search(n.key):
+                return None
+            return n
+    return None
+
+
+def rebased(rec, build, builds=None):
+    """PAD-2174: *rec* (:func:`staged`'s shape) staged for ANOTHER build of the game, moved onto
+    *build*: each row key is the same row of the mode with the same name there (a new version
+    may number its modes differently). ``(record for build, [row keys that have no row there])``,
+    or ``(None, [])`` when *rec* is already *build*'s, or the build it was staged for has no
+    table on this computer (it is then left as it is, and said so where it is used)."""
+    if build is None or not rec.get("build") or rec["build"] == build.id:
+        return None, []
+    game, _sp, version = rec["build"].partition(" ")
+    builds = tables() if builds is None else builds
+    old_build = next((b for b in builds if b.same_title(game, version) and b.sha1 != build.sha1), None)
+    if old_build is None:
+        return None, []
+    values, touched, lost = {}, set(), []
+    for key, v in resolve_keys(rec.get("values"), old_build).items():
+        old = old_build.number(key)
+        new = _row_on(build, old_build, old) if old is not None else None
+        if new is None:
+            lost.append(key)
+        else:
+            values[new.row_key] = v
+    for key in resolve_keys(dict.fromkeys(rec.get("touched") or ()), old_build):
+        old = old_build.number(key)
+        new = _row_on(build, old_build, old) if old is not None else None
+        if new is not None:
+            touched.add(new.row_key)
+    return {"build": build.id, "values": values, "touched": sorted(touched)}, sorted(lost)
+
+
 def staged_for(assets_dir, build):
-    """:func:`staged` with its row keys read against *build* (:func:`resolve_keys`)."""
+    """:func:`staged` with its row keys read against *build* (:func:`resolve_keys`); a record
+    staged for another build of the game is moved onto *build* (:func:`rebased`)."""
     rec = staged(assets_dir)
+    moved, _lost = rebased(rec, build)
+    if moved is not None:
+        return moved
     if build is not None and rec["build"] == build.id:
         rec["values"] = resolve_keys(rec["values"], build)
         rec["touched"] = sorted(resolve_keys(dict.fromkeys(rec["touched"]), build))
@@ -1362,10 +1422,15 @@ def staged_for(assets_dir, build):
 def _record(data, build):
     """The project's ``stock_modes`` record for *build* as ``(values, touched)`` copies, their
     keys read against *build* (:func:`resolve_keys`); a record staged for another build starts
-    again empty."""
+    again empty, unless it can be moved onto *build* (:func:`rebased`, PAD-2174: a project
+    carried onto a new version)."""
     rec = data.get(STAGE_KEY) if isinstance(data.get(STAGE_KEY), dict) else {}
     if rec.get("build") != build.id:
-        return {}, set()
+        moved, _lost = rebased(dict(rec, values={str(k): v for k, v in (rec.get("values") or {}).items()}),
+                               build)
+        if moved is None:
+            return {}, set()
+        return dict(moved["values"]), set(moved["touched"])
     touched = rec.get("touched")
     touched = {str(k) for k in touched} if isinstance(touched, list) else set()
     return (resolve_keys(dict(rec.get("values") or {}), build),
@@ -1484,7 +1549,12 @@ def staged_edits(assets_dir, build=None):
     from ...core import staged_changes
     data = staged_changes.load(assets_dir)
     out = []
-    values = resolve_keys(rec["values"], build) if rec["build"] == build.id else rec["values"]
+    moved, _lost = rebased(rec, build)
+    if moved is not None:
+        rec = moved                                     # written to this build (PAD-2174)
+        values = moved["values"]
+    else:
+        values = resolve_keys(rec["values"], build) if rec["build"] == build.id else rec["values"]
     for key, v in sorted(values.items()):
         n = build.number(key)
         if n is None or not n.is_word or n.inert or n.follows:
@@ -1630,6 +1700,15 @@ def plan_overlay(elf_bytes, assets_dir, log, builds=None, stats=None):
             say("The game's own modes: %d staged change(s) NOT written - %s. They were staged "
                 "for %s." % (n_staged, why, rec["build"]), "warning")
         return {}, 0, None
+    moved, lost = rebased(rec, build, builds) if build.id != rec["build"] else (None, [])
+    if moved is not None:
+        # PAD-2174: a project carried onto a new version: its changes go to the same rows of the
+        # modes with the same names
+        say("The game's own modes: %d change(s) staged for %s carried to %s by mode name%s." % (
+            len(moved["values"]), rec["build"], build.id,
+            "; %d have no matching row there and were left out" % len(lost) if lost else ""),
+            "warning" if lost else "info")
+        rec = moved
     if build.id != rec["build"]:
         n_staged = len(rec["values"]) + len(_staged_setting_values(assets_dir, build))
         if n_staged:

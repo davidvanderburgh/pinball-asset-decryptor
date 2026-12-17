@@ -153,11 +153,20 @@ def test_menu_words_say_the_settings_plainly():
 
 
 def test_survey_reads_only():
-    """Nothing in what is sent to the machine writes: a mount is read-only with no journal replay, and is undone."""
-    for script in (ms.SURVEY_SCRIPT, ms.PART_SCRIPT, ms.TEST_SCRIPT):
+    """Nothing in what is sent to the machine writes: a mount is read-only with no journal replay, and is undone.
+    Spike 3's hidden games volume is mounted read-only, or mounted again and made a read-only bind at once (or let
+    go), and unmounted; the only thing removed is PAD's own copy of the menu pictures in /tmp."""
+    allowed = (ms.S3_TOP, "rm -rf %s" % ms.S3_LOOK_MEDIA)
+    for script in (ms.SURVEY_SCRIPT, ms.PART_SCRIPT, ms.TEST_SCRIPT, ms.S3_GAMES_SCRIPT):
+        for a in allowed:
+            script = script.replace(a, "")
         for bad in ("rm ", "mv ", "dd ", "mkfs", "> /", "tee ", "remount", "rw,"):
             assert bad not in script, (bad, script)
     assert "-o ro,noload" in ms.PART_SCRIPT and "umount" in ms.PART_SCRIPT
+    assert "mount -o ro $dev $G" in ms.S3_TOP
+    assert "mount -o remount,bind,ro $G 2>/dev/null || { umount $G; false; }" in ms.S3_TOP
+    for script in (ms.SURVEY_SCRIPT, ms.S3_GAMES_SCRIPT):
+        assert '[ -n "$t" ] && { umount $G; rmdir $G; }' in script
 
 
 def test_the_tab_view():
@@ -343,3 +352,120 @@ def test_machine_health_in_the_slide_out_and_a_new_view_waits_for_the_old_ones_s
     assert "self._health_stopping = th" in net and "stopping.join(25)" in net
     assert "health_inline=bool(inline)" in net
     assert "n.health_open && !n.health_inline" in (web / "static" / "js" / "tabs" / "network.js").read_text(encoding="utf-8")
+
+
+# PAD-2147: a Spike 3 multi-boot card (Fallout LE 0.82 + Pokemon LE 0.88, Pokemon chosen) as the card's own busybox
+# answered with its games volume mapped and img1 bound over /games (C:/tmp/PAD-2147/sv/proof.sh); the card and
+# partition lines are a 64 GB Spike 3 card's, the dm lines a running machine's.
+ANSWER_S3 = """@@game
+pokemon_le/game
+@@host
+spike3
+@@spike
+spike3
+@@card
+124735488
+name=SN64G
+manfid=0x000003
+oemid=0x5344
+date=05/2025
+type=SD
+@@parts
+1 1 131072
+2 131073 1228800
+3 1359873 49152
+4 1409025 2
+5 1409026 50331648
+6 51740675 69206016
+@@mounts
+/dev/dm-0 / ext4 ro 0 0
+/dev/mapper/data /data ext4 rw 0 0
+/dev/mapper/connectivity /connectivity ext4 rw 0 0
+/dev/mapper/games /games ext4 rw 0 0
+/dev/mapper/games /games ext4 rw 0 0
+@@df
+Filesystem           1K-blocks      Used Available Use% Mounted on
+/dev/dm-0               537544    234580    263540  47% /
+/dev/mapper/data         20000      1200     17000   7% /data
+/dev/mapper/connectivity
+                      24000000    300000  22500000   2% /connectivity
+/dev/mapper/games     33000000  16000000  15300000  52% /games
+@@conf
+@@media
+@@last
+@@dm
+dm-0 rootfs mmcblk0p2
+dm-1 data mmcblk0p3
+dm-2 connectivity mmcblk0p5
+dm-3 games mmcblk0p6
+@@conf
+image=img0|Fallout LE|0.82|art0.png||music.ogg
+image=img1|Pokemon LE|0.88|art1.png||
+default=0
+timeout=10
+media=/games/pad/media
+@@media
+total 8884
+-rw-r--r--    1 root     root         40000 Dec 15 08:21 art0.png
+-rw-r--r--    1 root     root         50000 Dec 15 08:21 art1.png
+-rw-r--r--    1 root     root       9000000 Dec 15 08:21 music.ogg
+@@mediadir
+/tmp/pad-look-media
+@@last
+1
+@@imgs
+img0 fallout_le/game
+img1 pokemon_le/game
+@@part 6
+Filesystem volume name:   <none>
+Block count:              8650752
+Free blocks:              4650752
+Block size:               4096
+@@part 6
+mount=/games
+game=pad/padselect.sh
+16744\t/run/pad-look-games/pad
+8\t/run/pad-look-games/spike3
+@@imgsize
+2948\t/run/pad-look-games/pad/img0
+4900\t/run/pad-look-games/pad/img1
+""".replace("\\t", "\t")
+
+
+def test_a_spike3_machine_its_locked_partitions_and_menu():
+    f = ms.parse(ANSWER_S3)
+    assert f["platform"] == "spike3" and not f["spike2"] and f["game"] == "pokemon_le"
+    by = {p["n"]: p for p in f["parts"]}
+    assert by[6]["role"] == "Games" and by[6]["mount"] == "/games" and by[3]["mount"] == "/data"
+    assert by[2]["mount"] == "/" and by[5]["role"] == "Connectivity"
+    assert by[6]["free"] == 4650752 * 4096                  # the volume's own counts, read through its mapping
+    assert [x["name"] for x in by[6]["folders"]] == ["pad", "spike3"]
+    assert "multi-boot" in by[6]["folders"][0]["what"]     # the menu hook's link is not taken for a game
+    assert f["running"] == 6 and f["kind"] == "menu" and f["media_dir"] == ms.S3_LOOK_MEDIA
+    items = f["menu"]["items"]
+    assert [(i["game"], i["bytes"], i["running"]) for i in items] == [
+        ("fallout_le", 2948 * 1024, False), ("pokemon_le", 4900 * 1024, True)]
+    assert items[0]["where"] == "the games partition (/games/pad/img0)"
+
+
+def test_a_spike3_card_view():
+    from pinball_decryptor.webui import machine_card_view as netmach
+    v = netmach.view(ms.parse(ANSWER_S3), "192.168.1.30")
+    assert v["platform"] == "Stern Spike 3"
+    assert "free for games" in v["summary"] and ms.size_words(4650752 * 4096) in v["summary"]
+    assert [i["size"] for i in v["menu"]["items"]] == ["3.0 MB", "5.0 MB"]
+
+
+def test_a_spike3_survey_reads_each_volume_through_its_mapping():
+    first = ANSWER_S3.split("@@part 6")[0]
+    sent = []
+
+    class Machine:
+        def sh(self, script, check=False, timeout=None):
+            sent.append(script)
+            return 0, (ANSWER_S3[len(first):] if len(sent) == 2 else first if len(sent) == 1 else "")
+
+    f = ms.survey(Machine())
+    assert f["platform"] == "spike3" and len(f["menu"]["items"]) == 2
+    assert "dev=/dev/dm-3" in sent[1] and "dev=/dev/dm-0" in sent[1] and "dev=/dev/mmcblk0p1" in sent[1]
+    assert ms.S3_GAMES_SCRIPT in sent[1] and "if [ 0 = 1 ]" in sent[1] and "if [ 1 = 1 ]" not in sent[1]

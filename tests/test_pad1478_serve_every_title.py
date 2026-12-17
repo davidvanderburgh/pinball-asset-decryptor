@@ -73,7 +73,7 @@ def test_every_coop_port_has_its_serve():
         assert w0 >> 24 == 0xEB and w1 == MOV_R0_26, port.name        # bl <serve> ; mov r0, #0x26
         assert 54 <= (at - e["coop_first_ball"][0]) // 4 <= 63, port.name
         seen += 1
-    assert seen == 64                                                 # the 51 of PAD-1478 + Godzilla LE/Pro 1.16, Pro 1.15; PAD-1555: + 10
+    assert seen == 66                                                 # the 51 of PAD-1478 + Godzilla LE/Pro 1.16, Pro 1.15; PAD-1555: + 10; PAD-2185: + Godzilla 1.17 x2
 
 
 def test_the_serve_forms_a_held_start_game_before_the_pick_hold():
@@ -158,6 +158,7 @@ def test_the_start_menu_titles_name_their_serve_music():
             "john_wick_pro-1.02": 77, "king_kong_le-0.97": 124, "king_kong_pro-0.97": 124,
             "metallica_spike-1.04": 65, "uncanny_xmen_le-0.98": 191, "uncanny_xmen_pro-0.98": 191,
             "godzilla_le-1.16": 66, "godzilla_pro-1.16": 66, "godzilla_pro-1.15": 66,
+            "godzilla_le-1.17": 66, "godzilla_pro-1.17": 66,   # PAD-2185: as 1.16
             # PAD-1555: the November 2026 start-menu builds, the same music as each one's earlier build
             "king_kong_le-1.00": 125, "king_kong_le-1.01": 125,   # 1.01: its own ids moved one on (sound log)
             "king_kong_pro-1.01": 125, "metallica_spike-1.05": 87,

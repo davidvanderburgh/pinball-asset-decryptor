@@ -158,6 +158,18 @@ def unmount_lower(build):
     return True
 
 
+def partial_dir(out):
+    """This run's half-made build: <out>.partial.<pid>, so two rigs preparing the same card at once (two tickets)
+    never fill one folder and fail on each other's files (PAD-2155).  Half-made builds of runs that died go; a
+    plain <out>.partial may be an older copy of this tool at work, so it stays."""
+    base = os.path.basename(out) + ".partial"
+    for n in os.listdir(os.path.dirname(out)) if os.path.isdir(os.path.dirname(out)) else ():
+        if (n.startswith(base + ".") and n[len(base) + 1:].isdigit()
+                and not os.path.exists("/proc/" + n[len(base) + 1:])):
+            shutil.rmtree(os.path.join(os.path.dirname(out), n), ignore_errors=True)
+    return "%s.partial.%d" % (out, os.getpid())
+
+
 def prune(keep, spare):
     """Keep the `keep` newest image builds (and the zip builds laid over
     them); never `spare`, the one just made, or one a rig is running."""
@@ -165,7 +177,7 @@ def prune(keep, spare):
     images = []
     for n in os.listdir(CACHE):
         path = os.path.join(CACHE, n)
-        if os.path.isfile(os.path.join(path, "source")) and not n.endswith(".partial"):
+        if os.path.isfile(os.path.join(path, "source")) and ".partial" not in n:
             images.append((os.path.getmtime(os.path.join(path, "source")), path))
     images.sort(reverse=True)
     for _t, path in images[keep:]:
@@ -193,7 +205,7 @@ def from_image(img, name, every, keep=0):
                 return out
     except OSError:
         pass
-    part = out + ".partial"
+    part = partial_dir(out)
     for start, size in partitions(img):
         mnt = tempfile.mkdtemp(prefix="mnt-", dir=ROOT)
         r = subprocess.run(["mount", "-o", "ro,noload,loop,offset=%d,sizelimit=%d"
@@ -411,7 +423,7 @@ def from_zips(zips, base, name):
     cur = open(os.path.join(base, "version")).read().strip()
     top = chain[-1][0]
     out = os.path.join(CACHE, name)
-    part = out + ".partial"
+    part = partial_dir(out)
     shutil.rmtree(part, ignore_errors=True)
     os.makedirs(part)
     vdir = os.path.join(part, top)

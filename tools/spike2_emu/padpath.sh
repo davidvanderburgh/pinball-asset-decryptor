@@ -2197,3 +2197,21 @@ pad_win_stop_player() {           # [port]
                   ForEach-Object { Stop-Process -Id \$_.ProcessId -Force }" \
         >/dev/null 2>&1 || true
 }
+
+# pad_spike3_refuse CARD TAG - succeeds (after saying why, on stderr, as
+# "[TAG] ...") when CARD is a Stern Spike 3 card, which this Spike 2 rig cannot
+# run: its data partitions are LUKS2-encrypted (the Spike 3 rig decrypts them
+# with the user's OTP key). Reads only the MBR and a few sectors, so callers ask
+# it BEFORE anything is built or copied from the card. PAD-2186: watch.sh asked
+# only after ensurebuild.sh had already tried to build the guest from the card,
+# so a Mac's first run died in debugfs ("Could not open card.raw?offset=...:
+# No such file or directory") and the plain refusal never showed. A missing
+# python3 or parts.py answers "not one", and the later guards still stand.
+pad_spike3_refuse() {
+    command -v python3 >/dev/null 2>&1 || return 1
+    _s3=$(python3 "$RIG/parts.py" --spike3 "$1" 2>/dev/null) || return 1
+    [ "${_s3#spike3: yes}" != "$_s3" ] || return 1
+    echo "[$2] $(basename "$1") is a Stern Spike 3 card (${_s3#spike3: yes - })." >&2
+    echo "[$2] This emulator runs Spike 2 games only, so it cannot start it." >&2
+    return 0
+}

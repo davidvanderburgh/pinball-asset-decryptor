@@ -113,6 +113,23 @@ def image_row_asked(project):
 
 def _image_row(names):
     return (MS.IMAGE_SET, len(names), tuple(names), {"default": 1})
+def online_row_asked(project):
+    """PAD-2142: whether this Spike 3 build asks for ONLINE CO-OP in the operator menu: ticked on the Service menu
+    tab, online co-op set up (Network tab) and the card's score feed posting to the campaign's server, as Spike 2's
+    (engine ``_OnlineCoopMenu``)."""
+    from . import online_coop as OC, service_menu as SvM, spike3_modes
+    if SvM.ONLINE_KEY not in SvM.on_keys(project):
+        return False
+    oc = OC.wanted(project)
+    if not oc:
+        return False
+    url = spike3_modes.feed_wanted(project)[0]
+    return bool(url) and url.strip() == oc["url"].strip()
+
+
+def _online_row():
+    from . import online_coop as OC
+    return (MS.ONLINE_COOP, 2, (), {"default": 2, "help_text": OC.MENU_HELP, "onoff": True})
 
 
 def _coop_row():
@@ -157,6 +174,8 @@ def rows_wanted(project):
     names = image_row_asked(project)                    # PAD-2144
     if names:
         rows.append(_image_row(names))
+    if online_row_asked(project):                       # PAD-2142
+        rows.append(_online_row())
     return rows
 
 
@@ -202,6 +221,10 @@ _LEFT = {
                        "says no scores."),
     MS.IMAGE_SET: ("Image sets: IMAGE SET could not be added to the operator menu (%s), so the themes are left out "
                    "of this card."),                                               # PAD-2144
+    MS.SAVED_PROGRESS: ("Saved progress: SAVED PROGRESS could not be added to the operator menu (%s), so this card "
+                        "saves no progress between games."),                         # PAD-2142
+    MS.ONLINE_COOP: ("Online co-op: ONLINE CO-OP could not be added to the operator menu (%s). Online co-op stays "
+                     "on, with no switch for it."),                                 # PAD-2142
 }
 #: PAD-1326: a row whose absence is no warning (the part goes on without it)
 _QUIET = (MS.HANDICAP, MS.COLOUR_BLIND)
@@ -219,8 +242,8 @@ def _placed(s, names, log):
             "Insider Connected features are off; at 0 the card reports as usual (on a card without "
             "modes)." % s.where, "info")
     elif s.key == MS.HANDICAP:
-        log("Handicaps: HANDICAP is in the operator menu (%s), Off to start with: set it to On and each "
-            "player picks a handicap at their first ball." % s.where, "info")
+        log("Handicaps: HANDICAP is in the operator menu (%s), Off by default. On: each player picks a handicap at "
+            "their first ball." % s.where, "info")
     elif s.key == MS.DIFFICULTY:                        # PAD-2061
         log("Game difficulty: GAME DIFFICULTY is in the operator menu (%s). Medium by default, which is the game's "
             "own settings." % s.where, "info")
@@ -228,11 +251,16 @@ def _placed(s, names, log):
         log("Color-blind inserts: COLOR BLIND is in the operator menu (%s): 0 Off, 1 red-green, 2 blue-yellow."
             % s.where, "info")
     elif s.key == MS.SPOKEN_SCORES:
-        log("Spoken scores: SPOKEN SCORES is in the operator menu (%s), Off to start with: set it to On and the "
-            "machine says each player's score at the end of each ball." % s.where, "info")
+        log("Spoken scores: SPOKEN SCORES is in the operator menu (%s), Off by default. On: the machine says each "
+            "player's score at the end of each ball." % s.where, "info")
     elif s.key == MS.IMAGE_SET:                         # PAD-2144
-        log("Image sets: IMAGE SET is in the operator menu (%s). It picks the theme the screens show, 1 to %d, "
-            "1 by default. A change shows from the next start of the game." % (s.where, s.values), "info")
+        log("Image sets: IMAGE SET is in the operator menu (%s). It picks which theme's pictures the screens show, "
+            "1 to %d, 1 by default. A change shows from the next start of the game." % (s.where, s.values), "info")
+    elif s.key == MS.SAVED_PROGRESS:                    # PAD-2142
+        log("Saved progress: SAVED PROGRESS is in the operator menu (%s)." % s.where, "info")
+    elif s.key == MS.ONLINE_COOP:                       # PAD-2142
+        log("Online co-op: ONLINE CO-OP is in the operator menu (%s), On by default. Off: this machine sends no "
+            "online co-op counts. Its scores still go." % s.where, "info")
 
 
 def plan(project, reader, work, log=None, image_names=()):
@@ -244,13 +272,12 @@ def plan(project, reader, work, log=None, image_names=()):
     card: :func:`.engine.spike3_scene_sets`)."""
     from . import spike3_modes
     log = log or (lambda *a, **k: None)
-    names = editions_wanted(project, log)
-    coop = coop_row_asked(project)
-    hand = hand_row_asked(project)
-    wanted = (([(MS.EDITION, len(names), names)] if names else [])
-              + ([_coop_row()] if coop else []) + ([_hand_row()] if hand else [])
-              + access_rows(project)                    # PAD-1607: COLOR BLIND, SPOKEN SCORES
-              + ([_image_row(image_names)] if image_names else []))   # PAD-2144
+    from . import service_menu as SvM
+    names = editions_wanted(project, log) if "edition" not in SvM.off_keys(project) else []
+    # PAD-2142: every row rows_wanted lists (GAME DIFFICULTY and SAVED PROGRESS were left out here, so a card
+    # without music modes got neither), ONLINE CO-OP among them
+    wanted = ([r for r in rows_wanted(project) if r[0] != MS.IMAGE_SET]
+              + ([_image_row(image_names)] if image_names else []))   # PAD-2144: the sets the engine built
     if not wanted:
         return None
 

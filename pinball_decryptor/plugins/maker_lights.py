@@ -178,7 +178,7 @@ def song_key(name):
     s = os.path.basename(str(name or "").replace("\\", "/")).strip()
     s = re.sub(r"\.(ogg|wav|flac|opus|mp3|m4a|aiff?)$", "", s, flags=re.I)
     s = s.lower()
-    return s[3:] if s.startswith("se_") else s
+    return s[3:] if s.startswith("se_") and len(s) > 3 else s
 
 
 def song_slot(key):

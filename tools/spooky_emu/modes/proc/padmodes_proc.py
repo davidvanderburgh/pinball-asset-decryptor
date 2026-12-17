@@ -688,6 +688,17 @@ def _in_game(game):
         return False
 
 
+def _entering_initials(game):
+    """The game's high score entry is up (procgame.highscore's EntrySequenceManager or its initials mode)."""
+    try:
+        for m in list(getattr(game.modes, "modes", None) or []):
+            if type(m).__module__.startswith("procgame.highscore") or "InitialEntry" in type(m).__name__:
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def make_page(game):
     from procgame.game.advancedmode import AdvancedMode
     return _page_class(AdvancedMode)(game)
@@ -773,7 +784,7 @@ def _page_class(base):
 
         def co_tick(self, now):
             """PAD-2137: a co-op or teams game's result, CO_RESULT seconds once the game is back in attract."""
-            if COOP.get("result") is not None and not _in_game(self.game):
+            if COOP.get("result") is not None and not _in_game(self.game) and not _entering_initials(self.game):
                 res, COOP["result"] = COOP["result"], None
                 self.co_until, self.co_drawn = now + CO_RESULT, res
                 fake = {"cfg": {"panel_color": "000000"}, "total": 0, "title": res[0]}

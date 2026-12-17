@@ -190,8 +190,9 @@ struct run {
     /* PAD-2137: co-op play and teams, the style title.cfg's coop packs in PAD_DATA.pad1 (no menu here) */
     u8 co, co_n, co_side, co_show;  /* this game's style (0 off, 1 co-op, 2 teams); its players; the side
                                        whose progress m[] holds; on the text: 1 the team score, 2 the result */
-    u8 co_res, co_new, co_l2, co_pad;   /* the result: 1 co-op, 2 team 1 wins, 3 team 2 wins, 4 a tie;
-                                           a new co-op record; text line 2 is ours */
+    u8 co_res, co_new, co_l2, co_seen;  /* the result: 1 co-op, 2 team 1 wins, 3 team 2 wins, 4 a tie;
+                                           a new co-op record; text line 2 is ours; this ball's team
+                                           score was shown */
     u32 co_until, co_a, co_b;       /* the text's end; the totals shown (co-op: a; teams: a and b) */
     u32 co_best[3];                 /* the best co-op total for 2, 3 and 4 players: RAM only, kept until
                                        the power goes off (a pinHeck game has no file system) */
@@ -1012,6 +1013,7 @@ static void co_new_game(void)
     R.co_side = 1;
     R.co_show = 0;
     R.co_until = 0;
+    R.co_a = R.co_b = 0;
     for (i = 0; i < MAX_MODES; i++) {
         R.co_other[i].ended_at = 0;
         R.co_other[i].hits = 0;
@@ -1038,6 +1040,7 @@ static void co_ball(u32 now)
     else
         co_teams(put_str(put_num(put_str(p, " (team ", 8), (u32)co_up()), ") - ", 4), co_total(1), co_total(2));
     co_log(b);
+    R.co_seen = 1;
     R.co_show = 1;
     R.co_until = now + CO_BANNER_MS;
     draw(now);
@@ -1055,9 +1058,9 @@ static void co_game_end(u32 now)
         return;
     }
     if (R.co == 1) {
-        u32 t = co_total(1), *best = &R.co_best[n - 2];
+        u32 t = R.co_a, *best = &R.co_best[n - 2];   /* the last totals seen in play: the game
+                                                         clears its scores at its game over */
         R.co_res = 1;
-        R.co_a = t;
         R.co_b = *best;
         R.co_new = t > *best;
         p = put_num(put_str(b, "co-op: game over - ", 24), (u32)n);
@@ -1069,8 +1072,6 @@ static void co_game_end(u32 now)
         } else
             put_num(put_str(p, ", record ", 10), *best);
     } else {
-        R.co_a = co_total(1);
-        R.co_b = co_total(2);
         R.co_res = R.co_a > R.co_b ? 2 : R.co_b > R.co_a ? 3 : 4;
         R.co_new = 0;
         p = put_str(b, R.co_res == 2 ? "teams: game over - TEAM 1 WINS, " : R.co_res == 3 ?
@@ -1442,12 +1443,20 @@ static void track(void)
         co_new_game();                              /* PAD-2137: this game's co-op style */
         blk_game_start();
     }
+    if (active && R.co) {                   /* PAD-2137: the sides' totals, kept for the game over */
+        u32 a = co_total(1), b = co_total(2);
+        if (a > R.co_a)
+            R.co_a = a;
+        if (b > R.co_b)
+            R.co_b = b;
+    }
     if (!active && R.active) {
         if (R.live)
             blk_ball_end();
         R.live = 0;
         stop_all("the game ended)");
         log3(-1, "game over", 0, 0, 0);
+        R.active = 0;                       /* so the result is drawn now, not taken off at once */
         co_game_end(GAME_millis);                   /* PAD-2137: the team score's result */
     }
     if (active && (GAME_player != R.player || GAME_ball != R.ball)) {
@@ -1458,6 +1467,7 @@ static void track(void)
         R.player = GAME_player;
         R.ball = GAME_ball;
         R.live = GAME_ball_active && !tilted;
+        R.co_seen = 0;
         log3(-1, "ball ", 1, GAME_ball, R.live ? " started" : " (not live)");
         if (R.live) {
             new_ball();
@@ -1466,6 +1476,8 @@ static void track(void)
     } else if (active && !R.live && GAME_ball_active && !tilted && R.tilted == 0) {
         R.live = 1;                         /* a ball made live again (ball_active back) */
         new_ball();
+        if (!R.co_seen)
+            co_ball(GAME_millis);           /* PAD-2137: a plunger game's ball goes live at the plunge */
     }
     if (R.live && tilted && !R.tilted) {
         blk_ball_end();

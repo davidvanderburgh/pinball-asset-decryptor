@@ -8591,6 +8591,8 @@ static int co_players, co_in_game, co_seen_play, co_installed, co_pending, co_sh
 static long long co_sc[MAX_PLAYERS + 1], co_best[5], co_res[3];
 static int co_res_kind, co_res_size, co_res_new;
 static long co_banner_until, co_show_until, co_next_rec;
+static long co_hook_at;              /* when the game's attract hook last fired (0: not since the game's start) */
+static int co_att_st = -1;           /* the state the game settled in after it: attract */
 static long long (*co_score)(int);
 static int (*co_up)(void), (*co_num)(void);
 static const char *const CO_NAMES[3] = { "Off", "Co-op", "Teams" };
@@ -8693,6 +8695,7 @@ static int co_hk_game_start(void *a)
     co_game = co_style();
     co_players = 1; memset(co_sc, 0, sizeof co_sc);
     co_in_game = 1; co_seen_play = 0; co_show = 0; co_pending = 0; co_banner_until = 0;
+    co_hook_at = 0; co_att_st = -1;
     lg("co-op: game start - %s", co_game == 1 ? "Co-op: the players are one team"
        : co_game == 2 ? "Teams: players 1 and 3 against 2 and 4" : "Off: each player for themselves");
     pthread_mutex_unlock(&mu);
@@ -8743,6 +8746,22 @@ static void co_game_end(void)
     co_pending = 1;
 }
 
+/* The game's attract hook: its game is over.  Godfather calls it while its state is still the one before attract
+ * (11, then 4), so attract_st, read in the hook, is not attract there: the game's end is this hook, and attract is
+ * the state the game is in half a second after it (co_frame). */
+static int co_hk_attract(void *a)
+{
+    (void)a;
+    pthread_mutex_lock(&mu);
+    co_hook_at = now_ms(); co_att_st = -1;
+    if (co_in_game && co_seen_play) {
+        lg("co-op: the game's attract hook (state %d): the game is over", state_get ? state_get() : -1);
+        co_game_end();
+    }
+    pthread_mutex_unlock(&mu);
+    return 0;
+}
+
 /* every frame (render thread, mu held): the game's scores, its end, and our screens' turn in attract */
 static void co_frame(void)
 {
@@ -8755,9 +8774,13 @@ static void co_frame(void)
         if (n > co_players && n <= MAX_PLAYERS) co_players = n;
         for (int p = 1; p <= co_players && p <= 4; p++) { long long s = co_score(p); if (s > co_sc[p]) co_sc[p] = s; }
         if (st != attract_st) co_seen_play = 1;
-        else if (co_seen_play && !(ball_flag && ball_flag())) co_game_end();
+        /* the game's attract state: Godfather keeps its ball-in-play flag up in attract, so once the attract hook
+         * has fired its state is the word, as the score table and the menu take it (PAD-1805) */
+        else if (co_seen_play && (attract_hooked || !(ball_flag && ball_flag()))) co_game_end();
     }
-    int attract = !co_in_game && attract_st >= 0 && st == attract_st && !(ball_flag && ball_flag())
+    if (co_hook_at && co_att_st < 0 && t - co_hook_at >= 500) co_att_st = st;
+    int att = co_att_st >= 0 ? co_att_st : attract_st;
+    int attract = !co_in_game && att >= 0 && st == att && (attract_hooked || !(ball_flag && ball_flag()))
                && !(ini_active && (ini_active() & 0xff));     /* the game's own initials go first */
     if (!attract) { co_show = 0; return; }
     if (co_pending) {
@@ -8859,6 +8882,7 @@ static void co_install(void)
         return;
     }
     hook_add("HookBallStart_", (void *)co_hk_ball_start, "pad co-op ball start");
+    hook_add("HookAttractModeStart_", (void *)co_hk_attract, "pad co-op attract");
     hook_add("HookHighScoreReset_", (void *)co_hk_reset, "pad co-op records reset");
     co_load();
     co_next_rec = now_ms() + 20000;

@@ -25,8 +25,8 @@ grep -q "running=1\|attract" "$OUT/watch.log" || { say "the game did not come up
 LOG=$R/vm/padvm.log
 grep "score feed: armed\|online co-op" "$LOG" || { say "the feed was not armed"; grep "modes:\|score feed" "$LOG" | tail; exit 4; }
 NS=$(cat "$R/ns.pid")
-nsenter -t "$NS" -n ip addr add 10.99.0.1/32 dev lo 2>/dev/null
-nsenter -t "$NS" -n python3 "$HERE/proof_pb2120.py" sink 8099 "$OUT/posts.txt" &
+nsenter -t "$NS" -n busybox ip addr add 10.99.0.1/32 dev lo 2>/dev/null   # PAD-Runtime has no ip(8)
+nsenter -t "$NS" -n python3 "$HERE/proof_pb2137.py" sink 8099 "$OUT/posts.txt" &
 SINK=$!
 trap 'kill $SINK 2>/dev/null' EXIT
 sleep 5

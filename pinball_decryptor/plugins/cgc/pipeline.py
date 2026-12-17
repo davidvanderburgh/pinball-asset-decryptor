@@ -867,7 +867,7 @@ class WritePipeline(BasePipeline):
             raise PipelineError("Text", f"{e}. Nothing was written; the "
                                 f"original image is unchanged.")
         if n_text:
-            self._log(f"Text: {n_text} line(s) put into the game ROM",
+            self._log(f"Text: {n_text} line(s) put into the game program",
                       "success")
         changed, missing = _diff_assets(self.assets_dir, baseline,
                                         log=self._log)

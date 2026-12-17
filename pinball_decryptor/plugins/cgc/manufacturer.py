@@ -54,8 +54,9 @@ class CGCManufacturer(Manufacturer):
         # PAD-2159: the Text tab.  Medieval Madness, Attack from Mars and
         # Monster Bash show the Williams ROM's own strings, edited in place
         # (wpc_text): a 16-bit pointer with no page byte can't follow a
-        # longer line, so none may grow.  Cactus Canyon's and Pulp Fiction's
-        # programs draw their own text, and no rows are offered for them.
+        # longer line, so none may grow.  Cactus Canyon's lines are in its
+        # ARM program, also in place (pin_text).  Pulp Fiction's program
+        # has not been checked, so it has no rows.
         replace_text=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # Leveling lands exactly for every sound the games play: the loose
@@ -278,9 +279,9 @@ class CGCManufacturer(Manufacturer):
 
     # PAD-2159: the ROM lines are edited in place, never longer (wpc_text)
     text_can_grow = False
-    # PAD-2159: Cactus Canyon and Pulp Fiction have no rows (see replace_text)
-    text_empty_hint = ("Extract the game again to read its text. Cactus "
-                       "Canyon and Pulp Fiction have no text to edit here.")
+    # PAD-2159: Pulp Fiction has no rows (see replace_text)
+    text_empty_hint = ("Extract the game again to read its text. Pulp "
+                       "Fiction has no text to edit here.")
 
     def ensure_text_manifest(self, assets_dir, log_cb=None):
         from . import wpc_text

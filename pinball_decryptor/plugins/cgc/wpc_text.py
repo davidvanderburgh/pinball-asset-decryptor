@@ -23,9 +23,10 @@ against the word at CPU ``0xFFEE``; Write keeps the sum where it was through
 the balance word at ``0xFFEC`` (and the checksum's high byte when the
 balance word alone can't take it up: the low byte is the game's version).
 
-Cactus Canyon's text is not in its ROM (the remake's own ``pin`` program
-draws it and never opens the ROM), and Pulp Fiction draws its own; neither
-gets rows from this module.
+Cactus Canyon's text is not in its ROM: the remake's own ``pin`` program
+draws it and never opens the ROM, so its rows come from that program
+(pin_text.py), through the same extract and Write below.  Pulp Fiction runs
+a different ``pin`` that has not been checked, and gets no rows.
 """
 
 import os
@@ -150,11 +151,11 @@ def extract_text(project, log=None):
     log = log or (lambda *a, **k: None)
     rows = []
     try:
-        for rel in find_roms(project):
+        for rel, kind in _sources(project):
             src = (staged_originals.snapshot_path(project, rel)
                    or os.path.join(project, *rel.split("/")))
             with open(src, "rb") as f:
-                for r in scan(f.read()):
+                for r in kind.scan(f.read()):
                     r["path"] = rel
                     rows.append(r)
     except Exception as e:                              # noqa: BLE001
@@ -175,8 +176,8 @@ def extract_text(project, log=None):
         log("Couldn't write text/strings.tsv (%s); text skipped." % e,
             "warning")
         return 0
-    log("Display text: %d line(s) of the game's ROM in text/strings.tsv "
-        "(edit them on the Text tab)." % len(rows), "info")
+    log("Display text: %d line(s) of the game's program in "
+        "text/strings.tsv (edit them on the Text tab)." % len(rows), "info")
     return len(rows)
 
 
@@ -258,7 +259,25 @@ def apply_text_edits(project, log_cb=None):
         edits = text_manifest.changed(project)
     except (OSError, ValueError):
         edits = {}
-    ours = set(find_roms(project))
-    mine = {k: dict(v) for k, v in edits.items() if k in ours}
-    rels = set(mine) | text_files.pending(project, ours)
-    return text_files.rebuild(project, rels, mine, _edit, log_cb=log_cb)
+    kinds = dict(_sources(project))
+    mine = {k: dict(v) for k, v in edits.items() if k in kinds}
+    rels = set(mine) | text_files.pending(project, set(kinds))
+
+    def edit(rel, live, want):
+        return kinds[rel].edit(rel, live, want)
+    return text_files.rebuild(project, rels, mine, edit, log_cb=log_cb)
+
+
+class _Kind(object):
+    def __init__(self, scan_fn, edit_fn):
+        self.scan, self.edit = scan_fn, edit_fn
+
+
+def _sources(project):
+    """``[(rel, kind)]``: the WPC ROMs Medieval Madness, Attack from Mars and
+    Monster Bash run, and Cactus Canyon's ``pin`` program (pin_text)."""
+    from . import pin_text
+    out = [(rel, _Kind(scan, _edit)) for rel in find_roms(project)]
+    out += [(rel, _Kind(pin_text.scan, pin_text._edit))
+            for rel in pin_text.find_programs(project)]
+    return out

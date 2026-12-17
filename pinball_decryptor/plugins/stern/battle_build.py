@@ -169,15 +169,29 @@ def _hex(rgb):
         return (200, 200, 200)
 
 
-def _font(size):
+def _font(size, first="", name=FONT_NAME):
+    """(the face's file, a set font of it at *size* named *name*): *first* when it loads, else the standard face."""
     from . import gfx_set
     from . import video_mode_build as VMB
-    for path in [p for p in VMB.PROMPT_FACES if os.path.isfile(p)] + [None]:
+    firsts = [first] if first and os.path.isfile(first) else []
+    for path in firsts + [p for p in VMB.PROMPT_FACES if os.path.isfile(p)] + [None]:
         try:
-            return path, gfx_set.ttf_font(path, size, name=FONT_NAME)
+            return path, gfx_set.ttf_font(path, size, name=name)
         except Exception:                                   # noqa: BLE001 - a face that does not load: the next
             continue
     return None, None
+
+
+def font_files(project, cfg):
+    """PAD-2078 round 15: {part: the font file the owner chose for it, "" for the standard face} (split_battle
+    FONT_PARTS: "title", "name", "text"; the set's fonts are named after them, battle_mode.c finds them so)."""
+    fonts = SB.clean_fonts((cfg or {}).get("fonts"))
+    return {part: SB.font_file(project, fonts[part]) for part, _label in SB.FONT_PARTS}
+
+
+def name_face(project, cfg):
+    """The file of the face the fighters' names are drawn in (drawn cards and previews), or None."""
+    return _font(FONT_PX, font_files(project, cfg)["name"])[0]
 
 
 def _cover(im, size):
@@ -538,7 +552,8 @@ def refresh(project, log=None):
                  "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 5,
                  "frames": [SB.clean_frame(f.get("frame")) for side in cfg["fighters"] for f in side],
                  "intros": [[cue, _stamp(s)] for _k, _i, cue, s in intros],
-                 "sprites": [f.get("sprite") for side in cfg["fighters"] for f in side]}
+                 "sprites": [f.get("sprite") for side in cfg["fighters"] for f in side],
+                 "fonts": {k: [v, _stamp(v) if v else None] for k, v in font_files(project, cfg).items()}}
     digest = hashlib.sha1(json.dumps(made_from, sort_keys=True).encode()).hexdigest()
     mark = os.path.join(out, MARK)
     try:
@@ -549,7 +564,9 @@ def refresh(project, log=None):
         pass
     from . import gfx_set
     os.makedirs(os.path.join(out, GEN_DIR), exist_ok=True)
-    face, font = _font(FONT_PX)
+    parts = font_files(project, cfg)                        # round 15: a font for each part of the screen
+    set_fonts = [_font(FONT_PX, parts[part], name=part) for part, _label in SB.FONT_PARTS]
+    face = set_fonts[[k for k, _l in SB.FONT_PARTS].index("name")][0]
     pics = pictures(project, cfg, face) + playfield_maps(port_text, cfg)      # round 14: the VS screen's diagram
     from . import coop_play as CP
     gfx = os.path.join(out, GEN_DIR, SLUG + ".padgfx")
@@ -561,7 +578,7 @@ def refresh(project, log=None):
             text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
                                gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims,
                                intros=[(k, i) for k, i, _c, _s in intros])
-        gfx_set.write(gfx, pics + sheets, [font] if font else [], premultiplied=True, fonts_first=True)
+        gfx_set.write(gfx, pics + sheets, [f for _p, f in set_fonts if f], premultiplied=True, fonts_first=True)
         size = os.path.getsize(gfx)
         frame_px = sum(a[4] * a[5] * a[7] for a in anims)
         first_px = first_px or frame_px
@@ -658,7 +675,7 @@ def preview(project, cfg, side, index, rival=0, place=0):
     import io
     from PIL import Image, ImageDraw, ImageFont
     W, H = SCREEN
-    face, _set_font = _font(FONT_PX)
+    face = name_face(project, cfg)
     try:
         font = ImageFont.truetype(face, 40) if face else ImageFont.load_default(40)
     except Exception:                                       # noqa: BLE001 - an old Pillow: its small one
@@ -772,7 +789,7 @@ def select_preview(project, cfg, side, index):
     import io
     from PIL import Image, ImageDraw, ImageFont
     W, H = SCREEN
-    face, _set_font = _font(FONT_PX)
+    face = name_face(project, cfg)
 
     def font(px):
         try:

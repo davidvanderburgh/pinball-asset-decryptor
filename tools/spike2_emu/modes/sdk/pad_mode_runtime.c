@@ -382,6 +382,11 @@ static void event_line(const char *s);        /* `event <name> <id>`: the events
 static void lamp_line(const char *s);         /* `lamp <lights> <shots> <name>`: the lights section */
 static void cab_line(const char *s);          /* PAD-1040: `cablamp <lights> <u> <name>`: the cabinet's lights */
 static void rule_line(const char *s);         /* `rule <id> <vtable> <label>`: the stock rules section (item 160) */
+static void gshot_line(const char *s);        /* PAD-2153: `gshot <mask> [@<light>] <name>`: the game's own shot bits */
+#define N_GSHOTS 64
+static struct { uint64_t mask; unsigned light; char name[40]; } gshots[N_GSHOTS];
+static int n_gshots;
+static const char *stock_shot_label(uint64_t mask);
 
 static void port_line(const char *s)
 {
@@ -459,6 +464,7 @@ static void port_line(const char *s)
     if (str_eq(key, "lamp")) { lamp_line(s); return; }
     if (str_eq(key, "cablamp")) { cab_line(s); return; }   /* PAD-1040 */
     if (str_eq(key, "rule")) { rule_line(s); return; }
+    if (str_eq(key, "gshot")) { gshot_line(s); return; }   /* PAD-2153 */
     /* an unknown key is skipped: a newer port must not break an older runtime */
 }
 
@@ -974,6 +980,34 @@ static unsigned hook_call(unsigned addr, void *wrapper)
 #include "hook_a64.h"           /* PAD-1269: the 64-bit ARM layer (Spike 3) */
 #endif
 
+/* ---- PAD-2181: two hooks that only work together are both placed, or neither -------------------------------
+ * A gate that needs two sites (the Insider Connected gate's agent_header and agent_begin, the score feed's event bus
+ * and tick, the clip hand-over's frame end and kick, the backdrop's draw and scene show) used to hook the first and
+ * then try the second: when the second could not be hooked (the trampoline full, a word that cannot move) the first
+ * stayed hooked while the log said nothing was. site_keep() takes the first site's words before it is hooked;
+ * site_put_back() writes them back when the second fails, so the game runs that site as it did. Its trampoline slot
+ * stays used (unreached). Only in the constructor, before the game has a thread that could be running the site. One
+ * layer (32-bit) writes both words, the other (64-bit) the first: both go back. */
+struct site_words { pm_addr addr; unsigned w[2]; };
+static struct site_words site_keep(pm_addr addr)
+{
+    struct site_words k = { addr, { 0, 0 } };
+    if (addr) {
+        k.w[0] = ((const unsigned *)(unsigned long)addr)[0];
+        k.w[1] = ((const unsigned *)(unsigned long)addr)[1];
+    }
+    return k;
+}
+static void site_put_back(const struct site_words *k)
+{
+    unsigned *p = (unsigned *)(unsigned long)k->addr;
+    if (!p || (p[0] == k->w[0] && p[1] == k->w[1])) return;
+    mprotect((void *)((unsigned long)k->addr & ~0xffful), 0x2000, 7);
+    p[0] = k->w[0];
+    p[1] = k->w[1];
+    __builtin___clear_cache((char *)p, (char *)(p + 2));
+}
+
 /* ---- the game, right now ------------------------------------------------------------- */
 unsigned pm_player(void)
 {
@@ -1265,6 +1299,7 @@ static struct { const struct pm_mode *mode; unsigned long ended; int seen; } fin
 static void spare_outs_off(const char *why);   /* PAD-826: the spare outputs section */
 static int finish_on(void);
 static void og_mode_ended(const struct pm_mode *m);   /* PAD-1400, below */
+static void th_done(const char *why);                /* PAD-2078 round 13, below */
 /* PAD-1400: one of our own calls into the game runs (what it calls in turn is ours too, not the game's) */
 static volatile int og_self;
 #define OG_SELF(stmt) do { __sync_fetch_and_add(&og_self, 1); stmt; __sync_fetch_and_sub(&og_self, 1); } while (0)
@@ -2112,7 +2147,10 @@ static void on_sound_lookup(pm_reg *r)
     if (acl_live && r[1] && acl_lookup(r)) return;   /* PAD-1747: an attract item's sound */
     if (juke_live && r[1] && juke_lookup(r)) return;   /* PAD-685: a song mode's song, the jukebox's */
 #if PM_A64
-    if (msw_live && r[1] && msw_lookup(r)) return;     /* PAD-1324: the music mode's record, Spike 3 */
+    if (msw_live && r[1] && msw_lookup(r)) {           /* PAD-1324: the music mode's record, Spike 3 */
+        if (sndt_live && r[1]) sndt_lookup(r);   /* PAD-2145: and its own files in turn, keyed on that record */
+        return;
+    }
 #endif
     if (sndt_live && r[1]) sndt_lookup(r);   /* PAD-565: a sound's files in turn */
     if (swaps_live && r[1]) {
@@ -3244,6 +3282,9 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
  *   songs <table> <rows> <pixels>            PAD-1063: the game's own song shows (cab_stock.py): rows of {u16
  *                                            request, u16 0, u32 period ms, u32 frames, u32 ORIGINAL, u32 REMIX
  *                                            frames}, a frame <pixels> RGB triples, blade n = pixel n - 1
+ *   songs <table> <rows> <pixels> <ids> <n>  PAD-2150: a 64-bit program's (AC/DC Remastered): rows of {u32 period,
+ *                                            u32 frames, u64 ORIGINAL, u64 REMIX}, found through <n> entries of
+ *                                            {u16 request, u16 0, s32 row} at <ids>; both moved by the load address
  *   songspk <p,p,p,p> ...                    speaker n's colour: the average of those pixels (the game's own)
  *   blades game <ms> <request> <set> <from> <blend>   a step playing the game's show of that song request (set 0
  *                                            ORIGINAL, 1 REMIX) from <from> ms into it, from the game's memory
@@ -3278,9 +3319,10 @@ static unsigned char cab_of_req[CABS_REQS];          /* 1 + the show a request p
 static int cab_side[N_CAB], cab_lane[N_CAB];         /* -1 left blade, 1 right, 0 a speaker; lane 0 blades, 1 speakers */
 /* PAD-1063: the game's own song shows (`songs`, `songspk`); each cabinet light's source in a frame: its pixel (a
  * blade), -2 - n (speaker n + 1's group), -1 none */
-#define CAB_SPK_MAX  32
+#define CAB_SPK_MAX  48                       /* PAD-2150: AC/DC Remastered has 40 */
 #define CAB_SPK_PX   8
-static unsigned cab_songs, cab_songs_rows, cab_songs_px;
+static pm_addr cab_songs, cab_songs_ids;             /* PAD-2150: ids set = the 64-bit layout */
+static unsigned cab_songs_rows, cab_songs_px;
 static unsigned short cab_spk[CAB_SPK_MAX][CAB_SPK_PX];
 static int cab_spk_n[CAB_SPK_MAX], n_cab_spk, cab_src[N_CAB];
 /* PAD-1516: recordings of a game's own cabinet lights (cab_rec.py: the emulator sampled them), each a file beside
@@ -3364,22 +3406,41 @@ static long cab_song_ms(void)
 static unsigned cab_game_colour(const struct cx_step *st, int k, unsigned t)
 {
     const unsigned char *row = 0, *fr;
-    unsigned r, per, n, frames, f, at;
+    unsigned long frames;
+    unsigned r, per, n, f, at;
     int src = k >= 0 && k < N_CAB ? cab_src[k] : -1, i, c, sum[3] = { 0, 0, 0 };
     if (!cab_songs || !cab_songs_px || src == -1) return 0;
-    for (r = 0; r < cab_songs_rows; r++) {
-        const unsigned char *x = (const unsigned char *)(unsigned long)(cab_songs + r * 20u);
-        if (!maps_has((unsigned long)x, 20, MAP_R)) return 0;
-        if (*(const unsigned short *)x == st->a) { row = x; break; }
+    if (cab_songs_ids) {                             /* PAD-2150: {u16 request, u16 0, s32 row} -> a 24-byte row */
+        for (r = 0; r < cab_songs_rows; r++) {
+            const unsigned char *x = (const unsigned char *)(unsigned long)(cab_songs_ids + (pm_addr)game_base + r * 8u);
+            int at_row;
+            if (!maps_has((unsigned long)x, 8, MAP_R)) return 0;
+            if (*(const unsigned short *)x != st->a) continue;
+            at_row = *(const int *)(x + 4);
+            if (at_row < 0 || at_row > 1024) return 0;
+            row = (const unsigned char *)(unsigned long)(cab_songs + (pm_addr)game_base + (unsigned)at_row * 24u);
+            if (!maps_has((unsigned long)row, 24, MAP_R)) return 0;
+            break;
+        }
+        if (!row) return 0;
+        per = *(const unsigned *)row;
+        n = *(const unsigned *)(row + 4);
+        frames = (unsigned long)*(const unsigned long long *)(row + (st->b ? 16 : 8));
+    } else {
+        for (r = 0; r < cab_songs_rows; r++) {
+            const unsigned char *x = (const unsigned char *)(unsigned long)(cab_songs + r * 20u);
+            if (!maps_has((unsigned long)x, 20, MAP_R)) return 0;
+            if (*(const unsigned short *)x == st->a) { row = x; break; }
+        }
+        if (!row) return 0;
+        per = *(const unsigned *)(row + 4);
+        n = *(const unsigned *)(row + 8);
+        frames = *(const unsigned *)(row + (st->b ? 16 : 12));
     }
-    if (!row) return 0;
-    per = *(const unsigned *)(row + 4);
-    n = *(const unsigned *)(row + 8);
-    frames = *(const unsigned *)(row + (st->b ? 16 : 12));
     if (!per || !frames) return 0;
     f = (st->rate + t) / per;
     if (f >= n) return 0;
-    fr = (const unsigned char *)(unsigned long)(frames + f * cab_songs_px * 3u);
+    fr = (const unsigned char *)(frames + (unsigned long)f * cab_songs_px * 3u);
     if (!maps_has((unsigned long)fr, cab_songs_px * 3u, MAP_R)) return 0;
     if (src >= 0)
         return (unsigned)src < cab_songs_px ? (unsigned)fr[3 * src] << 16 | (unsigned)fr[3 * src + 1] << 8
@@ -3426,13 +3487,41 @@ static unsigned cab_blend(const struct cx_step *st, const struct cx_step *prev, 
 }
 
 /* a cabinet light's place in the game's frames, by its name: "EXPRESSIVE LIGHTING [L |R ]n" pixel n - 1, "[LEFT
- * |RIGHT ]SPEAKER n" -2 - (n - 1), else -1 */
-static int cab_src_of(const char *name)
+ * |RIGHT ]SPEAKER n" -2 - (n - 1), else -1. PAD-2150, a Spike 3 cabinet's: "CABINET L-IN UPPER n" (and LOWER, and
+ * R-IN) pixel n - 1, "SPEAKER L n" -2 - (n - 1), "SPEAKER R n" -2 - (n_left + n - 1) (the left ring's count first);
+ * the outer strips (CABINET L-OUT n) are in no frame */
+static int cab_src_of(const char *name, int n_left)
 {
     const char *s = name;
     int ok = 0;
     long n;
-    if (str_starts(s, "EXPRESSIVE LIGHTING ")) {
+    if (str_starts(s, "CABINET L-IN ") || str_starts(s, "CABINET R-IN ")) {
+        s += 13;
+        if (str_starts(s, "UPPER ")) s += 6;
+        else if (str_starts(s, "LOWER ")) s += 6;
+        n = (long)number(&s, &ok);
+        return ok && n >= 1 && !*s ? (int)n - 1 : -1;
+    }
+    /* PAD-2150: the outer strips are in no frame: the game copies inner pixels onto them (measured on AC/DC
+     * Remastered 0.87's rig run: L-OUT 97..120 shows pixels 0..23, R-OUT 121..144 pixels 95 down to 72) */
+    if (str_starts(s, "CABINET L-OUT ") || str_starts(s, "CABINET R-OUT ")) {
+        int right = s[8] == 'R';
+        s += 14;
+        n = (long)number(&s, &ok);
+        if (!ok || *s) return -1;
+        if (!right && n >= 97 && n <= 120) return (int)n - 97;
+        if (right && n >= 121 && n <= 144) return 216 - (int)n;
+        return -1;
+    }
+    if (str_starts(s, "SPEAKER L ") || str_starts(s, "SPEAKER R ")) {
+        int right = s[8] == 'R';
+        s += 10;
+        n = (long)number(&s, &ok);
+        if (!ok || n < 1 || *s) return -1;
+        n += right ? n_left : 0;
+        return n <= CAB_SPK_MAX ? -2 - ((int)n - 1) : -1;
+    }
+    if (str_starts(s, "EXPRESSIVE LIGHTING ") || str_starts(s, "EXPRESSION LIGHTING ")) {
         s += 20;
         if ((s[0] == 'L' || s[0] == 'R') && s[1] == ' ') s += 2;
         n = (long)number(&s, &ok);
@@ -3649,9 +3738,16 @@ static void cabs_arm(void)
         if (str_starts(s, "songs ")) {                  /* PAD-1063: the game's own shows */
             int ok1, ok2, ok3;
             s += 6;
-            cab_songs = (unsigned)number(&s, &ok1);
+            int ok4 = 0, ok5 = 0;
+            pm_addr ids;
+            unsigned n_ids;
+            cab_songs = (pm_addr)number(&s, &ok1);
             cab_songs_rows = (unsigned)number(&s, &ok2);
             cab_songs_px = (unsigned)number(&s, &ok3);
+            ids = (pm_addr)number(&s, &ok4);            /* PAD-2150: a 64-bit program's ids and their count */
+            n_ids = ok4 ? (unsigned)number(&s, &ok5) : 0;
+            cab_songs_ids = ok4 && ok5 ? ids : 0;
+            if (cab_songs_ids) cab_songs_rows = n_ids;
             if (!ok1 || !ok2 || !ok3 || cab_songs_rows > 256 || cab_songs_px > 1024) cab_songs = 0;
             continue;
         }
@@ -3750,11 +3846,13 @@ static void cabs_arm(void)
             cabs[c].st[lane][cabs[c].n[lane]++] = st;
         }
     }
+    for (k = 0, i = 0; k < (unsigned)n_cab; k++)        /* PAD-2150: the left speaker ring's count, for SPEAKER R n */
+        i += str_starts(lamps[CAB0 + k].name, "SPEAKER L ");
     for (k = 0; k < (unsigned)n_cab; k++) {
         const struct lamp *x = &lamps[CAB0 + k];
         cab_lane[k] = x->y >= 0 && x->y < 140;          /* the backbox's speaker ring(s), above the blades */
         cab_side[k] = x->x < 0 ? 0 : x->x < 150 ? -1 : x->x > 150 ? 1 : 0;   /* a blade's or a speaker's side */
-        cab_src[k] = cab_src_of(x->name);               /* PAD-1063 */
+        cab_src[k] = cab_src_of(x->name, (int)i);          /* PAD-1063 */
     }
     if (!n_cabs) return;
     if (!n_cab) {
@@ -3767,8 +3865,8 @@ static void cabs_arm(void)
     say("expression lights: %d show(s) of the card's over %d cabinet light(s)%s", n_cabs, n_cab,
         cabs_only ? " (only)" : "");
     if (cab_songs)
-        say("expression lights: the game's own shows: %u song(s) at 0x%x, %u pixel(s) a frame, %d speaker group(s)",
-            cab_songs_rows, cab_songs, cab_songs_px, n_cab_spk);
+        say("expression lights: the game's own shows: %u song(s) at 0x%lx%s, %u pixel(s) a frame, %d speaker group(s)",
+            cab_songs_rows, (unsigned long)cab_songs, cab_songs_ids ? " (64-bit rows)" : "", cab_songs_px, n_cab_spk);
 }
 
 
@@ -3894,6 +3992,7 @@ static void drawn_add(const char *line);
 static void drawn_cover_set(int on, unsigned rgb);
 static void drawn_tick(void);
 static void drawn_film_add(const char *line);
+static void drawn_video_add(const char *line);
 static int drawn_film_show(const char *name, int on);
 static unsigned drawn_film_frames(const char *name);
 
@@ -4779,7 +4878,13 @@ static void frame_arm(void)
         say("clip: the frame hand-over lines are incomplete or not this build's - a full-screen clip is drawn from the tick");
         return;
     }
-    if (hook(fn("frame_end"), on_frame_end) && hook(fn("frame_kick"), on_frame_kick)) {
+    struct site_words kept = site_keep(fn("frame_end"));         /* PAD-2181: both hooks or neither */
+    if (!hook(fn("frame_end"), on_frame_end)) return;
+    if (!hook(fn("frame_kick"), on_frame_kick)) {
+        site_put_back(&kept);
+        return;
+    }
+    {
         frame_hooked = 1;
         frame_draws = pm_port_value("clip_draw_at_kick", 1) != 0;
         say("clip: %s (frame end 0x%08" PMA ", kick 0x%08" PMA ")", frame_draws
@@ -5381,7 +5486,13 @@ static void backdrop_arm(void)
         say("backdrop: off - the port's backdrop lines are incomplete or do not match this build");
         return;
     }
-    if (hook(fn("backdrop_draw"), on_backdrop_draw) && hook(fn("scene_show"), on_scene_show)) {
+    struct site_words kept = site_keep(fn("backdrop_draw"));                       /* PAD-2181: both hooks or neither */
+    if (!hook(fn("backdrop_draw"), on_backdrop_draw)) return;
+    if (!hook(fn("scene_show"), on_scene_show)) {
+        site_put_back(&kept);
+        return;
+    }
+    {
         can |= PM_CAN_BACKDROP;
         say("backdrop: on - a mode's clip plays behind the HUD in the main-play background's place "
             "(draw 0x%08" PMA ", scene show 0x%08" PMA ")", fn("backdrop_draw"), fn("scene_show"));
@@ -11522,19 +11633,24 @@ static void wizf_arm(void)
  * row. The lit check reads the u64 field the rule itself writes.
  * One ramp = one spin: a ramp standing in for a spinner needs the spinner's count of hits
  * (Ebirah: 15 on the left spinner) unless the count word is lowered (item 159). */
-#define N_STOCK_RULES   32              /* PAD-699: every battle of Godzilla's (ids 0..26) can be named */
+#define N_STOCK_RULES   64              /* PAD-699: every battle of Godzilla's (ids 0..26); PAD-2153: Transformers' 36 modes */
 #define STOCK_ROWS      24
 #define STOCK_C_ROWS    8
 #define STOCK_FILE_MAX  4096
 #define STOCK_SAY_MAX   600
 #define STOCK_LINE_MAX  160
 
-typedef uint64_t (*stock_vfn8)(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned);
-typedef uint64_t (*stock_vfn1)(unsigned);
+/* PAD-2153: eight words, the game's own width - r0..r3 and four stack words on Spike 2 (unsigned: the same object as
+ * before), x0..x7 on Spike 3, where every argument of the game's slots is in a register */
+typedef uint64_t (*stock_vfn8)(pm_addr, pm_addr, pm_addr, pm_addr, pm_addr, pm_addr, pm_addr, pm_addr);
+typedef uint64_t (*stock_vfn1)(pm_addr);
 static const char *const STOCK_FILES[] = { "/usr/local/padmode/stock.cfg", "/dump/stock.cfg" };
 
 struct stock_rule {
-    unsigned id, vt, obj;
+    unsigned id;
+    pm_addr vt, obj;
+    pm_addr at;                     /* PAD-2153: `rule <id> <vtable> @<object>`: the rule's object, named by the port (a
+                                     * Spike 3 mode is a static object: no manager's get), moved by game_base; 0 = the get */
     char label[40];
     int wrapped, refused;
     stock_vfn8 orig;                /* the slot's function before our wrap (a probe's wrap, maybe) */
@@ -11568,7 +11684,7 @@ static char stock_raw[STOCK_FILE_MAX];
 static long stock_raw_len = -1;
 static int stock_file_which = -1, stock_says, stock_armed;
 static const struct pm_mode stock_mode = { .name = "stock" };   /* the holder of this section's inserts */
-static int stock161_first(struct stock_rule *x, uint64_t *shot, unsigned s0);   /* item 161, below */
+static int stock161_first(struct stock_rule *x, uint64_t *shot, unsigned factor);   /* item 161, below */
 static void stock161_attach(void);
 
 static void stock_say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -11582,20 +11698,29 @@ static void stock_say(const char *fmt, ...)
     va_end(ap);
 }
 
-/* `rule <id> <vtable> <label to the end of the line>` */
+/* `rule <id> <vtable> [@<object>] <label to the end of the line>`. PAD-2153: a Spike 3 program is a PIE, so the
+ * vtable word and the object are moved by its load address (game_base, 0 on Spike 2) */
 static void rule_line(const char *s)
 {
     struct stock_rule *x;
     int ok = 0;
-    unsigned id, vt;
+    unsigned id;
+    pm_addr vt, at = 0;
     if (n_stock_rules >= N_STOCK_RULES) { port.dropped++; return; }
     id = (unsigned)number(&s, &ok);
     if (!ok) return;
-    vt = (unsigned)number(&s, &ok);
+    vt = (pm_addr)number(&s, &ok);
     if (!ok || !vt) return;
+    if (*s == '@') {
+        s++;
+        at = (pm_addr)number(&s, &ok);
+        if (!ok || !at) return;
+        at += (pm_addr)game_base;
+    }
     x = &stock_rules[n_stock_rules];
     x->id = id;
-    x->vt = vt;
+    x->vt = vt + (pm_addr)game_base;
+    x->at = at;
     rest(s, x->label, sizeof x->label);
     {
         unsigned i;
@@ -11649,15 +11774,15 @@ static struct stock_rule *stock_rule(unsigned id)
     return 0;
 }
 
-static struct stock_rule *stock_find(unsigned self)
+static struct stock_rule *stock_find(pm_addr self)
 {
     int i;
     for (i = 0; i < n_stock_rules; i++) if (stock_rules[i].wrapped && stock_rules[i].obj == self) return &stock_rules[i];
-    for (i = 0; i < n_stock_rules; i++) if (stock_rules[i].wrapped && stock_rules[i].vt == *(const unsigned *)(unsigned long)self) return &stock_rules[i];
+    for (i = 0; i < n_stock_rules; i++) if (stock_rules[i].wrapped && stock_rules[i].vt == *(const pm_addr *)(unsigned long)self) return &stock_rules[i];
     return 0;
 }
 
-static unsigned *stock_vtab(const struct stock_rule *x) { return (unsigned *)(unsigned long)x->vt; }
+static pm_addr *stock_vtab(const struct stock_rule *x) { return (pm_addr *)(unsigned long)x->vt; }
 static int stock_slot(const char *name, long fallback) { return (int)pm_port_value(name, fallback); }
 
 /* PR #18 (Munsters Pro 1.28): `value stock_shot_bits 32` = the game's rules take a u32 shot, (this, shot) with no
@@ -11667,9 +11792,9 @@ static int stock_narrow(void) { return pm_port_value("stock_shot_bits", 64) == 3
 /* the rule's per-player lit mask: at obj + stock_field + 8 * player (u64), or + 4 * player (u32, stock_narrow) */
 static uint64_t stock_field(const struct stock_rule *x, unsigned p)
 {
-    unsigned a;
+    pm_addr a;
     if (!x->obj || p < 1 || p > 4) return 0;
-    a = x->obj + (unsigned)pm_port_value("stock_field", 0x18) + (stock_narrow() ? 4u : 8u) * p;
+    a = x->obj + (pm_addr)pm_port_value("stock_field", 0x18) + (stock_narrow() ? 4u : 8u) * p;
     if (stock_narrow()) return *(volatile const unsigned *)(unsigned long)a;
     return (uint64_t)*(volatile const unsigned *)(unsigned long)a | (uint64_t)*(volatile const unsigned *)(unsigned long)(a + 4) << 32;
 }
@@ -11683,18 +11808,23 @@ static int stock_active(const struct stock_rule *x)
 
 /* the rule's object through the manager's get, checked: 0 until the manager is built, or when the
  * object's vtable is not the port's word for it */
-static unsigned stock_object(struct stock_rule *x, int say_why)
+static pm_addr stock_object(struct stock_rule *x, int say_why)
 {
     pm_addr get = fn("stock_rule_get"), mgr = data("stock_mode_manager");
-    unsigned obj;
+    pm_addr obj;
     if (x->obj) return x->obj;
-    if (!get || !mgr || !*(const unsigned *)(unsigned long)mgr) return 0;       /* not built yet */
-    obj = (unsigned)(unsigned long)((void *(*)(void *, unsigned))(unsigned long)get)((void *)(unsigned long)mgr, x->id);
+    if (x->at) {                                 /* PAD-2153: the port's object; a vtable word of 0 = not built yet */
+        obj = x->at;
+        if (!*(volatile const pm_addr *)(unsigned long)obj) return 0;
+    } else {
+        if (!get || !mgr || !*(const unsigned *)(unsigned long)mgr) return 0;       /* not built yet */
+        obj = (pm_addr)(unsigned long)((void *(*)(void *, unsigned))(unsigned long)get)((void *)(unsigned long)mgr, x->id);
+    }
     if (!obj) return 0;
-    if (*(const unsigned *)(unsigned long)obj != x->vt) {
+    if (*(const pm_addr *)(unsigned long)obj != x->vt) {
         if (say_why && !x->refused)
-            stock_say("stock: rule %u %s NOT wrapped - its object 0x%x has vtable 0x%x, the port says 0x%x (another build?)",
-                      x->id, x->label, obj, *(const unsigned *)(unsigned long)obj, x->vt);
+            stock_say("stock: rule %u %s NOT wrapped - its object 0x%" PMA " has vtable 0x%" PMA ", the port says 0x%" PMA " (another build?)",
+                      x->id, x->label, obj, *(const pm_addr *)(unsigned long)obj, x->vt);
         x->refused = 1;
         return 0;
     }
@@ -11800,13 +11930,27 @@ static int stock_remap_shot(struct stock_rule *x, uint64_t *shot)
     return d;
 }
 
-static uint64_t stock_w_shot(unsigned r0, unsigned r1, unsigned r2, unsigned r3,
-                             unsigned s0, unsigned s1, unsigned s2, unsigned s3)
+/* PAD-2153: where a Spike 3 slot takes its shot and its factor (x1 and w2 for a cmode's handler; a crule's entry
+ * is (this, x1 shot, x2 bits, w3, w4 factor)): `value stock_shot_arg` / `stock_factor_arg`, x-register numbers */
+#if PM_A64
+static int stock_shot_arg(void) { long v = pm_port_value("stock_shot_arg", 1); return v >= 1 && v <= 7 ? (int)v : 1; }
+static int stock_factor_arg(void) { long v = pm_port_value("stock_factor_arg", 2); return v >= 1 && v <= 7 ? (int)v : 2; }
+#endif
+
+static uint64_t stock_w_shot(pm_addr r0, pm_addr r1, pm_addr r2, pm_addr r3,
+                             pm_addr s0, pm_addr s1, pm_addr s2, pm_addr s3)
 {
     struct stock_rule *x = stock_find(r0);
+#if PM_A64
+    pm_addr a[8] = { r0, r1, r2, r3, s0, s1, s2, s3 };
+    int sa = stock_shot_arg();
+    uint64_t shot = a[sa];
+    unsigned s0f = (unsigned)a[stock_factor_arg()];
+#else
     int narrow = stock_narrow();                 /* (this, u32 shot): no factor, s0 is not the game's */
     uint64_t shot = narrow ? r1 : (uint64_t)r2 | (uint64_t)r3 << 32;
     unsigned s0f = narrow ? 1u : s0;
+#endif
     if (!x) return 0;                            /* cannot happen: only wrapped rules' vtables point here */
     if (x->obj != r0) return x->orig(r0, r1, r2, r3, s0, s1, s2, s3);   /* another object of the class: not ours, untouched */
     if (x->in_original) return x->orig(r0, r1, r2, r3, s0, s1, s2, s3);   /* item 161: a replay of the game's handler passes straight through */
@@ -11821,23 +11965,36 @@ static uint64_t stock_w_shot(unsigned r0, unsigned r1, unsigned r2, unsigned r3,
     } else if (stock_remap_shot(x, &shot) == 2) {
         return 0;                                /* PAD-699: an instead_of row's old shot: the handler does not see it */
     }
+#if PM_A64
+    a[sa] = (pm_addr)shot;
+    return x->orig(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
+#else
     if (narrow) return x->orig(r0, (unsigned)shot, r2, r3, s0, s1, s2, s3);
     return x->orig(r0, r1, (unsigned)shot, (unsigned)(shot >> 32), s0, s1, s2, s3);
+#endif
+}
+
+/* the vtable's pages up to slot `slot`, writable: a word of the game's own width each (PAD-2153) */
+static void stock_unprotect(pm_addr vt, int slot)
+{
+    unsigned long lo = (unsigned long)vt & ~0xffful;
+    unsigned long hi = ((unsigned long)vt + sizeof(pm_addr) * (unsigned long)slot + sizeof(pm_addr) + 0xffful) & ~0xffful;
+    mprotect((void *)lo, hi - lo, 7);
 }
 
 static int stock_wrap(struct stock_rule *x)
 {
     int slot = stock_slot("stock_slot_shot", -1);
-    unsigned *vt;
+    pm_addr *vt;
     if (x->wrapped) return 1;
     if (slot < 0 || slot > 96 || !stock_object(x, 1)) return 0;
     vt = stock_vtab(x);
     x->orig = (stock_vfn8)(unsigned long)vt[slot];
-    mprotect((void *)(unsigned long)(x->vt & ~0xfffu), ((x->vt & 0xfffu) + 4u * (unsigned)slot + 4u + 0xfffu) & ~0xfffu, 7);
+    stock_unprotect(x->vt, slot);
     x->wrapped = 1;
-    vt[slot] = (unsigned)(unsigned long)stock_w_shot;
-    stock_say("stock: rule %u %s obj 0x%x vtable 0x%x: shot v[%d] 0x%x wrapped (active v[%d], field +0x%lx)", x->id, x->label,
-              x->obj, x->vt, slot, (unsigned)(unsigned long)x->orig, stock_slot("stock_slot_active", -1),
+    vt[slot] = (pm_addr)(unsigned long)stock_w_shot;
+    stock_say("stock: rule %u %s obj 0x%" PMA " vtable 0x%" PMA ": shot v[%d] 0x%" PMA " wrapped (active v[%d], field +0x%lx)", x->id, x->label,
+              x->obj, x->vt, slot, (pm_addr)(unsigned long)x->orig, stock_slot("stock_slot_active", -1),
               pm_port_value("stock_field", 0x18));
     return 1;
 }
@@ -11890,8 +12047,12 @@ static uint64_t stock_shot(const char *s, unsigned len)
     if (s[0] >= '0' && s[0] <= '9') {
         const char *q = s;
         v = number(&q, &ok);
+        while (q > s && (q[-1] == ' ' || q[-1] == '\t')) q--;   /* PAD-2153: number() steps past the space before -> */
         return ok && (unsigned)(q - s) <= len ? v : 0;
     }
+    for (i = 0; i < n_gshots; i++)                      /* PAD-2153: a Spike 3 port's rules test the game's bits */
+        if (gshots[i].name[0] && stock_word_is(s, gshots[i].name, len)) return gshots[i].mask;
+    if (n_gshots) return 0;
     for (i = 0; i < port.n_shot; i++)
         if (stock_word_is(s, port.shot[i].name, len)) return port.shot[i].mask;
     return 0;
@@ -11957,7 +12118,8 @@ static void stock_line(const char *s)
         r.rgb = 0xffff00; r.ms = 500; r.on_ms = 300; r.pattern = PM_LAMP_BLINK;
         stock_file_rows[n_stock_file_rows++] = r;
         stock_say("stock: %s %u %s: 0x%llx (%s) -> 0x%llx (%s)", key, id, stock_rule(id)->label, (unsigned long long)from,
-                  pm_shot_name(from) ? pm_shot_name(from) : "?", (unsigned long long)to, pm_shot_name(to) ? pm_shot_name(to) : "?");
+                  stock_shot_label(from) ? stock_shot_label(from) : "?", (unsigned long long)to,
+                  stock_shot_label(to) ? stock_shot_label(to) : "?");
         return;
     }
     if (str_eq(key, "light")) {
@@ -12107,11 +12269,79 @@ static void stock_mirror_tick(void)
     current = was;
 }
 
+/* PAD-2153: `gshot <mask> [@<light id>] <name>` - one of the game's own shot bits and the first light of its
+ * insert. A Spike 3 port numbers its switch shots itself (its `lamp` lines' shots are those), while the game's
+ * rules test the game's bits, so on a port with gshot lines a counts-as row's inserts are found by these. */
+
+static void gshot_line(const char *s)
+{
+    int ok = 1;
+    unsigned light = 0;
+    uint64_t m = number(&s, &ok);
+    if (!ok || !m || n_gshots >= N_GSHOTS) return;
+    while (*s == ' ' || *s == '\t') s++;
+    if (*s == '@') {
+        s++;
+        light = (unsigned)number(&s, &ok);
+        if (!ok) light = 0;
+    }
+    while (*s == ' ' || *s == '\t') s++;
+    gshots[n_gshots].mask = m;
+    gshots[n_gshots].light = light;
+    rest(s, gshots[n_gshots].name, sizeof gshots[n_gshots].name);
+    n_gshots++;
+}
+
+/* the name a rule's shot bit goes by: its gshot line's on a port with them, else the port's own shot name */
+static const char *stock_shot_label(uint64_t mask)
+{
+    int i;
+    if (!n_gshots) return pm_shot_name(mask);
+    for (i = 0; i < n_gshots; i++)
+        if (gshots[i].mask == mask && gshots[i].name[0]) return gshots[i].name;
+    return 0;
+}
+
+/* the rule shot bits insert k stands for: its `lamp` line's, or (a port with gshot lines) the game's bits whose
+ * first light is its first */
+static uint64_t stock_lamp_bits(int k)
+{
+    uint64_t b = 0;
+    int i;
+    if (!n_gshots) return lamps[k].shot;
+    for (i = 0; i < n_gshots; i++)
+        if (gshots[i].light && gshots[i].light == lamps[k].light[0]) b |= gshots[i].mask;
+    return b;
+}
+
+static int stock_lamp_hold(uint64_t shots, unsigned rgb, int pattern, unsigned period_ms)
+{
+    int list[N_LAMPS], n = 0, k;
+    char what[48];
+    if (!n_gshots) return pm_lamp_shot(shots, rgb, pattern, period_ms);
+    if (!(can & PM_CAN_LAMPS) || !shots) return 0;
+    for (k = 0; k < n_lamps; k++)
+        if (stock_lamp_bits(k) & shots) list[n++] = k;
+    pm_snprintf(what, sizeof what, "game shots %08x_%08x", (unsigned)(shots >> 32), (unsigned)shots);
+    if (!n) lamp_say("lamps: no insert of %s in this game's port", what);
+    return lamp_hold(list, n, rgb, pattern, period_ms, what);
+}
+
+static int stock_lamp_release(uint64_t shots)
+{
+    int list[N_LAMPS], n = 0, k;
+    if (!n_gshots) return pm_lamp_release_shot(shots);
+    if (!(can & PM_CAN_LAMPS) || !shots) return 0;
+    for (k = 0; k < n_lamps; k++)
+        if (stock_lamp_bits(k) & shots) list[n++] = k;
+    return lamp_release_list(list, n, "a shot's inserts");
+}
+
 /* the first insert of the port's that carries a shot bit, -1 for none */
 static int stock_insert_of(uint64_t bits)
 {
     int k;
-    for (k = 0; k < n_lamps; k++) if (lamps[k].shot & bits) return k;
+    for (k = 0; k < n_lamps; k++) if (stock_lamp_bits(k) & bits) return k;
     return -1;
 }
 
@@ -12149,13 +12379,13 @@ static void stock_lamps_poll(void)
         if (from == x->lit_from && dark == x->dark_to && mfrom == x->mir_from
             && (!first || first->rgb == x->lit_rgb)) continue;
         current = &stock_mode;
-        if (x->lit_from) pm_lamp_release_shot(x->lit_from);
-        if (x->dark_to | x->mir_from) pm_lamp_release_shot(x->dark_to | x->mir_from);
+        if (x->lit_from) stock_lamp_release(x->lit_from);
+        if (x->dark_to | x->mir_from) stock_lamp_release(x->dark_to | x->mir_from);
         x->n_mir = 0;
         n = 0;
         if (from) {
             lamp_hold_on_ms = first->on_ms;
-            n = pm_lamp_shot(from, first->rgb, first->pattern, first->ms);
+            n = stock_lamp_hold(from, first->rgb, first->pattern, first->ms);
             lamp_hold_on_ms = 0;
         }
         if (mfrom) {                             /* each new insert paired with the first insert of its row's old shot */
@@ -12165,7 +12395,7 @@ static void stock_lamps_poll(void)
                 if (r->rule != x->id || !r->instead || !(r->from & mfrom) || !(r->to & dark)) continue;
                 kold = stock_insert_of(r->to);
                 for (kn = 0; kn < n_lamps && kold >= 0; kn++)
-                    if ((lamps[kn].shot & r->from) && kn != kold && x->n_mir < (int)(sizeof x->mir / sizeof x->mir[0])) {
+                    if ((stock_lamp_bits(kn) & r->from) && kn != kold && x->n_mir < (int)(sizeof x->mir / sizeof x->mir[0])) {
                         x->mir[x->n_mir].knew = (short)kn;
                         x->mir[x->n_mir].kold = (short)kold;
                         x->mir[x->n_mir].rgb = r->rgb;
@@ -12173,7 +12403,7 @@ static void stock_lamps_poll(void)
                     }
             }
             for (k = 0; k < (unsigned)n_lamps; k++)        /* old inserts no pair names (none of the new shot's): dark too */
-                if (lamps[k].shot & dark) pm_lamp_paint((int)k, 0);
+                if (stock_lamp_bits((int)k) & dark) pm_lamp_paint((int)k, 0);
         }
         current = was;
         if (from || mfrom) {
@@ -12220,13 +12450,23 @@ static void stock_tick(void)
     stock_mirror_tick();                          /* PAD-699: before lamps_tick writes this tick's levels */
 }
 
+/* PAD-2153: every rule line names its object (`@<object>`): no manager's get is needed */
+static int stock_rules_placed(void)
+{
+    int i;
+    for (i = 0; i < n_stock_rules; i++) if (!stock_rules[i].at) return 0;
+    return n_stock_rules > 0;
+}
+
 static void stock_arm(void)
 {
     struct site *g = site("stock_rule_get");
+    int found;
     if (!n_stock_rules) return;
-    if (!g || !g->ok || !data("stock_mode_manager") || stock_slot("stock_slot_shot", -1) < 0
+    found = stock_rules_placed() || (g && g->ok && data("stock_mode_manager"));   /* PAD-2153: placed, or the get */
+    if (!found || stock_slot("stock_slot_shot", -1) < 0
         || stock_slot("stock_slot_active", -1) < 0 || pm_port_value("stock_field", -1) < 0) {
-        say("stock rules: %d named, but the port lacks stock_rule_get (matching), stock_mode_manager, stock_slot_shot, stock_slot_active or stock_field - no counts-as",
+        say("stock rules: %d named, but the port lacks stock_rule_get (matching) and stock_mode_manager (or an @object on every rule), stock_slot_shot, stock_slot_active or stock_field - no counts-as",
             n_stock_rules);
         return;
     }
@@ -12333,7 +12573,7 @@ extern const struct pm_stock_handler *const __stop_pm_stock[] __attribute__((wea
 
 static struct stock_rule *stock161_of(struct pm_stock_rule *r) { return (struct stock_rule *)(void *)r; }
 static struct pm_stock_rule *stock161_handle(struct stock_rule *x) { return (struct pm_stock_rule *)(void *)x; }
-static uint64_t stock161_u64(unsigned a)
+static uint64_t stock161_u64(pm_addr a)
 {
     return (uint64_t)*(volatile const unsigned *)(unsigned long)a | (uint64_t)*(volatile const unsigned *)(unsigned long)(a + 4) << 32;
 }
@@ -12373,28 +12613,28 @@ static const struct pm_mode *stock161_mode(const struct stock_rule *x)
 }
 
 /* the C handler, first in the wrap: 1 = it took the shot, the game's handler does not run */
-static int stock161_first(struct stock_rule *x, uint64_t *shot, unsigned s0)
+static int stock161_first(struct stock_rule *x, uint64_t *shot, unsigned factor)
 {
     const struct pm_mode *was = current;
     int done;
     if (!x->h161->shot) return 0;
     current = stock161_mode(x);
-    done = x->h161->shot(stock161_handle(x), *shot, s0);
+    done = x->h161->shot(stock161_handle(x), *shot, factor);
     current = was;
     return done != 0;
 }
 
-static struct stock_rule *stock161_find(unsigned self)
+static struct stock_rule *stock161_find(pm_addr self)
 {
     int i;
     for (i = 0; i < n_stock_rules; i++) if (stock_rules[i].obj && stock_rules[i].obj == self) return &stock_rules[i];
     /* the wrap sits in the CLASS's vtable: another object of it reaches here too, and gets the game's slot untouched */
-    for (i = 0; i < n_stock_rules; i++) if (stock_rules[i].obj && stock_rules[i].vt == *(const unsigned *)(unsigned long)self) return &stock_rules[i];
+    for (i = 0; i < n_stock_rules; i++) if (stock_rules[i].obj && stock_rules[i].vt == *(const pm_addr *)(unsigned long)self) return &stock_rules[i];
     return 0;
 }
 
 /* the START wrap: the game's START first, then the record's started() */
-static uint64_t stock_w_start(unsigned r0, unsigned r1, unsigned r2, unsigned r3, unsigned s0, unsigned s1, unsigned s2, unsigned s3)
+static uint64_t stock_w_start(pm_addr r0, pm_addr r1, pm_addr r2, pm_addr r3, pm_addr s0, pm_addr s1, pm_addr s2, pm_addr s3)
 {
     struct stock_rule *x = stock161_find(r0);
     uint64_t ret;
@@ -12410,14 +12650,14 @@ static uint64_t stock_w_start(unsigned r0, unsigned r1, unsigned r2, unsigned r3
 }
 
 /* the STOP wrap: the record's stopped(reason) first, then the game's STOP */
-static uint64_t stock_w_stop(unsigned r0, unsigned r1, unsigned r2, unsigned r3, unsigned s0, unsigned s1, unsigned s2, unsigned s3)
+static uint64_t stock_w_stop(pm_addr r0, pm_addr r1, pm_addr r2, pm_addr r3, pm_addr s0, pm_addr s1, pm_addr s2, pm_addr s3)
 {
     struct stock_rule *x = stock161_find(r0);
     if (!x || !x->orig_stop) return 0;
     if (x->obj == r0 && x->h161 && x->h161->stopped) {
         const struct pm_mode *was = current;
         current = stock161_mode(x);
-        x->h161->stopped(stock161_handle(x), r1);
+        x->h161->stopped(stock161_handle(x), (unsigned)r1);
         current = was;
     }
     return x->orig_stop(r0, r1, r2, r3, s0, s1, s2, s3);
@@ -12427,16 +12667,16 @@ static uint64_t stock_w_stop(unsigned r0, unsigned r1, unsigned r2, unsigned r3,
 static int stock161_wrap_slot(struct stock_rule *x, const char *slot_name, stock_vfn8 *orig, int *flag, stock_vfn8 wrapper)
 {
     int slot = stock_slot(slot_name, -1);
-    unsigned *vt;
+    pm_addr *vt;
     if (*flag) return 1;
     if (slot < 0) return stock161_missing(slot_name);
     if (slot > 96 || !x->obj) return 0;
     vt = stock_vtab(x);
     *orig = (stock_vfn8)(unsigned long)vt[slot];
-    mprotect((void *)(unsigned long)(x->vt & ~0xfffu), ((x->vt & 0xfffu) + 4u * (unsigned)slot + 4u + 0xfffu) & ~0xfffu, 7);
+    stock_unprotect(x->vt, slot);
     *flag = 1;
-    vt[slot] = (unsigned)(unsigned long)wrapper;
-    stock_say("stock: rule %u %s: %s v[%d] 0x%x wrapped", x->id, x->label, slot_name, slot, (unsigned)(unsigned long)*orig);
+    vt[slot] = (pm_addr)(unsigned long)wrapper;
+    stock_say("stock: rule %u %s: %s v[%d] 0x%" PMA " wrapped", x->id, x->label, slot_name, slot, (pm_addr)(unsigned long)*orig);
     return 1;
 }
 
@@ -12492,9 +12732,18 @@ uint64_t pm_stock_call_original(struct pm_stock_rule *r, uint64_t shot, unsigned
     uint64_t ret;
     if (!x || !x->wrapped || !x->orig || !x->obj) return 0;
     x->in_original++;
+#if PM_A64
+    {
+        pm_addr a[8] = { x->obj, 0, 0, 0, 0, 0, 0, 0 };
+        a[stock_factor_arg()] = factor;
+        a[stock_shot_arg()] = (pm_addr)shot;
+        ret = x->orig(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
+    }
+#else
     if (stock_narrow())
         ret = x->orig(x->obj, (unsigned)shot, 0, 0, 0, 0, 0, 0);
     else ret = x->orig(x->obj, 0, (unsigned)shot, (unsigned)(shot >> 32), factor, 0, 0, 0);
+#endif
     x->in_original--;
     return ret;
 }
@@ -12508,9 +12757,9 @@ uint64_t pm_stock_field(struct pm_stock_rule *r, unsigned player)
 int pm_stock_field_set(struct pm_stock_rule *r, unsigned player, uint64_t mask)
 {
     struct stock_rule *x = stock161_of(r);
-    unsigned a;
+    pm_addr a;
     if (!x || !x->obj || player < 1 || player > 4) return 0;
-    a = x->obj + (unsigned)pm_port_value("stock_field", 0x18) + (stock_narrow() ? 4u : 8u) * player;
+    a = x->obj + (pm_addr)pm_port_value("stock_field", 0x18) + (stock_narrow() ? 4u : 8u) * player;
     if (stock_narrow() && (mask >> 32)) return 0;  /* a bit the game's u32 mask has no room for */
     *(volatile unsigned *)(unsigned long)a = (unsigned)mask;
     if (!stock_narrow())
@@ -12539,7 +12788,7 @@ int pm_stock_running(struct pm_stock_rule *r, unsigned player)
     struct stock_rule *x = stock161_of(r);
     long at = x ? stock161_value("stock_running_at") : -1;
     if (!x || !x->obj || at < 0 || player < 1 || player > 4) return -1;
-    return *(volatile const unsigned char *)(unsigned long)(x->obj + (unsigned)at + player);
+    return *(volatile const unsigned char *)(unsigned long)(x->obj + (pm_addr)at + player);
 }
 
 long pm_stock_at(const char *value_name) { return stock161_value(value_name); }
@@ -12549,7 +12798,7 @@ static volatile unsigned *stock161_word(struct pm_stock_rule *r, long at, unsign
     struct stock_rule *x = stock161_of(r);
     if (!x || !x->obj || at < 0 || at > 0x10000) return 0;
     if (per_player && (player < 1 || player > 4)) return 0;
-    return (volatile unsigned *)(unsigned long)(x->obj + (unsigned)at + (per_player ? 4u * player : 0u));
+    return (volatile unsigned *)(unsigned long)(x->obj + (pm_addr)at + (per_player ? 4u * player : 0u));
 }
 
 int pm_stock_pw_get(struct pm_stock_rule *r, long at, unsigned player, int *out)
@@ -12590,15 +12839,19 @@ int pm_stock_b_get(struct pm_stock_rule *r, long at, int *out)
 
 /* an award the way the handlers pay one: caward_add / caward_build(the rule's award, 0, value, [sp] 0) */
 typedef uint64_t (*stock161_award_fn)(unsigned, unsigned, unsigned, unsigned, unsigned);
-static uint64_t stock161_pay(const char *site_name, unsigned obj, uint64_t value)
+static uint64_t stock161_pay(const char *site_name, pm_addr obj, uint64_t value)
 {
     pm_addr f = stock161_site(site_name);
-    unsigned award;
+    pm_addr award;
     long at = stock161_value("stock_award_at");
     if (!f || at < 0 || !obj) return 0;
-    award = *(volatile const unsigned *)(unsigned long)(obj + (unsigned)at);
+    award = *(volatile const pm_addr *)(unsigned long)(obj + (pm_addr)at);
     if (!award) return 0;
+#if PM_A64
+    return ((uint64_t (*)(pm_addr, pm_addr, uint64_t))(unsigned long)f)(award, 0, value);   /* (award, 0, x2 value) */
+#else
     return ((stock161_award_fn)(unsigned long)f)(award, 0, (unsigned)value, (unsigned)(value >> 32), 0);
+#endif
 }
 uint64_t pm_stock_award(struct pm_stock_rule *r, uint64_t value)
 {
@@ -12653,7 +12906,7 @@ static int stock161_call_slot(struct pm_stock_rule *r, const char *slot_name, un
     struct stock_rule *x = stock161_of(r);
     long slot = x ? stock161_value(slot_name) : -1;
     if (!x || !x->obj || slot < 0 || slot > 96) return 0;
-    ((stock_vfn8)(unsigned long)stock_vtab(x)[slot])(x->obj, r1, 0, 0, 0, 0, 0, 0);
+    ((stock_vfn8)(unsigned long)stock_vtab(x)[slot])(x->obj, (pm_addr)r1, 0, 0, 0, 0, 0, 0);
     return 1;
 }
 int pm_stock_stop(struct pm_stock_rule *r, int won) { return stock161_call_slot(r, "stock_slot_stop", won ? 1u : 0u); }
@@ -12712,21 +12965,21 @@ int pm_stock_final_blow(struct pm_stock_rule *r)
 
 uint64_t pm_ebirah_stage_value(unsigned index)
 {
-    unsigned base = stock161_data("ebirah_stage_awards");
+    pm_addr base = stock161_data("ebirah_stage_awards");
     long n = pm_port_value("ebirah_stage_award_count", 0);
     if (!base || (long)index >= n) return 0;
     return stock161_u64(base + 8u * index);
 }
 
 /* ---- Godzilla: tank attack multiball ---- */
-static int stock161_tank_vec(struct stock_rule *x, unsigned *begin, unsigned *n, unsigned *size)
+static int stock161_tank_vec(struct stock_rule *x, pm_addr *begin, unsigned *n, unsigned *size)
 {
     long at = stock161_value("tank_records_at"), sz = pm_port_value("tank_record_size", 40);
-    unsigned end;
+    pm_addr end;
     if (!x || !x->obj || at < 0 || sz < 8) return 0;
     *size = (unsigned)sz;
-    *begin = *(volatile const unsigned *)(unsigned long)(x->obj + (unsigned)at);
-    end = *(volatile const unsigned *)(unsigned long)(x->obj + (unsigned)at + 4);
+    *begin = *(volatile const pm_addr *)(unsigned long)(x->obj + (pm_addr)at);
+    end = *(volatile const pm_addr *)(unsigned long)(x->obj + (pm_addr)at + sizeof(pm_addr));
     if (!*begin || end < *begin) return 0;
     *n = (end - *begin) / *size;
     if (*n > 64) *n = 64;
@@ -12735,13 +12988,14 @@ static int stock161_tank_vec(struct stock_rule *x, unsigned *begin, unsigned *n,
 
 int pm_tank_records(struct pm_stock_rule *r, struct pm_tank_record *out, int max)
 {
-    unsigned begin, n, size, i;
+    pm_addr begin;
+    unsigned n, size, i;
     long a_act = pm_port_value("tank_record_active_at", 0), a_pos = pm_port_value("tank_record_pos_at", 8);
     long a_prev = pm_port_value("tank_record_prev_at", 0x10), a_dest = pm_port_value("tank_record_dest_at", 0x18);
     long a_val = pm_port_value("tank_record_value_at", 0x20);
     if (!stock161_tank_vec(stock161_of(r), &begin, &n, &size)) return 0;
     for (i = 0; i < n && (int)i < max; i++) {
-        unsigned rec = begin + i * size;
+        pm_addr rec = begin + i * size;
         out[i].active = *(volatile const unsigned char *)(unsigned long)(rec + (unsigned)a_act);
         out[i].pos = stock161_u64(rec + (unsigned)a_pos);
         out[i].prev = stock161_u64(rec + (unsigned)a_prev);
@@ -12771,9 +13025,10 @@ int pm_tank_maser_phase(struct pm_stock_rule *r)
 int pm_tank_destroy(struct pm_stock_rule *r, int index, int credit)
 {
     struct stock_rule *x = stock161_of(r);
-    unsigned f = stock161_site("tank_destroy"), begin, n, size;
+    pm_addr f = stock161_site("tank_destroy"), begin;
+    unsigned n, size;
     if (!f || !stock161_tank_vec(x, &begin, &n, &size) || index < 0 || (unsigned)index >= n) return 0;
-    ((void (*)(unsigned, unsigned, unsigned))(unsigned long)f)(x->obj, begin + (unsigned)index * size, credit ? 1u : 0u);
+    ((void (*)(pm_addr, pm_addr, unsigned))(unsigned long)f)(x->obj, begin + (pm_addr)index * size, credit ? 1u : 0u);
     return 1;
 }
 static int stock161_tank_call(struct pm_stock_rule *r, const char *site_name)
@@ -12781,7 +13036,7 @@ static int stock161_tank_call(struct pm_stock_rule *r, const char *site_name)
     struct stock_rule *x = stock161_of(r);
     pm_addr f = stock161_site(site_name);
     if (!x || !x->obj || !f) return 0;
-    ((void (*)(unsigned))(unsigned long)f)(x->obj);
+    ((void (*)(pm_addr))(unsigned long)f)(x->obj);
     return 1;
 }
 int pm_tank_seed_wave(struct pm_stock_rule *r) { return stock161_tank_call(r, "tank_seed_wave"); }
@@ -12789,10 +13044,10 @@ int pm_tank_advance(struct pm_stock_rule *r) { return stock161_tank_call(r, "tan
 
 int pm_tank_path_entry(unsigned index, uint64_t *mask, unsigned *lamp)
 {
-    unsigned base = stock161_data("tank_path"), a;
+    pm_addr base = stock161_data("tank_path"), a;
     long n = pm_port_value("tank_path_entries", 0), sz = pm_port_value("tank_path_entry_size", 16);
     if (!base || sz < 10 || (long)index >= n) return 0;
-    a = base + index * (unsigned)sz;
+    a = base + (pm_addr)index * (unsigned)sz;
     *mask = stock161_u64(a);
     *lamp = *(volatile const unsigned short *)(unsigned long)(a + 8);
     return 1;
@@ -12872,6 +13127,8 @@ static void sg_tick(void);                     /* PAD-1656: the same section */
 static void hl_tick_begin(void);               /* PAD-1789: the health numbers, at the end of this file */
 static void hl_tick_end(void);
 static void on_tick_timed(pm_reg *r);           /* PAD-1789: on_tick, timed (the end of this file) */
+static void dex_slots(void);                    /* PAD-2177: catchable species (dex.cfg) */
+static int dex_wanted(void);                    /* PAD-2177: dex.cfg has species for the first tick */
 
 static void on_tick(pm_reg *r)
 {
@@ -12887,6 +13144,7 @@ static void on_tick(pm_reg *r)
      * (item 134, run A: pc in libpthread, lr in the resource manager). */
     if (!started) {
         started = 1;
+        dex_slots();                          /* PAD-2177: the species the card makes catchable */
         EACH_MODE(m) if (m->init) HL_CB(m, m->init());
     }
     clip_tick();
@@ -13186,7 +13444,10 @@ static int event_bus_id(const char *name);
 static unsigned og_pass[OG_PASS_MAX];            /* PAD-1400: callers (bl addresses) whose award_screen / show_start
                                                   * result is used - those calls are never refused (sorted) */
 static int og_pass_n, og_ret_scanned;
-static volatile unsigned og_drain_hold;          /* PAD-1400: read by the drain_rule_call trampoline: 1 = skip the call */
+static volatile unsigned og_drain_hold;          /* PAD-1400: read by the drain_rule_call trampoline: 1 = skip the call, the
+                                                    drain ends the ball; 2 (PAD-2078 round 13) = skip it answering 1:
+                                                    the drain is handled, the ball stays in the trough */
+static int trh_on;                               /* PAD-2078 round 13: pm_trough_hold */
 static int og_drain_patch(pm_addr at);
 #define OG_RULE_H 192
 static unsigned og_rule_h[OG_RULE_H];            /* the game's rule handlers (switch_spawn), sorted */
@@ -13375,12 +13636,14 @@ static int og_rule_handlers_read(void)
  * tilted */
 static void og_drain_sync(void)
 {
-    og_drain_hold = og.owner && !og.tilted;
+    og_drain_hold = og.owner && !og.tilted ? (trh_on ? 2u : 1u) : 0u;
 }
 
 /* drain_rule_call: the site's two words (`mov rN, #10`, `blx reg`) move into a slot that first reads og_drain_hold:
- *   0 push {r0}   1 ldr r0,[pc,#36] -> t[12]   2 ldr r0,[r0]   3 cmp r0,#0   4 pop {r0}   5 movne r0,#0
- *   6 bne -> 9    7,8 the two words (the call returns to 9)   9 ldr pc,[pc,#-4] -> t[10]   10 at + 8   12 &og_drain_hold
+ *   0 push {r0}   1 ldr r0,[pc,#44] -> t[14]   2 ldr r0,[r0]   3 cmp r0,#0   4 popeq {r0}   5 beq -> 9
+ *   6 add sp,#4 (the pushed r0 dropped)   7 sub r0,#1 (the answer: 1 -> 0, the drain ends the ball; 2 -> 1, handled)
+ *   8 b -> 11   9,10 the two words (the call returns to 11)   11 nop   12 ldr pc,[pc,#-4] -> t[13]   13 at + 8
+ *   14 &og_drain_hold
  * The stack is as it was at every step that matters (push/pop balanced, the call made with the caller's sp). */
 static int og_drain_patch(pm_addr at)
 {
@@ -13395,17 +13658,20 @@ static int og_drain_patch(pm_addr at)
     s = tramp + tramp_used++ * 16;
     for (i = 0; i < 16; i++) s[i] = 0;
     s[0] = 0xe52d0004u;                          /* push {r0} */
-    s[1] = 0xe59f0024u;                          /* ldr r0, [pc, #36] -> s[12] */
+    s[1] = 0xe59f002cu;                          /* ldr r0, [pc, #44] -> s[14] */
     s[2] = 0xe5900000u;                          /* ldr r0, [r0] */
     s[3] = 0xe3500000u;                          /* cmp r0, #0 */
-    s[4] = 0xe49d0004u;                          /* pop {r0} */
-    s[5] = 0x13a00000u;                          /* movne r0, #0 */
-    s[6] = 0x1a000001u;                          /* bne s[9] */
-    s[7] = p[0];                                 /* mov rN, #10 */
-    s[8] = p[1];                                 /* blx rM: returns to s[9] */
-    s[9] = 0xe51ff004u;                          /* ldr pc, [pc, #-4] -> s[10] */
-    s[10] = at + 8u;
-    s[12] = (unsigned)(unsigned long)&og_drain_hold;
+    s[4] = 0x049d0004u;                          /* popeq {r0} */
+    s[5] = 0x0a000002u;                          /* beq s[9] */
+    s[6] = 0xe28dd004u;                          /* add sp, sp, #4 */
+    s[7] = 0xe2400001u;                          /* sub r0, r0, #1 */
+    s[8] = 0xea000001u;                          /* b s[11] */
+    s[9] = p[0];                                 /* mov rN, #10 */
+    s[10] = p[1];                                /* blx rM: returns to s[11] */
+    s[11] = 0xe1a00000u;                         /* nop */
+    s[12] = 0xe51ff004u;                         /* ldr pc, [pc, #-4] -> s[13] */
+    s[13] = at + 8u;
+    s[14] = (unsigned)(unsigned long)&og_drain_hold;
     mprotect(tramp, sizeof tramp, 7);
     mprotect((void *)(unsigned long)(at & ~0xfffu), 0x2000, 7);
     __builtin___clear_cache((char *)s, (char *)(s + 16));
@@ -13572,6 +13838,7 @@ int pm_own_game(int on)
             say("own game: %s gives the game its rules back", og.who);
             fl_done("the mode gave the game its rules back", 1);   /* PAD-1406 */
             fz_done("the mode gave the game its rules back", 1);   /* PAD-2078 */
+            th_done("the mode gave the game its rules back");      /* PAD-2078 round 13 */
             bd_give_back("the mode gave the game its rules back");
             og.owner = 0;
             og_drain_sync();
@@ -13603,6 +13870,7 @@ static void og_mode_ended(const struct pm_mode *m)
         say("own game: %s ended - the game has its rules back", og.who);
         fl_done("the mode ended", 1);                /* PAD-1406 */
         fz_done("the mode ended", 1);                /* PAD-2078 */
+        th_done("the mode ended");                   /* PAD-2078 round 13 */
         bd_give_back("the mode ended");
         if (og.blocked) pm_block_game_modes(0);   /* (a mode file's end lifted its own block already) */
         og.owner = 0;
@@ -13610,6 +13878,40 @@ static void og_mode_ended(const struct pm_mode *m)
         og.blocked = 0;
     }
 }
+
+/* PAD-2078 round 13 (DoomWalrus666: "A ball should not be put into the shooter Lane during the combo battle"): THE BALL
+ * KEPT IN THE TROUGH. The mode that has the whole game asks pm_trough_hold(1): the trough's drain asks the game's own
+ * callback whether the ball is the game's to deal with (drain_rule_call, event 10), and while this lasts the answer is
+ * 1, handled (Godzilla LE 1.16 0x389428: the drain returns) - no serve, no end of the ball: the ball stays home with
+ * none in play. A ball save the game is running still serves (its branch is not that call), so the mode arms none,
+ * and the drain to one arms none while it lasts. The mode's next serve (pm_ball_save, pm_multiball_start) puts the
+ * ball in play again; pm_trough_hold(0) gives the drain back first. Given back by itself when the mode ends or gives
+ * the game back; a tilted ball is the game's (og_drain_sync). */
+static void th_done(const char *why)
+{
+    if (!trh_on) return;
+    trh_on = 0;
+    og_drain_sync();
+    say("trough: the drain is the game's again (%s) - %d ball(s) in play", why, pm_balls_in_play());
+}
+
+int pm_trough_hold(int on)
+{
+    if (!on) { th_done("the mode let go"); return 1; }
+    if (!og_has_it() || !pm_in_game() || og.tilted || ball_tilted() || !(og.hooked & (1u << OG_DRAIN))) {
+        say("trough: hold refused (%s)", !og_has_it() ? "only the mode that has the whole game may"
+            : !pm_in_game() ? "no game" : og.tilted || ball_tilted() ? "tilted"
+            : "this port's drain_rule_call is not patched");
+        return 0;
+    }
+    if (!trh_on) say("trough: %s keeps the ball in the trough - the drain serves none and ends no ball", og.who);
+    trh_on = 1;
+    og_drain_sync();
+    return 1;
+}
+
+/* 1 while the hold lasts and the ball is home: none in play */
+int pm_trough_kept(void) { return trh_on && pm_in_game() && pm_balls_in_play() == 0; }
 
 /* ---- the battle roster (item 146, optional, title specific) ------------------------------------
  * The port's `site roster_start` is the game's "start the picked battle" call: Godzilla Pro 1.15's
@@ -16110,7 +16412,19 @@ static pm_addr chg_status_at(void)
  * the game's "end this ball now" from its next bus call (the flippers off, its end of ball with no bonus: Godzilla LE
  * 1.16 0x2a7e94 skips the bonus on status 0x200); from the mode's .ball_end (the ball drained), the same status bits
  * set at once, so the ball ending now plays no bonus either. Nothing of ours starts again in that game. */
-static int prc_readable(unsigned long a, unsigned long n);   /* below */
+/* [a, a + n) readable: the game's heap grows after the maps were read (the roster's vector is on it), so a miss reads
+ * them again, at most once in 5 s */
+/* PAD-2181: defined here, outside the 32-bit-only block it was in, so the 64-bit object has it too (it
+ * called it, unresolved, from chg_status_ok) */
+static int prc_readable(unsigned long a, unsigned long n)
+{
+    static unsigned long at;
+    if (maps_has(a, n, MAP_R)) return 1;
+    if (at && pm_ms() - at < 5000u) return 0;
+    at = pm_ms() | 1ul;
+    maps_read();
+    return maps_has(a, n, MAP_R);
+}
 
 /* the status halfword can be written: it sits in the game's .bss past its file, an anonymous map that the maps read at
  * the start may not name as the game's (rig, LE 1.16: 0x7d116a refused) - any readable map read again will do */
@@ -19633,6 +19947,8 @@ static void on_acc_ball_end(pm_reg *r);
 
 static int coop_bonus_id;                   /* PAD-1028 round 3, the co-op section */
 static void coop_bonus_end(void);
+static int bcard_armed;                     /* PAD-2142, the co-op section */
+static void bcard_event(unsigned id);
 static int prc_bonus_id = -1;               /* PAD-2004 round 6: `event bonus_end` for the practice menu's loop */
 static void prc_bonus_seen(void);
 static int prc_held;                        /* PAD-2004 round 6: the practice menu owed in the player change */
@@ -19655,6 +19971,7 @@ static void on_event_dispatch(pm_reg *r)
         else on_ball_end(r);
     }
     if (coop_bonus_id >= 0 && r[0] == (unsigned)coop_bonus_id) coop_bonus_end();   /* PAD-1028: the cards on its screen */
+    if (bcard_armed) bcard_event((unsigned)r[0]);   /* PAD-2142: the teammate's card on the End of Ball Bonus */
     if (prc_bonus_id >= 0 && r[0] == (unsigned)prc_bonus_id) prc_bonus_seen();   /* PAD-2004 round 6 */
     on_team_dispatch(r);                         /* PAD-1052: ball 1 of the start menu's TEAM PLAY */
     /* PAD-663: from a process of the game's - a bus call on the game-logic thread only: the bus is called from other
@@ -20084,9 +20401,18 @@ static void dto_tick(void)
         dto.armed_at = now;
         dto.trough = dto_trough_hits();
         dto.shooter = dto_shooter_hits();
+        if (trh_on) {                               /* PAD-2078 round 13: no save - the last ball stays home */
+            say("drain to one: down to %d ball(s) after %lu ms - no save: the last ball stays in the trough", n,
+                now - dto.t0);
+            return;
+        }
         say("drain to one: down to %d ball(s) after %lu ms - its save armed: when it drains it comes back to the "
             "shooter lane", n, now - dto.t0);
         if (!pm_ball_save(DTO_SAVE_S)) dto_done("the game would not arm the save - the last ball plays on", 1);
+        return;
+    }
+    if (trh_on) {                                  /* PAD-2078 round 13: home once none is in play */
+        if (n == 0) dto_done("the last ball is home - kept in the trough", 1);
         return;
     }
     if (dto_shooter_hits() != dto.shooter) {       /* the served ball (the two may come home together) */
@@ -26064,9 +26390,11 @@ static void coop_final_words_of(char *out, unsigned cap, int teams, unsigned lon
 #define COOP_CER_COVER 0x080c1cu
 
 /* PAD-1219: the ceremony begins - the cards' scene alone (and the clip behind it) on the glass, the final score up */
+static void bcard_off(const char *why);
 static void coop_cer_begin(void)
 {
     char words[80];
+    bcard_off("the awards ceremony began");
     coop_cer_keep = scene(coop_scr_scene);
     coop_cer_keep_player = scene_player_of(coop_scr_scene);
     if (!coop_final) coop_final = pm_node(coop_scr_scene, "PadCoopFinal");
@@ -26142,6 +26470,99 @@ static void coop_bonus_arm(void)
     else
         say("co-op awards: the cards show over the main play - this port names no %s",
             coop_bonus_id < 0 ? "bonus_end event" : "backdrop");
+}
+
+/* ---- PAD-2142: the teammate's character on their End of Ball Bonus, on Spike 3 --------------------------------------
+ * Spike 2 plays a copy of the game's bonus loop with the character in it (PAD-1123, cb above). Spike 3's bonus is a
+ * Godot scene with no loop the app can copy, so the runtime draws the character's bonus card itself (the picture
+ * layer, a drawn screen in coop.padgfx: the portrait in the bottom-right corner, the name across its foot) from the
+ * game's bonus_start to its bonus_end (every Spike 3 port names both), with the character's video, when it has one,
+ * streamed in the portrait under the card (coop.cfg `bonus_card <n> <screen> <@film or ->`). coop.turn is still the
+ * teammate whose ball ended: it moves on at the player change, after the bonus. */
+static struct {
+    char scr[CPK_CHARS][24];             /* the character's bonus card (a drawn screen), "" none */
+    char film[CPK_CHARS][24];            /* its video in the portrait ("@name"), "" none */
+    int start_id, end_id, ball_id, over_id;
+    int on;                              /* the character whose card is up, -1 none */
+    void *node;
+    unsigned says;
+} bcard = { .on = -1 };
+
+static void bcard_off(const char *why)
+{
+    int c = bcard.on;
+    if (c < 0) return;
+    bcard.on = -1;
+    if (bcard.node) pm_show(bcard.node, 0);
+    bcard.node = 0;
+    if (bcard.film[c][0]) drawn_film_show(bcard.film[c], 0);
+    if (bcard.says < 80) {
+        bcard.says++;
+        say("co-op characters: %s's bonus card taken off (%s)", coop_ch[c].name, why);
+    }
+}
+
+static void bcard_on(void)
+{
+    int c = coop.turn >= 1 && coop.turn <= 4 ? coop_pick_of[coop.turn] : -1;
+    if (bcard.on >= 0) bcard_off("another bonus began");
+    if (!pm_in_game() || coop_cer_up || !coop_teammates()) return;
+    if (c < 0 || c >= coop_ch_n || c >= CPK_CHARS || !bcard.scr[c][0]) {
+        if (bcard.says < 80) {
+            bcard.says++;
+            say("co-op characters: teammate %u's End of Ball Bonus - %s", coop.turn,
+                c < 0 ? "no character picked, the game's own bonus" : "this character has no picture or video");
+        }
+        return;
+    }
+    bcard.node = pm_node(coop_scr_scene, bcard.scr[c]);
+    if (!bcard.node) {
+        if (bcard.says < 80) {
+            bcard.says++;
+            say("co-op characters: %s's bonus card %s is not in the drawn set", coop_ch[c].name, bcard.scr[c]);
+        }
+        return;
+    }
+    bcard.on = c;
+    if (bcard.film[c][0] && !drawn_film_show(bcard.film[c], 1)) bcard.film[c][0] = 0;
+    pm_show(bcard.node, 1);
+    if (bcard.says < 80) {
+        bcard.says++;
+        say("co-op characters: teammate %u's End of Ball Bonus - %s's card in the bottom-right corner%s", coop.turn,
+            coop_ch[c].name, bcard.film[c][0] ? ", its video playing in it" : "");
+    }
+}
+
+/* the bus's events, on the game's thread (from on_event_dispatch) */
+static void bcard_event(unsigned id)
+{
+    if (bcard.start_id >= 0 && id == (unsigned)bcard.start_id) bcard_on();
+    else if (bcard.on >= 0 && bcard.end_id >= 0 && id == (unsigned)bcard.end_id) bcard_off("the bonus ended");
+    else if (bcard.on >= 0 && bcard.ball_id >= 0 && id == (unsigned)bcard.ball_id) bcard_off("the next ball began");
+    else if (bcard.on >= 0 && bcard.over_id >= 0 && id == (unsigned)bcard.over_id) bcard_off("the game ended");
+}
+
+static void bcard_arm(void)
+{
+    int k, n = 0;
+    for (k = 0; k < CPK_CHARS; k++) n += bcard.scr[k][0] != 0;
+    if (!n) return;
+    if (coop_scr_scene[0] != '@') {
+        say("co-op characters: bonus cards are for drawn screens (Spike 3) - left out");
+        return;
+    }
+    bcard.start_id = pm_event("bonus_start");
+    bcard.end_id = pm_event("bonus_end");
+    bcard.ball_id = pm_event("ball_start");
+    bcard.over_id = pm_event("game_over");
+    if (bcard.start_id < 0 || bcard.end_id < 0) {
+        say("co-op characters: this port names no bonus_start / bonus_end event - the characters stay off the End of "
+            "Ball Bonus");
+        return;
+    }
+    bcard_armed = 1;                            /* (on_event_dispatch hears them once events_arm hooks the bus) */
+    say("co-op characters: %d character(s) on their teammate's End of Ball Bonus (bonus_start %d to bonus_end %d)",
+        n, bcard.start_id, bcard.end_id);
 }
 
 /* the cards' backdrop: the bonus's loop behind the HUD (1 = up); 0 with an empty name: given back */
@@ -29528,6 +29949,20 @@ static void coop_line(const char *s)
         coop_cer_crop[k] = 0;
         return;
     }
+    if (str_starts(s, "bonus_card ")) {                                   /* PAD-2142: Spike 3's bonus card */
+        int n, k;
+        p = s + 11;
+        n = (int)number(&p, &ok);
+        if (!ok || n < 1 || n > CPK_CHARS) return;
+        while (*p == ' ') p++;
+        for (k = 0; p[k] && p[k] != ' ' && p[k] != '\r' && k + 1 < (int)sizeof bcard.scr[0]; k++) bcard.scr[n - 1][k] = p[k];
+        bcard.scr[n - 1][k] = 0;
+        for (p += k; *p == ' '; p++) ;
+        for (k = 0; *p == '@' && p[k] && p[k] != ' ' && p[k] != '\r' && p[k] != '\n' && k + 1 < (int)sizeof bcard.film[0]; k++)
+            bcard.film[n - 1][k] = p[k];
+        bcard.film[n - 1][k] = 0;
+        return;
+    }
     if (str_starts(s, "bonus_loop ")) {                                   /* PAD-1123: the game's bonus loop */
         int k;
         for (p = s + 11; *p == ' '; p++) ;
@@ -29569,6 +30004,7 @@ static void coop_line(const char *s)
         return;
     }
     if (str_starts(s, "drawn_film ")) { drawn_film_add(s + 11); return; }   /* PAD-2015: a video as frames */
+    if (str_starts(s, "drawn_video ")) { drawn_video_add(s + 12); return; } /* PAD-2142: a video streamed */
     if (str_starts(s, "drawn ")) { drawn_add(s + 6); return; }            /* PAD-2015: a drawn screen */
     if (str_starts(s, "screens ")) {                                      /* PAD-1031: the pick's own screens */
         for (p = s + 8; *p == ' '; p++) ;
@@ -29800,6 +30236,7 @@ static void coop_arm(void)
     if (coop_cards_on) coop_bonus_arm();                      /* PAD-1028 round 3: the cards over the last bonus */
     coop_chars_arm(e);                                        /* PAD-1031 */
     coop_bonus_chars_arm();                                   /* PAD-1123: the characters on the bonus */
+    bcard_arm();                                              /* PAD-2142: the characters on Spike 3's bonus */
     coop_users_arm();                                         /* PAD-1108 */
     say("co-op: armed - hold switch %u and press Start to add a teammate (add player 0x%08" PMA ", player change 0x%08" PMA ", "
         "player 0x%08" PMA ", ball 0x%08" PMA ", players 0x%08" PMA ")", coop.button, fn("coop_add_player"), fn("coop_player_change"),
@@ -30333,7 +30770,13 @@ static void hand_tick(void)
 /* the tick of a card of handicaps and nothing else (on_tick calls hand_tick on any other) */
 static void on_hand_tick(pm_reg *r)
 {
+    static int started;
     (void)r;
+    if (!started) {                             /* PAD-2177: an "only" card's added species (PokeyCat: a clips.cfg
+                                                 * with `only` left 648 new species unnamed on the catch screen) */
+        started = 1;
+        dex_slots();
+    }
     hl_tick_begin();                            /* PAD-1789: an "only" card's health numbers too */
     cr_tick();                                /* PAD-1788: the hang watchdog's heartbeat */
     if (hand.on) hand_tick();
@@ -30734,13 +31177,20 @@ static int wqr_rewrite(const char *s, unsigned n, char *out, unsigned cap)
     return (int)o;
 }
 
-/* the store, wrapped: a phone's code goes on in Stern's layout (the game copies the bytes before it returns) */
+/* the store, wrapped: a phone's code goes on in Stern's layout (the game copies the bytes before it returns).
+ * PAD-2143: on Spike 3 the length is a 16-bit argument and "in the menu" a bool (the store reads `and w22, w1, #0xffff`
+ * and `tbz w2, #0`): the rest of x1 and x2 is whatever the caller left there, so only those bits are read. */
 static unsigned long wqr_wrap(unsigned long r0, unsigned long r1, unsigned long r2, unsigned long r3)
 {
-    int m = r1 < 4096 ? wqr_rewrite((const char *)r0, (unsigned)r1, wqr_out, sizeof wqr_out) : -1;
+#if PM_A64
+    unsigned long len = r1 & 0xffffu, menu = r2 & 1u;
+#else
+    unsigned long len = r1, menu = r2;
+#endif
+    int m = len < 4096 ? wqr_rewrite((const char *)r0, (unsigned)len, wqr_out, sizeof wqr_out) : -1;
     if (m < 0) return wqr_game(r0, r1, r2, r3);
-    say("wifi qr: a phone's Wi-Fi code (%lu bytes%s) handed on in Stern's layout (%d bytes)", r1,
-        r2 ? ", in the operator menu" : "", m);
+    say("wifi qr: a phone's Wi-Fi code (%lu bytes%s) handed on in Stern's layout (%d bytes)", len,
+        menu ? ", in the operator menu" : "", m);
     return wqr_game((unsigned long)wqr_out, (unsigned long)m, r2, r3);
 }
 
@@ -32587,7 +33037,9 @@ static void feed_arm(void)
     feed.ball_id = (unsigned)ball;
     feed.over_id = over >= 0 ? (unsigned)over : ~0u;
     feed.over_named = over >= 0;
+    struct site_words kept = site_keep(bus->addr);                                 /* PAD-2181: both hooks or neither */
     if (!hook(bus->addr, on_feed_dispatch) || !hook(fn("tick"), on_feed_tick)) {
+        site_put_back(&kept);
         say("score feed: off - the event bus or the tick could not be hooked");
         return;
     }
@@ -33451,7 +33903,9 @@ static int insider_arm(void)
             "achievements on a card with modes - NOTHING IS HOOKED, the game runs stock");
         return 0;
     }
+    struct site_words kept = site_keep(fn("agent_header"));                        /* PAD-2181: both hooks or neither */
     if (!hook(fn("agent_header"), on_agent_header) || !hook_veto(fn("agent_begin"), on_agent_begin)) {
+        site_put_back(&kept);
         say("insider: the gate could not be hooked - NOTHING IS HOOKED, the game runs stock");
         insider_achq = -1;
         return 0;
@@ -33498,6 +33952,11 @@ static int insider_arm(void)
  *     only                                     the card carries no modes: arm this and nothing else
  *     clip <TAB> <the game's name> <TAB> <name> [<TAB> <name> ...]
  *     sclip <TAB> <scene id> <TAB> <the game's name> <TAB> <name> [<TAB> <name> ...]
+ *     tclip <TAB> <theme> <TAB> <scene id, or -> <TAB> <the game's name> <TAB> <name>
+ *
+ * Simon (2026-12-16: "a Theme with changed video"): a `tclip` names the clip a THEME plays in the clip's place while
+ * the game started on that theme (THEMES, image sets below: clipv_theme) - ahead of any random pick; the random clips
+ * play on the other themes. A clip with only themes' clips is a line of its own all the same.
  *
  * PAD-723: most titles keep their by-name clips in more than one bank scene (Venom Pro, Stranger Things Pro, The
  * Munsters, Rush, Metallica and Iron Maiden play theirs from 60ed7e50 while the port's video_bank is the HUD the
@@ -33539,6 +33998,8 @@ struct clipv {
     unsigned n, last, plays;
     unsigned played, game;                  /* PAD-1428: bit k: clip k played this round; the game it is of */
     struct rdraw rd;                        /* PAD-1824: its random draws */
+    unsigned nr;                            /* Simon (2026-12-16): name[0..nr-1] the random ones; the themes' after */
+    unsigned char tk[17];                   /* theme t's clip is name[tk[t]] (0: none) */
 };
 static char clipv_raw[CLIPV_FILE_MAX + 1];
 static struct clipv clipv[CLIPV_SLOTS];
@@ -33564,6 +34025,28 @@ static void clipv_line(char *s)
         *s++ = 0;
     }
     if (n == 1 && str_eq(f[0], "only")) { clipv_only = 1; return; }
+    if (str_eq(f[0], "tclip") && n >= 5) {                                 /* Simon (2026-12-16): a theme's clip */
+        const char *p = f[1], *scn = str_eq(f[2], "-") ? 0 : f[2];
+        int ok;
+        unsigned t = (unsigned)number(&p, &ok), i;
+        if (!ok || t < 2 || t > 16 || !*f[3] || !*f[4]) return;
+        v = 0;
+        for (i = 0; i < n_clipv; i++)
+            if (str_eq(clipv[i].name[0], f[3])) { v = &clipv[i]; break; }
+        if (!v) {
+            if (n_clipv >= CLIPV_SLOTS) { clipv_dropped++; return; }
+            v = &clipv[n_clipv++];
+            v->scene = scn;
+            if (v->scene && *v->scene == '*') { v->scene++; v->only = 1; }
+            v->name[0] = f[3];
+            v->n = v->nr = 1;
+            v->last = CLIPV_PICKS;
+        }
+        if (v->n >= CLIPV_PICKS) { clipv_dropped++; return; }
+        v->tk[t] = (unsigned char)v->n;
+        v->name[v->n++] = f[4];
+        return;
+    }
     if (str_eq(f[0], "stime")) { stime_line(f, n); return; }               /* PAD-1115 */
     if (str_eq(f[0], "sclip") && n >= 4 && *f[1]) k = 2;                 /* PAD-723: f[1] names the bank scene */
     else if (str_eq(f[0], "clip") && n >= 3) k = 1;
@@ -33576,6 +34059,7 @@ static void clipv_line(char *s)
     for (; k < n && v->n < CLIPV_PICKS; k++)
         if (*f[k]) v->name[v->n++] = f[k];
     if (v->n < 2) { v->n = 0; return; }
+    v->nr = v->n;
     v->last = CLIPV_PICKS;
     n_clipv++;
 }
@@ -33792,8 +34276,12 @@ static unsigned rand_game_now(void)
 /* which of the slot's clips plays: none twice in a game before all have played (bag_pick) */
 static unsigned clipv_pick(struct clipv *v)
 {
-    return bag_pick(&v->played, v->n, v->last, rand_draw(RAND_CLIPS + (unsigned)(v - clipv), &v->rd));
+    unsigned last = v->last < v->nr ? v->last : v->nr;      /* a theme's pick last time: no random one to avoid */
+    if (v->nr < 2) return 0;                                 /* a clip with themes' clips only */
+    return bag_pick(&v->played, v->nr, last, rand_draw(RAND_CLIPS + (unsigned)(v - clipv), &v->rd));
 }
+
+static unsigned clipv_theme(void);          /* the theme the game started on (image sets, below) */
 
 static int clipv_playing(void *surface)
 {
@@ -33812,7 +34300,11 @@ static unsigned clipv_choose(struct clipv *v, void *surface)
         v->game = rand_game_now();
         v->played = 0;
     }
-    k = clipv_pick(v);
+    {   /* Simon (2026-12-16): the theme the game started on plays its own clip, ahead of any random pick */
+        unsigned t = clipv_theme();
+        if (t >= 2 && t <= 16 && v->tk[t]) k = v->tk[t];
+        else k = clipv_pick(v);
+    }
     v->last = k;
     v->plays++;
     clipv_now = v;
@@ -35889,11 +36381,17 @@ static int sndm_read(void)
 
 /* the mode the operator's setting says now: 1..n, else 1 (a value the game never wrote, a store
  * from another card) */
+static unsigned scnv_music_now(void);
 static unsigned sndm_music(void)
 {
     unsigned v;
     if (sndm_force) return sndm_force;
-    if (!sndm_live) return 1;
+    if (!sndm_live) {
+        /* Simon (2026-12-16): with no MUSIC MODE row the theme's music plays; with one, a change of THEMES sets the row
+         * to the theme's (scnv_swap) and the row is what plays - a later change of it wins */
+        v = scnv_music_now();
+        return v >= 1 && v <= sndm_n ? v : 1;
+    }
     v = *(volatile const unsigned *)(unsigned long)sndm_live;
     return v >= 1 && v <= sndm_n ? v : 1;
 }
@@ -37148,7 +37646,9 @@ static void pic_arm(void)
  *   option  <k> <key> <min> <max> <default> <kind> <row caption> <help line>      k = 1..n, as the menu numbers them
  * Spike 2 only (the app never shares rows on a 64-bit program). */
 #define MSET_BASE  0xfade0000u
-#define MSET_N     24                                     /* Simon (2026-12-02): 8 shared, more on sub-pages */
+#define MSET_N     64                                     /* PAD-2184: every setting of PAD's (47), more than the 33 folders hold */
+#define MSET_CFG   65536u                                 /* PAD-2184: settings.cfg read whole (33 folders came to 4.5 KB) */
+#define MSET_KEEP  8192u                                  /* PAD-2184: MSET_STATE, a line per setting */
 #define MSET_NAP   50u
 #define MSET_GRACE 3000u
 static const char *const MSET_FILES[] = { "/usr/local/padmode/settings.cfg", "/dump/settings.cfg" };
@@ -37172,7 +37672,7 @@ static unsigned mset_sel_room;
  * range, display kind and value - and an accepted change of a row is that option's new value (mset_word, kept in
  * MSET_STATE with the shared rows'). Read by the "more settings" thread. */
 #define MSUB_SLOTS 3
-#define MSUB_PAGES 16
+#define MSUB_PAGES 40                                     /* Simon (2026-12-15): menu_settings.MAX_NEW_PAGES + the free pages */
 #define MSUB_ENTRY 28u
 #define MSUB_BUF   504u
 static struct msub_slot { pm_addr rec, desc, help, row; unsigned help_room, row_room, k, seen; } msub_slot[MSUB_SLOTS];
@@ -37409,7 +37909,7 @@ static void mset_boot_card(void)
 /* the values the settings had when the machine last ran, by key ("music_mode 2"); a key not there takes its default */
 static void mset_state_read(void)
 {
-    static char raw[1024];
+    static char raw[MSET_KEEP];
     long n = pm_read_file(MSET_STATE, raw, sizeof raw - 1), i;
     unsigned k;
     for (k = 1; k <= mset_n; k++) mset_word[k] = (unsigned)mset_opt[k].def;
@@ -37441,7 +37941,7 @@ static void mset_state_read(void)
 extern int fsync(int);
 static void mset_state_write(void)
 {
-    static char b[1024];
+    static char b[MSET_KEEP];
     static const char tmp[] = "/dump/pad_settings.state.tmp";
     unsigned k;
     int n = 0, fd;
@@ -37458,7 +37958,7 @@ static void mset_state_write(void)
 /* settings.cfg, read once (the first setting_addr, or the arm) */
 static void mset_load(void)
 {
-    static char raw[4096];
+    static char raw[MSET_CFG];
     long n = -1, i, start = 0;
     unsigned k;
     if (mset_loaded) return;
@@ -37466,6 +37966,8 @@ static void mset_load(void)
     for (k = 0; k < sizeof MSET_FILES / sizeof MSET_FILES[0] && n < 0; k++)
         n = pm_read_file(MSET_FILES[k], raw, sizeof raw - 1);
     if (n <= 0) return;
+    if ((unsigned long)n >= sizeof raw - 1)              /* PAD-2184: a file cut short loses its last folders' names */
+        say("more settings: settings.cfg is bigger than the %u bytes read - its last lines are not read", MSET_CFG - 1u);
     raw[n] = 0;
     for (i = 0; i <= n; i++) {
         if (i < n && raw[i] != '\n') continue;
@@ -37642,6 +38144,26 @@ static void msub_step(void)
         say("sub-pages: %s set to %u", mset_opt[k].cap, v);
         mset_state_write();
     }
+}
+
+/* Simon (2026-12-16): a setting's value put from here (THEMES setting IMAGE SET and MUSIC MODE to the theme's): a shared
+ * setting's word (and the row showing it, on MORE SETTINGS or a sub-page), kept for the next power-up; a row of the
+ * game's own is its store record, word and check byte (padmenu.so's way with the boot menu's rows) */
+static void row_put(pm_addr a, unsigned v)
+{
+    unsigned k, s;
+    if (!a) return;
+    for (k = 1; k <= mset_n; k++)
+        if (a == (pm_addr)(unsigned long)&mset_word[k]) {
+            if ((int)v < mset_opt[k].min || (int)v > mset_opt[k].max) return;
+            mset_word[k] = v;
+            if (mset_cur == k && mset_val) { mset_put(mset_val, v); mset_seen = v; }
+            for (s = 0; s < msub_slots; s++)
+                if (msub_slot[s].k == k) { mset_put(msub_slot[s].rec, v); msub_slot[s].seen = v; }
+            mset_state_write();
+            return;
+        }
+    if (maps_has(a, 5, MAP_R)) mset_put(a, v);         /* the store is data: the game writes it too */
 }
 
 /* each sub-page's name and its help on Custom Code: the page's line of name pointers (five languages) and its entry's
@@ -38509,15 +39031,41 @@ int pm_cfg_setting(const char *name, int fallback)
  *     got <TAB> <symbol> <TAB> <addr>            eglSwapBuffers: an import slot of the game program (a fopen64
  *                                               line is read and not needed: fopen64 is interposed, above)
  *     setting <TAB> <live> <TAB> <n>             IMAGE SET's value (1..n) in the game's memory (0: none, the state's)
+ *     theme <TAB> <live> <TAB> <n>               Simon (2026-12-16): THEMES' value - the whole theme. Without IMAGE SET
+ *                                               the pictures follow it; its video look and music need it
+ *     clips <TAB> 1                              the themes have clips of their own (clips.cfg tclip lines)
  *     scene <TAB> <path tail> <TAB> <set> <TAB> <file>
  *                                               a scene file whose path ENDS with <path tail> is opened as <file>
  *                                               while the set is <set> (2..n; set 1 is always the scene's own);
  *                                               a bare name is beside scenes.cfg (/usr/local/padmode, /dump)
  *     force <TAB> <v>                            a rig run's own set (the build never writes it)
+ *     music <TAB> <set> <TAB> <m>                Simon (2026-12-16): the theme's music mode m. A change of THEMES sets
+ *                                               MUSIC MODE to m (and IMAGE SET to the theme), so the rows show what
+ *                                               plays and a later change of either wins ("Image set, Audio modes IF
+ *                                               changed in the service menu AFTER setting a theme override the theme
+ *                                               setting"); with no MUSIC MODE row the theme's m plays
+ *     vmark <TAB> <hex>                          a piece of one of the game's VIDEO shaders (hex of its text): a shader
+ *                                               the game hands GL that holds it draws clips
+ *     vlook <TAB> <set> <TAB> <hex>              the theme's video colour profile: GLSL (hex) defining
+ *                                               vec4 padv_cp(vec4), run on every video shader's colour while the
+ *                                               game started on that set (THEME VIDEO, below)
  *
  * A variant's file that does not open falls back to the scene's own, said once, so a card is never left without its
- * screen. */
-#define SCNV_FILE_MAX   16384
+ * screen. A card may carry no scene file at all: a theme of only a video look and / or music (Simon: "we will need to
+ * have a theme without graphics, just video").
+ *
+ * THEME VIDEO (Simon, 2026-12-16: a theme "can also have a video theme attached to it", "the video look should
+ * leverage the colour profile setup"). The game draws its clips with shaders of their own (Godzilla 1.16: the YUV one
+ * and the video player's sprite one; emulator proof 2026-12-15, a changed video shader turned clips sepia and nothing
+ * else), compiled at boot - when the set is the one the game last ran with (scnv_boot), as for the auto_loaded scenes.
+ * So glShaderSource is re-pointed (the picture settings' way, PAD-537): a shader holding a `vmark` gets the theme's
+ * padv_cp after its text, its main() renamed padv_main0 and a new main that runs it and passes the colour through
+ * padv_cp. Every other shader goes on as the game wrote it; a set with no look leaves the slot alone. Outermost of the
+ * hooks: the picture settings' step (armed before) then wraps the result as it wraps any shader. */
+#define SCNV_FILE_MAX   (96 * 1024)
+#define SCNV_MARKS      4
+#define SCNV_POOL       (48 * 1024)
+#define VTH_SRC_MAX     (160 * 1024)
 #define SCNV_LINES      128
 #define SCNV_PATH_MAX   200
 #define SCNV_SETS       16
@@ -38533,9 +39081,22 @@ static unsigned scnv_got[SCNV_GOTS];
 static struct { const char *tail; const char *file; unsigned set, tail_len, said; } scnv_line[SCNV_LINES];
 static int scnv_n, scnv_only, scnv_bad;
 static unsigned scnv_live, scnv_sets, scnv_force, scnv_ran, scnv_boot;
+static unsigned scnv_tlive, scnv_tran, scnv_tboot, scnv_vset;   /* THEMES: its value, kept, at this start; the look's */
+static int scnv_clips;                                          /* the themes have clips of their own (clips.cfg) */
 static void *(*scnv_real_fopen64)(const char *, const char *);
 static int scnv_on, scnv_seen;
 static unsigned (*scnv_real_swap)(void *, void *);
+/* THEME VIDEO and the themes' music (above) */
+static unsigned scnv_music[SCNV_SETS + 1];
+static const char *scnv_mark[SCNV_MARKS];
+static unsigned scnv_mark_len[SCNV_MARKS], scnv_marks;
+static const char *scnv_look[SCNV_SETS + 1];
+static unsigned scnv_looks, scnv_shader_got;
+static char scnv_pool[SCNV_POOL];
+static unsigned scnv_pool_at;
+static char vth_src[VTH_SRC_MAX];
+static void (*vth_real_source)(unsigned, int, const char *const *, const int *);
+static unsigned vth_rewritten, vth_passed, vth_long;
 
 static unsigned scnv_strlen(const char *s)
 {
@@ -38554,6 +39115,31 @@ static int scnv_tail_is(const char *path, const char *tail, unsigned n)
     return p == n || tail[0] == '/' || path[p - n - 1] == '/';
 }
 
+/* *hex* (two digits a byte) into the pool, NUL-ended; its length into *len; 0 when it is not hex or does not fit */
+static const char *scnv_unhex(const char *hex, unsigned *len)
+{
+    unsigned n = scnv_strlen(hex), i;
+    char *o;
+    if (!n || (n & 1) || scnv_pool_at + n / 2 + 1 > SCNV_POOL) return 0;
+    o = scnv_pool + scnv_pool_at;
+    for (i = 0; i < n; i += 2) {
+        int hi = hex[i], lo = hex[i + 1], v = 0, k;
+        for (k = 0; k < 2; k++) {
+            int c = k ? lo : hi, d;
+            if (c >= '0' && c <= '9') d = c - '0';
+            else if ((c | 32) >= 'a' && (c | 32) <= 'f') d = (c | 32) - 'a' + 10;
+            else return 0;
+            v = v * 16 + d;
+        }
+        if (!v) return 0;
+        o[i / 2] = (char)v;
+    }
+    o[n / 2] = 0;
+    scnv_pool_at += n / 2 + 1;
+    *len = n / 2;
+    return o;
+}
+
 static void scnv_line_read(char *s)
 {
     char *f[5];
@@ -38568,6 +39154,40 @@ static void scnv_line_read(char *s)
         *s++ = 0;
     }
     if (n == 1 && str_eq(f[0], "only")) { scnv_only = 1; return; }
+    if (n >= 3 && str_eq(f[0], "got") && str_eq(f[1], "glShaderSource")) {     /* THEME VIDEO */
+        p = f[2];
+        scnv_shader_got = (unsigned)number(&p, &ok);
+        if (!ok) { scnv_shader_got = 0; scnv_bad++; }
+        return;
+    }
+    if (n >= 3 && str_eq(f[0], "music")) {
+        unsigned set, m;
+        p = f[1];
+        set = (unsigned)number(&p, &ok);
+        if (!ok || set < 1 || set > SCNV_SETS) { scnv_bad++; return; }
+        p = f[2];
+        m = (unsigned)number(&p, &ok);
+        if (!ok || m < 1 || m > SNDM_MODES) { scnv_bad++; return; }
+        scnv_music[set] = m;
+        return;
+    }
+    if (n >= 2 && str_eq(f[0], "vmark")) {
+        const char *t;
+        if (scnv_marks == SCNV_MARKS || !(t = scnv_unhex(f[1], &k)) || k < 8) { scnv_bad++; return; }
+        scnv_mark[scnv_marks] = t;
+        scnv_mark_len[scnv_marks++] = k;
+        return;
+    }
+    if (n >= 3 && str_eq(f[0], "vlook")) {
+        unsigned set;
+        const char *t;
+        p = f[1];
+        set = (unsigned)number(&p, &ok);
+        if (!ok || set < 1 || set > SCNV_SETS || !(t = scnv_unhex(f[2], &k)) || k < 8) { scnv_bad++; return; }
+        if (!scnv_look[set]) scnv_looks++;
+        scnv_look[set] = t;
+        return;
+    }
     if (n >= 3 && str_eq(f[0], "got")) {
         for (k = 0; k < SCNV_GOTS; k++)
             if (str_eq(f[1], SCNV_SYMS[k])) {
@@ -38587,6 +39207,20 @@ static void scnv_line_read(char *s)
         p = f[2];
         scnv_sets = (unsigned)number(&p, &ok);
         if (!ok || scnv_sets < 2 || scnv_sets > SCNV_SETS) { scnv_sets = 0; scnv_bad++; }
+        return;
+    }
+    if (n >= 2 && str_eq(f[0], "clips")) {          /* Simon (2026-12-16): the themes' own clips (clips.cfg) */
+        scnv_clips = 1;
+        return;
+    }
+    if (n >= 3 && str_eq(f[0], "theme")) {          /* Simon (2026-12-16): THEMES */
+        p = f[1];
+        scnv_tlive = (unsigned)number(&p, &ok);
+        if (!ok) { scnv_tlive = 0; scnv_bad++; return; }
+        scnv_tlive = (unsigned)setting_addr(scnv_tlive);
+        p = f[2];
+        k = (unsigned)number(&p, &ok);
+        if (ok && k >= 2 && k <= SCNV_SETS && !scnv_sets) scnv_sets = k;
         return;
     }
     if (n >= 2 && str_eq(f[0], "force")) {
@@ -38643,26 +39277,39 @@ static int scnv_read(void)
     return 1;
 }
 
-/* the set the game last ran with ("set <v>"; none, or unreadable: 1, the scenes' own) */
-static unsigned scnv_state_read(void)
+/* the set the game last ran with ("set <v>"; none, or unreadable: 1, the scenes' own); *theme* gets the theme it ran
+ * with ("theme <v>", Simon 2026-12-16; none: the set's) */
+static unsigned scnv_state_read(unsigned *theme)
 {
     char b[64];
     long n = pm_read_file(SCNV_STATE, b, sizeof b - 1);
     const char *p;
-    unsigned v;
+    unsigned v = 1, t = 0, x;
     int ok;
+    *theme = 1;
     if (n < 5) return 1;
     b[n] = 0;
-    if (b[0] != 's' || b[1] != 'e' || b[2] != 't' || b[3] != ' ') return 1;
-    p = b + 4;
-    v = (unsigned)number(&p, &ok);
-    return ok && v >= 1 && v <= scnv_sets ? v : 1;
+    for (p = b; *p; ) {
+        if (p[0] == 's' && p[1] == 'e' && p[2] == 't' && p[3] == ' ') {
+            p += 4;
+            x = (unsigned)number(&p, &ok);
+            if (ok && x >= 1 && x <= scnv_sets) v = x;
+        } else if (p[0] == 't' && p[1] == 'h' && p[2] == 'e' && p[3] == 'm' && p[4] == 'e' && p[5] == ' ') {
+            p += 6;
+            x = (unsigned)number(&p, &ok);
+            if (ok && x >= 1 && x <= scnv_sets) t = x;
+        }
+        while (*p && *p != '\n') p++;
+        if (*p) p++;
+    }
+    *theme = t ? t : v;
+    return v;
 }
 
 static void scnv_state_write(unsigned v)
 {
-    char b[32];
-    int n = pm_snprintf(b, sizeof b, "set %u\n", v), fd;
+    char b[48];
+    int n = pm_snprintf(b, sizeof b, "set %u\ntheme %u\n", v, scnv_tran ? scnv_tran : v), fd;
     if (n <= 0 || n >= (int)sizeof b) return;
     unlink(SCNV_STATE);
     fd = open(SCNV_STATE, O_WRONLY | O_CREAT, 0644);
@@ -38671,11 +39318,20 @@ static void scnv_state_write(unsigned v)
     close(fd);
 }
 
-/* the set the game holds now (0: not read out of its store yet) */
+/* THEMES as the game holds it now (0: no row, or not read out of its store yet) */
+static unsigned scnv_tvalue(void)
+{
+    if (scnv_force) return scnv_force;
+    if (!scnv_tlive) return 0;
+    return *(volatile const unsigned *)(unsigned long)scnv_tlive;
+}
+
+/* the pictures' set the game holds now (0: not read out of its store yet): IMAGE SET, else THEMES (Simon, 2026-12-16:
+ * IMAGE SET picks the pictures only) */
 static unsigned scnv_value(void)
 {
     if (scnv_force) return scnv_force;
-    if (!scnv_live) return 0;
+    if (!scnv_live) return scnv_tvalue();
     return *(volatile const unsigned *)(unsigned long)scnv_live;
 }
 
@@ -38727,13 +39383,109 @@ __attribute__((visibility("default"))) void *fopen64(const char *path, const cha
 /* once a frame: the set as the game holds it, kept for the next start when it changes */
 static unsigned scnv_swap(void *dpy, void *surf)
 {
-    unsigned v = scnv_value();
+    unsigned v, t = scnv_tvalue();
+    if (t >= 1 && t <= scnv_sets && t != scnv_tran) {
+        /* Simon (2026-12-16): THEMES changed - IMAGE SET and MUSIC MODE become the theme's, so the rows show what plays
+         * and a later change of either wins; kept for the next start (its pictures and video look show from then) */
+        unsigned m = scnv_music[t];
+        if (scnv_live) row_put(scnv_live, t);
+        if (m && sndm_live) row_put(sndm_live, m);
+        say("themes: THEMES %u (this start shows theme %u) - IMAGE SET %s, MUSIC MODE %s; kept for the game's next "
+            "start", t, scnv_tboot, scnv_live ? "set to it" : "not on the card",
+            !sndm_live ? "not on the card" : m ? "set to the theme's" : "left as it was (the theme names none)");
+        scnv_tran = t;
+        if (!scnv_live) scnv_state_write(scnv_ran);
+    }
+    v = scnv_value();
     if (v >= 1 && v <= scnv_sets && v != scnv_ran) {
         say("image sets: IMAGE SET %u (this start shows set %u) - kept for the game's next start", v, scnv_boot);
         scnv_ran = v;
         scnv_state_write(v);
     }
     return scnv_real_swap(dpy, surf);
+}
+
+/* THEME VIDEO: append the n characters at t to vth_src at *at; 0 when they do not fit */
+static int vth_put(long *at, const char *t, long n)
+{
+    long k;
+    if (*at + n >= VTH_SRC_MAX) return 0;
+    for (k = 0; k < n; k++) vth_src[*at + k] = t[k];
+    *at += n;
+    vth_src[*at] = 0;
+    return 1;
+}
+
+/* THEME VIDEO: the game's glShaderSource - a video shader (one holding a vmark) gets the theme's look */
+static void vth_source(unsigned shader, int count, const char *const *strings, const int *lengths)
+{
+    long n = 0, at, len, ol;
+    int k;
+    unsigned m;
+    char outv[64];
+    const char *one, *look = scnv_look[scnv_vset];
+    if (!look || count < 1 || !strings) goto plain;
+    for (k = 0; k < count; k++) {
+        len = lengths && lengths[k] >= 0 ? lengths[k] : pic_strlen(strings[k]);
+        if (n + len >= VTH_SRC_MAX - (long)scnv_strlen(look) - 256) { vth_long++; goto plain; }
+        for (at = 0; at < len; at++) vth_src[n + at] = strings[k][at];
+        n += len;
+    }
+    vth_src[n] = 0;
+    for (m = 0; m < scnv_marks; m++)
+        if (pic_has(vth_src, n, scnv_mark[m])) break;
+    if (m == scnv_marks || pic_has(vth_src, n, "padv_cp") || !pic_output(vth_src, n, outv, sizeof outv)) goto plain;
+    at = pic_find_main(vth_src, n);
+    if (at < 0) goto plain;
+    /* "main" -> "padv_main0": what follows it moves 6 along */
+    for (len = n - 1; len >= at + 4; len--) vth_src[len + 6] = vth_src[len];
+    for (k = 0; k < 10; k++) vth_src[at + k] = "padv_main0"[k];
+    n += 6;
+    vth_src[n] = 0;
+    ol = pic_strlen(outv);
+    if (!vth_put(&n, "\n", 1) || !vth_put(&n, look, (long)scnv_strlen(look))
+            || !vth_put(&n, "\nvoid main(){padv_main0();", 26)
+            || !vth_put(&n, outv, ol) || !vth_put(&n, "=padv_cp(", 9) || !vth_put(&n, outv, ol)
+            || !vth_put(&n, ");}\n", 4)) {
+        vth_long++;
+        goto plain;
+    }
+    one = vth_src;
+    vth_real_source(shader, 1, &one, 0);
+    if (!vth_rewritten++) say("theme video: a video shader carries theme %u's look (output %s)", scnv_vset, outv);
+    return;
+plain:
+    vth_passed++;
+    vth_real_source(shader, count, strings, lengths);
+}
+
+/* THEME VIDEO: from scnv_arm, once the set this start shows is known. Nothing unless that set has a look */
+static void vth_arm(void)
+{
+    unsigned v;
+    if (!scnv_look[scnv_vset]) {
+        if (scnv_looks) say("theme video: theme %u has no video look - the clips play as they are", scnv_vset);
+        return;
+    }
+    if (!scnv_marks) { say("theme video: off - scenes.cfg names none of the game's video shaders"); return; }
+    if (!scnv_shader_got || !maps_has(scnv_shader_got, 4, MAP_R | MAP_GAME)) {
+        say("theme video: off - scenes.cfg names no import slot of the game's program for glShaderSource");
+        return;
+    }
+    /* what is called on: the slot as it is (the library, or the picture settings' hook, armed before this); a slot still
+     * holding the program's own lazy-binding stub cannot be called from C, so the function is looked up in libGLESv2 */
+    v = *(volatile const unsigned *)(unsigned long)scnv_shader_got;
+    if (v && maps_has(v & ~1u, 4, MAP_R | MAP_X) && !maps_has(v & ~1u, 4, MAP_R | MAP_X | MAP_GAME))
+        vth_real_source = (void (*)(unsigned, int, const char *const *, const int *))(unsigned long)v;
+    else {
+        void *gl = dlopen("libGLESv2.so", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+        if (!gl) gl = dlopen("libGLESv2.so.2", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+        vth_real_source = gl ? (void (*)(unsigned, int, const char *const *, const int *))dlsym(gl, "glShaderSource") : 0;
+    }
+    if (!vth_real_source) { say("theme video: off - no glShaderSource to call on"); return; }
+    *(volatile unsigned *)(unsigned long)scnv_shader_got = (unsigned)(unsigned long)vth_source;
+    say("theme video: armed - theme %u's look on the game's video shaders (%u piece(s) to know them by)", scnv_vset,
+        scnv_marks);
 }
 
 /* from the constructor, after the picture settings (whose eglSwapBuffers this one calls on to): read
@@ -38747,11 +39499,22 @@ static void scnv_arm(void)
 #endif
     if (!scnv_read()) return;
     if (scnv_bad) say("image sets: %d line(s) of scenes.cfg not read", scnv_bad);
-    if (!scnv_sets || !scnv_n) { say("image sets: scenes.cfg names no setting or no scene - nothing hooked"); return; }
+    {   /* a theme of only a video look and / or music has no scene file (Simon, 2026-12-16) */
+        unsigned m, musics = 0;
+        for (m = 1; m <= SCNV_SETS; m++) musics += scnv_music[m] != 0;
+        if (!scnv_sets || (!scnv_n && !scnv_looks && !musics && !scnv_clips)) {
+            say("image sets: scenes.cfg names no setting or nothing a theme changes - nothing hooked");
+            return;
+        }
+    }
     if (scnv_live && !maps_has(scnv_live, 4, MAP_R)) {
         say("image sets: IMAGE SET's value at 0x%08x is not in the game's memory - the last start's set stays",
             scnv_live);
         scnv_live = 0;
+    }
+    if (scnv_tlive && !maps_has(scnv_tlive, 4, MAP_R)) {
+        say("themes: THEMES' value at 0x%08x is not in the game's memory - the last start's theme stays", scnv_tlive);
+        scnv_tlive = 0;
     }
     /* eglSwapBuffers: the game program's import slot, re-pointed to note the setting once a frame. What is called on:
      * a slot already bound (to the library, or to the picture settings' hook, armed before this) is kept; a slot still
@@ -38777,13 +39540,40 @@ static void scnv_arm(void)
     if (!scnv_real_fopen64)
         scnv_real_fopen64 = (void *(*)(const char *, const char *))dlsym((void *)-1L /* RTLD_NEXT */, "fopen64");
     if (!scnv_real_fopen64) { say("image sets: off - no fopen64 after this object's own"); return; }
-    scnv_boot = scnv_force ? scnv_force : scnv_state_read();
+    scnv_boot = scnv_state_read(&scnv_tboot);
+    if (scnv_force) scnv_boot = scnv_tboot = scnv_force;
     if (scnv_boot > scnv_sets) scnv_boot = 1;
+    if (scnv_tboot > scnv_sets) scnv_tboot = 1;
     scnv_ran = scnv_boot;
+    scnv_tran = scnv_tboot;
+    /* Simon (2026-12-16): the video look is THEMES' (the theme the game started on); a card with no THEMES row has
+     * none (the Write leaves them off), an older one with looks follows the pictures' set */
+    scnv_vset = scnv_tlive ? scnv_tboot : scnv_boot;
     *(volatile unsigned *)(unsigned long)scnv_got[SCNV_SWAP] = (unsigned)(unsigned long)scnv_swap;
     scnv_on = 1;
     say("image sets: armed - %u set(s), %d scene file(s), IMAGE SET at 0x%08x; this start shows set %u%s",
         scnv_sets, scnv_n, scnv_live, scnv_boot, scnv_force ? " (FORCED by the file)" : "");
+    if (scnv_tlive)
+        say("themes: THEMES at 0x%08x; this start shows theme %u (pictures set %u)", scnv_tlive, scnv_tboot, scnv_boot);
+    vth_arm();
+}
+
+/* the music mode the theme now picked names (0: none - MUSIC MODE as it was). The theme as the game holds it now, so
+ * a change in the menu is heard from the next sound, as a MUSIC MODE change is */
+static unsigned scnv_music_now(void)
+{
+    /* THEMES as it is now (no MUSIC MODE row to follow it), else the theme this start shows */
+    unsigned t;
+    if (!scnv_on || !scnv_tlive) return 0;
+    t = scnv_tvalue();
+    if (t < 1 || t > scnv_sets) t = scnv_tboot;
+    return t >= 1 && t <= SCNV_SETS ? scnv_music[t] : 0;
+}
+
+/* Simon (2026-12-16): the theme whose own clips play - THEMES at this start (0: no THEMES row, so none) */
+static unsigned clipv_theme(void)
+{
+    return scnv_on && scnv_tlive ? scnv_tboot : 0;
 }
 
 /* PAD-1071: the Emulate tab's Sound and video log. /dump/soundlog.on at the start logs every request the
@@ -38986,6 +39776,396 @@ static void addcab_arm(void)
 }
 #else
 static void addcab_arm(void) { }
+#endif
+
+/* ---- PAD-2177: Pokemon species the card makes catchable (dex.cfg) ---------------------------------------------
+ * PokeyCat: "enable extra species for Capture ... expand collection storage through Offline Insider". A species is
+ * kept (caught) in a player property: its roster record's collection slot (+44, the map node's +0x4c) is that
+ * property's index, and 132 of Pokemon's 377 species have slot 0, so they can never be kept. The properties are a
+ * table of 24-byte rows {-1, name, flags} opening with "invalid", reached through ONE GOT word, and their count is
+ * a constant reached through another; the game's static constructors malloc each player's store as count x 8 at
+ * boot. So, here in the loader's constructor (before those), the table is copied with the card's rows appended
+ * and both GOT words repointed; on the first tick (the species map is built by a static constructor) the listed
+ * species get their slots. dex.cfg is written by PAD from the very program on the card (link addresses):
+ *   props <table GOT word> <count GOT word> <count>   the game's own, checked before anything is written
+ *   prop <name> <flags>                               a row added after the game's own, in order
+ *   map <species map> <species>                       the std::map of species (root at +0x10, count at +0x28; a node keys its dex at +0x20)
+ *   slot <dex> <index>                                that species is kept in property <index>
+ *   species <dex> <value> <evolves from> <type1> <type2> <cry> <slot> <flag> <name>
+ *                                                     a species the program lacks (phase 3): on the first tick a map
+ *                                                     node is made like the game's own and put in with libstdc++'s
+ *                                                     own insert, so every lookup by dex finds it. Its picture and
+ *                                                     words come from the game's Godot data, keyed by the same dex.
+ * Encounter pools too big for the program's own block (round 2, PokeyCat: "allow expansion of the rows"):
+ *   pools <rows>                                      the block's size in {u32 dex, u32 weight} rows
+ *   rows <first row> <dex> <weight> ...               one biome's rows, from that row on
+ *   anchor <adrp VA> <word> <add VA> <word>           a pair that makes the pools' base: made to give the block's
+ *   pin <VA> <word> <new word>                        an offset, count or size instruction, rewritten
+ * Every word is checked first; one that differs and nothing is changed (the game keeps its own pools). The block
+ * is mapped within an adrp's reach (4 GB) of the code, read-only once it is filled.
+ * 64-bit only (Spike 3). */
+#if PM_A64
+#define DEX_ROWS 2048                           /* the most properties, the game's and the card's */
+static const char *const DEX_FILES[] = { "/usr/local/padmode/dex.cfg", "/dump/dex.cfg" };
+static char dex_raw[196608];                  /* a big pools table is ~11 bytes a row */
+static unsigned char dex_tab[DEX_ROWS * 24] __attribute__((aligned(16)));
+static char dex_names[DEX_ROWS][32];
+static unsigned long dex_count;               /* the count the game reads now */
+static uint32_t dex_slot[DEX_ROWS][2];        /* {dex, index} */
+static unsigned dex_nslot;
+static pm_addr dex_map;
+static unsigned long dex_species;
+#define DEX_NEW 1024                            /* the most species a card adds */
+static struct { uint32_t dex, value, evo, t1, t2, cry, slot, flag; char name[40]; } dex_new[DEX_NEW];
+static unsigned dex_nnew;
+
+extern int munmap(void *, __SIZE_TYPE__);
+#define POOL_ROWS 8192                          /* as pokemon_dex.MAX_ROWS */
+#define POOL_FIX 64
+static struct { pm_addr at; uint32_t old, neu; } pool_pin[POOL_FIX];
+static struct { pm_addr adrp, add; uint32_t wa, wd; } pool_anc[POOL_FIX];
+
+static int pool_reach(unsigned long blk, unsigned nanc)
+{
+    unsigned k;
+    for (k = 0; k < nanc; k++) {
+        long d = (long)(blk >> 12) - (long)((unsigned long)pool_anc[k].adrp >> 12);
+        if (d < -(1L << 20) || d >= (1L << 20)) return 0;
+    }
+    return 1;
+}
+
+/* the block, within reach of every anchor: a mapping asked for near the game, else the heap (which follows it) */
+static int pool_mapped;                         /* the block is a mapping of its own (else the heap's) */
+static uint32_t *pool_block(unsigned long bytes, unsigned nanc)
+{
+    static const unsigned long near[] = { 0x80000000UL, 0x40000000UL, 0xc0000000UL, 0x20000000UL };
+    unsigned k;
+    void *m;
+    bytes = (bytes + 0xfffUL) & ~0xfffUL;
+    for (k = 0; k < sizeof near / sizeof near[0]; k++) {
+        m = mmap((void *)(game_base + near[k]), bytes, 3 /* PROT_READ | PROT_WRITE */,
+                 0x22 /* MAP_PRIVATE | MAP_ANONYMOUS */, -1, 0);
+        if (m == (void *)-1L || !m) continue;
+        if (pool_reach((unsigned long)m, nanc)) { pool_mapped = 1; return (uint32_t *)m; }
+        munmap(m, bytes);
+    }
+    m = malloc(bytes);
+    if (m && pool_reach((unsigned long)m, nanc)) return (uint32_t *)m;
+    return 0;
+}
+
+static int pool_write(pm_addr at, uint32_t w)
+{
+    if (mprotect((void *)((unsigned long)at & ~0xfffUL), 0x2000, 7)) return 0;
+    *(uint32_t *)(unsigned long)at = w;
+    __builtin___clear_cache((char *)(unsigned long)at, (char *)(unsigned long)at + 4);
+    return 1;
+}
+
+static void dex_pools_arm(long n)
+{
+    unsigned long rows = 0, filled = 0;
+    unsigned npin = 0, nanc = 0, k;
+    long i, start;
+    int ok1, ok2, ok3, ok4;
+    uint32_t *blk;
+    for (i = 0, start = 0; i <= n; i++) {                  /* the block's size, the anchors and pins, checked */
+        const char *s, *q;
+        if (i < n && dex_raw[i] != '\n') continue;
+        s = dex_raw + start;
+        start = i + 1;
+        while (*s == ' ' || *s == '\t') s++;
+        if (str_starts(s, "pools ")) {
+            q = s + 6;
+            rows = (unsigned long)number(&q, &ok1);
+            if (!ok1) rows = 0;
+        } else if (str_starts(s, "anchor ") && nanc < POOL_FIX) {
+            q = s + 7;
+            pool_anc[nanc].adrp = (pm_addr)number(&q, &ok1) + (pm_addr)game_base;
+            pool_anc[nanc].wa = (uint32_t)number(&q, &ok2);
+            pool_anc[nanc].add = (pm_addr)number(&q, &ok3) + (pm_addr)game_base;
+            pool_anc[nanc].wd = (uint32_t)number(&q, &ok4);
+            if (ok1 && ok2 && ok3 && ok4) nanc++;
+        } else if (str_starts(s, "pin ") && npin < POOL_FIX) {
+            q = s + 4;
+            pool_pin[npin].at = (pm_addr)number(&q, &ok1) + (pm_addr)game_base;
+            pool_pin[npin].old = (uint32_t)number(&q, &ok2);
+            pool_pin[npin].neu = (uint32_t)number(&q, &ok3);
+            if (ok1 && ok2 && ok3) npin++;
+        }
+    }
+    if (!rows) return;
+    if (rows > POOL_ROWS || !nanc || !npin) {
+        say("pools: off - dex.cfg's pools are not whole (%lu rows, %u anchors, %u pins)", rows, nanc, npin);
+        return;
+    }
+    for (k = 0; k < nanc; k++)
+        if (*(const uint32_t *)(unsigned long)pool_anc[k].adrp != pool_anc[k].wa
+                || *(const uint32_t *)(unsigned long)pool_anc[k].add != pool_anc[k].wd) {
+            say("pools: off - this build's code is not what dex.cfg says (anchor at 0x%lx) - the game's own pools stay",
+                (unsigned long)(pool_anc[k].adrp - (pm_addr)game_base));
+            return;
+        }
+    for (k = 0; k < npin; k++)
+        if (*(const uint32_t *)(unsigned long)pool_pin[k].at != pool_pin[k].old) {
+            say("pools: off - this build's code is not what dex.cfg says (0x%lx) - the game's own pools stay",
+                (unsigned long)(pool_pin[k].at - (pm_addr)game_base));
+            return;
+        }
+    blk = pool_block(rows * 8, nanc);
+    if (!blk) {
+        say("pools: off - no memory within the game's reach for %lu rows - the game's own pools stay", rows);
+        return;
+    }
+    for (k = 0; k < rows * 2; k++) blk[k] = 0;
+    for (i = 0, start = 0; i <= n; i++) {                  /* the rows */
+        const char *s, *q;
+        unsigned long r;
+        if (i < n && dex_raw[i] != '\n') continue;
+        s = dex_raw + start;
+        start = i + 1;
+        while (*s == ' ' || *s == '\t') s++;
+        if (!str_starts(s, "rows ")) continue;
+        q = s + 5;
+        r = (unsigned long)number(&q, &ok1);
+        while (ok1 && r < rows) {
+            uint32_t d = (uint32_t)number(&q, &ok2), w = (uint32_t)number(&q, &ok3);
+            if (!ok2 || !ok3) break;
+            blk[2 * r] = d;
+            blk[2 * r + 1] = w;
+            r++;
+            filled++;
+        }
+    }
+    for (k = 0; k < nanc; k++) {
+        unsigned long b = (unsigned long)blk;
+        long d = (long)(b >> 12) - (long)((unsigned long)pool_anc[k].adrp >> 12);
+        uint32_t u = (uint32_t)d & 0x1fffffu;
+        uint32_t wa = (pool_anc[k].wa & 0x9f00001fu) | ((u & 3u) << 29) | ((u >> 2) << 5);
+        uint32_t wd = (pool_anc[k].wd & ~((1u << 22) | (0xfffu << 10))) | ((uint32_t)(b & 0xfff) << 10);
+        if (!pool_write(pool_anc[k].adrp, wa) || !pool_write(pool_anc[k].add, wd)) {
+            say("pools: the game's code could not be written - its encounters may be broken");
+            return;
+        }
+    }
+    for (k = 0; k < npin; k++)
+        if (!pool_write(pool_pin[k].at, pool_pin[k].neu)) {
+            say("pools: the game's code could not be written - its encounters may be broken");
+            return;
+        }
+    if (pool_mapped) mprotect(blk, (rows * 8 + 0xfffUL) & ~0xfffUL, 1);
+    say("pools: %lu encounter rows (%lu filled) at %p, the game's own block has room for 242; %u bases, %u sizes "
+        "repointed", rows, filled, (void *)blk, nanc, npin);
+}
+
+static void dex_line_end(char *s)
+{
+    while (*s && *s != '\r' && *s != '\n') s++;
+    *s = 0;
+}
+
+static void dex_arm(void)
+{
+    long n = -1, i, start = 0;
+    unsigned k, added = 0;
+    pm_addr gt = 0, gc = 0;
+    unsigned long count = 0, *cp;
+    unsigned char *old;
+    for (k = 0; k < sizeof DEX_FILES / sizeof DEX_FILES[0] && n < 0; k++)
+        n = pm_read_file(DEX_FILES[k], dex_raw, sizeof dex_raw - 1);
+    if (n <= 0) return;
+    dex_raw[n] = 0;
+    dex_pools_arm(n);                          /* the encounter pools, when they outgrow the game's block */
+    for (i = 0; i <= n; i++) {                 /* props, first: nothing is copied until the table is checked */
+        char *s;
+        int ok1, ok2, ok3;
+        if (i < n && dex_raw[i] != '\n') continue;
+        dex_raw[i] = 0;
+        s = dex_raw + start;
+        start = i + 1;
+        while (*s == ' ' || *s == '\t') s++;
+        if (str_starts(s, "props ")) {
+            const char *q = s + 6;
+            gt = (pm_addr)number(&q, &ok1);
+            gc = (pm_addr)number(&q, &ok2);
+            count = (unsigned long)number(&q, &ok3);
+            if (!ok1 || !ok2 || !ok3) gt = 0;
+        } else if (str_starts(s, "map ")) {
+            const char *q = s + 4;
+            dex_map = (pm_addr)number(&q, &ok1);
+            dex_species = (unsigned long)number(&q, &ok2);
+            if (!ok1 || !ok2) dex_map = 0;
+        }
+    }
+    if (!gt || !count || count >= DEX_ROWS) {
+        say("species: off - dex.cfg names no property table");
+        return;
+    }
+    gt += (pm_addr)game_base;
+    gc += (pm_addr)game_base;
+    if (dex_map) dex_map += (pm_addr)game_base;
+    old = *(unsigned char **)(unsigned long)gt;
+    cp = *(unsigned long **)(unsigned long)gc;
+    if (!old || !cp || *cp != count || !*(const char **)(old + 8) || !str_eq(*(const char **)(old + 8), "invalid")) {
+        say("species: off - this build's property table is not where dex.cfg says (count %lu, dex.cfg %lu)",
+            cp ? *cp : 0UL, count);
+        return;
+    }
+    for (k = 0; k < count * 24; k++) dex_tab[k] = old[k];
+    start = 0;
+    for (i = 0; i < n; i++) if (!dex_raw[i]) dex_raw[i] = '\n';
+    for (i = 0; i <= n; i++) {
+        char *s, *nm;
+        int ok1, ok2;
+        if (i < n && dex_raw[i] != '\n') continue;
+        dex_raw[i] = 0;
+        s = dex_raw + start;
+        start = i + 1;
+        while (*s == ' ' || *s == '\t') s++;
+        if (str_starts(s, "prop ") && count + added < DEX_ROWS) {
+            const char *q;
+            unsigned long flags;
+            unsigned char *row = dex_tab + (count + added) * 24;
+            s += 5;
+            while (*s == ' ') s++;
+            nm = s;
+            while (*s && *s != ' ' && *s != '\t' && *s != '\r') s++;
+            if (*s) *s++ = 0;
+            q = s;
+            flags = (unsigned long)number(&q, &ok1);
+            for (k = 0; nm[k] && k < sizeof dex_names[0]; k++) ;
+            if (!*nm || !ok1 || k >= sizeof dex_names[0]) continue;
+            for (k = 0; nm[k]; k++) dex_names[added][k] = nm[k];
+            dex_names[added][k] = 0;
+            for (k = 0; k < 8; k++) row[k] = old[24 + k];   /* the game's own first word (-1) */
+            *(const char **)(row + 8) = dex_names[added];
+            *(unsigned long *)(row + 16) = flags;
+            added++;
+        } else if (str_starts(s, "slot ") && dex_nslot < DEX_ROWS) {
+            const char *q = s + 5;
+            uint32_t d = (uint32_t)number(&q, &ok1), x = (uint32_t)number(&q, &ok2);
+            if (ok1 && ok2) { dex_slot[dex_nslot][0] = d; dex_slot[dex_nslot][1] = x; dex_nslot++; }
+        } else if (str_starts(s, "species ") && dex_nnew < DEX_NEW) {
+            const char *q = s + 8;
+            uint32_t v[8];
+            int ok = 1, okk;
+            for (k = 0; k < 8; k++) { v[k] = (uint32_t)number(&q, &okk); ok &= okk; }
+            while (*q == ' ' || *q == '\t') q++;
+            if (!ok || !v[0] || !*q) { dex_line_end(s); continue; }
+            dex_new[dex_nnew].dex = v[0]; dex_new[dex_nnew].value = v[1]; dex_new[dex_nnew].evo = v[2];
+            dex_new[dex_nnew].t1 = v[3]; dex_new[dex_nnew].t2 = v[4]; dex_new[dex_nnew].cry = v[5];
+            dex_new[dex_nnew].slot = v[6] < count + added + DEX_ROWS ? v[6] : 0; dex_new[dex_nnew].flag = v[7];
+            for (k = 0; q[k] && q[k] != '\r' && q[k] != '\n' && k < sizeof dex_new[0].name - 1; k++)
+                dex_new[dex_nnew].name[k] = q[k];
+            dex_new[dex_nnew].name[k] = 0;
+            dex_nnew++;
+            dex_line_end(s);
+        } else
+            dex_line_end(s);
+    }
+    if (added) {
+        dex_count = count + added;
+        if (mprotect((void *)((unsigned long)gt & ~0xfffUL), 0x1000, 3) ||
+            mprotect((void *)((unsigned long)gc & ~0xfffUL), 0x1000, 3)) {
+            say("species: off - the property table's pointers could not be written");
+            dex_nslot = 0;
+            return;
+        }
+        *(unsigned char **)(unsigned long)gt = dex_tab;
+        *(unsigned long **)(unsigned long)gc = &dex_count;
+    }
+    for (k = 0; k < dex_nslot; k++)
+        if (dex_slot[k][1] >= count + added) dex_slot[k][1] = 0;   /* never an index past the table */
+    for (k = 0; k < dex_nnew; k++)
+        if (dex_new[k].slot >= count + added) dex_new[k].slot = 0;
+    say("species: %u player propert%s added after the game's %lu (%s .. ), %u species to keep in them, %u new",
+        added, added == 1 ? "y" : "ies", count, added ? dex_names[0] : "-", dex_nslot, dex_nnew);
+}
+
+static unsigned dex_walk(pm_addr node, int depth)
+{
+    unsigned k, got = 0;
+    if (!node || depth > 64 || !maps_has(node, 0x58, MAP_R)) return 0;
+    for (k = 0; k < dex_nslot; k++)
+        if (dex_slot[k][1] && *(const uint32_t *)(unsigned long)(node + 0x20) == dex_slot[k][0]) {
+            *(uint32_t *)(unsigned long)(node + 0x4c) = dex_slot[k][1];
+            got++;
+        }
+    return got + dex_walk(*(const pm_addr *)(unsigned long)(node + 0x10), depth + 1)
+               + dex_walk(*(const pm_addr *)(unsigned long)(node + 0x18), depth + 1);
+}
+
+/* a new species into the map: a node laid out like the game's (std::_Rb_tree_node: colour, parent, left, right,
+ * then the 56-byte record keyed by dex at +0x20), its parent found by dex, then libstdc++'s own insert-and-rebalance
+ * and the count at +0x28 one up. 0 when the dex is there already or no node could be had. */
+typedef void (*dex_rb_insert)(int, void *, void *, void *);
+static int dex_insert(dex_rb_insert ins, unsigned k)
+{
+    pm_addr hdr = dex_map + 8, x = *(const pm_addr *)(unsigned long)(dex_map + 0x10), parent = hdr;
+    unsigned char *n;
+    int left = 1, depth = 0;
+    while (x && depth++ < 64) {
+        uint32_t key = *(const uint32_t *)(unsigned long)(x + 0x20);
+        if (key == dex_new[k].dex) return 0;
+        parent = x;
+        left = dex_new[k].dex < key;
+        x = *(const pm_addr *)(unsigned long)(x + (left ? 0x10 : 0x18));
+    }
+    if (x) return 0;
+    n = malloc(0x58);
+    if (!n) return 0;
+    {
+        unsigned j;
+        for (j = 0; j < 0x58; j++) n[j] = 0;
+    }
+    *(uint32_t *)(n + 0x20) = dex_new[k].dex;
+    *(uint32_t *)(n + 0x28) = dex_new[k].dex;
+    *(const char **)(n + 0x30) = dex_new[k].name;
+    *(uint32_t *)(n + 0x38) = dex_new[k].value;
+    *(uint32_t *)(n + 0x3c) = dex_new[k].evo;
+    *(uint32_t *)(n + 0x40) = dex_new[k].t1;
+    *(uint32_t *)(n + 0x44) = dex_new[k].t2;
+    *(uint32_t *)(n + 0x48) = dex_new[k].cry;
+    *(uint32_t *)(n + 0x4c) = dex_new[k].slot;
+    *(uint32_t *)(n + 0x50) = dex_new[k].flag;
+    ins(parent == hdr || left, n, (void *)(unsigned long)parent, (void *)(unsigned long)hdr);
+    (*(unsigned long *)(unsigned long)(dex_map + 0x28))++;
+    return 1;
+}
+
+/* the first tick: the species map is built (a static constructor's) */
+static int dex_wanted(void)
+{
+    return (dex_nslot || dex_nnew) && dex_map;
+}
+
+static void dex_slots(void)
+{
+    unsigned got, k, made = 0;
+    if ((!dex_nslot && !dex_nnew) || !dex_map) return;
+    if (!maps_has(dex_map, 0x30, MAP_R) || *(const unsigned long *)(unsigned long)(dex_map + 0x28) != dex_species) {
+        say("species: the species map is not where dex.cfg says - no species added or made catchable");
+        return;
+    }
+    got = dex_walk(*(const pm_addr *)(unsigned long)(dex_map + 0x10), 0);
+    if (dex_nslot) say("species: %u of %u species made catchable", got, dex_nslot);
+    if (dex_nnew) {
+        dex_rb_insert ins = (dex_rb_insert)dlsym((void *)0,
+                                                 "_ZSt29_Rb_tree_insert_and_rebalancebPSt18_Rb_tree_node_baseS0_RS_");
+        if (!ins) {
+            say("species: no new species - libstdc++'s map insert was not found");
+            return;
+        }
+        for (k = 0; k < dex_nnew; k++) made += dex_insert(ins, k);
+        say("species: %u of %u new species added (%s .. ), the map holds %lu", made, dex_nnew, dex_new[0].name,
+            *(const unsigned long *)(unsigned long)(dex_map + 0x28));
+    }
+}
+#else
+static void dex_arm(void) { }
+static void dex_slots(void) { }
+static int dex_wanted(void) { return 0; }
 #endif
 
 /* ---- accessibility (PAD-1589): colour-blind insert colours and spoken scores -------------------------------------
@@ -39831,8 +41011,8 @@ static int startm_call(const char *route, unsigned n, const char **why)
     if (str_eq(route, "rule")) {
         struct stock_rule *x = stock_rule(n);
         long s = pm_port_value("stock_slot_start", -1);
-        unsigned obj;
-        if (!x || s < 0 || s > 255 || !fn("stock_rule_get") || !data("stock_mode_manager")) {
+        pm_addr obj;
+        if (!x || s < 0 || s > 255 || (!x->at && (!fn("stock_rule_get") || !data("stock_mode_manager")))) {
             *why = "this build's port cannot fetch that mode";
             return 0;
         }
@@ -39840,13 +41020,13 @@ static int startm_call(const char *route, unsigned n, const char **why)
             *why = "the game's mode manager did not give its object (another build?)";
             return 0;
         }
-        if (!maps_has(((const unsigned *)(unsigned long)*(const unsigned *)(unsigned long)obj)[s], 8,
+        if (!maps_has(((const pm_addr *)(unsigned long)*(const pm_addr *)(unsigned long)obj)[s], 8,
                       MAP_R | MAP_X | MAP_GAME)) {
             *why = "its start is not in the game's code";
             return 0;
         }
-        ((void (*)(unsigned, unsigned, unsigned, unsigned))(unsigned long)
-             ((const unsigned *)(unsigned long)*(const unsigned *)(unsigned long)obj)[s])(obj, 0u, 0u, 0u);
+        ((void (*)(pm_addr, pm_addr, pm_addr, pm_addr))(unsigned long)
+             ((const pm_addr *)(unsigned long)*(const pm_addr *)(unsigned long)obj)[s])(obj, 0, 0, 0);
         return 1;
     }
     if (str_eq(route, "wizard")) {
@@ -40396,17 +41576,7 @@ static int prc_running(int i)
  * and back to the full time after the stop (rig, read through /proc). So a practice battle of the roster (a `rule`
  * route whose id is in a roster slot, not one of `value battle_own_stop_slots`) whose timer read more than 0 this ball
  * and reads 0 now is over, and its ball ends then. The id's roster slot, else -1 */
-/* [a, a + n) readable: the game's heap grows after the maps were read (the roster's vector is on it), so a miss reads
- * them again, at most once in 5 s */
-static int prc_readable(unsigned long a, unsigned long n)
-{
-    static unsigned long at;
-    if (maps_has(a, n, MAP_R)) return 1;
-    if (at && pm_ms() - at < 5000u) return 0;
-    at = pm_ms() | 1ul;
-    maps_read();
-    return maps_has(a, n, MAP_R);
-}
+/* (prc_readable: above, beside the challenge's status check, which both layers build) */
 
 static int prc_battle_slot(int i)
 {
@@ -41282,6 +42452,7 @@ static void pad_mode_start(void)
             port.n_switch, N_SWITCHES);
     if (!port_gate()) return;
     addcab_arm();                             /* PAD-1448: before the game's static initialisers read its tables */
+    dex_arm();                                /* PAD-2177: the card's species properties, before the same */
     startm_arm();                             /* PAD-1988: the Emulate tab's Start a mode (startmode.on), before the
                                                * sound log's stop: a stock card's runtime has it too */
     if (soundlog_arm()) return;               /* PAD-1071: the sound log, and a stock card's stops there */
@@ -41320,7 +42491,8 @@ static void pad_mode_start(void)
         if (n_cabs || acc.cvd_wanted) lamps_arm();   /* PAD-1040: the shows hold the cabinet's lights on the lamp layer;
                                                       * PAD-1589: the colour-blind inserts the game's */
         if (lv.on) events_arm();              /* PAD-1575: counting only - the live feed's multiball site events */
-        if ((hand.on || n_cabs || acc.on || mgain_any) && !hook(fn("tick"), on_hand_tick)) {
+        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted()) && !hook(fn("tick"), on_hand_tick)) {
+            if (dex_wanted()) say("species: none added or made catchable - the game's tick could not be hooked");
             hand.on = 0;
             mgain_any = 0;
             n_cabs = 0;
@@ -41355,7 +42527,12 @@ static void pad_mode_start(void)
         }
         return;
     }
-    if (!insider_arm()) return;               /* no score gate, no modes: see insider_arm */
+    if (!insider_arm()) {                     /* no score gate, no modes: see insider_arm */
+        if (dex_wanted() && !hook(fn("tick"), on_hand_tick))   /* PAD-2177: but the species dex.cfg adds, which
+                                                                * the pools already pick, still get their names */
+            say("species: none added or made catchable - the game's tick could not be hooked");
+        return;
+    }
     saved_arm();                              /* PAD-1402: the modes' saved progress (after mset_arm: its row may be shared) */
     {
         static const char *const callout_s[] = { "callout", "callout_nth", 0 };
@@ -42034,12 +43211,321 @@ static unsigned long gfx_sets_work(void)
     return sent;
 }
 
+#if PM_A64
+/* ---- PAD-2142: streamed films ----------------------------------------------------------------------------------------
+ * A co-op character's video and the awards ceremony video on a Spike 3 card play whole, at the size the glass shows
+ * them and 30 frames a second, as on Spike 2: no longer a few seconds of small frames packed in the picture set. The
+ * build encodes each into a FILM FILE beside mode.so (coop_play.film_file: "PADFILM1", width, height, frames a second,
+ * frames, then each frame's offset and size, each frame a JPEG followed by 64 zero bytes). A shown film is decoded by
+ * the game's own FFmpeg (libavcodec's MJPEG decoder, libswscale to RGBA; looked up on the libraries themselves, so
+ * the emulator's video stand-in never sees it) on a thread of ours: the frame due by the clock since it was shown,
+ * the ones it is too late for skipped. Each decoded frame is handed over (three buffers, as the lists are) to the
+ * renderer, which puts the newest on the film's texture before it draws. A film's quad names picture GFX_PICS + 1 +
+ * its stream, drawn like any picture; until a frame of the current showing is on GL it is left out. */
+#define GFX_STREAMS     20
+#define GFX_STREAM_SIDE 2048
+#define GFX_STREAM_PAD  64
+enum { GS_FREE, GS_OPEN };
+static struct gfx_stream {
+    volatile int state;
+    unsigned w, h, fps, n;
+    const unsigned char *map;
+    unsigned long len;
+    const unsigned *idx;                         /* n pairs: offset, size */
+    volatile int shown;
+    volatile unsigned long at;                   /* pm_ms() when it was shown */
+    volatile unsigned gen;                       /* each showing's number: the decoder starts over on a new one */
+    unsigned dgen;                               /* the decoder's: the showing it decodes for, the frame it did last */
+    long last;
+    unsigned char *buf[3];
+    unsigned bgen[3];
+    volatile unsigned ready;                     /* the buffer handed over last (| GFX_FRESH: not taken yet) */
+    unsigned back, front;
+    void *ctx, *sws;
+    int sws_fmt;
+    unsigned tex;                                /* the renderer's */
+    volatile unsigned tex_gen;
+    volatile unsigned decoded, skipped, put, bad;   /* this showing's: decoded, too late for, put on GL, refused */
+    volatile int why;                            /* the decoder's trouble (GSW_*), said by the tick */
+    int said;
+    char file[48];
+} gfx_stream[GFX_STREAMS];
+enum { GSW_NONE, GSW_LIB, GSW_OPEN, GSW_MEM, GSW_FRAME };
+static struct {
+    int looked, ok;
+    void *(*find)(int);
+    void *(*alloc_ctx)(const void *);
+    int (*open2)(void *, const void *, void *);
+    int (*send)(void *, const void *);
+    int (*recv)(void *, void *);
+    void *(*pkt_alloc)(void);
+    void *(*frame_alloc)(void);
+    void *(*sws_get)(int, int, int, int, int, int, int, void *, void *, const double *);
+    int (*sws_scale)(void *, const unsigned char *const *, const int *, int, int, unsigned char *const *, const int *);
+    void (*sws_free)(void *);
+    void *pkt, *frame;
+} gs_av;
+struct gs_ts { long s, ns; };
+static int (*gs_thread)(unsigned long *, const void *, void *(*)(void *), void *);
+static int (*gs_nap)(const struct gs_ts *, struct gs_ts *);
+static int gs_running;
+extern void *mmap(void *, __SIZE_TYPE__, int, int, int, long);
+extern int munmap(void *, __SIZE_TYPE__);
+
+/* the decoder's libraries, on the decoder's thread: 1 when every call is there */
+static int gs_av_look(void)
+{
+    void *c, *u, *s;
+    if (gs_av.looked) return gs_av.ok;
+    gs_av.looked = 1;
+    c = dlopen("libavcodec.so.59", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+    if (!c) c = dlopen("libavcodec.so.59", PIC_RTLD_NOW);
+    u = dlopen("libavutil.so.57", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+    if (!u) u = dlopen("libavutil.so.57", PIC_RTLD_NOW);
+    s = dlopen("libswscale.so.6", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+    if (!s) s = dlopen("libswscale.so.6", PIC_RTLD_NOW);
+    if (!c || !u || !s) return 0;
+    *(void **)&gs_av.find = dlsym(c, "avcodec_find_decoder");
+    *(void **)&gs_av.alloc_ctx = dlsym(c, "avcodec_alloc_context3");
+    *(void **)&gs_av.open2 = dlsym(c, "avcodec_open2");
+    *(void **)&gs_av.send = dlsym(c, "avcodec_send_packet");
+    *(void **)&gs_av.recv = dlsym(c, "avcodec_receive_frame");
+    *(void **)&gs_av.pkt_alloc = dlsym(c, "av_packet_alloc");
+    *(void **)&gs_av.frame_alloc = dlsym(u, "av_frame_alloc");
+    *(void **)&gs_av.sws_get = dlsym(s, "sws_getContext");
+    *(void **)&gs_av.sws_scale = dlsym(s, "sws_scale");
+    *(void **)&gs_av.sws_free = dlsym(s, "sws_freeContext");
+    if (!gs_av.find || !gs_av.alloc_ctx || !gs_av.open2 || !gs_av.send || !gs_av.recv || !gs_av.pkt_alloc
+        || !gs_av.frame_alloc || !gs_av.sws_get || !gs_av.sws_scale || !gs_av.sws_free)
+        return 0;
+    gs_av.pkt = gs_av.pkt_alloc();
+    gs_av.frame = gs_av.frame_alloc();
+    gs_av.ok = gs_av.pkt && gs_av.frame;
+    return gs_av.ok;
+}
+
+/* frame k of stream g into its back buffer and handed over; 1 when it was */
+static int gs_decode(struct gfx_stream *g, unsigned k)
+{
+    /* FFmpeg 5.1 (libavcodec 59): AVPacket data @24, size @32; AVFrame data[] @0, linesize[] @64, width @104,
+     * height @108, format @116. AV_CODEC_ID_MJPEG 7, AV_PIX_FMT_RGBA 26, SWS_BILINEAR 2. */
+    unsigned char *f;
+    unsigned char *dst[4] = { 0, 0, 0, 0 };
+    int stride[4] = { 0, 0, 0, 0 }, fw, fh, fmt, i;
+    if (!g->ctx) {
+        const void *codec = gs_av.find(7);
+        void *ctx = codec ? gs_av.alloc_ctx(codec) : 0;
+        if (!ctx || gs_av.open2(ctx, codec, 0) < 0) { g->why = GSW_OPEN; return 0; }
+        g->ctx = ctx;
+    }
+    if (!g->buf[0]) {
+        unsigned long sz = (unsigned long)g->w * g->h * 4;
+        for (i = 0; i < 3; i++) {
+            void *m = mmap(0, sz, 3, 0x22, -1, 0);
+            if (m == (void *)-1) { g->why = GSW_MEM; return 0; }
+            g->buf[i] = (unsigned char *)m;
+        }
+    }
+    *(const unsigned char **)((char *)gs_av.pkt + 24) = g->map + g->idx[2 * k];
+    *(int *)((char *)gs_av.pkt + 32) = (int)g->idx[2 * k + 1];
+    if (gs_av.send(g->ctx, gs_av.pkt) < 0 || gs_av.recv(g->ctx, gs_av.frame) < 0) { g->bad++; return 0; }
+    f = (unsigned char *)gs_av.frame;
+    fw = *(int *)(f + 104);
+    fh = *(int *)(f + 108);
+    fmt = *(int *)(f + 116);
+    if (fw != (int)g->w || fh != (int)g->h) { g->bad++; g->why = GSW_FRAME; return 0; }
+    if (!g->sws || fmt != g->sws_fmt) {
+        if (g->sws) gs_av.sws_free(g->sws);
+        g->sws = gs_av.sws_get(fw, fh, fmt, fw, fh, 26, 2, 0, 0, 0);
+        g->sws_fmt = fmt;
+        if (!g->sws) { g->bad++; g->why = GSW_FRAME; return 0; }
+    }
+    dst[0] = g->buf[g->back];
+    stride[0] = (int)g->w * 4;
+    gs_av.sws_scale(g->sws, (const unsigned char *const *)f, (const int *)(f + 64), 0, fh, dst, stride);
+    g->bgen[g->back] = g->dgen;
+    __sync_synchronize();
+    g->back = __sync_lock_test_and_set(&g->ready, g->back | GFX_FRESH) & 3u;
+    return 1;
+}
+
+/* the decoder's thread: every shown film's due frame */
+static void *gs_run(void *u)
+{
+    static const struct gs_ts busy = { 0, 2000000l }, idle = { 0, 20000000l };
+    (void)u;
+    if (!gs_av_look()) {
+        int s;
+        for (s = 0; s < GFX_STREAMS; s++) gfx_stream[s].why = GSW_LIB;
+        gs_running = -1;
+        return 0;
+    }
+    for (;;) {
+        int s, any = 0;
+        for (s = 0; s < GFX_STREAMS; s++) {
+            struct gfx_stream *g = &gfx_stream[s];
+            unsigned gen;
+            unsigned long due;
+            if (g->state != GS_OPEN || !g->shown || g->why == GSW_OPEN || g->why == GSW_MEM) continue;
+            any = 1;
+            gen = g->gen;
+            if (g->dgen != gen) g->dgen = gen, g->last = -1;
+            due = (unsigned long)((unsigned long long)(pm_ms() - g->at) * g->fps / 1000ull % g->n);
+            if ((long)due == g->last) continue;
+            if (g->last >= 0) g->skipped += (unsigned)((due + g->n - (unsigned long)g->last - 1) % g->n);
+            g->last = (long)due;
+            if (gs_decode(g, (unsigned)due)) g->decoded++;
+        }
+        gs_nap(any ? &busy : &idle, 0);
+    }
+    return 0;
+}
+
+/* a film file (beside mode.so) opened: its stream, or -1 (said why) */
+static int gfx_stream_open(const char *file)
+{
+    static const char *const dirs[] = { "/usr/local/padmode/", "/dump/" };
+    char path[160];
+    int s, d, fd = -1;
+    long len;
+    unsigned char *m;
+    const unsigned *h;
+    unsigned k;
+    for (s = 0; s < GFX_STREAMS && gfx_stream[s].state != GS_FREE; s++)
+        if (gfx_streq(gfx_stream[s].file, file)) return s;
+    if (s == GFX_STREAMS) { say("films: more than %d - %s left out", GFX_STREAMS, file); return -1; }
+    for (d = 0; d < 2 && fd < 0; d++) {
+        pm_snprintf(path, sizeof path, "%s%s", dirs[d], file);
+        fd = open(path, O_RDONLY);
+    }
+    if (fd < 0) { say("films: %s is not beside mode.so - left out", file); return -1; }
+    len = lseek(fd, 0, 2);
+    m = len >= 24 ? (unsigned char *)mmap(0, (unsigned long)len, 1, 2, fd, 0) : (unsigned char *)-1;
+    close(fd);
+    if (m == (unsigned char *)-1) { say("films: %s could not be read - left out", path); return -1; }
+    h = (const unsigned *)(m + 8);
+    if (m[0] != 'P' || m[1] != 'A' || m[2] != 'D' || m[3] != 'F' || m[4] != 'I' || m[5] != 'L' || m[6] != 'M' || m[7] != '1'
+        || !h[0] || !h[1] || h[0] > GFX_STREAM_SIDE || h[1] > GFX_STREAM_SIDE || !h[2] || h[2] > 60 || !h[3]
+        || (unsigned long)len < 24 + 8ul * h[3]) {
+        munmap(m, (unsigned long)len);
+        say("films: %s is not a film file this runtime reads - left out", path);
+        return -1;
+    }
+    for (k = 0; k < h[3]; k++) {
+        unsigned long off = h[4 + 2 * k], sz = h[5 + 2 * k];
+        if (!sz || off < 24 + 8ul * h[3] || off + sz + GFX_STREAM_PAD > (unsigned long)len) {
+            munmap(m, (unsigned long)len);
+            say("films: %s's frame %u is not in the file - left out", path, k);
+            return -1;
+        }
+    }
+    gfx_stream[s].w = h[0];
+    gfx_stream[s].h = h[1];
+    gfx_stream[s].fps = h[2];
+    gfx_stream[s].n = h[3];
+    gfx_stream[s].idx = h + 4;
+    gfx_stream[s].map = m;
+    gfx_stream[s].len = (unsigned long)len;
+    gfx_stream[s].back = 0;
+    gfx_stream[s].front = 2;
+    gfx_stream[s].ready = 1;
+    str_copy(gfx_stream[s].file, sizeof gfx_stream[s].file, file, sizeof gfx_stream[s].file);
+    __sync_synchronize();
+    gfx_stream[s].state = GS_OPEN;
+    return s;
+}
+
+/* stream s shown from its first frame (on 1) or taken off */
+static void gfx_stream_show(int s, int on)
+{
+    struct gfx_stream *g = &gfx_stream[s];
+    unsigned long tid;
+    if (s < 0 || s >= GFX_STREAMS || g->state != GS_OPEN) return;
+    if (on) {
+        g->decoded = g->skipped = g->put = g->bad = 0;
+        g->at = pm_ms();
+        __sync_synchronize();
+        g->gen++;
+    }
+    g->shown = on != 0;
+    if (on && !gs_running) {
+        gs_running = 1;
+        *(void **)&gs_thread = dlsym((void *)0, "pthread_create");
+        *(void **)&gs_nap = dlsym((void *)0, "nanosleep");
+        if (!gs_thread || !gs_nap || gs_thread(&tid, 0, gs_run, 0) != 0) {
+            gs_running = -1;
+            say("films: no thread to decode them on - the films are left out");
+        }
+    }
+}
+
+/* the decoder's trouble with stream s, said once a showing (by the tick) */
+static const char *gfx_stream_trouble(int s)
+{
+    static const char *const words[] = { "", "this card's FFmpeg libraries (libavcodec.so.59, libavutil.so.57, "
+        "libswscale.so.6) are not all there", "FFmpeg's MJPEG decoder did not open", "no memory for its frames",
+        "a frame is not the film's size" };
+    int w;
+    if (s < 0 || s >= GFX_STREAMS) return 0;
+    w = gfx_stream[s].why;
+    return w > 0 && w <= GSW_FRAME ? words[w] : 0;
+}
+
+/* the renderer's: each stream's newest frame onto its texture; the bytes sent */
+static unsigned long gfx_streams_work(void)
+{
+    unsigned long sent = 0;
+    int s;
+    for (s = 0; s < GFX_STREAMS; s++) {
+        struct gfx_stream *g = &gfx_stream[s];
+        if (g->state != GS_OPEN || !(g->ready & GFX_FRESH)) continue;
+        g->front = __sync_lock_test_and_set(&g->ready, g->front) & 3u;
+        __sync_synchronize();
+        if (g->w > (unsigned)gx_max_side || g->h > (unsigned)gx_max_side) continue;
+        if (!g->tex) {
+            gx.GenTextures(1, &g->tex);
+            gx.BindTexture(GX_TEXTURE_2D, g->tex);
+            gfx_tex_params();
+            gx.TexImage2D(GX_TEXTURE_2D, 0, GX_RGBA, (int)g->w, (int)g->h, 0, GX_RGBA, GX_UNSIGNED_BYTE, g->buf[g->front]);
+        } else {
+            gx.BindTexture(GX_TEXTURE_2D, g->tex);
+            if (gx.TexSubImage2D)
+                gx.TexSubImage2D(GX_TEXTURE_2D, 0, 0, 0, (int)g->w, (int)g->h, GX_RGBA, GX_UNSIGNED_BYTE, g->buf[g->front]);
+            else
+                gx.TexImage2D(GX_TEXTURE_2D, 0, GX_RGBA, (int)g->w, (int)g->h, 0, GX_RGBA, GX_UNSIGNED_BYTE, g->buf[g->front]);
+        }
+        g->tex_gen = g->bgen[g->front];
+        if (g->tex_gen == g->gen) g->put++;
+        sent += (unsigned long)g->w * g->h * 4;
+    }
+    return sent;
+}
+
+static int gfx_streams_fresh(void)
+{
+    int s;
+    for (s = 0; s < GFX_STREAMS; s++) if (gfx_stream[s].state == GS_OPEN && (gfx_stream[s].ready & GFX_FRESH)) return 1;
+    return 0;
+}
+
+static unsigned gfx_stream_tex(unsigned pic)
+{
+    unsigned s = pic - GFX_PICS - 1;
+    if (s >= GFX_STREAMS || gfx_stream[s].state != GS_OPEN || !gfx_stream[s].tex) return 0;
+    return gfx_stream[s].tex_gen == gfx_stream[s].gen ? gfx_stream[s].tex : 0;   /* this showing's frame, or none */
+}
+#endif
+
 static unsigned gfx_pic_tex(unsigned pic)
 {
     const struct gfx_pic *p;
     int st;
     if (!pic) return gx_white;
+#if PM_A64
+    if (pic > GFX_PICS) return gfx_stream_tex(pic);          /* PAD-2142: a film's */
+#else
     if (pic > GFX_PICS) return 0;
+#endif
     p = &gfx_pic[pic];
     if (!p->set || !p->tex) return 0;
     st = gfx_set[p->set - 1].state;
@@ -42097,7 +43583,7 @@ static void gfx_draw(struct gfx_list *L, int sw, int sh)
         gx.DrawArrays(GX_TRIANGLES, 0, 6);
     }
     for (b = 0; b < L->n_b; b++) {
-        unsigned t = gfx_pic_tex(L->b_pic[b]), pm = L->b_pic[b] ? gfx_pic[L->b_pic[b]].pm : 1;
+        unsigned t = gfx_pic_tex(L->b_pic[b]), pm = L->b_pic[b] && L->b_pic[b] <= GFX_PICS ? gfx_pic[L->b_pic[b]].pm : 1;
         if (!t) continue;                                    /* its picture is not on GL (yet, or any more) */
         if (pm != gfx_cur_pm) gx.Uniform1f(gx_u_pm, (float)(gfx_cur_pm = pm));
         if (L->b_add[b] != gfx_cur_add) {
@@ -42148,6 +43634,9 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int draw)
         gx.BindVertexArray(gx_vao);
         gx.BindBuffer(GX_ARRAY_BUFFER, gx_buf);
         sent = gfx_sets_work();
+#if PM_A64
+        sent += gfx_streams_work();                           /* PAD-2142: the films' newest frames */
+#endif
         gfx_up_bytes += sent;
 #if PM_A64
         if (flip_next && !draw && flip_fb[0].fb) flip_forget();   /* PAD-1673: nothing to draw: the game's buffers let go */
@@ -42217,6 +43706,9 @@ static unsigned gfx_swap(void *dpy, void *surf)
     }
     L = &gfx_list[gfx_front];
     for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
+#if PM_A64
+    work |= gfx_streams_fresh();
+#endif
     if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover)) {
         unsigned long long t = gfx_now_us(), dt;
         int draw = L->n_v > 6 || L->cover;
@@ -42873,12 +44365,23 @@ int pm_gfx_quad(const struct pm_quad *q)
     if (gfx_nq >= GFX_QUADS) { gfx_over++; return 0; }
     if (q->pic) {
         const struct gfx_pic *p;
-        if (q->pic < 1 || q->pic > GFX_PICS || !gfx_pic[q->pic].set) return 0;
-        p = &gfx_pic[q->pic];
-        sw = q->sw > 0 ? q->sw : p->lw;
-        sh = q->sh > 0 ? q->sh : p->lh;
-        u0 = (q->sw > 0 ? q->sx : 0) / p->lw; u1 = u0 + sw / p->lw;
-        v0 = (q->sh > 0 ? q->sy : 0) / p->lh; v1 = v0 + sh / p->lh;
+        float lw, lh;
+#if PM_A64
+        if (q->pic > GFX_PICS && q->pic <= GFX_PICS + GFX_STREAMS && gfx_stream[q->pic - GFX_PICS - 1].state == GS_OPEN) {
+            lw = (float)gfx_stream[q->pic - GFX_PICS - 1].w;          /* PAD-2142: a film's frame */
+            lh = (float)gfx_stream[q->pic - GFX_PICS - 1].h;
+        } else
+#endif
+        {
+            if (q->pic < 1 || q->pic > GFX_PICS || !gfx_pic[q->pic].set) return 0;
+            p = &gfx_pic[q->pic];
+            lw = p->lw;
+            lh = p->lh;
+        }
+        sw = q->sw > 0 ? q->sw : lw;
+        sh = q->sh > 0 ? q->sh : lh;
+        u0 = (q->sw > 0 ? q->sx : 0) / lw; u1 = u0 + sw / lw;
+        v0 = (q->sh > 0 ? q->sy : 0) / lh; v1 = v0 + sh / lh;
     } else {
         sw = q->sw;
         sh = q->sh;
@@ -43078,7 +44581,7 @@ void pm_gfx_clear(void)
  * then shows, until the next. The co-op code does not tell the two apart. The set is read on a thread of its own
  * first (pm_gfx_preload), so the game does not stop while it is read; until then the screens are "not found yet",
  * which the co-op code asks again for a second later. */
-#define DRAWN_MAX       64
+#define DRAWN_MAX       96               /* PAD-2142: 16 characters' pick, view, award and bonus cards */
 #define DRAWN_WORDS_PX  44.0f                  /* the words' size at scale 1: ~32 px capitals, as the HUD's text draws */
 #define DRAWN_WORDS_RGB 0xffe600u              /* scene_write.screen's words colour (1.0, 0.9, 0.0) */
 static struct drawn_scr {
@@ -43097,13 +44600,15 @@ static char drawn_file[64];
  * <frame h> <frames> <columns> <fps>`, the box in tenths of a stage pixel), drawn in turn under the cards: a
  * character's video in its card's window, the ceremony video behind the award cards (Spike 3 has no backdrop to play
  * a clip in, coop_play.film_frames) */
-#define DRAWN_FILMS 18
+#define DRAWN_FILMS 36                         /* PAD-2142: each character's pick and bonus films, and the ceremony */
 static struct drawn_film {
     char name[24];
     float x, y, w, h;
     unsigned fw, fh, frames, cols, fps, drawn;  /* drawn: frames put on the glass since it was shown */
     int pic, shown, frame;
     unsigned long at;
+    int stream;                                 /* PAD-2142: a streamed film's (-1: frames on a sheet) */
+    char file[48];                              /* its film file beside mode.so ("": a sheet's) */
 } drawn_film[DRAWN_FILMS];
 static int drawn_film_n;
 
@@ -43169,6 +44674,38 @@ static void drawn_film_add(const char *line)
     }
     f->pic = f->shown = f->frame = 0;
     f->drawn = 0;
+    f->stream = -1;
+    f->file[0] = 0;
+    drawn_film_n++;
+}
+
+/* PAD-2142: coop.cfg `drawn_video <name> <x> <y> <w> <h> <film file>` (the box in tenths of a stage pixel): a video
+ * played whole from its film file (the streamed films, above), its frame stretched over the box */
+static void drawn_video_add(const char *line)
+{
+    struct drawn_film *f;
+    unsigned k = 0;
+    const char *p = line;
+    if (drawn_film_n >= DRAWN_FILMS) { say("drawn screens: more than %d films - the rest left out", DRAWN_FILMS); return; }
+    f = &drawn_film[drawn_film_n];
+    while (*p == ' ') p++;
+    while (*p && *p != ' ' && *p != '\r' && *p != '\n' && k + 1 < sizeof f->name) f->name[k++] = *p++;
+    f->name[k] = 0;
+    f->x = drawn_num(&p) / 10.0f;
+    f->y = drawn_num(&p) / 10.0f;
+    f->w = drawn_num(&p) / 10.0f;
+    f->h = drawn_num(&p) / 10.0f;
+    while (*p == ' ') p++;
+    for (f->file[0] = 0, k = 0; *p && *p != ' ' && *p != '\r' && *p != '\n' && k + 1 < sizeof f->file; ) f->file[k++] = *p++;
+    f->file[k] = 0;
+    if (!f->name[0] || !f->file[0] || f->w <= 0 || f->h <= 0) {
+        say("drawn screens: a drawn_video line that does not hold together (\"%s\") - left out", line);
+        return;
+    }
+    f->fw = f->fh = f->frames = f->cols = f->fps = 0;
+    f->pic = f->shown = f->frame = 0;
+    f->drawn = 0;
+    f->stream = -1;
     drawn_film_n++;
 }
 
@@ -43201,6 +44738,22 @@ static int drawn_load(const char *file)
     }
     for (i = 0; i < drawn_film_n; i++) {
         unsigned w = 0, h = 0;
+#if PM_A64
+        if (drawn_film[i].file[0]) {           /* PAD-2142: streamed from its film file */
+            struct drawn_film *f = &drawn_film[i];
+            f->stream = gfx_stream_open(f->file);
+            f->pic = f->stream >= 0 ? GFX_PICS + 1 + f->stream : 0;
+            if (f->pic) {
+                f->fw = gfx_stream[f->stream].w;
+                f->fh = gfx_stream[f->stream].h;
+                f->frames = gfx_stream[f->stream].n;
+                f->fps = gfx_stream[f->stream].fps;
+                say("drawn screens: film %s - %u frames of %ux%u, %u a second (%.1f s), streamed from %s, in a %.0fx%.0f box",
+                    f->name, f->frames, f->fw, f->fh, f->fps, (double)f->frames / f->fps, f->file, f->w, f->h);
+            }
+            continue;
+        }
+#endif
         drawn_film[i].pic = pm_gfx_picture(drawn_set, drawn_film[i].name);
         if (drawn_film[i].pic) pm_gfx_picture_size(drawn_film[i].pic, &w, &h);
         if (drawn_film[i].pic && (w < drawn_film[i].fw * drawn_film[i].cols
@@ -43279,6 +44832,17 @@ static void drawn_publish(void)
         struct drawn_film *f = &drawn_film[i];
         struct pm_quad q = { 0 };
         if (!f->shown || !f->pic) continue;
+        if (f->stream >= 0) {                  /* PAD-2142: the whole frame, its texture kept new by the renderer */
+            q.pic = f->pic;
+            q.x = f->x;
+            q.y = f->y;
+            q.scale_x = f->w / f->fw;
+            q.scale_y = f->h / f->fh;
+            q.alpha = 1;
+            q.depth = -2.0f + i * 0.01f;
+            pm_gfx_quad(&q);
+            continue;
+        }
         f->frame = (int)(((pm_ms() - f->at) * f->fps / 1000) % f->frames);
         q.pic = f->pic;
         q.sx = (float)((unsigned)f->frame % f->cols * f->fw);
@@ -43356,6 +44920,16 @@ static void drawn_tick(void)
     if (drawn_state != 2) return;
     for (i = 0; i < drawn_film_n && !drawn_dirty; i++) {   /* a film shown: its next frame is a new list */
         struct drawn_film *f = &drawn_film[i];
+#if PM_A64
+        if (f->stream >= 0) {                  /* PAD-2142: no new list for its frames; its decoder's trouble said */
+            const char *why = f->shown ? gfx_stream_trouble(f->stream) : 0;
+            if (why && !gfx_stream[f->stream].said) {
+                gfx_stream[f->stream].said = 1;
+                say("drawn screens: film %s is not played - %s", f->name, why);
+            }
+            continue;
+        }
+#endif
         if (f->shown && f->pic && (int)(((pm_ms() - f->at) * f->fps / 1000) % f->frames) != f->frame) drawn_dirty = 1;
     }
     if (!(drawn_dirty || drawn_unready)) return;
@@ -43379,6 +44953,16 @@ static int drawn_film_show(const char *name, int on)
         if (f->shown == (on != 0)) return 1;
         f->shown = on != 0;
         if (on) f->at = pm_ms(), f->frame = 0, f->drawn = 0;
+#if PM_A64
+        if (f->stream >= 0) {                  /* PAD-2142 */
+            struct gfx_stream *g = &gfx_stream[f->stream];
+            if (on) g->said = 0;
+            else
+                say("drawn screens: film %s played %.1f s - %u frames decoded, %u on the glass, %u skipped (late), %u bad",
+                    f->name, (pm_ms() - f->at) / 1000.0, g->decoded, g->put, g->skipped, g->bad);
+            gfx_stream_show(f->stream, on);
+        }
+#endif
         drawn_publish();
         return 1;
     }
@@ -43391,7 +44975,12 @@ static unsigned drawn_film_frames(const char *name)
     int i;
     if (name && name[0] == '@') name++;
     for (i = 0; name && i < drawn_film_n; i++)
-        if (str_eq(drawn_film[i].name, name)) return drawn_film[i].drawn;
+        if (str_eq(drawn_film[i].name, name))
+#if PM_A64
+            return drawn_film[i].stream >= 0 ? gfx_stream[drawn_film[i].stream].put : drawn_film[i].drawn;
+#else
+            return drawn_film[i].drawn;
+#endif
     return 0;
 }
 

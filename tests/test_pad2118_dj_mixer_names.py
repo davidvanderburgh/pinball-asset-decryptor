@@ -4,7 +4,8 @@ A synthetic Spike 2 program proves the reader (text ids counted from the end of 
 table, lists ended by an all-zero record at any 4-byte alignment, lookalike wire tables and
 "UNUSED" placeholders left out); the extract wiring is checked with the program and the
 resolver faked; the library cards (skipped when ``D:/Pinball/images/Stern`` is not here)
-prove real titles read as their DJ Mixer shows them.
+prove real titles read as their DJ Mixer shows them, Pokemon's newer-framework list
+(PAD-2118 reopened) among them.
 """
 
 import glob
@@ -186,11 +187,11 @@ def test_a_title_without_a_dj_mixer_reads_none(tmp_path):
     assert DJ.names_from_program(_spike2_program("deadpool_pro", tmp_path)) == {}
 
 
-def test_star_wars_elg_spike3_reads_its_songs():
+def _spike3_program(prefix):
     from pinball_decryptor.plugins.stern import spike3_card, spike3_modes
     from pinball_decryptor.plugins.stern.ext4 import Ext4Reader
     from pinball_decryptor.plugins.stern.spike3_extract import _node_at
-    card = _card("spike3", "star_wars_elg")
+    card = _card("spike3", prefix)
     try:
         vol = spike3_card.open_games(card)
     except Exception as e:                                  # noqa: BLE001 - no key here
@@ -202,9 +203,78 @@ def test_star_wars_elg_spike3_reads_its_songs():
         raw = bytes(r.read_file_bytes(node))
     finally:
         vol.close()
-    names = DJ.names_from_program(raw)
+    return raw
+
+
+def test_star_wars_elg_spike3_reads_its_songs():
+    names = DJ.names_from_program(_spike3_program("star_wars_elg"))
     assert len(names) == 15
     assert names[802] == "Main Play" and names[803] == "Main Play Ball 2"
+
+
+def test_pokemon_reads_its_dj_mixer_titles():
+    # the newer framework's one list, as the rig's DJ Mixer shows it: NOW PLAYING
+    # BULBASAUR 1, then BULBASAUR 2, then SQUIRTLE 1 on the right flipper
+    names = DJ.names_from_program(_spike3_program("pokemon_pro"))
+    assert len(names) == 23
+    assert names[126] == "BULBASAUR 1" and names[127] == "BULBASAUR 2"
+    assert names[128] == "SQUIRTLE 1" and names[123] == "MAINPLAY"
+    assert names[122] == "POK\u00c9MON THEME" and names[146] == "POK\u00c9MON COLLECTION"
+
+
+@pytest.mark.parametrize("prefix", ["fallout_le", "star_wars_2025_le"])
+def test_newer_titles_whose_mixer_has_no_song_names_read_none(prefix):
+    assert DJ.names_from_program(_spike3_program(prefix)) == {}
+
+
+class _NewerProgram:
+    """Just enough of :class:`.spike3_requests.Program` for :func:`DJ.spike3_song_lists`:
+    VA = file offset, ``rel`` the relocated pointer slots."""
+
+    def __init__(self):
+        self.raw, self.rel = bytearray(64), {}
+
+    def string(self, s):
+        va = len(self.raw)
+        self.raw.extend(s + b"\0")
+        return va
+
+    def record(self, req, txt, clip, zero=0):
+        while len(self.raw) % 16:
+            self.raw.append(0)
+        va = len(self.raw)
+        self.raw.extend(struct.pack("<HHIQ", req, txt, zero, 0))
+        self.rel[va + 8] = clip
+        return va
+
+    def off(self, va):
+        return va if 0 <= va < len(self.raw) else None
+
+    def cstr(self, va, limit=96):
+        end = self.raw.find(b"\0", va, va + limit)
+        s = bytes(self.raw[va:end]) if end > va else b""
+        return s.decode("latin1") if s and all(32 <= c < 127 for c in s) else None
+
+
+def test_the_newer_spike3_list_reads_until_its_first_non_song_record():
+    prog = _NewerProgram()
+    names = {7: "BULBASAUR 1", 8: "BULBASAUR 2", 9: "POK\xc9MON THEME".encode("latin1"),
+             10: "CATCH", 11: "DECOY 1", 12: "DECOY 2"}
+    texts = {t: prog.string(n if isinstance(n, bytes) else n.encode()) for t, n in names.items()}
+    clip = prog.string(b"PK_Bulbasaur1_LoopingBG")
+    for req, txt in ((126, 7), (127, 8), (122, 9)):
+        prog.record(req, txt, clip)
+    prog.record(5, 0, clip)                  # not a song: the list ends here
+    prog.record(132, 10, clip)
+    # a lookalike run too short to be a list
+    prog.record(140, 11, clip)
+    prog.raw.extend(b"\xee" * 32)
+    prog.record(141, 12, clip, zero=1)       # a set third word is not a song record
+    prog.raw = bytes(prog.raw)
+
+    text_of = lambda i: DJ._utf8(prog, texts[i]) if i in texts else None   # noqa: E731
+    lists = DJ.spike3_song_lists(prog, 100, text_of)
+    assert lists == [[(126, "BULBASAUR 1"), (127, "BULBASAUR 2"), (122, "POK\u00c9MON THEME")]]
 
 
 def test_the_audio_tab_files_mixer_songs_under_music_and_keeps_the_length_rule(tmp_path):

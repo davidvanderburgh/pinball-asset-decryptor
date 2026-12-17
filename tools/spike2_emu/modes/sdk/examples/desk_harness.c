@@ -1209,6 +1209,8 @@ unsigned pm_screen_game(int on)
 int pm_screen_game_on(void) { return sg_owner != 0; }
 static int desk_lane;                        /* the `lane 1|0` command: a ball waits in the shooter lane */
 int pm_ball_in_shooter_lane(void) { return in_game && desk_lane; }
+int pm_trough_hold(int on) { (void)on; return 0; }   /* PAD-2078 round 13: no trough on the desk */
+int pm_trough_kept(void) { return 0; }
 int pm_ball_held(void)
 {
     if (!in_game || balls_in_play >= 2) return 0;

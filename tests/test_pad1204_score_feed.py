@@ -425,6 +425,8 @@ def test_the_modes_tab_tick_and_its_address(tmp_path, monkeypatch):
     monkeypatch.setattr(svc, "_say", lambda text: said.append(text), raising=False)
     monkeypatch.setattr(SF, "project_title", lambda project, probe=False: object())
     monkeypatch.setattr(SF, "title_refusal", lambda prof: "")
+    from pinball_decryptor.plugins.stern import mode_write as MW
+    monkeypatch.setattr(MW, "host_refusal", lambda platform=None: "")      # PAD-2173: as on Windows or Linux
     staged_changes.save(str(tmp_path), {"audio": {"x": "y"}})
     assert svc.set_score_feed(True) is True                         # ticked, no address yet: says what to type
     assert state["feed_shown"] is True and state["feed_on"] is True and state["feed_note_kind"] == "err"
@@ -476,7 +478,7 @@ def test_what_keeps_insider_connected_has_a_tab_of_its_own():
     assert ("network", "network", "Network", "Network", "Make", "globe") in T.TABS
     assert [t[0] for t in T.TABS].index("network") == [t[0] for t in T.TABS].index("playopts") + 1
     # PAD-1399: the tab shows for remote access (SSH) on Spike 2 and Spike 3 as well as for the score feed
-    assert '"Network": g("modes") or g("jjp_modes") or g("spooky_modes") or _ssh_offered(mfr),' in win
+    assert '"Network": g("modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes") or g("ap_modes") or g("dp_modes") or _ssh_offered(mfr),' in win
     assert "Network tab's score feed" in MP.INSIDER_TAB_NOTE
     js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "tabs" / "modes.js").read_text(encoding="utf-8")
     assert "playopts.open_sub" in js and "modes.set_coop" not in js   # Simon (2026-12-02): co-op's home is Play options
@@ -577,3 +579,26 @@ def test_pad1479_online_fields_and_counts_ride_in_the_report(tmp_path):
     assert "11111110 full 8" in out           # cities_saved + 7 more: the 9th name is refused
     only = _json.loads(next(l for l in out if l.startswith("countsonly "))[11:])
     assert only["counts"] == {"pokemon": 5} and "campaign" not in only
+
+
+def test_on_a_mac_the_score_feed_box_is_the_same_for_a_spike3_card(tmp_path, monkeypatch):
+    """PAD-2173 said under the box that a Spike 3 card written on a Mac goes without the feed;
+    PAD-2175: a Mac puts it on that card too, so the box reads as on any other computer."""
+    import types
+    from pinball_decryptor.plugins.stern import mode_write as MW, score_feed as SF
+    from pinball_decryptor.webui.tabs import modes as M
+    svc = M.ModesTab.__new__(M.ModesTab)
+    state = {}
+    monkeypatch.setattr(svc, "set", lambda **kw: state.update(kw), raising=False)
+    monkeypatch.setattr(svc, "project", lambda: str(tmp_path), raising=False)
+    monkeypatch.setattr(svc, "_say", lambda text: None, raising=False)
+    monkeypatch.setattr(SF, "project_title", lambda project, probe=False: types.SimpleNamespace(arch="a64"))
+    monkeypatch.setattr(SF, "title_refusal", lambda prof: "")
+    monkeypatch.setattr(MW, "sys", types.SimpleNamespace(platform="darwin"))
+    assert not hasattr(SF, "MAC_NOTE")
+    svc._publish_feed(str(tmp_path))
+    assert state["feed_shown"] is True and state["feed_note_kind"] == ""
+    assert svc.set_score_feed(True, "http://192.168.1.50:8080/scores") is True
+    assert state["feed_note"] == SF.NOTE and state["feed_note_kind"] == ""
+    assert svc.set_score_feed(True, "http://pinball.local/") is True       # a bad address still says what is wrong
+    assert "IP address" in state["feed_note"] and state["feed_note_kind"] == "err"

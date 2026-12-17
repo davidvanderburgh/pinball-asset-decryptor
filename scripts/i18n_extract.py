@@ -355,7 +355,12 @@ def js_strings(path):
                 alts.append([_js_unescape(t.group(1)[1:-1]), _js_unescape(t.group(2)[1:-1])])
             else:
                 alts.append(None)
-        if all(a is None for a in alts) or all(a is not None and len(a) == 1 for a in alts):
+        if all(a is None for a in alts):
+            continue
+        if all(a is not None and len(a) == 1 for a in alts):
+            # "A long tip, " + "split over lines.": the page shows (and
+            # looks up) it joined, never the pieces
+            out.append(SHOWN + "".join(a[0] for a in alts))
             continue
         for combo in itertools.islice(itertools.product(*[a or ["{}"] for a in alts]), 8):
             got = "".join(combo)

@@ -31,8 +31,8 @@ def store(tmp_path, monkeypatch):
 class FakeCard:
     """A machine over remote access: what was run, and the files written through sftp."""
 
-    def __init__(self, can=True, last=''):
-        self.ran, self.files, self.can, self.last = [], {}, can, last
+    def __init__(self, can=True, last='', spike3=False):
+        self.ran, self.files, self.can, self.last, self.spike3 = [], {}, can, last, spike3
         card = self
 
         class _F(io.BytesIO):
@@ -55,7 +55,7 @@ class FakeCard:
         if 'jjpe/gen1' in script:
             out.append('stern')
         if 'command -v openssl' in script and self.can:
-            out.append('PAD_CAN')
+            out.append('PAD_CAN /etc/init.d' if self.spike3 else 'PAD_CAN')
         if 'remount,rw / 2>&1 && echo PAD_RW' in script:
             out.append('PAD_RW')
         if script.startswith('sha1sum '):
@@ -112,6 +112,17 @@ def test_turning_it_off_takes_it_all_off_the_card(store, monkeypatch):
     assert any("rm -f '%s'" % MC.LINK in s for s in card.ran)
     assert any('rm -rf %s' % MC.STATE_DIR in s for s in card.ran)
     assert gone == ['m1'] and H.state('m1')['cloud_on'] is False
+
+
+def test_on_spike3_the_boot_link_goes_where_its_rcs_starts_things(store):
+    """PAD-2147: a Spike 3 card has no /etc/rc5.d; its rcS starts /etc/init.d/S??* in order (the game at S95)."""
+    assert "Spike 3" in MC.CAN and "/etc/rc5.d" in MC.CAN
+    card = FakeCard(spike3=True)
+    MC.turn_on(card, mid='m3', server='https://example.test')
+    assert any("ln -sfn %s %s" % (MC.BIN, MC.LINK_S3) in s for s in card.ran)
+    assert not any(MC.LINK in s for s in card.ran)
+    MC.turn_off(card, mid='m3', forget=False)
+    assert any("rm -f '%s'" % MC.LINK_S3 in s for s in card.ran) and MC.BIN not in card.files
 
 
 def test_a_card_that_cannot_is_told_so_and_nothing_is_written(store):

@@ -302,9 +302,11 @@ def test_round3_the_index_menu_ports_name_standards_caption():
         got = re.findall(r"^value comp_menu_end_caption_msg +(\d+)", text, re.M)
         # STANDARD, beside its NORMAL PLAY (1915); PAD-1555: Stern's November 2026 builds have one message more before
         # it (1914 FLIPPERS TO CHANGE/START SELECTS), STANDARD 1915 beside NORMAL PLAY 1916
-        assert got == (["1915"] if port.stem in NOV_2026 else ["1914"]), port.name
+        # PAD-2185: Godzilla 1.17 renumbered its messages; the same STANDARD text is 1917 there
+        want = "1917" if port.stem in ("godzilla_le-1.17", "godzilla_pro-1.17") else "1915" if port.stem in NOV_2026 else "1914"
+        assert got == [want], port.name
         seen += 1
-    assert seen == 20                                                  # PAD-1477: + Godzilla Pro 1.15; PAD-1555: + 8
+    assert seen == 22                                                  # PAD-1477: + Godzilla Pro 1.15; PAD-1555: + 8; PAD-2185: + 2
     from pinball_decryptor.plugins.stern import prolonged_comp as P
     assert "standard_caption(e)" in pathlib.Path(P.__file__).read_text(encoding="utf-8")   # frame_lines writes it
 

@@ -471,10 +471,73 @@ def _original_sample_format(orig, orig_payload, fallback_ch, fallback_rate):
 # .webp / .png → .ctex (GST2)
 # ---------------------------------------------------------------------------
 
+# Godot 4's GST2 header (CompressedTexture2D, FORMAT_VERSION 1): magic, the
+# version, width, height, flags, mipmap limit, three reserved u32s (36 bytes),
+# then the image block: data format u32 (1 PNG, 2 WebP; 0 raw and 3 Basis are
+# VRAM data the extract never decodes, so they are never a slot), width u16,
+# height u16, mipmap count u32, Image::Format u32, then mipmap count + 1
+# levels of u32 size + one PNG / WebP file each.
+_GST2_IMAGE_BLOCK = 36
+_GST2_FIRST_LEVEL = 52
+_GST2_PNG, _GST2_WEBP = 1, 2
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+# Image::Format -> the Pillow mode its levels are written in: the loader
+# joins the levels into one image of the first level's format, so they
+# must all decode alike (FORMAT_L8, LA8, RGB8, RGBA8)
+_GST2_MODES = {0: "L", 1: "LA", 4: "RGB", 5: "RGBA"}
+
+
+def _gst2_layout(orig):
+    """``(data_format, width, height, mipmaps, image_format)`` of a Godot 4
+    PNG / WebP texture, or None for anything else."""
+    if len(orig) < _GST2_FIRST_LEVEL + 12 or not orig.startswith(b"GST2"):
+        return None
+    data_format, w, h, mipmaps, fmt = struct.unpack_from(
+        "<IHHII", orig, _GST2_IMAGE_BLOCK)
+    first = orig[_GST2_FIRST_LEVEL + 4:_GST2_FIRST_LEVEL + 12]
+    if data_format == _GST2_PNG and first == _PNG_MAGIC:
+        return data_format, w, h, mipmaps, fmt
+    if data_format == _GST2_WEBP and first[:4] == b"RIFF":
+        return data_format, w, h, mipmaps, fmt
+    return None
+
+
+def _gst2_levels(new_image, data_format, w, h, mipmaps, fmt):
+    """The picture at *new_image* (bytes) as the texture's levels: its full
+    size and each mipmap, halved down to 1 pixel, PNG or lossless WebP."""
+    import io
+    from PIL import Image
+    img = Image.open(io.BytesIO(new_image))
+    img.load()
+    mode = _GST2_MODES.get(fmt, "RGBA")
+    if data_format == _GST2_WEBP and mode in ("L", "LA"):
+        mode = "RGBA" if mode == "LA" else "RGB"
+    img = img.convert("RGBA" if "A" in mode or img.mode in ("P", "PA")
+                      else "RGB").convert(mode)
+    levels = []
+    for i in range(mipmaps + 1):
+        size = (max(w >> i, 1), max(h >> i, 1))
+        lvl = img if img.size == size else img.resize(size, Image.LANCZOS)
+        out = io.BytesIO()
+        if data_format == _GST2_PNG:
+            lvl.save(out, "PNG")
+        else:
+            lvl.save(out, "WEBP", lossless=True)
+        levels.append(out.getvalue())
+    return levels
+
+
 def encode_image_to_ctex(image_path, orig_ctex_path, log_cb=None):
-    """Replace the image payload inside a GST2 .ctex while preserving
-    its header.  Accepts WebP or PNG; the surrounding GST2 stays
-    untouched so Godot's loader still sees the right width/height."""
+    """Put the picture at *image_path* (WebP or PNG) into a GST2 .ctex in
+    place of the original's, keeping its header.
+
+    A Godot 4 texture holds one PNG / WebP file per mipmap level, as many
+    as its header counts, and the engine refuses one that runs short
+    (PAD-2158): the new picture is written as every level, at the header's
+    size, in the texture's own image kind.  A texture without mipmaps whose
+    kind the new file already is takes the file as it is.  Anything that
+    is not a Godot 4 PNG / WebP texture gets the old splice: the payload
+    found by its magic, later bytes dropped."""
     long_prefix = "\\\\?\\" if sys.platform == "win32" else ""
     with open(long_prefix + os.path.abspath(orig_ctex_path), "rb") as f:
         orig = f.read()
@@ -486,12 +549,31 @@ def encode_image_to_ctex(image_path, orig_ctex_path, log_cb=None):
         # pipeline raise a clearer error.
         raise ValueError("original .ctex isn't GST2; can't splice image")
 
+    layout = _gst2_layout(orig)
+    if layout is not None:
+        data_format, w, h, mipmaps, fmt = layout
+        same_kind = (new_image.startswith(_PNG_MAGIC)
+                     if data_format == _GST2_PNG
+                     else new_image[:4] == b"RIFF" and new_image[8:12] == b"WEBP")
+        if mipmaps == 0 and same_kind:
+            levels = [new_image]
+        else:
+            levels = _gst2_levels(new_image, data_format, w, h, mipmaps, fmt)
+            if log_cb and mipmaps:
+                log_cb(f"  {os.path.basename(orig_ctex_path)}: "
+                       f"{mipmaps + 1} levels rebuilt", "info")
+        rebuilt = bytearray(orig[:_GST2_FIRST_LEVEL])
+        for data in levels:
+            rebuilt += struct.pack("<I", len(data))
+            rebuilt += data
+        return bytes(rebuilt)
+
     # Find image payload boundary in original.  Mipmap layout is:
     #   per-mipmap: u32 size + N data bytes
     # First mipmap usually starts ~64 bytes in.  Look for RIFF/WEBP or
     # PNG magic.
     riff = orig.find(b"RIFF")
-    png  = orig.find(b"\x89PNG\r\n\x1a\n")
+    png  = orig.find(_PNG_MAGIC)
     candidates = sorted([p for p in (riff, png) if 0 < p < 256])
     if not candidates:
         raise ValueError("can't find image payload in GST2 wrapper")
@@ -503,10 +585,6 @@ def encode_image_to_ctex(image_path, orig_ctex_path, log_cb=None):
     rebuilt += orig[:payload_start - 4]
     rebuilt += struct.pack("<I", new_size)
     rebuilt += new_image
-    # Anything AFTER the original payload (additional mipmaps, etc.)
-    # we drop — modders typically supply a single full-resolution image
-    # and let Godot regenerate mipmaps at load time.  GST2's mipmap
-    # count is in the header but Godot handles size mismatches gracefully.
     return bytes(rebuilt)
 
 

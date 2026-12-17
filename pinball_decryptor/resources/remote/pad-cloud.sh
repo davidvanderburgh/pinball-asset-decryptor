@@ -1,7 +1,8 @@
 #!/bin/sh
 # PAD-1794: this machine sends its own crash reports to PAD's server, for when no PC is there to collect them.
 # Only when the owner turned it on in PAD (My machines, Machine care), which put this file, its settings
-# (pad-cloud.cfg beside it: the machine's key, the server's address) and /etc/rc5.d/S96padcloud on the card.
+# (pad-cloud.cfg beside it: the machine's key, the server's address) and /etc/rc5.d/S96padcloud on the card
+# (/etc/init.d/S96padcloud on Spike 3).
 #
 # It runs beside the game, never inside it: S96padcloud starts it at boot at the lowest priority. Every minute it
 # looks at PAD's crash records (/dump/pad_crashes, kept by the flight recorder) and posts what is new over HTTPS,
@@ -183,7 +184,7 @@ pass() {
 
 case "$1" in
   start)
-    # at boot (/etc/rc5.d/S96padcloud links here) and when PAD turns it on: the loop goes to the background
+    # at boot (S96padcloud in /etc/rc5.d, or /etc/init.d on Spike 3, links here) and when PAD turns it on: the loop goes to the background
     [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null && exit 0
     "$0" loop < /dev/null > /dev/null 2>&1 &
     ;;

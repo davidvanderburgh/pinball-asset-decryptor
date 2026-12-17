@@ -154,8 +154,8 @@ func begin(runtime, mode: Dictionary) -> bool:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	rt.add_child(self)
 	gate_t0 = Time.get_ticks_msec()
-	flippers_were = Flippers.flippers_enabled
-	Flippers.disable()
+	flippers_were = rt._Flippers.flippers_enabled
+	rt._Flippers.disable()
 	_overlay()
 	t0 = Time.get_ticks_msec() / 1000.0
 	began = t0
@@ -205,20 +205,20 @@ func _bed_done() -> void:          # a bed plays on until the engine changes it
 
 # the Warden's queue, coil-firing messages taken out (the last kept per coil)
 func _gate() -> void:
-	var q: Array = Warden.outbound_message_queue
+	var q: Array = rt._Hw.outbound_message_queue
 	if q.is_empty():
 		return
 	var keep := []
 	var now := Time.get_ticks_msec()
 	for msg in q:
-		if msg is Array and msg.size() >= 3 and int(msg[0]) == Warden.TX and int(msg[1]) in FIRES \
+		if msg is Array and msg.size() >= 3 and int(msg[0]) == rt._Hw.TX and int(msg[1]) in FIRES \
 				and not (int(msg[1]) == 0x83 and (msg.size() < 4 or int(msg[3]) == 0)):
 			var c := int(msg[2])
 			count[c] = count.get(c, 0) + 1
 			if now - gate_t0 < EARLY_MS:
 				early[c] = early.get(c, 0) + 1
 			last[c] = msg
-		elif msg is Array and msg.size() >= 4 and int(msg[0]) == Warden.TX and int(msg[1]) == 0x83:
+		elif msg is Array and msg.size() >= 4 and int(msg[0]) == rt._Hw.TX and int(msg[1]) == 0x83:
 			if int(msg[3]) != 0:
 				var c2 := int(msg[2])
 				count[c2] = count.get(c2, 0) + 1
@@ -227,12 +227,12 @@ func _gate() -> void:
 				keep.append(msg)
 		else:
 			keep.append(msg)
-	Warden.outbound_message_queue = keep
+	rt._Hw.outbound_message_queue = keep
 
 
 func _buttons() -> int:
 	var b := 0
-	var st: Array = Warden.switch_states
+	var st: Array = rt._Hw.switch_states
 	for i in range(3):
 		var n: int = btn[i]
 		if n >= 0 and n < st.size() and int(st[n]) == 1:
@@ -459,8 +459,8 @@ func _total(paid: int, word: String) -> void:
 func named_coil() -> int:
 	if m["start"].is_empty():
 		return -1
-	var stem: String = str(Switches.items[m["start"][0]].name).to_lower().replace("_", "")
-	var consts: Dictionary = Coils.get_script().get_script_constant_map()
+	var stem: String = str(rt._Switches.items[m["start"][0]].name).to_lower().replace("_", "")
+	var consts: Dictionary = rt._Coils.get_script().get_script_constant_map()
 	for k in consts:
 		var n := str(k).to_lower().replace("_", "")
 		if typeof(consts[k]) == TYPE_INT and (n == stem or (stem.length() >= 3 and n.contains(stem))):
@@ -496,15 +496,15 @@ func finish(why: String, outside: bool) -> void:
 	var named := named_coil()
 	var hc := named if named >= 0 else holder_coil()
 	if hc >= 0 and last.has(hc):
-		Warden.outbound_message_queue.append(last[hc])
+		rt._Hw.outbound_message_queue.append(last[hc])
 		kick = "; the game asked to fire %s while it held; coil %d fired now (the ball kicked out)" % [asked, hc]
 	elif hc >= 0:
-		Coils.pulse(hc)
+		rt._Coils.pulse(hc)
 		kick = "; the game asked to fire %s while it held; its holder's coil %d pulsed (the ball kicked out)" % [
 			asked if asked != "" else "nothing", hc]
 	var tilt := outside and why.contains("tilt")
 	if flippers_were and not tilt:
-		Flippers.enable()
+		rt._Flippers.enable()
 	player.stop()
 	layer.queue_free()
 	vm.call("close")

@@ -35,6 +35,8 @@ class _ClassicManufacturer(Manufacturer):
     brand = ""               # the GAME_DB ``manufacturer`` value to expose
     badge = "EXTRACT ONLY"   # consistent with Williams (the other PinMAME plugin)
     beta = True
+    # No Images tab (PAD-2158): capture only, no Write, and the ROM draws
+    # every display frame in code, so there is no picture file to swap.
     capabilities = Capabilities(extract=False, capture=True)
     extract_phases = _capture.PHASES
     capture_phases = _capture.PHASES

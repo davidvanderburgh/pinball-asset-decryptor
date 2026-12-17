@@ -30,6 +30,7 @@ import { RulesSheetDialog } from "./modes_sheet.js";
 // PAD-1417: the page serves Spooky too (webui/modes_spooky.py): its calls go to modes.<ns>_*, the
 // namespace of the page on screen (JjpModes: jjp, SpookyModes: spk)
 let NS = "jjp";
+// PAD-2155: American Pinball (apm) and Dutch Pinball (dpm) pages are the Spooky page (webui/modes_proc.py)
 const R = (n) => `modes.${NS}_${n}`;
 const set = (k, v) => call(R("set"), k, v);
 const words = (v) => String(v || "").split(/[\s,]+/).filter(Boolean);
@@ -278,6 +279,38 @@ function Lines({ k, kind, value }) {
 }
 
 // one key of a mode (or of title.cfg: prefix "title:")
+// PAD-2130: title.cfg handicap (off, on, or each player's level to start with) and difficulty (off, or on with
+// its default): rows in the game's operator menu that make our modes easier or harder
+const HANDICAP_LEVELS = ["-3", "-2", "-1", "0", "1", "2", "3"];
+const DIFFICULTIES = [["very_easy", "Very Easy"], ["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"],
+                      ["extra_hard", "Extra Hard"]];
+function Handicap({ k, value }) {
+  const v = (value || "").trim().toLowerCase();
+  const on = !!v && v !== "off" && v !== "no";
+  const got = on && v !== "on" && v !== "yes" ? v.split(/[\s,]+/) : [];
+  const levels = [0, 1, 2, 3].map((i) => String(parseInt(got[i] || "0", 10) || 0));
+  const put = (ls) => {
+    let n = ls.slice();
+    while (n.length && n[n.length - 1] === "0") n = n.slice(0, -1);
+    set(k, n.length ? n.join(" ") : "on");
+  };
+  return html`<div class="jjpm-levels" style="display:flex;gap:6px;flex-wrap:wrap">
+    <${Select} sm value=${on ? "on" : ""} onChange=${(x) => set(k, x === "on" ? "on" : "")}
+      options=${[{ value: "", label: "Off (default)" }, { value: "on", label: "On: a row for each player" }]} />
+    ${on && levels.map((x, i) => html`<${Select} sm value=${x}
+      title=${`Player ${i + 1}'s handicap until the operator changes it. Plus is easier, minus is harder.`}
+      onChange=${(y) => { const n = levels.slice(); n[i] = y; put(n); }}
+      options=${HANDICAP_LEVELS.map((l) => ({ value: l, label: `Player ${i + 1}: ${l}` }))} />`)}
+  </div>`;
+}
+function Difficulty({ k, value }) {
+  const v = (value || "").trim().toLowerCase().replace(/ /g, "_");
+  const pick = !v || v === "off" || v === "no" ? "" : (v === "on" || v === "yes" ? "medium" : v);
+  return html`<${Select} sm value=${pick} onChange=${(x) => set(k, x === "medium" ? "on" : x)}
+    options=${[{ value: "", label: "Off (default)" }].concat(DIFFICULTIES.map(([key, name]) =>
+      ({ value: key, label: `On, ${name} by default` })))} />`;
+}
+
 function Row({ k, prefix = "", meta, value, j, have }) {
   // an empty key of a mode takes Every mode of this game's value, else the runtime's default
   const inherit = prefix ? "" : ((j.title_cfg || {})[k] || "");
@@ -298,6 +331,8 @@ function Row({ k, prefix = "", meta, value, j, have }) {
   else if (m.kind === "sound_file" || m.kind === "picture_file" || m.kind === "video_file") input = html`<${NamePick} k=${key} value=${value} names=${names[m.kind] || []} title="A file of yours in this game's mode folder (Open the mode folder, put it there, then pick it)" inherit=${inherit} />`;
   else if (m.kind === "font") input = html`<${NamePick} k=${key} value=${value} names=${names.font} title="The game's fonts" inherit=${inherit} />`;
   else if (m.kind === "rgb" || m.kind === "rgba") input = html`<${Colour} k=${key} value=${value} alpha=${m.kind === "rgba"} dflt=${inherit || m.default} />`;
+  else if (m.kind === "handicap") input = html`<${Handicap} k=${key} value=${value} />`;
+  else if (m.kind === "difficulty") input = html`<${Difficulty} k=${key} value=${value} />`;
   else if (m.kind === "choice") input = html`<${Select} sm value=${value || ""} onChange=${(v) => set(key, v)}
       options=${[{ value: "", label: inherit ? `(every mode: ${inherit})` : `(default: ${m.default})` }].concat(m.choices.map((c) => ({ value: c, label: c })))} />`;
   else input = html`<${Field} sm value=${value || ""} width=${m.kind === "int" ? 140 : 320} placeholder=${inherit ? "every mode: " + inherit : (m.default ? "default " + m.default : "")}
@@ -370,6 +405,10 @@ const SPK_KINDS = [
     workIn: "Build puts the blocks in the update with the other modes." },
   JJP_KINDS.find((k) => k.key === "form"),
 ];
+// PAD-2156: a Barrels of Fun game's: the same runtime as Looney Tunes, so Spooky's kinds; Build writes a folder
+const BOF_KINDS = SPK_KINDS.map((k) => (k.key === "blocks" ? { ...k, workIn: "Build puts the blocks in the modes folder with the other modes." } : k));
+// the pages whose runtime is Spooky's (Looney Tunes' Godot runtime runs Barrels of Fun's too)
+const spkLike = (ns) => ns === "spk" || ns === "bof" || ns === "apm" || ns === "dpm";   // PAD-2155: AP, DP (Spooky P-ROC)
 const KIND_PILL = { blocks: ["Blocks", "Made of blocks", "bk-pill"], cpp: ["C++", "Its own C++", ""],
                     video: ["Video", "A video mode: its game is made on the Video modes tab", "vm-pill"] };
 
@@ -387,7 +426,7 @@ function NewJjpMode({ j, onClose, kinds = JJP_KINDS }) {
   const full = (j.modes || []).length >= (j.max || 24);
   const offOf = () => (full ? "A game takes 24 custom modes: delete one first." : "");
   const how = {
-    blocks: NS === "pb" || NS === "spk" ? ["It starts as a small working mode: a bonus that grows with each scoring shot. Pick its start and scoring shots on its Settings page.",
+    blocks: NS === "pb" || spkLike(NS) ? ["It starts as a small working mode: a bonus that grows with each scoring shot. Pick its start and scoring shots on its Settings page.",
              "Drag blocks from the left into its rules: when something happens, do this.",
              "Its Settings page is the form: start, scoring shots, seconds, sounds, lamps, the panel."]
       : ["It starts as a small working mode: the form's start and scoring shots, and a bonus that grows with each shot.",
@@ -487,7 +526,7 @@ function ModeList({ j, onNew }) {
           <div class="small muted mono">${m.starts || m.start || "nothing starts it yet"}</div></div></div>`)}
       ${!modes.length ? html`<div class="small muted">No modes yet.</div>` : null}
       <div class="row wrap" style="gap:6px;margin-top:10px">
-        <${Button} size="sm" kind="primary" icon="plus" disabled=${full} title=${full ? "A game takes 24 custom modes" : j.ns === "spk" ? (j.blocks_ok ? "Make a new mode: from blocks or with the form" : "Make a new mode") : j.ns === "pb" ? "Make a new mode: from blocks or with the form" : "Make a new mode: from blocks, in C++, or with the form"} onClick=${onNew}>New mode<//>
+        <${Button} size="sm" kind="primary" icon="plus" disabled=${full} title=${full ? "A game takes 24 custom modes" : spkLike(j.ns) ? (j.blocks_ok ? "Make a new mode: from blocks or with the form" : "Make a new mode") : j.ns === "pb" ? "Make a new mode: from blocks or with the form" : "Make a new mode: from blocks, in C++, or with the form"} onClick=${onNew}>New mode<//>
         <${Button} size="sm" disabled=${!j.open || full} onClick=${() => call(R("duplicate"))}>Duplicate<//>
         <${Button} size="sm" kind="ghost" disabled=${!j.open} onClick=${() => call(R("delete"))}>Delete<//>
       </div>
@@ -591,7 +630,7 @@ function BlocksPages({ j, page }) {
     shots: [...new Set([...words(f.start), ...words(f.shots), ...used])] };
   const View = page !== "blocks" && VIEWS[page] ? VIEWS[page][2] : null;
   return html`<div class="stack jjpm-blocks">
-    <${ProgramBar} pg=${pg} saved=${NS === "pb" || NS === "spk" ? "Saved, then checked" : "Saved · built in the app's Linux, then checked"} />
+    <${ProgramBar} pg=${pg} saved=${NS === "pb" || spkLike(NS) ? "Saved, then checked" : "Saved · built in the app's Linux, then checked"} />
     ${View ? html`<${View} c=${c} pg=${pg} />` : html`<${JjpBlocks} j=${j} pg=${pg} />`}
   </div>`;
 }
@@ -615,7 +654,7 @@ function JjpVideo({ j }) {
       <div><span class="jjpm-lbl">The ball</span><span>Held where it went in (${(j.form || {}).start || "its start switch"}), the flippers off, until the game is won or lost${(j.form || {}).video_hold
         ? html` <span class="muted">(held in ${j.form.video_hold})</span>` : null}</span></div>
       <div><span class="jjpm-lbl">Screens</span><span>Made on 1360×768; drawn on ${screens || "the game's screen"} at one scale, centered</span></div>
-      <div><span class="jjpm-lbl">Built</span><span>${b ? html`${b.pictures} pictures, ${b.sounds} sounds, ${b.clips} clips, ${Math.round((b.pack_bytes || 0) / 1024)} KB of game: goes on the game with ${j.ns === "spk" ? "Build, Write or Try it" : j.ns === "pb" ? "the custom modes, in the same update" : "Build or the stick"}`
+      <div><span class="jjpm-lbl">Built</span><span>${b ? html`${b.pictures} pictures, ${b.sounds} sounds, ${b.clips} clips, ${Math.round((b.pack_bytes || 0) / 1024)} KB of game: goes on the game with ${spkLike(j.ns) ? "Build, Write or Try it" : j.ns === "pb" ? "the custom modes, in the same update" : "Build or the stick"}`
         : html`<span class="muted">not yet: Check builds it</span>`}</span></div>
       ${j.ns === "pb" ? html`<div><span class="jjpm-lbl">Drawn</span><span>By the game's own screen program, frame by frame, in place of its screen until the play ends</span></div>` : null}
       ${j.ns === "spk" ? html`<div><span class="jjpm-lbl">Drawn</span><span>By the engine itself, frame by frame, over the game's screen (the same game the editor plays)</span></div>` : null}
@@ -633,7 +672,7 @@ function Editor({ j, have }) {
     <div class="hd"><span class="h2">${f.name || j.open}</span>${KIND_PILL[j.kind]
       ? html`<span class=${cx("pill", KIND_PILL[j.kind][2])} title=${KIND_PILL[j.kind][1]}>${KIND_PILL[j.kind][0]}</span>` : null}
       <span class="muted small mono">${j.open}${f.code ? " + " + f.code + (j.kind === "blocks" ? ".blocks.json" : ".cpp") : ""}</span>
-      ${j.kind !== "form" && j.kind !== "video" && NS !== "pb" && NS !== "spk" ? html`<span class="sp"></span><${Button} size="xs" kind="ghost" icon="file" title=${j.api || ""}
+      ${j.kind !== "form" && j.kind !== "video" && NS !== "pb" && !spkLike(NS) ? html`<span class="sp"></span><${Button} size="xs" kind="ghost" icon="file" title=${j.api || ""}
         onClick=${() => call(R("open_api"))}>C++ API<//>` : null}</div>
     ${pages ? html`<div class="jjpm-pages row"><div class="pages" role="tablist">
         ${pages.map(([k, l, t]) => html`<button type="button" role="tab" key=${k} aria-selected=${page === k} class=${page === k ? "on" : ""}
@@ -880,13 +919,13 @@ function SpookyBuildCard({ j }) {
   return html`<section class="card jjpm-build">
     <div class="hd"><span class="h2">Build the update</span><span class="muted small">${j.build_head || "the stock update again, with the mode runtime and these modes in it, under the same name"}</span></div>
     <div class="bd">
-      <div class="jjpm-row"><span class="jjpm-lbl">Stock update</span><div class="jjpm-in"><${PathField} ns="modes" k=${NS + "_stock"} value=${b.iso}
-        placeholder=${"the game's update as " + (j.maker || "Spooky") + " ships it"} onBrowse=${() => call(R("iso_browse"))} onCommit=${(v) => call(R("set_iso"), v)} disabled=${b.running} /></div></div>
-      <div class="jjpm-row"><span class="jjpm-lbl">New update</span><div class="jjpm-in"><${PathField} ns="modes" k=${NS + "_out"} value=${b.out}
+      <div class="jjpm-row"><span class="jjpm-lbl">${b.iso_label || "Stock update"}</span><div class="jjpm-in"><${PathField} ns="modes" k=${NS + "_stock"} value=${b.iso}
+        placeholder=${b.iso_hint || "the game's update as " + (j.maker || "Spooky") + " ships it"} onBrowse=${() => call(R("iso_browse"))} onCommit=${(v) => call(R("set_iso"), v)} disabled=${b.running} /></div></div>
+      <div class="jjpm-row"><span class="jjpm-lbl">${b.out_label || "New update"}</span><div class="jjpm-in"><${PathField} ns="modes" k=${NS + "_out"} value=${b.out}
         onBrowse=${() => call(R("out_browse"))} onCommit=${(v) => call(R("set_out"), v)} disabled=${b.running} /></div></div>
       <div class="row" style="gap:8px;margin-top:8px">
-        <${Button} kind="primary" icon="disk" busy=${b.running} disabled=${b.busy || !c.ok || !b.iso}
-          title=${!c.ok ? "Fix what the check found first" : j.build_tip || "Copies the stock update with the modes added: a minute or two"}
+        <${Button} kind="primary" icon="disk" busy=${b.running} disabled=${b.busy || !c.ok || !b.iso || !!b.no_build}
+          title=${b.no_build ? b.no_build : !c.ok ? "Fix what the check found first" : j.build_tip || "Copies the stock update with the modes added: a minute or two"}
           onClick=${() => call(R("build"))}>${b.running ? "Building…" : "Build"}<//>
         ${b.running ? html`<${Button} kind="ghost" onClick=${() => call(R("build_cancel"))}>Cancel<//>` : null}
         ${b.done && b.ok ? html`<${Button} kind="ghost" onClick=${() => call(R("reveal"), "out")}>Show it<//>` : null}
@@ -901,7 +940,7 @@ function SpookyBuildCard({ j }) {
 function SpookyTryCard({ j }) {
   const b = j.build || {};
   const c = j.check || {};
-  const why = !c.ok ? "Fix what the check found first" : !b.iso ? "Pick the stock update under Build first" : "";
+  const why = !c.ok ? "Fix what the check found first" : !b.iso ? b.try_need || "Pick the stock update under Build first" : "";
   return html`<section class="card jjpm-try">
     <div class="hd"><span class="h2">Try it</span><span class="muted small">these modes in the emulator, on the stock update, without building anything</span></div>
     <div class="bd"><div class="row" style="gap:8px">
@@ -919,6 +958,20 @@ export function SpookyModes({ s }) {
 // PAD-2032: the same page on a Pinball Brothers game (webui/modes_pb.py)
 export function PbModes({ s }) {
   return html`<${MakerModes} s=${s} ns="pb" />`;
+}
+
+// PAD-2156: the same page on a Barrels of Fun game (webui/modes_bof.py)
+export function BofModes({ s }) {
+  return html`<${MakerModes} s=${s} ns="bof" />`;
+}
+
+// PAD-2155: the same page on an American Pinball or Dutch Pinball game (webui/modes_proc.py)
+export function ApModes({ s }) {
+  return html`<${MakerModes} s=${s} ns="apm" />`;
+}
+
+export function DpModes({ s }) {
+  return html`<${MakerModes} s=${s} ns="dpm" />`;
 }
 
 function MakerModes({ s, ns }) {
@@ -946,7 +999,7 @@ function MakerModes({ s, ns }) {
     ${j.can_run ? html`
       <${SoundsRow} j=${j} />
       <div class="jjpm-body">
-        <${ModeList} j=${j} onNew=${() => (ns === "pb" || (ns === "spk" && j.blocks_ok) ? setNewMode(true) : call(R("new"), "New Mode", "form"))} />
+        <${ModeList} j=${j} onNew=${() => (ns === "pb" || (spkLike(ns) && j.blocks_ok) ? setNewMode(true) : call(R("new"), "New Mode", "form"))} />
         <div class="jjpm-main">
           <${Editor} j=${j} have=${have} />
           <${TitleSettings} j=${j} have=${have} />
@@ -955,7 +1008,7 @@ function MakerModes({ s, ns }) {
           <${SpookyBuildCard} j=${j} />
         </div>
       </div>` : null}
-    ${newMode ? html`<${NewJjpMode} j=${j} kinds=${ns === "spk" ? SPK_KINDS : PB_KINDS} onClose=${() => setNewMode(false)} />` : null}
+    ${newMode ? html`<${NewJjpMode} j=${j} kinds=${ns === "bof" ? BOF_KINDS : spkLike(ns) ? SPK_KINDS : PB_KINDS} onClose=${() => setNewMode(false)} />` : null}
     ${sheet && s.sheet ? html`<${RulesSheetDialog} s=${s} onClose=${() => setSheet(false)} />` : null}
   </div>`;
 }

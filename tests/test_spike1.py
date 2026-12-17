@@ -308,6 +308,84 @@ def test_synth_card_write_patches_and_refreshes_sidx(tmp_path, monkeypatch):
     assert sdata[po + 41:po + 57] == hashlib.md5(new_ib).digest()
 
 
+def _write_longer(tmp_path, monkeypatch, frames):
+    """Write a *frames*-long idx0000.  The copy onto the card's ext4
+    (core.ext4_grow, tested on its own) is stubbed: it hands back the
+    image.bin the Write assembled, which is what this checks."""
+    import wave
+    np = pytest.importorskip("numpy")
+    from pinball_decryptor.core import ext4_grow
+    grown = {}
+
+    def fake_grow(image_path, part_offset, jobs, log=None, **kw):
+        for rel, src in jobs:
+            with open(src, "rb") as f:
+                grown[rel] = f.read()
+        return len(jobs)
+    monkeypatch.setattr(ext4_grow, "grow_files", fake_grow)
+    from pinball_decryptor.plugins.stern.formats import (
+        spike1_linux_partitions as _parts)
+
+    card, out_dir, _exp, _ib, _res = _synth_extract(tmp_path)
+    with open(card, "rb") as f:
+        reader, _gd, node, _sp, _sn = spike1.locate_assets(f, _parts(card))
+        fmap = spike1._FileMap(reader, node)
+        old_ib = fmap.read(f, 0, fmap.size)
+    newpcm = (np.arange(frames) % 300 + 7).astype("<i2")
+    with wave.open(os.path.join(out_dir, "audio", "idx0000.wav"), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(44100)
+        w.writeframes(newpcm.tobytes())
+    monkeypatch.setenv("PAD_STERN_MATCH_LOUDNESS", "0")
+    out_card = str(tmp_path / "out.iso")
+    res = spike1.write_image(card, out_dir, out_card)
+    with open(out_card, "rb") as f:
+        reader, _gd, node, _sp, sn = spike1.locate_assets(
+            f, _parts(out_card))
+        fmap = spike1._FileMap(reader, node)
+        new_ib = fmap.read(f, 0, fmap.size)
+        sdata = reader.read_file_bytes(sn)
+    if grown:
+        (new_ib,) = grown.values()
+    return res, old_ib, new_ib, sdata, newpcm
+
+
+def test_synth_card_write_keeps_a_longer_sound_whole(tmp_path, monkeypatch):
+    """PAD-2161: a longer replacement plays at its own length: image.bin
+    grows, the record points at the new body, every other sound is as it
+    was, and the card's validation record matches the new file."""
+    from pinball_decryptor.plugins.stern import sidx as sidx_mod
+    monkeypatch.delenv("PAD_STERN_AUDIO_GROW", raising=False)
+    res, old_ib, new_ib, sdata, newpcm = _write_longer(
+        tmp_path, monkeypatch, 700)
+    assert res["audio"] == 1 and not res["skipped"]
+    assert len(new_ib) > len(old_ib)
+    old_m, new_m = spike1.parse_master(old_ib), spike1.parse_master(new_ib)
+    body, frames, ch, _div = new_m["records"][0]["tracks"][0]
+    assert (frames, ch) == (700, 1)
+    assert new_ib[body + 8:body + 8 + 1400] == newpcm.tobytes()
+    for o, n in zip(old_m["records"][1:], new_m["records"][1:]):
+        for (ob, of, oc, _d), (nb, nf, nc, _e) in zip(o["tracks"],
+                                                     n["tracks"]):
+            assert (of, oc) == (nf, nc)
+            assert old_ib[ob:ob + 8 + 2 * of * oc] \
+                == new_ib[nb:nb + 8 + 2 * nf * nc]
+    # the card's validation record is refreshed from the copied file (the
+    # stub leaves the old one there, so only check it was rewritten)
+    recs, _crc, _fmt = sidx_mod.parse_records(sdata)
+    assert any(k.endswith("/image.bin") for k in recs)
+
+
+def test_synth_card_write_fits_when_growing_is_off(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAD_STERN_AUDIO_GROW", "0")
+    res, old_ib, new_ib, _sd, _pcm = _write_longer(tmp_path, monkeypatch, 700)
+    assert res["audio"] == 1
+    assert len(new_ib) == len(old_ib)
+    _b, frames, _c, _d = spike1.parse_master(new_ib)["records"][0]["tracks"][0]
+    assert frames == 100
+
+
 def test_synth_card_write_skips_bad_wav(tmp_path, monkeypatch):
     import struct as _struct
     np = pytest.importorskip("numpy")

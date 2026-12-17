@@ -20,7 +20,7 @@ from typing import Dict, List, Optional
 from .audio_slots import replace_with_retry
 from .hidden_data import tidy as _tidy
 from .checksums import slot_dir_filter
-from .image import (IMAGE_EXTS, ImageInfo, detect_image_info, pil_available,
+from .image import (IMAGE_EXTS, ImageInfo, codec_for, detect_image_info, pil_available,
                     transcode_image_to)
 from .video_slots import StagedCache as _StagedCache
 from .source_alias import origin as _source_origin
@@ -96,6 +96,11 @@ def scan_image_slots(assets_dir: str, roots=None, exts=None,
                 if abs_path in seen:
                     continue
                 seen.add(abs_path)
+                # a format of a plugin's own may hold clips as well as
+                # pictures (.cdmd): only its pictures are slots
+                codec = codec_for(abs_path)
+                if codec is not None and not codec.is_slot(abs_path):
+                    continue
                 info = detect_image_info(abs_path) if probe else None
                 rel = os.path.relpath(abs_path, assets_dir).replace(os.sep, "/")
                 try:

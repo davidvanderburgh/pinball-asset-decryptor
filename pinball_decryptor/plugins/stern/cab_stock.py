@@ -484,6 +484,7 @@ def frames(elf, stock, row, which="original"):
     """The frames of *row*'s show in set *which*: bytes, ``frames * pixels * 3`` of them (R, G, B a pixel)."""
     from . import lampmap as _LM
     r = stock["rows"][row]
+    # parity: dispatch, Spike 3 reads show frames with its own program reader
     if stock.get("arch") == "a64":           # PAD-2150
         from .spike3_requests import Program
         prog = elf if isinstance(elf, Program) else Program(bytes(elf))

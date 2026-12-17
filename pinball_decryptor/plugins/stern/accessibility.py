@@ -345,6 +345,7 @@ NO_CARRIER_A64 = ("The app does not know a sound of %s's that the game never pla
 
 
 def is_spike3(prof):
+    # parity: dispatch, each era has its own spoken-score path
     return prof is not None and getattr(prof, "arch", "arm") == "a64"
 
 
@@ -371,7 +372,7 @@ SPEAK_CARRIERS_A64 = {
 def carrier_calls(prof):
     """PAD-1607: the requests a Spike 3 build's spoken words may ride (its measured carriers' calls), or ``()``."""
     from . import mode_sounds as MSo
-    if not is_spike3(prof):
+    if not is_spike3(prof):  # parity: dispatch, each era has its own carrier table
         return ()
     c = MSo.profile_carriers(prof.key)
     if c is not None:
@@ -383,7 +384,7 @@ def flipper_hold_ok(prof):
     """PAD-1607: whether the runtime can see the left flipper button held in attract on ``prof``'s title (the scores
     said on it): a Spike 3 port needs its switch edges (``site switch_edge``, as the handicaps' flippers; Pokemon and
     both Star Wars 2025 have none), a Spike 2 one has its switch drain."""
-    if not is_spike3(prof):
+    if not is_spike3(prof):  # parity: dispatch, each era has its own button check
         return True
     from . import mode_project as MP
     try:
@@ -411,7 +412,7 @@ def title_refusal(prof, what):
     if not all(s in port.get("site", {}) for s in SOUND_SITES) or "scores" not in port.get("data", {}) \
             and "scores32" not in port.get("data", {}):
         return NO_SOUND % prof.label
-    if is_spike3(prof) and not carrier_calls(prof):
+    if is_spike3(prof) and not carrier_calls(prof):  # parity: dispatch, each era has its own carrier check
         return NO_CARRIER_A64 % prof.label
     return ""
 

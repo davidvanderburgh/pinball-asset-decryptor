@@ -302,6 +302,7 @@ class NetworkTab(TabService):
                  buttons_supported=bool(info['supported']), buttons_reason=info['reason'],
                  buttons_hint=self._choice_hint(info, project),
                  buttons_details=[list(row) for row in remote_buttons.details(
+                     # parity: dispatch, Spike 2 and Spike 3 have their own remote button sets
                      remote_buttons.SPIKE3 if getattr(self.mfr, '_era', '') == 'spike3' else remote_buttons.SPIKE2)],
                  buttons_now='' if info.get('unpicked') else remote_buttons.describe(info),
                  buttons_labels=[list(pair) for pair in remote_buttons.LABELS])
@@ -1164,6 +1165,7 @@ class NetworkTab(TabService):
         except Exception:                               # noqa: BLE001 - no rigs, the machine only
             runs = []
         for r in runs:
+            # parity: dispatch, Spike 3 rigs number their slots on their own
             if r.get('emu') == 'spike3':                # PAD-2147: Spike 3 rigs number their slots on their own
                 out.append({'id': 'rig:spike3:%d' % r['slot'],
                             'label': 'Spike 3 emulator rig %d (%s)' % (r['slot'], r['game'])})
@@ -1240,6 +1242,7 @@ class NetworkTab(TabService):
             try:
                 if target.startswith('rig:spike3:'):
                     slot = int(target[len('rig:spike3:'):])
+                    # parity: dispatch, Spike 3 rigs number their slots on their own
                     s3run = next((r for r in runs if r.get('emu') == 'spike3' and r['slot'] == slot), {})
                     src = machine_health.RigSource(slot, state, log=say, distro=s3run.get('distro') or None,
                                                    emu='spike3', record=s3run.get('record', ''),
@@ -1342,9 +1345,11 @@ class NetworkTab(TabService):
                     # PAD-2147: a Spike 3 rig ('rig:spike3:N') keeps its game's /dump in connectivity.up
                     s3 = target.startswith('rig:spike3:')
                     slot = int(target.rsplit(':', 1)[1])
+                    # parity: dispatch, Spike 3 rigs number their slots on their own
                     r = next((r for r in runs if r['slot'] == slot and (r.get('emu') == 'spike3') == s3), None)
                     if not r or not r.get('root') or not r.get('distro'):
                         raise machine_check.CheckError('That emulator rig has stopped.')
+                    # parity: dispatch, Spike 3 rigs write their own connectivity file
                     root = r['root'].rstrip('/') + ('/connectivity.up' if s3 else '')
                     ev = machine_check.evidence_from_dir(machine_health._win_path(r['distro'], root),
                                                          source='emulator rig %d' % slot, names_for=names_for,

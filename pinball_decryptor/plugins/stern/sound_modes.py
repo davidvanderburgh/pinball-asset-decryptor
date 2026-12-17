@@ -1324,6 +1324,7 @@ def attract_refusal(prof):
     it is built (:func:`.mode_sounds.own_calls`)."""
     if prof is None:
         return NO_TITLE_ATTRACT
+    # parity: dispatch, Spike 3 has its own attract-sound refusal
     if getattr(prof, "arch", "arm") == "a64":             # PAD-2145: a Spike 3 build's presses are its switch edges
         return attract_refusal_a64(prof)
     if title_key(prof) in ATTRACT_NO_KEYS:
@@ -1417,6 +1418,7 @@ def shot_refusal(prof):
     (C++ rule titles; a plain-C title's modes have none)."""
     if prof is None:
         return NO_TITLE_SHOTS
+    # parity: gap, not ported yet: sounds on the shots of a Spike 3 game's modes
     if getattr(prof, "arch", "arm") == "a64":             # PAD-2145: no Spike 3 port names the game's mode objects
         return NO_SHOTS % (prof.label, "the app cannot yet tell when one of its modes runs")
     if title_key(prof) in ATTRACT_NO_KEYS:
@@ -1546,6 +1548,7 @@ def title_refusal(prof, turns=False):
     if prof is None:
         return NO_TITLE if not turns else NO_TITLE.replace("give it a MUSIC MODE",
                                                            "play its sounds in turn")
+    # parity: dispatch, Spike 3 has its own music-mode rules
     if getattr(prof, "arch", "arm") == "a64":          # PAD-1324: a Spike 3 build's own rules
         from . import spike3_music
         return spike3_music.title_refusal(prof, turns=turns)
@@ -1606,6 +1609,7 @@ def offer(project, rels, probe=True):
     why = title_refusal(prof)
     if why:
         return why, {}
+    # parity: dispatch, the bank-song room table lists Spike 2 builds
     full = (getattr(prof, "arch", "arm") != "a64" and title_key(prof) in BANK_SONG_NO_ROOM)
 
     def why_not(rel):

@@ -569,6 +569,7 @@ def theme_rows(mfr, assets_path):
     """Themes (PAD-1462): each picture a theme changes - a file chosen for it on the Images tab, or a color profile
     of its own - as a row, so the Write tab lists what the Write will build into the theme's scenes. Simon: the
     Write already wrote them, but its list did not say ("theme changes in the Write tab's change list")."""
+    # parity: themes are Stern Spike 2 scene variants
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     try:
@@ -638,6 +639,7 @@ PENDING_DEFAULTS = "Pending (Defaults)"
 def defaults_rows(mfr, assets_path):
     """PAD-2112: what the Defaults tab staged for the next Write, a row each. The reporter staged the topper and six
     settings, and the change scan said "0 total change(s)"."""
+    # parity: gap, not ported yet: staged Defaults rows in the change scan for other makers
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     from ..core import staged_changes
@@ -654,6 +656,7 @@ def service_menu_rows(mfr, assets_path):
     """The settings of ours the next Write puts in the game's service menu (:func:`.service_menu.wanted`), a row
     each. Simon: with only Service menu rows ticked the change scan said "0 total change(s)" and the Write "Wrote
     no changes", though the Write did add them."""
+    # parity: the service menu rows are written into the Stern game program
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     try:
@@ -673,6 +676,7 @@ def service_menu_rows(mfr, assets_path):
 def score_colour_rows(mfr, assets_path):
     """PAD-507: the score panel colours the project changes (made in the game program's
     code, so a scene's colour never reaches them), as one pending row."""
+    # parity: score colours are changed in the Stern game program code
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     try:
@@ -688,6 +692,7 @@ def score_colour_rows(mfr, assets_path):
 
 def variant_rows(mfr, assets_path):
     """PAD-446: each Video slot given random clips, as one pending row."""
+    # parity: PAD-2135: random clips on JJP, Spooky and Pinball Brothers
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     try:
@@ -804,6 +809,7 @@ def own_clip_rows(mfr, assets_path, *, direct):
     """PAD-444: each mode the Video tab gave a clip of its own, and each one put back on its
     shared clip, as a row; a Direct-SD write says it leaves them out (a mode's own clip is a
     file the card never had)."""
+    # parity: a mode's own clip exists only with Stern modes
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     try:

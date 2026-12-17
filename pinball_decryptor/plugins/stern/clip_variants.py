@@ -174,6 +174,7 @@ def hook_route(port_path):
         return "clip_play"
     # PAD-1323: a Spike 3 (64-bit) program imports no string constructor - the runtime builds the
     # std::string itself (pad_mode_runtime.c PM_STRING_SITE), so its port needs no string_new
+    # parity: a 64-bit Spike 3 program imports no string constructor
     string_site = "resource_get" if MR.port_arch(port_path) == "a64" else "string_new"
     need_s = ("surface_find", "surface_set_video", "surface_state", string_site, "resource_get",
               "dynamic_cast")
@@ -319,7 +320,7 @@ def card_banks(image, scenes):
                         names = {}
                 have[sc] = names
         try:
-            if spike3.is_spike3_card(image):
+            if spike3.is_spike3_card(image):  # parity: dispatch, each era has its own card format
                 # PAD-1323: a Spike 3 card's scenes are on its encrypted games partition
                 from . import spike3_card
                 from .ext4 import Ext4Reader

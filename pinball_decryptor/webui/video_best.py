@@ -87,6 +87,7 @@ def pins_byte_size(mfr):
 def image_words(mfr):
     """The words and file filter the Check and Best quality windows use for
     *mfr*: a Stern card is a "card", every other maker's file an "image"."""
+    # parity: dispatch, Stern says "card", every other maker says "image"
     stern = mfr is None or getattr(mfr, "key", "") == "stern"
     if stern:
         return {

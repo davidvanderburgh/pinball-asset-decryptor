@@ -284,6 +284,7 @@ RUN='
   . $JJPEDIR/setenv.sh
   export GAMENAME
   export GAMEDIR=$JJPEDIR/$GAMENAME
+  export PAD_JJP_EMU=1
   export DISPLAY='"$GAME_DISPLAY"'
   '"$SHM_ENV"'
   export PULSE_SERVER='"$RUN_PULSE"'

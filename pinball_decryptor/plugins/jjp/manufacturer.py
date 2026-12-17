@@ -214,6 +214,10 @@ class JJPManufacturer(Manufacturer):
         # full_dump knobs.
         asset_filters=True,
         replace_audio=True,
+        # PAD-2140: the Default Settings tab - read from a boot of the game on
+        # the Emulate tab, carried to the machine by PAD's modes runtime
+        # (plugins/jjp/settings.py).
+        settings_editor=True,
         # Per-slot "keep full length" override on the Replace-Audio tab: JJP
         # trims every track to its original slot length by default
         # (audio_forces_length_match), but a slot the game doesn't immediately

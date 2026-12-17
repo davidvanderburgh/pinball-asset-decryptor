@@ -24,6 +24,11 @@ The Write pipelines take what to bake as ``pipeline.default_settings``
 project's staged changes before the run starts, so a setting rides inside the
 build like any other changed file.
 
+Jersey Jack is the exception: its game is encrypted and its Write doesn't
+carry PAD's runtime, so ``plugins.jjp.settings`` reads a boot of the game on
+the emulator and writes ``pad_defaults.seed`` into the title's mode folder,
+which the Modes tab's build, try and stick carry to the machine.
+
 Rows have the shape the tab's form uses for Stern (``name``, ``label``,
 ``group``, ``help``, ``default``, ``min``, ``max``, ``step``, ``kind`` =
 ``toggle`` / ``enum`` / ``number``, ``labels`` = one caption per value for an
@@ -44,6 +49,7 @@ MODULES = {
     "spooky": "..plugins.spooky.settings",
     "pb": "..plugins.pb.settings",
     "bof": "..plugins.bof.settings",
+    "jjp": "..plugins.jjp.settings",
 }
 
 # What the Write passes on as "nothing to bake".

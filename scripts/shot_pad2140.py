@@ -1,6 +1,6 @@
 """PAD-2140 proof shots: the Default Settings tab on an American Pinball game.
 
-    python scripts/shot_pad2140.py <repo> <out_png> <pkg> [before|after] [ap|spooky|spooky-names|spooky-h78|spooky-looney|dp|bof] [project]
+    python scripts/shot_pad2140.py <repo> <out_png> <pkg> [before|after] [ap|spooky|spooky-names|spooky-h78|spooky-looney|dp|bof|jjp] [project]
 
 [project] is an extracted project folder to use as the Write tab's project
 (Halloween's settings are read from it); a fresh empty one otherwise.
@@ -51,6 +51,8 @@ ROWS = {
     # Looney Tunes (Spooky, Godot) ships with free play on: the shot turns it off
     "spooky-looney": (("pricing.free_play", "0"),
                       ("standard.balls_per_game", "5")),
+    # The Godfather (JJP) ships with free play on: the shot turns it off
+    "jjp": (("freeplay", "0"), ("ballspergame", "5")),
 }
 
 
@@ -79,7 +81,9 @@ def main():
     import site
     proc, url = webui_shot.start_server(
         settings, scratch, app_cmd=[sys.executable, launcher],
-        extra_env={"PYTHONPATH": site.getusersitepackages()})
+        extra_env=dict({"PYTHONPATH": site.getusersitepackages()},
+                       **{k: os.environ[k] for k in ("PAD_JJP_FACTORY_DIR",)
+                          if k in os.environ}))
     try:
         if os.environ.get("PAD_PWLIB"):
             sys.path.insert(0, os.environ["PAD_PWLIB"])

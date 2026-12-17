@@ -52,30 +52,48 @@ not done says why.
 - **How a build carries them.** The bake patches pinprog through the text-patch
   route, so the ISO and `.upd` builds carry it.
 
-### JJP: needs a runtime hook
+### JJP: done (The Godfather proven; every title the emulator boots)
 
-- **Where the defaults live.** They are compiled into the encrypted game as
-  `Adjustment` constructors (adj_list_*). Initials come from
-  `ClassicHSTD::fill_in_defaults`.
-- **Live settings.** These are `/jjpe/perm/vf/adj/<name>` files, 8 bytes each.
-- **Why it isn't a file patch.** The game is encrypted, so nothing can be patched
-  in a file.
-- **The route.** The PAD runtime (`tools/jjp_emu/jjpmodes.c`) adds its own
-  Custom Code rows but hooks no stock `Adjustment`. A first boot creates
-  `<game>/vf/adj/<name>`, one 8-byte little-endian value per setting (the rig
-  shows `freeplay` = 1). So the simplest route is for the runtime to write
-  each baked `<name>` file at load, before the game reads its settings, only
-  when the file is missing. A fresh machine then starts with it, and a
-  machine with saved settings keeps its own. It still has to be proven that
-  the game accepts a partly seeded `vf/adj`. If it doesn't, the fallback is
-  to hook the `Adjustment` constructors (their symbols read plain; the code
-  doesn't).
-- **What it needs from a live boot.** The settings list (names and stock
-  values: a first boot's `vf/adj` listing), the high-score file's format
-  (`ClassicHSTD::fill_in_defaults` / `store_winner`), and the proof. Each
-  needs the title's Sentinel key attached. On 2026-12-16 no key was
-  attached (`usbipd list` showed no 0529:0001). David has the Wonka and
-  Guns N' Roses keys, one in at a time.
+- **Where the defaults live.** They are compiled into the encrypted game, so
+  nothing in the ISO can be read or patched. What a boot does is plain:
+  - every setting is `<JJPEDIR>/<GAMENAME>/vf/adj/<filename>`, one 8-byte
+    little-endian number. A first boot writes each missing one with its
+    compiled default (Godfather 02.03: 455 files).
+  - every boot writes `vf/info/adj_info.json`: each setting's menu name,
+    file name, menu page (`subhead`), value type (Int64, YesNo, OnOff,
+    Currency in cents, OffInt64, Custom...), default, min, max and help line,
+    by section (hidden, system, pricing, coil, game, high_score, audio,
+    redemption, network_advanced). Each list ends with a null.
+  - high scores are `vf/misc/high_scores<n>`: 288-byte records, the name
+    NUL-padded in bytes 0-127, the score an int64 at 128. Record 0 is the
+    Grand Champion. Each mode champion is one such record in
+    `vf/misc/<mode>champ<n>`. The menu's `<mode>champcredit<n>` rows name them.
+  - `vf/info/game_info.json` also holds the key's dongle id and serial: PAD
+    reads only `software_version` from it and never keeps the rest.
+- **The tab** (`plugins/jjp/settings.py`) reads a boot of the title on the
+  emulator. It prefers the runtime's `pad_factory/` record, falling back to
+  the jail's live `vf`. Settings come from `adj_info.json` (pricing,
+  standard, game, high score, audio and redemption sections), and the names
+  from the score files. The record is cached in app data (`jjp_factory/`),
+  so the tab still works when Linux is stopped. A live `vf`'s scores only
+  count the first time, because a played game's names aren't the stock ones.
+  The tab is handed the install ISO (`READS_ISO`), since the ISO names the
+  title and the project folder doesn't.
+- **The bake** is `pad_defaults.seed` in the title's mode folder: a
+  `game <GAMENAME>` line, then `<path under the game folder> <hex bytes>`
+  for each changed setting and score file. The Modes tab writes it before a
+  build, a try or a stick (`_jjp_seed_defaults`), and only when the selected
+  card is that title. `mkjjpmodes.py` carries it (`SEED_FILE` in
+  `folder_files`), and a folder holding only a seed passes `check_modes`.
+  The JJP Write doesn't carry PAD's runtime, so the modes build is the way.
+- **The runtime** (`jjpmodes.c`): `seed_defaults` runs at load, before the
+  game reads `vf`. It writes each listed file only when the machine has none
+  (`fopen "wbx"`) and refuses a seed for another GAMENAME. On the emulator
+  only (`PAD_JJP_EMU=1` from `run_game.sh`), `factory_snapshot_start` keeps
+  `pad_factory/`: this boot's `adj_info.json`, `info.json` (game and
+  version) and the score files the game made itself this boot.
+- **Partly seeded `vf` works.** The game keeps the seeded files and writes
+  the other 450-odd itself.
 
 ### Spooky: Rick and Morty, Alice Cooper, Halloween, Ultraman and Looney Tunes done, the rest can't be
 
@@ -210,12 +228,18 @@ The other families keep their defaults inside the game program:
 
 There are no game files on hand and no emulator. Funhouse 2.0's config is encrypted.
 
-## Next (in this order)
-
-1. JJP, once a key is attached: dump a first boot's `vf/adj` and high-score
-   file on Wonka or Guns N' Roses, then seed them from the runtime as above.
-
 ## Rig results (2026-12-15)
+
+- The Godfather 02.03 (JJP, 2026-12-16; the Godfather key borrowed over
+  USB/IP, Ubuntu jail, hidden, muted, a fresh `vf` each boot). A boot with
+  the runtime and no seed kept `pad_factory` (settings list, game and
+  version, 20 stock score files). `read()` on the ISO gave 347 rows and 28
+  names; `write_seed` with Free Play off, Balls Per Game 5, PAD as Grand
+  Champion, DVB at High Score 1 and DAD as Honor Champ wrote 4 files' worth.
+  The next fresh boot logged "defaults: 4 file(s) seeded, 0 kept". Its
+  `vf/adj` read freeplay 0 and ballspergame 5, and the attract showed 5
+  Balls / Game, INSERT PAYMENT, DVB on top, Grand Champion PAD and Honor
+  Champ DAD. The game's own restart logged "0 seeded, 4 kept".
 
 - Looney Tunes 2025.10.08 (2026-12-16; `.looney` built by the Write
   pipeline's `create_tar` with Free Play off, Balls per game 5, PAD as Grand

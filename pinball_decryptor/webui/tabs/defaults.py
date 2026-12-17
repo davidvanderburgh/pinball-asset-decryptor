@@ -377,7 +377,8 @@ class DefaultsTab(TabService):
         src_var = self._win_var("extract_input_var")
         src = (src_var.get() if src_var is not None else "") or ""
         src = src.strip()
-        if (self._mfr_key != "stern" and src.lower().endswith(".iso")):
+        if (self._mfr_key != "stern" and src.lower().endswith(".iso")
+                and not self._reads_iso()):
             # PAD-2140: a restore image (Pinball Brothers) can't be read in
             # place - its extracted project folder holds the same files.
             proj = self._win_var("write_assets_var")
@@ -404,6 +405,13 @@ class DefaultsTab(TabService):
     # ------------------------------------------------------------------
     # helpers
     # ------------------------------------------------------------------
+    def _reads_iso(self):
+        """PAD-2140: a maker whose module reads the install ISO itself (JJP:
+        the ISO names the title, the project folder doesn't)."""
+        from ...core import default_settings
+        mod = default_settings.module_for(self._mfr_key)
+        return bool(getattr(mod, "READS_ISO", False))
+
     def _win_var(self, name):
         try:
             return getattr(self.window, name)

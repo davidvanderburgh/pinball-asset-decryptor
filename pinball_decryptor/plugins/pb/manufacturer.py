@@ -46,6 +46,9 @@ class PBManufacturer(Manufacturer):
         emulate_pb=True,
         # PAD-2032: custom modes on every PB title (tools/pb_modes)
         pb_modes=True,
+        # PAD-2140: factory defaults + high-score names compiled into pinprog
+        # (plugins/pb/settings.py)
+        settings_editor=True,
     )
     text_can_grow = False
     # PAD-1734: a line both programs hold (ADJUSTMENTS, TESTS, the champion

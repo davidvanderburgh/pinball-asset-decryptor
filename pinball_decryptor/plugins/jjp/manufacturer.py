@@ -218,6 +218,10 @@ class JJPManufacturer(Manufacturer):
         # full_dump knobs.
         asset_filters=True,
         replace_audio=True,
+        # PAD-2140: the Default Settings tab - read from a boot of the game on
+        # the Emulate tab, carried to the machine by PAD's modes runtime
+        # (plugins/jjp/settings.py).
+        settings_editor=True,
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # The list of replacements that keep their own length, handed to the
         # Write as keep_full_length_names.  PAD-2161: every replacement keeps

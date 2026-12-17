@@ -1076,7 +1076,7 @@ def check_modes(mode_dir, port=None):
         problems.append("title.cfg: game_type_picture = %s, but there is no %s in the mode folder" % (pic, pic))
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
     stocks = sorted(f for f in os.listdir(mode_dir) if f.endswith(".stock"))
-    if not files and not stocks:
+    if not files and not stocks and not os.path.isfile(os.path.join(mode_dir, "pad_defaults.seed")):
         problems.append("no .mode or .stock files in %s" % mode_dir)
     if len(files) > MAX_MODES:
         problems.append("%d modes: the runtime takes %d, the rest are ignored" % (len(files), MAX_MODES))
@@ -1388,6 +1388,7 @@ def video_problems(mode_dir, fn, m):
 
 # ============================================================================= build
 FEED_CFG = "scorefeed.cfg"                   # PAD-2101: the score feed's address, read by jjp_feed.c
+SEED_FILE = "pad_defaults.seed"              # PAD-2140: default settings, written by jjpmodes.c on a fresh machine
 
 
 def folder_files(mode_dir):
@@ -1395,11 +1396,12 @@ def folder_files(mode_dir):
     sound, picture and video file (a mode's own media, PAD-1352), every mode's built code
     (<name>.so, PAD-1384; its .cpp and blocks stay home) and every video mode's built files (its
     <slug>.vmpack and .vmcfg beside its pictures, sounds and clips, PAD-1674; its document stays home)
-    and the score feed's scorefeed.cfg (PAD-2101)."""
+    and the score feed's scorefeed.cfg (PAD-2101) and the default settings' pad_defaults.seed
+    (PAD-2140)."""
     out = []
     for fn in sorted(os.listdir(mode_dir)):
         p = os.path.join(mode_dir, fn)
-        if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so", ".vmpack", ".vmcfg")) or fn in ("title.cfg", FEED_CFG) or media_kind(fn)):
+        if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so", ".vmpack", ".vmcfg")) or fn in ("title.cfg", FEED_CFG, SEED_FILE) or media_kind(fn)):
             out.append((fn, p))
     return out
 

@@ -22,7 +22,7 @@ class Playing(Machine):
         self.answers, self.jjp, self.looks = list(answers), jjp, []
 
     def sh(self, script, timeout=60, check=True):
-        if script.startswith('[ -d /jjpe/gen1 ]'):
+        if script == C.maker_machines.kind_script():
             return 0, 'jjp\n' if self.jjp else 'stern\n'
         if 'ms game [0-9]+ (start|over)' in script:
             self.looks.append(script)

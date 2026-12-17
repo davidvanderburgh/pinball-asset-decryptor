@@ -27,7 +27,7 @@ and [Multi-boot cards](multi-boot.md).
 - **Games:** 4 (Labyrinth, Dune, Winchester, Bon Jovi)
 - **Reads:** `.fun`
 - **Tabs:** Extract, Replace Audio, Replace Video, Color Profile, Write, Mod
-  Pack, Compare, Emulate, Multi-boot, Visual Pinball
+  Pack, Compare, Emulate, Multi-boot, Network, Visual Pinball
 
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
   4/29, Dune 5/13) BOF ships a custom Godot pack no public extractor reads,
@@ -298,7 +298,7 @@ DRIVE in the machine's menu.
 - **Games:** 4 (ABBA, Alien, Queen, Predator)
 - **Reads:** `.upd`, `.iso` (Clonezilla)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Text, Color
-  Profile, Write, Mod Pack, Compare, Emulate, Modes, Visual Pinball
+  Profile, Write, Mod Pack, Compare, Emulate, Modes, Network, Visual Pinball
 - **Inside the tabs:** Apply Delta
 
 **Emulate PB** plays Predator, Alien, ABBA and Queen from their update

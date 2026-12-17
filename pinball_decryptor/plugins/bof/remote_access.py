@@ -11,9 +11,8 @@ machine runs it (``~/craze``), the profile and the server's files, so a Send ove
 """
 import os
 import shutil
-import tempfile
 
-from ...core import maker_machines, remote_send_jjp, ssh_bof
+from ...core import maker_machines, pad_temp, remote_send_jjp, ssh_bof
 from ...core.card_extras import ExtrasError
 from ..pb.remote_access import RemoteAccessError, config_for  # noqa: F401 - the same project setting
 from .executor import CommandError
@@ -56,7 +55,7 @@ def add(executor, tree, config, log):
     profile = _profile(executor, tree)
     if profile is None:
         raise RemoteAccessError("This update carries no start-up profile, so remote access can't be added to it.")
-    local = tempfile.mkdtemp(prefix='pad_bof_ssh_')
+    local = pad_temp.mkdtemp(prefix='pad_bof_ssh_')
     try:
         there = executor.to_exec_path(local)
         executor.run('cp %r %r/profile' % (profile, there), timeout=60)

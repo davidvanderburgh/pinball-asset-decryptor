@@ -37146,12 +37146,16 @@ static void pic_arm(void)
  *   value   <its value row's record> <descriptor> <help string> <help room> <row caption string> <caption room>
  *   fields  <default> <min> <max> <kind>        descriptor offsets (kind -1: the descriptors have none)
  *   option  <k> <key> <min> <max> <default> <kind> <row caption> <help line>      k = 1..n, as the menu numbers them
- * Spike 2 only (the app never shares rows on a 64-bit program). */
+ * PAD-2141: Spike 3 too (/games/pad/padmode/settings.cfg): its addresses are the program's own, moved by game_base as
+ * a PIE's are; the descriptor is 64 bytes and its display kind a u16 (the page number is the u16 after it). The
+ * sub-pages stay Spike 2's (their page tree hook and navigation stack are 32-bit). */
 #define MSET_BASE  0xfade0000u
 #define MSET_N     24                                     /* Simon (2026-12-02): 8 shared, more on sub-pages */
 #define MSET_NAP   50u
 #define MSET_GRACE 3000u
-static const char *const MSET_FILES[] = { "/usr/local/padmode/settings.cfg", "/dump/settings.cfg" };
+static const char *const MSET_FILES[] = { "/usr/local/padmode/settings.cfg", "/games/pad/padmode/settings.cfg",
+                                          "/dump/settings.cfg" };          /* PAD-2141: Spike 3's beside its runtime */
+#define MSET_DESC_SIZE (PM_A64 ? 64u : 44u)                   /* PAD-2141: a descriptor's bytes */
 static const char MSET_STATE[] = "/dump/pad_settings.state";
 static struct mset_opt { int min, max, def, kind; char key[40], cap[48], help[176], pick[176]; } mset_opt[MSET_N + 1];
 /* Simon (2026-12-02: "the two do not appear to be connected in any way"): MORE SETTINGS' own help line, rewritten at
@@ -37517,6 +37521,16 @@ static void mset_text(pm_addr at, unsigned room, const char *s)
     for (; i <= room; i++) d[i] = 0;
 }
 
+/* a descriptor's display kind: a u32 on Spike 2; on Spike 3 a u16, the page number the u16 after it (PAD-2141) */
+static void mset_kind(volatile int *d, int kind)
+{
+#if PM_A64
+    *(volatile unsigned short *)((volatile unsigned char *)d + mset_off[3]) = (unsigned short)kind;
+#else
+    d[mset_off[3] / 4] = kind;
+#endif
+}
+
 /* the value row becomes setting k's: range and kind first (the menu's own checks), then its words, then the value */
 static void mset_show(unsigned k)
 {
@@ -37525,7 +37539,7 @@ static void mset_show(unsigned k)
     d[mset_off[1] / 4] = o->min;
     d[mset_off[2] / 4] = o->max;
     d[mset_off[0] / 4] = o->def;
-    if (mset_off[3] >= 0 && o->kind > 0) d[mset_off[3] / 4] = o->kind;
+    if (mset_off[3] >= 0 && o->kind > 0) mset_kind(d, o->kind);
     mset_text(mset_row, mset_row_room, o->cap);
     mset_text(mset_help, mset_help_room, o->help);
     if (mset_sel_help && o->pick[0]) mset_text(mset_sel_help, mset_sel_room, o->pick);   /* Simon (2026-12-02) */
@@ -37539,8 +37553,11 @@ static void mset_step(void)
     unsigned long now = pm_ms();
     if (s < 1 || s > mset_n) return;               /* the store not read yet (0), or nothing of ours */
     if (!mset_cur) {
+        const volatile unsigned char *b = (const volatile unsigned char *)(unsigned long)mset_sel;
         mset_cur = s;
         mset_since = now;
+        say("more settings: MORE SETTINGS's record reads %02x %02x %02x %02x %02x %02x %02x %02x", b[0], b[1], b[2],
+            b[3], b[4], b[5], b[6], b[7]);            /* PAD-2141: the store's record, as the game loaded it */
         mset_show(s);
         say("more settings: MORE SETTINGS reads %u - the next row is %s (%u)", s, mset_opt[s].cap, mset_word[s]);
         return;
@@ -37695,9 +37712,17 @@ static void mset_arm(void)
     mset_load();
     if (!mset_n) return;
 #if PM_A64
-    say("more settings: off - the shared rows are Spike 2's only");
-    mset_n = 0;
-    return;
+    if (msub_slots) {                                         /* PAD-2141: the sub-pages are Spike 2's */
+        say("more settings: off - settings.cfg names sub-pages, which are Spike 2's only");
+        mset_n = 0;
+        return;
+    }
+    mset_sel += (pm_addr)game_base;                           /* PAD-2141: the program's own addresses, moved */
+    mset_val += (pm_addr)game_base;
+    mset_desc += (pm_addr)game_base;
+    if (mset_help) mset_help += (pm_addr)game_base;
+    if (mset_row) mset_row += (pm_addr)game_base;
+    if (mset_sel_help) mset_sel_help += (pm_addr)game_base;
 #endif
     if (msub_slots) {                                         /* Simon (2026-12-02): sub-pages of Custom Code */
         for (k = 0; k < msub_slots; k++) {
@@ -37732,7 +37757,7 @@ static void mset_arm(void)
                 mset_opt[msub_on[k].k].cap, mset_opt[msub_on[k].k].key, mset_word[msub_on[k].k]);
         return;
     }
-    if (!maps_has(mset_sel, 5, MAP_R) || !maps_has(mset_val, 5, MAP_R) || !maps_has(mset_desc, 44, MAP_R)
+    if (!maps_has(mset_sel, 5, MAP_R) || !maps_has(mset_val, 5, MAP_R) || !maps_has(mset_desc, MSET_DESC_SIZE, MAP_R)
         || (mset_help && !maps_has(mset_help, mset_help_room + 1, MAP_R))
         || (mset_row && !maps_has(mset_row, mset_row_room + 1, MAP_R))
         || (mset_sel_help && !maps_has(mset_sel_help, mset_sel_room + 1, MAP_R))) {
@@ -37741,7 +37766,7 @@ static void mset_arm(void)
         return;
     }
     /* the descriptor and the strings may sit in the program's read-only pages (and pages that hold code: kept so) */
-    span = ((unsigned long)mset_desc & 0xfffu) + 44u;
+    span = ((unsigned long)mset_desc & 0xfffu) + MSET_DESC_SIZE;
     mprotect((void *)((unsigned long)mset_desc & ~0xffful), (span + 0xfffu) & ~0xffful, 7);
     if (mset_help) {
         span = ((unsigned long)mset_help & 0xfffu) + mset_help_room + 1u;
@@ -38295,13 +38320,15 @@ static void hist_settled(unsigned v)
 #else
     syscall(39 /* mkdir */, HIST_DIR_RT, 0755);
 #endif
-    if (v == 0) {
+    /* PAD-2141: the row counts from 1 (1 Off, 2 On - its default - 3 Clear), on a row of its own and on MORE
+     * SETTINGS' alike; 0 was read as Off and 2 as Clear, so setting it back to On wiped the games */
+    if (v <= 1) {
         hist_touch(HIST_DIR_RT "/off");
         say("game history: GAME HISTORY set to Off - the machine records no more games");
-    } else if (v == 1) {
+    } else if (v == 2) {
         unlink(HIST_DIR_RT "/off");
         say("game history: GAME HISTORY set to On - the machine records every game");
-    } else if (v == 2) {
+    } else if (v == 3) {
         hist_touch(HIST_DIR_RT "/off");
         hist_touch(HIST_DIR_RT "/wipe");
         say("game history: GAME HISTORY set to Clear - the recorded games are deleted, recording stops");

@@ -16,8 +16,38 @@ Each row the Service menu tab offered only on Spike 2, and where it stands on Sp
 | BOOT MENU, BOOT MENU TIMER, BOOT MENU VIA FLIPPER | next round | padmenu.c's row and flipper-hold code (lines 617-1628) is built `!PADMENU_S3`: it needs the Spike 3 node-bus flipper read, padmenu.cfg under /games/pad/padmode, the PIE load base for the row's word, and the Spike 3 multi-boot menu honouring /data/padmenu.boot. The tab says "Spike 2 cards only for now" until then. |
 | PRACTICE MODE, PRACTICE BALL SAVE, PRACTICE AUTO QUIT | next round | the runtime's start-menu/practice code is `#if !PM_A64`; it needs a 64-bit port, Spike 3 port rows for the mode starts (none yet; only ELG has block_start_0..2), and modeselect.cfg from spike3_modes. Hidden on the Spike 3 tab until then. |
 
-## Room on the card
+## Room on the card: MORE SETTINGS on Spike 3 (from PAD-2142)
 
-Spike 3 has no MORE SETTINGS rows: each row takes one of the game's spare settings. Fallout LE 0.82 takes
-CO-OP PLAY and the three style rows, then refuses the next ("the game has no spare setting left"), and the
-Write log says which rows were left out.
+A Spike 3 program has three spare (DEPRECATED) settings on most titles, so the shared MORE SETTINGS pair now
+works there too. When the ticked rows need more than the spares, the Write takes two of them for MORE SETTINGS
+and the row under it, and every other row lives on the runtime's words (`/dump/pad_settings.state`), as on Spike 2.
+
+- Planner: `menu_settings.plan_shared` reads the 64-byte descriptors through the table's own field offsets (kind is a
+  u16 at 0x38); `grow_wide_program` sizes the new category segment by the records it really holds
+  (`records_with`); `spike3_menu.grow` checks the shared settings against the runtime, not the value row.
+- Write: `spike3_write` passes `shared_cfg_text` to `spike3_modes.plan`, which puts settings.cfg beside mode64.so
+  (/games/pad/padmode); with the music modes it is re-made from their grow. Shared rows alone are a reason for a plan.
+- Runtime: MORE SETTINGS arms under PM_A64 (the addresses relocated by the load base, 64-byte descriptors, the
+  kind written as a u16). The sub-pages stay Spike 2 only.
+- Spike 3's live record keeps the same check byte as Spike 2's at +4: the rig logged `01 00 00 00 fe 00 00 00`
+  for MORE SETTINGS at 1.
+
+Room per title (cap.py over the library programs): AC/DC 0.87, Fallout LE 0.82, Pokemon LE/Pro 0.88, Star Wars
+ELG 1.10 and Transformers 0.96 take MORE SETTINGS, its value row and 8 shared settings. Star Wars 2025 LE 0.96 /
+Pro 0.84 and Walking Dead Remastered 0.92 have no spare setting at all, so no row of ours fits there; the Write
+log says which rows were left out.
+
+### Rig proof (Pokemon LE 0.88, Spike 3 rig, muted and hidden)
+
+Modes Available, Default Style, Style Selection and Game History ticked, with co-op play on, landed on MORE
+SETTINGS 1-4 on Adjustments > Machine Settings > Attract Mode. mode.log: `more settings: armed - 4 settings share
+MORE SETTINGS`. In the game's own menu: More Settings 1 with Modes Available 3 under it; set to 4, the row became
+Game History 2 and its help line changed. Game History set to 1, 3 and 2 gave the runtime's Off (`off` file), Clear
+(`off` + `wipe`) and On (`off` removed), and pad_settings.state kept `game_history 2`. Frames:
+`artifacts/PAD-2141/rig_*.png`.
+
+### GAME HISTORY's values (fixed here)
+
+The row counts from 1 (1 Off, 2 On, which is the default, 3 Clear) on its own row and on MORE SETTINGS alike. The
+runtime read 0 Off, 1 On, 2 Clear, so an operator who set the row back to On wiped the machine's game history.
+`hist_settled` now reads 1 (or 0) Off, 2 On and 3 Clear.

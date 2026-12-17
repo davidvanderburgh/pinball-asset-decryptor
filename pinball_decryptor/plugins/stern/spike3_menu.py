@@ -216,6 +216,8 @@ def grow(raw, wanted):
     if cat is not None:
         out = MS.grow_wide_program(AdjustmentTable(out, wide_ok=True), cat, *settings)
     for s in settings:
+        if MS.is_shared(s):                     # PAD-2141: its row is MORE SETTINGS' value row, the runtime's
+            continue
         bad = MS.check(out, s)
         if bad:
             raise MS.MenuSettingError("%s did not read back from the grown program (%s)"

@@ -1,6 +1,10 @@
 """PAD-2141: the Spike-2-only service-menu rows a Spike 3 card now carries too (GAME HISTORY, VIDEO MODES, the co-op
 style rows, CO-OP AWARDS, CHARACTER PICK TIME, PROLONGED COMPETITION), and GAME DIFFICULTY / SAVED PROGRESS on a
 card without music modes."""
+import os
+
+import pytest
+
 from pinball_decryptor.plugins.stern import menu_settings as MS
 from pinball_decryptor.plugins.stern import spike3_menu, spike3_modes
 from pinball_decryptor.plugins.stern import service_menu as SvM
@@ -68,3 +72,52 @@ def test_the_help_lines_fit_the_machine():
     from pinball_decryptor.plugins.stern import game_history as GH, video_modes_setting as VMS
     for h in (GH.MENU_HELP, VMS.MENU_HELP):
         assert len(h) <= 63
+
+
+# ---- PAD-2141 (from PAD-2142): MORE SETTINGS on Spike 3 ---------------------------------------------------------------
+_PROGS = os.environ.get("PAD_S3_PROGRAMS", "")
+
+
+def _program(name):
+    path = os.path.join(_PROGS, name)
+    if not _PROGS or not os.path.isfile(path):
+        pytest.skip("no Spike 3 program (PAD_S3_PROGRAMS)")
+    return open(path, "rb").read()
+
+
+def test_a_64_bit_program_shares_more_settings_when_its_spares_run_out():
+    """Pokemon LE 0.88 has three spare settings: four rows go on MORE SETTINGS, with a settings.cfg for the runtime
+    read through the 64-byte descriptor's own fields (kind at 0x38)"""
+    raw = _program("pokemon_le-0.88.game")
+    rows = [(k, n, (), {"default": 1, "help_text": "help", "from_zero": True})
+            for k, n in ((MS.ALT_AVAIL, 4), (MS.ALT_STYLE, 3), (MS.ALT_PICK, 2))]
+    rows.append((MS.GAME_HISTORY, 3, ("Off", "On", "Clear"), {"default": 2, "help_text": "help"}))
+    _out, placed, refused = spike3_menu.grow(raw, rows)
+    assert not refused
+    by_key = {s.key: s for s in placed}
+    assert MS.MORE_SELECT in by_key and MS.MORE_VALUE in by_key
+    assert [by_key[k].live for k, *_r in rows] == [MS.SHARED_BASE + 4 * i for i in (1, 2, 3, 4)]
+    cfg = MS.shared_cfg_text(placed)
+    assert "\nfields\t8\t12\t16\t56\n" in cfg and cfg.count("\noption\t") == 4 and "\nselhelp\t" in cfg
+
+
+def test_settings_cfg_goes_beside_the_spike3_runtime(monkeypatch, tmp_path):
+    """the Write hands the shared rows' table to the modes plan, which carries it as settings.cfg (shared rows alone
+    are a reason for a plan)"""
+    import inspect
+    src = inspect.getsource(spike3_modes.plan)
+    assert src.count("not history_setting and not shared_cfg)") == 4
+    assert "result.settings_file" in src and "MS.shared_cfg_text(_placed)" in src
+    from pinball_decryptor.plugins.stern import spike3_write
+    w = inspect.getsource(spike3_write.write_card)
+    assert "shared_cfg = MS.shared_cfg_text(menu.settings)" in w and "shared_cfg=shared_cfg" in w
+
+
+def test_the_runtime_arms_more_settings_on_spike3():
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "spike2_emu",
+                            "modes", "sdk", "pad_mode_runtime.c"), encoding="utf-8").read()
+    assert "#define MSET_DESC_SIZE (PM_A64 ? 64u : 44u)" in src
+    assert '"/games/pad/padmode/settings.cfg"' in src
+    arm = src[src.index("static void mset_arm(void)"):]
+    arm = arm[:arm.index("\n}\n")]
+    assert "game_base" in arm and "maps_has(mset_desc, MSET_DESC_SIZE" in arm.replace("(pm_addr)", "")

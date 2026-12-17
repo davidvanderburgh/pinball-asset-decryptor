@@ -28,11 +28,21 @@ import { FontsWindow } from "./tabs/text_fonts.js";
 
 // ------------------------------------------------------------------ zoom
 let currentZoom = 1;
+// PAD-2194 (Ben): the left menu can be collapsed to its icons at any window
+// size, for more room on the right; kept between launches
+const RAIL_MIN_KEY = "pad.rail.min";
+let railMin = (() => { try { return localStorage.getItem(RAIL_MIN_KEY) === "1"; } catch (e) { return false; } })();
+export function setRailMin(on) {
+  railMin = !!on;
+  try { localStorage.setItem(RAIL_MIN_KEY, railMin ? "1" : "0"); } catch (e) { /* private mode */ }
+  applyBreakpoints();
+}
 // The layout classes follow the EFFECTIVE width (see app.css "responsive").
 export function applyBreakpoints() {
   const w = window.innerWidth / currentZoom, h = window.innerHeight / currentZoom;
   const cl = document.documentElement.classList;
   cl.toggle("w-rail", w < 1180);
+  cl.toggle("rail-min", railMin);           // PAD-2194: the user collapsed the left menu
   cl.toggle("w-stack", w < 1020);
   cl.toggle("h-short", h < 700);
   // the tab stylesheets' breakpoints (css/tabs/*.css "html.bp-N ...")
@@ -475,6 +485,7 @@ MachHint.done = () => { try { localStorage.setItem(HINT_KEY, "1"); } catch (e) {
 const GROUP_ORDER = ["Card", "Replace", "Make", "Build", "Inspect", "Play"];
 function Rail({ shell }) {
   const po = useNs("playopts");                 // Simon (2026-12-01): Play options' own pages under it
+  const [, setFlip] = useState(0);              // PAD-2194: redraw the toggle after a collapse / expand
   const tabs = (shell.tabs || []).filter((t) => t.visible);
   const groups = [];
   for (const g of GROUP_ORDER) {
@@ -509,6 +520,14 @@ function Rail({ shell }) {
           </button>`)}
         </div>` : null}`;
       })}`)}
+    ${/* PAD-2194: pinned to the foot of the menu, so it is in view however far the menu scrolls */""}
+    <div class="rail-foot">
+      <button type="button" class="item rail-toggle" aria-expanded=${railMin ? "false" : "true"}
+        onClick=${() => { setRailMin(!railMin); setFlip((n) => n + 1); }}
+        ...${tip(railMin ? "Expand menu: show the tab names again." : "Collapse menu: show only the tab icons, to give the page more room.")}>
+        <${Icon} name=${railMin ? "rail-expand" : "rail-collapse"} /><span class="lbl">Collapse menu</span>
+      </button>
+    </div>
   </nav>`;
 }
 

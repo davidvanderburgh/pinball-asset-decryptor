@@ -13533,5 +13533,8 @@
 "Clip notes": "Clip-Hinweise",
 "{} hidden": "{} ausgeblendet",
 "Hides the notes about this clip (its size, its sound, where it plays) so the players get more room. Warnings stay in sight. PAD remembers your choice.": "Blendet die Hinweise zu diesem Clip aus (Größe, Sound, wo er läuft), damit die Player mehr Platz haben. Warnungen bleiben sichtbar. PAD merkt sich deine Wahl.",
-"Shows the notes about this clip again: its size, its sound and where it plays.": "Zeigt die Hinweise zu diesem Clip wieder: seine Größe, seinen Sound und wo er läuft."
+"Shows the notes about this clip again: its size, its sound and where it plays.": "Zeigt die Hinweise zu diesem Clip wieder: seine Größe, seinen Sound und wo er läuft.",
+"Collapse menu": "Menü einklappen",
+"Collapse menu: show only the tab icons, to give the page more room.": "Menü einklappen: nur die Symbole der Tabs zeigen, damit die Seite mehr Platz hat.",
+"Expand menu: show the tab names again.": "Menü ausklappen: die Namen der Tabs wieder zeigen."
 }

@@ -472,12 +472,19 @@ html.bp-1100 .mach-remote { grid-template-columns: minmax(0, 1fr); }
    (window width / zoom): CSS zoom is invisible to media queries, so a 1440 px
    window at 150% must lay out like a 960 px one.  w-rail: the rail shows
    icons only; w-stack: two-column layouts stack; h-short: a short window. */
-html.w-rail { --rail-w: 60px; }
-html.w-rail .rail { padding: 8px 6px; align-items: stretch; }
-html.w-rail .rail .group { display: none; }
-html.w-rail .rail .item { justify-content: center; padding: 9px 0; gap: 0; }
-html.w-rail .rail .item .lbl, html.w-rail .rail .item .n, html.w-rail .rail .item .lk { display: none; }
-html.w-rail .rail hr.gsep { display: block; }
+/* rail-min (PAD-2194): the user collapsed the menu - the same icons-only rail at any width */
+html.w-rail, html.rail-min { --rail-w: 60px; }
+html.w-rail .rail, html.rail-min .rail { padding: 8px 6px; align-items: stretch; }
+html.w-rail .rail .group, html.rail-min .rail .group { display: none; }
+html.w-rail .rail .item, html.rail-min .rail .item { justify-content: center; padding: 9px 0; gap: 0; }
+html.w-rail .rail .item .lbl, html.w-rail .rail .item .n, html.w-rail .rail .item .lk,
+html.rail-min .rail .item .lbl, html.rail-min .rail .item .n, html.rail-min .rail .item .lk { display: none; }
+html.w-rail .rail hr.gsep, html.rail-min .rail hr.gsep { display: block; }
+/* the collapse button: pinned to the menu's foot; a narrow window is icons-only anyway, so it goes there */
+.rail .rail-foot { position: sticky; bottom: -12px; margin: auto -10px -12px; padding: 6px 10px 8px; background: var(--bg-2); border-top: 1px solid var(--line); }
+.rail .rail-foot .item { color: var(--ink-3); min-height: 32px; font-size: 14px; }
+html.w-rail .rail .rail-foot, html.rail-min .rail .rail-foot { margin: auto -6px -12px; padding: 6px 6px 8px; }
+html.w-rail:not(.rail-min) .rail .rail-foot { display: none; }
 .rail hr.gsep { display: none; border: 0; height: 1px; background: var(--line); margin: 6px 8px; }
 html.w-stack .cols.c75, html.w-stack .cols.c57, html.w-stack .grid2, html.w-stack .cols.side { grid-template-columns: minmax(0, 1fr); }
 html.w-stack .page { padding: 14px 14px 18px; }
@@ -619,8 +626,8 @@ html.h-short .page { padding-top: 12px; gap: 10px; }
 .rail .rail-sub .item .st { margin-left: auto; width: 7px; height: 7px; border-radius: 50%; flex: 0 0 7px;
   box-shadow: inset 0 0 0 1.5px var(--line-2); }
 .rail .rail-sub .item .st.on { background: var(--ok); box-shadow: none; }
-html.w-rail .rail .rail-sub { margin: 0; padding: 0; border-left: 0; }
-html.w-rail .rail .rail-sub .item .st { display: none; }
+html.w-rail .rail .rail-sub, html.rail-min .rail .rail-sub { margin: 0; padding: 0; border-left: 0; }
+html.w-rail .rail .rail-sub .item .st, html.rail-min .rail .rail-sub .item .st { display: none; }
 
 /* Simon (2026-12-04): the Service menu tab's "Take me to this setting's tab" icon - the section it lands on flashes a
    red border for a few seconds (core/goto.js) */

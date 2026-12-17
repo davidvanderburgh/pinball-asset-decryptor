@@ -740,7 +740,16 @@ if [ -n "${PAD_S3_REC:-}" ]; then
     PRELOAD="/usr/lib/pad/pad-rec.so${PRELOAD:+:$PRELOAD}"
     echo "[s3run] flight recorder: $PAD_S3_REC preloaded first"
 fi
+# PAD-2141: PAD_S3_PRELOAD_FRONT (a file on this host) goes in front of the game's LD_PRELOAD, the way a multi-boot
+# card's padselect puts padmenu.so there; PAD_S3_GAME_ENV ("NAME=value ...") is added to the game's environment
+if [ -n "${PAD_S3_PRELOAD_FRONT:-}" ]; then
+    [ -f "$PAD_S3_PRELOAD_FRONT" ] || { echo "[s3run] PAD_S3_PRELOAD_FRONT $PAD_S3_PRELOAD_FRONT: no such file" >&2; exit 1; }
+    mkdir -p "$R/usr/lib/pad"; cp "$PAD_S3_PRELOAD_FRONT" "$R/usr/lib/pad/front.so"
+    PRELOAD="/usr/lib/pad/front.so${PRELOAD:+:$PRELOAD}"
+    echo "[s3run] $PAD_S3_PRELOAD_FRONT preloaded first"
+fi
 [ -n "$PRELOAD" ] && PRELOAD="env LD_PRELOAD=$PRELOAD"
+[ -n "$PRELOAD" ] && [ -n "${PAD_S3_GAME_ENV:-}" ] && PRELOAD="$PRELOAD $PAD_S3_GAME_ENV"
 [ -n "$PRELOAD" ] && [ "$DEVMODE" != kernel ] && PRELOAD="$PRELOAD PAD_S3_SPI_IN=/run/padspi"
 # PAD-1560: PAD_S3_I2C_TRACE=1 logs every amp-bus write to game.err ([s3dev] i2c)
 [ -n "$PRELOAD" ] && [ "${PAD_S3_I2C_TRACE:-0}" = 1 ] && PRELOAD="$PRELOAD PAD_S3_I2C_TRACE=1"

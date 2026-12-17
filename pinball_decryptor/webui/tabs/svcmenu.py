@@ -256,8 +256,9 @@ class ServiceMenuTab(TabService):
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on and SM.MSEL_KEY in ticked else (
                     "Ticked, but Practice Mode is not, so it is not on the card." if on else "Not on the card."))
-            elif key in SM.BOOT_KEYS and spike3:        # PAD-2141: the Spike 3 boot menu has no rows yet
-                row.update(note="Spike 2 cards only for now. A Spike 3 card leaves this row out.")
+            elif key == SM.FLIP_KEY and spike3:         # PAD-2141: Spike 3's way back is BACK held on the coin door
+                row.update(note="Spike 2 cards only. On Spike 3, holding BACK on the coin door goes back to the boot "
+                                "menu.")
             elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.MSEL_KEY):   # needs nothing in the project; unticked to start with
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on else "Not on the card.")

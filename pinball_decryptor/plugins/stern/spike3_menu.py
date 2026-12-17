@@ -171,7 +171,34 @@ def more_rows(project):
     """PAD-2141: the Spike-2 rows a Spike 3 card now carries too, in the engine's order."""
     return (coop_more_rows(project) + comp_rows(project)
             + ([_video_row()] if video_row_asked(project) else [])
-            + ([_history_row()] if history_row_asked(project) else []))
+            + ([_history_row()] if history_row_asked(project) else [])
+            + boot_rows(project))
+
+
+def boot_rows(project):
+    """PAD-2141: BOOT MENU and BOOT MENU TIMER, as the Service menu tab ticks them (the engine's _BootShowMenu /
+    _BootTimerMenu rows). padmenu.so keeps a multi-boot card's one value from them, on Spike 3 as on Spike 2."""
+    from . import boot_flip as BF
+    from . import service_menu as SvM
+    on = SvM.on_keys(project)
+    rows = []
+    if SvM.SHOW_KEY in on:
+        rows.append((SvM.SHOW_KEY, 2, (), {"default": BF.SHOW_DEFAULT, "help_text": BF.SHOW_HELP, "onoff": True}))
+    if SvM.TIMER_KEY in on:
+        rows.append((SvM.TIMER_KEY, BF.TIMER_VALUES, (), {"default": BF.TIMER_DEFAULT, "help_text": BF.TIMER_HELP,
+                                                          "from_zero": True}))
+    return rows
+
+
+def boot_cfg_text(settings):
+    """PAD-2141: ``padmenu.cfg``'s BOOT MENU / BOOT MENU TIMER lines for the placed *settings* (``""``: neither went
+    on). A row of the game's own is named by its address in the program file: padmenu.so adds the game's load base."""
+    from . import boot_flip as BF
+    from . import service_menu as SvM
+    by_key = {st.key: st for st in settings}
+    show, timer = by_key.get(SvM.SHOW_KEY), by_key.get(SvM.TIMER_KEY)
+    return BF.card_lines((show.live, show.key, show.default) if show is not None and show.live else None,
+                         (timer.live, timer.key, timer.default) if timer is not None and timer.live else None)
 
 
 def rows_wanted(project):
@@ -258,6 +285,10 @@ _LEFT = {
                      "always play as made (Normal)."),
     MS.GAME_HISTORY: ("Game history: GAME HISTORY could not be added to the operator menu (%s). The machine records "
                       "its games; Machine care turns that off."),
+    MS.BOOT_SHOW: ("Boot menu: BOOT MENU could not be added to the operator menu (%s), so this game cannot change the "
+                   "boot menu. The Multi-boot tab's choice, or another game's row, decides."),
+    MS.BOOT_TIMER: ("Boot menu timer: BOOT MENU TIMER could not be added to the operator menu (%s), so this game "
+                    "cannot change the boot menu's countdown."),
 }
 #: PAD-1326: a row whose absence is no warning (the part goes on without it)
 _QUIET = (MS.HANDICAP, MS.COLOUR_BLIND)
@@ -274,6 +305,10 @@ _DOES = {
     MS.VIDEO_MODES: "Normal by default. 0 turns the video modes off.",
     MS.GAME_HISTORY: "On by default. Off: the machine records no more games. Clear: it deletes the games it holds and "
                      "stops recording.",
+    MS.BOOT_SHOW: "on a multi-boot card, On shows the boot menu at power-up. Off starts the last game played. One "
+                  "setting for the whole card.",
+    MS.BOOT_TIMER: "the seconds the boot menu counts down before it starts the highlighted game. 0: it waits for "
+                   "SELECT. One setting for the whole card.",
 }
 
 

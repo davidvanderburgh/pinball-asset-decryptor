@@ -13,7 +13,8 @@ Each row the Service menu tab offered only on Spike 2, and where it stands on Sp
 | GAME HISTORY | **done here** | `spike3_menu._history_row` + history.cfg; pad-rec64.so is the same recorder (PAD-1796) and honours `off` / `wipe` |
 | GAME DIFFICULTY, SAVED PROGRESS | **bug fixed here** | `spike3_menu.plan` passed only EDITION / CO-OP PLAY / HANDICAP to the grow, so a card without music modes never had them |
 | BATTLE AUTO QUIT | cannot apply | the Split Flipper Battle is Godzilla's, a Spike 2 title |
-| BOOT MENU, BOOT MENU TIMER, BOOT MENU VIA FLIPPER | next round | padmenu.c's row and flipper-hold code (lines 617-1628) is built `!PADMENU_S3`: it needs the Spike 3 node-bus flipper read, padmenu.cfg under /games/pad/padmode, the PIE load base for the row's word, and the Spike 3 multi-boot menu honouring /data/padmenu.boot. The tab says "Spike 2 cards only for now" until then. |
+| BOOT MENU, BOOT MENU TIMER | **done here** | `spike3_menu.boot_rows` grows them (Adjustments > Machine Settings > Attract Mode); the modes plan writes padmenu.cfg to /games/pad/padmode. padmenu.so's row code now builds for Spike 3 too: rows rebased by the game's load address, polled from the game's coin-door ioctl calls, the card's value kept in /data/padmenu.boot. padselect_s3.sh copies images.conf to /tmp/padmenu.conf for it; mks3multi writes `menu_rows=on` (`--menu-rows`, the Multi-boot tab's Boot menu choice for Spike 3). Hidden boot menu: the start-up screen waits for SELECT held (no flipper read on Spike 3), and a BACK hold leaves /data/codeselect.menu so the menu shows. |
+| BOOT MENU VIA FLIPPER | cannot apply | the flipper buttons reach a Spike 3 game through the node-bus bridge, not a line padmenu.so can watch; holding BACK on the coin door is Spike 3's way back to the boot menu. The row stays off on the Spike 3 tab with that note. |
 | PRACTICE MODE, PRACTICE BALL SAVE, PRACTICE AUTO QUIT | next round | the runtime's start-menu/practice code is `#if !PM_A64`; it needs a 64-bit port, Spike 3 port rows for the mode starts (none yet; only ELG has block_start_0..2), and modeselect.cfg from spike3_modes. Hidden on the Spike 3 tab until then. |
 
 ## Room on the card: MORE SETTINGS on Spike 3 (from PAD-2142)
@@ -51,3 +52,14 @@ Game History 2 and its help line changed. Game History set to 1, 3 and 2 gave th
 The row counts from 1 (1 Off, 2 On, which is the default, 3 Clear) on its own row and on MORE SETTINGS alike. The
 runtime read 0 Off, 1 On, 2 Clear, so an operator who set the row back to On wiped the machine's game history.
 `hist_settled` now reads 1 (or 0) Off, 2 On and 3 Clear.
+
+
+### Rig proof: BOOT MENU / BOOT MENU TIMER (Pokemon LE 0.88, Spike 3 rig, muted and hidden)
+
+Both rows ticked; padmenu.so (Spike 3) preloaded first as padselect_s3.sh does, images.conf `menu_rows=on`,
+`timeout=15`. The game's menu showed Boot Menu On and Boot Menu Timer 15 (the card's value, put in the rows).
+Setting Off and 30 wrote `menu 0` / `timer 30` to /data/padmenu.boot, which s3select reads at power-up.
+Two padmenu bugs showed only on the rig and are fixed: a 64-bit game's rebased row address is above
+0xfade0000, so its rows were taken for MORE SETTINGS rows (now a `shared` flag from the cfg's word); and the
+rows' words were checked in /proc/self/maps, which the rig's chroot lacks (now the game's load segments).
+Trace and frame: `artifacts/PAD-2141/rig_boot_menu_rows.*`.

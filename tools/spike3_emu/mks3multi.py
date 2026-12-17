@@ -473,7 +473,7 @@ def conf_from_args(a, cards, media):
                        rows, move, confirm, volume, theme=a.theme, colors=mkc.parse_color_flags(a.color),
                        heading=a.heading, text_size=a.text_size, counter=a.counter,
                        countdown_word=a.countdown_word, footer=footer,
-                       back_hold=getattr(a, "back_hold", None))
+                       back_hold=getattr(a, "back_hold", None), menu_rows=getattr(a, "menu_rows", None))
     # PAD-2088: which high-score table each image plays into
     return with_hiscores(text, getattr(a, "hiscores", None), len(dirs))
 
@@ -937,6 +937,9 @@ def inject_card(a):
             # PAD-1309: the card's own BACK hold rides through a menu-only inject
             if getattr(a, "back_hold", None) is None:
                 a.back_hold = old.get("back_hold")
+            # PAD-2141: and so does whether the games' BOOT MENU rows decide
+            if getattr(a, "menu_rows", None) is None:
+                a.menu_rows = old.get("menu_rows") == "on"
             # PAD-2088: and so do its high-score groups
             if getattr(a, "hiscores", None) is None:
                 with open(conf_p, encoding="utf-8") as f:
@@ -1007,6 +1010,8 @@ def verify_card(a):
             print("images: %s" % " ".join(dirs))
             if conf.get("back_hold") is not None:
                 print("back_hold=%d" % conf["back_hold"])
+            if conf.get("menu_rows") == "on":
+                print("menu_rows=on")
             with open(conf_p, encoding="utf-8") as f:
                 for i, g in sorted(conf_hiscores(f.read()).items()):
                     print("hiscores=%d|%s" % (i, g))
@@ -1124,6 +1129,10 @@ def _add_conf_flags(s):
     s.add_argument("--timeout", type=int, help="images.conf timeout in seconds (default 15; 0 = wait for ever)")
     s.add_argument("--back-hold", dest="back_hold", type=int, default=None,
                    help="seconds BACK held in a game restarts into the menu (0 = off; card default 3)")
+    s.add_argument("--menu-rows", dest="menu_rows", action="store_true", default=None,
+                   help="PAD-2141: images.conf menu_rows=on - the games' BOOT MENU and BOOT MENU TIMER rows set the menu")
+    s.add_argument("--no-menu-rows", dest="menu_rows", action="store_false",
+                   help="no menu_rows= (the menu is always as built)")
     s.add_argument("--heading", metavar="TEXT")
     s.add_argument("--footer", metavar="TEXT")
     s.add_argument("--footer-own", action="store_true")

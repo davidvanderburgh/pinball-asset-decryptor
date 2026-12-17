@@ -106,7 +106,7 @@ def test_settings_cfg_goes_beside_the_spike3_runtime(monkeypatch, tmp_path):
     are a reason for a plan)"""
     import inspect
     src = inspect.getsource(spike3_modes.plan)
-    assert src.count("not history_setting and not shared_cfg)") == 4
+    assert src.count("not shared_cfg and not boot_cfg)") == 4
     assert "result.settings_file" in src and "MS.shared_cfg_text(_placed)" in src
     from pinball_decryptor.plugins.stern import spike3_write
     w = inspect.getsource(spike3_write.write_card)
@@ -121,3 +121,100 @@ def test_the_runtime_arms_more_settings_on_spike3():
     arm = src[src.index("static void mset_arm(void)"):]
     arm = arm[:arm.index("\n}\n")]
     assert "game_base" in arm and "maps_has(mset_desc, MSET_DESC_SIZE" in arm.replace("(pm_addr)", "")
+
+
+# --- PAD-2141: BOOT MENU / BOOT MENU TIMER on Spike 3 ------------------------------------------------------------
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _src(*parts):
+    return open(os.path.join(_ROOT, *parts), encoding="utf-8").read()
+
+
+def test_boot_rows_follow_the_service_menu_ticks(monkeypatch):
+    from pinball_decryptor.plugins.stern import boot_flip as BF
+    monkeypatch.setattr(SvM, "on_keys", lambda project: {SvM.SHOW_KEY, SvM.TIMER_KEY})
+    rows = spike3_menu.boot_rows(None)
+    assert [r[0] for r in rows] == [SvM.SHOW_KEY, SvM.TIMER_KEY]
+    assert rows[0][3]["onoff"] and rows[0][3]["default"] == BF.SHOW_DEFAULT
+    assert rows[1][1] == BF.TIMER_VALUES and rows[1][3]["from_zero"]
+    monkeypatch.setattr(SvM, "on_keys", lambda project: set())
+    assert spike3_menu.boot_rows(None) == []
+
+
+def test_boot_cfg_text_names_the_placed_rows():
+    class St:
+        def __init__(self, key, live, default):
+            self.key, self.live, self.default = key, live, default
+    text = spike3_menu.boot_cfg_text([St(SvM.SHOW_KEY, 0x123450, 1), St(SvM.TIMER_KEY, 0xfade1008, 15),
+                                      St("other", 0x10, 0)])
+    assert text == ("boot_show\t0x00123450\t%s\t1\nboot_timer\t0xfade1008\t%s\t15\n" % (SvM.SHOW_KEY, SvM.TIMER_KEY))
+    assert spike3_menu.boot_cfg_text([St(SvM.SHOW_KEY, 0, 1)]) == ""      # not placed: no line
+
+
+def test_the_modes_plan_carries_padmenu_cfg():
+    import inspect
+    src = inspect.getsource(spike3_modes.plan)
+    assert "spike3_menu.boot_cfg_text(_placed)" in src and "result.flip_file" in src
+    from pinball_decryptor.plugins.stern import spike3_write
+    w = inspect.getsource(spike3_write.write_card)
+    assert "spike3_menu.boot_cfg_text(menu.settings)" in w and "boot_cfg=boot_cfg" in w
+
+
+def test_spike3_padmenu_keeps_the_rows():
+    """padmenu.so on Spike 3: the game's rows rebased by its load base, polled from the game's ioctl calls (no node
+    bus to watch), and a BACK hold leaves the menu note so a hidden boot menu still shows"""
+    src = _src("tools", "spike2_emu", "codeselect", "padmenu.c")
+    assert "dl_iterate_phdr" in src and "a += game_base();" in src
+    assert "card_poll();" in src
+    # a 64-bit game's own rows lie above 0xfade0000 once rebased: shared is the cfg's word, before the rebase (rig)
+    assert "r->shared = a >= ROW_SHARED;" in src and "r->addr < ROW_SHARED" not in src
+    # the rows' words are checked against the game's load segments: the rig's chroot has no /proc
+    assert "seg_cb" in src and "PT_LOAD" in src
+    s3run = _src("tools", "spike3_emu", "s3run.sh")
+    assert "PAD_S3_PRELOAD_FRONT" in s3run and "PAD_S3_GAME_ENV" in s3run
+    assert '": > /data/codeselect.menu 2>/dev/null; sync; exec ${CODESELECT_REBOOT:-reboot}"' in src
+    assert '"/games/pad/padmode/padmenu.cfg"' in src and '"/tmp/padmenu.conf"' in src
+
+
+def test_spike3_peek_screen_waits_for_select():
+    src = _src("tools", "spike2_emu", "codeselect", "codeselect.c")
+    assert '#define PEEK_EV   EV_SELECT' in src and "Hold SELECT on the coin door for the boot menu" in src
+
+
+def test_padselect_s3_hands_the_conf_to_the_game():
+    src = _src("tools", "spike2_emu", "codeselect", "padselect_s3.sh")
+    assert 'MENU_CONF=${PADSELECT_MENU_CONF:-/tmp/padmenu.conf}' in src and 'cp -f "$CONF" "$MENU_CONF"' in src
+    rt = _src("tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c")
+    assert 'MSET_BOOT_S3[] = "/tmp/padmenu.conf"' in rt
+
+
+def test_mks3multi_writes_menu_rows(tmp_path):
+    import sys
+    sys.path[:0] = [os.path.join(_ROOT, "tools", "bof_emu")]
+    try:
+        import mkbofmulti
+    finally:
+        del sys.path[0]
+    on = mkbofmulti.render_conf(["a", "b"], ["A", "B"], ["", ""], 0, 15, [], None, None, 80, {}, menu_rows=True)
+    off = mkbofmulti.render_conf(["a", "b"], ["A", "B"], ["", ""], 0, 15, [], None, None, 80, {})
+    assert "menu_rows=on" in on.splitlines() and "menu_rows" not in off
+    assert mkbofmulti.parse_conf(on)["menu_rows"] == "on"
+    s3 = _src("tools", "spike3_emu", "mks3multi.py")
+    assert '"--menu-rows"' in s3 and '"--no-menu-rows"' in s3 and 'menu_rows=getattr(a, "menu_rows", None)' in s3
+
+
+def test_the_tab_passes_menu_rows_for_spike3():
+    from types import SimpleNamespace
+    from pinball_decryptor.webui import multiboot_core as mc
+    s3 = SimpleNamespace(key="s3")
+    stern = SimpleNamespace(key="stern")
+    orig = mc.backend_for
+    try:
+        mc.backend_for = lambda be: be
+        assert mc.s3_menu_rows_args(SimpleNamespace(menu_rows=True), s3) == ["--menu-rows"]
+        assert mc.s3_menu_rows_args(SimpleNamespace(menu_rows=False), s3) == ["--no-menu-rows"]
+        assert mc.s3_menu_rows_args(SimpleNamespace(menu_rows=True), stern) == []
+    finally:
+        mc.backend_for = orig

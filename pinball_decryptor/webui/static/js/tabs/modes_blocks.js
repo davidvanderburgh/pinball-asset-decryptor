@@ -22,6 +22,7 @@ import { html, useEffect, useRef, useState, Button, Field, Select, Check, Note, 
          openMenu } from "../core/ui.js";
 import { PlayButton } from "./modes_dialogs.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
+import { paletteTip, paletteHelp } from "./modes_palette_help.js";   // PAD-2195: a tooltip of its own for each block
 
 const WHEN = [["any", "any time"], ["idle", "while it is not running"], ["running", "while it runs"]];
 const SPARE_CLOSED = [["low", "reads low when closed"], ["high", "reads high when closed"]];   // PAD-826
@@ -69,7 +70,6 @@ const TIP = {
   menuOpen: "Shows the menu in the middle of the screen until the player picks or its time runs out. The mode's clock waits meanwhile. Its end or the ball's closes it with nothing picked.",
   menuClose: "Takes the menu away with nothing picked.",
   menuPick: "The number of the item the player picked from the menu (1 = the first), the player up's last pick this game; 0 before they pick.",
-  palette: "Drag a block into a script, or press it to add it to the script you picked last (the one with the lit edge).",
   hat: "A script: what sets it off, and the blocks it runs, top to bottom.",
   vars: "A variable holds a number for each player. Reset says when it goes back to 0. A saved one never does: the card keeps it between games and over a power-off (a story's chapter, a character unlocked), each player's by their Insider login while they are logged in, else by their player number; \"for everyone\" is one number for the whole machine. The service menu's SAVED PROGRESS (Clear) and a factory reset clear them.",
   screen: "The build makes the mode a screen of its own: a panel with its name, and a line the Show words block writes. It costs a little build time.",
@@ -1188,21 +1188,21 @@ function whyOff(t, ch) {
 }
 
 export function Palette({ ed }) {
-  const piece = (cls, label, tpl, onPress, title, off) => html`<button type="button" class=${cx("bk-pal", cls)} draggable=${off ? "false" : "true"}
+  const piece = (cls, label, tpl, onPress, part, off) => html`<button type="button" class=${cx("bk-pal", cls)} draggable=${off ? "false" : "true"}
     aria-disabled=${off ? "true" : undefined}
     onDragStart=${(e) => { if (off) { e.preventDefault(); return; } dragging = { tpl: clone(tpl) }; e.dataTransfer.effectAllowed = "copy"; e.dataTransfer.setData("text/plain", "block"); }}
     onDragEnd=${() => { dragging = null; ed.setOver(null); }}
-    onClick=${off ? null : onPress} ...${tip(off || title || TIP.palette)}>${label}</button>`;
+    onClick=${off ? null : onPress} ...${tip(off ? [off, paletteHelp(ed.ch, part, tpl.hat || tpl)].filter(Boolean).join(" ") : paletteTip(ed.ch, part, tpl.hat || tpl))}>${label}</button>`;
   const vals = valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog);
   return html`<div class="bk-palette" aria-label="Blocks">
     <div class="bk-pal-h">When</div>
-    ${hatTemplates(ed.ch, ed.timers, ed.prog.menus || []).map((h) => piece("bk-hat", isJjp(ed.ch) ? jjpHatLabel(h) : hatLabel(h), { hat: h }, () => ed.addScript(clone(h)), "Press to start a new script with this"))}
+    ${hatTemplates(ed.ch, ed.timers, ed.prog.menus || []).map((h) => piece("bk-hat", isJjp(ed.ch) ? jjpHatLabel(h) : hatLabel(h), { hat: h }, () => ed.addScript(clone(h)), "hat"))}
     ${stmtTemplates(ed.ch, ed.vars, ed.prog).filter(([_g, items]) => items.length).map(([group, items]) => html`<div class="bk-pal-h">${group}</div>
-      ${items.map((t) => piece("bk-" + (STMT_CLASS[t.op] || "show"), stmtLabel(t), t, () => ed.addToTarget(clone(t)), null, whyOff(t, ed.ch)))}`)}
+      ${items.map((t) => piece("bk-" + (STMT_CLASS[t.op] || "show"), stmtLabel(t), t, () => ed.addToTarget(clone(t)), "stmt", whyOff(t, ed.ch)))}`)}
     <div class="bk-pal-h">Values</div>
-    ${vals.map((t) => piece("bk-num", valueWord(ed.ch, t.k), t, null, TIP[t.k] && (t.k === "combo_chain" || t.k === "women_mult") ? TIP[t.k] : "Drag into a value slot (the round holes)"))}
+    ${vals.map((t) => piece("bk-num", valueWord(ed.ch, t.k), t, null, "value"))}
     <div class="bk-pal-h">Conditions</div>
-    ${condTemplates(ed.ch).map((t) => piece("bk-bool", COND_WORDS[t.k], t, null, "Drag into an If's condition slot"))}
+    ${condTemplates(ed.ch).map((t) => piece("bk-bool", COND_WORDS[t.k], t, null, "cond"))}
   </div>`;
 }
 

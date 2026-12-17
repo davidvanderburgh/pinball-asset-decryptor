@@ -49,6 +49,7 @@ static const struct pm_mode *current = &mini;
 static const struct pm_mode *running, *block_owner;   /* the block section's (PAD-733: its hold lasts through a drain) */
 static unsigned long now;
 static int in_game = 1, tilted, balls = 2, save_ok = 1, has_sites = 1;
+static int trh_on;                 /* PAD-2078 round 13's trough hold, off here */
 #define N_SWITCHES 8
 static struct { struct { unsigned id; uint64_t mask; } sw[N_SWITCHES]; int n_switch; } port = {
     { { 66, 0x8000000000000000ull }, { 67, 0x8000000000000000ull }, { 73, 0x100000ull } }, 3 };

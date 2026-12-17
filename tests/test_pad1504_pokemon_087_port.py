@@ -31,6 +31,7 @@ CHANGED = {
     "challenge_menu_frame_name_msg": 1916, "challenge_menu_caption": 1922, "challenge_on_flag": 18,
     "attract_count": 63,
     "coop_ball_msg": 1256,   # PAD-2002: 0.87's "BALL %d" line (portcoop.message_lines_a64)
+    "stock_rule_count": 52,  # PAD-2141: 0.87's own rule table for PRACTICE MODE (spike3_rules.port_lines)
 }
 #: 0.82 kept the count and a copy of the last index; 0.87 keeps the last index alone
 GONE = {"comp_menu_frame_last_at", "challenge_menu_frame_last_at"}

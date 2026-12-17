@@ -59,8 +59,15 @@ def test_long_calls_take_the_longest_free_carrier_each_and_grow_to_their_own_len
     # another mode shares the carriers: its long call takes the longest again, on a host of its own
     other = _place(card, tmp_path, "diamond_death_threat", "crem18", 5.0, edits, grows, mine, said)
     assert other["request"] == 900 and other["idx"] not in [g["idx"] for g in got]
-    # a fourth call of the first mode has no carrier left in it, as before
-    assert _place(card, tmp_path, "bon_appetit", "output_002a", 3.5, edits, grows, mine, said) is None
+    # PAD-2078 round 16: a fourth swapped call of the first mode, with every carrier taken, shares one of them
+    fourth = _place(card, tmp_path, "bon_appetit", "output_002a", 3.5, edits, grows, mine, said)
+    assert fourth is not None and fourth["request"] in (900, 901, 902)
+    assert any("shares request %d" % fourth["request"] in m for m in said)
+    # a call that is not swapped in by its cue still has no carrier left
+    s = {"slug": "bon_appetit", "name": "BON_APPETIT", "key": "call:output_003a", "music": False, "swap": False,
+         "wav": _wav(tmp_path / "bon_appetit_output_003a.wav", 3.5), "candidates": [900, 901, 902], "request": 900}
+    assert E._mode_shared_sound(s, "bon_appetit's output_003a call", card, edits, grows, mine,
+                                str(tmp_path / "work"), lambda m, *a: said.append(m)) is None
     assert "taken by the mode's other sounds" in said[-1]
 
 

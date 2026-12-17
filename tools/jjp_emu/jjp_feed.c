@@ -44,8 +44,12 @@
 #define FEED_LIVE_HOLD  5000        /* after a live event not taken */
 #define FEED_SCORE_MS   1000        /* a score event at most this often */
 #define FEED_QUEUE      32
-#define FEED_BODY       1024
+#define FEED_BODY       1536        /* PAD-2137: room for online co-op's fields */
 #define FEED_PLAYERS    4
+#define FEED_COUNTS     8           /* PAD-2137: the online counts one game's report carries (Stern's FEED_COUNTS) */
+#define FEED_WORD_MAX   32          /* a campaign, team or machine name, NUL included (Stern's) */
+#define FEED_KEY_MAX    48
+#define FEED_NAME_MAX   24          /* a count's name */
 
 typedef struct { char body[FEED_BODY]; int report; unsigned number; } feed_item;
 
@@ -63,6 +67,11 @@ static struct {
     unsigned games, seq;
     int attract_hooked;
     int attract_state;
+    /* PAD-2137: online co-op (PAD-1479's scorefeed.cfg lines) and this game's online counts (feed_mu) */
+    char campaign[FEED_WORD_MAX], team[FEED_WORD_MAX], machine[FEED_WORD_MAX], key[FEED_KEY_MAX];
+    char count_name[FEED_COUNTS][FEED_NAME_MAX];
+    long long count_val[FEED_COUNTS];
+    int n_counts, counts_full_said;
     /* the send queue */
     feed_item q[FEED_QUEUE];
     unsigned head, tail;
@@ -138,6 +147,10 @@ static int feed_load(const char *dir)
         else if (!strncmp(line, "port ", 5)) feed_word(line + 5, feed.port_name, sizeof feed.port_name);
         else if (!strncmp(line, "live", 4) && (line[4] == '\n' || line[4] == '\r' || !line[4])) feed.live = 1;
         else if (!strncmp(line, "off", 3) && (line[3] == '\n' || line[3] == '\r' || !line[3])) feed.off = 1;
+        else if (!strncmp(line, "online ", 7)) feed_word(line + 7, feed.campaign, sizeof feed.campaign);   /* PAD-2137 */
+        else if (!strncmp(line, "team ", 5)) feed_word(line + 5, feed.team, sizeof feed.team);
+        else if (!strncmp(line, "machine ", 8)) feed_word(line + 8, feed.machine, sizeof feed.machine);
+        else if (!strncmp(line, "key ", 4)) feed_word(line + 4, feed.key, sizeof feed.key);
     }
     fclose(f);
     if (feed.off) { lg("score feed: off (%s says so)", FEED_CFG); return 0; }
@@ -147,6 +160,9 @@ static int feed_load(const char *dir)
         lg("score feed: off - %s is not an http:// address with an IPv4 server", feed.url);
         return 0;
     }
+    if (*feed.campaign)
+        lg("score feed: online co-op - campaign \"%s\", team \"%s\", machine \"%s\"%s", feed.campaign, feed.team,
+           feed.machine, *feed.key ? ", with a join key" : "");
     return 1;
 }
 
@@ -198,6 +214,52 @@ static size_t feed_report_json(char *o, size_t cap, const char *title, const cha
                      "\"game_type\":%s,\"challenge\":%s,\"time\":%s,\"players\":%d,\"scores\":%s,\"insider\":null}",
                      g, pn, number, ty, ch, tm, players, s);
     return n > 0 && (size_t)n < cap ? (size_t)n : 0;
+}
+
+/* PAD-2137: online co-op's fields, as Stern's report carries them after "insider": the campaign, team, machine and
+ * join key (with a campaign), then the game's counts (with a campaign, or any count).  Appended to a report `o` of
+ * `n` bytes ending '}'; the new length, or 0 when it does not fit.  (tests lift it) */
+static size_t feed_online_json(char *o, size_t n, size_t cap, const char *campaign, const char *team,
+                               const char *machine, const char *key, int ncounts,
+                               const char (*names)[FEED_NAME_MAX], const long long *vals)
+{
+    if (!*campaign && !ncounts) return n;
+    if (!n || o[n - 1] != '}') return 0;
+    n--;
+    char a[2 * FEED_KEY_MAX + 8], b[2 * FEED_WORD_MAX + 8], c[2 * FEED_WORD_MAX + 8], d[2 * FEED_KEY_MAX + 8];
+    int m;
+    if (*campaign) {
+        feed_str(a, sizeof a, campaign); feed_str(b, sizeof b, team); feed_str(c, sizeof c, machine);
+        feed_str(d, sizeof d, key);
+        m = snprintf(o + n, cap - n, ",\"campaign\":%s,\"team\":%s,\"machine\":%s,\"key\":%s", a, b, c, d);
+        if (m <= 0 || (size_t)m >= cap - n) return 0;
+        n += (size_t)m;
+    }
+    m = snprintf(o + n, cap - n, ",\"counts\":{");
+    if (m <= 0 || (size_t)m >= cap - n) return 0;
+    n += (size_t)m;
+    for (int i = 0; i < ncounts && i < FEED_COUNTS; i++) {
+        feed_str(a, sizeof a, names[i]);
+        m = snprintf(o + n, cap - n, "%s%s:%lld", i ? "," : "", a, vals[i]);
+        if (m <= 0 || (size_t)m >= cap - n) return 0;
+        n += (size_t)m;
+    }
+    if (n + 3 > cap) return 0;
+    o[n++] = '}'; o[n++] = '}'; o[n] = 0;
+    return n;
+}
+
+/* PAD-2137: a count's name is letters, digits and _ - . (up to 23), as on Stern */
+static int feed_count_name_ok(const char *s)
+{
+    size_t n = 0;
+    if (!s) return 0;
+    for (; s[n]; n++) {
+        char c = s[n];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'))
+            return 0;
+    }
+    return n >= 1 && n < FEED_NAME_MAX;
 }
 
 /* A live event: the Stern live event's fields, in its order. (tests lift it) */
@@ -376,9 +438,14 @@ static void feed_game_end(const char *how)
     lg("score feed: game %u over (%s) - %d player(s): %lld %lld %lld %lld", feed.games, how, pl, feed.scores[1],
        feed.scores[2], feed.scores[3], feed.scores[4]);
     feed_live("game_end");                                    /* the live game_end goes out first, as on Stern */
-    if (feed_report_json(body, sizeof body, feed.title, feed.port_name, feed.games, type, chal, feed_unix(), pl,
-                         feed.scores))
+    size_t n = feed_report_json(body, sizeof body, feed.title, feed.port_name, feed.games, type, chal, feed_unix(), pl,
+                                feed.scores);
+    if (n) n = feed_online_json(body, n, sizeof body, feed.campaign, feed.team, feed.machine, feed.key, feed.n_counts,
+                                (const char (*)[FEED_NAME_MAX])feed.count_name, feed.count_val);   /* PAD-2137 */
+    if (n) {
+        if (feed.n_counts) lg("score feed: game %u online counts: %d", feed.games, feed.n_counts);
         feed_push(body, 1, feed.games);
+    }
     else lg("score feed: game %u DROPPED - the report did not fit", feed.games);
     feed.in_game = 0;
     feed.player = 0;
@@ -396,6 +463,7 @@ static int feed_hk_game_start(void *a)
     feed.players = 1; feed.player = 1;
     memset(feed.ball, 0, sizeof feed.ball);
     memset(feed.scores, 0, sizeof feed.scores);
+    feed.n_counts = 0; feed.counts_full_said = 0;               /* PAD-2137: each game counts from nothing */
     lg("score feed: game %u started", feed.games);
     feed_live("game_start");
     pthread_mutex_unlock(&feed_mu);
@@ -519,3 +587,36 @@ static void feed_install(const char *dir)
        feed.live ? ", and each thing that happens while a game is played" : "",
        attract ? "the game's attract hook" : "back to the attract state", feed_num_players ? "counted by the game" : "seen up");
 }
+
+/* ---- PAD-2137: online co-op counts (a mode's `online` lines, jm_online_add) ---------------------------------
+ * Added to this game's report; only while the feed is on and a game is being played, as on Stern. */
+static int feed_online_add(const char *name, long long n)
+{
+    int ok = 0;
+    pthread_mutex_lock(&feed_mu);
+    if (feed.armed && feed.in_game && feed_count_name_ok(name)) {
+        int i;
+        for (i = 0; i < feed.n_counts && strcmp(feed.count_name[i], name); i++) ;
+        if (i < feed.n_counts) { feed.count_val[i] += n; ok = 1; }
+        else if (feed.n_counts < FEED_COUNTS) {
+            snprintf(feed.count_name[i], FEED_NAME_MAX, "%s", name);
+            feed.count_val[i] = n; feed.n_counts++; ok = 1;
+        }
+    }
+    if (!ok && feed.armed && feed.in_game && !feed.counts_full_said) {
+        feed.counts_full_said = 1;
+        lg("online co-op: count \"%.30s\" not kept - %s", name ? name : "",
+           feed_count_name_ok(name) ? "this game has 8 counts already" : "a count's name is letters, digits, _ - .");
+    }
+    pthread_mutex_unlock(&feed_mu);
+    return ok;
+}
+static long long feed_online_count(const char *name)
+{
+    long long v = 0;
+    pthread_mutex_lock(&feed_mu);
+    for (int i = 0; name && i < feed.n_counts; i++) if (!strcmp(feed.count_name[i], name)) { v = feed.count_val[i]; break; }
+    pthread_mutex_unlock(&feed_mu);
+    return v;
+}
+static int feed_online(void) { return feed.armed && *feed.campaign; }

@@ -78,8 +78,13 @@ SETTINGS = (
                              "picks -3 to +3 at their first ball."),
     ("colour_blind", "Color Blind", "Play options tab: color-blind insert colors."),
     ("spoken_scores", "Spoken Scores", "Play options tab: the machine says each player's score."),
-    ("image_set", "Image Set", "Made on the Images tab (Themes, under Advanced): the operator picks which theme "
-                               "the screens show."),
+    # Simon (2026-12-16): "We need a new service item in there for THEMES"; Image Set "only should apply if we are
+    # ONLY changing images"
+    ("themes", "Themes", "Lets the operator pick a theme: its pictures, video look and music. It shows from the next "
+                         "power-up. Picking a theme also sets Image Set and Music Mode to the theme's, and changing "
+                         "either of those afterwards wins. Make the themes on the Themes tab."),
+    ("image_set", "Image Set", "Lets the operator pick which theme's pictures the screens show, and nothing else. It "
+                               "shows from the next power-up. Make the themes on the Themes tab."),
     ("brightness", "Picture settings", "Brightness, Contrast and Saturation (Write tab)."),
     ("saved_progress", "Saved Progress", "On the card when the project keeps progress from one game to the next (a "
                                          "variable saved between games). Clear wipes it, and so does a factory "
@@ -87,6 +92,7 @@ SETTINGS = (
     ("video_modes", "Video Modes", "On the card when the project has a video mode (Video modes tab). The operator "
                                    "picks 0 Off, 1 Short, 2 Normal (the default) or 3 Long."),
     ("battle_idle", "Battle Auto Quit", SB.IDLE_WHERE),               # PAD-2078 round 6
+    *((_k, SB.ROWS[_k][1], SB.ROWS[_k][7]) for _k in SB.ROW_KEYS),   # PAD-2169: the battle's other rows
     ("game_history", "Game History", GH.WHERE),                     # PAD-1790
     ("mode_select", "Practice Mode", MSel.WHERE),                     # PAD-2004
     ("practice_save", "Practice Ball Save", MSel.SAVE_WHERE),         # PAD-2004 round 7
@@ -130,6 +136,7 @@ OFF_NOTES = {
     "audio_profile": "Not on the card: every sound plays as profile 1 sets it.",
     "edition": "Not on the card.",
     "image_set": "Not on the card: the screens show the project's own pictures.",
+    "themes": "Not on the card: the themes' video looks and music are left off.",
 }
 
 
@@ -160,7 +167,7 @@ def project_menu(project):
     try:
         if wide:                                        # Spike 3: the rows its own Write puts on a card
             from ...plugins.stern import spike3_menu as S3
-            rows = S3.rows_wanted(project)
+            rows = S3.rows_wanted(project, elf)
         else:
             rows = SM.wanted(project)
         menu = SM.pages(elf, rows)
@@ -227,6 +234,7 @@ class ServiceMenuTab(TabService):
         mine = SM.load(project)
         ticked = SM.on_keys(project)
         from .lights import project_is_spike3
+        # parity: dispatch, Spike 3 and Spike 2 show different co-op rows
         spike3 = project_is_spike3(project)
         from ...core import preview
         for key, name, where in SETTINGS:
@@ -234,9 +242,9 @@ class ServiceMenuTab(TabService):
                 continue
             if key == "video_modes" and not preview.enabled("modes"):   # PAD-1668: part of the mode maker's preview
                 continue
-            if (key == "coop_play" and not spike3
-                    or (key in SM.ALT_SUB_KEYS or key in (SM.MSEL_KEY, SM.PSAVE_KEY, SM.PIDLE_KEY)) and spike3):
-                continue                                # Simon (2026-12-02): Spike 3's row, or Spike 2's three
+            # parity: dispatch, this row is Spike 3's; Spike 2 has its own co-op rows
+            if key == "coop_play" and not spike3:
+                continue                                # Simon (2026-12-02): Spike 3's row; PAD-2141: practice on both
             if key in SM.GAIN_KEYS:                     # PAD-1909: only for the music modes the project has
                 if key not in has:
                     continue
@@ -256,6 +264,10 @@ class ServiceMenuTab(TabService):
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on and SM.MSEL_KEY in ticked else (
                     "Ticked, but Practice Mode is not, so it is not on the card." if on else "Not on the card."))
+            # parity: Spike 3 goes back with BACK held on the coin door, not the flippers
+            elif key == SM.FLIP_KEY and spike3:         # PAD-2141: Spike 3's way back is BACK held on the coin door
+                row.update(note="Spike 2 cards only. On Spike 3, holding BACK on the coin door goes back to the boot "
+                                "menu.")
             elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.MSEL_KEY):   # needs nothing in the project; unticked to start with
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on else "Not on the card.")
@@ -306,9 +318,11 @@ class ServiceMenuTab(TabService):
             elif key == "video_modes":                  # PAD-1668: follows the video modes, not switched here
                 on = key in has
                 row.update(on=on, note="" if on else "Not on the card: the project has no video mode.")
-            elif key == "battle_idle":                  # PAD-2078 round 6: follows the battle, not switched here
+            elif key == "battle_idle" or key in SB.ROWS:   # PAD-2078 round 6, PAD-2169: follow the battle
                 on = key in has
-                row.update(on=on, note="" if on else "Not on the card: the project has no Split Flipper Battle.")
+                row.update(on=on, note="" if on else "Not on the card: the battle has no combo phase."
+                           if key == "battle_combo" and SB.is_on(project) else
+                           "Not on the card: the project has no Split Flipper Battle.")
             # Simon (2026-12-02: "allow the user to click in a settings box to choose a value to set the setting at by
             # default"): the values it offers and the one chosen; "empty" when there is nothing behind it yet (it can go
             # in the menu with stand-in values, and does nothing)
@@ -321,7 +335,7 @@ class ServiceMenuTab(TabService):
             if key in SM.MOST_KEYS:                     # PAD-2068: the owner picks the row's top value
                 row["mosts"] = list(SM._most_choices(key))
                 row["most"] = SM.most_of(project, key) or SM.most_default(key)
-            row["empty"] = ((key in SM.OFF_KEYS or key in ("saved_progress", "video_modes", "battle_idle")) and key not in has
+            row["empty"] = ((key in SM.OFF_KEYS or key in ("saved_progress", "video_modes", "battle_idle", *SB.ROW_KEYS)) and key not in has
                             or key in SM.ALT_SUB_KEYS and not CP.load(project)
                             or key == "online_coop" and not _online_set_up(project)
                             or key in SM.EXTRA_KEYS and not _extra_set_up(project, key))
@@ -1038,6 +1052,9 @@ def _switched_off(key, project):
         if key == "battle_idle":                        # PAD-2078 round 6: 0 Off, 5 .. 120, the battle's own time
             from ...plugins.stern import split_battle as SB
             return E._BattleIdleMenu(lambda *a, **k: None, SB.idle_of(project)).wanted()
+        from ...plugins.stern import split_battle as _SBr
+        if key in _SBr.ROWS:                            # PAD-2169: the battle's other rows
+            return E._BattleRowMenu(key, lambda *a, **k: None).wanted()
         if key == "practice_idle":                      # PAD-2069: 0 Off, 5 .. the owner's top (120 s by default)
             from ...plugins.stern import service_menu as SM
             return E._PracticeIdleMenu(lambda *a, **k: None, SM.most_of(project, key)).wanted()

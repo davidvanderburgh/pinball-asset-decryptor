@@ -562,7 +562,9 @@ class _WebCardPick:
         self.why = ""
         self.looking = True
         self.picked = None
-        self.mode = "menu"
+        # PAD-2148: a Spike 3 card's menu is inside its encrypted games partition - the whole card or nothing
+        self.whole_only = self._panel._backend.key == "s3"
+        self.mode = "whole" if self.whole_only else "menu"
         self._panel._card_pick = self
         self._panel._svc.open_dialog("cardpick")
         self.refresh()
@@ -820,10 +822,13 @@ class WebMultibootPanel(_Base):
             "emulate": bool(be.emulate),
             "flash": bool(be.flash),
             # Simon (2026-11-26): a TEST CARD entry in the menu - Spike 2 cards (mkmulticard --test-entry)
+            # parity: gap, not ported yet: TEST CARD menu entry on non-Spike 2 multi-boot cards
             "test_entry": be.key == "stern",
-            # Simon (2026-11-26): the menu on the network with no game running - Spike 2 cards only
-            # (core/menu_network.py: padnet on the card's system partition, select.sh starts it)
-            "menu_network": be.key == "stern",
+            # Simon (2026-11-26): the menu on the network with no game running - Spike 2 cards, and Spike 3 ones
+            # (PAD-2147: Wi-Fi only, their wired port is their own) (core/menu_network.py: padnet on the card's
+            # system partition, select.sh / padselect_s3.sh starts it)
+            # parity: gap, not ported yet: multi-boot menu on the network for JJP, BOF and others
+            "menu_network": be.key in ("stern", "s3"),
             "new_text": "New update" if be.update_file else "New card",
             "out_label": be.out_label,
             "out_noun": be.out_noun,
@@ -838,6 +843,7 @@ class WebMultibootPanel(_Base):
             "extract": bool(be.extract),
             "compact": bool(be.compact),
             "video_mode": bool(getattr(be, "video_mode", False)),   # PAD-1677: the Video mode row
+            "custom_modes": bool(getattr(be, "custom_modes", False)),   # PAD-2155: the Custom modes row
             "groups": bool(be.groups),
             "machine_volume": bool(be.machine_volume),
             "settings_tile": bool(be.settings_tile),
@@ -1274,7 +1280,10 @@ class WebMultibootPanel(_Base):
             "back_hold_ok": self._backend.key not in ("jjp", "dp"),
             # Simon, 2026-11-22: the right flipper back to the menu reads a Spike 2 game's node bus (padmenu.so),
             # so the Boot menu choice is a Stern Spike 2 card's alone
+            # parity: the right flipper reads a Spike 2 node bus; other makers have no such bus
             "flip_ok": self._backend.key == "stern",
+            # PAD-2141: a Spike 3 card's games may change its boot menu too (their BOOT MENU rows; no flipper there)
+            "menu_rows_ok": self._backend.key == "s3",
             "own_note": own,
             "sounds_note": (
                 "auto = a click and a stinger pulled from the primary "
@@ -1344,7 +1353,8 @@ class WebMultibootPanel(_Base):
             "looking": c.looking,
             "drives": [getattr(dr, "display", str(dr)) for dr in c.drives],
             "picked": c.picked, "why": c.why, "mode": c.mode,
-            "menu_text": c.MENU_ONLY_TEXT, "whole_text": c.WHOLE_CARD_TEXT,
+            "menu_text": None if getattr(c, "whole_only", False) else c.MENU_ONLY_TEXT,
+            "whole_text": c.WHOLE_CARD_TEXT,
         }
 
     # -- the Tk painters, as store publishers -----------------------------

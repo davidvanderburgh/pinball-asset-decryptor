@@ -7,6 +7,7 @@ installer ``.img`` (see :mod:`.aaiw`).  Neither is encrypted.
 import os
 import time
 import zipfile
+import zlib
 
 from ...core.checksums import (generate_checksums, md5_file,
                                note_extract_files, read_checksums)
@@ -156,6 +157,10 @@ class TblExtractPipeline(BasePipeline):
             n_ok = 0
         self._check_cancel()
 
+        # PAD-2159: the Text tab's rows, the lines the merged program draws
+        from . import tbl_text
+        tbl_text.extract_text(self.output_dir, self._log)
+
         self._set_phase(3)
         # base_version can be None when the base zip carries no detectable
         # version (e.g. a full image) — every other use of it guards for that,
@@ -274,6 +279,8 @@ class DpDirectSsdExtractPipeline(BasePipeline):
         self._log("Generating baseline checksums...", "info")
         n_ck = generate_checksums(
             self.output_dir, log_cb=self._log, progress_cb=self._progress)
+        from . import tbl_text                          # PAD-2159
+        tbl_text.extract_text(self.output_dir, self._log)
         self._done(True,
             f"Extracted {n_ck} asset file(s) directly from the game SSD.\n\n"
             f"Output: {self.output_dir}\n\n"
@@ -281,8 +288,22 @@ class DpDirectSsdExtractPipeline(BasePipeline):
             f"them. Always keep a backup of the machine first.")
 
 
+def _apply_text(self):
+    """PAD-2159: put the Text tab's edits into the game program before
+    the scan for changed files, which then ships it."""
+    from . import tbl_text
+    try:
+        n = tbl_text.apply_text_edits(self.assets_dir, log_cb=self._log)
+    except (OSError, ValueError) as e:
+        raise PipelineError("Text", "Couldn't put the text in: %s" % e)
+    if n:
+        self._log("Text: %d line(s) put into the game program" % n,
+                  "success")
+
+
 class DpDirectSsdWritePipeline(BasePipeline):
     """Write modified asset files directly back onto a connected game SSD."""
+    _apply_text = _apply_text
 
     def __init__(self, device_path, assets_dir,
                  log_cb, phase_cb, progress_cb, done_cb,
@@ -295,6 +316,7 @@ class DpDirectSsdWritePipeline(BasePipeline):
 
     def _run(self):
         self._set_phase(0)  # Scan
+        self._apply_text()
         self._log("Scanning for modified files...", "info")
         baseline = read_checksums(self.assets_dir)
         if not baseline:
@@ -342,6 +364,7 @@ class DpDirectSsdWritePipeline(BasePipeline):
 
 class TblWritePipeline(BasePipeline):
     """Rebuild a TBL update zip, swapping in modified files from the folder."""
+    _apply_text = _apply_text
 
     def __init__(self, original_zip, assets_dir, output_zip,
                  log_cb, phase_cb, progress_cb, done_cb):
@@ -349,6 +372,28 @@ class TblWritePipeline(BasePipeline):
         self.original_zip = original_zip
         self.assets_dir = assets_dir
         self.output_zip = output_zip
+        # PAD-2140: {"settings": {row: value}, "high_scores": {label: {...}}}
+        # from the Default Settings tab (app._hand_default_settings)
+        self.default_settings = None
+        self._baked = {}
+
+    def _bake_defaults(self):
+        """PAD-2140: ``{zip member: bytes}`` carrying the Default Settings
+        tab's factory settings (database_default.db) and high-score
+        initials (the game program), plugins/dp/settings.py."""
+        ds = self.default_settings or {}
+        values, names = ds.get("settings") or {}, ds.get("high_scores") or {}
+        if not (values or names):
+            return {}
+        from . import settings as dp_settings
+        try:
+            _n, files = dp_settings.bake(self.assets_dir, values, names,
+                                         self._log)
+        except (ValueError, OSError, zlib.error) as e:
+            self._log("  ! Couldn't write the default settings (%s); the "
+                      "build keeps the game's own." % e, "warning")
+            return {}
+        return files
 
     def _run(self):
         self._set_phase(0)
@@ -365,6 +410,7 @@ class TblWritePipeline(BasePipeline):
         self._check_cancel()
 
         self._set_phase(1)
+        self._apply_text()
         self._log("Scanning for modified files...", "info")
         baseline = read_checksums(self.assets_dir)
         if not baseline:
@@ -376,12 +422,16 @@ class TblWritePipeline(BasePipeline):
             abs_path = os.path.join(self.assets_dir, rel)
             if os.path.isfile(abs_path) and md5_file(abs_path) != orig_md5:
                 changed[rel] = abs_path
+        self._baked = self._bake_defaults()
         if changed:
             self._log(f"  {len(changed)} modified file(s):", "info")
             for rel in sorted(changed)[:25]:
                 self._log(f"    {rel}", "info")
             if len(changed) > 25:
                 self._log(f"    ... and {len(changed) - 25} more", "info")
+        elif self._baked:
+            self._log("  No modified files: the update carries your default "
+                      "settings.", "info")
         else:
             self._log("  No modified files — output will rebuild the original.",
                       "info")
@@ -433,7 +483,10 @@ class TblWritePipeline(BasePipeline):
             f"The Big Lebowski update built successfully.\n\n"
             f"Output: {self.output_zip}\n"
             f"{ver_line}"
-            f"Modified files: {len(changed)}\n\n"
+            f"Modified files: {len(changed)}\n"
+            + (f"Default settings: carried in {len(self._baked)} file(s)\n"
+               if self._baked else "")
+            + f"\n"
             f"{name_tip}Copy it (do not unzip) to the root of a USB stick and "
             f"install from Service -> Software -> USB Update.")
 
@@ -477,6 +530,8 @@ class TblWritePipeline(BasePipeline):
                     zi.compress_type = zipfile.ZIP_DEFLATED
                     if m.is_dir():
                         dst.writestr(zi, b"")
+                    elif rel in self._baked:
+                        dst.writestr(zi, self._baked[rel])
                     elif rel in changed:
                         with open(changed[rel], "rb") as f:
                             dst.writestr(zi, f.read())
@@ -507,14 +562,22 @@ class TblWritePipeline(BasePipeline):
                             self._progress(j + 1, len(extras), f"append: {rel}")
 
     def _find_extra_files(self, original_names):
+        from ...core.checksums import pad_entries_at_root
+        top_skip = pad_entries_at_root(self.assets_dir)
         extras = []
         for dirpath, dirnames, filenames in os.walk(self.assets_dir):
             rel_dir = os.path.relpath(dirpath, self.assets_dir).replace("\\", "/")
             if rel_dir == ".":
                 rel_dir = ""
-            # Never re-pack the derived decoded-videos folder.
+            # Never re-pack the derived decoded-videos folder, PAD's own
+            # hidden folders anywhere (the .orig/ stock snapshots a replaced
+            # file leaves, PAD-2124: they went onto the machine in the
+            # update) or the project folders at the top (build output,
+            # mod-pack imports; PAD-2158).
             dirnames[:] = [d for d in dirnames
-                           if (f"{rel_dir}/{d}" if rel_dir else d) != DECODED_DIR]
+                           if (f"{rel_dir}/{d}" if rel_dir else d) != DECODED_DIR
+                           and not d.startswith(".")
+                           and (rel_dir or d not in top_skip)]
             for fn in filenames:
                 if fn.startswith("."):
                     continue

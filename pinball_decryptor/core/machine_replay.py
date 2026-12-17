@@ -587,6 +587,7 @@ def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
             with open(p, "wb") as f:
                 f.write(data)
         nvram["nv/" + title] = _sha1_tree(nv)
+        # parity: dispatch, Spike 3 needs its own settings tar
         if platform == "spike3":
             # PAD-1804: the machine's own tar as well - Spike 3's settings files carry modes (setuid, group read,
             # root's) the game reads as "this record is whole"; a copy through Windows loses them and the game boots
@@ -632,6 +633,7 @@ def build_recording(logs, game, dest, card_wsl, card_size=None, modes_dir=None):
                 shutil.copy2(os.path.join(modes_dir, n), os.path.join(dest, "modes", n))
                 names.append(n)
         info["modes"] = names
+        # parity: dispatch, only Spike 2 loads the mode library
         if platform == "spike2":
             info["env"]["PAD_MODE_SO"] = "/lib/pad_mode.so"
     with open(os.path.join(dest, "run.json"), "w", encoding="utf-8") as f:

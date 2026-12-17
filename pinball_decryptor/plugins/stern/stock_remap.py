@@ -55,9 +55,11 @@ def _port_number(tok):
     return int(tok, 16) if tok.lower().startswith("0x") else int(tok)
 
 
-def port_rules(port_path):
+def port_rules(port_path, objects=None):
     """``[(id, label, vtable)]`` of the ``rule`` lines of a port, in the port's order; ``[]``
-    for a port without them (then no rule of that game can take another shot)."""
+    for a port without them (then no rule of that game can take another shot). PAD-2153: a Spike 3
+    port's line names the rule's object too (``rule <id> <vtable> @<object> <label>``); pass a dict
+    as ``objects`` to have ``{id: object}`` filled in."""
     out = []
     try:
         with open(port_path, "r", encoding="utf-8", errors="replace") as f:
@@ -72,7 +74,16 @@ def port_rules(port_path):
                     rid, vt = _port_number(w[0]), _port_number(w[1])
                 except ValueError:
                     continue
-                label = (w[2] if len(w) > 2 else "").split("#", 1)[0].strip() or "rule %d" % rid
+                rest = w[2] if len(w) > 2 else ""
+                if rest.startswith("@"):
+                    at, _, rest = rest.partition(" ")
+                    try:
+                        obj = _port_number(at[1:])
+                    except ValueError:
+                        continue
+                    if objects is not None:
+                        objects[rid] = obj
+                label = rest.split("#", 1)[0].strip() or "rule %d" % rid
                 out.append((rid, label, vt))
     except OSError:
         return []
@@ -81,20 +92,54 @@ def port_rules(port_path):
 
 def port_can(port_path):
     """True when the port names what the runtime needs to wrap a rule (``rule`` lines, the
-    manager's get, the manager and the shot slot: pad_mode_runtime.c ``stock_arm``)."""
-    if not port_rules(port_path):
+    manager's get and the manager - or, PAD-2153, an object on every rule line - and the shot
+    slot: pad_mode_runtime.c ``stock_arm``)."""
+    objects = {}
+    rules = port_rules(port_path, objects)
+    if not rules:
         return False
     from .mode_project import read_port
     try:
         port = read_port(port_path)
     except OSError:
         return False
-    return ("stock_rule_get" in port["site"] and bool(port["data"].get("stock_mode_manager"))
-            and "stock_slot_shot" in port["value"])
+    placed = all(rid in objects for rid, _l, _v in rules)
+    found = placed or ("stock_rule_get" in port["site"] and bool(port["data"].get("stock_mode_manager")))
+    return found and "stock_slot_shot" in port["value"]
+
+
+def port_game_shots(port_path):
+    """True when the port lists the game's own shot bits on ``gshot`` lines (PAD-2153, a Spike 3 port)."""
+    try:
+        with open(port_path, "r", encoding="utf-8", errors="replace") as f:
+            return any(raw.startswith("gshot ") for raw in f)
+    except OSError:
+        return False
 
 
 def port_shots(port_path):
-    """``[(name, mask)]`` of the port's ``shot`` lines."""
+    """``[(name, mask)]`` of the shots the game's own rules test: the port's ``shot`` lines, or,
+    PAD-2153, its ``gshot`` lines when it has them (a Spike 3 port numbers its switch shots itself,
+    and the game's own shot bits are another numbering: stock_rules64)."""
+    game = []
+    try:
+        with open(port_path, "r", encoding="utf-8", errors="replace") as f:
+            for raw in f:
+                if raw.startswith("gshot "):
+                    w = raw[6:].split("#", 1)[0].split(None, 1)
+                    try:
+                        m = _port_number(w[0])
+                    except (ValueError, IndexError):
+                        continue
+                    name = w[1].strip() if len(w) > 1 else ""
+                    if name.startswith("@"):             # the insert's light id (the runtime's)
+                        name = name.split(None, 1)[1].strip() if " " in name else ""
+                    if m and name:
+                        game.append((name, m))
+    except OSError:
+        return []
+    if game:
+        return game
     from .mode_project import read_port
     try:
         return list(read_port(port_path)["shot"])
@@ -236,9 +281,10 @@ def problems(rows, rules, shots):
     return out
 
 
-def render(rows, rules, shots, port_name=""):
+def render(rows, rules, shots, port_name="", masks=False):
     """The text of ``stock.cfg`` for *rows* against a port (its shots by NAME as the port spells
-    them, so the runtime's log names them). Rows that cannot be written raise
+    them, so the runtime's log names them; PAD-2153: by MASK when *masks*, a port whose rules' shots
+    are its ``gshot`` lines, names the runtime does not read, so the names go on the comment line). Rows that cannot be written raise
     :class:`StockRemapError` naming them; no rows is "" (nothing to carry)."""
     bad = problems(rows, rules, shots)
     if bad:
@@ -255,8 +301,13 @@ def render(rows, rules, shots, port_name=""):
         src, dst = shot_mask(shots, r["from"]), shot_mask(shots, r["to"])
         # the rule's label on a line of its own: a runtime older than 2026-09-23 read a trailing
         # comment as part of the shot after `->` and refused the row
-        lines.append("# %s" % labels.get(int(r["rule"]), "rule %d" % int(r["rule"])))
-        lines.append("%s %d %s -> %s" % (keyword(r), int(r["rule"]), shot_name(shots, src), shot_name(shots, dst)))
+        label = labels.get(int(r["rule"]), "rule %d" % int(r["rule"]))
+        if masks:
+            lines.append("# %s: %s -> %s" % (label, shot_name(shots, src), shot_name(shots, dst)))
+            lines.append("%s %d 0x%x -> 0x%x" % (keyword(r), int(r["rule"]), src, dst))
+        else:
+            lines.append("# %s" % label)
+            lines.append("%s %d %s -> %s" % (keyword(r), int(r["rule"]), shot_name(shots, src), shot_name(shots, dst)))
     return "\n".join(lines) + "\n"
 
 
@@ -293,7 +344,7 @@ def write_file(project, port_path, out_path):
     if not rules:
         raise StockRemapError("the counts-as rows need a port that names the game's own rules; %s "
                               "names none" % os.path.basename(port_path))
-    text = render(rows, rules, shots, port_name=os.path.basename(port_path))
+    text = render(rows, rules, shots, port_name=os.path.basename(port_path), masks=port_game_shots(port_path))
     with open(out_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     return len(rows)

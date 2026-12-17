@@ -18,6 +18,10 @@ official one: the machine's USB update copies every file in the ``update``
 folder, so the zip carries them all, and ``dtt.so`` must always travel with
 the ``pp`` whose picture list matches it.  Any other file changed by hand in
 the project's ``update`` folder goes in as it is.
+
+The Text tab's lines are the program's own (``pp_text``, PAD-2159): Write
+edits them into ``update/pp`` in place before it looks for changes, so the
+edited ``pp`` travels like any other changed file.
 """
 
 import os
@@ -125,6 +129,10 @@ class TotanExtractPipeline(BasePipeline):
         self._log("Generating baseline checksums...", "info")
         n = generate_checksums(self.output_dir, log_cb=self._log,
                                progress_cb=self._progress)
+        # PAD-2159: the program's display text for the Text tab (after the
+        # baseline, so text/ is never listed in it)
+        from . import pp_text
+        pp_text.extract_text(self.output_dir, self._log)
         self._set_phase(5)
         self._log("Done.", "success")
         self._done(True,
@@ -175,6 +183,15 @@ class TotanWritePipeline(BasePipeline):
                     f"extracted this update into.")
 
         self._set_phase(1)
+        # PAD-2159: the Text tab's edits into update/pp, before the scan
+        from . import pp_text
+        try:
+            n_text = pp_text.apply_text_edits(self.assets_dir, self._log)
+        except (OSError, ValueError) as e:
+            raise PipelineError("Scan", f"{e}. Nothing was written.")
+        if n_text:
+            self._log(f"Text: {n_text} line(s) put into the game program",
+                      "success")
         self._log("Scanning for changes...", "info")
         changed = self._changed()
         sounds = [r for r in changed if r.startswith(SOUNDS_DIR + "/")
@@ -191,7 +208,8 @@ class TotanWritePipeline(BasePipeline):
         if not (sounds or pictures or loose):
             raise PipelineError("Scan",
                 "Nothing has been changed, so there is nothing to put in an "
-                "update. Swap a sound or a picture first.")
+                "update. Swap a sound or a picture, or edit a line of text, "
+                "first.")
 
         self._set_phase(2)
         work = pad_temp.mkdtemp(prefix="pad_totan_")
@@ -223,7 +241,8 @@ class TotanWritePipeline(BasePipeline):
             f"{TOTAN_DISPLAY} update built.\n\n"
             f"Output: {self.output_zip}\n"
             f"Changed sounds: {len(sounds)}\n"
-            f"Changed pictures: {len(pictures)}\n\n"
+            f"Changed pictures: {len(pictures)}\n"
+            f"Changed lines of text: {n_text}\n\n"
             f"Unzip it and copy its \"update\" folder to an empty USB drive. "
             f"Then install it from the machine's menu: 2026 REMAKE MENU, "
             f"NETWORK, UPDATE FROM USB DRIVE.")
@@ -262,7 +281,7 @@ class TotanWritePipeline(BasePipeline):
                     f"The pictures could not be rebuilt: {e}")
             if summary.get("modified_count", 0) > 0 and os.path.isfile(out):
                 new[_DTT] = out
-        if not new:
+        if not new and (sounds or pictures):
             raise PipelineError("Repack",
                 "The changed files decode to the same sounds and pictures "
                 "as before, so there is nothing to put in an update.")

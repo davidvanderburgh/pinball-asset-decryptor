@@ -48,7 +48,7 @@ class SamAudioCancelled(SamAudioError):
 #: the game file's other parts Write takes edits for, after the sounds:
 #: modules here with ``patch(image, data, assets_dir, log, progress,
 #: cancel) -> (changes, written, skipped)``
-_ART_PARTS = ("sam_images", "sam_anim_assets")
+_ART_PARTS = ("sam_images", "sam_anim_assets", "sam_text")
 #: project top folder -> the module whose ``revert(data, assets_dir, rels,
 #: log)`` restores its files
 _REVERT_PARTS = {"images": "sam_images", "animations": "sam_anim_assets"}
@@ -388,6 +388,8 @@ def write_image(original_path, assets_dir, output_path, log=None,
                                         1)
                 orig = np.asarray(sam_sound.decode(data, s),
                                   dtype=np.float32).reshape(-1, 1)
+                # Always fitted to the slot: a SAM sample can't grow or
+                # shrink (stern.manufacturer._GROW_ERAS says why, PAD-2161).
                 rep = _fit_and_level(rep, orig, s.count,
                                      build_db + gains.get(idx, 0.0),
                                      match_on, name, log, rate=s.rate)
@@ -451,6 +453,7 @@ def write_image(original_path, assets_dir, output_path, log=None,
     return {"audio": n_audio, "songs": n_songs,
             "images": written.get("sam_images", 0),
             "animations": written.get("sam_anim_assets", 0),
+            "text": written.get("sam_text", 0),
             "skipped": skipped}
 
 

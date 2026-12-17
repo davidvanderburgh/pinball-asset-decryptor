@@ -1121,6 +1121,7 @@ def _spike3_port(elf, game, label, say):
     same game folder and build is never even read."""
     from . import mode_runtime as MR, mode_write as MW
     for g, _v, path in MR.port_paths():
+        # parity: dispatch, only Spike 3 ports are derived from here
         if g != game or MR.port_arch(path) != "a64":   # PAD-1277: the Spike 3 ports only
             continue
         try:

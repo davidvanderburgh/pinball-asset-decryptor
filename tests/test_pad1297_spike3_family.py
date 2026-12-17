@@ -179,7 +179,9 @@ def test_every_part_the_engine_leaves_out_has_its_reason():
     # PAD-1327 round 4: the records on the high scores too - four parts are left out
     # PAD-1328: the attract items' and inactivity pausing's own gates (_attract_for_build / _idle_for_build) say why -
     # two parts are left out with the family's sentence; PAD-1379: the expression light shows go on (cabs_wanted)
-    assert len(named) == 2 and set(named) == set(S3M.FAMILY_LEFT_OUT)
+    # PAD-2144: the image sets go on (mode64.so swaps the scene files) - one part is left out
+    assert len(named) == 1 and set(named) == set(S3M.FAMILY_LEFT_OUT)
+    assert "image sets" not in named and "image sets" not in S3M.FAMILY_LEFT_OUT
     assert "attract items" not in named and "inactivity pausing the timers" not in named
     assert "expression light shows" not in named and "expression light shows" not in S3M.FAMILY_LEFT_OUT
     assert "music modes" not in S3M.FAMILY_LEFT_OUT

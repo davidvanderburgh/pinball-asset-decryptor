@@ -67,15 +67,18 @@ def prebuilt_object(arch="arm"):
     """The pinned mode runtime object (the runtime + the mode-file interpreter), as a path:
     ``mode.so`` for Spike 2 (32-bit ARM) or, for ``arch="a64"``, ``mode64.so`` for Spike 3
     (64-bit ARM). Raises FileNotFoundError, naming the builder, when it is missing."""
+    # parity: dispatch, each arch has its own prebuilt runtime object
     name = "mode64.so" if arch == "a64" else "mode.so"
     path = os.path.join(sdk_dir(), "prebuilt", name)
     if not os.path.isfile(path):
         raise FileNotFoundError("the pinned mode runtime %s is missing - rebuild it with %s%s"
+                                # parity: dispatch, each arch has its own builder flag
                                 % (path, BUILDER, " -a a64" if arch == "a64" else ""))
     return path
 
 
 def sources_file(arch="arm"):
+    # parity: dispatch, each arch has its own sources checksum file
     name = "SOURCES64.sha256" if arch == "a64" else "SOURCES.sha256"
     return os.path.join(sdk_dir(), "prebuilt", name)
 
@@ -258,9 +261,11 @@ def stale_reasons(arch="arm"):
     the builder. Empty = current. The sources are hashed with CRs stripped, as the
     builder hashes them, so a CRLF checkout of unchanged sources is still current."""
     sdk = sdk_dir()
+    # parity: dispatch, each arch has its own sources, object and checksums
     sources = SOURCES_A64 if arch == "a64" else SOURCES
     obj_name = "mode64.so" if arch == "a64" else "mode.so"
     sums_name = "SOURCES64.sha256" if arch == "a64" else "SOURCES.sha256"
+    # parity: dispatch, each arch has its own builder flag
     flag = " -a a64" if arch == "a64" else ""
     try:
         sums, _compiler = recorded(arch)

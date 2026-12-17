@@ -28,7 +28,7 @@ const ALL_TIP = "Every adjustment the firmware carries, with the caption the mac
   + "firmware's own order back.";
 const HIDDEN_TIP = "Leaves the settings the machine's Adjustments menu can't reach: the ones it edits on another "
   + "service screen, and the factory/debug ones it never shows at all.";
-const MENU_TIP = "Extends the machine's Feature Adjustments page so the settings below can be found and changed "
+const MENU_TIP = "Opens up the machine's Adjustments menu so the settings below can be found and changed "
   + "on the machine itself, instead of only being preset from here.";
 const COIN_TEXT = "This is a Home Edition: it ships without a coin door, and its game ignores the door's interlock switch, though the cabinet board still has the input for it. Tick this if you have fitted a coin door with its interlock switch, and the next Build makes the game use it as a Pro does: opening the door puts up 48V DISABLED / CLOSE COIN DOOR until it is shut.";
 const COIN_WARN = "Only with a door and its interlock switch fitted. With nothing on that input the game reads the door as open all the time and keeps the 48V DISABLED message up.";
@@ -43,6 +43,26 @@ const FRESH_TIP = "A machine uses these defaults on a fresh flash or after a fac
   + "cannot change a machine that's already configured.";
 
 // ------------------------------------------------------------ edits
+// PAD-2140: another maker's game file (not a Stern card) - the same tab in
+// words that fit it.
+const GENERIC = {
+  sub: "The factory defaults in this game's own files. Change them here and every build carries them.",
+  label: "Game File",
+  cardTip: "The game file these defaults are read from. It is set on the Extract tab.",
+  oncard: "In game",
+  oncardTip: "The default this game file ships with.",
+  newdefTip: "What a fresh machine, or one after a factory reset, starts with once you build.",
+  freshTip: "A fresh machine, or one after a factory reset, starts with these defaults. A machine that "
+    + "already has settings of its own keeps them.",
+  hsTip: "The high-score board a fresh machine starts with. A machine that already has scores keeps them.",
+};
+function words(s) {
+  if (s && s.generic) return { ...GENERIC, sub: s.where || GENERIC.sub };
+  return { sub: "Preset the operator-adjustment defaults baked into a card image. A machine uses them on a fresh flash or after a factory reset.",
+    label: "Card Image", cardTip: CARD_TIP, oncard: "On card", oncardTip: ONCARD_TIP, newdefTip: NEWDEF_TIP,
+    freshTip: FRESH_TIP, hsTip: HS_TIP };
+}
+
 function sendVal(name, v) {
   return setField(NS, "val:" + name, v, { delay: 200, flush: true });
 }
@@ -97,11 +117,12 @@ function changed(values, name, dflt) {
 
 function SettingsForm({ s, onEdit }) {
   const values = s.values || {};
+  const w = words(s);
   return html`<div class="dflt-grid dflt-form" role="table" aria-label="Settings">
     <div class="dflt-tr dflt-th" role="row">
       <span role="columnheader">Setting</span>
-      <span role="columnheader" ...${tip(ONCARD_TIP)}>On card</span>
-      <span role="columnheader" ...${tip(NEWDEF_TIP)}>New default</span>
+      <span role="columnheader" ...${tip(w.oncardTip)}>${w.oncard}</span>
+      <span role="columnheader" ...${tip(w.newdefTip)}>New default</span>
       <span></span>
       <span role="columnheader">Range</span>
     </div>
@@ -128,10 +149,13 @@ function SettingsForm({ s, onEdit }) {
 function HighScores({ s, onEdit }) {
   const values = s.values || {};
   const hv = s.hs_values || [];
+  const w = words(s);
   // the cells a slot without a score keeps empty (the Range one hides in a narrow window)
   const noScore = [html`<span class="dflt-card"></span>`, html`<span class="dflt-ed"></span>`,
     html`<span></span>`, html`<span class="dflt-rng"></span>`];
-  const score = (sc, display) => sc ? [
+  // PAD-2140: another maker's slot shows the score it ships with, read-only
+  const shipped = (txt) => [html`<span class="dflt-card">${txt}</span>`, ...noScore.slice(1)];
+  const score = (sc, display, txt) => !sc && txt ? shipped(txt) : sc ? [
     html`<span class="dflt-card">${sc.on_card}</span>`,
     html`<label class="dflt-ed"><span class="sr">${display} default score</span>
       <${Field} ns=${NS} k=${"val:" + sc.name} type="number" mono sm cls="dflt-in" value=${values[sc.name]}
@@ -141,6 +165,7 @@ function HighScores({ s, onEdit }) {
   ] : noScore;
   const text = (it, field, cur, cls, width) => {
     const cap = it[field + "_max"];
+    if (cap <= 0 && s.generic) return html`<span></span>`;
     return html`<label class="dflt-hsf"><span class="sr">${it.display + (field === "initials" ? " initials" : " player name")}</span>
       <${Field} ns=${NS} k=${"hs:" + it.index + ":" + field} value=${cur} sm cls=${cls} width=${width}
         maxLength=${Math.max(0, cap)} disabled=${cap <= 0} title=${it[field + "_tip"]} delay=${200}
@@ -151,7 +176,7 @@ function HighScores({ s, onEdit }) {
       <span role="columnheader">Slot</span>
       <span role="columnheader">Initials</span>
       <span role="columnheader">Player name</span>
-      <span role="columnheader" ...${tip(HS_ONCARD_TIP)}>On card</span>
+      <span role="columnheader" ...${tip(s.generic ? w.oncardTip : HS_ONCARD_TIP)}>${w.oncard}</span>
       <span role="columnheader" ...${tip(HS_SCORE_TIP)}>Default score</span>
       <span></span>
       <span role="columnheader" class="dflt-h-rng">Range</span>
@@ -170,7 +195,7 @@ function HighScores({ s, onEdit }) {
         ${text(it, "initials", cur.initials, "dflt-in",
                `calc(${Math.max(3, Math.min(5, it.initials_max + 1))}ch + 40px)`)}
         ${text(it, "name", cur.name, "dflt-in dflt-name")}
-        ${score(it.score, it.display)}
+        ${score(it.score, it.display, it.score_text)}
       </div>`;
     })}
   </div>`;
@@ -397,17 +422,17 @@ export default function DefaultsTab() {
   const close = () => setModal(null);
   const showAll = (s.all_total || 0) > 0;
   const showHs = (s.hs || []).length > 0;
+  const w = words(s);
   return html`<div class="page dflt">
-    <${PageHead} title="Defaults"
-      sub="Preset the operator-adjustment defaults baked into a card image. A machine uses them on a fresh flash or after a factory reset.">
-      <${InfoBadge} text=${FRESH_TIP} />
+    <${PageHead} title="Defaults" sub=${w.sub}>
+      <${InfoBadge} text=${w.freshTip} />
       <${Button} icon="undo" disabled=${!s.reset_enabled} title=${RESET_TIP} onClick=${() => call(NS + ".reset")}>Reset Fields<//>
     <//>
 
     <${Card} cls="dflt-top">
       <div class="kv dflt-kv">
-        <span class="k">Card Image</span>
-        <span class="mono ellip dflt-path" ...${tip(CARD_TIP)}>${s.image || html`<span class="muted">—</span>`}</span>
+        <span class="k">${w.label}</span>
+        <span class="mono ellip dflt-path" ...${tip(w.cardTip)}>${s.image || html`<span class="muted">—</span>`}</span>
         <span class="k">Preset</span>
         <div class="row wrap dflt-presets">
           <${PresetPicker} presets=${presets} value=${s.preset} />
@@ -443,12 +468,15 @@ export default function DefaultsTab() {
       <${Note}>${TOPPER_NOTE}<//>
     <//>` : null}
 
-    <${Card} title="Settings" cls="dflt-card-form">
+    ${/* PAD-2140: a game with high scores but no settings this can change
+         (Halloween, Ultraman) shows its scores alone */
+      s.generic && s.phase === "ready" && !(s.form || []).length && showHs ? null
+      : html`<${Card} title="Settings" cls="dflt-card-form">
       <${StateBody} s=${s} onEdit=${openEdit} />
-    <//>
+    <//>`}
 
-    ${showHs ? html`<${Card} cls="dflt-card-hs" head=${html`<span class="h2" ...${tip(HS_TIP)}>High Scores</span>
-        <${InfoBadge} text=${HS_TIP} />`}>
+    ${showHs ? html`<${Card} cls="dflt-card-hs" head=${html`<span class="h2" ...${tip(w.hsTip)}>High Scores</span>
+        <${InfoBadge} text=${w.hsTip} />`}>
       <${HighScores} s=${s} onEdit=${openEdit} />
     <//>` : null}
 

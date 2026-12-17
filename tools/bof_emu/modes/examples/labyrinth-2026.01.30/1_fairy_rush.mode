@@ -1,0 +1,13 @@
+name = Fairy Rush
+title = FAIRY RUSH
+start = inlane_left inlane_right
+start_count = 2
+shots = ramp_left_made ramp_center_made ramp_right_made
+points = 250000
+seconds = 30
+complete = 3
+complete_points = 2000000
+sound_start = tg_jackpot1
+sound_shot = tg_jackpot2
+sound_complete = tg_super_jackpot1
+lamps = RAMP_RIGHT_ARROW1 RAMP_RIGHT_ARROW2 RAMP_RIGHT_ARROW3

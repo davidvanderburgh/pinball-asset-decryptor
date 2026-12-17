@@ -176,6 +176,19 @@ if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
     VM_ENV="PADVM_DIR=$AP_RIG/vm LD_PRELOAD=$AP_RIG/padvm_py.so"
     echo "run_game.sh: video mode folder $AP_RIG/vm (from $PADVM_DIR)"
 fi
+# PAD-2155: PADMODES_DIR=<folder> (the Modes tab's pad/ folder: the runtime and the modes) plays custom modes in the
+# game the way the machine does: the folder goes beside the launcher as pad/, and the launcher gets the loader its
+# game-code package carries (tools/proc_modes/procloader.py), in the rig's copy only (the hard link is broken first).
+# PADMODES_PORT=1 has the runtime write the title's port report to $AP_RIG/padmodes_port.json.
+MODES_ENV=""
+if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
+    LDIR=$(dirname "$G/$LAUNCHER")
+    rm -rf "$LDIR/pad"; cp -r "$PADMODES_DIR" "$LDIR/pad"; chown -R "$AP_USER": "$LDIR/pad"
+    python3 "$AP_TOOLS/../proc_modes/procloader.py" "$G/$LAUNCHER" && chown "$AP_USER": "$G/$LAUNCHER"
+    MODES_ENV="PAD_MODES_LOG=$AP_RIG/padmodes.log"
+    echo "run_game.sh: custom modes in $LDIR/pad (from $PADMODES_DIR)"
+fi
+[ "${PADMODES_PORT:-0}" = 1 ] && MODES_ENV="$MODES_ENV PADMODES_PORT=$AP_RIG/padmodes_port.json"
 cat > "$AP_RIG/ns.sh" <<EOF
 mount -t tmpfs -o mode=755 tmpfs /game || exit 1
 mkdir -p "$GM" /game/local_config
@@ -194,7 +207,7 @@ if [ -n "$AV" ]; then
 fi
 cd "$GM${ADIR#$G}" || exit 1
 \$RUN PYTHONPATH="$PYP" PYSDL2_DLL_PATH="$AP_PY/lib" \\
-    AP_FIFO="$AP_RIG/input" AP_PIDFILE="$AP_RIG/game.pid" $VM_ENV \\
+    AP_FIFO="$AP_RIG/input" AP_PIDFILE="$AP_RIG/game.pid" $VM_ENV $MODES_ENV \\
     "$GPY" -u "$AP_TOOLS/py/aprun.py" "$(realpath --relative-to="$ADIR" "$G/$LAUNCHER")" &
 # The game and apiav go together: when either ends - the game's window X
 # (aprun.py quits on it), apiav's window closed, a crash - the other is

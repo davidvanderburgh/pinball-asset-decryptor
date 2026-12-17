@@ -44,7 +44,7 @@ class SupportDocsTest(unittest.TestCase):
     def test_a_stale_row_is_caught(self):
         with open(support_docs.README, encoding="utf-8") as fh:
             text = fh.read()
-        old = text.replace("| Stern Spike 3 | 8 |", "| Stern Spike 3 | 6 |")
+        old = text.replace("| Stern Spike 3 | 9 |", "| Stern Spike 3 | 6 |")
         self.assertNotEqual(old, text)
         self.assertEqual(support_docs.fix_readme(old, list(self.facts.values())), text)
 
@@ -64,7 +64,7 @@ class SupportDocsTest(unittest.TestCase):
             for item in items:
                 self.assertIn(item, self.facts[name]["readme"], name)
         self.assertIn("Replace Audio/Video/Images", self.facts["Jersey Jack Pinball"]["readme"])
-        self.assertIn("Replace Audio/Video/Text", self.facts["Pinball Brothers"]["readme"])
+        self.assertIn("Replace Audio/Video/Images/Text", self.facts["Pinball Brothers"]["readme"])
         # Spike 3 reads a card in place but Write builds an image, never onto the card
         self.assertIn("Direct SD (read only)", self.facts["Stern Spike 3"]["features"])
         self.assertIn("Direct SD", self.facts["Stern Spike 2"]["features"])

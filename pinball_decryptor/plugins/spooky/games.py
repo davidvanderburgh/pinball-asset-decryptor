@@ -199,7 +199,14 @@ USB_NAMING = {
     ".beetlejuice": "vYYYY.MM.DD.HH.beetlejuice",
     ".looney": "YYYY.MM.DD.looney",
 }
-#: a .pkg's name goes by its title: Alice Cooper's updater takes only ac-gamecode.pkg, and Ultraman's and
-#: Halloween's keep the name they came with (None: the built file's own name)
-USB_NAMING_BY_FORMAT = {"rm_pkg": "rm-gamecode-YYYYMMDD.pkg", "ac_pkg": "ac-gamecode.pkg",
-                        "um_pkg": None, "h78_pkg": None}
+
+#: a format whose machine wants one exact name, ahead of USB_NAMING's by
+#: extension (PAD-2140: Alice Cooper's codeupdate looks for ac-gamecode.pkg
+#: only, so the Rick and Morty name the .pkg hint gave was never picked up;
+#: Halloween's and Ultraman's games look for their own name, staticVars'
+#: correctUpdateFileName)
+USB_NAMING_BY_FORMAT = {
+    "ac_pkg": "ac-gamecode.pkg",
+    "h78_pkg": "code_H78.pkg",
+    "um_pkg": "code_UM.pkg",
+}

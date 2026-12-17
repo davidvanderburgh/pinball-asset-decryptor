@@ -59,6 +59,7 @@ def test_the_runtime_names_the_gate_and_arms_it_before_anything_else():
     # of their own that scores nothing), before any setting's reader takes its address. PAD-1448: the cabinet lights a
     # card adds go straight after the port gate, before the game's start-up reads its light tables (they score nothing)
     assert re.search(r"if \(!port_gate\(\)\) return;\s*\n\s*addcab_arm\(\);[^\n]*\n"
+                     r"\s*dex_arm\(\);[^\n]*\n"          # PAD-2177: an owner's species, before the same tables are read
                      r"\s*startm_arm\(\);[^\n]*\n[^\n]*\n"   # PAD-1988: the Emulate tab's Start a mode (scores nothing)
                      r"\s*if \(soundlog_arm\(\)\) return;[^\n]*\n"
                      r"\s*mset_arm\(\);[^\n]*\n"
@@ -73,9 +74,9 @@ def test_the_runtime_names_the_gate_and_arms_it_before_anything_else():
                      r"\s*if \(\(\(clipv_only \|\| sndm_only \|\| pic_only \|\| scnv_only \|\| idle_only \|\| wqr_cfg_only\(\) \|\| hand_cfg_only\(\) \|\| comp_cfg_only\(\)"
                      r" \|\| \(cabs_only && n_cabs\)\)\s*\|\| feed_cfg_only\(\) \|\| acc_cfg_only\(\) \|\| mset_cfg_only\(\)\)"   # 2026-12-09: the service menu alone
                      r"\s*&& !attract_wanted\(\) && !coop_wanted\(\) && !rec_wanted\(\) && !msel_wanted\(\)\) \{.*?"
-                     r"if \(\(hand\.on \|\| n_cabs \|\| acc\.on \|\| mgain_any\) && !hook\(fn\(\"tick\"\), on_hand_tick\)\) \{[^{}]*\}"
+                     r"if \(\(hand\.on \|\| n_cabs \|\| acc\.on \|\| mgain_any \|\| dex_wanted\(\)\) && !hook\(fn\(\"tick\"\), on_hand_tick\)\) \{[^{}]*\}"
                      r"\s*if \(acc\.on && spk_live\) \{.*?\n        \}\s*return;"   # PAD-1607: Spike 3 ends a ball on the bus
-                     r"\s*\}\s*\n\s*if \(!insider_arm\(\)\) return;",
+                     r"\s*\}\s*\n\s*if \(!insider_arm\(\)\) \{",
                      src, re.S)
     assert 'hook(fn("agent_header"), on_agent_header)' in src
     assert 'hook_veto(fn("agent_begin"), on_agent_begin)' in src

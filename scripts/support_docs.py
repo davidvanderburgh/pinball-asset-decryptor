@@ -42,7 +42,8 @@ PLATFORMS = [
      "Emulate needs the game's own purple USB key."),
     ("pedretti", "", "Pedretti Gaming", "Pedretti Gaming",
      "Funhouse 2.0 kit: swap its voices, sounds and music. "
-     "Tales of the Arabian Nights Remake: swap its sounds and display pictures."),
+     "Tales of the Arabian Nights Remake: swap its sounds and display "
+     "pictures, and edit its text."),
     ("pb", "", "Pinball Brothers", "Pinball Brothers", ""),
     ("sega", "", "Sega (Whitestar DMD)", "Sega (Whitestar DMD)",
      "Records the DMD animations with sound."),
@@ -73,6 +74,7 @@ TAB_LABELS = {
     "Replace Text": ("Replace Text", "Replace Text"),
     "Scenes": ("Scenes", "Scenes"),
     "Color Profile": ("Color Profile", None),
+    "Themes": ("Themes", None),                 # Simon (2026-12-16): the Themes tab
     "Write": ("Write", "Write"),
     "Mod Pack": ("Mod Pack", "Mod Pack"),
     "Partition Explorer": ("Partition Explorer", "Partition Explorer"),
@@ -119,13 +121,15 @@ DETAIL_FLAGS = {
     # tabs, through the rail's own rules
     "extract", "write", "modpack", "emulate", "emulate_jjp", "emulate_spike1",
     "emulate_ap", "emulate_bof", "emulate_dp", "emulate_spooky", "emulate_pb",
-    "multiboot", "modes", "jjp_modes", "spooky_modes", "pb_modes",
+    "multiboot", "modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes", "video_modes",
     "replace_audio", "replace_video", "replace_image", "scenes", "replace_text",
     "partition_explorer", "settings_editor", "compare", "dmd_shades",
+    "godot_scenes", "ap_screens",
     # options and details inside a tab
     "iso", "audio_duration_names", "dongle_extract", "asset_filters",
     "write_version_date", "audio_loop_inject", "audio_keep_length_override",
-    "audio_level_offset", "decode_dmd", "chain_deltas", "identify_card",
+    "audio_level_offset", "audio_level_at_staging", "decode_dmd",
+    "chain_deltas", "identify_card", "extract_categories_extra",
     "mod_transfer", "video_quality_report", "video_source_search",
 }
 
@@ -152,7 +156,9 @@ def _gates(mfr):
     caps = mfr.capabilities
     stub = types.SimpleNamespace(
         modes_preview_on=lambda m=None: any(getattr(caps, f, False) for f in (
-            "modes", "jjp_modes", "spooky_modes", "pb_modes")),
+            "modes", "jjp_modes", "spooky_modes", "pb_modes", "bof_modes", "ap_modes", "dp_modes")),
+        video_modes_on=lambda m=None: any(getattr(caps, f, False)
+                                          for f in WebWindow.VIDEO_MODE_FLAGS),
         vpx_preview_on=lambda: True)
     return WebWindow._gate(stub, mfr)
 

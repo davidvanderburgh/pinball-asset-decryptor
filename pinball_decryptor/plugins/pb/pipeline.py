@@ -177,6 +177,26 @@ class IsoExtractPipeline(BasePipeline):
 # Write pipeline (assets folder → .upd)
 # ---------------------------------------------------------------------------
 
+def pb_random_clips(pipe, project, card):
+    """PAD-2135: the Video tab's random clips into the title's mode folder (plugins/mode_clips.py), where the Modes
+    tab's update takes them to the machine with the custom modes."""
+    from .. import mode_clips as MC
+    from ..stern import clip_variants as CV
+    from . import custom_modes as CM
+    want = CV.load(project)
+    label = CM.label_for_card(card) if card else ""
+    if not label:
+        if want:
+            pipe._log("Random clips: the app has no custom-mode runtime for this game's version, so its clips "
+                      "play as they are.", "warning")
+        return 0
+    n = MC.sync(project, CM.title_dir(label, seed=bool(want)), log=lambda m, lv="info": pipe._log(m, lv))
+    if n:
+        pipe._log("Random clips go to the machine with this game's custom modes. On the Modes tab, build the "
+                  "update for %s after this one." % CM.display_name(label), "info")
+    return n
+
+
 class WritePipeline(BasePipeline):
     """Re-pack assets into a new `.upd`, preserving the original layout."""
 
@@ -188,6 +208,9 @@ class WritePipeline(BasePipeline):
         self.output_upd = output_upd
         self._remote = None
         self._sent = {}
+        # PAD-2140: {"settings": {row: value}, "high_scores": {label: {...}}}
+        # from the Default Settings tab (app._hand_default_settings)
+        self.default_settings = None
 
     def _remote_config(self, game_key):
         """PAD-2157: the project's Remote access choice, when this game can
@@ -208,6 +231,12 @@ class WritePipeline(BasePipeline):
         pb_remote.write_send_record(
             self.output_upd, game_key, info["internal_dir"], self._sent,
             self._remote, self.assets_dir, self.original_upd, self._log)
+
+    def _random_clips(self, card):
+        try:
+            pb_random_clips(self, self.assets_dir, card)
+        except Exception as e:                              # noqa: BLE001 - the update still goes
+            self._log("Random clips skipped: %s" % e, "warning")
 
     def _run(self):
         self._set_phase(0)
@@ -269,6 +298,8 @@ class WritePipeline(BasePipeline):
 
         self._check_cancel()
 
+        self._random_clips(self.original_upd)              # PAD-2135
+
         self._set_phase(3)
         size = os.path.getsize(self.output_upd)
         self._log(f"  Output size: {format_size(size)}", "info")
@@ -293,13 +324,43 @@ class WritePipeline(BasePipeline):
         """PAD-1732: *changed* plus each game program with edited Text-tab
         lines, patched into a scratch copy (the project keeps the original
         program, so its checksum and the next edit start from it)."""
-        if not pb_text.text_edits(self.assets_dir):
+        if pb_text.text_edits(self.assets_dir):
+            self._log("Applying text edits...", "info")
+            patched = pb_text.patched_programs(
+                self.assets_dir, self._scratch(), self._log)
+            changed = dict(changed, **patched)
+        return self._with_defaults(changed)
+
+    def _scratch(self):
+        if not getattr(self, "_text_tmp", None):
+            self._text_tmp = pad_temp.mkdtemp(prefix="pad_pbtext_")
+        return self._text_tmp
+
+    def _with_defaults(self, changed):
+        """PAD-2140: *changed* plus the game program with the Default
+        Settings tab's factory defaults and high-score names written in, on
+        top of any Text-tab edits (plugins/pb/settings.py)."""
+        ds = self.default_settings or {}
+        values, names = ds.get("settings") or {}, ds.get("high_scores") or {}
+        if not (values or names):
             return changed
-        self._log("Applying text edits...", "info")
-        self._text_tmp = pad_temp.mkdtemp(prefix="pad_pbtext_")
-        patched = pb_text.patched_programs(
-            self.assets_dir, self._text_tmp, self._log)
-        return dict(changed, **patched)
+        from . import settings as pb_settings
+        try:
+            n, files = pb_settings.bake(self.assets_dir, values, names,
+                                        self._log, programs=changed)
+        except (ValueError, OSError) as e:
+            self._log("  ! Couldn't write the default settings (%s); the "
+                      "build keeps the game's own." % e, "warning")
+            return changed
+        out = dict(changed)
+        for rel, data in files.items():
+            dst = os.path.join(self._scratch(), "defaults",
+                               rel.replace("/", os.sep))
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as f:
+                f.write(data)
+            out[rel] = dst
+        return out
 
     def _changed_files(self):
         """``{rel: abs path}`` of every extracted file that differs from its
@@ -366,6 +427,8 @@ class WritePipeline(BasePipeline):
         except (tarfile.TarError, OSError) as e:
             raise PipelineError("Repack", f"Building the update failed: {e}")
         self._check_cancel()
+
+        self._random_clips(self.original_upd)              # PAD-2135
 
         self._set_phase(3)
         size = os.path.getsize(self.output_upd)

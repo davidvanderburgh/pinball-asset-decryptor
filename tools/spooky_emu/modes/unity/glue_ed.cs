@@ -206,6 +206,8 @@ public static class Glue {
     }
 
     public static bool HasPlayers() { var g = G; return g != null && g.players != null && g.players.Count > 0; }
+    // PAD-2137: the players in the game (co-op's team score and banner)
+    public static int NumPlayers() { return HasPlayers() ? G.players.Count : 0; }
     public static long PlayerScore() { return HasPlayers() ? G.getPlayerScore(G.getCurrentPlayer()) : 0; }
     public static void Award(long ask) { G.addScore((int)Math.Min(ask, int.MaxValue), false); }
     public static string ScoreNote() { return "addScore(amount, applyMux: false)"; }

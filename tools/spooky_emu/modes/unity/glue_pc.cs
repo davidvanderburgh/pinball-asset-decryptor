@@ -40,6 +40,7 @@ public class Hook : Mode {
 #if !TCM
     public override bool sw_any(int sw, string name, int state) {
         if (PadVideo.Owns(sw)) return false;     // PAD-1675: a play's buttons are its own (Start would add a player)
+        if (PadPage.Owns(sw)) return false;      // PAD-2130: the settings page's flipper buttons, while it is open
         try {
             if (state == 1 && name == "startButton") Glue.StartPressed();
             if (state == 1) Loader.Runtime.OnSwitch(sw);
@@ -56,7 +57,7 @@ public class Hook : Mode {
 
     // Texas Chainsaw's generated handlers call this (one per switch, the number baked in)
     public static bool Hit(int sw) {
-        if (PadVideo.Owns(sw)) return false;     // PAD-1675: a play's buttons are its own
+        if (PadVideo.Owns(sw) || PadPage.Owns(sw)) return false;     // PAD-1675, PAD-2130: a play's or the settings page's buttons
         try { Loader.Runtime.OnSwitch(sw); } catch (Exception e) { Loader.Log("switch: " + e); }
         return true;
     }
@@ -366,6 +367,9 @@ public static class Glue {
     }
 
     public static bool HasPlayers() { var g = G; return g != null && g.players != null && g.players.Count > 0; }
+
+    // PAD-2137: the players in the game (co-op's team score and banner)
+    public static int NumPlayers() { return HasPlayers() ? G.players.Count : 0; }
 
     // ---- lamps, coils, balls (PAD-1424)
     // Lamps by the game's LightConfig name.  Texas Chainsaw's Warden RGB system has an overlay layer

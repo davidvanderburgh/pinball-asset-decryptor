@@ -153,11 +153,13 @@ def test_the_runtime_reads_shared_values_where_the_app_puts_them():
     assert int(re.search(r"#define MSET_BASE\s+(0x[0-9a-f]+)u", src).group(1), 16) == MS.SHARED_BASE
     # Simon (2026-12-02): the runtime keeps up to 16 - MORE SETTINGS still shares at most MAX_VALUES, sub-pages more
     assert re.search(r"#define MSET_N\s+(\d+)", src).group(1) == str(MS.MSET_MAX) and MS.MAX_VALUES <= MS.MSET_MAX
-    assert '"/usr/local/padmode/%s", "/dump/%s"' % (MS.SHARED_CFG, MS.SHARED_CFG) in src
+    files = re.search(r"MSET_FILES\[\] = \{([^}]*)\}", src).group(1)
+    for folder in ("/usr/local/padmode/", "/games/pad/padmode/", "/dump/"):   # PAD-2141: Spike 3's folder too
+        assert '"%s%s"' % (folder, MS.SHARED_CFG) in files
     # every setting's reader takes its address through setting_addr (a row's, or a shared word)
     for reader in ("coop.setting = setting_addr(", "hand.setting = setting_addr(", "sndm_live = setting_addr(",
                    "pic_set[w].live = (unsigned)setting_addr(", "return only && v && !sw ? setting_addr(v)",
-                   "scnv_live = (unsigned)setting_addr(scnv_live)"):   # PAD-1390: IMAGE SET
+                   "scnv_live = setting_addr(scnv_live)"):   # PAD-1390: IMAGE SET
         assert reader in src, reader
     # the rows are watched before the card's "only" gate, so a card of settings alone has them too
     assert src.index("mset_arm();") < src.index("clipv_arm();")

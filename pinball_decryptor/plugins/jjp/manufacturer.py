@@ -63,11 +63,15 @@ def _find_fl_dat(candidate_dirs):
 # We pass ``None`` so they auto-scan the mounted partition — slower on the
 # first run but works without any pre-cached state.
 
+#: PAD-2135: a clip outside the game's assets (the machine's own files) plays as it is
+MC_SYSTEM = "This clip is one of the machine's own files, not the game's, so it always plays as it is."
+
+
 class _ExtractWrapper(StandaloneDecryptPipeline):
     def __init__(self, image_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb,
                  extract_graphics=True, extract_sounds=True,
-                 full_dump=False):
+                 full_dump=False, videos_only=False):
         super().__init__(
             image_path=image_path,
             output_path=output_dir,
@@ -77,6 +81,7 @@ class _ExtractWrapper(StandaloneDecryptPipeline):
             extract_graphics=extract_graphics,
             extract_sounds=extract_sounds,
             full_dump=full_dump,
+            videos_only=videos_only,
         )
 
 
@@ -186,6 +191,14 @@ class JJPManufacturer(Manufacturer):
     games = _GAMES
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=False, iso=True,
+        # No Text tab (PAD-2159): the game program is a native ELF sealed by
+        # Sentinel LDK, string literals included, so its words can't be
+        # found or patched; edata holds pictures, clips, sounds and fonts,
+        # and the words in pictures are on the Images tab already.  (The
+        # Godfather's .rtf files are artists' layout notes, never drawn.)
+        # PAD-2127: the Video tab's "Check image..." quality report and its
+        # source search read this maker's clips through extract_videos().
+        video_quality_report=True, video_source_search=True,
         # Direct-SSD: read/write against the game SSD directly (no
         # ISO intermediate).  Surfaces the "From ISO / From SSD"
         # radio on the Extract + Write tabs.
@@ -214,14 +227,20 @@ class JJPManufacturer(Manufacturer):
         # full_dump knobs.
         asset_filters=True,
         replace_audio=True,
-        # Per-slot "keep full length" override on the Replace-Audio tab: JJP
-        # trims every track to its original slot length by default
-        # (audio_forces_length_match), but a slot the game doesn't immediately
-        # play another sound over (e.g. the end-of-game cue before attract) can
-        # hold a longer replacement.  fl.dat has no size field and the encryptor
-        # forges CRCs for any size, so a longer file validates + boots fine; the
-        # only question is runtime (whether the show cuts it), which is up to the
-        # user to test on the machine.
+        # PAD-2140: the Default Settings tab - read from a boot of the game on
+        # the Emulate tab, carried to the machine by PAD's modes runtime
+        # (plugins/jjp/settings.py).
+        settings_editor=True,
+        audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
+        # The list of replacements that keep their own length, handed to the
+        # Write as keep_full_length_names.  PAD-2161: every replacement keeps
+        # it by default (audio_grows) and the Audio tab's "Cut to the
+        # original's length" takes one out of the list; this flag is what
+        # carries the list to the pipeline.  fl.dat has no size field and the
+        # encryptor forges CRCs for any size, so a longer file validates and
+        # boots.  Sonic-era images (asset scheme 3) are the exception: they pin
+        # every file's byte count, so there a sound is fitted into the
+        # original's slot whatever the list says.
         audio_keep_length_override=True,
         # JJP ships loose video containers (.webm/.mp4/.mov/.avi) that the
         # generic changed-file repack re-encrypts like any other asset, so a
@@ -360,18 +379,28 @@ class JJPManufacturer(Manufacturer):
     )
 
     def audio_length_note(self):
-        return ("Jersey Jack automatically matches every track to its original "
-                "slot length on Write — a longer replacement is trimmed to fit "
-                "and a shorter one padded with silence, regardless of the "
-                "“Trim / pad” box. Tick the “Full” box on an individual slot to "
-                "keep that replacement's full length instead — best for a cue "
-                "nothing plays over (e.g. the end-of-game track before attract); "
-                "the game may still cut it short, so test on the machine.")
+        return ("Each replacement plays at its own length, longer or shorter "
+                "than the original. Tick Cut to the original's length to fit "
+                "longer ones to the sound they replace. On Sonic-era games "
+                "every sound keeps its original length, because the game "
+                "stores each one at a fixed size.")
 
     def audio_forces_length_match(self, assets_dir=None):
-        # JJP's Write always trims/pads to the original slot length, so the
-        # "Trim / pad" checkbox is forced on + disabled (see audio_length_note).
+        # The slot's length is not a free choice on JJP: the Trim / pad box is
+        # hidden, and audio_grows() decides instead (full length unless cut).
         return True
+
+    def audio_grows(self, assets_dir=None):
+        # PAD-2161: a longer replacement plays whole by default.  Which image
+        # scheme the card uses (Sonic-era pins sizes) is only known at the
+        # Write, which fits the sound there and says so in the log.
+        return True
+
+    def video_variants_offer(self, assets_dir, rels):
+        # PAD-2135: random clips, kept with the title's modes (plugins/mode_clips.py); jjpmodes.so picks one
+        # each time the game opens the clip
+        from .. import mode_clips as MC
+        return MC.offer(rels, "", lambda rel: MC_SYSTEM if rel.startswith("system/") else "")
 
     def video_size_limit(self, assets_dir, rel, slot):
         """Simon (2026-11-21): a bigger clip is offered (untested); a
@@ -428,6 +457,15 @@ class JJPManufacturer(Manufacturer):
                                extract_graphics=extract_graphics,
                                extract_sounds=extract_sounds,
                                full_dump=full_dump)
+
+    def extract_videos(self, image_path, out_dir, log=None, progress=None,
+                       cancel=None):
+        """Decrypt only the install ISO's video clips (PAD-2127)."""
+        from ...core.image_videos import run_extract
+        return run_extract(
+            lambda *cbs: _ExtractWrapper(image_path, out_dir, *cbs,
+                                         videos_only=True),
+            log=log, progress=progress, cancel=cancel)
 
     def make_dongle_extract_pipeline(self, input_path, output_dir,
                                      log_cb, phase_cb, progress_cb, done_cb,

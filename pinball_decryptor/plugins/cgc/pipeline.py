@@ -253,7 +253,7 @@ class ExtractPipeline(BasePipeline):
             self.executor.run(
                 _dd_range(img_exec, p3_exec, data_part['start_bytes'],
                           data_part['size_bytes']),
-                timeout=900,
+                timeout=_dd_timeout(data_part['size_bytes']),
             )
             self._progress(50, 100, "dump emmc.img")
             self._log("Dumping emmc.img from P3...", "info")
@@ -298,7 +298,7 @@ class ExtractPipeline(BasePipeline):
             self.executor.run(
                 _dd_range(emmc_exec, inner_exec, inner_part['start_bytes'],
                           inner_part['size_bytes']),
-                timeout=900,
+                timeout=_dd_timeout(inner_part['size_bytes']),
             )
             # emmc.img is consumed too now -- the rest of Extract only reads
             # inner.img (rdump of the asset subtree).  Free it so the rdump
@@ -425,6 +425,10 @@ class ExtractPipeline(BasePipeline):
         n = generate_checksums(
             self.output_dir, log_cb=self._log, progress_cb=self._progress,
             exclude_dirs=set(_DERIVED_SUBDIRS))
+        # PAD-2159: the WPC ROM's display text for the Text tab (after the
+        # baseline, so text/ is never listed in it)
+        from . import wpc_text
+        wpc_text.extract_text(self.output_dir, self._log)
 
         dmd_help = ""
         if dmd_results is not None:
@@ -855,6 +859,16 @@ class WritePipeline(BasePipeline):
         except VM.CGCVideoModeError as e:
             raise PipelineError("Write", f"{e} Nothing was written; the "
                                 f"original image is unchanged.")
+        # PAD-2159: the Text tab's edits into the game ROM, before the diff
+        from . import wpc_text
+        try:
+            n_text = wpc_text.apply_text_edits(self.assets_dir, self._log)
+        except (OSError, ValueError) as e:
+            raise PipelineError("Text", f"{e}. Nothing was written; the "
+                                f"original image is unchanged.")
+        if n_text:
+            self._log(f"Text: {n_text} line(s) put into the game program",
+                      "success")
         changed, missing = _diff_assets(self.assets_dir, baseline,
                                         log=self._log)
         # PAD-877: C under pad_mods/ is built for the machine in phase 3,
@@ -934,7 +948,7 @@ class WritePipeline(BasePipeline):
             self.executor.run(
                 _dd_range(out_exec, p3_exec, data_part['start_bytes'],
                           data_part['size_bytes']),
-                timeout=900,
+                timeout=_dd_timeout(data_part['size_bytes']),
             )
             # CGC ships every installer with P3's journal DIRTY (the factory
             # pulled the card without unmounting; `needs_recovery` is set and
@@ -965,7 +979,7 @@ class WritePipeline(BasePipeline):
             self.executor.run(
                 _dd_range(emmc_exec, inner_exec, inner_part['start_bytes'],
                           inner_part['size_bytes']),
-                timeout=900,
+                timeout=_dd_timeout(inner_part['size_bytes']),
             )
             # Stock inner game filesystems ship clean today, but this is the
             # other fs we edit with journal-bypassing debugfs -- same replay
@@ -984,6 +998,9 @@ class WritePipeline(BasePipeline):
             if game_key == "cactus_canyon":
                 self._fit_cc_bank(inner_exec, changed,
                                   inner_root_to_assets_root)
+            else:
+                self._fit_jps_banks(inner_exec, changed,
+                                    inner_root_to_assets_root)
             self._log("Writing modified files into inner ext4 via debugfs...",
                       "info")
             self._write_modified_files(
@@ -1001,7 +1018,8 @@ class WritePipeline(BasePipeline):
             # dropped (same rounding trap as the extract dd's above).
             self.executor.run(
                 _dd_range(inner_exec, emmc_exec, 0, inner_part['size_bytes'],
-                          seek=inner_part['start_bytes']), timeout=900)
+                          seek=inner_part['start_bytes']),
+                timeout=_dd_timeout(inner_part['size_bytes']))
 
             self._log("Re-packing installer P3 (emmc.img into P3)...", "info")
             emmc_meta = _parse_inode_meta(
@@ -1036,7 +1054,8 @@ class WritePipeline(BasePipeline):
             try:
                 self.executor.run(
                     _dd_range(p3_exec, out_exec, 0, data_part['size_bytes'],
-                              seek=data_part['start_bytes']), timeout=1800)
+                              seek=data_part['start_bytes']),
+                    timeout=_dd_timeout(data_part['size_bytes'], 1800))
             except Exception:
                 # A failed/partial write-back leaves the output half-stock,
                 # half-modified: complete-looking, flashable, and broken.
@@ -1163,6 +1182,72 @@ class WritePipeline(BasePipeline):
                       "warning")
         self._log("  Shorter files fit: about 10 s of sound per MB.",
                   "warning")
+
+    def _fit_jps_banks(self, inner_exec, changed, inner_root):
+        """Cut Pulp Fiction's longer sounds back if the card has no room.
+
+        The repack pre-step let each replacement keep its own length, so a
+        ``data/*.bnk`` grows with a longer one (PAD-2161).  Like Cactus
+        Canyon's bank, it may only grow while :data:`CC_BANK_HEADROOM` of
+        the game partition stays free.  Past that, every grown bank is
+        rebuilt from the card's own copy with each replacement fitted to its
+        original length, and each cut is named in the log.
+        """
+        from .jps_bnk import repack_bnk
+        root = inner_root.rstrip("/")
+
+        def card_size(r):
+            m = re.search(r"\bSize:\s*(\d+)",
+                          self._inner_stat(inner_exec, f"{root}/{r}"))
+            return int(m.group(1)) if m else 0
+
+        sizes = {r: card_size(r) for r in changed}
+        banks = [r for r, p in changed.items()
+                 if r.lower().endswith(".bnk") and os.path.isfile(p)
+                 and os.path.getsize(p) > sizes[r]
+                 and os.path.isdir(p[:-4])]
+        if not banks:
+            return
+        grow = sum(max(0, os.path.getsize(p) - sizes[r])
+                   for r, p in changed.items() if os.path.isfile(p))
+        stats = self.executor.run(
+            f"debugfs -R stats {shlex.quote(inner_exec)} 2>&1", timeout=60)
+        free = re.search(r"^Free blocks:\s*(\d+)", stats, re.M)
+        bsize = re.search(r"^Block size:\s*(\d+)", stats, re.M)
+        if not (free and bsize):
+            raise PipelineError("Write",
+                f"Could not read the game partition's free space "
+                f"(debugfs stats):\n{stats.strip()[:400]}")
+        free = int(free.group(1)) * int(bsize.group(1))
+        mb = 1024 * 1024
+        if grow + CC_BANK_HEADROOM <= free:
+            self._log(
+                f"  The sound banks grow by {grow / mb:.1f} MB for the "
+                f"longer sounds; {(free - grow) / mb:.1f} MB of the card's "
+                f"game partition stays free.", "info")
+            return
+        self._log(
+            f"  The longer sounds need {grow / mb:.1f} MB more on the card, "
+            f"but its game partition has {free / mb:.1f} MB free and "
+            f"{CC_BANK_HEADROOM // mb} MB of that must stay free for the "
+            f"machine. Each was cut to its original length instead.",
+            "warning")
+        card = pad_temp.mkdtemp(prefix="pad_pf_bnk_")
+        try:
+            for rel in banks:
+                host = changed[rel]
+                card_bnk = os.path.join(card, os.path.basename(host))
+                dump = shlex.quote(
+                    f"dump {_quote_dbg(f'{root}/{rel}')} "
+                    f"{_quote_dbg(self.executor.to_exec_path(card_bnk))}")
+                self.executor.run(
+                    f"debugfs -R {dump} {shlex.quote(inner_exec)} 2>&1",
+                    timeout=600)
+                summary = repack_bnk(card_bnk, host[:-4], host)
+                for note in summary.get("clamp_notes", []):
+                    self._log(f"    {rel}: {note}", "warning")
+        finally:
+            shutil.rmtree(card, ignore_errors=True)
 
     def _inner_stat(self, inner_exec, path):
         cmd = shlex.quote(f"stat {_quote_dbg(path)}")
@@ -2035,6 +2120,12 @@ def _diff_assets(assets_dir, baseline, log=None):
     # the project's video modes (PAD-1676): built into pad_mods/, never shipped.
     _skip_top = (set(_DERIVED_SUBDIRS) | {ORIG_DIR} | set(NON_ASSET_DIRS)
                  | {M.MODS_DIR, VM.MODES_DIR})
+    # PAD-2159: the Text tab's text/strings.tsv is the app's, not the game's
+    # (unless the game ships a text/ folder of its own)
+    from ...core.text_manifest import RELDIR as _TEXT_DIR
+    if not any(r.replace("\\", "/").startswith(_TEXT_DIR + "/")
+               for r in baseline):
+        _skip_top.add(_TEXT_DIR)
     # Directories the inner ext4 is known to have -- every directory the
     # baseline lists a file in, plus the assets root.  A new file anywhere
     # else ships too (a mod's own ``custom_modes/mod.c`` or ``lib/custom.so``,
@@ -2137,6 +2228,16 @@ def _repack_modified_jps_bnks(assets_dir, baseline=None, log=None):
     byte-for-byte build that reported success while dropping the mod.
     """
     from .jps_bnk import repack_bnk
+    from ...core.audio_cut import cut_check
+    # A replacement keeps its own length unless the user ticked "Cut to the
+    # original's length" for it (or for all); the repack rewrites the
+    # bank's sound list to match (PAD-2161).  _fit_jps_banks cuts them back
+    # if the card hasn't the room.
+    cut = cut_check(assets_dir)
+
+    def grow(wav_path):
+        return not cut(os.path.relpath(wav_path, assets_dir))
+
     decoded_subdir_files = set()
     for dirpath, dirnames, filenames in os.walk(assets_dir):
         for d in dirnames:
@@ -2190,7 +2291,8 @@ def _repack_modified_jps_bnks(assets_dir, baseline=None, log=None):
             # verbatim, so calling it is safe even if our gate is imprecise.
             tmp_path = bnk_sibling + ".repack_tmp"
             try:
-                summary = repack_bnk(bnk_sibling, subdir_path, tmp_path)
+                summary = repack_bnk(bnk_sibling, subdir_path, tmp_path,
+                                     grow=grow)
             except Exception as e:
                 if os.path.exists(tmp_path):
                     try:
@@ -2243,10 +2345,13 @@ def _repack_modified_jps_bnks(assets_dir, baseline=None, log=None):
                     f"stray WAVs that don't belong to this bank, and "
                     f"build again.")
             if summary.get("modified_count", 0) > 0:
-                # Surface any length clamp -- a music replacement longer or
-                # shorter than the stock slot is trimmed/padded to fit (JPS
-                # slots are fixed-length), and the user should know their
-                # clip was cut rather than think the tool misbehaved.
+                # Surface any length clamp -- a replacement fitted to the
+                # stock length is cut or padded, and the user should know
+                # their clip was cut rather than think the tool misbehaved.
+                if summary.get("grown") and log:
+                    n = len(summary["grown"])
+                    log(f"  {d}: {n} sound{'s' if n != 1 else ''} keep "
+                        f"their own length.", "info")
                 for note in summary.get("clamp_notes", []):
                     if log:
                         log(f"  Note: {note}.", "warning")
@@ -2616,6 +2721,14 @@ def _pow2_dividing(*values, cap=1 << 20):
     while b > 1 and any(v % b for v in values):
         b >>= 1
     return b
+
+
+def _dd_timeout(size, floor=900):
+    """Seconds to allow a :func:`_dd_range` copy of *size* bytes: at least *floor*, and at
+    least one second per MiB. A card image on a slow USB drive or a network share reaches
+    Linux at a few MB/s, and a flat 15 minutes failed a 3 GiB partition copied at under
+    3.6 MB/s (PAD-2124, Cactus Canyon from D: through WSL at 2 MB/s)."""
+    return max(int(floor), int(size or 0) // (1 << 20))
 
 
 def _dd_range(src, dst, start, size, seek=0):

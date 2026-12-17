@@ -93,9 +93,9 @@ def test_the_runtime_routes_at_screens_to_the_drawn_cards():
 def test_the_spike3_note_says_what_is_left_out():
     note = CP.A64_LEFT_OUT
     assert "picture card" in note and "award cards" in note
-    # PAD-2015: the videos are drawn as short loops now; only the End of Ball Bonus video stays out
+    # PAD-2015: the videos are drawn; PAD-2142: streamed, up to 2 minutes, and the End of Ball Bonus card shows too
     assert "video plays in its card's window" in note and "behind the award cards" in note
-    assert "up to its first 6 seconds" in note and "End of Ball Bonus video is left out" in note
+    assert "up to its first 2 minutes" in note and "End of Ball Bonus" in note and "left out" not in note
     assert "cannot play a video" not in note
 
 
@@ -106,16 +106,11 @@ def test_drawn_names_fit_the_runtime(name):
     assert len(name) < 24
 
 
-# ---- the co-op videos drawn as films (frame sheets the runtime steps through)
+# ---- the co-op videos drawn as films (PAD-2142: film files beside mode.so the runtime streams)
 
-def test_film_sheet_and_line():
-    from PIL import Image
-    frames = [Image.new("RGBA", (100, 50), (i, 0, 0, 255)) for i in range(7)]
-    sheet, n, cols = CP.film_sheet(frames, 256)
-    assert (n, cols) == (7, 2) and sheet.size == (200, 200)       # 2 across, 4 down
-    assert sheet.getpixel((150, 120))[:3] == (5, 0, 0)            # frame 5: column 1, row 2
-    line = CP.film_line("PadCoopFilm0", (80, 170.5, 380, 306), (100, 50), n, cols, 10)
-    assert line == "drawn_film PadCoopFilm0 800 1705 3800 3060 100 50 7 2 10"
+def test_film_line():
+    line = CP.film_line("PadCoopFilm0", (80, 170.5, 380, 306), "coopfilm1.padfilm")
+    assert line == "drawn_video PadCoopFilm0 800 1705 3800 3060 coopfilm1.padfilm"
     assert CP.film_window() == (80, 170, 380, 306)
 
 
@@ -141,27 +136,27 @@ def test_a_spike3_card_draws_its_videos_as_films(tmp_path):
     from pinball_decryptor.plugins.stern import mode_write as MW
     text = MW.coop_drawn_into(result, project, str(tmp_path / "scratch"), ffmpeg=ffmpeg)
     lines = text.splitlines()
-    films = {line.split()[1]: line.split() for line in lines if line.startswith("drawn_film ")}
+    films = {line.split()[1]: line.split() for line in lines if line.startswith("drawn_video ")}
     assert set(films) == {CP.DRAWN_FILM % n1, CP.DRAWN_CER_FILM}
     assert "char_clip %d @%s" % (n1, CP.DRAWN_FILM % n1) in lines and "ceremony @%s -" % CP.DRAWN_CER_FILM in lines
     assert sum(line.startswith("char_clip ") for line in lines) == 1      # no video, no film
-    got = gfx_set.read(pathlib.Path(result.asset_files[0][1]).read_bytes())
-    pics = {p["name"]: p for p in got["pictures"]}
+    files = dict(result.asset_files)
+    assert set(files) == {CP.DRAWN_SET, CP.FILM_FILE % n1, CP.CER_FILM_FILE}
     for name, f in films.items():
-        fw, fh, n, cols = (int(v) for v in f[6:10])
-        assert n >= CP.DRAWN_FILM_FPS and cols * fw <= pics[name]["w"] <= CP.DRAWN_SHEET_SIDE
-        assert -(-n // cols) * fh <= pics[name]["h"]
-    # a 2-second video gives at most 2 seconds of frames; the ceremony film fills the glass
-    assert int(films[CP.DRAWN_FILM % n1][8]) <= 2 * CP.DRAWN_FILM_FPS
-    assert films[CP.DRAWN_CER_FILM][2:6] == ["0", "0", "13600", "7680"]
+        got = CP.film_read(files[f[6]])
+        # a 2-second video gives at most 2 seconds of frames, each a JPEG
+        assert CP.DRAWN_FILM_FPS <= len(got["frames"]) <= 2 * CP.DRAWN_FILM_FPS
+        assert all(fr[:2] == b"\xff\xd8" for fr in got["frames"])
+    assert (CP.film_read(files[CP.CER_FILM_FILE])["w"], CP.film_read(files[CP.CER_FILM_FILE])["h"]) == CP.DRAWN_CER_FRAME
+    assert films[CP.DRAWN_CER_FILM][2:6] == ["0", "0", "13600", "7680"]    # the ceremony film fills the glass
 
 
 def test_the_runtime_steps_films_and_routes_at_clips_to_them():
     src = RUNTIME.read_text(encoding="utf-8")
-    assert 'if (str_starts(s, "drawn_film ")) { drawn_film_add(s + 11); return; }' in src
-    assert src.index('str_starts(s, "drawn_film ")') < src.index('str_starts(s, "drawn ")')
+    assert 'if (str_starts(s, "drawn_video ")) { drawn_video_add(s + 12); return; }' in src
+    assert src.index('str_starts(s, "drawn_video ")') < src.index('str_starts(s, "drawn ")')
     pub = _runtime_body("static void drawn_publish(void)\n{")
-    assert "% f->frames" in pub and "f->drawn++" in pub
+    assert "f->stream" in pub and "f->drawn++" in pub
     show = _runtime_body("static void coop_clip_show(")
     assert "drawn_film_show(" in show
     assert "drawn_film_show(" in _runtime_body("static void coop_cards_show(")
@@ -191,7 +186,7 @@ def test_many_characters_still_fit_the_set(tmp_path):
     result = SimpleNamespace(asset_files=[], lines=[])
     from pinball_decryptor.plugins.stern import mode_write as MW
     text = MW.coop_drawn_into(result, project, str(tmp_path / "scratch"))
-    size = pathlib.Path(result.asset_files[0][1]).stat().st_size
+    size = pathlib.Path(dict(result.asset_files)[CP.DRAWN_SET]).stat().st_size
     assert size <= CP.DRAWN_SET_MAX
     kept = [line.split() for line in text.splitlines() if line.startswith("drawn ")]
     if any(len(k) == 9 for k in kept):                          # kept smaller: the Write log says so

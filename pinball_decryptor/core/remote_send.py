@@ -3855,7 +3855,7 @@ def check_layout(target, machine_layout, replace_ok=False):
         have = machine_layout.get(num)
         if have is None:
             bad.append("partition %d is missing" % num)
-        elif not spike2:
+        elif not spike2:  # parity: dispatch, each era has its own card layout check
             if have[0] != start or (ptype not in EXTENDED_TYPES and have[1] != sectors):
                 bad.append("partition %d is placed or sized differently" % num)
         elif num in raw:
@@ -3873,7 +3873,7 @@ def check_layout(target, machine_layout, replace_ok=False):
                        "on the machine, smaller than the %.0f MB this image needs"
                        % (num, have[1] * 512 / 1e6, sectors * 512 / 1e6))
     extra = sorted(set(machine_layout) - set(target.layout))
-    if spike2 and replace_ok and not _has_boot_menu(target):
+    if spike2 and replace_ok and not _has_boot_menu(target):  # parity: only Spike 2 multi-boot cards use partition 7
         # Simon (2026-11-27): a multi-boot card replaced by one game or a test card (the user was asked) - "leave
         # partition 7 unused": the Send never touches a partition the image hasn't
         extra = [n for n in extra if n < 7]
@@ -3884,7 +3884,7 @@ def check_layout(target, machine_layout, replace_ok=False):
     # is missing ... write the card instead"): say what the two cards are and what to do
     menu = _has_boot_menu(target)
     missing = sorted(set(target.layout) - set(machine_layout))
-    if spike2 and menu and missing:
+    if spike2 and menu and missing:  # parity: a Spike 3 multi-boot menu lives inside its games partition, not in the layout
         sizes = ""
         if 3 in target.layout and 3 in machine_layout:
             sizes = " (its game partition is %s; this image's is %s)" % (_gb(machine_layout[3][1]),
@@ -3894,6 +3894,7 @@ def check_layout(target, machine_layout, replace_ok=False):
                         "lays the machine's card out for it before it sends. Or write this image to the SD card "
                         "once; after that, new builds of it can be sent to the machine."
                         % (", ".join(map(str, missing)), sizes))
+    # parity: a Spike 3 multi-boot menu lives inside its games partition, not in the layout
     if spike2 and not menu and extra and not missing and max(extra) >= 7 and not replace_ok:
         raise SendError("The image's partitions don't match the machine's card (%s). If the machine runs a "
                         "multi-boot card, this one-game image can't replace one of its games: build the multi-boot "

@@ -29,6 +29,11 @@ class WilliamsManufacturer(Manufacturer):
     capabilities = Capabilities(
         extract=True, write=False, modpack=False,
         apply_delta=False, iso=False,
+        # No Text tab (PAD-2159) for the same reason: with no Write there
+        # is no way to put an edited line back on the machine.
+        # No Images tab (PAD-2158): there is no Write, and the game ROM
+        # draws every DMD frame in code, so there is no picture file to
+        # swap.  Extract's frames are captures, not the game's assets.
         # Runtime-capture pipeline via libpinmame (BSD-3-Clause).
         # The GUI surfaces this as a "Use PinMAME runtime capture"
         # toggle on the Extract tab — when checked, the same input

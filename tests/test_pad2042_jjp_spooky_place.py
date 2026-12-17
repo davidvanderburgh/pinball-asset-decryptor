@@ -70,7 +70,7 @@ def test_jjp_place_compiles_to_api_15_in_the_structs_order():
     order = re.findall(r"\(\*(\w+)\)|const char \*(?:const \*)?(\w+);", hdr.split("struct jm_mode {")[1].split("\n};")[0])
     order = [a or b for a, b in order]
     assert [f for f in order if f in fields] == fields[1:]     # C++20 designated initializers: the struct's order
-    assert re.search(r"#define JM_API 15\b", hdr) and "void jm_place_pass(void);" in hdr
+    assert re.search(r"#define JM_API (1[5-9]|[2-9][0-9])\b", hdr) and "void jm_place_pass(void);" in hdr
 
 
 def test_jjp_place_checks():

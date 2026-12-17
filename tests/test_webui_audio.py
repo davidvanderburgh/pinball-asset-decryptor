@@ -80,12 +80,19 @@ def test_state_after_manufacturer(tmp_path, mfr, era):
         s = w.state("audio")
         caps = w.window.current_mfr.capabilities
         want_col = ("loop" if caps.audio_loop_inject
-                    else "keep" if caps.audio_keep_length_override
+                    # PAD-2161: no per-file Full column where every
+                    # sound keeps its own length anyway
+                    else "keep" if (caps.audio_keep_length_override
+                                    and not w.window._audio_grow_active())
                     else "lvl" if caps.audio_level_offset else None)
         assert s["col"] == want_col
         assert s["level_cap"] == bool(caps.audio_level_offset)
-        assert s["adv_cap"] == (mfr == "stern")
+        # PAD-2124: the makers leveled at staging get the loudness row too
+        assert s["adv_cap"] == (mfr == "stern"
+                                or caps.audio_level_at_staging)
+        assert s["level_staged"] == caps.audio_level_at_staging
         assert s["adv_full"] == (era == "spike2")
+        assert s["adv_profile"] == (era in ("spike2", "spike3"))
         assert s["dups_cap"] == (mfr == "cgc")
         forced = mfr in ("jjp", "stern")
         assert s["trim_visible"] == (not forced)
@@ -120,13 +127,17 @@ def test_grow_active_on_every_spike2_card(tmp_path, monkeypatch):
         monkeypatch.setenv("PAD_STERN_AUDIO_GROW", "0")
         assert w.window._audio_grow_active() is False
         monkeypatch.delenv("PAD_STERN_AUDIO_GROW")
+        # PAD-2161: Spike 1 grows image.bin; SAM's flash image can't grow
         w.call("ui.set_era", "spike1")
+        assert w.window._audio_grow_active() is True
+        w.call("ui.set_era", "sam")
         assert w.window._audio_grow_active() is False
         # PAD-1186: a Spike 3 Write plays each sound at its own length too
         w.call("ui.set_era", "spike3")
         assert w.window._audio_grow_active() is True
+    # PAD-2161: JJP keeps every sound's own length by default
     with web_app(tmp_path / "b", mfr="jjp", settings=settings) as w:
-        assert w.window._audio_grow_active() is False
+        assert w.window._audio_grow_active() is True
 
 
 def test_profile_button_contract(tmp_path):
@@ -444,6 +455,22 @@ def test_advanced_dialog_is_loudness_only_off_spike2(tmp_path, era):
         assert w.state("audio")["adv_marker"] is False
         w.call("audio.advanced_set", dict(data["cfg"], loudness_db=3))
         assert w.state("audio")["adv_marker"] is True
+
+
+def test_advanced_dialog_on_spike3_normalizes_and_profiles(tmp_path):
+    """Spike 3 reads only the loudness row, but its encoder normalizes to
+    full scale when the match is off, as Spike 2's does, and Profile vs
+    stock is offered there too (PAD-2145)."""
+    with web_app(tmp_path, mfr="stern", era="spike3") as w:
+        s = w.state("audio")
+        assert s["adv_full"] is False
+        assert s["adv_profile"] is True
+        data = w.call("audio.advanced_get")
+        assert data["full"] is False and data["norm"] is True
+        assert [c["label"] for c in data["loudness"]][1] == \
+            "Normalize each replacement to full scale"
+        w.call("audio.advanced_set", dict(data["cfg"], slot_seed=True))
+        assert w.state("audio")["adv_marker"] is False
 
 
 def test_stern_keep_whole_menu(tmp_path):

@@ -811,7 +811,9 @@ function fitGeom(g) {
   return { x: Math.max(0, Math.min(g.x, vw - w)), y: Math.max(0, Math.min(g.y, vh - h)), w, h };
 }
 
-export function Modal({ title, icon, onClose, wide, xwide, children, footer, cls = "", remember }) {
+// sticky: a click outside does not close it (Simon, 2026-12-16: "I clicked away and ... lost that window with no way to
+// get it back") - for a dialog whose answer or result matters; Escape and its own buttons still do
+export function Modal({ title, icon, onClose, wide, xwide, children, footer, cls = "", remember, sticky }) {
   const scrimRef = useRef(null);
   const boxRef = useRef(null);
   const [geom, setGeom] = useState(() => (remember ? loadGeom(remember) : null));
@@ -854,7 +856,7 @@ export function Modal({ title, icon, onClose, wide, xwide, children, footer, cls
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
-  return html`<div class="scrim" ref=${scrimRef} onMouseDown=${(e) => { if (e.target === e.currentTarget && onClose) onClose(); }}>
+  return html`<div class="scrim" ref=${scrimRef} onMouseDown=${(e) => { if (e.target === e.currentTarget && onClose && !sticky) onClose(); }}>
     <div class=${cx("modal", wide && "wide", xwide && "xwide", remember && "movable", g && "placed", cls)} ref=${boxRef}
       role="dialog" aria-modal="true" aria-label=${title}
       style=${g ? `left:${g.x}px;top:${g.y}px;width:${g.w}px;height:${g.h}px` : null}>

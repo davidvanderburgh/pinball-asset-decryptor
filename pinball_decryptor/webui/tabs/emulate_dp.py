@@ -235,15 +235,23 @@ class EmulateDPTab(RigTabMixin, TabService):
                          name="pad-dp-switches").start()
         return True
 
-    def launch_update(self, path):
+    def launch_update(self, path, pad_overlay=""):
         """Start the rig on the picked image with *path* (an update .zip)
-        laid over it, exactly as the Start button."""
+        laid over it, exactly as the Start button.  *pad_overlay* (PAD-2155:
+        the Modes tab's Try it) is the staged pad folder: its modes/ play in
+        the game as a Multi-boot card's would (run_game.sh PADMODES_DIR)."""
         path = (path or "").strip()
         if not path or self._busy:
             return False
+        self._pad_overlay = pad_overlay or ""
         self.dp_emulate_zip_var.set(path)
-        self._start_async()
+        try:
+            self._start_async()             # reads it before any worker starts
+        finally:
+            self._pad_overlay = ""          # a refused start leaves nothing for the next one
         return True
+
+    launch_file = launch_update             # the Modes tab's Try it calls launch_file
 
     # ------------------------------------------------------------------
     # the switch window
@@ -341,9 +349,16 @@ class EmulateDPTab(RigTabMixin, TabService):
         self._set_go("Cancel", True)
         _vol, muted = load_audio_ctl()
         args = [_rig.wsl_path(img)] + ([_rig.wsl_path(upd)] if upd else [])
+        # PAD-2155: a Try it from the Modes tab, for this start only
+        pad = getattr(self, "_pad_overlay", "") or ""
+        self._pad_overlay = ""
+        modes = os.path.join(pad, "modes") if pad and os.path.isdir(os.path.join(pad, "modes")) else pad
+        overlay = ["PADMODES_DIR=%s" % _rig.wsl_path(modes)] if modes else []
 
         def work():
             try:
+                if modes:
+                    self._log("DP: with your custom modes (Modes tab, Try it): %s" % modes)
                 self._log("DP: starting %s%s (a first start copies the game "
                           "off the image - a few minutes; the next is quick)."
                           % (os.path.basename(img),
@@ -354,7 +369,7 @@ class EmulateDPTab(RigTabMixin, TabService):
                         "watch.sh", *args,
                         env=["PAD_VISIBLE=1",
                              "PAD_AUDIO=%d" % (0 if muted else 1),
-                             "PAD_LABEL=PAD"] + rigslot.board_env()
+                             "PAD_LABEL=PAD"] + overlay + rigslot.board_env()
                         + rigslot.quiet_env()),
                     timeout=3600, on_line=self._footer_line)
                 if self._cancelling:

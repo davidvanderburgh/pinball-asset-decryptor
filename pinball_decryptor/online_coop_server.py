@@ -95,7 +95,7 @@ def fit_state(state, campaign):
 
 
 def game_points(report, goal):
-    """What *report* adds for the campaign's *goal*: the score (once in a co-op game, every player's otherwise), or the
+    """What *report* adds for the campaign's *goal*: the score (once when a co-op game's players share one, every player's otherwise), or the
     online count the goal names. 0 for a report with nothing to count."""
     if goal.get("kind") == "count":
         n = (report.get("counts") or {}).get(goal.get("count"))
@@ -103,7 +103,10 @@ def game_points(report, goal):
     scores = [s for s in report.get("scores") or [] if isinstance(s, int) and not isinstance(s, bool) and s >= 0]
     if not scores:
         return 0
-    pts = max(scores) if report.get("game_type") == "cooperation" else sum(scores)
+    # a Stern co-op game is one shared score, the same for every player; PAD-2137: Jersey Jack, Spooky and Pinball
+    # Brothers co-op keeps each player's own score, and the team's is their sum
+    shared = report.get("game_type") == "cooperation" and len(set(scores)) == 1
+    pts = scores[0] if shared else sum(scores)
     return pts if pts <= POINTS_MAX else 0
 
 

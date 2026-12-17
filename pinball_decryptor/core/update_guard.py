@@ -57,6 +57,38 @@ NET_WORDS = ("STERN UPDATE", "NOT INSTALLED", "THIS CARD IS", "UPDATED WITH PAD"
 USB_MESSAGE = screen_text(*USB_WORDS)
 NET_MESSAGE = screen_text(*NET_WORDS)
 
+# Simon (2026-12-17): "Press Install twice". A game program a Write changed (plugins/stern/auto_update.py) never asks
+# for an install by itself, so an install asked for there is a person pressing INSTALL in Stern's service menu. The
+# first press is refused and the screen asks to press it again; a second press within TWICE_SECONDS installs Stern's
+# update. A game the guard cannot see changed (not in PROGRAMS, or its bytes differ) keeps the USB stick as the only
+# way, as before: there the game asks every ten minutes by itself, so a "second press" could be the game's own.
+#: the game programs on this card whose automatic install a Write turned off: "path size offset hexbytes" a line
+PROGRAMS = '/etc/pad-update-guard.programs'
+#: when the first press was refused (seconds since 1970), on the dump partition
+ASKED = '/dump/pad-update-asked'
+#: the names of the waiting download the screen has already told about (it tells once per download)
+TOLD = '/dump/pad-update-told'
+#: how long after the first press a second one installs (seconds)
+TWICE_SECONDS = 30 * 60
+#: how long the screen shows the "press again" and "downloaded" messages (seconds) before the game comes back
+TELL_SECONDS = 15
+#: what the screen says after the first press
+CONFIRM_WORDS = ("UPDATE REPLACES", "PAD CHANGES", "PRESS INSTALL", "AGAIN TO CONFIRM")
+#: Simon (2026-12-17, on the table): "it didn't say WHERE or how to press install again" - the next screen does
+WHERE_WORDS = ("TO INSTALL IT,", "PRESS INSTALL IN", "SOFTWARE UPDATE", "WITHIN 30 MIN")
+#: how long each of those two shows (seconds)
+CONFIRM_SECONDS = 10
+#: and once, at the power-up after Insider Connected finished downloading an update (nothing was asked for)
+WAITING_WORDS = ("STERN UPDATE", "DOWNLOADED", "NOT INSTALLED:", "CARD USES PAD")
+#: Simon (2026-12-17): after those, where the whole story is ("Details of how this works on the PAD github...")
+HELP_WORDS = ("HOW THIS WORKS:", "SEE PAD'S HELP", "OR PAD'S PAGE", "ON GITHUB")
+#: how long that shows (seconds)
+HELP_SECONDS = 8
+CONFIRM_MESSAGE = screen_text(*CONFIRM_WORDS)
+WHERE_MESSAGE = screen_text(*WHERE_WORDS)
+WAITING_MESSAGE = screen_text(*WAITING_WORDS)
+HELP_MESSAGE = screen_text(*HELP_WORDS)
+
 GUARD_BEGIN = '# >>> PAD update guard (PAD-1585) >>>'
 GUARD_END = '# <<< PAD update guard <<<'
 
@@ -64,7 +96,8 @@ GUARD_LINES = [
     GUARD_BEGIN,
     "# This card was built with PAD: a Stern update would put Stern's files over the owner's. An update waiting",
     "# on a USB stick or downloaded over Insider Connected is not installed and the screen says so; a USB stick",
-    "# holding a file named %s* hands this power-up's update to Stern's updater below." % PASS_MARKER,
+    "# holding a file named %s* hands this power-up's update to Stern's updater below. On a game whose" % PASS_MARKER,
+    "# automatic install PAD turned off, INSTALL pressed twice in the service menu installs it too.",
     'pad_spk() {',
     '  for f in "$1"/*.[sS][pP][kK] "$1"/*.[sS][pP][kK].[0-9][0-9][0-9].000; do',
     '    [ -f "$f" ] && return 0',
@@ -117,6 +150,11 @@ GUARD_LINES = [
     '    "$pad_dp" "$1" >/dev/null 2>&1',
     '  fi',
     '}',
+    'pad_more() {',
+    '  [ -n "$pad_dp" ] || return 0',
+    '  "$pad_dp" "%s" >/dev/null 2>&1' % HELP_MESSAGE,
+    '  sleep %d' % HELP_SECONDS,
+    '}',
     'pad_back() {',
     '  for p in $(pad_pids boot_display); do kill $p 2>/dev/null; done',
     '  [ -n "$pad_mon" ] || return 0',
@@ -133,6 +171,25 @@ GUARD_LINES = [
     '  for f in $(ls /tmp/game_restarts 2>/dev/null); do',
     '    case "$pad_marks" in *" $f "*) ;; *) rm -f "/tmp/game_restarts/$f" ;; esac',
     '  done',
+    '}',
+    'pad_off() {',
+    '  [ -f %s ] || return 1' % PROGRAMS,
+    '  while read -r p s o w; do',
+    '    [ -f "$p" ] || continue',
+    '    [ "$(stat -L -c %s "$p" 2>/dev/null)" = "$s" ] || continue',
+    '    [ "$(dd if="$p" bs=4 skip=$((o/4)) count=1 2>/dev/null | hexdump -v -e \'4/1 "%02x"\')" = "$w" ] && return 0',
+    '  done < %s' % PROGRAMS,
+    '  return 1',
+    '}',
+    'pad_second() {',
+    '  pad_now=$(date +%s)',
+    '  pad_then=$(cat %s 2>/dev/null)' % ASKED,
+    '  rm -f %s' % ASKED,
+    '  case "$pad_then" in ""|*[!0-9]*) ;; *)',
+    '    [ $((pad_now - pad_then)) -ge 0 ] && [ $((pad_now - pad_then)) -le %d ] && return 0 ;;' % TWICE_SECONDS,
+    '  esac',
+    '  echo "$pad_now" > %s' % ASKED,
+    '  return 1',
     '}',
     'pad_guard() {',
     '  umount /media >/dev/null 2>&1',
@@ -156,9 +213,21 @@ GUARD_LINES = [
     '    pad_log "%s on the USB drive: Stern\'s updater runs"' % PASS_MARKER,
     '    return 0',
     '  fi',
+    '  pad_twice=""',
+    '  if [ -n "$pad_net" ] && [ -z "$pad_usb" ] && pad_off; then',
+    '    if pad_second; then',
+    '      pad_log "INSTALL pressed twice: Stern\'s updater runs"',
+    '      return 0',
+    '    fi',
+    '    pad_twice=1',
+    '  fi',
     '  if [ -n "$pad_net" ]; then',
     '    rm -f /connectivity/update/UPDATE_REQUESTED',
-    '    pad_log "refused the update downloaded over Insider Connected"',
+    '    if [ -n "$pad_twice" ]; then',
+    '      pad_log "refused the update downloaded over Insider Connected: INSTALL again to install it"',
+    '    else',
+    '      pad_log "refused the update downloaded over Insider Connected"',
+    '    fi',
     '  fi',
     '  if [ -n "$pad_usb" ]; then',
     '    pad_log "refused the update on the USB drive"',
@@ -167,10 +236,28 @@ GUARD_LINES = [
     '    while [ $i -lt %d ] && pad_stick_in; do sleep 3; i=$((i+1)); done' % USB_CHECKS,
     '    pad_log "USB drive out: the game is back"',
     '    pad_back',
+    '  elif [ -n "$pad_twice" ]; then',
+    '    echo "$(ls /connectivity/update 2>/dev/null | tr \'\\n\' \' \')" > %s' % TOLD,
+    '    pad_tell "%s"' % CONFIRM_MESSAGE,
+    '    sleep %d' % CONFIRM_SECONDS,
+    '    [ -n "$pad_dp" ] && "$pad_dp" "%s" >/dev/null 2>&1' % WHERE_MESSAGE,
+    '    sleep %d' % CONFIRM_SECONDS,
+    '    pad_more',
+    '    pad_back',
     '  elif [ -n "$pad_net" ]; then',
     '    pad_tell "%s"' % NET_MESSAGE,
     '    sleep %d' % NET_SECONDS,
     '    pad_back',
+    '  elif pad_spk /connectivity/update && pad_off; then',
+    '    pad_dl="$(ls /connectivity/update 2>/dev/null | tr \'\\n\' \' \')"',
+    '    if [ "$pad_dl" != "$(cat %s 2>/dev/null)" ]; then' % TOLD,
+    '      echo "$pad_dl" > %s' % TOLD,
+    '      pad_log "a Stern update is downloaded and waiting: INSTALL twice in the service menu installs it"',
+    '      pad_tell "%s"' % WAITING_MESSAGE,
+    '      sleep %d' % TELL_SECONDS,
+    '      pad_more',
+    '      pad_back',
+    '    fi',
     '  fi',
     '  return 1',
     '}',
@@ -269,6 +356,59 @@ def read_update_script(path, keys=None):
         return _script_of(Ext4Reader(vol, 0, vol.size)), part, True
 
 
+def program_lines(path):
+    """The :data:`PROGRAMS` text for the Spike 2 card image *path*: a line for its game program when a Write turned
+    its automatic install off (plugins/stern/auto_update.py), '' when not (or the card cannot be read: the guard
+    then keeps the USB stick as the only way, as it always did)."""
+    from . import ssh_card
+    from ..plugins.stern import auto_update
+    from ..plugins.stern.ext4 import Ext4Reader
+    try:
+        with open(path, 'rb') as f:
+            parts = ssh_card._partitions(f, os.fstat(f.fileno()).st_size)
+            p3 = next((p for p in parts if p[0] == 3 and p[1] == 0x83), None)
+            if p3 is None:
+                return ''
+            r = Ext4Reader(f, p3[2], p3[3])
+            _img, fw_ino = r.find_spike_assets()
+            if not fw_ino:
+                return ''
+            for rel, ino, node in r.iter_regular_files(min_size=1):
+                if ino == fw_ino:
+                    s = auto_update.site(r.read_file_bytes(node))
+                    if s is None or s['state'] != 'off':
+                        return ''
+                    return auto_update.guard_line('/games' + rel, node['size'], s) + '\n'
+    except Exception:                                   # noqa: BLE001 - only the press-twice way depends on it
+        return ''
+    return ''
+
+
+def _programs_of(r):
+    from . import ssh_card
+    node = ssh_card._node(r, PROGRAMS)
+    if node is None or stat.S_IFMT(node['mode']) != stat.S_IFREG or node['size'] > 64 * 1024:
+        return ''
+    return r.read_file_bytes(node).decode('utf-8', 'replace')
+
+
+def programs_on(path):
+    """The :data:`PROGRAMS` text on the Spike 2 card image *path*'s system partition ('' when it has none)."""
+    from . import ssh_card
+    from ..plugins.stern.ext4 import Ext4Reader
+    with open(path, 'rb') as f:
+        part, encrypted = ssh_card.system_partition(f, os.fstat(f.fileno()).st_size)
+        if encrypted:
+            return ''
+        return _programs_of(Ext4Reader(f, part[2], part[3]))
+
+
+def up_to_date(path):
+    """True when the Spike 2 card image *path* carries the guard as this app writes it AND the programs list its
+    game program calls for."""
+    return state(path) == 'guarded' and programs_on(path) == program_lines(path)
+
+
 def state(path, keys=None):
     """'guarded', 'open' (Stern's updater, unguarded), 'other' (an updater the guard does not know), 'none' (no
     updater) or 'spike3' (an encrypted system partition and no *keys*) for the card image *path*."""
@@ -282,8 +422,9 @@ def state(path, keys=None):
     return 'open' if stern_shaped(text) else 'other'
 
 
-def prepare_rootfs(part, work, cancel=None):
-    """Guard Stern's updater on the scratch copy *part* of a Spike 2 system partition (never a card)."""
+def prepare_rootfs(part, work, cancel=None, programs=None):
+    """Guard Stern's updater on the scratch copy *part* of a Spike 2 system partition (never a card). *programs*
+    (a str) is written as :data:`PROGRAMS` ('' takes it off); None leaves that file as it is."""
     from . import ssh_card
     from .executor import create_executor
     from ..plugins.stern.ext4 import Ext4Reader
@@ -311,6 +452,20 @@ def prepare_rootfs(part, work, cancel=None):
             'set_inode_field %s gid %d' % (UPDATE_SCRIPT, node.get('gid', 0))]
     # Stern's times kept, as the multi-boot builder keeps them: its p2 fingerprint reads a guarded card as its source
     cmds += ['set_inode_field %s %s @%d' % (UPDATE_SCRIPT, k, node[k]) for k in ('atime', 'ctime', 'mtime') if node.get(k)]
+    if programs is not None:
+        with part.open('rb') as f:
+            had = ssh_card._node(Ext4Reader(f, 0, part.stat().st_size), PROGRAMS) is not None
+        if had:
+            cmds.append('rm %s' % PROGRAMS)
+        if programs:
+            listed = work / 'update.programs'
+            listed.write_text(programs, encoding='utf-8', newline='\n')
+            lsrc = ex.to_exec_path(str(listed))
+            if any(c in lsrc for c in ('"', '\n', '\r', '\\')):
+                raise ExtrasError('The update guard staging path contains unsupported filesystem-tool characters.')
+            cmds += ['write "%s" %s' % (lsrc, PROGRAMS),
+                     'set_inode_field %s mode 0%o' % (PROGRAMS, stat.S_IFREG | 0o644),
+                     'set_inode_field %s uid 0' % PROGRAMS, 'set_inode_field %s gid 0' % PROGRAMS]
     script = work / 'debugfs.update-guard'
     script.write_text('\n'.join(cmds) + '\n')
     _command(ex, 'debugfs', '-w', '-f', ex.to_exec_path(str(script)), exec_part)
@@ -320,6 +475,8 @@ def prepare_rootfs(part, work, cancel=None):
         node = ssh_card._node(r, UPDATE_SCRIPT)
         if node is None or r.read_file_bytes(node) != guarded or stat.S_IMODE(node['mode']) != stat.S_IMODE(mode):
             raise ExtrasError("Stern's updater did not read back as guarded.")
+        if programs is not None and _programs_of(r) != programs:
+            raise ExtrasError("The update guard's list of game programs did not read back as written.")
 
 
 def apply_to_build(original, output, log=None, cancel=None):
@@ -337,10 +494,9 @@ def apply_to_build(original, output, log=None, cancel=None):
         if log:
             log("This card has no Stern updater (%s), so there is nothing to guard." % UPDATE_SCRIPT, 'info')
         return ''
-    if has_guard(text):
-        if log:
-            log(GUARD_TEXT, 'info')
-        return GUARD_TEXT
+    programs = program_lines(output)
+    if has_guard(text) and programs_on(output) == programs:
+        return _said(log, programs)
     if not stern_shaped(text):
         if log:
             log("The card's updater is not the one Stern ships, so it was left as it is: a Stern update on it "
@@ -350,12 +506,23 @@ def apply_to_build(original, output, log=None, cancel=None):
     _, _, start, size = part
     if shutil.disk_usage(Path(output).parent).free < size + (32 << 20):
         raise ExtrasError("Not enough free space to guard Stern's updater on the system partition.")
-    ssh_card.rewrite_partition(output, start, size, lambda p, work: prepare_rootfs(p, work, cancel),
+    ssh_card.rewrite_partition(output, start, size, lambda p, work: prepare_rootfs(p, work, cancel, programs),
                                cancel, what='Update guard', stop=_cancel)
-    if state(output) != 'guarded':
+    if state(output) != 'guarded' or programs_on(output) != programs:
         raise ExtrasError("Stern's updater on the built image did not read back as guarded.")
+    return _said(log, programs)
+
+
+#: what a build says when the guard can also take INSTALL pressed twice (the game's automatic install is off)
+TWICE_TEXT = ("A downloaded Stern update is installed only when INSTALL is pressed twice in Stern's service menu "
+              "(the screen asks for the second press).")
+
+
+def _said(log, programs):
     if log:
         log(GUARD_TEXT, 'info')
+        if programs:
+            log(TWICE_TEXT, 'info')
     return GUARD_TEXT
 
 

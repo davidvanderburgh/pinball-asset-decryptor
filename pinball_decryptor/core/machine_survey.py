@@ -13,6 +13,12 @@ text.
 
 The boot menu is the one PAD's multi-boot and test cards carry: ``/usr/local/codeselect/images.conf`` (written by
 ``mkmulticard.py``).  A one-game card has none: it starts straight into its game.
+
+Spike 3 (PAD-2147): every partition but the boot one is locked (LUKS), so the machine mounts them through
+device-mapper; ``@@dm`` ties each ``dm-N`` back to its partition.  A PAD multi-boot card keeps every game's tree in
+the games partition (``/games/pad/imgN``, the menu's list ``/games/pad/images.conf``; ``mks3multi.py``) and binds the
+chosen one over ``/games``, which hides ``/games/pad``.  The games volume is then mounted a second time, read-only,
+at ``/run/pad-look-games`` for as long as the reading takes, and unmounted: nothing on it is written.
 """
 
 import os
@@ -38,15 +44,44 @@ ROLES = {
     7: ("Multi-boot", "the other games of a PAD multi-boot card"),
 }
 
+#: what each partition of a Stern Spike 3 card is for; all but the first are locked with the machine's key
+ROLES_S3 = {
+    1: ("Boot", "the signed start-up loader and Linux kernel"),
+    2: ("System", "Linux and Stern's own programs (locked)"),
+    3: ("Data", "the game's settings, audits and high scores (/data, locked)"),
+    4: ("Extended", "a container for partitions 5 and 6; it holds no files itself"),
+    5: ("Connectivity", "Insider Connected, Wi-Fi, logs and crash reports (/connectivity, locked)"),
+    6: ("Games", "the game's code, pictures, videos and sounds (/games, locked); a PAD multi-boot card keeps "
+                 "every game here"),
+}
+
 #: partitions whose folders are listed one by one (the ones that hold games); the others are only totalled
 GAME_PARTS = (3, 7)
+GAME_PARTS_S3 = (6,)
+#: where a Spike 3 multi-boot card's menu pictures are copied for the survey when its folder is hidden
+S3_LOOK_MEDIA = "/tmp/pad-look-media"
+
+# Spike 3: the top of the games volume in $G (the hidden one mounted read-only at /run/pad-look-games when the
+# chosen game is bound over /games; $t set when it is ours to unmount).
+S3_TOP = r"""
+G=/games; t=
+if [ ! -f /games/pad/images.conf ] && [ "$(awk '$2 == "/games"' /proc/mounts | wc -l)" -gt 1 ]; then
+  dev=$(awk '$2 == "/games" {print $1; exit}' /proc/mounts); G=/run/pad-look-games; mkdir -p $G
+  if mount -o ro $dev $G 2>/dev/null || { mount $dev $G 2>/dev/null && { mount -o remount,bind,ro $G 2>/dev/null || { umount $G; false; }; }; }; then
+    t=1
+  else
+    rmdir $G 2>/dev/null; G=
+  fi
+fi
+"""
 
 _SECTION = re.compile(r"^@@(\w+)(?: (.*))?$")
 
 SURVEY_SCRIPT = r"""
 echo "@@game"; readlink /games/game 2>/dev/null
 echo "@@host"; cat /etc/hostname 2>/dev/null
-echo "@@spike"; [ -d /usr/local/spike ] && echo spike2
+echo "@@spike"
+if grep -q "Spike 3" /etc/issue 2>/dev/null || [ -d /games/spike3 ]; then echo spike3; elif [ -d /usr/local/spike ]; then echo spike2; fi
 echo "@@card"; cat /sys/block/mmcblk0/size 2>/dev/null
 for k in name manfid oemid date type; do echo "$k=$(cat /sys/block/mmcblk0/device/$k 2>/dev/null)"; done
 echo "@@parts"
@@ -60,12 +95,46 @@ echo "@@df"; df -k 2>/dev/null
 echo "@@conf"; cat %(conf)s 2>/dev/null
 echo "@@media"; ls -l %(media)s 2>/dev/null
 echo "@@last"; cat /data/codeselect.last 2>/dev/null
-""" % {"conf": MENU_CONF, "media": MENU_MEDIA}
+echo "@@sternupd"; ls /connectivity/update 2>/dev/null
+echo "@@guarded"; grep -q "PAD update guard" /etc/init.d/update 2>/dev/null && echo yes
+echo "@@guardlog"; tail -n 3 %(glog)s 2>/dev/null
+echo "@@autooff"
+if [ -f %(progs)s ]; then
+  while read -r p s o w; do
+    [ -f "$p" ] && [ "$(stat -L -c %%s "$p" 2>/dev/null)" = "$s" ] && \
+      [ "$(hexdump -v -s "$o" -n 4 -e '4/1 "%%02x"' "$p" 2>/dev/null)" = "$w" ] && echo yes
+  done < %(progs)s
+fi
+echo "@@dm"
+for d in /sys/block/dm-*; do [ -e "$d/dm/name" ] && echo "${d##*/} $(cat $d/dm/name) $(ls $d/slaves 2>/dev/null | head -n 1)"; done
+if grep -q "Spike 3" /etc/issue 2>/dev/null || [ -d /games/spike3 ]; then
+%(top)s
+  if [ -n "$G" ] && [ -f $G/pad/images.conf ]; then
+    echo "@@conf"; cat $G/pad/images.conf
+    echo "@@media"; ls -l $G/pad/media 2>/dev/null
+    echo "@@mediadir"
+    if [ -n "$t" ]; then
+      rm -rf %(look)s; mkdir -p %(look)s
+      for a in $(awk -F'|' '/^[ \t]*image[ \t]*=/ {print $4}' $G/pad/images.conf); do
+        f=$G/pad/media/${a##*/}
+        [ -f "$f" ] && [ "$(wc -c < "$f")" -le %(max)d ] && cp "$f" %(look)s/
+      done
+      echo %(look)s
+    else
+      echo $G/pad/media
+    fi
+    echo "@@last"; cat /tmp/padselect.choice 2>/dev/null
+    echo "@@imgs"; for d in $G/pad/img*; do [ -d "$d" ] && echo "${d##*/} $(readlink $d/game)"; done
+  fi
+  [ -n "$t" ] && { umount $G; rmdir $G; }
+fi
+""" % {"conf": MENU_CONF, "media": MENU_MEDIA, "top": S3_TOP, "look": S3_LOOK_MEDIA, "max": 8 * 1024 * 1024,
+       "glog": "/dump/pad-update-guard.log", "progs": "/etc/pad-update-guard.programs"}
 
 # One partition: its file system's own counts, then (games partitions) each top-level folder's size.  Mounted
 # read-only and noload when it is not mounted already, and unmounted again.
 PART_SCRIPT = r"""
-n=%(n)d; dev=/dev/mmcblk0p$n
+n=%(n)d; dev=%(dev)s
 echo "@@part $n"
 dumpe2fs -h $dev 2>/dev/null | grep -E '^(Block count|Free blocks|Block size|Filesystem volume name):'
 if [ %(list)d = 1 ]; then
@@ -84,6 +153,22 @@ if [ %(list)d = 1 ]; then
   fi
 fi
 """
+
+# Spike 3: the games volume's top-level folders, and each multi-boot image's tree, as ``part 6`` lines.
+S3_GAMES_SCRIPT = r"""
+%(top)s
+if [ -n "$G" ]; then
+  echo "@@part 6"
+  echo "mount=/games"
+  echo "game=$(readlink $G/game 2>/dev/null)"
+  for e in "$G"/* "$G"/.[!.]*; do
+    [ -d "$e" ] && [ ! -L "$e" ] && [ "${e##*/}" != lost+found ] && du -sk "$e" 2>/dev/null
+  done
+  echo "@@imgsize"
+  for d in $G/pad/img*; do [ -d "$d" ] && du -sk "$d" 2>/dev/null; done
+  [ -n "$t" ] && { umount $G; rmdir $G; }
+fi
+""" % {"top": S3_TOP}
 
 TEST_SCRIPT = r"""
 echo "@@test"; du -sk %(dir)s 2>/dev/null
@@ -192,7 +277,8 @@ def _part_fs(lines):
 def _game_dir(link):
     """``godzilla_le/game`` or ``/games/godzilla_le/game`` -> ``godzilla_le``."""
     parts = (link or "").strip().strip("/").split("/")
-    return parts[-2] if len(parts) >= 2 else ""
+    # a Spike 3 multi-boot card's /games/game is its menu's hook (pad/padselect.sh), not a game
+    return parts[-2] if len(parts) >= 2 and parts[-1] == "game" else ""
 
 
 def _part_no(device):
@@ -207,6 +293,8 @@ FOLDER_WORDS = {
     "padtest": "the TEST CARD's pictures, videos, scenes and sounds",
     "testcard": "the test card's own files",
     "conagent": "Stern's Insider Connected agent",
+    "pad": "the games of a PAD multi-boot card, one folder each, and its menu",
+    "spike3": "Stern's boot screen and service menu",
 }
 
 
@@ -216,10 +304,32 @@ def folder_words(name, game=""):
     return FOLDER_WORDS.get(name, "")
 
 
+def dm_parts(lines):
+    """``@@dm`` lines (``dm-0 <name> mmcblk0p2``) -> ``{partition number: [the devices it is mounted as]}``."""
+    out = {}
+    for line in lines or []:
+        p = line.split()
+        if len(p) == 3:
+            m = re.match(r"^mmcblk0p(\d+)$", p[2])
+            if m:
+                out.setdefault(int(m.group(1)), []).extend(["/dev/" + p[0], "/dev/mapper/" + p[1]])
+    return out
+
+
+def platform_of(sec):
+    """``'spike3'``, ``'spike2'`` or ``''`` from a survey's ``@@spike`` section."""
+    words = " ".join(sec.get("spike") or [])
+    return "spike3" if "spike3" in words else "spike2" if "spike2" in words else ""
+
+
 def parse(text, test_text=""):
     """The machine's answer (:data:`SURVEY_SCRIPT` + a :data:`PART_SCRIPT` per partition, and the test folder's
     size) -> the tab's facts.  Sizes in bytes."""
     sec = sections(text + "\n" + (test_text or ""))
+    platform = platform_of(sec)
+    # parity: dispatch, each era has its own card layout
+    s3 = platform == "spike3"
+    dm = dm_parts(sec.get("dm"))
     game = _game_dir((sec.get("game") or [""])[0])
     host = ((sec.get("host") or [""])[0]).strip()
     card_lines = sec.get("card") or []
@@ -236,9 +346,10 @@ def parse(text, test_text=""):
         if len(p) != 3 or not all(x.isdigit() for x in p):
             continue
         n, start, size = int(p[0]), int(p[1]), int(p[2])
-        role, what = ROLES.get(n, ("Partition %d" % n, ""))
+        role, what = (ROLES_S3 if s3 else ROLES).get(n, ("Partition %d" % n, ""))  # parity: dispatch, each era has its own partition roles
         dev = "/dev/mmcblk0p%d" % n
-        mount = mounts.get(dev, "") or ("/" if n == 2 and "/dev/root" in mounts else "")
+        mount = next((mounts[d] for d in [dev] + dm.get(n, []) if d in mounts), "") or (
+            "/" if n == 2 and "/dev/root" in mounts else "")
         rec = dict(n=n, role=role, what=what, start=start * 512, bytes=size * 512, mount=mount,
                    used=None, free=None, fs_size=None, label="", game="", folders=[])
         fs = _part_fs(sec.get("part %d" % n) or [])
@@ -276,15 +387,45 @@ def parse(text, test_text=""):
         p = line.split()
         if len(p) >= 9 and p[4].isdigit():
             media[p[-1]] = int(p[4])
-    out = dict(game=game, host=host, spike2=bool(sec.get("spike")), card_bytes=card_bytes,
+    imgs = {}
+    for line in sec.get("imgs") or []:
+        name, _sep, link = line.strip().partition(" ")
+        if name:
+            imgs[name] = dict(game=_game_dir(link), bytes=None)
+    for line in sec.get("imgsize") or []:
+        m = re.match(r"^(\d+)\s+(.+)$", line.strip())
+        if m and posixpath.basename(m.group(2).rstrip("/")) in imgs:
+            # parity: dispatch, each era has its own card layout
+            imgs[posixpath.basename(m.group(2).rstrip("/"))]["bytes"] = int(m.group(1)) * 1024
+    out = dict(game=game, host=host, spike2=platform == "spike2", platform=platform, card_bytes=card_bytes,
                card=dict(name=card.get("name", "").strip(), maker=card.get("manfid", ""),
                          oem=card.get("oemid", ""), date=card.get("date", ""), type=card.get("type", "")),
                parts=parts, disks=disks, running=running, media=media,
-               last=int(last) if last.isdigit() else None)
+               last=int(last) if last.isdigit() else None, imgs=imgs,
+               game_parts=GAME_PARTS_S3 if s3 else GAME_PARTS,  # parity: dispatch, each era has its own game partitions
+               media_dir=((sec.get("mediadir") or [""])[0]).strip() or MENU_MEDIA)
+    out["stern_update"] = stern_update(sec)
     out["kind"] = ("testcard" if menu and menu["settings"].get("testcard", "").lower() == "on"
                    else "menu" if menu is not None else "game")
     out["menu"] = _menu(menu, parts, test_k, running, out) if menu is not None else None
     return out
+
+
+def stern_update(sec):
+    """Simon (2026-12-17): a Stern update Insider Connected downloaded, and what PAD's update guard did with it ->
+    ``{version, waiting, asked, guarded, auto_off, last}`` or None when there is nothing to say. *auto_off*: the
+    running game's automatic install was turned off by a Write (the guard's programs list matches the program)."""
+    names = [l.strip() for l in sec.get("sternupd") or [] if l.strip()]
+    spks = [n for n in names if ".spk" in n.lower()]
+    log = [l.strip() for l in sec.get("guardlog") or [] if l.strip()]
+    if not spks and not log:
+        return None
+    m = re.search(r"-(\d+)_(\d+)_(\d+)_spike", spks[0]) if spks else None
+    version = "%s.%s" % (m.group(1), m.group(2)) + ("" if m.group(3) == "0" else "." + m.group(3)) if m else ""
+    return dict(version=version, waiting=bool(spks), asked="UPDATE_REQUESTED" in names,
+                guarded=any(l.strip() == "yes" for l in sec.get("guarded") or []),
+                auto_off=any(l.strip() == "yes" for l in sec.get("autooff") or []),
+                last=log[-1] if log else "")
 
 
 def _menu(conf, parts, test_k, running, facts):
@@ -304,6 +445,11 @@ def _menu(conf, parts, test_k, running, facts):
                        what="Test pictures, videos, scenes and sounds: %d item%s" % (
                            len(conf["tests"]), "" if len(conf["tests"]) == 1 else "s"))
             rec["tests"] = conf["tests"]
+        elif re.match(r"^img\d+$", dev) and dev in facts.get("imgs", {}):
+            im_f = facts["imgs"][dev]
+            rec.update(game=im_f["game"], where="the games partition (/games/pad/%s)" % dev, bytes=im_f["bytes"],
+                       running=facts.get("last") == i,
+                       what="A game card: %s" % (im_f["game"] or "game files"))
         elif n in by_n:
             p = by_n[n]
             keep = [f for f in p["folders"] if f["name"] != test_name]
@@ -329,12 +475,20 @@ def survey(machine, art_dir=None, log=None):
     *art_dir* (``item['art_file']``).  Read only."""
     _rc, first = machine.sh(SURVEY_SCRIPT, check=False, timeout=60)
     sec = sections(first)
+    # parity: dispatch, each era has its own card layout
+    s3 = platform_of(sec) == "spike3"
+    dm = dm_parts(sec.get("dm"))
     nums = []
     for line in sec.get("parts") or []:
         p = line.split()
         if p and p[0].isdigit() and int(p[0]) != 4:
             nums.append(int(p[0]))
-    script = "".join(PART_SCRIPT % dict(n=n, list=1 if n in GAME_PARTS else 0) for n in nums)
+    # parity: dispatch, each era has its own partition script
+    script = "".join(PART_SCRIPT % dict(n=n, dev=(dm[n][0] if s3 and n in dm else "/dev/mmcblk0p%d" % n),
+                                        # parity: dispatch, each era has its own partition script
+                                        list=1 if n in GAME_PARTS and not s3 else 0) for n in nums)
+    if s3:  # parity: dispatch, each era has its own extra games script
+        script += S3_GAMES_SCRIPT
     _rc, more = machine.sh(script, check=False, timeout=600) if script else (0, "")
     conf = parse_conf("\n".join(sec.get("conf") or []))
     test_text = ""
@@ -350,11 +504,13 @@ def survey(machine, art_dir=None, log=None):
                 continue
             local = os.path.join(art_dir, name)
             try:
-                machine.sftp.get(posixpath.join(MENU_MEDIA, name), local)
+                machine.sftp.get(posixpath.join(facts["media_dir"], name), local)
                 it["art_file"] = local
             except (OSError, IOError) as e:
                 if log:
                     log("Couldn't copy the menu picture %s: %s" % (name, e))
+    if facts.get("media_dir") == S3_LOOK_MEDIA:
+        machine.sh("rm -rf %s" % S3_LOOK_MEDIA, check=False, timeout=30)
     return facts
 
 

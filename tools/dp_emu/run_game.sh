@@ -117,6 +117,24 @@ if [ -n "${PADVM_DIR:-}" ] && [ -d "$PADVM_DIR" ]; then
     VM_ENV="PADVM_DIR=$DP_RIG/vm"
     echo "run_game.sh: video mode folder $DP_RIG/vm (from $PADVM_DIR)"
 fi
+# PAD-2155: PADMODES_DIR=<mode folder> (title.cfg + *.mode) plays custom modes in the game: the same pad/vm the
+# Multi-boot update puts on the machine (mkdpmulti.py --modes): padvm_proc.py (run by padvm_py.so) loads
+# padmodes_dp.py beside it, which puts the shared mode runtime (padmodes_proc.py) into the game. The modes go in
+# vm/modes; the log is vm/padmodes.log. PADMODES_PORT=1 also writes the title's port report to vm/padmodes_port.json.
+if [ -n "${PADMODES_DIR:-}" ] && [ -d "$PADMODES_DIR" ]; then
+    [ -n "$VM_ENV" ] || { rm -rf "$DP_RIG/vm"; mkdir -p "$DP_RIG/vm"; }
+    _T="$DP_TOOLS/.."
+    cp -f "$_T/padvm/padvm_proc.py" "$_T/proc_modes/padmodes_dp.py" "$_T/spooky_emu/modes/proc/padmodes_proc.py" \
+        "$_T/spooky_emu/modes/proc/padvideo_proc.py" "$_T/spooky_emu/modes/proc/padblocks_proc.py" "$DP_RIG/vm/"
+    rm -rf "$DP_RIG/vm/modes"; cp -r "$PADMODES_DIR" "$DP_RIG/vm/modes"
+    rm -f "$DP_RIG/vm/padmodes.log" "$DP_RIG/vm/padmodes_port.json" "$DP_RIG/vm/padmodes_panel.json"
+    chown -R "$DP_USER" "$DP_RIG/vm"
+    cp -f "${PADVM_SO:-$DP_TOOLS/../padvm/padvm_py.so}" "$DP_RIG/padvm_py.so" && chmod 755 "$DP_RIG/padvm_py.so"
+    VM_PRE="$DP_RIG/padvm_py.so:"
+    VM_ENV="PADVM_DIR=$DP_RIG/vm"
+    [ -n "${PADMODES_PORT:-}" ] && VM_ENV="$VM_ENV PADMODES_PORT=$DP_RIG/vm/padmodes_port.json"
+    echo "run_game.sh: custom modes $DP_RIG/vm/modes (from $PADMODES_DIR), log $DP_RIG/vm/padmodes.log"
+fi
 cd "$G/$VER" || exit 3
 # shellcheck disable=SC2086
 setsid -f runuser -u "$DP_USER" -- env -i \

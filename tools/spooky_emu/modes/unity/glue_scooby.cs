@@ -179,6 +179,8 @@ public static class Glue {
     }
 
     // ---- balls and game modes (PAD-1424 start rules)
+    // PAD-2137: the players in the game (co-op's team score and banner)
+    public static int NumPlayers() { return HasPlayers() ? Mode.machine.game.players.Count : 0; }
     static Player Up() { return HasPlayers() ? Mode.machine.game.player() : null; }
     public static int BallsPerGame() { return (int)Mode.machine.settings.balls_per_game.current_value; }
     // no ball number of its own: balls_remaining counts down at each ball's end (not an extra ball's)

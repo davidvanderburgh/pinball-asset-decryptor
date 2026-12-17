@@ -652,6 +652,44 @@ int main(void)
         CHECK("the counts say two starts and one hang", strstr(slurp("counts"), "starts 2\ncrashes 1\nhangs 1\n") != 0);
     }
 
+    {   /* PAD-2178: a game the kernel stopped for want of memory (SIGKILL, no crash record) is named so */
+        int st, fd[2];
+        pid_t a = 0, b = 0, c;
+        char kl[1400], ch;
+        #define T_ARMED_KILLED(pid) do { if (pipe(fd) != 0) break; if ((pid = fork()) == 0) { test_crash_arm(); \
+            if (write(fd[1], "x", 1) != 1) {} for (;;) nap_ms(50); } \
+            if (read(fd[0], &ch, 1) != 1) {} kill(pid, SIGKILL); waitpid(pid, &st, 0); close(fd[0]); close(fd[1]); } while (0)
+        T_ARMED_KILLED(a);
+        snprintf(kl, sizeof kl, "<4>[  100.000000] game invoked oom-killer: gfp_mask=0x201da, order=0, oom_score_adj=0\n"
+                 "<3>[  100.100000] Killed process %d (game) total-vm:700000kB, anon-rss:300000kB, file-rss:150000kB\n",
+                 (int)a + 50000);
+        hput(CR_KLOG_FILE, kl);
+        T_ARMED_KILLED(b);
+        CHECK("oom: a kill of another process is not the game's",
+              strstr(slurp("starts.log"), "stopped from outside (no crash record)") != 0 && !strstr(slurp("starts.log"), "out of memory"));
+        snprintf(kl, sizeof kl, "<4>[  200.000000] old invoked oom-killer: gfp_mask=0x201da, order=0, oom_score_adj=0\n"
+                 "<3>[  200.100000] Killed process %d (old) total-vm:1kB, anon-rss:1kB, file-rss:1kB\n"
+                 "<6>[  250.000000] something else\n"
+                 "<4>[  300.000000] game invoked oom-killer: gfp_mask=0x201da, order=0, oom_score_adj=0\n"
+                 "<4>[  300.000100] active_anon:80000 inactive_anon:100 isolated_anon:0 mlocked:30000\n"
+                 "<3>[  300.000200] Out of memory: Kill process %d (game) score 600 or sacrifice child\n"
+                 "<3>[  300.100000] Killed process %d (game) total-vm:900000kB, anon-rss:409600kB, file-rss:153600kB\n"
+                 "<6>[  301.000000] later line\n", (int)b + 50000, (int)b, (int)b);
+        hput(CR_KLOG_FILE, kl);
+        if ((c = fork()) == 0) { test_crash_arm(); exit(0); }
+        waitpid(c, &st, 0);
+        CHECK("oom: the start after the kill says the machine ran out of memory, and what the game held",
+              strstr(slurp("starts.log"), "restarted after the machine ran out of memory and the system stopped the game "
+                     "(it held 550 MB: 400 MB of its own and 150 MB of its files)") != 0);
+        CHECK("oom: the kernel's report is kept, from its newest start to the kill",
+              strstr(slurp("oom.txt"), "was stopped by the kernel because the machine ran out of memory")
+              && strstr(slurp("oom.txt"), "game invoked oom-killer") && strstr(slurp("oom.txt"), "mlocked:30000")
+              && strstr(slurp("oom.txt"), "anon-rss:409600kB") && !strstr(slurp("oom.txt"), "old invoked")
+              && !strstr(slurp("oom.txt"), "later line"));
+        unlink(CR_KLOG_FILE);
+        #undef T_ARMED_KILLED
+    }
+
     /* ---- PAD-1790: the history, one file a game ---- */
     {
         struct rec r[8];

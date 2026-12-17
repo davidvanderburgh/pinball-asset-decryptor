@@ -675,3 +675,39 @@ text pikachu_post_procs    362 72
 value pikachu_post_dev     12
 value pikachu_post_off_adj 160
 value pikachu_post_max_ms  12000
+
+# ---- PAD-1894: phone Wi-Fi QR codes (portwifi.py) ----
+site wifi_qr_store  0x00662a10 0xf0015d43 0xf9461c63
+# PAD-2141: the game's own modes, for PRACTICE MODE's start (spike3_rules.port_lines, from the game
+# program): the rule table, its length, the START virtual (Start(this)), then every mode
+data  stock_rule_table  0x03222d00
+value stock_rule_count  52
+value stock_slot_start  50
+value stock_slot_running  54
+rule 10  0x03168a00 Team Rocket Multiball 1
+rule 20  0x0316fc28 Feature Pikachu
+rule 21  0x03170398 Feature Squirtle
+rule 22  0x03170bc0 Feature Charmander
+rule 23  0x031712e0 Feature Bulbasaur
+rule 24  0x03171a88 Magikarp Multiball
+rule 26  0x03162cf0 Story Bulbasaur 1
+rule 27  0x03163600 Story Bulbasaur 2
+rule 28  0x03163e38 Story Charmander 1
+rule 29  0x03164850 Story Charmander 2
+rule 30  0x03165070 Story Pikachu 1
+rule 31  0x03165988 Story Pikachu 2
+rule 32  0x031661e0 Story Squirtle 1
+rule 33  0x03166d18 Story Squirtle 2
+rule 34  0x03167640 Story Wizard 1
+rule 35  0x03167dd8 Story Wizard 1 Hurry Up
+rule 36  0x031681f0 Story Wizard 2
+rule 41  0x0315d748 Battle Coast
+rule 42  0x0315df48 Battle Desert
+rule 43  0x0315e760 Battle Forest
+rule 44  0x0315f0a0 Battle Mountain
+rule 45  0x0315ae38 Area Catch
+rule 47  0x03169210 Team Rocket Multiball 2
+rule 48  0x03169a20 Team Rocket Multiball 3
+rule 49  0x0315f8e8 Battle Wizard
+rule 50  0x0316a230 Team Rocket Wizard
+rule 51  0x031622e0 Pokemon Master

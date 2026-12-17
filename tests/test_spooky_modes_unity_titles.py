@@ -129,7 +129,7 @@ def test_the_unity_runtime_records_each_game_for_a_replay(mk):
         core = f.read()
     for hook, call in (("OnNewGame", "GameStart"), ("OnBallEnd", "BallEnd"), ("OnGameEnd", "GameOver"),
                        ("Frame", "Poll")):
-        body = core.split("public void %s(" % hook, 1)[1][:400]
+        body = core.split("public void %s(" % hook, 1)[1][:800]
         assert "Trace.On." + call + "()" in body, hook
     assert "Trace.Make(Dir, Title, Loader.LogPath)" in core
     assert "t.ModeLine(s)" in core.split("public static void Log(", 1)[1][:500]
@@ -330,14 +330,14 @@ def test_write_takes_modes_for_every_container_the_titles_come_in(tmp_path, monk
     Ultraman) builds as well as the plain tar.gz."""
     from pinball_decryptor.plugins.spooky import pipeline
     seen = []
-    monkeypatch.setattr(pipeline, "create_tar_gz", lambda src, out, progress_cb=None, pad_modes=None, extras=None: (
+    monkeypatch.setattr(pipeline, "create_tar_gz", lambda src, out, progress_cb=None, pad_modes=None, replace=None, swaps=None, extras=None: (
         seen.append(pad_modes), open(out, "wb").close()))
     monkeypatch.setattr(pipeline, "encrypt_gpg_symmetric", lambda *a, **k: open(a[1], "wb").close())
     monkeypatch.setattr(pipeline, "sign_beetlejuice", lambda *a, **k: open(a[1], "wb").close())
     wp = pipeline.WritePipeline.__new__(pipeline.WritePipeline)
     import threading
     wp.assets_dir, wp.output_path, wp._cancelled = str(tmp_path), str(tmp_path / "out.pkg"), threading.Event()
-    wp.pad_modes = ("files", "rewrite", "uptest/pad")
+    wp.pad_modes, wp._baked = ("files", "rewrite", "uptest/pad"), {}
     wp.log = lambda *a, **k: None
     wp.progress = lambda *a, **k: None
     assert wp._build_gpg_symmetric_pkg("h78_pkg")

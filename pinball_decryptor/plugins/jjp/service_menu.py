@@ -26,6 +26,10 @@ from . import custom_modes as CM
 
 PAGE_TITLE = "CUSTOM CODE"
 STOCK_HEADING = "STOCK GAME"
+#: the per-player handicap and difficulty rows (title.cfg handicap / difficulty, PAD-2130)
+LEVEL_HEADING = "HANDICAP"
+#: PAD-2137: the Co-op Play row's heading (jjpmodes.c cc_thread)
+COOP_HEADING = "CO-OP PLAY"
 #: the game's menu: where the page is
 WHERE = "SETTINGS, CUSTOM CODE (the last entry)"
 #: a code row: one string literal of the .cpp that reads as a setting line
@@ -201,6 +205,14 @@ def page(label):
     if on:
         sections.append({"heading": STOCK_HEADING, "file": "", "rows": on})
         total += len(on)
+    levels = [dict(r, source="level") for r in mk().level_rows(title_cfg)]   # PAD-2130: title.cfg asks for them
+    if levels:
+        sections.append({"heading": LEVEL_HEADING, "file": "", "rows": levels})
+        total += len(levels)
+    coop = [dict(r, source="level") for r in mk().coop_rows(title_cfg)]      # PAD-2137: title.cfg coop
+    if coop:
+        sections.append({"heading": COOP_HEADING, "file": "", "rows": coop})
+        total += len(coop)
     for fn in CM.mode_files(label):
         vals = CM.read_mode(label, fn)
         rows, shown = mode_rows(label, fn, vals)

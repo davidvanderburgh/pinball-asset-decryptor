@@ -30,6 +30,10 @@ PORTS = os.path.join(HERE, "ports")
 EXAMPLES = os.path.join(HERE, "examples")
 ENGINE = "freewpc"
 CFG = "padmodes.cfg"
+#: the Network tab's Score feed (PAD-2120, pinball_decryptor/plugins/pb/score_feed.py): the runtime posts each game's
+#: scores to the owner's server
+FEED_CFG = "scorefeed.cfg"
+LIGHTS_FILE = "lights.show"                    # PAD-2139: the light shows (pinball_decryptor/plugins/maker_lights.py)
 
 _MS = []
 
@@ -1147,8 +1151,109 @@ def lamp_rgb(h):
     return sum(((v * 15 + 127) // 255) << sh for v, sh in ((r, 16), (g, 8), (b, 0)))
 
 
-def cfg_text(modes, port, font=None):
-    """padmodes.cfg (pbmodes.h reads it) for checked *modes*."""
+def level_lines(modes, port):
+    """PAD-2130: title.cfg's handicap and difficulty (every mode carries the title's keys) and the flipper buttons
+    that drive the operator's page (pbmodes.h pl_tick)."""
+    MJ = ms().MJ
+    t = modes[0] if modes else {}
+    _p, (hc_on, hc) = MJ.parse_handicap(t.get("handicap", ""))
+    _p, (df_on, df) = MJ.parse_difficulty(t.get("difficulty", ""))
+    _p, (co_on, _co) = MJ.parse_coop(t.get("coop", ""))      # PAD-2137: the page's co-op row needs the buttons too
+    if not (hc_on or df_on or co_on):
+        return []
+    ids = port.get("switch_ids") or {}
+    out = ["levels %d %s %d %d" % (int(hc_on), " ".join("%d" % x for x in hc), int(df_on), df)] if hc_on or df_on else []
+    if ids.get("left_button") is not None and ids.get("right_button") is not None:
+        out.append("pbuttons %d %d" % (ids["left_button"], ids["right_button"]))
+    return out
+
+
+def coop_lines(modes):
+    """PAD-2137: title.cfg's coop (every mode carries the title's keys): ``coop 1`` the Co-op Play row with Co-op by
+    default, ``coop 2`` with Teams; nothing when it is off (pbmodes.h has no row then)."""
+    t = modes[0] if modes else {}
+    _p, (on, style) = ms().MJ.parse_coop(t.get("coop", ""))
+    return ["coop %d" % style] if on else []
+
+
+def online_lines(m, port):
+    """PAD-2137: a mode's ``online`` lines as pbmodes.h reads them: ``online <when 0-3> <count> <n> <switch id|-1>``."""
+    MJ, out = ms().MJ, []
+    for ln in (m.get("online") or "").split("\n"):
+        if not ln.strip():
+            continue
+        why, got = MJ.parse_online(ln)
+        if why:
+            continue
+        when, count, n, sw = got
+        ids = _ids(sw, port["switch_ids"], True) if sw else []
+        if sw and not ids:
+            continue                                # a switch the game has not: the checker says so
+        out.append("online %d %s %d %s" % (MJ.ONLINE_WHEN.index(when), count, n, ids[0] if ids else "-1"))
+    return out[:8]
+
+
+#: PAD-2136: the buttons whose press takes an attract item down, and the coin-door ones that keep them away a while
+ATTRACT_SERVICE = ("enter", "escape", "up", "down")
+
+
+def read_title(mode_dir):
+    """title.cfg as {key: value}, a repeated key's lines newline-joined."""
+    out = {}
+    p = os.path.join(mode_dir, "title.cfg")
+    if os.path.isfile(p):
+        with open(p, encoding="utf-8", errors="replace") as f:
+            for _n, k, v in ms().MJ.parse_cfg(f.read()):
+                out[k] = out[k] + "\n" + v if k in out and k == "attract_item" else v
+    return out
+
+
+def attract_items(title, port):
+    """PAD-2136: [{kind, file, seconds, lines}] of title.cfg's attract_item lines this game shows, in order."""
+    MJ = ms().MJ
+    exts = {k: ms().media_exts(port, k) for k in ("picture_file", "video_file")}
+    out = []
+    for v in (title.get("attract_item") or "").splitlines():
+        p, it = MJ.parse_attract_item(v.strip(), exts)
+        if p is None and len(out) < MJ.ATTRACT_MAX_ITEMS:
+            out.append(it)
+    return out
+
+
+def attract_lines(title, port):
+    """PAD-2136: padmodes.cfg's attract lines (pbmodes.h pa_cfg): the items, their round, look and buttons."""
+    items = attract_items(title, port)
+    if not items:
+        return []
+    MJ = ms().MJ
+    every = (title.get("attract_every") or "").strip()
+    every = min(max(int(every), MJ.ATTRACT_EVERY[0]), MJ.ATTRACT_EVERY[1]) if every.isdigit() else MJ.ATTRACT_EVERY[2]
+    out = ["attract_every %d" % every]
+    for it in items:
+        secs = it["seconds"] if it["kind"] != "clip" else it["seconds"] or 0
+        if it["kind"] == "text":
+            out.append("attract_item text %d %s" % (secs, "|".join(it["lines"])))
+        else:
+            out.append("attract_item %s %d %s" % ("pic" if it["kind"] == "picture" else "clip", secs,
+                                                    media_name(it["file"])))
+    if (title.get("font_title") or "").strip():
+        out.append("attract_font %s" % title["font_title"].strip())
+    h = (title.get("title_color") or "").strip().lstrip("#")
+    if re.match(r"^([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$", h):
+        out.append("attract_rgb %s" % (h if len(h) == 8 else h + "ff"))
+    ids = port.get("switch_ids") or {}
+    btn = [ids[k] for k in sorted(ids) if (k.endswith("_button") or re.match(r"^(left|right)_button_\d$", k)
+                                          or re.match(r"^coin_\d$", k) or k in ATTRACT_SERVICE)]
+    if btn:
+        out.append("abuttons %s" % " ".join("%d" % x for x in btn))
+    svc = [ids[k] for k in ATTRACT_SERVICE if k in ids]
+    if svc:
+        out.append("aservice %s" % " ".join("%d" % x for x in svc))
+    return out
+
+
+def cfg_text(modes, port, font=None, title=None):
+    """padmodes.cfg (pbmodes.h reads it) for checked *modes*; *title*: title.cfg's keys (PAD-2136's attract items)."""
     a = port["addr"]
     out = ["# PAD custom modes (PAD-2032): %s %s, %d mode%s" % (port["title"], port["version"], len(modes),
                                                                  "" if len(modes) == 1 else "s"),
@@ -1163,9 +1268,15 @@ def cfg_text(modes, port, font=None):
     snd = port.get("sound_ids") or {}
     gm = port.get("game_mode_addr") or {}
     index = {m.get("name"): k for k, m in enumerate(modes)}
+    out += level_lines(modes, port)                 # PAD-2130
+    out += coop_lines(modes)                        # PAD-2137
+    out += attract_lines(title or {}, port)         # PAD-2136
     for m in modes:
         out.append("mode")
         out.append("title %s" % (m.get("title") or m.get("name") or "MODE")[:47])
+        if (m.get("use_handicap") or "yes").strip().lower() == "no":
+            out.append("hc_off 1")
+        out += online_lines(m, port)                # PAD-2137
         parent = (m.get("inside") or "").strip()
         if parent in index and parent != m.get("name"):
             out.append("inside %d" % index[parent])
@@ -1277,15 +1388,39 @@ def build_cfg(mode_dir, port, out_dir):
     if problems:
         raise Refused("\n".join(problems))
     os.makedirs(out_dir, exist_ok=True)
-    for v in media_files(modes):
+    title = read_title(mode_dir)
+    for v in media_files(modes) + [it["file"] for it in attract_items(title, port) if it["file"]]:   # PAD-2136
         shutil.copyfile(os.path.join(mode_dir, v), os.path.join(out_dir, media_name(v)))
     for slug in sorted({m["video_mode"] for m in modes if m.get("video_mode")}):   # PAD-2037: its built files
         for n in ms().video_files(mode_dir, slug):
             shutil.copyfile(os.path.join(mode_dir, n), os.path.join(out_dir, n))
+    feed = os.path.join(mode_dir, FEED_CFG)
+    if os.path.isfile(feed):                        # PAD-2120: the score feed, read beside padmodes.cfg (pb_feed.h)
+        shutil.copyfile(feed, os.path.join(out_dir, FEED_CFG))
+    shows = os.path.join(mode_dir, LIGHTS_FILE)
+    if os.path.isfile(shows):                       # PAD-2139: the title's light shows, read beside padmodes.cfg
+        shutil.copyfile(shows, os.path.join(out_dir, LIGHTS_FILE))
+    for n, src in ms().clip_files(mode_dir):        # PAD-2135: random clips, read beside padmodes.cfg (padclips.h)
+        os.makedirs(os.path.dirname(os.path.join(out_dir, n)), exist_ok=True)
+        shutil.copyfile(src, os.path.join(out_dir, n))
     p = os.path.join(out_dir, CFG)
     with open(p, "w", encoding="utf-8", newline="\n") as f:
-        f.write(cfg_text(modes, port))
+        f.write(cfg_text(modes, port, title=title))
+        if os.path.isfile(shows):                   # PAD-2139: each show light's lamp number (pb_lights.h)
+            f.write("".join("lampid %d %s\n" % (n, name) for n, name in light_ids(shows, port)))
     return p, modes
+
+
+def light_ids(shows, port):
+    """(lamp number, name) of each light lights.show names that the port's game has."""
+    ids = dict(port.get("lamp_ids") or [])
+    out = []
+    with open(shows, encoding="utf-8") as f:
+        for ln in f:
+            w = ln.split(None, 4)
+            if len(w) == 5 and w[0] == "light" and w[4].strip() in ids:
+                out.append((int(ids[w[4].strip()]), w[4].strip()))
+    return out
 
 
 def main(argv=None):

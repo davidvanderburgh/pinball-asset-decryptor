@@ -13,6 +13,13 @@
  *
  * It uses no library: raw system calls only, so nothing here can clash with the game's own libraries, and every
  * path that is not exactly the 8-byte cabinet transfer is passed straight through.
+ *
+ * SPIKE 3 (PAD-2147, the aarch64 build: build.sh a64 -> pad-buttons64.so). The same 8-byte word, from
+ * /dev/spidev4.0, with the service buttons in byte 0 (Select 0, Plus 1, Minus 2, Back 3) and the coin door at bit
+ * 15 (1 = open). Its own two RAM files still go by raw system calls, but the ioctl itself is handed to the next
+ * library's (dlsym RTLD_NEXT, as the flight recorder and the boot menu do there): on PAD's Spike 3 emulator that
+ * next library is the one that answers the game's SPI, which a raw system call would go around. Only the fd the
+ * game opened /dev/spidev4.0 on is the cabinet word (open/open64/openat/close are watched for it).
  */
 typedef unsigned char u8;
 typedef unsigned int u32;
@@ -29,6 +36,26 @@ typedef unsigned long long u64;
 #define MAX_LOG_LINES 600
 #define MAX_AHEAD_CS 300
 
+#if defined(__aarch64__)
+#define SYS_read 63
+#define SYS_write 64
+#define SYS_openat 56
+#define SYS_close 57
+#define SYS_clock_gettime 113
+
+static long sc4(long nr, long a, long b, long c, long d)
+{
+    register long x8 __asm__("x8") = nr;
+    register long x0 __asm__("x0") = a;
+    register long x1 __asm__("x1") = b;
+    register long x2 __asm__("x2") = c;
+    register long x3 __asm__("x3") = d;
+    __asm__ volatile("svc 0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2), "r"(x3) : "memory");
+    return x0;
+}
+#define sc3(nr, a, b, c) sc4(nr, a, b, c, 0)
+#define SYS_OPEN(path, flags, mode) sc4(SYS_openat, -100 /* AT_FDCWD */, path, flags, mode)
+#else
 #define SYS_read 3
 #define SYS_write 4
 #define SYS_open 5
@@ -45,6 +72,8 @@ static long sc3(long nr, long a, long b, long c)
     __asm__ volatile("svc 0" : "+r"(r0) : "r"(r7), "r"(r1), "r"(r2) : "memory");
     return r0;
 }
+#define SYS_OPEN(path, flags, mode) sc3(SYS_open, path, flags, mode)
+#endif
 
 extern int *__errno_location(void) __attribute__((weak));
 
@@ -81,7 +110,7 @@ static void write_state(u32 cs, const u8 *rx)
     line[n++] = ' ';
     for (i = 0; i < 8; i++) { line[n++] = hex[rx[i] >> 4]; line[n++] = hex[rx[i] & 15]; }
     line[n++] = '\n';
-    fd = (int)sc3(SYS_open, (long)STATE, 01 | 0100 | 01000 /* O_WRONLY|O_CREAT|O_TRUNC */, 0644);
+    fd = (int)SYS_OPEN((long)STATE, 01 | 0100 | 01000 /* O_WRONLY|O_CREAT|O_TRUNC */, 0644);
     if (fd < 0)
         return;
     sc3(SYS_write, fd, (long)line, n);
@@ -104,7 +133,7 @@ static void log_edge(u32 cs, int bit, int was, int is)
     line[n++] = ' ';
     line[n++] = (char)('0' + was); line[n++] = '-'; line[n++] = '>'; line[n++] = (char)('0' + is);
     line[n++] = '\n';
-    fd = (int)sc3(SYS_open, (long)LOG, 01 | 0100 | 02000 /* O_WRONLY|O_CREAT|O_APPEND */, 0644);
+    fd = (int)SYS_OPEN((long)LOG, 01 | 0100 | 02000 /* O_WRONLY|O_CREAT|O_APPEND */, 0644);
     if (fd < 0)
         return;
     sc3(SYS_write, fd, (long)line, n);
@@ -130,7 +159,7 @@ static void read_ctl(u32 cs)
 
     ctl_read_at = cs;
     want_mask = 0;
-    fd = (int)sc3(SYS_open, (long)CTL, 0 /* O_RDONLY */, 0);
+    fd = (int)SYS_OPEN((long)CTL, 0 /* O_RDONLY */, 0);
     if (fd < 0)
         return;
     n = (int)sc3(SYS_read, fd, (long)buf, sizeof buf - 1);
@@ -194,6 +223,107 @@ static void cabinet_word(u8 *rx)
             rx[i >> 3] = (u8)(rx[i >> 3] & ~(1u << (i & 7)));   /* active low: 0 = made */
 }
 
+#if defined(__aarch64__)
+/* ---- Spike 3: the next library's calls (the game's glibc on a machine, the emulator's SPI in front of it on a rig) */
+extern void *dlsym(void *, const char *);
+#define RTLD_NEXT ((void *)-1l)
+#define VIS __attribute__((visibility("default")))
+typedef int (*open_fn)(const char *, int, ...);
+typedef int (*openat_fn)(int, const char *, int, ...);
+typedef int (*close_fn)(int);
+typedef int (*ioctl_fn)(int, unsigned long, ...);
+
+static volatile int spi_fd = -1;                           /* the fd the game reads the cabinet word on */
+
+static int is_cabinet(const char *p)
+{
+    static const char want[] = "/dev/spidev4.0";
+    int i;
+    if (!p) return 0;
+    for (i = 0; want[i]; i++)
+        if (p[i] != want[i]) return 0;
+    return p[i] == 0;
+}
+
+static int nosys(void)
+{
+    if (__errno_location) *__errno_location() = 38;        /* ENOSYS */
+    return -1;
+}
+
+VIS int open(const char *path, int flags, ...)
+{
+    static open_fn next;
+    __builtin_va_list ap;
+    int mode, fd;
+    __builtin_va_start(ap, flags);
+    mode = __builtin_va_arg(ap, int);
+    __builtin_va_end(ap);
+    if (!next && !(next = (open_fn)dlsym(RTLD_NEXT, "open"))) return nosys();
+    fd = next(path, flags, mode);
+    if (fd >= 0 && is_cabinet(path)) spi_fd = fd;
+    return fd;
+}
+
+VIS int open64(const char *path, int flags, ...)
+{
+    static open_fn next;
+    __builtin_va_list ap;
+    int mode, fd;
+    __builtin_va_start(ap, flags);
+    mode = __builtin_va_arg(ap, int);
+    __builtin_va_end(ap);
+    if (!next && !(next = (open_fn)dlsym(RTLD_NEXT, "open64")) && !(next = (open_fn)dlsym(RTLD_NEXT, "open")))
+        return nosys();
+    fd = next(path, flags, mode);
+    if (fd >= 0 && is_cabinet(path)) spi_fd = fd;
+    return fd;
+}
+
+VIS int openat(int dir, const char *path, int flags, ...)
+{
+    static openat_fn next;
+    __builtin_va_list ap;
+    int mode, fd;
+    __builtin_va_start(ap, flags);
+    mode = __builtin_va_arg(ap, int);
+    __builtin_va_end(ap);
+    if (!next && !(next = (openat_fn)dlsym(RTLD_NEXT, "openat"))) return nosys();
+    fd = next(dir, path, flags, mode);
+    if (fd >= 0 && is_cabinet(path)) spi_fd = fd;
+    return fd;
+}
+
+VIS int close(int fd)
+{
+    static close_fn next;
+    if (!next && !(next = (close_fn)dlsym(RTLD_NEXT, "close"))) return nosys();
+    if (fd >= 0 && fd == spi_fd) spi_fd = -1;
+    return next(fd);
+}
+
+VIS int ioctl(int fd, unsigned long req, ...)
+{
+    static ioctl_fn next;
+    __builtin_va_list ap;
+    void *arg;
+    int r;
+    __builtin_va_start(ap, req);
+    arg = __builtin_va_arg(ap, void *);
+    __builtin_va_end(ap);
+    if (!next && !(next = (ioctl_fn)dlsym(RTLD_NEXT, "ioctl"))) return nosys();
+    r = next(fd, req, arg);
+    /* SPI_IOC_MESSAGE(1) on the cabinet fd: struct spi_ioc_transfer, rx_buf (u64) at +8, len (u32) at +16 */
+    if (r >= 0 && fd >= 0 && fd == spi_fd && arg
+            && ((req >> 8) & 0xffu) == 0x6bu && (req & 0xffu) == 0u && ((req >> 16) & 0x3fffu) == 32u) {
+        const u8 *t = (const u8 *)arg;
+        u8 *rx = (u8 *)(unsigned long)*(const u64 *)(t + 8);
+        if (rx && *(const u32 *)(t + 16) == 8u)
+            cabinet_word(rx);
+    }
+    return r;
+}
+#else
 int ioctl(int fd, unsigned long req, void *arg)
 {
     long r = sc3(SYS_ioctl, fd, (long)req, (long)arg);
@@ -210,6 +340,8 @@ int ioctl(int fd, unsigned long req, void *arg)
     }
     return (int)r;
 }
+
+#endif
 
 #ifdef PADBTN_TEST
 void test_word(u8 *rx) { cabinet_word(rx); }

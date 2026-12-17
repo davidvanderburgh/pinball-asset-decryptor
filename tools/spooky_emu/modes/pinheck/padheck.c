@@ -71,6 +71,7 @@ extern volatile u32 GAME_load_timer;         /* non-zero from a ball's load unti
 extern volatile u16 GAME_ball_queue;         /* balls the game still has to load and launch */
 extern volatile u8 GAME_extra_balls;         /* extra balls the player has waiting */
 extern volatile u8 GAME_ball_limit;          /* the balls-per-game setting + 1 */
+extern volatile u8 GAME_players;             /* PAD-2137: the players in this game (1..4) */
 
 #define U1STA (*(volatile u32 *)0xBF806010)
 #define U1TXREG (*(volatile u32 *)0xBF806020)
@@ -151,6 +152,20 @@ struct pad_data {
 #define DATA_MAGIC 0x334D4850u  /* "PHM3" (PAD-1508: 352-byte modes) */
 extern const struct pad_data PAD_DATA;
 
+/* PAD-2130: title.cfg's handicap and difficulty, worked out by the build (pinheck.py pack_levels) for
+   each mode and each player up; only there when one of them is on, right after struct pad_data (the
+   blocks section after it) */
+#define LV_MAGIC 0x314C4850u    /* "PHL1" */
+struct pad_lrow { u16 seconds, complete, start_count; u8 ball_save, mb_save; };
+struct pad_levels {
+    u32 magic;
+    signed char hc[4];          /* each player's handicap, -3..3 (0 with handicap off) */
+    u8 df, pad[3];              /* the difficulty, 0 Very Easy .. 4 Extra Hard (2 Medium with it off) */
+    u8 scaled[MAX_MODES];       /* 0: use_handicap = no (its rows are the file's values) */
+    struct pad_lrow row[MAX_MODES][4];  /* the mode's values for players 1..4 */
+};
+typedef char pad_levels_is_804[sizeof(struct pad_levels) == 804 ? 1 : -1];
+
 /* ------------------------------------------------------------------ our variables */
 struct run {
     u32 magic, last_ms;
@@ -172,6 +187,17 @@ struct run {
         u8 runs, at_done, got[3], pad[3];          /* PAD-1508: starts this game, sound_at, start_also */
         u32 ended_at;                               /* when it last ended (cooldown), 0: not this game */
     } m[MAX_MODES];
+    /* PAD-2137: co-op play and teams, the style title.cfg's coop packs in PAD_DATA.pad1 (no menu here) */
+    u8 co, co_n, co_side, co_show;  /* this game's style (0 off, 1 co-op, 2 teams); its players; the side
+                                       whose progress m[] holds; on the text: 1 the team score, 2 the result */
+    u8 co_res, co_new, co_l2, co_seen;  /* the result: 1 co-op, 2 team 1 wins, 3 team 2 wins, 4 a tie;
+                                           a new co-op record; text line 2 is ours; this ball's team
+                                           score was shown */
+    u32 co_until, co_a, co_b;       /* the text's end; the totals shown (co-op: a; teams: a and b) */
+    u32 co_best[3];                 /* the best co-op total for 2, 3 and 4 players: RAM only, kept until
+                                       the power goes off (a pinHeck game has no file system) */
+    struct { u32 ended_at; u16 hits; u8 once, runs, got[3], combo_i; } co_other[MAX_MODES];
+                                    /* teams: the other side's progress, swapped in at its turn */
 };
 
 #define RUN_MAGIC 0x32444150u   /* "PAD2" */
@@ -228,6 +254,83 @@ static void log3(int i, const char *what, int has_n, u32 n, const char *tail)
         p = put_num(p, n);
     if (tail)
         p = put_str(p, tail, 48);
+    put_str(p, "\r\n", 2);
+    say(b);
+}
+
+/* ------------------------------------------------------------------ handicap and difficulty (PAD-2130) */
+static u32 after_data(void)
+{
+    u32 at = (u32)&PAD_DATA + sizeof(struct pad_data);
+    __asm__("" : "+r"(at));                         /* past PAD_DATA on purpose: the sections after it */
+    return at;
+}
+
+static const struct pad_levels *levels(void)
+{
+    u32 at = after_data();
+    return D.magic == DATA_MAGIC && *(const u32 *)at == LV_MAGIC ? (const struct pad_levels *)at : 0;
+}
+
+/* where the blocks section starts: after the levels when there are any */
+static u32 blk_section(void)
+{
+    return after_data() + (levels() ? sizeof(struct pad_levels) : 0);
+}
+
+static int player_up(void)
+{
+    int p = GAME_player;
+    return p >= 1 && p <= 4 ? p - 1 : 0;
+}
+
+static const struct pad_lrow *lrow(int i)
+{
+    const struct pad_levels *l = levels();
+    return l ? &l->row[i][player_up()] : 0;
+}
+
+/* mode i's values for the player up (the file's with no levels) */
+static u32 m_seconds(int i) { const struct pad_lrow *r = lrow(i); return r ? r->seconds : D.mode[i].seconds; }
+static u32 m_complete(int i) { const struct pad_lrow *r = lrow(i); return r ? r->complete : D.mode[i].complete; }
+static u32 m_ball_save(int i) { const struct pad_lrow *r = lrow(i); return r ? r->ball_save : D.mode[i].ball_save; }
+static u32 m_mb_save(int i) { const struct pad_lrow *r = lrow(i); return r ? r->mb_save : D.mode[i].mb_save; }
+static u32 m_need(int i)
+{
+    const struct pad_lrow *r = lrow(i);
+    u32 n = r ? r->start_count : D.mode[i].start_count;
+    return n ? n : 1;
+}
+
+static char *put_was(char *p, const char *what, u32 v, const char *unit, u32 base)
+{
+    p = put_num(put_str(p, what, 24), v);
+    p = put_num(put_str(put_str(p, unit, 4), " (", 2), base);
+    return put_str(p, ")", 1);
+}
+
+/* '[pad] "<mode>": player N handicap +X, difficulty D: S s (file), shots to finish ...', as P-ROC's */
+static void log_levels(int i)
+{
+    static const char *const df_name[5] = {"Very Easy", "Easy", "Medium", "Hard", "Extra Hard"};
+    const struct pad_levels *l = levels();
+    const struct pad_mode *m = &D.mode[i];
+    char b[256], *p = b;
+    int h, d;
+    if (!l || !l->scaled[i])
+        return;
+    h = l->hc[player_up()];
+    d = l->df < 5 ? l->df : 2;
+    p = put_str(put_str(put_str(p, "[pad] \"", 8), D.names[i], 20), "\": player ", 12);
+    p = put_str(put_num(p, (u32)player_up() + 1), " handicap ", 10);
+    *p++ = h < 0 ? '-' : '+';
+    p = put_num(p, (u32)(h < 0 ? -h : h));
+    p = put_str(put_str(put_str(p, ", difficulty ", 13), df_name[d], 10), ": ", 2);
+    p = put_was(p, "", m_seconds(i), " s", m->seconds);
+    p = put_was(p, ", shots to finish ", m_complete(i), "", m->complete);
+    p = put_was(p, ", starts ", m_need(i), "", m->start_count);
+    p = put_was(p, ", ball save ", m_ball_save(i), " s", m->ball_save);
+    p = put_was(p, ", multiball save ", m_mb_save(i), " s", m->mb_save);
     put_str(p, "\r\n", 2);
     say(b);
 }
@@ -353,8 +456,14 @@ static void undraw(void)
 #ifndef TEXT_ABI_AMH
     GAME_text_show(GAME_this, 3, 0);
 #endif
+    if (R.co_l2) {
+        text_line_clear(2);                         /* PAD-2137: the result's third line */
+        R.co_l2 = 0;
+    }
     R.drawn_lines = 0;
 }
+
+static int co_text(u32 now);
 
 static void draw(u32 now)
 {
@@ -371,9 +480,13 @@ static void draw(u32 now)
     u8 mask = 0;
 #endif
     if (i == 0xFF || !R.m[i].running || D.mode[i].panel == PANEL_NONE || !blk_panel_on(i)) {
+        if (R.co_show && co_text(now))
+            return;                                 /* PAD-2137: the team score or the result */
         undraw();
         return;
     }
+    if (R.co_l2)
+        undraw();
     m = &D.mode[i];
     line = first_line(m->panel);
     if (R.drawn_lines && R.drawn_lines != line + 1)
@@ -700,12 +813,12 @@ static void serve(int i, u32 now)
     const struct pad_mode *m = &D.mode[i];
     R.m[i].mb = 2;
     R.m[i].want = D.balls && m->mb_balls > D.balls ? D.balls : m->mb_balls;
-    R.m[i].mb_until = now + 1000u * m->mb_save;
+    R.m[i].mb_until = now + 1000u * m_mb_save(i);
     R.m[i].one_since = 0;
     R.m[i].came = 0;
     if (any_bits(m->multiball_on))
         R.m[i].ends_at = 0;                         /* the balls came: one ball left ends it */
-    log2n(i, "multiball, balls ", m->mb_balls, ", ball save s ", m->mb_save);
+    log2n(i, "multiball, balls ", m->mb_balls, ", ball save s ", m_mb_save(i));
 }
 
 static void add_ball(int i, int sw, u32 now)
@@ -791,6 +904,255 @@ static u32 award(u32 points)
     return score_now() - before;
 }
 
+/* ------------------------------------------------------------------ co-op and teams (PAD-2137) */
+#define CO_BANNER_MS 4000u                          /* the team score at each ball's start */
+#define CO_RESULT_MS 10000u                         /* the game's result, in attract */
+#ifdef TEXT_ABI_AMH
+#define put_score put_num                           /* 13 characters: no commas */
+#define CO_T1 "T1 "
+#define CO_T2 "T2 "
+#else
+#define put_score put_grouped
+#define CO_T1 "TEAM 1 "
+#define CO_T2 "TEAM 2 "
+#endif
+
+static int co_players(void)
+{
+    int n = GAME_players;
+    if (n > 4)
+        n = 4;
+    if (n < GAME_player)
+        n = GAME_player;
+    if (n > R.co_n)
+        R.co_n = (u8)n;
+    return R.co_n;
+}
+
+/* the side player p (1-4) plays for: co-op 1 (all one team), teams 1 (players 1, 3) or 2 (2, 4), else p */
+static int co_side_of(int p)
+{
+    return R.co == 1 ? 1 : R.co == 2 ? ((p - 1) & 1) + 1 : p;
+}
+
+static int co_up(void)
+{
+    return co_side_of(GAME_player >= 1 && GAME_player <= 4 ? GAME_player : 1);
+}
+
+/* "[pad] <b>\r\n" (a longer line than log3 takes) */
+static void co_log(const char *b)
+{
+    say("[pad] ");
+    say(b);
+    say("\r\n");
+}
+
+static char *co_teams(char *p, u32 a, u32 b)
+{
+    p = put_num(put_str(p, "team 1 ", 8), a);
+    return put_num(put_str(p, ", team 2 ", 10), b);
+}
+
+/* the side's total: its players' scores added up */
+static u32 co_total(int side)
+{
+    int q, n = co_players();
+    u32 t = 0;
+    for (q = 1; q <= n && q <= 4; q++)
+        if (co_side_of(q) == side)
+            t += GAME_score_array[q];
+    return t;
+}
+
+/* teams: the side up plays on its own progress, so a new side's turn swaps the other side's in */
+static void co_turn(void)
+{
+    int i, s;
+    if (R.co != 2)
+        return;
+    s = co_up();
+    if (s == R.co_side)
+        return;
+    for (i = 0; i < D.count; i++) {
+        u32 e = R.m[i].ended_at;
+        u16 h = R.m[i].hits;
+        u8 o = R.m[i].once, r = R.m[i].runs, c = R.m[i].combo_i, g0 = R.m[i].got[0], g1 = R.m[i].got[1],
+           g2 = R.m[i].got[2];
+        R.m[i].ended_at = R.co_other[i].ended_at;
+        R.m[i].hits = R.co_other[i].hits;
+        R.m[i].once = R.co_other[i].once;
+        R.m[i].runs = R.co_other[i].runs;
+        R.m[i].combo_i = R.co_other[i].combo_i;
+        R.m[i].got[0] = R.co_other[i].got[0];
+        R.m[i].got[1] = R.co_other[i].got[1];
+        R.m[i].got[2] = R.co_other[i].got[2];
+        R.co_other[i].ended_at = e;
+        R.co_other[i].hits = h;
+        R.co_other[i].once = o;
+        R.co_other[i].runs = r;
+        R.co_other[i].combo_i = c;
+        R.co_other[i].got[0] = g0;
+        R.co_other[i].got[1] = g1;
+        R.co_other[i].got[2] = g2;
+    }
+    {
+        char b[80], *p = put_num(put_str(b, "teams: team ", 16), (u32)s);
+        p = put_num(put_str(p, " up - its own modes' progress (was team ", 48), R.co_side);
+        put_str(p, "'s)", 4);
+        co_log(b);
+    }
+    R.co_side = (u8)s;
+}
+
+static void co_new_game(void)
+{
+    int i;
+    R.co = D.pad1 <= 2 ? D.pad1 : 0;
+    R.co_n = 0;
+    R.co_side = 1;
+    R.co_show = 0;
+    R.co_until = 0;
+    R.co_a = R.co_b = 0;
+    for (i = 0; i < MAX_MODES; i++) {
+        R.co_other[i].ended_at = 0;
+        R.co_other[i].hits = 0;
+        R.co_other[i].once = R.co_other[i].runs = R.co_other[i].combo_i = 0;
+        R.co_other[i].got[0] = R.co_other[i].got[1] = R.co_other[i].got[2] = 0;
+    }
+    if (R.co)
+        co_log(R.co == 1 ? "co-op: game start - Co-op (every player on one team)" :
+                           "co-op: game start - Teams (players 1 and 3 against 2 and 4)");
+}
+
+static void draw(u32 now);
+
+/* a ball's start with 2 or more players: the team score for 4 s */
+static void co_ball(u32 now)
+{
+    char b[120], *p;
+    if (!R.co || co_players() < 2)
+        return;
+    p = put_str(b, R.co == 1 ? "co-op: ball start, player " : "teams: ball start, player ", 32);
+    p = put_num(p, GAME_player);
+    if (R.co == 1)
+        put_num(put_str(p, " - team score ", 16), co_total(1));
+    else
+        co_teams(put_str(put_num(put_str(p, " (team ", 8), (u32)co_up()), ") - ", 4), co_total(1), co_total(2));
+    co_log(b);
+    R.co_seen = 1;
+    R.co_show = 1;
+    R.co_until = now + CO_BANNER_MS;
+    draw(now);
+}
+
+/* the game's end: co-op's total against the best for that many players, or which team won */
+static void co_game_end(u32 now)
+{
+    int n = co_players();
+    char b[120], *p;
+    if (!R.co)
+        return;
+    if (n < 2) {
+        co_log(R.co == 1 ? "co-op: game over - one player, no team score" : "teams: game over - one player, no teams");
+        return;
+    }
+    if (R.co == 1) {
+        u32 t = R.co_a, *best = &R.co_best[n - 2];   /* the last totals seen in play: the game
+                                                         clears its scores at its game over */
+        R.co_res = 1;
+        R.co_b = *best;
+        R.co_new = t > *best;
+        p = put_num(put_str(b, "co-op: game over - ", 24), (u32)n);
+        p = put_num(put_str(p, " players, team score ", 24), t);
+        if (R.co_new) {
+            p = put_num(put_str(p, ", NEW CO-OP RECORD (was ", 26), *best);
+            put_str(p, "; kept until the power goes off)", 40);
+            *best = t;
+        } else
+            put_num(put_str(p, ", record ", 10), *best);
+    } else {
+        R.co_res = R.co_a > R.co_b ? 2 : R.co_b > R.co_a ? 3 : 4;
+        R.co_new = 0;
+        p = put_str(b, R.co_res == 2 ? "teams: game over - TEAM 1 WINS, " : R.co_res == 3 ?
+                       "teams: game over - TEAM 2 WINS, " : "teams: game over - A TIE, ", 40);
+        co_teams(p, R.co_a, R.co_b);
+    }
+    co_log(b);
+    R.co_n = (u8)n;
+    R.co_show = 2;
+    R.co_until = now + CO_RESULT_MS;
+    draw(now);
+}
+
+/* the team score or the result on the text lines: 1 when drawn (no mode's panel is up) */
+static int co_text(u32 now)
+{
+    char l[3][TEXT_MAX + 8], *p;
+    int n = 2, k;
+    u32 key = 0x2137;
+    if (!R.co_show || now >= R.co_until || (R.co_show == 1 && !R.live) || (R.co_show == 2 && R.active)) {
+        if (R.co_show)
+            co_log(R.co_show == 1 ? "co-op: team score off the display" : "co-op: result off the display");
+        R.co_show = 0;
+        return 0;
+    }
+    if (R.co_show == 1 && R.co == 1) {
+        put_str(l[0], "TEAM SCORE", 12);
+        put_score(l[1], co_total(1));
+    } else if (R.co_show == 1) {
+        put_score(put_str(l[0], CO_T1, 8), co_total(1));
+        put_score(put_str(l[1], CO_T2, 8), co_total(2));
+    } else if (R.co_res == 1) {
+#ifdef TEXT_ABI_AMH
+        /* two lines of 13: "2P CO-OP" and the total, "NEW RECORD" in turn when it is one */
+        p = put_str(put_num(l[0], R.co_n), "P CO-OP", 8);
+        if (R.co_new && (R.co_until - now) / 2000 % 2 == 0)
+            put_str(l[0], "NEW RECORD", 12);
+        (void)p;
+#else
+        put_str(put_num(put_str(l[0], "CO-OP ", 8), R.co_n), " PLAYERS", 8);
+        if (R.co_new)
+            put_str(l[2], "NEW CO-OP RECORD", 18);
+        else
+            put_score(put_str(l[2], "RECORD ", 8), R.co_b);
+        n = 3;
+#endif
+        put_score(l[1], R.co_a);
+    } else {
+        put_str(l[0], R.co_res == 2 ? "TEAM 1 WINS" : R.co_res == 3 ? "TEAM 2 WINS" : "A TIE", 12);
+#ifdef TEXT_ABI_AMH
+        if ((R.co_until - now) / 2000 % 2 == 0)
+            put_score(put_str(l[1], CO_T1, 8), R.co_a);
+        else
+            put_score(put_str(l[1], CO_T2, 8), R.co_b);
+#else
+        put_score(put_str(l[1], CO_T1, 8), R.co_a);
+        put_score(put_str(l[2], CO_T2, 8), R.co_b);
+        n = 3;
+#endif
+    }
+    for (k = 0; k < n; k++)
+        for (p = l[k]; *p; p++)
+            key = key * 31 + (u8)*p;
+    if (R.drawn_lines == 1 && key == R.drawn_key && now - R.drawn_ms < 1000)
+        return 1;
+    R.drawn_key = key;
+#ifndef TEXT_ABI_AMH
+    GAME_text_show(GAME_this, 3, 1);
+#endif
+    R.drawn_lines = 1;
+    for (k = 0; k < n; k++) {
+#ifndef TEXT_ABI_AMH
+        text_line_clear(k);
+#endif
+        centred(k, l[k], len_of(l[k], TEXT_MAX));
+    }
+    R.co_l2 = n > 2;
+    R.drawn_ms = now;
+    return 1;
+}
+
 static void start(int i, u32 now)
 {
     const struct pad_mode *m = &D.mode[i];
@@ -805,17 +1167,20 @@ static void start(int i, u32 now)
     R.m[i].runs++;
     R.m[i].at_done = 0;
     R.m[i].got[0] = R.m[i].got[1] = R.m[i].got[2] = 0;
-    R.m[i].ends_at = m->seconds ? now + 1000u * m->seconds : 0;
-    log3(i, "STARTED, seconds ", 1, m->seconds, 0);
+    log_levels(i);                                  /* PAD-2130: the player up's levels */
+    R.m[i].ends_at = m_seconds(i) ? now + 1000u * m_seconds(i) : 0;
+    log3(i, "STARTED, seconds ", 1, m_seconds(i), 0);
+    if (R.co)                                       /* PAD-2137: one team's progress, all its players' */
+        log2n(i, R.co == 1 ? "co-op: for team " : "teams: for team ", (u32)co_up(), ", start this game ", R.m[i].runs);
     sound(i, 0);
     pulse(i, 0, now);
     if (m->hold_mode == HOLD_ON_START)
         hold_on(i, now);
-    if (m->ball_save) {
-        R.m[i].save_until = now + 1000u * m->ball_save;
+    if (m_ball_save(i)) {
+        R.m[i].save_until = now + 1000u * m_ball_save(i);
         R.m[i].game_save_until = now + GAME_save_timer;
-        save_at_least(1000u * m->ball_save);
-        log3(i, "ball save s ", 1, m->ball_save, 0);
+        save_at_least(1000u * m_ball_save(i));
+        log3(i, "ball save s ", 1, m_ball_save(i), 0);
     }
     if (m->mb_balls) {
         if (any_bits(m->multiball_on))
@@ -857,7 +1222,7 @@ static void count_up_as(int i, const char *why, u32 n, u32 now, int is_switch, i
 {
     const struct pad_mode *m = &D.mode[i];
     const char *no;
-    int need = m->start_count ? m->start_count : 1, k, waiting = 0;
+    int need = (int)m_need(i), k, waiting = 0;
     if (R.m[i].running)
         return;
     no = blocked(i, now);
@@ -958,7 +1323,7 @@ static void shot(int i, int sw, u32 now, u32 value)
         draw(now);
         return;
     }
-    if (m->complete && R.m[i].made >= m->complete) {
+    if (m_complete(i) && R.m[i].made >= m_complete(i)) {
         u32 bonus = m->complete_points ? award(m->complete_points) : 0;
         R.m[i].total += bonus;
         log3(i, "COMPLETED, bonus ", 1, bonus, 0);
@@ -1031,7 +1396,7 @@ static void on_switch(int sw, u32 now)
             also = also_hit(i, sw, now);
             if (!R.m[i].running && (m->start[byte] & bit))
                 count_up_as(i, "start switch ", (u32)sw, now, 1, 1);
-            else if (also && !R.m[i].running && R.m[i].hits >= (m->start_count ? m->start_count : 1))
+            else if (also && !R.m[i].running && R.m[i].hits >= m_need(i))
                 count_up_as(i, "start_also met, switch ", (u32)sw, now, 1, 0);
         }
     }
@@ -1043,6 +1408,7 @@ static void on_switch(int sw, u32 now)
 static void new_ball(void)
 {
     int i;
+    co_turn();                                      /* PAD-2137: teams, the side up's own progress */
     for (i = 0; i < D.count; i++) {
         if (D.mode[i].flags & F_RESET_BALL)
             R.m[i].hits = R.m[i].got[0] = R.m[i].got[1] = R.m[i].got[2] = 0;
@@ -1074,7 +1440,15 @@ static void track(void)
         R.player = R.ball = 0xFF;
         R.prev_extra = GAME_extra_balls;
         log3(-1, "new game: start counts reset", 0, 0, 0);
+        co_new_game();                              /* PAD-2137: this game's co-op style */
         blk_game_start();
+    }
+    if (active && R.co) {                   /* PAD-2137: the sides' totals, kept for the game over */
+        u32 a = co_total(1), b = co_total(2);
+        if (a > R.co_a)
+            R.co_a = a;
+        if (b > R.co_b)
+            R.co_b = b;
     }
     if (!active && R.active) {
         if (R.live)
@@ -1082,6 +1456,8 @@ static void track(void)
         R.live = 0;
         stop_all("the game ended)");
         log3(-1, "game over", 0, 0, 0);
+        R.active = 0;                       /* so the result is drawn now, not taken off at once */
+        co_game_end(GAME_millis);                   /* PAD-2137: the team score's result */
     }
     if (active && (GAME_player != R.player || GAME_ball != R.ball)) {
         if (R.live) {
@@ -1091,12 +1467,17 @@ static void track(void)
         R.player = GAME_player;
         R.ball = GAME_ball;
         R.live = GAME_ball_active && !tilted;
+        R.co_seen = 0;
         log3(-1, "ball ", 1, GAME_ball, R.live ? " started" : " (not live)");
-        if (R.live)
+        if (R.live) {
             new_ball();
+            co_ball(GAME_millis);                   /* PAD-2137: the team score for 4 s */
+        }
     } else if (active && !R.live && GAME_ball_active && !tilted && R.tilted == 0) {
         R.live = 1;                         /* a ball made live again (ball_active back) */
         new_ball();
+        if (!R.co_seen)
+            co_ball(GAME_millis);           /* PAD-2137: a plunger game's ball goes live at the plunge */
     }
     if (R.live && tilted && !R.tilted) {
         blk_ball_end();
@@ -1144,9 +1525,14 @@ static void events(u32 now)
     for (i = 0; i < D.count; i++) {
         const struct pad_mode *m = &D.mode[i];
         int p = GAME_player & 3 ? GAME_player : 1;
-        if (m->start_score && !R.m[i].running && !(R.m[i].score_done & (1 << p)) && score_now() >= m->start_score) {
+        u32 sc = score_now();
+        if (R.co && m->start_score) {               /* PAD-2137: once a team, at its players' total */
+            p = co_up();
+            sc = co_total(p);
+        }
+        if (m->start_score && !R.m[i].running && !(R.m[i].score_done & (1 << p)) && sc >= m->start_score) {
             R.m[i].score_done |= (u8)(1 << p);
-            count_up(i, "start_score reached ", score_now(), now);
+            count_up(i, R.co ? "start_score reached by the team's total " : "start_score reached ", sc, now);
         }
     }
 }
@@ -1236,7 +1622,7 @@ static void tick(void)
         if (R.m[i].ends_at && now < R.m[i].ends_at) {     /* sound_at (PAD-1508): at N s left */
             const struct pad_mode *m = &D.mode[i];
             for (k = 0; k < m->at_n; k++)
-                if (!(R.m[i].at_done & (1 << k)) && m->at[k].secs < m->seconds &&
+                if (!(R.m[i].at_done & (1 << k)) && m->at[k].secs < m_seconds(i) &&
                     R.m[i].ends_at - now <= 1000u * m->at[k].secs) {
                     R.m[i].at_done |= (u8)(1 << k);
                     log3(i, "seconds left ", 1, m->at[k].secs, 0);

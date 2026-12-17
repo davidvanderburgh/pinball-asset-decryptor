@@ -142,6 +142,9 @@ ENV = "PAD_STERN_CARD_SIZE"
 #: its own original's size, whatever the Write tab says (app.py pops ENV for
 #: the whole chain), so a ported card that runs out of room is never told to
 #: set SD card size on the Write tab: that is for building the card on its own.
+#: PAD-2174: a card the project doesn't fit at that size is built again for
+#: the smallest size that holds it (:func:`port_grow`), ENV set for that card
+#: alone.
 FIXED_ENV = "PAD_STERN_CARD_SIZE_FIXED"
 #: PAD-467: "1" when the Write tab's "Make the image as small as it can be"
 #: is ticked (:func:`fit_requested`); unset otherwise, so a headless caller
@@ -381,6 +384,7 @@ def read_layout(f, size=None, any_size=False):
         raise CardSizeError("its boot and system partitions are not where a "
                             "Spike 2 card has them")
     t3, s3, c3 = e[2]
+    # parity: this resize only handles the Spike 2 card layout
     if t3 != LINUX or s3 != P3_START or not c3:
         raise CardSizeError("its games partition is not where a Spike 2 card "
                             "has it")
@@ -1105,7 +1109,17 @@ class WontFit(CardSizeError):
         if self.uncounted:
             msg += (" It may need more: %d replaced video(s) can't be sized "
                     "until the build converts them." % self.uncounted)
-        if self.fits and self.uncounted:
+        if self.fits and self.fixed and supported():
+            # PAD-2174: a port builds the card again for the size that holds
+            # it (port_grow, app.py's port chain), so it says that instead
+            room = (" (%s free there)" % size_words(self.fits_room)
+                    if self.fits_room is not None and not self.uncounted
+                    else "")
+            msg += (" The port builds it again for a %s SD card%s%s, so the "
+                    "machine needs an SD card that big."
+                    % (words(self.fits), " or bigger" if self.uncounted
+                       else "", room))
+        elif self.fits and self.uncounted:
             # a floor: the size that fits it may still be too small
             where = ("build this card on its own from the Write tab for that "
                      "size (a port builds every card at its original's size)"
@@ -1179,6 +1193,27 @@ def bigger_card_offer(refusal):
     if LAYOUT_SIZES[fits] <= LAYOUT_SIZES[cur]:
         return None
     return cur, fits
+
+
+def port_grow(refusal, tried=()):
+    """PAD-2174: the SD card size a port builds a card again for after
+    *refusal* stopped it at a smaller one, or ``None``.  DoomWalrus666 ported
+    his 16 GB Heisei project onto Stern's 8 GB card of the new code: "the
+    port should create and grow the partition in order to make it fit".  A
+    port starts every card at its own original's size (:data:`FIXED_ENV`);
+    when what the project puts on it doesn't fit there, the card is built
+    again for the smallest SD card size that holds it (*fits*, the size the
+    refusal names), once per size (*tried*), and only bigger than the size it
+    was measured at."""
+    if not isinstance(refusal, WontFit) or not supported():
+        return None
+    fits = refusal.fits
+    if fits not in LAYOUT_SIZES or fits in tried:
+        return None
+    cur = refusal.current
+    if cur in LAYOUT_SIZES and LAYOUT_SIZES[fits] <= LAYOUT_SIZES[cur]:
+        return None
+    return fits
 
 
 def offer_question(current, fits):

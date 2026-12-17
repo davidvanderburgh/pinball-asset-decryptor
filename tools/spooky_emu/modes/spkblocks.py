@@ -90,7 +90,8 @@ PLACE_NEVER = {"beetlejuice": {"skillshot_mode": "it launches the ball and start
 
 def place_never(port, name):
     """Why nothing may take the place of this game's mode, or None (PAD-2042)."""
-    return PLACE_NEVER.get((port or {}).get("framework"), {}).get(_key(name))
+    own = ((port or {}).get("place_never") or {}).get(_key(name))       # PAD-2156: a port's own list (BoF)
+    return own or PLACE_NEVER.get((port or {}).get("framework"), {}).get(_key(name))
 
 
 def place_ok(port):

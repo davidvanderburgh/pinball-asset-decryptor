@@ -527,3 +527,31 @@ def test_the_practice_menus_font_set_goes_on_with_mode_select(tmp_path):
     mi.install(card, so, None, str(port), extras=extras)
     assert MSel.GFX_NAME in mi.remove(card)
     assert not mk.debugfs_exists(ref, mi.MODE_DIR)
+
+
+def test_the_battle_auto_quit_cfg_goes_on_with_kaiju_battle(tmp_path):
+    """PAD-2167: a Godzilla Write with Kaiju Battle brings battleidle.cfg (the service menu's BATTLE AUTO QUIT row,
+    PAD-2078 round 6). The installer refused it as "not a file the mode runtime reads", so the card got no runtime:
+    no modes, random clips, co-op, handicaps or menu rows. DoomWalrus666's Godzilla Pro file set goes on whole, and a
+    removal takes it off."""
+    import mkmulticard as mk
+    import mode_install as mi
+
+    card = _mkcard(tmp_path)
+    so, _cfg = _payload(tmp_path)
+    port = tmp_path / "game.port"
+    port.write_text("game godzilla_pro\nversion 1.16\n")
+    extras = []
+    for name in ("clips.cfg", "sounds.cfg", "settings.cfg", "padmenu.cfg", "modeselect.cfg", "attract.cfg",
+                 "coop.cfg", "handicap.cfg", "battleidle.cfg", "buttons.cfg"):
+        p = tmp_path / name
+        p.write_text("setting 0x1000\n" if name == "battleidle.cfg" else "only\n")
+        extras.append(str(p))
+    names = mi.install(card, so, None, str(port), extras=extras)
+    assert "battleidle.cfg" in names
+    ref, _off = mi._ref(card)
+    assert mk.debugfs_cat(ref, mi.MODE_DIR + "/battleidle.cfg") == b"setting 0x1000\n"
+    assert mk.debugfs_stat(ref, mi.MODE_DIR + "/battleidle.cfg")["mode"] == 0o644
+    assert mk.e2fsck(ref)[0] == 0
+    assert "battleidle.cfg" in mi.remove(card)
+    assert not mk.debugfs_exists(ref, mi.MODE_DIR)

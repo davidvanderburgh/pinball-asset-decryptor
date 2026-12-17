@@ -138,7 +138,7 @@ def test_every_rail_tab_is_listed_once():
     names = [t[0] for t in T.TABS]
     assert len(names) == len(set(names)), [n for n in names if names.count(n) > 1]
     win = (Path(T.__file__).parents[1] / 'window.py').read_text(encoding='utf-8')
-    assert win.count('"Network": g("modes") or g("jjp_modes") or g("spooky_modes") or _ssh_offered(mfr),') == 1
+    assert win.count('"Network": g("modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes") or g("ap_modes") or g("dp_modes") or _ssh_offered(mfr),') == 1
 
 
 def _network_row(w):

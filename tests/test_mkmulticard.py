@@ -729,8 +729,10 @@ def test_the_stock_card_validator_is_located_and_reported_armed(mk):
         assert mk.bypass_state(elf) == "armed"
         assert mk.tree_sidx(r, 2)[0] == "spk/index/turtles_pro-1_59_0.sidx"
         state, writes, notes, digests = mk.compute_bypass_writes(r, 2)
-        # bx lr on the tick + mov r0,#0 on the grade restore (item 98) + the two .sidx digests
-        assert state == "armed" and sum(len(b) for (_d, b) in writes) == 4 + 4 + 20 + 16, notes
+        # bx lr on the tick + mov r0,#0 on the grade restore (item 98) + cmp r0,#255 on the
+        # automatic update install + the two .sidx digests
+        assert state == "armed" and sum(len(b) for (_d, b) in writes) == 4 + 4 + 4 + 20 + 16, notes
+        assert any("automatic update install off" in n for n in notes), notes
         assert all(st * 512 <= d < (st + cnt) * 512 for (d, _b) in writes), "every write lands inside p3"
         # the digests the record will hold are the bytes those raw writes LEAVE on the card:
         # reconstruct both files through the same extents the writes were mapped through

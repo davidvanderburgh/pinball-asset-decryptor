@@ -181,6 +181,12 @@ def load(project):
         except Exception:                                   # noqa: BLE001 - an unreadable sidecar: off
             got = None
         raw = got if isinstance(got, dict) else {}
+    return normal(raw)
+
+
+def normal(raw):
+    """PAD-2137: kept settings as :func:`load` gives them (off and the vanilla design for what is missing)."""
+    raw = raw if isinstance(raw, dict) else {}
     out = {"on": bool(raw.get("on"))}
     for k in ("url", "campaign", "team", "machine", "key"):
         out[k] = raw.get(k) if isinstance(raw.get(k), str) else ""
@@ -215,7 +221,16 @@ def save(project, **changes):
     :class:`OnlineCoopError` and keeps what there was; a change while it is on is kept, and :func:`problems` says what
     keeps it off the card. Returns the settings now kept."""
     from ...core import staged_changes
-    cur = load(project)
+    new = settle(load(project), **changes)
+    data = staged_changes.load(project)
+    data[STAGED_KEY] = new
+    staged_changes.save(project, data)
+    return new
+
+
+def settle(cur, **changes):
+    """PAD-2137: *cur* with *changes* made, checked as :func:`save` checks them (Jersey Jack, Spooky and Pinball
+    Brothers keep theirs in the title's mode folder, :mod:`..mode_feed`)."""
     new = dict(cur)
     for k, v in changes.items():
         if k not in cur:
@@ -243,9 +258,6 @@ def save(project, **changes):
         why = problems(new)
         if why:
             raise OnlineCoopError(why[0])
-    data = staged_changes.load(project)
-    data[STAGED_KEY] = new
-    staged_changes.save(project, data)
     return new
 
 

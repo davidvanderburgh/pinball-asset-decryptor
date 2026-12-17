@@ -116,6 +116,14 @@ svg.i.xl { width: 28px; height: 28px; stroke-width: 1.5; }
 .logsplit:hover, .logsplit:focus-visible, html.dragging-log .logsplit { border-top-color: var(--accent-line); }
 .logsplit:hover .knob, .logsplit:focus-visible .knob, html.dragging-log .logsplit .knob { background-image: radial-gradient(circle, var(--accent) 1.3px, transparent 1.7px); opacity: 1; }
 .logsplit:focus { outline: none; }
+/* PAD-2194: the menu's right edge, dragged like the log's (the knob's dots stand on end) */
+.rail { border-right: 0; }
+.railsplit { flex: 0 0 8px; width: 8px; cursor: ew-resize; display: flex; align-items: center; justify-content: center; border-right: 1px solid var(--line); background: var(--bg-2); touch-action: none; }
+.railsplit .knob { width: 6px; height: 38px; background-image: radial-gradient(circle, var(--ink-3) 1.3px, transparent 1.7px); background-size: 6px 6.33px; opacity: .8; transition: opacity .12s; }
+.railsplit:hover, .railsplit:focus-visible, html.dragging-rail .railsplit { border-right-color: var(--accent-line); }
+.railsplit:hover .knob, .railsplit:focus-visible .knob, html.dragging-rail .railsplit .knob { background-image: radial-gradient(circle, var(--accent) 1.3px, transparent 1.7px); opacity: 1; }
+.railsplit:focus { outline: none; }
+html.dragging-rail, html.dragging-rail * { cursor: ew-resize !important; user-select: none; }
 html.dragging-log, html.dragging-log * { cursor: ns-resize !important; user-select: none !important; }
 .logbar { display: flex; align-items: center; gap: 12px; padding: 0 12px 7px 16px; }
 .lprog { flex: 1 1 auto; display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12.5px; }

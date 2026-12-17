@@ -57,13 +57,17 @@ def card_types():
 def not_a_card():
     """The message for a file no manufacturer's printer can read."""
     from ..core import machines
-    whats = [k["what"] for k in machines.kinds().values()]
-    if len(whats) > 1:
-        whats = ", ".join(whats[:-1]) + " or " + whats[-1]
+    # PAD-2128: nine makers' "what"s made one sentence too long to read;
+    # name the makers instead
+    makers = sorted({k["maker"] for k in machines.kinds().values()},
+                    key=lambda m: (m != "Stern", m.lower()))
+    if len(makers) > 1:
+        makers = ", ".join(makers[:-1]) + " and " + makers[-1]
     else:
-        whats = "".join(whats) or "a card image"
+        makers = "".join(makers) or "Stern"
     return ("This file isn't one PAD can read the game and build of.\n\n"
-            "Pick the file your machine runs: %s." % whats)
+            "Pick the file your machine runs: its SD card image, install ISO "
+            "or update file. PAD reads files from %s." % makers)
 
 
 class MachinesMixin:
@@ -483,13 +487,14 @@ class MachinesMixin:
     def machines_go_network(self, address=None):
         """The Network tab (remote access set up, Find my machine, Send an image): the maker's of the row at
         *address*, with that machine the one it acts on (PAD-1632); Stern's with no address (the empty page)."""
-        mfr = "stern"
+        mfr, card = "stern", ""
         if address:
             from ..core import pad_ssh_key
             pad_ssh_key.select_machine(address)
             row = next((r for r in self._mach_last[0] if r.get("address") == address), None)
             mfr = (row or {}).get("mfr") or "stern"
-        if not self._enter(mfr):
+            card = (row or {}).get("card") or ""
+        if not self._enter(mfr, card):
             return False
         try:
             self.window.select_tab("network")
@@ -562,7 +567,7 @@ class MachinesMixin:
         self._mach_save()
 
     def _machine_row(self, m, folders):
-        from ..core import code_watch, machines
+        from ..core import code_watch, machine_kinds, machines
         info = self._release_info(m)
         mfr = m.get("manufacturer") or ""
         found = machines.projects_for(m, folders)
@@ -593,17 +598,27 @@ class MachinesMixin:
                # PAD-1585: the game it runs (to find it on the network) and the address remote access reaches it at
                "game": (info or {}).get("key") or "", "address": m.get("address") or "",
                # PAD-1585: Update on a multi-boot card updates every image of the game on it
+               # parity: gap, not ported yet: multi-boot Update for other makers' cards
                "multi": mfr == "stern" and os.path.isfile(card) and _multi(card)}
         # PAD-1632 (David: "I want this icon to be more informative ... if it's a multi-boot show it as such, or
         # if it's a single game, show its splash screen"): the games on the card, and a small picture of each
+        # parity: gap, not ported yet: game list and pictures on other makers' machine cards
         row["games"] = _games(card) if mfr == "stern" and not row["card_missing"] else []
         row["art"] = _art(card) if row["games"] else []
         row.update(self._backup_fields(m))
         if info and code_watch.has_source(mfr):
             newest = code_watch.newest(mfr, info["key"])
-            if newest and newest > tuple(info["version"]):
+            # PAD-2128: like with like (a dated base image is no "1.21"), never for a build the card doesn't say
+            if machine_kinds.newer(newest, info.get("version")):
                 row["newer"] = machines.version_words(mfr, newest)
                 row["newer_url"] = code_watch.page_url(mfr, info["key"])
+        # PAD-2122: a Spike 3 multi-boot card offers Update too, which says it can't update one in place yet
+        # (looked at only when there is newer code: it opens the card's encrypted games partition)
+        # parity: Spike 3 multi-boot games sit on an encrypted partition only Stern uses
+        row["multi_s3"] = bool(row["newer"] and mfr == "stern" and not row["multi"]
+                               and not row["card_missing"] and _multi_s3(card))
+        if row["multi_s3"]:
+            row["multi"] = True
         return row
 
     @staticmethod
@@ -1097,9 +1112,10 @@ class MachinesMixin:
                 return r
         return None
 
-    def _enter(self, mfr_key):
-        """Switch to the machine's manufacturer (Spike 2 era) as a click on
-        its picker card does.  False when it is not loaded or a run is on."""
+    def _enter(self, mfr_key, card=""):
+        """Switch to the machine's manufacturer as a click on its picker card
+        does, in the era of the machine's *card* (Spike 3 for a Spike 3 card,
+        else Spike 2).  False when it is not loaded or a run is on."""
         if getattr(self, "_mach_open", False):          # PAD-1585: the working view, not the page over it
             self._mach_open = False
             self._machines_set()
@@ -1114,15 +1130,19 @@ class MachinesMixin:
             self.window.pick_manufacturer(mfr_key)
         else:
             self.window.show_mfr_view()
-        if mfr_key == "stern" and getattr(mfr, "current_era", "spike2") != "spike2":
-            self.window.set_era("spike2")
+        # PAD-2122: a Spike 3 machine's Update, Write, Extract and Transfer ran the Spike 2 pipelines (its card
+        # "not a recognized Stern Spike card image"): the era is the card's own
+        # parity: dispatch, only Stern cards have eras, each with its own pipeline
+        era = "spike3" if mfr_key == "stern" and _is_spike3(card) else "spike2"
+        if mfr_key == "stern" and getattr(mfr, "current_era", "spike2") != era:
+            self.window.set_era(era)
         return True
 
     def _open_machine_project(self, mid):
         r = self._row(mid)
         if not r or not r["project"] or r["project_missing"]:
             return None
-        if not self._enter(r["mfr"]):
+        if not self._enter(r["mfr"], r["card"]):
             return None
         self._open_folder(r["project"])
         return r
@@ -1161,7 +1181,7 @@ class MachinesMixin:
                 log.exception("registry touch %s", folder)
         self._mach_save()
         self._machines_refresh()
-        if open_it and self._enter(m.get("manufacturer") or "stern"):
+        if open_it and self._enter(m.get("manufacturer") or "stern", m.get("card") or ""):
             self._open_folder(folder)
         return True
 
@@ -1183,7 +1203,7 @@ class MachinesMixin:
     def machines_extract(self, mid):
         """No project yet: the Extract tab with the machine's card picked."""
         r = self._row(mid)
-        if not r or r["card_missing"] or not self._enter(r["mfr"]):
+        if not r or r["card_missing"] or not self._enter(r["mfr"], r["card"]):
             return False
         self.window.extract_input_var.set(r["card"])
         self.window.select_tab("extract")
@@ -1222,7 +1242,7 @@ class MachinesMixin:
             return False
         if r.get("multi"):
             # every image of the game on the card, each with its own project: none is opened
-            if not self._enter(r["mfr"]):
+            if not self._enter(r["mfr"], r["card"]):
                 return False
         else:
             r = self._open_machine_project(mid)
@@ -1410,6 +1430,33 @@ def _multi(card):
         return len(multiimage.images_for_path(card)) > 1
     except Exception:                                   # noqa: BLE001
         return False
+
+
+_MULTI_S3 = {}
+
+
+def _is_spike3(card):
+    """True for a Spike 3 card image (or SD card) at *card*: a few sectors read, never raises."""
+    if not card:
+        return False
+    try:
+        from ..plugins.stern import spike3
+        return bool(spike3.is_spike3_card(card))  # parity: dispatch, each era has its own card detection
+    except Exception:                                   # noqa: BLE001 - no card, no plugin: Spike 2 as before
+        return False
+
+
+def _multi_s3(card):
+    """PAD-2122: True when *card* is a Stern Spike 3 multi-boot card (cached on the file's identity)."""
+    try:
+        st = os.stat(card)
+    except OSError:
+        return False
+    key = (os.path.normcase(os.path.abspath(card)), st.st_size, st.st_mtime_ns)
+    if key not in _MULTI_S3:
+        from ..core import game_update
+        _MULTI_S3[key] = game_update.spike3_multiboot(card)
+    return _MULTI_S3[key]
 
 
 def _and(words):

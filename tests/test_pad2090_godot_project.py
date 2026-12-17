@@ -336,7 +336,7 @@ def test_the_extract_tab_offers_the_godot_project():
     from pinball_decryptor.plugins.stern import spike3_extract
     from pinball_decryptor.webui.extract_helpers import EXTRACT_CATEGORY_TIPS
     assert ("godot", "Godot project") in spike3_extract.CATEGORIES
-    assert EXTRACT_CATEGORY_TIPS["godot"].startswith("Saves the game's Godot")
+    assert EXTRACT_CATEGORY_TIPS["godot"].startswith("Saves the game's screens")
     assert spike3_extract.summary({"godot": 1}, "P") == "Extracted 1 Godot project to P"
     assert spike3_extract.summary({"images": 3, "godot": 1}, "P") == \
         "Extracted 3 image file(s) and 1 Godot project to P"
@@ -781,6 +781,7 @@ def test_gdre_download_must_match_its_checksum(tmp_path, monkeypatch):
 @pytest.mark.skipif(sys.platform == "win32", reason="file modes")
 def test_linux_fetches_gdre_into_the_users_folder(tmp_path, monkeypatch):
     from pinball_decryptor.core import gdre_linux
+    monkeypatch.setattr(sys, "platform", "linux")          # a Mac takes the Mac download
     got = _linux_download(monkeypatch, _linux_zip())
     monkeypatch.setattr(gdre_linux, "home", lambda: str(tmp_path / "gdre"))
     ex = _NoGdreRunner()

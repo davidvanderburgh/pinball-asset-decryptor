@@ -1,0 +1,44 @@
+/* The Scenes tab for a game made with Godot (PAD-2160): js/tabs/godot_scenes.js */
+.gsc { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; }
+.gsc-body { display: grid; grid-template-columns: 240px minmax(0, 1fr) 280px; gap: 10px; min-height: 0; flex: 1; }
+.gsc-list, .gsc-side { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.gsc-scenes, .gsc-items { overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); flex: 1; min-height: 120px; }
+.gsc-scene, .gsc-item { display: flex; align-items: center; gap: 6px; padding: 3px 6px; cursor: pointer; font-size: 12px; }
+.gsc-item { justify-content: space-between; }
+.gsc-scene:hover, .gsc-item:hover { background: var(--panel-2); }
+.gsc-scene.on, .gsc-item.on { background: var(--sel); }
+.gsc-item.off { opacity: .5; }
+.gsc-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; margin-left: auto; }
+.gsc-none { padding: 6px; }
+.gsc-mid { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.gsc-path { font-family: var(--mono); }
+.gsc-stage { overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: #000; outline: none; }
+.gsc-stage:focus-visible { border-color: var(--accent-line); }
+.gsc-canvas { position: relative; user-select: none; }
+.gsc-canvas img { display: block; image-rendering: auto; }
+.gsc-screen { position: absolute; border: 1px dashed rgba(255,255,255,.35); pointer-events: none; }
+.gsc-sel { position: absolute; border: 1px solid var(--accent); box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+.gsc-sel.can { cursor: move; }
+.gsc-h { position: absolute; width: 9px; height: 9px; background: var(--accent); border: 1px solid #000; }
+.gsc-h.tl { left: -5px; top: -5px; cursor: nwse-resize; }
+.gsc-h.br { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.gsc-h.tr { right: -5px; top: -5px; cursor: nesw-resize; }
+.gsc-h.bl { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.gsc-props { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: var(--panel); }
+.gsc-title { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
+.gsc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.gsc-num { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.gsc-num input { width: 100%; min-width: 0; box-sizing: border-box; }
+.gsc-path { direction: rtl; text-align: left; }
+.gsc-row { display: flex; align-items: center; gap: 8px; }
+.gsc-row > span { width: 52px; }
+.gsc-row input[type=color] { width: 44px; height: 24px; padding: 0; border: 1px solid var(--line-2); background: none; }
+.gsc-nudge { display: flex; gap: 4px; }
+.gsc-hint { padding: 8px; border: 1px dashed var(--line); border-radius: 6px; }
+
+/* PAD-2160: American Pinball's text styles (ap_screens.js) */
+.aps-styles { display: flex; flex-direction: column; gap: 10px; overflow: auto; min-height: 0; }
+.aps-style { display: flex; gap: 14px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+.aps-sample { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.aps-sample img { max-width: 100%; max-height: 90px; display: block; }
+.aps-ctl { flex: 0 0 220px; display: flex; flex-direction: column; gap: 4px; }

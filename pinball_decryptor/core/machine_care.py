@@ -254,7 +254,7 @@ def kind(machine):
 def game_on(machine):
     """The game the machine runs."""
     k = kind(machine)
-    if k != 'stern':
+    if k != 'stern':           # parity: dispatch, each maker names its game its own way
         return _sh(machine, maker_machines.GAME_SH[k], 20).strip()
     return _sh(machine, 'readlink /games/game', 20).strip().split('/')[0]
 
@@ -691,6 +691,7 @@ README = ('Logs from a pinball machine, collected by Pinball Asset Decryptor ove
           'dump/mode.log              the log of PAD\'s own modes (mode.log.1 to .3 are its older parts)\n'
           'dump/pad_crashes           every game crash (one crash-NN.txt each, the last 20), each game start and why,\n'
           '                           and each time the game stopped for a few seconds without crashing (hangs.log)\n'
+          '                           (oom.txt: the kernel\'s report when the machine ran out of memory and it stopped the game)\n'
           'dump/pad_input_trace       every switch of the last games, for a replay on the emulator\n'
           'dump/pad_nvram             a copy of the machine\'s memory chip (setup done, cabinet model), for the same\n'
           'dump/pad_health            the machine\'s health every 10 s: load, memory, heat, the game\'s pace, each mode\'s cost\n'
@@ -781,7 +782,7 @@ def grab_logs(machine, dest, progress=None, history='all'):
     """Write the machine's logs and a status report to the zip at *dest*; ``(files, bytes)``.  *history* is how
     much of the game history goes in (PAD-1790): ``'all'``, ``'week'``, ``'day'``, ``'last'`` game or ``'none'``."""
     p = _p(machine)
-    stern = p['key'] == 'stern'
+    stern = p['key'] == 'stern'    # parity: only Stern's game keeps a flight recorder to flush
     report = _sh(machine, p['report'], 90)
     if stern:
         _sh(machine, FLIGHT_FLUSH, 20)         # PAD-1787: the recorder writes what it holds first
@@ -870,7 +871,7 @@ def _settings_tar(machine, p):
     games = sorted({n.split('/')[1] for n in sums if n.count('/') >= 2})
     manifest = dict(kind='pad-machine-settings', version=1, taken=time.strftime('%Y-%m-%d %H:%M:%S'),
                     games=games, game=game_on(machine), files=sums, bytes=sum(m.size for m in members))
-    if p['key'] != 'stern':
+    if p['key'] != 'stern':        # parity: dispatch, the other makers' settings carry their maker and folder
         manifest.update(maker=p['key'], root=p['root'])
     return manifest, raw
 
@@ -1181,7 +1182,7 @@ def restore_settings(machine, path, log=None):
     try:
         if ro:
             machine.remount(ro, True)
-        if p['key'] != 'stern':
+        if p['key'] != 'stern':    # parity: dispatch, Stern's settings folder is always there
             _sh(machine, 'mkdir -p /var/lib/pad', 20)
         with machine.sftp.open(p['upload'], 'wb') as f:
             f.write(raw)

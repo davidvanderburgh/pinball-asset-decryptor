@@ -190,6 +190,7 @@ def test_elg_spike3_port_carries_the_core_and_only_proven_entries():
                           "challenge_menu", "challenge_menu_pick",                  # PAD-1327
                           "challenge_scores", "game_scores", "challenge_score_entry", "challenge_scores_gate",
                           "challenge_pages_0", "challenge_pages_1", "audit_add",  # PAD-1327: records
+                          "wifi_qr_store",                                          # PAD-2143: phone Wi-Fi QR codes
                           "coil_frame", "coil_off",                                 # PAD-1329: spare outputs
                           "challenge_balls", "challenge_balls_2", "challenge_balls_at_0", "challenge_balls_at_1",
                           "challenge_balls_at_2", "challenge_balls_at_3", "challenge_end_ball",

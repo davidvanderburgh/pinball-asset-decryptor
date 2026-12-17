@@ -159,16 +159,12 @@ on 16 GB. A song-set variant then costs only its changed songs.
   normal card image, copies the pictures and sounds out beside them, and
   from then on the card works like one you built.
 
-> **A Stern update does not install on a Stern card built here**, from a
-> USB stick or downloaded over Insider Connected: the game's screen says
-> STERN UPDATE NOT INSTALLED, and when you take the stick out the game comes
-> back as it was. Rebuild or update the card here instead. A card built with
-> an older version of the app does not have this yet: never update one with
-> a Stern update. Both kinds install into whichever
-> game you boot from the menu next, so a build of your own would be replaced
-> by Stern's code, and on a compact card an update would write through the
-> shared files into every game at once. The same goes for a stick holding a
-> file named `stern-update-ok.txt`, which lets Stern's update in.
+> **A Stern update does not install by itself on a Stern card built here.**
+> Every game on the card, Stern's own included, downloads the update and
+> waits. To install it, press INSTALL twice in the service menu, or use a USB
+> stick holding a file named `stern-update-ok.txt`. It installs into the game
+> you booted, and on a compact card into every game that shares its files.
+> See [Stern updates on a card made with PAD](stern-updates.md).
 
 Every game on the card boots with its game-validation check switched off,
 so a GAME VALIDATION ERROR from one game can't carry over to the next.
@@ -333,8 +329,11 @@ as the first one (64 GB) and can write it to an SD card.
   unchanged. Every image runs on that system.
 - The menu reads only the coin-door buttons (the flippers and START only work once a
   game is running) and has no sound.
-- All the images share one set of settings and audits: an adjustment made in one image
-  applies in every image, and the audits add up across them.
+- All the images share one set of settings and audits unless you choose otherwise: an
+  adjustment made in one image applies in every image, and the audits add up across
+  them. Tick **Keep its own settings and audits on the machine** (✎ on an image) and
+  that image keeps its own. The first time it boots, it starts from a copy of the
+  shared ones.
 - **High scores** are shared too, unless you choose otherwise. Tick **Keep its own high
   scores on the machine** (✎ on an image) and that image gets its own high-score table:
   a score earned in it stays in it when you boot another image, and comes back when you
@@ -342,6 +341,14 @@ as the first one (64 GB) and can write it to an SD card.
 - A new high-score table starts as a copy of the scores already on the machine, so reset
   its high scores once in the service menu.
 - If anything goes wrong, the machine starts the first image.
+- **Compact** (beside the size bar) keeps a file that several images have only once,
+  so more images fit. Two versions of a game, or the LE and Pro of one, share most of
+  their files: Pokemon LE 0.88 and Pro 0.88 share about 4 GB.
+- **Load card** reads a card you built here back into the list, from the card file or
+  from the SD card in the reader. Change it and **Update in place** writes only the
+  images that changed, onto the same card.
+- **Recover** turns each image on a card back into a card of its own, named after the
+  card it came from. It keeps the multi-boot card's boot and system partitions.
 - **Run in emulator** boots the card on the Spike 3 emulator, menu first.
 - Building a Spike 3 card needs Windows with WSL2, or Linux.
 

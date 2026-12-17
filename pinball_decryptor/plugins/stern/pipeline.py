@@ -219,8 +219,8 @@ def _write_summary_with_modes(counts, modes):
     # PAD-1462: the themes with pictures of their own (Simon: a Write of theme changes alone said "no changes")
     themes = list((modes or {}).get("themes") or ())
     if themes:
-        clips = (clips + " and " if clips else "") + "the pictures of %d theme(s) (%s)" % (
-            len(themes), ", ".join(themes))
+        # themes may hold a video look or a music mode and no pictures (Simon, 2026-12-16): name them as themes
+        clips = (clips + " and " if clips else "") + "%d theme(s) (%s)" % (len(themes), ", ".join(themes))
     if not names:
         base = _write_summary(counts)
         if not clips:
@@ -1056,9 +1056,15 @@ def _guard_updater_on(pipe):
         pipe._log("Stern's updater could not be read on this image (%s), so it was left as it is." % e, 'warning')
         return ''
     if before == 'guarded':
-        pipe._log(update_guard.GUARD_TEXT, 'info')
-        return update_guard.GUARD_TEXT
-    if before != 'open':
+        # Simon (2026-12-17): the guard also carries the list of game programs whose automatic install a Write
+        # turned off (core/update_guard.py PROGRAMS); a card guarded by an earlier Write gets it renewed
+        try:
+            current = update_guard.programs_on(out) == update_guard.program_lines(out)
+        except (ExtrasError, OSError, ValueError):
+            current = True
+        if current:
+            return update_guard._said(pipe._log, update_guard.program_lines(out))
+    elif before != 'open':
         return update_guard.apply_to_build(pipe.original_path, out, log=pipe._log)  # says why it is left alone
     marker = str(ssh_card.pending_marker(out))
     try:
@@ -1439,9 +1445,12 @@ class Spike1WritePipeline(BasePipeline):
     Each changed sound is fit to its slot's exact frame count, loudness-
     matched to the original, written into the copy as raw PCM through the ext
     file→disk map, and the card's own /spk/index .sidx validation record for
-    image.bin is refreshed (same manifest scheme + key as Spike 2)."""
+    image.bin is refreshed (same manifest scheme + key as Spike 2).
+    PAD-2119: then the project's video mode (the Video Modes tab's, the first
+    by name) is grown into the copy's game program
+    (:mod:`.spike1_video_modes`)."""
 
-    PHASES = ("Detect", "Stage", "Encode audio", "Patch image")
+    PHASES = ("Detect", "Stage", "Encode audio", "Patch image", "Video mode")
 
     def __init__(self, original_path, assets_dir, output_path,
                  log_cb, phase_cb, progress_cb, done_cb):
@@ -1458,6 +1467,16 @@ class Spike1WritePipeline(BasePipeline):
         if detect_spike1_game(self.original_path) is None:
             raise PipelineError("Detect", _not_a_card(
                 self.original_path, "Original is not a Spike 1 card image."))
+        # PAD-2119: a video mode this game cannot take is said before the
+        # copy, not after minutes of it
+        from . import spike1_video_modes as S1V
+        try:
+            vmode = S1V.plan(self.original_path, self.assets_dir)
+        except S1V.Spike1VideoModeError as e:
+            raise PipelineError("Detect", str(e))
+        if vmode:
+            self._log("Video mode: %s goes into the game program (%s)"
+                      % (vmode["slug"], vmode["title"]))
         self._check_cancel()
 
         self._set_phase(1)  # Stage (diff vs baseline happens inside)
@@ -1467,12 +1486,27 @@ class Spike1WritePipeline(BasePipeline):
                 log=lambda msg, level="info": self._log(msg, level),
                 progress=self._progress,
                 cancel=lambda: self._cancelled,
-                phase=self._set_phase)
+                phase=self._set_phase, video_mode=bool(vmode))
         except spike1.Spike1Cancelled:
             self._check_cancel()   # raises PipelineError("Cancelled", ...)
             return
         except spike1.Spike1Error as e:
             raise PipelineError("Patch image", str(e))
+        vm_slug = None
+        if vmode:
+            self._set_phase(4)  # Video mode
+            self._check_cancel()
+            try:
+                vm_slug = S1V.write_project_mode(
+                    self.output_path, self.assets_dir, title=vmode["title"],
+                    log=lambda msg, level="info": self._log(msg, level))
+            except S1V.Spike1VideoModeError as e:
+                # the copy without its video mode must not look like a build
+                try:
+                    os.remove(self.output_path)
+                except OSError:
+                    pass
+                raise PipelineError("Video mode", str(e))
         skipped = ""
         if result["skipped"]:
             skipped = " (%d skipped — see log)" % len(result["skipped"])
@@ -1483,6 +1517,8 @@ class Spike1WritePipeline(BasePipeline):
             parts.append("%d DMD picture(s)" % result["images"])
         if result.get("text"):
             parts.append("%d line(s) of text" % result["text"])
+        if vm_slug:
+            parts.append("the video mode %s" % vm_slug)
         if parts:
             what = parts[0] if len(parts) == 1 else \
                 ", ".join(parts[:-1]) + " and " + parts[-1]
@@ -1656,6 +1692,12 @@ class SamExtractPipeline(BasePipeline):
                 self._check_cancel()   # a cancel raises PipelineError
                 self._log("  ! %s - the animations are left out" % e,
                           "warning")
+        # PAD-2159: the DMD's text lines, for the Text tab
+        result["text"] = 0
+        if data is not None:
+            from . import sam_text
+            result["text"] = sam_text.extract_text(data, self.output_dir,
+                                                   log)
         return result
 
     def _run(self):

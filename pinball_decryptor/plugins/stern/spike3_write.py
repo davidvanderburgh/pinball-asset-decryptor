@@ -657,7 +657,9 @@ def _sidx_new_files(reader, jobs, work, log):
 
 
 def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, hand_setting=0, saved_setting=0,
-                cvd_setting=0, spk_setting=0, diff_setting=0):
+                cvd_setting=0, spk_setting=0, diff_setting=0, coop_rows=None, comp_setting=0, video_setting=0,
+                history_setting=0, shared_cfg="", boot_cfg="", practice=None, online_setting=0,
+                scene_sets=None, image_setting=0):
     """PAD-1272: ``(plan, remove)`` - the project's modes for this card, and its score
     feed (:func:`.spike3_modes.plan`, or None), and whether the card carries an
     earlier build's modes that this build, with none, takes off.  A mode that
@@ -668,7 +670,12 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
                                   log, coop_setting=coop_setting, coop_ok=coop_ok,
                                   hand_setting=hand_setting, saved_setting=saved_setting,
                                   cvd_setting=cvd_setting, spk_setting=spk_setting,    # PAD-1607
-                                  diff_setting=diff_setting)                          # PAD-2061
+                                  diff_setting=diff_setting,                          # PAD-2061
+                                  coop_rows=coop_rows, comp_setting=comp_setting,     # PAD-2141
+                                  video_setting=video_setting, history_setting=history_setting,
+                                  shared_cfg=shared_cfg, boot_cfg=boot_cfg, practice=practice,
+                                  online_setting=online_setting,                      # PAD-2142
+                                  scene_sets=scene_sets, image_setting=image_setting)   # PAD-2144
     except MW.ModeWriteError as e:
         raise PipelineError("Encode", "Modes: %s. Nothing was written." % e) from None
     if mplan is not None:
@@ -680,7 +687,9 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
                 line = "Handicaps: " + line[len("handicaps: "):] if line.startswith("handicaps: ") else "H" + line[1:]
             log(line if line.startswith(("Score feed:", "Random clips:", "Screen times:", "Co-op play:", "Handicap",
                                         "Prolonged Competition:", "Records on the high scores:",   # PAD-1327
-                                        "Color-blind inserts:", "Spoken scores:"))                 # PAD-1607
+                                        "Color-blind inserts:", "Spoken scores:",                  # PAD-1607
+                                        "Video modes:", "Game history:", "Practice mode:",       # PAD-2141
+                                        "Image sets:"))                                            # PAD-2144
                 else "Modes: %s" % line,
                 "info")
         return mplan, False
@@ -691,24 +700,59 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
     return None, state == "modes"
 
 
-def _stock_words(output_path, original_path, assets_dir, log, key_source, vol=None, whole=None):
+def _stock_words(output_path, original_path, assets_dir, log, key_source, vol=None, whole=None, dex_carried=False):
     """PAD-2001: the numbers the Modes tab staged in the game's own modes, written into the
     finished card's game program(s) in place (:func:`.spike3_settings.stock_words`).
-    PAD-2115: *vol*/*whole* - an override set's copy-on-write volume and its whole files."""
-    from . import engine, spike3_settings
-    if not engine._stock_mode_managed(assets_dir):
+    PAD-2115: *vol*/*whole* - an override set's copy-on-write volume and its whole files.
+    PAD-2177: *dex_carried* - the card has Pokemon's ``dex.cfg`` (the modes plan's), else the encounters leave out
+    the species only the card's runtime can name and keep."""
+    from . import engine, spike3_settings, pokemon_dex
+    words = engine._stock_mode_managed(assets_dir)
+    pools = pokemon_dex.load(assets_dir) is not None      # PAD-2177: Pokemon's encounters
+    if not (words or pools):
         return 0
     if key_source is None:
         from . import spike3_card
         from .spike3_keys import Spike3KeySource
         key_source = Spike3KeySource.discover(
             image_path=original_path, image_id=spike3_card.image_id(original_path))
+    n = 0
+    if words:
+        try:
+            n = spike3_settings.stock_words(output_path, assets_dir, log=log,
+                                            key_source=key_source, vol=vol, whole=whole)
+        except (OSError, ValueError) as e:
+            raise PipelineError("Write card", "The game's own modes: %s, so this card is not "
+                                "complete." % e) from None
+    if pools:
+        try:
+            pokemon_dex.write(output_path, assets_dir, log=log, key_source=key_source,
+                              vol=vol, whole=whole, carried=dex_carried)
+        except (OSError, ValueError) as e:
+            raise PipelineError("Write card", "Encounter pools: %s, so this card is not "
+                                "complete." % e) from None
+    return n
+
+
+def _colour_pass(output_path, original_path, assets_dir, log, key_source, vol=None, whole=None):
+    """PAD-2149: the project's color profile written into the card's game program(s), the way a
+    Spike 2 Write patches its drawing shaders (:func:`.spike3_settings.colour`).  Nothing when
+    no profile is staged (or an Emulate run holds it off)."""
+    from . import engine, spike3_settings
+    prof = engine._shader_colour_profile(assets_dir)
+    if prof is None:
+        return None
+    if key_source is None and vol is None:
+        from . import spike3_card
+        from .spike3_keys import Spike3KeySource
+        key_source = Spike3KeySource.discover(
+            image_path=original_path, image_id=spike3_card.image_id(original_path))
     try:
-        return spike3_settings.stock_words(output_path, assets_dir, log=log,
-                                           key_source=key_source, vol=vol, whole=whole)
+        return spike3_settings.colour(output_path, prof, log=log, key_source=key_source,
+                                      vol=vol, whole=whole)
     except (OSError, ValueError) as e:
-        raise PipelineError("Write card", "The game's own modes: %s, so this card is not "
-                            "complete." % e) from None
+        raise PipelineError("Write card", "Color profile: %s, so this card is not complete."
+                            % e) from None
 
 
 def write_card(original_path, assets_dir, output_path, log=None,
@@ -744,6 +788,10 @@ def write_card(original_path, assets_dir, output_path, log=None,
     src = spike3_card.open_games(original_path, key_source=key_source)
     work = engine._work_dir(None, base="spike3_write_")
     grow_plan = copier = None
+    scene_dir = engine.spike3_scene_sets()[1]           # PAD-2144: an earlier run's on this thread, never used
+    if scene_dir:
+        engine._rmtree(scene_dir)
+    scene_dir = ""
     try:
         reader = Ext4Reader(src, 0, src.size)
         baseline = read_checksums(assets_dir)
@@ -759,13 +807,18 @@ def write_card(original_path, assets_dir, output_path, log=None,
         if writes is None:
             raise _Cancelled()
         writes = engine._as_write_list(writes)
+        # PAD-2144: the image sets (each theme's scene files) the engine built for this card, for spike3_modes
+        scene_sets, scene_dir = engine.spike3_scene_sets()
         # PAD-1272: the project's modes, onto the games partition (spike3_modes); a card an
         # earlier build put modes on, written with none now, has them taken off. Planned
         # before the sounds: PAD-1296's own sounds are records appended to image.bin.
         # PAD-1325: our operator-menu rows (EDITION; PAD-1326: CO-OP PLAY): the game program grown,
         # put on whole. Planned first: coop.cfg names the CO-OP PLAY row's live value.
         from . import menu_settings as MS, spike3_menu
-        menu = spike3_menu.plan(assets_dir, reader, os.path.join(work, "menu"), log)
+        if progress:
+            progress(97, 100, "Planning the operator menu, modes and sounds...")
+        menu = spike3_menu.plan(assets_dir, reader, os.path.join(work, "menu"), log,
+                                image_names=(scene_sets or {}).get("names") or ())
         coop_setting = menu.live(MS.COOP_PLAY) if menu is not None else 0
         coop_ok = bool(coop_setting) or not spike3_menu.coop_row_asked(assets_dir)
         hand_setting = menu.live(MS.HANDICAP) if menu is not None else 0
@@ -773,18 +826,40 @@ def write_card(original_path, assets_dir, output_path, log=None,
         saved_setting = menu.live(MS.SAVED_PROGRESS) if menu is not None else 0     # PAD-1402
         cvd_setting = menu.live(MS.COLOUR_BLIND) if menu is not None else 0        # PAD-1607
         spk_setting = menu.live(MS.SPOKEN_SCORES) if menu is not None else 0
+        # PAD-2141: the co-op rows (coop.cfg), PROLONGED COMPETITION (comp.cfg), VIDEO MODES and GAME HISTORY
+        coop_rows = ({k: menu.live(k) for k in (MS.ALT_AVAIL, MS.ALT_STYLE, MS.ALT_PICK, MS.COOP_AWARDS,
+                                                MS.COOP_PICK_TIME) if menu.live(k)} if menu is not None else {})
+        comp_setting = menu.live(MS.PROLONGED_COMP) if menu is not None else 0
+        video_setting = menu.live(MS.VIDEO_MODES) if menu is not None else 0
+        history_setting = menu.live(MS.GAME_HISTORY) if menu is not None else 0
+        shared_cfg = MS.shared_cfg_text(menu.settings) if menu is not None else ""   # PAD-2141: settings.cfg
+        boot_cfg = spike3_menu.boot_cfg_text(menu.settings) if menu is not None else ""   # PAD-2141: padmenu.cfg
+        # PAD-2141: PRACTICE MODE and its two rows (modeselect.cfg)
+        practice = ({k: menu.live(k) for k in (MS.MODE_SELECT, MS.PRACTICE_SAVE, MS.PRACTICE_IDLE) if menu.live(k)}
+                    if menu is not None and menu.live(MS.MODE_SELECT) else {})
+        image_setting = menu.live(MS.IMAGE_SET) if menu is not None else 0          # PAD-2144
+        online_setting = menu.live(MS.ONLINE_COOP) if menu is not None else 0      # PAD-2142
         mplan, mremove = _plan_modes(assets_dir, reader, work, log, coop_setting=coop_setting,
                                      coop_ok=coop_ok, hand_setting=hand_setting, saved_setting=saved_setting,
-                                     cvd_setting=cvd_setting, spk_setting=spk_setting, diff_setting=diff_setting)
+                                     cvd_setting=cvd_setting, spk_setting=spk_setting, diff_setting=diff_setting,
+                                     coop_rows=coop_rows, comp_setting=comp_setting, video_setting=video_setting,
+                                     history_setting=history_setting, shared_cfg=shared_cfg, boot_cfg=boot_cfg,
+                                     practice=practice, online_setting=online_setting,
+                                     scene_sets=scene_sets, image_setting=image_setting)
         sounds = plan_sounds(reader, assets_dir, baseline, work, log, check,
                              adds=mplan.sound_adds if mplan is not None else None,
                              own_db=getattr(mplan, "own_db", None))
         # PAD-1621: the Godot game's changed pictures and clips, its pack rebuilt
         from . import godot_pck, spike3_godot
         try:
+            # PAD-2166: it says how far it is (the last step's words stayed up
+            # through it), and an emulator set takes the quicker settings
+            if progress:
+                progress(98, 100, "Checking the Godot game's pictures...")
             godot = spike3_godot.plan_write(assets_dir, reader, baseline,
                                             os.path.join(work, "godot"), log,
-                                            cancel_fn)
+                                            cancel_fn, progress=progress,
+                                            fast=_set is not None)
         except godot_pck.PckError as e:
             raise PipelineError("Encode", "Godot game: %s" % e) from None
         check()
@@ -810,8 +885,12 @@ def write_card(original_path, assets_dir, output_path, log=None,
         n_project = godot.n_project if godot is not None else 0
         from . import clip_modes
         own_recs = clip_modes.records(assets_dir)       # PAD-2000: modes' own copies of shared clips
+        from . import pokemon_dex
+        pools = pokemon_dex.load(assets_dir)            # PAD-2177: they go into the program
         if not writes and not sounds and not (grow_plan or {}).get("jobs") and not own_recs \
-                and godot is None and mplan is None and not mremove and menu is None and not allow_empty:
+                and godot is None and mplan is None and not mremove and menu is None \
+                and not pools and not allow_empty \
+                and engine._shader_colour_profile(assets_dir) is None:
             raise engine.NothingToWrite(
                 "Nothing to write: no sound, video, image, scene or text in "
                 "this project differs from the card it was extracted from.")
@@ -872,6 +951,10 @@ def write_card(original_path, assets_dir, output_path, log=None,
                 # the Modes tab's numbers in the game's own modes, before the .sidx records
                 # below are read off the programs they change
                 _stock_words(None, original_path, assets_dir, log, key_source, vol=out,
+                             whole={r.lstrip("/"): w for r, w in jobs},
+                             dex_carried=bool(getattr(mplan, "dex_file", "")))
+                # PAD-2149: the color profile in the same programs, same pass
+                _colour_pass(None, original_path, assets_dir, log, key_source, vol=out,
                              whole={r.lstrip("/"): w for r, w in jobs})
             # .sidx records: an in-place sound container's from the card; a
             # file that goes on whole (a grown container, and the engine's
@@ -948,7 +1031,9 @@ def write_card(original_path, assets_dir, output_path, log=None,
                                     % e) from None
         _write_record(output_path, original_path, complete=True,
                       counts=(n_audio, n_video, n_image, n_text), send_ranges=send_ranges)
-        _stock_words(output_path, original_path, assets_dir, log, key_source)
+        _stock_words(output_path, original_path, assets_dir, log, key_source,
+                     dex_carried=bool(getattr(mplan, "dex_file", "")))
+        _colour_pass(output_path, original_path, assets_dir, log, key_source)      # PAD-2149
         log("Wrote the Spike 3 card in %.0f s: %s (%d sound(s), %d video(s), "
             "%d image(s), %d display string(s)%s)."
             % (time.monotonic() - t0, output_path, n_audio, n_video, n_image,
@@ -963,6 +1048,8 @@ def write_card(original_path, assets_dir, output_path, log=None,
         src.close()
         engine._rmtree(work)
         engine._rmtree_grow_plan(grow_plan)
+        if scene_dir:
+            engine._rmtree(scene_dir)
 
 
 #: PAD-2115: a ``ranges`` patch file of an override set is records of ``<offset u64><length u32>``
@@ -1182,6 +1269,10 @@ def _write_record(output_path, original_path, complete, counts=None, send_ranges
            "original": os.path.basename(original_path),
            "source_path": os.path.abspath(original_path),
            "complete": bool(complete)}
+    try:
+        rec["original_size"] = os.path.getsize(original_path)    # PAD-2146: names the original a restore asks for
+    except OSError:
+        pass
     if counts is not None:
         rec["counts"] = dict(zip(("audio", "video", "image", "text"), counts))
     if send_ranges is not None:
@@ -1306,6 +1397,7 @@ class Spike3WritePipeline(BasePipeline):
                 ssh_card.validate_output(self.original_path, self.output_path)
         except ExtrasError as e:
             raise PipelineError('Offline Insider', str(e)) from e
+        # parity: dispatch, this pipeline only writes Spike 3 cards
         if not spike3.is_spike3_card(self.original_path):
             raise PipelineError("Detect", "The original is not a Stern Spike 3 "
                                 "secure SD-card image.")
@@ -1381,9 +1473,31 @@ class Spike3WritePipeline(BasePipeline):
         # PAD-2112: a Write for the Defaults tab's changes alone; the app puts them in once this is done
         dflt_note = ('The settings staged on the Defaults tab go in next.'
                      if not bits and _defaults_staged(self.assets_dir) else '')
-        notes = '\n'.join(n for n in (note, bt_note, ins_note, guard_note, dflt_note) if n)
+        # PAD-2146: the card carries the project it was built from, last, so nothing changes the card after it
+        project_note = '' if self._cancelled else self._put_project()
+        if project_note:
+            project_note = 'The card carries %s.' % project_note
+        notes = '\n'.join(n for n in (note, bt_note, ins_note, guard_note, project_note, dflt_note) if n)
         self._done(True, "Wrote %s to %s%s" % (", ".join(bits) or named or 'the card',
                        self.output_path, ('\n' + notes) if notes else ''))
+
+    def _put_project(self):
+        """PAD-2146 (Simon's ask on Spike 2, 2026-12-04): the project this card was built from, on the card
+        (plugins/stern/project_on_card.py) at the level the Write tab names; at "minimum" a project the starting card
+        carried is taken off. A project that cannot go on is said; the card is written and good without it."""
+        from . import engine, project_on_card as POC
+        out = self.output_path
+        if not out or not os.path.isfile(out) or not (engine.read_build_manifest(out) or {}).get('complete'):
+            return ''
+        POC.remember_keys(out, self.key_source)
+        try:
+            if POC.wanted(self.assets_dir):
+                return POC.put_on_card(out, self.assets_dir, log=self._log, cancel=lambda: self._cancelled)
+            POC.clear_from_card(out, log=self._log)
+        except Exception as e:                          # noqa: BLE001 - the card itself is written and good
+            self._log("The project could not be put on the card (%s). The card is written without it." % e,
+                      "warning")
+        return ''
 
     def _guard_updater(self, marker):
         """PAD-1585: Stern's own updater guarded on the built image (core/update_guard.py), as on Spike 2: a Stern

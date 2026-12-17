@@ -33,6 +33,7 @@ import os
 import re
 import shlex
 import shutil
+import struct
 
 from . import godot_pck as G
 
@@ -254,6 +255,12 @@ def _dump(read, pack, dest, cancel):
             b = read(pos, n)
             if not b:
                 break
+            if pos == 0 and len(b) >= 32:
+                # a pack cut out of a program (PAD-2125) may count its
+                # file_base from the program's start; on its own it counts
+                # from the pack's
+                b = bytearray(b)
+                struct.pack_into("<Q", b, 24, pack.file_base)
             f.write(b)
             pos += len(b)
     return True
@@ -265,9 +272,13 @@ def engine_version(pack):
 
 
 def extract_projects(packs, output_dir, log, progress=None, cancel=None,
-                     executor=None):
+                     executor=None, standins=True, origins=None):
     """Recover every pack of *packs* (``[(card path, read)]``) into a Godot
-    project under ``godot_project/``.  The number of projects made."""
+    project under ``godot_project/``.  The number of projects made.
+    *standins* adds the editor stand-ins for Stern's own node types (Spike 3
+    only); *origins* (``{card path: offset}``) is where a pack embedded in a
+    program starts in it (PAD-2125)."""
+    origins = origins or {}
     cancel = cancel or (lambda: False)
     progress = progress or (lambda *a: None)
     if not packs:
@@ -284,7 +295,7 @@ def extract_projects(packs, output_dir, log, progress=None, cancel=None,
         for i, (card_path, read) in enumerate(packs):
             if cancel():
                 break
-            pack = G.parse(read)
+            pack = G.parse(read, origins.get(card_path, 0))
             dest = project_dir(output_dir, card_path, len(packs) > 1)
             progress(i, len(packs), "Godot project: %s" % card_path)
             log("Godot project: recovering %s (Godot %s, %d files)..."
@@ -298,7 +309,7 @@ def extract_projects(packs, output_dir, log, progress=None, cancel=None,
             out = _gdre(executor, "--recover=%s --output=%s"
                         % (_q(executor, pck), _q(executor, dest)), timeout=3600)
             os.remove(pck)
-            finish_project(dest, card_path, pack)
+            finish_project(dest, card_path, pack, standins=standins)
             stats = [ln.strip() for ln in out.splitlines()
                      if re.match(r"\s*(Successfully converted|Failed conversions|"
                                  r"Scripts not decompiled)", ln)]
@@ -313,9 +324,10 @@ def extract_projects(packs, output_dir, log, progress=None, cancel=None,
     return made
 
 
-def finish_project(dest, card_path, pack):
+def finish_project(dest, card_path, pack, standins=True):
     """The PAD parts of a recovered project: ``.pad/pack.json``, the editor
-    stand-ins and their entries in the editor's class cache."""
+    stand-ins and their entries in the editor's class cache (*standins*:
+    only Stern's games have the node types they stand in for)."""
     meta = os.path.join(dest, META_DIR)
     os.makedirs(meta, exist_ok=True)
     log_file = os.path.join(dest, "gdre_export.log")
@@ -342,7 +354,10 @@ def finish_project(dest, card_path, pack):
                 if new != text:
                     with open(src, "w", encoding="utf-8", newline="\n") as f:
                         f.write(new)
-    sdir =os.path.join(dest, *STANDIN_DIR.split("/"))
+    if not standins:
+        fresh_texture_imports(dest)
+        return
+    sdir = os.path.join(dest, *STANDIN_DIR.split("/"))
     os.makedirs(sdir, exist_ok=True)
     for name, text in _STANDINS.items():
         with open(os.path.join(sdir, name), "w", encoding="utf-8",
@@ -587,7 +602,7 @@ def skipped(rel):
     return name in _SKIP_NAMES or name.lower().endswith(_SKIP_EXTS)
 
 
-def changed(assets_dir, baseline):
+def changed(assets_dir, baseline, log=None):
     """``{card path: (project folder, engine, [(rel, file)])}`` for project
     files that differ from the Extract baseline or are new."""
     from .engine import _scan_md5
@@ -606,6 +621,9 @@ def changed(assets_dir, baseline):
                 if base is not None and _scan_md5(assets_dir, path) == base:
                     continue
                 items.append((rel, path))
+        # PAD-2159: the Text tab's edits, laid over the files they change
+        from . import godot_text
+        items = godot_text.overlay(assets_dir, proj, items, log)
         if items:
             out[card_path] = (proj, engine, items)
     return out
@@ -767,11 +785,15 @@ def _exported_dir(pack):
 
 
 def build(pack, read, proj, engine, items, work_dir, log, executor=None,
-          cancel=None):
+          cancel=None, lazy=False, cache_dir=None):
     """The :class:`Build` for *items* (``[(rel, file)]``) of project *proj*
     against *pack*.  Raises :class:`ProjectError` for a script that doesn't
-    parse or a file that can't go in."""
-    from PIL import Image
+    parse or a file that can't go in.  *lazy* (PAD-2166): its pictures are
+    left as :class:`.godot_textures.Job` s for the caller to encode, once it
+    knows which of two sources of the same texture goes in.  *cache_dir*: where
+    what GDRE Tools made of each file is kept, so an unchanged one is not
+    converted again (:func:`.godot_textures.cached`)."""
+    from . import godot_textures as T
     cancel = cancel or (lambda: False)
     b = Build()
     os.makedirs(work_dir, exist_ok=True)
@@ -790,6 +812,13 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
                              if r.lower().endswith(".gd")],
                   os.path.join(work_dir, "check"), log)
 
+    def conv(kind, rel, src, make, extra=""):
+        # PAD-2166: one GDRE run per file; the same input gives the same bytes
+        if not cache_dir:
+            return make()
+        return T.cached(cache_dir, "%s|%s|%s" % (proj, kind, rel),
+                        "%s|%s|%s|%s" % (kind, engine, T.md5_of(src), extra), make)
+
     def put(entry, data, path, new=False):
         if entry in pack.by_path:
             b.subs[entry] = data
@@ -807,16 +836,21 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
         stage = os.path.join(work_dir, "f%d" % n)
         os.makedirs(stage, exist_ok=True)
         if rel == "project.godot":
-            put("project.binary", _txt_to_bin(executor, path, stage, "project.binary"),
-                path)
+            put("project.binary", conv("bin", rel, path, lambda: _txt_to_bin(
+                executor, path, stage, "project.binary"), "project.binary"), path)
             b.n_other += 1
             continue
         if ext == ".gd":
-            gdc = compile_script(executor, path, stage, engine)
             target = _remap_target(pack, read, rel)
-            if target is None and rel in pack.by_path:
+            if target is None and (rel in pack.by_path
+                                   or not compiles_scripts(engine)):
+                # the pack keeps this script as text (all of them before
+                # Godot 4.3, whose GDRE has no compiler: PAD-2125)
                 put(rel, open(path, "rb").read(), path)
             else:
+                gdc = conv("gdc", rel, path,
+                           lambda: compile_script(executor, path, stage,
+                                                  engine))
                 if target is None:
                     target = stem + ".gdc"
                     put(rel + ".remap", ('[remap]\n\npath="res://%s"\n'
@@ -867,8 +901,9 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
                 put(rel + ".remap", ('[remap]\n\npath="res://%s"\n'
                                      % target).encode(), path)
                 b.n_new += 1
-            put(target, _txt_to_bin(executor, src, stage,
-                                    os.path.basename(target)), path)
+            put(target, conv("bin", rel, src, lambda: _txt_to_bin(
+                executor, src, stage, os.path.basename(target)),
+                os.path.basename(target)), path)
             b.n_scene += 1
             continue
         imp = _read_entry(pack, read, rel + ".import")
@@ -878,8 +913,10 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
             dests = [p for p in _IMPORT_PATH_RE.findall(text) if p in pack.by_path]
             if importer == _FONT_IMPORTER and dests:
                 for d in dests:
-                    put(d, build_font(executor, path, stage,
-                                      _read_entry(pack, read, d)), path)
+                    orig = _read_entry(pack, read, d)
+                    put(d, conv("font", rel + "|" + d, path,
+                                lambda: build_font(executor, path, stage, orig),
+                                hashlib.md5(orig).hexdigest()), path)
                 b.n_other += 1
                 continue
             if importer != "texture" or not dests:
@@ -887,10 +924,10 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
                 log("Godot project: %s left out: PAD can't rebuild a %s import "
                     "yet." % (rel, importer or "non-picture"), "warning")
                 continue
-            with Image.open(path) as im:
-                im.load()
-                for d in dests:
-                    put(d, G.encode_texture(im, _read_entry(pack, read, d)), path)
+            for d in dests:
+                e = pack.by_path[d]
+                put(d, T.Job(path, d, orig=lambda e=e: read(e.offset, e.size),
+                             orig_md5=e.md5), path)
             b.n_picture += 1
             continue
         if rel in pack.by_path:
@@ -902,9 +939,7 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
             ctex = ".godot/imported/%s-%s.ctex" % (
                 os.path.basename(rel),
                 hashlib.md5(("res://" + rel).encode()).hexdigest())
-            with Image.open(path) as im:
-                im.load()
-                put(ctex, G.new_texture(im), path)
+            put(ctex, T.Job(path, ctex), path)
             put(rel + ".import", (
                 '[remap]\n\nimporter="texture"\ntype="CompressedTexture2D"\n'
                 + ('uid="%s"\n' % uid if uid else "")
@@ -917,7 +952,9 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
             fontdata = ".godot/imported/%s-%s.fontdata" % (
                 os.path.basename(rel),
                 hashlib.md5(("res://" + rel).encode()).hexdigest())
-            put(fontdata, build_font(executor, path, stage, None), path)
+            put(fontdata, conv("font", rel, path,
+                               lambda: build_font(executor, path, stage, None),
+                               "new"), path)
             put(rel + ".import", (
                 '[remap]\n\nimporter="%s"\ntype="FontFile"\n' % _FONT_IMPORTER
                 + ('uid="%s"\n' % _own_uid(path) if _own_uid(path) else "")
@@ -930,6 +967,15 @@ def build(pack, read, proj, engine, items, work_dir, log, executor=None,
         b.n_new += 1
     if class_text is not None:
         put(_CLASS_CACHE, class_text.encode("utf-8"), proj)
+    if not lazy:
+        jobs = [v for d in (b.subs, b.adds) for v in d.values()
+                if isinstance(v, T.Job)]
+        if not T.encode(jobs, cancel=cancel):
+            return None
+        for d in (b.subs, b.adds):
+            for k, v in d.items():
+                if isinstance(v, T.Job):
+                    d[k] = v.data
     return b
 
 
@@ -1055,6 +1101,16 @@ def check_scripts(executor, scripts, stage, log=None):
                            for k, v in sorted(bad.items()))
         raise ProjectError("the Godot project's script(s) have an error, so "
                            "nothing was written. %s" % detail)
+
+
+def compiles_scripts(engine):
+    """Whether Godot *engine* ("4.1.2") exports GDScript compiled: from
+    4.3 on.  Before it, packs keep the scripts as text."""
+    try:
+        v = tuple(int(x) for x in str(engine).split(".")[:2])
+    except ValueError:
+        return True
+    return v >= (4, 3)
 
 
 def compile_script(executor, path, stage, engine):

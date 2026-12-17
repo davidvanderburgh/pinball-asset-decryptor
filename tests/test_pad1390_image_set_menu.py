@@ -80,7 +80,7 @@ def test_scenes_cfg_reads_the_value_where_the_menu_put_it():
 
 def test_the_runtime_takes_image_sets_address_through_setting_addr():
     src = open(RUNTIME, encoding="utf-8").read()
-    assert "scnv_live = (unsigned)setting_addr(scnv_live);" in src
+    assert "scnv_live = setting_addr(scnv_live);" in src
     # read after the shared rows are loaded: mset_arm comes before scnv_arm, and scnv_arm after pic_arm
     assert src.index("    mset_arm();") < src.index("    pic_arm();") < src.index("    scnv_arm();")
 
@@ -103,7 +103,7 @@ def test_the_service_menu_tab_lists_image_set():
     assert any(k == MS.IMAGE_SET for k, _n, _w in svcmenu.SETTINGS)
 
 
-def test_spike3_builds_say_image_sets_are_left_out():
+def test_spike3_builds_no_longer_leave_image_sets_out():
+    # PAD-2144: mode64.so swaps a Spike 3 game's scene files now
     from pinball_decryptor.plugins.stern import spike3_modes as S3M
-    (line,) = S3M.family_left_out_lines(["image sets"])
-    assert line.startswith("Image sets: left out of this build:")
+    assert S3M.family_left_out_lines(["image sets"]) == []

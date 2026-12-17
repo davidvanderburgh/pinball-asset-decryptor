@@ -59,6 +59,7 @@ def offered(mfr):
     key = getattr(mfr, 'key', '')
     if key in MAKERS:
         return True
+    # parity: dispatch, only the Stern eras listed in ERAS support remote access
     return key == 'stern' and getattr(mfr, '_era', 'spike2') in ERAS
 
 

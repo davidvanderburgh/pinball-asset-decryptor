@@ -80,7 +80,7 @@ def test_the_runtime_reads_the_table_and_the_stack():
     src = open(_SRC, encoding="utf-8").read()
     for word in ('"slot"', '"onpage"', '"pmenu"', '"pname"'):
         assert "str_eq(f[0], %s)" % word in src
-    assert "#define MSET_N     24" in src and MS.MSET_MAX == 24
+    assert "#define MSET_N     64" in src and MS.MSET_MAX == 64                # PAD-2184: was 24
     assert "if (!pn->line) continue;" in src                 # a page the Write added is named where it was made
     page = src[src.index("static unsigned msub_page(void)"):]
     page = page[:page.index("\n}\n")]
@@ -677,9 +677,9 @@ def test_the_page_table_is_not_grown_without_its_references(monkeypatch):
 
 
 def _overflow(t, monkeypatch, n, free=None, new=None):
-    """PAD-1861: *n* Off/On settings of ours on Godzilla 1.16 - its 24 and test ones past them."""
+    """PAD-1861: *n* Off/On settings of ours on Godzilla 1.16 - its own and test ones past them."""
     real = [k for k in MS.SETTINGS if k not in MS.SLOT_KEYS and k not in (MS.MORE_SELECT, MS.MORE_VALUE)]
-    extra = {"test_%d" % i: (None, "TEST %d" % i, "Test %d" % i, MS.OWN_CATEGORY) for i in range(16)}
+    extra = {"test_%d" % i: (None, "TEST %d" % i, "Test %d" % i, MS.OWN_CATEGORY) for i in range(48)}
     monkeypatch.setattr(MS, "SETTINGS", {**MS.SETTINGS, **extra})
     if free is not None:
         orig = MS.free_pages
@@ -698,15 +698,15 @@ def test_settings_past_the_room_are_the_only_ones_left_off(monkeypatch):
     rows, the rest refused (40 gave 37). Now the ones that fit stay on the sub-pages and only the last are left off."""
     from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable
     t = AdjustmentTable(_elf())
-    keys, on_pages, shared, refused = _overflow(t, monkeypatch, 40)
+    keys, on_pages, shared, refused = _overflow(t, monkeypatch, MS.MSET_MAX + 16)
     assert len(on_pages) == MS.MSET_MAX and not shared
     assert sorted(refused) == sorted(keys[MS.MSET_MAX:])                # the last ones, in the order wanted
     assert all(v.startswith(MS.ROOM_REFUSAL) for v in refused.values())
-    keys, on_pages, _s, refused = _overflow(t, monkeypatch, 25)
-    assert len(on_pages) == 24 and list(refused) == [keys[-1]]
-    # the card is the one the 24 that fit make on their own: the same writes and the same table for the runtime
+    keys, on_pages, _s, refused = _overflow(t, monkeypatch, MS.MSET_MAX + 1)
+    assert len(on_pages) == MS.MSET_MAX and list(refused) == [keys[-1]]
+    # the card is the one the settings that fit make on their own: the same writes and the same table for the runtime
     rows = [(k, 2, ["Off", "On"], {"onoff": True}) for k in keys]
-    big, fit = MS.plan_many(t, rows), MS.plan_many(t, rows[:24])
+    big, fit = MS.plan_many(t, rows), MS.plan_many(t, rows[:MS.MSET_MAX])
     assert big[1] == fit[1] and MS.pages_cfg_text(big[0]) == MS.pages_cfg_text(fit[0]) != ""
     assert [s.key for s in big[0]] == [s.key for s in fit[0]]
 

@@ -984,6 +984,7 @@ def _bank_refusal(card, prof):
         VB.parse_scene(bytes(reader.read_file_bytes(node)))
         return ""
     try:
+        # parity: dispatch, each era has its own card reader, Spike 3 is encrypted
         if spike3.is_spike3_card(card):                 # PAD-1328: its games partition, opened with the user's key
             from . import spike3_card
             from .ext4 import Ext4Reader

@@ -245,7 +245,7 @@ def gather(machine, label="", cap=CAP, progress=None):
         except OSError:
             pass
     history = []
-    if machine_care.kind(machine) == "stern":
+    if machine_care.kind(machine) == "stern":   # parity: only Stern's game records its game history
         try:
             seen = machine_history.look(machine)
             sizes = seen.get("files") or {}

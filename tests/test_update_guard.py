@@ -77,13 +77,17 @@ def test_the_screen_words_fit_the_cards_message_screen():
         assert not set(m) & set('"$`\\')
 
 
-def test_the_block_hands_over_only_on_the_pass_marker_and_otherwise_ends_the_script():
+def test_the_block_hands_over_only_on_the_pass_marker_or_install_twice_and_otherwise_ends_the_script():
     body = "\n".join(U.GUARD_LINES)
     assert U.GUARD_LINES[-2] == "if ! pad_guard; then exit 0; fi"
-    # Stern's code below runs only when pad_guard returns 0: the pass marker
+    # Stern's code below runs only when pad_guard returns 0: the pass marker, or (Simon, 2026-12-17) INSTALL pressed
+    # twice on a game whose automatic install a Write turned off
     assert "'^%s'" % U.PASS_MARKER in body and "grep -qi" in body
     guard = body.split("pad_guard() {", 1)[1]
-    assert guard.count("return 0") == 1 and guard.index("return 0") > guard.index('if [ -n "$pad_pass" ]')
+    assert guard.count("return 0") == 2
+    first, second = guard.index("return 0"), guard.rindex("return 0")
+    assert first > guard.index('if [ -n "$pad_pass" ]')
+    assert second > guard.index("pad_off; then") and second > guard.index("if pad_second; then")
     # a refusal never remounts /games or runs Stern's installer
     assert "remount" not in guard and "update_monitor" not in guard and "spike_menu" not in guard
 

@@ -69,6 +69,10 @@ bash tools/cgcpf_emu/build.sh                   # developers: rebuild pfshim.so
 * **The game's state** is read out of its memory (`peek.py`, root):
   `status.sh` names it. The game's own log is `$CGCPF_RIG/tmp/z4.log`;
   `score.log` beside it has every score.
+* `CGCPF_SEED=<dir>` lays the files under `<dir>` over the game's tree
+  before boot (`home/ubuntu/pin/data/*.bnk` for rebuilt sound banks), and
+  `CGCPF_AUDIO_FILE=<path>` sends the game's sound to that file through
+  SDL's disk driver instead of a speaker (PAD-2161).
 * `CGCPF_FRESH=1` starts the FRAM over; `CGCPF_MODES=1280x800,...` changes
   the monitor's modes (the game takes the smallest 1280-wide one at least
   768 tall; the picture is laid out the same).

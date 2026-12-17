@@ -101,6 +101,8 @@ static long now_ms(void)
 }
 
 static void *sym(const char *name) { return name && *name ? dlsym(RTLD_DEFAULT, name) : NULL; }
+#define PCL_LOG lg
+#include "padclips.h"                /* PAD-2135: random clips */
 
 /* PAD-1982: music_duck = game | light | none | <0-100>: the share of the music kept under a callout's full dip. */
 static int duck_of(const char *file, const char *v)
@@ -280,6 +282,9 @@ typedef struct {
     struct stage *stage; long linger_until;   /* the stage (API 5, PAD-1948) */
     /* balls (PAD-1353), all through the engine's one ball saver (see "balls") */
     int mb_balls, mb_save;     /* multiball = <balls in play> [ball save s]; 0 = no multiball */
+    /* PAD-2130: the values as the file has them; each start sets the live ones from the player up's handicap
+     * and the difficulty (use_handicap = no: as written) */
+    int hc_off, b_seconds, b_complete, b_mb_save, b_ball_save;
     int nmb_on, mb_on_sw[MAX_LIST];    /* multiball_on: the balls come at the first hit, not at the start */
     int nadd, add_sw[MAX_LIST], add_max;   /* add_ball = <switches> [times] */
     int ball_save;             /* ball_save = <s>, a mode without a multiball */
@@ -346,6 +351,8 @@ typedef struct {
     int nall; char all_name[MAX_ALL][64]; /* start_all: the game's modes / multiballs (globals or classes) */
     int all_need;                         /* start_all_count: how many of them start it (0 = every one) */
     unsigned all_got[MAX_PLAYERS + 1];    /* bit a: player p played all_name[a] toward the next start */
+    int nonl;                             /* PAD-2137: its `online` lines (on_cfg) */
+    struct { unsigned char when; long long n; char count[24]; char sw[48]; } onl[8];
     int nprog; struct { int a; char mode[64], lit[160], unlit[160]; void *bl, *bu; int wl, hl, wu, hu;
                         float at[4]; int has_at; } prog[MAX_ALL];   /* at: its own box (PAD-1515) */
     float prog_at[4]; int prog_secs;      /* progress_at, progress_seconds */
@@ -384,6 +391,23 @@ static const char *gs_file_of(const void *b);
 static int load_code(pm_t *m);
 static int cc_declare(const char *mode, const char *line);   /* PAD-2019: a row under CUSTOM CODE */
 static void cc_stock_cfg(const char *v);                      /* PAD-2019: title.cfg stock_setting */
+static void hc_cfg(const char *k, const char *v);             /* PAD-2130: title.cfg handicap / difficulty */
+static void co_cfg(const char *v);                            /* PAD-2137: title.cfg co-op and teams */
+static int co_team(int p), co_side(void);                     /* PAD-2137: the side a player plays for */
+static long long co_side_score(int p);
+static int feed_online_add(const char *name, long long n);   /* PAD-2137: jjp_feed.c's online counts */
+static long long feed_online_count(const char *name);
+static int feed_online(void), feed_count_name_ok(const char *s);
+static volatile int co_game;                                  /* PAD-2137: (the co-op section, below the menu's) */
+static int co_show, co_installed, co_players;
+static long co_banner_until;
+static void co_frame(void), co_draw_screen(void), co_draw_banner(void);
+static void on_cfg(pm_t *m, const char *v), on_fire(pm_t *m, int when, const char *sw);
+/* PAD-2136: the owner's photos, clips and text cards in attract (jjp_attract.c) */
+static void at_cfg(const char *k, const char *v); static void at_style(const pm_t *base);
+static int at_champions, at_cur;
+static int hc_player(void);                                    /* PAD-2130: the player up, getter looked up */
+static int hc_need(pm_t *m);                                  /* PAD-2130: the starts it needs, player up */
 static volatile int cc_modes_loaded;
 /* PAD-1674: video modes (jjp_vmode.c, included below) */
 static int vm_playing(const pm_t *m);
@@ -1003,6 +1027,20 @@ static void apply_kv(pm_t *m, const char *k, char *v)
         if (strcmp(m->file, "title.cfg")) lg("%s: stock_setting belongs in title.cfg (ignored)", m->file);
         else cc_stock_cfg(v);
     }
+    else if (!strcmp(k, "handicap") || !strcmp(k, "difficulty")) {   /* PAD-2130: rows of CUSTOM CODE */
+        if (strcmp(m->file, "title.cfg")) lg("%s: %s belongs in title.cfg (ignored)", m->file, k);
+        else hc_cfg(k, v);
+    }
+    else if (!strcmp(k, "coop")) {                             /* PAD-2137: a row of CUSTOM CODE */
+        if (strcmp(m->file, "title.cfg")) lg("%s: coop belongs in title.cfg (ignored)", m->file);
+        else co_cfg(v);
+    }
+    else if (!strcmp(k, "online")) on_cfg(m, v);              /* PAD-2137: online co-op counts */
+    else if (!strcmp(k, "attract_item") || !strcmp(k, "attract_every") || !strcmp(k, "attract_champions")) {
+        if (strcmp(m->file, "title.cfg")) lg("%s: %s belongs in title.cfg (ignored)", m->file, k);   /* PAD-2136 */
+        else at_cfg(k, v);
+    }
+    else if (!strcmp(k, "use_handicap")) m->hc_off = !strcmp(v, "no") || !strcmp(v, "off");   /* PAD-2130 */
     else if (!strcmp(k, "setting")) {                         /* PAD-2019: a row of its own under CUSTOM CODE */
         if (!strcmp(m->file, "title.cfg")) lg("title.cfg: setting belongs in a .mode file (ignored)");
         else cc_declare(m->file, v);
@@ -1123,6 +1161,7 @@ static void load_modes(void)
     snprintf(base.file, sizeof base.file, "title.cfg");
     snprintf(path, sizeof path, "%s/title.cfg", moddir);
     if (load_file(&base, path)) lg("title defaults from %s", path);
+    at_style(&base);                     /* PAD-2136: a text card's font and colour */
     /* A mode ISO made from a multi-boot ISO hooks root A's rungame.sh, which
      * also starts image 1's game: modes written for one title stay out of
      * another. */
@@ -1220,6 +1259,7 @@ static void load_modes(void)
             lg("%s: balls: multiball %d%s (ball save %d s), add a ball on %d switch(es) up to %d, ball save %d s",
                m->file, m->mb_balls, m->nmb_on ? " on its switch" : m->mb_code ? " when its code asks" : m->mb_balls ? " at the start" : "",
                m->mb_save, m->nadd, m->add_max, m->ball_save);
+        m->b_seconds = m->seconds; m->b_complete = m->complete; m->b_mb_save = m->mb_save; m->b_ball_save = m->ball_save;
         if (m->gs_key || m->hold_key || m->nstart_at)
             lg("%s: the game's sounds while it runs: %s; ball %s; %s", m->file, sg_words(m->gs_key),
                m->hold_key ? "held from its start until its code lets go" : "not held",
@@ -2310,6 +2350,10 @@ static int sg_recent_sample(void *smp)
     for (int k = 0; k < 16; k++) if (sg_recent[k] == smp && t - sg_recent_at[k] < 3000) return 1;
     return 0;
 }
+static void lsh_sound(void *v, int stream);     /* PAD-2139: light shows (jjp_lights.c) */
+static volatile int lsh_ses_ready;              /* PAD-2139: media_loader listed the game's se_ */
+static void *lsh_ptr(void);
+static void lsh_voice_end(void *v);
 /* the game's name for a voice: the se_ whose sample it plays (a stream has none) */
 static const char *sg_name(void *v, int stream)
 {
@@ -2335,7 +2379,7 @@ static int sg_start(void *v, int stream)
         if (hz) { sg_len_logged++; lg("mode sound: %.2f s long", (double)n / hz); }
     }
     if (mute && !ours) sg_starts[ch >= 0 && ch < 7 ? ch + 1 : 0]++;
-    if (ours || ch < 0 || !(mute & (1u << ch))) return 1;
+    if (ours || ch < 0 || !(mute & (1u << ch))) { if (!ours) lsh_sound(v, stream); return 1; }
     sg_refused++;
     if (sg_refused_logged < 80) { sg_refused_logged++; lg("game sounds: the game's %s (channel %d) not played: muted", sg_name(v, stream), ch); }
     return 0;
@@ -2351,6 +2395,7 @@ static void sg_forget(void *v)
 {
     pthread_mutex_lock(&sg_mu);
     sg_voice_t *e = sg_slot(v, 0);
+    lsh_voice_end(v);                      /* PAD-2139 */
     if (e) { e->dead = 1; e->mixer = NULL; }
     for (int i = 0; i < sg_nfades; i++) if (sg_fades[i].v == v) sg_fades[i--] = sg_fades[--sg_nfades];
     pthread_mutex_unlock(&sg_mu);
@@ -2693,7 +2738,7 @@ bool al_set_sample_instance_playing(void *i, bool on)
     static bool (*r)(void *, bool); if (!r) r = gs_real("al_set_sample_instance_playing");
     if (on && !sg_start(i, 0)) return false;
     if (!on && !sg_game_may_stop(i)) return true;     /* PAD-1991 */
-    if (!on) ov_stop(i);                   /* PAD-1991 */
+    if (!on) { ov_stop(i); lsh_voice_end(i); }        /* PAD-1991, PAD-2139 */
     return r(i, on);
 }
 bool al_stop_sample_instance(void *i)
@@ -2701,6 +2746,7 @@ bool al_stop_sample_instance(void *i)
     static bool (*r)(void *); if (!r) r = gs_real("al_stop_sample_instance");
     if (!sg_game_may_stop(i)) return true;                 /* PAD-1991 */
     ov_stop(i);                            /* PAD-1991 */
+    lsh_voice_end(i);                      /* PAD-2139 */
     return r(i);
 }
 bool al_detach_sample_instance(void *i)
@@ -2713,6 +2759,7 @@ bool al_set_audio_stream_playing(void *st, bool on)
 {
     static bool (*r)(void *, bool); if (!r) r = gs_real("al_set_audio_stream_playing");
     if (on && !sg_start(st, 1)) return false;
+    if (!on) lsh_voice_end(st);            /* PAD-2139 */
     return r(st, on);
 }
 void al_destroy_sample_instance(void *i)
@@ -2791,7 +2838,9 @@ static struct {
 
 static void av_resolve(void)
 {
-    av.open_input = sym("avformat_open_input"); av.find_info = sym("avformat_find_stream_info");
+    av.open_input = gs_real("avformat_open_input");    /* PAD-2135: past our hook */
+    if (!av.open_input) av.open_input = sym("avformat_open_input");
+    av.find_info = sym("avformat_find_stream_info");
     av.best = sym("av_find_best_stream"); av.alloc_ctx = sym("avcodec_alloc_context3");
     av.par_to_ctx = sym("avcodec_parameters_to_context"); av.open2 = sym("avcodec_open2");
     av.pkt_alloc = sym("av_packet_alloc"); av.frame_alloc = sym("av_frame_alloc");
@@ -2988,6 +3037,7 @@ static void *media_loader(void *arg)
         for (int k = 0; k < pms[i].nat; k++) want |= pms[i].at[k].own;
     }
     want |= vm_wants_music();
+    want |= lsh_ptr() != NULL;                  /* PAD-2139: a light show finds its song among the game's se_ */
     if (!want) return NULL;
     al_load_sample_ = sym("al_load_sample");
     se_csi = sym("_ZN11SoundEffect23create_sample_instancesEPKc");
@@ -3005,6 +3055,7 @@ static void *media_loader(void *arg)
     }
     lg("own sounds: %d of the game's %d sounds loaded", last, nses);
     learn_se_layout();
+    lsh_ses_ready = 1;                    /* PAD-2139: ses[] is whole */
     for (int i = 0; i < npm; i++) {              /* music = se_*: one of the game's own (PAD-1948) */
         pm_t *m = &pms[i];
         if (strncmp(m->music_file, "se_", 3) || !update_music_fn) continue;
@@ -3966,8 +4017,10 @@ static void mode_score(pm_t *m, long long pts)
 }
 static int any_ours_running(void) { for (int i = 0; i < npm; i++) if (running(&pms[i])) return 1; return 0; }
 
+static void hc_apply(pm_t *m, int p);
 static void start_mode(pm_t *m, int idx)
 {
+    hc_apply(m, hc_player());                    /* PAD-2130: the player up's handicap and the difficulty */
     if (!build_mode(m, idx)) return;
     m->hits = 0; m->total = 0; m->paused = 0; m->ended_logged = 0; m->running_seen = 1;
     m->mb_served = m->mb_seen2 = m->adds = m->saver_ours = m->saver_cs = m->mb_checked = 0; m->mb_served_at = m->one_ball_since = 0; m->one_ball_logged = 0;
@@ -4004,6 +4057,7 @@ static void start_mode(pm_t *m, int idx)
     else if (m->mb_balls) lg("\"%s\": the multiball waits for its switch (%d s to hit it)", m->name, m->seconds);
     else if (m->ball_save) ball_save_start(m);
     coil_fire(m, m->coil_start, m->coil_start_ms, "start");
+    on_fire(m, 0, NULL);                       /* PAD-2137: online start */
     if (m->hold_on == 1) coil_hold(m, "start");
     if (*m->vid_file && !m->vid) m->vid = video_start(m);
     if (m->vm_idx) vm_begin(m);           /* PAD-1674: its video mode plays now */
@@ -4608,9 +4662,10 @@ static void raise_start(pm_t *m, const char *why)
     const char *no = start_blocked(m);
     if (no) { lg("\"%s\" %s: not counted - %s", m->name, why, no); return; }
     if (running(m) || m->pending) return;
-    if (++m->count < m->start_count) { lg("\"%s\" %s: %d of %d", m->name, why, m->count, m->start_count); return; }
+    int need = hc_need(m);                      /* PAD-2130: start_count for the player up */
+    if (++m->count < need) { lg("\"%s\" %s: %d of %d", m->name, why, m->count, need); return; }
     m->count = 0;
-    m->pending = why; m->pending_log = 0; m->at_hit = 0; m->pending_player = player_now();
+    m->pending = why; m->pending_log = 0; m->at_hit = 0; m->pending_player = co_side();
     lg("\"%s\" start raised: %s", m->name, why);
 }
 
@@ -4652,9 +4707,9 @@ static void starts_tick(const char *via, int force)
     }
     /* the player up's score */
     if (ig && score_get && player_up) {
-        int p = player_up();
+        int p = co_side();                    /* PAD-2137: in co-op and teams, the side's score together */
         if (p >= 1 && p <= 8) {
-            long long sc = score_get(p);
+            long long sc = co_side_score(player_up());
             for (int k = 0; k < npm; k++) {
                 pm_t *m = &pms[k];
                 if (m->start_score > 0 && !(m->score_done & (1u << p)) && sc >= m->start_score) {
@@ -5007,7 +5062,7 @@ static void code_started(pm_t *m)
     m->tick_ms = TICK_MS_DEFAULT;
     memset(m->sw_hits, 0, sizeof m->sw_hits);
     if (m->nall && player_up) {   /* PAD-1512: a start the player up qualified for uses up their start_all modes */
-        int p = player_up();
+        int p = co_team(player_up());          /* PAD-2137: their side's, in co-op and teams */
         if (p >= 1 && p <= MAX_PLAYERS && __builtin_popcount(m->all_got[p]) >= m->all_need) {
             m->all_got[p] = 0;
             lg("\"%s\": player %d's start_all modes start again from none", m->name, p);
@@ -5419,7 +5474,7 @@ JMAPI int jm_multiball(int balls, int save)
 {
     pm_t *m = jm("jm_multiball");
     if (!m || !running(m) || balls < 2 || balls > 6) return 0;
-    m->mb_balls = balls; m->mb_save = save < 0 ? 0 : save > 120 ? 120 : save;
+    m->mb_balls = balls; m->mb_save = m->b_mb_save = save < 0 ? 0 : save > 120 ? 120 : save;
     serve_multiball(m, "its code");
     return 1;
 }
@@ -5456,7 +5511,7 @@ JMAPI int jm_ball_save(int s)
 {
     pm_t *m = jm("jm_ball_save");
     if (!m || !running(m) || s < 1) return 0;
-    m->ball_save = s > 120 ? 120 : s;
+    m->ball_save = m->b_ball_save = s > 120 ? 120 : s;
     ball_save_start(m);
     return 1;
 }
@@ -5561,7 +5616,7 @@ static int raise_now(pm_t *m, const char *why)
     const char *no = start_blocked(m);
     if (no) { lg("\"%s\" %s: not started - %s", m->name, why, no); return 0; }
     if (running(m) || m->pending) return 0;
-    m->pending = why; m->pending_log = 0; m->at_hit = 0; m->pending_player = player_now();
+    m->pending = why; m->pending_log = 0; m->at_hit = 0; m->pending_player = co_side();
     lg("\"%s\" start raised: %s", m->name, why);
     return 1;
 }
@@ -5585,7 +5640,7 @@ static void all_check(pm_t *m, int p, const char *why)
 static void track_tick(int ig)
 {
     if (!trk_on) return;
-    int p = player_now();
+    int p = co_side();                         /* PAD-2137: what a side played, in co-op and teams */
     for (int i = 0; i < ntrk; i++) {
         trk_t *t = &trk[i];
         if (t->bg || (t->gm >= 0 && (is_ours(t->o) || gmode_bg[t->gm]))) continue;     /* ours, or always on */
@@ -5773,8 +5828,8 @@ static void played_ball_start(void)
     for (int k = 0; k < npm; k++) {
         pm_t *m = &pms[k];
         if (!m->nall) continue;
-        if (m->all_got[p]) show_progress(m, "ball start");
-        all_check(m, p, "a start not made last ball");      /* a raised start the ball's end dropped */
+        if (m->all_got[co_team(p)]) show_progress(m, "ball start");
+        all_check(m, co_team(p), "a start not made last ball");      /* a raised start the ball's end dropped */
     }
 }
 
@@ -6152,7 +6207,7 @@ static void ts_frame(void)
                ball_flag ? ball_flag() : -1, attract_hooked, ini_active ? ini_active() & 0xff : -1);
         }
     }
-    if (!attract) { ts_show = NULL; ts_in_attract = 0; return; }
+    if (!attract || !at_champions) { ts_show = NULL; ts_in_attract = 0; ch_game_ended = 0; return; }   /* PAD-2136: attract_champions */
     if (!ts_in_attract) {                    /* attract again: straight after a challenge game, else a while in */
         ts_in_attract = 1;
         ts_next_at = t + 15000L;
@@ -6163,6 +6218,7 @@ static void ts_frame(void)
         ch_game_ended = 0; ts_lit = -1;
     }
     if (gt_open) { ts_show = NULL; return; }
+    if (at_cur >= 0) return;                 /* PAD-2136: an attract item of the owner's is up */
     if (ts_show && t >= ts_show_until) { ts_next_at = t + ts_show->ts_every * 1000L; ts_show = NULL; ts_hl = -1; }
     if (!ts_show && t >= ts_next_at) {
         for (int k = 0; k < npm; k++) {        /* each table its turn */
@@ -6177,6 +6233,11 @@ static void ts_frame(void)
 }
 
 JMAPI int jm_player(void) { return player_now(); }
+/* PAD-2137 (API 16): online co-op counts - add to one of this game's (the report's "counts"), read it, and 1 when the
+ * card plays in a campaign; as Stern's pm_online_add / pm_online_count / pm_online */
+JMAPI int jm_online_add(const char *name, long long n) { return feed_online_add(name, n); }
+JMAPI long long jm_online_count(const char *name) { return feed_online_count(name); }
+JMAPI int jm_online(void) { return feed_online(); }
 /* PAD-2010 (API 10): the balls in play now, the count the runtime's own multiball rules read; 0 outside a game or
  * when this game has no count to read. */
 JMAPI int jm_balls(void)
@@ -6208,7 +6269,7 @@ JMAPI long long jm_score_weapon(long long pts)
 }
 JMAPI int jm_played(const char *name)
 {
-    int p = player_now();
+    int p = co_side();
     if (!name || !p) return 0;
     for (int i = 0; i < ntrk; i++) if ((trk[i].played & (1u << p)) && trk_is(&trk[i], name)) return 1;
     return 0;
@@ -6216,7 +6277,7 @@ JMAPI int jm_played(const char *name)
 JMAPI int jm_all_played(void)
 {
     pm_t *m = jm("jm_all_played");
-    int p = player_now();
+    int p = co_side();
     return m && p ? __builtin_popcount(m->all_got[p]) : 0;
 }
 
@@ -6230,8 +6291,8 @@ static void on_switch(int si)
     for (int k = 0; k < npm; k++) {          /* PAD-1971: an earned start's switch: it starts now, the ball there */
         pm_t *m = &pms[k];
         if (!m->pending || !m->nstart_at || m->at_hit || !in_list(m->start_at_sw, m->nstart_at, si)) continue;
-        if (m->pending_player && player_now() != m->pending_player) {
-            lg("\"%s\" start (%s) dropped: player %d earned it, player %d is up", m->name, m->pending, m->pending_player, player_now());
+        if (m->pending_player && co_side() != m->pending_player) {   /* PAD-2137: in co-op, the side that earned it */
+            lg("\"%s\" start (%s) dropped: player %d earned it, player %d is up", m->name, m->pending, m->pending_player, co_side());
             m->pending = NULL;
             continue;
         }
@@ -6275,6 +6336,7 @@ static void on_switch(int si)
             m->total += pts; m->hits++;
             lg("\"%s\" shot %s: +%lld (hits %d, mode total %lld)", m->name, wsw[si].name, pts, m->hits, m->total);
             if (m->cm && m->cm->scored) CODE_CALL(m, scored, wsw[si].name);
+            on_fire(m, 1, wsw[si].name);           /* PAD-2137: online shot */
             if (m->want_end) { /* its code ended it */ }
             else if (m->complete > 0 && m->hits >= m->complete) {
                 if (m->complete_points) {
@@ -6331,11 +6393,12 @@ static void on_switch(int si)
                 m->also[a].got++;
                 lg("\"%s\" start_also %d, %s: %d of %d", m->name, a + 1, wsw[si].name, m->also[a].got, m->also[a].count);
             }
-        if (in_start && m->count < m->start_count && ++m->count < m->start_count) {
-            lg("\"%s\" start shot %s: %d of %d", m->name, wsw[si].name, m->count, m->start_count);
+        int need = hc_need(m);                    /* PAD-2130: start_count for the player up */
+        if (in_start && m->count < need && ++m->count < need) {
+            lg("\"%s\" start shot %s: %d of %d", m->name, wsw[si].name, m->count, need);
             break;
         }
-        if (m->count < m->start_count) continue;  /* a start_also hit before the start shots are made */
+        if (m->count < need) continue;  /* a start_also hit before the start shots are made */
         int waiting = 0;
         for (int a = 0; a < m->nalso; a++) if (m->also[a].got < m->also[a].count) waiting++;
         if (waiting) {
@@ -6376,6 +6439,12 @@ static void mode_over(pm_t *m)
     if (!m->running_seen || running(m)) return;
     m->running_seen = 0; m->paused = 0; m->p_on = 0;
     m->ended_at = now_ms() | 1;                  /* cooldown (PAD-1508): never 0 */
+    {                                            /* PAD-2137: online won / end */
+        const char *ow = m->end_why ? m->end_why : in_game() ? "time" : "ball end";
+        if (!strcmp(ow, "completion") || !strcmp(ow, "end shot") || (!strcmp(ow, "time") && !m->nend && m->complete <= 0))
+            on_fire(m, 2, NULL);
+        on_fire(m, 3, NULL);
+    }
     code_over(m, m->end_why ? m->end_why : in_game() ? "time" : "ball end");
     code14_over(m);                              /* PAD-2040: flippers, buttons and music back */
     lamps_release(m);
@@ -7071,7 +7140,7 @@ static void draw_table(pm_t *m)
  * played that start_all mode toward the next start, else its unlit picture (if it has one) */
 static void draw_progress(pm_t *m)
 {
-    int p = player_now();
+    int p = co_side();
     if (!p || !al.ok || !gx_begin()) return;
     if (m->prog_bmp) draw_fit(m->prog_bmp, m->prog_bw, m->prog_bh, m->prog_at, gx.W, gx.H);
     for (int i = 0; i < m->nprog; i++) {
@@ -7634,15 +7703,24 @@ static struct { long tid, t; char path[160]; } gs_last[GS_PATHS];
 static struct { void *bmp; char name[64]; } *gs_files;
 static int gs_capfiles, gs_probe = -1, gs_nprobe[8];
 static long gs_tid(void) { return syscall(SYS_gettid); }
+static char gs_clip[400];                             /* PAD-2135: the clip file the game opened last */
+static long gs_clip_tid, gs_clip_t;
 static void gs_opened(const char *p, int which)
 {
-    if (!p || !installed) return;
+    if (!p || (!installed && !pcl_on)) return;
     const char *dot = strrchr(p, '.');
     if (!dot || strchr(dot, '/')) return;
     static const char *const ext[] = { ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga", ".dds", ".webm", ".mp4", ".ogv", NULL };
     int pic = 0;
-    for (int i = 0; ext[i]; i++) if (!strcasecmp(dot, ext[i])) pic = 1;
+    for (int i = 0; ext[i]; i++) if (!strcasecmp(dot, ext[i])) pic = 1 + (i >= 7);
     if (!pic || strstr(p, "/padmodes/") || !strstr(p, "/jjpe/")) return;     /* the game's own, never ours */
+    if (pic == 2 && pcl_on) {                         /* PAD-2135: a clip, for avformat_open_input below */
+        pthread_mutex_lock(&pcl_mx);
+        gs_clip_tid = gs_tid(); gs_clip_t = now_ms();
+        snprintf(gs_clip, sizeof gs_clip, "%s", p);
+        pthread_mutex_unlock(&pcl_mx);
+    }
+    if (!installed) return;
     if (gs_probe < 0) { const char *e = getenv("JJP_MODS_SCREEN_PROBE"); gs_probe = e && *e == '1'; }
     if (gs_probe && gs_nprobe[which]++ < 6) lg("screen probe: open%d %s", which, p);
     long t = gs_tid();
@@ -7707,6 +7785,48 @@ FILE *fopen64(const char *p, const char *m)
     static FILE *(*r)(const char *, const char *); if (!r) r = gs_real("fopen64");
     gs_opened(p, 3);
     return r(p, m);
+}
+/* PAD-2135: RANDOM CLIPS.  The game reads a clip through its file manager (opened by path, decrypted with a key
+ * from that path, checked against the signed list) and hands FFmpeg the bytes through its own I/O context, so the
+ * file it opens can't be swapped.  FFmpeg's open can: when the clip just opened (the URL, or the clip file this
+ * thread - or failing that any thread - opened in the last 3 s) has extras in clips.cfg, the open reads the plain
+ * extra from the modes folder instead, by path.  The game still frees its own I/O context.  AVFormatContext.pb is
+ * at 0x20 in every FFmpeg from 2 to 7. */
+int avformat_open_input(void **ps, const char *url, const void *fmt, void **opts)
+{
+    static int (*r)(void **, const char *, const void *, void **); if (!r) r = gs_real("avformat_open_input");
+    if (!r) return -1;
+    if (!pcl_on) return r(ps, url, fmt, opts);
+    const char *alt = url && strchr(url, '/') ? pcl_map(url) : NULL;
+    if (!alt) {
+        char clip[400] = "";
+        long t = gs_tid(), now = now_ms();
+        pthread_mutex_lock(&pcl_mx);
+        if (*gs_clip && now - gs_clip_t < 3000 && (gs_clip_tid == t || now - gs_clip_t < 1000)) {
+            snprintf(clip, sizeof clip, "%s", gs_clip);
+            *gs_clip = 0;
+        }
+        pthread_mutex_unlock(&pcl_mx);
+        if (*clip) alt = pcl_map(clip);
+    }
+    if (!alt) return r(ps, url, fmt, opts);
+    void *pb = ps && *ps ? *(void **)((char *)*ps + 0x20) : NULL;
+    if (pb) *(void **)((char *)*ps + 0x20) = NULL;   /* FFmpeg opens the file itself */
+    if (ps && *ps) {                                   /* and closes it: a game that marked its own I/O as custom */
+        static int (*og)(void *, const char *, int, int64_t *);       /* would leave ours open at every close */
+        static int (*os)(void *, const char *, int64_t, int);
+        if (!og) og = gs_real("av_opt_get_int");
+        if (!os) os = gs_real("av_opt_set_int");
+        int64_t ff = 0;
+        if (og && os && og(*ps, "fflags", 0, &ff) >= 0 && (ff & 0x80)) os(*ps, "fflags", ff & ~(int64_t)0x80, 0);
+    }
+    int rc = r(ps, alt, fmt, opts);
+    if (rc >= 0 || !pb) return rc;
+    lg("random clips: %s would not open (%d); the game's own plays", alt, rc);
+    static void *(*alloc)(void); if (!alloc) alloc = gs_real("avformat_alloc_context");
+    if (!alloc || !(*ps = alloc())) return rc;       /* FFmpeg freed the game's context on the failure */
+    *(void **)((char *)*ps + 0x20) = pb;
+    return r(ps, url, fmt, opts);
 }
 void *al_load_bitmap_flags_f(void *fp, const char *ident, int fl)
 {
@@ -8017,6 +8137,9 @@ static int stage_waiting(pm_t *m)
     return 0;
 }
 
+#include "jjp_attract.c"                  /* PAD-2136 */
+#include "jjp_lights.c"                   /* PAD-2139: light shows */
+
 void al_flip_display(void)
 {
     if (!real_flip) real_flip = dlsym(RTLD_NEXT, "al_flip_display");
@@ -8025,13 +8148,16 @@ void al_flip_display(void)
         pthread_mutex_lock(&mu);
         hud_in_flip = 1;                          /* PAD-1987: our own draws are never the game's bar */
         gs_frame();                               /* PAD-1515: a census of the game's own frame, before ours */
-        if (!our_lb && npm) build_lamp_buffer();
+        if (!our_lb && (npm || lsh)) build_lamp_buffer();
         load_pictures();                          /* on the render thread: bitmaps are GL textures */
         vm_start_loader();                        /* PAD-1674: a video mode's pictures, read into memory */
         per_frame();
         stock_frame();
         menu_frame();
         ts_frame();                               /* PAD-1992: a challenge's score table in attract */
+        co_frame();                               /* PAD-2137: co-op's result and records in attract */
+        lsh_frame();                              /* PAD-2139: a light show, while its song plays */
+        int at_up = at_frame();                   /* PAD-2136: the owner's attract items */
         int drew = 0; pm_t *shown = NULL;
         for (int i = 0; i < npm && !drew; i++)
             if (running(&pms[i]) && !pms[i].paused) {
@@ -8048,17 +8174,21 @@ void al_flip_display(void)
         if (gt_pick >= 0 && gt_cover_until && ((running(&pms[gt_pick]) && !stage_waiting(&pms[gt_pick])) || now_ms() >= gt_cover_until))
             gt_cover_until = 0;
         if (gt_open) draw_menu();
+        else if (at_up) at_draw();
         else if (ts_show) draw_table(ts_show);
+        else if (co_show) co_draw_screen();      /* PAD-2137 */
         else if (!drew && gt_cover_until) gt_black();
         else if (!drew && in_game()) {           /* a progress board, while no game mode is on the screen */
             long t = now_ms();
             for (int i = 0; i < npm; i++)
                 if (pms[i].nprog && t < pms[i].prog_until && !game_busy()) { draw_progress(&pms[i]); break; }
         }
+        if (!gt_open && co_game && co_installed && in_game() && now_ms() < co_banner_until) co_draw_banner();   /* PAD-2137 */
         pthread_mutex_unlock(&mu);
     } else if (watching) {                       /* PAD-1816: no modes: the game's events only */
         pthread_mutex_lock(&mu);
         per_frame();
+        if (at_frame()) at_draw();               /* PAD-2136: attract items on a folder of no modes */
         pthread_mutex_unlock(&mu);
     }
     if (real_flip) real_flip();
@@ -8127,6 +8257,7 @@ static void watch_only(void)
     attract_state = last_state = state_get();
     lg("no modes to run; logging the game's events only (ball-in-play state %d, now %d)", ingame_state, attract_state);
     watching = 1;
+    at_install();                        /* PAD-2136 */
 }
 
 /* ---- install --------------------------------------------------------------- */
@@ -8416,6 +8547,482 @@ static void cc_hook_timers(void)
     cc_timer_hooked = 1;
 }
 
+/* ---- PAD-2130: a handicap for each player, and a difficulty for every player ------
+ * title.cfg `handicap = on` (or the four players' levels, `handicap = 0 2 -1 0`) puts a row per player on
+ * CUSTOM CODE, -3 to +3; `difficulty = on` (or the level it starts at, `difficulty = hard`) one more,
+ * Very Easy to Extra Hard.  They change our modes only, never the game's own rules: at each start a mode's
+ * seconds and ball saves are the player up's share of what the file says, and its shots to finish and
+ * starts needed (start_count above 1) the other way round.  A handicap level is 10% a step (+3: 130% of
+ * the time, 70% of the shots), a difficulty Spike 2's GAME DIFFICULTY presets (Very Easy 125% / 75%,
+ * Easy 110 / 90, Medium as written, Hard 90 / 110, Extra Hard 75 / 125); both on: one share times the
+ * other, rounded, never below 1.  The same sums on every runtime: MODES.md "Handicap and difficulty".
+ * A title whose menu builds no page plays the levels the title.cfg lines name. */
+static int hc_on, hc_def[4];
+static int df_on, df_def = 2;
+static const char *const DF_NAMES[5] = { "Very Easy", "Easy", "Medium", "Hard", "Extra Hard" };
+static const int HC_TIME[7] = { 70, 80, 90, 100, 110, 120, 130 }, DF_TIME[5] = { 125, 110, 100, 90, 75 };
+
+static int hc_name(const char *v)
+{
+    static const char *const keys[5] = { "very_easy", "easy", "medium", "hard", "extra_hard" };
+    for (int i = 0; i < 5; i++) if (!strcasecmp(v, keys[i]) || !strcasecmp(v, DF_NAMES[i])) return i;
+    return -1;
+}
+
+static void hc_cfg(const char *k, const char *v)
+{
+    if (!strcmp(k, "difficulty")) {
+        df_on = strcasecmp(v, "off") && strcasecmp(v, "no");
+        int d = hc_name(v);
+        df_def = d >= 0 ? d : 2;
+        if (df_on && d < 0 && strcasecmp(v, "on") && strcasecmp(v, "yes"))
+            lg("title.cfg: difficulty = %s: want on, off or very_easy, easy, medium, hard, extra_hard; Medium used", v);
+        return;
+    }
+    hc_on = strcasecmp(v, "off") && strcasecmp(v, "no");
+    memset(hc_def, 0, sizeof hc_def);
+    if (!hc_on || !strcasecmp(v, "on") || !strcasecmp(v, "yes")) return;
+    const char *p = v;
+    for (int i = 0; i < 4 && *p; i++) {
+        while (*p == ' ' || *p == ',') p++;
+        int neg = *p == '-';
+        if (*p == '-' || *p == '+') p++;
+        if (*p < '0' || *p > '9') { lg("title.cfg: handicap = %s: want on, off or up to four levels -3 to 3", v); break; }
+        int n = 0;
+        while (*p >= '0' && *p <= '9') n = n * 10 + (*p++ - '0');
+        if (neg) n = -n;
+        hc_def[i] = n < -3 ? -3 : n > 3 ? 3 : n;
+    }
+}
+
+static void hc_rows(void)
+{
+    if (hc_on)
+        for (int p = 1; p <= 4; p++) {
+            char line[200];
+            snprintf(line, sizeof line, "hcap%d | Player %d Handicap | -3-3 | %d | Player %d's custom modes: + easier, - harder. %d by default.",
+                     p, p, hc_def[p - 1], p, hc_def[p - 1]);
+            cc_declare("", line);
+        }
+    if (df_on) {
+        char line[200];
+        snprintf(line, sizeof line, "difficulty | Custom Mode Difficulty | Very Easy, Easy, Medium, Hard, Extra Hard | %s | "
+                 "Makes custom modes easier or harder. %s by default.", DF_NAMES[df_def], DF_NAMES[df_def]);
+        cc_declare("", line);
+    }
+}
+
+/* the operator's level (the row once built, else title.cfg's) */
+static int hc_level(int p)
+{
+    if (!hc_on || p < 1 || p > 4) return 0;
+    char key[8]; snprintf(key, sizeof key, "hcap%d", p);
+    int found; long long v = cc_value("", key, &found);
+    if (!found) v = hc_def[p - 1];
+    return v < -3 ? -3 : v > 3 ? 3 : (int)v;
+}
+static int df_level(void)
+{
+    if (!df_on) return 2;
+    int found; long long v = cc_value("", "difficulty", &found);
+    if (!found) v = df_def;
+    return v < 0 || v > 4 ? 2 : (int)v;
+}
+
+/* n's share: a time (count = 0) or a count of shots the other way round; 0 stays 0 */
+static int hc_scale(int n, int h, int d, int count)
+{
+    if (n <= 0) return n;
+    long th = HC_TIME[h + 3], td = DF_TIME[d];
+    if (count) { th = 200 - th; td = 200 - td; }
+    long r = ((long)n * th * td + 5000) / 10000;
+    return r < 1 ? 1 : (int)r;
+}
+
+/* The player up for a handicap.  game_flow_get_player_up is looked up only when a mode uses start
+   rules, so look it up here too: without it every player read as none and got no handicap. */
+static int hc_player(void)
+{
+    if (!player_up) player_up = (int (*)(void))sym("_Z23game_flow_get_player_upv");
+    return player_now();
+}
+
+static int hc_need(pm_t *m)
+{
+    if ((!hc_on && !df_on) || m->hc_off || m->start_count <= 1) return m->start_count;
+    return hc_scale(m->start_count, hc_level(hc_player()), df_level(), 1);
+}
+
+/* ---- PAD-2137: co-op and teams on the game's own 2-4 player game ------------------------------------
+ * title.cfg `coop = on` (or `coop = teams`; `coop = coop` is on) puts a row Co-op Play on CUSTOM CODE:
+ * Off, Co-op, Teams (Co-op by default; Teams with `coop = teams`).  It changes our modes and our screens,
+ * never the game's own rules or scores: the players of a 2-4 player game play as one side (Co-op) or two
+ * (Teams: players 1 and 3 against 2 and 4, Stern's TEAM PLAY 2 VS 2; with 3 players 1 and 3 against 2).
+ * A side shares its custom modes: a start_all mode one player played counts for the side, start_score
+ * reads the side's scores added up, and a start one player earned can be taken by a teammate.  At each
+ * ball start of a game with 2 or more players the sides' scores are up for 4 s.  At the game's end Co-op
+ * shows the team's total and keeps the best for each team size (2, 3, 4 players) in
+ * <perm>/padmodes/coop.scores (NEW CO-OP RECORD when beaten; shown in attract now and then); Teams shows
+ * the winning side.  A one-player game plays as ever.  The score feed reports a co-op game as
+ * "cooperation" and a teams game as "team", Stern's words.  MODES.md "Co-op and teams". */
+#define CO_HELP "Players share custom modes as 1 or 2 teams."   /* mkjjpmodes.py COOP_ROW, word for word */
+static int co_on, co_def = 1;
+static volatile int co_game;          /* latched at the game's start: 0 off, 1 co-op, 2 teams */
+static int co_players, co_in_game, co_seen_play, co_installed, co_pending, co_show;
+static long long co_sc[MAX_PLAYERS + 1], co_best[5], co_res[3];
+static int co_res_kind, co_res_size, co_res_new;
+static long co_banner_until, co_show_until, co_next_rec;
+static long co_hook_at;              /* when the game's attract hook last fired (0: not since the game's start) */
+static int co_att_st = -1;           /* the state the game settled in after it: attract */
+static long long (*co_score)(int);
+static int (*co_up)(void), (*co_num)(void);
+static const char *const CO_NAMES[3] = { "Off", "Co-op", "Teams" };
+
+static void co_cfg(const char *v)
+{
+    co_on = strcasecmp(v, "off") && strcasecmp(v, "no");
+    co_def = !strcasecmp(v, "teams") || !strcasecmp(v, "team") ? 2 : 1;
+    if (co_on && co_def == 1 && strcasecmp(v, "on") && strcasecmp(v, "yes") && strcasecmp(v, "coop") && strcasecmp(v, "co-op"))
+        lg("title.cfg: coop = %s: want on, off, coop or teams; Co-op used", v);
+}
+
+static void co_rows(void)
+{
+    if (!co_on) return;
+    char line[200];
+    snprintf(line, sizeof line, "coop | Co-op Play | Off, Co-op, Teams | %s | " CO_HELP " %s by default.", CO_NAMES[co_def],
+             CO_NAMES[co_def]);
+    cc_declare("", line);
+}
+
+/* the operator's choice (the row once built, else title.cfg's) */
+static int co_style(void)
+{
+    if (!co_on) return 0;
+    int found; long long v = cc_value("", "coop", &found);
+    if (!found) v = co_def;
+    return v < 0 || v > 2 ? co_def : (int)v;
+}
+
+/* the side player p plays for this game: all one in co-op, 1 and 3 / 2 and 4 in teams, else the player */
+static int co_team(int p)
+{
+    if (p < 1) return 0;
+    return co_game == 1 ? 1 : co_game == 2 ? ((p - 1) & 1) + 1 : p;
+}
+static int co_side(void) { return co_team(player_now()); }
+
+/* player p's score, or in co-op and teams their side's scores added up */
+static long long co_side_score(int p)
+{
+    long long (*get)(int) = score_get ? score_get : co_score;
+    if (!get || p < 1) return 0;
+    if (!co_game) return get(p);
+    int n = co_num ? co_num() : co_players;
+    if (n < p) n = p;
+    if (n > 4) n = 4;
+    long long t = 0;
+    for (int q = 1; q <= n; q++) if (co_team(q) == co_team(p)) t += get(q);
+    return t;
+}
+
+/* the records file: a comment line, then "<players> <score>" a line */
+static void co_path(char *out, size_t n)
+{
+    const char *d = getenv("JJP_MODS_PERM");
+    snprintf(out, n, "%s/padmodes/coop.scores", d && *d ? d : "/jjpe/perm");
+}
+static void co_load(void)
+{
+    char p[600]; co_path(p, sizeof p);
+    memset(co_best, 0, sizeof co_best);
+    int fd = open(p, O_RDONLY);
+    if (fd < 0) { lg("co-op: no records kept yet (%s)", p); return; }
+    char buf[1024]; ssize_t r = read(fd, buf, sizeof buf - 1); close(fd);
+    buf[r > 0 ? r : 0] = 0;
+    for (char *s, *line = strtok_r(buf, "\n", &s); line; line = strtok_r(NULL, "\n", &s)) {
+        if (line[0] < '2' || line[0] > '4' || line[1] != ' ') continue;
+        long long sc = num(line + 2);
+        if (sc > 0) co_best[line[0] - '0'] = sc;
+    }
+    lg("co-op: records (%s): 2 players %lld, 3 players %lld, 4 players %lld", p, co_best[2], co_best[3], co_best[4]);
+}
+static void co_save(const char *why)
+{
+    char p[600], tmp[620], dir[600];
+    co_path(p, sizeof p);
+    snprintf(dir, sizeof dir, "%s", p); *strrchr(dir, '/') = 0;
+    mkdir(dir, 0755);
+    snprintf(tmp, sizeof tmp, "%s.new", p);
+    char buf[256]; int o = snprintf(buf, sizeof buf, "# PAD co-op records: players, best team score\n");
+    for (int k = 2; k <= 4; k++) if (co_best[k] > 0) o += snprintf(buf + o, sizeof buf - o, "%d %lld\n", k, co_best[k]);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0 || write(fd, buf, (size_t)o) != o) {
+        lg("co-op: records: FAIL - cannot write %s (%s)", tmp, strerror(errno));
+        if (fd >= 0) close(fd);
+        return;
+    }
+    fsync(fd); close(fd);
+    if (rename(tmp, p)) { lg("co-op: records: FAIL - rename to %s (%s)", p, strerror(errno)); return; }
+    int dfd = open(dir, O_RDONLY);
+    if (dfd >= 0) { fsync(dfd); close(dfd); }
+    lg("co-op: records saved (%s) - %s", p, why);
+}
+
+static int co_hk_game_start(void *a)
+{
+    (void)a;
+    pthread_mutex_lock(&mu);
+    co_game = co_style();
+    co_players = 1; memset(co_sc, 0, sizeof co_sc);
+    co_in_game = 1; co_seen_play = 0; co_show = 0; co_pending = 0; co_banner_until = 0;
+    co_hook_at = 0; co_att_st = -1;
+    lg("co-op: game start - %s", co_game == 1 ? "Co-op: the players are one team"
+       : co_game == 2 ? "Teams: players 1 and 3 against 2 and 4" : "Off: each player for themselves");
+    pthread_mutex_unlock(&mu);
+    return 0;
+}
+static int co_hk_ball_start(void *a)
+{
+    (void)a;
+    pthread_mutex_lock(&mu);
+    int n = co_num ? co_num() : co_players;
+    if (co_game && n >= 2) {
+        co_banner_until = now_ms() + 4000;
+        lg("co-op: ball start - the sides' scores on the screen for 4 s (%d players, %s)", n, co_game == 1 ? "Co-op" : "Teams");
+    }
+    pthread_mutex_unlock(&mu);
+    return 0;
+}
+static int co_hk_reset(void *a)                  /* the operator cleared the game's high scores: ours go too */
+{
+    (void)a;
+    pthread_mutex_lock(&mu);
+    memset(co_best, 0, sizeof co_best);
+    co_save("the game's high scores were reset");
+    pthread_mutex_unlock(&mu);
+    return 0;
+}
+
+/* the game is over (mu held): the result, and a new record kept */
+static void co_game_end(void)
+{
+    co_in_game = 0;
+    int n = co_players > 4 ? 4 : co_players;
+    if (!co_game || n < 2) { if (co_game) lg("co-op: game over - one player: no team result"); return; }
+    co_res_size = n; co_res_kind = co_game; co_res_new = 0;
+    if (co_game == 1) {
+        co_res[0] = 0;
+        for (int p = 1; p <= n; p++) co_res[0] += co_sc[p];
+        co_res_new = co_res[0] > co_best[n];
+        if (co_res_new) { co_best[n] = co_res[0]; co_save("a new record"); }
+        lg("co-op: game over - %d players, team score %lld%s (record %lld)", n, co_res[0],
+           co_res_new ? " - NEW RECORD" : "", co_best[n]);
+    } else {
+        co_res[1] = co_res[2] = 0;
+        for (int p = 1; p <= n; p++) co_res[co_team(p)] += co_sc[p];
+        lg("teams: game over - team 1 (players 1, 3) %lld, team 2 (players 2%s) %lld: %s", co_res[1],
+           n >= 4 ? ", 4" : "", co_res[2], co_res[1] == co_res[2] ? "a tie" : co_res[1] > co_res[2] ? "team 1 wins" : "team 2 wins");
+    }
+    co_pending = 1;
+}
+
+/* The game's attract hook: its game is over.  Godfather calls it while its state is still the one before attract
+ * (11, then 4), so attract_st, read in the hook, is not attract there: the game's end is this hook, and attract is
+ * the state the game is in half a second after it (co_frame). */
+static int co_hk_attract(void *a)
+{
+    (void)a;
+    pthread_mutex_lock(&mu);
+    co_hook_at = now_ms(); co_att_st = -1;
+    if (co_in_game && co_seen_play) {
+        lg("co-op: the game's attract hook (state %d): the game is over", state_get ? state_get() : -1);
+        co_game_end();
+    }
+    pthread_mutex_unlock(&mu);
+    return 0;
+}
+
+/* every frame (render thread, mu held): the game's scores, its end, and our screens' turn in attract */
+static void co_frame(void)
+{
+    if (!co_installed || !state_get) return;
+    long t = now_ms();
+    int st = state_get();
+    if (co_in_game) {
+        int n = co_num ? co_num() : 0, up = co_up ? co_up() : 0;
+        if (up > n) n = up;
+        if (n > co_players && n <= MAX_PLAYERS) co_players = n;
+        for (int p = 1; p <= co_players && p <= 4; p++) { long long s = co_score(p); if (s > co_sc[p]) co_sc[p] = s; }
+        if (st != attract_st) co_seen_play = 1;
+        /* the game's attract state: Godfather keeps its ball-in-play flag up in attract, so once the attract hook
+         * has fired its state is the word, as the score table and the menu take it (PAD-1805) */
+        else if (co_seen_play && (attract_hooked || !(ball_flag && ball_flag()))) co_game_end();
+    }
+    if (co_hook_at && co_att_st < 0 && t - co_hook_at >= 500) co_att_st = st;
+    int att = co_att_st >= 0 ? co_att_st : attract_st;
+    int attract = !co_in_game && att >= 0 && st == att && (attract_hooked || co_hook_at || !(ball_flag && ball_flag()))
+               && !(ini_active && (ini_active() & 0xff));     /* the game's own initials go first */
+    if (!attract) { co_show = 0; return; }
+    if (co_pending) {
+        co_pending = 0; co_show = 1; co_show_until = t + 10000; co_next_rec = co_show_until + 40000;
+        lg("co-op: the game's result on the screen");
+    }
+    if (co_show && t >= co_show_until) co_show = 0;
+    if (!co_show && t >= co_next_rec) {
+        co_next_rec = t + 48000;
+        if (co_best[2] > 0 || co_best[3] > 0 || co_best[4] > 0) {
+            co_show = 2; co_show_until = t + 8000;
+            lg("co-op: the records on the screen");
+        }
+    }
+}
+
+static void *co_font(int title)
+{
+    for (int i = 0; i < npm; i++) {
+        void *a = title ? pms[i].font_title : pms[i].font_value;
+        if (a && jfont) return jfont(a);
+    }
+    return NULL;
+}
+
+/* the result after a game, or the records in attract */
+static void co_draw_screen(void)
+{
+    if (!gx_begin()) return;
+    float W = gx.W, H = gx.H;
+    void *ft = co_font(1), *fl = co_font(0);
+    unsigned gold = 0xffd040ff, white = 0xffffffff, grey = 0xb4b4b4ff;
+    char a[48], b[48], line[96];
+    gx.fill_rect(0, 0, W, H, col(0x000000ff));
+    if (co_show == 1 && co_res_kind == 1) {
+        gx_text_box(ft, gold, W * 0.05f, H * 0.10f, W * 0.9f, H * 0.14f, co_res_new ? "NEW CO-OP RECORD" : "CO-OP TEAM SCORE");
+        ts_commas(co_res[0], a, sizeof a);
+        gx_text_box(fl, white, W * 0.10f, H * 0.34f, W * 0.8f, H * 0.22f, a);
+        ts_commas(co_best[co_res_size], b, sizeof b);
+        snprintf(line, sizeof line, "%d-PLAYER RECORD  %s", co_res_size, b);
+        gx_text_box(fl, grey, W * 0.10f, H * 0.66f, W * 0.8f, H * 0.09f, line);
+    } else if (co_show == 1) {
+        int w = co_res[1] == co_res[2] ? 0 : co_res[1] > co_res[2] ? 1 : 2;
+        snprintf(line, sizeof line, w ? "TEAM %d WINS" : "THE TEAMS TIE", w);
+        gx_text_box(ft, gold, W * 0.05f, H * 0.10f, W * 0.9f, H * 0.14f, line);
+        for (int k = 1; k <= 2; k++) {
+            ts_commas(co_res[k], a, sizeof a);
+            snprintf(line, sizeof line, "TEAM %d  %s", k, a);
+            gx_text_box(fl, k == w ? white : grey, W * 0.10f, H * (0.30f + 0.18f * k), W * 0.8f, H * 0.12f, line);
+        }
+        gx_text_box(fl, grey, W * 0.10f, H * 0.84f, W * 0.8f, H * 0.06f,
+                    co_res_size >= 4 ? "TEAM 1: PLAYERS 1 AND 3   TEAM 2: PLAYERS 2 AND 4" : "TEAM 1: PLAYERS 1 AND 3   TEAM 2: PLAYER 2");
+    } else {
+        gx_text_box(ft, gold, W * 0.05f, H * 0.10f, W * 0.9f, H * 0.14f, "CO-OP RECORDS");
+        for (int k = 2; k <= 4; k++) {
+            if (co_best[k] > 0) ts_commas(co_best[k], a, sizeof a); else snprintf(a, sizeof a, "---");
+            snprintf(line, sizeof line, "%d PLAYERS  %s", k, a);
+            gx_text_box(fl, white, W * 0.10f, H * (0.18f + 0.17f * k), W * 0.8f, H * 0.11f, line);
+        }
+    }
+    draw_version();
+    gx_end();
+}
+
+/* at a ball's start: the sides' scores, a strip at the top for 4 s */
+static void co_draw_banner(void)
+{
+    long long (*get)(int) = co_score;
+    if (!get || !gx_begin()) return;
+    float W = gx.W, H = gx.H, bh = H * 0.10f;
+    int n = co_num ? co_num() : co_players;
+    if (n > 4) n = 4;
+    long long s[3] = { 0, 0, 0 };
+    for (int p = 1; p <= n; p++) s[co_team(p)] += get(p);
+    char a[48], b[48], line[128];
+    ts_commas(s[1], a, sizeof a);
+    if (co_game == 1) snprintf(line, sizeof line, "TEAM SCORE  %s", a);
+    else { ts_commas(s[2], b, sizeof b); snprintf(line, sizeof line, "TEAM 1  %s     TEAM 2  %s", a, b); }
+    gx.fill_rect(0, 0, W, bh, col(0x000000e0));
+    gx_text_box(co_font(0), 0xffd040ff, W * 0.05f, bh * 0.14f, W * 0.9f, bh * 0.72f, line);
+    gx_end();
+}
+
+/* after ch_install: the game's scores and player count, and its hooks */
+static void co_install(void)
+{
+    if (!co_on) return;
+    co_score = (long long (*)(int))sym("_Z22score_get_player_scorei");
+    co_up = (int (*)(void))sym("_Z23game_flow_get_player_upv");
+    co_num = (int (*)(void))sym("_Z25game_flow_get_num_playersv");
+    if (!player_up) player_up = co_up;            /* the side of the player up */
+    if (!ini_active) ini_active = (int (*)(void))sym("_Z26jjpe_enter_initials_activev");
+    if (!co_score || !co_num || !co_up) {
+        lg("co-op: FAIL - this game's scores, player up or player count are not known: no co-op");
+        return;
+    }
+    if (!hook_add("HookGameStart_", (void *)co_hk_game_start, "pad co-op game start")) {
+        lg("co-op: FAIL - no game start hook on this title: no co-op");
+        return;
+    }
+    hook_add("HookBallStart_", (void *)co_hk_ball_start, "pad co-op ball start");
+    hook_add("HookAttractModeStart_", (void *)co_hk_attract, "pad co-op attract");
+    hook_add("HookHighScoreReset_", (void *)co_hk_reset, "pad co-op records reset");
+    co_load();
+    co_next_rec = now_ms() + 20000;
+    co_installed = 1;
+    lg("co-op: Co-op Play on CUSTOM CODE (%s by default); now %s", CO_NAMES[co_def], CO_NAMES[co_style()]);
+}
+
+/* ---- PAD-2137: online co-op counts a mode adds to (PAD-1479's mode-file lines) ----------------------
+ *   online = start <count> <n>            as the mode starts
+ *   online = shot <count> <n> [<switch>]  on each of its scoring hits (of <switch> only, when named)
+ *   online = won <count> <n>              as it ends won: completed, its end shot made, or its clock run
+ *                                         out when it has neither shots to finish nor an end shot
+ *   online = end <count> <n>              as it ends, however it ends
+ * Repeatable; added to the game's report by the score feed (jjp_feed.c), only while a game is played. */
+static const char *const ON_WHEN[4] = { "start", "shot", "won", "end" };
+static void on_cfg(pm_t *m, const char *v)
+{
+    char buf[300]; snprintf(buf, sizeof buf, "%s", v);
+    char *w[4] = { 0 }; int nw = 0;
+    for (char *s, *t = strtok_r(buf, " \t", &s); t && nw < 4; t = strtok_r(NULL, " \t", &s)) w[nw++] = t;
+    int when = -1;
+    for (int i = 0; nw && i < 4; i++) if (!strcmp(w[0], ON_WHEN[i])) when = i;
+    long long n = nw >= 3 ? num(w[2]) : 0;
+    if (when < 0 || nw < 3 || !feed_count_name_ok(w[1]) || n == 0 || (nw == 4 && when != 1)) {
+        lg("%s: online = %s: want start, shot, won or end, a count's name (letters, digits, _ - .) and a number "
+           "(shot: a switch after it, if only that one) (ignored)", m->file, v);
+        return;
+    }
+    if (m->nonl >= (int)(sizeof m->onl / sizeof *m->onl)) { lg("%s: online = %s: 8 online lines a mode (ignored)", m->file, v); return; }
+    __typeof__(m->onl[0]) *o = &m->onl[m->nonl++];
+    o->when = (unsigned char)when; o->n = n;
+    snprintf(o->count, sizeof o->count, "%s", w[1]);
+    snprintf(o->sw, sizeof o->sw, "%s", nw == 4 ? w[3] : "");
+}
+static void on_fire(pm_t *m, int when, const char *sw)
+{
+    for (int i = 0; i < m->nonl; i++) {
+        if (m->onl[i].when != when || (when == 1 && *m->onl[i].sw && (!sw || strcmp(sw, m->onl[i].sw)))) continue;
+        if (feed_online_add(m->onl[i].count, m->onl[i].n))
+            lg("\"%s\": online %s: %s %+lld (now %lld)", m->name, ON_WHEN[when], m->onl[i].count, m->onl[i].n,
+               feed_online_count(m->onl[i].count));
+    }
+}
+
+static void hc_apply(pm_t *m, int p)
+{
+    m->seconds = m->b_seconds; m->complete = m->b_complete; m->mb_save = m->b_mb_save; m->ball_save = m->b_ball_save;
+    if ((!hc_on && !df_on) || m->hc_off) return;
+    int h = hc_level(p), d = df_level();
+    if (!h && d == 2) return;
+    if (!m->no_clock) m->seconds = hc_scale(m->b_seconds, h, d, 0);
+    m->complete = hc_scale(m->b_complete, h, d, 1);
+    int s = hc_scale(m->b_mb_save, h, d, 0); m->mb_save = s > 120 ? 120 : s;
+    s = hc_scale(m->b_ball_save, h, d, 0); m->ball_save = s > 120 ? 120 : s;
+    lg("\"%s\": player %d handicap %+d, difficulty %s: %d s (%d), shots to finish %d (%d), starts %d (%d), ball save %d s (%d), multiball save %d s (%d)",
+       m->name, p, h, DF_NAMES[d], m->seconds, m->b_seconds, m->complete, m->b_complete, hc_need(m), m->start_count,
+       m->ball_save, m->b_ball_save, m->mb_save, m->b_mb_save);
+}
+
 /* title.cfg "stock_setting = <key> | <default>" (one of its values), or "<key> | off the card":
  * what the Service menu tab ticked.  No line: the row is on the card with its own default. */
 #define CC_STOCK_CFG 8
@@ -8437,6 +9044,7 @@ static void cc_stock_cfg(const char *v)
 }
 
 /* One stock row, as title.cfg says: left off, or with the default it names (the help says which). */
+static void hc_rows(void);
 static void cc_stock_row(const char *key, const char *label, const char *vals, const char *def, const char *help)
 {
     for (int i = 0; i < ncc_scfg; i++) if (!strcmp(cc_scfg[i].key, key)) {
@@ -8465,6 +9073,8 @@ static void cc_stock(void)
     if (cc_timer_hooked)
         cc_stock_row("lanepause", "Pause Timers in Shooter Lane", "Off, On", "Off",
                      "Timers and hurry-ups wait for the plunge.");
+    hc_rows();
+    co_rows();                                 /* PAD-2137 */
 }
 
 /* In the constructor, before the game runs a line: the code changes (no thread is in them yet). */
@@ -8513,7 +9123,9 @@ static void *cc_thread(void *arg)
             int live = 0;
             for (int k = 0; k < npm; k++) if (!strcmp(pms[k].file, r->mode)) { live = 1; snprintf(r->group, sizeof r->group, "%s", pms[k].name); }
             if (!live) continue;
-        } else snprintf(r->group, sizeof r->group, "STOCK GAME");
+        } else snprintf(r->group, sizeof r->group, "%s", !strcmp(r->key, "coop") ? "CO-OP PLAY"     /* PAD-2137 */
+                        : !strncmp(r->key, "hcap", 4) || !strcmp(r->key, "difficulty")
+                        ? "HANDICAP" : "STOCK GAME");    /* PAD-2130: the levels under a heading of their own */
         for (char *g = r->group; *g; g++) *g = (char)toupper((unsigned char)*g);
         const char *group = r->group;                      /* one heading per group: the page compares the pointers */
         for (int k = 0; k < i; k++) if (cc_rows[k].adj && !strcmp(cc_rows[k].group, r->group)) { group = cc_rows[k].group; break; }
@@ -8558,7 +9170,8 @@ static void feed_game_type(char *type, size_t tcap, char *chal, size_t ccap)
     if (gt_pick >= 0 && gt_pick < npm) {
         snprintf(type, tcap, "challenge");
         snprintf(chal, ccap, "%s", pms[gt_pick].gtype);
-    } else snprintf(type, tcap, "standard");
+    } else if (co_game && co_players >= 2) snprintf(type, tcap, "%s", co_game == 1 ? "cooperation" : "team");   /* PAD-2137 */
+    else snprintf(type, tcap, "standard");
 }
 static int feed_hook_ready(const char *hook)
 {
@@ -8577,8 +9190,10 @@ static void *installer(void *arg)
         if (*game_name && gn && *gn && strcmp(gn, game_name)) lg("score feed: these files are for %s; not this game", game_name);
         else feed_install(moddir);
     }
+    pcl_load(moddir);                  /* PAD-2135: random clips, with modes or alone */
     cc_modes_loaded = 1;               /* PAD-2019: the modes' rows are declared */
-    if (!npm && !nst) { watch_only(); return NULL; }
+    lsh_load();                        /* PAD-2139: the light shows, on a card of modes or of only them */
+    if (!npm && !nst && !lsh) { watch_only(); return NULL; }
     /* Wait for the game's static constructors: a Switch gets its dispatch
      * pointer at +0x10 when its ctor runs. */
     for (int t = 0; t < 600; t++) {
@@ -8656,6 +9271,7 @@ static void *installer(void *arg)
     }
     track_init();
     ch_install();                             /* PAD-1992: before the hooks and the wrapping */
+    co_install();                             /* PAD-2137: co-op and teams */
     install_rules();
     test_init();
     for (int i = 0; i < npm; i++)              /* PAD-1971: a mode may hold the ball (hold_ball, its code's jm_hold_ball) */
@@ -8696,6 +9312,7 @@ static void *installer(void *arg)
         lg("every switch: %d left alone, their dispatch not a shot's:%s%s", every_off, every_skip, every_off > 4 ? " ..." : "");
     attract_state = last_state = state_get();
     if (attract_st == -1) attract_st = attract_state;   /* until the game's attract hook says (PAD-1512) */
+    at_install();                        /* PAD-2136 */
     lg("installed: %d mode(s), %d changed game mode file(s), %d shot switch(es), ball-in-play state %d (now %d)", npm, nst,
        hooked, ingame_state, attract_state);
     installed = 1;
@@ -8889,6 +9506,139 @@ static void model_override(void)
     lg("model: %s Edition (JJP_MODEL=%s), whatever the key says", names[m], v);
 }
 
+/* PAD-2140: default settings and high-score names baked by PAD's Defaults tab.
+ * <moddir>/pad_defaults.seed is text: "game <GAMENAME>", then one
+ * "<path under the game's folder> <hex bytes>" line per file (vf/adj/<name>,
+ * vf/misc/high_scores4, ...).  Each file is written only when the game has
+ * none yet, so a fresh machine starts from these values and a machine with
+ * its own saved settings keeps them.  Runs before the game reads anything. */
+static int seed_mkdirs(char *p)
+{
+    for (char *s = p + 1; *s; s++) {
+        if (*s != '/') continue;
+        *s = 0; int r = mkdir(p, 0755); *s = '/';
+        if (r && errno != EEXIST) return -1;
+    }
+    return 0;
+}
+static int seed_hex(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+static void seed_defaults(void)
+{
+    char path[600]; snprintf(path, sizeof path, "%s/pad_defaults.seed", moddir);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    const char *gn = getenv("GAMENAME"), *jd = getenv("JJPEDIR");
+    if (!jd || !*jd) jd = "/jjpe/gen1";
+    char *line = NULL; size_t cap = 0; ssize_t n;
+    int wrote = 0, kept = 0, bad = 0, ok_game = 0;
+    while ((n = getline(&line, &cap, f)) > 0) {
+        while (n && (line[n - 1] == '\n' || line[n - 1] == '\r' || line[n - 1] == ' ')) line[--n] = 0;
+        if (!n || line[0] == '#') continue;
+        if (!strncmp(line, "game ", 5)) {
+            ok_game = gn && *gn && !strcmp(line + 5, gn);
+            if (!ok_game) { lg("defaults: %s is for %s; this game is %s - not seeding", path, line + 5, gn ? gn : "?"); break; }
+            continue;
+        }
+        char *sp = strchr(line, ' ');
+        if (!ok_game || !sp || line[0] == '/' || strstr(line, "..")) { bad++; continue; }
+        *sp = 0; const char *hx = sp + 1; size_t hl = strlen(hx);
+        if (hl % 2) { bad++; continue; }
+        char dst[800]; snprintf(dst, sizeof dst, "%s/%s/%s", jd, gn, line);
+        struct stat st;
+        if (stat(dst, &st) == 0) { kept++; continue; }
+        unsigned char *buf = malloc(hl / 2 + 1); size_t bl = 0; int okh = buf != NULL;
+        for (size_t i = 0; okh && i < hl; i += 2) {
+            int a = seed_hex(hx[i]), b = seed_hex(hx[i + 1]);
+            if (a < 0 || b < 0) okh = 0; else buf[bl++] = (unsigned char)(a << 4 | b);
+        }
+        FILE *o = NULL;
+        if (okh && seed_mkdirs(dst) == 0) o = fopen(dst, "wbx");
+        if (o && fwrite(buf, 1, bl, o) == bl && fclose(o) == 0) wrote++;
+        else { if (o) fclose(o); bad++; lg("defaults: could not write %s", dst); }
+        free(buf);
+    }
+    free(line); fclose(f);
+    if (ok_game) lg("defaults: %d file(s) seeded, %d kept (the game's own), %d bad line(s)", wrote, kept, bad);
+}
+/* PAD-2140: on the emulator, keep what a boot shows of the title's factory settings in
+ * <game>/pad_factory for PAD's Default Settings tab: the adj_info.json the game writes every boot
+ * (each setting's name, default and range), its name and version, and the high-score files the
+ * game made itself this boot (missing at load and not seeded - so the stock names and scores). */
+static char fs_game[700];
+static char fs_had[96][80];
+static int fs_nhad = -1;
+static int fs_score_name(const char *n) { return !strncmp(n, "high_scores", 11) || strstr(n, "champ") != NULL; }
+static int fs_had_it(const char *n) { for (int i = 0; i < fs_nhad; i++) if (!strcmp(fs_had[i], n)) return 1; return 0; }
+static int fs_copy(const char *src, const char *dst)
+{
+    char tmp[900]; snprintf(tmp, sizeof tmp, "%s.tmp", dst);
+    if (seed_mkdirs(tmp)) return -1;
+    FILE *i = fopen(src, "rb"); if (!i) return -1;
+    FILE *o = fopen(tmp, "wb"); if (!o) { fclose(i); return -1; }
+    char b[8192]; size_t k; int ok = 1;
+    while ((k = fread(b, 1, sizeof b, i)) > 0) if (fwrite(b, 1, k, o) != k) { ok = 0; break; }
+    fclose(i); if (fclose(o)) ok = 0;
+    if (!ok || rename(tmp, dst)) { unlink(tmp); return -1; }
+    return 0;
+}
+static void fs_list_misc(void)
+{
+    char d[800]; snprintf(d, sizeof d, "%s/vf/misc", fs_game);
+    fs_nhad = 0;
+    DIR *dir = opendir(d); if (!dir) return;
+    struct dirent *e;
+    while ((e = readdir(dir)) && fs_nhad < 96)
+        if (fs_score_name(e->d_name) && strlen(e->d_name) < 80) snprintf(fs_had[fs_nhad++], 80, "%s", e->d_name);
+    closedir(dir);
+}
+static void *factory_snapshot(void *arg)
+{
+    time_t t0 = (time_t)(intptr_t)arg;
+    char p[900], q[900]; struct stat st;
+    snprintf(p, sizeof p, "%s/vf/info/adj_info.json", fs_game);
+    int w = 0;
+    while (w < 300 && !(stat(p, &st) == 0 && st.st_mtime >= t0)) { sleep(2); w += 2; }
+    if (w >= 300) return NULL;
+    sleep(20);                         /* the score files come with the first attract */
+    snprintf(q, sizeof q, "%s/pad_factory/adj_info.json", fs_game);
+    if (fs_copy(p, q)) { lg("defaults: could not keep %s", p); return NULL; }
+    char ver[64] = "";
+    snprintf(p, sizeof p, "%s/vf/info/game_info.json", fs_game);
+    FILE *f = fopen(p, "r");
+    if (f) {                           /* only the version: the file also names the key */
+        char buf[4096]; size_t k = fread(buf, 1, sizeof buf - 1, f); buf[k] = 0; fclose(f);
+        char *v = strstr(buf, "\"software_version\"");
+        if (v && (v = strchr(v + 18, '"'))) { v++; int j = 0; while (*v && *v != '"' && j < 63) { char c = *v++; if (isalnum((unsigned char)c) || c == '.' || c == '-' || c == '_') ver[j++] = c; } ver[j] = 0; }
+    }
+    const char *gn = getenv("GAMENAME");
+    snprintf(q, sizeof q, "%s/pad_factory/info.json", fs_game);
+    if ((f = fopen(q, "w"))) { fprintf(f, "{\"game\": \"%s\", \"version\": \"%s\"}\n", gn ? gn : "", ver); fclose(f); }
+    int kept = 0;
+    snprintf(p, sizeof p, "%s/vf/misc", fs_game);
+    DIR *dir = opendir(p);
+    struct dirent *e;
+    while (dir && (e = readdir(dir))) {
+        if (!fs_score_name(e->d_name) || fs_had_it(e->d_name) || strstr(e->d_name, ".tmp")) continue;
+        char s2[900]; snprintf(s2, sizeof s2, "%s/%s", p, e->d_name);
+        if (stat(s2, &st) || !S_ISREG(st.st_mode) || st.st_size > (1 << 20)) continue;
+        snprintf(q, sizeof q, "%s/pad_factory/misc/%s", fs_game, e->d_name);
+        if (fs_copy(s2, q) == 0) kept++;
+    }
+    if (dir) closedir(dir);
+    lg("defaults: kept this boot's settings list and %d fresh score file(s) in %s/pad_factory", kept, fs_game);
+    return NULL;
+}
+static void factory_snapshot_start(void)
+{
+    const char *gn = getenv("GAMENAME"), *jd = getenv("JJPEDIR");
+    if (!getenv("PAD_JJP_EMU") || !gn || !*gn || strchr(gn, '/')) return;
+    if (!jd || !*jd) jd = "/jjpe/gen1";
+    snprintf(fs_game, sizeof fs_game, "%s/%s", jd, gn);
+    fs_list_misc();
+    pthread_t t;
+    if (pthread_create(&t, NULL, factory_snapshot, (void *)(intptr_t)(time(NULL) - 1)) == 0) pthread_detach(t);
+}
+
 __attribute__((constructor)) static void jjpmodes_init(void)
 {
     /* LD_PRELOAD rides into every child the game starts (its shell scripts,
@@ -8907,6 +9657,8 @@ __attribute__((constructor)) static void jjpmodes_init(void)
         }
     }
     lg("loaded into pid %d", getpid());
+    seed_defaults();                   /* PAD-2140: before the game reads vf/ */
+    factory_snapshot_start();          /* PAD-2140: the emulator keeps a fresh boot's own files */
     read_version_line();
     hook_crashes(0);
     if (getenv("JJP_MODS_SELFTEST")) selftest();

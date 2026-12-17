@@ -23,10 +23,20 @@ class PBManufacturer(Manufacturer):
     capabilities = Capabilities(
         extract=True, write=True, modpack=True, apply_delta=True, iso=True,
         replace_audio=True,
+        audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # PB re-archives the tar member-by-member with no extension filter, so
         # a loose video clip round-trips like audio does.  The tab self-empties
         # for games that ship none.
         replace_video=True,
+        # PAD-2158: the pictures are loose .png files the programs load from
+        # disk (Queen's media/pics/service menu art, UI sprites), re-archived
+        # by the same member-by-member repack.
+        replace_image=True,
+        # PAD-2127: "Check card…" and "Best quality…" on the Video tab: a
+        # .upd's clips stream out of its tarball, an ISO's come out of the
+        # usual game-folder extract (extract_videos).
+        video_quality_report=True,
+        video_source_search=True,
         # PAD-1732: the lines on screen are C strings inside vidprog/pinprog
         # (plugins/pb/text.py); edited in place, so never longer
         replace_text=True,
@@ -36,6 +46,9 @@ class PBManufacturer(Manufacturer):
         emulate_pb=True,
         # PAD-2032: custom modes on every PB title (tools/pb_modes)
         pb_modes=True,
+        # PAD-2140: factory defaults + high-score names compiled into pinprog
+        # (plugins/pb/settings.py)
+        settings_editor=True,
     )
     text_can_grow = False
     # PAD-1734: a line both programs hold (ADJUSTMENTS, TESTS, the champion
@@ -77,6 +90,25 @@ class PBManufacturer(Manufacturer):
             input_path, output_dir,
             log_cb, phase_cb, progress_cb, done_cb)
 
+    def extract_videos(self, image_path, out_dir, log=None, progress=None,
+                       cancel=None):
+        """A .upd's clips only, at their tar paths (PAD-2127); an ISO goes
+        through the Extract itself, which copies only the game folder."""
+        if image_path.lower().endswith(".iso"):
+            return super().extract_videos(image_path, out_dir, log=log,
+                                          progress=progress, cancel=cancel)
+        import tarfile
+        from ...core.image_videos import extract_tar_videos
+        with tarfile.open(image_path, "r|gz") as tf:
+            return extract_tar_videos(tf, out_dir, log=log,
+                                      progress=progress, cancel=cancel)
+
+    def video_variants_offer(self, assets_dir, rels):
+        # PAD-2135: random clips, kept with the title's modes (plugins/mode_clips.py); padvm_pbio.so picks one
+        # each time the game's video player opens the clip
+        from .. import mode_clips as MC
+        return MC.offer(rels)
+
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb):
         return WritePipeline(
@@ -109,3 +141,14 @@ class PBManufacturer(Manufacturer):
                 "2. With the machine running, insert the USB drive.\n"
                 "3. From the coin door menu, select GAME UPDATE and press ENTER.\n"
                 "4. The machine reboots automatically when the update finishes.")
+
+
+# My machines (PAD-2128): a Pinball Brothers machine is the update or
+# installer it runs.  No code check: the maker's site refuses the app.
+from ...core import machine_kinds as _machine_kinds  # noqa: E402
+from . import machine_info as _machine_info  # noqa: E402
+_machine_kinds.register(
+    "pb", "Pinball Brothers", _machine_info.identify, _machine_info.titles(),
+    _machine_info.version_words, "update file",
+    [("Pinball Brothers updates", "*.upd *.iso")],
+    "a Pinball Brothers .upd update or installer", "pb-file")

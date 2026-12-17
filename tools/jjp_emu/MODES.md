@@ -158,6 +158,7 @@ lamp_blink = 4
 | `coil_hold` | none | `<coil> <ms> [power]`: hold a magnet, diverter, post, gate, shaker or light on for 100-5000 ms, on `power` of every 32 steps (1-16, 8 when absent). Off at its time, at the mode's end or pause, at the ball's end. Needs `coil_holds = on` in title.cfg |
 | `coil_hold_on` | shots | `shots` (each scoring shot), `start`, or switch(es) of its own |
 | `setting` | none | `key \| Label \| values \| default \| help` (PAD-2019, up to 16): a row of the mode's own in the game's operator menu, under SETTINGS > CUSTOM CODE. Its code reads it with `jm_setting("key")`. "Operator settings" below |
+| `use_handicap` | `yes` | `no`: the mode always plays as written, whatever the handicap and difficulty rows say (PAD-2130, "Handicap and difficulty" below) |
 
 ### title.cfg only
 
@@ -172,6 +173,11 @@ lamp_blink = 4
 | `input_trace` | `off` stops the machine recording its games' switches for a replay (PAD-1805). On by default: "The input trace" below |
 | `hud_bar` | where the game's score bar is, for `hud` and `jm_hud` (PAD-1987): `<top> <part>`, the bar's top in % of the screen (50-99) and a part the game draws only while the bar is up (a name from a census, "The game's own screen" below). Godfather's is built in (`81 atlas_playerup`), and so is Guns N' Roses' (`70.5 atlas_playerup_score`). Without one the stage covers the bar |
 | `coil_holds` | `on` lets this title's modes hold coils (`coil_hold`). Off by default: a hold is a coil kept energised, so it is turned on per title once it has been watched on that machine. `mkjjpmodes.py check` names a `coil_hold` without it |
+| `handicap` | `on` adds a Handicap row for each of 4 players to CUSTOM CODE, so each player can get easier or harder custom modes. `<p1> [p2 p3 p4]` (each -3 to 3) is on, with those levels to start with. Off by default (PAD-2130) |
+| `difficulty` | `on` adds a Custom Mode Difficulty row (Very Easy to Extra Hard) to CUSTOM CODE, for every player. `very_easy`, `easy`, `medium`, `hard` or `extra_hard` is on, with that level to start with. Off by default (PAD-2130) |
+| `attract_item` | one of your own pictures, clips or text cards, shown full screen between the game's attract screens (PAD-2136). A line each, up to 16, played in order: `<file> [seconds]` for a picture (6 s by default) or a clip (to its end), or `text [seconds] <line>|<line>` (up to 6 lines). "Your photos, clips and text cards in attract" below |
+| `attract_every` | how often a round of `attract_item`s plays while the game is in attract: 5 to 3600 seconds, 60 by default (PAD-2136) |
+| `attract_champions` | `off` keeps the champion score tables of our modes out of attract (PAD-2136). On by default. JJP only |
 
 ## The game's own screen (PAD-1515)
 
@@ -335,6 +341,110 @@ Proven on Godfather 02.03 (with the Godfather key, `tools/jjp_emu/modes/settings
 The page needs the game's own menu code as it is there; a title whose menu reads differently
 logs why and shows no page, and its modes' `jm_setting` gives each row's default.
 
+## Handicap and difficulty (PAD-2130)
+
+The same idea as Stern's per-player handicap and GAME DIFFICULTY (plugins/stern/handicap.py),
+for our custom modes. They never change the game's own rules: only how long our modes run
+and how many shots they take.
+
+Turn them on in title.cfg:
+
+```
+handicap = on              # a row for each of 4 players, each 0 to start with
+handicap = 0 2 -1          # on, with player 2 at +2 and player 3 at -1
+difficulty = on            # one row for every player, Medium to start with
+difficulty = easy          # on, Easy to start with
+```
+
+Both are off by default. When on, CUSTOM CODE gets a HANDICAP heading after STOCK GAME, with
+"Player 1 Handicap" to "Player 4 Handicap" (-3 to 3) and "Custom Mode Difficulty" (Very
+Easy, Easy, Medium, Hard, Extra Hard). The operator changes them there, and the machine
+keeps them like any other row (`vf/adj/pad_hcap1` ... `pad_difficulty`). A title whose menu
+shows no page plays the levels title.cfg names.
+
+What a level does, each time one of our modes starts, for the player who is up:
+
+| | -3 | -2 | -1 | 0 | +1 | +2 | +3 |
+|---|---|---|---|---|---|---|---|
+| Handicap: time share | 70% | 80% | 90% | 100% | 110% | 120% | 130% |
+
+| | Very Easy | Easy | Medium | Hard | Extra Hard |
+|---|---|---|---|---|---|
+| Difficulty: time share | 125% | 110% | 100% | 90% | 75% |
+
+- `seconds`, `ball_save` and the multiball's save (`multiball = <balls> <ball save s>`) are multiplied
+  by the time share of both rows. A mode with no clock stays without one.
+- `complete` (shots to finish) and a `start_count` above 1 are multiplied by the count share,
+  200% less the time share: +3 and Very Easy take fewer shots, -3 and Extra Hard take more.
+- Both rows multiply together, rounded, never below 1. A 0 stays 0, and a ball save is at
+  most 120 s.
+- A mode with `use_handicap = no` always plays as written.
+
+Example: a 20 s mode needing 5 shots, for a +2 player on Easy: 20 x 120% x 110% = 26 s, and
+5 x 80% x 90% = 4 shots. The log says it at every start:
+`"<name>": player 2 handicap +2, difficulty Easy: 26 s (20), shots to finish 4 (5) ...`.
+`mkjjpmodes.level_scale` works it out the same way.
+
+Spooky and Pinball Brothers games have no operator menu for us to add rows to. They get a page
+of their own for the same rows (docs/plans/pad2130_handicap.md).
+
+## Co-op and teams (PAD-2137)
+
+Stern's co-op play for our custom modes: the players of one 2 to 4 player game play as one team, or as
+two teams. It never changes the game's own rules or scores, only our modes and our screens.
+
+Turn it on in title.cfg:
+
+```
+coop = on                  # a Co-op Play row, Co-op by default
+coop = teams               # the same row, Teams by default
+```
+
+It is off by default. When on, CUSTOM CODE gets a CO-OP PLAY heading with "Co-op Play" (Off, Co-op,
+Teams). Spooky and Pinball Brothers games get the row on PAD's own settings page (both flippers for 5 s
+in attract). The choice is read when a game starts.
+
+- **Co-op**: every player is on one side. **Teams**: players 1 and 3 against 2 and 4 (with 3 players,
+  1 and 3 against 2).
+- A side shares its modes: a `start_all` mode one player played counts for the whole side,
+  `start_score` reads the side's scores added up, and a start one player earned can be used by a
+  teammate.
+- At each ball start of a game with 2 or more players, the sides' scores show for 4 s.
+- At the end, Co-op shows the team's total and keeps the best for each team size (2, 3 and 4 players)
+  in `padmodes/coop.scores` (`coop.scores` in the modes folder on Spooky and Pinball Brothers), with
+  NEW CO-OP RECORD when one is beaten. Teams shows the winning side.
+- A one-player game plays as ever.
+- The score feed reports the game as `"game_type":"cooperation"` or `"team"`, as Stern's does.
+
+The log says it: `co-op: game start - Co-op: the players are one team`, `co-op: ball start ...`,
+`co-op: records saved ...`.
+
+Where it runs: JJP, Spooky's Unity, Godot, P-ROC and pinHeck titles, and Pinball Brothers.
+
+## Your photos, clips and text cards in attract (PAD-2136)
+
+The same idea as Stern's Attract tab (plugins/stern/attract_items.py), for JJP, Spooky and
+Pinball Brothers games. The owner's pictures, clips and text cards play full screen on black,
+as a round, every `attract_every` seconds while the game sits in attract.
+
+- Files live in the title's mode folder, named alone. The Attract tab copies a picked file in,
+  and makes it into a picture or clip format the game plays when it is not one already.
+- A flipper button, a game starting, or an operator menu takes an item down at once.
+- The checker (`mkjjpmodes.py`, `mkspkmodes.py`) refuses a file that is not in the folder,
+  a 17th item, seconds outside 1 to 600 and a text card of more than 6 lines.
+- A mode folder with attract items alone, and no `.mode` file, is a valid build.
+- `attract_champions = off` (JJP only) leaves our champion score tables out of attract.
+
+Runtimes:
+- JJP: `jjp_attract.c`, inside `jjpmodes.so`. It logs `attract items: N, a round every S s`,
+  then `attract item N up: ...` and `attract item N down: <why>`.
+- Pinball Brothers: `tools/padvm/pbmodes.h`. Any coin-door button keeps items away for 600 s,
+  as the game has no known service-menu flag.
+- Spooky: P-ROC, Unity and Godot titles. On Unity any coin-door button keeps items away for
+  300 s, as the game has no service-menu signal. Not on pinHeck titles: their dot-matrix display is run
+  by its own chip, with no files to show. Not on Alice Cooper: its screen is a separate player.
+
+
 ## Balls and coils (PAD-1353)
 
 Everything goes through the game's own engine, the same exported calls on every
@@ -480,7 +590,8 @@ another folder.
 ## Spike 2's rules (PAD-1508)
 
 What Spike 2 modes could do that these could not, now the same words on every runtime: JJP
-(`jjpmodes.c`) and Spooky's four (Unity, Godot, P-ROC, pinHeck; `docs/plans/spooky_modes.md`).
+(`jjpmodes.c`), Spooky's four (Unity, Godot, P-ROC, pinHeck; `docs/plans/spooky_modes.md`) and Barrels of
+Fun's, which is Spooky's Godot runtime in BoF's games (`docs/plans/bof_custom_modes.md`, PAD-2156).
 The gap analysis: `docs/plans/pad1508_spooky_jjp_gap_analysis.md`.
 
 | Key | Default | Meaning |
@@ -496,7 +607,7 @@ The gap analysis: `docs/plans/pad1508_spooky_jjp_gap_analysis.md`.
 | `combo_seconds` | 5 | `0` now means no time limit: the `start_combo` switches in order, however long between them |
 | `sound_at` | none | `<seconds left> <sound>`, a line each (up to 8): plays when the time left reaches that number, once a run (a countdown). The game's sound or a file of the mode's own, as the other `sound_*` keys |
 | `sound_shot_every` | 0 (every shot) | the shot sound on every Nth scoring shot only |
-| `in_place_of` | none | the game's modes (as `start_after` names them, without `any`): when the game starts one of them, this mode starts instead and the game's never runs (Spike 2's `in_place_of`). It is a start rule of its own. JJP: the hold gate refuses the game's start and the start tick starts ours (not on The Wizard of Oz's proc engine, which has no Mode class). Spooky: P-ROC only, where every game mode goes through SkeletonGame's `game.modes.add` first; Unity, Godot and pinHeck see a game mode only once it runs, so their check refuses it |
+| `in_place_of` | none | the game's modes (as `start_after` names them, without `any`): when the game starts one of them, this mode starts instead and the game's never runs (Spike 2's `in_place_of`). It is a start rule of its own. JJP: the hold gate refuses the game's start and the start tick starts ours (not on The Wizard of Oz's proc engine, which has no Mode class). Spooky: P-ROC, where every game mode goes through SkeletonGame's `game.modes.add` first, and Unity and Godot, where the runtime looks at the game's start of a mode first (PAD-2042); pinHeck sees a game mode only once it runs, so its check refuses it. Barrels of Fun: the game's `Modes.add` is looked at first; the trough, service, attract and other modes that run the game are refused by name (the port's `place_never`, PAD-2156) |
 | `inside` | none | `<a mode of ours>`: starts only while that mode runs and ends when it ends (`the mode it runs inside ended`), Spike 2's `inside`. Spooky only: ours run side by side there. JJP runs ours one at a time, so its check refuses it |
 | `lamp_pattern` | blink, or solid with `lamp_blink = 0` | `solid`, `blink`, `pulse` (the colour rising and falling) or `chase` (one lamp at a time, in the `lamps` line's order); `lamp_blink` is its rate (flashes, pulses or chase steps a second) |
 
@@ -1161,6 +1272,81 @@ name too, for titles whose modes are not globals (Guns N' Roses).
 scores, and with `live` each ball, score and player change, to the owner's own server: the same JSON as Stern's
 (docs/plans/score_feed.md). It is `jjp_feed.c`; it is armed even when the folder has no modes, and its log lines start
 `score feed:` in jjpmodes.log.
+
+## Online co-op (PAD-2137)
+
+Stern's online co-op (docs/plans/score_feed.md, PAD-1479) for every title with our score feed.
+`scorefeed.cfg` may add:
+
+```
+online <campaign>          # the campaign this machine plays in
+team <name>                # its team in the campaign
+machine <name>             # its name in the campaign
+key <join key>             # the campaign's join key
+```
+
+With a campaign, each report also carries `"campaign"`, `"team"`, `"machine"` and `"key"`, then a
+`"counts"` object: this game's online counts, up to 8 of them.
+
+A mode adds to a count with up to 8 `online` lines:
+
+```
+online = start starts 1                 # each time the mode starts
+online = shot ramps 1 RIGHT_RAMP        # each shot it scores (a switch: only that one)
+online = won wins 1                     # when it is finished
+online = end ends 1                     # when it ends, won or not
+```
+
+The number may be negative but not 0. A mode's C++ code can add too: `jm_online_add("<name>", n)`,
+`jm_online_count("<name>")` and `jm_online()` (is a campaign set), from JM_API 16.
+
+In the app, the Network tab's Online co-op card keeps a title's settings in `onlinecoop.json` in its
+mode folder. While online co-op is on, `scorefeed.cfg` posts to the campaign's server, and keeps the
+owner's own feed on a `# own <url> [live]` line, which comes back when online co-op is turned off.
+
+pinHeck titles have no network connection, so they get co-op and teams but no online co-op.
+
+## Light shows (PAD-2139)
+
+`lights.show` in a title's folder (the Hot rails page writes it: the app names the page as JJP names these lights) holds shows for the cabinet lights: rails,
+cabinet sides, back panel and topper. Each show belongs to one of the game's songs (`se_BG_Main` is the song
+`bg_main`). While the game plays that song, the runtime paints the show's lights over the game's own, at 50 frames a
+second, with Stern's patterns (`lightshow.h`, copied from Stern's cabinet code). When the song stops or the show
+runs out, it gives the lights back to the game. It is `jjp_lights.c`; it runs even when the folder has no modes, and
+its log lines start `light show` in jjpmodes.log. The cabinet strips on Godfather sit on the CAB board, which only the
+Collector's Edition has, so an SE or LE paints none of them (`light shows: 0 of 449 lights on this machine`).
+The same file plays on Spooky (P-ROC `padmodes_proc.py`, Unity `PadLights.cs`) and Pinball Brothers games
+(`tools/padvm/pb_lights.h`). On titles without cabinet lights (Wonka, Godot and pinHeck Spooky titles) the tab says so.
+
+## Random clips (PAD-2135)
+
+Stern's random clips (the Video tab's right-click > Random clips): one of the game's clips plays one of several at
+random, the game's own among them, and none plays again until all have. The Write converts the extra clips to the
+clip's own format and keeps them in the title's mode folder, so they reach the machine with the modes (build the
+install disc or stick on the Modes tab after the Write; a folder with only random clips builds too):
+
+    clips.cfg     a line a clip, TAB-separated: its path in the project, then its files in clips/
+    clips/        clipNNN_KK.<ext>, the extras
+
+A project path is the end of the path the game opens (`graphics/Attract Mode/Drip_quick.webm` is
+`/jjpe/gen1/<Game>/edata/graphics/...`). The game's assets are encrypted and read through its own I/O, so the
+runtime (`padclips.h`, included by `jjpmodes.c`) takes the clip at `avformat_open_input`: when the slot picks an
+extra, the open goes to that plain file by path; if that fails, the game's own opens as it would have. A second open
+of the same clip within 1.5 s (one play) gets the same answer. The bag is not refilled per game: it runs on across
+games until each clip has played. Clips under `system/` are the machine's, not the game's, and the Video tab refuses
+them. Log lines start `random clips:` in jjpmodes.log. The swap clears FFmpeg's custom-I/O flag, so FFmpeg closes the
+extra itself even when the game marked its own reader as custom (left set, each play kept a file open). Proven
+without a key in Wonka 03.03's own root and FFmpeg 4.4 (2026-12-16): a stand-in game opened
+`graphics/Wonkatania Mania/Poem_6_1.a.webm` by path, then through FFmpeg with its own reader; 9 plays went
+through the bag of three, each extra read at its own size, no file left open. The game reaches the hook as it
+reaches `al_flip_display` (proven live on Wonka, PAD-1515): its envelope binds its calls through the loader.
+
+The same `padclips.h` runs in Pinball Brothers' `padvm_pbio.so` (its open family) and Spooky's Unity `padunity.so`
+(the open family's GOT entries in every library the game loads, rescanned as Unity loads more). Spooky's Rick and
+Morty (P-ROC) loads each extra beside the clip at boot and the clip's key gives the pick (`padmodes_proc.py`), and
+Looney Tunes (Godot) swaps the player's stream when it joins and again each time it is hidden between showings
+(`pad_modes.gd`; the attract player joins once per boot). The pinHeck titles (Jetsons,
+Domino's, Rob Zombie) and Alice Cooper (its screen is a separate Unity player) say why on the Video tab instead.
 
 ## How a mode behaves
 

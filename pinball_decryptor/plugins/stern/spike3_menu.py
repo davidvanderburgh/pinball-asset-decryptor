@@ -99,6 +99,39 @@ def _saved_row():
     return (MS.SAVED_PROGRESS, len(SP.MENU_NAMES), SP.MENU_NAMES, {"default": SP.MENU_DEFAULT})
 
 
+def image_row_asked(project):
+    """PAD-2144: the project's image set names when IMAGE SET goes in this Spike 3 build's operator menu (the project
+    has image sets and IMAGE SET is ticked on the Service menu tab), else ``[]``. The Write's other gates (a card
+    image, a host that can add files, a known title) are the engine's (``_scenes_for_build``)."""
+    from . import scene_variants as SV
+    from . import service_menu as SvM
+    sets = SV.load(project)
+    if not sets or "image_set" in SvM.off_keys(project):
+        return []
+    return list(sets["names"])
+
+
+def _image_row(names):
+    return (MS.IMAGE_SET, len(names), tuple(names), {"default": 1})
+def online_row_asked(project):
+    """PAD-2142: whether this Spike 3 build asks for ONLINE CO-OP in the operator menu: ticked on the Service menu
+    tab, online co-op set up (Network tab) and the card's score feed posting to the campaign's server, as Spike 2's
+    (engine ``_OnlineCoopMenu``)."""
+    from . import online_coop as OC, service_menu as SvM, spike3_modes
+    if SvM.ONLINE_KEY not in SvM.on_keys(project):
+        return False
+    oc = OC.wanted(project)
+    if not oc:
+        return False
+    url = spike3_modes.feed_wanted(project)[0]
+    return bool(url) and url.strip() == oc["url"].strip()
+
+
+def _online_row():
+    from . import online_coop as OC
+    return (MS.ONLINE_COOP, 2, (), {"default": 2, "help_text": OC.MENU_HELP, "onoff": True})
+
+
 def _coop_row():
     from . import coop_play as CP
     return (MS.COOP_PLAY, CP.MENU_VALUES_A64, (), {"default": 1, "help_text": CP.MENU_HELP_A64, "from_zero": True})
@@ -119,7 +152,152 @@ def editions_wanted(project, log):
     return names
 
 
-def rows_wanted(project):
+def history_row_asked(project):
+    """PAD-2141: whether the Service menu tab ticks GAME HISTORY (pad-rec.so records each game on Spike 3 too)."""
+    from . import service_menu as SvM
+    return SvM.HISTORY_KEY in SvM.on_keys(project)
+
+
+def _history_row():
+    from . import game_history as GH
+    return (MS.GAME_HISTORY, GH.MENU_VALUES, GH.MENU_NAMES, {"default": GH.MENU_DEFAULT, "help_text": GH.MENU_HELP})
+
+
+def video_row_asked(project):
+    """PAD-2141: whether the project has a video mode, so VIDEO MODES goes in the operator menu (as on Spike 2: the
+    runtime reads the row through videomodes.cfg once the mode is on the card)."""
+    from . import video_modes_setting as VMS
+    return VMS.project_wants(project)
+
+
+def _video_row():
+    from . import video_modes_setting as VMS
+    return (MS.VIDEO_MODES, VMS.MENU_VALUES, (), {"default": VMS.MENU_DEFAULT, "help_text": VMS.MENU_HELP,
+                                                  "from_zero": True})
+
+
+def coop_more_rows(project):
+    """PAD-2141: the co-op rows the Service menu tab ticks each on its own (MODES AVAILABLE, DEFAULT STYLE, STYLE
+    SELECTION, CO-OP AWARDS, CHARACTER PICK TIME), when co-op play goes on this Spike 3 build. coop.cfg names their
+    live values, as on Spike 2 (coop_play.rows_text, extra_lines)."""
+    from . import coop_play as CP
+    from . import spike3_modes
+    if not CP.load(project) or spike3_modes.coop_wanted(project) is None:
+        return []
+    rows = [(k, n, (), {"default": d, "help_text": h, "from_zero": True}) for k, n, h, d in CP.alt_rows(project)]
+    rows += [(k, n, (), dict(o, default=d, help_text=h)) for k, n, h, d, o in CP.extra_rows(project)]
+    return rows
+
+
+def comp_rows(project):
+    """PAD-2141: PROLONGED COMPETITION, ticked on the Service menu tab, when Prolonged Competition goes on this build
+    (comp.cfg ``setting`` names its live value)."""
+    from . import prolonged_comp as PCo
+    from . import service_menu as SvM
+    from . import spike3_modes
+    if PCo.ROW_KEY not in SvM.on_keys(project) or spike3_modes.comp_wanted(project) is None:
+        return []
+    return [(PCo.ROW_KEY, 2, (), {"default": 2, "help_text": PCo.ROW_HELP, "onoff": True})]
+
+
+def practice_refusal(project, raw):
+    """PAD-2141: why PRACTICE MODE cannot go on the Spike 3 game program *raw* (bytes), or "". It starts the game's own
+    modes through the card's port, so the port must list them (only the Pokemon ports do so far)."""
+    from . import game_mode_start as GMS
+    from . import mode_write as MW
+    from .clip_variants import project_title
+    prof = project_title(project, probe=True)
+    if prof is None:
+        return "the app cannot tell which game this project is for"
+    try:
+        port = MW.find_port(prof, raw)
+        with open(port, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except (MW.ModeWriteError, OSError) as e:
+        return str(e)
+    if not GMS.modes(text):
+        return "PAD cannot start this game's modes on Spike 3 yet"
+    return ""
+
+
+def practice_rows(project, raw=None):
+    """PAD-2141: PRACTICE MODE, with PRACTICE BALL SAVE and PRACTICE AUTO QUIT beside it, as the Service menu tab ticks
+    them (the engine's _ModeSelectMenu, _PracticeSaveMenu and _PracticeIdleMenu rows). With the game program *raw*,
+    none when :func:`practice_refusal` says the card cannot run it."""
+    from . import mode_select as MSel
+    from . import service_menu as SvM
+    on = SvM.on_keys(project)
+    if SvM.MSEL_KEY not in on or (raw is not None and practice_refusal(project, raw)):
+        return []
+    rows = [(MSel.KEY, 2, (), {"default": MSel.MENU_DEFAULT, "help_text": MSel.MENU_HELP, "onoff": True})]
+    if SvM.PSAVE_KEY in on:
+        names = MSel.save_names(SvM.most_of(project, SvM.PSAVE_KEY))
+        rows.append((MSel.SAVE_KEY, len(names), names, {"default": MSel.SAVE_DEFAULT, "help_text": MSel.SAVE_HELP,
+                                                         "from_zero": True}))
+    if SvM.PIDLE_KEY in on:
+        n = MSel.idle_values(SvM.most_of(project, SvM.PIDLE_KEY))
+        rows.append((MSel.IDLE_KEY, n, (), {"default": min(MSel.IDLE_DEFAULT, n), "help_text": MSel.IDLE_HELP,
+                                            "from_zero": True}))
+    return rows
+
+
+def more_rows(project, raw=None):
+    """PAD-2141: the Spike-2 rows a Spike 3 card now carries too, in the engine's order."""
+    return (coop_more_rows(project) + comp_rows(project)
+            + ([_video_row()] if video_row_asked(project) else [])
+            + ([_history_row()] if history_row_asked(project) else [])
+            + practice_rows(project, raw)
+            + boot_rows(project))
+
+
+def owner_defaults(project, rows):
+    """PAD-2141: *rows* with the values the owner picked on the Service menu tab as their defaults, as a Spike 2 card
+    has them (service_menu.arrange): a value the row no longer offers is left out, a lowered top caps it."""
+    from . import service_menu as SvM
+    try:
+        values = SvM.load(project).get("values") or {}
+    except Exception:                                   # noqa: BLE001 - no tab file: the rows' own defaults
+        values = {}
+    out = []
+    for row in rows:
+        if row[0] in values:
+            try:
+                d = min(int(values[row[0]]), int(row[1]))
+            except (TypeError, ValueError):
+                d = 0
+            if d >= 1:
+                row = tuple(row[:3]) + (dict(row[3] if len(row) > 3 else {}, default=d),)
+        out.append(row)
+    return out
+
+
+def boot_rows(project):
+    """PAD-2141: BOOT MENU and BOOT MENU TIMER, as the Service menu tab ticks them (the engine's _BootShowMenu /
+    _BootTimerMenu rows). padmenu.so keeps a multi-boot card's one value from them, on Spike 3 as on Spike 2."""
+    from . import boot_flip as BF
+    from . import service_menu as SvM
+    on = SvM.on_keys(project)
+    rows = []
+    if SvM.SHOW_KEY in on:
+        rows.append((SvM.SHOW_KEY, 2, (), {"default": BF.SHOW_DEFAULT, "help_text": BF.SHOW_HELP, "onoff": True}))
+    if SvM.TIMER_KEY in on:
+        rows.append((SvM.TIMER_KEY, BF.TIMER_VALUES, (), {"default": BF.TIMER_DEFAULT, "help_text": BF.TIMER_HELP,
+                                                          "from_zero": True}))
+    return rows
+
+
+def boot_cfg_text(settings):
+    """PAD-2141: ``padmenu.cfg``'s BOOT MENU / BOOT MENU TIMER lines for the placed *settings* (``""``: neither went
+    on). A row of the game's own is named by its address in the program file: padmenu.so adds the game's load base."""
+    from . import boot_flip as BF
+    from . import service_menu as SvM
+    by_key = {st.key: st for st in settings}
+    show, timer = by_key.get(SvM.SHOW_KEY), by_key.get(SvM.TIMER_KEY)
+    return BF.card_lines((show.live, show.key, show.default) if show is not None and show.live else None,
+                         (timer.live, timer.key, timer.default) if timer is not None and timer.live else None)
+
+
+def rows_wanted(project, raw=None):
     """The project's rows this module puts on a Spike 3 card (``[(key, values, names)]``, for
     :func:`grow`), quietly: :func:`plan` says why one is left out. PAD-1324's music modes grow their
     own copy of the program (``game.pad``, which the modes' hook runs in the card's program's place)
@@ -138,7 +316,13 @@ def rows_wanted(project):
     if saved_row_asked(project):                        # PAD-1402
         rows.append(_saved_row())
     rows += access_rows(project)                        # PAD-1607
-    return rows
+    rows += more_rows(project, raw)                     # PAD-2141 (*raw*: the game program, for PRACTICE MODE)
+    names = image_row_asked(project)                    # PAD-2144
+    if names:
+        rows.append(_image_row(names))
+    if online_row_asked(project):                       # PAD-2142
+        rows.append(_online_row())
+    return owner_defaults(project, rows)
 
 
 def grow(raw, wanted):
@@ -160,6 +344,8 @@ def grow(raw, wanted):
     if cat is not None:
         out = MS.grow_wide_program(AdjustmentTable(out, wide_ok=True), cat, *settings)
     for s in settings:
+        if MS.is_shared(s):                     # PAD-2141: its row is MORE SETTINGS' value row, the runtime's
+            continue
         bad = MS.check(out, s)
         if bad:
             raise MS.MenuSettingError("%s did not read back from the grown program (%s)"
@@ -181,9 +367,65 @@ _LEFT = {
                       "color-blind colors are always on on this card."),             # PAD-1607, as on Spike 2
     MS.SPOKEN_SCORES: ("Spoken scores: SPOKEN SCORES could not be added to the operator menu (%s), so this card "
                        "says no scores."),
+    MS.IMAGE_SET: ("Image sets: IMAGE SET could not be added to the operator menu (%s), so the themes are left out "
+                   "of this card."),                                               # PAD-2144
+    MS.SAVED_PROGRESS: ("Saved progress: SAVED PROGRESS could not be added to the operator menu (%s), so this card "
+                        "saves no progress between games."),                         # PAD-2142
+    MS.ONLINE_COOP: ("Online co-op: ONLINE CO-OP could not be added to the operator menu (%s). Online co-op stays "
+                     "on, with no switch for it."),                                 # PAD-2142
+    # PAD-2141
+    MS.ALT_AVAIL: ("Co-op play: MODES AVAILABLE could not be added to the operator menu (%s), so the start menu "
+                   "offers the co-op games the project picked."),
+    MS.ALT_STYLE: ("Co-op play: DEFAULT STYLE could not be added to the operator menu (%s), so co-op games start in "
+                   "the project's default style."),
+    MS.ALT_PICK: ("Co-op play: STYLE SELECTION could not be added to the operator menu (%s), so players pick the style "
+                  "as the project set it."),
+    MS.COOP_AWARDS: ("Co-op play: CO-OP AWARDS could not be added to the operator menu (%s), so co-op games always "
+                     "end with the awards."),
+    MS.COOP_PICK_TIME: ("Co-op play: CHARACTER PICK TIME could not be added to the operator menu (%s), so players "
+                        "get the project's pick time."),
+    MS.PROLONGED_COMP: ("Prolonged Competition: PROLONGED COMPETITION could not be added to the operator menu (%s), "
+                        "so it is always on the start menu."),
+    MS.VIDEO_MODES: ("Video modes: VIDEO MODES could not be added to the operator menu (%s), so the video modes "
+                     "always play as made (Normal)."),
+    MS.GAME_HISTORY: ("Game history: GAME HISTORY could not be added to the operator menu (%s). The machine records "
+                      "its games; Machine care turns that off."),
+    MS.MODE_SELECT: ("Practice mode: PRACTICE MODE could not be added to the operator menu (%s), so the card has no "
+                     "practice mode."),
+    MS.PRACTICE_SAVE: ("Practice mode: PRACTICE BALL SAVE could not be added to the operator menu (%s), so practice "
+                       "balls get the game's own ball save only."),
+    MS.PRACTICE_IDLE: ("Practice mode: PRACTICE AUTO QUIT could not be added to the operator menu (%s), so a practice "
+                       "game never quits on its own."),
+    MS.BOOT_SHOW: ("Boot menu: BOOT MENU could not be added to the operator menu (%s), so this game cannot change the "
+                   "boot menu. The Multi-boot tab's choice, or another game's row, decides."),
+    MS.BOOT_TIMER: ("Boot menu timer: BOOT MENU TIMER could not be added to the operator menu (%s), so this game "
+                    "cannot change the boot menu's countdown."),
 }
 #: PAD-1326: a row whose absence is no warning (the part goes on without it)
 _QUIET = (MS.HANDICAP, MS.COLOUR_BLIND)
+
+#: PAD-2141: what each newer row does, once it is on (the Spike 2 engine's own words)
+_DOES = {
+    MS.SAVED_PROGRESS: "set it to Clear to delete what the modes saved. A factory reset clears it too.",
+    MS.ALT_AVAIL: "it picks which co-op games the start menu offers.",
+    MS.ALT_STYLE: "it picks the style a co-op game starts in.",
+    MS.ALT_PICK: "it says whether players pick the co-op style.",
+    MS.COOP_AWARDS: "On by default. Off: co-op games end without the awards.",
+    MS.COOP_PICK_TIME: "the seconds players get to pick a character. 0: no limit.",
+    MS.PROLONGED_COMP: "On by default. Off: the start menu has no Prolonged Competition.",
+    MS.VIDEO_MODES: "Normal by default. 0 turns the video modes off.",
+    MS.GAME_HISTORY: "On by default. Off: the machine records no more games. Clear: it deletes the games it holds and "
+                     "stops recording.",
+    MS.MODE_SELECT: "On by default. On: the start menu can begin any of the game's modes, and a practice game sends "
+                    "nothing to Insider Connected. Off: the start menu has no Practice entry.",
+    MS.PRACTICE_SAVE: "Off by default. It adds seconds to the ball save of each practice ball.",
+    MS.PRACTICE_IDLE: ("when nobody presses a flipper for that many seconds, a practice game goes back to the "
+                       "start menu. 15 seconds by default. 0 turns it off."),
+    MS.BOOT_SHOW: "on a multi-boot card, On shows the boot menu at power-up. Off starts the last game played. One "
+                  "setting for the whole card.",
+    MS.BOOT_TIMER: "the seconds the boot menu counts down before it starts the highlighted game. 0: it waits for "
+                   "SELECT. One setting for the whole card.",
+}
 
 
 def _placed(s, names, log):
@@ -198,8 +440,8 @@ def _placed(s, names, log):
             "Insider Connected features are off; at 0 the card reports as usual (on a card without "
             "modes)." % s.where, "info")
     elif s.key == MS.HANDICAP:
-        log("Handicaps: HANDICAP is in the operator menu (%s), Off to start with: set it to On and each "
-            "player picks a handicap at their first ball." % s.where, "info")
+        log("Handicaps: HANDICAP is in the operator menu (%s), Off by default. On: each player picks a handicap at "
+            "their first ball." % s.where, "info")
     elif s.key == MS.DIFFICULTY:                        # PAD-2061
         log("Game difficulty: GAME DIFFICULTY is in the operator menu (%s). Medium by default, which is the game's "
             "own settings." % s.where, "info")
@@ -207,24 +449,36 @@ def _placed(s, names, log):
         log("Color-blind inserts: COLOR BLIND is in the operator menu (%s): 0 Off, 1 red-green, 2 blue-yellow."
             % s.where, "info")
     elif s.key == MS.SPOKEN_SCORES:
-        log("Spoken scores: SPOKEN SCORES is in the operator menu (%s), Off to start with: set it to On and the "
-            "machine says each player's score at the end of each ball." % s.where, "info")
+        log("Spoken scores: SPOKEN SCORES is in the operator menu (%s), Off by default. On: the machine says each "
+            "player's score at the end of each ball." % s.where, "info")
+    elif s.key == MS.IMAGE_SET:                         # PAD-2144
+        log("Image sets: IMAGE SET is in the operator menu (%s). It picks which theme's pictures the screens show, "
+            "1 to %d, 1 by default. A change shows from the next start of the game." % (s.where, s.values), "info")
+    elif s.key == MS.SAVED_PROGRESS:                    # PAD-2142
+        log("Saved progress: SAVED PROGRESS is in the operator menu (%s)." % s.where, "info")
+    elif s.key == MS.ONLINE_COOP:                       # PAD-2142
+        log("Online co-op: ONLINE CO-OP is in the operator menu (%s), On by default. Off: this machine sends no "
+            "online co-op counts. Its scores still go." % s.where, "info")
+    elif s.key in _DOES:                                # PAD-2141
+        lead = _LEFT[s.key].split(":", 1)[0]
+        log("%s: %s is in the operator menu (%s): %s" % (lead, MS.SETTINGS[s.key][1], s.where, _DOES[s.key]), "info")
 
 
-def plan(project, reader, work, log=None):
+def plan(project, reader, work, log=None, image_names=()):
     """The grown game program for the Spike 3 games volume *reader* (an Ext4Reader over it), or
     None when the project asks for no row this card can take (each reason in the log, as a Spike 2
     Write leaves EDITION out: the rest of the project is still written). PAD-1326: CO-OP PLAY too,
     when co-op goes on and the project switches it in the menu (its live value goes in coop.cfg:
-    :meth:`MenuPlan.live`)."""
+    :meth:`MenuPlan.live`). PAD-2144: IMAGE SET too, with *image_names* (the image sets the engine built for this
+    card: :func:`.engine.spike3_scene_sets`)."""
     from . import spike3_modes
     log = log or (lambda *a, **k: None)
-    names = editions_wanted(project, log)
-    coop = coop_row_asked(project)
-    hand = hand_row_asked(project)
-    wanted = (([(MS.EDITION, len(names), names)] if names else [])
-              + ([_coop_row()] if coop else []) + ([_hand_row()] if hand else [])
-              + access_rows(project))                   # PAD-1607: COLOR BLIND, SPOKEN SCORES
+    from . import service_menu as SvM
+    names = editions_wanted(project, log) if "edition" not in SvM.off_keys(project) else []
+    # PAD-2141 / PAD-2142: every row rows_wanted lists (GAME DIFFICULTY and SAVED PROGRESS were left out here, so a
+    # card without music modes got neither), EDITION when editions_wanted said it goes
+    wanted = ([r for r in rows_wanted(project) if r[0] != MS.IMAGE_SET and (r[0] != MS.EDITION or names)]
+              + ([_image_row(image_names)] if image_names else []))   # PAD-2144: the sets the engine built
     if not wanted:
         return None
 
@@ -245,6 +499,15 @@ def plan(project, reader, work, log=None):
     if node is None:
         return left("the game program %s is not on the card" % target)
     raw = bytes(reader.read_file_bytes(node))
+    from . import service_menu as SvM
+    if SvM.MSEL_KEY in SvM.on_keys(project):            # PAD-2141: PRACTICE MODE only where the port lists modes
+        why = practice_refusal(project, raw)
+        if why:
+            keys = {w[0] for w in practice_rows(project)}
+            left(why, [k for k in (w[0] for w in wanted) if k in keys])
+            wanted = [w for w in wanted if w[0] not in keys]
+            if not wanted:
+                return None
     try:
         out, settings, refused = grow(raw, wanted)
     except (MS.MenuSettingError, ValueError) as e:

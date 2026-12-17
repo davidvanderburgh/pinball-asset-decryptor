@@ -65,7 +65,7 @@ def test_the_longer_powers_take_how_much_longer():
                           "adj:193x150:6:30,adj:199x400:80:240,adj:200x300:7:30,adj:203x250:12:75,adj:204x250:12:75")
     assert got["line"] == ("Three times the ball save at the start of every ball. The Oxygen Destroyer lasts one and a "
                            "half times as long. Rodan lasts four times as long. Three times the ball save after every "
-                           "added ball, Anguirus's included. Two and a half times the ball save in multiball modes.")
+                           "added ball. Two and a half times the ball save in multiball modes.")
 
 
 def test_a_character_keeps_its_times_and_only_good_ones(tmp_path):

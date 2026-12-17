@@ -101,11 +101,19 @@ HOOK_BLOCK = [
     # PAD-1677: a video mode (padselect/vm, the app's build; tools/padvm/padvm_fast.so) plays in the game. The game
     # draws it through OpenGL, so Godot's own override.cfg beside the program asks for its GL renderer while one is
     # installed (ours: its first line says so), and goes when none is.
+    # PAD-2156: custom modes (padselect/pad, the Modes tab's Build): the same override.cfg names their runtime as one
+    # more autoload (tools/spooky_emu/modes/godot/pad_modes.gd), which the game's engine starts with its own.
+    "  PADOVR=",
     '  if [ -f %s/padvm_fast.so ] && [ -d %s/vm ]; then' % (PADSELECT_DIR, PADSELECT_DIR),
     '    export PADVM_DIR=%s/vm PADVM_ONLY=GDCraze LD_PRELOAD="%s/padvm_fast.so${LD_PRELOAD:+:$LD_PRELOAD}"'
     % (PADSELECT_DIR, PADSELECT_DIR),
-    "    printf '; PAD video mode (PAD-1677)\\n[rendering]\\nrenderer/rendering_method=\\\"gl_compatibility\\\"\\n' "
-    "> /home/pinball/craze/override.cfg",
+    """    PADOVR='[rendering]\\nrenderer/rendering_method="gl_compatibility"\\n'""",
+    "  fi",
+    '  if [ -f %s/pad/pad_modes.gd ]; then' % PADSELECT_DIR,
+    """    PADOVR="$PADOVR"'[autoload]\\n\\nPadModes="*%s/pad/pad_modes.gd"\\n'""" % PADSELECT_DIR,
+    "  fi",
+    '  if [ -n "$PADOVR" ]; then',
+    '    printf "; PAD video mode (PAD-1677) or custom modes (PAD-2156)\\n$PADOVR" > /home/pinball/craze/override.cfg',
     "  elif grep -qs 'PAD video mode (PAD-1677)' /home/pinball/craze/override.cfg; then",
     "    rm -f /home/pinball/craze/override.cfg",
     "  fi",
@@ -606,7 +614,7 @@ def check_update_dir(u):
 def render_conf(programs, titles, subtitles, default, timeout, rows, sound_move, sound_confirm, volume,
                 switches, theme=None, colors=None, heading=None, text_size=None, counter=None,
                 countdown_word=None, footer=None, font=True, learn=False, groups=None, default_card=None,
-                header=None, back_hold=None):
+                header=None, back_hold=None, menu_rows=None):
     """images.conf text.  ``groups`` are RANDOM cards (mkmulticard's check_groups shape: title,
     subtitle, media, members, keep, pos, roll), written as the Stern card writes them: a
     ``group=`` line before the image it sits in front of.  The menu and the hook need nothing
@@ -675,6 +683,8 @@ def render_conf(programs, titles, subtitles, default, timeout, rows, sound_move,
     out.append("timeout=%d" % int(timeout))
     if back_hold is not None:
         out.append("back_hold=%d" % back_hold)
+    if menu_rows:                                       # PAD-2141: a Spike 3 card's (mks3multi): the games' BOOT MENU rows decide
+        out.append("menu_rows=on")
     if heading is not None:
         out.append("heading=%s" % mkc.conf_heading(heading))
     if text_size is not None:
@@ -714,7 +724,7 @@ def parse_conf(text):
     """images.conf -> {'images': [(program, title, subtitle)], 'media': [rows], 'groups': [random
     cards, render_conf's shape], 'default', 'default_card', ...}."""
     out = {"images": [], "media": [], "groups": [], "default": None, "default_card": None, "timeout": None,
-           "back_hold": None, "heading": None, "text_size": None, "counter": None, "countdown_word": None, "footer": None,
+           "back_hold": None, "menu_rows": None, "heading": None, "text_size": None, "counter": None, "countdown_word": None, "footer": None,
            "font": None, "sound_move": None, "sound_confirm": None, "volume": None, "theme": None,
            "colors": {}, "switches": {}, "media_dir": None}
     for line in text.splitlines():
@@ -978,6 +988,14 @@ def build_fun(a):
                 os.chmod(os.path.join(pad, "padvm_fast.so"), 0o755)
             say("video mode: %s in padselect/vm, preloaded into the game" % ", ".join(
                 n[:-6] for n in os.listdir(vm) if n.endswith(".vmcfg")))
+        if getattr(a, "modes", None):                      # PAD-2156: the Modes tab's built folder -> padselect/pad
+            cm = os.path.join(pad, "pad")
+            shutil.copytree(a.modes, cm, ignore=shutil.ignore_patterns("pad_modes.log", "padmodes_port.json"))
+            if not os.path.isfile(os.path.join(cm, "pad_modes.gd")):
+                raise Refused("--modes %s holds no pad_modes.gd: not a modes folder the app built" % a.modes)
+            say("custom modes: %s in padselect/pad, loaded into the game" % ", ".join(
+                sorted(n[:-5] for n in os.listdir(os.path.join(cm, "modes")) if n.endswith(".mode"))
+                if os.path.isdir(os.path.join(cm, "modes")) else ["none"]))
         conf = conf_from_args(a, [p[1] for p in programs], media,
                               [os.path.splitext(os.path.basename(u.fun))[0] for u in us])
         with open(os.path.join(pad, "images.conf"), "w", encoding="utf-8", newline="\n") as f:
@@ -1739,6 +1757,9 @@ def _add_conf_flags(s):
     s.add_argument("--video-mode", dest="video_mode", metavar="DIR",
                    help="a video mode the app built for the title (plugins/bof/video_modes.py): it plays in the game "
                         "(PAD-1677; padvm_fast.so must be in the selector dir)")
+    s.add_argument("--modes", dest="modes", metavar="DIR",
+                   help="custom modes the app built for the title (plugins/bof/custom_modes.py, the Modes tab's "
+                        "Build): they play in the game (PAD-2156)")
     s.add_argument("--learn", action="store_true",
                    help="images.conf learn=1: the hook runs the menu with --learn (every switch change in its log)")
 

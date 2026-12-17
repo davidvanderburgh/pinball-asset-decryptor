@@ -186,12 +186,14 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.jjp" \
     --hidden-import "pinball_decryptor.plugins.jjp.remote_access" \
     --hidden-import "pinball_decryptor.plugins.stern.ret_use" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.cgc" \
     --hidden-import "pinball_decryptor.plugins.williams" \
     --hidden-import "pinball_decryptor.plugins.pinmame_classic" \
     --hidden-import "pinball_decryptor.plugins.dp" \
     --hidden-import "pinball_decryptor.plugins.stern" \
     --hidden-import "pinball_decryptor.plugins.stern.engine" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.game_history" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_select" \
     --hidden-import "pinball_decryptor.plugins.stern.gfx_set" \
@@ -201,6 +203,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.emulator_log" \
     --hidden-import "pinball_decryptor.plugins.stern.cards" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1" \
+    --hidden-import "pinball_decryptor.plugins.stern.sam_text" \
+    --hidden-import "pinball_decryptor.plugins.stern.godot_text" \
     --hidden-import "pinball_decryptor.plugins.stern.sam_audio" \
     --hidden-import "pinball_decryptor.plugins.pinmame_classic.sam_sound" \
     --hidden-import "pinball_decryptor.plugins.pinmame_classic.capcom" \
@@ -224,13 +228,18 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_write" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_settings" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_modes" \
+    --hidden-import "pinball_decryptor.plugins.stern.pokemon_dex" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_music" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_sounds" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_menu" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_games" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_keys" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_requests" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_godot" \
     --hidden-import "pinball_decryptor.plugins.stern.godot_pck" \
+    --hidden-import "pinball_decryptor.plugins.stern.godot_textures" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_sound" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_spk" \
     --hidden-import "pinball_decryptor.plugins.stern.spike2_spk" \
@@ -261,6 +270,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.bank_songs" \
     --hidden-import "pinball_decryptor.plugins.stern.cabinet_buttons" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_meters" \
+    --hidden-import "pinball_decryptor.plugins.stern.mode_drawn" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.image_compact" \
     --hidden-import "pinball_decryptor.core.image_info" \
     --hidden-import "pinball_decryptor.core.hashcache" \
@@ -271,6 +282,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.shader_profile" \
     --hidden-import "pinball_decryptor.plugins.stern.radium_grow" \
     --hidden-import "pinball_decryptor.plugins.stern.ret_use" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.picture_sizes" \
     --hidden-import "pinball_decryptor.plugins.stern.video_sizes" \
     --hidden-import "pinball_decryptor.plugins.stern.layered_test" \
@@ -311,6 +323,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.mode_hud" \
     --hidden-import "pinball_decryptor.plugins.stern.cabinet_buttons" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_meters" \
+    --hidden-import "pinball_decryptor.plugins.stern.mode_drawn" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_menus" \
     --hidden-import "pinball_decryptor.plugins.stern.more_kaiju" \
     --hidden-import "pinball_decryptor.plugins.stern.battle_select" \
@@ -321,6 +335,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.saved_progress" \
     --hidden-import "pinball_decryptor.plugins.stern.video_modes_setting" \
     --hidden-import "pinball_decryptor.plugins.stern.machine_settings" \
+    --hidden-import "pinball_decryptor.plugins.stern.auto_update" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_rules" \
     --hidden-import "pinball_decryptor.plugins.stern.boot_flip" \
     --hidden-import "pinball_decryptor.plugins.stern.project_on_card" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_runtime" \
@@ -371,6 +387,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.portswitch" \
     --hidden-import "pinball_decryptor.plugins.stern.title_reader" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_remap" \
+    --hidden-import "pinball_decryptor.plugins.stern.stock_rules64" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_rewrite" \
     --hidden-import "pinball_decryptor.plugins.stern.source_find" \
     --hidden-import "pinball_decryptor.plugins.stern.text_colors" \
@@ -386,6 +404,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.accessibility" \
     --hidden-import "pinball_decryptor.plugins.stern.audio_profiles" \
     --hidden-import "pinball_decryptor.plugins.stern.theme_readback" \
+    --hidden-import "pinball_decryptor.plugins.stern.theme_file" \
     --hidden-import "pinball_decryptor.plugins.stern.prolonged_comp" \
     --hidden-import "pinball_decryptor.plugins.stern.score_feed" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_shows" \
@@ -416,13 +435,18 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_write" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_settings" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_modes" \
+    --hidden-import "pinball_decryptor.plugins.stern.pokemon_dex" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_music" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_sounds" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_menu" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_games" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_keys" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_requests" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_godot" \
     --hidden-import "pinball_decryptor.plugins.stern.godot_pck" \
+    --hidden-import "pinball_decryptor.plugins.stern.godot_textures" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_selfextract" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_sound" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_spk" \
@@ -431,10 +455,13 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_sound" \
     --hidden-import "pinball_decryptor.plugins.stern.spks" \
     --hidden-import "pinball_decryptor.plugins.stern.game_check" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.final_wizard" \
     --hidden-import "pinball_decryptor.plugins.stern.memory_budget" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.stern.music_gain" \
     --hidden-import "pinball_decryptor.plugins.stern.ret_use" \
+    --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --collect-all "unicorn" \
     --collect-all "capstone" \
     --collect-all "numpy" \

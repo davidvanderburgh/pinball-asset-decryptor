@@ -288,6 +288,7 @@ def picture_size_notes(assets_path, assignments, keep=()):
     out = {}
     try:
         from PIL import Image
+        from ..core.image import open_picture
         from ..plugins.stern import picture_sizes, scene_render
         stock = scene_render.picture_sizes(assets_path)
         rows = {}
@@ -295,7 +296,7 @@ def picture_size_notes(assets_path, assignments, keep=()):
             orig = stock.get(rel[len("images/"):]) if rel.startswith("images/") else None
             if not orig or not (isinstance(path, str) and os.path.isfile(path)):
                 continue
-            with Image.open(path) as im:
+            with open_picture(path) as im:
                 rows[rel] = (tuple(orig), tuple(im.size))
         cells = picture_sizes.columns(assets_path, rows) if rows else {}
         for rel, cell in cells.items():
@@ -548,23 +549,27 @@ PENDING_SCORE_COLOURS = "Pending (score colors)"
 
 #: PAD-1462 themes: a theme's own pictures and color profiles
 PENDING_THEMES = "Pending (Themes)"
-#: ... and the Write leaves them off the card (engine: "IMAGE SET is not ticked on the Service menu tab")
-PENDING_THEMES_OFF = "Pending (Themes — left off: tick Image Set on the Service menu tab)"
+#: ... and the Write leaves them off the card (engine: neither THEMES nor IMAGE SET is ticked on the Service menu tab)
+PENDING_THEMES_OFF = "Pending (Themes — left off: tick Themes on the Service menu tab)"
 
 
 def _image_set_off(assets_path):
-    """True when the Service menu tab leaves IMAGE SET off the card, so the Write leaves the themes out (PAD-1393)."""
+    """``(pictures off, look and music off)``: Simon (2026-12-16) - THEMES carries the whole theme, IMAGE SET the
+    pictures only; with neither ticked on the Service menu tab the Write leaves the themes out (PAD-1393), and without
+    THEMES their video looks and music."""
     try:
         from ..plugins.stern import service_menu
-        return "image_set" in service_menu.off_keys(assets_path)
+        off = service_menu.off_keys(assets_path)
+        return ("themes" in off and "image_set" in off), ("themes" in off)
     except Exception:                                   # noqa: BLE001
-        return False
+        return False, False
 
 
 def theme_rows(mfr, assets_path):
     """Themes (PAD-1462): each picture a theme changes - a file chosen for it on the Images tab, or a color profile
     of its own - as a row, so the Write tab lists what the Write will build into the theme's scenes. Simon: the
     Write already wrote them, but its list did not say ("theme changes in the Write tab's change list")."""
+    # parity: themes are Stern Spike 2 scene variants
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     try:
@@ -579,7 +584,8 @@ def theme_rows(mfr, assets_path):
     colour_by = sets.get("colour") or {}
     # the Write leaves the themes off a card whose IMAGE SET row is unticked: the rows say so, as a too-long text with
     # grow off does
-    status = PENDING_THEMES_OFF if _image_set_off(assets_path) else PENDING_THEMES
+    pics_off, extras_off = _image_set_off(assets_path)
+    status = PENDING_THEMES_OFF if pics_off else PENDING_THEMES
     scenes_by = {}
     for card, per in (sets.get("scenes") or {}).items():
         for n in per:
@@ -600,6 +606,26 @@ def theme_rows(mfr, assets_path):
         for card in sorted(scenes_by.get(n) or ()):
             out.append(("%s: scene %s  —  a scene file of its own" % (who, SV.scene_id(card)[:8]),
                         "image", status, "pending"))
+    # Simon (2026-12-16): a theme's video look and music, from the Themes tab
+    music = sets.get("music") or {}
+    looks = sets.get("video") or set()
+    status = PENDING_THEMES_OFF if extras_off else PENDING_THEMES
+    for n, picks in sorted((sets.get("clips") or {}).items()):        # Simon (2026-12-16): a theme's own clips
+        who = "theme %d (%s)" % (n, names[n - 1]) if n - 1 < len(names) else "theme %d" % n
+        for rel, path in sorted(picks.items()):
+            out.append(("%s: %s  —  ← %s" % (who, rel, os.path.basename(path)),
+                        os.path.splitext(rel)[1].lstrip(".") or "video", status, "pending"))
+    for n in sorted(set(music) | set(looks)):
+        who = "theme %d (%s)" % (n, names[n - 1]) if n - 1 < len(names) else "theme %d" % n
+        if n in looks:
+            prof = SV.video_look(assets_path, n)
+            out.append(("%s: video look  —  “%s” over every video" % (who, prof.label() if prof is not None else ""),
+                        "video", status, "pending"))
+        if n in music:
+            modes = SV.music_modes(assets_path)
+            m = music[n]
+            out.append(("%s: music  —  Music mode %d%s" % (who, m, (" (%s)" % modes[m - 1]) if m - 1 < len(modes)
+                                                               else ""), "audio", status, "pending"))
     return out
 
 
@@ -613,6 +639,7 @@ PENDING_DEFAULTS = "Pending (Defaults)"
 def defaults_rows(mfr, assets_path):
     """PAD-2112: what the Defaults tab staged for the next Write, a row each. The reporter staged the topper and six
     settings, and the change scan said "0 total change(s)"."""
+    # parity: gap, not ported yet: staged Defaults rows in the change scan for other makers
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     from ..core import staged_changes
@@ -629,6 +656,7 @@ def service_menu_rows(mfr, assets_path):
     """The settings of ours the next Write puts in the game's service menu (:func:`.service_menu.wanted`), a row
     each. Simon: with only Service menu rows ticked the change scan said "0 total change(s)" and the Write "Wrote
     no changes", though the Write did add them."""
+    # parity: the service menu rows are written into the Stern game program
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     try:
@@ -648,6 +676,7 @@ def service_menu_rows(mfr, assets_path):
 def score_colour_rows(mfr, assets_path):
     """PAD-507: the score panel colours the project changes (made in the game program's
     code, so a scene's colour never reaches them), as one pending row."""
+    # parity: score colours are changed in the Stern game program code
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     try:
@@ -663,6 +692,7 @@ def score_colour_rows(mfr, assets_path):
 
 def variant_rows(mfr, assets_path):
     """PAD-446: each Video slot given random clips, as one pending row."""
+    # parity: PAD-2135: random clips on JJP, Spooky and Pinball Brothers
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     try:
@@ -779,6 +809,7 @@ def own_clip_rows(mfr, assets_path, *, direct):
     """PAD-444: each mode the Video tab gave a clip of its own, and each one put back on its
     shared clip, as a row; a Direct-SD write says it leaves them out (a mode's own clip is a
     file the card never had)."""
+    # parity: a mode's own clip exists only with Stern modes
     if not assets_path or mfr is None or getattr(mfr, "key", "") != "stern":
         return []
     try:
@@ -954,6 +985,8 @@ def fingerprint(window, assets_path, epoch, grow_on):
         parts.append((sets.get("names"), repr(sorted((sets.get("scenes") or {}).items())),
                       sorted((n, sorted(p.items())) for n, p in (sets.get("images") or {}).items()),
                       sorted((n, sorted(r)) for n, r in (sets.get("colour") or {}).items()),
+                      sorted((sets.get("music") or {}).items()), sorted(sets.get("video") or ()),
+                      sorted((n, sorted(p.items())) for n, p in (sets.get("clips") or {}).items()),
                       _image_set_off(assets_path)))
     except Exception:                                   # noqa: BLE001
         parts.append(None)

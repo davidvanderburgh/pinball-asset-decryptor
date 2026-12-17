@@ -69,7 +69,10 @@ def test_the_folder_carries_the_cfg(root):
     names = [fn for fn, _p in mkjjpmodes.folder_files(str(root / label))]
     assert JF.CFG_NAME in names and mkjjpmodes.FEED_CFG == JF.CFG_NAME
     src = open(os.path.join(ROOT, "tools", "jjp_emu", "mkjjpmodes.py"), encoding="utf-8").read()
-    assert 'if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)):' in src   # stick: feed alone ok
+    assert 'if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)) \\' in src   # stick: feed alone ok
+    assert 'and not os.path.isfile(os.path.join(a.modes, CLIPS_CFG)) \\' in src             # PAD-2135: clips alone ok
+    assert 'and not os.path.isfile(os.path.join(a.modes, LIGHTS_FILE)) \\' in src           # PAD-2139: light shows alone ok
+    assert 'and not os.path.isfile(os.path.join(a.modes, SEED_FILE))' in src                # PAD-2140: settings alone ok
 
 
 def test_contract_is_sterns_shape_without_insider_logins_or_modes():
@@ -89,7 +92,8 @@ def test_network_tab_shows_it_for_jjp_without_a_project():
     js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "network.js"),
               encoding="utf-8").read()
     assert "const feed = !!s.feed_shown && !!(n.project || s.feed_modes);" in js
-    assert "${feed && !s.feed_modes ? html`<${OnlineCoop}" in js       # no online co-op on JJP
+    # PAD-2137: online co-op on a title only when its maker keeps it (JJP, Spooky, PB), not BoF or P-ROC
+    assert "${feed && (!s.feed_modes || (n.online && n.online.title)) ? html`<${OnlineCoop}" in js
 
 
 def test_runtime_hash_covers_the_feed_source():
@@ -97,7 +101,7 @@ def test_runtime_hash_covers_the_feed_source():
     assert '"jjp_feed.c"' in src
     jm = open(os.path.join(ROOT, "tools", "jjp_emu", "jjpmodes.c"), encoding="utf-8").read()
     assert '#include "jjp_feed.c"' in jm and "feed_install(moddir);" in jm
-    assert jm.index("feed_install(moddir);") < jm.index("if (!npm && !nst) { watch_only(); return NULL; }")
+    assert jm.index("feed_install(moddir);") < jm.index("if (!npm && !nst && !lsh) { watch_only(); return NULL; }")
 
 
 # ---- the machine side: jjp_feed.c around a fake game -------------------------------------------------------------

@@ -13,6 +13,10 @@ import tempfile
 import time
 
 
+#: the machine's platform as the page says it
+PLATFORM_WORDS = {"spike2": "Stern Spike 2", "spike3": "Stern Spike 3"}
+
+
 def _game_name(game):
     """``deadpool_le`` -> ``Deadpool LE`` (the Network tab's own spelling, a fallback)."""
     if not game:
@@ -76,6 +80,33 @@ def _unused(card, laid, facts):
     return ms.size_words(left) if left > 100e6 else ""
 
 
+def update_words(u):
+    """Simon (2026-12-17): what My machines says about a Stern update the machine downloaded -> ``{short, lines}``
+    or None. *u* is :func:`machine_survey.stern_update`'s."""
+    if not u:
+        return None
+    name = "Stern's update %s" % u["version"] if u.get("version") else "A Stern update"
+    lines = []
+    if u.get("waiting"):
+        lines.append("%s is downloaded and waiting on the machine." % name)
+        if u.get("guarded"):
+            lines.append("It is not installed, because this card is updated with PAD. Installing it replaces the "
+                         "card's PAD changes with Stern's files.")
+            if u.get("auto_off"):
+                lines.append("To install it anyway, press INSTALL twice in Stern's service menu.")
+            else:
+                lines.append("This game can restart the machine every few minutes to ask for it. To stop that, set "
+                             "UPDATE AUTO/MANUAL to manual in Stern's service menu, or write the card again with "
+                             "this version of PAD.")
+                lines.append("To install it anyway, start the machine with a USB stick holding a file named "
+                             "stern-update-ok.")
+    if u.get("last"):
+        lines.append("PAD's update guard, last: %s" % u["last"])
+    short = ("Stern %s waiting" % u["version"] if u.get("version") else "Stern update waiting") \
+        if u.get("waiting") else ""
+    return dict(short=short, lines=lines)
+
+
 def view(facts, address):
     """:func:`machine_survey.survey`'s facts -> what the page shows (sizes said, shares of the card worked out)."""
     from ..core import machine_survey as ms
@@ -94,7 +125,8 @@ def view(facts, address):
     laid = sum(p["bytes"] for p in facts.get("parts") or [] if p["n"] != 4)
     out = dict(
         address=address, game=game or "Not known", game_dir=facts.get("game") or "",
-        platform="Stern Spike 2" if facts.get("spike2") else "Not a Stern Spike 2 machine",
+        platform=PLATFORM_WORDS.get(facts.get("platform") or ("spike2" if facts.get("spike2") else ""),
+                                    "Not a Stern Spike 2 or Spike 3 machine"),
         host=facts.get("host") or "", kind=facts.get("kind") or "game",
         kind_words=KIND_WORDS.get(facts.get("kind"), ""),
         read_at=time.strftime("%H:%M:%S"),
@@ -107,12 +139,14 @@ def view(facts, address):
                     used=W(d.get("used")) if d.get("used") is not None else "") for d in facts.get("disks") or []],
         menu=None)
     # the line under the machine's name on My machines once its card has been read
-    free = sum(p.get("free") or 0 for p in facts.get("parts") or [] if p["n"] in (3, 7))
+    free = sum(p.get("free") or 0 for p in facts.get("parts") or [] if p["n"] in (facts.get("game_parts") or (3, 7)))
     kind = {"menu": "PAD multi-boot", "testcard": "PAD test card", "game": "One game"}.get(facts.get("kind"), "")
     n_items = len((facts.get("menu") or {}).get("items") or [])
+    out["stern_update"] = update_words(facts.get("stern_update"))
     out["summary"] = " · ".join(x for x in (
         kind + (" (%d items)" % n_items if n_items else ""),
-        "%s card, %s free for games" % (W(card), W(free)) if card else "") if x)
+        "%s card, %s free for games" % (W(card), W(free)) if card else "",
+        (out["stern_update"] or {}).get("short", "")) if x)
     out["bar"] = [dict(n=p["n"], pct=_pct(p["bytes"], card), used_pct=_pct(p.get("used"), p.get("fs_size") or p["bytes"]))
                   for p in sorted(facts.get("parts") or [], key=lambda p: p["start"]) if p["n"] != 4]
     menu = facts.get("menu")

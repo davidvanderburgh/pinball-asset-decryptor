@@ -874,6 +874,35 @@ else
   mount --bind /dev/null "$R/dev/ttymxc1"
 fi
 
+# PAD-2091 OFFLINE INSIDER: a card written with it carries /usr/local/padinsider (padagent, the Home Team, the
+# achievement list) and a hooked conagent_monitor, which on the machine starts padagent in place of Stern's
+# conagent. This root is the rig's own system and the rig never runs the card's init scripts, so without this
+# step the game finds no agent: no Insider, no Home Team at Start (PokeyCat, 2026-12-16). The card's folder comes
+# over to /dump/pad_oi and the agent starts in the chroot before the game, its store in /dump/pad_insider as on
+# the machine, so progress is kept from run to run. The game opens its agent link only on a machine set up for
+# Insider (its store /dev/mmcblk2p1 and the accepted terms /connectivity/EULA); this root has neither, so they
+# are made, and taken away again on the next run of a card without Offline Insider.
+OI_D=$R/dump/pad_oi
+for p in $(pgrep -x padagent 2>/dev/null); do
+    [ "$(readlink "/proc/$p/root" 2>/dev/null)" = "$R" ] && kill "$p" 2>/dev/null
+done
+OI_MADE=$(cat "$OI_D/made" 2>/dev/null)
+rm -rf "$OI_D"
+if [ -n "${PAD_CARD:-}" ] \
+    && python3 "$S/parts.py" --rootfs-file /etc/init.d/conagent_monitor "$PAD_CARD" 2>/dev/null \
+        | grep -qF "# PAD-2091 Offline Insider" \
+    && python3 "$S/parts.py" --rootfs-dir /usr/local/padinsider "$OI_D" "$PAD_CARD" >/dev/null 2>&1 \
+    && [ -s "$OI_D/padinsider/padagent" ]; then
+    chmod 755 "$OI_D/padinsider/padagent"
+    mkdir -p "$R/dump/log/connectivity" "$R/connectivity"
+    printf '%s\n' $OI_MADE > "$OI_D/made"
+    [ -e "$R/dev/mmcblk2p1" ] || { : > "$R/dev/mmcblk2p1"; echo /dev/mmcblk2p1 >> "$OI_D/made"; }
+    [ -e "$R/connectivity/EULA" ] || { echo accepted > "$R/connectivity/EULA"; echo /connectivity/EULA >> "$OI_D/made"; }
+    chroot "$R" /dump/pad_oi/padinsider/padagent -c /dump/pad_oi/padinsider </dev/null >/dev/null 2>&1 &
+    echo "[run] Offline Insider: the card's padagent started in place of conagent (log /dump/log/connectivity/padagent.log)"
+else
+    for f in $OI_MADE; do rm -f "$R$f"; done
+fi
 # ★ ITEM 90 - THE BOOT SELECTOR RUNS HERE, and exactly here, on a PAD_SELECT
 # run: after every mount the game will see (so it draws through the same
 # /dump/padgl ring and reads the same /dump/padsw keyboard file the game

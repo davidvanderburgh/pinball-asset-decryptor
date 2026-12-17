@@ -248,7 +248,7 @@ _SUBSTITUTABLE_EXTS = (".sample", ".ctex", ".oggvorbisstr", ".ogv")
 
 def _pack_via_directory(original_binary, pckdir, modified_pck_dir,
                         output_binary, changed_pck, _log, cancel_cb,
-                        progress_cb):
+                        progress_cb, extra=None, project=None):
     """Directory-aware repack: substitute edited imported files (any size)
     and rewrite the PCK directory so every entry's absolute offset stays
     correct.  This is what lets a longer replacement boot — the engine
@@ -259,7 +259,7 @@ def _pack_via_directory(original_binary, pckdir, modified_pck_dir,
 
     # Which files to consider: the pipeline's changed list when available
     # (fast + precise), else every directory entry of a substitutable type.
-    if changed_pck:
+    if changed_pck is not None:
         candidates = [c.replace("\\", "/") for c in changed_pck]
     else:
         candidates = [e["praw"].rstrip(b"\x00").decode("latin1", "replace")
@@ -293,11 +293,46 @@ def _pack_via_directory(original_binary, pckdir, modified_pck_dir,
             n_replaced += 1
             _log(f"  replace {rel} {entry['size']} -> {len(new_bytes)} bytes")
 
+    # PAD-2125: the Godot project's built files go in as they are, any
+    # type (scripts, scenes, the class list...), over a media edit of the
+    # same entry; the new ones get new entries
+    adds = {}
+    if project:
+        p_subs, p_adds = project
+        for rel, data in p_subs.items():
+            entry = by_path.get(rel.encode("utf-8")) or \
+                by_path.get(b"res://" + rel.encode("utf-8"))
+            if entry is None:
+                adds[rel] = data
+                continue
+            if entry["ofs"] not in subs:
+                n_replaced += 1
+            subs[entry["ofs"]] = data
+        adds.update(p_adds)
+        _log(f"Godot project: {len(p_subs)} file(s) replaced, "
+             f"{len(adds)} added.")
+    # PAD-2140 (after the project, so they win over its edit of the same
+    # entry): files built in memory (the Default Settings tab's baked
+    # scripts), any type, keyed by pck path with or without "res://".
+    for rel, new_bytes in (extra or {}).items():
+        key = rel[6:] if rel.startswith("res://") else rel
+        entry = by_path.get(key.encode("utf-8")) or by_path.get(
+            ("res://" + key).encode("utf-8"))
+        if entry is None:
+            _log(f"  ! {key} isn't in this game's pack; not written.",
+                 "warning")
+            continue
+        if entry["ofs"] not in subs:
+            n_replaced += 1
+        subs[entry["ofs"]] = new_bytes
+        _log(f"  replace {key} {entry['size']} -> {len(new_bytes)} bytes")
+
     _log(f"Directory repack: {n_replaced} substitution(s) across "
          f"{pckdir.file_count} entries "
          f"({'encrypted' if pckdir.encrypted else 'plaintext'} directory).")
     stats = pck_directory.rewrite(pckdir, subs, output_binary,
-                                  log_cb=_log, progress_cb=progress_cb)
+                                  log_cb=_log, progress_cb=progress_cb,
+                                  adds=adds or None)
     return {
         "files_total": pckdir.file_count,
         "files_replaced": n_replaced,
@@ -309,9 +344,12 @@ def _pack_via_directory(original_binary, pckdir, modified_pck_dir,
 
 
 def pack_pck(original_binary, modified_pck_dir, output_binary,
-             log_cb=None, cancel_cb=None, progress_cb=None, changed_pck=None):
+             log_cb=None, cancel_cb=None, progress_cb=None, changed_pck=None,
+             extra=None, project=None):
     """Repack the PCK section of ``original_binary`` using whatever's
     in ``modified_pck_dir`` (mirror of the extractor's output tree).
+    ``project`` (PAD-2125): ``({path: bytes}, {path: bytes})``, the Godot
+    project's built files that replace entries and that are new.
 
     Files that don't appear in ``modified_pck_dir`` retain their
     original bytes.  Files that do are substituted in place.  The
@@ -344,7 +382,15 @@ def pack_pck(original_binary, modified_pck_dir, output_binary,
     if pckdir is not None:
         return _pack_via_directory(
             original_binary, pckdir, modified_pck_dir, output_binary,
-            changed_pck, _log, cancel_cb, progress_cb)
+            changed_pck, _log, cancel_cb, progress_cb, extra=extra,
+            project=project)
+    if project:
+        raise PackerError(
+            "this game's pack has no file list PAD can read, so the Godot "
+            "project's changes can't go into it")
+    if extra:
+        _log("  ! This game's pack has no file directory, so the default "
+             "settings can't be written into it.", "warning")
 
     pck_start, pck_end = find_pck_section(original_binary)
     _log(f"PCK section: [{pck_start}, {pck_end}) ({pck_end - pck_start} bytes)")

@@ -69,8 +69,9 @@ def test_the_tab_shows_on_jjp_with_every_title_that_can_run_modes(tmp_path, prev
     with web_app(tmp_path, mfr="jjp") as w:
         tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}
         assert tabs["modes"]["visible"]
-        # the Stern-only tabs the mode runtime carries stay off on JJP
-        for ns in ("attract", "play_options", "expression_lights"):
+        # the Stern-only tabs the mode runtime carries stay off on JJP; Attract has a JJP page (PAD-2136)
+        assert tabs["attract"]["visible"]
+        for ns in ("play_options", "expression_lights"):
             if ns in tabs:
                 assert not tabs[ns]["visible"], ns
         assert _svc(w).rail_needs() == "none"

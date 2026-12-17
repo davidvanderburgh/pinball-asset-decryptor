@@ -302,7 +302,7 @@ def test_the_tab_opens_the_selected_updates_title(tmp_path, monkeypatch, modes_h
     assert st["build"]["out"].endswith(os.path.join("PAD modes", "pbpad_modes.upd"))
     assert "left_ramp_made" in st["names"]["switches"]
     groups = [g["title"] for g in st["groups"]]
-    assert groups == ["Mode", "Starts", "Sounds", "Picture and video", "Lamps", "Screen", "Balls", "Coils"]
+    assert groups == ["Mode", "Starts", "Sounds", "Picture and video", "Lamps", "Screen", "Balls", "Coils", "Online co-op"]
     t.pb_set("points", "750000")
     assert t.state["pb"]["form"]["points"] == "750000"
     with pytest.raises(ValueError):

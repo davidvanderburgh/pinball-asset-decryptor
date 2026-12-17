@@ -28,11 +28,26 @@ import { FontsWindow } from "./tabs/text_fonts.js";
 
 // ------------------------------------------------------------------ zoom
 let currentZoom = 1;
-// The layout classes follow the EFFECTIVE width (see app.css "responsive").
+// PAD-2194 (Ben): the left menu's right edge drags like the log's top edge -
+// narrow it past RAIL_MIN_BELOW and it folds to its icons, wider sets its
+// width.  Kept between launches; until it is dragged, a narrow window still
+// folds it by itself (w-rail).
+const RAIL_KEY = "pad.rail";                    // {"min": bool, "w": px}
+const RAIL_W = 208, RAIL_W_MIN = 160, RAIL_W_MAX = 360, RAIL_MIN_BELOW = 120;
+let railPref = (() => { try { return JSON.parse(localStorage.getItem(RAIL_KEY) || "null"); } catch (e) { return null; } })();
+function setRailPref(p) {
+  railPref = p;
+  try { localStorage.setItem(RAIL_KEY, JSON.stringify(p)); } catch (e) { /* private mode */ }
+  applyBreakpoints();
+}
 export function applyBreakpoints() {
   const w = window.innerWidth / currentZoom, h = window.innerHeight / currentZoom;
   const cl = document.documentElement.classList;
-  cl.toggle("w-rail", w < 1180);
+  cl.toggle("w-rail", railPref ? !!railPref.min : w < 1180);
+  // PAD-2194: the width the user dragged the menu to (folded: w-rail's own)
+  const rw = railPref && !railPref.min && railPref.w ? Math.max(RAIL_W_MIN, Math.min(RAIL_W_MAX, railPref.w)) : 0;
+  if (rw) document.documentElement.style.setProperty("--rail-w", rw + "px");
+  else document.documentElement.style.removeProperty("--rail-w");
   cl.toggle("w-stack", w < 1020);
   cl.toggle("h-short", h < 700);
   // the tab stylesheets' breakpoints (css/tabs/*.css "html.bp-N ...")
@@ -512,6 +527,44 @@ function Rail({ shell }) {
   </nav>`;
 }
 
+// PAD-2194: the menu's right edge - drag it to resize the menu or fold it to its
+// icons, double-click to fold or unfold it (the log's top edge works the same)
+function railFolded() { return document.documentElement.classList.contains("w-rail"); }
+function railWidth() { return railPref && railPref.w ? railPref.w : RAIL_W; }
+function RailSplit() {
+  const toggle = () => setRailPref({ min: !railFolded(), w: railWidth() });
+  const startDrag = (e) => {
+    if (e.button != null && e.button !== 0) return;
+    e.preventDefault();
+    const x0 = e.clientX, w0 = railFolded() ? 60 : railWidth(), keep = railWidth();
+    const move = (ev) => {
+      const w = w0 + (ev.clientX - x0) / currentZoom;
+      if (w < RAIL_MIN_BELOW) { if (!railFolded()) setRailPref({ min: true, w: keep }); return; }
+      setRailPref({ min: false, w: Math.round(Math.max(RAIL_W_MIN, Math.min(RAIL_W_MAX, w))) });
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+      document.documentElement.classList.remove("dragging-rail");
+    };
+    document.documentElement.classList.add("dragging-rail");
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  };
+  const onKey = (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      const step = e.key === "ArrowRight" ? 24 : -24;
+      if (railFolded()) { if (step > 0) setRailPref({ min: false, w: railWidth() }); return; }
+      const w = railWidth() + step;
+      if (w < RAIL_W_MIN) setRailPref({ min: true, w: railWidth() });
+      else setRailPref({ min: false, w: Math.min(RAIL_W_MAX, w) });
+    }
+  };
+  return html`<div class="railsplit" role="separator" aria-orientation="vertical" aria-label="Menu size" tabindex="0"
+      ...${tip("Drag to make the menu wider or narrower. Drag it all the way left to show only the icons. Double-click to fold or unfold it.")}
+      onPointerDown=${startDrag} onDblClick=${toggle} onKeyDown=${onKey}><span class="knob"></span></div>`;
+}
+
 // The open tab can't do anything yet (PAD-224): say why, and where to go.
 // PAD-1090: a Spike 3 tab without the user's OTP key - the Extract tab's own
 // walkthrough, with the same two ways in, and the key kept for every tab.
@@ -983,20 +1036,21 @@ function Toasts({ shell }) {
 // the maker's game-code page once the daily check sees newer code.  The
 // buttons go straight into the working view for that machine.  A machine's
 // "card" is the file it runs: a Stern SD card image, a JJP install ISO, a
-// BoF .fun update (PAD-787); r.noun names it and r.maker its maker.
+// BoF .fun update (PAD-787), or the other makers' code files and images
+// (PAD-2128); r.noun names it and r.maker its maker.
 const MACH = {
-  intro: "Add the file each of your machines runs: a Stern SD card image, a Jersey Jack install ISO or a Barrels of Fun .fun update. Its title, build and project show here, and PAD tells you when the maker puts out newer game code for it.",
-  add: "Pick the file a machine runs: the .raw or .img of a Stern SD card, a Jersey Jack full-install .iso or a Barrels of Fun .fun update. PAD reads which game and build it is; nothing in the file changes.",
-  watch: { head: "Check for new game code", lines: ["Off until you tick it. Ticked, PAD reads the makers' public game-code pages once a day (Stern's, and the pages of your Jersey Jack and Barrels of Fun titles) and shows here when a machine's game has a newer build, with a link to that page.", "Nothing is ever downloaded: you click through to the maker yourself.", "Only the makers you have a machine of here."] },
+  intro: "Add the file each of your machines runs: its SD card image or its maker's update file. Its title, build and project show here, and PAD tells you when the maker puts out newer game code for it.",
+  add: "Pick the file a machine runs: its SD card image, install ISO or update file. Stern, Jersey Jack, Barrels of Fun, Spooky, American Pinball, Dutch Pinball, Chicago Gaming, Pinball Brothers and Pedretti files all work. PAD reads which game and build it is. Nothing in the file changes.",
+  watch: { head: "Check for new game code", lines: ["Off by default. Ticked, PAD reads the public game-code page of each machine's maker once a day and shows here when its game has a newer build, with a link to that page.", "Nothing is ever downloaded: you click through to the maker yourself.", "Only the makers you have a machine of here.", "Pinball Brothers machines are never checked: their site turns PAD away."] },
   newer: (r) => ({ head: r.maker + " has " + r.title + " " + r.build_next + " out", lines: ["This machine's " + r.noun + " is " + r.build + ". Click to open " + r.page_words.replace(/pages$/, "page") + "; nothing is downloaded.",
     r.transfer ? "Once you have the new card image: Update to " + r.build_next + " carries this project's changes onto it and builds the update." : "Once you have the new " + r.noun + ": export this project's Mod Pack, extract the new one and import the pack into it."] }),
-  update: (r) => ({ head: "Update to " + r.newer, lines: [r.multi ? "A multi-boot card: every image of this game on it is updated onto " + r.maker + "'s " + r.newer + " card image (each image's own project carried; Stern's own image replaced by the new one), the other games left as they are, and the card updated in place. Pick the new image (download it from " + r.maker + " first; nothing is downloaded here)." : "Carries this machine's project onto " + r.maker + "'s " + r.newer + " card image and builds the update: pick the new image (download it from " + r.maker + " first; nothing is downloaded here).", "Before anything is built it says what can't be carried, and you choose.", "Then Send to machine or Build / flash SD card puts it on the machine, keeping its settings, audits and high scores."] }),
+  update: (r) => r.multi_s3 ? ({ head: "Update to " + r.newer, lines: ["This machine's card is a Spike 3 multi-boot card. PAD can't update one in place yet.", "Carry each game's project onto " + r.maker + "'s " + r.newer + " card image with Transfer Mods, build it, then build the multi-boot card again on the Multi-boot tab."] }) : ({ head: "Update to " + r.newer, lines: [r.multi ? "A multi-boot card: every image of this game on it is updated onto " + r.maker + "'s " + r.newer + " card image (each image's own project carried; Stern's own image replaced by the new one), the other games left as they are, and the card updated in place. Pick the new image (download it from " + r.maker + " first; nothing is downloaded here)." : "Carries this machine's project onto " + r.maker + "'s " + r.newer + " card image and builds the update: pick the new image (download it from " + r.maker + " first; nothing is downloaded here).", "Before anything is built it says what can't be carried, and you choose.", "Then Send to machine or Build / flash SD card puts it on the machine, keeping its settings, audits and high scores."] }),
   transfer: { head: "Transfer Mods", lines: ["Opens this machine's project and the Mod Pack tab's transfer, with this project as the one whose mods move.", "Pick the new code's card image there."] },
   modpack: { head: "Mod Pack", lines: ["Opens this machine's project on the Mod Pack tab: export its changes as a pack, to import into a project of newer code."] },
   noProject: (r) => "No project of this " + r.noun + " yet. Extract opens the Extract tab with it picked; the project you make from it joins this row.",
   lede: "The pinball machines you own, each by the file it runs. PAD shows the build and project of each, tells you when the maker has newer code, and updates your work onto it.",
   wayCard: "No network? Add a machine from a file.",
-  wayCardText: "The .raw or .img of its Stern SD card (Select card's Save card as image makes one), a Jersey Jack install ISO or a Barrels of Fun .fun.",
+  wayCardText: "The SD card image or update file it runs, from any maker PAD opens. For a Stern card, Select card's Save card as image makes one.",
   netSecHead: "On your network",
   netSecText: "The quickest way to add a machine. PAD looks over your home network for pinball machines. Nothing on a machine changes.",
   padHead: "Machines PAD can work with",
@@ -1526,7 +1580,8 @@ function GettingStarted({ shell }) {
       <h2 class="h2">If something goes wrong</h2>
       <dl>${gs.problems.map((p) => html`<div><dt>${p.title}</dt><dd>${p.text}</dd></div>`)}</dl>
       <p class="small" style="margin:0"><a href="#" class="sx-gs-guide" onClick=${(e) => { e.preventDefault(); call("shellx.getting_started_guide", "common_problems"); }}>More common problems and their fixes</a>
-        <span class="muted"> · </span><a href="#" class="sx-gs-guide" onClick=${(e) => { e.preventDefault(); call("shellx.getting_started_guide", "getting_started"); }}>Your first mod, written out step by step</a></p>
+        <span class="muted"> · </span><a href="#" class="sx-gs-guide" onClick=${(e) => { e.preventDefault(); call("shellx.getting_started_guide", "getting_started"); }}>Your first mod, written out step by step</a>
+        <span class="muted"> · </span><a href="#" class="sx-gs-guide" onClick=${(e) => { e.preventDefault(); call("shellx.getting_started_guide", "stern_updates"); }}>Stern updates on a card made with PAD</a></p>
     </section>` : null}
   </div></div>`;
 }
@@ -1648,6 +1703,7 @@ export function Shell() {
       <${Prereqs} shell=${shell} />
       <div class="body">
         <${Rail} shell=${shell} />
+        <${RailSplit} />
         <main class="main">
           <${LockBanner} shell=${shell} />
           <${KeyLockedPage} shell=${shell}><${TabHost} ns=${shell.tab} /><//>

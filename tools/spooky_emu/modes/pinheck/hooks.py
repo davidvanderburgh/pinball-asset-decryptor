@@ -156,7 +156,9 @@ LINK_KEYS = ("gp", "this", "tick_target", "add_score", "play_sfx", "text_str", "
              "link_send", "data_out", "coil_fire", "switch_ram", "lamp_ram", "score_array",
              "millis", "player", "ball", "ball_active", "phase", "tilt", "free_flash",
              # PAD-1469
-             "save_timer", "load_timer", "ball_queue", "extra_balls", "ball_limit", "coil_busy")
+             "save_timer", "load_timer", "ball_queue", "extra_balls", "ball_limit", "coil_busy",
+             # PAD-2137: co-op and teams add up the players' scores
+             "players")
 
 
 class Refused(Exception):

@@ -43,6 +43,8 @@ def _version(label, port):
 _F = _MF.ModeFolderFeed(_mk, _version)
 cfg_path, _read, load, live_on, wanted = _F.cfg_path, _F.read, _F.load, _F.live_on, _F.wanted
 cfg_text, _write, save, save_live = _F.cfg_text, _F.write, _F.save, _F.save_live
+online_load, online_save, online_wanted, online_counts = (_F.online_load, _F.online_save, _F.online_wanted,
+                                                          _F.online_counts)   # PAD-2137
 
 
 def title_refusal(label):

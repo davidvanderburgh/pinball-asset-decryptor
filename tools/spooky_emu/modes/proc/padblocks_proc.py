@@ -269,7 +269,7 @@ class Player(object):
     def __init__(self, host, modes):
         self.host = host
         self.modes = [m for m in modes if m.get("blocks") is not None]
-        self.played = {}                      # (player, game mode name) -> True
+        self.played = {}                      # (player, game mode name) -> True; in co-op the side's (PAD-2137)
         self.gm_running = None
         self.last_balls = -1
         self.ball_done = False
@@ -360,7 +360,7 @@ class Player(object):
                 self.host.log("%s: the game's %s running" % (m["name"], ", ".join(hit)))
             return bool(hit)
         if w == "pl":
-            return bool(self.played.get((self.host.player(), b.name_of("bgm", c[1]))))
+            return bool(self.played.get((self.host.side(), b.name_of("bgm", c[1]))))
         return False
 
     def line(self, m, k, text, rgb=0xffffff):
@@ -746,7 +746,7 @@ class Player(object):
             return
         on = set(self.host.game_modes()) & names
         if self.gm_running is not None:
-            up = self.host.player()
+            up = self.host.side()
             for n in sorted(on - self.gm_running):
                 self.played[(up, n)] = True
                 self.host.log("the game's %s started" % n)
@@ -883,6 +883,11 @@ class Host(object):
 
     def player(self):
         return self.fn["player"](self.rt.game) + 1
+
+    def side(self):
+        """Whose "played" marks: the player up's, or in a co-op or teams game their side's (PAD-2137)."""
+        f = self.fn.get("side")
+        return f(self.rt.game) if f is not None else self.player()
 
     def multiball(self, m, balls, save):
         have = max(1, self.balls())

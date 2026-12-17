@@ -523,7 +523,7 @@ def test_modes_tab_form_and_install_note_for_jetsons():
     groups, title_keys = SM.form_groups(port), SM.title_form(port)
     keys = {k for _g, ks in groups for k in ks}
     assert "panel" in keys and not keys & {"font_title", "title_color", "panel_color"}
-    assert title_keys == ("panel", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty")   # PAD-1469, PAD-2130
+    assert title_keys == ("panel", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty", "coop")   # PAD-1469, PAD-2130
     assert "UPDATE CODE" in SM.install_note("jetsons-V004")
     t = next(t for t in SM.titles() if t["label"] == "jetsons-V004")
     assert t["can_run"] and t["name"] == "Jetsons V004"

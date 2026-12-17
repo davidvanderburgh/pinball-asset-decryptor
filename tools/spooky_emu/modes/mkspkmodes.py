@@ -128,6 +128,7 @@ KEYS = collections.OrderedDict([
     # PAD-1623: a challenge of its own on the game's START BUTTON HOLD setting (glue_pc.cs)
     ("start_hold", ("no", "yes")),
     ("use_handicap", ("yes", "no")),                 # PAD-2130
+    ("online", "online"),                            # PAD-2137: online co-op counts (MODES.md "Online co-op")
     # PAD-1424: the game's lamps on a layer of ours, its coils, its balls (MODES.md "Balls and coils")
     ("lamps", "lamps"), ("lamp_color", "rgb"), ("lamp_blink", "int"),
     ("multiball", "multiball"), ("multiball_on", "switches"), ("add_ball", "add_ball"), ("ball_save", "ball_save"),
@@ -172,6 +173,10 @@ PENALTY_ENGINES = ("proc",)
 #: engines whose runtime scales the modes by the player's handicap and the difficulty (PAD-2130)
 LEVEL_ENGINES = ("proc", "freewpc", "unity", "godot", "pinheck")
 LEVEL_KEYS = ("handicap", "difficulty", "use_handicap")
+#: PAD-2137: engines whose runtime plays co-op and team games (title.cfg's coop), and those that post online co-op
+#: counts with the score feed (pinHeck's game runs on a board with no network connection)
+COOP_ENGINES = ("proc", "freewpc", "unity", "godot", "pinheck")
+ONLINE_ENGINES = ("proc", "freewpc", "unity", "godot")
 #: in_place_of needs the game's own mode starts to pass through the runtime first: SkeletonGame's
 #: mode queue does (game.modes.add), and (PAD-2042) Looney Tunes' mode controller and the Unity
 #: titles' start calls (spkblocks.place_ok); pinHeck's runtime only sees a game mode once it runs
@@ -208,7 +213,8 @@ MEDIA_KEYS = ("sound_start", "sound_shot", "sound_complete", "sound_end", "music
 #: title.cfg: every mode's defaults (the panel), and the title it is for; coil_holds = on lets the
 #: title's modes hold coils (after a look at it on the machine, as on JJP)
 TITLE_KEYS = collections.OrderedDict([("game", "text"), ("coil_holds", ("on", "off")),
-                                      ("handicap", "handicap"), ("difficulty", "difficulty")])
+                                      ("handicap", "handicap"), ("difficulty", "difficulty"),
+                                      ("coop", "coop")])                                    # PAD-2137
 #: what the build writes into the staged title.cfg (never the person's)
 BUILD_TITLE_KEYS = ("points_scale", "trace_game", "trace_version")
 #: JJP keys the Spooky runtime does not run yet (docs/plans/spooky_modes.md ticket 8)
@@ -314,6 +320,10 @@ def keys_not_here(port):
         out.add("penalty")
     if port is not None and engine(port) not in LEVEL_ENGINES:
         out.update(LEVEL_KEYS)                   # PAD-2130
+    if port is not None and engine(port) not in COOP_ENGINES:
+        out.add("coop")                          # PAD-2137
+    if port is not None and engine(port) not in ONLINE_ENGINES:
+        out.add("online")
     if port is not None and not (engine(port) in IN_PLACE_ENGINES and _place_ok(port)) \
             and not (engine(port) == "freewpc" and port.get("place_calls")):    # PAD-2038: PB's found mode starts
         out.add("in_place_of")
@@ -342,6 +352,11 @@ def _not_here(k, port, v=""):
         return None                               # "no" is every title's
     if k in LEVEL_KEYS and (v or "").strip().lower() in ("off", "yes", ""):
         return None                               # PAD-2130: asks for nothing
+    if k == "coop" and (v or "").strip().lower() in ("off", ""):
+        return None                               # PAD-2137: asks for nothing
+    if k == "online" and engine(port) == "pinheck":
+        return ("online is not on %s: its game runs on a board with no network connection, so it has no score feed "
+                "to send the counts with" % port.get("title", "this game"))
     t = port.get("title", "this game")
     if engine(port) == "freewpc":                 # PAD-2032: Pinball Brothers (tools/padvm/pbmodes.h)
         return _pb_not_here(k, t)

@@ -89,7 +89,8 @@ def test_network_tab_shows_it_for_jjp_without_a_project():
     js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "network.js"),
               encoding="utf-8").read()
     assert "const feed = !!s.feed_shown && !!(n.project || s.feed_modes);" in js
-    assert "${feed && !s.feed_modes ? html`<${OnlineCoop}" in js       # no online co-op on JJP
+    # PAD-2137: online co-op on a title only when its maker keeps it (JJP, Spooky, PB), not BoF or P-ROC
+    assert "${feed && (!s.feed_modes || (n.online && n.online.title)) ? html`<${OnlineCoop}" in js
 
 
 def test_runtime_hash_covers_the_feed_source():

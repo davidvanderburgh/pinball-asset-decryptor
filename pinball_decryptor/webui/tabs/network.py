@@ -443,24 +443,47 @@ class NetworkTab(TabService):
             self._publish_feed()
             self._publish_online(project)
 
+    def _title_online(self):
+        """PAD-2137: ``(score_feed module, title label)`` when the selected card is a Jersey Jack, Spooky or Pinball
+        Brothers game's, whose online co-op is kept in its mode folder; else None (Stern's is kept in the project)."""
+        modes = self.window.service('modes')
+        try:
+            tf = modes._title_feed() if modes is not None else None
+        except Exception:                                   # noqa: BLE001 - no title: the project's
+            tf = None
+        return tf if tf and tf[1] and hasattr(tf[0], 'online_load') else None
+
+    def _online_state(self, project):
+        """The online co-op settings the box shows (the title's, else the project's), or None when there are none."""
+        from ...plugins.stern import online_coop as OC
+        tf = self._title_online()
+        if tf:
+            return tf[0].online_load(tf[1])
+        if not project or not os.path.isdir(project):
+            return None
+        return OC.load(project)
+
     def _publish_online(self, project, note='', kind=''):
         from ...plugins.stern import online_coop as OC
-        self.set(online_missing=self._online_missing(project), online_reading=self._feed_reading)
-        if not project or not os.path.isdir(project):
+        tf = self._title_online()
+        self.set(online_missing='' if tf else self._online_missing(project),
+                 online_reading=False if tf else self._feed_reading)
+        st = self._online_state(project)
+        if st is None:
             self.set(online=None)
             return
-        st = OC.load(project)
         why = OC.problems(st) if st['on'] else []
         if st['on'] and not why and not note:
             note = 'Every game played on this machine is posted to %s for %s in campaign %s.' % (
                 st['url'], st['team'], st['campaign'])
         d = st['design']
         unit = 'points' if d.get('goal', {}).get('kind') == 'score' else (d.get('goal', {}).get('count') or '')
-        self.set(online=dict(
+        self.set(online=dict(title=bool(tf),
             on=st['on'], url=st['url'], campaign=st['campaign'], team=st['team'], machine=st['machine'],
             key=st['key'], design=d, teams=[t['name'] for t in d.get('teams', [])], unit=unit,
             problems=why, note=note or (why[0] if why else ''), kind=kind or ('err' if why else 'ok' if st['on'] else ''),
-            examples=[[k, v['title']] for k, v in OC.EXAMPLES.items()], counts=OC.counts_in_modes(project),
+            examples=[[k, v['title']] for k, v in OC.EXAMPLES.items()],
+            counts=tf[0].online_counts(tf[1]) if tf else OC.counts_in_modes(project),
             colours=list(OC.COLOURS), placeholder=OC.PLACEHOLDER, tip=OC.NOTE,
             limits=dict(teams=OC.TEAMS_MAX, regions=OC.REGIONS_MAX, word=OC.WORD_MAX, key=OC.KEY_MAX,
                         count=OC.COUNT_NAME_MAX),
@@ -470,10 +493,14 @@ class NetworkTab(TabService):
     def _online_save(self, **changes):
         from ...plugins.stern import online_coop as OC
         project = self._project()
-        if not project or not os.path.isdir(project):
+        tf = self._title_online()
+        if not tf and (not project or not os.path.isdir(project)):
             return False
         try:
-            OC.save(project, **changes)
+            if tf:                                          # PAD-2137: the title's, in its mode folder
+                tf[0].online_save(tf[1], **changes)
+            else:
+                OC.save(project, **changes)
         except OC.OnlineCoopError as e:
             self._publish_online(project, str(e), 'err')
             return False
@@ -505,7 +532,8 @@ class NetworkTab(TabService):
             return False
         project = self._project()
         changes = dict(design=OC.EXAMPLES[name])
-        if project and os.path.isdir(project) and not OC.load(project)['campaign']:
+        st = self._online_state(project)
+        if st is not None and not st['campaign']:
             changes['campaign'] = OC.EXAMPLES[name]['title']
         return self._online_save(**changes)
 
@@ -515,9 +543,9 @@ class NetworkTab(TabService):
         import json as _json
         from ...plugins.stern import online_coop as OC
         project = self._project()
-        if not project or not os.path.isdir(project):
+        st = self._online_state(project)
+        if st is None:
             return None
-        st = OC.load(project)
         why = OC.design_problems(st['design']) + ([OC.word_problem('campaign', st['campaign'])]
                                                   if OC.word_problem('campaign', st['campaign']) else [])
         if why:
@@ -541,7 +569,7 @@ class NetworkTab(TabService):
         import json as _json
         from ...plugins.stern import online_coop as OC
         project = self._project()
-        if not project or not os.path.isdir(project):
+        if self._online_state(project) is None:
             return False
         if not path:
             path = self.window.ask_open('online_campaign', 'Load a campaign file',

@@ -40,9 +40,11 @@ FORM_GROUPS = (
                 "panel_color")),
     ("Balls", ("multiball", "multiball_on", "add_ball", "ball_save")),
     ("Coils", ("coil_start", "coil_shot", "coil_complete", "coil_hold", "coil_hold_on")),
+    ("Online co-op", ("online",)),                                    # PAD-2137
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
-              "panel_color", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty")   # PAD-2130
+              "panel_color", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty",
+              "coop")   # PAD-2130, PAD-2137
 #: what an empty key means on a PB game (pbmodes.h); an empty lamp_color keeps the game's own colour
 DEFAULTS = dict(SM.DEFAULTS, title_color="ffd040", value_color="ffffff", timer_color="80e0ff",
                 panel_color="000000c0", lamp_color="")

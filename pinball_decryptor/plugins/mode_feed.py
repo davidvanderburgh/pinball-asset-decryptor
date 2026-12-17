@@ -10,12 +10,23 @@ the title's custom modes, as ``scorefeed.cfg`` beside them, and the title's mode
     live                                      the events while a game is played too
     off                                       kept, but not sent (the tick is off)
 
+PAD-2137: with online co-op on (the Network tab's Online co-op, kept in ``onlinecoop.json`` beside it) the file
+posts to the campaign's server and names the campaign, as Stern's does (:func:`.stern.online_coop.cfg_lines`)::
+
+    # own http://192.168.1.50:8080/scores live    the owner's own feed, kept for when online co-op goes off
+    feed http://192.168.1.60:8090/report          the campaign's server
+    online Ghost Hunt                             the campaign, the machine's team, its name, the join key
+    team Red
+    machine Dave's Godfather
+    key letmein
+
 What the machine posts is Stern's, field for field, so one server reads every maker's games."""
 import os
 
 from .stern import score_feed as _SF
 
 CFG_NAME = "scorefeed.cfg"
+ONLINE_NAME = "onlinecoop.json"                         # PAD-2137
 
 
 class ModeFolderFeed:
@@ -38,6 +49,13 @@ class ModeFolderFeed:
                 lines = [ln.strip() for ln in f]
         except OSError:
             return out
+        own = [ln[6:].split() for ln in lines if ln.startswith("# own ")]
+        if own:                                         # online co-op is on: the owner's feed is kept here
+            words = own[0]
+            out["on"] = "off" not in words
+            out["live"] = "live" in words
+            out["url"] = next((w for w in words if w not in ("off", "live", "-")), "")
+            return out
         out["on"] = "off" not in lines
         for ln in lines:
             if ln.startswith("feed "):
@@ -58,9 +76,70 @@ class ModeFolderFeed:
         return bool(label) and self.read(label)["live"]
 
     def wanted(self, label):
-        """The address when the feed is on and the machine can post to it, else ``""``."""
+        """The address the machine posts to: the campaign's server with online co-op on, else the owner's own
+        feed's when it is on and the machine can post to it, else ``""``."""
+        oc = self.online_wanted(label)
+        if oc:
+            return oc["url"].strip()
         on, url = self.load(label)
         return url if on and not _SF.url_problem(url) else ""
+
+    # ---- PAD-2137: online co-op -------------------------------------------------------------------------------
+    def online_path(self, label):
+        return os.path.join(self._cm().modes_root(), label, ONLINE_NAME)
+
+    def online_load(self, label):
+        """*label*'s online co-op settings (:func:`.stern.online_coop.load`'s keys; off when it has none)."""
+        import json
+        from .stern import online_coop as OC
+        raw = {}
+        if label:
+            try:
+                with open(self.online_path(label), encoding="utf-8") as f:
+                    raw = json.load(f)
+            except (OSError, ValueError):
+                raw = {}
+        return OC.normal(raw)
+
+    def online_wanted(self, label):
+        """The settings when *label* plays in a campaign and the card can carry them, else None."""
+        from .stern import online_coop as OC
+        if not label:
+            return None
+        s = self.online_load(label)
+        return s if s["on"] and not OC.problems(s) else None
+
+    def online_counts(self, label):
+        """The online counts *label*'s modes add to (their ``online`` lines), sorted."""
+        from .stern import online_coop as OC
+        CM, names = self._cm(), set()
+        try:
+            files = [m["file"] for m in CM.list_modes(label)]
+        except Exception:                               # noqa: BLE001 - no folder yet: none
+            return []
+        for fn in files:
+            try:
+                v = CM.read_mode(label, fn).get("online") or ""
+            except Exception:                           # noqa: BLE001 - an unreadable mode counts nothing
+                continue
+            for ln in (v if isinstance(v, (list, tuple)) else str(v).splitlines()):
+                w = str(ln).split()
+                if len(w) >= 2 and not OC.count_problem(w[1]):
+                    names.add(w[1])
+        return sorted(names)
+
+    def online_save(self, label, **changes):
+        """Change *label*'s online co-op settings (:func:`.stern.online_coop.save`'s keys and checks; raises its
+        ``OnlineCoopError``), then ``scorefeed.cfg`` to match. Returns the settings now kept."""
+        import json
+        from .stern import online_coop as OC
+        new = OC.settle(self.online_load(label), **changes)
+        self._cm().title_dir(label)
+        with open(self.online_path(label), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(new, f, indent=2)
+        r = self.read(label)
+        self.write(label, r["on"], r["url"], r["live"])
+        return new
 
     def cfg_text(self, label, on, url, live):
         """``scorefeed.cfg``: the address, the game's name and port for the reports, ``live``, ``off`` when
@@ -69,6 +148,14 @@ class ModeFolderFeed:
         port = CM.load_port(label) or {}
         title = " ".join(CM.display_name(label, port).split())[:63]
         game, ver = port.get("game") or label, self._version(label, port)
+        oc = self.online_wanted(label)
+        if oc:                                          # PAD-2137: the campaign's server gets the reports alone
+            from .stern import online_coop as OC
+            own = " ".join([url or "-"] + (["live"] if live else []) + ([] if on else ["off"]))
+            return ("# PAD-2137: online co-op - every game goes to the campaign's server (the Network tab's Online "
+                    "co-op)\n# own %s\nfeed %s\ntitle %s\nport %s\n" % (own, oc["url"].strip(), title,
+                                                                    (" ".join((game, ver)).strip())[:63])
+                    + "".join(ln + "\n" for ln in OC.cfg_lines(oc)))
         return ("# PAD-2101: each game's final scores, posted to the owner's own server (the Network tab's Score feed)\n"
                 + ("feed %s\n" % url if url else "") + "title %s\n" % title
                 + "port %s\n" % (" ".join((game, ver)).strip())[:63]
@@ -76,7 +163,7 @@ class ModeFolderFeed:
 
     def write(self, label, on, url, live):
         path = self.cfg_path(label)
-        if not on and not url and not live:
+        if not on and not url and not live and not self.online_wanted(label):
             if os.path.isfile(path):
                 os.remove(path)
             return

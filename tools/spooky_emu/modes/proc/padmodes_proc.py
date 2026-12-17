@@ -238,6 +238,7 @@ def join(game, mode_dir=None):
     except Exception:
         log("the .stock files failed, the game's own modes run as they are: %s" % traceback.format_exc())
     load_levels(title, mode_dir or MODE_DIR)             # PAD-2130
+    load_coop(title)                                     # PAD-2137
     port = os.environ.get("PADMODES_PORT", "")
     tr = make_trace(title, mode_dir or MODE_DIR)
     fd = make_feed(mode_dir or MODE_DIR)                 # PAD-2101: the score feed, modes or none
@@ -250,7 +251,7 @@ def join(game, mode_dir=None):
         "beside %d game modes" % (len(modes), PRIORITY, known))
     if port:
         rt.write_port()
-    if LEVELS["hc_on"] or LEVELS["df_on"]:              # PAD-2130: the operator's page, in attract
+    if LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"]:    # PAD-2130: the operator's page, in attract
         try:
             _state["page"] = make_page(game)
         except Exception:
@@ -478,6 +479,8 @@ def save_levels():
         text += "".join("hcap%d = %d\n" % (p + 1, LEVELS["hc"][p]) for p in range(HC_PLAYERS))
     if LEVELS["df_on"]:
         text += "difficulty = %s\n" % DF_KEYS[LEVELS["df"]]
+    if COOP["on"]:
+        text += "coop = %s\n" % CO_KEYS[COOP["style"]]              # PAD-2137
     tmp = LEVELS["path"] + ".tmp"
     with open(tmp, "w") as f:
         f.write(text)
@@ -497,7 +500,169 @@ def page_rows():
         def put_d(i):
             LEVELS["df"] = i
         rows.append(("Custom Mode Difficulty", list(DF_NAMES), LEVELS["df"], put_d))
+    if COOP["on"]:                                                    # PAD-2137
+        def put_c(i):
+            COOP["style"] = i
+        rows.append((CO_ROW, list(CO_NAMES), COOP["style"], put_c))
     return rows
+
+
+# ============================================================================ co-op and teams (PAD-2137)
+# title.cfg `coop = on | coop | teams` puts a Co-op Play row (Off, Co-op, Teams) on the settings page; it is read at
+# each game's start.  It changes our modes and our screens, never the game's own rules or scores.  In a co-op game
+# every player is side 1; in a teams game players 1 and 3 are side 1, players 2 and 4 side 2.  A side shares the
+# modes' progress (start counts, start_once / start_max marks, combos, start_score by the side's total, the blocks'
+# "played" marks).  With 2 or more players the sides' scores show for 4 s at each ball start.  At the game's end a
+# co-op game's total goes against the best for its team size (pad_coop.scores beside pad_settings.cfg) and a teams
+# game shows the winner, ~10 s in attract.  The score feed reports "cooperation" / "team" (Stern's words).
+# tools/jjp_emu/mkjjpmodes.py parse_coop / coop_team are the reference.
+CO_NAMES = ("Off", "Co-op", "Teams")
+CO_KEYS = ("off", "coop", "teams")
+CO_ROW = "Co-op Play"
+CO_FILE = "pad_coop.scores"
+CO_BANNER = 4.0                 # the team score at each ball start, seconds
+CO_RESULT = 10.0                # the game's result in attract, seconds
+COOP = {"on": False, "def": 1, "style": 1, "game": 0, "best": {2: 0, 3: 0, 4: 0}, "path": None, "result": None}
+
+
+def parse_coop(v):
+    """title.cfg coop = off | on | coop | teams -> (on, default index into CO_NAMES), or None when it cannot be read."""
+    w = (v or "").strip().lower()
+    if w in ("", "off", "no"):
+        return False, 1
+    if w in ("on", "yes", "coop", "co-op"):
+        return True, 1
+    if w in ("teams", "team"):
+        return True, 2
+    return None
+
+
+def coop_team(style, p):
+    """The side player *p* (1-4) plays for: *style* 1 co-op (all side 1), 2 teams (1 and 3 / 2 and 4), else *p*."""
+    if p < 1:
+        return 0
+    return 1 if style == 1 else ((p - 1) & 1) + 1 if style == 2 else p
+
+
+def side_scores(style, scores):
+    """{side: its players' scores added up} of *scores* (players 1..4 in order)."""
+    out = {}
+    for i, s in enumerate((scores or [])[:4]):
+        t = coop_team(style, i + 1)
+        out[t] = out.get(t, 0) + to_int(str(s), 0)
+    return out
+
+
+def coop_path():
+    return os.path.join(os.path.dirname(LEVELS["path"] or os.path.join(MODE_DIR, SETTINGS_FILE)), CO_FILE)
+
+
+def load_coop(title):
+    """title.cfg's coop, then the operator's saved choice (pad_settings.cfg) and the records (after load_levels)."""
+    got = parse_coop(title.get("coop", ""))
+    if got is None:
+        log("title.cfg coop = %s: not off, on, coop or teams; no co-op" % title.get("coop"))
+        got = (False, 1)
+    COOP["on"], COOP["def"] = got
+    COOP.update(style=got[1], game=0, best={2: 0, 3: 0, 4: 0}, path=coop_path(), result=None)
+    if not got[0]:
+        return
+    saved = {}
+    if LEVELS["path"] and os.path.isfile(LEVELS["path"]):
+        try:
+            saved = parse(_read(LEVELS["path"]))
+        except Exception:
+            pass
+    if saved.get("coop") in CO_KEYS:
+        COOP["style"] = CO_KEYS.index(saved["coop"])
+    if os.path.isfile(COOP["path"]):
+        try:
+            for ln in _read(COOP["path"]).splitlines():
+                w = ln.split()
+                if len(w) == 2 and w[0] in ("2", "3", "4") and to_int(w[1], 0) > 0:
+                    COOP["best"][int(w[0])] = to_int(w[1], 0)
+        except Exception:
+            log("co-op: %s cannot be read; no records" % COOP["path"])
+    log("co-op: Co-op Play on the settings page (%s by default); now %s; records 2 players %d, 3 players %d, "
+        "4 players %d" % (CO_NAMES[COOP["def"]], CO_NAMES[COOP["style"]], COOP["best"][2], COOP["best"][3],
+                          COOP["best"][4]))
+
+
+def save_coop(why):
+    text = "".join("%d %d\n" % (k, COOP["best"][k]) for k in (2, 3, 4) if COOP["best"][k] > 0)
+    try:
+        tmp = COOP["path"] + ".tmp"
+        with open(tmp, "w") as f:
+            f.write(text)
+        os.rename(tmp, COOP["path"])
+        log("co-op: records saved to %s (%s)" % (COOP["path"], why))
+    except Exception as e:
+        log("co-op: records NOT saved to %s: %s" % (COOP["path"], e))
+
+
+def coop_result(style, scores, players):
+    """The game's end: (title, value, [lines]) to show in attract, or None (one player, or co-op off).  A co-op
+    total that beats its team size's best is the new record (and saved)."""
+    n = min(4, max(int(players or 0), len([s for s in (scores or [])[:4] if to_int(str(s), 0) > 0])))
+    if not style or n < 2:
+        return None
+    sides = side_scores(style, list(scores or [])[:n])
+    if style == 1:
+        total = sides.get(1, 0)
+        new = total > COOP["best"][n]
+        if new:
+            COOP["best"][n] = total
+            save_coop("a new record")
+        log("co-op: game over - %d players, team score %d%s (record %d)" % (n, total, " - NEW CO-OP RECORD" if new
+                                                                           else "", COOP["best"][n]))
+        return ("CO-OP %d PLAYERS" % n, commas(total),
+                ["NEW CO-OP RECORD" if new else "RECORD %s" % commas(COOP["best"][n])])
+    a, b = sides.get(1, 0), sides.get(2, 0)
+    head = "A TIE" if a == b else "TEAM 1 WINS" if a > b else "TEAM 2 WINS"
+    log("teams: game over - team 1 (players 1, 3) %d, team 2 (players 2%s) %d: %s" % (
+        a, ", 4" if n >= 4 else "", b, head))
+    return (head, "TEAM 1 %s  TEAM 2 %s" % (commas(a), commas(b)),
+            ["TEAM 1: PLAYERS 1 AND 3", "TEAM 2: PLAYERS 2 AND 4" if n >= 4 else "TEAM 2: PLAYER 2"])
+
+
+def coop_banner(style, scores):
+    """The ball start's strip: (title, value)."""
+    sides = side_scores(style, scores)
+    if style == 1:
+        return "TEAM SCORE", commas(sides.get(1, 0))
+    return "TEAM SCORES", "TEAM 1 %s  TEAM 2 %s" % (commas(sides.get(1, 0)), commas(sides.get(2, 0)))
+
+
+# ============================================================================ online co-op counts (PAD-2137)
+# A mode's `online = <start|shot|won|end> <count> <n> [<switch>]` lines (Stern's PAD-1479 lines; up to 8 a mode) add n
+# to one of the game's counts, which the score feed's report carries ("counts"), as tools/jjp_emu/jjpmodes.c on_fire.
+ONLINE_WHEN = ("start", "shot", "won", "end")
+ONLINE_MAX = 8                  # lines a mode, and counts a game (Stern's FEED_COUNTS)
+_ONLINE_NAME = re.compile(r"^[A-Za-z0-9_.\-]{1,23}$")
+
+
+def parse_online(v):
+    """One `online` line -> (when, count, n, switch or ""), or None when it cannot be read."""
+    w = (v or "").split()
+    if len(w) not in (3, 4) or w[0] not in ONLINE_WHEN or not _ONLINE_NAME.match(w[1]):
+        return None
+    if not re.match(r"^-?\d+$", w[2]) or int(w[2]) == 0 or (len(w) == 4 and w[0] != "shot"):
+        return None
+    return w[0], w[1], int(w[2]), w[3] if len(w) == 4 else ""
+
+
+def online_lines(fn, v):
+    out = []
+    for ln in (v or "").split("\n"):
+        if not ln.strip():
+            continue
+        got = parse_online(ln)
+        if got is None:
+            log("%s: online = %s: want start, shot, won or end, a count's name (letters, digits, _ - .) and a number "
+                "(shot: a switch after it, if only that one) (ignored)" % (fn, ln))
+        elif len(out) < ONLINE_MAX:
+            out.append(got)
+    return out
 
 
 def _flipper_names(game):
@@ -539,20 +704,24 @@ def _page_class(base):
             self.down, self.held_at, self.open, self.row, self.last = {}, None, False, 0, 0.0
             self.chord, self.opening = False, False
             self.layer = None
+            self.co_until, self.co_drawn = 0.0, None        # PAD-2137: co-op's result in attract
             if not (self.left and self.right):
                 log("settings page: no flipper buttons found (left %s, right %s); title.cfg's levels only" % (
                     self.left, self.right))
-                return
-            for n in (self.left, self.right):
-                self.add_switch_handler(name=n, event_type="active", delay=None, handler=self.page_down)
-                self.add_switch_handler(name=n, event_type="inactive", delay=None, handler=self.page_up)
+                if not COOP["on"]:
+                    return
+            else:
+                for n in (self.left, self.right):
+                    self.add_switch_handler(name=n, event_type="active", delay=None, handler=self.page_down)
+                    self.add_switch_handler(name=n, event_type="inactive", delay=None, handler=self.page_up)
             q = getattr(game, "modes", None)
             if q is not None and self not in q:
                 try:
                     q.add(self)
                 except Exception:
                     log("settings page: the game would not take it: %s" % traceback.format_exc())
-            log("settings page ready: hold %s and %s for %d s in attract" % (self.left, self.right, PAGE_HOLD))
+            if self.left and self.right:
+                log("settings page ready: hold %s and %s for %d s in attract" % (self.left, self.right, PAGE_HOLD))
 
         def page_down(self, sw):
             self.down[sw.name] = True
@@ -586,11 +755,13 @@ def _page_class(base):
         def mode_tick(self):
             try:
                 now = time.time()
+                if COOP["on"] and not self.open:
+                    self.co_tick(now)
                 if self.open:
                     if now - self.last >= PAGE_IDLE and not (self.down.get(self.left) or self.down.get(self.right)):
                         self.close("%d s with no press" % PAGE_IDLE)
                     return
-                if self.down.get(self.left) and self.down.get(self.right) and not _in_game(self.game):
+                if self.left and self.down.get(self.left) and self.down.get(self.right) and not _in_game(self.game):
                     if self.held_at is None:
                         self.held_at = now
                     elif now - self.held_at >= PAGE_HOLD:
@@ -600,8 +771,31 @@ def _page_class(base):
             except Exception:
                 log("settings page: %s" % traceback.format_exc())
 
+        def co_tick(self, now):
+            """PAD-2137: a co-op or teams game's result, CO_RESULT seconds once the game is back in attract."""
+            if COOP.get("result") is not None and not _in_game(self.game):
+                res, COOP["result"] = COOP["result"], None
+                self.co_until, self.co_drawn = now + CO_RESULT, res
+                fake = {"cfg": {"panel_color": "000000"}, "total": 0, "title": res[0]}
+                scr = (True, res[1], dict((k, (t, 0xffd040 if k == 0 else 0xffffff)) for k, t in enumerate(res[2])))
+                log("co-op: in attract for %d s - %s, %s, %s" % (CO_RESULT, res[0], res[1], " / ".join(res[2])))
+                try:
+                    tcp = unity_client(self.game)
+                    if tcp is not None:
+                        unity_panel(tcp, fake, -1, scr)
+                    else:
+                        self.layer = panel_layer(self.game, fake, -1, scr)
+                except Exception:
+                    log("co-op: drawing the result failed: %s" % traceback.format_exc())
+            elif self.co_drawn is not None and (now >= self.co_until or _in_game(self.game)):
+                self.co_drawn, self.layer = None, None
+                tcp = unity_client(self.game)
+                if tcp is not None:
+                    unity_clear(tcp)
+
         def page_open(self):
             self.open, self.opening, self.row, self.last, self.held_at = True, True, 0, time.time(), None
+            self.co_drawn = None
             log("settings page: OPEN")
             self.draw()
 
@@ -612,9 +806,10 @@ def _page_class(base):
                 saved = "saved to %s" % LEVELS["path"]
             except Exception as e:
                 saved = "NOT saved (%s)" % e
-            log("settings page: CLOSED (%s), %s: handicap %s, difficulty %s" % (
+            log("settings page: CLOSED (%s), %s: handicap %s, difficulty %s%s" % (
                 why, saved, " ".join("%+d" % x for x in LEVELS["hc"]) if LEVELS["hc_on"] else "off",
-                DF_NAMES[LEVELS["df"]] if LEVELS["df_on"] else "off"))
+                DF_NAMES[LEVELS["df"]] if LEVELS["df_on"] else "off",
+                (", co-op play %s" % CO_NAMES[COOP["style"]]) if COOP["on"] else ""))
             self.layer = None
             tcp = unity_client(self.game)
             if tcp is not None:
@@ -639,7 +834,7 @@ def _page_class(base):
 
 # ============================================================================ the mode files
 #: keys a mode file may give on several lines (PAD-1508), newline-joined as mkjjpmodes.py reads them
-REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "penalty": 8}
+REPEATABLE = {"shot_points": 8, "start_also": 3, "sound_at": 8, "penalty": 8, "online": 8}
 
 
 def parse(text, into=None):
@@ -707,6 +902,7 @@ def load_modes(game, d):
         # PAD-2130: the values as written; each start scales them for the player up
         m["base"] = dict((k, m[k]) for k in ("seconds", "complete", "ball_save", "mb_save", "start_count"))
         m["hc_off"] = (cfg.get("use_handicap") or "yes").strip().lower() == "no"
+        m["online"] = online_lines(fn, cfg.get("online", ""))      # PAD-2137
         if cfg.get("video_mode"):            # PAD-1675: a video mode (padvideo_proc.py)
             m["vmode"] = PV.read_files(d, cfg["video_mode"])
             m["cooldown"] = max(int(m.get("cooldown") or 0), 5)
@@ -985,10 +1181,12 @@ def _runtime_class(base):
             self.last_running = None
             self.extra_seen = -1
             self.rules_at = 0.0
+            self.co_cur, self.co_banner_until, self.co_sc, self.co_n = None, 0.0, [0, 0, 0, 0], 0   # PAD-2137
             seen = []
             self.blocks = PBK.Player(PBK.Host(self, {"log": log, "award": pad_award, "balls": _balls_in_play,
                                                      "player": _player_index, "item": _item, "priority": PRIORITY,
-                                                     "running": _running_modes}), modes)
+                                                     "running": _running_modes,
+                                                     "side": lambda g: self.pad_side_key()}), modes)
             want_all = any("valid_playfield" in m.get("start_on", ()) for m in modes) or any(
                 m["blocks"].any_switch() for m in self.blocks.modes)
             names = list(_switch_names(game).values()) if want_all else []
@@ -1054,6 +1252,12 @@ def _runtime_class(base):
         def evt_game_starting(self):
             self.ball_live = False
             self.pad_ball_over = True
+            COOP["game"] = COOP["style"] if COOP["on"] else 0          # PAD-2137: latched for the game
+            self.co_cur, self.co_banner_until, self.co_sc, self.co_n = None, 0.0, [0, 0, 0, 0], 0
+            if COOP["on"]:
+                log("co-op: game start - %s" % ("Co-op: the players are one team" if COOP["game"] == 1 else
+                                                 "Teams: players 1 and 3 against 2 and 4" if COOP["game"] == 2 else
+                                                 "Off: each player for themselves"))
             self.pad_feed("game_start")
             tr = _state["trace"]
             if tr is not None:
@@ -1064,7 +1268,7 @@ def _runtime_class(base):
             for m in self.pad_modes:
                 self.pad_stop(m, "")
                 m["hits"] = 0
-                m.update(combo_at=0, ran_game=False, score_fired=set(), runs_game=0, ended_at=0.0)
+                m.update(combo_at=0, ran_game=False, score_fired=set(), runs_game=0, ended_at=0.0, side_st={})
                 for a in m.get("start_also", ()):
                     a["got"] = 0
             self.blocks.game_start()
@@ -1081,6 +1285,7 @@ def _runtime_class(base):
             self.mb_since, self.mb_was = 0.0, False
             self.last_running = None
             self.extra_seen = -1
+            self.pad_side_turn()                    # PAD-2137: the side up's progress
             self.blocks.ball_start()
             for m in self.pad_modes:
                 m["ran_ball"], m["combo_at"] = False, 0
@@ -1100,6 +1305,76 @@ def _runtime_class(base):
                 log("points scale: game.score(1000) scored %r (score %r -> %r, multiplier %r)" % (
                     got, before, pad_score(self.game), getattr(self.game, "multiplier", 1)))
                 self.write_port(got)
+            self.pad_coop_scores()
+            if COOP["game"] and self.co_n >= 2:     # PAD-2137: the sides' scores for 4 s
+                self.co_banner_until = time.time() + CO_BANNER
+                t, v = coop_banner(COOP["game"], self.co_sc[:self.co_n])
+                log("co-op: ball start, player %d (side %d) - %s %s" % (
+                    _player_index(g) + 1, self.pad_side(), t, v))
+                self.panel_key = None
+                self.pad_draw()
+
+        # ------------------------------------------------------------ co-op and teams (PAD-2137)
+        def pad_side(self):
+            """The side of the player up: 1 in co-op, 1 or 2 in teams, else the player (1-4)."""
+            return coop_team(COOP["game"], _player_index(self.game) + 1)
+
+        def pad_side_key(self):
+            """What per-player progress is kept under: the player index (0-3) with co-op off, else the side."""
+            return ("side", self.pad_side()) if COOP["game"] else _player_index(self.game)
+
+        def pad_coop_scores(self):
+            """The players' scores (the highest seen: a game empties its players as it ends) and their count."""
+            sc = _all_scores(self.game)
+            self.co_n = max(self.co_n, min(4, len(sc)))
+            for i, v in enumerate(sc[:4]):
+                if v > self.co_sc[i]:
+                    self.co_sc[i] = v
+            return self.co_sc
+
+        def pad_side_score(self):
+            """start_score's score: the player's, or in co-op and teams the side's added up."""
+            if not COOP["game"]:
+                return pad_score(self.game)
+            sc = list(self.pad_coop_scores())
+            p = _player_index(self.game)
+            if 0 <= p < 4:
+                sc[p] = max(sc[p], to_int(str(pad_score(self.game)), 0))
+            return side_scores(COOP["game"], sc[:max(self.co_n, p + 1)]).get(self.pad_side(), 0)
+
+        SIDE_KEYS = ("hits", "combo_at", "combo_time", "ran_game", "runs_game", "ended_at")
+
+        def pad_side_turn(self):
+            """Teams: a ball of the other side's puts its progress up (each mode's start count, start_also hits,
+            combo, start_once / start_max marks, cooldown).  Co-op shares one side, as the game's players do."""
+            if COOP["game"] != 2:
+                self.co_cur = None
+                return
+            side = self.pad_side()
+            if side == self.co_cur:
+                return
+            for m in self.pad_modes:
+                st = m.setdefault("side_st", {})
+                if self.co_cur is not None:
+                    st[self.co_cur] = (dict((k, m.get(k)) for k in self.SIDE_KEYS),
+                                       [a["got"] for a in m.get("start_also", ())])
+                kept, got = st.get(side, ({"hits": 0, "combo_at": 0, "combo_time": 0, "ran_game": False,
+                                           "runs_game": 0, "ended_at": 0.0}, None))
+                m.update(kept)
+                for i, a in enumerate(m.get("start_also", ())):
+                    a["got"] = got[i] if got and i < len(got) else 0
+            if self.co_cur is not None:
+                log("teams: side %d up - its modes' progress (was side %d's)" % (side, self.co_cur))
+            self.co_cur = side
+
+        def pad_online(self, m, when, sw=None):
+            """A mode's online lines for *when* (start, shot, won, end): add to the score feed's counts."""
+            fd = _state.get("feed")
+            for w, count, n, only in m.get("online") or ():
+                if w != when or (when == "shot" and only and only != sw):
+                    continue
+                if fd is not None and fd.online_add(count, n):
+                    log('"%s": online %s: %s %+d (now %d)' % (m["name"], when, count, n, fd.counts.get(count, 0)))
 
         def evt_ball_saved(self):
             self.pad_event("ball_saved")
@@ -1126,6 +1401,7 @@ def _runtime_class(base):
                 sc, n = _all_scores(g), len(_items(getattr(g, "players", None)))
                 if what == "game_start":
                     fd.game_start()
+                    fd.coop = COOP["game"]                  # PAD-2137: "cooperation" / "team" with 2+ players
                 elif what == "ball_start":
                     fd.ball_start(player, to_int(str(ball), 0), sc, n)
                 elif what == "ball_end":
@@ -1156,8 +1432,16 @@ def _runtime_class(base):
             self.pad_stop_all("slam tilt" if slam else "tilt")
 
         def evt_game_ending(self):
+            self.pad_stop_all("the game ended")         # PAD-2137: a mode's end counts go in the report
+            self.pad_coop_scores()
             self.pad_feed("game_end")
-            self.pad_stop_all("the game ended")
+            if COOP["game"]:
+                try:
+                    COOP["result"] = coop_result(COOP["game"], self.co_sc[:self.co_n], self.co_n)
+                    if COOP["result"] is None:
+                        log("co-op: game over - one player: no team result")
+                except Exception:
+                    log("co-op: the game's result: %s" % traceback.format_exc())
             tr = _state["trace"]
             if tr is not None:
                 try:
@@ -1318,11 +1602,15 @@ def _runtime_class(base):
                 return
             self.rules_at = now
             g = self.game
-            player, score = _player_index(g), pad_score(g)
+            player = self.pad_side_key()           # PAD-2137: in co-op and teams the side, by its total
+            score = self.pad_side_score() if any(m.get("start_score", 0) > 0 for m in self.pad_modes) else 0
+            if COOP["game"]:
+                self.pad_coop_scores()
             for m in self.pad_modes:
                 if m.get("start_score", 0) > 0 and score >= m["start_score"] and player not in m["score_fired"]:
                     m["score_fired"].add(player)
-                    self.pad_fire(m, "start_score %d reached (%d)" % (m["start_score"], score))
+                    self.pad_fire(m, "start_score %d reached (%d%s)" % (
+                        m["start_score"], score, (", side %d's total" % self.pad_side()) if COOP["game"] else ""))
             extra = _extra_balls(g)
             if extra >= 0:
                 if self.extra_seen >= 0 and extra > self.extra_seen:
@@ -1361,7 +1649,11 @@ def _runtime_class(base):
             m["left"] = float(m["seconds"])
             if m.get("blocks") is not None:        # PAD-2039: a run starts with its own title and music
                 m["title"], m["music"] = m["title0"], m["music0"]
-            log("%s: STARTED (%s)" % (m["name"], ("%d s" % m["seconds"]) if m["seconds"] > 0 else "until the ball ends"))
+            log("%s: STARTED (%s)%s" % (m["name"], ("%d s" % m["seconds"]) if m["seconds"] > 0 else "until the ball ends",
+                                        (" for side %d, start %d this game" % (self.pad_side(), m["runs_game"]))
+                                        if COOP["game"] else ""))
+            m["end_why"] = None
+            self.pad_online(m, "start")                # PAD-2137
             self.pad_sound(m, "sound_start")
             m.update(mb_served=False, mb_at=0.0, one_since=0.0, added=0)
             self.pad_music(m, True)
@@ -1463,6 +1755,7 @@ def _runtime_class(base):
             log("%s: shot %d%s on %s: %d points (player score %s)" % (
                 m["name"], m["made"], (" of %d" % m["complete"]) if m["complete"] > 0 else "", name, got,
                 pad_score(self.game)))
+            self.pad_online(m, "shot", name)           # PAD-2137
             if not m.get("shot_every") or m["made"] % m["shot_every"] == 0:
                 self.pad_sound(m, "sound_shot")
             self.pad_coil(m, "coil_shot")
@@ -1479,6 +1772,7 @@ def _runtime_class(base):
                 log("%s: COMPLETED, bonus %d, mode total %d" % (m["name"], bonus, m["total"]))
                 self.pad_sound(m, "sound_complete")
                 self.pad_coil(m, "coil_complete")
+                m["end_why"] = "completion"
                 self.pad_stop(m, "")
                 return
             self.pad_draw()
@@ -1492,6 +1786,12 @@ def _runtime_class(base):
                 self.layer = None
             m["running"] = False
             m["ended_at"] = time.time()           # cooldown (PAD-1508)
+            ow = m.get("end_why") or why or ""      # PAD-2137: online won / end
+            if ow in ("completion", "won") or ow.startswith("end shot") or (
+                    ow == "time ran out" and not m.get("end_shots") and m.get("complete", 0) <= 0):
+                self.pad_online(m, "won")
+            self.pad_online(m, "end")
+            m["end_why"] = None
             for x in self.pad_modes:              # a mode inside this one ends with it (PAD-1508)
                 if x.get("inside_mode") is m and x["running"]:
                     self.pad_stop(x, "the mode it runs inside ended")
@@ -1542,6 +1842,8 @@ def _runtime_class(base):
                     held = m.get("held")
                     if held and now >= held[1]:
                         self.pad_unhold(m)
+                if self.co_banner_until and now >= self.co_banner_until:     # PAD-2137: the banner's 4 s are up
+                    self.pad_draw()
                 if self.blocks.modes:                 # PAD-2039
                     self.blocks.tick()
                     if self.panel_key is None and self.shown is not None and self.shown["running"]:
@@ -1942,6 +2244,20 @@ def _runtime_class(base):
 
         def _pad_draw(self, timer_only):
             m = self.shown
+            if self.co_banner_until and (m is None or not m["running"]):
+                if time.time() < self.co_banner_until:      # PAD-2137: the sides' scores at a ball's start
+                    if self.panel_key != ("coop",):
+                        self.panel_key = ("coop",)
+                        t, v = coop_banner(COOP["game"], self.co_sc[:self.co_n])
+                        fake = {"cfg": {"panel": "top"}, "title": t, "total": v}
+                        tcp = unity_client(self.game)
+                        if tcp is not None:
+                            unity_panel(tcp, fake, -1)
+                            self.unity_sent = time.time()
+                        else:
+                            self.layer = panel_layer(self.game, fake, -1)
+                    return
+                self.co_banner_until, self.panel_key = 0.0, None
             if m is not None and m["running"] and m["cfg"].get("panel", "middle") == "none" and m.get("media_layers") \
                     and unity_client(self.game) is None:
                 if self.panel_key != ("media", m["file"]):
@@ -2227,6 +2543,9 @@ class Feed(object):
         self.in_game = False
         self.scores, self.players, self.player, self.ball = [0, 0, 0, 0], 0, 0, 0
         self.challenge = None
+        self.coop = 0                       # PAD-2137: the game's co-op style (1 co-op, 2 teams), set at its start
+        self.campaign = self.team = self.machine = self.key = ""      # PAD-2137: online co-op (make_feed)
+        self.counts, self.count_order, self.counts_full_said = {}, [], False
         self.score_at, self.hold_until = 0.0, 0.0
         self.t0 = time.time()
         self.queue = []
@@ -2243,6 +2562,8 @@ class Feed(object):
         self.in_game = True
         self.scores, self.players, self.player, self.ball = [0, 0, 0, 0], 1, 0, 0
         self.challenge = challenge
+        self.coop = 0
+        self.counts, self.count_order, self.counts_full_said = {}, [], False     # PAD-2137: each game from nothing
         self._live("game_start")
 
     def ball_start(self, player, ball, scores, players):
@@ -2292,12 +2613,39 @@ class Feed(object):
         t = int(time.time())
         return str(t) if t > 1000000000 else "null"
 
+    def game_type(self):
+        if self.challenge:
+            return "challenge"
+        if self.coop and self.players >= 2:              # PAD-2137: Stern's words
+            return "cooperation" if self.coop == 1 else "team"
+        return "standard"
+
     def report_json(self):
-        return ('{"source":"PAD score feed","game":%s,"port":%s,"game_number":%d,"game_type":"%s","challenge":%s,'
+        body = ('{"source":"PAD score feed","game":%s,"port":%s,"game_number":%d,"game_type":"%s","challenge":%s,'
                 '"time":%s,"players":%d,"scores":%s,"insider":null}' % (
                     _json_str(self.title), _json_str(self.port_name), self.games,
-                    "challenge" if self.challenge else "standard", _json_str(self.challenge), self._time(),
+                    self.game_type(), _json_str(self.challenge), self._time(),
                     max(1, self.players), self._scores()))
+        return online_json(body, self.campaign, self.team, self.machine, self.key,
+                           [(k, self.counts[k]) for k in self.count_order])
+
+    def online_add(self, name, n):
+        """PAD-2137: add *n* to this game's count *name* (a mode's online line); False when it is not kept (no game
+        in play, a bad name, or this game has 8 counts already)."""
+        if not self.in_game:
+            return False
+        if not _ONLINE_NAME.match(name or "") or (name not in self.counts and len(self.counts) >= ONLINE_MAX):
+            if not self.counts_full_said:
+                self.counts_full_said = True
+                log('online co-op: count "%s" not kept - %s' % (
+                    (name or "")[:30], "this game has 8 counts already" if _ONLINE_NAME.match(name or "")
+                    else "a count's name is letters, digits, _ - ."))
+            return False
+        if name not in self.counts:
+            self.counts[name] = 0
+            self.count_order.append(name)
+        self.counts[name] += int(n)
+        return True
 
     def live_json(self, event):
         self.seq += 1
@@ -2385,6 +2733,20 @@ class Feed(object):
                 log("score feed: game %d DROPPED after %d tries" % (number, self.TRIES))
 
 
+def online_json(body, campaign, team, machine, key, counts):
+    """PAD-2137: online co-op's fields after a report's "insider", as Stern's (tools/jjp_emu/jjp_feed.c
+    feed_online_json): the campaign, team, machine and join key (with a campaign), then the game's counts (with a
+    campaign, or any count)."""
+    if not campaign and not counts:
+        return body
+    out = body[:-1]
+    if campaign:
+        out += ',"campaign":%s,"team":%s,"machine":%s,"key":%s' % (
+            _json_str(campaign), _json_str(team), _json_str(machine), _json_str(key))
+    out += ',"counts":{%s}' % ",".join("%s:%d" % (_json_str(k), v) for k, v in counts[:ONLINE_MAX])
+    return out + "}"
+
+
 def make_feed(mode_dir):
     """The score feed scorefeed.cfg in the mode folder asks for, or None (no file, ``off``, or an address the
     machine cannot post to: said in the log)."""
@@ -2392,9 +2754,13 @@ def make_feed(mode_dir):
     if not os.path.isfile(path):
         return None
     url, title, port_name, live, off = "", "", "", False, False
+    online = {"online": "", "team": "", "machine": "", "key": ""}      # PAD-2137: online co-op
     for raw in _read(path).splitlines():
         ln = raw.strip()
-        if ln.startswith("feed "):
+        w = ln.split(None, 1)
+        if len(w) == 2 and w[0] in online:
+            online[w[0]] = w[1].strip()[:47 if w[0] == "key" else 31]
+        elif ln.startswith("feed "):
             url = ln[5:].strip()
         elif ln.startswith("title "):
             title = ln[6:].strip()
@@ -2417,8 +2783,12 @@ def make_feed(mode_dir):
         return None
     fd = Feed(url, m.group(1), int(m.group(2) or 80), m.group(3) or "/", title or "Spooky game",
               port_name or "", live)
+    fd.campaign, fd.team, fd.machine, fd.key = online["online"], online["team"], online["machine"], online["key"]
     _state["feed"] = fd
     log("score feed: armed - each game's scores to %s%s" % (url, " (and the live events)" if live else ""))
+    if fd.campaign:
+        log('score feed: online co-op - campaign "%s", team "%s", machine "%s"%s' % (
+            fd.campaign, fd.team, fd.machine, ", with a join key" if fd.key else ""))
     return fd
 
 

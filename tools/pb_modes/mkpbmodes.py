@@ -1157,13 +1157,39 @@ def level_lines(modes, port):
     t = modes[0] if modes else {}
     _p, (hc_on, hc) = MJ.parse_handicap(t.get("handicap", ""))
     _p, (df_on, df) = MJ.parse_difficulty(t.get("difficulty", ""))
-    if not (hc_on or df_on):
+    _p, (co_on, _co) = MJ.parse_coop(t.get("coop", ""))      # PAD-2137: the page's co-op row needs the buttons too
+    if not (hc_on or df_on or co_on):
         return []
     ids = port.get("switch_ids") or {}
-    out = ["levels %d %s %d %d" % (int(hc_on), " ".join("%d" % x for x in hc), int(df_on), df)]
+    out = ["levels %d %s %d %d" % (int(hc_on), " ".join("%d" % x for x in hc), int(df_on), df)] if hc_on or df_on else []
     if ids.get("left_button") is not None and ids.get("right_button") is not None:
         out.append("pbuttons %d %d" % (ids["left_button"], ids["right_button"]))
     return out
+
+
+def coop_lines(modes):
+    """PAD-2137: title.cfg's coop (every mode carries the title's keys): ``coop 1`` the Co-op Play row with Co-op by
+    default, ``coop 2`` with Teams; nothing when it is off (pbmodes.h has no row then)."""
+    t = modes[0] if modes else {}
+    _p, (on, style) = ms().MJ.parse_coop(t.get("coop", ""))
+    return ["coop %d" % style] if on else []
+
+
+def online_lines(m, port):
+    """PAD-2137: a mode's ``online`` lines as pbmodes.h reads them: ``online <when 0-3> <count> <n> <switch id|-1>``."""
+    MJ, out = ms().MJ, []
+    for ln in (m.get("online") or "").split("\n"):
+        if not ln.strip():
+            continue
+        why, got = MJ.parse_online(ln)
+        if why:
+            continue
+        when, count, n, sw = got
+        ids = _ids(sw, port["switch_ids"], True) if sw else []
+        if sw and not ids:
+            continue                                # a switch the game has not: the checker says so
+        out.append("online %d %s %d %s" % (MJ.ONLINE_WHEN.index(when), count, n, ids[0] if ids else "-1"))
+    return out[:8]
 
 
 def cfg_text(modes, port, font=None):
@@ -1183,11 +1209,13 @@ def cfg_text(modes, port, font=None):
     gm = port.get("game_mode_addr") or {}
     index = {m.get("name"): k for k, m in enumerate(modes)}
     out += level_lines(modes, port)                 # PAD-2130
+    out += coop_lines(modes)                        # PAD-2137
     for m in modes:
         out.append("mode")
         out.append("title %s" % (m.get("title") or m.get("name") or "MODE")[:47])
         if (m.get("use_handicap") or "yes").strip().lower() == "no":
             out.append("hc_off 1")
+        out += online_lines(m, port)                # PAD-2137
         parent = (m.get("inside") or "").strip()
         if parent in index and parent != m.get("name"):
             out.append("inside %d" % index[parent])

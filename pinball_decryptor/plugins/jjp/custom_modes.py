@@ -84,6 +84,7 @@ FORM_GROUPS = (
                                         "score_table_font_line", "score_table_every", "score_table_seconds")),
     # PAD-2019: its rows in the game's operator menu (SETTINGS, CUSTOM CODE); its code reads them
     ("Operator settings", ("setting",)),
+    ("Online co-op", ("online",)),   # PAD-2137
 )
 #: mode keys the form does not show: ``code`` is set when a mode is made with blocks or in C++
 #: (the New mode window, PAD-1384) and shown as how the mode is made
@@ -98,6 +99,7 @@ DEFAULTS = {
     "video_at": "0 0 100 100", "video_loop": "yes",
     "coil_hold_on": "shots", "coil_holds": "off",
     "use_handicap": "yes", "handicap": "off", "difficulty": "off",   # PAD-2130
+    "coop": "off",   # PAD-2137
     "combo_seconds": "5", "start_count_reset": "game", "start_once": "no",
     "points_ladder": "fixed",
     "game_sounds": "all", "hold_ball": "no",    # PAD-1971
@@ -168,6 +170,9 @@ LABELS = {
     # PAD-2130: rows in the operator menu that make our modes easier or harder
     "handicap": "Handicap for each player", "difficulty": "Custom mode difficulty",
     "use_handicap": "Handicap and difficulty change it",
+    # PAD-2137: a row in the operator menu that lets the players of one game play as one team or two
+    "coop": "Co-op and teams",
+    "online": "Online co-op counts (one a line: start, shot, won or end, then a count and a number)",
     "start_on": "Starts on a game event", "start_after": "Starts after a game mode ends",
     "start_score": "Starts at a score", "start_combo": "Starts on a combo (in order)",
     "combo_seconds": "Combo seconds between shots", "start_count_reset": "Start count resets every",
@@ -214,7 +219,7 @@ LABELS = {
 #: title.cfg keys the title settings show (game is fixed by the port report)
 TITLE_FORM = ("font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
               "panel_color", "panel", "panel_at", "title_at", "value_at", "timer_at",
-              "game_modes", "hold_multiballs", "ingame_state", "coil_holds", "handicap", "difficulty", "hud_bar",
+              "game_modes", "hold_multiballs", "ingame_state", "coil_holds", "handicap", "difficulty", "coop", "hud_bar",
               "game_type_normal", "game_type_title", "game_type_hint", "game_type_at",
               "game_type_panel_color", "game_type_bar_color", "game_type_title_color", "game_type_item_color",
               "game_type_pick_color", "game_type_pick_bar_color", "game_type_hint_color",

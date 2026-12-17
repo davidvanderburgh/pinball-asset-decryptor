@@ -51,6 +51,7 @@ FORM_GROUPS = (
                 "timer_color", "panel_color")),
     ("Balls", ("multiball", "multiball_on", "add_ball", "ball_save")),
     ("Coils", ("coil_start", "coil_shot", "coil_complete", "coil_hold", "coil_hold_on")),
+    ("Online co-op", ("online",)),                                    # PAD-2137
     # PAD-1508: Spike 2's rules (tools/jjp_emu/MODES.md "Spike 2's rules")
     ("Rules from Spike 2", ("shot_points", "points_ladder", "end_shots", "penalty", "start_also", "start_max",
                             "cooldown", "start_needs", "sound_at", "sound_shot_every", "lamp_pattern",
@@ -58,7 +59,7 @@ FORM_GROUPS = (
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color",
               "timer_color", "panel_color", "lamp_color", "lamp_blink", "coil_holds",
-              "handicap", "difficulty")                             # PAD-2130
+              "handicap", "difficulty", "coop")                     # PAD-2130, PAD-2137
 
 
 def screen_keys_out(port):
@@ -95,6 +96,7 @@ DEFAULTS = {
     "start_hold": "no",
     "points_ladder": "fixed",
     "use_handicap": "yes", "handicap": "off", "difficulty": "off",   # PAD-2130
+    "coop": "off",   # PAD-2137
 }
 LABELS = {
     "name": "Name", "title": "Title on the screen", "start": "Started by", "start_count": "Hits to start",
@@ -113,6 +115,9 @@ LABELS = {
     # PAD-2130: settings on the machine that make our modes easier or harder
     "handicap": "Handicap for each player", "difficulty": "Custom mode difficulty",
     "use_handicap": "Handicap and difficulty change it",
+    # PAD-2137: a setting on the machine that lets the players of one game play as one team or two
+    "coop": "Co-op and teams",
+    "online": "Online co-op counts (one a line: start, shot, won or end, then a count and a number)",
     "start_on": "Starts on a game event", "start_after": "Starts after a game mode ends",
     "start_score": "Starts at a score", "start_combo": "Starts on a combo (in order)",
     "combo_seconds": "Combo seconds between shots", "start_count_reset": "Start count resets every",

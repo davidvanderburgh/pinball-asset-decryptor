@@ -148,7 +148,12 @@ static int maps_has(unsigned long a, unsigned long l, unsigned how) { (void)a; (
 /* PAD-2015: the co-op cards' drawing in the section owns its pictures as this mode, and names films with these */
 static int str_eq(const char *a, const char *b)
 { if (!a || !b) return 0; while (*a && *a == *b) { a++; b++; } return *a == *b; }
-static const struct pm_mode drawn_owner = { "co-op cards", 0, 0, 0, 0, 0 };
+static const struct pm_mode drawn_owner = { "drawn screens", 0, 0, 0, 0, 0 };
+/* PAD-2152: the modes' drawn set beside the co-op cards' - declared before the section in the runtime */
+#define DRAWN_COOP 0
+#define DRAWN_MODES 1
+static char drawn_hud[72];
+static int str_starts(const char *s, const char *p) { while (*p && *s == *p) { s++; p++; } return !*p; }
 static void str_copy(char *dst, unsigned cap, const char *src, unsigned n)
 { unsigned i; for (i = 0; i < n && i + 1 < cap && src[i]; i++) dst[i] = src[i]; dst[i] = 0; }
 @SECTION@

@@ -115,5 +115,5 @@ def test_the_audio_tab_offers_them_on_transformers():
         pytest.skip("no Transformers Spike 3 profile")
     assert S3MU.is_spike3(prof)
     assert SMo.title_refusal(prof) == ""
-    # the rest of the sound pane stays Spike 2's
-    assert "only the music modes" in SMo.title_refusal(prof, turns=True)
+    # PAD-2145: sounds in turn go on Spike 3 too, so the rest of the sound pane is offered as well
+    assert SMo.title_refusal(prof, turns=True) == ""

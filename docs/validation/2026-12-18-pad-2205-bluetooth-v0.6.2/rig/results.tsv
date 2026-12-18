@@ -1,0 +1,4 @@
+godzilla_le-v050	3	pass	195	VERDICT godzilla_le-v050 pass 194s DECLINED (expected) no compatible interfaces discovered; stock game unchanged
+godzilla_le-v062	1	pass	297	VERDICT godzilla_le-v062 pass 296s ARMED attract=47s shots=33
+godzilla_pro-v062	5	pass	253	VERDICT godzilla_pro-v062 pass 252s ARMED attract=86s shots=8
+king_kong_pro-v062	1	pass	208	VERDICT king_kong_pro-v062 pass 207s ARMED attract=43s shots=8

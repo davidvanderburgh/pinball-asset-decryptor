@@ -1,0 +1,2 @@
+c2501a0293b5cf52191b47baa4839011074f0eb5d723a0113ea6235aac5ea468  /mnt/c/tmp/PAD-2205/store/bluetooth/spike-pinball-bluetooth-arm64.tar.gz
+255b858c66beb0892ac818033975a6356112d36e998039e1a31962e60ee8f37a  /mnt/c/tmp/PAD-2205/store/bluetooth/spike-pinball-bluetooth-armv7.tar.gz

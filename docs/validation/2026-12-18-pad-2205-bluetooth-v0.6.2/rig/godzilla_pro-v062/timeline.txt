@@ -1,0 +1,7 @@
+15:17:55 +1s rig 5 (/home/david/padslots/5/root): godzilla_pro-v062 off /mnt/d/Pinball/images/Stern/spike2/godzilla_pro-1_17_0_spike2.Release.8G.sdcard.raw, x1 once in attract
+15:17:55 +1s run started (watch.sh 30; /home/david/padslots/5/rigjob.godzilla_pro-v062/watch.log)
+15:19:20 +86s attract at 86s (state=attract)
+15:21:20 +206s no attract clip by 206s; going on
+15:21:27 +213s switches: select=25 plus=26 minus=27 back=28 lf=60 rf=59 action=34 start=36
+15:22:02 +248s his menu said:       1 spikebt: godzilla_pro-1.17: menu hooks armed - simulated pairing, native music preview
+15:22:06 +252s rig stopped: 0 process(es) left (must be 0)

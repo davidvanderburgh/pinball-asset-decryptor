@@ -68,7 +68,7 @@ def test_every_shipped_build_but_turtles_pro_158_has_a_route():
     # PAD-1271 .. PAD-1293: the Spike 3 ports had no route; Star Wars ELG's has the clip v2 route ("surface") since
     # PAD-1323, and PAD-1380 named every drafted port's play bank, each one's clip seen on the glass in the emulator
     spike3 = [p for p in MP.profiles().values() if p.arch == "a64"]
-    assert len(spike3) == 12                                  # PAD-1504/1553: Pokemon LE/Pro 0.87; PAD-2016: 0.88
+    assert len(spike3) == 13                                  # PAD-2204: WD 0.95; PAD-1504/1553: Pokemon LE/Pro 0.87; PAD-2016: 0.88
     # PAD-2150: AC/DC Remastered's port is for its light shows, with no clip route
     assert {CV.title_key(p): CV.route_of(p) for p in spike3 if CV.route_of(p) != "surface"} == {
         "ac_dc_remastered-0.87": ""}

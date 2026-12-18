@@ -12,8 +12,8 @@ of each common job: installing, extracting a card, swapping a song, a
 video, a picture or the game's text, building and flashing, writing an
 image to an SD card, a multi-boot card, trying it in the emulator and
 moving your mods to a new game version. It opens by itself the first time
-the app starts, and the **Getting started** button in the top bar brings it
-back.
+the app starts. To open it again, press **?** in the top bar and pick
+**Getting started**.
 
 **What you need:**
 
@@ -44,6 +44,10 @@ On **Extract**, choose an empty **Project Folder** (one per game version)
 and press **Extract**. Ticking only **Audio** is enough for a song swap and
 is quicker.
 
+Already extracted this card once? On **Select card**, pick that folder
+under **Existing extraction** instead. The app opens it as the project and
+says what has changed in it, so there is nothing to extract again.
+
 The first extract of a card takes a while: the sounds are decoded by
 running the game's own code. The log at the bottom says what it is doing.
 That folder is now your **project**; the Replace and Write tabs all work
@@ -70,6 +74,8 @@ format and loudness when it builds.
 - **Original** and **Replacement** play side by side, so you can compare.
 - **Length:** your song plays at its own length, longer or shorter than
   the original (on Stern Spike 2 this needs the card built as an image).
+  Want long songs cut to the original's length instead? Tick **Cut to the
+  original's length**.
 - **Too loud or quiet?** Use **Loudness for this clip** beside the
   Replacement player, not your audio editor.
 - Changed your mind? **Remove replacement** drops the pick.
@@ -111,6 +117,6 @@ original card back in (or flash your backup image onto a card).
 - **Other manufacturers** follow the same four steps (pick, extract,
   replace, write); what each one can change is in [Supported
   manufacturers](manufacturers.md).
-- Every tab has a **?** button in the top bar with tips for that tab.
+- The **?** menu in the top bar has **Tips for this tab** on every tab.
 
 The full tour of every tab is [Using the app](using-the-app.md).

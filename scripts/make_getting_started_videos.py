@@ -85,7 +85,9 @@ class App:
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.page.add_init_script("try { localStorage.setItem('pad.log.open', '0'); "
-                                  "localStorage.setItem('pad.lang.seen', '1'); } catch (e) {}")
+                                  "localStorage.setItem('pad.lang.seen', '1'); "
+                                  # the one-time My machines pointer would sit over every shot
+                                  "localStorage.setItem('pad.hint.mymachines', '1'); } catch (e) {}")
         self.page.goto(self.url)
         self.page.wait_for_function("window.__padReady === true", timeout=60000)
         time.sleep(1.5)

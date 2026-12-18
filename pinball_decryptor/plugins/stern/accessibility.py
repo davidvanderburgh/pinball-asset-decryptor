@@ -366,6 +366,7 @@ SPEAK_CARRIERS_A64 = {
     "star_wars_2025_pro_0_84_spike3": (224, 269, 557, 636, 93),
     "transformers_mtmte_le_0_96_spike3": (867, 865, 841, 874, 1058),
     "walking_dead_remastered_le_0_92_spike3": (596, 775, 83, 160, 221),
+    "walking_dead_remastered_le_0_95_spike3": (651, 830, 110, 251, 104),   # PAD-2204
 }
 
 

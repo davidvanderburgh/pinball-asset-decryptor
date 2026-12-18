@@ -1180,6 +1180,11 @@ Proof (2026-12-18, Spike 3 rig, hidden and MUTED, this build's mode64.so, the ca
 - Spare I/O: 90 switches in the switch struct; spare input 8:12 came as the mode's shot, output 9:1 as the pulse, the
   held command and its OFF.
 - Screen game 16/16; its control 15/16, the control's timing as on Pokemon 0.88.
+- PAD CHALLENGE: on the start menu after the game's own two entries, picked, START as the ball started, launched,
+  its 30 s clock ended the ball, one ball, the extra ball refused, its own high score filed and shown in attract.
+- CLIP TEST (`proofs/clipproof.sh`): the new bank f7602695 played, 41.5% of the glass from 1 s after the mode
+  started, 0% before.
+- Spoken scores: see docs/plans/pad1589_accessibility.md (carriers 651 830 110 251 104).
 
 0.95 newly takes EDITION (Attract Mode, id 31) and MUSIC MODE (Audio Content, id 29); 0.92 could not.
 

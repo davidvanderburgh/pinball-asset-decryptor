@@ -83,6 +83,44 @@ def pytest_sessionfinish(session):
 
 
 # ---------------------------------------------------------------------------
+# PAD-2197: PAD_TEST_SHARD=k/n runs only the k-th of n parts of the suite.
+# The macOS CI leg runs as two jobs side by side: on its 3-core runner the
+# whole suite took 87 minutes and kept outgrowing its time cap.  A test file
+# stays whole in one part, picked by a hash of its path, so adding a file
+# never moves the others.  Every xdist worker computes the same split.
+# ---------------------------------------------------------------------------
+
+def shard_of(relpath, count):
+    """The 1-based part (of `count`) a test file belongs to."""
+    import zlib
+    return zlib.crc32(relpath.replace("\\", "/").encode("utf-8")) % count + 1
+
+
+def _parse_shard(value):
+    try:
+        k, n = (int(x) for x in value.split("/"))
+    except ValueError:
+        raise pytest.UsageError("PAD_TEST_SHARD must be k/n, got %r" % value)
+    if not 1 <= k <= n:
+        raise pytest.UsageError("PAD_TEST_SHARD %r: k must be 1..n" % value)
+    return k, n
+
+
+def pytest_collection_modifyitems(config, items):
+    value = os.environ.get("PAD_TEST_SHARD", "").strip()
+    if not value:
+        return
+    k, n = _parse_shard(value)
+    keep, drop = [], []
+    for item in items:
+        rel = os.path.relpath(str(item.path), str(config.rootpath))
+        (keep if shard_of(rel, n) == k else drop).append(item)
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+        items[:] = keep
+
+
+# ---------------------------------------------------------------------------
 # Capability probes
 # ---------------------------------------------------------------------------
 # Tests use these via @pytest.mark.skipif so the suite degrades cleanly on

@@ -50,7 +50,9 @@ concurrency:
 
 jobs:
   test:
-    name: ${{ matrix.os }}
+    # The macOS leg runs as two half-suite jobs, "macos-latest (1/2)" and
+    # "(2/2)"; Linux runs the whole suite in one job (PAD-2197).
+    name: ${{ matrix.os == 'macos-latest' && format('{0} ({1}/2)', matrix.os, matrix.shard) || matrix.os }}
     runs-on: ${{ matrix.os }}
     # A wedged or looping test should fail the job, not hang for the
     # 6-hour default and hold up a release.  Healthy runs take about 10
@@ -63,6 +65,10 @@ jobs:
     # in 23 minutes with only the version string changed (PAD-1638).
     # By 2026-12 macOS legs took 39-57 minutes and slow runners passed the
     # 60-minute cap at 98% twice, nothing stuck (PAD-1830).
+    # By mid 2026-12 the macOS suite took 87 minutes of its 3-core runner and
+    # passed the 90-minute cap at 98% on most releases, nothing stuck.  It now
+    # runs as two jobs side by side, each half the suite in about 45 minutes,
+    # instead of raising the cap a fifth time (PAD-2197).
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -89,6 +95,12 @@ jobs:
               || startsWith(github.event.head_commit.message, 'v8')
               || startsWith(github.event.head_commit.message, 'v9'))
               && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
+        # PAD-2197: the macOS leg is split in two (PAD_TEST_SHARD in its run
+        # step, tests/conftest.py); Linux keeps one job for the whole suite.
+        shard: [1, 2]
+        exclude:
+          - os: ubuntu-latest
+            shard: 2
 
     steps:
       - uses: actions/checkout@v4
@@ -179,6 +191,8 @@ jobs:
       - name: Run tests (macOS)
         if: runner.os == 'macOS'
         shell: bash
+        env:
+          PAD_TEST_SHARD: ${{ matrix.shard }}/2
         run: python -m pytest tests -n auto --dist loadgroup -v --timeout 900 --reruns 2 --reruns-delay 1 -r fER | tee pytest.log
 
       # Every test that failed and then passed on a retry is a FLAKE: it can
@@ -198,7 +212,7 @@ jobs:
             | grep -oE 'tests/[^ ]+' | sort -u > failed.txt || true
           comm -23 rerun.txt failed.txt > flaky.txt
           if [ -s flaky.txt ]; then
-            echo "### Flaky tests on ${{ matrix.os }} (passed on a retry: delete them)" >> "$GITHUB_STEP_SUMMARY"
+            echo "### Flaky tests on ${{ matrix.os }} part ${{ matrix.shard }} (passed on a retry: delete them)" >> "$GITHUB_STEP_SUMMARY"
             while read -r t; do
               echo "- \`$t\`" >> "$GITHUB_STEP_SUMMARY"
               echo "::warning title=Flaky test::$t failed and then passed on a retry; delete it"

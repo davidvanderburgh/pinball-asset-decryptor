@@ -760,9 +760,14 @@ def test_a_running_job_keeps_its_slot_and_copies_take_turns():
     # another account's batch had made, and the two batches copied at once
     lk = cs[cs.index("copy_lock() {"):]
     lk = lk[:lk.index("\n}\n")]
-    assert 'exec 9< "$COPY_LOCK"' in lk and "flock 9" in lk
-    assert not [ln for ln in cs.splitlines() if "exec 9> " in ln and not ln.lstrip().startswith("#")]
-    assert "COPY_LOCK=/tmp/pad-cardstage-copy.lock" in cs
+    assert "pad_copy_lock" in lk and '. "$RIG/copylock.sh"' in cs      # PAD-2207: the shared helper
+    cl = open(os.path.join(RIG, "copylock.sh"), encoding="utf-8").read()
+    tk = cl[cl.index("pad_copy_lock() {"):]
+    tk = tk[:tk.index("\n}\n")]
+    assert 'exec 9< "$lock"' in tk and "flock 9" in tk
+    for src in (cs, cl):
+        assert not [ln for ln in src.splitlines() if "exec 9> " in ln and not ln.lstrip().startswith("#")]
+    assert "echo /tmp/pad-cardstage-copy.lock" in cl
 
 
 def test_a_copy_is_staged_only_whole():
@@ -909,8 +914,10 @@ def test_rigbatch_runs_at_4x_by_default_and_the_copier_follows_it():
     assert 'setsid env ${STAGE:+' in rb                          # a job is a session the cap can stop whole
     assert 'echo $(( 2 * ${#SLOTS[@]} )) > "$OUT/ahead"' in rb
     cs = open(os.path.join(RIG, "cardstage.sh"), encoding="utf-8").read()
-    assert "COPY_LOCK=/mnt/wsl/pad-cardstage-copy.lock" in cs     # one lock for every distro
-    assert "COPY_LOCK=/tmp/pad-cardstage-copy.lock" in cs         # plain Linux, the tests
+    cl = open(os.path.join(RIG, "copylock.sh"), encoding="utf-8").read()
+    assert "COPY_LOCK=$(pad_copy_lock_path)" in cs
+    assert "echo /mnt/wsl/pad-cardstage-copy.lock" in cl          # one lock for every distro
+    assert "echo /tmp/pad-cardstage-copy.lock" in cl              # plain Linux, the tests
     assert cs.count('-ge "$(ahead)" ]; do') == 2 and '"$AHEAD" ]; do' not in cs
 
 

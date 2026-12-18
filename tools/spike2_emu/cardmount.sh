@@ -53,6 +53,8 @@ CACHE_DISK=${PAD_CACHE_DISK_MOUNT:-/mnt/wsl/padcache}
 # PAD-1979: a store this machine has but that a WSL restart unmounted is mounted again here, or said loudly - booting
 # every card off D: quietly made a four-rig sweep fail eight healthy builds (storemount.sh)
 . "$SELF/storemount.sh"
+# the machine's one copy lock (PAD-2207): a plain boot's copier takes turns with every other read off D:
+. "$SELF/copylock.sh"
 store_ensure
 if [ -n "${PAD_CARD_CACHE_DIR:-}" ]; then
     CACHE=$PAD_CARD_CACHE_DIR
@@ -873,6 +875,14 @@ cache_wait() {   # <img> <copy> <stamp> <pidf>
     [ "$total" -gt 0 ] || return 1
     tmb=$(( total / 1048576 ))
     while copier_alive "$pidf" "$copy"; do
+        # PAD-2207: the copier waits for the machine's copy lock (another card copy or a Spike 3 store build is
+        # reading D:). Waiting is not a stall: nothing should move yet, and the copy alone beats both crawling.
+        if [ -e "$copy.lockwait" ]; then
+            echo "[card] waiting to copy $(basename "$img") - one copy off the drive at a time: $(pad_copy_lock_holder)" >&2
+            copy_board_write "$label" "$img" queued 0 "$total"
+            still=0; last=-1
+            sleep 2; continue
+        fi
         # .partial is written sequentially, so its apparent size tracks the
         # position - EXCEPT inside a run of zeros, where conv=sparse seeks
         # and st_size freezes until real data lands (desk-verified during
@@ -953,7 +963,7 @@ cache_pick() {
                 echo "[card] not pre-caching: $other is already copying (one copier at a time)" >&2
                 echo "$img"; return
             fi
-            echo "[card] WARNING: $other is copying too - both copies will crawl on one disk" >&2
+            echo "[card] $other is copying too - this copy waits its turn (one copy off the drive at a time)" >&2
         fi
         if ! cache_make_room "$img" "$copy"; then
             echo "$img"; return
@@ -974,6 +984,16 @@ cache_pick() {
         setsid bash -c '
             img="$1"; copy="$2"; stamp="$3"; pidf="$4"; self="$5"
             rm -f "$copy.partial"
+            # ONE READ OFF THE DRIVE AT A TIME (PAD-2207): the machine copy lock of copylock.sh, as cardstage and
+            # Spike 3 store builds take it. Under cardstage or precache this copier already holds it (fd 9,
+            # inherited) and goes straight on; a plain boot takes it here. .lockwait tells cache_wait the copy is
+            # queued, not stalled.
+            if [ -f "$self/copylock.sh" ] && command -v flock >/dev/null 2>&1; then
+                . "$self/copylock.sh"
+                rm -f "$copy.lockwait"
+                pad_copy_lock_needed "$img" && PAD_COPY_LOCK_WAITFILE="$copy.lockwait" pad_copy_lock "$img"
+                rm -f "$copy.lockwait"
+            fi
             # PAD-484: only what the card USES is read (cardcopy.py: the ext
             # partitions by their own bitmaps, the rest whole) - about half
             # of a Spike 2 image, and every byte of it comes off D: through
@@ -1014,6 +1034,9 @@ cache_pick() {
                 echo "[card] local cache copy FAILED (disk full?); runs still work off D:"
             fi
             rm -f "$pidf"
+            # the drive is read: the copy lock goes now, not after the dedupe pass below (PAD-2207)
+            if type pad_copy_unlock >/dev/null 2>&1; then pad_copy_unlock; fi
+            exec 9<&-
             # SHARE ITS BLOCKS (PAD-1459): on the cache disk, the finished copy shares every block it has in common
             # with what is cached already - the stock card a custom build was made from, the LE beside a Pro. Off
             # the boot path: the copy is published and its pid file gone before this starts, at the lowest CPU and

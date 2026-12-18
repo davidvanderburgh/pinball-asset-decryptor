@@ -46,28 +46,12 @@ set -u
 RIG=$(cd "$(dirname "$0")" && pwd)
 
 # ONE COPY AT A TIME ACROSS EVERY BATCH (PAD-420): batches staging at once each read the same spinning disk and
-# every copy crawled; the lock makes them take turns, so the disk reads straight through. On the Linux side: flock is
-# sure there, and every batch shares it.
-# OPENED READ-ONLY, made once for everyone (PAD-484): it was `exec 9> lock`, and /tmp is sticky with
-# fs.protected_regular=2 on Ubuntu, so a root batch could not open a lock the desktop user's batch had made (nor the
-# user a root one, 0644) - "Permission denied", then "flock: 9: Bad file descriptor", and the two copied at once
-# anyway. flock needs no write access.
-# ON /mnt/wsl, SHARED BY EVERY DISTRO (PAD-649): /tmp is each distro's own, and 2026-10-20's two library sweeps
-# ran in two distros (PAD-643 in PAD-Runtime, PAD-645 in Ubuntu) - each held its own lock and both copied off the
-# one spinning disk at once, 72-108 s a card against the 24 s a copy takes alone. WSL mounts one tmpfs at /mnt/wsl
-# in every distro (one kernel, one superblock), so a flock there is one lock for the machine. /tmp where there is
-# no /mnt/wsl (plain Linux, the tests); PAD_COPY_LOCK names another.
-if [ -n "${PAD_COPY_LOCK:-}" ]; then
-    COPY_LOCK=$PAD_COPY_LOCK
-elif [ -d /mnt/wsl ] && [ -w /mnt/wsl ]; then
-    COPY_LOCK=/mnt/wsl/pad-cardstage-copy.lock
-else
-    COPY_LOCK=/tmp/pad-cardstage-copy.lock
-fi
-copy_lock() {
-    [ -e "$COPY_LOCK" ] || ( umask 0; : > "$COPY_LOCK" ) 2>/dev/null
-    exec 9< "$COPY_LOCK"
-    flock 9
+# every copy crawled; the lock makes them take turns, so the disk reads straight through. The lock, its path rules
+# (PAD-484/649) and who else takes it (Spike 3 store builds, a plain boot's copier - PAD-2207): copylock.sh.
+. "$RIG/copylock.sh"
+COPY_LOCK=$(pad_copy_lock_path)
+copy_lock() {                     # [<card>]
+    pad_copy_lock "${1:-a card}"
 }
 GB=$((1024 * 1024 * 1024))
 # Free space always left on the staging disk (PAD_STAGE_SPARE_GB, default 30).
@@ -158,7 +142,7 @@ if [ "$STAGE" = cache ]; then
         # the board says this card's copy is queued until the copier's own "copying" record replaces it (PAD-649)
         bash "$RIG/cardmount.sh" "$card" --board-copy queued 2>> "$OUT/stage.cache.log" < /dev/null
         # the same one-copier-at-a-time lock as every other batch's copies (they all read one disk)
-        got=$( copy_lock
+        got=$( copy_lock "$card"
                PAD_CACHE_KEEP_FREE_GB=${PAD_CACHE_KEEP_FREE_GB:-30} \
                    bash "$RIG/cardmount.sh" "$card" --cache-now 2>> "$OUT/stage.cache.log" | tail -1 )
         bash "$RIG/cardmount.sh" "$card" --board-copy clear 2>/dev/null < /dev/null
@@ -193,11 +177,10 @@ pending() {
 }
 
 copy() {                          # <src> <dest-dir>
-    copy_lock                     # one copy at a time across every batch (above)
+    copy_lock "$1"                # one copy at a time across every batch (above)
     copy_now "$@"
     local rc=$?
-    flock -u 9
-    exec 9>&-
+    pad_copy_unlock
     return $rc
 }
 

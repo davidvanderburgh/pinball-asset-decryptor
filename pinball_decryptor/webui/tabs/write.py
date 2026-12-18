@@ -51,16 +51,12 @@ EXPORT_TIP = (
 TEXT_GROW_LABEL = ("Advanced: grow the game program / a scene for longer text "
                    "(default on)")
 TEXT_GROW_TIP = (
-    "On: a Replace Text edit longer than its original slot (a row "
-    "whose Max reads \"96 (grows)\") is placed in a new read-only "
-    "area of the game program with every reference pointed at it, "
-    "or — for scene text — the scene file is rewritten at the new "
-    "length; either needs the card built as an image, not a "
-    "Direct-SD write. Off: every row keeps its original budget and "
-    "over-long edits are skipped with a named reason in the build "
-    "log. A game program grown this way has been booted on a "
-    "machine; a scene rewritten at a new length is proven in the PC "
-    "emulator only. Mirrored to PAD_STERN_TEXT_GROW for the build.")
+    "Lets a Replace Text edit that is longer than the original go on "
+    "the card. On by default. It works only when you build an image, "
+    "not when you write straight to the SD card. Off: each text keeps "
+    "its original length, and longer edits are skipped. Either way, "
+    "the settings you add to the operator menu, such as Music Mode, "
+    "still go on the card.")
 #: Stern Spike 2: the SD card class a build is for (plugins/stern/card_size.py;
 #: the engine's no-space failure points at this control by its label).
 CARD_SIZE_LABEL = "SD card size"
@@ -1105,6 +1101,15 @@ class WriteTab(TabService):
                 "%s: %d file(s) in this folder aren't part of this extract "
                 "(%s); a build can't use them." % (surface, len(foreign),
                                                    shown))})
+        # PAD-2206 (sushko): files a setting left unticked keeps off the card, said before the build, not only in
+        # its log (music modes without Music Mode ticked built a card that "did nothing")
+        hook = getattr(mfr, "build_warnings", None)
+        try:
+            said = hook(assets) if callable(hook) else []
+        except Exception:                               # noqa: BLE001 - the note just isn't shown
+            said = []
+        for text in said or ():
+            warns.append({"kind": "warn", "text": text})
         # Simon (2026-11-21): "once they have written the card they cannot expect to re-extract it at their original
         # sizes. They would need to go back to their project artwork"
         try:

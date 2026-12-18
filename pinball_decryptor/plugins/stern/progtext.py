@@ -510,7 +510,7 @@ class _Blob(object):
 
 
 def plan_writes(raw, edits, log=None, reloc=None, no_grow_why="", parts=None,
-                reading=None):
+                reading=None, longer=True):
     """Resolve *edits* (``{original: replacement}``) against the ELF *raw*
     and return ``(writes, n_applied, blob)`` where *writes* is a flat
     ``[(file_offset, bytes)]`` patch list and *blob* the bytes to place in
@@ -530,6 +530,10 @@ def plan_writes(raw, edits, log=None, reloc=None, no_grow_why="", parts=None,
     can't take a segment...).  A string that the census CAN repoint is then
     skipped for that reason and says so — the line itself is fine, and telling
     its author to shorten it would be wrong.
+
+    *longer* False (PAD-2206: the Write tab's longer-text option is off) keeps *reloc* for *parts*
+    and the caller's own uses, and skips an edit longer than its line as a write without
+    *reloc* would, naming *no_grow_why*.
 
     *reloc* = ``None`` (every edit must fit its slot) or ``{"base_va": int,
     "capacity": int, "used": int}`` describing the extension segment the
@@ -715,10 +719,10 @@ def plan_writes(raw, edits, log=None, reloc=None, no_grow_why="", parts=None,
                     followed.append((tt, full_new[d:]))
         budget = len(text)
         refs = census.get(off, [])
-        growable = blob is not None and bool(refs)
+        growable = blob is not None and longer and bool(refs)
         # The string is fine and the WRITE is what can't take it: the two
         # halves of "not growable" get opposite advice, so never merge them.
-        write_blocked = blob is None and bool(refs)
+        write_blocked = (blob is None or not longer) and bool(refs)
         if full_new is not None:
             found.add(text)
         for _d, _tt, _p, _tn in tail_edits:

@@ -1171,6 +1171,11 @@ class Manufacturer(ABC):
         thread: it may open the project's card image."""
         return None
 
+    def build_warnings(self, assets_dir):
+        """PAD-2206: plain sentences for edits in *assets_dir* that a build or an emulator run would leave off the
+        card (a setting that carries them is off), shown before the user builds.  ``[]`` (the default): none."""
+        return []
+
     def sound_modes_offer(self, assets_dir, rels):
         """Which Replace-Audio slots can have files for other MUSIC MODES that
         an operator setting picks between (PAD-494): ``{"why": why_none,

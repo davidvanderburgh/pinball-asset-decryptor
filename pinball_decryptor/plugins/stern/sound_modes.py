@@ -1184,6 +1184,47 @@ def load(project):
     return modes
 
 
+def left_off_notes(project):
+    """PAD-2206: plain sentences for sound files the project holds that a build leaves off the card, because the
+    Service menu row that picks them is not ticked (the engine drops them with only a log line).  Side-effect free:
+    no :data:`PROFILE_LAYOUT` reset, so the Write and Emulate tabs may call it any time.  ``[]`` when nothing is."""
+    if not project:
+        return []
+    from ...core import staged_changes
+    from . import service_menu, audio_profiles
+    try:
+        off = service_menu.off_keys(project)
+        staged = staged_changes.load(project)
+    except Exception:                                   # noqa: BLE001 - an unreadable sidecar: say nothing
+        return []
+    if not isinstance(staged, dict):
+        return []
+    out = []
+    if "music_mode" in off:
+        try:
+            modes = clean(staged.get(STAGED_KEY))
+        except Exception:                               # noqa: BLE001
+            modes = Modes()
+        files = sum(len(m) for m in modes.slots.values())
+        turns = sum(len(fs) for m in modes.mode_turns.values() for fs in m.values())
+        if files or turns:
+            n = files + turns
+            text = ("Your %d sound file(s) for music modes 2 and up won't go on the card, because Music Mode is not "
+                    "ticked on the Service menu tab." % n)
+            if turns:
+                text += " That includes the %d you set to play in turn." % turns
+            out.append(text + " Each sound will play only its own file. Tick Music Mode there to add them: the "
+                       "card then gets a Music Mode row in the operator menu to pick which mode plays.")
+    if "audio_profile" in off:
+        prof = audio_profiles.load(project)
+        n = len((prof or {}).get("names") or ())
+        if n > 1:
+            out.append("Only audio profile 1 of your %d goes on the card, because Audio Profile is not ticked on "
+                       "the Service menu tab. Tick Audio Profile there to add the others, with an Audio Profile row "
+                       "in the operator menu to pick one." % n)
+    return out
+
+
 def own_top(project):
     """PAD-1637: the highest music mode one of the project's game modes has a sound file of its own for (0: none)."""
     from . import mode_project as _MP

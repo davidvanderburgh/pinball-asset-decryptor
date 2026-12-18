@@ -246,6 +246,8 @@ function CardSource({ s }) {
       </div>
       <span class=${cx("small emu-ovr-hint", s.ovr_refused ? "warn-ink" : "muted")}>${s.ovr_hint}</span>
     </div>
+    ${(s.left_off_notes || []).map((t) => html`<div class="note warn emu-left-off" role="status">
+      <span class="small warn-ink">${t}</span></div>`)}
   <//>`;
 }
 

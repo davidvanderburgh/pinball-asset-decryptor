@@ -479,7 +479,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
             slots_sum=("The slots appear with the next status poll."
                        if _slots_here() else _SLOTS_NEED_ROOT),
             game=None, which=None, mains_note="", not_card="",
-            assets="", ovr_hint=rig.OVR_OFF, ovr_refused=False,
+            assets="", ovr_hint=rig.OVR_OFF, ovr_refused=False, left_off_notes=[],
             cache=None, rename=None, gdisp=None, gms=None)
         self._run_label(False, False)
         # The panel wrote the control file at build so it exists before a
@@ -1145,8 +1145,20 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
         # hover (must survive #4).
         self.set(assets=assets, ovr_hint=text, ovr_refused=False,
                  scene_edits_offer=bool(assets) and self._project_has_scene_edits(assets),
-                 leave_out_offer=self._leave_out_offer(assets))
+                 leave_out_offer=self._leave_out_offer(assets),
+                 left_off_notes=self._left_off_notes(assets))
         self._refresh_colour_note()
+
+    def _left_off_notes(self, assets):
+        """PAD-2206: with the project's edits run on top, the files a run leaves out because their Service menu
+        row is not ticked (music modes, audio profiles), said before Start rather than only in the run's log."""
+        if not assets or not self.emulate_overrides_var.get() or not os.path.isdir(assets):
+            return []
+        from ...plugins.stern import sound_modes
+        try:
+            return sound_modes.left_off_notes(assets)
+        except Exception:                                # noqa: BLE001 - the note just isn't shown
+            return []
 
     def _refresh_colour_note(self):
         """PAD-305: offer "stock colours" only while the project has a color

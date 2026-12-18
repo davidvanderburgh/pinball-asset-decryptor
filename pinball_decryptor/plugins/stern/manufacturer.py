@@ -1372,6 +1372,14 @@ class SternManufacturer(Manufacturer):
         why, slots = offer(assets_dir, rels, probe=True)
         return {"why": why, "slots": slots, "max": MAX_EXTRA}
 
+    def build_warnings(self, assets_dir):
+        # PAD-2206: music-mode and audio-profile files the unticked Service menu rows leave off the card
+        from .sound_modes import left_off_notes
+        try:
+            return left_off_notes(assets_dir)
+        except Exception:                               # noqa: BLE001 - the note just isn't shown
+            return []
+
     def sound_modes_offer(self, assets_dir, rels):
         # PAD-494: the sound bank's sounds, on a title the music modes were
         # proven on (sound_modes.PROVEN)

@@ -108,7 +108,9 @@ def update_words(u):
         lines.append("PAD's update guard, last: %s" % u["last"])
     short = ("Stern %s waiting" % u["version"] if u.get("version") else "Stern update waiting") \
         if u.get("waiting") else ""
-    return dict(short=short, lines=lines)
+    # PAD-2208: what is waiting, for the row's Update to (shellx_machines.machine_waiting)
+    return dict(short=short, lines=lines, build=list(u.get("build") or []) if u.get("waiting") else [],
+                game=u.get("game") or "")
 
 
 def view(facts, address):

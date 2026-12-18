@@ -152,6 +152,7 @@ class MachinesMixin:
     def _machines_set(self):
         from ..core import machine_backups, remote_buttons
         rows, on, unlinked = self._mach_last
+        rows = machine_waiting(rows, getattr(self, "_survey", {}))
         settings = self._mach_settings() or {}
         self.set(machines={"rows": rows, "watch": on,
                            "watch_text": self._watch_text(rows, on),
@@ -595,6 +596,8 @@ class MachinesMixin:
                "project_how": found[0][1][0] if found else "",
                "game_projects": [{"folder": f, "name": os.path.basename(f)} for f in same],
                "newer": "", "newer_url": "",
+               # PAD-2208: the card's build as numbers, to compare with an update the machine downloaded
+               "version": list((info or {}).get("version") or []),
                # PAD-1585: the game it runs (to find it on the network) and the address remote access reaches it at
                "game": (info or {}).get("key") or "", "address": m.get("address") or "",
                # PAD-1585: Update on a multi-boot card updates every image of the game on it
@@ -1380,6 +1383,36 @@ def find_words(ours, moved, before, network):
             parts.append("%s is on at %s" % (said(a), a))
     text = "; ".join(parts)
     return text[:1].upper() + text[1:] + "."
+
+
+def _game_base(key):
+    """``godzilla_le`` -> ``godzilla``: one game whatever its edition (a multi-boot card holds the LE and the Pro)."""
+    for suffix in ("_le", "_pro", "_prem", "_premium"):
+        if (key or "").endswith(suffix):
+            return key[:-len(suffix)]
+    return key or ""
+
+
+def machine_waiting(rows, views):
+    """PAD-2208 (eyeamred2u: "I don't see what you are referring to in the Machine Row"): a Stern update the
+    machine has downloaded and is holding is newer code for its row too, so the row offers Update to it even with
+    the daily game-code check off.  *views* is address -> :func:`machine_card_view.view`.  Rows the daily check
+    already marked, and updates for another game than the row's, are left as they are."""
+    from ..core import machine_kinds, machines
+    out = []
+    for r in rows:
+        view = views.get(r.get("address") or "") if r.get("address") else None
+        upd = (view or {}).get("stern_update") or {}
+        build = upd.get("build") or []
+        # the download's own name says its game (a multi-boot card may be running another of its games)
+        game = upd.get("game") or (view or {}).get("game_dir") or ""
+        # parity: Stern's Insider Connected is the only maker's updater PAD reads off a machine
+        if (r.get("mfr") == "stern" and not r.get("newer") and build
+                and _game_base(game) == _game_base(r.get("game"))
+                and machine_kinds.newer(build, r.get("version"))):
+            r = dict(r, newer=machines.version_words("stern", build), newer_from="machine")
+        out.append(r)
+    return out
 
 
 def link_network(rows, network):

@@ -413,7 +413,7 @@ def parse(text, test_text=""):
 
 def stern_update(sec):
     """Simon (2026-12-17): a Stern update Insider Connected downloaded, and what PAD's update guard did with it ->
-    ``{version, waiting, asked, guarded, auto_off, last}`` or None when there is nothing to say. *auto_off*: the
+    ``{version, build, game, waiting, asked, guarded, auto_off, last}`` or None when there is nothing to say. *auto_off*: the
     running game's automatic install was turned off by a Write (the guard's programs list matches the program)."""
     names = [l.strip() for l in sec.get("sternupd") or [] if l.strip()]
     spks = [n for n in names if ".spk" in n.lower()]
@@ -422,7 +422,10 @@ def stern_update(sec):
         return None
     m = re.search(r"-(\d+)_(\d+)_(\d+)_spike", spks[0]) if spks else None
     version = "%s.%s" % (m.group(1), m.group(2)) + ("" if m.group(3) == "0" else "." + m.group(3)) if m else ""
-    return dict(version=version, waiting=bool(spks), asked="UPDATE_REQUESTED" in names,
+    # PAD-2208: its numbers too, so My machines can offer Update to it without the daily code check
+    build = [int(m.group(1)), int(m.group(2)), int(m.group(3))] if m else []
+    game = spks[0][:m.start()].rsplit("/", 1)[-1].lower() if m else ""     # godzilla_le-1_17_0_spike2.spk
+    return dict(version=version, build=build, game=game, waiting=bool(spks), asked="UPDATE_REQUESTED" in names,
                 guarded=any(l.strip() == "yes" for l in sec.get("guarded") or []),
                 auto_off=any(l.strip() == "yes" for l in sec.get("autooff") or []),
                 last=log[-1] if log else "")

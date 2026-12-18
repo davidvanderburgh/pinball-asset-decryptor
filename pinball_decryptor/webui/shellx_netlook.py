@@ -246,3 +246,5 @@ class NetLookMixin:
         if note:
             self._survey_note[address] = note
         self._survey_set()
+        if shown is not None and getattr(self, "_mach_last", None) and hasattr(self, "_machines_set"):
+            self._machines_set()    # PAD-2208: an update waiting on the machine offers Update to on its row

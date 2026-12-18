@@ -100,7 +100,7 @@ needs: **[Installing](docs/guide/install.md)**.
 
 New here? The app opens on a **Getting started** page the first time: a
 short video and the steps for each common job, from installing to a
-multi-boot card (the top bar's **Getting started** button brings it back).
+multi-boot card (**?** > **Getting started** in the top bar brings it back).
 **[Getting started: your first mod](docs/guide/getting-started.md)** walks
 through swapping one song, step by step, and
 **[Common problems](docs/guide/common-problems.md)** has what new users

@@ -1532,8 +1532,8 @@ function Picker({ shell }) {
 
 // The Getting started page (PAD-813, webui/shellx_getting_started.py): a short
 // video and a few steps for each job a new user comes for.  It takes the
-// place of the picker or the tab while it is open; the top bar stays, and its
-// Getting started button closes it again.
+// place of the picker or the tab while it is open; the top bar stays, and
+// Getting started in its ? menu closes it again.
 function GettingStarted({ shell }) {
   const sx = useNs("shellx");
   const gs = sx.getting_started || { tasks: [], flow: [] };

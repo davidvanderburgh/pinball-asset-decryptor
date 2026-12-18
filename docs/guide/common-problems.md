@@ -4,7 +4,7 @@
 
 What new users most often run into, and what to do. New to the app? Start
 with [Getting started: your first mod](getting-started.md), or the app's own
-**Getting started** page (the button in the top bar), which has a short
+**Getting started** page (**?** > **Getting started** in the top bar), which has a short
 video of each common job and the first-day problems below it.
 
 Not listed here? **Report a problem** in the top bar sends the developer

@@ -160,6 +160,10 @@ Back navigation), and `detect()` against synthetic filenames.
 | `ubuntu-latest` | apt |
 | `macos-latest` | brew |
 
+The macOS leg runs as two jobs, each with half the test files
+(`PAD_TEST_SHARD=1/2` and `2/2`, split in `tests/conftest.py`): its runner
+has 3 cores and the whole suite no longer fits its 90-minute cap.
+
 There is no Windows runner: the release flow's ship gate is the full suite
 green on the developer's own Windows machine, and a Windows CI job only
 repeated that check on the slowest, scarcest runner.

@@ -655,3 +655,38 @@ def test_write_overrides_ships_the_grown_firmware_whole(tmp_path, monkeypatch):
     assert names[FW_PATH] == len(shipped) > len(raw)
     assert engine._find_extension_segment(shipped) is not None
     assert _word(shipped, offs["grp_title"]) != offs["va"](TITLE)
+
+
+class _FakeMenu:
+    """PAD-494's MUSIC MODE setting, as _program_text_writes uses it."""
+    def __init__(self):
+        self.done_, self.why = False, None
+
+    def plan(self, raw, va):
+        return [], b"MENU" * 4
+
+    def done(self):
+        self.done_ = True
+
+    def fail(self, why):
+        self.why = why
+
+
+def test_longer_text_off_still_puts_the_music_mode_row_on(tmp_path, monkeypatch):
+    """PAD-2206 (sushko): with the Write tab's longer-text option off, a longer text edit is
+    skipped, but the MUSIC MODE row still grows the game program, even beside that edit."""
+    raw, offs = _grow_elf()
+    staged = tmp_path / "game_real_pathA"
+    staged.write_bytes(raw)
+    _card(monkeypatch, _CardReader(raw, _stub_sidx(["gz/game"])))
+    msgs, log = _capture()
+    menu = _FakeMenu()
+    grow = {"ok": True, "why": "", "dir": str(tmp_path), "text_ok": False,
+            "text_why": engine.TEXT_GROW_OFF_WHY}
+    _w, _n, _ov, grown = engine._program_text_writes(
+        None, {"i_block": b"\x01" * 60, "size": len(raw)}, FW_PATH,
+        [(TITLE, "GODZILLA VS BIOLLANTE")], str(staged), log, grow=grow, menu=menu)
+    assert menu.done_ and menu.why is None
+    assert grown is not None
+    assert _word(staged.read_bytes(), offs["grp_title"]) == _word(raw, offs["grp_title"])
+    assert any(l == "warning" and engine.TEXT_GROW_OFF_WHY in m for l, m in msgs)

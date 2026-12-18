@@ -4672,8 +4672,13 @@ def _program_text_writes(reader, node, card_path, pairs, patched_fw, log,
     # the edits really longer than their line (not the profile's, the clips'
     # or a mode's own copy's need for the segment, each logged by its own)
     n_over = len([o for o in over if o is not None])
+    # PAD-2206: may the user's longer edits take new space (the Write tab's option), apart from
+    # whether the build's own additions may
+    text_ok = grow is not None and grow.get("text_ok", grow.get("ok"))
+    adds = (shader is not None or clips is not None or menu is not None or bool(parts)
+            or None in over)
     if over and grow is not None:
-        if grow.get("ok"):
+        if grow.get("ok") and (text_ok or adds):
             reloc, why = _text_reloc_plan(raw)
             if reloc is None:
                 no_grow_why = why
@@ -4682,6 +4687,19 @@ def _program_text_writes(reader, node, card_path, pairs, patched_fw, log,
                         "and can't be placed in new space in %s (%s); they are "
                         "skipped — same-length edits still land in place."
                         % (n_over, card_path, why), "warning")
+            elif not text_ok:
+                no_grow_why = grow.get("text_why") or "growth unavailable"
+                if n_over:
+                    log("Program text: %d edit(s) are longer than the original and "
+                        "are skipped (%s) — same-length edits still land in place."
+                        % (n_over, no_grow_why), "warning")
+        elif grow.get("ok"):
+            no_grow_why = grow.get("text_why") or "growth unavailable"
+            if n_over:
+                log("Program text: %d edit(s) are longer than the original and "
+                    "can't be placed in new space for this write (%s); they "
+                    "are skipped — same-length edits still land in place."
+                    % (n_over, no_grow_why), "warning")
         else:
             no_grow_why = grow.get("why") or "growth unavailable"
             if n_over:
@@ -4694,7 +4712,7 @@ def _program_text_writes(reader, node, card_path, pairs, patched_fw, log,
         no_grow_why = grow.get("why") or "growth unavailable"
     file_writes, n, blob = progtext.plan_writes(raw, edits, log, reloc=reloc,
                                                 no_grow_why=no_grow_why,
-                                                parts=parts)
+                                                parts=parts, longer=bool(text_ok))
     if shader is not None and reloc is not None:
         # PAD-305: the drawing shaders, corrected, after any longer text in
         # the same segment (word-aligned, as the copies' readers expect)
@@ -4983,15 +5001,36 @@ def _grow_program_text(raw, file_writes, blob, reloc, patched_fw, grow_dir,
             "new": patched_fw is None}
 
 
+#: PAD-2206: why an over-long text edit is skipped when the Write tab's longer-text option
+#: (``PAD_STERN_TEXT_GROW=0``) is off, in the build log
+TEXT_GROW_OFF_WHY = ("the Write tab's option to grow the game program for longer text is off "
+                     "(PAD_STERN_TEXT_GROW=0)")
+
+
+def _text_grow_off():
+    """PAD-2206: whether the Write tab's longer-text option is off (``PAD_STERN_TEXT_GROW=0``)."""
+    return os.environ.get("PAD_STERN_TEXT_GROW", "1") == "0"
+
+
 def _text_grow_gate(dest_is_device):
     """``(ok, why)`` — may this write place longer display text in new space
     (a grown game ELF / a re-serialised scene)?  Mirrors
     :func:`_pathA_preflight`: a longer file only reaches the card through the
     Linux ext4 driver, so never on a direct-SD write and never on a host
     without one.  ``PAD_STERN_TEXT_GROW=0`` is the kill switch (on by
-    default)."""
-    if os.environ.get("PAD_STERN_TEXT_GROW", "1") == "0":
-        return False, "PAD_STERN_TEXT_GROW=0"
+    default).  PAD-2206: the switch is for over-long TEXT only; what the
+    build itself adds to the game program (operator-menu rows, the color
+    profile, a mode's own clips and lines) asks :func:`_program_grow_gate`."""
+    if _text_grow_off():
+        return False, TEXT_GROW_OFF_WHY
+    return _program_grow_gate(dest_is_device)
+
+
+def _program_grow_gate(dest_is_device):
+    """``(ok, why)`` — can this write grow the game program at all: an image
+    build on a host that can grow a file inside an ext4 image.  PAD-2206
+    (sushko: MUSIC MODE was ticked and never reached the card): the Write
+    tab's longer-text option does not turn this off."""
     if dest_is_device:
         return False, ("a direct-SD write can't grow the game program; build "
                        "an image file")
@@ -5708,11 +5747,14 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
         menu is not None) or any(
         len(n) > len(o) for prs in edits.values() for o, n in prs)
     if over_any and grow_dir:
-        g_ok, g_why = _text_grow_gate(dest_is_device)
+        g_ok, g_why = _program_grow_gate(dest_is_device)
     else:
         g_ok, g_why = False, ("no scratch space was offered for a longer copy"
                               if over_any else "")
-    grow = {"ok": g_ok, "why": g_why, "dir": grow_dir}
+    # PAD-2206: the Write tab's longer-text option stops over-long text only ("text_ok"); the rows
+    # and features the build adds grow the program whenever the host can ("ok")
+    t_ok, t_why = (False, TEXT_GROW_OFF_WHY) if (g_ok and _text_grow_off()) else (g_ok, g_why)
+    grow = {"ok": g_ok, "why": g_why, "dir": grow_dir, "text_ok": t_ok, "text_why": t_why}
 
     writes = []
     overlays = {}   # i_block -> (node, {file_off: bytes})
@@ -5761,7 +5803,7 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
         over = [(o, r) for o, r in pairs
                 if len(r.encode("latin1", "replace"))
                 > len(o.encode("latin1", "replace"))]
-        if over and grow["ok"]:
+        if over and grow.get("text_ok", grow["ok"]):
             # The scene is re-serialised: every edit at its exact length.
             todo = {}
             for original, replacement in pairs:
@@ -5787,7 +5829,7 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
             log("Display text in %s: %d edit(s) are longer than the original "
                 "and the scene can't be grown for this write (%s); they are "
                 "skipped — same-length edits still land in place."
-                % (card_path, len(over), grow["why"] or "growth unavailable"),
+                % (card_path, len(over), grow.get("text_why", grow["why"]) or "growth unavailable"),
                 "warning")
         for original, replacement in pairs:
             orig_bytes = original.encode("latin1", "replace")

@@ -152,6 +152,22 @@ def test_a_shared_string_gives_one_mode_a_copy(prog):
     assert any("in Battle vs Megalon only" in m for _l, m in msgs)
 
 
+def test_longer_text_off_still_serves_a_modes_copy(prog):
+    """PAD-2206: with the Write tab's longer-text option off, the new space still takes what a
+    feature needs (a mode's copy here, the MUSIC MODE row on a card), and only a longer edit is
+    skipped, naming the option."""
+    raw, offs, rd = prog
+    msgs, log = _log()
+    writes, n, blob = progtext.plan_writes(
+        raw, {"KAIJU AWARD": "MONSTER AWARD"}, log, reloc=RELOC, no_grow_why="the option is off",
+        parts={("SUPER JACKPOT!", B): "MEGA JACKPOT!"}, reading=rd, longer=False)
+    assert blob.startswith(b"MEGA JACKPOT!\x00")
+    buf = _apply(raw, writes)
+    assert _group_target(buf, offs, "g_super_b") == RELOC["base_va"] + RELOC["used"]
+    assert _cstr(buf, offs["kaiju_a"]) == "KAIJU AWARD"
+    assert any("MONSTER AWARD" in m and "the option is off" in m and lvl == "warning" for lvl, m in msgs)
+
+
 def test_a_shared_string_with_a_main_edit_too(prog):
     raw, offs, rd = prog
     _msgs, log = _log()
@@ -371,13 +387,42 @@ def test_write_hands_a_modes_text_to_the_game_program(tmp_path, monkeypatch):
             return True
     monkeypatch.setattr(engine, "_program_text_writes", fake)
     monkeypatch.setattr(engine, "_resolve_card_nodes", lambda r, paths, c: {p: {} for p in paths})
-    monkeypatch.setattr(engine, "_text_grow_gate", lambda dev: (False, "no WSL here"))
+    monkeypatch.setattr(engine, "_program_grow_gate", lambda dev: (False, "no WSL here"))
     engine._radium_text_writes(_Reader(), str(tmp_path), lambda *a, **k: None, lambda: False,
                                grow_dir=str(tmp_path))
     assert seen["path"] == GAME and seen["pairs"] == []
     assert seen["parts"] == {("KAIJU AWARD", B): "SPACE AWARD"}
     # a mode's own copy asks the growth gate even at the same length
     assert seen["grow"]["ok"] is False and seen["grow"]["why"] == "no WSL here"
+
+
+def test_longer_text_off_leaves_the_program_growable_for_features(tmp_path, monkeypatch):
+    """PAD-2206 (sushko): the longer-text option off kept the whole program from growing, so the
+    MUSIC MODE row the owner ticked never reached the card. Now it only stops longer text."""
+    pytest.importorskip("numpy")
+    from pinball_decryptor.plugins.stern import engine
+    text_manifest.save(str(tmp_path), [
+        {"path": GAME + "#" + B, "original": "KAIJU AWARD", "replacement": "SPACE AWARD",
+         "budget": 96}])
+    seen = {}
+
+    def fake(reader, node, card_path, pairs, patched_fw, log, grow=None, shader=None,
+             clips=None, parts=None):
+        seen.update(grow=dict(grow or {}))
+        return [], 1, {}, None
+
+    class _Reader:
+        def is_arm_elf(self, _node):
+            return True
+    monkeypatch.setattr(engine, "_program_text_writes", fake)
+    monkeypatch.setattr(engine, "_resolve_card_nodes", lambda r, paths, c: {p: {} for p in paths})
+    monkeypatch.setattr(engine, "_program_grow_gate", lambda dev: (True, ""))
+    monkeypatch.setenv("PAD_STERN_TEXT_GROW", "0")
+    engine._radium_text_writes(_Reader(), str(tmp_path), lambda *a, **k: None, lambda: False,
+                               grow_dir=str(tmp_path))
+    assert seen["grow"]["ok"] is True
+    assert seen["grow"]["text_ok"] is False and seen["grow"]["text_why"] == engine.TEXT_GROW_OFF_WHY
+    assert engine._text_grow_gate(False) == (False, engine.TEXT_GROW_OFF_WHY)
 
 
 # ---- the real game programs (David's machine) ------------------------------------------------

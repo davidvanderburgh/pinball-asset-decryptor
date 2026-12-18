@@ -765,5 +765,12 @@ def _font(path, size):
                 break
             except OSError:
                 continue
-        _FONTS[k] = f or ImageFont.load_default()
+        if f is None:
+            # neither font is on a Mac: Pillow's own font at the asked size,
+            # not its 10 px one, which a style's outline covers whole
+            try:
+                f = ImageFont.load_default(size)
+            except TypeError:                           # Pillow < 10.1
+                f = ImageFont.load_default()
+        _FONTS[k] = f
     return _FONTS[k]

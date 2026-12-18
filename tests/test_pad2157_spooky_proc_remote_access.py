@@ -236,7 +236,16 @@ def test_settings_go_back_into_the_folder_a_linked_game_names(tmp_path):
     (root / 'home/game/RickAndMorty/config').mkdir(parents=True)
     os.symlink('home/game', root / 'game')
     script = machine_care.SPK_UNTAR.replace('@F@', str(up)).replace('"/$t"', '"%s/$t"' % root)
-    r = subprocess.run(['sh', '-c', script], capture_output=True, text=True)
+    env = None
+    if subprocess.run(['tar', '--no-overwrite-dir', '--version'], capture_output=True).returncode:
+        # the machine's tar is GNU tar 1.35; a Mac's own is bsdtar, with no --no-overwrite-dir
+        gtar = shutil.which('gtar')
+        if not gtar:
+            pytest.skip('needs GNU tar, the machine\'s own')
+        (tmp_path / 'bin').mkdir()
+        os.symlink(gtar, tmp_path / 'bin' / 'tar')
+        env = dict(os.environ, PATH='%s:%s' % (tmp_path / 'bin', os.environ['PATH']))
+    r = subprocess.run(['sh', '-c', script], capture_output=True, text=True, env=env)
     assert r.returncode == 0, r.stderr
     assert os.path.islink(root / 'game')
     assert (root / 'home/game/RickAndMorty/config/game_user_data.yaml').read_text() == 'games_played: 12\n'

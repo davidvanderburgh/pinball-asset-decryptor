@@ -410,6 +410,9 @@ int pm_block_rules_keep_names(const char *names);   /* the same by name: "Destru
  * calls were held back. */
 int pm_own_game(int on);
 int pm_own_game_on(void);    /* 1 while a mode of ours has the whole game */
+/* PAD-2200: while the calling mode has the whole game (pm_own_game(1)), on = a Start adds no player (Start's
+ * other uses, its reset with the left flipper, stay). Given back with the game. 1 = taken, 0 = the mode has no game. */
+int pm_no_new_players(int on);
 /* PAD-1406: THE FLIPPERS, for the mode that has the whole game (its rules are the ones that would kill them). Off and
  * back on through the game's own all-flippers off and on (each flipper's enable, which the node board's rule follows:
  * the coils fire at the game's own powers, from the board, as ever). The flippers alone: slingshots, pop bumpers,

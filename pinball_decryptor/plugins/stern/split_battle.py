@@ -109,6 +109,11 @@ FIGHTER_SIZE_DEFAULT = 100
 #: before it has no "card" line and the mode keeps its old 3 s.
 CARD = (2, 15)
 CARD_DEFAULT = 5
+#: PAD-2200 (DoomWalrus666: "a loading screen for the mode ... that the author can choose"): the owner's picture shown
+#: full screen from the pick on the Challenge list until the battle is ready (every picture on the screen's memory), and
+#: at least this many seconds. With no picture the fighter select comes up as soon as it can, as before.
+LOADING = (0, 10)
+LOADING_DEFAULT = 2
 #: round 15 (DoomWalrus666: "allow the author to choose the length of countdown of the victory screen"): the seconds the
 #: victory screen (and the auto quit's BATTLE OVER) stays up before the game ends. A card built before it has no "end"
 #: line and the mode keeps its old 8 s.
@@ -175,6 +180,13 @@ def clean_fonts(v):
         own = x.startswith(ASSET_DIR + "/") and os.path.splitext(x)[1].lower() in FONT_EXTS and ".." not in x
         out[part] = x if (x in _FACE_KEYS or own) else FONT_DEFAULTS[part]
     return out
+
+
+def clean_loading(v):
+    """The loading picture: the owner's kept picture (``battle/loading.png``), "" for anything else."""
+    x = str(v or "")
+    ok = x.startswith(ASSET_DIR + "/") and os.path.splitext(x)[1].lower() in PICTURE_EXTS and ".." not in x
+    return x if ok else ""
 
 
 def font_file(project, choice):
@@ -553,6 +565,8 @@ def clean(cfg):
         "size": _int(cfg.get("size"), SIZE[0], SIZE[1], SIZE_DEFAULT),
         "card": _int(cfg.get("card"), CARD[0], CARD[1], CARD_DEFAULT),
         "victory": _int(cfg.get("victory"), VICTORY[0], VICTORY[1], VICTORY_DEFAULT),
+        "loading": clean_loading(cfg.get("loading")),
+        "loading_secs": _int(cfg.get("loading_secs"), LOADING[0], LOADING[1], LOADING_DEFAULT),
         "fonts": clean_fonts(cfg.get("fonts")),
         "outline": cfg.get("outline") if cfg.get("outline") in dict((k, 1) for k, _l, _h in OUTLINES)
         else OUTLINE_DEFAULT,
@@ -702,6 +716,8 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     L.append("size %d" % cfg.get("size", SIZE_DEFAULT))           # round 10: the fighters' size, %
     L.append("card %d" % cfg.get("card", CARD_DEFAULT))           # round 14: seconds a round's card shows
     L.append("end %d" % cfg.get("victory", VICTORY_DEFAULT))       # round 15: seconds the victory screen stays up
+    if cfg.get("loading"):                                       # PAD-2200: the loading picture's least seconds
+        L.append("loading %d" % cfg.get("loading_secs", LOADING_DEFAULT))
     L.append("outline %s" % dict((k, h) for k, _l, h in OUTLINES)[cfg["outline"]])   # round 16: the text's rim
     for k, r in enumerate(cfg["rounds"]):
         L.append("round %d %d %s %d %d %d %d %d %d 2 %s %s %d %d %s %s %d" % (     # round 7: the 2x group, the 3x
@@ -845,6 +861,7 @@ def file_refs(cfg):
             refs += [(f.get("sprite") or {}).get(k) for k in SPRITE_STATES]
     refs += [x.get("picture") for x in cfg.get("locations") or []]
     refs += list((cfg.get("music") or {}).values())
+    refs.append(cfg.get("loading"))                               # PAD-2200
     refs += [v for v in (cfg.get("fonts") or {}).values() if isinstance(v, str) and v.startswith(ASSET_DIR + "/")]
     return list(dict.fromkeys(r for r in refs if isinstance(r, str) and r))
 
@@ -985,6 +1002,7 @@ def page_state(project, game, port_text):
         "size_min": SIZE[0], "size_max": SIZE[1],
         "card_min": CARD[0], "card_max": CARD[1],
         "victory_min": VICTORY[0], "victory_max": VICTORY[1],
+        "loading_min": LOADING[0], "loading_max": LOADING[1],
         "colour_presets": [{"value": c, "label": n} for c, n in PRESET_COLOURS],
         "outlines": [{"value": k, "label": n} for k, n, _h in OUTLINES],
         "font_parts": [{"key": k, "label": n} for k, n in FONT_PARTS],

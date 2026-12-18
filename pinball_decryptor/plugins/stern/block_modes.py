@@ -637,7 +637,7 @@ CLIP_WHERE = {"full": "full screen", "behind": "behind the HUD, once",
 #: a clip's or sound's name: its cue in assets.json and <slug>.assets (code_modes.CUE_RE)
 MEDIA_RE = re.compile(r"^[a-z][a-z0-9_]{0,14}$")
 MAX_CLIPS = 32                   # pad_mode_assets.h PA_CLIPS_MAX (PAD-1030: was 12)
-MAX_SOUNDS = 64                  # pad_mode_assets.h PA_CALLS_MAX
+MAX_SOUNDS = 96                  # pad_mode_assets.h PA_CALLS_MAX
 MAX_BEDS = 64                    # PAD-658: pad_mode_assets.h PA_BEDS_MAX (PAD-2078: 64)
 VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".gif")   # PAD-693: an animated GIF too
 VAR_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 _]{0,23}$")

@@ -158,9 +158,10 @@ def intro_files(out, intros, say):
 
 
 #: round 16: every call the battle's code mode carries - the intro videos' sounds, then the fighters' special move
-#: sounds, then their victory sounds (code_modes.MAX_CALLS)
+#: sounds, their victory sounds and (round 17) their pick sounds (code_modes.MAX_CALLS)
 CALLS_MAX = CM.MAX_CALLS
-_SOUND_KINDS = (("sound_special", "special", "s", "special move"), ("sound_win", "win", "w", "victory"))
+_SOUND_KINDS = (("sound_special", "special", "s", "special move"), ("sound_win", "win", "w", "victory"),
+                ("sound_pick", "pick", "p", "pick"))                # round 17: when picked on the select screen
 
 
 def sound_plan(project, cfg):
@@ -470,6 +471,201 @@ def loading_picture(project, cfg):
         return []
 
 
+#: PAD-2078 round 17 (DoomWalrus666: "a more realistic building for the victory scene ... the opponent to fall through a
+#: realistic building and lay in the rubble on fire"): the ending's pictures. The building the loser is knocked
+#: through (the owner's picture, else one the app draws: brick, ledges, lit and dark windows, a shop front, a water
+#: tower), a strip of flame frames and a smoke puff. The mode cuts the building into pieces that burst out and heap up.
+BUILDING = (260, 520)
+FLAME = (96, 160)
+FLAME_FRAMES = 6
+SMOKE = (128, 128)
+
+
+def _noise(size, sigma, seed):
+    """A grey noise picture ("L") of *size*, the same for the same *seed*."""
+    from PIL import Image
+    import random
+    rnd = random.Random(seed)
+    w, h = size
+    return Image.frombytes("L", size, bytes(max(0, min(255, int(rnd.gauss(128, sigma)))) for _ in range(w * h)))
+
+
+def building_picture():
+    """The app's own building (RGBA, :data:`BUILDING`): a brick block at dusk, seen from the street."""
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+    import random
+    rnd = random.Random(2078)
+    w, h = BUILDING
+    roof, shop = 70, 64                                  # the water tower above the roof line; the shop floor
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    # the water tower and the roof's bits, above the roof line
+    d.rectangle((168, 52, 172, roof), fill=(40, 34, 32, 255))
+    d.rectangle((206, 52, 210, roof), fill=(40, 34, 32, 255))
+    d.line((170, 60, 208, 70), fill=(40, 34, 32, 255), width=2)
+    d.line((170, 70, 208, 60), fill=(40, 34, 32, 255), width=2)
+    d.rectangle((160, 14, 218, 54), fill=(92, 64, 44, 255))
+    for x in range(162, 218, 5):
+        d.line((x, 16, x, 52), fill=(74, 50, 34, 255))
+    for y in (24, 44):
+        d.line((160, y, 218, y), fill=(50, 42, 40, 255), width=2)
+    d.polygon(((156, 16), (189, 0), (222, 16)), fill=(60, 50, 46, 255))
+    d.line((40, 30, 40, roof), fill=(70, 70, 76, 255), width=2)                 # an aerial
+    d.line((30, 40, 50, 40), fill=(70, 70, 76, 255), width=1)
+    d.rectangle((70, roof - 16, 110, roof), fill=(84, 80, 78, 255))              # the stair hut
+    d.rectangle((66, roof - 19, 114, roof - 16), fill=(60, 56, 54, 255))
+    # the brick face
+    body = Image.new("RGB", (w, h - roof), (118, 62, 46))
+    bd = ImageDraw.Draw(body)
+    for row, y in enumerate(range(0, h - roof, 6)):
+        bd.line((0, y, w, y), fill=(92, 86, 80))                                 # mortar courses
+        for x in range((row % 2) * 6, w, 12):
+            bd.line((x, y, x, y + 5), fill=(98, 88, 82))
+            tone = rnd.randint(-14, 14)
+            bd.rectangle((x + 1, y + 1, x + 10, y + 5), fill=(118 + tone, 62 + tone // 2, 46 + tone // 3))
+    grain = _noise(body.size, 14, 1).convert("RGB")
+    body = ImageChops.overlay(body, grain)
+    im.paste(body, (0, roof))
+    d = ImageDraw.Draw(im)
+    # the cornice at the top, a ledge under every floor, the stone corners
+    d.rectangle((0, roof, w, roof + 12), fill=(150, 142, 130, 255))
+    d.rectangle((0, roof + 12, w, roof + 15), fill=(70, 60, 56, 255))
+    for x in range(4, w, 14):
+        d.rectangle((x, roof + 15, x + 6, roof + 21), fill=(140, 132, 120, 255))
+    floors = 10
+    fh = (h - roof - 24 - shop) / floors
+    cols = 4
+    for i in range(floors):
+        top = roof + 24 + i * fh
+        d.rectangle((0, top + fh - 4, w, top + fh - 1), fill=(146, 138, 126, 255))
+        d.line((0, top + fh, w, top + fh), fill=(58, 46, 42, 255), width=2)
+        for j in range(cols):
+            x0 = 20 + j * 60
+            wx0, wy0, wx1, wy1 = x0 + 4, top + 7, x0 + 40, top + fh - 9
+            lit = rnd.random() < 0.38
+            d.rectangle((wx0 - 4, wy0 - 5, wx1 + 4, wy0 - 1), fill=(160, 150, 136, 255))      # the lintel
+            d.rectangle((wx0 - 5, wy1 + 1, wx1 + 5, wy1 + 4), fill=(170, 160, 146, 255))      # the sill
+            d.rectangle((wx0 - 2, wy0 - 1, wx1 + 2, wy1 + 1), fill=(46, 40, 38, 255))        # the frame
+            if lit:
+                warm = rnd.choice(((255, 214, 130), (255, 190, 100), (240, 230, 190)))
+                for y in range(int(wy0), int(wy1) + 1):
+                    k = (y - wy0) / max(1, wy1 - wy0)
+                    d.line((wx0, y, wx1, y), fill=(int(warm[0] * (0.75 + 0.25 * k)), int(warm[1] * (0.7 + 0.3 * k)),
+                                                    int(warm[2] * (0.6 + 0.4 * k)), 255))
+                if rnd.random() < 0.5:                                                         # a curtain
+                    d.rectangle((wx0, wy0, wx0 + 10, wy1), fill=(150, 70, 60, 255))
+                if rnd.random() < 0.3:                                                         # someone in
+                    cx = rnd.randint(int(wx0) + 14, int(wx1) - 8)
+                    d.ellipse((cx - 4, wy1 - 18, cx + 4, wy1 - 10), fill=(70, 50, 40, 255))
+                    d.rectangle((cx - 6, wy1 - 10, cx + 6, wy1), fill=(70, 50, 40, 255))
+            else:
+                for y in range(int(wy0), int(wy1) + 1):
+                    k = (y - wy0) / max(1, wy1 - wy0)
+                    d.line((wx0, y, wx1, y), fill=(int(22 + 30 * (1 - k)), int(30 + 36 * (1 - k)), int(48 + 50 * (1 - k)), 255))
+                d.line((wx0 + 4, wy1 - 4, wx0 + 16, wy0 + 4), fill=(120, 140, 170, 255))      # a glint
+            d.line(((wx0 + wx1) / 2, wy0, (wx0 + wx1) / 2, wy1), fill=(46, 40, 38, 255), width=2)
+            d.line((wx0, (wy0 + wy1) / 2, wx1, (wy0 + wy1) / 2), fill=(46, 40, 38, 255), width=2)
+    # the shop floor: a sign, an awning, two windows and a door
+    top = h - shop
+    d.rectangle((0, top, w, h), fill=(64, 58, 56, 255))
+    d.rectangle((6, top + 4, w - 6, top + 18), fill=(30, 60, 48, 255))
+    for x in range(30, w - 30, 16):
+        d.rectangle((x, top + 7, x + 9, top + 15), fill=(230, 200, 120, 255))
+    for x in range(6, w - 6, 16):
+        d.polygon(((x, top + 20), (x + 16, top + 20), (x + 16, top + 30), (x + 8, top + 34), (x, top + 30)),
+                  fill=(170, 40, 40, 255) if (x // 16) % 2 else (230, 220, 210, 255))
+    for x0, x1 in ((10, 96), (164, 250)):
+        d.rectangle((x0, top + 36, x1, h - 6), fill=(255, 226, 160, 255))
+        d.rectangle((x0, top + 36, x1, h - 6), outline=(36, 30, 28, 255), width=3)
+        d.line(((x0 + x1) / 2, top + 36, (x0 + x1) / 2, h - 6), fill=(36, 30, 28, 255), width=2)
+    d.rectangle((112, top + 34, 148, h), fill=(48, 34, 28, 255))
+    d.rectangle((116, top + 38, 144, h - 20), fill=(250, 210, 140, 255))
+    d.rectangle((0, h - 4, w, h), fill=(50, 48, 46, 255))
+    # light from the left, the street's dusk at the foot, grime down the face
+    shade = Image.new("L", (w, h))
+    sd = ImageDraw.Draw(shade)
+    for x in range(w):
+        sd.line((x, 0, x, h), fill=int(255 - 90 * (x / w) ** 1.5))
+    r, g, b, a = im.split()
+    r, g, b = (ImageChops.multiply(ch, shade) for ch in (r, g, b))
+    grime = _noise((w // 8, h // 8), 30, 2).resize((w, h), Image.BICUBIC).filter(ImageFilter.GaussianBlur(3))
+    grime = grime.point(lambda v: 200 + int(55 * v / 255))
+    r, g, b = (ImageChops.multiply(ch, grime) for ch in (r, g, b))
+    return Image.merge("RGBA", (r, g, b, a))
+
+
+def flame_strip():
+    """:data:`FLAME_FRAMES` flame frames side by side (RGBA, each :data:`FLAME`): tongues of fire, white-yellow at the
+    root to red at the tips, each frame a flicker on from the last."""
+    from PIL import Image, ImageDraw, ImageFilter
+    import math
+    import random
+    fw, fh = FLAME
+    strip = Image.new("RGBA", (fw * FLAME_FRAMES, fh), (0, 0, 0, 0))
+    layers = ((1.0, (200, 30, 10)), (0.78, (255, 110, 20)), (0.55, (255, 190, 50)), (0.32, (255, 245, 190)))
+    for n in range(FLAME_FRAMES):
+        rnd = random.Random(500 + n)
+        fr = Image.new("RGBA", (fw, fh), (0, 0, 0, 0))
+        d = ImageDraw.Draw(fr)
+        tongues = [(rnd.uniform(-0.3, 0.3), rnd.uniform(0.55, 1.0), rnd.uniform(0, 6.3)) for _ in range(4)]
+        for size, rgb in layers:
+            for off, tall, ph in tongues:
+                pts = []
+                base_w = fw * 0.36 * size
+                top = fh - 12 - (fh - 20) * tall * size
+                for s in range(21):
+                    k = s / 20                               # 0 the root, 1 the tip
+                    half = base_w * (1 - k) ** 0.8 * (0.6 + 0.4 * math.sin(k * 3.1))
+                    sway = math.sin(k * 5 + ph + n * 1.05) * 8 * k
+                    pts.append((fw / 2 + off * fw * 0.5 * (1 - k * 0.3) + sway - half, fh - 12 - (fh - 12 - top) * k))
+                for s in range(20, -1, -1):
+                    k = s / 20
+                    half = base_w * (1 - k) ** 0.8 * (0.6 + 0.4 * math.sin(k * 3.1))
+                    sway = math.sin(k * 5 + ph + n * 1.05) * 8 * k
+                    pts.append((fw / 2 + off * fw * 0.5 * (1 - k * 0.3) + sway + half, fh - 12 - (fh - 12 - top) * k))
+                d.polygon(pts, fill=rgb + (235,))
+            d.ellipse((fw / 2 - base_w, fh - 22 - 10 * size, fw / 2 + base_w, fh - 4), fill=rgb + (235,))
+        fr = fr.filter(ImageFilter.GaussianBlur(2.2))
+        strip.paste(fr, (n * fw, 0))
+    return strip
+
+
+def smoke_picture():
+    """A soft grey puff (RGBA, :data:`SMOKE`), clear at its edge: the mode tints it for dust, smoke and the fire's glow."""
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
+    import random
+    rnd = random.Random(17)
+    w, h = SMOKE
+    a = Image.new("L", (w, h), 0)
+    d = ImageDraw.Draw(a)
+    for _ in range(14):
+        r = rnd.uniform(16, 30)
+        x, y = rnd.gauss(w / 2, 14), rnd.gauss(h / 2, 12)
+        d.ellipse((x - r, y - r, x + r, y + r), fill=rnd.randint(110, 190))
+    a = a.filter(ImageFilter.GaussianBlur(10))
+    edge = ImageOps.invert(Image.radial_gradient("L").resize((w, h))).point(lambda v: min(255, max(0, (v - 70) * 2)))
+    a = ImageChops.multiply(a, edge)                    # clear well inside its square
+    lum = _noise((w // 4, h // 4), 40, 3).resize((w, h), Image.BICUBIC).filter(ImageFilter.GaussianBlur(2))
+    lum = lum.point(lambda v: 170 + int(85 * v / 255))
+    return Image.merge("RGBA", (lum, lum, lum, a))
+
+
+def ending_pictures(project, cfg):
+    """``[(name, PIL image)]``: the victory screen's building (the owner's picture fitted to :data:`BUILDING`, else
+    :func:`building_picture`), ``flame`` (:func:`flame_strip`) and ``smoke``."""
+    from PIL import Image
+    bld = None
+    src = SB.asset_path(project, cfg.get("building", ""))
+    if src:
+        try:
+            with Image.open(src) as raw:
+                bld = _cover(raw, BUILDING)
+        except Exception:                                   # noqa: BLE001 - a picture that does not open: the app's
+            bld = None
+    return [("building", bld if bld is not None else building_picture()), ("flame", flame_strip()),
+            ("smoke", smoke_picture())]
+
+
 def pictures(project, cfg, face):
     """``[(name, PIL image)]`` of the set: every fighter's portrait and every place's backdrop (its picture, or a
     skyline the app draws)."""
@@ -614,10 +810,11 @@ def refresh(project, log=None):
     pics_src += [SB.asset_path(project, f.get("sprite", {}).get(st, "")) for side in cfg["fighters"] for f in side
                  for st in SB.SPRITE_STATES]
     pics_src.append(SB.asset_path(project, cfg.get("loading", "")))        # PAD-2200
+    pics_src.append(SB.asset_path(project, cfg.get("building", "")))       # round 17
     with open(source_file(), "rb") as f:
         src_digest = hashlib.sha1(f.read()).hexdigest()
     made_from = {"cfg": text, "source": src_digest, "pictures": [_stamp(p) if p else None for p in pics_src],
-                 "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 5,
+                 "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 6,
                  "frames": [SB.clean_frame(f.get("frame")) for side in cfg["fighters"] for f in side],
                  "intros": [[cue, _stamp(s)] for _k, _i, cue, s in intros],
                  "sounds": [[cue, _stamp(s)] for _k, _i, _w, cue, s in sounds],
@@ -638,6 +835,7 @@ def refresh(project, log=None):
     small_fonts = [_font(FONT_SMALL_PX, parts[part], name=part + "_s") for part, _label in SB.FONT_PARTS]
     face = set_fonts[[k for k, _l in SB.FONT_PARTS].index("name")][0]
     pics = loading_picture(project, cfg) + pictures(project, cfg, face) + playfield_maps(port_text, cfg)      # round 14: the VS screen's diagram
+    pics += ending_pictures(project, cfg)                  # round 17: the building, its fire and smoke
     from . import coop_play as CP
     gfx = os.path.join(out, GEN_DIR, SLUG + ".padgfx")
     cap = CP.DRAWN_SET_MAX - CP.DRAWN_SET_ROOM              # the runtime loads no set over 96 MB: no pictures at all

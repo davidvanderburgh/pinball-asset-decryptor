@@ -188,12 +188,16 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo -E env PATH="$PATH" python -m pip install -q pycryptodome && sudo -E env PATH="$PATH" python tools/spike2_emu/mkmulticard.py selftest /tmp/mkmulticard-selftest
 
+      # The timeout by thread, not by signal (PAD-2199): a test stuck in a wait
+      # that a signal cannot break on macOS never timed out, and the leg ran to
+      # the job's own limit with no word of where it hung.  The thread way
+      # prints every thread's stack, ends the worker and the test is retried.
       - name: Run tests (macOS)
         if: runner.os == 'macOS'
         shell: bash
         env:
           PAD_TEST_SHARD: ${{ matrix.shard }}/2
-        run: python -m pytest tests -n auto --dist loadgroup -v --timeout 900 --reruns 2 --reruns-delay 1 -r fER | tee pytest.log
+        run: python -m pytest tests -n auto --dist loadgroup -v --timeout 900 --timeout-method thread --reruns 2 --reruns-delay 1 -r fER | tee pytest.log
 
       # Every test that failed and then passed on a retry is a FLAKE: it can
       # pass or fail on the same code, so it finds no regressions and only

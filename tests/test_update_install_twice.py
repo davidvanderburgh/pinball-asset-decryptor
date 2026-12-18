@@ -21,7 +21,8 @@ GIT_BASH = r"C:\Program Files\Git\bin\bash.exe"
 BODY = "\n".join(U.GUARD_LINES[:-2])
 
 #: the machine, stood in for: the screen writes to a file, the game is never stopped, no USB drive is in, no waits,
-#: and the clock reads the file "now" (hexdump: Git bash has none; the machine's BusyBox one was checked by hand)
+#: and the clock reads the file "now" (hexdump: Git bash has none; the machine's BusyBox one was checked by hand;
+#: stat -c: a Mac's BSD stat has no -c, so the size comes from wc there)
 STANDINS = r'''
 pad_print() { echo "$1" >> "$R/screen"; }
 pad_tell() { echo "$1" >> "$R/screen"; pad_dp=pad_print; }
@@ -31,6 +32,7 @@ umount() { :; }
 sleep() { :; }
 date() { if [ "$1" = "+%s" ]; then cat "$R/now"; else echo "Thu Dec 17 12:00:00 UTC 2026"; fi; }
 command -v hexdump >/dev/null 2>&1 || hexdump() { od -An -tx1 | tr -d ' \n'; }
+stat -L -c %s / >/dev/null 2>&1 || stat() { for a; do f=$a; done; [ -e "$f" ] && wc -c < "$f" | tr -d ' '; }
 '''
 
 

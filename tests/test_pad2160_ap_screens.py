@@ -206,6 +206,22 @@ def test_render_loading_and_style(tmp_path):
     assert (200, 20, 20) in colours and (0, 0, 0) in colours
 
 
+
+def test_style_shows_its_colour_without_any_font_file(tmp_path, monkeypatch):
+    """A Mac has neither DejaVuSans.ttf nor arial.ttf: Pillow's own 10 px font left a 4 px outline and no colour."""
+    from PIL import ImageFont
+    real = ImageFont.truetype
+
+    def no_named_font(font=None, *a, **kw):
+        if isinstance(font, str):
+            raise OSError("cannot open resource")
+        return real(font, *a, **kw)
+    monkeypatch.setattr(ImageFont, "truetype", no_named_font)
+    monkeypatch.setattr(A, "_FONTS", {})
+    root, _game = _card(tmp_path)
+    s = A.ApProject(root).render_style("red", "Ab")
+    assert (200, 20, 20) in set(s.getdata()) and s.size[1] > 60
+
 def test_ap_write_zip_leaves_out_pad_folder(tmp_path):
     from pinball_decryptor.plugins.ap.formats import create_zip
     root, _game = _card(tmp_path)

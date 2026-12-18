@@ -8,6 +8,8 @@ Emulate entry Run in emulator takes.  Nothing here reaches WSL.  The builder's o
 tests/test_mks3multi.py; the hook's are tools/spike2_emu/codeselect/test/padselect_s3_test.sh;
 the machine-side proof is the emulator run in tools/spike3_emu/MULTIBOOT.md.
 """
+import shlex
+
 from tests import stern_cards
 from types import SimpleNamespace
 
@@ -210,7 +212,7 @@ def test_root_steps_and_the_selector_step(monkeypatch):
     for label in ("prepare", "plan"):
         assert not callable(cmds[label]), label
     assert mt.install_selector_line("", wsl(A), platform="s3") == \
-        "bash tools/spike3_emu/ensures3select.sh %s /var/tmp/s3select" % wsl(A)
+        "bash tools/spike3_emu/ensures3select.sh %s /var/tmp/s3select" % shlex.quote(wsl(A))   # an archived card's folder has a space
     assert mt.ensure_selector_line("", "/repo/tools/spike2_emu/codeselect", card="", platform="s3") == \
         "bash tools/spike3_emu/ensures3select.sh --preview '' /var/tmp/s3select"
     assert mt.platform_selector_dir("/var/tmp/dpselect", S3) == "/var/tmp/s3select"

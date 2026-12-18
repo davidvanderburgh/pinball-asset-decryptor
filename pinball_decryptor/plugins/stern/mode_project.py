@@ -630,6 +630,9 @@ MULTIBALL_PROVEN = frozenset({
     # PAD-1287 2026-11-15 (Spike 3 rig slot 37, hidden, muted): a mode.cfg `multiball 3 10` on three Tower target hits,
     # the game served to 3 balls in play (trough 3/6), 3 shots scored, counted 3 -> 2 -> 1 and gave its multiball back
     "walking_dead_remastered_le-0.92/spike3",
+    # PAD-2204 2026-12-18, 0.95 (Spike 3 rig slot 6, hidden, muted, s3proof.sh PROOF=mb CFG=mb_wdr.cfg): MB TEST on three
+    # Tower target hits had 3 balls in play, scored 3 shots, ran its 40 s, counted 3 -> 2 -> 1, "ours is over"
+    "walking_dead_remastered_le-0.95/spike3",
     # PAD-1288 2026-11-15 (Spike 3 rig slot 66, hidden, muted, s3proof.sh PROOF=mb TITLE=fallout_le): MB TEST on three
     # Junk target hits served 3 through the game's serve, scored 3 shots, ran its 40 s, drains 3-2-1, "ours is over"
     "fallout_le-0.82/spike3",
@@ -787,6 +790,9 @@ BALL_SAVE_PROVEN = frozenset({
     # inside it served back (eject + auto plunger), 3 shots scored 6,000,000 on that ball, the drain after the save
     # ended it; the control without ball_save ended the ball on its first drain
     "walking_dead_remastered_le-0.92/spike3",
+    # PAD-2204 2026-12-18, 0.95 (slot 6, save_wdr.cfg / savectl_wdr.cfg): the drain inside the 15 s save served back
+    # (eject + auto plunger), 3 shots scored 6,000,000, the drain after it ended the ball; the control ended on its first
+    "walking_dead_remastered_le-0.95/spike3",
     # PAD-1293 2026-11-16, Transformers LE 0.96 (Spike 3 rig slots 161/162, hidden, muted, s3proof.sh PROOF=ballsave
     # TITLE=transformers_mtmte_le): SAVE TEST's 15 s save taken, the drain inside it served back (trough eject + auto
     # plunger), 3 shots scored 6,000,000 on that ball, the drain after the save ended it; SAVE CONTROL (no ball_save)
@@ -2209,6 +2215,7 @@ VIDEO_PROVEN_SPIKE3 = frozenset((
     "star_wars_2025_le-0.96/spike3",             # PAD-1673: 16/16 (Action is its LOCKDOWN BUTTON)
     "star_wars_2025_pro-0.84/spike3",            # PAD-1673: 16/16
     "walking_dead_remastered_le-0.92/spike3",    # PAD-1673: 16/16
+    "walking_dead_remastered_le-0.95/spike3",    # PAD-2204: 16/16 (slot 7)
     "pokemon_le-0.82/spike3",                    # PAD-1673: 16/16
     "pokemon_pro-0.87/spike3",                   # PAD-1673: 16/16
     "fallout_le-0.82/spike3",                    # PAD-1673: 15/15, and begun with the ball in play 15/15
@@ -2812,7 +2819,8 @@ BUS_IDS = 208
 #: (PAD-1289 2026-11-15, the banner was still up on all three):
 #: star_wars_elg-1.10/spike3: PAD-1271 (slot 41) TRENCH RUN started on its third trigger hit and scored five shots;
 #: walking_dead_remastered_le-0.92/spike3: PAD-1287 (slot 37) TARGET RUSH started on the third Tower target hit
-#: (switch 54) and scored 6 shots;
+#: (switch 54) and scored 6 shots; walking_dead_remastered_le-0.95/spike3: PAD-2204 (slot 6, edge_wdr.cfg) EDGE TEST
+#: started on the third Tower target hit and scored 6 shots on Left loop, Right loop and Right spinner;
 #: pokemon_le-0.82/spike3: PAD-1289 (slot 129, `value switch_hit_log`) Berry target left 36, Left orbit 48, Rear ramp
 #: made 50, Captive ball-target 71 each one hit and one shot, a mode started on Berry target left x3 and scored on the
 #: other three, and the written card's mode scored on Left outlane and Left return lane.
@@ -2835,6 +2843,7 @@ BUS_IDS = 208
 #: device-table rank (proofs/titles/transformers_mtmte_le-0.96.switch_ids); a mode file started on Megatron target left
 #: x3 and scored 6 shots on Right orbit, Center loop and Left orbit.
 SWITCH_SHOTS_PROVEN = frozenset({"beatles-1.29", "star_wars_elg-1.10/spike3", "walking_dead_remastered_le-0.92/spike3",
+                                 "walking_dead_remastered_le-0.95/spike3",
                                  "pokemon_le-0.82/spike3", "pokemon_le-0.87/spike3", "pokemon_pro-0.87/spike3",
                                  "pokemon_le-0.88/spike3", "pokemon_pro-0.88/spike3",
                                  "star_wars_2025_le-0.96/spike3",
@@ -2870,6 +2879,7 @@ SWITCH_EDGE_PROVEN = frozenset({"beatles-1.29", "star_wars_elg-1.10", "batman-1.
                                 "godzilla_le-1.17", "godzilla_pro-1.17",
                                 "metallica_spike-1.04", "metallica_spike-1.05",
                                 "star_wars_elg-1.10/spike3", "walking_dead_remastered_le-0.92/spike3",
+                                "walking_dead_remastered_le-0.95/spike3",   # PAD-2204: the slingshots and pops (0x2400) came as edges
                                 "transformers_mtmte_le-0.96/spike3"})
 
 #: PAD-1403: builds whose cabinet button shots (cabinet_buttons.py: presses, releases, holds, combos, from buttons.cfg)
@@ -3657,6 +3667,7 @@ SPARE_IO_PROVEN = frozenset({
     "star_wars_2025_pro-0.84/spike3",  # 84 switches; 9:13; outputs 1:1 8:6 9:5
     "transformers_mtmte_le-0.96/spike3",   # 96 switches; 9:14; outputs 1:1 9:0 13:1
     "walking_dead_remastered_le-0.92/spike3",   # 90 switches; 8:12; output 1:1
+    "walking_dead_remastered_le-0.95/spike3",   # PAD-2204: 90 switches; 8:12; output 9:1
 })
 
 #: PAD-1329: proven builds with no spare driver output at all (every output of every driver board is the game's), so a

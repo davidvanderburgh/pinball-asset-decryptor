@@ -107,6 +107,7 @@ KNOWN_STOCK = {
     "ceb8d70b73a63698d06afddfe571c1bbab775c0a": "star_wars_elg 1.10.0",
     "a3b67ca1f27d43de47bb15f73cc2a7808ea36439": "transformers_mtmte_le 0.96.0",
     "bcf428e162bfec6add82aac519f5f93968d0e283": "walking_dead_remastered_le 0.92.0",
+    "4cd92d072a97e5dacf5aea2a7195327497a894ae": "walking_dead_remastered_le 0.95.0",   # PAD-2204
 }
 
 INDEX = "index.json"

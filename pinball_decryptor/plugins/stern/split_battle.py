@@ -138,7 +138,8 @@ OUTLINES = (("black", "Black", "000000"), ("white", "White", "ffffff"))
 OUTLINE_DEFAULT = "black"
 #: round 16 ("Have a sound for each character's special move and a sound for victory"): a fighter's own sounds, a
 #: .wav each, played as the code mode's calls (sharing the mode's calls with the intro videos' sounds)
-FIGHTER_SOUNDS = ("sound_special", "sound_win")
+#: round 17 (the same ask: "... and when selected on the character select screen"): a third, when the fighter is picked
+FIGHTER_SOUNDS = ("sound_special", "sound_win", "sound_pick")
 _WIN = r"C:\Windows\Fonts" + "\\"
 _MAC = "/System/Library/Fonts/Supplemental/"
 _MS = "/usr/share/fonts/truetype/msttcorefonts/"
@@ -187,6 +188,12 @@ def clean_loading(v):
     x = str(v or "")
     ok = x.startswith(ASSET_DIR + "/") and os.path.splitext(x)[1].lower() in PICTURE_EXTS and ".." not in x
     return x if ok else ""
+
+
+def clean_building(v):
+    """Round 17: the victory screen's building, the owner's kept picture (``battle/building.png``), "" for the app's own
+    (the same rule as the loading picture)."""
+    return clean_loading(v)
 
 
 def font_file(project, choice):
@@ -472,6 +479,7 @@ def clean_fighter(f):
         "intro": str(f.get("intro") or ""),
         "sound_special": str(f.get("sound_special") or ""),
         "sound_win": str(f.get("sound_win") or ""),
+        "sound_pick": str(f.get("sound_pick") or ""),
         "size": _int(f.get("size"), FIGHTER_SIZE[0], FIGHTER_SIZE[1], FIGHTER_SIZE_DEFAULT),
         "frame": clean_frame(f.get("frame")),
         "ability": {"name": _clip(ab.get("name"), ABILITY_NAME_MAX).upper() or ABILITIES[kind][0].upper(),
@@ -566,6 +574,7 @@ def clean(cfg):
         "card": _int(cfg.get("card"), CARD[0], CARD[1], CARD_DEFAULT),
         "victory": _int(cfg.get("victory"), VICTORY[0], VICTORY[1], VICTORY_DEFAULT),
         "loading": clean_loading(cfg.get("loading")),
+        "building": clean_building(cfg.get("building")),            # round 17
         "loading_secs": _int(cfg.get("loading_secs"), LOADING[0], LOADING[1], LOADING_DEFAULT),
         "fonts": clean_fonts(cfg.get("fonts")),
         "outline": cfg.get("outline") if cfg.get("outline") in dict((k, 1) for k, _l, _h in OUTLINES)
@@ -756,7 +765,7 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
                                                         int(round(a[8])), int(bool(a[9]))))
     for k, i in intros:
         L.append("intro %d %d %s" % (k + 1, i + 1, intro_cue(k, i)))
-    for k, i, which, cue in sounds:              # round 16: "fsound <side> <fighter> special|win <cue>"
+    for k, i, which, cue in sounds:              # round 16: "fsound <side> <fighter> special|win|pick <cue>"
         L.append("fsound %d %d %s %s" % (k + 1, i + 1, which, cue))
     for i, p in enumerate(cfg["locations"]):
         L.append("place %s %s" % (place_picture_name(i), _words(p["name"])))
@@ -857,11 +866,12 @@ def file_refs(cfg):
     refs = []
     for side in cfg.get("fighters") or []:
         for f in side:
-            refs += [f.get("picture"), f.get("intro"), f.get("sound_special"), f.get("sound_win")]
+            refs += [f.get("picture"), f.get("intro"), f.get("sound_special"), f.get("sound_win"), f.get("sound_pick")]
             refs += [(f.get("sprite") or {}).get(k) for k in SPRITE_STATES]
     refs += [x.get("picture") for x in cfg.get("locations") or []]
     refs += list((cfg.get("music") or {}).values())
     refs.append(cfg.get("loading"))                               # PAD-2200
+    refs.append(cfg.get("building"))                              # round 17
     refs += [v for v in (cfg.get("fonts") or {}).values() if isinstance(v, str) and v.startswith(ASSET_DIR + "/")]
     return list(dict.fromkeys(r for r in refs if isinstance(r, str) and r))
 

@@ -103,7 +103,8 @@ static struct {
     int nf[2];
     struct anim an[2][NF][A_N];
     char intro[2][NF][16];                   /* a fighter's intro video: its clip's cue ("" none; round 3) */
-    char snd[2][NF][2][16];                  /* round 16: a fighter's own sounds, [special move, victory]: calls */
+    char snd[2][NF][3][16];                  /* round 16: a fighter's own sounds, [special move, victory, (round 17)
+                                              * picked on the select screen]: calls */
     unsigned outline;                        /* round 16: the rim round words in a fighter's colour (white, black) */
     char place_pic[NPLACE][12], place[NPLACE][24];
     int nplace;
@@ -331,13 +332,15 @@ static void parse(void)
             if (k >= 1 && k <= 2 && i >= 1 && i <= NF) drawn_f[k - 1][i - 1] = 1;
         } else if (s_eq(w, "outline")) {   /* round 16: outline <rgb> */
             word(s, w, sizeof w); cfg.outline = (unsigned)num64(w) & 0xffffffu;
-        } else if (s_eq(w, "fsound")) {    /* round 16: fsound <side> <fighter> special|win <cue> */
+        } else if (s_eq(w, "fsound")) {    /* round 16: fsound <side> <fighter> special|win|pick <cue> */
             unsigned k, i;
+            int which;
             s = word(s, w, sizeof w); k = (unsigned)num(w);
             s = word(s, w, sizeof w); i = (unsigned)num(w);
             s = word(s, w, sizeof w);
-            if (k >= 1 && k <= 2 && i >= 1 && i <= NF && (s_eq(w, "special") || s_eq(w, "win")))
-                word(s, cfg.snd[k - 1][i - 1][s_eq(w, "win")], sizeof cfg.snd[0][0][0]);
+            which = s_eq(w, "special") ? 0 : s_eq(w, "win") ? 1 : s_eq(w, "pick") ? 2 : -1;
+            if (k >= 1 && k <= 2 && i >= 1 && i <= NF && which >= 0)
+                word(s, cfg.snd[k - 1][i - 1][which], sizeof cfg.snd[0][0][0]);
         } else if (s_eq(w, "intro")) {     /* intro <side> <fighter> <cue>: the clip (and call) of that cue */
             unsigned k, i;
             s = word(s, w, sizeof w); k = (unsigned)num(w);
@@ -415,6 +418,7 @@ static struct {
     int combo, powers;                       /* PAD-2169: the combo phase plays; the power bar and abilities are on */
 } b;
 
+static int pic_bld, pic_flame, pic_smoke;     /* round 17: the ending's "building", "flame", "smoke" */
 static int pic_load;                         /* PAD-2200: the set's "loading" picture, 0 none */
 static int set_h, font, font_t, font_n, font_x, font_ts, font_ns, font_xs, use_f, pic_f[2][NF], pic_place[NPLACE], pic_a[2][NF][A_N];
 static int pic_map[5];                       /* round 14: the VS screen's playfield, each player's shots, swap halves */
@@ -431,12 +435,12 @@ static void phase(int p) { b.phase = p; b.t0 = now_ms(); }
 static struct fighter *fig(int side) { return &cfg.f[side][b.pick[side] < cfg.nf[side] ? b.pick[side] : 0]; }
 
 /* round 16 (DoomWalrus666: "allow for each character to have a sound that plays during their special move and during
- * victory"): the owner's sound of player *s*'s fighter, 0 its special move, 1 its victory */
+ * victory"): the owner's sound of player *s*'s fighter, 0 its special move, 1 its victory, 2 (round 17) its pick */
 static void fighter_sound(int s, int which)
 {
     const char *cue = cfg.snd[s][b.pick[s] < NF ? b.pick[s] : 0][which];
     if (!cue[0]) return;
-    pm_log("battle: player %d's %s sound (%s)", s + 1, which ? "victory" : "special move", cue);
+    pm_log("battle: player %d's %s sound (%s)", s + 1, which == 2 ? "pick" : which ? "victory" : "special move", cue);
     pa_call(&own, cue);
 }
 
@@ -1718,15 +1722,157 @@ static void draw_count(void)
     text(line, 680, SH - 56, 34, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, 5);
 }
 
+/* PAD-2078 round 17 (DoomWalrus666: "the opponent to fall through a realistic building and lay in the rubble on fire"):
+ * the set's "building" picture (the owner's, else the app's brick block) cut into B_COLS x B_ROWS pieces. The loser
+ * hits it at B_HIT s: the pieces burst out from the blow, spin, and come down in a heap with the loser in it (some in
+ * front of it), a broken stump left standing; then it burns: flames ("flame", FLAME_FRAMES frames side by side) over
+ * the heap and the loser, a glow, smoke ("smoke") and embers rising */
+#define B_COLS 5
+#define B_ROWS 10
+#define B_HIT 2.2f
+#define B_FIRE 2.9f
+#define FLAME_FRAMES 6
+static float hash01(unsigned n)                /* 0..1, the same for the same n */
+{
+    n = (n ^ 61u) ^ (n >> 16); n *= 9u; n ^= n >> 4; n *= 0x27d4eb2du; n ^= n >> 15;
+    return (float)(n & 0xffffu) / 65535.0f;
+}
+static float root(float v)                     /* the square root, near enough (no maths library in a mode) */
+{
+    union { float f; unsigned u; } x;
+    int k;
+    if (v <= 0) return 0;
+    x.f = v; x.u = (x.u >> 1) + 0x1fc00000u;   /* a first guess from the exponent */
+    for (k = 0; k < 3; k++) x.f = 0.5f * (x.f + v / x.f);
+    return x.f;
+}
+static void cut(int pic, float sx, float sy, float sw, float sh, float x, float y, float sc, float ay, float turn,
+                float a, unsigned tint, float d, unsigned blend)
+{
+    struct pm_quad q;
+    q.pic = pic; q.sx = sx; q.sy = sy; q.sw = sw; q.sh = sh;
+    q.x = x; q.y = y; q.ax = 0.5f; q.ay = ay; q.scale_x = q.scale_y = sc;
+    q.turn = turn; q.alpha = a; q.tint = tint; q.depth = d; q.blend = blend;
+    pm_gfx_quad(&q);
+}
+static float heap_h(float x, float cx)         /* the rubble's height over the ground at x: highest in the middle */
+{
+    float k = 1.0f - (x > cx ? x - cx : cx - x) / 340.0f;
+    return k > 0 ? 170.0f * k * (0.6f + 0.4f * k) : 0;
+}
+static int stump(int c, int r)                 /* the pieces left standing: the ground floors' sides */
+{
+    return (r >= B_ROWS - 2 && c != B_COLS / 2) || (r == B_ROWS - 3 && (c == 0 || c == B_COLS - 1));
+}
+/* the building at bx (its left), its foot on the ground, t s into the ending; the blow at ix, iy */
+static void draw_building(float bx, float t, float ix, float iy)
+{
+    unsigned pw = 0, ph = 0;
+    float bw, bh, top, cw, ch, cx;
+    int c, r;
+    if (!pm_gfx_picture_size(pic_bld, &pw, &ph) || !pw || !ph) return;
+    bw = (float)pw; bh = (float)ph; top = FEET - bh; cw = bw / B_COLS; ch = bh / B_ROWS; cx = bx + bw / 2;
+    for (r = 0; r < B_ROWS; r++)
+        for (c = 0; c < B_COLS; c++) {
+            unsigned n = (unsigned)(r * B_COLS + c) * 7u + 3u;
+            float hx = bx + ((float)c + 0.5f) * cw, hy = top + ((float)r + 0.5f) * ch;
+            float dx = hx - ix, dy = hy - iy, dist = dx * dx + dy * dy, start, u, fx, fy, tl, p, x, y, turn, d = 1.0f;
+            unsigned tint = 0;
+            int front;
+            if (stump(c, r) || t < B_HIT) {
+                cut(pic_bld, (float)c * cw, (float)r * ch, cw, ch, hx, hy, 1, 0.5f, 0, 1,
+                    t > B_FIRE ? PM_RGB(200, 180, 170) : 0, 1.0f, PM_GFX_NORMAL);
+                continue;
+            }
+            dist = root(dist > 1 ? dist : 1);
+            start = B_HIT + dist / 900.0f + 0.08f * hash01(n);
+            u = t - start;
+            fx = cx + (hx - cx) * 1.7f + (dx / dist) * 60.0f + (hash01(n + 1) - 0.5f) * 120.0f;
+            fx = clampf(fx, cx - 330, cx + 330);
+            fy = FEET - 18 - heap_h(fx, cx) * (0.2f + 0.6f * (1.0f - (float)r / B_ROWS) + 0.2f * hash01(n + 2));
+            tl = 0.35f + root(fy - hy > 0 ? (fy - hy) * 2 / 1600.0f : 0);
+            p = clamp01(u / tl);
+            x = hx + (fx - hx) * (1 - (1 - p) * (1 - p));
+            y = hy + (fy - hy) * p * p - 80.0f * hash01(n + 3) * arc(p) * 0.5f;
+            turn = (hash01(n + 4) - 0.5f) * 220.0f * p;
+            front = hash01(n + 5) < 0.35f && (fx > cx ? fx - cx : cx - fx) < 140;
+            if (p >= 1) { d = front ? 1.3f : 1.0f + 0.01f * hash01(n + 6); tint = PM_RGB(170, 150, 140); }
+            else d = 1.32f;                         /* in the air: over the loser */
+            cut(pic_bld, (float)c * cw, (float)r * ch, cw, ch, x, y, 1, 0.5f, turn, 1, tint, d, PM_GFX_NORMAL);
+        }
+}
+/* the dust of the blow, then the fire over the heap (and on the loser at lx, ly), its smoke and embers */
+static void draw_fire(float cx, float t, float ix, float iy, float lx, float ly)
+{
+    unsigned long now = now_ms();
+    unsigned fw = 0, fh = 0, sw = 0, sh = 0;
+    float g = clamp01((t - B_FIRE) / 1.0f);
+    int i;
+    if (pic_smoke && pm_gfx_picture_size(pic_smoke, &sw, &sh) && sw && sh && t > B_HIT) {
+        float p = clamp01((t - B_HIT) / 1.8f);  /* the dust of the blow, spreading and settling */
+        for (i = 0; i < 10; i++) {
+            float ang = (float)i * 36.0f, ox = wave((unsigned long)(ang * 10) + 900, 3600), oy = wave((unsigned long)(ang * 10), 3600);
+            cut(pic_smoke, 0, 0, (float)sw, (float)sh, ix + ox * 220 * p, iy + oy * 120 * p + 140 * p * p,
+                1.2f + 2.0f * p, 0.5f, ang, 0.55f * (1 - p), PM_RGB(170, 150, 125), 1.4f, PM_GFX_NORMAL);
+        }
+        if (t > B_HIT + 0.4f) {                 /* the ground dust as the heap lands */
+            float q = clamp01((t - B_HIT - 0.4f) / 2.0f);
+            for (i = 0; i < 6; i++)
+                cut(pic_smoke, 0, 0, (float)sw, (float)sh, cx + ((float)i - 2.5f) * 90 * (1 + q), FEET - 30 - 20 * q,
+                    1.5f + 1.5f * q, 0.5f, (float)i * 50, 0.5f * (1 - q), PM_RGB(150, 135, 115), 1.41f, PM_GFX_NORMAL);
+        }
+    }
+    if (g <= 0) return;
+    if (pic_smoke && sw && sh) {                /* the fire's glow on the heap and behind it */
+        float fl = 0.85f + 0.15f * wave(now, 470);
+        cut(pic_smoke, 0, 0, (float)sw, (float)sh, cx, FEET - 90, 6.0f, 0.5f, 0, 0.55f * g * fl, PM_RGB(255, 110, 30),
+            0.95f, PM_GFX_ADD);
+        cut(pic_smoke, 0, 0, (float)sw, (float)sh, cx, FEET - 110, 4.0f, 0.5f, 90, 0.25f * g * fl, PM_RGB(255, 150, 60),
+            1.45f, PM_GFX_ADD);
+        for (i = 0; i < 8; i++) {               /* smoke: puffs rising, growing and thinning, one after another */
+            unsigned per = 3200u, at = (unsigned)((now + (unsigned long)i * 400u) % per);
+            float a = (float)at / (float)per, fade = a < 0.15f ? a / 0.15f : 1 - (a - 0.15f) / 0.85f;
+            cut(pic_smoke, 0, 0, (float)sw, (float)sh, cx + ((float)i - 3.5f) * 40 + 70 * a * wave(at + (unsigned)i * 300u, 3200),
+                FEET - 150 - 400 * a, 0.9f + 2.6f * a, 0.5f, (float)i * 45 + 60 * a, 0.6f * g * fade, PM_RGB(55, 50, 50),
+                1.5f, PM_GFX_NORMAL);
+        }
+    }
+    if (pic_flame && pm_gfx_picture_size(pic_flame, &fw, &fh) && fw && fh) {
+        float w1 = (float)fw / FLAME_FRAMES;
+        for (i = 0; i < 12; i++) {              /* 9 over the heap, 3 on the loser */
+            int on = i >= 9;
+            unsigned fr = (unsigned)((now / 70u + (unsigned)i * 2u) % FLAME_FRAMES);
+            float x = on ? lx + ((float)i - 10) * 55 : cx + ((float)i - 4) * 58 + (hash01((unsigned)i + 90) - 0.5f) * 24;
+            float y = on ? ly + 10 : FEET - 8 - heap_h(x, cx) * 0.85f;
+            float sc = g * (on ? 0.75f : 0.7f + 0.6f * hash01((unsigned)i + 40)) * (1 + 0.1f * wave(now + (unsigned long)i * 137u, 380));
+            float d = on ? 1.25f : 1.35f;
+            if (i < 9 && (i == 0 || i == 8)) sc *= 0.6f;
+            cut(pic_flame, (float)fr * w1, 0, w1, (float)fh, x, y, sc, 0.93f, 0, 0.95f, 0, d, PM_GFX_NORMAL);
+            cut(pic_flame, (float)fr * w1, 0, w1, (float)fh, x, y + 6, sc * 1.35f, 0.93f, 0, 0.35f, 0, d + 0.01f, PM_GFX_ADD);
+        }
+    }
+    for (i = 0; i < 12; i++) {                  /* embers */
+        unsigned per = 1800u + 150u * (unsigned)(i % 4), at = (unsigned)((now + (unsigned long)i * 233u) % per);
+        float a = (float)at / (float)per;
+        spark(cx + ((float)i - 5.5f) * 45 + 40 * wave(at + (unsigned)i * 500u, 1400), FEET - 120 - 380 * a, 5, 5,
+              45, PM_RGB(255, 170, 60), g * (1 - a), 1.55f);
+    }
+}
+
 static void draw_ending(void)
 {
     float t = (float)in_phase() / 1000.0f, k = clamp01((t - 1.0f) / 1.5f);
     int w = b.winner < 0 ? 0 : b.winner, l = !w, i, j;
     char line[48];
     float bx = w ? 200 : SW - 420;                 /* the building, on the loser's side */
+    unsigned bpw = 0, bph = 0;
+    int real = pic_bld && pm_gfx_picture_size(pic_bld, &bpw, &bph) && bpw && bph;   /* round 17 */
+    float cx = real ? (w ? 170 + (float)bpw / 2 : SW - 170 - (float)bpw / 2) : bx + 110;
+    float ix = cx, iy = real ? FEET - (float)bph * 0.55f : 470;
     box(0, 0, SW, SH, PM_RGB(6, 6, 14), 1, 0);
     picture_fill(pic_place[b.place], 0, 0, SW, SH, 0.4f, 0.5f);
-    for (i = 0; i < 9; i++)                        /* the building: floors of windows, falling apart once hit */
+    if (real) draw_building(cx - (float)bpw / 2, t, ix, iy);
+    else for (i = 0; i < 9; i++)                   /* the building: floors of windows, falling apart once hit */
         for (j = 0; j < 4; j++) {
             float fall = t > 2.2f ? (t - 2.2f) * (t - 2.2f) * (float)(60 + 25 * ((i * 7 + j * 3) % 5)) : 0;
             float drift = t > 2.2f ? clampf((t - 2.2f) * (float)(((i + j) % 3) - 1) * 70, -140, 140) : 0;
@@ -1740,8 +1886,12 @@ static void draw_ending(void)
         unsigned long now = now_ms(), age = now - b.act_t0[w];
         int what = b.act[w];
         float dir = w ? -1.0f : 1.0f, wx = SW / 2 - dir * 270, wy = FEET, z = big(w), sc = z, ka;
-        float lx0 = SW / 2 + dir * 130, lx = lx0 + (bx + 110 - lx0) * k;
-        float ly = 470 - 220 * arc(k * 0.9f) + 150 * k * k;
+        float lx0 = SW / 2 + dir * 130, lx = lx0 + (cx - lx0) * k;
+        float ly = 470 - 220 * arc(k * 0.9f) + 150 * k * k, rest = FEET - 85;
+        if (real && t > 2.5f) {                    /* round 17: through the floors, down into the heap */
+            ly += 0.5f * 1800 * (t - 2.5f) * (t - 2.5f);
+            if (ly > rest) ly = rest;
+        }
         if (what != A_IDLE && age >= b.act_ms[w]) b.act[w] = what = A_IDLE;
         ka = what == A_IDLE ? 0 : (float)age / (float)(b.act_ms[w] ? b.act_ms[w] : 1);
         wy += 8 * wave(now, 1300);
@@ -1749,8 +1899,13 @@ static void draw_ending(void)
         else if (what == A_SPECIAL) { sc += 0.08f * z * arc(ka); wy -= 50 * arc(ka); wx += special_shake(w, now, z, 0);
                                       wy += special_shake(w, now, z, 1); }
         /* the loser's fighter: knocked through the building, left lying in it */
-        body(l, A_IDLE, 0, lx, ly, 0.85f * big(l), k * dir * 90.0f, 1.0f - 0.45f * clamp01((t - 2.6f) / 1.0f),
-             k > 0 && k < 1 ? PM_RGB(255, 120, 110) : 0, t > 2.4f ? 1.2f : 2, 0.5f);
+        if (real)                                  /* round 17: lying in the rubble, scorched, on fire */
+            body(l, A_IDLE, 0, lx, ly, 0.85f * big(l), k * dir * 90.0f, 1,
+                 k > 0 && k < 1 ? PM_RGB(255, 120, 110) : t > B_FIRE ? PM_RGB(190, 160, 150) : 0, t > 2.4f ? 1.2f : 2, 0.5f);
+        else
+            body(l, A_IDLE, 0, lx, ly, 0.85f * big(l), k * dir * 90.0f, 1.0f - 0.45f * clamp01((t - 2.6f) / 1.0f),
+                 k > 0 && k < 1 ? PM_RGB(255, 120, 110) : 0, t > 2.4f ? 1.2f : 2, 0.5f);
+        if (real) draw_fire(cx, t, ix, iy, lx, ly);
         if (k > 0 && k < 1)
             spark(lx, ly, (200 + 200 * k) * z, (200 + 200 * k) * z, 45, fig(w)->rgb, 0.7f * (1 - k), 2.5f);
         /* the winner's: the blow, then its special move */
@@ -1821,6 +1976,9 @@ static void begin_fight(void)
         for (i = 0; i < cfg.nf[s]; i++) pic_f[s][i] = set_h ? pm_gfx_picture(set_h, cfg.f[s][i].pic) : 0;
     for (i = 0; i < cfg.nplace; i++) pic_place[i] = set_h ? pm_gfx_picture(set_h, cfg.place_pic[i]) : 0;
     pic_load = set_h && cfg.load_s >= 0 ? pm_gfx_picture(set_h, "loading") : 0;    /* PAD-2200 */
+    pic_bld = set_h ? pm_gfx_picture(set_h, "building") : 0;                      /* round 17 */
+    pic_flame = set_h ? pm_gfx_picture(set_h, "flame") : 0;
+    pic_smoke = set_h ? pm_gfx_picture(set_h, "smoke") : 0;
     {                                              /* round 14: battle_build.MAP_NAMES */
         static const char *const maps[5] = { "pfmap", "pfmap1", "pfmap2", "pfmapw1", "pfmapw2" };
         for (i = 0; i < 5; i++) pic_map[i] = set_h ? pm_gfx_picture(set_h, maps[i]) : 0;
@@ -1953,6 +2111,7 @@ static void step_select(const struct pm_input *in)
         b.pick[s] = b.cur[s];
         pm_log("battle: player %d picks %s (%s %s %u)", s + 1, cfg.f[s][b.cur[s]].name, cfg.f[s][b.cur[s]].ability,
                cfg.f[s][b.cur[s]].kind, cfg.f[s][b.cur[s]].value);
+        fighter_sound(s, 2);                        /* round 17: the fighter's own pick sound */
         if (s == 0) { b.who = 1; phase(P_SELECT); }
         else if (cfg.nplace > 1) phase(P_PLACE);
         else intros();

@@ -1281,21 +1281,22 @@ def test_round16_small_font_bakes_are_in_the_set(gz_project):
 
 
 def test_round16_a_full_roster_carries_every_sound(tmp_path):
-    # 10 fighters a side: their intro videos' sounds and their own two each fit the call cap, none left out
+    # 10 fighters a side: their intro videos' sounds and their own three each (round 17: the pick) fit the call
+    # cap, none left out
     assert bb.INTRO_SOUNDS_MAX == 2 * sb.MAX_FIGHTERS
-    assert bb.INTRO_SOUNDS_MAX + 2 * 2 * sb.MAX_FIGHTERS <= bb.CALLS_MAX == cm.MAX_CALLS
+    assert bb.INTRO_SOUNDS_MAX + 2 * len(sb.FIGHTER_SOUNDS) * sb.MAX_FIGHTERS <= bb.CALLS_MAX == cm.MAX_CALLS
     out = tmp_path / "out"
     out.mkdir()
     plan = []
-    for which, letter in (("special", "s"), ("win", "w")):
+    for which, letter in (("special", "s"), ("win", "w"), ("pick", "p")):
         for k in range(2):
             for i in range(sb.MAX_FIGHTERS):
                 w = tmp_path / ("%s%d_%d.wav" % (letter, k, i))
-                _wav(w, 0.2 + 0.01 * (k * 10 + i) + (0.5 if which == "win" else 0))
+                _wav(w, 0.2 + 0.01 * (k * 10 + i) + {"special": 0, "win": 0.5, "pick": 1.0}[which])
                 plan.append((k, i, which, "%s%d_%d" % (letter, k + 1, i + 1), str(w)))
     said = []
     calls, lines = bb.sound_files(str(out), plan, bb.CALLS_MAX - bb.INTRO_SOUNDS_MAX, said.append)
-    assert len(calls) == 40 and len(lines) == 40 and said == []
+    assert len(calls) == 60 and len(lines) == 60 and said == []
 
 
 def test_round16_header_holds_a_full_roster():
@@ -1379,3 +1380,91 @@ def test_loading_picture_runtime_and_page():
     js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "battle_page.js"),
               encoding="utf-8").read()
     assert 'path="loading"' in js and 'path="loading_secs"' in js
+
+
+# --- round 17: a sound when a fighter is picked; the victory screen's building breaks, heaps up and burns ----------
+
+def test_round17_pick_sound_in_model_cfg_and_build():
+    assert sb.FIGHTER_SOUNDS == ("sound_special", "sound_win", "sound_pick")
+    assert ("sound_pick", "pick", "p", "pick") in bb._SOUND_KINDS
+    d = sb.clean({"fighters": [[{"name": "A", "sound_pick": "battle/p.wav"}], [{"name": "B"}]]})
+    assert d["fighters"][0][0]["sound_pick"] == "battle/p.wav" and d["fighters"][1][0]["sound_pick"] == ""
+    assert "battle/p.wav" in sb.file_refs(d)
+    src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8").read()
+    assert 's_eq(w, "pick") ? 2' in src and "char snd[2][NF][3][16];" in src
+    sel = src[src.index("static void step_select"):]
+    sel = sel[:sel.index("\n}\n")]
+    assert "fighter_sound(s, 2);" in sel                         # on the pick, not on each move of the highlight
+    js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "battle_page.js"),
+              encoding="utf-8").read()
+    assert '"sound_pick")' in js and "Pick sound" in js
+
+
+def test_round17_building_setting():
+    assert sb.clean_building("battle/building.png") == "battle/building.png"
+    for bad in ("", None, "battle/building.exe", "battle/../x.png", "/etc/x.png"):
+        assert sb.clean_building(bad) == ""
+    d = sb.clean({"building": "battle/building.jpg"})
+    assert d["building"] == "battle/building.jpg" and "battle/building.jpg" in sb.file_refs(d)
+    assert sb.clean({})["building"] == ""
+    js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "battle_page.js"),
+              encoding="utf-8").read()
+    assert 'path="building"' in js and "built-in city building" in js
+
+
+def test_round17_ending_pictures(tmp_path):
+    from PIL import Image
+    pics = dict(bb.ending_pictures(str(tmp_path), {}))
+    assert set(pics) == {"building", "flame", "smoke"}
+    bld, fl, sm = pics["building"], pics["flame"], pics["smoke"]
+    assert bld.size == bb.BUILDING and bld.mode == "RGBA"
+    assert fl.size == (bb.FLAME[0] * bb.FLAME_FRAMES, bb.FLAME[1]) and sm.size == bb.SMOKE
+    assert bld.getpixel((130, bb.BUILDING[1] - 200))[3] == 255          # the face is solid
+    assert bld.getpixel((2, 2))[3] == 0                                  # the sky over the roof is clear
+    assert len(bld.convert("RGB").getcolors(1 << 20)) > 500                  # brick, windows, light: not flat boxes
+    assert sm.getpixel((0, 0))[3] == 0 and sm.getpixel((64, 64))[3] > 60
+    frames = [fl.crop((n * bb.FLAME[0], 0, (n + 1) * bb.FLAME[0], bb.FLAME[1])) for n in range(bb.FLAME_FRAMES)]
+    assert len({f.tobytes() for f in frames}) == bb.FLAME_FRAMES       # each frame a flicker on
+    own = tmp_path / sb.ASSET_DIR
+    own.mkdir()
+    Image.new("RGB", (400, 1000), (10, 200, 30)).save(own / "building.png")
+    mine = dict(bb.ending_pictures(str(tmp_path), {"building": "battle/building.png"}))["building"]
+    assert mine.size == bb.BUILDING and mine.getpixel((100, 100))[:3] == (10, 200, 30)
+    (own / "bad.png").write_bytes(b"not a picture")
+    assert dict(bb.ending_pictures(str(tmp_path), {"building": "battle/bad.png"}))["building"].size == bb.BUILDING
+
+
+def test_round17_refresh_puts_the_ending_in_the_set(gz_project):
+    from pinball_decryptor.plugins.stern import gfx_set
+    sb.set_on(gz_project, True)
+    assert bb.refresh(gz_project) is True
+    with open(os.path.join(bb.folder(gz_project), bb.GEN_DIR, bb.SLUG + ".padgfx"), "rb") as f:
+        pics = {x["name"]: x for x in gfx_set.read(f.read())["pictures"]}
+    assert (pics["building"]["w"], pics["building"]["h"]) == bb.BUILDING
+    assert pics["flame"]["w"] == bb.FLAME[0] * bb.FLAME_FRAMES and "smoke" in pics
+
+
+def test_round17_ending_source():
+    src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8").read()
+    assert 'pm_gfx_picture(set_h, "building")' in src and 'pm_gfx_picture(set_h, "flame")' in src
+    assert 'pm_gfx_picture(set_h, "smoke")' in src
+    assert re.search(r"#define FLAME_FRAMES (\d+)", src).group(1) == str(bb.FLAME_FRAMES)
+    end = src[src.index("static void draw_ending(void)"):]
+    end = end[:end.index("\n}\n")]
+    assert "draw_building(" in end and "draw_fire(" in end
+    assert "else for (i = 0; i < 9; i++)" in end                        # no building picture: the old boxes
+    assert "rest = FEET - 85" in end                                     # the loser comes down into the heap
+
+
+def test_own_game_leaves_switch_rules_alone_where_they_dispatch_the_shots():
+    """Godzilla 1.17's port names both shot_dispatch and switch_spawn. Its switch rules are what call
+    shot_dispatch, so refusing them at switch_spawn left a battle with no ramp or target shots (rig probe:
+    "switch_spawn 3 refused", no shot callbacks all round). The own game skips switch_spawn there."""
+    rt = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"),
+              encoding="utf-8").read()
+    at = rt.index("if (i == OG_SPAWN) {")
+    body = rt[at:rt.index("og_rule_handlers_read()", at)]
+    assert 'fn("shot_dispatch")' in body and "continue;" in body
+    for v in ("godzilla_le-1.17", "godzilla_pro-1.17"):
+        port = open(os.path.join(PORTS, v + ".port"), encoding="utf-8").read()
+        assert re.search(r"(?m)^site shot_dispatch ", port) and re.search(r"(?m)^site switch_spawn ", port), v

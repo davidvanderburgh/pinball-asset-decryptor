@@ -13801,6 +13801,12 @@ static int og_arm(void)
             continue;
         }
         if (i == OG_SPAWN) {                     /* a call wrapped where it is made, with the rule handlers read */
+            if (fn("shot_dispatch")) {           /* PAD-2078: the rule handlers are what call shot_dispatch (Godzilla
+                                                  * 1.17): not started, no shot reaches the veto that hands it our
+                                                  * modes. shot_dispatch's own veto holds the rules back, as on 1.16 */
+                say("own game: switch_spawn left alone - the game's switch rules dispatch the shots our modes take");
+                continue;
+            }
             if (!og_rule_handlers_read()) {
                 say("own game: switch_spawn - %s, so the game's rules still hear their switches", og_rule_why);
                 continue;

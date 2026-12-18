@@ -31,8 +31,8 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2078").replace(
     '    modelog) bash riglock.sh use %(slot)s PAD-2078 battle proof >/dev/null 2>&1; cat')
 REPO, say = P.REPO, P.say
 TITLE = sys.argv[sys.argv.index("--title") + 1] if "--title" in sys.argv else "godzilla_le"
-CARDS = {"godzilla_le": ("godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw", "1.16", "Godzilla LE 1.16"),
-         "godzilla_pro": ("godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw", "1.16", "Godzilla Pro 1.16"),
+CARDS = {"godzilla_le": ("godzilla_le-1_17_0_spike2.Release.8G.sdcard.raw", "1.17", "Godzilla LE 1.17"),
+         "godzilla_pro": ("godzilla_pro-1_17_0_spike2.Release.8G.sdcard.raw", "1.17", "Godzilla Pro 1.17"),
          "godzilla_pro_115": ("godzilla_pro-1_15_0_spike2.Release.8G.sdcard.raw", "1.15", "Godzilla Pro 1.15")}
 CARD, VER, LABEL = CARDS[TITLE]
 CARD = os.path.join(r"D:\Pinball\images\Stern\spike2", CARD)
@@ -55,8 +55,10 @@ R13 = "--r13" in sys.argv
 #: round 15: a 15 s victory screen, a font per part, and the round 1 bonus shots on chase, color and white, strobe
 #: round 16: black outlines, player 1's fighter's own special move and victory sounds, the VS screen and the round card
 #: skipped by both flippers; player 1's special fires on hit 2 (power 50) and knocks player 2 out on hit 4 (health 40)
-R16 = "--r16" in sys.argv or "--r16many" in sys.argv
-R16MANY = "--r16many" in sys.argv
+R17 = "--r17" in sys.argv                # round 17: pick sounds too, the burning building's frames close together
+#: round 17: the hits land on the real right ramp (PAD-2078: 1.17's own game hands the battle its shots)
+R16 = "--r16" in sys.argv or "--r16many" in sys.argv or R17
+R16MANY = "--r16many" in sys.argv or R17
 R15 = "--r15" in sys.argv or R16
 R14 = "--r14" in sys.argv or "--r14ko" in sys.argv or R15
 R14KO = "--r14ko" in sys.argv or R15   # round 14: a knock out in round 1, its one ball drained during the victory screen
@@ -246,7 +248,8 @@ def main():
                         while len(side) < SB.MAX_FIGHTERS:
                             side.append(copy.deepcopy(side[len(side) % max(1, len(side))]))
                         for i, f in enumerate(side):
-                            for key, hz, base in (("sound_special", 200, 0), ("sound_win", 700, 1)):
+                            for key, hz, base in (("sound_special", 200, 0), ("sound_win", 700, 1))[:2] + (
+                                    (("sound_pick", 1200, 2),) if R17 else ()):
                                 # the first fighters (the ones picked) the shortest, so they choose last and share
                                 w = os.path.join(scratch, "f%d_%d_%s.wav" % (k, i, key))
                                 tone_wav(w, hz + 10 * (20 * k + i), (0.5 if i == 0 else 1.0 + 0.05 * i) + 0.01 * k)
@@ -579,7 +582,15 @@ def main():
         if R14 and not R16:
             result["card_secs_wall"] = round(time.monotonic() - t_card, 1)
         time.sleep(3)
-        say("plunge", rig("plunge").strip()[-100:])
+        for _ in range(3):                                   # Godzilla 1.17 serves the ball to the lane later
+            pl = rig("plunge").strip()[-100:]
+            if "launched" in pl:
+                break
+            time.sleep(2)
+        else:                                                # 1.17: the game counts a ball in the lane the switch
+            rig("press", 62, 600)                            # model has already let go: the lane made then opened
+            pl += " / lane switch made and opened"
+        say("plunge", pl)
         time.sleep(4)
         shot("round1_hud")
         rules("before")
@@ -622,13 +633,16 @@ def main():
                     break
         if R14KO:                                            # the ball drains for good while the winner is on screen
             result["ko_end"] = next((x.strip() for x in keep if "battle: the end" in x), "") or wait(r"battle: the end", 20)[0]
-            time.sleep(2.0)
-            result["ko_drain"] = rig("drain").strip()[-200:]
+            time.sleep(0.3 if R17 else 2.0)
+            if not R17:
+                result["ko_drain"] = rig("drain").strip()[-200:]
             t0 = time.monotonic()
-            for k in range(12):
+            for k in range(14 if R17 else 12):
                 shot("ko_%02d" % k)
                 result["ko_%02d_s" % k] = round(time.monotonic() - t0, 1)
-                time.sleep(1.2)
+                time.sleep(0.25 if R17 and k < 8 else 1.2)
+            if R17:
+                result["ko_drain"] = rig("drain").strip()[-200:]
             result["ko_over"] = wait(r"battle: over", 60)[0]
             time.sleep(3)
             shot("ko_after")
@@ -646,9 +660,9 @@ def main():
                 say("  victory screen s:", result["r15_victory_s"], "lamp paints:", len(result["r15_lamps"]))
             if R16:
                 keep.extend(rig.new_lines())
-                snd = [x.strip()[-120:] for x in keep if re.search(r"battle: player \d's (special move|victory) sound", x)]
+                snd = [x.strip()[-120:] for x in keep if re.search(r"battle: player \d's (special move|victory|pick) sound", x)]
                 result["r16_sounds"] = snd
-                result["r16_calls"] = [x.strip()[-140:] for x in keep if re.search(r"own sound: call [sw]\d_\d+ ", x)]
+                result["r16_calls"] = [x.strip()[-140:] for x in keep if re.search(r"own sound: call [swp]\d_\d+ ", x)]
                 say("  fighter calls:", result["r16_calls"])
                 say("  fighter sounds:", snd)
             rc = 0 if result["ko_end"] and result["ko_over"] and result["ko_ball_end"] else 1
@@ -664,7 +678,8 @@ def main():
                     rc = 1
             if R16 and not (result.get("r16_vs_skip") and result.get("r16_card_skip")
                             and any("special move sound" in x for x in result["r16_sounds"])
-                            and any("victory sound" in x for x in result["r16_sounds"])):
+                            and any("victory sound" in x for x in result["r16_sounds"])
+                            and (not R17 or any("pick sound" in x for x in result["r16_sounds"]))):
                 rc = 1
             return rc
         result["p1_full"] = wait(r"battle: player 1's power is full", 10)[0]

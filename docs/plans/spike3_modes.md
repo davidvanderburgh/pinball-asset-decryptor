@@ -1165,6 +1165,24 @@ EDITION and MUSIC MODE on 0.88 (PAD-2016, both cards, the rig walks of PAD-1505 
 A stock/custom dual-boot card (mks3multi) has no version gate and takes 0.88.
 Tests: tests/test_pad2016_pokemon_088_ports.py (with PAD_S3_PROGRAMS holding pokemon_*-0.88.game).
 
+### The Walking Dead Remastered LE 0.95 (PAD-2204)
+
+`ports/spike3/walking_dead_remastered_le-0.95.port` (the card `walking_dead_remastered_le-0_95_0_spike3`), Stern's
+December 2026 build, carried from the proven 0.92 port: `s3port.py` drafted it, and every line is 0.92's with 0.95's
+addresses. `titles/walking_dead_remastered_le.env` now defaults to the 0.95 card and port (CARD and PORTNAME can still
+be set to run 0.92). Its start menu opens on both flippers held in attract, the right one let go first, so the
+challenge proof needs `MENU_OPEN=flippers MENU_STAGGER=1`.
+
+Proof (2026-12-18, Spike 3 rig, hidden and MUTED, this build's mode64.so, the card in the shared store):
+- SAVE TEST served the drain inside its save back, and SAVE CONTROL ended the ball on its first drain; MB TEST served
+  its balls and its clock ended it.
+- Switch shots and their edges scored as on 0.92.
+- Spare I/O: 90 switches in the switch struct; spare input 8:12 came as the mode's shot, output 9:1 as the pulse, the
+  held command and its OFF.
+- Screen game 16/16; its control 15/16, the control's timing as on Pokemon 0.88.
+
+0.95 newly takes EDITION (Attract Mode, id 31) and MUSIC MODE (Audio Content, id 29); 0.92 could not.
+
 ### Star Wars 2025 LE 0.96 (PAD-1290)
 
 `ports/spike3/star_wars_2025_le-0.96.port` (program sha1 91fb0281...), drafted from ELG's Spike 3 port: every core site

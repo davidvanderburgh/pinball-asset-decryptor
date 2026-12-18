@@ -178,6 +178,7 @@ def extract_unity_assets(data_dir, output_dir, progress_cb=None, log_cb=None):
     textures = {}
     texture_names = set()
     texture_fail = 0
+    videos = {}
     for asset_file in assets_files:
         env = UnityPy.load(asset_file)
         asset_basename = os.path.basename(asset_file)
@@ -212,6 +213,10 @@ def extract_unity_assets(data_dir, output_dir, progress_cb=None, log_cb=None):
 
                         with open(out_path, "wb") as f:
                             f.write(vdata)
+                        # PAD-2203: where a replaced clip goes back at Write
+                        videos[rel_path.replace(os.sep, "/")] = {
+                            "assets": asset_basename,
+                            "path_id": obj.path_id}
 
                         rel = os.path.relpath(out_path, output_dir)
                         extracted.append(rel)
@@ -326,6 +331,8 @@ def extract_unity_assets(data_dir, output_dir, progress_cb=None, log_cb=None):
 
     if textures:
         _save_texture_record(output_dir, textures)
+    if videos:
+        _save_video_record(output_dir, videos)
     if texture_fail:
         log(f"Pictures: {texture_fail} could not be saved", "warning")
 
@@ -421,6 +428,25 @@ def texture_record(extracted_dir, data_dir, log_cb=None):
     return textures
 
 
+def _restore_assets(project, data_dir, assets, baseline):
+    """Put the game's *assets* file back to its pristine copy under .orig/
+    (taking that copy first, while the file is still as extracted) and
+    return the live path.  Pictures, videos and text all start from it."""
+    from ...core import staged_originals
+    data_rel = os.path.relpath(data_dir, project).replace(os.sep, "/")
+    rel = f"{data_rel}/{assets}"
+    live = os.path.join(data_dir, assets)
+    pristine = staged_originals.snapshot_path(project, rel)
+    if pristine is None:
+        staged_originals.snapshot(project, rel, baseline.get(rel))
+        pristine = staged_originals.snapshot_path(project, rel)
+        if pristine is None:
+            raise ValueError(f"{assets} has changed since the extract "
+                             f"and no copy of the original is kept")
+    shutil.copy2(pristine, live)
+    return live
+
+
 def apply_texture_edits(project, data_dir, edited, log_cb=None,
                         rebuilt=None):
     """Put the edited exported PNGs back into the game's .assets files.
@@ -458,15 +484,7 @@ def apply_texture_edits(project, data_dir, edited, log_cb=None,
     written = 0
     for assets in sorted(set(by_assets) | snapped):
         rel = f"{data_rel}/{assets}"
-        live = os.path.join(data_dir, assets)
-        pristine = staged_originals.snapshot_path(project, rel)
-        if pristine is None:
-            staged_originals.snapshot(project, rel, baseline.get(rel))
-            pristine = staged_originals.snapshot_path(project, rel)
-            if pristine is None:
-                raise ValueError(f"{assets} has changed since the extract "
-                                 f"and no copy of the original is kept")
-        shutil.copy2(pristine, live)
+        live = _restore_assets(project, data_dir, assets, baseline)
         if rebuilt is not None:
             rebuilt.add(rel)
         edits = by_assets.get(assets)
@@ -496,6 +514,196 @@ def apply_texture_edits(project, data_dir, edited, log_cb=None,
         with open(live, "wb") as f:
             f.write(data)
         log(f"  {assets}: {len(edits)} picture(s) put back", "success")
+    return written
+
+
+# ---------------------------------------------------------------------------
+# Videos back into the game (PAD-2203)
+# ---------------------------------------------------------------------------
+#
+# A Unity title's clips are VideoClip objects whose bytes sit in one big
+# resources.resource (1.2 GB on Scooby-Doo).  Extract writes each out under
+# _extracted_assets/video/ and records where it came from (VIDEO_RECORD:
+# path under video/ -> the .assets file and the object's path id).  The
+# Video tab replaces those files; Write puts every one that differs from the
+# extract into PAD_VIDEO_RESOURCE beside the game's own and points its
+# VideoClip there, with the clip's new size, frame rate and frame count.
+# The big file is never touched, and the .assets file is rebuilt from its
+# pristine copy every time, so a clip put back to stock leaves the game
+# stock too.
+
+VIDEOS_DIR = "video"
+VIDEO_RECORD = ".unity_videos.json"
+PAD_VIDEO_RESOURCE = "pad_videos.resource"
+#: where each clip starts in PAD_VIDEO_RESOURCE (Unity's own resource files
+#: start every entry on 16 bytes, so this one does too)
+_VIDEO_ALIGN = 16
+
+
+def _save_video_record(output_dir, videos):
+    import json
+    with open(os.path.join(output_dir, VIDEO_RECORD), "w",
+              encoding="utf-8") as f:
+        json.dump({"version": 1, "videos": videos}, f, indent=1,
+                  sort_keys=True)
+
+
+def video_record(extracted_dir, data_dir, log_cb=None):
+    """{path under video/: {"assets", "path_id"}} for the project's
+    exported clips.  A project extracted before the record existed gets it
+    built now, the way that extract named its files."""
+    import json
+    path = os.path.join(extracted_dir, VIDEO_RECORD)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)["videos"]
+    except (OSError, ValueError, KeyError):
+        pass
+    if not HAS_UNITYPY or not os.path.isdir(data_dir):
+        return {}
+    if log_cb:
+        log_cb("Finding where each exported video came from "
+               "(once for this project)...", "info")
+    videos = {}
+    for f in sorted(os.listdir(data_dir)):
+        if not f.endswith(".assets"):
+            continue
+        env = UnityPy.load(os.path.join(data_dir, f))
+        for obj in env.objects:
+            if obj.type.name != "VideoClip":
+                continue
+            try:
+                t = obj.read_typetree()
+            except Exception:
+                continue
+            er = t.get("m_ExternalResources") or {}
+            if not er.get("m_Size"):
+                continue
+            orig = t.get("m_OriginalPath") or ""
+            ext = os.path.splitext(orig)[1] if orig else ".webm"
+            rel = _make_video_path(orig, t.get("m_Name", ""), ext)
+            videos[rel.replace(os.sep, "/")] = {"assets": f,
+                                                "path_id": obj.path_id}
+    if videos:
+        _save_video_record(extracted_dir, videos)
+    return videos
+
+
+def has_video_slots(project, data_dir):
+    """Whether this Unity project's extracted clips can go back (a record,
+    or clips under _extracted_assets/video/ to build one from)."""
+    extracted = os.path.join(project, "_extracted_assets")
+    return bool(data_dir) and (
+        os.path.isfile(os.path.join(extracted, VIDEO_RECORD))
+        or os.path.isdir(os.path.join(extracted, VIDEOS_DIR)))
+
+
+def _clip_fields(tree, path):
+    """Set the VideoClip *tree*'s picture and sound fields from the clip at
+    *path* (what the player is told before it opens the clip)."""
+    from ...core.video import detect_video_info
+    info = detect_video_info(path)
+    if info is None:
+        raise ValueError(f"{os.path.basename(path)}: not a video the app "
+                         f"can read")
+    if info.width and info.height:
+        for k in ("Width", "m_ProxyWidth"):
+            if k in tree:
+                tree[k] = int(info.width)
+        for k in ("Height", "m_ProxyHeight"):
+            if k in tree:
+                tree[k] = int(info.height)
+    if info.fps:
+        tree["m_FrameRate"] = float(info.fps)
+        frames = int(info.nframes or 0) or int(round(
+            (info.duration or 0.0) * info.fps))
+        if frames > 0:
+            tree["m_FrameCount"] = frames
+    if info.has_audio:
+        tree["m_AudioChannelCount"] = [int(info.audio_channels or 2)]
+        tree["m_AudioSampleRate"] = [int(info.audio_rate or 48000)]
+        langs = tree.get("m_AudioLanguage") or []
+        tree["m_AudioLanguage"] = [langs[0] if langs else "und"]
+    else:
+        tree["m_AudioChannelCount"] = []
+        tree["m_AudioSampleRate"] = []
+        tree["m_AudioLanguage"] = []
+
+
+def apply_video_edits(project, data_dir, edited, log_cb=None, rebuilt=None):
+    """Put the replaced exported clips back into the game.
+
+    *edited*: paths under ``_extracted_assets/video`` whose bytes differ
+    from the extract (all of them, not only the ones changed since the last
+    Write).  Their bytes go into PAD_VIDEO_RESOURCE (written fresh, or
+    removed when there are none) and each VideoClip points there.  An
+    .assets file already in *rebuilt* (the pictures step put it back and
+    edited it) is edited as it is; any other is rebuilt from its pristine
+    copy first and added to *rebuilt*.  Returns the number of clips put
+    back; raises on one that cannot go back."""
+    from ...core.checksums import read_checksums
+
+    def log(msg, level="info"):
+        if log_cb:
+            log_cb(msg, level)
+
+    out = os.path.join(data_dir, PAD_VIDEO_RESOURCE)
+    if os.path.exists(out):
+        os.remove(out)
+    if not edited:
+        return 0
+    extracted = os.path.join(project, "_extracted_assets")
+    record = video_record(extracted, data_dir, log_cb)
+    by_assets = {}
+    for rel in edited:
+        where = record.get(rel)
+        if where is None:
+            raise ValueError(f"{rel}: not a video this game's files hold "
+                             f"(re-extract the project)")
+        by_assets.setdefault(where["assets"], []).append(
+            (rel, int(where["path_id"])))
+    data_rel = os.path.relpath(data_dir, project).replace(os.sep, "/")
+    baseline = read_checksums(project)
+    written = 0
+    with open(out, "wb") as res:
+        for assets in sorted(by_assets):
+            rel = f"{data_rel}/{assets}"
+            live = os.path.join(data_dir, assets)
+            if rebuilt is None or rel not in rebuilt:
+                live = _restore_assets(project, data_dir, assets, baseline)
+                if rebuilt is not None:
+                    rebuilt.add(rel)
+            env = UnityPy.load(live)
+            objects = {o.path_id: o for o in env.objects}
+            sf = None
+            for clip, path_id in by_assets[assets]:
+                obj = objects.get(path_id)
+                if obj is None or obj.type.name != "VideoClip":
+                    raise ValueError(f"{clip}: video {path_id} is not in "
+                                     f"{assets}")
+                sf = obj.assets_file
+                src = os.path.join(extracted, VIDEOS_DIR, clip)
+                tree = obj.read_typetree()
+                _clip_fields(tree, src)
+                pad = -res.tell() % _VIDEO_ALIGN
+                if pad:
+                    res.write(b"\0" * pad)
+                offset = res.tell()
+                with open(src, "rb") as f:
+                    shutil.copyfileobj(f, res, 1 << 20)
+                tree["m_ExternalResources"] = {
+                    "m_Source": PAD_VIDEO_RESOURCE,
+                    "m_Offset": offset,
+                    "m_Size": res.tell() - offset}
+                obj.save_typetree(tree)
+                written += 1
+            # save before opening: UnityPy reads untouched objects lazily
+            # from the live file, which "wb" would empty first
+            data = sf.save()
+            with open(live, "wb") as f:
+                f.write(data)
+            log(f"  {assets}: {len(by_assets[assets])} video(s) put back",
+                "success")
     return written
 
 

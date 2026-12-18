@@ -148,7 +148,7 @@ class SpookyManufacturer(Manufacturer):
             why = SM.clips_refusal(SM.label_for_extract(assets_dir))
         except Exception:                                   # noqa: BLE001 - a project the reader cannot place
             why = SM.CLIPS_NO_TITLE
-        return MC.offer(rels, why)
+        return MC.offer(rels, why, _unity_clip_why)
 
     def video_slot_dirs(self, assets_dir):
         """Scan the tree the game shipped, not the scratch Extract generated.
@@ -156,11 +156,12 @@ class SpookyManufacturer(Manufacturer):
         Every video a Spooky game ships is a loose file inside the archive,
         and Write re-packs the folder as it finds it, so all of them
         round-trip: Halloween alone carries 242 loose ``.webm`` under
-        ``assets/dmd/animations/``.  What can't round-trip is what *we* wrote
-        into the folder on Extract — the Unity / Godot / P3 derivatives in
-        ``_extracted_assets/`` and the raw PCK dump in ``_pck_contents/``.
-        Nothing feeds those back into their container, so they are scoped out
-        of the scan here.
+        ``assets/dmd/animations/``.  What we wrote into the folder on Extract
+        (``_extracted_assets/``, the raw PCK dump in ``_pck_contents/``) is
+        scoped out, with one exception: a Unity title's own clips
+        (``_extracted_assets/video/``, Scooby-Doo's 458 VideoClips), which
+        Write puts back through ``unity.apply_video_edits`` (PAD-2203).  The
+        Godot / P3 derivatives still have no way back.
 
         This replaces an extension filter (``.ogv`` only) that had it exactly
         backwards: the only ``.ogv`` in an extract is a *derivative* Godot
@@ -176,6 +177,20 @@ class SpookyManufacturer(Manufacturer):
             return None
         if not any(n in GENERATED_DIRS for n in names):
             return None            # nothing of ours in there — scan it all
+        roots = self._shipped_dirs(assets_dir, names)
+        # PAD-2203: a Unity title's clips live inside its .assets files
+        # (Scooby-Doo: 458 of them, none loose).  Extract writes each out
+        # under _extracted_assets/video/ and Write puts a replaced one back
+        # (unity.apply_video_edits), so those are slots too.
+        from . import unity, unity_text
+        vid = os.path.join(assets_dir, "_extracted_assets", unity.VIDEOS_DIR)
+        if os.path.isdir(vid) and unity.has_video_slots(
+                assets_dir, unity_text.find_data_dir(assets_dir)):
+            roots.append(vid)
+        return roots
+
+    @staticmethod
+    def _shipped_dirs(assets_dir, names):
         return [os.path.join(assets_dir, n) for n in names
                 if n not in GENERATED_DIRS
                 and os.path.isdir(os.path.join(assets_dir, n))]
@@ -189,9 +204,15 @@ class SpookyManufacturer(Manufacturer):
         Extract writes (decoded audio and video, P3 derivatives, the raw
         PCK dump) has no way back, so it stays out of the list.
         """
-        roots = self.video_slot_dirs(assets_dir)
-        if roots is None:
+        if not assets_dir or not os.path.isdir(assets_dir):
             return None
+        try:
+            names = sorted(os.listdir(assets_dir))
+        except OSError:
+            return None
+        if not any(n in GENERATED_DIRS for n in names):
+            return None
+        roots = self._shipped_dirs(assets_dir, names)
         from .unity import TEXTURES_DIR
         tex = os.path.join(assets_dir, "_extracted_assets", TEXTURES_DIR)
         if os.path.isdir(tex):
@@ -274,6 +295,17 @@ class SpookyManufacturer(Manufacturer):
 
 # My machines (PAD-2128): a Spooky machine is the code file or base image it
 # runs, and Spooky's game-support page says when a newer build is out.
+#: PAD-2203: why a clip stored inside a Unity title's data cannot take random clips
+UNITY_CLIP_NO_RANDOM = ("Random clips work only on the game's own clip files. This clip is stored inside the "
+                        "game's data, so it takes one replacement.")
+
+
+def _unity_clip_why(rel):
+    """Random clips pick a file each time the game opens one; a Unity
+    VideoClip is read out of resources.resource, never opened by name."""
+    return UNITY_CLIP_NO_RANDOM if rel.replace("\\", "/").startswith("_extracted_assets/") else ""
+
+
 from ...core import machine_kinds as _machine_kinds  # noqa: E402
 from . import machine_info as _machine_info  # noqa: E402
 _machine_kinds.register(

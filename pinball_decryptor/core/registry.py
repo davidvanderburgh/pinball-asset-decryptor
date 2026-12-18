@@ -1143,8 +1143,9 @@ class Manufacturer(ABC):
         Lebowski's decoded ``_DECODED VIDEOS`` (no .mp4->.cdmd encoder), so a
         TBL extract shows no editable video while an AAIW extract scans the
         whole tree, and Spooky excludes the ``_extracted_assets`` /
-        ``_pck_contents`` folders Extract generates (nothing writes a Unity
-        or Godot derivative back into its container).
+        ``_pck_contents`` folders Extract generates (nothing writes a Godot
+        derivative back into its container), all but a Unity title's own
+        clips in ``_extracted_assets/video`` (PAD-2203).
         """
         return None
 

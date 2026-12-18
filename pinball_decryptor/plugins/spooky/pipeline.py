@@ -1029,7 +1029,34 @@ class WritePipeline(_BasePipeline):
                 self.done(False, f"A picture could not go back into the "
                                  f"game: {e}")
                 return False
+        if not self._process_unity_videos(changed_files, data_dir, rebuilt):
+            return False
         return self._process_unity_text(data_dir, rebuilt)
+
+    def _process_unity_videos(self, changed_files, data_dir, rebuilt):
+        """PAD-2203: clips replaced on the Video tab go back into the game
+        (unity.apply_video_edits), after the pictures, before the text."""
+        from .unity import (PAD_VIDEO_RESOURCE, VIDEOS_DIR,
+                            apply_video_edits, check_unitypy)
+        prefix = f"_extracted_assets/{VIDEOS_DIR}/"
+        edited = sorted(f[len(prefix):] for f in changed_files
+                        if f.startswith(prefix))
+        if not edited and not os.path.exists(
+                os.path.join(data_dir, PAD_VIDEO_RESOURCE)):
+            return True
+        if edited and not check_unitypy():
+            self.done(False, "Videos were changed, but putting them back "
+                             "needs UnityPy, which is not installed.")
+            return False
+        if edited:
+            self.log(f"Putting {len(edited)} video(s) back into the game...")
+        try:
+            apply_video_edits(self.assets_dir, data_dir, edited,
+                              log_cb=self.log, rebuilt=rebuilt)
+        except Exception as e:
+            self.done(False, f"A video could not go back into the game: {e}")
+            return False
+        return True
 
     def _process_unity_text(self, data_dir, rebuilt):
         """PAD-2159: the Text tab's lines go into the game's scenes and
@@ -1130,7 +1157,9 @@ class WritePipeline(_BasePipeline):
                     if h.hexdigest() != baseline[rel]:
                         changed.append(rel)
 
-        added = [f for f in current if f not in baseline]
+        # the replaced Unity clips' file is the app's own, rebuilt each Write
+        added = [f for f in current if f not in baseline
+                 and f.rsplit("/", 1)[-1] != "pad_videos.resource"]
         removed = [f for f in baseline if f not in current
                    and not f.startswith("godot_project/")]
         return changed, added, removed

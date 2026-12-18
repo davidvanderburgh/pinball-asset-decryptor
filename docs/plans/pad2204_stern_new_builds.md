@@ -18,7 +18,7 @@ Stern ships: `.claude/skills/stern-new-builds/SKILL.md`, on top of
 | Star Wars FotE LE 0.98 | Spike 3 | 0.96 | card ingested; support to do |
 | Star Wars FotE Pro 0.98 | Spike 3 | 0.84 | card ingested; support to do |
 | Transformers MTMTE LE 1.00 | Spike 3 | 0.96 | card ingested; support to do |
-| Walking Dead Remastered LE 0.95 | Spike 3 | 0.92 | card ingested; support to do |
+| Walking Dead Remastered LE 0.95 | Spike 3 | 0.92 | supported (PAD-2204) |
 
 OTHER_MODEL (not kept in the library, so not fetched): Fallout Pro 0.83,
 Transformers Pro 1.00, Pokemon Home 1.05, and the Spike 1 Pro ISOs (KISS,
@@ -50,8 +50,34 @@ Order: Walking Dead 0.95, Transformers 1.00, Fallout 0.83, Star Wars LE
 
 - [x] library tool, skill, test lookup, rig fallback
 - [x] cards ingested and archived, all compacted
-- [ ] Walking Dead Remastered LE 0.95
+- [x] Walking Dead Remastered LE 0.95 (every 0.92 part, plus Editions and Music Mode)
 - [ ] Transformers MTMTE LE 1.00
 - [ ] Fallout LE 0.83
 - [ ] Star Wars FotE LE 0.98
 - [ ] Star Wars FotE Pro 0.98
+
+## Editions and Music Mode walk
+
+`tools/spike3_emu/proofs/edmusproof.sh` proves both features on a new build
+in one rig run. It builds a Try it set of the build from the card store:
+three music modes, where mode 1 keeps one of the game's sounds and modes 2 and 3
+put a 700 Hz and an 1100 Hz tone in its place, plus two editions. It finds
+the MUSIC MODE and EDITION rows on the grown menu by name. On the rig it
+walks the service menu to set Music Mode to 3, then 1, then 2, and reads
+each value back from the game's NVM. After each one it fires that sound
+and measures the muted PCM. Last it sets Edition to 2 and reads that back.
+`$OUT/verdict.txt` holds `VERDICT PASS` or `FAIL` and one line per check,
+and the log ends `EDMUS_DONE`. Run it as root in WSL:
+`TITLE=<title env> PAD_LABEL=PAD-2204 OUT=<dir> bash tools/spike3_emu/proofs/edmusproof.sh`.
+This proves a Try it program, not a multi-boot Write. It also skips the
+proven-build check for this one run only, because the proof has to come
+before the flag.
+
+Three things it handles that a hand walk tripped on. The game runs in its
+own mount namespace, so the fire file goes in through the game's process
+(as `gfxrun.sh` does); a file dropped into the slot's dump from outside is
+never seen. The PCM's rate comes from s3alsa's line in the game's stderr
+(WD 0.95 plays at 44.1 kHz, so a 48 kHz guess moves the tones out of their
+bands). And the walk counts Device Enables and Coil Settings on the Machine
+Settings screen, which the menu reader leaves out because they hold no
+adjustment rows.

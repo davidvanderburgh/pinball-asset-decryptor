@@ -1186,7 +1186,15 @@ Proof (2026-12-18, Spike 3 rig, hidden and MUTED, this build's mode64.so, the ca
   started, 0% before.
 - Spoken scores: see docs/plans/pad1589_accessibility.md (carriers 651 830 110 251 104).
 
-0.95 newly takes EDITION (Attract Mode, id 31) and MUSIC MODE (Audio Content, id 29); 0.92 could not.
+0.95 newly takes EDITION (Attract Mode, id 31) and MUSIC MODE (Audio Content, id 29); 0.92 could not.
+
+EDITION and MUSIC MODE on 0.95 (`proofs/edmusproof.sh`, slot 8): MUSIC MODE set to 3, 1 and 2, each read back
+from the game's store; mode 3 played the 1100 Hz tone and mode 2 the 700 Hz tone (100% of the sound each, carried on
+request 651), and mode 1 the game's own sound. EDITION set to 2 and read back 2. Both are in `editions.SPIKE3_PROVEN`
+and `spike3_music.PROVEN`. The walk boots the grown program on the stock card, not a multi-boot Write.
+The walk found three things the app's own code still gets wrong, worked around in `edmus.py`: the Try it staging copies
+the grown program without its execute bit, the menu reader leaves out Machine Settings' empty pages (Device Enables,
+Coil Settings) the machine still shows, and WD 0.95 plays at 44.1 kHz, not 48.
 
 ### Star Wars 2025 LE 0.96 (PAD-1290)
 

@@ -1454,3 +1454,17 @@ def test_round17_ending_source():
     assert "draw_building(" in end and "draw_fire(" in end
     assert "else for (i = 0; i < 9; i++)" in end                        # no building picture: the old boxes
     assert "rest = FEET - 85" in end                                     # the loser comes down into the heap
+
+
+def test_own_game_leaves_switch_rules_alone_where_they_dispatch_the_shots():
+    """Godzilla 1.17's port names both shot_dispatch and switch_spawn. Its switch rules are what call
+    shot_dispatch, so refusing them at switch_spawn left a battle with no ramp or target shots (rig probe:
+    "switch_spawn 3 refused", no shot callbacks all round). The own game skips switch_spawn there."""
+    rt = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"),
+              encoding="utf-8").read()
+    at = rt.index("if (i == OG_SPAWN) {")
+    body = rt[at:rt.index("og_rule_handlers_read()", at)]
+    assert 'fn("shot_dispatch")' in body and "continue;" in body
+    for v in ("godzilla_le-1.17", "godzilla_pro-1.17"):
+        port = open(os.path.join(PORTS, v + ".port"), encoding="utf-8").read()
+        assert re.search(r"(?m)^site shot_dispatch ", port) and re.search(r"(?m)^site switch_spawn ", port), v

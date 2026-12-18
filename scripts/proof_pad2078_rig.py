@@ -56,23 +56,7 @@ R13 = "--r13" in sys.argv
 #: round 16: black outlines, player 1's fighter's own special move and victory sounds, the VS screen and the round card
 #: skipped by both flippers; player 1's special fires on hit 2 (power 50) and knocks player 2 out on hit 4 (health 40)
 R17 = "--r17" in sys.argv                # round 17: pick sounds too, the burning building's frames close together
-#: round 17: the app's own process patched too, so player 1's side takes the right flipper's release (1.17 on the
-#: rig hands the battle no ramp shots in the proof)
-R17_HOOK = r'''
-import re, sys, threading, time
-def _watch():
-    for _ in range(2400):
-        sb = sys.modules.get("pinball_decryptor.plugins.stern.split_battle")
-        if sb is not None and hasattr(sb, "cfg_text"):
-            orig = sb.cfg_text
-            def cfg_text(*a, **k):
-                return re.sub(r"(?m)^side 1 0x([0-9a-f]+)",
-                              lambda m: "side 1 0x%x" % (int(m.group(1), 16) | 0x0002000000000000), orig(*a, **k))
-            sb.cfg_text = cfg_text
-            return
-        time.sleep(0.25)
-threading.Thread(target=_watch, daemon=True).start()
-'''
+#: round 17: the hits land on the real right ramp (PAD-2078: 1.17's own game hands the battle its shots)
 R16 = "--r16" in sys.argv or "--r16many" in sys.argv or R17
 R16MANY = "--r16many" in sys.argv or R17
 R15 = "--r15" in sys.argv or R16
@@ -169,12 +153,6 @@ def main():
         json.dump({"input_path": CARD, "input_name": os.path.basename(CARD), "card_version": VER}, f)
     from pinball_decryptor.plugins.stern import battle_build as BB, split_battle as SB
     SB.set_on(project, True)
-    if R17:                                                # Godzilla 1.17 on the rig hands no ramp shots to the
-        _cfg_text = SB.cfg_text                            # mode: player 1's side takes the right flipper's
-        def _r17_cfg(*a, **k):                             # release too, so the proof can land the hits
-            return re.sub(r"(?m)^side 1 0x([0-9a-f]+)", lambda m: "side 1 0x%x" % (int(m.group(1), 16)
-                          | 0x0002000000000000), _cfg_text(*a, **k))
-        SB.cfg_text = _r17_cfg
     if "--art" in sys.argv:                                 # player 1's fighters get animations of their own
         art = make_art(scratch)
         from pinball_decryptor.plugins.stern import mode_project as _MP  # noqa: F401
@@ -389,13 +367,6 @@ def main():
     env = {"PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "",
            "PAD_UI_NO_PREREQS": "1", "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": "PAD-2078",
            "PAD_HIDDEN": "1", "PAD_AUDIO": "0", "PAD_PWLIB": r"C:\tmp\pwlib"}
-    if R17:                                                # the app builds the card in its own process: the
-        hook = os.path.join(out, "r17hook")                 # same right-flipper patch goes in there
-        os.makedirs(hook, exist_ok=True)
-        with open(os.path.join(hook, "sitecustomize.py"), "w", encoding="utf-8") as f:
-            f.write(R17_HOOK)
-        env["PYTHONPATH"] = os.pathsep.join(x for x in (hook, env.get("PYTHONPATH") or os.environ.get("PYTHONPATH"))
-                                            if x)
     proc, url = P.webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
     say("server", url.split("?")[0], "scratch", scratch)
     rc, keep = 1, []
@@ -641,7 +612,7 @@ def main():
             result["pop_hit"] = [x.strip()[-140:] for x in keep[mark:] if re.search(r"loses|shot|hits", x)][:6]
             say("  pop bumper:", result["pop_hit"])
         for k in range(5):                                   # player 1's side: the right ramp
-            rig("press", RIGHT if R17 else RIGHT_RAMP, 150)
+            rig("press", RIGHT_RAMP, 150)
             if R13 and k == 4:                               # the fifth fills the bar and fires: the still's time
                 t0, times = time.monotonic(), {}             # on screen, and its shake (the mode log lags seconds)
                 for name, at in (("sp_a", 0.3), ("sp_b", 0.35), ("sp_c", 1.5), ("sp_d", 2.6), ("sp_e", 3.4),

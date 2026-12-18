@@ -26,11 +26,8 @@ TAKE=0
 if [ "${1:-}" = --take ]; then TAKE=1; shift; fi
 LIB=${1:-/mnt/d/Pinball/images/Stern/spike2}
 [ -d "$LIB" ] || { echo "precache: no folder at $LIB" >&2; exit 2; }
-COPY_LOCK=${PAD_COPY_LOCK:-}
-if [ -z "$COPY_LOCK" ]; then
-    if [ -d /mnt/wsl ] && [ -w /mnt/wsl ]; then COPY_LOCK=/mnt/wsl/pad-cardstage-copy.lock; else COPY_LOCK=/tmp/pad-cardstage-copy.lock; fi
-fi
-[ -e "$COPY_LOCK" ] || ( umask 0; : > "$COPY_LOCK" ) 2>/dev/null
+# the machine's one copy lock, shared with cardstage.sh and Spike 3 store builds (copylock.sh, PAD-2207)
+. "$RIG/copylock.sh"
 PTC=/mnt/c/Users/david/Documents/development/pad-triage/padtriage_cli.py
 report() {   # <done> <total> <text>
     [ -n "${PAD_PROGRESS:-}" ] || return 0
@@ -68,7 +65,7 @@ for card in "${CARDS[@]}"; do
     t0=$(date +%s)
     if [ -z "$DEST" ]; then
         # no store: the cache is the fast copy, as before PAD-966
-        out=$( exec 9< "$COPY_LOCK"; flock 9; bash "$RIG/cardmount.sh" "$card" --cache-now 2>&1 )
+        out=$( pad_copy_lock "$card"; bash "$RIG/cardmount.sh" "$card" --cache-now 2>&1 )
         got=$(printf '%s\n' "$out" | tail -1)
         case "$got" in
             */cardcache/*)
@@ -99,7 +96,7 @@ for card in "${CARDS[@]}"; do
         rm -f "$CACHE/$label.src" "$CACHE/$label.boot" "$CACHE/$label.log" "$CACHE/$label.pid" "$CACHE/$label.need"
         how=moved; moved=$((moved + 1))
     else
-        ( exec 9< "$COPY_LOCK"; flock 9
+        ( pad_copy_lock "$card"
           if [ "${PAD_CARD_COPY_USED:-1}" != 0 ] && python3 "$RIG/cardcopy.py" "$card" "$dest.partial" > /dev/null 2>&1; then :
           else rm -f "$dest.partial"; dd if="$card" of="$dest.partial" bs=4M conv=sparse status=none; fi )
         how=copied; done_=$((done_ + 1))

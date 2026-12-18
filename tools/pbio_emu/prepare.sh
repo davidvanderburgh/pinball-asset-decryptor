@@ -34,6 +34,16 @@ need_space() {      # <bytes>: refuse (exit 3) if /var/tmp has less free
         exit 3
     fi
 }
+# ONE READ OFF THE DRIVE AT A TIME (PAD-2207): a restore reads the whole ISO, and an ISO on a Windows drive comes
+# through 9p from the disk card copies and Spike 3 store builds read too - together all of them crawl. So it takes
+# the machine's one copy lock (spike2_emu/copylock.sh, shipped beside this rig) for as long as it reads.
+copylock_on() {     # <iso>
+    [ -f "$HERE/../spike2_emu/copylock.sh" ] && command -v flock >/dev/null 2>&1 || return 0
+    . "$HERE/../spike2_emu/copylock.sh"
+    pad_copy_lock_needed "$1" && pad_copy_lock "$1"
+    return 0
+}
+copylock_off() { type pad_copy_unlock >/dev/null 2>&1 && pad_copy_unlock; return 0; }
 stem() { local b; b=$(basename "$1"); echo "${b%.*}" | tr -c 'A-Za-z0-9._\n-' _; }
 
 # The root partition of a Clonezilla ISO -> os-<name>/root.img, mounted.
@@ -59,6 +69,7 @@ prep_os() {
         # the partition's size, from the image's partition table
         s=$(sed -n "s|^/dev/$best .*size= *\([0-9]*\).*|\1|p" "$img"/*-pt.sf 2>/dev/null | head -1)
         need_space $(( ${s:-0} * 512 + (256 << 20) ))
+        copylock_on "$iso"
         echo "Restoring $best from $(basename "$iso")..." >&2
         local f; f=$(ls "$img/$best".*-img.* | head -1)
         local unz="pigz -dc"
@@ -73,6 +84,7 @@ prep_os() {
                 partclone.restore -C -s - -O "$d/root.img.partial" --restore_raw_file -q
         fi
         s=$?
+        copylock_off
         umount "$m"; rmdir "$m"
         [ "$s" = 0 ] || { rm -f "$d/root.img.partial"; echo "prepare.sh: restore failed" >&2; exit 5; }
         mv "$d/root.img.partial" "$d/root.img"

@@ -675,6 +675,129 @@ def _lock(store):
     return fd
 
 
+# ONE READ OFF THE DRIVE AT A TIME (PAD-2207). A build reads most of a 16-64 GB card image, and off D: that is
+# through 9p from one spinning disk: next to a Spike 2 card copy both crawled at 2-3 MB/s (against ~150 alone).
+# So a build of a card on a Windows drive takes the machine's one copy lock first - the lock cardstage.sh,
+# precache.sh and a boot's copier take (tools/spike2_emu/copylock.sh; the same path rules, a test pins both).
+# ORDER: copy lock, THEN the store's build lock. A card copy evicting a Spike 3 card runs `s3store.py remove`
+# (the build lock) while it holds the copy lock, so the other order could deadlock.
+def copy_lock_path():
+    if os.environ.get("PAD_COPY_LOCK"):
+        return os.environ["PAD_COPY_LOCK"]
+    if os.path.isdir("/mnt/wsl") and os.access("/mnt/wsl", os.W_OK):
+        return "/mnt/wsl/pad-cardstage-copy.lock"
+    return "/tmp/pad-cardstage-copy.lock"
+
+
+def reads_through_9p(img):
+    """True when *img* sits on a Windows drive (/mnt/<x>/...), not /mnt/wsl or a Linux disk."""
+    p = os.path.realpath(img) if os.name == "posix" else img    # the store lives in WSL; tests on Windows
+    return p.startswith("/mnt/") and not p.startswith("/mnt/wsl/")
+
+
+def _lock_held(path):
+    """Some open fd of this process is the lock file: a parent holds the lock for us (cardstage's fd 9)."""
+    try:
+        want = os.stat(path)
+        fds = os.listdir("/proc/self/fd")
+    except OSError:
+        return False
+    for fd in fds:
+        try:
+            if os.path.samestat(os.fstat(int(fd)), want):
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def _here():
+    return os.environ.get("WSL_DISTRO_NAME") or os.uname().nodename
+
+
+def copy_lock_holder(path=None):
+    """What "<lock>.who/holder" says holds the lock, or "holder unknown"."""
+    note = os.path.join((path or copy_lock_path()) + ".who", "holder")
+    try:
+        with open(note) as f:
+            line = f.readline().strip()
+    except OSError:
+        return "holder unknown"
+    m = re.search(r"\(pid (\d+), distro ([^)]*)\)", line)
+    if not line or (m and m.group(2) == _here() and not os.path.isdir("/proc/" + m.group(1))):
+        return "holder unknown"
+    return line
+
+
+def _copy_lock_note(path, what, clear=False):
+    d = path + ".who"
+    note = os.path.join(d, "holder")
+    mine = "(pid %d, " % os.getpid()
+    try:
+        if clear:
+            with open(note) as f:
+                if mine in f.readline():
+                    os.unlink(note)
+            return
+        old = os.umask(0)
+        try:
+            os.makedirs(d, exist_ok=True)
+        finally:
+            os.umask(old)
+        who = os.environ.get("PAD_LABEL") or os.environ.get("PAD_TICKET") or "a Spike 3 store build"
+        tmp = os.path.join(d, "holder.tmp.%d" % os.getpid())
+        with open(tmp, "w") as f:
+            f.write("%s copying %s since %s %sdistro %s)\n" % (
+                who, what, time.strftime("%H:%M:%S"), mine, _here()))
+        os.replace(tmp, note)
+    except OSError:
+        pass
+
+
+def _copy_lock(img, what):
+    """Take the machine copy lock for reading *img*: an fd to give to _copy_unlock, or None (not needed, held by a
+    parent already, or not to be had)."""
+    if not reads_through_9p(img):
+        return None
+    import fcntl
+    path = copy_lock_path()
+    if not os.path.exists(path):
+        old = os.umask(0)
+        try:
+            open(path, "a").close()
+        except OSError:
+            pass
+        finally:
+            os.umask(old)
+    if _lock_held(path):
+        return None
+    try:
+        fd = os.open(path, os.O_RDONLY)         # read-only, as copylock.sh opens it (PAD-484)
+    except OSError:
+        return None
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        t0 = time.time()
+        print("[s3store] waiting for the machine's copy lock (one read off the drive at a time): %s"
+              % copy_lock_holder(path), flush=True)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        print("[s3store] got the copy lock after %.0f s" % (time.time() - t0), flush=True)
+    _copy_lock_note(path, what)
+    return fd
+
+
+def _copy_unlock(fd):
+    if fd is None:
+        return None
+    _copy_lock_note(copy_lock_path(), None, clear=True)
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+    return None
+
+
 def card_dir(store, cid):
     return os.path.join(store, "cards", cid)
 
@@ -723,6 +846,10 @@ def cmd_build(a):
         raise SystemExit("s3store: %s has no LUKS partition - not a Spike 3 card" % img)
     cid = card_id(img, plist)
     store = a.store
+    cfd = None
+    if a.force or not built(store, cid):
+        # PAD-2207: before the build lock (see copy_lock_path); a card already built reads nothing and waits for none
+        cfd = _copy_lock(img, os.path.basename(img))
     lockfd = _lock(store)
     try:
         doc = built(store, cid)
@@ -799,6 +926,7 @@ def cmd_build(a):
                     cid, role, files, nbytes / 1e9, r["new_bytes"] / 1e9))
             meter.total = meter.done            # the last line says 100
             print(meter.line(), flush=True)
+        cfd = _copy_unlock(cfd)                 # every partition read and closed: the drive is free
         doc = {"format": STORE_FORMAT, "tree_rev": TREE_REV, "card_id": cid,
                "image": img, "image_bytes": os.path.getsize(img),
                "image_mtime": int(os.path.getmtime(img)),
@@ -819,6 +947,7 @@ def cmd_build(a):
         touch_used(final)
     finally:
         os.close(lockfd)
+        _copy_unlock(cfd)
     # PAD-2088: only once the lock is let go - evicting a Spike 3 card runs `s3store.py remove`, which takes the
     # same lock, so fitting while holding it stalled every such build for fit_store's whole 30 min timeout
     fit_store(store, cid)

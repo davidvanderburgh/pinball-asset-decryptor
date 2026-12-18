@@ -52,8 +52,9 @@ def test_precache_reads_only_the_library_folder_under_the_copy_lock():
     pc = _text("precache.sh")
     assert "LIB=${1:-/mnt/d/Pinball/images/Stern/spike2}" in pc
     assert "find \"$LIB\" -maxdepth 1 -type f -name '*.raw'" in pc        # never the older versions subfolder
-    assert "COPY_LOCK=/mnt/wsl/pad-cardstage-copy.lock" in pc              # the sweeps' own lock
-    assert 'flock 9; bash "$RIG/cardmount.sh" "$card" --cache-now' in pc
+    assert '. "$RIG/copylock.sh"' in pc                                     # the machine's one copy lock (PAD-2207)
+    assert 'pad_copy_lock "$card"; bash "$RIG/cardmount.sh" "$card" --cache-now' in pc
+    assert "COPY_LOCK" not in pc                                           # no path rules of its own any more
     assert 'CACHE=$(bash "$RIG/cardmount.sh" --cache-dir' in pc
 
 

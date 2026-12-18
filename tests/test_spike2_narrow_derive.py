@@ -12,6 +12,7 @@ Fast tests pin the hook bookkeeping on a real unicorn with a few instructions;
 the card-gated ones (``slow``) compare the two derives on real cards and skip
 when the card images are not on this machine.
 """
+from tests import stern_cards
 import os
 import struct
 
@@ -281,7 +282,7 @@ FIRST = 300
 
 def _card_path(title):
     for d in _IMG_DIRS:
-        p = os.path.join(d, CARDS[title])
+        p = stern_cards.in_library(d, CARDS[title])
         if os.path.isfile(p):
             return p
     return None

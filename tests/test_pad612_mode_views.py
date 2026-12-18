@@ -9,6 +9,7 @@
 * modes_views.js reads off the program what the Playfield draws: lit shots and lights in their colors, the rules
   that name a shot or a light, a rule's When in words.
 """
+from tests import stern_cards
 import json
 import os
 import re
@@ -23,7 +24,7 @@ from pinball_decryptor.plugins.stern import playfield_art as PA
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _TABS = os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs")
-GODZILLA_PRO = r"D:\Pinball\images\Stern\spike2\godzilla_pro-1_15_0_spike2.Release.8G.sdcard.raw"
+GODZILLA_PRO = stern_cards.card(r"D:\Pinball\images\Stern\spike2\godzilla_pro-1_15_0_spike2.Release.8G.sdcard.raw")
 
 
 # ------------------------------------------------------------ which picture

@@ -16,6 +16,7 @@ made for PAD (scripts/make_video_mode_starters.py), copied into a project by the
 Regenerate the frozen runs after a deliberate change to a starter (scripts/make_video_mode_starters.py) or the engine:
     python tests/test_video_mode_starters.py --regenerate
 """
+from tests import stern_cards
 import json
 import os
 import shutil
@@ -37,7 +38,7 @@ GOLD = os.path.join(DATA, "golden.json")
 IDS = ["night-harbour", "star-hopper", "rooftop-showdown", "lakeside-gallery", "wolf-moon"]
 MAX = 20000
 WON = "1"            # the engine's END line: outcome 1 is won
-CARD = r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw"
+CARD = stern_cards.card(r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 
 pytestmark = pytest.mark.xdist_group("video_mode_engine")
 

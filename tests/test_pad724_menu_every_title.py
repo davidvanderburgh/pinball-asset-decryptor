@@ -9,6 +9,7 @@ resolver: every newest port names it (``site sound_resolve``). All 50 were swept
 (docs/plans/pad-724-editions-music-modes-every-title.md); these tests pin the reading on the real
 programs where the cards are on this machine (skipped elsewhere, as on CI) and the rest at the desk."""
 
+from tests import stern_cards
 import os
 import re
 import struct
@@ -23,8 +24,8 @@ from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable, menu_la
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORTS = os.path.join(HERE, "tools", "spike2_emu", "modes", "sdk", "ports")
 CARDS = os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2")
-AERO = os.path.join(CARDS, "aerosmith-1_16_0.Release.8G.sdcard.raw")
-BOND_LE = os.path.join(CARDS, "james_bond_le-1_06_0.Release.16G.sdcard.raw")
+AERO = stern_cards.in_library(CARDS, "aerosmith-1_16_0.Release.8G.sdcard.raw")
+BOND_LE = stern_cards.in_library(CARDS, "james_bond_le-1_06_0.Release.16G.sdcard.raw")
 WANT = [(MS.MUSIC_MODE, 3, ["Standard", "Second", "Third"]), (MS.EDITION, 2, ["Standard", "Second"])]
 
 

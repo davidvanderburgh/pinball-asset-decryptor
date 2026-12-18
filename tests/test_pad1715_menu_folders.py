@@ -1,6 +1,7 @@
 """PAD-1715: Godzilla's video modes on the real machine - the start menu's MODE CHALLENGE entry walks folders (David:
 "a drill down where you select the video mode first and then select one of the video modes from there"), and the
 game's own mystery award is an event a mode can start on ("they should be started by a mystery award at the scoop")."""
+from tests import stern_cards
 import json
 import os
 import re
@@ -15,7 +16,7 @@ RUNTIME = os.path.join(SDK, "pad_mode_runtime.c")
 PORTS = os.path.join(SDK, "ports")
 CC = shutil.which("gcc") or shutil.which("cc")
 needs_cc = pytest.mark.skipif(not CC or os.name == "nt", reason="needs a C compiler (WSL or Linux)")
-LE_CARD = r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw"
+LE_CARD = stern_cards.card(r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 
 
 def _rt():

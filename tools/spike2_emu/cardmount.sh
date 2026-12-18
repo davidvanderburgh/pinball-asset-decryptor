@@ -1381,6 +1381,8 @@ fi
 
 IMG=${1:-}
 [ -n "$IMG" ] || die "usage: cardmount.sh <card.raw> [--part N] [--umount|--precache|--cache-now|--cache-check [<card2.raw>...]] | --cache-list | --cache-drop <label> | --cache-limit [GB|default] | --cache-fit"
+# PAD-2204: a replaced build lives in its folder's "older versions"
+[ -e "$IMG" ] || [ ! -e "$(dirname "$IMG")/older versions/$(basename "$IMG")" ] || IMG="$(dirname "$IMG")/older versions/$(basename "$IMG")"
 [ -f "$IMG" ] || die "no image at $IMG"
 
 # ★ A STERN SPIKE 3 CARD CANNOT BE MOUNTED - REFUSE IT BEFORE THE COPY (PAD-367).

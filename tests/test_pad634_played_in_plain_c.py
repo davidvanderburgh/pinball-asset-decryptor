@@ -4,6 +4,7 @@ audits counted, its game flags set or cleared) or, on Deadpool, when the mode's 
 getters point into it. Checked on synthetic programs, and on the real programs where the cards
 are on this machine (skipped elsewhere, as on CI)."""
 
+from tests import stern_cards
 import collections
 import os
 import struct
@@ -14,10 +15,10 @@ from pinball_decryptor.plugins.stern import clip_files as CF
 from pinball_decryptor.plugins.stern import clip_modes as CM
 
 CARDS = os.environ.get("PAD444_CARDS", r"D:\Pinball\images\Stern\spike2")
-AEROSMITH = os.path.join(CARDS, "aerosmith-1_16_0.Release.8G.sdcard.raw")
-STRANGER = os.path.join(CARDS, "stranger_things_le-1_13_0.Release.8G.sdcard.raw")
-METALLICA = os.path.join(CARDS, "metallica_spike-1_04_0.Release.32G.sdcard.raw")
-DEADPOOL = os.path.join(CARDS, "deadpool_le-1_16_0.Release.8G.sdcard.raw")
+AEROSMITH = stern_cards.in_library(CARDS, "aerosmith-1_16_0.Release.8G.sdcard.raw")
+STRANGER = stern_cards.in_library(CARDS, "stranger_things_le-1_13_0.Release.8G.sdcard.raw")
+METALLICA = stern_cards.in_library(CARDS, "metallica_spike-1_04_0.Release.32G.sdcard.raw")
+DEADPOOL = stern_cards.in_library(CARDS, "deadpool_le-1_16_0.Release.8G.sdcard.raw")
 
 # Stranger Things LE 1.13's flag clear (0x4836a0), set (0x4836e8) and test (0x483780), and a
 # callee handed flag-sized ids that stores into a table (0x4296cc)

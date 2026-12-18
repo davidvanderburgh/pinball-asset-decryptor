@@ -4,6 +4,7 @@ Led Zeppelin LE/Pro 1.22's ten (mono, 12 or 24 variants) and Foo Fighters 1.04's
 decoded as stationary noise and failed the encoder's self-test. Each variant is now decoded and encoded on its
 own (the voice's 1-based band picks it), Extract writes them one after another, and Write cuts an edited file
 back into them or gives one new sound to all of them."""
+from tests import stern_cards
 import os
 import struct
 
@@ -194,7 +195,7 @@ LZ_PRO = "led_zeppelin_pro-1_22_0.Release.8G.sdcard.raw"
 
 def _card(name):
     for d in IMG_DIRS:
-        p = os.path.join(d, name)
+        p = stern_cards.in_library(d, name)
         if os.path.exists(p):
             return p
     return None

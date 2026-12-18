@@ -9,6 +9,7 @@ below, which run where the card library is (David's PC), with the emulator
 proof in the ticket: the Home Editions put up 48V DISABLED / CLOSE COIN DOOR
 when the door opens once linked, and ignore the door as they ship.
 """
+from tests import stern_cards
 import json
 import os
 import struct
@@ -259,7 +260,7 @@ _CARDS = {
 
 
 def _real(key):
-    path = os.path.join(_LIB, _CARDS[key])
+    path = stern_cards.in_library(_LIB, _CARDS[key])
     if not os.path.isfile(path):
         pytest.skip("the card library is not on this machine")
     from pinball_decryptor.plugins.stern.explorer import CardImage

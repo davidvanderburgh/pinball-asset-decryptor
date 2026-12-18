@@ -2,12 +2,13 @@
 them yet) is a Write of its own. The Write tab lists those rows as pending, and the Write refused them with "Nothing
 to write" until the gate counted them. Proven on the real Godzilla LE 1.16 card: all three rows read back from the
 written program with the placeholder values."""
+from tests import stern_cards
 import os
 
 import pytest
 
 CARDS = os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2")
-LE116 = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+LE116 = stern_cards.in_library(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 
 pytestmark = pytest.mark.skipif(not os.path.isfile(LE116), reason="no %s on this machine" % os.path.basename(LE116))
 

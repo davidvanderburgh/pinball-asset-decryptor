@@ -2,13 +2,14 @@
 to enable or disable the right flipper action"): a Service menu tab row the owner ticks, which the Write puts in the
 game's own menu (1 Off, 2 after 20 s, 3 after 60 s), and ``padmenu.cfg`` beside the mode runtime saying where its value
 is, for padmenu.so (codeselect/test/padmenu_flip_test.sh proves the reading under qemu)."""
+from tests import stern_cards
 import inspect
 import os
 
 import pytest
 
 CARDS = os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2")
-LE116 = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+LE116 = stern_cards.in_library(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 

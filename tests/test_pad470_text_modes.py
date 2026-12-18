@@ -10,6 +10,7 @@ which mode each name group is. The real half reads stock Godzilla Pro/LE 1.16 an
 DoomWalrus666's Heisei V1.5 card when they are on this machine.
 """
 
+from tests import stern_cards
 import os
 import struct
 
@@ -25,9 +26,9 @@ A, B = "cmode_battle_vs_gigan", "cmode_battle_vs_megalon"
 RELOC = {"base_va": 0x6EE000, "capacity": 0x1000, "used": 12}
 
 CARDS = os.environ.get("PAD444_CARDS", r"D:\Pinball\images\Stern\spike2")
-PRO116 = os.path.join(CARDS, "godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw")
-LE116 = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
-HEISEI15 = os.path.join(CARDS, "Godzilla Premium 1.16 Heisei Custom V1.5 Standard Edition.raw")
+PRO116 = stern_cards.in_library(CARDS, "godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw")
+LE116 = stern_cards.in_library(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+HEISEI15 = stern_cards.in_library(CARDS, "Godzilla Premium 1.16 Heisei Custom V1.5 Standard Edition.raw")
 
 
 # ---- a synthetic program ---------------------------------------------------------------------

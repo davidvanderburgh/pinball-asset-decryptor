@@ -27,6 +27,8 @@ mkdir -p "$PAD_LOGDIR"
 # (a sweep of 36 would fill the disk), no audio, no playfield window - and no
 # game window either (PAD_HIDDEN, PAD-230): a sweep across several rigs used to
 # put one on David's desktop per build. PAD_HIDDEN=0 to watch one boot.
+# PAD-2204: a replaced build lives in its folder's "older versions"
+[ -e "$CARD" ] || [ ! -e "$(dirname "$CARD")/older versions/$(basename "$CARD")" ] || CARD="$(dirname "$CARD")/older versions/$(basename "$CARD")"
 export PAD_CARD=$CARD PAD_CARD_CACHE=${PAD_CARD_CACHE:-0} PAD_AUDIO=${PAD_AUDIO:-0}
 export PAD_PLAYFIELD=${PAD_PLAYFIELD:-0} PAD_HIDDEN=${PAD_HIDDEN:-1}
 

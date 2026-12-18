@@ -11,6 +11,7 @@ disturbing anything else, the Write's overlay is folded into the validator bypas
 and a row put back to stock writes the stock words back byte for byte.
 """
 
+from tests import stern_cards
 from pinball_decryptor.core import sparse_card
 import hashlib
 import json
@@ -749,7 +750,7 @@ def _real_game_program(build_id):
     for folder in (os.environ.get("PAD_STOCK_MODES_CARDS"),
                    os.path.join(here, "images", "Stern", "spike2"),
                    r"D:\Pinball\images\Stern\spike2"):
-        card_path = os.path.join(folder, REAL_CARDS[build_id]) if folder else None
+        card_path = stern_cards.in_library(folder, REAL_CARDS[build_id]) if folder else None
         if card_path and os.path.isfile(card_path):
             from pinball_decryptor.plugins.stern.explorer import CardImage
             with CardImage(card_path) as c:

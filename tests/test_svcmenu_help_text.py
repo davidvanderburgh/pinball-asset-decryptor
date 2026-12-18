@@ -6,6 +6,7 @@ project, carried by the layout saves, written by the Write in place of PAD's own
 machine screen, and cut to the room the machine has (Godzilla 1.16: 63 characters for both). A stand-in row (nothing
 set up behind it) keeps saying it does nothing.
 """
+from tests import stern_cards
 import json
 import os
 
@@ -25,7 +26,7 @@ def _log(*a, **k):
 
 
 def _elf():
-    card = os.path.join(os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2"),
+    card = stern_cards.in_library(os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2"),
                         "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
     if not os.path.isfile(card):
         pytest.skip("no %s on this machine" % os.path.basename(card))

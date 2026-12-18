@@ -1,11 +1,12 @@
 """PAD-1702: the Video modes tab's Delete - a video mode gone, after asking, and nothing else with it."""
 
+from tests import stern_cards
 import json
 import os
 
 from pinball_decryptor.core.video_mode import document as D
 
-CARD = r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw"
+CARD = stern_cards.card(r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 WONKA = "Wonka-v03.03"
 SCOOBY = "scooby_doo-2025.12.01.09"
 

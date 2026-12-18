@@ -10,6 +10,7 @@ lays out the payload a real one does; the real cards of every ported title run i
 this PC has them (read-only, a second or two each). Desk only.
 """
 
+from tests import stern_cards
 import json
 import os
 
@@ -23,7 +24,7 @@ from pinball_decryptor.plugins.stern import mode_project as MP
 from pinball_decryptor.plugins.stern import mode_runtime as MR
 from pinball_decryptor.plugins.stern import mode_tryit as MT
 
-CARD = r"D:\Pinball\images\Stern\spike2\godzilla_pro-1_15_0_spike2.Release.8G.sdcard.raw"
+CARD = stern_cards.card(r"D:\Pinball\images\Stern\spike2\godzilla_pro-1_15_0_spike2.Release.8G.sdcard.raw")
 GZ = MP.GODZILLA_PRO_1_15
 
 
@@ -764,7 +765,7 @@ def test_the_real_cards_give_a_run_through_writes_code(tmp_path, monkeypatch, ke
     pinned object, the title's own port and the mode file; the set holds the patched game
     program on every title, so the run binds it: the validator bypass where the title has one
     (every one but Jaws) and, since PR #94, the automatic update install turned off on all."""
-    card = os.path.join(SPIKE2_IMAGES, card_name)
+    card = stern_cards.in_library(SPIKE2_IMAGES, card_name)
     if not os.path.isfile(card):
         pytest.skip("%s is not here" % card_name)
     pytest.importorskip("numpy")

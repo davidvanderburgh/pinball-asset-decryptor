@@ -5,6 +5,7 @@ Files in turn are records appended beside their slot's (``turn`` lines), a music
 that mode's record; the attract files ride a request the game never plays (``attract`` / ``afile`` / ``aquiet``).
 Rig proof: docs/plans/pad2145_spike3_sounds.md.
 """
+from tests import stern_cards
 import os
 import re
 import struct
@@ -240,7 +241,7 @@ def test_a_music_modes_record_goes_on_to_the_sounds_in_turn():
 @pytest.mark.parametrize("name", ["star_wars_elg-1_10_0_spike3.Release.64G.sdcard-secure.raw",
                                   "fallout_le-0_82_0_spike3.Release.64G.sdcard-secure.raw"])
 def test_the_flipper_buttons_are_read_off_a_spike3_program(name):
-    path = os.path.join(LIBRARY, name)
+    path = stern_cards.in_library(LIBRARY, name)
     if not os.path.isfile(path):
         pytest.skip("no Spike 3 library card %s" % name)
     from pinball_decryptor.plugins.stern import title_reader as TR

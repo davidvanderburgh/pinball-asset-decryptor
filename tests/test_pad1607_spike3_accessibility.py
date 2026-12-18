@@ -7,6 +7,7 @@ Spike 3 Write carries ``access.cfg`` and the words (records appended to image.bi
 and spike3_menu puts COLOR BLIND and SPOKEN SCORES in the game's own operator menu. The library tests skip when the
 Spike 3 cards are not on this machine.
 """
+from tests import stern_cards
 import os
 import re
 import struct
@@ -31,7 +32,7 @@ def _spike3_profiles():
 
 
 def _program(card):
-    path = os.path.join(LIBRARY, card)
+    path = stern_cards.in_library(LIBRARY, card)
     if not os.path.isfile(path):
         pytest.skip("no Spike 3 library card %s" % card)
     if card not in _PROGRAMS:

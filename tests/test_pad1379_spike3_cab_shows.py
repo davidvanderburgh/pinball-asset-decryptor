@@ -1,6 +1,7 @@
 """PAD-1379: Spike 3 cabinet light shows - the Write carries cabshow.cfg, a show starts with its song's sound ids (a
 music bank's too), the Expression lights tab draws the cabinet from the port and lists the banks' songs, and the
 64-bit runtime follows the song's voice (docs/plans/spike3_modes.md "Expression light shows on Spike 3")."""
+from tests import stern_cards
 import io
 import os
 import re
@@ -15,7 +16,7 @@ from pinball_decryptor.plugins.stern import sound_modes as SMo
 from pinball_decryptor.plugins.stern import spike3_requests as S3R
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FALLOUT = r"D:\Pinball\images\Stern\spike3\fallout_le-0_82_0_spike3.Release.64G.sdcard-secure.raw"
+FALLOUT = stern_cards.card(r"D:\Pinball\images\Stern\spike3\fallout_le-0_82_0_spike3.Release.64G.sdcard-secure.raw")
 
 
 def _bank(plays, records):

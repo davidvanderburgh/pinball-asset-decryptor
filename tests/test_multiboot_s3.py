@@ -8,6 +8,7 @@ Emulate entry Run in emulator takes.  Nothing here reaches WSL.  The builder's o
 tests/test_mks3multi.py; the hook's are tools/spike2_emu/codeselect/test/padselect_s3_test.sh;
 the machine-side proof is the emulator run in tools/spike3_emu/MULTIBOOT.md.
 """
+from tests import stern_cards
 from types import SimpleNamespace
 
 import pytest
@@ -17,8 +18,8 @@ from pinball_decryptor.webui.multiboot_backend import BOF, DP, JJP, S3, SPOOKY, 
 from pinball_decryptor.webui.multiboot_core import ImageRow, MultibootForm, wsl
 from pinball_decryptor.webui.tabs import multiboot as mbtab
 
-A = "D:/Pinball/images/Stern/spike3/fallout_le-0_81_0_spike3.Release.64G.sdcard-secure.raw"
-B = "D:/Pinball/images/Stern/spike3/fallout_le-0_82_0_spike3.Release.64G.sdcard-secure.raw"
+A = stern_cards.card("D:/Pinball/images/Stern/spike3/fallout_le-0_81_0_spike3.Release.64G.sdcard-secure.raw")
+B = stern_cards.card("D:/Pinball/images/Stern/spike3/fallout_le-0_82_0_spike3.Release.64G.sdcard-secure.raw")
 OUT = "D:/Pinball/multi/fallout_le-0_81_0_spike3.Release.64G.sdcard-secure.multi.raw"
 KEYS = "C:/Users/me/.pad/spike3_padkeys.json"
 

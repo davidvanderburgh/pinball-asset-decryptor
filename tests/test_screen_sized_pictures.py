@@ -15,6 +15,7 @@ What holds:
 * the Images tab's Original / Imported / Current / Written (picture_sizes.columns) say the same numbers;
 * Origin (core/asset_origin.py) tells the official card's assets from custom ones.
 """
+from tests import stern_cards
 import json
 import os
 
@@ -233,7 +234,7 @@ BATTLE_SELECT = "/godzilla_le/assets/lcd/auto_loaded/cac32730af42b9d26d26c4bb6e6
 def _real_scene():
     import struct
     from pinball_decryptor.plugins.stern import ext4, mode_write
-    raw = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+    raw = stern_cards.in_library(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
     if not os.path.isfile(raw):
         pytest.skip("Godzilla LE 1.16 card not present")
     with open(raw, "rb") as f:

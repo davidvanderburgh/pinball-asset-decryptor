@@ -10,6 +10,7 @@ and node 7's 120 matched request 110's original frames exactly (G, R, B a pixel)
 remix frames for 8 s matched them exactly and gave the lights back. The outer strips copy inner pixels: L-OUT 97..120
 shows pixels 0..23, R-OUT 121..144 pixels 95 down to 72. The values pinned below were read off padled then.
 """
+from tests import stern_cards
 import json
 import os
 
@@ -37,7 +38,7 @@ def _read(path):
 
 def _card():
     for d in IMG_DIRS:
-        p = os.path.join(d, CARD)
+        p = stern_cards.in_library(d, CARD)
         if os.path.isfile(p):
             return p
     pytest.skip("the card %s is not here" % CARD)

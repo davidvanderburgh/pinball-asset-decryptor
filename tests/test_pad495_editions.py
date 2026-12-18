@@ -7,6 +7,7 @@ real Godzilla 1.16 programs where the cards are on this machine (skipped elsewhe
 next to PAD-494's MUSIC MODE: both go into one program with ONE category table, and a program
 reads back which editions it was built for."""
 
+from tests import stern_cards
 import hashlib
 import os
 
@@ -17,8 +18,8 @@ from pinball_decryptor.plugins.stern import menu_settings as MS
 from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable, menu_label
 
 CARDS = os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2")
-PRO116 = os.path.join(CARDS, "godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw")
-LE116 = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+PRO116 = stern_cards.in_library(CARDS, "godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw")
+LE116 = stern_cards.in_library(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 MODES = ["Standard", "Orchestral", "Heisei"]
 EDITIONS = ["Standard", "70th Anniversary"]
 

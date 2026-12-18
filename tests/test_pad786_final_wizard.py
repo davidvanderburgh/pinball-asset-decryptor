@@ -7,6 +7,7 @@ the ball advance, the end of ball calling it, the one-word stub of it, the handl
 and the start refusal beside it.  The real builds below run where the card library is (David's PC); the emulator
 proof is in the ticket (docs/plans/pad786_final_wizard_game_end.md).
 """
+from tests import stern_cards
 import json
 import os
 import struct
@@ -285,7 +286,7 @@ def _program(card):
 
 @pytest.mark.parametrize("card", sorted(_EXPECT))
 def test_every_newest_build(card):
-    path = os.path.join(_LIB, card)
+    path = stern_cards.in_library(_LIB, card)
     if not os.path.isfile(path):
         pytest.skip("the card library is not on this machine")
     elf = bytes(_program(path))

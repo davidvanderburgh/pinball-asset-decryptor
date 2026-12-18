@@ -5,6 +5,7 @@ to the mode's files on top of each file's own loudness offset, and the runtime m
 the operator picks against it (``mgain`` lines in sounds.cfg). Mode 1's row (the reporter's follow-up) covers the Audio
 tab's own replacements on the slots the other modes change: the runtime knows them by ``mroom 1`` / ``mreq 1`` lines."""
 
+from tests import stern_cards
 import os
 
 import numpy as np
@@ -15,7 +16,7 @@ from pinball_decryptor.plugins.stern import music_gain as MG
 from pinball_decryptor.plugins.stern import sound_modes as SMo
 
 CARDS = os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2")
-LE116 = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+LE116 = stern_cards.in_library(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 
 
 # ---- the settings ---------------------------------------------------------------------------

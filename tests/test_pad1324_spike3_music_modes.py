@@ -9,6 +9,7 @@ the program (``game.pad``) that the modes' hook runs in the stock one's place.
 The real-program tests read the Spike 3 library cards (skipped where the library is not there).
 Emulator proof: docs/plans/spike3_modes.md "Music modes on Spike 3".
 """
+from tests import stern_cards
 import os
 import re
 import struct
@@ -36,7 +37,7 @@ _CACHE = {}
 def program(key):
     if key in _CACHE:
         return _CACHE[key]
-    path = os.path.join(LIBRARY, CARDS[key])
+    path = stern_cards.in_library(LIBRARY, CARDS[key])
     if not os.path.isfile(path):
         pytest.skip("no Spike 3 library card for %s" % key)
     from pinball_decryptor.plugins.stern import title_reader as TR

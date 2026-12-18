@@ -171,6 +171,10 @@ fi
 # first run's guest build cannot extract it either: asked after ensurebuild,
 # as it was, a fresh Mac box died in debugfs with a misleading "No such file
 # or directory" and this line never showed. Reads only the MBR.
+# PAD-2204: a replaced build lives in its folder's "older versions"
+if [ -n "${PAD_CARD:-}" ] && [ ! -e "$PAD_CARD" ] && [ -e "$(dirname "$PAD_CARD")/older versions/$(basename "$PAD_CARD")" ]; then
+    export PAD_CARD="$(dirname "$PAD_CARD")/older versions/$(basename "$PAD_CARD")"
+fi
 if [ -n "${PAD_CARD:-}" ] && pad_spike3_refuse "$PAD_CARD" watch; then
     exit 1
 fi

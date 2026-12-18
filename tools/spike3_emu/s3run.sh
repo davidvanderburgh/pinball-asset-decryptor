@@ -47,6 +47,8 @@ while [ $# -gt 0 ]; do
     shift
 done
 [ -n "$CARD" ] || { echo "usage: s3run.sh CARD.raw [--slot N|auto] [--secs S] [--strace] [--fresh] [--bridge] [--bus] [--window]" >&2; exit 2; }
+# PAD-2204: a replaced build lives in its folder's "older versions" (scripts/stern_library.py archive)
+[ -e "$CARD" ] || [ ! -e "$(dirname "$CARD")/older versions/$(basename "$CARD")" ] || CARD="$(dirname "$CARD")/older versions/$(basename "$CARD")"
 [ "$(id -u)" = 0 ] || { echo "[s3run] needs root (overlay mounts): wsl -u root -e bash s3run.sh ..." >&2; exit 2; }
 
 # THE HOST MODULES, LOADED HERE. Both are built from the same 6.6.87.2 tree as

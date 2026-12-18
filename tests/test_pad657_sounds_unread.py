@@ -14,6 +14,7 @@ program with its sound body provider changed, when the library is here); the
 messages for extract / rebuild / reset and their translations; and the
 Extract's early-out, end to end with the card read stood in for.
 """
+from tests import stern_cards
 import io
 import os
 
@@ -26,7 +27,7 @@ from pinball_decryptor.plugins.stern.spike2 import emulator as EM  # noqa: E402
 from pinball_decryptor.plugins.stern.spike2 import locate as L  # noqa: E402
 from pinball_decryptor.webui import i18n  # noqa: E402
 
-JP = r"D:\Pinball\images\Stern\spike2\jurassic_park_le-1_16_0.Release.8G.sdcard.raw"
+JP = stern_cards.card(r"D:\Pinball\images\Stern\spike2\jurassic_park_le-1_16_0.Release.8G.sdcard.raw")
 
 
 def test_not_a_game_program_says_so(tmp_path):

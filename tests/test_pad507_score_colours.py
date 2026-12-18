@@ -8,6 +8,7 @@ tests build a small program with the very instruction shapes Godzilla LE 1.16 ma
 (0x1ae4ac) and check the finder, the same-size patch, a second Write over a patched program,
 putting the game's colours back, the project's picks and profile, and the Write step.
 """
+from tests import stern_cards
 import json
 import os
 import struct
@@ -303,7 +304,7 @@ def test_the_write_tab_lists_the_colours(tmp_path):
     assert write_scan.score_colour_rows(SimpleNamespace(key="jjp"), proj) == []
 
 
-STOCK = r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw"
+STOCK = stern_cards.card(r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 
 
 @pytest.mark.skipif(not os.path.isfile(STOCK), reason="the stock LE 1.16 card is not here")

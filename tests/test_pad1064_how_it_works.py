@@ -1,5 +1,6 @@
 """PAD-1064: How it works on the page of each of the game's own modes - what starts it, its clips, the sounds its
 own code asks for - read off the game program, read-only."""
+from tests import stern_cards
 import json
 import os
 
@@ -129,7 +130,7 @@ def test_the_page_draws_how_it_works():
 
 # ---- the real cards (David's machine) ----------------------------------------------------------
 CARDS = os.environ.get("PAD444_CARDS", r"D:\Pinball\images\Stern\spike2")
-LE116 = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+LE116 = stern_cards.in_library(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 
 
 def _program(card):

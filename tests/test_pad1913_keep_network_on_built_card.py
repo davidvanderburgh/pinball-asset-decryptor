@@ -6,6 +6,7 @@ network options; the 5 GHz choice also changes six lines of the game's network m
 already had them (built from this project) that change had nothing left to write, so the build aborted where
 remote access alone builds an empty, complete image.  Real stock card: skipped without it.
 """
+from tests import stern_cards
 import os
 
 import pytest
@@ -20,8 +21,8 @@ def _stock():
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     for folder in (os.environ.get("PAD_STOCK_MODES_CARDS"), os.path.join(here, "images", "Stern", "spike2"),
                    r"D:\Pinball\images\Stern\spike2"):
-        if folder and os.path.isfile(os.path.join(folder, STOCK)):
-            return os.path.join(folder, STOCK)
+        if folder and os.path.isfile(stern_cards.in_library(folder, STOCK)):
+            return stern_cards.in_library(folder, STOCK)
     return None
 
 

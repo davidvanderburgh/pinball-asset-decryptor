@@ -2,6 +2,7 @@
 the project's files, the clips the build makes (a still as long as its sound; the bonus loop with the character's photo
 and name, its portrait bottom-right with its name across its foot, through the bank's crop), the sound's pseudo modes and sounds.cfg line, coop.cfg's lines, and
 the runtime's choices (lifted verbatim from pad_mode_runtime.c)."""
+from tests import stern_cards
 import os
 import shutil
 import subprocess
@@ -325,14 +326,14 @@ def test_coop_cfg_lines_from_the_build(tmp_path, monkeypatch):
     assert MW.coop_picked_into(result, b"", str(tmp_path / "s")) == []         # no pick: no clip once picked
 
 
-@pytest.mark.skipif(not os.path.isfile(r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw"),
+@pytest.mark.skipif(not os.path.isfile(stern_cards.card(r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")),
                     reason="no Godzilla LE 1.16 card here")
 def test_godzillas_bank_has_its_bonus_loop_at_squarecrop():
     from pinball_decryptor.plugins.stern import clip_variants as CV
     from pinball_decryptor.plugins.stern import engine as E
     from pinball_decryptor.plugins.stern import mode_write as MW
     from pinball_decryptor.plugins.stern import video_bank as VB
-    card = r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw"
+    card = stern_cards.card(r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
     with open(card, "rb") as f:
         r = E._open_readers(f, E._linux_partitions(card))[0][1]
         prof = SimpleNamespace(game_dir="godzilla_le",

@@ -3,6 +3,7 @@
 
 Godzilla 1.16 has three spare rows; CO-OP PLAY, HANDICAP and the three picture settings are five. Before this, two of
 them were refused (co-op left off the card, handicaps forced on). Emulator proof: artifacts/PAD-1382/emulator."""
+from tests import stern_cards
 import os
 import re
 
@@ -20,8 +21,8 @@ def _more_settings_only(monkeypatch):
     monkeypatch.setattr(_MS_sub, "SUB_PAGES", False)
 
 CARDS = os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2")
-PRO116 = os.path.join(CARDS, "godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw")
-LE116 = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+PRO116 = stern_cards.in_library(CARDS, "godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw")
+LE116 = stern_cards.in_library(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUNTIME = os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c")
 

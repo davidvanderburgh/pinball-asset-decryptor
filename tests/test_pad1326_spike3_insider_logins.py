@@ -7,6 +7,7 @@ caller forms the manager - a function's static - with adrp + add. The runtime re
 the PIE's load address to the manager (``game_base``), for co-op's ``users`` line and the score feed's alike.
 The library tests skip when the Spike 3 cards are not on this machine.
 """
+from tests import stern_cards
 import os
 import re
 import struct
@@ -130,7 +131,7 @@ _PROGRAMS = {}
 
 
 def _library_program(key):
-    path = os.path.join(LIBRARY, CARDS[key][0])
+    path = stern_cards.in_library(LIBRARY, CARDS[key][0])
     if not os.path.isfile(path):
         pytest.skip("no Spike 3 library card for %s" % key)
     if key not in _PROGRAMS:

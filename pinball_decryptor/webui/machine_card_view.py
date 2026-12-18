@@ -93,8 +93,9 @@ def update_words(u):
             lines.append("It is not installed, because this card is updated with PAD. Installing it replaces the "
                          "card's PAD changes with Stern's files.")
             # PAD-2198 (eyeamred2u: "Is PAD able to add this update?"): the way that keeps the changes comes first
-            lines.append("To get %s and keep your PAD changes, use Update to on this machine's row in My machines."
-                         % (u["version"] if u.get("version") else "the update"))
+            lines.append("To get %s and keep your PAD changes, download Stern's %s card image, then use Update to "
+                         "on this machine's row in My machines." % ((u["version"], u["version"]) if u.get("version")
+                                                                    else ("the update", "new")))
             if u.get("auto_off"):
                 lines.append("To install it anyway, press INSTALL twice in Stern's service menu.")
             else:

@@ -452,6 +452,24 @@ def sprite_sheets(project, cfg, log=None, budget_px=SPRITE_BUDGET_PX):
     return pics, anims
 
 
+#: PAD-2200: the loading picture's size, the whole screen
+SCREEN = (1360, 768)
+
+
+def loading_picture(project, cfg):
+    """``[("loading", PIL image)]``: the owner's loading picture filling the screen, or ``[]`` with none (or one
+    that does not open). It goes first in the set, so it is the first picture on the screen's memory."""
+    from PIL import Image
+    src = SB.asset_path(project, cfg.get("loading", ""))
+    if not src:
+        return []
+    try:
+        with Image.open(src) as raw:
+            return [("loading", _cover(raw, SCREEN))]
+    except Exception:                                       # noqa: BLE001 - a picture that does not open: none
+        return []
+
+
 def pictures(project, cfg, face):
     """``[(name, PIL image)]`` of the set: every fighter's portrait and every place's backdrop (its picture, or a
     skyline the app draws)."""
@@ -595,6 +613,7 @@ def refresh(project, log=None):
     pics_src += [SB.asset_path(project, p.get("picture", "")) for p in cfg["locations"]]
     pics_src += [SB.asset_path(project, f.get("sprite", {}).get(st, "")) for side in cfg["fighters"] for f in side
                  for st in SB.SPRITE_STATES]
+    pics_src.append(SB.asset_path(project, cfg.get("loading", "")))        # PAD-2200
     with open(source_file(), "rb") as f:
         src_digest = hashlib.sha1(f.read()).hexdigest()
     made_from = {"cfg": text, "source": src_digest, "pictures": [_stamp(p) if p else None for p in pics_src],
@@ -618,7 +637,7 @@ def refresh(project, log=None):
     set_fonts = [_font(FONT_PX, parts[part], name=part) for part, _label in SB.FONT_PARTS]
     small_fonts = [_font(FONT_SMALL_PX, parts[part], name=part + "_s") for part, _label in SB.FONT_PARTS]
     face = set_fonts[[k for k, _l in SB.FONT_PARTS].index("name")][0]
-    pics = pictures(project, cfg, face) + playfield_maps(port_text, cfg)      # round 14: the VS screen's diagram
+    pics = loading_picture(project, cfg) + pictures(project, cfg, face) + playfield_maps(port_text, cfg)      # round 14: the VS screen's diagram
     from . import coop_play as CP
     gfx = os.path.join(out, GEN_DIR, SLUG + ".padgfx")
     cap = CP.DRAWN_SET_MAX - CP.DRAWN_SET_ROOM              # the runtime loads no set over 96 MB: no pictures at all

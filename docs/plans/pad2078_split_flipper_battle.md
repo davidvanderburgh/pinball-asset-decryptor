@@ -91,3 +91,15 @@ one cfg file each: battlemenu / battlerounds / battlecombo / battlepower.cfg, re
   lines let the battle write it on them (card_ability) only while the row is On.
 The last three are read as each fight starts. No row (no setting) = the owner's battle as made.
 Rig proof: proof_pad2078_rig.py --rows rounds=2,combo=1,power=1 / rounds=1 / menu=1 (Service menu tab start values).
+
+## PAD-2200: a Start in the battle, the loading picture
+- A Start pressed during a round used to add player 2. When player 1's ball ended, player 2's turn began the battle
+  again (fighter select), cutting off the victory screen. `pm_no_new_players(1)` (runtime, after `pm_own_game(1)`)
+  makes the game's add a player do nothing while the battle owns the game.
+- Loading picture: `split_battle` keeps `loading` (battle/loading.<ext>) and `loading_secs` (0 to 10, 2). The build
+  puts it first in the set as `loading`, cover-cropped to 1360x768; battle.cfg says `loading <secs>`. The battle
+  shows it full screen (P_LOAD, input ignored) from the pick until the set is on the GPU (`pm_gfx_ready`) and the
+  seconds have passed, 20 s at most, then the fighter select.
+- The game's own start music plays during the pick when the owner chose no select or intro music.
+- Godzilla's Start+Left reset cannot fire during the battle's select: the battle keeps the left flipper from the game.
+Rig proof: proof_pad2078_rig.py --r14ko --start-in-round [--loading], Godzilla LE 1.16, slot 1.

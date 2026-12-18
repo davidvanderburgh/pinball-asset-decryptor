@@ -13501,6 +13501,7 @@ static struct {
     int armed;                                   /* og_arm ran: 1 = some site hooked, -1 = none could be */
     unsigned hooked;                             /* a bit per og_sites entry hooked */
     int blocked;                                 /* pm_own_game asked pm_block_game_modes (and lifts it) */
+    volatile int no_join;                        /* PAD-2200: pm_no_new_players(1) - a Start adds nobody */
     volatile int fresh;                          /* a ball's start: from its end (or the game's start) to its first switch */
     volatile int tilted;                         /* from the tilt event to the ball's end */
     volatile int ball_on;                        /* from the bus's ball_start to the ball's end: points are zeroed
@@ -13852,6 +13853,7 @@ int pm_own_game(int on)
             fz_done("the mode gave the game its rules back", 1);   /* PAD-2078 */
             th_done("the mode gave the game its rules back");      /* PAD-2078 round 13 */
             bd_give_back("the mode gave the game its rules back");
+            og.no_join = 0;                                        /* PAD-2200 */
             og.owner = 0;
             og_drain_sync();
         }
@@ -13875,6 +13877,21 @@ int pm_own_game(int on)
 
 int pm_own_game_on(void) { return og.owner != 0; }
 
+/* PAD-2200 (DoomWalrus666, the Split Flipper Battle: "the victory screen was frozen partway and then jumped back to
+ * the beginning character selection"): a Start in ball 1 of a battle added player 2 - two players already share
+ * the one ball - and after the battle ended player 1's ball, player 2's turn at the challenge (PAD-696) began the
+ * battle again. The mode that has the whole game says no more players join: the game's add a player (the wrap of
+ * `site coop_add_player`, sg_holds_add) does nothing while it has it. Start still does all else it does (its reset
+ * with the left flipper). Given back with the whole game (pm_own_game(0), pm_end). */
+int pm_no_new_players(int on)
+{
+    if (!og.owner || og.owner != current) return 0;
+    if (!on != !og.no_join)
+        say("own game: %s - %s", og.who, on ? "a Start adds no player while it has the game" : "a Start adds players again");
+    og.no_join = on != 0;
+    return 1;
+}
+
 /* pm_end: a mode that ends gives the game its rules back */
 static void og_mode_ended(const struct pm_mode *m)
 {
@@ -13885,6 +13902,7 @@ static void og_mode_ended(const struct pm_mode *m)
         th_done("the mode ended");                   /* PAD-2078 round 13 */
         bd_give_back("the mode ended");
         if (og.blocked) pm_block_game_modes(0);   /* (a mode file's end lifted its own block already) */
+        og.no_join = 0;                          /* PAD-2200 */
         og.owner = 0;
         og_drain_sync();
         og.blocked = 0;
@@ -22653,6 +22671,11 @@ static pm_reg (*sg_launch_game)(pm_reg, pm_reg, pm_reg, pm_reg);
 static int sg_holds_add(void)
 {
     static unsigned said;
+    if (og.owner && og.no_join && pm_in_game()) {           /* PAD-2200: the whole game's mode takes no more players */
+        static unsigned nj;
+        if (nj < 8 && ++nj) say("own game: %s - the game's add a player held back (a Start in its game)", og.who);
+        return 1;
+    }
     if (!sg_owner && !(btn_hide_n && btn_hides(in_id[PM_BTN_START]))) return 0;
     if (said < 8 && ++said)
         say("%s: the game's add a player held back (a Start the game heard another way)", sg_owner ? "screen game"

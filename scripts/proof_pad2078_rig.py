@@ -25,6 +25,7 @@ import proof_pad1668_rig as P  # noqa: E402
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2078").replace(
     '    modelog) cat',
     '    both)    python3 swpoke.py 59 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
+    '    startleft) python3 swpoke.py 36 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
     '    rules)   python3 %(scripts)s/pad2078_rules.py "$ROOT/dump/padled" ;;\n'
     '    where)   python3 -c "import plunge as p; m=p._open(); g=p._mrg(m); print(\'trough\', p._model().count(g), \'lane\', g[p.SHOOTER])" ;;\n'
     '    modelog) bash riglock.sh use %(slot)s PAD-2078 battle proof >/dev/null 2>&1; cat')
@@ -64,6 +65,13 @@ IDLEQ = int(sys.argv[sys.argv.index("--idle-quit") + 1]) if "--idle-quit" in sys
 #: PAD-2169: --rows menu=1,rounds=1,combo=1,power=1 - the battle's operator rows start at these values (1-based, as the
 #: Service menu tab keeps them: 1 = Off on an Off / On row, BATTLE ROUNDS 1 = one round); mode.log must say the battle
 #: read them, and with menu=1 the start menu must not offer the battle
+#: PAD-2200 (DoomWalrus666: a battle reset with Start + left flipper, then the next battle's victory screen froze and
+#: went back to fighter select): --reset-first picks the battle, resets it on the select screen, then plays the next
+#: one (with --r14ko, a knock out) to the game's end; no second pick may come in that game
+RESET_FIRST = "--reset-first" in sys.argv
+#: PAD-2200: Start pressed once in round 1 (it used to add player 2, whose turn began the battle again)
+START_IN_ROUND = "--start-in-round" in sys.argv
+LOADING = "--loading" in sys.argv      # PAD-2200: a loading picture (3 s at least), shot after the pick
 ROWV = ({"battle_" + k: int(v) for k, v in (x.split("=") for x in sys.argv[sys.argv.index("--rows") + 1].split(","))}
         if "--rows" in sys.argv else {})
 
@@ -273,6 +281,21 @@ def main():
         result["r13_cfg"] = SB.load(project, *BB.game_and_port(project))["fighters"][0][0]["sprite"]
         say("round 13 cfg:", result["r13_cfg"])
         BB.refresh(project, log=say)
+    if LOADING:                                             # PAD-2200: the owner's loading picture
+        from PIL import Image, ImageDraw
+        lp = os.path.join(scratch, "loading.png")
+        im = Image.new("RGB", (1920, 1080), (20, 30, 90))
+        dr = ImageDraw.Draw(im)
+        for k in range(0, 1920, 120):
+            dr.rectangle((k, 0, k + 59, 1080), fill=(30, 60, 150))
+        dr.rectangle((560, 420, 1360, 660), fill=(250, 200, 30))
+        dr.text((600, 500), "GODZILLA: KAIJU BATTLE SPLIT FLIPPER - LOADING", fill=(0, 0, 0))
+        im.save(lp)
+        d = SB.load(project, *BB.game_and_port(project))
+        d["loading"] = SB.store_file(project, lp, "loading")
+        d["loading_secs"] = 3
+        SB.save(project, d)
+        result["loading_cfg"] = [SB.load(project, *BB.game_and_port(project)).get(k) for k in ("loading", "loading_secs")]
     if "--intros" in sys.argv:                              # round 3: every fighter gets an intro video
         vids = make_intros(scratch, 20 if "--skip-intros" in sys.argv else 6)
         d = SB.load(project, *BB.game_and_port(project))
@@ -406,31 +429,56 @@ def main():
         if ROWV.get("battle_menu") == 1:                     # PAD-2169: SPLIT FLIPPER BATTLE Off
             rc = rows_menu_off(rig, wait, shot, result, keep, pos)
             return rc
-        for _ in range(3):
-            rig("coin")
-        time.sleep(3)
-        rig("both", 3500)                                    # both flipper buttons held: the start menu
-        time.sleep(2)
-        shown = None
-        for k in range(60):
-            rig("press", LEFT, 150)
-            time.sleep(1.2)
-            new = rig.new_lines()
-            keep.extend(new)
-            pos[0] = len(keep)
-            for ln2 in new:
-                m = re.search(r"MODE CHALLENGE shows (.+?)(?:, a folder.*)? \((\d+) of (\d+)", ln2)
-                if m:
-                    shown = m.group(1)
-            if shown and shown.upper() == NAME:
-                break
-        shot("menu")
-        result["menu"] = shown
-        if (shown or "").upper() != NAME:
+        def pick_battle(tag=""):
+            for _ in range(3):
+                rig("coin")
+            time.sleep(3)
+            rig("both", 3500)                                # both flipper buttons held: the start menu
+            time.sleep(2)
+            shown = None
+            for k in range(60):
+                rig("press", LEFT, 150)
+                time.sleep(1.2)
+                new = rig.new_lines()
+                keep.extend(new)
+                pos[0] = len(keep)
+                for ln2 in new:
+                    m = re.search(r"MODE CHALLENGE shows (.+?)(?:, a folder.*)? \((\d+) of (\d+)", ln2)
+                    if m:
+                        shown = m.group(1)
+                if shown and shown.upper() == NAME:
+                    break
+            shot("menu" + tag)
+            result["menu" + tag] = shown
+            if (shown or "").upper() != NAME:
+                return False
+            rig("press", START, 200)
+            result["picked" + tag] = wait(r"battle: picked", 60)[0]
+            if LOADING:                                      # PAD-2200: up from the pick (logged before "begins")
+                result["loading_up" + tag] = wait(r"battle: loading picture up", 60)[0]
+            result["begins" + tag] = wait(r"battle: .+ begins", 120)[0]
+            if LOADING:                                      # flippers ignored while it is up
+                time.sleep(0.6)
+                shot("loading" + tag)
+                rig("press", RIGHT, 150)                     # does nothing on the loading picture
+                result["loading_down" + tag] = wait(r"battle: loading picture down", 30)[0]
+                time.sleep(0.8)
+                shot("loading_gone" + tag)
+            return True
+
+        reset_at = 0
+        if RESET_FIRST:
+            if not pick_battle("_reset"):
+                return 1
+            time.sleep(4)
+            shot("select_before_reset")
+            say("reset: Start + left flipper held 3 s", rig("startleft", 3000).strip()[-80:])
+            result["reset_over"] = wait(r"battle: over", 60)[0]
+            time.sleep(25)                                   # back in attract
+            shot("attract_after_reset")
+            reset_at = len(keep)
+        if not pick_battle():
             return 1
-        rig("press", START, 200)
-        result["picked"] = wait(r"battle: picked", 60)[0]
-        result["begins"] = wait(r"battle: .+ begins", 120)[0]
         time.sleep(4)
         shot("select_p1")
         rig("press", RIGHT, 150)                             # player 1: the second Godzilla (KINGOJI, freeze)
@@ -535,6 +583,14 @@ def main():
         time.sleep(4)
         shot("round1_hud")
         rules("before")
+        if START_IN_ROUND:                                   # PAD-2200: a Start in the battle adds nobody
+            mark = len(keep)
+            rig("press", 36, 150)
+            time.sleep(2.0)
+            keep.extend(rig.new_lines())
+            result["start_in_round"] = [x.strip()[-160:] for x in keep[mark:]
+                                        if re.search(r"add a player|player 2|add_player|own game", x)][:8]
+            say("  Start in round 1:", result["start_in_round"])
         if R12:                                              # the pop bumper is player 1's shot: player 2 is hurt
             mark = len(keep)
             rig("press", POP_BUMPER, 150)
@@ -596,6 +652,16 @@ def main():
                 say("  fighter calls:", result["r16_calls"])
                 say("  fighter sounds:", snd)
             rc = 0 if result["ko_end"] and result["ko_over"] and result["ko_ball_end"] else 1
+            if RESET_FIRST or START_IN_ROUND:                # PAD-2200: the game (after the reset) ends once
+                time.sleep(20)
+                keep.extend(rig.new_lines())
+                later = keep[reset_at:]
+                result["picks_after_reset"] = [x.strip()[-160:] for x in later if "battle: picked" in x]
+                result["challenge_lines_after_reset"] = [x.strip()[-200:] for x in later
+                                                         if re.search(r"challenge|battle: over|game_over|ball_start", x)][:40]
+                say("  picks after the reset:", result["picks_after_reset"])
+                if len(result["picks_after_reset"]) != 1:
+                    rc = 1
             if R16 and not (result.get("r16_vs_skip") and result.get("r16_card_skip")
                             and any("special move sound" in x for x in result["r16_sounds"])
                             and any("victory sound" in x for x in result["r16_sounds"])):

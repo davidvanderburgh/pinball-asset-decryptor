@@ -96,6 +96,7 @@ static struct {
     unsigned size;                           /* round 10: the fighters' height on the fight screen, % of FIGHTER_H */
     unsigned card;                           /* round 14: seconds each round's card (its objectives) shows */
     unsigned end_s;                          /* round 15: seconds the victory screen (and BATTLE OVER) stays up */
+    int load_s;                              /* PAD-2200: the loading picture's least seconds, -1 no loading picture */
     uint64_t side[2];
     char side_title[2][24];
     struct fighter f[2][NF];
@@ -172,6 +173,7 @@ static void parse(void)
     cfg.flipper[0] = 1u; cfg.flipper[1] = 2u;
     cfg.health = 100; cfg.damage = 5; cfg.power = 20; cfg.idle = 60; cfg.size = 200; cfg.card = 3;
     cfg.end_s = 8;
+    cfg.load_s = -1;
     cfg.outline = PM_RGB(255, 255, 255);
     while (*s) {
         const char *line = s;
@@ -191,6 +193,10 @@ static void parse(void)
             word(s, w, sizeof w); cfg.end_s = (unsigned)num(w);
             if (cfg.end_s < 3) cfg.end_s = 3;
             if (cfg.end_s > 60) cfg.end_s = 60;
+        } else if (s_eq(w, "loading")) {   /* PAD-2200: loading <seconds> - the set's "loading" picture first */
+            word(s, w, sizeof w); cfg.load_s = num(w);
+            if (cfg.load_s < 0) cfg.load_s = 0;
+            if (cfg.load_s > 10) cfg.load_s = 10;
         } else if (s_eq(w, "card")) {      /* round 14: card <seconds> */
             word(s, w, sizeof w); cfg.card = (unsigned)num(w);
             if (cfg.card < 1) cfg.card = 1;
@@ -360,7 +366,8 @@ static void parse(void)
 }
 
 /* ---- the fight's state ---------------------------------------------------------------------------------------- */
-enum { P_IDLE, P_WAIT, P_SELECT, P_PLACE, P_CLIPS, P_INTRO, P_READY, P_ROUND, P_COMBO, P_ENDING, P_QUIT };
+enum { P_IDLE, P_WAIT, P_SELECT, P_PLACE, P_CLIPS, P_INTRO, P_READY, P_ROUND, P_COMBO, P_ENDING, P_QUIT,
+       P_LOAD };                             /* PAD-2200: the loading picture, before the fighter select */
 static struct {
     int phase;
     unsigned long t0;                        /* the phase began (ms) */
@@ -408,6 +415,7 @@ static struct {
     int combo, powers;                       /* PAD-2169: the combo phase plays; the power bar and abilities are on */
 } b;
 
+static int pic_load;                         /* PAD-2200: the set's "loading" picture, 0 none */
 static int set_h, font, font_t, font_n, font_x, font_ts, font_ns, font_xs, use_f, pic_f[2][NF], pic_place[NPLACE], pic_a[2][NF][A_N];
 static int pic_map[5];                       /* round 14: the VS screen's playfield, each player's shots, swap halves */
 static unsigned rng = 2078u;
@@ -1767,6 +1775,7 @@ static void draw(void)
     if (!pm_gfx_begin()) return;
     rim_left = RIM_QUADS;
     switch (b.phase) {
+    case P_LOAD:   picture_fill(pic_load, 0, 0, SW, SH, 1, 0.5f); break;     /* PAD-2200 */
     case P_SELECT: draw_select(); break;
     case P_PLACE:  draw_place(); break;
     case P_CLIPS:  break;                 /* the clip, or the cover between */
@@ -1794,6 +1803,7 @@ static void begin_fight(void)
     if (!pm_begin()) { pm_log("battle: another mode is running - the pick is lost"); return; }
     running = 1;
     pm_own_game(1);
+    pm_no_new_players(1);   /* PAD-2200: a Start in the battle added player 2, whose turn began it again */
     b.sg = 0;
     hold(1);
     set_h = pm_gfx_load(cfg.gfx);
@@ -1810,6 +1820,7 @@ static void begin_fight(void)
     for (s = 0; s < 2; s++)
         for (i = 0; i < cfg.nf[s]; i++) pic_f[s][i] = set_h ? pm_gfx_picture(set_h, cfg.f[s][i].pic) : 0;
     for (i = 0; i < cfg.nplace; i++) pic_place[i] = set_h ? pm_gfx_picture(set_h, cfg.place_pic[i]) : 0;
+    pic_load = set_h && cfg.load_s >= 0 ? pm_gfx_picture(set_h, "loading") : 0;    /* PAD-2200 */
     {                                              /* round 14: battle_build.MAP_NAMES */
         static const char *const maps[5] = { "pfmap", "pfmap1", "pfmap2", "pfmapw1", "pfmapw2" };
         for (i = 0; i < 5; i++) pic_map[i] = set_h ? pm_gfx_picture(set_h, maps[i]) : 0;
@@ -1850,7 +1861,11 @@ static void begin_fight(void)
     b.who = 0;
     rng ^= (unsigned)now_ms();
     pm_input_reset();
-    phase(P_SELECT);
+    /* PAD-2200 (DoomWalrus666: "a loading screen for the mode ... that the author can choose"): the owner's picture
+     * from the pick until every picture is on the GPU (and its seconds are up); it goes first in the set, so it is
+     * the first one there. The flippers do nothing on it. */
+    phase(pic_load ? P_LOAD : P_SELECT);
+    if (pic_load) pm_log("battle: loading picture up, %d s at least", cfg.load_s);
     s_cpy(nm, sizeof nm, cfg.title, 31);
     pm_log("battle: %s begins - set %d, font %d, %d + %d fighters, %d places", nm, set_h, font, cfg.nf[0],
            cfg.nf[1], cfg.nplace);
@@ -1918,6 +1933,17 @@ static void step_clips(const struct pm_input *in)
     else if (in_phase() > CLIP_MAX_MS) clip_done("ran out of time");
 }
 
+#define LOAD_MAX_MS 20000u                   /* PAD-2200: the loading picture's longest, whatever is not up */
+static void step_load(void)
+{
+    int ready = pm_gfx_ready(set_h);
+    if (in_phase() < (unsigned long)cfg.load_s * 1000u || (!ready && in_phase() < LOAD_MAX_MS)) return;
+    pm_log("battle: loading picture down after %lu ms - %s", in_phase(),
+           ready ? "every picture is up" : "ran out of time");
+    pm_input_reset();
+    phase(P_SELECT);
+}
+
 static void step_select(const struct pm_input *in)
 {
     int s = b.who, n = cfg.nf[s];
@@ -1937,7 +1963,7 @@ static void step_select(const struct pm_input *in)
  * game. Its clock waits while an intro video or the ending plays */
 static void idle_tick(const struct pm_input *in)
 {
-    if (!b.idle_secs || b.ended || b.phase == P_ENDING || b.phase == P_QUIT || b.phase == P_CLIPS
+    if (!b.idle_secs || b.ended || b.phase == P_ENDING || b.phase == P_QUIT || b.phase == P_CLIPS || b.phase == P_LOAD
         || in->b[PM_BTN_LEFT].down || in->b[PM_BTN_RIGHT].down || in->b[PM_BTN_LEFT].pressed
         || in->b[PM_BTN_RIGHT].pressed) {
         b.idle_t0 = now_ms();
@@ -2151,6 +2177,7 @@ static void on_tick(void)
     idle_tick(in);
     flips_tick();
     switch (b.phase) {
+    case P_LOAD:   step_load(); break;
     case P_SELECT: step_select(in); break;
     case P_PLACE:  step_place(in); break;
     case P_CLIPS:  step_clips(in); break;

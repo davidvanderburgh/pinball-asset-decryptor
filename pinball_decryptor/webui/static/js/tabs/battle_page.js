@@ -403,6 +403,14 @@ export function BattlePage({ p }) {
           <span class="small muted">Name on the Challenge list</span>
           <${Field} sm width=${220} value=${c.title} maxLength=${28} onCommit=${(v) => { if (v !== c.title) set("title", v); }} />
         </div>
+        <div class="row" style="gap:8px;margin-top:6px">
+          <span class="small muted">Loading picture</span>
+          <${FileBtn} path="loading" kind="picture" file=${c.loading} label="Choose a picture…"
+            tip="Shows your picture full screen from the moment the battle is picked until it is ready to play. With none, the fighter select comes up as soon as it can." />
+          ${c.loading ? html`<span class="row" style="gap:4px"><${NumField} value=${c.loading_secs} path="loading_secs" min=${b.loading_min || 0} max=${b.loading_max || 10}
+            title="The least time the loading picture stays up. It stays longer while the battle is still getting ready. 2 seconds by default." />
+            <span class="small muted"> seconds</span></span>` : null}
+        </div>
         <div class="row po-coop-btns">
           <${Button} size="sm" icon="list" onClick=${() => setFighters(true)}
             title="The fighters each player picks from: names, colors, abilities, bios and portraits.">Fighters…<//>

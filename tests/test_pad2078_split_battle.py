@@ -1342,3 +1342,40 @@ def test_round16_a_mode_past_its_carriers_shares_them(tmp_path, monkeypatch):
     assert E._mode_shared_sound({"slug": "battle", "key": "music", "wav": str(w), "swap": True, "music": True,
                                  "candidates": [1]}, "music", ctx2, {}, {}, set(), str(tmp_path),
                                 lambda *a: None) is None
+
+
+# --- PAD-2200: the owner's loading picture, and a Start in the battle adds no player --------------------------------
+
+def test_loading_picture_setting(gz_project, tmp_path):
+    from PIL import Image
+    assert sb.clean_loading("battle/loading.png") == "battle/loading.png"
+    for bad in ("", None, "battle/loading.exe", "battle/../x.png", "/etc/x.png", "elsewhere/loading.png"):
+        assert sb.clean_loading(bad) == ""
+    port = _port("godzilla_le-1.16.port")
+    d = sb.defaults("godzilla_le", port)
+    assert d["loading"] == "" and d["loading_secs"] == sb.LOADING_DEFAULT
+    assert not any(x.startswith("loading") for x in sb.cfg_text(d, _masks(port)).splitlines())
+    Image.new("RGB", (1920, 1080), (200, 0, 0)).save(tmp_path / "pic.png")
+    d["loading"] = sb.store_file(gz_project, str(tmp_path / "pic.png"), "loading")
+    d["loading_secs"] = 99
+    d = sb.clean(d)
+    assert d["loading"] == "battle/loading.png" and d["loading_secs"] == sb.LOADING[1]
+    assert "loading 10" in sb.cfg_text(d, _masks(port)).splitlines()
+    assert "battle/loading.png" in sb.file_refs(d)
+    pics = bb.loading_picture(gz_project, d)
+    assert [n for n, _ in pics] == ["loading"] and pics[0][1].size == bb.SCREEN
+    assert bb.loading_picture(gz_project, dict(d, loading="")) == []
+    assert sb.page_state(gz_project, "godzilla_le", port)["loading_max"] == 10
+
+
+def test_loading_picture_runtime_and_page():
+    sdk = os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk")
+    c = open(os.path.join(sdk, "battle_mode.c"), encoding="utf-8").read()
+    assert "P_LOAD" in c and 'pm_gfx_picture(set_h, "loading")' in c and "pm_gfx_ready(set_h)" in c
+    assert "LOAD_MAX_MS" in c and "pm_no_new_players(1)" in c
+    rt = open(os.path.join(sdk, "pad_mode_runtime.c"), encoding="utf-8").read()
+    assert "og.no_join && pm_in_game()" in rt and "int pm_no_new_players(int on)" in rt
+    assert "pm_no_new_players" in open(os.path.join(sdk, "pad_mode.h"), encoding="utf-8").read()
+    js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "battle_page.js"),
+              encoding="utf-8").read()
+    assert 'path="loading"' in js and 'path="loading_secs"' in js

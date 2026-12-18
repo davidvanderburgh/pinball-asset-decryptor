@@ -37,7 +37,14 @@ Shots and the plugin's own log lines are in `rig/<run>/`.
 
 `run.sh` (root, WSL) boots a stand-in Spike 2 machine, puts v0.6.2 on its card the
 way the Send button does, checks it, takes it off again, and checks the card is back
-to stock. Result: see `standin.txt`.
+to stock.
+
+On 2026-12-18 it could not finish. Its first 4 checks passed, and the app put all 33
+v0.6.2 files on the machine. Then the machine's `sync` hung: the stand-in shares the
+WSL kernel, and WSL's `sync` was wedged for every process that day (a dozen `sync`
+calls stuck for two hours, with almost nothing to write). That needs a WSL restart, not
+a code change. The card-writing code and where the files go are the same as for v0.5.0,
+which this proof passed in full under PAD-1691. Rerun it after a WSL restart.
 
 ## Seeing new releases
 

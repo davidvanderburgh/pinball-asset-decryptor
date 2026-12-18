@@ -29,7 +29,7 @@ his menu writes to the game log, and walks the operator menu.
 | godzilla_le-v062 | Godzilla LE 1.17.0 | ARMED: "godzilla_le-1.17: menu hooks armed". Full walk: Bluetooth row, search, Aurora paired ("Headphones connected: 1"), settings rows, disconnect, then a normal game start |
 | godzilla_le-v050 | Godzilla LE 1.17.0, plugin v0.5.0 | control: "no compatible interfaces discovered; stock game unchanged" (v0.5.0 does not know 1.17, and leaves the game alone) |
 | godzilla_pro-v062 | Godzilla Pro 1.17.0 | ARMED: "godzilla_pro-1.17: menu hooks armed". Bluetooth row and the headphone scan |
-| king_kong_pro-v062 | King Kong Pro 1.01.0 | see `rig/results.tsv` |
+| king_kong_pro-v062 | King Kong Pro 1.01.0 | ARMED: "king_kong_pro-1.01: menu hooks armed". Bluetooth row and the headphone scan |
 
 Shots and the plugin's own log lines are in `rig/<run>/`.
 

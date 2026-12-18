@@ -1,0 +1,7 @@
+15:56:55 +0s rig 1 (/home/david/padslots/1/root): king_kong_pro-v062 off /mnt/d/Pinball/images/Stern/spike2/king_kong_pro-1_01_0_spike2.Release.16G.sdcard.raw, x1 once in attract
+15:56:55 +0s run started (watch.sh 30; /home/david/padslots/1/rigjob.king_kong_pro-v062/watch.log)
+15:57:38 +43s attract at 43s (state=attract)
+15:59:38 +163s no attract clip by 163s; going on
+15:59:45 +170s switches: select=25 plus=26 minus=27 back=28 lf=63 rf=62 action=34 start=36
+16:00:18 +203s his menu said:       1 spikebt: king_kong_pro-1.01: menu hooks armed - simulated pairing, native music preview
+16:00:22 +207s rig stopped: 0 process(es) left (must be 0)

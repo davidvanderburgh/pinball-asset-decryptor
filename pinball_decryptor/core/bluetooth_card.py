@@ -72,7 +72,10 @@ PLUGIN = card_plugins.register(Plugin(
     # is the one Install offers; each one proven here is pinned.  v0.4.4 on 2026-11-27
     # (docs/validation/2026-11-27-pad-1647-bluetooth-v0.4.4/).  v0.5.0 on 2026-11-28 (PAD-1691: its Spike 2 archive
     # keeps adapters/rtl8761bu-init.sh a folder down; docs/validation/2026-11-28-pad-1691-bluetooth-v0.5.0/).
-    tested='v0.5.0',
+    # v0.6.2 on 2026-12-18 (PAD-2205: new menu.so and spikebt, the same files on the card;
+    # docs/validation/2026-12-18-pad-2205-bluetooth-v0.6.2/).  A newer release opens a GitHub issue
+    # (scripts/plugin_watch.py, .github/workflows/plugin-watch.yml).
+    tested='v0.6.2',
     pinned={
         'v0.3.0': {
             'spike-pinball-bluetooth-armv7.tar.gz': '31433015ed0eccdac49b2625e799b0e5d64c51e28c0d0bb033fbd796e6b77f07',
@@ -85,6 +88,10 @@ PLUGIN = card_plugins.register(Plugin(
         'v0.5.0': {
             'spike-pinball-bluetooth-armv7.tar.gz': 'ff66e8d819f7ac5fbc07e142c6b24fa99c9d7db103b8526b2faeba92da4da977',
             'spike-pinball-bluetooth-arm64.tar.gz': 'b60bd3bcebb0513215a43837af334a8e038f068c72da53e82add0f7b17b60f97',
+        },
+        'v0.6.2': {
+            'spike-pinball-bluetooth-armv7.tar.gz': '255b858c66beb0892ac818033975a6356112d36e998039e1a31962e60ee8f37a',
+            'spike-pinball-bluetooth-arm64.tar.gz': 'c2501a0293b5cf52191b47baa4839011074f0eb5d723a0113ea6235aac5ea468',
         },
     },
     # the game programs each release's menu knows, by the hash of the executable (not in the archives)

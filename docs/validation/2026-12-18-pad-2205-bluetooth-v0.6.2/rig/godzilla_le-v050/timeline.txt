@@ -1,0 +1,7 @@
+14:49:05 +0s rig 3 (/home/david/padslots/3/root): godzilla_le-v050 off /mnt/wsl/cards/cardcache/godzilla_le-1_17_0_spike2.raw, x1 once in attract
+14:49:05 +0s run started (watch.sh 30; /home/david/padslots/3/rigjob.godzilla_le-v050/watch.log)
+14:49:52 +47s attract at 47s (state=attract)
+14:51:52 +167s no attract clip by 167s; going on
+14:51:59 +174s switches: select=25 plus=26 minus=27 back=28 lf=60 rf=59 action=34 start=36
+14:52:14 +189s his menu said:       1 spikebt: no compatible interfaces discovered; stock game unchanged
+14:52:19 +194s rig stopped: 0 process(es) left (must be 0)

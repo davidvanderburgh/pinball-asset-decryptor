@@ -1,0 +1,37 @@
+name: Plugin watch
+
+# PAD-2205: opens a GitHub issue when a card plugin's author publishes a
+# release this app has not been tested with (scripts/plugin_watch.py).  PAD
+# Triage turns the issue into a ticket to test it; the ticket's reply closes
+# it when the tested release ships.  A release already told is not told
+# again, and a newer one on top of an open issue is a comment on it.
+#
+# Daily, and by hand.  The script needs only the standard library.
+
+on:
+  schedule:
+    - cron: "17 7 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: plugin-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Look for untested plugin releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAD_PLUGIN_DIR: ${{ runner.temp }}/plugins
+        run: python -S scripts/plugin_watch.py --issue --repo "${{ github.repository }}"

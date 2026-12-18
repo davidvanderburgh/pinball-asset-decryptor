@@ -105,7 +105,7 @@ def test_the_plugin_names_its_author_project_and_the_release_it_was_tested_with(
     p = BT.PLUGIN
     assert P.PLUGINS['bluetooth'] is p and p.project == 'https://gitlab.com/mattlqx/spike-pinball-bluetooth'
     # PAD-1647: the newest release proven with the app is the tested one; every one proven stays pinned
-    assert p.author == 'mattlqx' and p.license == 'GPL-2.0' and p.tested == 'v0.5.0'
+    assert p.author == 'mattlqx' and p.license == 'GPL-2.0' and p.tested == 'v0.6.2'
     assert p.tested == max(p.pinned, key=P.tag_key) and 'v0.3.0' in p.pinned
     for pin in p.pinned.values():
         assert set(pin) == {ARMV7, ARM64} and all(len(h) == 64 for h in pin.values())

@@ -1192,9 +1192,11 @@ EDITION and MUSIC MODE on 0.95 (`proofs/edmusproof.sh`, slot 8): MUSIC MODE set 
 from the game's store; mode 3 played the 1100 Hz tone and mode 2 the 700 Hz tone (100% of the sound each, carried on
 request 651), and mode 1 the game's own sound. EDITION set to 2 and read back 2. Both are in `editions.SPIKE3_PROVEN`
 and `spike3_music.PROVEN`. The walk boots the grown program on the stock card, not a multi-boot Write.
-The walk found three things the app's own code still gets wrong, worked around in `edmus.py`: the Try it staging copies
-the grown program without its execute bit, the menu reader leaves out Machine Settings' empty pages (Device Enables,
-Coil Settings) the machine still shows, and WD 0.95 plays at 44.1 kHz, not 48.
+The walk found two things the app got wrong, both fixed here: the Try it staging copied the grown program without
+its execute bit (`spike3_modes.stage_try_it_scenes` now sets it), and the Service menu tab's Machine Settings list
+left out the pages a Spike 3 game fills as it runs, Device Enables, Coil Settings and Audio Content, which the
+machine lists though the table gives them no rows (`service_menu.RUNTIME_PAGES`; Wireless Audio Devices, empty too,
+is not listed). The game plays at 44.1 kHz, as the app assumes; the walk reads the rate off s3alsa's line.
 
 ### Star Wars 2025 LE 0.96 (PAD-1290)
 

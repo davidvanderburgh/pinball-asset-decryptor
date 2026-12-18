@@ -117,23 +117,12 @@ def find_row(menu, key=None, caption=None):
     return None
 
 
-#: Machine Settings pages the machine lists with no adjustment row of their own (device pages), so the menu reader's
-#: machine_list leaves them out: they follow Machine Operation on screen (WD Remastered LE 0.95's frames)
-SCREEN_ONLY = ("Device Enables", "Coil Settings")
-
-
 def screen_rank(machine_list, name):
-    """*name*'s place on the Machine Settings screen: its place in *machine_list* plus the device pages listed before
-    it. None when it is not in the list."""
+    """*name*'s place on the Machine Settings screen: its place in the menu reader's *machine_list*, which lists the
+    pages the game fills as it runs too (Device Enables, Coil Settings, Audio Content; PAD-2204). None when it is not
+    in the list."""
     names = list(machine_list)
-    if name not in names:
-        return None
-    shown = []
-    for n in names:
-        shown.append(n)
-        if n == "Machine Operation":
-            shown.extend(x for x in SCREEN_ONLY if x not in names)
-    return shown.index(name)
+    return names.index(name) if name in names else None
 
 
 def walk_steps(rank, row, frm, to):
@@ -284,20 +273,6 @@ def _offer_unproven():
     S3MU.title_refusal = refusal
 
 
-def _keep_exec(patch_dir):
-    """The game program staged whole (``<path>|whole|wN|`` whose path ends in /game) runs: shutil.copyfile leaves it
-    without the exec bit on a Linux disk (a Windows folder shows every file as executable, so the app never meets
-    this), and s3run.sh's cp keeps that mode."""
-    try:
-        with open(os.path.join(patch_dir, "patches"), encoding="utf-8") as f:
-            for line in f:
-                p = line.strip().split("|")
-                if len(p) >= 3 and p[1] == "whole" and (p[0] == "game" or p[0].endswith("/game")):
-                    os.chmod(os.path.join(patch_dir, p[2]), 0o755)
-    except OSError:
-        pass
-
-
 def _store_reader(card):
     """``(reader, image path, closer)`` of a store card, with the two calls spike3_write makes
     beyond what clipproof's reader has: the game's own image.bin, and every regular file."""
@@ -384,7 +359,6 @@ def stage(card, out, port=None):
         files = os.path.join(work, "files")
         S3M.stage_try_it_sounds(reader, mplan, files)
         S3M.stage_try_it_scenes(mplan, files)
-        _keep_exec(os.path.join(files, S3M.GAMES_PATCH))
     finally:
         close()
     os.makedirs(files, exist_ok=True)

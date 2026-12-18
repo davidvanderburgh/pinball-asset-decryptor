@@ -67,13 +67,12 @@ def test_find_row_missing(E):
 
 
 def test_screen_rank(E):
-    ml = ["Machine Operation", "LCD/Lamp", "Audio Settings", "Audio Content", "Attract Mode"]
+    ml = ["Machine Operation", "Device Enables", "Coil Settings", "LCD/Lamp", "Audio Settings", "Audio Content",
+          "Audio Configuration", "Attract Mode", "Test Menu Settings"]   # WD Remastered LE 0.95's screen
     assert E.screen_rank(ml, "Machine Operation") == 0
-    assert E.screen_rank(ml, "LCD/Lamp") == 3                 # Device Enables, Coil Settings shown before it
-    assert E.screen_rank(ml, "Audio Content") == 5            # WD Remastered LE 0.95's screen
+    assert E.screen_rank(ml, "LCD/Lamp") == 3
+    assert E.screen_rank(ml, "Audio Content") == 5
     assert E.screen_rank(ml, "Nowhere") is None
-    assert E.screen_rank(["Machine Operation", "Device Enables", "Audio Content"], "Audio Content") == 3
-    assert E.screen_rank(["LCD/Lamp", "Audio Content"], "Audio Content") == 1
 
 
 def test_walk_steps(E):

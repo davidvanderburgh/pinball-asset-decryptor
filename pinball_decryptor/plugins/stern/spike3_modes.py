@@ -371,6 +371,10 @@ def stage_try_it_scenes(mplan, files_dir):
     for k, (rel, src) in enumerate(jobs):
         name = "w%d" % k
         shutil.copyfile(src, os.path.join(out, name))
+        if prog and src == prog:
+            # PAD-2204: the program runs, and s3run.sh's cp keeps the mode it has here; copyfile gives it none
+            # on a Linux disk (a Windows folder shows every file as executable, so it went unseen there)
+            os.chmod(os.path.join(out, name), 0o755)
         lines.append("%s|whole|%s|" % (rel.lstrip("/"), name))
     with open(os.path.join(out, "patches"), "a", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")

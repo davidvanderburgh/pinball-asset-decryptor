@@ -55,7 +55,7 @@ your own.
 | Platform | Plays a video mode? |
 |---|---|
 | Stern Spike 2 | Yes, on the newest version of every title (all 53 newest builds played one inside a real game in the emulator, frame for frame with the app's player). It starts as your mode says (a blocks mode's Play video mode step, a shot, Start mode now) and pays into the pinball game: points, add-a-balls, an extra ball, a lit jackpot, a multiplier. The operator's VIDEO MODES row in the service menu sets it Off, Short, Normal or Long. Older versions: no, update the game. |
-| Stern Spike 3 | Yes, on Star Wars ELG 1.10 (played inside a real game in the emulator, frame for frame with the app's player), Star Wars 2025 LE 0.96 and Pro 0.84, The Walking Dead Remastered LE 0.92, Pokémon LE 0.82 and 0.87, Pokémon Pro 0.87 and Fallout LE 0.82 (the ball held and the buttons handed over, proven in the emulator). Not yet on Transformers LE 0.96. |
+| Stern Spike 3 | Yes, on Star Wars ELG 1.10 (played inside a real game in the emulator, frame for frame with the app's player), Star Wars 2025 LE 0.96 and 0.98 and Pro 0.84 and 0.98, The Walking Dead Remastered LE 0.92, Pokémon LE 0.82 and 0.87, Pokémon Pro 0.87 and Fallout LE 0.82 and 0.83 (the ball held and the buttons handed over, proven in the emulator). Not yet on Transformers LE 0.96. |
 | Stern Spike 1 (dot-matrix) | Yes, on all seven titles (Game of Thrones LE, KISS LE, WWE LE, Ghostbusters LE, Whoa Nellie, can crusher, Primus), as dots on the DMD. Both flipper buttons held as the ball comes to the shooter lane start it (the auto-plunger is held back while it plays; on the one-ball titles the ball simply waits in the lane), the flippers are off, and a play the engine ends itself pays into the player's score. Played in a real game in the emulator, every title. |
 | Jersey Jack | Yes, on Guns N' Roses (and LE), The Wizard of Oz, Willy Wonka, The Godfather, Dialed In, Elton John, The Hobbit, Pirates of the Caribbean and Toy Story 4, from the JJP Modes page: the ball held at a VUK, scoop or saucer while it plays. Proven in the emulator on Willy Wonka; the others are read from their game programs. Not on Harry Potter, Avatar or Sonic. |
 | Spooky | Yes, on Scooby-Doo, Beetlejuice, Evil Dead, The Texas Chainsaw Massacre, Halloween, Ultraman, Rick and Morty and Looney Tunes, from the Spooky Modes page, each proven in the emulator. Not on Alice Cooper's Nightmare Castle (its screen is a separate program) or the pinHeck titles (Jetsons, Domino's, Rob Zombie: a dot-matrix display of their own). |
@@ -221,6 +221,7 @@ Every build below has played modes in the emulator, and Godzilla Premium/LE 1.16
 | Dungeons & Dragons Pro 1.11 | ✓ | ✓ | ✓ | all | buttons, magnet, scoop, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Elvira 1.13 | ✓ | no | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Fallout LE 0.82 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
+| Fallout LE 0.83 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
 | Foo Fighters LE 1.04 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes |
 | Foo Fighters LE 1.05 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Foo Fighters Pro 1.04 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes |
@@ -266,7 +267,9 @@ Every build below has played modes in the emulator, and Godzilla Premium/LE 1.16
 | Rush LE 1.19 | ✓ | ✓ | ✓ | shots | buttons, magnet, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Rush Pro 1.19 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Star Wars 2025 LE 0.96 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
+| Star Wars 2025 LE 0.98 (Spike 3) | no | no | ✓ | no | challenges, video modes, never waits |
 | Star Wars 2025 Pro 0.84 (Spike 3) | no | no | ✓ | no | challenges, video modes, waits for multiballs only |
+| Star Wars 2025 Pro 0.98 (Spike 3) | no | no | ✓ | no | challenges, video modes, waits for multiballs only |
 | Star Wars ELG 1.10 | ✓ | ✓ | ✓ | shots | buttons, mechanisms, light shows, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Star Wars ELG 1.10 (Spike 3) | ✓ | ✓ | ✓ | shots | mechanisms, light shows, challenges, game mode places, starts on game modes completed, video modes |
 | Star Wars LE 1.30 | ✓ | ✓ | ✓ | all | buttons, light shows, challenges, game mode places, starts on game modes completed |
@@ -288,6 +291,7 @@ Every build below has played modes in the emulator, and Godzilla Premium/LE 1.16
 | The Munsters LE 1.28 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | The Munsters Pro 1.28 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Transformers LE 0.96 (Spike 3) | no | no | ✓ | no | challenges, never waits |
+| Transformers LE 1.00 (Spike 3) | no | no | no | no | challenges, never waits |
 | Uncanny X-Men LE 0.98 | ✓ | ✓ | ✓ | shots | buttons, magnet, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Uncanny X-Men Pro 0.98 | ✓ | ✓ | ✓ | shots | buttons, magnet, mechanisms, shaker, light shows, mini-wizards, game mode places, starts on game modes completed, intros and outros for game modes, video modes |
 | Venom LE 1.07 | ✓ | ✓ | ✓ | shots | buttons, scoop, mechanisms, shaker, light shows, mini-wizards, challenges, game mode places, starts on game modes completed, intros and outros for game modes, video modes |

@@ -5209,21 +5209,33 @@ class App:
         # the project going forward, next to the old one (never inside it,
         # and never shared by two projects of one folder)
         job.update(workspace=game_update.workspace_for(project, new_label), project=project)
-        if not messagebox.askyesno(
-                "Update to %s?" % new_label,
-                "This machine's project:\n    %s\n\nis carried onto %s%s:\n"
-                "    %s\n\nThe new image is extracted first%s. Before anything "
-                "is built you are told what can't be carried, and choose.\n\n"
-                "The update is built as:\n    %s\n\nStart?"
-                % (project, new_label, (" (from %s)" % old_label) if old_label else "",
-                   raw, "" if not mod_port.has_baseline(job["workspace"])
-                   else " (an earlier extract of it is reused)", job["output"])):
+        # PAD-2209: Yes makes the new project and builds the card; No makes
+        # the project only, to be checked and built later from its Write tab
+        answer = messagebox.askyesnocancel(
+            "Update to %s?" % new_label,
+            "This machine's project:\n    %s\n\nis carried onto %s%s:\n"
+            "    %s\n\nThe new image is extracted first%s. Before anything "
+            "is built you are told what can't be carried, and choose.\n\n"
+            "The new project is made in:\n    %s\n\nThe card is built as:\n    %s\n\n"
+            "Yes makes the new project and builds the card. No makes the new "
+            "project only, so you can check it and build it later on its Write "
+            "tab. Cancel stops here."
+            % (project, new_label, (" (from %s)" % old_label) if old_label else "",
+               raw, "" if not mod_port.has_baseline(job["workspace"])
+               else " (an earlier extract of it is reused)", job["workspace"],
+               job["output"]))
+        if answer is None:
             return False
+        job["build"] = bool(answer)
 
         def after(results):
             built = [j for j, st, _d in results if st == "ok"]
             if built and on_built is not None:
-                on_built(built[0]["output"], built[0]["workspace"], built[0]["raw"])
+                j = built[0]
+                if j.get("build", True):
+                    on_built(j["output"], j["workspace"], j["raw"])
+                else:
+                    on_built(j["output"], j["workspace"], j["raw"], made_only=True)
 
         self._run_update_jobs([job], raw, new_label, after)
         return True
@@ -5237,11 +5249,12 @@ class App:
         except Exception:                               # noqa: BLE001
             return False
 
-    def _update_gate(self, projects, raw, new_label):
+    def _update_gate(self, projects, raw, new_label, builds=None):
         """The question an update asks after each job's transfer is planned
         and before anything is applied or built (see _run_port_chain's
         *gate*): what can't be carried, the modes checked by shot name.
-        *projects* maps each job's workspace to its project."""
+        *projects* maps each job's workspace to its project; *builds* each
+        workspace to whether its card is built (PAD-2209: or the project only)."""
         from .core import game_update, mod_port, mod_transfer
         mfr = self._current_mfr
 
@@ -5266,7 +5279,8 @@ class App:
             report = game_update.carry_report(
                 plan, mod_transfer.plan_detail_lines(plan), modes_line, blocked, new_label,
                 modes_left=modes_left)
-            title, message = game_update.question(report)
+            title, message = game_update.question(
+                report, build=(builds or {}).get(ws, True))
             if report["clean"]:
                 return post
             if len(projects) > 1:
@@ -5294,7 +5308,8 @@ class App:
         """Start the port chain for an update's *jobs* (each naming its own
         ``project``), the question asked per job; *after(results)* on the UI
         thread at the end."""
-        gate = self._update_gate({j["workspace"]: j["project"] for j in jobs}, raw, new_label)
+        gate = self._update_gate({j["workspace"]: j["project"] for j in jobs}, raw, new_label,
+                                 builds={j["workspace"]: j.get("build", True) for j in jobs})
         self._record_path_history(write_output=os.path.dirname(jobs[0]["output"]))
         self._save_settings()
         self._active_mode = "write"

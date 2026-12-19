@@ -1071,13 +1071,21 @@ def _audio_index(target_dir, log):
     """``(sig_to_rels, size_to_rels)``: the target's stock WAVs by content
     signature (audio/ only), and by byte size for the one-sample fallback.
     Via _stock_path, so a target the user has already staged edits on - which
-    apply_transfer explicitly supports - still indexes by its stock sounds."""
+    apply_transfer explicitly supports - still indexes by its stock sounds.
+
+    Only the sounds the target's own Extract made (its baseline) count, when it
+    has one (PAD-2209): a file the project put in audio/ itself, such as an
+    earlier transfer's copy of the old project's own files, is no sound of the
+    new version.  Indexing it let a second Update onto the same folder pair
+    every sound with that copy of itself and report nothing, where the first
+    run on the fresh extract had reported 21 sounds."""
     tgt_audio_dir = os.path.join(target_dir, "audio")
     sig_to_rels = {}
     size_to_rels = {}
     if os.path.isdir(tgt_audio_dir):
+        stock = _target_stock_names(target_dir)
         names = [n for n in os.listdir(tgt_audio_dir)
-                 if n.lower().endswith(".wav")]
+                 if n.lower().endswith(".wav") and (stock is None or n in stock)]
         log("Indexing %d new-version sound(s) by content..." % len(names))
         for i, name in enumerate(names, 1):
             if i % 250 == 0:
@@ -1090,6 +1098,43 @@ def _audio_index(target_dir, log):
     return sig_to_rels, size_to_rels
 
 
+def _target_stock_names(target_dir):
+    """Names of the WAVs directly in *target_dir*/audio that its Extract
+    baseline lists, or ``None`` when it has no baseline to say (a bare folder
+    of sounds: every one counts)."""
+    try:
+        base = checksums.read_baseline_any(target_dir) or {}
+    except Exception:                                   # noqa: BLE001 - unreadable: nothing to go by
+        base = {}
+    names = {rel[6:] for rel in base if rel.startswith("audio/") and "/" not in rel[6:]}
+    return names or None
+
+
+def _target_slot(target_dir, src_rel, cache):
+    """The target's stock file for *src_rel*'s slot: the same file name, else the
+    file with the same ``idxNNNN`` / ``music_catNN_MMMM`` token (one extract may
+    have named its sounds and the other not: ``idx0165 - <name>.wav`` and
+    ``idx0165.wav`` are one slot).  ``None`` when the target has no such slot."""
+    if "stock" not in cache:
+        cache["stock"] = _target_stock_names(target_dir)
+        by_key = {}
+        try:
+            names = os.listdir(os.path.join(target_dir, "audio"))
+        except OSError:
+            names = []
+        for n in sorted(names):
+            if n.lower().endswith(".wav") and (cache["stock"] is None or n in cache["stock"]):
+                by_key.setdefault(audio_slot_key(n), "audio/" + n)
+        cache["by_key"] = by_key
+    name = src_rel.rpartition("/")[2]
+    stock = cache["stock"]
+    if _stock_exists(target_dir, src_rel) and (stock is None or name in stock):
+        return src_rel
+    if src_rel.startswith("audio/") and "/" not in src_rel[6:]:
+        return cache["by_key"].get(audio_slot_key(name))
+    return None
+
+
 def _plan_audio(source_dir, target_dir, saved_audio, log_cb=None, index=None):
     """Reconcile audio assignments by stock-WAV content.
 
@@ -1098,9 +1143,9 @@ def _plan_audio(source_dir, target_dir, saved_audio, log_cb=None, index=None):
 
     Returns ``(matched, remapped, flagged, dropped)`` where each entry is a dict
     the caller can render and :func:`apply_transfer` can consume:
-      matched  {src_rel, tgt_rel==src_rel, repl}
+      matched  {src_rel, tgt_rel, repl}          (same slot; tgt_rel the target's name for it)
       remapped {src_rel, tgt_rel, repl}          (sound moved to a new index)
-      flagged  {src_rel, repl, reason}           (index reused for another sound)
+      flagged  {src_rel, tgt_rel, repl, reason}  (index reused for another sound)
       dropped  {src_rel, repl, reason}           (sound no longer present)
 
     *index* is :func:`_audio_index`'s answer for *target_dir* when the caller
@@ -1137,6 +1182,7 @@ def _plan_audio(source_dir, target_dir, saved_audio, log_cb=None, index=None):
                 if _stock_exists(target_dir, r)]
 
     n_shifted = n_lead_in = 0
+    slots = {}
     for src_rel, repl in saved_audio.items():
         src_path = _stock_path(source_dir, src_rel)
         src_sig = content_signature(src_path)
@@ -1159,16 +1205,17 @@ def _plan_audio(source_dir, target_dir, saved_audio, log_cb=None, index=None):
                 n_lead_in += len(cands[:1])
         if not cands:
             cands = _baseline_cands(src_rel)
-        if src_rel in cands:
-            matched.append({"src_rel": src_rel, "tgt_rel": src_rel, "repl": repl})
+        same = _target_slot(target_dir, src_rel, slots)
+        if same and same in cands:
+            matched.append({"src_rel": src_rel, "tgt_rel": same, "repl": repl})
         elif cands:
             # Same sound, moved to a different index. Prefer a deterministic pick.
             remapped.append({"src_rel": src_rel, "tgt_rel": sorted(cands)[0],
                              "repl": repl})
-        elif _stock_exists(target_dir, src_rel):
-            flagged.append({"src_rel": src_rel, "repl": repl,
+        elif same:
+            flagged.append({"src_rel": src_rel, "tgt_rel": same, "repl": repl,
                             "reason": "the sound at %s differs in the new "
-                                      "version (index reused)" % src_rel,
+                                      "version (index reused)" % same,
                             **_why_no_match(src_sig, size_to_rels)})
         else:
             dropped.append({"src_rel": src_rel, "repl": repl,
@@ -1465,6 +1512,62 @@ def _variant_map(raw):
     return out
 
 
+#: PAD-444 / PAD-2209: a mode's own copy of a clip it shares with another mode (the Video tab's extra row),
+#: ``[{"name", "clip", "mode", "rel", "of", "state"}]`` (plugins/stern/clip_modes.KEY)
+_OWN_KEY = "own_clips"
+
+
+def _own_records(saved):
+    """The sidecar's own-clip records a transfer re-makes: state "own", with a file and the clip it copies.
+    (A "shared" record points a copy an earlier build put on the card back at its shared clip: a stock new
+    card has no such copy, so there is nothing to carry.)"""
+    out = []
+    for r in (saved or {}).get(_OWN_KEY) or ():
+        if isinstance(r, dict) and r.get("state", "own") == "own" and all(
+                isinstance(r.get(k), str) and r.get(k) for k in ("name", "clip", "mode", "rel", "of")):
+            out.append(dict(r))
+    return out
+
+
+def _plan_own_clips(source_dir, target_dir, saved, to_target=None):
+    """PAD-2209: ``(matched, dropped)`` for the project's own clips (a clip two modes share, given a clip of its
+    own in one of them). Each pairs by the clip it is a copy of, the way a replacement of that clip would
+    (:func:`_plan_video`), and is made again on the new version: the same mode's copy of the paired clip,
+    with the copy's replacement and random clips.
+
+    matched ``{"src": old record, "rec": new record, "repl": its video or None, "variants": [...]}``;
+    dropped ``{"rel", "of", "mode", "reason"}``: the clip it copies isn't in the new version. Whether the mode
+    still plays that clip in the new code is the Write's check (it leaves a copy out and says why)."""
+    recs = _own_records(saved)
+    if not recs:
+        return [], []
+    from ..plugins.stern import clip_modes
+    pairs, _gone = _plan_video(source_dir, target_dir, {r["of"]: r["of"] for r in recs}, to_target)
+    of_to = {e["src_rel"]: e["rel"] for e in pairs}
+    videos = saved.get("video") or {}
+    variants = _variant_map(saved.get(_VARIANT_KEY))
+    tgt_names = {os.path.splitext(n)[0] for n in os.listdir(os.path.join(target_dir, "video"))} \
+        if os.path.isdir(os.path.join(target_dir, "video")) else set()
+    matched, dropped, taken = [], [], set()
+    for r in recs:
+        of = of_to.get(r["of"])
+        if not of:
+            dropped.append({"rel": r["rel"], "of": r["of"], "mode": r["mode"],
+                            "reason": "the clip it is a copy of (%s) is not in the new version" % r["of"]})
+            continue
+        clip, name = r["clip"], r["name"]
+        old_stem, new_stem = (os.path.splitext(_slot_name(p))[0] for p in (r["of"], of))
+        if old_stem == clip and new_stem != clip:
+            # the new version names the clip differently: the copy's name follows it
+            clip = new_stem
+            name = clip_modes.own_name(clip, r["mode"], tgt_names | taken)
+        taken.add(name)
+        rel = "%s/%s%s" % (os.path.dirname(of) or "video", name, os.path.splitext(of)[1])
+        matched.append({"src": r, "rec": dict(r, name=name, clip=clip, rel=rel, of=of, state="own"),
+                        "repl": videos.get(r["rel"]), "variants": list(variants.get(r["rel"]) or ())})
+    return matched, dropped
+
+
 def plan_transfer(source_dir, target_dir, saved=None, src_text_rows=None,
                   log_cb=None):
     """Compute a reconciliation plan moving *source_dir*'s mods onto
@@ -1476,6 +1579,7 @@ def plan_transfer(source_dir, target_dir, saved=None, src_text_rows=None,
          "image": {matched, dropped},
          "text":  {matched, dropped},
          "group_tags": {matched, dropped},
+         "own_clips": {matched, dropped},        # a mode's own clip (PAD-2209)
          "toggles": {key: value, ...},
          "defaults": {key: {name: value, ...}, ...},
          "totals": {"transfer": int, "flagged": int, "dropped": int}}
@@ -1504,11 +1608,17 @@ def plan_transfer(source_dir, target_dir, saved=None, src_text_rows=None,
     m_matched, m_remapped, m_flagged, m_dropped = _plan_audio(
         source_dir, target_dir, (sm or {}).get("slots"), log_cb=log_cb,
         index=index)
+    # PAD-2209: a mode's own clip is made again from the clip it copies, not looked up by its own name (the
+    # new version has no file of that name: the old project made it)
+    o_matched, o_dropped = _plan_own_clips(source_dir, target_dir, saved, to_target)
+    own_rels = {r["rel"] for r in _own_records(saved)}
     v_matched, v_dropped = _plan_video(
-        source_dir, target_dir, saved.get("video"), to_target)
+        source_dir, target_dir,
+        {r: v for r, v in (saved.get("video") or {}).items() if r not in own_rels}, to_target)
     # PAD-446: a slot's random clips follow the slot as its replacement does
     vv_matched, vv_dropped = _plan_video(
-        source_dir, target_dir, _variant_map(saved.get(_VARIANT_KEY)), to_target)
+        source_dir, target_dir,
+        {r: v for r, v in _variant_map(saved.get(_VARIANT_KEY)).items() if r not in own_rels}, to_target)
     i_matched, i_dropped = _plan_image(
         source_dir, target_dir, saved.get("image"), to_target)
     t_matched, t_dropped = _plan_text(source_dir, target_dir,
@@ -1524,6 +1634,7 @@ def plan_transfer(source_dir, target_dir, saved=None, src_text_rows=None,
         "image": {"matched": i_matched, "dropped": i_dropped},
         "text": {"matched": t_matched, "dropped": t_dropped},
         "group_tags": {"matched": g_matched, "dropped": g_dropped},
+        _OWN_KEY: {"matched": o_matched, "dropped": o_dropped},
         _SOUND_MODES_KEY: {"matched": m_matched, "remapped": m_remapped,
                            "flagged": m_flagged, "dropped": m_dropped,
                            "names": list((sm or {}).get("names") or []),
@@ -1543,17 +1654,18 @@ def plan_transfer(source_dir, target_dir, saved=None, src_text_rows=None,
     # and its own files (core/project_carry)
     from . import project_carry
     plan["sections"] = project_carry.plan_sections(saved, staged_changes.load(target_dir))
-    plan["files"] = project_carry.plan_files(source_dir, target_dir)
+    # (an own clip's old file is not one of them: the new one is made from the new version's clip)
+    plan["files"] = [f for f in project_carry.plan_files(source_dir, target_dir) if f[0] not in own_rels]
     n_defaults = sum(len(v) for v in plan["defaults"].values())
     transfer = (len(a_matched) + len(a_remapped) + len(v_matched)
                 + len(vv_matched) + len(i_matched) + len(t_matched)
                 + len(g_matched) + n_defaults
-                + len(m_matched) + len(m_remapped)
+                + len(m_matched) + len(m_remapped) + len(o_matched)
                 + len(plan["sections"]["carried"]) + len(plan["files"]))
     flagged = len(a_flagged) + len(m_flagged)
     dropped = (len(a_dropped) + len(v_dropped) + len(vv_dropped)
                + len(i_dropped) + len(t_dropped) + len(g_dropped)
-               + len(m_dropped))
+               + len(m_dropped) + len(o_dropped))
     plan["totals"] = {"transfer": transfer, "flagged": flagged,
                       "dropped": dropped}
     return plan
@@ -1859,6 +1971,18 @@ def plan_detail_lines(plan, cap=_DETAIL_CAP):
         "Transfer: %d slot(s) with random clips can NOT be carried — the new "
         "version has no matching clip:",
         (plan.get(_VARIANT_KEY) or {}).get("dropped"), lambda e: e["rel"], cap)
+    o = plan.get(_OWN_KEY) or {}
+    _detail_block(
+        out, "info",
+        "Transfer: %d clip(s) of a mode's own (a clip two modes share, with a video of its own in one) are "
+        "made again from the new version's clip, with their videos:",
+        o.get("matched"), lambda e: ("%s  ->  %s" % (e["src"]["rel"], e["rec"]["rel"])
+                                     if e["src"]["rel"] != e["rec"]["rel"] else e["rec"]["rel"]), cap)
+    _detail_block(
+        out, "error",
+        "Transfer: %d clip(s) of a mode's own can NOT be carried — the new version doesn't have the clip "
+        "they are a copy of:",
+        o.get("dropped"), lambda e: e["rel"], cap)
     m = plan.get(_SOUND_MODES_KEY) or {}
     _detail_block(
         out, "info",
@@ -1871,12 +1995,13 @@ def plan_detail_lines(plan, cap=_DETAIL_CAP):
         "Transfer: %d sound(s)' music mode files can NOT be carried — no sound "
         "in the new version has identical audio.  Give these their mode files "
         "again on the Audio tab:",
-        m.get("dropped"), lambda e: e["src_rel"], cap)
+        m.get("dropped"), _audio_fail_line, cap)
     _detail_block(
         out, "error",
         "Transfer: %d sound(s)' music mode files flagged — that index now "
         "holds a DIFFERENT sound:",
-        m.get("flagged"), lambda e: e["src_rel"], cap)
+        m.get("flagged"), _audio_fail_line, cap)
+    out.extend(_same_length_note(m))
     _detail_block(
         out, "error",
         "Transfer: %d image replacement(s) can NOT be carried — the new "
@@ -1994,7 +2119,7 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
         n_audio += 1
     if include_flagged:
         for e in plan["audio"]["flagged"]:
-            _put_audio(e["src_rel"], e["src_rel"], e["repl"])
+            _put_audio(e["src_rel"], e.get("tgt_rel") or e["src_rel"], e["repl"])
             n_audio += 1
 
     tgt_video = dict(tgt.get("video") or {})
@@ -2012,6 +2137,10 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
     for e in (plan.get(_VARIANT_KEY) or {}).get("matched", ()):
         tgt_variants[e["rel"]] = list(e["repl"])
         record[_VARIANT_KEY][e["rel"]] = list(e["repl"])
+
+    # PAD-2209: each mode's own clip made again on the new version (as the Video tab makes one: the clip it
+    # copies under its own name, and the record the Write reads), with its replacement and random clips
+    n_own = _apply_own_clips(target_dir, tgt, plan, record, tgt_video, tgt_variants)
 
     # Drop what the previous transfer of the same mods staged and this one
     # didn't — but only where the entry still holds that transfer's own
@@ -2051,7 +2180,7 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
             carried[e["src_rel"]].append(e["tgt_rel"])
     if include_flagged:
         for e in sm_plan.get("flagged") or ():
-            carried.setdefault(e["src_rel"], [e["src_rel"]])
+            carried.setdefault(e["src_rel"], [e.get("tgt_rel") or e["src_rel"]])
     if src_saved.get(_PROFILES_KEY):
         prof = _profiles.carry(src_saved[_PROFILES_KEY], tgt.get(_PROFILES_KEY), carried)
         if prof:
@@ -2091,8 +2220,10 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
     from . import project_carry
     carry_lines = []
     sections = project_carry.apply_sections(src_saved, tgt, target_dir, carried)
+    own_old = {r["rel"] for r in _own_records(src_saved)}      # PAD-2209: made again above, not carried
     moved = project_carry.carry_files(
-        source_dir, target_dir, project_carry.plan_files(source_dir, target_dir),
+        source_dir, target_dir,
+        [f for f in project_carry.plan_files(source_dir, target_dir) if f[0] not in own_old],
         log=lambda t, level="info": carry_lines.append((level, t)))
     if moved:
         for k in list(tgt):
@@ -2161,10 +2292,42 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
             _SOUND_MODES_KEY: len(record[_SOUND_MODES_KEY]),
             "image": len(plan["image"]["matched"]), "text": n_text,
             "group_tags": n_tags, "defaults": n_defaults,
-            "attract_items": n_attract,
+            "attract_items": n_attract, _OWN_KEY: n_own,
             "sections": sections["sections"], "slot_sections": sections["slots"],
             "slots_lost": sections["lost"], "files": len(moved), "carry_lines": carry_lines,
             "superseded": n_superseded}
+
+
+def _apply_own_clips(target_dir, tgt, plan, record, tgt_video, tgt_variants):
+    """PAD-2209: put *plan*'s own clips on *target_dir* (*tgt* its sidecar): each one's file, a copy of the new
+    version's clip it copies (a file already there is kept), its record (replacing one for the same mode's copy
+    of that clip), its replacement in *tgt_video* and its random clips in *tgt_variants*. Returns how many."""
+    import shutil
+    entries = (plan.get(_OWN_KEY) or {}).get("matched") or ()
+    if not entries:
+        return 0
+    recs = [dict(r) for r in tgt.get(_OWN_KEY) or () if isinstance(r, dict)]
+    n = 0
+    for e in entries:
+        rec = e["rec"]
+        dst = _abs(target_dir, rec["rel"])
+        if not os.path.isfile(dst):
+            try:
+                shutil.copy2(_stock_path(target_dir, rec["of"]), dst)
+            except OSError:
+                continue
+        recs = [r for r in recs if not (r.get("mode") == rec["mode"] and
+                                        (r.get("of") == rec["of"] or r.get("rel") == rec["rel"]))]
+        recs.append(dict(rec))
+        if e.get("repl"):
+            tgt_video[rec["rel"]] = e["repl"]
+            record["video"][rec["rel"]] = e["repl"]
+        if e.get("variants"):
+            tgt_variants[rec["rel"]] = list(e["variants"])
+            record[_VARIANT_KEY][rec["rel"]] = list(e["variants"])
+        n += 1
+    tgt[_OWN_KEY] = recs
+    return n
 
 
 def carried_words(res):
@@ -2172,6 +2335,8 @@ def carried_words(res):
     :func:`apply_transfer` result (PAD-2174), or "" when it carried none of those."""
     from . import project_carry
     parts = []
+    if res.get(_OWN_KEY):
+        parts.append("%d clip(s) of a mode's own carried" % res[_OWN_KEY])
     if res.get("sections"):
         parts.append("%s carried" % project_carry.section_words(res["sections"]))
     if res.get("files"):
@@ -2189,7 +2354,7 @@ def _apply_sound_modes(tgt, plan, record, prior, include_flagged):
     sm = plan.get(_SOUND_MODES_KEY) or {}
     entries = list(sm.get("matched") or ()) + list(sm.get("remapped") or ())
     if include_flagged:
-        entries += [dict(e, tgt_rel=e["src_rel"]) for e in sm.get("flagged") or ()]
+        entries += [dict(e, tgt_rel=e.get("tgt_rel") or e["src_rel"]) for e in sm.get("flagged") or ()]
     levels = sm.get("levels") or {}
     eqs = sm.get("eqs") or {}                           # PAD-1774
     rec = {"names": list(sm.get("names") or []), "slots": {}, "levels": {},

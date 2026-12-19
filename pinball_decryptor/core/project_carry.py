@@ -22,6 +22,7 @@ the rest, so an Update to a newer build (or a Transfer of the mods) leaves nothi
   the old folder. The modes folder is :mod:`.game_update`'s (it checks each mode's shots against the new build).
 """
 import os
+import re
 import shutil
 
 #: sections the transfer itself carries (core/mod_transfer): never taken whole here
@@ -30,7 +31,8 @@ TRANSFER_KEYS = frozenset({
     "video_variants", "sound_modes", "audio_profiles", "image_group_tags", "attract_items", "transfers",
     "settings", "high_scores", "setting_ranges",
     "audio_trim", "audio_cut", "video_trim", "video_no_conversion", "video_best_quality", "menu_expose_through",
-    "coin_door", "final_wizard", "topper"})
+    "coin_door", "final_wizard", "topper",
+    "own_clips"})                       # PAD-2209: each made again on the new version's clip (mod_transfer)
 #: what a Write left behind, about the card it wrote, not a choice: the new extract has not been written
 WRITTEN_KEYS = frozenset({"score_colors_written"})
 #: sections keyed by a picture's or clip's slot (a rel path): carried for the slots the new extract has
@@ -47,6 +49,8 @@ THEMES_KEY = "scene_variants"
 #: last Write built, and the modes (core/game_update carries those, checked against the new build)
 _SKIP_FILES = frozenset({".staged_changes.json", ".pad-lineage.json", "scene_edits_built.json"})
 _SKIP_TOP = frozenset({"modes"})
+#: PAD-2209: a sound slot's own name, ``audio/idx0165[ - name].wav`` / ``audio/music_cat01_0002...``
+_SLOT_SOUND_RE = re.compile(r"^audio/(idx\d+|music_cat\d+_\d+)\b[^/]*\.wav$", re.IGNORECASE)
 
 #: plain names for the log
 NAMES = {"coop_play": "co-op and team play", "battle": "split flipper", "practice_save": "practice",
@@ -226,6 +230,11 @@ def plan_files(source_dir, target_dir):
     out = []
     for rel, path in PB._project_files(source_dir):
         if rel in baseline or rel in _SKIP_FILES or rel.split("/", 1)[0] in _SKIP_TOP:
+            continue
+        if _SLOT_SOUND_RE.match(rel):
+            # PAD-2209: one of the old version's sound slots under a name its baseline lost (renamed by
+            # an older app), not a file of the project's own: in the new folder it is a second file for
+            # a slot the new version numbers its own way, and the next Update paired every sound with it
             continue
         if os.path.normcase(os.path.abspath(path)).startswith(inside):
             continue                                    # the new extract kept inside the old project folder

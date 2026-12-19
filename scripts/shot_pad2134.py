@@ -21,13 +21,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import webui_shot  # noqa: E402
 
 MAKERS = [
-    ("jjp", ["sound/music/main_theme.wav", "sound/speech/jackpot.wav"], "main_theme", {}),
-    ("pb", ["opt/game/media/Sounds/MUS_Main_Theme.wav", "opt/game/media/Sounds/VO_ABBA_Ohyeah.wav"],
-     "MUS_Main_Theme", {}),
+    # sound names from the titles' port reports, so the tab can tell the game (Wonka, ABBA, Scooby-Doo)
+    ("jjp", ["sound/BG_wonka_GameOver_189_BPM.wav", "sound/BG_wonka_OompaHurryup.wav",
+             "sound/BG_wonka_EasterEgg_212BPM.wav", "sound/BG_wonka_2x_wonkabars_149_BPM.wav"],
+     "BG_wonka_GameOver_189_BPM", {}),
+    ("pb", ["opt/game/media/Sounds/ABBA_DancingQueen_FM_MU_Loop.wav", "opt/game/media/Sounds/ABBA_Chiquitita_FM_MU_Loop.wav",
+            "opt/game/media/Sounds/ABBA_Chiquitita_30fps_MU_Loop.wav", "opt/game/media/Sounds/ABBA_DancingQueen_30fps_MU_Loop.wav"],
+     "ABBA_DancingQueen_FM_MU_Loop", {}),
     ("spooky", ["sound/music/main_theme.wav", "sound/voice/jackpot.wav"], "main_theme",
-     {".spooky_meta": json.dumps({"game": "Alice Cooper's Nightmare Castle"})}),
+     {".spooky_meta": json.dumps({"game": "Scooby-Doo"}), "version.txt": "2025.12.01.09\n"}),
 ]
-
 
 def tone(path, seconds, freq, rate=22050):
     os.makedirs(os.path.dirname(path), exist_ok=True)

@@ -63,7 +63,9 @@ P="python3 $REPO/tools/spike3_emu/s3press.py"
   sleep 15
   mark "sg.off"; put sg.off; sleep 4
   mark "flipper after"; sw "$LF" 300 1; sw "$RF" 300 1
-  [ "${CONTROL:-0}" = 1 ] && { mark "control start"; sw "START BUTTON" 150 4; }   # the game's: it adds player 2
+  # the game's: it adds player 2 (a title not on free play spent its credits on player 1: COINS buys player 2's)
+  [ "${CONTROL:-0}" = 1 ] && { [ "${COINS:-0}" -gt 0 ] && { $P coin "$SLOT" "$COINS" > /dev/null 2>&1; sleep 3; }
+    mark "control start"; sw "START BUTTON" 150 4; }
   HIT=${SHOT_SWS:-CENTER TARGET|HIDDEN TARGET|LEFT LUKE ORBIT}; HIT=${HIT%%|*}    # a scoring switch: the ball is in play
   mark "plunge"; echo "[sgrun] $($P plunge "$SLOT" 2>&1 | tail -1)"; sleep 3; sw "$HIT"; sleep 40   # past its ball save
   # the ball's end: drained (again if a save served it back) until the next ball starts

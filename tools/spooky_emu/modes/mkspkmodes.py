@@ -217,7 +217,9 @@ TITLE_KEYS = collections.OrderedDict([("game", "text"), ("coil_holds", ("on", "o
                                       ("coop", "coop"),                                     # PAD-2137
                                       # PAD-2136: the owner's pictures, clips and text cards in attract
                                       ("attract_item", "attract_item"), ("attract_every", "attract_every"),
-                                      ("attract_champions", ("on", "off"))])
+                                      ("attract_champions", ("on", "off")),
+                                      # PAD-2134: the music mode a pinHeck game plays (it has no menu of PAD's)
+                                      ("musicmode", "musicmode")])
 #: title.cfg keys given on several lines, a line each (PAD-2136)
 TITLE_REPEATABLE = ("attract_item",)
 #: engines whose runtime shows attract items (PAD-2136): pinHeck's dot-matrix display is run by a chip of
@@ -367,6 +369,9 @@ def _not_here(k, port, v=""):
         return None                               # PAD-2130: asks for nothing
     if k == "coop" and (v or "").strip().lower() in ("off", ""):
         return None                               # PAD-2137: asks for nothing
+    if k == "musicmode" and engine(port) != "pinheck":  # parity: the others pick it on the MUSIC MODE menu row
+        return ("musicmode is for the pinHeck games only: %s picks its music mode on the MUSIC MODE row of the "
+                "operator menu" % port.get("title", "this game"))
     if k == "online" and engine(port) == "pinheck":
         return ("online is not on %s: its game runs on a board with no network connection, so it has no score feed "
                 "to send the counts with" % port.get("title", "this game"))
@@ -460,6 +465,8 @@ def check_value(kind, v, port):
         return MJ.parse_attract_item(v, attract_exts(port))[0]
     if kind == "attract_every":
         return MJ.check_value(kind, v)
+    if kind == "musicmode":                       # PAD-2134
+        return None if (v or "").strip() in [str(n) for n in range(1, 9)] else "must be a music mode, 1 to 8"
     if kind == "sound_or_file":
         if "." in v and v.rsplit(".", 1)[1].lower() in MJ.MEDIA_EXTS["sound_file"] + ("mp3",):
             return check_value("sound_file", v, port)
@@ -655,7 +662,7 @@ def check_modes(mode_dir, port=None, blocks=True):
     stocks = stock_files(mode_dir, port)                 # PAD-2155: the game's own modes, changed (P-ROC)
     problems.extend(check_stock(mode_dir, port))
     if not files and not stocks and not attract and not any(os.path.isfile(os.path.join(mode_dir, n))   # PAD-2101 / PAD-2135 / PAD-2139:
-                                            for n in (FEED_CFG, CLIPS_CFG, LIGHTS_FILE)):   # feed, clips or light shows alone
+                                            for n in (FEED_CFG, CLIPS_CFG, LIGHTS_FILE, SOUNDS_CFG)):   # feed, clips or light shows alone
         problems.append("no .mode files in %s" % mode_dir)
     if len(files) > MAX_MODES:
         problems.append("%d modes: the runtime takes %d" % (len(files), MAX_MODES))
@@ -879,6 +886,21 @@ LIGHTS_FILE = "lights.show"                    # PAD-2139: the light shows (pinb
 #: PAD-2135: random clips (pinball_decryptor/plugins/mode_clips.py): clips.cfg and the extra clips in clips/
 CLIPS_CFG = "clips.cfg"
 CLIPS_DIR = "clips"
+#: PAD-2134: music modes and sounds (pinball_decryptor/plugins/mode_sounds.py): sounds.cfg and the files in sounds/
+SOUNDS_CFG = "sounds.cfg"
+SOUNDS_DIR = "sounds"
+
+
+def sound_files(mode_dir):
+    """[(path in the mode folder, file)]: the music modes' and sounds' files the runtime reads beside the modes."""
+    if not os.path.isfile(os.path.join(mode_dir, SOUNDS_CFG)):
+        return []
+    out = [(SOUNDS_CFG, os.path.join(mode_dir, SOUNDS_CFG))]
+    d = os.path.join(mode_dir, SOUNDS_DIR)
+    if os.path.isdir(d):
+        out += [(SOUNDS_DIR + "/" + fn, os.path.join(d, fn)) for fn in sorted(os.listdir(d))
+                if os.path.isfile(os.path.join(d, fn))]
+    return out
 
 
 def clip_files(mode_dir):
@@ -926,6 +948,7 @@ def pad_files(mode_dir, port):
         out.append(("modes/" + LIGHTS_FILE, os.path.join(mode_dir, LIGHTS_FILE), 0o644))
     if engine(port) != "pinheck":                        # PAD-2135: random clips, read beside the modes
         out += [("modes/" + n, f, 0o644) for n, f in clip_files(mode_dir)]
+        out += [("modes/" + n, f, 0o644) for n, f in sound_files(mode_dir)]   # PAD-2134
     for n in stock_files(mode_dir, port):                # PAD-2155: the game's own modes, changed
         out.append(("modes/" + n, os.path.join(mode_dir, n), 0o644))
     sent = set()
@@ -1014,17 +1037,54 @@ def build_prg(stock, mode_dir, port):
     modes, problems = check_modes(mode_dir, port)
     if problems:
         raise Refused("the modes have problems:\n  " + "\n  ".join(problems))
-    return build_prg_of(stock_prg(stock, port), modes, port)
+    return build_prg_of(stock_prg(stock, port), modes, port, mode_dir)
 
 
-def build_prg_of(prg, modes, port):
+def _title_of(mode_dir):
+    path = os.path.join(mode_dir, "title.cfg")
+    if not os.path.isfile(path):
+        return {}
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return {k: v for _n, k, v in MJ.parse_cfg(f.read())}
+
+
+def _sounds_cfg(mode_dir):
+    path = os.path.join(mode_dir or "", SOUNDS_CFG)
+    if not mode_dir or not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def build_prg_of(prg, modes, port, mode_dir=None):
+    """The modes PRG of *prg* (a stock or modes PRG); *mode_dir*: the folder's sounds.cfg and title.cfg's
+    musicmode go in too (PAD-2134)."""
     for m in modes:                                     # PAD-2039: its program as padblocks.c reads it
         if m.get("_blocks"):
             m["_blk"] = spk().blk_text(m["_blocks"], port, spk().mode_slug(m.get("file")))
+    sounds = _sounds_cfg(mode_dir)
+    title = None
+    if sounds is not None:
+        title = next((m["_title"] for m in modes if m.get("_title") is not None), None) or _title_of(mode_dir)
     try:
-        return ph().build_prg(ph().stock_of(prg), modes, port)
+        return ph().build_prg(ph().stock_of(prg), modes, port, title=title, sounds=sounds)
     except ph().Refused as e:
         raise Refused(str(e))
+
+
+def pinheck_card_files(mode_dir, port):
+    """[(path on the card, file)]: the sounds a pinHeck modes build plays that the card does not have, as
+    SFX/_F<f>/<name>.wav beside the PRG (PAD-2134); [] with no sounds.cfg.  Refused for a file the sound board
+    cannot play (it plays .wav only)."""
+    text = _sounds_cfg(mode_dir)
+    if text is None:
+        return []
+    out = ph().card_files(text, os.path.join(mode_dir, SOUNDS_DIR), port)
+    for arc, src in out:
+        if not src.lower().endswith(".wav") or not os.path.isfile(src):
+            raise Refused("%s: the sound board plays only .wav files, and %s is not one in %s"
+                          % (port.get("title", "this game"), os.path.basename(src), SOUNDS_DIR))
+    return out
 
 
 def stage(mode_dir, pad_dir, port, stock=None):
@@ -1196,9 +1256,18 @@ def build_prg_zip(stock, mode_dir, out, port, log=print, progress=None, cancelle
     n_modes = len(check_modes(mode_dir, port)[0])
     want = port["prg"].upper() + ".PRG"
     tmp, t0, done, replaced = out + ".partial", time.time(), 0, False
+    cards = pinheck_card_files(mode_dir, port)          # PAD-2134: the person's sounds, beside the PRG
     try:
         with zipfile.ZipFile(stock) as src, zipfile.ZipFile(tmp, "w") as dst:
             infos = src.infolist()
+            prg_dir = next((i.filename.rsplit("/", 1)[0] + "/" for i in infos
+                            if _base_name(i.filename).upper() == want and "/" in i.filename), "")
+            ours = {(prg_dir + arc).upper(): (prg_dir + arc, f) for arc, f in cards}
+            infos = [i for i in infos if i.filename.upper() not in ours]
+            for arc, f in ours.values():
+                dst.write(f, arc)
+            if ours:
+                log("%d sound file(s) of yours added to the card" % len(ours))
             total = sum(i.file_size for i in infos) or 1
             for info in infos:
                 if cancelled():

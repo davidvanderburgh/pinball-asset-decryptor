@@ -333,10 +333,11 @@ public class PadRuntime {
         PadLevels.Saved(Title, Dir, All.Any(m => m.Blk != null && m.Blk.SKey.Count > 0));   // PAD-2133
         Blocks.Store = PadLevels.Store;
         Blocks.PlayerUp = () => Glue.HasPlayers() ? Glue.Player() + 1 : 0;
-        if (PadLevels.HcOn || PadLevels.DfOn || PadLevels.CoOn || PadLevels.SvOn) {      // PAD-2130: the operator's page
+        if (PadLevels.HcOn || PadLevels.DfOn || PadLevels.CoOn || PadLevels.SvOn || PadSounds.Rowed) {      // PAD-2130: the operator's page, in attract
             try { PadPage.Ready(Title); } catch (Exception e) { Loader.Log("settings page: FAIL - " + e); }
         }
         try { PadAttract.Ready(Title, Dir); } catch (Exception e) { Loader.Log("attract items: FAIL - " + e); }   // PAD-2136
+        try { PadSounds.Ready(this); } catch (Exception e) { Loader.Log("sounds: FAIL - " + e); }                 // PAD-2134
         if (PlaceWanted()) {             // PAD-2042: a mode takes the place of one of the game's own
             try { Loader.Log("in the place of the game's modes: " + Glue.Place(this)); }
             catch (Exception e) { Loader.Log("in the place of the game's modes cannot work: " + e.Message); }
@@ -861,6 +862,7 @@ public class PadRuntime {
 
     public void OnSwitch(int sw) {
         if (!Playing()) return;
+        try { PadSounds.Shot(sw); } catch (Exception e) { Loader.Log("sounds: " + e); }        // PAD-2134: sounds on shots
         if (PadVideo.Any()) return;          // PAD-1675: the ball is held; the buttons are the video mode's
         float now = Time.unscaledTime;
         if (!validSeen && IsPlayfield(sw)) { validSeen = true; GameEvent("valid_playfield"); }
@@ -1011,6 +1013,7 @@ public class PadRuntime {
         try { PadPage.Tick(); } catch (Exception e) { Loader.Log("settings page: " + e); }   // PAD-2130
         try { Coop.Tick(); } catch (Exception e) { Loader.Log("co-op: " + e); }               // PAD-2137
         try { PadAttract.Tick(); } catch (Exception e) { Loader.Log("attract items: " + e); }   // PAD-2136
+        try { PadSounds.Tick(); } catch (Exception e) { Loader.Log("sounds: " + e); }           // PAD-2134
         if (Trace.On != null) Trace.On.Poll();         // PAD-1806: the switches, before the modes react
         if (Feed.On != null) Feed.On.Poll();           // PAD-2101: the scores, for the score feed
         if (placeEarly.Count > 0 && now - placeEarlyAt > 2f) PlaceEarly(false);    // PAD-2042
@@ -1293,6 +1296,7 @@ public static class PadLevels {
 
     // The levels title.cfg asks for, then the operator's saved choices over them.
     public static void Load(Dictionary<string, string> title, string modeDir) {
+        PadSounds.Read(modeDir);              // PAD-2134: sounds.cfg's music modes put their rows on the page too
         string hv = PadRuntime.Get(title, "handicap", ""), dv = PadRuntime.Get(title, "difficulty", "");
         bool hon, don;
         int[] lv;
@@ -1311,7 +1315,7 @@ public static class PadLevels {
         int cd;
         if (!ParseCoop(cv, out con, out cd)) Loader.Log("title.cfg coop = " + cv + ": want on, off, coop or teams; no co-op");
         CoOn = con; CoDef = Co = cd;
-        if (!(HcOn || DfOn || CoOn)) return;
+        if (!(HcOn || DfOn || CoOn || PadSounds.Rowed)) return;
         SavePath = Path.Combine(Folder(modeDir), SettingsFile);
         Dictionary<string, string> got = null;
         if (File.Exists(SavePath)) {
@@ -1330,6 +1334,7 @@ public static class PadLevels {
             if (got.TryGetValue("difficulty", out ds) && Array.IndexOf(DfKeys, ds) >= 0) Df = Array.IndexOf(DfKeys, ds);
             string cs;
             if (CoOn && got.TryGetValue("coop", out cs) && Array.IndexOf(CoKeys, cs) >= 0) Co = Array.IndexOf(CoKeys, cs);
+            PadSounds.Saved(got);                                        // PAD-2134
         }
         Loader.Log("handicap " + Now() + " (title.cfg, then " + (got != null ? SavePath : "nothing saved") + ")");
     }
@@ -1337,7 +1342,8 @@ public static class PadLevels {
     // "handicap +1 0 0 0, difficulty Easy" as the log says it
     public static string Now() {
         return (HcOn ? string.Join(" ", Hc.Select(Signed).ToArray()) : "off") + ", difficulty " + (DfOn ? DfNames[Df] : "off") +
-               (CoOn ? ", co-op play " + CoNames[Co] : "");      // PAD-2137
+               (CoOn ? ", co-op play " + CoNames[Co] : "") +     // PAD-2137
+               PadSounds.Now();                                  // PAD-2134
     }
 
     // pad_settings.cfg, written to a file beside it and renamed over it
@@ -1346,6 +1352,7 @@ public static class PadLevels {
         if (HcOn) for (int p = 0; p < Players; p++) sb.Append("hcap" + (p + 1) + " = " + Hc[p].ToString(CultureInfo.InvariantCulture) + "\n");
         if (DfOn) sb.Append("difficulty = " + DfKeys[Df] + "\n");
         if (CoOn) sb.Append("coop = " + CoKeys[Co] + "\n");            // PAD-2137
+        PadSounds.SaveLines(sb);                                       // PAD-2134
         if (SvOn) sb.Append("saved_progress = " + SvKeys[Sv] + "\n");  // PAD-2133
         string tmp = SavePath + ".tmp";
         File.WriteAllText(tmp, sb.ToString());
@@ -1372,6 +1379,7 @@ public static class PadLevels {
         if (DfOn) rows.Add(new Row { Label = "Custom Mode Difficulty", Values = (string[])DfNames.Clone(), At = Df, Put = i => Df = i });
         if (CoOn) rows.Add(new Row { Label = "Co-op Play", Values = (string[])CoNames.Clone(), At = Co, Put = i => Co = i });   // PAD-2137
         if (SvOn) rows.Add(new Row { Label = SvRow, Values = (string[])SvNames.Clone(), At = Sv, Put = i => Sv = i });   // PAD-2133
+        PadSounds.AddRows(rows);                                       // PAD-2134: Music Mode, Mode n Loudness
         return rows;
     }
 
@@ -1767,7 +1775,8 @@ public static class Files {
         if (waiting.TryGetValue(name, out w)) { w.Add(then); return; }
         waiting[name] = new List<Action<AudioClip>> { then };
         string path = PathOf(r, name);
-        var type = Path.GetExtension(name).ToLowerInvariant() == ".wav" ? AudioType.WAV : AudioType.OGGVORBIS;
+        string ext = Path.GetExtension(name).ToLowerInvariant();
+        var type = ext == ".wav" ? AudioType.WAV : ext == ".mp3" ? AudioType.MPEG : AudioType.OGGVORBIS;   // mp3: PAD-2134
         var req = UnityWebRequestMultimedia.GetAudioClip("file://" + path, type);
         req.SendWebRequest();
         loading.Add(new KeyValuePair<UnityWebRequest, Action<AudioClip>>(req, got => {

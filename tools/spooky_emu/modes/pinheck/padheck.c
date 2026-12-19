@@ -167,6 +167,8 @@ struct pad_levels {
 typedef char pad_levels_is_804[sizeof(struct pad_levels) == 804 ? 1 : -1];
 
 /* ------------------------------------------------------------------ our variables */
+#define SND_ENTS 48             /* PAD-2134: game sounds with a sound of the person's (pinheck.py SND_ENTS) */
+#define SND_RECENT 5            /* the jukebox: none of the last five songs again */
 struct run {
     u32 magic, last_ms;
     u8 prev[8];
@@ -198,6 +200,11 @@ struct run {
                                        the power goes off (a pinHeck game has no file system) */
     struct { u32 ended_at; u16 hits; u8 once, runs, got[3], combo_i; } co_other[MAX_MODES];
                                     /* teams: the other side's progress, swapped in at its turn */
+    struct {                        /* PAD-2134 (padsounds.c): each sound's turn, its last pick, the jukebox's
+                                       last songs, the shots' switches as last seen */
+        u32 rng;
+        u8 prev[8], turn[SND_ENTS], last[SND_ENTS], recent[SND_RECENT], seen;
+    } snd;
 };
 
 #define RUN_MAGIC 0x32444150u   /* "PAD2" */
@@ -272,10 +279,11 @@ static const struct pad_levels *levels(void)
     return D.magic == DATA_MAGIC && *(const u32 *)at == LV_MAGIC ? (const struct pad_levels *)at : 0;
 }
 
-/* where the blocks section starts: after the levels when there are any */
+/* where the blocks section starts: after the levels and the sounds (PAD-2134) when there are any */
 static u32 blk_section(void)
 {
-    return after_data() + (levels() ? sizeof(struct pad_levels) : 0);
+    u32 at = after_data() + (levels() ? sizeof(struct pad_levels) : 0);
+    return at + (D.magic == DATA_MAGIC && *(const u32 *)at == 0x31534850u /* "PHS1" */ ? ((const u32 *)at)[1] : 0);
 }
 
 static int player_up(void)
@@ -1573,6 +1581,8 @@ static void lamps(u32 now)
     blk_lamps();                                    /* the lamps a blocks mode holds, over those */
 }
 
+#include "padsounds.c"
+
 static void init(u32 now)
 {
     u8 *p = (u8 *)&R;
@@ -1599,6 +1609,7 @@ static void tick(void)
     int i, k;
     if (R.magic != RUN_MAGIC || now < R.last_ms)
         init(now);                          /* power-up, or the game started again */
+    snd_tick();                             /* PAD-2134: the sounds, with modes or without */
     if (D.magic != DATA_MAGIC || D.off || !D.count)
         return;
     if (now == R.last_ms && R.drawn_ms) {
@@ -1656,13 +1667,15 @@ void pad_entry(void *self)
     tick();
 }
 
-/* the header the build reads: magic, version, the entry, the data's address */
+/* the header the build reads: magic, version, the entry, the data's address, our RAM, and (version 2,
+   PAD-2134) what the game's link_send calls are pointed at */
 struct head {
     u32 magic, version;
     void (*entry)(void *);
     const struct pad_data *data;
     struct run *run;
+    void (*link_send)(void *, int);
 };
 const struct head PAD_HEAD __attribute__((section(".head"), used)) = {
-    0x48444150u /* "PADH" */, 1, pad_entry, &PAD_DATA, &PAD_RUN,
+    0x48444150u /* "PADH" */, 2, pad_entry, &PAD_DATA, &PAD_RUN, pad_link_send,
 };

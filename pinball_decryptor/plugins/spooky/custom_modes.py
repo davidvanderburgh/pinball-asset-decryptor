@@ -734,6 +734,33 @@ def sync_clips(label, project, log=None, cancel=None):
     return MC.sync(project, title_dir(label, seed=False), log=log, cancel=cancel)
 
 
+# ---- music modes and sounds (PAD-2134, :mod:`..mode_sounds`) ------------------------------------------------------
+
+
+def sounds_refusal(label):
+    """Why *label*'s game cannot have music modes and the other sound options, or ``""`` (Unity, Godot, P-ROC,
+    pinHeck)."""
+    from .. import mode_sounds as MS
+    if not label:
+        return MS.NO_TITLE
+    port = load_port(label)
+    name = display_name(label, port)
+    if not port:
+        return MS.NO_PORT % name
+    eng = mk().engine(port)
+    if eng not in ("unity", "godot", "proc", "pinheck"):
+        return MS.NO_PORT % name
+    return ""
+
+
+def sync_sounds(label, project, log=None, cancel=None):
+    """The project's music modes and sounds into *label*'s mode folder (the Write, before it packs the modes)."""
+    from .. import mode_sounds as MS
+    if sounds_refusal(label):
+        return 0
+    return MS.sync(project, title_dir(label, seed=False), log=log, cancel=cancel)
+
+
 def write_pad_modes(label, folder=None):
     """The person's modes for *label* as the Write tab packs them -> ``(files, rewrite, pad, top)``
     for formats.create_tar_gz / create_tar (*pad*: where pad/ goes, beside the extract's
@@ -741,7 +768,7 @@ def write_pad_modes(label, folder=None):
     none; ValueError with the check's problems."""
     d = title_dir(label, seed=False)
     # PAD-2135: a folder of only the score feed (PAD-2101) or only random clips goes too
-    if not os.path.isdir(d) or not any(f.endswith((".mode", ".stock")) or f in ("scorefeed.cfg", "clips.cfg")
+    if not os.path.isdir(d) or not any(f.endswith((".mode", ".stock")) or f in ("scorefeed.cfg", "clips.cfg", "sounds.cfg")
                                        for f in os.listdir(d)):
         return None
     broken = refresh_video(label)                    # PAD-1675: the video modes built as they are now
@@ -760,12 +787,16 @@ def write_pad_modes(label, folder=None):
             if rel.replace("\\", "/").rsplit("/", 1)[-1].upper() != want:
                 return data
             try:
-                return m.build_prg_of(data, modes, port)
+                return m.build_prg_of(data, modes, port, d)
             except m.Refused as e:
                 raise ValueError(str(e))
         rewrite_prg.names = {want}
         rewrite_prg.modes = len(modes)
-        return [], rewrite_prg, None, []
+        try:                                            # PAD-2134: the person's sounds go on the card beside the PRG
+            card = m.pinheck_card_files(d, port)
+        except m.Refused as e:
+            raise ValueError(str(e))
+        return card, rewrite_prg, None, []
     try:
         files = m.pad_files(d, port)
     except m.Refused as e:

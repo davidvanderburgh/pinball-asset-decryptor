@@ -109,6 +109,16 @@ class PBManufacturer(Manufacturer):
         from .. import mode_clips as MC
         return MC.offer(rels)
 
+    def sound_modes_offer(self, assets_dir, rels):
+        # PAD-2134: music modes and the sound options, kept with the title's modes (plugins/mode_sounds.py);
+        # padvm_pbio.so swaps the sound the game plays
+        from .. import mode_sounds as MS
+        from . import custom_modes as CM
+        label = CM.label_for_sounds(rels)
+        port = CM.load_port(label) if label else None
+        return MS.offer(rels, "" if label else MS.NO_TITLE, port=port, project=assets_dir,
+                        picks="the MUSIC MODE row on PAD's settings page (hold both flipper buttons)")
+
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb):
         return WritePipeline(

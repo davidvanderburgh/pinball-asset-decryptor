@@ -197,6 +197,25 @@ def pb_random_clips(pipe, project, card):
     return n
 
 
+def pb_sounds(pipe, project, card):
+    """PAD-2134: the Audio tab's music modes and sound options into the title's mode folder (plugins/mode_sounds.py),
+    where the Modes tab's update takes them to the machine with the custom modes."""
+    from .. import mode_sounds as MS
+    from . import custom_modes as CM
+    want = MS.any_wanted(project)
+    label = CM.label_for_card(card) if card else ""
+    if not label:
+        if want:
+            pipe._log("Music modes and sounds: the app has no custom-mode runtime for this game's version, so its "
+                      "sounds play as they are.", "warning")
+        return 0
+    n = MS.sync(project, CM.title_dir(label, seed=want), log=lambda m, lv="info": pipe._log(m, lv))
+    if n:
+        pipe._log("Music modes and sounds go to the machine with this game's custom modes. On the Modes tab, build "
+                  "the update for %s after this one." % CM.display_name(label), "info")
+    return n
+
+
 class WritePipeline(BasePipeline):
     """Re-pack assets into a new `.upd`, preserving the original layout."""
 
@@ -237,6 +256,10 @@ class WritePipeline(BasePipeline):
             pb_random_clips(self, self.assets_dir, card)
         except Exception as e:                              # noqa: BLE001 - the update still goes
             self._log("Random clips skipped: %s" % e, "warning")
+        try:                                                # PAD-2134: and the Audio tab's music modes and sounds
+            pb_sounds(self, self.assets_dir, card)
+        except Exception as e:                              # noqa: BLE001 - the update still goes
+            self._log("Music modes and sounds skipped: %s" % e, "warning")
 
     def _run(self):
         self._set_phase(0)

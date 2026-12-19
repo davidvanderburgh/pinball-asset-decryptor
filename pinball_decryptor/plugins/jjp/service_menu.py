@@ -30,6 +30,14 @@ STOCK_HEADING = "STOCK GAME"
 LEVEL_HEADING = "HANDICAP"
 #: PAD-2137: the Co-op Play row's heading (jjpmodes.c cc_thread)
 COOP_HEADING = "CO-OP PLAY"
+#: PAD-2134: the Music Mode and loudness rows' heading (jjpmodes.c cc_thread)
+MUSIC_HEADING = "MUSIC MODES"
+#: jjpmodes.c PS_MODE_HELP and PS_LOUD_HELP, word for word (the machine adds " X by default.")
+MUSIC_HELP = "Picks the game's sound set."
+LOUD_HELP = "Turns music mode %d's sounds up or down, in dB."
+#: padsounds.h PS_MODES and PS_NAME - 1
+MUSIC_MODES_MAX = 8
+_MUSIC_NAME_MAX = 23
 #: PAD-2133: the Saved Progress row's heading (jjpmodes.c cc_thread)
 SAVED_HEADING = "SAVED PROGRESS"
 #: the game's menu: where the page is
@@ -215,6 +223,47 @@ def uses_saved(label):
 
 
 # ---------------------------------------------------------------- the page
+def music_names(text):
+    """sounds.cfg text -> the MUSIC MODE row's values as the machine spells them (padsounds.h ps_load and
+    jjpmodes.c ps_rows); [] when the cfg has no music modes."""
+    for line in str(text or "").splitlines():
+        f = line.rstrip("\r\n").split("\t")
+        if f[0] != "modes" or len(f) < 3:
+            continue
+        try:
+            n = min(int(f[1]), MUSIC_MODES_MAX)
+        except ValueError:
+            continue
+        given = f[2].split("|")
+        names = []
+        for k in range(max(n, 1)):
+            v = given[k][:_MUSIC_NAME_MAX] if k < len(given) else ""
+            v = v.replace(",", " ").strip()
+            names.append(v or ("Mode %d" % (k + 1) if k else "Original"))
+        return names if len(names) >= 2 else []
+    return []
+
+
+def music_rows(label):
+    """[{key, label, values, default, help}]: the MUSIC MODE row and each mode's loudness, when the title's
+    sounds.cfg (the Audio tab's music modes) has two or more modes."""
+    from .. import mode_sounds as MS
+    try:
+        with open(MS.cfg_path(CM.title_dir(label, seed=False)), encoding="utf-8") as f:
+            names = music_names(f.read())
+    except OSError:
+        return []
+    if not names:
+        return []
+    rows = [{"key": "musicmode", "label": "Music Mode", "values": names, "default": names[0],
+             "help": mk().stock_help(MUSIC_HELP, names[0])}]
+    for m in range(1, len(names) + 1):
+        rows.append({"key": "mloud%d" % m, "label": "Mode %d Loudness" % m,
+                     "values": [str(v) for v in range(-12, 13)], "default": "0",
+                     "help": mk().stock_help(LOUD_HELP % m, "0")})
+    return rows
+
+
 def page(label):
     """The CUSTOM CODE page and the editing state of every row: {title, where, sections, modes, max_rows}.
     Each section is {heading, file, rows} (the page's rows, as the machine draws them); *modes* is every mode with
@@ -234,6 +283,10 @@ def page(label):
     if coop:
         sections.append({"heading": COOP_HEADING, "file": "", "rows": coop})
         total += len(coop)
+    music = [dict(r, source="level") for r in music_rows(label)]             # PAD-2134: the Audio tab's music modes
+    if music:
+        sections.append({"heading": MUSIC_HEADING, "file": "", "rows": music})
+        total += len(music)
     saved = [dict(r, source="level") for r in mk().saved_rows(title_cfg, uses_saved(label))]   # PAD-2133
     if saved:
         sections.append({"heading": SAVED_HEADING, "file": "", "rows": saved})

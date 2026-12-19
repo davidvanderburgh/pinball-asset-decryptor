@@ -29,6 +29,11 @@ _GAMES = tuple(sorted(
 ))
 
 
+
+# PAD-2134: why a pinHeck game has no attract flipper sounds
+PINHECK_NO_ATTRACT = ("This game reads its flipper buttons in a way PAD cannot follow in attract mode, so it cannot "
+                      "play sounds on them there.")
+
 class SpookyManufacturer(Manufacturer):
     key = "spooky"
     display = "Spooky Pinball"
@@ -149,6 +154,27 @@ class SpookyManufacturer(Manufacturer):
         except Exception:                                   # noqa: BLE001 - a project the reader cannot place
             why = SM.CLIPS_NO_TITLE
         return MC.offer(rels, why, _unity_clip_why)
+
+    def sound_modes_offer(self, assets_dir, rels):
+        # PAD-2134: music modes and the sound options, kept with the title's modes (plugins/mode_sounds.py);
+        # the Unity, Godot and P-ROC runtimes swap the sound the game plays
+        from .. import mode_sounds as MS
+        from . import custom_modes as SM
+        try:
+            label = SM.label_for_extract(assets_dir)
+        except Exception:                                   # noqa: BLE001 - a project the reader cannot place
+            label = ""
+        why = SM.sounds_refusal(label)
+        port = SM.load_port(label) if label and not why else None
+        if port and SM.mk().engine(port) == "pinheck":
+            # parity: pinHeck has no operator page and reads its cabinet buttons off a shift register
+            o = MS.offer(rels, why, port=port, project=assets_dir,
+                         attract_why=PINHECK_NO_ATTRACT,
+                         picks="the musicmode line in the title's title.cfg (your first mode unless you change it)")
+            o["shot_modes"] = [MS.ANY_MODE] if o.get("shot_modes") else []
+            return o
+        return MS.offer(rels, why, port=port, project=assets_dir,
+                        picks="the MUSIC MODE row on PAD's page of the operator menu")
 
     def video_slot_dirs(self, assets_dir):
         """Scan the tree the game shipped, not the scratch Extract generated.

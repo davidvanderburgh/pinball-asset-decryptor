@@ -1388,6 +1388,65 @@ Looney Tunes (Godot) swaps the player's stream when it joins and again each time
 (`pad_modes.gd`; the attract player joins once per boot). The pinHeck titles (Jetsons,
 Domino's, Rob Zombie) and Alice Cooper (its screen is a separate Unity player) say why on the Video tab instead.
 
+## Music modes and sounds (PAD-2134)
+
+Stern's Audio-tab sound options, on Jersey Jack, Spooky and Pinball Brothers: music modes (up to 8 sets of sounds;
+the operator's MUSIC MODE row picks which plays, mode 1 is the game's own, and a MODE n LOUDNESS row each), sounds
+in turn or at random (never the same twice in a row, in each music mode too), sounds on shots, sounds for the
+flipper buttons in attract, and a jukebox. The Audio tab keeps the picks in the project as it does on Stern. The
+Write converts each file to the game sound's own format, loudness-matched to it unless the Advanced options say
+otherwise, NOT cut to its length (the runtime plays the whole file), and keeps them in the title's mode folder
+(`plugins/mode_sounds.py`). They reach the machine with the modes; a folder with only sounds builds too:
+
+    sounds.cfg    what plays where, a line each, TAB-separated (below)
+    sounds/       sNNN.<ext>, the files (one file used twice is kept once)
+
+A game sound is keyed by its path in the project, the end of the path the game loads, matched by that end with case
+ignored, as `clips.cfg` is. The lines:
+
+    modes   <n> <name|name|...>         the music modes' names, mode 1 first (the MUSIC MODE row's choices)
+    set     <m> <key> <file>            in music mode m (2..8), the game sound <key> plays <file>
+    turn    <key> <file> <file> ...     the game sound plays its own, then each file, in turn
+    random  <key>                       ... at random instead (never the same twice in a row)
+    mturn   <m> <key> <file> ...        the same, in music mode m only
+    mrandom <m> <key>
+    shot    <switch> <file> [<mode>]    a hit on <switch> (the game's own name) plays <file>; with <mode>, only
+                                        while that game mode runs
+    attract <file>                      a flipper press in attract plays the next one in turn
+    agap    <s>                         at most one flipper sound every <s> seconds
+    jpool   songs <key> <key> ...       the game sounds the person marked as songs
+    jsong   songs <weight> <file>       a song: weight 3 Common, 2 Normal, 1 Rare; none of the last five again
+
+The levels are baked into the files; the LOUDNESS rows move a whole music mode up or down on the machine. Off
+Stern the jukebox has no song modes to ride, so the person marks the game sounds it plays in place of (the row menu's
+"Plays jukebox songs", the sidecar's `jukebox_music`). Sounds under JJP's `system/` are the machine's own and keep
+playing as they are.
+
+Each runtime reads `modes/sounds.cfg` at start, adds a MUSIC MODE row (the cfg's names, mode 1 the game's own sounds
+by default) and a LOUDNESS row per music mode (-12 to +12 dB, 0 by default) to PAD's page, saves them with its other
+rows, and logs one line per swap: `sounds: <key> -> <file> (music mode n)`.
+
+- **JJP** (`padsounds.h` in `jjpmodes.c`): the CUSTOM CODE rows `musicmode` and `mloud1`..`mloudN`. A sample's
+  voice takes our sample (al_set_sample); one play started on two channels at once takes one pick. Music is a
+  stream: a path (al_load_audio_stream, or al_fopen then al_load_audio_stream_f) names its key, and a stream read
+  from memory (Godfather keeps each music file in its `se_` SoundEffect, then al_open_memfile) is named by the
+  SoundEffect that holds that memory. Proven on Godfather 2.03 (`proof/pad2134/music.sh`); the rig's
+  `run_game.sh` copies the card's `sounds/` folder too.
+- **Pinball Brothers** (`tools/padvm/pbsounds.h`): swaps at the mixer (SDL_RWFromFile, Mix_LoadWAV_RW,
+  Mix_PlayChannelTimed, and music through Mix_LoadMUS / Mix_PlayMusic); shots come from `pm_edge` (`sndshot` lines
+  from `mkpbmodes`). The page now draws for a title with sounds and no modes.
+- **Spooky Unity** (`PadSounds.cs` in `PadModes.dll`): polls the game's AudioSources; a sound played with
+  PlayOneShot is not seen and keeps playing as it is. A shot's mode is matched against `Glue.RunningModes()`.
+- **Spooky Godot** (`pad_modes.gd`): this Godot cannot load an external Ogg, so Godot titles take wav or mp3;
+  effect loudness is written into the sound (up to 4 MB).
+- **Spooky P-ROC** (`padmodes_proc.py`): wraps the game's sound player; above 0 dB is capped at the game's full volume.
+- **Spooky pinHeck** (`pinheck/padsounds.c`, `padheck.c`): the build points the stock program's `link_send` calls at
+  `pad_link_send`, which renames the 3-letter sound (commands 1, 8, 0x0D, 9; the bit-7 flags kept). The new wavs go
+  on the card beside the PRG under free names in the port's first sound folder (`SFX/_F<f>/<f>ZZ.wav`, counting
+  down). No operator page: the title.cfg key `musicmode = n` (1-8) picks the music mode, the person's first mode by
+  default, and loudness is baked. No attract flipper sounds (the cabinet buttons are shift-register bits with no RAM
+  address), and shot sounds play in any mode.
+
 ## How a mode behaves
 
 * A custom mode runs while a ball is in play and ends with the ball, as the

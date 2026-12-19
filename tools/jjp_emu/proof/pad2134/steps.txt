@@ -1,0 +1,20 @@
+note PAD-2134: music modes on a JJP title
+wait sounds: \d+ file\(s\) ready 120
+wait custom code: row pad_musicmode 240
+sleep 40
+hold dswitch_l_flipper_lo,dswitch_l_flipper_hi 0.5
+wait sounds: attract flipper -> 20
+press dswitch_coin_1
+sleep 1
+press dswitch_coin_1
+sleep 1
+press dswitch_start
+wait sounds: \S+ -> s00[12]\.wav \(music mode 1\) 120
+note the jukebox: the player-select music is s003
+wait sounds: music/bg_playerselect\.ogg -> s003\.wav \(music mode 1\) 30
+plunge
+sleep 20
+drain
+sleep 15
+plunge
+sleep 20

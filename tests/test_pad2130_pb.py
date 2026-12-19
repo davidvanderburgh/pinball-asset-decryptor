@@ -36,7 +36,7 @@ def test_the_runtime_matches_jjps_arithmetic_and_runs_the_page():
     assert "((long)n * a * b + 5000) / 10000" in h
     for marker in ("pl_levels(m, up);", "int need = pl_need(m, up);", "pl_tick(g);", '"hc_off"', '"levels"',
                    '"pbuttons"', "pad_settings.cfg", "PL.down[sw] = (uint8_t)(on ? 1 : 0)", "s[0] != '/'",
-                   "menu_hint[64]", "0x504d4436u"):
+                   "menu_hint[64]", "0x504d4437u"):
         assert marker in h, marker
 
 

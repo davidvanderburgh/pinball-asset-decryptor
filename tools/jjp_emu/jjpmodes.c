@@ -103,7 +103,8 @@ static long now_ms(void)
 static void *sym(const char *name) { return name && *name ? dlsym(RTLD_DEFAULT, name) : NULL; }
 #define PCL_LOG lg
 #include "padclips.h"                /* PAD-2135: random clips */
-#define PS_LOG(...) lg(__VA_ARGS__)
+#define PS_LOG(...) lg(__VA_ARGS__)   /* padsounds.h and padsaved.h log the same way */
+#include "padsounds.h"               /* PAD-2134: music modes and the other sound options */
 #include "padsaved.h"                 /* PAD-2133: saved progress */
 static int sv_on;                     /* PAD-2133: a mode saves progress (its code imports jm_saved_put) or title.cfg saved_progress = on */
 static int sv_said;                   /* title.cfg set saved_progress */
@@ -2283,11 +2284,129 @@ static struct {
     float (*stream_gain)(void *);
     unsigned (*inst_length)(void *), (*inst_freq)(void *);
 } sga;
+
+/* ---- PAD-2134: music modes - a game sound swapped for the mode's file as it starts ----------------------
+ * padsounds.h reads sounds.cfg and picks; here a voice of the game's is matched to its key by its sample's
+ * data (al_get_sample hands back the voice's own copy of the sample; the data is the one Allegro loaded) and
+ * al_set_sample gives it our file just before it plays.  The voice keeps its first sample for sg_name and the
+ * light shows: ps_get_sample stands in for al_get_sample in sga.  Our files are converted to each game sound's
+ * own format, so the voice stays on its mixer.  The MODE n LOUDNESS row turns our files up or down by the
+ * voice's gain; the game's own gain for it is kept (al_set_sample_instance_gain below). */
+static long long cc_value(const char *mode, const char *key, int *found);
+#define PS_VOICES 256
+typedef struct { void *v, *orig, *gsmp; int key, stream; float base, applied; } ps_voice_t;
+static ps_voice_t ps_v[PS_VOICES];
+static int ps_nv;
+static pthread_mutex_t ps_vmu = PTHREAD_MUTEX_INITIALIZER;   /* taken under sg_mu (sg_start), never the other way */
+static void *(*ps_real_get)(void *), *(*ps_real_data)(void *);
+static bool (*ps_real_set)(void *, void *);
+static unsigned ps_said;
+static volatile int ps_loading;                 /* our own al_load_sample (on ps_loader): not a game sound */
+static pthread_t ps_loader;
+
+/* ps_vmu held */
+static ps_voice_t *ps_voice(void *v, int add)
+{
+    for (int i = 0; i < ps_nv; i++) if (ps_v[i].v == v) return &ps_v[i];
+    if (!add) return NULL;
+    if (ps_nv == PS_VOICES) { memmove(ps_v, ps_v + 1, (PS_VOICES - 1) * sizeof *ps_v); ps_nv--; }
+    ps_voice_t *e = &ps_v[ps_nv++];
+    memset(e, 0, sizeof *e);
+    e->v = v; e->key = -1; e->base = -1; e->applied = 1;
+    return e;
+}
+static void *ps_data(void *smp)
+{
+    if (!ps_real_data) ps_real_data = gs_real("al_get_sample_data");
+    return smp && ps_real_data ? ps_real_data(smp) : NULL;
+}
+static void *ps_get_sample(void *v)
+{
+    void *o = NULL;
+    pthread_mutex_lock(&ps_vmu);
+    ps_voice_t *e = ps_nv ? ps_voice(v, 0) : NULL;
+    if (e) o = e->orig;
+    pthread_mutex_unlock(&ps_vmu);
+    return o ? o : ps_real_get ? ps_real_get(v) : NULL;
+}
+/* the MUSIC MODE row: 1 (the game's own) .. ps_nmodes */
+static int ps_mode(void)
+{
+    if (ps_nmodes < 2) return 1;
+    int f = 0;
+    long long ix = cc_value("", "musicmode", &f);
+    return f && ix >= 0 && ix < ps_nmodes ? (int)ix + 1 : 1;
+}
+static float ps_mode_gain(int m)
+{
+    char k[16];
+    snprintf(k, sizeof k, "mloud%d", m);
+    int f = 0;
+    long long db = cc_value("", k, &f);
+    return f ? ps_db_gain((int)db) : 1.0f;
+}
+static void ps_log_swap(int k, int pick, int m)
+{
+    if (ps_said >= 400) return;
+    ps_said++;
+    lg("sounds: %s -> %s (music mode %d)", ps_keys[k].key, pick >= 0 ? ps_files[pick].name : "the game's own", m);
+}
+/* a game voice about to start (not ours): its key's pick in the music mode now */
+static void ps_swap(void *v)
+{
+    if (!ps_on || !ps_nkeys || !ps_real_get) return;
+    if (!ps_real_set) ps_real_set = gs_real("al_set_sample");
+    if (!ps_real_set || (sga.inst_playing && sga.inst_playing(v))) return;   /* al_set_sample would stop a play that is on */
+    void *cur = ps_real_get(v), *curdat = ps_data(cur), *gsmp = NULL;
+    int k = -1;
+    pthread_mutex_lock(&ps_vmu);
+    ps_voice_t *e = ps_nv ? ps_voice(v, 0) : NULL;
+    if (e && e->key >= 0) { k = e->key; gsmp = e->gsmp; }
+    pthread_mutex_unlock(&ps_vmu);
+    if (k < 0) k = ps_key_of_data(curdat, &gsmp);
+    if (k < 0 || !gsmp) return;
+    int m = ps_mode(), pick = ps_pick_within(k, m, PS_TOGETHER_MS);   /* one play on two channels: one pick */
+    void *want = pick >= 0 && ps_files[pick].smp ? ps_files[pick].smp : gsmp;
+    if (pick >= 0 && !ps_files[pick].smp) pick = -1;        /* not read as a sample: the game's own */
+    float g = pick >= 0 ? ps_mode_gain(m) : 1.0f, set_to = -1;
+    pthread_mutex_lock(&ps_vmu);
+    e = ps_voice(v, 1);
+    if (e->key < 0) { e->orig = cur; e->key = k; e->gsmp = gsmp; }
+    if (e->applied != g && sga.inst_gain) {
+        if (e->base < 0) e->base = sga.inst_gain(v) / e->applied;
+        e->applied = g;
+        set_to = e->base * g;
+    }
+    pthread_mutex_unlock(&ps_vmu);
+    if (ps_data(want) != curdat) {
+        if (ps_real_set(v, want)) ps_log_swap(k, pick, m);
+        else lg("sounds: %s could not take %s; the game's own plays", ps_keys[k].key, pick >= 0 ? ps_files[pick].name : "its own");
+    }
+    if (set_to >= 0 && sga.set_inst_gain) sga.set_inst_gain(v, set_to);
+}
+/* a stream starting: one of ours (al_load_audio_stream below) at its mode's loudness */
+static void ps_stream_start(void *st)
+{
+    float set_to = -1;
+    pthread_mutex_lock(&ps_vmu);
+    ps_voice_t *e = ps_nv ? ps_voice(st, 0) : NULL;
+    if (e && e->stream && e->base < 0 && sga.stream_gain) { e->base = sga.stream_gain(st); set_to = e->base * e->applied; }
+    pthread_mutex_unlock(&ps_vmu);
+    if (set_to >= 0 && sga.set_stream_gain) sga.set_stream_gain(st, set_to);
+}
+static void ps_forget(void *v)
+{
+    pthread_mutex_lock(&ps_vmu);
+    ps_voice_t *e = ps_nv ? ps_voice(v, 0) : NULL;
+    if (e) *e = ps_v[--ps_nv];
+    pthread_mutex_unlock(&ps_vmu);
+}
 static int sg_len_logged;
 static void sg_real(void)
 {
     if (sga.ok) return;
-    sga.get_sample = gs_real("al_get_sample");
+    ps_real_get = gs_real("al_get_sample");
+    sga.get_sample = ps_real_get ? ps_get_sample : NULL;   /* PAD-2134: a swapped voice still shows the game's sample */
     sga.inst_playing = gs_real("al_get_sample_instance_playing");
     sga.set_inst_playing = gs_real("al_set_sample_instance_playing");
     sga.inst_gain = gs_real("al_get_sample_instance_gain");
@@ -2375,6 +2494,8 @@ static const char *sg_name(void *v, int stream)
 static int sg_start(void *v, int stream)
 {
     sg_real();
+    if (stream) ps_stream_start(v);                  /* PAD-2134 */
+    else if (sg_ours <= 0) ps_swap(v);               /* PAD-2134: the music mode's file, before it plays */
     pthread_mutex_lock(&sg_mu);
     sg_voice_t *e = sg_slot(v, 0);
     int ch = e ? sg_channel(e->mixer) : -1;
@@ -2402,6 +2523,7 @@ static void sg_attach(void *v, void *mixer, int stream)
 }
 static void sg_forget(void *v)
 {
+    ps_forget(v);                          /* PAD-2134 */
     pthread_mutex_lock(&sg_mu);
     sg_voice_t *e = sg_slot(v, 0);
     lsh_voice_end(v);                      /* PAD-2139 */
@@ -2785,6 +2907,136 @@ void al_destroy_audio_stream(void *st)
     r(st);
 }
 
+/* PAD-2134: the game's sounds as Allegro loads them (each one's key), and the streams a music mode swaps */
+void *al_load_sample(const char *path)
+{
+    static void *(*r)(const char *); if (!r) r = gs_real("al_load_sample");
+    void *smp = r(path);
+    if (smp && ps_on && !(ps_loading && pthread_equal(pthread_self(), ps_loader))) {
+        int k = ps_key_of_path(path);
+        if (k >= 0) ps_note_sample(k, smp, ps_data(smp));
+    }
+    return smp;
+}
+void al_destroy_sample(void *smp)
+{
+    static void (*r)(void *); if (!r) r = gs_real("al_destroy_sample");
+    if (ps_on) ps_drop_sample(smp);
+    r(smp);
+}
+bool al_set_sample(void *i, void *smp)
+{
+    if (!ps_real_set) ps_real_set = gs_real("al_set_sample");
+    float base = -1;
+    pthread_mutex_lock(&ps_vmu);                     /* the game gives the voice another sample: ours is over */
+    ps_voice_t *e = ps_nv ? ps_voice(i, 0) : NULL;
+    if (e) { if (e->applied != 1) base = e->base; *e = ps_v[--ps_nv]; }
+    pthread_mutex_unlock(&ps_vmu);
+    if (base >= 0 && sga.set_inst_gain) sga.set_inst_gain(i, base);
+    return ps_real_set(i, smp);
+}
+bool al_set_sample_instance_gain(void *i, float g)
+{
+    static bool (*r)(void *, float); if (!r) r = gs_real("al_set_sample_instance_gain");
+    float f = 1;
+    pthread_mutex_lock(&ps_vmu);
+    ps_voice_t *e = ps_nv ? ps_voice(i, 0) : NULL;
+    if (e) { e->base = g; f = e->applied; }
+    pthread_mutex_unlock(&ps_vmu);
+    return r(i, g * f);
+}
+bool al_set_audio_stream_gain(void *st, float g)
+{
+    static bool (*r)(void *, float); if (!r) r = gs_real("al_set_audio_stream_gain");
+    float f = 1;
+    pthread_mutex_lock(&ps_vmu);
+    ps_voice_t *e = ps_nv ? ps_voice(st, 0) : NULL;
+    if (e && e->stream) { e->base = g; f = e->applied; }
+    pthread_mutex_unlock(&ps_vmu);
+    return r(st, g * f);
+}
+/* a stream of key k's: the music mode's file in its place, or NULL for the game's own */
+static __thread int ps_open_key = -1;            /* the music file this thread opened last (al_fopen below) */
+static __thread long long ps_open_ms;
+static __thread char ps_open_last[160];         /* the last file it opened, for the log */
+static __thread void *ps_mem_last;               /* the last memory file it opened (al_open_memfile) */
+void *al_open_memfile(void *mem, int64_t size, const char *mode)
+{
+    static void *(*r)(void *, int64_t, const char *); if (!r) r = gs_real("al_open_memfile");
+    void *fp = r ? r(mem, size, mode) : NULL;
+    if (fp) ps_mem_last = mem;
+    return fp;
+}
+/* the key of the game's SoundEffect (se_<name>) that holds memory p (its file, read in), or -1 */
+static int ps_key_of_memory(const void *p)
+{
+    const char *name = NULL;
+    for (int i = 0; p && !name && i < nses; i++)
+        for (size_t o = 0; o + 8 <= ses[i].size; o += 8)
+            if (*(void **)(ses[i].addr + o) == p) { name = ses[i].name + 3; break; }
+    if (!name) return -1;
+    char st[160];
+    for (int k = 0; k < ps_nkeys; k++) { ps_stem(k, st, sizeof st); if (!strcasecmp(st, name)) return k; }
+    return -1;
+}
+static void *ps_stream_for(int k, size_t bufc, unsigned samples)
+{
+    static void *(*r)(const char *, size_t, unsigned); if (!r) r = gs_real("al_load_audio_stream");
+    int m = ps_mode(), pick = ps_pick_sticky(k, m);
+    void *st = pick >= 0 && r ? r(ps_files[pick].path, bufc, samples) : NULL;
+    ps_open_key = -1;                            /* Allegro's own al_fopen of our file just now */
+    if (pick >= 0 && !st) lg("sounds: Allegro could not read %s; the game's own plays", ps_files[pick].path);
+    if (!st) { ps_log_swap(k, -1, m); return NULL; }   /* known, and the game's own this time */
+    ps_log_swap(k, pick, m);
+    float g = ps_mode_gain(m);
+    if (g != 1) {
+        pthread_mutex_lock(&ps_vmu);
+        ps_voice_t *e = ps_voice(st, 1);
+        e->key = k; e->stream = 1; e->applied = g;
+        pthread_mutex_unlock(&ps_vmu);
+    }
+    return st;
+}
+void *al_load_audio_stream(const char *path, size_t bufc, unsigned samples)
+{
+    static void *(*r)(const char *, size_t, unsigned); if (!r) r = gs_real("al_load_audio_stream");
+    int k = ps_on && path ? ps_key_of_path(path) : -1;
+    void *st = k >= 0 ? ps_stream_for(k, bufc, samples) : NULL;
+    if (!st) st = r(path, bufc, samples);
+    ps_open_key = -1;                            /* Allegro opened the game's file itself */
+    return st;
+}
+/* Godfather's way: the game opens the music file (al_fopen) and makes the stream from the open file, which
+ * carries no path; the file this thread opened last says which music it is */
+void *al_fopen(const char *path, const char *mode)
+{
+    static void *(*r)(const char *, const char *); if (!r) r = gs_real("al_fopen");
+    void *fp = r ? r(path, mode) : NULL;
+    if (fp && ps_on && path && !(ps_loading && pthread_equal(pthread_self(), ps_loader))) {
+        snprintf(ps_open_last, sizeof ps_open_last, "%s", path);
+        int k = ps_key_of_path(path);
+        if (k >= 0) { ps_open_key = k; ps_open_ms = ps_ms(); }
+    }
+    return fp;
+}
+void *al_load_audio_stream_f(void *fp, const char *ident, size_t bufc, unsigned samples)
+{
+    static void *(*r)(void *, const char *, size_t, unsigned); if (!r) r = gs_real("al_load_audio_stream_f");
+    static void (*cl)(void *); if (!cl) cl = gs_real("al_fclose");
+    int k = ps_open_key >= 0 && ps_ms() - ps_open_ms < 2000 ? ps_open_key : -1;
+    if (k < 0 && ps_on) k = ps_key_of_memory(ps_mem_last);      /* Godfather: the file read into its SoundEffect */
+    ps_open_key = -1; ps_mem_last = NULL;
+    if (k < 0 || !ps_on || !cl) {
+        static int told;
+        if (ps_on && told < 5) { told++; lg("sounds: a %s stream from an open file we cannot name (last opened: %s); the game's own plays", ident ? ident : "?", *ps_open_last ? ps_open_last : "none"); }
+        return r(fp, ident, bufc, samples);
+    }
+    void *st = ps_stream_for(k, bufc, samples);
+    if (!st) return r(fp, ident, bufc, samples);
+    cl(fp);                                      /* a stream owns its file: the game's is not used */
+    return st;
+}
+
 /* ---- video ------------------------------------------------------------------ */
 typedef struct video {
     char path[700]; int loop;
@@ -3037,6 +3289,85 @@ static void video_stop(video_t *v)       /* render thread: the bitmap is a GL te
 }
 
 /* ---- the loader: once the game's own sounds are in ---------------------------- */
+
+/* ---- PAD-2134: the sound options' files, once the game's sounds are in ------------------------------------
+ * A game sound that Allegro loaded before we could see it (or by another call) is found by its name: the key's
+ * file name, as se_<name>.  Each file a sample key plays is read as a sample; a stream key's files are opened
+ * by path as the game opens the stream.  Shots and the attract flipper sounds are our own sounds, made like
+ * a mode's. */
+static pm_t ps_pm = { .file = "sounds.cfg" };
+static void *ps_fse[PS_FILES];                   /* a shot's or attract sound's own sound, by file */
+static void ps_media(int own)
+{
+    if (!ps_on) return;
+    if (!own) {
+        int found = 0, read = 0, unseen = 0;
+        for (int k = 0; k < ps_nkeys; k++) {
+            if (ps_keys[k].ngsmp || se_sample_off <= 0) continue;
+            char stem[160], name[200];
+            ps_stem(k, stem, sizeof stem);
+            snprintf(name, sizeof name, "se_%s", stem);
+            for (int i = 0; i < nses; i++)
+                if (!strcasecmp(ses[i].name, name)) {
+                    void *smp = *(void **)(ses[i].addr + (uintptr_t)se_sample_off);
+                    if (smp) { ps_note_sample(k, smp, ps_data(smp)); found++; }
+                    break;
+                }
+        }
+        void *(*ld)(const char *) = gs_real("al_load_sample");
+        ps_loader = pthread_self(); ps_loading = 1;
+        for (int k = 0; k < ps_nkeys && ld; k++) {
+            struct ps_key *e = &ps_keys[k];
+            if (!e->ngsmp) { unseen++; continue; }
+            int list[PS_MODES + 1 + PS_PICKS * (PS_MODES + 2) + PS_SONGS], n = 0;
+            for (int m = 1; m <= PS_MODES; m++) { if (e->set[m] >= 0) list[n++] = e->set[m]; for (int j = 0; j < e->nmturn[m]; j++) list[n++] = e->mturn[m][j]; }
+            for (int j = 0; j < e->nturn; j++) list[n++] = e->turn[j];
+            if (e->song) for (int j = 0; j < ps_nsongs; j++) list[n++] = ps_songs[j];
+            for (int j = 0; j < n; j++) {
+                struct ps_file *f = &ps_files[list[j]];
+                if (f->smp || f->bad) continue;
+                f->smp = ld(f->path);
+                if (f->smp) read++;
+                else { f->bad = 1; lg("sounds: Allegro could not read %s (wav, ogg, flac or opus); the game's own plays", f->path); }
+            }
+        }
+        ps_loading = 0;
+        lg("sounds: %d file(s) ready for the game's sounds (%d found by name), %d game sound(s) not loaded yet or streamed",
+           read, found, unseen);
+        return;
+    }
+    if (!media_sound_ok) return;
+    for (int i = 0; i < ps_nshots; i++) {
+        int f = ps_shots[i].file;
+        if (!ps_fse[f]) ps_fse[f] = make_own_sound(&ps_pm, ps_files[f].path, 5, "");
+    }
+    for (int i = 0; i < ps_nattract; i++) {
+        int f = ps_attract[i];
+        if (!ps_fse[f]) ps_fse[f] = make_own_sound(&ps_pm, ps_files[f].path, 5, "");
+    }
+}
+/* the shots' switches, watched (before the wrapping) */
+static void ps_install(void)
+{
+    for (int i = 0; i < ps_nshots; i++) ps_shots[i].widx = sw_index(ps_shots[i].sw);
+}
+/* a switch in a game: its shot sounds (the mode named on the line: only while that game mode runs) */
+static void ps_shot(int si)
+{
+    for (int i = 0; i < ps_nshots; i++) {
+        struct ps_shot *s = &ps_shots[i];
+        if (s->widx != si || !ps_fse[s->file]) continue;
+        if (*s->mode) {
+            int on = 0, known = 0;
+            for (int g = 0; g < ngm; g++)
+                if (gmode_sym[g] && strcasestr(gmode_sym[g], s->mode)) { known = 1; if (gm_running(g)) on = 1; }
+            if (!known && s->widx >= 0) { lg("sounds: no game mode %s in this game; the shot sound on %s never plays", s->mode, s->sw); s->widx = -2; }
+            if (!on) continue;
+        }
+        if (ps_said < 400) { ps_said++; lg("sounds: shot %s -> %s", s->sw, ps_files[s->file].name); }
+        play(ps_fse[s->file]);
+    }
+}
 static void *media_loader(void *arg)
 {
     (void)arg;
@@ -3047,6 +3378,7 @@ static void *media_loader(void *arg)
     }
     want |= vm_wants_music();
     want |= lsh_ptr() != NULL;                  /* PAD-2139: a light show finds its song among the game's se_ */
+    want |= ps_on;                              /* PAD-2134: the music modes' files, the shots' and attract sounds */
     if (!want) return NULL;
     al_load_sample_ = sym("al_load_sample");
     se_csi = sym("_ZN11SoundEffect23create_sample_instancesEPKc");
@@ -3065,6 +3397,7 @@ static void *media_loader(void *arg)
     lg("own sounds: %d of the game's %d sounds loaded", last, nses);
     learn_se_layout();
     lsh_ses_ready = 1;                    /* PAD-2139: ses[] is whole */
+    ps_media(0);                          /* PAD-2134: the files the game's sounds swap to */
     for (int i = 0; i < npm; i++) {              /* music = se_*: one of the game's own (PAD-1948) */
         pm_t *m = &pms[i];
         if (strncmp(m->music_file, "se_", 3) || !update_music_fn) continue;
@@ -3087,6 +3420,7 @@ static void *media_loader(void *arg)
             for (int k = 0; k < m->nbed; k++) m->bed[k].se = make_own_sound(m, m->bed[k].name, 1, m->music_like);
     }
     vm_make_sounds();                     /* PAD-1674 */
+    ps_media(1);                          /* PAD-2134: shot and attract sounds */
     return NULL;
 }
 
@@ -4818,6 +5152,7 @@ static int hk_game_start(void *a)
 {
     (void)a;
     if (!installed) return 0;
+    ps_game_start();                          /* PAD-2134: the jukebox's history starts again */
     pthread_mutex_lock(&mu);
     for (int k = 0; k < npm; k++) {
         pm_t *m = &pms[k];
@@ -6297,6 +6632,7 @@ static void on_switch(int si)
     if (!wsw[si].every) vm_last_sw = si, vm_last_sw_at = now_ms();   /* PAD-1674: the switch that starts a video mode holds its ball */
     pthread_mutex_lock(&mu); vm_ball_came(si); pthread_mutex_unlock(&mu);   /* PAD-1785: a play waiting for it */
     if (vmp_on_any()) return;               /* a video mode's play has the cabinet: no shots count */
+    ps_shot(si);                            /* PAD-2134: the sound options' shot sounds */
     pthread_mutex_lock(&mu);
     for (int k = 0; k < npm; k++) {          /* PAD-1971: an earned start's switch: it starts now, the ball there */
         pm_t *m = &pms[k];
@@ -8151,6 +8487,36 @@ static int stage_waiting(pm_t *m)
 #include "jjp_attract.c"                  /* PAD-2136 */
 #include "jjp_lights.c"                   /* PAD-2139: light shows */
 
+/* PAD-2134: a flipper pressed in attract plays the next attract sound (in turn, agap seconds apart) */
+static void ps_frame(void)
+{
+    static int was;
+    if (!ps_nattract) return;
+    if (!btn_l) btn_l = (int (*)(void))sym("_Z28jjpe_is_left_flipper_pressedv");
+    if (!btn_r) btn_r = (int (*)(void))sym("_Z29jjpe_is_right_flipper_pressedv");
+    if (!btn_l || !btn_r) return;
+    int now = (btn_l() ? 1 : 0) | (btn_r() ? 2 : 0), rise = now & ~was;
+    was = now;
+    if (!rise || in_game() || gt_open || !at_attract()) return;
+    int f = ps_attract_next(ps_ms());
+    if (f < 0 || !ps_fse[f]) return;
+    if (ps_said < 400) { ps_said++; lg("sounds: attract flipper -> %s", ps_files[f].name); }
+    play(ps_fse[f]);
+}
+
+/* The game's attract hook, for the attract sounds on a card with no attract items or game type menu
+ * (those add it themselves): without it, attract is the state the game was in at install */
+static void ps_attract_install(void)
+{
+    if (!ps_nattract || at_hook || ngt) return;
+    if (!state_get) state_get = (int_fn_t)sym("_Z14jjpe_state_getv");
+    if (!ball_flag) ball_flag = (int (*)(void))sym("_Z26game_flow_get_ball_in_playv");
+    at_hook = 1;
+    if (!hook_add("HookAttractModeStart_", (void *)hk_attract, "pad attract"))
+        lg("sounds: no HookAttractModeStart_ list; attract is the state the game was in at install");
+    hook_add("HookDiagStart_", (void *)hk_diag, "pad diag");
+}
+
 void al_flip_display(void)
 {
     if (!real_flip) real_flip = dlsym(RTLD_NEXT, "al_flip_display");
@@ -8168,6 +8534,7 @@ void al_flip_display(void)
         ts_frame();                               /* PAD-1992: a challenge's score table in attract */
         co_frame();                               /* PAD-2137: co-op's result and records in attract */
         lsh_frame();                              /* PAD-2139: a light show, while its song plays */
+        ps_frame();                               /* PAD-2134: the attract flipper sounds */
         int at_up = at_frame();                   /* PAD-2136: the owner's attract items */
         int drew = 0; pm_t *shown = NULL;
         for (int i = 0; i < npm && !drew; i++)
@@ -9134,6 +9501,34 @@ static void cc_stock_row(const char *key, const char *label, const char *vals, c
 
 /* The stock game's rows: only where the game has what each one changes.  The Service menu tab
  * (plugins/jjp/service_menu.py STOCK_ROWS) lists the same rows, word for word. */
+/* PAD-2134: MUSIC MODE (the cfg's names) and each mode's LOUDNESS.  The Service menu tab
+ * (plugins/jjp/service_menu.py MUSIC_ROWS) lists the same rows, word for word. */
+#define PS_MODE_HELP "Picks the game's sound set."
+#define PS_LOUD_HELP "Turns music mode %d's sounds up or down, in dB."
+static void ps_rows(void)
+{
+    if (ps_nmodes < 2) return;
+    char vals[PS_MODES * (PS_NAME + 2)] = "", def[PS_NAME] = "", line[640];
+    for (int m = 0; m < ps_nmodes; m++) {
+        char b[PS_NAME], *n;
+        snprintf(b, sizeof b, "%.*s", PS_NAME - 1, ps_names[m]);
+        for (char *c = b; *c; c++) if (*c == ',' || *c == '|') *c = ' ';   /* a value list is comma-separated */
+        n = trim(b);
+        if (!*n) snprintf(b, sizeof b, m ? "Mode %d" : "Original", m + 1), n = b;   /* a blank value is dropped */
+        if (!m) snprintf(def, sizeof def, "%s", n);
+        snprintf(vals + strlen(vals), sizeof vals - strlen(vals), "%s%s", m ? ", " : "", n);
+    }
+    snprintf(line, sizeof line, "musicmode | Music Mode | %s | %s | " PS_MODE_HELP " %s by default.", vals, def, def);
+    cc_declare("", line);
+    for (int m = 1; m <= ps_nmodes; m++) {
+        char key[16], label[32], help[64];
+        snprintf(key, sizeof key, "mloud%d", m);
+        snprintf(label, sizeof label, "Mode %d Loudness", m);
+        snprintf(help, sizeof help, PS_LOUD_HELP, m);
+        cc_stock_row(key, label, "-12-12", "0", help);
+    }
+}
+
 static void cc_stock(void)
 {
     if (cc_timer_hooked)
@@ -9141,6 +9536,7 @@ static void cc_stock(void)
                      "Timers and hurry-ups wait for the plunge.");
     hc_rows();
     co_rows();                                 /* PAD-2137 */
+    ps_rows();                                 /* PAD-2134 */
     sv_rows();                                 /* PAD-2133 */
 }
 
@@ -9191,6 +9587,7 @@ static void *cc_thread(void *arg)
             for (int k = 0; k < npm; k++) if (!strcmp(pms[k].file, r->mode)) { live = 1; snprintf(r->group, sizeof r->group, "%s", pms[k].name); }
             if (!live) continue;
         } else snprintf(r->group, sizeof r->group, "%s", !strcmp(r->key, "coop") ? "CO-OP PLAY"     /* PAD-2137 */
+                        : !strcmp(r->key, "musicmode") || !strncmp(r->key, "mloud", 5) ? "MUSIC MODES"   /* PAD-2134 */
                         : !strcmp(r->key, "saved") ? "SAVED PROGRESS"                            /* PAD-2133 */
                         : !strncmp(r->key, "hcap", 4) || !strcmp(r->key, "difficulty")
                         ? "HANDICAP" : "STOCK GAME");    /* PAD-2130: the levels under a heading of their own */
@@ -9263,7 +9660,8 @@ static void *installer(void *arg)
     pcl_load(moddir);                  /* PAD-2135: random clips, with modes or alone */
     cc_modes_loaded = 1;               /* PAD-2019: the modes' rows are declared */
     lsh_load();                        /* PAD-2139: the light shows, on a card of modes or of only them */
-    if (!npm && !nst && !lsh) { watch_only(); return NULL; }
+    if (!ps_on)                        /* PAD-2134: a card of only sound options installs too */
+        if (!npm && !nst && !lsh) { watch_only(); return NULL; }
     /* Wait for the game's static constructors: a Switch gets its dispatch
      * pointer at +0x10 when its ctor runs. */
     for (int t = 0; t < 600; t++) {
@@ -9351,6 +9749,7 @@ static void *installer(void *arg)
             if (hb.act_si < 0 && sym("dswitch_action_button")) hb.act_si = sw_index("dswitch_action_button");   /* wrapped below */
             break;
         }
+    ps_install();                             /* PAD-2134: the shot sounds' switches, before the wrapping */
     code14_install();                         /* PAD-2040: after hb's Action, before the wrapping */
     vm_install();                             /* PAD-1674: before the wrapping: the third button is wrapped too */
     int hooked = 0, every_on = 0, every_off = 0;
@@ -9384,6 +9783,7 @@ static void *installer(void *arg)
     attract_state = last_state = state_get();
     if (attract_st == -1) attract_st = attract_state;   /* until the game's attract hook says (PAD-1512) */
     at_install();                        /* PAD-2136 */
+    ps_attract_install();                /* PAD-2134 */
     lg("installed: %d mode(s), %d changed game mode file(s), %d shot switch(es), ball-in-play state %d (now %d)", npm, nst,
        hooked, ingame_state, attract_state);
     installed = 1;
@@ -9728,6 +10128,7 @@ __attribute__((constructor)) static void jjpmodes_init(void)
         }
     }
     lg("loaded into pid %d", getpid());
+    ps_load(moddir);                   /* PAD-2134: sounds.cfg, before the game loads its sounds */
     seed_defaults();                   /* PAD-2140: before the game reads vf/ */
     factory_snapshot_start();          /* PAD-2140: the emulator keeps a fresh boot's own files */
     read_version_line();

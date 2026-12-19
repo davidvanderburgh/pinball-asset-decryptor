@@ -60,7 +60,7 @@ def test_the_runtime_knows_the_same_words():
 
 def test_the_preload_carries_the_interpreter():
     h = _read("tools", "padvm", "pbmodes.h")
-    assert '#include "pbblocks.h"' in h and "0x504d4436u" in h        # "PMD6": PAD-2137 added the co-op box
+    assert '#include "pbblocks.h"' in h and "0x504d4437u" in h        # "PMD7": PAD-2134 added music mode rows
     assert "pbblocks.h" in _read("tools", "padvm", "build.py")
 
 

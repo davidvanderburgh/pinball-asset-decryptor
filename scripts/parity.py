@@ -95,12 +95,22 @@ def _score_feed(mfr):
         return False
 
 
+def _music_modes(mfr):
+    """Music modes and the other Audio-tab sound options (PAD-494, PAD-2134): a maker whose plugin
+    offers them (Stern's run on Spike 2's sound banks only)."""
+    from pinball_decryptor.core.registry import Manufacturer
+    if mfr.key == "stern":                      # parity: Stern's music modes ride Spike 2's sound banks and records
+        return mfr.current_era == "spike2"
+    return type(mfr).sound_modes_offer is not Manufacturer.sound_modes_offer
+
+
 CORE_ROWS = [
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),
     ("Wi-Fi options", _core("wifi_card")),
     ("Remote buttons", _core("remote_buttons")),
     ("Score feed", _score_feed),
+    ("Music modes", _music_modes),
 ]
 
 #: rows that belong to one platform by nature: (row, platforms it is for, why)

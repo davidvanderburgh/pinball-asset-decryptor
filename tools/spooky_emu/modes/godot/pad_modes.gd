@@ -190,6 +190,7 @@ func _ready() -> void:
 	_find_fonts()
 	load_modes()
 	_clips_join()                                    # PAD-2135: random clips
+	_snd_join()                                      # PAD-2134: music modes and sounds
 	if OS.has_environment("PADMODES_PORT"):
 		port_path = OS.get_environment("PADMODES_PORT")
 		write_port()
@@ -214,6 +215,8 @@ func _ready() -> void:
 	co_ready()         # PAD-2137: co-op's records
 	_Ev.game_ended.connect(co_game_end)
 	if lv_hc_on or lv_df_on or co_on or sv_on:     # PAD-2130: the operator's page, in attract
+		page_setup()
+	elif snd_rows_on():                   # PAD-2134: the music mode rows alone
 		page_setup()
 	if not at_items.is_empty():  # PAD-2136: the owner's pictures, clips and text cards, in attract
 		at_join()
@@ -1340,6 +1343,7 @@ func _watch_voices() -> void:
 
 func _voice_poll() -> void:
 	# counts the clips the voice channel starts: a new stream, or the same one from its start again
+	snd_tick()          # PAD-2134: a swap first, so ours counts as the start it replaces
 	var vp = _Audio.voice_player
 	if vp == null or not vp.playing:
 		voice_last = [null, 0.0]
@@ -1351,6 +1355,7 @@ func _voice_poll() -> void:
 
 
 func _process(delta: float) -> void:
+	snd_tick()          # PAD-2134: ours in place of the game's voice and music
 	if page_ready:      # PAD-2130: the operator's page, in attract
 		page_tick()
 	if co_in_game or co_until > 0.0:      # PAD-2137
@@ -1574,6 +1579,7 @@ func save_levels() -> String:
 		text += "difficulty = %s\n" % DF_KEYS[lv_df]
 	if co_on:
 		text += "coop = %s\n" % CO_KEYS[co]      # PAD-2137
+	text += snd_settings_text()      # PAD-2134
 	if sv_on:
 		text += "saved_progress = %s\n" % SV_KEYS[sv]      # PAD-2133
 	var tmp := settings_path + ".tmp"
@@ -1683,11 +1689,13 @@ func page_rows() -> Array:
 		rows.append(["Co-op Play", CO_NAMES.duplicate(), co, -2])      # PAD-2137
 	if sv_on:
 		rows.append([SV_ROW, SV_NAMES.duplicate(), sv, -3])      # PAD-2133
-	return rows
+	return rows + snd_rows()      # PAD-2134
 
 
 func page_put(row: Array, i: int) -> void:
-	if row[3] >= 0:
+	if row[3] == -4 or row[3] <= -10:      # PAD-2134: MUSIC MODE, LOUDNESS
+		snd_put(row, i)
+	elif row[3] >= 0:
 		lv_hc[row[3]] = i - 3
 	elif row[3] == -2:
 		co = i
@@ -1816,7 +1824,8 @@ func page_close(why: String) -> void:
 	var saved := save_levels()
 	plog("settings page: CLOSED (%s), %s: handicap %s, difficulty %s%s" % [why, saved,
 		_hc_text() if lv_hc_on else "off", DF_NAMES[lv_df] if lv_df_on else "off",
-		(", co-op play " + CO_NAMES[co]) if co_on else ""])
+		(", co-op play " + CO_NAMES[co]) if co_on else ""] + (
+		(", music mode %d (%s)" % [snd_mode, snd["names"][snd_mode - 1]]) if snd_rows_on() else ""))
 	if page_flippers_were:
 		_Flippers.enable()
 	page_flippers_were = false
@@ -3349,3 +3358,445 @@ func _clip_set(n: VideoStreamPlayer) -> void:
 func _clip_again(n: VideoStreamPlayer) -> void:
 	if is_instance_valid(n) and n.is_inside_tree() and not n.is_visible_in_tree():
 		_clip_set(n)
+
+
+# ------------------------------------------------------------------ music modes and sounds (PAD-2134)
+# The Audio tab's music modes and sound options: modes/sounds.cfg and modes/sounds/ (the grammar is in
+# tools/jjp_emu/MODES.md, "Music modes and sounds"; padmodes_proc.py parse_sounds is the same reader).  A game sound
+# is known by its res:// path's end.  The game's effects live in Audio.sfx (a stream a key): a music mode puts ours
+# in the key's place (several in turn or at random: an AudioStreamRandomizer, sequential or never the same twice),
+# and the game's own back when the mode changes.  Voice lines and music the game loads as it plays them: when its
+# voice or music player starts a sound that has one of ours in the music mode now, ours plays on that player in its
+# place, at the player's volume moved by the mode's loudness.  Effects get the loudness in their samples.  Shots and
+# the flipper buttons in attract play ours on a player of our own.  Files: wav (and mp3); ogg where the engine can
+# load it from a file (4.2 on; Looney Tunes' 4.1 cannot).
+const SND_MAX := 8
+const SND_DB := 12
+const SND_LAST := 5
+const SND_SCALE_MAX := 4000000      # bytes: an effect longer than this keeps its level (the loop is GDScript's)
+var snd := {}                 # the parsed sounds.cfg; {} when there is none
+var snd_mode := 1
+var snd_loud := [0, 0, 0, 0, 0, 0, 0, 0, 0]
+var snd_sfx0 := {}            # Audio.sfx key -> the game's own stream, for the keys the cfg changes
+var snd_bags := {}            # tag -> the last pick
+var snd_songs := []           # the jukebox's last picks
+var snd_cache := {}           # "file|dB" -> stream
+var snd_shots := {}           # switch number -> [[file, game mode name or ""]]
+var snd_flips := []
+var snd_att_k := 0
+var snd_att_t := -1000000.0
+var snd_voice := {"seen": null, "pos": 0.0, "ours": null, "db0": 0.0}
+var snd_music := {"seen": null, "pos": 0.0, "ours": null, "db0": 0.0}
+
+
+static func snd_parse(text: String) -> Dictionary:
+	var out := {"names": [], "set": {}, "turn": {}, "random": {}, "mturn": {}, "mrandom": {}, "shot": [],
+		"attract": [], "agap": 0, "jpool": {}, "jsong": []}
+	for raw in text.split("\n"):
+		var ln: String = raw.strip_edges(false, true)
+		if ln.strip_edges() == "" or ln.strip_edges().begins_with("#"):
+			continue
+		var f := ln.split("\t")
+		var k: String = f[0]
+		var n := f.size()
+		if k == "modes" and n >= 3 and f[1].is_valid_int():
+			var names := Array(f[2].split("|"))
+			out["names"] = names.slice(0, mini(mini(f[1].to_int(), names.size()), SND_MAX))
+		elif k == "set" and n >= 4 and f[1].is_valid_int():
+			out["set"]["%d\t%s" % [f[1].to_int(), f[2]]] = f[3]
+		elif k == "turn" and n >= 3:
+			out["turn"][f[1]] = Array(f.slice(2))
+		elif k == "random" and n >= 2:
+			out["random"][f[1]] = true
+		elif k == "mturn" and n >= 4 and f[1].is_valid_int():
+			out["mturn"]["%d\t%s" % [f[1].to_int(), f[2]]] = Array(f.slice(3))
+		elif k == "mrandom" and n >= 3 and f[1].is_valid_int():
+			out["mrandom"]["%d\t%s" % [f[1].to_int(), f[2]]] = true
+		elif k == "shot" and n >= 3:
+			out["shot"].append([f[1], f[2], f[3] if n > 3 else ""])
+		elif k == "attract" and n >= 2:
+			out["attract"].append(f[1])
+		elif k == "agap" and n >= 2 and f[1].is_valid_int():
+			out["agap"] = f[1].to_int()
+		elif k == "jpool" and n >= 3:
+			out["jpool"][f[1]] = Array(f.slice(2))
+		elif k == "jsong" and n >= 4 and f[2].is_valid_int():
+			out["jsong"].append([f[1], clampi(f[2].to_int(), 1, 3), f[3]])
+	return out
+
+
+# the game's sound at path is the cfg's key: the key is the path's end, case ignored
+static func snd_matches(key: String, path: String) -> bool:
+	var k := key.replace("\\", "/").trim_prefix("/").trim_suffix("/").to_lower()
+	var p := path.replace("\\", "/").to_lower()
+	return k != "" and (p == k or p.ends_with("/" + k))
+
+
+func _snd_join() -> void:
+	var p := dir.path_join("sounds.cfg")
+	if not FileAccess.file_exists(p):
+		return
+	snd = snd_parse(FileAccess.get_file_as_string(p))
+	var bad := {}
+	var full := func(f: String) -> String:
+		var x: String = dir.path_join("sounds").path_join(f)
+		if f != "" and not "/" in f and FileAccess.file_exists(x):
+			return x
+		bad[f] = true
+		return ""
+	for k in snd["set"].keys():
+		snd["set"][k] = full.call(snd["set"][k])
+		if snd["set"][k] == "":
+			snd["set"].erase(k)
+	for kind in ["turn", "mturn", "jpool"]:
+		for k in snd[kind].keys():
+			if kind == "jpool":
+				continue
+			var fs := []
+			for f in snd[kind][k]:
+				var x: String = full.call(f)
+				if x != "":
+					fs.append(x)
+			if fs.is_empty():
+				snd[kind].erase(k)
+			else:
+				snd[kind][k] = fs
+	var shots := []
+	for s in snd["shot"]:
+		var x: String = full.call(s[1])
+		if x != "":
+			shots.append([s[0], x, s[2]])
+	snd["shot"] = shots
+	var at := []
+	for f in snd["attract"]:
+		var x: String = full.call(f)
+		if x != "":
+			at.append(x)
+	snd["attract"] = at
+	var songs := []
+	for s in snd["jsong"]:
+		var x: String = full.call(s[2])
+		if x != "":
+			songs.append([s[0], s[1], x])
+	snd["jsong"] = songs
+	for f in bad:
+		plog("sounds: %s is missing; left out" % dir.path_join("sounds").path_join(f))
+	plog("sounds: %d music mode(s) (%s), %d sound(s) changed by a mode, %d in turn, %d shot sound(s), %d flipper sound(s) in attract, %d jukebox song(s) (%s)" % [
+		snd["names"].size(), " / ".join(snd["names"]) if not snd["names"].is_empty() else "the game's own",
+		snd["set"].size(), snd["turn"].size() + snd["mturn"].size(), snd["shot"].size(), snd["attract"].size(),
+		snd["jsong"].size(), p])
+	if snd_rows_on():
+		var got := {}
+		if FileAccess.file_exists(settings_path):
+			got = parse(FileAccess.get_file_as_string(settings_path))
+		var v := str(got.get("musicmode", "")).strip_edges()
+		snd_mode = v.to_int() if v.is_valid_int() and v.to_int() >= 1 and v.to_int() <= snd["names"].size() else 1
+		var louds := []
+		for m in range(1, snd["names"].size() + 1):
+			var l := str(got.get("mloud%d" % m, "")).strip_edges()
+			snd_loud[m] = l.to_int() if l.is_valid_int() and absi(l.to_int()) <= SND_DB else 0
+			louds.append("%+d" % snd_loud[m])
+		plog("sounds: music mode %d (%s), loudness %s (%s)" % [snd_mode, snd["names"][snd_mode - 1], " ".join(louds),
+			ProjectSettings.globalize_path(settings_path) if not got.is_empty() else "nothing saved"])
+	for k in _Audio.sfx:
+		var s = _Audio.sfx[k]
+		if s is Resource and s.resource_path != "" and _snd_wanted(s.resource_path):
+			snd_sfx0[k] = s
+	plog("sounds: %d of the game's effects have music modes or sound options" % snd_sfx0.size())
+	_snd_apply()
+	var by := {}
+	for n in _Switches.items:
+		by[str(_Switches.items[n].name).to_lower()] = n
+	for s in snd["shot"]:
+		var nm: String = str(s[0]).to_lower()
+		if not by.has(nm):
+			plog("sounds: this game has no switch %s; its shot sound is left out" % s[0])
+			continue
+		if not snd_shots.has(by[nm]):
+			snd_shots[by[nm]] = []
+		snd_shots[by[nm]].append([s[1], str(s[2]).to_lower()])
+	if not snd["attract"].is_empty():
+		for n in _flipper_buttons():
+			if n >= 0:
+				snd_flips.append(n)
+	if not snd_shots.is_empty() or not snd_flips.is_empty():
+		_Hw.sw_active.connect(_snd_switch)
+	plog("sounds: %d switch(es) play shot sounds; flipper sounds in attract on %d button(s)" % [snd_shots.size(),
+		snd_flips.size()])
+
+
+func snd_rows_on() -> bool:
+	return not snd.is_empty() and snd["names"].size() > 1
+
+
+func _snd_wanted(path: String) -> bool:
+	var keys := []
+	for k in snd["set"]:
+		keys.append(k.get_slice("\t", 1))
+	for k in snd["mturn"]:
+		keys.append(k.get_slice("\t", 1))
+	keys.append_array(snd["turn"].keys())
+	for p in snd["jpool"]:
+		keys.append_array(snd["jpool"][p])
+	for k in keys:
+		if snd_matches(k, path):
+			return true
+	return false
+
+
+func _snd_turn(tag: String, n: int, at_random: bool) -> int:
+	var last: int = snd_bags.get(tag, -1)
+	var k: int
+	if not at_random or n < 2:
+		k = (last + 1) % n
+	elif last < 0:
+		k = randi() % n
+	else:
+		k = randi() % (n - 1)
+		if k >= last:
+			k += 1
+	snd_bags[tag] = k
+	return k
+
+
+# the next jukebox song's index, by weight (3 Common, 2 Normal, 1 Rare), none of the last five
+func _snd_song(songs: Array) -> int:
+	var keep := mini(SND_LAST, songs.size() - 1)
+	var recent: Array = snd_songs.slice(maxi(0, snd_songs.size() - keep)) if keep > 0 else []
+	var cand := []
+	var tot := 0
+	for i in songs.size():
+		if not i in recent:
+			cand.append(i)
+			tot += int(songs[i][1])
+	var r := randi() % maxi(1, tot)
+	for i in cand:
+		r -= int(songs[i][1])
+		if r < 0:
+			return i
+	return cand[-1]
+
+
+# [file of ours or "" for the game's own, what it is, the choices (files, "" = the game's own), how they are picked]
+# for the game's sound at path in the music mode now: a jukebox mark, the mode's own turn list, the mode's file,
+# the turn list of every mode.  pick: the choice made now (voice and music); else the list (an effect's slot)
+func _snd_rule(path: String) -> Array:
+	for pool in snd["jpool"]:
+		var songs := []
+		for s in snd["jsong"]:
+			if s[0] == pool:
+				songs.append(s)
+		var hit := false
+		for k in snd["jpool"][pool]:
+			hit = hit or snd_matches(k, path)
+		if hit and not songs.is_empty():
+			return ["jukebox song", songs]
+	var base := ""
+	for k in snd["set"]:
+		if k.get_slice("\t", 0).to_int() == snd_mode and snd_matches(k.get_slice("\t", 1), path):
+			base = snd["set"][k]
+			break
+	for k in snd["mturn"]:
+		if k.get_slice("\t", 0).to_int() == snd_mode and snd_matches(k.get_slice("\t", 1), path):
+			var r: bool = snd["mrandom"].has(k)
+			return ["at random" if r else "in turn", [base] + snd["mturn"][k], r, k]
+	if base != "":
+		return ["the mode's sound", [base], false, ""]
+	for k in snd["turn"]:
+		if snd_matches(k, path):
+			var r: bool = snd["random"].has(k)
+			return ["at random" if r else "in turn", [""] + snd["turn"][k], r, k]
+	return []
+
+
+func snd_pick(path: String) -> Array:
+	var rule := _snd_rule(path)
+	if rule.is_empty():
+		return ["", ""]
+	if rule[0] == "jukebox song":
+		var i := _snd_song(rule[1])
+		snd_songs.append(i)
+		snd_songs = snd_songs.slice(maxi(0, snd_songs.size() - SND_LAST))
+		return [rule[1][i][2], rule[0]]
+	var files: Array = rule[1]
+	var k := 0 if files.size() == 1 else _snd_turn("%d\t%s" % [snd_mode, rule[3]], files.size(), rule[2])
+	return [files[k], rule[0]]
+
+
+func snd_db() -> float:
+	return float(snd_loud[snd_mode])
+
+
+# a file of ours as a stream, its samples moved by db (effects; 16-bit wav only)
+func _snd_stream(full: String, db := 0.0):
+	var ck := "%s|%d" % [full, int(db)]
+	if snd_cache.has(ck):
+		return snd_cache[ck]
+	var ext := full.get_extension().to_lower()
+	var st = null
+	if ext == "wav":
+		st = _wav(full)
+		if st != null and db != 0.0 and st.format == AudioStreamWAV.FORMAT_16_BITS:
+			if st.data.size() > SND_SCALE_MAX:
+				plog("sounds: %s is too long to move its level here; it plays as written" % full.get_file())
+			else:
+				var g := pow(10.0, db / 20.0)
+				var d: PackedByteArray = st.data
+				for i in range(0, d.size() - 1, 2):
+					d.encode_s16(i, clampi(int(d.decode_s16(i) * g), -32768, 32767))
+				st.data = d
+	elif ext == "mp3":
+		st = AudioStreamMP3.new()
+		st.data = FileAccess.get_file_as_bytes(full)
+	elif ext == "ogg" and ClassDB.class_has_method("AudioStreamOggVorbis", "load_from_file"):   # parity: Godot 4.1 has no Ogg loader for a file (4.2 on)
+		st = ClassDB.instantiate("AudioStreamOggVorbis").call("load_from_file", full)
+	if st == null:
+		plog("sounds: cannot play %s on this engine (%s)" % [full.get_file(), Engine.get_version_info().string])
+	snd_cache[ck] = st
+	return st
+
+
+# the effects' slots for the music mode now (the game's own where the mode has none)
+func _snd_apply() -> void:
+	for k in snd_sfx0:
+		var own = snd_sfx0[k]
+		var rule := _snd_rule(own.resource_path)
+		if rule.is_empty():
+			_Audio.sfx[k] = own
+			continue
+		var r := AudioStreamRandomizer.new()
+		r.random_pitch = 1.0
+		r.random_volume_offset_db = 0.0
+		var names := []
+		if rule[0] == "jukebox song":
+			r.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
+			for s in rule[1]:
+				var st = _snd_stream(s[2], snd_db())
+				if st != null:
+					r.add_stream(-1, st, float(s[1]))
+					names.append(s[2].get_file())
+		else:
+			r.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS if rule[2] else AudioStreamRandomizer.PLAYBACK_SEQUENTIAL
+			for f in rule[1]:
+				var st = own if f == "" else _snd_stream(f, snd_db())
+				if st != null:
+					r.add_stream(-1, st)
+					names.append("the game's own" if f == "" else f.get_file())
+		if names.is_empty():
+			_Audio.sfx[k] = own
+			continue
+		_Audio.sfx[k] = r.get_stream(0) if r.streams_count == 1 else r
+		plog("sounds: %s -> %s (music mode %d, %s)" % [k, " / ".join(names), snd_mode, rule[0]])
+
+
+# voice and music: ours in place of the game's sound as its player starts it
+func _snd_watch(p, st: Dictionary, music: bool) -> void:
+	if p == null or not p.playing or p.stream == null:
+		if st["ours"] != null and p != null:
+			p.volume_db = st["db0"]
+		st["ours"] = null
+		st["seen"] = null
+		st["pos"] = 0.0
+		return
+	var pos: float = p.get_playback_position()
+	if p.stream == st["ours"]:
+		st["pos"] = pos
+		return
+	var fresh: bool = p.stream != st["seen"] or pos < st["pos"]
+	st["seen"] = p.stream
+	st["pos"] = pos
+	if not fresh:
+		return
+	if st["ours"] != null:
+		p.volume_db = st["db0"]
+		st["ours"] = null
+	var own = p.stream
+	if own.resource_path == "" or not _snd_wanted(own.resource_path):
+		return
+	var got := snd_pick(own.resource_path)
+	if got[0] == "":
+		return
+	var s = _snd_stream(got[0])
+	if s == null:
+		return
+	if music:
+		var loops: bool = ("loop" in own and own.loop) or (own is AudioStreamWAV and own.loop_mode != AudioStreamWAV.LOOP_DISABLED)
+		if loops and s is AudioStreamWAV:
+			s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			s.loop_end = s.data.size() / (2 if s.format == AudioStreamWAV.FORMAT_16_BITS else 1) / (2 if s.stereo else 1)
+		elif loops and "loop" in s:
+			s.loop = true
+	st["db0"] = p.volume_db
+	p.stream = s
+	p.volume_db = st["db0"] + snd_db()
+	p.play()
+	st["ours"] = s
+	st["seen"] = s
+	plog("sounds: %s -> %s (music mode %d, %s)" % [own.resource_path.get_file(), got[0].get_file(), snd_mode, got[1]])
+
+
+func snd_tick() -> void:
+	if snd.is_empty():
+		return
+	_snd_watch(_Audio.voice_player, snd_voice, false)
+	_snd_watch(_Audio.music_player, snd_music, true)
+
+
+func _snd_play(full: String, why: String) -> void:
+	var st = _snd_stream(full)
+	if st == null:
+		return
+	var p := AudioStreamPlayer.new()
+	p.stream = st
+	p.bus = "sfx"
+	p.volume_db = snd_db()
+	add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+	plog("sounds: %s -> %s (music mode %d)" % [why, full.get_file(), snd_mode])
+
+
+func _snd_switch(sw) -> void:
+	var n := int(sw)
+	if snd_shots.has(n):
+		var running := _running_modes()
+		for s in snd_shots[n]:
+			if s[1] == "" or s[1] in running:
+				_snd_play(s[0], "%s hit%s" % [_Switches.items[n].name, (" in " + s[1]) if s[1] != "" else ""])
+				break
+	if n in snd_flips and _attract() and not page_open:
+		var now := b_now()
+		if now - snd_att_t >= float(snd["agap"]):
+			var at: Array = snd["attract"]
+			_snd_play(at[snd_att_k % at.size()], "%s in attract" % _Switches.items[n].name)
+			snd_att_k += 1
+			snd_att_t = now
+
+
+func snd_rows() -> Array:
+	if not snd_rows_on():
+		return []
+	var rows := [["Music Mode", snd["names"].duplicate(), snd_mode - 1, -4]]
+	var vals := []
+	for x in range(-SND_DB, SND_DB + 1):
+		vals.append("%+d dB" % x if x != 0 else "0 dB")
+	for m in range(1, snd["names"].size() + 1):
+		rows.append(["Mode %d Loudness" % m, vals, snd_loud[m] + SND_DB, -10 - m])
+	return rows
+
+
+func snd_put(row: Array, i: int) -> void:
+	if row[3] == -4:
+		snd_mode = i + 1
+	else:
+		snd_loud[-10 - row[3]] = i - SND_DB
+	_snd_apply()
+
+
+func snd_settings_text() -> String:
+	if not snd_rows_on():
+		return ""
+	var text := "musicmode = %d\n" % snd_mode
+	for m in range(1, snd["names"].size() + 1):
+		text += "mloud%d = %d\n" % [m, snd_loud[m]]
+	return text

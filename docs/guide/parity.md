@@ -55,11 +55,12 @@ The last row is how much of what could apply each platform has.
 | Wi-Fi options |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Remote buttons |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
 | Score feed |  | ✓ | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 50% | 53% | 23% | 32% | 15% | 56% | 68% | 24% | 59% | 15% | 65% | 97% | 100% | 41% | 77% | 15% | 31% |
+| Music modes |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ |  | ✓ |  | · | · | · |
+| **Share of what applies** | 49% | 51% | 23% | 31% | 15% | 54% | 69% | 24% | 60% | 15% | 66% | 94% | 100% | 40% | 77% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 
-- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: Attract, Bluetooth, Color Profile, Direct card access, Expression Lights, Flash, Modes, Multi-boot, Network, Partition Explorer, Play Options, Plugins, Remote access, Remote buttons, Replace Video, Save card as image, Scenes, Score feed, Service Menu, Themes, Video Modes, Wi-Fi options.
+- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: Attract, Bluetooth, Color Profile, Direct card access, Expression Lights, Flash, Modes, Multi-boot, Music modes, Network, Partition Explorer, Play Options, Plugins, Remote access, Remote buttons, Replace Video, Save card as image, Scenes, Score feed, Service Menu, Themes, Video Modes, Wi-Fi options.
 - **Key Server**: only JJP games have a USB key for it to share.
 - **Apply Delta**: only Dutch Pinball and Pinball Brothers ship update deltas.
 - **PinMAME capture**: only ROM machines run under PinMAME.

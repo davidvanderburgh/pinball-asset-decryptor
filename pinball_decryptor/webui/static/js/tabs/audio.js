@@ -932,8 +932,8 @@ function ShotsModal({ data, onClose }) {
         <span class="lbl nw">when</span>
         <${Select} sm value=${s} options=${shots} onChange=${setShot} width=${200} title="The shot (the game's own switch name)" />
         <span class="lbl nw">is hit</span>
-        <${Select} sm value=${l} options=${d.lits || []} onChange=${setLit} width=${140} disabled=${!litOk}
-          title=${litOk ? "Any time, or only while the shot's light shows this color (the color it was lit when it was hit). A shot can have a sound for each color." : "The app cannot read this shot's light, so its sound plays at any hit."} />
+        ${(d.lits || []).length > 1 ? html`<${Select} sm value=${l} options=${d.lits || []} onChange=${setLit} width=${140} disabled=${!litOk}
+          title=${litOk ? "Any time, or only while the shot's light shows this color (the color it was lit when it was hit). A shot can have a sound for each color." : "The app cannot read this shot's light, so its sound plays at any hit."} />` : null}
         <span class="lbl nw">play</span>
         <${Button} size="sm" drop title="The sound: one of the game's own (in the project's audio folder) or a file of yours"
           onClick=${() => act("choose")}>${d.pick || "Choose a sound…"}<//>

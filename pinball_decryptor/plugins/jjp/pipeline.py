@@ -2384,6 +2384,10 @@ class DecryptionPipeline:
             _jjp_random_clips(self, getattr(self, "assets_folder", ""), getattr(self, "image_path", ""))
         except Exception as e:                              # noqa: BLE001 - the card still goes
             self.log("Random clips skipped: %s" % e, "warning")
+        try:                                                # PAD-2134: and the Audio tab's music modes and sounds
+            _jjp_sounds(self, getattr(self, "assets_folder", ""), getattr(self, "image_path", ""))
+        except Exception as e:                              # noqa: BLE001 - the card still goes
+            self.log("Music modes and sounds skipped: %s" % e, "warning")
 
     def _is_iso(self):
         """Check if the input file is an ISO image."""
@@ -6333,6 +6337,26 @@ def _jjp_random_clips(pipe, project, card):
     if n:
         pipe.log("Random clips go to the machine with this game's custom modes. On the Modes tab, build the "
                  "install disc or USB stick for %s after this card." % CM.display_name(label), "info")
+    return n
+
+
+def _jjp_sounds(pipe, project, card):
+    """PAD-2134: the Audio tab's music modes and sound options into the title's mode folder (plugins/mode_sounds.py),
+    where the Modes tab's build takes them to the machine with the custom modes."""
+    from .. import mode_sounds as MS
+    from . import custom_modes as CM
+    want = MS.any_wanted(project)
+    label = CM.label_for_card(card) if card else ""
+    if not label:
+        if want:
+            pipe.log("Music modes and sounds: the app has no custom-mode runtime for this game's version, so its "
+                     "sounds play as they are.", "warning")
+        return 0
+    n = MS.sync(project, CM.title_dir(label, seed=want), log=lambda m, lv="info": pipe.log(m, lv),
+                can=lambda rel: "it is one of the machine's own files" if rel.startswith("system/") else "")
+    if n:
+        pipe.log("Music modes and sounds go to the machine with this game's custom modes. On the Modes tab, build "
+                 "the install disc or USB stick for %s after this card." % CM.display_name(label), "info")
     return n
 
 

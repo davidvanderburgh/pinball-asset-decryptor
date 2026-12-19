@@ -242,6 +242,468 @@ def _swap_lookup(anims):
     cls._pad_clips = True
 
 
+# ============================================================================ music modes and sounds (PAD-2134)
+# The Audio tab's music modes and sound options on a P-ROC game: modes/sounds.cfg and modes/sounds/ (the grammar is
+# in tools/jjp_emu/MODES.md, "Music modes and sounds"; plugins/mode_sounds.py writes them).  procgame's
+# SoundController keeps a sound by key (register_sound / register_music, from the game's asset list); the key's file
+# tells which of the cfg's sounds it is.  Patched on the class before the game is built, as the clips are, so every
+# registration is seen and LightShows' wrap of the game's own sound object still sees the game's key.  When the game
+# plays a key that has a file of ours for the music mode now, ours is registered beside it under a key of its own
+# (at the game's volume times the mode's loudness) and that key plays instead.  Shots and the flipper buttons in
+# attract play through a mode of ours (PadSounds).
+SOUNDS_CFG = "sounds.cfg"
+SOUNDS_DIR = "sounds"
+SND_MAX = 8                     # music modes
+SND_DB = 12                     # the LOUDNESS rows: -12 .. +12 dB
+SND_LAST = 5                    # a jukebox song: none of the last five again
+SND_ROW = "Music Mode"
+SND = {"cfg": None, "mode": 1, "loud": [0] * (SND_MAX + 1), "keys": {}, "bags": {}, "songs": [], "hooked": False,
+       "busy": 0, "orig": {}, "rand": None, "att_t": -1e9, "att_k": 0, "mode_obj": None}
+
+
+def parse_sounds(text):
+    """sounds.cfg text -> the lines by kind (plugins/mode_sounds.py parse(), the reference)."""
+    out = {"names": [], "set": {}, "turn": {}, "random": set(), "mturn": {}, "mrandom": set(), "shot": [],
+           "attract": [], "agap": 0, "jpool": {}, "jsong": []}
+    for line in str(text or "").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        f = line.rstrip("\r\n").split("\t")
+        k, a = f[0], f[1:]
+        try:
+            if k == "modes":
+                out["names"] = a[1].split("|")[:min(int(a[0]), SND_MAX)]
+            elif k == "set":
+                out["set"][(int(a[0]), a[1])] = a[2]
+            elif k == "turn":
+                out["turn"][a[0]] = a[1:]
+            elif k == "random":
+                out["random"].add(a[0])
+            elif k == "mturn":
+                out["mturn"][(int(a[0]), a[1])] = a[2:]
+            elif k == "mrandom":
+                out["mrandom"].add((int(a[0]), a[1]))
+            elif k == "shot":
+                out["shot"].append((a[0], a[1], a[2] if len(a) > 2 else ""))
+            elif k == "attract":
+                out["attract"].append(a[0])
+            elif k == "agap":
+                out["agap"] = int(a[0])
+            elif k == "jpool":
+                out["jpool"][a[0]] = a[1:]
+            elif k == "jsong":
+                out["jsong"].append((a[0], int(a[1]), a[2]))
+        except (IndexError, ValueError):
+            continue
+    return out
+
+
+def sound_matches(key, path):
+    """The game's sound at *path* is the cfg's *key*: the key is the path's end, case ignored."""
+    key = str(key).replace("\\", "/").strip("/").lower()
+    path = str(path).replace("\\", "/").lower()
+    return bool(key) and (path == key or path.endswith("/" + key))
+
+
+def load_sounds(mode_dir):
+    """Read <mode_dir>/sounds.cfg with each file as its full path (a missing one left out); None when none."""
+    path = os.path.join(mode_dir, SOUNDS_CFG)
+    if not os.path.isfile(path):
+        return None
+    try:
+        c = parse_sounds(_read(path))
+    except (IOError, OSError):
+        return None
+    bad = []
+
+    def full(f):
+        p = os.path.join(mode_dir, SOUNDS_DIR, f)
+        if f and "/" not in f and os.path.isfile(p):
+            return p
+        bad.append(f)
+        return None
+    c["set"] = dict((k, full(f)) for k, f in c["set"].items() if full(f))
+    for kind in ("turn", "mturn"):
+        c[kind] = dict((k, [full(f) for f in fs if full(f)]) for k, fs in c[kind].items())
+        c[kind] = dict((k, fs) for k, fs in c[kind].items() if fs)
+    c["shot"] = [(sw, full(f), md) for sw, f, md in c["shot"] if full(f)]
+    c["attract"] = [full(f) for f in c["attract"] if full(f)]
+    c["jsong"] = [(p, max(1, min(3, w)), full(f)) for p, w, f in c["jsong"] if full(f)]
+    for f in sorted(set(bad)):
+        log("sounds: %s is missing; left out" % os.path.join(mode_dir, SOUNDS_DIR, f))
+    log("sounds: %d music mode(s) (%s), %d sound(s) changed by a mode, %d in turn, %d shot sound(s), %d flipper "
+        "sound(s) in attract, %d jukebox song(s) (%s)" % (
+            len(c["names"]), " / ".join(c["names"]) or "the game's own", len(c["set"]),
+            len(c["turn"]) + len(c["mturn"]), len(c["shot"]), len(c["attract"]), len(c["jsong"]), path))
+    return c
+
+
+class SoundTurn(object):
+    """One game sound's turn list: 0 is the game's own (or the music mode's file), 1.. the files.  In turn, the
+    game's own first; or at random, never the same twice in a row."""
+
+    def __init__(self, n, at_random, rand=None):
+        import random
+        self.n, self.at_random, self.k = n, at_random, -1
+        self.rand = rand or random.Random()
+
+    def pick(self):
+        if not self.at_random or self.n < 2:
+            self.k = (self.k + 1) % self.n
+        elif self.k < 0:
+            self.k = self.rand.randrange(self.n)
+        else:
+            k = self.rand.randrange(self.n - 1)
+            self.k = k + 1 if k >= self.k else k
+        return self.k
+
+
+def draw_song(songs, last, rand):
+    """*songs* [(weight 1-3, file)], *last* the indexes played lately: the next song's index, drawn by weight
+    (3 Common, 2 Normal, 1 Rare) from all but the last five (fewer when there are fewer songs)."""
+    keep = min(SND_LAST, len(songs) - 1)
+    recent = last[-keep:] if keep > 0 else []
+    cand = [i for i in range(len(songs)) if i not in recent]
+    r = rand.randrange(sum(songs[i][0] for i in cand))
+    for i in cand:
+        r -= songs[i][0]
+        if r < 0:
+            return i
+    return cand[-1]
+
+
+def _snd_rand():
+    if SND["rand"] is None:
+        import random
+        SND["rand"] = random.Random()
+    return SND["rand"]
+
+
+def _snd_turn(tag, files, at_random):
+    bag = SND["bags"].get(tag)
+    if bag is None or bag.n != len(files):
+        bag = SND["bags"][tag] = SoundTurn(len(files), at_random, _snd_rand())
+    return files[bag.pick()]
+
+
+def sound_choice(path):
+    """(our file or None for the game's own, what it is) for the game's sound at *path*, in the music mode now.
+    A jukebox mark first, then the mode's own turn list, the mode's file, the turn list of every mode."""
+    c, m = SND["cfg"], SND["mode"]
+    if c is None:
+        return None, ""
+    for pool, keys in sorted(c["jpool"].items()):
+        songs = [(w, f) for p, w, f in c["jsong"] if p == pool]
+        if songs and any(sound_matches(k, path) for k in keys):
+            i = draw_song(songs, SND["songs"], _snd_rand())
+            SND["songs"] = (SND["songs"] + [i])[-SND_LAST:]
+            return songs[i][1], "jukebox song"
+    base = None
+    for (mm, key), f in sorted(c["set"].items()):
+        if mm == m and sound_matches(key, path):
+            base = f
+            break
+    for (mm, key), files in sorted(c["mturn"].items()):
+        if mm == m and sound_matches(key, path):
+            return _snd_turn(("m", m, key), [base] + files, (m, key) in c["mrandom"]), \
+                ("at random" if (m, key) in c["mrandom"] else "in turn")
+    if base:
+        return base, "the mode's sound"
+    for key, files in sorted(c["turn"].items()):
+        if sound_matches(key, path):
+            return _snd_turn(("t", key), [None] + files, key in c["random"]), \
+                ("at random" if key in c["random"] else "in turn")
+    return None, ""
+
+
+def _snd_wanted(path):
+    c = SND["cfg"]
+    keys = [k for _m, k in c["set"]] + list(c["turn"]) + [k for _m, k in c["mturn"]]
+    for ks in c["jpool"].values():
+        keys += ks
+    return any(sound_matches(k, path) for k in keys)
+
+
+def snd_gain(m=None):
+    """The loudness of music mode *m* (the one now by default) as a volume factor."""
+    db = SND["loud"][SND["mode"] if m is None else m]
+    return 10.0 ** (db / 20.0)
+
+
+def _music_tracks(e):
+    """A music key's tracks: one dict on some procgames, a list of them on others (Rick and Morty's)."""
+    return [t for t in (e if isinstance(e, list) else [e]) if isinstance(t, dict)]
+
+
+def _snd_alt(snd, key, ent, full):
+    """Our file registered beside the game's *key* (once), at the game's volume times the mode's loudness: its key."""
+    kind, base = ent[1], ent[2]
+    alt = "%s\0pad2134_%s" % (key, os.path.basename(full))
+    store = getattr(snd, "music" if kind == "music" else "sounds", None)
+    if store is None:
+        return None
+    if alt not in store:
+        if kind == "music":
+            k = {}
+            if "streaming" in ent[3]:
+                k["streaming_load"] = ent[3]["streaming"]
+            SND["orig"]["register_music"](snd, alt, full, **k)
+        else:
+            SND["orig"]["register_sound"](snd, alt, full, is_voice=ent[3].get("is_voice", False))
+    if alt not in store:
+        return None                     # sound off on this machine (procgame registers nothing)
+    vol = min(1.0, base * snd_gain())
+    if kind == "music":
+        for e in _music_tracks(store[alt]):
+            e["volume"] = vol
+            if e.get("sound_obj") is not None:
+                e["sound_obj"].set_volume(vol)
+    else:
+        for s in store[alt].get("sound_list") or ():
+            s.set_volume(vol)
+    return alt
+
+
+def _snd_note(snd, kind, key, path):
+    """After the game registers *key*: its file and volume, if the cfg changes it."""
+    if not isinstance(key, basestring if sys.version_info[0] < 3 else str) or "\0pad2134_" in key:
+        return
+    if not _snd_wanted(os.path.abspath(path)):
+        return
+    base, extra = 1.0, {}
+    try:
+        if kind == "music":
+            e = _music_tracks(snd.music[key])[0]
+            base = float(e.get("volume") if e.get("volume") is not None else 1.0)
+            extra["streaming"] = e.get("sound_obj") is None
+        else:
+            e = snd.sounds[key]
+            extra["is_voice"] = bool(e.get("is_voice"))
+            base = float(e["sound_list"][0].get_volume())
+    except Exception:
+        pass
+    SND["keys"][key] = (os.path.abspath(path), kind, base, extra)
+
+
+def _snd_swap(snd, n, a, k):
+    """The game plays a key: ours in its place when the music mode now has one (the arguments, changed)."""
+    key = a[0] if a else k.get("key")
+    try:
+        ent = SND["keys"].get(key)
+    except TypeError:
+        return a, k
+    if ent is None:
+        return a, k
+    full, what = sound_choice(ent[0])
+    if not full:
+        return a, k
+    alt = _snd_alt(snd, key, ent, full)
+    if alt is None:
+        return a, k
+    log("sounds: %s -> %s (music mode %d, %s)" % (key, os.path.basename(full), SND["mode"], what))
+    if a:
+        return (alt,) + tuple(a[1:]), k
+    k = dict(k)
+    k["key"] = alt
+    return a, k
+
+
+def hook_sounds(mode_dir=None):
+    """Patch procgame's SoundController before the game builds it."""
+    if SND["hooked"]:
+        return
+    SND["hooked"] = True
+    SND["cfg"] = load_sounds(mode_dir or MODE_DIR)
+    if SND["cfg"] is None:
+        return
+    from procgame import sound as pg_sound
+    cls = pg_sound.SoundController
+
+    def wrapped(f, n):                  # each wrap its own call (a closure in the loop would share the last)
+        def wrap(self, *a, **k):
+            if n.startswith("register_"):
+                r = f(self, *a, **k)
+                try:
+                    key = a[0] if a else k.get("key")
+                    path = a[1] if len(a) > 1 else k.get("music_file" if n == "register_music" else "sound_file")
+                    if path:
+                        _snd_note(self, "music" if n == "register_music" else "sound", key, path)
+                except Exception:
+                    log("sounds: %s: %s" % (n, traceback.format_exc()))
+                return r
+            if not SND["busy"]:         # play() hands a voice to play_voice(): one pick a play
+                try:
+                    a, k = _snd_swap(self, n, a, k)
+                except Exception:
+                    log("sounds: %s plays the game's own: %s" % (n, traceback.format_exc()))
+            SND["busy"] += 1
+            try:
+                return f(self, *a, **k)
+            finally:
+                SND["busy"] -= 1
+        return wrap
+    for nm in ("register_sound", "register_music", "play", "play_voice", "play_music"):
+        orig = cls.__dict__.get(nm) or getattr(cls, nm, None)
+        if orig is None:
+            log("sounds: this game's SoundController has no %s" % nm)
+            continue
+        SND["orig"][nm] = orig
+        setattr(cls, nm, wrapped(orig, nm))
+
+
+def _sounds_safe():
+    try:
+        hook_sounds()
+    except Exception:
+        log("sounds: off, the game's own play: %s" % traceback.format_exc())
+
+
+def snd_rows_on():
+    return SND["cfg"] is not None and len(SND["cfg"]["names"]) > 1
+
+
+def load_sound_rows():
+    """The operator's saved MUSIC MODE and LOUDNESS rows (pad_settings.cfg, after load_levels)."""
+    if not snd_rows_on():
+        return
+    names = SND["cfg"]["names"]
+    got = {}
+    if LEVELS["path"] and os.path.isfile(LEVELS["path"]):
+        try:
+            got = parse(_read(LEVELS["path"]))
+        except Exception:
+            pass
+    v = to_int(got.get("musicmode"), 1)
+    SND["mode"] = v if 1 <= v <= len(names) else 1
+    for m in range(1, len(names) + 1):
+        v = to_int(got.get("mloud%d" % m), 99)
+        SND["loud"][m] = v if -SND_DB <= v <= SND_DB else 0
+    log("sounds: music mode %d (%s), loudness %s (%s)" % (
+        SND["mode"], names[SND["mode"] - 1], " ".join("%+d" % SND["loud"][m] for m in range(1, len(names) + 1)),
+        LEVELS["path"] if got else "nothing saved"))
+
+
+def sound_rows():
+    """The page's MUSIC MODE row and a LOUDNESS row a music mode."""
+    if not snd_rows_on():
+        return []
+    names = SND["cfg"]["names"]
+
+    def put_m(i):
+        SND["mode"] = i + 1
+    rows = [(SND_ROW, list(names), SND["mode"] - 1, put_m)]
+    vals = ["%+d dB" % x if x else "0 dB" for x in range(-SND_DB, SND_DB + 1)]
+    for m in range(1, len(names) + 1):
+        def put_l(i, m=m):
+            SND["loud"][m] = i - SND_DB
+        rows.append(("Mode %d Loudness" % m, vals, SND["loud"][m] + SND_DB, put_l))
+    return rows
+
+
+def sound_settings_text():
+    if not snd_rows_on():
+        return ""
+    return "musicmode = %d\n" % SND["mode"] + "".join(
+        "mloud%d = %d\n" % (m, SND["loud"][m]) for m in range(1, len(SND["cfg"]["names"]) + 1))
+
+
+def _snd_play_file(game, full, why):
+    """One of our files on its own (a shot, a flipper in attract), at the mode's loudness."""
+    snd = getattr(game, "sound", None)
+    reg = SND["orig"].get("register_sound")
+    if snd is None or reg is None:
+        return
+    alt = "pad2134\0%s" % os.path.basename(full)
+    store = getattr(snd, "sounds", None)
+    if store is None:
+        return
+    if alt not in store:
+        reg(snd, alt, full)
+    if alt not in store:
+        return
+    for s in store[alt].get("sound_list") or ():
+        s.set_volume(min(1.0, snd_gain()))
+    log("sounds: %s -> %s (music mode %d)" % (why, os.path.basename(full), SND["mode"]))
+    snd.play(alt)
+
+
+def make_sounds_mode(game):
+    from procgame.game.advancedmode import AdvancedMode
+    return _sounds_class(AdvancedMode)(game)
+
+
+def _sounds_class(base):
+    class PadSounds(base):
+        """Shot sounds (a switch, in one of the game's modes or any time) and the flipper buttons' sounds in attract."""
+
+        def __init__(self, game):
+            super(PadSounds, self).__init__(game=game, priority=PRIORITY + 40, mode_type=getattr(base, "System", 1))
+            c = SND["cfg"]
+            names = dict((sw.name.lower(), sw.name) for sw in _items(game.switches))
+            self.shots = {}
+            for sw, full, md in c["shot"]:
+                n = names.get(sw.lower())
+                if n is None:
+                    log("sounds: this game has no switch %s; its shot sound is left out" % sw)
+                    continue
+                self.shots.setdefault(n, []).append((full, md))
+            for n in self.shots:
+                self.add_switch_handler(name=n, event_type="active", delay=None, handler=self.shot)
+            self.flips = []
+            if c["attract"]:
+                self.flips = [n for n in _flipper_names(game) if n]
+                for n in self.flips:
+                    self.add_switch_handler(name=n, event_type="active", delay=None, handler=self.flip)
+            q = getattr(game, "modes", None)
+            if q is not None and self not in q:
+                q.add(self)
+            log("sounds: %d switch(es) play shot sounds; flipper sounds in attract on %s" % (
+                len(self.shots), " and ".join(self.flips) or "no buttons"))
+
+        def shot(self, sw):
+            try:
+                running = [x.lower() for x in _running_modes(self.game, self)]
+                for full, md in self.shots.get(sw.name, ()):
+                    if not md or md.lower() in running:
+                        _snd_play_file(self.game, full, "%s hit%s" % (sw.name, (" in " + md) if md else ""))
+                        break
+            except Exception:
+                log("sounds: shot %s: %s" % (sw.name, traceback.format_exc()))
+            return None
+
+        def flip(self, sw):
+            try:
+                page = _state.get("page")
+                if _in_game(self.game) or (page is not None and getattr(page, "open", False)):
+                    return None
+                now = time.time()
+                if now - SND["att_t"] < SND["cfg"]["agap"]:
+                    return None
+                at = SND["cfg"]["attract"]
+                full = at[SND["att_k"] % len(at)]
+                SND["att_k"] += 1
+                SND["att_t"] = now
+                _snd_play_file(self.game, full, "%s in attract" % sw.name)
+            except Exception:
+                log("sounds: flipper %s: %s" % (sw.name, traceback.format_exc()))
+            return None
+    return PadSounds
+
+
+def join_sounds(game, mode_dir):
+    """At join: the operator's rows, then the shot and attract sounds' mode."""
+    hook_sounds(mode_dir)
+    if SND["cfg"] is None:
+        return
+    load_sound_rows()
+    log("sounds: %d of the game's sounds have music modes or sound options" % len(SND["keys"]))
+    if SND["cfg"]["shot"] or SND["cfg"]["attract"]:
+        try:
+            SND["mode_obj"] = make_sounds_mode(game)
+        except Exception:
+            log("sounds: shot and attract sounds off: %s" % traceback.format_exc())
+
+
 # ============================================================================ the way in
 def PinPROC(machine_type, *a, **k):
     """procgame's pinproc_class: the machine's own board object, with our hook set."""
@@ -258,6 +720,7 @@ def PinPROC(machine_type, *a, **k):
         _health()
         return proc
     _clips_safe()
+    _sounds_safe()                                   # PAD-2134
     _health()
     _state["proc"] = proc
     return _TraceProc(proc)
@@ -284,6 +747,7 @@ def attach():
                     % (VERSION, __file__, type(self).__name__, sys.argv[0]))
                 _hook_run_loop(self)
                 _clips_safe()
+                _sounds_safe()                       # PAD-2134
                 _health()
                 _state["proc"] = proc
                 return _TraceProc(proc)
@@ -529,6 +993,10 @@ def join(game, mode_dir=None):
         log("the .stock files failed, the game's own modes run as they are: %s" % traceback.format_exc())
     load_levels(title, mode_dir or MODE_DIR)             # PAD-2130
     load_coop(title)                                     # PAD-2137
+    try:
+        join_sounds(game, mode_dir or MODE_DIR)          # PAD-2134: music modes and sounds
+    except Exception:
+        log("sounds: off, the game's own play: %s" % traceback.format_exc())
     load_saved(title, modes)                             # PAD-2133
     port = os.environ.get("PADMODES_PORT", "")
     tr = make_trace(title, mode_dir or MODE_DIR)
@@ -536,6 +1004,11 @@ def join(game, mode_dir=None):
     at = load_attract(title, mode_dir or MODE_DIR)       # PAD-2136: the owner's pictures, clips and cards
     _state["lights"] = make_lights(game, mode_dir or MODE_DIR)     # PAD-2139: shows need no PadRuntime
     if not modes and not port and tr is None and fd is None and not at["items"]:
+        if snd_rows_on():                                # PAD-2134: a folder with only sounds has the page too
+            try:
+                _state["page"] = make_page(game)
+            except Exception:
+                log("settings page: FAIL - %s" % traceback.format_exc())
         return None
     rt = make_runtime(game, modes, title, port)
     _state["runtime"] = rt                    # SkeletonGame holds only a weakref
@@ -544,7 +1017,7 @@ def join(game, mode_dir=None):
         "beside %d game modes" % (len(modes), PRIORITY, known))
     if port:
         rt.write_port()
-    if LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or SAVED["on"]:    # PAD-2130: the operator's page
+    if LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or SAVED["on"] or snd_rows_on():    # PAD-2130, PAD-2133, PAD-2134: the page
         try:
             _state["page"] = make_page(game)
         except Exception:
@@ -779,6 +1252,7 @@ def save_levels():
         text += "difficulty = %s\n" % DF_KEYS[LEVELS["df"]]
     if COOP["on"]:
         text += "coop = %s\n" % CO_KEYS[COOP["style"]]              # PAD-2137
+    text += sound_settings_text()                                    # PAD-2134
     if SAVED["on"]:
         text += "saved_progress = %s\n" % SV_KEYS[SAVED["row"]]      # PAD-2133
     tmp = LEVELS["path"] + ".tmp"
@@ -808,7 +1282,7 @@ def page_rows():
         def put_s(i):
             SAVED["row"] = i
         rows.append((SV_ROW, list(SV_NAMES), SAVED["row"], put_s))
-    return rows
+    return rows + sound_rows()                                        # PAD-2134
 
 
 # ============================================================================ saved progress (PAD-2133)
@@ -1176,7 +1650,8 @@ def _page_class(base):
             log("settings page: CLOSED (%s), %s: handicap %s, difficulty %s%s" % (
                 why, saved, " ".join("%+d" % x for x in LEVELS["hc"]) if LEVELS["hc_on"] else "off",
                 DF_NAMES[LEVELS["df"]] if LEVELS["df_on"] else "off",
-                (", co-op play %s" % CO_NAMES[COOP["style"]]) if COOP["on"] else ""))
+                (", co-op play %s" % CO_NAMES[COOP["style"]]) if COOP["on"] else "")
+                + ((", music mode %d (%s)" % (SND["mode"], SND["cfg"]["names"][SND["mode"] - 1])) if snd_rows_on() else ""))
             self.layer = None
             tcp = unity_client(self.game)
             if tcp is not None:

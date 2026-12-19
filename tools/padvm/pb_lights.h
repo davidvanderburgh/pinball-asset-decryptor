@@ -80,6 +80,7 @@ HOOK void *Mix_LoadMUS(const char *file)
         while (i < pbl_nmus && pbl_mus[i].m != m) i++;
         if (i == pbl_nmus && pbl_nmus < PBL_MUS) pbl_nmus++;
         if (i < PBL_MUS) { pbl_mus[i].m = m; ls_key(pbl_mus[i].key, file); }
+        pbs_mus_loaded(m, file);                                  /* PAD-2134: which sounds.cfg key it is */
     }
     return m;
 }
@@ -88,7 +89,8 @@ HOOK int Mix_PlayMusic(void *m, int loops)
 {
     static int (*real)(void *, int);
     if (!real) *(void **)&real = dlsym(RTLD_NEXT, "Mix_PlayMusic");
-    int rc = real ? real(m, loops) : -1;
+    void *use = role == 1 ? pbs_mus_play(m) : m;                  /* PAD-2134: a music mode's song in its place */
+    int rc = real ? real(use, loops) : -1;
     if (rc == 0 && role == 1) {
         const char *k = "";
         for (int i = 0; i < pbl_nmus; i++) if (pbl_mus[i].m == m) { k = pbl_mus[i].key; break; }

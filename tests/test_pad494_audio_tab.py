@@ -205,6 +205,18 @@ def test_a_sound_that_cannot_have_modes_says_why(tmp_path, monkeypatch):
 
 def test_no_music_modes_where_the_plugin_has_none(tmp_path):
     proj = _project(tmp_path)
-    with web_app(tmp_path, mfr="jjp") as w:
+    with web_app(tmp_path, mfr="dp") as w:
         _open(w, proj)
         assert _modes_entry(w, REL) is None
+
+
+def test_jjp_project_of_no_known_game_says_why(tmp_path):
+    # PAD-2134: JJP has music modes now; a project whose sounds match no game says why it can't have them
+    from pinball_decryptor.plugins import mode_sounds as MS
+    proj = _project(tmp_path)
+    with web_app(tmp_path, mfr="jjp") as w:
+        _open(w, proj)
+        assert _labels(_modes_entry(w, REL)) == ["Why not this sound?"]
+        w.answers.append("ok")
+        assert w.call("audio.menu_action", "mode_why", REL) is True
+        assert w.asked[-1]["message"] == MS.NO_TITLE

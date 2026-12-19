@@ -998,6 +998,7 @@ def join(game, mode_dir=None):
     except Exception:
         log("sounds: off, the game's own play: %s" % traceback.format_exc())
     load_saved(title, modes)                             # PAD-2133
+    load_practice(title)                                 # PAD-2132
     port = os.environ.get("PADMODES_PORT", "")
     tr = make_trace(title, mode_dir or MODE_DIR)
     fd = make_feed(mode_dir or MODE_DIR)                 # PAD-2101: the score feed, modes or none
@@ -1017,7 +1018,7 @@ def join(game, mode_dir=None):
         "beside %d game modes" % (len(modes), PRIORITY, known))
     if port:
         rt.write_port()
-    if LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or SAVED["on"] or snd_rows_on():    # PAD-2130, PAD-2133, PAD-2134: the page
+    if LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or SAVED["on"] or PRACTICE["on"] or snd_rows_on():    # PAD-2130, PAD-2133, PAD-2134, PAD-2132: the page
         try:
             _state["page"] = make_page(game)
         except Exception:
@@ -1255,6 +1256,9 @@ def save_levels():
     text += sound_settings_text()                                    # PAD-2134
     if SAVED["on"]:
         text += "saved_progress = %s\n" % SV_KEYS[SAVED["row"]]      # PAD-2133
+    if PRACTICE["on"]:                                               # PAD-2132
+        text += "practice = %s\nprsave = %d\nprquit = %d\n" % (
+            "on" if PRACTICE["en"] else "off", PRACTICE["save"], PRACTICE["quit"])
     tmp = LEVELS["path"] + ".tmp"
     with open(tmp, "w") as f:
         f.write(text)
@@ -1282,7 +1286,74 @@ def page_rows():
         def put_s(i):
             SAVED["row"] = i
         rows.append((SV_ROW, list(SV_NAMES), SAVED["row"], put_s))
+    if PRACTICE["on"]:                                                # PAD-2132
+        def put_pe(i):
+            PRACTICE["en"] = i
+        def put_ps(i):
+            PRACTICE["save"] = PR_SAVES[i]
+        def put_pq(i):
+            PRACTICE["quit"] = PR_QUITS[i]
+        rows.append(("Practice Mode", ["Off", "On"], PRACTICE["en"], put_pe))
+        rows.append(("Practice Ball Save", pr_secs(PR_SAVES), PR_SAVES.index(PRACTICE["save"]), put_ps))
+        rows.append(("Practice Auto Quit", pr_secs(PR_QUITS), PR_QUITS.index(PRACTICE["quit"]), put_pq))
     return rows + sound_rows()                                        # PAD-2134
+
+
+# ============================================================================ practice mode (PAD-2132)
+# tools/spooky_emu/modes/unity/PadModes.cs `Practice` and tools/jjp_emu/jjpmodes.c are the references.  title.cfg
+# `practice = on`.  In attract, both flipper buttons held 1.5 s open a menu of our modes (NORMAL GAME first); the
+# flippers pick, Start plays the pick.  A practice game starts the pick at each ball start and the ball is the
+# player's last, with the Practice Ball Save on it.  1.5 s after the mode ends, or when no flipper is pressed for
+# Practice Auto Quit seconds, the flippers go off and the ball drains, which ends the game.  The score feed posts
+# nothing of it, and 4 s after it the menu is back on the same pick.  Held on to 5 s, the settings page opens instead.
+PR_SAVES = tuple(range(0, 61, 5))
+PR_QUITS = tuple(range(0, 121, 5))
+PR_HOLD, PR_IDLE, PR_END_QUIET, PR_START_WAIT, PR_AGAIN = 1.5, 30.0, 1.5, 5.0, 4.0
+PRACTICE = {"on": False, "en": 1, "save": 0, "quit": 15,
+            "open": False, "sel": 0, "armed": 0, "game": None, "again": None, "again_at": 0.0,
+            "old_balls": None, "ball_at": 0.0, "flip_at": 0.0, "end_at": 0.0, "started": False, "flip_off": False}
+
+
+def pr_secs(steps):
+    return ["Off" if x == 0 else "%d s" % x for x in steps]
+
+
+def pr_step(s, steps, default):
+    s = (s or "").strip()
+    if not s.isdigit():
+        return default
+    v = int(s)
+    return min(steps, key=lambda x: abs(x - v))
+
+
+def pr_picks(modes):
+    """The modes the menu offers: every one that is not a start-hold challenge."""
+    return [m for m in modes if (m["cfg"].get("start_hold") or "no").strip().lower() != "yes"]
+
+
+def pr_label(m):
+    return (m.get("title") or m["name"]).upper()
+
+
+def load_practice(title):
+    """title.cfg practice = on, then the operator's saved Practice rows (after load_levels)."""
+    on = (title.get("practice") or "off").strip().lower() in ("on", "yes")
+    PRACTICE.update(on=on, en=1, save=0, quit=15, open=False, sel=0, armed=0, game=None, again=None, again_at=0.0,
+                    old_balls=None, ball_at=0.0, end_at=0.0, started=False, flip_off=False)
+    if not on:
+        return
+    got = {}
+    if LEVELS["path"] and os.path.isfile(LEVELS["path"]):
+        try:
+            got = parse(_read(LEVELS["path"]))
+        except Exception:
+            pass
+    if got.get("practice"):
+        PRACTICE["en"] = 0 if got["practice"].strip().lower() == "off" else 1
+    PRACTICE["save"] = pr_step(got.get("prsave"), PR_SAVES, 0)
+    PRACTICE["quit"] = pr_step(got.get("prquit"), PR_QUITS, 15)
+    log("practice: Practice Mode %s on the settings page (ball save %d s, auto quit %d s)" % (
+        "On" if PRACTICE["en"] else "Off", PRACTICE["save"], PRACTICE["quit"]))
 
 
 # ============================================================================ saved progress (PAD-2133)
@@ -1546,6 +1617,7 @@ def _page_class(base):
             self.chord, self.opening = False, False
             self.layer = None
             self.co_until, self.co_drawn = 0.0, None        # PAD-2137: co-op's result in attract
+            self.pr_held, self.pr_last, self.pr_chord, self.pr_opening = None, 0.0, False, False   # PAD-2132
             if not (self.left and self.right):
                 log("settings page: no flipper buttons found (left %s, right %s); title.cfg's levels only" % (
                     self.left, self.right))
@@ -1566,12 +1638,18 @@ def _page_class(base):
 
         def page_down(self, sw):
             self.down[sw.name] = True
+            PRACTICE["flip_at"] = time.time()                 # PAD-2132: the auto quit counts from the last press
             if self.down.get(self.left) and self.down.get(self.right):
                 self.chord = True
+                if PRACTICE["open"]:
+                    self.pr_chord = True
             return True if self.open else None
 
         def page_up(self, sw):
             self.down[sw.name] = False
+            PRACTICE["flip_at"] = time.time()
+            if PRACTICE["open"] and not self.open:
+                return self.pr_release(sw)
             if not self.open:
                 return None
             self.last = time.time()
@@ -1598,6 +1676,8 @@ def _page_class(base):
                 now = time.time()
                 if COOP["on"] and not self.open:
                     self.co_tick(now)
+                if PRACTICE["on"]:
+                    self.pr_tick(now)                       # PAD-2132
                 if self.open:
                     if now - self.last >= PAGE_IDLE and not (self.down.get(self.left) or self.down.get(self.right)):
                         self.close("%d s with no press" % PAGE_IDLE)
@@ -1634,7 +1714,102 @@ def _page_class(base):
                 if tcp is not None:
                     unity_clear(tcp)
 
+        # ------------------------------------------------------------ practice menu (PAD-2132)
+        def pr_tick(self, now):
+            P = PRACTICE
+            rt = _state.get("runtime")
+            if rt is None:
+                return
+            if not (P["en"] and self.left):
+                if P["open"]:
+                    self.pr_close("Practice Mode is Off")
+                return
+            busy = self.open or _in_game(self.game) or getattr(rt, "pad_video", None) is not None
+            if busy:
+                if P["open"]:
+                    if _in_game(self.game):
+                        P["armed"] = P["sel"]               # the game's start may come before its message
+                    self.pr_close("the settings page opened" if self.open else
+                                  "a game started" if _in_game(self.game) else "a video")
+                self.pr_held = None
+                return
+            if P["again_at"] > 0 and now >= P["again_at"]:
+                P["again_at"], P["game"] = 0.0, None
+                picks = pr_picks(rt.pad_modes)
+                i = picks.index(P["again"]) if P["again"] in picks else -1
+                self.pr_open(rt, i + 1, "the practice game is over - Start plays it again")
+                return
+            l, r = self.down.get(self.left), self.down.get(self.right)
+            if not P["open"]:
+                if l and r:
+                    if self.pr_held is None:
+                        self.pr_held = now
+                    elif now - self.pr_held >= PR_HOLD:
+                        self.pr_held = None
+                        self.pr_opening = True
+                        self.pr_open(rt, 0, "both flippers held")
+                else:
+                    self.pr_held = None
+                return
+            if now - self.pr_last >= PR_IDLE and not (l or r):
+                P["sel"] = 0
+                self.pr_close("%d s with no press" % PR_IDLE)
+
+        def pr_open(self, rt, sel, why):
+            P = PRACTICE
+            P["open"], P["sel"], P["armed"] = True, sel, 0
+            self.pr_last, self.pr_chord = time.time(), False
+            log("practice: menu OPEN (%s), %d of ours: %s" % (why, len(pr_picks(rt.pad_modes)), self.pr_name(rt)))
+            self.pr_draw(rt)
+
+        def pr_close(self, why):
+            PRACTICE["open"] = self.pr_chord = self.pr_opening = False
+            self.layer = None
+            try:
+                tcp = unity_client(self.game)
+                if tcp is not None:
+                    unity_clear(tcp)
+            except Exception:
+                pass
+            log("practice: menu closed (%s)" % why)
+
+        def pr_name(self, rt):
+            picks = pr_picks(rt.pad_modes)
+            s = PRACTICE["sel"]
+            return pr_label(picks[s - 1]) if 0 < s <= len(picks) else "NORMAL GAME"
+
+        def pr_release(self, sw):
+            """A flipper let go while the menu is up: right = next, left = previous; not the opening hold or a chord."""
+            rt = _state.get("runtime")
+            self.pr_last = time.time()
+            if rt is None:
+                return None
+            if self.pr_chord or self.pr_opening:
+                if not (self.down.get(self.left) or self.down.get(self.right)):
+                    self.pr_opening = self.pr_chord = False
+                return None
+            n = len(pr_picks(rt.pad_modes)) + 1
+            PRACTICE["sel"] = (PRACTICE["sel"] + (1 if sw.name == self.right else n - 1)) % n
+            log("practice: %s" % self.pr_name(rt))
+            self.pr_draw(rt)
+            return None
+
+        def pr_draw(self, rt):
+            fake = {"cfg": {"panel_color": "000000"}, "total": 0,
+                    "title": "PRACTICE  (%d of %d)" % (PRACTICE["sel"] + 1, len(pr_picks(rt.pad_modes)) + 1)}
+            scr = (True, self.pr_name(rt), {0: ("FLIPPERS: CHOOSE   START: PLAY", 0xffffff)})
+            try:
+                tcp = unity_client(self.game)
+                if tcp is not None:
+                    unity_panel(tcp, fake, -1, scr)
+                else:
+                    self.layer = panel_layer(self.game, fake, -1, scr)
+            except Exception:
+                log("practice: drawing failed: %s" % traceback.format_exc())
+
         def page_open(self):
+            if PRACTICE["open"]:
+                self.pr_close("the settings page opened")
             self.open, self.opening, self.row, self.last, self.held_at = True, True, 0, time.time(), None
             self.co_drawn = None
             log("settings page: OPEN")
@@ -2320,6 +2495,7 @@ def _runtime_class(base):
         def evt_game_starting(self):
             self.ball_live = False
             self.pad_ball_over = True
+            self.pr_game_start()                                       # PAD-2132
             COOP["game"] = COOP["style"] if COOP["on"] else 0          # PAD-2137: latched for the game
             self.co_cur, self.co_banner_until, self.co_sc, self.co_n = None, 0.0, [0, 0, 0, 0], 0
             if COOP["on"]:
@@ -2347,6 +2523,7 @@ def _runtime_class(base):
             self.ball_live = True
             self.pad_ball_over = False
             g = self.game
+            self.pr_last_ball()                                        # PAD-2132: a practice ball is the last
             ball, of = to_int(str(getattr(g, "ball", 0)), 0), to_int(str(getattr(g, "balls_per_game", 0)), 0)
             log("ball starting (ball %s of %s, player %d)" % (ball, of, _player_index(g) + 1))
             self.pad_feed("ball_start", _player_index(g) + 1, ball)
@@ -2382,6 +2559,102 @@ def _runtime_class(base):
                     _player_index(g) + 1, self.pad_side(), t, v))
                 self.panel_key = None
                 self.pad_draw()
+            self.pr_ball_start()                    # PAD-2132: the pick starts
+
+        # ------------------------------------------------------------ practice games (PAD-2132)
+        def pr_game_start(self):
+            P = PRACTICE
+            sel = P["sel"] if P["open"] else P["armed"]
+            P.update(armed=0, again_at=0.0, game=None, flip_off=False, started=False, ball_at=0.0, end_at=0.0)
+            if P["on"] and P["en"] and sel > 0:
+                picks = pr_picks(self.pad_modes)
+                if sel <= len(picks):
+                    P["game"] = picks[sel - 1]
+            pg = _state.get("page")
+            if P["open"] and pg is not None:
+                pg.pr_close("a practice game" if P["game"] is not None else "a normal game")
+            if P["game"] is not None:
+                log('practice: "%s" picked - a practice game (ball save %d s, auto quit %d s)' % (
+                    pr_label(P["game"]), P["save"], P["quit"]))
+
+        def pr_last_ball(self):
+            P = PRACTICE
+            if P["game"] is None:
+                return
+            g = self.game
+            ball = to_int(str(getattr(g, "ball", 0)), 0)
+            if P["old_balls"] is None:
+                P["old_balls"] = getattr(g, "balls_per_game", None)
+            if ball > 0:
+                g.balls_per_game = ball
+                log("practice: the player's last ball (ball %d, the game had %s)" % (ball, P["old_balls"]))
+
+        def pr_ball_start(self):
+            P = PRACTICE
+            m = P["game"]
+            if m is None:
+                return
+            now = time.time()
+            P.update(ball_at=now, flip_at=now, end_at=0.0, started=False)
+            if not m["running"]:
+                self.pad_start(m)
+            if P["save"] > 0:
+                self.pad_ball_save(m, P["save"])
+
+        def pr_tick(self, now):
+            P = PRACTICE
+            m = P["game"]
+            if m is None or P["ball_at"] <= 0 or P["flip_off"] or not self.ball_live:
+                return
+            if m["running"]:
+                P["started"] = True
+            if not P["end_at"] and ((P["started"] and not m["running"]) or
+                                    (not P["started"] and now - P["ball_at"] >= PR_START_WAIT)):
+                P["end_at"] = now
+                log("practice: %s %s - the flippers go off in %g s" % (
+                    pr_label(m), "is over" if P["started"] else "did not start", PR_END_QUIET))
+            why = None
+            if P["end_at"] and now - P["end_at"] >= PR_END_QUIET:
+                why = "the mode is over"
+            elif P["quit"] > 0 and now - P["flip_at"] >= P["quit"]:
+                why = "no flipper for %d s" % P["quit"]
+            if why is None:
+                return
+            P["flip_off"] = True
+            try:
+                self.game.enable_flippers(False)
+            except Exception:
+                log("practice: the flippers would not go off: %s" % traceback.format_exc())
+            log("practice: %s - the flippers are off, the ball drains" % why)
+
+        def pr_ball_end(self):
+            P = PRACTICE
+            P["ball_at"] = 0.0
+            if not P["flip_off"]:
+                return
+            P["flip_off"] = False
+            try:
+                self.game.enable_flippers(True)
+            except Exception:
+                pass
+
+        def pr_game_end(self):
+            P = PRACTICE
+            if P["game"] is None:
+                return
+            self.pr_ball_end()
+            try:
+                self.game.enable_flippers(True)
+            except Exception:
+                pass
+            if P["old_balls"] is not None:
+                try:
+                    self.game.balls_per_game = P["old_balls"]
+                except Exception:
+                    pass
+                P["old_balls"] = None
+            log("practice: the practice game is over (not posted)")
+            P["again"], P["again_at"] = P["game"], time.time() + PR_AGAIN
 
         # ------------------------------------------------------------ co-op and teams (PAD-2137)
         def pad_side(self):
@@ -2453,12 +2726,14 @@ def _runtime_class(base):
             self.pad_trace_ball()
             self.blocks.ball_end()
             self.pad_stop_all("the ball ended")
+            self.pr_ball_end()                          # PAD-2132
 
         def evt_tilt_ball_ending(self):
             self.pad_feed("ball_end")
             self.pad_trace_ball()
             self.blocks.ball_end()
             self.pad_stop_all("the ball ended (tilt)")
+            self.pr_ball_end()                          # PAD-2132
 
         def pad_feed(self, what, player=0, ball=0):
             """PAD-2101: the score feed's view of the game (make_feed), when scorefeed.cfg asks for it."""
@@ -2505,6 +2780,7 @@ def _runtime_class(base):
             self.blocks.game_end()                      # PAD-2133: the last player's saved values
             self.pad_coop_scores()
             self.pad_feed("game_end")
+            self.pr_game_end()                          # PAD-2132: after the feed, which posts no practice game
             if COOP["game"]:
                 try:
                     COOP["result"] = coop_result(COOP["game"], self.co_sc[:self.co_n], self.co_n)
@@ -2896,6 +3172,7 @@ def _runtime_class(base):
                 if self.voices:
                     self.pad_watch_voices()
                 self.pad_rules(now)
+                self.pr_tick(now)                           # PAD-2132
                 for m in self.pad_modes:
                     if m["running"] and m["seconds"] > 0 and not (m.get("mb_served") and m.get("mb_on")):
                         m["left"] -= dt
@@ -3661,6 +3938,9 @@ class Feed(object):
             return
         self.read(scores, players)
         self.in_game = False
+        if PRACTICE["game"] is not None:                 # PAD-2132
+            log("score feed: game %d was a practice game - not posted" % self.games)
+            return
         self._live("game_end")
         body = self.report_json()
         self._put(("report", self.games, body))

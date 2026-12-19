@@ -30,6 +30,8 @@ STOCK_HEADING = "STOCK GAME"
 LEVEL_HEADING = "HANDICAP"
 #: PAD-2137: the Co-op Play row's heading (jjpmodes.c cc_thread)
 COOP_HEADING = "CO-OP PLAY"
+#: PAD-2132: the practice rows' heading (jjpmodes.c cc_thread)
+PRACTICE_HEADING = "PRACTICE"
 #: PAD-2134: the Music Mode and loudness rows' heading (jjpmodes.c cc_thread)
 MUSIC_HEADING = "MUSIC MODES"
 #: jjpmodes.c PS_MODE_HELP and PS_LOUD_HELP, word for word (the machine adds " X by default.")
@@ -283,6 +285,10 @@ def page(label):
     if coop:
         sections.append({"heading": COOP_HEADING, "file": "", "rows": coop})
         total += len(coop)
+    practice = [dict(r, source="level") for r in mk().practice_rows(title_cfg)]  # PAD-2132: title.cfg practice
+    if practice:
+        sections.append({"heading": PRACTICE_HEADING, "file": "", "rows": practice})
+        total += len(practice)
     music = [dict(r, source="level") for r in music_rows(label)]             # PAD-2134: the Audio tab's music modes
     if music:
         sections.append({"heading": MUSIC_HEADING, "file": "", "rows": music})

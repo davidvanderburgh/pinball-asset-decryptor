@@ -52,9 +52,9 @@ def test_the_settings_page_gets_music_mode_and_loudness_rows():
     assert "LoudMin = -12, LoudMax = 12" in s and "public static bool Rowed { get { return names.Count >= 2; } }" in s
     # kept with the page's other rows, and the page opens for them alone
     assert '"music_mode = "' in s and '"mode" + m + "_loudness = "' in s
-    assert "PadSounds.Read(modeDir);" in m and "if (!(HcOn || DfOn || CoOn || PadSounds.Rowed)) return;" in m
+    assert "PadSounds.Read(modeDir);" in m and "if (!(HcOn || DfOn || CoOn || PrOn || PadSounds.Rowed)) return;" in m  # PAD-2132: practice rows
     assert "PadSounds.Saved(got);" in m and "PadSounds.SaveLines(sb);" in m and "PadSounds.AddRows(rows);" in m
-    assert "PadLevels.CoOn || PadLevels.SvOn || PadSounds.Rowed) {" in m
+    assert "PadLevels.CoOn || PadLevels.SvOn || PadLevels.PrOn || PadSounds.Rowed) {" in m  # PAD-2132
     # the page shows the label in capitals, the value under it; the value fits a line
     for label in ("Music Mode", "Mode 8 Loudness"):
         assert len(label.upper()) <= 63

@@ -100,6 +100,7 @@ DEFAULTS = {
     "coil_hold_on": "shots", "coil_holds": "off",
     "use_handicap": "yes", "handicap": "off", "difficulty": "off",   # PAD-2130
     "coop": "off",   # PAD-2137
+    "practice": "off",   # PAD-2132
     "combo_seconds": "5", "start_count_reset": "game", "start_once": "no",
     "points_ladder": "fixed",
     "game_sounds": "all", "hold_ball": "no",    # PAD-1971
@@ -172,6 +173,7 @@ LABELS = {
     "use_handicap": "Handicap and difficulty change it",
     # PAD-2137: a row in the operator menu that lets the players of one game play as one team or two
     "coop": "Co-op and teams",
+    "practice": "Practice mode",
     "online": "Online co-op counts (one a line: start, shot, won or end, then a count and a number)",
     "start_on": "Starts on a game event", "start_after": "Starts after a game mode ends",
     "start_score": "Starts at a score", "start_combo": "Starts on a combo (in order)",
@@ -219,7 +221,7 @@ LABELS = {
 #: title.cfg keys the title settings show (game is fixed by the port report)
 TITLE_FORM = ("font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
               "panel_color", "panel", "panel_at", "title_at", "value_at", "timer_at",
-              "game_modes", "hold_multiballs", "ingame_state", "coil_holds", "handicap", "difficulty", "coop", "hud_bar",
+              "game_modes", "hold_multiballs", "ingame_state", "coil_holds", "handicap", "difficulty", "coop", "practice", "hud_bar",
               "game_type_normal", "game_type_title", "game_type_hint", "game_type_at",
               "game_type_panel_color", "game_type_bar_color", "game_type_title_color", "game_type_item_color",
               "game_type_pick_color", "game_type_pick_bar_color", "game_type_hint_color",

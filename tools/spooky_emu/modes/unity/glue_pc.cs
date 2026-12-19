@@ -487,6 +487,15 @@ public static class Glue {
 
     // ---- balls and game modes (PAD-1424 start rules)
     public static int BallsPerGame() { return G.balls_per_game; }
+    // PAD-2132: practice mode - this ball is the player's last; the game's own count back at the game's end
+    static int bpgWas = -1;
+    public static string LastBall() {
+        if (!HasPlayers()) return null;
+        if (bpgWas < 0) bpgWas = G.balls_per_game;
+        G.balls_per_game = Math.Max(1, G.ball);
+        return "balls per game " + bpgWas + " -> " + G.balls_per_game;
+    }
+    public static void LastBallUndo() { if (bpgWas >= 0) G.balls_per_game = bpgWas; bpgWas = -1; }
     public static int Ball() { return HasPlayers() ? G.ball : 0; }
 #if TCM
     public static int Player() { return HasPlayers() ? G.getCurrentPlayerIndex() : 0; }

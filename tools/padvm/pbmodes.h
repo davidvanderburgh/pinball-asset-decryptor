@@ -34,8 +34,8 @@
 #define PM_GM 48
 #define PM_CALLS 64                      /* PAD-2038: the game's calls to its two mode starts */
 #define PM_PATH 160
-#define PM_MAGIC 0x504d4436u             /* "PMD6": PAD-2137 added the co-op box (PMD5: PAD-2130's menu hint;
-                                            PMD4: PAD-2036's gauge and menu) */
+#define PM_MAGIC 0x504d4437u             /* "PMD7": PAD-2134's music mode rows (PMD6: PAD-2137's co-op box;
+                                            PMD5: PAD-2130's menu hint; PMD4: PAD-2036's gauge and menu) */
 
 typedef struct {
     char title[48];
@@ -255,10 +255,13 @@ static void pa_cfg(const char *v)
     if (it->nlines) PA.n++;
 }
 
+static void pbs_edge(int sw, int on);                            /* PAD-2134: pbsounds.h */
+
 /* a switch went made (on 1) or open: from the board's own read, any thread */
 static void pm_edge(int sw, int on)
 {
     if (sw >= 0 && sw < 256) PL.down[sw] = (uint8_t)(on ? 1 : 0);   /* PAD-2130: the page's held buttons */
+    pbs_edge(sw, on);                                             /* PAD-2134: sounds on shots, attract flippers */
     if (on && PA.n) {                                             /* PAD-2136: a press takes an attract item down */
         for (int i = 0; i < PA.nbtn; i++) if (PA.btn[i] == sw) { PA.press++; break; }
         for (int i = 0; i < PA.nsvc; i++) if (PA.svc[i] == sw) { PA.svc_press++; break; }
@@ -331,6 +334,12 @@ static void pbl_load(void);
 static void pbl_tick(void);
 static void pb_feed_arm(const char *dir);
 static int feed_count_name_ok(const char *s);                     /* PAD-2137: jjp_feed.c's, via pb_feed.h */
+static int pbs_wanted(const char *dir);                           /* PAD-2134: music modes and sounds (pbsounds.h) */
+static void pbs_cfg(const char *v);
+static void pbs_tick(int in_game);
+static void pbs_mus_loaded(void *m, const char *file);
+static void *pbs_mus_play(void *m);
+static void ps_load(void);
 
 /* $PADVM_DIR/padmodes.cfg -> PM; role 1 checks the program and finds the game's places */
 static void pm_init(void)
@@ -372,6 +381,7 @@ static void pm_init(void)
         else if (!strcmp(k, "levels"))                            /* PAD-2130: hc_on h1 h2 h3 h4 df_on df */
             sscanf(v, "%d %d %d %d %d %d %d", &PL.hc_on, &PL.hc[0], &PL.hc[1], &PL.hc[2], &PL.hc[3], &PL.df_on, &PL.df);
         else if (!strcmp(k, "pbuttons")) sscanf(v, "%d %d", &PL.btn[0], &PL.btn[1]);
+        else if (!strcmp(k, "sndshot")) pbs_cfg(v);               /* PAD-2134 */
         else if (!strcmp(k, "coop")) { PL.co_style = atoi(v) == 2 ? 2 : atoi(v) == 1 ? 1 : 0; PL.co = PL.co_style; }
         else if (!strcmp(k, "attract_item")) pa_cfg(v);           /* PAD-2136 */
         else if (!strcmp(k, "attract_every")) { int e = atoi(v); PA.every = e < 5 ? 5 : e > 3600 ? 3600 : e; }
@@ -486,7 +496,11 @@ static void pm_init(void)
     }
     free(ln);
     fclose(f);
-    if (!PM.n && (role == 2 || (!pbf_wanted(d) && !pbl_wanted(d)))) { say("modes: %s has no modes", p); return; }   /* PAD-2120: the feed alone */
+    /* PAD-2120: the feed alone; PAD-2134: vidprog draws the settings page's Music Mode rows, so sounds keep it on */
+    if (!PM.n && (role == 2 ? !pbs_wanted(d) : !pbf_wanted(d) && !pbl_wanted(d) && !pbs_wanted(d))) {
+        say("modes: %s has no modes", p);
+        return;
+    }
     for (int i = 0; i < PM.n; i++) {                              /* PAD-2130: each start scales from these */
         pm_mode_t *b = &PM.m[i];
         b->b_seconds = b->seconds; b->b_complete = b->complete; b->b_ball_save = b->ball_save;
@@ -980,6 +994,7 @@ static void pm_serve(int i)
 }
 
 #include "pbblocks.h"
+#include "pbsounds.h"
 
 /* ------------------------------------------------------- PAD-2130: handicap, difficulty and the operator's page */
 #define PL_HOLD 5.0
@@ -1029,18 +1044,22 @@ static void pl_levels(pm_mode_t *m, int up)
 static const char *const pl_co_name[3] = {"Off", "Co-op", "Teams"};
 static const char *const pl_co_key[3] = {"off", "coop", "teams"};
 
-static int pl_rows(void) { return (PL.hc_on ? 4 : 0) + (PL.df_on ? 1 : 0) + (PL.co_style ? 1 : 0); }
+static int pl_rows(void) { return (PL.hc_on ? 4 : 0) + (PL.df_on ? 1 : 0) + (PL.co_style ? 1 : 0) + ps_rows(); }
 
-/* PAD-2137: what the page's row is: 0 a player's handicap, 1 the difficulty, 2 Co-op Play */
+/* PAD-2137: what the page's row is: 0 a player's handicap, 1 the difficulty, 2 Co-op Play; PAD-2134: 3 Music Mode,
+   4 a music mode's loudness (pl_loud: which) */
 static int pl_kind(int row)
 {
-    int nh = PL.hc_on ? 4 : 0, nd = PL.df_on ? 1 : 0;
-    return row < nh ? 0 : row < nh + nd ? 1 : 2;
+    int nh = PL.hc_on ? 4 : 0, nd = PL.df_on ? 1 : 0, nc = PL.co_style ? 1 : 0;
+    return row < nh ? 0 : row < nh + nd ? 1 : row < nh + nd + nc ? 2 : row == nh + nd + nc ? 3 : 4;
 }
+
+static int pl_loud(int row) { return row - (PL.hc_on ? 4 : 0) - (PL.df_on ? 1 : 0) - (PL.co_style ? 1 : 0); }
 
 /* $PADVM_DIR/pad_settings.cfg: the operator's choices, over title.cfg's */
 static void pl_load(void)
 {
+    ps_load();                                                    /* PAD-2134: its rows, from sounds.cfg */
     snprintf(PL.path, sizeof PL.path, "%s/pad_settings.cfg", PM.dir);
     FILE *f = fopen(PL.path, "r");
     int got = 0;
@@ -1054,13 +1073,17 @@ static void pl_load(void)
                 for (int i = 0; i < 5; i++) if (!strcmp(v, pl_df_key[i])) { PL.df = i; got = 1; }
             } else if (!strcmp(k, "coop") && PL.co_style) {             /* PAD-2137 */
                 for (int i = 0; i < 3; i++) if (!strcmp(v, pl_co_key[i])) { PL.co = i; got = 1; }
-            }
+            } else if (!strcmp(k, "music_mode") && PS.n >= 2) { PS.mode = pl_clamp(atoi(v), 1, PS.n); got = 1; }   /* PAD-2134 */
+            else if (sscanf(k, "mloud%d", &n) == 1 && n >= 1 && n <= PS.n) { PS.loud[n] = pl_clamp(atoi(v), -12, 12); got = 1; }
         }
         fclose(f);
     }
     for (int i = 0; i < 4; i++) PL.hc[i] = pl_clamp(PL.hc[i], -3, 3);
     PL.df = pl_clamp(PL.df, 0, 4);
     if (!pl_rows()) return;
+    if (PS.n >= 2)
+        say("sounds: music mode %d \"%s\" of %d, its loudness %+d dB (%s)", PS.mode, PS.name[PS.mode], PS.n,
+            PS.loud[PS.mode], got ? PL.path : "nothing saved");
     say("modes: handicap %s%+d %+d %+d %+d, difficulty %s, co-op play %s (title.cfg, then %s)", PL.hc_on ? "" : "off ",
         PL.hc[0], PL.hc[1], PL.hc[2], PL.hc[3], PL.df_on ? pl_df_name[PL.df] : "off",
         PL.co_style ? pl_co_name[PL.co] : "no row", got ? PL.path : "nothing saved");
@@ -1079,6 +1102,10 @@ static void pl_save(void)
     for (int i = 0; i < 4; i++) fprintf(f, "hcap%d = %d\n", i + 1, PL.hc[i]);
     fprintf(f, "difficulty = %s\n", pl_df_key[PL.df]);
     if (PL.co_style) fprintf(f, "coop = %s\n", pl_co_key[PL.co]);    /* PAD-2137 */
+    if (PS.n >= 2) {                                              /* PAD-2134 */
+        fprintf(f, "music_mode = %d\n", PS.mode);
+        for (int m = 1; m <= PS.n; m++) fprintf(f, "mloud%d = %d\n", m, PS.loud[m]);
+    }
     fclose(f);
     if (rename(tmp, PL.path)) say("modes: settings page: NOT saved (%s: %s)", PL.path, strerror(errno));
 }
@@ -1091,14 +1118,24 @@ static void pl_show(void)
                         PL.row + 1, pl_rows());
     else if (kind == 1) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "CUSTOM MODE DIFFICULTY  (%d of %d)",
                                  PL.row + 1, pl_rows());
-    else snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "CO-OP PLAY  (%d of %d)", PL.row + 1, pl_rows());
-    int n = hcrow ? 7 : kind == 1 ? 5 : 3;
+    else if (kind == 2) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "CO-OP PLAY  (%d of %d)", PL.row + 1,
+                                 pl_rows());
+    else if (kind == 3) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "MUSIC MODE  (%d of %d)", PL.row + 1,
+                                 pl_rows());
+    else snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "MODE %d LOUDNESS  (%d of %d)", pl_loud(PL.row),
+                  PL.row + 1, pl_rows());
+    /* PAD-2134: Music Mode's choices are the modes' names; a loudness shows 7 of its -12..+12 dB about its value */
+    int lm = kind == 4 ? pl_loud(PL.row) : 0, lo = kind == 4 ? pl_clamp(PS.loud[lm] - 3, -12, 6) : 0;
+    int n = hcrow ? 7 : kind == 1 ? 5 : kind == 2 ? 3 : kind == 3 ? PS.n : 7;
     for (int j = 0; j < n; j++) {
         if (hcrow) snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%+d", j - 3);
+        else if (kind == 3) snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%s", PS.name[j + 1]);
+        else if (kind == 4) snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%+d dB", lo + j);
         else snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%s", kind == 1 ? pl_df_name[j] : pl_co_name[j]);
     }
     PM.sh->menu.n = n;
-    PM.sh->menu.sel = hcrow ? PL.hc[PL.row] + 3 : kind == 1 ? PL.df : PL.co;
+    PM.sh->menu.sel = hcrow ? PL.hc[PL.row] + 3 : kind == 1 ? PL.df : kind == 2 ? PL.co : kind == 3 ? PS.mode - 1
+                    : PS.loud[lm] - lo;
     PM.sh->menu.rgb = 0x40c0ff;
     PM.sh->menu.secs = PL.secs;
     snprintf(PM.sh->menu_hint, sizeof PM.sh->menu_hint, "LEFT: NEXT   RIGHT: CHANGE   BOTH: SAVE");
@@ -1115,6 +1152,7 @@ static void pl_close(const char *why)
     PM.sh->seq++;
     say("modes: settings page: CLOSED (%s), saved to %s: handicap %+d %+d %+d %+d, difficulty %s, co-op play %s", why,
         PL.path, PL.hc[0], PL.hc[1], PL.hc[2], PL.hc[3], pl_df_name[PL.df], PL.co_style ? pl_co_name[PL.co] : "no row");
+    if (PS.n >= 2) say("sounds: music mode %d \"%s\", its loudness %+d dB", PS.mode, PS.name[PS.mode], PS.loud[PS.mode]);
 }
 
 /* each tick, game process: the hold that opens the page, then its presses (each acts on its release) */
@@ -1151,7 +1189,14 @@ static void pl_tick(int in_game)
         }
         int kind = pl_kind(PL.row);
         if (k == 0) PL.row = (PL.row + 1) % pl_rows();
-        else if (kind == 2) {                                     /* PAD-2137 */
+        else if (kind == 3) {                                     /* PAD-2134 */
+            PS.mode = PS.mode % PS.n + 1;
+            say("modes: settings page: Music Mode = %d \"%s\"", PS.mode, PS.name[PS.mode]);
+        } else if (kind == 4) {
+            int m = pl_loud(PL.row);
+            PS.loud[m] = PS.loud[m] >= 12 ? -12 : PS.loud[m] + 1;
+            say("modes: settings page: Mode %d Loudness = %+d dB", m, PS.loud[m]);
+        } else if (kind == 2) {                                     /* PAD-2137 */
             PL.co = (PL.co + 1) % 3;
             say("modes: settings page: Co-op Play = %s", pl_co_name[PL.co]);
         } else if (kind == 0) {
@@ -1491,6 +1536,7 @@ static void pm_tick(void)
     int g = *PM.in_game, t = *PM.in_tilt, bo = *PM.in_bonus, up = *PM.player_up, bu = *PM.ball_up, pf = *PM.valid_playfield;
     pl_tick(g);                                                   /* PAD-2130: the operator's page */
     pa_tick(g);                                                   /* PAD-2136: the owner's attract items */
+    pbs_tick(g);                                                  /* PAD-2134: shots and attract sounds */
     if (g && !PM.last_in_game) co_game_start();                   /* PAD-2137: Co-op Play, latched */
     if (g && !PM.last_in_game)                                     /* a new game: every count starts again */
         for (int i = 0; i < PM.n; i++) {

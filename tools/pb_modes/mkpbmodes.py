@@ -1409,7 +1409,40 @@ def build_cfg(mode_dir, port, out_dir):
         f.write(cfg_text(modes, port, title=title))
         if os.path.isfile(shows):                   # PAD-2139: each show light's lamp number (pb_lights.h)
             f.write("".join("lampid %d %s\n" % (n, name) for n, name in light_ids(shows, port)))
+        f.write("".join(ln + "\n" for ln in sound_lines(mode_dir, port, modes)))   # PAD-2134
     return p, modes
+
+
+def sound_lines(mode_dir, port, modes=()):
+    """PAD-2134: what pbsounds.h needs from sounds.cfg that only the port knows: the flipper buttons for the settings
+    page's Music Mode rows (when level_lines did not write them), and each shot line as ``sndshot <switch number>
+    <t|m|-> <game mode address> <file> [<game mode name>]``. The swaps themselves pbsounds.h reads from sounds.cfg."""
+    cfg = os.path.join(mode_dir, ms().SOUNDS_CFG)
+    if not os.path.isfile(cfg):
+        return []
+    with open(cfg, encoding="utf-8") as f:
+        rows = [ln.rstrip("\r\n").split("\t") for ln in f if ln.strip() and not ln.startswith("#")]
+    nmodes = max([len(r[2].split("|")) for r in rows if r[0] == "modes" and len(r) > 2] or [0])
+    out = []
+    ids = port.get("switch_ids") or {}
+    if (nmodes >= 2 or any(r[0] == "attract" for r in rows)) and not level_lines(modes, port) \
+            and ids.get("left_button") is not None and ids.get("right_button") is not None:
+        out.append("pbuttons %d %d" % (ids["left_button"], ids["right_button"]))
+    names = {" ".join(n.replace("_", " ").split()).lower(): i for n, i in ids.items()}
+    gm = port.get("game_mode_addr") or {}
+    for r in rows:
+        if r[0] != "shot" or len(r) < 3:
+            continue
+        sw = names.get(" ".join(r[1].replace("_", " ").split()).lower())
+        if sw is None:
+            continue
+        mode = r[3].strip() if len(r) > 3 else ""
+        kind, addr = gm.get(mode, ["", ""]) if mode else ["", ""]
+        if mode and not addr:
+            continue                                # a game mode this version does not have: the shot never plays
+        out.append(" ".join(["sndshot", "%d" % sw, {"timed": "t", "mb": "m"}.get(kind, "-"), addr or "0", r[2]]
+                            + ([mode] if mode else [])))
+    return out
 
 
 def light_ids(shows, port):

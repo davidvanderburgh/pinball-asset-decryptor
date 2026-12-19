@@ -1186,8 +1186,8 @@ Proof (2026-12-18, Spike 3 rig, hidden and MUTED, this build's mode64.so, the ca
   started, 0% before.
 - Spoken scores: see docs/plans/pad1589_accessibility.md (carriers 651 830 110 251 104).
 
-0.95 newly takes EDITION (Attract Mode, id 31) and MUSIC MODE (Audio Content, id 29); 0.92 could not.
-
+0.95 newly takes EDITION (Attract Mode, id 31) and MUSIC MODE (Audio Content, id 29); 0.92 could not.
+
 EDITION and MUSIC MODE on 0.95 (`proofs/edmusproof.sh`, slot 8): MUSIC MODE set to 3, 1 and 2, each read back
 from the game's store; mode 3 played the 1100 Hz tone and mode 2 the 700 Hz tone (100% of the sound each, carried on
 request 651), and mode 1 the game's own sound. EDITION set to 2 and read back 2. Both are in `editions.SPIKE3_PROVEN`
@@ -1218,6 +1218,30 @@ and Top vuk), so STACK_BALLS_PROVEN leaves it out and the tab says so. A card Wr
 read back through the card's key: `/games/game -> pad/padmode/padmode.sh`, `game.target = star_wars_2025_le/game`,
 root-owned 0755 / 0644, mode.cfg with the census bits, game.port this port byte for byte.
 Tests: tests/test_pad1290_spike3_star_wars_2025_le.py.
+
+### Fallout LE 0.83 (PAD-2204)
+
+`ports/spike3/fallout_le-0.83.port` (the card `fallout_le-0_83_0_spike3`, program sha1 47f13be3...), Stern's
+December 2026 build, carried from the proven 0.82 port. `s3port.py` drafted it and the draft was merged into 0.82's
+layout. The switch, lamp and cabinet-light lines are 0.82's. Every event moved up 2 (ball start 0x27, ball end 0x36,
+game over 0x49) and the menu's message ids moved up 2 (MODE CHALLENGE's caption 1924, the co-op ball message 1258).
+Five lines needed placing by hand: switch_hit2, challenge_scores_gate, flipper_query_call, the message table and
+challenge_scores_table. All 73 sites match the program's words, and the same rules give 0.82's addresses back.
+`titles/fallout_le.env` now defaults to the 0.83 card and port.
+
+Proof (2026-12-18, Spike 3 rig, hidden and MUTED, this build's mode64.so, the card in the shared store):
+- CLOCK TEST scored 6 shots (+21,000,000) and ended on its clock.
+- MB TEST served its balls; "ours is over" at one ball.
+- Ball save: SAVE TEST's drain inside the save was served back and auto-plunged; SAVE CONTROL ended its ball at its
+  first drain.
+- Spare I/O: 110 switches in the switch struct; spare input 8:15 came as the mode's shot (twice), output 9:1 as the
+  pulse, the hold and OFF, as on 0.82.
+- PAD CHALLENGE: MODE CHALLENGE appended as entry 9 of 9, picked, its 30 s clock ended the mode, one ball, game over,
+  its own high score filed. The rig opens this menu with the flippers.
+- CLIP TEST: 0.83 rewrote its video bank (4ccd1a8c, now c1e46596); the clip covered 74% of the glass after the mode
+  started, 0% before. `clipproof.py` now skips a frame cut short when the run's cap stops the game.
+- EDITION and MUSIC MODE: MUSIC MODE set to 3, 1 and 2 and EDITION to 2, each read back from the store.
+- Spoken scores: carriers 1336 1330 1328 1333 1334, each 0.82's + 40 (the rig census).
 
 ### Transformers LE 1.00 (PAD-2204)
 

@@ -636,6 +636,7 @@ MULTIBALL_PROVEN = frozenset({
     # PAD-1288 2026-11-15 (Spike 3 rig slot 66, hidden, muted, s3proof.sh PROOF=mb TITLE=fallout_le): MB TEST on three
     # Junk target hits served 3 through the game's serve, scored 3 shots, ran its 40 s, drains 3-2-1, "ours is over"
     "fallout_le-0.82/spike3",
+    "fallout_le-0.83/spike3",      # PAD-2204 2026-12-18 (slot 7, hidden, muted, s3proof.sh PROOF=mb): 3 balls asked, served by the game, "ours is over" at 1 ball
     # PAD-1290 2026-11-15, the Spike 3 card (rig slot 192, hidden, muted, s3proof.sh PROOF=mb, a mode file started on Right
     # target x3): "3 balls asked for (3 in play now) ... the game is serving" through the game's serve, the mode ran its
     # 40 s and scored 3 shots, then "ours is over (1 ball in play)"
@@ -783,6 +784,7 @@ BALL_SAVE_PROVEN = frozenset({
     # TEST's 15 s save taken, the drain inside it served back (eject + auto plunger 1 s later), 3 shots scored 6,000,000
     # on that ball, the drain after the save ended it; the control without ball_save ended on its first drain, 5.9 s in
     "fallout_le-0.82/spike3",
+    "fallout_le-0.83/spike3",      # PAD-2204 2026-12-18 (slot 9/7, hidden, muted): SAVE TEST's 15 s save; the drain inside it served (ejected, auto plunged); the control ended on its first drain, 5.8 s in
     # PAD-1290 2026-11-15 (Spike 3 rig slots 190/191, hidden, muted, s3proof.sh PROOF=ballsave): SAVE TEST's 15 s save taken
     # ("the game is saving"), the drain inside it served back (trough eject + auto plunger), 3 shots scored 6,000,000 on
     # that ball and the drain after the save ended it; SAVE CONTROL (no ball_save) ended the ball on its first drain, 5.8 s in
@@ -1191,6 +1193,7 @@ CHALLENGE_MENU_FRAME_PROVEN = {
     "godzilla_pro-1.17": "PAD-2185 2026-12-16 rigbatch, the stock 1.17 card, hidden, muted, newbuild/chaljob.sh: MODE CHALLENGE appended (entry 4 of 4, the game-mode index 4); PAD CHALLENGE picked on the start menu, its mode started as the ball did (slot 0, player 1, 30 s)",
     "godzilla_le-1.17": "PAD-2185 2026-12-16 rigbatch --speed 1, the stock Premium/LE 1.17 card, hidden, muted, newbuild/chaljob.sh: MODE CHALLENGE appended (entry 4 of 4, the game-mode index 4); PAD CHALLENGE picked on the start menu; PAD CHALLENGE START (challenge pick): slot 0, player 1, 30 s (two earlier runs at 4x missed the menu)",
     "fallout_le-0.82/spike3": "PAD-1369, 2026-11-17 (Spike 3 rig, hidden, muted, the set spike3_modes.plan built from the library card): MODE CHALLENGE appended as entry 9 of 9 (Standard's index again, lettered CHALLENGE / PAD CHALLENGE), picked; START (challenge pick) as the ball started, its ball launched for the player, its clock ended the ball (0x935490), the extra-ball test refused, one ball (the game's Standard plays 4), GAME OVER, PAD CHALLENGE's own high score filed",
+    "fallout_le-0.83/spike3": "PAD-2204, 2026-12-18 (Spike 3 rig, hidden, muted, PAD CHALLENGE `challenge new` on the 0.83 card; the menu opens with both flipper buttons in attract): MODE CHALLENGE appended as entry 9 of 9 (the game-mode index 1), shown and picked; START (challenge pick), its 30 s clock ended the ball, one ball, the extra ball not played, GAME OVER, PAD CHALLENGE's own high score filed",
     "pokemon_le-0.82/spike3": "PAD-1369, 2026-11-17 (Spike 3 rig, hidden, muted, the set spike3_modes.plan built from the library card): MODE CHALLENGE appended as entry 3 of 3, picked; START (challenge pick) as the ball started, launched for the player, the drain ended the ball with the mode, the extra-ball test refused, one ball, GAME OVER, PAD CHALLENGE's own high score filed",
     "pokemon_le-0.87/spike3": "PAD-1504, 2026-11-22 (Spike 3 rig, hidden, muted, PAD CHALLENGE `challenge new` on the 0.87 card): the start menu 0.87 rebuilt for TOURNAMENT, its count kept as the last index (challenge_menu_frame_count_last); MODE CHALLENGE appended as entry 3 of 3, picked; START (challenge pick) as the ball started, launched for the player, its 30 s clock ended the ball, the extra-ball test refused, one ball, GAME OVER, PAD CHALLENGE's own high score filed; beside Prolonged Competition both appended (3 of 3, 4 of 4)",
     "pokemon_pro-0.87/spike3": "PAD-1506, 2026-11-24 (Spike 3 rig, hidden, muted, PAD CHALLENGE `challenge new` on the Pro 0.87 card; the menu opens with both flipper buttons in attract): MODE CHALLENGE appended as entry 3 of 3, shown and picked; START (challenge pick) as the ball started, launched for the player, its 30 s clock ended the ball, one ball, the extra-ball test refused, PAD CHALLENGE's own high score filed; Prolonged Competition beside it went on as entry 4 of 4 and game 1 played as Competition",
@@ -3073,6 +3076,7 @@ TITLE_SCENES = {
     "pokemon_le-0.88/spike3": dict(bank="ff9a569d6051d790a26da3ca1174e493", clip_proven=True),   # PAD-2016: 60ed7e50 again, its scene.radium changed in 0.88 (285 clips); 2026-12-09: CLIP TEST's JUKEBOX_LOOP4 played from the tick, still drawing 1 s on
     "pokemon_pro-0.88/spike3": dict(bank="ff9a569d6051d790a26da3ca1174e493", clip_proven=True),   # PAD-2016: the LE 0.88's bank byte for byte; 2026-12-09: the same clip, the game decoding it (s3vid) as the mode began
     "fallout_le-0.82/spike3": dict(bank="4ccd1a8c8814e7db01666271105f6cc7", clip_proven=True),   # 60ed7e50, its only bank; 2026-11-18: 64% at 1-3 s, 0% before and at 8 s
+    "fallout_le-0.83/spike3": dict(bank="c1e465960f9bf365b3831e6150ecaba4", clip_proven=True),   # PAD-2204 2026-12-18: 0.83 rewrote 60ed7e50; 74% after the start, 0% before
     "transformers_mtmte_le-0.96/spike3": dict(bank="26d398bdc2be14090caf149bb4d34210", clip_proven=True),   # 60ed7e50, its only bank; 2026-11-18: 33-35% at 0-3 s (the play screen's video), 0% before and at 8 s
     "transformers_mtmte_le-1.00/spike3": dict(bank="af6607879614762af86c0ab83651a167", clip_proven=True),   # PAD-2204: 60ed7e50 rewritten; 2026-12-18 clipproof.sh: 38.9% of the glass
     "star_wars_le-1.31": dict(screen_proven=True, hud="9183de0da4e6ed603f16064ec7a8493b", bank="8d984a6a6e50a1d50241c80c0edab0b5", clip_proven=True),   # PAD-420 2026-10-08 media proof (stock card, hidden, muted; the ball-start hero / path choice confirmed with the Action Button first): our screen and clip seen on the glass (magenta 44% clip, 45% screen, 0.0% before)
@@ -3680,6 +3684,7 @@ SPARE_IO_PROVEN = frozenset({
     "star_wars_2025_pro-0.84/spike3",  # 84 switches; 9:13; outputs 1:1 8:6 9:5
     "transformers_mtmte_le-0.96/spike3",   # 96 switches; 9:14; outputs 1:1 9:0 13:1
     "transformers_mtmte_le-1.00/spike3",   # PAD-2204: 96 switches; 9:14; output 9:0
+    "fallout_le-0.83/spike3",      # PAD-2204: 110 switches; 8:15 -> shot twice; 9:1 as n9 40 01 c8 03, the held .. 3c 2c 01, OFF n9 4d 01
     "walking_dead_remastered_le-0.92/spike3",   # 90 switches; 8:12; output 1:1
     "walking_dead_remastered_le-0.95/spike3",   # PAD-2204: 90 switches; 8:12; output 9:1
 })

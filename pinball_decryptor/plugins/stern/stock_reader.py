@@ -98,6 +98,7 @@ KNOWN_STOCK = {
     "6d5e36bf2c06bded7710a7d82dce7332f634bda7": "ac_dc_remastered 0.87.0",
     "f0d0080b86c2646d31a7844c1735fed781d2f0d2": "fallout_le 0.81.0",
     "19081048c0b2427efca8c05775efb109e13689da": "fallout_le 0.82.0",
+    "47f13be3893e5990d10532df9909860d612f43a0": "fallout_le 0.83.0",
     "36560010984f742b74fb8e582f7465c76e852e3d": "pokemon_le 0.82.0",
     "6ef2e77c1b01da92503022b8095b17403cd3d221": "pokemon_pro 0.87.0",
     "0dce21f0e6720e49050bb77f34d79a6857e7485f": "pokemon_le 0.88.0",    # PAD-2016

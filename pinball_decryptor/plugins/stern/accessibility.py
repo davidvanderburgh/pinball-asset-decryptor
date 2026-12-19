@@ -357,6 +357,7 @@ def is_spike3(prof):
 #: record while one of them is being said, so a carrier the game plays at another moment still plays its own sound.
 SPEAK_CARRIERS_A64 = {
     "fallout_le_0_82_spike3": (1296, 1290, 1288, 1293, 1294),
+    "fallout_le_0_83_spike3": (1336, 1330, 1328, 1333, 1334),   # PAD-2204: each 0.82's + 40 (the rig census)
     "pokemon_le_0_82_spike3": (416, 442, 578, 471, 526),
     "pokemon_le_0_87_spike3": (469, 495, 633, 524, 581),     # PAD-1727: its census heard 468 and 466, as Pro's
     "pokemon_pro_0_87_spike3": (469, 495, 633, 524, 581),

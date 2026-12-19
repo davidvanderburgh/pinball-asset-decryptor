@@ -172,6 +172,7 @@ SPIKE3_PROVEN = frozenset({
     "fallout_le-0.82",
     "transformers_mtmte_le-0.96",
     "transformers_mtmte_le-1.00",   # PAD-2204: the same menu and spare setting as 0.96
+    "fallout_le-0.83",              # PAD-2204: the rig walk set EDITION 2, read back from the store
     "pokemon_le-0.87",               # PAD-1505: 0.87's menu has the spare setting 0.82's lacks
     "pokemon_pro-0.87",              # PAD-1553: the Pro 0.87's menu is the LE 0.87's, the same spare setting
     "pokemon_le-0.88",               # PAD-2016: 0.88's menu is 0.87's, the same spare setting

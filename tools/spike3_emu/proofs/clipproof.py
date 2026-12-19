@@ -55,7 +55,11 @@ def measure(before, afters):
     print("%-28s %5.1f%%  (before)" % (os.path.basename(before), b))
     shares = []
     for p in afters:
-        shares.append(magenta(p))
+        try:
+            shares.append(magenta(p))
+        except OSError as e:                  # a frame cut short as the run's cap stopped the game
+            print("%-28s  unreadable (%s)" % (os.path.basename(p), e))
+            continue
         print("%-28s %5.1f%%" % (os.path.basename(p), shares[-1]))
     ok, line = verdict(b, shares)
     print(line)

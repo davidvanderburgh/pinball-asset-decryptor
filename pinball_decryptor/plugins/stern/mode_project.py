@@ -2229,8 +2229,7 @@ VIDEO_SITES = ("switch_edge", "flippers_off", "flippers_on", "coop_add_player", 
 VIDEO_PROVEN_SPIKE3 = frozenset((
     "star_wars_elg-1.10/spike3",                 # PAD-1673 stages 2 and 4: 15/15, the control, Night Harbour played
     "star_wars_2025_le-0.96/spike3",             # PAD-1673: 16/16 (Action is its LOCKDOWN BUTTON)
-    "star_wars_2025_le-0.98/spike3",             # PAD-2204: 15/16, every check but the control's
-                                                 # "Start adds player 2", which fails on Fallout 0.82 too with today's rig
+    "star_wars_2025_le-0.98/spike3",             # PAD-2204: 16/16, the control with a coin first
     "star_wars_2025_pro-0.84/spike3",            # PAD-1673: 16/16
     "star_wars_2025_pro-0.98/spike3",            # PAD-2204: 16/16, the control with a coin first
     "walking_dead_remastered_le-0.92/spike3",    # PAD-1673: 16/16

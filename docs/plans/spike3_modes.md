@@ -1244,8 +1244,8 @@ Proof (2026-12-19, Spike 3 rig, hidden and MUTED, this build's mode64.so, the ca
 - EDITION and MUSIC MODE: new on this title. 0.96's menu had no setting to spare; 0.98's has one. MUSIC MODE set to
   3, 1 and 2 (mode 2's tone played) and EDITION to 2, each read back from the store.
 - Spoken scores: carriers 233 282 624 703 99, each 0.96's + 1 or + 2 (the rig census).
-- Screen game: 15 of 16. The one miss is the control's check that a Start the game hears adds player 2, which fails
-  the same way on Fallout 0.82 and 0.83 with today's rig.
+- Screen game: 16 of 16, the control included (a coin first: the game is not on free play, so the coins that
+  started the game left no credit for player 2).
 
 ### Star Wars 2025 Pro 0.98 (PAD-2204)
 

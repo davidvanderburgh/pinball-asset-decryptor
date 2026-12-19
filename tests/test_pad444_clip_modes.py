@@ -7,6 +7,7 @@ the bank, the project record) and on the real Godzilla 1.16 game programs where 
 on this machine (skipped elsewhere, as on CI). The Video tab's side runs in the web harness with
 the card's reading stubbed."""
 
+from tests import stern_cards
 import json
 import os
 import struct
@@ -23,8 +24,8 @@ from tests.webui_harness import web_app
 GIGAN = "cmode_battle_vs_gigan"
 TAG = "cmode_battle_vs_ghidorah_and_gigan"
 CARDS = os.environ.get("PAD444_CARDS", r"D:\Pinball\images\Stern\spike2")
-PRO116 = os.path.join(CARDS, "godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw")
-LE116 = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+PRO116 = stern_cards.in_library(CARDS, "godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw")
+LE116 = stern_cards.in_library(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 BANK_DIR = "auto_loaded/" + VB.GODZILLA_PRO_BANK
 
 

@@ -9,6 +9,7 @@ literal, a pointer in a table) and asks for sounds by a constant, records of a c
 sound, and display-effect classes whose virtuals answer a clip and its sound. The real cards
 are checked where they are on this machine (skipped elsewhere, as on CI)."""
 
+from tests import stern_cards
 import json
 import os
 import struct
@@ -634,7 +635,7 @@ def test_a_sound_reading_that_fails_never_takes_the_modes_with_it(monkeypatch):
 
 # ---- the real cards (David's machine) ----------------------------------------------------------
 CARDS = os.environ.get("PAD444_CARDS", r"D:\Pinball\images\Stern\spike2")
-REAL = [os.path.join(CARDS, n) for n in ("godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw",
+REAL = [stern_cards.in_library(CARDS, n) for n in ("godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw",
                                          "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")]
 
 

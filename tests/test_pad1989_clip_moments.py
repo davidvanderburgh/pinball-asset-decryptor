@@ -6,6 +6,7 @@ The emulator (artifacts/PAD-1989/emu3, emu4, LE 1.16) showed the hurry-up itself
 ``planetx_award4``, the stage jackpots' pool), picked by the same code the stage jackpots call.
 The build gives the award table a row more and points the collect at it."""
 
+from tests import stern_cards
 import json
 import os
 import struct
@@ -19,8 +20,8 @@ from tests.test_webui_video import _project, _row, _rels, _scan, _wait
 from tests.webui_harness import web_app
 
 CARDS = os.environ.get("PAD444_CARDS", r"D:\Pinball\images\Stern\spike2")
-LE116 = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
-PRO116 = os.path.join(CARDS, "godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw")
+LE116 = stern_cards.in_library(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+PRO116 = stern_cards.in_library(CARDS, "godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw")
 KEY = CM.MOMENT + MO.PX_COLLECT
 PX = "cmode_planet_x_multiball"
 

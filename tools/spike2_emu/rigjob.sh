@@ -57,6 +57,8 @@ job_died_why() {
 
 job_begin() {                     # <key> <card>
     KEY=${1:?job_begin <key> <card>}; CARD=${2:?job_begin <key> <card>}
+    # PAD-2204: a replaced build lives in its folder's "older versions"
+    [ -e "$CARD" ] || [ ! -e "$(dirname "$CARD")/older versions/$(basename "$CARD")" ] || CARD="$(dirname "$CARD")/older versions/$(basename "$CARD")"
     GAME=${KEY%-*}
     DUMP=$ROOT/dump
     LIST=$DUMP/tables/$GAME/switch_list.txt

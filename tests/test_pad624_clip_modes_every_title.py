@@ -8,6 +8,7 @@ Three ways a title's rules are classes, each read for its modes (:func:`.clip_mo
 line. Checked on synthetic class models, in the web harness, and on the real X-Men and Venom
 programs where the cards are on this machine (skipped elsewhere, as on CI)."""
 
+from tests import stern_cards
 import json
 import os
 
@@ -20,8 +21,8 @@ from tests.test_webui_video import _project, _scan, _wait
 from tests.webui_harness import web_app
 
 CARDS = os.environ.get("PAD444_CARDS", r"D:\Pinball\images\Stern\spike2")
-XMEN = os.path.join(CARDS, "uncanny_xmen_pro-0_98_0.Release.16G.sdcard.raw")
-VENOM = os.path.join(CARDS, "venom_pro-1_07_0.Release.8G.sdcard.raw")
+XMEN = stern_cards.in_library(CARDS, "uncanny_xmen_pro-0_98_0.Release.16G.sdcard.raw")
+VENOM = stern_cards.in_library(CARDS, "venom_pro-1_07_0.Release.8G.sdcard.raw")
 
 
 def _model(**bases):

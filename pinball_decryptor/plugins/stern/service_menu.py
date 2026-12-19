@@ -879,7 +879,7 @@ def pages(raw, rows):
              else category_names(t))
     # round 4: every Machine Settings page, in the menu's order, whether or not one of ours is on it (the menu as it
     # is, to see before adding to it), and any other page that carries one of ours after them
-    machine = _machine_pages(t, table)
+    machine = _machine_pages(t, table, names)
     # round 5: a page of our own (menu_settings.own_page) is listed in its place among them, by its new name
     machine = sorted(set(machine) | {s.category for s in own if s.category in MACHINE_PAGES})
     # Simon (2026-12-02): Custom Code is listed for its sub-pages too - when anything is left on it
@@ -1055,12 +1055,22 @@ def category_names(t):
     return out
 
 
-def _machine_pages(t, table):
-    """The Machine Settings pages, in the menu's order: categories 8-17 that have rows (:data:`MACHINE_PAGES`)."""
+#: PAD-2204: Machine Settings pages a Spike 3 game fills itself as it runs (its node boards' devices and coils, its
+#: sound content), so the program's table gives them no rows, yet the machine lists them (WD Remastered LE 0.95 on
+#: the rig: Machine Operation, Device Enables, Coil Settings, LCD/Lamp, ... Audio Content, ...; Wireless Audio
+#: Devices, empty as well, is not listed)
+RUNTIME_PAGES = ("Device Enables", "Coil Settings", "Audio Content")
+
+
+def _machine_pages(t, table, names=None):
+    """The Machine Settings pages, in the menu's order: categories 8-17 that have rows (:data:`MACHINE_PAGES`), and
+    on Spike 3 the pages the game fills as it runs (:data:`RUNTIME_PAGES`, by their *names*)."""
     have = {c for c, k, _i in table.records if k == MS.KIND_ADJUSTMENT}
     if t.elem == 44:
         for i in range(FEATURE_FIRST, t.count):
             have.add(struct.unpack_from("<H", t.data, _desc(t, i) + OFF_CATEGORY)[0])
+    if getattr(t, "wide", False) and names:   # parity: dispatch, Spike 2 gives these pages rows of their own
+        have |= {c for c, n in names.items() if n in RUNTIME_PAGES}
     return sorted(c for c in have if c in MACHINE_PAGES)
 
 

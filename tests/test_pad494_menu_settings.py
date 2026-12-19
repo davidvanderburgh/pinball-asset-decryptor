@@ -7,6 +7,7 @@ Godzilla Premium/LE 1.16 (Music Mode first on Audio Content, editable 1..3, the 
 NVM mirror under SHA1("MUSIC MODE")); these tests pin the reading and the patch on the real
 Godzilla 1.16 programs where the cards are on this machine (skipped elsewhere, as on CI)."""
 
+from tests import stern_cards
 import os
 import struct
 
@@ -16,8 +17,8 @@ from pinball_decryptor.plugins.stern import menu_settings as MS
 from pinball_decryptor.plugins.stern.adjustments import AdjustmentTable, menu_label
 
 CARDS = os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2")
-PRO116 = os.path.join(CARDS, "godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw")
-LE116 = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+PRO116 = stern_cards.in_library(CARDS, "godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw")
+LE116 = stern_cards.in_library(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 NAMES = ["Standard", "Orchestral", "Heisei"]
 
 

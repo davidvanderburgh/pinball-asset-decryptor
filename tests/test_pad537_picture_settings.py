@@ -9,6 +9,7 @@ accepted changing the whole screen at once, the test card for 15 s, the values k
 reboot); these tests pin the parts on the real Godzilla 1.16 programs where the cards are on this
 machine (skipped elsewhere, as on CI) and everything that needs no card everywhere."""
 
+from tests import stern_cards
 import os
 import re
 
@@ -31,8 +32,8 @@ REPO = os.path.dirname(HERE)
 RUNTIME = os.path.join(REPO, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c")
 COLOUR_C = os.path.join(REPO, "tools", "spike2_emu", "codeselect", "colour.c")
 CARDS = os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2")
-PRO116 = os.path.join(CARDS, "godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw")
-LE116 = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+PRO116 = stern_cards.in_library(CARDS, "godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw")
+LE116 = stern_cards.in_library(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 
 
 def _read(path):

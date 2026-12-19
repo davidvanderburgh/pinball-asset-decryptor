@@ -2,6 +2,7 @@
 crashed with ``'NoneType' object has no attribute 'hud_scene'`` (the profile chain left the feed's out,
 fixed in PAD-1255). The pick is now one helper: every feature's profile is handed to it, and a build with
 no title at all refuses in plain words instead of an AttributeError."""
+from tests import stern_cards
 import re
 
 import pytest
@@ -32,7 +33,7 @@ def test_no_title_at_all_says_so_in_words():
     assert "Extract" in str(e.value)
 
 
-ST_CARD = r"D:\Pinball\images\Stern\spike2\stranger_things-1_13_0.Release.8G.sdcard.raw"
+ST_CARD = stern_cards.card(r"D:\Pinball\images\Stern\spike2\stranger_things-1_13_0.Release.8G.sdcard.raw")
 
 
 def test_a_real_stranger_things_profile_reaches_scene_rels(tmp_path):

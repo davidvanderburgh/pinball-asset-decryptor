@@ -17,6 +17,7 @@ What is worth failing on:
     build has not is left out;
   * THE PREVIEW PAINTS A LIGHT AS THE RUNTIME DOES: the blade's pixel, the speaker's average, dark past the end.
 """
+from tests import stern_cards
 import json
 import os
 
@@ -43,7 +44,7 @@ def _read(path):
 
 def _card(name):
     for d in IMG_DIRS:
-        p = os.path.join(d, name)
+        p = stern_cards.in_library(d, name)
         if os.path.isfile(p):
             return p
     pytest.skip("the card %s is not here" % name)

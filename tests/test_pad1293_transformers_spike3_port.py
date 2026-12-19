@@ -86,7 +86,7 @@ def test_the_port_carries_the_census_ids_the_core_and_none_of_star_wars_elg_cont
 
 def test_the_proof_title_names_the_ports_bits():
     env = (PROOFS / "titles" / "transformers_mtmte_le.env").read_text(encoding="utf-8")
-    assert "PORTNAME=${PORTNAME:-transformers_mtmte_le-0.96.port}" in env
+    assert "PORTNAME=${PORTNAME:-transformers_mtmte_le-1.00.port}" in env   # PAD-2204: 1.00 by default, the same bits
     assert "TRIGGER_SW=${TRIGGER_SW:-MEGATRON TARGET LEFT}" in env and "TRIGGER_BITS=${TRIGGER_BITS:-0x4}" in env
     # Right orbit 0x2, Center loop 0x2000000, Left orbit 0x200000000 - the port's own lines
     e = _entries(PORT.read_text(encoding="utf-8"))

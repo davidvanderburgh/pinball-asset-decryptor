@@ -1165,6 +1165,39 @@ EDITION and MUSIC MODE on 0.88 (PAD-2016, both cards, the rig walks of PAD-1505 
 A stock/custom dual-boot card (mks3multi) has no version gate and takes 0.88.
 Tests: tests/test_pad2016_pokemon_088_ports.py (with PAD_S3_PROGRAMS holding pokemon_*-0.88.game).
 
+### The Walking Dead Remastered LE 0.95 (PAD-2204)
+
+`ports/spike3/walking_dead_remastered_le-0.95.port` (the card `walking_dead_remastered_le-0_95_0_spike3`), Stern's
+December 2026 build, carried from the proven 0.92 port: `s3port.py` drafted it, and every line is 0.92's with 0.95's
+addresses. `titles/walking_dead_remastered_le.env` now defaults to the 0.95 card and port (CARD and PORTNAME can still
+be set to run 0.92). Its start menu opens on both flippers held in attract, the right one let go first, so the
+challenge proof needs `MENU_OPEN=flippers MENU_STAGGER=1`.
+
+Proof (2026-12-18, Spike 3 rig, hidden and MUTED, this build's mode64.so, the card in the shared store):
+- SAVE TEST served the drain inside its save back, and SAVE CONTROL ended the ball on its first drain; MB TEST served
+  its balls and its clock ended it.
+- Switch shots and their edges scored as on 0.92.
+- Spare I/O: 90 switches in the switch struct; spare input 8:12 came as the mode's shot, output 9:1 as the pulse, the
+  held command and its OFF.
+- Screen game 16/16; its control 15/16, the control's timing as on Pokemon 0.88.
+- PAD CHALLENGE: on the start menu after the game's own two entries, picked, START as the ball started, launched,
+  its 30 s clock ended the ball, one ball, the extra ball refused, its own high score filed and shown in attract.
+- CLIP TEST (`proofs/clipproof.sh`): the new bank f7602695 played, 41.5% of the glass from 1 s after the mode
+  started, 0% before.
+- Spoken scores: see docs/plans/pad1589_accessibility.md (carriers 651 830 110 251 104).
+
+0.95 newly takes EDITION (Attract Mode, id 31) and MUSIC MODE (Audio Content, id 29); 0.92 could not.
+
+EDITION and MUSIC MODE on 0.95 (`proofs/edmusproof.sh`, slot 8): MUSIC MODE set to 3, 1 and 2, each read back
+from the game's store; mode 3 played the 1100 Hz tone and mode 2 the 700 Hz tone (100% of the sound each, carried on
+request 651), and mode 1 the game's own sound. EDITION set to 2 and read back 2. Both are in `editions.SPIKE3_PROVEN`
+and `spike3_music.PROVEN`. The walk boots the grown program on the stock card, not a multi-boot Write.
+The walk found two things the app got wrong, both fixed here: the Try it staging copied the grown program without
+its execute bit (`spike3_modes.stage_try_it_scenes` now sets it), and the Service menu tab's Machine Settings list
+left out the pages a Spike 3 game fills as it runs, Device Enables, Coil Settings and Audio Content, which the
+machine lists though the table gives them no rows (`service_menu.RUNTIME_PAGES`; Wireless Audio Devices, empty too,
+is not listed). The game plays at 44.1 kHz, as the app assumes; the walk reads the rate off s3alsa's line.
+
 ### Star Wars 2025 LE 0.96 (PAD-1290)
 
 `ports/spike3/star_wars_2025_le-0.96.port` (program sha1 91fb0281...), drafted from ELG's Spike 3 port: every core site
@@ -1185,6 +1218,121 @@ and Top vuk), so STACK_BALLS_PROVEN leaves it out and the tab says so. A card Wr
 read back through the card's key: `/games/game -> pad/padmode/padmode.sh`, `game.target = star_wars_2025_le/game`,
 root-owned 0755 / 0644, mode.cfg with the census bits, game.port this port byte for byte.
 Tests: tests/test_pad1290_spike3_star_wars_2025_le.py.
+
+### Star Wars 2025 LE 0.98 (PAD-2204)
+
+`ports/spike3/star_wars_2025_le-0.98.port` (the card `star_wars_2025_le-0_98_0_spike3`, program sha1 61ab788c...),
+Stern's December 2026 build, carried from the proven 0.96 port. `s3port.py` drafted it and the draft was merged into
+0.96's layout. The switch, lamp, cabinet-light and event lines are 0.96's: the census found the same 27 switch ids
+(`titles/star_wars_2025_le-0.96.switch_ids` still holds). 0.98 added TOURNAMENT to the start menu, so the menu's list
+moved to sp+440 and holds 12 entries, COMPETITION is index 3, and the message ids moved (BALL %d 1256, STANDARD 1915,
+NORMAL PLAY 1916, COMPETITION 1920, CHALLENGE 1922). Ten lines needed placing by hand: coil_off,
+challenge_scores_gate, challenge_end_ball, flipper_query_call, device_fire_0 to 3, the message table and
+challenge_scores_table. All 73 sites match the program's words. `titles/star_wars_2025_le.env` now defaults to the
+0.98 card and port.
+
+Proof (2026-12-19, Spike 3 rig, hidden and MUTED, this build's mode64.so, the card in the shared store):
+- CLOCK TEST started on Right spinner opto x3, scored 6 shots (+21,000,000) on Left orbit, At-at target and Right
+  orbit, and ended on its clock.
+- MB TEST served its balls; "ours is over" at one ball.
+- Ball save: SAVE TEST's 15 s save, the game saving; SAVE CONTROL ended its ball at its first drain.
+- Spare I/O: 87 switches in the switch struct; spare input 9:15 came as the mode's shot, outputs 1:1, 8:6, 9:0 and
+  13:0 fired and were let go, as on 0.96.
+- PAD CHALLENGE: MODE CHALLENGE appended as entry 8 of 8, shown and picked, its 30 s clock ended the ball through the
+  game's own call, its own high score kept. The rig opens this menu with the flippers.
+- CLIP TEST: the video bank is 0.96's (f4eba4ba); the clip covered 53% of the glass after the mode started, 0% before.
+- EDITION and MUSIC MODE: new on this title. 0.96's menu had no setting to spare; 0.98's has one. MUSIC MODE set to
+  3, 1 and 2 (mode 2's tone played) and EDITION to 2, each read back from the store.
+- Spoken scores: carriers 233 282 624 703 99, each 0.96's + 1 or + 2 (the rig census).
+- Screen game: 16 of 16, the control included (a coin first: the game is not on free play, so the coins that
+  started the game left no credit for player 2).
+
+### Star Wars 2025 Pro 0.98 (PAD-2204)
+
+`ports/spike3/star_wars_2025_pro-0.98.port` (the card `star_wars_2025_pro-0_98_0_spike3`, program sha1 7baea3b4...).
+Pro 0.98 runs LE 0.98's code, not Pro 0.84's. `s3port.py` paired 14,485 of its functions with the LE 0.98 program
+(10,891 with Pro 0.84's, 16 sites left unplaced), `fuzzy.py` placed all ten of LE 0.98's hand-placed sites at 32 of 32
+words, and the start menu's frame and the challenge scores gate match LE 0.98's word for word. So the port's sites,
+data, values and events are LE 0.98's at Pro 0.98's own addresses (message table 0x00902058, BALL %d 1256, challenge
+scores table 0x008f42b0), and its switch, lamp and cabinet-light lines are Pro 0.84's: the census found the same 27
+switch ids. The cabinet buttons are the LE's (Action is LOCKDOWN BUTTON, 26). `titles/star_wars_2025_pro.env` now
+defaults to the 0.98 card and port.
+
+Proof (2026-12-19, Spike 3 rig, hidden and MUTED, this build's mode64.so, the card in the shared store):
+- CLOCK TEST scored 6 shots (+21,000,000) and ended on its clock.
+- MB TEST asked for 3 balls, 3 in play, scored 3 shots (+6,000,000); "ours is over" at one ball. A stacked multiball
+  was held back while it ran (a multiball is running), then started on its trigger and ended on its clock.
+- Ball save: SAVE TEST's 15 s save, the game saving; the drain inside it was served back and the drain after it ended
+  the ball. SAVE CONTROL ended its ball at its first drain.
+- Spare I/O: 84 switches in the switch struct; spare input 9:13 closed and opened, outputs 1:1, 8:6 and 9:5 took one
+  command each, as on 0.84.
+- PAD CHALLENGE: MODE CHALLENGE appended as entry 8 of 8 (caption CHALLENGE, entry PAD CHALLENGE), picked, its clock
+  ended it, and its own high score went in category 1's place. The rig opens this menu with the flippers.
+- CLIP TEST: the video bank is 0.84's (4b0834cc); the clip covered 53% of the glass after the mode started, 0% before.
+- EDITION and MUSIC MODE: new on the Pro. 0.84's menu had no setting to spare; 0.98's (the LE 0.98's) has one. MUSIC
+  MODE set to 3, 1 and 2 (mode 2's tone played) and EDITION to 2, each read back from the store.
+- Spoken scores: carriers 233 282 624 703 99, the LE 0.98's (the rig census).
+- Screen game: 16 of 16, the control included (a coin first: the game is not on free play).
+
+### Fallout LE 0.83 (PAD-2204)
+
+`ports/spike3/fallout_le-0.83.port` (the card `fallout_le-0_83_0_spike3`, program sha1 47f13be3...), Stern's
+December 2026 build, carried from the proven 0.82 port. `s3port.py` drafted it and the draft was merged into 0.82's
+layout. The switch, lamp and cabinet-light lines are 0.82's. Every event moved up 2 (ball start 0x27, ball end 0x36,
+game over 0x49) and the menu's message ids moved up 2 (MODE CHALLENGE's caption 1924, the co-op ball message 1258).
+Five lines needed placing by hand: switch_hit2, challenge_scores_gate, flipper_query_call, the message table and
+challenge_scores_table. All 73 sites match the program's words, and the same rules give 0.82's addresses back.
+`titles/fallout_le.env` now defaults to the 0.83 card and port.
+
+Proof (2026-12-18, Spike 3 rig, hidden and MUTED, this build's mode64.so, the card in the shared store):
+- CLOCK TEST scored 6 shots (+21,000,000) and ended on its clock.
+- MB TEST served its balls; "ours is over" at one ball.
+- Ball save: SAVE TEST's drain inside the save was served back and auto-plunged; SAVE CONTROL ended its ball at its
+  first drain.
+- Spare I/O: 110 switches in the switch struct; spare input 8:15 came as the mode's shot (twice), output 9:1 as the
+  pulse, the hold and OFF, as on 0.82.
+- PAD CHALLENGE: MODE CHALLENGE appended as entry 9 of 9, picked, its 30 s clock ended the mode, one ball, game over,
+  its own high score filed. The rig opens this menu with the flippers.
+- CLIP TEST: 0.83 rewrote its video bank (4ccd1a8c, now c1e46596); the clip covered 74% of the glass after the mode
+  started, 0% before. `clipproof.py` now skips a frame cut short when the run's cap stops the game.
+- EDITION and MUSIC MODE: MUSIC MODE set to 3, 1 and 2 and EDITION to 2, each read back from the store.
+- Spoken scores: carriers 1336 1330 1328 1333 1334, each 0.82's + 40 (the rig census).
+
+### Transformers LE 1.00 (PAD-2204)
+
+`ports/spike3/transformers_mtmte_le-1.00.port` (the card `transformers_mtmte_le-1_00_0_spike3`, program sha1
+a7343255...), Stern's December 2026 build, carried from the proven 0.96 port. `s3port.py` drafted it and the draft
+was merged into 0.96's layout. The switch, lamp and cabinet-light lines are 0.96's: the census found the same 37
+switch ids, and the lamp table gives all 89 lamps the same ids. Every event moved up 2 (game start 0x4f, ball end
+0x36) and the menu's message ids moved up 2 (MODE CHALLENGE's caption 1924). Four lines needed placing by hand:
+surface_set_video by its callers, challenge_scores_gate, the message table and challenge_scores_table (the pointer
+just before challenge_scores_count). The same rules give 0.96's addresses back.
+`titles/transformers_mtmte_le.env` now defaults to the 1.00 card and port.
+
+Proof (2026-12-18, Spike 3 rig, hidden and MUTED, this build's mode64.so, the card in the shared store):
+- CLOCK TEST started on the third Megatron target left hit, scored 6 shots (+21,000,000) and ended on its clock.
+- MB TEST served its balls; "ours is over" at one ball.
+- Ball save: not proven, so the tab greys it. SAVE TEST's drain inside its 15 s save was served back and the drain
+  after it ended the ball, but SAVE CONTROL (no ball save) had every drain served back too: after a 40 s or 100 s
+  wait, and with a playfield switch every 3 s. The game's own save never ran out in the rig, as on Godzilla 1.16.
+- Switch shots and their edges: the census pressed all 37 switch lines.
+- Spare I/O: 96 switches in the switch struct; spare input 9:14 came as the mode's shot, output 9:0 as the pulse.
+- PAD CHALLENGE: MODE CHALLENGE appended as entry 7 of 7 (its caption CHALLENGE), picked, START as the ball started,
+  launched after its start clip, its 30 s clock ended the mode, one ball, the extra ball refused, its own high score
+  filed (106650).
+- CLIP TEST (`proofs/clipproof.sh`): 1.00 rewrote its one video bank (60ed7e50, now af660787); the clip covered 38.9%
+  of the glass after the mode started, 0% before.
+- EDITION and MUSIC MODE (`proofs/edmusproof.sh`): MUSIC MODE set to 3, 1 and 2 and EDITION to 2, each read back from
+  the store; the Music Mode request played the 700 Hz tone.
+- Spoken scores: see docs/plans/pad1589_accessibility.md (carriers 900 898 874 907 1091).
+
+Two proof-tool bugs turned up, both fixed here. `s3proof.sh` rewrote every mode file's trigger and shot bits from the
+title's env, including the clip proof's staged set, which carries the app's own bits; it now copies the staged set
+after that rewrite (Walking Dead 0.95 passed only because its env's bits matched its example shot). `play.sh
+ballsave` waited a fixed 40 s for the game's own save; GAME_SAVE_WAIT sets it, and SAVE_TICK=1 presses a playfield switch
+every 3 s while it waits (Stern's save timers pause with no switch hit).
+Tests: tests/test_pad2204_tf_100_ports.py.
+
 
 ### Transformers LE 0.96 (PAD-1293)
 

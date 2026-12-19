@@ -5,6 +5,7 @@ row, 2784 px wide, and the build stopped on the set writer's own error ("picture
 side"), which names no picture a person knows. The build now says which picture and what to do, as the code modes'
 own error, so Write and Try it report it as they report any mode that cannot go on a card.
 """
+from tests import stern_cards
 import json
 import os
 import sys
@@ -18,7 +19,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 from pinball_decryptor.core.video_mode import document as D, starters as ST  # noqa: E402
 from pinball_decryptor.plugins.stern import video_mode_build as VMB  # noqa: E402
 
-CARD = r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw"
+CARD = stern_cards.card(r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 
 
 def _project(path):

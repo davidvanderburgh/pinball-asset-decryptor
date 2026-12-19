@@ -1616,7 +1616,7 @@ of ball (still BALL 1, the mode still running), shots scored on the saved ball, 
 ended the ball (`END (ball ended)`). The control ended the ball on its first drain. A build counts only
 when both hold.
 
-Not proven, so greyed: Godzilla LE 1.16, Iron Maiden LE 1.16 and TMNT LE 1.59 (the save came back as asked,
+Not proven, so greyed: Godzilla LE 1.16, Iron Maiden LE 1.16, TMNT LE 1.59 and Transformers LE 1.00 (the save came back as asked,
 but a drain 40 s after it was given back too, so on those builds, at least in the rig, the save outlasts
 what was asked); Venom LE 1.07 (its control's first drain never ended the ball); Elvira 1.13 and Deadpool LE
 1.14 (no game started in the rig). Not measured anywhere: a machine; a mode's ball save beside the game's

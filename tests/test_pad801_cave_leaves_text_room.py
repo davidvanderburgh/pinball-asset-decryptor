@@ -6,6 +6,7 @@ the modes' own clips were all refused "no free address space between its text
 and data segments".  The cave now goes above .bss (where every bigger cave
 goes already) when the gap would keep less than the text's room.
 """
+from tests import stern_cards
 import os
 
 import pytest
@@ -47,7 +48,7 @@ def test_a_small_gap_keeps_half_for_the_text():
 
 
 # ---- the real program (David's machine) ------------------------------------------
-CARD = os.path.join(os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2"),
+CARD = stern_cards.in_library(os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2"),
                     "godzilla_pro-1_16_0_spike2.Release.8G.sdcard.raw")
 
 

@@ -14,6 +14,7 @@ Extract early-outs; and, when the user's card is on this machine, the whole
 thing end to end: the locator's addresses, the board's answers, the game's
 own CRC of its sound directory, and a sound decoding to audio.
 """
+from tests import stern_cards
 import io
 import os
 import struct
@@ -28,7 +29,7 @@ from pinball_decryptor.plugins.stern.spike2 import locate as L  # noqa: E402
 from pinball_decryptor.plugins.stern.spike2 import netbridge as NB  # noqa: E402
 from pinball_decryptor.webui import i18n  # noqa: E402
 
-JP = r"D:\Pinball\images\Stern\spike2\jurassic_park_le-1_16_0.Release.8G.sdcard.raw"
+JP = stern_cards.card(r"D:\Pinball\images\Stern\spike2\jurassic_park_le-1_16_0.Release.8G.sdcard.raw")
 #: the user's 1.13 card as the engine extracts it (game_real, image.bin,
 #: netbridge-0_5_0.hex), never committed
 CARD113 = r"C:\tmp\PAD-674\w113"

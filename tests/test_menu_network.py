@@ -5,6 +5,7 @@ SET_NETWORK and never writes them to a file), so a test card or a multi-boot car
 until a game started. Simon chose "Type it into PAD": the Test card tab takes the network's name and password, PAD
 keeps the name and the WPA key only, and the card gets /etc/init.d/padnet, which select.sh starts before the menu and
 stops when a game is chosen."""
+from tests import stern_cards
 import hashlib
 import os
 import shutil
@@ -21,10 +22,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SELECT = os.path.join(ROOT, "tools", "spike2_emu", "codeselect", "select.sh")
 CARDS = os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2")
-LE116 = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+LE116 = stern_cards.in_library(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 SELECT_S3 = os.path.join(ROOT, "tools", "spike2_emu", "codeselect", "padselect_s3.sh")
 S3CARDS = os.environ.get("PAD_S3_CARDS", r"D:\Pinball\images\Stern\spike3")
-FALLOUT = os.path.join(S3CARDS, "fallout_le-0_82_0_spike3.Release.64G.sdcard-secure.raw")
+FALLOUT = stern_cards.in_library(S3CARDS, "fallout_le-0_82_0_spike3.Release.64G.sdcard-secure.raw")
 
 
 @pytest.fixture(autouse=True)

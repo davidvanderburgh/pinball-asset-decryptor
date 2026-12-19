@@ -7,6 +7,7 @@ Write) is tested here directly; the runtime's records section (pad_mode_runtime.
 lifted verbatim and played through a model two-player game: what each record counts, a play's best kept, the attract
 mode's pages. Filing a record through the game's own initials entry is proven on the emulator (docs/plans/
 pad1280_mode_records.md)."""
+from tests import stern_cards
 import os
 import pathlib
 import re
@@ -19,7 +20,7 @@ from tests import test_spike2_mode_roster as R
 REPO = pathlib.Path(__file__).resolve().parents[1]
 RUNTIME = REPO / "tools" / "spike2_emu" / "modes" / "sdk" / "pad_mode_runtime.c"
 PORTS = RUNTIME.parent / "ports"
-GZ_CARD = r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw"
+GZ_CARD = stern_cards.card(r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 
 
 # ---- the runtime, lifted -----------------------------------------------------------------------------------------

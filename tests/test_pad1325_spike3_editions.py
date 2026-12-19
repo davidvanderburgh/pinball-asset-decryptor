@@ -14,6 +14,7 @@ store and boots that image with no menu. On Spike 3 the three pieces are:
 The real programs are the Spike 3 library cards' (skipped when the library is not on this machine);
 the store reader is compiled from nvm.c when this machine has a C compiler.
 """
+from tests import stern_cards
 import hashlib
 import os
 import shutil
@@ -48,7 +49,7 @@ NAMES = ["Standard", "Dark Side"]
 def program(key):
     if key in _CACHE:
         return _CACHE[key]
-    path = os.path.join(LIBRARY, CARDS[key])
+    path = stern_cards.in_library(LIBRARY, CARDS[key])
     if not os.path.isfile(path):
         pytest.skip("no Spike 3 library card for %s (%s)" % (key, path))
     from pinball_decryptor.plugins.stern import title_reader as TR

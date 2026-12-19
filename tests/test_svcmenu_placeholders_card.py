@@ -1,6 +1,7 @@
 """Placeholder rows (tests/test_svcmenu_placeholders.py) planned on a real Godzilla 1.16 program: music mode, edition
 and image set as NULL1/NULL2 beside co-op play and handicap - five settings on the game's three spare rows, so some
 share MORE SETTINGS, as a Write plans them."""
+from tests import stern_cards
 import os
 
 import pytest
@@ -14,7 +15,7 @@ def _more_settings_only(monkeypatch):
     monkeypatch.setattr(_MS_sub, "SUB_PAGES", False)
 
 CARDS = os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2")
-LE116 = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+LE116 = stern_cards.in_library(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 
 
 def _program(card):

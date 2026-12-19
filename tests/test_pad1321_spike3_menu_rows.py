@@ -12,6 +12,7 @@ planned row reads back right in every field but "no menu page lists it".
 The real proof is the Spike 3 library cards: their game programs, read off the card and planned
 against. The tests that need a card skip when the library is not on this machine.
 """
+from tests import stern_cards
 import os
 
 import pytest
@@ -37,7 +38,7 @@ def program(key):
     """The game program of library card *key*, read off its games partition, or a skip."""
     if key in _CACHE:
         return _CACHE[key]
-    path = os.path.join(LIBRARY, CARDS[key])
+    path = stern_cards.in_library(LIBRARY, CARDS[key])
     if not os.path.isfile(path):
         pytest.skip("no Spike 3 library card for %s (%s)" % (key, path))
     from pinball_decryptor.plugins.stern import title_reader as TR

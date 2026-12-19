@@ -8,6 +8,7 @@ service menu option (always boots to menu). We should also be able to set boot m
 - padmenu.so (in each game) keeps the card's one value in /data/padmenu.boot and puts it in the rows; codeselect reads
   it at power-up; the mode runtime loads it for the shared MORE SETTINGS rows.
 """
+from tests import stern_cards
 import inspect
 import os
 import re
@@ -137,7 +138,7 @@ def test_the_runtime_loads_the_cards_value_for_the_shared_rows():
 
 
 CARDS = os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2")
-LE116 = os.path.join(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+LE116 = stern_cards.in_library(CARDS, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 
 
 def test_all_three_plan_on_godzilla_116_with_co_op_and_handicap():

@@ -8,6 +8,7 @@ open page off the menu's navigation stack and turns each row into that page's se
 "SUB-PAGES"). Proven in the emulator on Godzilla LE 1.16: Special Settings lists Co-op & Teams, Players, Game Extras and
 EDITION; a value changed on one page stays its own when another page shows other settings on the same rows.
 """
+from tests import stern_cards
 import os
 import struct
 
@@ -27,7 +28,7 @@ def _log(*a, **k):
 
 
 def _elf():
-    card = os.path.join(os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2"),
+    card = stern_cards.in_library(os.environ.get("PAD494_CARDS", r"D:\Pinball\images\Stern\spike2"),
                         "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
     if not os.path.isfile(card):
         pytest.skip("no %s on this machine" % os.path.basename(card))

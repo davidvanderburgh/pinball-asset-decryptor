@@ -6,6 +6,7 @@ filter and page-category rule on hand-made AArch64 words.  The library half
 that the patches land and read back, as rig-proven on Pokemon LE 0.88.
 """
 
+from tests import stern_cards
 import os
 import struct
 
@@ -139,7 +140,7 @@ _CACHE = {}
 
 def program(key):
     if key not in _CACHE:
-        path = os.path.join(LIBRARY, CARDS[key] + ".Release.64G.sdcard-secure.raw")
+        path = stern_cards.in_library(LIBRARY, CARDS[key] + ".Release.64G.sdcard-secure.raw")
         if not os.path.isfile(path):
             pytest.skip("no Spike 3 library card %s" % path)
         from pinball_decryptor.plugins.stern import title_reader as TR

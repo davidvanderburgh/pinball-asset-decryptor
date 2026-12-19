@@ -2,14 +2,16 @@
 # "The proof pass on a Spike 3 port"). As root in WSL, hidden and muted, on rig slot $SLOT:
 #
 #   [TITLE=<game>] PROOF=ballsave|game|handicap|coophand|mb|coil|mode|clock|census|stackmb|edge|spare|challenge  CARD=<name in D:\Pinball\images\Stern\spike3>  SLOT=88 \
-#   CFG=save.cfg [CFG2=done.cfg] [SO=<a mode64.so>] [PORT=<a port>] TAG=<name> OUT=<a Windows dir as /mnt/c/...> \
-#     bash s3proof.sh
+#   CFG=save.cfg [CFG2=done.cfg] [SO=<a mode64.so>] [PORT=<a port>] [FILES=<a staged files dir>] TAG=<name> \
+#   OUT=<a Windows dir as /mnt/c/...> bash s3proof.sh
 #
 # The mode files come from modes/ beside this script (CFG -> mode.cfg, CFG2 -> mode1.cfg); SO defaults to the
 # repo's prebuilt mode64.so, PORT to ports/spike3/<game>-<version>.port by PORTNAME. play.sh plays the game (the
 # title's switch names: titles/$TITLE.env, sourced first if TITLE names one - its card, port, mode-file folder, switch
 # names and the trigger / shot bits the mode files are rewritten to, PAD-1288..1290). Logs land in $OUT: mode_<tag>.log (the runtime's),
 # bridge_<tag>.log (the bus and the ball model's [ball] lines), play_<tag>.out, run_<tag>.out.
+# FILES (PAD-2204): a whole files folder staged the Try it way (game.port, mode.cfg, games.patch/ ...), copied over
+# the defaults; clipproof.sh's stage step makes one.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../.." && pwd)
@@ -24,7 +26,7 @@ case $CARD in /*) ;; *) CARD=/mnt/d/Pinball/images/Stern/spike3/$CARD ;; esac   
 PORTNAME=${PORTNAME:-star_wars_elg-1.10.port}
 # the title's switch names for play.sh (titles/<game>.env; Star Wars ELG's are play.sh's defaults)
 if [ -n "${TITLE:-}" ]; then set -a; . "$HERE/titles/$TITLE.env"; set +a; fi
-W=/var/tmp/pad-s3proof/s$SLOT; mkdir -p "$W/files" "$OUT"; rm -f "$W"/files/*
+W=/var/tmp/pad-s3proof/s$SLOT; mkdir -p "$W/files" "$OUT"; rm -rf "$W"/files/*
 cp "${SO:-$REPO/tools/spike2_emu/modes/sdk/prebuilt/mode64.so}" "$W/mode64.so"
 cp "${PORT:-$REPO/tools/spike2_emu/modes/sdk/ports/spike3/$PORTNAME}" "$W/files/game.port"
 cp "$MODES/${CFG:-save.cfg}" "$W/files/mode.cfg"
@@ -38,6 +40,8 @@ for f in "$W"/files/mode*.cfg; do
   [ -n "${TRIGGER_BITS:-}" ] && sed -i "s/^trigger \+0x[0-9a-fA-F]\+/trigger        $TRIGGER_BITS/" "$f"
   [ -n "${SHOT_BITS:-}" ] && sed -i "s/^shots .*/shots          $SHOT_BITS/" "$f"
 done
+# PAD-2204: a staged files folder (games.patch/ too), after that: its mode files carry the app's own bits
+[ -n "${FILES:-}" ] && cp -r "$FILES"/. "$W/files/"
 D=/var/tmp/pad-s3/slot$SLOT/connectivity.up/dump
 rm -f "$D/mode.log"
 ( PROOF=${PROOF:-game} bash "$HERE/play.sh" "$SLOT" > "$W/play_$TAG.out" 2>&1 ) &

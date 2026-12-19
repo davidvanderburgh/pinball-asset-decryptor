@@ -7,6 +7,7 @@ caller forms the manager - a function's static - with adrp + add. The runtime re
 the PIE's load address to the manager (``game_base``), for co-op's ``users`` line and the score feed's alike.
 The library tests skip when the Spike 3 cards are not on this machine.
 """
+from tests import stern_cards
 import os
 import re
 import struct
@@ -130,7 +131,7 @@ _PROGRAMS = {}
 
 
 def _library_program(key):
-    path = os.path.join(LIBRARY, CARDS[key][0])
+    path = stern_cards.in_library(LIBRARY, CARDS[key][0])
     if not os.path.isfile(path):
         pytest.skip("no Spike 3 library card for %s" % key)
     if key not in _PROGRAMS:
@@ -320,10 +321,13 @@ def test_coop_goes_on_the_spike3_titles_whose_port_reads_the_button():
     from pinball_decryptor.plugins.stern import mode_project as MP
     profs = {k: p for k, p in MP.profiles().items() if getattr(p, "arch", "") == "a64"}
     on = sorted(k for k, p in profs.items() if not CP.title_refusal(p))
-    assert on == ["fallout_le_0_82_spike3", "pokemon_le_0_82_spike3", "pokemon_le_0_87_spike3",   # PAD-2002: + 5
+    assert on == ["fallout_le_0_82_spike3", "fallout_le_0_83_spike3", "pokemon_le_0_82_spike3", "pokemon_le_0_87_spike3",   # PAD-2002: + 5
                   "pokemon_le_0_88_spike3", "pokemon_pro_0_87_spike3", "pokemon_pro_0_88_spike3",   # PAD-2016: 0.88
-                  "star_wars_2025_le_0_96_spike3", "star_wars_2025_pro_0_84_spike3", "star_wars_elg_1_10_spike3",
-                  "transformers_mtmte_le_0_96_spike3", "walking_dead_remastered_le_0_92_spike3"]
+                  "star_wars_2025_le_0_96_spike3", "star_wars_2025_le_0_98_spike3",   # PAD-2204: 0.98
+                  "star_wars_2025_pro_0_84_spike3", "star_wars_2025_pro_0_98_spike3", "star_wars_elg_1_10_spike3",
+                  "transformers_mtmte_le_0_96_spike3", "transformers_mtmte_le_1_00_spike3",
+                  "walking_dead_remastered_le_0_92_spike3",
+                  "walking_dead_remastered_le_0_95_spike3"]   # PAD-2204: 0.95
     for k, p in profs.items():
         if k not in on:
             assert CP.title_refusal(p) == CP.NO_PORT % p.label
@@ -378,11 +382,11 @@ def test_handicaps_go_on_the_titles_that_take_coop():
     on = sorted(k for k, p in MP.profiles().items() if getattr(p, "arch", "") == "a64" and not HC.title_refusal(p))
     # PAD-2003: Pokemon and both Star Wars 2025 carry their player byte as `data coop_player` too (PAD-2002 carries
     # their co-op sites too), so the handicaps go on every latest Spike 3 build whose port is proven
-    assert on == ["fallout_le_0_82_spike3", "pokemon_le_0_82_spike3", "pokemon_le_0_87_spike3",
+    assert on == ["fallout_le_0_82_spike3", "fallout_le_0_83_spike3", "pokemon_le_0_82_spike3", "pokemon_le_0_87_spike3",
                   "pokemon_le_0_88_spike3", "pokemon_pro_0_87_spike3", "pokemon_pro_0_88_spike3",   # PAD-2016: 0.88
-                  "star_wars_2025_le_0_96_spike3", "star_wars_2025_pro_0_84_spike3",
-                  "star_wars_elg_1_10_spike3", "transformers_mtmte_le_0_96_spike3",
-                  "walking_dead_remastered_le_0_92_spike3"]
+                  "star_wars_2025_le_0_96_spike3", "star_wars_2025_le_0_98_spike3", "star_wars_2025_pro_0_84_spike3",
+                  "star_wars_2025_pro_0_98_spike3", "star_wars_elg_1_10_spike3", "transformers_mtmte_le_0_96_spike3", "transformers_mtmte_le_1_00_spike3",
+                  "walking_dead_remastered_le_0_92_spike3", "walking_dead_remastered_le_0_95_spike3"]   # PAD-2204: 0.95
     assert "handicaps" not in S3M.FAMILY_LEFT_OUT
 
 
@@ -391,7 +395,8 @@ def test_the_handicaps_player_byte_is_the_ports_own_player():
     player up, the ball the next byte; proven on the rig for each with a card here)"""
     from pinball_decryptor.plugins.stern import mode_project as MP
     for key in ("pokemon_le_0_82_spike3", "pokemon_le_0_87_spike3", "pokemon_pro_0_87_spike3",
-                "star_wars_2025_le_0_96_spike3", "star_wars_2025_pro_0_84_spike3"):
+                "star_wars_2025_le_0_96_spike3", "star_wars_2025_le_0_98_spike3", "star_wars_2025_pro_0_84_spike3",
+                "star_wars_2025_pro_0_98_spike3"):
         port = MP.read_port(MP.port_path(MP.profiles()[key]))
         assert port["data"]["coop_player"] == port["data"]["cur_player"], key
         assert "coop_player_change" in port["site"] and "coop_add_player" in port["site"], key   # PAD-2002

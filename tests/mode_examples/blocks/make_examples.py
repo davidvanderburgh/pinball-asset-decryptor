@@ -32,6 +32,7 @@ SDK = os.path.join(REPO, "tools", "spike2_emu", "modes", "sdk")
 sys.path.insert(0, HERE)
 sys.path.insert(0, REPO)
 import examples as BX  # noqa: E402
+from tests import stern_cards  # noqa: E402
 from pinball_decryptor.plugins.stern import block_modes as BM  # noqa: E402
 from pinball_decryptor.plugins.stern import mode_project as MP  # noqa: E402
 
@@ -214,7 +215,7 @@ def main(argv):
         for ex in examples:
             write(ex)
     fit = None                                 # PAD-658: every word fits its place on the glass (hud_fit.py)
-    card = os.environ.get("PAD_FIT_CARD", r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+    card = os.environ.get("PAD_FIT_CARD", stern_cards.card(r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw"))
     if os.path.isfile(card) and "--no-fit" not in argv:
         import hud_fit
         fit = hud_fit.font_from_card(card)

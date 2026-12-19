@@ -108,7 +108,12 @@ grep -a "turned round" $B | tail -1 | sed 's/^/[play] /'
 case ${PROOF:-game} in
 ballsave)
   sleep 2; sws "$EARLY_SWS" 1
-  echo "[play] waiting out the game's own ball save"; sleep 40
+  echo "[play] waiting out the game's own ball save"
+  # PAD-2204: Stern's save timer pauses with no playfield switch for ~6 s; SAVE_TICK=1 presses EARLY_SWS every 3 s
+  # while it runs down (tried on Transformers 1.00, whose save still never ran out in the rig)
+  if [ "${SAVE_TICK:-0}" = 1 ]; then
+    for k in $(seq 1 $(( ${GAME_SAVE_WAIT:-40} / 3 ))); do sws "$EARLY_SWS" 1 >/dev/null; sleep 3; done
+  else sleep "${GAME_SAVE_WAIT:-40}"; fi
   for k in 1 2 3; do $P sw "$SLOT" "$TRIGGER_SW"; sleep 2; done
   echo "[play] triggers in"; sleep 3
   grep -E "START|BALL SAVE|ball save" $L | tail -3

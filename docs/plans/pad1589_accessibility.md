@@ -150,6 +150,12 @@ pm_sound_priority refuses (a carrier must be at most 9, its check byte 0), so `s
 request whose record the runtime would refuse; 0.87's picks are unchanged. Rig (ballsave, slots 155/157): both said
 "player one five hundred two thousand eight hundred seventy" at ball 1's end, nine words on request 495.
 
+The Walking Dead Remastered LE 0.95 (PAD-2204): the census (`s3soundcensus.sh`) heard 87 requests; `s3carriers.py
+pick` gives 651 830 110 251 104 (`SPEAK_CARRIERS_A64`; 0.92 carries 596 775 83 160 221).
+
+Transformers LE 1.00 (PAD-2204): the census heard 103 requests; `s3carriers.py pick` gives 900 898 874 907 1091,
+each 33 above 0.96's 867 865 841 874 1058.
+
 The flipper hold in attract needs the runtime to see the switch edges: Pokemon and both Star Wars 2025 ports have no
 `site switch_edge` (PAD-1326), so there `access.cfg` names no flipper buttons and the app says the scores come at
 each ball's end only (`accessibility.flipper_hold_ok`).

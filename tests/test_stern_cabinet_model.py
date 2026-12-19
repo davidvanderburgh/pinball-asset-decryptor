@@ -4,6 +4,7 @@ The choice logic runs on a stubbed classifier; the real reading - finding the tw
 running the game's own classifier on them - runs on David's cards when they are there
 (PAD_SPIKE2_IMG_DIR, else D:\\Pinball\\images\\Stern\\spike2) and skips elsewhere.
 """
+from tests import stern_cards
 import faulthandler
 import os
 
@@ -109,7 +110,7 @@ def _no_faulthandler():
 
 
 def _card(name):
-    path = os.path.join(IMG_DIR, name)
+    path = stern_cards.in_library(IMG_DIR, name)
     if not os.path.isfile(path):
         pytest.skip("card not here: %s" % path)
     return path

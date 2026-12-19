@@ -11,6 +11,7 @@ are the block compiler's test material, in tests/mode_examples/blocks (the C one
   generator's new pieces - a counter's label from a block, an ending title in the place of "<NAME> TOTAL", the shot
   a lit mode starts on being that alone, a Light block after the end doing nothing.
 """
+from tests import stern_cards
 import json
 import os
 import re
@@ -294,7 +295,7 @@ def test_a_play_the_music_block_switches_the_bed(tmp_path):
 
 
 def test_every_example_fits_the_glass():
-    card = os.environ.get("PAD_FIT_CARD", r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+    card = os.environ.get("PAD_FIT_CARD", stern_cards.card(r"D:\Pinball\images\Stern\spike2\godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw"))
     if not os.path.isfile(card):
         pytest.skip("no Godzilla LE 1.16 card here to read the game's font from")
     import hud_fit

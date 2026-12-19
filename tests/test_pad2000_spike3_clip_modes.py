@@ -222,9 +222,10 @@ def test_fallout_clips_are_paired_with_the_sounds_their_names_say():
     assert got.note == "" and got.origin == "located" and got.calls >= 250
     sure = [c for c, ps in got.pairs.items() if any(p[1] in ("record", "next", "name") for p in ps)]
     assert len(sure) >= 400
-    assert got.pairs["CapStash_Lit"][0][:2] == [273, "record"]
-    assert got.names[273] == "SE FO CAPSTASH LIT"
-    assert [370, "next"] in [p[:2] for p in got.pairs["GameOver_Ghoul"]]
+    # by name, not number: each build renumbers its sounds (0.82 had CapStash_Lit at 273, 0.83 at 303)
+    sid, kind = got.pairs["CapStash_Lit"][0][:2]
+    assert kind == "record" and got.names[sid] == "SE FO CAPSTASH LIT"
+    assert "next" in [p[1] for p in got.pairs["GameOver_Ghoul"]]
     assert got.modes                                        # the modes' own sound calls
 
 

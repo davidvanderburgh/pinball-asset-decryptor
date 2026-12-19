@@ -8,6 +8,7 @@ debugfs: geometries are constructed, synthetic cards are a few MiB of random
 bytes in tmp_path, and the ext4 injection (which needs debugfs) is exercised by
 the tool's own `selftest` subcommand under WSL instead.
 """
+from tests import stern_cards
 import argparse
 import hashlib
 import json
@@ -2177,8 +2178,8 @@ def test_the_live_package_is_the_one_the_link_names_else_the_newest(mk):
 
 
 _GZ_LE = "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw"
-GZ_LE_CARD = next((p for p in (os.path.join("D:\\Pinball\\images\\Stern\\spike2", _GZ_LE),
-                               os.path.join("/mnt/d/Pinball/images/Stern/spike2", _GZ_LE))
+GZ_LE_CARD = next((p for p in (stern_cards.in_library("D:\\Pinball\\images\\Stern\\spike2", _GZ_LE),
+                               stern_cards.in_library("/mnt/d/Pinball/images/Stern/spike2", _GZ_LE))
                    if os.path.isfile(p)), "")
 
 

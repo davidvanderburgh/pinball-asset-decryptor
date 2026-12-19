@@ -8,6 +8,7 @@ for a playfield board).  Only the topper wrapper must be rewritten.  The real
 builds run where the card library is (David's PC); the emulator proof that the
 patch unlocks Venom's Ghost Rider host is in the ticket.
 """
+from tests import stern_cards
 import os
 import struct
 
@@ -185,7 +186,7 @@ def _program(card):
 
 @pytest.mark.parametrize("card", sorted(_EXPECT))
 def test_every_build(card):
-    path = os.path.join(_LIB, card)
+    path = stern_cards.in_library(_LIB, card)
     if not os.path.isfile(path):
         pytest.skip("the card library is not on this machine")
     elf = bytes(_program(path))
@@ -216,11 +217,11 @@ def test_offered_only_for_registered_games():
     """plan() is per-game: offered for registered games with the right strategy, nothing otherwise."""
     for card in ("venom_le-1_07_0.Release.8G.sdcard.raw", "jaws_le-1_02_0.Release.16G.sdcard.raw",
                  "mando_le-1_45_0.Release.8G.sdcard.raw"):
-        if not os.path.isfile(os.path.join(_LIB, card)):
+        if not os.path.isfile(stern_cards.in_library(_LIB, card)):
             pytest.skip("the card library is not on this machine")
-    venom = bytes(_program(os.path.join(_LIB, "venom_le-1_07_0.Release.8G.sdcard.raw")))
-    jaws = bytes(_program(os.path.join(_LIB, "jaws_le-1_02_0.Release.16G.sdcard.raw")))
-    mando = bytes(_program(os.path.join(_LIB, "mando_le-1_45_0.Release.8G.sdcard.raw")))
+    venom = bytes(_program(stern_cards.in_library(_LIB, "venom_le-1_07_0.Release.8G.sdcard.raw")))
+    jaws = bytes(_program(stern_cards.in_library(_LIB, "jaws_le-1_02_0.Release.16G.sdcard.raw")))
+    mando = bytes(_program(stern_cards.in_library(_LIB, "mando_le-1_45_0.Release.8G.sdcard.raw")))
     # Venom (wrapper strategy): the plan carries the feature text and the device_usable-wrapper sites
     pv = T.plan(venom, "venom_le")
     assert pv and pv["feature"] == T.FEATURES["venom_le"][0] and pv["sites"] == T._find(venom)["sites"]
@@ -249,7 +250,7 @@ _JW = {
 
 @pytest.mark.parametrize("card", sorted(_JW))
 def test_john_wick_board_call(card):
-    path = os.path.join(_LIB, card)
+    path = stern_cards.in_library(_LIB, card)
     if not os.path.isfile(path):
         pytest.skip("the card library is not on this machine")
     title, site = _JW[card]
@@ -277,7 +278,7 @@ _GZ = {
 
 @pytest.mark.parametrize("card", sorted(_GZ))
 def test_godzilla_fitted_fn(card):
-    path = os.path.join(_LIB, card)
+    path = stern_cards.in_library(_LIB, card)
     if not os.path.isfile(path):
         pytest.skip("the card library is not on this machine")
     title, entry = _GZ[card]

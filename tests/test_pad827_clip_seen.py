@@ -1,5 +1,6 @@
 """PAD-827: which clip is which - the playfield window's CLIPS list (each clip the game plays, the
 switch made just before it, whether it loops) and the Video tab's When it plays column it fills."""
+from tests import stern_cards
 import json
 import os
 import sys
@@ -337,7 +338,7 @@ def test_a_loader_that_keeps_its_index_in_an_object_and_moves_it_on_steps_in_tur
     assert turn(LDR_I, ADD1, UMULL, STR_I) is False       # no table indexed
 
 
-GZLE = os.path.join(os.environ.get("PAD444_CARDS", r"D:\Pinball\images\Stern\spike2"),
+GZLE = stern_cards.in_library(os.environ.get("PAD444_CARDS", r"D:\Pinball\images\Stern\spike2"),
                     "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 
 

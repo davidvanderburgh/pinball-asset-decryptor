@@ -121,12 +121,15 @@ def test_the_title_file_and_mode_files_name_switches_the_port_has():
     env = {k: v for k, v in re.findall(r"^(\w+)=\$\{\w+:-(.*?)\}", text, re.M)}
     names = {ln.split(None, 3)[3].upper(): int(ln.split()[2], 16)
              for ln in FO_PORT.read_text(encoding="utf-8").splitlines() if ln.startswith("switch ")}
-    assert env["PORTNAME"] == FO_PORT.name and env["MODES"] == "$HERE/modes/fallout_le"
+    # PAD-2204: the env names the latest build, 0.83 (CARD= and PORTNAME= bring 0.82 back)
+    assert env["PORTNAME"] == "fallout_le-0.83.port" and env["MODES"] == "$HERE/modes/fallout_le"
     trigger, shots = names[env["TRIGGER_SW"]], sum(names[s] for s in env["SHOT_SWS"].split("|"))
     assert all(s in names for s in env["EARLY_SWS"].split("|"))
     cfgs = sorted((PROOFS / "modes" / "fallout_le").glob("*.cfg"))
     assert {c.stem for c in cfgs} >= {"clock", "save", "savectl", "mb", "edge"}
     for c in cfgs:
+        if c.stem == "challenge":       # PAD-2204: picked on the start menu, so no trigger or shot switches of its own
+            continue
         t = c.read_text()
         assert int(re.search(r"^trigger\s+(0x[0-9a-f]+)", t, re.M).group(1), 16) == trigger, c.name
         assert int(re.search(r"^shots\s+(0x[0-9a-f]+)", t, re.M).group(1), 16) == shots, c.name

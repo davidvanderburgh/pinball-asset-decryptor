@@ -7,6 +7,7 @@ built on it) are added through the page's own call when the library is on
 this computer; everything else runs anywhere.
 """
 
+from tests import stern_cards
 import io
 import json
 import os
@@ -18,7 +19,7 @@ from pinball_decryptor.core import code_watch, lineage, machines
 from pinball_decryptor.plugins.stern import machine_info as mi
 
 LIB = r"D:\Pinball\images\Stern\spike2"
-STOCK = os.path.join(LIB, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
+STOCK = stern_cards.in_library(LIB, "godzilla_le-1_16_0_spike2.Release.8G.sdcard.raw")
 CUSTOM = os.path.join(
     LIB, "Godzilla Premium 1.16 Heisei Custom V1.5 Standard Edition.raw")
 

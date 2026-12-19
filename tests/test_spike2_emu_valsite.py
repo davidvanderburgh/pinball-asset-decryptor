@@ -8,6 +8,7 @@ function (the grade restore), the alert provider, its #4 getter and the
 validator's tick.  The real-card checks run when the vendor cards are on this
 machine and pin the answers to the addresses hwshim already carried by hand.
 """
+from tests import stern_cards
 import os
 import struct
 import subprocess
@@ -155,7 +156,7 @@ CARDS = r"D:\Pinball\images\Stern\spike2"
 def test_real_cards(card, want):
     """Pro 1.15's pair is the one hwshim carried by hand (PAD_VAL_MOD /
     PAD_VAL_AUD defaults); LE 1.16's is the title PAD-178 was reported on."""
-    path = os.path.join(CARDS, card)
+    path = stern_cards.in_library(CARDS, card)
     if not os.path.isfile(path):
         pytest.skip("vendor card not on this machine")
     sys.path.insert(0, REPO)

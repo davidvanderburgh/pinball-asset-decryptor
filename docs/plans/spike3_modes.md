@@ -1219,6 +1219,42 @@ read back through the card's key: `/games/game -> pad/padmode/padmode.sh`, `game
 root-owned 0755 / 0644, mode.cfg with the census bits, game.port this port byte for byte.
 Tests: tests/test_pad1290_spike3_star_wars_2025_le.py.
 
+### Transformers LE 1.00 (PAD-2204)
+
+`ports/spike3/transformers_mtmte_le-1.00.port` (the card `transformers_mtmte_le-1_00_0_spike3`, program sha1
+a7343255...), Stern's December 2026 build, carried from the proven 0.96 port. `s3port.py` drafted it and the draft
+was merged into 0.96's layout. The switch, lamp and cabinet-light lines are 0.96's: the census found the same 37
+switch ids, and the lamp table gives all 89 lamps the same ids. Every event moved up 2 (game start 0x4f, ball end
+0x36) and the menu's message ids moved up 2 (MODE CHALLENGE's caption 1924). Four lines needed placing by hand:
+surface_set_video by its callers, challenge_scores_gate, the message table and challenge_scores_table (the pointer
+just before challenge_scores_count). The same rules give 0.96's addresses back.
+`titles/transformers_mtmte_le.env` now defaults to the 1.00 card and port.
+
+Proof (2026-12-18, Spike 3 rig, hidden and MUTED, this build's mode64.so, the card in the shared store):
+- CLOCK TEST started on the third Megatron target left hit, scored 6 shots (+21,000,000) and ended on its clock.
+- MB TEST served its balls; "ours is over" at one ball.
+- Ball save: not proven, so the tab greys it. SAVE TEST's drain inside its 15 s save was served back and the drain
+  after it ended the ball, but SAVE CONTROL (no ball save) had every drain served back too: after a 40 s or 100 s
+  wait, and with a playfield switch every 3 s. The game's own save never ran out in the rig, as on Godzilla 1.16.
+- Switch shots and their edges: the census pressed all 37 switch lines.
+- Spare I/O: 96 switches in the switch struct; spare input 9:14 came as the mode's shot, output 9:0 as the pulse.
+- PAD CHALLENGE: MODE CHALLENGE appended as entry 7 of 7 (its caption CHALLENGE), picked, START as the ball started,
+  launched after its start clip, its 30 s clock ended the mode, one ball, the extra ball refused, its own high score
+  filed (106650).
+- CLIP TEST (`proofs/clipproof.sh`): 1.00 rewrote its one video bank (60ed7e50, now af660787); the clip covered 38.9%
+  of the glass after the mode started, 0% before.
+- EDITION and MUSIC MODE (`proofs/edmusproof.sh`): MUSIC MODE set to 3, 1 and 2 and EDITION to 2, each read back from
+  the store; the Music Mode request played the 700 Hz tone.
+- Spoken scores: see docs/plans/pad1589_accessibility.md (carriers 900 898 874 907 1091).
+
+Two proof-tool bugs turned up, both fixed here. `s3proof.sh` rewrote every mode file's trigger and shot bits from the
+title's env, including the clip proof's staged set, which carries the app's own bits; it now copies the staged set
+after that rewrite (Walking Dead 0.95 passed only because its env's bits matched its example shot). `play.sh
+ballsave` waited a fixed 40 s for the game's own save; GAME_SAVE_WAIT sets it, and SAVE_TICK=1 presses a playfield switch
+every 3 s while it waits (Stern's save timers pause with no switch hit).
+Tests: tests/test_pad2204_tf_100_ports.py.
+
+
 ### Transformers LE 0.96 (PAD-1293)
 
 `ports/spike3/transformers_mtmte_le-0.96.port` (program sha1 a3b67ca1..., the card

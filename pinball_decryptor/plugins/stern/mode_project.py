@@ -645,6 +645,9 @@ MULTIBALL_PROVEN = frozenset({
     # TITLE=transformers_mtmte_le): MB TEST on three Megatron target left hits, "3 balls asked for (3 in play now) ...
     # the game is serving", 3 shots scored, its 40 s clock ended it and "ours is over (1 ball in play)"
     "transformers_mtmte_le-0.96/spike3",
+    # PAD-2204 2026-12-18, 1.00 (Spike 3 rig slot 7, hidden, muted, s3proof.sh PROOF=mb): MB TEST on three Megatron
+    # target left hits had 3 balls in play, scored 3 shots, ran its 40 s and "ours is over (1 ball in play)"
+    "transformers_mtmte_le-1.00/spike3",
 })
 
 
@@ -1196,6 +1199,7 @@ CHALLENGE_MENU_FRAME_PROVEN = {
     "star_wars_2025_le-0.96/spike3": "PAD-1369, 2026-11-17 (Spike 3 rig, hidden, muted, the set spike3_modes.plan built from the library card): MODE CHALLENGE appended as entry 8 of 8, picked; START (challenge pick) as the ball started, launched for the player, its clock ended the ball (0x378a30), the extra-ball test refused, one ball, GAME OVER, PAD CHALLENGE's own high score filed",
     "star_wars_2025_pro-0.84/spike3": "PAD-1369, 2026-11-17 (Spike 3 rig, hidden, muted, the set spike3_modes.plan built from the library card): MODE CHALLENGE appended as entry 3 of 3 (one step left from STANDARD), picked; START (challenge pick) as the ball started, launched for the player, its clock ended the ball (0x33ea50), the extra-ball test refused, one ball, GAME OVER, PAD CHALLENGE's own high score filed",
     "transformers_mtmte_le-0.96/spike3": "PAD-1369, 2026-11-17 (Spike 3 rig, hidden, muted, the set spike3_modes.plan built from the library card): MODE CHALLENGE appended as entry 6 of 6, picked; START (challenge pick) as the ball started, launched for the player, a scoring shot awarded, the drain ended the ball with the mode, the extra-ball test refused, one ball, GAME OVER, PAD CHALLENGE's own high score filed",
+    "transformers_mtmte_le-1.00/spike3": "PAD-2204, 2026-12-18 (Spike 3 rig, hidden, muted, the Try it set from the library card): MODE CHALLENGE appended as entry 7 of 7, its caption CHALLENGE, picked (challenge 16); START (challenge pick) as the ball started, launched for the player after its start clip, its clock ended the mode, the extra-ball test refused, one ball, GAME OVER, PAD CHALLENGE's own high score filed (106650)",
 }
 #: the runtime's room for challenges of the modes' own (N_OWN_CHALLENGE): one MODE CHALLENGE entry holds them all
 #: (PAD-1715: 32, was 16 - David's 13 Heisei modes and four video modes, each a challenge of its own, are 17)
@@ -2196,6 +2200,8 @@ VIDEO_CANNOT = {
     # reach the game's switch drain, so a video mode holding its buttons cannot be proven (video_mode_spike3.md)
     "transformers_mtmte_le-0.96/spike3": "A video mode cannot play on %(label)s yet: the app has not been able to "
                                          "test how a video mode keeps its flipper and Start buttons from the game.",
+    "transformers_mtmte_le-1.00/spike3": "A video mode cannot play on %(label)s yet: the app has not been able to "
+                                         "test how a video mode keeps its flipper and Start buttons from the game.",   # PAD-2204: as 0.96
 }
 
 #: PAD-1656: what a screen game needs of a Spike 2 port to keep the pinball game waiting while a video mode plays: the
@@ -2843,12 +2849,15 @@ BUS_IDS = 208
 #: 37 of its switch lines in a game and every one reached the modes from the switch drain's edges, each id 3 below its
 #: device-table rank (proofs/titles/transformers_mtmte_le-0.96.switch_ids); a mode file started on Megatron target left
 #: x3 and scored 6 shots on Right orbit, Center loop and Left orbit.
+#: transformers_mtmte_le-1.00/spike3: PAD-2204 2026-12-18 (slot 6): the census gave 0.96's ids for all 37 lines; CLOCK TEST
+#: (slot 7) started on Megatron target left x3 and scored 6 shots (+21,000,000) before its 25 s ran out.
 SWITCH_SHOTS_PROVEN = frozenset({"beatles-1.29", "star_wars_elg-1.10/spike3", "walking_dead_remastered_le-0.92/spike3",
                                  "walking_dead_remastered_le-0.95/spike3",
                                  "pokemon_le-0.82/spike3", "pokemon_le-0.87/spike3", "pokemon_pro-0.87/spike3",
                                  "pokemon_le-0.88/spike3", "pokemon_pro-0.88/spike3",
                                  "star_wars_2025_le-0.96/spike3",
-                                 "star_wars_2025_pro-0.84/spike3", "transformers_mtmte_le-0.96/spike3"})
+                                 "star_wars_2025_pro-0.84/spike3", "transformers_mtmte_le-0.96/spike3",
+                                 "transformers_mtmte_le-1.00/spike3"})
 #: Builds whose shots from the framework's switch drain (site switch_edge, `switch` lines) were seen
 #: reaching a mode in the emulator, each switch once, as ``<game>-<version>`` (2026-09-23: The Beatles
 #: 1.29 and Star Wars ELG 1.10 of generation B, Batman 66 1.13 and Rush LE 1.18 of generation A).
@@ -2881,7 +2890,8 @@ SWITCH_EDGE_PROVEN = frozenset({"beatles-1.29", "star_wars_elg-1.10", "batman-1.
                                 "metallica_spike-1.04", "metallica_spike-1.05",
                                 "star_wars_elg-1.10/spike3", "walking_dead_remastered_le-0.92/spike3",
                                 "walking_dead_remastered_le-0.95/spike3",   # PAD-2204: the slingshots and pops (0x2400) came as edges
-                                "transformers_mtmte_le-0.96/spike3"})
+                                "transformers_mtmte_le-0.96/spike3",
+                                "transformers_mtmte_le-1.00/spike3"})   # PAD-2204: the census, all 37 switch lines as edges
 
 #: PAD-1403: builds whose cabinet button shots (cabinet_buttons.py: presses, releases, holds, combos, from buttons.cfg)
 #: were seen reaching a mode in the emulator, as ``<game>-<version>``. 2026-11-18 (C:/tmp/PAD-1403: mkset.py built each
@@ -3064,6 +3074,7 @@ TITLE_SCENES = {
     "pokemon_pro-0.88/spike3": dict(bank="ff9a569d6051d790a26da3ca1174e493", clip_proven=True),   # PAD-2016: the LE 0.88's bank byte for byte; 2026-12-09: the same clip, the game decoding it (s3vid) as the mode began
     "fallout_le-0.82/spike3": dict(bank="4ccd1a8c8814e7db01666271105f6cc7", clip_proven=True),   # 60ed7e50, its only bank; 2026-11-18: 64% at 1-3 s, 0% before and at 8 s
     "transformers_mtmte_le-0.96/spike3": dict(bank="26d398bdc2be14090caf149bb4d34210", clip_proven=True),   # 60ed7e50, its only bank; 2026-11-18: 33-35% at 0-3 s (the play screen's video), 0% before and at 8 s
+    "transformers_mtmte_le-1.00/spike3": dict(bank="af6607879614762af86c0ab83651a167", clip_proven=True),   # PAD-2204: 60ed7e50 rewritten; 2026-12-18 clipproof.sh: 38.9% of the glass
     "star_wars_le-1.31": dict(screen_proven=True, hud="9183de0da4e6ed603f16064ec7a8493b", bank="8d984a6a6e50a1d50241c80c0edab0b5", clip_proven=True),   # PAD-420 2026-10-08 media proof (stock card, hidden, muted; the ball-start hero / path choice confirmed with the Action Button first): our screen and clip seen on the glass (magenta 44% clip, 45% screen, 0.0% before)
     "star_wars_pro-1.31": dict(screen_proven=True, hud="101c344663e5acdcf0e9e5d42ef0f2ae", bank="8d984a6a6e50a1d50241c80c0edab0b5", clip_proven=True),   # PAD-420 2026-10-08 media proof (round 4: two playfield switches first, its ball-start path/hero choice off the glass) (stock card, hidden, muted): our screen and clip seen on the glass (magenta 44% clip, 45.1% screen, 0.0% before)
     "stranger_things-1.13": dict(screen_proven=True, hud="e3bb429535838471027451e9f6f86950", bank="e3bb429535838471027451e9f6f86950", clip_proven=True),   # PAD-420 2026-10-07 media proof (stock card, hidden, muted): our screen seen on the glass (magenta 6.5% screen, 0.0% before); the clip not yet; PAD-420 2026-10-08 media proof (round 7, no census): the clip seen on the glass (magenta 75%) in a Video grafted into the HUD - its HUD draws no video bank in play
@@ -3668,6 +3679,7 @@ SPARE_IO_PROVEN = frozenset({
     "star_wars_2025_le-0.96/spike3",   # 87 switches; 9:15; outputs 1:1 8:6 9:0 13:0
     "star_wars_2025_pro-0.84/spike3",  # 84 switches; 9:13; outputs 1:1 8:6 9:5
     "transformers_mtmte_le-0.96/spike3",   # 96 switches; 9:14; outputs 1:1 9:0 13:1
+    "transformers_mtmte_le-1.00/spike3",   # PAD-2204: 96 switches; 9:14; output 9:0
     "walking_dead_remastered_le-0.92/spike3",   # 90 switches; 8:12; output 1:1
     "walking_dead_remastered_le-0.95/spike3",   # PAD-2204: 90 switches; 8:12; output 9:1
 })

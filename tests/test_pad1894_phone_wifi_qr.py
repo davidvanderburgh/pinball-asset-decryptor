@@ -151,7 +151,7 @@ def test_every_latest_spike_3_port_has_the_store():
     # PAD-2143: read off each build's program by portwifi.lines_a64; older builds get it from the card at Write
     have = {p.stem: _site(p) for p in SPIKE3_PORTS.glob("*.port") if _site(p)}
     assert set(have) == {"fallout_le-0.82", "pokemon_le-0.88", "pokemon_pro-0.88", "star_wars_2025_le-0.96",
-                         "star_wars_2025_pro-0.84", "star_wars_elg-1.10", "transformers_mtmte_le-0.96",
+                         "star_wars_2025_pro-0.84", "star_wars_elg-1.10", "transformers_mtmte_le-0.96", "transformers_mtmte_le-1.00",
                          "walking_dead_remastered_le-0.92", "walking_dead_remastered_le-0.95"}   # PAD-2204: 0.95
     assert have["pokemon_le-0.88"][0] == 0x007ED130                       # found by hand in the game's program
     for name, (at, w0, w1) in have.items():

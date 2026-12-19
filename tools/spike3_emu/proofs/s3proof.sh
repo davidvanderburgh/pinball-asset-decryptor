@@ -35,12 +35,13 @@ for x in ${EXTRA:-}; do cp "$MODES/$x" "$W/files/"; done   # PAD-1506: other fil
 [ -n "${BTNCFG:-}" ] && cp "$BTNCFG" "$W/files/buttons.cfg"   # PAD-1673: the card's buttons.cfg (its `input` lines)
 [ -n "${HANDCFG:-}" ] && cp "$HANDCFG" "$W/files/handicap.cfg"  # PAD-2003: handicap.cfg (handicap.cfg_text), PROOF=handicap
 [ -n "${COOPCFG:-}" ] && cp "$COOPCFG" "$W/files/coop.cfg"      # PAD-2003: coop.cfg beside it (co-op with handicaps)
-[ -n "${FILES:-}" ] && cp -r "$FILES"/. "$W/files/"              # PAD-2204: a staged files folder (games.patch/ too)
 # the mode files name Star Wars ELG's shot bits; another title's (its port's switch lines) from its titles/<game>.env
 for f in "$W"/files/mode*.cfg; do
   [ -n "${TRIGGER_BITS:-}" ] && sed -i "s/^trigger \+0x[0-9a-fA-F]\+/trigger        $TRIGGER_BITS/" "$f"
   [ -n "${SHOT_BITS:-}" ] && sed -i "s/^shots .*/shots          $SHOT_BITS/" "$f"
 done
+# PAD-2204: a staged files folder (games.patch/ too), after that: its mode files carry the app's own bits
+[ -n "${FILES:-}" ] && cp -r "$FILES"/. "$W/files/"
 D=/var/tmp/pad-s3/slot$SLOT/connectivity.up/dump
 rm -f "$D/mode.log"
 ( PROOF=${PROOF:-game} bash "$HERE/play.sh" "$SLOT" > "$W/play_$TAG.out" 2>&1 ) &

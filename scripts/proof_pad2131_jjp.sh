@@ -8,7 +8,7 @@
 set -u
 MODES=$1; OUT=$2; ISO=${3:-/mnt/d/Pinball/images/JJP/GunsNRoses-v03.03.iso}
 T=$(cd "$(dirname "$0")/../tools/jjp_emu" && pwd)
-SETROW=$(cd "$(dirname "$0")/../../../artifacts/PAD-2131/probe" && pwd)/jjp_setrow.py
+SETROW=$(cd "$(dirname "$0")" && pwd)/proof_pad2131_jjp_setrow.py
 bash "$T/jjplock.sh" take PAD-2131 "prolonged competition on $(basename "$ISO" .iso)" || exit 75
 mkdir -p "$OUT"; exec > >(tee "$OUT/jjp_run.txt") 2>&1
 export PAD_LABEL=PAD-2131 PAD_HIDDEN=1 JJP_ISO=$ISO
@@ -53,8 +53,7 @@ game() {     # game <players> <name>
     tail -n +"$((n + 1))" "$LOG" | grep -i "competition\|handicap\|co-op\|coop\|difficulty" | sort | uniq -c | head -12 | sed 's/^/    /'
 }
 setrow() {   # setrow <0|1>
-    gdb -p "$PID" -batch -ex "set sysroot /proc/$PID/root" -ex "py SIZE, OFF, VAL = 1352, 1344, $1" \
-        -x "$SETROW" 2>&1 | grep "SETROW\|rror" | head -5 | sed 's/^/    /'
+    python3 "$SETROW" "$PID" "$1" 2>&1 | tail -40 | sed 's/^/    /'
     sleep 2; say "row set to $1 in the running game; adj file: $(row)"
 }
 power_cycle() {
@@ -67,13 +66,12 @@ ADJ=$(ls -d "$JAIL"/jjpe/gen1/*/vf/adj 2>/dev/null | head -1)
 say "before the first boot the row's adj file reads: $(row)"
 boot first
 grep "competition" "$LOG" | sed 's/^/    /'
-game 1 normal
+if [ "${JJP_PROOF_NORMAL:-0}" = 1 ]; then game 1 normal; fi   # no route file on GNR: auto play cannot end it
 setrow 1
 game 2 comp
 power_cycle first
 say "after the power cycle, before boot, the row's adj file reads: $(row)"
 boot second
 grep "competition" "$LOG" | sed 's/^/    /'
-game 1 after
 power_cycle second
 say "PROOF DONE"

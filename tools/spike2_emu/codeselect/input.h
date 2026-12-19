@@ -42,6 +42,11 @@ struct input_cfg {
     const char *nodebus;      /* hw: tty device */
     const char *spi;          /* hw: spidev, or "none" */
     int preamble_full;        /* hw: also replay the game's write-only frames */
+    /* hw: START's node and bit (node 0 = the default, node 1 bit 11; the Home
+     * Editions have no node 1 and put it on node 8, PAD-2217), and whether
+     * the cabinet has no Action button (node 1 bit 2 is then never read) */
+    int start_node, start_bit;
+    int no_action;
     const char *padsw;        /* padsw: the 4096-byte shared file */
     const char *tables;       /* padsw: switch_list.txt, may be missing */
     /* jjpio (a JJP machine, input_jjpio.c): the I/O board node, or NULL for

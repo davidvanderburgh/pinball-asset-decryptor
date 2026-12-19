@@ -2205,9 +2205,11 @@ int main(int argc, char **argv)
     if (o.tables) snprintf(tables, sizeof tables, "%s", o.tables);
     else snprintf(tables, sizeof tables, "/dump/tables/%s/switch_list.txt",
                   getenv("PAD_GAME") ? getenv("PAD_GAME") : "");
-    /* hw reads node 1 bit 2 off the wire, so there the button is always
-     * possible; padsw needs the list to name it */
-    action = !strcmp(o.input, "hw") ? 1 : input_padsw_has_action(tables);
+    /* hw reads node 1 bit 2 off the wire, so there the button is possible
+     * unless the card says the cabinet has none (action=off: the Home
+     * Editions, the beatles, Iron Maiden, PAD-2217); padsw needs the list to
+     * name it */
+    action = c.no_action ? 0 : !strcmp(o.input, "hw") ? 1 : input_padsw_has_action(tables);
     /* the snapshot is what the PLAYER sees: boot_display's -invert compensates
      * for an LCD mounted upside down, so it is applied only when asked for */
     invert = o.invert >= 0 ? o.invert : snapshot ? 0 : detect_invert();
@@ -2336,6 +2338,9 @@ int main(int argc, char **argv)
     icfg.nodebus = o.nodebus;
     icfg.spi = o.spi;
     icfg.preamble_full = !strcmp(o.preamble, "full");
+    icfg.start_node = c.start_node;     /* -1 = node 1 bit 11 */
+    icfg.start_bit = c.start_bit;
+    icfg.no_action = c.no_action;
     if (o.padsw) snprintf(padsw, sizeof padsw, "%s", o.padsw);
     else snprintf(padsw, sizeof padsw, "%s", getenv("PAD_SW_SHM") ? getenv("PAD_SW_SHM") : "/dump/padsw");
     icfg.padsw = padsw;
@@ -2422,7 +2427,7 @@ int main(int argc, char **argv)
     /* (the input backend was opened before the sound: see THE AUDIO SECTION) */
     /* the backend is the authority once it exists: padsw may resolve its table
      * later than the probe above could, and --input none has no buttons */
-    action = input_has(in, EV_ACTION);
+    action = !c.no_action && input_has(in, EV_ACTION);
     /* the bring-up's last step (the game's 0x1d7e3c after its audio init), then
      * the amplifiers back on now that the stream is running - no-ops off hw */
     if (audio_up) input_hw_bridge(in, 0x0b, 0x06);
@@ -2716,7 +2721,7 @@ menu_again:
         /* padsw resolves its switch list a moment into the run, so the Action
          * button can appear (or, on a list rewritten under us, go away) after
          * the first frame: repaint the footer when it does */
-        if (input_has(in, EV_ACTION) != action) {
+        if ((!c.no_action && input_has(in, EV_ACTION)) != action) {
             action = !action;
             sel_log("footer: ACTION button %s%s", action ? "resolved" : "no longer resolved",
                     c.footer_set ? " (the conf's own footer= is drawn either way)" : "");

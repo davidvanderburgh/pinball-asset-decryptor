@@ -243,6 +243,7 @@ def stick(a):
             raise Refused("%d problem(s) in %s (--force writes it anyway)" % (len(problems), a.modes))
         if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)) \
                 and not os.path.isfile(os.path.join(a.modes, CLIPS_CFG)) \
+                and not os.path.isfile(os.path.join(a.modes, SOUNDS_CFG)) \
                 and not os.path.isfile(os.path.join(a.modes, LIGHTS_FILE)) \
                 and not os.path.isfile(os.path.join(a.modes, SEED_FILE)) \
                 and not attract_items(a.modes):     # PAD-2135 clips, PAD-2139 light shows, PAD-2140 default settings, PAD-2136 attract items: alone too
@@ -1557,6 +1558,8 @@ FEED_CFG = "scorefeed.cfg"                   # PAD-2101: the score feed's addres
 LIGHTS_FILE = "lights.show"                  # PAD-2139: the light shows, read by jjpmodes.c (pinball_decryptor/plugins/maker_lights.py)
 CLIPS_CFG = "clips.cfg"                      # PAD-2135: random clips (padclips.h), their files in clips/
 CLIPS_DIR = "clips"
+SOUNDS_CFG = "sounds.cfg"                    # PAD-2134: music modes and sounds (padsounds.h), their files in sounds/
+SOUNDS_DIR = "sounds"
 SEED_FILE = "pad_defaults.seed"              # PAD-2140: default settings, written by jjpmodes.c on a fresh machine
 
 
@@ -1571,11 +1574,16 @@ def folder_files(mode_dir):
     for fn in sorted(os.listdir(mode_dir)):
         p = os.path.join(mode_dir, fn)
         if os.path.isfile(p) and (fn.endswith(MODE_FILES + (".so", ".vmpack", ".vmcfg")) or fn in ("title.cfg", FEED_CFG, SEED_FILE, LIGHTS_FILE) or media_kind(fn)
-                               or (fn == CLIPS_CFG and os.path.isdir(os.path.join(mode_dir, CLIPS_DIR)))):
+                               or (fn == CLIPS_CFG and os.path.isdir(os.path.join(mode_dir, CLIPS_DIR)))
+                               or (fn == SOUNDS_CFG and os.path.isdir(os.path.join(mode_dir, SOUNDS_DIR)))):
             out.append((fn, p))
     d = os.path.join(mode_dir, CLIPS_DIR)              # PAD-2135: random clips' files, beside clips.cfg
     if os.path.isfile(os.path.join(mode_dir, CLIPS_CFG)) and os.path.isdir(d):
         out += [(CLIPS_DIR + "/" + fn, os.path.join(d, fn)) for fn in sorted(os.listdir(d))
+                if os.path.isfile(os.path.join(d, fn))]
+    d = os.path.join(mode_dir, SOUNDS_DIR)             # PAD-2134: music modes' and sounds' files, beside sounds.cfg
+    if os.path.isfile(os.path.join(mode_dir, SOUNDS_CFG)) and os.path.isdir(d):
+        out += [(SOUNDS_DIR + "/" + fn, os.path.join(d, fn)) for fn in sorted(os.listdir(d))
                 if os.path.isfile(os.path.join(d, fn))]
     return out
 

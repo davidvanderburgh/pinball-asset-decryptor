@@ -65,6 +65,7 @@ def _find_fl_dat(candidate_dirs):
 
 #: PAD-2135: a clip outside the game's assets (the machine's own files) plays as it is
 MC_SYSTEM = "This clip is one of the machine's own files, not the game's, so it always plays as it is."
+MS_SYSTEM = "This sound is one of the machine's own files, not the game's, so it always plays as it is."
 
 
 class _ExtractWrapper(StandaloneDecryptPipeline):
@@ -401,6 +402,17 @@ class JJPManufacturer(Manufacturer):
         # each time the game opens the clip
         from .. import mode_clips as MC
         return MC.offer(rels, "", lambda rel: MC_SYSTEM if rel.startswith("system/") else "")
+
+    def sound_modes_offer(self, assets_dir, rels):
+        # PAD-2134: music modes and the sound options, kept with the title's modes (plugins/mode_sounds.py);
+        # jjpmodes.so swaps the sound the game plays
+        from .. import mode_sounds as MS
+        from . import custom_modes as CM
+        label = CM.label_for_sounds(rels)
+        port = CM.load_port(label) if label else None
+        why = "" if label else MS.NO_TITLE
+        return MS.offer(rels, why, lambda rel: MS_SYSTEM if rel.startswith("system/") else "", port=port,
+                        project=assets_dir, picks="the MUSIC MODE row on the machine's CUSTOM CODE page")
 
     def video_size_limit(self, assets_dir, rel, slot):
         """Simon (2026-11-21): a bigger clip is offered (untested); a

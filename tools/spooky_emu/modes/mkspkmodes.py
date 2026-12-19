@@ -651,7 +651,7 @@ def check_modes(mode_dir, port=None, blocks=True):
     stocks = stock_files(mode_dir, port)                 # PAD-2155: the game's own modes, changed (P-ROC)
     problems.extend(check_stock(mode_dir, port))
     if not files and not stocks and not attract and not any(os.path.isfile(os.path.join(mode_dir, n))   # PAD-2101 / PAD-2135 / PAD-2139:
-                                            for n in (FEED_CFG, CLIPS_CFG, LIGHTS_FILE)):   # feed, clips or light shows alone
+                                            for n in (FEED_CFG, CLIPS_CFG, LIGHTS_FILE, SOUNDS_CFG)):   # feed, clips or light shows alone
         problems.append("no .mode files in %s" % mode_dir)
     if len(files) > MAX_MODES:
         problems.append("%d modes: the runtime takes %d" % (len(files), MAX_MODES))
@@ -865,6 +865,21 @@ LIGHTS_FILE = "lights.show"                    # PAD-2139: the light shows (pinb
 #: PAD-2135: random clips (pinball_decryptor/plugins/mode_clips.py): clips.cfg and the extra clips in clips/
 CLIPS_CFG = "clips.cfg"
 CLIPS_DIR = "clips"
+#: PAD-2134: music modes and sounds (pinball_decryptor/plugins/mode_sounds.py): sounds.cfg and the files in sounds/
+SOUNDS_CFG = "sounds.cfg"
+SOUNDS_DIR = "sounds"
+
+
+def sound_files(mode_dir):
+    """[(path in the mode folder, file)]: the music modes' and sounds' files the runtime reads beside the modes."""
+    if not os.path.isfile(os.path.join(mode_dir, SOUNDS_CFG)):
+        return []
+    out = [(SOUNDS_CFG, os.path.join(mode_dir, SOUNDS_CFG))]
+    d = os.path.join(mode_dir, SOUNDS_DIR)
+    if os.path.isdir(d):
+        out += [(SOUNDS_DIR + "/" + fn, os.path.join(d, fn)) for fn in sorted(os.listdir(d))
+                if os.path.isfile(os.path.join(d, fn))]
+    return out
 
 
 def clip_files(mode_dir):
@@ -912,6 +927,7 @@ def pad_files(mode_dir, port):
         out.append(("modes/" + LIGHTS_FILE, os.path.join(mode_dir, LIGHTS_FILE), 0o644))
     if engine(port) != "pinheck":                        # PAD-2135: random clips, read beside the modes
         out += [("modes/" + n, f, 0o644) for n, f in clip_files(mode_dir)]
+        out += [("modes/" + n, f, 0o644) for n, f in sound_files(mode_dir)]   # PAD-2134
     for n in stock_files(mode_dir, port):                # PAD-2155: the game's own modes, changed
         out.append(("modes/" + n, os.path.join(mode_dir, n), 0o644))
     sent = set()

@@ -734,6 +734,36 @@ def sync_clips(label, project, log=None, cancel=None):
     return MC.sync(project, title_dir(label, seed=False), log=log, cancel=cancel)
 
 
+# ---- music modes and sounds (PAD-2134, :mod:`..mode_sounds`) ------------------------------------------------------
+SOUNDS_PINHECK = ("Music modes and the other sound options do not work on %s yet: its sounds are played by the "
+                  "board's own sound processor, which the app does not reach yet.")
+
+
+def sounds_refusal(label):
+    """Why *label*'s game cannot have music modes and the other sound options, or ``""`` (Unity, Godot, P-ROC)."""
+    from .. import mode_sounds as MS
+    if not label:
+        return MS.NO_TITLE
+    port = load_port(label)
+    name = display_name(label, port)
+    if not port:
+        return MS.NO_PORT % name
+    eng = mk().engine(port)
+    if eng == "pinheck":
+        return SOUNDS_PINHECK % name  # parity: PAD-2134 step 5, the pinHeck sound board trampoline
+    if eng not in ("unity", "godot", "proc"):
+        return MS.NO_PORT % name
+    return ""
+
+
+def sync_sounds(label, project, log=None, cancel=None):
+    """The project's music modes and sounds into *label*'s mode folder (the Write, before it packs the modes)."""
+    from .. import mode_sounds as MS
+    if sounds_refusal(label):
+        return 0
+    return MS.sync(project, title_dir(label, seed=False), log=log, cancel=cancel)
+
+
 def write_pad_modes(label, folder=None):
     """The person's modes for *label* as the Write tab packs them -> ``(files, rewrite, pad, top)``
     for formats.create_tar_gz / create_tar (*pad*: where pad/ goes, beside the extract's
@@ -741,7 +771,7 @@ def write_pad_modes(label, folder=None):
     none; ValueError with the check's problems."""
     d = title_dir(label, seed=False)
     # PAD-2135: a folder of only the score feed (PAD-2101) or only random clips goes too
-    if not os.path.isdir(d) or not any(f.endswith((".mode", ".stock")) or f in ("scorefeed.cfg", "clips.cfg")
+    if not os.path.isdir(d) or not any(f.endswith((".mode", ".stock")) or f in ("scorefeed.cfg", "clips.cfg", "sounds.cfg")
                                        for f in os.listdir(d)):
         return None
     broken = refresh_video(label)                    # PAD-1675: the video modes built as they are now

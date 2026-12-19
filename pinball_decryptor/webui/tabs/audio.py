@@ -235,6 +235,11 @@ _SHOT_TIP = ("Sounds the machine plays when a shot is hit while one of the game'
              "change color with each level, say): the color it was lit when it was hit picks the "
              "sound. A sound plays whole, and a hit while the last one still plays adds no other. "
              "Write puts them on the card.")
+#: PAD-2134: the same, on a maker whose shot lights PAD does not read
+_SHOT_TIP_PLAIN = ("Sounds the machine plays when a shot is hit while one of the game's modes runs: "
+                   "pick the mode, the shot and the sound (one of the game's own, or a file of yours). "
+                   "A sound plays whole, and a hit while the last one still plays adds no other. "
+                   "Write puts them on the card.")
 #: PAD-945: the most of them (sound_modes.SHOT_MAX)
 _SHOT_MAX = 32
 
@@ -1963,6 +1968,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         offer = self._sm_offer
         project = self._scan_dir
         if (offer is None or offer.get("why") or not project or self._scanning
+                or "picks" in offer         # parity: the bank budget is Stern's sound banks (PAD-2134)
                 or not (any(self._modes.values()) or any(self._turns.values()))):
             self.set(mem=None)
             return
@@ -2486,6 +2492,35 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             return
         self._pane_clear("rep", self._rep_pane_empty_text(
             rel, "no replacement assigned"), base="Replacement")
+
+    # -- PAD-2134: on a maker with no song modes, the person marks the game sounds songs replace --
+    def _juke_mark_menu(self, rel):
+        """The row menu's "Plays jukebox songs" tick, where the maker lets the person mark them."""
+        offer = self._sm_offer or {}
+        if not offer.get("jukebox_mark") or rel not in (offer.get("slots") or {}):
+            return None
+        return {"label": "Plays jukebox songs", "action": "juke_mark", "icon": "audio",
+                "checked": rel in (offer.get("jukebox_slots") or {}),
+                "disabled": self._running(),
+                "title": "Ticked, the machine plays one of your jukebox songs in place of this sound."}
+
+    def _toggle_juke_mark(self, rel):
+        from ...plugins import mode_sounds as _MS
+        offer = self._sm_offer
+        if not offer or not self._scan_dir or self._running():
+            return
+        on = rel not in (offer.get("jukebox_slots") or {})
+        try:
+            marks = _MS.mark_song(self._scan_dir, rel, on)
+        except Exception as e:                          # noqa: BLE001 - said in the log
+            self.log("Replace Audio: could not mark %s (%s)." % (os.path.basename(rel), e), "error")
+            return
+        offer["jukebox_slots"] = {r: _MS.POOL["key"] for r in marks}
+        if on and rel not in marks:
+            self.log("Replace Audio: at most %d sounds can play jukebox songs." % _MS.MUSIC_MAX, "warn")
+        else:
+            self.log("Replace Audio: %s %s jukebox songs." % (
+                os.path.basename(rel), "now plays" if on else "no longer plays"), "info")
 
     # -- PAD-1106: a song mode's record plays a jukebox song in the pane ------
     def _juke_pool_of(self, rel):
@@ -4386,6 +4421,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             items += [] if sm or tm else [{"sep": True}]
             items.append({"label": "Play on a shot in one of the game's modes…", "action": "shot_here",
                           "icon": "audio", "disabled": bool(self._shots_why())})
+        jm = self._juke_mark_menu(rel)
+        if jm:
+            items += [{"sep": True}, jm]
         if self._audio_grow_active() and re.match(
                 r"idx\d+", os.path.basename(rel) or ""):
             items += [{"sep": True},
@@ -4456,6 +4494,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             self._clear_picks([rel])
         elif action == "keep_whole":
             self._toggle_keep_whole(rel)
+        elif action == "juke_mark":
+            self._toggle_juke_mark(rel)
         elif action == "reveal":
             slot = self._by_rel.get(rel)
             if slot is not None:
@@ -4863,6 +4903,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                                    if self._mode_level(rel, m) else ""),
                                   " with EQ" if self._mode_eq(rel, m) else "")
                   for m, f in sorted(md.items())]
+        picks = (self._sm_offer or {}).get("picks")
+        if picks:                   # parity: each maker names its own MUSIC MODE row (PAD-2134)
+            return "Music modes - %s picks which plays: %s." % (picks, "; ".join(parts))
         return ("Music modes - the machine's MUSIC MODE setting picks which "
                 "plays: " + "; ".join(parts) + "." + self._modes_unticked())
 
@@ -5507,7 +5550,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         offers no such thing and the project has none."""
         if "shots_why" not in (self._sm_offer or {}) and not self._shots:
             return None
-        tip = [_SHOT_TIP]
+        tip = [_SHOT_TIP if (self._sm_offer or {}).get("shot_lit", True) else _SHOT_TIP_PLAIN]
         from ...plugins.stern.sound_modes import shot_lit_words
         for r in self._shots:
             lit = shot_lit_words(r.get("lit"))
@@ -5531,8 +5574,12 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         assets = self._scan_dir or self._assets()
         if self._shot_choices is None or self._shot_choices[0] != assets:
             from ...plugins.stern import sound_modes as _SMo
+            offer = self._sm_offer or {}
             try:
-                got = _SMo.shot_choices(assets)
+                if "shot_switches" in offer:    # parity: dispatch, the maker's port names its modes and shots (PAD-2134)
+                    got = ("", list(offer.get("shot_modes") or ()), list(offer.get("shot_switches") or ()), set())
+                else:
+                    got = _SMo.shot_choices(assets)
             except Exception as e:                      # noqa: BLE001 - said in the window
                 got = ("The game's modes and shots could not be read (%s)." % e, [], [], set())
             self._shot_choices = (assets, got)
@@ -5551,10 +5598,13 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                 "modes": [{"value": str(i), "label": n} for i, n in modes],
                 "shots": [{"value": str(i), "label": n} for i, n in switches],
                 # round 2: the conditions on the shot's light, and the shots whose light can be read
-                "lits": [{"value": v, "label": shot_lit_words(v) or "any time"} for v in SHOT_LIT],
+                "lits": [{"value": v, "label": shot_lit_words(v) or "any time"} for v in SHOT_LIT
+                         # parity: only Stern's shot lights are read (PAD-2134 reads none elsewhere)
+                         if not v or (self._sm_offer or {}).get("shot_lit", True)],
                 "lit_ok": sorted(str(i) for i in lit),
                 "pick": os.path.basename(self._shot_pick) if self._shot_pick else "",
-                "max": _SHOT_MAX, "why": why, "tip": _SHOT_TIP, "running": self._running()}
+                "max": _SHOT_MAX, "why": why, "running": self._running(),
+                "tip": _SHOT_TIP if (self._sm_offer or {}).get("shot_lit", True) else _SHOT_TIP_PLAIN}
 
     @rpc
     def shots_open(self):

@@ -1400,7 +1400,8 @@ def build_cfg(mode_dir, port, out_dir):
     shows = os.path.join(mode_dir, LIGHTS_FILE)
     if os.path.isfile(shows):                       # PAD-2139: the title's light shows, read beside padmodes.cfg
         shutil.copyfile(shows, os.path.join(out_dir, LIGHTS_FILE))
-    for n, src in ms().clip_files(mode_dir):        # PAD-2135: random clips, read beside padmodes.cfg (padclips.h)
+    # PAD-2135: random clips, PAD-2134: music modes and sounds, read beside padmodes.cfg
+    for n, src in ms().clip_files(mode_dir) + ms().sound_files(mode_dir):
         os.makedirs(os.path.dirname(os.path.join(out_dir, n)), exist_ok=True)
         shutil.copyfile(src, os.path.join(out_dir, n))
     p = os.path.join(out_dir, CFG)

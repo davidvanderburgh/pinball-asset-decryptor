@@ -338,6 +338,17 @@ def _squash(s):
     return re.sub(r"[^a-z0-9]", "", (s or "").lower())
 
 
+def label_for_sounds(rels):
+    """PAD-2134: the label of the title (one that can run modes) whose port's sounds the project's sound files
+    match best, or ``""``: a JJP project says nothing else of the game it came from."""
+    from .. import mode_sounds as MS
+    ports = {}
+    for t in titles():
+        if t.get("can_run"):
+            ports[t["label"]] = load_port(t["label"]) or {}
+    return MS.guess_label(rels, ports)
+
+
 def label_for_card(path):
     """PAD-1412: the port report a selected card is, or "".  The card's own file name first
     (a mod like CHAKA's LOTLJ carries its base game's volume ID, so its name is what tells it

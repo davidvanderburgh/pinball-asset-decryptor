@@ -981,6 +981,10 @@ class WritePipeline(_BasePipeline):
                 SM.sync_clips(label, self.assets_dir, log=lambda m, lv="info": self.log(m, lv))
             except Exception as e:                          # noqa: BLE001 - the rest still goes
                 self.log("Random clips skipped: %s" % e, "warning")
+            try:                                            # PAD-2134: the Audio tab's music modes and sounds
+                SM.sync_sounds(label, self.assets_dir, log=lambda m, lv="info": self.log(m, lv))
+            except Exception as e:                          # noqa: BLE001 - the rest still goes
+                self.log("Music modes and sounds skipped: %s" % e, "warning")
             pm = SM.write_pad_modes(label, self.assets_dir)
         except ValueError as e:
             self.log("Your custom modes for this game are NOT in this update - the Modes "

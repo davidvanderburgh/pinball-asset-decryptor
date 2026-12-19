@@ -173,6 +173,13 @@ def program_of(path, game=None):
 _BY_PROG = {}
 
 
+def label_for_sounds(rels):
+    """PAD-2134: the label of the title whose port's sounds the project's sound files match best, or ``""``: a
+    Pinball Brothers project says nothing else of the game it came from."""
+    from .. import mode_sounds as MS
+    return MS.guess_label(rels, {label: load_port(label) or {} for label in labels()})
+
+
 def label_for_card(path):
     """The port report the selected update is, or "": the port whose stock update has this name, else the one whose
     game program the update carries (read once per file)."""

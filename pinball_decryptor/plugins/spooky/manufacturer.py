@@ -150,6 +150,19 @@ class SpookyManufacturer(Manufacturer):
             why = SM.CLIPS_NO_TITLE
         return MC.offer(rels, why, _unity_clip_why)
 
+    def sound_modes_offer(self, assets_dir, rels):
+        # PAD-2134: music modes and the sound options, kept with the title's modes (plugins/mode_sounds.py);
+        # the Unity, Godot and P-ROC runtimes swap the sound the game plays
+        from .. import mode_sounds as MS
+        from . import custom_modes as SM
+        try:
+            label = SM.label_for_extract(assets_dir)
+        except Exception:                                   # noqa: BLE001 - a project the reader cannot place
+            label = ""
+        why = SM.sounds_refusal(label)
+        return MS.offer(rels, why, port=SM.load_port(label) if label and not why else None, project=assets_dir,
+                        picks="the MUSIC MODE row on PAD's page of the operator menu")
+
     def video_slot_dirs(self, assets_dir):
         """Scan the tree the game shipped, not the scratch Extract generated.
 

@@ -474,6 +474,8 @@ TITLE_KEYS = collections.OrderedDict([
     ("handicap", "handicap"), ("difficulty", "difficulty"),
     # PAD-2137: a Co-op Play row: Off, Co-op, Teams (MODES.md "Co-op and teams")
     ("coop", "coop"),
+    # PAD-2131: a Prolonged Competition row: Off / On, Off again at power on (MODES.md "Prolonged Competition")
+    ("competition", "competition"),
     # PAD-2136: the owner's photos, clips and text cards, a round of them in the game's attract
     # (MODES.md "Your photos, clips and text cards in attract")
     ("attract_item", "attract_item"), ("attract_every", "attract_every"), ("attract_champions", ("on", "off")),
@@ -817,6 +819,30 @@ def saved_rows(title_cfg, uses_saved=False):
              "help": stock_help(SAVED_ROW[2], d)}]
 
 
+# ---- PAD-2131: Prolonged Competition (Stern's COMPETITION / UNTIL POWERED OFF) ------------------------------------
+# title.cfg `competition = on` adds the row. On, every game is a competition game until the machine is switched off:
+# the game's own competition or tournament rules where it has them, no handicap, no co-op or teams, and the score
+# feed reports "competition". At power on the row reads Off again.
+COMP_NAMES = ("Off", "On")
+#: the row (jjpmodes.c cp_rows, word for word): key, label, help without its "<default> by default."
+COMP_ROW = ("comp", "Prolonged Competition", "Fair games for all until it is switched off.")
+COMP_HEADING = "COMPETITION"
+
+
+def comp_on(title_cfg):
+    """Whether title.cfg asks for the Prolonged Competition row."""
+    return (title_cfg.get("competition", "") or "").strip().lower() in ("on", "yes")
+
+
+def comp_rows(title_cfg):
+    """[{key, label, values, default, help}]: the Prolonged Competition row when title.cfg asks for it (Off by default)."""
+    if not comp_on(title_cfg):
+        return []
+    d = COMP_NAMES[0]
+    return [{"key": COMP_ROW[0], "label": COMP_ROW[1], "values": list(COMP_NAMES), "default": d,
+             "help": stock_help(COMP_ROW[2], d)}]
+
+
 # ---- PAD-2137: online co-op counts (PAD-1479's mode-file lines) ----------------------------------------------------
 ONLINE_WHEN = ("start", "shot", "won", "end")
 ONLINE_COUNT_MAX = 23
@@ -877,6 +903,8 @@ def check_value(kind, v, port=None):
         return parse_difficulty(v)[0]
     if kind == "coop":
         return parse_coop(v)[0]
+    if kind == "competition":                     # PAD-2131
+        return None if (v or "").strip().lower() in ("on", "off", "yes", "no", "") else "must be on or off"
     if kind == "online":
         return parse_online(v)[0]
     if kind == "stock_setting":

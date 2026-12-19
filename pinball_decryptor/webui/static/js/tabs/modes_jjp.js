@@ -321,6 +321,15 @@ function Coop({ k, value }) {
     title="Lets 2 to 4 players play one game as a team, or as two teams (players 1 and 3 against 2 and 4). They share custom mode progress, and the team's score shows at each ball." />`;
 }
 
+// PAD-2131: title.cfg competition (off or on): a Prolonged Competition row in the game's operator menu
+function Competition({ k, value }) {
+  const v = (value || "").trim().toLowerCase();
+  const pick = v === "on" || v === "yes" ? "on" : "";
+  return html`<${Select} sm value=${pick} onChange=${(x) => set(k, x)}
+    options=${[{ value: "", label: "Off (default)" }, { value: "on", label: "On" }]}
+    title="Adds a Prolonged Competition row to the operator menu, Off by default. On: every game is a fair competition game, with no handicap and no co-op, until the machine is switched off." />`;
+}
+
 function Row({ k, prefix = "", meta, value, j, have }) {
   // an empty key of a mode takes Every mode of this game's value, else the runtime's default
   const inherit = prefix ? "" : ((j.title_cfg || {})[k] || "");
@@ -344,6 +353,7 @@ function Row({ k, prefix = "", meta, value, j, have }) {
   else if (m.kind === "handicap") input = html`<${Handicap} k=${key} value=${value} />`;
   else if (m.kind === "difficulty") input = html`<${Difficulty} k=${key} value=${value} />`;
   else if (m.kind === "coop") input = html`<${Coop} k=${key} value=${value} />`;
+  else if (m.kind === "competition") input = html`<${Competition} k=${key} value=${value} />`;   // PAD-2131
   else if (m.kind === "choice") input = html`<${Select} sm value=${value || ""} onChange=${(v) => set(key, v)}
       options=${[{ value: "", label: inherit ? `(every mode: ${inherit})` : `(default: ${m.default})` }].concat(m.choices.map((c) => ({ value: c, label: c })))} />`;
   else input = html`<${Field} sm value=${value || ""} width=${m.kind === "int" ? 140 : 320} placeholder=${inherit ? "every mode: " + inherit : (m.default ? "default " + m.default : "")}

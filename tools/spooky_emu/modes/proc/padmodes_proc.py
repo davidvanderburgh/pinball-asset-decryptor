@@ -993,6 +993,7 @@ def join(game, mode_dir=None):
         log("the .stock files failed, the game's own modes run as they are: %s" % traceback.format_exc())
     load_levels(title, mode_dir or MODE_DIR)             # PAD-2130
     load_coop(title)                                     # PAD-2137
+    load_comp(title)                                     # PAD-2131
     try:
         join_sounds(game, mode_dir or MODE_DIR)          # PAD-2134: music modes and sounds
     except Exception:
@@ -1017,7 +1018,7 @@ def join(game, mode_dir=None):
         "beside %d game modes" % (len(modes), PRIORITY, known))
     if port:
         rt.write_port()
-    if LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or SAVED["on"] or snd_rows_on():    # PAD-2130, PAD-2133, PAD-2134: the page
+    if LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or COMP["on"] or SAVED["on"] or snd_rows_on():    # PAD-2130, PAD-2131, PAD-2133, PAD-2134: the page
         try:
             _state["page"] = make_page(game)
         except Exception:
@@ -1202,6 +1203,8 @@ def level_scale(n, h=0, d=DF_MEDIUM, count=False):
 
 def level_of(p):
     """(handicap, difficulty) for player index p (0 = player 1)."""
+    if COMP["game"]:                                     # PAD-2131: a competition game: no handicap, Normal
+        return 0, DF_MEDIUM
     h = LEVELS["hc"][p] if LEVELS["hc_on"] and 0 <= p < HC_PLAYERS else 0
     return h, (LEVELS["df"] if LEVELS["df_on"] else DF_MEDIUM)
 
@@ -1252,6 +1255,8 @@ def save_levels():
         text += "difficulty = %s\n" % DF_KEYS[LEVELS["df"]]
     if COOP["on"]:
         text += "coop = %s\n" % CO_KEYS[COOP["style"]]              # PAD-2137
+    if COMP["on"]:
+        text += "competition = %s\n" % ("on" if COMP["row"] else "off")   # PAD-2131
     text += sound_settings_text()                                    # PAD-2134
     if SAVED["on"]:
         text += "saved_progress = %s\n" % SV_KEYS[SAVED["row"]]      # PAD-2133
@@ -1278,6 +1283,10 @@ def page_rows():
         def put_c(i):
             COOP["style"] = i
         rows.append((CO_ROW, list(CO_NAMES), COOP["style"], put_c))
+    if COMP["on"]:                                                    # PAD-2131
+        def put_p(i):
+            COMP["row"] = i
+        rows.append((CP_ROW, list(CP_NAMES), COMP["row"], put_p))
     if SAVED["on"]:                                                   # PAD-2133
         def put_s(i):
             SAVED["row"] = i
@@ -1335,6 +1344,52 @@ def saved_check(when):
     except Exception as e:
         log("settings: %s NOT saved: %s" % (LEVELS["path"], e))
     log("saved progress: cleared (SAVED PROGRESS read Clear, %s); the row is Keep again" % when)
+
+
+# ============================================================================ Prolonged Competition (PAD-2131)
+# title.cfg `competition = on` puts a Prolonged Competition row (Off, On; Off by default) on the settings page,
+# Stern's COMPETITION / UNTIL POWERED OFF.  On, every game is a competition game until the machine is switched off:
+# no handicap (difficulty Normal), no co-op or teams, Python's random (the game's draws) seeded at each ball start
+# from the ball number alone (every player's ball 2 starts from the same draws), and the score feed reports
+# "competition".  At power on the row reads Off again.  tools/jjp_emu/mkjjpmodes.py COMP_ROW is the reference.
+CP_NAMES = ("Off", "On")
+CP_ROW = "Prolonged Competition"
+CP_HELP = "Fair games for all until it is switched off. Off by default."
+CP_SEED = 2131000                       # + the ball number: the seed of a competition game's ball
+COMP = {"on": False, "row": 0, "game": 0}
+
+
+def load_comp(title):
+    """title.cfg's competition, then the operator's choice (pad_settings.cfg), put back to Off: a power on ends it
+    (after load_levels)."""
+    on = (title.get("competition", "") or "").strip().lower() in ("on", "yes")
+    COMP.update(on=on, row=0, game=0)
+    if not on:
+        return
+    got = {}
+    if LEVELS["path"] and os.path.isfile(LEVELS["path"]):
+        try:
+            got = parse(_read(LEVELS["path"]))
+        except Exception:
+            pass
+    if got.get("competition") == "on":
+        try:
+            save_levels()
+            log("competition: power on - row was On, now Off")
+        except Exception as e:
+            log("competition: power on - row was On, FAIL - %s NOT saved: %s" % (LEVELS["path"], e))
+    else:
+        log("competition: power on - the row is Off")
+
+
+def comp_reseed(ball):
+    """A competition game's ball: Python's random seeded from the ball number (the seed, or None)."""
+    if not COMP["game"]:
+        return None
+    import random
+    seed = CP_SEED + max(0, ball)
+    random.seed(seed)
+    return seed
 
 
 # ============================================================================ co-op and teams (PAD-2137)
@@ -1651,6 +1706,7 @@ def _page_class(base):
                 why, saved, " ".join("%+d" % x for x in LEVELS["hc"]) if LEVELS["hc_on"] else "off",
                 DF_NAMES[LEVELS["df"]] if LEVELS["df_on"] else "off",
                 (", co-op play %s" % CO_NAMES[COOP["style"]]) if COOP["on"] else "")
+                + ((", prolonged competition %s" % CP_NAMES[COMP["row"]]) if COMP["on"] else "")
                 + ((", music mode %d (%s)" % (SND["mode"], SND["cfg"]["names"][SND["mode"] - 1])) if snd_rows_on() else ""))
             self.layer = None
             tcp = unity_client(self.game)
@@ -2320,7 +2376,11 @@ def _runtime_class(base):
         def evt_game_starting(self):
             self.ball_live = False
             self.pad_ball_over = True
-            COOP["game"] = COOP["style"] if COOP["on"] else 0          # PAD-2137: latched for the game
+            COMP["game"] = COMP["row"] if COMP["on"] else 0            # PAD-2131: latched for the game
+            if COMP["on"]:
+                log("competition: game start - %s" % ("On: no handicap, no co-op, the draws seeded at each ball"
+                                                      if COMP["game"] else "Off: a standard game"))
+            COOP["game"] = COOP["style"] if COOP["on"] and not COMP["game"] else 0   # PAD-2137: latched for the game
             self.co_cur, self.co_banner_until, self.co_sc, self.co_n = None, 0.0, [0, 0, 0, 0], 0
             if COOP["on"]:
                 log("co-op: game start - %s" % ("Co-op: the players are one team" if COOP["game"] == 1 else
@@ -2350,6 +2410,9 @@ def _runtime_class(base):
             ball, of = to_int(str(getattr(g, "ball", 0)), 0), to_int(str(getattr(g, "balls_per_game", 0)), 0)
             log("ball starting (ball %s of %s, player %d)" % (ball, of, _player_index(g) + 1))
             self.pad_feed("ball_start", _player_index(g) + 1, ball)
+            seed = comp_reseed(ball)                # PAD-2131: every player's ball n draws alike
+            if seed is not None:
+                log("competition: ball %d - the game's random draws reseeded (seed %d)" % (ball, seed))
             self.valid_seen = False
             self.mb_since, self.mb_was = 0.0, False
             self.last_running = None
@@ -2471,6 +2534,7 @@ def _runtime_class(base):
                 if what == "game_start":
                     fd.game_start()
                     fd.coop = COOP["game"]                  # PAD-2137: "cooperation" / "team" with 2+ players
+                    fd.comp = COMP["game"]                  # PAD-2131: "competition"
                 elif what == "ball_start":
                     fd.ball_start(player, to_int(str(ball), 0), sc, n)
                 elif what == "ball_end":
@@ -3614,6 +3678,7 @@ class Feed(object):
         self.scores, self.players, self.player, self.ball = [0, 0, 0, 0], 0, 0, 0
         self.challenge = None
         self.coop = 0                       # PAD-2137: the game's co-op style (1 co-op, 2 teams), set at its start
+        self.comp = 0                       # PAD-2131: a competition game, set at its start
         self.campaign = self.team = self.machine = self.key = ""      # PAD-2137: online co-op (make_feed)
         self.counts, self.count_order, self.counts_full_said = {}, [], False
         self.score_at, self.hold_until = 0.0, 0.0
@@ -3633,6 +3698,7 @@ class Feed(object):
         self.scores, self.players, self.player, self.ball = [0, 0, 0, 0], 1, 0, 0
         self.challenge = challenge
         self.coop = 0
+        self.comp = 0
         self.counts, self.count_order, self.counts_full_said = {}, [], False     # PAD-2137: each game from nothing
         self._live("game_start")
 
@@ -3686,6 +3752,8 @@ class Feed(object):
     def game_type(self):
         if self.challenge:
             return "challenge"
+        if self.comp:                                    # PAD-2131: Stern's word
+            return "competition"
         if self.coop and self.players >= 2:              # PAD-2137: Stern's words
             return "cooperation" if self.coop == 1 else "team"
         return "standard"

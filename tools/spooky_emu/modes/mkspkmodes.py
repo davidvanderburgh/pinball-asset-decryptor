@@ -177,6 +177,8 @@ LEVEL_KEYS = ("handicap", "difficulty", "use_handicap")
 #: counts with the score feed (pinHeck's game runs on a board with no network connection)
 COOP_ENGINES = ("proc", "freewpc", "unity", "godot", "pinheck")
 ONLINE_ENGINES = ("proc", "freewpc", "unity", "godot")
+#: PAD-2131: engines whose runtime has the Prolonged Competition row (title.cfg's competition) on PAD's page
+COMP_ENGINES = ("proc", "freewpc", "unity", "godot")
 #: in_place_of needs the game's own mode starts to pass through the runtime first: SkeletonGame's
 #: mode queue does (game.modes.add), and (PAD-2042) Looney Tunes' mode controller and the Unity
 #: titles' start calls (spkblocks.place_ok); pinHeck's runtime only sees a game mode once it runs
@@ -215,6 +217,7 @@ MEDIA_KEYS = ("sound_start", "sound_shot", "sound_complete", "sound_end", "music
 TITLE_KEYS = collections.OrderedDict([("game", "text"), ("coil_holds", ("on", "off")),
                                       ("handicap", "handicap"), ("difficulty", "difficulty"),
                                       ("coop", "coop"),                                     # PAD-2137
+                                      ("competition", "competition"),                       # PAD-2131
                                       # PAD-2136: the owner's pictures, clips and text cards in attract
                                       ("attract_item", "attract_item"), ("attract_every", "attract_every"),
                                       ("attract_champions", ("on", "off")),
@@ -333,6 +336,8 @@ def keys_not_here(port):
         out.update(LEVEL_KEYS)                   # PAD-2130
     if port is not None and engine(port) not in COOP_ENGINES:
         out.add("coop")                          # PAD-2137
+    if port is not None and engine(port) not in COMP_ENGINES:   # parity: pinHeck has no operator page of PAD's for the row
+        out.add("competition")                   # PAD-2131
     if port is not None and engine(port) not in ONLINE_ENGINES:
         out.add("online")
     if port is not None and (engine(port) not in ATTRACT_ENGINES or port.get("screen") == "unity_player"):
@@ -369,6 +374,8 @@ def _not_here(k, port, v=""):
         return None                               # PAD-2130: asks for nothing
     if k == "coop" and (v or "").strip().lower() in ("off", ""):
         return None                               # PAD-2137: asks for nothing
+    if k == "competition" and (v or "").strip().lower() in ("off", "no", ""):
+        return None                               # PAD-2131: asks for nothing
     if k == "musicmode" and engine(port) != "pinheck":  # parity: the others pick it on the MUSIC MODE menu row
         return ("musicmode is for the pinHeck games only: %s picks its music mode on the MUSIC MODE row of the "
                 "operator menu" % port.get("title", "this game"))

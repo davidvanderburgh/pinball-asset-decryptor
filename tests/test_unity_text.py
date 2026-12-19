@@ -26,15 +26,66 @@ def test_only_lines_shown_on_screen_are_offered():
     assert shown == {"EXTRA BALL!", "JACKPOT ", "MULTIBALL\nSHOOT THE RAMPS"}
 
 
-def test_patch_pads_in_place_and_refuses_longer_text():
+def test_patch_pads_a_shorter_line_in_place():
     data = _dll()
-    new, done, refused = il_strings.patch(
-        data, {"EXTRA BALL!": "BONUS BALL", "JACKPOT ": "JACKPOT AND MORE"})
+    new, done, refused = il_strings.patch(data, {"EXTRA BALL!": "BONUS BALL"})
     assert len(new) == len(data)
-    assert done == ["EXTRA BALL!"]
-    assert [o for o, _ in refused] == ["JACKPOT "]
+    assert done == ["EXTRA BALL!"] and refused == []
     assert set(il_strings.display_strings(new).values()) == {
         "BONUS BALL ", "JACKPOT ", "MULTIBALL\nSHOOT THE RAMPS"}
+
+
+def test_a_longer_line_moves_the_metadata_and_grows():
+    """PAD-2213: French runs longer than English.  A shorter and a longer
+    edit land together; the file still reads, and grows only at its end."""
+    data = _dll()
+    long_line = "MULTIBALL !\nTIREZ SUR LES RAMPES " + "x" * 40  # 2-byte length
+    new, done, refused = il_strings.patch(data, {
+        "EXTRA BALL!": "BONUS BALL",
+        "JACKPOT ": "LE JACKPOT D'OR",
+        "MULTIBALL\nSHOOT THE RAMPS": long_line})
+    assert refused == []
+    assert sorted(done) == sorted(["EXTRA BALL!", "JACKPOT ",
+                                   "MULTIBALL\nSHOOT THE RAMPS"])
+    assert len(new) > len(data)
+    assert set(il_strings.display_strings(new).values()) == {
+        "BONUS BALL ", "LE JACKPOT D'OR", long_line}
+    # the method bodies stay where they were: only the file's end grew
+    old = [o for o, _c in il_strings.Assembly(data).method_body_spans()]
+    assert [o for o, _c in il_strings.Assembly(new).method_body_spans()] == old
+    # patching the grown file again still works
+    again, done2, refused2 = il_strings.patch(new, {long_line: long_line + "!"})
+    assert refused2 == [] and done2 == [long_line]
+    assert long_line + "!" in il_strings.display_strings(again).values()
+
+
+def test_a_line_past_the_limit_is_refused():
+    data = _dll()
+    new, done, refused = il_strings.patch(
+        data, {"JACKPOT ": "J" * (il_strings.LINE_MAX + 1)})
+    assert new == data and done == []
+    assert [o for o, _ in refused] == ["JACKPOT "]
+
+
+def test_a_signed_file_keeps_its_old_line():
+    data = bytearray(_dll())
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    magic = struct.unpack_from("<H", data, pe + 24)[0]
+    ddir = pe + 24 + (96 if magic == 0x10B else 112)
+    struct.pack_into("<II", data, ddir + 4 * 8, len(data), 8)
+    new, done, refused = il_strings.patch(bytes(data), {"JACKPOT ": "JACKPOT!!"})
+    assert done == [] and "signed" in refused[0][1]
+
+
+def test_code_rows_grow_on_the_text_tab():
+    from pinball_decryptor.webui import text_rules
+    row = {"path": "main_Data/Managed/Assembly-CSharp.dll",
+           "original": "Spooky Space Kook", "budget": unity_text.BUDGET,
+           "grow": True}
+    assert text_rules.row_grows(row)
+    assert text_rules.row_budget(row) >= 256
+    assert text_rules.row_len(row, "Le fantome de l'espace") <= \
+        text_rules.row_budget(row)
 
 
 def test_new_lines_round_trip_through_the_manifest_form():
@@ -93,19 +144,43 @@ def test_real_unity_title_write_and_revert(tmp_path):
     P = str(tmp_path)
     assert unity_text.extract_text(P) > 100
     rows = text_manifest.load(P)
-    want = {"EXTRA BALL!": "EXTRA BALL", "SHAGGY": "SHAGGY ROGERS"}
+    want = {"EXTRA BALL!": "EXTRA BALL", "SHAGGY": "SHAGGY ROGERS",
+            "Spooky Space Kook": "Le fantôme de l'espace"}
+    code = [r for r in rows if r["path"].endswith(".dll")]
+    assert code and all(r.get("grow") and not r.get("fixed") for r in code)
+    # a list from before PAD-2213 marked code lines fixed: opening the tab
+    # reads them again, keeping what was typed
+    for r in code:
+        r.pop("grow", None)
+        r["fixed"], r["budget"] = True, len(r["original"])
+    code[0]["replacement"] = "TYPED"
+    text_manifest.save(P, rows)
+    assert unity_text._code_rows_fixed(P)
+    assert unity_text.ensure_manifest(P)
+    again = text_manifest.load(P)
+    assert not unity_text._code_rows_fixed(P)
+    assert [r["replacement"] for r in again
+            if r["original"] == code[0]["original"]
+            and r["path"] == code[0]["path"]] == ["TYPED"]
+    code[0]["replacement"] = ""
     for r in rows:
         r["replacement"] = want.get(r["original"], "")
     text_manifest.save(P, rows)
     assert unity_text.apply_text_edits(P, str(data)) >= 2
     seen = {r["original"] for r in unity_text.scan(P, str(data))}
     assert "SHAGGY ROGERS" in seen and "SHAGGY" not in seen
+    # code rows keep their original (read from the kept copy); the live
+    # assembly carries the longer French line
+    live = (data / "Managed" / "Assembly-CSharp.dll").read_bytes()
+    assert "Le fantôme de l'espace" in il_strings.display_strings(live).values()
     for r in rows:
         r["replacement"] = ""
     text_manifest.save(P, rows)
     unity_text.apply_text_edits(P, str(data))
     seen = {r["original"] for r in unity_text.scan(P, str(data))}
     assert "SHAGGY" in seen and "EXTRA BALL!" in seen
+    live = (data / "Managed" / "Assembly-CSharp.dll").read_bytes()
+    assert "Spooky Space Kook" in il_strings.display_strings(live).values()
 
 
 def test_the_text_tabs_folder_stays_out_of_a_build(tmp_path):

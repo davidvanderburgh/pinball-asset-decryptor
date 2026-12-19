@@ -474,6 +474,8 @@ TITLE_KEYS = collections.OrderedDict([
     ("handicap", "handicap"), ("difficulty", "difficulty"),
     # PAD-2137: a Co-op Play row: Off, Co-op, Teams (MODES.md "Co-op and teams")
     ("coop", "coop"),
+    # PAD-2132: a player picks one mode on the attract menu and plays only it (MODES.md "Practice mode")
+    ("practice", "practice"),
     # PAD-2136: the owner's photos, clips and text cards, a round of them in the game's attract
     # (MODES.md "Your photos, clips and text cards in attract")
     ("attract_item", "attract_item"), ("attract_every", "attract_every"), ("attract_champions", ("on", "off")),
@@ -791,6 +793,48 @@ def coop_rows(title_cfg):
              "help": stock_help(COOP_ROW[2], d)}]
 
 
+# ---- PAD-2132: practice mode (one mode played as a whole game) --------------------------------------------------
+# The same rows on every runtime (jjpmodes.c pr_rows, the Spooky and PB settings pages): MODES.md "Practice mode".
+# The numbers are pinball_decryptor/core/practice.py's (this file runs without the app; the tests pin them together).
+PRACTICE_NAMES = ("Off", "On")
+#: the rows (jjpmodes.c pr_rows, word for word): key, label, help without its "<default> by default."
+PRACTICE_ROW = ("practice", "Practice Mode", "Lets a player pick one mode to play.")
+PRACTICE_SAVE_ROW = ("prsave", "Practice Ball Save", "Ball save seconds for each practice ball.")
+PRACTICE_QUIT_ROW = ("prquit", "Practice Auto Quit", "Seconds with no flipper before practice ends.")
+PRACTICE_HEADING = "PRACTICE"
+PRACTICE_SAVE_STEP, PRACTICE_SAVE_TOP = 5, 60
+PRACTICE_QUIT_STEP, PRACTICE_QUIT_TOP, PRACTICE_QUIT_DEFAULT = 5, 120, 15
+
+
+def parse_practice(v):
+    """title.cfg `practice = on | off` -> (problem or None, on)."""
+    w = (v or "").strip().lower()
+    if w in ("", "off", "no"):
+        return None, False
+    if w in ("on", "yes"):
+        return None, True
+    return "must be on or off", None
+
+
+def practice_seconds(step, top):
+    """The row's value names: Off, then step ... top."""
+    return ["Off"] + [str(x) for x in range(step, top + 1, step)]
+
+
+def practice_rows(title_cfg):
+    """[{key, label, values, default, help}]: the three practice rows when *title_cfg* (a dict) has practice = on."""
+    bad, on = parse_practice(title_cfg.get("practice", ""))
+    if bad or not on:
+        return []
+    rows = []
+    for (key, label, help_), values, d in (
+            (PRACTICE_ROW, list(PRACTICE_NAMES), "On"),
+            (PRACTICE_SAVE_ROW, practice_seconds(PRACTICE_SAVE_STEP, PRACTICE_SAVE_TOP), "Off"),
+            (PRACTICE_QUIT_ROW, practice_seconds(PRACTICE_QUIT_STEP, PRACTICE_QUIT_TOP), str(PRACTICE_QUIT_DEFAULT))):
+        rows.append({"key": key, "label": label, "values": values, "default": d, "help": stock_help(help_, d)})
+    return rows
+
+
 # ---- PAD-2133: saved progress (a blocks variable kept over games and power cycles) -------------------------------
 # The row is on when a mode's code saves progress (it calls jm_saved_put: a blocks mode with a saved or saved_all
 # variable) or title.cfg says saved_progress = on.  Clear empties the machine's store, then the row reads Keep again.
@@ -877,6 +921,8 @@ def check_value(kind, v, port=None):
         return parse_difficulty(v)[0]
     if kind == "coop":
         return parse_coop(v)[0]
+    if kind == "practice":
+        return parse_practice(v)[0]
     if kind == "online":
         return parse_online(v)[0]
     if kind == "stock_setting":

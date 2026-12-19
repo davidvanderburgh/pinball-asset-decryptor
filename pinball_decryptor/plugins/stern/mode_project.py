@@ -2229,6 +2229,8 @@ VIDEO_PROVEN_SPIKE3 = frozenset((
     "pokemon_le-0.82/spike3",                    # PAD-1673: 16/16
     "pokemon_pro-0.87/spike3",                   # PAD-1673: 16/16
     "fallout_le-0.82/spike3",                    # PAD-1673: 15/15, and begun with the ball in play 15/15
+    "fallout_le-0.83/spike3",                    # PAD-2204: 15/15 begun with the ball in play; the control's
+                                                 # "Start adds player 2" fails on 0.82 too with today's rig
     "pokemon_le-0.87/spike3",                    # PAD-1722: 16/16, the control 16/16, a flipper held across it 16/16
     "pokemon_le-0.88/spike3",                    # PAD-2016: 16/16; the control 15/16 (no 2nd player), as Pro 0.87 today
     "pokemon_pro-0.88/spike3",                   # PAD-2016: 16/16; the control 15/16 (no 2nd player), as Pro 0.87 today

@@ -117,3 +117,10 @@ def test_editions_and_music_mode_as_on_0_82():
     assert key in S3MU.PROVEN and key not in S3MU.NO_ROW
     assert key in Ed.SPIKE3_PROVEN and key not in Ed.SPIKE3_FULL
     assert Ed.spike3_refusal("fallout_le", "0.83.0") == ""
+
+
+def test_video_mode_offered_like_082():
+    # PAD-2204: the screen game 15/15 on 0.83, as on 0.82
+    from pinball_decryptor.plugins.stern import mode_project as mp
+    assert "fallout_le-0.83/spike3" in mp.VIDEO_PROVEN_SPIKE3
+    assert "fallout_le-0.82/spike3" in mp.VIDEO_PROVEN_SPIKE3

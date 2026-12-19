@@ -165,3 +165,11 @@ def test_editor_key():
     assert 'm.kind === "competition"' in js
     for mk in ("jjp", "spooky", "pb"):
         assert '"competition"' in _src("pinball_decryptor", "plugins", mk, "custom_modes.py"), mk
+
+
+def test_proc_feed_game_type(proc):
+    fd = type("F", (), {})()
+    fd.challenge, fd.coop, fd.players, fd.comp = None, 1, 2, 1
+    assert proc.Feed.game_type(fd) == "competition"
+    fd.comp = 0
+    assert proc.Feed.game_type(fd) != "competition"

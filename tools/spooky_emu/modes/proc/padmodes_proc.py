@@ -430,6 +430,11 @@ def snd_gain(m=None):
     return 10.0 ** (db / 20.0)
 
 
+def _music_tracks(e):
+    """A music key's tracks: one dict on some procgames, a list of them on others (Rick and Morty's)."""
+    return [t for t in (e if isinstance(e, list) else [e]) if isinstance(t, dict)]
+
+
 def _snd_alt(snd, key, ent, full):
     """Our file registered beside the game's *key* (once), at the game's volume times the mode's loudness: its key."""
     kind, base = ent[1], ent[2]
@@ -449,7 +454,10 @@ def _snd_alt(snd, key, ent, full):
         return None                     # sound off on this machine (procgame registers nothing)
     vol = min(1.0, base * snd_gain())
     if kind == "music":
-        store[alt]["volume"] = vol
+        for e in _music_tracks(store[alt]):
+            e["volume"] = vol
+            if e.get("sound_obj") is not None:
+                e["sound_obj"].set_volume(vol)
     else:
         for s in store[alt].get("sound_list") or ():
             s.set_volume(vol)
@@ -465,7 +473,7 @@ def _snd_note(snd, kind, key, path):
     base, extra = 1.0, {}
     try:
         if kind == "music":
-            e = snd.music[key]
+            e = _music_tracks(snd.music[key])[0]
             base = float(e.get("volume") if e.get("volume") is not None else 1.0)
             extra["streaming"] = e.get("sound_obj") is None
         else:

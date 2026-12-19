@@ -37,8 +37,9 @@ class _Vol(object):
         return self.v
 
 
-def _controller():
-    """A fresh stand-in procgame.sound.SoundController class (the runtime patches the class)."""
+def _controller(lists=False):
+    """A fresh stand-in procgame.sound.SoundController class (the runtime patches the class).  *lists*: each music
+    key holds a list of tracks, as Rick and Morty's procgame keeps them (others keep one dict)."""
     class SoundController(object):
         def __init__(self):
             self.sounds, self.music, self.played = {}, {}, []
@@ -48,8 +49,8 @@ def _controller():
                 self.sounds[key] = {"sound_list": [_Vol(volume)], "is_voice": is_voice, "file": sound_file}
 
         def register_music(self, key, music_file, volume=0.5, streaming_load=True):
-            self.music[key] = {"file": music_file, "volume": volume,
-                               "sound_obj": None if streaming_load else object()}
+            t = {"file": music_file, "volume": volume, "sound_obj": None if streaming_load else _Vol(volume)}
+            self.music[key] = [t] if lists else t
 
         def play(self, key, loops=0, max_time=0, fade_ms=0, channel=None):
             if self.sounds.get(key, {}).get("is_voice"):
@@ -60,7 +61,8 @@ def _controller():
             self.played.append(self.sounds[key]["file"])
 
         def play_music(self, key, loops=0, start_time=0, channel=None):
-            self.played.append(self.music[key]["file"])
+            e = self.music[key]
+            self.played.append((e[0] if lists else e)["file"])
     return SoundController
 
 
@@ -85,6 +87,10 @@ CFG = "\n".join([
 
 @pytest.fixture
 def proc(tmp_path, monkeypatch):
+    return _setup(tmp_path, monkeypatch)
+
+
+def _setup(tmp_path, monkeypatch, lists=False):
     P = _load("pad2134_proc", PROC)
     lines = []
     monkeypatch.setattr(P, "log", lambda s, *a: lines.append(s % a if a else s), raising=False)
@@ -93,7 +99,7 @@ def proc(tmp_path, monkeypatch):
     for n in [1, 2, 3, 4, 5, 6, 7, 8] + list(range(10, 17)):
         (mode / "sounds" / ("s%03d.%s" % (n, "ogg" if n >= 10 else "wav"))).write_bytes(b"x")
     (mode / "sounds.cfg").write_text(CFG)
-    cls = _controller()
+    cls = _controller(lists)
     pg = types.ModuleType("procgame")
     pg.sound = types.SimpleNamespace(SoundController=cls)
     monkeypatch.setitem(sys.modules, "procgame", pg)
@@ -173,6 +179,21 @@ def test_proc_jukebox_draws_by_weight_and_never_one_of_the_last_five(proc):
     assert "(music mode 1, jukebox song)" in proc.lines[-1]
     P = proc.P
     assert P.draw_song([(1, "a")], [0, 0], random.Random(1)) == 0     # one song: it plays again
+
+
+def test_proc_music_kept_as_a_list_of_tracks(tmp_path, monkeypatch):
+    """Rick and Morty's procgame keeps each music key as a list of tracks: the swap reads and sets their volume."""
+    t = _setup(tmp_path, monkeypatch, lists=True)
+    P, snd = t.P, t.snd
+    assert P.SND["keys"]["theme"][2] == 0.6                          # the game's own volume, read off the list
+    P.SND["loud"][1] = 6
+    snd.play_music("theme")
+    got = _name(snd.played[-1])
+    assert got.startswith("s01") and got.endswith(".ogg")             # a jukebox song, not the game's own
+    alt = [k for k in snd.music if "\0pad2134_" in k]
+    assert alt and all(isinstance(snd.music[k], list) for k in alt)
+    assert abs(snd.music[alt[0]][0]["volume"] - min(1.0, 0.6 * 10 ** (6 / 20.0))) < 1e-9
+    assert not any("Traceback" in ln for ln in t.lines)
 
 
 def test_proc_rows_save_and_load(proc):

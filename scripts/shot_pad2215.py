@@ -52,7 +52,9 @@ def main():
         settings = os.path.join(scratch, "settings.json")
         with open(settings, "w", encoding="utf-8") as f:
             json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern", "machines": [row]}, f)
-        proc, url = webui_shot.start_server(settings, scratch, extra_env={"PYTHONPATH": pypath, "PAD_SHOT_ONLINE": addr})
+        proc, url = webui_shot.start_server(settings, scratch, extra_env={"PYTHONPATH": pypath, "PAD_SHOT_ONLINE": addr},
+                                             # -P: the repo named runs, not the one the server starts in
+                                             app_cmd=[sys.executable, "-P", "-m", "pinball_decryptor.webui.host"])
         if os.environ.get("PAD_PWLIB"):
             sys.path.insert(0, os.environ["PAD_PWLIB"])
         from playwright.sync_api import sync_playwright
@@ -83,7 +85,7 @@ def main():
             page.wait_for_timeout(2500)
             rows = webui_shot.state(url)["shellx"]["machines"]["rows"]
             print("rows:", [(r.get("name"), r.get("newer"), r.get("multi"), r.get("card_mismatch"),
-                             r.get("update_why")) for r in rows], flush=True)
+                             r.get("update_why"), r.get("waiting")) for r in rows], flush=True)
             upd = page.locator("button:has-text('Update to')")
             if upd.count():
                 upd.first.hover(force=True)

@@ -139,6 +139,7 @@ class SpookyModesMixin:
         choices["playfield_rpc"] = "modes.spk_blocks_playfield"   # PAD-2041
         return {"program": prog, "choices": choices, "cpp": "",
                 "problems": SM.mk().spk().problems(prog, SM.mk().blocks_names(port, folder), port),
+                "notes": SM.mk().spk().notes(prog, port),          # PAD-2133: pinHeck keeps saved ones till power-off
                 "code": self._spk_file[:-5]}
 
     # ------------------------------------------------------------------ video modes (PAD-1675)

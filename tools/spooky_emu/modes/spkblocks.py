@@ -13,6 +13,9 @@ order), with two differences, because Spooky's runtimes name things where PB's n
     bsnd <text> ...      the game's own sounds
     bgm <text> ...       the game's own modes (When a game mode starts or ends, the player has played)
     bfile <text>         one per file of the mode's own it plays, beside the .blk in pad/modes
+    bvars <reset> ...    PB's, one per variable: 0 starts at 0 each time the mode starts, 1 kept between runs, 2 saved
+                         on the machine (each player's), 3 saved for everyone (PAD-2133)
+    bsave <var> <key>    a saved variable's key in pad_saved.progress, beside pad_settings.cfg (PAD-2133)
 
 and a lamp's colour is 0xRRGGBB, 8 bits a channel, with its flashes a second (0 steady) where PB has its lamp mode.
 A text is ``'`` and the text, with space, %, ' and \\ percent-encoded (pbblocks.text).
@@ -67,6 +70,10 @@ _PROC = {
 #: their three-letter names (jjp_sound), and its modes are flashed into the game program with no files beside them
 _PINHECK = dict(_PROC, ops=tuple(o for o in _PROC["ops"] if o not in ("sound", "music")))
 ENGINE_HAS = {"proc": _PROC, "unity": _PROC, "godot": _PROC, "pinheck": _PINHECK}
+#: PAD-2133: the runtimes that keep a saved variable over power cycles, in pad_saved.progress.  pinHeck's game board
+#: has no file system: there blk_lines writes a saved variable as kept (bvars 1, no bsave line, so padblocks.c reads
+#: it as it always has) and it lasts until the machine is switched off (notes() says so)
+SAVED_ENGINES = ("proc", "unity", "godot")
 #: the runtimes that play blocks at all (New mode offers Blocks there)
 ENGINES = tuple(ENGINE_HAS)
 #: frameworks whose game keeps no running state for its own modes: Evil Dead's stay in its list all game and none
@@ -304,8 +311,30 @@ def stock_modes(port):
     return out
 
 
-def blk_lines(program, port):
-    """The program -> the lines of its mode's .blk (its own files go beside it in pad/modes, by their own names)."""
+def mode_slug(fn):
+    """PAD-2133: a mode's slug, for its saved variables' keys: its file's name (``1_spin.mode`` -> ``1_spin``), as
+    mkpbmodes.mode_slug."""
+    f = os.path.basename(fn or "mode")
+    return f[:-5] if f.endswith(".mode") else f
+
+
+def uses_saved(program):
+    """PAD-2133: whether the program keeps a variable on the machine over games (the Saved Progress row)."""
+    return jb().uses_saved(program)
+
+
+def notes(program, port):
+    """What is worth knowing about the program on this game but does not stop a build."""
+    out = []
+    if uses_saved(program) and _engine(port) not in SAVED_ENGINES:     # parity: pinHeck's board has no file system
+        out.append("On %s a saved variable is kept only until the machine is switched off: the game has no "
+                   "storage for it." % (port or {}).get("title", "this game"))
+    return out
+
+
+def blk_lines(program, port, slug="mode"):
+    """The program -> the lines of its mode's .blk (its own files go beside it in pad/modes, by their own names;
+    *slug*: the mode's, for its saved variables' keys, PAD-2133)."""
     P, J = pb(), jb()
     prog = J.normalize(program)
     files = files_used(prog)[:FILES_MAX]
@@ -317,7 +346,11 @@ def blk_lines(program, port):
             scripts.append("bs %s %s" % (h, g.body(s["do"])))
     out = ["# PAD-2039 blocks, read by the runtime's interpreter (tools/spooky_emu/modes/spkblocks.py)"]
     if prog["vars"]:
-        out.append("bvars %s" % " ".join("1" if v["reset"] == "kept" else "0" for v in prog["vars"][:VARS_MAX]))
+        if _engine(port) in SAVED_ENGINES:        # PAD-2133: 2 saved, 3 saved for everyone, and their keys
+            out.append("bvars %s" % " ".join("%d" % J.RESETS.index(v["reset"]) for v in prog["vars"][:VARS_MAX]))
+            out += ["bsave %d %s" % (i, k) for i, k, _all in J.saved_vars(prog, slug) if i < VARS_MAX]
+        else:                                     # parity: pinHeck has no file system: a saved variable is kept
+            out.append("bvars %s" % " ".join("0" if v["reset"] == "mode" else "1" for v in prog["vars"][:VARS_MAX]))
     if prog.get("timers"):
         out.append("btimers %d" % min(J.MAX_TIMERS, len(prog["timers"])))
     out += ["bfile %s" % P.text(f) for f in files]
@@ -328,8 +361,8 @@ def blk_lines(program, port):
     return out + scripts
 
 
-def blk_text(program, port):
-    return "\n".join(blk_lines(program, port)) + "\n"
+def blk_text(program, port, slug="mode"):
+    return "\n".join(blk_lines(program, port, slug)) + "\n"
 
 
 def problems(program, names, port):

@@ -15,7 +15,8 @@ in the title's mode folder:
 The program (the Stern program's shape, with JJP's own hats and blocks)::
 
     {"format": 1,
-     "vars": [{"name": "bonus", "reset": "mode" | "kept"}],
+     "vars": [{"name": "bonus", "reset": "mode" | "kept" | "saved" | "saved_all"}],   (PAD-2133: saved ones are kept
+                                                          on the machine over games: each player's, or everyone's)
      "timers": [{"name": "hurry"}],                                   (PAD-2040, only when it has some)
      "menus": [{"name", "title", "items", "default", "seconds", "hold", "color"}],   (PAD-2040)
      "scripts": [{"hat": {"kind": ...}, "do": [statement, ...]}]}
@@ -69,7 +70,9 @@ VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "all_played", "b
           "weapon_mult", "setting")
 CONDS = ("cmp", "and", "or", "not", "running",
          "can_start", "lit", "stock", "played", "lamp_fitted", "video_playing")
-RESETS = ("mode", "kept")
+RESETS = ("mode", "kept", "saved", "saved_all")
+#: PAD-2133: the resets kept on the machine over games and power cycles (Stern's PAD-1402 saved progress)
+SAVED_RESETS = ("saved", "saved_all")
 WHEN = ("running", "idle", "any")
 ARITH = {"+": "+", "-": "-", "*": "*", "/": "/"}
 CMPS = {"<": "<", "<=": "<=", "=": "==", "!=": "!=", ">=": ">=", ">": ">"}
@@ -156,6 +159,24 @@ def normalize(program):
     out["scripts"] = [{"hat": dict((s or {}).get("hat") or {}), "do": list((s or {}).get("do") or [])}
                       for s in p.get("scripts") or [] if ((s or {}).get("hat") or {}).get("kind") in HATS]
     return out
+
+
+def uses_saved(program):
+    """PAD-2133: whether *program* keeps a variable on the machine over games (saved progress)."""
+    return any(isinstance(v, dict) and v.get("reset") in SAVED_RESETS for v in (program or {}).get("vars") or [])
+
+
+def saved_key(slug, name):
+    """PAD-2133: a saved variable's key in the machine's store, as Stern's (PAD-1402): ``<slug>:<name>``, letters,
+    digits and _ around the colon, 47 at most (padsaved.h's PS_KEY_MAX)."""
+    clean = lambda s: re.sub(r"[^a-z0-9]", "_", str(s or "").lower())          # noqa: E731
+    return ("%s:%s" % (clean(slug)[:22], clean(name)))[:47]
+
+
+def saved_vars(program, slug):
+    """PAD-2133: ``[(index, key, for everyone)]`` of *program*'s saved variables (*slug*: its mode's)."""
+    return [(i, saved_key(slug, v["name"]), v["reset"] == "saved_all")
+            for i, v in enumerate(normalize(program)["vars"]) if v["reset"] in SAVED_RESETS]
 
 
 def starter(defaults=None, name="New Mode"):
@@ -820,6 +841,9 @@ def _when_test(h, run):
     return w == "any" or (w == "running") == run
 
 
+_RESET_WORDS = {"mode": "each time it starts", "kept": "kept", "saved": "saved, each player's", "saved_all": "saved, everyone's"}
+
+
 def to_cpp(program, name="", code=""):
     """The C++ a program makes (jjp_mode.h): one function per moment, its scripts in order."""
     prog = normalize(program)
@@ -845,7 +869,33 @@ def to_cpp(program, name="", code=""):
     L.append("")
     for v in prog["vars"]:
         L.append("static long long %s;   // %s (%s)" % (g.var[v["name"]], v["name"].replace("*/", ""),
-                                                        "each time it starts" if v["reset"] == "mode" else "kept"))
+                                                        _RESET_WORDS.get(v["reset"], "kept")))
+    saved = saved_vars(prog, code or name or "mode")
+    if saved:                                           # PAD-2133: kept on the machine over games and power cycles
+        n = len(saved)
+        L += ["static const char *const jb_skey[%d] = {%s};" % (n, ", ".join('"%s"' % k for _i, k, _a in saved)),
+              "static long long *const jb_svar[%d] = {%s};" % (n, ", ".join("&" + g.var[prog["vars"][i]["name"]] for i, _k, _a in saved)),
+              "static const bool jb_sall[%d] = {%s};   // everyone's (else the player up's)" % (n, ", ".join("true" if a else "false" for _i, _k, a in saved)),
+              "static long long jb_slast[%d];" % n,
+              "static int jb_sp = -9;   // whose values they hold (0: no game)",
+              "static unsigned jb_sstamp;",
+              "static void jb_saved()   // save what changed; on a new player up or a clear, read them again",
+              "{",
+              "    int p = jm_player();",
+              "    unsigned st = jm_saved_stamp();",
+              "    if (jb_sp != -9 && st == jb_sstamp)",
+              "        for (int i = 0; i < %d; i++)" % n,
+              "            if (*jb_svar[i] != jb_slast[i] && (jb_sall[i] || jb_sp > 0)) {",
+              "                jm_saved_put(jb_skey[i], jb_sall[i] ? 0 : jb_sp, *jb_svar[i]);",
+              "                jb_slast[i] = *jb_svar[i];",
+              "            }",
+              "    if (p != jb_sp || st != jb_sstamp) {",
+              "        jb_sp = p; jb_sstamp = st;",
+              "        for (int i = 0; i < %d; i++)" % n,
+              "            jb_slast[i] = *jb_svar[i] = jb_sall[i] ? jm_saved_get(jb_skey[i], 0, 0) : p > 0 ? jm_saved_get(jb_skey[i], p, 0) : 0;",
+              "    }",
+              "}",
+              "struct jb_sguard { jb_sguard() { jb_saved(); } ~jb_sguard() { jb_saved(); } };"]
     timed = [(i, s) for i, s in by.get("every", [])]
     left = [(i, s) for i, s in by.get("seconds_left", [])]
     for i, _s in timed:
@@ -880,6 +930,8 @@ def to_cpp(program, name="", code=""):
     def fn(sig, lines, reg):
         L.append(sig)
         L.append("{")
+        if saved and reg:                               # PAD-2133: the saved values in and out of every moment
+            L.append("    jb_sguard jb_sg; (void)jb_sg;")
         L.extend(lines)
         L.append("}")
         L.append("")

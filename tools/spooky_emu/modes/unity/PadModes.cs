@@ -330,7 +330,10 @@ public class PadRuntime {
         bhost = new BlocksHost(this);
         Blocks = new BPlayer(bhost, All.Cast<IBMode>());
         Coop.Ready();                                // PAD-2137: co-op's records
-        if (PadLevels.HcOn || PadLevels.DfOn || PadLevels.CoOn) {      // PAD-2130: the operator's page, in attract
+        PadLevels.Saved(Title, Dir, All.Any(m => m.Blk != null && m.Blk.SKey.Count > 0));   // PAD-2133
+        Blocks.Store = PadLevels.Store;
+        Blocks.PlayerUp = () => Glue.HasPlayers() ? Glue.Player() + 1 : 0;
+        if (PadLevels.HcOn || PadLevels.DfOn || PadLevels.CoOn || PadLevels.SvOn) {      // PAD-2130: the operator's page
             try { PadPage.Ready(Title); } catch (Exception e) { Loader.Log("settings page: FAIL - " + e); }
         }
         try { PadAttract.Ready(Title, Dir); } catch (Exception e) { Loader.Log("attract items: FAIL - " + e); }   // PAD-2136
@@ -592,6 +595,7 @@ public class PadRuntime {
             m.Sides.Clear();
         }
         extraSeen = -1;
+        PadLevels.SavedCheck("a game start");    // PAD-2133: before the saved values are read
         if (HasBlocks) Blocks.GameStart();
         Loader.Log("new_game_started: start counts reset");
     }
@@ -825,6 +829,7 @@ public class PadRuntime {
         EndModes();
         if (Feed.On != null) Feed.On.GameEnd();  // PAD-2137: after the modes' ends, their online end counts in the report
         Coop.GameEnd();                          // PAD-2137: the team's result, and co-op's records
+        if (HasBlocks) Blocks.GameEnd();         // PAD-2133: the last player's saved values
         if (Challenge != null) Loader.Log("challenge game of " + Challenge.Name + " over");
         Challenge = null;
     }
@@ -1191,6 +1196,15 @@ public static class PadLevels {
     public static readonly string[] CoKeys = { "off", "coop", "teams" };
     public static bool CoOn;
     public static int CoDef = 1, Co = 1;
+    // PAD-2133: a Saved Progress row (Keep, Clear) when a mode keeps a saved variable (title.cfg saved = 1, the build's)
+    public static readonly string[] SvNames = { "Keep", "Clear" };
+    public static readonly string[] SvKeys = { "keep", "clear" };
+    public const string SvRow = "Saved Progress";
+    public const string SvHelp = "Clear wipes saved mode progress. Clear by default.";
+    public const string SvFile = "pad_saved.progress";
+    public static bool SvOn;
+    public static int Sv = 1;
+    public static SavedStore Store;
 
     [DllImport("libc.so.6")] static extern int rename(string from, string to);
 
@@ -1332,6 +1346,7 @@ public static class PadLevels {
         if (HcOn) for (int p = 0; p < Players; p++) sb.Append("hcap" + (p + 1) + " = " + Hc[p].ToString(CultureInfo.InvariantCulture) + "\n");
         if (DfOn) sb.Append("difficulty = " + DfKeys[Df] + "\n");
         if (CoOn) sb.Append("coop = " + CoKeys[Co] + "\n");            // PAD-2137
+        if (SvOn) sb.Append("saved_progress = " + SvKeys[Sv] + "\n");  // PAD-2133
         string tmp = SavePath + ".tmp";
         File.WriteAllText(tmp, sb.ToString());
         bool moved = false;
@@ -1356,7 +1371,35 @@ public static class PadLevels {
             }
         if (DfOn) rows.Add(new Row { Label = "Custom Mode Difficulty", Values = (string[])DfNames.Clone(), At = Df, Put = i => Df = i });
         if (CoOn) rows.Add(new Row { Label = "Co-op Play", Values = (string[])CoNames.Clone(), At = Co, Put = i => Co = i });   // PAD-2137
+        if (SvOn) rows.Add(new Row { Label = SvRow, Values = (string[])SvNames.Clone(), At = Sv, Put = i => Sv = i });   // PAD-2133
         return rows;
+    }
+
+    // PAD-2133: saved progress.  The row is on when title.cfg says saved = 1 or a mode keeps a saved variable; then
+    // the operator's choice (pad_settings.cfg saved_progress, missing = Clear), the store (pad_saved.progress beside
+    // it) and the boot's check of the row.  The game's own factory reset leaves the store alone.
+    public static void Saved(Dictionary<string, string> title, string modeDir, bool blocksSave) {
+        SvOn = PadRuntime.Get(title, "saved", "0").Trim() == "1" || blocksSave;
+        Sv = 1; Store = null;
+        if (!SvOn) return;
+        if (SavePath == null) SavePath = Path.Combine(Folder(modeDir), SettingsFile);
+        string sv;
+        try {
+            if (File.Exists(SavePath) && PadRuntime.Parse(File.ReadAllText(SavePath)).TryGetValue("saved_progress", out sv) &&
+                Array.IndexOf(SvKeys, sv) >= 0) Sv = Array.IndexOf(SvKeys, sv);
+        } catch (Exception) { }
+        Store = new SavedStore(Loader.Log, () => Time.unscaledTime);
+        Store.Load(Path.Combine(Path.GetDirectoryName(SavePath) ?? ".", SvFile));
+        SavedCheck("boot");
+    }
+
+    // The Saved Progress row read Clear: the store emptied, the row Keep again (saved in pad_settings.cfg).
+    public static void SavedCheck(string when) {
+        if (Store == null || Sv != 1) return;
+        Store.Clear("SAVED PROGRESS read Clear");
+        Sv = 0;
+        try { Save(); } catch (Exception e) { Loader.Log("settings: " + SavePath + " NOT saved: " + e.Message); }
+        Loader.Log("saved progress: cleared (SAVED PROGRESS read Clear, " + when + "); the row is Keep again");
     }
 }
 
@@ -2315,7 +2358,9 @@ public static class Coop {
     }
 
     public static void Ready() {
-        recPath = Path.Combine(Path.GetDirectoryName(PadLevels.SavePath ?? "") ?? ".", "pad_coop.scores");
+        // no levels row: no SavePath, and Mono's GetDirectoryName("") throws, which stopped PadRuntime.Load here
+        string sp = PadLevels.SavePath;
+        recPath = Path.Combine(string.IsNullOrEmpty(sp) ? "." : (Path.GetDirectoryName(sp) ?? "."), "pad_coop.scores");
         if (!PadLevels.CoOn) return;
         try {
             if (System.IO.File.Exists(recPath))

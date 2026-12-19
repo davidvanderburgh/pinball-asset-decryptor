@@ -37,7 +37,7 @@
 #include <stdio.h>     /* snprintf - plain C library calls a mode may make (build_code.sh lists them) */
 #include <string.h>
 
-#define JM_API 16       /* 16 (PAD-2137): jm_online_add, jm_online_count, jm_online; 15 (PAD-2042): place_of, place, jm_place_pass; 14 (PAD-2040): always, ball, button, jm_can_start, jm_flippers, jm_buttons, jm_music, jm_now; 13 (PAD-2029): 16 text lines (0-15), was 8; 12 (PAD-2019): settings, jm_setting; 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
+#define JM_API 17       /* 17 (PAD-2133): jm_saved_get, jm_saved_put, jm_saved_stamp; 16 (PAD-2137): jm_online_add, jm_online_count, jm_online; 15 (PAD-2042): place_of, place, jm_place_pass; 14 (PAD-2040): always, ball, button, jm_can_start, jm_flippers, jm_buttons, jm_music, jm_now; 13 (PAD-2029): 16 text lines (0-15), was 8; 12 (PAD-2019): settings, jm_setting; 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
 #define JM_GO_ON 0      /* shot(): the form's own handling goes on (points, sounds, completion) */
 #define JM_TAKEN 1      /* shot(): this hit is the code's alone - the form scores nothing for it */
 
@@ -145,6 +145,10 @@ int jm_all_played(void);                /* how many of this mode's start_all mod
 int jm_online_add(const char *name, long long n);   /* add n to that online count, sent with this game's scores (1: added; 0: no feed, no game, or 8 counts already) */
 long long jm_online_count(const char *name);        /* that count so far this game */
 int jm_online(void);                    /* 1: this machine plays in an online co-op campaign */
+/* -- API 17 (PAD-2133): saved progress (kept over games and power cycles) ------ */
+long long jm_saved_get(const char *key, int player, long long dflt); /* a saved value: player 1-8, 0 = everyone's; dflt when none */
+void jm_saved_put(const char *key, int player, long long v);         /* save it (written ~2 s later); key: letters, digits, _ . : - */
+unsigned jm_saved_stamp(void);         /* changes when the operator clears saved progress: read the values again */
 /* -- API 14 (PAD-2040) ------------------------------------------------------- */
 long jm_now(void);                      /* a clock in ms that runs all game, running or not (timers in always()) */
 int jm_can_start(void);                 /* 1: a start now would start it (a game is on, it is not running, nothing in its way) */

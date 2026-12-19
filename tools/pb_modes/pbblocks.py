@@ -6,7 +6,9 @@ beside it ``<the same name>.blocks.json``: the program the Modes tab's Blocks ed
 PC: mkpbmodes writes the program into ``padmodes.cfg`` as compact lines under its mode, and the runtime's interpreter
 (``tools/padvm/pbblocks.h``) plays them inside the game:
 
-    bvars <reset> ...            one per variable: 0 starts at 0 each time the mode starts, 1 kept between runs
+    bvars <reset> ...            one per variable: 0 starts at 0 each time the mode starts, 1 kept between runs,
+                                 2 saved on the machine (each player's), 3 saved for everyone (PAD-2133)
+    bsave <variable> <key>       a saved variable's key in pad_saved.progress (PAD-2133)
     btimers <n>                  the program's timers
     bfile <file>                 one per file of its own it plays (sounds, music, clips), in order: their numbers
     bstock <g> ...               the game's own modes "a game mode of its own runs" watches
@@ -656,9 +658,9 @@ def _ops(lst):
     return out
 
 
-def cfg_lines(program, port, files):
+def cfg_lines(program, port, files, slug="mode"):
     """The program -> padmodes.cfg's lines under its mode (*files*: its own, as files_used gives them, and copied
-    beside the cfg as ``modes_<file>``)."""
+    beside the cfg as ``modes_<file>``; *slug*: the mode's, for its saved variables' keys, PAD-2133)."""
     J = jb()
     prog = J.normalize(program)
     g = _Cfg(prog, port, files)
@@ -669,7 +671,8 @@ def cfg_lines(program, port, files):
             scripts.append("bs %s %s" % (h, g.body(s["do"])))
     out = []
     if prog["vars"]:
-        out.append("bvars %s" % " ".join("1" if v["reset"] == "kept" else "0" for v in prog["vars"][:VARS_MAX]))
+        out.append("bvars %s" % " ".join("%d" % J.RESETS.index(v["reset"]) for v in prog["vars"][:VARS_MAX]))
+        out += ["bsave %d %s" % (i, k) for i, k, _all in J.saved_vars(prog, slug) if i < VARS_MAX]   # PAD-2133
     if prog.get("timers"):
         out.append("btimers %d" % min(J.MAX_TIMERS, len(prog["timers"])))
     out += ["bfile modes_%s" % f for f in files[:FILES_MAX]]

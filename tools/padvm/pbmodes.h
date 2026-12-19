@@ -157,6 +157,7 @@ static struct {
     int ncalls, hooked;
     /* the game as last seen */
     int last_in_game, last_tilt, last_bonus, last_up, last_ball, last_pf;
+    int ball_pf;                                                  /* PAD-2133: this ball reached play (a valid playfield) */
     unsigned order;
     int music_of, our_ch;                  /* the mode whose music plays (-1 the game's); our mixer channel */
     double shown_until;
@@ -188,12 +189,14 @@ static struct {
     int hc_on, hc[4], df_on, df;                                  /* hc: -3..3 a player; df: 0 Very Easy .. 4 */
     int co_style, co;                                             /* PAD-2137: co_style 0 no row, 1 Co-op, 2 Teams
                                                                      (the default); co: 0 Off, 1 Co-op, 2 Teams */
+    int sv_on, sv;                                                /* PAD-2133: the SAVED PROGRESS row (a mode keeps a
+                                                                     saved variable); sv: 0 Keep, 1 Clear (the default) */
     int btn[2];                                                   /* the left and right buttons' switches */
     volatile uint8_t down[256];                                   /* each switch made now (the board's read) */
     int open, opening, chord, row, was[2], secs;
     double held_at, last;
     char path[720];
-} PL = {.df = 2, .btn = {-1, -1}};
+} PL = {.df = 2, .sv = 1, .btn = {-1, -1}};
 
 /* PAD-2137: co-op and teams. The operator's Co-op Play (PL.co), latched at a game's start: 1 every player plays for one
  * side, 2 players 1 and 3 against 2 and 4. The modes' progress is the side's (co_side), start_score its total. */
@@ -372,6 +375,7 @@ static void pm_init(void)
         else if (!strcmp(k, "levels"))                            /* PAD-2130: hc_on h1 h2 h3 h4 df_on df */
             sscanf(v, "%d %d %d %d %d %d %d", &PL.hc_on, &PL.hc[0], &PL.hc[1], &PL.hc[2], &PL.hc[3], &PL.df_on, &PL.df);
         else if (!strcmp(k, "pbuttons")) sscanf(v, "%d %d", &PL.btn[0], &PL.btn[1]);
+        else if (!strcmp(k, "saved")) PL.sv_on = atoi(v) == 1;   /* PAD-2133: the SAVED PROGRESS row */
         else if (!strcmp(k, "coop")) { PL.co_style = atoi(v) == 2 ? 2 : atoi(v) == 1 ? 1 : 0; PL.co = PL.co_style; }
         else if (!strcmp(k, "attract_item")) pa_cfg(v);           /* PAD-2136 */
         else if (!strcmp(k, "attract_every")) { int e = atoi(v); PA.every = e < 5 ? 5 : e > 3600 ? 3600 : e; }
@@ -979,6 +983,8 @@ static void pm_serve(int i)
     say("modes: %s multiball: %d balls in play, %d asked for, ball save %d s", m->title, live, m->mb_balls, m->mb_save);
 }
 
+#define PS_LOG(...) say("modes: " __VA_ARGS__)
+#include "../jjp_emu/padsaved.h"             /* PAD-2133: saved progress, the store */
 #include "pbblocks.h"
 
 /* ------------------------------------------------------- PAD-2130: handicap, difficulty and the operator's page */
@@ -1029,13 +1035,32 @@ static void pl_levels(pm_mode_t *m, int up)
 static const char *const pl_co_name[3] = {"Off", "Co-op", "Teams"};
 static const char *const pl_co_key[3] = {"off", "coop", "teams"};
 
-static int pl_rows(void) { return (PL.hc_on ? 4 : 0) + (PL.df_on ? 1 : 0) + (PL.co_style ? 1 : 0); }
+static const char *const pl_sv_name[2] = {"Keep", "Clear"};      /* PAD-2133 */
+static const char *const pl_sv_key[2] = {"keep", "clear"};
 
-/* PAD-2137: what the page's row is: 0 a player's handicap, 1 the difficulty, 2 Co-op Play */
+static int pl_rows(void)
+{
+    return (PL.hc_on ? 4 : 0) + (PL.df_on ? 1 : 0) + (PL.co_style ? 1 : 0) + (PL.sv_on ? 1 : 0);
+}
+
+/* PAD-2137: what the page's row is: 0 a player's handicap, 1 the difficulty, 2 Co-op Play, 3 Saved Progress (PAD-2133) */
 static int pl_kind(int row)
 {
-    int nh = PL.hc_on ? 4 : 0, nd = PL.df_on ? 1 : 0;
-    return row < nh ? 0 : row < nh + nd ? 1 : 2;
+    int nh = PL.hc_on ? 4 : 0, nd = PL.df_on ? 1 : 0, nc = PL.co_style ? 1 : 0;
+    return row < nh ? 0 : row < nh + nd ? 1 : row < nh + nd + nc ? 2 : 3;
+}
+
+static void pl_save(void);
+
+/* PAD-2133: SAVED PROGRESS reads Clear (its default, so a new machine starts empty, or the operator's pick on the
+ * page): every saved value goes, and the row reads Keep again. Checked at boot and when the page closes. */
+static void pl_saved_check(const char *when)
+{
+    if (!PL.sv_on || PL.sv != 1) return;
+    ps_clear("SAVED PROGRESS read Clear");
+    PL.sv = 0;
+    pl_save();
+    say("modes: saved progress: cleared (SAVED PROGRESS read Clear, %s); the row is Keep again", when);
 }
 
 /* $PADVM_DIR/pad_settings.cfg: the operator's choices, over title.cfg's */
@@ -1054,9 +1079,19 @@ static void pl_load(void)
                 for (int i = 0; i < 5; i++) if (!strcmp(v, pl_df_key[i])) { PL.df = i; got = 1; }
             } else if (!strcmp(k, "coop") && PL.co_style) {             /* PAD-2137 */
                 for (int i = 0; i < 3; i++) if (!strcmp(v, pl_co_key[i])) { PL.co = i; got = 1; }
+            } else if (!strcmp(k, "saved_progress")) {                  /* PAD-2133 */
+                for (int i = 0; i < 2; i++) if (!strcmp(v, pl_sv_key[i])) { PL.sv = i; got = 1; }
             }
         }
         fclose(f);
+    }
+    int saved = 0;                                                /* PAD-2133: a mode keeping values on the machine */
+    for (int i = 0; i < PM.n; i++) if (PM.m[i].b && PM.m[i].b->nsaved) saved = 1;
+    if (role == 1 && (saved || PL.sv_on)) {
+        char sp[700];
+        pm_path(sp, sizeof sp, "pad_saved.progress");
+        ps_init(sp);
+        pl_saved_check("boot");
     }
     for (int i = 0; i < 4; i++) PL.hc[i] = pl_clamp(PL.hc[i], -3, 3);
     PL.df = pl_clamp(PL.df, 0, 4);
@@ -1079,6 +1114,7 @@ static void pl_save(void)
     for (int i = 0; i < 4; i++) fprintf(f, "hcap%d = %d\n", i + 1, PL.hc[i]);
     fprintf(f, "difficulty = %s\n", pl_df_key[PL.df]);
     if (PL.co_style) fprintf(f, "coop = %s\n", pl_co_key[PL.co]);    /* PAD-2137 */
+    if (PL.sv_on) fprintf(f, "saved_progress = %s\n", pl_sv_key[PL.sv]);   /* PAD-2133 */
     fclose(f);
     if (rename(tmp, PL.path)) say("modes: settings page: NOT saved (%s: %s)", PL.path, strerror(errno));
 }
@@ -1091,14 +1127,17 @@ static void pl_show(void)
                         PL.row + 1, pl_rows());
     else if (kind == 1) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "CUSTOM MODE DIFFICULTY  (%d of %d)",
                                  PL.row + 1, pl_rows());
-    else snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "CO-OP PLAY  (%d of %d)", PL.row + 1, pl_rows());
-    int n = hcrow ? 7 : kind == 1 ? 5 : 3;
+    else if (kind == 2) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "CO-OP PLAY  (%d of %d)", PL.row + 1,
+                                 pl_rows());
+    else snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "SAVED PROGRESS  (%d of %d)", PL.row + 1, pl_rows());
+    int n = hcrow ? 7 : kind == 1 ? 5 : kind == 2 ? 3 : 2;
     for (int j = 0; j < n; j++) {
         if (hcrow) snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%+d", j - 3);
-        else snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%s", kind == 1 ? pl_df_name[j] : pl_co_name[j]);
+        else snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%s",
+                      kind == 1 ? pl_df_name[j] : kind == 2 ? pl_co_name[j] : pl_sv_name[j]);
     }
     PM.sh->menu.n = n;
-    PM.sh->menu.sel = hcrow ? PL.hc[PL.row] + 3 : kind == 1 ? PL.df : PL.co;
+    PM.sh->menu.sel = hcrow ? PL.hc[PL.row] + 3 : kind == 1 ? PL.df : kind == 2 ? PL.co : PL.sv;
     PM.sh->menu.rgb = 0x40c0ff;
     PM.sh->menu.secs = PL.secs;
     snprintf(PM.sh->menu_hint, sizeof PM.sh->menu_hint, "LEFT: NEXT   RIGHT: CHANGE   BOTH: SAVE");
@@ -1115,6 +1154,8 @@ static void pl_close(const char *why)
     PM.sh->seq++;
     say("modes: settings page: CLOSED (%s), saved to %s: handicap %+d %+d %+d %+d, difficulty %s, co-op play %s", why,
         PL.path, PL.hc[0], PL.hc[1], PL.hc[2], PL.hc[3], pl_df_name[PL.df], PL.co_style ? pl_co_name[PL.co] : "no row");
+    if (PL.sv_on) say("modes: settings page: saved progress %s", pl_sv_name[PL.sv]);
+    pl_saved_check("the settings page");                         /* PAD-2133 */
 }
 
 /* each tick, game process: the hold that opens the page, then its presses (each acts on its release) */
@@ -1154,6 +1195,9 @@ static void pl_tick(int in_game)
         else if (kind == 2) {                                     /* PAD-2137 */
             PL.co = (PL.co + 1) % 3;
             say("modes: settings page: Co-op Play = %s", pl_co_name[PL.co]);
+        } else if (kind == 3) {                                   /* PAD-2133 */
+            PL.sv = !PL.sv;
+            say("modes: settings page: Saved Progress = %s", pl_sv_name[PL.sv]);
         } else if (kind == 0) {
             PL.hc[PL.row] = PL.hc[PL.row] >= 3 ? -3 : PL.hc[PL.row] + 1;
             say("modes: settings page: Player %d Handicap = %+d", PL.row + 1, PL.hc[PL.row]);
@@ -1537,7 +1581,7 @@ static void pm_tick(void)
     }
     pb_tick(g, live, up, g && !PM.last_in_game, (g && ((t && !PM.last_tilt) || (bo && !PM.last_bonus)
             || (PM.last_in_game && PM.last_up >= 1 && PM.last_ball >= 1 && (up != PM.last_up || bu != PM.last_ball))))
-            || (!g && PM.last_in_game), new_ball);   /* a ball up before: not the game's first ball coming up */
+            || (!g && PM.last_in_game && PM.ball_pf), new_ball);   /* a ball up before: not the game's first ball coming up */
     if (live)
         for (int i = 0; i < PM.n; i++) {
             pm_mode_t *m = &PM.m[i];
@@ -1585,6 +1629,9 @@ static void pm_tick(void)
     } else if (PM.sh && PM.sh->on == 2 && now >= PM.shown_until) { PM.sh->on = 0; PM.sh->seq++; }
     pb_feed_tick(g, t, bo, up, bu, pf);                            /* PAD-2120: the score feed */
     co_tick(g, up);                                                /* PAD-2137 */
+    /* PAD-2133: the game over ends a ball only when it reached play: Queen puts up a ball past the last (ball 6 of a
+     * 5-ball game) as the game ends, and that one is never played */
+    PM.ball_pf = new_ball ? (g && pf) : PM.ball_pf || (g && pf);
     PM.last_in_game = g; PM.last_tilt = t; PM.last_bonus = bo; PM.last_up = up; PM.last_ball = bu; PM.last_pf = pf;
     pm_busy = 0;
 }

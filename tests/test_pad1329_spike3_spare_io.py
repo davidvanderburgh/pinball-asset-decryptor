@@ -205,7 +205,7 @@ int main(void) {
 # ---- the ports --------------------------------------------------------------------------------------------------
 def test_every_spike3_port_carries_the_lines():
     ports = sorted(PORTS.glob("*.port"))
-    assert len(ports) == 14                                    # PAD-2204: WD 0.95, TF 1.00; PAD-1504/1506: Pokemon LE/Pro 0.87; PAD-2016: 0.88;
+    assert len(ports) == 17                                    # PAD-2204: WD 0.95, TF 1.00, Fallout 0.83, SW LE/Pro 0.98; PAD-1504/1506: Pokemon LE/Pro 0.87; PAD-2016: 0.88;
                                                                # PAD-2150: AC/DC Remastered 0.87
     for path in ports:
         p = _port(path)

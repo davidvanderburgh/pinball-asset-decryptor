@@ -1348,6 +1348,40 @@ Looney Tunes (Godot) swaps the player's stream when it joins and again each time
 (`pad_modes.gd`; the attract player joins once per boot). The pinHeck titles (Jetsons,
 Domino's, Rob Zombie) and Alice Cooper (its screen is a separate Unity player) say why on the Video tab instead.
 
+## Music modes and sounds (PAD-2134)
+
+Stern's Audio-tab sound options, on Jersey Jack, Spooky and Pinball Brothers: music modes (up to 8 sets of sounds;
+the operator's MUSIC MODE row picks which plays, mode 1 is the game's own, and a MODE n LOUDNESS row each), sounds
+in turn or at random (never the same twice in a row, in each music mode too), sounds on shots, sounds for the
+flipper buttons in attract, and a jukebox. The Audio tab keeps the picks in the project as it does on Stern. The
+Write converts each file to the game sound's own format, loudness-matched to it unless the Advanced options say
+otherwise, NOT cut to its length (the runtime plays the whole file), and keeps them in the title's mode folder
+(`plugins/mode_sounds.py`). They reach the machine with the modes; a folder with only sounds builds too:
+
+    sounds.cfg    what plays where, a line each, TAB-separated (below)
+    sounds/       sNNN.<ext>, the files (one file used twice is kept once)
+
+A game sound is keyed by its path in the project, the end of the path the game loads, matched by that end with case
+ignored, as `clips.cfg` is. The lines:
+
+    modes   <n> <name|name|...>         the music modes' names, mode 1 first (the MUSIC MODE row's choices)
+    set     <m> <key> <file>            in music mode m (2..8), the game sound <key> plays <file>
+    turn    <key> <file> <file> ...     the game sound plays its own, then each file, in turn
+    random  <key>                       ... at random instead (never the same twice in a row)
+    mturn   <m> <key> <file> ...        the same, in music mode m only
+    mrandom <m> <key>
+    shot    <switch> <file> [<mode>]    a hit on <switch> (the game's own name) plays <file>; with <mode>, only
+                                        while that game mode runs
+    attract <file>                      a flipper press in attract plays the next one in turn
+    agap    <s>                         at most one flipper sound every <s> seconds
+    jpool   songs <key> <key> ...       the game sounds the person marked as songs
+    jsong   songs <weight> <file>       a song: weight 3 Common, 2 Normal, 1 Rare; none of the last five again
+
+The levels are baked into the files; the LOUDNESS rows move a whole music mode up or down on the machine. Off
+Stern the jukebox has no song modes to ride, so the person marks the game sounds it plays in place of (the row menu's
+"Plays jukebox songs", the sidecar's `jukebox_music`). Sounds under JJP's `system/` are the machine's own and keep
+playing as they are.
+
 ## How a mode behaves
 
 * A custom mode runs while a ball is in play and ends with the ball, as the

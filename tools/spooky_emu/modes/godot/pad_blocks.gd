@@ -34,6 +34,11 @@ const LINE_WORDS := 0
 const LINE_HUD := 1
 const LINE_AWARD := 5
 const LINE_AWARD_SUB := 6
+# PAD-2133: bvars' resets: 0 each time the mode starts, 1 kept between runs, 2 saved (each player's), 3 saved_all
+const R_MODE := 0
+const R_KEPT := 1
+const R_SAVED := 2
+const R_SAVED_ALL := 3
 
 var host = null
 var modes := []
@@ -48,6 +53,7 @@ var place_by := {}            # PAD-2042: the game mode's name -> ours that runs
 var place_after := []         # PAD-2042: [{name, go: Callable, m, ball}] the game's modes to start after ours
 var polled := 0.0
 var painted_at := 0.0
+var store = null              # PAD-2133: the SavedStore (saved_store()), when the Saved Progress row is on
 
 
 static func own_show(s: int) -> String:
@@ -314,7 +320,8 @@ static func _hat(rd: Dictionary):
 # ============================================================================ the program
 # One mode's blocks: what its .blk says, and its state in the game. "err" is not "" when it cannot be read.
 static func parse(text: String, name: String = "mode") -> Dictionary:
-	var b := {"name": name, "err": "", "kept": [], "ntimers": 0, "files": [], "stock": [],
+	var b := {"name": name, "err": "", "kept": [], "reset": [], "skey": {}, "sv_p": -9, "sv_stamp": 0, "sv_last": {},
+		"ntimers": 0, "files": [], "stock": [],
 		"names": {"bsw": [], "blamp": [], "bcoil": [], "bsnd": [], "bgm": []}, "scripts": [], "ncombos": 0}
 	var n := 0
 	for line in text.replace("\t", " ").split("\n"):
@@ -327,9 +334,20 @@ static func parse(text: String, name: String = "mode") -> Dictionary:
 		var head: String = toks[0]
 		if head == "bvars":
 			var kept := []
+			var reset := []                # PAD-2133: each variable's 0-3 (R_*)
 			for w in rest:
-				kept.append(w == "1")
+				var r: int = w.to_int() if w in ["0", "1", "2", "3"] else R_KEPT
+				reset.append(r)
+				kept.append(r != R_MODE)
 			b["kept"] = kept
+			b["reset"] = reset
+		elif head == "bsave":                 # PAD-2133: <variable> <key>
+			var i := _int(rd)
+			var k: String = rest[1] if rest.size() > 1 else ""
+			if rd["err"] == "" and (i < 0 or not SavedStore.key_ok(k)):
+				rd["err"] = "bsave wants <variable> <key>"
+			if rd["err"] == "":
+				b["skey"][i] = k
 		elif head == "btimers":
 			b["ntimers"] = maxi(0, _int(rd))
 		elif head == "bfile":
@@ -378,6 +396,7 @@ static func clear_game(b: Dictionary) -> void:
 	v.resize(b["kept"].size())
 	v.fill(0)
 	b["var"] = v
+	b["sv_p"] = -9                  # PAD-2133: its saved values read again
 	var te := []
 	te.resize(b["ntimers"])
 	te.fill(0.0)
@@ -875,16 +894,217 @@ func switch(name: String, ran: Dictionary) -> void:
 			host.b_start(m, "its lit switch")
 
 
+# ============================================================================ PAD-2133: saved progress
+# tools/jjp_emu/padsaved.h in GDScript (the same file, the same rules; padblocks_proc.py's SavedStore is its Python
+# twin). A blocks variable whose reset is "saved" (each player's) or "saved_all" (everyone's) is kept over games and
+# power cycles in user://pad_saved.progress beside pad_settings.cfg. One line a value, "<owner> <key> <value>"; owner
+# m (everyone's) or p1..p4 (that player slot's). Kept whole in memory and written whole (.new, then renamed) 2 s after
+# the first change. A changed value moves to the end; when the file would pass 16 KB the lines at the front, the
+# values longest unchanged, make room.
+class SavedStore:
+	const MAX := 16384
+	const KEY_MAX := 48
+	const FLUSH := 2.0
+	var path := ""
+	var lines: Array = []
+	var dirty_at := -1.0
+	var gen := 1
+	var log_fn: Callable
+
+	func _init(lf: Callable) -> void:
+		log_fn = lf
+
+	func _log(msg: String) -> void:
+		if log_fn.is_valid():
+			log_fn.call(msg)
+
+	func _now() -> float:
+		return Time.get_ticks_msec() / 1000.0
+
+	func stamp() -> int:
+		return gen
+
+	static func key_ok(k: String) -> bool:
+		if k.is_empty() or k.length() >= KEY_MAX:
+			return false
+		for c in k:
+			if not ((c >= "a" and c <= "z") or (c >= "A" and c <= "Z") or (c >= "0" and c <= "9") or c in "_.:-"):
+				return false
+		return true
+
+	static func owner_of(p: int) -> String:
+		return "m" if p <= 0 else "p%d" % mini(p, 99)
+
+	func _size() -> int:
+		var n := 0
+		for x in lines:
+			n += x.length() + 1
+		return n
+
+	func _shown() -> String:
+		return ProjectSettings.globalize_path(path)
+
+	# The store's file, read once: how many values it holds (-1: none yet).
+	func load_file(p: String) -> int:
+		path = p
+		lines = []
+		dirty_at = -1.0
+		var f := FileAccess.open(p, FileAccess.READ)
+		if f == null:
+			_log("saved progress: nothing saved yet (%s)" % _shown())
+			return -1
+		var text := f.get_buffer(MAX).get_string_from_ascii()
+		f.close()
+		if not text.is_empty() and not text.ends_with("\n"):     # a torn last line: dropped
+			text = text.substr(0, text.rfind("\n") + 1)
+		var n := text.count("\n")
+		var parts := text.split("\n")
+		for i in range(n):
+			if not parts[i].is_empty():
+				lines.append(parts[i])
+		_log("saved progress: %d values read from %s" % [n, _shown()])
+		return n
+
+	func _find(head: String) -> int:
+		for i in range(lines.size()):
+			var ln: String = lines[i]
+			if not ln.begins_with(head) or ln.length() <= head.length():
+				continue
+			var w := ln.substr(head.length())
+			var d := w.substr(1) if w.begins_with("-") else w
+			if " " in w or d.is_empty() or not d.is_valid_int() or d.begins_with("+") or d.begins_with("-"):
+				continue
+			return i
+		return -1
+
+	# Player p's (0: everyone's) value of key, or dflt.
+	func get_value(key: String, p: int, dflt: int) -> int:
+		if path.is_empty() or not key_ok(key):
+			return dflt
+		var head := "%s %s " % [owner_of(p), key]
+		var i := _find(head)
+		return dflt if i < 0 else lines[i].substr(head.length()).to_int()
+
+	# Player p's (0: everyone's) key is v from now: written 2 s after the first change.
+	func put(key: String, p: int, v: int) -> void:
+		if path.is_empty() or not key_ok(key):
+			return
+		var head := "%s %s " % [owner_of(p), key]
+		var i := _find(head)
+		if i >= 0 and lines[i].substr(head.length()).to_int() == v:
+			return
+		var line := "%s%d" % [head, v]
+		var kept: Array = []
+		for x in lines:
+			if not x.begins_with(head):
+				kept.append(x)
+		lines = kept
+		while not lines.is_empty() and _size() + line.length() + 1 > MAX:
+			lines.pop_front()
+		lines.append(line)
+		if dirty_at < 0.0:
+			dirty_at = _now()
+
+	func write(why: String) -> void:
+		dirty_at = -1.0
+		if path.is_empty():
+			return
+		var tmp := path + ".new"
+		var f := FileAccess.open(tmp, FileAccess.WRITE)
+		if f == null:
+			_log("saved progress: FAIL - %s cannot be written (%s); the changes are lost at power-off" % [
+				_shown(), error_string(FileAccess.get_open_error())])
+			return
+		var text := ""
+		for x in lines:
+			text += x + "\n"
+		f.store_string(text)
+		f.flush()
+		f.close()
+		var err := DirAccess.rename_absolute(tmp, path)
+		if err != OK:
+			_log("saved progress: FAIL - %s cannot be written (%s); the changes are lost at power-off" % [
+				_shown(), error_string(err)])
+			return
+		_log("saved progress: written (%d values, %s)" % [lines.size(), why])
+
+	# Every value gone (the Saved Progress row read Clear), written at once.
+	func clear(why: String) -> void:
+		lines = []
+		gen += 1
+		write(why)
+
+	func tick() -> void:
+		if dirty_at >= 0.0 and _now() - dirty_at >= FLUSH:
+			write("changed")
+
+
+static func saved_store(log_fn: Callable):
+	return SavedStore.new(log_fn)
+
+
+func _up() -> int:
+	return host.b_player_up() if host.has_method("b_player_up") else host.b_player()
+
+
+# pbblocks.h pb_saved: what each mode's saved variables became is put in the store (a "saved" one as the player's it
+# was read for, a "saved_all" one as everyone's), then, for another player p (0: none up) or after a Clear, they are
+# read again.
+func saved(p: int) -> void:
+	var st = store
+	if st == null:
+		return
+	for m in modes:
+		var b: Dictionary = m["blocks"]
+		if b["skey"].is_empty():
+			continue
+		var vr: Array = b["var"]
+		if b["sv_p"] != -9 and b["sv_stamp"] == st.stamp():
+			for i in b["skey"]:
+				if i >= vr.size() or vr[i] == b["sv_last"].get(i, 0):
+					continue
+				if b["reset"][i] == R_SAVED and b["sv_p"] <= 0:
+					continue
+				st.put(b["skey"][i], 0 if b["reset"][i] == R_SAVED_ALL else b["sv_p"], vr[i])
+				b["sv_last"][i] = vr[i]
+		if p != b["sv_p"] or b["sv_stamp"] != st.stamp():
+			for i in b["skey"]:
+				if i >= vr.size():
+					continue
+				if b["reset"][i] == R_SAVED_ALL:
+					vr[i] = st.get_value(b["skey"][i], 0, 0)
+				elif b["reset"][i] == R_SAVED:
+					vr[i] = st.get_value(b["skey"][i], p, 0) if p > 0 else 0
+				b["sv_last"][i] = vr[i]
+			if p > 0 and p != b["sv_p"]:
+				host.b_log("modes: %s: saved progress of player %d read" % [m["name"], p])
+			b["sv_p"] = p
+			b["sv_stamp"] = st.stamp()
+	st.tick()
+
+
+# The game is over: the last player's saved values are put in the store, then none are read.
+func game_end() -> void:
+	if store == null:
+		return
+	saved(_up())
+	for m in modes:
+		m["blocks"]["sv_p"] = -9
+	saved(0)
+
+
 func ball_end() -> void:
 	if ball_done:
 		return
 	ball_done = true
 	ball_no += 1
+	saved(_up())                 # PAD-2133: what the ball's player saved, before and after its hats
 	for m in modes:
 		var b: Dictionary = m["blocks"]
 		b["cstep"].fill(0)
 		b["chain"] = 0
 		hat(m, "ballend")
+	saved(_up())
 
 
 # A ball starts. The game's modes count from the game's start (none running), so one the game starts with the
@@ -897,6 +1117,7 @@ func ball_start() -> void:
 			if not m["blocks"]["names"]["bgm"].is_empty():
 				gm_running = {}
 				break
+	saved(_up())                 # PAD-2133: the ball's player's saved values
 
 
 func game_start() -> void:
@@ -908,6 +1129,7 @@ func game_start() -> void:
 		for k in b["painted"].keys():
 			host.b_paint(name_of(b, "blamp", k), -1)
 		clear_game(b)
+	saved(_up())                 # PAD-2133: everyone's saved values, and player 1's
 
 
 func tick() -> void:
@@ -927,6 +1149,8 @@ func tick() -> void:
 		poll_game_modes()
 	if not place_after.is_empty():
 		place_tick(in_game)
+	if store != null:            # PAD-2133: a change put in the store; another player up
+		saved(_up())
 	for m in modes:
 		var b: Dictionary = m["blocks"]
 		for k in range(b["t_end"].size()):

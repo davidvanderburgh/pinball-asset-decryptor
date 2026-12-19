@@ -30,6 +30,8 @@ STOCK_HEADING = "STOCK GAME"
 LEVEL_HEADING = "HANDICAP"
 #: PAD-2137: the Co-op Play row's heading (jjpmodes.c cc_thread)
 COOP_HEADING = "CO-OP PLAY"
+#: PAD-2133: the Saved Progress row's heading (jjpmodes.c cc_thread)
+SAVED_HEADING = "SAVED PROGRESS"
 #: the game's menu: where the page is
 WHERE = "SETTINGS, CUSTOM CODE (the last entry)"
 #: a code row: one string literal of the .cpp that reads as a setting line
@@ -193,6 +195,25 @@ def new_key(existing):
     return "row%d" % n
 
 
+def uses_saved(label):
+    """PAD-2133: whether a blocks mode of *label* keeps a variable over games (its code then saves progress)."""
+    from . import block_modes as BM
+    import json
+    d = CM.title_dir(label)
+    try:
+        names = [n for n in os.listdir(d) if n.endswith(".blocks.json")]
+    except OSError:
+        return False
+    for n in names:
+        try:
+            with open(os.path.join(d, n), encoding="utf-8") as fh:
+                if BM.uses_saved(json.load(fh)):
+                    return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
 # ---------------------------------------------------------------- the page
 def page(label):
     """The CUSTOM CODE page and the editing state of every row: {title, where, sections, modes, max_rows}.
@@ -213,6 +234,10 @@ def page(label):
     if coop:
         sections.append({"heading": COOP_HEADING, "file": "", "rows": coop})
         total += len(coop)
+    saved = [dict(r, source="level") for r in mk().saved_rows(title_cfg, uses_saved(label))]   # PAD-2133
+    if saved:
+        sections.append({"heading": SAVED_HEADING, "file": "", "rows": saved})
+        total += len(saved)
     for fn in CM.mode_files(label):
         vals = CM.read_mode(label, fn)
         rows, shown = mode_rows(label, fn, vals)

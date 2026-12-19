@@ -103,6 +103,11 @@ static long now_ms(void)
 static void *sym(const char *name) { return name && *name ? dlsym(RTLD_DEFAULT, name) : NULL; }
 #define PCL_LOG lg
 #include "padclips.h"                /* PAD-2135: random clips */
+#define PS_LOG(...) lg(__VA_ARGS__)
+#include "padsaved.h"                 /* PAD-2133: saved progress */
+static int sv_on;                     /* PAD-2133: a mode saves progress (its code imports jm_saved_put) or title.cfg saved_progress = on */
+static int sv_said;                   /* title.cfg set saved_progress */
+static void sv_cfg(const char *v);
 
 /* PAD-1982: music_duck = game | light | none | <0-100>: the share of the music kept under a callout's full dip. */
 static int duck_of(const char *file, const char *v)
@@ -1034,6 +1039,10 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "coop")) {                             /* PAD-2137: a row of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: coop belongs in title.cfg (ignored)", m->file);
         else co_cfg(v);
+    }
+    else if (!strcmp(k, "saved_progress")) {                   /* PAD-2133: a row of CUSTOM CODE */
+        if (strcmp(m->file, "title.cfg")) lg("%s: saved_progress belongs in title.cfg (ignored)", m->file);
+        else sv_cfg(v);
     }
     else if (!strcmp(k, "online")) on_cfg(m, v);              /* PAD-2137: online co-op counts */
     else if (!strcmp(k, "attract_item") || !strcmp(k, "attract_every") || !strcmp(k, "attract_champions")) {
@@ -4935,6 +4944,7 @@ static void code_names(pm_t *m, const char *path)
     for (size_t i = 0; i + 6 < n; i++) {
         if (i && buf[i - 1]) continue;                      /* a string's start: after a NUL */
         if (!strcmp(buf + i, "jm:every_switch")) { every = 1; continue; }   /* JM_HEARS_EVERY_SWITCH (PAD-2040) */
+        if (!strcmp(buf + i, "jm_saved_put") && !sv_on && !sv_said) { sv_on = 1; lg("%s: its code saves progress: the SAVED PROGRESS row is on", m->file); continue; }   /* PAD-2133 */
         int is_sw = !strncmp(buf + i, "switch_", 7) || !strncmp(buf + i, "dswitch_", 8), is_co = !strncmp(buf + i, "coil_", 5);
         if (!is_sw && !is_co) continue;
         size_t L = 0;
@@ -8003,6 +8013,7 @@ static void code14_lamps_idle(pm_t *m, long t)    /* render thread, under mu */
 static void code14_frame(int ig)
 {
     long t = now_ms();
+    ps_tick(t);                                  /* PAD-2133: saved progress written ~2 s after a change */
     int b = ig && balls_in_play ? balls_in_play() : 0;
     for (int i = 0; i < npm; i++) {
         pm_t *m = &pms[i];
@@ -8695,6 +8706,61 @@ static void co_rows(void)
     cc_declare("", line);
 }
 
+/* ---- PAD-2133: saved progress - a blocks variable whose reset is "saved" (each player's) or "saved_all"
+ * (everyone's) is kept over games and power cycles in <perm>/padmodes/saved.progress (padsaved.h, Stern's
+ * store format, PAD-1402). title.cfg `saved_progress = on` adds the SAVED PROGRESS row: Keep / Clear,
+ * Clear by default. Clear empties the store at boot or at a game start, and the row goes back to Keep. */
+#define SV_HELP "Clear wipes saved mode progress."   /* mkjjpmodes.py SAVED_ROW */
+static int sv_tried;
+static void (*sv_read_now)(void *);
+static void sv_cfg(const char *v) { sv_said = 1; sv_on = strcasecmp(v, "off") && strcasecmp(v, "no"); }   /* title.cfg wins over the code scan */
+static void sv_open(void)                      /* the store, once: the first mode call or the row's check */
+{
+    if (sv_tried) return;
+    sv_tried = 1;
+    const char *d = getenv("JJP_MODS_PERM");
+    char p[600]; snprintf(p, sizeof p, "%s/padmodes/saved.progress", d && *d ? d : "/jjpe/perm");
+    ps_init(p);
+}
+static void sv_rows(void)
+{
+    if (sv_on) cc_declare("", "saved | Saved Progress | Keep, Clear | Clear | " SV_HELP " Clear by default.");
+}
+/* Clear on the row: empty the store, then put the row back to Keep (its adj file, then the game reads it) */
+static void sv_check(const char *when)
+{
+    if (!sv_on || !cc_get_fn) return;
+    cc_row_t *r = NULL;
+    for (int i = 0; i < ncc; i++) if (!*cc_rows[i].mode && !strcmp(cc_rows[i].key, "saved")) r = &cc_rows[i];
+    if (!r || !r->adj || cc_get_fn(r->adj) != 1) return;
+    pthread_mutex_lock(&mu);
+    sv_open();
+    ps_clear("SAVED PROGRESS read Clear");
+    pthread_mutex_unlock(&mu);
+    const char *gn = getenv("GAMENAME"), *jd = getenv("JJPEDIR");
+    char p[800]; snprintf(p, sizeof p, "%s/%s/vf/adj/%s", jd && *jd ? jd : "/jjpe/gen1", gn ? gn : "", r->file);
+    long long zero = 0;
+    int ok = 0;
+    void (*set)(void *, long long) = (void (*)(void *, long long))sym("_ZN10Adjustment3setEx");
+    if (set) { set(r->adj, 0); ok = 1; }          /* the game's own: its value and its file */
+    else {                                        /* no set: the file, then read it back */
+        int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) { ok = write(fd, &zero, sizeof zero) == (ssize_t)sizeof zero; fsync(fd); close(fd); }
+        if (sv_read_now) sv_read_now(r->adj);
+    }
+    long long now = cc_get_fn(r->adj);
+    lg("saved progress: cleared (SAVED PROGRESS read Clear, %s); %s", when,
+       now == 0 ? "the row is Keep again" : ok ? "FAIL - the row still reads Clear" : "FAIL - the row's file could not be written");
+}
+static int sv_hk_game_start(void *a) { (void)a; sv_check("a game start"); return 0; }
+static void sv_install(void)
+{
+    if (sv_on) hook_add("HookGameStart_", (void *)sv_hk_game_start, "pad saved progress game start");
+}
+JMAPI long long jm_saved_get(const char *key, int player, long long dflt) { sv_open(); return ps_get(key, player, dflt); }
+JMAPI void jm_saved_put(const char *key, int player, long long v) { sv_open(); ps_put(key, player, v, now_ms()); }
+JMAPI unsigned jm_saved_stamp(void) { sv_open(); return ps_stamp(); }
+
 /* the operator's choice (the row once built, else title.cfg's) */
 static int co_style(void)
 {
@@ -9075,6 +9141,7 @@ static void cc_stock(void)
                      "Timers and hurry-ups wait for the plunge.");
     hc_rows();
     co_rows();                                 /* PAD-2137 */
+    sv_rows();                                 /* PAD-2133 */
 }
 
 /* In the constructor, before the game runs a line: the code changes (no thread is in them yet). */
@@ -9124,6 +9191,7 @@ static void *cc_thread(void *arg)
             for (int k = 0; k < npm; k++) if (!strcmp(pms[k].file, r->mode)) { live = 1; snprintf(r->group, sizeof r->group, "%s", pms[k].name); }
             if (!live) continue;
         } else snprintf(r->group, sizeof r->group, "%s", !strcmp(r->key, "coop") ? "CO-OP PLAY"     /* PAD-2137 */
+                        : !strcmp(r->key, "saved") ? "SAVED PROGRESS"                            /* PAD-2133 */
                         : !strncmp(r->key, "hcap", 4) || !strcmp(r->key, "difficulty")
                         ? "HANDICAP" : "STOCK GAME");    /* PAD-2130: the levels under a heading of their own */
         for (char *g = r->group; *g; g++) *g = (char)toupper((unsigned char)*g);
@@ -9149,6 +9217,8 @@ static void *cc_thread(void *arg)
     page(pg, "CUSTOM CODE", order, parent, NULL, 0, 0, NULL, 0, CC_TYPE, NULL, NULL);
     ncc_adj = n;
     lg("custom code: section CUSTOM CODE (SETTINGS, order %d) with %d row(s)", order, n);
+    sv_read_now = read_now;
+    sv_check("boot");                          /* PAD-2133 */
     return NULL;
 }
 
@@ -9272,6 +9342,7 @@ static void *installer(void *arg)
     track_init();
     ch_install();                             /* PAD-1992: before the hooks and the wrapping */
     co_install();                             /* PAD-2137: co-op and teams */
+    sv_install();                             /* PAD-2133: saved progress */
     install_rules();
     test_init();
     for (int i = 0; i < npm; i++)              /* PAD-1971: a mode may hold the ball (hold_ball, its code's jm_hold_ball) */

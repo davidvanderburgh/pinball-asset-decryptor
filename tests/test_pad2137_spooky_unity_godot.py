@@ -144,7 +144,7 @@ def test_godot_reads_the_keys(gd, mj):
     assert tuple(x.strip().strip('"') for x in m.group(1).split(",")) == mj.COOP_NAMES
     assert 'rows.append(["Co-op Play", CO_NAMES.duplicate(), co, -2])' in gd
     assert 'text += "coop = %s\\n" % CO_KEYS[co]' in gd
-    assert "if lv_hc_on or lv_df_on or co_on:" in gd
+    assert "if lv_hc_on or lv_df_on or co_on or sv_on:" in gd           # sv_on: PAD-2133
     assert 'const CO_RECORDS := "user://pad_coop.scores"' in gd
     assert 're.compile("^[A-Za-z0-9_.-]{1,23}$")' in gd
 

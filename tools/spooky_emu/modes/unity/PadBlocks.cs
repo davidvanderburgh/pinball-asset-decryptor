@@ -9,6 +9,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace PadModes {
@@ -69,10 +70,145 @@ public class BHeld { public string Owner; public bool Run; public int Rgb = -1, 
 public class BShow { public int Fx, C1, C2, Ms, Size; public List<int> Ids; public double T0; public bool Run; }
 
 // One mode's blocks: what its .blk says and where it is.
+// PAD-2133: saved progress, tools/jjp_emu/padsaved.h in C# (the same file, the same rules; padblocks_proc.py's
+// SavedStore is its Python twin).  A blocks variable whose reset is "saved" (each player's) or "saved_all"
+// (everyone's) is kept over games and power cycles in pad_saved.progress beside pad_settings.cfg.  One line a value,
+// "<owner> <key> <value>"; owner m (everyone's) or p1..p4 (that player slot's).  Kept whole in memory and written
+// whole (.new, synced, renamed) 2 s after the first change.  A changed value moves to the end; when the file would
+// pass 16 KB the lines at the front, the values longest unchanged, make room.
+public class SavedStore {
+    public const int Max = 16384, KeyMax = 48;
+    public const double Flush = 2.0;
+    public string Path;
+    readonly List<string> lines = new List<string>();
+    readonly Action<string> log;
+    readonly Func<double> now;
+    double dirtyAt = -1;
+    int gen = 1;
+
+    [DllImport("libc.so.6", EntryPoint = "rename")] static extern int CRename(string from, string to);
+    [DllImport("libc.so.6", EntryPoint = "open")] static extern int COpen(string path, int flags);
+    [DllImport("libc.so.6", EntryPoint = "fsync")] static extern int CFsync(int fd);
+    [DllImport("libc.so.6", EntryPoint = "close")] static extern int CClose(int fd);
+
+    public SavedStore(Action<string> log, Func<double> now) { this.log = log ?? (s => { }); this.now = now; }
+
+    public int Stamp { get { return gen; } }
+    public int Count { get { return lines.Count; } }
+    public IList<string> Lines { get { return lines.AsReadOnly(); } }
+
+    public static bool KeyOk(string k) {
+        if (string.IsNullOrEmpty(k) || k.Length >= KeyMax) return false;
+        foreach (char c in k)
+            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || "_.:-".IndexOf(c) >= 0)) return false;
+        return true;
+    }
+
+    static string Owner(int p) { return p <= 0 ? "m" : "p" + Math.Min(p, 99).ToString(CultureInfo.InvariantCulture); }
+
+    int Size() { int n = 0; foreach (var x in lines) n += x.Length + 1; return n; }
+
+    // The store's file, read once: how many values it holds (-1: none yet).
+    public int Load(string path) {
+        Path = path; lines.Clear(); dirtyAt = -1;
+        byte[] raw;
+        try {
+            using (var f = System.IO.File.OpenRead(path)) {
+                raw = new byte[(int)Math.Min(Max, f.Length)];
+                int got = 0, r;
+                while (got < raw.Length && (r = f.Read(raw, got, raw.Length - got)) > 0) got += r;
+                if (got < raw.Length) Array.Resize(ref raw, got);
+            }
+        } catch (Exception) {
+            log("saved progress: nothing saved yet (" + path + ")");
+            return -1;
+        }
+        string text = Encoding.ASCII.GetString(raw);
+        if (text.Length > 0 && !text.EndsWith("\n")) text = text.Substring(0, text.LastIndexOf('\n') + 1);   // a torn last line
+        int n = text.Count(c => c == '\n');
+        foreach (var x in text.Split('\n').Take(n)) if (x.Length > 0) lines.Add(x);
+        log("saved progress: " + n + " values read from " + path);
+        return n;
+    }
+
+    int Find(string head, out long v) {
+        v = 0;
+        for (int i = 0; i < lines.Count; i++) {
+            string ln = lines[i];
+            if (!ln.StartsWith(head, StringComparison.Ordinal) || ln.Length <= head.Length) continue;
+            string w = ln.Substring(head.Length);
+            if (w.IndexOf(' ') >= 0) continue;
+            string d = w.StartsWith("-") ? w.Substring(1) : w;
+            if (d.Length == 0 || !d.All(c => c >= '0' && c <= '9')) continue;
+            if (long.TryParse(w, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out v)) return i;
+        }
+        return -1;
+    }
+
+    // Player p's (0: everyone's) value of key, or dflt.
+    public long Get(string key, int p, long dflt) {
+        if (Path == null || !KeyOk(key)) return dflt;
+        long v;
+        return Find(Owner(p) + " " + key + " ", out v) >= 0 ? v : dflt;
+    }
+
+    // Player p's (0: everyone's) key is v from now: written 2 s after the first change.
+    public void Put(string key, int p, long v) {
+        if (Path == null || !KeyOk(key)) return;
+        string head = Owner(p) + " " + key + " ";
+        long was;
+        if (Find(head, out was) >= 0 && was == v) return;
+        string line = head + v.ToString(CultureInfo.InvariantCulture);
+        lines.RemoveAll(x => x.StartsWith(head, StringComparison.Ordinal));
+        while (lines.Count > 0 && Size() + line.Length + 1 > Max) lines.RemoveAt(0);
+        lines.Add(line);
+        if (dirtyAt < 0) dirtyAt = now();
+    }
+
+    public void Write(string why) {
+        dirtyAt = -1;
+        if (Path == null) return;
+        string tmp = Path + ".new";
+        try {
+            string dir = System.IO.Path.GetDirectoryName(Path);
+            if (!string.IsNullOrEmpty(dir)) System.IO.Directory.CreateDirectory(dir);
+            var bytes = Encoding.ASCII.GetBytes(string.Concat(lines.Select(x => x + "\n").ToArray()));
+            using (var f = new System.IO.FileStream(tmp, System.IO.FileMode.Create, System.IO.FileAccess.Write)) {
+                f.Write(bytes, 0, bytes.Length);
+                f.Flush(true);
+            }
+            bool moved = false;
+            try { moved = CRename(tmp, Path) == 0; } catch (Exception) { }
+            if (!moved) {
+                if (System.IO.File.Exists(Path)) System.IO.File.Delete(Path);
+                System.IO.File.Move(tmp, Path);
+            }
+            try {
+                int fd = COpen(string.IsNullOrEmpty(dir) ? "." : dir, 0);
+                if (fd >= 0) { CFsync(fd); CClose(fd); }
+            } catch (Exception) { }
+        } catch (Exception e) {
+            log("saved progress: FAIL - " + Path + " cannot be written (" + e.Message + "); the changes are lost at power-off");
+            return;
+        }
+        log("saved progress: written (" + lines.Count + " values, " + why + ")");
+    }
+
+    // Every value gone (the Saved Progress row read Clear), written at once.
+    public void Clear(string why) { lines.Clear(); gen++; Write(why); }
+
+    public void Tick() { if (dirtyAt >= 0 && now() - dirtyAt >= Flush) Write("changed"); }
+}
+
 public class BProgram {
     public const int WhenRunning = 0, WhenIdle = 1, WhenAny = 2;
+    public const int RMode = 0, RKept = 1, RSaved = 2, RSavedAll = 3;     // PAD-2133: bvars' resets
     public string Name;
     public List<bool> Kept = new List<bool>();
+    public List<int> Reset = new List<int>();                            // PAD-2133: each variable's 0-3
+    public Dictionary<int, string> SKey = new Dictionary<int, string>();  // PAD-2133: a saved one's key (bsave)
+    public int SvP = -9, SvStamp;                                        // PAD-2133: read for whom, at which Clear
+    public Dictionary<int, long> SvLast = new Dictionary<int, long>();
     public int NTimers;
     public List<string> Files = new List<string>();
     public List<int> Stock = new List<int>();
@@ -118,7 +254,15 @@ public class BProgram {
             var x = new Toks(toks, 1);
             try {
                 string k = toks[0];
-                if (k == "bvars") { Kept = toks.Skip(1).Select(w => w == "1").ToList(); }
+                if (k == "bvars") {
+                    Reset = toks.Skip(1).Select(w => w == "0" ? RMode : w == "2" ? RSaved : w == "3" ? RSavedAll : RKept).ToList();
+                    Kept = Reset.Select(r => r != RMode).ToList();
+                } else if (k == "bsave") {                                // PAD-2133: <variable> <key>
+                    int i = x.Int();
+                    string key = x.I < toks.Length ? x.Word() : "";
+                    if (i < 0 || !SavedStore.KeyOk(key)) throw new BadProgram("bsave wants <variable> <key>");
+                    SKey[i] = key;
+                }
                 else if (k == "btimers") NTimers = x.Int();
                 else if (k == "bfile") Files.Add(x.Text());
                 else if (Names.ContainsKey(k)) Names[k] = toks.Skip(1).Select(Untext).ToList();
@@ -139,6 +283,7 @@ public class BProgram {
     // A new game: every variable 0, nothing lit, no timer, nothing held.
     public void ClearGame() {
         Var = new long[Kept.Count];
+        SvP = -9;                                       // PAD-2133: its saved values read again
         TEnd = new double[NTimers];
         CStep = new int[NCombos]; CAt = new double[NCombos]; Chain = 0;
         Lit = null;
@@ -277,6 +422,54 @@ public class BPlayer {
     public BPlayer(IBlocksHost host, IEnumerable<IBMode> modes) {
         h = host;
         Modes = modes.Where(m => m.Blocks != null).ToList();
+    }
+
+    // ------------------------------------------------------------------ PAD-2133: saved progress
+    public SavedStore Store;                 // null when the Saved Progress row is off
+    public Func<int> PlayerUp;               // the player up (1..), 0 when no game is on; null: h.Player()
+
+    int Up() { return PlayerUp != null ? PlayerUp() : h.Player(); }
+
+    // pbblocks.h pb_saved: what each mode's saved variables became is put in the store (a "saved" one as the player's
+    // it was read for, a "saved_all" one as everyone's), then, for another player p (0: none up) or after a Clear,
+    // they are read again.
+    public void Saved(int p) {
+        var st = Store;
+        if (st == null) return;
+        foreach (var m in Modes) {
+            var b = m.Blocks;
+            if (b.SKey.Count == 0) continue;
+            if (b.SvP != -9 && b.SvStamp == st.Stamp) {
+                foreach (var kv in b.SKey) {
+                    int i = kv.Key;
+                    long last;
+                    if (i >= b.Var.Length || (b.SvLast.TryGetValue(i, out last) ? last : 0) == b.Var[i]) continue;
+                    if (b.Reset[i] == BProgram.RSaved && b.SvP <= 0) continue;
+                    st.Put(kv.Value, b.Reset[i] == BProgram.RSavedAll ? 0 : b.SvP, b.Var[i]);
+                    b.SvLast[i] = b.Var[i];
+                }
+            }
+            if (p != b.SvP || b.SvStamp != st.Stamp) {
+                foreach (var kv in b.SKey) {
+                    int i = kv.Key;
+                    if (i >= b.Var.Length) continue;
+                    if (b.Reset[i] == BProgram.RSavedAll) b.Var[i] = st.Get(kv.Value, 0, 0);
+                    else if (b.Reset[i] == BProgram.RSaved) b.Var[i] = p > 0 ? st.Get(kv.Value, p, 0) : 0;
+                    b.SvLast[i] = b.Var[i];
+                }
+                if (p > 0 && p != b.SvP) h.Log("modes: " + m.BName + ": saved progress of player " + p + " read");
+                b.SvP = p; b.SvStamp = st.Stamp;
+            }
+        }
+        st.Tick();
+    }
+
+    // The game is over: the last player's saved values are put in the store, then none are read.
+    public void GameEnd() {
+        if (Store == null) return;
+        Saved(Up());
+        foreach (var m in Modes) m.Blocks.SvP = -9;
+        Saved(0);
     }
 
     static string ShowOwner(long s) { return "show" + s; }
@@ -661,12 +854,14 @@ public class BPlayer {
         if (ballDone) return;
         ballDone = true;
         ballNo++;
+        Saved(Up());                         // PAD-2133: what the ball's player saved, before and after its hats
         foreach (var m in Modes) {
             var b = m.Blocks;
             b.CStep = new int[b.CStep.Length];
             b.Chain = 0;
             Hat(m, "ballend");
         }
+        Saved(Up());
     }
 
     HashSet<string> GmNames() {
@@ -681,6 +876,7 @@ public class BPlayer {
         ballDone = false;
         lastBalls = -1;
         if (gmRunning == null && GmNames().Count > 0) gmRunning = new HashSet<string>();
+        Saved(Up());                         // PAD-2133: the ball's player's saved values
     }
 
     public void GameStart() {
@@ -692,6 +888,7 @@ public class BPlayer {
             foreach (var k in b.Painted.Keys.ToList()) h.Paint(b.NameOf("blamp", k), -1);
             b.ClearGame();
         }
+        Saved(Up());                         // PAD-2133: everyone's saved values, and player 1's
     }
 
     // ------------------------------------------------------------------ in the place of the game's modes (PAD-2042)
@@ -776,6 +973,7 @@ public class BPlayer {
         lastBalls = balls;
         if (inGame && now - polled >= 0.1) { polled = now; PollGameModes(); }
         if (placeAfter.Count > 0) PlaceTick(inGame);
+        if (Store != null) Saved(Up());      // PAD-2133: a change put in the store; another player up
         foreach (var m in Modes) {
             var b = m.Blocks;
             for (int k = 0; k < b.TEnd.Length; k++) {

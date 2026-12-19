@@ -1159,7 +1159,8 @@ def level_lines(modes, port):
     _p, (hc_on, hc) = MJ.parse_handicap(t.get("handicap", ""))
     _p, (df_on, df) = MJ.parse_difficulty(t.get("difficulty", ""))
     _p, (co_on, _co) = MJ.parse_coop(t.get("coop", ""))      # PAD-2137: the page's co-op row needs the buttons too
-    if not (hc_on or df_on or co_on):
+    sv_on = bool(saved_lines(modes))                            # PAD-2133: so does Saved Progress
+    if not (hc_on or df_on or co_on or sv_on):
         return []
     ids = port.get("switch_ids") or {}
     out = ["levels %d %s %d %d" % (int(hc_on), " ".join("%d" % x for x in hc), int(df_on), df)] if hc_on or df_on else []
@@ -1174,6 +1175,17 @@ def coop_lines(modes):
     t = modes[0] if modes else {}
     _p, (on, style) = ms().MJ.parse_coop(t.get("coop", ""))
     return ["coop %d" % style] if on else []
+
+
+def saved_lines(modes):
+    """PAD-2133: ``saved 1`` (the Saved Progress row, Keep / Clear) when a mode keeps a variable on the machine."""
+    return ["saved 1"] if any(m.get("_blocks") and pb().jb().uses_saved(m["_blocks"]) for m in modes) else []
+
+
+def mode_slug(m):
+    """PAD-2133: a mode's slug, for its saved variables' keys: its file's name (``1_spin.mode`` -> ``1_spin``)."""
+    f = os.path.basename(m.get("file") or m.get("name") or "mode")
+    return f[:-5] if f.endswith(".mode") else f
 
 
 def online_lines(m, port):
@@ -1270,6 +1282,7 @@ def cfg_text(modes, port, font=None, title=None):
     index = {m.get("name"): k for k, m in enumerate(modes)}
     out += level_lines(modes, port)                 # PAD-2130
     out += coop_lines(modes)                        # PAD-2137
+    out += saved_lines(modes)                       # PAD-2133
     out += attract_lines(title or {}, port)         # PAD-2136
     for m in modes:
         out.append("mode")
@@ -1378,7 +1391,7 @@ def cfg_text(modes, port, font=None, title=None):
                 out.append("%s %s" % (c, h if len(h) == 8 else h + "ff"))
         if m.get("_blocks"):
             prog = m["_blocks"]
-            out += pb().cfg_lines(prog, port, pb().files_used(prog))
+            out += pb().cfg_lines(prog, port, pb().files_used(prog), mode_slug(m))
     return "\n".join(out) + "\n"
 
 

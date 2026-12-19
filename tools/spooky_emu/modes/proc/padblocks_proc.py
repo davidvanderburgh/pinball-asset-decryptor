@@ -7,6 +7,7 @@ moments; the Program reaches the game only through its host (``Host``, over the 
 stand-in game.
 """
 import math
+import os
 import time
 
 WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played", "ballend", "drain", "timer", "combo",
@@ -16,6 +17,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
          "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
          "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass")
+#: PAD-2133: bvars' resets: 0 each time the mode starts, 1 kept between runs, 2 saved (each player's), 3 saved_all
+R_MODE, R_KEPT, R_SAVED, R_SAVED_ALL = 0, 1, 2, 3
 WHEN_RUNNING, WHEN_IDLE, WHEN_ANY = 0, 1, 2
 OWN_LAMP, OWN_LIT, OWN_SHOW = "lamp", "lit", "show"
 SHOWS = 8
@@ -25,6 +28,132 @@ LINE_WORDS, LINE_HUD, LINE_AWARD, LINE_AWARD_SUB = 0, 1, 5, 6
 
 class BadProgram(ValueError):
     pass
+
+
+# ============================================================================ PAD-2133: saved progress, the store
+class SavedStore(object):
+    """tools/jjp_emu/padsaved.h in Python (the same file, the same rules): a blocks variable whose reset is "saved"
+    (each player's) or "saved_all" (everyone's) kept over games and power cycles in pad_saved.progress, beside
+    pad_settings.cfg.  One line a value, ``<owner> <key> <value>``; owner ``m`` (everyone's) or ``p1``..``p4`` (that
+    player slot's).  Kept whole in memory and written whole (``.new``, synced, renamed) FLUSH seconds after the
+    first change.  A changed value moves to the end; when the file would pass MAX bytes the lines at the front, the
+    values longest unchanged, make room."""
+    MAX = 16384
+    KEY_MAX = 48
+    FLUSH = 2.0
+
+    def __init__(self, log=None):
+        self.log = log or (lambda msg: None)
+        self.path = None
+        self.lines = []                    # "owner key value", oldest first
+        self.dirty_at = None
+        self.gen = 1                       # a clear's count: stamp()
+
+    @classmethod
+    def key_ok(cls, k):
+        if not k or len(k) >= cls.KEY_MAX:
+            return False
+        return all(("a" <= c <= "z") or ("A" <= c <= "Z") or ("0" <= c <= "9") or c in "_.:-" for c in k)
+
+    @staticmethod
+    def owner(p):
+        return "m" if p <= 0 else "p%d" % min(p, 99)
+
+    def size(self):
+        return sum(len(x) + 1 for x in self.lines)
+
+    def load(self, path):
+        """The store's file, read once: how many values it holds (-1: none yet)."""
+        self.path, self.lines, self.dirty_at = path, [], None
+        try:
+            with open(path, "rb") as f:
+                raw = f.read(self.MAX)
+        except (IOError, OSError):
+            self.log("saved progress: nothing saved yet (%s)" % path)
+            return -1
+        text = raw.decode("ascii", "replace")
+        if text and not text.endswith("\n"):          # a torn last line: dropped
+            text = text[:text.rfind("\n") + 1]
+        n = text.count("\n")
+        self.lines = [x for x in text.split("\n")[:n] if x]
+        self.log("saved progress: %d values read from %s" % (n, path))
+        return n
+
+    def _find(self, o, key):
+        head = "%s %s " % (o, key)
+        for i, ln in enumerate(self.lines):
+            if ln.startswith(head):
+                v = ln.rsplit(" ", 1)[-1]
+                w = v[1:] if v.startswith("-") else v
+                if w.isdigit() and len(ln) > len(head) and " " not in ln[len(head):]:
+                    return i, int(v)
+        return -1, None
+
+    def get(self, key, p, dflt=0):
+        """Player p's (0: everyone's) value of key, or dflt."""
+        if self.path is None or not self.key_ok(key):
+            return dflt
+        _i, v = self._find(self.owner(p), key)
+        return dflt if v is None else v
+
+    def put(self, key, p, v, now=None):
+        """Player p's (0: everyone's) key is v from now: written FLUSH seconds after the first change."""
+        if self.path is None or not self.key_ok(key):
+            return
+        o, v = self.owner(p), int(v)
+        _i, was = self._find(o, key)
+        if was == v:
+            return
+        head = "%s %s " % (o, key)
+        line = "%s%d" % (head, v)
+        self.lines = [x for x in self.lines if not x.startswith(head)]
+        while self.lines and self.size() + len(line) + 1 > self.MAX:
+            self.lines.pop(0)
+        self.lines.append(line)
+        if self.dirty_at is None:
+            self.dirty_at = time.time() if now is None else now
+
+    def flush(self, why):
+        self.dirty_at = None
+        if self.path is None:
+            return
+        d = os.path.dirname(self.path)
+        tmp = self.path + ".new"
+        try:
+            if d and not os.path.isdir(d):
+                os.makedirs(d)
+            with open(tmp, "wb") as f:
+                f.write("".join(x + "\n" for x in self.lines).encode("ascii"))
+                f.flush()
+                os.fsync(f.fileno())
+            os.rename(tmp, self.path)
+        except (IOError, OSError) as e:
+            self.log("saved progress: FAIL - %s cannot be written (%s); the changes are lost at power-off"
+                     % (self.path, e))
+            return
+        try:
+            fd = os.open(d or ".", os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        except (IOError, OSError, AttributeError):
+            pass
+        self.log("saved progress: written (%d values, %s)" % (len(self.lines), why))
+
+    def clear(self, why):
+        """Every value gone (the Saved Progress row read Clear), written at once."""
+        self.lines = []
+        self.gen += 1
+        self.flush(why)
+
+    def stamp(self):
+        return self.gen
+
+    def tick(self, now=None):
+        now = time.time() if now is None else now
+        if self.dirty_at is not None and now - self.dirty_at >= self.FLUSH:
+            self.flush("changed")
 
 
 def untext(tok):
@@ -200,6 +329,8 @@ class Program(object):
     def __init__(self, text, name="mode"):
         self.name = name
         self.kept, self.ntimers, self.files, self.stock = [], 0, [], []
+        self.reset, self.skey = [], {}        # PAD-2133: each variable's 0-3 (R_*); a saved one's key (bsave)
+        self.sv_p, self.sv_stamp, self.sv_last = -9, 0, {}
         self.names = {"bsw": [], "blamp": [], "bcoil": [], "bsnd": [], "bgm": []}
         self.scripts = []
         for n, line in enumerate(text.splitlines()):
@@ -209,7 +340,14 @@ class Program(object):
             x = _Toks(toks[1:])
             try:
                 if toks[0] == "bvars":
-                    self.kept = [w == "1" for w in toks[1:]]
+                    self.reset = [int(w) if w in ("0", "1", "2", "3") else R_KEPT for w in toks[1:]]
+                    self.kept = [r != R_MODE for r in self.reset]
+                elif toks[0] == "bsave":                 # PAD-2133: <variable> <key>
+                    i = x.int()
+                    k = x.word() if x.i < len(x.t) else ""
+                    if not SavedStore.key_ok(k) or i < 0 or x.i != len(x.t):
+                        raise BadProgram("bsave wants <variable> <key>")
+                    self.skey[i] = k
                 elif toks[0] == "btimers":
                     self.ntimers = x.int()
                 elif toks[0] == "bfile":
@@ -235,6 +373,7 @@ class Program(object):
     def clear_game(self):
         """A new game: every variable 0, nothing lit, no timer, nothing held."""
         self.var = [0] * len(self.kept)
+        self.sv_p = -9                        # PAD-2133: its saved values read again
         self.t_end = [0.0] * self.ntimers
         self.cstep, self.cat, self.chain = [0] * self.ncombos, [0.0] * self.ncombos, 0
         self.lit = None                       # (switch, lamp, rgb, blink)
@@ -279,6 +418,7 @@ class Player(object):
         self.placing = None                   # PAD-2042: {"pass": bool} while a place script runs
         self.place_after = []                 # PAD-2042: (game mode, its add, our mode, ball_no) to start after ours
         self.place_by = {}                    # PAD-2042: the game mode's name -> ours that runs in its place
+        self.store = None                     # PAD-2133: the SavedStore, when the Saved Progress row is on
 
     # ------------------------------------------------------------ a walk
     def run(self, m, body):
@@ -657,16 +797,61 @@ class Player(object):
                 self.host.log("%s: its lit switch %s: start" % (m["name"], name))
                 self.host.start(m, "its lit switch")
 
+    # ------------------------------------------------------------ PAD-2133: saved progress
+    def saved(self, p):
+        """pbblocks.h pb_saved: what each mode's saved variables became is put in the store (a "saved" one as
+        the player's it was read for, a "saved_all" one as everyone's), then, for another player p (0: none up)
+        or after a Clear, they are read again."""
+        st = self.store
+        if st is None:
+            return
+        for m in self.modes:
+            b = m["blocks"]
+            if not b.skey:
+                continue
+            if b.sv_p != -9 and b.sv_stamp == st.stamp():
+                for i, k in b.skey.items():
+                    if i >= len(b.var) or b.var[i] == b.sv_last.get(i, 0):
+                        continue
+                    if b.reset[i] == R_SAVED and b.sv_p <= 0:
+                        continue
+                    st.put(k, 0 if b.reset[i] == R_SAVED_ALL else b.sv_p, b.var[i])
+                    b.sv_last[i] = b.var[i]
+            if p != b.sv_p or b.sv_stamp != st.stamp():
+                for i, k in b.skey.items():
+                    if i >= len(b.var):
+                        continue
+                    if b.reset[i] == R_SAVED_ALL:
+                        b.var[i] = st.get(k, 0, 0)
+                    elif b.reset[i] == R_SAVED:
+                        b.var[i] = st.get(k, p, 0) if p > 0 else 0
+                    b.sv_last[i] = b.var[i]
+                if p > 0 and p != b.sv_p:
+                    self.host.log("modes: %s: saved progress of player %d read" % (m["name"], p))
+                b.sv_p, b.sv_stamp = p, st.stamp()
+        st.tick()
+
+    def game_end(self):
+        """The game is over: the last player's saved values are put in the store, then none are read."""
+        if self.store is None:
+            return
+        self.saved(self.host.player_up())
+        for m in self.modes:
+            m["blocks"].sv_p = -9
+        self.saved(0)
+
     def ball_end(self):
         if self.ball_done:
             return
         self.ball_done = True
         self.ball_no += 1
+        self.saved(self.host.player_up())      # PAD-2133: what the ball's player saved, before and after its hats
         for m in self.modes:
             b = m["blocks"]
             b.cstep = [0] * len(b.cstep)
             b.chain = 0
             self.hat(m, "ballend")
+        self.saved(self.host.player_up())
 
     def ball_start(self):
         """A ball starts. The game's modes count from the game's start (none running), so one the
@@ -675,6 +860,7 @@ class Player(object):
         self.last_balls = -1
         if self.gm_running is None and any(m["blocks"].names["bgm"] for m in self.modes):
             self.gm_running = set()
+        self.saved(self.host.player_up())      # PAD-2133: the ball's player's saved values
 
     def game_start(self):
         self.played.clear()
@@ -686,6 +872,7 @@ class Player(object):
             for k in list(b.painted):
                 self.host.paint(b.name_of("blamp", k), None)
             b.clear_game()
+        self.saved(self.host.player_up())      # PAD-2133: everyone's saved values, and player 1's
 
     def tick(self):
         now = time.time()
@@ -704,6 +891,8 @@ class Player(object):
             self.poll_game_modes()
         if self.place_after:
             self.place_tick(in_game)
+        if self.store is not None:             # PAD-2133: a change put in the store; another player up
+            self.saved(h.player_up())
         for m in self.modes:
             b = m["blocks"]
             for k, end in enumerate(b.t_end):
@@ -883,6 +1072,15 @@ class Host(object):
 
     def player(self):
         return self.fn["player"](self.rt.game) + 1
+
+    def player_up(self):
+        """PAD-2133: the player up (1..), or 0 when no game is on."""
+        try:
+            if self.rt.game.current_player() is None:
+                return 0
+            return max(0, self.player())
+        except Exception:
+            return 0
 
     def side(self):
         """Whose "played" marks: the player up's, or in a co-op or teams game their side's (PAD-2137)."""

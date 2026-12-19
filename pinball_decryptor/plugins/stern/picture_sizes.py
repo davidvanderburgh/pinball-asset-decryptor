@@ -115,13 +115,12 @@ def written_size(natural, scale):
     return size_at(natural, min(1.0, scale))
 
 
-def scene_scales(assets_dir, natural_of):
-    """``{rel under images/: biggest scale}`` over every scene of the project (:func:`man_scales`), with the
-    Scenes tab's edits on and the pictures drawn at their own size marked."""
+def edited_trees(assets_dir):
+    """``(card, manifest)`` for every scene of the project, with the Scenes tab's edits on and the pictures drawn
+    at their own size marked (the layout as the Write will draw it)."""
     from . import scene_edit
     trees = scene_edit.trees_of(assets_dir) or {}
     edits = scene_edit.load(assets_dir)
-    out = {}
     for card, man in trees.items():
         if not isinstance(man, dict) or not man.get("root"):
             continue
@@ -142,6 +141,14 @@ def scene_scales(assets_dir, natural_of):
             scene_edit.mark_own_of(man, assets_dir, card)
         except Exception:                           # noqa: BLE001
             pass
+        yield card, man
+
+
+def scene_scales(assets_dir, natural_of):
+    """``{rel under images/: biggest scale}`` over every scene of the project (:func:`man_scales`), with the
+    Scenes tab's edits on and the pictures drawn at their own size marked."""
+    out = {}
+    for _card, man in edited_trees(assets_dir):
         for rel, s in man_scales(man, natural_of).items():
             out[rel] = max(out.get(rel, 0.0), s)
     return out

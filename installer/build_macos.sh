@@ -348,6 +348,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.sidx_append" \
     --hidden-import "pinball_decryptor.plugins.stern.sidx_deliver" \
     --hidden-import "pinball_decryptor.plugins.stern.film_cut" \
+    --hidden-import "pinball_decryptor.plugins.stern.flipbooks" \
     `# code_modes belongs to the modes family and every import of it is` \
     `# function-local (engine.py, mode_assets, mode_tryit, the Modes tab),` \
     `# so PyInstaller's tracer never sees it and the frozen bundle shipped` \

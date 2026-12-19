@@ -249,3 +249,11 @@ def test_sticky_stream_pick_drop_and_stem(harness):
                         "sample music/main.ogg 7", "drop 7", "of 1007", "stem music/main.ogg")
     assert out[0] == out[1] == "-" and out[2] == "s003.wav"
     assert out[3:] == ["ok", "ok", "- 0", "main"]
+
+
+def test_voices_started_together_take_one_pick(harness):
+    """One play on two channels at once (Godfather's coin-up): both voices play the same file; the next play
+    takes the next one in turn."""
+    _, out, _ = harness("pick sfx/hit.wav 1", "together sfx/hit.wav 1", "together sfx/hit.wav 1")
+    assert out[0] == "-"
+    assert out[1] == out[2] != "-"

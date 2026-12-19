@@ -79,7 +79,8 @@ if [ -n "${JJP_MODS_SO:-}" ]; then
     cp -f "$JJP_MODS_SO" "$JJP_JAIL/tmp/padmodes/jjpmodes.so"
     if [ -n "${JJP_MODS_DIR:-}" ]; then
         [ -d "$JJP_MODS_DIR" ] || { echo "run_game.sh: JJP_MODS_DIR=$JJP_MODS_DIR is not a folder" >&2; exit 5; }
-        cp -f "$JJP_MODS_DIR"/* "$JJP_JAIL/tmp/padmodes/modes/" 2>/dev/null
+        # its folders too (sounds/, clips/), as the install disc carries them (mkjjpmodes.py, PAD-2134)
+        cp -rf "$JJP_MODS_DIR"/. "$JJP_JAIL/tmp/padmodes/modes/" 2>/dev/null
     fi
     MODS_ENV='export PADMODES_RIG=1; export JJP_MODS_DIR=/tmp/padmodes/modes; export LD_PRELOAD="${LD_PRELOAD:+$LD_PRELOAD }/tmp/padmodes/jjpmodes.so"'
     # PAD-1817: no mode card here, so no build.json beside the modes for the

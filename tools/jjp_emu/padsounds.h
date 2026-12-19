@@ -48,6 +48,7 @@
 #define PS_NAME 24
 #define PS_HIST 5                  /* the jukebox: none of the last five again */
 #define PS_STICKY_MS 1500          /* a stream opened twice for one play reads one file */
+#define PS_TOGETHER_MS 25          /* voices of one key started together (one play on two channels) take one pick */
 
 struct ps_file { char *name, *path; void *smp; int bad; };
 struct ps_key {
@@ -311,40 +312,43 @@ static int ps_rotate(struct ps_key *e, int m, int own, const int *list, int n, i
     return i ? list[i - 1] : own;
 }
 
+/* ps_mx held: one play of key k in music mode m: a file index, or -1 for the game's own */
+static int ps_pick_l(int k, int m)
+{
+    if (m < 1 || m > ps_nmodes) m = 1;
+    struct ps_key *e = &ps_keys[k];
+    int own = e->set[m];
+    if (e->nmturn[m]) return ps_rotate(e, m, own, e->mturn[m], e->nmturn[m], e->mrandom[m]);
+    if (own >= 0 && !e->nturn) return own;
+    if (e->song && ps_nsongs && own < 0) return ps_song();
+    if (e->nturn) return ps_rotate(e, m, own, e->turn, e->nturn, e->random);
+    return own;
+}
 /* one play of key k in music mode m: a file index, or -1 for the game's own */
 static int ps_pick(int k, int m)
 {
     if (k < 0 || k >= ps_nkeys) return -1;
-    if (m < 1 || m > ps_nmodes) m = 1;
     pthread_mutex_lock(&ps_mx);
-    struct ps_key *e = &ps_keys[k];
-    int own = e->set[m], got;
-    if (e->nmturn[m]) got = ps_rotate(e, m, own, e->mturn[m], e->nmturn[m], e->mrandom[m]);
-    else if (own >= 0 && !e->nturn) got = own;
-    else if (e->song && ps_nsongs && own < 0) got = ps_song();
-    else if (e->nturn) got = ps_rotate(e, m, own, e->turn, e->nturn, e->random);
-    else got = own;
+    int got = ps_pick_l(k, m);
     pthread_mutex_unlock(&ps_mx);
     return got;
 }
 
-/* a stream's pick: the same answer for the same key within PS_STICKY_MS (one play may open it twice) */
-static int ps_pick_sticky(int k, int m)
+/* one play's pick: the same answer for the same key within `ms` of the last (one play may open a stream twice,
+ * or start one sound on two channels at once) */
+static int ps_pick_within(int k, int m, long long ms)
 {
-    if (k < 0) return -1;
+    if (k < 0 || k >= ps_nkeys) return -1;
     long long t = ps_ms();
-    pthread_mutex_lock(&ps_mx);
+    pthread_mutex_lock(&ps_mx);             /* one lock for the look and the pick: two threads starting it at once get one */
     struct ps_key *e = &ps_keys[k];
-    int hit = e->sticky_ms && t - e->sticky_ms < PS_STICKY_MS;
+    if (!(e->sticky_ms && t - e->sticky_ms < ms)) { e->sticky = ps_pick_l(k, m); e->sticky_ms = t; }
     int got = e->sticky;
-    pthread_mutex_unlock(&ps_mx);
-    if (hit) return got;
-    got = ps_pick(k, m);
-    pthread_mutex_lock(&ps_mx);
-    e->sticky = got; e->sticky_ms = t;
     pthread_mutex_unlock(&ps_mx);
     return got;
 }
+/* a stream's pick: the same within PS_STICKY_MS */
+static int ps_pick_sticky(int k, int m) { return ps_pick_within(k, m, PS_STICKY_MS); }
 
 /* a new game: the jukebox's history starts again */
 static void ps_game_start(void)

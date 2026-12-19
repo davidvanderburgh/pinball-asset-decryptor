@@ -9,6 +9,7 @@
  *     gain <db>           a LOUDNESS row's gain
  *     names               the music modes' names, |-joined
  *     sticky <key> <m>    a stream's pick: the same within PS_STICKY_MS
+ *     together <key> <m>  a voice's pick: the same within PS_TOGETHER_MS
  *     drop <p>            the game dropped sample <p>
  *     stem <key>          the key's name without its folder or extension */
 #include <stdint.h>
@@ -57,6 +58,9 @@ int main(int argc, char **argv)
             printf("\n");
         } else if (sscanf(line, "sticky %511s %ld", a, &v) == 2) {
             int f = ps_pick_sticky(key_of(a), (int)v);
+            printf("%s\n", f >= 0 ? ps_files[f].name : "-");
+        } else if (sscanf(line, "together %511s %ld", a, &v) == 2) {
+            int f = ps_pick_within(key_of(a), (int)v, PS_TOGETHER_MS);
             printf("%s\n", f >= 0 ? ps_files[f].name : "-");
         } else if (sscanf(line, "drop %ld", &v) == 1) {
             ps_drop_sample((void *)(uintptr_t)v);

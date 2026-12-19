@@ -2357,7 +2357,7 @@ static void ps_swap(void *v)
     pthread_mutex_unlock(&ps_vmu);
     if (k < 0) k = ps_key_of_data(curdat, &gsmp);
     if (k < 0 || !gsmp) return;
-    int m = ps_mode(), pick = ps_pick(k, m);
+    int m = ps_mode(), pick = ps_pick_within(k, m, PS_TOGETHER_MS);   /* one play on two channels: one pick */
     void *want = pick >= 0 && ps_files[pick].smp ? ps_files[pick].smp : gsmp;
     if (pick >= 0 && !ps_files[pick].smp) pick = -1;        /* not read as a sample: the game's own */
     float g = pick >= 0 ? ps_mode_gain(m) : 1.0f, set_to = -1;
@@ -2947,15 +2947,38 @@ bool al_set_audio_stream_gain(void *st, float g)
     pthread_mutex_unlock(&ps_vmu);
     return r(st, g * f);
 }
-void *al_load_audio_stream(const char *path, size_t bufc, unsigned samples)
+/* a stream of key k's: the music mode's file in its place, or NULL for the game's own */
+static __thread int ps_open_key = -1;            /* the music file this thread opened last (al_fopen below) */
+static __thread long long ps_open_ms;
+static __thread char ps_open_last[160];         /* the last file it opened, for the log */
+static __thread void *ps_mem_last;               /* the last memory file it opened (al_open_memfile) */
+void *al_open_memfile(void *mem, int64_t size, const char *mode)
+{
+    static void *(*r)(void *, int64_t, const char *); if (!r) r = gs_real("al_open_memfile");
+    void *fp = r ? r(mem, size, mode) : NULL;
+    if (fp) ps_mem_last = mem;
+    return fp;
+}
+/* the key of the game's SoundEffect (se_<name>) that holds memory p (its file, read in), or -1 */
+static int ps_key_of_memory(const void *p)
+{
+    const char *name = NULL;
+    for (int i = 0; p && !name && i < nses; i++)
+        for (size_t o = 0; o + 8 <= ses[i].size; o += 8)
+            if (*(void **)(ses[i].addr + o) == p) { name = ses[i].name + 3; break; }
+    if (!name) return -1;
+    char st[160];
+    for (int k = 0; k < ps_nkeys; k++) { ps_stem(k, st, sizeof st); if (!strcasecmp(st, name)) return k; }
+    return -1;
+}
+static void *ps_stream_for(int k, size_t bufc, unsigned samples)
 {
     static void *(*r)(const char *, size_t, unsigned); if (!r) r = gs_real("al_load_audio_stream");
-    int k = ps_on && path ? ps_key_of_path(path) : -1;
-    if (k < 0) return r(path, bufc, samples);
     int m = ps_mode(), pick = ps_pick_sticky(k, m);
-    void *st = pick >= 0 ? r(ps_files[pick].path, bufc, samples) : NULL;
+    void *st = pick >= 0 && r ? r(ps_files[pick].path, bufc, samples) : NULL;
+    ps_open_key = -1;                            /* Allegro's own al_fopen of our file just now */
     if (pick >= 0 && !st) lg("sounds: Allegro could not read %s; the game's own plays", ps_files[pick].path);
-    if (!st) return r(path, bufc, samples);
+    if (!st) { ps_log_swap(k, -1, m); return NULL; }   /* known, and the game's own this time */
     ps_log_swap(k, pick, m);
     float g = ps_mode_gain(m);
     if (g != 1) {
@@ -2964,6 +2987,45 @@ void *al_load_audio_stream(const char *path, size_t bufc, unsigned samples)
         e->key = k; e->stream = 1; e->applied = g;
         pthread_mutex_unlock(&ps_vmu);
     }
+    return st;
+}
+void *al_load_audio_stream(const char *path, size_t bufc, unsigned samples)
+{
+    static void *(*r)(const char *, size_t, unsigned); if (!r) r = gs_real("al_load_audio_stream");
+    int k = ps_on && path ? ps_key_of_path(path) : -1;
+    void *st = k >= 0 ? ps_stream_for(k, bufc, samples) : NULL;
+    if (!st) st = r(path, bufc, samples);
+    ps_open_key = -1;                            /* Allegro opened the game's file itself */
+    return st;
+}
+/* Godfather's way: the game opens the music file (al_fopen) and makes the stream from the open file, which
+ * carries no path; the file this thread opened last says which music it is */
+void *al_fopen(const char *path, const char *mode)
+{
+    static void *(*r)(const char *, const char *); if (!r) r = gs_real("al_fopen");
+    void *fp = r ? r(path, mode) : NULL;
+    if (fp && ps_on && path && !(ps_loading && pthread_equal(pthread_self(), ps_loader))) {
+        snprintf(ps_open_last, sizeof ps_open_last, "%s", path);
+        int k = ps_key_of_path(path);
+        if (k >= 0) { ps_open_key = k; ps_open_ms = ps_ms(); }
+    }
+    return fp;
+}
+void *al_load_audio_stream_f(void *fp, const char *ident, size_t bufc, unsigned samples)
+{
+    static void *(*r)(void *, const char *, size_t, unsigned); if (!r) r = gs_real("al_load_audio_stream_f");
+    static void (*cl)(void *); if (!cl) cl = gs_real("al_fclose");
+    int k = ps_open_key >= 0 && ps_ms() - ps_open_ms < 2000 ? ps_open_key : -1;
+    if (k < 0 && ps_on) k = ps_key_of_memory(ps_mem_last);      /* Godfather: the file read into its SoundEffect */
+    ps_open_key = -1; ps_mem_last = NULL;
+    if (k < 0 || !ps_on || !cl) {
+        static int told;
+        if (ps_on && told < 5) { told++; lg("sounds: a %s stream from an open file we cannot name (last opened: %s); the game's own plays", ident ? ident : "?", *ps_open_last ? ps_open_last : "none"); }
+        return r(fp, ident, bufc, samples);
+    }
+    void *st = ps_stream_for(k, bufc, samples);
+    if (!st) return r(fp, ident, bufc, samples);
+    cl(fp);                                      /* a stream owns its file: the game's is not used */
     return st;
 }
 

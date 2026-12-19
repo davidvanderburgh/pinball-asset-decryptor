@@ -1386,7 +1386,12 @@ Each runtime reads `modes/sounds.cfg` at start, adds a MUSIC MODE row (the cfg's
 by default) and a LOUDNESS row per music mode (-12 to +12 dB, 0 by default) to PAD's page, saves them with its other
 rows, and logs one line per swap: `sounds: <key> -> <file> (music mode n)`.
 
-- **JJP** (`padsounds.h` in `jjpmodes.c`): the CUSTOM CODE rows `musicmode` and `mloud1`..`mloudN`.
+- **JJP** (`padsounds.h` in `jjpmodes.c`): the CUSTOM CODE rows `musicmode` and `mloud1`..`mloudN`. A sample's
+  voice takes our sample (al_set_sample); one play started on two channels at once takes one pick. Music is a
+  stream: a path (al_load_audio_stream, or al_fopen then al_load_audio_stream_f) names its key, and a stream read
+  from memory (Godfather keeps each music file in its `se_` SoundEffect, then al_open_memfile) is named by the
+  SoundEffect that holds that memory. Proven on Godfather 2.03 (`proof/pad2134/music.sh`); the rig's
+  `run_game.sh` copies the card's `sounds/` folder too.
 - **Pinball Brothers** (`tools/padvm/pbsounds.h`): swaps at the mixer (SDL_RWFromFile, Mix_LoadWAV_RW,
   Mix_PlayChannelTimed, and music through Mix_LoadMUS / Mix_PlayMusic); shots come from `pm_edge` (`sndshot` lines
   from `mkpbmodes`). The page now draws for a title with sounds and no modes.

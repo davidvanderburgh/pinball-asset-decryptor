@@ -1160,7 +1160,8 @@ def level_lines(modes, port):
     _p, (df_on, df) = MJ.parse_difficulty(t.get("difficulty", ""))
     _p, (co_on, _co) = MJ.parse_coop(t.get("coop", ""))      # PAD-2137: the page's co-op row needs the buttons too
     sv_on = bool(saved_lines(modes))                            # PAD-2133: so does Saved Progress
-    if not (hc_on or df_on or co_on or sv_on):
+    cp_on = bool(comp_lines(modes))                             # PAD-2131: so does Prolonged Competition
+    if not (hc_on or df_on or co_on or sv_on or cp_on):
         return []
     ids = port.get("switch_ids") or {}
     out = ["levels %d %s %d %d" % (int(hc_on), " ".join("%d" % x for x in hc), int(df_on), df)] if hc_on or df_on else []
@@ -1175,6 +1176,13 @@ def coop_lines(modes):
     t = modes[0] if modes else {}
     _p, (on, style) = ms().MJ.parse_coop(t.get("coop", ""))
     return ["coop %d" % style] if on else []
+
+
+def comp_lines(modes, title=None):
+    """PAD-2131: ``competition 1`` (the Prolonged Competition row, Off by default) when title.cfg asks for it."""
+    t = dict(modes[0]) if modes else {}
+    t.update({k: v for k, v in (title or {}).items() if k == "competition"})
+    return ["competition 1"] if ms().MJ.comp_on(t) else []
 
 
 def saved_lines(modes):
@@ -1283,6 +1291,7 @@ def cfg_text(modes, port, font=None, title=None):
     out += level_lines(modes, port)                 # PAD-2130
     out += coop_lines(modes)                        # PAD-2137
     out += saved_lines(modes)                       # PAD-2133
+    out += comp_lines(modes, title)                 # PAD-2131
     out += attract_lines(title or {}, port)         # PAD-2136
     for m in modes:
         out.append("mode")

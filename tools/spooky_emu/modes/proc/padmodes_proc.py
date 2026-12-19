@@ -993,12 +993,12 @@ def join(game, mode_dir=None):
         log("the .stock files failed, the game's own modes run as they are: %s" % traceback.format_exc())
     load_levels(title, mode_dir or MODE_DIR)             # PAD-2130
     load_coop(title)                                     # PAD-2137
-    load_comp(title)                                     # PAD-2131
     try:
         join_sounds(game, mode_dir or MODE_DIR)          # PAD-2134: music modes and sounds
     except Exception:
         log("sounds: off, the game's own play: %s" % traceback.format_exc())
     load_saved(title, modes)                             # PAD-2133
+    load_comp(title)                                     # PAD-2131: after the rows its save writes back
     port = os.environ.get("PADMODES_PORT", "")
     tr = make_trace(title, mode_dir or MODE_DIR)
     fd = make_feed(mode_dir or MODE_DIR)                 # PAD-2101: the score feed, modes or none
@@ -3752,7 +3752,7 @@ class Feed(object):
     def game_type(self):
         if self.challenge:
             return "challenge"
-        if self.comp:                                    # PAD-2131: Stern's word
+        if getattr(self, "comp", 0):                                  # PAD-2131: Stern's word
             return "competition"
         if self.coop and self.players >= 2:              # PAD-2137: Stern's words
             return "cooperation" if self.coop == 1 else "team"

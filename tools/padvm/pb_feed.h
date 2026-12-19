@@ -24,7 +24,8 @@ static int hook_add(const char *hook, void *fn, const char *name) { (void)hook; 
 static int feed_hook_ready(const char *hook) { (void)hook; return 1; }
 static void feed_game_type(char *type, size_t tcap, char *chal, size_t ccap)
 {
-    snprintf(type, tcap, "%s", CO.game && CO.players >= 2 ? (CO.game == 1 ? "cooperation" : "team")   /* PAD-2137 */
+    snprintf(type, tcap, "%s", PL.cp_game ? "competition"                                        /* PAD-2131 */
+                               : CO.game && CO.players >= 2 ? (CO.game == 1 ? "cooperation" : "team")   /* PAD-2137 */
                                : "standard");
     if (ccap) *chal = 0;
 }

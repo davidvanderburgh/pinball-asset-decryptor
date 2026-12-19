@@ -1269,7 +1269,7 @@ class MachinesMixin:
                 "machine's settings, audits and high scores; a card write keeps them with Keep the card's own "
                 "settings." % (how, card))
 
-        def built(build, workspace, raw):
+        def built(build, workspace, raw, made_only=False):
             if r.get("address"):
                 # PAD-1585: the machine remote access reaches this one at is the one Send to machine uses
                 try:
@@ -1288,6 +1288,14 @@ class MachinesMixin:
             if touch is not None:
                 touch(workspace)
                 self.app._save_settings()
+            if made_only:
+                # PAD-2209: the new project only, no card yet: the machine keeps its card
+                w.select_tab("write")
+                compat.messagebox.showinfo(
+                    "New project made",
+                    "The new project is made:\n    %s\n\nCheck it, then build the card from the Write "
+                    "tab with Build / flash SD card." % workspace)
+                return
             if os.path.isfile(build):
                 self.machines_rebind(mid, build)
             w.select_tab("write")

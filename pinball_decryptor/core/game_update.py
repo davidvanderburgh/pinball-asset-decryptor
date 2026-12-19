@@ -126,23 +126,29 @@ def carry_report(plan, detail_lines, modes_line="", modes_blocked=False, new_lab
         n = len(got.get("matched") or ()) + len(got.get("remapped") or ())
         if n:
             carried.append(_n(n, word))
+    own = len((plan.get("own_clips") or {}).get("matched") or ())
+    if own:     # PAD-2209: made again from the new build's clip
+        carried.append("%d clip%s of a mode's own" % (own, "" if own == 1 else "s"))
     left = [text for level, text in detail_lines if level in ("error", "warning")] + list(modes_left)
     text_drop = len((plan.get("text") or {}).get("dropped") or ())
-    if text_drop and not any(t.startswith("Text") for t in left):
+    # (the transfer's own line starts "Transfer: N text edit(s)": PAD-2209 had it twice)
+    if text_drop and not any("text edit" in t.lower() for t in left):
         left.append("%s cannot be carried: the new build has no matching line." % _n(text_drop, "text edit"))
     modes = modes_line if modes_blocked else ""
     return {"carried": carried, "left_out": left, "modes": modes,
             "clean": not left and not modes, "new_label": new_label}
 
 
-def question(report, cap=12):
-    """``(title, message)`` of the question asked before the build: yes builds without what is left out."""
+def question(report, cap=12, build=True):
+    """``(title, message)`` of the question asked before the build: yes builds without what is left out.
+    With *build* False (PAD-2209) the update makes the new project only, and the question says so."""
     new = report.get("new_label") or "the new build"
     carried = ", ".join(report["carried"]) or "nothing"
     lines = ["Carried onto %s: %s." % (new, carried)]
     if report["clean"]:
         lines += ["", "Everything in the project carries over.", "",
-                  "Build the update now? Nothing has been written yet."]
+                  "Build the update now? Nothing has been written yet." if build else
+                  "Make the new project now? Nothing has been written yet."]
         return "Update to %s" % new, "\n".join(lines)
     lines += ["", "These can NOT be carried:"]
     left = report["left_out"]
@@ -153,7 +159,8 @@ def question(report, cap=12):
         lines.append("  - " + report["modes"])
         lines.append("    The modes go on again once the app can run them on this build: update without them "
                      "now, or wait.")
-    lines += ["", "Yes builds the update without these. No stops here: nothing has been written."]
+    lines += ["", "Yes builds the update without these. No stops here: nothing has been written." if build else
+              "Yes makes the project without these. No stops here: nothing has been written."]
     return "Update to %s without these?" % new, "\n".join(lines)
 
 

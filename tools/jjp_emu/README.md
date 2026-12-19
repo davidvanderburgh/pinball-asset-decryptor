@@ -571,6 +571,24 @@ lists the game's own live modes. See `docs/plans/jjp_custom_modes.md`.
 The rig's scripts only count and kill `game` processes rooted in the JJP jail
 (`jjp_rig_pids`): a Spike 2 rig slot's process has the same name.
 
+## Which game is this key for? (PAD-2216)
+
+A JJP key says nothing about its title over USB (every one is `0529:0001`),
+so the only test is the machine's own: start the game and see if it gets past
+`H0007`. `JJP_PROBE=1 watch.sh <iso>` does just that. It runs hidden and
+muted, skips the multi-boot menu (both games on such an image are the same
+title, so either answers), takes a fresh jail so a licence daemon left from
+the last run cannot fake a refusal, holds the game up `JJP_PROBE_HOLD`
+seconds (4), stops it and exits. It prints one line for a caller to read:
+
+    PROBE: accepted <title>    the key opens it        (exit 0)
+    PROBE: refused <title>     KEY NOT ACCEPTED, H0007 (exit 7)
+    PROBE: nokey               no key visible in WSL   (exit 7, or 5 at the dongle step)
+    PROBE: failed <title> <why>  could not tell        (exit 8)
+
+The Emulate tab's **Find the key's game** runs it on each JJP image the app
+knows and picks the one that says `accepted`.
+
 ## One rig, one holder: the rig lock (PAD-1814)
 
 There is one JJP rig: one jail (`/var/tmp/jjp_run`), one key, one display

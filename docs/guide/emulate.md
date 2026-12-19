@@ -259,6 +259,12 @@ emulation. Pick the game ISO, plug in the key and press Start.
   work around.
 - **Keys are per title:** a Wonka key will not run Guns N' Roses. The tab
   tells a wrong key apart from one WSL simply didn't pick up.
+- **Not sure which game a key is for?** Press **Find the key's game** in
+  the Security key card. It tries the key on each JJP image the app knows
+  (the one you picked, your recent ones and the others in their folders),
+  starting each game for a few seconds with no window or sound, and picks
+  the image the key opens. It works for a key on another PC too. Press it
+  again to stop after the image it is trying.
 - **Key on another PC?** Pick **On another PC** in the Security key card:
   Start borrows it over the network, Stop hands it back.
 - **The ISO is only read.** The game runs on a temporary overlay, thrown

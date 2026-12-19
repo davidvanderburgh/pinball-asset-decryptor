@@ -149,6 +149,27 @@ class MachinesMixin:
         if self._mach_open:
             self._machines_probe()
 
+    def _mach_remember_waiting(self, address, shown):
+        """PAD-2215: a card read of the machine at *address* keeps the update it holds (or that it holds none) on
+        every row linked to it, so the row's Update to is still there after a restart."""
+        from ..core import machines
+        settings = self._mach_settings()
+        if settings is None or not address:
+            return
+        keep = waiting_of(shown)
+        last = getattr(self, "_mach_last", None)
+        # rows with the address stored, and rows linked to the machine by its game (link_network)
+        ids = {m["id"] for m in machines.entries(settings) if (m.get("address") or "") == address}
+        ids |= {r["id"] for r in (last[0] if last else []) if r.get("address") == address}
+        changed = False
+        for mid in ids:
+            changed = machines.set_waiting(settings, mid, keep) or changed
+        if last:
+            rows = [dict(r, waiting=keep) if r["id"] in ids else r for r in last[0]]
+            self._mach_last = (rows,) + tuple(last[1:])
+        if changed:
+            self._mach_save()
+
     def _machines_set(self):
         from ..core import machine_backups, remote_buttons
         rows, on, unlinked = self._mach_last
@@ -602,7 +623,9 @@ class MachinesMixin:
                "game": (info or {}).get("key") or "", "address": m.get("address") or "",
                # PAD-1585: Update on a multi-boot card updates every image of the game on it
                # parity: gap, not ported yet: multi-boot Update for other makers' cards
-               "multi": mfr == "stern" and os.path.isfile(card) and _multi(card)}
+               "multi": mfr == "stern" and os.path.isfile(card) and _multi(card),
+               # PAD-2215: the update the machine was last seen holding (machine_waiting falls back to it)
+               "waiting": m.get("waiting") or None}
         # PAD-1632 (David: "I want this icon to be more informative ... if it's a multi-boot show it as such, or
         # if it's a single game, show its splash screen"): the games on the card, and a small picture of each
         # parity: gap, not ported yet: game list and pictures on other makers' machine cards
@@ -1410,7 +1433,9 @@ def machine_waiting(rows, views):
     out = []
     for r in rows:
         view = views.get(r.get("address") or "") if r.get("address") else None
-        upd = (view or {}).get("stern_update") or {}
+        # PAD-2215: a card not read since the app started: the update it was last seen holding
+        saved = (r.get("waiting") or {}) if view is None else {}
+        upd = (view or {}).get("stern_update") or saved
         build = upd.get("build") or []
         # the download's own name says its game (a multi-boot card may be running another of its games)
         game = upd.get("game") or (view or {}).get("game_dir") or ""
@@ -1419,8 +1444,40 @@ def machine_waiting(rows, views):
                 and _game_base(game) == _game_base(r.get("game"))
                 and machine_kinds.newer(build, r.get("version"))):
             r = dict(r, newer=machines.version_words("stern", build), newer_from="machine")
+        # PAD-2215: the machine runs a PAD multi-boot card, but the card file the row has is a single game
+        runs_multi = view.get("kind") == "menu" if view is not None else bool(saved.get("multi"))
+        if runs_multi and not r.get("multi") and not r.get("card_missing"):
+            r = dict(r, card_mismatch=True)
+        r = dict(r, update_why=update_why(r))
         out.append(r)
     return out
+
+
+def waiting_of(view):
+    """PAD-2215: what :func:`machines.set_waiting` keeps of a card read (:func:`machine_card_view.view`): the
+    update the machine holds and whether it runs a multi-boot card; None when it holds no update."""
+    upd = (view or {}).get("stern_update") or {}
+    if not upd.get("build"):
+        return None
+    return {"build": list(upd["build"]), "game": upd.get("game") or view.get("game_dir") or "",
+            "multi": view.get("kind") == "menu", "seen": datetime.date.today().isoformat()}
+
+
+def update_why(r):
+    """PAD-2215 (eyeamred2u, after PAD-2208: "It is still not showing"): why the row's Update to can't run, said
+    on the button, which shows greyed out rather than not at all; "" when it can (or there is nothing newer)."""
+    if not r.get("newer"):
+        return ""
+    if r.get("card_missing"):
+        return ("PAD can't find this machine's %s on this computer. Pick it again with Change card in the "
+                "row's More menu." % (r.get("noun") or "card image"))
+    if r.get("card_mismatch"):
+        return ("The machine runs a multi-boot card, but this row has a single-game card image. Pick the "
+                "multi-boot card image with Change card in the row's More menu, then Update to can run.")
+    if not r.get("multi") and (not r.get("project") or r.get("project_missing")):
+        return ("PAD has no project of this card yet, so it has no changes to carry onto %s. Extract the card "
+                "or open its project first." % r["newer"])
+    return ""
 
 
 def link_network(rows, network):

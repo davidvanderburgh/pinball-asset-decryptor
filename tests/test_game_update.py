@@ -160,13 +160,14 @@ def test_machines_update_starts_the_update_and_hands_the_build_to_the_write_tab(
     assert touched == ["ws_new", "saved"]                  # the new project is known, so the row names it
 
 
-def test_the_row_offers_the_update_only_with_a_project_and_newer_code():
+def test_the_row_offers_the_update_with_newer_code():
+    # PAD-2215: shown whenever there is newer code, greyed out with the reason when it can't run
     import re
     from pathlib import Path
     js = (Path(__file__).resolve().parents[1] / "pinball_decryptor" / "webui" / "static" / "js"
           / "shell.js").read_text(encoding="utf-8")
-    m = re.search(r'\$\{r\.newer && \(proj \|\| r\.multi\) && r\.transfer \? html`<\$\{Button\}[^`]*'
-                  r'machines_update[^`]*Update to \$\{r\.newer\}', js)
+    m = re.search(r'\$\{r\.newer && r\.transfer \? html`<\$\{Button\}[^`]*disabled=\$\{r\.card_missing \|\| !!r\.update_why\}'
+                  r'[^`]*machines_update[^`]*Update to \$\{r\.newer\}', js)
     assert m, "the Update to <newer> button on the My machines row"
 
 

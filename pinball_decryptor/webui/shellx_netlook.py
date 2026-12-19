@@ -243,6 +243,8 @@ class NetLookMixin:
         self._surveying = ""
         if shown is not None:
             self._survey[address] = shown
+            if hasattr(self, "_mach_remember_waiting"):
+                self._mach_remember_waiting(address, shown)     # PAD-2215: still offered after a restart
         if note:
             self._survey_note[address] = note
         self._survey_set()

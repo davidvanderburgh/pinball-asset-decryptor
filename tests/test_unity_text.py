@@ -197,3 +197,23 @@ def test_the_text_tabs_folder_stays_out_of_a_build(tmp_path):
     assert "text" in pad_entries_at_root(str(tmp_path))  # only the manifest
     (tmp_path / "text" / "a").write_text("the game's")
     assert "text" not in pad_entries_at_root(str(tmp_path))
+
+
+def test_code_rows_get_a_note_of_their_own():
+    """PAD-2213: a Unity code line's note says what Write does to the game
+    file, not the Stern game program's image-build wording."""
+    from pinball_decryptor.webui import text_rules as R
+    dll = {"path": "main_Data/Managed/Assembly-CSharp.dll",
+           "original": "Spooky Space Kook", "budget": 256, "grow": True}
+    note = R.program_note(dll)
+    assert "up to 256 characters" in note
+    assert "image build" not in note and "Direct-SD" not in note
+    assert "Write makes room" in R.budget_readout(
+        dll, "Le fantôme de l'espace")[0]
+    stern = {"path": "/godzilla_le/game", "original": "GIGAN",
+             "budget": 96, "grow": True}
+    assert "image build" in R.program_note(stern)
+    assert "new area of the game program" in R.budget_readout(
+        stern, "GIGAN VS MOTHRA")[0]
+    own = dict(stern, path="/godzilla_le/game#mode.x")
+    assert R.row_in_stern_program(own)

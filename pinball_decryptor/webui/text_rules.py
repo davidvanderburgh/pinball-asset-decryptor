@@ -422,6 +422,34 @@ def scene_note(r, name=""):
             "longer line in the Scenes tab.")
 
 
+def row_in_stern_program(r):
+    """True for a line of a Stern game program (a path with no file
+    extension, such as ``/godzilla_le/game``); False for a line in another
+    maker's named file (a Unity ``.dll``, a ``.py``, a ``.tbl``...)."""
+    # parity: Stern's game program is one file with no extension and its own
+    # relocation (image build); other makers' Writes rewrite a named file
+    base = (r.get("path") or "").split("#", 1)[0].rsplit("/", 1)[-1]
+    return "." not in base
+
+
+def file_note(r):
+    """The note under the editor for a line in another maker's game file."""
+    note = ("Text from the game file %s. \\n in a string is a real line "
+            "break." % (r.get("path") or "the game file"))
+    if r.get("unused"):
+        note += " The game never shows this line, so changing it does nothing."
+    if row_grows(r):
+        note += (" This line can be longer than the original, up to %d "
+                 "characters: Write makes room for it in the game file. "
+                 "Check it in the game, as a long line may wrap."
+                 % row_budget(r))
+    else:
+        note += " The new text has to fit in the old one's space."
+    if fill_in_codes(r.get("original")):
+        note += " " + FILL_IN_NOTE
+    return note
+
+
 def program_note(r):
     """The note under the editor for a game-program row."""
     part = row_part(r)
@@ -435,6 +463,8 @@ def program_note(r):
                 "shows this string, its own text is a copy placed in a new "
                 "area of the game program, so it needs an image build (not "
                 "a Direct-SD write)." % (label, label, label, label))
+    if not row_in_stern_program(r):
+        return file_note(r)
     note = ("Game program: %s — drawn by game code (mode titles, battle "
             "names). \\n in a string is a real line break." % r["path"])
     if r.get("modes"):
@@ -503,7 +533,9 @@ def budget_readout(r, new):
     elif row_grows(r) and row_outgrows(r, new):
         tail = ("  — the scene is rewritten at the new length"
                 if row_is_scene(r)
-                else "  — placed in a new area of the game program")
+                else "  — placed in a new area of the game program"
+                if row_in_stern_program(r)
+                else "  — Write makes room for it")
     else:
         tail = ""
     if r.get("unused"):

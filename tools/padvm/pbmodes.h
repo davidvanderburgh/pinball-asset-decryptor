@@ -157,6 +157,7 @@ static struct {
     int ncalls, hooked;
     /* the game as last seen */
     int last_in_game, last_tilt, last_bonus, last_up, last_ball, last_pf;
+    int ball_pf;                                                  /* PAD-2133: this ball reached play (a valid playfield) */
     unsigned order;
     int music_of, our_ch;                  /* the mode whose music plays (-1 the game's); our mixer channel */
     double shown_until;
@@ -1580,7 +1581,7 @@ static void pm_tick(void)
     }
     pb_tick(g, live, up, g && !PM.last_in_game, (g && ((t && !PM.last_tilt) || (bo && !PM.last_bonus)
             || (PM.last_in_game && PM.last_up >= 1 && PM.last_ball >= 1 && (up != PM.last_up || bu != PM.last_ball))))
-            || (!g && PM.last_in_game), new_ball);   /* a ball up before: not the game's first ball coming up */
+            || (!g && PM.last_in_game && PM.ball_pf), new_ball);   /* a ball up before: not the game's first ball coming up */
     if (live)
         for (int i = 0; i < PM.n; i++) {
             pm_mode_t *m = &PM.m[i];
@@ -1628,6 +1629,9 @@ static void pm_tick(void)
     } else if (PM.sh && PM.sh->on == 2 && now >= PM.shown_until) { PM.sh->on = 0; PM.sh->seq++; }
     pb_feed_tick(g, t, bo, up, bu, pf);                            /* PAD-2120: the score feed */
     co_tick(g, up);                                                /* PAD-2137 */
+    /* PAD-2133: the game over ends a ball only when it reached play: Queen puts up a ball past the last (ball 6 of a
+     * 5-ball game) as the game ends, and that one is never played */
+    PM.ball_pf = new_ball ? (g && pf) : PM.ball_pf || (g && pf);
     PM.last_in_game = g; PM.last_tilt = t; PM.last_bonus = bo; PM.last_up = up; PM.last_ball = bu; PM.last_pf = pf;
     pm_busy = 0;
 }

@@ -121,6 +121,15 @@ def test_pb_runtime_carries_the_store_and_row():
     assert b"pad_saved.progress" in so and b"saved progress: cleared (SAVED PROGRESS read Clear" in so
 
 
+def test_pb_game_over_ends_a_ball_only_when_it_reached_play():
+    # Queen puts up "ball 6" of a 5-ball game as the game ends; that ball was never played, so the game over must
+    # not count a sixth ball end (proven on the rig: 10 ball ends for a 2-player 5-ball game, not 11)
+    h = _read("tools", "padvm", "pbmodes.h")
+    assert "int ball_pf;" in h
+    assert "(!g && PM.last_in_game && PM.ball_pf)" in h
+    assert "PM.ball_pf = new_ball ? (g && pf) : PM.ball_pf || (g && pf);" in h
+
+
 # ---------------------------------------------------------------- the store itself (gcc)
 HARNESS = r"""
 #include <stdio.h>

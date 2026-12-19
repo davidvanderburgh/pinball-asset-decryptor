@@ -12,8 +12,9 @@ A Unity game's words come from two places, and the tab offers both:
   UnityPy.  These may GROW: the component is re-serialized at its new size.
 * LINES THE CODE PUTS UP (``Managed/Assembly-CSharp*.dll``): mode
   instructions, award pop-ups, service screens.  Only literals every use of
-  which goes to the screen are offered, and they are edited in place, no
-  longer than they were (see il_strings).
+  which goes to the screen are offered.  These may GROW too: a longer line
+  goes into a copy of the assembly's metadata at the end of the file
+  (see il_strings).
 
 Write puts the edits into the game tree's own files from their pristine
 copies (core/staged_originals, ``.orig/``), the way the Images tab's
@@ -205,7 +206,7 @@ def scan(project, data_dir):
             seen.add(text)
             shown = shown_form(text)
             rows.append({"path": "%s/%s" % (rel_dir, name), "original": shown,
-                         "budget": len(shown), "fixed": True})
+                         "budget": max(BUDGET, len(shown)), "grow": True})
     return rows
 
 
@@ -257,8 +258,21 @@ def extract_text(project, log=None):
 def ensure_manifest(project, log=None):
     from ...core import text_manifest
     if os.path.isfile(text_manifest.manifest_path(project)):
+        if _code_rows_fixed(project):
+            # PAD-2213: a list made before code lines could grow marks them
+            # fixed; read the game again once, keeping every typed line
+            extract_text(project, log)
         return True
     return extract_text(project, log) > 0
+
+
+def _code_rows_fixed(project):
+    from ...core import text_manifest
+    try:
+        rows = text_manifest.load(project)
+    except (OSError, ValueError):
+        return False
+    return any(r.get("fixed") and r["path"].endswith(".dll") for r in rows)
 
 
 def _edit_serialized(path, edits, log):

@@ -13,12 +13,16 @@ whose name says it puts up text (``popup_text``, ``set_topper_text``,
 one of those.  A literal stored in a variable, compared, used as a key or
 passed anywhere else is left out: it cannot be told apart from data.
 
-The edit is in place: the heap is a packed table every ``ldstr`` points
-into by offset, so a longer string would move every one after it.  A new
-line may be as long as the old one (in characters) and is padded with
-spaces to that length.  The heap entry's trailing flag byte (ECMA-335
-II.24.2.4) is recomputed.  Unity's Mono does not check an assembly's PE
-checksum, and the game's own assemblies are not strong-name signed.
+A line no longer than the old one is edited in place, padded with spaces
+to its length.  The heap entry's trailing flag byte (ECMA-335 II.24.2.4) is
+recomputed.  A LONGER line cannot go in place: the heap is a packed table
+every ``ldstr`` points into by offset.  So the whole metadata block is
+copied to the end of the file's last section, with the longer lines added
+as new entries at the end of its ``#US`` heap, and the ``ldstr``
+instructions that used the old entries are pointed at the new ones (PAD-2213:
+French runs a fifth longer than English).  The old block stays, unused.
+Unity's Mono does not check an assembly's PE checksum (it is recomputed
+anyway), and the game's own assemblies are not strong-name signed.
 
 This is a minimal ECMA-335 metadata reader (just what the scan needs), so
 the app carries no .NET library for it.
@@ -244,6 +248,11 @@ class Assembly:
 
     def method_bodies(self):
         """The IL bytes of every method that has a body."""
+        for _off, code in self.method_body_spans():
+            yield code
+
+    def method_body_spans(self):
+        """``(file offset, IL bytes)`` of every method that has a body."""
         for i in range(1, self.count(0x06) + 1):
             rva = self.row(0x06, i)[0]
             if not rva:
@@ -254,11 +263,11 @@ class Assembly:
                 continue
             b = self.data[off]
             if b & 3 == 2:
-                yield self.data[off + 1:off + 1 + (b >> 2)]
+                yield off + 1, self.data[off + 1:off + 1 + (b >> 2)]
             else:
                 hs = (struct.unpack_from("<H", self.data, off)[0] >> 12) * 4
                 cs = struct.unpack_from("<I", self.data, off + 4)[0]
-                yield self.data[off + hs:off + hs + cs]
+                yield off + hs, self.data[off + hs:off + hs + cs]
 
 
 # ---------------------------------------------------------------------------
@@ -292,6 +301,12 @@ _STORES = (0x0A, 0x0B, 0x0C, 0x0D, 0x13, 0x7D, 0x80, 0xFE0E, 0x81, 0xA4,
 def instructions(code):
     """``(opcode, operand bytes)`` of an IL body; raises ValueError on an
     opcode it does not know (the method is then skipped)."""
+    for _at, op, arg in _walk(code):
+        yield op, arg
+
+
+def _walk(code):
+    """``(operand position, opcode, operand bytes)`` of an IL body."""
     i, n = 0, len(code)
     while i < n:
         op = code[i]
@@ -302,18 +317,18 @@ def instructions(code):
             op2 = code[i]
             i += 1
             size = _OP2.get(op2, 0)
-            yield 0xFE00 | op2, code[i:i + size]
+            yield i, 0xFE00 | op2, code[i:i + size]
             i += size
             continue
         if op == 0x45:                                  # switch
             count = struct.unpack_from("<I", code, i)[0]
+            yield i, op, b""
             i += 4 + 4 * count
-            yield op, b""
             continue
         size = _OP1.get(op)
         if size is None:
             raise ValueError("opcode 0x%02x" % op)
-        yield op, code[i:i + size]
+        yield i, op, code[i:i + size]
         i += size
 
 
@@ -397,22 +412,29 @@ def _flag(text):
     return 0
 
 
+#: The longest a line may be, in characters (the scene boxes' limit too).
+LINE_MAX = 256
+
+
 def patch(data, edits):
     """*data* (assembly bytes) with each displayed literal in *edits*
-    (``{original: new}``) replaced in place.  Returns ``(new bytes, done,
-    refused)``; *refused* is ``[(original, why)]``."""
+    (``{original: new}``) replaced.  Returns ``(new bytes, done, refused)``;
+    *refused* is ``[(original, why)]``."""
     asm = Assembly(data)
     shown = display_strings(data)
     out = bytearray(data)
-    done, refused = [], []
-    for us, text in shown.items():
+    done, refused, longer = [], [], {}
+    for us, text in sorted(shown.items()):
         new = edits.get(text)
         if new is None or new == text:
             continue
-        if len(new) > len(text):
+        if len(new) > max(LINE_MAX, len(text)):
             if text not in [r for r, _w in refused]:
-                refused.append((text, "is longer than the %d character(s) "
-                                "the game has room for" % len(text)))
+                refused.append((text, "is longer than the %d characters a "
+                                "line can be" % LINE_MAX))
+            continue
+        if len(new) > len(text):
+            longer[us] = new
             continue
         start, nbytes, _old = asm.user_string(us)
         padded = new + " " * (len(text) - len(new))
@@ -424,4 +446,144 @@ def patch(data, edits):
         out[start + nbytes] = _flag(padded)
         if text not in done:
             done.append(text)
+    if longer:
+        try:
+            out = _relocate(asm, out, longer)
+        except (ValueError, struct.error) as e:
+            for us in longer:
+                if shown[us] not in [r for r, _w in refused]:
+                    refused.append((shown[us], str(e)))
+        else:
+            for us in longer:
+                if shown[us] not in done:
+                    done.append(shown[us])
     return bytes(out), done, refused
+
+
+def _us_entry(text):
+    """A ``#US`` heap entry: compressed length, UTF-16, flag byte."""
+    raw = text.encode("utf-16-le") + bytes([_flag(text)])
+    n = len(raw)
+    if n < 0x80:
+        head = bytes([n])
+    elif n < 0x4000:
+        head = struct.pack(">H", 0x8000 | n)
+    else:
+        head = struct.pack(">I", 0xC0000000 | n)
+    return head + raw
+
+
+def _align(n, a):
+    return (n + a - 1) // a * a
+
+
+def _relocate(asm, out, longer):
+    """*out* with its metadata copied to the end of the last section, the
+    texts of *longer* (``{us index: new text}``) added to its ``#US`` heap
+    and every ``ldstr`` of those entries pointed at the new ones."""
+    pe = struct.unpack_from("<I", out, 0x3C)[0]
+    nsec = struct.unpack_from("<H", out, pe + 6)[0]
+    optsz = struct.unpack_from("<H", out, pe + 20)[0]
+    opt = pe + 24
+    magic = struct.unpack_from("<H", out, opt)[0]
+    ddir = opt + (96 if magic == 0x10B else 112)
+    salign, falign = struct.unpack_from("<II", out, opt + 32)
+    if struct.unpack_from("<I", out, ddir + 4 * 8 + 4)[0]:
+        raise ValueError("is longer than the old text, and the game file is "
+                         "signed, so it can't be made bigger")
+    secs = [opt + optsz + 40 * i for i in range(nsec)]
+    last = max(secs, key=lambda h: struct.unpack_from("<I", out, h + 12)[0])
+    vsz, va, rsz, raw = struct.unpack_from("<IIII", out, last + 8)
+    if (any(struct.unpack_from("<I", out, h + 12)[0] > va for h in secs)
+            or raw + rsz != len(out) or rsz < vsz):
+        raise ValueError("is longer than the old text, and the game file is laid out in a way "
+                         "the tool can't add to")
+
+    cli = asm.offset(struct.unpack_from("<I", out, ddir + 14 * 8)[0])
+    md_rva, md_size = struct.unpack_from("<II", out, cli + 8)
+    root = asm.offset(md_rva)
+    vlen = struct.unpack_from("<I", out, root + 12)[0]
+    p = root + 16 + vlen
+    nstreams = struct.unpack_from("<H", out, p + 2)[0]
+    p += 4
+    streams = []                         # [header offset, data, name]
+    for _ in range(nstreams):
+        off, size = struct.unpack_from("<II", out, p)
+        end = out.index(b"\0", p + 8)
+        name = out[p + 8:end].decode("ascii")
+        streams.append([p, bytes(out[root + off:root + off + size]), name,
+                        off])
+        p = end + 1
+        p += (4 - p % 4) % 4
+    head = bytearray(out[root:p])
+
+    us = next((s for s in streams if s[2] == "#US"), None)
+    if us is None:
+        raise ValueError("is longer than the old text, and the game file has "
+                         "no table of text to add it to")
+    heap = bytearray(us[1])
+    moved = {}
+    for index, text in sorted(longer.items()):
+        moved[index] = len(heap)
+        heap += _us_entry(text)
+    if len(heap) >= 1 << 24:
+        raise ValueError("is longer than the old text, and the game has no "
+                         "room left for more text")
+    heap += b"\0" * ((4 - len(heap) % 4) % 4)
+    us[1] = bytes(heap)
+
+    block = bytearray(head)
+    for s in sorted(streams, key=lambda s: s[3]):
+        block += b"\0" * ((4 - len(block) % 4) % 4)
+        at = len(block)
+        block += s[1]
+        struct.pack_into("<II", block, s[0] - root, at, len(s[1]))
+    block += b"\0" * ((4 - len(block) % 4) % 4)
+
+    for off, code in asm.method_body_spans():
+        try:
+            walked = list(_walk(code))
+        except (ValueError, struct.error):
+            continue
+        for at, op, arg in walked:
+            if op == LDSTR and len(arg) == 4:
+                index = struct.unpack("<I", arg)[0] & 0xFFFFFF
+                if index in moved:
+                    struct.pack_into("<I", out, off + at,
+                                     0x70000000 | moved[index])
+
+    place = _align(vsz, 4)
+    new_vsz = place + len(block)
+    new_rsz = _align(new_vsz, falign)
+    body = bytes(out[raw:raw + place]).ljust(place, b"\0") + bytes(block)
+    out = out[:raw] + bytearray(body.ljust(new_rsz, b"\0"))
+    chars = struct.unpack_from("<I", out, last + 36)[0]
+    chars = (chars & ~0x02000000) | 0x40000040   # kept, readable, data
+    struct.pack_into("<II", out, last + 8, new_vsz, va)
+    struct.pack_into("<II", out, last + 16, new_rsz, raw)
+    struct.pack_into("<I", out, last + 36, chars)
+    struct.pack_into("<I", out, opt + 56, _align(va + new_vsz, salign))
+    struct.pack_into("<II", out, cli + 8, va + place, len(block))
+    if struct.unpack_from("<I", out, opt + 64)[0]:
+        struct.pack_into("<I", out, opt + 64, _pe_checksum(out, opt + 64))
+    return out
+
+
+def _pe_checksum(data, at):
+    """The PE image checksum of *data* (its field at *at* left out)."""
+    from array import array
+    buf = bytearray(data)
+    buf[at:at + 4] = b"\0\0\0\0"
+    if len(buf) % 2:
+        buf += b"\0"
+    words = array("H")
+    words.frombytes(bytes(buf))
+    if words.itemsize != 2:
+        raise ValueError("no 16-bit array")
+    import sys
+    if sys.byteorder == "big":
+        words.byteswap()
+    total = sum(words)
+    while total >> 16:
+        total = (total & 0xFFFF) + (total >> 16)
+    return (total + len(data)) & 0xFFFFFFFF

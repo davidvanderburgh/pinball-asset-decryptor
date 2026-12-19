@@ -364,6 +364,7 @@ SPEAK_CARRIERS_A64 = {
     "pokemon_le_0_88_spike3": (495, 492, 521, 659, 550),     # PAD-2016: its census heard 101 requests, of the candidates 494;
     "pokemon_pro_0_88_spike3": (495, 492, 521, 659, 550),    # 50 (priority 251) is no carrier. The Pro: 103 heard, the LE's five
     "star_wars_2025_le_0_96_spike3": (232, 281, 622, 701, 98),
+    "star_wars_2025_le_0_98_spike3": (233, 282, 624, 703, 99),   # PAD-2204: the rig census (0.96's +1 or +2)
     "star_wars_2025_pro_0_84_spike3": (224, 269, 557, 636, 93),
     "transformers_mtmte_le_0_96_spike3": (867, 865, 841, 874, 1058),
     "transformers_mtmte_le_1_00_spike3": (900, 898, 874, 907, 1091),   # PAD-2204: each 0.96's + 33

@@ -641,6 +641,7 @@ MULTIBALL_PROVEN = frozenset({
     # target x3): "3 balls asked for (3 in play now) ... the game is serving" through the game's serve, the mode ran its
     # 40 s and scored 3 shots, then "ours is over (1 ball in play)"
     "star_wars_2025_le-0.96/spike3",
+    "star_wars_2025_le-0.98/spike3",  # PAD-2204 2026-12-19 (slot 7, hidden, muted, s3proof.sh PROOF=mb): 3 balls asked, served by the game, "ours is over" at 1 ball
     "star_wars_2025_pro-0.84/spike3",    # PAD-1291 2026-11-15 (Spike 3 rig slot 240, hidden, muted): MB TEST served 3 balls through the game's serve, scored 3 shots (+6,000,000), "ours is over" at one ball
     # PAD-1293 2026-11-16, Transformers LE 0.96 (Spike 3 rig slot 163, hidden, muted, s3proof.sh PROOF=mb
     # TITLE=transformers_mtmte_le): MB TEST on three Megatron target left hits, "3 balls asked for (3 in play now) ...
@@ -789,6 +790,7 @@ BALL_SAVE_PROVEN = frozenset({
     # ("the game is saving"), the drain inside it served back (trough eject + auto plunger), 3 shots scored 6,000,000 on
     # that ball and the drain after the save ended it; SAVE CONTROL (no ball_save) ended the ball on its first drain, 5.8 s in
     "star_wars_2025_le-0.96/spike3",
+    "star_wars_2025_le-0.98/spike3",  # PAD-2204 2026-12-19 (slot 8, hidden, muted): SAVE TEST's 15 s save, the game saving; the control ended on its first drain, 5.8 s in
     "star_wars_2025_pro-0.84/spike3",    # PAD-1291 2026-11-15 (Spike 3 rig slot 241, hidden, muted): SAVE TEST's 15 s save, the drain inside it served back (eject, auto plunger), 3 shots +6,000,000 on that ball, the drain after it ended the ball; SAVE CONTROL ended on its first drain (6 s)
     # PAD-1292 2026-11-15, Walking Dead Remastered LE 0.92 (Spike 3 rig slot 93, hidden, muted, s3proof.sh
     # PROOF=ballsave CFG=save_wdr.cfg / savectl_wdr.cfg): SAVE TEST's 15 s save taken ("the game is saving"), the drain
@@ -1200,6 +1202,7 @@ CHALLENGE_MENU_FRAME_PROVEN = {
     "pokemon_le-0.88/spike3": "PAD-2016, 2026-12-09 (Spike 3 rig, hidden, muted, PAD CHALLENGE `challenge new` on the LE 0.88 card; the menu opens with both flipper buttons in attract): MODE CHALLENGE appended as entry 3 of 3 (the game-mode index 1), shown and picked; START (challenge pick) as the ball started, launched for the player, its 30 s clock ended the ball, one ball, the extra-ball test refused, PAD CHALLENGE's own high score filed. Prolonged Competition (comp.cfg 17 / 1922 / 1917): on the menu as entry 4 of 4, UNTIL POWERED OFF picked, game 1 played as Competition",
     "pokemon_pro-0.88/spike3": "PAD-2016, 2026-12-09 (Spike 3 rig, hidden, muted, PAD CHALLENGE `challenge new` on the Pro 0.88 card; the menu opens with both flipper buttons in attract): MODE CHALLENGE appended as entry 3 of 3 (the game-mode index 1), shown and picked; START (challenge pick) as the ball started, launched for the player, its 30 s clock ended the ball. Prolonged Competition (comp.cfg 17 / 1922 / 1917): on the menu as entry 4 of 4, UNTIL POWERED OFF picked, game 1 played as Competition",
     "star_wars_2025_le-0.96/spike3": "PAD-1369, 2026-11-17 (Spike 3 rig, hidden, muted, the set spike3_modes.plan built from the library card): MODE CHALLENGE appended as entry 8 of 8, picked; START (challenge pick) as the ball started, launched for the player, its clock ended the ball (0x378a30), the extra-ball test refused, one ball, GAME OVER, PAD CHALLENGE's own high score filed",
+    "star_wars_2025_le-0.98/spike3": "PAD-2204, 2026-12-19 (Spike 3 rig, hidden, muted, PAD CHALLENGE `challenge new` on the 0.98 card; the menu opens with both flipper buttons in attract): MODE CHALLENGE appended as entry 8 of 8 (the game-mode index 1; TOURNAMENT joined 0.98's menu, the list at sp+440), shown and picked; START (challenge pick) as the ball started, its 30 s clock ended the ball through the game's bus call, its own high score kept apart",
     "star_wars_2025_pro-0.84/spike3": "PAD-1369, 2026-11-17 (Spike 3 rig, hidden, muted, the set spike3_modes.plan built from the library card): MODE CHALLENGE appended as entry 3 of 3 (one step left from STANDARD), picked; START (challenge pick) as the ball started, launched for the player, its clock ended the ball (0x33ea50), the extra-ball test refused, one ball, GAME OVER, PAD CHALLENGE's own high score filed",
     "transformers_mtmte_le-0.96/spike3": "PAD-1369, 2026-11-17 (Spike 3 rig, hidden, muted, the set spike3_modes.plan built from the library card): MODE CHALLENGE appended as entry 6 of 6, picked; START (challenge pick) as the ball started, launched for the player, a scoring shot awarded, the drain ended the ball with the mode, the extra-ball test refused, one ball, GAME OVER, PAD CHALLENGE's own high score filed",
     "transformers_mtmte_le-1.00/spike3": "PAD-2204, 2026-12-18 (Spike 3 rig, hidden, muted, the Try it set from the library card): MODE CHALLENGE appended as entry 7 of 7, its caption CHALLENGE, picked (challenge 16); START (challenge pick) as the ball started, launched for the player after its start clip, its clock ended the mode, the extra-ball test refused, one ball, GAME OVER, PAD CHALLENGE's own high score filed (106650)",
@@ -2223,6 +2226,8 @@ VIDEO_SITES = ("switch_edge", "flippers_off", "flippers_on", "coop_add_player", 
 VIDEO_PROVEN_SPIKE3 = frozenset((
     "star_wars_elg-1.10/spike3",                 # PAD-1673 stages 2 and 4: 15/15, the control, Night Harbour played
     "star_wars_2025_le-0.96/spike3",             # PAD-1673: 16/16 (Action is its LOCKDOWN BUTTON)
+    "star_wars_2025_le-0.98/spike3",             # PAD-2204: 15/16, every check but the control's
+                                                 # "Start adds player 2", which fails on Fallout 0.82 too with today's rig
     "star_wars_2025_pro-0.84/spike3",            # PAD-1673: 16/16
     "walking_dead_remastered_le-0.92/spike3",    # PAD-1673: 16/16
     "walking_dead_remastered_le-0.95/spike3",    # PAD-2204: 16/16 (slot 7)
@@ -2856,11 +2861,14 @@ BUS_IDS = 208
 #: x3 and scored 6 shots on Right orbit, Center loop and Left orbit.
 #: transformers_mtmte_le-1.00/spike3: PAD-2204 2026-12-18 (slot 6): the census gave 0.96's ids for all 37 lines; CLOCK TEST
 #: (slot 7) started on Megatron target left x3 and scored 6 shots (+21,000,000) before its 25 s ran out.
+#: star_wars_2025_le-0.98/spike3: PAD-2204 2026-12-19 (slot 6): the census gave 0.96's ids for all 27 lines; CLOCK TEST
+#: started on Right spinner opto x3 and scored 6 shots (+21,000,000) on Left orbit, At-at target and Right orbit.
 SWITCH_SHOTS_PROVEN = frozenset({"beatles-1.29", "star_wars_elg-1.10/spike3", "walking_dead_remastered_le-0.92/spike3",
                                  "walking_dead_remastered_le-0.95/spike3",
                                  "pokemon_le-0.82/spike3", "pokemon_le-0.87/spike3", "pokemon_pro-0.87/spike3",
                                  "pokemon_le-0.88/spike3", "pokemon_pro-0.88/spike3",
                                  "star_wars_2025_le-0.96/spike3",
+                                 "star_wars_2025_le-0.98/spike3",
                                  "star_wars_2025_pro-0.84/spike3", "transformers_mtmte_le-0.96/spike3",
                                  "transformers_mtmte_le-1.00/spike3"})
 #: Builds whose shots from the framework's switch drain (site switch_edge, `switch` lines) were seen
@@ -3071,6 +3079,7 @@ TITLE_SCENES = {
     "walking_dead_remastered_le-0.92/spike3": dict(bank="537bf7815a04a655b5388f11c4762664", clip_proven=True),   # its in-play bank 71e39c43; 2026-11-18: 38-40% of the glass at 0-8 s, 0% before; on 60ed7e50 the same clip played unseen
     "walking_dead_remastered_le-0.95/spike3": dict(bank="f76026959e64d43e0223035b79a83bdf", clip_proven=True),   # PAD-2204 2026-12-18 clipproof.sh: 41.5% of the glass at 1-8 s, 0% before
     "star_wars_2025_le-0.96/spike3": dict(bank="f4eba4baa564300f00bd2a6c0b484ce7", clip_proven=True),   # its in-play bank 3a9d7db5; 2026-11-18: 49% at 1 s (the game's skill-shot video back by 3 s), 0% before; an attract item 47%; on 60ed7e50 the clip played unseen
+    "star_wars_2025_le-0.98/spike3": dict(bank="f4eba4baa564300f00bd2a6c0b484ce7", clip_proven=True),   # PAD-2204 2026-12-19: the bank 0.96's; 53% after the start, 0% before
     "star_wars_2025_pro-0.84/spike3": dict(bank="4b0834ccf5aac497528a805d5f6b35a4", clip_proven=True),   # its in-play bank 3a9d7db5, as the LE; 2026-11-18: 49% at 0-3 s, 0% before and at 8 s; an attract item 47%
     "pokemon_le-0.82/spike3": dict(bank="8b0ceb32002a4c661217be7019bdbb11", clip_proven=True),   # 60ed7e50, its only bank; 2026-11-18: 72% at 0-3 s of the 6 s clip, 0% before and at 8 s
     "pokemon_le-0.87/spike3": dict(bank="32eb5f813905cf4b00a0304c7195bbb4", clip_proven=True),   # PAD-1504: 60ed7e50 again, its scene.radium changed in 0.87; 2026-11-22: 72-75% from 1.7 s to 9.5 s after the trigger, 0% before and after
@@ -3683,6 +3692,7 @@ SPARE_IO_PROVEN = frozenset({
     "pokemon_le-0.88/spike3",          # PAD-2016: 98 switches; 8:13 -> shot twice; output 9:1 (pulse, held, OFF)
     "pokemon_pro-0.88/spike3",         # PAD-2016: 96 switches; 9:12 -> shot twice; output 9:0 (pulse, held, OFF)
     "star_wars_2025_le-0.96/spike3",   # 87 switches; 9:15; outputs 1:1 8:6 9:0 13:0
+    "star_wars_2025_le-0.98/spike3",   # PAD-2204 2026-12-19: 87 switches; 9:15 (hit); outputs 1:1 8:6 9:0 13:0 fired and let go
     "star_wars_2025_pro-0.84/spike3",  # 84 switches; 9:13; outputs 1:1 8:6 9:5
     "transformers_mtmte_le-0.96/spike3",   # 96 switches; 9:14; outputs 1:1 9:0 13:1
     "transformers_mtmte_le-1.00/spike3",   # PAD-2204: 96 switches; 9:14; output 9:0

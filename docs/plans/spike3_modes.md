@@ -1219,6 +1219,34 @@ read back through the card's key: `/games/game -> pad/padmode/padmode.sh`, `game
 root-owned 0755 / 0644, mode.cfg with the census bits, game.port this port byte for byte.
 Tests: tests/test_pad1290_spike3_star_wars_2025_le.py.
 
+### Star Wars 2025 LE 0.98 (PAD-2204)
+
+`ports/spike3/star_wars_2025_le-0.98.port` (the card `star_wars_2025_le-0_98_0_spike3`, program sha1 61ab788c...),
+Stern's December 2026 build, carried from the proven 0.96 port. `s3port.py` drafted it and the draft was merged into
+0.96's layout. The switch, lamp, cabinet-light and event lines are 0.96's: the census found the same 27 switch ids
+(`titles/star_wars_2025_le-0.96.switch_ids` still holds). 0.98 added TOURNAMENT to the start menu, so the menu's list
+moved to sp+440 and holds 12 entries, COMPETITION is index 3, and the message ids moved (BALL %d 1256, STANDARD 1915,
+NORMAL PLAY 1916, COMPETITION 1920, CHALLENGE 1922). Ten lines needed placing by hand: coil_off,
+challenge_scores_gate, challenge_end_ball, flipper_query_call, device_fire_0 to 3, the message table and
+challenge_scores_table. All 73 sites match the program's words. `titles/star_wars_2025_le.env` now defaults to the
+0.98 card and port.
+
+Proof (2026-12-19, Spike 3 rig, hidden and MUTED, this build's mode64.so, the card in the shared store):
+- CLOCK TEST started on Right spinner opto x3, scored 6 shots (+21,000,000) on Left orbit, At-at target and Right
+  orbit, and ended on its clock.
+- MB TEST served its balls; "ours is over" at one ball.
+- Ball save: SAVE TEST's 15 s save, the game saving; SAVE CONTROL ended its ball at its first drain.
+- Spare I/O: 87 switches in the switch struct; spare input 9:15 came as the mode's shot, outputs 1:1, 8:6, 9:0 and
+  13:0 fired and were let go, as on 0.96.
+- PAD CHALLENGE: MODE CHALLENGE appended as entry 8 of 8, shown and picked, its 30 s clock ended the ball through the
+  game's own call, its own high score kept. The rig opens this menu with the flippers.
+- CLIP TEST: the video bank is 0.96's (f4eba4ba); the clip covered 53% of the glass after the mode started, 0% before.
+- EDITION and MUSIC MODE: new on this title. 0.96's menu had no setting to spare; 0.98's has one. MUSIC MODE set to
+  3, 1 and 2 (mode 2's tone played) and EDITION to 2, each read back from the store.
+- Spoken scores: carriers 233 282 624 703 99, each 0.96's + 1 or + 2 (the rig census).
+- Screen game: 15 of 16. The one miss is the control's check that a Start the game hears adds player 2, which fails
+  the same way on Fallout 0.82 and 0.83 with today's rig.
+
 ### Fallout LE 0.83 (PAD-2204)
 
 `ports/spike3/fallout_le-0.83.port` (the card `fallout_le-0_83_0_spike3`, program sha1 47f13be3...), Stern's

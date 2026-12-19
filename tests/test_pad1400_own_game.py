@@ -151,7 +151,8 @@ def test_a_site_a_logger_hooked_already_still_takes_a_veto():
     assert "!(og_chaining && p[0] == 0xe51ff004u)" in body[:1400]
     # only og_arm's own vetoes go on top of a logger's hook: every other veto is refused there, as before
     arm = text[text.index("static int og_arm(void)"):]
-    assert "og_chaining = 1;" in arm[:2500] and "og_chaining = 0;" in arm[:2500]
+    arm = arm[:arm.index("\n}\n")]                                     # og_arm's own body, however long it grows
+    assert "og_chaining = 1;" in arm and "og_chaining = 0;" in arm
 
 
 # ---- the app ---------------------------------------------------------------------------------------------------

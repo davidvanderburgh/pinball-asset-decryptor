@@ -87,7 +87,8 @@ def test_store_mounts_again_once_and_says_so_or_warns():
 
 def test_cardmount_and_rigbatch_ensure_the_store_before_they_pick_a_cache():
     cm = _text("cardmount.sh")
-    ensure = cm.index('. "$SELF/storemount.sh"\nstore_ensure\n')
+    ensure = cm.index('\nstore_ensure\n')
+    assert cm.index('. "$SELF/storemount.sh"\n') < ensure              # sourced first (PAD-2207 put copylock.sh between)
     assert ensure < cm.index('if [ -n "${PAD_CARD_CACHE_DIR:-}" ]; then\n    CACHE=$PAD_CARD_CACHE_DIR')
     assert cm.index('. "$SELF/padpath.sh"') < ensure                   # PAD_HOME first: its cardcache link
     rb = _text("rigbatch.sh")

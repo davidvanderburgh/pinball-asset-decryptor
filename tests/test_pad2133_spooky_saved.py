@@ -257,3 +257,10 @@ def test_every_dll_carries_saved_progress(title):
     for s in ("pad_saved.progress", "Saved Progress", "Clear wipes saved mode progress. Clear by default.",
               "saved_progress", "bsave"):
         assert s.encode("utf-16-le") in dll, (title, s)
+
+
+def test_unity_loads_without_a_levels_row():
+    # no levels row = no save path; Mono's GetDirectoryName("") throws, which stopped the runtime loading (rig, H78)
+    cs = _src(UNITY, "PadModes.cs")
+    assert 'Path.GetDirectoryName(PadLevels.SavePath ?? "")' not in cs
+    assert 'string.IsNullOrEmpty(sp) ? "."' in cs

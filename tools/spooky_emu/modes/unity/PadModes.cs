@@ -2358,7 +2358,9 @@ public static class Coop {
     }
 
     public static void Ready() {
-        recPath = Path.Combine(Path.GetDirectoryName(PadLevels.SavePath ?? "") ?? ".", "pad_coop.scores");
+        // no levels row: no SavePath, and Mono's GetDirectoryName("") throws, which stopped PadRuntime.Load here
+        string sp = PadLevels.SavePath;
+        recPath = Path.Combine(string.IsNullOrEmpty(sp) ? "." : (Path.GetDirectoryName(sp) ?? "."), "pad_coop.scores");
         if (!PadLevels.CoOn) return;
         try {
             if (System.IO.File.Exists(recPath))

@@ -421,6 +421,46 @@ The log says it: `co-op: game start - Co-op: the players are one team`, `co-op: 
 
 Where it runs: JJP, Spooky's Unity, Godot, P-ROC and pinHeck titles, and Pinball Brothers.
 
+## Saved progress (PAD-2133)
+
+A blocks variable can be kept on the machine over games and power cycles, as Stern's saved progress
+(PAD-1402). Pick it in the variable's reset drop-down on the Modes tab:
+
+- **mode**: back to 0 each time the mode starts.
+- **kept**: kept between the mode's runs, until the game ends.
+- **saved**: kept for each player over games and power cycles.
+- **saved_all**: one value for everyone, kept over games and power cycles.
+
+A saved variable is read when a game starts, at each ball and when the player up changes, and written
+back as it changes. With no player up (attract) a player's value reads 0.
+
+The values live in one store file, the same format as Stern's: a line per value, `<owner> <key> <value>`,
+owner `m` (everyone) or `p1` to `p4`. The key is `<mode file's name>:<variable>` in lower case letters,
+digits and `_`, 47 characters at most. The file holds 16 KB; when full, the values not changed for the
+longest go first. It is written about 2 s after a change.
+
+- JJP: `/jjpe/perm/padmodes/saved.progress`.
+- Spooky and Pinball Brothers: `pad_saved.progress` beside `pad_settings.cfg`.
+
+A mode that saves progress turns on a "Saved Progress" row (Keep, Clear; Clear by default). On JJP it is
+on CUSTOM CODE under a SAVED PROGRESS heading. On Spooky and Pinball Brothers it is on PAD's own
+settings page (both flippers for 5 s in attract). The row is read at power on. JJP and Spooky
+read it again when a game starts; Pinball Brothers reads it again when PAD's settings page closes.
+Clear empties the store, then the row goes back to Keep. A brand new install reads Clear, so it starts
+with an empty store. The game's own factory reset does not touch the store; the row does.
+
+`saved_progress = on` (or `off`) in title.cfg shows or hides the row whatever the modes do.
+
+The log says it: `saved progress: 3 values read from ...`, `saved progress: written (3 values, changed)`,
+`saved progress: cleared (SAVED PROGRESS read Clear, boot); the row is Keep again`.
+
+JJP code modes: `jm_saved_get("<key>", player, default)`, `jm_saved_put("<key>", player, value)` (player
+0 = everyone) and `jm_saved_stamp()`, which changes after a Clear so a mode knows to read its values
+again, from JM_API 17. A mode whose code calls `jm_saved_put` turns the row on.
+
+Where it runs: JJP, Spooky's Unity, Godot and P-ROC titles, and Pinball Brothers. On pinHeck titles a
+saved variable is kept only until the machine is switched off; the Modes tab says so.
+
 ## Your photos, clips and text cards in attract (PAD-2136)
 
 The same idea as Stern's Attract tab (plugins/stern/attract_items.py), for JJP, Spooky and

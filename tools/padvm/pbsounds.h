@@ -72,7 +72,7 @@ static int pm_gm_running(int g);
 
 static int ps_rows(void) { return PS.n >= 2 ? 1 + PS.n : 0; }
 
-static int ps_file(const char *name)
+static int ps_file_at(const char *name)
 {
     for (int i = 0; i < PS.nf; i++) if (!strcmp(PS.file[i], name)) return i;
     if (PS.nf >= PS_FILES || !*name || strlen(name) >= sizeof PS.file[0] || strstr(name, "..")) return -1;
@@ -96,7 +96,7 @@ static int ps_list(int *out, int first, char **f, int n)
 {
     int c = 0;
     out[c++] = first;
-    for (int i = 0; i < n && c < PS_LIST; i++) { int x = ps_file(f[i]); if (x >= 0) out[c++] = x; }
+    for (int i = 0; i < n && c < PS_LIST; i++) { int x = ps_file_at(f[i]); if (x >= 0) out[c++] = x; }
     return c;
 }
 
@@ -144,7 +144,7 @@ static void ps_load(void)
             for (int i = PS.n + 1; i <= c && i <= PS_MODES; i++) { snprintf(PS.name[i], sizeof PS.name[i], "Mode %d", i); PS.n = i; }
         } else if (!strcmp(w, "set") && n >= 4) {
             int m = atoi(a[1]), k = ps_key(a[2]);
-            if (k >= 0 && m >= 2 && m <= PS_MODES) PS.k[k].set[m] = ps_file(a[3]);
+            if (k >= 0 && m >= 2 && m <= PS_MODES) PS.k[k].set[m] = ps_file_at(a[3]);
         } else if (!strcmp(w, "turn") && n >= 3) {
             int k = ps_key(a[1]);
             if (k >= 0) PS.k[k].nturn = ps_list(PS.k[k].turn, -1, a + 2, n - 2);
@@ -159,13 +159,13 @@ static void ps_load(void)
             int m = atoi(a[1]), k = ps_key(a[2]);
             if (k >= 0 && m >= 1 && m <= PS_MODES) PS.k[k].mrnd[m] = 1;
         } else if (!strcmp(w, "attract") && n >= 2) {
-            int f = ps_file(a[1]);
+            int f = ps_file_at(a[1]);
             if (f >= 0 && PS.natt < PS_ATT) PS.att[PS.natt++] = f;
         } else if (!strcmp(w, "agap") && n >= 2) PS.agap = atoi(a[1]) < 0 ? 0 : atoi(a[1]) > 60 ? 60 : atoi(a[1]);
         else if (!strcmp(w, "jpool") && n >= 3) {
             for (int i = 2; i < n; i++) { int k = ps_key(a[i]); if (k >= 0) PS.k[k].song = 1; }
         } else if (!strcmp(w, "jsong") && n >= 4 && PS.njs < PS_JUKE) {
-            int f = ps_file(a[3]), wt = atoi(a[2]);
+            int f = ps_file_at(a[3]), wt = atoi(a[2]);
             if (f >= 0) { PS.js[PS.njs].f = f; PS.js[PS.njs].w = wt < 1 ? 1 : wt > 3 ? 3 : wt; PS.njs++; }
         }
         /* shot: the build's sndshot lines in padmodes.cfg carry it, with its switch's and game mode's numbers */
@@ -193,7 +193,7 @@ static void pbs_cfg(const char *v)
     char kind[4] = "", addr[24] = "", file[32] = "";
     if (sscanf(v, "%d %3s %23s %31s %n", &sw, kind, addr, file, &off) < 4 || sw < 0 || sw > 255 || PS.nshot >= PS_SHOTS) return;
     ps_load();
-    int f = ps_file(file);
+    int f = ps_file_at(file);
     if (f < 0) return;
     PS.shot[PS.nshot].sw = sw;
     PS.shot[PS.nshot].f = f;

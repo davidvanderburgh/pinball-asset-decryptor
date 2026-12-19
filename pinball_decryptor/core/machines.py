@@ -149,6 +149,28 @@ def set_project(settings, mid, folder):
     return False
 
 
+def set_waiting(settings, mid, waiting):
+    """PAD-2215: the update machine *mid* was last seen holding, ``{"build", "game", "multi", "seen"}`` (None: it
+    holds none), so its row still offers Update to after the app restarts.  True when that changed what is
+    stored."""
+    rows = entries(settings)
+    for e in rows:
+        if e.get("id") == mid:
+            old = e.get("waiting")
+            if waiting:
+                keep = {k: waiting.get(k) for k in ("build", "game", "multi")}
+                if old and {k: old.get(k) for k in keep} == keep:
+                    return False
+                e["waiting"] = dict(keep, seen=waiting.get("seen") or "")
+            elif old is None:
+                return False
+            else:
+                e.pop("waiting", None)
+            settings[SECTION] = rows
+            return True
+    return False
+
+
 def rebind(settings, mid, card, info):
     """Point machine *mid* at another card (new code, a new build)."""
     rows = entries(settings)

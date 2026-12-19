@@ -200,6 +200,7 @@ func _ready() -> void:
 	_Ev.ball_ending.connect(func(): _stop_all("the ball ended"))
 	_Ev.ball_ended.connect(func(): _stop_all("the ball ended"))
 	_Ev.game_ended.connect(func(): _stop_all("the game ended"))
+	_Ev.game_ended.connect(_sv_game_end)      # PAD-2133: the last player's saved values
 	_Ev.game_started.connect(func(): game_on = true)      # PAD-2130: attract = no game in progress
 	_Ev.game_ended.connect(func(): game_on = false)
 	if host == "gdtoons":
@@ -213,7 +214,7 @@ func _ready() -> void:
 	_trace_join()
 	co_ready()         # PAD-2137: co-op's records
 	_Ev.game_ended.connect(co_game_end)
-	if lv_hc_on or lv_df_on or co_on:     # PAD-2130: the operator's page, in attract
+	if lv_hc_on or lv_df_on or co_on or sv_on:     # PAD-2130: the operator's page, in attract
 		page_setup()
 	elif snd_rows_on():                   # PAD-2134: the music mode rows alone
 		page_setup()
@@ -314,6 +315,7 @@ func load_modes() -> void:
 		blocks.setup(self, all)
 		if blocks.modes.is_empty():
 			blocks = null
+	sv_ready()              # PAD-2133: the Saved Progress row and its store
 	if (blocks != null and blocks.claims()) or all.any(func(x): return not x["in_place"].is_empty()):
 		_place_install()
 
@@ -739,6 +741,7 @@ func _on_game_started() -> void:
 		m["ended_at"] = 0.0
 		for a in m["start_also"]:
 			a["got"] = 0
+	sv_check("a game start")      # PAD-2133: before the saved values are read
 	if blocks != null:
 		blocks.game_start()
 	plog("game_started: start counts reset")
@@ -1425,6 +1428,15 @@ const CO_KEYS := ["off", "coop", "teams"]
 var co_on := false
 var co_def := 1
 var co := 1
+# PAD-2133: a Saved Progress row (Keep, Clear) when a mode keeps a saved variable (title.cfg saved = 1, the build's)
+const SV_NAMES := ["Keep", "Clear"]
+const SV_KEYS := ["keep", "clear"]
+const SV_ROW := "Saved Progress"
+const SV_HELP := "Clear wipes saved mode progress. Clear by default."
+const SV_FILE := "user://pad_saved.progress"
+var sv_on := false
+var sv := 1
+var sv_store = null
 var settings_path := SETTINGS_FILE
 var game_on := false        # a game in progress (Game.game_started .. Game.game_ended)
 var page_ready := false     # the page can open (levels on, both flipper buttons found)
@@ -1534,7 +1546,9 @@ func load_levels(title: Dictionary) -> void:
 	co_on = cp[0]
 	co_def = cp[1]
 	co = co_def
-	if not (lv_hc_on or lv_df_on or co_on):
+	sv_on = str(title.get("saved", "0")).strip_edges() == "1"      # PAD-2133
+	sv = 1
+	if not (lv_hc_on or lv_df_on or co_on or sv_on):
 		return
 	var got := {}
 	if FileAccess.file_exists(settings_path):
@@ -1547,6 +1561,8 @@ func load_levels(title: Dictionary) -> void:
 		lv_df = DF_KEYS.find(str(got["difficulty"]))
 	if co_on and str(got.get("coop", "")) in CO_KEYS:
 		co = CO_KEYS.find(str(got["coop"]))
+	if str(got.get("saved_progress", "")) in SV_KEYS:      # PAD-2133: missing = Clear
+		sv = SV_KEYS.find(str(got["saved_progress"]))
 	plog("handicap %s, difficulty %s (title.cfg, then %s)%s" % [_hc_text() if lv_hc_on else "off",
 		DF_NAMES[lv_df] if lv_df_on else "off",
 		ProjectSettings.globalize_path(settings_path) if not got.is_empty() else "nothing saved",
@@ -1564,6 +1580,8 @@ func save_levels() -> String:
 	if co_on:
 		text += "coop = %s\n" % CO_KEYS[co]      # PAD-2137
 	text += snd_settings_text()      # PAD-2134
+	if sv_on:
+		text += "saved_progress = %s\n" % SV_KEYS[sv]      # PAD-2133
 	var tmp := settings_path + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
@@ -1574,6 +1592,54 @@ func save_levels() -> String:
 	if err != OK:
 		return "NOT saved (%s)" % error_string(err)
 	return "saved to %s" % ProjectSettings.globalize_path(settings_path)
+
+
+# PAD-2133: saved progress. The row is on when title.cfg says saved = 1 or a mode keeps a saved variable; then the
+# operator's choice (pad_settings.cfg saved_progress, missing = Clear, read in load_levels), the store
+# (user://pad_saved.progress) and the boot's check of the row. The game's own factory reset leaves the store alone.
+func sv_ready() -> void:
+	sv_store = null
+	var want := sv_on
+	if blocks != null:
+		for m in blocks.modes:
+			if not m["blocks"]["skey"].is_empty():
+				want = true
+	if not want or PadBlocks == null:
+		sv_on = want and PadBlocks != null
+		return
+	if not sv_on:                   # a mode keeps one, title.cfg does not say: the operator's choice, read now
+		sv_on = true
+		sv = 1
+		if FileAccess.file_exists(settings_path):
+			var got := parse(FileAccess.get_file_as_string(settings_path))
+			if str(got.get("saved_progress", "")) in SV_KEYS:
+				sv = SV_KEYS.find(str(got["saved_progress"]))
+	sv_store = PadBlocks.saved_store(plog)
+	sv_store.load_file(SV_FILE)
+	if blocks != null:
+		blocks.store = sv_store
+	sv_check("boot")
+
+
+# The Saved Progress row read Clear: the store emptied, the row Keep again (saved in pad_settings.cfg).
+func sv_check(when: String) -> void:
+	if sv_store == null or sv != 1:
+		return
+	sv_store.clear("SAVED PROGRESS read Clear")
+	sv = 0
+	var got := save_levels()
+	if not got.begins_with("saved"):
+		plog("settings: %s" % got)
+	plog("saved progress: cleared (SAVED PROGRESS read Clear, %s); the row is Keep again" % when)
+
+
+func _sv_game_end() -> void:
+	if blocks != null:
+		blocks.game_end()
+
+
+func b_player_up() -> int:
+	return _Game.current_player_index + 1 if game_on or ball_live else 0
 
 
 # The start count for the player up
@@ -1621,16 +1687,20 @@ func page_rows() -> Array:
 		rows.append(["Custom Mode Difficulty", DF_NAMES.duplicate(), lv_df, -1])
 	if co_on:
 		rows.append(["Co-op Play", CO_NAMES.duplicate(), co, -2])      # PAD-2137
+	if sv_on:
+		rows.append([SV_ROW, SV_NAMES.duplicate(), sv, -3])      # PAD-2133
 	return rows + snd_rows()      # PAD-2134
 
 
 func page_put(row: Array, i: int) -> void:
-	if row[3] == -3 or row[3] <= -10:      # PAD-2134: MUSIC MODE, LOUDNESS
+	if row[3] == -4 or row[3] <= -10:      # PAD-2134: MUSIC MODE, LOUDNESS
 		snd_put(row, i)
 	elif row[3] >= 0:
 		lv_hc[row[3]] = i - 3
 	elif row[3] == -2:
 		co = i
+	elif row[3] == -3:
+		sv = i
 	else:
 		lv_df = i
 
@@ -3706,7 +3776,7 @@ func _snd_switch(sw) -> void:
 func snd_rows() -> Array:
 	if not snd_rows_on():
 		return []
-	var rows := [["Music Mode", snd["names"].duplicate(), snd_mode - 1, -3]]
+	var rows := [["Music Mode", snd["names"].duplicate(), snd_mode - 1, -4]]
 	var vals := []
 	for x in range(-SND_DB, SND_DB + 1):
 		vals.append("%+d dB" % x if x != 0 else "0 dB")
@@ -3716,7 +3786,7 @@ func snd_rows() -> Array:
 
 
 func snd_put(row: Array, i: int) -> void:
-	if row[3] == -3:
+	if row[3] == -4:
 		snd_mode = i + 1
 	else:
 		snd_loud[-10 - row[3]] = i - SND_DB

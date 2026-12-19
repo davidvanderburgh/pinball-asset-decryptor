@@ -111,7 +111,11 @@ typedef struct pb_prog {
     int ns;
     pb_combo_t cb[PB_COMBOS];
     int ncb;
-    int nvars, kept[PB_VARS], ntimers, nfiles, stock[PM_GM], nstock;
+    int nvars, kept[PB_VARS], ntimers, nfiles, stock[PM_GM], nstock;   /* kept: 0 mode, 1 kept, 2 saved, 3 saved_all */
+    char skey[PB_VARS][PS_KEY_MAX];                                     /* PAD-2133: a saved variable's key (bsave) */
+    int nsaved, sv_p;                                                   /* ... how many; whose values it holds (-9: none) */
+    unsigned sv_stamp;                                                  /* ... the store's clear count then */
+    long long sv_last[PB_VARS];                                         /* ... each one's value as read or put */
     char file[PB_FILES][PM_PATH];
     void *chunk[PB_FILES];
     char title0[48], music0[PM_PATH];
@@ -204,18 +208,27 @@ static void pb_body(pb_x *x, int ex);
 static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
 {
     if (strcmp(k, "bvars") && strcmp(k, "btimers") && strcmp(k, "bfile") && strcmp(k, "bstock") && strcmp(k, "bs")
-        && strcmp(k, "bxy") && strcmp(k, "bgi") && strcmp(k, "bfx") && strcmp(k, "bmenu") && strcmp(k, "bbuttons")) return 0;
+        && strcmp(k, "bxy") && strcmp(k, "bgi") && strcmp(k, "bfx") && strcmp(k, "bmenu") && strcmp(k, "bbuttons")
+        && strcmp(k, "bsave")) return 0;
     if (role != 1) return 1;                                     /* vidprog draws what pinprog shares: no program */
     if (!m->b) {
         m->b = calloc(1, sizeof(pb_t));
         if (!m->b) return 1;
         m->b->hold_coil = -1;
+        m->b->sv_p = -9;
     }
     pb_t *b = m->b;
     if (!strcmp(k, "bvars")) {
         int w[PB_VARS];
         b->nvars = pm_list(v, w, PB_VARS);
-        for (int i = 0; i < b->nvars; i++) b->kept[i] = w[i];
+        for (int i = 0; i < b->nvars; i++) b->kept[i] = w[i] < 0 || w[i] > 3 ? 1 : w[i];
+    } else if (!strcmp(k, "bsave")) {                              /* PAD-2133: <variable> <key> */
+        int i = -1, off = 0;
+        char key[PS_KEY_MAX];
+        if (sscanf(v, "%d %47s%n", &i, key, &off) == 2 && i >= 0 && i < PB_VARS && ps_key_ok(key)) {
+            snprintf(b->skey[i], sizeof b->skey[i], "%s", key);
+            b->nsaved++;
+        } else say("modes: %s: bsave %s: want <variable> <key>", m->title, v);
     } else if (!strcmp(k, "btimers")) {
         b->ntimers = atoi(v) < 0 ? 0 : atoi(v) > PB_TIMERS ? PB_TIMERS : atoi(v);
     } else if (!strcmp(k, "bfile")) {
@@ -1209,9 +1222,11 @@ static int pb_when(int when, int ran)
 }
 
 /* pm_switch: a switch made while the ball is in play (ran: who ran before it) */
+static void pb_saved(int p);                                      /* PAD-2133, below */
+
 static void pb_switch(int sw, int up, const int *ran)
 {
-    (void)up;
+    pb_saved(up);                                                  /* PAD-2133: the player up's saved values */
     for (int i = 0; i < PM.n; i++) {
         pm_mode_t *m = &PM.m[i];
         pb_t *b = m->b;
@@ -1284,6 +1299,36 @@ static void pb_gm(int g, int on, int up)
     }
 }
 
+/* PAD-2133: the saved variables of every Blocks mode, for player p (the ball's; 0: no game). A change since they were
+ * read or put goes to the store (padsaved.h) as p's (saved) or everyone's (saved_all); then, when p is not the player
+ * they hold, the store was cleared or a game was cleared, p's are read in its place. */
+static void pb_saved(int p)
+{
+    long now = (long)(now_s() * 1000.0);
+    for (int i = 0; i < PM.n; i++) {
+        pb_t *b = PM.m[i].b;
+        if (!b || !b->nsaved) continue;
+        if (b->sv_p != -9 && b->sv_stamp == ps_stamp())
+            for (int k = 0; k < b->nvars; k++) {
+                if (b->kept[k] < 2 || !b->skey[k][0] || b->var[k] == b->sv_last[k]) continue;
+                if (b->kept[k] == 2 && b->sv_p <= 0) continue;
+                ps_put(b->skey[k], b->kept[k] == 3 ? 0 : b->sv_p, b->var[k], now);
+                b->sv_last[k] = b->var[k];
+            }
+        if (b->sv_p == p && b->sv_stamp == ps_stamp()) continue;
+        for (int k = 0; k < b->nvars; k++) {
+            if (b->kept[k] < 2 || !b->skey[k][0]) continue;
+            if (b->kept[k] == 3 || p > 0) b->var[k] = ps_get(b->skey[k], b->kept[k] == 3 ? 0 : p, 0);
+            else b->var[k] = 0;
+            b->sv_last[k] = b->var[k];
+        }
+        if (p > 0 && (b->sv_p != p || b->sv_stamp != ps_stamp()))
+            say("modes: %s: saved progress of player %d read", PM.m[i].title, p);
+        b->sv_p = p; b->sv_stamp = ps_stamp();
+    }
+    ps_tick(now);
+}
+
 /* a new game, or the game over: nothing carried over */
 static void pb_clear_game(void)
 {
@@ -1294,6 +1339,7 @@ static void pb_clear_game(void)
         pb_t *b = PM.m[i].b;
         if (!b) continue;
         memset(b->var, 0, sizeof b->var);
+        b->sv_p = -9;                                              /* PAD-2133: its saved values read again */
         memset(b->t_end, 0, sizeof b->t_end);
         memset(b->cstep, 0, sizeof b->cstep);
         b->chain = 0;
@@ -1319,6 +1365,9 @@ static void pb_tick(int g, int live, int up, int new_game, int ball_over, int ne
     PB.up = up;
     if (new_game) { pb_clear_game(); PB.ball_done = 0; }
     double now = now_s();
+    /* PAD-2133: a ball that ended is its player's, though the next player may be up already */
+    int own = ball_over && !PB.ball_done && PM.last_up >= 1 && PM.last_up <= 4 ? PM.last_up : g ? up : 0;
+    pb_saved(own);
     if (ball_over && !PB.ball_done) {
         PB.ball_done = 1;
         for (int i = 0; i < PM.n; i++) {
@@ -1329,12 +1378,14 @@ static void pb_tick(int g, int live, int up, int new_game, int ball_over, int ne
             pb_hat(i, PBW_BALLEND);
         }
     }
+    pb_saved(own);                                                 /* PAD-2133: its ball end's changes, its player's */
     if (new_ball) PB.ball_done = 0;
     int lb = PM.live_balls ? *PM.live_balls : 0;
     if (g && PM.live_balls && lb < PB.last_live)
         for (int i = 0; i < PM.n; i++) if (PM.m[i].b) pb_hat(i, PBW_DRAIN);
     PB.last_live = lb;
-    if (!g && PM.last_in_game) pb_clear_game();
+    if (!g && PM.last_in_game) { pb_saved(own); pb_clear_game(); }
+    pb_saved(g ? up : 0);                                          /* PAD-2133: the player up's from here */
     for (int i = 0; i < PM.n; i++) {
         pm_mode_t *m = &PM.m[i];
         pb_t *b = m->b;

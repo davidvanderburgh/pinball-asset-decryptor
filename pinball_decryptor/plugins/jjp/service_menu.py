@@ -38,6 +38,8 @@ LOUD_HELP = "Turns music mode %d's sounds up or down, in dB."
 #: padsounds.h PS_MODES and PS_NAME - 1
 MUSIC_MODES_MAX = 8
 _MUSIC_NAME_MAX = 23
+#: PAD-2133: the Saved Progress row's heading (jjpmodes.c cc_thread)
+SAVED_HEADING = "SAVED PROGRESS"
 #: the game's menu: where the page is
 WHERE = "SETTINGS, CUSTOM CODE (the last entry)"
 #: a code row: one string literal of the .cpp that reads as a setting line
@@ -201,6 +203,25 @@ def new_key(existing):
     return "row%d" % n
 
 
+def uses_saved(label):
+    """PAD-2133: whether a blocks mode of *label* keeps a variable over games (its code then saves progress)."""
+    from . import block_modes as BM
+    import json
+    d = CM.title_dir(label)
+    try:
+        names = [n for n in os.listdir(d) if n.endswith(".blocks.json")]
+    except OSError:
+        return False
+    for n in names:
+        try:
+            with open(os.path.join(d, n), encoding="utf-8") as fh:
+                if BM.uses_saved(json.load(fh)):
+                    return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
 # ---------------------------------------------------------------- the page
 def music_names(text):
     """sounds.cfg text -> the MUSIC MODE row's values as the machine spells them (padsounds.h ps_load and
@@ -266,6 +287,10 @@ def page(label):
     if music:
         sections.append({"heading": MUSIC_HEADING, "file": "", "rows": music})
         total += len(music)
+    saved = [dict(r, source="level") for r in mk().saved_rows(title_cfg, uses_saved(label))]   # PAD-2133
+    if saved:
+        sections.append({"heading": SAVED_HEADING, "file": "", "rows": saved})
+        total += len(saved)
     for fn in CM.mode_files(label):
         vals = CM.read_mode(label, fn)
         rows, shown = mode_rows(label, fn, vals)

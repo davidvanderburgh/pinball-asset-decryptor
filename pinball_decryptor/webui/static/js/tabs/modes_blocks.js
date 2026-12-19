@@ -28,7 +28,7 @@ const WHEN = [["any", "any time"], ["idle", "while it is not running"], ["runnin
 const SPARE_CLOSED = [["low", "reads low when closed"], ["high", "reads high when closed"]];   // PAD-826
 // PAD-1402: "saved" keeps it on the card between games (each player's; "saved_all": one for everyone)
 const RESETS = [["ball", "each ball"], ["mode", "each time it starts"], ["game", "each game"],
-  ["saved", "never: saved, each player's"], ["saved_all", "never: saved, for everyone"]];
+  ["saved", "saved over games, each player's"], ["saved_all", "saved over games, for everyone"]];
 const SHARED_RESETS = RESETS.filter(([r]) => r !== "mode");
 // MODE_SDK.md "Display priority": a mode's 180 lets jackpots, starts and the tilt warning through
 const DISPLAY_PRIORITIES = [[0, "none"], [180, "a mode's (180)"], [190, "a wizard mode's (190)"]];
@@ -188,7 +188,9 @@ const keepHas = (ch, key, list, name) => {
   return has ? list.filter((x) => has.includes(name(x))) : list;
 };
 const JJP_WHEN = [["running", "while it runs"], ["idle", "while it is not running"], ["any", "at any time"]];
-const JJP_RESETS = [["mode", "each time it starts"], ["kept", "kept between runs"]];
+// PAD-2133: JJP, Pinball Brothers and Spooky keep saved ones on the machine as Stern does on the card
+const JJP_RESETS = [["mode", "each time it starts"], ["kept", "kept between runs"],
+  ["saved", "saved over games, each player's"], ["saved_all", "saved over games, for everyone"]];
 const JJP_VALUE_WORDS = { hits: "hits of a switch since it started", scored: "scoring shots made",
   all_played: "the player's start_all modes played", weapon_mult: "the weapon multiplier",
   setting: "a setting of the mode", video_result: "how its video mode went" };

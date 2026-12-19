@@ -99,7 +99,8 @@ def test_the_machine_heads_the_rows_music_modes():
 # ---- the runtime's wiring -------------------------------------------------------------------------------------
 def test_runtime_wiring():
     src = _src()
-    assert '#define PS_LOG lg\n#include "padsounds.h"' in src
+    assert "#define PS_LOG(...) lg(__VA_ARGS__)" in src and '#include "padsounds.h"' in src
+    assert src.index("#define PS_LOG(") < src.index('#include "padsounds.h"')
     assert "ps_load(moddir);" in src.split("jjpmodes_init(void)")[1]
     assert "if (!ps_on)  " in src and src.index("if (!ps_on)  ") < src.index("if (!npm && !nst && !lsh) { watch_only()")
     assert "want |= ps_on;" in src

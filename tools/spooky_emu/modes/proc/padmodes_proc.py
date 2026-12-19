@@ -997,6 +997,7 @@ def join(game, mode_dir=None):
         join_sounds(game, mode_dir or MODE_DIR)          # PAD-2134: music modes and sounds
     except Exception:
         log("sounds: off, the game's own play: %s" % traceback.format_exc())
+    load_saved(title, modes)                             # PAD-2133
     port = os.environ.get("PADMODES_PORT", "")
     tr = make_trace(title, mode_dir or MODE_DIR)
     fd = make_feed(mode_dir or MODE_DIR)                 # PAD-2101: the score feed, modes or none
@@ -1016,7 +1017,7 @@ def join(game, mode_dir=None):
         "beside %d game modes" % (len(modes), PRIORITY, known))
     if port:
         rt.write_port()
-    if LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or snd_rows_on():    # PAD-2130, PAD-2134: the page
+    if LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or SAVED["on"] or snd_rows_on():    # PAD-2130, PAD-2133, PAD-2134: the page
         try:
             _state["page"] = make_page(game)
         except Exception:
@@ -1252,6 +1253,8 @@ def save_levels():
     if COOP["on"]:
         text += "coop = %s\n" % CO_KEYS[COOP["style"]]              # PAD-2137
     text += sound_settings_text()                                    # PAD-2134
+    if SAVED["on"]:
+        text += "saved_progress = %s\n" % SV_KEYS[SAVED["row"]]      # PAD-2133
     tmp = LEVELS["path"] + ".tmp"
     with open(tmp, "w") as f:
         f.write(text)
@@ -1275,7 +1278,63 @@ def page_rows():
         def put_c(i):
             COOP["style"] = i
         rows.append((CO_ROW, list(CO_NAMES), COOP["style"], put_c))
+    if SAVED["on"]:                                                   # PAD-2133
+        def put_s(i):
+            SAVED["row"] = i
+        rows.append((SV_ROW, list(SV_NAMES), SAVED["row"], put_s))
     return rows + sound_rows()                                        # PAD-2134
+
+
+# ============================================================================ saved progress (PAD-2133)
+# A blocks variable whose reset is "saved" (each player's) or "saved_all" (everyone's) is kept over games and power
+# cycles in pad_saved.progress beside pad_settings.cfg (padblocks_proc.SavedStore, tools/jjp_emu/padsaved.h in
+# Python).  The build writes title.cfg `saved = 1` when a mode keeps one; a Saved Progress row (Keep, Clear) goes on
+# the settings page.  It is read at boot and at each game's start: Clear empties the store, and the row is Keep
+# again.  Missing from pad_settings.cfg means Clear.  The game's own factory reset leaves the store alone.
+SV_NAMES = ("Keep", "Clear")
+SV_KEYS = ("keep", "clear")
+SV_ROW = "Saved Progress"
+SV_HELP = "Clear wipes saved mode progress. Clear by default."
+SV_FILE = "pad_saved.progress"
+SAVED = {"on": False, "row": 1, "store": None}
+
+
+def saved_path():
+    return os.path.join(os.path.dirname(LEVELS["path"] or os.path.join(MODE_DIR, SETTINGS_FILE)), SV_FILE)
+
+
+def load_saved(title, modes):
+    """The row is on when title.cfg says saved = 1 or a mode keeps a saved variable; then the operator's choice
+    (pad_settings.cfg, missing = Clear), the store, and the boot's check of the row (after load_levels)."""
+    on = to_int(title.get("saved", "0"), 0) == 1 or any(
+        m.get("blocks") is not None and m["blocks"].skey for m in modes)
+    SAVED.update(on=on, row=1, store=None)
+    if not on:
+        return
+    got = {}
+    if LEVELS["path"] and os.path.isfile(LEVELS["path"]):
+        try:
+            got = parse(_read(LEVELS["path"]))
+        except Exception:
+            pass
+    SAVED["row"] = SV_KEYS.index(got["saved_progress"]) if got.get("saved_progress") in SV_KEYS else 1
+    SAVED["store"] = PBK.SavedStore(log)
+    SAVED["store"].load(saved_path())
+    saved_check("boot")
+
+
+def saved_check(when):
+    """The Saved Progress row read Clear: the store emptied, the row Keep again (saved in pad_settings.cfg)."""
+    st = SAVED["store"]
+    if st is None or SAVED["row"] != 1:
+        return
+    st.clear("SAVED PROGRESS read Clear")
+    SAVED["row"] = 0
+    try:
+        save_levels()
+    except Exception as e:
+        log("settings: %s NOT saved: %s" % (LEVELS["path"], e))
+    log("saved progress: cleared (SAVED PROGRESS read Clear, %s); the row is Keep again" % when)
 
 
 # ============================================================================ co-op and teams (PAD-2137)
@@ -2195,6 +2254,7 @@ def _runtime_class(base):
                                                      "player": _player_index, "item": _item, "priority": PRIORITY,
                                                      "running": _running_modes,
                                                      "side": lambda g: self.pad_side_key()}), modes)
+            self.blocks.store = SAVED["store"]                         # PAD-2133: None when the row is off
             want_all = any("valid_playfield" in m.get("start_on", ()) for m in modes) or any(
                 m["blocks"].any_switch() for m in self.blocks.modes)
             names = list(_switch_names(game).values()) if want_all else []
@@ -2279,6 +2339,7 @@ def _runtime_class(base):
                 m.update(combo_at=0, ran_game=False, score_fired=set(), runs_game=0, ended_at=0.0, side_st={})
                 for a in m.get("start_also", ()):
                     a["got"] = 0
+            saved_check("a game start")                                # PAD-2133: before the saved values are read
             self.blocks.game_start()
             log("game starting: start counts reset")
 
@@ -2441,6 +2502,7 @@ def _runtime_class(base):
 
         def evt_game_ending(self):
             self.pad_stop_all("the game ended")         # PAD-2137: a mode's end counts go in the report
+            self.blocks.game_end()                      # PAD-2133: the last player's saved values
             self.pad_coop_scores()
             self.pad_feed("game_end")
             if COOP["game"]:

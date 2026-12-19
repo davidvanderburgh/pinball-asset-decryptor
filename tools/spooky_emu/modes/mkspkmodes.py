@@ -227,7 +227,7 @@ TITLE_REPEATABLE = ("attract_item",)
 ATTRACT_ENGINES = ("proc", "freewpc", "unity", "godot")
 ATTRACT_KEYS = ("attract_item", "attract_every")
 #: what the build writes into the staged title.cfg (never the person's)
-BUILD_TITLE_KEYS = ("points_scale", "trace_game", "trace_version")
+BUILD_TITLE_KEYS = ("points_scale", "trace_game", "trace_version", "saved")    # saved: PAD-2133
 #: JJP keys the Spooky runtime does not run yet (docs/plans/spooky_modes.md ticket 8)
 NOT_YET = tuple(k for k in MJ.KEYS if k not in KEYS)
 
@@ -633,6 +633,10 @@ def check_modes(mode_dir, port=None, blocks=True):
                 if _not_here(k, port, v):
                     problems.append("title.cfg:%d: %s" % (n, _not_here(k, port, v)))
                     continue
+                if k == "saved":                         # PAD-2133
+                    problems.append("title.cfg:%d: the build turns on the Saved Progress row itself when a mode "
+                                    "keeps a saved variable; take the line out" % n)
+                    continue
                 if k in BUILD_TITLE_KEYS:
                     problems.append("title.cfg:%d: %s is the game's own (its port report says it); take "
                                     "the line out" % (n, k))
@@ -819,8 +823,9 @@ def start_text(m):
 
 
 # ============================================================================ stage and build
-def title_cfg_text(mode_dir, port):
-    """The staged title.cfg: the person's, plus what the runtime needs from the port report."""
+def title_cfg_text(mode_dir, port, modes=()):
+    """The staged title.cfg: the person's, plus what the runtime needs from the port report (and, PAD-2133, from
+    *modes*: ``saved = 1`` puts the Saved Progress row on the settings page)."""
     text = ""
     p = os.path.join(mode_dir, "title.cfg")
     if os.path.isfile(p):
@@ -832,7 +837,16 @@ def title_cfg_text(mode_dir, port):
     text += "# written by mkspkmodes.py from the port report\npoints_scale = %d\n" % int(port.get("points_scale") or 1)
     if port.get("game"):        # the input trace's title and version (PAD-1806)
         text += "trace_game = %s\ntrace_version = %s\n" % (port["game"], port.get("version", ""))
+    text += "".join("%s\n" % l for l in saved_lines(modes, port))       # PAD-2133
     return text
+
+
+def saved_lines(modes, port):
+    """PAD-2133: ``saved = 1`` (the settings page's Saved Progress row, Keep / Clear) when a mode keeps a variable
+    on the machine; none on pinHeck, which has no settings page and no storage."""
+    if engine(port) not in spk().SAVED_ENGINES:          # parity: pinHeck's board has no file system or page
+        return []
+    return ["saved = 1"] if any(m.get("_blocks") and spk().uses_saved(m["_blocks"]) for m in modes or ()) else []
 
 
 def video_files(mode_dir, slug):
@@ -927,7 +941,7 @@ def pad_files(mode_dir, port):
                ("lightshow.py", os.path.join(PROC, "lightshow.py"), 0o644)]                # PAD-2139: light shows
     else:
         out = [("padunity.so", rt[0], 0o755), ("PadModes.dll", rt[1], 0o644)]
-    out.append(("modes/title.cfg", title_cfg_text(mode_dir, port).encode("utf-8"), 0o644))
+    out.append(("modes/title.cfg", title_cfg_text(mode_dir, port, modes).encode("utf-8"), 0o644))
     if os.path.isfile(os.path.join(mode_dir, FEED_CFG)):      # PAD-2101: the score feed, read beside the modes
         out.append(("modes/" + FEED_CFG, os.path.join(mode_dir, FEED_CFG), 0o644))
     if os.path.isfile(os.path.join(mode_dir, LIGHTS_FILE)):   # PAD-2139: the title's light shows
@@ -944,7 +958,7 @@ def pad_files(mode_dir, port):
         out.append(("modes/" + m["file"], os.path.join(mode_dir, m["file"]), 0o644))
         if m.get("_blocks"):                           # PAD-2039: its program as the runtime reads it
             out.append(("modes/" + m["file"][:-5] + spk().BLK,
-                        spk().blk_text(m["_blocks"], port).encode("utf-8"), 0o644))
+                        spk().blk_text(m["_blocks"], port, spk().mode_slug(m["file"])).encode("utf-8"), 0o644))
             for n in spk().files_used(m["_blocks"]):
                 if n not in sent and os.path.isfile(os.path.join(mode_dir, n)):
                     sent.add(n)
@@ -1047,7 +1061,7 @@ def build_prg_of(prg, modes, port, mode_dir=None):
     musicmode go in too (PAD-2134)."""
     for m in modes:                                     # PAD-2039: its program as padblocks.c reads it
         if m.get("_blocks"):
-            m["_blk"] = spk().blk_text(m["_blocks"], port)
+            m["_blk"] = spk().blk_text(m["_blocks"], port, spk().mode_slug(m.get("file")))
     sounds = _sounds_cfg(mode_dir)
     title = None
     if sounds is not None:

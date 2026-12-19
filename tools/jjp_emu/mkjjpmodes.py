@@ -451,6 +451,7 @@ TITLE_KEYS = collections.OrderedDict([
     # PAD-1997: what the owner calls this version of the folder: the stick and the build show it on the machine
     ("version", "text"),
     ("coil_holds", ("on", "off")),
+    ("saved_progress", ("on", "off")),                             # PAD-2133: the SAVED PROGRESS row on or off
     ("input_trace", ("on", "off")),                                # PAD-1805: jjp_trace.c reads it
     ("game_type_normal", "text"), ("game_type_title", "text"),     # PAD-1512: the attract menu's lines
     # PAD-1512: the attract menu's look (MODES.md "The game type menu's look")
@@ -788,6 +789,32 @@ def coop_rows(title_cfg):
     d = COOP_NAMES[got[1]]
     return [{"key": COOP_ROW[0], "label": COOP_ROW[1], "values": list(COOP_NAMES), "default": d,
              "help": stock_help(COOP_ROW[2], d)}]
+
+
+# ---- PAD-2133: saved progress (a blocks variable kept over games and power cycles) -------------------------------
+# The row is on when a mode's code saves progress (it calls jm_saved_put: a blocks mode with a saved or saved_all
+# variable) or title.cfg says saved_progress = on.  Clear empties the machine's store, then the row reads Keep again.
+SAVED_NAMES = ("Keep", "Clear")
+#: the row (jjpmodes.c sv_rows, word for word): key, label, help without its "<default> by default."
+SAVED_ROW = ("saved", "Saved Progress", "Clear wipes saved mode progress.")
+SAVED_HEADING = "SAVED PROGRESS"
+
+
+def saved_on(title_cfg, uses_saved=False):
+    """Whether the Saved Progress row shows: a mode saves progress (*uses_saved*), or title.cfg saved_progress."""
+    v = (title_cfg.get("saved_progress", "") or "").strip().lower()
+    if v:
+        return v not in ("off", "no")
+    return bool(uses_saved)
+
+
+def saved_rows(title_cfg, uses_saved=False):
+    """[{key, label, values, default, help}]: the Saved Progress row when it shows (Clear by default)."""
+    if not saved_on(title_cfg, uses_saved):
+        return []
+    d = SAVED_NAMES[1]
+    return [{"key": SAVED_ROW[0], "label": SAVED_ROW[1], "values": list(SAVED_NAMES), "default": d,
+             "help": stock_help(SAVED_ROW[2], d)}]
 
 
 # ---- PAD-2137: online co-op counts (PAD-1479's mode-file lines) ----------------------------------------------------

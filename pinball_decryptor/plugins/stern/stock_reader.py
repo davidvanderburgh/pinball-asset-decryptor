@@ -106,6 +106,7 @@ KNOWN_STOCK = {
     "91fb0281b13b607d400fb1b971e9e04c2f71568d": "star_wars_2025_le 0.96.0",
     "61ab788cc875c7b9357128ba79e8a28deb022861": "star_wars_2025_le 0.98.0",
     "2c9070fbd10913ecb3a25d93a7fc5cc2eea74bde": "star_wars_2025_pro 0.84.0",
+    "7baea3b49f598d860abc983a94f43393e987bdbb": "star_wars_2025_pro 0.98.0",   # PAD-2204
     "ceb8d70b73a63698d06afddfe571c1bbab775c0a": "star_wars_elg 1.10.0",
     "a3b67ca1f27d43de47bb15f73cc2a7808ea36439": "transformers_mtmte_le 0.96.0",
     "a7343255a4aee1da2ba4c94f8cd2b331e00025bb": "transformers_mtmte_le 1.00.0",   # PAD-2204

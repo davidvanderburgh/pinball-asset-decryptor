@@ -324,7 +324,7 @@ def test_coop_goes_on_the_spike3_titles_whose_port_reads_the_button():
     assert on == ["fallout_le_0_82_spike3", "fallout_le_0_83_spike3", "pokemon_le_0_82_spike3", "pokemon_le_0_87_spike3",   # PAD-2002: + 5
                   "pokemon_le_0_88_spike3", "pokemon_pro_0_87_spike3", "pokemon_pro_0_88_spike3",   # PAD-2016: 0.88
                   "star_wars_2025_le_0_96_spike3", "star_wars_2025_le_0_98_spike3",   # PAD-2204: 0.98
-                  "star_wars_2025_pro_0_84_spike3", "star_wars_elg_1_10_spike3",
+                  "star_wars_2025_pro_0_84_spike3", "star_wars_2025_pro_0_98_spike3", "star_wars_elg_1_10_spike3",
                   "transformers_mtmte_le_0_96_spike3", "transformers_mtmte_le_1_00_spike3",
                   "walking_dead_remastered_le_0_92_spike3",
                   "walking_dead_remastered_le_0_95_spike3"]   # PAD-2204: 0.95
@@ -385,7 +385,7 @@ def test_handicaps_go_on_the_titles_that_take_coop():
     assert on == ["fallout_le_0_82_spike3", "fallout_le_0_83_spike3", "pokemon_le_0_82_spike3", "pokemon_le_0_87_spike3",
                   "pokemon_le_0_88_spike3", "pokemon_pro_0_87_spike3", "pokemon_pro_0_88_spike3",   # PAD-2016: 0.88
                   "star_wars_2025_le_0_96_spike3", "star_wars_2025_le_0_98_spike3", "star_wars_2025_pro_0_84_spike3",
-                  "star_wars_elg_1_10_spike3", "transformers_mtmte_le_0_96_spike3", "transformers_mtmte_le_1_00_spike3",
+                  "star_wars_2025_pro_0_98_spike3", "star_wars_elg_1_10_spike3", "transformers_mtmte_le_0_96_spike3", "transformers_mtmte_le_1_00_spike3",
                   "walking_dead_remastered_le_0_92_spike3", "walking_dead_remastered_le_0_95_spike3"]   # PAD-2204: 0.95
     assert "handicaps" not in S3M.FAMILY_LEFT_OUT
 
@@ -395,7 +395,8 @@ def test_the_handicaps_player_byte_is_the_ports_own_player():
     player up, the ball the next byte; proven on the rig for each with a card here)"""
     from pinball_decryptor.plugins.stern import mode_project as MP
     for key in ("pokemon_le_0_82_spike3", "pokemon_le_0_87_spike3", "pokemon_pro_0_87_spike3",
-                "star_wars_2025_le_0_96_spike3", "star_wars_2025_le_0_98_spike3", "star_wars_2025_pro_0_84_spike3"):
+                "star_wars_2025_le_0_96_spike3", "star_wars_2025_le_0_98_spike3", "star_wars_2025_pro_0_84_spike3",
+                "star_wars_2025_pro_0_98_spike3"):
         port = MP.read_port(MP.port_path(MP.profiles()[key]))
         assert port["data"]["coop_player"] == port["data"]["cur_player"], key
         assert "coop_player_change" in port["site"] and "coop_add_player" in port["site"], key   # PAD-2002

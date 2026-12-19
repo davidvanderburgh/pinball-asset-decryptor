@@ -366,6 +366,7 @@ SPEAK_CARRIERS_A64 = {
     "star_wars_2025_le_0_96_spike3": (232, 281, 622, 701, 98),
     "star_wars_2025_le_0_98_spike3": (233, 282, 624, 703, 99),   # PAD-2204: the rig census (0.96's +1 or +2)
     "star_wars_2025_pro_0_84_spike3": (224, 269, 557, 636, 93),
+    "star_wars_2025_pro_0_98_spike3": (233, 282, 624, 703, 99),   # PAD-2204: the rig census (the LE 0.98's: its code)
     "transformers_mtmte_le_0_96_spike3": (867, 865, 841, 874, 1058),
     "transformers_mtmte_le_1_00_spike3": (900, 898, 874, 907, 1091),   # PAD-2204: each 0.96's + 33
     "walking_dead_remastered_le_0_92_spike3": (596, 775, 83, 160, 221),

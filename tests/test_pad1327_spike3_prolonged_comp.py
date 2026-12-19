@@ -406,7 +406,8 @@ OFFERED3 = {"star_wars_elg_1_10_spike3", "fallout_le_0_82_spike3", "fallout_le_0
             "pokemon_le_0_88_spike3", "pokemon_pro_0_88_spike3",   # PAD-2016: Pokemon LE and Pro 0.88
             "walking_dead_remastered_le_0_95_spike3",   # PAD-2204: Walking Dead 0.95
             "transformers_mtmte_le_1_00_spike3",
-            "star_wars_2025_le_0_98_spike3"}   # PAD-2204: Star Wars LE 0.98 (COMPETITION is index 3 there)
+            "star_wars_2025_le_0_98_spike3",
+            "star_wars_2025_pro_0_98_spike3"}   # PAD-2204: Star Wars LE 0.98 (COMPETITION is index 3 there)
 
 
 def test_star_wars_2025_pros_bus_events_are_one_lower_past_56():

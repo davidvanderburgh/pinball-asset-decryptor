@@ -1247,6 +1247,33 @@ Proof (2026-12-19, Spike 3 rig, hidden and MUTED, this build's mode64.so, the ca
 - Screen game: 15 of 16. The one miss is the control's check that a Start the game hears adds player 2, which fails
   the same way on Fallout 0.82 and 0.83 with today's rig.
 
+### Star Wars 2025 Pro 0.98 (PAD-2204)
+
+`ports/spike3/star_wars_2025_pro-0.98.port` (the card `star_wars_2025_pro-0_98_0_spike3`, program sha1 7baea3b4...).
+Pro 0.98 runs LE 0.98's code, not Pro 0.84's. `s3port.py` paired 14,485 of its functions with the LE 0.98 program
+(10,891 with Pro 0.84's, 16 sites left unplaced), `fuzzy.py` placed all ten of LE 0.98's hand-placed sites at 32 of 32
+words, and the start menu's frame and the challenge scores gate match LE 0.98's word for word. So the port's sites,
+data, values and events are LE 0.98's at Pro 0.98's own addresses (message table 0x00902058, BALL %d 1256, challenge
+scores table 0x008f42b0), and its switch, lamp and cabinet-light lines are Pro 0.84's: the census found the same 27
+switch ids. The cabinet buttons are the LE's (Action is LOCKDOWN BUTTON, 26). `titles/star_wars_2025_pro.env` now
+defaults to the 0.98 card and port.
+
+Proof (2026-12-19, Spike 3 rig, hidden and MUTED, this build's mode64.so, the card in the shared store):
+- CLOCK TEST scored 6 shots (+21,000,000) and ended on its clock.
+- MB TEST asked for 3 balls, 3 in play, scored 3 shots (+6,000,000); "ours is over" at one ball. A stacked multiball
+  was held back while it ran (a multiball is running), then started on its trigger and ended on its clock.
+- Ball save: SAVE TEST's 15 s save, the game saving; the drain inside it was served back and the drain after it ended
+  the ball. SAVE CONTROL ended its ball at its first drain.
+- Spare I/O: 84 switches in the switch struct; spare input 9:13 closed and opened, outputs 1:1, 8:6 and 9:5 took one
+  command each, as on 0.84.
+- PAD CHALLENGE: MODE CHALLENGE appended as entry 8 of 8 (caption CHALLENGE, entry PAD CHALLENGE), picked, its clock
+  ended it, and its own high score went in category 1's place. The rig opens this menu with the flippers.
+- CLIP TEST: the video bank is 0.84's (4b0834cc); the clip covered 53% of the glass after the mode started, 0% before.
+- EDITION and MUSIC MODE: new on the Pro. 0.84's menu had no setting to spare; 0.98's (the LE 0.98's) has one. MUSIC
+  MODE set to 3, 1 and 2 (mode 2's tone played) and EDITION to 2, each read back from the store.
+- Spoken scores: carriers 233 282 624 703 99, the LE 0.98's (the rig census).
+- Screen game: 16 of 16, the control included (a coin first: the game is not on free play).
+
 ### Fallout LE 0.83 (PAD-2204)
 
 `ports/spike3/fallout_le-0.83.port` (the card `fallout_le-0_83_0_spike3`, program sha1 47f13be3...), Stern's

@@ -16,7 +16,7 @@ Stern ships: `.claude/skills/stern-new-builds/SKILL.md`, on top of
 | Godzilla Pro 1.17 | Spike 2 | 1.16 | ports shipped in PAD-2185; card ingested here |
 | Fallout LE 0.83 | Spike 3 | 0.82 | supported (PAD-2204) |
 | Star Wars FotE LE 0.98 | Spike 3 | 0.96 | supported (PAD-2204), plus Editions and Music Mode |
-| Star Wars FotE Pro 0.98 | Spike 3 | 0.84 | card ingested; support to do |
+| Star Wars FotE Pro 0.98 | Spike 3 | 0.84 | supported (PAD-2204), plus Editions and Music Mode |
 | Transformers MTMTE LE 1.00 | Spike 3 | 0.96 | supported (ball save not proven: greyed) |
 | Walking Dead Remastered LE 0.95 | Spike 3 | 0.92 | supported (PAD-2204) |
 
@@ -54,7 +54,7 @@ Order: Walking Dead 0.95, Transformers 1.00, Fallout 0.83, Star Wars LE
 - [x] Transformers MTMTE LE 1.00 (all but ball save, which the game's own save hides in the rig: greyed)
 - [x] Fallout LE 0.83
 - [x] Star Wars FotE LE 0.98 (every 0.96 part, plus Editions and Music Mode)
-- [ ] Star Wars FotE Pro 0.98
+- [x] Star Wars FotE Pro 0.98 (every 0.84 part, plus Editions and Music Mode; the LE 0.98's code)
 
 ## Editions and Music Mode walk
 

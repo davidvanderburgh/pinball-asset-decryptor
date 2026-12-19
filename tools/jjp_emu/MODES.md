@@ -1382,6 +1382,26 @@ Stern the jukebox has no song modes to ride, so the person marks the game sounds
 "Plays jukebox songs", the sidecar's `jukebox_music`). Sounds under JJP's `system/` are the machine's own and keep
 playing as they are.
 
+Each runtime reads `modes/sounds.cfg` at start, adds a MUSIC MODE row (the cfg's names, mode 1 the game's own sounds
+by default) and a LOUDNESS row per music mode (-12 to +12 dB, 0 by default) to PAD's page, saves them with its other
+rows, and logs one line per swap: `sounds: <key> -> <file> (music mode n)`.
+
+- **JJP** (`padsounds.h` in `jjpmodes.c`): the CUSTOM CODE rows `musicmode` and `mloud1`..`mloudN`.
+- **Pinball Brothers** (`tools/padvm/pbsounds.h`): swaps at the mixer (SDL_RWFromFile, Mix_LoadWAV_RW,
+  Mix_PlayChannelTimed, and music through Mix_LoadMUS / Mix_PlayMusic); shots come from `pm_edge` (`sndshot` lines
+  from `mkpbmodes`). The page now draws for a title with sounds and no modes.
+- **Spooky Unity** (`PadSounds.cs` in `PadModes.dll`): polls the game's AudioSources; a sound played with
+  PlayOneShot is not seen and keeps playing as it is. A shot's mode is matched against `Glue.RunningModes()`.
+- **Spooky Godot** (`pad_modes.gd`): this Godot cannot load an external Ogg, so Godot titles take wav or mp3;
+  effect loudness is written into the sound (up to 4 MB).
+- **Spooky P-ROC** (`padmodes_proc.py`): wraps the game's sound player; above 0 dB is capped at the game's full volume.
+- **Spooky pinHeck** (`pinheck/padsounds.c`, `padheck.c`): the build points the stock program's `link_send` calls at
+  `pad_link_send`, which renames the 3-letter sound (commands 1, 8, 0x0D, 9; the bit-7 flags kept). The new wavs go
+  on the card beside the PRG under free names in the port's first sound folder (`SFX/_F<f>/<f>ZZ.wav`, counting
+  down). No operator page: the title.cfg key `musicmode = n` (1-8) picks the music mode, the person's first mode by
+  default, and loudness is baked. No attract flipper sounds (the cabinet buttons are shift-register bits with no RAM
+  address), and shot sounds play in any mode.
+
 ## How a mode behaves
 
 * A custom mode runs while a ball is in play and ends with the ball, as the

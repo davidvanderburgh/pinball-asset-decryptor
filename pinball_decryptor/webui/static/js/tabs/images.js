@@ -34,6 +34,7 @@ const FONTS_TIP = "Preview any game font (type your own text, rendered from the 
 const MORE_TIP = "More: Export CSV, Clear replacements…, Save / load settings";
 const CSAVE_TIP = "Save a copy of every picture with a color profile attached (green palette), with that profile baked in, into a folder you pick. To save others, select them, right-click and save them. The project and the card are not changed.";
 const CSV_TIP = "Save every row of the list as a spreadsheet (CSV), exactly as it reads here.";
+const ANIM_TIP = "Puts a folder of your own pictures into every frame of this animation, in name order (frame2 comes before frame10). Each one is fitted into its frame keeping its shape. Nothing changes until you confirm.";
 const FOLDER_TIP = "Pick a folder of your own files and each one becomes the replacement for the slot with the same name — for a whole set you reworked outside the app, like every clip made black and white. The file type and capital letters don't have to match (Intro.mp4 is used for Intro.mov and converted to suit it), and subfolders are fine. Nothing changes until you confirm, and every file left out is named in the log.\n\nKeep the extract's own files where they are: files dropped into the project folder only count under the card's exact name.";
 const ORIGINALS_TIP = "Find the files your replacements were made from in a folder of your own, by how they look: the names don't matter.\n\nFor picks that are copies off a card, like the ones \"Transfer Mods to New Version\" takes from an extract of a built card: those pictures were already squeezed into the card's format once by the Write that built that card. With your own files picked instead, the next Write converts from them. Nothing changes until you press Use.";
 const SAME_TIP = "Compare every replacement on this tab with the game's own picture it replaces, pixel for pixel, and clear the ones that are the same picture, “Correct its colors for the machine” on or not. A file saved again (other bytes, same pixels) counts as the same. You see how many first and nothing is cleared until you say yes; your own files are untouched.";
@@ -801,12 +802,15 @@ export default function ImagesTab() {
           <span class="grow"></span>
           ${prevRel && p.pixel ? html`<${Button} size="sm" kind="ghost" icon="brush" onClick=${() => setPixel(prevRel)} disabled=${running}
             title=${PIXEL_TIP}>Edit pixels…<//>` : null}
+          ${prevRel && p.anim ? html`<${Button} drop size="sm" kind="ghost" icon="folder" onClick=${() => call("images.from_animation", prevRel)} disabled=${running}
+            title=${ANIM_TIP}>Replace animation…<//>` : null}
           ${prevRel ? html`<${Button} drop size="sm" onClick=${() => call("images.choose", prevRel)}>Choose…<//>` : null}
           ${prevRel && p.clearable ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("images.clear_one", prevRel)}>Clear replacement<//>` : null}
         </div>
-        ${p.hdr_note || p.scenes ? html`<div class="small img-on">
+        ${p.hdr_note || p.scenes || p.anim ? html`<div class="small img-on">
           ${p.hdr_note ? html`<div class="img-shared">${p.hdr_note}</div>` : null}
           ${p.scenes ? html`<div class="muted img-scenes" ...${tip(SCENES_TIP)}>${p.scenes}</div>` : null}
+          ${p.anim ? html`<div class="img-anim">${p.anim.text}</div>` : null}
         </div>` : null}
         ${p.keep || p.color ? html`<div class="img-rk img-opts">
           ${p.keep ? html`<div class="img-keeprow">

@@ -224,10 +224,11 @@ def test_a_picture_drawn_by_size_says_the_same(window):
     w.answers.append(rep)
     assert w.call("images.choose", ICON_REL) == ICON_REL
     assert w.call("images.set_keep", ICON_REL, True) is not False
-    # placed full size where the original was (a new pick), so the game shows all of it
+    # placed full size where the original was (a new pick); PAD-2211: at 131x74 on a 64x32 screen most of it is
+    # off the glass, and the hint says so instead of "PAD writes it as it is"
     assert w.state("images")["preview"]["keep"]["text"].endswith(
-        "the game shows it at its own size (placed full size where the original was): PAD writes it as it is. "
-        "Make it smaller or bigger on the Scenes tab.")
+        "At its own size the game draws it about 131×74 (the screen is 64×32), so most of it is off screen. "
+        "Untick Imported size to fit it into the original's place.")
     assert w.window.pending_image_assignments(assets)[2] == frozenset({ICON_REL})
 
 

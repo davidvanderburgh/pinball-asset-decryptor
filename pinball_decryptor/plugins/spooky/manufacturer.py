@@ -29,6 +29,11 @@ _GAMES = tuple(sorted(
 ))
 
 
+
+# PAD-2134: why a pinHeck game has no attract flipper sounds
+PINHECK_NO_ATTRACT = ("This game reads its flipper buttons in a way PAD cannot follow in attract mode, so it cannot "
+                      "play sounds on them there.")
+
 class SpookyManufacturer(Manufacturer):
     key = "spooky"
     display = "Spooky Pinball"
@@ -160,7 +165,15 @@ class SpookyManufacturer(Manufacturer):
         except Exception:                                   # noqa: BLE001 - a project the reader cannot place
             label = ""
         why = SM.sounds_refusal(label)
-        return MS.offer(rels, why, port=SM.load_port(label) if label and not why else None, project=assets_dir,
+        port = SM.load_port(label) if label and not why else None
+        if port and SM.mk().engine(port) == "pinheck":
+            # parity: pinHeck has no operator page and reads its cabinet buttons off a shift register
+            o = MS.offer(rels, why, port=port, project=assets_dir,
+                         attract_why=PINHECK_NO_ATTRACT,
+                         picks="the musicmode line in the title's title.cfg (your first mode unless you change it)")
+            o["shot_modes"] = [MS.ANY_MODE] if o.get("shot_modes") else []
+            return o
+        return MS.offer(rels, why, port=port, project=assets_dir,
                         picks="the MUSIC MODE row on PAD's page of the operator menu")
 
     def video_slot_dirs(self, assets_dir):

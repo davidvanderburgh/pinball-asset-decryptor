@@ -219,8 +219,11 @@ def create_zip(source_dir, out_path, progress_cb=None, pad_modes=None,
     ``pad/`` folder: its ``rewrite(rel, data)`` turns the card's PRG into the modes PRG
     (``rewrite.names``: the file names it takes, matched whatever their case).
     *replace*: ``{relative path: bytes}`` written in place of those files
-    (PAD-2140: the Default Settings tab's templates)."""
+    (PAD-2140: the Default Settings tab's templates).  A pinHeck card's *pad_modes* files (PAD-2134: the
+    person's sounds, ``(path on the card, file)``) go beside its PRG, in place of any there already."""
     all_files, _all_dirs = _scan_for_modes(source_dir, pad_modes)
+    if pad_modes and not pad_modes[2] and pad_modes[0]:
+        extras = list(extras or ()) + _pinheck_card_files(all_files, pad_modes)
     all_files = _without_extras(all_files, extras)
     replace = _less_extras(replace, extras)
 
@@ -260,6 +263,14 @@ def create_zip(source_dir, out_path, progress_cb=None, pad_modes=None,
             zf.write(full, rel)
             if progress_cb:
                 progress_cb(i + 1, total, rel)
+
+
+def _pinheck_card_files(all_files, pad_modes):
+    """[(arc, file, mode)]: a pinHeck card's new sound files (PAD-2134), in the folder its PRG is in."""
+    names = {n.upper() for n in getattr(pad_modes[1], "names", ())}
+    prg = next((rel.replace("\\", "/") for _full, rel in all_files if os.path.basename(rel).upper() in names), "")
+    base = prg.rsplit("/", 1)[0] + "/" if "/" in prg else ""
+    return [(base + f[0], f[1], f[2] if len(f) > 2 else 0o644) for f in pad_modes[0]]
 
 
 def _add_pad_modes_zip(zf, pad_modes):

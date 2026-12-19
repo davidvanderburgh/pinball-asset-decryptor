@@ -735,12 +735,11 @@ def sync_clips(label, project, log=None, cancel=None):
 
 
 # ---- music modes and sounds (PAD-2134, :mod:`..mode_sounds`) ------------------------------------------------------
-SOUNDS_PINHECK = ("Music modes and the other sound options do not work on %s yet: its sounds are played by the "
-                  "board's own sound processor, which the app does not reach yet.")
 
 
 def sounds_refusal(label):
-    """Why *label*'s game cannot have music modes and the other sound options, or ``""`` (Unity, Godot, P-ROC)."""
+    """Why *label*'s game cannot have music modes and the other sound options, or ``""`` (Unity, Godot, P-ROC,
+    pinHeck)."""
     from .. import mode_sounds as MS
     if not label:
         return MS.NO_TITLE
@@ -749,9 +748,7 @@ def sounds_refusal(label):
     if not port:
         return MS.NO_PORT % name
     eng = mk().engine(port)
-    if eng == "pinheck":
-        return SOUNDS_PINHECK % name  # parity: PAD-2134 step 5, the pinHeck sound board trampoline
-    if eng not in ("unity", "godot", "proc"):
+    if eng not in ("unity", "godot", "proc", "pinheck"):
         return MS.NO_PORT % name
     return ""
 
@@ -790,12 +787,16 @@ def write_pad_modes(label, folder=None):
             if rel.replace("\\", "/").rsplit("/", 1)[-1].upper() != want:
                 return data
             try:
-                return m.build_prg_of(data, modes, port)
+                return m.build_prg_of(data, modes, port, d)
             except m.Refused as e:
                 raise ValueError(str(e))
         rewrite_prg.names = {want}
         rewrite_prg.modes = len(modes)
-        return [], rewrite_prg, None, []
+        try:                                            # PAD-2134: the person's sounds go on the card beside the PRG
+            card = m.pinheck_card_files(d, port)
+        except m.Refused as e:
+            raise ValueError(str(e))
+        return card, rewrite_prg, None, []
     try:
         files = m.pad_files(d, port)
     except m.Refused as e:

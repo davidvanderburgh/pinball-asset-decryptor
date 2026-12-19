@@ -78,7 +78,7 @@ def test_the_runtime_reads_the_table_before_the_blocks():
     assert "R.m[i].mb_until = now + 1000u * m_mb_save(i)" in src and "m_complete(i) && R.m[i].made >= m_complete(i)" in src
     assert "u32 at = blk_section(), k;" in open(os.path.join(PH_DIR, "padblocks.c"), encoding="utf-8").read()
     ph_src = open(os.path.join(PH_DIR, "pinheck.py"), encoding="utf-8").read()
-    assert "pack_data(modes, port, off) + pack_levels(modes, title) + pack_blocks(modes, port)" in ph_src
+    assert "pack_data(modes, port, off) + pack_levels(modes, title) + snd + pack_blocks(modes, port)" in ph_src  # PAD-2134: the sounds between
 
 
 def _game(ph, port, modes, title):

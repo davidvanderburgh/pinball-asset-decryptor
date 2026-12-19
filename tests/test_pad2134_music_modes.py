@@ -120,7 +120,7 @@ def test_spooky_refusals():
                   "rick_and_morty-2022.09.02"):
         assert SM.sounds_refusal(label) == "", label
     assert SM.sounds_refusal("") == MS.NO_TITLE
-    assert SM.sounds_refusal("jetsons-V004").startswith(SM.SOUNDS_PINHECK.split("%")[0])
+    assert SM.sounds_refusal("jetsons-V004") == ""             # pinHeck too (step 5)
     assert SM.sounds_refusal("nosuch-1.0")
 
 

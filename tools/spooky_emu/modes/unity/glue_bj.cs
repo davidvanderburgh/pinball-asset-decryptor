@@ -173,6 +173,15 @@ public static class Glue {
     public static int NumPlayers() { return HasPlayers() ? Machine.game.players.Count : 0; }
     static global::Player Up() { return HasPlayers() ? Machine.game.currentPlayer : null; }
     public static int BallsPerGame() { return Settings.balls_per_game; }
+    // PAD-2132: practice mode - this ball is the player's last; the game's own count back at the game's end
+    static int bpgWas = -1;
+    public static string LastBall() {
+        if (!HasPlayers()) return null;
+        if (bpgWas < 0) bpgWas = Settings.balls_per_game;
+        Settings.balls_per_game = Math.Max(1, Ball());
+        return "balls per game " + bpgWas + " -> " + Settings.balls_per_game;
+    }
+    public static void LastBallUndo() { if (bpgWas >= 0) Settings.balls_per_game = bpgWas; bpgWas = -1; }
     public static int Ball() { var p = Up(); return p == null ? 0 : p.CurrentBall; }
     public static int Player() { return HasPlayers() ? Machine.game.current_player_index : 0; }
     public static int ExtraBallsLeft() { var p = Up(); return p == null ? 0 : p.extra_balls; }

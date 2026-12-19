@@ -211,10 +211,15 @@ func _ready() -> void:
 	if _Ev.has_signal("quick_clip"):
 		_Ev.quick_clip.connect(_on_quick_clip)
 	_feed_join()       # PAD-2101: the score feed, modes or none
+	_Ev.ball_ending.connect(pr_ball_end)      # PAD-2132: practice mode, the flippers back on
+	_Ev.ball_ended.connect(pr_ball_end)
+	_Ev.game_ended.connect(pr_game_end)      # after the feed, which posts no practice game
 	_trace_join()
 	co_ready()         # PAD-2137: co-op's records
 	_Ev.game_ended.connect(co_game_end)
 	if lv_hc_on or lv_df_on or co_on or sv_on:     # PAD-2130: the operator's page, in attract
+		page_setup()
+	elif pr_on:                          # PAD-2132: practice mode alone
 		page_setup()
 	elif snd_rows_on():                   # PAD-2134: the music mode rows alone
 		page_setup()
@@ -742,6 +747,7 @@ func _on_game_started() -> void:
 		for a in m["start_also"]:
 			a["got"] = 0
 	sv_check("a game start")      # PAD-2133: before the saved values are read
+	pr_game_start()      # PAD-2132: a practice game when the menu was on a mode
 	if blocks != null:
 		blocks.game_start()
 	plog("game_started: start counts reset")
@@ -768,6 +774,7 @@ func _on_ball_started(shoot_again) -> void:
 			m["hits"] = 0
 			for a in m["start_also"]:
 				a["got"] = 0
+	pr_ball_start()      # PAD-2132: the pick starts, and this ball is the last
 	_event("ball_start")
 	if _Game.ball == 1 and not shoot_again:
 		_event("first_ball")
@@ -1358,6 +1365,8 @@ func _process(delta: float) -> void:
 	snd_tick()          # PAD-2134: ours in place of the game's voice and music
 	if page_ready:      # PAD-2130: the operator's page, in attract
 		page_tick()
+		if pr_on:
+			pr_tick()      # PAD-2132
 	if co_in_game or co_until > 0.0:      # PAD-2137
 		co_tick()
 	if not at_items.is_empty():      # PAD-2136
@@ -1548,7 +1557,11 @@ func load_levels(title: Dictionary) -> void:
 	co = co_def
 	sv_on = str(title.get("saved", "0")).strip_edges() == "1"      # PAD-2133
 	sv = 1
-	if not (lv_hc_on or lv_df_on or co_on or sv_on):
+	pr_on = str(title.get("practice", "off")).strip_edges().to_lower() == "on"      # PAD-2132
+	pr_en = 1
+	pr_save = 0
+	pr_quit = 15
+	if not (lv_hc_on or lv_df_on or co_on or sv_on or pr_on):
 		return
 	var got := {}
 	if FileAccess.file_exists(settings_path):
@@ -1563,10 +1576,17 @@ func load_levels(title: Dictionary) -> void:
 		co = CO_KEYS.find(str(got["coop"]))
 	if str(got.get("saved_progress", "")) in SV_KEYS:      # PAD-2133: missing = Clear
 		sv = SV_KEYS.find(str(got["saved_progress"]))
+	if pr_on:      # PAD-2132
+		if str(got.get("practice", "")).strip_edges() == "off":
+			pr_en = 0
+		pr_save = pr_step(str(got.get("prsave", "")), PR_SAVES, 0)
+		pr_quit = pr_step(str(got.get("prquit", "")), PR_QUITS, 15)
 	plog("handicap %s, difficulty %s (title.cfg, then %s)%s" % [_hc_text() if lv_hc_on else "off",
 		DF_NAMES[lv_df] if lv_df_on else "off",
 		ProjectSettings.globalize_path(settings_path) if not got.is_empty() else "nothing saved",
 		(", co-op play " + CO_NAMES[co]) if co_on else ""])
+	if pr_on:
+		plog("practice: %s (ball save %d s, auto quit %d s)" % ["On" if pr_en == 1 else "Off", pr_save, pr_quit])
 
 
 # -> "saved to <path>" or "NOT saved (<why>)"; written to a temp file, then renamed over the old one
@@ -1582,6 +1602,8 @@ func save_levels() -> String:
 	text += snd_settings_text()      # PAD-2134
 	if sv_on:
 		text += "saved_progress = %s\n" % SV_KEYS[sv]      # PAD-2133
+	if pr_on:
+		text += "practice = %s\nprsave = %d\nprquit = %d\n" % ["on" if pr_en == 1 else "off", pr_save, pr_quit]      # PAD-2132
 	var tmp := settings_path + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
@@ -1689,6 +1711,10 @@ func page_rows() -> Array:
 		rows.append(["Co-op Play", CO_NAMES.duplicate(), co, -2])      # PAD-2137
 	if sv_on:
 		rows.append([SV_ROW, SV_NAMES.duplicate(), sv, -3])      # PAD-2133
+	if pr_on:      # PAD-2132
+		rows.append(["Practice Mode", ["Off", "On"], pr_en, -5])
+		rows.append(["Practice Ball Save", pr_secs(PR_SAVES), maxi(0, PR_SAVES.find(pr_save)), -6])
+		rows.append(["Practice Auto Quit", pr_secs(PR_QUITS), maxi(0, PR_QUITS.find(pr_quit)), -7])
 	return rows + snd_rows()      # PAD-2134
 
 
@@ -1701,6 +1727,12 @@ func page_put(row: Array, i: int) -> void:
 		co = i
 	elif row[3] == -3:
 		sv = i
+	elif row[3] == -5:      # PAD-2132
+		pr_en = i
+	elif row[3] == -6:
+		pr_save = PR_SAVES[i]
+	elif row[3] == -7:
+		pr_quit = PR_QUITS[i]
 	else:
 		lv_df = i
 
@@ -1849,6 +1881,236 @@ func page_draw() -> void:
 	_fit(labels["value"])
 	_fit(labels["timer"])
 	_draw_lines(cfg, at[0], at[1], at[2], [])
+
+
+
+# ------------------------------------------------------------------ practice mode (PAD-2132)
+# title.cfg practice = on.  Both flippers held 1.5 s in attract open a menu: NORMAL GAME, then each mode.  A game
+# started on a mode is a practice game: each ball plays that mode and is the player's last, the flippers go off when
+# the mode is over (or no flipper was pressed for the auto quit time), the score feed posts nothing of it, and 4 s
+# after it the menu is back on the same pick.  The Practice Mode, Practice Ball Save and Practice Auto Quit rows are
+# on the settings page.  tools/spooky_emu/modes/unity/PadModes.cs (Practice) is the reference.
+const PR_SAVES := [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60]
+const PR_QUITS := [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120]
+const PR_HOLD := 1.5
+const PR_IDLE := 30.0
+const PR_END_QUIET := 1.5
+const PR_START_WAIT := 5.0
+const PR_AGAIN_AFTER := 4.0
+var pr_on := false          # title.cfg practice = on
+var pr_en := 1              # the Practice Mode row: 0 Off, 1 On
+var pr_save := 0
+var pr_quit := 15
+var pr_game = null          # the practice game's pick (a mode), kept until the menu is back
+var pr_again = null
+var pr_again_at := -1.0
+var pr_open := false
+var pr_opening := false
+var pr_chord := false
+var pr_l := false
+var pr_r := false
+var pr_sel := 0
+var pr_held_at := -1.0
+var pr_last := 0.0
+var pr_ball_at := -1.0
+var pr_flip_at := 0.0       # the last flipper press (or the ball's start)
+var pr_end_at := -1.0
+var pr_started := false
+var pr_flip_off := false
+var pr_balls_old := -1
+
+
+static func pr_step(v: String, steps: Array, def: int) -> int:
+	var w := v.strip_edges()
+	if w.is_valid_int() and steps.has(w.to_int()):
+		return w.to_int()
+	return def
+
+
+func pr_secs(steps: Array) -> Array:
+	var out := []
+	for x in steps:
+		out.append("Off" if x == 0 else "%d s" % x)
+	return out
+
+
+func pr_active() -> bool:
+	return pr_on and pr_en == 1 and page_ready
+
+
+func pr_label(m: Dictionary) -> String:
+	var t := str(m.get("title", "")).strip_edges()
+	return (t if t != "" else str(m["name"])).to_upper()
+
+
+func pr_name() -> String:
+	return pr_label(all[pr_sel - 1]) if pr_sel > 0 and pr_sel <= all.size() else "NORMAL GAME"
+
+
+# once a frame, after the settings page
+func pr_tick() -> void:
+	var now := b_now()
+	var l := page_ready and _page_held(page_left)
+	var r := page_ready and _page_held(page_right)
+	var l_edge := l != pr_l
+	var r_edge := r != pr_r
+	pr_l = l
+	pr_r = r
+	if pr_game != null and game_on:
+		pr_play(now, l_edge or r_edge)
+		return
+	if not pr_active():
+		if pr_open:
+			pr_close("Practice Mode is Off")
+		return
+	if page_open or game_on or ball_live or video != null:
+		if pr_open:
+			pr_close("the settings page opened" if page_open else "a game started")
+		pr_held_at = -1.0
+		return
+	if pr_again_at > 0.0 and now >= pr_again_at:
+		pr_again_at = -1.0
+		pr_game = null
+		var i := all.find(pr_again)
+		pr_show(i + 1 if i >= 0 else 0, "the practice game is over - Start plays it again")
+		return
+	if not pr_open:
+		if l and r and _attract():
+			if pr_held_at < 0.0:
+				pr_held_at = now
+			elif now - pr_held_at >= PR_HOLD:
+				pr_held_at = -1.0
+				pr_opening = true
+				pr_show(0, "both flippers held")
+		else:
+			pr_held_at = -1.0
+		return
+	if l and r:
+		pr_chord = true
+	if l_edge or r_edge:
+		pr_last = now
+	if (l_edge and not l) or (r_edge and not r):      # a release
+		if pr_chord or pr_opening:
+			if not l and not r:
+				pr_opening = false
+				pr_chord = false
+		else:
+			var n := all.size() + 1
+			pr_sel = (pr_sel + 1) % n if r_edge and not r else (pr_sel + n - 1) % n
+			plog("practice: " + pr_name())
+			pr_draw()
+	if now - pr_last >= PR_IDLE and not l and not r:
+		pr_sel = 0
+		pr_close("%d s with no press" % int(PR_IDLE))
+
+
+func pr_show(s: int, why: String) -> void:
+	pr_open = true
+	pr_sel = s
+	pr_last = b_now()
+	plog("practice: menu OPEN (%s), %d of ours: %s" % [why, all.size(), pr_name()])
+	pr_draw()
+
+
+func pr_close(why: String) -> void:
+	pr_open = false
+	pr_chord = false
+	pr_opening = false
+	plog("practice: menu closed (%s)" % why)
+	draw()      # a mode's panel again, or none
+
+
+# The settings page's labels: the title, the line, the hint
+func pr_draw() -> void:
+	var cfg := {"panel_color": "000000"}
+	var at := _panel_box(cfg)
+	labels["title"].text = "PRACTICE  (%d of %d)" % [pr_sel + 1, all.size() + 1]
+	labels["value"].text = pr_name()
+	labels["timer"].text = "FLIPPERS: CHOOSE   START: PLAY"
+	labels["timer"].set_meta("secs", -2)
+	_fit(labels["title"])
+	_fit(labels["value"])
+	_fit(labels["timer"])
+	_draw_lines(cfg, at[0], at[1], at[2], [])
+
+
+# the game's start: a practice game when the menu was on a mode
+func pr_game_start() -> void:
+	pr_again_at = -1.0
+	pr_game = null
+	pr_flip_off = false
+	pr_started = false
+	pr_ball_at = -1.0
+	pr_end_at = -1.0
+	pr_balls_old = -1
+	if pr_active() and pr_open and pr_sel > 0 and pr_sel <= all.size():
+		pr_game = all[pr_sel - 1]
+	if pr_open:
+		pr_close("a practice game" if pr_game != null else "a normal game")
+	if pr_game != null:
+		plog("practice: \"%s\" picked - a practice game (ball save %d s, auto quit %d s)" % [pr_label(pr_game), pr_save, pr_quit])
+
+
+func pr_ball_start() -> void:
+	if pr_game == null:
+		return
+	pr_ball_at = b_now()
+	pr_flip_at = pr_ball_at
+	pr_end_at = -1.0
+	pr_started = false
+	if pr_balls_old < 0:
+		pr_balls_old = _Game.balls_per_game
+	_Game.balls_per_game = _Game.ball
+	plog("practice: the player's last ball (ball %s of %s)" % [_Game.ball, _Game.balls_per_game])
+	if not pr_game["running"]:
+		_start(pr_game)
+	if pr_save > 0:
+		_save(pr_game, pr_save)
+
+
+func pr_play(now: float, edge: bool) -> void:
+	if edge:
+		pr_flip_at = now
+	if pr_ball_at < 0.0 or pr_flip_off:
+		return
+	if pr_game["running"]:
+		pr_started = true
+	if pr_end_at < 0.0 and ((pr_started and not pr_game["running"]) or (not pr_started and now - pr_ball_at >= PR_START_WAIT)):
+		pr_end_at = now
+		plog("practice: %s %s - the flippers go off in %s s" % [pr_label(pr_game), "is over" if pr_started else "did not start", PR_END_QUIET])
+	var why := ""
+	if pr_end_at > 0.0 and now - pr_end_at >= PR_END_QUIET:
+		why = "the mode is over"
+	elif pr_quit > 0 and now - pr_flip_at >= pr_quit:
+		why = "no flipper for %d s" % pr_quit
+	if why == "":
+		return
+	pr_flip_off = true
+	if _Flippers != null:
+		_Flippers.disable()
+	plog("practice: %s - the flippers are off, the ball drains" % why)
+
+
+func pr_ball_end() -> void:
+	pr_ball_at = -1.0
+	if not pr_flip_off:
+		return
+	pr_flip_off = false
+	if _Flippers != null:
+		_Flippers.enable()
+
+
+# after the feed's game end (it posts nothing while pr_game is set)
+func pr_game_end() -> void:
+	if pr_game == null:
+		return
+	pr_ball_end()
+	if pr_balls_old >= 0:
+		_Game.balls_per_game = pr_balls_old
+		pr_balls_old = -1
+	plog("practice: the practice game is over (not posted)")
+	pr_again = pr_game
+	pr_again_at = b_now() + PR_AGAIN_AFTER
 
 
 # ------------------------------------------------------------------ the game's scoring
@@ -2661,6 +2923,10 @@ func _feed_ball_end() -> void:
 
 func _feed_game_end() -> void:
 	if not feed_in_game:
+		return
+	if pr_game != null:      # PAD-2132
+		feed_in_game = false
+		plog("score feed: game %d was a practice game - not posted" % feed_games)
 		return
 	_feed_read()
 	feed_in_game = false

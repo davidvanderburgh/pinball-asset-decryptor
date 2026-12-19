@@ -433,6 +433,13 @@ static void feed_game_end(const char *how)
     char body[FEED_BODY], type[32] = "", chal[64] = "";
     feed_read();
     feed_game_type(type, sizeof type, chal, sizeof chal);
+    if (!strcmp(type, "practice")) {                          /* PAD-2132: a practice game is no game to report */
+        lg("score feed: game %u: a practice game - not posted", feed.games);
+        feed_live("game_end");
+        feed.in_game = 0;
+        feed.player = 0;
+        return;
+    }
     int pl = feed.players < 1 ? 1 : feed.players;
     feed.players = pl;
     lg("score feed: game %u over (%s) - %d player(s): %lld %lld %lld %lld", feed.games, how, pl, feed.scores[1],

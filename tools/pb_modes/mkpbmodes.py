@@ -711,6 +711,43 @@ def _more(prog, ref, addr):
     addr.update(got)
 
 
+def _rip(prog, o, n):
+    """The address a rip-relative operand at text offset *o* names, its instruction *n* bytes long from *o*'s start."""
+    return prog.text_at + o + n + struct.unpack("<i", prog.text[o + n - 4:o + n])[0]
+
+
+def _practice_places(prog, addr):
+    """PAD-2132: what a practice game needs, found by what end_ball does with ball_up (stripped builds too):
+    ``game_balls`` the balls-per-game adjustment it checks ball_up against (``mov [ball_up], al; cmp al, [x]``, or ``cmp [x], al``),
+    ``extra_balls`` the count its decrement_extra_balls reads (``call f; test al, al; jne; movzx eax, [ball_up]``),
+    ``flip_off`` callset_disable_flippers where the symbols are kept (a callset: no shape of its own). Each left out
+    when it is not found once; pbmodes.h then plays the practice ball on to its drain."""
+    t, bu, out = prog.text, addr["ball_up"], {}
+    hits = set()
+    for m in re.finditer(rb"\x88\x05.{4}[\x38\x3a]\x05.{4}", t, re.S):    # the store, then the compare
+        if _rip(prog, m.start(), 6) == bu:
+            hits.add(_rip(prog, m.start() + 6, 6))
+    for m in re.finditer(rb"[\x38\x3a]\x05.{4}\x88\x05.{4}", t, re.S):    # a newer compiler's (Alien 4.1.2)
+        if _rip(prog, m.start() + 6, 6) == bu:
+            hits.add(_rip(prog, m.start(), 6))
+    if len(hits) == 1:
+        out["game_balls"] = hits.pop()
+    hits = set()
+    for m in re.finditer(rb"\xe8.{4}\x84\xc0(?:\x75.|\x0f\x85.{4})\x0f\xb6\x05.{4}", t, re.S):
+        if _rip(prog, m.end() - 7, 7) == bu:
+            f = _rip(prog, m.start(), 5) - prog.text_at
+            if 0 <= f < len(t) - 7 and t[f:f + 3] == b"\x0f\xb6\x05":
+                hits.add(_rip(prog, f, 7))
+    if len(hits) == 1:
+        out["extra_balls"] = hits.pop()
+    for k, s in (("game_balls", None), ("extra_balls", "extra_balls")):
+        if s and s in prog.sym and k in out and prog.sym[s][0] != out[k]:
+            raise Refused("%s: found at 0x%x, its symbol says 0x%x" % (s, out[k], prog.sym[s][0]))
+    if "callset_disable_flippers" in prog.sym:
+        out["flip_off"] = prog.sym["callset_disable_flippers"][0]
+    addr.update(out)
+
+
 #: PAD-2036: lamps the coordinate tables place off the playfield (the backbox's, a beacon, the buttons)
 OFF_FIELD = re.compile(r"BACKBOX|BACKBOARD|BEACON|TOPPER|SPEAKER|CABINET|_BUTTON|COIN_")
 PLACE_W, PLACE_H, PLACE_EDGE = 300, 600, 12      # the light-show editor's picture (Spike 2's): x across, y down
@@ -953,6 +990,7 @@ def make_port(data, label, title, game, version, ref=None, fast=False, update_na
     lamps = _table(_names(src, *tabs["names_of_lamps"]))
     coils = _table(_names(src, *tabs["names_of_drives"]))
     _more(prog, r, addr)
+    _practice_places(prog, addr)                    # PAD-2132
     gm = _game_modes_syms(prog) if have else _game_modes_by_ref(r, prog)
     _leff_calls(prog, r, addr)
     places = lamp_places(prog, r, dict(lamps))
@@ -1160,7 +1198,8 @@ def level_lines(modes, port):
     _p, (df_on, df) = MJ.parse_difficulty(t.get("difficulty", ""))
     _p, (co_on, _co) = MJ.parse_coop(t.get("coop", ""))      # PAD-2137: the page's co-op row needs the buttons too
     sv_on = bool(saved_lines(modes))                            # PAD-2133: so does Saved Progress
-    if not (hc_on or df_on or co_on or sv_on):
+    pr_on = bool(practice_lines(modes, {}))                     # PAD-2132: and practice, its menu and rows
+    if not (hc_on or df_on or co_on or sv_on or pr_on):
         return []
     ids = port.get("switch_ids") or {}
     out = ["levels %d %s %d %d" % (int(hc_on), " ".join("%d" % x for x in hc), int(df_on), df)] if hc_on or df_on else []
@@ -1180,6 +1219,19 @@ def coop_lines(modes):
 def saved_lines(modes):
     """PAD-2133: ``saved 1`` (the Saved Progress row, Keep / Clear) when a mode keeps a variable on the machine."""
     return ["saved 1"] if any(m.get("_blocks") and pb().jb().uses_saved(m["_blocks"]) for m in modes) else []
+
+
+def practice_lines(modes, port):
+    """PAD-2132: title.cfg's practice (every mode carries the title's keys): ``practice 1``, then a ``prgame`` line for
+    each of the game's own modes the practice menu offers: ``prgame t|m <hex> <NAME>``."""
+    t = modes[0] if modes else {}
+    _p, on = ms().MJ.parse_practice(t.get("practice", ""))
+    if not on:
+        return []
+    out = ["practice 1"]
+    for name, (kind, va) in sorted((port.get("game_mode_addr") or {}).items()):
+        out.append("prgame %s %s %s" % ("t" if kind == "timed" else "m", va, name.replace("_", " ").upper()[:31]))
+    return out
 
 
 def mode_slug(m):
@@ -1283,6 +1335,7 @@ def cfg_text(modes, port, font=None, title=None):
     out += level_lines(modes, port)                 # PAD-2130
     out += coop_lines(modes)                        # PAD-2137
     out += saved_lines(modes)                       # PAD-2133
+    out += practice_lines(modes, port)              # PAD-2132
     out += attract_lines(title or {}, port)         # PAD-2136
     for m in modes:
         out.append("mode")

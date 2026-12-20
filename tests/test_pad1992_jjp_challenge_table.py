@@ -46,7 +46,8 @@ def test_the_keys_are_read():
 def test_the_game_ends_at_the_ball_end_of_the_last_player():
     c = _src()
     b = _body(c, "static int hk_ch_ball_end(void *a)\n{")
-    assert "game_over" in b and "gf_xball" in b and "gf_bpg" in b and "gf_players" in b
+    assert "ch_ends()" in b and "ch_mode->game_over" in _body(c, "static int ch_ends(void)")   # PAD-2132: or a practice game
+    assert "gf_xball" in b and "gf_bpg" in b and "gf_players" in b
     assert "the game ends here" in b and "comes next" in b
     # its hook goes on the ball-end prologue, before the game decides what comes next
     assert re.search(r'HookBallEndFinish_.*hk_ch_ball_end', c, re.S)
@@ -57,7 +58,7 @@ def test_the_game_ends_at_the_ball_end_of_the_last_player():
     assert "fl_active(0)" in over and "ch_draining = 1" in over
     assert "fl_active(1)" in _body(c, "static void played_ball_start(")
     # a challenge earned inside a normal game is left alone: only the picked game type ends the game
-    assert "ch_mode" in b
+    assert "ch_ends()" in b and "ch_mode &&" in _body(c, "static int ch_ends(void)")   # PAD-2132: the check is ch_ends()
 
 
 def test_the_table_is_kept_atomically_and_reset_with_the_games():

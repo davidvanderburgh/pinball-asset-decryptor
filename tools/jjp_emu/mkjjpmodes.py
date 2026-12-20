@@ -478,6 +478,8 @@ TITLE_KEYS = collections.OrderedDict([
     ("competition", "competition"),
     # PAD-2132: a player picks one mode on the attract menu and plays only it (MODES.md "Practice mode")
     ("practice", "practice"),
+    # PAD-2164: an Inactivity Pauses Timers row: Off / On, On by default (MODES.md "Inactivity pauses timers")
+    ("idle_pause", "idle_pause"),
     # PAD-2136: the owner's photos, clips and text cards, a round of them in the game's attract
     # (MODES.md "Your photos, clips and text cards in attract")
     ("attract_item", "attract_item"), ("attract_every", "attract_every"), ("attract_champions", ("on", "off")),
@@ -887,6 +889,33 @@ def comp_rows(title_cfg):
              "help": stock_help(COMP_ROW[2], d)}]
 
 
+# ---- PAD-2164: Inactivity pauses timers (Stern's ALLOW INACTIVITY TO PAUSE TIMERS) ---------------------------------
+# title.cfg `idle_pause = on` adds the row. On, in single-ball play, when no playfield switch is hit for IDLE_SECONDS
+# (the flippers and Start don't count), the game's own timers and hurry-ups wait, and PAD's mode clocks with them;
+# the next playfield switch runs them on. The row is On by default and keeps its value.
+IDLE_NAMES = ("Off", "On")
+#: the row (jjpmodes.c, pad_modes.gd, padmodes_proc.py, PadModes.cs, pbmodes.h; word for word): key, label, help
+#: without its "<default> by default."
+IDLE_ROW = ("idle", "Inactivity Pauses Timers", "Timers wait after 6 seconds with no play.")
+IDLE_HEADING = "TIMERS"
+IDLE_SECONDS = 6
+
+
+def idle_on(title_cfg):
+    """Whether title.cfg asks for the Inactivity Pauses Timers row."""
+    return (title_cfg.get("idle_pause", "") or "").strip().lower() in ("on", "yes")
+
+
+def idle_rows(title_cfg):
+    """[{key, label, values, default, help}]: the Inactivity Pauses Timers row when title.cfg asks for it (On by
+    default)."""
+    if not idle_on(title_cfg):
+        return []
+    d = IDLE_NAMES[1]
+    return [{"key": IDLE_ROW[0], "label": IDLE_ROW[1], "values": list(IDLE_NAMES), "default": d,
+             "help": stock_help(IDLE_ROW[2], d)}]
+
+
 # ---- PAD-2137: online co-op counts (PAD-1479's mode-file lines) ----------------------------------------------------
 ONLINE_WHEN = ("start", "shot", "won", "end")
 ONLINE_COUNT_MAX = 23
@@ -951,6 +980,8 @@ def check_value(kind, v, port=None):
         return None if (v or "").strip().lower() in ("on", "off", "yes", "no", "") else "must be on or off"
     if kind == "practice":
         return parse_practice(v)[0]
+    if kind == "idle_pause":                      # PAD-2164
+        return None if (v or "").strip().lower() in ("on", "off", "yes", "no", "") else "must be on or off"
     if kind == "online":
         return parse_online(v)[0]
     if kind == "stock_setting":

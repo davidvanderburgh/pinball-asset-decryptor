@@ -401,6 +401,9 @@ static void hc_cfg(const char *k, const char *v);             /* PAD-2130: title
 static void co_cfg(const char *v);                            /* PAD-2137: title.cfg co-op and teams */
 static void cp_cfg(const char *v);                            /* PAD-2131: title.cfg competition */
 static int cp_row(void);                                      /* PAD-2131: the Prolonged Competition row is On */
+static int ip_idle(void);                                     /* PAD-2164: nobody has played the ball for 6 s */
+static void ip_played(void);
+static void ip_cfg(const char *v);
 static void pr_cfg(const char *v);                            /* PAD-2132: title.cfg practice */
 static int pr_on;                                             /* PAD-2132: title.cfg practice = on */
 static int co_team(int p), co_side(void);                     /* PAD-2137: the side a player plays for */
@@ -1048,6 +1051,11 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "competition")) {                      /* PAD-2131: a row of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: competition belongs in title.cfg (ignored)", m->file);
         else cp_cfg(v);
+    }
+    else if (!strcmp(k, "idle_pause")) {                       /* PAD-2164: a row of CUSTOM CODE */
+        if (strcmp(m->file, "title.cfg")) lg("%s: idle_pause belongs in title.cfg (ignored)", m->file);
+        else ip_cfg(v);
+    }
     else if (!strcmp(k, "practice")) {                         /* PAD-2132: a row of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: practice belongs in title.cfg (ignored)", m->file);
         else pr_cfg(v);
@@ -4233,7 +4241,7 @@ static void pad_end(void *self)
     if (m && m->music && music_claimed == (int)(m - pms) + 1 && !music_wanted(m)) music_reconsider("mode ended");
 }
 /* a multiball with no clock, or one whose balls came on its switch, runs to one ball left */
-static int timer_held(pm_t *m) { return m->paused || m->no_clock || (m->nmb_on && m->mb_served) || vm_playing(m); }
+static int timer_held(pm_t *m) { return m->paused || m->no_clock || (m->nmb_on && m->mb_served) || vm_playing(m) || ip_idle(); }
 static int pad_is_timer_paused(void *self)
 {
     pm_t *m = pm_of(self);
@@ -6910,6 +6918,7 @@ JMAPI int jm_all_played(void)
 static void on_switch(int si)
 {
     if (!installed || !in_game()) return;
+    if (strncmp(wsw[si].name, "dswitch_", 8)) ip_played();    /* PAD-2164: a playfield switch (not a cabinet button) */
     if (!wsw[si].every) vm_last_sw = si, vm_last_sw_at = now_ms();   /* PAD-1674: the switch that starts a video mode holds its ball */
     pthread_mutex_lock(&mu); vm_ball_came(si); pr_ball_came(si); pthread_mutex_unlock(&mu);   /* PAD-1785: a play waiting for it; PAD-2132: a practice pick */
     if (vmp_on_any()) return;               /* a video mode's play has the cabinet: no shots count */
@@ -9178,8 +9187,10 @@ static int cc_hold(void *caller)
     static void *seen[8];
     void *a = cc_pause_adj;
     unsigned char *sw = cc_shooter ? *cc_shooter : NULL;
-    int on = a && cc_get_fn(a) && sw && sw[0x3e] && (!cc_balls || cc_balls() <= 1);   /* Switch +0x3e: its settled state */
-    if (on != was) { was = on; nseen = 0; lg("custom code: timers %s (a ball in the shooter lane)", on ? "held" : "running again"); }
+    int lane = a && cc_get_fn(a) && sw && sw[0x3e] && (!cc_balls || cc_balls() <= 1);   /* Switch +0x3e: its settled state */
+    int on = lane || ip_idle();                 /* PAD-2164: or nobody has played the ball for 6 s */
+    if (on != was) { was = on; nseen = 0; lg("custom code: timers %s (%s)", on ? "held" : "running again",
+                                             lane ? "a ball in the shooter lane" : on ? "no play for 6 s" : "play"); }
     if (on && nseen < 8) {                      /* name each timer the hold stops, once a hold */
         int k = 0;
         while (k < nseen && seen[k] != caller) k++;
@@ -9914,8 +9925,61 @@ static void ps_rows(void)
     }
 }
 
+/* ---- PAD-2164: Inactivity pauses timers - title.cfg `idle_pause = on` adds the TIMERS row: Off / On, On by
+ * default, Stern's ALLOW INACTIVITY TO PAUSE TIMERS. On, in single-ball play, when no playfield switch has been hit
+ * for IP_SECONDS (the cabinet's dswitch_ buttons don't count), the game's own timers wait (game_timers_paused says
+ * "paused", the stub the lane row uses) and so do PAD's mode clocks (timer_held); the next playfield switch runs them
+ * on. A title without game_timers_paused pauses PAD's clocks only, and the log says so. MODES.md "Inactivity pauses
+ * timers". */
+#define IP_HELP "Timers wait after 6 seconds with no play."     /* mkjjpmodes.py IDLE_ROW, word for word */
+#define IP_SECONDS 6                                          /* core/idle_pause.py SECONDS */
+static int ip_on;
+static volatile long ip_last;                /* now_ms() of the last playfield switch */
+static volatile int ip_was;
+static void ip_cfg(const char *v)
+{
+    ip_on = !strcasecmp(v, "on") || !strcasecmp(v, "yes");
+    if (!ip_on && strcasecmp(v, "off") && strcasecmp(v, "no")) lg("title.cfg: idle_pause = %s: want on or off; Off used", v);
+}
+static void ip_rows(void)
+{
+    if (ip_on) cc_declare("", "idle | Inactivity Pauses Timers | Off, On | On | " IP_HELP " On by default.");
+}
+static int ip_row(void)
+{
+    if (!ip_on) return 0;
+    int found; long long v = cc_value("", "idle", &found);
+    return !found || v == 1;                 /* no menu of ours: the tick asked for it, so On */
+}
+static void ip_played(void) { ip_last = now_ms(); }
+static int ip_idle(void)
+{
+    if (!ip_on) return 0;
+    int idle = in_game() && ip_row() && (!cc_balls || cc_balls() <= 1) && ip_last
+               && now_ms() - ip_last >= IP_SECONDS * 1000L;
+    if (idle != ip_was) {
+        ip_was = idle;
+        if (idle) lg("idle_pause: no switch for %d s - timers paused", IP_SECONDS);
+        else lg("idle_pause: timers resumed (%s)", in_game() ? "a switch" : "the game is over");
+    }
+    return idle;
+}
+static void ip_install(void)
+{
+    if (!ip_on) return;
+    ip_last = now_ms();
+    if (!ev_table) {
+        int got = every_switch_add();
+        if (got < 0) lg("idle_pause: this game has no switch_table: only switches a mode names count as play");
+        else lg("idle_pause: hears every switch: %d of the game's", got);
+    }
+    lg("idle_pause: armed - %s", cc_timer_hooked ? "the game's timers (game_timers_paused) and PAD's mode clocks wait"
+       : "this game has no game_timers_paused of the known shape: only PAD's mode clocks wait");
+}
+
 static void cc_stock(void)
 {
+    ip_rows();                                 /* PAD-2164 */
     if (cc_timer_hooked)
         cc_stock_row("lanepause", "Pause Timers in Shooter Lane", "Off, On", "Off",
                      "Timers and hurry-ups wait for the plunge.");
@@ -9975,6 +10039,7 @@ static void *cc_thread(void *arg)
             if (!live) continue;
         } else snprintf(r->group, sizeof r->group, "%s", !strcmp(r->key, "coop") ? "CO-OP PLAY"     /* PAD-2137 */
                         : !strcmp(r->key, "comp") ? "COMPETITION"                                /* PAD-2131 */
+                        : !strcmp(r->key, "idle") ? "TIMERS"                                     /* PAD-2164 */
                         : !strcmp(r->key, "musicmode") || !strncmp(r->key, "mloud", 5) ? "MUSIC MODES"   /* PAD-2134 */
                         : !strcmp(r->key, "saved") ? "SAVED PROGRESS"                            /* PAD-2133 */
                         : !strcmp(r->key, "practice") || !strcmp(r->key, "prsave") || !strcmp(r->key, "prquit")
@@ -10151,6 +10216,7 @@ static void *installer(void *arg)
     co_install();                             /* PAD-2137: co-op and teams */
     sv_install();                             /* PAD-2133: saved progress */
     cp_install();                             /* PAD-2131: prolonged competition */
+    ip_install();                             /* PAD-2164: inactivity pauses timers */
     install_rules();
     test_init();
     for (int i = 0; i < npm; i++)              /* PAD-1971: a mode may hold the ball (hold_ball, its code's jm_hold_ball) */

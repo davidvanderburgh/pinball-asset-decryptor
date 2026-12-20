@@ -179,6 +179,8 @@ COOP_ENGINES = ("proc", "freewpc", "unity", "godot", "pinheck")
 ONLINE_ENGINES = ("proc", "freewpc", "unity", "godot")
 #: PAD-2131: engines whose runtime has the Prolonged Competition row (title.cfg's competition) on PAD's page
 COMP_ENGINES = ("proc", "freewpc", "unity", "godot")
+#: PAD-2164: engines whose runtime has the Inactivity Pauses Timers row (title.cfg's idle_pause) on PAD's page
+IDLE_ENGINES = ("proc", "freewpc", "unity", "godot")
 #: PAD-2132: engines whose runtime plays practice games (title.cfg's practice). pinHeck's game has no menu of PAD's to
 #: pick a mode on and no settings page for the rows (its levels and co-op come fixed from title.cfg)
 PRACTICE_ENGINES = ("proc", "freewpc", "unity", "godot")
@@ -221,6 +223,7 @@ TITLE_KEYS = collections.OrderedDict([("game", "text"), ("coil_holds", ("on", "o
                                       ("handicap", "handicap"), ("difficulty", "difficulty"),
                                       ("coop", "coop"),                                     # PAD-2137
                                       ("competition", "competition"),                       # PAD-2131
+                                      ("idle_pause", "idle_pause"),                         # PAD-2164
                                       ("practice", "practice"),                             # PAD-2132
                                       # PAD-2136: the owner's pictures, clips and text cards in attract
                                       ("attract_item", "attract_item"), ("attract_every", "attract_every"),
@@ -342,6 +345,8 @@ def keys_not_here(port):
         out.add("coop")                          # PAD-2137
     if port is not None and engine(port) not in COMP_ENGINES:   # parity: pinHeck has no operator page of PAD's for the row
         out.add("competition")                   # PAD-2131
+    if port is not None and engine(port) not in IDLE_ENGINES:   # parity: pinHeck has no operator page of PAD's for the row
+        out.add("idle_pause")                    # PAD-2164
     if port is not None and engine(port) not in PRACTICE_ENGINES:
         out.add("practice")                      # PAD-2132
     if port is not None and engine(port) not in ONLINE_ENGINES:
@@ -382,6 +387,8 @@ def _not_here(k, port, v=""):
         return None                               # PAD-2137: asks for nothing
     if k == "competition" and (v or "").strip().lower() in ("off", "no", ""):
         return None                               # PAD-2131: asks for nothing
+    if k == "idle_pause" and (v or "").strip().lower() in ("off", "no", ""):
+        return None                               # PAD-2164: asks for nothing
     if k == "practice":                           # PAD-2132
         if (v or "").strip().lower() in ("off", "no", ""):
             return None

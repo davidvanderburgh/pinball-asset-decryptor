@@ -226,6 +226,10 @@ func _ready() -> void:
 		page_setup()
 	elif cp_on:                           # PAD-2131: the Prolonged Competition row alone
 		page_setup()
+	elif ip_on:                           # PAD-2164: the Inactivity Pauses Timers row alone
+		page_setup()
+	if ip_on:
+		ip_join()
 	if not at_items.is_empty():  # PAD-2136: the owner's pictures, clips and text cards, in attract
 		at_join()
 	plog("PadModes joined the game: %d custom mode(s), %d game modes in Modes.all_modes" % [
@@ -1368,6 +1372,8 @@ func _voice_poll() -> void:
 
 func _process(delta: float) -> void:
 	snd_tick()          # PAD-2134: ours in place of the game's voice and music
+	if ip_on:
+		ip_tick()           # PAD-2164
 	if page_ready:      # PAD-2130: the operator's page, in attract
 		page_tick()
 		if pr_on:
@@ -1391,7 +1397,7 @@ func _process(delta: float) -> void:
 	if blocks != null:      # PAD-2039 (blocks' timers run on the clock, as on the other runtimes)
 		_b_tick()
 		blocks.tick()
-	if all.is_empty() or _Game.timers_paused:
+	if all.is_empty() or _Game.timers_paused or ip_paused:      # PAD-2164: ours wait with the game's
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	for m in all:
@@ -1462,6 +1468,20 @@ var cp_on := false
 var cp := 0
 var cp_was := false           # the saved row read On at power on (cp_boot puts it Off)
 var cp_game := 0
+# PAD-2164: title.cfg idle_pause = on puts an Inactivity Pauses Timers row (Off, On; On by default) on the page,
+# Stern's ALLOW INACTIVITY TO PAUSE TIMERS (mkjjpmodes.py IDLE_ROW).  On, in single-ball play, after IP_SECONDS with no
+# playfield switch the game's own timers wait (Game.pause_timers(), as its Anvils lock does) and ours with them; the
+# next playfield switch runs them on (Game.resume_timers()).  Only a pause of ours is undone.
+const IP_NAMES := ["Off", "On"]
+const IP_ROW := "Inactivity Pauses Timers"
+const IP_HELP := "Timers wait after 6 seconds with no play. On by default."
+const IP_SECONDS := 6.0      # core/idle_pause.py SECONDS
+var ip_on := false
+var ip := 1
+var ip_last := 0.0           # seconds (ticks) of the last playfield switch or ball start
+var ip_paused := false       # we paused the timers (so only we resume them)
+var ip_game := false         # the game's timers wait with ours (it has pause_timers)
+var ip_tried := 0.0          # the last pause_timers() asked, when the game said no (multiball)
 var settings_path := SETTINGS_FILE
 var game_on := false        # a game in progress (Game.game_started .. Game.game_ended)
 var page_ready := false     # the page can open (levels on, both flipper buttons found)
@@ -1579,11 +1599,13 @@ func load_levels(title: Dictionary) -> void:
 	cp = 0
 	cp_was = false
 	cp_game = 0
+	ip_on = str(title.get("idle_pause", "")).strip_edges().to_lower() in ["on", "yes"]      # PAD-2164
+	ip = 1
 	pr_on = str(title.get("practice", "off")).strip_edges().to_lower() == "on"      # PAD-2132
 	pr_en = 1
 	pr_save = 0
 	pr_quit = 15
-	if not (lv_hc_on or lv_df_on or co_on or cp_on or sv_on or pr_on):
+	if not (lv_hc_on or lv_df_on or co_on or cp_on or sv_on or pr_on or ip_on):
 		return
 	var got := {}
 	if FileAccess.file_exists(settings_path):
@@ -1597,6 +1619,8 @@ func load_levels(title: Dictionary) -> void:
 	if co_on and str(got.get("coop", "")) in CO_KEYS:
 		co = CO_KEYS.find(str(got["coop"]))
 	cp_was = cp_on and str(got.get("competition", "")) == "on"      # PAD-2131: Off again (cp_boot)
+	if ip_on and str(got.get("idle_pause", "")).strip_edges() == "off":      # PAD-2164: missing = On
+		ip = 0
 	if str(got.get("saved_progress", "")) in SV_KEYS:      # PAD-2133: missing = Clear
 		sv = SV_KEYS.find(str(got["saved_progress"]))
 	if pr_on:      # PAD-2132
@@ -1624,6 +1648,8 @@ func save_levels() -> String:
 		text += "coop = %s\n" % CO_KEYS[co]      # PAD-2137
 	if cp_on:
 		text += "competition = %s\n" % ("on" if cp else "off")      # PAD-2131
+	if ip_on:
+		text += "idle_pause = %s\n" % ("on" if ip else "off")      # PAD-2164
 	text += snd_settings_text()      # PAD-2134
 	if sv_on:
 		text += "saved_progress = %s\n" % SV_KEYS[sv]      # PAD-2133
@@ -1714,6 +1740,54 @@ func cp_ball(ball: int) -> void:
 	plog("competition: ball %d - the game's random draws reseeded (seed %d)" % [ball, s])
 
 
+# PAD-2164: inactivity pauses timers
+func ip_join() -> void:
+	ip_game = _Game.has_method("pause_timers") and _Game.has_method("resume_timers")
+	_Hw.sw_active.connect(_ip_switch)
+	_Ev.ball_started.connect(func(): ip_last = Time.get_ticks_msec() / 1000.0)
+	_Ev.ball_ending.connect(func(): ip_resume("the ball ended"))
+	_Ev.game_ended.connect(func(): ip_resume("the game ended"))
+	plog("idle_pause: armed (row %s) - %s" % [IP_NAMES[ip], "the game's timers (Game.pause_timers) and ours wait"
+		if ip_game else "this game has no pause_timers: only our mode clocks wait"])
+
+
+func _ip_switch(sw) -> void:
+	if not _is_playfield(_Switches.items[sw].name):
+		return
+	ip_last = Time.get_ticks_msec() / 1000.0
+	ip_resume("a switch: " + _Switches.items[sw].name)
+
+
+func ip_resume(why: String) -> void:
+	if not ip_paused:
+		return
+	ip_paused = false
+	if ip_game and _Game.timers_paused:
+		_Game.resume_timers()
+	plog("idle_pause: timers resumed (%s)" % why)
+
+
+func ip_tick() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if ip_paused:
+		if ip == 0 or not playing():
+			ip_resume("the row is Off" if ip == 0 else "no ball in play")
+		elif ip_game and not _Game.timers_paused:      # the game ran them on by itself: wait again
+			_Game.pause_timers()
+		return
+	if ip == 0 or not playing() or now - ip_last < IP_SECONDS or _balls_in_play() > 1 or _Game.timers_paused:
+		return
+	if ip_game:
+		if now - ip_tried < 1.0:
+			return
+		_Game.pause_timers()      # it says no in multiball
+		if not _Game.timers_paused:
+			ip_tried = now
+			return
+	ip_paused = true
+	plog("idle_pause: no switch for %d s - timers paused%s" % [int(IP_SECONDS), "" if ip_game else " (our clocks only)"])
+
+
 func _sv_game_end() -> void:
 	if blocks != null:
 		blocks.game_end()
@@ -1770,6 +1844,8 @@ func page_rows() -> Array:
 		rows.append(["Co-op Play", CO_NAMES.duplicate(), co, -2])      # PAD-2137
 	if cp_on:
 		rows.append([CP_ROW, CP_NAMES.duplicate(), cp, -8])      # PAD-2131: -5 to -7 are practice's
+	if ip_on:
+		rows.append([IP_ROW, IP_NAMES.duplicate(), ip, -9])      # PAD-2164
 	if sv_on:
 		rows.append([SV_ROW, SV_NAMES.duplicate(), sv, -3])      # PAD-2133
 	if pr_on:      # PAD-2132
@@ -1790,6 +1866,8 @@ func page_put(row: Array, i: int) -> void:
 		sv = i
 	elif row[3] == -8:      # PAD-2131 (-5 to -7 are practice's)
 		cp = i
+	elif row[3] == -9:      # PAD-2164
+		ip = i
 	elif row[3] == -5:      # PAD-2132
 		pr_en = i
 	elif row[3] == -6:
@@ -1921,6 +1999,7 @@ func page_close(why: String) -> void:
 		_hc_text() if lv_hc_on else "off", DF_NAMES[lv_df] if lv_df_on else "off",
 		(", co-op play " + CO_NAMES[co]) if co_on else ""] + (
 		(", prolonged competition " + CP_NAMES[cp]) if cp_on else "") + (      # PAD-2131
+		(", inactivity pauses timers " + IP_NAMES[ip]) if ip_on else "") + (      # PAD-2164
 		(", music mode %d (%s)" % [snd_mode, snd["names"][snd_mode - 1]]) if snd_rows_on() else ""))
 	if page_flippers_were:
 		_Flippers.enable()

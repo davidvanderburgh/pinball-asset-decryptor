@@ -999,6 +999,7 @@ def join(game, mode_dir=None):
         log("sounds: off, the game's own play: %s" % traceback.format_exc())
     load_saved(title, modes)                             # PAD-2133
     load_comp(title)                                     # PAD-2131: after the rows its save writes back
+    load_idle(title)                                     # PAD-2164
     load_practice(title)                                 # PAD-2132
     port = os.environ.get("PADMODES_PORT", "")
     tr = make_trace(title, mode_dir or MODE_DIR)
@@ -1020,7 +1021,7 @@ def join(game, mode_dir=None):
     if port:
         rt.write_port()
     if (LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or COMP["on"] or SAVED["on"] or PRACTICE["on"]
-            or snd_rows_on()):                           # PAD-2130, PAD-2131, PAD-2132, PAD-2133, PAD-2134: the page
+            or IDLE["on"] or snd_rows_on()):                           # PAD-2130, PAD-2131, PAD-2132, PAD-2133, PAD-2134: the page
         try:
             _state["page"] = make_page(game)
         except Exception:
@@ -1259,6 +1260,8 @@ def save_levels():
         text += "coop = %s\n" % CO_KEYS[COOP["style"]]              # PAD-2137
     if COMP["on"]:
         text += "competition = %s\n" % ("on" if COMP["row"] else "off")   # PAD-2131
+    if IDLE["on"]:
+        text += "idle_pause = %s\n" % ("on" if IDLE["row"] else "off")   # PAD-2164
     text += sound_settings_text()                                    # PAD-2134
     if SAVED["on"]:
         text += "saved_progress = %s\n" % SV_KEYS[SAVED["row"]]      # PAD-2133
@@ -1292,6 +1295,10 @@ def page_rows():
         def put_p(i):
             COMP["row"] = i
         rows.append((CP_ROW, list(CP_NAMES), COMP["row"], put_p))
+    if IDLE["on"]:                                                    # PAD-2164
+        def put_i(i):
+            IDLE["row"] = i
+        rows.append((IP_ROW, list(IP_NAMES), IDLE["row"], put_i))
     if SAVED["on"]:                                                   # PAD-2133
         def put_s(i):
             SAVED["row"] = i
@@ -1452,6 +1459,90 @@ def load_comp(title):
             log("competition: power on - row was On, FAIL - %s NOT saved: %s" % (LEVELS["path"], e))
     else:
         log("competition: power on - the row is Off")
+
+
+# ============================================================================ inactivity pauses timers (PAD-2164)
+# title.cfg `idle_pause = on` puts an Inactivity Pauses Timers row (Off, On; On by default) on the settings page,
+# Stern's ALLOW INACTIVITY TO PAUSE TIMERS (tools/jjp_emu/mkjjpmodes.py IDLE_ROW).  On, in single-ball play, after
+# IP_SECONDS with no playfield switch the game's own timers wait and our mode clocks with them; the next playfield
+# switch runs them on.  The game's own pause, by what the game has: game.pause_timers(force) (Spooky, Rick and Morty),
+# else each mode's pause_all_delays() and evt_pause_timer (American Pinball, Houdini), else our clocks only.  Only a
+# pause of ours is undone, and ball search and the trough always run.
+IP_NAMES = ("Off", "On")
+IP_ROW = "Inactivity Pauses Timers"
+IP_HELP = "Timers wait after 6 seconds with no play. On by default."
+IP_SECONDS = 6                          # core/idle_pause.py SECONDS
+IP_KEEP = ("search", "trough", "padruntime", "padmodes", "service", "attract")   # modes whose delays never wait
+IDLE = {"on": False, "row": 1, "last": 0.0, "paused": None, "held": []}
+
+
+def load_idle(title):
+    """title.cfg's idle_pause, then the operator's choice (pad_settings.cfg; missing is On)."""
+    on = (title.get("idle_pause", "") or "").strip().lower() in ("on", "yes")
+    IDLE.update(on=on, row=1, last=0.0, paused=None, held=[])
+    if not on:
+        return
+    got = {}
+    if LEVELS["path"] and os.path.isfile(LEVELS["path"]):
+        try:
+            got = parse(_read(LEVELS["path"]))
+        except Exception:
+            pass
+    if (got.get("idle_pause") or "").strip().lower() == "off":
+        IDLE["row"] = 0
+    log("idle_pause: the row is %s" % IP_NAMES[IDLE["row"]])
+
+
+def idle_pause(game, me):
+    """Pause the game's own timers; how ("game", "delays" or "ours"), or None when the game said no."""
+    if callable(getattr(game, "pause_timers", None)) and callable(getattr(game, "resume_timers", None)):
+        if getattr(game, "timers_paused", False):
+            return None                                  # the game's own pause (a ball trap): leave it be
+        try:
+            game.pause_timers(force=True)
+        except TypeError:
+            game.pause_timers()
+        return "game" if getattr(game, "timers_paused", True) else None
+    held = []
+    for m in list(getattr(getattr(game, "modes", None), "modes", None) or ()):
+        n = type(m).__name__.lower()
+        if m is me or any(k in n for k in IP_KEEP) or not callable(getattr(m, "pause_all_delays", None)):
+            continue
+        try:
+            m.pause_all_delays()
+            held.append(m)
+        except Exception:
+            log("idle_pause: %s pause_all_delays FAIL: %s" % (type(m).__name__, traceback.format_exc()))
+    IDLE["held"] = held
+    if held:
+        _notify(game, "evt_pause_timer")
+        return "delays"
+    return "ours"
+
+
+def idle_resume(game, how):
+    if how == "game":
+        try:
+            game.resume_timers(force=True)
+        except TypeError:
+            game.resume_timers()
+    elif how == "delays":
+        for m in IDLE["held"]:
+            try:
+                m.resume_all_delays()
+            except Exception:
+                log("idle_pause: %s resume_all_delays FAIL: %s" % (type(m).__name__, traceback.format_exc()))
+        _notify(game, "evt_resume_timer")
+    IDLE["held"] = []
+
+
+def _notify(game, evt):
+    f = getattr(game, "notifyModes", None)
+    if callable(f):
+        try:
+            f(evt)
+        except Exception:
+            log("idle_pause: %s FAIL: %s" % (evt, traceback.format_exc()))
 
 
 def comp_reseed(ball):
@@ -1883,6 +1974,7 @@ def _page_class(base):
                 DF_NAMES[LEVELS["df"]] if LEVELS["df_on"] else "off",
                 (", co-op play %s" % CO_NAMES[COOP["style"]]) if COOP["on"] else "")
                 + ((", prolonged competition %s" % CP_NAMES[COMP["row"]]) if COMP["on"] else "")
+                + ((", inactivity pauses timers %s" % IP_NAMES[IDLE["row"]]) if IDLE["on"] else "")
                 + ((", music mode %d (%s)" % (SND["mode"], SND["cfg"]["names"][SND["mode"] - 1])) if snd_rows_on() else ""))
             self.layer = None
             tcp = unity_client(self.game)
@@ -2488,7 +2580,7 @@ def _runtime_class(base):
                                                      "side": lambda g: self.pad_side_key()}), modes)
             self.blocks.store = SAVED["store"]                         # PAD-2133: None when the row is off
             want_all = any("valid_playfield" in m.get("start_on", ()) for m in modes) or any(
-                m["blocks"].any_switch() for m in self.blocks.modes)
+                m["blocks"].any_switch() for m in self.blocks.modes) or IDLE["on"]      # PAD-2164: every switch
             names = list(_switch_names(game).values()) if want_all else []
             for m in modes:
                 for n in (m["start"] + m["shots"] + m.get("combo", []) + m.get("mb_on", []) + m.get("add_ball", [])
@@ -2585,6 +2677,7 @@ def _runtime_class(base):
             self.pad_ball_over = False
             g = self.game
             self.pr_last_ball()                                        # PAD-2132: a practice ball is the last
+            IDLE["last"] = time.time()                                 # PAD-2164: a ball's clock starts at its start
             ball, of = to_int(str(getattr(g, "ball", 0)), 0), to_int(str(getattr(g, "balls_per_game", 0)), 0)
             log("ball starting (ball %s of %s, player %d)" % (ball, of, _player_index(g) + 1))
             self.pad_feed("ball_start", _player_index(g) + 1, ball)
@@ -2791,6 +2884,7 @@ def _runtime_class(base):
             self.blocks.ball_end()
             self.pad_stop_all("the ball ended")
             self.pr_ball_end()                          # PAD-2132
+            self.ip_resume("the ball ended")            # PAD-2164
 
         def evt_tilt_ball_ending(self):
             self.pad_feed("ball_end")
@@ -2798,6 +2892,7 @@ def _runtime_class(base):
             self.blocks.ball_end()
             self.pad_stop_all("the ball ended (tilt)")
             self.pr_ball_end()                          # PAD-2132
+            self.ip_resume("the ball ended")            # PAD-2164
 
         def pad_feed(self, what, player=0, ball=0):
             """PAD-2101: the score feed's view of the game (make_feed), when scorefeed.cfg asks for it."""
@@ -2841,6 +2936,7 @@ def _runtime_class(base):
             self.pad_stop_all("slam tilt" if slam else "tilt")
 
         def evt_game_ending(self):
+            self.ip_resume("the game ended")            # PAD-2164
             self.pad_stop_all("the game ended")         # PAD-2137: a mode's end counts go in the report
             self.blocks.game_end()                      # PAD-2133: the last player's saved values
             self.pad_coop_scores()
@@ -2878,6 +2974,9 @@ def _runtime_class(base):
             try:
                 if self.pad_playing():
                     now = time.time()
+                    if IDLE["on"] and is_playfield(sw.name):          # PAD-2164: play: the clock starts again
+                        IDLE["last"] = now
+                        self.ip_resume("a switch: %s" % sw.name)
                     if not self.valid_seen and is_playfield(sw.name):
                         self.valid_seen = True
                         self.pad_event("valid_playfield")
@@ -3226,6 +3325,41 @@ def _runtime_class(base):
             for m in self.pad_modes:
                 self.pad_stop(m, why)
 
+        # ------------------------------------------------------------ inactivity pauses timers (PAD-2164)
+        def ip_tick(self, now):
+            if not IDLE["on"]:
+                return
+            if IDLE["paused"]:
+                if not IDLE["row"] or not self.pad_playing() or _balls_in_play(self.game) > 1:
+                    self.ip_resume("the row is Off" if not IDLE["row"] else "no single ball in play")
+                return
+            if (not IDLE["row"] or not self.pad_playing() or not IDLE["last"] or now - IDLE["last"] < IP_SECONDS
+                    or _balls_in_play(self.game) > 1 or now - IDLE.get("tried", 0) < 1.0):
+                return
+            IDLE["tried"] = now
+            try:
+                how = idle_pause(self.game, self)
+            except Exception:
+                log("idle_pause: pause FAIL: %s" % traceback.format_exc())
+                how = "ours"
+            if how is None:
+                return                                  # multiball, or the game's own pause: ask again later
+            IDLE["paused"] = how
+            log("idle_pause: no switch for %d s - timers paused (%s)" % (IP_SECONDS, {
+                "game": "game.pause_timers", "delays": "%d modes' delays" % len(IDLE["held"]),
+                "ours": "our clocks only"}[how]))
+
+        def ip_resume(self, why):
+            how = IDLE["paused"]
+            if not how:
+                return
+            IDLE["paused"] = None
+            try:
+                idle_resume(self.game, how)
+            except Exception:
+                log("idle_pause: resume FAIL: %s" % traceback.format_exc())
+            log("idle_pause: timers resumed (%s)" % why)
+
         # ------------------------------------------------------------ time
         def mode_tick(self):
             try:
@@ -3238,8 +3372,10 @@ def _runtime_class(base):
                     self.pad_watch_voices()
                 self.pad_rules(now)
                 self.pr_tick(now)                           # PAD-2132
+                self.ip_tick(now)                           # PAD-2164
                 for m in self.pad_modes:
-                    if m["running"] and m["seconds"] > 0 and not (m.get("mb_served") and m.get("mb_on")):
+                    if (m["running"] and m["seconds"] > 0 and not (m.get("mb_served") and m.get("mb_on"))
+                            and not IDLE["paused"]):        # PAD-2164: ours wait with the game's
                         m["left"] -= dt
                         for a in m.get("sound_at", ()):     # PAD-1508: a sound at N seconds left
                             if not a["done"] and a["secs"] < m["seconds"] and m["left"] <= a["secs"]:

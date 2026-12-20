@@ -252,6 +252,8 @@ def test_probe_image_reads_the_rig_line_and_its_exit(rig, tmp_path,
                 on_line(line)
             return seen["rc"]
         monkeypatch.setattr(svc, "_run_streaming", run)
+        monkeypatch.setattr(jjp, "rig_cmd_root",          # WSL-only; the runner has none
+                            lambda *a, env=(), **kw: list(env) + list(a))
         seen.update(lines=["== step game", "PROBE: refused Wonka"], rc=7)
         assert svc._probe_image("W.iso", "Wonka") == ("refused", "")
         assert "JJP_PROBE=1" in " ".join(seen["cmd"])

@@ -104,7 +104,7 @@ def test_network_tab_and_feed_for_a_pb_game():
 def test_runtime_carries_the_feed():
     h = open(os.path.join(PADVM, "pbmodes.h"), encoding="utf-8").read()
     assert '#include "pb_feed.h"' in h and "pb_feed_arm(d);" in h and "pb_feed_tick(g, t, bo, up, bu, pf);" in h
-    assert "if (!PM.n && (role == 2 || (!pbf_wanted(d) && !pbl_wanted(d))))" in h   # a folder of only the feed still runs
+    assert "if (!PM.n && (role == 2 ? !pbs_wanted(d) : !pbf_wanted(d) && !pbl_wanted(d) && !pbs_wanted(d)))" in h   # a folder of only the feed (or PAD-2134's sounds) still runs
     sys.path.insert(0, PADVM)
     import build as B
     names = [os.path.basename(p) for p in B.sources("pbio")]

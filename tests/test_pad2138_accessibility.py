@@ -277,3 +277,47 @@ def test_jjp_runtime_compiles(tmp_path):
                                    os.path.join(ROOT, "tools", "jjp_emu", "jjpmodes.c")],
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     assert r.returncode == 0, r.stdout[-2000:]
+
+
+def _jjp_access():
+    return _src("tools", "jjp_emu", "jjp_access.c")
+
+
+def test_jjp_remap_is_sterns():
+    a = _jjp_access()
+    mine = _lift(a, "static const short ac_map[2][9][2]") + ";\n\n" + _lift(a, "static unsigned ac_remap(unsigned rgb, int preset)\n{")
+    assert mine.replace("ac_map", "acc_map").replace("ac_remap", "acc_remap") == _stern_remap()
+
+
+def test_jjp_words_run_as_core(tmp_path):
+    a = _jjp_access()
+    body = ("#define AC_SAY_MAX 128\nstatic struct { unsigned char q[AC_SAY_MAX]; int n, i; } ac_say;\n"
+            + "\n".join(_lift(a, head) for head in ("static void ac_q(int w)", "static void ac_below_thousand(unsigned n)",
+                                                     "static void ac_number(unsigned long long n)")))
+    nums = ", ".join("%dull" % n for n in SAY)
+    main = ("    static const unsigned long long say[] = {%s};\n"
+            "    for (unsigned i = 0; i < sizeof say / sizeof *say; i++) {\n        ac_say.n = 0; ac_number(say[i]);\n"
+            "        for (int k = 0; k < ac_say.n; k++) printf(\"%%d,\", ac_say.q[k]);\n        printf(\"\\n\");\n    }") % nums
+    assert _run_c(tmp_path, body, main) == ["".join("%d," % w for w in AC.number_words(n)) for n in SAY]
+
+
+def test_jjp_words_and_rows_match_the_checker():
+    a = _jjp_access()
+    words = a[a.index("ac_word[AC_WORDS] = {"):a.index("};", a.index("ac_word[AC_WORDS] = {"))]
+    assert tuple(w.strip().strip('"') for w in words.split("{", 1)[1].replace("\n", " ").split(",")) == MJ.SPEAK_WORDS
+    rows = MJ.access_rows({"colour_blind": "red_green", "spoken_scores": "on"})
+    cvd, spk = rows
+    assert '"%s | %s | %s | %%s | "' % (cvd["key"], cvd["label"], ", ".join(cvd["values"])) in a
+    assert '"%s %%s by default."' % MJ.CVD_ROW[2] in a
+    assert '"%s | %s | %s | %s | %s"' % (spk["key"], spk["label"], ", ".join(spk["values"]), spk["default"], spk["help"]) in a
+    assert 'cc_value("", "%s"' % MJ.CVD_ROW[0] in a and 'cc_value("", "%s"' % MJ.SPOKEN_ROW[0] in a
+    assert '"speak/speak_%02d_%s.wav"' in a and "speak/" + MJ.speak_file(0) == "speak/speak_%02d_%s.wav" % (0, MJ.SPEAK_WORDS[0])
+
+
+def test_jjp_runtime_wiring():
+    c = _src("tools", "jjp_emu", "jjpmodes.c")
+    for line in ('#include "jjp_access.c"', "ac_frame();", "ac_rows();", "ac_media();", "ac_install();",
+                 "want |= ac_spoken;", "!pr_on && !ac_wanted()", 'else ac_cfg(k, v);'):
+        assert line in c, line
+    a = _jjp_access()
+    assert '"HookBallEndFinish_", (void *)hk_ac_ball_end' in a and "0x7fffffff, ac_lb_render" in a

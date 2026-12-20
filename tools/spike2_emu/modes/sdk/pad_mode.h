@@ -1146,6 +1146,13 @@ int pm_challenge_hold_serve(unsigned slot, int on);                 /* 1 = set; 
 int pm_challenge_serve(void);
 int pm_challenge_serve_owed(void);
 int pm_challenge_end_ball(void);
+/* PAD-2222: pm_challenge_end_game() ends it as pm_challenge_end_ball does, and the game with it for every player: in a
+ * game of 2-4 (the Split Flipper Battle's two fighters, logged in as players 1 and 2) no later player's ball comes and
+ * the challenge's pick is not played again for them. The game's count of players goes down to the player up (the
+ * port's `data coop_players`); without it each later player's ball ends as it starts, with no bonus. 1 = done, 0 as
+ * pm_challenge_end_ball. pm_players(): the game's count of players now (1-4), 0 when the port does not name it. */
+int pm_challenge_end_game(void);
+unsigned pm_players(void);
 /* PAD-2078 round 6: the value now of a service menu row the Write added for a mode, named by its cfg file beside the
  * runtime (e.g. "battleidle.cfg": BATTLE AUTO QUIT, seconds); *fallback* when the card has no such row. */
 int pm_cfg_setting(const char *name, int fallback);

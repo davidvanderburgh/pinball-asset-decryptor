@@ -411,6 +411,7 @@ static struct {
     unsigned clip_taken;
     int served;                              /* round 6: the challenge's ball was asked for (round 1's card) */
     int ended;                               /* round 6: the game was asked to end the game its own way */
+    int bld_said;                            /* PAD-2222: the ending said which building it draws */
     int wait_ball;                           /* round 14: ... from our tick: the cover stays up to the game's end of ball */
     unsigned long ended_t0, idle_t0;         /* ... when; the last flipper press (the auto quit's clock) */
     unsigned idle_secs;
@@ -1028,6 +1029,7 @@ static void ending(const char *why)
     pm_gfx_cover(1, PM_RGB(6, 6, 14));
     b.act[0] = b.act[1] = A_IDLE;
     b.cheer = 0;
+    b.bld_said = 0;
     if (b.winner >= 0) {                           /* round 6: the winner's score, for the game's high score entry */
         uint64_t pts = 1000000ull + 10000ull * (uint64_t)(b.health[b.winner] > 0 ? b.health[b.winner] : 0)
                      + 1000ull * (uint64_t)b.hits[b.winner];
@@ -1046,7 +1048,10 @@ static int end_game(const char *why)
 {
     int r;
     if (b.ended) return 1;
-    r = pm_challenge_end_ball();
+    /* PAD-2222 (DoomWalrus666: "Two players logging in indicates that those are the players participating in Split
+     * flipper, not that a second game should be played"): the game ends for every player, not only for the one up -
+     * player 2's ball began the battle again */
+    r = pm_challenge_end_game();
     pm_log("battle: %s - the game ends %s", why, r ? "as its own challenges do" : "(refused: the old way)");
     if (!r) return 0;
     b.ended = 1;
@@ -1061,10 +1066,13 @@ static int end_game(const char *why)
     return 1;
 }
 
+static unsigned long reread_at;             /* PAD-2222: when the set is read ahead again for the next battle */
+
 static void finish(const char *why)
 {
     if (!running) return;
     running = 0;
+    reread_at = now_ms() | 1ul;
     clear_timed();
     lamps_off();
     hold(0);
@@ -1869,6 +1877,13 @@ static void draw_ending(void)
     int real = pic_bld && pm_gfx_picture_size(pic_bld, &bpw, &bph) && bpw && bph;   /* round 17 */
     float cx = real ? (w ? 170 + (float)bpw / 2 : SW - 170 - (float)bpw / 2) : bx + 110;
     float ix = cx, iy = real ? FEET - (float)bph * 0.55f : 470;
+    if (!b.bld_said) {                             /* PAD-2222: which building the ending shows */
+        b.bld_said = 1;
+        if (b.winner < 0) pm_log("battle: the ending - a draw, no building");
+        else if (real) pm_log("battle: the ending - the building picture (%ux%u)%s%s", bpw, bph,
+                              pic_flame ? ", its fire" : "", pic_smoke ? ", its smoke" : "");
+        else pm_log("battle: the ending - no building picture in the set (%d), the plain one", set_h);
+    }
     box(0, 0, SW, SH, PM_RGB(6, 6, 14), 1, 0);
     picture_fill(pic_place[b.place], 0, 0, SW, SH, 0.4f, 0.5f);
     if (real) draw_building(cx - (float)bpw / 2, t, ix, iy);
@@ -1955,7 +1970,11 @@ static void begin_fight(void)
 {
     int s, i;
     char nm[32];
-    if (!pm_begin()) { pm_log("battle: another mode is running - the pick is lost"); return; }
+    if (!pm_begin()) {
+        pm_log("battle: another mode is running - the pick is lost");
+        b.phase = P_IDLE;              /* PAD-2222: not asked again every tick */
+        return;
+    }
     running = 1;
     pm_own_game(1);
     pm_no_new_players(1);   /* PAD-2200: a Start in the battle added player 2, whose turn began it again */
@@ -2032,6 +2051,10 @@ static void begin_fight(void)
 static int on_pick(unsigned slot)
 {
     if (!cfg.on || cfg.nf[0] < 1 || cfg.nf[1] < 1) return 0;
+    if (running) {                     /* PAD-2222: a battle is on (a later player's turn): not begun again */
+        pm_log("battle: picked (challenge %u) while a battle is on - not begun again", slot);
+        return 0;
+    }
     pm_log("battle: picked (challenge %u)", slot);
     b.phase = P_WAIT;
     return 1;
@@ -2320,6 +2343,18 @@ static void menu_sync(void)
     }
 }
 
+/* PAD-2222: the battle ended the game, but on a port that does not name the game's count of players a later player's
+ * ball may still start (the runtime ends it at once): between the balls the game is not in play for a moment, and the
+ * cover stays up 3 s for the next ball to start, so the game's own screen does not show */
+static unsigned long gap_t0;
+static int more_balls(void)
+{
+    if (!b.ended || pm_players() || !pm_player()) return 0;
+    if (!gap_t0) gap_t0 = now_ms() | 1ul;
+    if (now_ms() - gap_t0 < 3000u) return 1;
+    return 0;
+}
+
 static void on_tick(void)
 {
     const struct pm_input *in;
@@ -2327,11 +2362,21 @@ static void on_tick(void)
     pa_tick(&own);
     if (b.phase == P_IDLE) {
         if (cfg.on && !pm_in_game() && ++menu_t >= TPS) { menu_t = 0; menu_sync(); }
+        /* PAD-2222 ("on the third game played, there was a long hold/freeze of the start menu, the loading screen
+         * never showed"): the read ahead of on_init is used up by the first battle, so each later one read the whole
+         * set in the game's tick as it was picked, the loading picture in it too. Read ahead again once the last
+         * battle's pictures are let go */
+        if (reread_at && now_ms() - reread_at > 3000u) {
+            reread_at = 0;
+            pm_log("battle: the pictures read ahead again for the next battle (%s)",
+                   pm_gfx_preload(cfg.gfx) ? "reading" : "not: read when it is picked");
+        }
         return;
     }
     if (b.phase == P_WAIT) { begin_fight(); return; }
     if (!running) return;
-    if (!pm_in_game() && !b.wait_ball) { finish("the game ended"); return; }
+    if (!pm_in_game() && !b.wait_ball && !more_balls()) { finish("the game ended"); return; }
+    if (pm_in_game()) gap_t0 = 0;
     in = pm_input();
     idle_tick(in);
     flips_tick();

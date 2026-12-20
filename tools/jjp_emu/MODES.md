@@ -553,7 +553,7 @@ billion, player, points). They are in `speak/`, not `sounds/`, because a project
 empties `sounds/`. The checker ships all 34 or none. With no voice the build log says so and the card has
 no words; the runtime adds the Spoken Scores row only when all 34 are there.
 
-Two operator rows, each there only when the title turns its key on. On JJP they are on CUSTOM CODE. On
+Two operator rows, each there only when the title turns its key on. On JJP they are on CUSTOM CODE under an ACCESSIBILITY heading. On
 Spooky and Pinball Brothers they are on PAD's settings page.
 
 - **Color Blind**: Off, Red-Green, Blue-Yellow. Starts on the title's `colour_blind` choice.

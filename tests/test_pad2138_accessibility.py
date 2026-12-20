@@ -321,3 +321,4 @@ def test_jjp_runtime_wiring():
         assert line in c, line
     a = _jjp_access()
     assert '"HookBallEndFinish_", (void *)hk_ac_ball_end' in a and "0x7fffffff, ac_lb_render" in a
+    assert '!strcmp(r->key, "colorblind") || !strcmp(r->key, "spoken") ? "ACCESSIBILITY"' in c  # their heading

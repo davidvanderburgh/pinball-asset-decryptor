@@ -556,7 +556,7 @@ def test_runtime_serves_at_round_one_and_ends_without_a_bonus():
     assert "pm_challenge_serve()" in _fn(src, "ready_first") and "if (in_phase() > 6500u) ready_first();" in src
     end = src[src.index("static void ending(const char *why)\n{"):src.index("static int end_game(")]
     assert "pm_score_add(" in end
-    assert "pm_challenge_end_ball()" in src[src.index("static int end_game("):]
+    assert "pm_challenge_end_game()" in src[src.index("static int end_game("):]   # PAD-2222: the whole game
     assert "end_game(" in _fn(src, "on_ball_end") and '"the ending is over"' in _fn(src, "on_tick")
 
 
@@ -1039,7 +1039,7 @@ def test_round14_victory_cover_waits_for_the_games_end_of_ball():
     src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8").read()
     eg = src[src.index("static int end_game("):]
     assert "b.wait_ball = 1;" in eg[:eg.index("\n}\n")]
-    assert "if (!pm_in_game() && !b.wait_ball) { finish(\"the game ended\"); return; }" in _fn(src, "on_tick")
+    assert "if (!pm_in_game() && !b.wait_ball && !more_balls()) { finish(\"the game ended\"); return; }" in _fn(src, "on_tick")   # PAD-2222: more_balls
     be = _fn(src, "on_ball_end")
     assert be.index("b.ended && b.wait_ball") < be.index("b.ended) return;")
     assert be.count("b.wait_ball = 0;") == 3       # the game's end of ball; and both ends made from a ball end

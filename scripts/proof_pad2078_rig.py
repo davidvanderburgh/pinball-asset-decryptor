@@ -22,13 +22,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import proof_pad1668_rig as P  # noqa: E402
 
-P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2078").replace(
+#: PAD-2222 (DoomWalrus666: two players logged in went back to fighter select after the victory; the stock map showed
+#: in the victory; the third game's start menu froze): --pad2222 plays three battle games in one boot - the first with
+#: two players (a second Start straight after the pick), shot every second from the victory to attract
+PAD2222 = "--pad2222" in sys.argv
+TICKET = "PAD-2222" if PAD2222 else "PAD-2078"
+P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     '    modelog) cat',
     '    both)    python3 swpoke.py 59 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
     '    startleft) python3 swpoke.py 36 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
     '    rules)   python3 %(scripts)s/pad2078_rules.py "$ROOT/dump/padled" ;;\n'
+    '    players) python3 %(scripts)s/pad2222_players.py %(slot)s "$2" $3 ;;\n'
     '    where)   python3 -c "import plunge as p; m=p._open(); g=p._mrg(m); print(\'trough\', p._model().count(g), \'lane\', g[p.SHOOTER])" ;;\n'
-    '    modelog) bash riglock.sh use %(slot)s PAD-2078 battle proof >/dev/null 2>&1; cat')
+    '    modelog) bash riglock.sh use %(slot)s ' + TICKET + ' battle proof >/dev/null 2>&1; cat')
 REPO, say = P.REPO, P.say
 TITLE = sys.argv[sys.argv.index("--title") + 1] if "--title" in sys.argv else "godzilla_le"
 CARDS = {"godzilla_le": ("godzilla_le-1_17_0_spike2.Release.8G.sdcard.raw", "1.17", "Godzilla LE 1.17"),
@@ -56,7 +62,7 @@ R13 = "--r13" in sys.argv
 #: round 16: black outlines, player 1's fighter's own special move and victory sounds, the VS screen and the round card
 #: skipped by both flippers; player 1's special fires on hit 2 (power 50) and knocks player 2 out on hit 4 (health 40)
 R18 = "--r18" in sys.argv                # round 18: the tournament in a folder, allies, Mind Control
-R17 = "--r17" in sys.argv                # round 17: pick sounds too, the burning building's frames close together
+R17 = "--r17" in sys.argv or PAD2222               # round 17: pick sounds too, the burning building's frames close together
 #: round 17: the hits land on the real right ramp (PAD-2078: 1.17's own game hands the battle its shots)
 R16 = "--r16" in sys.argv or "--r16many" in sys.argv or R17
 R16MANY = "--r16many" in sys.argv or R17
@@ -74,7 +80,7 @@ IDLEQ = int(sys.argv[sys.argv.index("--idle-quit") + 1]) if "--idle-quit" in sys
 RESET_FIRST = "--reset-first" in sys.argv
 #: PAD-2200: Start pressed once in round 1 (it used to add player 2, whose turn began the battle again)
 START_IN_ROUND = "--start-in-round" in sys.argv
-LOADING = "--loading" in sys.argv      # PAD-2200: a loading picture (3 s at least), shot after the pick
+LOADING = "--loading" in sys.argv or PAD2222     # PAD-2200: a loading picture (3 s at least), shot after the pick
 ROWV = ({"battle_" + k: int(v) for k, v in (x.split("=") for x in sys.argv[sys.argv.index("--rows") + 1].split(","))}
         if "--rows" in sys.argv else {})
 
@@ -390,7 +396,7 @@ def main():
     tmp = os.path.join(scratch, "tmp")
     os.makedirs(tmp, exist_ok=True)
     env = {"PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "",
-           "PAD_UI_NO_PREREQS": "1", "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": "PAD-2078",
+           "PAD_UI_NO_PREREQS": "1", "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": TICKET,
            "PAD_HIDDEN": "1", "PAD_AUDIO": "0", "PAD_PWLIB": r"C:\tmp\pwlib"}
     proc, url = P.webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
     say("server", url.split("?")[0], "scratch", scratch)
@@ -457,7 +463,7 @@ def main():
         if ROWV.get("battle_menu") == 1:                     # PAD-2169: SPLIT FLIPPER BATTLE Off
             rc = rows_menu_off(rig, wait, shot, result, keep, pos)
             return rc
-        def pick_battle(tag=""):
+        def pick_battle(tag="", second_start=False):
             for _ in range(3):
                 rig("coin")
             time.sleep(3)
@@ -482,6 +488,8 @@ def main():
                 return False
             rig("press", START, 200)
             result["picked" + tag] = wait(r"battle: picked", 60)[0]
+            if second_start:     # PAD-2222: player 2 logs in (the game's count of players 1 -> 2), as Insider does
+                result["players" + tag] = rig("players", "0x007b845c", "2")
             if LOADING:                                      # PAD-2200: up from the pick (logged before "begins")
                 result["loading_up" + tag] = wait(r"battle: loading picture up", 60)[0]
             result["begins" + tag] = wait(r"battle: .+ begins", 120)[0]
@@ -494,6 +502,9 @@ def main():
                 shot("loading_gone" + tag)
             return True
 
+        if PAD2222:
+            rc = pad2222_games(rig, wait, shot, result, keep, pick_battle)
+            return rc
         if R18:
             rc = r18_walk(rig, wait, find, shot, rules, result, keep, pos)   # the finally reports it
             return rc
@@ -933,6 +944,111 @@ def main():
         proc.terminate()
         say("rig after:", rig("ps").strip() or "(nothing running)")
         say("DONE rc=%s" % rc)
+
+
+def pad2222_games(rig, wait, shot, result, keep, pick_battle):
+    """PAD-2222: three battle games in one boot. Game 1 has two players (a second Start straight after the pick, as
+    two Insider logins give): after the victory the game must end - no second fighter select - with the battle's cover
+    up until attract (a frame a second). Games 2 and 3: the loading picture up promptly after each pick, the set read
+    ahead again after each game. The times are mode.log's own (ms)."""
+    def ms(line):
+        m = re.search(r"(\d{3,})", line or "")
+        return int(m.group(1)) if m else None
+
+    def gap(a, b):
+        x, y = ms(a), ms(b)
+        return (y - x) if x is not None and y is not None else None
+
+    rc = 0
+    for g in (1, 2, 3):
+        tag = "_g%d" % g
+        mark = len(keep)
+        say("PAD-2222 game %d (%s)" % (g, "two players" if g == 1 else "one player"))
+        if not pick_battle(tag, second_start=(g == 1)):
+            result["fail" + tag] = "the battle was not picked"
+            return 1
+        result["pick_to_loading_ms" + tag] = gap(result.get("picked" + tag), result.get("loading_up" + tag))
+        result["pick_to_begins_ms" + tag] = gap(result.get("picked" + tag), result.get("begins" + tag))
+        result["gfx" + tag] = [x.strip()[-170:] for x in keep[mark:] if re.search(r"gfx|read ahead|preload", x)][:12]
+        say("  pick -> loading up %s ms, -> begins %s ms" % (result["pick_to_loading_ms" + tag],
+                                                          result["pick_to_begins_ms" + tag]))
+        time.sleep(3)
+        shot("select" + tag)
+        rig("press", RIGHT, 150)
+        time.sleep(1)
+        rig("press", ACTION, 150)
+        result["p1" + tag] = wait(r"battle: player 1 picks", 20)[0]
+        time.sleep(1.5)
+        for _ in range(2):
+            rig("press", RIGHT, 150)
+            time.sleep(0.8)
+        rig("press", ACTION, 150)
+        result["p2" + tag] = wait(r"battle: player 2 picks", 20)[0]
+        time.sleep(1.5)
+        rig("press", RIGHT, 150)
+        time.sleep(0.8)
+        rig("press", ACTION, 150)
+        result["place" + tag] = wait(r"battle: the fight is at", 20)[0]
+        time.sleep(2.0)
+        rig("both", 300)
+        wait(r"battle: a player skips the VS screen", 10)
+        wait(r"battle: round 1's card - the ball is served", 10)
+        time.sleep(1.5)
+        rig("both", 300)
+        wait(r"battle: a player skips round 1's card", 10)
+        result["round1" + tag] = wait(r"battle: round 1 - ", 15)[0]
+        time.sleep(3)
+        pl = ""
+        for _ in range(3):
+            pl = rig("plunge").strip()[-100:]
+            if "launched" in pl:
+                break
+            time.sleep(2)
+        else:
+            rig("press", 62, 600)
+        time.sleep(4)
+        shot("round1" + tag)
+        for _ in range(8):                                   # the right ramp: player 2 knocked out on hit 4
+            rig("press", RIGHT_RAMP, 150)
+            time.sleep(2.5)
+            keep.extend(rig.new_lines())
+            if any("battle: the end" in x for x in keep[mark:]):
+                break
+        result["ko_end" + tag] = next((x.strip() for x in keep[mark:] if "battle: the end" in x), "") or \
+            wait(r"battle: the end", 20)[0]
+        t0, drained, over_at = time.monotonic(), False, None
+        while time.monotonic() - t0 < (80 if g == 1 else 60):
+            if g == 1:
+                shot("victory%s_%03d" % (tag, int(time.monotonic() - t0)))
+            if not drained and time.monotonic() - t0 > 3.0:
+                result["drain" + tag] = rig("drain").strip()[-160:]
+                drained = True
+            keep.extend(rig.new_lines())
+            if over_at is None and any("battle: over" in x for x in keep[mark:]):
+                over_at = time.monotonic()
+            if over_at is not None and time.monotonic() - over_at > (25 if g == 1 else 5):
+                break
+            time.sleep(1.0 if g == 1 else 2.0)
+        result["over" + tag] = next((x.strip() for x in keep[mark:] if "battle: over" in x), "")
+        result["reread" + tag] = wait(r"battle: the pictures read ahead again", 30)[0]
+        time.sleep(20 if g == 1 else 25)                     # into attract
+        shot("attract_after" + tag)
+        keep.extend(rig.new_lines())
+        part = keep[mark:]
+        result["lines" + tag] = [x.strip()[-200:] for x in part if re.search(
+            r"challenge:|battle: (over|picked|the end|the ending|the game ended|player \d picks|nobody)|own game|"
+            r"game over|game_over", x)][:50]
+        picks = [x for x in part if re.search(r"battle: picked \(challenge \d+\)\s*$", x)]
+        selects = [x for x in part if "battle: player 1 picks" in x]
+        result["picks" + tag], result["selects" + tag] = len(picks), len(selects)
+        result["building" + tag] = next((x.strip()[-160:] for x in part if "battle: the ending - " in x), "")
+        say("  picks %d, fighter selects %d, over: %s" % (len(picks), len(selects), result["over" + tag][-80:]))
+        if len(picks) != 1 or len(selects) != 1 or not result["over" + tag] or not result["reread" + tag]:
+            rc = 1
+        if g == 1 and not any("ends the game for all 2 players" in x for x in part):
+            result["fail_g1"] = "no two-player whole-game end in the log"
+            rc = 1
+    return rc
 
 
 def r18_walk(rig, wait, find, shot, rules, result, keep, pos):

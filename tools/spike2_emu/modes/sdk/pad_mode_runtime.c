@@ -16204,6 +16204,8 @@ static struct {
     unsigned pick_game;                  /* the game_start count it belongs to */
     unsigned players;                    /* bit p: player p's turn at it has begun */
 } chg = { 0, 0, 0, 0, -1, 0, 0 };
+static unsigned chg_over_game;              /* PAD-2222: the game_start count a mode ended for every player */
+static int chg_over_set;                    /* 1: a mode ended that game for every player (pm_challenge_end_game) */
 
 static unsigned chg_game_now(void)
 {
@@ -16231,6 +16233,7 @@ static void chg_picked(const struct pm_mode *by, unsigned slot, const char *name
 {
     chg.pick = pick;
     chg.by = by;
+    chg_over_set = 0;                /* PAD-2222: a new pick is a new game's */
     chg.game = chg_game_now();
     chg.state = 1;
     chg.ms = pm_ms();
@@ -16517,6 +16520,51 @@ int pm_challenge_end_ball(void)
     say("challenge: its mode, running on, ends the ball now as the game's own challenges do");
     chg_end_owed_ms = pm_ms();
     chg_end_owed = 1;
+    return 1;
+}
+
+/* PAD-2222 (DoomWalrus666, the Split Flipper Battle: "If two players are logged in, when the game ends, it
+ * automatically jumps back to character select ... Two players logging in indicates that those are the players
+ * participating"): pm_challenge_end_ball ends only the ball of the player up, so in a game of two the game went on
+ * to player 2's ball, and the challenge's pick played again for them (PAD-696): the battle began a second time. A
+ * mode whose challenge game is one game for all its players ends it with pm_challenge_end_game: this ball ends as
+ * pm_challenge_end_ball ends it, and the game is over with it. The game's count of players (`data coop_players`,
+ * the byte co-op sets to 1 at a player change so the game's end sees one player) goes down to the player up, so no
+ * later player's ball comes; on a port without it, or where it is not readable, each later player's ball ends as it
+ * starts, with no bonus and no pick played again. */
+
+/* What a later player's ball start is in a game a mode ended for everyone, from the state alone (tests lift it
+ * verbatim): 1 = end it at once (no pick again, no bonus); 0 = nothing (no such game, or another game's) */
+static int chg_turn_over(int over_set, unsigned over_game, unsigned game, unsigned player)
+{
+    return over_set && over_game == game && player >= 1 && player <= 4;
+}
+
+unsigned pm_players(void)
+{
+    pm_addr at = data("coop_players");
+    unsigned n;
+    if (!at || !chg_status_ok(at)) return 0;
+    n = *(volatile unsigned char *)(unsigned long)at;
+    return n >= 1 && n <= 4 ? n : 0;
+}
+
+int pm_challenge_end_game(void)
+{
+    unsigned p = pm_player(), n = pm_players();
+    pm_addr at = data("coop_players");
+    if (!pm_challenge_end_ball()) return 0;
+    chg_over_game = chg_game_now();
+    chg_over_set = 1;
+    if (n > p && p) {
+        *(volatile unsigned char *)(unsigned long)at = (unsigned char)p;
+        say("challenge: its mode ends the game for all %u players - the game's count of players %u -> %u, so the game "
+            "is over with this ball", n, n, p);
+    } else if (!n)
+        say("challenge: its mode ends the game for every player - this port's count of players is not known, so each "
+            "later player's ball ends as it starts");
+    else
+        say("challenge: its mode ends the game - player %u of %u, the last", p, n);
     return 1;
 }
 
@@ -19410,6 +19458,18 @@ static int chg_next_turn(void)
     unsigned p = pm_player();
     if (!chg_turn_due(chg.pick, chg.pick_game, chg_game_now(), chg.players, p)) return -1;
     chg.players |= 1u << p;
+    if (chg_turn_over(chg_over_set, chg_over_game, chg_game_now(), p)) {   /* PAD-2222: over for every player */
+        own_pending = -1;
+        chg_no_bonus_game = chg_game_now();
+        chg_no_bonus_set = 1;
+        if (fn("challenge_end_ball")) {
+            chg_end_owed_ms = pm_ms();
+            chg_end_owed = 1;            /* from the game's next bus call (PAD-663), else the tick's */
+        }
+        say("challenge: player %u's turn - its mode ended this game for every player, so this ball ends now, with no "
+            "bonus and no pick again", p);
+        return -2;
+    }
     chg.state = 0;
     chg.by = 0;
     say("challenge: player %u's turn - the game's pick (%s) again, for this player's ball", p,
@@ -19429,6 +19489,7 @@ static void challenge_ball_start(void)
     int on = game_flag((unsigned)pm_port_value("challenge_on_flag", 0)), k = own_pending, took;
     long slot = pm_port_value("challenge_menu_slot", 0);
     unsigned n;
+    if (again == -2) return;         /* PAD-2222: the game is over for every player - this ball only ends */
     if (k >= 0 && own_challenge[k].stock) {   /* PAD-2004: one of the game's own modes - a whole game, its start now */
         own_pending = -1;
         msel_picked(k);

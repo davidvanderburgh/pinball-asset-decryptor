@@ -32,6 +32,7 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     '    both)    python3 swpoke.py 59 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
     '    startleft) python3 swpoke.py 36 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
     '    rules)   python3 %(scripts)s/pad2078_rules.py "$ROOT/dump/padled" ;;\n'
+    '    players) python3 %(scripts)s/pad2222_players.py %(slot)s "$2" $3 ;;\n'
     '    where)   python3 -c "import plunge as p; m=p._open(); g=p._mrg(m); print(\'trough\', p._model().count(g), \'lane\', g[p.SHOOTER])" ;;\n'
     '    modelog) bash riglock.sh use %(slot)s ' + TICKET + ' battle proof >/dev/null 2>&1; cat')
 REPO, say = P.REPO, P.say
@@ -461,10 +462,9 @@ def main():
             if (shown or "").upper() != NAME:
                 return False
             rig("press", START, 200)
-            if second_start:                                 # PAD-2222: player 2 joins before the battle has the game
-                time.sleep(0.4)
-                rig("press", START, 200)
             result["picked" + tag] = wait(r"battle: picked", 60)[0]
+            if second_start:     # PAD-2222: player 2 logs in (the game's count of players 1 -> 2), as Insider does
+                result["players" + tag] = rig("players", "0x007b845c", "2")
             if LOADING:                                      # PAD-2200: up from the pick (logged before "begins")
                 result["loading_up" + tag] = wait(r"battle: loading picture up", 60)[0]
             result["begins" + tag] = wait(r"battle: .+ begins", 120)[0]

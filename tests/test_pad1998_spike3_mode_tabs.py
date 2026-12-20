@@ -50,8 +50,9 @@ def test_spike3_keeps_its_own_tabs():
 def test_older_eras_still_have_no_mode_tabs(era):
     gates = _gates(era)
     for tab in MODE_TABS:
-        # PAD-2119: a Spike 1 Write builds the project's video mode into the card, so its tab shows
-        assert gates[tab] == (era == "spike1" and tab == "Video Modes"), (era, tab)
+        # PAD-2119: a Spike 1 Write builds the project's video mode into the card, so its tab
+        # shows; PAD-2162: Spike 1 has custom modes too, so its Modes tab shows
+        assert gates[tab] == (era == "spike1" and tab in ("Modes", "Video Modes")), (era, tab)
 
 
 def test_video_tab_reads_mode_clips_off_a_spike3_card(monkeypatch):

@@ -15098,7 +15098,10 @@ class MultibootPanel:
                     in ("docker", "podman"))
                 if not mac_ready and is_container_exec:
                     texts[label] = "No such container"
-                    self._say_once(container_note(texts[label]))
+                    # A start the engine refused says why (PAD-2228: a
+                    # folder Podman does not share), not "not up yet".
+                    self._say_once(_mac.preview_reason(paths)
+                                   or container_note(texts[label]))
                     rc, failed = 1, label
                     break
                 if is_container_exec:

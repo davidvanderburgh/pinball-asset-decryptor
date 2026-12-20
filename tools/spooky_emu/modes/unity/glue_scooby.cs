@@ -64,6 +64,21 @@ public static class Glue {
             else if (searchMine) { searchField.SetValue(b, searchWas); searchMine = false; }
         } catch (Exception) { }
     }
+    // PAD-2164: inactivity: every running Timer of the game paused (its own Pause, the time left kept), and only
+    // those still paused let go (the game's own pauses and resumes stand)
+    static readonly List<global::Timer> idleHeld = new List<global::Timer>();
+    public static string TimersHold(bool on) {
+        var l = global::Timers.timerList;
+        if (on) {
+            idleHeld.Clear();
+            if (l != null) foreach (var t in l.ToArray()) if (t != null && !t.isPaused && t.isNotEnded) { t.Pause(); idleHeld.Add(t); }
+            return idleHeld.Count + " of the game's timers";
+        }
+        int n = 0;
+        foreach (var t in idleHeld) if (t.isPaused && l != null && l.Contains(t)) { t.Resume(); n++; }
+        idleHeld.Clear();
+        return n + " of the game's timers";
+    }
     public const string Framework = "scooby";
     static Hook hook;
     static List<Sw> sw;

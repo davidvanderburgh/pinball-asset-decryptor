@@ -45,6 +45,26 @@ public static class Glue {
             if (on) G.ballsearch.addSearchSuppressor(hook);
         } catch (Exception) { }
     }
+    // PAD-2164: inactivity: the game's own global timer hold (logic.addGlobalTimerHold: every mode's seconds wait, as
+    // the game's own holds do), and its timer-like delays (IdlePause.TimerLike) wait with their ticks kept
+    static readonly Dictionary<Delayed, int> idleHeld = new Dictionary<Delayed, int>();
+    static bool idleHold;
+    public static string TimersHold(bool on) {
+        var l = delaySystem.delays;
+        if (on) {
+            idleHeld.Clear();
+            if (G != null && G.logic != null && hook != null) { G.logic.addGlobalTimerHold(hook); idleHold = true; }
+            if (l != null) foreach (var d in l.ToArray()) if (d != null && IdlePause.TimerLike(d.Name)) { idleHeld[d] = d.timeInTicks; d.timeInTicks = int.MaxValue / 2; }
+            return (idleHold ? "the game's timer hold, " : "") + idleHeld.Count + " of its timed delays" +
+                   (idleHeld.Count > 0 ? ": " + string.Join(", ", idleHeld.Keys.Select(d => d.Name).Distinct().ToArray()) : "");
+        }
+        if (idleHold && G != null && G.logic != null) G.logic.removeGlobalTimerHold(hook);
+        idleHold = false;
+        int n = 0;
+        foreach (var kv in idleHeld) if (l != null && l.Contains(kv.Key)) { kv.Key.timeInTicks = kv.Value; n++; }
+        idleHeld.Clear();
+        return "the game's timer hold, " + n + " of its timed delays";
+    }
     public const string Framework = "evil_dead";
     static Hook hook;
     static List<Sw> sw;

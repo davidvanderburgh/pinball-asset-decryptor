@@ -46,6 +46,7 @@ class attributes of ``JJPEmulatePanel``.  The web JJP Emulate tab
 import os
 import pathlib
 import re
+import time
 import subprocess
 import sys
 
@@ -413,6 +414,9 @@ def key_badge(info, verdict=None):
     if remote == "attached":
         return "ok", "Key attached: %s.%s" % (where, for_game)
     if info.get("dongle_present") == "1" and not remote:
+        if info.get("key_title"):
+            # PAD-2216: Find the key's game has tried it on the images
+            return "ok", "Key found. It opens %s." % info["key_title"]
         return "ok", "Key found. The game can read it."
     if remote == "offered":
         return "ok", "Key ready: %s is free.%s Start borrows it." % (
@@ -515,7 +519,9 @@ def key_failure(line):
                 "The key is visible in WSL but the game could not open it. "
                 "Either it is another JJP title's key — they are per-title — "
                 "or the license daemon never picked it up, which no key swap "
-                "fixes. The log line below says how to tell the two apart.")
+                "fixes. The log line below says how to tell the two apart. "
+                "Find the key's game tries this key on your other JJP "
+                "images and picks the one it opens.")
     # The pre-2026-08-20 wording, still understood so an older rig script in a
     # half-updated checkout does not silently stop being reported.
     if "WRONG KEY" in line:
@@ -610,3 +616,162 @@ FOOTER_STEPS = (("== tools ==", "copy", 0, "Checking the emulator's tools…"),
                 ("== game", "techalerts", None, "Starting the game…"))
 #: mount.sh's restore progress: "  sda3: 40%".
 RESTORE_PCT = re.compile(r"^\s*(sda\d+): (\d+)%$")
+
+
+# ---------------------------------------------------------------------------
+# PAD-2216: which game does this key open?
+#
+# A JJP key says nothing about its title over USB (every one is 0529:0001),
+# so the only test is the one the machine makes: start the game and see if
+# it gets past H0007.  ``watch.sh`` with JJP_PROBE=1 does exactly that, on a
+# private display with no sound, and prints one PROBE: line with the answer.
+# The helpers below read that line and choose which images to try.
+# ---------------------------------------------------------------------------
+
+_PROBE_RE = re.compile(
+    r"^PROBE: (accepted|refused|nokey|failed)(?: ([^ ]+))?(?: (.*))?$")
+
+
+def parse_probe(line):
+    """(kind, title, why) from a rig ``PROBE:`` line, else None."""
+    m = _PROBE_RE.match((line or "").strip())
+    if not m:
+        return None
+    return m.group(1), m.group(2) or "", m.group(3) or ""
+
+
+# Every JJP key has the same USB IDs, but the licence daemon knows each key
+# by an ID of its own; dongle.sh prints it as "KEYID: <id>" once the daemon
+# is up.  The app remembers which game each ID opened (settings
+# ``jjp_key_ids``: {id: {"title", "iso", "when"}}), wherever the key is
+# plugged in next time.
+_KEYID_RE = re.compile(r"^KEYID: (\d{1,20})$")
+
+
+def parse_key_id(line):
+    """The key ID from a rig ``KEYID:`` line, else None."""
+    m = _KEYID_RE.match((line or "").strip())
+    return m.group(1) if m else None
+
+
+def remember_key(store, key_id, title, iso, now=None):
+    """*store* (the ``jjp_key_ids`` setting, or None) with *key_id* noted as
+    opening *title* from *iso*.  Returns the new dict."""
+    out = dict(store) if isinstance(store, dict) else {}
+    if key_id and title:
+        out[str(key_id)] = {"title": title, "iso": iso or "",
+                            "when": int(now if now is not None
+                                        else time.time())}
+    return out
+
+
+def known_key(store, key_id):
+    """(title, iso) remembered for *key_id*, else ("", "")."""
+    entry = (store or {}).get(str(key_id or "")) \
+        if isinstance(store, dict) else None
+    if not isinstance(entry, dict) or not entry.get("title"):
+        return "", ""
+    return str(entry["title"]), str(entry.get("iso") or "")
+
+
+def put_first(todo, title, iso=""):
+    """*todo* (probe_candidates' list) with *title*'s image moved to the
+    front; *iso* is added for it when the list has no image of that game."""
+    key = title_of(title)[0]
+    first = [t for t in todo if key is not None and t[0] == key]
+    rest = [t for t in todo if t not in first]
+    if not first and iso and os.path.isfile(iso):
+        k, display = title_of(iso)
+        first = [(k, display or title, iso)]
+    return first + rest
+
+
+def known_key_hint(title):
+    """The Key not accepted hint when the app knows the key's game."""
+    return ("This key opens %s. Pick that game's image and press Start, or "
+            "plug in this game's own key." % title)
+
+
+def _norm(text):
+    return re.sub(r"[^a-z0-9]", "", (text or "").lower())
+
+
+def title_of(text):
+    """(game_key, display) for a file name, rig title or game name in
+    words ("GunsNRoses-v03.03.iso", "Guns N' Roses"), else (None, None)."""
+    from ..plugins.jjp.games import GAME_DB
+    name = _norm(os.path.basename(text or ""))
+    if not name:
+        return None, None
+    for key, info in GAME_DB.items():
+        if name == _norm(key) or name == _norm(info["display"]):
+            return key, info["display"]
+    for key, info in GAME_DB.items():
+        for prefix in info["filename_prefixes"]:
+            if _norm(prefix) in name:
+                return key, info["display"]
+    return None, None
+
+
+def _iso_mtime(path):
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return 0.0
+
+
+def probe_candidates(current, history=(), guesses=(), scan_dirs=True):
+    """The JJP images to try a key on, best guess first.
+
+    Returns ``[(game_key or None, display, path)]``: existing ``.iso`` files
+    only, one per game.  The picked image comes first, then the image
+    history, then the other JJP images in the same folders (newest first),
+    so the version the user picked is the one tried for its game.  An image
+    whose name says no game is kept only when the user chose it.
+    ``guesses`` are game keys likely to be the answer (the key server's
+    name for the key, the game it opened last time); they go to the front.
+    """
+    chosen = []
+    for p in [current] + list(history or ()):
+        p = (p or "").strip()
+        if p and p not in chosen:
+            chosen.append(p)
+    found = []
+    seen_paths = set()
+
+    def add(path, picked):
+        if not path.lower().endswith(".iso") or not os.path.isfile(path):
+            return
+        k = os.path.normcase(os.path.abspath(path))
+        if k in seen_paths:
+            return
+        seen_paths.add(k)
+        key, display = title_of(path)
+        if key is None and not picked:
+            return
+        if key is not None and any(f[0] == key for f in found):
+            return
+        found.append((key, display or os.path.basename(path), path))
+
+    for p in chosen:
+        add(p, True)
+    if scan_dirs:
+        dirs = []
+        for p in chosen:
+            d = os.path.dirname(p)
+            if d and d not in dirs and os.path.isdir(d):
+                dirs.append(d)
+        for d in dirs:
+            try:
+                names = [os.path.join(d, n) for n in os.listdir(d)]
+            except OSError:
+                continue
+            names.sort(key=_iso_mtime, reverse=True)
+            for p in names:
+                add(p, False)
+    first = title_of(current)[0] if current else None
+    order = [g for g in guesses if g] + ([first] if first else [])
+
+    def rank(item):
+        return order.index(item[0]) if item[0] in order else len(order)
+    return sorted(found, key=rank)    # stable: the rest keep their order

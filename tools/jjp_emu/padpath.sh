@@ -150,6 +150,28 @@ jjp_image_used_elsewhere() {
 # Xvfb has abstract X sockets only, which do not cross namespaces, so
 # pad_xslot.so sends the game's X to a socket file that socat carries over.
 jjp_lm_ns()   { echo "padjjp${JJP_SLOT:-0}"; }
+# The Sentinel ID of each key the licence daemon on 127.0.0.1:1947 sees
+# (PAD-2216).  Every JJP key has the same USB IDs (0529:0001) and Windows
+# names a key by its USB port, but this ID is the key's own, wherever it is
+# plugged in.  The daemon's admin page also lists a "placeholder" entry of
+# its own, which is not a key.
+jjp_key_ids() {
+    curl -s -m 3 http://127.0.0.1:1947/_int_/tab_dev.html 2>/dev/null |
+        awk -F'"' '/"typ"/ {t = $4} /"haspid"/ {h = $4}
+                   /^}/ {if (h != "" && t != "placeholder") print h; h = ""; t = ""}'
+}
+# One "KEYID: <id>" line per key, for the Emulate tab to remember which game
+# a key opens.  The daemon lists a key a moment after it answers, so retry.
+jjp_say_key_ids() {
+    local i ids
+    for i in 1 2 3 4 5; do
+        ids=$(jjp_key_ids)
+        [ -n "$ids" ] && break
+        sleep 1
+    done
+    for i in $ids; do echo "KEYID: $i"; done
+    return 0
+}
 jjp_netns_pids() {   # <netns file>: every pid inside that network namespace
     local want p
     want=$(stat -L -c %i "$1" 2>/dev/null) || return 0

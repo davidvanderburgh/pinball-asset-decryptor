@@ -39,6 +39,18 @@ jjp_rig_use "run" || exit 75
 ISO=$JJP_ISO
 step() { echo "== $* =="; }
 
+# KEY CHECK ONLY (PAD-2216, JJP_PROBE=1): start this image's game just long
+# enough to see whether the plugged-in key opens it, then stop everything.
+# run_game.sh prints the answer as one "PROBE: ..." line.  Hidden, silent, no
+# boot menu (both images of a multi-boot install are one game, so image 0
+# answers for the card), no switch matrix, and no retry: a refusal is the
+# answer here, not a fault.  Display and boards stay: without them the game
+# does not stay up long enough to tell a good key from a crash.
+PROBE=${JJP_PROBE:-0}
+if [ "$PROBE" = "1" ]; then
+    export JJP_PROBE=1 PAD_HIDDEN=1 PAD_AUDIO=0 JJP_SELECT=0 JJP_NO_MATRIX=1
+fi
+
 # The rig's own tools, installed into this Linux when missing (PAD-1590): once
 # the installer put the JJP packages into the app's own Linux, a new PC's
 # default distro - where this rig runs - had none of them.  Not fatal here:
@@ -60,6 +72,10 @@ fi
 bash "$HERE/jjplock.sh" title "$(jjp_own_label)" "$(jjp_title)" || exit 75
 
 step "jail"
+# A probe gets a fresh jail: the licence daemon keeps its state inside the
+# jail's overlay, and a reused one can refuse the right key (see the heal
+# below), which here would name the wrong game.
+[ "$PROBE" = "1" ] && bash "$HERE/unjail.sh" >/dev/null 2>&1
 bash "$HERE/jail.sh" || exit 4
 
 # Rebuild the shim + CUSE daemon when their sources changed (or are missing).
@@ -90,8 +106,10 @@ if ! bash "$HERE/dongle.sh"; then
     exit 5
 fi
 
-step "audio"
-bash "$HERE/audio.sh" || echo "watch.sh: audio setup failed - the game will run silent"
+if [ "$PROBE" != "1" ]; then
+    step "audio"
+    bash "$HERE/audio.sh" || echo "watch.sh: audio setup failed - the game will run silent"
+fi
 
 step "boards"
 bash "$HERE/jjpcuse.sh" start || echo "watch.sh: CUSE boards unavailable - no switches or LEDs"
@@ -157,6 +175,12 @@ fi
 step "game ($(jjp_title))"
 JJP_DISPLAY=$RUN_DISPLAY bash "$HERE/run_game.sh" --detach
 rc=$?
+
+if [ "$PROBE" = "1" ]; then
+    step "stop (key check done)"
+    bash "$HERE/stop.sh" >/dev/null 2>&1 || echo "watch.sh: the key check's game did not stop cleanly"
+    exit "$rc"
+fi
 
 # A KEY FAILURE ON A REUSED JAIL HEALS ITSELF, ONCE.
 #

@@ -147,6 +147,7 @@ if [ "${JJP_SLOT:-0}" != "0" ]; then
         fi
     done
     [ "$READY" = "1" ] || echo "warning: rig $JJP_SLOT's licence daemon never answered - the game will probably H0007"
+    [ "$READY" = "1" ] && nsenter --net="$NS" bash -c "$(declare -f jjp_key_ids jjp_say_key_ids); jjp_say_key_ids"
     echo "rig $JJP_SLOT: key $KEY, on its own licence daemons"
     exit 0
 fi
@@ -181,6 +182,7 @@ for i in $(seq 1 "${JJP_DAEMON_TIMEOUT:-15}"); do
     if bash -c 'echo > /dev/tcp/127.0.0.1/1947' 2>/dev/null; then READY=1; echo "hasplmd ready after ${i}s"; break; fi
 done
 [ "$READY" = "1" ] || echo "warning: port 1947 never answered - the game will probably H0007"
+[ "$READY" = "1" ] && jjp_say_key_ids
 
 A=$(pgrep -c -x aksusbd_x86_64 2>/dev/null); H=$(pgrep -c -x hasplmd_x86_64 2>/dev/null)
 echo "aksusbd=${A:-0} hasplmd=${H:-0}"

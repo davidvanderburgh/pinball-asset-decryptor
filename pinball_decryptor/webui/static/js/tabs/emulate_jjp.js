@@ -123,9 +123,13 @@ export default function EmulateJJP() {
               <${Button} kind="ghost" onClick=${() => call("emulate_jjp.keyshare_stick", "install")}>Key sharing stick for a JJP machine…<//>
               <${Button} kind="ghost" onClick=${() => call("emulate_jjp.keyshare_stick", "remove")}>Stick that takes it out…<//>
             </div>` : null}
-            ${s.key_where === "local" && s.key_server_ok ? html`<div class="row" style="gap:8px">
-              <${Button} kind="ghost" title=${s.keyserver_tip} onClick=${() => call("emulate_jjp.key_server")}>Key server…<//>
-            </div>` : null}
+            <div class="row" style="gap:8px">
+              <${Button} kind="ghost" title=${s.find_tip}
+                disabled=${s.up || (s.busy && !s.find_busy)}
+                onClick=${() => call("emulate_jjp.find_key_game")}>${s.find_label || "Find the key's game"}<//>
+              ${s.key_where === "local" && s.key_server_ok
+                ? html`<${Button} kind="ghost" title=${s.keyserver_tip} onClick=${() => call("emulate_jjp.key_server")}>Key server…<//>` : null}
+            </div>
             ${s.key_msg
               ? html`<span class=${"small " + (s.key_bad ? "warn-ink" : "muted")}>${s.key_msg}</span>` : null}
           </div>

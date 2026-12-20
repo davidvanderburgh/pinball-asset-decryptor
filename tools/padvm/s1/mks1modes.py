@@ -356,10 +356,14 @@ _SHOT = re.compile(r"(?i)ramp|orbit|loop|spinner|lane|scoop|target|standup|drop|
 def examples(port):
     """Two starter modes for *port*: a timed shots mode started from the inlanes, and a spinner-or-targets one."""
     sw = [s for s in port["switches"] if port["switch_ids"][s] not in set(port.get("cabinet_ids") or ())
-          and not re.search(r"(?i)trough|eos|e_o_s|shooter|flipper|tilt|opto_\d|ball_\d", s)]
+          and not re.search(r"(?i)trough|eos|e_o_s|shooter|flipper|tilt|opto_\d|ball_\d|coin|reel|ticket|notch|drain|"
+                            r"invalid|button", s)]
     inl = [s for s in sw if "inlane" in s or "in_lane" in s or "return" in s][:2]
-    shots = [s for s in sw if re.search(r"(?i)ramp|orbit|loop|scoop|saucer|vuk", s)][:3] or \
-        [s for s in sw if _SHOT.search(s)][:3] or sw[:3]
+    # a game with no ramps (Primus): its ejects, top lanes and rollovers, never the inlanes that start the mode
+    rest = [s for s in sw if s not in inl]
+    shots = [s for s in rest if re.search(r"(?i)ramp|orbit|loop|scoop|saucer|vuk", s)][:3] or \
+        [s for s in rest if re.search(r"(?i)eject|top_lane|hole|lock|rollover|standup|target", s)][:3] or \
+        [s for s in rest if _SHOT.search(s)][:3] or rest[:3]
     targets = [s for s in sw if re.search(r"(?i)target|standup|drop|spinner", s) and s not in shots][:4] or sw[3:7]
     snd = port["sounds"]
 

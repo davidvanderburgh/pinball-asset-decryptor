@@ -254,3 +254,17 @@ def test_a_key_not_here_says_why():
     from tools.spooky_emu.modes import mkspkmodes as SK
     assert "no ball save" in SK._pr_not_here("ball_save", "Monster Bash")
     assert "draws its display itself" in SK._pr_not_here("panel", "Monster Bash")
+
+
+def test_the_modes_page_script_parses(tmp_path):
+    # a misplaced template close made the whole Modes tab say "This tab could not load" on every maker
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not on this PC")
+    import subprocess
+    js = os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs")
+    for name in ("modes_jjp.js", "modes.js"):
+        mod = tmp_path / (name[:-3] + ".mjs")
+        mod.write_text(open(os.path.join(js, name), encoding="utf-8").read(), encoding="utf-8")
+        got = subprocess.run([node, "--check", str(mod)], capture_output=True, text=True, timeout=60)
+        assert got.returncode == 0, name + ": " + got.stderr

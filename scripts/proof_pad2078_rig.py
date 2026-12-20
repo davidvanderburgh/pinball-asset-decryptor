@@ -55,6 +55,7 @@ R13 = "--r13" in sys.argv
 #: round 15: a 15 s victory screen, a font per part, and the round 1 bonus shots on chase, color and white, strobe
 #: round 16: black outlines, player 1's fighter's own special move and victory sounds, the VS screen and the round card
 #: skipped by both flippers; player 1's special fires on hit 2 (power 50) and knocks player 2 out on hit 4 (health 40)
+R18 = "--r18" in sys.argv                # round 18: the tournament in a folder, allies, Mind Control
 R17 = "--r17" in sys.argv                # round 17: pick sounds too, the burning building's frames close together
 #: round 17: the hits land on the real right ramp (PAD-2078: 1.17's own game hands the battle its shots)
 R16 = "--r16" in sys.argv or "--r16many" in sys.argv or R17
@@ -338,6 +339,30 @@ def main():
         SB.save(project, d)
         result["swap_cfg"] = [{k: r[k] for k in ("seconds", "swap", "swap_every", "swap_first")}
                               for r in SB.load(project, *BB.game_and_port(project))["rounds"]]
+    if R18:                                                 # round 18: allies, the tournament, Mind Control
+        from PIL import Image
+        d = SB.load(project, *BB.game_and_port(project))
+        png = os.path.join(scratch, "ally_psychic.png")
+        Image.new("RGB", (200, 200), (192, 96, 255)).save(png)
+        wav = os.path.join(scratch, "ally_psychic.wav")
+        tone_wav(wav, 660, 1.0)
+        psychic = {"name": "PSYCHIC", "color": "#c060ff", "kind": "mind", "value": 8, "trigger": "time",
+                   "tvalue": 10, "uses": 2, "picture": SB.store_file(project, png, "ally_0_1_pic"),
+                   "sound": SB.store_file(project, wav, "ally_0_1_snd")}
+        d["allies_on"], d["tournament"] = True, True
+        d["allies"] = [[{"name": "TANK SQUAD", "color": "#c0c040", "kind": "blast", "value": 10, "trigger": "hits",
+                         "tvalue": 8}, psychic],
+                       [{"name": "REPAIR DRONE", "color": "#40c0ff", "kind": "heal", "value": 20, "trigger": "health",
+                         "tvalue": 30}]]
+        for r in d["rounds"]:
+            r.update(seconds=35)
+        d["idle"] = 0                                       # the proof hits ramps, never a flipper: no auto quit
+        SB.save(project, d)
+        got = SB.load(project, *BB.game_and_port(project))
+        result["r18_cfg"] = {"allies": [[(a["name"], a["kind"], a["trigger"], a["tvalue"], bool(a["picture"]),
+                                          bool(a["sound"])) for a in side] for side in got["allies"]],
+                             "tournament": got["tournament"], "fighters": [len(x) for x in got["fighters"]]
+                             if "fighters" in got else None}
     say("battle built:", BB.refresh(project, log=say), BB.game_and_port(project)[0])
     if ROWV:                                                # PAD-2169: the rows' values, on the Service menu tab
         from pinball_decryptor.plugins.stern import service_menu as SM
@@ -469,6 +494,8 @@ def main():
                 shot("loading_gone" + tag)
             return True
 
+        if R18:
+            return r18_walk(rig, wait, find, shot, rules, result, keep, pos)
         reset_at = 0
         if RESET_FIRST:
             if not pick_battle("_reset"):
@@ -905,6 +932,128 @@ def main():
         proc.terminate()
         say("rig after:", rig("ps").strip() or "(nothing running)")
         say("DONE rc=%s" % rc)
+
+
+def r18_walk(rig, wait, find, shot, rules, result, keep, pos):
+    """round 18: the folder holds the battle and the tournament; 3 picks each, player 1 picks an ally (player 2's one
+    is theirs), the ally comes in after 10 s with Mind Control, and the tournament runs to its end"""
+    for _ in range(3):
+        rig("coin")
+    time.sleep(3)
+    rig("both", 3500)                                        # both flipper buttons held: the start menu
+    time.sleep(2)
+    seen = []
+
+    def step(btn, want, tries):
+        shown = None
+        for _k in range(tries):
+            rig("press", btn, 150)
+            time.sleep(1.2)
+            new = rig.new_lines()
+            keep.extend(new)
+            pos[0] = len(keep)
+            for ln2 in new:
+                m = re.search(r"MODE CHALLENGE shows (.+?) \((\d+) of (\d+)", ln2)
+                if m:
+                    shown = m.group(0)
+                    seen.append(ln2.strip()[-140:])
+            if shown and re.search(want, shown):
+                return shown
+        return None
+
+    result["r18_folder"] = step(LEFT, r"SPLIT FLIPPER.*a folder", 60)
+    shot("r18_menu_folder")
+    if not result["r18_folder"]:
+        result["r18_menu_seen"] = seen[-6:]
+        return 1
+    rig("press", ACTION, 200)                                # Action opens the folder
+    time.sleep(1.5)
+    keep.extend(rig.new_lines())
+    seen.extend(x.strip()[-140:] for x in keep[pos[0]:] if "MODE CHALLENGE shows" in x)
+    pos[0] = len(keep)
+    shot("r18_folder_open")
+    result["r18_tourney_entry"] = step(RIGHT, r"BATTLE TOURNAMENT \(\d+ of 2 in", 4)
+    shot("r18_menu_tournament")
+    result["r18_menu_seen"] = seen[-6:]
+    if not result["r18_tourney_entry"]:
+        return 1
+    rig("press", START, 200)
+    result["r18_picked"] = wait(r"battle: picked .*the tournament", 60)[0]
+    result["r18_setup"] = wait(r"battle: the tournament - three fighters each", 30)[0]
+    time.sleep(4)
+    shot("r18_select_p1")
+    picks = []
+    for side in (1, 2):
+        for k in range(3):
+            rig("press", ACTION, 150)
+            picks.append(wait(r"battle: player %d's fighter %d of 3 is" % (side, k + 1), 20)[0])
+            time.sleep(1.2)
+            if k == 1:
+                shot("r18_select_p%d_order" % side)
+        if side == 1:                                        # player 1's ally: the second, PSYCHIC
+            time.sleep(1.0)
+            shot("r18_ally_pick")
+            rig("press", RIGHT, 150)
+            time.sleep(0.8)
+            shot("r18_ally_pick_psychic")
+            rig("press", ACTION, 150)
+            result["r18_ally_p1"] = wait(r"battle: player 1's ally is", 20)[0]
+            time.sleep(1.5)
+    result["r18_picks"] = picks
+    result["r18_ally_p2"] = next((x.strip() for x in keep if "battle: player 2's ally is" in x), None)
+    time.sleep(1.0)
+    shot("r18_place")
+    rig("press", RIGHT, 150)
+    time.sleep(0.8)
+    rig("press", ACTION, 150)
+    result["place"] = wait(r"battle: the fight is at", 20)[0]
+    result["r18_round1"] = wait(r"battle: tournament round 1 - ", 60)[0]
+    result["round1"] = wait(r"battle: round 1 - ", 60)[0]
+    time.sleep(2)
+    for _ in range(3):
+        pl = rig("plunge").strip()[-100:]
+        if "launched" in pl:
+            break
+        time.sleep(2)
+    else:
+        rig("press", 62, 600)
+    shot("r18_round1_hud")
+    rules("before")
+    result["r18_ally_in"] = wait(r"battle: player 1's ally PSYCHIC comes in", 30)[0]
+    time.sleep(0.3)
+    shot("r18_ally_in")
+    result["r18_mind_on"] = wait(r"battle: player 1 controls player 2's flipper", 10)[0]
+    rules("during")
+    rig("press", LEFT, 300)                                  # player 1's button: both flippers now
+    time.sleep(0.2)
+    shot("r18_mind_flip")
+    result["r18_mind_off"] = wait(r"battle: player 2's flipper is theirs again", 20)[0]
+    time.sleep(0.5)
+    rules("after")
+    ends = []
+    t0 = time.time()
+    while time.time() - t0 < 420:                            # player 1 hits their ramp: the tournament goes their way
+        rig("press", RIGHT_RAMP, 150)
+        time.sleep(2.0)
+        keep.extend(rig.new_lines())
+        for x in keep[pos[0]:]:
+            if re.search(r"battle: (tournament round \d|player \d wins the tournament|the tournament is a draw|"
+                         r"player 1's ally .* comes in|over)", x):
+                ends.append(x.strip()[-150:])
+        pos[0] = len(keep)
+        if any(re.search(r"wins the tournament|is a draw", x) for x in ends):
+            break
+    result["r18_rounds"] = ends
+    time.sleep(1.5)
+    shot("r18_tournament_end")
+    time.sleep(6)
+    shot("r18_tournament_end_b")
+    result["over"] = wait(r"battle: over", 90)[0]
+    r = result.get("rules", {})
+    ok = all(result.get(k) for k in ("r18_folder", "r18_tourney_entry", "r18_picked", "r18_ally_p1", "r18_ally_in",
+                                     "r18_mind_on", "r18_mind_off")) and len([x for x in picks if x]) == 6 \
+        and any("wins the tournament" in x or "is a draw" in x for x in ends) and r.get("before") != r.get("during")
+    return 0 if ok else 1
 
 
 def rows_menu_off(rig, wait, shot, result, keep, pos):

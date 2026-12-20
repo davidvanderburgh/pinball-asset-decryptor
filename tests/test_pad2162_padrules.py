@@ -15,7 +15,7 @@ needs_gcc = pytest.mark.skipif(not sys.platform.startswith("linux") or not shuti
                                reason="needs gcc on Linux")
 
 PORT = {
-    "title": "Test Game", "version": "1.0", "maker": "s1m",
+    "title": "Test Game", "version": "1.0", "maker": "s1m", "engine": "padrules",
     "switches": ["ramp_left", "ramp_right", "orbit", "inlane_left", "inlane_right", "start_button", "target_a"],
     "switch_ids": {"ramp_left": 10, "ramp_right": 11, "orbit": 12, "inlane_left": 20, "inlane_right": 21,
                    "start_button": 1, "target_a": 300},
@@ -60,7 +60,7 @@ coil_hold_on = start
 
 def _dir(tmp_path, title=TITLE, **modes):
     d = tmp_path / "modes"
-    d.mkdir()
+    d.mkdir(parents=True)
     (d / "title.cfg").write_text(title)
     for i, (n, body) in enumerate(modes.items()):
         (d / ("%d_%s.mode" % (i + 1, n))).write_text(body)
@@ -89,6 +89,8 @@ def test_the_compiler_resolves_the_games_numbers(tmp_path):
 def test_keys_the_core_cannot_do_are_refused_at_the_check(tmp_path):
     _modes, problems = padrules.check(_dir(tmp_path, rush=RUSH + "multiball = 2\nmusic = theme\n"), PORT)
     assert problems and any("multiball" in p for p in problems), problems
+    pics = [p for p in padrules.check(_dir(tmp_path / "v", rush=RUSH + "video = intro.mp4\n"), PORT)[1] if "video" in p]
+    assert pics and "Test Game" in pics[0] and "dots on the game's DMD" in pics[0], pics
 
 
 def test_a_name_the_game_does_not_have_is_refused(tmp_path):

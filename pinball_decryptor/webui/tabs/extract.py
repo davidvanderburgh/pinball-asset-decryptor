@@ -1038,8 +1038,8 @@ class ExtractTab(TabService):
         if caption:
             self.set(card_line="Card: %s" % caption)
         elif sys.platform == "win32" and not _is_admin():
-            self.set(card_line="Card: needs Administrator to read — see "
-                               "below")
+            # PAD-2232: the window cannot read the card itself; the extract asks Windows as it starts
+            self.set(card_line="Card: read when the extract starts.")
         elif sys.platform == "darwin" and _mac_read_declined(device_path):
             self.set(card_line="Card: macOS needs your password to read "
                                "it. Pick the card again to enter it.")
@@ -1048,11 +1048,6 @@ class ExtractTab(TabService):
                                % mfr.display)
 
     # -- the red panels -------------------------------------------------
-    @rpc
-    def restart_as_admin(self):
-        """The panel's Restart as administrator (PAD-1563)."""
-        return bool(self.app.restart_as_admin("extract"))
-
     @rpc
     def toggle_admin_warning(self):
         self._toggle_admin_warning()
@@ -1092,9 +1087,6 @@ class ExtractTab(TabService):
         mfr = self.mfr
         ssd_mode = self._ssd_mode()
         medium = getattr(mfr, "direct_medium_noun", "SSD") if mfr else "SSD"
-        if sys.platform == "win32" and ssd_mode and not _is_admin():
-            return ("Administrator privileges are required to read the "
-                    f"{medium} directly — see the warning above.")
         have = (bool(self.extract_drive_var.get().strip()) if ssd_mode
                 else bool(self.extract_input_var.get().strip()))
         if not have:

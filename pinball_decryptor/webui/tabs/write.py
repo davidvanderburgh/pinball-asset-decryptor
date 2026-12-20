@@ -211,7 +211,6 @@ FDA_TEXT = (
     "Already granted?  Click \"Hide this notice\" above "
     "— it'll stay hidden across restarts.  The notice "
     "auto-hides after your first successful SSD extract.")
-ADMIN_TITLE = "⚠  ADMINISTRATOR PRIVILEGES REQUIRED"
 SORT_IDX = {"file": 0, "type": 1, "status": 2}
 FLASHED_IMAGES_KEPT = 32
 #: settings.json column_widths key of the Modified Files list (Tk's
@@ -764,8 +763,7 @@ class WriteTab(TabService):
             install_help=install or "",
             safety=(getattr(mfr, "direct_safety_text", None)
                     or DEFAULT_SSD_WARN),
-            admin_title=ADMIN_TITLE,
-            admin_body=self._admin_body_text(mfr),
+            admin_note=self._admin_note_text(mfr),
             fda_title=FDA_TITLE, fda_text=FDA_TEXT,
             unc_hint=UNC_HINT,
             text_grow_label=TEXT_GROW_LABEL, text_grow_tip=TEXT_GROW_TIP,
@@ -804,16 +802,12 @@ class WriteTab(TabService):
         self._sync_buttons()
 
     @staticmethod
-    def _admin_body_text(mfr):
+    def _admin_note_text(mfr):
+        """The note under the drive row on Windows without Administrator (PAD-2232): the write asks for it
+        itself, so nothing has to be restarted."""
         noun = getattr(mfr, "direct_medium_noun", "SSD") if mfr else "SSD"
-        ssd_label = (getattr(mfr, "write_ssd_label", "Write to SSD")
-                     if mfr else "Write to SSD")
-        return (
-            f"Writing directly to the {noun} needs Windows Administrator "
-            "rights — Windows only lets an elevated program take a whole "
-            "disk, and PAD starts without them. Restart as administrator "
-            "asks Windows once, then reopens PAD here on "
-            f"\"{ssd_label}\" — your drive and folders are remembered.")
+        return ("Writing straight to the %s needs administrator rights, so Windows asks for permission when "
+                "the write starts." % noun)
 
     # ------------------------------------------------------------------
     # destination (image file vs straight onto the card)
@@ -2426,13 +2420,6 @@ class WriteTab(TabService):
             return getattr(mfr, "write_direct_button", "Apply Modifications")
         return getattr(mfr, "write_build_button", "Build update")
 
-    def _block_write(self):
-        mfr = self.mfr
-        return bool(sys.platform == "win32" and mfr is not None
-                    and _direct_ok(mfr)
-                    and not _is_admin()
-                    and self.write_input_source_var.get() == "ssd")
-
     def _sync_buttons(self):
         mfr = self.mfr
         running = bool(self.window._running)
@@ -2447,8 +2434,7 @@ class WriteTab(TabService):
         else:
             label = self._current_write_button_label()
             cancel = active
-            disabled = (running and not cancel) or (
-                not running and self._block_write())
+            disabled = running and not cancel
         revert = bool(self.get("revert_cap") and self._rows and not running)
         self.set(primary_label=label, cancel=bool(cancel),
                  primary_disabled=bool(disabled), running=running,
@@ -2492,7 +2478,7 @@ class WriteTab(TabService):
             return False
         if getattr(mfr.capabilities, "flash_image", False):
             return self._open_flash_dialog()
-        if running or self._block_write():
+        if running:
             return False
         return self._on_write_clicked()
 
@@ -2950,11 +2936,6 @@ class WriteTab(TabService):
         flag calls)."""
         self._admin_collapsed = bool(collapsed)
         self.set(admin_collapsed=self._admin_collapsed)
-
-    @rpc
-    def restart_as_admin(self):
-        """The panel's Restart as administrator (PAD-1563)."""
-        return bool(self.app.restart_as_admin("write"))
 
     @rpc
     def toggle_admin_warning(self):

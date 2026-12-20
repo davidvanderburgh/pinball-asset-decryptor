@@ -1,19 +1,16 @@
 """Administrator-privilege detection.
 
 Direct-SSD mode needs Administrator privileges on Windows because
-both ``Set-Disk -IsOffline`` and ``wsl --mount <physical drive>``
-fail with elevation errors otherwise.  The GUI uses
-:func:`is_admin` to gate the Direct-SSD UI (warning banner +
-disabled Extract / Apply Modifications buttons when not elevated).
+the raw card handle, ``Set-Disk -IsOffline`` and ``wsl --mount <physical
+drive>`` all fail with elevation errors otherwise.
 
 The app starts WITHOUT Administrator on Windows (PAD-1563, GitHub issue
-#46); the jobs that need it ask for it as they start.  A Direct-SSD run
-cannot (its wsl --mount calls run all through the pipeline), so its panel's
-Restart as administrator uses :func:`relaunch_as_admin` with
-:func:`restart_args`.  An earlier one-click restart was dropped because it
-visibly "did nothing" in some setups: a ``-m`` run re-started as a plain
-script, and an elevated start lands in System32, not the app's folder.
-:func:`restart_args` and the working folder passed on cover both.
+#46); the jobs that need it ask for it as they start.  A Direct-SSD run does
+too (PAD-2232): its pipeline runs in the elevated helper
+(core/elevated_pipeline.py) while the window stays as it is.  The app used
+to restart itself as administrator for it, which WebView2 cannot survive: it
+never runs elevated, and its hand-off to an unelevated browser fails with
+"Microsoft Edge can't read and write to its data directory".
 
 On macOS / Linux the equivalent operation (``diskutil mount`` /
 direct device access for ``debugfs``) usually goes through ``sudo``
@@ -105,63 +102,3 @@ def resolve_mapped_drive(path):
     if not remote:
         return path
     return remote.rstrip("\\/") + p[2:]
-
-
-def restart_args(argv, tab):
-    """The arguments a Restart as administrator from a Direct-SSD *tab*
-    starts the elevated copy with (PAD-1563): the script this run was
-    started as, then ``--direct-ssd <tab>``.  Nothing else of this run's
-    command line comes along - a card image double-clicked in Explorer was
-    handed in already, and an earlier ``--direct-ssd`` is replaced.  A run
-    started as ``-m pinball_decryptor`` (its argv[0] the package's
-    ``__main__.py``) restarts the same way, since that file cannot run as a
-    plain script; a frozen build's argv[0] is its own exe, so it gets only
-    the flag."""
-    script = (argv or [""])[0]
-    if getattr(sys, "frozen", False):
-        head = []
-    elif os.path.basename(script) == "__main__.py":
-        head = ["-m", os.path.basename(os.path.dirname(os.path.abspath(script)))]
-    else:
-        head = [os.path.abspath(script)]
-    return head + ["--direct-ssd", tab]
-
-
-def relaunch_as_admin(args=None):
-    """Re-launch the current Python process with elevation (Windows).
-
-    *args* are the interpreter's arguments (``sys.argv`` when None - this
-    run's own command line); :func:`restart_args` builds them for a Restart
-    as administrator.
-
-    Uses ``ShellExecuteW`` with the ``runas`` verb, which is what
-    triggers the standard UAC prompt.  On approval the new process
-    starts elevated and our settings file restores the user's
-    selections (drive, output folder, etc.) on launch.
-
-    Returns True if a new (elevated) process was started — the
-    caller should then exit immediately so we don't leave two
-    instances running.  Returns False on any failure (UAC declined,
-    not on Windows, ShellExecute unavailable, …) so the caller can
-    fall back to "please re-launch manually" messaging.
-    """
-    if sys.platform != "win32":
-        return False
-    try:
-        import ctypes
-    except ImportError:
-        return False
-    try:
-        # Re-invoke this Python with the same argv.  ShellExecuteW
-        # returns a value > 32 on success; <= 32 means failure
-        # (32 = SE_ERR_DLLNOTFOUND, 5 = SE_ERR_ACCESSDENIED — the
-        # "user clicked No on UAC" case).
-        argv = " ".join(f'"{a}"' for a in (sys.argv if args is None
-                                            else args))
-        # the working folder too: an elevated start otherwise lands in
-        # System32, where a "-m pinball_decryptor" run finds no package
-        rc = ctypes.windll.shell32.ShellExecuteW(
-            None, "runas", sys.executable, argv, os.getcwd(), 1)
-        return int(rc) > 32
-    except Exception:
-        return False

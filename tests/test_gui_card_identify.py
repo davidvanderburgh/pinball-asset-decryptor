@@ -114,14 +114,15 @@ def test_a_late_answer_for_the_previous_card_is_dropped(tmp_path):
 
 def test_nothing_found_without_admin_names_the_reason(tmp_path, monkeypatch):
     """A blank row reads as "the app can't tell"; the truth on Windows is
-    usually that it was never allowed to look."""
+    usually that it was never allowed to look.  PAD-2232: the extract asks
+    Windows itself, so the row says when the card is read."""
     from pinball_decryptor.core import admin
     with web_app(tmp_path, mfr="stern") as w:
         monkeypatch.setattr(admin, "is_admin", lambda: False)
         monkeypatch.setattr(sys, "platform", "win32")
         _set_seq(w, 1)
         _apply(w, 1, "")
-        assert "Administrator" in w.state("extract")["card_line"]
+        assert w.state("extract")["card_line"] == "Card: read when the extract starts."
 
 
 def test_nothing_found_as_admin_says_the_card_was_not_recognised(

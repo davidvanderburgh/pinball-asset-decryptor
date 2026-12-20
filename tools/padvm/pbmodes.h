@@ -177,7 +177,7 @@ static struct {
     int cvd_on, cvd, spk_on, spk, nl;                    /* the rows (title.cfg asked for them), their values; lamps */
     uint32_t shadow[2][AC_LAMPS], shown[2][AC_LAMPS];    /* lamp_colors, leff_colors: the game's colour, the one shown */
     unsigned char seen[2][AC_LAMPS];
-    int remapped, logged;
+    int remapped, logged, put_logged, said_cvd; time_t count_at;
     void *chunk[AC_WORDS];
     int words;                                           /* 1 every word's file loads, -1 not, 0 not tried */
     unsigned char q[AC_SAY_MAX];
@@ -1124,6 +1124,10 @@ static void ac_put(int t, int l, uint32_t rgb)
     uint32_t w = ac_pb(rgb);
     AC.shadow[t][l] = rgb; AC.shown[t][l] = w; AC.seen[t][l] = 1;
     T[l] = w;
+    if (AC.cvd && AC.put_logged < 8 && w != rgb) {
+        AC.put_logged++;
+        say("colour-blind inserts: a mode's lamp %d shown %06x for its %06x", l, (unsigned)w, (unsigned)rgb);
+    }
 }
 
 /* each tick: a colour the game wrote since is its own, shown remapped; Off gives each lamp back its own */
@@ -1149,7 +1153,10 @@ static void ac_colour_tick(void)
             AC.shown[t][l] = w;
         }
     }
-    if (n != AC.remapped) { AC.remapped = n; say("colour-blind inserts: %s, %d lamp colours shown remapped", ac_cvd_name[AC.cvd], n); }
+    time_t now = time(NULL);                                      /* the count, once in 10 s at most */
+    if (n != AC.remapped && (AC.cvd != AC.said_cvd || now - AC.count_at >= 10)) {
+        AC.said_cvd = AC.cvd; AC.count_at = now; AC.remapped = n; say("colour-blind inserts: %s, %d lamp colours shown remapped", ac_cvd_name[AC.cvd], n);
+    }
 }
 
 /* ------------------------------------------------------- PAD-2138: spoken scores, from the speak/ words */

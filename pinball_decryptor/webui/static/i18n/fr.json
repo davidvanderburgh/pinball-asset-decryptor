@@ -13555,5 +13555,13 @@
 "{} of a second": "{} de seconde",
 "{}/{} of a second": "{}/{} de seconde",
 "{} second": "{} seconde",
-"{} seconds": "{} secondes"
+"{} seconds": "{} secondes",
+"Notes": "Notes",
+"Your own notes on this mode: what it does, how to play it, what is left to do.": "Vos propres notes sur ce mode : ce qu'il fait, comment le jouer, ce qu'il reste à faire.",
+"Your own notes on this mode, for you or anyone you share it with. They go wherever the mode goes, and the game never reads them.": "Vos propres notes sur ce mode, pour vous ou pour ceux avec qui vous le partagez. Elles suivent le mode partout, et le jeu ne les lit jamais.",
+"What this mode does, how to set it up, what to try next…": "Ce que fait ce mode, comment le régler, quoi essayer ensuite…",
+"Saved.": "Enregistré.",
+"That mode is not open.": "Ce mode n'est pas ouvert.",
+"The notes could not be saved.": "Les notes n'ont pas pu être enregistrées.",
+"The notes could not be saved: {}": "Les notes n'ont pas pu être enregistrées : {}"
 }

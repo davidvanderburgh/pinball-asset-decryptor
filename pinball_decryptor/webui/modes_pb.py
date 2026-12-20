@@ -16,6 +16,7 @@ import os
 import threading
 import time
 
+from ..core import mode_notes as MN
 from ..plugins.pb import custom_modes as PM
 from . import modes_maker_views as MV
 from .tabs.base import rpc
@@ -105,6 +106,8 @@ class PbModesMixin:
             st["open"] = self._pb_file
             st["form"] = dict(PM.read_mode(self._pb_label, self._pb_file)) if self._pb_file else {}
             st["kind"] = PM.mode_kind(self._pb_label, self._pb_file) if self._pb_file else "form"
+            # PAD-2221: the mode maker's own notes on it, beside it as <name>.notes.md
+            st["notes"] = MN.read_notes(MN.notes_path(PM.title_dir(self._pb_label), self._pb_file)) if self._pb_file else ""
             st["blocks"] = self._pb_blocks_state(port) if st["kind"] == "blocks" else None
             # PAD-2037: a video mode's row has its own page; New video mode where the title can play one
             from ..plugins.pb import video_modes as PV
@@ -306,6 +309,17 @@ class PbModesMixin:
                 "inserts": [{"name": n, "x": p[0], "y": p[1], "mono": False, "own": "", "shots": []}
                             for n, p in sorted(xy.items())]}
 
+    @rpc
+    def pb_notes_save(self, text, fn=""):
+        """PAD-2221: the Notes page's text, written as the open mode's notes. *fn* is the mode it was typed
+        for: one opened since is left alone. ``{"ok", "error", "notes"}``."""
+        if not self._pb_label or not self._pb_file or (fn and os.path.basename(fn) != self._pb_file):
+            return {"ok": False, "error": "That mode is not open.", "notes": ""}
+        res = MN.save(MN.notes_path(PM.title_dir(self._pb_label), self._pb_file), text)
+        self._pb_publish(notes=res["notes"])
+        return res
+
+    @rpc
     def pb_duplicate(self):
         if self._pb_file:
             self._pb_file = PM.duplicate_mode(self._pb_need(), self._pb_file)

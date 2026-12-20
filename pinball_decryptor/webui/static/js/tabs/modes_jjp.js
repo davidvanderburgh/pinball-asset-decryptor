@@ -26,6 +26,7 @@ import { ScriptView } from "./modes_script.js";
 import { usedShots, formOf } from "./modes_views.js";
 import { LayoutEditor } from "./modes_layout.js";
 import { RulesSheetDialog } from "./modes_sheet.js";
+import { NotesPage, NOTES_TIP } from "./modes_notes.js";   // PAD-2221
 
 // PAD-1417: the page serves Spooky too (webui/modes_spooky.py): its calls go to modes.<ns>_*, the
 // namespace of the page on screen (JjpModes: jjp, SpookyModes: spk)
@@ -639,11 +640,13 @@ function FormGroups({ j, have }) {
   </div>`);
 }
 
-// PAD-1384: the pages of a blocks or C++ mode; a form mode is its Settings alone
+// PAD-1384: the pages of a blocks or C++ mode; a form mode is its Settings. PAD-2221: and every kind's Notes, last.
 const SETTINGS = ["settings", "Settings", "The form: start, scoring shots, seconds, sounds, lamps, the panel"];
+const NOTES = ["notes", "Notes", NOTES_TIP];
 const PAGES = {
-  cpp: [["cpp", "C++", "Its rules, in C++ against jjp_mode.h"], SETTINGS],
-  video: [["video", "Video mode", "Its game: made and played on the Video modes tab"], ["settings", "Settings", "The form: what starts it, its title and its time"]],
+  form: [SETTINGS, NOTES],
+  cpp: [["cpp", "C++", "Its rules, in C++ against jjp_mode.h"], SETTINGS, NOTES],
+  video: [["video", "Video mode", "Its game: made and played on the Video modes tab"], ["settings", "Settings", "The form: what starts it, its title and its time"], NOTES],
 };
 
 // PAD-2041: a blocks mode's pages, the same as a Stern mode's (modes.js BLOCKS_PAGES), every one a view of the one
@@ -665,7 +668,8 @@ export function blocksPages(ns, j) {
     ...["cards", "story", "playfield", ...(shows ? ["shows"] : []), "table", "timeline", "graph", "script"]
       .map((k) => [k, VIEWS[k][0], VIEWS[k][1]]),
     SETTINGS,
-    ...(ns === "jjp" ? [["cpp", "C++ it makes", "What the blocks make: built and loaded by the game"]] : [])];
+    ...(ns === "jjp" ? [["cpp", "C++ it makes", "What the blocks make: built and loaded by the game"]] : []),
+    NOTES];
 }
 
 // PAD-2041: the Blocks page and every view, over one program: an edit on any of them is one step of its history
@@ -727,7 +731,8 @@ function Editor({ j, have }) {
         ${pages.map(([k, l, t]) => html`<button type="button" role="tab" key=${k} aria-selected=${page === k} class=${page === k ? "on" : ""}
           title=${t} onClick=${() => setPage(k)}>${l}</button>`)}</div></div>` : null}
     <div class="bd">
-      ${page === "settings" ? html`<${FormGroups} j=${j} have=${have} />`
+      ${page === "notes" ? html`<${NotesPage} id=${j.open} text=${j.notes || ""} save=${(text, fn) => call(R("notes_save"), text, fn || "")} />`
+        : page === "settings" ? html`<${FormGroups} j=${j} have=${have} />`
         : j.kind === "video" ? html`<${JjpVideo} j=${j} />`
         : j.kind === "blocks" && page !== "cpp" ? html`<${BlocksPages} j=${j} page=${page} key=${j.open} />`
         : j.kind === "blocks" ? html`<${BlocksCpp} j=${j} />`

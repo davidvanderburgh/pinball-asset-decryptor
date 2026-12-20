@@ -101,6 +101,14 @@ lamp_color = ff2000
 lamp_blink = 4
 ```
 
+A mode's notes (PAD-2221), the free-form words its maker types on the Modes tab's
+**Notes** page, sit beside it as `<name>.notes.md` (`1_jam_session.notes.md`). Duplicate
+copies them and Delete removes them with the mode. Nothing on the machine reads them:
+`mkjjpmodes.py` lists only `.mode` files and the files a mode names, so no stick or
+ISO carries them, and a notes edit is no change to the modes. Spooky, Pinball Brothers,
+BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its own
+`notes.md`, from the Video modes tab.
+
 ### Mode keys (also allowed in title.cfg as defaults)
 
 | Key | Default | Meaning |

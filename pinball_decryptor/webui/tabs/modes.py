@@ -52,6 +52,7 @@ from ..modes_pb import PbModesMixin   # PAD-2032: the tab on a Pinball Brothers 
 from ..modes_bof import BofModesMixin   # PAD-2156: the tab on a Barrels of Fun game
 from ..modes_proc import ApModesMixin, DpModesMixin   # PAD-2155: American Pinball, Dutch Pinball
 from .base import TabService, rpc
+from ...core import mode_notes as MN
 from ...core import pad_temp
 from ...core.hidden_data import bring_in as _bring_in
 
@@ -2881,6 +2882,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._dirty = False
         self.set(save_state="saved", code=None, game_mode=None,
                  screen_laid_out=bool(MA.clean_layout(spec.screen_layout)))
+        self._publish_notes(slug)
         self._after_change()
 
     def collect(self):
@@ -5092,6 +5094,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             self._save_job = None
         self._dirty = False
         self._slug, self._spec, self._code_slug = None, None, None
+        self.set(notes={})
 
     def refresh_after_revert(self):
         """PAD-569 Reset…: the modes folder may be gone; list what is there now."""
@@ -5229,6 +5232,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._add_blocks(data, project, slug)
         self._game_mode = None
         self.set(code=data, status="", save_state="", game_mode=None)
+        self._publish_notes(slug)
         self._grey_what_the_title_cannot(False)
         self._publish_rows()
 
@@ -5799,6 +5803,24 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         except Exception:                                   # noqa: BLE001 - the file is saved; the page shows what it can
             pass
         return {"ok": True, "error": ""}
+
+    # PAD-2221: the mode maker's own notes on a mode: notes.md in its folder, never read by the build
+    def _publish_notes(self, slug):
+        project = self.project()
+        text = MN.read_notes(MN.notes_path(MP.mode_folder(project, slug))) if project and slug else ""
+        self.set(notes={"slug": slug or "", "text": text})
+
+    @rpc
+    def notes_save(self, text, slug=""):
+        """The Notes page's text, written as the open mode's notes (its folder's notes.md). *slug* is the mode it
+        was typed for: one opened since is left alone. Nothing is built again. ``{"ok", "error", "notes"}``."""
+        open_slug = self._code_slug or self._slug
+        project = self.project()
+        if not project or not open_slug or (slug and slug != open_slug):
+            return {"ok": False, "error": "That mode is not open.", "notes": ""}
+        res = MN.save(MN.notes_path(MP.mode_folder(project, open_slug)), text)
+        self.set(notes={"slug": open_slug, "text": res["notes"]})
+        return res
 
     @rpc
     def open_sdk_doc(self):
@@ -6539,7 +6561,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._code_slug = None
         self._game_mode = mode_id
         self._set_editor_state(False)
-        self.set(code=None, status="", save_state="")
+        self.set(code=None, status="", save_state="", notes={})
         if mode_id in self._port_rule_ids():     # its Shots and Advanced sections
             self.refresh_stock_remap()
             self.refresh_stock_rewrite()

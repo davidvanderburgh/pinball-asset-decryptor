@@ -322,3 +322,267 @@ def test_jjp_runtime_wiring():
     a = _jjp_access()
     assert '"HookBallEndFinish_", (void *)hk_ac_ball_end' in a and "0x7fffffff, ac_lb_render" in a
     assert '!strcmp(r->key, "colorblind") || !strcmp(r->key, "spoken") ? "ACCESSIBILITY"' in c  # their heading
+
+
+# ---- Spooky P-ROC (padmodes_proc.py): the same remap and words in Python, run against core ----------------------
+def _proc():
+    import importlib.util
+    path = os.path.join(ROOT, "tools", "spooky_emu", "modes", "proc", "padmodes_proc.py")
+    spec = importlib.util.spec_from_file_location("padmodes_proc_pad2138", path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    m.log = lambda msg: None
+    return m
+
+
+def _colours():
+    return [sum(((x >> s) & 15) * 17 << s for s in (16, 8, 0)) for x in range(0, 0x1000000, 0x10101 * 3 + 0x11)]
+
+
+def test_proc_remap_and_words_are_cores():
+    P = _proc()
+    for preset, k in (("red_green", 1), ("blue_yellow", 2)):
+        for c in _colours() + [0xff0000, 0x00ff00, 0x0000ff, 0xffd000, 0xff6000, 0x808080, 0xffffff, 0]:
+            assert P.ac_remap(c, k) == AC.remap(c, preset), (hex(c), preset)
+    assert tuple(P.AC_WORDS) == tuple(AC.WORDS) == MJ.SPEAK_WORDS
+    for n in SAY:
+        assert P.ac_number(n) == AC.number_words(n), n
+    assert P.AC_CVD_KEYS == MJ.CVD_CHOICES and P.AC_CVD_NAMES == MJ.CVD_NAMES
+    assert (P.AC_CVD_ROW, P.AC_SP_ROW) == (MJ.CVD_ROW[1], MJ.SPOKEN_ROW[1])
+
+
+def test_proc_rows_saved_and_leds(tmp_path):
+    P = _proc()
+    P.LEVELS["path"] = str(tmp_path / "pad_settings.cfg")
+    (tmp_path / "pad_settings.cfg").write_text("spoken_scores = on\n")
+    P.load_access({"colour_blind": "blue_yellow", "spoken_scores": "on"}, str(tmp_path))
+    assert (P.ACCESS["cvd"], P.ACCESS["sp"]) == (2, 1)                 # the title's choice; the saved On
+    rows = P.access_rows()
+    assert [r[0] for r in rows] == ["Color Blind", "Spoken Scores"] and rows[0][2] == 2
+    rows[0][3](1)
+    assert P.access_settings_text() == "colour_blind = red_green\nspoken_scores = on\n"
+    P.load_access({}, str(tmp_path))
+    assert not P.ac_any() and P.access_rows() == [] and P.access_settings_text() == ""
+    P.load_access({"colour_blind": "red_green"}, str(tmp_path))       # nothing saved for it: the title's choice
+
+    got = []
+
+    class LED(object):
+        def __init__(self, name):
+            self.name = name
+
+        def color(self, color):
+            return self.color_with_fade(color, 0)                     # the driver's own nested call
+
+        def color_with_fade(self, color, fadetime):
+            got.append(color)
+
+        def fade_to_color(self, color):
+            got.append(color)
+
+    class G(object):
+        leds = [LED("L1"), LED("L2")]
+    P.hook_leds(G())
+    G.leds[0].color([255, 0, 0])
+    G.leds[1].color_with_fade("00ff00", 100)
+    G.leds[1].fade_to_color("#0000ff")
+    r, g = AC.remap(0xff0000, "red_green"), AC.remap(0x00ff00, "red_green")
+    assert got == [[r >> 16, r >> 8 & 255, r & 255], "%06x" % g, "%06x" % AC.remap(0x0000ff, "red_green")]
+    P.ACCESS["cvd"] = 0                                                # the row at Off: the game's own colours
+    del got[:]
+    G.leds[0].color([255, 0, 0])
+    assert got == [[255, 0, 0]]
+
+
+def test_proc_wiring():
+    s = _src("tools", "spooky_emu", "modes", "proc", "padmodes_proc.py")
+    for line in ("    load_access(title, mode_dir or MODE_DIR)             # PAD-2138",
+                 "        hook_leds(game)                                  # PAD-2138: the game's colours and ours",
+                 "    text += access_settings_text()                                   # PAD-2138",
+                 "    return rows + access_rows() + sound_rows()                        # PAD-2138, PAD-2134",
+                 "                    ac_tick(now, self)                      # PAD-2138",
+                 "                ac_ball_end(self.game)                      # PAD-2138: said in the page's tick",
+                 "or snd_rows_on() or ac_any()"):
+        assert line in s, line
+    # read before any row's boot save (Prolonged Competition's) writes pad_settings.cfg back without its lines
+    i = s.index("    load_access(title, mode_dir or MODE_DIR)")
+    assert s.index("    load_levels(title, mode_dir or MODE_DIR)") < i < s.index("    load_comp(title)")
+
+
+# ------------------------------------------------------------------ Godot (Looney Tunes): a story on a real Godot
+GD = os.path.join(ROOT, "tools", "spooky_emu", "modes", "godot", "pad_modes.gd")
+
+#: Looney's Leds, cut down: its five colour writes (Leds.gd's own), a value of its own set in _ready
+GD_LEDS = """
+    extends Node
+    const ORBIT_INNER := 1
+    var kept := 0
+    func _ready():
+        kept = 42
+    func enable(_n, _p, _o, _rgb, _a, _b):
+        _set_color(_n, _rgb[0], _rgb[1], _rgb[2])
+    func disable(_n, _p, _b):
+        pass
+    func _set_color(_num, _r, _g, _b):
+        print("STUB set %s %s %s %s" % [_num, _r, _g, _b])
+    func _blink(_num, _r, _g, _b, _speed):
+        print("STUB blink %s %s %s %s %s" % [_num, _r, _g, _b, _speed])
+    func _pulse(_num, _r, _g, _b):
+        print("STUB pulse %s %s %s %s" % [_num, _r, _g, _b])
+    func _set_color_12bit(_num, _r, _g, _b):
+        print("STUB set12 %s %s %s %s" % [_num, _r, _g, _b])
+    func _set_color_full_color(_num, _r, _g, _b):
+        print("STUB full %s %s %s %s" % [_num, _r, _g, _b])
+"""
+
+GD_DRIVER = """
+    extends Node
+    var P = null
+    func drain():
+        for i in 200:
+            if P.ac_q.is_empty():
+                return
+            P.ac_busy_to = 0.0
+            P.ac_tick()
+    func _ready():
+        P = get_node("/root/PadModes")
+        print("STORY kept %s" % Leds.kept)
+        var cs := @CS@
+        var r1 := []
+        var r2 := []
+        for c in cs:
+            r1.append(P.ac_remap(c, 1))
+            r2.append(P.ac_remap(c, 2))
+        print("STORY remap1 %s" % JSON.stringify(r1))
+        print("STORY remap2 %s" % JSON.stringify(r2))
+        var w := []
+        for n in @SAY@:
+            w.append(P.ac_number(n))
+        print("STORY words %s" % JSON.stringify(w))
+        Leds._set_color(7, 255, 0, 0)
+        Leds._blink(7, 0, 255, 0, 3)
+        Leds._pulse(7, 0, 0, 255)
+        Leds._set_color_12bit(7, 15, 0, 0)
+        Leds._set_color_full_color(7, 128, 128, 128)
+        P._led_on(9, [0, 255, 0])
+        var names := []
+        for row in P.page_rows():
+            names.append("%s=%s" % [row[0], row[1][row[2]]])
+        print("STORY rows %s" % ", ".join(names))
+        P.ac_sp = 1
+        Game.players = [Game.new_player(), Game.new_player()]
+        Game.gameplay_active = true
+        Game.game_started.emit()
+        Game.current_player_index = 1
+        Game.current_player = Game.players[1]
+        Game.ball += 1
+        Game.ball_started.emit(false)
+        Game.players[0].data.score = 500
+        Game.players[1].data.score = 12345
+        Game.ball_ending.emit()
+        P.ac_tick()
+        drain()
+        Game.ball_ending.emit()
+        P.ac_tick()
+        Game.ball_ended.emit()
+        Game.gameplay_active = false
+        Game.current_player = null
+        Game.players = []
+        Game.game_ended.emit()
+        Warden.sw_active.emit(86)
+        P.ac_tick()
+        P.ac_hold_t0 -= 3.0
+        P.ac_tick()
+        drain()
+        Warden.sw_inactive.emit(86)
+        for row in P.page_rows():
+            if row[0] == "Color Blind":
+                P.page_put(row, 2)
+        print("STORY %s" % P.save_levels())
+        print("STORY file %s" % FileAccess.get_file_as_string("user://pad_settings.cfg").replace("\\n", "|"))
+        OS.execute("rm", ["-rf", OS.get_user_data_dir()])
+        get_tree().quit()
+"""
+
+
+def _wavs(d):
+    import wave
+    os.makedirs(d)
+    for i, w in enumerate(AC.WORDS):
+        with wave.open(os.path.join(d, "speak_%02d_%s.wav" % (i, w)), "wb") as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(22050)
+            f.writeframes(b"\0\0" * 1100)
+
+
+def test_godot_story(tmp_path):
+    import importlib.util
+    import uuid
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    spec = importlib.util.spec_from_file_location("pad_t2130_for_2138", os.path.join(ROOT, "tests",
+                                                                                     "test_pad2130_spooky_godot.py"))
+    t = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(t)
+    g = t._godot()
+    if g is None:
+        pytest.skip("no Godot 4 here (Linux: PAD_GODOT or godot on PATH; Windows: /opt/Godot_v4* in WSL Ubuntu)")
+    root = str(tmp_path / "proj")
+    t._project(root, "pad2138_t_%s" % uuid.uuid4().hex[:10])
+    with open(os.path.join(root, "stubs", "leds.gd"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(t._gd(GD_LEDS))
+    d = os.path.join(root, "pad", "modes")
+    with open(os.path.join(d, "title.cfg"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("colour_blind = red_green\nspoken_scores = on\n")
+    _wavs(os.path.join(d, "speak"))
+    cs = _colours() + [0xff0000, 0x00ff00, 0x0000ff, 0xffd000, 0xff6000, 0x808080, 0xffffff, 0]
+    with open(os.path.join(root, "driver.gd"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(t._gd(GD_DRIVER).replace("@CS@", str(cs)).replace("@SAY@", str(SAY)))
+    lines = t._story(g, root, "x")
+    text = "\n".join(lines)
+
+    def story(tag):
+        return next(ln for ln in lines if ln.startswith("STORY " + tag + " "))[len("STORY " + tag + " "):]
+    import json
+    assert json.loads(story("remap1")) == [AC.remap(c, "red_green") for c in cs]
+    assert json.loads(story("remap2")) == [AC.remap(c, "blue_yellow") for c in cs]
+    assert json.loads(story("words")) == [AC.number_words(n) for n in SAY]
+    assert story("kept") == "42"
+    # the game's five colour writes and ours, each remapped once
+    red, green, blue = (AC.remap(c, "red_green") for c in (0xff0000, 0x00ff00, 0x0000ff))
+    b3 = lambda x: " ".join(str(x >> s & 255) for s in (16, 8, 0))
+    assert "STUB set 7 %s" % b3(red) in text
+    assert "STUB blink 7 %s 3" % b3(green) in text
+    assert "STUB pulse 7 %s" % b3(blue) in text
+    assert "STUB set12 7 %s" % " ".join(str(round((red >> s & 255) / 17)) for s in (16, 8, 0)) in text
+    assert "STUB full 7 128 128 128" in text
+    assert "STUB set 9 %s" % b3(green) in text
+    assert "colour-blind inserts: res://stubs/leds.gd's _set_color/_blink/_pulse/_set_color_12bit/" \
+           "_set_color_full_color remapped" in text
+    assert "colour-blind inserts: Red-Green on the settings page" in text
+    assert "spoken scores: Off on the settings page; 34 of 34 words in" in text
+    assert "STORY rows Color Blind=Red-Green, Spoken Scores=Off" in text
+    assert 'spoken scores: the ball ended - says "%s"' % AC.spoken(AC.say_score(2, 12345)) in text
+    assert "spoken scores: player 2's ball ended again at the same score - said once" in text
+    assert 'spoken scores: the left flipper button held in attract - says "%s %s"' % (
+        AC.spoken(AC.say_score(1, 500)), AC.spoken(AC.say_score(2, 12345))) in text, \
+        "\n".join(ln for ln in lines if "spoken" in ln or "settings page" in ln or "STORY" in ln)
+    assert "spoken scores: %d words played" % len(AC.say_score(2, 12345)) in text
+    assert "did not load" not in text
+    assert "colour-blind inserts: Blue-Yellow" in text
+    assert "colour_blind = blue_yellow|spoken_scores = on|" in story("file")
+
+
+def test_godot_wiring():
+    with open(GD, encoding="utf-8") as f:
+        s = f.read()
+    for pin in ("ac_load(title)      # PAD-2138", "text += ac_settings_text()      # PAD-2138",
+                "rows += ac_rows()      # PAD-2138",
+                "if row[3] == AC_CVD_ID or row[3] == AC_SP_ID:      # PAD-2138",
+                "elif ac_any():                        # PAD-2138", "ac_hook_leds()      # PAD-2138",
+                "_Ev.ball_ending.connect(ac_ball_end)", "if ac_cvd_on or ac_sp_on:      # PAD-2138",
+                'ac_player.bus = "voice"', "c if ac_hooked or ac_cvd == 0 else ac_rgb(n, c[0], c[1], c[2])"):
+        assert pin in s, pin
+    MJW = MJ.CVD_NAMES
+    assert '["Off", "Red-Green", "Blue-Yellow"]' in s and tuple(MJW) == ("Off", "Red-Green", "Blue-Yellow")
+    assert 'AC_CVD_ROW := "%s"' % MJ.CVD_ROW[1] in s and 'AC_SP_ROW := "%s"' % MJ.SPOKEN_ROW[1] in s

@@ -267,8 +267,8 @@ Sonic's support was worked out.
 
 - **Games:** 2 (Funhouse 2.0, "Rudy's Nightmare", the FAST and PinSound kit for a Williams Funhouse; Tales of the Arabian Nights Remake)
 - **Reads:** `.code` (the Funhouse 2.0 kit's USB update, e.g. `pinball-fh2-10.code`), `.zip` (a Tales of the Arabian Nights Remake update from Pedretti's support site)
-- **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Color
-  Profile, Write, Mod Pack, Compare
+- **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
+  Text, Color Profile, Write, Mod Pack, Compare
 
 ### Funhouse 2.0
 
@@ -278,14 +278,20 @@ Extract decodes the kit's two sound packs into the `sound packs` folder:
 included. Swap any 2.0 sound on the Audio tab, with your own file or one of
 the original ones.
 
-Write makes a small update holding only the changed sound pack. Copy it to
+Write makes a small update holding only what you changed. Copy it to
 the root of the kit's USB stick and turn the machine on, as with the kit's
 own updates. It goes on top of the installed game, so extract the full 1.0
 update (`pinball-fh2-10.code`) rather than the 1.1 patch, which has no
 sounds in it.
 
-Only sounds can be changed. The kit checks its videos and pictures each
-time it starts and stops on a changed one, so Write refuses those.
+Its clips and pictures can be swapped too, on the Video and Images tabs. A
+new clip is made the same size and frame rate as the old one. The game
+checks these files each time it starts, so Write also puts the game program
+in the update, with the new files' checks written in. The font pictures
+can't be changed.
+
+Keep the update file of the newest version the kit runs (such as 1.1) next
+to the one you extracted: Write then builds on that version's program.
 
 ### Tales of the Arabian Nights Remake
 

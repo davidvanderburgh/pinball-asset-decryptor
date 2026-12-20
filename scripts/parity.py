@@ -128,7 +128,6 @@ NATIVE = [
 #: its cells turn into "on" by themselves and the entry here can go.
 PORTS = {
     "Replace Text": [("PAD-2159", ["SAM", "JJP", "Spooky", "BoF", "DP"])],
-    "Replace Video": [("PAD-2163", ["Pedretti"])],
 }
 
 

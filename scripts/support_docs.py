@@ -41,7 +41,8 @@ PLATFORMS = [
     ("jjp", "", "Jersey Jack Pinball", "Jersey Jack Pinball",
      "Emulate needs the game's own purple USB key."),
     ("pedretti", "", "Pedretti Gaming", "Pedretti Gaming",
-     "Funhouse 2.0 kit: swap its voices, sounds and music. "
+     "Funhouse 2.0 kit: swap its voices, sounds, music, clips and "
+     "pictures. "
      "Tales of the Arabian Nights Remake: swap its sounds and display "
      "pictures, and edit its text."),
     ("pb", "", "Pinball Brothers", "Pinball Brothers", ""),

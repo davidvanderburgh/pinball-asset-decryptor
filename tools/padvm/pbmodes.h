@@ -191,12 +191,16 @@ static struct {
                                                                      (the default); co: 0 Off, 1 Co-op, 2 Teams */
     int sv_on, sv;                                                /* PAD-2133: the SAVED PROGRESS row (a mode keeps a
                                                                      saved variable); sv: 0 Keep, 1 Clear (the default) */
+    int cp_on, cp, cp_game, cp_held;                              /* PAD-2131: the PROLONGED COMPETITION row; cp: 0 Off
+                                                                     (the default), 1 On; cp_game: this game is one */
+    volatile uint8_t *cp_flag;                                    /* the game's own tournament_mode_enabled */
     int btn[2];                                                   /* the left and right buttons' switches */
     volatile uint8_t down[256];                                   /* each switch made now (the board's read) */
     int open, opening, chord, row, was[2], secs;
     double held_at, last;
     char path[720];
 } PL = {.df = 2, .sv = 1, .btn = {-1, -1}};
+static void pl_cp_find(const uint8_t *b, uint32_t n, uintptr_t bias);   /* PAD-2131 */
 
 /* PAD-2137: co-op and teams. The operator's Co-op Play (PL.co), latched at a game's start: 1 every player plays for one
  * side, 2 players 1 and 3 against 2 and 4. The modes' progress is the side's (co_side), start_score its total. */
@@ -422,6 +426,7 @@ static void pm_init(void)
         else if (!strcmp(k, "pbuttons")) sscanf(v, "%d %d", &PL.btn[0], &PL.btn[1]);
         else if (!strcmp(k, "sndshot")) pbs_cfg(v);               /* PAD-2134 */
         else if (!strcmp(k, "saved")) PL.sv_on = atoi(v) == 1;   /* PAD-2133: the SAVED PROGRESS row */
+        else if (!strcmp(k, "competition")) PL.cp_on = atoi(v) == 1;   /* PAD-2131 */
         else if (!strcmp(k, "practice")) PR.on = atoi(v) == 1;   /* PAD-2132 */
         else if (!strcmp(k, "prgame") && PR.ng < PR_GAMES) {      /* PAD-2132: prgame t|m <hex> <NAME> */
             char kd[4] = ""; unsigned long x = 0; int o2 = 0;
@@ -603,6 +608,7 @@ static void pm_init(void)
         same = found == 3 && got == tsize && t == thash;
         if (same) say("modes: this game program is the modes' own with another loader path (the emulator's)");
     }
+    if (same && PL.cp_on) pl_cp_find(b, n, bias);                 /* PAD-2131 */
     free(b);
     if (!same) {
         say("modes: this game program (%u bytes, %016llx) is not the one the modes were built for (%lu bytes, %016llx): "
@@ -737,7 +743,12 @@ static void co_box(double secs, const char *a, const char *b, const char *c)
 
 static void co_game_start(void)
 {
-    CO.game = PL.co_style ? PL.co : 0;
+    PL.cp_game = PL.cp_on && PL.cp;                               /* PAD-2131: latched, as Co-op Play is */
+    if (PL.cp_on)
+        say("competition: game start - %s", PL.cp_game ? (PL.cp_flag && *PL.cp_flag ? "a competition game (the game's "
+            "own tournament rules on), no handicap, no co-op" : "a competition game, no handicap, no co-op")
+            : "the row is Off, a normal game");
+    CO.game = PL.co_style && !PL.cp_game ? PL.co : 0;
     CO.players = 0;
     memset(CO.sc, 0, sizeof CO.sc);
     if (PM.sh && PM.sh->co_on) { PM.sh->co_on = 0; PM.sh->seq++; }
@@ -1069,9 +1080,9 @@ static int pl_scale(int n, int a, int b)
     return x < 1 ? 1 : (int)x;
 }
 
-static int pl_hc(int up) { return PL.hc_on && up >= 1 && up <= 4 ? PL.hc[up - 1] : 0; }
+static int pl_hc(int up) { return PL.hc_on && !PL.cp_game && up >= 1 && up <= 4 ? PL.hc[up - 1] : 0; }
 static int pl_th(int up) { return pl_hc_time[pl_hc(up) + 3]; }
-static int pl_td(void) { return PL.df_on ? pl_df_time[PL.df] : 100; }
+static int pl_td(void) { return PL.df_on && !PL.cp_game ? pl_df_time[PL.df] : 100; }   /* PAD-2131: Medium */
 
 /* the hits mode m needs to start for the player up */
 static int pl_need(pm_mode_t *m, int up)
@@ -1091,7 +1102,7 @@ static void pl_levels(pm_mode_t *m, int up)
     m->ball_save = pl_clamp(pl_scale(m->b_ball_save, th, td), 0, 120);
     m->mb_save = pl_clamp(pl_scale(m->b_mb_save, th, td), 0, 120);
     say("modes: \"%s\": player %d handicap %+d, difficulty %s: %d s (%d), shots to finish %d (%d), starts %d (%d), "
-        "ball save %d s (%d), multiball save %d s (%d)", m->title, up, pl_hc(up), pl_df_name[PL.df], m->seconds,
+        "ball save %d s (%d), multiball save %d s (%d)", m->title, up, pl_hc(up), pl_df_name[PL.cp_game ? 2 : PL.df], m->seconds,
         m->b_seconds, m->complete, m->b_complete, m->start_count, m->b_start_count, m->ball_save, m->b_ball_save,
         m->mb_save, m->b_mb_save);
 }
@@ -1102,21 +1113,26 @@ static const char *const pl_co_key[3] = {"off", "coop", "teams"};
 static const char *const pl_sv_name[2] = {"Keep", "Clear"};      /* PAD-2133 */
 static const char *const pl_sv_key[2] = {"keep", "clear"};
 
+static const char *const pl_cp_name[2] = {"Off", "On"};          /* PAD-2131 */
+static const char *const pl_cp_key[2] = {"off", "on"};
+
 static int pl_rows(void)
 {
-    return (PL.hc_on ? 4 : 0) + (PL.df_on ? 1 : 0) + (PL.co_style ? 1 : 0) + (PL.sv_on ? 1 : 0) + ps_rows()
-           + (PR.on ? 3 : 0);                                     /* PAD-2132: practice's three, last */
+    return (PL.hc_on ? 4 : 0) + (PL.df_on ? 1 : 0) + (PL.co_style ? 1 : 0) + (PL.sv_on ? 1 : 0) + (PL.cp_on ? 1 : 0)
+         + ps_rows() + (PR.on ? 3 : 0);                          /* PAD-2132: practice's three, last */
 }
 
 /* PAD-2137: what the page's row is: 0 a player's handicap, 1 the difficulty, 2 Co-op Play, 3 Saved Progress (PAD-2133);
-   PAD-2134: 4 Music Mode, 5 a music mode's loudness (pl_loud: which) */
+   PAD-2134: 4 Music Mode, 5 a music mode's loudness (pl_loud: which); PAD-2131: 9 Prolonged Competition, after
+   Saved Progress */
 static int pl_kind(int row)
 {
     int nh = PL.hc_on ? 4 : 0, nd = PL.df_on ? 1 : 0, nc = PL.co_style ? 1 : 0, ns = PL.sv_on ? 1 : 0;
-    int b = nh + nd + nc + ns;
+    int b = nh + nd + nc + ns, np = PL.cp_on ? 1 : 0;
     if (PR.on && row >= pl_rows() - 3) return 6 + row - (pl_rows() - 3);   /* PAD-2132: 6 Practice Mode, 7 its ball
                                                                               save, 8 its auto quit */
-    return row < nh ? 0 : row < nh + nd ? 1 : row < nh + nd + nc ? 2 : row < b ? 3 : row == b ? 4 : 5;
+    return row < nh ? 0 : row < nh + nd ? 1 : row < nh + nd + nc ? 2 : row < b ? 3 : row < b + np ? 9   /* PAD-2131: 9 Prolonged */
+         : row == b + np ? 4 : 5;                                  /* Competition */
 }
 
 static void pl_save(void);
@@ -1140,7 +1156,61 @@ static int pr_step(int s, int step, int top)
     return s < step ? step : s > top ? top : s;
 }
 
-static int pl_loud(int row) { return row - (PL.hc_on ? 4 : 0) - (PL.df_on ? 1 : 0) - (PL.co_style ? 1 : 0) - (PL.sv_on ? 1 : 0); }
+static int pl_loud(int row)
+{
+    return row - (PL.hc_on ? 4 : 0) - (PL.df_on ? 1 : 0) - (PL.co_style ? 1 : 0) - (PL.sv_on ? 1 : 0) - (PL.cp_on ? 1 : 0);
+}
+
+/* PAD-2131: the game's own competition flag, tournament_mode_enabled, found by the one function that sets it from the
+ * game's adjustment: tournament_start_game, "movzbl adjust(%rip),%eax; or %al,flag(%rip); ret" (0f b6 05 d32 08 05
+ * d32 c3). It counts only when the shape is there once and both places are in a writable part of the program. */
+static void pl_cp_find(const uint8_t *b, uint32_t n, uintptr_t bias)
+{
+    const Elf64_Ehdr *eh = (const Elf64_Ehdr *)b;
+    if (eh->e_phoff + (uint64_t)eh->e_phnum * sizeof(Elf64_Phdr) > n) return;
+    const Elf64_Phdr *ph = (const Elf64_Phdr *)(b + eh->e_phoff);
+    uint64_t got = 0;
+    int hits = 0;
+    for (int s = 0; s < eh->e_phnum; s++) {
+        if (ph[s].p_type != PT_LOAD || !(ph[s].p_flags & PF_X) || ph[s].p_offset + ph[s].p_filesz > n) continue;
+        for (uint64_t o = ph[s].p_offset; o + 14 <= ph[s].p_offset + ph[s].p_filesz; o++) {
+            if (b[o] != 0x0f || b[o + 1] != 0xb6 || b[o + 2] != 0x05 || b[o + 7] != 0x08 || b[o + 8] != 0x05
+                || b[o + 13] != 0xc3) continue;
+            uint64_t va = ph[s].p_vaddr + (o - ph[s].p_offset);
+            int32_t d1, d2;
+            memcpy(&d1, b + o + 3, 4);
+            memcpy(&d2, b + o + 9, 4);
+            uint64_t src = va + 7 + (int64_t)d1, dst = va + 13 + (int64_t)d2;
+            int ok = 0;
+            for (int w = 0; w < eh->e_phnum; w++)
+                if (ph[w].p_type == PT_LOAD && (ph[w].p_flags & PF_W)) {
+                    if (src >= ph[w].p_vaddr && src < ph[w].p_vaddr + ph[w].p_memsz) ok |= 1;
+                    if (dst >= ph[w].p_vaddr && dst < ph[w].p_vaddr + ph[w].p_memsz) ok |= 2;
+                }
+            if (ok == 3) { got = dst; hits++; }
+        }
+    }
+    if (hits == 1) {
+        PL.cp_flag = (volatile uint8_t *)(uintptr_t)(got + bias);
+        say("competition: the game's own competition flag found at %lx", (unsigned long)got);
+    } else say("competition: the game's own competition flag not found (%d places): competition games still get no "
+               "handicap and no co-op", hits);
+}
+
+/* PAD-2131: each tick, game process: while the row reads On the game's own competition rules stay on (its fair, set
+ * shots), as an operator turning on the game's tournament play; Off gives the flag back to the game once */
+static void pl_cp_tick(void)
+{
+    if (!PL.cp_on || !PL.cp_flag) return;
+    if (PL.cp) {
+        if (!*PL.cp_flag) *PL.cp_flag = 1;
+        if (!PL.cp_held) { PL.cp_held = 1; say("competition: the game's own competition rules on"); }
+    } else if (PL.cp_held) {
+        PL.cp_held = 0;
+        *PL.cp_flag = 0;
+        say("competition: the game's own competition rules back to the game's setting");
+    }
+}
 
 /* $PADVM_DIR/pad_settings.cfg: the operator's choices, over title.cfg's */
 static void pl_load(void)
@@ -1163,6 +1233,8 @@ static void pl_load(void)
             else if (sscanf(k, "mloud%d", &n) == 1 && n >= 1 && n <= PS.n) { PS.loud[n] = pl_clamp(atoi(v), -12, 12); got = 1; }
             else if (!strcmp(k, "saved_progress")) {                  /* PAD-2133 */
                 for (int i = 0; i < 2; i++) if (!strcmp(v, pl_sv_key[i])) { PL.sv = i; got = 1; }
+            } else if (!strcmp(k, "competition") && PL.cp_on) {        /* PAD-2131 */
+                for (int i = 0; i < 2; i++) if (!strcmp(v, pl_cp_key[i])) { PL.cp = i; got = 1; }
             } else if (!strcmp(k, "practice") && PR.on) { PR.en = strcmp(v, "off") != 0; got = 1; }   /* PAD-2132 */
             else if (!strcmp(k, "prsave") && PR.on) { PR.save = pr_step(atoi(v), PR_SAVE_STEP, PR_SAVE_TOP); got = 1; }
             else if (!strcmp(k, "prquit") && PR.on) { PR.quit = pr_step(atoi(v), PR_QUIT_STEP, PR_QUIT_TOP); got = 1; }
@@ -1176,6 +1248,10 @@ static void pl_load(void)
         pm_path(sp, sizeof sp, "pad_saved.progress");
         ps_init(sp);
         pl_saved_check("boot");
+    }
+    if (role == 1 && PL.cp_on) {                                  /* PAD-2131: until it is switched off */
+        if (PL.cp) { PL.cp = 0; pl_save(); say("competition: power on - row was On, now Off"); }
+        else say("competition: power on - the row is Off");
     }
     for (int i = 0; i < 4; i++) PL.hc[i] = pl_clamp(PL.hc[i], -3, 3);
     PL.df = pl_clamp(PL.df, 0, 4);
@@ -1206,6 +1282,7 @@ static void pl_save(void)
         for (int m = 1; m <= PS.n; m++) fprintf(f, "mloud%d = %d\n", m, PS.loud[m]);
     }
     if (PL.sv_on) fprintf(f, "saved_progress = %s\n", pl_sv_key[PL.sv]);   /* PAD-2133 */
+    if (PL.cp_on) fprintf(f, "competition = %s\n", pl_cp_key[PL.cp]);      /* PAD-2131 */
     if (PR.on) fprintf(f, "practice = %s\nprsave = %d\nprquit = %d\n", PR.en ? "on" : "off", PR.save, PR.quit);
     fclose(f);
     if (rename(tmp, PL.path)) say("modes: settings page: NOT saved (%s: %s)", PL.path, strerror(errno));
@@ -1222,14 +1299,16 @@ static void pl_show(void)
     else if (kind == 2) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "CO-OP PLAY  (%d of %d)", PL.row + 1,
                                  pl_rows());
     else if (kind == 3) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "SAVED PROGRESS  (%d of %d)", PL.row + 1, pl_rows());
+    else if (kind == 9) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "PROLONGED COMPETITION  (%d of %d)",
+                                 PL.row + 1, pl_rows());
     else if (kind == 4) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "MUSIC MODE  (%d of %d)", PL.row + 1,
                                  pl_rows());
-    else if (kind >= 6) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "%s  (%d of %d)",   /* PAD-2132 */
+    else if (kind >= 6 && kind <= 8) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "%s  (%d of %d)",   /* PAD-2132 */
                                  kind == 6 ? "PRACTICE MODE" : kind == 7 ? "PRACTICE BALL SAVE" : "PRACTICE AUTO QUIT",
                                  PL.row + 1, pl_rows());
     else snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "MODE %d LOUDNESS  (%d of %d)", pl_loud(PL.row),
                   PL.row + 1, pl_rows());
-    if (kind >= 6) {                                              /* PAD-2132: Off / On; seconds: 7 about the value */
+    if (kind >= 6 && kind <= 8) {                                           /* PAD-2132: Off / On; seconds: 7 about the value */
         int step = kind == 7 ? PR_SAVE_STEP : PR_QUIT_STEP, nv = (kind == 7 ? PR_SAVE_TOP : PR_QUIT_TOP) / step + 1;
         int cur = kind == 6 ? PR.en : (kind == 7 ? PR.save : PR.quit) / step;
         int lo = kind == 6 ? 0 : pl_clamp(cur - 3, 0, nv - 7), n = kind == 6 ? 2 : 7;
@@ -1250,16 +1329,17 @@ static void pl_show(void)
     }
     /* PAD-2134: Music Mode's choices are the modes' names; a loudness shows 7 of its -12..+12 dB about its value */
     int lm = kind == 5 ? pl_loud(PL.row) : 0, lo = kind == 5 ? pl_clamp(PS.loud[lm] - 3, -12, 6) : 0;
-    int n = hcrow ? 7 : kind == 1 ? 5 : kind == 2 ? 3 : kind == 3 ? 2 : kind == 4 ? PS.n : 7;
+    int n = hcrow ? 7 : kind == 1 ? 5 : kind == 2 ? 3 : kind == 3 || kind == 9 ? 2 : kind == 4 ? PS.n : 7;
     for (int j = 0; j < n; j++) {
         if (hcrow) snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%+d", j - 3);
         else if (kind == 4) snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%s", PS.name[j + 1]);
         else if (kind == 5) snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%+d dB", lo + j);
         else snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%s",
-                      kind == 1 ? pl_df_name[j] : kind == 2 ? pl_co_name[j] : pl_sv_name[j]);
+                      kind == 1 ? pl_df_name[j] : kind == 2 ? pl_co_name[j] : kind == 9 ? pl_cp_name[j] : pl_sv_name[j]);
     }
     PM.sh->menu.n = n;
     PM.sh->menu.sel = hcrow ? PL.hc[PL.row] + 3 : kind == 1 ? PL.df : kind == 2 ? PL.co : kind == 3 ? PL.sv
+                    : kind == 9 ? PL.cp
                     : kind == 4 ? PS.mode - 1 : PS.loud[lm] - lo;
     PM.sh->menu.rgb = 0x40c0ff;
     PM.sh->menu.secs = PL.secs;
@@ -1279,6 +1359,7 @@ static void pl_close(const char *why)
         PL.path, PL.hc[0], PL.hc[1], PL.hc[2], PL.hc[3], pl_df_name[PL.df], PL.co_style ? pl_co_name[PL.co] : "no row");
     if (PS.n >= 2) say("sounds: music mode %d \"%s\", its loudness %+d dB", PS.mode, PS.name[PS.mode], PS.loud[PS.mode]);
     if (PL.sv_on) say("modes: settings page: saved progress %s", pl_sv_name[PL.sv]);
+    if (PL.cp_on) say("modes: settings page: prolonged competition %s", pl_cp_name[PL.cp]);   /* PAD-2131 */
     if (PR.on) say("modes: settings page: practice mode %s, its ball save %d s, auto quit %d s (0 Off)",
                    PR.en ? "On" : "Off", PR.save, PR.quit);
     pl_saved_check("the settings page");                         /* PAD-2133 */
@@ -1335,6 +1416,9 @@ static void pl_tick(int in_game)
         } else if (kind == 2) {                                     /* PAD-2137 */
             PL.co = (PL.co + 1) % 3;
             say("modes: settings page: Co-op Play = %s", pl_co_name[PL.co]);
+        } else if (kind == 9) {                                   /* PAD-2131 */
+            PL.cp = !PL.cp;
+            say("modes: settings page: Prolonged Competition = %s", pl_cp_name[PL.cp]);
         } else if (kind == 3) {                                   /* PAD-2133 */
             PL.sv = !PL.sv;
             say("modes: settings page: Saved Progress = %s", pl_sv_name[PL.sv]);
@@ -1917,6 +2001,7 @@ static void pm_tick(void)
     }
     int g = *PM.in_game, t = *PM.in_tilt, bo = *PM.in_bonus, up = *PM.player_up, bu = *PM.ball_up, pf = *PM.valid_playfield;
     pl_tick(g);                                                   /* PAD-2130: the operator's page */
+    pl_cp_tick();                                                 /* PAD-2131: before the game start below */
     pr_menu_tick(g);                                              /* PAD-2132: the practice menu */
     pa_tick(g);                                                   /* PAD-2136: the owner's attract items */
     pbs_tick(g);                                                  /* PAD-2134: shots and attract sounds */

@@ -91,7 +91,7 @@ def test_the_runtime_shows_the_round_and_takes_an_item_down():
                    '"a button was pressed"', '"the clip ended"', '"its time is up"', '"a game is on"',
                    "pm_mode_font(PA.font, px, pm_line_font(px))", "pm_col(PA.rgb,"):
         assert marker in h, marker
-    assert re.search(r"pl_tick\(g\);[^\n]*\n(?:\s*\w+\(g\);[^\n]*\n)*?\s*pa_tick\(g\);", h)   # the game side runs after the page (PAD-2132's practice menu between)
+    assert re.search(r"pl_tick\(g\);[^\n]*\n(?:\s*\w+\([^\n]*\n){0,3}\s*pa_tick\(g\);", h)   # the game side runs after the page
     assert re.search(r"PB\.menu_i >= 0", h[h.index("pa_tick("):])     # our own menus take items away too
 
 

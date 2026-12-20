@@ -42,6 +42,7 @@ MUSIC_MODES_MAX = 8
 _MUSIC_NAME_MAX = 23
 #: PAD-2133: the Saved Progress row's heading (jjpmodes.c cc_thread)
 SAVED_HEADING = "SAVED PROGRESS"
+COMP_HEADING = "COMPETITION"                     # PAD-2131: the Prolonged Competition row
 #: the game's menu: where the page is
 WHERE = "SETTINGS, CUSTOM CODE (the last entry)"
 #: a code row: one string literal of the .cpp that reads as a setting line
@@ -285,6 +286,10 @@ def page(label):
     if coop:
         sections.append({"heading": COOP_HEADING, "file": "", "rows": coop})
         total += len(coop)
+    comp = [dict(r, source="level") for r in mk().comp_rows(title_cfg)]      # PAD-2131: title.cfg competition
+    if comp:
+        sections.append({"heading": COMP_HEADING, "file": "", "rows": comp})
+        total += len(comp)
     practice = [dict(r, source="level") for r in mk().practice_rows(title_cfg)]  # PAD-2132: title.cfg practice
     if practice:
         sections.append({"heading": PRACTICE_HEADING, "file": "", "rows": practice})

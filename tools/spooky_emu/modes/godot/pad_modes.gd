@@ -191,6 +191,7 @@ func _ready() -> void:
 	load_modes()
 	_clips_join()                                    # PAD-2135: random clips
 	_snd_join()                                      # PAD-2134: music modes and sounds
+	cp_boot()                                        # PAD-2131: a power on: the row Off
 	if OS.has_environment("PADMODES_PORT"):
 		port_path = OS.get_environment("PADMODES_PORT")
 		write_port()
@@ -222,6 +223,8 @@ func _ready() -> void:
 	elif pr_on:                          # PAD-2132: practice mode alone
 		page_setup()
 	elif snd_rows_on():                   # PAD-2134: the music mode rows alone
+		page_setup()
+	elif cp_on:                           # PAD-2131: the Prolonged Competition row alone
 		page_setup()
 	if not at_items.is_empty():  # PAD-2136: the owner's pictures, clips and text cards, in attract
 		at_join()
@@ -734,6 +737,7 @@ func names(l: Array) -> String:
 # ------------------------------------------------------------------ the game's signals
 func _on_game_started() -> void:
 	ball_live = false
+	cp_game_start()      # PAD-2131: Prolonged Competition, latched before co-op
 	co_game_start()      # PAD-2137: Co-op Play as it is now, for this game
 	for m in all:
 		_stop(m, "")
@@ -766,6 +770,7 @@ func _on_ball_started(shoot_again) -> void:
 	mb_was = false
 	last_running = null
 	extra_seen = -1
+	cp_ball(int(_Game.ball))      # PAD-2131: every player's ball n draws alike
 	co_ball_start()      # PAD-2137: the team up's progress, and the team scores for 4 s
 	for m in all:
 		m["ran_ball"] = false
@@ -1446,6 +1451,17 @@ const SV_FILE := "user://pad_saved.progress"
 var sv_on := false
 var sv := 1
 var sv_store = null
+# PAD-2131: title.cfg competition = on puts a Prolonged Competition row (Off, On; Off by default) on the page,
+# Stern's COMPETITION / UNTIL POWERED OFF (mkjjpmodes.py COMP_ROW).  A competition game: no handicap, difficulty
+# Medium, no co-op or teams, Godot's random seeded at each ball start, the score feed's "competition".
+const CP_NAMES := ["Off", "On"]
+const CP_ROW := "Prolonged Competition"
+const CP_HELP := "Fair games for all until it is switched off. Off by default."
+const CP_SEED := 2131000      # + the ball number: the seed of a competition game's ball
+var cp_on := false
+var cp := 0
+var cp_was := false           # the saved row read On at power on (cp_boot puts it Off)
+var cp_game := 0
 var settings_path := SETTINGS_FILE
 var game_on := false        # a game in progress (Game.game_started .. Game.game_ended)
 var page_ready := false     # the page can open (levels on, both flipper buttons found)
@@ -1523,6 +1539,8 @@ static func level_scale(n: int, h: int = 0, d: int = DF_MEDIUM, count := false) 
 
 # [handicap, difficulty] for player index p (0 = player 1)
 func level_of(p: int) -> Array:
+	if cp_game:      # PAD-2131: a competition game: no handicap, Medium
+		return [0, DF_MEDIUM]
 	var h: int = lv_hc[p] if lv_hc_on and p >= 0 and p < HC_PLAYERS else 0
 	return [h, lv_df if lv_df_on else DF_MEDIUM]
 
@@ -1557,11 +1575,15 @@ func load_levels(title: Dictionary) -> void:
 	co = co_def
 	sv_on = str(title.get("saved", "0")).strip_edges() == "1"      # PAD-2133
 	sv = 1
+	cp_on = str(title.get("competition", "")).strip_edges().to_lower() in ["on", "yes"]      # PAD-2131
+	cp = 0
+	cp_was = false
+	cp_game = 0
 	pr_on = str(title.get("practice", "off")).strip_edges().to_lower() == "on"      # PAD-2132
 	pr_en = 1
 	pr_save = 0
 	pr_quit = 15
-	if not (lv_hc_on or lv_df_on or co_on or sv_on or pr_on):
+	if not (lv_hc_on or lv_df_on or co_on or cp_on or sv_on or pr_on):
 		return
 	var got := {}
 	if FileAccess.file_exists(settings_path):
@@ -1574,6 +1596,7 @@ func load_levels(title: Dictionary) -> void:
 		lv_df = DF_KEYS.find(str(got["difficulty"]))
 	if co_on and str(got.get("coop", "")) in CO_KEYS:
 		co = CO_KEYS.find(str(got["coop"]))
+	cp_was = cp_on and str(got.get("competition", "")) == "on"      # PAD-2131: Off again (cp_boot)
 	if str(got.get("saved_progress", "")) in SV_KEYS:      # PAD-2133: missing = Clear
 		sv = SV_KEYS.find(str(got["saved_progress"]))
 	if pr_on:      # PAD-2132
@@ -1599,6 +1622,8 @@ func save_levels() -> String:
 		text += "difficulty = %s\n" % DF_KEYS[lv_df]
 	if co_on:
 		text += "coop = %s\n" % CO_KEYS[co]      # PAD-2137
+	if cp_on:
+		text += "competition = %s\n" % ("on" if cp else "off")      # PAD-2131
 	text += snd_settings_text()      # PAD-2134
 	if sv_on:
 		text += "saved_progress = %s\n" % SV_KEYS[sv]      # PAD-2133
@@ -1655,6 +1680,40 @@ func sv_check(when: String) -> void:
 	plog("saved progress: cleared (SAVED PROGRESS read Clear, %s); the row is Keep again" % when)
 
 
+# PAD-2131: power on ends a competition: a saved On is written back Off (after the sounds and Saved Progress are read,
+# so their lines are kept)
+func cp_boot() -> void:
+	if not cp_on:
+		return
+	if not cp_was:
+		plog("competition: power on - the row is Off")
+		return
+	cp_was = false
+	cp = 0
+	var got := save_levels()
+	if got.begins_with("saved"):
+		plog("competition: power on - row was On, now Off")
+	else:
+		plog("competition: power on - row was On, FAIL - %s" % got)
+
+
+# PAD-2131: Prolonged Competition as it is now, for this game (before co-op's)
+func cp_game_start() -> void:
+	cp_game = cp if cp_on else 0
+	if cp_on:
+		plog("competition: game start - " + ("On: no handicap, no co-op, the draws seeded at each ball" if cp_game
+			else "Off: a standard game"))
+
+
+# PAD-2131: a competition game's ball: Godot's random seeded from the ball number alone
+func cp_ball(ball: int) -> void:
+	if not cp_game:
+		return
+	var s := CP_SEED + maxi(0, ball)
+	seed(s)
+	plog("competition: ball %d - the game's random draws reseeded (seed %d)" % [ball, s])
+
+
 func _sv_game_end() -> void:
 	if blocks != null:
 		blocks.game_end()
@@ -1709,6 +1768,8 @@ func page_rows() -> Array:
 		rows.append(["Custom Mode Difficulty", DF_NAMES.duplicate(), lv_df, -1])
 	if co_on:
 		rows.append(["Co-op Play", CO_NAMES.duplicate(), co, -2])      # PAD-2137
+	if cp_on:
+		rows.append([CP_ROW, CP_NAMES.duplicate(), cp, -8])      # PAD-2131: -5 to -7 are practice's
 	if sv_on:
 		rows.append([SV_ROW, SV_NAMES.duplicate(), sv, -3])      # PAD-2133
 	if pr_on:      # PAD-2132
@@ -1727,6 +1788,8 @@ func page_put(row: Array, i: int) -> void:
 		co = i
 	elif row[3] == -3:
 		sv = i
+	elif row[3] == -8:      # PAD-2131 (-5 to -7 are practice's)
+		cp = i
 	elif row[3] == -5:      # PAD-2132
 		pr_en = i
 	elif row[3] == -6:
@@ -1857,6 +1920,7 @@ func page_close(why: String) -> void:
 	plog("settings page: CLOSED (%s), %s: handicap %s, difficulty %s%s" % [why, saved,
 		_hc_text() if lv_hc_on else "off", DF_NAMES[lv_df] if lv_df_on else "off",
 		(", co-op play " + CO_NAMES[co]) if co_on else ""] + (
+		(", prolonged competition " + CP_NAMES[cp]) if cp_on else "") + (      # PAD-2131
 		(", music mode %d (%s)" % [snd_mode, snd["names"][snd_mode - 1]]) if snd_rows_on() else ""))
 	if page_flippers_were:
 		_Flippers.enable()
@@ -2957,10 +3021,11 @@ static func feed_game_type(coop: int, players: int) -> String:
 	return "standard"
 
 
+# PAD-2131: a competition game is "competition" (Stern's word), before co-op's words
 func _feed_report_json() -> String:
 	return _feed_online_json(('{"source":"PAD score feed","game":%s,"port":%s,"game_number":%d,"game_type":"%s",' +
 		'"challenge":null,"time":%s,"players":%d,"scores":%s,"insider":null}') % [JSON.stringify(feed_title),
-		JSON.stringify(feed_port), feed_games, feed_game_type(co_game, maxi(1, feed_players)), _feed_time(),
+		JSON.stringify(feed_port), feed_games, ("competition" if cp_game else feed_game_type(co_game, maxi(1, feed_players))), _feed_time(),
 		maxi(1, feed_players), _feed_scores_json()])
 
 
@@ -3171,7 +3236,7 @@ func co_save_records() -> String:
 
 
 func co_game_start() -> void:
-	co_game = co if co_on else 0
+	co_game = co if co_on and not cp_game else 0      # PAD-2131: none in a competition game
 	co_scores = [0, 0, 0, 0]
 	co_players = 0
 	co_last_side = -1

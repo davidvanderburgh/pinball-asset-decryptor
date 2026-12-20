@@ -399,6 +399,8 @@ static int cc_declare(const char *mode, const char *line);   /* PAD-2019: a row 
 static void cc_stock_cfg(const char *v);                      /* PAD-2019: title.cfg stock_setting */
 static void hc_cfg(const char *k, const char *v);             /* PAD-2130: title.cfg handicap / difficulty */
 static void co_cfg(const char *v);                            /* PAD-2137: title.cfg co-op and teams */
+static void cp_cfg(const char *v);                            /* PAD-2131: title.cfg competition */
+static int cp_row(void);                                      /* PAD-2131: the Prolonged Competition row is On */
 static void pr_cfg(const char *v);                            /* PAD-2132: title.cfg practice */
 static int pr_on;                                             /* PAD-2132: title.cfg practice = on */
 static int co_team(int p), co_side(void);                     /* PAD-2137: the side a player plays for */
@@ -1043,6 +1045,9 @@ static void apply_kv(pm_t *m, const char *k, char *v)
         if (strcmp(m->file, "title.cfg")) lg("%s: coop belongs in title.cfg (ignored)", m->file);
         else co_cfg(v);
     }
+    else if (!strcmp(k, "competition")) {                      /* PAD-2131: a row of CUSTOM CODE */
+        if (strcmp(m->file, "title.cfg")) lg("%s: competition belongs in title.cfg (ignored)", m->file);
+        else cp_cfg(v);
     else if (!strcmp(k, "practice")) {                         /* PAD-2132: a row of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: practice belongs in title.cfg (ignored)", m->file);
         else pr_cfg(v);
@@ -9280,7 +9285,7 @@ static void hc_rows(void)
 /* the operator's level (the row once built, else title.cfg's) */
 static int hc_level(int p)
 {
-    if (!hc_on || p < 1 || p > 4) return 0;
+    if (!hc_on || p < 1 || p > 4 || cp_row()) return 0;   /* PAD-2131: a competition game has no handicap */
     char key[8]; snprintf(key, sizeof key, "hcap%d", p);
     int found; long long v = cc_value("", key, &found);
     if (!found) v = hc_def[p - 1];
@@ -9288,7 +9293,7 @@ static int hc_level(int p)
 }
 static int df_level(void)
 {
-    if (!df_on) return 2;
+    if (!df_on || cp_row()) return 2;               /* PAD-2131: a competition game plays at Normal */
     int found; long long v = cc_value("", "difficulty", &found);
     if (!found) v = df_def;
     return v < 0 || v > 4 ? 2 : (int)v;
@@ -9380,28 +9385,39 @@ static void sv_rows(void)
 {
     if (sv_on) cc_declare("", "saved | Saved Progress | Keep, Clear | Clear | " SV_HELP " Clear by default.");
 }
-/* Clear on the row: empty the store, then put the row back to Keep (its adj file, then the game reads it) */
-static void sv_check(const char *when)
+/* A stock row of CUSTOM CODE back to its first value (0): the game's own Adjustment::set (its value and its file),
+ * else its adj file and a read back. 1 when it was written. */
+static int cc_row_zero(cc_row_t *r)
 {
-    if (!sv_on || !cc_get_fn) return;
-    cc_row_t *r = NULL;
-    for (int i = 0; i < ncc; i++) if (!*cc_rows[i].mode && !strcmp(cc_rows[i].key, "saved")) r = &cc_rows[i];
-    if (!r || !r->adj || cc_get_fn(r->adj) != 1) return;
-    pthread_mutex_lock(&mu);
-    sv_open();
-    ps_clear("SAVED PROGRESS read Clear");
-    pthread_mutex_unlock(&mu);
     const char *gn = getenv("GAMENAME"), *jd = getenv("JJPEDIR");
     char p[800]; snprintf(p, sizeof p, "%s/%s/vf/adj/%s", jd && *jd ? jd : "/jjpe/gen1", gn ? gn : "", r->file);
     long long zero = 0;
     int ok = 0;
     void (*set)(void *, long long) = (void (*)(void *, long long))sym("_ZN10Adjustment3setEx");
-    if (set) { set(r->adj, 0); ok = 1; }          /* the game's own: its value and its file */
-    else {                                        /* no set: the file, then read it back */
+    if (set) { set(r->adj, 0); ok = 1; }
+    else {
         int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0644);
         if (fd >= 0) { ok = write(fd, &zero, sizeof zero) == (ssize_t)sizeof zero; fsync(fd); close(fd); }
         if (sv_read_now) sv_read_now(r->adj);
     }
+    return ok;
+}
+static cc_row_t *cc_stock_by_key(const char *key)
+{
+    for (int i = 0; i < ncc; i++) if (!*cc_rows[i].mode && !strcmp(cc_rows[i].key, key)) return &cc_rows[i];
+    return NULL;
+}
+/* Clear on the row: empty the store, then put the row back to Keep (its adj file, then the game reads it) */
+static void sv_check(const char *when)
+{
+    if (!sv_on || !cc_get_fn) return;
+    cc_row_t *r = cc_stock_by_key("saved");
+    if (!r || !r->adj || cc_get_fn(r->adj) != 1) return;
+    pthread_mutex_lock(&mu);
+    sv_open();
+    ps_clear("SAVED PROGRESS read Clear");
+    pthread_mutex_unlock(&mu);
+    int ok = cc_row_zero(r);
     long long now = cc_get_fn(r->adj);
     lg("saved progress: cleared (SAVED PROGRESS read Clear, %s); %s", when,
        now == 0 ? "the row is Keep again" : ok ? "FAIL - the row still reads Clear" : "FAIL - the row's file could not be written");
@@ -9415,10 +9431,92 @@ JMAPI long long jm_saved_get(const char *key, int player, long long dflt) { sv_o
 JMAPI void jm_saved_put(const char *key, int player, long long v) { sv_open(); ps_put(key, player, v, now_ms()); }
 JMAPI unsigned jm_saved_stamp(void) { sv_open(); return ps_stamp(); }
 
+/* ---- PAD-2131: Prolonged Competition - title.cfg `competition = on` adds the COMPETITION row: Off / On, Off by
+ * default, Stern's COMPETITION / UNTIL POWERED OFF. On, every game is a competition game until the machine is
+ * switched off: the game's own competition rules held on (competition_player_select_flag, the flag its start
+ * menu's Competition pick sets; competition_is_active reads it), no handicap (difficulty Normal), no co-op or
+ * teams, and the score feed reports "competition". At power on the row reads Off again. A title without the
+ * flag gets the rest, and the log says so. MODES.md "Prolonged Competition". */
+#define CP_HELP "Fair games for all until it is switched off."   /* mkjjpmodes.py COMP_ROW, word for word */
+static int cp_on;
+static volatile int cp_game;                 /* latched at the game's start */
+static volatile unsigned char *cp_flag;      /* the game's competition_player_select_flag */
+static int cp_held;                          /* we set it (so Off puts it back) */
+static void cp_cfg(const char *v)
+{
+    cp_on = !strcasecmp(v, "on") || !strcasecmp(v, "yes");
+    if (!cp_on && strcasecmp(v, "off") && strcasecmp(v, "no")) lg("title.cfg: competition = %s: want on or off; Off used", v);
+}
+static void cp_rows(void)
+{
+    if (cp_on) cc_declare("", "comp | Prolonged Competition | Off, On | Off | " CP_HELP " Off by default.");
+}
+static int cp_row(void)
+{
+    if (!cp_on) return 0;
+    int found; long long v = cc_value("", "comp", &found);
+    return found && v == 1;
+}
+/* power on: the row goes back to Off (Stern's competition ends when the machine is switched off) */
+static void cp_boot(void)
+{
+    if (!cp_on || !cc_get_fn) return;
+    cc_row_t *r = cc_stock_by_key("comp");
+    if (!r || !r->adj) return;
+    if (cc_get_fn(r->adj) != 1) { lg("competition: power on - the row is Off"); return; }
+    int ok = cc_row_zero(r);
+    lg("competition: power on - row was On, now %s", cc_get_fn(r->adj) == 0 ? "Off"
+       : ok ? "FAIL - still On" : "FAIL - its file could not be written");
+}
+/* the game's flag held while the row is On (the game clears it in attract and at a game's end); put back once Off */
+static void cp_hold(const char *why)
+{
+    if (!cp_flag) return;
+    int on = cp_row();
+    if (on && !*cp_flag) {
+        *cp_flag = 1;
+        if (!cp_held) lg("competition: the game's own competition rules on (%s)", why);
+        cp_held = 1;
+    } else if (!on && cp_held) {
+        *cp_flag = 0;
+        cp_held = 0;
+        lg("competition: the game's own competition rules off (%s)", why);
+    }
+}
+static void *cp_thread(void *a)
+{
+    (void)a;
+    for (;;) { cp_hold("the row"); usleep(100000); }
+    return NULL;
+}
+static int cp_hk_game_start(void *a)
+{
+    (void)a;
+    cp_hold("a game start");
+    cp_game = cp_row();
+    int (*act)(void) = (int (*)(void))sym("_Z21competition_is_activev");
+    lg("competition: game start - %s", !cp_game ? "Off: a standard game"
+       : !cp_flag ? "On: no handicap, no co-op (this game has no competition rules of its own)"
+       : act && act() ? "On: the game's own competition rules, no handicap, no co-op"
+       : "On: FAIL - the game's competition rules read off");
+    return 0;
+}
+static void cp_install(void)
+{
+    if (!cp_on) return;
+    cp_flag = (volatile unsigned char *)sym("competition_player_select_flag");
+    if (!cp_flag) lg("competition: this game has no competition rules of its own; a competition game is no handicap and no co-op");
+    if (!hook_add("HookGameStart_", (void *)cp_hk_game_start, "pad competition game start"))
+        lg("competition: no game start hook on this title");
+    pthread_t t;
+    if (cp_flag && pthread_create(&t, NULL, cp_thread, NULL) == 0) pthread_detach(t);
+    lg("competition: Prolonged Competition on CUSTOM CODE (Off by default)");
+}
+
 /* the operator's choice (the row once built, else title.cfg's) */
 static int co_style(void)
 {
-    if (!co_on) return 0;
+    if (!co_on || cp_row()) return 0;              /* PAD-2131: a competition game is each player for themselves */
     int found; long long v = cc_value("", "coop", &found);
     if (!found) v = co_def;
     return v < 0 || v > 2 ? co_def : (int)v;
@@ -9823,6 +9921,7 @@ static void cc_stock(void)
                      "Timers and hurry-ups wait for the plunge.");
     hc_rows();
     co_rows();                                 /* PAD-2137 */
+    cp_rows();                                 /* PAD-2131 */
     pr_rows();                                 /* PAD-2132 */
     ps_rows();                                 /* PAD-2134 */
     sv_rows();                                 /* PAD-2133 */
@@ -9875,6 +9974,7 @@ static void *cc_thread(void *arg)
             for (int k = 0; k < npm; k++) if (!strcmp(pms[k].file, r->mode)) { live = 1; snprintf(r->group, sizeof r->group, "%s", pms[k].name); }
             if (!live) continue;
         } else snprintf(r->group, sizeof r->group, "%s", !strcmp(r->key, "coop") ? "CO-OP PLAY"     /* PAD-2137 */
+                        : !strcmp(r->key, "comp") ? "COMPETITION"                                /* PAD-2131 */
                         : !strcmp(r->key, "musicmode") || !strncmp(r->key, "mloud", 5) ? "MUSIC MODES"   /* PAD-2134 */
                         : !strcmp(r->key, "saved") ? "SAVED PROGRESS"                            /* PAD-2133 */
                         : !strcmp(r->key, "practice") || !strcmp(r->key, "prsave") || !strcmp(r->key, "prquit")
@@ -9906,6 +10006,7 @@ static void *cc_thread(void *arg)
     lg("custom code: section CUSTOM CODE (SETTINGS, order %d) with %d row(s)", order, n);
     sv_read_now = read_now;
     sv_check("boot");                          /* PAD-2133 */
+    cp_boot();                                 /* PAD-2131 */
     return NULL;
 }
 
@@ -9928,7 +10029,8 @@ static void feed_game_type(char *type, size_t tcap, char *chal, size_t ccap)
     else if (gt_pick >= 0 && gt_pick < npm) {
         snprintf(type, tcap, "challenge");
         snprintf(chal, ccap, "%s", pms[gt_pick].gtype);
-    } else if (co_game && co_players >= 2) snprintf(type, tcap, "%s", co_game == 1 ? "cooperation" : "team");   /* PAD-2137 */
+    } else if (cp_game) snprintf(type, tcap, "competition");   /* PAD-2131 */
+    else if (co_game && co_players >= 2) snprintf(type, tcap, "%s", co_game == 1 ? "cooperation" : "team");   /* PAD-2137 */
     else snprintf(type, tcap, "standard");
 }
 static int feed_hook_ready(const char *hook)
@@ -10048,6 +10150,7 @@ static void *installer(void *arg)
     ch_install();                             /* PAD-1992: before the hooks and the wrapping */
     co_install();                             /* PAD-2137: co-op and teams */
     sv_install();                             /* PAD-2133: saved progress */
+    cp_install();                             /* PAD-2131: prolonged competition */
     install_rules();
     test_init();
     for (int i = 0; i < npm; i++)              /* PAD-1971: a mode may hold the ball (hold_ball, its code's jm_hold_ball) */

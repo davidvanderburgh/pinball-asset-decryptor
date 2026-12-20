@@ -59,7 +59,7 @@ FORM_GROUPS = (
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color",
               "timer_color", "panel_color", "lamp_color", "lamp_blink", "coil_holds",
-              "handicap", "difficulty", "coop", "practice")         # PAD-2130, PAD-2137, PAD-2132
+              "handicap", "difficulty", "coop", "competition", "practice")   # PAD-2130, PAD-2137, PAD-2131, PAD-2132
 
 
 def screen_keys_out(port):
@@ -97,6 +97,7 @@ DEFAULTS = {
     "points_ladder": "fixed",
     "use_handicap": "yes", "handicap": "off", "difficulty": "off",   # PAD-2130
     "coop": "off",   # PAD-2137
+    "competition": "off",   # PAD-2131
     "practice": "off",   # PAD-2132
 }
 LABELS = {
@@ -118,6 +119,8 @@ LABELS = {
     "use_handicap": "Handicap and difficulty change it",
     # PAD-2137: a setting on the machine that lets the players of one game play as one team or two
     "coop": "Co-op and teams",
+    # PAD-2131: a row in the operator menu that makes every game a fair competition game until power off
+    "competition": "Prolonged Competition",
     "practice": "Practice mode",
     "online": "Online co-op counts (one a line: start, shot, won or end, then a count and a number)",
     "start_on": "Starts on a game event", "start_after": "Starts after a game mode ends",

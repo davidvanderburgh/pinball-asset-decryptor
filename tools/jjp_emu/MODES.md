@@ -461,6 +461,36 @@ again, from JM_API 17. A mode whose code calls `jm_saved_put` turns the row on.
 Where it runs: JJP, Spooky's Unity, Godot and P-ROC titles, and Pinball Brothers. On pinHeck titles a
 saved variable is kept only until the machine is switched off; the Modes tab says so.
 
+## Prolonged Competition (PAD-2131)
+
+Stern's Prolonged Competition (plugins/stern/prolonged_comp.py) for JJP, Spooky and Pinball Brothers.
+`competition = on` in title.cfg (the Modes tab's Competition tick box) adds a "Prolonged Competition"
+row, Off and On, Off by default. On JJP it is on CUSTOM CODE under a COMPETITION heading. On Spooky and
+Pinball Brothers it is on PAD's own settings page (both flippers for 5 s in attract).
+
+While the row is On, every game started is a competition game:
+
+- No handicap: the Handicap and Difficulty rows (PAD-2130) are ignored, the game plays at +0 and Medium.
+- No co-op or team game (PAD-2137); each player plays alone.
+- The score feed reports the game type `competition`.
+- JJP: the game's own competition rules. The runtime holds the game's `competition_player_select_flag`
+  at 1, so the game's `competition_is_active()` reads true, as with its own competition setting.
+- Pinball Brothers: the program's own tournament rules. The runtime finds the program's tournament flag
+  (the byte `tournament_start_game` sets) by its code shape when the program loads, and holds it at 1.
+  Found on every build PAD knows (ABBA, Alien, Predator, Queen). When it is not found the log says so
+  and the game is still a competition game for handicap, co-op and the feed.
+- Spooky: the game's random draws are seeded the same at each ball (seed 2131000 + the ball's number;
+  Unity `Random.InitState`, Godot `seed()`, P-ROC `random.seed`), so every player sees the same draws.
+  A title's own tournament settings are left as they are. pinHeck titles have no row.
+
+The row is read when a game starts, and a game keeps what it read until it ends. Power on turns a row
+left On back to Off: a competition lasts until the machine is switched off. On Spooky and Pinball
+Brothers that write-back comes after the Saved Progress row is read, so a power cycle keeps it.
+
+The log says it: `competition: power on - row was On, now Off`, `competition: game start - On: ...`,
+`competition: the game's own competition flag found at 8bafcc` (Pinball Brothers),
+`competition: ball 2 - the game's random draws reseeded (seed 2131002)` (Spooky).
+
 ## Practice mode (PAD-2132)
 
 Practice mode lets a player play one mode again and again, one ball at a time, without a full game.

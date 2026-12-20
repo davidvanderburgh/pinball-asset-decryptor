@@ -331,9 +331,10 @@ public class PadRuntime {
         Blocks = new BPlayer(bhost, All.Cast<IBMode>());
         Coop.Ready();                                // PAD-2137: co-op's records
         PadLevels.Saved(Title, Dir, All.Any(m => m.Blk != null && m.Blk.SKey.Count > 0));   // PAD-2133
+        PadLevels.CompBoot();                        // PAD-2131: a power on: the row Off
         Blocks.Store = PadLevels.Store;
         Blocks.PlayerUp = () => Glue.HasPlayers() ? Glue.Player() + 1 : 0;
-        if (PadLevels.HcOn || PadLevels.DfOn || PadLevels.CoOn || PadLevels.SvOn || PadLevels.PrOn || PadSounds.Rowed) {      // PAD-2130, PAD-2132: the operator's page, in attract
+        if (PadLevels.CpOn || PadLevels.HcOn || PadLevels.DfOn || PadLevels.CoOn || PadLevels.SvOn || PadLevels.PrOn || PadSounds.Rowed) {      // PAD-2130, PAD-2131, PAD-2132: the operator's page, in attract
             try { PadPage.Ready(Title); } catch (Exception e) { Loader.Log("settings page: FAIL - " + e); }
         }
         try { PadAttract.Ready(Title, Dir); } catch (Exception e) { Loader.Log("attract items: FAIL - " + e); }   // PAD-2136
@@ -587,6 +588,7 @@ public class PadRuntime {
     public void OnNewGame() {
         if (Trace.On != null) Trace.On.GameStart();
         if (Feed.On != null) Feed.On.GameStart();
+        PadLevels.CompGameStart();               // PAD-2131: Prolonged Competition, latched before co-op
         Coop.GameStart();                        // PAD-2137: Co-op Play as it is now, for this game
         Practice.GameStart(this);                // PAD-2132: a practice game when the menu was on a mode
         foreach (var m in All) {
@@ -612,6 +614,7 @@ public class PadRuntime {
         int ball = Glue.Ball(), of = Glue.BallsPerGame();
         Loader.Log("ball_start (ball " + ball + " of " + of + ", player " + (Glue.Player() + 1) + ")");
         if (Feed.On != null) Feed.On.BallStart(Glue.Player() + 1, ball, Challenge != null ? Challenge.Name : null);
+        PadLevels.CompBall(ball);                // PAD-2131: every player's ball n draws alike
         Coop.BallStart(All);                     // PAD-2137: the team up's progress, and the team scores for 4 s
         foreach (var m in All) {
             m.RanThisBall = false; m.ComboAt = 0;
@@ -1213,6 +1216,15 @@ public static class PadLevels {
     public static bool SvOn;
     public static int Sv = 1;
     public static SavedStore Store;
+    // PAD-2131: title.cfg competition = on puts a Prolonged Competition row (Off, On; Off by default) on the page,
+    // Stern's COMPETITION / UNTIL POWERED OFF (mkjjpmodes.py COMP_ROW).  A competition game: no handicap, difficulty
+    // Medium, no co-op or teams, Unity's random seeded at each ball start, the score feed's "competition".
+    public static readonly string[] CpNames = { "Off", "On" };
+    public const string CpRow = "Prolonged Competition";
+    public const string CpHelp = "Fair games for all until it is switched off. Off by default.";
+    public const int CpSeed = 2131000;           // + the ball number: the seed of a competition game's ball
+    public static bool CpOn, CpWas;
+    public static int Cp, CpGame;
     // PAD-2132: practice mode (title.cfg practice = on): the Practice Mode, Practice Ball Save and Practice Auto Quit
     // rows, in core/practice.py's steps, kept in pad_settings.cfg as practice, prsave and prquit
     public static bool PrOn;
@@ -1283,6 +1295,7 @@ public static class PadLevels {
 
     // (handicap, difficulty) for player index p (0 = player 1)
     public static void Of(int p, out int h, out int d) {
+        if (CpGame != 0) { h = 0; d = DfMedium; return; }        // PAD-2131: a competition game: no handicap, Medium
         h = HcOn && p >= 0 && p < Players ? Hc[p] : 0;
         d = DfOn ? Df : DfMedium;
     }
@@ -1332,9 +1345,12 @@ public static class PadLevels {
         int cd;
         if (!ParseCoop(cv, out con, out cd)) Loader.Log("title.cfg coop = " + cv + ": want on, off, coop or teams; no co-op");
         CoOn = con; CoDef = Co = cd;
+        string pw = PadRuntime.Get(title, "competition", "").Trim().ToLowerInvariant();     // PAD-2131
+        CpOn = pw == "on" || pw == "yes";
+        Cp = CpGame = 0; CpWas = false;
         PrOn = PadRuntime.Get(title, "practice", "off").Trim().ToLowerInvariant() == "on";    // PAD-2132
         PrEn = 1; PrSave = 0; PrQuit = 15;
-        if (!(HcOn || DfOn || CoOn || PrOn || PadSounds.Rowed)) return;
+        if (!(HcOn || DfOn || CoOn || CpOn || PrOn || PadSounds.Rowed)) return;
         SavePath = Path.Combine(Folder(modeDir), SettingsFile);
         Dictionary<string, string> got = null;
         if (File.Exists(SavePath)) {
@@ -1353,8 +1369,9 @@ public static class PadLevels {
             if (got.TryGetValue("difficulty", out ds) && Array.IndexOf(DfKeys, ds) >= 0) Df = Array.IndexOf(DfKeys, ds);
             string cs;
             if (CoOn && got.TryGetValue("coop", out cs) && Array.IndexOf(CoKeys, cs) >= 0) Co = Array.IndexOf(CoKeys, cs);
+            string ps;
+            CpWas = CpOn && got.TryGetValue("competition", out ps) && ps == "on";     // PAD-2131: Off again (CompBoot)
             PadSounds.Saved(got);                                        // PAD-2134
-            string ps;                                                   // PAD-2132
             if (PrOn && got.TryGetValue("practice", out ps)) PrEn = ps.Trim() == "off" ? 0 : 1;
             if (PrOn && got.TryGetValue("prsave", out ps)) PrSave = PrStep(ps, PrSaves, 0);
             if (PrOn && got.TryGetValue("prquit", out ps)) PrQuit = PrStep(ps, PrQuits, 15);
@@ -1366,6 +1383,7 @@ public static class PadLevels {
     public static string Now() {
         return (HcOn ? string.Join(" ", Hc.Select(Signed).ToArray()) : "off") + ", difficulty " + (DfOn ? DfNames[Df] : "off") +
                (CoOn ? ", co-op play " + CoNames[Co] : "") +     // PAD-2137
+               (CpOn ? ", prolonged competition " + CpNames[Cp] : "") +   // PAD-2131
                (PrOn ? ", practice " + (PrEn == 1 ? "On" : "Off") + " (ball save " + PrSave + " s, auto quit " + PrQuit + " s)" : "") +   // PAD-2132
                PadSounds.Now();                                  // PAD-2134
     }
@@ -1376,6 +1394,7 @@ public static class PadLevels {
         if (HcOn) for (int p = 0; p < Players; p++) sb.Append("hcap" + (p + 1) + " = " + Hc[p].ToString(CultureInfo.InvariantCulture) + "\n");
         if (DfOn) sb.Append("difficulty = " + DfKeys[Df] + "\n");
         if (CoOn) sb.Append("coop = " + CoKeys[Co] + "\n");            // PAD-2137
+        if (CpOn) sb.Append("competition = " + (Cp != 0 ? "on" : "off") + "\n");   // PAD-2131
         PadSounds.SaveLines(sb);                                       // PAD-2134
         if (SvOn) sb.Append("saved_progress = " + SvKeys[Sv] + "\n");  // PAD-2133
         if (PrOn) sb.Append("practice = " + (PrEn == 1 ? "on" : "off") + "\nprsave = " + PrSave + "\nprquit = " + PrQuit + "\n");  // PAD-2132
@@ -1403,6 +1422,7 @@ public static class PadLevels {
             }
         if (DfOn) rows.Add(new Row { Label = "Custom Mode Difficulty", Values = (string[])DfNames.Clone(), At = Df, Put = i => Df = i });
         if (CoOn) rows.Add(new Row { Label = "Co-op Play", Values = (string[])CoNames.Clone(), At = Co, Put = i => Co = i });   // PAD-2137
+        if (CpOn) rows.Add(new Row { Label = CpRow, Values = (string[])CpNames.Clone(), At = Cp, Put = i => Cp = i });   // PAD-2131
         if (SvOn) rows.Add(new Row { Label = SvRow, Values = (string[])SvNames.Clone(), At = Sv, Put = i => Sv = i });   // PAD-2133
         if (PrOn) {                                                    // PAD-2132
             rows.Add(new Row { Label = "Practice Mode", Values = new[] { "Off", "On" }, At = PrEn, Put = i => PrEn = i });
@@ -1429,6 +1449,30 @@ public static class PadLevels {
         Store = new SavedStore(Loader.Log, () => Time.unscaledTime);
         Store.Load(Path.Combine(Path.GetDirectoryName(SavePath) ?? ".", SvFile));
         SavedCheck("boot");
+    }
+
+    // PAD-2131: power on ends a competition: a saved On is written back Off (after Saved, so its row is kept)
+    public static void CompBoot() {
+        if (!CpOn) return;
+        if (!CpWas) { Loader.Log("competition: power on - the row is Off"); return; }
+        CpWas = false; Cp = 0;
+        try { Save(); Loader.Log("competition: power on - row was On, now Off"); }
+        catch (Exception e) { Loader.Log("competition: power on - row was On, FAIL - " + SavePath + " NOT saved: " + e.Message); }
+    }
+
+    // PAD-2131: Prolonged Competition as it is now, for this game (before co-op's)
+    public static void CompGameStart() {
+        CpGame = CpOn ? Cp : 0;
+        if (CpOn) Loader.Log("competition: game start - " + (CpGame != 0 ? "On: no handicap, no co-op, the draws seeded at each ball"
+                                                                          : "Off: a standard game"));
+    }
+
+    // PAD-2131: a competition game's ball: Unity's random seeded from the ball number alone
+    public static void CompBall(int ball) {
+        if (CpGame == 0) return;
+        int seed = CpSeed + Math.Max(0, ball);
+        UnityEngine.Random.InitState(seed);
+        Loader.Log("competition: ball " + ball + " - the game's random draws reseeded (seed " + seed + ")");
     }
 
     // The Saved Progress row read Clear: the store emptied, the row Keep again (saved in pad_settings.cfg).
@@ -2566,7 +2610,7 @@ public static class Coop {
     }
 
     public static void GameStart() {
-        Game = PadLevels.CoOn ? PadLevels.Co : 0;
+        Game = PadLevels.CoOn && PadLevels.CpGame == 0 ? PadLevels.Co : 0;   // PAD-2131: none in a competition game
         Array.Clear(sc, 0, 4);
         players = 0; lastSide = -1; inGame = true;
         Hide();
@@ -2850,9 +2894,10 @@ public class Feed {
         return challenge != null ? "challenge" : coop == 1 && players >= 2 ? "cooperation" : coop == 2 && players >= 2 ? "team" : "standard";
     }
 
+    // PAD-2131: a competition game is "competition" (Stern's word), before co-op's words
     public string ReportJson() {
         return OnlineJson("{\"source\":\"PAD score feed\",\"game\":" + Str(title) + ",\"port\":" + Str(port) + ",\"game_number\":" +
-               games + ",\"game_type\":\"" + GameType(challenge, Coop.Game, Math.Max(1, players)) + "\",\"challenge\":" +
+               games + ",\"game_type\":\"" + (challenge == null && PadLevels.CpGame != 0 ? "competition" : GameType(challenge, Coop.Game, Math.Max(1, players))) + "\",\"challenge\":" +
                Str(challenge) + ",\"time\":" + Unix() + ",\"players\":" + Math.Max(1, players) + ",\"scores\":" +
                Scores() + ",\"insider\":null}");
     }

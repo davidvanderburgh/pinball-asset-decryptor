@@ -95,6 +95,10 @@ sw() {
     fi
 }
 starts() { local c; c=$(grep -a -c -E 'ball_start \(|ball_started \(|ball starting \(' "$LG" 2>/dev/null); echo "${c:-0}"; }
+# balls out of the trough (shooter lane + in play) on a Unity / Godot board: a game whose start the log doesn't name
+out() { [ $KIND = proc ] && { echo 0; return; }
+        (cd "$T" && python3 sw.py --state 2>/dev/null) | sed -n 's/^balls: [0-9]* in the trough, \([0-9]*\) in the shooter lane, \([0-9]*\) in play.*/\1 \2/p' |
+        awk '{print $1+$2} END {if (NR == 0) print 0}'; }
 
 # the operator's Spoken Scores row at On (the page writes this line)
 case $KIND in
@@ -146,11 +150,14 @@ acc | tail -3 | sed 's/^/    log: /' | tee -a "$PROOF"
 
 say "=== a one-player game"
 s0=$(starts)
+began() { [ "$(starts)" -gt "$s0" ] || [ "$(out)" -gt 0 ]; }
 for k in $(seq 1 24); do
     sw coin; sleep 1.5; sw start; sleep 8
-    [ "$(starts)" -gt "$s0" ] && break
+    began && break
+    # Scooby-Doo's character select and Evil Dead's movie select wait for Launch
+    [ $KIND = proc ] || { sw plunge; sleep 6; began && break; }
 done
-[ "$(starts)" -gt "$s0" ] || say "no ball start seen after 24 Start presses"
+began && say "ball served: $(out) out of the trough" || say "no ball start seen after 24 Start presses"
 for b in 1 2; do
     c0=$(count "the ball ended")
     t0=$(date +%s)
@@ -162,7 +169,7 @@ for b in 1 2; do
             sh=${st% *}; ip=${st#* }
             if [ "${sh:-0}" -gt 0 ]; then sw plunge; sleep 2; sw "$SW"; sleep 2
             elif [ "${ip:-0}" -gt 0 ]; then sw "$SW"; sleep 1; sw drain; sleep 3
-            else sleep 2; fi
+            else sw plunge; sleep 4; fi     # a select screen between balls waits for Launch too
         fi
     done
     w0=$(count "words played")

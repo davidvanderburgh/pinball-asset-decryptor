@@ -586,3 +586,120 @@ def test_godot_wiring():
     MJW = MJ.CVD_NAMES
     assert '["Off", "Red-Green", "Blue-Yellow"]' in s and tuple(MJW) == ("Off", "Red-Green", "Blue-Yellow")
     assert 'AC_CVD_ROW := "%s"' % MJ.CVD_ROW[1] in s and 'AC_SP_ROW := "%s"' % MJ.SPOKEN_ROW[1] in s
+
+
+# ---- Spooky Unity: PadAccess.cs and each framework's glue --------------------------------------------------------
+UNITY = os.path.join(ROOT, "tools", "spooky_emu", "modes", "unity")
+
+
+def _unity(name):
+    return _src("tools", "spooky_emu", "modes", "unity", name)
+
+
+def _mono():
+    """mcs and mono here, else Ubuntu's under WSL on Windows, else None."""
+    import shutil
+    if shutil.which("mcs") and shutil.which("mono"):
+        return [], lambda p: p
+    if os.name == "nt" and shutil.which("wsl"):
+        try:
+            ok = subprocess.run(["wsl", "-d", "Ubuntu", "-e", "which", "mcs", "mono"], capture_output=True,
+                                timeout=60).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+        if ok:
+            def wpath(p):
+                p = os.path.abspath(p).replace("\\", "/")
+                return "/mnt/" + p[0].lower() + p[2:]
+            return ["wsl", "-d", "Ubuntu", "-e"], wpath
+    return None
+
+
+def test_unity_remap_and_words_run_as_core(tmp_path):
+    m = _mono()
+    if m is None:
+        pytest.skip("no mcs/mono")
+    pre, wp = m
+    a = _unity("PadAccess.cs")
+    tables = a[a.index("    static readonly int[][,] Map"):a.index("    const float Hold")]
+    code = a[a.index("    static int Posmod"):a.index("    public static string WordPath")]
+    cols = _colours() + [0xff0000, 0x00ff00, 0x0000ff, 0xffd000, 0xff6000, 0x808080, 0xffffff, 0]
+    src = ("using System;\nusing System.Collections.Generic;\npublic static class T {\n" + tables + code +
+           "    public static void Main(string[] a) {\n"
+           "        foreach (var s in a) {\n"
+           "            if (s[0] == 'n') { Console.WriteLine(string.Join(\" \", Number(long.Parse(s.Substring(1))).ConvertAll(i => Words[i]).ToArray())); continue; }\n"
+           "            int v = int.Parse(s); Console.WriteLine(Remap(v, 1) + \" \" + Remap(v, 2));\n"
+           "        }\n    }\n}\n")
+    cs = tmp_path / "t.cs"
+    cs.write_text(src, encoding="utf-8")
+    exe = tmp_path / "t.exe"
+    r = subprocess.run(pre + ["mcs", "-out:" + wp(str(exe)), wp(str(cs))], capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stdout + r.stderr
+    r = subprocess.run(pre + ["mono", wp(str(exe))] + [str(c) for c in cols] + ["n%d" % n for n in SAY],
+                       capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stderr
+    out = r.stdout.splitlines()
+    for c, line in zip(cols, out):
+        assert line == "%d %d" % (AC.remap(c, "red_green"), AC.remap(c, "blue_yellow")), hex(c)
+    for n, line in zip(SAY, out[len(cols):]):
+        assert line.split() == [AC.WORDS[i] for i in AC.number_words(n)], n
+    assert len(out) == len(cols) + len(SAY)
+
+
+def test_unity_words_and_rows_match_the_checker():
+    a = _unity("PadAccess.cs")
+    words = a[a.index("Words = {"):a.index("};", a.index("Words = {"))]
+    assert [w.strip().strip('"') for w in words.split("{", 1)[1].replace("\n", " ").split(",")] == list(MJ.SPEAK_WORDS)
+    assert 'CvdRow = "%s"' % MJ.CVD_ROW[1] in a and 'SpRow = "%s"' % MJ.SPOKEN_ROW[1] in a
+    assert "Hold = 2f, Gap = 0.04f, Again = 30f" in a
+    assert 'string.Format("speak_{0:00}_{1}.wav", i, Words[i])' in a
+
+
+def test_unity_wiring():
+    m = _unity("PadModes.cs")
+    for pin in ("PadAccess.Load(title, modeDir);", "PadAccess.Saved(got);", "PadAccess.SaveLines(sb);",
+                "PadAccess.AddRows(rows);", "PadAccess.Ready();", "PadAccess.Tick(this);",
+                "PadAccess.BallEnd(Glue.Player(), Glue.PlayerScore());", "PadAccess.BallStart(Glue.Player(), ball);",
+                "PadSounds.Rowed || PadAccess.Any)) return;"):
+        assert pin in m, pin
+    assert m.count("PadAccess.Ours(") >= 3 and "PadAccess.Ours(" in _unity("PadLights.cs")
+    assert '"$HERE/PadAccess.cs"' in _unity("build.sh")
+    a = _unity("PadAccess.cs")
+    assert "public static Color32 Ours(string led, Color32 c) { return Hooked || Cvd == 0 ? c : Colour(led, c); }" in a
+    assert "if (p == 0 || inGame > 0) return;" in a     # a game LED call inside another is remapped once
+
+
+# each framework's detours: the game's lowest colour writes, by the names in its own code
+UNITY_HOOKS = {
+    "glue_scooby.cs": ['"set_led", "AcSet"', '"set_led_full_color", "AcFull"', '"set_led_12_bit", "AcTwelve"',
+                       '"breathe_led", "AcBreathe"', '"chirp_led", "AcChirp"', '"blink_led", "AcBlink"',
+                       '"set_n_leds", "AcSetN"', '"blink_n_leds", "AcBlinkN"', '"set_all_leds", "AcAll"',
+                       '"crossfade_led", "AcFade"', "typeof(Warden)"],
+    "glue_bj.cs": ['PadAccess.Hook(typeof(SerialWriteQueue), "updateLight", new[] { typeof(SerialLED) }, "AcUpdate", got)',
+                   "light.needsWardenUpdate = false;", "Warden.set_led_full_color(n, c, false)"],
+    "glue_ed.cs": ['"led_color_out", "AcSet"', '"blink_light_out", "AcBlink"', '"pulse_light_out", "AcPulse"',
+                   '"set_all_leds", "AcAll"', "typeof(warden)"],
+    "glue_pc.cs": ['"led_color_send", "AcSet"', '"pulseLightSend", "AcPulse"', '"blinkLightSend", "AcBlink"',
+                   "typeof(pinAPI)", 'PadAccess.Hook(typeof(Pinotar), "pinotar_send", new[] { typeof(byte[]) }, "AcSend", got)',
+                   "if (k == 0x3E && cmd[2] == 0xFB)", "if (c == cmd) c = (byte[])cmd.Clone();"],
+}
+
+
+@pytest.mark.parametrize("glue", sorted(UNITY_HOOKS))
+def test_unity_glue_hooks(glue):
+    g = _unity(glue)
+    assert "public static string AccessHook()" in g
+    for pin in UNITY_HOOKS[glue]:
+        assert pin in g, pin
+    # every replacement is a static method of Glue's, named as AccessHook asks for it
+    import re
+    for ours in re.findall(r'"(Ac[A-Z]\w*)"', g):
+        assert re.search(r"static void %s\(" % ours, g), ours
+
+
+def test_unity_prebuilts_have_it():
+    for t in ("scooby_doo", "beetlejuice", "halloween_78", "ultraman", "texas_chainsaw", "evil_dead"):
+        with open(os.path.join(UNITY, "prebuilt", t, "PadModes.dll"), "rb") as f:
+            b = f.read()
+        for name in (b"PadAccess", b"AccessHook", b"Color Blind", b"Spoken Scores"):
+            assert name in b or name.decode().encode("utf-16-le") in b, (t, name)

@@ -1,5 +1,5 @@
 #!/bin/bash
-# PAD-2138 accessibility rig proof on Spooky: proof_pad2138_spk.sh unity|godot|proc
+# PAD-2138 accessibility rig proof on Spooky: proof_pad2138_spk.sh unity [h78|um|bj|scooby|tcm|ed] | godot | proc
 # One rig slot, hidden and muted. The overlay's title.cfg turns colour_blind = red_green and spoken_scores = on;
 # the slot's pad_settings.cfg is set to spoken_scores = on before the boot. Proves the remapped game colours (the
 # runtime's log samples and the board's LEDs), the left flipper held 2 s in attract, and the words at two ball ends.
@@ -12,13 +12,31 @@ A=/mnt/c/Users/david/Documents/development/pad-triage/work/artifacts/PAD-2138/sp
 L=$W/tools/spike2_emu/riglock.sh
 WHO=PAD-2138
 case $KIND in
-    unity) UPD=/mnt/d/Pinball/images/Spooky/code_H78.pkg; SW=51; TK=h78 ;;
+    unity) TK=${2:-h78}; I=/mnt/d/Pinball/images/Spooky
+           case $TK in     # the update, a scoring switch, the prebuilt runtime, the title.cfg game
+               h78)    UPD=$I/code_H78.pkg; SW=51; PB=halloween_78; G=halloween_78 ;;
+               um)     UPD=$I/code_UM.pkg; SW=37; PB=ultraman; G=ultraman ;;
+               bj)     UPD=$I/v2026.09.15.11.beetlejuice; SW=12; PB=beetlejuice; G=beetlejuice ;;
+               scooby) UPD=$I/v2025.12.01.09.scooby; SW=14; PB=scooby_doo; G=scooby_doo ;;
+               tcm)    UPD=$I/tcm-1_00.pkg; SW=12; PB=texas_chainsaw; G=texas_chainsaw ;;
+               ed)     UPD=$I/2026.07.15.ed; SW=51; PB=evil_dead; G=evil_dead ;;
+               *) echo "unity titles: h78 um bj scooby tcm ed"; exit 1 ;;
+           esac ;;
     godot) UPD=/mnt/d/Pinball/images/Spooky/2025.10.08.looney; SW=22; TK=looney ;;
     proc)  UPD=/mnt/d/Pinball/images/Spooky/rm-gamecode-20220902.pkg; SW=spinner ;;
 esac
-PAD=$A/$KIND/pad
-PROOF=$A/${KIND}_proof.txt
-NVSET=$A/${KIND}_nv
+NAME=$KIND
+# a Unity title other than Halloween: its own overlay, the two keys and the words only (no modes)
+if [ $KIND = unity ] && [ $TK != h78 ]; then
+    NAME=unity_$TK
+    rm -rf "$A/$NAME"; mkdir -p "$A/$NAME/pad/modes"
+    cp "$W/tools/spooky_emu/modes/unity/prebuilt/$PB/PadModes.dll" "$A/unity/pad/padunity.so" "$A/$NAME/pad/"
+    cp -r "$A/unity/pad/modes/speak" "$A/$NAME/pad/modes/"
+    printf 'game = %s\ncolour_blind = red_green\nspoken_scores = on\n' "$G" > "$A/$NAME/pad/modes/title.cfg"
+fi
+PAD=$A/$NAME/pad
+PROOF=$A/${NAME}_proof.txt
+NVSET=$A/${NAME}_nv
 say() { echo "$(date +%H:%M:%S) $*" | tee -a "$PROOF"; }
 
 S=
@@ -34,7 +52,7 @@ export PAD_SLOT=$S PAD_LABEL=$WHO PAD_HIDDEN=1 PAD_VISIBLE=0 PAD_AUDIO=0 SPK_PAD
 KEEP=$!
 WPID=
 cleanup() {
-    cp "$(log_file)" "$A/${KIND}_run.log" 2>/dev/null
+    cp "$(log_file)" "$A/${NAME}_run.log" 2>/dev/null
     bash "$T/killgame.sh" >/dev/null 2>&1; bash "$P/killgame.sh" >/dev/null 2>&1
     bash "$T/stop.sh" >/dev/null 2>&1
     [ -n "$WPID" ] && kill "$WPID" 2>/dev/null
@@ -83,15 +101,25 @@ case $KIND in
     proc) rm -rf "$NVSET"; mkdir -p "$NVSET/RickAndMorty/config"
           echo "spoken_scores = on" > "$NVSET/RickAndMorty/config/pad_settings.cfg"; export SPK_GAME_SETTINGS=$NVSET ;;
     *) F=$(find "$SPK_ROOT/nv$S/$TK" -name pad_settings.cfg 2>/dev/null | head -1)
-       if [ -z "$F" ]; then F=$A/${KIND}_settings_dir_unknown; fi
+       # Unity keeps it beside the game's own saves: /game on Halloween and Ultraman, /game/code/config on the rest,
+       # Beetlejuice in Unity's persistentDataPath (the game's company and product names)
+       if [ $KIND = unity ]; then
+           for d in game game/code/config "home/.config/unity3d/Spooky Pinball/SPF"; do
+               [ -d "$SPK_ROOT/nv$S/$TK/$d" ] || continue
+               sed -i '/^spoken_scores\|^colour_blind/d' "$SPK_ROOT/nv$S/$TK/$d/pad_settings.cfg" 2>/dev/null
+               echo "spoken_scores = on" >> "$SPK_ROOT/nv$S/$TK/$d/pad_settings.cfg"; say "settings file: $SPK_ROOT/nv$S/$TK/$d/pad_settings.cfg"
+           done
+           F=/dev/null
+       fi
+       if [ -z "$F" ]; then F=$A/${NAME}_settings_dir_unknown; fi
        sed -i '/^spoken_scores\|^colour_blind/d' "$F" 2>/dev/null; echo "spoken_scores = on" >> "$F"; say "settings file: $F" ;;
 esac
 rm -f "$SPK_RIG/logs/padunity.log" "$SPK_RIG/tmp/pad_modes.log" "$LG"
 say "=== boot"
 if [ $KIND = proc ]; then
-    timeout 900 bash "$T/watch.sh" "$UPD" > "$A/${KIND}_boot.out" 2>&1; say "watch.sh rc=$?"
+    timeout 900 bash "$T/watch.sh" "$UPD" > "$A/${NAME}_boot.out" 2>&1; say "watch.sh rc=$?"
 else
-    timeout 3000 bash "$T/watch.sh" "$UPD" > "$A/${KIND}_boot.out" 2>&1 & WPID=$!
+    timeout 3000 bash "$T/watch.sh" "$UPD" > "$A/${NAME}_boot.out" 2>&1 & WPID=$!
 fi
 ok=0
 for i in $(seq 1 300); do
@@ -100,7 +128,7 @@ for i in $(seq 1 300); do
         && [ -n "$GE" ] && { say "Godot refused the script: $GE"; exit 3; }
     sleep 3
 done
-[ $ok = 1 ] || { say "the runtime never joined: $(tail -3 "$A/${KIND}_boot.out")"; exit 3; }
+[ $ok = 1 ] || { say "the runtime never joined: $(tail -3 "$A/${NAME}_boot.out")"; exit 3; }
 say "runtime joined"
 sleep 30
 acc | sed 's/^/    log: /' | tee -a "$PROOF"

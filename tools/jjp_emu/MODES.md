@@ -571,8 +571,13 @@ Where it runs:
 - Pinball Brothers: every port. The game's colour table (`lamp_colors`, 4 bits a channel) is remapped in
   place each tick, with the game's own values kept aside so Off puts them back. The words play on PAD's
   sound channel.
-- Spooky (not built yet, the keys are checked): the Unity, Godot and P-ROC titles. Ours and the game's colours go through the remap where the
-  runtime sets an LED; the words play through each runtime's own file player.
+- Spooky: the Unity, Godot and P-ROC titles. On P-ROC and on Looney Tunes (Godot) every LED colour the
+  game sends goes through the remap, its own and ours. On Bride of Frankenstein only our modes' colours do.
+  On Unity the runtime hooks the call each title's LED code ends in (Warden's LED calls on Scooby-Doo, the
+  serial queue's LED update on Beetlejuice, the board send on Halloween and Ultraman, the pinAPI and warden
+  LED calls on Texas Chainsaw and Evil Dead), so the game's colours and ours change. The service menu's
+  own LED tests on Beetlejuice and Scooby-Doo's colour-cycling effects keep the game's colours. The
+  words play through each runtime's own file player.
 - Not on pinHeck titles. Their inserts are one colour each and the runtime plays only the game's own
   sounds, so `mkspkmodes.py` leaves both keys out of their title.cfg, and the Modes tab says why.
 

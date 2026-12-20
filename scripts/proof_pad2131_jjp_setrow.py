@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PAD-2131 proof: set the Prolonged Competition row in a running JJP game, as the operator's press on CUSTOM CODE
 leaves: the value of the row's AdjustmentCustom (jjpmodes.c cc_rows[i].adj).
-    python3 proof_pad2131_jjp_setrow.py <pid> <0|1>
+    python3 proof_pad2131_jjp_setrow.py <pid> <0|1> [<row key>, comp by default]
 The row is found through /proc/<pid>/maps, nm on jjpmodes.so and /proc/<pid>/mem."""
 import struct
 import subprocess
@@ -9,6 +9,7 @@ import sys
 
 SIZE, KEY, ADJ = 1352, 64, 1344       # sizeof cc_row_t, offsetof key, offsetof adj (x86-64)
 pid, val = int(sys.argv[1]), int(sys.argv[2])
+ROW = (sys.argv[3] if len(sys.argv) > 3 else "comp").encode()   # PAD-2164: any CUSTOM CODE row by its key (idle)
 root = "/proc/%d/root" % pid
 maps = []
 for ln in open("/proc/%d/maps" % pid):
@@ -61,13 +62,13 @@ for i in range(n):
     r = rows + i * SIZE
     key = rd(r + KEY, 24).split(b"\0")[0]
     a = struct.unpack("<Q", rd(r + ADJ, 8))[0]
-    if key == b"comp":
+    if key == ROW:
         adj = a
     if a:
         w = struct.unpack("<64i", rd(a, 256))
         print("DUMP %-10s %s" % (key.decode(), " ".join("%d" % x if -99 < x < 99 else "." for x in w)))
 if not adj:
-    sys.exit("SETROW: no comp row with an Adjustment (%d rows)" % n)
+    sys.exit("SETROW: no %s row with an Adjustment (%d rows)" % (ROW.decode(), n))
 # gdb cannot attach to the jailed game, but /proc/<pid>/mem can be written. The row's value sits in three 64-bit
 # fields of its Adjustment object (offsets 24, 88 and 120; 104 is the highest value), found by comparing rows
 # whose values are known (co-op 1, handicap 3). Writing them is what a press on the row leaves in memory.
@@ -80,4 +81,4 @@ with open("/proc/%d/mem" % pid, "r+b", buffering=0) as w:
         w.seek(adj + o)
         w.write(struct.pack("<q", val))
 got = [struct.unpack("<q", rd(adj + o, 8))[0] for o in VALS]
-print("SETROW comp: adj %x set to %d in memory (fields now %s, top %d)" % (adj, val, got, top))
+print("SETROW " + ROW.decode() + ": adj %x set to %d in memory (fields now %s, top %d)" % (adj, val, got, top))

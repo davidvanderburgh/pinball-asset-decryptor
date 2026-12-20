@@ -402,7 +402,7 @@ static void co_cfg(const char *v);                            /* PAD-2137: title
 static void cp_cfg(const char *v);                            /* PAD-2131: title.cfg competition */
 static int cp_row(void);                                      /* PAD-2131: the Prolonged Competition row is On */
 static int ip_idle(void);                                     /* PAD-2164: nobody has played the ball for 6 s */
-static void ip_played(void);
+static void ip_played(const char *sw);
 static void ip_cfg(const char *v);
 static void pr_cfg(const char *v);                            /* PAD-2132: title.cfg practice */
 static int pr_on;                                             /* PAD-2132: title.cfg practice = on */
@@ -6918,7 +6918,7 @@ JMAPI int jm_all_played(void)
 static void on_switch(int si)
 {
     if (!installed || !in_game()) return;
-    if (strncmp(wsw[si].name, "dswitch_", 8)) ip_played();    /* PAD-2164: a playfield switch (not a cabinet button) */
+    if (strncmp(wsw[si].name, "dswitch_", 8)) ip_played(wsw[si].name);    /* PAD-2164: a playfield switch (not a cabinet button) */
     if (!wsw[si].every) vm_last_sw = si, vm_last_sw_at = now_ms();   /* PAD-1674: the switch that starts a video mode holds its ball */
     pthread_mutex_lock(&mu); vm_ball_came(si); pr_ball_came(si); pthread_mutex_unlock(&mu);   /* PAD-1785: a play waiting for it; PAD-2132: a practice pick */
     if (vmp_on_any()) return;               /* a video mode's play has the cabinet: no shots count */
@@ -9951,7 +9951,8 @@ static int ip_row(void)
     int found; long long v = cc_value("", "idle", &found);
     return !found || v == 1;                 /* no menu of ours: the tick asked for it, so On */
 }
-static void ip_played(void) { ip_last = now_ms(); }
+static const char *volatile ip_sw;          /* the last playfield switch, for the resume line */
+static void ip_played(const char *sw) { ip_sw = sw; ip_last = now_ms(); }
 static int ip_idle(void)
 {
     if (!ip_on) return 0;
@@ -9960,7 +9961,8 @@ static int ip_idle(void)
     if (idle != ip_was) {
         ip_was = idle;
         if (idle) lg("idle_pause: no switch for %d s - timers paused", IP_SECONDS);
-        else lg("idle_pause: timers resume (%s)", in_game() ? "a switch" : "the game is over");
+        else if (!in_game()) lg("idle_pause: timers resume (the game is over)");
+        else lg("idle_pause: timers resume (a playfield switch: %s)", ip_sw ? ip_sw : "?");
     }
     return idle;
 }

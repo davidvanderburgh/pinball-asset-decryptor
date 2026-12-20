@@ -5,6 +5,7 @@ a scripted list of steps.  Run as root in WSL beside a hidden JJP run (PAD_HIDDE
 A game needs credits (Wonka is not on free play) and the game in attract first: wait for
 "game state 2 -> 4", give it a while, then coin up and press Start, holding each press 0.3 s.
 Steps, one a line:  press <switch>  |  sleep <s>  |  wait <regex> [timeout s]  |  plunge  |  autoplunge <s>  |  drain  |  note <text>
+  |  autodrain <s> (PAD-2164: an untouched ball drains after s seconds; 0 = never)
   |  touch <file>  |  copy <from> <to> (PAD-1674: a video mode's replay and hold files)
   |  ballin <switch>  |  ballout <switch> (PAD-1674: a ball resting in a VUK or scoop: its switch closed, no idle drain)
   |  mark  |  waitnew <regex> [timeout s] (PAD-1674: as wait, matching only what is logged after the last mark,
@@ -192,6 +193,9 @@ for raw in open(sys.argv[1]):
     elif op == "autoplunge":           # PAD-2070: autoplunge <s>: the feeder plunges a ball left in the lane after <s> s; 0 = nobody does
         feeder.plunge_delay_s = float(arg or 0)
         out("auto-plunge %s" % ("after %.1f s" % feeder.plunge_delay_s if feeder.plunge_delay_s else "off: a ball stays in the lane till the game launches it"))
+    elif op == "autodrain":            # PAD-2164: autodrain <s>: a ball nobody touches drains after <s> s; 0 = it stays out
+        feeder.auto_drain_s = float(arg or 0)
+        out("auto-drain %s" % ("after %.1f s" % feeder.auto_drain_s if feeder.auto_drain_s else "off: an untouched ball stays in play"))
     elif op == "plunge":
         out("plunge: %s" % (table.plunge() if table is not None else feeder.plunge())); pump(0.5)
     elif op == "drain":

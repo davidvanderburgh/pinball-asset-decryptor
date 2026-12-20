@@ -1540,7 +1540,8 @@ says why it is not there.
 - **Chicago Gaming.** Ports: `tools/cgc_emu/modes/ports/`, made by
   `mkcgcmodes.py port <extract>` from the remake's Williams ROM. Switches and
   lamps use WPC matrix numbers (11 to 88). Sounds are the game's DCS commands
-  (`sound_016c`). Build puts the modes into the project, and the Write tab
+  (`sound_016c`). Attack From Mars runs the older remake program, which has
+  no sound call a mode can use, so its modes play no sounds. Build puts the modes into the project, and the Write tab
   compiles them into `pad_mods/pad_rules.so` and adds its line to
   `launch.sh`. There is no Try it, and `ball_save`, `start_on` and `panel` are
   not available: the ROM keeps its ball save, ball starts and display to

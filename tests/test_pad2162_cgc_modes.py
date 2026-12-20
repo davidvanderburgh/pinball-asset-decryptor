@@ -256,6 +256,19 @@ def test_a_key_not_here_says_why():
     assert "draws its display itself" in SK._pr_not_here("panel", "Monster Bash")
 
 
+def test_attack_from_mars_has_modes_without_sounds():
+    # its older remake program feeds the sound board only from the ROM: no audio_play_sound to call
+    import json
+    with open(os.path.join(ROOT, "tools", "cgc_emu", "modes", "ports", "AFM.json"), encoding="utf-8") as f:
+        port = json.load(f)
+    assert port["sounds"] == [] and port["switch_ids"]["right_return"] == 17
+    assert {"sound_start", "sound_shot", "sound_complete"} <= set(port["keys_not_here"])
+    from tools.spooky_emu.modes import mkspkmodes as SK
+    assert "cannot play one" in SK._pr_not_here("sound_start", "Attack From Mars")
+    with open(os.path.join(EXAMPLES, "AFM", "rush.mode"), encoding="utf-8") as f:
+        assert "sound" not in f.read()
+
+
 def test_the_modes_page_script_parses(tmp_path):
     # a misplaced template close made the whole Modes tab say "This tab could not load" on every maker
     node = shutil.which("node")

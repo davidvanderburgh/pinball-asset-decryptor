@@ -59,7 +59,9 @@ HOST_NOT_HERE = (
     # parity: the DMD is the ROM's own; the host does not draw on it
     "panel",
 )
-NEEDS = ("emu_getPF_Sw", "audio_play_sound", "emuio", "CPU1Memory")
+NEEDS = ("emu_getPF_Sw", "emuio", "CPU1Memory")
+#: the mode keys that play a sound
+SOUND_KEYS = ("sound_start", "sound_shot", "sound_shot_every", "sound_complete", "sound_end", "sound_at")
 
 _NOT_A_MODE_COIL = re.compile(r"(?i)flipper|trough|launch|plunger|knocker|kicker|eject|popper|release|vuk|sling|"
                               r"jet|bumper|lockup|lock up|kickout|kick out|scoop|motor|mtr|meter|prox|power|ramp hold")
@@ -196,6 +198,11 @@ def make_port(game_dir):
     if t.get("hold_opto"):                                  # the popper the video modes already read as an opto
         optos = sorted(set(optos) | {int(t["hold_sw"])})
     coils, snd = _coils(rom), _sounds(elf)
+    # parity: Attack From Mars runs the older remake program: its sound board is fed only by the ROM, with no
+    # audio_play_sound or numbered DCS commands a mode can call, so its modes play no sounds
+    no_sound = "audio_play_sound" not in elf.syms
+    if no_sound:
+        snd = {}
     mode_coils = [k for k, (_n, name) in coils.items() if not _NOT_A_MODE_COIL.search(name)]
     holds = [k for k in mode_coils if _HOLD.search(coils[k][1])]
     lamps = {"lamp_%d" % n: n for n in range(11, 89) if 1 <= n % 10 <= 8}
@@ -213,7 +220,7 @@ def make_port(game_dir):
         "sounds": list(snd), "sound_ids": snd,
         "ram": {"score": t["ram_score"], "score_bytes": t["score_bytes"], "score_stride": t["score_stride"],
                 "players": t["ram_players"], "up": t["ram_up"]},
-        "keys_not_here": list(HOST_NOT_HERE), "points_scale": 1, "display": [128, 32],
+        "keys_not_here": list(HOST_NOT_HERE) + (list(SOUND_KEYS) if no_sound else []), "points_scale": 1, "display": [128, 32],
     }
 
 

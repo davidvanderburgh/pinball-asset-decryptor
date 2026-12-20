@@ -395,6 +395,8 @@ _PR_WHY = (
     (("ball_save",), "its program has no ball save that a mode can start"),
     (("start_on",), "a mode starts from its start switches, as the game's own ball starts are not seen"),
     (("panel",), "the game draws its display itself, so a mode cannot put a panel on it"),
+    (("sound_start", "sound_shot", "sound_shot_every", "sound_complete", "sound_end", "sound_at"),
+     "its program plays sounds only from the game's own code, so a mode cannot play one"),
 )
 
 

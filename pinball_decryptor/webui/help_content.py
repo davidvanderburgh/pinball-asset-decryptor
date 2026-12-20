@@ -4425,6 +4425,13 @@ PREVIEW_HELP = {
              "ends starts it.\n"
              "- A card carries one end sound of a mode's own: the first mode that has "
              "one. The Sound section says whose."),
+            ("Notes",  # PAD-2221
+             "- Every mode has a **Notes** tab, last in its row of tabs. Write what the mode "
+             "does, how to play it or what is left to do, for yourself or anyone you share it with.\n"
+             "- Notes save as you type. They go with the mode when you duplicate it, copy it "
+             "or save it to a file. The game never reads them, so changing them never "
+             "rebuilds the mode.\n"
+             "- A video mode has its Notes at the bottom of its page on the Video modes tab."),
             ("Modes made of blocks", [
                 "**New mode > Blocks** makes a small working mode on this card's "
                 "shots, built from blocks instead of the form or C.",
@@ -4591,6 +4598,12 @@ PREVIEW_HELP = {
     # (core/preview.RELEASED), read through sections_for like the Modes tips
     "vpx": {
         "Visual Pinball": [
+            # PAD-2226: the same notice the tab opens with
+            ("No longer developed",
+             "PAD is no longer developing Visual Pinball support. What is here keeps working as it "
+             "is, but there will be no new tables, maps, platforms or fixes for it, and VPX questions "
+             "and requests sent to PAD are not answered. For help, tables and maps, go to the "
+             "spike2-vpx and Unspike communities. They are not part of PAD."),
             ("What it's for",
              "Play a Visual Pinball table with the real Stern game behind it. The game "
              "from your own card image runs in the emulator; the table is its playfield. "
@@ -5108,6 +5121,72 @@ SPOOKY_MODES_HELP = [
 ]
 
 
+def _s1_modes_games():
+    """The Spike 1 games and versions custom modes run on, read off their port reports now."""
+    from ..plugins import padrules_modes as RM
+    names = [t["name"] for t in RM.maker("s1m").titles() if t["can_run"]]
+    return ("Custom modes run on these games and versions: " + ", ".join(names) + ". The game is the selected "
+            "card's. Select another card to make modes for another game.") if names else ""
+
+
+#: PAD-2162: the Modes tab on a Stern Spike 1 game (webui/modes_proc.py) - the Spooky page's form
+S1_MODES_HELP = [
+    ("What it's for", [
+        "Make modes of your own for a Stern Spike 1 game. A mode runs inside the game. The game's own "
+        "switches start it, and its shots score through the game's own scoring. It can light the game's own "
+        "lamps and fire its coils. The game's own modes go on as they were.",
+    ]),
+    ("Which games", lambda: _s1_modes_games()),
+    ("Making a mode", [
+        "Your modes are on the left. **New mode** starts one with the form. Every switch, sound, lamp and "
+        "coil is picked from the game's own list, so nothing can be misspelt.",
+        "**Started by** and **Hits to start** say what starts it. **Scoring shots** and **Points a shot** say "
+        "what it scores. **Seconds** is how long it runs (0: until the ball ends). **Shots to complete** and "
+        "**Completion bonus** end it early with a bonus. A mode also ends when the ball ends or the game tilts.",
+        "The form shows only what this game can do. A setting the game's program has no place for is left "
+        "out, and **Check** says why when a mode asks for it.",
+        "**Check** runs after every change and lists anything the game would not take.",
+    ]),
+    ("Trying and installing", [
+        "**Try it** starts the card in the Emulate Spike 1 tab with your modes in it. Start a game there and "
+        "make a mode's start shots.",
+        "**Build** writes a copy of the card with your modes in its game program. Write it to the machine's "
+        "SD card as you write any card. The Write tab also puts your modes on the card it writes. To take "
+        "them out, write the stock card again.",
+    ]),
+]
+
+
+#: PAD-2162: the Modes tab on a Chicago Gaming remake (webui/modes_proc.py)
+CGC_MODES_HELP = [
+    ("What it's for", [
+        "Make modes of your own for a Chicago Gaming remake. A mode runs inside the game program. The game's "
+        "own switches start it, and its shots add points to the game's own score. It can light lamps and fire "
+        "some coils. The game's own modes go on as they were.",
+    ]),
+    ("Which games", [
+        "Medieval Madness, Attack From Mars and Monster Bash. Cactus Canyon and Pulp Fiction can't take "
+        "modes. The game is the one in the selected project.",
+    ]),
+    ("Making a mode", [
+        "Your modes are on the left. **New mode** starts one with the form. Switches and coils are picked from "
+        "the game's own list.",
+        "Lamps are picked by number, from Lamp 11 to Lamp 88, because the game names none. Sounds are the "
+        "game's own, picked by number too, because no names exist for them.",
+        "**Started by** and **Hits to start** say what starts it. **Scoring shots** and **Points a shot** say "
+        "what it scores. **Seconds** is how long it runs (0: until the ball ends).",
+        "Ball save, start-on-ball events and a panel on the display are not on these games. The form leaves "
+        "them out, and **Check** says so if a mode asks for one.",
+        "**Check** runs after every change and lists anything the game would not take.",
+    ]),
+    ("Putting them on the card", [
+        "**Put in the project** adds your modes to the project folder. The Write tab does the same when it "
+        "writes the card, so you can go straight there. There is no Try it for these games.",
+        "To take the modes out, delete them and write the card again.",
+    ]),
+]
+
+
 def sections_for(tab_name, mfr=None):
     """The (title, body) sections the "?" window shows for *tab_name*: the
     tab's own, plus those of every preview feature switched on in this run
@@ -5125,6 +5204,10 @@ def sections_for(tab_name, mfr=None):
             return _render_sections(_proc_modes_help(key))
     if tab_name == "Modes" and getattr(caps, "bof_modes", False) and not getattr(caps, "modes", False):
         return _render_sections(BOF_MODES_HELP)
+    if tab_name == "Modes" and getattr(caps, "spike1_modes", False) and not getattr(caps, "modes", False):
+        return _render_sections(S1_MODES_HELP)           # PAD-2162
+    if tab_name == "Modes" and getattr(caps, "cgc_modes", False) and not getattr(caps, "modes", False):
+        return _render_sections(CGC_MODES_HELP)          # PAD-2162
     out = list(HELP_CONTENT.get(tab_name) or [])
     try:
         from ..core import preview

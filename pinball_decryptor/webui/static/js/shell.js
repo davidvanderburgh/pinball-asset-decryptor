@@ -349,7 +349,9 @@ export function settingsMenuItems(shell) {
     : it.header ? { header: it.header }
     : it.submenu ? { label: it.prereq_summary ? summary : it.label, disabled: !!it.disabled,
                      submenu: alignChecks(it.submenu.map(item)) }
-    : ({ label: keepGaps((it.dot ? "● " : "") + (anyMissing && it.label_missing ? it.label_missing : it.label)),
+    : ({ label: keepGaps(anyMissing && it.label_missing ? it.label_missing : it.label),
+         // PAD-2229: the row a gear dot is about wears the same dot (red = the update, amber = disk space)
+         mark: it.dot ? "err" : it.warn ? "warn" : undefined,
          checked: it.checked, title: it.title,
          disabled: !!(it.disabled || (it.needs_idle && shell.running) || (it.needs_prereqs && !rows.length)),
          onClick: () => call("ui.settings_action", it.id, ...(it.args || [])) });
@@ -394,11 +396,20 @@ function helpMenu(anchor, working, gsOpen) {
   ], { align: "right" });
 }
 
+// PAD-2229: the gear's tooltip says what each lit dot means (the dots let the pointer through to the gear, so a
+// tooltip of their own never showed).  The menu row it is about wears the same dot.
+export function gearTip(dots) {
+  const lines = [];
+  if (dots.update) lines.push(["Red dot", "an update is ready. Pick the red-dot row at the top of the menu"]);
+  if (dots.warn) lines.push(["Amber dot", "disk space needs a look. Pick Manage disk space, the amber-dot row"]);
+  return lines.length ? { head: "Settings", lines } : "Settings";
+}
+
 // A top-bar icon button with an accessible name (the label is also its
 // tooltip).
-function IconBtn({ icon, label, onClick, disabled, cls = "" }) {
+function IconBtn({ icon, label, onClick, disabled, cls = "", title }) {
   return html`<button type="button" class=${cx("btn ghost sm icon", cls)} disabled=${!!disabled} onClick=${onClick}
-    ...${tip(label)} aria-label=${label}><${Icon} name=${icon} /></button>`;
+    ...${tip(title || label)} aria-label=${label}><${Icon} name=${icon} /></button>`;
 }
 
 function TopBar({ shell }) {
@@ -466,9 +477,9 @@ function TopBar({ shell }) {
     <span class="sep" aria-hidden="true"></span>
     <${IconBtn} icon="help" label="Help" cls=${cx("sx-help sx-gs-open", gsOpen && "on")} onClick=${(e) => helpMenu(e.currentTarget, working, gsOpen)} />
     <span class="sx-gear">
-      <${IconBtn} icon="gear" label="Settings" onClick=${(e) => settingsMenu(e.currentTarget, shell)} />
-      ${dots.update ? html`<span class="sx-dot upd" title="An update is available"></span>` : null}
-      ${dots.warn ? html`<span class="sx-dot warn" title="Disk space needs a look: Settings, Manage disk space"></span>` : null}
+      <${IconBtn} icon="gear" label="Settings" title=${gearTip(dots)} onClick=${(e) => settingsMenu(e.currentTarget, shell)} />
+      ${dots.update ? html`<span class="sx-dot upd" aria-hidden="true"></span>` : null}
+      ${dots.warn ? html`<span class="sx-dot warn" aria-hidden="true"></span>` : null}
     </span>
   </header>`;
 }
@@ -508,7 +519,7 @@ function Rail({ shell }) {
         return html`<button type="button" class=${cx("item", shell.tab === t.ns && !onSub && "on", onSub && "has-child", lock && "locked")}
           aria-current=${shell.tab === t.ns && !onSub ? "page" : undefined}
           onClick=${() => subs.length ? call("playopts.open_sub", "") : call("ui.select_tab", t.ns)}
-          ...${tip(lock ? t.label + ": " + lock.short : t.label)}>
+          ...${tip(lock ? t.label + ": " + lock.short : t.label, { open: lock ? lock.short : "" })}>
           <${Icon} name=${t.icon} /><span class="lbl">${t.label}</span>
           ${lock ? html`<span class="lk"><${Icon} name="lock" /></span>`
             : t.badge != null && t.badge !== "" ? html`<span class="n">${t.badge}</span>` : null}
@@ -519,7 +530,8 @@ function Rail({ shell }) {
           ${subs.map((x) => html`<button type="button" key=${x.key}
               class=${cx("item", shell.tab === t.ns && po.sub === x.key && "on")}
               aria-current=${shell.tab === t.ns && po.sub === x.key ? "page" : undefined}
-              onClick=${() => call("playopts.open_sub", x.key)} ...${tip(x.label + (x.on ? ": on - Write puts it on the card" : ": off"))}>
+              onClick=${() => call("playopts.open_sub", x.key)} ...${tip(x.label + (x.on ? ": on - Write puts it on the card" : ": off"),
+              { open: x.on ? "On - Write puts it on the card" : "Off" })}>
             <${Icon} name=${x.icon} /><span class="lbl">${x.label}</span><span class=${cx("st", x.on && "on")}></span>
           </button>`)}
         </div>` : null}`;

@@ -177,6 +177,20 @@ def sound_plan(project, cfg):
     return out
 
 
+def ally_sound_plan(project, cfg):
+    """Round 18: ``[(side, index, "ally", cue, source path)]`` for the allies whose own sound file is there (none with
+    the allies off), after the fighters' sounds in the call pool."""
+    if not cfg.get("allies_on"):
+        return []
+    out = []
+    for k, side in enumerate(cfg.get("allies") or ()):
+        for i, a in enumerate(side):
+            src = SB.asset_path(project, a.get("sound", ""))
+            if src and os.path.isfile(src) and src.lower().endswith(".wav"):
+                out.append((k, i, "ally", SB.ally_cue(k, i), src))
+    return out
+
+
 def sound_files(out, sounds, room, say):
     """Copy the fighters' sounds into the mode folder as calls, at most *room* of them (what the intro videos left
     of :data:`CALLS_MAX`). Returns ``(calls, lines)``: the calls for ``assets.json`` and the ``(side, index, which,
@@ -190,9 +204,10 @@ def sound_files(out, sounds, room, say):
             key = hashlib.sha1(f.read()).hexdigest()        # once per fighter, but plays from one call
         if key not in by_src:
             if len(calls) >= room:
-                what = dict((w, t) for _k, w, _l, t in _SOUND_KINDS)[which]
-                say("Split Flipper Battle: player %d's fighter %d's %s sound is left out: the battle carries %d "
-                    "sounds in all, the intro videos' first." % (k + 1, i + 1, what, CALLS_MAX))
+                what = dict((w, t) for _k, w, _l, t in _SOUND_KINDS).get(which)
+                say("Split Flipper Battle: player %d's %s sound is left out: the battle carries %d sounds in all, "
+                    "the intro videos' first." % (k + 1, "fighter %d's %s" % (i + 1, what) if what else
+                                                  "ally %d's" % (i + 1), CALLS_MAX))
                 continue
             wav = "snd_%s.wav" % cue
             shutil.copyfile(src, os.path.join(out, wav))
@@ -535,14 +550,17 @@ def building_picture():
     floors = 10
     fh = (h - roof - 24 - shop) / floors
     cols = 4
+    wins, ledges = [], []                                 # PAD-2222: for the light and wear pass
     for i in range(floors):
         top = roof + 24 + i * fh
         d.rectangle((0, top + fh - 4, w, top + fh - 1), fill=(146, 138, 126, 255))
         d.line((0, top + fh, w, top + fh), fill=(58, 46, 42, 255), width=2)
+        ledges.append(top + fh)
         for j in range(cols):
             x0 = 20 + j * 60
             wx0, wy0, wx1, wy1 = x0 + 4, top + 7, x0 + 40, top + fh - 9
             lit = rnd.random() < 0.38
+            wins.append((wx0, wy0, wx1, wy1, lit))
             d.rectangle((wx0 - 4, wy0 - 5, wx1 + 4, wy0 - 1), fill=(160, 150, 136, 255))      # the lintel
             d.rectangle((wx0 - 5, wy1 + 1, wx1 + 5, wy1 + 4), fill=(170, 160, 146, 255))      # the sill
             d.rectangle((wx0 - 2, wy0 - 1, wx1 + 2, wy1 + 1), fill=(46, 40, 38, 255))        # the frame
@@ -581,17 +599,129 @@ def building_picture():
     d.rectangle((112, top + 34, 148, h), fill=(48, 34, 28, 255))
     d.rectangle((116, top + 38, 144, h - 20), fill=(250, 210, 140, 255))
     d.rectangle((0, h - 4, w, h), fill=(50, 48, 46, 255))
-    # light from the left, the street's dusk at the foot, grime down the face
-    shade = Image.new("L", (w, h))
-    sd = ImageDraw.Draw(shade)
+    return _weathered(im, wins, ledges, roof, h - shop, rnd)
+
+
+def _weathered(im, wins, ledges, roof, shop_top, rnd):
+    """PAD-2222 (DoomWalrus666: the building "looks clip art"): the light and wear that make the drawn block read as
+    a photo - a fire escape, broken and burnt-out windows with soot above them, shadow under every ledge and inside
+    every window, grime run down from the sills, cracks, the dusk sky's cool light at the top and the street fire's
+    warm light at the foot, the lit windows' glow on the brick, and a photo's grain."""
+    import math
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+    w, h = im.size
+    a = im.getchannel("A")
+    d = ImageDraw.Draw(im)
+    dark = [x for x in wins if not x[4]]
+    rnd.shuffle(dark)
+    broken, burnt = dark[:4], dark[4:7]
+    for wx0, wy0, wx1, wy1, _ in broken:                  # broken glass: a jagged hole into the dark room
+        cx, cy = (wx0 + wx1) / 2 + rnd.uniform(-6, 6), (wy0 + wy1) / 2 + rnd.uniform(-5, 5)
+        pts = []
+        for k in range(11):
+            ang = 6.2832 * k / 11
+            r = rnd.uniform(0.35, 1.0)
+            pts.append((max(wx0, min(wx1, cx + r * (wx1 - wx0) / 2 * math.cos(ang))),
+                        max(wy0, min(wy1, cy + r * (wy1 - wy0) / 2 * math.sin(ang)))))
+        d.polygon(pts, fill=(8, 7, 8, 255), outline=(150, 165, 185, 255))
+    for wx0, wy0, wx1, wy1, _ in burnt:                   # burnt out: black inside, an ember's glow at the foot
+        d.rectangle((wx0, wy0, wx1, wy1), fill=(12, 9, 8, 255))
+        for y in range(int(wy1) - 8, int(wy1) + 1):
+            k = (y - (wy1 - 8)) / 8
+            d.line((wx0, y, wx1, y), fill=(int(40 + 160 * k), int(12 + 50 * k), 6, 255))
+    # the fire escape down the left bay: a landing at each floor, a stair between, its shadow on the brick
+    iron = Image.new("L", (w, h), 0)
+    fd = ImageDraw.Draw(iron)
+    x0, x1 = 12, 72
+    for n, y in enumerate(ledges[:-1]):
+        fd.rectangle((x0, y - 3, x1, y), fill=255)                               # the landing
+        fd.line((x0, y - 16, x1, y - 16), fill=255, width=2)                     # its rail
+        for x in range(x0, x1 + 1, 6):
+            fd.line((x, y - 16, x, y - 3), fill=255)
+        nxt = ledges[n + 1]
+        sx = (x0 + 6, x1 - 8) if n % 2 else (x1 - 8, x0 + 6)
+        fd.line((sx[0], y, sx[1], nxt - 3), fill=255, width=3)                   # the stair to the floor below
+        for k in range(1, 8):
+            t = k / 8
+            px, py = sx[0] + (sx[1] - sx[0]) * t, y + (nxt - 3 - y) * t
+            fd.line((px - 3, py, px + 3, py), fill=255, width=2)
+    fd.line((x0 + 2, ledges[0] - 16, x0 + 2, ledges[-2]), fill=255, width=2)
+    fd.line((x1 - 2, ledges[0] - 16, x1 - 2, ledges[-2]), fill=255, width=2)
+    shadow = ImageChops.offset(iron, 4, 5).filter(ImageFilter.GaussianBlur(2))
+    # the shade: ledges and window heads throw shadow down, windows are set into the wall, soot and grime
+    sh = Image.new("L", (w, h), 255)
+    sd = ImageDraw.Draw(sh)
+    for y in [roof + 15] + ledges:
+        for k in range(8):
+            sd.line((0, y + 1 + k, w, y + 1 + k), fill=int(150 + 105 * k / 8))
+    for wx0, wy0, wx1, wy1, lit in wins:
+        for k in range(5):
+            v = int(120 + 135 * k / 5) if not lit else int(185 + 70 * k / 5)
+            sd.line((wx0, wy0 + k, wx1, wy0 + k), fill=v)                         # the head's shadow in the recess
+            sd.line((wx0 + k, wy0, wx0 + k, wy1), fill=v)
+        for k in range(rnd.randint(2, 4)):                                       # grime run down from the sill
+            gx = rnd.uniform(wx0 - 2, wx1 + 2)
+            ln = rnd.uniform(10, 34)
+            sd.line((gx, wy1 + 4, gx, wy1 + 4 + ln), fill=rnd.randint(150, 200), width=rnd.choice((1, 2, 3)))
+    sh = sh.filter(ImageFilter.GaussianBlur(1.6))
+    soot = Image.new("L", (w, h), 255)                                            # soot climbing the wall
+    so = ImageDraw.Draw(soot)
+    for wx0, wy0, wx1, wy1, _ in broken + burnt:
+        for k in range(16):
+            cx = (wx0 + wx1) / 2 + rnd.uniform(-6, 6) + k * rnd.uniform(-0.6, 0.6)
+            cy = wy0 - 2 - k * 3.4
+            r = 8 + k * 1.4
+            so.ellipse((cx - r, cy - r * 0.7, cx + r, cy + r * 0.7), fill=int(70 + 10 * k))
+    sh = ImageChops.multiply(sh, soot.filter(ImageFilter.GaussianBlur(7)))
+    sh = ImageChops.multiply(sh, ImageChops.invert(shadow).point(lambda v: 110 + int(145 * v / 255)))
+    # the light: cool dusk from the sky at the top, warm fire from the street at the foot, from the left as before
+    light_r, light_g, light_b = (Image.new("L", (w, h)) for _ in range(3))
+    for img, top_v, foot_v in ((light_r, 150, 255), (light_g, 160, 200), (light_b, 200, 150)):
+        ld = ImageDraw.Draw(img)
+        for y in range(h):
+            t = y / h
+            ld.line((0, y, w, y), fill=int(top_v + (foot_v - top_v) * t ** 1.8))
+    side = Image.new("L", (w, h))
+    sdd = ImageDraw.Draw(side)
     for x in range(w):
-        sd.line((x, 0, x, h), fill=int(255 - 90 * (x / w) ** 1.5))
-    r, g, b, a = im.split()
-    r, g, b = (ImageChops.multiply(ch, shade) for ch in (r, g, b))
+        sdd.line((x, 0, x, h), fill=int(255 - 100 * (x / w) ** 1.4))
     grime = _noise((w // 8, h // 8), 30, 2).resize((w, h), Image.BICUBIC).filter(ImageFilter.GaussianBlur(3))
-    grime = grime.point(lambda v: 200 + int(55 * v / 255))
-    r, g, b = (ImageChops.multiply(ch, grime) for ch in (r, g, b))
-    return Image.merge("RGBA", (r, g, b, a))
+    grime = grime.point(lambda v: 190 + int(65 * v / 255))
+    r, g, b = im.convert("RGB").split()
+    base = [ImageChops.multiply(ImageChops.multiply(ImageChops.multiply(ch, side), grime), sh) for ch in (r, g, b)]
+    base = [ImageChops.multiply(ch, lt) for ch, lt in zip(base, (light_r, light_g, light_b))]
+    rgb = Image.merge("RGB", base)
+    # the fire escape's iron over its own shadow, catching the street fire's light on its underside
+    rgb.paste(Image.new("RGB", (w, h), (34, 30, 30)), (0, 0), iron)
+    rim = ImageChops.subtract(iron, ImageChops.offset(iron, 0, -1))               # the edge the fire below lights
+    rgb.paste(Image.new("RGB", (w, h), (150, 84, 40)), (0, 0), rim)
+    # the lit windows' glow on the brick round them, and a ruddy haze from the fire low on the face
+    glow = Image.new("RGB", (w, h), (0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    for wx0, wy0, wx1, wy1, lit in wins:
+        if lit:
+            gd.rectangle((wx0, wy0, wx1, wy1), fill=(150, 100, 40))
+    for wx0, wy0, wx1, wy1, _ in burnt:
+        gd.rectangle((wx0, wy1 - 10, wx1, wy1), fill=(200, 80, 20))
+    gd.rectangle((0, shop_top - 10, w, h), fill=(90, 34, 8))
+    glow = glow.filter(ImageFilter.GaussianBlur(9))
+    rgb = ImageChops.screen(rgb, glow)
+    # cracks out from the broken windows' corners
+    cd = ImageDraw.Draw(rgb)
+    for wx0, wy0, wx1, wy1, _ in broken:
+        x, y = rnd.choice(((wx0 - 4, wy0 - 4), (wx1 + 4, wy0 - 4), (wx1 + 4, wy1 + 4)))
+        for _ in range(7):
+            nx, ny = x + rnd.uniform(-7, 7), y + rnd.uniform(-9, 9)
+            cd.line((x, y, nx, ny), fill=(28, 20, 18), width=1)
+            cd.line((x + 1, y + 1, nx + 1, ny + 1), fill=(150, 110, 90), width=1)
+            x, y = nx, ny
+    # a photo's softness and grain over the face (never over the clear sky: its edges stay clean)
+    body = rgb.crop((0, roof, w, h)).filter(ImageFilter.GaussianBlur(0.55))
+    body = ImageChops.overlay(body, _noise(body.size, 10, 3).convert("RGB"))
+    rgb.paste(body, (0, roof))
+    out = rgb.convert("RGBA")
+    out.putalpha(a)
+    return out
 
 
 def flame_strip():
@@ -692,6 +822,30 @@ def pictures(project, cfg, face):
             except Exception:                               # noqa: BLE001 - a picture that does not open: drawn
                 im = None
         out.append((SB.place_picture_name(i), im if im is not None else place_placeholder(p, i)))
+    return out + ally_pictures(project, cfg)
+
+
+#: round 18: an ally's picture in the set (the ally card fits it in its box)
+ALLY_PIC = (200, 200)
+
+
+def ally_pictures(project, cfg):
+    """Round 18: ``[(name, PIL image)]`` of the allies' own pictures (none with the allies off). An ally with no
+    picture, or one that does not open, is drawn in its colour with its name."""
+    from PIL import Image
+    out = []
+    if not cfg.get("allies_on"):
+        return out
+    for k, side in enumerate(cfg.get("allies") or ()):
+        for i, a in enumerate(side):
+            src = SB.asset_path(project, a.get("picture", ""))
+            if not src:
+                continue
+            try:
+                with Image.open(src) as raw:
+                    out.append((SB.ally_picture_name(k, i), _cover(raw.convert("RGBA"), ALLY_PIC)))
+            except Exception:                               # noqa: BLE001 - a picture that does not open: drawn
+                pass
     return out
 
 
@@ -801,7 +955,7 @@ def refresh(project, log=None):
                              "Rename that mode to put the battle on the card." % SLUG)
     plan = music_plan(project, cfg)
     intros = intro_plan(project, cfg)
-    sounds = sound_plan(project, cfg)
+    sounds = sound_plan(project, cfg) + ally_sound_plan(project, cfg)     # round 18: the allies' sounds last
     text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
                        gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"),
                        intros=[(k, i) for k, i, _c, _s in intros])
@@ -811,6 +965,7 @@ def refresh(project, log=None):
                  for st in SB.SPRITE_STATES]
     pics_src.append(SB.asset_path(project, cfg.get("loading", "")))        # PAD-2200
     pics_src.append(SB.asset_path(project, cfg.get("building", "")))       # round 17
+    pics_src += [SB.asset_path(project, a.get("picture", "")) for side in cfg.get("allies") or () for a in side]
     with open(source_file(), "rb") as f:
         src_digest = hashlib.sha1(f.read()).hexdigest()
     made_from = {"cfg": text, "source": src_digest, "pictures": [_stamp(p) if p else None for p in pics_src],
@@ -880,7 +1035,9 @@ def refresh(project, log=None):
     if lines:
         text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
                            gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims,
-                           intros=[(k, i) for k, i, _c, _s in intros], sounds=lines)
+                           intros=[(k, i) for k, i, _c, _s in intros],
+                           sounds=[ln for ln in lines if ln[2] != "ally"],
+                           ally_sounds=[(k, i, cue) for k, i, w, cue in lines if w == "ally"])
     if clips:
         assets["clips"] = clips
     if calls:

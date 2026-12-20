@@ -21,6 +21,7 @@ import os
 import shutil
 import sys
 
+from ...core import mode_notes as MN
 from ..jjp import block_modes as BM
 from ..spooky import custom_modes as SM
 
@@ -44,7 +45,8 @@ FORM_GROUPS = (
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
               "panel_color", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty",
-              "coop", "competition", "practice", "idle_pause")   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164
+              "coop", "competition", "practice", "idle_pause",
+              "colour_blind", "spoken_scores")   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
 #: what an empty key means on a PB game (pbmodes.h); an empty lamp_color keeps the game's own colour
 DEFAULTS = dict(SM.DEFAULTS, title_color="ffd040", value_color="ffffff", timer_color="80e0ff",
                 panel_color="000000c0", lamp_color="")
@@ -354,12 +356,14 @@ def duplicate_mode(label, fn):
     new = _next_file(label, v["name"])
     if mode_kind(label, fn) == "blocks":
         shutil.copyfile(blocks_path(label, fn), blocks_path(label, new))
+    MN.copy_notes(MN.notes_path(title_dir(label), fn), MN.notes_path(title_dir(label), new))   # PAD-2221
     write_mode(label, new, v)
     return new
 
 
 def delete_mode(label, fn):
     os.unlink(os.path.join(title_dir(label), SM._safe(fn)))
+    MN.remove_notes(MN.notes_path(title_dir(label), fn))         # PAD-2221: its notes go with it
     if os.path.isfile(blocks_path(label, fn)):
         os.unlink(blocks_path(label, fn))
 

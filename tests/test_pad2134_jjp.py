@@ -102,7 +102,7 @@ def test_runtime_wiring():
     assert "#define PS_LOG(...) lg(__VA_ARGS__)" in src and '#include "padsounds.h"' in src
     assert src.index("#define PS_LOG(") < src.index('#include "padsounds.h"')
     assert "ps_load(moddir);" in src.split("jjpmodes_init(void)")[1]
-    assert "if (!ps_on)  " in src and src.index("if (!ps_on)  ") < src.index("if (!npm && !nst && !lsh && !pr_on) { watch_only()")  # PAD-2132
+    assert "if (!ps_on)  " in src and src.index("if (!ps_on)  ") < src.index("if (!npm && !nst && !lsh && !pr_on && !ac_wanted()) { watch_only()")  # PAD-2132
     assert "want |= ps_on;" in src
     assert "ps_game_start();" in src.split("static int hk_game_start(void *a)")[1].split("\n}\n")[0]
     assert "ps_shot(si);" in src.split("static void on_switch(int si)")[1].split("\n}\n")[0]
@@ -252,6 +252,7 @@ def test_sticky_stream_pick_drop_and_stem(harness):
     assert out[3:] == ["ok", "ok", "- 0", "main"]
 
 
+@needs_gcc
 def test_voices_started_together_take_one_pick(harness):
     """One play on two channels at once (Godfather's coin-up): both voices play the same file; the next play
     takes the next one in turn."""

@@ -26,6 +26,7 @@ import os
 import re
 import shutil
 
+from ...core import mode_notes as MN
 from . import block_modes as BM
 
 #: the display names of the JJP titles, by GAMENAME (setenv.sh) - a port report carries the
@@ -103,6 +104,7 @@ DEFAULTS = {
     "competition": "off",   # PAD-2131
     "practice": "off",   # PAD-2132
     "idle_pause": "off",   # PAD-2164
+    "colour_blind": "off", "spoken_scores": "off",   # PAD-2138
     "combo_seconds": "5", "start_count_reset": "game", "start_once": "no",
     "points_ladder": "fixed",
     "game_sounds": "all", "hold_ball": "no",    # PAD-1971
@@ -180,6 +182,7 @@ LABELS = {
     "practice": "Practice mode",
     # PAD-2164: a row in the operator menu that stops the timers while nobody plays the ball
     "idle_pause": "Inactivity pauses timers",
+    "colour_blind": "Color-blind insert colors", "spoken_scores": "Spoken scores",   # PAD-2138
     "online": "Online co-op counts (one a line: start, shot, won or end, then a count and a number)",
     "start_on": "Starts on a game event", "start_after": "Starts after a game mode ends",
     "start_score": "Starts at a score", "start_combo": "Starts on a combo (in order)",
@@ -227,7 +230,7 @@ LABELS = {
 #: title.cfg keys the title settings show (game is fixed by the port report)
 TITLE_FORM = ("font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
               "panel_color", "panel", "panel_at", "title_at", "value_at", "timer_at",
-              "game_modes", "hold_multiballs", "ingame_state", "coil_holds", "handicap", "difficulty", "coop", "competition", "practice", "idle_pause", "hud_bar",
+              "game_modes", "hold_multiballs", "ingame_state", "coil_holds", "handicap", "difficulty", "coop", "competition", "practice", "idle_pause", "colour_blind", "spoken_scores", "hud_bar",
               "game_type_normal", "game_type_title", "game_type_hint", "game_type_at",
               "game_type_panel_color", "game_type_bar_color", "game_type_title_color", "game_type_item_color",
               "game_type_pick_color", "game_type_pick_bar_color", "game_type_hint_color",
@@ -712,6 +715,7 @@ def duplicate_mode(label, fn):
         if os.path.isfile(os.path.join(d, code + BM.SUFFIX)):
             with open(os.path.join(d, code + ".cpp"), "w", encoding="utf-8", newline="\n") as f:
                 f.write(BM.to_cpp(BM.load(os.path.join(d, code + BM.SUFFIX)), v["name"], code))
+    MN.copy_notes(MN.notes_path(title_dir(label), fn), MN.notes_path(title_dir(label), new))   # PAD-2221
     write_mode(label, new, v)
     return new
 
@@ -720,6 +724,7 @@ def delete_mode(label, fn):
     code = code_of(label, fn)
     video = read_mode(label, fn).get("video_mode", "")
     os.unlink(os.path.join(title_dir(label), _safe(fn)))
+    MN.remove_notes(MN.notes_path(title_dir(label), fn))         # PAD-2221: its notes go with it
     if video and not any(read_mode(label, f).get("video_mode") == video for f in mode_files(label)):
         from . import video_modes as JV            # PAD-1674: its document and machine files go with it
         JV.delete(label, video)

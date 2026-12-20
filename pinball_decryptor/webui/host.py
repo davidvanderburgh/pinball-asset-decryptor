@@ -648,9 +648,7 @@ def run_native(ctx, server, host):
     win.events.maximized += _on_maximized
     win.events.restored += _on_restored
     win.events.resized += _on_resized
-    storage = os.path.join(os.path.dirname(
-        __import__("pinball_decryptor.core.config", fromlist=["x"])
-        .SETTINGS_FILE), "webview")
+    storage = _storage_path()
     debug = bool(os.environ.get("PAD_UI_DEBUG"))
     gui = os.environ.get("PAD_UI_GUI") or None
     if gui is None and sys.platform.startswith("linux"):
@@ -679,6 +677,24 @@ def run_native(ctx, server, host):
     if not closing_done.is_set():
         _close_app(ctx)
     host._quit.set()
+
+
+def _storage_path():
+    """Where the window's engine keeps its data (cookies, cache).
+
+    PAD-2231: a PAD started as administrator (by hand, or an old shortcut)
+    gets a folder of its own, so it never leaves files in the normal one that
+    the next normal run cannot use.  It does not make WebView2 work elevated:
+    WebView2 refuses to run elevated at all, and shows "Microsoft Edge can't
+    read and write to its data directory" (PAD-2232).  That is why PAD no
+    longer restarts itself as administrator; the Direct-SD work alone runs
+    elevated, in core/elevated_pipeline.py."""
+    from ..core import admin, config
+    name = "webview"
+    # parity: WebView2 rule only; Qt and WebKit engines have none
+    if sys.platform == "win32" and admin.is_admin():
+        name = "webview-admin"
+    return os.path.join(os.path.dirname(config.SETTINGS_FILE), name)
 
 
 #: how much of the window's top edge (its title bar) has to be on a screen

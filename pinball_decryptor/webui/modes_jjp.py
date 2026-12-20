@@ -39,6 +39,7 @@ import sys
 import threading
 import time
 
+from ..core import mode_notes as MN
 from ..plugins.jjp import custom_modes as CM
 from ..plugins.jjp import score_feed as JSF
 from ..plugins.jjp import machinestick as MS
@@ -108,6 +109,16 @@ class JjpModesMixin:
             self.log("JJP modes: %d default setting(s) and name(s) go with the modes." % n, "info")
         return n
 
+    def _jjp_access_words(self, label):
+        """PAD-2138: the spoken scores' words into the title's mode folder when its title.cfg asks for them
+        (plugins/mode_access.py), so the build carries them."""
+        from ..plugins import mode_access as MA
+        try:
+            return MA.sync(CM.title_dir(label), log=self.log)
+        except Exception as e:                              # noqa: BLE001
+            self.log("JJP modes: the spoken scores' words could not be made (%s)." % e, "warning")
+            return 0
+
     def _jjp_card(self):
         """The selected card (Select card's path), or ""."""
         v = getattr(self.window, "extract_input_var", None)
@@ -173,6 +184,8 @@ class JjpModesMixin:
                 st["open"] = self._jjp_file
                 st["form"] = dict(CM.read_mode(self._jjp_label, self._jjp_file)) if self._jjp_file else {}
                 st["kind"] = CM.mode_kind(self._jjp_label, self._jjp_file) if self._jjp_file else ""
+                # PAD-2221: the mode maker's own notes on it, beside it as <name>.notes.md
+                st["notes"] = MN.read_notes(MN.notes_path(CM.title_dir(self._jjp_label), self._jjp_file)) if self._jjp_file else ""
                 st["blocks"] = self._jjp_blocks_state(port) if st["kind"] == "blocks" else None
                 st["video"] = self._jjp_video_state() if st["kind"] == "video" else None   # PAD-1674
                 from ..plugins.jjp import video_modes as JV
@@ -232,8 +245,11 @@ class JjpModesMixin:
             rows = ""
         rows = rows if isinstance(rows, list) else str(rows).splitlines()
         choices["settings"] = [r.split("|")[0].strip() for r in rows if r.split("|")[0].strip()]
+        marks = []
         return {"program": prog, "choices": choices, "cpp": cpp,
-                "problems": CM.BM.problems(prog, names), "code": CM.code_of(self._jjp_label, self._jjp_file)}
+                "problems": CM.BM.problems(prog, names, marks=marks),
+                "marks": [dict(m, kind="problem") for m in marks if m["paths"]],   # PAD-2223
+                "code": CM.code_of(self._jjp_label, self._jjp_file)}
 
     def _jjp_code_state(self):
         c = dict(self._jjp_code or {})
@@ -388,6 +404,16 @@ class JjpModesMixin:
         except (OSError, ValueError):
             pass
         return out
+
+    @rpc
+    def jjp_notes_save(self, text, fn=""):
+        """PAD-2221: the Notes page's text, written as the open mode's notes. *fn* is the mode it was typed
+        for: one opened since is left alone. ``{"ok", "error", "notes"}``."""
+        if not self._jjp_label or not self._jjp_file or (fn and os.path.basename(fn) != self._jjp_file):
+            return {"ok": False, "error": "That mode is not open.", "notes": ""}
+        res = MN.save(MN.notes_path(CM.title_dir(self._jjp_label), self._jjp_file), text)
+        self._jjp_publish(notes=res["notes"])
+        return res
 
     @rpc
     def jjp_duplicate(self):
@@ -786,6 +812,7 @@ class JjpModesMixin:
         if not iso or not os.path.isfile(iso):
             raise ValueError("Pick the stock install ISO of %s under Build first: the game runs from it"
                              % CM.display_name(label))
+        self._jjp_access_words(label)
         seeded = self._jjp_seed_defaults(label)
         modes, problems = CM.check(label)
         if problems:
@@ -980,6 +1007,7 @@ class JjpModesMixin:
             raise ValueError("Say where the new ISO goes first")
         if os.path.normcase(os.path.abspath(iso)) == os.path.normcase(os.path.abspath(out)):
             raise ValueError("The new ISO cannot replace the stock one")
+        self._jjp_access_words(label)
         self._jjp_seed_defaults(label)
         modes, problems = CM.check(label)
         if problems:
@@ -1175,6 +1203,7 @@ class JjpModesMixin:
                              "or delete its hotfix folder first" % path)
         rt_argv, rt = None, ""
         if action == "install":
+            self._jjp_access_words(label)
             seeded = self._jjp_seed_defaults(label)
             modes, problems = CM.check(label)
             if problems:

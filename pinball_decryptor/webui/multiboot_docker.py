@@ -755,6 +755,45 @@ def colima_fix(unseen):
                               resources=colima_resource_args())]
 
 
+#: What an engine says when ``docker run`` refuses a bind mount because its
+#: Linux machine has no such folder (PAD-2228).  Podman: "Error: statfs
+#: /Volumes/<disk>/...: no such file or directory".  Docker Desktop:
+#: "Mounts denied: The path ... is not shared from the host".
+_REFUSED_MOUNT = ("statfs", "mounts denied", "is not shared",
+                  "no such file or directory")
+
+
+def refused_mounts(err, want):
+    """The folders of *want* that *err*, a failed ``docker run``'s output,
+    says the engine could not mount: a folder it does not share.  [] when
+    the run failed for some other reason.
+
+    Podman refuses such a mount at ``run`` (PAD-2228: a project on an
+    external disk, and Podman shares only the home folder), where colima
+    mounts an empty folder instead (:func:`unseen_mounts`).  Either way it
+    is the same fault, and the user is told the same way to fix it."""
+    low = (err or "").lower()
+    if not any(m in low for m in _REFUSED_MOUNT):
+        return []
+    return [d for d in want if d in (err or "")]
+
+
+def _podman_machine():
+    """``(name, rootful)`` of the Podman machine, so the commands that
+    remake it keep both; the defaults when it cannot be asked."""
+    import json
+    name, rootful = "podman-machine-default", True
+    try:
+        r = _docker(["machine", "inspect"], timeout=20)
+        info = json.loads(r.stdout or "[]") if r.returncode == 0 else []
+        if info and isinstance(info, list) and isinstance(info[0], dict):
+            name = info[0].get("Name") or name
+            rootful = bool(info[0].get("Rootful", rootful))
+    except Exception:                                   # noqa: BLE001
+        pass
+    return name, rootful
+
+
 class Unshared(RuntimeError):
     """The container cannot see *unseen*; ``str()`` is what to tell the
     user, and ``fix`` the :func:`colima_fix` commands that would share them
@@ -803,11 +842,23 @@ def unshared_reason(unseen):
                 else ("them", "those folders"))
     engine = _engine_name()
     if engine == "podman":
-        return ("The Linux toolbox cannot see %s: Podman does not "
-                "share %s with its machine. In Podman Desktop, check Settings > "
-                "Resources, or recreate the machine with volume mounts. "
-                "Or move the files into your home folder."
-                % (folders, that))
+        # Podman's machine shares the home folder and nothing else, and a
+        # machine's shared folders are fixed when it is made: no setting
+        # adds one later, so the machine is made again (PAD-2228).
+        name, rootful = _podman_machine()
+        n = "" if name == "podman-machine-default" else " " + shlex.quote(name)
+        return ("The Linux toolbox cannot see %s: Podman shares only your "
+                "home folder with its Linux machine. To share your other "
+                "disks too, make the machine again from Terminal:\n\n"
+                "    podman machine stop%s\n"
+                "    podman machine rm -f%s\n"
+                "    podman machine init%s -v \"$HOME:$HOME\" "
+                "-v /Volumes:/Volumes%s\n"
+                "    podman machine start%s\n\n"
+                "then build again. This deletes the containers and images "
+                "kept in the machine, and the app makes its own again. Or "
+                "move the files into your home folder."
+                % (folders, n, n, " --rootful" if rootful else "", n, n))
     if engine == "colima" or engine.startswith("colima-"):
         profile = engine[len("colima-"):]
         p = " -p %s" % shlex.quote(profile) if profile else ""
@@ -1115,6 +1166,7 @@ def ensure_container(paths, repo_src, log=None):
         _ensure_container(paths, repo_src, log)
         _PREVIEW_REFUSED.clear()
         _BUILD_FAILED.clear()
+        _PREVIEW_REASON.clear()
         _UNREADABLE_SAID.clear()
 
 
@@ -1140,8 +1192,12 @@ def _ensure_container(paths, repo_src, log):
         args += [IMAGE, "sleep", "infinity"]
         r = _docker(args, timeout=60)
         if r.returncode != 0:
+            err = (r.stderr or r.stdout or "").strip()
+            refused = refused_mounts(err, want)
+            if refused:
+                raise Unshared(refused)
             raise RuntimeError("could not start the Linux toolbox container:\n"
-                               + (r.stderr or r.stdout or "").strip()[-2000:])
+                               + err[-2000:])
     unseen = unseen_mounts([cache_root()] + want)
     if unseen:
         _docker(["rm", "-f", CONTAINER], timeout=30)
@@ -1195,13 +1251,31 @@ def ensure_ready_container(paths, repo_src, log=None):
                     + (" (mounting %s)..." % ", ".join(sorted(want))
                        if want else "..."))
             _ensure_container(paths, repo_src, log)
-        except Unshared:
+        except Unshared as exc:
             _PREVIEW_REFUSED.add(want)
+            _PREVIEW_REASON[want] = str(exc)
             return False
-        except Exception:                               # noqa: BLE001
+        except Exception as exc:                        # noqa: BLE001
             _BUILD_FAILED.add(IMAGE)
+            _PREVIEW_REASON[None] = (
+                "The Linux toolbox could not start, so the preview and the "
+                "size check stay blank. The container engine said: %s"
+                % (str(exc).strip()[-600:] or type(exc).__name__))
             return False
     return True
+
+
+def preview_reason(paths):
+    """Why :func:`ensure_ready_container` last said False for *paths*: a
+    sentence for the Log, or "" when no start was refused (the image is
+    simply not built yet).  The preview says it once, where it used to say
+    only "the size check failed (exit 1)" (PAD-2228)."""
+    want = frozenset(mount_points(paths))
+    if want in _PREVIEW_REFUSED:
+        return _PREVIEW_REASON.get(want, "")
+    if IMAGE in _BUILD_FAILED:
+        return _PREVIEW_REASON.get(None, "")
+    return ""
 
 
 def settle_reads_quietly(reads, log=None):
@@ -1225,6 +1299,10 @@ _LOCK = threading.RLock()
 
 #: Mount sets a preview found the engine could not see (see above).
 _PREVIEW_REFUSED = set()
+#: What :func:`preview_reason` says: the refusal per mount set in
+#: :data:`_PREVIEW_REFUSED`, and under None the failure that put the image
+#: in :data:`_BUILD_FAILED`.  Cleared with them by a writing run.
+_PREVIEW_REASON = {}
 
 #: Images whose background build failed in this session (retried on Build).
 _BUILD_FAILED = set()

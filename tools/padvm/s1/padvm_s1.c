@@ -35,6 +35,12 @@
 #include "vm_dots.h"
 #include "vm_total.h"         /* PAD-1849: the total at the end */
 #include "s1_data.h"
+#ifndef S1_VIDEO         /* PAD-2162: 0 when the card carries custom modes and no video mode */
+#define S1_VIDEO 1
+#endif
+#ifndef S1_RULES         /* PAD-2162: 1 when it carries custom modes (padrules_s1.h) */
+#define S1_RULES 0
+#endif
 
 /* ---- the game's own, by their C++ (or C library) names ---- */
 #if S1_PDI_PACK          /* WWE LE: no 4-plane packer of its own; show_buffers_pdi packs into g_display_packed */
@@ -72,6 +78,9 @@ extern void *memset(void *d, int c, unsigned n);
 void __aeabi_memcpy4(void *d, const void *s, unsigned n) { memcpy(d, s, n); }
 void __aeabi_memcpy8(void *d, const void *s, unsigned n) { memcpy(d, s, n); }
 void __aeabi_memcpy(void *d, const void *s, unsigned n) { memcpy(d, s, n); }
+void __aeabi_memclr(void *d, unsigned n) { memset(d, 0, n); }
+void __aeabi_memclr4(void *d, unsigned n) { memset(d, 0, n); }
+void __aeabi_memclr8(void *d, unsigned n) { memset(d, 0, n); }
 
 #define O_RDONLY 0
 #define O_WRONLY 1
@@ -312,6 +321,7 @@ static int token_new(void)
 
 static void tick(void)
 {
+    if (!S1_VIDEO) return;
     int64_t now = now_ms();
     if (!playing) {
         if (token_new()) { begin("asked for"); return; }
@@ -373,6 +383,8 @@ static void tick(void)
  * of shades instead of the game's; the game's own buffers are never touched. */
 static uint8_t shades[VMD_W * VMD_H];
 
+#include "padrules_s1.h"          /* PAD-2162: custom modes */
+
 #if S1_PDI_PACK
 /* the DMD's 4 bit-planes of 128 x 32 (plane p: 512 bytes, a dot's bit 7 - x % 8 of byte x / 8 of its row), as the
  * display thread writes g_display_packed to /dev/dmd and tools/spike1_emu/s1dmd.py reads it back */
@@ -387,28 +399,41 @@ static void own_pack4(const uint8_t *sh, uint8_t *dst)
 void pad_show_pdi(unsigned a, unsigned b)
 {
     static int ready;
-    if (!ready) { load_set(); ready = 1; SAY("%s: %s ready in the game program (Spike 1)", S1_SLUG, S1_TITLE); }
+    if (!ready) { ready = 1; if (S1_VIDEO) { load_set(); SAY("%s: %s ready in the game program (Spike 1)", S1_SLUG, S1_TITLE); } }
     s1h_tick();
     tick();
+    s1r_frame();
     g_show_pdi(a, b);                                    /* the game packs its own frame first */
     if (playing && have_dots) {
         frames++;
         for (int i = 0; i < VMD_W * VMD_H; i++) shades[i] = (uint8_t)(dots[i * 3] / 17);
         own_pack4(shades, g_packed);
+    } else if (S1_RULES) {                               /* a custom mode's panel over the game's packed frame */
+        for (int i = 0; i < VMD_W * VMD_H; i++) {
+            uint8_t v = 0;
+            for (int p = 0; p < 4; p++) if (g_packed[p * 512 + (i >> 3)] & (0x80 >> (i & 7))) v |= (uint8_t)(1 << p);
+            shades[i] = v;
+        }
+        if (s1r_panel(shades)) own_pack4(shades, g_packed);
     }
 }
 #else
 void pad_pack4(unsigned char *src, unsigned char *dst)
 {
     static int ready;
-    if (!ready) { load_set(); ready = 1; SAY("%s: %s ready in the game program (Spike 1)", S1_SLUG, S1_TITLE); }
+    if (!ready) { ready = 1; if (S1_VIDEO) { load_set(); SAY("%s: %s ready in the game program (Spike 1)", S1_SLUG, S1_TITLE); } }
     s1h_tick();
     tick();
+    s1r_frame();
     if (playing && have_dots) {
         frames++;
         for (int i = 0; i < VMD_W * VMD_H; i++) shades[i] = (uint8_t)(dots[i * 3] / 17);
         g_pack4(shades, dst);
         return;
+    }
+    if (S1_RULES) {                                      /* a custom mode's panel over the game's frame */
+        memcpy(shades, src, sizeof shades);
+        if (s1r_panel(shades)) { g_pack4(shades, dst); return; }
     }
     g_pack4(src, dst);
 }
@@ -426,6 +451,7 @@ void pad_update_inputs(unsigned char node, const unsigned char *b)
             }
         int lane_was = closed(SW_HOLD);
         s1h_inputs(node, nodes[node], b, nodes_seen[node]);
+        s1r_inputs(node, nodes[node], b, nodes_seen[node]);
         memcpy(nodes[node], b, 8);
         nodes_seen[node] = 1;
         if (SW_HOLD.node == node && closed(SW_HOLD) != lane_was) {
@@ -455,6 +481,7 @@ void pad_game_start(void)
     in_game = 1;
     s1h_starts++;
     SAY("%s: a game starts", S1_SLUG);
+    s1r_event(EV_GAME_START);                            /* before the game's own: it starts ball 1 inside */
     g_game_start();
 }
 
@@ -463,6 +490,7 @@ void pad_game_end(void)
     in_game = 0;
     SAY("%s: the game is over", S1_SLUG);
     if (playing) end_why = 3;
+    s1r_event(EV_GAME_END);
     g_game_end();
 }
 

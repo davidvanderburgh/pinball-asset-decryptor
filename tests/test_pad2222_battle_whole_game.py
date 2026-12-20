@@ -1,0 +1,102 @@
+"""PAD-2222: Godzilla's split flipper battle with two players logged in (DoomWalrus666: "it goes back to the fighter
+select screen after the victory instead of ending the game"). The battle ended player 1's ball only, so the PAD-696
+turn rule played the pick again for player 2. A mode can now end the game for every player: the runtime lowers the
+game's count of players to the current one (as co-op does), and on a port without that count each later player's
+ball ends as it starts. The rule is lifted from the runtime and run on the desk; the wiring is read."""
+import os
+import shutil
+import subprocess
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SDK = os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk")
+CC = shutil.which("gcc") or shutil.which("cc")
+needs_cc = pytest.mark.skipif(not CC or os.name == "nt", reason="needs a C compiler (WSL or Linux)")
+
+
+def _read(name):
+    with open(os.path.join(SDK, name), encoding="utf-8") as f:
+        return f.read()
+
+
+def _lift(src, signature):
+    i = src.index(signature)
+    while src.find(";", i) < src.find("{", i):
+        i = src.index(signature, i + 1)
+    depth = 0
+    for k in range(src.index("{", i), len(src)):
+        depth += {"{": 1, "}": -1}.get(src[k], 0)
+        if depth == 0:
+            return src[i:k + 1]
+    raise AssertionError("unbalanced braces after " + signature)
+
+
+@needs_cc
+def test_a_later_players_turn_is_over_when_the_mode_ended_that_game(tmp_path):
+    code = "#include <stdio.h>\n" + _lift(_read("pad_mode_runtime.c"), "static int chg_turn_over(") + r"""
+int main(void)
+{
+    /* over_set, over_game, game (now), player */
+    printf("%d", chg_turn_over(1, 7, 7, 2));    /* ended this game: player 2's turn is over */
+    printf("%d", chg_turn_over(1, 7, 7, 4));    /* and player 4's */
+    printf("%d", chg_turn_over(1, 7, 8, 2));    /* the next game: plays again */
+    printf("%d", chg_turn_over(0, 7, 7, 2));    /* the mode never ended it */
+    printf("%d", chg_turn_over(1, 7, 7, 0));    /* attract */
+    printf("%d\n", chg_turn_over(1, 7, 7, 5));  /* never past player 4 */
+    return 0;
+}
+"""
+    (tmp_path / "t.c").write_text(code)
+    r = subprocess.run([CC, "-std=gnu17", "-Wall", "-o", str(tmp_path / "t"), str(tmp_path / "t.c")],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert subprocess.run([str(tmp_path / "t")], capture_output=True, text=True).stdout.strip() == "110000"
+
+
+def test_the_runtime_ends_the_game_for_every_player():
+    src = _read("pad_mode_runtime.c")
+    end = _lift(src, "int pm_challenge_end_game(void)")
+    assert "if (!pm_challenge_end_ball()) return 0;" in end          # this ball ends as before
+    assert "chg_over_set = 1;" in end and "chg_over_game = chg_game_now();" in end
+    assert "= (unsigned char)p;" in end                               # the game's count of players -> this one
+    assert 'data("coop_players")' in _lift(src, "unsigned pm_players(void)")
+    turn = _lift(src, "static int chg_next_turn(void)")
+    assert "chg_turn_over(chg_over_set, chg_over_game, chg_game_now(), p)" in turn and "return -2;" in turn
+    assert "chg_end_owed = 1;" in turn[turn.index("chg_turn_over("):]  # a port without the count: the ball ends
+    start = _lift(src, "static void challenge_ball_start(void)")
+    assert start.index("if (again == -2) return;") < start.index("if (k >= 0")   # no pick played again
+    assert "chg_over_set = 0;" in _lift(src, "static void chg_picked(")   # a new pick is a new game's
+    hdr = _read("pad_mode.h")
+    assert "int pm_challenge_end_game(void);" in hdr and "unsigned pm_players(void);" in hdr
+    doc = _read("MODE_PARAMETERS.md")
+    assert "`pm_challenge_end_game()`" in doc and "`pm_players()`" in doc
+
+
+def test_the_battle_ends_the_game_and_holds_its_cover():
+    src = _read("battle_mode.c")
+    assert "pm_challenge_end_game()" in _lift(src, "static int end_game(")
+    pick = _lift(src, "static int on_pick(")
+    assert pick.index("if (running) {") < pick.index("b.phase = P_WAIT;")   # a pick while it runs never restarts it
+    assert "b.phase = P_IDLE;" in _lift(src, "static void begin_fight(")
+    tick = _lift(src, "static void on_tick(void)")
+    # the cover stays up through the ball's end until the game is over, not when pm_in_game dips between players
+    assert "if (!pm_in_game() && !b.wait_ball && !more_balls()) { finish(\"the game ended\"); return; }" in tick
+    assert "if (pm_in_game()) gap_t0 = 0;" in tick
+    assert "if (!b.ended || pm_players() || !pm_player()) return 0;" in _lift(src, "static int more_balls(void)")
+
+
+def test_the_next_battles_pictures_are_read_ahead_again():
+    # the read-ahead is used up by the first battle; without it the third game's start menu read 96 MB in the tick
+    src = _read("battle_mode.c")
+    assert "reread_at = now_ms() | 1ul;" in _lift(src, "static void finish(")
+    tick = _lift(src, "static void on_tick(void)")
+    at = tick.index("if (reread_at && now_ms() - reread_at > 3000u)")
+    assert "pm_gfx_preload(cfg.gfx)" in tick[at:at + 400]
+
+
+def test_the_ending_says_which_building_it_draws():
+    src = _read("battle_mode.c")
+    draw = _lift(src, "static void draw_ending(")
+    assert "if (!b.bld_said) {" in draw and "the building picture (%ux%u)" in draw
+    assert "b.bld_said = 0;" in _lift(src, "static void ending(")

@@ -328,6 +328,10 @@ input[type=range] { accent-color: var(--accent); }
 .menu .mi:hover { background: var(--panel-2); }
 .menu .mi:disabled { opacity: .45; cursor: default; background: transparent; }
 .menu .mi .k { margin-left: auto; color: var(--ink-3); font-family: var(--mono); font-size: 11.5px; padding-left: 16px; }
+/* PAD-2229: the coloured dot before a menu row, the same red / amber as the dot it lights on its button */
+.menu .mi-mark { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; margin-right: -2px; }
+.menu .mi-mark.err { background: var(--err); }
+.menu .mi-mark.warn { background: var(--warn); }
 .menu .msep { height: 1px; background: var(--line); margin: 5px 4px; }
 .menu .mh { padding: 6px 10px 2px; }
 .toasts { position: fixed; right: 18px; bottom: 58px; display: flex; flex-direction: column; gap: 8px; z-index: 70; max-width: min(440px, calc(100vw - 36px)); }

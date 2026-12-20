@@ -1,0 +1,11 @@
+name = Rush
+title = SHOT RUSH
+start = right_return left_return
+start_count = 2
+shots = l_ramp_exit r_ramp_exit right_loop_hi
+points = 250000
+seconds = 25
+complete = 4
+complete_points = 2000000
+lamps = lamp_23 lamp_24
+lamp_blink = 4

@@ -1190,7 +1190,7 @@ def lamp_rgb(h):
     return sum(((v * 15 + 127) // 255) << sh for v, sh in ((r, 16), (g, 8), (b, 0)))
 
 
-def level_lines(modes, port):
+def level_lines(modes, port, title=None):
     """PAD-2130: title.cfg's handicap and difficulty (every mode carries the title's keys) and the flipper buttons
     that drive the operator's page (pbmodes.h pl_tick)."""
     MJ = ms().MJ
@@ -1202,7 +1202,8 @@ def level_lines(modes, port):
     cp_on = bool(comp_lines(modes))                             # PAD-2131: so does Prolonged Competition
     pr_on = bool(practice_lines(modes, {}))                     # PAD-2132: and practice, its menu and rows
     ip_on = bool(idle_lines(modes))                             # PAD-2164: and Inactivity Pauses Timers
-    if not (hc_on or df_on or co_on or sv_on or cp_on or pr_on or ip_on):
+    ac_on = bool(access_lines(modes, {}, title))                       # PAD-2138: and accessibility, its rows and hold
+    if not (hc_on or df_on or co_on or sv_on or cp_on or pr_on or ip_on or ac_on):
         return []
     ids = port.get("switch_ids") or {}
     out = ["levels %d %s %d %d" % (int(hc_on), " ".join("%d" % x for x in hc), int(df_on), df)] if hc_on or df_on else []
@@ -1276,6 +1277,23 @@ def _idle_places(prog, addr):
 def saved_lines(modes):
     """PAD-2133: ``saved 1`` (the Saved Progress row, Keep / Clear) when a mode keeps a variable on the machine."""
     return ["saved 1"] if any(m.get("_blocks") and pb().jb().uses_saved(m["_blocks"]) for m in modes) else []
+
+
+def access_lines(modes, port, title=None):
+    """PAD-2138: title.cfg's colour_blind and spoken_scores (every mode carries the title's keys): ``access <cvd>
+    <spoken> <lamps>``. cvd is the Color Blind row's starting preset (1 Red-Green, 2 Blue-Yellow, 0 no row), spoken 1
+    the Spoken Scores row, lamps how many of the game's lamp colours to remap. Nothing when both are off."""
+    MJ = ms().MJ
+    t = dict(modes[0]) if modes else {}
+    t.update({k: v for k, v in (title or {}).items() if k in ("colour_blind", "spoken_scores")})
+    bad, cvd = MJ.parse_colour_blind(t.get("colour_blind", ""))
+    bad2, spk = MJ.parse_spoken(t.get("spoken_scores", ""))
+    cvd = 0 if bad else cvd
+    spk = 0 if bad2 else int(bool(spk))
+    if not (cvd or spk):
+        return []
+    ids = [int(v) for v in (port.get("lamp_ids") or {}).values() if str(v).lstrip("-").isdigit()]
+    return ["access %d %d %d" % (cvd, spk, min(max(ids) + 1, 256) if ids else 0)]
 
 
 def practice_lines(modes, port):
@@ -1389,12 +1407,13 @@ def cfg_text(modes, port, font=None, title=None):
     snd = port.get("sound_ids") or {}
     gm = port.get("game_mode_addr") or {}
     index = {m.get("name"): k for k, m in enumerate(modes)}
-    out += level_lines(modes, port)                 # PAD-2130
+    out += level_lines(modes, port, title)          # PAD-2130
     out += coop_lines(modes)                        # PAD-2137
     out += saved_lines(modes)                       # PAD-2133
     out += comp_lines(modes, title)                 # PAD-2131
     out += idle_lines(modes, title, port)           # PAD-2164
     out += practice_lines(modes, port)              # PAD-2132
+    out += access_lines(modes, port, title)         # PAD-2138
     out += attract_lines(title or {}, port)         # PAD-2136
     for m in modes:
         out.append("mode")
@@ -1526,7 +1545,8 @@ def build_cfg(mode_dir, port, out_dir):
     if os.path.isfile(shows):                       # PAD-2139: the title's light shows, read beside padmodes.cfg
         shutil.copyfile(shows, os.path.join(out_dir, LIGHTS_FILE))
     # PAD-2135: random clips, PAD-2134: music modes and sounds, read beside padmodes.cfg
-    for n, src in ms().clip_files(mode_dir) + ms().sound_files(mode_dir):
+    # PAD-2138: and the spoken scores' words
+    for n, src in ms().clip_files(mode_dir) + ms().sound_files(mode_dir) + ms().MJ.speak_files(mode_dir):
         os.makedirs(os.path.dirname(os.path.join(out_dir, n)), exist_ok=True)
         shutil.copyfile(src, os.path.join(out_dir, n))
     p = os.path.join(out_dir, CFG)
@@ -1534,11 +1554,11 @@ def build_cfg(mode_dir, port, out_dir):
         f.write(cfg_text(modes, port, title=title))
         if os.path.isfile(shows):                   # PAD-2139: each show light's lamp number (pb_lights.h)
             f.write("".join("lampid %d %s\n" % (n, name) for n, name in light_ids(shows, port)))
-        f.write("".join(ln + "\n" for ln in sound_lines(mode_dir, port, modes)))   # PAD-2134
+        f.write("".join(ln + "\n" for ln in sound_lines(mode_dir, port, modes, title)))   # PAD-2134
     return p, modes
 
 
-def sound_lines(mode_dir, port, modes=()):
+def sound_lines(mode_dir, port, modes=(), title=None):
     """PAD-2134: what pbsounds.h needs from sounds.cfg that only the port knows: the flipper buttons for the settings
     page's Music Mode rows (when level_lines did not write them), and each shot line as ``sndshot <switch number>
     <t|m|-> <game mode address> <file> [<game mode name>]``. The swaps themselves pbsounds.h reads from sounds.cfg."""
@@ -1550,7 +1570,7 @@ def sound_lines(mode_dir, port, modes=()):
     nmodes = max([len(r[2].split("|")) for r in rows if r[0] == "modes" and len(r) > 2] or [0])
     out = []
     ids = port.get("switch_ids") or {}
-    if (nmodes >= 2 or any(r[0] == "attract" for r in rows)) and not level_lines(modes, port) \
+    if (nmodes >= 2 or any(r[0] == "attract" for r in rows)) and not level_lines(modes, port, title) \
             and ids.get("left_button") is not None and ids.get("right_button") is not None:
         out.append("pbuttons %d %d" % (ids["left_button"], ids["right_button"]))
     names = {" ".join(n.replace("_", " ").split()).lower(): i for n, i in ids.items()}

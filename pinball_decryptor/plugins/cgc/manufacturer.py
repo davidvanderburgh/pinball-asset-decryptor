@@ -29,6 +29,8 @@ class CGCManufacturer(Manufacturer):
         # PAD-2119: the Video Modes tab; Write builds the project's video modes into the card
         # (plugins/cgc/video_modes.py, PAD-1676).
         video_modes=True,
+        # PAD-2162: custom modes, hosted in the remake's game program and put in by Write
+        cgc_modes=True,  # parity: PAD-2162 (the remake's own rules host; the WPC emumm program only, Cactus Canyon and Pulp Fiction left out)
         # WPC remakes (MM/AFM/MB) ship the original Williams ROM --
         # surfaces a "Decode DMD scenes (experimental)" checkbox that
         # decodes scenes/animations/fonts into output_dir/dmd/.

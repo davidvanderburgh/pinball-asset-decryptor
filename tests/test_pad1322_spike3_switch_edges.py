@@ -104,6 +104,8 @@ static unsigned att_n;
 static void att_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity, unsigned mask) { att_n++; }
 static void gms_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity) {}
 static void coop_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity) {}
+static void frame_edge_alone(unsigned id, unsigned level, unsigned flags, unsigned polarity) {}   /* PAD-2078's */
+static unsigned frame_eat_id;                           /* PAD-2078: a folder's Action, not under test here */
 static long edge_log_left;
 static struct {                                  /* the runtime's own: the switch hider (PAD-1051) reads it too */
     unsigned records, count, mode_mask, drain, drain_end;

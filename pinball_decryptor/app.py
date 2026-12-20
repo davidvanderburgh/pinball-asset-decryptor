@@ -2512,83 +2512,12 @@ class App:
             ))
         return wrapped
 
-    # ------------------------------------------------------------------
-    # Direct-SSD pre-flight (elevation gate)
-    # ------------------------------------------------------------------
-
-    def _confirm_admin_for_ssd(self):
-        """Defence-in-depth elevation check before a Direct-SSD run.
-
-        Windows-only gate: ``wsl --mount`` and ``Set-Disk -IsOffline``
-        demand elevation and there's no in-process way around that.
-        macOS / Linux handle elevation differently — the pipeline's
-        :meth:`_debugfs_run_elevated` pops an osascript / pkexec
-        password dialog the moment it hits a permission-denied, so
-        the user runs the app normally and approves the prompt.
-        Blocking here on macOS/Linux would lock the user out for no
-        reason.
-
-        The GUI already disables the Extract / Apply Modifications
-        buttons when this gate applies — so this normally won't
-        fire.  Kept as a last-line guard for code paths that
-        bypass the GUI (settings restored mid-run, keyboard
-        shortcut, future entry points).
-
-        Returns True if the caller may proceed; False if they must
-        abort.
-        """
-        import sys
-        if sys.platform != "win32":
-            return True
-        from .core.admin import is_admin
-        if is_admin():
-            return True
-        if messagebox.askyesno(
-                "Administrator Required",
-                "Reading a disk directly needs Windows Administrator "
-                "rights: wsl --mount and Set-Disk -IsOffline are gated by "
-                "Windows itself.\n\n"
-                "PAD starts without them.  Restart it as administrator now?"
-                "  It reopens on this tab with From SSD picked."):
-            self.restart_as_admin("extract")
-        return False
-
-    #: the tabs a Restart as administrator may reopen on (PAD-1563)
+    #: the tabs an elevated start with ``--direct-ssd <tab>`` reopens on (PAD-1563; nothing starts one since
+    #: PAD-2232, but an old shortcut still lands on the tab)
     DIRECT_SSD_TABS = ("extract", "write")
 
-    def restart_as_admin(self, tab):
-        """PAD-1563 (GitHub issue #46): PAD starts WITHOUT Administrator on
-        Windows, and the jobs that need it ask for it themselves - except a
-        Direct-SSD read or write, whose wsl --mount / Set-Disk calls run all
-        through the pipeline.  That one asks for it here, once: the session
-        is saved, a copy elevated by the UAC prompt is started with
-        ``--direct-ssd <tab>`` (it reopens on *tab* with From SSD picked, see
-        :meth:`_resume_direct_ssd`), and this copy closes.  Declined, nothing
-        changes and this copy carries on.  Returns whether it restarted."""
-        if tab not in self.DIRECT_SSD_TABS:
-            tab = "extract"
-        if self.window._is_running():
-            messagebox.showinfo(
-                "Busy", "Finish or cancel the current operation before "
-                        "restarting as administrator.")
-            return False
-        from .core import admin
-        self._save_session_state()
-        if not admin.relaunch_as_admin(admin.restart_args(sys.argv, tab)):
-            messagebox.showwarning(
-                "Not restarted",
-                "Windows did not start PAD as administrator (was the "
-                "prompt declined?).  Nothing has changed: carry on here, or "
-                "press Restart as administrator again.")
-            return False
-        self.window.append_log(
-            "Restarting as administrator - PAD closes and reopens on the "
-            "same tab.", "info")
-        self._close_for_update()
-        return True
-
     def _resume_direct_ssd(self, tab):
-        """The elevated run :meth:`restart_as_admin` started: back on *tab*
+        """A run started with ``--direct-ssd <tab>``: back on *tab*
         with From SSD picked, so the drive and output folder the settings
         kept are all there is to check."""
         if tab not in self.DIRECT_SSD_TABS:
@@ -2611,15 +2540,6 @@ class App:
 
     def _start_direct_ssd_extract(self):
         """Dispatch the Direct-SSD extract pipeline from the GUI."""
-        # Pre-flight: Direct-SSD on Windows needs Administrator.  Both
-        # Set-Disk -IsOffline and wsl --mount <physical drive> are
-        # gated by Windows itself; running without elevation fails
-        # with a cryptic WSL_E_ELEVATION_NEEDED_TO_MOUNT_DISK halfway
-        # through the run.  Catch it BEFORE we start so the user
-        # gets a clear modal + one-click UAC restart.
-        if not self._confirm_admin_for_ssd():
-            return
-
         device_path = self.window.extract_drive_var.get().strip()
         output_path = self.window.extract_output_var.get().strip()
         override_raw = (self.window
@@ -2688,14 +2608,17 @@ class App:
             done_cb, output_path)
         chained_done_cb = self._maybe_wrap_done_for_transcribe(
             chained_done_cb, output_path)
-        self.pipeline = self._current_mfr.make_direct_ssd_extract_pipeline(
-            device_path, output_path,
-            log_cb, phase_cb, progress_cb, chained_done_cb,
-            partition_override=partition_override,
-            **self._collect_asset_filter_kwargs(),
-            **self._collect_extract_category_kwargs(),
-            **self._collect_duration_names_kwargs(),
-        )
+        # PAD-2232: on Windows without Administrator the card work runs in the elevated helper and the window
+        # stays as it is (core/elevated_pipeline.py); Windows asks once, as the read starts
+        from .core.elevated_pipeline import make_pipeline
+        self.pipeline = make_pipeline(
+            self._current_mfr, "make_direct_ssd_extract_pipeline",
+            (device_path, output_path), dict(
+                partition_override=partition_override,
+                **self._collect_asset_filter_kwargs(),
+                **self._collect_extract_category_kwargs(),
+                **self._collect_duration_names_kwargs()),
+            log_cb, phase_cb, progress_cb, chained_done_cb)
         # Guard: non-BasePipeline plugins (e.g. JJP) lack this hook — see the
         # matching call in the basic-extract path above.
         self._wire_pipeline(self.pipeline)
@@ -3251,9 +3174,6 @@ class App:
         except ExtrasError as e:
             messagebox.showerror('Remote access', str(e))
             return
-        if not self._confirm_admin_for_ssd():
-            return
-
         device_path = self.window.write_drive_var.get().strip()
         assets_dir = self.window.write_assets_var.get().strip()
         override_raw = (self.window
@@ -3324,12 +3244,13 @@ class App:
                    "audio_keep_length_override", False):
             ssd_write_kwargs["keep_full_length_names"] = (
                 self.window.audio_keep_full_rels(assets_dir))
-        self.pipeline = self._current_mfr.make_direct_ssd_write_pipeline(
-            device_path, assets_dir,
-            log_cb, phase_cb, progress_cb, done_cb,
-            partition_override=partition_override,
-            **ssd_write_kwargs,
-        )
+        # PAD-2232: the card work in the elevated helper when this window has no Administrator
+        from .core.elevated_pipeline import make_pipeline
+        self.pipeline = make_pipeline(
+            self._current_mfr, "make_direct_ssd_write_pipeline",
+            (device_path, assets_dir),
+            dict(partition_override=partition_override, **ssd_write_kwargs),
+            log_cb, phase_cb, progress_cb, done_cb)
         # DragonRR (2026-12-07, PLAN-progress-bar.md): the line under the bar
         self._wire_pipeline(self.pipeline)
         threading.Thread(
@@ -3404,8 +3325,6 @@ class App:
         if to_disk:
             if not getattr(mfr, "install_to_disk_phases", ()):
                 return
-            if not self._confirm_admin_for_ssd():
-                return
 
         self._save_settings()
         self._active_mode = "write"
@@ -3466,11 +3385,14 @@ class App:
             if to_disk:
                 # ``disk_mode`` (item 124): "menu" = only the boot menu,
                 # "image" = only image ``image`` from ``from_iso``; else all.
-                self.pipeline = mfr.make_install_to_disk_pipeline(
-                    image_path, device_path, log_cb, phase_cb, progress_cb,
-                    done_cb, menu_only=(disk_mode == "menu"),
-                    image=(image if disk_mode == "image" else None),
-                    from_iso=(from_iso if disk_mode == "image" else None))
+                # PAD-2232: the disk work in the elevated helper when this window has no Administrator
+                from .core.elevated_pipeline import make_pipeline
+                self.pipeline = make_pipeline(
+                    mfr, "make_install_to_disk_pipeline", (image_path, device_path),
+                    dict(menu_only=(disk_mode == "menu"),
+                         image=(image if disk_mode == "image" else None),
+                         from_iso=(from_iso if disk_mode == "image" else None)),
+                    log_cb, phase_cb, progress_cb, done_cb)
             else:
                 self.pipeline = mfr.make_flash_pipeline(
                     image_path, device_path, log_cb, phase_cb, progress_cb,

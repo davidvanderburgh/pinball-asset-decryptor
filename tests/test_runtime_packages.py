@@ -168,7 +168,9 @@ FROM_THE_BASE_IMAGE_COMMANDS = {
 #: path (`$img_exec`), and the two package managers named only in a macOS or
 #: Alpine branch that never runs in this image.
 NOT_COMMANDS = {"apk", "dest", "emmc_exec", "image_exec", "img_exec",
-                "inner_exec", "out_exec", "p3_exec"}
+                "inner_exec", "out_exec", "p3_exec",
+                # the shell's own words (`if ...; then ...; fi`), never a program
+                "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac"}
 
 
 def _leading_words(shell):

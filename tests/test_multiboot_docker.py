@@ -1437,7 +1437,7 @@ def test_unshared_reason_podman(monkeypatch):
     monkeypatch.setattr(D, "_engine_name", lambda: "podman")
     msg = D.unshared_reason(["/Volumes/External"])
     assert "Podman" in msg
-    assert "Settings > Resources" in msg
+    assert "podman machine init" in msg and "-v /Volumes:/Volumes" in msg
 
 
 def test_exec_argv_uses_podman_when_selected(monkeypatch):
@@ -1575,3 +1575,81 @@ def test_the_pacer_env_names_the_frozen_app_on_a_mac(monkeypatch):
     assert env[1].startswith("PAD_PACER_SCRIPT=") and env[1].endswith("padrelay.py")
     monkeypatch.setattr(E.sys, "platform", "win32")
     assert E.mac_pacer_env() == []
+
+
+# ------------------- PAD-2228: Podman refuses an unshared folder at run
+
+class _PodmanRefuses(_Engine):
+    """Podman's machine shares the home folder only, and ``podman run`` of
+    a bind mount from anywhere else fails outright, the way tktlwyr's did."""
+
+    def __init__(self, stderr, **kw):
+        super().__init__(_cache_only, name="podman", context="", **kw)
+        self.stderr = stderr
+
+    def __call__(self, args, timeout=30):
+        args = list(args)
+        if args[0] == "run":
+            self.calls.append(args)
+            r = _R("", 125)
+            r.stderr = self.stderr
+            return r
+        if args[:2] == ["machine", "inspect"]:
+            self.calls.append(args)
+            return _R('[{"Name": "podman-machine-default", "Rootful": false}]')
+        return super().__call__(args, timeout)
+
+
+_STATFS = ("Error: statfs /Volumes/Mac SSD/Sonichedge: "
+           "no such file or directory")
+
+
+def test_podman_refusing_the_mount_names_the_folder(unix_paths, monkeypatch):
+    monkeypatch.setattr(D, "_docker", _PodmanRefuses(_STATFS))
+    monkeypatch.setattr(D, "_engine_name", lambda: "podman")
+    with pytest.raises(D.Unshared) as e:
+        D.ensure_container([ISO0], "/repo")
+    assert e.value.unseen == ["/Volumes/Mac SSD/Sonichedge"]
+    assert e.value.fix is None
+    msg = str(e.value)
+    assert "cannot see /Volumes/Mac SSD/Sonichedge" in msg
+    assert "podman machine rm -f\n" in msg
+    # the machine was rootless, so the new one is too
+    assert ('podman machine init -v "$HOME:$HOME" -v /Volumes:/Volumes\n'
+            in msg)
+    assert "statfs" not in msg
+
+
+def test_a_named_rootful_podman_machine_keeps_its_name(monkeypatch):
+    monkeypatch.setattr(D, "_engine_name", lambda: "podman")
+    monkeypatch.setattr(D, "_docker", lambda a, timeout=30: _R(
+        '[{"Name": "pad", "Rootful": true}]'))
+    msg = D.unshared_reason(["/Volumes/X"])
+    assert "podman machine stop pad\n" in msg
+    assert ("init --rootful -v \"$HOME:$HOME\" -v /Volumes:/Volumes pad\n"
+            in msg)
+
+
+def test_any_other_run_failure_is_still_said_as_it_was(unix_paths, monkeypatch):
+    monkeypatch.setattr(D, "_docker", _PodmanRefuses("Error: no space left"))
+    with pytest.raises(RuntimeError) as e:
+        D.ensure_container([ISO0], "/repo")
+    assert not isinstance(e.value, D.Unshared)
+    assert "could not start the Linux toolbox container" in str(e.value)
+    assert D.refused_mounts("Error: no such file or directory: /x",
+                            ["/Volumes/Y"]) == []
+
+
+def test_the_preview_says_why_the_container_is_not_up(unix_paths, monkeypatch):
+    """The size check used to log only "the size check failed (exit 1)"."""
+    monkeypatch.setattr(D, "_docker", _PodmanRefuses(_STATFS, container=None))
+    monkeypatch.setattr(D, "_engine_name", lambda: "podman")
+    D._PREVIEW_REFUSED.clear(); D._BUILD_FAILED.clear(); D._PREVIEW_REASON.clear()
+    try:
+        assert D.ensure_ready_container([ISO0], "/repo") is False
+        why = D.preview_reason([ISO0])
+        assert why.startswith("The Linux toolbox cannot see /Volumes/Mac SSD")
+        assert D.preview_reason(["/Users/me/x.iso"]) == ""
+    finally:
+        D._PREVIEW_REFUSED.clear(); D._BUILD_FAILED.clear()
+        D._PREVIEW_REASON.clear()

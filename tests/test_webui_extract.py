@@ -543,9 +543,9 @@ def test_card_mode_without_admin_on_windows(tmp_path, monkeypatch):
         st = w.state("extract")
         assert st["admin_panel"] is True
         assert st["drives_state"] == "none"
-        assert st["block_reason"] == (
-            "Administrator privileges are required to read the SD card "
-            "directly — see the warning above.")
+        # PAD-2232: no Administrator block; the extract asks Windows as it starts
+        assert "Administrator" not in (st["block_reason"] or "")
+        assert "Windows asks for permission when the extract starts" in st["admin_body"]
         collapsed = st["admin_collapsed"]
         assert w.call("extract.toggle_admin_warning") is (not collapsed)
         assert w.app._settings["admin_warning_collapsed"] is (not collapsed)

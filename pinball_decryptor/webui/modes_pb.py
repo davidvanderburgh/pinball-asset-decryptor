@@ -16,6 +16,7 @@ import os
 import threading
 import time
 
+from ..core import mode_notes as MN
 from ..plugins.pb import custom_modes as PM
 from . import modes_maker_views as MV
 from .tabs.base import rpc
@@ -105,6 +106,8 @@ class PbModesMixin:
             st["open"] = self._pb_file
             st["form"] = dict(PM.read_mode(self._pb_label, self._pb_file)) if self._pb_file else {}
             st["kind"] = PM.mode_kind(self._pb_label, self._pb_file) if self._pb_file else "form"
+            # PAD-2221: the mode maker's own notes on it, beside it as <name>.notes.md
+            st["notes"] = MN.read_notes(MN.notes_path(PM.title_dir(self._pb_label), self._pb_file)) if self._pb_file else ""
             st["blocks"] = self._pb_blocks_state(port) if st["kind"] == "blocks" else None
             # PAD-2037: a video mode's row has its own page; New video mode where the title can play one
             from ..plugins.pb import video_modes as PV
@@ -134,10 +137,23 @@ class PbModesMixin:
         choices["playfield_rpc"] = "modes.pb_blocks_playfield"   # PAD-2041
         names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
                  "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}
+        marks = []
         return {"program": prog, "choices": choices, "cpp": "",
-                "problems": PM.mk().pb().problems(prog, names, port), "code": self._pb_file[:-5]}
+                "problems": PM.mk().pb().problems(prog, names, port, marks=marks),
+                "marks": [dict(m, kind="problem") for m in marks if m["paths"]],   # PAD-2223
+                "code": self._pb_file[:-5]}
 
     # ------------------------------------------------------------------ video modes (PAD-2037)
+    def _pb_access_words(self, mode_dir):
+        """PAD-2138: the spoken scores' words into the title's mode folder when its title.cfg asks for them
+        (plugins/mode_access.py), so the build carries them."""
+        from ..plugins import mode_access as MA
+        try:
+            return MA.sync(mode_dir, log=self.log)
+        except Exception as e:                              # noqa: BLE001
+            self.log("Pinball Brothers modes: the spoken scores' words could not be made (%s)." % e, "warning")
+            return 0
+
     @rpc
     def pb_new_video_mode(self, name="My video mode", kind=None):
         """New video mode: the document in the title's mode folder and the .mode that plays it, opened in the Video
@@ -296,6 +312,17 @@ class PbModesMixin:
                 "inserts": [{"name": n, "x": p[0], "y": p[1], "mono": False, "own": "", "shots": []}
                             for n, p in sorted(xy.items())]}
 
+    @rpc
+    def pb_notes_save(self, text, fn=""):
+        """PAD-2221: the Notes page's text, written as the open mode's notes. *fn* is the mode it was typed
+        for: one opened since is left alone. ``{"ok", "error", "notes"}``."""
+        if not self._pb_label or not self._pb_file or (fn and os.path.basename(fn) != self._pb_file):
+            return {"ok": False, "error": "That mode is not open.", "notes": ""}
+        res = MN.save(MN.notes_path(PM.title_dir(self._pb_label), self._pb_file), text)
+        self._pb_publish(notes=res["notes"])
+        return res
+
+    @rpc
     def pb_duplicate(self):
         if self._pb_file:
             self._pb_file = PM.duplicate_mode(self._pb_need(), self._pb_file)
@@ -404,6 +431,7 @@ class PbModesMixin:
             raise ValueError("Say where the new update goes first")
         if os.path.normcase(os.path.abspath(stock)) == os.path.normcase(os.path.abspath(out)):
             raise ValueError("The new update cannot replace the stock one")
+        self._pb_access_words(PM.title_dir(label))
         modes, problems = PM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
@@ -452,6 +480,7 @@ class PbModesMixin:
         stock = self._pb_build_state().get("iso") or ""
         if not stock or not os.path.isfile(stock):
             raise ValueError("Pick the stock update of %s first (under Build)" % PM.display_name(label))
+        self._pb_access_words(PM.title_dir(label))
         _modes, problems = PM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))

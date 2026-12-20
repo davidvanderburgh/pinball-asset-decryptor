@@ -270,13 +270,15 @@ def starts_itself(program):
 
 
 # ============================================================================ checks
-def problems(program, names, port, files=None):
+def problems(program, names, port, files=None, marks=None):
     """What stops this program playing on the game as it says: the Jersey Jack checks, then PB's own."""
     J = jb()
     prog = J.normalize(program)
     cat = catalogue(port)
     title = (port or {}).get("title", "this game")
-    out = [p for p in J.problems(prog, names) if "a block this game cannot run" not in p]
+    jm = []                                  # PAD-2223: the rows each line is about (core/row_marks.py)
+    out = [p for p in J.problems(prog, names, marks=jm) if "a block this game cannot run" not in p]
+    at = {}
     nm = _Names(port)
     placed = set()
     if len(prog["vars"]) > VARS_MAX:
@@ -286,6 +288,7 @@ def problems(program, names, port, files=None):
     if len(files_used(prog)) > FILES_MAX:
         out.append("A mode's blocks play up to %d files of its own." % FILES_MAX)
     for si, s in enumerate(prog["scripts"]):
+        n0 = len(out)
         h = s["hat"]
         where = "Script %d (%s)" % (si + 1, J.hat_words(h))
         if h["kind"] not in cat["hats"]:
@@ -301,8 +304,13 @@ def problems(program, names, port, files=None):
                 out.append("%s: another script already runs in the place of the game's %s. Use one script for "
                            "each of the game's modes." % (where, n))
             placed.add(n)
+        J.RM.mark(at, out, n0, ["scripts", si, "hat"])
+        cur = []                             # (where its lines start, its path) of the block checked last
 
-        def stmt(b, _path, where=where):
+        def stmt(b, _path, where=where, cur=cur, si=si):
+            if cur:
+                J.RM.mark(at, out, *cur.pop())
+            cur.append((len(out), ["scripts", si, "do"] + _path))
             op = b.get("op")
             if op not in cat["ops"]:
                 out.append("%s: a block %s cannot run (%s)" % (where, title, J.stmt_words(b) if op in J.OPS else op))
@@ -338,6 +346,8 @@ def problems(program, names, port, files=None):
                 elif k == "played" and str(v.get("mode") or "").strip() and nm.game_mode(v.get("mode")) is None:
                     out.append("%s: %s is not one of %s's own modes" % (where, v.get("mode"), title))
         J._walk(s["do"], stmt, [])
+        if cur:
+            J.RM.mark(at, out, *cur.pop())
     out += [p for p in place_problems(prog) if p not in out]     # PAD-2042: the Jersey Jack checks have them too
     if prog.get("shows"):
         sb()._check_shows(prog, {"out": out, "program": prog})
@@ -356,6 +366,8 @@ def problems(program, names, port, files=None):
             out.append("The program is too big for the game's runtime: split it into two modes.")
     except Exception:                                    # noqa: BLE001 - the problems above say why
         pass
+    if marks is not None:
+        marks.extend(J.RM.merge(J.RM.marks_of(out, at), jm))
     seen, uniq = set(), []
     for p in out:
         if p not in seen:

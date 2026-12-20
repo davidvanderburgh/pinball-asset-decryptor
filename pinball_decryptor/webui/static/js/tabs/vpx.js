@@ -22,6 +22,9 @@
 // as a .zip, and shows "Make your own mapping": the steps and a prompt to paste
 // into an AI chat. A row that plays the player's own map says so under it.
 
+// PAD-2226: the page opens with the notice that PAD has stopped developing
+// Visual Pinball support (vpx.DEPRECATED), so nobody asks PAD for VPX work.
+
 // PAD-1304: a three-screen cabinet. The Cabinet row puts B2S's backglass on
 // a screen of its own (the game's screen has the backglass monitor), hides
 // B2S's DMD and sends the START and LOCKDOWN button lights to DOF; each
@@ -428,6 +431,7 @@ export default function Vpx() {
         "It closes everything running in WSL: every game on every tab. WSL starts again by itself on the next use."] })}
         onClick=${() => call("vpx.restart_wsl")}>Restart WSL…<//>
     <//>
+    ${s.deprecated ? html`<${Note} kind="warn">${s.deprecated}<//>` : null}
     ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
     ${platform && !bridged ? html`<${Note} kind="info">${platName} tables play as their authors wrote them: the app has no link from a table to its ${platName} emulator yet${(plats[platform] || {}).runs ? " (" + plats[platform].runs + ")" : ""}. The list below is where to get them.<//>` : null}
     ${busy || s.message ? html`<div class="vpx-status">
@@ -530,7 +534,7 @@ export default function Vpx() {
           title="The map Share a map saves: your own for that game if you have one, else the one the app came with."
           onChange=${(v) => setShareTitle(v)} />
         <${Button} size="sm" kind="ghost" icon="file" disabled=${busy || !s.ok || !shareNow}
-          title="Saves the map and a short note on the table it fits as one .zip. Post it in the spike2-vpx or Unspike community, or the app's Discord. Anyone can add it with Add a map file."
+          title="Saves the map and a short note on the table it fits as one .zip. Post it in the spike2-vpx or Unspike community. Anyone can add it with Add a map file."
           onClick=${() => call("vpx.share_map", shareNow)}>Share a map…<//>
         <span class="sp"></span>
         <${Button} size="sm" kind=${howTo ? "" : "ghost"} icon="help" iconRight=${howTo ? "up" : "down"}

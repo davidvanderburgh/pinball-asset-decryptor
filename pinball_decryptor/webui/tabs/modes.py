@@ -50,8 +50,9 @@ from ..modes_jjp import JjpModesMixin         # PAD-1350: the tab on a JJP game
 from ..modes_spooky import SpookyModesMixin   # PAD-1417: the tab on a Spooky game
 from ..modes_pb import PbModesMixin   # PAD-2032: the tab on a Pinball Brothers game
 from ..modes_bof import BofModesMixin   # PAD-2156: the tab on a Barrels of Fun game
-from ..modes_proc import ApModesMixin, DpModesMixin   # PAD-2155: American Pinball, Dutch Pinball
+from ..modes_proc import ApModesMixin, CgModesMixin, DpModesMixin, S1ModesMixin   # PAD-2155: American Pinball, Dutch Pinball; PAD-2162: Spike 1
 from .base import TabService, rpc
+from ...core import mode_notes as MN
 from ...core import pad_temp
 from ...core.hidden_data import bring_in as _bring_in
 
@@ -259,7 +260,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                RulesSheetMixin, HowItWorksMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -658,18 +659,19 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     def _proc_on(self):
         """PAD-2155: the namespace of the American Pinball / Dutch Pinball editor this card's
-        maker has (``apm`` / ``dpm``), else ""."""
-        return "apm" if self._apm_on() else "dpm" if self._dpm_on() else ""
+        maker has (``apm`` / ``dpm``; PAD-2162: ``s1m`` for Spike 1, ``cgm`` for Chicago Gaming), else ""."""
+        return "apm" if self._apm_on() else "dpm" if self._dpm_on() else "s1m" if self._s1m_on() else "cgm" if self._cgm_on() else ""
 
     def on_manufacturer(self, mfr):
         if self._bof_on():                      # PAD-2156
-            self.set(jjp={"on": False}, spk={"on": False}, pb={"on": False}, apm={"on": False}, dpm={"on": False})
+            self.set(jjp={"on": False}, spk={"on": False}, pb={"on": False}, apm={"on": False}, dpm={"on": False},
+                     s1m={"on": False}, cgm={"on": False})
             if self._load_now():
                 self.bof_refresh()
             return
         self.set(bof={"on": False})
         proc = self._proc_on()                  # PAD-2155
-        for ns in ("apm", "dpm"):
+        for ns in ("apm", "dpm", "s1m", "cgm"):
             if ns != proc:
                 self.set(**{ns: {"on": False}})
         if proc:
@@ -2226,7 +2228,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     def _proc_feed_on(self):
         try:
-            return self._proc_on()
+            proc = self._proc_on()
+            return proc if proc in ("apm", "dpm") else ""      # PAD-2162: Spike 1 has no score feed
         except AttributeError:                              # no window (the tests' bare tab)
             return ""
 
@@ -2258,7 +2261,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._publish_feed_title()
         for mine, refresh in (("_jjp_label", "jjp_refresh"), ("_spk_label", "spk_refresh"), ("_pb_label", "pb_refresh"),
                               ("_bof_label", "bof_refresh"), ("_apm_label", "apm_refresh"),
-                              ("_dpm_label", "dpm_refresh")):
+                              ("_dpm_label", "dpm_refresh"), ("_s1m_label", "s1m_refresh"),
+                              ("_cgm_label", "cgm_refresh")):
             if label and getattr(self, mine, None) == label:   # the Modes tab's build / stick read it too
                 try:
                     getattr(self, refresh)()
@@ -2881,6 +2885,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._dirty = False
         self.set(save_state="saved", code=None, game_mode=None,
                  screen_laid_out=bool(MA.clean_layout(spec.screen_layout)))
+        self._publish_notes(slug)
         self._after_change()
 
     def collect(self):
@@ -5092,6 +5097,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             self._save_job = None
         self._dirty = False
         self._slug, self._spec, self._code_slug = None, None, None
+        self.set(notes={})
 
     def refresh_after_revert(self):
         """PAD-569 Reset…: the modes folder may be gone; list what is there now."""
@@ -5229,6 +5235,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._add_blocks(data, project, slug)
         self._game_mode = None
         self.set(code=data, status="", save_state="", game_mode=None)
+        self._publish_notes(slug)
         self._grey_what_the_title_cannot(False)
         self._publish_rows()
 
@@ -5411,27 +5418,36 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             return ""
         return "Not on this game: " + (p.why_not("magnet") or p.why_not("coils"))
 
-    def _blocks_check(self, program, folder=None):
+    def _blocks_check(self, program, folder=None, marks=None):
         """``(problems, notes)`` of a program on the shown title (its shots, events and mechanisms),
-        its own clips and sounds looked for in ``folder``."""
+        its own clips and sounds looked for in ``folder``. PAD-2223: ``marks``, a list, is given
+        ``{"text", "paths", "kind"}`` for each, the rows of the Blocks page it is about (kind problem or note)."""
         p = self._shown or self._profile
         modes = [s for s, _n in self._blocks_modes()] if self.project() else None                     # PAD-600
-        problems = BM.problems(program, folder=folder, modes=modes, **BM.card_checks(p))             # PAD-658: one list
+        pm = []
+        problems = BM.problems(program, folder=folder, modes=modes, marks=pm, **BM.card_checks(p))   # PAD-658: one list
         if self._code_slug and self.project() and self._blocks_own_challenge(program):   # PAD-615 round 3
             problems += self._own_challenge_problems(blocks=(self._code_slug, program)).get(self._code_slug, [])
-        notes = BM.notes(program)
-        notes += BM.white_shot_notes(program, getattr(p, "white_shots", ()) if p is not None else ())   # PAD-733
+        nm = BM.note_marks(program, getattr(p, "white_shots", ()) if p is not None else ())   # PAD-733, PAD-2223
+        scripts = [sc for sc in program.get("scripts") or [] if isinstance(sc, dict)]
         if (p is not None and getattr(p, "roster", ()) and not getattr(p, "roster_counts", False)
-                and any((s.get("hat") or {}).get("kind") == "battle" for s in program.get("scripts") or [])):
-            notes.append("On %s the pick counts only toward the player's city: the game does not count the mode as "
-                         "its battle (no Completed, no city win), and its end lights the ramps again." % p.label)   # PAD-706
+                and any((s.get("hat") or {}).get("kind") == "battle" for s in scripts)):
+            nm.append({"paths": [["scripts", si, "hat"] for si, sc in enumerate(scripts)
+                                 if (sc.get("hat") or {}).get("kind") == "battle"],
+                       "text": "On %s the pick counts only toward the player's city: the game does not count the mode "
+                               "as its battle (no Completed, no city win), and its end lights the ramps again."
+                               % p.label})   # PAD-706
         counts = {i: c for i, _nm, c in getattr(p, "places", ()) or ()} if p is not None else {}
-        for sc in program.get("scripts") or []:                                                   # PAD-710
+        for si, sc in enumerate(scripts):                                                        # PAD-710
             h = sc.get("hat") or {}
             if h.get("kind") == "game_mode" and BM._int_ok(h.get("mode"), 0, BM.PLACE_MAX - 1)                     and int(h["mode"]) in counts and not counts[int(h["mode"])]:
-                notes.append("On %s the mode runs in the place of the game's %s but does not count as it: the app "
-                             "does not know this build's mode framework." % (p.label, BM.place_name(h)))
-        return problems, notes
+                nm.append({"paths": [["scripts", si, "hat"]], "text": "On %s the mode runs in the place of the game's "
+                           "%s but does not count as it: the app does not know this build's mode framework."
+                           % (p.label, BM.place_name(h))})
+        if marks is not None:
+            marks.extend(dict(m, kind="problem") for m in pm if m["paths"])
+            marks.extend(dict(m, kind="note") for m in nm if m["paths"])
+        return problems, [m["text"] for m in nm]
 
     def _add_blocks(self, data, project, slug):
         """A code mode made of blocks: its program, what is wrong with it, and the C it makes,
@@ -5445,13 +5461,14 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             data["blocks"] = {"error": "Its blocks could not be read: %s" % e}
             return
         from ...plugins.stern import code_modes as CM
-        problems, notes = self._blocks_check(program, MP.mode_folder(project, slug))
+        marks = []
+        problems, notes = self._blocks_check(program, MP.mode_folder(project, slug), marks)
         try:
             with open(CM.source_path(project, slug), "r", encoding="utf-8", errors="replace") as f:
                 c_text = f.read()
         except OSError:
             c_text = ""
-        data["blocks"] = {"program": program, "problems": problems, "notes": notes,
+        data["blocks"] = {"program": program, "problems": problems, "notes": notes, "marks": marks,   # PAD-2223
                           "summary": BM.summary(program), "c": c_text,
                           "choices": self._blocks_choices()}
         if not self._refusal():
@@ -5799,6 +5816,24 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         except Exception:                                   # noqa: BLE001 - the file is saved; the page shows what it can
             pass
         return {"ok": True, "error": ""}
+
+    # PAD-2221: the mode maker's own notes on a mode: notes.md in its folder, never read by the build
+    def _publish_notes(self, slug):
+        project = self.project()
+        text = MN.read_notes(MN.notes_path(MP.mode_folder(project, slug))) if project and slug else ""
+        self.set(notes={"slug": slug or "", "text": text})
+
+    @rpc
+    def notes_save(self, text, slug=""):
+        """The Notes page's text, written as the open mode's notes (its folder's notes.md). *slug* is the mode it
+        was typed for: one opened since is left alone. Nothing is built again. ``{"ok", "error", "notes"}``."""
+        open_slug = self._code_slug or self._slug
+        project = self.project()
+        if not project or not open_slug or (slug and slug != open_slug):
+            return {"ok": False, "error": "That mode is not open.", "notes": ""}
+        res = MN.save(MN.notes_path(MP.mode_folder(project, open_slug)), text)
+        self.set(notes={"slug": open_slug, "text": res["notes"]})
+        return res
 
     @rpc
     def open_sdk_doc(self):
@@ -6539,7 +6574,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._code_slug = None
         self._game_mode = mode_id
         self._set_editor_state(False)
-        self.set(code=None, status="", save_state="")
+        self.set(code=None, status="", save_state="", notes={})
         if mode_id in self._port_rule_ids():     # its Shots and Advanced sections
             self.refresh_stock_remap()
             self.refresh_stock_rewrite()

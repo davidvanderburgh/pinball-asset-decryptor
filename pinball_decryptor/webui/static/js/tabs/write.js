@@ -114,7 +114,6 @@ function PrimaryButton({ s }) {
 function primaryNote(s) {
   if (s.cancel) return T.cancelTip;
   if (s.flash) return "One dialog: build an image, write it onto the " + (s.flash_noun || "card") + ", or both. It reads Cancel while it runs.";
-  if (s.primary_disabled && !s.running && s.direct_mode && s.show_admin) return "Administrator privileges are required to write the " + (s.medium || "SSD") + " directly — see the warning above.";
   return "";
 }
 
@@ -141,24 +140,13 @@ function OriginalPath({ s }) {
 }
 
 // Direct mode's notes sit right under the Game SSD row, as Tk packed them:
-// the red safety line, the Administrator panel (Windows, not elevated), the
+// the red safety line, the administrator note (Windows, not elevated), the
 // Full Disk Access panel (macOS) and the network-drive hint (elevated).
 function DirectNotes({ s }) {
   const out = [];
   if (s.safety) out.push(html`<div class="wr-wide"><${Note} kind="err" icon="warn">${unwarn(s.safety)}<//></div>`);
-  if (s.show_admin) {
-    out.push(html`<div class="wr-wide"><div class="note err wr-panel">
-      <${Icon} name="lock" />
-      <div class="body-text">
-        <button type="button" class="wr-panel-hd" onClick=${() => call("write.toggle_admin_warning")}
-          aria-expanded=${!s.admin_collapsed}>
-          <b>${unwarn(s.admin_title)}</b><span class="muted">${s.admin_collapsed ? "▼" : "▲"}</span>
-        </button>
-        ${s.admin_collapsed ? null : html`<div class="wr-panel-bd">${s.admin_body}
-          <div class="row" style="margin-top:8px"><${Button} size="sm" icon="refresh" onClick=${() => call("write.restart_as_admin")}
-            title=${{ head: "Restart as administrator", lines: [["Click", "Windows asks once (UAC), then PAD closes and reopens here elevated, on this tab with the same source picked"]] }}>Restart as administrator<//></div></div>`}
-      </div></div></div>`);
-  }
+  // PAD-2232: Windows without Administrator - the write asks for it as it starts, nothing to restart
+  if (s.show_admin && s.admin_note) out.push(html`<div class="wr-wide"><${Note} kind="info" icon="lock">${s.admin_note}<//></div>`);
   if (s.show_fda) {
     out.push(html`<div class="wr-wide"><div class="note err wr-panel">
       <${Icon} name="lock" />

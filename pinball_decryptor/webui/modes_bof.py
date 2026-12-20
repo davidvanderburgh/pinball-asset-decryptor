@@ -16,6 +16,7 @@ import os
 import threading
 import time
 
+from ..core import mode_notes as MN
 from ..plugins.bof import custom_modes as BM
 from . import modes_maker_views as MV
 from .tabs.base import rpc
@@ -105,6 +106,8 @@ class BofModesMixin:
             st["open"] = self._bof_file
             st["form"] = dict(BM.read_mode(self._bof_label, self._bof_file)) if self._bof_file else {}
             st["kind"] = BM.mode_kind(self._bof_label, self._bof_file) if self._bof_file else "form"
+            # PAD-2221: the mode maker's own notes on it, beside it as <name>.notes.md
+            st["notes"] = MN.read_notes(MN.notes_path(BM.title_dir(self._bof_label), self._bof_file)) if self._bof_file else ""
             st["blocks"] = self._bof_blocks_state(port) if st["kind"] == "blocks" else None
             st["video_ok"], st["video_why"], st["video"] = False, "", None
             st["title_cfg"] = dict(BM.read_title(self._bof_label))
@@ -219,6 +222,16 @@ class BofModesMixin:
         BM.save_blocks(label, self._bof_file, program or {})
         port = BM.load_port(label) or {}
         self._bof_publish(blocks=self._bof_blocks_state(port), check=self._bof_check_state())
+
+    @rpc
+    def bof_notes_save(self, text, fn=""):
+        """PAD-2221: the Notes page's text, written as the open mode's notes. *fn* is the mode it was typed
+        for: one opened since is left alone. ``{"ok", "error", "notes"}``."""
+        if not self._bof_label or not self._bof_file or (fn and os.path.basename(fn) != self._bof_file):
+            return {"ok": False, "error": "That mode is not open.", "notes": ""}
+        res = MN.save(MN.notes_path(BM.title_dir(self._bof_label), self._bof_file), text)
+        self._bof_publish(notes=res["notes"])
+        return res
 
     @rpc
     def bof_duplicate(self):

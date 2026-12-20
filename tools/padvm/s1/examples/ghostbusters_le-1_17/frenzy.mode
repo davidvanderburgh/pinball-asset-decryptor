@@ -1,0 +1,12 @@
+name = Frenzy
+title = TARGET FRENZY
+start = left_ramp_exit
+start_count = 3
+shots = terror_dog_target drop_target_l drop_target_r ghost_target
+points = 100000
+seconds = 20
+complete = 6
+complete_points = 1500000
+sound_start = tune_terror_dog_hurry_up
+sound_shot = fx_super_jackpot_timer
+sound_complete = tune_loopin_supers_ready

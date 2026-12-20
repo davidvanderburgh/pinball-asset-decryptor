@@ -42,6 +42,10 @@ from pinball_decryptor.plugins.cgc.manufacturer import CGCManufacturer
 def _apply_dd(cmd, files):
     """Run a `_dd_range` command against in-memory files, the way POSIX dd
     reads its operands (bs, skip, seek and count are all in blocks)."""
+    if cmd.startswith("( "):
+        # PAD-2220: an odd-sector offset is copied as one streamed group.
+        from tests.test_pad2220_cgc_direct_card import _apply_stream
+        return _apply_stream(cmd, files)
     for one in cmd.split(" && "):
         toks = shlex.split(one)
         assert toks[0] == "dd", one

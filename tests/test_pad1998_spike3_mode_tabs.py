@@ -10,6 +10,8 @@ import types
 
 import pytest
 
+from tests import stern_cards
+
 from pinball_decryptor.plugins.stern.manufacturer import SternManufacturer
 from pinball_decryptor.webui.window import WebWindow
 
@@ -50,8 +52,9 @@ def test_spike3_keeps_its_own_tabs():
 def test_older_eras_still_have_no_mode_tabs(era):
     gates = _gates(era)
     for tab in MODE_TABS:
-        # PAD-2119: a Spike 1 Write builds the project's video mode into the card, so its tab shows
-        assert gates[tab] == (era == "spike1" and tab == "Video Modes"), (era, tab)
+        # PAD-2119: a Spike 1 Write builds the project's video mode into the card, so its tab
+        # shows; PAD-2162: Spike 1 has custom modes too, so its Modes tab shows
+        assert gates[tab] == (era == "spike1" and tab in ("Modes", "Video Modes")), (era, tab)
 
 
 def test_video_tab_reads_mode_clips_off_a_spike3_card(monkeypatch):
@@ -200,7 +203,7 @@ def test_defaults_tab_reads_a_spike3_card():
     from tests.test_pad1321_spike3_menu_rows import CARDS, LIBRARY, program
     from pinball_decryptor.webui.tabs.defaults import read_image
     program("fallout_le")                       # skips with no card / key
-    res = read_image(os.path.join(LIBRARY, CARDS["fallout_le"]))
+    res = read_image(stern_cards.in_library(LIBRARY, CARDS["fallout_le"]))
     assert res[0] == "ok", res
     _ok, table, part, fw, rows, _p, hstd, every, plan, coin, wizard, top = res
     assert fw == "/fallout_le/game" and len(every) > 400 and rows
@@ -262,7 +265,7 @@ def test_a_spike3_card_in_the_reader_is_named_and_switches_the_era(monkeypatch):
     (library card, else skip)."""
     from tests.test_pad1321_spike3_menu_rows import CARDS, LIBRARY, program
     program("fallout_le")
-    card = os.path.join(LIBRARY, CARDS["fallout_le"])
+    card = stern_cards.in_library(LIBRARY, CARDS["fallout_le"])
     opened = _as_card_in_reader(monkeypatch, card)
     m = SternManufacturer()
     assert m.card_era(card) == "spike3"

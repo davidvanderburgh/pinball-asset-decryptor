@@ -1,0 +1,14 @@
+name = Rush
+title = SHOT RUSH
+start = left_return_lane right_return_lane
+start_count = 2
+shots = left_ramp_entrance left_ramp_exit left_loop
+points = 250000
+seconds = 25
+complete = 4
+complete_points = 2000000
+sound_start = vo_winter_hurry_up
+sound_shot = fx_bump_wall_jackpot
+sound_complete = fx_award_1x_super_jackpot
+lamps = right_loop_arrow_bot right_loop_arrow_mid
+lamp_blink = 4

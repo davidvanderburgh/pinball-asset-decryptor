@@ -271,8 +271,13 @@ function tipSource(node) {
   }
   return null;
 }
+// PAD-2230: an element with data-tip-open (the left menu's items) shows that
+// text instead while the menu is open, since its label is already in view;
+// empty = no tooltip.  The full data-tip shows when the menu is folded to icons.
+function railOpen() { return !document.documentElement.classList.contains("w-rail"); }
 function tipText(el) {
   if (el === tipLifted?.el && !el.hasAttribute("title")) return tipLifted.text;
+  if (el.hasAttribute("data-tip-open") && railOpen()) return el.getAttribute("data-tip-open");
   return el.getAttribute("title") || el.getAttribute("data-tip") || "";
 }
 document.addEventListener("mouseover", (e) => {
@@ -282,12 +287,13 @@ document.addEventListener("mouseover", (e) => {
   if (!src) return;
   const text = tipText(src);
   if (!text) return;
+  const open = src.hasAttribute("data-tip-open") && railOpen();
   if (src.hasAttribute("title")) {          // keep the browser's own tooltip away
     tipLifted = { el: src, text: src.getAttribute("title") };
     src.removeAttribute("title");
   }
   tipSrc = src;
-  tipBox(text, src.getAttribute("data-tip-rich"));
+  tipBox(text, open ? null : src.getAttribute("data-tip-rich"));
   tipFollow = true;
   tipAtPointer(e.clientX, e.clientY);
 }, true);
@@ -306,8 +312,11 @@ export function pageZoom() { return Number(document.documentElement.style.zoom) 
 // Long help text: <span ...${tip("text")}> shows it on hover.  tip({head, lines}) lays it out:
 // a bold heading, then a line each; a line given as [key, what] shows the key (a click or a
 // shortcut) in its own column.
-export function tip(text) {
+// tip(text, {open}): *open* is the text to show instead while the left menu is
+// open ("" = none), for a menu item whose label already says *text*.
+export function tip(text, opts) {
   if (!text) return {};
+  const openText = opts && opts.open != null ? String(opts.open) : null;
   let rich = null;
   if (typeof text === "object") {
     rich = JSON.stringify(text);
@@ -320,9 +329,12 @@ export function tip(text) {
   return {
     "data-tip": text,
     ...(rich ? { "data-tip-rich": rich } : {}),
+    ...(openText != null ? { "data-tip-open": openText } : {}),
     onFocus: (e) => {
       if (!e.currentTarget.matches(":focus-visible")) return;   // a click's focus, not the keyboard's
-      tipBox(text, rich);
+      const open = openText != null && railOpen();
+      if (open && !openText) return;
+      tipBox(open ? openText : text, open ? null : rich);
       tipFollow = false;
       tipUnder(e.currentTarget);
     },
@@ -756,11 +768,11 @@ export function openMenu(anchor, items, { align = "left" } = {}) {
             onMouseEnter=${(e) => openSub(e, it)} onClick=${(e) => openSub(e, it)}
             onKeyDown=${(e) => { if (e.key === "ArrowRight" || e.key === "Enter" || e.key === " ") { e.preventDefault(); const b = e.currentTarget; openSub(e, it);
               setTimeout(() => { const f = b.parentElement && b.parentElement.querySelector(".menu button:not(:disabled)"); if (f) f.focus(); }, 0); } }}>
-            ${it.icon ? html`<${Icon} name=${it.icon} />` : null}<span>${it.label}</span><span class="k">▸</span></button>`
+            ${it.icon ? html`<${Icon} name=${it.icon} />` : null}${it.mark ? html`<span class=${"mi-mark " + it.mark} aria-hidden="true"></span>` : null}<span>${it.label}</span><span class="k">▸</span></button>`
         : html`<button type="button" role="menuitem" class="mi" disabled=${!!it.disabled} onMouseEnter=${() => setSub(null)}
             onClick=${() => { close(); it.onClick && it.onClick(); }} ...${tip(it.title)}>
             ${it.checked != null ? html`<span style="width:14px">${it.checked ? "✓" : ""}</span>` : it.icon ? html`<${Icon} name=${it.icon} />` : null}
-            <span>${it.label}</span>${it.kbd ? html`<span class="k">${it.kbd}</span>` : null}</button>`)}
+            ${it.mark ? html`<span class=${"mi-mark " + it.mark} aria-hidden="true"></span>` : null}<span>${it.label}</span>${it.kbd ? html`<span class="k">${it.kbd}</span>` : null}</button>`)}
       ${sub ? html`<div class="menu" role="menu" key=${sub.key}
           style=${`left:${Math.min(sub.left, window.innerWidth / pageZoom() - 240)}px;top:${Math.max(8, Math.min(sub.top, window.innerHeight / pageZoom() - 40 - 32 * sub.items.length))}px`}>
         ${sub.items.filter(Boolean).map((it) => it.sep ? html`<div class="msep"></div>`
@@ -768,7 +780,7 @@ export function openMenu(anchor, items, { align = "left" } = {}) {
           : html`<button type="button" role="menuitem" class="mi" disabled=${!!it.disabled}
               onClick=${() => { close(); it.onClick && it.onClick(); }} ...${tip(it.title)}>
               ${it.checked != null ? html`<span style="width:14px">${it.checked ? "✓" : ""}</span>` : it.icon ? html`<${Icon} name=${it.icon} />` : null}
-              <span>${it.label}</span>${it.kbd ? html`<span class="k">${it.kbd}</span>` : null}</button>`)}
+              ${it.mark ? html`<span class=${"mi-mark " + it.mark} aria-hidden="true"></span>` : null}<span>${it.label}</span>${it.kbd ? html`<span class="k">${it.kbd}</span>` : null}</button>`)}
       </div>` : null}
     </div>`;
   };

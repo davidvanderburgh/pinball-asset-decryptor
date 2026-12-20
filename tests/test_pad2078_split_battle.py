@@ -340,7 +340,9 @@ def test_rounds_draw_the_fight_screen_over_the_games():
 
 
 def _fn(src, name):
-    i = src.index("static void %s(" % name)
+    import re
+    m = re.search(r"static void %s\([^;{]*\)\s*\{" % name, src) or re.search(r" %s\([^;{]*\)\s*\{" % name, src)
+    i = m.start()                                               # the definition, not a forward declaration
     return src[i:src.index("\n}\n", i)]
 
 
@@ -554,7 +556,7 @@ def test_runtime_serves_at_round_one_and_ends_without_a_bonus():
     assert "pm_challenge_serve()" in _fn(src, "ready_first") and "if (in_phase() > 6500u) ready_first();" in src
     end = src[src.index("static void ending(const char *why)\n{"):src.index("static int end_game(")]
     assert "pm_score_add(" in end
-    assert "pm_challenge_end_ball()" in src[src.index("static int end_game("):]
+    assert "pm_challenge_end_game()" in src[src.index("static int end_game("):]   # PAD-2222: the whole game
     assert "end_game(" in _fn(src, "on_ball_end") and '"the ending is over"' in _fn(src, "on_tick")
 
 
@@ -1037,7 +1039,7 @@ def test_round14_victory_cover_waits_for_the_games_end_of_ball():
     src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8").read()
     eg = src[src.index("static int end_game("):]
     assert "b.wait_ball = 1;" in eg[:eg.index("\n}\n")]
-    assert "if (!pm_in_game() && !b.wait_ball) { finish(\"the game ended\"); return; }" in _fn(src, "on_tick")
+    assert "if (!pm_in_game() && !b.wait_ball && !more_balls()) { finish(\"the game ended\"); return; }" in _fn(src, "on_tick")   # PAD-2222: more_balls
     be = _fn(src, "on_ball_end")
     assert be.index("b.ended && b.wait_ball") < be.index("b.ended) return;")
     assert be.count("b.wait_ball = 0;") == 3       # the game's end of ball; and both ends made from a ball end
@@ -1468,3 +1470,98 @@ def test_own_game_leaves_switch_rules_alone_where_they_dispatch_the_shots():
     for v in ("godzilla_le-1.17", "godzilla_pro-1.17"):
         port = open(os.path.join(PORTS, v + ".port"), encoding="utf-8").read()
         assert re.search(r"(?m)^site shot_dispatch ", port) and re.search(r"(?m)^site switch_spawn ", port), v
+
+
+# ---- round 18 (DoomWalrus666): Mind Control, allies, the tournament ------------------------------------------------
+def test_mind_control_is_an_ability_and_the_runtime_remaps_the_flipper():
+    assert "mind" in sb.ABILITIES and "mind" in sb.ALLY_KINDS and "power" in sb.ALLY_KINDS
+    assert "power" not in sb.ABILITIES                    # a power boost is an ally's only
+    sdk = os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk")
+    h = open(os.path.join(sdk, "pad_mode.h"), encoding="utf-8").read()
+    assert "int pm_flipper_follow(unsigned flipper, int follows);" in h and "int pm_flipper_following(unsigned" in h
+    rt = open(os.path.join(sdk, "pad_mode_runtime.c"), encoding="utf-8").read()
+    done = _fn(rt, "fz_done")                             # ball end / tilt / mode end, frozen or not
+    assert -1 < done.index("fw_done(why);") < done.index("if (!m) return;")
+    assert "fw_tick();" in _fn(rt, "fl_tick")
+    assert "pm_flipper_follow" in open(os.path.join(sdk, "MODE_PARAMETERS.md"), encoding="utf-8").read()
+    src = open(os.path.join(sdk, "battle_mode.c"), encoding="utf-8").read()
+    assert "pm_flipper_follow(" in _fn(src, "mind_apply")
+
+
+def test_allies_and_tournament_stay_off_until_ticked():
+    port = open(os.path.join(PORTS, "godzilla_le-1.17.port"), encoding="utf-8").read()
+    d = sb.clean(sb.defaults("godzilla_le", port))
+    assert d["allies_on"] is False and d["tournament"] is False
+    assert [len(s) for s in d["allies"]] == [sb.MAX_ALLIES, sb.MAX_ALLIES]
+    text = sb.cfg_text(d, bb.shot_masks(port))
+    assert "\nallies off\n" in text and "\ntournament off\n" in text
+    assert len(re.findall(r"(?m)^ally [12] [123] ", text)) == 6
+    assert sb.row_keys_of.__doc__                         # the rows only with them on: test_pad2169_battle_rows
+
+
+def test_an_ally_is_cleaned_and_takes_new_defaults():
+    a = sb.clean_ally({"name": "a very long ally name", "kind": "nope", "trigger": "hits", "tvalue": 999, "uses": 9})
+    assert a["name"] == "A VERY LONG ALLY NAME"[:sb.NAME_MAX]
+    assert a["kind"] == "heal" and a["tvalue"] == sb.TRIGGERS["hits"][2][1] and a["uses"] == sb.ALLY_USES[1]
+    port = open(os.path.join(PORTS, "godzilla_le-1.17.port"), encoding="utf-8").read()
+    cfg = dict(sb.defaults("godzilla_le", port), allies_on=True)
+    cfg = sb.set_path(cfg, "allies.0.0.kind", "mind")
+    assert cfg["allies"][0][0]["value"] == sb.ALLY_KINDS["mind"][2][2]
+    cfg = sb.set_path(cfg, "allies.0.0.trigger", "behind")
+    assert cfg["allies"][0][0]["tvalue"] == sb.TRIGGERS["behind"][2][2]
+    cfg = sb.set_path(cfg, "allies.1.2", None)
+    assert len(cfg["allies"][1]) == 2
+    text = sb.cfg_text(cfg, bb.shot_masks(port), ally_sounds=[(0, 0, "s1_1")])
+    line = re.search(r"(?m)^ally 1 1 .*$", text).group(0)
+    assert " mind 6 behind 25 " in line and " - s1_1 " in line   # no picture; the call it shares with a fighter
+    assert line.count("|") == 2
+
+
+def test_the_rows_help_fits_the_machine():
+    for key in ("battle_allies", "battle_tourney"):
+        caption, _l, cfg, values, default, opts, help_line, tip = sb.ROWS[key]
+        assert len(help_line) <= 63 and values == 2 and default == 2 and opts.get("onoff") and tip
+
+
+def test_battle_carries_the_tournament_and_allies():
+    src = open(bb.source_file(), encoding="utf-8").read()
+    sync = _fn(src, "tourney_sync")
+    assert '#define TOURNEY_WORDS "BATTLE TOURNAMENT"' in src and "TOURNEY_WORDS" in sync and 'pm_cfg_setting("battletourney.cfg", 1)' in sync
+    assert "pm_challenge_folder(" in sync and "pm_challenge_release(" in sync
+    assert "tourney_sync(" in _fn(src, "menu_sync")
+    fight = _fn(src, "begin_fight")
+    assert 'pm_cfg_setting("battleallies.cfg", 1)' in fight
+    assert "b.tourney = slot_tourney >= 0 && slot == (unsigned)slot_tourney;" in _fn(src, "on_pick")
+    assert "ally_check(" in _fn(src, "step_round") and "P_ALLY" in _fn(src, "on_tick")
+    assert src.count("intros();") == 2                    # one way into the intro videos, ally or not
+
+
+def test_ally_pictures_and_sounds_reach_the_build(tmp_path):
+    from PIL import Image
+    proj = str(tmp_path)
+    os.makedirs(os.path.join(proj, "battle"))
+    Image.new("RGB", (300, 120), "red").save(os.path.join(proj, "battle", "medic.png"))
+    open(os.path.join(proj, "battle", "medic.wav"), "wb").write(b"RIFF")
+    cfg = sb.clean(dict(sb.defaults("godzilla_le"), allies_on=True))
+    cfg["allies"][0][0].update(picture="battle/medic.png", sound="battle/medic.wav")
+    pics = bb.ally_pictures(proj, cfg)
+    assert [(n, im.size) for n, im in pics] == [(sb.ally_picture_name(0, 0), bb.ALLY_PIC)]
+    assert [s[:4] for s in bb.ally_sound_plan(proj, cfg)] == [(0, 0, "ally", sb.ally_cue(0, 0))]
+    assert bb.ally_pictures(proj, dict(cfg, allies_on=False)) == []      # allies off: nothing carried
+
+
+def test_r18_rig_fixes_pinned():
+    """Round 18's rig findings (Godzilla LE 1.17): a flipper record poke alone is not sent, so it re-asks the game;
+    start-menu folders need no co-op; a tournament ended in a drain to one is over once the game is out."""
+    sdk = os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk")
+    rt = open(os.path.join(sdk, "pad_mode_runtime.c"), encoding="utf-8").read()
+    poke = rt[rt.index("static void fw_poke("):]
+    poke = poke[:poke.index("\n}\n")]
+    assert "fz_ask(1u << i)" in poke                         # the game re-decides the flipper and sends its rule
+    assert rt.index("static void fz_ask(") < rt.index("static void fw_poke(")
+    assert "if (moved || !frame_action() ||" in rt            # a folder with buttons.cfg's Action, no co-op
+    assert rt.count("else frame_edge_alone(id, level, flags, pol);") == 2
+    src = open(os.path.join(sdk, "battle_mode.c"), encoding="utf-8").read()
+    assert 'pm_log("battle: tournament round 1 - %s vs %s"' in src
+    assert "(no end of ball came)" in src
+    assert "if (!b.sg && pm_in_game() &&" in src              # no screen game asked for with no game

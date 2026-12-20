@@ -473,7 +473,9 @@ class ShellExtras(ProjectsMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDist
         if sys.platform == "win32":
             label = "Manage disk space…"
             if self.disk_badge_suffix:
-                label += "   %s" % self.disk_badge_suffix
+                # PAD-2229: the row's amber dot (the gear's) says it needs a
+                # look, so the label keeps only the amount, not the ⚠
+                label += "   %s" % self.disk_badge_suffix.replace("⚠ ", "", 1)
             items.append({"id": "disk_space", "label": label,
                           "warn": bool(self.disk_badge_suffix)})
             # DragonRR (2026-12-05): "In the settings panel - let the user

@@ -26,6 +26,8 @@ import os
 import re
 import shutil
 
+from ...core import mode_notes as MN
+
 #: the title names, by the plugin's game key
 GAME_NAMES = {"scooby_doo": "Scooby-Doo", "beetlejuice": "Beetlejuice",
               "texas_chainsaw": "Texas Chainsaw Massacre", "evil_dead": "Evil Dead",
@@ -59,7 +61,8 @@ FORM_GROUPS = (
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color",
               "timer_color", "panel_color", "lamp_color", "lamp_blink", "coil_holds",
-              "handicap", "difficulty", "coop", "competition", "practice", "idle_pause")   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164
+              "handicap", "difficulty", "coop", "competition", "practice", "idle_pause",
+              "colour_blind", "spoken_scores")   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
 
 
 def screen_keys_out(port):
@@ -100,6 +103,7 @@ DEFAULTS = {
     "competition": "off",   # PAD-2131
     "practice": "off",   # PAD-2132
     "idle_pause": "off",   # PAD-2164
+    "colour_blind": "off", "spoken_scores": "off",   # PAD-2138
 }
 LABELS = {
     "name": "Name", "title": "Title on the screen", "start": "Started by", "start_count": "Hits to start",
@@ -125,6 +129,7 @@ LABELS = {
     "practice": "Practice mode",
     # PAD-2164: a row in the operator menu that stops the timers while nobody plays the ball
     "idle_pause": "Inactivity pauses timers",
+    "colour_blind": "Color-blind insert colors", "spoken_scores": "Spoken scores",   # PAD-2138
     "online": "Online co-op counts (one a line: start, shot, won or end, then a count and a number)",
     "start_on": "Starts on a game event", "start_after": "Starts after a game mode ends",
     "start_score": "Starts at a score", "start_combo": "Starts on a combo (in order)",
@@ -482,12 +487,14 @@ def duplicate_mode(label, fn):
     new = _next_file(label, v["name"])
     if mode_kind(label, fn) == "blocks":
         shutil.copyfile(blocks_path(label, fn), blocks_path(label, new))
+    MN.copy_notes(MN.notes_path(title_dir(label), fn), MN.notes_path(title_dir(label), new))   # PAD-2221
     write_mode(label, new, v)
     return new
 
 
 def delete_mode(label, fn):
     os.unlink(os.path.join(title_dir(label), _safe(fn)))
+    MN.remove_notes(MN.notes_path(title_dir(label), fn))         # PAD-2221: its notes go with it
     if os.path.isfile(blocks_path(label, fn)):
         os.unlink(blocks_path(label, fn))
 

@@ -35,11 +35,13 @@ Like PAD? A ⭐ star [on GitHub](https://github.com/davidvanderburgh/pinball-ass
 - **Share** your changes as a small mod pack, or apply someone else's.
 - **Emulate** the game on your PC to see and hear your changes before they
   go near the machine.
-- **Play in Visual Pinball** (Windows): the Stern Spike 1 and Spike 2 and Spooky
-  emulators can drive a Visual Pinball X table. The
-  **Visual Pinball** tab lists the tables you downloaded from their authors
-  and the ones out there for the other machines, patches and opens them, and
-  gives table authors a checklist of every switch, coil and insert a game has.
+- **Play in Visual Pinball** (Windows, **no longer developed**): the Stern
+  Spike 1 and Spike 2 and Spooky emulators can drive a Visual Pinball X
+  table, and the **Visual Pinball** tab lists, patches and opens the tables
+  and gives table authors a checklist of a game's switches, coils and inserts.
+  It keeps working, but gets no new tables, maps, platforms or fixes, and PAD
+  does not answer VPX questions or requests. For help, tables and maps, go to
+  the spike2-vpx and Unspike communities, which are not part of PAD.
 - **Multi-boot**: put several complete games on one Stern Spike 2 SD card
   (or Jersey Jack install stick, or Barrels of Fun or Spooky update) and pick
   one from a menu at power-up.
@@ -62,7 +64,7 @@ Like PAD? A ⭐ star [on GitHub](https://github.com/davidvanderburgh/pinball-ass
 | Data East (classic DMD) | 16 | PinMAME capture. Records the DMD animations with sound. |
 | Dutch Pinball | 2 | Extract, Write, Apply Delta, Mod Pack, Replace Audio/Video/Images/Text, Default Settings, Direct SSD, Emulate, Multi-boot, Modes, Network, Visual Pinball. Multi-boot is for The Big Lebowski. |
 | Jersey Jack Pinball | 12 | Extract, Write, Mod Pack, Replace Audio/Video/Images, Default Settings, Direct SSD, Flash, Emulate, Multi-boot, Modes, Network, Visual Pinball. Emulate needs the game's own purple USB key. |
-| Pedretti Gaming | 2 | Extract, Write, Mod Pack, Replace Audio/Images/Text. Funhouse 2.0 kit: swap its voices, sounds and music. Tales of the Arabian Nights Remake: swap its sounds and display pictures, and edit its text. |
+| Pedretti Gaming | 2 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text. Funhouse 2.0 kit: swap its voices, sounds, music, clips and pictures. Tales of the Arabian Nights Remake: swap its sounds and display pictures, and edit its text. |
 | Pinball Brothers | 4 | Extract, Write, Apply Delta, Mod Pack, Replace Audio/Video/Images/Text, Default Settings, Emulate, Modes, Network, Visual Pinball |
 | Sega (Whitestar DMD) | 19 | PinMAME capture. Records the DMD animations with sound. |
 | Spooky Pinball | 14 | Extract, Write, Mod Pack, Replace Audio/Video/Images/Text, Scenes, Default Settings, Emulate, Multi-boot, Modes, Network, Visual Pinball |

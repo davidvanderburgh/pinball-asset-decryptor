@@ -108,17 +108,11 @@ def capture_help(caps, basic, capture, mfr=None):
 
 
 def admin_body_text(mfr):
-    """Body copy for the "Administrator required" panel
-    (``_admin_body_text``)."""
+    """The note under the card row on Windows without Administrator (``_admin_body_text``, PAD-2232): the extract
+    asks for it itself, so nothing has to be restarted."""
     noun = getattr(mfr, "direct_medium_noun", "SSD") if mfr else "SSD"
-    ssd_label = (getattr(mfr, "extract_ssd_label", "From SSD")
-                 if mfr else "From SSD")
-    return (
-        f"Reading directly from the {noun} needs Windows Administrator "
-        "rights — Windows only lets an elevated program take a whole disk, "
-        "and PAD starts without them. Restart as administrator asks Windows "
-        f"once, then reopens PAD here on \"{ssd_label}\" — your drive and "
-        "output folder are remembered.")
+    return ("Reading straight from the %s needs administrator rights, so Windows asks for permission when the "
+            "extract starts." % noun)
 
 
 def input_label(mfr):

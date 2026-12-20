@@ -268,8 +268,15 @@ def test_jjp_runtime_compiles(tmp_path):
     """jjpmodes.c builds at Write time on the user's machine: a lost brace (PAD-2131's merge dropped one) breaks
     every JJP mode build, and no other test here compiled it without gcc."""
     cc = _cc()
+    if cc and "ziglang" not in cc and not sys.platform.startswith("linux"):
+        cc = None                         # a Mac's own clang has no Linux headers (elf.h): only zig can cross to the game
+        try:
+            import ziglang  # noqa: F401
+            cc = [sys.executable, "-m", "ziglang", "cc"]
+        except ImportError:
+            pass
     if not cc:
-        pytest.skip("no C compiler")
+        pytest.skip("no C compiler that builds for Linux")
     tgt = ["-target", "x86_64-linux-gnu"] if "ziglang" in cc else []
     eng = os.path.join(ROOT, "pinball_decryptor", "core", "video_mode", "engine")
     r = subprocess.run(cc + tgt + ["-c", "-fPIC", "-O0", "-std=gnu11", "-Werror=implicit-function-declaration",

@@ -92,7 +92,7 @@ def test_each_start_scales_from_the_values_as_written(src):
 
 
 def test_title_cfg_then_the_saved_choices(src):
-    load = _body(src, "public static void Load(Dictionary<string, string> title, string modeDir) {", 2200)
+    load = _body(src, "public static void Load(Dictionary<string, string> title, string modeDir) {", 3000)
     assert 'PadRuntime.Get(title, "handicap", "")' in load and 'PadRuntime.Get(title, "difficulty", "")' in load
     assert load.index("ParseHandicap(") < load.index("File.ReadAllText(SavePath)")
     assert '"hcap" + (p + 1)' in load and 'got.TryGetValue("difficulty", out ds)' in load

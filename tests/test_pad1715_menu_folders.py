@@ -90,7 +90,7 @@ def test_the_frame_walks_the_folder_and_action_on_it_opens_it():
     src = _rt()
     frame = _lift(src, "static void challenge_menu_frame(")
     # folders only where the Action button is known, not a `moved` (Spike 3) menu
-    assert "if (moved || !coop_action || !own_challenge[own[k]].folder[0]) continue;" in frame
+    assert "if (moved || !frame_action() || !own_challenge[own[k]].folder[0]) continue;" in frame
     assert "frame_sub = challenge_frame_step(m, frame_sub, lp, rp, &eat);" in frame
     assert "frame_sub = challenge_frame_shut(top, mt, frame_folder);" in frame      # past either end: out to it
     assert "name = item < 0 ? own_challenge[own[-1 - item]].folder : own_challenge[own[item]].name;" in frame
@@ -103,7 +103,7 @@ def test_the_frame_walks_the_folder_and_action_on_it_opens_it():
     # start it began left the menu for attract either way (emulator)
     edge = _lift(src, "static int challenge_frame_edge(")
     assert "if (id && id == frame_eat_id) frame_eat_id = 0;" in edge and "frame_eat_id = id;" in edge
-    assert edge.index("frame_eat_id = id;") < edge.index("if (id != coop_action) {") < edge.index(
+    assert edge.index("frame_eat_id = id;") < edge.index("if (id != act) {") < edge.index(
         "frame_folder = frame_shows_folder;") < edge.index("frame_resay = 1;")
     assert "!challenge_frame_hint_folder()) return 0;" in edge
     coop = _lift(src, "static void coop_edge(")

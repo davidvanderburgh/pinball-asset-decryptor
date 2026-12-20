@@ -242,8 +242,11 @@ class JjpModesMixin:
             rows = ""
         rows = rows if isinstance(rows, list) else str(rows).splitlines()
         choices["settings"] = [r.split("|")[0].strip() for r in rows if r.split("|")[0].strip()]
+        marks = []
         return {"program": prog, "choices": choices, "cpp": cpp,
-                "problems": CM.BM.problems(prog, names), "code": CM.code_of(self._jjp_label, self._jjp_file)}
+                "problems": CM.BM.problems(prog, names, marks=marks),
+                "marks": [dict(m, kind="problem") for m in marks if m["paths"]],   # PAD-2223
+                "code": CM.code_of(self._jjp_label, self._jjp_file)}
 
     def _jjp_code_state(self):
         c = dict(self._jjp_code or {})

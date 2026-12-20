@@ -17,7 +17,8 @@
 import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Chip, Note, Empty, Modal, Icon, cx, tip,
          call, mediaUrl } from "../core/ui.js";
 import { KindTiles, EnterKey, NameField } from "./modes_new.js";
-import { useModeProgram, useEd, Palette, Variables, Timers, Menus, Script, ProgramBar } from "./modes_blocks.js";
+import { useModeProgram, useEd, Palette, Variables, Timers, Menus, Script, ProgramBar,
+         rowMarks, MarkNote, notePaths } from "./modes_blocks.js";
 import { CEditor, CodeView } from "./modes_script.js";
 import { LightShowsView } from "./modes_lightshows.js";
 import { PlayfieldView } from "./modes_playfield.js";
@@ -741,6 +742,7 @@ function Editor({ j, have }) {
 function JjpBlocks({ j, pg }) {
   const b = j.blocks || {};
   const ed = useEd(pg, b.choices || {});
+  ed.marks = rowMarks(b.marks);   // PAD-2223
   const scripts = pg.prog.scripts || [];
   const wsDrop = {
     onDragOver: (e) => { if (e.dataTransfer && e.dataTransfer.types.includes("text/plain")) e.preventDefault(); },
@@ -751,7 +753,7 @@ function JjpBlocks({ j, pg }) {
         <${Variables} prog=${pg.prog} ed=${ed} />
         <${Timers} prog=${pg.prog} ed=${ed} />
         ${(((ed.ch || {}).has || {}).ops || ["menu_open"]).includes("menu_open") ? html`<${Menus} prog=${pg.prog} ed=${ed} />` : null}
-        ${(b.problems || []).map((t) => html`<${Note} kind="warn" key=${t}>${t}<//>`)}
+        ${(b.problems || []).map((t) => html`<${MarkNote} kind="warn" key=${t} text=${t} paths=${notePaths(b.marks, t)} />`)}
         <div class="bk-scripts">
           ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} />`)}
           <div class="bk-newscript small muted">${scripts.length ? "Press a When block on the left for another script." : "Start with a When block from the left: press it."}</div>

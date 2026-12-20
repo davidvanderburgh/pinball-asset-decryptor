@@ -134,8 +134,11 @@ class PbModesMixin:
         choices["playfield_rpc"] = "modes.pb_blocks_playfield"   # PAD-2041
         names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
                  "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}
+        marks = []
         return {"program": prog, "choices": choices, "cpp": "",
-                "problems": PM.mk().pb().problems(prog, names, port), "code": self._pb_file[:-5]}
+                "problems": PM.mk().pb().problems(prog, names, port, marks=marks),
+                "marks": [dict(m, kind="problem") for m in marks if m["paths"]],   # PAD-2223
+                "code": self._pb_file[:-5]}
 
     # ------------------------------------------------------------------ video modes (PAD-2037)
     def _pb_access_words(self, mode_dir):

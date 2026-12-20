@@ -330,6 +330,16 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
   padding: 0; cursor: pointer; font-size: 13px; flex: 0 0 auto; }
 .bk-x:hover:not(:disabled) { background: rgba(0,0,0,.4); }
 .bk-x:disabled { opacity: .35; cursor: default; }
+/* PAD-2223: a checker warning on its own row */
+.bk-warn-icon { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; border-radius: 5px;
+  background: #ffb000; color: #1a1200; cursor: help; flex: none; }
+.bk-warn-icon.bad { background: #e5484d; color: #fff; }
+.bk-warn-icon svg { width: 14px; height: 14px; }
+.bk-warn-icon:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.bk.bk-marked { outline: 2px solid #ffb000; outline-offset: 1px; }
+.bk.bk-marked:has(> .bk-line .bk-warn-icon.bad) { outline-color: #e5484d; }
+.bk.bk-flash { animation: bk-flash 1.5s ease-out; }
+@keyframes bk-flash { 0%, 40% { box-shadow: 0 0 0 5px rgba(255,176,0,.75); } 100% { box-shadow: 0 0 0 0 rgba(255,176,0,0); } }
 .bk-x.bk-pic { width: auto; padding: 0 8px; font-size: 12px; }   /* PAD-707: a new monster's Picture… */
 /* slots: a hole for a value (round) or a condition (pointed), filled by a reporter block */
 .bk-slot { border: 1.5px dashed rgba(255,255,255,.7); background: rgba(0,0,0,.22); color: rgba(255,255,255,.85);

@@ -137,8 +137,10 @@ class SpookyModesMixin:
         prog = SM.read_blocks(self._spk_label, self._spk_file)
         choices = SM.blocks_names(port, folder)
         choices["playfield_rpc"] = "modes.spk_blocks_playfield"   # PAD-2041
+        marks = []
         return {"program": prog, "choices": choices, "cpp": "",
-                "problems": SM.mk().spk().problems(prog, SM.mk().blocks_names(port, folder), port),
+                "problems": SM.mk().spk().problems(prog, SM.mk().blocks_names(port, folder), port, marks=marks),
+                "marks": [dict(m, kind="problem") for m in marks if m["paths"]],   # PAD-2223
                 "notes": SM.mk().spk().notes(prog, port),          # PAD-2133: pinHeck keeps saved ones till power-off
                 "code": self._spk_file[:-5]}
 

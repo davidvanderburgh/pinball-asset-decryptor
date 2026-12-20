@@ -182,6 +182,10 @@ COMP_ENGINES = ("proc", "freewpc", "unity", "godot")
 #: PAD-2132: engines whose runtime plays practice games (title.cfg's practice). pinHeck's game has no menu of PAD's to
 #: pick a mode on and no settings page for the rows (its levels and co-op come fixed from title.cfg)
 PRACTICE_ENGINES = ("proc", "freewpc", "unity", "godot")
+#: PAD-2138: engines whose runtime recolours inserts and says scores (title.cfg's colour_blind, spoken_scores). pinHeck's
+#: lamps are one colour each, and its game plays only its own sounds (it has no settings page for the rows either)
+ACCESS_ENGINES = ("proc", "freewpc", "unity", "godot")
+ACCESS_KEYS = ("colour_blind", "spoken_scores")
 #: in_place_of needs the game's own mode starts to pass through the runtime first: SkeletonGame's
 #: mode queue does (game.modes.add), and (PAD-2042) Looney Tunes' mode controller and the Unity
 #: titles' start calls (spkblocks.place_ok); pinHeck's runtime only sees a game mode once it runs
@@ -222,6 +226,8 @@ TITLE_KEYS = collections.OrderedDict([("game", "text"), ("coil_holds", ("on", "o
                                       ("coop", "coop"),                                     # PAD-2137
                                       ("competition", "competition"),                       # PAD-2131
                                       ("practice", "practice"),                             # PAD-2132
+                                      ("colour_blind", "colour_blind"),                     # PAD-2138
+                                      ("spoken_scores", "spoken_scores"),                   # PAD-2138
                                       # PAD-2136: the owner's pictures, clips and text cards in attract
                                       ("attract_item", "attract_item"), ("attract_every", "attract_every"),
                                       ("attract_champions", ("on", "off")),
@@ -344,6 +350,8 @@ def keys_not_here(port):
         out.add("competition")                   # PAD-2131
     if port is not None and engine(port) not in PRACTICE_ENGINES:
         out.add("practice")                      # PAD-2132
+    if port is not None and engine(port) not in ACCESS_ENGINES:  # parity: pinHeck's lamps are mono and it plays only its own sounds
+        out.update(ACCESS_KEYS)                  # PAD-2138
     if port is not None and engine(port) not in ONLINE_ENGINES:
         out.add("online")
     if port is not None and (engine(port) not in ATTRACT_ENGINES or port.get("screen") == "unity_player"):
@@ -387,6 +395,11 @@ def _not_here(k, port, v=""):
             return None
         return ("practice is not on %s: its game has no menu of the app's to pick a mode on and no settings page "
                 "for the practice rows" % port.get("title", "this game"))
+    if k in ACCESS_KEYS:                          # PAD-2138
+        if (v or "").strip().lower() in ("off", "no", ""):
+            return None
+        return ("%s is not on %s: its inserts are one color each, it plays only its own sounds, and it has no settings "
+                "page for the rows" % (k, port.get("title", "this game")))
     if k == "musicmode" and engine(port) != "pinheck":  # parity: the others pick it on the MUSIC MODE menu row
         return ("musicmode is for the pinHeck games only: %s picks its music mode on the MUSIC MODE row of the "
                 "operator menu" % port.get("title", "this game"))
@@ -679,7 +692,7 @@ def check_modes(mode_dir, port=None, blocks=True):
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
     stocks = stock_files(mode_dir, port)                 # PAD-2155: the game's own modes, changed (P-ROC)
     problems.extend(check_stock(mode_dir, port))
-    if not files and not stocks and not attract and not any(os.path.isfile(os.path.join(mode_dir, n))   # PAD-2101 / PAD-2135 / PAD-2139:
+    if not files and not stocks and not attract and not MJ.access_on(mode_dir) and not any(os.path.isfile(os.path.join(mode_dir, n))   # PAD-2101 / PAD-2135 / PAD-2139:
                                             for n in (FEED_CFG, CLIPS_CFG, LIGHTS_FILE, SOUNDS_CFG)):   # feed, clips or light shows alone
         problems.append("no .mode files in %s" % mode_dir)
     if len(files) > MAX_MODES:
@@ -967,6 +980,7 @@ def pad_files(mode_dir, port):
     if engine(port) != "pinheck":                        # PAD-2135: random clips, read beside the modes
         out += [("modes/" + n, f, 0o644) for n, f in clip_files(mode_dir)]
         out += [("modes/" + n, f, 0o644) for n, f in sound_files(mode_dir)]   # PAD-2134
+        out += [("modes/" + n, f, 0o644) for n, f in MJ.speak_files(mode_dir)]  # PAD-2138: the spoken scores' words
     for n in stock_files(mode_dir, port):                # PAD-2155: the game's own modes, changed
         out.append(("modes/" + n, os.path.join(mode_dir, n), 0o644))
     sent = set()

@@ -339,6 +339,22 @@ function Practice({ k, value }) {
     title="Lets a player pick one mode on the attract menu (hold both flippers) and play just that mode, to practise it. The ball drains soon after the mode ends, and practice scores stay off the high score tables. Adds Practice Mode, Practice Ball Save and Practice Auto Quit rows to the operator menu." />`;
 }
 
+// PAD-2138: title.cfg colour_blind (off, red_green or blue_yellow) and spoken_scores (off or on)
+function ColourBlind({ k, value }) {
+  const v = (value || "").trim().toLowerCase().replace("-", "_");
+  return html`<${Select} sm value=${v === "red_green" || v === "blue_yellow" ? v : ""} onChange=${(x) => set(k, x)}
+    options=${[{ value: "", label: "Off (default)" }, { value: "red_green", label: "Red-green" }, { value: "blue_yellow", label: "Blue-yellow" }]}
+    title="Recolors the lit inserts, the game's and the custom modes', so players with red-green or blue-yellow color blindness can tell the shots apart. Adds a Color Blind row to the operator menu, set to this choice." />`;
+}
+
+function SpokenScores({ k, value }) {
+  const v = (value || "").trim().toLowerCase();
+  const on = v === "on" || v === "yes";
+  return html`<${Select} sm value=${on ? "on" : ""} onChange=${(x) => set(k, x)}
+    options=${[{ value: "", label: "Off (default)" }, { value: "on", label: "On" }]}
+    title="Says the player and their score at the end of each ball, in this computer's voice. Holding the left flipper for 2 seconds between games says the last scores again. Adds a Spoken Scores row to the operator menu, Off by default." />`;
+}
+
 function Row({ k, prefix = "", meta, value, j, have }) {
   // an empty key of a mode takes Every mode of this game's value, else the runtime's default
   const inherit = prefix ? "" : ((j.title_cfg || {})[k] || "");
@@ -364,6 +380,8 @@ function Row({ k, prefix = "", meta, value, j, have }) {
   else if (m.kind === "coop") input = html`<${Coop} k=${key} value=${value} />`;
   else if (m.kind === "competition") input = html`<${Competition} k=${key} value=${value} />`;   // PAD-2131
   else if (m.kind === "practice") input = html`<${Practice} k=${key} value=${value} />`;
+  else if (m.kind === "colour_blind") input = html`<${ColourBlind} k=${key} value=${value} />`;
+  else if (m.kind === "spoken_scores") input = html`<${SpokenScores} k=${key} value=${value} />`;
   else if (m.kind === "choice") input = html`<${Select} sm value=${value || ""} onChange=${(v) => set(key, v)}
       options=${[{ value: "", label: inherit ? `(every mode: ${inherit})` : `(default: ${m.default})` }].concat(m.choices.map((c) => ({ value: c, label: c })))} />`;
   else input = html`<${Field} sm value=${value || ""} width=${m.kind === "int" ? 140 : 320} placeholder=${inherit ? "every mode: " + inherit : (m.default ? "default " + m.default : "")}

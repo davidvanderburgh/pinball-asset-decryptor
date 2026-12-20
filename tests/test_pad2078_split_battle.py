@@ -1565,3 +1565,86 @@ def test_r18_rig_fixes_pinned():
     assert 'pm_log("battle: tournament round 1 - %s vs %s"' in src
     assert "(no end of ball came)" in src
     assert "if (!b.sg && pm_in_game() &&" in src              # no screen game asked for with no game
+
+
+# ---- round 19: the Battle Tournament's own fight numbers ----------------------------------------------------------
+
+def _tour_lines(txt):
+    return [x[5:] for x in txt.splitlines() if x.startswith("tour ")]
+
+
+def test_r19_tournament_set_starts_as_the_normal_one():
+    port = _port("godzilla_le-1.16.port")
+    masks = _masks(port)
+    d = sb.defaults("godzilla_le", port)
+    assert d["tour_set"] == {} and "tour " not in sb.cfg_text(d, masks)       # tournament off: no tour lines
+    d = sb.set_path(d, "tournament", True)
+    lines = sb.cfg_text(d, masks).splitlines()
+    tour = _tour_lines("\n".join(lines))
+    assert tour[:3] == ["numbers 100 5 20", "card 5", "end %d" % d["victory"]]
+    assert [x for x in tour if x.startswith(("round ", "combo "))] == \
+        [x for x in lines if x.startswith(("round ", "combo "))]
+    assert lines.index("tournament on") < lines.index("tour numbers 100 5 20")     # after the normal lines
+
+
+def test_r19_tour_edits_touch_only_the_tournament():
+    port = _port("godzilla_le-1.16.port")
+    masks = _masks(port)
+    d = sb.set_path(sb.defaults("godzilla_le", port), "tournament", True)
+    d = sb.set_path(d, "tour.health", 60)
+    d = sb.set_path(d, "tour.rounds.0.seconds", 25)
+    d = sb.set_path(d, "tour.combo.on", False)
+    assert d["health"] == 100 and d["rounds"][0]["seconds"] == 75 and d["combo"]["on"]
+    assert d["tour_set"]["health"] == 60 and d["tour_set"]["rounds"][0]["seconds"] == 25
+    lines = sb.cfg_text(d, masks).splitlines()
+    assert "numbers 100 5 20" in lines and "tour numbers 60 5 20" in lines
+    assert any(x.startswith("round 1 75 ") for x in lines)
+    assert any(x.startswith("tour round 1 25 ") for x in lines)
+    assert any(x.startswith("combo 1 ") for x in lines) and any(x.startswith("tour combo 0 ") for x in lines)
+    # a normal edit after the copy leaves the tournament's own value alone
+    d = sb.set_path(d, "health", 150)
+    assert sb.tour_of(d)["health"] == 60
+    # unticked: the set is kept but not written
+    off = sb.set_path(d, "tournament", False)
+    assert off["tour_set"]["health"] == 60 and "tour " not in sb.cfg_text(off, masks)
+    # back to the normal battle's numbers
+    same = sb.set_path(d, "tour", None)
+    assert same["tour_set"] == {} and sb.tour_of(same)["health"] == 150
+
+
+def test_r19_tour_values_clamped_and_bad_paths_refused():
+    d = sb.set_path(sb.defaults("godzilla_le"), "tour.health", 5)
+    assert d["tour_set"]["health"] == 20
+    d = sb.set_path(d, "tour.rounds.1.seconds", 9999)
+    assert d["tour_set"]["rounds"][1]["seconds"] == 300
+    for bad in ("tour.fighters.0.0.name", "tour.title", "tour"):
+        with pytest.raises(sb.BattleError):
+            sb.set_path(d, bad, "X")
+
+
+def test_r19_tour_set_saved_and_loaded(tmp_path):
+    port = _port("godzilla_le-1.16.port")
+    proj = str(tmp_path)
+    d = sb.set_path(sb.load(proj, "godzilla_le", port), "tour.card", 9)
+    sb.save(proj, d)
+    back = sb.load(proj, "godzilla_le", port)
+    assert back["tour_set"]["card"] == 9 and back["card"] == d["card"]
+    st = sb.page_state(proj, "godzilla_le", port)
+    assert st["tour"]["card"] == 9 and st["tour_own"]
+
+
+def test_r19_runtime_reads_tour_lines_into_its_own_set():
+    src = open(os.path.join(os.path.dirname(__file__), "..", "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"),
+               encoding="utf-8").read()
+    assert 'is_tour = s_eq(w, "tour")' in src
+    assert "play_load(b.tourney ? &play_tour : &play_norm)" in src
+    assert "if (!have_tour) play_tour = play_norm;" in src
+
+
+def test_r19_battle_page_keeps_which_set_it_shows():
+    """The page's Settings for drop-down needs its own state, declared before the page's early returns."""
+    js = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pinball_decryptor", "webui",
+                           "static", "js", "tabs", "battle_page.js"), encoding="utf-8").read()
+    page = js[js.index("export function BattlePage"):]
+    assert page.index('const [view, setView] = useState("normal")') < page.index("if (!b.offered)")
+    assert "SetPicker" in page and 'pre = tour ? "tour." : ""' in page

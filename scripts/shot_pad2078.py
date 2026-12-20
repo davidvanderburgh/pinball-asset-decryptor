@@ -72,7 +72,9 @@ def main():
             api("ui.select_tab", "playopts")
             time.sleep(12)                                  # the title probe reads the card's index off the UI thread
             page.screenshot(path=os.path.join(out, "%s_playopts.png" % prefix))
-            if "--r18" in sys.argv:
+            if "--r19" in sys.argv:
+                r19(api, page, project, out, prefix)
+            elif "--r18" in sys.argv:
                 r18(api, page, project, out, prefix)
             elif prefix == "after":
                 api("playopts.open_sub", "battle")
@@ -131,6 +133,44 @@ def main():
     finally:
         proc.terminate()
     print("shots in", out, "server log", os.path.join(scratch, "server.log"), flush=True)
+
+
+def r19(api, page, project, out, prefix):
+    """Round 19: the battle page with the tournament ticked; after, its Fight settings picker on Normal battle, then on
+    Battle Tournament with the tournament's health set to 60 through the page."""
+    api("playopts.open_sub", "battle")
+    time.sleep(3)
+    card = page.locator(".po-opt:has(.hd .h2:has-text('Allies and tournament'))").first
+    card.scroll_into_view_if_needed()
+    card.locator("label.chk:has-text('Tournament')").first.click()
+    time.sleep(2)
+    rounds = page.locator(".po-opt:has-text('Lit shot harm')").first
+    rounds.scroll_into_view_if_needed()
+    picker = page.locator(".po-opt:has(.hd .h2:has-text('Fight settings'))")
+    print("picker cards:", picker.count(), "staged:", json.load(open(os.path.join(project, ".staged_changes.json"), encoding="utf-8")).get("battle", {}).get("tournament"),
+          "h2s:", page.locator(".po-opt .hd .h2").all_inner_texts(), flush=True)
+    if picker.count():
+        picker.first.scroll_into_view_if_needed()
+    else:
+        page.locator(".po-opt:has-text('Seconds')").first.scroll_into_view_if_needed()
+    time.sleep(1)
+    page.screenshot(path=os.path.join(out, "%s_r19_battle.png" % prefix))
+    if prefix != "after":
+        return
+    picker.first.locator("select").first.select_option("tour")
+    time.sleep(1.5)
+    health = page.locator("span.k:text-is('Health') + span input").first
+    health.fill("60")
+    health.press("Enter")
+    time.sleep(2)
+    picker.first.scroll_into_view_if_needed()
+    time.sleep(1)
+    page.screenshot(path=os.path.join(out, "after_r19_tournament.png"))
+    page.locator(".po-opt:has-text('Lit shot harm')").first.scroll_into_view_if_needed()
+    time.sleep(1)
+    page.screenshot(path=os.path.join(out, "after_r19_tournament_fight.png"))
+    st = json.load(open(os.path.join(project, ".staged_changes.json"), encoding="utf-8"))["battle"]
+    print("staged: health", st.get("health"), "tour_set health", (st.get("tour_set") or {}).get("health"), flush=True)
 
 
 def r18(api, page, project, out, prefix):

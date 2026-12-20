@@ -26,8 +26,14 @@ INTRO = ("JJP machines and other PCs on this network can borrow these keys. "
          "One key serves one user at a time.")
 GAME_TIP = ("The game this key is for. Windows cannot tell the keys apart, so "
             "the name is kept for the USB port. Name it again after moving "
-            "the key to another port. PAD's Find the key's game names it "
-            "for you when it finds the game.")
+            "the key to another port. Find the key's game names it for "
+            "you.")
+FIND_TIP = ("Tries this key on each JJP game image PAD knows and picks the "
+            "game it opens. Each try starts that game for a few seconds, with "
+            "no window and no sound. Press it again to stop.")
+FIND_LABEL = "Find the key's game"
+FIND_STOP_LABEL = "Stop searching"
+FIND_STOPPING_LABEL = "Stopping…"
 TAKE_BACK_TIP = ("Takes the key away from whoever is using it. Their game "
                  "stops as if the key were pulled out.")
 SHARE_TIP = ("Lets the network borrow the keys plugged in now. Windows asks "
@@ -72,7 +78,23 @@ def machines_text(directory, now=None):
             for ip, h in seen if h.get("game") and now - h["t"] < 24 * 3600]
 
 
-def view(directory, firewall=True, message="", startup=False, others=None):
+def find_label(search, key):
+    if search is None or not search.searching(key.instance):
+        return FIND_LABEL
+    return FIND_STOPPING_LABEL if search.stopping else FIND_STOP_LABEL
+
+
+def can_find(directory, search, key):
+    """Can the Find button be pressed for *key*?  Not while another machine
+    has it, nor while another key is searched."""
+    if key.client and not core.is_this_pc(key.client, directory._local):
+        return False
+    return search is None or not search.running() \
+        or search.instance == key.instance
+
+
+def view(directory, firewall=True, message="", startup=False, others=None,
+         search=None):
     """Everything the page shows, as plain data."""
     keys = list(directory.keys)
     choices = directory.game_choices()
@@ -82,7 +104,11 @@ def view(directory, firewall=True, message="", startup=False, others=None):
                   "port": "USB port %s" % k.busid,
                   "status": status_text(directory, k),
                   "free": k.shared and not k.client,
-                  "used": bool(k.client)} for k in keys],
+                  "used": bool(k.client),
+                  "find": find_label(search, k),
+                  "can_find": can_find(directory, search, k),
+                  "finding": bool(search and search.searching(k.instance))}
+                 for k in keys],
         "games": sorted(([g, n] for g, n in choices.items()),
                         key=lambda p: p[1].lower()),
         "empty": "" if keys else (NO_KEYS if directory.usbipd else NO_USBIPD),
@@ -96,7 +122,7 @@ def view(directory, firewall=True, message="", startup=False, others=None):
         "others_intro": OTHERS_INTRO, "no_others": NO_OTHERS,
         "tips": {"game": GAME_TIP, "back": TAKE_BACK_TIP, "share": SHARE_TIP,
                  "startup": STARTUP_TIP, "add": ADD_TIP,
-                 "forget": FORGET_TIP},
+                 "forget": FORGET_TIP, "find": FIND_TIP},
     }
 
 
@@ -110,13 +136,18 @@ class Api:
         self._message = ""
         self._busy = threading.Lock()
         self._firewall = None
+        from .find import KeySearch
+        self._search = KeySearch(directory)
 
     def state(self):
         if self._firewall is None:
             self._firewall = core.firewall_open()
         self._others.check_soon()
+        if self._search.running() or self._search.message:
+            self._message, self._search.message = \
+                self._search.message or self._message, ""
         return view(self._dir, self._firewall, self._message,
-                    core.starts_with_windows(), self._others)
+                    core.starts_with_windows(), self._others, self._search)
 
     def add_other(self, text):
         try:
@@ -134,6 +165,12 @@ class Api:
 
     def name_key(self, instance, game):
         self._dir.set_game(str(instance), str(game or ""))
+        return self.state()
+
+    def find_game(self, instance):
+        """Find the key's game (PAD-2219): start the search for this key,
+        or stop it when it is running."""
+        self._message = self._search.press(str(instance))
         return self.state()
 
     def _background(self, work, said):
@@ -187,6 +224,8 @@ p{margin:0 0 12px;color:#A8AEB6}
 .key img{width:64px;height:64px;flex:none}
 .what{flex:1;min-width:0}
 .port{color:#8A919A;font-size:12px;margin-left:10px}
+.what .port{display:block;margin:4px 0 0 2px}
+[data-find]{min-width:168px}
 .status{margin-top:6px}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;
  margin-right:7px;background:#8A919A}
@@ -234,6 +273,7 @@ function draw(s){
           ${s.games.map(g=>`<option value="${esc(g[0])}" ${g[0]===k.game?"selected":""}>${esc(g[1])}</option>`).join("")}
         </select><span class="port">${esc(k.port)}</span>
         <div class="status"><span class="dot"></span>${esc(k.status)}</div></div>
+        <button data-find="${esc(k.id)}" title="${esc(s.tips.find)}" ${k.can_find?"":"disabled"}>${esc(k.find)}</button>
         <button data-back="${esc(k.busid)}" title="${esc(s.tips.back)}" ${k.used?"":"disabled"}>Take back</button>
       </div>`).join("") || `<p>${esc(s.empty)}</p>`;
   }
@@ -261,6 +301,7 @@ document.addEventListener("change", e => {
   if(e.target.id==="startup") api().start_with_windows(e.target.checked).then(draw);
 });
 document.addEventListener("click", e => {
+  if(e.target.dataset.find) api().find_game(e.target.dataset.find).then(draw);
   if(e.target.dataset.back) api().take_back(e.target.dataset.back).then(draw);
   if(e.target.id==="share") api().share().then(draw);
   if(e.target.dataset.forget) api().forget_other(e.target.dataset.forget).then(draw);
@@ -355,6 +396,7 @@ def main(argv=None):
             pass
         directory.close()
         return 0
+    api = Api(directory)
     try:
         core.refresh_start_with_windows()
     except Exception:                                      # noqa: BLE001
@@ -368,7 +410,6 @@ def main(argv=None):
         winbrand.name_process(group)
     except Exception:                                      # noqa: BLE001
         winbrand = None
-    api = Api(directory)
     directory.on_view = api.state
     win = webview.create_window(
         TITLE, html=page(), js_api=api, width=700, height=620,
@@ -421,6 +462,7 @@ def main(argv=None):
                       icon=KEY_ICON if os.path.isfile(KEY_ICON) else None)
     finally:
         stop.set()
+        api._search.close()             # a key lent to a search goes back
         if icon is not None:
             try:
                 icon.stop()

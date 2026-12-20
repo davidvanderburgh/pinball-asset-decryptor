@@ -158,7 +158,7 @@ def test_sharing_binds_each_port_and_opens_the_directory():
 def test_the_page_can_only_call_what_it_should(tmp_path):
     api = tray.Api(_directory(tmp_path))
     public = sorted(n for n in dir(api) if not n.startswith("_"))
-    assert public == ["add_other", "forget_other", "name_key", "share",
+    assert public == ["add_other", "find_game", "forget_other", "name_key", "share",
                       "start_with_windows", "state", "take_back"]
 
 

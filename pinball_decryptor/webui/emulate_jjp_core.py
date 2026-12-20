@@ -775,3 +775,197 @@ def probe_candidates(current, history=(), guesses=(), scan_dirs=True):
     def rank(item):
         return order.index(item[0]) if item[0] in order else len(order)
     return sorted(found, key=rank)    # stable: the rest keep their order
+
+
+# ---------------------------------------------------------------------------
+# The search itself (PAD-2216), shared by the Emulate tab's Find the key's
+# game and the key server's button for each key (PAD-2219).  The callers
+# bring how to run the rig and where to say what is happening.
+# ---------------------------------------------------------------------------
+
+def probe_cmd(iso):
+    """The rig command that tries the key on *iso* (watch.sh, JJP_PROBE=1:
+    a private display, no sound)."""
+    from ..core import rigslot
+    return rig_cmd_root("watch.sh", iso,
+                        env=["JJP_PROBE=1"] + rigslot.board_env()
+                        + rigslot.quiet_env())
+
+
+def probe_image(iso, run, on_line=None):
+    """Start *iso*'s game just long enough to see if the key opens it.
+
+    ``run(cmd, timeout, on_line)`` runs the rig command, feeding each line
+    printed, and returns its exit code.  Returns ``(kind, why, key_ids)``:
+    kind is "accepted", "refused", "nokey" or "failed" (the game could not
+    be tried; *why* says why); key_ids are the KEYID: lines seen."""
+    got = {}
+    ids = []
+
+    def line(text):
+        if on_line is not None:
+            on_line(text)
+        kid = parse_key_id(text)
+        if kid and kid not in ids:
+            ids.append(kid)
+        seen = parse_probe(text)
+        if seen and "kind" not in got:
+            got["kind"], got["why"] = seen[0], seen[2]
+
+    rc = run(probe_cmd(iso), 1800, line)
+    if "kind" in got:
+        return got["kind"], got["why"], ids
+    if rc == 75:
+        return "failed", "another session is using the JJP rig", ids
+    if rc == 5:
+        return "nokey", "", ids
+    return "failed", "the rig stopped (exit %s)" % rc, ids
+
+
+def known_first(todo, tried, known, log=None):
+    """The images still to try, the key's remembered game first.  *known*
+    is ``(title, iso)`` from known_key."""
+    title, iso = known or ("", "")
+    if not title or title in tried:
+        return todo
+    out = put_first(todo, title, iso)
+    if log is not None and out and out[0][1] == title \
+            and (not todo or todo[0] != out[0]):
+        log("JJP: this key opened %s before: trying it next." % title)
+    return out
+
+
+NO_KEY_SEEN = ("No security key is visible to the game, so no image can open "
+               "it. Plug the key in and try again.")
+
+
+def search_key(todo, probe, say, log, stopped, known=None):
+    """Try the key on each image in *todo* (probe_candidates' list) until
+    one opens.
+
+    ``probe(iso, display)`` -> ``(kind, why, key_ids)`` (probe_image);
+    ``say(msg, bad=False)`` shows progress; ``log(line)`` logs;
+    ``stopped()`` is True once the user pressed Stop; ``known(key_id)`` ->
+    ``(title, iso)`` remembered for a key ID.  Returns a dict: kind
+    ("found", "nokey", "stopped" or "none"), display and iso of the game
+    found, tried (the games tried) and key_id (the key seen in the last
+    run, when there was exactly one).  Says everything but the find."""
+    todo = list(todo)
+    tried = []
+    out = {"kind": "none", "display": "", "iso": "", "tried": tried,
+           "key_id": None}
+    i = 0
+    while i < len(todo):
+        _key, display, iso = todo[i]
+        i += 1
+        if stopped():
+            say("Search stopped. Tried %s." % ", ".join(tried) if tried
+                else "Search stopped.")
+            log("JJP: finding the key's game: stopped.")
+            out["kind"] = "stopped"
+            return out
+        say("Trying %s (%d of %d)…" % (display, i, len(todo)))
+        log("JJP: trying the key on %s (%s)." % (display, iso))
+        kind, why, ids = probe(iso, display)
+        out["key_id"] = ids[0] if len(ids) == 1 else None
+        tried.append(display)
+        if kind == "accepted":
+            out.update(kind="found", display=display, iso=iso)
+            return out
+        if kind == "nokey":
+            say(NO_KEY_SEEN, True)
+            out["kind"] = "nokey"
+            return out
+        if kind == "refused":
+            log("JJP: %s does not open with this key." % display)
+            if known is not None:
+                todo[i:] = known_first(todo[i:], tried, known(out["key_id"]),
+                                       log)
+        else:
+            log("JJP: %s could not be tried%s." % (
+                display, ": " + why if why else ""))
+    say("None of your %d JJP image(s) opens this key. Add the image for its "
+        "game and try again." % len(tried), True)
+    log("JJP: no image opened the key. Tried: %s." % ", ".join(tried))
+    return out
+
+
+def stream_run(cmd, timeout, on_line=None):
+    """Run a rig command with no window, feeding each non-empty line to
+    *on_line* as it is printed; killed after *timeout* seconds.  Returns the
+    exit code, or None when it could not start."""
+    import threading
+    try:
+        proc = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL, bufsize=1, universal_newlines=True,
+            encoding="utf-8", errors="replace",
+            creationflags=_rig.CREATE_FLAGS)
+    except Exception:                                      # noqa: BLE001
+        return None
+    killer = threading.Timer(timeout, proc.kill)
+    killer.daemon = True
+    killer.start()
+    try:
+        for line in proc.stdout:
+            line = line.rstrip()
+            if line and on_line is not None:
+                try:
+                    on_line(line)
+                except Exception:                          # noqa: BLE001
+                    pass
+    finally:
+        killer.cancel()
+        proc.stdout.close()
+        proc.wait()
+    return proc.returncode
+
+
+def attach_busid_cmd(busid):
+    """Hand the key in USB port *busid* to WSL (the key server knows each
+    key by its port; usbipd's hardware-id attach picks any key)."""
+    exe = usbipd_path()
+    return [exe, "attach", "--wsl", "--busid", str(busid)] if exe else None
+
+
+def detach_busid_cmd(busid):
+    exe = usbipd_path()
+    return [exe, "detach", "--busid", str(busid)] if exe else None
+
+
+def pad_settings():
+    """PAD's saved settings, read only ({} when there are none).  For the
+    key server, a process of its own: it never writes them, as PAD rewrites
+    the whole file from what it holds."""
+    import json
+    from ..core import config
+    try:
+        with open(config.SETTINGS_FILE, encoding="utf-8") as f:
+            st = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return st if isinstance(st, dict) else {}
+
+
+def image_history(settings):
+    """The JJP images PAD opened before: the Emulate tab's, then Extract's."""
+    hist = ((settings or {}).get("path_history") or {}).get("jjp") or {}
+    return list(hist.get("jjp_emulate_iso") or []) \
+        + list(hist.get("extract_input") or [])
+
+
+def key_in_wsl():
+    """Does WSL see a JJP key now?  (usbipd's attach is asynchronous.)"""
+    try:
+        out = subprocess.run(
+            ["wsl.exe", "-e", "bash", "-lc",
+             "for d in /sys/bus/usb/devices/*; do "
+             "[ -f $d/idVendor ] || continue; "
+             "[ \"$(cat $d/idVendor)\" = 0529 ] && "
+             "[ \"$(cat $d/idProduct)\" = 0001 ] && { echo yes; exit 0; }; "
+             "done; echo no"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30,
+            stdin=subprocess.DEVNULL, creationflags=_rig.CREATE_FLAGS)
+        return b"yes" in out.stdout
+    except Exception:                                      # noqa: BLE001
+        return False

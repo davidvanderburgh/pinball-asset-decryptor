@@ -4598,6 +4598,12 @@ PREVIEW_HELP = {
     # (core/preview.RELEASED), read through sections_for like the Modes tips
     "vpx": {
         "Visual Pinball": [
+            # PAD-2226: the same notice the tab opens with
+            ("No longer developed",
+             "PAD is no longer developing Visual Pinball support. What is here keeps working as it "
+             "is, but there will be no new tables, maps, platforms or fixes for it, and VPX questions "
+             "and requests sent to PAD are not answered. For help, tables and maps, go to the "
+             "spike2-vpx and Unspike communities. They are not part of PAD."),
             ("What it's for",
              "Play a Visual Pinball table with the real Stern game behind it. The game "
              "from your own card image runs in the emulator; the table is its playfield. "

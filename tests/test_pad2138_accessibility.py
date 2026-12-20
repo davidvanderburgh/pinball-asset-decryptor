@@ -2,6 +2,7 @@
 layer in core (Stern still re-exports it), the title.cfg keys and their checks, the operator rows, the spoken words in
 the mode folder, pinHeck left out with its reason, the parity row and MODES.md."""
 import os
+import subprocess
 import sys
 
 import pytest
@@ -261,3 +262,18 @@ def test_pb_runtime_rows_and_hooks():
     for s in (b"COLOR BLIND", b"SPOKEN SCORES", b"spoken scores: the left flipper button held in attract",
               b"colour-blind inserts: lamp %d shown %06x for the game's %06x"):
         assert s in so, s
+
+
+def test_jjp_runtime_compiles(tmp_path):
+    """jjpmodes.c builds at Write time on the user's machine: a lost brace (PAD-2131's merge dropped one) breaks
+    every JJP mode build, and no other test here compiled it without gcc."""
+    cc = _cc()
+    if not cc:
+        pytest.skip("no C compiler")
+    tgt = ["-target", "x86_64-linux-gnu"] if "ziglang" in cc else []
+    eng = os.path.join(ROOT, "pinball_decryptor", "core", "video_mode", "engine")
+    r = subprocess.run(cc + tgt + ["-c", "-fPIC", "-O0", "-std=gnu11", "-Werror=implicit-function-declaration",
+                                   "-w", "-I", eng, "-o", str(tmp_path / "m.o"),
+                                   os.path.join(ROOT, "tools", "jjp_emu", "jjpmodes.c")],
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    assert r.returncode == 0, r.stdout[-2000:]

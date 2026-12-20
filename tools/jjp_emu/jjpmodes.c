@@ -1048,6 +1048,7 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "competition")) {                      /* PAD-2131: a row of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: competition belongs in title.cfg (ignored)", m->file);
         else cp_cfg(v);
+    }
     else if (!strcmp(k, "practice")) {                         /* PAD-2132: a row of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: practice belongs in title.cfg (ignored)", m->file);
         else pr_cfg(v);

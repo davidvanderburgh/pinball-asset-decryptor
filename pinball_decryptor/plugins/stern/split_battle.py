@@ -626,9 +626,31 @@ def defaults(game, port_text=""):
     })
 
 
+#: round 19 (DoomWalrus666: "all the game elements can be set differently for tournament setup"): the fight numbers
+#: the Battle Tournament has a set of its own of (``tour_set``); the show (fighters, allies, fonts, music) is shared
+TOUR_KEYS = ("health", "damage", "power", "card", "victory", "rounds", "combo")
+
+
+def tour_of(cfg):
+    """The numbers the tournament plays by: its own set over the normal battle's (all of them when it has none)."""
+    own = cfg.get("tour_set") if isinstance(cfg.get("tour_set"), dict) else {}
+    return {k: copy.deepcopy(own[k] if k in own else cfg.get(k)) for k in TOUR_KEYS}
+
+
 def clean(cfg):
     """The settings with every field there and in range (what is saved and what the card gets)."""
     cfg = cfg if isinstance(cfg, dict) else {}
+    out = _clean(cfg)
+    own = cfg.get("tour_set") if isinstance(cfg.get("tour_set"), dict) else {}
+    if own:             # round 19: cleaned with the same ranges, over the normal set; none = the normal set
+        t = _clean(dict(cfg, **{k: own[k] for k in TOUR_KEYS if k in own}))
+        out["tour_set"] = {k: t[k] for k in TOUR_KEYS}
+    else:
+        out["tour_set"] = {}
+    return out
+
+
+def _clean(cfg):
     sides = cfg.get("sides") if isinstance(cfg.get("sides"), list) else []
     out_sides = []
     for k in range(2):
@@ -752,11 +774,15 @@ def problems(cfg, shot_names=None):
             if bad:
                 out.append("%s's shot%s %s %s not on this game." % (who, "s" if len(bad) > 1 else "", ", ".join(bad),
                                                                    "are" if len(bad) > 1 else "is"))
-    for k, r in enumerate(cfg["rounds"]):
-        bad = [s for s in r.get("swap") or [] if names is not None and s not in names]
-        if bad:
-            out.append("Round %d's swapping shot%s %s %s not on this game." % (
-                k + 1, "s" if len(bad) > 1 else "", ", ".join(bad), "are" if len(bad) > 1 else "is"))
+    sets = [("", cfg["rounds"])]
+    if cfg.get("tournament") and cfg.get("tour_set"):
+        sets.append(("Battle Tournament: ", tour_of(cfg)["rounds"]))      # round 19
+    for pre, rounds in sets:
+        for k, r in enumerate(rounds):
+            bad = [s for s in r.get("swap") or [] if names is not None and s not in names]
+            if bad:
+                out.append("%sRound %d's swapping shot%s %s %s not on this game." % (
+                    pre, k + 1, "s" if len(bad) > 1 else "", ", ".join(bad), "are" if len(bad) > 1 else "is"))
     both = set(cfg["sides"][0]["shots"]) & set(cfg["sides"][1]["shots"])
     if both:
         out.append("%s cannot belong to both players." % ", ".join(sorted(both)))
@@ -838,20 +864,7 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     if cfg.get("loading"):                                       # PAD-2200: the loading picture's least seconds
         L.append("loading %d" % cfg.get("loading_secs", LOADING_DEFAULT))
     L.append("outline %s" % dict((k, h) for k, _l, h in OUTLINES)[cfg["outline"]])   # round 16: the text's rim
-    for k, r in enumerate(cfg["rounds"]):
-        L.append("round %d %d %s %d %d %d %d %d %d 2 %s %s %d %d %s %s %d" % (     # round 7: the 2x group, the 3x
-            k + 1, r["seconds"], r["lit"], r["count"], r["every"], r["bonus"], r["balls"], r["add_balls"], r["add_at"],
-            r["bonus_look"], r["bonus_move"], r["bonus_every"],
-            r["bonus3"], r["bonus3_look"], r["bonus3_move"], r["bonus3_every"])
-            + " %d %s %s %d" % (r["bonus4"], r["bonus4_look"], r["bonus4_move"], r["bonus4_every"]))   # round 14: 4x
-        if r.get("swap"):                         # round 9: "swap <round> <mask> <seconds> <first player>"
-            mask = 0
-            for n in r["swap"]:
-                mask |= int(shot_masks[n])
-            L.append("swap %d 0x%x %d %d" % (k + 1, mask, r["swap_every"], r["swap_first"]))
-    c = cfg["combo"]
-    L.append("combo %d %d %d %d %d %d %d %d %d" % (int(c["on"]), c["count"], c["first"], c["grow"], c["seconds"],
-                                                    c["show"], c["heal"], c["intro"], c["pause"]))
+    L.extend(_round_lines(cfg, shot_masks))
     for k, s in enumerate(cfg["sides"]):
         mask = 0
         for n in s["shots"]:
@@ -879,6 +892,12 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
         L.append("fsound %d %d %s %s" % (k + 1, i + 1, which, cue))
     L.append("allies %s" % ("on" if cfg["allies_on"] else "off"))      # round 18
     L.append("tournament %s" % ("on" if cfg["tournament"] else "off"))
+    if cfg["tournament"]:            # round 19: the tournament's own numbers, last ("tour <line>"; the runtime reads
+        t = tour_of(cfg)             # them into its tournament set)
+        L.append("tour numbers %d %d %d" % (t["health"], t["damage"], t["power"]))
+        L.append("tour card %d" % t["card"])
+        L.append("tour end %d" % t["victory"])
+        L.extend("tour " + x for x in _round_lines(t, shot_masks))
     snd = dict(((int(a[0]), int(a[1])), a[2] if len(a) > 2 else ally_cue(int(a[0]), int(a[1]))) for a in ally_sounds)
     for k, side in enumerate(cfg["allies"]):
         for i, a in enumerate(side):        # "ally <side> <n> <rgb> <kind> <value> <trigger> <tvalue> <uses> <pic|->
@@ -894,6 +913,29 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
             L.append("music %s %s" % (key, music[key]))
     return "\n".join(L) + "\n"
 
+
+def _round_lines(cfg, shot_masks):
+    """The ``round``, ``swap`` and ``combo`` lines of a set of fight numbers (the normal battle's, or round 19 the
+    tournament's)."""
+    L = []
+    for k, r in enumerate(cfg["rounds"]):
+        L.append("round %d %d %s %d %d %d %d %d %d 2 %s %s %d %d %s %s %d" % (     # round 7: the 2x group, the 3x
+            k + 1, r["seconds"], r["lit"], r["count"], r["every"], r["bonus"], r["balls"], r["add_balls"], r["add_at"],
+            r["bonus_look"], r["bonus_move"], r["bonus_every"],
+            r["bonus3"], r["bonus3_look"], r["bonus3_move"], r["bonus3_every"])
+            + " %d %s %s %d" % (r["bonus4"], r["bonus4_look"], r["bonus4_move"], r["bonus4_every"]))   # round 14: 4x
+        if r.get("swap"):                         # round 9: "swap <round> <mask> <seconds> <first player>"
+            mask = 0
+            for n in r["swap"]:
+                mask |= int(shot_masks[n])
+            L.append("swap %d 0x%x %d %d" % (k + 1, mask, r["swap_every"], r["swap_first"]))
+    L.append(_combo_line(cfg["combo"]))
+    return L
+
+
+def _combo_line(c):
+    return "combo %d %d %d %d %d %d %d %d %d" % (int(c["on"]), c["count"], c["first"], c["grow"], c["seconds"],
+                                                  c["show"], c["heal"], c["intro"], c["pause"])
 
 # ---- edits from the Play options page -----------------------------------------------------------------------------
 
@@ -914,6 +956,17 @@ def set_path(cfg, path, value):
     keys = [int(k) if k.lstrip("-").isdigit() else k for k in str(path).split(".") if k != ""]
     if not keys:
         raise BattleError("Nothing to set.")
+    if keys[0] == "tour":                # round 19: the tournament's own numbers ("tour.health", "tour.rounds.0.seconds")
+        if len(keys) == 1:               # "tour" = None: back to the normal battle's numbers
+            if value is not None:
+                raise BattleError("No such field: %s" % path)
+            out["tour_set"] = {}
+            return clean(out)
+        if keys[1] not in TOUR_KEYS:
+            raise BattleError("No such field: %s" % path)
+        if not out.get("tour_set"):      # the first edit starts it as a copy of the normal battle's
+            out["tour_set"] = tour_of(out)
+        keys[0] = "tour_set"
     node = out
     for i, k in enumerate(keys[:-1]):
         nxt = keys[i + 1]
@@ -1121,6 +1174,7 @@ def page_state(project, game, port_text):
     names = [n for n, _x in port_shot_places(port_text)] if port_text else []
     return {
         "offered": True, "on": cfg["on"], "cfg": cfg,
+        "tour": tour_of(cfg), "tour_own": bool(cfg.get("tour_set")),       # round 19: the tournament's numbers
         "problems": problems(cfg, names or None),
         "shots": [n for n in names if not _NOT_PICKED.search(n)],
         "one_colour": [n for n in one_colour_shots(port_text) if not _NOT_PICKED.search(n)] if port_text else [],

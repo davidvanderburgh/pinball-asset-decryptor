@@ -131,6 +131,29 @@ static struct {
     int na[2], allies_on;                    /* ... how many; "allies on" (the owner's Allies tick box) */
     int tourney_on;                          /* round 18: "tournament on" - the start menu offers the tournament too */
 } cfg;
+/* round 19 (DoomWalrus666: "all the game elements can be set differently for tournament setup"): the numbers a fight
+ * plays by, a set for the normal battle and one for the tournament ("tour <line>" lines in battle.cfg; with none, the
+ * tournament plays by the normal set). cfg holds the fight's own set: on_pick loads it. */
+struct play { unsigned health, damage, power, card, end_s; struct round r[3];
+              unsigned combo_on, combo_count, combo_first, combo_grow, combo_secs, combo_show, combo_heal;
+              unsigned combo_intro, combo_pause; };
+static struct play play_norm, play_tour;
+static void play_save(struct play *p)
+{
+    p->health = cfg.health; p->damage = cfg.damage; p->power = cfg.power; p->card = cfg.card; p->end_s = cfg.end_s;
+    __builtin_memcpy(p->r, cfg.r, sizeof p->r);
+    p->combo_on = cfg.combo_on; p->combo_count = cfg.combo_count; p->combo_first = cfg.combo_first;
+    p->combo_grow = cfg.combo_grow; p->combo_secs = cfg.combo_secs; p->combo_show = cfg.combo_show;
+    p->combo_heal = cfg.combo_heal; p->combo_intro = cfg.combo_intro; p->combo_pause = cfg.combo_pause;
+}
+static void play_load(const struct play *p)
+{
+    cfg.health = p->health; cfg.damage = p->damage; cfg.power = p->power; cfg.card = p->card; cfg.end_s = p->end_s;
+    __builtin_memcpy(cfg.r, p->r, sizeof cfg.r);
+    cfg.combo_on = p->combo_on; cfg.combo_count = p->combo_count; cfg.combo_first = p->combo_first;
+    cfg.combo_grow = p->combo_grow; cfg.combo_secs = p->combo_secs; cfg.combo_show = p->combo_show;
+    cfg.combo_heal = p->combo_heal; cfg.combo_intro = p->combo_intro; cfg.combo_pause = p->combo_pause;
+}
 static unsigned char drawn_f[2][NF];   /* PAD-2169: fighters whose card the app drew (battle.cfg `drawn` lines) */
 
 static const char *const SLOTS[NSLOT] = { "intro", "round1", "round2", "combo", "round3", "ending", "select" };
@@ -196,9 +219,20 @@ static void parse(void)
     cfg.end_s = 8;
     cfg.load_s = -1;
     cfg.outline = PM_RGB(255, 255, 255);
+    int in_tour = 0, have_tour = 0;
     while (*s) {
         const char *line = s;
+        int is_tour;
         s = word(s, w, sizeof w);
+        is_tour = s_eq(w, "tour");             /* round 19: "tour <numbers|card|end|round|swap|combo ...>" */
+        if (is_tour) s = word(s, w, sizeof w);
+        if (is_tour != in_tour) {              /* cfg holds the set the line is for while it is read */
+            if (is_tour) {
+                if (!have_tour) { play_save(&play_tour); have_tour = 1; }   /* starts as the normal set */
+                play_save(&play_norm); play_load(&play_tour);
+            } else { play_save(&play_tour); play_load(&play_norm); }
+            in_tour = is_tour;
+        }
         if (s_eq(w, "battle")) cfg.on = 1;
         else if (s_eq(w, "title")) field(s, cfg.title, sizeof cfg.title);
         else if (s_eq(w, "gfx")) word(s, cfg.gfx, sizeof cfg.gfx);
@@ -414,6 +448,9 @@ static void parse(void)
         while (*s && *s != '\n') s++;
         if (*s) s++;
     }
+    if (in_tour) { play_save(&play_tour); play_load(&play_norm); }
+    play_save(&play_norm);
+    if (!have_tour) play_tour = play_norm;     /* no "tour" lines: the tournament plays by the normal set */
     if (!cfg.title[0]) s_cpy(cfg.title, sizeof cfg.title, "KAIJU BATTLE", 32);
 }
 
@@ -2369,6 +2406,10 @@ static int on_pick(unsigned slot)
     }
     b.tourney = slot_tourney >= 0 && slot == (unsigned)slot_tourney;    /* round 18 */
     pm_log("battle: picked (challenge %u)%s", slot, b.tourney ? " - the tournament" : "");
+    play_load(b.tourney ? &play_tour : &play_norm);   /* round 19: the fight's own numbers */
+    pm_log("battle: %s set - health %u, lit hit %u, power %u, rounds %u/%u/%u s, combo %s", b.tourney ? "tournament"
+           : "normal", cfg.health, cfg.damage, cfg.power, cfg.r[0].secs, cfg.r[1].secs, cfg.r[2].secs,
+           cfg.combo_on ? "on" : "off");
     b.phase = P_WAIT;
     return 1;
 }

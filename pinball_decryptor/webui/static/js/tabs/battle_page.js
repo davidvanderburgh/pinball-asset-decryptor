@@ -22,7 +22,7 @@ function FileBtn({ path, kind, file, label, tip }) {
   </span>`;
 }
 
-function RoundsCard({ b }) {
+function RoundsCard({ b, pre = "" }) {
   const c = b.cfg;
   return html`<${Card} cls="po-opt" title="Rounds">
     <p class="po-does">A lit shot hurts the rival and fills your power bar. When a round's time is up the flippers stop
@@ -31,14 +31,14 @@ function RoundsCard({ b }) {
       <th>Balls</th><th>Add balls</th><th>At second</th></tr></thead>
     <tbody>${c.rounds.map((r, i) => html`<tr key=${i}>
       <td><b>Round ${i + 1}</b></td>
-      <td><${NumField} value=${r.seconds} path=${`rounds.${i}.seconds`} min=10 max=300 title="How long the round lasts." /></td>
-      <td><${Select} sm width=${150} value=${r.lit} options=${b.lit_kinds} onChange=${(v) => set(`rounds.${i}.lit`, v)}
+      <td><${NumField} value=${r.seconds} path=${`${pre}rounds.${i}.seconds`} min=10 max=300 title="How long the round lasts." /></td>
+      <td><${Select} sm width=${150} value=${r.lit} options=${b.lit_kinds} onChange=${(v) => set(`${pre}rounds.${i}.lit`, v)}
         title="All lit: every one of a player's shots is lit. A few, moving on: a few lit at a time, moving to others every few seconds. A few at random: a few lit at random, each hit lights others." /></td>
-      <td>${r.lit === "all" ? "-" : html`<${NumField} value=${r.count} path=${`rounds.${i}.count`} min=1 max=6 title="How many of each player's shots are lit at once." />`}</td>
-      <td>${r.lit === "rotate" ? html`<${NumField} value=${r.every} path=${`rounds.${i}.every`} min=3 max=60 title="Seconds before the lit shots move on." />` : "-"}</td>
-      <td><${NumField} value=${r.balls} path=${`rounds.${i}.balls`} min=1 max=4 title="Balls in play from the start of the round." /></td>
-      <td><${NumField} value=${r.add_balls} path=${`rounds.${i}.add_balls`} min=0 max=3 title="Balls added during the round." /></td>
-      <td>${r.add_balls ? html`<${NumField} value=${r.add_at} path=${`rounds.${i}.add_at`} min=0 max=${r.seconds} title="Seconds into the round when the balls are added." />` : "-"}</td>
+      <td>${r.lit === "all" ? "-" : html`<${NumField} value=${r.count} path=${`${pre}rounds.${i}.count`} min=1 max=6 title="How many of each player's shots are lit at once." />`}</td>
+      <td>${r.lit === "rotate" ? html`<${NumField} value=${r.every} path=${`${pre}rounds.${i}.every`} min=3 max=60 title="Seconds before the lit shots move on." />` : "-"}</td>
+      <td><${NumField} value=${r.balls} path=${`${pre}rounds.${i}.balls`} min=1 max=4 title="Balls in play from the start of the round." /></td>
+      <td><${NumField} value=${r.add_balls} path=${`${pre}rounds.${i}.add_balls`} min=0 max=3 title="Balls added during the round." /></td>
+      <td>${r.add_balls ? html`<${NumField} value=${r.add_at} path=${`${pre}rounds.${i}.add_at`} min=0 max=${r.seconds} title="Seconds into the round when the balls are added." />` : "-"}</td>
     </tr>`)}</tbody></table>
     <h4 class="bt-h">Bonus shots</h4>
     <p class="po-does">Some of each player's lit shots can be bonus shots. A hit on one does 2x or 3x the harm and
@@ -49,31 +49,31 @@ function RoundsCard({ b }) {
     <tbody>${c.rounds.flatMap((r, i) => [["bonus", 2], ["bonus3", 3], ["bonus4", 4]].map(([g, x]) => html`<tr key=${`${i}-${g}`}>
       <td>${x === 2 ? html`<b>Round ${i + 1}</b>` : ""}</td>
       <td>${x}x</td>
-      <td><${NumField} value=${r[g]} path=${`rounds.${i}.${g}`} min=0 max=${b.bonus_max || 4}
+      <td><${NumField} value=${r[g]} path=${`${pre}rounds.${i}.${g}`} min=0 max=${b.bonus_max || 4}
         title=${`How many of each player's lit shots are ${x}x bonus shots. 0 gives this round none.`} /></td>
       ${r[g] ? html`
       <td><${Select} sm width=${100} value=${r[`${g}_look`]} options=${b.bonus_looks || []}
         title="How the shot's insert shows. Blinking flashes it fast. Fading glows it up and down. Strobe gives three quick flashes, then a rest. Heartbeat beats twice, then rests. Color and white swaps between the player's color and white. Chasing lights the bonus shots one at a time in turn."
-        onChange=${(v) => set(`rounds.${i}.${g}_look`, v)} /></td>
+        onChange=${(v) => set(`${pre}rounds.${i}.${g}_look`, v)} /></td>
       <td><${Select} sm width=${130} value=${r[`${g}_move`]} options=${b.bonus_moves || []}
         title="Stay put: the shots stay where they are. Move when hit: a shot moves to another lit shot once it is hit. Move in time: they move every few seconds. Both: they do both."
-        onChange=${(v) => set(`rounds.${i}.${g}_move`, v)} /></td>
+        onChange=${(v) => set(`${pre}rounds.${i}.${g}_move`, v)} /></td>
       <td>${r[`${g}_move`] === "time" || r[`${g}_move`] === "both" ? html`<${NumField} value=${r[`${g}_every`]}
-        path=${`rounds.${i}.${g}_every`} min=2 max=60 title="Seconds before these shots move to other lit shots." />` : "-"}</td>`
+        path=${`${pre}rounds.${i}.${g}_every`} min=2 max=60 title="Seconds before these shots move to other lit shots." />` : "-"}</td>`
       : html`<td>-</td><td>-</td><td>-</td>`}
     </tr>`))}</tbody></table>
     ${c.rounds.map((r, i) => r.lit !== "all" && (r.bonus || 0) + (r.bonus3 || 0) + (r.bonus4 || 0) > r.count ? html`<p class="po-does" key=${`over-${i}`}>
       Round ${i + 1} lights only ${r.count} shot${r.count === 1 ? "" : "s"} at a time, so it can't show
       all ${(r.bonus || 0) + (r.bonus3 || 0) + (r.bonus4 || 0)} bonus shots. The 4x shots get the lit shots first, then the 3x.</p>` : null)}
-    <${SwapRows} b=${b} />
+    <${SwapRows} b=${b} pre=${pre} />
   <//>`;
 }
 
 // PAD-2078 round 9 (DoomWalrus666): shots that belong to player 1 for a while, then player 2, back and forth
-function SwapRows({ b }) {
+function SwapRows({ b, pre = "" }) {
   const c = b.cfg;
   const first = [{ value: "1", label: "Player 1" }, { value: "2", label: "Player 2" }];
-  const toggle = (i, r, n, on) => set(`rounds.${i}.swap`, on ? [...r.swap, n] : r.swap.filter((x) => x !== n));
+  const toggle = (i, r, n, on) => set(`${pre}rounds.${i}.swap`, on ? [...r.swap, n] : r.swap.filter((x) => x !== n));
   return html`<h4 class="bt-h">Shots that change hands</h4>
     <p class="po-does">Tick shots to pass them back and forth between the players during a round. A ticked shot
       belongs to one player for the seconds you set, then to the other. It stays lit in its holder's color and
@@ -84,46 +84,46 @@ function SwapRows({ b }) {
       <td><div class="bt-swap">${(b.shots || []).map((n) => html`<${Check} key=${n} label=${n}
         checked=${(r.swap || []).includes(n)} title="Tick to pass this shot between the players in this round."
         onChange=${(v) => toggle(i, r, n, v)} />`)}</div></td>
-      <td>${r.swap && r.swap.length ? html`<${NumField} value=${r.swap_every} path=${`rounds.${i}.swap_every`}
+      <td>${r.swap && r.swap.length ? html`<${NumField} value=${r.swap_every} path=${`${pre}rounds.${i}.swap_every`}
         min=${b.swap_min || 2} max=${b.swap_max || 120} title="How many seconds a player holds these shots before they go to the other player." />` : "-"}</td>
       <td>${r.swap && r.swap.length ? html`<${Select} sm width=${100} value=${String(r.swap_first)} options=${first}
-        title="Who holds these shots when the round starts." onChange=${(v) => set(`rounds.${i}.swap_first`, parseInt(v, 10))} />` : "-"}</td>
+        title="Who holds these shots when the round starts." onChange=${(v) => set(`${pre}rounds.${i}.swap_first`, parseInt(v, 10))} />` : "-"}</td>
     </tr>`)}</tbody></table>`;
 }
 
-function FightCard({ b }) {
+function FightCard({ b, pre = "" }) {
   const c = b.cfg;
   const k = c.combo;
   return html`<${Card} cls="po-opt" title="The fight">
     <div class="po-kvs bt-kvs">
-      <span class="k">Health</span><span><${NumField} value=${c.health} path="health" min=20 max=1000 title="Each fighter's health at the start. Health carries from round to round." /></span>
-      <span class="k">Lit shot harm</span><span><${NumField} value=${c.damage} path="damage" min=1 max=50 title="Health the rival loses for each lit shot you hit." /></span>
-      <span class="k">Power per shot</span><span><${NumField} value=${c.power} path="power" min=5 max=100 title="How much of the power bar a lit shot fills, in percent. A full bar fires the ability by itself." /></span>
+      <span class="k">Health</span><span><${NumField} value=${c.health} path=${pre + "health"} min=20 max=1000 title=${pre ? "Each fighter's health at the start of every round. In the tournament, health is full again each round." : "Each fighter's health at the start. Health carries from round to round."} /></span>
+      <span class="k">Lit shot harm</span><span><${NumField} value=${c.damage} path=${pre + "damage"} min=1 max=50 title="Health the rival loses for each lit shot you hit." /></span>
+      <span class="k">Power per shot</span><span><${NumField} value=${c.power} path=${pre + "power"} min=5 max=100 title="How much of the power bar a lit shot fills, in percent. A full bar fires the ability by itself." /></span>
       <span class="k">Auto quit</span><span><${NumField} value=${c.idle} path="idle" min=0 max=${b.idle_max || 120}
         title="Ends the battle and the game when no flipper is pressed for this many seconds. 0 never ends it. The card gets a Battle Auto Quit row in the operator menu, starting at this value, so the operator can change it." />
         <span class="small muted"> seconds</span></span>
       <span class="k">Fighter size</span><span><${NumField} value=${c.size} path="size" min=${b.size_min || 100} max=${b.size_max || 200}
         title="How tall the fighters stand during the battle. 200 makes them nearly as tall as the screen, 100 about half as tall. 200 by default." />
         <span class="small muted"> %</span></span>
-      <span class="k">Round card</span><span><${NumField} value=${c.card} path="card" min=${b.card_min || 2} max=${b.card_max || 15}
+      <span class="k">Round card</span><span><${NumField} value=${c.card} path=${pre + "card"} min=${b.card_min || 2} max=${b.card_max || 15}
         title="How long each round's objectives stay on screen before the round starts: its time, its bonus shots and its balls. 5 seconds by default." />
         <span class="small muted"> seconds</span></span>
-      <span class="k">Victory screen</span><span><${NumField} value=${c.victory} path="victory" min=${b.victory_min || 3} max=${b.victory_max || 30}
+      <span class="k">Victory screen</span><span><${NumField} value=${c.victory} path=${pre + "victory"} min=${b.victory_min || 3} max=${b.victory_max || 30}
         title="How long the victory screen stays up before the game ends and goes to the match. The players can still skip it with Action or both flippers. 8 seconds by default." />
         <span class="small muted"> seconds</span></span>
     </div>
     <h4 class="bt-h">Combo phase, between rounds 2 and 3</h4>
     <${Check} checked=${k.on} wrap label="Play the combo phase" title="The players take turns to copy a button combination, like L R L A. It shows for a moment, then hides, and the player enters it from memory. Each player gets a different one."
-      onChange=${(v) => set("combo.on", v)} />
+      onChange=${(v) => set(pre + "combo.on", v)} />
     ${k.on ? html`<div class="po-kvs bt-kvs">
-      <span class="k">Combos</span><span><${NumField} value=${k.count} path="combo.count" min=1 max=8 title="How many combinations each player gets." /></span>
-      <span class="k">First length</span><span><${NumField} value=${k.first} path="combo.first" min=2 max=8 title="Buttons in the first combination." /></span>
-      <span class="k">Longer by</span><span><${NumField} value=${k.grow} path="combo.grow" min=0 max=3 title="Buttons added each time both players have had a turn." /></span>
-      <span class="k">Seconds shown</span><span><${NumField} value=${k.show} path="combo.show" min=1 max=10 title="How long the combination shows before it hides." /></span>
-      <span class="k">Seconds to enter</span><span><${NumField} value=${k.seconds} path="combo.seconds" min=2 max=30 title="How long a player has to enter it once it hides." /></span>
-      <span class="k">Intro seconds</span><span><${NumField} value=${k.intro} path="combo.intro" min=0 max=15 title="Shows both players' portraits before the combos start, so they are ready. 0 skips it." /></span>
-      <span class="k">Pause between turns</span><span><${NumField} value=${k.pause} path="combo.pause" min=0 max=15 title="Seconds between turns to change places. The next player's portrait shows. 0 skips it." /></span>
-      <span class="k">Health back</span><span><${NumField} value=${k.heal} path="combo.heal" min=0 max=100 title="The player who makes more combinations gets back this much health, in percent of full health. A tie gives none." /></span>
+      <span class="k">Combos</span><span><${NumField} value=${k.count} path=${pre + "combo.count"} min=1 max=8 title="How many combinations each player gets." /></span>
+      <span class="k">First length</span><span><${NumField} value=${k.first} path=${pre + "combo.first"} min=2 max=8 title="Buttons in the first combination." /></span>
+      <span class="k">Longer by</span><span><${NumField} value=${k.grow} path=${pre + "combo.grow"} min=0 max=3 title="Buttons added each time both players have had a turn." /></span>
+      <span class="k">Seconds shown</span><span><${NumField} value=${k.show} path=${pre + "combo.show"} min=1 max=10 title="How long the combination shows before it hides." /></span>
+      <span class="k">Seconds to enter</span><span><${NumField} value=${k.seconds} path=${pre + "combo.seconds"} min=2 max=30 title="How long a player has to enter it once it hides." /></span>
+      <span class="k">Intro seconds</span><span><${NumField} value=${k.intro} path=${pre + "combo.intro"} min=0 max=15 title="Shows both players' portraits before the combos start, so they are ready. 0 skips it." /></span>
+      <span class="k">Pause between turns</span><span><${NumField} value=${k.pause} path=${pre + "combo.pause"} min=0 max=15 title="Seconds between turns to change places. The next player's portrait shows. 0 skips it." /></span>
+      <span class="k">Health back</span><span><${NumField} value=${k.heal} path=${pre + "combo.heal"} min=0 max=100 title="The player who makes more combinations gets back this much health, in percent of full health. A tie gives none." /></span>
     </div>` : null}
   <//>`;
 }
@@ -390,6 +390,24 @@ export function FightersDialog({ b, onClose }) {
 
 // round 18 (DoomWalrus666: "Allies - 3 per side to choose from, each player picks 1"; "a tournament, 1 character per
 // round"): the allies each player picks from, and the tournament entry on the start menu
+// round 19 (DoomWalrus666: "a drop-down selector, like audio profiles, where all the game elements can be set
+// differently for tournament setup"): which set of fight numbers the cards below show and change
+function SetPicker({ b, view, onView }) {
+  return html`<${Card} cls="po-opt" title="Fight settings">
+    <div class="row" style="gap:8px">
+      <span class="small muted">Settings for</span>
+      <${Select} sm width=${200} value=${view} onChange=${onView}
+        options=${[{ value: "normal", label: "Normal battle" }, { value: "tour", label: "Battle Tournament" }]}
+        title="Picks which version of the battle the round and fight settings below are for." />
+      ${view === "tour" && b.tour_own ? html`<${Button} size="xs" kind="ghost" icon="undo" onClick=${() => set("tour", null)}
+        title="Gives the tournament the normal battle's health, rounds and other fight settings again.">Same as the normal battle<//>` : null}
+    </div>
+    <p class="po-does">The Battle Tournament can have its own health, round lengths, combo phase and other fight
+      settings. Until you change one, it plays by the normal battle's. Auto quit, fighter size, fighters, allies,
+      places, fonts and music are the same for both.</p>
+  <//>`;
+}
+
 function ExtrasCard({ b, onAllies }) {
   const c = b.cfg;
   return html`<${Card} cls="po-opt" title="Allies and tournament">
@@ -467,9 +485,13 @@ export function BattlePage({ p }) {
   const b = p.battle || {};
   const [fighters, setFighters] = useState(false);
   const [allies, setAllies] = useState(false);
+  const [view, setView] = useState("normal");               // round 19: which set of fight numbers is shown
   if (!b.offered) return html`<${Note}>The split flipper battle is not offered for this card's game.<//>`;
   if (b.error) return html`<${Note} kind="warn">${b.error}<//>`;
   const c = b.cfg;
+  const tour = c.tournament && view === "tour" && b.tour;     // round 19: the tournament's own fight numbers
+  const pre = tour ? "tour." : "";
+  const fb = tour ? { ...b, cfg: { ...c, ...b.tour } } : b;
   return html`<div class="po-sub-grid">
     <div class="po-col">
       <${Card} cls="po-opt goto-battle" title="Split Flipper Battle">
@@ -508,8 +530,9 @@ export function BattlePage({ p }) {
         </div>
         <p class="hint">An ability fires by itself the moment its power bar is full. ${c.fighters[0].length} fighters for player 1, ${c.fighters[1].length} for player 2.</p>
       <//>
-      <${RoundsCard} b=${b} />
-      <${FightCard} b=${b} />
+      ${c.tournament ? html`<${SetPicker} b=${b} view=${view} onView=${setView} />` : null}
+      <${RoundsCard} b=${fb} pre=${pre} />
+      <${FightCard} b=${fb} pre=${pre} />
       <${ExtrasCard} b=${b} onAllies=${() => setAllies(true)} />
       <${FontsCard} b=${b} />
     </div>

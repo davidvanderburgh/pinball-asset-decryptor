@@ -61,7 +61,11 @@ R13 = "--r13" in sys.argv
 #: round 15: a 15 s victory screen, a font per part, and the round 1 bonus shots on chase, color and white, strobe
 #: round 16: black outlines, player 1's fighter's own special move and victory sounds, the VS screen and the round card
 #: skipped by both flippers; player 1's special fires on hit 2 (power 50) and knocks player 2 out on hit 4 (health 40)
-R18 = "--r18" in sys.argv                # round 18: the tournament in a folder, allies, Mind Control
+#: round 19: the tournament has its own fight numbers (health 60, round 1 25 s, no combo) against the normal battle's
+#: (health 100, 35 s rounds, combo on); --r19 plays the tournament, --r19normal the normal battle from the same folder
+R19N = "--r19normal" in sys.argv
+R19 = "--r19" in sys.argv or R19N
+R18 = "--r18" in sys.argv or R19         # round 18: the tournament in a folder, allies, Mind Control
 R17 = "--r17" in sys.argv or PAD2222               # round 17: pick sounds too, the burning building's frames close together
 #: round 17: the hits land on the real right ramp (PAD-2078: 1.17's own game hands the battle its shots)
 R16 = "--r16" in sys.argv or "--r16many" in sys.argv or R17
@@ -363,8 +367,16 @@ def main():
         for r in d["rounds"]:
             r.update(seconds=35)
         d["idle"] = 0                                       # the proof hits ramps, never a flipper: no auto quit
+        if R19:                                             # round 19: the tournament's own numbers
+            d["combo"]["on"] = True
+            for path, v in (("tour.health", 60), ("tour.rounds.0.seconds", 25), ("tour.combo.on", False)):
+                d = SB.set_path(d, path, v)
         SB.save(project, d)
         got = SB.load(project, *BB.game_and_port(project))
+        if R19:
+            result["r19_cfg"] = {"normal": [got["health"], [r["seconds"] for r in got["rounds"]], got["combo"]["on"]],
+                                 "tour": [SB.tour_of(got)[k] for k in ("health",)]
+                                 + [[r["seconds"] for r in SB.tour_of(got)["rounds"]], SB.tour_of(got)["combo"]["on"]]}
         result["r18_cfg"] = {"allies": [[(a["name"], a["kind"], a["trigger"], a["tvalue"], bool(a["picture"]),
                                           bool(a["sound"])) for a in side] for side in got["allies"]],
                              "tournament": got["tournament"], "fighters": [len(x) for x in got["fighters"]]
@@ -1089,6 +1101,8 @@ def r18_walk(rig, wait, find, shot, rules, result, keep, pos):
     seen.extend(x.strip()[-140:] for x in keep[pos[0]:] if "MODE CHALLENGE shows" in x)
     pos[0] = len(keep)
     shot("r18_folder_open")
+    if R19N:
+        return r19_normal(rig, wait, shot, result, keep, pos)
     result["r18_tourney_entry"] = step(RIGHT, r"BATTLE TOURNAMENT \(\d+ of 2", 4)
     shot("r18_menu_tournament")
     result["r18_menu_seen"] = seen[-6:]
@@ -1096,6 +1110,9 @@ def r18_walk(rig, wait, find, shot, rules, result, keep, pos):
         return 1
     rig("press", START, 200)
     result["r18_picked"] = wait(r"battle: picked .*the tournament", 60)[0]
+    if R19:
+        result["r19_set"] = next((x.strip()[-160:] for x in keep if "battle: tournament set - " in x), None) \
+            or wait(r"battle: tournament set - ", 10)[0]
     result["r18_setup"] = wait(r"battle: the tournament - three fighters each", 30)[0]
     time.sleep(4)
     shot("r18_select_p1")
@@ -1170,6 +1187,43 @@ def r18_walk(rig, wait, find, shot, rules, result, keep, pos):
     ok = all(result.get(k) for k in ("r18_folder", "r18_tourney_entry", "r18_picked", "r18_ally_p1", "r18_ally_in",
                                      "r18_mind_on", "r18_mind_off")) and len([x for x in picks if x]) == 6 \
         and any("wins the tournament" in x or "is a draw" in x for x in ends) and r.get("before") != r.get("during")
+    if R19:
+        result["r19_rounds"] = [x.strip()[-120:] for x in keep if re.search(r"battle: round \d - \d+ s, ", x)]
+        result["r19_combo"] = [x.strip()[-120:] for x in keep if "the combo" in x][:3]
+        ok = ok and "health 60" in str(result.get("r19_set")) and "rounds 25/35/35 s, combo off" in \
+            str(result.get("r19_set")) and any("round 1 - 25 s" in x for x in result["r19_rounds"])
+    return 0 if ok else 1
+
+
+def r19_normal(rig, wait, shot, result, keep, pos):
+    """round 19: the normal battle from the folder plays by the normal numbers (health 100, 35 s, combo on), while the
+    same card's tournament has its own"""
+    rig("press", START, 200)                                 # the folder's first entry: the normal battle
+    result["r19n_picked"] = wait(r"battle: picked \(challenge \d+\)$|battle: picked \(challenge \d+\)\s*$", 60)[0] \
+        or wait(r"battle: picked ", 5)[0]
+    result["r19_set"] = next((x.strip()[-160:] for x in keep if re.search(r"battle: (normal|tournament) set - ", x)),
+                             None) or wait(r"battle: (normal|tournament) set - ", 10)[0]
+    time.sleep(4)
+    for _ in range(3):              # player 1's fighter, their ally, player 2's fighter (player 2 has one ally)
+        rig("press", ACTION, 150)
+        time.sleep(1.5)
+    result["r19n_picks"] = [x.strip()[-100:] for x in keep if re.search(r"battle: player \d picks |ally is", x)]
+    time.sleep(1.0)
+    rig("press", ACTION, 150)                                # the place
+    result["place"] = wait(r"battle: the fight is at", 20)[0]
+    result["round1"] = wait(r"battle: round 1 - \d+ s, ", 60)[0]
+    for _ in range(3):
+        if "launched" in rig("plunge").strip()[-100:]:
+            break
+        time.sleep(2)
+    time.sleep(3)
+    shot("r19n_round1_hud")
+    result["over"] = None
+    keep.extend(rig.new_lines())
+    result["r19_rounds"] = [x.strip()[-120:] for x in keep if re.search(r"battle: round \d - \d+ s, ", x)]
+    s = str(result.get("r19_set"))
+    ok = "normal set - health 100" in s and "rounds 35/35/35 s, combo on" in s \
+        and any("round 1 - 35 s" in x for x in result["r19_rounds"])
     return 0 if ok else 1
 
 

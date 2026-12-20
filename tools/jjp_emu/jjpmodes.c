@@ -403,6 +403,9 @@ static void cp_cfg(const char *v);                            /* PAD-2131: title
 static int cp_row(void);                                      /* PAD-2131: the Prolonged Competition row is On */
 static void pr_cfg(const char *v);                            /* PAD-2132: title.cfg practice */
 static int pr_on;                                             /* PAD-2132: title.cfg practice = on */
+static int ac_cvd, ac_spoken;                                 /* PAD-2138: title.cfg colour_blind, spoken_scores (jjp_access.c) */
+static void ac_cfg(const char *k, const char *v);
+static void ac_media(void);
 static int co_team(int p), co_side(void);                     /* PAD-2137: the side a player plays for */
 static long long co_side_score(int p);
 static int feed_online_add(const char *name, long long n);   /* PAD-2137: jjp_feed.c's online counts */
@@ -1048,9 +1051,14 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "competition")) {                      /* PAD-2131: a row of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: competition belongs in title.cfg (ignored)", m->file);
         else cp_cfg(v);
+    }
     else if (!strcmp(k, "practice")) {                         /* PAD-2132: a row of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: practice belongs in title.cfg (ignored)", m->file);
         else pr_cfg(v);
+    }
+    else if (!strcmp(k, "colour_blind") || !strcmp(k, "spoken_scores")) {   /* PAD-2138: rows of CUSTOM CODE */
+        if (strcmp(m->file, "title.cfg")) lg("%s: %s belongs in title.cfg (ignored)", m->file, k);
+        else ac_cfg(k, v);
     }
     else if (!strcmp(k, "saved_progress")) {                   /* PAD-2133: a row of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: saved_progress belongs in title.cfg (ignored)", m->file);
@@ -3390,6 +3398,7 @@ static void *media_loader(void *arg)
     want |= vm_wants_music();
     want |= lsh_ptr() != NULL;                  /* PAD-2139: a light show finds its song among the game's se_ */
     want |= ps_on;                              /* PAD-2134: the music modes' files, the shots' and attract sounds */
+    want |= ac_spoken;                          /* PAD-2138: the spoken scores' words */
     if (!want) return NULL;
     al_load_sample_ = sym("al_load_sample");
     se_csi = sym("_ZN11SoundEffect23create_sample_instancesEPKc");
@@ -3432,6 +3441,7 @@ static void *media_loader(void *arg)
     }
     vm_make_sounds();                     /* PAD-1674 */
     ps_media(1);                          /* PAD-2134: shot and attract sounds */
+    ac_media();                           /* PAD-2138 */
     return NULL;
 }
 
@@ -8778,6 +8788,7 @@ static int stage_waiting(pm_t *m)
 
 #include "jjp_attract.c"                  /* PAD-2136 */
 #include "jjp_lights.c"                   /* PAD-2139: light shows */
+#include "jjp_access.c"                   /* PAD-2138: accessibility */
 
 /* PAD-2134: a flipper pressed in attract plays the next attract sound (in turn, agap seconds apart) */
 static void ps_frame(void)
@@ -8827,6 +8838,7 @@ void al_flip_display(void)
         co_frame();                               /* PAD-2137: co-op's result and records in attract */
         lsh_frame();                              /* PAD-2139: a light show, while its song plays */
         ps_frame();                               /* PAD-2134: the attract flipper sounds */
+        ac_frame();                               /* PAD-2138: colour-blind inserts, spoken scores */
         int at_up = at_frame();                   /* PAD-2136: the owner's attract items */
         int drew = 0; pm_t *shown = NULL;
         for (int i = 0; i < npm && !drew; i++)
@@ -9925,6 +9937,7 @@ static void cc_stock(void)
     pr_rows();                                 /* PAD-2132 */
     ps_rows();                                 /* PAD-2134 */
     sv_rows();                                 /* PAD-2133 */
+    ac_rows();                                 /* PAD-2138 */
 }
 
 /* In the constructor, before the game runs a line: the code changes (no thread is in them yet). */
@@ -9976,6 +9989,7 @@ static void *cc_thread(void *arg)
         } else snprintf(r->group, sizeof r->group, "%s", !strcmp(r->key, "coop") ? "CO-OP PLAY"     /* PAD-2137 */
                         : !strcmp(r->key, "comp") ? "COMPETITION"                                /* PAD-2131 */
                         : !strcmp(r->key, "musicmode") || !strncmp(r->key, "mloud", 5) ? "MUSIC MODES"   /* PAD-2134 */
+                        : !strcmp(r->key, "colorblind") || !strcmp(r->key, "spoken") ? "ACCESSIBILITY"   /* PAD-2138 */
                         : !strcmp(r->key, "saved") ? "SAVED PROGRESS"                            /* PAD-2133 */
                         : !strcmp(r->key, "practice") || !strcmp(r->key, "prsave") || !strcmp(r->key, "prquit")
                         ? "PRACTICE"                                                             /* PAD-2132 */
@@ -10054,7 +10068,7 @@ static void *installer(void *arg)
     cc_modes_loaded = 1;               /* PAD-2019: the modes' rows are declared */
     lsh_load();                        /* PAD-2139: the light shows, on a card of modes or of only them */
     if (!ps_on)                        /* PAD-2134: a card of only sound options installs too */
-        if (!npm && !nst && !lsh && !pr_on) { watch_only(); return NULL; }   /* PAD-2132: practice of the game's own modes */
+        if (!npm && !nst && !lsh && !pr_on && !ac_wanted()) { watch_only(); return NULL; }   /* PAD-2132: practice of the game's own modes */
     /* Wait for the game's static constructors: a Switch gets its dispatch
      * pointer at +0x10 when its ctor runs. */
     for (int t = 0; t < 600; t++) {
@@ -10194,6 +10208,7 @@ static void *installer(void *arg)
     if (attract_st == -1) attract_st = attract_state;   /* until the game's attract hook says (PAD-1512) */
     at_install();                        /* PAD-2136 */
     ps_attract_install();                /* PAD-2134 */
+    ac_install();                      /* PAD-2138 */
     lg("installed: %d mode(s), %d changed game mode file(s), %d shot switch(es), ball-in-play state %d (now %d)", npm, nst,
        hooked, ingame_state, attract_state);
     installed = 1;

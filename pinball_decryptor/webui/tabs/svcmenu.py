@@ -320,9 +320,9 @@ class ServiceMenuTab(TabService):
                 row.update(on=on, note="" if on else "Not on the card: the project has no video mode.")
             elif key == "battle_idle" or key in SB.ROWS:   # PAD-2078 round 6, PAD-2169: follow the battle
                 on = key in has
-                row.update(on=on, note="" if on else "Not on the card: the battle has no combo phase."
-                           if key == "battle_combo" and SB.is_on(project) else
-                           "Not on the card: the project has no Split Flipper Battle.")
+                why = {"battle_combo": "the battle has no combo phase.", "battle_allies": "the battle has no allies.",
+                       "battle_tourney": "the battle has no tournament."}.get(key) if SB.is_on(project) else None
+                row.update(on=on, note="" if on else "Not on the card: " + (why or "the project has no Split Flipper Battle."))
             # Simon (2026-12-02: "allow the user to click in a settings box to choose a value to set the setting at by
             # default"): the values it offers and the one chosen; "empty" when there is nothing behind it yet (it can go
             # in the menu with stand-in values, and does nothing)

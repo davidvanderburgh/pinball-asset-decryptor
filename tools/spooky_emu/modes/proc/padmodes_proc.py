@@ -992,6 +992,7 @@ def join(game, mode_dir=None):
     except Exception:
         log("the .stock files failed, the game's own modes run as they are: %s" % traceback.format_exc())
     load_levels(title, mode_dir or MODE_DIR)             # PAD-2130
+    load_access(title, mode_dir or MODE_DIR)             # PAD-2138: before any row's save writes back
     load_coop(title)                                     # PAD-2137
     try:
         join_sounds(game, mode_dir or MODE_DIR)          # PAD-2134: music modes and sounds
@@ -1000,13 +1001,17 @@ def join(game, mode_dir=None):
     load_saved(title, modes)                             # PAD-2133
     load_comp(title)                                     # PAD-2131: after the rows its save writes back
     load_practice(title)                                 # PAD-2132
+    try:
+        hook_leds(game)                                  # PAD-2138: the game's colours and ours
+    except Exception:
+        log("colour-blind inserts: off, the LEDs would not take it: %s" % traceback.format_exc())
     port = os.environ.get("PADMODES_PORT", "")
     tr = make_trace(title, mode_dir or MODE_DIR)
     fd = make_feed(mode_dir or MODE_DIR)                 # PAD-2101: the score feed, modes or none
     at = load_attract(title, mode_dir or MODE_DIR)       # PAD-2136: the owner's pictures, clips and cards
     _state["lights"] = make_lights(game, mode_dir or MODE_DIR)     # PAD-2139: shows need no PadRuntime
     if not modes and not port and tr is None and fd is None and not at["items"]:
-        if snd_rows_on():                                # PAD-2134: a folder with only sounds has the page too
+        if snd_rows_on() or ac_any():                    # PAD-2134, PAD-2138: a folder with only these has the page too
             try:
                 _state["page"] = make_page(game)
             except Exception:
@@ -1020,7 +1025,7 @@ def join(game, mode_dir=None):
     if port:
         rt.write_port()
     if (LEVELS["hc_on"] or LEVELS["df_on"] or COOP["on"] or COMP["on"] or SAVED["on"] or PRACTICE["on"]
-            or snd_rows_on()):                           # PAD-2130, PAD-2131, PAD-2132, PAD-2133, PAD-2134: the page
+            or snd_rows_on() or ac_any()):               # PAD-2130, PAD-2131, PAD-2132, PAD-2133, PAD-2134, PAD-2138
         try:
             _state["page"] = make_page(game)
         except Exception:
@@ -1265,6 +1270,7 @@ def save_levels():
     if PRACTICE["on"]:                                               # PAD-2132
         text += "practice = %s\nprsave = %d\nprquit = %d\n" % (
             "on" if PRACTICE["en"] else "off", PRACTICE["save"], PRACTICE["quit"])
+    text += access_settings_text()                                   # PAD-2138
     tmp = LEVELS["path"] + ".tmp"
     with open(tmp, "w") as f:
         f.write(text)
@@ -1306,7 +1312,7 @@ def page_rows():
         rows.append(("Practice Mode", ["Off", "On"], PRACTICE["en"], put_pe))
         rows.append(("Practice Ball Save", pr_secs(PR_SAVES), PR_SAVES.index(PRACTICE["save"]), put_ps))
         rows.append(("Practice Auto Quit", pr_secs(PR_QUITS), PR_QUITS.index(PRACTICE["quit"]), put_pq))
-    return rows + sound_rows()                                        # PAD-2134
+    return rows + access_rows() + sound_rows()                        # PAD-2138, PAD-2134
 
 
 # ============================================================================ practice mode (PAD-2132)
@@ -1364,6 +1370,288 @@ def load_practice(title):
     PRACTICE["quit"] = pr_step(got.get("prquit"), PR_QUITS, 15)
     log("practice: Practice Mode %s on the settings page (ball save %d s, auto quit %d s)" % (
         "On" if PRACTICE["en"] else "Off", PRACTICE["save"], PRACTICE["quit"]))
+
+
+# ============================================================================ accessibility (PAD-2138)
+# title.cfg `colour_blind = red_green|blue_yellow` puts a Color Blind row (Off, Red-Green, Blue-Yellow) on the
+# settings page, on the title's choice to start; `spoken_scores = on` puts a Spoken Scores row (Off, On), Off by
+# default.  pad_settings.cfg keeps `colour_blind = <key>` and `spoken_scores = on|off`.  The colours are remapped
+# where every one reaches the machine: the LED driver's color, fade_to_color and color_with_fade (procgame/game/pdb),
+# so the game's own inserts and shows and ours all change.  The remap is Stern's (core/accessibility.py remap).  The
+# words are the build's speak/speak_NN_word.wav files: "player p <score>" at each ball's end, and every player's
+# score when the left flipper button alone is held 2 s in attract.
+AC_CVD_KEYS = ("off", "red_green", "blue_yellow")
+AC_CVD_NAMES = ("Off", "Red-Green", "Blue-Yellow")
+AC_CVD_ROW = "Color Blind"
+AC_SP_ROW = "Spoken Scores"
+AC_MAP = (((0, -50), (250, 1050), (500, 1550), (1200, 1900), (1800, 2100), (2400, 2600), (2750, 3350), (3000, 3400),
+           (3600, 3550)),
+          ((0, 0), (250, 250), (500, 400), (1200, 1350), (1800, 2000), (2400, 2300), (2750, 2900), (3000, 3050),
+           (3600, 3600)))
+AC_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+            "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty",
+            "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "million", "billion",
+            "player", "points")
+AC_HOLD, AC_GAP, AC_AGAIN = 2.0, 0.04, 30.0
+ACCESS = {"cvd_on": False, "cvd": 0, "sp_on": False, "sp": 0, "dir": "", "depth": 0, "hooked": False,
+          "count": 0, "seen": set(), "said": 0, "said_at": 0.0, "said_n": -1, "said_p": -1,
+          "q": [], "n": 0, "busy_to": 0.0, "snd": {}, "end": None, "last": None, "hold_t0": None, "hold_said": False}
+
+
+def ac_any():
+    return ACCESS["cvd_on"] or ACCESS["sp_on"]
+
+
+def _ac_tdiv(a, b):
+    q = abs(a) // abs(b)
+    return q if (a >= 0) == (b > 0) else -q
+
+
+def ac_remap(rgb, preset):
+    """rgb (0xRRGGBB) as colour-blind preset 1 (red-green) or 2 (blue-yellow) shows it; core/accessibility.py remap."""
+    if preset not in (1, 2):
+        return rgb & 0xffffff
+    r, g, b = (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255
+    mx, mn = max(r, g, b), min(r, g, b)
+    d = mx - mn
+    if not d:
+        return rgb & 0xffffff
+    if mx == r:
+        h = _ac_tdiv(600 * (g - b), d)
+    elif mx == g:
+        h = _ac_tdiv(600 * (b - r), d) + 1200
+    else:
+        h = _ac_tdiv(600 * (r - g), d) + 2400
+    h %= 3600
+    pts = AC_MAP[preset - 1]
+    o = h
+    for k in range(len(pts) - 1):
+        (a, oa), (bb, ob) = pts[k], pts[k + 1]
+        if a <= h < bb:
+            dd = (ob - oa) % 3600
+            if dd > 1800:
+                dd -= 3600
+            o = oa + _ac_tdiv(dd * (h - a), bb - a)
+            break
+    o %= 3600
+    sector, f = o // 600, o % 600
+    rise, fall = mn + d * f // 600, mx - d * f // 600
+    r, g, b = ((mx, rise, mn), (fall, mx, mn), (mn, mx, rise), (mn, fall, mx), (rise, mn, mx), (mx, mn, fall))[sector]
+    return (r << 16) | (g << 8) | b
+
+
+def _ac_below_thousand(n):
+    out = []
+    if n >= 100:
+        out += [n // 100, 28]
+        n %= 100
+    if n >= 20:
+        out.append(20 + n // 10 - 2)
+        n %= 10
+    if n:
+        out.append(n)
+    return out
+
+
+def ac_number(n):
+    """The word numbers (into AC_WORDS) that say n; core/accessibility.py number_words."""
+    n = int(n)
+    if n <= 0:
+        return [0]
+    out = []
+    for scale, word in ((10 ** 9, 31), (10 ** 6, 30), (10 ** 3, 29)):
+        if n >= scale:
+            out += _ac_below_thousand(n // scale % 1000) if n // scale < 1000 else ac_number(n // scale)
+            out.append(word)
+            n %= scale
+    return out + _ac_below_thousand(n)
+
+
+def load_access(title, mode_dir):
+    """title.cfg colour_blind and spoken_scores, then the operator's saved rows (after load_levels)."""
+    cvd = (title.get("colour_blind") or "off").strip().lower()
+    cvd = AC_CVD_KEYS.index(cvd) if cvd in AC_CVD_KEYS else 0
+    sp = (title.get("spoken_scores") or "off").strip().lower() in ("on", "yes", "1")
+    ACCESS.update(cvd_on=bool(cvd), cvd=cvd, sp_on=sp, sp=0, dir=os.path.join(mode_dir, "speak"), q=[], n=0,
+                  end=None, last=None, hold_t0=None, hold_said=False)
+    if not ac_any():
+        return
+    got = {}
+    if LEVELS["path"] and os.path.isfile(LEVELS["path"]):
+        try:
+            got = parse(_read(LEVELS["path"]))
+        except Exception:
+            pass
+    k = (got.get("colour_blind") or "").strip().lower()
+    if ACCESS["cvd_on"] and k in AC_CVD_KEYS:
+        ACCESS["cvd"] = AC_CVD_KEYS.index(k)
+    if ACCESS["sp_on"] and got.get("spoken_scores"):
+        ACCESS["sp"] = 1 if got["spoken_scores"].strip().lower() == "on" else 0
+    if ACCESS["cvd_on"]:
+        log("colour-blind inserts: %s on the settings page" % AC_CVD_NAMES[ACCESS["cvd"]])
+    if ACCESS["sp_on"]:
+        n = sum(1 for i in range(len(AC_WORDS)) if os.path.isfile(ac_word_path(i)))
+        log("spoken scores: %s on the settings page; %d of %d words in %s" % (
+            "On" if ACCESS["sp"] else "Off", n, len(AC_WORDS), ACCESS["dir"]))
+
+
+def ac_word_path(i):
+    return os.path.join(ACCESS["dir"], "speak_%02d_%s.wav" % (i, AC_WORDS[i]))
+
+
+def access_settings_text():
+    text = ""
+    if ACCESS["cvd_on"]:
+        text += "colour_blind = %s\n" % AC_CVD_KEYS[ACCESS["cvd"]]
+    if ACCESS["sp_on"]:
+        text += "spoken_scores = %s\n" % ("on" if ACCESS["sp"] else "off")
+    return text
+
+
+def access_rows():
+    rows = []
+    if ACCESS["cvd_on"]:
+        def put_cvd(i):
+            ACCESS["cvd"] = i
+            log("colour-blind inserts: %s" % AC_CVD_NAMES[i])
+        rows.append((AC_CVD_ROW, list(AC_CVD_NAMES), ACCESS["cvd"], put_cvd))
+    if ACCESS["sp_on"]:
+        def put_sp(i):
+            ACCESS["sp"] = i
+        rows.append((AC_SP_ROW, ["Off", "On"], ACCESS["sp"], put_sp))
+    return rows
+
+
+def _ac_colour(c, name):
+    """One colour on its way to an LED (a hex text or [r, g, b]), remapped; the same kind back."""
+    p = ACCESS["cvd"]
+    if not p:
+        return c
+    if isinstance(c, basestring if sys.version_info[0] < 3 else str):
+        s = c.strip().lstrip("#")
+        if len(s) != 6:
+            return c
+        v = int(s, 16)
+        o = ac_remap(v, p)
+        out = "%06x" % o
+    elif isinstance(c, (list, tuple)) and len(c) >= 3:
+        v = (int(c[0]) & 255) << 16 | (int(c[1]) & 255) << 8 | int(c[2]) & 255
+        o = ac_remap(v, p)
+        out = type(c)([o >> 16 & 255, o >> 8 & 255, o & 255] + list(c[3:]))
+    else:
+        return c
+    if o != v:
+        if v not in ACCESS["seen"]:
+            ACCESS["seen"].add(v)
+            ACCESS["count"] += 1
+        if ACCESS["said"] < 8:
+            ACCESS["said"] += 1
+            log("colour-blind inserts: led %s shown %06x for the game's %06x" % (name, o, v))
+    return out
+
+
+def hook_leds(game):
+    """Wrap the LED driver's three colour writes once, so every colour the machine shows goes through _ac_colour."""
+    if ACCESS["hooked"] or not ACCESS["cvd_on"]:
+        return
+    leds = _items(getattr(game, "leds", None))
+    if not leds:
+        log("colour-blind inserts: this game has no LEDs")
+        return
+    cls = type(leds[0])
+
+    def wrap(fn):
+        def run(self, color, *a, **k):
+            if ACCESS["depth"]:
+                return fn(self, color, *a, **k)
+            ACCESS["depth"] += 1
+            try:
+                try:
+                    color = _ac_colour(color, getattr(self, "name", "?"))
+                except Exception:
+                    pass
+                return fn(self, color, *a, **k)
+            finally:
+                ACCESS["depth"] -= 1
+        return run
+    done = []
+    for nm in ("color", "fade_to_color", "color_with_fade"):
+        fn = getattr(cls, nm, None)
+        if fn is not None:
+            setattr(cls, nm, wrap(getattr(fn, "__func__", fn)))
+            done.append(nm)
+    ACCESS["hooked"] = True
+    log("colour-blind inserts: %d LEDs, %s.%s remapped" % (len(leds), cls.__name__, "/".join(done)))
+
+
+def ac_ball_end(game):
+    p = _player_index(game) + 1
+    sc = _all_scores(game)
+    ACCESS["end"] = (p, sc[p - 1] if p - 1 < len(sc) else 0)
+
+
+def ac_say(p0, p1, scores, why):
+    if ACCESS["q"]:
+        return
+    q = []
+    for p in range(p0, p1 + 1):
+        s = scores[p - 1] if p - 1 < len(scores) else 0
+        if p0 != p1 and not s:
+            continue
+        q += [32, p] + ac_number(s)
+    if not q and p0 != p1:
+        q = [32, 1, 0]
+    log('spoken scores: %s - says "%s"' % (why, " ".join(AC_WORDS[i] for i in q)))
+    ACCESS["q"], ACCESS["n"], ACCESS["busy_to"] = q, len(q), 0.0
+
+
+def _ac_play(i):
+    from pygame import mixer
+    s = ACCESS["snd"].get(i)
+    if s is None:
+        s = ACCESS["snd"][i] = mixer.Sound(ac_word_path(i))
+    s.set_volume(1.0)
+    s.play()
+    return s.get_length()
+
+
+def ac_tick(now, page):
+    if ACCESS["cvd_on"]:
+        n, p = ACCESS["count"], ACCESS["cvd"]
+        if n != ACCESS["said_n"] and (p != ACCESS["said_p"] or now - ACCESS["said_at"] >= 10.0):
+            ACCESS.update(said_n=n, said_p=p, said_at=now)
+            log("colour-blind inserts: %s, %d colours shown remapped" % (AC_CVD_NAMES[p], n))
+    if not ACCESS["sp_on"]:
+        return
+    on = ACCESS["sp"] == 1
+    end, ACCESS["end"] = ACCESS["end"], None
+    if end is not None and on:
+        last = ACCESS["last"]
+        if last and last[0] == end[0] and last[1] == end[1] and now - last[2] < AC_AGAIN:
+            log("spoken scores: player %d's ball ended again at the same score - said once" % end[0])
+        else:
+            ACCESS["last"] = (end[0], end[1], now)
+            scores = [0] * max(4, end[0])
+            scores[end[0] - 1] = end[1]
+            ac_say(end[0], end[0], scores, "the ball ended")
+    held = (on and page.left and page.down.get(page.left) and not page.down.get(page.right) and not page.open
+            and not PRACTICE["open"] and not _in_game(page.game))
+    if not held:
+        ACCESS["hold_t0"], ACCESS["hold_said"] = None, False
+    elif ACCESS["hold_t0"] is None:
+        ACCESS["hold_t0"] = now
+    elif not ACCESS["hold_said"] and now - ACCESS["hold_t0"] >= AC_HOLD:
+        ACCESS["hold_said"] = True
+        ac_say(1, 4, _all_scores(page.game), "the left flipper button held in attract")
+    if ACCESS["q"] and now >= ACCESS["busy_to"]:
+        i = ACCESS["q"].pop(0)
+        try:
+            ACCESS["busy_to"] = now + _ac_play(i) + AC_GAP
+        except Exception:
+            log("spoken scores: %s did not play: %s" % (os.path.basename(ac_word_path(i)), traceback.format_exc()))
+            ACCESS["q"] = []
+        if not ACCESS["q"]:
+            log("spoken scores: %d words played" % ACCESS["n"])
 
 
 # ============================================================================ saved progress (PAD-2133)
@@ -1677,7 +1965,7 @@ def _page_class(base):
             if not (self.left and self.right):
                 log("settings page: no flipper buttons found (left %s, right %s); title.cfg's levels only" % (
                     self.left, self.right))
-                if not COOP["on"]:
+                if not (COOP["on"] or ac_any()):
                     return
             else:
                 for n in (self.left, self.right):
@@ -1691,6 +1979,14 @@ def _page_class(base):
                     log("settings page: the game would not take it: %s" % traceback.format_exc())
             if self.left and self.right:
                 log("settings page ready: hold %s and %s for %d s in attract" % (self.left, self.right, PAGE_HOLD))
+
+        def evt_ball_ending(self, args=None):
+            if ACCESS["sp_on"]:
+                ac_ball_end(self.game)                      # PAD-2138: said in the page's tick
+
+        def evt_tilt_ball_ending(self):
+            if ACCESS["sp_on"]:
+                ac_ball_end(self.game)
 
         def page_down(self, sw):
             self.down[sw.name] = True
@@ -1734,6 +2030,8 @@ def _page_class(base):
                     self.co_tick(now)
                 if PRACTICE["on"]:
                     self.pr_tick(now)                       # PAD-2132
+                if ac_any():
+                    ac_tick(now, self)                      # PAD-2138
                 if self.open:
                     if now - self.last >= PAGE_IDLE and not (self.down.get(self.left) or self.down.get(self.right)):
                         self.close("%d s with no press" % PAGE_IDLE)

@@ -72,7 +72,9 @@ def main():
             api("ui.select_tab", "playopts")
             time.sleep(12)                                  # the title probe reads the card's index off the UI thread
             page.screenshot(path=os.path.join(out, "%s_playopts.png" % prefix))
-            if prefix == "after":
+            if "--r18" in sys.argv:
+                r18(api, page, project, out, prefix)
+            elif prefix == "after":
                 api("playopts.open_sub", "battle")
                 time.sleep(3)
                 page.screenshot(path=os.path.join(out, "after_battle.png"))
@@ -129,6 +131,42 @@ def main():
     finally:
         proc.terminate()
     print("shots in", out, "server log", os.path.join(scratch, "server.log"), flush=True)
+
+
+def r18(api, page, project, out, prefix):
+    """Round 18: the battle page's fight card and what follows it (before), then the Allies and tournament card,
+    both ticked, and the Allies dialog with an ally set to come in on the Action button (after)."""
+    api("playopts.open_sub", "battle")
+    time.sleep(3)
+    fight = page.locator(".po-opt:has-text('Fighter size')").first
+    fight.scroll_into_view_if_needed()
+    page.mouse.wheel(0, 400)
+    time.sleep(1)
+    page.screenshot(path=os.path.join(out, "%s_r18_battle.png" % prefix))
+    if prefix != "after":
+        return
+    card = page.locator(".po-opt:has(.hd .h2:has-text('Allies and tournament'))").first
+    card.scroll_into_view_if_needed()
+    for label in ("Allies", "Tournament"):
+        card.locator("label.chk:has-text('%s')" % label).first.click()
+        time.sleep(1.5)
+    card.scroll_into_view_if_needed()
+    time.sleep(1)
+    page.screenshot(path=os.path.join(out, "after_r18_card.png"))
+    card.locator("button", has_text="Allies").first.click()
+    time.sleep(2)
+    page.screenshot(path=os.path.join(out, "after_r18_allies.png"))
+    dlg = page.locator(".modal").last
+    selects = dlg.locator("select")
+    print("ally dialog selects:", selects.count(), flush=True)
+    if selects.count() >= 2:
+        selects.nth(1).select_option("action")
+        time.sleep(1.5)
+        page.screenshot(path=os.path.join(out, "after_r18_allies_action.png"))
+    st = json.load(open(os.path.join(project, ".staged_changes.json"), encoding="utf-8"))["battle"]
+    print("staged:", {k: st.get(k) for k in ("allies_on", "tournament")},
+          "allies P1:", [(a.get("name"), a.get("kind"), a.get("trigger")) for a in st.get("allies", [[]])[0]],
+          flush=True)
 
 
 def roundtrip(api, page, project, scratch, out):

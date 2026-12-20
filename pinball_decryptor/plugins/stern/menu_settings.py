@@ -133,7 +133,9 @@ BATTLE_IDLE = "battle_idle"
 #: PAD-2169 (DoomWalrus666): SPLIT FLIPPER BATTLE (Off / On, its start menu entry), BATTLE ROUNDS (1 - 3), BATTLE COMBO
 #: PHASE and BATTLE ABILITIES (Off / On) - :data:`.split_battle.ROWS`, with the battle, read by battle_mode.c
 BATTLE_MENU, BATTLE_ROUNDS, BATTLE_COMBO, BATTLE_POWER = "battle_menu", "battle_rounds", "battle_combo", "battle_power"
-BATTLE_ROWS = (BATTLE_MENU, BATTLE_ROUNDS, BATTLE_COMBO, BATTLE_POWER)
+#: PAD-2078 round 18: BATTLE ALLIES and BATTLE TOURNAMENT (Off / On), shown only when the battle carries them
+BATTLE_ALLIES, BATTLE_TOURNEY = "battle_allies", "battle_tourney"
+BATTLE_ROWS = (BATTLE_MENU, BATTLE_ROUNDS, BATTLE_COMBO, BATTLE_POWER, BATTLE_ALLIES, BATTLE_TOURNEY)
 #: Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS (Off / On,
 #: the awards after a co-op game) and CHARACTER PICK TIME (seconds, 0 no limit, :data:`STEPS`) - coop.cfg ``awards_row``
 #: / ``pick_row`` - and PROLONGED COMPETITION (Off / On, its start menu entry; comp.cfg ``setting``). Idle Pause is the
@@ -200,6 +202,8 @@ SETTINGS = {
     BATTLE_ROUNDS: (None, "BATTLE ROUNDS", "Battle Rounds", 16),
     BATTLE_COMBO: (None, "BATTLE COMBO PHASE", "Battle Combo Phase", 16),
     BATTLE_POWER: (None, "BATTLE ABILITIES", "Battle Abilities", 16),
+    BATTLE_ALLIES: (None, "BATTLE ALLIES", "Battle Allies", 16),                    # PAD-2078 round 18
+    BATTLE_TOURNEY: (None, "BATTLE TOURNAMENT", "Battle Tournament", 16),
     COOP_AWARDS: (None, "CO-OP AWARDS", "Co-op Awards", 16),                    # Simon (2026-12-03)
     COOP_PICK_TIME: (None, "CHARACTER PICK TIME", "Character Pick Time", 16),
     PROLONGED_COMP: (None, "PROLONGED COMPETITION", "Prolonged Competition", 16),

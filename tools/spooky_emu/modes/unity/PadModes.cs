@@ -771,11 +771,15 @@ public class PadRuntime {
     // by the switch's own words (right_inlane, LEFT FLIPPER EOS): a word that is, or starts with, one
     // of those (long ones only, so "upper" is not "up")
     public static bool IsPlayfield(int sw) {
-        var words = (Glue.SwitchName(sw) ?? "").ToLowerInvariant().Split(new[] { '_', ' ', '-' },
+        // PAD-2164: LeftFlipper reads as two words, and a word with "flip" in it (lflip, FlipL) is a flipper
+        var name = System.Text.RegularExpressions.Regex.Replace(Glue.SwitchName(sw) ?? "", "([a-z0-9])([A-Z])", "$1 $2");
+        var words = name.ToLowerInvariant().Split(new[] { '_', ' ', '-' },
             StringSplitOptions.RemoveEmptyEntries);
-        foreach (var w in words)
+        foreach (var w in words) {
+            if (w.Contains("flip")) return false;
             foreach (var x in NotPlayfield)
                 if (w == x || (x.Length > 3 && w.StartsWith(x))) return false;
+        }
         return words.Length > 0;
     }
 
@@ -1647,7 +1651,7 @@ public static class IdlePause {
     public static void Saw(int sw) {
         if (!PadLevels.IpOn || !PadRuntime.IsPlayfield(sw)) return;
         last = Time.unscaledTime;
-        if (held) Hold(false, "a playfield switch");
+        if (held) Hold(false, "a playfield switch: " + Glue.SwitchName(sw));
     }
 
     public static void Release(string why) {

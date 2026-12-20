@@ -139,3 +139,15 @@ def test_modes_md_documents_it():
     sec = s[i:s.index("\n## ", i + 5)]
     for k in ("`idle_pause = on`", "Inactivity Pauses Timers", "pinHeck", "timer_lock_count", LOG_RESUME.strip("(")):
         assert k in sec, k
+
+
+def test_unity_flipper_buttons_are_not_play():
+    # H78 names its flipper buttons lflip / LeftFlipper: holding them must not resume the timers
+    src = open(os.path.join(ROOT, "tools/spooky_emu/modes/unity/PadModes.cs"), encoding="utf-8").read()
+    assert 'if (w.Contains("flip")) return false;' in src
+    assert '"([a-z0-9])([A-Z])", "$1 $2"' in src
+    assert '"a playfield switch: " + Glue.SwitchName(sw)' in src
+    for t in ("halloween_78", "scooby_doo", "beetlejuice", "ultraman", "texas_chainsaw", "evil_dead"):
+        with open(os.path.join(ROOT, "tools/spooky_emu/modes/unity/prebuilt", t, "PadModes.dll"), "rb") as f:
+            dll = f.read()
+        assert "a playfield switch: ".encode("utf-16-le") in dll, t

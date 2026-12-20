@@ -589,6 +589,22 @@ seconds (4), stops it and exits. It prints one line for a caller to read:
 The Emulate tab's **Find the key's game** runs it on each JJP image the app
 knows and picks the one that says `accepted`.
 
+Each key does have an ID of its own, but only the licence daemon can read
+it, so it is known only after the daemons are up. `dongle.sh` prints it once
+hasplmd answers (`jjp_say_key_ids` in `padpath.sh`, from the daemon's admin
+page `http://127.0.0.1:1947/_int_/tab_dev.html`, skipping its "placeholder"
+entry):
+
+    KEYID: 1807950113
+
+The tab remembers which game each ID opened (setting `jjp_key_ids`), from a
+search or from any start that got past the key check. A search tries that
+game next, after the first image tells it the ID; a `KEY NOT ACCEPTED` names
+it. On rig 0 with several keys in WSL the daemon lists them all, and nothing
+is noted because which one opened the game cannot be told. A search on a
+network key also tells that key server the game (`name_key` request); the
+server takes it only from the PC that has the key borrowed.
+
 ## One rig, one holder: the rig lock (PAD-1814)
 
 There is one JJP rig: one jail (`/var/tmp/jjp_run`), one key, one display

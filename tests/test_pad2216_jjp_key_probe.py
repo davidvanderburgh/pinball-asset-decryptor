@@ -112,10 +112,21 @@ def _ready(w, monkeypatch, answers, attach=True):
     monkeypatch.setattr(svc, "_poll_now", lambda: None)
     monkeypatch.setattr(svc, "_release_remote", lambda: None)
     monkeypatch.setattr(svc, "_attach_dongle", lambda **kw: attach)
+    # never a real key server: a test must not rename the owner's keys
+    from pinball_decryptor.keyserver import core as keyserver
+    svc.named = []
+    monkeypatch.setattr(keyserver, "ask_local", lambda *a, **k: None)
+    monkeypatch.setattr(keyserver, "read_keys", lambda *a, **k: [])
+    monkeypatch.setattr(
+        keyserver, "ask_name",
+        lambda host, busid, game, **k: svc.named.append((host, busid, game))
+        or True)
 
     def probe(iso, title):
         tried.append(title)
+        svc._seen_key_ids = list(svc.key_ids)
         return answers.get(title, "refused"), ""
+    svc.key_ids = []
     monkeypatch.setattr(svc, "_probe_image", probe)
     return svc, tried
 
@@ -262,3 +273,253 @@ def test_rig_scripts_have_the_key_check_mode():
     assert 'step "stop (key check done)"' in watch
     for kind in ("accepted", "refused", "nokey", "failed"):
         assert 'probe_say "%s' % kind in run
+
+
+# ------------------------------------------------- the key's own ID (KEYID)
+TAB_DEV = """/*JSON:devices*/
+
+{
+"ndx":"1",
+"haspid":"1036984687426443786",
+"typ":"placeholder",
+"loc":"Local"
+},
+{
+"ndx":"2",
+"haspid":"1807950113",
+"typ":"Sentinel HL Pro",
+"loc":"Local"
+},
+{
+"fhaspid":"0",
+"cnt":"2"
+}
+"""
+
+
+@pytest.mark.parametrize("line,want", [
+    ("KEYID: 1807950113", "1807950113"),
+    ("  KEYID: 42\r", "42"),
+    ("KEYID: ", None),
+    ("KEYID: 12ab", None),
+    ("JJP: KEYID: 42", None),
+])
+def test_parse_key_id(line, want):
+    assert jjp.parse_key_id(line) == want
+
+
+def test_remember_and_recall_a_key():
+    st = jjp.remember_key(None, "42", "Guns N' Roses", "C:/g.iso", now=5)
+    assert st == {"42": {"title": "Guns N' Roses", "iso": "C:/g.iso",
+                         "when": 5}}
+    st = jjp.remember_key(st, "7", "The Godfather", "", now=6)
+    assert jjp.known_key(st, "42") == ("Guns N' Roses", "C:/g.iso")
+    assert jjp.known_key(st, "7") == ("The Godfather", "")
+    assert jjp.known_key(st, "9") == ("", "")
+    assert jjp.known_key(None, "42") == ("", "")
+    assert jjp.known_key({"42": "junk"}, "42") == ("", "")
+    assert jjp.remember_key(st, "", "x", "") == st
+
+
+def test_put_first(tmp_path):
+    gf, gnr, wonka = _isos(tmp_path, "Godfather-v02.03.iso",
+                           "GunsNRoses-v03.03.iso", "Wonka-v03.03.iso")
+    todo = jjp.probe_candidates(gf, scan_dirs=True)
+    out = jjp.put_first(todo, "Guns N' Roses")
+    assert out[0][2] == gnr and len(out) == len(todo)
+    # not in the list: its remembered image is added
+    out = jjp.put_first(todo[:1], "Guns N' Roses", gnr)
+    assert [t[2] for t in out] == [gnr, gf]
+    assert jjp.put_first(todo[:1], "Guns N' Roses", "") == todo[:1]
+
+
+def test_known_key_hint_is_plain():
+    hint = jjp.known_key_hint("The Godfather")
+    assert hint.startswith("This key opens The Godfather.")
+    assert ";" not in hint and "see the" not in hint.lower()
+
+
+def _key_id_funcs():
+    text = (ROOT / "tools" / "jjp_emu" / "padpath.sh").read_text()
+    start = text.index("jjp_key_ids() {")
+    end = text.index("\n}\n", text.index("jjp_say_key_ids() {")) + 3
+    return text[start:end]
+
+
+def test_rig_reads_the_key_id_and_skips_the_placeholder():
+    import shutil
+    import subprocess
+    if not shutil.which("bash"):
+        pytest.skip("no bash")
+    # the script on stdin, the daemon's page in a here-document: nothing to
+    # quote across to WSL's bash
+    script = (_key_id_funcs().replace("\r\n", "\n")
+              + "\ncurl() { cat <<'PAGE'\n" + TAB_DEV + "PAGE\n}\n"
+              + "sleep() { :; }\njjp_say_key_ids\n")
+    try:
+        out = subprocess.run(["bash", "-s"], input=script.encode(),
+                             stdout=subprocess.PIPE, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        pytest.skip("bash did not run: %s" % exc)
+    assert out.decode().split() == ["KEYID:", "1807950113"]
+
+
+def test_dongle_says_the_key_id_on_both_paths():
+    dongle = (ROOT / "tools" / "jjp_emu" / "dongle.sh").read_text()
+    assert len([l for l in dongle.splitlines()
+                if "jjp_say_key_ids" in l]) == 2
+    assert 'nsenter --net="$NS" bash -c "$(declare -f jjp_key_ids ' \
+        'jjp_say_key_ids); jjp_say_key_ids"' in dongle
+
+
+def test_find_tries_the_remembered_game_next_and_learns_the_key(
+        rig, tmp_path, monkeypatch):
+    gf, gnr, wonka = _isos(tmp_path, "Godfather-v02.03.iso",
+                           "GunsNRoses-v03.03.iso", "Wonka-v03.03.iso")
+    with web_app(tmp_path, mfr="jjp") as w:
+        svc, tried = _ready(w, monkeypatch, {"Guns N' Roses": "accepted"})
+        svc.key_ids = ["42"]
+        w.app._settings["jjp_key_ids"] = {
+            "42": {"title": "Guns N' Roses", "iso": gnr, "when": 1}}
+        w.call("ui.set", NS, "iso", gf)
+        assert svc.find_key_game()
+        assert _done(w, svc)
+        # Godfather told the key's ID, so Guns N' Roses came next, not Wonka
+        assert tried == ["The Godfather", "Guns N' Roses"]
+        assert svc.iso_path() == gnr
+        assert "this key opened Guns N' Roses before" in "\n".join(
+            e["text"] for e in w.window.log_history())
+
+
+def test_found_remembers_the_key_by_its_id(rig, tmp_path, monkeypatch):
+    gf, gnr = _isos(tmp_path, "Godfather-v02.03.iso", "GunsNRoses-v03.03.iso")
+    with web_app(tmp_path, mfr="jjp") as w:
+        svc, tried = _ready(w, monkeypatch, {"Guns N' Roses": "accepted"})
+        svc.key_ids = ["1807950113"]
+        w.call("ui.set", NS, "iso", gf)
+        assert svc.find_key_game()
+        assert _done(w, svc)
+        log = "\n".join(e["text"] for e in w.window.log_history())
+        assert "jjp_key_ids" in w.app._settings, log
+        saved = w.app._settings["jjp_key_ids"]["1807950113"]
+        assert saved["title"] == "Guns N' Roses" and saved["iso"] == gnr
+        # a key in this PC with no key server here: nobody is asked
+        assert svc.named == []
+
+
+def test_two_keys_seen_teach_nothing(rig, tmp_path, monkeypatch):
+    gf, gnr = _isos(tmp_path, "Godfather-v02.03.iso", "GunsNRoses-v03.03.iso")
+    with web_app(tmp_path, mfr="jjp") as w:
+        svc, tried = _ready(w, monkeypatch, {"Guns N' Roses": "accepted"})
+        svc.key_ids = ["1", "2"]
+        w.call("ui.set", NS, "iso", gf)
+        assert svc.find_key_game()
+        assert _done(w, svc)
+        assert "jjp_key_ids" not in w.app._settings
+
+
+def test_found_names_a_network_key_in_its_key_server(
+        rig, tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.jjp import remote_key
+    gnr, = _isos(tmp_path, "GunsNRoses-v03.03.iso")
+    with web_app(tmp_path, mfr="jjp") as w:
+        svc, tried = _ready(w, monkeypatch, {"Guns N' Roses": "accepted"})
+        monkeypatch.setattr(svc, "_remote", lambda: remote_key.Remote(
+            "192.168.4.162", 3240, "4-7"))
+        w.call("ui.set", NS, "iso", gnr)
+        assert svc.find_key_game()
+        assert _done(w, svc)
+        assert svc.named == [("192.168.4.162", "4-7", "GunsNRoses")]
+        assert "now names this key Guns N' Roses" in "\n".join(
+            e["text"] for e in w.window.log_history())
+
+
+def test_found_names_this_pcs_key_in_its_own_key_server(
+        rig, tmp_path, monkeypatch):
+    from pinball_decryptor.keyserver import core as keyserver
+    gnr, = _isos(tmp_path, "GunsNRoses-v03.03.iso")
+    with web_app(tmp_path, mfr="jjp") as w:
+        svc, tried = _ready(w, monkeypatch, {"Guns N' Roses": "accepted"})
+        asked = []
+
+        def local(what, **more):
+            asked.append((what, more))
+            return {"pad_keys": 1, "ok": 1}
+        monkeypatch.setattr(keyserver, "ask_local", local)
+        monkeypatch.setattr(keyserver, "read_keys", lambda: [
+            keyserver.Key("USB\\\\A&7", "4-7", True, "172.24.3.246"),
+            keyserver.Key("USB\\\\A&8", "4-8", True, "")])
+        w.call("ui.set", NS, "iso", gnr)
+        assert svc.find_key_game()
+        assert _done(w, svc)
+        assert asked[-1] == ("name", {"key": "USB\\\\A&7",
+                                      "game": "GunsNRoses"})
+
+
+def test_wrong_key_names_the_game_the_key_opens(rig, tmp_path, monkeypatch):
+    gf, = _isos(tmp_path, "Godfather-v02.03.iso")
+    with web_app(tmp_path, mfr="jjp") as w:
+        svc = w.window.service(NS)
+        w.call("ui.set", NS, "iso", gf)
+        w.app._settings["jjp_key_ids"] = {
+            "42": {"title": "Guns N' Roses", "iso": "", "when": 1}}
+        verdict = jjp.key_failure("KEY NOT ACCEPTED: x")
+        svc._seen_key_ids = ["42"]
+        label, hint = svc._known_key_verdict(verdict)
+        assert label == verdict[0]
+        assert hint.startswith("This key opens Guns N' Roses.")
+        svc._seen_key_ids = ["9"]                       # an unknown key
+        assert svc._known_key_verdict(verdict) == verdict
+        w.app._settings["jjp_key_ids"]["9"] = {"title": "The Godfather"}
+        assert svc._known_key_verdict(verdict) == verdict   # it IS this game
+
+
+# ------------------------------------------- the key server takes the name
+def _server(tmp_path, client):
+    from pinball_decryptor.keyserver import core as keyserver
+    state = (
+        '{"Devices": [{"BusId": "4-7", "ClientIPAddress": %s, '
+        '"InstanceId": "USB\\\\\\\\VID_0529&PID_0001\\\\\\\\A&0&7", '
+        '"PersistedGuid": "g"}]}' % (('"%s"' % client) if client else "null"))
+    d = keyserver.Directory(labels_path=str(tmp_path / "labels.json"),
+                            read=lambda: keyserver.parse_state(state),
+                            local={"192.168.4.162"})
+    d.refresh()
+    return d
+
+
+def test_key_server_takes_the_name_from_the_pc_that_has_the_key(tmp_path):
+    d = _server(tmp_path, "192.168.4.50")
+    msg = {"pad_keys": 1, "name_key": "4-7", "game": "GunsNRoses"}
+    assert d.answer(msg, "192.168.4.50")["ok"] == 1
+    assert d.keys[0].game == "GunsNRoses"
+    assert "GunsNRoses" in (tmp_path / "labels.json").read_text()
+    # "" = the server's one key
+    assert d.answer(dict(msg, name_key="", game="Wonka"),
+                    "192.168.4.50")["ok"] == 1
+    assert d.keys[0].game == "Wonka"
+
+
+def test_key_server_refuses_a_name_from_anyone_else(tmp_path):
+    d = _server(tmp_path, "192.168.4.50")
+    msg = {"pad_keys": 1, "name_key": "4-7", "game": "GunsNRoses"}
+    assert d.answer(msg, "192.168.4.99") == {"pad_keys": 1, "ok": 0,
+                                             "why": "not yours"}
+    assert d.answer(dict(msg, name_key="9-9"), "192.168.4.50")["ok"] == 0
+    assert d.answer(dict(msg, game=""), "192.168.4.50")["ok"] == 0
+    assert d.keys[0].game == ""
+    free = _server(tmp_path, "")                        # nobody has it
+    assert free.answer(msg, "192.168.4.50")["ok"] == 0
+
+
+def test_ask_name_gets_none_when_nothing_answers():
+    import socket
+    from pinball_decryptor.keyserver import core as keyserver
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    try:
+        assert keyserver.ask_name("127.0.0.1", "4-7", "GunsNRoses",
+                                  port=port, timeout=0.3) is None
+    finally:
+        s.close()

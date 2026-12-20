@@ -32,20 +32,31 @@ with web_app(pathlib.Path(tempfile.mkdtemp(prefix="pad2216_")), mfr="jjp",
     svc = w.window.service("emulate_jjp")
     svc._refuse_off = lambda: False
     svc._poll_now = lambda: None
-    w.call("ui.set", "emulate_jjp", "iso", picked)
-    t0 = time.time()
-    print("find_key_game ->", svc.find_key_game(), flush=True)
-    while True:
-        time.sleep(1)
-        w.drain()
-        if not svc._finding and not w.state("emulate_jjp")["find_busy"]:
-            break
-    s = w.state("emulate_jjp")
-    for e in w.window.log_history():
-        if e["text"].startswith("JJP: "):
-            print(e["text"])
-    print("SECS %d" % (time.time() - t0))
-    print("KEY_MSG", s["key_msg"])
-    print("ISO", svc.iso_path())
-    print("SAVED", w.app._settings.get("jjp_key_title"))
+    # the owner's key server is not renamed by a proof: its calls are shown
+    from pinball_decryptor.keyserver import core as keyserver
+    keyserver.ask_local = lambda what, **k: print("KEYSERVER", what, k) or (
+        {"pad_keys": 1} if what == "view" else {"pad_keys": 1, "ok": 1})
+    keyserver.ask_name = lambda *a, **k: print("KEYSERVER name_key", a) or True
+    for rnd in (1, 2):
+        if rnd == 2:
+            # only the key's ID can say "Guns N' Roses next" now
+            w.app._settings.pop("jjp_key_title", None)
+        n0 = len(w.window.log_history())
+        w.call("ui.set", "emulate_jjp", "iso", picked)
+        t0 = time.time()
+        print("ROUND", rnd, "find_key_game ->", svc.find_key_game(), flush=True)
+        while True:
+            time.sleep(1)
+            w.drain()
+            if not svc._finding and not w.state("emulate_jjp")["find_busy"]:
+                break
+        s = w.state("emulate_jjp")
+        for e in w.window.log_history()[n0:]:
+            if e["text"].startswith("JJP: "):
+                print(e["text"])
+        print("SECS %d" % (time.time() - t0))
+        print("KEY_MSG", s["key_msg"])
+        print("ISO", svc.iso_path())
+        print("SAVED", w.app._settings.get("jjp_key_title"))
+        print("KEY_IDS", w.app._settings.get("jjp_key_ids"), flush=True)
 print("ALL DONE")

@@ -46,6 +46,7 @@ class attributes of ``JJPEmulatePanel``.  The web JJP Emulate tab
 import os
 import pathlib
 import re
+import time
 import subprocess
 import sys
 
@@ -637,6 +638,58 @@ def parse_probe(line):
     if not m:
         return None
     return m.group(1), m.group(2) or "", m.group(3) or ""
+
+
+# Every JJP key has the same USB IDs, but the licence daemon knows each key
+# by an ID of its own; dongle.sh prints it as "KEYID: <id>" once the daemon
+# is up.  The app remembers which game each ID opened (settings
+# ``jjp_key_ids``: {id: {"title", "iso", "when"}}), wherever the key is
+# plugged in next time.
+_KEYID_RE = re.compile(r"^KEYID: (\d{1,20})$")
+
+
+def parse_key_id(line):
+    """The key ID from a rig ``KEYID:`` line, else None."""
+    m = _KEYID_RE.match((line or "").strip())
+    return m.group(1) if m else None
+
+
+def remember_key(store, key_id, title, iso, now=None):
+    """*store* (the ``jjp_key_ids`` setting, or None) with *key_id* noted as
+    opening *title* from *iso*.  Returns the new dict."""
+    out = dict(store) if isinstance(store, dict) else {}
+    if key_id and title:
+        out[str(key_id)] = {"title": title, "iso": iso or "",
+                            "when": int(now if now is not None
+                                        else time.time())}
+    return out
+
+
+def known_key(store, key_id):
+    """(title, iso) remembered for *key_id*, else ("", "")."""
+    entry = (store or {}).get(str(key_id or "")) \
+        if isinstance(store, dict) else None
+    if not isinstance(entry, dict) or not entry.get("title"):
+        return "", ""
+    return str(entry["title"]), str(entry.get("iso") or "")
+
+
+def put_first(todo, title, iso=""):
+    """*todo* (probe_candidates' list) with *title*'s image moved to the
+    front; *iso* is added for it when the list has no image of that game."""
+    key = title_of(title)[0]
+    first = [t for t in todo if key is not None and t[0] == key]
+    rest = [t for t in todo if t not in first]
+    if not first and iso and os.path.isfile(iso):
+        k, display = title_of(iso)
+        first = [(k, display or title, iso)]
+    return first + rest
+
+
+def known_key_hint(title):
+    """The Key not accepted hint when the app knows the key's game."""
+    return ("This key opens %s. Pick that game's image and press Start, or "
+            "plug in this game's own key." % title)
 
 
 def _norm(text):

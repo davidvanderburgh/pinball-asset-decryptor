@@ -90,9 +90,12 @@ FIND_LABEL = "Find the key's game"
 FIND_STOP_LABEL = "Stop searching"
 FIND_TIP = ("Tries the key on each JJP game image this app knows and picks "
             "the one it opens. Each try starts that game for a few seconds, "
-            "with no window and no sound.")
+            "with no window and no sound. The app remembers each key's game, "
+            "so next time it tries that game first.")
 #: settings key of the last game the key opened (a first guess next time)
 KEY_TITLE_SETTING = "jjp_key_title"
+#: key ID -> the game it opens, wherever it is plugged in (PAD-2216)
+KEY_IDS_SETTING = "jjp_key_ids"
 
 RESTART_TIP = ("Starts the game again, as switching the machine off and on "
                "does. The game window and the switch matrix stay open, and "
@@ -172,6 +175,8 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         self._wrong_key = False
         self._auto_attached = False
         self._key_verdict = WRONG_KEY
+        #: the key IDs the licence daemon listed in the run going now
+        self._seen_key_ids = []
         #: the key server this tab holds a lease on (PAD-529), else None
         self._remote_lease = None
         #: when the network key was last asked about (see _read_status)
@@ -710,6 +715,9 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800)
                 up = rc in (0, None) and not saw_wrong_key
+                if up:
+                    played = iso or self.iso_path()
+                    self._learn_key(jjp.title_of(played)[1], played)
                 if saw_wrong_key or rc == 7:
                     self._mark_wrong_key()
                 elif rc not in (0, None):
@@ -740,12 +748,16 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         into the headline the moment the game step prints it.
         Returns ``(returncode, saw_key_failure)``."""
         saw = {"v": False}
+        self._seen_key_ids = []
 
         def on_line(line):
             self._footer_line(line)
+            self._note_key_id(line)
             verdict = jjp.key_failure(line)
             if verdict and not saw["v"]:
                 saw["v"] = True
+                if line.startswith("KEY NOT ACCEPTED:"):
+                    verdict = self._known_key_verdict(verdict)
                 self._mark_key_failure(*verdict)
 
         rc = self._run_streaming(cmd, timeout=timeout, on_line=on_line)
@@ -896,8 +908,8 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                 self._find_work(todo)
             except Exception as exc:                       # noqa: BLE001
                 self._log("JJP: finding the key's game failed: %s" % exc)
-                self._post(lambda: self.set(
-                    key_msg="The search stopped: %s" % exc, key_bad=True))
+                msg = "The search stopped: %s" % exc
+                self._post(lambda: self.set(key_msg=msg, key_bad=True))
             finally:
                 self._finding = False
                 self._release_remote()
@@ -938,11 +950,12 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                 return
             if kind == "refused":
                 self._log("JJP: %s does not open with this key." % display)
+                todo[i:] = self._known_first(todo[i:], tried)
             else:
                 self._log("JJP: %s could not be tried%s." % (
                     display, ": " + why if why else ""))
         say("None of your %d JJP image(s) opens this key. Add the image "
-            "for its game and try again." % len(todo), True)
+            "for its game and try again." % len(tried), True)
         self._log("JJP: no image opened the key. Tried: %s." % (
             ", ".join(tried)))
 
@@ -950,6 +963,8 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         """The key opens *display*: pick its image and remember it."""
         self._found_title = display
         self._log("JJP: the key opens %s (%s)." % (display, iso))
+        self._learn_key(display, iso)
+        self._name_in_key_server(display)
         entry = dict(self._key_entry(), title=display, iso=iso,
                      when=int(time.time()))
         st = self._settings_dict()
@@ -968,14 +983,103 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
             self._repaint_key()
         self._post(show)
 
+    # -- which key this is (PAD-2216) -----------------------------------
+    def _note_key_id(self, line):
+        kid = jjp.parse_key_id(line)
+        if kid and kid not in self._seen_key_ids:
+            self._seen_key_ids.append(kid)
+
+    def _key_id(self):
+        """The key used in the run just made, when the licence daemon saw
+        exactly one key; else None (with several, which one opened the game
+        cannot be told)."""
+        ids = self._seen_key_ids
+        return ids[0] if len(ids) == 1 else None
+
+    def _learn_key(self, title, iso):
+        """The key in this run opened *title*: remember it by its ID."""
+        kid = self._key_id()
+        app = getattr(self.window, "app", None)
+        st = self._settings_dict()
+        if not kid or not title or app is None or st is None:
+            return
+        old = jjp.known_key(st.get(KEY_IDS_SETTING), kid)
+        st[KEY_IDS_SETTING] = jjp.remember_key(st.get(KEY_IDS_SETTING),
+                                               kid, title, iso)
+        if old[0] != title:
+            self._log("JJP: remembered that key %s opens %s." % (kid, title))
+        try:
+            app._save_settings()
+        except Exception:                                  # noqa: BLE001
+            pass
+
+    def _known_key_verdict(self, verdict):
+        """Key not accepted: say which game this key opens, if known."""
+        title, _ = jjp.known_key(
+            self._settings_dict().get(KEY_IDS_SETTING), self._key_id())
+        if not title or title == jjp.title_of(self.iso_path())[1]:
+            return verdict
+        self._log("JJP: this key opened %s before." % title)
+        return verdict[0], jjp.known_key_hint(title)
+
+    def _known_first(self, todo, tried):
+        """The images still to try, the key's remembered game first."""
+        title, iso = jjp.known_key(
+            self._settings_dict().get(KEY_IDS_SETTING), self._key_id())
+        if not title or title in tried:
+            return todo
+        out = jjp.put_first(todo, title, iso)
+        if out and out[0][1] == title and (not todo or todo[0] != out[0]):
+            self._log("JJP: this key opened %s before: trying it next."
+                      % title)
+        return out
+
+    def _name_in_key_server(self, display):
+        """Name the key in the key server it came from, so every PC that
+        borrows it sees its game.  A key in this PC is named in this PC's
+        key server, when one runs."""
+        from ...keyserver import core as keyserver
+        game = keyserver.game_of(display)
+        remote = self._remote()
+        try:
+            if remote is not None:
+                ok = keyserver.ask_name(remote.host, remote.busid, game)
+                where = remote.host
+            else:
+                if keyserver.ask_local("view") is None:
+                    return
+                keys = [k for k in keyserver.read_keys() or [] if k.client]
+                if len(keys) != 1:
+                    return
+                reply = keyserver.ask_local("name", key=keys[0].instance,
+                                            game=game)
+                ok = None if reply is None else bool(reply.get("ok"))
+                where = "this PC"
+        except Exception as exc:                           # noqa: BLE001
+            self._log("JJP: could not name the key in the key server: %s"
+                      % exc)
+            return
+        if ok:
+            self._log("JJP: the key server on %s now names this key %s."
+                      % (where, display))
+        elif ok is False:
+            self._log("JJP: the key server on %s would not name this key."
+                      % where)
+        else:
+            self._log("JJP: the key server on %s did not answer, or is too "
+                      "old to name keys. Name the key there by hand."
+                      % where)
+
     def _probe_image(self, iso, title):
         """Start *iso*'s game just long enough to see if the key opens it.
         Returns (kind, why): kind is "accepted", "refused", "nokey" or
         "failed" (the game could not be tried; *why* says why)."""
         got = {}
+        self._seen_key_ids = []
 
         def on_line(line):
             self._footer_line(line)
+            self._note_key_id(line)
             seen = jjp.parse_probe(line)
             if seen and "kind" not in got:
                 got["kind"], got["why"] = seen[0], seen[2]

@@ -1,6 +1,6 @@
 #!/bin/bash
 # PAD-2138 accessibility rig proof on Spooky: proof_pad2138_spk.sh unity [h78|um|bj|scooby|tcm|ed] | godot | proc
-# One rig slot, hidden and muted. The overlay's title.cfg turns colour_blind = red_green and spoken_scores = on;
+# One rig slot, hidden and muted. The overlay's title.cfg turns colour_blind = red_green (CVD=off to leave the hooks out) and spoken_scores = on;
 # the slot's pad_settings.cfg is set to spoken_scores = on before the boot. Proves the remapped game colours (the
 # runtime's log samples and the board's LEDs), the left flipper held 2 s in attract, and the words at two ball ends.
 set -u
@@ -32,7 +32,7 @@ if [ $KIND = unity ] && [ $TK != h78 ]; then
     rm -rf "$A/$NAME"; mkdir -p "$A/$NAME/pad/modes"
     cp "$W/tools/spooky_emu/modes/unity/prebuilt/$PB/PadModes.dll" "$A/unity/pad/padunity.so" "$A/$NAME/pad/"
     cp -r "$A/unity/pad/modes/speak" "$A/$NAME/pad/modes/"
-    printf 'game = %s\ncolour_blind = red_green\nspoken_scores = on\n' "$G" > "$A/$NAME/pad/modes/title.cfg"
+    printf 'game = %s\ncolour_blind = %s\nspoken_scores = on\n' "$G" "${CVD:-red_green}" > "$A/$NAME/pad/modes/title.cfg"
 fi
 PAD=$A/$NAME/pad
 PROOF=$A/${NAME}_proof.txt
@@ -102,10 +102,14 @@ case $KIND in
           echo "spoken_scores = on" > "$NVSET/RickAndMorty/config/pad_settings.cfg"; export SPK_GAME_SETTINGS=$NVSET ;;
     *) F=$(find "$SPK_ROOT/nv$S/$TK" -name pad_settings.cfg 2>/dev/null | head -1)
        # Unity keeps it beside the game's own saves: /game on Halloween and Ultraman, /game/code/config on the rest,
-       # Beetlejuice in Unity's persistentDataPath (the game's company and product names)
+       # the rest in Unity's persistentDataPath (home/.config/unity3d/<company>/<product>, made at the first boot)
        if [ $KIND = unity ]; then
-           for d in game game/code/config "home/.config/unity3d/Spooky Pinball/SPF"; do
-               [ -d "$SPK_ROOT/nv$S/$TK/$d" ] || continue
+           # the folder is made at the game's first boot on a slot: make the ones it made on any slot here too
+           (cd "$SPK_ROOT" && ls -d nv*/"$TK"/home/.config/unity3d/*/* 2>/dev/null) | cut -d/ -f3- | sort -u |
+           while IFS= read -r d; do mkdir -p "$SPK_ROOT/nv$S/$TK/$d"; done
+           [ -d "$SPK_ROOT/nv$S/$TK/home/.config" ] && chown -R --reference="$SPK_ROOT/nv$S/$TK/home" "$SPK_ROOT/nv$S/$TK/home/.config"
+           (cd "$SPK_ROOT/nv$S/$TK" 2>/dev/null && ls -d game game/code/config home/.config/unity3d/*/* 2>/dev/null) |
+           while IFS= read -r d; do
                sed -i '/^spoken_scores\|^colour_blind/d' "$SPK_ROOT/nv$S/$TK/$d/pad_settings.cfg" 2>/dev/null
                echo "spoken_scores = on" >> "$SPK_ROOT/nv$S/$TK/$d/pad_settings.cfg"; say "settings file: $SPK_ROOT/nv$S/$TK/$d/pad_settings.cfg"
            done

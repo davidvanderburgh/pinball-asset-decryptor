@@ -1,0 +1,10 @@
+name = Frenzy
+title = TARGET FRENZY
+start = l_ramp_exit
+start_count = 3
+shots = catapult_target l_troll_target r_troll_target right_bank_top
+points = 100000
+seconds = 20
+complete = 6
+complete_points = 1500000
+sound_start = sound_0203

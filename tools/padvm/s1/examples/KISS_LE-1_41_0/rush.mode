@@ -1,0 +1,14 @@
+name = Rush
+title = SHOT RUSH
+start = left_return_lane_l left_return_lane_r
+start_count = 2
+shots = scoop_eject left_ramp_exit r_ramp_exit
+points = 250000
+seconds = 25
+complete = 4
+complete_points = 2000000
+sound_start = tune_deuce_hurryup
+sound_shot = fx_grid_multiball_super_jackpot_award
+sound_complete = tune_super_scoring
+lamps = right_orbit_demon_lp right_orbit_starchild_lp
+lamp_blink = 4

@@ -94,7 +94,7 @@ per scene, and needs libpinmame too.  You supply the ROMs.
 - **Games:** 5 (Medieval Madness Remake, AFM Remake, MB Remake, Pulp Fiction, Cactus Canyon)
 - **Reads:** `.img` (the raw bootable installer image; Cactus Canyon ships on a microSD master, so image the whole card to `.img`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Color
-  Profile, Write, Mod Pack, Compare, Video Modes
+  Profile, Write, Mod Pack, Compare, Modes, Video Modes
 - **Inside the tabs:** Flash, Auto-transcribe
 
 The installer `.img` nests three disk images inside each other, with no
@@ -469,7 +469,8 @@ then work much as they do on Spike 2.
 - **Games:** 6 (WWE WrestleMania, KISS, Whoa Nellie!, Game of Thrones, Spider-Man VE, Ghostbusters)
 - **Reads:** Stern's update `.iso` (a raw MBR SD-card image), or a card dump (`.img`/`.bin`/`.raw`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Write, Mod
-  Pack, Default Settings, Compare, Emulate, Video Modes, Visual Pinball
+  Pack, Default Settings, Compare, Emulate, Modes, Video Modes, Visual
+  Pinball
 - **Inside the tabs:** Flash, Auto-transcribe, Music ID
 
 - **Fast extract.** Every sound is plain 16-bit PCM, so a whole card

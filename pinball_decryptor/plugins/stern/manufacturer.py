@@ -298,6 +298,8 @@ _SPIKE1_CAPS = Capabilities(
     # PAD-2119: the Video Modes tab; Write grows the card's game program by the
     # project's video mode (plugins/stern/spike1_video_modes.py, PAD-1677).
     video_modes=True,
+    # PAD-2162: custom modes, compiled into that same grown program (tools/padvm/s1)
+    spike1_modes=True,  # parity: PAD-2162 (the Spike 1 era's own rules host; Spike 2 and 3 have their own mode makers)
     modpack=True,
     replace_audio=True,
     audio_level_offset=True,

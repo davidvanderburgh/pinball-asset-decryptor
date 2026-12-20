@@ -1,0 +1,12 @@
+name = Frenzy
+title = TARGET FRENZY
+start = left_ramp_entrance
+start_count = 3
+shots = target_4 target_5 3_bank_drop_tgt_top 3_bank_drop_tgt_mid
+points = 100000
+seconds = 20
+complete = 6
+complete_points = 1500000
+sound_start = vo_winter_hurry_up
+sound_shot = fx_bump_wall_jackpot
+sound_complete = fx_award_1x_super_jackpot

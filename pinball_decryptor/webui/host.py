@@ -648,9 +648,7 @@ def run_native(ctx, server, host):
     win.events.maximized += _on_maximized
     win.events.restored += _on_restored
     win.events.resized += _on_resized
-    storage = os.path.join(os.path.dirname(
-        __import__("pinball_decryptor.core.config", fromlist=["x"])
-        .SETTINGS_FILE), "webview")
+    storage = _storage_path()
     debug = bool(os.environ.get("PAD_UI_DEBUG"))
     gui = os.environ.get("PAD_UI_GUI") or None
     if gui is None and sys.platform.startswith("linux"):
@@ -679,6 +677,23 @@ def run_native(ctx, server, host):
     if not closing_done.is_set():
         _close_app(ctx)
     host._quit.set()
+
+
+def _storage_path():
+    """Where the window's engine keeps its data (cookies, cache).
+
+    PAD-2231: a Restart as administrator starts the elevated copy while this
+    one still has the folder open, and WebView2 will not let an elevated and
+    a non-elevated engine share one data folder: the elevated copy stopped
+    with "Microsoft Edge can't read and write to its data directory".  An
+    elevated run gets a folder of its own, which also keeps it from leaving
+    files there the next normal run cannot use."""
+    from ..core import admin, config
+    name = "webview"
+    # parity: WebView2 rule only; Qt and WebKit engines have none
+    if sys.platform == "win32" and admin.is_admin():
+        name = "webview-admin"
+    return os.path.join(os.path.dirname(config.SETTINGS_FILE), name)
 
 
 #: how much of the window's top edge (its title bar) has to be on a screen

@@ -508,7 +508,7 @@ function Rail({ shell }) {
         return html`<button type="button" class=${cx("item", shell.tab === t.ns && !onSub && "on", onSub && "has-child", lock && "locked")}
           aria-current=${shell.tab === t.ns && !onSub ? "page" : undefined}
           onClick=${() => subs.length ? call("playopts.open_sub", "") : call("ui.select_tab", t.ns)}
-          ...${tip(lock ? t.label + ": " + lock.short : t.label)}>
+          ...${tip(lock ? t.label + ": " + lock.short : t.label, { open: lock ? lock.short : "" })}>
           <${Icon} name=${t.icon} /><span class="lbl">${t.label}</span>
           ${lock ? html`<span class="lk"><${Icon} name="lock" /></span>`
             : t.badge != null && t.badge !== "" ? html`<span class="n">${t.badge}</span>` : null}
@@ -519,7 +519,8 @@ function Rail({ shell }) {
           ${subs.map((x) => html`<button type="button" key=${x.key}
               class=${cx("item", shell.tab === t.ns && po.sub === x.key && "on")}
               aria-current=${shell.tab === t.ns && po.sub === x.key ? "page" : undefined}
-              onClick=${() => call("playopts.open_sub", x.key)} ...${tip(x.label + (x.on ? ": on - Write puts it on the card" : ": off"))}>
+              onClick=${() => call("playopts.open_sub", x.key)} ...${tip(x.label + (x.on ? ": on - Write puts it on the card" : ": off"),
+              { open: x.on ? "On - Write puts it on the card" : "Off" })}>
             <${Icon} name=${x.icon} /><span class="lbl">${x.label}</span><span class=${cx("st", x.on && "on")}></span>
           </button>`)}
         </div>` : null}`;

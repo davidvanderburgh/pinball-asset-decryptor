@@ -471,6 +471,8 @@ class CategoryTable:
             # byte as an ARM rotated immediate (imm8 ror 24 = imm8 << 8), the low add its lower byte.
             hi, lo = size & 0xFF00, size & 0xFF
         if not 0 <= lo <= 0xFF or size > 0xFFFF:
+            # Simon (2026-12-20): not only an encoding limit - rewriting #hi as well let Godzilla Pro 1.17 take 129
+            # records, and its service menu then hung on opening (126 worked). Kept as the limit.
             raise MenuSettingError("the menu's category table cannot grow to %d records" % n_records)
         data = table.data
         out = {self.literal_off: struct.pack("<I", new_va)}
@@ -672,8 +674,31 @@ def _refs(data, va, consts=None, wide=False, skip=()):
     pointer they relocate as an addend (:func:`rela_spans`)."""
     pat = struct.pack("<Q" if wide else "<I", va)
     n = data.count(pat) - sum(data.count(pat, a, b) for a, b in skip)
+    if not wide and n > 1:
+        n -= _u16_run_lookalikes(data, pat)
     if consts is not None:
         n += len(consts.get(va, ()))
+    return n
+
+
+def _u16_run_lookalikes(data, pat):
+    """How many of the 4-byte matches of *pat* in *data* are not an address at all but two entries of a table of rising
+    16-bit numbers. Simon (2026-12-20): Godzilla Pro 1.17's DEPRECATED FLASHER LED MAX BRIGHTNESS caption sits at
+    0x5e005c, and a table in the program's .flash section runs ...0x58, 0x5a, 0x5c, 0x5e... - its words 0x005e005c read
+    as a second use of the caption, so the spare row was refused and the service menu's folders could not be made.
+    A match counts as such an entry when it and the two words before it are six 16-bit numbers each 1 to 8 above the
+    last. Real pointers side by side cannot be: they share their high half."""
+    n = 0
+    at = data.find(pat)
+    while at >= 0:
+        if at % 4 == 0 and at >= 8:
+            seq = []
+            for o in (at - 8, at - 4, at):
+                w = struct.unpack_from("<I", data, o)[0]
+                seq += [w & 0xFFFF, w >> 16]
+            if all(1 <= b - a <= 8 for a, b in zip(seq, seq[1:])):
+                n += 1
+        at = data.find(pat, at + 1)
     return n
 
 

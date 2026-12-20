@@ -41,9 +41,13 @@ open(p + ".tmp", "wb").write(b); os.replace(p + ".tmp", p)
 PY
 }
 tap() { press "$1" "$2" 1; sleep 0.4; press "$1" "$2" 0; sleep 0.6; }
-python3 "$T/s1ball.py" coin ${S1_COINS:-4} --work "$S1_WORK" >/dev/null 2>&1; sleep ${S1_COIN_WAIT:-7}
-python3 "$T/s1ball.py" start --work "$S1_WORK" >/dev/null 2>&1
-for _ in $(seq 1 30); do grep -q "a game starts" "$LOG" && break; sleep 1; done
+# a slow booter (WWE LE, with its video) can still be in its attract start-up: coin and Start again
+for try in 1 2; do
+    python3 "$T/s1ball.py" coin ${S1_COINS:-4} --work "$S1_WORK" >/dev/null 2>&1; sleep ${S1_COIN_WAIT:-7}
+    python3 "$T/s1ball.py" start --work "$S1_WORK" >/dev/null 2>&1
+    for _ in $(seq 1 30); do grep -q "a game starts" "$LOG" && break; sleep 1; done
+    grep -q "a game starts" "$LOG" && break
+done
 grep -q "a game starts" "$LOG" || { say "no game started"; tail -5 "$LOG"; exit 4; }
 for _ in $(seq 1 30); do grep -q "rules: ball" "$LOG" && break; sleep 1; done
 say "$(grep "a game starts" "$LOG" | tail -1); $(grep "rules: ball" "$LOG" | tail -1)"

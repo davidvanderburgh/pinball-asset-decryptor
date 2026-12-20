@@ -103,3 +103,23 @@ Rig proof: proof_pad2078_rig.py --rows rounds=2,combo=1,power=1 / rounds=1 / men
 - The game's own start music plays during the pick when the owner chose no select or intro music.
 - Godzilla's Start+Left reset cannot fire during the battle's select: the battle keeps the left flipper from the game.
 Rig proof: proof_pad2078_rig.py --r14ko --start-in-round [--loading], Godzilla LE 1.16, slot 1.
+
+## Round 18: Mind Control, allies, the tournament
+DoomWalrus666 asked for a Mind Control ability, allies, and a tournament as a sub-menu of the battle's start menu entry.
+- Mind Control (`mind`, 3-15 s): the rival's flipper fires from your button. The runtime's `pm_flipper_follow`
+  rewrites the flipper's rule input in the game's own flipper records (found through the `flippers_on` port site,
+  `*(G+0x18)`: {base, count, stride 0x18}; record word 1 is the input, u16 flags at +6: clear 0x1, set 0x4) and the
+  game re-sends the rule itself. Ball end, tilt, game end and mode end give the buttons back (`fz_done` -> `fw_done`);
+  a framework re-init (powers change) is re-poked by `fw_tick`. Refused where freeze is, or with no `flippers_on` site
+  (a64 builds have none).
+- Allies: up to 3 per side (`ally` lines), each one picks one after its fighter (P_ALLY; one ally joins without a
+  pick). An ally does an ability kind or a power boost, on a trigger: time, low health, the Action button (hold the
+  flipper), every few hits, falling behind, or a knockout save. It comes in 1-3 times. Its own picture (200x200 in the
+  set, `a<side>_<n>`) and sound (a call, after the fighters' sounds). Author tick box Allies (off by default) and the
+  operator row BATTLE ALLIES (`battleallies.cfg`, On by default).
+- Tournament: a second start menu entry, BATTLE TOURNAMENT, in a folder named after the battle (`pm_challenge_folder`).
+  Each player picks 3 fighters in order and uses one per round; health is full each round; more rounds won wins,
+  then more health left over the rounds. The combo winner gets a power head start instead of health. It ends early
+  when the lead can't be caught. Author tick box Tournament (off by default), operator row BATTLE TOURNAMENT
+  (`battletourney.cfg`, On by default).
+Rig proof: proof_pad2078_rig.py --r18, Godzilla LE 1.17.

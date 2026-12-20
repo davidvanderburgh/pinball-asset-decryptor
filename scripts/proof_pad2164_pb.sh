@@ -28,15 +28,27 @@ boot() {     # boot <mode folder> <name>
     PADVM_DIR=$1 bash "$T/watch.sh" "$UPD" > "$OUT/pb_watch_$2.log" 2>&1
     grep -q "running=1\|attract" "$OUT/pb_watch_$2.log" || { say "the game did not come up ($2)"; tail -5 "$OUT/pb_watch_$2.log"; exit 3; }
     say "booted ($2)"; sleep 8
-    grep -a "idle_pause\|inactivity" "$R/vm/padvm.log" | sed 's/^/    /'
+    mark
 }
 start() { for _ in 1 2 3 4; do ctl tap 82 > /dev/null; sleep 1.4; done; sleep 1; ctl tap 75 > /dev/null; sleep 2; }
-idle_drain() {     # idle_drain <name>: plunge, 40 s with no switch, drain
+newball() { tail -n +$((LOGN + 1)) "$R/vm/padvm.log" | grep -aq "modes: ball "; }
+play() { for _ in $(seq 1 "$1"); do ctl tap 14 > /dev/null; sleep 2; done; }     # play <n>: a switch every 2 s
+finish_ball() {    # drain until the next ball comes (a saved ball is played on past its saver first)
+    for _ in 1 2 3 4; do
+        ctl drain > /dev/null; sleep 8
+        newball && return 0
+        [ "$(shooter)" = 1 ] && { ctl plunge > /dev/null; sleep 2; }
+        play 15
+    done
+}
+idle_drain() {     # idle_drain <name>: plunge, one playfield switch (a FreeWPC game serves again a ball that never
+                   # reached the playfield), 40 s with no switch, drain
     wait_shooter || { say "no ball in the shooter lane ($1)"; return; }
-    mark; ctl plunge > /dev/null; say "$1: plunged, now 40 s with no switch"; sleep 40
+    mark; ctl plunge > /dev/null; sleep 2; ctl tap 29 > /dev/null; sleep 1; ctl tap 4 > /dev/null; say "$1: plunged, one left ramp, now 40 s with no switch"
+    sleep 40
     ctl drain > /dev/null; say "$1: drained"; sleep 8
     since
-    if tail -n +$((LOGN + 1)) "$R/vm/padvm.log" | grep -aq "modes: ball "; then say "$1: RESULT the ball was lost (a new ball)"
+    if newball; then say "$1: RESULT the ball was lost (a new ball)"
     else say "$1: RESULT the ball was saved (no new ball)"; fi
 }
 
@@ -49,9 +61,9 @@ for s in 29 4 29 4; do ctl tap $s > /dev/null; sleep 1; done
 say "A: Ramp Frenzy should run now (30 s); 45 s with no switch"
 sleep 45
 say "A: 45 s later"; since
-mark; ctl tap 14 > /dev/null; say "A: a playfield switch (14)"; sleep 40
-say "A: 40 s after it"; since
-ctl drain > /dev/null; sleep 8
+mark; say "A: a playfield switch every 2 s for 40 s"; play 20
+say "A: 40 s of play later"; since
+mark; finish_ball; since
 idle_drain B-on
 rm -rf "$OUT/vm_kept"; cp -r "$R/vm" "$OUT/vm_kept"; chmod -R a+rwX "$OUT/vm_kept"
 cp "$R/vm/padvm.log" "$OUT/pb_padvm_on.log"
@@ -71,6 +83,7 @@ echo "idle_pause = off" >> "$OUT/vm_kept/pad_settings.cfg"
 boot "$OUT/vm_kept" off
 start
 idle_drain C-off
+idle_drain C-off-again
 cp "$R/vm/padvm.log" "$OUT/pb_padvm_off.log"
 bash "$T/stop.sh" > /dev/null 2>&1
 say "PROOF DONE"

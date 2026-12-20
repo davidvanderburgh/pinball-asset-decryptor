@@ -173,7 +173,7 @@ def test_form_leaves_out_what_the_screen_cannot_show(sm):
     screen = dict(sm.form_groups(ac))["Screen"]
     assert screen == ("panel", "title_color", "value_color", "timer_color")
     assert sm.title_form(ac) == screen + ("lamp_color", "lamp_blink", "coil_holds",
-                                          "handicap", "difficulty", "coop", "competition", "practice")      # PAD-2130, PAD-2131, PAD-2132
+                                          "handicap", "difficulty", "coop", "competition", "practice", "idle_pause")  # PAD-2130, PAD-2131, PAD-2132, PAD-2164
     assert dict(sm.form_groups(rm))["Screen"] == dict(sm.FORM_GROUPS)["Screen"]
     assert sm.title_form(rm) == sm.TITLE_FORM and sm.title_form(None) == sm.TITLE_FORM
 

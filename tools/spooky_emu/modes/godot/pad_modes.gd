@@ -1764,7 +1764,7 @@ func ip_resume(why: String) -> void:
 	ip_paused = false
 	if ip_game and _Game.timers_paused:
 		_Game.resume_timers()
-	plog("idle_pause: timers resumed (%s)" % why)
+	plog("idle_pause: timers resume (%s)" % why)
 
 
 func ip_tick() -> void:

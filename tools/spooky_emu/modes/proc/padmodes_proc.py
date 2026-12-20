@@ -3358,7 +3358,7 @@ def _runtime_class(base):
                 idle_resume(self.game, how)
             except Exception:
                 log("idle_pause: resume FAIL: %s" % traceback.format_exc())
-            log("idle_pause: timers resumed (%s)" % why)
+            log("idle_pause: timers resume (%s)" % why)
 
         # ------------------------------------------------------------ time
         def mode_tick(self):

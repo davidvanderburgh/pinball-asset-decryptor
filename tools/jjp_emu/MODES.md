@@ -491,6 +491,40 @@ The log says it: `competition: power on - row was On, now Off`, `competition: ga
 `competition: the game's own competition flag found at 8bafcc` (Pinball Brothers),
 `competition: ball 2 - the game's random draws reseeded (seed 2131002)` (Spooky).
 
+## Inactivity pauses timers (PAD-2164)
+
+Stern's ALLOW INACTIVITY TO PAUSE TIMERS (PAD-1022, plugins/stern/idle_pause.py) for JJP, Spooky,
+Barrels of Fun, American Pinball, Dutch Pinball and Pinball Brothers. None of their stock games does it.
+`idle_pause = on` in title.cfg (the Modes tab's tick box) adds an "Inactivity Pauses Timers" row, Off
+and On, On by default. On JJP it is on CUSTOM CODE under a TIMERS heading. Elsewhere it is on PAD's own
+settings page (both flippers for 5 s in attract).
+
+While the row is On, in one-ball play, 6 seconds with no playfield switch pause the timers. The trough,
+shooter lane, flippers, Start and the cabinet buttons are not play. The next playfield switch lets them
+go. Multiball, the ball's end, tilt and the game's end let them go too. PAD's own mode clocks wait with
+the game's. The runtime takes back only the pause it made, so the game's own pauses and resumes stand.
+
+The game's own timers, per runtime:
+
+- JJP: the game's `game_timers_paused()` reads true while paused, so its timers and hurry-ups wait.
+- Pinball Brothers: the program's `timer_lock_count`, the count its own `timer_lock()` adds to. The
+  runtime adds one and takes it back. The count is found by its code shape when the program loads
+  (ABBA, Alien, Predator, Queen). An old build without it pauses PAD's mode clocks only; the log says so.
+- Spooky Godot (Looney Tunes) and Barrels of Fun: the game's `pause_timers()` / `resume_timers()`.
+- Spooky P-ROC: the game's `pause_timers()` where it has one (Rob Zombie). Otherwise each running mode's
+  delays (American Pinball's `pause_all_delays()`, with its `evt_pause_timer` event). Dutch Pinball's
+  games show neither, so only PAD's mode clocks wait.
+- Spooky Unity: Scooby-Doo and Beetlejuice pause each running game timer (`Timer.Pause`). Evil Dead
+  takes the game's own global timer hold. Halloween, Ultraman, Texas Chainsaw and Evil Dead hold the
+  game's delays that are timers by name (timeouts, hurry-ups, ball save). Ejects, scoop checks and
+  ball searches run on, so a ball held in a scoop is still let go.
+- pinHeck titles have no row: there is no settings page of PAD's for it.
+
+Stern keeps its own: the game's setting, and idle.cfg on Spike 2 (PAD-1022).
+
+The log says it: `idle_pause: no switch for 6 s - timers paused (...)`,
+`idle_pause: timers resume (a playfield switch)`, `modes: settings page: inactivity pauses timers On`.
+
 ## Practice mode (PAD-2132)
 
 Practice mode lets a player play one mode again and again, one ball at a time, without a full game.

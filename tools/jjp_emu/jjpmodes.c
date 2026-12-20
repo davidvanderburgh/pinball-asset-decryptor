@@ -9960,7 +9960,7 @@ static int ip_idle(void)
     if (idle != ip_was) {
         ip_was = idle;
         if (idle) lg("idle_pause: no switch for %d s - timers paused", IP_SECONDS);
-        else lg("idle_pause: timers resumed (%s)", in_game() ? "a switch" : "the game is over");
+        else lg("idle_pause: timers resume (%s)", in_game() ? "a switch" : "the game is over");
     }
     return idle;
 }

@@ -77,6 +77,7 @@ def test_pinheck_is_left_out_with_a_reason():
     ("left_slingshot", True), ("pop_bumper_1", True), ("ramp_made", True), ("target_lock_1", True),
     ("trough_1", False), ("shooter_lane", False), ("left_flipper", False), ("start_button", False),
     ("coin_1", False), ("tilt", False), ("enter", False), ("outhole", False), ("left_flipper_eos", False),
+    ("tongue_micro", False), ("toy_left", False), ("toy_in_progress", False), ("tongue_opto", True),
 ])
 def test_pb_playfield_switches(name, play):
     import mkpbmodes as P

@@ -1240,9 +1240,11 @@ def idle_lines(modes, title=None, port=None):
 
 
 #: PAD-2164: words of a switch's name that say it is not the playfield (padmodes_proc.py NOT_PLAYFIELD), and whole
-#: names that are the cabinet's (the service buttons, the coin door, the lockdown bar)
+#: names that are the cabinet's (the service buttons, the coin door, the lockdown bar). A toy's own position switches
+#: (Alien's tongue_micro, Predator's toy_left..toy_center) move with its motor, which the game runs with no ball near.
 NOT_PLAYFIELD = ("trough", "shooter", "plunge", "launch", "flipper", "eos", "start", "coin", "door", "tilt", "slam",
-                 "outhole", "drain", "button", "service", "volume", "menu", "buyin", "always", "test")
+                 "outhole", "drain", "button", "service", "volume", "menu", "buyin", "always", "test",
+                 "toy", "micro", "motor", "position")
 NOT_PLAYFIELD_NAMES = ("enter", "exit", "escape", "up", "down", "interlock", "lock_down_bar", "lockdown_bar")
 
 

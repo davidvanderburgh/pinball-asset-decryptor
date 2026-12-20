@@ -120,6 +120,7 @@ NAMES = (
        "Tales of the Arabian Nights Remake update staging"),
     _n("pad_s1_vmode_", STERN, "Spike 1 video mode grown into the game program (Write)"),
     _n("pad_s1grow_", STERN, "Spike 1 sounds grown longer in the game program (Write)"),
+    _n("pad_s1_modes_", STERN, "Spike 1 custom modes grown into the game program (Write)"),
     _n("pad_reqmap_", STERN, "DJ Mixer request map read from the card"),
     _n("pad_godot_text_", STERN, "Godot game files patched with Text-tab edits"),
     _n("pad_pbtext_", "Pinball Brothers", "game programs patched with Text-tab edits"),

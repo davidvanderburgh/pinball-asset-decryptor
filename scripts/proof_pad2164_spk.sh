@@ -96,7 +96,7 @@ boot() {
     sleep 15
     show "$PAT"
 }
-starts() { local c; c=$(grep -a -c -E 'ball_start \(|ball_started \(|ball starting \(' "$(log_file)" 2>/dev/null); echo "${c:-0}"; }
+starts() { local c; c=$(grep -a -c -E 'ball_start \(|ball_started \(|ball starting \(|new_game_started' "$(log_file)" 2>/dev/null); echo "${c:-0}"; }
 says() { local c; c=$(grep -a -c 'says: drains=' "$(log_file)" 2>/dev/null); echo "${c:-0}"; }
 sw() {
     if [ $KIND = proc ]; then
@@ -139,7 +139,8 @@ game() {          # game <name>: a 1-player game, the idle on its first ball, th
     say "=== game $GAME ($1)"
     s0=$(starts)
     for k in $(seq 1 24); do
-        sw coin; sleep 1.5; sw start; sleep 8
+        sw coin; sleep 1.5; sw start      # one Start, then wait: Scooby-Doo takes seconds to serve, a second Start adds a player
+        for j in $(seq 1 20); do [ "$(starts)" -gt "$s0" ] && break; sleep 1; done
         [ "$(starts)" -gt "$s0" ] && break
     done
     [ "$(starts)" -gt "$s0" ] || say "no ball_start seen after 24 Start presses"

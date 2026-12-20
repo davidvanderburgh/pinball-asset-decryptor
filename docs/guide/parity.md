@@ -19,7 +19,7 @@ The last row is how much of what could apply each platform has.
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Extract | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Replace Audio | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
-| Replace Video | ✓ | ✓ | · |  | · | ✓ | ✓ | PAD-2163 | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Replace Video | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Replace Images | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Replace Text | ✓ | ✓ |  | ✓ |  | ✓ | PAD-2159 | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Scenes | ✓ | ✓ | · |  | · | · | · | · | · | · | ✓ | ✓ | ✓ |  | · | · | · |
@@ -57,7 +57,7 @@ The last row is how much of what could apply each platform has.
 | Score feed |  | ✓ | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Music modes |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ |  | ✓ |  | · | · | · |
 | Practice mode |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 47% | 50% | 23% | 31% | 15% | 53% | 69% | 23% | 61% | 15% | 67% | 95% | 100% | 39% | 77% | 15% | 31% |
+| **Share of what applies** | 47% | 50% | 23% | 31% | 15% | 53% | 69% | 26% | 61% | 15% | 67% | 95% | 100% | 39% | 77% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 

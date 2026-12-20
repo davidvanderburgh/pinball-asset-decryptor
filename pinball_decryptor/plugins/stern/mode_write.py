@@ -45,6 +45,7 @@ import tempfile
 import threading
 from dataclasses import dataclass, field
 
+from ...core import mode_notes as MN
 from . import mode_project as MP
 from . import mode_runtime as MR
 from . import sidx, sidx_append
@@ -3504,6 +3505,8 @@ def modes_fingerprint(project):
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames.sort()
         for name in sorted(filenames):
+            if MN.is_notes_file(name):                  # PAD-2221: notes are not part of the build
+                continue
             p = os.path.join(dirpath, name)
             try:
                 st = os.stat(p)
@@ -4122,7 +4125,8 @@ def _mode_folder_files(folder):
     for root, dirs, names in os.walk(folder):
         dirs.sort()
         for n in sorted(names):
-            if os.path.splitext(n)[1].lower() not in _NOT_COMPILED:
+            # PAD-2221: a mode's notes are not part of the build
+            if os.path.splitext(n)[1].lower() not in _NOT_COMPILED and not MN.is_notes_file(n):
                 got.append(os.path.join(root, n))
     return got
 

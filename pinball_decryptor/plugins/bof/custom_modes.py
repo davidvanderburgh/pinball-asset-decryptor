@@ -20,6 +20,7 @@ import re
 import shutil
 import sys
 
+from ...core import mode_notes as MN
 from ..spooky import custom_modes as SM
 
 MAX_MODES = 24
@@ -262,12 +263,14 @@ def duplicate_mode(label, fn):
     new = _next_file(label, v["name"])
     if mode_kind(label, fn) == "blocks":
         shutil.copyfile(blocks_path(label, fn), blocks_path(label, new))
+    MN.copy_notes(MN.notes_path(title_dir(label), fn), MN.notes_path(title_dir(label), new))   # PAD-2221
     write_mode(label, new, v)
     return new
 
 
 def delete_mode(label, fn):
     os.unlink(os.path.join(title_dir(label), SM._safe(fn)))
+    MN.remove_notes(MN.notes_path(title_dir(label), fn))         # PAD-2221: its notes go with it
     if os.path.isfile(blocks_path(label, fn)):
         os.unlink(blocks_path(label, fn))
 

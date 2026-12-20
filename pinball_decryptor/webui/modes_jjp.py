@@ -39,6 +39,7 @@ import sys
 import threading
 import time
 
+from ..core import mode_notes as MN
 from ..plugins.jjp import custom_modes as CM
 from ..plugins.jjp import score_feed as JSF
 from ..plugins.jjp import machinestick as MS
@@ -183,6 +184,8 @@ class JjpModesMixin:
                 st["open"] = self._jjp_file
                 st["form"] = dict(CM.read_mode(self._jjp_label, self._jjp_file)) if self._jjp_file else {}
                 st["kind"] = CM.mode_kind(self._jjp_label, self._jjp_file) if self._jjp_file else ""
+                # PAD-2221: the mode maker's own notes on it, beside it as <name>.notes.md
+                st["notes"] = MN.read_notes(MN.notes_path(CM.title_dir(self._jjp_label), self._jjp_file)) if self._jjp_file else ""
                 st["blocks"] = self._jjp_blocks_state(port) if st["kind"] == "blocks" else None
                 st["video"] = self._jjp_video_state() if st["kind"] == "video" else None   # PAD-1674
                 from ..plugins.jjp import video_modes as JV
@@ -401,6 +404,16 @@ class JjpModesMixin:
         except (OSError, ValueError):
             pass
         return out
+
+    @rpc
+    def jjp_notes_save(self, text, fn=""):
+        """PAD-2221: the Notes page's text, written as the open mode's notes. *fn* is the mode it was typed
+        for: one opened since is left alone. ``{"ok", "error", "notes"}``."""
+        if not self._jjp_label or not self._jjp_file or (fn and os.path.basename(fn) != self._jjp_file):
+            return {"ok": False, "error": "That mode is not open.", "notes": ""}
+        res = MN.save(MN.notes_path(CM.title_dir(self._jjp_label), self._jjp_file), text)
+        self._jjp_publish(notes=res["notes"])
+        return res
 
     @rpc
     def jjp_duplicate(self):

@@ -26,6 +26,7 @@ import os
 import re
 import shutil
 
+from ...core import mode_notes as MN
 from . import block_modes as BM
 
 #: the display names of the JJP titles, by GAMENAME (setenv.sh) - a port report carries the
@@ -711,6 +712,7 @@ def duplicate_mode(label, fn):
         if os.path.isfile(os.path.join(d, code + BM.SUFFIX)):
             with open(os.path.join(d, code + ".cpp"), "w", encoding="utf-8", newline="\n") as f:
                 f.write(BM.to_cpp(BM.load(os.path.join(d, code + BM.SUFFIX)), v["name"], code))
+    MN.copy_notes(MN.notes_path(title_dir(label), fn), MN.notes_path(title_dir(label), new))   # PAD-2221
     write_mode(label, new, v)
     return new
 
@@ -719,6 +721,7 @@ def delete_mode(label, fn):
     code = code_of(label, fn)
     video = read_mode(label, fn).get("video_mode", "")
     os.unlink(os.path.join(title_dir(label), _safe(fn)))
+    MN.remove_notes(MN.notes_path(title_dir(label), fn))         # PAD-2221: its notes go with it
     if video and not any(read_mode(label, f).get("video_mode") == video for f in mode_files(label)):
         from . import video_modes as JV            # PAD-1674: its document and machine files go with it
         JV.delete(label, video)

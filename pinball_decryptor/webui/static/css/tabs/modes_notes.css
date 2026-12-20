@@ -1,0 +1,13 @@
+/* PAD-2221: a mode's own notes (js/tabs/modes_notes.js), on the Modes and Video modes tabs */
+.mode-notes { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 320px; padding: 4px 0; }
+.bk-pane-bd > .mode-notes { padding: 14px 18px 18px; }
+.mode-notes.compact { min-height: 0; padding: 0; }
+.mode-notes-hd { display: flex; align-items: baseline; gap: 10px; font-size: 12.5px; }
+.mode-notes-hd .grow { flex: 1 1 auto; }
+.mode-notes-hd .err { color: var(--warn, #c60); }
+.mode-notes-text { flex: 1 1 auto; width: 100%; min-height: 280px; box-sizing: border-box; resize: vertical;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line-2); border-radius: 6px;
+  padding: 10px 12px; font: inherit; font-size: 13.5px; line-height: 1.5; }
+.mode-notes.compact .mode-notes-text { min-height: 140px; }
+.mode-notes-text::placeholder { color: var(--ink-3); opacity: 1; }
+.mode-notes-text:focus { outline: none; border-color: var(--accent); }

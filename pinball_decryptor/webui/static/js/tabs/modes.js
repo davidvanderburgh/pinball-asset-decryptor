@@ -24,6 +24,7 @@ import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { RuleCardsView, StoryView, ShotTableView, TimelineView, NodeGraphView } from "./modes_rules.js";
 import { ScriptView, CodeView, CEditor } from "./modes_script.js";
 import { RulesSheetDialog } from "./modes_sheet.js";
+import { NotesPage, NOTES_TIP } from "./modes_notes.js";   // PAD-2221
 import { JjpModes, SpookyModes, PbModes, BofModes, ApModes, DpModes, S1Modes, CgModes } from "./modes_jjp.js";   // PAD-1350: the tab on a JJP game; PAD-1417 Spooky
 
 export const css = true;
@@ -113,7 +114,7 @@ const MORE_FORM_NOTE = "This mode is a new monster on the battle selection scree
 
 const DRAWN_PLACED = "On this game the app places the screen itself.";   // PAD-2152: drawn screens, no HUD scene
 const LAYOUT_TIP = "Opens the Scenes editor on the game's HUD with this screen in it: drag it, size it, move its words on their own, or send it to the back to put it under the HUD's own pictures. Saved into the mode as you go; without it the app places the screen itself.";
-const PAGES = [["mode", "Mode"], ["show", "Show"], ["lights", "Lights"], ["sounds", "Sounds"], ["scoring", "Scoring"]];
+const PAGES = [["mode", "Mode"], ["show", "Show"], ["lights", "Lights"], ["sounds", "Sounds"], ["scoring", "Scoring"], ["notes", "Notes"]];   // PAD-2221: Notes
 const PATTERNS = ["Solid", "Blink", "Pulse", "Chase"];
 // PAD-436: a mode that is the game's own mini-wizard runs nothing of its own, so only its Mode page is used
 const WIZ_NONE = "(none)";
@@ -1119,7 +1120,7 @@ function Editor({ s, showClip }) {
   const handOff = handsOver(f, dis);                                           // PAD-436
   const offPages = new Set(handOff ? ["show", "lights", "sounds", "scoring"] : dis.show_order ? ["show"] : []);
   const props = { s, f, off, dis, rs, lim, labels, files, showClip };
-  const P = { mode: ModePage, show: ShowPage, lights: LightsPage, sounds: SoundsPage, scoring: ScoringPage }[page] || ModePage;
+  const P = { mode: ModePage, show: ShowPage, lights: LightsPage, sounds: SoundsPage, scoring: ScoringPage, notes: SternNotes }[page] || ModePage;
   const offTip = handOff ? "This mode is the game's own mini-wizard: nothing on this page is used."
     : "Nothing on this page works on this game yet: the page says why.";
   return html`<section class="card modes-editor">
@@ -1134,7 +1135,7 @@ function Editor({ s, showClip }) {
       ${PAGES.map(([k, l]) => html`<button type="button" role="tab" aria-selected=${page === k} class=${cx(page === k && "on", offPages.has(k) && "off")} onClick=${() => setPage(k)}
         ...${tip(fixPages.has(k) ? "What the line above says to fix is on this page." : offPages.has(k) ? offTip : "")}>${l}${fixPages.has(k) ? html`<span class="m" aria-label="to fix">•</span>` : null}</button>`)}
     </div>
-    <div class="bd modes-editor-bd">${handOff && page !== "mode"
+    <div class="bd modes-editor-bd">${handOff && page !== "mode" && page !== "notes"
       ? html`<div class="modes-show-off"><${Reason} text=${`This mode is the game's own ${f.game_wizard}: when it starts, the player gets the game's mode, with its own screens, lights, sounds and award, so nothing on this page is used. The Mode page sets it.`} /></div>`
       : html`<${P} ...${props} />`}</div>
   </section>`;
@@ -1153,7 +1154,14 @@ const BLOCKS_PAGES = [["blocks", "Blocks", "The mode's rules as snapped blocks, 
   ["timeline", "Timeline", "The mode's clock as a track: what happens at its start, at each moment and at its end.", TimelineView],
   ["graph", "Node graph", "Every rule wired to the variables and timers it shares with the others.", NodeGraphView],
   ["script", "Script", "The same mode as text, to type: it goes to blocks and back with nothing lost.", ScriptView],
-  ["c", "C it makes", "What Try it and Write build: the C the blocks make, to read.", null]];
+  ["c", "C it makes", "What Try it and Write build: the C the blocks make, to read.", null],
+  ["notes", "Notes", NOTES_TIP, SternNotes]];   // PAD-2221
+
+// PAD-2221: the open mode's own notes (notes.md in its folder), on every kind of mode's tab strip
+function SternNotes({ s }) {
+  const n = s.notes || {};
+  return html`<${NotesPage} id=${n.slug || ""} text=${n.text || ""} save=${(text, slug) => call("modes.notes_save", text, slug || "")} />`;
+}
 
 function BlocksPane({ s }) {
   const c = s.code || {};
@@ -1201,10 +1209,10 @@ function CodePane({ s }) {
     ${c.status && !ready ? html`<div class="modes-status warn">${c.status}</div>` : null}
     ${c.error ? html`<div class="modes-status warn">${c.error}</div>` : null}
     <div class="pages" role="tablist">
-      ${[["code", "Code"], ["assets", "Assets"]].map(([k, l]) => html`<button type="button" role="tab" aria-selected=${page === k} class=${page === k ? "on" : ""} onClick=${() => setPage(k)}>${l}</button>`)}
+      ${[["code", "Code", ""], ["assets", "Assets", ""], ["notes", "Notes", NOTES_TIP]].map(([k, l, t]) => html`<button type="button" role="tab" aria-selected=${page === k} class=${page === k ? "on" : ""} title=${t || undefined} onClick=${() => setPage(k)}>${l}</button>`)}
     </div>
     <div class="bd modes-editor-bd">
-      ${page === "code" ? html`
+      ${page === "notes" ? html`<${SternNotes} s=${s} />` : page === "code" ? html`
         <div class="kv">
           <span class="k">Source</span><span class="mono small ellip" title=${c.source}>${c.source}</span>
           <span class="k">Test trigger</span><span class="mono small">${c.trigger || "(none: its folder name is not a trigger name; use letters, digits and _)"}</span>

@@ -4425,6 +4425,13 @@ PREVIEW_HELP = {
              "ends starts it.\n"
              "- A card carries one end sound of a mode's own: the first mode that has "
              "one. The Sound section says whose."),
+            ("Notes",  # PAD-2221
+             "- Every mode has a **Notes** tab, last in its row of tabs. Write what the mode "
+             "does, how to play it or what is left to do, for yourself or anyone you share it with.\n"
+             "- Notes save as you type. They go with the mode when you duplicate it, copy it "
+             "or save it to a file. The game never reads them, so changing them never "
+             "rebuilds the mode.\n"
+             "- A video mode has its Notes at the bottom of its page on the Video modes tab."),
             ("Modes made of blocks", [
                 "**New mode > Blocks** makes a small working mode on this card's "
                 "shots, built from blocks instead of the form or C.",

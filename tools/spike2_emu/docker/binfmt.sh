@@ -23,6 +23,12 @@
 # 386/amd64 handlers got there (a privileged box, tonistiigi/binfmt). It lasts
 # until the engine's VM restarts, which is why it is asked on every run.
 #
+# PAD-RUNTIME RUNS IT TOO (PAD-2227). On Windows the same table is the WSL
+# VM's, shared by every distro, and emptied by every WSL restart. PAD-Runtime
+# has no systemd to put the handler back, so the rig installs this file as
+# /usr/local/sbin/pad-binfmt-arm and /etc/wsl.conf's [boot] command runs it at
+# every start of the distro (runtimearm.sh does both).
+#
 # Never replaces a handler that is there: Docker Desktop's, or anyone's.
 # PAD_BINFMT_DIR / PAD_BINFMT_CONF let the tests point it at fakes.
 set -u
@@ -66,13 +72,24 @@ fi
 
 # Already there? Matched on the ELF magic (e_machine 0x28 = ARM, 32-bit,
 # little-endian), not the name, as ensurebuild.sh's _pad_binfmt_arm does.
+# Prints the entry's name and returns 0 when one is enabled.
+enabled_arm() {
+    local f
+    for f in "$D"/*; do
+        case "${f##*/}" in register|status|*aarch64*|*armeb*) continue ;; esac
+        [ -f "$f" ] || continue
+        grep -qi '^magic .*02002800$' "$f" 2>/dev/null || continue
+        [ "$(head -1 "$f")" = enabled ] && { printf '%s\n' "${f##*/}"; return 0; }
+    done
+    return 1
+}
+if n=$(enabled_arm); then
+    echo "binfmt: present ($n)"; exit 0
+fi
 for f in "$D"/*; do
     case "${f##*/}" in register|status|*aarch64*|*armeb*) continue ;; esac
     [ -f "$f" ] || continue
     grep -qi '^magic .*02002800$' "$f" 2>/dev/null || continue
-    if [ "$(head -1 "$f")" = enabled ]; then
-        echo "binfmt: present (${f##*/})"; exit 0
-    fi
     echo 1 > "$f" 2>/dev/null && { echo "binfmt: enabled (${f##*/})"; exit 0; }
     echo "binfmt: ${f##*/} is disabled and could not be enabled"; exit 1
 done
@@ -98,5 +115,11 @@ elif [ -x "$INTERP" ]; then
         { echo "binfmt: registered (built-in line)"; exit 0; }
 else
     echo "binfmt: no qemu-arm in this image ($CONF, $INTERP)"; exit 1
+fi
+# A LOST RACE IS NOT A FAILURE: another distro (Ubuntu's systemd-binfmt) can
+# register the same handler between the look above and the write, and the
+# kernel then says "File exists". What counts is that ARM runs now.
+if n=$(enabled_arm); then
+    echo "binfmt: present ($n)"; exit 0
 fi
 echo "binfmt: registering failed"; exit 1

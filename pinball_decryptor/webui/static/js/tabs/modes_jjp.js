@@ -439,7 +439,7 @@ const SPK_KINDS = [
 // PAD-2156: a Barrels of Fun game's: the same runtime as Looney Tunes, so Spooky's kinds; Build writes a folder
 const BOF_KINDS = SPK_KINDS.map((k) => (k.key === "blocks" ? { ...k, workIn: "Build puts the blocks in the modes folder with the other modes." } : k));
 // the pages whose runtime is Spooky's (Looney Tunes' Godot runtime runs Barrels of Fun's too)
-const spkLike = (ns) => ns === "spk" || ns === "bof" || ns === "apm" || ns === "dpm";   // PAD-2155: AP, DP (Spooky P-ROC)
+const spkLike = (ns) => ns === "spk" || ns === "bof" || ns === "apm" || ns === "dpm" || ns === "s1m";   // PAD-2155: AP, DP (Spooky P-ROC)
 const KIND_PILL = { blocks: ["Blocks", "Made of blocks", "bk-pill"], cpp: ["C++", "Its own C++", ""],
                     video: ["Video", "A video mode: its game is made on the Video modes tab", "vm-pill"] };
 
@@ -1003,6 +1003,11 @@ export function ApModes({ s }) {
 
 export function DpModes({ s }) {
   return html`<${MakerModes} s=${s} ns="dpm" />`;
+}
+
+// PAD-2162: and on a Stern Spike 1 game (webui/modes_proc.py, the padrules engine)
+export function S1Modes({ s }) {
+  return html`<${MakerModes} s=${s} ns="s1m" />`;
 }
 
 function MakerModes({ s, ns }) {

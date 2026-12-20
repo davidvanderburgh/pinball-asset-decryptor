@@ -168,6 +168,10 @@ class Capabilities:
     # game by Looney Tunes' Godot runtime (tools/spooky_emu/modes/godot/pad_modes.gd, ports in
     # tools/bof_emu/modes).  Its own flag, as jjp_modes.  See webui/modes_bof.py.
     bof_modes: bool = False
+    # PAD-2162: the Modes tab on a Stern Spike 1 game - the same mode files, compiled by the shared
+    # rules core (core/padrules.py) into the game program that Write grows (tools/padvm/s1).  Its own
+    # flag, as bof_modes.  See plugins/padrules_modes.py and webui/modes_proc.py.
+    spike1_modes: bool = False
     # PAD-2119: the Video Modes tab on a maker with no mode maker of its own, where the video mode engine still
     # delivers: Barrels of Fun, Dutch Pinball and American Pinball (the tab's "Make the machine's files", from the
     # game's own update or package: core/video_mode/deliver.py), Chicago Gaming (its Write builds the project's video

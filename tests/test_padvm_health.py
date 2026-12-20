@@ -218,7 +218,9 @@ def test_spike1_a_crash_with_no_game_handler_still_ends_the_game(tmp_path):
 def test_spike1_runtime_counts_where_the_game_reads_and_drives():
     src = open(os.path.join(REPO, "tools", "padvm", "s1", "padvm_s1.c"), encoding="utf-8").read()
     assert '#include "s1_health.h"' in src
-    assert "s1h_inputs(node, nodes[node], b, nodes_seen[node]);\n        memcpy(nodes[node], b, 8);" in src
+    assert ("s1h_inputs(node, nodes[node], b, nodes_seen[node]);\n"
+            "        s1r_inputs(node, nodes[node], b, nodes_seen[node]);\n"
+            "        memcpy(nodes[node], b, 8);") in src   # PAD-2162: the rules host reads the same edges
     assert src.count("s1h_tick();") == 2                          # both frame hooks: the packer and show_buffers_pdi
     assert "    s1h_tx(tx);\n    return g_transfer(tx, rx);" in src
     from pinball_decryptor.plugins.stern import spike1_video_modes as SV

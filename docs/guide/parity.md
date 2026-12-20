@@ -34,7 +34,7 @@ The last row is how much of what could apply each platform has.
 | Key Server | · | · | · | · | · | · | ✓ | · | · | · | · | · | · | · | · | · | · |
 | Multi-boot |  | ✓ | · |  | · | ✓ | ✓ |  |  | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Test Card | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
-| Modes | ✓ | ✓ | · | PAD-2162 | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | PAD-2162 | · | · | · |
+| Modes | ✓ | ✓ | · | PAD-2162 | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Attract |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Video Modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Play Options |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
@@ -57,7 +57,7 @@ The last row is how much of what could apply each platform has.
 | Score feed |  | ✓ | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Music modes |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ |  | ✓ |  | · | · | · |
 | Practice mode |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 47% | 50% | 23% | 31% | 15% | 53% | 69% | 23% | 61% | 15% | 67% | 95% | 100% | 39% | 77% | 15% | 31% |
+| **Share of what applies** | 47% | 50% | 23% | 31% | 15% | 53% | 69% | 23% | 61% | 15% | 67% | 95% | 100% | 42% | 77% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 

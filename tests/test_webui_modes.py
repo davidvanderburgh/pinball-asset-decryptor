@@ -115,7 +115,7 @@ def test_hidden_without_the_preview_switch(tmp_path):
         assert not tabs["modes"]["visible"]
 
 
-@pytest.mark.parametrize("era", ["spike1", "whitestar"])
+@pytest.mark.parametrize("era", ["whitestar"])      # PAD-2162: Spike 1 has its own Modes tab (the padrules engine)
 def test_hidden_on_other_stern_eras(tmp_path, preview_on, era):
     with web_app(tmp_path, mfr="stern", era=era) as w:
         tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}

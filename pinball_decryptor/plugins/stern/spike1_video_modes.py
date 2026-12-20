@@ -378,16 +378,39 @@ def _card_game(card_path):
         return reader.read_file_bytes(node), game_dir
 
 
-def plan(card_path, assets_dir):
-    """What a Write of ``card_path`` with the project ``assets_dir`` does about video modes, checked before anything
-    is copied: None when the project has none, else ``{"slug", "folder", "title"}``. Raises
-    :class:`Spike1VideoModeError`, in words for the person, when this game cannot take one."""
-    pm = project_mode(assets_dir)
-    if pm is None:
+def _custom_modes(card_path, game=None):
+    """PAD-2162: the person's custom modes for the title this card is, checked: ``{"label", "folder", "port",
+    "rules", "title"}``, or None when there are none for it.  Raises :class:`Spike1VideoModeError`, in words for the
+    person, when the modes do not pass the check or the card's program is not the one they were made for."""
+    from .. import padrules_modes as RM
+    found = RM.project_modes("s1m", card_path)
+    if not found:
         return None
-    slug, md = pm
+    label, folder = found
+    mk = RM.maker("s1m").mk()
+    port = mk.load_port(label)
+    try:
+        if game is not None:
+            mk._same_program(game, port)
+        rules = mk.rules_h(folder, port)
+    except mk.Refused as e:
+        raise Spike1VideoModeError("The custom modes of %s: %s" % (label, e)) from None
+    return {"label": label, "folder": folder, "port": port, "rules": rules, "title": port.get("game", "")}
+
+
+def plan(card_path, assets_dir):
+    """What a Write of ``card_path`` with the project ``assets_dir`` does about video modes and (PAD-2162) the
+    person's custom modes, checked before anything is copied: None when the project has neither, else
+    ``{"slug", "folder", "title", "modes"}`` (``modes``: the custom modes' label, or "").  Raises
+    :class:`Spike1VideoModeError`, in words for the person, when this game cannot take them."""
+    pm = project_mode(assets_dir)
+    from .. import padrules_modes as RM
+    if pm is None and not RM.project_modes("s1m", card_path):
+        return None                                    # nothing to grow: the card is not even read
     game, game_dir = _card_game(card_path)
-    title = title_for(card_path, game_dir)
+    cm = _custom_modes(card_path, game)
+    slug, md = pm if pm is not None else ("", "")
+    title = title_for(card_path, game_dir) or (cm or {}).get("title", "")
     if not title:
         raise Spike1VideoModeError(
             "The project has a video mode (%s), and video modes play on %s, not on this game (%s). Move the mode out "
@@ -400,25 +423,30 @@ def plan(card_path, assets_dir):
         variant(tmp)
     finally:
         os.remove(tmp)
-    return {"slug": slug, "folder": md, "title": title}
+    return {"slug": slug, "folder": md, "title": title, "modes": cm["label"] if cm else ""}
 
 
-def write_project_mode(card_path, assets_dir, title=None, log=None, chain=None):
-    """The Write's last step: the project's video mode (:func:`project_mode`) grown into the game program on the
-    written card ``card_path`` (the copy, so with the Text tab's edits in it) and the card's ``.sidx`` record
-    rewritten. Returns the slug written, or None when the project has none."""
+def write_project_mode(card_path, assets_dir, title=None, log=None, chain=None, source=None):
+    """The Write's last step: the project's video mode (:func:`project_mode`) and the person's custom modes (PAD-2162)
+    grown into the game program on the written card ``card_path`` (the copy, so with the Text tab's edits in it) and
+    the card's ``.sidx`` record rewritten.  *source* is the card the Write started from (the custom modes are the title that card is; the copy
+    has its own name and the Text tab's edits).  Returns the slug written (``"modes"`` for custom modes alone), or None
+    when the project has neither."""
     from ...core import pad_temp
     from ...core.video_mode import document as D
     pm = project_mode(assets_dir)
-    if pm is None:
-        return None
-    slug, md = pm
-    try:
-        doc = D.load(os.path.join(md, D.FILE_NAME))
-    except (OSError, ValueError) as e:
-        raise Spike1VideoModeError("video mode %s does not load: %s" % (slug, e)) from None
     game, game_dir = _card_game(card_path)
-    title = title or title_for(card_path, game_dir)
+    cm = _custom_modes(source or card_path)           # plan() checked the program against the stock card
+    if pm is None and cm is None:
+        return None
+    doc, slug, md = None, "modes", ""
+    if pm is not None:
+        slug, md = pm
+        try:
+            doc = D.load(os.path.join(md, D.FILE_NAME))
+        except (OSError, ValueError) as e:
+            raise Spike1VideoModeError("video mode %s does not load: %s" % (slug, e)) from None
+    title = title or title_for(card_path, game_dir) or (cm or {}).get("title", "")
     if not title:
         raise Spike1VideoModeError("no switch map for this game (%s): video modes play on %s"
                                    % (game_dir, ", ".join(titles())))
@@ -429,7 +457,7 @@ def write_project_mode(card_path, assets_dir, title=None, log=None, chain=None):
         with open(elf, "wb") as f:
             f.write(game)
         out = os.path.join(work, "vm")
-        build(md, doc, out, slug, title, game_elf=elf, log=log, chain=chain)
+        build(md, doc, out, slug, title, game_elf=elf, log=log, chain=chain, rules=cm["rules"] if cm else None)
         write_card(card_path, os.path.join(out, "game"), log=log)
     finally:
         shutil.rmtree(work, ignore_errors=True)

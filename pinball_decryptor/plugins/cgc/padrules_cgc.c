@@ -1,0 +1,263 @@
+/* padrules_cgc.c - custom modes (PAD-2162) inside a Chicago Gaming remake's own program.
+ *
+ * The CGC Write builds this into pad_mods/pad_rules.so (the PAD-877 mod build, against the card's own glibc) and the
+ * game's start script preloads it beside any video mode.  The rules themselves are tools/padvm/padrules.h, the same
+ * core as Spike 1's; padrules_data.h is the project's modes, compiled; cgr_title.h is the title's addresses.
+ *
+ * The 6809 remakes (Medieval Madness, Attack From Mars, Monster Bash) run emumm, a WPC emulator running the Williams
+ * ROM.  Everything the rules need is found by name in that program:
+ *   emu_getPF_Sw(linear)   a playfield switch as the ROM reads it (an opto reads 1 while its beam is clear)
+ *   emuio                  the outputs on their way to CGC's boards: lamp n at emuio[n / 10] bit n % 10 - 1, coil n
+ *                          at emuio[9 + (n - 1) / 8] bit (n - 1) % 8
+ *   audio_play_sound(n)    one of the game's own sounds, by its number
+ *   CPU1Memory             the 6809's RAM: the score (BCD), the players, the player up
+ * The rules run in emumm's own exec thread: its sam_us clock is the one caller of gettimeofday there, so the rules
+ * tick from inside that call (one thread, the one that also writes emuio and plays the sounds).
+ */
+#include <dlfcn.h>
+#include <elf.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/time.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "cgr_title.h"
+
+#define CGR_LOG "/tmp/pad_vm/rules.log"
+#define CGR_NSW 73                       /* linear 9..72: the matrix 11..88 */
+#define CGR_NSOL 32
+
+typedef int (*cgr_pf_fn)(int);
+typedef void (*cgr_snd_fn)(uint16_t);
+static cgr_pf_fn cgr_pf;
+static cgr_snd_fn cgr_snd;
+static volatile uint8_t *cgr_io, *cgr_ram;
+static int cgr_ready, cgr_tid;
+static unsigned cgr_ticks;
+
+static void cgr_log(const char *line)
+{
+    FILE *f;
+    mkdir("/tmp/pad_vm", 0777);
+    f = fopen(CGR_LOG, "a");
+    if (!f) return;
+    fprintf(f, "[pad] %s\n", line);
+    fclose(f);
+}
+
+static uint32_t cgr_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint32_t)((unsigned long)t.tv_sec * 1000ul + (unsigned long)(t.tv_nsec / 1000000));
+}
+
+/* the program's own symbol (emumm is not position independent: the value is the address) */
+static uint32_t cgr_sym(const char *want)
+{
+    int fd = open("/proc/self/exe", O_RDONLY);
+    uint32_t got = 0;
+    off_t size;
+    uint8_t *m;
+    Elf32_Ehdr *eh;
+    Elf32_Shdr *sh;
+    int i;
+    if (fd < 0) return 0;
+    size = lseek(fd, 0, SEEK_END);
+    m = mmap(NULL, (size_t)size, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (m == MAP_FAILED) return 0;
+    eh = (Elf32_Ehdr *)m;
+    sh = (Elf32_Shdr *)(m + eh->e_shoff);
+    for (i = 0; i < eh->e_shnum && !got; i++) {
+        Elf32_Sym *s;
+        const char *str;
+        unsigned k;
+        if (sh[i].sh_type != SHT_SYMTAB) continue;
+        s = (Elf32_Sym *)(m + sh[i].sh_offset);
+        str = (const char *)(m + sh[sh[i].sh_link].sh_offset);
+        for (k = 0; k < sh[i].sh_size / sizeof(Elf32_Sym); k++)
+            if (s[k].st_value && !strcmp(str + s[k].st_name, want)) { got = s[k].st_value; break; }
+    }
+    munmap(m, (size_t)size);
+    return got;
+}
+
+/* ------------------------------------------------------------------ the game, read -- */
+
+static int cgr_players_raw(void) { int n = cgr_ram[CGR_RAM_PLAYERS]; return n >= 1 && n <= 4 ? n : 0; }
+static int cgr_up_raw(void) { int up = cgr_ram[CGR_RAM_UP], n = cgr_players_raw(); return up >= 1 && up <= n ? up : 1; }
+
+static uint64_t cgr_score_of(int player)
+{
+    const volatile uint8_t *s = cgr_ram + CGR_RAM_SCORE + player * CGR_SCORE_STRIDE;
+    uint64_t v = 0;
+    int i;
+    for (i = 0; i < CGR_SCORE_BYTES; i++) v = v * 100 + (uint64_t)((s[i] >> 4) * 10 + (s[i] & 15));
+    return v;
+}
+
+/* add to the ROM's own BCD score, most significant byte first (a carry past the top byte is dropped) */
+static void cgr_pay(uint64_t points, int player)
+{
+    volatile uint8_t *s = cgr_ram + CGR_RAM_SCORE + player * CGR_SCORE_STRIDE;
+    int i, carry = 0;
+    for (i = CGR_SCORE_BYTES - 1; i >= 0; i--) {
+        int lo = (s[i] & 0x0f) + (int)(points % 10) + carry, hi;
+        points /= 10;
+        carry = lo / 10; lo %= 10;
+        hi = (s[i] >> 4) + (int)(points % 10) + carry;
+        points /= 10;
+        carry = hi / 10; hi %= 10;
+        s[i] = (uint8_t)(hi << 4 | lo);
+    }
+}
+
+/* ------------------------------------------------------------------ outputs the rules own -- */
+
+static int8_t cgr_lamp_own[90];          /* -1 the ROM's, 0 off, 1 on */
+static uint32_t cgr_coil_until[CGR_NSOL + 1];
+static uint8_t cgr_coil_held[CGR_NSOL + 1], cgr_coil_was[CGR_NSOL + 1];
+
+static void cgr_bit(int byte, int bit, int on)
+{
+    if (on) cgr_io[byte] |= (uint8_t)(1u << bit);
+    else cgr_io[byte] &= (uint8_t)~(1u << bit);
+}
+
+static void cgr_outputs(uint32_t now)
+{
+    int n;
+    for (n = 11; n <= 88; n++)
+        if (cgr_lamp_own[n] >= 0 && n % 10 >= 1 && n % 10 <= 8) cgr_bit(n / 10 - 1, n % 10 - 1, cgr_lamp_own[n]);
+    for (n = 1; n <= CGR_NSOL; n++) {
+        int on = cgr_coil_held[n] || (int32_t)(cgr_coil_until[n] - now) > 0;
+        if (on) cgr_bit(9 + ((n - 1) >> 3), (n - 1) & 7, 1);
+        else if (cgr_coil_was[n]) cgr_bit(9 + ((n - 1) >> 3), (n - 1) & 7, 0);   /* once: then the ROM's again */
+        cgr_coil_was[n] = (uint8_t)on;
+    }
+}
+
+/* ------------------------------------------------------------------ the rules' host -- */
+
+static uint32_t prh_ms(void) { return cgr_ms(); }
+static int prh_player(void) { return cgr_up_raw() - 1; }
+static int prh_players(void) { int n = cgr_players_raw(); return n ? n : 1; }
+static int cgr_in_game;
+static int prh_ball(void) { return cgr_in_game ? 1 : 0; }     /* the ball in play is not mapped: first_ball and
+                                                                  last_ball are not offered here (padrules.py) */
+static int prh_balls(void) { return 0; }
+static uint64_t prh_score(void) { return cgr_score_of(cgr_up_raw() - 1); }
+static void prh_award(uint32_t p) { cgr_pay(p, cgr_up_raw() - 1); }
+static void prh_lamp(int id, int on, uint32_t rgb)
+{
+    (void)rgb;                           /* WPC lamps are single colour */
+    if (id >= 11 && id <= 88) cgr_lamp_own[id] = (int8_t)(on < 0 ? -1 : on ? 1 : 0);
+}
+static void prh_coil(int id, int ms) { if (id >= 1 && id <= CGR_NSOL) cgr_coil_until[id] = cgr_ms() + (uint32_t)ms; }
+static void prh_hold(int id, int on) { if (id >= 1 && id <= CGR_NSOL) cgr_coil_held[id] = (uint8_t)(on != 0); }
+static void prh_sound(int id) { if (id > 0 && cgr_snd) cgr_snd((uint16_t)id); }
+static int prh_ball_save(int s) { (void)s; return 0; }       /* the ROM owns its ball save */
+static int prh_busy(void) { return 0; }
+static void prh_say(const char *l)
+{
+    char line[300];
+    snprintf(line, sizeof line, "%s: %s", CGR_SLUG, l);
+    cgr_log(line);
+}
+
+#include "padrules.h"
+#include "padrules_data.h"
+
+/* ------------------------------------------------------------------ one tick in the exec thread -- */
+
+static uint8_t cgr_sw_was[CGR_NSW];
+static const uint8_t cgr_optos[] = CGR_OPTOS;
+static uint8_t cgr_is_opto[CGR_NSW];
+static int cgr_up_was;
+
+/* a switch's "closed" as a person means it: a ball on it, or in an opto's beam */
+static int cgr_closed(int lin) { int v = cgr_pf(lin) != 0; return cgr_is_opto[lin] ? !v : v; }
+
+static void cgr_tick(void)
+{
+    uint32_t now = cgr_ms();
+    int lin, players = cgr_players_raw();
+    if (!cgr_ticks++) {
+        unsigned k;
+        for (k = 0; k < sizeof cgr_optos; k++) if (cgr_optos[k] < CGR_NSW) cgr_is_opto[cgr_optos[k]] = 1;
+        for (lin = 9; lin < CGR_NSW; lin++) cgr_sw_was[lin] = (uint8_t)cgr_closed(lin);
+        memset(cgr_lamp_own, -1, sizeof cgr_lamp_own);
+        pr_init(&PR_DATA);
+        PR_SAY("%d custom modes ready in the game program (Chicago Gaming)", PR_DATA_MODES);
+    }
+    /* the game, from the ROM's RAM: players 0 -> n a game starts, the player up changing a ball ends */
+    if (players && !cgr_in_game) {
+        cgr_in_game = 1;
+        cgr_up_was = cgr_up_raw();
+        pr_game_start();
+        pr_ball_start();
+    } else if (!players && cgr_in_game) {
+        cgr_in_game = 0;
+        pr_ball_end();
+        pr_game_end();
+    } else if (cgr_in_game && cgr_up_raw() != cgr_up_was) {
+        pr_ball_end();
+        cgr_up_was = cgr_up_raw();
+        pr_ball_start();
+    }
+    for (lin = 9; lin < CGR_NSW; lin++) {
+        int c = cgr_closed(lin);
+        if (c && !cgr_sw_was[lin] && cgr_in_game) pr_switch(lin);
+        cgr_sw_was[lin] = (uint8_t)c;
+    }
+    pr_tick();
+    cgr_outputs(now);
+}
+
+int gettimeofday(struct timeval *tv, void *tz)
+{
+    static int (*real)(struct timeval *, void *);
+    static volatile int busy;
+    static uint32_t last;
+    int r;
+    if (!real) real = (int (*)(struct timeval *, void *))dlsym(RTLD_NEXT, "gettimeofday");
+    r = real(tv, tz);
+    if (cgr_ready && !busy) {
+        int tid = (int)syscall(SYS_gettid);
+        if (!cgr_tid) cgr_tid = tid;
+        if (tid == cgr_tid && cgr_ms() != last && !__sync_lock_test_and_set(&busy, 1)) {
+            last = cgr_ms();
+            cgr_tick();
+            __sync_lock_release(&busy);
+        }
+    }
+    return r;
+}
+
+__attribute__((constructor)) static void cgr_init(void)
+{
+    char exe[256], line[200];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (n <= 0) return;
+    exe[n] = 0;
+    if (!strstr(exe, CGR_PROGRAM)) return;                  /* the start script's nice, and anything else */
+    cgr_pf = (cgr_pf_fn)(uintptr_t)cgr_sym("emu_getPF_Sw");
+    cgr_snd = (cgr_snd_fn)(uintptr_t)cgr_sym("audio_play_sound");
+    cgr_io = (volatile uint8_t *)(uintptr_t)cgr_sym("emuio");
+    cgr_ram = (volatile uint8_t *)(uintptr_t)cgr_sym("CPU1Memory");
+    if (!cgr_pf || !cgr_io || !cgr_ram) {
+        snprintf(line, sizeof line, "%s: this program is not the remake the modes were built for: they stay off", CGR_SLUG);
+        cgr_log(line);
+        return;
+    }
+    cgr_ready = 1;
+}

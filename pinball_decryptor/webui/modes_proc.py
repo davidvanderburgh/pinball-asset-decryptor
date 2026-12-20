@@ -15,6 +15,7 @@ Emulate tab, and no video modes yet.
 import os
 import re
 
+from ..plugins import padrules_modes as _RM
 from ..plugins import proc_modes as _PM
 from . import modes_maker_views as MV          # noqa: F401  (the generated source uses it)
 from .tabs.base import rpc                     # noqa: F401
@@ -29,7 +30,12 @@ MAKERS = {
            "Custom modes that run inside a Dutch Pinball game: started by its switches, scored by its own "
            "scoring, announced with its own callouts and shown on a panel in its fonts. The game's own modes "
            "go on as they were."),
+    "s1m": ("s1m", "S1ModesMixin", "Stern Spike 1", "emulate_spike1", ("Spike 1 card images", "*.iso"),
+            "Custom modes that run inside a Stern Spike 1 game: started by its switches, scored by its own scoring "
+            "and driving its own lamps and coils. The game's own modes go on as they were."),
 }
+#: maker key -> the capability that turns its tab on (the P-ROC makers' is ``<key>_modes``)
+CAPS = {"s1m": "spike1_modes"}
 
 
 class _NoVideo:
@@ -58,6 +64,17 @@ def _rewrite(src, key):
     src = src.replace("Spooky ports have no lamp or switch places", "These ports have no lamp or switch places")
     src = src.replace("Spooky modes: ", name + " modes: ")
     src = src.replace("select a Spooky game's update first", "select the %s game's update first" % name)
+    src = src.replace('"spooky_modes", False', '"%s", False' % CAPS.get(key, key + "_modes"))
+    if key == "s1m":                                # PAD-2162: a card image, not an update
+        for a, b in (("select a Spooky game's update first", "select the Stern Spike 1 card first"),
+                     ("Pick the game's stock update", "Pick the game's stock card"),
+                     ("Pick the stock update of", "Pick the stock card of"),
+                     ("Say where the new update goes first", "Say where the new card goes first"),
+                     ("The new update cannot replace the stock one", "The new card cannot replace the stock one"),
+                     ("Copying the update...", "Copying the card..."), ('"update")', '"card")')):
+            src = src.replace(a, b)
+    src = re.sub(r'"Where the update with your modes goes[^)]*\)"', '"Where the card with your modes goes"', src) \
+        if key == "s1m" else src
     src = src.replace("emulate_spooky", emu)
     src = src.replace("PAD_SPOOKY_TRY_DIR", "PAD_%s_TRY_DIR" % key.upper())
     src = src.replace("spooky_modes", "%s_modes" % key).replace("spooky-modes-build", "%s-modes-build" % key)
@@ -71,7 +88,7 @@ def _rewrite(src, key):
 def _make(key):
     ns, cls, name, _emu, _ft, intro = MAKERS[key]
     g = {"__name__": __name__ + "." + cls, "__package__": __package__, "__file__": __file__,
-         "SM": _PM.maker(key), "_NoVideo": _NoVideo, "MAKER_NAME": name, "INTRO": intro}
+         "SM": (_RM if key in _RM.MAKERS else _PM).maker(key), "_NoVideo": _NoVideo, "MAKER_NAME": name, "INTRO": intro}
     exec(compile(_rewrite(_source(), key), "<modes_proc %s>" % key, "exec"), g)     # noqa: S102
     out = g[cls]
     out.__module__ = __name__
@@ -80,3 +97,4 @@ def _make(key):
 
 ApModesMixin = _make("ap")
 DpModesMixin = _make("dp")
+S1ModesMixin = _make("s1m")

@@ -553,21 +553,25 @@ billion, player, points). They are in `speak/`, not `sounds/`, because a project
 empties `sounds/`. The checker ships all 34 or none. With no voice the build log says so and the card has
 no words; the runtime adds the Spoken Scores row only when all 34 are there.
 
-Two operator rows. On JJP they are on CUSTOM CODE under an ACCESSIBILITY heading. On Spooky and Pinball
-Brothers they are on PAD's settings page.
+Two operator rows, each there only when the title turns its key on. On JJP they are on CUSTOM CODE. On
+Spooky and Pinball Brothers they are on PAD's settings page.
 
 - **Color Blind**: Off, Red-Green, Blue-Yellow. Starts on the title's `colour_blind` choice.
 - **Spoken Scores**: Off, On. Off by default.
 
 Where it runs:
 
-- JJP: every title. Our lamps go through the remap in `lamp_put`; the game's own colours are read each
-  tick and, where the preset moves one, held in the new colour on our lamp layer above the game's. The
-  words play through the game's own sound path (`jm_sound`), one after another.
+- JJP: every title. The runtime adds one more lamp layer of the game's own kind, at the top priority, with
+  every lamp left clear. The game blends its layers into one colour per lamp, then calls each layer's
+  render hook; ours, called last, remaps that blended colour in place before the game dims and sends it.
+  So the game's colours, our modes' and the award layers all change, on the game's own thread. Where the
+  blended array, its lamp count and the lamp table are is read off `render_all`'s code at start-up. The
+  words play through the game's own sound path (`make_own_sound`), one after another; the ball-end hook
+  is `HookBallEndFinish_` (with the Prologue/Begin hooks as fallbacks).
 - Pinball Brothers: every port. The game's colour table (`lamp_colors`, 4 bits a channel) is remapped in
   place each tick, with the game's own values kept aside so Off puts them back. The words play on PAD's
   sound channel.
-- Spooky: the Unity, Godot and P-ROC titles. Ours and the game's colours go through the remap where the
+- Spooky (not built yet, the keys are checked): the Unity, Godot and P-ROC titles. Ours and the game's colours go through the remap where the
   runtime sets an LED; the words play through each runtime's own file player.
 - Not on pinHeck titles. Their inserts are one colour each and the runtime plays only the game's own
   sounds, so `mkspkmodes.py` leaves both keys out of their title.cfg, and the Modes tab says why.

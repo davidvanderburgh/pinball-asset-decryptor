@@ -6751,20 +6751,52 @@ static void nb_sweep_report(void)
     }
 }
 
+/* ★ THE WALK IS BOUNDED, IN SPACE AND IN TIME (Godzilla 1.17, 2026-12-20).
+ *
+ * Simon's 1.17 emulator runs froze about one start in ten: "hang: the game's
+ * tick has not run for 5 s", game:procDispat asleep on the game's node-bus
+ * mutex (LE 1.17 0x82a488, Pro 1.17 0x826e98) and game:nodebus running.
+ * Sampled with a SIGPROF handler, the running bus thread was HERE, in this
+ * walk - and the walk runs inside the game's own bus exchange (the `00` poll
+ * -> nb_next_node -> nb_nodes_add_boards -> nb_objs_addr), so the game's bus
+ * mutex is held for as long as it takes. 1.16 never gets here: watch.sh
+ * hands it PAD_NB_OBJS, which nbobjs.py derives from the program's 0xe0
+ * board-indexing idiom. 1.17's board struct grew to 0xe8 bytes (LE 1.17:
+ * base 0x7b43f0, index*29*8), nbobjs.py finds nothing, and every 1.17 run
+ * fell back to this scan - which misses all three tries (under QEMU it cannot
+ * hit at all: the +0x10000 trap nbobjs.py describes) and walked every rw
+ * region under 64 MB, the whole heap, each time. Measured: 28-30 s a scan,
+ * three of them in the first 115 s of every 1.17 run (LE and Pro alike). A
+ * game step that needed the bus inside one of those windows waited for it,
+ * and past 5 s PAD's flight recorder called the run hung.
+ *
+ * So: (1) only regions that START in the low 16 MB, and only up to it - the
+ * board array is statically allocated (godzilla 0x7bad88, stranger_things'
+ * static data ends 0x8439dc; the same bound the stride sweep has always used),
+ * and the heap above it is where the time went and where regions vanish
+ * mid-walk (the "scan aborted by a fault" line every 1.17 run printed); (2) a
+ * wall-clock budget, NB_OBJS_SCAN_MS, checked every 16384 candidates: a scan
+ * that runs out of it stops, reports so and counts as a miss. Whatever a
+ * title's memory looks like, the game's bus is never held longer than that. */
+#define NB_OBJS_SCAN_HI 0x1000000u      /* static data, as NB_SWEEP_HI */
+#define NB_OBJS_SCAN_MS 250ul
+static int nb_scan_out_of_time;
 static unsigned nb_scan_objs_walk(unsigned *best_out, unsigned *near, unsigned *near_n)
 {
     char buf[8192];
     int fd, n;
+    unsigned long t0 = pad_ms(), ticks = 0;
     int (*ro)(const char *, int, ...) = dlsym(RTLD_NEXT, "open");
     long (*rr)(int, void *, unsigned long) = dlsym(RTLD_NEXT, "read");
     int (*rc)(int) = dlsym(RTLD_NEXT, "close");
     unsigned best = 0, best_n = 0;
 
+    nb_scan_out_of_time = 0;
     if (!ro || !rr) return 0;
     fd = ro("/proc/self/maps", 0, 0);
     if (fd < 0) return 0;
     sw_scan_fd = fd;      /* published so an aborted scan can close it */
-    while ((n = (int)rr(fd, buf, sizeof buf - 1)) > 0) {
+    while (!nb_scan_out_of_time && (n = (int)rr(fd, buf, sizeof buf - 1)) > 0) {
         char *line = buf, *end = buf + n;
         buf[n] = 0;
         while (line < end) {
@@ -6798,8 +6830,15 @@ static unsigned nb_scan_objs_walk(unsigned *best_out, unsigned *near, unsigned *
                  * and ONCE per process (sw_swept) - see its comment. */
                 if (nb_sweep_on() && !sw_swept)
                     nb_stride_sweep((unsigned)lo, (unsigned)hi);
+                if (lo >= NB_OBJS_SCAN_HI) { line = nl + 1; continue; }
+                if (hi > NB_OBJS_SCAN_HI) hi = NB_OBJS_SCAN_HI;
                 for (a = (unsigned)lo; (unsigned long)a + span <= hi; a += 4) {
-                    unsigned cnt = nb_objs_shape_ok(a);
+                    unsigned cnt;
+                    if (!(++ticks & 0x3fffu) && pad_ms() - t0 > NB_OBJS_SCAN_MS) {
+                        nb_scan_out_of_time = 1;
+                        break;
+                    }
+                    cnt = nb_objs_shape_ok(a);
                     if (!cnt) continue;
                     if (cnt < NB_OBJS_MIN) {          /* weak: keep scanning */
                         if (near && cnt > *near_n) { *near = a; *near_n = cnt; }
@@ -6809,11 +6848,13 @@ static unsigned nb_scan_objs_walk(unsigned *best_out, unsigned *near, unsigned *
                     a += span - 4;      /* a real hit consumes its own array */
                 }
             }
+            if (nb_scan_out_of_time) break;
             line = nl + 1;
         }
     }
     if (rc) rc(fd);
     sw_scan_fd = -1;
+    if (nb_scan_out_of_time) best = best_n = 0;     /* a cut-short walk is a miss */
     nb_sweep_report();          /* item 52: verdict over ALL regions, once */
     if (best_out) *best_out = best_n;
     return best;
@@ -7019,7 +7060,14 @@ static unsigned nb_objs_addr(void)
     if (next_try_ms && pad_ms() < next_try_ms) return 0;   /* too soon */
     {
         unsigned near = 0, near_n = 0;
+        unsigned long t0 = pad_ms();
         a = nb_scan_objs(&cnt, &near, &near_n);
+        /* One line a scan (three at most a run): how long the game's bus
+         * was held. 28-30 s each on 1.17 before the walk was bounded. */
+        snprintf(m, sizeof m, "[nbobj] scan %u at %lu ms took %lu ms -> 0x%08x%s\n",
+                 misses + 1, t0, pad_ms() - t0, a,
+                 nb_scan_out_of_time ? " (stopped: out of time)" : "");
+        logmsg(m);
         if (!a) {
             misses++;
             next_try_ms = pad_ms() + NB_OBJS_RETRY_MS;

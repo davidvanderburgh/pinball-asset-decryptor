@@ -309,6 +309,14 @@ else
     echo "pm=none"
 fi
 
+# PAD-Runtime puts its own handler back first (PAD-2227, ensurebuild.sh's
+# pad_runtime_own_arm), so a check after a WSL restart reports the fixed
+# state, not the gap. Its log line goes to stderr, which the app does not
+# read, so what it did is also said as keys: armreg=1 when it registered the
+# handler, armboot=1 when it set wsl.conf to register it at every WSL start.
+pad_runtime_own_arm 2>/dev/null
+echo "armreg=${PAD_ARM_REGISTERED:-0}"
+echo "armboot=${PAD_ARM_BOOT:-0}"
 entry=$(_pad_binfmt_arm)
 if [ -z "$entry" ]; then
     echo "binfmt=0"
@@ -329,7 +337,13 @@ if pad_is_wsl; then
     # systemd-binfmt. A distro started without systemd loses it on every
     # `wsl --shutdown`, so this is not cosmetic: without it the same repair is
     # needed again next week, and the user has no way to know why.
+    # PAD-Runtime has no systemd: its wsl.conf [boot] command puts the
+    # handler back instead (PAD-2227, runtimearm.sh), and that is the fact.
     if [ "$(ps -p 1 -o comm= 2>/dev/null)" = systemd ]; then
+        echo "wslconf=1"
+    elif _pad_in_runtime &&
+         grep -qs '^[[:space:]]*command[[:space:]]*=.*pad-binfmt-arm' \
+             "${PAD_WSL_CONF:-/etc/wsl.conf}"; then
         echo "wslconf=1"
     else
         echo "wslconf=0"

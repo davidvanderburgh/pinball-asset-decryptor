@@ -1548,3 +1548,20 @@ def test_ally_pictures_and_sounds_reach_the_build(tmp_path):
     assert [(n, im.size) for n, im in pics] == [(sb.ally_picture_name(0, 0), bb.ALLY_PIC)]
     assert [s[:4] for s in bb.ally_sound_plan(proj, cfg)] == [(0, 0, "ally", sb.ally_cue(0, 0))]
     assert bb.ally_pictures(proj, dict(cfg, allies_on=False)) == []      # allies off: nothing carried
+
+
+def test_r18_rig_fixes_pinned():
+    """Round 18's rig findings (Godzilla LE 1.17): a flipper record poke alone is not sent, so it re-asks the game;
+    start-menu folders need no co-op; a tournament ended in a drain to one is over once the game is out."""
+    sdk = os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk")
+    rt = open(os.path.join(sdk, "pad_mode_runtime.c"), encoding="utf-8").read()
+    poke = rt[rt.index("static void fw_poke("):]
+    poke = poke[:poke.index("\n}\n")]
+    assert "fz_ask(1u << i)" in poke                         # the game re-decides the flipper and sends its rule
+    assert rt.index("static void fz_ask(") < rt.index("static void fw_poke(")
+    assert "if (moved || !frame_action() ||" in rt            # a folder with buttons.cfg's Action, no co-op
+    assert rt.count("else frame_edge_alone(id, level, flags, pol);") == 2
+    src = open(os.path.join(sdk, "battle_mode.c"), encoding="utf-8").read()
+    assert 'pm_log("battle: tournament round 1 - %s vs %s"' in src
+    assert "(no end of ball came)" in src
+    assert "if (!b.sg && pm_in_game() &&" in src              # no screen game asked for with no game

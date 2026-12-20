@@ -1034,7 +1034,7 @@ static void drain_tick(void)
     lane = pm_ball_in_shooter_lane();
     held = pm_ball_held();
     kept = b.trough && pm_trough_kept();
-    if (!b.sg && ((pm_balls_in_play() <= 1 && (lane == 1 || kept)) || el > 20000u)) hold(1);
+    if (!b.sg && pm_in_game() && ((pm_balls_in_play() <= 1 && (lane == 1 || kept)) || el > 20000u)) hold(1);
     if ((b.sg && (lane == 1 || held == PM_HELD_LANE || held == PM_HELD_SCOOP || kept) && el > 600u) || el > 25000u) {
         b.draining = 0;
         b.home = 1;
@@ -1119,6 +1119,7 @@ static void round_end(void)
 static void ready_first(void)
 {
     phase(P_READY);
+    if (b.tourney && b.round == 0) pm_log("battle: tournament round 1 - %s vs %s", fig(0)->name, fig(1)->name);
     if (b.served) return;
     b.served = 1;
     if (pm_challenge_serve_owed())
@@ -2539,6 +2540,13 @@ static void ended_tick(const struct pm_input *in)
 {
     unsigned long el = now_ms() - b.ended_t0;
     if (el > ENDED_MAX_MS) { finish("the game did not end"); return; }
+    /* round 18: a drain to one's last ball ends the game from the game's own bus call (rig: Godzilla LE 1.17, the
+     * tournament's 3-ball round) - no end of ball follows, so once the game is out and its balls are down, it is over */
+    if (b.wait_ball && !pm_in_game() && el > 2000u && (pm_balls_in_play() == 0 || b.draining || b.home)) {
+        b.wait_ball = 0;
+        pm_log("battle: the game is over, %lu ms after the battle ended it (no end of ball came)", el);
+        return;
+    }
     if (el > 1500u && skip_pressed(in)) {
         if (pm_ball_end_holding()) pm_ball_end_release();
         finish("a player skips the game's end");
@@ -2690,6 +2698,13 @@ static void tourney_sync(int battle_on)
     char t[32];
     int on = battle_on && slot_claimed >= 0 && cfg.tourney_on && pm_cfg_setting("battletourney.cfg", 1) != 0;
     s_cpy(t, sizeof t, cfg.title, 23);
+    int n = 0;
+    while (cfg.title[n]) n++;
+    if (n > 23 && cfg.title[23] != ' ') {           /* the folder holds 23 letters: cut at a whole word */
+        int k = 22;
+        while (k > 0 && t[k] != ' ') k--;
+        if (k > 0) t[k] = 0;
+    }
     if (on && slot_tourney < 0) {
         slot_tourney = pm_challenge_add(TOURNEY_WORDS, on_pick);
         if (slot_tourney < 0) { pm_log("battle: no room on the start menu for the tournament"); return; }

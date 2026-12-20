@@ -495,7 +495,8 @@ def main():
             return True
 
         if R18:
-            return r18_walk(rig, wait, find, shot, rules, result, keep, pos)
+            rc = r18_walk(rig, wait, find, shot, rules, result, keep, pos)   # the finally reports it
+            return rc
         reset_at = 0
         if RESET_FIRST:
             if not pick_battle("_reset"):
@@ -972,7 +973,7 @@ def r18_walk(rig, wait, find, shot, rules, result, keep, pos):
     seen.extend(x.strip()[-140:] for x in keep[pos[0]:] if "MODE CHALLENGE shows" in x)
     pos[0] = len(keep)
     shot("r18_folder_open")
-    result["r18_tourney_entry"] = step(RIGHT, r"BATTLE TOURNAMENT \(\d+ of 2 in", 4)
+    result["r18_tourney_entry"] = step(RIGHT, r"BATTLE TOURNAMENT \(\d+ of 2", 4)
     shot("r18_menu_tournament")
     result["r18_menu_seen"] = seen[-6:]
     if not result["r18_tourney_entry"]:

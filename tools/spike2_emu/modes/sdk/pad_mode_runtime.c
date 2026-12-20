@@ -18925,8 +18925,11 @@ static int frame_pick;                      /* PAD-1715: own_pending is the fram
 /* PAD-1715: Action opens a folder - the game begins the entry's game on Action through its game start, which is held
  * back for it (as the style step's Action, PAD-1449); a Start's game start cannot be: Godzilla's menu then leaves for
  * attract (emulator), and its Start never reaches the menu's own button poll. Folders only where the Action button is
- * known (coop.cfg `action`) */
+ * known (coop.cfg `action`; PAD-2078 round 18: with no co-op, buttons.cfg's input lines') */
 static unsigned coop_action;                /* below (PAD-1449) */
+static unsigned in_id[PM_BTN_N];            /* below (PAD-1656) */
+/* PAD-2078 round 18: the folder's Action - coop.cfg's, or a card with no co-op the buttons.cfg input's */
+static unsigned frame_action(void) { return coop_action ? coop_action : in_id[PM_BTN_ACTION]; }
 static unsigned frame_eat_id;               /* Action / Start the folder took: hidden from the game till released */
 static const char *frame_folder_name = "";   /* the folder shown */
 static int frame_hinted;                    /* the hint line is the folder's */
@@ -19172,7 +19175,7 @@ static void challenge_menu_frame(pm_reg *r)
      * none): elsewhere each mode is a step of its own as before */
     for (k = 0; k < n; k++) {
         fold[k] = -1;
-        if (moved || !coop_action || !own_challenge[own[k]].folder[0]) continue;
+        if (moved || !frame_action() || !own_challenge[own[k]].folder[0]) continue;
         for (j = 0; j <= k && fold[k] < 0; j++)
             if (str_eq(own_challenge[own[j]].folder, own_challenge[own[k]].folder)) fold[k] = j;
     }
@@ -20722,18 +20725,19 @@ static volatile unsigned char *fw_rec(unsigned i)
 int pm_flipper_follow_known(void) { return fn("flippers_on") && fw_rec(0) && fw_n >= 2u; }
 
 /* set flipper i's rule input and have the game send its rule again */
-static void fw_poke(volatile unsigned char *r, unsigned char in)
+static void fw_poke(unsigned i, volatile unsigned char *r, unsigned char in)
 {
     volatile unsigned short *fl6 = (volatile unsigned short *)(r + 6);
     r[1] = in;
     *fl6 = (unsigned short)((*fl6 & ~1u) | 4u);
+    fz_ask(1u << i);       /* PAD-2078 round 18: the record alone is not sent - the framework re-decides the flipper */
 }
 
 static void fw_give(unsigned i, const char *why)
 {
     volatile unsigned char *r;
     if (i >= 8u || fw.lead[i] < 0) return;
-    if ((r = fw_rec(i)) != 0) fw_poke(r, fw.own[i]);
+    if ((r = fw_rec(i)) != 0) fw_poke(i, r, fw.own[i]);
     say("flippers: flipper %u follows its own button again (input %u) - %s", i, fw.own[i], why);
     fw.lead[i] = -1;
 }
@@ -20768,7 +20772,7 @@ int pm_flipper_follow(unsigned flipper, int follows)
     fw.lead[flipper] = follows;
     fw.since = pm_ms();
     pm_snprintf(fw.by, sizeof fw.by, "%s", who);
-    fw_poke(r, l[1]);
+    fw_poke(flipper, r, l[1]);
     say("flippers: %s - flipper %u now fires from flipper %d's button (input %u, its own %u)", who, flipper, follows,
         l[1], fw.own[flipper]);
     return 1;
@@ -20788,7 +20792,7 @@ static void fw_tick(void)
         l = fw_rec((unsigned)fw.lead[i]);
         if (r && l && r[1] != l[1]) {             /* the framework rebuilt its records */
             fw.own[i] = r[1];
-            fw_poke(r, l[1]);
+            fw_poke(i, r, l[1]);
         }
     }
 }
@@ -21532,6 +21536,7 @@ static void acode_edge(unsigned id, unsigned level, unsigned flags, unsigned pol
 static void gms_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity);
 static int coop_live;                        /* PAD-1031: co-op characters watch the flippers and Action */
 static void coop_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity);
+static void frame_edge_alone(unsigned id, unsigned level, unsigned flags, unsigned polarity);
 static int coop_hides(unsigned id);
 static int n_btn;                            /* PAD-1403: button shots from buttons.cfg (btn_edge counts their edges) */
 static int n_in;                             /* PAD-1656: the buttons pm_input reads (btn_edge counts theirs too) */
@@ -21741,9 +21746,10 @@ static void on_switch_edge(pm_reg *r)
     if (acode.live) acode_edge(id, level, flags, pol, mask);   /* PAD-1746: the attract flipper code */
     if (gms_live) gms_edge(id, level, flags, pol);         /* PAD-945: a shot in one of the game's modes */
     if (coop_live) coop_edge(id, level, flags, pol);       /* PAD-1031: a co-op character's pick, its save */
+    else frame_edge_alone(id, level, flags, pol);          /* PAD-2078: a folder of MODE CHALLENGE, no co-op */
     if (msel_live) msel_edge(id, level, flags, pol);       /* PAD-2004: MODE SELECT's pick on the BALL line */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
-    if (coop_live || edge_hid_n || btn_hide_n || sg_hide || acode.hide)  /* PAD-1051: a press the game is not to see */
+    if (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide)  /* PAD-1051: a press the game is not to see */
         edge_hide_edge(id, base, desc, (volatile unsigned char *)(unsigned long)(st + (unsigned)edge.level_at),
                        (pol & 4u) ? 1u : 0u, (level & 1u) == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
@@ -21855,9 +21861,10 @@ static void on_switch_edge64(pm_reg *r, pm_reg *x)
     if (acode.live) acode_edge(id, level, flags, pol, mask);   /* PAD-1746: the attract flipper code */
     if (gms_live) gms_edge(id, level, flags, pol);         /* PAD-945: a shot in one of the game's modes */
     if (coop_live) coop_edge(id, level, flags, pol);       /* PAD-1031: a co-op character's pick, its save */
+    else frame_edge_alone(id, level, flags, pol);          /* PAD-2078: a folder of MODE CHALLENGE, no co-op */
     if (msel_live) msel_edge(id, level, flags, pol);       /* PAD-2004: MODE SELECT's pick on the BALL line */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
-    if (coop_live || edge_hid_n || btn_hide_n || sg_hide || acode.hide)  /* PAD-1673: Spike 2's hider, 64-bit */
+    if (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide)  /* PAD-1673: Spike 2's hider, 64-bit */
         edge_hide_edge(id, 0, desc, (volatile unsigned char *)(rec + (pm_addr)edge64.level_at), (pol & 4u) ? 1u : 0u,
                        level == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
@@ -25713,9 +25720,10 @@ static int challenge_frame_edge(unsigned id, int press)
         if (id && id == frame_eat_id) frame_eat_id = 0;
         return 0;
     }
-    if (!id || (id != coop_action && id != ci.start_sw) || !challenge_frame_hint_folder()) return 0;
+    unsigned act = frame_action(), start = ci.start_sw ? ci.start_sw : in_id[PM_BTN_START];   /* PAD-2078 */
+    if (!id || (id != act && id != start) || !challenge_frame_hint_folder()) return 0;
     frame_eat_id = id;
-    if (id != coop_action) {
+    if (id != act) {
         say("challenge menu: Start on the folder %s of MODE CHALLENGE - kept from the game, nothing begins (Action "
             "opens it)", frame_folder_name);
         return 1;
@@ -26258,6 +26266,14 @@ static void coop_go_edge(unsigned id, int press)
 }
 
 /* every edge of the switch drain (the game's thread): the pick's flippers and Action, the save's double press */
+/* PAD-2078 round 18: with no co-op, a press on a folder of MODE CHALLENGE (Action opens it, Start there is kept
+ * from the game) - the folder's own part of coop_edge */
+static void frame_edge_alone(unsigned id, unsigned level, unsigned flags, unsigned polarity)
+{
+    unsigned closed = (flags & 0xc00u) == 0x400u ? 0u : (flags & 0xc00u) == 0x800u ? 1u : (polarity & 4u) ? 1u : 0u;
+    (void)challenge_frame_edge(id, (level & 1u) == closed);
+}
+
 static void coop_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity)
 {
     unsigned closed = (flags & 0xc00u) == 0x400u ? 0u : (flags & 0xc00u) == 0x800u ? 1u : (polarity & 4u) ? 1u : 0u;

@@ -847,9 +847,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
     def _key_candidates(self):
         """The images to try, best guess first (see probe_candidates)."""
         st = self._settings_dict()
-        hist = (st.get("path_history") or {}).get("jjp") or {}
-        history = list(hist.get("jjp_emulate_iso") or []) \
-            + list(hist.get("extract_input") or [])
+        history = jjp.image_history(st)
         guesses = []
         game = self._info_key.get("key_remote_game") \
             if self._remote() is not None else ""
@@ -929,35 +927,16 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
             say("The key could not be handed to the game, so no image was "
                 "tried.", True)
             return
-        tried = []
-        for i, (key, display, iso) in enumerate(todo, 1):
-            if self._find_stop:
-                say("Search stopped. Tried %s." % ", ".join(tried) if tried
-                    else "Search stopped.")
-                self._log("JJP: finding the key's game: stopped.")
-                return
-            say("Trying %s (%d of %d)…" % (display, i, len(todo)))
-            self._log("JJP: trying the key on %s (%s)." % (display, iso))
-            kind, why = self._probe_image(iso, display)
-            tried.append(display)
-            if kind == "accepted":
-                self._found(display, iso)
-                return
-            if kind == "nokey":
-                self._mark_key_failure(*jjp.key_failure("NO KEY:"))
-                say("No security key is visible to the game, so no image "
-                    "can open it. Plug the key in and try again.", True)
-                return
-            if kind == "refused":
-                self._log("JJP: %s does not open with this key." % display)
-                todo[i:] = self._known_first(todo[i:], tried)
-            else:
-                self._log("JJP: %s could not be tried%s." % (
-                    display, ": " + why if why else ""))
-        say("None of your %d JJP image(s) opens this key. Add the image "
-            "for its game and try again." % len(tried), True)
-        self._log("JJP: no image opened the key. Tried: %s." % (
-            ", ".join(tried)))
+        res = jjp.search_key(
+            todo, lambda iso, display: self._probe_image(iso, display)
+            + (list(self._seen_key_ids),),
+            say, self._log, lambda: self._find_stop,
+            known=lambda kid: jjp.known_key(
+                self._settings_dict().get(KEY_IDS_SETTING), kid))
+        if res["kind"] == "found":
+            self._found(res["display"], res["iso"])
+        elif res["kind"] == "nokey":
+            self._mark_key_failure(*jjp.key_failure("NO KEY:"))
 
     def _found(self, display, iso):
         """The key opens *display*: pick its image and remember it."""
@@ -1022,18 +1001,6 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         self._log("JJP: this key opened %s before." % title)
         return verdict[0], jjp.known_key_hint(title)
 
-    def _known_first(self, todo, tried):
-        """The images still to try, the key's remembered game first."""
-        title, iso = jjp.known_key(
-            self._settings_dict().get(KEY_IDS_SETTING), self._key_id())
-        if not title or title in tried:
-            return todo
-        out = jjp.put_first(todo, title, iso)
-        if out and out[0][1] == title and (not todo or todo[0] != out[0]):
-            self._log("JJP: this key opened %s before: trying it next."
-                      % title)
-        return out
-
     def _name_in_key_server(self, display):
         """Name the key in the key server it came from, so every PC that
         borrows it sees its game.  A key in this PC is named in this PC's
@@ -1074,28 +1041,12 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         """Start *iso*'s game just long enough to see if the key opens it.
         Returns (kind, why): kind is "accepted", "refused", "nokey" or
         "failed" (the game could not be tried; *why* says why)."""
-        got = {}
-        self._seen_key_ids = []
-
-        def on_line(line):
-            self._footer_line(line)
-            self._note_key_id(line)
-            seen = jjp.parse_probe(line)
-            if seen and "kind" not in got:
-                got["kind"], got["why"] = seen[0], seen[2]
-
-        rc = self._run_streaming(
-            jjp.rig_cmd_root("watch.sh", iso,
-                             env=["JJP_PROBE=1"] + rigslot.board_env()
-                             + rigslot.quiet_env()),
-            timeout=1800, on_line=on_line)
-        if "kind" in got:
-            return got["kind"], got["why"]
-        if rc == 75:
-            return "failed", "another session is using the JJP rig"
-        if rc == 5:
-            return "nokey", ""
-        return "failed", "the rig stopped (exit %s)" % rc
+        kind, why, ids = jjp.probe_image(
+            iso, lambda cmd, timeout, on_line: self._run_streaming(
+                cmd, timeout=timeout, on_line=on_line),
+            on_line=self._footer_line)
+        self._seen_key_ids = ids
+        return kind, why
 
     # ------------------------------------------------------------------
     # the security key
@@ -1251,19 +1202,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         return False
 
     def _key_visible_in_wsl(self):
-        try:
-            out = subprocess.run(
-                ["wsl.exe", "-e", "bash", "-lc",
-                 "for d in /sys/bus/usb/devices/*; do "
-                 "[ -f $d/idVendor ] || continue; "
-                 "[ \"$(cat $d/idVendor)\" = 0529 ] && "
-                 "[ \"$(cat $d/idProduct)\" = 0001 ] && { echo yes; exit 0; }; "
-                 "done; echo no"],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30,
-                creationflags=_rig.CREATE_FLAGS)
-            return b"yes" in out.stdout
-        except Exception:                                  # noqa: BLE001
-            return False
+        return jjp.key_in_wsl()
 
     def _wait_for_key(self, tries=12):
         for _ in range(tries):

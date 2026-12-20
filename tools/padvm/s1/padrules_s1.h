@@ -223,7 +223,7 @@ static void s1r_frame(void)
     if (!r_ready) {
         pr_init(&PR_DATA);
         r_ready = 1;
-        SAY("%s: %d custom modes ready in the game program (Spike 1)", S1_SLUG, PR_DATA_MODES);
+        SAY("%s: %d custom modes ready in the game program (Spike 1)", S1_SLUG, PR_DATA.count);
     }
     while (rq_ev_out != rq_ev_in) {
         v = rq_ev[rq_ev_out % RQ];

@@ -392,6 +392,9 @@ _PR_WHY = (
     (("online", "attract_item", "attract_every", "attract_champions"),
      "its game has no network connection or attract of PAD's"),
     (("code",), "a code mode needs a game whose runtime runs PAD's blocks"),
+    (("ball_save",), "its program has no ball save that a mode can start"),
+    (("start_on",), "a mode starts from its start switches, as the game's own ball starts are not seen"),
+    (("panel",), "the game draws its display itself, so a mode cannot put a panel on it"),
 )
 
 

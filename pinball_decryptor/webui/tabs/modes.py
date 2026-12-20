@@ -50,7 +50,7 @@ from ..modes_jjp import JjpModesMixin         # PAD-1350: the tab on a JJP game
 from ..modes_spooky import SpookyModesMixin   # PAD-1417: the tab on a Spooky game
 from ..modes_pb import PbModesMixin   # PAD-2032: the tab on a Pinball Brothers game
 from ..modes_bof import BofModesMixin   # PAD-2156: the tab on a Barrels of Fun game
-from ..modes_proc import ApModesMixin, DpModesMixin, S1ModesMixin   # PAD-2155: American Pinball, Dutch Pinball; PAD-2162: Spike 1
+from ..modes_proc import ApModesMixin, CgModesMixin, DpModesMixin, S1ModesMixin   # PAD-2155: American Pinball, Dutch Pinball; PAD-2162: Spike 1
 from .base import TabService, rpc
 from ...core import pad_temp
 from ...core.hidden_data import bring_in as _bring_in
@@ -259,7 +259,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                RulesSheetMixin, HowItWorksMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -658,19 +658,19 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     def _proc_on(self):
         """PAD-2155: the namespace of the American Pinball / Dutch Pinball editor this card's
-        maker has (``apm`` / ``dpm``; PAD-2162: ``s1m`` for Spike 1), else ""."""
-        return "apm" if self._apm_on() else "dpm" if self._dpm_on() else "s1m" if self._s1m_on() else ""
+        maker has (``apm`` / ``dpm``; PAD-2162: ``s1m`` for Spike 1, ``cgm`` for Chicago Gaming), else ""."""
+        return "apm" if self._apm_on() else "dpm" if self._dpm_on() else "s1m" if self._s1m_on() else "cgm" if self._cgm_on() else ""
 
     def on_manufacturer(self, mfr):
         if self._bof_on():                      # PAD-2156
             self.set(jjp={"on": False}, spk={"on": False}, pb={"on": False}, apm={"on": False}, dpm={"on": False},
-                     s1m={"on": False})
+                     s1m={"on": False}, cgm={"on": False})
             if self._load_now():
                 self.bof_refresh()
             return
         self.set(bof={"on": False})
         proc = self._proc_on()                  # PAD-2155
-        for ns in ("apm", "dpm", "s1m"):
+        for ns in ("apm", "dpm", "s1m", "cgm"):
             if ns != proc:
                 self.set(**{ns: {"on": False}})
         if proc:
@@ -2260,7 +2260,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._publish_feed_title()
         for mine, refresh in (("_jjp_label", "jjp_refresh"), ("_spk_label", "spk_refresh"), ("_pb_label", "pb_refresh"),
                               ("_bof_label", "bof_refresh"), ("_apm_label", "apm_refresh"),
-                              ("_dpm_label", "dpm_refresh"), ("_s1m_label", "s1m_refresh")):
+                              ("_dpm_label", "dpm_refresh"), ("_s1m_label", "s1m_refresh"),
+                              ("_cgm_label", "cgm_refresh")):
             if label and getattr(self, mine, None) == label:   # the Modes tab's build / stick read it too
                 try:
                     getattr(self, refresh)()

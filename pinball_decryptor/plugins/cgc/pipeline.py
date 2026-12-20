@@ -831,6 +831,24 @@ class WritePipeline(BasePipeline):
         self.output_img = output_img
         self.executor = create_executor()
 
+    def _put_custom_modes(self):
+        """PAD-2162: the title's custom modes (the Modes tab) into the project's pad_mods/pad_rules.so/ and
+        launch.sh; the mod build below compiles them. With no modes, an earlier build's files go."""
+        from .. import padrules_modes as RM
+        M = RM.maker("cgm")
+        mk = M.mk()
+        label = M.label_for_extract(self.assets_dir)
+        mode_dir = port = None
+        if label:
+            folder = M.title_dir(label, seed=False)
+            if os.path.isdir(folder) and any(fn.endswith(".mode") for fn in os.listdir(folder)):
+                mode_dir, port = folder, M.load_port(label)
+        try:
+            mk.refresh(self.assets_dir, mode_dir, port, log=self._log)
+        except mk.Refused as e:
+            raise PipelineError("Write", f"{e}. Nothing was written; the "
+                                f"original image is unchanged.")
+
     def _run(self):
         self._set_phase(0)
         self._log("Detecting game...", "info")
@@ -859,6 +877,9 @@ class WritePipeline(BasePipeline):
         except VM.CGCVideoModeError as e:
             raise PipelineError("Write", f"{e} Nothing was written; the "
                                 f"original image is unchanged.")
+        # PAD-2162: the project's custom modes, built into pad_mods/ (and their
+        # preload line into launch.sh) the same way; none clears an earlier build's.
+        self._put_custom_modes()
         # PAD-2159: the Text tab's edits into the game ROM, before the diff
         from . import wpc_text
         try:

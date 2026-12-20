@@ -17,11 +17,9 @@ G=$S1_WORK/game
 mkdir -p "$OUT"
 exec > >(tee "$OUT/${PFX}_run.txt") 2>&1
 say() { echo "[$(date +%T)] $*"; }
-[ -f "$G/game.stock" ] || cp "$G/game" "$G/game.stock"
-cp "$GROWN/game" "$G/game"; chmod 755 "$G/game"
-rm -rf "$G/padvm"; cp -r "$GROWN/padvm" "$G/padvm"; chmod -R a+rwX "$G/padvm"
-LOG=$G/padvm/padvm.log; : > "$LOG"; chmod 666 "$LOG"
-(cd "$T" && bash start.sh > "$OUT/${PFX}_start.log" 2>&1)
+# start.sh plays the grown program for this start only (as Try it does) and puts the stock one back after
+LOG=$G/padvm/padvm.log
+(cd "$T" && S1_PAD_OVERLAY="$GROWN" bash start.sh > "$OUT/${PFX}_start.log" 2>&1)
 grep -q READY "$OUT/${PFX}_start.log" || { say "the rig did not come up"; tail -5 "$OUT/${PFX}_start.log"; exit 3; }
 for _ in $(seq 1 240); do grep -q "ready in the game program" "$LOG" && break; sleep 1; done
 say "$(grep "ready in the game" "$LOG" | tail -1)"

@@ -25,6 +25,10 @@ MAKERS = {
     "s1m": {"name": "Stern Spike 1", "folder": "s1m_modes", "env": "PAD_S1M_MODES_DIR",
             "tools": ("padvm", "s1"), "module": "mks1modes.py", "library": r"D:\Pinball\images\Stern Spike 1",
             "cap": "spike1_modes", "cards": (".iso", ".img", ".bin")},
+    # a Chicago Gaming project is an extract folder: its title is the ROM in it, and the card is written on the Write tab
+    "cgm": {"name": "Chicago Gaming", "folder": "cgm_modes", "env": "PAD_CGM_MODES_DIR",
+            "tools": ("cgc_emu", "modes"), "module": "mkcgcmodes.py", "library": r"D:\Pinball\images\CGC",
+            "cap": "cgc_modes", "cards": (".img",)},
 }
 
 _MODS = {}
@@ -89,6 +93,8 @@ def _adapt(M, key):
     def label_for_card(path):
         """The port whose label is the card's file name (``GOT_LE-1_37.iso``), else the game's only port."""
         path = (path or "").strip()
+        if path and os.path.isdir(path):                    # a project (extract) folder
+            return label_for_extract(path)
         if not path or not os.path.isfile(path):
             return ""
         stem = os.path.splitext(os.path.basename(path))[0].lower()
@@ -105,10 +111,17 @@ def _adapt(M, key):
         return set(mk().keys_not_here(port)) | {"video_mode"}
 
     def install_note(label):
+        if "install_note" in vars(mk()):
+            return mk().install_note(label)
+        if key == "cgm":
+            return ("The modes go onto the card when you write the card on the Write tab. To take them out, delete "
+                    "the modes and write the card again.")
         return ("Put the new card image on the machine's SD card the way you write any card image. The game runs "
                 "the modes from its first start. To take them out, write the stock card again.")
 
     def loads_how(label):
+        if "loads_how" in vars(mk()):
+            return mk().loads_how(label)
         return "the game program itself runs them"
 
     def default_out(stock, folder):
@@ -121,6 +134,12 @@ def _adapt(M, key):
         return []
 
     def label_for_extract(folder, meta=None):
+        """The title of a project folder: the maker's own reader, else the ROM it holds (Chicago Gaming)."""
+        m = mk()
+        if "label_for_extract" in vars(m):
+            return m.label_for_extract(folder, meta)
+        if "find_rom" in vars(m) and "label_for_rom" in vars(m):
+            return m.label_for_rom(m.find_rom(folder)[1])
         return ""
 
     def find_stock(label, folders):

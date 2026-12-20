@@ -5144,6 +5144,36 @@ S1_MODES_HELP = [
 ]
 
 
+#: PAD-2162: the Modes tab on a Chicago Gaming remake (webui/modes_proc.py)
+CGC_MODES_HELP = [
+    ("What it's for", [
+        "Make modes of your own for a Chicago Gaming remake. A mode runs inside the game program. The game's "
+        "own switches start it, and its shots add points to the game's own score. It can light lamps and fire "
+        "some coils. The game's own modes go on as they were.",
+    ]),
+    ("Which games", [
+        "Medieval Madness, Attack From Mars and Monster Bash. Cactus Canyon and Pulp Fiction can't take "
+        "modes. The game is the one in the selected project.",
+    ]),
+    ("Making a mode", [
+        "Your modes are on the left. **New mode** starts one with the form. Switches and coils are picked from "
+        "the game's own list.",
+        "Lamps are picked by number, from Lamp 11 to Lamp 88, because the game names none. Sounds are the "
+        "game's own, picked by number too, because no names exist for them.",
+        "**Started by** and **Hits to start** say what starts it. **Scoring shots** and **Points a shot** say "
+        "what it scores. **Seconds** is how long it runs (0: until the ball ends).",
+        "Ball save, start-on-ball events and a panel on the display are not on these games. The form leaves "
+        "them out, and **Check** says so if a mode asks for one.",
+        "**Check** runs after every change and lists anything the game would not take.",
+    ]),
+    ("Putting them on the card", [
+        "**Put in the project** adds your modes to the project folder. The Write tab does the same when it "
+        "writes the card, so you can go straight there. There is no Try it for these games.",
+        "To take the modes out, delete them and write the card again.",
+    ]),
+]
+
+
 def sections_for(tab_name, mfr=None):
     """The (title, body) sections the "?" window shows for *tab_name*: the
     tab's own, plus those of every preview feature switched on in this run
@@ -5163,6 +5193,8 @@ def sections_for(tab_name, mfr=None):
         return _render_sections(BOF_MODES_HELP)
     if tab_name == "Modes" and getattr(caps, "spike1_modes", False) and not getattr(caps, "modes", False):
         return _render_sections(S1_MODES_HELP)           # PAD-2162
+    if tab_name == "Modes" and getattr(caps, "cgc_modes", False) and not getattr(caps, "modes", False):
+        return _render_sections(CGC_MODES_HELP)          # PAD-2162
     out = list(HELP_CONTENT.get(tab_name) or [])
     try:
         from ..core import preview

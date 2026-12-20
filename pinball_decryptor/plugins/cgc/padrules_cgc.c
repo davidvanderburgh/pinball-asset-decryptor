@@ -6,7 +6,7 @@
  *
  * The 6809 remakes (Medieval Madness, Attack From Mars, Monster Bash) run emumm, a WPC emulator running the Williams
  * ROM.  Everything the rules need is found by name in that program:
- *   emu_getPF_Sw(linear)   a playfield switch as the ROM reads it (an opto reads 1 while its beam is clear)
+ *   emu_getPF_Sw(11..88)   a playfield switch by its WPC number, as the ROM reads it (an opto reads 1 while its beam is clear)
  *   emuio                  the outputs on their way to CGC's boards: lamp n at emuio[n / 10] bit n % 10 - 1, coil n
  *                          at emuio[9 + (n - 1) / 8] bit (n - 1) % 8
  *   audio_play_sound(n)    one of the game's own sounds, by its number
@@ -32,7 +32,7 @@
 #include "cgr_title.h"
 
 #define CGR_LOG "/tmp/pad_vm/rules.log"
-#define CGR_NSW 73                       /* linear 9..72: the matrix 11..88 */
+#define CGR_NSW 89                       /* the WPC matrix 11..88, as emu_getPF_Sw numbers it */
 #define CGR_NSOL 32
 
 typedef int (*cgr_pf_fn)(int);
@@ -137,7 +137,7 @@ static void cgr_outputs(uint32_t now)
 {
     int n;
     for (n = 11; n <= 88; n++)
-        if (cgr_lamp_own[n] >= 0 && n % 10 >= 1 && n % 10 <= 8) cgr_bit(n / 10 - 1, n % 10 - 1, cgr_lamp_own[n]);
+        if (cgr_lamp_own[n] >= 0 && n % 10 >= 1 && n % 10 <= 8) cgr_bit(n / 10, n % 10 - 1, cgr_lamp_own[n]);
     for (n = 1; n <= CGR_NSOL; n++) {
         int on = cgr_coil_held[n] || (int32_t)(cgr_coil_until[n] - now) > 0;
         if (on) cgr_bit(9 + ((n - 1) >> 3), (n - 1) & 7, 1);
@@ -170,6 +170,7 @@ static int prh_busy(void) { return 0; }
 static void prh_say(const char *l)
 {
     char line[300];
+    if (!strncmp(l, "[pad] ", 6)) l += 6;                    /* the core's own mark: one is enough */
     snprintf(line, sizeof line, "%s: %s", CGR_SLUG, l);
     cgr_log(line);
 }
@@ -185,6 +186,7 @@ static uint8_t cgr_is_opto[CGR_NSW];
 static int cgr_up_was;
 
 /* a switch's "closed" as a person means it: a ball on it, or in an opto's beam */
+static int cgr_sw_ok(int n) { return n % 10 >= 1 && n % 10 <= 8; }
 static int cgr_closed(int lin) { int v = cgr_pf(lin) != 0; return cgr_is_opto[lin] ? !v : v; }
 
 static void cgr_tick(void)
@@ -194,10 +196,10 @@ static void cgr_tick(void)
     if (!cgr_ticks++) {
         unsigned k;
         for (k = 0; k < sizeof cgr_optos; k++) if (cgr_optos[k] < CGR_NSW) cgr_is_opto[cgr_optos[k]] = 1;
-        for (lin = 9; lin < CGR_NSW; lin++) cgr_sw_was[lin] = (uint8_t)cgr_closed(lin);
+        for (lin = 11; lin < CGR_NSW; lin++) if (cgr_sw_ok(lin)) cgr_sw_was[lin] = (uint8_t)cgr_closed(lin);
         memset(cgr_lamp_own, -1, sizeof cgr_lamp_own);
         pr_init(&PR_DATA);
-        PR_SAY("%d custom modes ready in the game program (Chicago Gaming)", PR_DATA_MODES);
+        PR_SAY("%d custom modes ready in the game program (Chicago Gaming)", PR_DATA.count);
     }
     /* the game, from the ROM's RAM: players 0 -> n a game starts, the player up changing a ball ends */
     if (players && !cgr_in_game) {
@@ -214,8 +216,10 @@ static void cgr_tick(void)
         cgr_up_was = cgr_up_raw();
         pr_ball_start();
     }
-    for (lin = 9; lin < CGR_NSW; lin++) {
-        int c = cgr_closed(lin);
+    for (lin = 11; lin < CGR_NSW; lin++) {
+        int c;
+        if (!cgr_sw_ok(lin)) continue;
+        c = cgr_closed(lin);
         if (c && !cgr_sw_was[lin] && cgr_in_game) pr_switch(lin);
         cgr_sw_was[lin] = (uint8_t)c;
     }

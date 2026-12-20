@@ -396,6 +396,19 @@ report_wrong_key() {
     return 0
 }
 
+# KEY CHECK ONLY (PAD-2216, JJP_PROBE=1): "which game does this key open?".
+# watch.sh runs the game just long enough to see the key verdict, and each
+# answer is one machine line the Emulate tab's "Find the key's game" reads:
+#   PROBE: accepted <title>   the game ran past its key check
+#   PROBE: refused <title>    KEY NOT ACCEPTED: another title's key
+#   PROBE: nokey              no key in WSL at all, so no title can answer
+#   PROBE: failed <title> <why>
+probe_on() { [ "${JJP_PROBE:-0}" = "1" ]; }
+probe_say() { probe_on && echo "PROBE: $*"; return 0; }
+probe_refused() {
+    if key_visible; then probe_say "refused $(jjp_title)"; else probe_say "nokey"; fi
+}
+
 # The run gets a mount namespace of its OWN (unshare -m, private propagation):
 # the multi-boot hook bind-mounts the chosen game tree over root A's and masks
 # JJP's updater, and those mounts must vanish with the run instead of piling up
@@ -430,6 +443,7 @@ if [ "$DETACH" = "1" ]; then
     for _ in $(seq 1 "${JJP_LAUNCH_WAIT:-12}"); do
         sleep 1
         if report_wrong_key; then
+            probe_refused
             exit 7
         fi
         # A live MENU counts as up: on a multi-boot image the run sits in
@@ -447,7 +461,29 @@ if [ "$DETACH" = "1" ]; then
         # rather than claiming a launch that did not happen.
         echo "run_game.sh: the game did not stay up and did not report a key error."
         tail -n 6 "$JJP_GAME_LOG" 2>/dev/null | sed 's/^/  game: /'
+        # A game that asked to be restarted (the first-boot hostname exit 68,
+        # a settings restore) got past the envelope: its code ran, so the key
+        # opened it.  Only the probe reads it that way.
+        if probe_on && grep -q '^\[rig\] game exit \(43\|44\|68\) - restarting' "$JJP_GAME_LOG" 2>/dev/null; then
+            probe_say "accepted $(jjp_title)"
+            exit 0
+        fi
+        probe_say "failed $(jjp_title) the game did not stay up"
         exit 8
+    fi
+    if probe_on; then
+        # Up, and no H0007 yet.  The verdict comes at the first envelope
+        # call, about a second in; hold a few seconds more so a slow one is
+        # still read as the refusal it is.
+        for _ in $(seq 1 "${JJP_PROBE_HOLD:-4}"); do
+            sleep 1
+            if report_wrong_key; then
+                probe_refused
+                exit 7
+            fi
+        done
+        probe_say "accepted $(jjp_title)"
+        exit 0
     fi
     echo "launched detached; pid=$(cat "$JJP_PID_FILE") procs=$(jjp_game_count) selector=$(jjp_select_count)"
     # JJP's game is always on a window (Xephyr, or WSLg's :0); audio.sh set

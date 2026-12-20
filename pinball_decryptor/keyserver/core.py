@@ -69,6 +69,15 @@ def norm(game):
     return s[3:] if s.startswith("the") and len(s) > 5 else s
 
 
+def game_of(name):
+    """The key server's own name for a game named in words ("Guns N'
+    Roses" -> "GunsNRoses"), else *name* as it is."""
+    for k, v in GAMES.items():
+        if norm(v) == norm(name) or norm(k) == norm(name):
+            return k
+    return str(name or "")
+
+
 def display(game):
     for k, v in GAMES.items():
         if norm(k) == norm(game):
@@ -292,6 +301,24 @@ class Directory:
         return {"pad_keys": 1, "name": socket.gethostname(),
                 "port": USBIP_PORT, "keys": out}
 
+    def name_borrowed(self, busid, game, ip):
+        """PAD at *ip* found which game the key it borrowed opens (PAD-2216):
+        name that key.  Only the PC that has the key may name it, so nobody
+        else on the network can rename the owner's keys."""
+        with self.lock:
+            keys = list(self.keys)
+        if busid:
+            keys = [k for k in keys if k.busid == busid]
+        mine = [k for k in keys if k.client and (
+            k.client == ip
+            or (is_this_pc(ip, self._local)
+                and is_this_pc(k.client, self._local)))]
+        if not game or len(mine) != 1:
+            return {"pad_keys": 1, "ok": 0,
+                    "why": "not yours" if keys else "no such key"}
+        self.set_game(mine[0].instance, game)
+        return {"pad_keys": 1, "ok": 1, "game": game}
+
     def waiting(self):
         """Machines that asked in the last minute for a game no key here is
         named for: the window says so, so the owner can name the key."""
@@ -341,6 +368,9 @@ class Directory:
             return None
         if msg.get("list"):
             return self.listing(ip)
+        if "name_key" in msg:
+            return self.name_borrowed(str(msg.get("name_key") or ""),
+                                      str(msg.get("game") or "")[:64], ip)
         game = str(msg.get("game") or "")[:64]
         name = str(msg.get("name") or "")[:64]
         now = time.time()
@@ -426,6 +456,26 @@ def ask_local(what, port=None, timeout=1.5, **more):
         return None
     finally:
         s.close()
+
+
+def ask_name(host, busid, game, port=DIR_PORT, timeout=1.5):
+    """Tell the key server on *host* which game the key this PC borrowed
+    (*busid*, or "" for its one key) opens (PAD-2216).  -> True when it
+    named the key, False when it would not, None when nothing answered or
+    the key server is older than this request."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.settimeout(timeout)
+        s.sendto(json.dumps({"pad_keys": 1, "name_key": busid or "",
+                             "game": game}).encode(), (host, port))
+        reply = json.loads(s.recvfrom(65535)[0].decode("utf-8", "replace"))
+    except (OSError, ValueError):
+        return None
+    finally:
+        s.close()
+    if not isinstance(reply, dict) or "ok" not in reply:
+        return None
+    return bool(reply.get("ok"))
 
 
 def ask_list(host, port=DIR_PORT, timeout=1.5):

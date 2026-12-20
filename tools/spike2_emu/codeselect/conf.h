@@ -199,6 +199,16 @@
  *                            switch_start=14,20).  Absent = Labyrinth's 15,
  *                            22, 14; a value that is not 0-255 is warned
  *                            about and ignored.
+ *   start_wire=<node>.<bit>  Stern only (--input hw, PAD-2217): where START
+ *                            sits on the node bus.  Absent = node 1 bit 11,
+ *                            every full-size Spike 2.  The Home Editions have
+ *                            no node 1 board: Jurassic Park Home is 8.39,
+ *                            Star Wars Home 8.35.  Node 1 or 8, bit 0-63; any
+ *                            other value is warned about and ignored.
+ *   action=on|off            Stern only (PAD-2217): off = the cabinet has no
+ *                            lockdown-bar Action button, so the footer names
+ *                            START alone and node 1 bit 2 is not read.
+ *                            Absent or on = the button is read.
  *
  * A GROUP IS NEVER FATAL.  A member index naming no image line is dropped, a
  * group left with no member is dropped, an image named by two groups belongs
@@ -416,6 +426,8 @@ struct conf {
     int jjp_byte[5], jjp_bit[5];   /* key_left/right/start/plus/minus= (byte -1 when absent) */
     int jjp_byte2[5], jjp_bit2[5]; /* ...and the second position after the comma (byte -1 = none) */
     int fast_sw[3], fast_sw2[3];   /* switch_left/right/start= (-1 when absent), and the second switch */
+    int start_node, start_bit;     /* start_wire= (node -1 when absent = node 1 bit 11) */
+    int no_action;                 /* action=off: no lockdown-bar Action button */
 };
 
 /* 0 ok (c->n >= 1), -1 error with a message in err. */

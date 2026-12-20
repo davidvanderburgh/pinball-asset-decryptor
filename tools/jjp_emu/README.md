@@ -571,6 +571,40 @@ lists the game's own live modes. See `docs/plans/jjp_custom_modes.md`.
 The rig's scripts only count and kill `game` processes rooted in the JJP jail
 (`jjp_rig_pids`): a Spike 2 rig slot's process has the same name.
 
+## Which game is this key for? (PAD-2216)
+
+A JJP key says nothing about its title over USB (every one is `0529:0001`),
+so the only test is the machine's own: start the game and see if it gets past
+`H0007`. `JJP_PROBE=1 watch.sh <iso>` does just that. It runs hidden and
+muted, skips the multi-boot menu (both games on such an image are the same
+title, so either answers), takes a fresh jail so a licence daemon left from
+the last run cannot fake a refusal, holds the game up `JJP_PROBE_HOLD`
+seconds (4), stops it and exits. It prints one line for a caller to read:
+
+    PROBE: accepted <title>    the key opens it        (exit 0)
+    PROBE: refused <title>     KEY NOT ACCEPTED, H0007 (exit 7)
+    PROBE: nokey               no key visible in WSL   (exit 7, or 5 at the dongle step)
+    PROBE: failed <title> <why>  could not tell        (exit 8)
+
+The Emulate tab's **Find the key's game** runs it on each JJP image the app
+knows and picks the one that says `accepted`.
+
+Each key does have an ID of its own, but only the licence daemon can read
+it, so it is known only after the daemons are up. `dongle.sh` prints it once
+hasplmd answers (`jjp_say_key_ids` in `padpath.sh`, from the daemon's admin
+page `http://127.0.0.1:1947/_int_/tab_dev.html`, skipping its "placeholder"
+entry):
+
+    KEYID: 1807950113
+
+The tab remembers which game each ID opened (setting `jjp_key_ids`), from a
+search or from any start that got past the key check. A search tries that
+game next, after the first image tells it the ID; a `KEY NOT ACCEPTED` names
+it. On rig 0 with several keys in WSL the daemon lists them all, and nothing
+is noted because which one opened the game cannot be told. A search on a
+network key also tells that key server the game (`name_key` request); the
+server takes it only from the PC that has the key borrowed.
+
 ## One rig, one holder: the rig lock (PAD-1814)
 
 There is one JJP rig: one jail (`/var/tmp/jjp_run`), one key, one display

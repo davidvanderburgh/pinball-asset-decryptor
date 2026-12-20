@@ -325,6 +325,7 @@ int conf_load(struct conf *c, const char *path, char *err, int errlen)
         for (k = 0; k < 5; k++) c->jjp_byte[k] = c->jjp_bit[k] = c->jjp_byte2[k] = c->jjp_bit2[k] = -1;
         for (k = 0; k < 3; k++) c->fast_sw[k] = c->fast_sw2[k] = -1;
     }
+    c->start_node = c->start_bit = -1;
     f = fopen(path, "r");
     if (!f) {
         snprintf(err, errlen, "cannot open %s: %s", path, strerror(errno));
@@ -688,6 +689,24 @@ int conf_load(struct conf *c, const char *path, char *err, int errlen)
                 c->fast_sw[k] = (int)a;
                 c->fast_sw2[k] = (int)b;
             }
+        } else if (!strcmp(key, "start_wire")) {
+            /* Stern (--input hw, PAD-2217): START's node and bit.  The Home
+             * Editions have no node 1; out loud and never fatal, like key_*= */
+            char *end = NULL, *end2 = NULL;
+            long n = strtol(val, &end, 10), b = -1;
+            if (end != val && *end == '.') b = strtol(end + 1, &end2, 10);
+            if ((n != 1 && n != 8) || b < 0 || b > 63 || end2 == end + 1 || (end2 && *end2)) {
+                conf_warn(c, "%s:%d: start_wire=%s is not <1|8>.<0-63>: START is read at node 1 bit 11",
+                          path, lineno, val);
+            } else {
+                c->start_node = (int)n;
+                c->start_bit = (int)b;
+            }
+        } else if (!strcmp(key, "action")) {
+            if (!*val || !strcmp(val, "on")) c->no_action = 0;
+            else if (!strcmp(val, "off")) c->no_action = 1;
+            else conf_warn(c, "%s:%d: action=%s is not 'on' or 'off': read as 'on'",
+                           path, lineno, val);
         } else if (!strncmp(key, "color_", 6)) {
             /* one colour on top of the theme.  An unknown role or a value
              * that is not RRGGBB is counted and ignored (main logs the

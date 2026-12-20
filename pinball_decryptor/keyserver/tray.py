@@ -26,7 +26,8 @@ INTRO = ("JJP machines and other PCs on this network can borrow these keys. "
          "One key serves one user at a time.")
 GAME_TIP = ("The game this key is for. Windows cannot tell the keys apart, so "
             "the name is kept for the USB port. Name it again after moving "
-            "the key to another port.")
+            "the key to another port. PAD's Find the key's game names it "
+            "for you when it finds the game.")
 TAKE_BACK_TIP = ("Takes the key away from whoever is using it. Their game "
                  "stops as if the key were pulled out.")
 SHARE_TIP = ("Lets the network borrow the keys plugged in now. Windows asks "

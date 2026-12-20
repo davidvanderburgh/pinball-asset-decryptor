@@ -362,7 +362,28 @@ DEVICE_RE = re.compile(r"^(/dev/mmcblk0p|p)(\d+)(?::([A-Za-z0-9._-]+))?$")
 #: rows may change the menu (padmenu.so's /data/padmenu.boot, read by the selector at power-up); absent: they never do
 CONF_KEYS = ("default", "timeout", "back_hold", "boot_menu", "flip_guard", "menu_rows", "heading", "text_size", "counter", "countdown_word", "footer", "font",
              "sound_move", "sound_confirm", "volume",
-             "mixer_volume", "media", "theme", "machine_volume")
+             "mixer_volume", "media", "theme", "machine_volume", "start_wire", "action")
+
+#: THE CABINET'S START AND ACTION BUTTONS (PAD-2217).  The selector reads START at node 1 bit 11 and
+#: the Action button at node 1 bit 2, which is right on every full-size Spike 2.  The two Home
+#: Editions have no node 1 board at all: their START BUTTON is on node 8, measured off the titles'
+#: own switch tables (jurassic_park_the_pin `72 66 8 39 START BUTTON`, star_wars_elg
+#: `61 56 8 35 START BUTTON`).  BernieJ's JP Home card ignored START until this.
+HOME_START_WIRE = {"jurassic_park_the_pin": (8, 39), "star_wars_elg": (8, 35)}
+#: the titles whose cabinets have no Action button: a copy of
+#: pinball_decryptor/plugins/stern/cabinet_buttons.NO_ACTION (this tool also runs on its own on a
+#: machine without the app; tests/test_pad2217_home_start.py keeps the two the same)
+NO_ACTION_TITLES = frozenset({"beatles", "jurassic_park_the_pin", "star_wars_elg", "iron_maiden_le",
+                              "iron_maiden_pro"})
+
+
+def cabinet_keys(title_dir):
+    """(start_wire, action) for images.conf from the primary image's game folder: start_wire is
+    "<node>.<bit>" or None (node 1 bit 11), action is "off" or None (the button is read).  Every
+    image on a card runs in one cabinet, so the primary's title is the answer for all of them."""
+    wire = HOME_START_WIRE.get(title_dir or "")
+    return ("%d.%d" % wire if wire else None,
+            "off" if (title_dir or "") in NO_ACTION_TITLES else None)
 
 #: AN IMAGE WITH ITS OWN HIGH SCORES (PAD-226; images.conf `scores=<N>|<name>`).  The game keeps
 #: its settings, audits and high-score table under /data/nv/<title>, and /data is one partition
@@ -2083,7 +2104,7 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
                        counter=None, countdown_word=None, footer=None, scores=None,
                        colours=None, settings=None, edition=None, hiscores=None, tests=None,
                        testcard=False, back_hold=None, test_dir=None, boot_menu=None, flip_guard=None,
-                       test_entry=None, menu_rows=None):
+                       test_entry=None, menu_rows=None, start_wire=None, action=None):
     """images.conf text.  v2 (item 90 media): `media` is one (art, anim, music, confirm) per image
     (names relative to the media dir, '' = none; a 3-tuple without the confirm is accepted).  The
     line is written only as wide as it needs to be: 7 fields when any image names a confirm of its
@@ -2105,7 +2126,10 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
     (PAD-495, :func:`check_edition`) makes the card one of EDITIONS: no menu, the game's EDITION
     setting picks the image; it takes no group and no image with high scores of its own.
     `tests` (PAD-1279, :func:`conf_test_lines`) is [(media file, label)]: the card's own test
-    pictures, one `test=` line each, which also puts the SETTINGS tile in the menu."""
+    pictures, one `test=` line each, which also puts the SETTINGS tile in the menu.
+    `start_wire` ("<node>.<bit>") and `action` ("off") are the cabinet's START and Action buttons
+    (PAD-2217, :func:`cabinet_keys`); None writes no key, which is node 1 bit 11 and an Action
+    button."""
     devices = list(devices)
     if not devices:
         raise Refused("images.conf: no images")
@@ -2227,6 +2251,17 @@ def render_images_conf(devices, titles=None, subtitles=None, default=0, timeout=
         out.append("flip_guard=%d" % flip_guard)
     if menu_rows:                                       # Simon: the service menus may change the boot menu
         out.append("menu_rows=on")
+    # THE CABINET'S BUTTONS (PAD-2217): only for a title whose START is not at node 1 bit 11 or
+    # that has no Action button, so every other card is byte for byte what it was
+    if start_wire is not None:
+        node, _dot, bit = str(start_wire).partition(".")
+        if node not in ("1", "8") or not bit.isdigit() or not 0 <= int(bit) <= 63:
+            raise Refused("images.conf: start_wire=%r is not <1|8>.<0-63>" % (start_wire,))
+        out.append("start_wire=%s.%d" % (node, int(bit)))
+    if action is not None:
+        if action not in ("on", "off"):
+            raise Refused("images.conf: action=%r is not 'on' or 'off'" % (action,))
+        out.append("action=%s" % action)
     # THE HEADING.  None leaves the key out, so a card that never asked for one
     # is byte for byte what it always was and an older selector reads it; '' is
     # a CHOICE and writes 'heading=', which the selector reads as no line at all.
@@ -2350,6 +2385,7 @@ def parse_images_conf(text):
         text = text.decode("utf-8", "replace")
     conf = {"images": [], "media": [], "groups": [], "default": 0, "default_card": None,
             "timeout": 15, "back_hold": None, "boot_menu": None, "flip_guard": None, "menu_rows": None,
+            "start_wire": None, "action": None,
             "heading": None, "text_size": None,
             "counter": None, "countdown_word": None, "footer": None, "font": None,
             "sound_move": None, "sound_confirm": None, "volume": None, "mixer_volume": None, "media_dir": None,
@@ -2407,6 +2443,13 @@ def parse_images_conf(text):
                 raise Refused("images.conf: bad %s=%r" % (key, val))
         elif key == "menu_rows":
             conf["menu_rows"] = val.strip() == "on"     # the selector reads anything but 'on' as off
+        elif key == "start_wire":
+            # the selector drops a value it cannot read (and says so): so does this
+            node, _dot, bit = val.strip().partition(".")
+            ok = node in ("1", "8") and bit.isdigit() and 0 <= int(bit) <= 63
+            conf["start_wire"] = "%s.%d" % (node, int(bit)) if ok else None
+        elif key == "action":
+            conf["action"] = "off" if val.strip() == "off" else "on"
         elif key == "boot_menu":
             # the selector reads a word it does not know as 'menu' (and says so): so does this
             conf["boot_menu"] = val.strip() if val.strip() in BOOT_MENUS else "menu"
@@ -4350,6 +4393,21 @@ def plan_tree_source(plan, index):
         return path, None, None
 
 
+def plan_primary_title(plan):
+    """The primary image's game folder (jurassic_park_the_pin, ...), or None when its tree cannot
+    be read here."""
+    try:
+        path, part, subdir = plan_tree_source(plan, 0)
+        if part is None:
+            return None
+        f, r = open_source(path, part)
+        with f:
+            title, _gpath, _gino, _gnode = tree_game(r, tree_root_inode(r, subdir))
+        return title or None
+    except Exception:
+        return None
+
+
 def edition_for_plan(plan):
     """images.conf's edition contract for the card in `plan` (PAD-495), or Refused with what is
     wrong: every image a tree of the SAME game at the same version, each one's game program
@@ -4683,6 +4741,13 @@ def conf_for_plan(plan, args, existing=None, media=None, colours=None):
     if test_entry and edition:
         raise Refused("the TEST CARD entry is a menu entry, and an editions card has no menu")
     test_dir = "/games/" + TEST_ENTRY_SUBDIR if test_entry else None
+    # THE CABINET'S BUTTONS (PAD-2217): from the primary's title; a card whose tree cannot be read
+    # here keeps what it carries
+    title = plan_primary_title(plan)
+    if title is not None:
+        start_wire, action = cabinet_keys(title)
+    else:
+        start_wire, action = ex.get("start_wire"), ex.get("action")
     return render_images_conf(plan.devices(), titles, subtitles, default, timeout, font,
                               rows, move, confirm, volume, mixer, theme=theme, colors=colors,
                               machine_volume=mv, debug_log=bool(getattr(args, "debug_log", False)),
@@ -4691,7 +4756,8 @@ def conf_for_plan(plan, args, existing=None, media=None, colours=None):
                               countdown_word=countdown_word, footer=footer, scores=scores,
                               colours=colours, settings=settings, edition=edition, hiscores=hiscores,
                               tests=tests, back_hold=back_hold, boot_menu=boot_menu, flip_guard=flip_guard,
-                              test_entry=test_entry, test_dir=test_dir, menu_rows=menu_rows)
+                              test_entry=test_entry, test_dir=test_dir, menu_rows=menu_rows,
+                              start_wire=start_wire, action=action)
 
 
 # ============================================================================= the JSON sidecars
@@ -6997,7 +7063,8 @@ def render_images_conf_text(conf):
         tests=conf.get("tests"), testcard=bool(conf.get("testcard")),
         back_hold=conf.get("back_hold"), test_dir=conf.get("test_dir"),
         boot_menu=conf.get("boot_menu"), flip_guard=conf.get("flip_guard"),
-        test_entry=conf.get("test_entry"), menu_rows=conf.get("menu_rows"))
+        test_entry=conf.get("test_entry"), menu_rows=conf.get("menu_rows"),
+        start_wire=conf.get("start_wire"), action=conf.get("action"))
 
 
 # ============================================================================= reading a card back

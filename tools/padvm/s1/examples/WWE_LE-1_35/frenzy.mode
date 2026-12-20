@@ -1,0 +1,12 @@
+name = Frenzy
+title = TARGET FRENZY
+start = left_ramp_standup
+start_count = 3
+shots = 3_bank_target_l 3_bank_target_m 3_bank_target_r ring_standup_left_1
+points = 100000
+seconds = 20
+complete = 6
+complete_points = 1500000
+sound_start = tune_referee_hurryup
+sound_shot = vo_the_rock_peoples_jackpots
+sound_complete = fx_super_pop_bumpers_lit

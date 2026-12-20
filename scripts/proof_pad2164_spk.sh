@@ -123,6 +123,16 @@ in_lane() {
     local st; st=$(cd "$T" && python3 sw.py --state 2>/dev/null | sed -n 's/^balls: \([0-9]*\) in the trough, \([0-9]*\) in the shooter lane.*/\2/p')
     [ "${st:-0}" -gt 0 ]
 }
+in_play() {
+    [ $KIND = proc ] && return 1
+    local st; st=$(cd "$T" && python3 sw.py --state 2>/dev/null | sed -n 's/^balls: .* \([0-9]*\) in play.*/\1/p')
+    [ "${st:-0}" -gt 0 ]
+}
+serve() {         # Launch until a ball is in play: Scooby and Beetlejuice serve a ball on the first press, launch it on the next
+    local k
+    if [ $KIND = proc ]; then sw plunge; sleep 3; return; fi
+    for k in 1 2 3 4; do in_play && return; sw plunge; sleep 3; done
+}
 GAME=0
 game() {          # game <name>: a 1-player game, the idle on its first ball, then drain to game over
     GAME=$((GAME+1)); local n0 s0 k b c0 t0; n0=$(lines)
@@ -134,7 +144,7 @@ game() {          # game <name>: a 1-player game, the idle on its first ball, th
     done
     [ "$(starts)" -gt "$s0" ] || say "no ball_start seen after 24 Start presses"
     for k in $(seq 1 20); do in_lane && break; sleep 1; done
-    sw plunge; sleep 3; sw "$SW"; sleep 1
+    serve; sw "$SW"; sleep 1
     say "plunged, switch $SW (LIFE starts), now 45 s with no switch"
     sleep 45
     say "45 s with no switch:"; show "$PAT" "$n0"; n0=$(lines)
@@ -144,7 +154,7 @@ game() {          # game <name>: a 1-player game, the idle on its first ball, th
     for b in 1 2 3 4 5 6; do
         c0=$(says); t0=$(date +%s)
         while [ "$(says)" -le "$c0" ] && [ $(( $(date +%s) - t0 )) -lt 200 ]; do
-            if in_lane; then sw plunge; sleep 3; fi
+            serve
             for k in 1 2 3 4 5 6 7 8; do sw "$SW"; sleep 2; done      # past the ball saver, then drain
             sw drain; sleep 8
         done

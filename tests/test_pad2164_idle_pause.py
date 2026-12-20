@@ -151,3 +151,14 @@ def test_unity_flipper_buttons_are_not_play():
         with open(os.path.join(ROOT, "tools/spooky_emu/modes/unity/prebuilt", t, "PadModes.dll"), "rb") as f:
             dll = f.read()
         assert "a playfield switch: ".encode("utf-16-le") in dll, t
+
+
+def test_unity_page_opens_after_a_game():
+    # Beetlejuice and Scooby-Doo keep their players in attract: the page goes by PAD's own game-over, so the
+    # operator can still reach Inactivity Pauses Timers after a game
+    src = open(os.path.join(ROOT, "tools/spooky_emu/modes/unity/PadModes.cs"), encoding="utf-8").read()
+    assert "(!Glue.HasPlayers() || PadRuntime.GameIsOver)" in src
+    assert src.count("GameIsOver = false;") == 1 and src.count("GameIsOver = true;") == 1
+    for t in ("halloween_78", "scooby_doo", "beetlejuice", "ultraman", "texas_chainsaw", "evil_dead"):
+        with open(os.path.join(ROOT, "tools/spooky_emu/modes/unity/prebuilt", t, "PadModes.dll"), "rb") as f:
+            assert b"GameIsOver" in f.read(), t

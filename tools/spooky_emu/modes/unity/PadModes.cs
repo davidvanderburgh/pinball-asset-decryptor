@@ -585,7 +585,11 @@ public class PadRuntime {
     }
 
     // ------------------------------------------------------------------ the game's messages
+    // PAD-2164: the game is over, though Beetlejuice and Scooby-Doo keep their players in attract
+    public static bool GameIsOver;
+
     public void OnNewGame() {
+        GameIsOver = false;
         if (Trace.On != null) Trace.On.GameStart();
         if (Feed.On != null) Feed.On.GameStart();
         PadLevels.CompGameStart();               // PAD-2131: Prolonged Competition, latched before co-op
@@ -837,6 +841,7 @@ public class PadRuntime {
     }
 
     public void OnGameEnd() {
+        GameIsOver = true;
         if (Feed.On != null && ballLive) Feed.On.BallEnd();
         if (Trace.On != null) { if (ballLive) Trace.On.BallEnd(); Trace.On.GameOver(); }
         EndModes();
@@ -1572,7 +1577,7 @@ public static class PadPage {
             if (now - last >= Idle && !(lDown || rDown)) Close((int)Idle + " s with no press");
             return;
         }
-        if (lDown && rDown && !Glue.HasPlayers() && !PadVideo.Any()) {
+        if (lDown && rDown && (!Glue.HasPlayers() || PadRuntime.GameIsOver) && !PadVideo.Any()) {
             Coop.Hide();                         // PAD-2137: the page over co-op's result
             if (heldAt < 0f) heldAt = now;
             else if (now - heldAt >= Hold) Open();

@@ -31,6 +31,7 @@ from .base import TabService, rpc
 from ..vmodes_machine import VmMachineMixin
 from ...core.video_mode import sound as SND
 from ...core.hidden_data import bring_in as _bring_in
+from ...core import mode_notes as MN
 
 log = logging.getLogger(__name__)
 
@@ -324,7 +325,9 @@ class VideoModesTab(VmMachineMixin, TabService):
                 self._doc = D.load(self._doc_path())
             except (OSError, ValueError) as e:
                 problems = list(getattr(e, "problems", None) or [str(e)])
-        self.set(slug=slug, title=(self._doc or {}).get("title", ""), problems=problems, report=None, written="")
+        # PAD-2221: the mode's own notes, kept in notes.md in its folder
+        notes = {"slug": slug, "text": MN.read_notes(MN.notes_path(self._mode_dir(slug)))} if slug else {}
+        self.set(slug=slug, title=(self._doc or {}).get("title", ""), problems=problems, report=None, written="", notes=notes)
         self._hist_open()
         self._paint()
 
@@ -344,6 +347,15 @@ class VideoModesTab(VmMachineMixin, TabService):
         self.set(draft=None)
         self._open(str(slug or ""))
         return True
+
+    @rpc
+    def notes_save(self, text, slug=""):
+        """PAD-2221: keep the open video mode's notes in notes.md in its folder; blank notes remove the file."""
+        if not self._slug or (slug and slug != self._slug):
+            return {"ok": False, "error": "That mode is not open.", "notes": ""}
+        res = MN.save(MN.notes_path(self._mode_dir()), text)
+        self.set(notes={"slug": self._slug, "text": res["notes"]})
+        return res
 
     # PAD-1838: the recorded games a video mode was played in, as the Modes tab's mode page lists a mode's (PAD-1792).
     # Only a Stern project's video modes: the game history is the Stern card's flight recorder.

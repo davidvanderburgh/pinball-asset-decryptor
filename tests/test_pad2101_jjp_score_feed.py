@@ -101,7 +101,7 @@ def test_runtime_hash_covers_the_feed_source():
     assert '"jjp_feed.c"' in src
     jm = open(os.path.join(ROOT, "tools", "jjp_emu", "jjpmodes.c"), encoding="utf-8").read()
     assert '#include "jjp_feed.c"' in jm and "feed_install(moddir);" in jm
-    assert jm.index("feed_install(moddir);") < jm.index("if (!npm && !nst && !lsh && !pr_on) { watch_only(); return NULL; }")  # PAD-2132: practice keeps the thread
+    assert jm.index("feed_install(moddir);") < jm.index("if (!npm && !nst && !lsh && !pr_on && !ac_wanted()) { watch_only(); return NULL; }")  # PAD-2132: practice keeps the thread
 
 
 # ---- the machine side: jjp_feed.c around a fake game -------------------------------------------------------------

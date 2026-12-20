@@ -1,0 +1,9 @@
+name = Frenzy
+title = TARGET FRENZY
+start = l_ramp_exit
+start_count = 3
+shots = marti_a_n_target martia_n_target mar_t_ian_target mart_i_an_target
+points = 100000
+seconds = 20
+complete = 6
+complete_points = 1500000

@@ -601,6 +601,58 @@ _pad_guest_probe() {
     unshare $userns -m bash -c 'chroot "$1" /bin/sh -c "exit 0"' _ "$ROOT" 2>&1
 }
 
+#: PAD-RUNTIME OWNS ITS 32-BIT ARM HANDLER (PAD-2227). The handler table is
+#: the WSL VM's, shared by every distro and emptied by every WSL restart, and
+#: PAD-Runtime has no systemd to put qemu-arm back. It only ever ran ARM
+#: because the user's Ubuntu had been started first. runtimearm.sh registers
+#: the handler (only when no 32-bit ARM entry is enabled, so nobody's is
+#: replaced) and writes the wsl.conf [boot] command that does it again at
+#: every start. It is the app's own distro, so this asks nobody: it runs here
+#: and in setupcheck.sh, and reaches root only when something is due.
+#: PAD_RUNTIME_MANIFEST lets the tests say "this is (not) PAD-Runtime".
+_pad_in_runtime() {
+    pad_is_wsl && [ -f "${PAD_RUNTIME_MANIFEST:-/etc/pad-runtime.json}" ]
+}
+
+#: Root without asking, as watch.sh's pad_root_noask: PAD-Runtime's rig runs
+#: as pad and has no sudo, and `wsl.exe -u root` into the same distro is root
+#: for any Windows user, no password, by design. PAD_ROOT_HOP (set, even
+#: empty) replaces the hop, for the tests.
+_pad_as_root() {
+    if [ -n "${PAD_ROOT_HOP+set}" ]; then $PAD_ROOT_HOP "$@"; return; fi
+    [ "$(id -u)" = 0 ] && { "$@"; return; }
+    if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+        sudo -n "$@"; return
+    fi
+    [ -n "${WSL_DISTRO_NAME:-}" ] || return 1
+    local w
+    w=$(command -v wsl.exe 2>/dev/null || echo /mnt/c/Windows/System32/wsl.exe)
+    [ -x "$w" ] || return 1
+    timeout 120 "$w" -d "$WSL_DISTRO_NAME" -u root --cd / -e "$@" < /dev/null
+}
+
+pad_runtime_own_arm() {
+    local out
+    PAD_ARM_REGISTERED=0 PAD_ARM_BOOT=0
+    _pad_in_runtime || return 0
+    bash "$RIG/runtimearm.sh" --check && return 0
+    out=$(_pad_as_root bash "$RIG/runtimearm.sh" 2>&1 | tr -d '\r')
+    case "$out" in
+        *"binfmt: registered"*|*"binfmt: enabled"*)
+            PAD_ARM_REGISTERED=1
+            echo "[guest] PAD-Runtime had no handler for 32-bit ARM programs (WSL had restarted), so it registered its own." >&2 ;;
+        *"binfmt: "*"failed"*|*"binfmt: no qemu-arm"*|*"binfmt: cannot"*|*"could not"*)
+            printf '%s\n' "$out" | sed 's/^/[guest] PAD-Runtime: /' >&2 ;;
+    esac
+    case "$out" in
+        *"wslconf: updated"*)
+            PAD_ARM_BOOT=1
+            echo "[guest] PAD-Runtime now registers that handler itself every time WSL starts." >&2 ;;
+    esac
+    [ -n "$out" ] || echo "[guest] PAD-Runtime could not reach root to register the 32-bit ARM handler." >&2
+    return 0
+}
+
 #: The kernel's handler for 32-bit ARM binaries, if it has one. `qemu-arm` on
 #: Debian and Ubuntu; anything else is matched on the ELF magic it registered
 #: (e_machine 0x28 = ARM, at offset 18), because THAT is the fact and the name
@@ -707,6 +759,7 @@ _pad_userns_advice() {
 pad_ensure_guest_exec() {
     local out missing entry interp flags card
 
+    pad_runtime_own_arm
     out=$(_pad_guest_probe) && return 0
 
     echo "[guest] the guest filesystem is there, but nothing can be STARTED" >&2
@@ -784,11 +837,16 @@ pad_ensure_guest_exec() {
         # IN THE MAC'S BOX (PAD-884) none of that is the answer: the table is
         # the container engine's, and padbox.sh registers the handler in it
         # before every run. Reaching here means that step said why it could
-        # not, a few lines up.
-        if [ -f /.dockerenv ]; then
+        # not, a few lines up. Not on WSL: PAD-Runtime is a `docker export`
+        # and keeps the image's empty /.dockerenv (PAD-2227).
+        if [ -f "${PAD_DOCKERENV:-/.dockerenv}" ] && [ "${IS_WSL:-0}" != 1 ]; then
             echo "[guest] This is the Mac's container: the handler is registered" >&2
             echo "[guest] in the container engine before every run, and that step" >&2
             echo "[guest] failed - its reason is a few lines above." >&2
+        elif _pad_in_runtime; then
+            # no sudo here, and no systemd to honour systemd=true (PAD-2227)
+            echo "[guest] Fix it from Windows:  wsl -d PAD-Runtime -u root bash $RIG/runtimearm.sh" >&2
+            echo "[guest] That registers the handler now and at every WSL start." >&2
         else
             echo "[guest] Now:  $(_pad_binfmt_advice)" >&2
             if [ "${IS_WSL:-0}" = 1 ]; then

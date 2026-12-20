@@ -101,6 +101,14 @@ lamp_color = ff2000
 lamp_blink = 4
 ```
 
+A mode's notes (PAD-2221), the free-form words its maker types on the Modes tab's
+**Notes** page, sit beside it as `<name>.notes.md` (`1_jam_session.notes.md`). Duplicate
+copies them and Delete removes them with the mode. Nothing on the machine reads them:
+`mkjjpmodes.py` lists only `.mode` files and the files a mode names, so no stick or
+ISO carries them, and a notes edit is no change to the modes. Spooky, Pinball Brothers,
+BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its own
+`notes.md`, from the Video modes tab.
+
 ### Mode keys (also allowed in title.cfg as defaults)
 
 | Key | Default | Meaning |
@@ -1568,6 +1576,37 @@ rows, and logs one line per swap: `sounds: <key> -> <file> (music mode n)`.
   down). No operator page: the title.cfg key `musicmode = n` (1-8) picks the music mode, the person's first mode by
   default, and loudness is baked. No attract flipper sounds (the cabinet buttons are shift-register bits with no RAM
   address), and shot sounds play in any mode.
+
+## Stern Spike 1 and Chicago Gaming (PAD-2162)
+
+The same mode folders run on Stern Spike 1 (the seven DMD titles) and on the
+Chicago Gaming remakes of Medieval Madness, Attack From Mars and Monster Bash.
+One rules core, `tools/padvm/padrules.h`, runs them. Each platform hosts it in
+the game's own program: on Spike 1 inside the grown game program
+(`tools/padvm/s1/padrules_s1.h`), and on Chicago Gaming in a library the Write
+tab compiles into the card (`plugins/cgc/padrules_cgc.c`).
+
+The keys are the Phase 2 set: `start`, `start_count`, `start_on`, `shots`,
+`points`, `seconds`, `complete`, `complete_points`, `lamps`, `lamp_blink`,
+`coil_start`, `coil_shot`, `coil_hold` (with `coil_holds = on`), `ball_save`,
+`panel`, `title` and the `sound_*` keys. The check names any other key and
+says why it is not there.
+
+- **Spike 1.** Ports: `tools/padvm/s1/ports/`, made by `mks1modes.py port`.
+  Switch ids are node × 64 + index. Write grows the card's game program, and
+  Try it plays the grown program on the Spike 1 rig for one start.
+  `ball_save` is not on WWE WrestleMania (its program has no ball save to
+  start).
+- **Chicago Gaming.** Ports: `tools/cgc_emu/modes/ports/`, made by
+  `mkcgcmodes.py port <extract>` from the remake's Williams ROM. Switches and
+  lamps use WPC matrix numbers (11 to 88). Sounds are the game's DCS commands
+  (`sound_016c`). Attack From Mars runs the older remake program, which has
+  no sound call a mode can use, so its modes play no sounds. Build puts the modes into the project, and the Write tab
+  compiles them into `pad_mods/pad_rules.so` and adds its line to
+  `launch.sh`. There is no Try it, and `ball_save`, `start_on` and `panel` are
+  not available: the ROM keeps its ball save, ball starts and display to
+  itself. Cactus Canyon and Pulp Fiction run a different program and are
+  left out.
 
 ## How a mode behaves
 

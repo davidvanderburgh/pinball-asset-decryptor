@@ -236,6 +236,44 @@ _CONVERT_EXPLAIN = (
     "you have changed since. The time left is measured as it goes.")
 
 
+def runtime_arm_lines(facts):
+    """The log lines for what PAD-Runtime's setup check just put right
+    (PAD-2227): setupcheck.sh's ``armreg`` and ``armboot`` keys."""
+    facts = facts or {}
+    lines = []
+    if facts.get("armreg") == "1":
+        lines.append("[emulate] PAD-Runtime had no handler for 32-bit ARM "
+                     "programs (WSL had restarted), so it registered its own.")
+    if facts.get("armboot") == "1":
+        lines.append("[emulate] PAD-Runtime now registers that handler itself "
+                     "every time WSL starts.")
+    return lines
+
+
+def start_failure_text(guest, rc):
+    """PAD-2227: the tab's words for a watch.sh that exited *rc* before the
+    game came up.  *guest* is what followed its ``[guest]`` tags: the first
+    sentences of that (the detail lines it indents stay in the log), else a
+    plain "it stopped"."""
+    words = " ".join(g.strip() for g in guest
+                     if g.strip() and not g.startswith("  "))
+    words = re.sub(r"\s+", " ", words).strip()
+    if not words:
+        return ("The emulator stopped before the game started (exit %d). "
+                "The log has the details." % rc)
+    out = ""
+    for part in re.split(r"(?<=[.:])\s+", words):
+        if out and len(out) + len(part) > 240:
+            break
+        part = part[0].upper() + part[1:]
+        if part.endswith(":"):
+            part = part[:-1] + "."
+        out = (out + " " + part).strip()
+    if not out.endswith("."):
+        out += "."
+    return "The emulator did not start. %s The log has the rest." % out
+
+
 def _state_kind(text):
     """The chip colour for a State word (the Tk cell had one colour)."""
     if text in ("Game running",):
@@ -363,6 +401,9 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
         self._clip_merger = None          # PAD-827: the run's clip sightings, folded in
         self._elog_init()                 # PAD-1071: the Sound and video log
         self._last_up = False
+        self._up_seen = False           # PAD-2227: up since the last Start
+        self._stop_asked = False        # PAD-2227: Stop pressed since then
+        self._start_error = ""          # PAD-2227: a start that died, and why
         self._last_info = None
         self._starting = False
         self._runtime_noted = False
@@ -1503,6 +1544,8 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
                     self._setup_deferred = True
                     return
                 facts = rig.setup_state()
+                for line in runtime_arm_lines(facts):
+                    self._post(lambda line=line: self.log(line))
                 if sys.platform == "win32":
                     # warm the launch's account answer here, off the UI
                     # loop: launch_as_root() is asked from the loop (the
@@ -3121,6 +3164,8 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
         return {
             "up": bool(self._last_up),
             "busy": bool(self._starting or self._stopping),
+            # PAD-2227: why the last Start ended before the game came up
+            "error": self._start_error,
             "overrides": self._overrides_wanted() is not None,
             "card": self._card(),
             "rig": rig.rig_available(),
@@ -3395,6 +3440,11 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
         self.set(screen_live="")
         self._run_label(False, True)
         self._set("state", "Starting…")
+        self._up_seen = self._stop_asked = False
+        if self._start_error:
+            if self.get("hint") == self._start_error:
+                self._hint("")
+            self._start_error = ""
         src = self._source_env()
         if src is None:
             self._starting = False
@@ -3520,10 +3570,13 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
             self._post(lambda: (self._run_label(False, True),
                                 self._poll_soon()))
             box = {}
+            guest = []          # PAD-2227: what a start that died says
             try:
                 for raw in self._proc.stdout:
                     line = raw.decode("utf-8", "replace").rstrip()
                     self._log("[emulate] " + line)
+                    if line.startswith("[guest]"):
+                        guest.append(line[len("[guest]"):])
                     prog = rig.card_copy_progress(line)
                     building = rig.box_build_line(line, box)
                     if building is not None and prog is None:
@@ -3550,8 +3603,22 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
             except Exception:                            # noqa: BLE001
                 pass
             finally:
+                proc, rc = self._proc, None
+                try:
+                    rc = proc.wait(timeout=10) if proc is not None else None
+                except Exception:                        # noqa: BLE001
+                    rc = None
                 self._proc = None
                 self._copying = None
+                # PAD-2227: watch.sh gave up before the game came up (the guest
+                # could not start a program, a refusal of its own). Say why on
+                # the tab instead of going quietly back to "Not running".
+                if rc and not self._up_seen and not self._last_up and \
+                        not (self._stopping or self._stop_asked or self._stopped):
+                    why = start_failure_text(guest, rc)
+                    self._start_error = why
+                    self._refuse_start(why)
+                    self._post(lambda: self._hint(why))
                 # a launch that ended before the rig ever said "up" started
                 # nothing: a later run on this rig is somebody else's, and
                 # quitting must leave it alone (shutdown_sync)
@@ -4032,6 +4099,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
         if self._stopping:
             return
         self._stopping = True
+        self._stop_asked = True         # PAD-2227: a killed start is no failure
         self._launch_slot = None
         self._copying = None
         self._copying_pct = None
@@ -4704,7 +4772,8 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
         self.set(state_tip=(self._preparing_explain() if preparing else
                             (self._copying_tip if copying else hint)) or "")
         self._set("state", label)
-        self._hint("")
+        # a start that failed keeps its reason on show until the next Start
+        self._hint(self._start_error if not self._last_up else "")
         self._paint_footer(info)
 
         procs = info.get("procs", "0")
@@ -4754,6 +4823,8 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
                 pass
         changed = up != self._last_up
         self._last_up = up
+        if up:
+            self._up_seen = True        # PAD-2227: this start came up
         self.set(up=up)
         if changed:
             self._gms_running_changed()

@@ -24,6 +24,7 @@ import sys
 import threading
 import time
 
+from ..core import mode_notes as MN
 from ..plugins.spooky import custom_modes as SM
 from . import modes_maker_views as MV
 from .tabs.base import rpc
@@ -111,6 +112,8 @@ class SpookyModesMixin:
                 st["form"] = dict(SM.read_mode(self._spk_label, self._spk_file)) if self._spk_file else {}
                 # PAD-1675: a video mode's row has its own page; New video mode only where the runtime plays one
                 st["kind"] = SM.mode_kind(self._spk_label, self._spk_file) if self._spk_file else "form"
+                # PAD-2221: the mode maker's own notes on it, beside it as <name>.notes.md
+                st["notes"] = MN.read_notes(MN.notes_path(SM.title_dir(self._spk_label), self._spk_file)) if self._spk_file else ""
                 # PAD-2039: New mode offers blocks where the title's runtime plays them
                 st["blocks_ok"] = SM.plays_blocks(self._spk_label)
                 st["blocks"] = self._spk_blocks_state(port) if st["kind"] == "blocks" else None
@@ -137,8 +140,10 @@ class SpookyModesMixin:
         prog = SM.read_blocks(self._spk_label, self._spk_file)
         choices = SM.blocks_names(port, folder)
         choices["playfield_rpc"] = "modes.spk_blocks_playfield"   # PAD-2041
+        marks = []
         return {"program": prog, "choices": choices, "cpp": "",
-                "problems": SM.mk().spk().problems(prog, SM.mk().blocks_names(port, folder), port),
+                "problems": SM.mk().spk().problems(prog, SM.mk().blocks_names(port, folder), port, marks=marks),
+                "marks": [dict(m, kind="problem") for m in marks if m["paths"]],   # PAD-2223
                 "notes": SM.mk().spk().notes(prog, port),          # PAD-2133: pinHeck keeps saved ones till power-off
                 "code": self._spk_file[:-5]}
 
@@ -326,6 +331,16 @@ class SpookyModesMixin:
         SM.save_blocks(label, self._spk_file, program or {})
         port = SM.load_port(label) or {}
         self._spk_publish(blocks=self._spk_blocks_state(port), check=self._spk_check_state())
+
+    @rpc
+    def spk_notes_save(self, text, fn=""):
+        """PAD-2221: the Notes page's text, written as the open mode's notes. *fn* is the mode it was typed
+        for: one opened since is left alone. ``{"ok", "error", "notes"}``."""
+        if not self._spk_label or not self._spk_file or (fn and os.path.basename(fn) != self._spk_file):
+            return {"ok": False, "error": "That mode is not open.", "notes": ""}
+        res = MN.save(MN.notes_path(SM.title_dir(self._spk_label), self._spk_file), text)
+        self._spk_publish(notes=res["notes"])
+        return res
 
     @rpc
     def spk_duplicate(self):

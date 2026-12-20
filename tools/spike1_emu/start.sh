@@ -140,6 +140,23 @@ else
 fi
 export S1_ERA
 
+# 3a2. Try it from the Modes tab (PAD-2162): S1_PAD_OVERLAY is a folder with the card's game program grown with the
+#     person's modes (game + padvm/).  It is played for this start only: the extraction keeps its stock program as
+#     game.stock, and any start without the overlay puts it back.
+if [ -e "$S1_WORK/game/game" ]; then
+    if [ -n "${S1_PAD_OVERLAY:-}" ] && [ -f "$S1_PAD_OVERLAY/game" ]; then
+        [ -f "$S1_WORK/game/game.stock" ] || cp "$S1_WORK/game/game" "$S1_WORK/game/game.stock"
+        cp "$S1_PAD_OVERLAY/game" "$S1_WORK/game/game"; chmod 755 "$S1_WORK/game/game"
+        rm -rf "$S1_WORK/game/padvm"
+        [ -d "$S1_PAD_OVERLAY/padvm" ] && cp -r "$S1_PAD_OVERLAY/padvm" "$S1_WORK/game/padvm" \
+            && chmod -R a+rwX "$S1_WORK/game/padvm"
+        log "Playing the game program with your custom modes."
+    elif [ -f "$S1_WORK/game/game.stock" ]; then
+        cp "$S1_WORK/game/game.stock" "$S1_WORK/game/game"; chmod 755 "$S1_WORK/game/game"
+        rm -rf "$S1_WORK/game/padvm" "$S1_WORK/game/game.stock"
+    fi
+fi
+
 # 3b. mains line-frequency self-test: the emulator has no real AC line, so the
 #     game's factory check sits on "CHECK POWER DISTRIBUTION BOARD" forever.
 #     Patch the extracted game to report a valid 60 Hz (idempotent; see s1patch.py).

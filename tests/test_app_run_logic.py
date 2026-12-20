@@ -295,9 +295,9 @@ def test_the_mode_maker_is_hidden_until_a_preview_code_unlocks_it(tmp_path,
         assert not preview.enabled("modes") and not _modes_visible()
         assert preview.SETTINGS_KEY not in app._settings
         # a manufacturer without custom modes never shows it, code or not (Spooky has them
-        # since PAD-1417)
+        # since PAD-1417, Chicago Gaming since PAD-2162)
         w.call("shellx.preview_unlock", code)
-        w.call("ui.pick_manufacturer", "cgc")
+        w.call("ui.pick_manufacturer", "williams")
         w.drain()
         assert not _modes_visible()
 

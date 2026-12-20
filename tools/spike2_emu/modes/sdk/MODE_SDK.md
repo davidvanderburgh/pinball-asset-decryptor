@@ -136,6 +136,11 @@ A mode written in C (a code mode) is still built with `build_mode.sh`; to keep t
 mode files working beside it, build them into one object:
 `build_mode.sh -o mode.so my_mode.c mode_file.c`.
 
+A mode folder may also hold `notes.md` (PAD-2221): the words its maker types on the
+Modes tab's **Notes** page. The build never reads it, so it never changes
+`modes_fingerprint` or a code mode's object key, and a notes edit rebuilds nothing.
+Duplicate, Copy to…, Save / load and the card's modes bundle carry it with the rest of the folder.
+
 The tab's **Try it** does the loop above for you: it builds the modes into an override set
 with Write's own code (the card's own scenes, a mode's own sounds, the patched game
 program), puts the object in the guest as

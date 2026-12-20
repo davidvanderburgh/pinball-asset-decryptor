@@ -45,6 +45,8 @@ const GOTO = {
   battle_rounds: { tab: "playopts", sub: "battle", sel: ".goto-battle" },
   battle_combo: { tab: "playopts", sub: "battle", sel: ".goto-battle" },
   battle_power: { tab: "playopts", sub: "battle", sel: ".goto-battle" },
+  battle_allies: { tab: "playopts", sub: "battle", sel: ".goto-battle" },
+  battle_tourney: { tab: "playopts", sub: "battle", sel: ".goto-battle" },
   boot_show: { tab: "multiboot", sel: ".mb-menu" },
   boot_timer: { tab: "multiboot", sel: ".mb-menu" },
   boot_flip: { tab: "multiboot", sel: ".mb-menu" },

@@ -44,7 +44,35 @@ ABILITIES = {
     "drain": ("Drain power", "", (0, 0, 0), "The rival's power bar empties."),
     "lightall": ("Light every shot", "seconds", (5, 20, 10), "For {v} seconds every one of your shots is lit."),
     "addball": ("Add a ball", "balls", (1, 2, 1), "{v} more ball(s) join the fight."),
+    # round 18 (DoomWalrus666: "Mind Control: P2's flipper is controlled by P1's button presses")
+    "mind": ("Mind Control", "seconds", (3, 15, 6),
+             "For {v} seconds the rival's flipper flips when you press your button, and theirs does nothing."),
 }
+
+#: round 18: what an ally can do - every fighter ability, and one of its own
+ALLY_KINDS = dict(ABILITIES, power=("Power boost", "% of the bar", (10, 100, 50), "Fills your power bar by {v}%."))
+
+#: round 18 (DoomWalrus666: "a trigger the author chooses (time, health, the Action button, plus more)"): when an
+#: ally comes in. key -> (label, unit, (lo, hi, default) or None, when it comes, in a sentence)
+TRIGGERS = {
+    "time": ("After a set time", "seconds", (10, 90, 30), "Comes in every {v} seconds of a round."),
+    "health": ("Low health", "% of health", (10, 75, 30), "Comes in when your health drops below {v}%."),
+    "action": ("Action button", "", None, "Comes in when you hold your flipper and press Action."),
+    "hits": ("Every few hits", "hits", (3, 20, 8), "Comes in after every {v} hits you land."),
+    "behind": ("Falling behind", "% of health", (10, 60, 25), "Comes in when you fall {v}% of health behind."),
+    "ko": ("Knockout save", "", None, "Saves you from a knockout, with 1 health left."),
+}
+MAX_ALLIES = 3
+ALLY_USES = (1, 3, 2)
+#: the allies a battle starts with, when its preset names none
+ALLY_DEFAULTS = (
+    ({"name": "FIELD MEDIC", "color": "#40ff80", "kind": "heal", "value": 20, "trigger": "health", "tvalue": 30},
+     {"name": "TANK SQUAD", "color": "#c0c040", "kind": "blast", "value": 10, "trigger": "hits", "tvalue": 8},
+     {"name": "PSYCHIC", "color": "#c060ff", "kind": "mind", "value": 6, "trigger": "action", "uses": 1}),
+    ({"name": "REPAIR DRONE", "color": "#40c0ff", "kind": "heal", "value": 20, "trigger": "health", "tvalue": 30},
+     {"name": "CHARGER", "color": "#ffa020", "kind": "power", "value": 50, "trigger": "time", "tvalue": 30},
+     {"name": "GUARDIAN", "color": "#e0e0ff", "kind": "shield", "value": 8, "trigger": "ko", "uses": 1}),
+)
 
 #: how a round lights each player's shots: all of them, a few at a time moving on every few seconds, or a few at
 #: random
@@ -264,8 +292,38 @@ ROWS = {
                      "On: lit shots fill the power bar and fire abilities",
                      "Lets the operator switch off the power bars. On by default. Off: lit shots only do damage, and "
                      "no fighter fires a special ability."),
+    "battle_allies": ("BATTLE ALLIES", "Battle Allies", "battleallies.cfg", 2, 2, {"onoff": True},
+                      "On: each player picks an ally that helps in the fight",
+                      "Lets the operator switch off the battle's allies. On by default. On: each player picks an "
+                      "ally, which comes in to help when its trigger happens. On the card when the battle has allies."),
+    "battle_tourney": ("BATTLE TOURNAMENT", "Battle Tournament", "battletourney.cfg", 2, 2, {"onoff": True},
+                       "On: the start menu also offers the 3 fighter tournament",
+                       "Lets the operator take the battle tournament off the start menu. On by default. In the "
+                       "tournament each player picks 3 fighters, one for each round, with full health every round. "
+                       "On the card when the battle has a tournament."),
 }
 ROW_KEYS = tuple(ROWS)
+
+
+def _staged_raw(project):
+    if not project:
+        return {}
+    from ...core import staged_changes
+    try:
+        raw = staged_changes.load(project).get(STAGED_KEY)
+    except Exception:                                   # noqa: BLE001
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def allies_on_of(project):
+    """Round 18: whether the project's battle has allies (the BATTLE ALLIES row goes on only then)."""
+    return bool(_staged_raw(project).get("allies_on"))
+
+
+def tourney_on_of(project):
+    """Round 18: whether the project's battle has a tournament (the BATTLE TOURNAMENT row goes on only then)."""
+    return bool(_staged_raw(project).get("tournament"))
 
 
 def combo_on_of(project):
@@ -283,7 +341,9 @@ def combo_on_of(project):
 
 def row_keys_of(project):
     """PAD-2169: the :data:`ROWS` the card gets for *project*'s battle, in order (no combo row without combos)."""
-    return tuple(k for k in ROW_KEYS if k != "battle_combo" or combo_on_of(project))
+    return tuple(k for k in ROW_KEYS
+                 if (k != "battle_combo" or combo_on_of(project)) and (k != "battle_allies" or allies_on_of(project))
+                 and (k != "battle_tourney" or tourney_on_of(project)))
 
 
 def row_cfg_text(key, setting):
@@ -463,6 +523,37 @@ def does_text(kind, value):
     return a[3].replace("{v}", str(value))
 
 
+def ally_does_text(kind, value):
+    """Round 18: what an ally does when it comes in, in a sentence."""
+    if kind == "power":
+        return ALLY_KINDS["power"][3].replace("{v}", str(value))
+    return does_text(kind, value)
+
+
+def when_text(trigger, tvalue, uses=1):
+    """Round 18: when an ally comes in, in a sentence."""
+    t = TRIGGERS.get(trigger) or TRIGGERS["time"]
+    return t[3].replace("{v}", str(tvalue))
+
+
+def clean_ally(a):
+    """Round 18: one ally, every field there and in range."""
+    a = a if isinstance(a, dict) else {}
+    kind = a.get("kind") if a.get("kind") in ALLY_KINDS else "heal"
+    lo, hi, dflt = ALLY_KINDS[kind][2]
+    trig = a.get("trigger") if a.get("trigger") in TRIGGERS else "time"
+    tr = TRIGGERS[trig][2] or (0, 0, 0)
+    return {
+        "name": _clip(a.get("name"), NAME_MAX).upper() or "ALLY",
+        "color": _colour(a.get("color")),
+        "picture": str(a.get("picture") or ""),
+        "sound": str(a.get("sound") or ""),
+        "kind": kind, "value": _int(a.get("value"), lo, hi, dflt),
+        "trigger": trig, "tvalue": _int(a.get("tvalue"), tr[0], tr[1], tr[2]),
+        "uses": _int(a.get("uses"), ALLY_USES[0], ALLY_USES[1], ALLY_USES[2]),
+    }
+
+
 def clean_fighter(f):
     """One fighter, every field there and in range."""
     f = f if isinstance(f, dict) else {}
@@ -530,6 +621,7 @@ def defaults(game, port_text=""):
         "sides": [dict(p["sides"][k], shots=sides[k]) for k in range(2)],
         "fighters": p["fighters"], "locations": p["locations"],
         "rounds": copy.deepcopy(ROUNDS), "combo": dict(COMBO), "music": {},
+        "allies": p.get("allies") or [list(x) for x in ALLY_DEFAULTS],
         **NUMBERS,
     })
 
@@ -553,6 +645,9 @@ def clean(cfg):
     out_r = [clean_round(rounds[k] if k < len(rounds) else {}, ROUNDS[k]) for k in range(3)]
     combo = cfg.get("combo") if isinstance(cfg.get("combo"), dict) else {}
     music = cfg.get("music") if isinstance(cfg.get("music"), dict) else {}
+    allies = cfg.get("allies") if isinstance(cfg.get("allies"), list) else []
+    out_a = [[clean_ally(a) for a in (allies[k] if k < len(allies) and isinstance(allies[k], list) else [])
+              ][:MAX_ALLIES] for k in range(2)]
     return {
         "on": bool(cfg.get("on")),
         "title": _clip(cfg.get("title"), TITLE_MAX).upper() or "SPLIT FLIPPER BATTLE",
@@ -580,6 +675,9 @@ def clean(cfg):
         "outline": cfg.get("outline") if cfg.get("outline") in dict((k, 1) for k, _l, _h in OUTLINES)
         else OUTLINE_DEFAULT,
         "music": {k: str(music.get(k) or "") for k in MUSIC_KEYS if music.get(k)},
+        "allies_on": bool(cfg.get("allies_on")),                   # round 18
+        "allies": out_a,
+        "tournament": bool(cfg.get("tournament")),
     }
 
 
@@ -688,6 +786,16 @@ def sprite_picture_name(side, index, state):
     return "s%d_%d_%s" % (side + 1, index + 1, state)
 
 
+def ally_picture_name(side, index):
+    """Round 18: the picture set's name for an ally's picture."""
+    return "a%d_%d" % (side + 1, index + 1)
+
+
+def ally_cue(side, index):
+    """Round 18: the call of an ally's sound on the code mode."""
+    return "a%d_%d" % (side + 1, index + 1)
+
+
 def place_picture_name(index):
     return "place_%d" % (index + 1)
 
@@ -699,7 +807,7 @@ def intro_cue(side, index):
 
 
 def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", flippers=None, anims=(), intros=(),
-             sounds=()):
+             sounds=(), ally_sounds=()):
     """``battle.cfg``: the runtime's whole battle. *shot_masks* maps a shot's name to its mask (the title's profile);
     *buttons* the cabinet's switch ids (``left``, ``right``, ``action``, ``start``, ``lane``), *music* maps a slot to
     the name of the music bed the mode switches to for it (``music`` = its own first bed, else the slot's name: the
@@ -708,7 +816,9 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     ``flippers``). *anims* are the fighters' animation sheets on the set: ``(side, index, state, picture, frame_w,
     frame_h, columns, frames, fps, loop)`` (:func:`.battle_build.sprite_sheets`). *intros* are the ``(side, index)``
     of the fighters whose intro video the code mode carries (as the clip of :func:`intro_cue`). *sounds* are the
-    ``(side, index, "special"|"win", cue)`` of the fighters' own sounds the code mode carries as calls."""
+    ``(side, index, "special"|"win", cue)`` of the fighters' own sounds the code mode carries as calls;
+    *ally_sounds* the ``(side, index, cue)`` of the allies whose sound it carries (``(side, index)``: the call
+    :func:`ally_cue`)."""
     cfg = clean(cfg)
     bad = problems(cfg, list(shot_masks))
     if bad:
@@ -767,6 +877,16 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
         L.append("intro %d %d %s" % (k + 1, i + 1, intro_cue(k, i)))
     for k, i, which, cue in sounds:              # round 16: "fsound <side> <fighter> special|win|pick <cue>"
         L.append("fsound %d %d %s %s" % (k + 1, i + 1, which, cue))
+    L.append("allies %s" % ("on" if cfg["allies_on"] else "off"))      # round 18
+    L.append("tournament %s" % ("on" if cfg["tournament"] else "off"))
+    snd = dict(((int(a[0]), int(a[1])), a[2] if len(a) > 2 else ally_cue(int(a[0]), int(a[1]))) for a in ally_sounds)
+    for k, side in enumerate(cfg["allies"]):
+        for i, a in enumerate(side):        # "ally <side> <n> <rgb> <kind> <value> <trigger> <tvalue> <uses> <pic|->
+            L.append("ally %d %d %s %s %d %s %d %d %s %s %s|%s|%s" % (     # <sound|-> name|does|when"
+                k + 1, i + 1, _rgb(a["color"]), a["kind"], a["value"], a["trigger"], a["tvalue"], a["uses"],
+                ally_picture_name(k, i) if a["picture"] else "-", snd.get((k, i), "-"),
+                _words(a["name"]), _words(ally_does_text(a["kind"], a["value"])),
+                _words(when_text(a["trigger"], a["tvalue"]))))
     for i, p in enumerate(cfg["locations"]):
         L.append("place %s %s" % (place_picture_name(i), _words(p["name"])))
     for key in MUSIC_KEYS:                        # "music round1 <bed>", "music round1@2 <bed>" (music mode 2's)
@@ -823,6 +943,11 @@ def set_path(cfg, path, value):
     # a fighter whose ability kind changed takes that kind's default value
     if len(keys) == 5 and keys[0] == "fighters" and keys[3:] == ["ability", "kind"] and value in ABILITIES:
         node["value"] = ABILITIES[value][2][2]
+    # round 18: an ally's new kind or trigger takes its default number
+    if len(keys) == 4 and keys[0] == "allies" and keys[3] == "kind" and value in ALLY_KINDS:
+        node["value"] = ALLY_KINDS[value][2][2]
+    if len(keys) == 4 and keys[0] == "allies" and keys[3] == "trigger" and value in TRIGGERS:
+        node["tvalue"] = (TRIGGERS[value][2] or (0, 0, 0))[2]
     return clean(out)
 
 
@@ -869,6 +994,8 @@ def file_refs(cfg):
             refs += [f.get("picture"), f.get("intro"), f.get("sound_special"), f.get("sound_win"), f.get("sound_pick")]
             refs += [(f.get("sprite") or {}).get(k) for k in SPRITE_STATES]
     refs += [x.get("picture") for x in cfg.get("locations") or []]
+    for side in cfg.get("allies") or []:                          # round 18
+        refs += [a.get(k) for a in side if isinstance(a, dict) for k in ("picture", "sound")]
     refs += list((cfg.get("music") or {}).values())
     refs.append(cfg.get("loading"))                               # PAD-2200
     refs.append(cfg.get("building"))                              # round 17
@@ -999,6 +1126,11 @@ def page_state(project, game, port_text):
         "one_colour": [n for n in one_colour_shots(port_text) if not _NOT_PICKED.search(n)] if port_text else [],
         "abilities": [{"key": k, "label": v[0], "unit": v[1], "lo": v[2][0], "hi": v[2][1], "does": v[3]}
                       for k, v in ABILITIES.items()],
+        "ally_kinds": [{"key": k, "label": v[0], "unit": v[1], "lo": v[2][0], "hi": v[2][1], "does": v[3]}
+                       for k, v in ALLY_KINDS.items()],                         # round 18
+        "triggers": [{"key": k, "label": v[0], "unit": v[1], "lo": (v[2] or (0, 0))[0], "hi": (v[2] or (0, 0))[1],
+                      "when": v[3]} for k, v in TRIGGERS.items()],
+        "max_allies": MAX_ALLIES, "uses_min": ALLY_USES[0], "uses_max": ALLY_USES[1],
         "lit_kinds": [{"value": "all", "label": "All lit"}, {"value": "rotate", "label": "A few, moving on"},
                       {"value": "random", "label": "A few at random"}],
         "music_slots": [{"key": k, "label": MUSIC_LABELS[k], "tip": MUSIC_TIPS.get(k, ""), "file": cfg["music"].get(k, ""),

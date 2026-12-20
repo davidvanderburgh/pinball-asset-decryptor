@@ -260,6 +260,7 @@ import os
 import re
 
 from . import mode_project as MP
+from ...core import row_marks as RM
 from . import more_kaiju as MK
 
 BLOCKS_FILE = "blocks.json"
@@ -1157,20 +1158,27 @@ def white_shot_notes(program, white_shots):
     that are named on the screen"): a shot lit in a colour whose inserts are one white light each (the card's
     ``white_shots``, mode_project) shows no colour - a small white light the player cannot tell is the mode's - unless
     the mode's screen names it. One note per such shot."""
+    return [t for t, _paths in _white_shot_pairs(program, white_shots)]
+
+
+def _white_shot_pairs(program, white_shots):
+    """:func:`white_shot_notes` as ``(text, paths)``, the paths of every block lighting the shot in a colour
+    (PAD-2223: Ben had to guess that lighting it black clears the note, so the note says so)."""
     white = set(white_shots or ())
     if not white:
         return []
     program = normalize(program)
-    lit = []
-    for s in program["scripts"]:
-        for b in _walk(s.get("do") or []):
+    lit = {}
+    for si, s in enumerate(program["scripts"]):
+        for b, path in _walk_paths(s.get("do"), ["scripts", si, "do"]):
             if (b.get("op") in ("light_shot", "light_mode") and b.get("shot") in white
-                    and str(b.get("color") or "").lower() not in ("#000000", "000000") and b["shot"] not in lit):
-                lit.append(b["shot"])
+                    and str(b.get("color") or "").lower() not in ("#000000", "000000")):
+                lit.setdefault(b["shot"], []).append(path)
     lines = _screen_words(program)
-    return ["%s is lit, and its insert is a single white light: the mode's color does not show there. Light a shot "
-            "whose insert shows color, or name %s on the screen (a HUD line or award)." % (n, n)
-            for n in lit if not _named_on_screen(n, lines)]
+    return [("%s is lit, but its insert is a single white light, so the mode's color does not show there. Light a "
+             "shot whose insert shows color, set this light to black (off), or name %s on the screen (a HUD line or "
+             "award)." % (n, n), paths)
+            for n, paths in lit.items() if not _named_on_screen(n, lines)]
 
 
 def preview_shots(program):
@@ -1430,7 +1438,7 @@ def card_checks(p):
 def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=None, shield=None, game_shows=None, shaker=None,
              game_wizards=None, inserts=None, building=None, modes=None, challenges=None, hold_caps=None,
              drain=None, roster=None, places=None, done=None, spare=None, flippers=None, own_mechs=None,
-             pulses=None, devices=None, kickbacks=None, toys=None, show_numbers=None, show_hangs=None):
+             pulses=None, devices=None, kickbacks=None, toys=None, show_numbers=None, show_hangs=None, marks=None):
     """Every reason the program cannot be built, as sentences (empty = it can). ``shots`` and
     ``events``, when given, are the card's: a block naming a shot or event the card does not
     have is named here; ``folder``, when given, is the mode's, where its own clips and sounds
@@ -1510,7 +1518,7 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
         out.append("More music beds need its own music first: pick its music.")
     ctx = {"vars": set(n.lower() for n in names), "timers": tseen, "menus": mseen,
            "shots": set(shots) if shots is not None else None,
-           "events": set(events) if events is not None else None, "count": 0, "out": out,
+           "events": set(events) if events is not None else None, "count": 0, "out": out, "at": {}, "path": None,
            "seconds": program["seconds"], "clips": clips, "sounds": sounds, "beds": beds,
            "mechs": dict(mechs) if mechs is not None else None, "scoop": scoop, "shield": shield,
            "hold_caps": dict(hold_caps or {}),        # PAD-621: {name: ms} a mechanism held longer than 5 s
@@ -1559,10 +1567,15 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
     if len(fade_layers(program)) > FADES_MAX:
         out.append("Its Fade the screen blocks use more than %d colors and looks: use %d at most." % (FADES_MAX, FADES_MAX))
     for i, s in enumerate(program["scripts"]):
+        n0 = len(out)
         _check_hat(s.get("hat") or {}, i + 1, ctx)
+        _mark(ctx, n0, ["scripts", i, "hat"])                                       # PAD-2223
+        ctx["path"] = ["scripts", i, "do"]
         _check_stack(s.get("do") or [], 1, "Script %d" % (i + 1), ctx)
+        ctx["path"] = None
     if ctx["places"] and any(b.get("op") == "place_pass" for s in program["scripts"] for b in _walk(s.get("do") or [])):
-        for s in program["scripts"]:                                                 # PAD-2005
+        for i, s in enumerate(program["scripts"]):                                   # PAD-2005
+            n0 = len(out)
             hat = s.get("hat") or {}
             x = ctx["places"].get(int(hat["mode"])) if hat.get("kind") == "game_mode" and _int_ok(hat.get("mode"), 0,
                                                                                                PLACE_MAX - 1) else None
@@ -1570,6 +1583,7 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
                 out.append("Let the game's mode run cannot start the game's %s on this card's game, so it would count "
                            "as not completed instead. Take the block out, or pick another of the game's modes."
                            % place_name(hat))
+            _mark(ctx, n0, ["scripts", i, "hat"])
     combos = [s.get("hat") for s in program["scripts"] if (s.get("hat") or {}).get("kind") == "combo"]
     if len(combos) > MAX_COMBOS:                      # PAD-708
         out.append("%d combos: %d at most." % (len(combos), MAX_COMBOS))
@@ -1601,7 +1615,14 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
                        "may want it." % (building or "building locks"))
         elif building and building in (program.get("keep_rules") or []):
             out.append("The building moves only while %s does not keep counting." % building)
+    if marks is not None:                                                            # PAD-2223
+        marks.extend(RM.marks_of(out, ctx["at"]))
     return _unique(out)
+
+
+def _mark(ctx, n0, path):
+    """PAD-2223: the problems added since ``n0`` are about the row at ``path`` (core/row_marks.py)."""
+    RM.mark(ctx["at"], ctx["out"], n0, path)
 
 
 def _check_media(items, what, most, folder, out):
@@ -1629,7 +1650,40 @@ def _check_media(items, what, most, folder, out):
 def notes(program):
     """What is worth knowing but does not stop a build: nothing starts the mode, a timer block
     with no clock, words with no screen, a clip behind the HUD with no loop to play it in."""
+    return [t for t, _paths in _note_pairs(program)]
+
+
+def note_marks(program, white_shots=()):
+    """PAD-2223 (Ben: "In a complex mode it may be difficult to figure out which warning relates to which line"):
+    :func:`notes` then :func:`white_shot_notes`, each as ``{"text", "paths"}``: the paths of the rows it is about
+    (``["scripts", i, "do", j, ...]`` for a block, ``["scripts", i, "hat"]`` for a script's When block), the page
+    marking each; ``[]`` for a note about the whole mode."""
+    return [{"text": t, "paths": paths} for t, paths in _note_pairs(program) + _white_shot_pairs(program, white_shots)]
+
+
+def _note_pairs(program):
+    """:func:`notes` as ``(text, paths)``: see :func:`note_marks`."""
     program = normalize(program)
+    scripts = program["scripts"]
+
+    def blocks(test, only=None):
+        """The paths of the blocks ``test`` picks, in the scripts ``only`` names (every script when None)."""
+        return [p for si, s in enumerate(scripts) if only is None or si in only
+                for b, p in _walk_paths(s.get("do"), ["scripts", si, "do"]) if test(b)]
+
+    def hats(test):
+        return [["scripts", si, "hat"] for si, s in enumerate(scripts) if test(s)]
+
+    def kind(s):
+        return (s.get("hat") or {}).get("kind")
+
+    def op_in(*names):
+        return lambda b: b.get("op") in names
+
+    out = []
+
+    def add(text, paths=()):
+        out.append((text, [list(x) for x in paths]))
     ops = set()
     kinds = set()
     wheres = set()
@@ -1641,25 +1695,26 @@ def notes(program):
                 wheres.add(b.get("where"))
             if b.get("op") == "light_shot" and b.get("pattern") == "hurry":
                 ops.add("hurry")
-    out = []
     if not {"start_mode", "light_mode"} & ops:
-        out.append("No block starts the mode yet: put Start the mode in a script (Start mode now "
+        add("No block starts the mode yet: put Start the mode in a script (Start mode now "
                    "starts it for a test either way).")
     if not program["seconds"] and "end_mode" not in ops and not program["ends_on_drain"]:
-        out.append("Nothing ends this mode: it has no clock, the ball draining does not end it, "
+        add("Nothing ends this mode: it has no clock, the ball draining does not end it, "
                    "and no End the mode block.")
     if not program["seconds"] and ({"seconds_left"} & kinds or {"add_time", "set_time"} & ops):
-        out.append("The mode has no clock, so seconds-left, add-time and set-the-clock blocks do nothing.")
+        add("The mode has no clock, so seconds-left, add-time and set-the-clock blocks do nothing.",
+            hats(lambda s: kind(s) == "seconds_left") + blocks(op_in("add_time", "set_time")))
     if not program["seconds"] and "hurry" in ops:
-        out.append("The mode has no clock, so a shot blinking faster as time runs out blinks at "
-                   "an even pace.")
+        add("The mode has no clock, so a shot blinking faster as time runs out blinks at "
+            "an even pace.", blocks(lambda b: b.get("op") == "light_shot" and b.get("pattern") == "hurry"))
     if "words" in ops and not program["screen"]:
-        out.append("Show words needs the mode's own screen: tick Its own screen.")
+        add("Show words needs the mode's own screen: tick Its own screen.", blocks(op_in("words")))
     hud = program["hud"]
     if not hud["on"] and {"hud_text", "hud_counter", "hud_gauge", "hud_progress"} & ops:
-        out.append("The HUD blocks need the HUD: tick Its HUD.")
+        add("The HUD blocks need the HUD: tick Its HUD.",
+            blocks(op_in("hud_text", "hud_counter", "hud_gauge", "hud_progress")))
     if not hud["on"] and not program["screen"] and "hud_award" in ops:     # PAD-574: or on its own screen
-        out.append("An Award shows on its HUD or its own screen: tick Its HUD or Its own screen.")
+        add("An Award shows on its HUD or its own screen: tick Its HUD or Its own screen.", blocks(op_in("hud_award")))
     if hud["on"]:
         named = set()
         for s in program["scripts"]:
@@ -1668,84 +1723,93 @@ def notes(program):
                     named.add(int(b["counter"]))
         for k in sorted(named):
             if not hud["counters"][k - 1]["label"]:
-                out.append("A block sets HUD counter %d, which has no label, so it is not shown: "
-                           "give it one under Its HUD." % k)
+                add("A block sets HUD counter %d, which has no label, so it is not shown: "
+                    "give it one under Its HUD." % k,
+                    blocks(lambda b, k=k: b.get("op") == "hud_counter" and _int_ok(b.get("counter"), 1, 3)
+                           and int(b["counter"]) == k))
         if "hud_gauge" in ops and not hud["gauge"]["on"]:
-            out.append("A block fills the HUD's gauge, which is switched off: tick Gauge under Its HUD.")
+            add("A block fills the HUD's gauge, which is switched off: tick Gauge under Its HUD.",
+                blocks(op_in("hud_gauge")))
         if hud["gauge"]["on"] and hud["gauge"]["meter"] and hud["gauge"]["value"] is None:
-            out.append("The HUD's gauge shows while the mode is not running, and follows nothing: give it a value "
+            add("The HUD's gauge shows while the mode is not running, and follows nothing: give it a value "
                        "to follow (lit to).")
         if hud["timer"]["on"] and not program["seconds"]:
-            out.append("The HUD's timer badge counts the mode's clock, and it has none: it is not shown.")
-    if any((s.get("hat") or {}).get("kind") == "challenge"
-           and not any(b.get("op") == "start_mode" for b in _walk(s.get("do") or [])) for s in program["scripts"]):
-        out.append("A When the player picks a challenge script with no Start the mode in it starts nothing: the "
-                   "game's own challenge does not run either.")
-    if any((s.get("hat") or {}).get("kind") == "battle"
-           and not any(b.get("op") == "start_mode" for b in _walk(s.get("do") or [])) for s in program["scripts"]):
-        out.append("A When the player picks a battle script with no Start the mode in it starts nothing: the pick "
-                   "counts as a battle lost.")                                       # PAD-706
+            add("The HUD's timer badge counts the mode's clock, and it has none: it is not shown.")
+    def starts_nothing(want, ops_=("start_mode",)):
+        return hats(lambda s: kind(s) == want and not any(b.get("op") in ops_ for b in _walk(s.get("do") or [])))
+    dead = starts_nothing("challenge")
+    if dead:
+        add("A When the player picks a challenge script with no Start the mode in it starts nothing: the "
+            "game's own challenge does not run either.", dead)
+    dead = starts_nothing("battle")
+    if dead:
+        add("A When the player picks a battle script with no Start the mode in it starts nothing: the pick "
+            "counts as a battle lost.", dead)                                       # PAD-706
     if any(b.get("op") == "roster_progress" for s in program["scripts"] for b in _walk(s.get("do") or []))             and not more_of(program):                                                # PAD-733
-        out.append("A Selection screen count block shows on a new monster's tile, and this mode has none (a When the "
-                   "player picks a battle hat, a new monster in its place): it shows nothing.")
+        add("A Selection screen count block shows on a new monster's tile, and this mode has none (a When the "
+                   "player picks a battle hat, a new monster in its place): it shows nothing.", blocks(op_in("roster_progress")))
     battles = any((s.get("hat") or {}).get("kind") == "battle" for s in program["scripts"])
     wins = any(b.get("op") == "end_mode" and b.get("won") for s in program["scripts"] for b in _walk(s.get("do") or []))
     if battles and not wins:
-        out.append("No End the mode block says the battle won, so the battle counts as won when the mode ends by its "
+        add("No End the mode block says the battle won, so the battle counts as won when the mode ends by its "
                    "clock or an End the mode block, and as lost when the ball drains first (then the next lit scoop "
                    "plays it again, as the game does with its own).")               # PAD-706
     places = any((s.get("hat") or {}).get("kind") == "game_mode" for s in program["scripts"])    # PAD-710
-    if any((s.get("hat") or {}).get("kind") == "game_mode"
-           and not any(b.get("op") in ("start_mode", "place_pass") for b in _walk(s.get("do") or []))
-           for s in program["scripts"]):
-        out.append("A When the game starts one of its modes script with no Start the mode in it starts nothing: the "
+    dead = starts_nothing("game_mode", ("start_mode", "place_pass"))
+    if dead:
+        add("A When the game starts one of its modes script with no Start the mode in it starts nothing: the "
                    "game's mode does not run either, and counts as lost. Add Let the game's mode run to play the "
-                   "game's own mode instead.")
+                   "game's own mode instead.", dead)
     passes = any(b.get("op") == "place_pass" for s in program["scripts"] for b in _walk(s.get("do") or []))   # PAD-2005
     if passes and not places:
-        out.append("Let the game's mode run does nothing here. It only works in a mode with a When the game starts "
-                   "one of its modes script.")
+        add("Let the game's mode run does nothing here. It only works in a mode with a When the game starts "
+            "one of its modes script.", blocks(op_in("place_pass")))
     if places and not wins:
-        out.append("No End the mode block says it was completed, so the game's mode it runs in the place of counts as "
+        add("No End the mode block says it was completed, so the game's mode it runs in the place of counts as "
                    "completed when the mode ends by its clock or an End the mode block, and as not completed when the "
                    "ball drains first.")
     if wins and not battles and not places:
-        out.append("End the mode, the battle won, wins a battle only for a mode the player picked on the battle "
+        add("End the mode, the battle won, wins a battle only for a mode the player picked on the battle "
                    "selection screen (When the player picks a battle), and completes the game's mode only for one that "
-                   "runs in its place (When the game starts one of its modes): here it just ends the mode.")
+                   "runs in its place (When the game starts one of its modes): here it just ends the mode.",
+            blocks(lambda b: b.get("op") == "end_mode" and b.get("won")))
     idle = [s for s in program["scripts"] if (s.get("hat") or {}).get("kind") in ("mode_end", "ball_end")
             or ((s.get("hat") or {}).get("kind") in ("shot", "any_shot", "switch", "event", "drain", "combo")
                 and (s.get("hat") or {}).get("when") == "idle")]
     if any(b.get("op") in ("hold", "scoop_hold", "shield", "building") for s in idle for b in _walk(s.get("do") or [])):
-        out.append("A mechanism is held only while the mode runs: a hold in When the mode ends, When the "
-                   "ball drains or a script for while it is not running does nothing.")
+        add("A mechanism is held only while the mode runs: a hold in When the mode ends, When the "
+            "ball drains or a script for while it is not running does nothing.",
+            blocks(op_in("hold", "scoop_hold", "shield", "building"), {scripts.index(s) for s in idle}))
     idle_show = [s for s in idle if (s.get("hat") or {}).get("kind") != "mode_end"]
     if any(b.get("op") == "game_show" for s in idle_show for b in _walk(s.get("do") or [])):   # PAD-418
-        out.append("The game's light show plays only while the mode runs or as it ends: one in When the ball "
-                   "drains (the game stops its shows then) or a script for while it is not running does nothing.")
+        add("The game's light show plays only while the mode runs or as it ends: one in When the ball "
+            "drains (the game stops its shows then) or a script for while it is not running does nothing.",
+            blocks(op_in("game_show"), {scripts.index(s) for s in idle_show}))
     if "combo" not in kinds and any(e.get("k") == "combo_chain" for e in _program_values(program)):     # PAD-708
-        out.append("No When block makes a combo, so the combos in a row stay 0: start a script with When shots "
+        add("No When block makes a combo, so the combos in a row stay 0: start a script with When shots "
                    "are made one after another.")
     if "timer_done" in kinds and "timer_start" not in ops:
-        out.append("No block starts a timer, so When a timer runs out never runs.")
+        add("No block starts a timer, so When a timer runs out never runs.", hats(lambda s: kind(s) == "timer_done"))
     # PAD-646: a show of the mode's own that no block runs, and one that runs until the mode ends started as it ends
     run = {str(b.get("name") or "").lower() for _i, b in show_blocks(program) if b.get("show") == "mine"}
     for s in program["shows"]:
         if s["name"] and s["name"].lower() not in run:
-            out.append("No block runs the light show %r yet: put Run the light show in a script (Light shows "
+            add("No block runs the light show %r yet: put Run the light show in a script (Light shows "
                        "names the rules that run each)." % s["name"])
     for i, b in show_blocks(program):
         s = show_named(program, b.get("name")) if b.get("show") == "mine" else None
         if s is not None and not s["repeat"] and (program["scripts"][i].get("hat") or {}).get("kind") == "mode_end":
-            out.append("The light show %r runs over and over until the mode ends, and When the mode ends starts it "
-                       "as it does: it plays once there." % s["name"])
+            add("The light show %r runs over and over until the mode ends, and When the mode ends starts it "
+                "as it does: it plays once there." % s["name"], blocks(lambda x, b=b: x is b, {i}))
     if "behind" in wheres and "loop" not in wheres:
-        out.append("A clip behind the HUD, once, plays in the place of the mode's loop: start a "
-                   "clip over and over behind the HUD first (When the mode starts is the place).")
+        add("A clip behind the HUD, once, plays in the place of the mode's loop: start a "
+            "clip over and over behind the HUD first (When the mode starts is the place).",
+            blocks(lambda b: b.get("op") == "clip" and b.get("where") == "behind"))
     ends = [s for s in program["scripts"] if (s.get("hat") or {}).get("kind") == "mode_end"]
     if any(b.get("op") == "clip" and b.get("where") == "behind" for s in ends for b in _walk(s.get("do") or [])):
-        out.append("A clip behind the HUD in When the mode ends plays full screen: the mode's loop ends with it, "   # PAD-658
-                   "so there is nothing left to play behind. Its TOTAL shows after the clip.")
+        add("A clip behind the HUD in When the mode ends plays full screen: the mode's loop ends with it, "   # PAD-658
+                   "so there is nothing left to play behind. Its TOTAL shows after the clip.",
+            blocks(lambda b: b.get("op") == "clip" and b.get("where") == "behind", {scripts.index(s) for s in ends}))
     return out
 
 
@@ -1771,6 +1835,18 @@ def _unique(items):
             seen.add(x)
             out.append(x)
     return out
+
+
+def _walk_paths(stack, path):
+    """PAD-2223: :func:`_walk` with each block's path from ``path`` (an If's inner ones under its "then"/"else")."""
+    for i, b in enumerate(stack if isinstance(stack, list) else []):
+        if not isinstance(b, dict):
+            continue
+        here = path + [i]
+        yield b, here
+        if b.get("op") == "if":
+            yield from _walk_paths(b.get("then"), here + ["then"])
+            yield from _walk_paths(b.get("else"), here + ["else"])
 
 
 def _walk(stack):
@@ -2005,7 +2081,12 @@ def _check_stack(stack, depth, where, ctx):
     if not isinstance(stack, list):
         ctx["out"].append("%s holds something that is not a list of blocks." % where)
         return
-    for b in stack:
+    base = ctx.get("path")
+    prev = None                     # PAD-2223: (where its problems start, its path) of the block checked last
+    for idx, b in enumerate(stack):
+        if prev:
+            _mark(ctx, *prev)
+        prev = (len(ctx["out"]), base + [idx]) if base is not None else None
         ctx["count"] += 1
         if not isinstance(b, dict) or b.get("op") not in STATEMENTS:
             ctx["out"].append("%s holds a block this version does not know." % where)
@@ -2026,8 +2107,11 @@ def _check_stack(stack, depth, where, ctx):
             _check_num(b.get("by"), where, ctx)
         elif op == "if":
             _check_bool(b.get("cond"), where, ctx)
+            ctx["path"] = base + [idx, "then"] if base is not None else None
             _check_stack(b.get("then") or [], depth + 1, where, ctx)
+            ctx["path"] = base + [idx, "else"] if base is not None else None
             _check_stack(b.get("else") or [], depth + 1, where, ctx)
+            ctx["path"] = base
         elif op == "callout":
             role = b.get("role")
             if role not in CALLOUT_ROLES and not _int_ok(b.get("id"), 1, 65535):
@@ -2337,6 +2421,8 @@ def _check_stack(stack, depth, where, ctx):
                 ctx["out"].append("%s holds the insert %s solid, which this card's game does not have." % (where, solid))
             elif solid and not COLOR_RE.match(str(b.get("solid_color") or "#ffffff")):
                 ctx["out"].append("%s holds an insert solid in no color." % where)
+    if prev:
+        _mark(ctx, *prev)
 
 
 def lit_inserts(value):

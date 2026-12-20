@@ -289,6 +289,25 @@ def _assess_payload_size(size, mtime, now):
 # Report
 # ---------------------------------------------------------------------------
 
+def _holds_a_game(dev, linux):
+    """True when a Linux partition holds a CGC game folder at its root (the
+    game partition of a card that boots it directly) and none holds the
+    installer's emmc.img."""
+    from .games import GAME_DB
+    paths = [f"{i['asset_subtree']}/{i.get('data_dir', '')}".rstrip("/")
+             for i in GAME_DB.values() if i.get("asset_subtree")]
+    game = False
+    for p in linux:
+        try:
+            r = Ext4Reader(dev, p["start_bytes"], p["size_bytes"])
+            if _resolve(r, "/emmc.img") is not None:
+                return False
+            game = game or any(_resolve(r, x) is not None for x in paths)
+        except Exception:
+            continue
+    return game
+
+
 def diagnose_installer_card(path, log=None):
     """Build a plain-text diagnostic report for a CGC installer card.
 
@@ -315,6 +334,13 @@ def diagnose_installer_card(path, log=None):
 
         parts = _mbr_partitions(dev._aligned_read(0, 512))
         linux = [p for p in parts if p["type"] == 0x83]
+        if _holds_a_game(dev, linux):
+            # PAD-2220: a card that boots the game straight from its own
+            # partition (Cactus Canyon 1.1.7) has no installer to check.
+            raise ValueError(
+                "This is a game card that starts the game directly, not a CGC "
+                "installer card. Card diagnostics checks installer cards only; "
+                "this one has no installer step that could fail.")
         if len(linux) < 2:
             raise ValueError(
                 "This doesn't look like a CGC installer card (expected two "

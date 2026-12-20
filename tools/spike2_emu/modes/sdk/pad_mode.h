@@ -431,6 +431,15 @@ int pm_flippers_off(void);
  * Dropped at the ball's end, a tilt and the mode's end. pm_flippers_frozen: the mask kept off now. */
 int pm_flipper_freeze(unsigned mask);
 unsigned pm_flippers_frozen(void);
+/* PAD-2078 round 18: one flipper fired by another's button, by the framework's flipper index: pm_flipper_follow(1, 0)
+ * has the lower right flipper flip when the LEFT button is pressed (at its own power, from the node board's own rule,
+ * as ever), and its own button does nothing; pm_flipper_follow(1, -1) gives it its button back. The same limits as
+ * pm_flipper_freeze, and the build's flipper records must be where every newest Spike 2 build has them
+ * (pm_flipper_follow_known); else 0. Dropped at the ball's end, a tilt and the mode's end.
+ * pm_flipper_following: the flipper it follows now, -1 its own. */
+int pm_flipper_follow(unsigned flipper, int follows);
+int pm_flipper_follow_known(void);
+int pm_flipper_following(unsigned flipper);
 /* PAD-1406: THE GAME'S OWN ONE-SHOT DEVICES, for the mode that has the whole game: a toy or kicker the game fires as one
  * pulse (Uncanny X-Men's Sentinel kicking target, "sentinel_kick"), fired through the game's own function for it, at
  * the operator's power and time for it. 1 = fired; 0 = refused, the reason in mode.log: not the whole game's mode, no

@@ -1,0 +1,298 @@
+"""The shared custom-mode compiler for hosts with no mode runtime of their own (PAD-2162): Stern Spike 1 and Chicago
+Gaming's remakes.
+
+It turns a title's checked mode files (``tools/spooky_emu/modes/mkspkmodes.check_modes``: a list of ``key -> text``
+dicts, ``title.cfg``'s defaults folded in) and the title's port (a JSON of the game's own names and their numbers:
+``switch_ids``, ``lamp_ids``, ``coil_ids``, ``sound_ids``, the pulse each coil may take, its hold coils, its cabinet
+switches) into ``padrules_data.h``: C initializers for ``tools/padvm/padrules.h``'s ``struct pr_mode``, which the
+host builds into its runtime (the grown Spike 1 program, the CGC preload).  The C core does the rules; this does the
+names, the numbers and the sums, so the runtime never parses text.
+
+Handicap and difficulty (PAD-2130) and co-op (PAD-2137) are worked out here from ``title.cfg`` with pinHeck's own
+sums (``tools/spooky_emu/modes/pinheck/pinheck.py`` ``level_rows`` / ``coop_style``): like a pinHeck game, these
+hosts have no operator menu of ours, so the game plays what ``title.cfg`` asks for.
+"""
+import importlib.util
+import os
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+CORE_H = os.path.join(REPO, "tools", "padvm", "padrules.h")
+MAX_MODES = 24
+SW, LAMPS = 8, 24
+
+#: the keys the C core does not do, on every host it runs on (the form hides them, the check refuses them); a host
+#: adds its own (``host_not_here``).  Each one, why:
+NOT_HERE = (
+    # parity: these read the game's own mode globals or classes, which a Spike 1 program or a ROM has no table of
+    "start_after", "in_place_of", "start_all", "start_all_count", "game_modes", "hold_multiballs", "allow_game_modes",
+    # parity: an attract-menu game type and a ball held at a switch need the game's attract and ball code by name
+    "game_type", "game_over", "start_at", "start_hold",
+    # parity: the core runs one mode at a time, so a mode inside another has nothing to run in
+    "inside",
+    # parity: the game's own balls (its trough, its multiball) are its program's; the core only asks for a ball save
+    "multiball", "multiball_until", "multiball_on", "add_ball", "hold_ball",
+    # parity: points taken away need a score the game lets go down; neither host has one
+    "penalty",
+    # parity: the hosts play the game's own sounds by number: no sound files, music, channels or mixing of ours
+    "music", "music_files", "sound_files", "sound_channel", "sound_like", "music_like", "game_sounds", "music_duck",
+    # parity: the panel is drawn as dots on the game's DMD: no pictures, video, fonts, colours or boxes
+    "picture", "picture_at", "video", "video_at", "video_loop", "font_title", "font_value", "font_timer",
+    "title_color", "value_color", "timer_color", "panel_color", "panel_at", "title_at", "value_at", "timer_at", "hud",
+    "progress", "progress_picture", "progress_at", "progress_seconds", "score_table", "score_table_title",
+    "score_table_picture", "score_table_picture_at", "score_table_at", "score_table_panel_color",
+    "score_table_title_color", "score_table_line_color", "score_table_font_title", "score_table_font_line",
+    "score_table_every", "score_table_seconds",
+    # parity: operator-menu rows of ours need the game's menu code; these hosts take title.cfg's values as written
+    "setting", "competition", "practice", "saved_progress", "musicmode",
+    # parity: no score feed, attract items or online play reach these games' programs
+    "online", "attract_item", "attract_every", "attract_champions",
+    # parity: a code mode needs the C++ / blocks runtime of a Spike 2, JJP or Spooky game
+    "code",
+)
+
+_PH = []
+
+
+def _pinheck():
+    if not _PH:
+        path = os.path.join(REPO, "tools", "spooky_emu", "modes", "pinheck", "pinheck.py")
+        spec = importlib.util.spec_from_file_location("pad_padrules_pinheck", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _PH.append(mod)
+    return _PH[0]
+
+
+class RulesError(ValueError):
+    pass
+
+
+def _words(v):
+    return (v or "").replace(",", " ").split()
+
+
+def _int(v, default=0):
+    try:
+        return int(str(v).strip().split()[0])
+    except (ValueError, IndexError, AttributeError):
+        return default
+
+
+def _key(name):
+    """A name as the checker matches it (mkspkmodes.token, lowercased)."""
+    return "_".join(str(name or "").split()).lower()
+
+
+def _ids(port, kind):
+    """``{name: number}`` for one of the port's tables (``switch_ids`` ...), names as :func:`_key` writes them."""
+    return {_key(k): int(v) for k, v in (port.get(kind + "_ids") or {}).items()}
+
+
+def _one(port, kind, name, fn):
+    got = _ids(port, kind).get(_key(name))
+    if got is None:
+        raise RulesError("%s: %s is not one of %s's %ss" % (fn, name, port.get("title", "this game"), kind))
+    return got
+
+
+def _list(port, kind, v, fn, cap):
+    out = [_one(port, kind, w, fn) for w in _words(v)]
+    if len(out) > cap:
+        raise RulesError("%s: more than %d %ses in one list" % (fn, cap, kind))
+    return out
+
+
+def _sw(ids):
+    return "{%d, {%s}}" % (len(ids), ", ".join(str(i) for i in ids) or "0")
+
+
+def _snd(port, v, fn):
+    v = (v or "").strip()
+    return _one(port, "sound", v, fn) if v else -1
+
+
+def _coil(port, v, fn, slot_ms=None):
+    """``<coil> [ms]`` -> (number, ms): the pulse is the game's own for that coil, or shorter when one is asked."""
+    w = _words(v)
+    if not w:
+        return -1, 0
+    n = _one(port, "coil", w[0], fn)
+    own = int({_key(k): v for k, v in (port.get("coil_pulse") or {}).items()}.get(_key(w[0]), 30))
+    ms = _int(w[1], own) if len(w) > 1 else own
+    return n, max(1, min(ms, own))
+
+
+def _c_str(s):
+    return '"%s"' % (s or "").replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _rgb(v):
+    v = (v or "").strip().lstrip("#")
+    try:
+        return int(v[:6], 16) if len(v) >= 6 else 0xFFFFFF
+    except ValueError:
+        return 0xFFFFFF
+
+
+PATTERNS = {"": 0, "solid": 0, "blink": 1, "pulse": 2, "chase": 3}
+PANELS = {"": 1, "middle": 1, "bottom": 2, "top": 3, "none": 0}
+EVENTS = {"ball_start": 1, "first_ball": 2, "last_ball": 4, "valid_playfield": 8}
+HOLD_ON = {"": 0, "shots": 0, "start": 1}
+
+
+def mode_c(m, port, names, title, title_max=0):
+    """One ``struct pr_mode`` initializer for checked mode *m* (``names``: every mode's name, for start_needs)."""
+    fn = m.get("file") or m.get("name") or "?"
+    PH = _pinheck()
+    name = m.get("name") or os.path.splitext(os.path.basename(fn))[0]
+    shown = (m.get("title") or name).strip()
+    if title_max:
+        shown = shown[:title_max]
+    start = _list(port, "switch", m.get("start"), fn, SW)
+    shots = _list(port, "switch", m.get("shots") if (m.get("shots") or "").strip() else m.get("start"), fn, SW)
+    ev = 0
+    for w in _words(m.get("start_on")):
+        if w not in EVENTS:
+            raise RulesError("%s: start_on %s cannot be told here" % (fn, w))
+        ev |= EVENTS[w]
+    needs, needs_ball = -1, 0
+    nw = _words(m.get("start_needs"))
+    if nw:
+        if nw[0] not in names:
+            raise RulesError("%s: start_needs %s is not one of these modes" % (fn, nw[0]))
+        needs, needs_ball = names.index(nw[0]), 1 if (nw[1:] or ["game"])[0] == "ball" else 0
+    at = []
+    for line in (m.get("sound_at") or "").splitlines():
+        w = line.split()
+        if len(w) >= 2:
+            at.append((_int(w[0]), _snd(port, w[1], fn)))
+    sp = []
+    for line in (m.get("shot_points") or "").splitlines():
+        w = line.split()
+        if len(w) >= 2:
+            sp.append((_list(port, "switch", " ".join(w[:-1]), fn, SW), _int(w[-1])))
+    also = []
+    for line in (m.get("start_also") or "").splitlines():
+        w = line.split()
+        if w:
+            cnt = _int(w[-1], 0) if w[-1].isdigit() else 1
+            sws = w[:-1] if w[-1].isdigit() else w
+            also.append((_list(port, "switch", " ".join(sws), fn, SW), max(1, cnt)))
+    lamps = _list(port, "lamp", m.get("lamps"), fn, LAMPS)
+    coils = [_coil(port, m.get(k), fn) for k in ("coil_start", "coil_shot", "coil_complete")]
+    hold, hold_ms, hold_mode, hold_on = -1, 0, 0, []
+    hw = _words(m.get("coil_hold"))
+    if hw:
+        if _key(hw[0]) not in {_key(c) for c in port.get("coil_holds") or ()}:
+            raise RulesError("%s: %s is not one of %s's hold coils" % (fn, hw[0], port.get("title")))
+        hold, hold_ms = _one(port, "coil", hw[0], fn), max(100, min(_int(hw[1] if len(hw) > 1 else 1000), 5000))
+        ho = (m.get("coil_hold_on") or "").strip()
+        if ho in HOLD_ON:
+            hold_mode = HOLD_ON[ho]
+        else:
+            hold_mode, hold_on = 2, _list(port, "switch", ho, fn, SW)
+    once = {"ball": 1, "game": 2}.get((m.get("start_once") or "").strip(), 0)
+    b = PH.bases(m)
+    rows = PH.level_rows(m, title)
+    levels = any(r != rows[0] for r in rows) or rows[0]["seconds"] != b["seconds"] or \
+        rows[0]["complete"] != b["complete"] or rows[0]["start_count"] != b["start_count"] or \
+        rows[0]["ball_save"] != b["ball_save"]
+    combo = _list(port, "switch", m.get("start_combo"), fn, SW)
+    f = []
+    f.append(".name = %s, .title = %s" % (_c_str(name), _c_str(shown)))
+    f.append(".start = %s, .shots = %s, .end_shots = %s, .combo = %s, .hold_on = %s" % (
+        _sw(start), _sw(shots), _sw(_list(port, "switch", m.get("end_shots"), fn, SW)), _sw(combo), _sw(hold_on)))
+    f.append(".start_count = %d, .seconds = %d, .complete = %d" % (b["start_count"], b["seconds"], b["complete"]))
+    f.append(".reset_ball = %d, .once = %d, .start_on = %d, .panel = %d, .start_max = %d, .cooldown = %d, "
+             ".rising = %d, .combo_s = %d" % (
+                 1 if (m.get("start_count_reset") or "").strip() == "ball" else 0, once, ev,
+                 PANELS.get((m.get("panel") or "").strip(), 1), min(_int(m.get("start_max")), 255),
+                 min(_int(m.get("cooldown")), 255), 1 if (m.get("points_ladder") or "").strip() == "rising" else 0,
+                 min(_int(m.get("combo_seconds"), 5), 255)))
+    f.append(".needs = %d, .needs_ball = %d" % (needs, needs_ball))
+    f.append(".points = %du, .complete_points = %du, .start_score = %du" % (
+        _int(m.get("points"), 1000000), _int(m.get("complete_points")), _int(m.get("start_score"))))
+    f.append(".snd_start = %d, .snd_shot = %d, .snd_complete = %d, .snd_end = %d" % tuple(
+        _snd(port, m.get(k), fn) for k in ("sound_start", "sound_shot", "sound_complete", "sound_end")))
+    f.append(".shot_every = %d, .n_at = %d, .n_sp = %d, .n_also = %d" % (
+        min(_int(m.get("sound_shot_every")), 255), len(at[:8]), len(sp[:8]), len(also[:3])))
+    if at:
+        f.append(".at = {%s}" % ", ".join("{%d, %d}" % a for a in at[:8]))
+    if sp:
+        f.append(".sp = {%s}" % ", ".join("{%s, %du}" % (_sw(s), p) for s, p in sp[:8]))
+    if also:
+        f.append(".also = {%s}" % ", ".join("{%s, %d}" % (_sw(s), c) for s, c in also[:3]))
+    f.append(".n_lamps = %d, .pattern = %d, .blink = %d, .ball_save = %d" % (
+        len(lamps), PATTERNS.get((m.get("lamp_pattern") or "").strip(), 0), min(_int(m.get("lamp_blink")), 10),
+        b["ball_save"]))
+    if lamps:
+        f.append(".lamps = {%s}" % ", ".join(str(n) for n in lamps))
+    f.append(".lamp_rgb = 0x%06X" % _rgb(m.get("lamp_color")))
+    f.append(".coil = {%d, %d, %d}, .coil_ms = {%d, %d, %d}" % tuple([c[0] for c in coils] + [c[1] for c in coils]))
+    f.append(".hold_coil = %d, .hold_ms = %d, .hold_mode = %d, .levels = %d" % (hold, hold_ms, hold_mode,
+                                                                                 1 if levels else 0))
+    if levels:
+        f.append(".lv = {%s}" % ", ".join("{%d, %d, %d, %d}" % (r["seconds"], r["complete"], r["start_count"],
+                                                                  r["ball_save"]) for r in rows))
+    return "    { " + ",\n      ".join(f) + " }"
+
+
+def data_h(modes, port, title=None, title_max=0, var="PR_DATA"):
+    """``padrules_data.h``'s text: ``static const struct pr_data <var>`` for *modes* on *port*'s title.  Raises
+    :class:`RulesError` (in words for the person) when a name or a key cannot be built for this game."""
+    if len(modes) > MAX_MODES:
+        raise RulesError("more than %d modes" % MAX_MODES)
+    title = title if title is not None else ((modes[0].get("_title") if modes else None) or {})
+    names = [m.get("name") or os.path.splitext(os.path.basename(m.get("file") or "?"))[0] for m in modes]
+    used = sorted({k for m in modes for k in m if k in NOT_HERE or k in (port.get("keys_not_here") or ())
+                   and (m.get(k) or "").strip()})
+    if used:
+        raise RulesError("%s cannot do %s" % (port.get("title", "this game"), ", ".join(used)))
+    body = ",\n".join(mode_c(m, port, names, title, title_max) for m in modes)
+    cab = [int(n) for n in port.get("cabinet_ids") or ()]
+    coop = _pinheck().coop_style(title)
+    game = "%s %s" % (port.get("title", ""), port.get("version", ""))
+    return ("/* padrules_data.h - written by pinball_decryptor/core/padrules.py (PAD-2162): %d mode(s) for %s */\n"
+            "static const struct pr_mode %s_MODES[%d] = {\n%s\n};\n"
+            "static const int16_t %s_CAB[%d] = {%s};\n"
+            "static const struct pr_data %s = {PR_MAGIC, %d, %d, %s, %s_MODES, %d, %s_CAB};\n" % (
+                len(modes), game.strip(), var, max(1, len(modes)), body or "    {0}", var, max(1, len(cab)),
+                ", ".join(str(c) for c in cab) or "0", var, len(modes), coop, _c_str(game.strip()), var, len(cab),
+                var))
+
+
+_MK = []
+
+
+def mk():
+    """tools/spooky_emu/modes/mkspkmodes.py, the shared mode-file checker."""
+    if not _MK:
+        path = os.path.join(REPO, "tools", "spooky_emu", "modes", "mkspkmodes.py")
+        spec = importlib.util.spec_from_file_location("pad_padrules_mkspkmodes", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _MK.append(mod)
+    return _MK[0]
+
+
+def checked_port(port):
+    """*port* with the core's :data:`NOT_HERE` added to its own ``keys_not_here``, as the checker reads it."""
+    p = dict(port)
+    p["keys_not_here"] = sorted(set(p.get("keys_not_here") or ()) | set(NOT_HERE))
+    return p
+
+
+def check(mode_dir, port):
+    """(modes, problems): *mode_dir*'s modes checked for *port*'s game, then compiled, so a name or value the C core
+    cannot be given is a problem here too, not only at the build."""
+    p = checked_port(port)
+    modes, problems = mk().check_modes(mode_dir, p, blocks=False)
+    title = mk()._title_of(mode_dir)                    # handicap, difficulty and coop: worked out at the build
+    for m in modes:
+        m["_title"] = title
+    if not problems:
+        try:
+            data_h(modes, p)
+        except RulesError as e:
+            problems = list(problems) + [str(e)]
+    return modes, problems

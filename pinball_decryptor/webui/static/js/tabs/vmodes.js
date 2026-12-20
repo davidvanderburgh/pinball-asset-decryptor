@@ -14,6 +14,7 @@ import { VideoModePlayer, MachineLine, MACHINE_BUSY } from "./vmodes_play.js";
 import { VideoModeEditor } from "./vmodes_edit.js";
 import { SoundCard } from "./vmodes_sound.js";
 import { RecordedGamesList } from "./recorded_games.js";
+import { NotesPage } from "./modes_notes.js";   // PAD-2221
 import { StarterCards, LookSwitch, useStarters, useStarterLook } from "./modes_new.js";
 
 export const css = true;
@@ -758,7 +759,11 @@ export default function VideoModesTab() {
       ${s.place || s.recorded === false ? null : html`<${Card} title="Recorded games" cls="vm-recorded"
         sub="Games your machine recorded that this video mode was played in. Open one to see it on a timeline with the switches and coils.">
         <${RecordedGamesList} ns="vmodes" arg=${s.slug} />
-      <//>`}` : null}
+      <//>`}
+      <${Card} title="Notes" cls="vm-notes">
+        <${NotesPage} compact=${true} id=${(s.notes || {}).slug || s.slug} text=${(s.notes || {}).text || ""}
+          save=${(text, slug) => call("vmodes.notes_save", text, slug || "")} />
+      <//>` : null}
     ${s.draft ? html`<${ImportDialog} d=${s.draft} kinds=${s.kinds || []} />` : null}
   </div>`;
 }

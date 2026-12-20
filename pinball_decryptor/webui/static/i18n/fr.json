@@ -13563,5 +13563,9 @@
 "Saved.": "Enregistré.",
 "That mode is not open.": "Ce mode n'est pas ouvert.",
 "The notes could not be saved.": "Les notes n'ont pas pu être enregistrées.",
-"The notes could not be saved: {}": "Les notes n'ont pas pu être enregistrées : {}"
+"The notes could not be saved: {}": "Les notes n'ont pas pu être enregistrées : {}",
+"Red dot": "Point rouge",
+"Amber dot": "Point orange",
+"an update is ready. Pick the red-dot row at the top of the menu": "une mise à jour est prête. Choisissez la ligne au point rouge, en haut du menu",
+"disk space needs a look. Pick Manage disk space, the amber-dot row": "l'espace disque demande un coup d'œil. Choisissez Gérer l'espace disque, la ligne au point orange"
 }

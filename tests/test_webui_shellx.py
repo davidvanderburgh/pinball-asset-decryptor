@@ -8,6 +8,7 @@ Modal questions are answered by ``w.answers``.
 
 import json
 import os
+import sys
 import time
 
 import pytest
@@ -979,3 +980,37 @@ def test_top_bar_has_no_not_administrator_chip():
     js = open(os.path.join(os.path.dirname(shell_extras.__file__), "..", "static", "js", "shell.js"),
               encoding="utf-8").read()
     assert "not_admin" not in js and "Not administrator" not in js
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Manage disk space is a Windows row")
+def test_pad2229_gear_dots_name_their_rows(tmp_path):
+    """PAD-2229: "I don't know which rows they pertain to."  The row a gear
+    dot is about wears the same dot: the update row is flagged ``dot`` (red)
+    and Manage disk space ``warn`` (amber), the amount kept in its label
+    without the old ⚠; the page draws both as the menu's coloured mark."""
+    with web_app(tmp_path, mfr="stern") as w:
+        def light():
+            w.window.show_update_banner("9.9.9", "u")
+            w.window.service("shellx").apply_disk_badge(1, int(3.15 * 1024 ** 3), [])
+        w.run(light)
+        dots = w.state("shell")["gear_dots"]
+        assert dots == {"update": True, "warn": True}
+        assert item(w, "download_update")["dot"]
+        disk = item(w, "disk_space")
+        assert disk["warn"]
+        assert disk["label"] == "Manage disk space…   3.15 GiB"
+    root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "pinball_decryptor", "webui", "static")
+    with open(os.path.join(root, "js", "shell.js"), encoding="utf-8") as f:
+        shell_js = f.read()
+    with open(os.path.join(root, "js", "core", "ui.js"), encoding="utf-8") as f:
+        ui_js = f.read()
+    with open(os.path.join(root, "css", "app.css"), encoding="utf-8") as f:
+        css = f.read()
+    assert 'mark: it.dot ? "err" : it.warn ? "warn" : undefined' in shell_js
+    assert '"● "' not in shell_js                  # the dot is drawn, not typed
+    assert ui_js.count('"mi-mark " + it.mark') == 3  # cascade rows, rows, submenu rows
+    assert ".menu .mi-mark.err { background: var(--err); }" in css
+    assert ".menu .mi-mark.warn { background: var(--warn); }" in css
+    # the gear's own tooltip says what each dot means
+    assert "title=${gearTip(dots)}" in shell_js

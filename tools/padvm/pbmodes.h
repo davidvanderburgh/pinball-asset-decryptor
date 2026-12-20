@@ -1227,8 +1227,11 @@ static void ac_speak_tick(double now)
     if (AC.playing(ch)) { AC.next_at = now + AC_GAP; return; }
     if (now < AC.next_at) return;
     mx.Volume(ch, mx.Volume(1, -1));                              /* as loud as the game's speech */
-    mx.PlayChannelTimed(ch, AC.chunk[AC.q[AC.i++]], 0, -1);
+    if (mx.PlayChannelTimed(ch, AC.chunk[AC.q[AC.i++]], 0, -1) < 0) {
+        say("spoken scores: the mixer refused a word (%s) - the rest not said", mx.GetError()); AC.n = AC.i = 0; return;
+    }
     AC.next_at = now + AC_GAP;
+    if (AC.i >= AC.n) say("spoken scores: %d words played on channel %d", AC.n, ch);
 }
 
 /* the ball of player p (ball bu) ended: its score said, once a ball (a tilted ball ends at the tilt and again at its

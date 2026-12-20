@@ -13563,5 +13563,9 @@
 "Saved.": "Guardado.",
 "That mode is not open.": "Ese modo no está abierto.",
 "The notes could not be saved.": "No se pudieron guardar las notas.",
-"The notes could not be saved: {}": "No se pudieron guardar las notas: {}"
+"The notes could not be saved: {}": "No se pudieron guardar las notas: {}",
+"Red dot": "Punto rojo",
+"Amber dot": "Punto ámbar",
+"an update is ready. Pick the red-dot row at the top of the menu": "hay una actualización lista. Elige la fila con el punto rojo, arriba del menú",
+"disk space needs a look. Pick Manage disk space, the amber-dot row": "conviene revisar el espacio en disco. Elige Gestionar espacio en disco, la fila con el punto ámbar"
 }

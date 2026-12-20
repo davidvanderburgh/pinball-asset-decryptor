@@ -13563,5 +13563,9 @@
 "Saved.": "Gespeichert.",
 "That mode is not open.": "Dieser Modus ist nicht geöffnet.",
 "The notes could not be saved.": "Die Notizen konnten nicht gespeichert werden.",
-"The notes could not be saved: {}": "Die Notizen konnten nicht gespeichert werden: {}"
+"The notes could not be saved: {}": "Die Notizen konnten nicht gespeichert werden: {}",
+"Red dot": "Roter Punkt",
+"Amber dot": "Gelber Punkt",
+"an update is ready. Pick the red-dot row at the top of the menu": "ein Update ist bereit. Wähle die Zeile mit dem roten Punkt oben im Menü",
+"disk space needs a look. Pick Manage disk space, the amber-dot row": "der Speicherplatz braucht einen Blick. Wähle Speicherplatz verwalten, die Zeile mit dem gelben Punkt"
 }

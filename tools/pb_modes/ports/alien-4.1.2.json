@@ -39,6 +39,7 @@
   "sol_general": "40b920",
   "sol_stop": "40bbb0",
   "sound": "44d3d0",
+  "timer_lock": "4c9a94",
   "tm_begin": "404790",
   "tm_running": "404880",
   "valid_playfield": "4c4ed8"

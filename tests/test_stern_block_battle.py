@@ -279,7 +279,7 @@ def test_a_white_only_shot_lit_and_not_named_on_the_screen_gets_a_note():
         return {"name": "WEBS", "seconds": 30, "game_modes": "stack", "hud": {"on": True, "line": line},
                 "scripts": [{"hat": {"kind": "mode_start"}, "do": blocks}]}
     notes = BM.white_shot_notes(prog([lit("Powerline center"), lit("Left ramp")]), white)
-    assert len(notes) == 1 and notes[0].startswith("Powerline center is lit, and its insert is a single white light")
+    assert len(notes) == 1 and notes[0].startswith("Powerline center is lit, but its insert is a single white light")
     assert BM.white_shot_notes(prog([lit("Powerline center")], "SHOOT THE CENTER POWERLINE"), white) == []
     assert BM.white_shot_notes(prog([lit("Powerline left")], "HIT THE POWERLINES"), white) == []
     named = prog([lit("Maser target"), {"op": "hud_award", "text": "FIRE", "sub": "SHOOT THE MASER", "seconds": 2}])

@@ -365,7 +365,7 @@ def blk_text(program, port, slug="mode"):
     return "\n".join(blk_lines(program, port, slug)) + "\n"
 
 
-def problems(program, names, port):
+def problems(program, names, port, marks=None):
     """What stops this program playing on the game as it says: the Jersey Jack checks, then the runtime's."""
     P, J = pb(), jb()
     prog = J.normalize(program)
@@ -373,7 +373,9 @@ def problems(program, names, port):
     title = (port or {}).get("title", "this game")
     if not plays_blocks(port):
         return ["%s's runtime does not play modes made of blocks yet." % title]
-    out = [p for p in J.problems(prog, names) if "a block this game cannot run" not in p]
+    jm = []                                  # PAD-2223: the rows each line is about (core/row_marks.py)
+    out = [p for p in J.problems(prog, names, marks=jm) if "a block this game cannot run" not in p]
+    at = {}
     nm = _Names(port)
     placed = set()
     if len(prog["vars"]) > VARS_MAX:
@@ -383,6 +385,7 @@ def problems(program, names, port):
     if len(files_used(prog)) > FILES_MAX:
         out.append("A mode's blocks play up to %d files of its own." % FILES_MAX)
     for si, s in enumerate(prog["scripts"]):
+        n0 = len(out)
         h = s["hat"]
         where = "Script %d (%s)" % (si + 1, J.hat_words(h))
         if h["kind"] not in cat["hats"]:
@@ -400,8 +403,13 @@ def problems(program, names, port):
                            "each of the game's modes." % (where, n))
             elif n:
                 placed.add(n.lower())
+        J.RM.mark(at, out, n0, ["scripts", si, "hat"])
+        cur = []                             # (where its lines start, its path) of the block checked last
 
-        def stmt(b, _path, where=where):
+        def stmt(b, _path, where=where, cur=cur, si=si):
+            if cur:
+                J.RM.mark(at, out, *cur.pop())
+            cur.append((len(out), ["scripts", si, "do"] + _path))
             op = b.get("op")
             if op not in cat["ops"]:
                 out.append("%s: a block %s cannot run (%s)" % (where, title, J.stmt_words(b) if op in J.OPS else op))
@@ -430,6 +438,8 @@ def problems(program, names, port):
                 elif k == "played" and str(v.get("mode") or "").strip() and nm.game_mode(v.get("mode")) is None:
                     out.append("%s: %s is not one of %s's own modes" % (where, v.get("mode"), title))
         J._walk(s["do"], stmt, [])
+        if cur:
+            J.RM.mark(at, out, *cur.pop())
     try:
         lines = blk_lines(prog, port)
         if sum(len(x) for x in lines) > CODE_MAX:
@@ -438,6 +448,8 @@ def problems(program, names, port):
             out.append("A mode's blocks name up to %d switches, lamps, coils or sounds of each kind." % NAMES_MAX)
     except Exception:                                    # noqa: BLE001 - the problems above say why
         pass
+    if marks is not None:
+        marks.extend(J.RM.merge(J.RM.marks_of(out, at), jm))
     seen, uniq = set(), []
     for p in out:
         if p not in seen:

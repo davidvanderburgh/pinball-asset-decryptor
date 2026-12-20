@@ -5414,27 +5414,36 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             return ""
         return "Not on this game: " + (p.why_not("magnet") or p.why_not("coils"))
 
-    def _blocks_check(self, program, folder=None):
+    def _blocks_check(self, program, folder=None, marks=None):
         """``(problems, notes)`` of a program on the shown title (its shots, events and mechanisms),
-        its own clips and sounds looked for in ``folder``."""
+        its own clips and sounds looked for in ``folder``. PAD-2223: ``marks``, a list, is given
+        ``{"text", "paths", "kind"}`` for each, the rows of the Blocks page it is about (kind problem or note)."""
         p = self._shown or self._profile
         modes = [s for s, _n in self._blocks_modes()] if self.project() else None                     # PAD-600
-        problems = BM.problems(program, folder=folder, modes=modes, **BM.card_checks(p))             # PAD-658: one list
+        pm = []
+        problems = BM.problems(program, folder=folder, modes=modes, marks=pm, **BM.card_checks(p))   # PAD-658: one list
         if self._code_slug and self.project() and self._blocks_own_challenge(program):   # PAD-615 round 3
             problems += self._own_challenge_problems(blocks=(self._code_slug, program)).get(self._code_slug, [])
-        notes = BM.notes(program)
-        notes += BM.white_shot_notes(program, getattr(p, "white_shots", ()) if p is not None else ())   # PAD-733
+        nm = BM.note_marks(program, getattr(p, "white_shots", ()) if p is not None else ())   # PAD-733, PAD-2223
+        scripts = [sc for sc in program.get("scripts") or [] if isinstance(sc, dict)]
         if (p is not None and getattr(p, "roster", ()) and not getattr(p, "roster_counts", False)
-                and any((s.get("hat") or {}).get("kind") == "battle" for s in program.get("scripts") or [])):
-            notes.append("On %s the pick counts only toward the player's city: the game does not count the mode as "
-                         "its battle (no Completed, no city win), and its end lights the ramps again." % p.label)   # PAD-706
+                and any((s.get("hat") or {}).get("kind") == "battle" for s in scripts)):
+            nm.append({"paths": [["scripts", si, "hat"] for si, sc in enumerate(scripts)
+                                 if (sc.get("hat") or {}).get("kind") == "battle"],
+                       "text": "On %s the pick counts only toward the player's city: the game does not count the mode "
+                               "as its battle (no Completed, no city win), and its end lights the ramps again."
+                               % p.label})   # PAD-706
         counts = {i: c for i, _nm, c in getattr(p, "places", ()) or ()} if p is not None else {}
-        for sc in program.get("scripts") or []:                                                   # PAD-710
+        for si, sc in enumerate(scripts):                                                        # PAD-710
             h = sc.get("hat") or {}
             if h.get("kind") == "game_mode" and BM._int_ok(h.get("mode"), 0, BM.PLACE_MAX - 1)                     and int(h["mode"]) in counts and not counts[int(h["mode"])]:
-                notes.append("On %s the mode runs in the place of the game's %s but does not count as it: the app "
-                             "does not know this build's mode framework." % (p.label, BM.place_name(h)))
-        return problems, notes
+                nm.append({"paths": [["scripts", si, "hat"]], "text": "On %s the mode runs in the place of the game's "
+                           "%s but does not count as it: the app does not know this build's mode framework."
+                           % (p.label, BM.place_name(h))})
+        if marks is not None:
+            marks.extend(dict(m, kind="problem") for m in pm if m["paths"])
+            marks.extend(dict(m, kind="note") for m in nm if m["paths"])
+        return problems, [m["text"] for m in nm]
 
     def _add_blocks(self, data, project, slug):
         """A code mode made of blocks: its program, what is wrong with it, and the C it makes,
@@ -5448,13 +5457,14 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             data["blocks"] = {"error": "Its blocks could not be read: %s" % e}
             return
         from ...plugins.stern import code_modes as CM
-        problems, notes = self._blocks_check(program, MP.mode_folder(project, slug))
+        marks = []
+        problems, notes = self._blocks_check(program, MP.mode_folder(project, slug), marks)
         try:
             with open(CM.source_path(project, slug), "r", encoding="utf-8", errors="replace") as f:
                 c_text = f.read()
         except OSError:
             c_text = ""
-        data["blocks"] = {"program": program, "problems": problems, "notes": notes,
+        data["blocks"] = {"program": program, "problems": problems, "notes": notes, "marks": marks,   # PAD-2223
                           "summary": BM.summary(program), "c": c_text,
                           "choices": self._blocks_choices()}
         if not self._refusal():

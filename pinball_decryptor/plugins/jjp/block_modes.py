@@ -50,6 +50,15 @@ import json
 import os
 import re
 
+try:
+    from ...core import row_marks as RM
+except ImportError:      # loaded by its path (tools/pb_modes/pbblocks.py jb()): the helpers from their own file
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location("pad_row_marks", os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "row_marks.py"))
+    RM = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(RM)
+
 FORMAT = 1
 HATS = ("mode_start", "mode_end", "shot", "any_shot", "every", "seconds_left", "played",
         # PAD-2040: Spike 2's, on the JJP runtime's API 14 (always, ball, button)
@@ -267,10 +276,11 @@ def _idle_hat(h):
     return k in IDLE_HATS or (k in ("shot", "switch", "combo") and h.get("when") in ("idle", "any"))
 
 
-def problems(program, names=None):
+def problems(program, names=None, marks=None):
     """What stops the program making C++ that does what it says (empty: none).  *names*: the
     title's {switches, lamps, sound, coil_pulse} lists, to check its picks against (and its
-    own ``files``, when known)."""
+    own ``files``, when known).  *marks*, a list, is given ``[{"text", "paths"}]``: the rows each
+    line is about (PAD-2223, core/row_marks.py)."""
     prog = normalize(program)
     names = names or {}
     out = []
@@ -326,7 +336,9 @@ def problems(program, names=None):
         elif str(v).strip().lower() not in have:
             out.append("%s: this mode has no %s called %s" % (what, kind, v))
 
+    at = {}                                  # PAD-2223: index in out -> the row it is about
     for si, s in enumerate(prog["scripts"]):
+        n0 = len(out)
         h = s["hat"]
         where = "Script %d (%s)" % (si + 1, hat_words(h))
         if h["kind"] == "shot":
@@ -355,8 +367,13 @@ def problems(program, names=None):
             if not _pos_num(h.get("seconds")):
                 out.append("%s: the seconds must be a number above 0" % where)
         idle = _idle_hat(h)
+        RM.mark(at, out, n0, ["scripts", si, "hat"])
+        cur = []                             # (where its lines start, its path) of the block checked last
 
-        def stmt(b, _path, where=where, idle=idle):
+        def stmt(b, _path, where=where, idle=idle, cur=cur, si=si):
+            if cur:
+                RM.mark(at, out, *cur.pop())
+            cur.append((len(out), ["scripts", si, "do"] + _path))
             op = b.get("op")
             if op not in OPS:
                 out.append("%s: a block this game cannot run (%s)" % (where, op))
@@ -418,7 +435,11 @@ def problems(program, names=None):
                 if v.get("k") == "not" and not isinstance(v.get("a"), dict):
                     out.append("%s: a Not has an empty slot" % where)
         _walk(s["do"], stmt, [])
+        if cur:
+            RM.mark(at, out, *cur.pop())
     out += place_problems(prog)
+    if marks is not None:
+        marks.extend(RM.marks_of(out, at))
     seen, uniq = set(), []
     for p in out:
         if p not in seen:

@@ -219,12 +219,17 @@ static struct {
     int cp_on, cp, cp_game, cp_held;                              /* PAD-2131: the PROLONGED COMPETITION row; cp: 0 Off
                                                                      (the default), 1 On; cp_game: this game is one */
     volatile uint8_t *cp_flag;                                    /* the game's own tournament_mode_enabled */
+    int ip_on, ip, ip_held;                                       /* PAD-2164: the INACTIVITY PAUSES TIMERS row; ip: 0
+                                                                     Off, 1 On (the default); ip_held: our count is in */
+    volatile uint8_t *ip_lock;                                    /* the game's own timer_lock_count */
+    uint8_t ip_skip[256];                                         /* switches that are not play (trough, buttons ...) */
+    double ip_last;                                               /* the last playfield switch */
     int btn[2];                                                   /* the left and right buttons' switches */
     volatile uint8_t down[256];                                   /* each switch made now (the board's read) */
     int open, opening, chord, row, was[2], secs;
     double held_at, last;
     char path[720];
-} PL = {.df = 2, .sv = 1, .btn = {-1, -1}};
+} PL = {.df = 2, .sv = 1, .ip = 1, .btn = {-1, -1}};
 static void pl_cp_find(const uint8_t *b, uint32_t n, uintptr_t bias);   /* PAD-2131 */
 
 /* PAD-2137: co-op and teams. The operator's Co-op Play (PL.co), latched at a game's start: 1 every player plays for one
@@ -429,7 +434,8 @@ static void pm_init(void)
                                   "ball_set", "save_add", "tm_running", "ball_save_mode", "live_balls", "sol_general",
                                   "sol_stop", "music_off", "music_on", "lamp_colors", "leff_modes", "leff_colors",
                                   "leff_start", "leff_stop", "tm_begin", "mb_start",   /* PAD-2038: these two */
-                                  "game_balls", "extra_balls", "flip_off", NULL};   /* PAD-2132: practice's */
+                                  "game_balls", "extra_balls", "flip_off",   /* PAD-2132: practice's */
+                                  "timer_lock", NULL};                    /* PAD-2164: timer_lock_count */
     enum { PM_NEEDED = 12 };
     char *ln = NULL;                                              /* a Blocks mode's lines are long */
     size_t lcap = 0;
@@ -453,6 +459,15 @@ static void pm_init(void)
         else if (!strcmp(k, "saved")) PL.sv_on = atoi(v) == 1;   /* PAD-2133: the SAVED PROGRESS row */
         else if (!strcmp(k, "competition")) PL.cp_on = atoi(v) == 1;   /* PAD-2131 */
         else if (!strcmp(k, "practice")) PR.on = atoi(v) == 1;   /* PAD-2132 */
+        else if (!strcmp(k, "idle_pause")) {                      /* PAD-2164: idle_pause 1 <switches not play> */
+            char *p = (char *)v, *e;
+            PL.ip_on = strtol(p, &e, 10) == 1;
+            for (p = e;; p = e) {
+                long s = strtol(p, &e, 10);
+                if (e == p) break;
+                if (s >= 0 && s < 256) PL.ip_skip[s] = 1;
+            }
+        }
         else if (!strcmp(k, "access")) {                          /* PAD-2138: access <cvd 0-2, 0 no row> <spoken> <lamps> */
             int c = 0, sp = 0, nl = 0;
             sscanf(v, "%d %d %d", &c, &sp, &nl);
@@ -683,6 +698,7 @@ static void pm_init(void)
     pr_game_balls = (volatile uint8_t *)AT(28);                   /* PAD-2132: balls per game, extra balls, and */
     pr_extra_balls = (volatile uint8_t *)AT(29);                  /* callset_disable_flippers */
     pr_flip_off = (void (*)(void))AT(30);
+    PL.ip_lock = (volatile uint8_t *)AT(31);                      /* PAD-2164 */
     for (int g = 0; g < PR.ng; g++) PR.g[g].ops += bias;
 #undef AT
     for (int g = 0; g < PM.ngm; g++) PM.gm[g].ops += bias;
@@ -1360,7 +1376,7 @@ static const char *const pl_cp_key[2] = {"off", "on"};
 static int pl_rows(void)
 {
     return (PL.hc_on ? 4 : 0) + (PL.df_on ? 1 : 0) + (PL.co_style ? 1 : 0) + (PL.sv_on ? 1 : 0) + (PL.cp_on ? 1 : 0)
-         + ps_rows() + (PR.on ? 3 : 0)                           /* PAD-2132: practice's three */
+         + (PL.ip_on ? 1 : 0) + ps_rows()                        /* PAD-2164 */ + (PR.on ? 3 : 0)                           /* PAD-2132: practice's three */
          + (AC.cvd_on ? 1 : 0) + (AC.spk_on ? 1 : 0);            /* PAD-2138: Color Blind, Spoken Scores, last */
 }
 
@@ -1370,13 +1386,14 @@ static int pl_rows(void)
 static int pl_kind(int row)
 {
     int nh = PL.hc_on ? 4 : 0, nd = PL.df_on ? 1 : 0, nc = PL.co_style ? 1 : 0, ns = PL.sv_on ? 1 : 0;
-    int b = nh + nd + nc + ns, np = PL.cp_on ? 1 : 0;
+    int b = nh + nd + nc + ns, np = PL.cp_on ? 1 : 0, ni = PL.ip_on ? 1 : 0;
     int tail = pl_rows() - (AC.cvd_on ? 1 : 0) - (AC.spk_on ? 1 : 0);
     if (row >= tail) return row == tail && AC.cvd_on ? 10 : 11;   /* PAD-2138: 10 Color Blind, 11 Spoken Scores */
     if (PR.on && row >= tail - 3) return 6 + row - (tail - 3);   /* PAD-2132: 6 Practice Mode, 7 its ball
                                                                     save, 8 its auto quit */
     return row < nh ? 0 : row < nh + nd ? 1 : row < nh + nd + nc ? 2 : row < b ? 3 : row < b + np ? 9   /* PAD-2131: 9 Prolonged */
-         : row == b + np ? 4 : 5;                                  /* Competition */
+         : row < b + np + ni ? 12                                  /* Competition; PAD-2164: 12 Inactivity Pauses Timers */
+         : row == b + np + ni ? 4 : 5;
 }
 
 static void pl_save(void);
@@ -1402,7 +1419,8 @@ static int pr_step(int s, int step, int top)
 
 static int pl_loud(int row)
 {
-    return row - (PL.hc_on ? 4 : 0) - (PL.df_on ? 1 : 0) - (PL.co_style ? 1 : 0) - (PL.sv_on ? 1 : 0) - (PL.cp_on ? 1 : 0);
+    return row - (PL.hc_on ? 4 : 0) - (PL.df_on ? 1 : 0) - (PL.co_style ? 1 : 0) - (PL.sv_on ? 1 : 0) - (PL.cp_on ? 1 : 0)
+         - (PL.ip_on ? 1 : 0);                                     /* PAD-2164 */
 }
 
 /* PAD-2131: the game's own competition flag, tournament_mode_enabled, found by the one function that sets it from the
@@ -1456,6 +1474,54 @@ static void pl_cp_tick(void)
     }
 }
 
+/* PAD-2164: INACTIVITY PAUSES TIMERS. In one-ball play, IP_SECONDS with no playfield switch (the trough, shooter,
+ * flippers, Start and the cabinet buttons are not play: mkpbmodes lists them) holds the game's own timers and our mode
+ * clocks; the next playfield switch lets them go. The game's lever is its timer_lock_count, the count its own
+ * timer_lock() adds to: we add one and take back only ours, so the game's own holds stand. No timer_lock in the cfg
+ * (an old build without pause_timer.c): only our clocks wait. */
+#define IP_HELP "Timers wait after 6 seconds with no play. On by default."
+#define IP_SECONDS 6.0
+
+static void ip_hold(int on, const char *why)
+{
+    if (on == PL.ip_held) return;
+    PL.ip_held = on;
+    if (PL.ip_lock) {
+        if (on && *PL.ip_lock < 255) (*PL.ip_lock)++;
+        else if (!on && *PL.ip_lock > 0) (*PL.ip_lock)--;
+    }
+    if (on) say("modes: idle_pause: no switch for %.0f s - timers paused%s", IP_SECONDS,
+                PL.ip_lock ? "" : " (our clocks only: no timer_lock in the cfg)");
+    else say("modes: idle_pause: timers resume (%s)", why);
+}
+
+static void ip_saw(int sw)
+{
+    if (!PL.ip_on || sw < 0 || sw > 255 || PL.ip_skip[sw]) return;
+    PL.ip_last = now_s();
+    if (PL.ip_held) ip_hold(0, "a playfield switch");
+}
+
+static void ip_tick(int live)
+{
+    static double was;
+    double now = now_s(), dt = was > 0 && now > was ? now - was : 0;
+    was = now;
+    if (!PL.ip_on) return;
+    if (!live || !PL.ip || (PM.live_balls && *PM.live_balls > 1)) {
+        if (PL.ip_held) ip_hold(0, !live ? "the ball is over" : !PL.ip ? "the row is Off" : "multiball");
+        PL.ip_last = now;                                         /* the count starts again from here */
+        return;
+    }
+    if (PL.ip_last <= 0) PL.ip_last = now;
+    if (PL.ip_held) {                                             /* our mode clocks wait too */
+        for (int i = 0; i < PM.n; i++)
+            if (PM.m[i].on && PM.m[i].clock) PM.m[i].t_end += dt;
+        return;
+    }
+    if (now - PL.ip_last >= IP_SECONDS) ip_hold(1, "");
+}
+
 /* $PADVM_DIR/pad_settings.cfg: the operator's choices, over title.cfg's */
 static void pl_load(void)
 {
@@ -1479,6 +1545,8 @@ static void pl_load(void)
                 for (int i = 0; i < 2; i++) if (!strcmp(v, pl_sv_key[i])) { PL.sv = i; got = 1; }
             } else if (!strcmp(k, "competition") && PL.cp_on) {        /* PAD-2131 */
                 for (int i = 0; i < 2; i++) if (!strcmp(v, pl_cp_key[i])) { PL.cp = i; got = 1; }
+            } else if (!strcmp(k, "idle_pause") && PL.ip_on) {         /* PAD-2164 */
+                for (int i = 0; i < 2; i++) if (!strcmp(v, pl_cp_key[i])) { PL.ip = i; got = 1; }
             } else if (!strcmp(k, "practice") && PR.on) { PR.en = strcmp(v, "off") != 0; got = 1; }   /* PAD-2132 */
             else if (!strcmp(k, "prsave") && PR.on) { PR.save = pr_step(atoi(v), PR_SAVE_STEP, PR_SAVE_TOP); got = 1; }
             else if (!strcmp(k, "prquit") && PR.on) { PR.quit = pr_step(atoi(v), PR_QUIT_STEP, PR_QUIT_TOP); got = 1; }
@@ -1530,6 +1598,7 @@ static void pl_save(void)
     }
     if (PL.sv_on) fprintf(f, "saved_progress = %s\n", pl_sv_key[PL.sv]);   /* PAD-2133 */
     if (PL.cp_on) fprintf(f, "competition = %s\n", pl_cp_key[PL.cp]);      /* PAD-2131 */
+    if (PL.ip_on) fprintf(f, "idle_pause = %s\n", pl_cp_key[PL.ip]);       /* PAD-2164 */
     if (PR.on) fprintf(f, "practice = %s\nprsave = %d\nprquit = %d\n", PR.en ? "on" : "off", PR.save, PR.quit);
     if (AC.cvd_on) fprintf(f, "colour_blind = %s\n", ac_cvd_key[AC.cvd]);      /* PAD-2138 */
     if (AC.spk_on) fprintf(f, "spoken_scores = %s\n", AC.spk ? "on" : "off");
@@ -1550,6 +1619,8 @@ static void pl_show(void)
     else if (kind == 3) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "SAVED PROGRESS  (%d of %d)", PL.row + 1, pl_rows());
     else if (kind == 9) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "PROLONGED COMPETITION  (%d of %d)",
                                  PL.row + 1, pl_rows());
+    else if (kind == 12) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "INACTIVITY PAUSES TIMERS  (%d of %d)",
+                                  PL.row + 1, pl_rows());       /* PAD-2164 */
     else if (kind == 4) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "MUSIC MODE  (%d of %d)", PL.row + 1,
                                  pl_rows());
     else if (kind >= 6 && kind <= 8) snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "%s  (%d of %d)",   /* PAD-2132 */
@@ -1593,17 +1664,17 @@ static void pl_show(void)
     }
     /* PAD-2134: Music Mode's choices are the modes' names; a loudness shows 7 of its -12..+12 dB about its value */
     int lm = kind == 5 ? pl_loud(PL.row) : 0, lo = kind == 5 ? pl_clamp(PS.loud[lm] - 3, -12, 6) : 0;
-    int n = hcrow ? 7 : kind == 1 ? 5 : kind == 2 ? 3 : kind == 3 || kind == 9 ? 2 : kind == 4 ? PS.n : 7;
+    int n = hcrow ? 7 : kind == 1 ? 5 : kind == 2 ? 3 : kind == 3 || kind == 9 || kind == 12 ? 2 : kind == 4 ? PS.n : 7;
     for (int j = 0; j < n; j++) {
         if (hcrow) snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%+d", j - 3);
         else if (kind == 4) snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%s", PS.name[j + 1]);
         else if (kind == 5) snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%+d dB", lo + j);
         else snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%s",
-                      kind == 1 ? pl_df_name[j] : kind == 2 ? pl_co_name[j] : kind == 9 ? pl_cp_name[j] : pl_sv_name[j]);
+                      kind == 1 ? pl_df_name[j] : kind == 2 ? pl_co_name[j] : kind == 9 || kind == 12 ? pl_cp_name[j] : pl_sv_name[j]);
     }
     PM.sh->menu.n = n;
     PM.sh->menu.sel = hcrow ? PL.hc[PL.row] + 3 : kind == 1 ? PL.df : kind == 2 ? PL.co : kind == 3 ? PL.sv
-                    : kind == 9 ? PL.cp
+                    : kind == 9 ? PL.cp : kind == 12 ? PL.ip
                     : kind == 4 ? PS.mode - 1 : PS.loud[lm] - lo;
     PM.sh->menu.rgb = 0x40c0ff;
     PM.sh->menu.secs = PL.secs;
@@ -1624,6 +1695,7 @@ static void pl_close(const char *why)
     if (PS.n >= 2) say("sounds: music mode %d \"%s\", its loudness %+d dB", PS.mode, PS.name[PS.mode], PS.loud[PS.mode]);
     if (PL.sv_on) say("modes: settings page: saved progress %s", pl_sv_name[PL.sv]);
     if (PL.cp_on) say("modes: settings page: prolonged competition %s", pl_cp_name[PL.cp]);   /* PAD-2131 */
+    if (PL.ip_on) say("modes: settings page: inactivity pauses timers %s", pl_cp_name[PL.ip]);   /* PAD-2164 */
     if (PR.on) say("modes: settings page: practice mode %s, its ball save %d s, auto quit %d s (0 Off)",
                    PR.en ? "On" : "Off", PR.save, PR.quit);
     if (AC.cvd_on) say("modes: settings page: color blind %s", ac_cvd_name[AC.cvd]);   /* PAD-2138 */
@@ -1692,6 +1764,9 @@ static void pl_tick(int in_game)
         } else if (kind == 9) {                                   /* PAD-2131 */
             PL.cp = !PL.cp;
             say("modes: settings page: Prolonged Competition = %s", pl_cp_name[PL.cp]);
+        } else if (kind == 12) {                                  /* PAD-2164 */
+            PL.ip = !PL.ip;
+            say("modes: settings page: Inactivity Pauses Timers = %s", pl_cp_name[PL.ip]);
         } else if (kind == 3) {                                   /* PAD-2133 */
             PL.sv = !PL.sv;
             say("modes: settings page: Saved Progress = %s", pl_sv_name[PL.sv]);
@@ -2343,8 +2418,9 @@ static void pm_tick(void)
         int sw = pm_q[pm_qt & 511];
         pm_qt++;
         if (pb_menu_key(sw)) continue;                            /* PAD-2036: a menu's buttons are its own */
-        if (live) pm_switch(sw, up);
+        if (live) { ip_saw(sw); pm_switch(sw, up); }              /* PAD-2164: a playfield switch is play */
     }
+    ip_tick(live);
     int now_end = g && ((t && !PM.last_tilt) || (bo && !PM.last_bonus));   /* PAD-2138: the ball up now ends */
     int ball_end = now_end || (g && PM.last_in_game && PM.last_up >= 1 && PM.last_ball >= 1 && (up != PM.last_up || bu != PM.last_ball))
             || (!g && PM.last_in_game && PM.ball_pf);

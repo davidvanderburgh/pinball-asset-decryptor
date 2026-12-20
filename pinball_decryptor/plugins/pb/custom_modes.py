@@ -45,8 +45,8 @@ FORM_GROUPS = (
 )
 TITLE_FORM = ("panel", "font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
               "panel_color", "lamp_color", "lamp_blink", "coil_holds", "handicap", "difficulty",
-              "coop", "competition", "practice",
-              "colour_blind", "spoken_scores")   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2138
+              "coop", "competition", "practice", "idle_pause",
+              "colour_blind", "spoken_scores")   # PAD-2130, PAD-2137, PAD-2131, PAD-2132, PAD-2164, PAD-2138
 #: what an empty key means on a PB game (pbmodes.h); an empty lamp_color keeps the game's own colour
 DEFAULTS = dict(SM.DEFAULTS, title_color="ffd040", value_color="ffffff", timer_color="80e0ff",
                 panel_color="000000c0", lamp_color="")

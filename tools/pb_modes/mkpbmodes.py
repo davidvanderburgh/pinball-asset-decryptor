@@ -991,6 +991,7 @@ def make_port(data, label, title, game, version, ref=None, fast=False, update_na
     coils = _table(_names(src, *tabs["names_of_drives"]))
     _more(prog, r, addr)
     _practice_places(prog, addr)                    # PAD-2132
+    _idle_places(prog, addr)                        # PAD-2164
     gm = _game_modes_syms(prog) if have else _game_modes_by_ref(r, prog)
     _leff_calls(prog, r, addr)
     places = lamp_places(prog, r, dict(lamps))
@@ -1200,8 +1201,9 @@ def level_lines(modes, port, title=None):
     sv_on = bool(saved_lines(modes))                            # PAD-2133: so does Saved Progress
     cp_on = bool(comp_lines(modes))                             # PAD-2131: so does Prolonged Competition
     pr_on = bool(practice_lines(modes, {}))                     # PAD-2132: and practice, its menu and rows
+    ip_on = bool(idle_lines(modes))                             # PAD-2164: and Inactivity Pauses Timers
     ac_on = bool(access_lines(modes, {}, title))                       # PAD-2138: and accessibility, its rows and hold
-    if not (hc_on or df_on or co_on or sv_on or cp_on or pr_on or ac_on):
+    if not (hc_on or df_on or co_on or sv_on or cp_on or pr_on or ip_on or ac_on):
         return []
     ids = port.get("switch_ids") or {}
     out = ["levels %d %s %d %d" % (int(hc_on), " ".join("%d" % x for x in hc), int(df_on), df)] if hc_on or df_on else []
@@ -1223,6 +1225,53 @@ def comp_lines(modes, title=None):
     t = dict(modes[0]) if modes else {}
     t.update({k: v for k, v in (title or {}).items() if k == "competition"})
     return ["competition 1"] if ms().MJ.comp_on(t) else []
+
+
+def idle_lines(modes, title=None, port=None):
+    """PAD-2164: ``idle_pause 1 <switch>...`` (the Inactivity Pauses Timers row, On by default) when title.cfg asks for
+    it: the switches after it are the ones that are not play (the trough, the shooter lane, the buttons, the coin
+    door), which never start the timers again."""
+    t = dict(modes[0]) if modes else {}
+    t.update({k: v for k, v in (title or {}).items() if k == "idle_pause"})
+    if not ms().MJ.idle_on(t):
+        return []
+    ids = (port or {}).get("switch_ids") or {}
+    return [" ".join(["idle_pause 1"] + ["%d" % ids[n] for n in sorted(ids, key=lambda n: ids[n])
+                                         if not is_playfield(n)])]
+
+
+#: PAD-2164: words of a switch's name that say it is not the playfield (padmodes_proc.py NOT_PLAYFIELD), and whole
+#: names that are the cabinet's (the service buttons, the coin door, the lockdown bar). A toy's own position switches
+#: (Alien's tongue_micro, Predator's toy_left..toy_center) move with its motor, which the game runs with no ball near.
+NOT_PLAYFIELD = ("trough", "shooter", "plunge", "launch", "flipper", "eos", "start", "coin", "door", "tilt", "slam",
+                 "outhole", "drain", "button", "service", "volume", "menu", "buyin", "always", "test",
+                 "toy", "micro", "motor", "position")
+NOT_PLAYFIELD_NAMES = ("enter", "exit", "escape", "up", "down", "interlock", "lock_down_bar", "lockdown_bar")
+
+
+def is_playfield(name):
+    n = (name or "").lower()
+    words = [w for w in re.split(r"[^a-z0-9]+", n) if w]
+    return bool(words) and n not in NOT_PLAYFIELD_NAMES and not any(
+        w == x or (len(x) > 3 and w.startswith(x)) for w in words for x in NOT_PLAYFIELD)
+
+
+def _idle_places(prog, addr):
+    """PAD-2164: ``timer_lock`` the game's timer_lock_count, while above 0 its timers wait: system_timer_pause tests it
+    straight after valid_playfield (``cmp byte [valid_playfield], 0; je; cmp byte [x], 0``), stripped builds too. Left
+    out when it is not found once; pbmodes.h then holds only our own mode clocks."""
+    t, vp, hits = prog.text, addr.get("valid_playfield"), set()
+    if not vp:
+        return
+    rip = lambda o: prog.text_at + o + 7 + struct.unpack("<i", t[o + 2:o + 6])[0]      # cmp byte [rip+d], 0
+    for m in re.finditer(rb"(?=\x80\x3d.{4}\x00(\x74.|\x0f\x84.{4})\x80\x3d.{4}\x00)", t, re.S):
+        if rip(m.start()) == vp:
+            hits.add(rip(m.start() + 7 + len(m.group(1))))
+    if len(hits) == 1:
+        got = hits.pop()
+        if "timer_lock_count" in prog.sym and prog.sym["timer_lock_count"][0] != got:
+            raise Refused("timer_lock_count: found at 0x%x, its symbol says 0x%x" % (got, prog.sym["timer_lock_count"][0]))
+        addr["timer_lock"] = got
 
 
 def saved_lines(modes):
@@ -1362,6 +1411,7 @@ def cfg_text(modes, port, font=None, title=None):
     out += coop_lines(modes)                        # PAD-2137
     out += saved_lines(modes)                       # PAD-2133
     out += comp_lines(modes, title)                 # PAD-2131
+    out += idle_lines(modes, title, port)           # PAD-2164
     out += practice_lines(modes, port)              # PAD-2132
     out += access_lines(modes, port, title)         # PAD-2138
     out += attract_lines(title or {}, port)         # PAD-2136

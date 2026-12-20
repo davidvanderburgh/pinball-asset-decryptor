@@ -103,6 +103,7 @@ DEFAULTS = {
     "coop": "off",   # PAD-2137
     "competition": "off",   # PAD-2131
     "practice": "off",   # PAD-2132
+    "idle_pause": "off",   # PAD-2164
     "colour_blind": "off", "spoken_scores": "off",   # PAD-2138
     "combo_seconds": "5", "start_count_reset": "game", "start_once": "no",
     "points_ladder": "fixed",
@@ -179,6 +180,8 @@ LABELS = {
     # PAD-2131: a row in the operator menu that makes every game a fair competition game until power off
     "competition": "Prolonged Competition",
     "practice": "Practice mode",
+    # PAD-2164: a row in the operator menu that stops the timers while nobody plays the ball
+    "idle_pause": "Inactivity pauses timers",
     "colour_blind": "Color-blind insert colors", "spoken_scores": "Spoken scores",   # PAD-2138
     "online": "Online co-op counts (one a line: start, shot, won or end, then a count and a number)",
     "start_on": "Starts on a game event", "start_after": "Starts after a game mode ends",
@@ -227,7 +230,7 @@ LABELS = {
 #: title.cfg keys the title settings show (game is fixed by the port report)
 TITLE_FORM = ("font_title", "font_value", "font_timer", "title_color", "value_color", "timer_color",
               "panel_color", "panel", "panel_at", "title_at", "value_at", "timer_at",
-              "game_modes", "hold_multiballs", "ingame_state", "coil_holds", "handicap", "difficulty", "coop", "competition", "practice", "colour_blind", "spoken_scores", "hud_bar",
+              "game_modes", "hold_multiballs", "ingame_state", "coil_holds", "handicap", "difficulty", "coop", "competition", "practice", "idle_pause", "colour_blind", "spoken_scores", "hud_bar",
               "game_type_normal", "game_type_title", "game_type_hint", "game_type_at",
               "game_type_panel_color", "game_type_bar_color", "game_type_title_color", "game_type_item_color",
               "game_type_pick_color", "game_type_pick_bar_color", "game_type_hint_color",

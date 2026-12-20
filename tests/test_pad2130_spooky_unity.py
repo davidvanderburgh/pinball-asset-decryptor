@@ -92,7 +92,7 @@ def test_each_start_scales_from_the_values_as_written(src):
 
 
 def test_title_cfg_then_the_saved_choices(src):
-    load = _body(src, "public static void Load(Dictionary<string, string> title, string modeDir) {", 3000)
+    load = _body(src, "public static void Load(Dictionary<string, string> title, string modeDir) {", 3600)
     assert 'PadRuntime.Get(title, "handicap", "")' in load and 'PadRuntime.Get(title, "difficulty", "")' in load
     assert load.index("ParseHandicap(") < load.index("File.ReadAllText(SavePath)")
     assert '"hcap" + (p + 1)' in load and 'got.TryGetValue("difficulty", out ds)' in load
@@ -112,7 +112,7 @@ def test_the_settings_page(src):
     page = _body(src, "public static class PadPage {", 9000)
     assert "public const float Hold = 5f, Idle = 20f;" in page
     # attract only: no players, no video mode playing
-    assert "lDown && rDown && !Glue.HasPlayers() && !PadVideo.Any()" in page
+    assert "lDown && rDown && (!Glue.HasPlayers() || PadRuntime.GameIsOver) && !PadVideo.Any()" in page
     assert "bool l = Glue.SwitchHeld(left), r = Glue.SwitchHeld(right);" in page
     for name in ("left_flipper_button", "leftFlipper", "right_flipper_button", "rightFlipper"):
         assert '"%s"' % name in page

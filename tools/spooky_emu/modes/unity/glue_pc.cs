@@ -117,6 +117,33 @@ public static class Glue {
 #else
     public static List<string> CoilNames() { return G.Coils != null ? G.Coils.Keys.ToList() : new List<string>(); }
 #endif
+    // PAD-2164: inactivity: the game's timer-like delays (IdlePause.TimerLike: a mode's timeout, a hurry-up, the ball
+    // save) wait with their time left kept; ejects, checks and searches run on
+    static readonly Dictionary<Delayed, double> idleHeld = new Dictionary<Delayed, double>();
+#if TCM
+    static string DelayName(Delayed d) { return d.Name; }
+    static double DelayLeft(Delayed d) { return d.timeInTicks; }
+    static void DelayFreeze(Delayed d) { d.timeInTicks = int.MaxValue / 2; }
+    static void DelaySet(Delayed d, double left) { d.timeInTicks = (int)left; }
+#else
+    static double GameNow() { return (DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0)).TotalSeconds; }   // Spooky.Time.GetTime's
+    static string DelayName(Delayed d) { return d.DelayName; }
+    static double DelayLeft(Delayed d) { return d.Time - GameNow(); }
+    static void DelayFreeze(Delayed d) { d.Time = GameNow() + 1e7; }
+    static void DelaySet(Delayed d, double left) { d.Time = GameNow() + left; }
+#endif
+    public static string TimersHold(bool on) {
+        var l = delaySystem.delays;
+        if (on) {
+            idleHeld.Clear();
+            if (l != null) foreach (var d in l.ToArray()) if (d != null && IdlePause.TimerLike(DelayName(d))) { idleHeld[d] = DelayLeft(d); DelayFreeze(d); }
+            return idleHeld.Count + " of the game's timed delays" + (idleHeld.Count > 0 ? ": " + string.Join(", ", idleHeld.Keys.Select(DelayName).Distinct().ToArray()) : "");
+        }
+        int n = 0;
+        foreach (var kv in idleHeld) if (l != null && l.Contains(kv.Key)) { DelaySet(kv.Key, kv.Value); n++; }
+        idleHeld.Clear();
+        return n + " of the game's timed delays";
+    }
 #if TCM
     public const string Framework = "pinballController-tcm";
 #else

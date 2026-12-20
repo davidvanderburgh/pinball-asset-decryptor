@@ -334,7 +334,7 @@ public class PadRuntime {
         PadLevels.CompBoot();                        // PAD-2131: a power on: the row Off
         Blocks.Store = PadLevels.Store;
         Blocks.PlayerUp = () => Glue.HasPlayers() ? Glue.Player() + 1 : 0;
-        if (PadLevels.CpOn || PadLevels.HcOn || PadLevels.DfOn || PadLevels.CoOn || PadLevels.SvOn || PadLevels.PrOn || PadSounds.Rowed || PadAccess.Any) {      // PAD-2130, PAD-2131, PAD-2132, PAD-2138: the operator's page, in attract
+        if (PadLevels.IpOn || PadLevels.CpOn || PadLevels.HcOn || PadLevels.DfOn || PadLevels.CoOn || PadLevels.SvOn || PadLevels.PrOn || PadSounds.Rowed || PadAccess.Any) {      // PAD-2130, PAD-2131, PAD-2132, PAD-2164, PAD-2138: the operator's page, in attract
             try { PadPage.Ready(Title); } catch (Exception e) { Loader.Log("settings page: FAIL - " + e); }
         }
         try { PadAttract.Ready(Title, Dir); } catch (Exception e) { Loader.Log("attract items: FAIL - " + e); }   // PAD-2136
@@ -586,7 +586,11 @@ public class PadRuntime {
     }
 
     // ------------------------------------------------------------------ the game's messages
+    // PAD-2164: the game is over, though Beetlejuice and Scooby-Doo keep their players in attract
+    public static bool GameIsOver;
+
     public void OnNewGame() {
+        GameIsOver = false;
         if (Trace.On != null) Trace.On.GameStart();
         if (Feed.On != null) Feed.On.GameStart();
         PadLevels.CompGameStart();               // PAD-2131: Prolonged Competition, latched before co-op
@@ -612,6 +616,7 @@ public class PadRuntime {
         mbSince = 0f; mbWas = false;
         lastRunning = null;
         extraSeen = -1;            // a new player's count, not an award
+        IdlePause.Release("a new ball");   // PAD-2164: the count starts with the ball
         int ball = Glue.Ball(), of = Glue.BallsPerGame();
         Loader.Log("ball_start (ball " + ball + " of " + of + ", player " + (Glue.Player() + 1) + ")");
         if (Feed.On != null) Feed.On.BallStart(Glue.Player() + 1, ball, Challenge != null ? Challenge.Name : null);
@@ -772,11 +777,15 @@ public class PadRuntime {
     // by the switch's own words (right_inlane, LEFT FLIPPER EOS): a word that is, or starts with, one
     // of those (long ones only, so "upper" is not "up")
     public static bool IsPlayfield(int sw) {
-        var words = (Glue.SwitchName(sw) ?? "").ToLowerInvariant().Split(new[] { '_', ' ', '-' },
+        // PAD-2164: LeftFlipper reads as two words, and a word with "flip" in it (lflip, FlipL) is a flipper
+        var name = System.Text.RegularExpressions.Regex.Replace(Glue.SwitchName(sw) ?? "", "([a-z0-9])([A-Z])", "$1 $2");
+        var words = name.ToLowerInvariant().Split(new[] { '_', ' ', '-' },
             StringSplitOptions.RemoveEmptyEntries);
-        foreach (var w in words)
+        foreach (var w in words) {
+            if (w.Contains("flip")) return false;
             foreach (var x in NotPlayfield)
                 if (w == x || (x.Length > 3 && w.StartsWith(x))) return false;
+        }
         return words.Length > 0;
     }
 
@@ -829,11 +838,13 @@ public class PadRuntime {
         if (ballLive && Trace.On != null) Trace.On.BallEnd();
         if (ballLive && HasBlocks) Blocks.BallEnd();
         ballLive = false;
+        IdlePause.Release("the ball ended");     // PAD-2164: the game's timers back as they were
         foreach (var m in All) Stop(m, why);
         Practice.BallEnd();                      // PAD-2132: the flippers back on
     }
 
     public void OnGameEnd() {
+        GameIsOver = true;
         if (Feed.On != null && ballLive) Feed.On.BallEnd();
         if (Trace.On != null) { if (ballLive) Trace.On.BallEnd(); Trace.On.GameOver(); }
         EndModes();
@@ -849,6 +860,7 @@ public class PadRuntime {
     void EndModes() {
         if (ballLive && HasBlocks) Blocks.BallEnd();
         ballLive = false;
+        IdlePause.Release("the game ended");     // PAD-2164
         foreach (var m in All) Stop(m, "the game ended");
     }
 
@@ -873,6 +885,7 @@ public class PadRuntime {
     public void OnSwitch(int sw) {
         if (!Playing()) return;
         try { PadSounds.Shot(sw); } catch (Exception e) { Loader.Log("sounds: " + e); }        // PAD-2134: sounds on shots
+        try { IdlePause.Saw(sw); } catch (Exception e) { Loader.Log("idle_pause: " + e); }    // PAD-2164: play
         if (PadVideo.Any()) return;          // PAD-1675: the ball is held; the buttons are the video mode's
         float now = Time.unscaledTime;
         if (!validSeen && IsPlayfield(sw)) { validSeen = true; GameEvent("valid_playfield"); }
@@ -1022,6 +1035,7 @@ public class PadRuntime {
         float now = Time.unscaledTime;
         try { PadPage.Tick(); } catch (Exception e) { Loader.Log("settings page: " + e); }   // PAD-2130
         try { Practice.Tick(this); } catch (Exception e) { Loader.Log("practice: " + e); }    // PAD-2132
+        try { IdlePause.Tick(this, Playing()); } catch (Exception e) { Loader.Log("idle_pause: " + e); }   // PAD-2164
         try { Coop.Tick(); } catch (Exception e) { Loader.Log("co-op: " + e); }               // PAD-2137
         try { PadAttract.Tick(); } catch (Exception e) { Loader.Log("attract items: " + e); }   // PAD-2136
         try { PadSounds.Tick(); } catch (Exception e) { Loader.Log("sounds: " + e); }           // PAD-2134
@@ -1228,6 +1242,11 @@ public static class PadLevels {
     public const string CpHelp = "Fair games for all until it is switched off. Off by default.";
     public const int CpSeed = 2131000;           // + the ball number: the seed of a competition game's ball
     public static bool CpOn, CpWas;
+    // PAD-2164: INACTIVITY PAUSES TIMERS (title.cfg idle_pause = on): Off / On, On by default (IdlePause)
+    public const string IpRow = "Inactivity Pauses Timers";
+    public const string IpHelp = "Timers wait after 6 seconds with no play. On by default.";
+    public static bool IpOn;
+    public static int Ip = 1;
     public static int Cp, CpGame;
     // PAD-2132: practice mode (title.cfg practice = on): the Practice Mode, Practice Ball Save and Practice Auto Quit
     // rows, in core/practice.py's steps, kept in pad_settings.cfg as practice, prsave and prquit
@@ -1353,9 +1372,12 @@ public static class PadLevels {
         string pw = PadRuntime.Get(title, "competition", "").Trim().ToLowerInvariant();     // PAD-2131
         CpOn = pw == "on" || pw == "yes";
         Cp = CpGame = 0; CpWas = false;
+        string iv = PadRuntime.Get(title, "idle_pause", "").Trim().ToLowerInvariant();      // PAD-2164
+        IpOn = iv == "on" || iv == "yes";
+        Ip = 1;
         PrOn = PadRuntime.Get(title, "practice", "off").Trim().ToLowerInvariant() == "on";    // PAD-2132
         PrEn = 1; PrSave = 0; PrQuit = 15;
-        if (!(HcOn || DfOn || CoOn || CpOn || PrOn || PadSounds.Rowed || PadAccess.Any)) return;     // PAD-2138
+        if (!(HcOn || DfOn || CoOn || CpOn || IpOn || PrOn || PadSounds.Rowed || PadAccess.Any)) return;     // PAD-2164, PAD-2138
         SavePath = Path.Combine(Folder(modeDir), SettingsFile);
         Dictionary<string, string> got = null;
         if (File.Exists(SavePath)) {
@@ -1376,6 +1398,7 @@ public static class PadLevels {
             if (CoOn && got.TryGetValue("coop", out cs) && Array.IndexOf(CoKeys, cs) >= 0) Co = Array.IndexOf(CoKeys, cs);
             string ps;
             CpWas = CpOn && got.TryGetValue("competition", out ps) && ps == "on";     // PAD-2131: Off again (CompBoot)
+            if (IpOn && got.TryGetValue("idle_pause", out ps)) Ip = ps.Trim() == "off" ? 0 : 1;   // PAD-2164
             PadSounds.Saved(got);                                        // PAD-2134
             PadAccess.Saved(got);                                        // PAD-2138
             if (PrOn && got.TryGetValue("practice", out ps)) PrEn = ps.Trim() == "off" ? 0 : 1;
@@ -1390,6 +1413,7 @@ public static class PadLevels {
         return (HcOn ? string.Join(" ", Hc.Select(Signed).ToArray()) : "off") + ", difficulty " + (DfOn ? DfNames[Df] : "off") +
                (CoOn ? ", co-op play " + CoNames[Co] : "") +     // PAD-2137
                (CpOn ? ", prolonged competition " + CpNames[Cp] : "") +   // PAD-2131
+               (IpOn ? ", inactivity pauses timers " + CpNames[Ip] : "") +   // PAD-2164
                (PrOn ? ", practice " + (PrEn == 1 ? "On" : "Off") + " (ball save " + PrSave + " s, auto quit " + PrQuit + " s)" : "") +   // PAD-2132
                PadSounds.Now() + PadAccess.Now();                // PAD-2134, PAD-2138
     }
@@ -1401,6 +1425,7 @@ public static class PadLevels {
         if (DfOn) sb.Append("difficulty = " + DfKeys[Df] + "\n");
         if (CoOn) sb.Append("coop = " + CoKeys[Co] + "\n");            // PAD-2137
         if (CpOn) sb.Append("competition = " + (Cp != 0 ? "on" : "off") + "\n");   // PAD-2131
+        if (IpOn) sb.Append("idle_pause = " + (Ip != 0 ? "on" : "off") + "\n");    // PAD-2164
         PadSounds.SaveLines(sb);                                       // PAD-2134
         PadAccess.SaveLines(sb);                                       // PAD-2138
         if (SvOn) sb.Append("saved_progress = " + SvKeys[Sv] + "\n");  // PAD-2133
@@ -1430,6 +1455,7 @@ public static class PadLevels {
         if (DfOn) rows.Add(new Row { Label = "Custom Mode Difficulty", Values = (string[])DfNames.Clone(), At = Df, Put = i => Df = i });
         if (CoOn) rows.Add(new Row { Label = "Co-op Play", Values = (string[])CoNames.Clone(), At = Co, Put = i => Co = i });   // PAD-2137
         if (CpOn) rows.Add(new Row { Label = CpRow, Values = (string[])CpNames.Clone(), At = Cp, Put = i => Cp = i });   // PAD-2131
+        if (IpOn) rows.Add(new Row { Label = IpRow, Values = (string[])CpNames.Clone(), At = Ip, Put = i => Ip = i });   // PAD-2164
         if (SvOn) rows.Add(new Row { Label = SvRow, Values = (string[])SvNames.Clone(), At = Sv, Put = i => Sv = i });   // PAD-2133
         if (PrOn) {                                                    // PAD-2132
             rows.Add(new Row { Label = "Practice Mode", Values = new[] { "Off", "On" }, At = PrEn, Put = i => PrEn = i });
@@ -1559,7 +1585,7 @@ public static class PadPage {
             if (now - last >= Idle && !(lDown || rDown)) Close((int)Idle + " s with no press");
             return;
         }
-        if (lDown && rDown && !Glue.HasPlayers() && !PadVideo.Any()) {
+        if (lDown && rDown && (!Glue.HasPlayers() || PadRuntime.GameIsOver) && !PadVideo.Any()) {
             Coop.Hide();                         // PAD-2137: the page over co-op's result
             if (heldAt < 0f) heldAt = now;
             else if (now - heldAt >= Hold) Open();
@@ -1626,6 +1652,66 @@ public static class PadPage {
 // the mode ends, or when no flipper is pressed for Practice Auto Quit seconds, the flippers go off and the ball drains,
 // which ends the game.  The score feed posts nothing of it, and 4 s after it the menu is back on the same pick, so Start
 // plays it again.  Holding on to 5 s opens the settings page instead.
+// PAD-2164: INACTIVITY PAUSES TIMERS. In one-ball play, Seconds with no playfield switch (PadRuntime.IsPlayfield:
+// not the trough, shooter, flippers, Start or the cabinet buttons) holds the game's own timers (Glue.TimersHold, each
+// framework its own way) and our modes' clocks; the next playfield switch lets them go. Only what we held is let go.
+public static class IdlePause {
+    public const float Seconds = 6f;
+    static float last, was;
+    static bool held;
+    public static bool Held { get { return held; } }
+
+    public static void Saw(int sw) {
+        if (!PadLevels.IpOn || !PadRuntime.IsPlayfield(sw)) return;
+        last = Time.unscaledTime;
+        if (held) Hold(false, "a playfield switch: " + Glue.SwitchName(sw));
+    }
+
+    public static void Release(string why) {
+        if (held) Hold(false, why);
+        last = Time.unscaledTime;
+    }
+
+    static void Hold(bool on, string why) {
+        held = on;
+        string what = null;
+        try { what = Glue.TimersHold(on); } catch (Exception e) { Loader.Log("idle_pause: the game's timers: " + e); }
+        if (on) Loader.Log("idle_pause: no switch for " + Seconds + " s - timers paused" +
+                           (what == null ? " (our clocks only)" : " (" + what + ")"));
+        else Loader.Log("idle_pause: timers resume (" + why + (what != null ? "; " + what : "") + ")");
+    }
+
+    public static void Tick(PadRuntime r, bool playing) {
+        float now = Time.unscaledTime, dt = was > 0 && now > was ? now - was : 0f;
+        was = now;
+        if (!PadLevels.IpOn) return;
+        bool multi = playing && Glue.BallsInPlay() > 1;
+        if (!playing || PadLevels.Ip == 0 || multi) {
+            if (held) Hold(false, !playing ? "the ball is over" : multi ? "multiball" : "the row is Off");
+            last = now;                                     // the count starts again from here
+            return;
+        }
+        if (last <= 0f) last = now;
+        if (held) {                                         // our clocks wait too
+            foreach (var m in r.All) if (m.Running && m.EndsAt > 0f) m.EndsAt += dt;
+            return;
+        }
+        if (now - last >= Seconds) Hold(true, "");
+    }
+
+    // a game's delay that is a timer (a mode's timeout, a hurry-up, the ball save), by its name; ejects, checks,
+    // searches and the like run on, so a ball held in a scoop is still let go
+    static readonly string[] TimerWords = { "timer", "timeout", "time_out", "hurry", "hurrup", "disablesave",
+        "disablelight", "ballsave", "ball_save", "tick", "secs", "countdown", "window" };
+    static readonly string[] NotTimer = { "pause", "pausing", "store", "select", "choice", "eject", "kick", "search",
+        "release", "name", "attract", "burnin", "music", "voice", "video" };
+    public static bool TimerLike(string name) {
+        var n = (name ?? "").ToLowerInvariant();
+        if (n.Length == 0 || NotTimer.Any(w => n.Contains(w))) return false;
+        return TimerWords.Any(w => n.Contains(w));
+    }
+}
+
 public static class Practice {
     public const float MenuHold = 1.5f, Idle = 30f, EndQuiet = 1.5f, StartWait = 5f, AgainAfter = 4f;
     public static CMode Game;                         // the practice game's pick, kept until the menu is back

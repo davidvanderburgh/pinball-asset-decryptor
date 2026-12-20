@@ -682,12 +682,13 @@ def run_native(ctx, server, host):
 def _storage_path():
     """Where the window's engine keeps its data (cookies, cache).
 
-    PAD-2231: a Restart as administrator starts the elevated copy while this
-    one still has the folder open, and WebView2 will not let an elevated and
-    a non-elevated engine share one data folder: the elevated copy stopped
-    with "Microsoft Edge can't read and write to its data directory".  An
-    elevated run gets a folder of its own, which also keeps it from leaving
-    files there the next normal run cannot use."""
+    PAD-2231: a PAD started as administrator (by hand, or an old shortcut)
+    gets a folder of its own, so it never leaves files in the normal one that
+    the next normal run cannot use.  It does not make WebView2 work elevated:
+    WebView2 refuses to run elevated at all, and shows "Microsoft Edge can't
+    read and write to its data directory" (PAD-2232).  That is why PAD no
+    longer restarts itself as administrator; the Direct-SD work alone runs
+    elevated, in core/elevated_pipeline.py."""
     from ..core import admin, config
     name = "webview"
     # parity: WebView2 rule only; Qt and WebKit engines have none

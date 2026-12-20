@@ -252,6 +252,7 @@ def test_sticky_stream_pick_drop_and_stem(harness):
     assert out[3:] == ["ok", "ok", "- 0", "main"]
 
 
+@needs_gcc
 def test_voices_started_together_take_one_pick(harness):
     """One play on two channels at once (Godfather's coin-up): both voices play the same file; the next play
     takes the next one in turn."""

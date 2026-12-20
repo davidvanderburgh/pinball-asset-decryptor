@@ -3,7 +3,7 @@
 // every label, tooltip and message here is the Tk tab's wording.
 
 import { html, useEffect, useLayoutEffect, useRef, useState, Button, Field, Select, Seg, Check, Card, Chip,
-         Icon, InfoBadge, Modal, PageHead, Spinner, openMenu, menuOpen, tip, cx, fmtBytes, call } from "../core/ui.js";
+         Icon, InfoBadge, Modal, Note, PageHead, Spinner, openMenu, menuOpen, tip, cx, fmtBytes, call } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { Spike3KeyGuide } from "../core/spike3_guide.js";
 
@@ -65,16 +65,9 @@ function PathCombo({ k, value, history, placeholder, onBrowse, badge, title, bro
 }
 
 // ------------------------------------------------------------ card panels
+// PAD-2232: Windows without Administrator - the extract asks for it as it starts, nothing to restart
 export function AdminPanel({ s }) {
-  const collapsed = !!s.admin_collapsed;
-  return html`<div class="x-alert" role="alert">
-    <button type="button" class="x-alert-hd" aria-expanded=${!collapsed} onClick=${() => call("extract.toggle_admin_warning")}>
-      <${Icon} name="warn" /><span class="grow">ADMINISTRATOR PRIVILEGES REQUIRED</span><span aria-hidden="true">${collapsed ? "▼" : "▲"}</span>
-    </button>
-    ${collapsed ? null : html`<div class="x-alert-bd">${s.admin_body}
-      <div class="row" style="margin-top:8px"><${Button} size="sm" icon="refresh" onClick=${() => call("extract.restart_as_admin")}
-        title=${{ head: "Restart as administrator", lines: [["Click", "Windows asks once (UAC), then PAD closes and reopens here elevated, on this tab with the same source picked"]] }}>Restart as administrator<//></div></div>`}
-  </div>`;
+  return s.admin_body ? html`<${Note} kind="info" icon="lock">${s.admin_body}<//>` : null;
 }
 
 export function FdaPanel({ s }) {

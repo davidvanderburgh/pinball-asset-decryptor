@@ -37,13 +37,11 @@ Like PAD? A ⭐ star [on GitHub](https://github.com/davidvanderburgh/pinball-ass
   go near the machine.
 - **Play in Visual Pinball** (Windows, **no longer developed**): the Stern
   Spike 1 and Spike 2 and Spooky emulators can drive a Visual Pinball X
-  table. The **Visual Pinball** tab lists the tables you downloaded from
-  their authors and the ones out there for the other machines, patches and
-  opens them, and gives table authors a checklist of every switch, coil and
-  insert a game has. It keeps working as it is, but PAD will add no new
-  tables, maps, platforms or fixes for it, and VPX questions and requests are
-  not answered. For help, tables and maps, go to the spike2-vpx and Unspike
-  communities, which are not part of PAD.
+  table, and the **Visual Pinball** tab lists, patches and opens the tables
+  and gives table authors a checklist of a game's switches, coils and inserts.
+  It keeps working, but gets no new tables, maps, platforms or fixes, and PAD
+  does not answer VPX questions or requests. For help, tables and maps, go to
+  the spike2-vpx and Unspike communities, which are not part of PAD.
 - **Multi-boot**: put several complete games on one Stern Spike 2 SD card
   (or Jersey Jack install stick, or Barrels of Fun or Spooky update) and pick
   one from a menu at power-up.

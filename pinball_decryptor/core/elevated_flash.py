@@ -662,6 +662,10 @@ def run_helper_main(argv):
         state["phase"] = "verify"
         state["last_write"] = 0.0        # force the next progress write through
 
+    if mode == "pipeline":
+        # PAD-2232: a whole Direct-SD read or write, its pipeline re-created here (core/elevated_pipeline.py)
+        from .elevated_pipeline import run_in_helper
+        return run_in_helper(job, ipc)
     if mode == "remote_access":
         # PAD-1427: remote access put on a plugged-in card (core/remote_setup.py)
         return _remote_access_helper(job, _log, _progress, _cancel, result_path)

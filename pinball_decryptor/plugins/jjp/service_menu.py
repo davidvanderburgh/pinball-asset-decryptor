@@ -32,6 +32,8 @@ LEVEL_HEADING = "HANDICAP"
 COOP_HEADING = "CO-OP PLAY"
 #: PAD-2132: the practice rows' heading (jjpmodes.c cc_thread)
 PRACTICE_HEADING = "PRACTICE"
+#: PAD-2138: the Color Blind and Spoken Scores rows' heading (jjpmodes.c cc_thread)
+ACCESS_HEADING = "ACCESSIBILITY"
 #: PAD-2134: the Music Mode and loudness rows' heading (jjpmodes.c cc_thread)
 MUSIC_HEADING = "MUSIC MODES"
 #: jjpmodes.c PS_MODE_HELP and PS_LOUD_HELP, word for word (the machine adds " X by default.")
@@ -294,6 +296,10 @@ def page(label):
     if practice:
         sections.append({"heading": PRACTICE_HEADING, "file": "", "rows": practice})
         total += len(practice)
+    access = [dict(r, source="level") for r in mk().access_rows(title_cfg)]  # PAD-2138: title.cfg accessibility
+    if access:
+        sections.append({"heading": ACCESS_HEADING, "file": "", "rows": access})
+        total += len(access)
     music = [dict(r, source="level") for r in music_rows(label)]             # PAD-2134: the Audio tab's music modes
     if music:
         sections.append({"heading": MUSIC_HEADING, "file": "", "rows": music})

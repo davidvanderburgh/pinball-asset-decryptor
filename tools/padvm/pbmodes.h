@@ -163,6 +163,31 @@ static struct {
     double shown_until;
     pm_shared_t *sh;
 } PM = {.music_of = -1, .our_ch = -1};
+/* PAD-2138: accessibility, its state (the code is with the lamps below) */
+#define AC_LAMPS 256
+#define AC_WORDS 34
+#define AC_SAY_MAX 64
+#define AC_GAP 0.040                 /* between two words */
+#define AC_HOLD 2.0                  /* the left flipper button held alone this long in attract says the scores */
+static const char *const ac_word[AC_WORDS] = {"zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen","twenty","thirty","forty","fifty","sixty","seventy","eighty","ninety","hundred","thousand","million","billion","player","points"};
+static const char *const ac_cvd_name[3] = {"Off", "Red-Green", "Blue-Yellow"};
+static const char *const ac_cvd_key[3] = {"off", "red_green", "blue_yellow"};
+static const char *const ac_spk_name[2] = {"Off", "On"};
+static struct {
+    int cvd_on, cvd, spk_on, spk, nl;                    /* the rows (title.cfg asked for them), their values; lamps */
+    uint32_t shadow[2][AC_LAMPS], shown[2][AC_LAMPS];    /* lamp_colors, leff_colors: the game's colour, the one shown */
+    unsigned char seen[2][AC_LAMPS];
+    int remapped, logged, put_logged, said_cvd; time_t count_at;
+    void *chunk[AC_WORDS];
+    int words;                                           /* 1 every word's file loads, -1 not, 0 not tried */
+    unsigned char q[AC_SAY_MAX];
+    int n, i;
+    double next_at, left_at;
+    int left_said, said_up, said_ball, last_p;
+    long last_score;
+    double last_at;
+    int (*playing)(int);
+} AC = {.said_up = -1};
 static int pm_busy;                                               /* pm_tick is running */
 
 /* the game's mode kind (t, m) at x: its PM.gm index, added when new; -1 none */
@@ -428,6 +453,14 @@ static void pm_init(void)
         else if (!strcmp(k, "saved")) PL.sv_on = atoi(v) == 1;   /* PAD-2133: the SAVED PROGRESS row */
         else if (!strcmp(k, "competition")) PL.cp_on = atoi(v) == 1;   /* PAD-2131 */
         else if (!strcmp(k, "practice")) PR.on = atoi(v) == 1;   /* PAD-2132 */
+        else if (!strcmp(k, "access")) {                          /* PAD-2138: access <cvd 0-2, 0 no row> <spoken> <lamps> */
+            int c = 0, sp = 0, nl = 0;
+            sscanf(v, "%d %d %d", &c, &sp, &nl);
+            AC.cvd_on = c >= 1 && c <= 2; AC.cvd = AC.cvd_on ? c : 0;
+            AC.spk_on = sp == 1; AC.spk = 0;                      /* Spoken Scores: Off by default */
+            AC.nl = nl < 0 ? 0 : nl > AC_LAMPS ? AC_LAMPS : nl;
+            if (AC.spk_on) PM.files = 1;                          /* our mixer channel, for the words */
+        }
         else if (!strcmp(k, "prgame") && PR.ng < PR_GAMES) {      /* PAD-2132: prgame t|m <hex> <NAME> */
             char kd[4] = ""; unsigned long x = 0; int o2 = 0;
             if (sscanf(v, "%3s %lx %n", kd, &x, &o2) >= 2 && (kd[0] == 't' || kd[0] == 'm') && x && o2) {
@@ -1016,11 +1049,219 @@ static void pm_panel(int i)
 
 /* A lamp one of the game's shows (leffs) holds lights from the show's mode and colour, not the lamp's own: the
  * mode's lamp goes there too while it runs, so it shows whoever holds it (the show's are put back at its end). */
+/* ------------------------------------------------------- PAD-2138: accessibility, the colour-blind inserts' remap
+ * Stern's (pad_mode_runtime.c, PAD-1589) byte for byte: its hue moved along one of two maps, the brightest and dimmest
+ * channels kept. The game's lamp tables hold 0-15 a channel: each is spread to 0-255 for it and packed back. */
+
+static const short acc_map[2][9][2] = {
+    { {0, -50}, {250, 1050}, {500, 1550}, {1200, 1900}, {1800, 2100}, {2400, 2600}, {2750, 3350}, {3000, 3400}, {3600, 3550} },
+    { {0, 0}, {250, 250}, {500, 400}, {1200, 1350}, {1800, 2000}, {2400, 2300}, {2750, 2900}, {3000, 3050}, {3600, 3600} } };
+
+static unsigned acc_remap(unsigned rgb, int preset)
+{
+    int r = (int)(rgb >> 16 & 255u), g = (int)(rgb >> 8 & 255u), b = (int)(rgb & 255u), mx, mn, d, h, o, i, sec, f, rise, fall;
+    if (preset < 1 || preset > 2) return rgb & 0xffffffu;
+    mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    d = mx - mn;
+    if (!d) return rgb & 0xffffffu;
+    if (mx == r) h = 600 * (g - b) / d;
+    else if (mx == g) h = 600 * (b - r) / d + 1200;
+    else h = 600 * (r - g) / d + 2400;
+    h = (h % 3600 + 3600) % 3600;
+    o = h;
+    for (i = 0; i < 8; i++) {
+        const short *a = acc_map[preset - 1][i], *z = acc_map[preset - 1][i + 1];
+        if (a[0] <= h && h < z[0]) {
+            int dd = ((z[1] - a[1]) % 3600 + 3600) % 3600;
+            if (dd > 1800) dd -= 3600;
+            o = a[1] + dd * (h - a[0]) / (z[0] - a[0]);
+            break;
+        }
+    }
+    o = (o % 3600 + 3600) % 3600;
+    sec = o / 600;
+    f = o % 600;
+    rise = mn + d * f / 600;
+    fall = mx - d * f / 600;
+    switch (sec) {
+    case 0: r = mx; g = rise; b = mn; break;
+    case 1: r = fall; g = mx; b = mn; break;
+    case 2: r = mn; g = mx; b = rise; break;
+    case 3: r = mn; g = fall; b = mx; break;
+    case 4: r = rise; g = mn; b = mx; break;
+    default: r = mx; g = mn; b = fall; break;
+    }
+    return (unsigned)r << 16 | (unsigned)g << 8 | (unsigned)b;
+}
+
+static uint32_t ac_pb(uint32_t rgb)
+{
+    if (!AC.cvd_on || AC.cvd < 1) return rgb;
+    unsigned r = (rgb >> 16 & 15u) * 17u, g = (rgb >> 8 & 15u) * 17u, b = (rgb & 15u) * 17u;
+    unsigned o = acc_remap(r << 16 | g << 8 | b, AC.cvd);
+    r = ((o >> 16 & 255u) * 15u + 127u) / 255u; g = ((o >> 8 & 255u) * 15u + 127u) / 255u; b = ((o & 255u) * 15u + 127u) / 255u;
+    return (rgb & 0xff000000u) | r << 16 | g << 8 | b;
+}
+
+static volatile uint32_t *ac_table(int t) { return t ? PM.leff_colors : PM.lamp_colors; }
+
+/* lamp l's colour as the game (or a mode) set it: the one we show is the game's remapped */
+static uint32_t ac_orig(int t, int l)
+{
+    volatile uint32_t *T = ac_table(t);
+    if (!T) return 0;
+    if (l >= 0 && l < AC.nl && AC.seen[t][l] && T[l] == AC.shown[t][l]) return AC.shadow[t][l];
+    return T[l];
+}
+
+/* lamp l to the colour rgb (the game's kind), shown remapped */
+static void ac_put(int t, int l, uint32_t rgb)
+{
+    volatile uint32_t *T = ac_table(t);
+    if (!T) return;
+    if (l < 0 || l >= AC.nl || !AC.cvd_on) { T[l] = rgb; return; }
+    uint32_t w = ac_pb(rgb);
+    AC.shadow[t][l] = rgb; AC.shown[t][l] = w; AC.seen[t][l] = 1;
+    T[l] = w;
+    if (AC.cvd && AC.put_logged < 8 && w != rgb) {
+        AC.put_logged++;
+        say("colour-blind inserts: a mode's lamp %d shown %06x for its %06x", l, (unsigned)w, (unsigned)rgb);
+    }
+}
+
+/* each tick: a colour the game wrote since is its own, shown remapped; Off gives each lamp back its own */
+static void ac_colour_tick(void)
+{
+    if (!AC.cvd_on) return;
+    int n = 0;
+    for (int t = 0; t < 2; t++) {
+        volatile uint32_t *T = ac_table(t);
+        if (!T) continue;
+        for (int l = 0; l < AC.nl; l++) {
+            uint32_t v = T[l];
+            if (!AC.seen[t][l] || v != AC.shown[t][l]) { AC.shadow[t][l] = v; AC.seen[t][l] = 1; }
+            uint32_t w = ac_pb(AC.shadow[t][l]);
+            if (w != AC.shadow[t][l]) n++;
+            if (w != v) {
+                if (AC.cvd && AC.logged < 12 && t == 0) {
+                    AC.logged++;
+                    say("colour-blind inserts: lamp %d shown %06x for the game's %06x", l, (unsigned)w, (unsigned)AC.shadow[t][l]);
+                }
+                T[l] = w;
+            }
+            AC.shown[t][l] = w;
+        }
+    }
+    time_t now = time(NULL);                                      /* the count, once in 10 s at most */
+    if (n != AC.remapped && (AC.cvd != AC.said_cvd || now - AC.count_at >= 10)) {
+        AC.said_cvd = AC.cvd; AC.count_at = now; AC.remapped = n; say("colour-blind inserts: %s, %d lamp colours shown remapped", ac_cvd_name[AC.cvd], n);
+    }
+}
+
+/* ------------------------------------------------------- PAD-2138: spoken scores, from the speak/ words */
+static void ac_q(int w) { if (AC.n < AC_SAY_MAX) AC.q[AC.n++] = (unsigned char)w; }
+
+static void ac_below_thousand(unsigned n)
+{
+    if (n >= 100) { ac_q((int)(n / 100)); ac_q(28); n %= 100; }
+    if (n >= 20) { ac_q(20 + (int)(n / 10) - 2); n %= 10; }
+    if (n) ac_q((int)n);
+}
+
+/* accessibility.number_words */
+static void ac_number(unsigned long long n)
+{
+    static const unsigned long long scale[3] = {1000000000ull, 1000000ull, 1000ull};
+    static const int word[3] = {31, 30, 29};
+    if (!n) { ac_q(0); return; }
+    for (int i = 0; i < 3; i++)
+        if (n >= scale[i]) {
+            unsigned long long top = n / scale[i];
+            if (top >= 1000) ac_number(top);
+            else ac_below_thousand((unsigned)top);
+            ac_q(word[i]);
+            n %= scale[i];
+        }
+    ac_below_thousand((unsigned)n);
+}
+
+static int ac_words(void)
+{
+    if (AC.words) return AC.words > 0;
+    AC.words = -1;
+    if (!pm_mix()) return 0;
+    *(void **)&AC.playing = dlsym(RTLD_DEFAULT, "Mix_Playing");
+    if (!AC.playing) { say("spoken scores: no Mix_Playing - nothing said"); return 0; }
+    for (int i = 0; i < AC_WORDS; i++) {
+        char f[64], p[700];
+        snprintf(f, sizeof f, "speak/speak_%02d_%s.wav", i, ac_word[i]);
+        pm_path(p, sizeof p, f);
+        void *rw = mx.RWFromFile(p, "rb");
+        AC.chunk[i] = rw ? mx.LoadWAV_RW(rw, 1) : NULL;
+        if (!AC.chunk[i]) { say("spoken scores: cannot load %s (%s) - nothing said", p, mx.GetError()); return 0; }
+    }
+    AC.words = 1;
+    say("spoken scores: the %d words loaded from speak/", AC_WORDS);
+    return 1;
+}
+
+/* "player p <score>" for each player p0..p1 (one with no points left out when several are asked); 0 nothing queued */
+static int ac_say_scores(int p0, int p1, const char *why)
+{
+    if (AC.i < AC.n) return 0;                                    /* still saying the last */
+    AC.n = AC.i = 0;
+    for (int p = p0; p <= p1; p++) {
+        long s = pm_player_score(p);
+        if (s < 0 || (p0 != p1 && !s)) continue;
+        ac_q(32); ac_q(p); ac_number((unsigned long long)s);
+    }
+    if (!AC.n) return 0;
+    char text[600];
+    int m = 0;
+    for (int i = 0; i < AC.n && m < (int)sizeof text - 16; i++) m += snprintf(text + m, sizeof text - m, "%s%s", i ? " " : "", ac_word[AC.q[i]]);
+    say("spoken scores: %s - says \"%s\"", why, text);
+    AC.next_at = 0;
+    return 1;
+}
+
+static void ac_speak_tick(double now)
+{
+    if (AC.i >= AC.n) return;
+    if (!ac_words()) { AC.n = AC.i = 0; return; }
+    int ch = pm_channel();
+    if (ch < 0) { say("spoken scores: no mixer channel - nothing said"); AC.n = AC.i = 0; return; }
+    if (AC.playing(ch)) { AC.next_at = now + AC_GAP; return; }
+    if (now < AC.next_at) return;
+    mx.Volume(ch, mx.Volume(1, -1));                              /* as loud as the game's speech */
+    if (mx.PlayChannelTimed(ch, AC.chunk[AC.q[AC.i++]], 0, -1) < 0) {
+        say("spoken scores: the mixer refused a word (%s) - the rest not said", mx.GetError()); AC.n = AC.i = 0; return;
+    }
+    AC.next_at = now + AC_GAP;
+    if (AC.i >= AC.n) say("spoken scores: %d words played on channel %d", AC.n, ch);
+}
+
+/* the ball of player p (ball bu) ended: its score said, once a ball (a tilted ball ends at the tilt and again at its
+ * bonus; the same player at the same score within 30 s is that ball again) */
+static void ac_ball_end(int p, int bu, double now)
+{
+    if (!AC.spk_on || !AC.spk || p < 1 || p > 4) return;
+    if (p == AC.said_up && bu == AC.said_ball) return;
+    long s = pm_player_score(p);
+    AC.said_up = p; AC.said_ball = bu;
+    if (AC.last_at > 0 && p == AC.last_p && s == AC.last_score && now - AC.last_at < 30) {
+        say("spoken scores: player %d's ball ended again at the same score - said once", p);
+        return;
+    }
+    AC.last_p = p; AC.last_score = s; AC.last_at = now;
+    ac_say_scores(p, p, "the ball ended");
+}
+
 static void pm_lamp_over_show(const pm_mode_t *m, int l)
 {
     if (!PM.leff_modes || !PM.leff_colors) return;
     PM.leff_modes[l] = (uint32_t)m->lamp_mode;
-    PM.leff_colors[l] = m->has_rgb ? m->rgb : (PM.lamp_colors ? PM.lamp_colors[l] : PM.leff_colors[l]);
+    ac_put(1, l, m->has_rgb ? m->rgb : (PM.lamp_colors ? ac_orig(0, l) : ac_orig(1, l)));   /* PAD-2138: shown remapped */
 }
 
 /* The game's ball save timer (its timed mode's seconds), or NULL when it is not running. */
@@ -1119,7 +1360,8 @@ static const char *const pl_cp_key[2] = {"off", "on"};
 static int pl_rows(void)
 {
     return (PL.hc_on ? 4 : 0) + (PL.df_on ? 1 : 0) + (PL.co_style ? 1 : 0) + (PL.sv_on ? 1 : 0) + (PL.cp_on ? 1 : 0)
-         + ps_rows() + (PR.on ? 3 : 0);                          /* PAD-2132: practice's three, last */
+         + ps_rows() + (PR.on ? 3 : 0)                           /* PAD-2132: practice's three */
+         + (AC.cvd_on ? 1 : 0) + (AC.spk_on ? 1 : 0);            /* PAD-2138: Color Blind, Spoken Scores, last */
 }
 
 /* PAD-2137: what the page's row is: 0 a player's handicap, 1 the difficulty, 2 Co-op Play, 3 Saved Progress (PAD-2133);
@@ -1129,8 +1371,10 @@ static int pl_kind(int row)
 {
     int nh = PL.hc_on ? 4 : 0, nd = PL.df_on ? 1 : 0, nc = PL.co_style ? 1 : 0, ns = PL.sv_on ? 1 : 0;
     int b = nh + nd + nc + ns, np = PL.cp_on ? 1 : 0;
-    if (PR.on && row >= pl_rows() - 3) return 6 + row - (pl_rows() - 3);   /* PAD-2132: 6 Practice Mode, 7 its ball
-                                                                              save, 8 its auto quit */
+    int tail = pl_rows() - (AC.cvd_on ? 1 : 0) - (AC.spk_on ? 1 : 0);
+    if (row >= tail) return row == tail && AC.cvd_on ? 10 : 11;   /* PAD-2138: 10 Color Blind, 11 Spoken Scores */
+    if (PR.on && row >= tail - 3) return 6 + row - (tail - 3);   /* PAD-2132: 6 Practice Mode, 7 its ball
+                                                                    save, 8 its auto quit */
     return row < nh ? 0 : row < nh + nd ? 1 : row < nh + nd + nc ? 2 : row < b ? 3 : row < b + np ? 9   /* PAD-2131: 9 Prolonged */
          : row == b + np ? 4 : 5;                                  /* Competition */
 }
@@ -1238,6 +1482,9 @@ static void pl_load(void)
             } else if (!strcmp(k, "practice") && PR.on) { PR.en = strcmp(v, "off") != 0; got = 1; }   /* PAD-2132 */
             else if (!strcmp(k, "prsave") && PR.on) { PR.save = pr_step(atoi(v), PR_SAVE_STEP, PR_SAVE_TOP); got = 1; }
             else if (!strcmp(k, "prquit") && PR.on) { PR.quit = pr_step(atoi(v), PR_QUIT_STEP, PR_QUIT_TOP); got = 1; }
+            else if (!strcmp(k, "colour_blind") && AC.cvd_on) {       /* PAD-2138 */
+                for (int i = 0; i < 3; i++) if (!strcmp(v, ac_cvd_key[i])) { AC.cvd = i; got = 1; }
+            } else if (!strcmp(k, "spoken_scores") && AC.spk_on) { AC.spk = !strcmp(v, "on"); got = 1; }
         }
         fclose(f);
     }
@@ -1284,6 +1531,8 @@ static void pl_save(void)
     if (PL.sv_on) fprintf(f, "saved_progress = %s\n", pl_sv_key[PL.sv]);   /* PAD-2133 */
     if (PL.cp_on) fprintf(f, "competition = %s\n", pl_cp_key[PL.cp]);      /* PAD-2131 */
     if (PR.on) fprintf(f, "practice = %s\nprsave = %d\nprquit = %d\n", PR.en ? "on" : "off", PR.save, PR.quit);
+    if (AC.cvd_on) fprintf(f, "colour_blind = %s\n", ac_cvd_key[AC.cvd]);      /* PAD-2138 */
+    if (AC.spk_on) fprintf(f, "spoken_scores = %s\n", AC.spk ? "on" : "off");
     fclose(f);
     if (rename(tmp, PL.path)) say("modes: settings page: NOT saved (%s: %s)", PL.path, strerror(errno));
 }
@@ -1308,6 +1557,21 @@ static void pl_show(void)
                                  PL.row + 1, pl_rows());
     else snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "MODE %d LOUDNESS  (%d of %d)", pl_loud(PL.row),
                   PL.row + 1, pl_rows());
+    if (kind == 10 || kind == 11) {                                         /* PAD-2138 */
+        snprintf(PM.sh->menu.title, sizeof PM.sh->menu.title, "%s  (%d of %d)", kind == 10 ? "COLOR BLIND" : "SPOKEN SCORES",
+                 PL.row + 1, pl_rows());
+        int n = kind == 10 ? 3 : 2;
+        for (int j = 0; j < n; j++)
+            snprintf(PM.sh->menu.item[j], sizeof PM.sh->menu.item[j], "%s", kind == 10 ? ac_cvd_name[j] : ac_spk_name[j]);
+        PM.sh->menu.n = n;
+        PM.sh->menu.sel = kind == 10 ? AC.cvd : AC.spk;
+        PM.sh->menu.rgb = 0x40c0ff;
+        PM.sh->menu.secs = PL.secs;
+        snprintf(PM.sh->menu_hint, sizeof PM.sh->menu_hint, "LEFT: NEXT   RIGHT: CHANGE   BOTH: SAVE");
+        PM.sh->menu.on = 1;
+        PM.sh->seq++;
+        return;
+    }
     if (kind >= 6 && kind <= 8) {                                           /* PAD-2132: Off / On; seconds: 7 about the value */
         int step = kind == 7 ? PR_SAVE_STEP : PR_QUIT_STEP, nv = (kind == 7 ? PR_SAVE_TOP : PR_QUIT_TOP) / step + 1;
         int cur = kind == 6 ? PR.en : (kind == 7 ? PR.save : PR.quit) / step;
@@ -1362,6 +1626,8 @@ static void pl_close(const char *why)
     if (PL.cp_on) say("modes: settings page: prolonged competition %s", pl_cp_name[PL.cp]);   /* PAD-2131 */
     if (PR.on) say("modes: settings page: practice mode %s, its ball save %d s, auto quit %d s (0 Off)",
                    PR.en ? "On" : "Off", PR.save, PR.quit);
+    if (AC.cvd_on) say("modes: settings page: color blind %s", ac_cvd_name[AC.cvd]);   /* PAD-2138 */
+    if (AC.spk_on) say("modes: settings page: spoken scores %s", ac_spk_name[AC.spk]);
     pl_saved_check("the settings page");                         /* PAD-2133 */
 }
 
@@ -1399,6 +1665,13 @@ static void pl_tick(int in_game)
         }
         int kind = pl_kind(PL.row);
         if (k == 0) PL.row = (PL.row + 1) % pl_rows();
+        else if (kind == 10) {                                    /* PAD-2138 */
+            AC.cvd = (AC.cvd + 1) % 3; AC.logged = 0;
+            say("modes: settings page: Color Blind = %s", ac_cvd_name[AC.cvd]);
+        } else if (kind == 11) {
+            AC.spk = !AC.spk;
+            say("modes: settings page: Spoken Scores = %s", ac_spk_name[AC.spk]);
+        }
         else if (kind == 6) { PR.en = !PR.en; say("modes: settings page: Practice Mode = %s", PR.en ? "On" : "Off"); }
         else if (kind == 7) {                                     /* PAD-2132 */
             PR.save = PR.save >= PR_SAVE_TOP ? 0 : PR.save + PR_SAVE_STEP;
@@ -1721,12 +1994,12 @@ static void pm_start(int i, const char *why)
     for (int k = 0; k < m->nlamps; k++) {
 
         m->saved[k] = (int)PM.lamp_modes[m->lamps[k]];
-        if (PM.lamp_colors) m->saved_rgb[k] = PM.lamp_colors[m->lamps[k]];
-        if (m->has_rgb && PM.lamp_colors) PM.lamp_colors[m->lamps[k]] = m->rgb;
+        if (PM.lamp_colors) m->saved_rgb[k] = ac_orig(0, m->lamps[k]);      /* PAD-2138: the game's, never remapped twice */
+        if (m->has_rgb && PM.lamp_colors) ac_put(0, m->lamps[k], m->rgb);
         PM.lamp_set((unsigned)m->lamps[k], (unsigned)m->lamp_mode);
         if (PM.leff_modes && PM.leff_colors) {
             m->saved_leff[k] = PM.leff_modes[m->lamps[k]];
-            m->saved_leff_rgb[k] = PM.leff_colors[m->lamps[k]];
+            m->saved_leff_rgb[k] = ac_orig(1, m->lamps[k]);
         }
         pm_lamp_over_show(m, m->lamps[k]);
     }
@@ -1790,11 +2063,11 @@ static void pm_end(int i, int result, const char *why)
     m->on = 0;
     double now = now_s();
     for (int k = 0; k < m->nlamps; k++) {
-        if (m->has_rgb && PM.lamp_colors) PM.lamp_colors[m->lamps[k]] = m->saved_rgb[k];
+        if (m->has_rgb && PM.lamp_colors) ac_put(0, m->lamps[k], m->saved_rgb[k]);   /* PAD-2138 */
         PM.lamp_set((unsigned)m->lamps[k], (unsigned)m->saved[k]);
         if (PM.leff_modes && PM.leff_colors) {
             PM.leff_modes[m->lamps[k]] = m->saved_leff[k];
-            PM.leff_colors[m->lamps[k]] = m->saved_leff_rgb[k];
+            ac_put(1, m->lamps[k], m->saved_leff_rgb[k]);
         }
     }
     pb_ended(i);
@@ -1980,6 +2253,27 @@ static int pm_gm_running(int g)
 }
 
 /* every FreeWPC task's sleep: the game between two of its tasks */
+/* PAD-2138, each tick after the modes' lamps: the colours remapped, a ball's end said (p its player, 0 none), the
+ * attract hold (the left flipper button alone, 2 s) and the words, one after another */
+static void ac_tick(int g, int p, int bu)
+{
+    double now = now_s();
+    ac_colour_tick();
+    if (p) ac_ball_end(p, bu, now);
+    if (AC.spk_on && AC.spk && PL.btn[0] >= 0 && PL.btn[0] <= 255 && PL.btn[1] >= 0 && PL.btn[1] <= 255) {
+        int l = PL.down[PL.btn[0]], r = PL.down[PL.btn[1]];
+        if (!l || r || g || PL.open || PR.open || PB.menu_i >= 0) { AC.left_at = 0; AC.left_said = 0; }
+        else if (AC.left_at <= 0) AC.left_at = now;
+        else if (!AC.left_said && now - AC.left_at >= AC_HOLD) {
+            AC.left_said = 1;
+            if (!ac_say_scores(1, 4, "the left flipper button held in attract"))
+                say("spoken scores: the left flipper button held in attract - no scores to say");
+        }
+    }
+    if (!g) AC.said_up = -1;
+    ac_speak_tick(now);
+}
+
 static void pm_tick(void)
 {
     if (!PM.on || role != 1 || pm_busy) return;
@@ -2051,9 +2345,10 @@ static void pm_tick(void)
         if (pb_menu_key(sw)) continue;                            /* PAD-2036: a menu's buttons are its own */
         if (live) pm_switch(sw, up);
     }
-    pb_tick(g, live, up, g && !PM.last_in_game, (g && ((t && !PM.last_tilt) || (bo && !PM.last_bonus)
-            || (PM.last_in_game && PM.last_up >= 1 && PM.last_ball >= 1 && (up != PM.last_up || bu != PM.last_ball))))
-            || (!g && PM.last_in_game && PM.ball_pf), new_ball);   /* a ball up before: not the game's first ball coming up */
+    int now_end = g && ((t && !PM.last_tilt) || (bo && !PM.last_bonus));   /* PAD-2138: the ball up now ends */
+    int ball_end = now_end || (g && PM.last_in_game && PM.last_up >= 1 && PM.last_ball >= 1 && (up != PM.last_up || bu != PM.last_ball))
+            || (!g && PM.last_in_game && PM.ball_pf);
+    pb_tick(g, live, up, g && !PM.last_in_game, ball_end, new_ball);   /* a ball up before: not the game's first ball coming up */
     if (live)
         for (int i = 0; i < PM.n; i++) {
             pm_mode_t *m = &PM.m[i];
@@ -2069,7 +2364,7 @@ static void pm_tick(void)
         if (!m->on) continue;
         for (int k = 0; k < m->nlamps; k++) {                      /* the game's own lamp code and shows paint over */
             int l = m->lamps[k];                                   /* our lamps: ours again, mode and colour */
-            if (m->has_rgb && PM.lamp_colors) PM.lamp_colors[l] = m->rgb;
+            if (m->has_rgb && PM.lamp_colors) ac_put(0, l, m->rgb);   /* PAD-2138: shown remapped */
             if (PM.lamp_modes[l] != (uint32_t)m->lamp_mode) PM.lamp_set((unsigned)l, (unsigned)m->lamp_mode);
             pm_lamp_over_show(m, l);
         }
@@ -2099,6 +2394,7 @@ static void pm_tick(void)
         pm_mode_t *m = &PM.m[shown];
         if (PM.sh && (PM.sh->mode != shown || PM.sh->secs != (m->clock ? (int)(m->t_end - now + 0.999) : -1))) pm_panel(shown);
     } else if (PM.sh && PM.sh->on == 2 && now >= PM.shown_until) { PM.sh->on = 0; PM.sh->seq++; }
+    ac_tick(g, !ball_end ? 0 : now_end ? up : PM.last_up, now_end ? bu : PM.last_ball);   /* PAD-2138 */
     pb_feed_tick(g, t, bo, up, bu, pf);                            /* PAD-2120: the score feed */
     co_tick(g, up);                                                /* PAD-2137 */
     /* PAD-2133: the game over ends a ball only when it reached play: Queen puts up a ball past the last (ball 6 of a

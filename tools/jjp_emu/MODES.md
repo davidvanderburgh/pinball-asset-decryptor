@@ -531,6 +531,56 @@ Where it runs:
 - Not on pinHeck titles. Their runtime has no hook to end a ball or turn the flippers off, so
   `mkspkmodes.py` leaves the `practice` key out of their title.cfg, and the Modes tab says why.
 
+## Accessibility (PAD-2138)
+
+Two helps for players, the same as Stern's (PAD-1589, PAD-1607). Both are title.cfg keys (the Modes tab's
+title settings write them), and both work with no `.mode` file at all.
+
+- `colour_blind = off | red_green | blue_yellow`, `off` by default. On, it recolours every RGB insert the
+  game lights, the game's own colours as well as our modes', so red-green (protanopia, deuteranopia) or
+  blue-yellow (tritanopia) players can tell the shots apart. It is the hue remap of
+  `core/accessibility.py` (`remap`): the brightest and dimmest channel are kept, so fades stay, and white,
+  grey and dark inserts are left as they are.
+- `spoken_scores = on | off`, `off` by default. At each ball's end it says "player N" and the score, in
+  words. In attract, holding the left flipper alone for 2 s says every player's last score again (not
+  while a menu of ours is open). The same player at the same score within 30 s is said once, since a
+  tilted ball can end twice.
+
+The words are made by the app with this computer's own voice (Windows' speech, `say` on a Mac, `espeak`
+on Linux) when the Modes tab builds or tries the card, as 34 short WAV files:
+`speak/speak_NN_<word>.wav` in the mode folder (zero to nineteen, the tens, hundred, thousand, million,
+billion, player, points). They are in `speak/`, not `sounds/`, because a project with no sounds of its own
+empties `sounds/`. The checker ships all 34 or none. With no voice the build log says so and the card has
+no words; the runtime adds the Spoken Scores row only when all 34 are there.
+
+Two operator rows, each there only when the title turns its key on. On JJP they are on CUSTOM CODE under an ACCESSIBILITY heading. On
+Spooky and Pinball Brothers they are on PAD's settings page.
+
+- **Color Blind**: Off, Red-Green, Blue-Yellow. Starts on the title's `colour_blind` choice.
+- **Spoken Scores**: Off, On. Off by default.
+
+Where it runs:
+
+- JJP: every title. The runtime adds one more lamp layer of the game's own kind, at the top priority, with
+  every lamp left clear. The game blends its layers into one colour per lamp, then calls each layer's
+  render hook; ours, called last, remaps that blended colour in place before the game dims and sends it.
+  So the game's colours, our modes' and the award layers all change, on the game's own thread. Where the
+  blended array, its lamp count and the lamp table are is read off `render_all`'s code at start-up. The
+  words play through the game's own sound path (`make_own_sound`), one after another; the ball-end hook
+  is `HookBallEndFinish_` (with the Prologue/Begin hooks as fallbacks).
+- Pinball Brothers: every port. The game's colour table (`lamp_colors`, 4 bits a channel) is remapped in
+  place each tick, with the game's own values kept aside so Off puts them back. The words play on PAD's
+  sound channel.
+- Spooky: the Unity, Godot and P-ROC titles. On P-ROC and on Looney Tunes (Godot) every LED colour the
+  game sends goes through the remap, its own and ours. On Bride of Frankenstein only our modes' colours do.
+  On Unity the runtime hooks the call each title's LED code ends in (Warden's LED calls on Scooby-Doo, the
+  serial queue's LED update on Beetlejuice, the board send on Halloween and Ultraman, the pinAPI and warden
+  LED calls on Texas Chainsaw and Evil Dead), so the game's colours and ours change. The service menu's
+  own LED tests on Beetlejuice and Scooby-Doo's colour-cycling effects keep the game's colours. The
+  words play through each runtime's own file player.
+- Not on pinHeck titles. Their inserts are one colour each and the runtime plays only the game's own
+  sounds, so `mkspkmodes.py` leaves both keys out of their title.cfg, and the Modes tab says why.
+
 ## Your photos, clips and text cards in attract (PAD-2136)
 
 The same idea as Stern's Attract tab (plugins/stern/attract_items.py), for JJP, Spooky and
@@ -720,6 +770,8 @@ The gap analysis: `docs/plans/pad1508_spooky_jjp_gap_analysis.md`.
 | `in_place_of` | none | the game's modes (as `start_after` names them, without `any`): when the game starts one of them, this mode starts instead and the game's never runs (Spike 2's `in_place_of`). It is a start rule of its own. JJP: the hold gate refuses the game's start and the start tick starts ours (not on The Wizard of Oz's proc engine, which has no Mode class). Spooky: P-ROC, where every game mode goes through SkeletonGame's `game.modes.add` first, and Unity and Godot, where the runtime looks at the game's start of a mode first (PAD-2042); pinHeck sees a game mode only once it runs, so its check refuses it. Barrels of Fun: the game's `Modes.add` is looked at first; the trough, service, attract and other modes that run the game are refused by name (the port's `place_never`, PAD-2156) |
 | `inside` | none | `<a mode of ours>`: starts only while that mode runs and ends when it ends (`the mode it runs inside ended`), Spike 2's `inside`. Spooky only: ours run side by side there. JJP runs ours one at a time, so its check refuses it |
 | `lamp_pattern` | blink, or solid with `lamp_blink = 0` | `solid`, `blink`, `pulse` (the colour rising and falling) or `chase` (one lamp at a time, in the `lamps` line's order); `lamp_blink` is its rate (flashes, pulses or chase steps a second) |
+| `colour_blind` | off | title.cfg: `red_green` or `blue_yellow` recolours the game's RGB inserts and ours (Spike 2's COLOR BLIND row). See Accessibility (PAD-2138). Not on pinHeck |
+| `spoken_scores` | off | title.cfg: `on` says each player's score at ball end in the computer's voice (Spike 2's SPOKEN SCORES row). Not on pinHeck |
 
 Each refusal says why: `start_max`, `cooldown`, `start_needs` and `start_once` log `not counted -
 <why>`, and a start whose `start_also` lines are not met yet logs `waiting for N start_also

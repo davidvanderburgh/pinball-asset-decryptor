@@ -138,6 +138,16 @@ class PbModesMixin:
                 "problems": PM.mk().pb().problems(prog, names, port), "code": self._pb_file[:-5]}
 
     # ------------------------------------------------------------------ video modes (PAD-2037)
+    def _pb_access_words(self, mode_dir):
+        """PAD-2138: the spoken scores' words into the title's mode folder when its title.cfg asks for them
+        (plugins/mode_access.py), so the build carries them."""
+        from ..plugins import mode_access as MA
+        try:
+            return MA.sync(mode_dir, log=self.log)
+        except Exception as e:                              # noqa: BLE001
+            self.log("Pinball Brothers modes: the spoken scores' words could not be made (%s)." % e, "warning")
+            return 0
+
     @rpc
     def pb_new_video_mode(self, name="My video mode", kind=None):
         """New video mode: the document in the title's mode folder and the .mode that plays it, opened in the Video
@@ -404,6 +414,7 @@ class PbModesMixin:
             raise ValueError("Say where the new update goes first")
         if os.path.normcase(os.path.abspath(stock)) == os.path.normcase(os.path.abspath(out)):
             raise ValueError("The new update cannot replace the stock one")
+        self._pb_access_words(PM.title_dir(label))
         modes, problems = PM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
@@ -452,6 +463,7 @@ class PbModesMixin:
         stock = self._pb_build_state().get("iso") or ""
         if not stock or not os.path.isfile(stock):
             raise ValueError("Pick the stock update of %s first (under Build)" % PM.display_name(label))
+        self._pb_access_words(PM.title_dir(label))
         _modes, problems = PM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))

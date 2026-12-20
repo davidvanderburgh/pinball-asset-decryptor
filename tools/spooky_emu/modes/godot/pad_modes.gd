@@ -141,9 +141,10 @@ func _multiplier():
 # our colour [r, g, b] on an LED at LED_PRI: Looney's Leds takes the board's opcode and the bytes, BoF's a Color
 func _led_on(n: int, c: Array) -> void:
 	if host == "gdtoons":
-		_Leds.enable(n, LED_PRI, _Hw.OPCODE_SET_LED, c, 0, false)
+		_Leds.enable(n, LED_PRI, _Hw.OPCODE_SET_LED, c if ac_hooked or ac_cvd == 0 else ac_rgb(n, c[0], c[1], c[2]), 0, false)
 	else:
-		_Leds.enable(n, LED_PRI, Color8(int(c[0]), int(c[1]), int(c[2])), false)
+		var k = c if ac_cvd == 0 else ac_rgb(n, c[0], c[1], c[2])      # PAD-2138: BoF's lamps, ours only
+		_Leds.enable(n, LED_PRI, Color8(int(k[0]), int(k[1]), int(k[2])), false)
 
 
 # a coil's own pulse, in ms (Looney: its item's pulse_ms; BoF: its FAST param_1)
@@ -226,6 +227,11 @@ func _ready() -> void:
 		page_setup()
 	elif cp_on:                           # PAD-2131: the Prolonged Competition row alone
 		page_setup()
+	elif ac_any():                        # PAD-2138: the accessibility rows alone
+		page_setup()
+	ac_hook_leds()      # PAD-2138: the game's colours and ours
+	_Ev.ball_ending.connect(ac_ball_end)
+	_Ev.game_started.connect(ac_game_start)
 	if not at_items.is_empty():  # PAD-2136: the owner's pictures, clips and text cards, in attract
 		at_join()
 	plog("PadModes joined the game: %d custom mode(s), %d game modes in Modes.all_modes" % [
@@ -1374,6 +1380,8 @@ func _process(delta: float) -> void:
 			pr_tick()      # PAD-2132
 	if co_in_game or co_until > 0.0:      # PAD-2137
 		co_tick()
+	if ac_cvd_on or ac_sp_on:      # PAD-2138
+		ac_tick()
 	if not at_items.is_empty():      # PAD-2136
 		at_tick()
 	if feed_http != null:
@@ -1583,6 +1591,7 @@ func load_levels(title: Dictionary) -> void:
 	pr_en = 1
 	pr_save = 0
 	pr_quit = 15
+	ac_load(title)      # PAD-2138
 	if not (lv_hc_on or lv_df_on or co_on or cp_on or sv_on or pr_on):
 		return
 	var got := {}
@@ -1625,6 +1634,7 @@ func save_levels() -> String:
 	if cp_on:
 		text += "competition = %s\n" % ("on" if cp else "off")      # PAD-2131
 	text += snd_settings_text()      # PAD-2134
+	text += ac_settings_text()      # PAD-2138
 	if sv_on:
 		text += "saved_progress = %s\n" % SV_KEYS[sv]      # PAD-2133
 	if pr_on:
@@ -1776,11 +1786,14 @@ func page_rows() -> Array:
 		rows.append(["Practice Mode", ["Off", "On"], pr_en, -5])
 		rows.append(["Practice Ball Save", pr_secs(PR_SAVES), maxi(0, PR_SAVES.find(pr_save)), -6])
 		rows.append(["Practice Auto Quit", pr_secs(PR_QUITS), maxi(0, PR_QUITS.find(pr_quit)), -7])
+	rows += ac_rows()      # PAD-2138
 	return rows + snd_rows()      # PAD-2134
 
 
 func page_put(row: Array, i: int) -> void:
-	if row[3] == -4 or row[3] <= -10:      # PAD-2134: MUSIC MODE, LOUDNESS
+	if row[3] == AC_CVD_ID or row[3] == AC_SP_ID:      # PAD-2138
+		ac_put(row, i)
+	elif row[3] == -4 or row[3] <= -10:      # PAD-2134: MUSIC MODE, LOUDNESS
 		snd_put(row, i)
 	elif row[3] >= 0:
 		lv_hc[row[3]] = i - 3
@@ -4131,3 +4144,332 @@ func snd_settings_text() -> String:
 	for m in range(1, snd["names"].size() + 1):
 		text += "mloud%d = %d\n" % [m, snd_loud[m]]
 	return text
+
+
+# ============================================================================ accessibility (PAD-2138)
+# title.cfg colour_blind = off|red_green|blue_yellow puts a Color Blind row on the settings page (the title's choice
+# by default) and spoken_scores = on a Spoken Scores row (Off by default); both saved in pad_settings.cfg.  On Looney
+# Tunes the game's Leds script is swapped for a subclass whose five colour writes (_set_color, _blink, _pulse,
+# _set_color_12bit, _set_color_full_color) remap every colour it sends to the board, the game's shows and ours.  On
+# Barrels of Fun only our own lamps are remapped.  The remap and the words are core/accessibility.py's; the words are
+# the speak_NN_<word>.wav files the build puts in modes/speak.
+const AC_CVD_KEYS := ["off", "red_green", "blue_yellow"]
+const AC_CVD_NAMES := ["Off", "Red-Green", "Blue-Yellow"]
+const AC_CVD_ROW := "Color Blind"
+const AC_SP_ROW := "Spoken Scores"
+const AC_CVD_ID := -9
+const AC_SP_ID := -90
+const AC_MAP := [[[0, -50], [250, 1050], [500, 1550], [1200, 1900], [1800, 2100], [2400, 2600], [2750, 3350],
+		[3000, 3400], [3600, 3550]],
+		[[0, 0], [250, 250], [500, 400], [1200, 1350], [1800, 2000], [2400, 2300], [2750, 2900], [3000, 3050],
+		[3600, 3600]]]
+const AC_WORDS := ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
+		"twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty",
+		"forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "million", "billion",
+		"player", "points"]
+const AC_HOLD := 2.0
+const AC_GAP := 0.04
+const AC_AGAIN := 30.0
+var ac_cvd_on := false
+var ac_cvd := 0
+var ac_sp_on := false
+var ac_sp := 0
+var ac_hooked := false
+var ac_count := 0
+var ac_seen := {}
+var ac_said := 0
+var ac_said_at := -100.0
+var ac_said_n := -1
+var ac_said_p := -1
+var ac_q := []
+var ac_n := 0
+var ac_busy_to := 0.0
+var ac_end = null
+var ac_last = null
+var ac_hold_t0 := 0.0
+var ac_holding := false
+var ac_hold_said := false
+var ac_scores := [0, 0, 0, 0]
+var ac_player: AudioStreamPlayer = null
+
+
+func ac_any() -> bool:
+	return ac_cvd_on or ac_sp_on
+
+
+# rgb (0xRRGGBB) as colour-blind preset 1 (red-green) or 2 (blue-yellow) shows it
+static func ac_remap(rgb: int, preset: int) -> int:
+	if preset != 1 and preset != 2:
+		return rgb & 0xffffff
+	var r := (rgb >> 16) & 255
+	var g := (rgb >> 8) & 255
+	var b := rgb & 255
+	var mx := maxi(r, maxi(g, b))
+	var mn := mini(r, mini(g, b))
+	var d := mx - mn
+	if d == 0:
+		return rgb & 0xffffff
+	var h := 0
+	if mx == r:
+		h = 600 * (g - b) / d
+	elif mx == g:
+		h = 600 * (b - r) / d + 1200
+	else:
+		h = 600 * (r - g) / d + 2400
+	h = posmod(h, 3600)
+	var pts: Array = AC_MAP[preset - 1]
+	var o := h
+	for k in range(pts.size() - 1):
+		var a: int = pts[k][0]
+		var oa: int = pts[k][1]
+		var bb: int = pts[k + 1][0]
+		var ob: int = pts[k + 1][1]
+		if a <= h and h < bb:
+			var dd := posmod(ob - oa, 3600)
+			if dd > 1800:
+				dd -= 3600
+			o = oa + dd * (h - a) / (bb - a)
+			break
+	o = posmod(o, 3600)
+	var sector := o / 600
+	var f := o % 600
+	var rise := mn + d * f / 600
+	var fall := mx - d * f / 600
+	var out: Array = [[mx, rise, mn], [fall, mx, mn], [mn, mx, rise], [mn, fall, mx], [rise, mn, mx], [mx, mn, fall]][sector]
+	return (out[0] << 16) | (out[1] << 8) | out[2]
+
+
+static func _ac_below_thousand(n: int) -> Array:
+	var out := []
+	if n >= 100:
+		out += [n / 100, 28]
+		n %= 100
+	if n >= 20:
+		out.append(20 + n / 10 - 2)
+		n %= 10
+	if n > 0:
+		out.append(n)
+	return out
+
+
+# the word numbers (into AC_WORDS) that say n
+static func ac_number(n: int) -> Array:
+	if n <= 0:
+		return [0]
+	var out := []
+	for sw in [[1000000000, 31], [1000000, 30], [1000, 29]]:
+		if n >= sw[0]:
+			var hi: int = n / sw[0]
+			out += _ac_below_thousand(hi % 1000) if hi < 1000 else ac_number(hi)
+			out.append(sw[1])
+			n %= sw[0]
+	return out + _ac_below_thousand(n)
+
+
+func ac_word_path(i: int) -> String:
+	return dir.path_join("speak").path_join("speak_%02d_%s.wav" % [i, AC_WORDS[i]])
+
+
+# title.cfg's two keys, then the operator's saved rows
+func ac_load(title: Dictionary) -> void:
+	var k := str(title.get("colour_blind", "off")).strip_edges().to_lower()
+	ac_cvd = AC_CVD_KEYS.find(k) if k in AC_CVD_KEYS else 0
+	ac_cvd_on = ac_cvd != 0
+	ac_sp_on = str(title.get("spoken_scores", "off")).strip_edges().to_lower() in ["on", "yes", "1"]
+	ac_sp = 0
+	if not ac_any():
+		return
+	var got := {}
+	if FileAccess.file_exists(settings_path):
+		got = parse(FileAccess.get_file_as_string(settings_path))
+	var s := str(got.get("colour_blind", "")).strip_edges().to_lower()
+	if ac_cvd_on and s in AC_CVD_KEYS:
+		ac_cvd = AC_CVD_KEYS.find(s)
+	if ac_sp_on and str(got.get("spoken_scores", "")).strip_edges() != "":
+		ac_sp = 1 if str(got["spoken_scores"]).strip_edges().to_lower() == "on" else 0
+	if ac_cvd_on:
+		plog("colour-blind inserts: %s on the settings page" % AC_CVD_NAMES[ac_cvd])
+	if ac_sp_on:
+		var n := 0
+		for i in range(AC_WORDS.size()):
+			if FileAccess.file_exists(ac_word_path(i)):
+				n += 1
+		plog("spoken scores: %s on the settings page; %d of %d words in %s" % ["On" if ac_sp == 1 else "Off", n,
+			AC_WORDS.size(), dir.path_join("speak")])
+
+
+func ac_settings_text() -> String:
+	var text := ""
+	if ac_cvd_on:
+		text += "colour_blind = %s\n" % AC_CVD_KEYS[ac_cvd]
+	if ac_sp_on:
+		text += "spoken_scores = %s\n" % ("on" if ac_sp == 1 else "off")
+	return text
+
+
+func ac_rows() -> Array:
+	var rows := []
+	if ac_cvd_on:
+		rows.append([AC_CVD_ROW, AC_CVD_NAMES.duplicate(), ac_cvd, AC_CVD_ID])
+	if ac_sp_on:
+		rows.append([AC_SP_ROW, ["Off", "On"], ac_sp, AC_SP_ID])
+	return rows
+
+
+func ac_put(row: Array, i: int) -> void:
+	if row[3] == AC_CVD_ID:
+		ac_cvd = i
+		plog("colour-blind inserts: %s" % AC_CVD_NAMES[i])
+	else:
+		ac_sp = i
+
+
+# one colour on its way to the board, remapped: [r, g, b] back; top = 255 (bytes) or 15 (the 12-bit write)
+func ac_rgb(num, r, g, b, top: int = 255) -> Array:
+	var p := ac_cvd
+	if p == 0:
+		return [r, g, b]
+	var k := 1 if top == 255 else 17
+	if top != 255 and (int(r) > 15 or int(g) > 15 or int(b) > 15):
+		k = 1
+	var v := ((int(r) * k) & 255) << 16 | ((int(g) * k) & 255) << 8 | ((int(b) * k) & 255)
+	var o := ac_remap(v, p)
+	if o == v:
+		return [r, g, b]
+	if not ac_seen.has(v):
+		ac_seen[v] = true
+		ac_count += 1
+	if ac_said < 8:
+		ac_said += 1
+		plog("colour-blind inserts: led %s shown %06x for the game's %06x" % [str(num), o, v])
+	if k == 17:
+		return [roundi((o >> 16 & 255) / 17.0), roundi((o >> 8 & 255) / 17.0), roundi((o & 255) / 17.0)]
+	return [o >> 16 & 255, o >> 8 & 255, o & 255]
+
+
+# Looney Tunes: the game's Leds script swapped for a subclass that remaps its five colour writes; its state kept
+func ac_hook_leds() -> void:
+	if not ac_cvd_on or ac_hooked:
+		return
+	if host != "gdtoons":
+		plog("colour-blind inserts: Barrels of Fun's own lamp colours are left as they are; ours are remapped")
+		return
+	var base = _Leds.get_script()
+	if base == null or str(base.resource_path) == "":
+		plog("colour-blind inserts: the game's Leds has no script file; only ours are remapped")
+		return
+	var have := {}
+	for m in base.get_script_method_list():
+		have[m["name"]] = true
+	var src: String = "extends \"%s\"\n\nvar _pad_rt = null\n" % str(base.resource_path)
+	var done := []
+	for f in [["_set_color", "", 255], ["_blink", ", _speed", 255], ["_pulse", "", 255], ["_set_color_12bit", "", 15],
+			["_set_color_full_color", "", 255]]:
+		if not have.has(f[0]):
+			continue
+		src += "\nfunc %s(_num, _r, _g, _b%s):\n\tvar c = _pad_rt.ac_rgb(_num, _r, _g, _b, %d) if _pad_rt != null else [_r, _g, _b]\n\treturn super(_num, c[0], c[1], c[2]%s)\n" % [
+			f[0], f[1], f[2], f[1]]
+		done.append(f[0])
+	if done.is_empty():
+		plog("colour-blind inserts: the game's Leds has none of its colour writes; only ours are remapped")
+		return
+	var s := GDScript.new()
+	s.source_code = src
+	var err := s.reload()
+	if err != OK:
+		plog("colour-blind inserts: the Leds subclass did not compile (%s); only ours are remapped" % error_string(err))
+		return
+	var keep := {}
+	for p in _Leds.get_property_list():
+		if p["usage"] & PROPERTY_USAGE_SCRIPT_VARIABLE:
+			keep[p["name"]] = _Leds.get(p["name"])
+	_Leds.set_script(s)
+	for n in keep:
+		_Leds.set(n, keep[n])
+	_Leds.set("_pad_rt", self)
+	ac_hooked = true
+	plog("colour-blind inserts: %s's %s remapped (%d values kept)" % [base.resource_path, "/".join(done), keep.size()])
+
+
+func ac_ball_end() -> void:
+	if not ac_sp_on:
+		return
+	var p: int = _Game.current_player_index
+	for n in range(mini(4, _Game.players.size())):
+		ac_scores[n] = int(_Game.players[n].data.score)
+	ac_end = [p + 1, int(ac_scores[p]) if p < 4 else int(_score())]
+
+
+func ac_game_start() -> void:
+	ac_scores = [0, 0, 0, 0]
+
+
+func ac_say(p0: int, p1: int, scores: Array, why: String) -> void:
+	if not ac_q.is_empty():
+		return
+	var q := []
+	for p in range(p0, p1 + 1):
+		var s: int = int(scores[p - 1]) if p - 1 < scores.size() else 0
+		if p0 != p1 and s == 0:
+			continue
+		q += [32, p] + ac_number(s)
+	if q.is_empty() and p0 != p1:
+		q = [32, 1, 0]
+	var said := []
+	for i in q:
+		said.append(AC_WORDS[i])
+	plog("spoken scores: %s - says \"%s\"" % [why, " ".join(said)])
+	ac_q = q
+	ac_n = q.size()
+	ac_busy_to = 0.0
+
+
+func ac_tick() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if ac_cvd_on and ac_count != ac_said_n and (ac_cvd != ac_said_p or now - ac_said_at >= 10.0):
+		ac_said_n = ac_count
+		ac_said_p = ac_cvd
+		ac_said_at = now
+		plog("colour-blind inserts: %s, %d colours shown remapped" % [AC_CVD_NAMES[ac_cvd], ac_count])
+	if not ac_sp_on:
+		return
+	var on := ac_sp == 1
+	var end = ac_end
+	ac_end = null
+	if end != null and on:
+		if ac_last != null and ac_last[0] == end[0] and ac_last[1] == end[1] and now - ac_last[2] < AC_AGAIN:
+			plog("spoken scores: player %d's ball ended again at the same score - said once" % end[0])
+		else:
+			ac_last = [end[0], end[1], now]
+			var scores := [0, 0, 0, 0]
+			while scores.size() < end[0]:
+				scores.append(0)
+			scores[end[0] - 1] = end[1]
+			ac_say(end[0], end[0], scores, "the ball ended")
+	var held := on and page_ready and _page_held(page_left) and not _page_held(page_right) and not page_open \
+			and not pr_open and _attract()
+	if not held:
+		ac_holding = false
+		ac_hold_said = false
+	elif not ac_holding:
+		ac_holding = true
+		ac_hold_t0 = now
+	elif not ac_hold_said and now - ac_hold_t0 >= AC_HOLD:
+		ac_hold_said = true
+		ac_say(1, 4, ac_scores, "the left flipper button held in attract")
+	if not ac_q.is_empty() and now >= ac_busy_to:
+		var i: int = ac_q.pop_front()
+		var st = _wav(ac_word_path(i))
+		if st == null:
+			plog("spoken scores: %s did not load" % ac_word_path(i).get_file())
+			ac_q = []
+		else:
+			if ac_player == null:
+				ac_player = AudioStreamPlayer.new()
+				ac_player.bus = "voice"
+				add_child(ac_player)
+			ac_player.stream = st
+			ac_player.play()
+			ac_busy_to = now + st.get_length() + AC_GAP
+		if ac_q.is_empty():
+			plog("spoken scores: %d words played" % ac_n)

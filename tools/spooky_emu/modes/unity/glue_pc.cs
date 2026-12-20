@@ -627,6 +627,59 @@ public static class Glue {
     }
 
     public static AudioSource VoiceChannel() { var g = G; return g != null && g.soundmanager != null ? g.soundmanager.voice_channel : null; }
+
+    // PAD-2138: the game's colour writes to its LED boards, remapped for the operator's Color Blind row (Unity's
+    // main thread).
+#if TCM
+    // Texas Chainsaw: pinAPI's four colour senders.
+    static readonly Dictionary<string, Detour> ac = new Dictionary<string, Detour>();
+    public static string AccessHook() {
+        Type B = typeof(byte), O = typeof(bool);
+        var got = new List<string>();
+        Ac(got, "led_color_send", "AcSet", B, B, B, B, B, O);
+        Ac(got, "pulseLightSend", "AcPulse", B, B, B, B, B, B, O);
+        Ac(got, "blinkLightSend", "AcBlink", B, B, B, B, B, B, O);
+        Ac(got, "set_all_leds", "AcAll", B, B, B, O);
+        return PadAccess.Got(got);
+    }
+    static void Ac(List<string> got, string name, string ours, params Type[] args) {
+        var d = PadAccess.Hook(typeof(pinAPI), name, args, ours, got);
+        if (d != null) ac[name] = d;
+    }
+    static void AcSet(byte w, byte r, byte g, byte b, byte n, bool o) { PadAccess.Colour(w, ref r, ref g, ref b); PadAccess.Pass(ac["led_color_send"], () => pinAPI.led_color_send(w, r, g, b, n, o)); }
+    static void AcPulse(byte w, byte r, byte g, byte b, byte sp, byte n, bool o) { PadAccess.Colour(w, ref r, ref g, ref b); PadAccess.Pass(ac["pulseLightSend"], () => pinAPI.pulseLightSend(w, r, g, b, sp, n, o)); }
+    static void AcBlink(byte w, byte r, byte g, byte b, byte sp, byte n, bool o) { PadAccess.Colour(w, ref r, ref g, ref b); PadAccess.Pass(ac["blinkLightSend"], () => pinAPI.blinkLightSend(w, r, g, b, sp, n, o)); }
+    static void AcAll(byte r, byte g, byte b, bool o) { PadAccess.Colour("all", ref r, ref g, ref b); PadAccess.Pass(ac["set_all_leds"], () => pinAPI.set_all_leds(r, g, b, o)); }
+#else
+    // Halloween and Ultraman: every message to the board goes through Pinotar.pinotar_send.  The colour ones
+    // (3C cmd tag led r g b ...) and the light-show frames (3C 3E FB part, then 20 r g b) are remapped in a copy;
+    // the game's own array is left as it is.
+    static Detour acSend;
+    public static string AccessHook() {
+        var got = new List<string>();
+        acSend = PadAccess.Hook(typeof(Pinotar), "pinotar_send", new[] { typeof(byte[]) }, "AcSend", got);
+        return PadAccess.Got(got);
+    }
+    static void AcSend(byte[] cmd) {
+        byte[] c = cmd;
+        if (PadAccess.Cvd != 0 && cmd != null && cmd.Length >= 7 && cmd[0] == 0x3C) {
+            int k = cmd[1];
+            if (k == 0x3E && cmd[2] == 0xFB) {
+                for (int i = 4, led = cmd[3] * 20; i + 2 < cmd.Length; i += 3, led++) c = AcAt(cmd, c, i, led);
+            } else if ((k >= 0x30 && k <= 0x33) || k == 0x36 || k == 0x37)
+                c = AcAt(cmd, c, 4, cmd[3]);
+        }
+        PadAccess.Pass(acSend, () => Pinotar.pinotar_send(c));
+    }
+    static byte[] AcAt(byte[] cmd, byte[] c, int i, int led) {
+        byte r = c[i], g = c[i + 1], b = c[i + 2];
+        PadAccess.Colour(led, ref r, ref g, ref b);
+        if (r == c[i] && g == c[i + 1] && b == c[i + 2]) return c;
+        if (c == cmd) c = (byte[])cmd.Clone();
+        c[i] = r; c[i + 1] = g; c[i + 2] = b;
+        return c;
+    }
+#endif
     public static List<AudioSource> MusicSources() {
         var sm = audioHelper.manager;
         if (sm == null) return new List<AudioSource>();

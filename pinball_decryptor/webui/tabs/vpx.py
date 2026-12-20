@@ -61,6 +61,14 @@ INTRO = ("Play a Visual Pinball table with the real game behind it: the "
 BRIDGED = ("spike2", "spike1", "spike3", "spooky")
 
 
+#: PAD-2226 (David, 2026-12-20: "Show visual pinball support is deprecated so
+#: we stop getting questions and requests for it"): the notice at the head of
+#: the tab, and the one wording the help and README repeat.
+DEPRECATED = ("PAD is no longer developing Visual Pinball support. What is here keeps working as it is, "
+              "but there will be no new tables, maps, platforms or fixes for it, and VPX questions and "
+              "requests sent to PAD are not answered. For help, tables and maps, go to the spike2-vpx "
+              "and Unspike communities. They are not part of PAD.")
+
 #: PAD-943: the other platforms' tables, where their authors put them
 CATALOG_TIP = ("Every modern platform the app reads, and the Visual Pinball tables of its games: "
                "where each one is downloaded, who made it, and what plays behind it. A Spike 1 or Spike 3 "
@@ -95,7 +103,7 @@ MAPPING_STEPS = (
     "Start from the app's map for that game (a starting point, no longer updated), or save the starter map the check offers.",
     "Fix the gaps one at a time, with the commands in the prompt below. Patch the table again and play it after each change.",
     "When it plays right, click Add a map file to use it, then Share a map to save it as one .zip.",
-    "Post the .zip where people share tables: the spike2-vpx or Unspike community, or the app's Discord.",
+    "Post the .zip where people share tables: the spike2-vpx or Unspike community.",
 )
 #: PAD-2097: a prompt to paste into Claude (or any AI chat) that walks a
 #: non-programmer through making a map with the kit's own commands
@@ -118,7 +126,7 @@ How PAD maps work (read the kit's guide if you can: tools/spike2_emu/vpx/README.
   - padvpx add-map "<my map.json>" checks a map and puts it in my maps folder (the app's "Add a map file" button does the same).
   - padvpx share-map <game> saves my map and a note on the table it fits as one .zip to share (the app's "Share a map" button does the same).
 
-Start by asking me which game and table I have and what is wrong or missing. Then run the checklist and work through the gaps one at a time. After each change, patch the table again and test it in Visual Pinball before the next one. When it works, help me add the map, share it as a .zip, and write a short note on what I changed, so I can post it in the spike2-vpx or Unspike community or the PAD Discord."""
+Start by asking me which game and table I have and what is wrong or missing. Then run the checklist and work through the gaps one at a time. After each change, patch the table again and test it in Visual Pinball before the next one. When it works, help me add the map, share it as a .zip, and write a short note on what I changed, so I can post it in the spike2-vpx or Unspike community."""
 
 AUTHORS_TITLES_TIP = ("The titles whose game has run on this PC: the checklist is read from the "
                       "game's own tables, which the emulator writes on a title's first run. Play a "
@@ -228,7 +236,7 @@ class VpxTab(TabService):
         note = ("Visual Pinball runs on Windows only." if not ok else
                 "The Visual Pinball kit is missing from tools/spike2_emu/vpx; "
                 "this install looks incomplete." if missing else "")
-        self.set(intro=INTRO, tables_tip=TABLES_TIP, cards_tip=CARDS_TIP,
+        self.set(intro=INTRO, deprecated=DEPRECATED, tables_tip=TABLES_TIP, cards_tip=CARDS_TIP,
                  # PAD-2097: the player's own maps, and how to make one
                  maps_tip=MAPS_TIP, maps_community=MAPS_COMMUNITY, maps_folder=os.path.join(os.path.expanduser("~"), ".pad-vpx", "maps"),
                  maps=[], mapping_steps=list(MAPPING_STEPS), mapping_prompt=MAPPING_PROMPT,

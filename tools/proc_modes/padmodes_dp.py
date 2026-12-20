@@ -244,6 +244,7 @@ def _join(main):
     except Exception:
         log("the .stock files failed, the game's own modes run as they are: %s" % traceback.format_exc())
     pm.load_levels(title, pm.MODE_DIR)              # PAD-2130: handicap and difficulty
+    pm.load_idle(title)                             # PAD-2164: the Inactivity Pauses Timers row, before the runtime
     port = os.environ.get("PADMODES_PORT", "")
     fd = pm.make_feed(pm.MODE_DIR)
     if not modes and not port and fd is None:
@@ -253,7 +254,7 @@ def _join(main):
     rt = make_runtime(g, modes, title, port)
     _state["rt"] = rt
     pm._state.update(runtime=rt, made=True)
-    if pm.LEVELS["hc_on"] or pm.LEVELS["df_on"]:   # PAD-2130: the operator's page, in attract
+    if pm.LEVELS["hc_on"] or pm.LEVELS["df_on"] or pm.IDLE["on"]:   # PAD-2130, PAD-2164: the operator's page
         try:
             _state["page"] = make_page(g)
         except Exception:

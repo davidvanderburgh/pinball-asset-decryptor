@@ -133,6 +133,16 @@ def test_godot_and_proc_pause_the_game_and_leave_its_own_pause_alone():
     assert "pause_timers" in p
 
 
+def test_dutch_pinball_join_reads_the_row_before_the_runtime():
+    # The Big Lebowski joins through padmodes_dp.py, not padmodes_proc.attach: without load_idle there the runtime
+    # watches only the modes' own switches and never pauses (rig, 2026-12-20)
+    d = _src("tools", "proc_modes", "padmodes_dp.py")
+    join = d[d.index("def _join("):d.index("def _stock(")]
+    assert "pm.load_idle(title)" in join
+    assert join.index("pm.load_idle(title)") < join.index("make_runtime(")
+    assert 'pm.IDLE["on"]' in join[join.index("make_runtime("):]       # the page opens for the row alone
+
+
 def test_modes_md_documents_it():
     s = _src("tools", "jjp_emu", "MODES.md")
     i = s.index("## Inactivity pauses timers (PAD-2164)")

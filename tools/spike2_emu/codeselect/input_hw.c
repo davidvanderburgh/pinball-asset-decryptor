@@ -73,6 +73,14 @@ struct hw {
     int cab_valid;
     int spi_logged;
     unsigned char tx7;                     /* the cabinet output byte: SPI_TX7_AMP, or PAD_SPI_TX7 */
+    /* START's place (node 1 bit 11 on every full-size Spike 2; node 8 bit 39
+     * / 35 on the Jurassic Park / Star Wars Home Editions, which have no node
+     * 1 board at all, PAD-2217), and whether node 1 is read: not when START
+     * is elsewhere and the cabinet has no Action button - a missing board
+     * would only log scan failures for as long as the menu is up */
+    int start_node, start_bit;
+    int action;
+    int scan1;
     /* THE INPUT THREAD - the game's own layout (its node-bus and SPI loops
      * are threads): the scan runs on its own, at its own cadence, and a
      * long frame in the menu loop (a decode, an upload) can no longer
@@ -293,6 +301,11 @@ static void preamble(struct hw *h, int full)
     xchg(h, "f0 22", 0, f0_22, sizeof f0_22, 0, NULL);
     /* 5. identity of the two boards we scan (pure reads) */
     for (i = 0; i < 2; i++) {
+        if (nodes[i] == NODE_START && !h->scan1) {
+            sel_log("nb: node 1 not read (START at node %d bit %d, no Action button)",
+                    h->start_node, h->start_bit);
+            continue;
+        }
         if (xchg(h, "fe", nodes[i], fe, sizeof fe, 11, r) == 11) {
             sel_log("nb: node %d identity fw %d.%d.%d part 0x%02x%02x%02x%02x board 0x%02x%02x variant %d",
                     nodes[i], r[1], r[2], r[3], r[7], r[6], r[5], r[4], r[9], r[8], r[10]);
@@ -322,6 +335,7 @@ static void preamble(struct hw *h, int full)
         xchg(h, "46", NODE_FLIPPERS, n8_46, sizeof n8_46, 0, NULL);
         xchg(h, "72", NODE_FLIPPERS, n8_72, sizeof n8_72, 0, NULL);
         xchg(h, "48", NODE_FLIPPERS, n8_48, sizeof n8_48, 0, NULL);
+        if (!h->scan1) return;
         xchg(h, "ff", NODE_START, ff, sizeof ff, 8, r);
         xchg(h, "14", NODE_START, n1_14a, sizeof n1_14a, 0, NULL);
         xchg(h, "14", NODE_START, n1_14b, sizeof n1_14b, 0, NULL);
@@ -421,13 +435,15 @@ static void scan_node(struct hw *h, int slot, long long now)
     if (node == NODE_FLIPPERS) {
         input_sample(&h->base, KEY_OF(EV_RIGHT), !((r[3] >> 0) & 1));   /* bit 24 */
         input_sample(&h->base, KEY_OF(EV_LEFT),  !((r[3] >> 1) & 1));   /* bit 25 */
-    } else {
-        input_sample(&h->base, KEY_OF(EV_START),  !((r[1] >> 3) & 1));  /* bit 11 */
-        /* the lockdown-bar button, node 1 bit 2 on every Spike 2 list on this
-         * disk (30 of 31; the beatles list has no such row) - padglhost's
-         * cab_wire table resolves it the same way */
-        input_sample(&h->base, KEY_OF(EV_ACTION), !((r[0] >> 2) & 1));  /* bit 2 */
     }
+    if (node == h->start_node)
+        input_sample(&h->base, KEY_OF(EV_START), !((r[h->start_bit >> 3] >> (h->start_bit & 7)) & 1));
+    /* the lockdown-bar button, node 1 bit 2 on every Spike 2 list on this
+     * disk that has one - padglhost's cab_wire table resolves it the same
+     * way.  The beatles, Iron Maiden and the Home Editions have none: their
+     * card says action=off */
+    if (node == NODE_START && h->action)
+        input_sample(&h->base, KEY_OF(EV_ACTION), !((r[0] >> 2) & 1));  /* bit 2 */
 }
 
 static void hw_poll(struct input *in, long long now)
@@ -435,7 +451,7 @@ static void hw_poll(struct input *in, long long now)
     struct hw *h = (struct hw *)in;
     if (h->fd >= 0 && now >= h->next_scan) {
         scan_node(h, 0, now);
-        scan_node(h, 1, now);
+        if (h->scan1) scan_node(h, 1, now);
         h->next_scan = now + SCAN_MS;
     }
     if (h->spi >= 0 && now >= h->next_spi) {
@@ -601,6 +617,19 @@ struct input *input_hw_open(const struct input_cfg *cfg)
     input_base_init(&h->base, &hw_ops);
     h->fd = -1;
     h->spi = -1;
+    if (cfg->start_node == NODE_FLIPPERS && cfg->start_bit >= 0 && cfg->start_bit <= 63) {
+        h->start_node = NODE_FLIPPERS;
+        h->start_bit = cfg->start_bit;
+    } else {
+        h->start_node = NODE_START;
+        h->start_bit = cfg->start_node == NODE_START && cfg->start_bit >= 0 && cfg->start_bit <= 63
+                       ? cfg->start_bit : 11;
+    }
+    h->action = !cfg->no_action;
+    h->scan1 = h->start_node == NODE_START || h->action;
+    if (!h->action) h->base.present[KEY_OF(EV_ACTION)] = 0;
+    sel_log("hw: START at node %d bit %d, Action button %s", h->start_node, h->start_bit,
+            h->action ? "at node 1 bit 2" : "none (action=off)");
     cpu_gpio_raise(cfg->nodebus ? cfg->nodebus : "/dev/ttymxc1");
     tty_setup(h, cfg->nodebus ? cfg->nodebus : "/dev/ttymxc1");
     preamble(h, cfg->preamble_full);

@@ -1439,17 +1439,22 @@ static void binds_playfield(int n)
  * the item-49 withhold gate, and Start-on-a-first-run must keep working on
  * the compiled ids until the table lands (the 2 s poll then re-resolves and
  * re-exports). A wire missing from a list keeps its compiled id - today's
- * behaviour, stated in the log. */
-static const struct { const char *what; short node, bit; } cab_wire[] = {
-    { "Service Select",   0,  8 },
-    { "Service Plus",     0,  9 },
-    { "Service Minus",    0, 10 },
-    { "Service Back",     0, 11 },
-    { "Start Button",     1, 11 },
-    { "Left Coin",        1, 16 },
-    { "Action Button",    1,  2 },   /* = LOCKDOWN BUTTON on older lists */
-    { "Tilt Pendulum",    1, 14 },
-    { "Coin Door Closed", 0, 23 },   /* the interlock the C toggle holds */
+ * behaviour, stated in the log.
+ * PAD-2217: START alone also has a whole-name fallback, used only when its
+ * wire is missing.  The two Home Editions (jurassic_park_the_pin,
+ * star_wars_elg) have no node 1 board; their "START BUTTON" sits on node 8
+ * (bit 39 / bit 35).  Whole name, not a substring: 26 lists also carry a
+ * "TOURNAMENT START BUTTON". */
+static const struct { const char *what; short node, bit; const char *name; } cab_wire[] = {
+    { "Service Select",   0,  8, NULL },
+    { "Service Plus",     0,  9, NULL },
+    { "Service Minus",    0, 10, NULL },
+    { "Service Back",     0, 11, NULL },
+    { "Start Button",     1, 11, "START BUTTON" },
+    { "Left Coin",        1, 16, NULL },
+    { "Action Button",    1,  2, NULL },   /* = LOCKDOWN BUTTON on older lists */
+    { "Tilt Pendulum",    1, 14, NULL },
+    { "Coin Door Closed", 0, 23, NULL },   /* the interlock the C toggle holds */
 };
 
 static void binds_cabinet(int n)
@@ -1463,6 +1468,15 @@ static void binds_cabinet(int n)
         for (k = 0; k < n; k++)
             if (sw_node[k] == cab_wire[w].node &&
                 sw_bit[k]  == cab_wire[w].bit) break;
+        if (k == n && cab_wire[w].name) {
+            for (k = 0; k < n; k++)
+                if (!strcmp(sw_nm[k], cab_wire[w].name)) break;
+            if (k < n)
+                fprintf(stderr, "[padglhost] cabinet %-16s not at node %d bit %d: "
+                        "\"%s\" at node %d bit %d, by name\n", binds[i].what,
+                        cab_wire[w].node, cab_wire[w].bit, cab_wire[w].name,
+                        sw_node[k], sw_bit[k]);
+        }
         if (k == n) {
             fprintf(stderr, "[padglhost] cabinet %-16s (node %d bit %d) not "
                     "in this title's list: id stays %d\n", binds[i].what,

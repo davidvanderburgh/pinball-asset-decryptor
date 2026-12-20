@@ -21,7 +21,13 @@ answers the wire protocol the way the boards + netbridge do (read_nodebus.md):
 
 Every frame is logged ('TX' = what the client sent, 'RX' = the reply).
 
+--home-start BIT is a Home Edition cabinet (PAD-2217): no node 1 board at all
+(frames to node 1 are never answered and the bare poll never names it), and
+START is node 8 bit BIT (39 on Jurassic Park Home, 35 on Star Wars Home),
+released = 1 at rest like every other button.
+
   fakebus.py [--control FILE] [--log FILE] [--path-file FILE] [--idle SEC] [--max SEC]
+             [--home-start BIT]
 """
 import argparse
 import os
@@ -111,6 +117,11 @@ class FakeBus:
                 sw[3] &= ~0x02
             if "right" in p:
                 sw[3] &= ~0x01
+            hb = self.args.home_start
+            if hb is not None:
+                sw[hb >> 3] |= 1 << (hb & 7)        # released
+                if "start" in p:
+                    sw[hb >> 3] &= ~(1 << (hb & 7))
             return bytes(sw)
         if node == 1:
             sw = bytearray(REST1)
@@ -125,6 +136,8 @@ class FakeBus:
     def reply_addressed(self, node, payload, reply_len):
         if reply_len == 0 or not payload:
             return None
+        if node == 1 and self.args.home_start is not None:
+            return None                         # a Home Edition has no node 1 board
         pl = reply_len - 2
         cmd = payload[0]
         if cmd == 0x11:
@@ -142,7 +155,8 @@ class FakeBus:
 
     def reply_unaddressed(self, cmd, payload):
         if cmd == 0x00:
-            n = POLL_CYCLE[self.poll_i % len(POLL_CYCLE)]
+            cycle = [8, 0] if self.args.home_start is not None else POLL_CYCLE
+            n = cycle[self.poll_i % len(cycle)]
             self.poll_i += 1
             return bytes([n])
         if cmd == 0x0a:
@@ -232,6 +246,8 @@ def main():
     ap.add_argument("--path-file", default=None, help="also write the slave path here")
     ap.add_argument("--idle", type=float, default=0, help="exit after SEC without traffic (0 = never)")
     ap.add_argument("--max", type=float, default=120, help="exit after SEC total (0 = never)")
+    ap.add_argument("--home-start", type=int, default=None, metavar="BIT",
+                    help="a Home Edition: no node 1, START at node 8 bit BIT (0-63)")
     args = ap.parse_args()
     FakeBus(args).run()
 

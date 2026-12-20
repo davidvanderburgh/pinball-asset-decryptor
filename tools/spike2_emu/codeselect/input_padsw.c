@@ -20,6 +20,10 @@
  * substring would also hit the 'TOURNAMENT START BUTTON' that 26 of those
  * lists carry, so nothing here matches loosely.
  *
+ * START has the same kind of fallback, "START BUTTON" as a whole name, for
+ * the two Home Editions (jurassic_park_the_pin, star_wars_elg): they have no
+ * node 1 board, and their START sits on node 8 (bit 39 / bit 35, PAD-2217).
+ *
  * THE SAME BUTTONS ARE ALSO READ BY NAME, and that is what makes the menu
  * usable on a title's FIRST run. Everything above needs the title's switch
  * list, which is built from the game's own run - and this menu runs BEFORE that
@@ -82,6 +86,8 @@ struct ps {
 
 /* the spellings the Action button's row carries, for the name fallback */
 static const char *const action_names[] = { "ACTION BUTTON", "LOCKDOWN BUTTON", NULL };
+/* ...and START's, for the Home Editions, whose START is not at node 1 bit 11 */
+static const char *const start_names[] = { "START BUTTON", NULL };
 
 static const struct {
     int node, bit;
@@ -89,7 +95,7 @@ static const struct {
     const char *const *alias;         /* names to accept when the wire is absent */
 } wire[KEY_COUNT] = {
     { 8, 25, "left",   NULL }, { 8, 24, "right",  NULL },
-    { 1, 11, "start",  NULL }, { 1,  2, "action", action_names },
+    { 1, 11, "start",  start_names }, { 1,  2, "action", action_names },
     { 0,  8, "select", NULL }, { 0,  9, "plus",   NULL },
     { 0, 10, "minus",  NULL }, { 0, 11, "back",   NULL }
 };
@@ -264,7 +270,7 @@ static int table_load(struct ps *p)
          * the Action button carries names, and only it can be absent: the
          * beatles list has no lockdown row at all, and there id 34 is the
          * START button, which would have fired twice per press. */
-        else if (wire[k].alias) p->id[k] = -1;
+        else if (wire[k].alias == action_names) p->id[k] = -1;
         r = snprintf(buf + n, sizeof buf - (size_t)n, " %s %d%s", wire[k].name, p->id[k],
                      from_name[k] ? " (by name)" : "");
         if (r < 0 || r >= (int)sizeof buf - n) break;      /* cannot happen; never overrun */

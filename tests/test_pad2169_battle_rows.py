@@ -13,18 +13,22 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _fn(src, name):
-    i = src.index("static void %s(" % name) if "static void %s(" % name in src else src.index(" %s(" % name)
+    import re
+    m = re.search(r"static void %s\([^;{]*\)\s*\{" % name, src) or re.search(r" %s\([^;{]*\)\s*\{" % name, src)
+    i = m.start()                                               # the definition, not a forward declaration
     return src[i:src.index("\n}\n", i)]
 
 
 def test_rows_fit_the_machine_and_the_menu_tables():
-    assert sb.ROW_KEYS == ("battle_menu", "battle_rounds", "battle_combo", "battle_power")
+    assert sb.ROW_KEYS == ("battle_menu", "battle_rounds", "battle_combo", "battle_power", "battle_allies",
+                          "battle_tourney")
     for key, (caption, label, cfg, values, default, opts, help_line, tip) in sb.ROWS.items():
         assert len(help_line) <= 63 and caption.isupper() and cfg.endswith(".cfg") and tip
         assert 1 <= default <= values
         assert caption in [v[1] for v in ms.SETTINGS.values()]
     assert sb.ROWS["battle_rounds"][3:5] == (3, 3)                       # 1 to 3 rounds, 3 by default
-    assert all(sb.ROWS[k][5].get("onoff") and sb.ROWS[k][4] == 2 for k in ("battle_menu", "battle_combo", "battle_power"))
+    assert all(sb.ROWS[k][5].get("onoff") and sb.ROWS[k][4] == 2 for k in ("battle_menu", "battle_combo", "battle_power",
+                                                                              "battle_allies", "battle_tourney"))
     assert list(sm.ENGINE_ORDER).index("battle_idle") + 1 == list(sm.ENGINE_ORDER).index("battle_menu")
 
 
@@ -42,12 +46,18 @@ def test_rows_follow_the_battle_and_drop_combo_without_combos(tmp_path, monkeypa
     assert en._battle_row_jobs(proj, None) == []                         # no battle: no rows
     sb.save(proj, dict(sb.defaults("godzilla_le"), on=True))
     monkeypatch.setattr(bb, "game_and_port", lambda _p: ("godzilla_le", "x.port"))
-    assert [j.KEY for j in en._battle_row_jobs(proj, None)] == list(sb.ROW_KEYS)
+    rows = ["battle_menu", "battle_rounds", "battle_combo", "battle_power"]
+    assert [j.KEY for j in en._battle_row_jobs(proj, None)] == rows       # PAD-2078 round 18: allies, tournament off
     from pinball_decryptor.core import staged_changes
     data = staged_changes.load(proj)
     data[sb.STAGED_KEY]["combo"] = dict(data[sb.STAGED_KEY].get("combo") or {}, on=False)
     staged_changes.save(proj, data)
     assert [j.KEY for j in en._battle_row_jobs(proj, None)] == ["battle_menu", "battle_rounds", "battle_power"]
+    data = staged_changes.load(proj)
+    data[sb.STAGED_KEY].update(allies_on=True, tournament=True)
+    staged_changes.save(proj, data)
+    assert [j.KEY for j in en._battle_row_jobs(proj, None)] == ["battle_menu", "battle_rounds", "battle_power",
+                                                                "battle_allies", "battle_tourney"]
 
 
 def test_write_puts_a_cfg_per_row_and_the_installer_takes_them(tmp_path):
@@ -57,10 +67,11 @@ def test_write_puts_a_cfg_per_row_and_the_installer_takes_them(tmp_path):
     assert names == ["battlemenu.cfg", "battlerounds.cfg"]               # no place, no file
     assert "setting 0x1238" in open(os.path.join(str(tmp_path), "battlerounds.cfg")).read()
     inst = open(os.path.join(ROOT, "tools", "spike2_emu", "mode_install.py"), encoding="utf-8").read()
-    for cfg in ("battlemenu.cfg", "battlerounds.cfg", "battlecombo.cfg", "battlepower.cfg"):
+    for cfg in ("battlemenu.cfg", "battlerounds.cfg", "battlecombo.cfg", "battlepower.cfg", "battleallies.cfg",
+                "battletourney.cfg"):
         assert '"%s"' % cfg in inst
     for sh in ("cardmodes.sh", "tryit.sh"):
-        assert '"$DUMP"/battle[mrcp]*.cfg' in open(os.path.join(ROOT, "tools", "spike2_emu", "modes", sh),
+        assert '"$DUMP"/battle[amrcpt]*.cfg' in open(os.path.join(ROOT, "tools", "spike2_emu", "modes", sh),
                                                    encoding="utf-8").read()
 
 

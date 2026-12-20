@@ -292,6 +292,43 @@ public static class Glue {
     }
 
     public static AudioSource VoiceChannel() { return Media.voice_channel; }
+
+    // PAD-2138: the game's colour writes to its LED boards, remapped for the operator's Color Blind row.  The
+    // game's serial worker thread sends each changed LED with SerialWriteQueue.updateLight; it is done here in
+    // its place, as the game does it, with the colour remapped on the way.  The LED's own colours are left
+    // alone, so the game's change checks still work.  The service menu's own direct writes to Warden are not
+    // remapped.
+    const BindingFlags acPriv = BindingFlags.Instance | BindingFlags.NonPublic;
+    static readonly FieldInfo acSerial = typeof(SerialWriteQueue).GetField("serial", acPriv),
+                              acRunning = typeof(SerialWriteQueue).GetField("running", acPriv);
+    static SerialWriteQueue acQueue;
+    static System.IO.Ports.SerialPort acPort;
+    public static string AccessHook() {
+        if (acSerial == null || acRunning == null) throw new Exception("SerialWriteQueue is not as it was");
+        var got = new List<string>();
+        PadAccess.Hook(typeof(SerialWriteQueue), "updateLight", new[] { typeof(SerialLED) }, "AcUpdate", got);
+        return PadAccess.Got(got);
+    }
+    static void AcUpdate(SerialWriteQueue self, SerialLED light) {
+        try {
+            if (self != acQueue) { acPort = (System.IO.Ports.SerialPort)acSerial.GetValue(self); acQueue = self; }
+            while (acPort.BytesToWrite > 0 && (bool)acRunning.GetValue(self)) System.Threading.Thread.Sleep(0);
+            Color c = light.rendered_color;
+            byte r0 = (byte)Mathf.Clamp(Mathf.RoundToInt(c.r * 255f), 0, 255), g0 = (byte)Mathf.Clamp(Mathf.RoundToInt(c.g * 255f), 0, 255),
+                 b0 = (byte)Mathf.Clamp(Mathf.RoundToInt(c.b * 255f), 0, 255), r = r0, g = g0, b = b0;
+            PadAccess.Colour(light.number, ref r, ref g, ref b);
+            if (r != r0 || g != g0 || b != b0) c = new Color(r / 255f, g / 255f, b / 255f, c.a);
+            byte n = (byte)light.number;
+            switch (light.rendered_firmware_effect.type) {
+                case SerialLED.FirmwareEffectTypes.NONE: Warden.set_led_full_color(n, c, false); break;
+                case SerialLED.FirmwareEffectTypes.BLINK: Warden.blink_led_full_color(n, c, (byte)light.rendered_firmware_effect.speed, false); break;
+                case SerialLED.FirmwareEffectTypes.BREATHE: Warden.breathe_led_full_color(n, c, false); break;
+                case SerialLED.FirmwareEffectTypes.RAINBOW: Warden.rainbow_led(n, false); break;
+                default: Debug.LogError("LED '" + light.name + "': Unrecognized firmware effect"); return;
+            }
+            light.needsWardenUpdate = false;
+        } catch (Exception) { }
+    }
     public static List<AudioSource> MusicSources() {
         return new List<AudioSource> { Media.primary_music_channel, Media.secondary_music_channel };
     }

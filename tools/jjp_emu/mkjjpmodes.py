@@ -246,7 +246,8 @@ def stick(a):
                 and not os.path.isfile(os.path.join(a.modes, SOUNDS_CFG)) \
                 and not os.path.isfile(os.path.join(a.modes, LIGHTS_FILE)) \
                 and not os.path.isfile(os.path.join(a.modes, SEED_FILE)) \
-                and not attract_items(a.modes):     # PAD-2135 clips, PAD-2139 light shows, PAD-2140 default settings, PAD-2136 attract items: alone too
+                and not access_on(a.modes) \
+                and not attract_items(a.modes):     # PAD-2138 accessibility, PAD-2135 clips, PAD-2139 light shows, PAD-2140 default settings, PAD-2136 attract items: alone too
             raise Refused("no .mode files in %s" % a.modes)
         tc = os.path.join(a.modes, "title.cfg")
         if not game and os.path.isfile(tc):
@@ -478,6 +479,8 @@ TITLE_KEYS = collections.OrderedDict([
     ("competition", "competition"),
     # PAD-2132: a player picks one mode on the attract menu and plays only it (MODES.md "Practice mode")
     ("practice", "practice"),
+    # PAD-2138: colour-blind insert colours and spoken scores (MODES.md "Accessibility")
+    ("colour_blind", "colour_blind"), ("spoken_scores", "spoken_scores"),
     # PAD-2136: the owner's photos, clips and text cards, a round of them in the game's attract
     # (MODES.md "Your photos, clips and text cards in attract")
     ("attract_item", "attract_item"), ("attract_every", "attract_every"), ("attract_champions", ("on", "off")),
@@ -837,6 +840,76 @@ def practice_rows(title_cfg):
     return rows
 
 
+# ---- PAD-2138: accessibility (colour-blind insert colours, spoken scores) ----------------------------------------
+# The same rows on every runtime (jjpmodes.c acc_rows, the Spooky and PB settings pages): MODES.md "Accessibility".
+# The presets, the remap and the words are pinball_decryptor/core/accessibility.py's (this file runs without the app;
+# tests/test_pad2138_accessibility.py pins them together).
+ACCESS_HEADING = "ACCESSIBILITY"
+CVD_CHOICES = ("off", "red_green", "blue_yellow")
+CVD_NAMES = ("Off", "Red-Green", "Blue-Yellow")
+SPOKEN_NAMES = ("Off", "On")
+#: the rows (jjpmodes.c acc_rows, word for word): key, label, help without its "<default> by default."
+CVD_ROW = ("colorblind", "Color Blind", "Recolors inserts for color blindness.")
+SPOKEN_ROW = ("spoken", "Spoken Scores", "Says each player's score at ball end.")
+#: the number words a score is said in (core/accessibility.py WORDS), shipped as speak/speak_NN_<word>.wav
+SPEAK_DIR = "speak"
+SPEAK_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
+               "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+               "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "million",
+               "billion", "player", "points")
+
+
+def parse_colour_blind(v):
+    """title.cfg `colour_blind = off | red_green | blue_yellow` -> (problem or None, 0..2)."""
+    w = (v or "").strip().lower().replace("-", "_")
+    if w in ("", "off", "no"):
+        return None, 0
+    if w in CVD_CHOICES:
+        return None, CVD_CHOICES.index(w)
+    return "must be off, red_green or blue_yellow", None
+
+
+def parse_spoken(v):
+    """title.cfg `spoken_scores = on | off` -> (problem or None, on)."""
+    w = (v or "").strip().lower()
+    if w in ("", "off", "no"):
+        return None, False
+    if w in ("on", "yes"):
+        return None, True
+    return "must be on or off", None
+
+
+def speak_file(i):
+    return "speak_%02d_%s.wav" % (i, SPEAK_WORDS[i])
+
+
+def access_on(mode_dir):
+    """Whether *mode_dir*'s title.cfg asks for the colour-blind colours or spoken scores (so a build with no modes still
+    goes)."""
+    p = os.path.join(mode_dir, "title.cfg")
+    if not os.path.isfile(p):
+        return False
+    with open(p, encoding="utf-8", errors="replace") as f:
+        t = {k: v for _n, k, v in parse_cfg(f.read())}
+    return bool(parse_colour_blind(t.get("colour_blind", ""))[1] or parse_spoken(t.get("spoken_scores", ""))[1])
+
+
+def access_rows(title_cfg):
+    """[{key, label, values, default, help}]: the Color Blind row (starting on title.cfg's preset) and the Spoken
+    Scores row (Off by default) when *title_cfg* (a dict) asks for them."""
+    rows = []
+    bad, cvd = parse_colour_blind(title_cfg.get("colour_blind", ""))
+    if not bad and cvd:
+        d = CVD_NAMES[cvd]
+        rows.append({"key": CVD_ROW[0], "label": CVD_ROW[1], "values": list(CVD_NAMES), "default": d,
+                     "help": stock_help(CVD_ROW[2], d)})
+    bad, on = parse_spoken(title_cfg.get("spoken_scores", ""))
+    if not bad and on:
+        rows.append({"key": SPOKEN_ROW[0], "label": SPOKEN_ROW[1], "values": list(SPOKEN_NAMES), "default": "Off",
+                     "help": stock_help(SPOKEN_ROW[2], "Off")})
+    return rows
+
+
 # ---- PAD-2133: saved progress (a blocks variable kept over games and power cycles) -------------------------------
 # The row is on when a mode's code saves progress (it calls jm_saved_put: a blocks mode with a saved or saved_all
 # variable) or title.cfg says saved_progress = on.  Clear empties the machine's store, then the row reads Keep again.
@@ -951,6 +1024,10 @@ def check_value(kind, v, port=None):
         return None if (v or "").strip().lower() in ("on", "off", "yes", "no", "") else "must be on or off"
     if kind == "practice":
         return parse_practice(v)[0]
+    if kind == "colour_blind":                      # PAD-2138
+        return parse_colour_blind(v)[0]
+    if kind == "spoken_scores":
+        return parse_spoken(v)[0]
     if kind == "online":
         return parse_online(v)[0]
     if kind == "stock_setting":
@@ -1670,7 +1747,8 @@ def folder_files(mode_dir):
     (<name>.so, PAD-1384; its .cpp and blocks stay home) and every video mode's built files (its
     <slug>.vmpack and .vmcfg beside its pictures, sounds and clips, PAD-1674; its document stays home)
     and the score feed's scorefeed.cfg (PAD-2101), the default settings' pad_defaults.seed (PAD-2140), random
-    clips' clips.cfg with clips/<file> (PAD-2135), and the title's light shows, lights.show (PAD-2139)."""
+    clips' clips.cfg with clips/<file> (PAD-2135), the title's light shows, lights.show (PAD-2139), and the spoken
+    scores' words, speak/<word file> (PAD-2138)."""
     out = []
     for fn in sorted(os.listdir(mode_dir)):
         p = os.path.join(mode_dir, fn)
@@ -1686,7 +1764,16 @@ def folder_files(mode_dir):
     if os.path.isfile(os.path.join(mode_dir, SOUNDS_CFG)) and os.path.isdir(d):
         out += [(SOUNDS_DIR + "/" + fn, os.path.join(d, fn)) for fn in sorted(os.listdir(d))
                 if os.path.isfile(os.path.join(d, fn))]
+    out += speak_files(mode_dir)                       # PAD-2138: the spoken scores' words
     return out
+
+
+def speak_files(mode_dir):
+    """PAD-2138: ``[(path in the mode folder, file)]`` of the spoken scores' words (speak/speak_NN_<word>.wav, made by
+    the app with the computer's voice: pinball_decryptor/plugins/mode_access.py), all 34 or none."""
+    d = os.path.join(mode_dir, SPEAK_DIR)
+    got = [(SPEAK_DIR + "/" + speak_file(i), os.path.join(d, speak_file(i))) for i in range(len(SPEAK_WORDS))]
+    return got if all(os.path.isfile(p) for _n, p in got) else []
 
 
 def sha256_file(p):

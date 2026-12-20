@@ -1,0 +1,14 @@
+name = Rush
+title = SHOT RUSH
+start = left_return_lane right_return_lane
+start_count = 2
+shots = left_ramp_standup right_ramp_standup left_orbit
+points = 250000
+seconds = 25
+complete = 4
+complete_points = 2000000
+sound_start = tune_referee_hurryup
+sound_shot = vo_the_rock_peoples_jackpots
+sound_complete = fx_super_pop_bumpers_lit
+lamps = left_lane_arrow_lp right_lane_arrow_lp
+lamp_blink = 4

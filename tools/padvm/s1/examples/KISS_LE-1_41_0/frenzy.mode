@@ -1,0 +1,12 @@
+name = Frenzy
+title = TARGET FRENZY
+start = scoop_eject
+start_count = 3
+shots = center_drop_target light_lock_target_l light_lock_target_r
+points = 100000
+seconds = 20
+complete = 6
+complete_points = 1500000
+sound_start = tune_deuce_hurryup
+sound_shot = fx_grid_multiball_super_jackpot_award
+sound_complete = tune_super_scoring

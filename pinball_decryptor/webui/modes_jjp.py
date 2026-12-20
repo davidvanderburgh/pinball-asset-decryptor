@@ -108,6 +108,16 @@ class JjpModesMixin:
             self.log("JJP modes: %d default setting(s) and name(s) go with the modes." % n, "info")
         return n
 
+    def _jjp_access_words(self, label):
+        """PAD-2138: the spoken scores' words into the title's mode folder when its title.cfg asks for them
+        (plugins/mode_access.py), so the build carries them."""
+        from ..plugins import mode_access as MA
+        try:
+            return MA.sync(CM.title_dir(label), log=self.log)
+        except Exception as e:                              # noqa: BLE001
+            self.log("JJP modes: the spoken scores' words could not be made (%s)." % e, "warning")
+            return 0
+
     def _jjp_card(self):
         """The selected card (Select card's path), or ""."""
         v = getattr(self.window, "extract_input_var", None)
@@ -786,6 +796,7 @@ class JjpModesMixin:
         if not iso or not os.path.isfile(iso):
             raise ValueError("Pick the stock install ISO of %s under Build first: the game runs from it"
                              % CM.display_name(label))
+        self._jjp_access_words(label)
         seeded = self._jjp_seed_defaults(label)
         modes, problems = CM.check(label)
         if problems:
@@ -980,6 +991,7 @@ class JjpModesMixin:
             raise ValueError("Say where the new ISO goes first")
         if os.path.normcase(os.path.abspath(iso)) == os.path.normcase(os.path.abspath(out)):
             raise ValueError("The new ISO cannot replace the stock one")
+        self._jjp_access_words(label)
         self._jjp_seed_defaults(label)
         modes, problems = CM.check(label)
         if problems:
@@ -1175,6 +1187,7 @@ class JjpModesMixin:
                              "or delete its hotfix folder first" % path)
         rt_argv, rt = None, ""
         if action == "install":
+            self._jjp_access_words(label)
             seeded = self._jjp_seed_defaults(label)
             modes, problems = CM.check(label)
             if problems:

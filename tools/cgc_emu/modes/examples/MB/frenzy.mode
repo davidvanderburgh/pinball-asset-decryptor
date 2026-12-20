@@ -1,0 +1,10 @@
+name = Frenzy
+title = TARGET FRENZY
+start = left_loop_lo
+start_count = 3
+shots = drac_standup_top drac_standup_bot dracula_target l_up_dn_bank_tgt
+points = 100000
+seconds = 20
+complete = 6
+complete_points = 1500000
+sound_start = sound_016c

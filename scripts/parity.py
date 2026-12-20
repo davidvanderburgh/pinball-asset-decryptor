@@ -112,6 +112,7 @@ CORE_ROWS = [
     ("Score feed", _score_feed),
     ("Music modes", _music_modes),
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB
+    ("Accessibility", _core("accessibility")),  # PAD-1589 Stern, PAD-1607 Spike 3, PAD-2138 JJP, Spooky, PB
 ]
 
 #: rows that belong to one platform by nature: (row, platforms it is for, why)
@@ -127,7 +128,6 @@ NATIVE = [
 #: its cells turn into "on" by themselves and the entry here can go.
 PORTS = {
     "Replace Text": [("PAD-2159", ["SAM", "JJP", "Spooky", "BoF", "DP"])],
-    "Modes": [("PAD-2162", ["Spike 1", "CGC"])],
 }
 
 

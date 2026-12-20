@@ -1,0 +1,12 @@
+name = Frenzy
+title = TARGET FRENZY
+start = top_lane_2
+start_count = 3
+shots = standup_sw_rt_bott_1_pt standup_sw_rt_dual_front standup_sw_rt_dual_back standup_sw_rt_top_1_pt
+points = 100000
+seconds = 20
+complete = 6
+complete_points = 1500000
+sound_start = fx_game_start_startbutton_no_credits
+sound_shot = node_board_runtime_update_complete
+sound_complete = node_board_runtime_update_complete

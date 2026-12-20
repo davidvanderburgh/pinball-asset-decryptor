@@ -388,9 +388,85 @@ export function FightersDialog({ b, onClose }) {
   <//>`;
 }
 
+// round 18 (DoomWalrus666: "Allies - 3 per side to choose from, each player picks 1"; "a tournament, 1 character per
+// round"): the allies each player picks from, and the tournament entry on the start menu
+function ExtrasCard({ b, onAllies }) {
+  const c = b.cfg;
+  return html`<${Card} cls="po-opt" title="Allies and tournament">
+    <${Check} checked=${c.allies_on} wrap label="Allies"
+      title="After picking a fighter, each player picks an ally. The ally comes in by itself to help, when its trigger happens. The card gets a Battle Allies row in the operator menu (On by default)."
+      onChange=${(v) => set("allies_on", v)} />
+    ${c.allies_on ? html`<div class="row po-coop-btns">
+      <${Button} size="sm" icon="list" onClick=${onAllies}
+        title="The allies each player picks from: names, colors, what they do and when they come in.">Allies…<//>
+      <span class="small muted">${c.allies[0].length} for player 1, ${c.allies[1].length} for player 2</span>
+    </div>` : null}
+    <${Check} checked=${c.tournament} wrap label="Tournament"
+      title="Adds a Battle Tournament entry next to the battle on the start menu. Each player picks 3 fighters in order and uses one per round. Health is full again each round, and the player who wins more rounds wins. The card gets a Battle Tournament row in the operator menu (On by default)."
+      onChange=${(v) => set("tournament", v)} />
+  <//>`;
+}
+
+export function AlliesDialog({ b, onClose }) {
+  const [side, setSide] = useState(0);
+  const list = b.cfg.allies[side] || [];
+  const kinds = b.ally_kinds || [];
+  const trigs = b.triggers || [];
+  const kindOpts = kinds.map((a) => ({ value: a.key, label: a.label }));
+  const trigOpts = trigs.map((t) => ({ value: t.key, label: t.label }));
+  const at = (i, rest) => `allies.${side}.${i}.${rest}`;
+  return html`<${Modal} wide title="Allies" icon="star" onClose=${onClose}
+      footer=${html`<${Button} onClick=${onClose}>Close<//>`}>
+    <div class="row bt-sides" role="tablist">
+      ${[0, 1].map((k) => html`<${Button} key=${k} size="sm" kind=${side === k ? "primary" : ""} onClick=${() => setSide(k)}>
+        Player ${k + 1}: ${b.cfg.sides[k].title}<//>`)}
+      <span class="grow"></span>
+      ${list.length < (b.max_allies || 3) ? html`<${Button} size="sm" icon="plus"
+        onClick=${() => set(`allies.${side}.${list.length}`, { name: "NEW ALLY", color: side ? "#ff8040" : "#40ffc0" })}>Add ally<//>` : null}
+    </div>
+    <p class="hint">With one ally, it joins without a pick. With none, that player fights alone.</p>
+    <div class="bt-fighters">${list.map((a, i) => {
+      const k = kinds.find((x) => x.key === a.kind) || {};
+      const t = trigs.find((x) => x.key === a.trigger) || {};
+      return html`<div class="bt-fighter" key=${side + "-" + i} style=${`border-left:6px solid ${a.color}`}>
+        <div class="row" style="gap:6px">
+          <input type="color" class="bt-color" value=${a.color} title="The ally's color on its card and when it comes in."
+            onChange=${(e) => set(at(i, "color"), e.target.value)} />
+          <${Field} sm width=${150} value=${a.name} maxLength=${14} title="The ally's name, as the screen shows it."
+            onCommit=${(v) => { if (v !== a.name) set(at(i, "name"), v); }} />
+          <${FileBtn} path=${at(i, "picture")} kind="picture" file=${a.picture} label="Picture…"
+            tip="Pick a picture of the ally. With none, its card shows its color and name." />
+          <${FileBtn} path=${at(i, "sound")} kind="sound" file=${a.sound} label="Sound…"
+            tip="Pick a WAV sound that plays when the ally comes in." />
+          <span class="grow"></span>
+          <${Button} size="xs" kind="ghost" icon="x" title="Remove this ally." onClick=${() => set(`allies.${side}.${i}`, null)} />
+        </div>
+        <div class="row" style="gap:6px;margin-top:4px">
+          <span class="small muted">Does</span>
+          <${Select} sm width=${160} value=${a.kind} options=${kindOpts} onChange=${(v) => set(at(i, "kind"), v)} />
+          ${k.hi ? html`<${NumField} value=${a.value} path=${at(i, "value")} min=${k.lo} max=${k.hi} title=${"How strong: " + k.unit + "."} />
+            <span class="small muted">${k.unit}</span>` : null}
+          <span class="small muted bt-does">${k.does ? k.does.replace("{v}", a.value) : ""}</span>
+        </div>
+        <div class="row" style="gap:6px;margin-top:4px">
+          <span class="small muted">Comes in</span>
+          <${Select} sm width=${160} value=${a.trigger} options=${trigOpts} onChange=${(v) => set(at(i, "trigger"), v)} />
+          ${t.hi ? html`<${NumField} value=${a.tvalue} path=${at(i, "tvalue")} min=${t.lo} max=${t.hi} title=${t.unit} />
+            <span class="small muted">${t.unit}</span>` : null}
+          <span class="small muted">Times</span>
+          <${NumField} value=${a.uses} path=${at(i, "uses")} width=${52} min=${b.uses_min || 1} max=${b.uses_max || 3}
+            title="How many times the ally comes in during one battle." />
+          <span class="small muted bt-does">${t.when ? t.when.replace("{v}", a.tvalue) : ""}</span>
+        </div>
+      </div>`;
+    })}</div>
+  <//>`;
+}
+
 export function BattlePage({ p }) {
   const b = p.battle || {};
   const [fighters, setFighters] = useState(false);
+  const [allies, setAllies] = useState(false);
   if (!b.offered) return html`<${Note}>The split flipper battle is not offered for this card's game.<//>`;
   if (b.error) return html`<${Note} kind="warn">${b.error}<//>`;
   const c = b.cfg;
@@ -434,6 +510,7 @@ export function BattlePage({ p }) {
       <//>
       <${RoundsCard} b=${b} />
       <${FightCard} b=${b} />
+      <${ExtrasCard} b=${b} onAllies=${() => setAllies(true)} />
       <${FontsCard} b=${b} />
     </div>
     <div class="po-col">
@@ -442,5 +519,6 @@ export function BattlePage({ p }) {
       <${MusicCard} b=${b} />
     </div>
     ${fighters ? html`<${FightersDialog} b=${b} onClose=${() => setFighters(false)} />` : null}
+    ${allies ? html`<${AlliesDialog} b=${b} onClose=${() => setAllies(false)} />` : null}
   </div>`;
 }

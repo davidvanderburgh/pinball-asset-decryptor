@@ -143,6 +143,16 @@ class SpookyModesMixin:
                 "code": self._spk_file[:-5]}
 
     # ------------------------------------------------------------------ video modes (PAD-1675)
+    def _spk_access_words(self, mode_dir):
+        """PAD-2138: the spoken scores' words into the title's mode folder when its title.cfg asks for them
+        (plugins/mode_access.py), so the build carries them."""
+        from ..plugins import mode_access as MA
+        try:
+            return MA.sync(mode_dir, log=self.log)
+        except Exception as e:                              # noqa: BLE001
+            self.log("Spooky modes: the spoken scores' words could not be made (%s)." % e, "warning")
+            return 0
+
     @rpc
     def spk_new_video_mode(self, name="My video mode", kind=None):
         """New video mode: the document in the title's mode folder and the .mode that plays it, opened in the Video
@@ -428,6 +438,7 @@ class SpookyModesMixin:
             raise ValueError("Say where the new update goes first")
         if os.path.normcase(os.path.abspath(stock)) == os.path.normcase(os.path.abspath(out)):
             raise ValueError("The new update cannot replace the stock one")
+        self._spk_access_words(SM.title_dir(label))
         modes, problems = SM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))
@@ -502,6 +513,7 @@ class SpookyModesMixin:
         stock = self._spk_build_state().get("iso") or ""
         if not stock or not os.path.isfile(stock):
             raise ValueError("Pick the stock update of %s first (under Build)" % SM.display_name(label))
+        self._spk_access_words(SM.title_dir(label))
         _modes, problems = SM.check(label)
         if problems:
             raise ValueError("Fix the %d problem(s) the check found first" % len(problems))

@@ -1474,9 +1474,11 @@ class Spike1WritePipeline(BasePipeline):
             vmode = S1V.plan(self.original_path, self.assets_dir)
         except S1V.Spike1VideoModeError as e:
             raise PipelineError("Detect", str(e))
-        if vmode:
+        if vmode and vmode["slug"]:
             self._log("Video mode: %s goes into the game program (%s)"
                       % (vmode["slug"], vmode["title"]))
+        if vmode and vmode.get("modes"):                  # PAD-2162
+            self._log("Custom modes: your modes for %s go into the game program" % vmode["modes"])
         self._check_cancel()
 
         self._set_phase(1)  # Stage (diff vs baseline happens inside)
@@ -1498,7 +1500,7 @@ class Spike1WritePipeline(BasePipeline):
             self._check_cancel()
             try:
                 vm_slug = S1V.write_project_mode(
-                    self.output_path, self.assets_dir, title=vmode["title"],
+                    self.output_path, self.assets_dir, title=vmode["title"], source=self.original_path,
                     log=lambda msg, level="info": self._log(msg, level))
             except S1V.Spike1VideoModeError as e:
                 # the copy without its video mode must not look like a build
@@ -1517,8 +1519,10 @@ class Spike1WritePipeline(BasePipeline):
             parts.append("%d DMD picture(s)" % result["images"])
         if result.get("text"):
             parts.append("%d line(s) of text" % result["text"])
-        if vm_slug:
+        if vm_slug and vm_slug != "modes":
             parts.append("the video mode %s" % vm_slug)
+        if vmode and vmode.get("modes"):                  # PAD-2162
+            parts.append("your custom modes")
         if parts:
             what = parts[0] if len(parts) == 1 else \
                 ", ".join(parts[:-1]) + " and " + parts[-1]

@@ -7036,7 +7036,7 @@ static unsigned nb_near_base, nb_near_n;
  * apart, three tries, covers bring-up (the array is populated within ~15 s
  * on godzilla) and then stops. A title whose array appears late is found on
  * a retry, and the near-miss report keeps its data. */
-#define NB_OBJS_RETRY_MS   10000ul   /* one scan is ~2.8 s of the bus thread */
+#define NB_OBJS_RETRY_MS   10000ul   /* a scan holds the bus <= NB_OBJS_SCAN_MS */
 #define NB_OBJS_MAX_MISSES 3         /* bring-up populates within ~15 s */
 /* "The array will never resolve on this title" as a fact other code can act
  * on, distinct from nb_objs_addr()'s 0 which also means "between retries".

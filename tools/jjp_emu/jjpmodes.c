@@ -401,6 +401,8 @@ static void hc_cfg(const char *k, const char *v);             /* PAD-2130: title
 static void co_cfg(const char *v);                            /* PAD-2137: title.cfg co-op and teams */
 static void cp_cfg(const char *v);                            /* PAD-2131: title.cfg competition */
 static int cp_row(void);                                      /* PAD-2131: the Prolonged Competition row is On */
+static void pr_cfg(const char *v);                            /* PAD-2132: title.cfg practice */
+static int pr_on;                                             /* PAD-2132: title.cfg practice = on */
 static int co_team(int p), co_side(void);                     /* PAD-2137: the side a player plays for */
 static long long co_side_score(int p);
 static int feed_online_add(const char *name, long long n);   /* PAD-2137: jjp_feed.c's online counts */
@@ -1046,6 +1048,9 @@ static void apply_kv(pm_t *m, const char *k, char *v)
     else if (!strcmp(k, "competition")) {                      /* PAD-2131: a row of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: competition belongs in title.cfg (ignored)", m->file);
         else cp_cfg(v);
+    else if (!strcmp(k, "practice")) {                         /* PAD-2132: a row of CUSTOM CODE */
+        if (strcmp(m->file, "title.cfg")) lg("%s: practice belongs in title.cfg (ignored)", m->file);
+        else pr_cfg(v);
     }
     else if (!strcmp(k, "saved_progress")) {                   /* PAD-2133: a row of CUSTOM CODE */
         if (strcmp(m->file, "title.cfg")) lg("%s: saved_progress belongs in title.cfg (ignored)", m->file);
@@ -5202,6 +5207,7 @@ static int hk_tick_sw(void *a) { (void)a; starts_tick("HookSwitchDispatchStart_"
 
 static void install_rules(void)
 {
+    if (pr_on) rules_on = 1;                   /* PAD-2132: a practice game's starts and ends are the hooks' */
     for (int k = 0; k < npm; k++) {
         pm_t *m = &pms[k];
         if (m->start_on || m->after[1] || m->start_score > 0 || m->start_once || m->count_reset_ball || m->ncombo >= 2
@@ -5228,7 +5234,7 @@ static void install_rules(void)
     want_events = want;
     hook_add("HookGameStart_", (void *)hk_game_start, "pad game start");
     hook_add("HookBallStart_", (void *)hk_ball_start, "pad ball start");
-    if (ngt) {                     /* PAD-1512: the game type menu opens in attract only */
+    if (ngt || pr_on) {            /* PAD-1512: the game type menu opens in attract only (PAD-2132: practice too) */
         if (!hook_add("HookAttractModeStart_", (void *)hk_attract, "pad attract"))
             lg("game type: no HookAttractModeStart_ list; attract is the state the game was in at install");
         hook_add("HookDiagStart_", (void *)hk_diag, "pad diag");
@@ -5238,7 +5244,7 @@ static void install_rules(void)
      * what comes next (Godfather 02.03: nothing between them); the game can still light a shoot again
      * during its ball end's bonus, after the prologue (proven on the rig), so the prologue is only the
      * fallback */
-    if (ch_any && !hook_add("HookBallEndFinish_", (void *)hk_ch_ball_end, "pad challenge ball end")
+    if ((ch_any || pr_on) && !hook_add("HookBallEndFinish_", (void *)hk_ch_ball_end, "pad challenge ball end")
                && !hook_add("HookBallEndPrologue_", (void *)hk_ch_ball_end, "pad challenge ball end")
                && !hook_add("HookBallEndBegin_", (void *)hk_ch_ball_end, "pad challenge ball end"))
         lg("challenge game: FAIL - no ball end hook on this title: the game plays on after the challenge");
@@ -6072,9 +6078,260 @@ static int gt_swallow(int si, unsigned a)
     return 1;
 }
 
+/* ==== PAD-2132: practice mode ========================================================================
+ *
+ * title.cfg `practice = on` adds a PRACTICE MODE row (On by default), PRACTICE BALL SAVE (Off, 5-60 s) and
+ * PRACTICE AUTO QUIT (Off, 5-120 s, 15 by default).  With the row On the game type menu (both flippers held a
+ * second in attract) gets a "PRACTICE: <mode>" line for each of our modes and each of the game's own (a game
+ * mode object with a start of its own; not one that is always on, not a proc), and opens with no game type too.
+ * A game started on one is a practice game: each player's first ball is their only one (as a challenge's,
+ * ch_left_none), the mode starts at its start, and 1.5 s after it ends the flippers go off (as a tilt) so the
+ * ball drains and the next player's practice comes, then the game ends.  Auto quit ends it the same way when
+ * no flipper is pressed for its seconds.  A practice game goes on none of the game's high score tables
+ * (ch_in_game) and the score feed posts no report of it.  Back in attract the menu opens again on the same
+ * pick: Start plays it again.  MODES.md "Practice mode". */
+#define PR_HELP "Lets a player pick one mode to play."              /* mkjjpmodes.py PRACTICE_ROW, word for word */
+#define PRS_HELP "Ball save seconds for each practice ball."        /* PRACTICE_SAVE_ROW */
+#define PRQ_HELP "Seconds with no flipper before practice ends."    /* PRACTICE_QUIT_ROW */
+#define PR_SAVE_STEP 5
+#define PR_SAVE_TOP 60
+#define PR_SAVE_MOST 120                     /* core/practice.py SAVE_MOST: never a longer save than this */
+#define PR_QUIT_STEP 5
+#define PR_QUIT_TOP 120
+#define PR_QUIT_DEFAULT 15
+#define PR_END_QUIET_MS 1500                 /* the mode over: this long, then the flippers go off */
+#define PR_MAX (MAX_MODES + 96)
+#define PR_WINDOW 12                         /* the menu's lines on the screen at once */
+static struct { int pm, gm; char name[40]; } pr_t[PR_MAX];   /* the practice lines: ours (pm) or the game's (gm) */
+static int npr;                              /* on the menu now (pr_build) */
+static int pr_pick = -1;                     /* this game's practice line, or -1: not a practice game */
+static int pr_player, pr_seen, pr_replay, pr_save_s, pr_quit_s, pr_ours_n, pr_game_n;
+static long pr_end_at, pr_flip_at;
+static void ch_left_none(int p, int at_start);
+
+static void pr_cfg(const char *v)
+{
+    pr_on = !strcasecmp(v, "on") || !strcasecmp(v, "yes");
+    if (!pr_on && *v && strcasecmp(v, "off") && strcasecmp(v, "no")) lg("title.cfg: practice = %s: want on or off; off used", v);
+}
+
+static void pr_rows(void)
+{
+    if (!pr_on) return;
+    char line[600]; size_t o;
+    cc_declare("", "practice | Practice Mode | Off, On | On | " PR_HELP " On by default.");
+    o = (size_t)snprintf(line, sizeof line, "prsave | Practice Ball Save | Off");
+    for (int s = PR_SAVE_STEP; s <= PR_SAVE_TOP; s += PR_SAVE_STEP) o += (size_t)snprintf(line + o, sizeof line - o, ", %d", s);
+    snprintf(line + o, sizeof line - o, " | Off | " PRS_HELP " Off by default.");
+    cc_declare("", line);
+    o = (size_t)snprintf(line, sizeof line, "prquit | Practice Auto Quit | Off");
+    for (int s = PR_QUIT_STEP; s <= PR_QUIT_TOP; s += PR_QUIT_STEP) o += (size_t)snprintf(line + o, sizeof line - o, ", %d", s);
+    snprintf(line + o, sizeof line - o, " | %d | " PRQ_HELP " %d by default.", PR_QUIT_DEFAULT, PR_QUIT_DEFAULT);
+    cc_declare("", line);
+}
+
+/* the operator's rows (once built, else their defaults) */
+static int pr_armed(void)
+{
+    if (!pr_on) return 0;
+    int f; long long v = cc_value("", "practice", &f);
+    return f ? v == 1 : 1;
+}
+static int pr_secs(const char *key, int step, int def)
+{
+    int f; long long ix = cc_value("", key, &f);
+    return f ? (int)ix * step : def;
+}
+
+/* A game mode's symbol or class as a menu line: `_ZN4Game11wedding_modeE` / `WeddingMode` -> WEDDING */
+static void pr_pretty(const char *s, char *out, size_t n)
+{
+    char w[96] = ""; const char *p = s;
+    if (!strncmp(p, "_Z", 2)) {                       /* the last name of a mangled one */
+        p += 2; if (*p == 'L') p++; if (*p == 'N') p++;
+        while (*p >= '0' && *p <= '9') {
+            int len = 0;                              /* (no strtol: the image's glibc lacks its C23 name) */
+            while (*p >= '0' && *p <= '9') len = len * 10 + (*p++ - '0');
+            if (len <= 0 || (int)strlen(p) < len) break;
+            snprintf(w, sizeof w, "%.*s", len < 95 ? len : 95, p);
+            p += len;
+        }
+    } else snprintf(w, sizeof w, "%s", s);
+    if (!*w) snprintf(w, sizeof w, "%s", s);
+    static const char *const cut[] = { "g_", "mode_", "the_", "m_" };
+    char *b = w;
+    for (size_t k = 0; k < sizeof cut / sizeof *cut; k++) if (!strncasecmp(b, cut[k], strlen(cut[k]))) b += strlen(cut[k]);
+    size_t L = strlen(b);
+    if (L > 5 && !strcasecmp(b + L - 5, "_mode")) b[L -= 5] = 0;
+    else if (L > 4 && !strcmp(b + L - 4, "Mode")) b[L -= 4] = 0;
+    size_t o = 0;
+    for (size_t i = 0; b[i] && o + 2 < n; i++) {
+        char c = b[i];
+        if (c == '_' || c == ' ') { if (o && out[o - 1] != ' ') out[o++] = ' '; continue; }
+        if (i && isupper((unsigned char)c) && islower((unsigned char)b[i - 1]) && o && out[o - 1] != ' ') out[o++] = ' ';
+        out[o++] = (char)toupper((unsigned char)c);
+    }
+    while (o && out[o - 1] == ' ') o--;
+    out[o] = 0;
+}
+
+/* the practice lines, ours first, then the game's (built as the menu opens: always-on ones show up as it plays) */
+static void pr_build(void)
+{
+    npr = pr_ours_n = pr_game_n = 0;
+    if (!pr_armed()) return;
+    for (int k = 0; k < npm && npr < PR_MAX; k++) {
+        pr_t[npr].pm = k; pr_t[npr].gm = -1;
+        snprintf(pr_t[npr].name, sizeof pr_t[npr].name, "%s", *pms[k].title ? pms[k].title : pms[k].name);
+        for (char *c = pr_t[npr].name; *c; c++) *c = (char)toupper((unsigned char)*c);
+        npr++; pr_ours_n++;
+    }
+    if (VT_START < 0) return;
+    for (int i = 0; i < ngm && npr < PR_MAX; i++) {
+        if (gmode_isproc[i] || gmode_bg[i] || !gmodes[i] || !*(uintptr_t *)gmodes[i] || is_ours(gmodes[i])) continue;
+        char nm[40]; pr_pretty(gmode_sym[i], nm, sizeof nm);
+        if (!*nm) continue;
+        int dup = 0;
+        for (int k = 0; k < npr; k++) if (!strcmp(pr_t[k].name, nm)) dup = 1;
+        if (dup) continue;
+        pr_t[npr].pm = -1; pr_t[npr].gm = i; snprintf(pr_t[npr].name, sizeof pr_t[npr].name, "%s", nm);
+        npr++; pr_game_n++;
+    }
+}
+
+/* the menu: 0 the normal game, 1..ngt the game types, then the practice lines */
+static int gt_count(void) { return ngt + npr; }
+static const char *gt_label(int sel)
+{
+    static char buf[4][48]; static int turn;
+    if (sel <= 0) return gt_normal;
+    if (sel <= ngt) return pms[gt_idx[sel - 1]].gtype;
+    if (sel - ngt - 1 >= npr) return gt_normal;
+    char *b = buf[turn++ & 3];
+    snprintf(b, sizeof buf[0], "PRACTICE: %.21s", pr_t[sel - ngt - 1].name);   /* core/practice.py ENTRY_CHARS 31 */
+    return b;
+}
+
+/* our mode, or the game's, running (or ours on its way in) */
+static int pr_running(void)
+{
+    if (pr_pick < 0) return 0;
+    if (pr_t[pr_pick].pm >= 0) { pm_t *m = &pms[pr_t[pr_pick].pm]; return running(m) || m->pending; }
+    return gm_running(pr_t[pr_pick].gm);
+}
+
+/* the pick starts once the ball is on the playfield: a game's ball start can take 15 s to serve it (Guns N' Roses),
+ * and the mode's time and auto quit would run out in the lane */
+static int pr_wait;                       /* the player whose pick waits for the ball, 0 none */
+#define PR_WAIT_MS 30000
+static void pr_go(int p);
+
+/* a playfield switch: not a cabinet button (dswitch_), the trough, the shooter lane or a tilt */
+static int pr_live_sw(int si)
+{
+    const char *n = wsw[si].name;
+    return strncmp(n, "dswitch", 7) && !strstr(n, "trough") && !strstr(n, "shooter") &&
+           !strstr(n, "plunger") && !strstr(n, "tilt");
+}
+
+/* HookBallStart_ (mu held): player p's practice ball */
+static void pr_start(int p)
+{
+    pr_player = p; pr_seen = 0; pr_end_at = 0; pr_flip_at = now_ms();
+    ch_left_none(p, 1);
+    pr_wait = p;
+    lg("practice: player %d's ball - \"%s\" starts when the ball reaches the playfield", p, pr_t[pr_pick].name);
+}
+
+/* on_switch (mu held): the ball is on the playfield - the pick starts, and its clocks */
+static void pr_ball_came(int si)
+{
+    if (!pr_wait || !pr_live_sw(si) || player_now() != pr_wait) return;
+    int p = pr_wait; pr_wait = 0;
+    pr_flip_at = now_ms();
+    lg("practice: the ball is on %s", wsw[si].name);
+    pr_go(p);
+}
+
+static void pr_go(int p)
+{
+    const char *nm = pr_t[pr_pick].name;
+    if (pr_t[pr_pick].pm >= 0) {
+        pm_t *m = &pms[pr_t[pr_pick].pm];
+        static char why[64]; snprintf(why, sizeof why, "practice, player %d's ball", p);
+        if (!raise_now(m, why) && !running(m)) lg("practice: \"%s\" did not start: the ball plays till it drains", nm);
+        m->at_hit = 1;               /* at a ball's start no ball is loose yet: no start_at wait */
+    } else {
+        void *o = gmodes[pr_t[pr_pick].gm];
+        if (!*(uintptr_t *)o) { lg("practice: \"%s\" (%s) is not there now: the ball plays till it drains", nm, gmode_sym[pr_t[pr_pick].gm]); return; }
+        ((vbool_t)vslot(o, VT_START))(o);
+        lg("practice: the game's \"%s\" (%s) started for player %d", nm, gmode_sym[pr_t[pr_pick].gm], p);
+    }
+}
+
+/* the practice is over (the mode ended, or no flipper): the flippers off, the ball drains, the game's ball end
+ * ends this player's practice (hk_ch_ball_end) */
+static void pr_finish(void)
+{
+    pr_player = 0; pr_end_at = 0; pr_wait = 0;
+    ch_draining = 1;
+    if (mb_kill_saver) { mb_kill_saver(); lg("practice: the ball save ends with the practice ball"); }
+    if (fl_active) { fl_active(0); ch_flip_off = 1; }
+    else lg("practice: FLIPPERS LIVE (no jjpe_flippers_active): the ball plays till it drains");
+}
+
+/* starts_tick (mu held) */
+static void pr_tick(void)
+{
+    if (pr_pick < 0 || !pr_player || !in_game() || player_now() != pr_player) return;
+    long t = now_ms();
+    if (pr_wait) {                                /* no playfield switch heard: the pick starts anyway */
+        if (t - pr_flip_at < PR_WAIT_MS) return;
+        lg("practice: no playfield switch in %d s - \"%s\" starts now", PR_WAIT_MS / 1000, pr_t[pr_pick].name);
+        pr_wait = 0; pr_flip_at = t; pr_go(pr_player);
+        return;
+    }
+    int run = pr_running();
+    if (run && !pr_seen) {
+        pr_seen = 1;
+        int s = pr_save_s > PR_SAVE_MOST ? PR_SAVE_MOST : pr_save_s;
+        if (s > 0) {
+            if (!ball_api()) lg("practice: ball save %d s refused: this game exports no ball saver to ask", s);
+            else { int bip = balls_in_play(); mb_request(bip > 0 ? bip : 1, s * 100); lg("practice: ball save %d s", s); }
+        }
+    }
+    if (pr_seen && !run && !pr_end_at) pr_end_at = t + PR_END_QUIET_MS;
+    if (pr_end_at && t >= pr_end_at) {
+        lg("practice: \"%s\" ended - player %d's ball drains", pr_t[pr_pick].name, pr_player);
+        pr_finish();
+        return;
+    }
+    if (btn_l && btn_r && ((btn_l() & 0xff) || (btn_r() & 0xff))) pr_flip_at = t;
+    if (pr_quit_s > 0 && t - pr_flip_at >= pr_quit_s * 1000L) {
+        lg("practice: %d s with no flipper - the game ends", pr_quit_s);
+        pr_finish();
+    }
+}
+
+/* HookGameStart_ (mu held), after ch_game_start: menu line sel picked */
+static void pr_game_start(int sel)
+{
+    pr_pick = sel > ngt && sel - ngt - 1 < npr ? sel - ngt - 1 : -1;
+    pr_player = 0; pr_seen = 0; pr_end_at = 0; pr_wait = 0;
+    if (pr_pick < 0) { pr_replay = 0; return; }
+    pr_replay = sel;
+    ch_in_game = 1;                          /* the game's own high score tables are off till attract */
+    pr_save_s = pr_secs("prsave", PR_SAVE_STEP, 0);
+    pr_quit_s = pr_secs("prquit", PR_QUIT_STEP, PR_QUIT_DEFAULT);
+    lg("practice: \"%s\" picked - a practice game (ball save %d s, auto quit %d s)", pr_t[pr_pick].name, pr_save_s, pr_quit_s);
+}
+
+/* a challenge's end or a practice game's: each player's first ball is their only one */
+static int ch_ends(void) { return (ch_mode && ch_mode->game_over) || pr_pick >= 0; }
+
 static void menu_frame(void)
 {
-    if (!ngt || !btn_l || !btn_r || !state_get) return;
+    if (!(ngt || pr_on) || !btn_l || !btn_r || !state_get) return;
     int st = state_get();
     /* game_flow_get_ball_in_play is the ball number, and the game leaves its last one there after a game
      * (Godfather 02.03, PAD-1992): it says "no ball" only before the first game.  The state the game's own
@@ -6085,28 +6342,39 @@ static void menu_frame(void)
     if (!attract) {
         if (gt_open) {      /* the game left attract: Start was pressed with the menu up */
             gt_open = 0; gt_left_sel = gt_sel; gt_left_at = t;
-            lg("game type menu: the game left attract with %s picked", gt_sel ? pms[gt_idx[gt_sel - 1]].gtype : gt_normal);
+            lg("game type menu: the game left attract with %s picked", gt_label(gt_sel));
         }
         gt_both_since = 0; gt_l = l; gt_r = r;
         return;
     }
     if (!gt_open) {
-        if (l && r) {
+        if (pr_replay && !(ini_active && (ini_active() & 0xff))) {     /* PAD-2132: after a practice game, its pick again */
+            pr_build();
+            if (pr_replay <= gt_count()) {
+                gt_open = 1; gt_wait = 1; gt_sel = pr_replay; gt_input_at = t; gt_both_since = 0;
+                lg("practice: the menu again on %s - Start plays it again", gt_label(gt_sel));
+            }
+            pr_replay = 0;
+        } else if (l && r) {
             if (!gt_both_since) gt_both_since = t;
             else if (t - gt_both_since >= 1000) {
-                gt_open = 1; gt_wait = 1; gt_sel = 0; gt_input_at = t; gt_both_since = 0;
-                lg("game type menu OPEN (both flipper buttons held a second): %d game type(s)", ngt);
+                pr_build();                                        /* PAD-2132 */
+                if (gt_count()) {
+                    gt_open = 1; gt_wait = 1; gt_sel = 0; gt_input_at = t;
+                    lg("game type menu OPEN (both flipper buttons held a second): %d game type(s), %d practice line(s)", ngt, npr);
+                }
+                gt_both_since = 0;
             }
         } else gt_both_since = 0;
     } else {
         if (gt_wait) { if (!l && !r) gt_wait = 0; }       /* let go of the hold first */
         else {
-            int was = gt_sel;
-            if (l && !gt_l) gt_sel = (gt_sel + ngt) % (ngt + 1);
-            if (r && !gt_r) gt_sel = (gt_sel + 1) % (ngt + 1);
+            int was = gt_sel, n = gt_count();
+            if (l && !gt_l) gt_sel = (gt_sel + n) % (n + 1);
+            if (r && !gt_r) gt_sel = (gt_sel + 1) % (n + 1);
             if (gt_sel != was) {
                 gt_input_at = t;
-                lg("game type menu: %s", gt_sel ? pms[gt_idx[gt_sel - 1]].gtype : gt_normal);
+                lg("game type menu: %s", gt_label(gt_sel));
             }
         }
         if (t - gt_input_at > 30000) { gt_open = 0; gt_sel = 0; lg("game type menu: no button for 30 s - closed (a normal game)"); }
@@ -6119,10 +6387,11 @@ static void played_game_start(void)
 {
     int sel = gt_open ? gt_sel : now_ms() - gt_left_at < 10000 ? gt_left_sel : 0;
     gt_open = 0; gt_left_sel = 0; gt_sel = 0; gt_first = 0;
-    gt_pick = sel > 0 ? gt_idx[sel - 1] : -1;
-    if (ngt) lg("game type: %s", gt_pick >= 0 ? pms[gt_pick].gtype : gt_normal);
+    gt_pick = sel > 0 && sel <= ngt ? gt_idx[sel - 1] : -1;
+    if (ngt || pr_on) lg("game type: %s", gt_label(sel));
     gt_cover_until = gt_pick >= 0 ? now_ms() + 5000 : 0;   /* the game's own screen never shows before it */
     ch_game_start();                                        /* PAD-1992 */
+    pr_game_start(sel);                                     /* PAD-2132: after it (ch_in_game) */
     for (int i = 0; i < ntrk; i++) trk[i].played = 0;
     for (int k = 0; k < npm; k++) {
         memset(pms[k].all_got, 0, sizeof pms[k].all_got);
@@ -6159,6 +6428,8 @@ static void ch_left_none(int p, int at_start)
 static void ch_tick(void)
 {
     if (ch_mode && ch_mode->game_over && ch_player && in_game() && player_now() == ch_player) ch_left_none(ch_player, 0);
+    if (pr_pick >= 0 && pr_player && in_game() && player_now() == pr_player) ch_left_none(pr_player, 0);   /* PAD-2132 */
+    pr_tick();
 }
 
 static void played_ball_start(void)
@@ -6175,6 +6446,9 @@ static void played_ball_start(void)
         raise_now(&pms[gt_pick], why);
         if (pms[gt_pick].pending && gt_cover_until < now_ms() + 1000) gt_cover_until = now_ms() + 1000;
         pms[gt_pick].at_hit = 1;     /* PAD-1971: at a ball's start no ball is loose yet: no start_at wait */
+    } else if (pr_pick >= 0 && !(gt_first & (1u << p))) {   /* PAD-2132: player p's practice ball */
+        gt_first |= 1u << p;
+        pr_start(p);
     }
     for (int k = 0; k < npm; k++) {
         pm_t *m = &pms[k];
@@ -6444,7 +6718,7 @@ static void ch_install(void)
         if (m->game_over) ch_any++;
         if (m->ts_places) { nts++; ts_load(m); }
     }
-    if (!ch_any && !nts) return;
+    if (!ch_any && !nts && !pr_on) return;                  /* PAD-2132: a practice game ends as a challenge does */
     fl_active = (void (*)(int))sym("_Z20jjpe_flippers_activeb");
     gf_ball = ch_ball_var();
     gf_left = ch_left_var();
@@ -6453,13 +6727,13 @@ static void ch_install(void)
     gf_players = (int (*)(void))sym("_Z25game_flow_get_num_playersv");
     gf_bpg = (int (*)(void))sym("_Z28game_flow_get_balls_per_gamev");
     ini_active = (int (*)(void))sym("_Z26jjpe_enter_initials_activev");
-    if (nts) hs_install();
+    if (nts || pr_on) hs_install();                         /* PAD-2132: a practice game goes on no table of the game's */
     lg("challenge game: %d mode(s) end the game, %d keep a score table; flippers off %s, ball number %s, extra balls %s, "
        "balls left %s%s, players %s, balls per game %s, the game's own entry %s",
        ch_any, nts, fl_active ? "yes" : "MISSING", gf_ball ? "found" : "MISSING", gf_xball ? "found" : "MISSING",
        gf_left ? "found" : "MISSING", gf_reserve ? " (reserve balls play watched)" : "",
        gf_players ? "yes" : "MISSING", gf_bpg ? "yes" : "MISSING", ini_active ? "watched" : "not known");
-    if (ch_any && (!gf_ball || !gf_bpg || !gf_players)) lg("challenge game: FAIL - this title's game flow is not known: the game plays on after the challenge");
+    if ((ch_any || pr_on) && (!gf_ball || !gf_bpg || !gf_players)) lg("challenge game: FAIL - this title's game flow is not known: the game plays on after the challenge");
 }
 
 /* HookGameStart_ (mu held): the game picked; anything a game left half done is put right */
@@ -6500,7 +6774,8 @@ static int hk_ch_ball_end(void *a)
     if (!installed) return 0;
     pthread_mutex_lock(&mu);
     int p = player_now();
-    if (ch_mode && ch_mode->game_over && p && (gt_first & (1u << p))) {
+    if (ch_ends() && p && (gt_first & (1u << p))) {          /* PAD-2132: a practice game's too */
+        pr_player = 0; pr_end_at = 0; pr_wait = 0;
         if (gf_xball && *gf_xball) { lg("challenge game: player %d's %d extra ball(s) dropped", p, *gf_xball); *gf_xball = 0; }
         int np = gf_players ? gf_players() : 1, bpg = gf_bpg ? gf_bpg() : 0;
         int reserve = gf_reserve && (gf_reserve() & 0xff);
@@ -6636,7 +6911,7 @@ static void on_switch(int si)
 {
     if (!installed || !in_game()) return;
     if (!wsw[si].every) vm_last_sw = si, vm_last_sw_at = now_ms();   /* PAD-1674: the switch that starts a video mode holds its ball */
-    pthread_mutex_lock(&mu); vm_ball_came(si); pthread_mutex_unlock(&mu);   /* PAD-1785: a play waiting for it */
+    pthread_mutex_lock(&mu); vm_ball_came(si); pr_ball_came(si); pthread_mutex_unlock(&mu);   /* PAD-1785: a play waiting for it; PAD-2132: a practice pick */
     if (vmp_on_any()) return;               /* a video mode's play has the cabinet: no shots count */
     ps_shot(si);                            /* PAD-2134: the sound options' shot sounds */
     pthread_mutex_lock(&mu);
@@ -7371,7 +7646,11 @@ static void draw_menu(void)
 {
     if (!gx_begin()) return;
     float W = gx.W, H = gx.H, rowh = H * 0.075f;
-    int n = ngt + 1;
+    int all = gt_count() + 1, n = all < PR_WINDOW ? all : PR_WINDOW;   /* PAD-2132: a window of the lines */
+    int first = gt_sel - (n - 1) > 0 ? gt_sel - (n - 1) : 0;
+    char title[80];
+    if (all > n) snprintf(title, sizeof title, "%s (%d of %d)", gt_title, gt_sel + 1, all);
+    else snprintf(title, sizeof title, "%s", gt_title);
     /* its own size: centred, as tall as its lines; a game_type_at box scales the whole layout into it */
     float ph = H * 0.24f + n * rowh, y0 = (H - ph) / 2, x0 = W * 0.22f, x1 = W * 0.78f, s = 1;
     if (gtl.has_at) {
@@ -7399,23 +7678,30 @@ static void draw_menu(void)
     /* PAD-1515: a box of the menu's (% of it) -> pixels */
 #define GT_BOX(b, X, Y, BW, BH) float X = x0 + (b)[0] * (x1 - x0) / 100, Y = y0 + (b)[1] * ph / 100, \
         BW = (b)[2] * (x1 - x0) / 100, BH = (b)[3] * ph / 100
-    if (gtl.has_t) { GT_BOX(gtl.t_at, bx, by, bw, bh); gx_text_box(ft, gtl.title, bx, by, bw, bh, gt_title); }
-    else GT_TEXT(ft, gtl.title, y0 + H * 0.055f * s, 5, gt_title);
+    if (gtl.has_t) { GT_BOX(gtl.t_at, bx, by, bw, bh); gx_text_box(ft, gtl.title, bx, by, bw, bh, title); }
+    else if (all > n) {          /* the longer title in the panel's width */
+        float hh = 8 * 4 * s;
+        gx_text_box(ft, gtl.title, x0 + in, y0 + H * 0.055f * s - hh / 2, x1 - x0 - 2 * in, hh, title);
+    }
+    else GT_TEXT(ft, gtl.title, y0 + H * 0.055f * s, 5, title);
     if (gtl.has_l) {                          /* the lines share the box's height, a row each */
         GT_BOX(gtl.l_at, bx, by, bw, bh);
         float rh = bh / n;
         for (int i = 0; i < n; i++) {
             float top = by + i * rh, bot = top + rh * 0.867f;
-            const char *str = i ? pms[gt_idx[i - 1]].gtype : gt_normal;
-            if (i == gt_sel && (gtl.pick_bar & 0xff)) gx.fill_rect(bx, top, bx + bw, bot, col(gtl.pick_bar));
+            const char *str = gt_label(first + i);
+            if (first + i == gt_sel && (gtl.pick_bar & 0xff)) gx.fill_rect(bx, top, bx + bw, bot, col(gtl.pick_bar));
             float th = rh * 0.555f;
-            gx_text_box(fi, i == gt_sel ? gtl.pick : gtl.item, bx + bw * 0.02f, (top + bot - th) / 2, bw * 0.96f, th, str);
+            gx_text_box(fi, first + i == gt_sel ? gtl.pick : gtl.item, bx + bw * 0.02f, (top + bot - th) / 2, bw * 0.96f, th, str);
         }
     } else for (int i = 0; i < n; i++) {
         float y = y0 + H * 0.13f * s + i * rowh, top = y - H * 0.012f * s, bot = y + rowh - H * 0.022f * s;
-        const char *str = i ? pms[gt_idx[i - 1]].gtype : gt_normal;
-        if (i == gt_sel && (gtl.pick_bar & 0xff)) gx.fill_rect(x0 + in, top, x1 - in, bot, col(gtl.pick_bar));
-        GT_TEXT(fi, i == gt_sel ? gtl.pick : gtl.item, (top + bot) / 2, 4, str);
+        const char *str = gt_label(first + i);
+        if (first + i == gt_sel && (gtl.pick_bar & 0xff)) gx.fill_rect(x0 + in, top, x1 - in, bot, col(gtl.pick_bar));
+        if (first + i > ngt) {   /* PAD-2132: a practice line is longer: it fits the panel */
+            float hh = 8 * 3.2f * s;
+            gx_text_box(fi, first + i == gt_sel ? gtl.pick : gtl.item, x0 + in * 1.4f, (top + bot - hh) / 2, x1 - x0 - 2.8f * in, hh, str);
+        } else GT_TEXT(fi, first + i == gt_sel ? gtl.pick : gtl.item, (top + bot) / 2, 4, str);
     }
     if (*gtl.hint) {
         if (gtl.has_h) { GT_BOX(gtl.h_at, bx, by, bw, bh); gx_text_box(fh, gtl.hint_rgba, bx, by, bw, bh, gtl.hint); }
@@ -8514,7 +8800,7 @@ static void ps_frame(void)
  * (those add it themselves): without it, attract is the state the game was in at install */
 static void ps_attract_install(void)
 {
-    if (!ps_nattract || at_hook || ngt) return;
+    if (!ps_nattract || at_hook || ngt || pr_on) return;
     if (!state_get) state_get = (int_fn_t)sym("_Z14jjpe_state_getv");
     if (!ball_flag) ball_flag = (int (*)(void))sym("_Z26game_flow_get_ball_in_playv");
     at_hook = 1;
@@ -9636,6 +9922,7 @@ static void cc_stock(void)
     hc_rows();
     co_rows();                                 /* PAD-2137 */
     cp_rows();                                 /* PAD-2131 */
+    pr_rows();                                 /* PAD-2132 */
     ps_rows();                                 /* PAD-2134 */
     sv_rows();                                 /* PAD-2133 */
 }
@@ -9690,6 +9977,8 @@ static void *cc_thread(void *arg)
                         : !strcmp(r->key, "comp") ? "COMPETITION"                                /* PAD-2131 */
                         : !strcmp(r->key, "musicmode") || !strncmp(r->key, "mloud", 5) ? "MUSIC MODES"   /* PAD-2134 */
                         : !strcmp(r->key, "saved") ? "SAVED PROGRESS"                            /* PAD-2133 */
+                        : !strcmp(r->key, "practice") || !strcmp(r->key, "prsave") || !strcmp(r->key, "prquit")
+                        ? "PRACTICE"                                                             /* PAD-2132 */
                         : !strncmp(r->key, "hcap", 4) || !strcmp(r->key, "difficulty")
                         ? "HANDICAP" : "STOCK GAME");    /* PAD-2130: the levels under a heading of their own */
         for (char *g = r->group; *g; g++) *g = (char)toupper((unsigned char)*g);
@@ -9736,7 +10025,8 @@ JMAPI long long jm_setting(const char *key)
  * reported as a challenge game, by its line on the menu; any other game is a standard one */
 static void feed_game_type(char *type, size_t tcap, char *chal, size_t ccap)
 {
-    if (gt_pick >= 0 && gt_pick < npm) {
+    if (pr_pick >= 0) snprintf(type, tcap, "practice");    /* PAD-2132: jjp_feed.c posts no report of it */
+    else if (gt_pick >= 0 && gt_pick < npm) {
         snprintf(type, tcap, "challenge");
         snprintf(chal, ccap, "%s", pms[gt_pick].gtype);
     } else if (cp_game) snprintf(type, tcap, "competition");   /* PAD-2131 */
@@ -9764,7 +10054,7 @@ static void *installer(void *arg)
     cc_modes_loaded = 1;               /* PAD-2019: the modes' rows are declared */
     lsh_load();                        /* PAD-2139: the light shows, on a card of modes or of only them */
     if (!ps_on)                        /* PAD-2134: a card of only sound options installs too */
-        if (!npm && !nst && !lsh) { watch_only(); return NULL; }
+        if (!npm && !nst && !lsh && !pr_on) { watch_only(); return NULL; }   /* PAD-2132: practice of the game's own modes */
     /* Wait for the game's static constructors: a Switch gets its dispatch
      * pointer at +0x10 when its ctor runs. */
     for (int t = 0; t < 600; t++) {
@@ -9826,13 +10116,29 @@ static void *installer(void *arg)
             if (ngt < MAX_GAME_TYPES) gt_idx[ngt++] = i;
             else lg("%s: game_type: the menu shows %d game types; this one is left off", pms[i].file, MAX_GAME_TYPES);
         }
-    if (ngt) {
+    if (ngt || pr_on) {
         btn_l = (int (*)(void))sym("_Z28jjpe_is_left_flipper_pressedv");
         btn_r = (int (*)(void))sym("_Z29jjpe_is_right_flipper_pressedv");
-        if (!btn_l || !btn_r) { lg("game type: FAIL - this game exports no jjpe_is_left/right_flipper_pressed: no menu"); ngt = 0; }
-        else lg("game type: %d on the attract menu (hold both flipper buttons a second there)", ngt);
+        if (!btn_l || !btn_r) {
+            lg("game type: FAIL - this game exports no jjpe_is_left/right_flipper_pressed: no menu%s", pr_on ? " (and no practice)" : "");
+            ngt = 0; pr_on = 0;
+        }
+        else if (ngt) lg("game type: %d on the attract menu (hold both flipper buttons a second there)", ngt);
     }
-    if (ngt && sym("dswitch_action_button")) {      /* PAD-2028: Action starts the picked game too */
+    if (pr_on) {                                      /* PAD-2132 */
+        pr_build();
+        lg("practice: armed - %d of ours, %d of the game's on the menu (the PRACTICE MODE row %s)", pr_ours_n, pr_game_n,
+           pr_armed() ? "On" : "Off: none until it is On");
+        char names[900]; size_t o = 0; names[0] = 0;
+        for (int k = 0; k < npr && o < sizeof names - 60; k++) o += (size_t)snprintf(names + o, sizeof names - o, "%s\"%s\"", k ? ", " : "", pr_t[k].name);
+        if (npr) lg("practice: %s", names);
+        if (!ev_table) {                              /* the pick starts on the ball's first playfield switch */
+            int got = every_switch_add();
+            if (got < 0) lg("practice: this game has no switch_table: a pick starts on a switch a mode names");
+            else lg("practice: hears every switch, for the ball reaching the playfield: %d of the game's", got);
+        }
+    }
+    if ((ngt || pr_on) && sym("dswitch_action_button")) {      /* PAD-2028: Action starts the picked game too */
         gt_start_obj = sym("dswitch_start");
         if (!gt_start_obj) lg("game type: no dswitch_start on this game: only its own Start starts a game type");
         else if ((gt_act_si = sw_index("dswitch_action_button")) >= 0) {    /* wrapped below */

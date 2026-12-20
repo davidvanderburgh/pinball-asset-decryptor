@@ -491,6 +491,46 @@ The log says it: `competition: power on - row was On, now Off`, `competition: ga
 `competition: the game's own competition flag found at 8bafcc` (Pinball Brothers),
 `competition: ball 2 - the game's random draws reseeded (seed 2131002)` (Spooky).
 
+## Practice mode (PAD-2132)
+
+Practice mode lets a player play one mode again and again, one ball at a time, without a full game.
+`practice = on` in title.cfg turns it on (the Modes tab's Practice Mode tick box writes it).
+
+In attract, hold both flipper buttons about a second and a half: a PRACTICE menu opens. The flipper
+buttons step through NORMAL GAME, then our modes, then the game's own modes where the runtime can start
+them (JJP's game types and modes, Pinball Brothers' modes). Start plays the one shown. 30 s with no press
+closes the menu. Holding the flippers on for 5 s opens PAD's settings page instead, as before.
+
+A practice game is one ball. The picked mode starts as the ball goes into play. When the mode ends, or
+the auto quit time passes, the flippers go off and the ball drains. Then the game ends, and the menu opens
+again on the same pick, so Start plays it again.
+
+Three rows set it up. On JJP they are on CUSTOM CODE under a PRACTICE heading. On Spooky and Pinball
+Brothers they are on PAD's settings page.
+
+- **Practice Mode**: Off, On. On by default. Off hides the menu.
+- **Practice Ball Save**: Off, 5 s to 60 s. Off by default. A ball save as each practice ball starts.
+- **Practice Auto Quit**: Off, 5 s to 120 s. 15 s by default. The flippers go off when no flipper
+  button is pressed for this long.
+
+A practice game is never sent to the score feed or Insider Connected. The log says
+`... was a practice game - not posted`.
+
+Where it runs:
+
+- JJP: every title. If a game has no `jjpe_flippers_active`, the flippers stay live and the ball plays
+  until it drains; the log says `FLIPPERS LIVE`. The pick starts when the ball first hits a playfield
+  switch, not at ball start, because a game like Guns N' Roses serves the ball some 15 s later. If no
+  switch is heard in 30 s, it starts anyway. The game's own ball save ends when the practice ends.
+- Pinball Brothers: every port. Its score is held at 0, so a practice game never makes a high score. A
+  port stripped of `callset_disable_flippers` (Alien 4.1.2) keeps the flippers live until the ball drains.
+  Balls per game is set to 1 while a pick shows, because the game reads it at Start. It goes back
+  afterwards. A running ball save ends with the practice ball.
+- Spooky: the Unity, Godot and P-ROC titles, with our modes on the menu. A practice score can still go
+  into the game's own high score table there, because the score is the game's own.
+- Not on pinHeck titles. Their runtime has no hook to end a ball or turn the flippers off, so
+  `mkspkmodes.py` leaves the `practice` key out of their title.cfg, and the Modes tab says why.
+
 ## Your photos, clips and text cards in attract (PAD-2136)
 
 The same idea as Stern's Attract tab (plugins/stern/attract_items.py), for JJP, Spooky and

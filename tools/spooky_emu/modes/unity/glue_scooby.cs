@@ -185,6 +185,9 @@ public static class Glue {
     public static int BallsPerGame() { return (int)Mode.machine.settings.balls_per_game.current_value; }
     // no ball number of its own: balls_remaining counts down at each ball's end (not an extra ball's)
     public static int Ball() { var p = Up(); return p == null ? 0 : (int)(BallsPerGame() - p.balls_remaining + 1); }
+    // PAD-2132: practice mode - this ball is the player's last (the player's balls left, the game's own count)
+    public static string LastBall() { var p = Up(); if (p == null) return null; p.balls_remaining = 1; return "balls left 1"; }
+    public static void LastBallUndo() { }
     public static int Player() { return HasPlayers() ? Mode.machine.game.current_player : 0; }
     public static int ExtraBallsLeft() { var p = Up(); return p == null ? 0 : p.extra_ball; }
     public static int ExtraBallsAwarded() { var p = Up(); return p == null ? -1 : p.extra_ball; }

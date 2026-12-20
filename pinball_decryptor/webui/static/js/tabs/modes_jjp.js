@@ -330,6 +330,15 @@ function Competition({ k, value }) {
     title="Adds a Prolonged Competition row to the operator menu, Off by default. On: every game is a fair competition game, with no handicap and no co-op, until the machine is switched off." />`;
 }
 
+// PAD-2132: title.cfg practice (off or on): a player picks one mode on the attract menu and plays only it
+function Practice({ k, value }) {
+  const v = (value || "").trim().toLowerCase();
+  const on = v === "on" || v === "yes";
+  return html`<${Select} sm value=${on ? "on" : ""} onChange=${(x) => set(k, x)}
+    options=${[{ value: "", label: "Off (default)" }, { value: "on", label: "On" }]}
+    title="Lets a player pick one mode on the attract menu (hold both flippers) and play just that mode, to practise it. The ball drains soon after the mode ends, and practice scores stay off the high score tables. Adds Practice Mode, Practice Ball Save and Practice Auto Quit rows to the operator menu." />`;
+}
+
 function Row({ k, prefix = "", meta, value, j, have }) {
   // an empty key of a mode takes Every mode of this game's value, else the runtime's default
   const inherit = prefix ? "" : ((j.title_cfg || {})[k] || "");
@@ -354,6 +363,7 @@ function Row({ k, prefix = "", meta, value, j, have }) {
   else if (m.kind === "difficulty") input = html`<${Difficulty} k=${key} value=${value} />`;
   else if (m.kind === "coop") input = html`<${Coop} k=${key} value=${value} />`;
   else if (m.kind === "competition") input = html`<${Competition} k=${key} value=${value} />`;   // PAD-2131
+  else if (m.kind === "practice") input = html`<${Practice} k=${key} value=${value} />`;
   else if (m.kind === "choice") input = html`<${Select} sm value=${value || ""} onChange=${(v) => set(key, v)}
       options=${[{ value: "", label: inherit ? `(every mode: ${inherit})` : `(default: ${m.default})` }].concat(m.choices.map((c) => ({ value: c, label: c })))} />`;
   else input = html`<${Field} sm value=${value || ""} width=${m.kind === "int" ? 140 : 320} placeholder=${inherit ? "every mode: " + inherit : (m.default ? "default " + m.default : "")}

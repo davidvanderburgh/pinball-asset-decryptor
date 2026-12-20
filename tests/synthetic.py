@@ -876,16 +876,52 @@ def make_pspack(name="Funhouse_20", key=0x40, sounds=None):
     return bytes(b ^ key for b in head + body)
 
 
-def make_fh2_code(out_path, packs=None, with_packs=True):
+#: Funhouse 2.0 asset files in the synthetic update (PAD-2163): name ->
+#: (bytes, checked by the game program).  The font sheet's check is shared
+#: with a second sheet, as score_big/flare are in the real 1.0 program.
+FH2_ASSETS = {
+    "update/pinball/assets/fh2/videos/attract.mp4":
+        (b"\x00\x00\x00\x18ftypmp42-attract", True),
+    "update/pinball/assets/fh2/videos/amode/speedrun.mp4":
+        (b"\x00\x00\x00\x18ftypmp42-speedrun", False),
+    "update/pinball/assets/fh2/pictures/rudy.png":
+        (b"\x89PNG-rudy", True),
+    "update/pinball/assets/fh2/generated_fonts/score/score.png":
+        (b"\x89PNG-score", True),
+}
+
+
+def make_fh2_program(assets=None, extra_hashes=()):
+    """A stand-in for the kit's ``pinterface``: an ELF-ish blob holding each
+    checked asset's path and SHA-256 as plain strings, as the real one
+    does, padded between them."""
+    import hashlib
+    assets = FH2_ASSETS if assets is None else assets
+    out = b"\x7fELF-arm-game\0ASSET CHECK\0FAILED\0"
+    for name, (blob, hashed) in assets.items():
+        if hashed:
+            out += (name.split("pinball/", 1)[1].encode() + b"\0\0\0"
+                    + hashlib.sha256(blob).hexdigest().encode() + b"\0")
+    for h in extra_hashes:
+        out += h.encode() + b"\0"
+    return out + b"\0" * 16
+
+
+def make_fh2_code(out_path, packs=None, with_packs=True, assets=None,
+                  program=None, mtime=0):
     """A Funhouse 2.0 kit update: gzip tar of ``update/`` holding the game
-    program, a video, and (unless *with_packs* is False, like the kit's
-    1.1 patch) the sound packs ``{name: (key, sounds)}``."""
+    program, its asset files (*assets*, default :data:`FH2_ASSETS`) and
+    (unless *with_packs* is False, like the kit's 1.1 patch) the sound
+    packs ``{name: (key, sounds)}``.  *program* is the ``pinterface``
+    bytes (default: one checking *assets*), *mtime* every member's time."""
     from pathlib import Path
     out_path = Path(out_path)
     packs = packs or {"Funhouse_20": (0x40, None)}
-    files = [("update/pinball/pinterface", b"\x7fELF-arm-game", 0o755),
-             ("update/pinball/assets/fh2/videos/attract.mp4",
-              b"\x00\x00\x00\x18ftypmp42", 0o644)]
+    assets = FH2_ASSETS if assets is None else assets
+    if program is None:
+        program = make_fh2_program(assets)
+    files = [("update/pinball/pinterface", program, 0o755)]
+    files += [(n, b, 0o644) for n, (b, _) in assets.items()]
     if with_packs:
         files[:0] = [(f"update/{n}.pspack", make_pspack(n, k, s), 0o644)
                      for n, (k, s) in packs.items()]
@@ -900,10 +936,12 @@ def make_fh2_code(out_path, packs=None, with_packs=True):
                     ti = tarfile.TarInfo(d)
                     ti.type, ti.mode = tarfile.DIRTYPE, 0o755
                     ti.uname = ti.gname = "janos"
+                    ti.mtime = mtime
                     tar.addfile(ti)
             ti = tarfile.TarInfo(name)
             ti.size, ti.mode = len(blob), mode
             ti.uname = ti.gname = "janos"
+            ti.mtime = mtime
             tar.addfile(ti, io.BytesIO(blob))
     return out_path
 

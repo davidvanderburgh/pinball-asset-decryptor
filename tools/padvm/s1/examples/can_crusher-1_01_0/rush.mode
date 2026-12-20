@@ -1,0 +1,14 @@
+name = Rush
+title = SHOT RUSH
+start = right_return_lane left_return_lane
+start_count = 2
+shots = top_lane_2 top_lane_1_left top_eject
+points = 250000
+seconds = 25
+complete = 4
+complete_points = 2000000
+sound_start = fx_game_start_startbutton
+sound_shot = node_board_runtime_update_complete
+sound_complete = node_board_runtime_update_complete
+lamps = start_button star_rollover_1
+lamp_blink = 4

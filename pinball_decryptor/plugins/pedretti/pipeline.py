@@ -5,12 +5,14 @@ Extract unpacks the update's tree as it is, except the sound packs: each
 files (``voice/``, ``sfx/``, ``jingle/``, ``music/``) for the Audio tab.
 
 Write builds a patch update the way the kit's own 1.1 update is built: a
-gzip tar holding only ``update/<pack>.pspack`` for each pack with a changed
-sound, which the board unpacks over the installed game.  Each pack is rebuilt
-from the original update's copy with the new sounds in it, so everything
-else in it stays byte for byte.  The game checks its videos, pictures and
-fonts against hashes when it starts, so Write refuses changes to anything but
-the sounds.
+gzip tar holding only the files it changes, which the board unpacks over the
+installed game.  A changed sound goes in as its rebuilt
+``update/<pack>.pspack``, rebuilt from the original update's copy so
+everything else in it stays byte for byte.  A changed clip or picture
+(PAD-2163) goes in as itself, with the game program
+``update/pinball/pinterface``: the game checks its assets against hashes
+written in that program when it starts, so Write writes the new files'
+hashes in (``assetcheck``).  Fonts and the font sheets stay as they are.
 """
 
 import io
@@ -20,11 +22,37 @@ import tarfile
 from ...core.checksums import generate_checksums, md5_file, read_checksums
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.tar_utils import format_size, safe_member, truncation_hint
-from . import pspack
-from .formats import GAME_DISPLAY, is_code_update, pack_members
+from . import assetcheck, pspack
+from .formats import GAME_DISPLAY, NAME_PREFIX, is_code_update, pack_members
 
 #: where Extract puts the decoded sound packs, one folder per pack
 SOUNDS_DIR = "sound packs"
+
+#: the game program, which holds the asset checks (``assetcheck``)
+PROGRAM = "update/pinball/pinterface"
+#: the game's assets in the update tree
+ASSETS = "update/pinball/assets/fh2/"
+#: folders of clips (``.mp4``) and of pictures (``.png``) Write can put back.
+#: ``emulation/`` holds the display's segment pictures, and in 1.1 a
+#: background clip.  ``generated_fonts/`` and ``fonts/`` are left out: their
+#: pictures are cut up by a ``.sprites`` index, and two of those share one
+#: check.
+CLIP_DIRS = ("videos", "emulation")
+PICTURE_DIRS = ("pictures", "emulation")
+
+
+def asset_kind(rel):
+    """``"clip"`` or ``"picture"`` for a project file Write can put back
+    with the game's check updated, else ``None``."""
+    if not rel.startswith(ASSETS):
+        return None
+    top = rel[len(ASSETS):].split("/", 1)[0]
+    low = rel.lower()
+    if low.endswith(".mp4") and top in CLIP_DIRS:
+        return "clip"
+    if low.endswith(".png") and top in PICTURE_DIRS:
+        return "picture"
+    return None
 
 
 def _pack_stem(member_name):
@@ -108,6 +136,19 @@ class ExtractPipeline(BasePipeline):
             f"Files:  {n}\n\n{sounds}")
 
 
+class _Assets:
+    """What Write puts in the patch besides the sound packs (PAD-2163)."""
+
+    def __init__(self):
+        self.files = {}         # rel -> project path of a changed clip/picture
+        self.program = None     # (TarInfo, patched bytes)
+        self.program_from = ""  # the update file the program came from
+        self.extras = []        # [(TarInfo, bytes)] a newer patch's own files
+        self.dirs = {}          # dir name -> TarInfo, from the updates
+        self.infos = {}         # rel -> the installed member's TarInfo
+        self.unchecked = []     # changed files the game doesn't check
+
+
 class WritePipeline(BasePipeline):
 
     def __init__(self, original_code, assets_dir, output_code,
@@ -139,14 +180,17 @@ class WritePipeline(BasePipeline):
         self._log(f"Game: {GAME_DISPLAY}", "success")
 
         self._set_phase(1)
-        self._log("Scanning for changed sounds...", "info")
+        self._log("Scanning for changed sounds, clips and pictures...",
+                  "info")
         changed = self._changed()
-        by_pack, other = {}, []
+        by_pack, assets, other = {}, {}, []
         prefix = SOUNDS_DIR + "/"
         for rel, path in sorted(changed.items()):
             if rel.startswith(prefix) and rel.count("/") >= 3:
                 stem, _, inner = rel[len(prefix):].partition("/")
                 by_pack.setdefault(stem, {})[inner] = path
+            elif asset_kind(rel):
+                assets[rel] = path
             else:
                 other.append(rel)
         if other:
@@ -154,18 +198,18 @@ class WritePipeline(BasePipeline):
             more = (f"\n  ... and {len(other) - 10} more"
                     if len(other) > 10 else "")
             raise PipelineError("Scan",
-                "Only sounds can be changed on this kit. Its game checks "
-                "its videos, pictures and other files each time it starts, "
-                "and a changed one fails that check. Put these files back "
-                f"as they were:\n{shown}{more}")
-        if not by_pack:
+                "Only sounds, clips and pictures can be changed on this "
+                "kit. Put these files back as they were:"
+                f"\n{shown}{more}")
+        if not by_pack and not assets:
             raise PipelineError("Scan",
-                "No sound has been changed, so there is nothing to put in "
-                "an update. Swap a sound on the Audio tab first.")
+                "Nothing has been changed, so there is nothing to put in "
+                "an update. Swap a sound, clip or picture first.")
         for stem, sounds in by_pack.items():
             self._log(f"  {stem}: {len(sounds)} changed sound(s)", "info")
             for inner in list(sounds)[:25]:
                 self._log(f"    {inner}", "info")
+        plan = self._plan_assets(assets) if assets else None
 
         self._set_phase(2)
         self._log(f"Building {os.path.basename(self.output_code)}...",
@@ -173,7 +217,7 @@ class WritePipeline(BasePipeline):
         os.makedirs(os.path.dirname(self.output_code) or ".", exist_ok=True)
         tmp = self.output_code + ".part"
         try:
-            self._repack(by_pack, tmp)
+            self._repack(by_pack, tmp, plan)
             os.replace(tmp, self.output_code)
         except (tarfile.TarError, OSError, EOFError) as e:
             raise PipelineError("Repack", f"Repack failed: {e}")
@@ -185,16 +229,173 @@ class WritePipeline(BasePipeline):
         size = os.path.getsize(self.output_code)
         self._log(f"  Output size: {format_size(size)}", "info")
         self._log("Done.", "success")
+        lines = []
         n = sum(len(s) for s in by_pack.values())
+        if n:
+            lines.append(f"Changed sounds: {n}")
+        if plan:
+            clips = sum(1 for r in plan.files if asset_kind(r) == "clip")
+            if clips:
+                lines.append(f"Changed clips: {clips}")
+            if len(plan.files) - clips:
+                lines.append(f"Changed pictures: {len(plan.files) - clips}")
+        holds = ("It holds only the changed sound pack"
+                 if not plan else
+                 "It holds only the changed files, and the game program "
+                 "with their new checks written in")
+        prog = (f"\n\nThe game program is the one from "
+                f"{plan.program_from}. If the kit runs a newer update, put "
+                f"that update file next to "
+                f"{os.path.basename(self.original_code)} and Write again."
+                if plan else "")
         self._done(True,
             f"{GAME_DISPLAY} update built.\n\n"
-            f"Output: {self.output_code}\n"
-            f"Changed sounds: {n}\n\n"
-            f"It holds only the changed sound pack, so it goes on top of "
-            f"the kit's installed update without undoing it. Copy it to the "
-            f"root of the kit's USB stick and turn the machine on.")
+            f"Output: {self.output_code}\n" + "\n".join(lines) + "\n\n"
+            f"{holds}, so it goes on top of the kit's installed update "
+            f"without undoing it. Copy it to the root of the kit's USB "
+            f"stick and turn the machine on.{prog}")
 
-    def _repack(self, by_pack, out_path):
+    # -- clips and pictures (PAD-2163) -------------------------------------
+
+    def _read_update(self, path, want=None):
+        """One pass over the update at *path*: (shas, infos, dirs, program)
+        where *shas* maps each asset file to its SHA-256 and *program* is
+        (TarInfo, bytes) or None.  With *want* (a patch beside the original)
+        every file is read and its bytes kept: ``infos[name] = (TarInfo,
+        bytes)``."""
+        shas, infos, dirs, program = {}, {}, {}, None
+        with tarfile.open(path, "r|gz") as tar:
+            for i, m in enumerate(tar):
+                self._check_cancel()
+                name = m.name.lstrip("./")
+                if m.isdir():
+                    dirs[name] = m
+                    continue
+                if not m.isfile() or pack_members([m.name]):
+                    continue
+                if name == PROGRAM:
+                    program = (m, tar.extractfile(m).read())
+                    continue
+                if name.startswith(ASSETS) or want is not None:
+                    data = tar.extractfile(m).read()
+                    shas[name] = assetcheck.sha256_hex(data)
+                    infos[name] = (m, data if want is not None else None)
+                if i % 50 == 0:
+                    self._progress(i + 1, 0, name)
+        return shas, infos, dirs, program
+
+    def _newer_patches(self):
+        """Other kit updates beside the original that carry a game program,
+        newest program first."""
+        here = os.path.dirname(os.path.abspath(self.original_code))
+        skip = {os.path.normcase(os.path.abspath(p)) for p in
+                (self.original_code, self.output_code,
+                 self.output_code + ".part")}
+        found = []
+        try:
+            names = os.listdir(here)
+        except OSError:
+            return []
+        for fn in names:
+            path = os.path.join(here, fn)
+            if (not fn.lower().startswith(NAME_PREFIX)
+                    or os.path.normcase(path) in skip
+                    or not is_code_update(path)):
+                continue
+            found.append(path)
+        return found
+
+    def _plan_assets(self, files):
+        plan = _Assets()
+        plan.files = dict(files)
+        for rel in files:
+            self._log(f"  {rel}", "info")
+        self._log("Reading the game program and its asset checks...", "info")
+        try:
+            shas, infos, dirs, program = self._read_update(self.original_code)
+        except (tarfile.TarError, OSError, EOFError) as e:
+            raise PipelineError("Scan",
+                truncation_hint(self.original_code, e,
+                    "Download the update again."))
+        if program is None:
+            raise PipelineError("Scan",
+                "This update holds no game program, so changed clips and "
+                "pictures can't go in. Extract the full update "
+                "(pinball-fh2-10.code) and swap them there.")
+        base_hashes = assetcheck.hashes(program[1])
+        plan.program_from = os.path.basename(self.original_code)
+
+        # The kit runs the newest update it was given.  If one sits beside
+        # the original and its program checks the same files, patch that
+        # program and carry its other files too, so the kit isn't sent back
+        # to an older game.
+        best = None
+        for path in self._newer_patches():
+            try:
+                p_shas, p_infos, p_dirs, p_prog = self._read_update(
+                    path, want=())
+            except (tarfile.TarError, OSError, EOFError):
+                continue
+            if p_prog is None:
+                continue
+            if assetcheck.hashes(p_prog[1]) != base_hashes:
+                self._log(f"  Not using {os.path.basename(path)}: its game "
+                          f"program checks other files.", "info")
+                continue
+            if p_prog[0].mtime <= program[0].mtime:
+                continue
+            if best is None or p_prog[0].mtime > best[3][0].mtime:
+                best = (path, p_shas, p_infos, p_prog, p_dirs)
+        if best is not None:
+            path, p_shas, p_infos, program, p_dirs = best
+            plan.program_from = os.path.basename(path)
+            shas.update(p_shas)
+            for name, (m, data) in p_infos.items():
+                infos[name] = (m, None)
+                if name not in files:
+                    plan.extras.append((m, data))
+            dirs.update(p_dirs)
+        self._log(f"  Game program from {plan.program_from}", "info")
+
+        missing = [r for r in files if r not in shas]
+        if missing:
+            raise PipelineError("Scan",
+                "The original update has no file named "
+                + ", ".join(missing[:5])
+                + ". Write from the same update file you extracted.")
+        prog = program[1]
+        swaps, refused = {}, []
+        for rel, path in sorted(files.items()):
+            old, new = shas[rel], assetcheck.sha256_file(path)
+            n = assetcheck.checked(prog, old)
+            twins = [o for o, s in shas.items() if s == old and o != rel
+                     and o not in files]
+            if n == 0:
+                plan.unchecked.append(rel)
+                self._log(f"  {rel}: the game doesn't check this file",
+                          "info")
+            elif n > 1 or twins or swaps.get(old, new) != new:
+                refused.append(rel)
+            else:
+                swaps[old] = new
+        if refused:
+            raise PipelineError("Scan",
+                "The game checks these files with a check another file "
+                "shares, so they can't be changed alone. Put them back as "
+                "they were:\n" + "\n".join(f"  {r}" for r in refused))
+        try:
+            patched = assetcheck.patch_program(prog, swaps)
+        except assetcheck.CheckError as e:
+            raise PipelineError("Scan", f"The game program can't be "
+                                        f"updated: {e}")
+        self._log(f"  {len(swaps)} check(s) updated in the game program",
+                  "info")
+        plan.program = (program[0], patched)
+        plan.dirs = dirs
+        plan.infos = {name: m for name, (m, _) in infos.items()}
+        return plan
+
+    def _repack(self, by_pack, out_path, plan=None):
         done = set()
         with tarfile.open(self.original_code, "r|gz") as src, \
                 tarfile.open(out_path, "w:gz",
@@ -232,9 +433,52 @@ class WritePipeline(BasePipeline):
 
                 dst.addfile(info, io.BytesIO(blob))
                 done.add(stem)
+            if plan is not None:
+                self._add_assets(dst, plan)
         missing = set(by_pack) - done
         if missing:
             raise PipelineError("Repack",
                 "The original update has no sound pack named "
                 + ", ".join(sorted(missing))
                 + ". Write from the same update file you extracted.")
+
+    def _add_assets(self, dst, plan):
+        """The changed clips and pictures, a newer patch's own files and the
+        patched game program, each under its folders, laid out as the
+        kit's own updates are (folders 0755, files as the original's)."""
+        prog_info, prog = plan.program
+        names = ([m.name.lstrip("./") for m, _ in plan.extras]
+                 + sorted(plan.files) + [PROGRAM])
+        wanted = set()
+        for n in names:
+            parts = n.split("/")[:-1]
+            for i in range(2, len(parts) + 1):      # "update" is already in
+                wanted.add("/".join(parts[:i]))
+        for d in sorted(wanted, key=lambda d: (d.count("/"), d)):
+            info = plan.dirs.get(d)
+            if info is None:
+                info = tarfile.TarInfo(d)
+                info.type, info.mode = tarfile.DIRTYPE, 0o755
+                info.uname = info.gname = prog_info.uname
+                info.uid, info.gid = prog_info.uid, prog_info.gid
+                info.mtime = prog_info.mtime
+            dst.addfile(info)
+        for m, data in plan.extras:
+            dst.addfile(m, io.BytesIO(data))
+        for rel in sorted(plan.files):
+            path = plan.files[rel]
+            src = plan.infos[rel]
+            info = tarfile.TarInfo(src.name)
+            info.size = os.path.getsize(path)
+            info.mode, info.uid, info.gid = src.mode, src.uid, src.gid
+            info.uname, info.gname = src.uname, src.gname
+            info.mtime = int(os.path.getmtime(path))
+            with open(path, "rb") as f:
+                dst.addfile(info, f)
+        info = tarfile.TarInfo(prog_info.name)
+        info.size = len(prog)
+        info.mode, info.uid, info.gid = (prog_info.mode, prog_info.uid,
+                                         prog_info.gid)
+        info.uname, info.gname = prog_info.uname, prog_info.gname
+        info.mtime = prog_info.mtime
+        dst.addfile(info, io.BytesIO(prog))

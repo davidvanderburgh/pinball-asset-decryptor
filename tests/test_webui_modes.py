@@ -94,7 +94,7 @@ def test_visible_only_for_spike2_and_jjp_with_the_preview_switch(tmp_path, previ
         # PAD-1350: JJP has the tab too - its custom-modes editor (tests/test_webui_modes_jjp.py);
         # PAD-1417: Spooky too (tests/test_webui_modes_spooky.py); PAD-2032: Pinball Brothers (test_pb_custom_modes.py);
         # PAD-2156: Barrels of Fun (test_pad2156_bof_modes.py)
-        assert tabs["modes"]["visible"] == (mfr in ("stern", "jjp", "spooky", "pb", "bof", "ap", "dp"))   # PAD-2155: AP, DP
+        assert tabs["modes"]["visible"] == (mfr in ("stern", "jjp", "spooky", "pb", "bof", "ap", "dp", "cgc"))   # PAD-2155: AP, DP
         if mfr == "stern":
             w.call("ui.select_tab", "modes")       # PAD-1546: the tab reads its state when shown
         st = w.state("modes")
@@ -115,7 +115,7 @@ def test_hidden_without_the_preview_switch(tmp_path):
         assert not tabs["modes"]["visible"]
 
 
-@pytest.mark.parametrize("era", ["spike1", "whitestar"])
+@pytest.mark.parametrize("era", ["whitestar"])      # PAD-2162: Spike 1 has its own Modes tab (the padrules engine)
 def test_hidden_on_other_stern_eras(tmp_path, preview_on, era):
     with web_app(tmp_path, mfr="stern", era=era) as w:
         tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}

@@ -25,7 +25,7 @@ import { RuleCardsView, StoryView, ShotTableView, TimelineView, NodeGraphView } 
 import { ScriptView, CodeView, CEditor } from "./modes_script.js";
 import { RulesSheetDialog } from "./modes_sheet.js";
 import { NotesPage, NOTES_TIP } from "./modes_notes.js";   // PAD-2221
-import { JjpModes, SpookyModes, PbModes, BofModes, ApModes, DpModes } from "./modes_jjp.js";   // PAD-1350: the tab on a JJP game; PAD-1417 Spooky
+import { JjpModes, SpookyModes, PbModes, BofModes, ApModes, DpModes, S1Modes, CgModes } from "./modes_jjp.js";   // PAD-1350: the tab on a JJP game; PAD-1417 Spooky
 
 export const css = true;
 
@@ -1579,6 +1579,8 @@ export default function ModesTab() {
   if (s.bof && s.bof.on) return html`<${BofModes} s=${s} />`;   // PAD-2156
   if (s.apm && s.apm.on) return html`<${ApModes} s=${s} />`;  // PAD-2155
   if (s.dpm && s.dpm.on) return html`<${DpModes} s=${s} />`;
+  if (s.s1m && s.s1m.on) return html`<${S1Modes} s=${s} />`;   // PAD-2162
+  if (s.cgm && s.cgm.on) return html`<${CgModes} s=${s} />`;
   return html`<div class="page modes-page">
     <${Head} s=${s} />
     <${ReadingPanel} r=${s.reading} />

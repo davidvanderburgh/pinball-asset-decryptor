@@ -131,7 +131,7 @@ def test_replace_video_capability_flags(manufacturers_by_key):
     # ship video today; AP/PB repack any file the same way audio does, so the
     # tab lights up if a game ships a clip and self-empties otherwise).  BOF
     # joins them via encode_video_to_ctex — its .ctex video slots are raw Ogg.
-    for key in ("jjp", "spooky", "dp", "ap", "pb", "bof"):
+    for key in ("jjp", "spooky", "dp", "ap", "pb", "bof", "pedretti"):
         assert manufacturers_by_key[key].capabilities.replace_video is True
     # Disabled where it would be a dead-end: CGC renders all video in real
     # time, so there are no loose video files to replace.

@@ -18925,8 +18925,11 @@ static int frame_pick;                      /* PAD-1715: own_pending is the fram
 /* PAD-1715: Action opens a folder - the game begins the entry's game on Action through its game start, which is held
  * back for it (as the style step's Action, PAD-1449); a Start's game start cannot be: Godzilla's menu then leaves for
  * attract (emulator), and its Start never reaches the menu's own button poll. Folders only where the Action button is
- * known (coop.cfg `action`) */
+ * known (coop.cfg `action`; PAD-2078 round 18: with no co-op, buttons.cfg's input lines') */
 static unsigned coop_action;                /* below (PAD-1449) */
+static unsigned in_id[PM_BTN_N];            /* below (PAD-1656) */
+/* PAD-2078 round 18: the folder's Action - coop.cfg's, or a card with no co-op the buttons.cfg input's */
+static unsigned frame_action(void) { return coop_action ? coop_action : in_id[PM_BTN_ACTION]; }
 static unsigned frame_eat_id;               /* Action / Start the folder took: hidden from the game till released */
 static const char *frame_folder_name = "";   /* the folder shown */
 static int frame_hinted;                    /* the hint line is the folder's */
@@ -19172,7 +19175,7 @@ static void challenge_menu_frame(pm_reg *r)
      * none): elsewhere each mode is a step of its own as before */
     for (k = 0; k < n; k++) {
         fold[k] = -1;
-        if (moved || !coop_action || !own_challenge[own[k]].folder[0]) continue;
+        if (moved || !frame_action() || !own_challenge[own[k]].folder[0]) continue;
         for (j = 0; j <= k && fold[k] < 0; j++)
             if (str_eq(own_challenge[own[j]].folder, own_challenge[own[k]].folder)) fold[k] = j;
     }
@@ -20619,9 +20622,13 @@ static void fz_ask(unsigned which)
 
 static unsigned fz_tick_n;
 
+static void fw_done(const char *why);   /* PAD-2078 round 18 */
+static void fw_tick(void);
+
 static void fz_done(const char *why, int back)
 {
     unsigned m = fz.mask;
+    fw_done(why);                       /* PAD-2078 round 18: followers too, always their own buttons back */
     if (!m) return;
     fz.mask = 0;
     if (back && pm_in_game() && !og.tilted && !ball_tilted() && !dto.state && !fl.off && !sg_fl) {
@@ -20669,6 +20676,126 @@ int pm_flipper_freeze(unsigned mask)
 }
 
 unsigned pm_flippers_frozen(void) { return fz.mask; }
+
+/* PAD-2078 round 18: one flipper fired by another's button (pm_flipper_follow). The framework keeps a table of its
+ * flippers behind the global flippers_on loads first (movw/movt; Godzilla LE 1.17 0x7902bc, Pro 0x7e0f24): +0x18 points
+ * at {base, count, stride 0x18}; each definition's first word is the flipper's runtime record (8 bytes: [0] the
+ * button's node, [1] its input bit, [3] the coil, [5] the end-of-stroke input, +6 flags: 0x1 the rule was sent, 0x2
+ * enabled, 0x4 changed). The rule sender (once a tick, every record with 0x4) builds the node board's flipper rule from
+ * [1] (byte 26 = 0x40 | input): so the follower's [1] = the leader's, 0x1 cleared and 0x4 set, and the game sends the
+ * board a rule that fires the follower's coil (its own power, timings and end of stroke) from the leader's button.
+ * Its own button is then in no rule. Undone the same way, with the byte it had. The framework's re-init (its powers
+ * changed) rebuilds the records: fw_tick puts the byte back while it lasts. */
+static struct {
+    int lead[8];                        /* the flipper each follows, -1 none */
+    unsigned char own[8];               /* its own input bit, to give back */
+    unsigned long since;
+    char by[40];
+} fw = { { -1, -1, -1, -1, -1, -1, -1, -1 }, { 0 }, 0, { 0 } };
+
+static unsigned fw_n;                   /* the table's count (fw_rec) */
+
+/* the runtime record of flipper i, or 0 (no flippers_on, no movw/movt pair in its first instructions, a table that
+ * doesn't look like one) */
+static volatile unsigned char *fw_rec(unsigned i)
+{
+    pm_addr on = fn("flippers_on");
+    unsigned k, g = 0, lo = 0, rd = 99, have = 0, cont, base, count, stride, rec;
+    if (!on) return 0;
+    for (k = 0; k < 4u && have != 3u; k++) {
+        unsigned ins = ((volatile unsigned *)(unsigned long)on)[k];
+        unsigned imm = ((ins >> 4) & 0xf000u) | (ins & 0xfffu), r = (ins >> 12) & 0xfu;
+        if ((ins & 0x0ff00000u) == 0x03000000u) { lo = imm; rd = r; have = 1; }
+        else if (have == 1 && (ins & 0x0ff00000u) == 0x03400000u && r == rd) { g = lo | (imm << 16); have = 3; }
+    }
+    if (have != 3u || g < 0x10000u) return 0;
+    cont = *(volatile unsigned *)(unsigned long)(g + 0x18u);
+    if (cont < 0x10000u) return 0;
+    base = ((volatile unsigned *)(unsigned long)cont)[0];
+    count = ((volatile unsigned *)(unsigned long)cont)[1];
+    stride = ((volatile unsigned *)(unsigned long)cont)[2];
+    if (base < 0x10000u || !count || count > 8u || stride != 0x18u) return 0;
+    fw_n = count;
+    if (i >= count) return 0;
+    rec = *(volatile unsigned *)(unsigned long)(base + stride * i);
+    if (rec < 0x10000u) return 0;
+    return (volatile unsigned char *)(unsigned long)rec;
+}
+
+int pm_flipper_follow_known(void) { return fn("flippers_on") && fw_rec(0) && fw_n >= 2u; }
+
+/* set flipper i's rule input and have the game send its rule again */
+static void fw_poke(unsigned i, volatile unsigned char *r, unsigned char in)
+{
+    volatile unsigned short *fl6 = (volatile unsigned short *)(r + 6);
+    r[1] = in;
+    *fl6 = (unsigned short)((*fl6 & ~1u) | 4u);
+    fz_ask(1u << i);       /* PAD-2078 round 18: the record alone is not sent - the framework re-decides the flipper */
+}
+
+static void fw_give(unsigned i, const char *why)
+{
+    volatile unsigned char *r;
+    if (i >= 8u || fw.lead[i] < 0) return;
+    if ((r = fw_rec(i)) != 0) fw_poke(i, r, fw.own[i]);
+    say("flippers: flipper %u follows its own button again (input %u) - %s", i, fw.own[i], why);
+    fw.lead[i] = -1;
+}
+
+static void fw_done(const char *why)
+{
+    unsigned i;
+    for (i = 0; i < 8u; i++) fw_give(i, why);
+}
+
+int pm_flipper_follow(unsigned flipper, int follows)
+{
+    const char *who = current && current->name ? current->name : "a mode";
+    volatile unsigned char *r, *l;
+    int x;
+    if (flipper >= 8u) return 0;
+    if (follows < 0 || (unsigned)follows == flipper) { fw_give(flipper, "the mode gave it back"); return 1; }
+    x = fl_refuses(fl_sites(), og.owner && og.owner == current, pm_in_game(), og.tilted || ball_tilted(),
+                   dto.state != 0, 0, fl.off);
+    r = fw_rec(flipper);
+    l = follows < 8 ? fw_rec((unsigned)follows) : 0;
+    if (!x && (!r || !l)) x = 1;
+    if (!x && (r[0] != l[0] || l[1] > 63u || r[1] > 63u)) x = 1;   /* the board fires a coil from its own node's input */
+    if (x) {
+        say("flippers: %s asked flipper %u to follow flipper %d - refused (%s)", who, flipper, follows,
+            x == 1 ? "this build's flipper records are not where every newest build has them" : "only the mode that "
+            "has the whole game, in a game, not tilted, not in a drain to one");
+        return 0;
+    }
+    if (fw.lead[flipper] == follows) return 1;
+    if (fw.lead[flipper] < 0) fw.own[flipper] = r[1];
+    fw.lead[flipper] = follows;
+    fw.since = pm_ms();
+    pm_snprintf(fw.by, sizeof fw.by, "%s", who);
+    fw_poke(flipper, r, l[1]);
+    say("flippers: %s - flipper %u now fires from flipper %d's button (input %u, its own %u)", who, flipper, follows,
+        l[1], fw.own[flipper]);
+    return 1;
+}
+
+int pm_flipper_following(unsigned flipper) { return flipper < 8u ? fw.lead[flipper] : -1; }
+
+static void fw_tick(void)
+{
+    unsigned i;
+    for (i = 0; i < 8u; i++) {
+        volatile unsigned char *r, *l;
+        if (fw.lead[i] < 0) continue;
+        if (!pm_in_game()) { fw_done("the game ended"); return; }
+        if (og.tilted || ball_tilted()) { fw_done("the ball was tilted"); return; }
+        r = fw_rec(i);
+        l = fw_rec((unsigned)fw.lead[i]);
+        if (r && l && r[1] != l[1]) {             /* the framework rebuilt its records */
+            fw.own[i] = r[1];
+            fw_poke(i, r, l[1]);
+        }
+    }
+}
 
 /* PAD-1521: the flippers off while a mode's total holds the game's end of ball (ball_end_hold_run), as the game's
  * own end of ball has them; 1 = off (the port names the pair). fl_hold(0) only stops the policy's "off" answer:
@@ -21344,6 +21471,7 @@ static void fl_done(const char *why, int back)
 
 static void fl_tick(void)
 {
+    fw_tick();                                         /* PAD-2078 round 18 */
     if (fz.mask) {                                     /* PAD-2078 */
         if (!pm_in_game()) fz_done("the game ended", 0);
         else if (og.tilted || ball_tilted()) fz_done("the ball was tilted", 0);
@@ -21408,6 +21536,7 @@ static void acode_edge(unsigned id, unsigned level, unsigned flags, unsigned pol
 static void gms_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity);
 static int coop_live;                        /* PAD-1031: co-op characters watch the flippers and Action */
 static void coop_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity);
+static void frame_edge_alone(unsigned id, unsigned level, unsigned flags, unsigned polarity);
 static int coop_hides(unsigned id);
 static int n_btn;                            /* PAD-1403: button shots from buttons.cfg (btn_edge counts their edges) */
 static int n_in;                             /* PAD-1656: the buttons pm_input reads (btn_edge counts theirs too) */
@@ -21617,9 +21746,10 @@ static void on_switch_edge(pm_reg *r)
     if (acode.live) acode_edge(id, level, flags, pol, mask);   /* PAD-1746: the attract flipper code */
     if (gms_live) gms_edge(id, level, flags, pol);         /* PAD-945: a shot in one of the game's modes */
     if (coop_live) coop_edge(id, level, flags, pol);       /* PAD-1031: a co-op character's pick, its save */
+    else frame_edge_alone(id, level, flags, pol);          /* PAD-2078: a folder of MODE CHALLENGE, no co-op */
     if (msel_live) msel_edge(id, level, flags, pol);       /* PAD-2004: MODE SELECT's pick on the BALL line */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
-    if (coop_live || edge_hid_n || btn_hide_n || sg_hide || acode.hide)  /* PAD-1051: a press the game is not to see */
+    if (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide)  /* PAD-1051: a press the game is not to see */
         edge_hide_edge(id, base, desc, (volatile unsigned char *)(unsigned long)(st + (unsigned)edge.level_at),
                        (pol & 4u) ? 1u : 0u, (level & 1u) == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
@@ -21731,9 +21861,10 @@ static void on_switch_edge64(pm_reg *r, pm_reg *x)
     if (acode.live) acode_edge(id, level, flags, pol, mask);   /* PAD-1746: the attract flipper code */
     if (gms_live) gms_edge(id, level, flags, pol);         /* PAD-945: a shot in one of the game's modes */
     if (coop_live) coop_edge(id, level, flags, pol);       /* PAD-1031: a co-op character's pick, its save */
+    else frame_edge_alone(id, level, flags, pol);          /* PAD-2078: a folder of MODE CHALLENGE, no co-op */
     if (msel_live) msel_edge(id, level, flags, pol);       /* PAD-2004: MODE SELECT's pick on the BALL line */
     if (n_btn || n_in) btn_edge(id, level, pol);           /* PAD-1403: a button shot's press or release; PAD-1656 */
-    if (coop_live || edge_hid_n || btn_hide_n || sg_hide || acode.hide)  /* PAD-1673: Spike 2's hider, 64-bit */
+    if (coop_live || frame_eat_id || edge_hid_n || btn_hide_n || sg_hide || acode.hide)  /* PAD-1673: Spike 2's hider, 64-bit */
         edge_hide_edge(id, 0, desc, (volatile unsigned char *)(rec + (pm_addr)edge64.level_at), (pol & 4u) ? 1u : 0u,
                        level == ((pol & 4u) ? 1u : 0u));
     playing = pm_in_game();                  /* attract, a tilt: no player up for a mode to score */
@@ -25589,9 +25720,10 @@ static int challenge_frame_edge(unsigned id, int press)
         if (id && id == frame_eat_id) frame_eat_id = 0;
         return 0;
     }
-    if (!id || (id != coop_action && id != ci.start_sw) || !challenge_frame_hint_folder()) return 0;
+    unsigned act = frame_action(), start = ci.start_sw ? ci.start_sw : in_id[PM_BTN_START];   /* PAD-2078 */
+    if (!id || (id != act && id != start) || !challenge_frame_hint_folder()) return 0;
     frame_eat_id = id;
-    if (id != coop_action) {
+    if (id != act) {
         say("challenge menu: Start on the folder %s of MODE CHALLENGE - kept from the game, nothing begins (Action "
             "opens it)", frame_folder_name);
         return 1;
@@ -26134,6 +26266,14 @@ static void coop_go_edge(unsigned id, int press)
 }
 
 /* every edge of the switch drain (the game's thread): the pick's flippers and Action, the save's double press */
+/* PAD-2078 round 18: with no co-op, a press on a folder of MODE CHALLENGE (Action opens it, Start there is kept
+ * from the game) - the folder's own part of coop_edge */
+static void frame_edge_alone(unsigned id, unsigned level, unsigned flags, unsigned polarity)
+{
+    unsigned closed = (flags & 0xc00u) == 0x400u ? 0u : (flags & 0xc00u) == 0x800u ? 1u : (polarity & 4u) ? 1u : 0u;
+    (void)challenge_frame_edge(id, (level & 1u) == closed);
+}
+
 static void coop_edge(unsigned id, unsigned level, unsigned flags, unsigned polarity)
 {
     unsigned closed = (flags & 0xc00u) == 0x400u ? 0u : (flags & 0xc00u) == 0x800u ? 1u : (polarity & 4u) ? 1u : 0u;

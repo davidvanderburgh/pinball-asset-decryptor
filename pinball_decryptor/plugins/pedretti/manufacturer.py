@@ -2,7 +2,9 @@
 
 The Funhouse 2.0 "Rudy's Nightmare" kit: its update file's sound packs are
 decoded to plain OGG files, any of them can be swapped on the Audio tab, and
-Write builds a small update carrying only the changed packs.
+Write builds a small update carrying only the changed packs.  Its clips and
+pictures can be swapped too (PAD-2163): Write writes their new hashes into
+the game program, which checks them when it starts (``assetcheck``).
 
 Tales of the Arabian Nights Remake (PAD-2106): its update zip's sounds and
 display pictures are decoded to WAV and PNG files (``totan.py``), and Write
@@ -16,9 +18,16 @@ from ...core.registry import Capabilities, Game, InputSpec, Manufacturer
 from .formats import (GAME_DISPLAY, GAME_KEY, TOTAN_DISPLAY, TOTAN_KEY,
                       is_code_update, is_totan_update, totan_name_for,
                       update_name_for)
-from .pipeline import SOUNDS_DIR, ExtractPipeline, WritePipeline
+from .pipeline import (ASSETS, CLIP_DIRS as FH2_CLIP_DIRS,
+                       PICTURE_DIRS as FH2_PICTURE_DIRS, SOUNDS_DIR,
+                       ExtractPipeline, WritePipeline)
 from .totan import (PICTURES_DIR, SOUNDS_DIR as TOTAN_SOUNDS_DIR,
                     TotanExtractPipeline, TotanWritePipeline)
+
+
+def _fh2_dirs(assets_dir, names):
+    root = os.path.join(assets_dir, *ASSETS.rstrip("/").split("/"))
+    return [os.path.join(root, n) for n in names]
 
 
 class PedrettiManufacturer(Manufacturer):
@@ -34,12 +43,16 @@ class PedrettiManufacturer(Manufacturer):
         audio_level_offset=True, audio_level_at_staging=True,  # PAD-2124
         # PAD-2159: the Text tab, for TOTAN Remake only.  Its words are C
         # strings in its aarch64 program update/pp, edited in place
-        # (pp_text), so none may grow.  Funhouse 2.0 has none: its game
-        # checks its files, so its Write takes sounds only.
+        # (pp_text), so none may grow.  Funhouse 2.0's words are drawn from
+        # font sheets, not strings.
         replace_text=True,
-        # TOTAN Remake's display pictures (Funhouse 2.0 has none to swap:
-        # image_slot_dirs finds no pictures folder in its projects)
-        replace_image=True)
+        # TOTAN Remake's decoded display pictures, and Funhouse 2.0's own
+        # PNG pictures (PAD-2163)
+        replace_image=True,
+        # PAD-2163: Funhouse 2.0's MP4 clips.  TOTAN Remake has none: its
+        # update holds no video file, its display is drawn from dtt.so
+        # pictures.
+        replace_video=True)
     input_spec = InputSpec(
         label="Pedretti Gaming update files",
         extensions=(".code", ".zip"),
@@ -90,9 +103,25 @@ class PedrettiManufacturer(Manufacturer):
         return [os.path.join(assets_dir, SOUNDS_DIR)]
 
     def image_slot_dirs(self, assets_dir):
-        # TOTAN Remake's decoded display pictures; a Funhouse 2.0 project
-        # has no such folder, so its Images tab lists nothing.
-        return [os.path.join(assets_dir, PICTURES_DIR)]
+        # TOTAN Remake's decoded display pictures, or Funhouse 2.0's
+        # pictures, all but its font sheets (PAD-2163).
+        totan = os.path.join(assets_dir, PICTURES_DIR)
+        if os.path.isdir(totan):
+            return [totan]
+        return _fh2_dirs(assets_dir, FH2_PICTURE_DIRS)
+
+    def video_slot_dirs(self, assets_dir):
+        # Funhouse 2.0's clips (PAD-2163).  A TOTAN Remake project has no
+        # Funhouse folders, so its Clips tab lists nothing: that game ships
+        # no clips at all.
+        return _fh2_dirs(assets_dir, FH2_CLIP_DIRS)
+
+    def video_slot_exts(self, assets_dir):
+        return (".mp4",)
+
+    def video_length_note(self):
+        return ("A new clip plays where the old one did. Keep it about as "
+                "long, in case the game times the scene to the old clip.")
 
     def image_slot_exts(self, assets_dir):
         return (".png",)
@@ -117,8 +146,8 @@ class PedrettiManufacturer(Manufacturer):
 
     def extract_input_help(self):
         return ("Extract a Funhouse 2.0 (Rudy's Nightmare) update file "
-                "(`pinball-fh2-10.code`). Its sounds come out as OGG files "
-                "you can swap.\n\n"
+                "(`pinball-fh2-10.code`). Its sounds come out as OGG files, "
+                "and you can swap them, its clips and its pictures.\n\n"
                 "Or extract a Tales of the Arabian Nights Remake update zip "
                 "from Pedretti's support site. Its sounds come out as WAV "
                 "files and its display pictures as PNG files, and you can "

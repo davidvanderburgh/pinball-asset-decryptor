@@ -177,6 +177,20 @@ def sound_plan(project, cfg):
     return out
 
 
+def ally_sound_plan(project, cfg):
+    """Round 18: ``[(side, index, "ally", cue, source path)]`` for the allies whose own sound file is there (none with
+    the allies off), after the fighters' sounds in the call pool."""
+    if not cfg.get("allies_on"):
+        return []
+    out = []
+    for k, side in enumerate(cfg.get("allies") or ()):
+        for i, a in enumerate(side):
+            src = SB.asset_path(project, a.get("sound", ""))
+            if src and os.path.isfile(src) and src.lower().endswith(".wav"):
+                out.append((k, i, "ally", SB.ally_cue(k, i), src))
+    return out
+
+
 def sound_files(out, sounds, room, say):
     """Copy the fighters' sounds into the mode folder as calls, at most *room* of them (what the intro videos left
     of :data:`CALLS_MAX`). Returns ``(calls, lines)``: the calls for ``assets.json`` and the ``(side, index, which,
@@ -190,9 +204,10 @@ def sound_files(out, sounds, room, say):
             key = hashlib.sha1(f.read()).hexdigest()        # once per fighter, but plays from one call
         if key not in by_src:
             if len(calls) >= room:
-                what = dict((w, t) for _k, w, _l, t in _SOUND_KINDS)[which]
-                say("Split Flipper Battle: player %d's fighter %d's %s sound is left out: the battle carries %d "
-                    "sounds in all, the intro videos' first." % (k + 1, i + 1, what, CALLS_MAX))
+                what = dict((w, t) for _k, w, _l, t in _SOUND_KINDS).get(which)
+                say("Split Flipper Battle: player %d's %s sound is left out: the battle carries %d sounds in all, "
+                    "the intro videos' first." % (k + 1, "fighter %d's %s" % (i + 1, what) if what else
+                                                  "ally %d's" % (i + 1), CALLS_MAX))
                 continue
             wav = "snd_%s.wav" % cue
             shutil.copyfile(src, os.path.join(out, wav))
@@ -692,6 +707,30 @@ def pictures(project, cfg, face):
             except Exception:                               # noqa: BLE001 - a picture that does not open: drawn
                 im = None
         out.append((SB.place_picture_name(i), im if im is not None else place_placeholder(p, i)))
+    return out + ally_pictures(project, cfg)
+
+
+#: round 18: an ally's picture in the set (the ally card fits it in its box)
+ALLY_PIC = (200, 200)
+
+
+def ally_pictures(project, cfg):
+    """Round 18: ``[(name, PIL image)]`` of the allies' own pictures (none with the allies off). An ally with no
+    picture, or one that does not open, is drawn in its colour with its name."""
+    from PIL import Image
+    out = []
+    if not cfg.get("allies_on"):
+        return out
+    for k, side in enumerate(cfg.get("allies") or ()):
+        for i, a in enumerate(side):
+            src = SB.asset_path(project, a.get("picture", ""))
+            if not src:
+                continue
+            try:
+                with Image.open(src) as raw:
+                    out.append((SB.ally_picture_name(k, i), _cover(raw.convert("RGBA"), ALLY_PIC)))
+            except Exception:                               # noqa: BLE001 - a picture that does not open: drawn
+                pass
     return out
 
 
@@ -801,7 +840,7 @@ def refresh(project, log=None):
                              "Rename that mode to put the battle on the card." % SLUG)
     plan = music_plan(project, cfg)
     intros = intro_plan(project, cfg)
-    sounds = sound_plan(project, cfg)
+    sounds = sound_plan(project, cfg) + ally_sound_plan(project, cfg)     # round 18: the allies' sounds last
     text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
                        gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"),
                        intros=[(k, i) for k, i, _c, _s in intros])
@@ -811,6 +850,7 @@ def refresh(project, log=None):
                  for st in SB.SPRITE_STATES]
     pics_src.append(SB.asset_path(project, cfg.get("loading", "")))        # PAD-2200
     pics_src.append(SB.asset_path(project, cfg.get("building", "")))       # round 17
+    pics_src += [SB.asset_path(project, a.get("picture", "")) for side in cfg.get("allies") or () for a in side]
     with open(source_file(), "rb") as f:
         src_digest = hashlib.sha1(f.read()).hexdigest()
     made_from = {"cfg": text, "source": src_digest, "pictures": [_stamp(p) if p else None for p in pics_src],
@@ -880,7 +920,9 @@ def refresh(project, log=None):
     if lines:
         text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
                            gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims,
-                           intros=[(k, i) for k, i, _c, _s in intros], sounds=lines)
+                           intros=[(k, i) for k, i, _c, _s in intros],
+                           sounds=[ln for ln in lines if ln[2] != "ally"],
+                           ally_sounds=[(k, i, cue) for k, i, w, cue in lines if w == "ally"])
     if clips:
         assets["clips"] = clips
     if calls:

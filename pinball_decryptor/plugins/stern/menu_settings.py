@@ -675,23 +675,24 @@ def _refs(data, va, consts=None, wide=False, skip=()):
     pat = struct.pack("<Q" if wide else "<I", va)
     n = data.count(pat) - sum(data.count(pat, a, b) for a, b in skip)
     if not wide and n > 1:
-        n -= _u16_run_lookalikes(data, pat)
+        n -= _u16_run_lookalikes(data, pat, skip)
     if consts is not None:
         n += len(consts.get(va, ()))
     return n
 
 
-def _u16_run_lookalikes(data, pat):
+def _u16_run_lookalikes(data, pat, skip=()):
     """How many of the 4-byte matches of *pat* in *data* are not an address at all but two entries of a table of rising
     16-bit numbers. Simon (2026-12-20): Godzilla Pro 1.17's DEPRECATED FLASHER LED MAX BRIGHTNESS caption sits at
     0x5e005c, and a table in the program's .flash section runs ...0x58, 0x5a, 0x5c, 0x5e... - its words 0x005e005c read
     as a second use of the caption, so the spare row was refused and the service menu's folders could not be made.
     A match counts as such an entry when it and the two words before it are six 16-bit numbers each 1 to 8 above the
-    last. Real pointers side by side cannot be: they share their high half."""
+    last. Real pointers side by side cannot be: they share their high half. Matches inside *skip* are left out here:
+    the caller has taken them off already."""
     n = 0
     at = data.find(pat)
     while at >= 0:
-        if at % 4 == 0 and at >= 8:
+        if at % 4 == 0 and at >= 8 and not any(a <= at and at + len(pat) <= b for a, b in skip):
             seq = []
             for o in (at - 8, at - 4, at):
                 w = struct.unpack_from("<I", data, o)[0]

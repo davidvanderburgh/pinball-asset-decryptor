@@ -33,6 +33,12 @@ def test_a_single_use_is_left_alone():
     assert MS._refs(data, CAPTION) == 1
 
 
+def test_a_lookalike_in_a_skipped_span_is_taken_off_once():
+    run = _words(0x00560054, 0x005A0058, CAPTION)
+    data = _words(0x12345678, CAPTION) + run + run
+    assert MS._refs(data, CAPTION, skip=[(8, 20)]) == 1
+
+
 PRO_117 = os.environ.get("PAD_GODZILLA_PRO_117_GAME", "")
 
 

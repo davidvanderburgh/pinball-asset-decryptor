@@ -127,6 +127,8 @@ class App:
             "hand_plunger": bool(g.get("manual_plunger")) or g.get("launch") is None,
             "roles": {str(n): r for n, r in self._roles().items()},
             "cab": sorted(k for k in CAB if k != "door"),
+            "gi_names": {str(k): v for k, v in g.get("gi", {}).items()},
+            "servo_names": {str(k): v for k, v in g.get("servos", {}).items()},
         }
 
     def _roles(self):

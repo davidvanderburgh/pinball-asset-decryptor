@@ -156,6 +156,7 @@ class Pic32:
         self._deferred = []         # IRQs raised by peripherals, flagged after the slice
         self.clock = 0              # instructions run = 80 MHz clocks
         self._next = {}             # timer n -> clock of its next period match
+        self._began = {}            # timer n -> clock its current period began
         mu.mmio_map(SFR, 0x100000, self._read, None, self._write, None)
         self._gpoff = find_millis_gp_offset(prg) if chipkit else None
         self.pc = RESET
@@ -243,6 +244,8 @@ class Pic32:
             self._i2c_step(r == I2C1 + 0x50, value & 0xFF)
         elif any(r == con for con, _ in TIMERS.values()):
             self._next.clear()                                  # re-time the timers
+        elif any(con + 0x10 <= r <= con + 0x20 for con, _ in TIMERS.values()):
+            self._retime(r)
 
     def serial_in(self, data):
         """Type ``data`` into the game's serial monitor (UART1 RX)."""
@@ -374,6 +377,22 @@ class Pic32:
                 raise RuntimeError("vector %d handler ran %d instructions without returning (pc %08x)"
                                    % (vec, MS, self.mu.reg_read(UC_MIPS_REG_PC)))
 
+    def _retime(self, r):
+        """A write to TMRx or PRx (PAD-2244). PRx is compared all the time, so
+        a new period counts from the current one's start: the chipKIT Servo
+        library sets the next pulse's width in Timer4's handler, after the
+        match that raised it. TMRx moves where the current period began."""
+        for n, (con, _) in TIMERS.items():
+            if r in (con + 0x10, con + 0x20) and n in self._next:
+                per = self._timer_period(n)
+                if not per:
+                    return
+                if r == con + 0x10:
+                    pre = per // (self.sfr[con + 0x20] + 1)
+                    self._began[n] = self.clock - self.sfr[con + 0x10] * pre
+                self._next[n] = max(self._began.get(n, self.clock) + per, self.clock)
+                return
+
     def _timer_period(self, n):
         con, _ = TIMERS[n]
         c = self.sfr[con]
@@ -417,6 +436,7 @@ class Pic32:
                     if n not in self._next:
                         per = self._timer_period(n)
                         if per:
+                            self._began[n] = self.clock
                             self._next[n] = self.clock + per
                 step = min([end] + list(self._next.values())) - self.clock
                 if self._parked:
@@ -431,6 +451,7 @@ class Pic32:
                         self._timer_count[n] += 1
                         if self._timer_count[n] % self.timer_divide.get(n, 1) == 0:
                             self.raise_irq(TIMERS[n][1])
+                        self._began[n] = due
                         self._next[n] = due + (self._timer_period(n) or MS)
                 self._service()
             if self._gpoff is not None:

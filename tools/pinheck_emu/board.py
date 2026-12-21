@@ -213,3 +213,140 @@ class Lamps:
 
     def levels(self):
         return [round(v, 2) for v in self.level]
+
+
+class Outputs:
+    """The board's outputs besides the coils and the lamp matrix (PAD-2244),
+    all bit-banged on GPIO pins (PinMAME src/wpc/pinheck/board.c, AMH's
+    gs_pins.h):
+
+    - GI: a 16-bit 595 chain on the cabinet switches' clock. Each RE0 rise
+      shifts RG7 in; RG8 falling latches it, bit k = GI string k (PinMAME's
+      solenoids 25-32 and 37-44). ``gi`` is each string's share of 'on'.
+    - The start button lamp: RA3, high = lit.
+    - Cabinet RGB: the board's own WS2801 chain, clock RE2 / data RE1, and an
+      external one, clock RC1 / data RG6. Data is read on each clock rise, MSB
+      first, three bytes (R, G, B) per LED; a frame ends once the clock rests.
+      Cabinet LED 0 is the left side, LED 1 the right (AMH's doRGB).
+    - Servos 0-4: RF1, RA10, RF4, RE3, RE4. The pulse width (rise to fall) is
+      the position; with no pulse a servo holds where it was.
+
+    Only pins the program has made outputs (TRIS clear) count as driven."""
+    DECAY = 0.85
+    GI_CLOCK, GI_DATA, GI_LATCH = ("E", 1 << 0), ("G", 1 << 7), ("G", 1 << 8)
+    START = ("A", 1 << 3)
+    CHAINS = {"cabinet": (("E", 1 << 2), ("E", 1 << 1)),
+              "external": (("C", 1 << 1), ("G", 1 << 6))}
+    SERVOS = (("F", 1 << 1), ("A", 1 << 10), ("F", 1 << 4), ("E", 1 << 3), ("E", 1 << 4))
+    REST = 40_000           # clocks (0.5 ms) of a resting WS2801 clock: the frame is done
+    PER_US = 80             # clocks per microsecond
+
+    def __init__(self, pic, game=None):
+        self.pic = pic
+        self.servo_range = (game or {}).get("servo_us", (1000, 2000))
+        self.gi_word = 0
+        self.gi = [0.0] * 16
+        self.start = 0.0
+        self.rgb = {name: [] for name in self.CHAINS}
+        self.servo_us = [None] * len(self.SERVOS)
+        self._sr = 0
+        self._ws = {name: dict(bits=0, n=0, data=bytearray(), last=0, edges=0) for name in self.CHAINS}
+        self._rise = [None] * len(self.SERVOS)
+        self._chain_pins = {}
+        for name, (clk, _) in self.CHAINS.items():
+            self._chain_pins.setdefault(clk[0], []).append((name, clk[1]))
+        self._servo_pins = {}
+        for i, (port, mask) in enumerate(self.SERVOS):
+            self._servo_pins.setdefault(port, []).append((i, mask))
+        # bits on each port this class reads; the chain clock RE0 runs ~50k
+        # times a second, so everything else returns early
+        self._mask = {}
+        for port, mask in ([self.GI_CLOCK, self.GI_LATCH, self.START] + list(self.SERVOS)
+                           + [clk for clk, _ in self.CHAINS.values()]):
+            self._mask[port] = self._mask.get(port, 0) | mask
+        pic.watch("".join(self._mask), self._lat)
+        pic.on_ms.append(self._tick)
+
+    def _driven(self, port, value):
+        from tools.pinheck_emu.pic32 import PORT_BASE, PORTS
+        return value & ~self.pic.sfr[PORT_BASE + PORTS.index(port) * 0x40]
+
+    def _lat(self, port, old, new):
+        ch = (old ^ new) & self._mask[port]
+        if not ch:
+            return
+        rose = ch & new
+        if port == "E" and rose & 1:                            # GI chain clock
+            self._sr = ((self._sr << 1) | bool(self.pic.lat["G"] & self.GI_DATA[1])) & 0xFFFF
+            ch &= ~1
+            if not ch:
+                return
+        if port == "G" and ch & self.GI_LATCH[1] and not new & self.GI_LATCH[1]:
+            self.gi_word = self._sr
+            d = self.DECAY
+            for k in range(16):
+                self.gi[k] = self.gi[k] * d + (1 - d) * ((self._sr >> k) & 1)
+        for name, mask in self._chain_pins.get(port, ()):
+            if rose & mask:
+                self._ws_bit(name)
+        for i, mask in self._servo_pins.get(port, ()):
+            if not ch & mask or not self._driven(port, mask):
+                continue
+            if new & mask:
+                self._rise[i] = self.pic.clock
+            elif self._rise[i] is not None:
+                us = (self.pic.clock - self._rise[i]) / self.PER_US
+                self._rise[i] = None
+                if 200 <= us <= 3000:                           # a servo pulse, not a pin set once
+                    self.servo_us[i] = round(us)
+
+    def _ws_bit(self, name):
+        ws = self._ws[name]
+        clock = self.pic.clock
+        if ws["data"] or ws["n"]:
+            if clock - ws["last"] > self.REST:
+                self._ws_frame(name)
+        ws["last"] = clock
+        ws["edges"] += 1
+        (_, data_pin) = self.CHAINS[name]
+        ws["bits"] = (ws["bits"] << 1) | bool(self.pic.lat[data_pin[0]] & data_pin[1])
+        ws["n"] += 1
+        if ws["n"] == 8:
+            if len(ws["data"]) < 48:                            # 16 LEDs at most
+                ws["data"].append(ws["bits"])
+            ws["bits"] = ws["n"] = 0
+
+    def _ws_frame(self, name):
+        ws = self._ws[name]
+        d = ws["data"]
+        if len(d) >= 3:
+            self.rgb[name] = [tuple(d[i:i + 3]) for i in range(0, len(d) - 2, 3)]
+        ws["data"] = bytearray()
+        ws["bits"] = ws["n"] = 0
+
+    def _tick(self, millis):
+        d = self.DECAY
+        on = bool(self._driven("A", self.pic.lat["A"] & self.START[1]))
+        self.start = self.start * d + (1 - d) * on
+        for name, ws in self._ws.items():
+            if not ws["edges"] and (ws["data"] or ws["n"]):
+                self._ws_frame(name)                            # a whole millisecond at rest
+            ws["edges"] = 0
+
+    def servo(self, i):
+        """Servo ``i``'s position, 0..1 across the game's pulse range (None:
+        no pulse yet)."""
+        us = self.servo_us[i]
+        if us is None:
+            return None
+        lo, hi = self.servo_range
+        return round(min(1.0, max(0.0, (us - lo) / (hi - lo))), 3)
+
+    def levels(self):
+        return {
+            "gi": [round(v, 2) for v in self.gi],
+            "start_lamp": round(self.start, 2),
+            "rgb": {name: [list(c) for c in leds] for name, leds in self.rgb.items()},
+            "servos": [None if us is None else {"us": us, "pos": self.servo(i)}
+                       for i, us in enumerate(self.servo_us)],
+        }

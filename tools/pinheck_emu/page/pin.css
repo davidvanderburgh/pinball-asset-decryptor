@@ -73,3 +73,12 @@ kbd { font: 500 10.5px var(--mono); color: var(--ink-3); border: 1px solid var(-
 .lamps { display: grid; grid-template-columns: repeat(8, 22px); gap: 8px; }
 .lamp { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line-2);
   background: rgba(255, 196, 92, calc(var(--on, 0) * 1)); box-shadow: 0 0 calc(var(--on, 0) * 8px) rgba(255,196,92,.8); }
+#gi .lamp { background: rgba(236, 240, 255, var(--on, 0)); box-shadow: 0 0 calc(var(--on, 0) * 8px) rgba(236,240,255,.7); }
+.lights { gap: 14px; color: var(--ink-2); font-size: 12px; }
+.lt { display: inline-flex; align-items: center; gap: 6px; }
+.rgb { width: 22px; height: 22px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--c, transparent); box-shadow: 0 0 8px var(--c, transparent); }
+.servos { display: flex; flex-direction: column; gap: 6px; color: var(--ink-2); font-size: 12px; }
+.servo { display: grid; grid-template-columns: 96px 1fr 74px; gap: 8px; align-items: center; }
+.servo .bar { height: 8px; border-radius: 4px; background: var(--bg-2); border: 1px solid var(--line); position: relative; }
+.servo .bar i { position: absolute; top: -3px; width: 4px; height: 12px; border-radius: 2px; background: var(--accent); left: calc(var(--pos, 0) * (100% - 4px)); }
+.servo .v { text-align: right; }

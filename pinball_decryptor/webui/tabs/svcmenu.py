@@ -97,6 +97,15 @@ SETTINGS = (
     ("mode_select", "Practice Mode", MSel.WHERE),                     # PAD-2004
     ("practice_save", "Practice Ball Save", MSel.SAVE_WHERE),         # PAD-2004 round 7
     ("practice_idle", "Practice Auto Quit", MSel.IDLE_WHERE),         # PAD-2069
+    # Simon (2026-12-14): the start menu's countdown (Play options > Start menu)
+    ("menu_countdown", "Menu Countdown", "How long the start menu waits before it closes: 10 to 60 seconds. It "
+                                         "starts at the time set on the Start menu tab."),
+    # Simon (2026-12-17: "make it very clear that this will allow the operator to completely turn off all custom code
+    # Start menus and restore standard Stern ones")
+    ("custom_menus", "Custom Start Menus", "Lets the operator switch off every custom start menu at the machine. Off: "
+                                           "the start menu is the game's own, as Stern made it, with no practice, "
+                                           "co-op or other entries added. On: the start menu made on the Start menu "
+                                           "tab. On by default."),
     ("boot_show", "Boot Menu", BF.SHOW_WHERE),                      # Simon (2026-11-27)
     ("boot_timer", "Boot Menu Timer", BF.TIMER_WHERE),
     ("boot_flip", "Boot Menu Via Flipper", "For a multi-boot card (Multi-boot tab). Holding the right flipper for 5 "
@@ -269,6 +278,9 @@ class ServiceMenuTab(TabService):
                 row.update(note="Spike 2 cards only. On Spike 3, holding BACK on the coin door goes back to the boot "
                                 "menu.")
             elif key in SM.BOOT_KEYS or key in (SM.HISTORY_KEY, SM.MSEL_KEY):   # needs nothing in the project; unticked to start with
+                on = key in ticked
+                row.update(can=True, on=on, note="" if on else "Not on the card.")
+            elif key in SM.SMENU_KEYS:                  # Simon (2026-12-14): the start menu's countdown, the same
                 on = key in ticked
                 row.update(can=True, on=on, note="" if on else "Not on the card.")
             elif key == "coop_play":                    # Simon: ticking it here switches co-op play on too
@@ -1033,8 +1045,9 @@ def _values_of(key, wanted):
         labels = ["%+d" % v if v else "0" for v in range(low, low + n)]
     elif names:
         labels = [str(x) for x in list(names)[:n]] + [str(i + 1) for i in range(len(names), n)]
-    elif opts.get("from_zero"):
-        labels = [str(i * step) for i in range(n)]
+    elif opts.get("from_zero"):                         # Simon (2026-12-14): MENU COUNTDOWN starts at 10
+        low = MS.low_of(opts, n)
+        labels = [str(low + i * step) for i in range(n)]
     else:
         labels = [str(i + 1) for i in range(n)]
     return labels, int(opts.get("default", 1))
@@ -1044,6 +1057,8 @@ def _switched_off(key, project):
     """The ``wanted()`` of a setting switched off on its own tab (Handicap, Colour Blind, Spoken Scores), for its values."""
     from ...plugins.stern import engine as E
     try:
+        if key in ("menu_countdown", "custom_menus"):   # Simon (2026-12-14, 2026-12-17): the start menu's rows
+            return E._StartMenuRowMenu(key, project, None).wanted()
         if key in ("coop_awards", "prolonged_comp"):     # Simon (2026-12-03): Off / On, On first
             return E._ExtraRowMenu(key, 2, "", 2, {"onoff": True}, None).wanted()
         if key == "practice_save":                      # PAD-2004 round 7: Off, 5 .. the owner's top (PAD-2068)

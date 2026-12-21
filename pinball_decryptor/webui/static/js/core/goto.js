@@ -9,27 +9,29 @@ const FLASH_MS = 3000;          // how long the red border shows
 
 const shown = (el) => !!(el && (el.offsetParent || el.getClientRects().length));
 
-// where: { tab, sub, sel, also } - tab the tab's ns, sub a Play options page ("" its own page), sel the section's
-// selector, also a selector to flash instead when the section is not there (a switch that shows it)
+// where: { tab, sub, sel, also, ms } - tab the tab's ns, sub a Play options page ("" its own page), sel the section's
+// selector, also a selector to flash instead when the section is not there (a switch that shows it), ms how long the red
+// border shows (Simon, 2026-12-17: "flash that setting with a red border for say 5 seconds")
 export function goTo(where) {
   if (!where || !where.tab) return;
   if (where.tab === "playopts") call("playopts.open_sub", where.sub || "");
   else call("ui.select_tab", where.tab);
   const start = Date.now();
   const look = () => {
-    const el = [...document.querySelectorAll(where.sel)].find(shown);
-    if (el) return flash(el);
+    // Simon (2026-12-18): a start menu box changed by several rows flashes them all
+    const els = [...document.querySelectorAll(where.sel)].filter(shown);
+    if (els.length) return els.forEach((el, i) => flash(el, where.ms, i === 0));
     if (Date.now() - start < WAIT_MS) return setTimeout(look, 120);
     const alt = where.also ? [...document.querySelectorAll(where.also)].find(shown) : null;
-    if (alt) flash(alt);
+    if (alt) flash(alt, where.ms);
   };
   setTimeout(look, 150);
 }
 
-function flash(el) {
-  el.scrollIntoView({ behavior: "smooth", block: "center" });
+function flash(el, ms, scroll = true) {
+  if (scroll) el.scrollIntoView({ behavior: "smooth", block: "center" });
   el.classList.remove("goto-flash");
   void el.offsetWidth;                                  // restart the animation if it is still showing
   el.classList.add("goto-flash");
-  setTimeout(() => el.classList.remove("goto-flash"), FLASH_MS);
+  setTimeout(() => el.classList.remove("goto-flash"), ms || FLASH_MS);
 }

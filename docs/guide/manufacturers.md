@@ -370,8 +370,8 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Scenes, Color Profile, Themes, Write, Mod Pack, Partition Explorer,
   Default Settings, Compare, Emulate, Multi-boot, Test Card, Modes, Attract,
-  Video Modes, Play Options, Network, Plugins, Service Menu, Expression
-  Lights, Visual Pinball
+  Video Modes, Play Options, Network, Plugins, Service Menu, Start Menu,
+  Expression Lights, Visual Pinball
 - **Inside the tabs:** Direct SD, Flash, Save card as image,
   Auto-transcribe, Music ID
 
@@ -444,8 +444,8 @@ picks Spike 2, Spike 3, Spike 1, SAM or Whitestar. Architecture notes:
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Scenes, Color Profile, Themes, Write, Mod Pack, Partition Explorer,
   Default Settings, Compare, Emulate, Multi-boot, Test Card, Modes, Attract,
-  Video Modes, Play Options, Network, Plugins, Service Menu, Expression
-  Lights, Visual Pinball
+  Video Modes, Play Options, Network, Plugins, Service Menu, Start Menu,
+  Expression Lights, Visual Pinball
 - **Inside the tabs:** Direct SD (read only), Flash, Save card as image,
   Auto-transcribe, Music ID
 

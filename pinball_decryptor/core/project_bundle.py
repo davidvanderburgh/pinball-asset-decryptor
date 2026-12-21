@@ -514,7 +514,10 @@ SETTINGS_CARRY = frozenset({
     "online_coop", "score_feed", "idle_pause", "mode_records", "scene_variants", "cab_shows", "stock_modes",
     "settings", "high_scores", "setting_ranges", "menu_expose_through", "score_colors", "score_colors_written",
     # Simon (2026-12-21, the save audit: "Standard missing settings"): the features added since 5 Dec
-    "mode_select", "practice_save", "practice_idle", "battle", "battle_idle", "insider", "own_clips"})
+    "mode_select", "practice_save", "practice_idle", "battle", "battle_idle", "insider", "own_clips",
+    # Simon (2026-12-14/20): the start menu - its timing, the layout PAD draws and the Flipper Techniques lengths
+    # (the chosen clip itself stays on the author's PC: without it a rewrite plays the stand-in drawing)
+    "start_menu", "practice_menu", "flipper_techniques"})
 #: Simon (2026-12-21): records a settings bundle carries in part - the entries :data:`SETTINGS_PART` keeps. A theme's
 #: video look is drawn by the card's runtime as the game plays (never baked into a clip), so it goes; every other
 #: entry of these records is a clip's profile, baked into that clip on the card.

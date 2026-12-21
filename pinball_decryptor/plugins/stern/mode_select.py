@@ -263,9 +263,47 @@ def reset_of(game_elf):
     return hits[0] if len(hits) == 1 else None
 
 
+#: Simon (2026-12-14, of the List: "The top items clearly has a sub menu but I don't like the way you are suggesting it
+#: with a ">" sign ... On the Back item can we have a back icon? When scrolling we will need to indicate the list is
+#: scrollable"): the List's icons, white (the runtime tints them), each its own picture in the font set
+LIST_ICONS = ("folder", "play", "hold", "back", "up", "down")
+
+
+def list_icons(px=64):
+    """``[(name, image)]``: the List's icons (:data:`LIST_ICONS`), *px* square, drawn four times larger and scaled down
+    so their edges are smooth."""
+    from PIL import Image, ImageDraw
+    k = 4
+    n = px * k
+    out = []
+    for name in LIST_ICONS:
+        im = Image.new("RGBA", (n, n), (255, 255, 255, 0))
+        d = ImageDraw.Draw(im)
+        w = (255, 255, 255, 255)
+        u = n / 64.0                                    # a 64-unit grid
+        if name == "folder":                            # a folder: its tab, then its body
+            d.rounded_rectangle((4 * u, 12 * u, 28 * u, 24 * u), radius=4 * u, fill=w)
+            d.rounded_rectangle((4 * u, 18 * u, 60 * u, 54 * u), radius=6 * u, fill=w)
+        elif name == "play":                            # a game to play: a triangle
+            d.polygon([(18 * u, 10 * u), (54 * u, 32 * u), (18 * u, 54 * u)], fill=w)
+        elif name == "hold":                            # not set up yet: a hollow ring
+            d.ellipse((12 * u, 12 * u, 52 * u, 52 * u), outline=w, width=int(6 * u))
+        elif name == "back":                            # back: an arrow that turns round to the left
+            d.arc((14 * u, 14 * u, 58 * u, 54 * u), start=270, end=90, fill=w, width=int(8 * u))
+            d.line((36 * u, 54 * u, 22 * u, 54 * u), fill=w, width=int(8 * u))
+            d.line((36 * u, 14 * u, 20 * u, 14 * u), fill=w, width=int(8 * u))
+            d.polygon([(4 * u, 14 * u), (24 * u, 0 * u), (24 * u, 28 * u)], fill=w)
+        elif name == "up":                              # more above: a chevron
+            d.line((8 * u, 46 * u, 32 * u, 20 * u, 56 * u, 46 * u), fill=w, width=int(9 * u), joint="curve")
+        else:                                           # more below
+            d.line((8 * u, 18 * u, 32 * u, 44 * u, 56 * u, 18 * u), fill=w, width=int(9 * u), joint="curve")
+        out.append(("icon_" + name, im.resize((px, px), Image.LANCZOS)))
+    return out
+
+
 def write_font(path):
     """PAD-2004 round 6: the practice menu's font set (white letters) at *path*; True when written. A machine with
-    none of the usual bold faces uses Pillow's own."""
+    none of the usual bold faces uses Pillow's own. Simon (2026-12-14): the List's icons go in it too."""
     from . import gfx_set
     from . import video_mode_build as VMB
     import os
@@ -274,7 +312,7 @@ def write_font(path):
             font = gfx_set.ttf_font(face, GFX_FONT_PX, name="practice")
         except Exception:                               # noqa: BLE001 - a face that does not load: the next
             continue
-        gfx_set.write(path, [], fonts=[font])
+        gfx_set.write(path, list_icons(), fonts=[font])
         return True
     return False
 

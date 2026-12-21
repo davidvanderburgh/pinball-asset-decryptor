@@ -3,7 +3,7 @@
 // in our app". The pages come from webui/tabs/svcmenu.py (plugins/stern/service_menu.py, planned exactly as a Write
 // plans); here they are drawn the way the machine draws them (Godzilla 1.16, emulator), a row is picked as the
 // operator picks one, and stepping MORE SETTINGS turns the row under it into the setting picked, as on the machine.
-import { html, useState, useEffect, PageHead, Card, Button, Check, Note, Empty, Seg, Spinner, Modal, Icon, call, cx, mediaUrl } from "../core/ui.js";
+import { html, useState, useEffect, useRef, PageHead, Card, Button, Check, Note, Empty, Seg, Spinner, Modal, Icon, call, cx, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { goTo } from "../core/goto.js";
 
@@ -50,6 +50,8 @@ const GOTO = {
   boot_show: { tab: "multiboot", sel: ".mb-menu" },
   boot_timer: { tab: "multiboot", sel: ".mb-menu" },
   boot_flip: { tab: "multiboot", sel: ".mb-menu" },
+  menu_countdown: { tab: "attractmenu", sel: ".goto-start-menu" },     // Simon (2026-12-14)
+  custom_menus: { tab: "attractmenu", sel: ".goto-start-menus" },      // Simon (2026-12-17)
 };
 
 function GoTo({ k }) {
@@ -399,7 +401,7 @@ const FOLDER_DEPTH = 3;
 
 // Simon (2026-12-02): "You SEEM to have the small six dot icon which denotes settings BUT you have used that on the
 // draggable Add folder panel" - six dots mean a setting; a folder has this
-function FolderIcon() {
+export function FolderIcon() {
   return html`<svg class="mm-folder" viewBox="0 0 16 14" width="15" height="13" aria-hidden="true">
     <path d="M1 2.5A1.5 1.5 0 0 1 2.5 1h3.6l1.6 1.8h5.8A1.5 1.5 0 0 1 15 4.3v7.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 11.5z"
       fill="none" stroke="currentColor" stroke-width="1.4" /></svg>`;
@@ -407,7 +409,7 @@ function FolderIcon() {
 
 let editEnded = 0;
 
-function MapName({ value, placeholder, max, editing, onEdit, onSave }) {
+export function MapName({ value, placeholder, max, editing, onEdit, onSave, tip }) {
   if (editing) {
     // Simon (2026-12-03: "When I try and edit this - I cant although I can retype?"): the box opens with the name as it
     // shows, to edit - not empty with the name greyed in; left as PAD's own name, it stays PAD's (no name of the owner's)
@@ -419,7 +421,7 @@ function MapName({ value, placeholder, max, editing, onEdit, onSave }) {
       onSave=${(v) => { editEnded = Date.now(); onSave(v === placeholder && !value ? "" : v); onEdit(false); }} /></span>`;
   }
   // Simon (2026-12-02): "Click in the panels in all cases to let the user rename"
-  return html`<span class="mm-name" title=${`${value || placeholder}: click to rename`} onClick=${(e) => { e.stopPropagation(); onEdit(true); }}>
+  return html`<span class="mm-name" title=${tip || `${value || placeholder}: click to rename`} onClick=${(e) => { e.stopPropagation(); onEdit(true); }}>
     ${value || placeholder}</span>`;
 }
 
@@ -432,7 +434,26 @@ function MapName({ value, placeholder, max, editing, onEdit, onSave }) {
 // Simon (2026-12-02): "We currently don't have much of a way to signal to the user that there is 'How it will look on
 // the table' off the screen.. Perhaps we should have a button which auto scrolls down, and one to return so that the
 // user learns where it is" - a jump to the map or the machine screen, the place landed on lit for a moment
-function jumpTo(sel) {
+// Simon (2026-12-14: "fix the settings column hiding under the side panels"): a map wider than the room beside its
+// side panels is drawn smaller to fit (down to 50%), so its right-hand column is never cut off; past that it scrolls.
+// The map's own sums stay in full-size pixels: a pointer's place on it is divided by the scale.
+export const FIT_LEAST = 0.5;
+export function useFit(W) {
+  const ref = useRef(null);
+  const [room, setRoom] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => setRoom(el.clientWidth));
+    ro.observe(el);
+    setRoom(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  const s = room && W > room ? Math.max(FIT_LEAST, (room - 4) / W) : 1;
+  return [ref, s];
+}
+
+export function jumpTo(sel) {
   const el = document.querySelector(sel);
   if (!el) return;
   el.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -446,7 +467,7 @@ function jumpTo(sel) {
 // width in the map's font (14px IBM Plex Sans), measured once per text
 const NAME_FONT = '14px "IBM Plex Sans", system-ui, "Segoe UI", sans-serif';
 const nameWidths = new Map();
-function nameWidth(text) {
+export function nameWidth(text) {
   const t = String(text || "");
   if (nameWidths.has(t)) return nameWidths.get(t);
   let w = t.length * 8.5;                                   // no canvas (tests): a wide letter's width
@@ -745,6 +766,7 @@ function MenuMap({ lay, onOpen }) {
   }
   const H = y;
   const W = tileX + M.tW + 4;
+  const [fitRef, fit] = useFit(W);
   const nodeX = (p) => colX[depthOf(p)];
   const nodeW = (p) => colW[depthOf(p)];
   const outOf = (to) => {
@@ -844,7 +866,9 @@ function MenuMap({ lay, onOpen }) {
       const bad = !!whyNot(to, how);
       if (!over || over.to !== to || over.how !== how || over.bad !== bad) setOver({ to, how, bad });
     },
-    onDragLeave: () => setOver(null),
+    // Simon (2026-12-14, the Attract menu map's fix brought here: "there is a small amount of flicker"): crossing the
+    // box's own name or icon, or the gap to the next box, is no leaving - the map clears it when the pointer leaves it
+    onDragLeave: (e) => { if (!e.relatedTarget || !(e.relatedTarget.closest && e.relatedTarget.closest(".sm-board-card .mm"))) setOver(null); },
     onDrop: (e) => {
       e.preventDefault(); e.stopPropagation();
       if (drag) {
@@ -857,6 +881,53 @@ function MenuMap({ lay, onOpen }) {
       setDrag(null); setOver(null);
     },
   });
+  // Simon (2026-12-14: "do the same for the service menu map"): a box's top and bottom zones reach NEAR px past its
+  // border, so the gap between two boxes is one box's or the other's - for a folder above / below it, for a setting
+  // before it (or, below the last setting of a box, at the end of that box)
+  const NEAR = 10;
+  const nearBox = (x, y) => {
+    let best = null;
+    const look = (to, bx, by, bw, bh, kind, after) => {
+      if (x < bx || x > bx + bw || y < by - NEAR || y > by + bh + NEAR) return;
+      const d = y < by ? by - y : y > by + bh ? y - by - bh : 0;
+      if (d === 0) return;
+      if (!best || d < best.d) best = { to, how: y < by ? "before" : "after", d, kind, after };
+    };
+    if (drag && drag.kind !== "set") {
+      for (const p of pages) if (nodeY[p.id] != null) look("pg:" + p.id, nodeX(p), nodeY[p.id], nodeW(p), M.pageH, "page");
+    } else if (drag) {
+      // a setting by a folder's or a parent's border goes into it
+      for (const p of pages) if (nodeY[p.id] != null) look("pg:" + p.id, nodeX(p), nodeY[p.id], nodeW(p), M.pageH, "into");
+      for (const r of ROOTS) look("root:" + r.id, M.rootX + ROOT_X[r.id], rootY[r.id], M.rootW, 80, "into");
+      tiles.forEach((t, j) => {
+        const next = tiles[j + 1] && tiles[j + 1].to === t.to ? tiles[j + 1].k : null;
+        look("tile:" + t.k, tileX, t.y, M.tW, M.tileH, "tile", { into: t.to, before: t.k, next });
+      });
+    }
+    return best;
+  };
+  // ... and a label beside the box it would land by: inside it, above or below it, or in red why not
+  const dropTag = () => {
+    if (!drag || !over || over.to === "pool" || over.to === "unused") return null;
+    const [kind, id] = [over.to.slice(0, over.to.indexOf(":")), over.to.slice(over.to.indexOf(":") + 1)];
+    let x, y, name, h;
+    if (kind === "root") { x = M.rootX + ROOT_X[id]; y = rootY[id]; name = rootName(id); h = 80; }
+    else if (kind === "pg") { const p = byId(id); if (!p || nodeY[id] == null) return null; x = nodeX(p); y = nodeY[id]; name = p.name; h = M.pageH; }
+    else if (kind === "tile") { const t = tiles.find((q) => q.k === id); if (!t) return null; x = tileX; y = t.y; name = names[id] || label(id); h = M.tileH; }
+    else return null;
+    const how = kind === "tile" ? (over.how === "after" ? "after" : "before") : over.how;
+    let why = "";
+    if (over.bad) {
+      why = kind === "tile" ? (drag.kind === "set" ? whySet(over.into || "", drag.key) : "Only settings go here: drop a folder on a folder or a parent.")
+        : whyNot(over.to, over.how);
+    }
+    const pg = kind === "pg" ? byId(id) : null;
+    const where = !pg || drag.kind === "set" ? "" : pg.in ? `, inside ${(byId(pg.in) || {}).name || ""}` : `, under ${rootName(pg.under)}`;
+    const text = why || (how === "inside" ? `Inside ${name}` : `${how === "before" ? "Above" : "Below"} ${name}${where}`);
+    const end = kind === "tile";                         // a setting's label ends at the box's right edge
+    return html`<div class=${cx("pm-drop-tag", why && "bad", end && "end")} style=${{ left: Math.max(0, end ? x + M.tW : x) + "px", top: Math.max(0, how === "after" ? y + h + 8 : y - 30) + "px" }}>
+      ${why ? "✕ " : how === "inside" ? "↳ " : how === "before" ? "↑ " : "↓ "}${text}</div>`;
+  };
   const denied = (to) => (warning && warning.at === to ? "deny" : "");
   const ring = (to) => {
     if (warning && warning.at === to && Date.now() - warning.n < 1400) return "deny";
@@ -907,8 +978,9 @@ function MenuMap({ lay, onOpen }) {
     </select>`;
   };
   const tileEl = (k, to, style, colour) => html`<div key=${k} draggable=${edit !== k}
-      class=${cx("mm-tile", k === "edition" && "fixed", flash === k && "flash", drag && drag.key === k && "dragging",
+      class=${cx("mm-tile", "sm-key-" + k, k === "edition" && "fixed",   /* Simon (2026-12-17): found by goTo from the tab it is set on */ flash === k && "flash", drag && drag.key === k && "dragging",
         warning && warning.at === "tile:" + k && "deny",
+        drag && over && over.to === "tile:" + k && (over.bad ? "deny-over" : over.how === "after" ? "over-after" : "over-before"),
         to === "pool" && "in-pool", to === "unused" && "in-off", (info[k] || {}).empty && "mm-blank",
         // Simon (2026-12-16): "any setting which has been setup - make it have a colour - perhaps a dim green"
         info[k] && !info[k].empty && !info[k].standin && "mm-setup")}
@@ -920,7 +992,15 @@ function MenuMap({ lay, onOpen }) {
       style=${{ ...style, "--pc": colour }}
       onDragStart=${(e) => { e.dataTransfer.setData("text/plain", k); setDrag({ kind: "set", key: k }); }}
       onDragEnd=${() => { setDrag(null); setOver(null); }}
-      onDragOver=${(e) => { if (drag && drag.kind === "set") e.preventDefault(); }}
+      onDragOver=${(e) => {
+        if (!drag) return;
+        if (to === "pool" || to === "unused") { if (drag.kind === "set") e.preventDefault(); return; }   // the panel lights
+        e.preventDefault(); e.stopPropagation();
+        const bad = drag.kind !== "set" ? true : !!whySet(to, drag.key);
+        const at = "tile:" + k;
+        if (!over || over.to !== at || over.bad !== bad) setOver({ to: at, how: "before", bad, into: to });
+      }}
+      onDragLeave=${(e) => { if (to !== "pool" && to !== "unused" && (!e.relatedTarget || !(e.relatedTarget.closest && e.relatedTarget.closest(".sm-board-card .mm")))) setOver(null); }}
       onDrop=${(e) => {
         e.preventDefault(); e.stopPropagation();
         if (drag && drag.kind === "set") {
@@ -973,23 +1053,55 @@ function MenuMap({ lay, onOpen }) {
     <div class="mm-warn-row" aria-live="polite">${warning ? html`<div key=${warning.n} class="mm-warn" role="alert">⚠ ${warning.text}</div>` : null}</div>
     ${Object.keys(lay.left_off || {}).length ? html`<p class="small mm-left-off">Left off the card: ${Object.keys(lay.left_off).map((k) => (lay.labels || {})[k] || k).join(", ")}. The folders under Special Settings are full. Switch some settings off to make room.</p>` : null}
     <div class="mm-wrap">
-    <div class="mm-scroll"><div class="mm" style=${{ width: W + "px", height: H + "px" }}
+    <div class="mm-scroll" ref=${fitRef}><div class="mm-fit" style=${{ width: W * fit + "px", height: H * fit + "px" }}><div class="mm" style=${{ width: W + "px", height: H + "px", transform: fit < 1 ? `scale(${fit})` : "", transformOrigin: "0 0" }}
+        onDragLeave=${(e) => { if (!e.relatedTarget || !e.currentTarget.contains(e.relatedTarget)) setOver(null); }}
         onDragOver=${(e) => {
-          if (!drag || drag.kind === "set") return;
+          if (!drag) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          const near = nearBox((e.clientX - r.left) / fit, (e.clientY - r.top) / fit);
+          if (near && near.kind === "into") {                 // a setting by a folder's border: into it
+            e.preventDefault();
+            const bad = !!whySet(near.to, drag.key);
+            if (!over || over.to !== near.to || over.how !== "inside" || over.bad !== bad) setOver({ to: near.to, how: "inside", bad });
+            return;
+          }
+          if (near && near.kind === "tile") {                 // a setting in the gap by a setting
+            e.preventDefault();
+            const bad = !!whySet(near.after.into, drag.key);
+            if (!over || over.to !== near.to || over.how !== near.how || over.bad !== bad) setOver({ to: near.to, how: near.how, bad, into: near.after.into });
+            return;
+          }
+          if (drag.kind === "set") { if (over) setOver(null); return; }
           e.preventDefault();
           // the folder it will go beside shows its green line while the pointer is over empty space (spaceAt)
-          const r = e.currentTarget.getBoundingClientRect();
-          const { to, how } = spaceAt(e.clientX - r.left, e.clientY - r.top);
+          const { to, how } = near || spaceAt((e.clientX - r.left) / fit, (e.clientY - r.top) / fit);
           const bad = !!whyNot(to, how);
           if (!over || over.to !== to || over.how !== how || over.bad !== bad) setOver({ to, how, bad });
         }}
         onDrop=${(e) => {
+          if (!drag) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          const near = nearBox((e.clientX - r.left) / fit, (e.clientY - r.top) / fit);
+          if (near && near.kind === "into") {
+            e.preventDefault();
+            const why = whySet(near.to, drag.key);
+            if (why) warn(near.to, why); else place(drag.key, near.to, null);
+            setDrag(null); setOver(null);
+            return;
+          }
+          if (near && near.kind === "tile") {
+            e.preventDefault();
+            const why = whySet(near.after.into, drag.key);
+            if (why) warn(near.to, why);
+            else place(drag.key, near.after.into, near.how === "before" ? near.after.before : near.after.next);
+            setDrag(null); setOver(null);
+            return;
+          }
           // Simon (2026-12-03: "I can't drag this folder to below custom code"): a folder dropped on the empty space
           // goes where spaceAt says
-          if (!drag || drag.kind === "set") return;
+          if (drag.kind === "set") return;
           e.preventDefault();
-          const r = e.currentTarget.getBoundingClientRect();
-          const { to, how } = spaceAt(e.clientX - r.left, e.clientY - r.top);
+          const { to, how } = near || spaceAt((e.clientX - r.left) / fit, (e.clientY - r.top) / fit);
           const why = whyFolder(drag.kind === "new" ? {} : { id: drag.id }, to, how);
           if (why) warn(to, why);
           else moveFolder(drag.kind === "new" ? {} : { id: drag.id }, to, how);
@@ -1011,6 +1123,7 @@ function MenuMap({ lay, onOpen }) {
       <svg class="mm-wires mm-hot" width=${W} height=${H} aria-hidden="true">
         ${lines.filter((l) => hotLines.has(l.key)).map((l) => wire(l.from, l.x, l.y, l.c, false, "h" + l.key, "hot"))}
       </svg>
+      ${dropTag()}
       ${ROOTS.map((r) => html`<div key=${"root" + r.id}
           class=${cx("mm-node mm-root", "mm-r-" + r.id, r.id === "custom" && "mm-home", ring("root:" + r.id))}
           style=${{ left: M.rootX + ROOT_X[r.id] + "px", top: rootY[r.id] + "px", width: M.rootW + "px" }}
@@ -1043,7 +1156,7 @@ function MenuMap({ lay, onOpen }) {
       </div>`)}
       ${tiles.map((t) => tileEl(t.k, t.to, { left: tileX + "px", top: t.y + "px", width: M.tW + "px" },
         t.to.startsWith("root:") ? ROOT_COLOUR : colourOf(t.to.slice(3))))}
-    </div></div>
+    </div></div></div>
     ${ask ? html`<${Modal} title="Put Edition in the menu?" onClose=${() => setAsk(null)}
         footer=${html`<${Button} kind="ghost" onClick=${() => setAsk(null)}>Cancel<//>
           <${Button} kind="primary" onClick=${() => { const a = ask; setAsk(null); place("edition", a.to, a.before, true); }}>

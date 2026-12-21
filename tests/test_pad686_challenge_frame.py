@@ -89,14 +89,14 @@ def test_the_name_changes_on_the_frame_the_cursor_moves():
     on = frame[frame.index("    if (on) {"):frame.index("    } else {", frame.index("    if (on) {"))]
     assert "leaving = !eat && (lp || rp);" in frame
     assert "if (msg > 0 && leaving) pm_message_restore((unsigned)msg);" in on
-    assert on.index("pm_message_restore((unsigned)msg)") < on.index("pm_message_set((unsigned)msg, name)")
+    assert on.index("pm_message_restore((unsigned)msg)") < on.index("pm_message_set((unsigned)msg, back_row ? name")   # Simon (2026-12-15): or a phrase
     off = frame[frame.index("frame_sub = challenge_frame_arrive(mt, 1);"):]
     assert "arriving = 0;" in off
     assert re.search(r"if \(frame_moving && msg > 0\)\s*pm_message_set\(\(unsigned\)msg, top\[frame_sub\] < 0", off)
     # the hint line under it (USE FLIPPERS TO CHANGE / ACTION TO OPEN on a folder) follows in the same frame
     assert "frame_moving = arriving && frame_sub >= 0 && frame_sub < mt;" in off and "frame_moving = leaving ? -1 : 0;" in on
-    hint = _lift(_rt(), "static int challenge_frame_hint_folder(")
-    assert "(frame_on ? frame_moving >= 0 : frame_moving > 0) && frame_shows_folder >= 0" in hint
+    hint = _lift(_rt(), "static int challenge_frame_hint_kind(")
+    assert "(frame_on ? frame_moving >= 0 : frame_moving > 0)" in hint and "frame_shows_folder >= 0 ? 1" in hint
 
 
 def test_the_frame_hook_appends_the_entry_and_names_the_mode():
@@ -106,9 +106,9 @@ def test_the_frame_hook_appends_the_entry_and_names_the_mode():
     assert "at >= cap" in frame                                     # never past the game's room
     # PAD-1572: at the slot frame_append_at gives (after the last entry, or a Bluetooth row's place in its copy)
     assert "at = frame_append_at(list, cnt, copy)" in frame and "frame_own(list, ours_at)" in frame
-    assert "pm_message_set((unsigned)msg, name)" in frame          # the mode or (PAD-1715) the folder shown
+    assert "pm_message_set((unsigned)msg, back_row ? name" in frame   # the mode or (PAD-1715) the folder shown (or a phrase)
     assert "pm_message_restore((unsigned)msg)" in frame             # off the entry: the game's own name again
-    assert "own_pending = item < 0 ? -1 : own[item];" in frame and "own_pending = -1" in frame
+    assert "own_pending = back_row || item < 0 || frame_shows_hold || frame_shows_coop ? -1 : own[item];" in frame and "own_pending = -1" in frame
     # on the entry the King of the Monsters challenge's own flag is cleared (set, the game starts its battle with the
     # game and the picked mode is refused); back onto the game's own entry it is set again
     assert "game_flag_clear((unsigned)flag)" in frame and "game_flag_set((unsigned)flag)" in frame
@@ -163,8 +163,9 @@ def test_the_hint_line_holds_while_mode_challenge_steps():
     ours, putting the chooser's hint up for a frame. A press that is a step of ours keeps the cursor where it is."""
     src = _rt()
     keeps = _lift(src, "static int challenge_frame_keeps(")
-    assert "cursor != frame_ours_g" in keeps and "challenge_frame_step(frame_m_g, frame_sub, lp, rp, &eat)" in keeps
-    assert "return eat != 0 || frame_folder >= 0;" in keeps
+    # Simon (2026-12-14): the steps go round - every press on the entry is its own until BACK at its top
+    assert "cursor != frame_ours_g" in keeps and "|| frame_released) return 0;" in keeps
+    assert "return 1;" in keeps
     team = _lift(src, "static void team_menu_frame(")
     assert "challenge_frame_keeps((unsigned)r[creg]" in team
     assert team.index("challenge_frame_keeps(") < team.index("comp_frame_cursor((unsigned)r[creg]")

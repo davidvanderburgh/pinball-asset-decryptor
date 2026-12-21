@@ -144,6 +144,12 @@ BATTLE_ROWS = (BATTLE_MENU, BATTLE_ROUNDS, BATTLE_COMBO, BATTLE_POWER, BATTLE_AL
 COOP_AWARDS = "coop_awards"
 COOP_PICK_TIME = "coop_pick_time"
 PROLONGED_COMP = "prolonged_comp"
+#: Simon (2026-12-14: "Set the menu countdown 10-60 seconds, no OFF"): MENU COUNTDOWN, the seconds the start menu
+#: waits (10, 15 ... 60, :data:`STEPS`, :data:`LOWS`) - startmenu.cfg (:mod:`.start_menu`)
+MENU_COUNTDOWN = "menu_countdown"
+#: Simon (2026-12-17: "This entire system should have an off facility. On by default"): CUSTOM START MENUS, Off / On
+#: (On by default) - Off, the start menu is the game's own as Stern made it (startmenu.cfg ``menus_row``, :mod:`.start_menu`)
+CUSTOM_MENUS = "custom_menus"
 #: PAD-1909 (DoomWalrus666): MODE 1 LOUDNESS .. MODE 8 LOUDNESS, a music mode's loudness in dB, -12..+12 around the
 #: level the build gave its files (the owner's pick on the Service menu tab, 0 by default) - stored signed, each row
 #: 25 values (:data:`CEILINGS`); the mode runtime turns the mode's voices down (or back up) live (sounds.cfg ``mgain``).
@@ -207,8 +213,31 @@ SETTINGS = {
     COOP_AWARDS: (None, "CO-OP AWARDS", "Co-op Awards", 16),                    # Simon (2026-12-03)
     COOP_PICK_TIME: (None, "CHARACTER PICK TIME", "Character Pick Time", 16),
     PROLONGED_COMP: (None, "PROLONGED COMPETITION", "Prolonged Competition", 16),
+    MENU_COUNTDOWN: (None, "MENU COUNTDOWN", "Menu Countdown", 16),             # Simon (2026-12-14)
+    CUSTOM_MENUS: (None, "CUSTOM START MENUS", "Custom Start Menus", 16),       # Simon (2026-12-17)
 }
 SETTINGS.update({gain_key(_m): (None, "MODE %d LOUDNESS" % _m, "Mode %d Loudness" % _m, 13) for _m in range(1, 9)})
+
+#: Simon (2026-12-18: "Aren't we supposed to be pulling all this stuff? What if more stuff is added later?"): what each
+#: setting changes on the start menu, so the start menu map links every box to the rows an operator switches it with
+#: (practice_menu.screen "svc_rows"). The tags: "menu" the whole start menu, "practice" practice entries and folders,
+#: "standard" / "competition" / "challenge" the game's own games, "coop" co-op and team games. A new setting goes in
+#: here or in NOT_START_MENU: a test refuses one in neither, so nobody forgets to decide.
+START_MENU = {
+    CUSTOM_MENUS: ("menu",), MENU_COUNTDOWN: ("menu",),
+    MODE_SELECT: ("practice",), PRACTICE_SAVE: ("practice",),
+    ALT_AVAIL: ("standard", "challenge", "coop"), ALT_STYLE: ("standard", "challenge", "coop"),
+    ALT_PICK: ("standard", "challenge", "coop"), COOP_PICK_TIME: ("standard", "challenge", "coop"),
+    COOP_AWARDS: ("coop",), COOP_PLAY: ("coop",), ALT_MODES: ("coop",),
+    ONLINE_COOP: ("standard", "competition", "challenge", "coop"),
+    PROLONGED_COMP: ("competition",),
+    # PAD-2169's battle: its start menu entry and its tournament's
+    BATTLE_MENU: ("challenge",), BATTLE_TOURNEY: ("challenge",),
+}
+NOT_START_MENU = frozenset((MUSIC_MODE, AUDIO_PROFILE, EDITION, BRIGHTNESS, CONTRAST, SATURATION, HANDICAP, DIFFICULTY,
+                            IMAGE_SET, SAVED_PROGRESS, VIDEO_MODES, COLOUR_BLIND, SPOKEN_SCORES, BOOT_FLIP, BOOT_SHOW,
+                            BOOT_TIMER, GAME_HISTORY, THEMES, PRACTICE_IDLE, BATTLE_IDLE, BATTLE_ROUNDS,
+                            BATTLE_COMBO, BATTLE_POWER, BATTLE_ALLIES) + tuple(gain_key(_m) for _m in range(1, 9)))
 
 
 def caption_of(key):
@@ -299,6 +328,8 @@ CEILINGS[PRACTICE_SAVE] = 120 // 5 + 1
 CEILINGS["practice_idle"] = 120 // 5 + 1
 #: PAD-2078 round 6: BATTLE AUTO QUIT, 0 to 120 seconds in steps of 5 (split_battle.IDLE_VALUES)
 CEILINGS[BATTLE_IDLE] = 120 // 5 + 1
+#: Simon (2026-12-14): MENU COUNTDOWN, 10 to 60 seconds in steps of 5
+CEILINGS[MENU_COUNTDOWN] = (60 - 10) // 5 + 1
 
 
 def ceiling_of(key, opts):
@@ -310,6 +341,8 @@ def low_of(opts, values):
     """The stored value of a setting's first value: 0 for Off/On and from-zero rows, 1 for the others, and PAD-1909 for
     a *signed* row its values centred on 0 (25 values: -12)."""
     opts = opts or {}
+    if opts.get("low") is not None:                     # Simon (2026-12-14): MENU COUNTDOWN starts at 10 (LOWS)
+        return int(opts["low"])
     if opts.get("signed"):
         return -((int(values) - 1) // 2)
     return 0 if opts.get("onoff") or opts.get("from_zero") else 1
@@ -321,7 +354,10 @@ STEPS = {"boot_flip": 15, "boot_timer": 15,         # BOOT MENU TIMER: 0 Off, 15
          "coop_pick_time": 15,                          # Simon (2026-12-03): 0 no limit, 15, 30 ... 90
          PRACTICE_SAVE: 5,                              # PAD-2068: 0 Off, 5, 10 ... the owner's top (mode_select)
          "practice_idle": 5,                            # PAD-2069: 0 Off, 5, 10 ... 120
-         BATTLE_IDLE: 5}                                # PAD-2078 round 6: 0 Off, 5, 10 ... 120
+         BATTLE_IDLE: 5,                                # PAD-2078 round 6: 0 Off, 5, 10 ... 120
+         MENU_COUNTDOWN: 5}                             # Simon (2026-12-14): 10, 15 ... 60
+#: Simon (2026-12-14): a setting whose first value is not 0 or 1 - MENU COUNTDOWN has no Off ("10-60 seconds, no OFF")
+LOWS = {MENU_COUNTDOWN: 10}
 #: a category table record: {category, kind, id}; kind 3 is an adjustment row
 REC = 12
 KIND_ADJUSTMENT = 3
@@ -1374,7 +1410,7 @@ def _help_text(names, values, help_text, room, owner=None):
 
 def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff=False, from_zero=False,
          category=None, caption=None, page=None, pos=None, under=None, tree=None, pool=None, roots=None,
-         placeholder=False, signed=False, owner_help=None):
+         placeholder=False, signed=False, owner_help=None, low=None):
     """``(MenuSetting, {file offset: bytes}, CategoryTable or None)``: the same-size writes that
     make setting *key* (values 1..*values*, its help naming *names*), and the category table to
     give one more record (:func:`table_writes`) - ``None`` when a previous Write already did. Raises
@@ -1408,7 +1444,8 @@ def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff
         raise MenuSettingError("an Off/On setting has two values, not %d" % values)
     signed = signed and not placeholder
     kind = onoff_kind(table) if onoff else number_kind(table) if signed or from_zero else 0
-    low = low_of({"onoff": onoff, "from_zero": from_zero, "signed": signed}, values)
+    low = low_of({"onoff": onoff, "from_zero": from_zero, "signed": signed,
+                  "low": None if placeholder else LOWS.get(key, low)}, values)
     if ad not in table.by_name:
         raise MenuSettingError("the game has no %s to take over" % ad)
     i = table.by_name[ad]

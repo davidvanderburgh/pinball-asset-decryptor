@@ -4542,7 +4542,8 @@ def _menu_done(menu_job):
     if menu_job is None:
         return []
     from .menu_settings import caption_of
-    return [(caption_of(j.KEY), bool(getattr(j, "placeholder", False))) for j in menu_job.jobs if j.ok]
+    return [(caption_of(j.KEY) + (" with FLIPPER TECHNIQUES" if getattr(j, "ftq", False) else ""),   # Simon, 2026-12-12
+             bool(getattr(j, "placeholder", False))) for j in menu_job.jobs if j.ok]
 
 
 def _compute_patches_or_restore(restore_ok, log, *args, allow_empty=False, **kwargs):
@@ -9506,7 +9507,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         and not own_clips and not score_edits
         # parity: dispatch, Spike 2 menu stand-in rows only exist on Spike 2
         and not (not _is_spike3(disk_f)
-                 and _SvM_off.placeholder_jobs(assets_dir, set(), lambda *_a, **_k: None)))
+                 and _SvM_off.placeholder_jobs(assets_dir, set(), lambda *_a, **_k: None))
+        and not (not _is_spike3(disk_f) and _start_menu_due(assets_dir)))
     if (not audio_edits and not music_edits and not video_edits
             and not image_edits and not texture_edits and not radimg_edits
             and not text_edits and not color_edits and not layout_edits
@@ -9520,7 +9522,12 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             and not _s3_scene_sets                      # PAD-2144: a Spike 3 card's themes
             # parity: dispatch, Spike 2 menu stand-in rows only exist on Spike 2
             and not (not _is_spike3(disk_f)
-                     and _SvM_off.placeholder_jobs(assets_dir, set(), lambda *_a, **_k: None))):
+                     and _SvM_off.placeholder_jobs(assets_dir, set(), lambda *_a, **_k: None))
+            # Simon (2026-12-20, the Pro 1.17 proof): Practice Mode, the start menu's rows or a start menu laid out
+            # on the Start menu tab are a change of their own - a project with only those was written as the
+            # stock card
+            # parity: dispatch, the start menu PAD draws is Spike 2's (Spike 3 not yet)
+            and not (not _is_spike3(disk_f) and _start_menu_due(assets_dir))):
         # (PR #40 review: a row ticked on the Service menu tab is a change of its own, a placeholder when the
         # project has nothing behind it yet - the Write tab lists it, so the Write must not say there is nothing)
         raise NothingToWrite(
@@ -10967,6 +10974,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # parity: dispatch, Spike 3 online co-op row is written by spike3_write
         online_menu = (_OnlineCoopMenu(log) if not _is_spike3(disk_f) and feed_url
                        and _SvM_f.ONLINE_KEY in _SvM_f.on_keys(assets_dir) and _OC_m.wanted(assets_dir) else None)
+        # Simon (2026-12-14): MENU COUNTDOWN, the start menu's countdown, when ticked
+        # parity: dispatch, the start menu PAD draws is Spike 2's (Spike 3 not yet)
+        smenu_menus = _start_menu_jobs(assets_dir, log) if not _is_spike3(disk_f) else []
         # PAD-1790: GAME HISTORY, the machine's own game history, when ticked
         # parity: dispatch, Spike 3 game history row is written by spike3_write
         hist_menu = (_GameHistoryMenu(log) if not _is_spike3(disk_f) and _SvM_f.HISTORY_KEY in _SvM_f.on_keys(assets_dir)
@@ -10992,7 +11002,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             for _ph in _SvM.placeholder_jobs(assets_dir, {j.KEY for j in (music_menu, profile_menu, edition_menu, image_menu,
                                                                           theme_menu,
                                                                           online_menu, *extra_menus, *alt_menus,
-                                                                          *gain_menus,
+                                                                          *gain_menus, *smenu_menus,
                                                                           diff_menu, hand_menu, cvd_menu, spk_menu,
                                                                           saved_menu,
                                                                           video_menu, bidle_menu, *battle_menus,
@@ -11005,6 +11015,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     extra_menus.append(_ph)
                 elif _ph.KEY == "themes":
                     theme_menu = _ph
+                elif _ph.KEY in _SvM.SMENU_KEYS:        # Simon (2026-12-14): never one (they need nothing)
+                    smenu_menus.append(_ph)
                 elif _ph.KEY not in ("music_mode", "audio_profile", "edition", "image_set"):
                     standin_menus.append(_ph)           # Simon (2026-12-03): the map's stand-ins
                 elif _ph.KEY == "music_mode":
@@ -11020,7 +11032,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                               theme_menu, image_menu, saved_menu, video_menu, bidle_menu, *battle_menus,
                                               cvd_menu, spk_menu, flip_menu,
                                               show_menu, timer_menu, online_menu, hist_menu, msel_menu, psave_menu, pidle_menu, *extra_menus,
-                                              *standin_menus], log)
+                                              *smenu_menus, *standin_menus], log)
         menu_job = _MenuJobs(*_menu_list) if _menu_list else None
         picture_cfg = ""
         settings_cfg = ""
@@ -11039,6 +11051,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         cvd_setting = spk_setting = 0
         flip_cfg = ""
         hist_cfg = ""
+        smenu_cfg = ""                          # Simon (2026-12-14): the start menu's startmenu.cfg
         msel_cfg = ""                           # PAD-2004: MODE SELECT's modeselect.cfg
         if (text_edits or shader_prof is not None or clip_job is not None
                 or menu_job is not None or wifi_menu):
@@ -11150,6 +11163,18 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     with open(_lp(patched_gr), "wb") as _f:
                         _f.write(bytes(_gbuf))
                     del _gbuf
+
+        # parity: dispatch, the start menu PAD draws is Spike 2's (Spike 3 not yet)
+        if not _is_spike3(disk_f):
+            # Simon (2026-12-14): the start menu's countdown, and its row's value word - beside the block above, not
+            # in place of its condition (a build with no menu rows and no text edits has no grown text to read)
+            grow_work = grow_work or _work_dir(label, base="spike2_grow_")     # cleaned up with the build's
+            smenu_cfg = _start_menu_cfg(assets_dir, smenu_menus, grow_work, only=False)
+            if (not msel_cfg and ((_coop_on and _map_has_coop_games(assets_dir)) or _own_menu_changed(assets_dir))):
+                # Simon (2026-12-15: "COOP was implemented before Practice"): the Attract menu map's co-op games go on
+                # with no Practice Mode - the map's folders that hold them, and no practice entries
+                msel_menu = _NoPracticeMenu(log)
+                msel_cfg = _mode_select_cfg(msel_menu, grow_work)
 
         # The game's own modes (item 145): staged word edits in the game ELF,
         # after the display text so a grown text ELF (or the cave's) takes
@@ -11453,7 +11478,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 and not (_modes_on or _clips_on or sound_modes_cfg or picture_cfg
                          or _attract_on or _coop_on or _idle_on or _wqr_on or _hand_on or _acc_on or _cabs_on
                          or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg or hist_cfg
-                         or msel_cfg)):
+                         or msel_cfg or smenu_cfg)):
             # PAD-1235: the earlier Write's runtime files would stay and play the
             # banks this build took the place of
             raise RuntimeError(
@@ -11465,7 +11490,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         if (_modes_on or _clips_on or sound_modes_cfg or picture_cfg or _attract_on or _coop_on or _idle_on
                 or _wqr_on or _hand_on or _acc_on or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg
                 or _scenes_on
-                or flip_cfg or hist_cfg or msel_cfg):
+                or flip_cfg or hist_cfg or msel_cfg or smenu_cfg):
             t0 = time.monotonic()
             if progress:
                 _step("features")
@@ -11491,7 +11516,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 # BOOT MENU FLIPPER (or shared rows) with no other feature: none of the features names the
                 # game, so the card's own title does (the first Write of the row alone stopped here)
                 _menu_prof = None
-                if (flip_cfg or settings_cfg or hist_cfg or msel_cfg) and not (mode_list or code_list):
+                if (flip_cfg or settings_cfg or hist_cfg or msel_cfg or smenu_cfg) and not (mode_list or code_list):
                     from .clip_variants import project_title as _CV_pt
                     _menu_prof = _CV_pt(assets_dir, probe=True)
                 _mprof = _build_mode_profile(mode_list, code_list, assets_dir, (
@@ -11588,7 +11613,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     battle_idle_setting=bidle_setting,                 # PAD-2078 round 6: BATTLE AUTO QUIT
                     battle_row_settings=battle_row_settings,           # PAD-2169: the battle's other rows
                     scenes=scenes_staged, scenes_prof=scenes_prof,    # image sets
-                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or msel_cfg) else None,   # rows alone
+                    menu_prof=_menu_prof or _mprof if (flip_cfg or settings_cfg or hist_cfg or msel_cfg or smenu_cfg) else None,   # rows alone
                     find_scene=lambda _clip: _AIS.element_scene(reader, _mprof.game_dir, _clip),
                     # PAD-723: a random clip in another of the title's bank scenes
                     read_card=lambda _rel: (lambda _n: bytes(reader.read_file_bytes(_n))
@@ -11605,10 +11630,16 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 mode_plan.settings_file = settings_cfg      # PAD-1382: the shared rows' table
                 mode_plan.flip_file = flip_cfg              # BOOT MENU FLIPPER: where padmenu.so reads the row
                 mode_plan.history_file = hist_cfg           # PAD-1790: GAME HISTORY, for the runtime
+                if smenu_cfg and not (mode_list or code_list):
+                    # Simon (2026-12-14): a card whose start menu countdown is its only change of ours keeps Insider
+                    # Connected, as the service menu's rows alone do
+                    with open(_lp(smenu_cfg), "a", encoding="utf-8", newline="\n") as _sf:
+                        _sf.write("only\n")
+                mode_plan.startmenu_file = smenu_cfg        # Simon (2026-12-14): the start menu's countdown
                 if msel_cfg:                                # PAD-2004: MODE SELECT, with this build's modes
                     msel_cfg = _mode_select_cfg(msel_menu, grow_work, mode_plan.port, only=not (_modes_on or _coop_on),
                                                 game_elf=bytes(reader.read_file_bytes(fw_node)),
-                                                text_edits=text_edits, save_menu=psave_menu, idle_menu=pidle_menu)
+                                                text_edits=text_edits, save_menu=psave_menu, idle_menu=pidle_menu, project=assets_dir)
                 mode_plan.modeselect_file = msel_cfg
                 # PAD-1035: the project's own edits of a scene the modes rewrite whole (the co-op
                 # pick's screens in Godzilla's HUD, a mode's screen, random clips in the bank) go
@@ -14388,6 +14419,61 @@ class _ModeSelectMenu(_MusicModeMenu):
                  "practice mode." % self.why, "warning")
 
 
+def _start_menu_due(project):
+    """Simon (2026-12-20): whether *project* asks for anything on the start menu - PRACTICE MODE or a start menu row
+    ticked on the Service menu tab, the game's own entries moved, hidden or laid out on the Start menu tab, or
+    (PR #101 review) the countdown changed there. (Custom start menus off and nothing else asked for is the game's own menu: nothing to
+    write.)"""
+    from . import service_menu as _SvM
+    from . import start_menu as _SMn
+    try:
+        on = set(_SvM.on_keys(project))
+    except Exception:                                   # noqa: BLE001 - unreadable: no rows
+        on = set()
+    return bool(_SvM.MSEL_KEY in on or on & set(_SMn.ROW_KEYS) or _SMn.load(project)["count"] is not None
+                or _own_menu_changed(project))
+
+
+def _own_menu_changed(project):
+    """Simon (2026-12-15: "Now do stage 2, the machine menus"): whether *project* moves or hides the game's own start menu
+    entries (practice_menu.py ``own_order`` / ``own_hide``)."""
+    from . import practice_menu as _PMn
+    try:
+        # Simon (2026-12-17): a start menu laid out since PAD draws it whole always goes on the card
+        if _PMn.takeover_saved(project):
+            return True
+        o = _PMn.options(project)
+        return bool(o["own_hide"]) or _PMn.own_shown(o) != list(_PMn.OWN_ENTRIES)
+    except Exception:                                   # noqa: BLE001 - unreadable: none
+        return False
+
+
+def _map_has_coop_games(project):
+    """Whether *project*'s Attract menu map holds a co-op game (practice_menu.py)."""
+    from . import practice_menu as _PMn
+    try:
+        return _PMn.has_coop_games(_PMn.load(project))
+    except Exception:                                   # noqa: BLE001 - an unreadable map: none
+        return False
+
+
+class _NoPracticeMenu:
+    """Simon (2026-12-15): ``modeselect.cfg`` for the map's co-op games on a card with no PRACTICE MODE row - no row
+    (the runtime reads none) and ``practice off`` (no practice entries); the practice lines' log stays quiet."""
+
+    no_practice = True
+    ok = True
+    ftq = False
+
+    def __init__(self, log):
+        self._log = log
+        self.setting = type("_Row", (), {"live": 0})()   # no row: the runtime reads none
+
+    def log(self, text, level="info"):
+        if not str(text).startswith(("Practice mode:", "Flipper Techniques:", "Practice menu: under PRACTICE", "Start menu: PAD draws")):
+            self._log(text, level)
+
+
 class _PracticeSaveMenu(_MusicModeMenu):
     """PAD-2004 round 7: PRACTICE BALL SAVE in the game's own service menu (:mod:`.mode_select`), ticked on the Service
     menu tab beside PRACTICE MODE: seconds added to the game's own ball save at each practice ball. Off by default."""
@@ -14531,6 +14617,85 @@ def _extra_row_jobs(project, log, comp=None):
     if has and _PCo.ROW_KEY in _SvM.on_keys(project):
         jobs.append(_ExtraRowMenu(_PCo.ROW_KEY, 2, _PCo.ROW_HELP, 2, {"onoff": True}, log))
     return jobs
+
+
+class _StartMenuRowMenu(_MusicModeMenu):
+    """Simon (2026-12-14: "Set the menu countdown 10-60 seconds, no OFF"): MENU COUNTDOWN (10 to 60 seconds, by 5),
+    ticked on the Service menu tab (:mod:`.start_menu`): a row of its own, or one of the MORE SETTINGS rows' settings
+    or a folder's. It starts at the project's own value (the Play options page)."""
+
+    #: (caption, what it does)
+    _WORDS = {"menu_countdown": ("MENU COUNTDOWN", "the seconds the start menu waits before it closes, 10 to 60"),
+              # Simon (2026-12-17): "make it very clear that this will allow the operator to completely turn off all
+              # custom code Start menus and restore standard Stern ones"
+              "custom_menus": ("CUSTOM START MENUS", "Off turns every custom start menu off and brings back the "
+                                                     "game's own start menu as Stern made it; On by default")}
+
+    def __init__(self, key, project, log):
+        from . import start_menu as _SMn
+        self.KEY = key
+        if key == _SMn.MENUS_KEY:                       # Simon (2026-12-17): Off / On, On by default
+            values, opts = 2, {"onoff": True, "default": 2, "help_text": _SMn.MENUS_HELP}
+        else:
+            values, opts = _SMn.COUNT_VALUES, {"from_zero": True, "low": _SMn.COUNT_MIN,
+                                               "default": _SMn.count_row_default(project), "help_text": _SMn.COUNT_HELP}
+        self.opts = opts
+        super().__init__(values, (), log)
+
+    def wanted(self):
+        return self.KEY, self.count, (), dict(self.opts)
+
+    def done(self):
+        if self._placeholder_done():
+            return
+        self.ok = True
+        caption, what = self._WORDS[self.KEY]
+        self.log("Start menu: %s is in the operator menu (%s): %s." % (caption, self.setting.where, what), "info")
+
+    def fail(self, why):
+        if self._placeholder_fail(why):
+            return
+        if self.why or self.ok:
+            return
+        self.why = str(why).rstrip(".") or "unknown"
+        self.log("Start menu: %s could not be added to the operator menu (%s), so the card keeps the Start menu "
+                 "tab's setting." % (self._WORDS[self.KEY][0], self.why), "warning")
+
+
+def _start_menu_jobs(project, log):
+    """Simon (2026-12-14): the :class:`_StartMenuRowMenu` job of MENU COUNTDOWN when the Service menu tab ticks it
+    (Spike 2)."""
+    from . import service_menu as _SvM
+    from . import start_menu as _SMn
+    on = _SvM.on_keys(project)
+    if _SMn.MENUS_KEY in on and not _SMn.load(project)["menus"]:
+        # Simon (2026-12-17): the custom start menus are off for the card, so their row would switch nothing
+        on = [k for k in on if k != _SMn.MENUS_KEY]
+        if log:
+            log("Start menu: CUSTOM START MENUS is not put in the operator menu: the custom start menus are switched off "
+                "on the Start menu page, so the card has the game's own start menu.", "warning")
+    return [_StartMenuRowMenu(k, project, log) for k in _SMn.ROW_KEYS if k in on]
+
+
+def _start_menu_cfg(project, menus, work, only):
+    """Simon (2026-12-14): ``startmenu.cfg`` in *work* (:func:`.start_menu.cfg_text`) for the project's countdown and
+    the row of *menus* that went on (:class:`_StartMenuRowMenu`), its path; "" when there is nothing."""
+    from . import start_menu as _SMn
+    rows = {m.KEY: m.setting.live for m in menus if m.ok and not m.placeholder}
+    settings = _SMn.load(project)
+    text = _SMn.cfg_text(settings, rows.get(_SMn.COUNT_KEY, 0), only=only, menus_row=rows.get(_SMn.MENUS_KEY, 0))
+    if not settings["menus"]:                           # Simon (2026-12-17)
+        _lg = getattr(next(iter(menus), None), "log", None)
+        if _lg:
+            _lg("Start menu: the custom start menus are switched off, so the card has the game's own start menu as "
+                "Stern made it.", "info")
+    if not text.strip() or text.strip() == "only":
+        return ""
+    os.makedirs(_lp(work), exist_ok=True)
+    path = os.path.join(work, _SMn.CFG_NAME)
+    with open(_lp(path), "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    return path
 
 
 class _MusicGainMenu(_MusicModeMenu):
@@ -14714,7 +14879,7 @@ def _shared_settings_cfg(menu_job, work, log):
 
 
 def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edits=None, save_menu=None,
-                     idle_menu=None):
+                     idle_menu=None, project=None):
     """PAD-2004: MODE SELECT's ``modeselect.cfg`` in *work* (:func:`.mode_select.cfg_text`), its path: the row's word
     and, once the card's *port* is known, the modes it can start (``only``: the card has no modes and no co-op) and
     the buttons of the BALL line's pick (read from *game_elf*, the game program). The modes' names follow the
@@ -14783,8 +14948,49 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edit
         save_row = save_menu.setting.live if save_menu is not None and save_menu.ok else None
         save_adj = _MSel.save_adj_of(game_elf) if save_row and game_elf else None
         idle_row = idle_menu.setting.live if idle_menu is not None and idle_menu.ok else None
-        f.write(_MSel.cfg_text(menu.setting.live, modes, only, buttons, ball_line, reset, gfx, save_row, save_adj,
-                               idle_row))
+        cfg = _MSel.cfg_text(menu.setting.live, modes, only, buttons, ball_line, reset, gfx, save_row, save_adj,
+                             idle_row)
+        no_practice = getattr(menu, "no_practice", False)   # Simon (2026-12-15): the map's co-op games alone
+        if no_practice:
+            cfg += "practice off\n"
+        if modes and game_elf and project and _MSel.menu_fits(text) and not no_practice:
+            # Simon (2026-12-12): FLIPPER TECHNIQUES beside GAME MODES under PRACTICE (flipper_techniques.py)
+            from . import flipper_techniques as _FT
+            try:
+                ftq = _FT.build(project, _lp(work), text, menu.log)
+                cfg += ftq
+                menu.ftq = bool(ftq)                    # the finished Write names it
+            except Exception as e:                      # noqa: BLE001 - Practice Mode goes on without it
+                menu.log("Flipper Techniques: could not be added (%s). Practice Mode goes on without it." % e,
+                         "warning")
+        elif project and port and modes and not _MSel.menu_fits(text):
+            from . import flipper_techniques as _FT
+            if _FT.load(project)["on"]:
+                menu.log("Flipper Techniques: this game's start menu has no room for it, so it is not on the card.",
+                         "warning")
+        if modes and game_elf and project and _MSel.menu_fits(text):
+            # Simon (2026-12-13): the PRACTICE folders (Basic / Flipper / Function Training), practice_menu.py
+            from . import practice_menu as _PMn
+            tree = _PMn.load(project)
+            if tree is not None:
+                from .handicap import start_button
+                try:
+                    start = start_button(game_elf)
+                except Exception:                       # noqa: BLE001 - placeholders then let Start through
+                    start = None
+                opts = _PMn.options(project)            # Simon (2026-12-13): Step through or List
+                if opts["style"] == "list" and not gfx:
+                    menu.log("Practice menu: PAD's lettering for the list could not be made, so the folders step "
+                             "through one at a time.", "warning")
+                cfg = _PMn.arrange(cfg, tree, start, menu.log, opts, unused=_PMn.load_unused(project),
+                                   own_words=_PMn.own_words_now(project),   # Simon (2026-12-15): own entries' lines
+                                   comp_flag=_PMn.comp_flag_of(game_elf))   # Simon (2026-12-17): COMPETITION's flag
+                menu.log("Start menu: PAD draws the whole start menu: %s." % _PMn.summary(tree, opts), "info")
+                if no_practice:
+                    menu.log("Start menu: the Start menu map's co-op games and the game's own entries as arranged "
+                             "there are on the start menu. Practice Mode is not ticked, so no practice entries are.",
+                             "info")
+        f.write(cfg)
     return path
 
 

@@ -218,6 +218,10 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .mm-r-adjust { background: #2f3642; border-color: #7f8a9c; }
 .mm-r-machine { background: #3a4456; border-color: #a7b3c8; }
 .mm-r-custom { background: #4a5a74; border-color: #ffffff; }
+/* PR #101 review: their words are dark on the light theme, so the boxes are light there */
+html.light .mm-r-adjust { background: #e6e9ee; border-color: #7f8a9c; }
+html.light .mm-r-machine { background: #dbe3f0; border-color: #6b7a94; }
+html.light .mm-r-custom { background: #cdd9ec; border-color: #4a5a74; }
 .mm-hier { fill: none; stroke: #c8d0dc; stroke-width: 3; }
 .mm-folders { margin-left: auto; font-size: 13px; color: var(--ink-2, #ccc); }
 .mm-folders.full { color: #ff8a80; font-weight: 700; }
@@ -262,3 +266,19 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 /* (Simon: "just crazy dim. We need to get them a bit more visible") */
 .mm-tile.mm-setup:not(.mm-blank) { background: rgba(76, 196, 124, .34) !important; }
 .mm-tile.mm-setup.in-off { background: rgba(76, 196, 124, .2) !important; }
+/* Simon (2026-12-14: "do the same for the service menu map"): where a dragged box lands made obvious, as on the Attract
+   menu map - a stronger glow and tint for "inside", a thick bar for above / below, a label beside the box */
+.sm-board-card .mm-node.over { box-shadow: 0 0 0 4px #4cc47c, 0 0 18px 6px rgba(76, 196, 124, .55);
+  background: color-mix(in srgb, #4cc47c 28%, var(--panel-2, #2a2d33)) !important; }
+.sm-board-card .mm-node.over-before, .sm-board-card .mm-tile.over-before,
+.sm-board-card .mm-node.over-after, .sm-board-card .mm-tile.over-after { box-shadow: none; }
+.sm-board-card .mm-node.over-before::before, .sm-board-card .mm-tile.over-before::before,
+.sm-board-card .mm-node.over-after::after, .sm-board-card .mm-tile.over-after::after { content: ""; position: absolute; left: -14px;
+  right: -14px; height: 6px; border-radius: 3px; background: #4cc47c; box-shadow: 0 0 12px 3px rgba(76, 196, 124, .7); pointer-events: none; }
+.sm-board-card .mm-node.over-before::before, .sm-board-card .mm-tile.over-before::before { top: -9px; }
+.sm-board-card .mm-node.over-after::after, .sm-board-card .mm-tile.over-after::after { bottom: -9px; }
+.sm-board-card .mm-node.deny-over, .sm-board-card .mm-tile.deny-over { box-shadow: 0 0 0 4px #e05555, 0 0 16px 4px rgba(224, 85, 85, .55) !important; }
+.sm-board-card .pm-drop-tag { position: absolute; z-index: 8; pointer-events: none; white-space: nowrap; padding: 3px 10px;
+  border-radius: 12px; font-size: 13px; font-weight: 700; color: #08210f; background: #4cc47c; box-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
+.sm-board-card .pm-drop-tag.bad { color: #fff; background: #e05555; }
+.sm-board-card .pm-drop-tag.end { transform: translateX(-100%); }

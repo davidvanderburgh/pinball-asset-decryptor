@@ -174,7 +174,7 @@ def test_the_write_and_the_installers_carry_the_file():
     assert 'put "$S/modeselect.cfg" "$DUMP/modeselect.cfg"' in tryit and tryit.count('"$DUMP"/modeselect.cfg') == 2
     cm = open(os.path.join(modes, "cardmodes.sh"), encoding="utf-8").read()
     assert cm.count('"$DUMP/modeselect.cfg"') == 1 and cm.count('"$DUMP"/modeselect.cfg') == 1
-    assert '[ "$HISTROW" = 0 ] && [ "$MSELROW" = 0 ] && [ "$SETROWS" = 0 ]; }; then' in cm
+    assert '[ "$HISTROW" = 0 ] && [ "$MSELROW" = 0 ] && [ "$SETROWS" = 0 ] && [ "$SMENU" = 0 ]; }; then' in cm   # (+ startmenu.cfg)
 
 
 def test_the_service_menu_tab_offers_it():
@@ -274,7 +274,7 @@ def test_round_2_the_start_menu_letters_practice():
     """The start menu's category over the game's own modes reads PRACTICE, a pack's challenges keep CHALLENGE."""
     frame = _lift(_rt(), "static void challenge_menu_frame(")
     caption = _lift(_rt(), "static void frame_caption(")
-    assert 'stock ? "PRACTICE"' in caption and "frame_caption(cmsg, " in frame
+    assert 'stock ? pw_word(PW_GROUP, "PRACTICE")' in caption and "frame_caption(cmsg, " in frame
     assert "cap > 0 ? message_text((unsigned)cap) : 0" in caption      # Godzilla names no CHALLENGE message of its own
     for name in ("godzilla_pro-1.16.port", "godzilla_le-1.16.port"):
         assert re.search(r"^value challenge_menu_frame_caption_msg 1921\b", _port(name), re.M)
@@ -349,7 +349,7 @@ def test_round_5_mode_names_follow_the_projects_text():
     assert MSel.follow_text("Battle vs Ebirah", {}) == "Battle vs Ebirah"
     assert MSel.follow_text("Battle vs Ebirah", {"g": [("EBIRAH", "EBIRAH")]}) == "Battle vs Ebirah"
     eng = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pinball_decryptor", "plugins", "stern", "engine.py"), encoding="utf-8").read()
-    assert "text_edits=text_edits, save_menu=psave_menu, idle_menu=pidle_menu)" in eng and "_MSel.follow_text(m[\"label\"], text_edits)" in eng
+    assert "text_edits=text_edits, save_menu=psave_menu, idle_menu=pidle_menu, project=assets_dir)" in eng and "_MSel.follow_text(m[\"label\"], text_edits)" in eng
 
 
 def test_round_4_the_row_is_off_and_on_stored_0_and_1():
@@ -697,7 +697,7 @@ def test_pad2069_the_write_carries_it():
     from pinball_decryptor.plugins.stern import engine as E
     src = inspect.getsource(E)
     assert "pidle_menu = (_PracticeIdleMenu(log, _SvM_f.most_of(assets_dir, _SvM_f.PIDLE_KEY))" in src
-    assert src.count("save_menu=psave_menu, idle_menu=pidle_menu)") == 2
+    assert src.count("save_menu=psave_menu, idle_menu=pidle_menu") == 2
     assert "idle_row = idle_menu.setting.live if idle_menu is not None and idle_menu.ok else None" in src
 
 

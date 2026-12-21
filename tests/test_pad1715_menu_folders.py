@@ -38,9 +38,13 @@ def _lift(src, signature):
 
 @needs_cc
 def test_the_entry_shows_a_folder_as_one_step_and_opens_it(tmp_path):
+    """Simon (2026-12-13): a mode's folder is a path - a folder inside a folder is one step of its parent."""
     src = _rt()
-    code = "#include <stdio.h>\n" + "\n".join(_lift(src, s) for s in (
-        "static int challenge_frame_step(", "static int challenge_frame_items(", "static int challenge_frame_shut(")) + r"""
+    code = "#include <stdio.h>\n#define N_OWN_CHALLENGE 96\n" \
+        "static struct { int (*fn)(unsigned); char name[40]; char folder[64]; int stock; } own_challenge[N_OWN_CHALLENGE];\n" \
+        + "\n".join(_lift(src, s) for s in (
+            "static int str_eq(", "static void str_copy(", "static int challenge_frame_step(",
+            "static int frame_path_under(", "static int challenge_frame_level(")) + r"""
 static void show(const char *what, const int *items, int m)
 {
     int k;
@@ -48,28 +52,31 @@ static void show(const char *what, const int *items, int m)
     for (k = 0; k < m; k++) printf(" %d", items[k]);
     printf("\n");
 }
+static char comp[N_OWN_CHALLENGE][40];
 int main(void)
 {
-    /* thirteen modes in no folder, then four in one (its first at 13), then one more in none */
-    int fold[18], items[18], top[18], m, mt, k, sub;
+    /* 0-1 in no folder, 2-3 in A, 4-5 in A/B, 6 in C */
+    static const char *path[7] = { "", "", "A", "A", "A/B", "A/B", "C" };
+    int own[7], items[8], m, k, sub;
     unsigned eat;
-    for (k = 0; k < 18; k++) fold[k] = k >= 13 && k < 17 ? 13 : -1;
-    mt = challenge_frame_items(18, fold, -1, top);
-    show("top", top, mt);
-    m = challenge_frame_items(18, fold, 13, items);
-    show("in", items, m);
-    /* inside, from its first: three right presses step, the fourth goes past the end - out to the folder */
+    for (k = 0; k < 7; k++) { own[k] = k; str_copy(own_challenge[k].folder, 64, path[k], 64); }
+    m = challenge_frame_level(7, own, 1, "", items, comp);
+    show("top", items, m);
+    printf("names %s %s\n", comp[2], comp[6]);
+    m = challenge_frame_level(7, own, 1, "A", items, comp);
+    show("in A", items, m);
+    printf("names %s\n", comp[4]);
+    m = challenge_frame_level(7, own, 1, "A/B", items, comp);
+    show("in A/B", items, m);
     sub = 0;
-    for (k = 0; k < 4; k++) {
+    for (k = 0; k < 2; k++) {
         sub = challenge_frame_step(m, sub, 0, 1, &eat);
         printf("right %d %u\n", sub, eat);
     }
-    printf("shut %d\n", challenge_frame_shut(top, mt, 13));
-    sub = challenge_frame_step(m, 0, 1, 0, &eat);      /* a left press on its first: past that end too */
-    printf("left %d %u\n", sub, eat);
-    /* no folders: every mode a step of its own, as before */
-    for (k = 0; k < 18; k++) fold[k] = -1;
-    printf("flat %d\n", challenge_frame_items(18, fold, -1, top));
+    printf("flat %d\n", challenge_frame_level(7, own, 0, "", items, comp));
+    printf("under %d %d %d\n", frame_path_under("AB", "A", comp[0], 40), frame_path_under("A", "A", comp[0], 40),
+           frame_path_under("A/B/C", "A", comp[0], 40));
+    printf("comp %s\n", comp[0]);
     return 0;
 }
 """
@@ -78,34 +85,37 @@ int main(void)
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     out = subprocess.run([str(tmp_path / "t")], capture_output=True, text=True, timeout=30).stdout.splitlines()
-    assert out[0].split()[1:] == [str(k) for k in range(13)] + ["-14", "17"]   # 15 steps: the folder one of them
-    assert out[1].split()[1:] == ["13", "14", "15", "16"]
-    assert out[2:6] == ["right 1 2", "right 2 2", "right 3 2", "right 3 0"]   # past the last: the press not eaten
-    assert out[6] == "shut 13"                                                   # (the frame eats it, shuts it)
-    assert out[7] == "left 0 0"
-    assert out[8] == "flat 18"
+    assert out[0] == "top 0 1 -3 -7"                  # two modes, then the folders A and C, each one step
+    assert out[1] == "names A C"
+    assert out[2] == "in A 2 3 -5"                    # A's modes, then its folder B
+    assert out[3] == "names B"
+    assert out[4] == "in A/B 4 5"
+    assert out[5:7] == ["right 1 2", "right 1 0"]     # past the last: the press not eaten (the frame goes up)
+    assert out[7] == "flat 7"                         # no Action button known: every mode a step of its own
+    assert out[8] == "under 0 2 1" and out[9] == "comp B"
 
 
 def test_the_frame_walks_the_folder_and_action_on_it_opens_it():
     src = _rt()
     frame = _lift(src, "static void challenge_menu_frame(")
-    # folders only where the Action button is known, not a `moved` (Spike 3) menu
-    assert "if (moved || !frame_action() || !own_challenge[own[k]].folder[0]) continue;" in frame
-    assert "frame_sub = challenge_frame_step(m, frame_sub, lp, rp, &eat);" in frame
-    assert "frame_sub = challenge_frame_shut(top, mt, frame_folder);" in frame      # past either end: out to it
-    assert "name = item < 0 ? own_challenge[own[-1 - item]].folder : own_challenge[own[item]].name;" in frame
-    assert "own_pending = item < 0 ? -1 : own[item];" in frame                  # a folder picks no mode
+    # folders only where the Action button is known (co-op's, else modeselect.cfg's), not a `moved` (Spike 3) menu
+    assert "folders = !moved && frame_act_id() != 0u;" in frame
+    # Simon (2026-12-14): the steps go round (a BACK step last in two styles); BACK climbs one level
+    assert "else frame_sub = frame_wrap_step(m + (frame_backs() ? 1 : 0), frame_sub, lp, rp, &eat);" in frame
+    assert "frame_path[cut] = 0;" in frame                                     # BACK: one level up
+    assert "name = back_row ? pw_word(PW_BACK, \"BACK\") : item >= 0 ? own_challenge[own[item]].name" in frame   # (List: its BACK row)
+    # a folder picks no mode (Simon, 2026-12-15: nor a co-op game - co-op's own start plays it)
+    assert "own_pending = back_row || item < 0 || frame_shows_hold || frame_shows_coop ? -1 : own[item];" in frame
     assert "frame_folder = -1;                                   /* PAD-1715: off the entry" in frame
-    assert "|| frame_resay)" in frame                                           # the first mode of a new-opened folder said
+    assert "|| frame_resay ||" in frame                                           # the first mode of a new-opened folder said
     assert "sty_menu_hint(0);" in frame                                         # the hint line follows the folder
-    # Action (or Start) pressed on a folder is the folder's at the switch drain, before the style step's edge: kept
+    # Action pressed on a folder is the folder's at the switch drain, before the style step's edge: kept
     # from the game until released (coop_hides), so Godzilla's menu never sees it and stays up - holding back the game
     # start it began left the menu for attract either way (emulator)
     edge = _lift(src, "static int challenge_frame_edge(")
     assert "if (id && id == frame_eat_id) frame_eat_id = 0;" in edge and "frame_eat_id = id;" in edge
-    assert edge.index("frame_eat_id = id;") < edge.index("if (id != act) {") < edge.index(
-        "frame_folder = frame_shows_folder;") < edge.index("frame_resay = 1;")
-    assert "!challenge_frame_hint_folder()) return 0;" in edge
+    assert edge.index("if (!id || id != frame_act_id() || !challenge_frame_hint_kind()) return 0;") < edge.index(
+        "frame_path[at++] = '/';") < edge.rindex("frame_resay = 1;")
     coop = _lift(src, "static void coop_edge(")
     assert coop.index("if (challenge_frame_edge(id, (level & 1u) == closed)) return;") < coop.index(
         "coop_go_edge(") < coop.index("sty_menu_edge(")
@@ -114,11 +124,14 @@ def test_the_frame_walks_the_folder_and_action_on_it_opens_it():
     wrap = _lift(src, "static unsigned coop_start_game_wrap(")
     assert "challenge_frame_folder_held" not in src
     assert wrap.index("challenge_frame_stale();") < wrap.index("sty_menu_held()") < wrap.index("lb_start_game(")
+    # Simon (2026-12-13): "Start always starts a normal game" - Start is never the folder's: on a folder, a
+    # placeholder or the list's BACK row no mode is picked and the game begins its plain game (the old refusal gone)
+    assert "challenge_frame_held" not in src and "frame_hold_ms" not in src and "frame_start_id" not in edge
     assert "challenge_menu_frame_poll" not in src and "DBG1715" not in src
     stale = _lift(src, "static void challenge_frame_stale(")
     assert "pm_ms() - (frame_ms & ~1ul) <= 3000ul" in stale and "own_pending = -1;" in stale
     hint = _lift(src, "static void sty_menu_hint(int chooser)")
-    assert "if (!chooser && challenge_frame_hint_folder()) {" in hint
+    assert "if (!chooser && challenge_frame_hint_kind()) {" in hint
     assert _lift(src, "static const char *challenge_frame_hint_words(").count("USE FLIPPERS TO CHANGE / ACTION TO OPEN") == 1
     api = _lift(src, "int pm_challenge_folder(")
     assert "own_challenge[k].by != current" in api                              # the adder only

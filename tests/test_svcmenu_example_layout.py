@@ -133,7 +133,7 @@ def test_a_folder_let_go_on_empty_space_goes_beside_the_nearest_folder():
     js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "svcmenu.js"),
               encoding="utf-8").read()
     assert "const spaceAt = (x, y) =>" in js
-    assert js.count("spaceAt(e.clientX - r.left, e.clientY - r.top)") == 2       # dragover shows it, drop does it
+    assert js.count("spaceAt((e.clientX - r.left) / fit, (e.clientY - r.top) / fit)") == 2   # dragover shows it, drop does it (the map's scale undone)
     assert '"before" : "after"' in js
     assert "e.preventDefault(); e.stopPropagation();       // the map's own empty-space drop" in js
 

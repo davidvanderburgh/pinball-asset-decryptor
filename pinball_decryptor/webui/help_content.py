@@ -1819,6 +1819,26 @@ HELP_CONTENT = {
             "declares are shown too, and are changed in its code.",
         ]),
     ],
+    # Simon (2026-12-14): the menu both flipper buttons open in attract (2026-12-16: renamed Start Menu)
+    "Start Menu": [
+        ("What it's for", [
+            "The menu the player opens by pressing both flipper buttons in attract, where they pick the kind of game "
+            "to play. Lay out everything on it here: the game's own entries, co-op's games and your own folders, and "
+            "set how long it waits before it closes.",
+        ]),
+        ("Countdown", [
+            "The menu closes on its own after a few seconds (10 on Godzilla). Pick from 10 to 60 seconds. The count "
+            "starts again at each flipper press.",
+            "Tick **Menu Countdown in the service menu** to let the operator change it at the machine.",
+        ]),
+        ("PRACTICE folders", [
+            "Drag entries and folders on the map to lay out PRACTICE. The drawing beside it shows the menu as the "
+            "machine will, and its buttons step through it.",
+            "**Menu style** picks how the player moves through a folder: one entry at a time, one at a time with a "
+            "BACK step, or a scrolling list. Holding the flipper buttons always goes back a level.",
+            "PRACTICE is only on the machine when Practice Mode is ticked on the Service menu tab.",
+        ]),
+    ],
     "Service Menu": [
         ("What it's for", [
             "The settings the app adds to the game's own **service menu** (Music Mode, Edition, Handicap), "

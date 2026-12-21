@@ -17,6 +17,9 @@ import threading
 
 from .base import TabService, rpc
 
+#: Flipper Techniques rides Practice Mode's row (service_menu.MSEL_KEY)
+FT_PRACTICE_KEY = "mode_select"
+
 #: the page's lead and the line that says Insider Connected stays (mode_project.KEEPS_IC_NOTE)
 #: (no word of the mode maker: the tab shows on a Spike 2 card whatever the Modes tab's switch says)
 INTRO = "Options for how the game itself plays and what it reports. Tick what you want, then Write the card."
@@ -31,7 +34,9 @@ SUBS = (("handicap", "Handicap", "handicap"), ("coop", "Co-op & Teams", "coop"),
         # PAD-2091 (PokeyCat): Insider Connected kept on the machine, no Stern servers (core/offline_insider.py)
         ("insider", "Offline Insider", "globe"),
         # PAD-2177 (PokeyCat): which Pokemon Discover meets in each place, and how often (plugins/stern/pokemon_dex.py)
-        ("encounters", "Encounters", "list"))
+        ("encounters", "Encounters", "list"),
+        ("flipper", "Flipper Techniques", "play"),   # Simon (2026-12-12): under PRACTICE on the start menu
+        )   # Simon (2026-12-14): the Practice menu and Start menu pages are the Attract menu tab now (attractmenu.py)
 #: ... and the banner, which says Insider Connected keeps working, says what the co-op pages cost (a game played as one
 #: of them stays off it; PAD-1443) whenever they are shown
 COOP_IC_NOTE = ("Co-op & Teams and Online co-op are the exception: a game played as co-op, a team game or an "
@@ -50,7 +55,7 @@ class PlayOptionsTab(TabService):
         from ...plugins.stern import mode_project as MP
         self.set(intro=INTRO, keeps_ic=MP.KEEPS_IC_NOTE, keeps_ic_head=MP.KEEPS_IC_HEAD, project="", sub="", subs=[],
                  online={}, battle={"offered": False}, insider={},
-                 encounters={"offered": False},
+                 encounters={"offered": False}, startmenu={},
                  none_why="Open or extract a Stern Spike 2 card project first (Extract tab): the options are the "
                           "project's.")
 
@@ -76,7 +81,8 @@ class PlayOptionsTab(TabService):
         if sub and sub not in [x["key"] for x in subs]:
             sub = ""
         self.set(project=project, subs=subs, sub=sub, online=self._online(project), battle=self._battle(project),
-                 insider=self._insider(project), encounters=self._encounters(project),
+                 insider=self._insider(project), encounters=self._encounters(project), flipper=self._flipper(project),
+                 practice=self._practice(project), startmenu=self._start_menu(project),
                  coop_ic=COOP_IC_NOTE if any(x["key"] != "handicap" for x in subs) else "")
 
     def _coop_shown(self):
@@ -110,6 +116,19 @@ class PlayOptionsTab(TabService):
                     continue
                 from ...plugins.stern import pokemon_dex as PD
                 on = PD.load(project) is not None
+            elif key == "flipper":
+                if not st("hand_shown") and not st("diff_shown"):     # a Stern card's project, as Handicap
+                    continue
+                on = bool(self._flipper(project).get("on"))
+            elif key == "practice":
+                if not st("hand_shown") and not st("diff_shown"):     # a Stern card's project, as Handicap
+                    continue
+                on = bool(self._practice(project).get("folders"))
+            elif key == "startmenu":                    # Simon (2026-12-14): every Spike 2 project
+                if not self._spike2(project):
+                    continue
+                from ...plugins.stern import start_menu as SMn
+                on = SMn.wants(project)
             elif not self._coop_shown() or not st("coop_shown"):
                 continue
             elif key == "coop":
@@ -548,6 +567,251 @@ class PlayOptionsTab(TabService):
             return False
         PD.save(project, None)
         return self._enc_done(project, "back to the game's own")
+
+    # ---- Simon (2026-12-14): the Start menu page
+    def _spike2(self, project):
+        try:
+            from ...plugins.stern import coop_play as CP
+            return bool(CP.project_title(project))
+        except Exception:                                   # noqa: BLE001 - no card: no page
+            return False
+
+    def _start_menu(self, project):
+        """The Start menu page: the project's countdown and whether the service menu's MENU COUNTDOWN row is ticked."""
+        if not project:
+            return {}
+        try:
+            from ...plugins.stern import service_menu as SM
+            from ...plugins.stern import start_menu as SMn
+            got = SMn.load(project)
+            return {"count": got["count"], "count_min": SMn.COUNT_MIN, "count_max": SMn.COUNT_MAX,
+                    "count_step": SMn.COUNT_STEP, "game_count": SMn.GAME_COUNT,
+                    "count_row": SMn.COUNT_KEY in SM.on_keys(project), "count_help": SMn.COUNT_HELP,
+                    "count_known": SMn.countdown_known(project),
+                    # Simon (2026-12-17): the custom start menus on or off for the card, and their service menu row
+                    "menus": got["menus"], "menus_row": SMn.MENUS_KEY in SM.on_keys(project),
+                    "menus_help": SMn.MENUS_HELP}
+        except Exception:                                   # noqa: BLE001 - shown as the game's own
+            return {}
+
+    @rpc
+    def set_start_menu(self, count):
+        """The start menu's countdown: seconds, or None for the game's own."""
+        modes = self._modes()
+        project = modes.project() if modes is not None else ""
+        if not project:
+            return False
+        from ...plugins.stern import start_menu as SMn
+        try:
+            SMn.save(project, None if count in (None, "") else int(count))
+        except (ValueError, TypeError):
+            return False
+        self.publish()
+        svc = self.window.service("svcmenu")
+        if svc is not None and hasattr(svc, "publish"):
+            try:
+                svc.publish()                               # the row starts at this value
+            except Exception:                               # noqa: BLE001 - it reads it when it is shown
+                pass
+        return True
+
+    @rpc
+    def set_start_menu_row(self, on, key=None):
+        """MENU COUNTDOWN (or *key*, Simon 2026-12-17: CUSTOM START MENUS) on the card or not: the Service menu tab's
+        own row switch."""
+        from ...plugins.stern import start_menu as SMn
+        key = key if key in SMn.ROW_KEYS else SMn.COUNT_KEY
+        svc = self.window.service("svcmenu")
+        ok = bool(svc is not None and svc.set_row(key, bool(on)))
+        self.publish()
+        return ok
+
+    @rpc
+    def set_start_menus(self, on):
+        """Simon (2026-12-17: "This entire system should have an off facility. On by default"): the custom start menus
+        on (PAD draws the start menu) or off (the game's own start menu as Stern made it) for the card."""
+        modes = self._modes()
+        project = modes.project() if modes is not None else ""
+        if not project:
+            return False
+        from ...plugins.stern import start_menu as SMn
+        SMn.save_menus(project, bool(on))
+        self.publish()
+        svc = self.window.service("svcmenu")
+        if svc is not None and hasattr(svc, "publish"):
+            try:
+                svc.publish()
+            except Exception:                               # noqa: BLE001 - it reads it when it is shown
+                pass
+        return True
+
+    def _flipper(self, project):
+        """The Flipper Techniques page (Simon, 2026-12-12): its switch, the technique's name, the clip (or the stand-in
+        drawing) for the preview, and whether Practice Mode, which it rides, goes on the card."""
+        if not project:
+            return {}
+        try:
+            from ...plugins.stern import flipper_techniques as FT
+            from ...plugins.stern import service_menu as SM
+            st = FT.load(project)
+            clip = FT.clip_path(project, st)
+            problem = FT.clip_ok(clip) if clip else ""
+            shown = clip if clip and not problem else self._stand_in(st["name"])
+            return {"on": st["on"], "name": st["name"], "clip": os.path.basename(clip) if clip else "",
+                    "problem": problem, "preview": shown, "stand_in": not clip or bool(problem),
+                    "practice": FT_PRACTICE_KEY in SM.on_keys(project),
+                    "minutes": [FT.entry_words(m) for m in FT.MINUTES], "name_max": 32}
+        except Exception:                                   # noqa: BLE001 - shown as off
+            return {}
+
+    def _practice(self, project, challenges=None):
+        """The Practice menu page (Simon, 2026-12-13): the layout (the project's, else the plain menu) for the map, the
+        machine's limits, the game's modes and start menu for the mock-up, and whether Practice Mode and Flipper
+        Techniques go on the card."""
+        if not project:
+            return {}
+        try:
+            from ...plugins.stern import practice_menu as PMn
+            from ...plugins.stern import flipper_techniques as FT
+            from ...plugins.stern import service_menu as SM
+            tree = PMn.load(project)
+            shown = PMn.shown_tree(project, challenges)   # Simon (2026-12-18): with the modes' own challenges
+            opts = PMn.options(project)
+            return {"folders": tree is not None, "tree": shown, "example": tree is not None and PMn.is_example(project, tree),
+                    "unused": PMn.load_unused(project),
+                    "options": opts, "root": PMn.ROOT_NAME,
+                    "problems": PMn.problems(shown, opts), "screen": PMn.screen(project, opts),
+                    "holds": list(PMn.HOLDS), "hold_ms": list(PMn.HOLD_MS), "widths": list(PMn.WIDTHS),
+                    "rows_range": [PMn.ROWS_MIN, PMn.rows_fit(opts["text"])], "texts": list(PMn.TEXTS),
+                    "colors": [list(c) for c in PMn.COLORS],
+                    "schemes": PMn.all_schemes(),       # PAD's, then the user's own (Simon, 2026-12-18)
+                    "hold_none_why": PMn.why_not(opts, "hold", "none", shown),
+                    "attract_hold": PMn.attract_hold(project, opts.get("hold_ms")),   # Simon (2026-12-20)
+                    "step_why": PMn.why_not(opts, "style", "step"),
+                    "modes": PMn.game_modes(project),
+                    "minutes": [FT.entry_words(m) for m in FT.MINUTES], "flipper": bool(FT.load(project)["on"]),
+                    "practice": FT_PRACTICE_KEY in SM.on_keys(project),
+                    "limits": {"name": PMn.NAME_MAX, "path": PMn.PATH_MAX, "entries": PMn.ENTRIES_MAX,
+                               "help": PMn.HELP_MAX}}
+        except Exception:                                   # noqa: BLE001 - shown as the plain menu
+            return {}
+
+    @rpc
+    def set_practice_layout(self, folders):
+        """Simon's example layout on the card (True), or the plain menu (GAME MODES and FLIPPER TECHNIQUES)."""
+        from ...plugins.stern import practice_menu as PMn
+        project = self._project()
+        if not project:
+            return False
+        PMn.save(project, PMn.EXAMPLE if folders else None)
+        self.publish()
+        return True
+
+    @rpc
+    def set_practice_options(self, changes):
+        """Simon (2026-12-13): the menu style (Step through / Step through with BACK / List), the List's top level, and
+        (2026-12-14) the controls and the List's colours. A change that would leave no way back is refused."""
+        from ...plugins.stern import practice_menu as PMn
+        project = self._project()
+        if not project or not isinstance(changes, dict):
+            return False
+        changes = {k: changes[k] for k in ("style", "top_style", "top", "hold", "hold_ms", "action", "colors", "width", "rows",
+                                                "text", "words", "coop_names", "coop_own", "coop_hints", "own_order", "own_hide", "own_text", "step_text", "chal_hide", "style_order", "shape_order", "ours_pos", "pos",
+                                                "dim", "see", "timer", "remind", "holdbar", "track", "bar_attract", "bar_menu")
+                   if k in changes}
+        if any(PMn.why_not(PMn.options(project), k, v, PMn.load(project)) for k, v in changes.items() if k in ("style", "top_style", "hold")):
+            self.publish()
+            return False
+        PMn.save_options(project, **changes)
+        self.publish()
+        return True
+
+    @rpc
+    def set_practice_tree(self, tree, unused=None):
+        """The layout as the map left it (folders, placeholders and the two folders PAD fills), and (Simon, 2026-12-14)
+        its Not used list when given."""
+        from ...plugins.stern import practice_menu as PMn
+        project = self._project()
+        if not project or not isinstance(tree, list):
+            return False
+        PMn.save(project, tree, unused if isinstance(unused, list) else None, from_map=True)
+        self.publish()
+        return True
+
+    def _stand_in(self, name):
+        """PAD's stand-in drawing as a GIF for the preview (the app's own folder), its path."""
+        from ...plugins.stern import flipper_techniques as FT
+        folder = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "pinball_decryptor")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "flipper_stand_in.gif")
+        key = path + ".name"
+        try:
+            with open(key, encoding="utf-8") as f:
+                same = f.read() == name and os.path.isfile(path)
+        except OSError:
+            same = False
+        if not same:
+            FT.stand_in_gif(path, name)
+            with open(key, "w", encoding="utf-8") as f:
+                f.write(name)
+        return path
+
+    @rpc
+    def set_flipper(self, on):
+        """Flipper Techniques on the card or not. On also ticks Practice Mode on the Service menu tab, which it needs."""
+        from ...plugins.stern import flipper_techniques as FT
+        project = self._project()
+        if not project:
+            return False
+        FT.save(project, on=bool(on))
+        if on:
+            svc = self.window.service("svcmenu")
+            if svc is not None and not self._flipper(project).get("practice"):
+                try:
+                    svc.set_row(FT_PRACTICE_KEY, True)
+                except Exception:                           # noqa: BLE001 - the page says Practice Mode is off
+                    pass
+        self.publish()
+        return True
+
+    @rpc
+    def set_flipper_name(self, name):
+        """The technique's name, shown over the clip."""
+        from ...plugins.stern import flipper_techniques as FT
+        project = self._project()
+        if project:
+            FT.save(project, name=name)
+        self.publish()
+        return True
+
+    @rpc
+    def choose_flipper_clip(self):
+        """Pick the clip (an animated GIF): it is copied into the project."""
+        from .. import compat
+        from ...plugins.stern import flipper_techniques as FT
+        project = self._project()
+        if not project:
+            return False
+        got = compat.filedialog.askopenfilename(title="Choose the technique's clip", filetypes=list(FT.CLIP_TYPES))
+        if not got:
+            return False
+        try:
+            FT.bring_clip(project, got)
+        except Exception as e:                              # noqa: BLE001 - said on the page's log
+            self.log("Flipper Techniques: %s" % e, "error")
+            return False
+        self.publish()
+        return True
+
+    @rpc
+    def clear_flipper_clip(self):
+        """Back to PAD's stand-in drawing."""
+        from ...plugins.stern import flipper_techniques as FT
+        project = self._project()
+        if project:
+            FT.save(project, clip="")
+        self.publish()
+        return True
 
     @rpc
     def open_sub(self, key):

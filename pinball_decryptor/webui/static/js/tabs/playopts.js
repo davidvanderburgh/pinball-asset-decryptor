@@ -9,7 +9,7 @@
 // (shell.js Rail) and opened with playopts.open_sub. Co-op & Teams is Nathan Hestley's: the grid of the styles each
 // game offers, and the values the service menu's three co-op rows start on (Simon, 2026-12-02: no ALTERNATIVE MODES
 // row; Awards, Characters, Save and Load moved here from the Modes tab).
-import { html, useState, PageHead, Card, Button, Check, Note, Empty, Select, Icon, Field, call, cx, tip } from "../core/ui.js";
+import { html, useState, PageHead, Card, Button, Check, Note, Empty, Select, Icon, Field, call, cx, tip, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { HandicapLevelsDialog, CoopAwardsDialog, CoopCharsDialog } from "./modes_dialogs.js";
 import { BattlePage } from "./battle_page.js";
@@ -49,6 +49,7 @@ const SUB_DOES = {
   battle: "Two players, one flipper each, fight as kaiju over three rounds.",
   insider: "Insider Connected logins, progress and achievements kept on the machine, with no internet.",
   encounters: "Which Pokémon Discover meets in each place, and how often.",
+  flipper: "Flipper skills to practise under PRACTICE on the start menu, with a clip of the technique on the screen.",
 };
 
 function Overview({ p, s, setLevels }) {
@@ -409,6 +410,52 @@ function EncountersPage({ p }) {
   </div>`;
 }
 
+// ---------------------------------------------------------------- Flipper Techniques (Simon, 2026-12-12)
+function FlipperPage({ p }) {
+  const f = p.flipper || {};
+  return html`<div class="po-sub-grid">
+    <div class="po-col">
+      <${Card} cls="po-opt goto-flipper" title="Flipper Techniques">
+        <p class="po-does">Adds FLIPPER TECHNIQUES to the start menu, under PRACTICE. The player picks 10, 5 or 1 minute and practises a flipper skill while a clip of it plays on the screen.</p>
+        <${Check} checked=${!!f.on} wrap label="Flipper Techniques on the card" onChange=${(v) => call("playopts.set_flipper", v)} />
+        ${f.on && !f.practice ? html`<${Note} kind="warn">It needs Practice Mode, which is not ticked on the Service menu tab. Without it Flipper Techniques is not on the card.<//>` : null}
+        ${f.on && f.practice ? html`<p class="hint">It shows under PRACTICE whenever the operator has Practice Mode On.</p>` : null}
+        <div class="row"><${Button} size="sm" icon="right" onClick=${() => call("ui.select_tab", "svcmenu")}
+          title="Practice Mode is ticked on the Service menu tab">Service menu tab<//></div>
+      <//>
+      <${Card} cls="po-opt" title="What the player gets">
+        <ul class="po-list">
+          <li>The ball save lasts the whole time.</li>
+          <li>The ball launches by itself after 30 seconds. The player can launch it sooner.</li>
+          <li>The lights by the slingshots stay lit. The rest are dimmed.</li>
+          <li>A light next to anything the ball hits flashes. Lights PAD cannot place never flash.</li>
+          <li>When the time is up, play goes on until the ball drains. Then the start menu comes back.</li>
+          <li>Holding Action for 5 seconds goes back to the start menu.</li>
+          <li>The game sends nothing to Insider Connected.</li>
+        </ul>
+      <//>
+    </div>
+    <div class="po-col">
+      <${Card} cls="po-opt" title="The technique">
+        <label class="small muted">Name on the screen</label>
+        <${Field} value=${f.name || ""} maxLength=${f.name_max || 32} onChange=${() => {}}
+          onCommit=${(v) => call("playopts.set_flipper_name", v)} title="Shown over the clip, in capitals." />
+        <label class="small muted">Clip</label>
+        <div class="small">${f.stand_in ? "PAD's stand-in drawing of a post pass" : f.clip}</div>
+        ${f.problem ? html`<${Note} kind="warn">${f.problem} The stand-in drawing plays instead.<//>` : null}
+        <div class="row">
+          <${Button} size="sm" icon="folder" onClick=${() => call("playopts.choose_flipper_clip")}
+            title="An animated GIF. PAD copies it into the project.">Choose clip…<//>
+          <${Button} size="sm" icon="x" disabled=${f.stand_in && !f.problem} onClick=${() => call("playopts.clear_flipper_clip")}
+            title="Use PAD's stand-in drawing instead of the chosen clip.">Use the stand-in<//>
+        </div>
+        ${f.preview ? html`<img class="po-ftq-preview" src=${mediaUrl(f.preview)} alt="The clip" />` : null}
+        <p class="hint">Use a clip you have the right to use. A long or large clip is shortened to fit the card.</p>
+      <//>
+    </div>
+  </div>`;
+}
+
 const SUB_HEAD = {
   handicap: ["Handicap", "How hard the game is for everyone, and a handicap for each player so players of different skill can play one game fairly."],
   coop: ["Co-op & Teams", "Which co-op and team games the card offers, in which styles, and what the operator can change in the service menu."],
@@ -416,6 +463,7 @@ const SUB_HEAD = {
   insider: ["Offline Insider", "Insider Connected on the machine itself: logins, progress and achievements with no internet and no Stern servers."],
   battle: ["Split Flipper Battle", "Two players fight with one flipper each. Change the fighters, places, rounds, shots and music."],
   encounters: ["Encounters", "Which Pokémon you can meet in each of the four places while Discovering, and how often. Write puts them on the card."],
+  flipper: ["Flipper Techniques", "Practise a flipper skill for 10, 5 or 1 minute, with a clip of it on the screen."],
 };
 
 export default function PlayOptionsTab() {
@@ -437,6 +485,7 @@ export default function PlayOptionsTab() {
       : sub === "battle" ? html`<${BattlePage} p=${p} />`
       : sub === "insider" ? html`<${InsiderPage} p=${p} />`
       : sub === "encounters" ? html`<${EncountersPage} p=${p} />`
+      : sub === "flipper" ? html`<${FlipperPage} p=${p} />`
       : html`<${Overview} p=${p} s=${s} setLevels=${setLevels} />`}
     ${levels ? html`<${HandicapLevelsDialog} s=${s} kind=${levels === "presets" ? "presets" : "levels"} onClose=${() => setLevels(false)} />` : null}
   </div>`;

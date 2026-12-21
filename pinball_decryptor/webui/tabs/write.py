@@ -1142,6 +1142,18 @@ class WriteTab(TabService):
                 "WARNING: %d video(s) go on bigger than their slot on a machine where that has not been tested "
                 "yet: they may show oversized or cut off. Untick Imported size on the Video tab to convert them "
                 "to the slot's size." % n)})
+        # Simon (2026-12-20): a start menu hold time this game can't use in attract (practice_menu.attract_hold)
+        try:
+            from ...plugins.stern import practice_menu as PMn
+            if PMn.load(assets) is not None:
+                ah = PMn.attract_hold(assets, PMn.options(assets).get("hold_ms"))
+                if ah:
+                    infos.append({"kind": "", "text": (
+                        "Start menu: on %s, holding both flippers in attract opens the start menu after the game's "
+                        "own 1.2 seconds, not after your %g s. Ask on the PAD Discord to have it added for this game "
+                        "(Start menu tab, Copy request)." % (ah["game"], PMn.options(assets).get("hold_ms") / 1000.0))})
+        except Exception:                               # noqa: BLE001 - the note just isn't shown
+            pass
         # PAD-1531: who a card written from here lets in over the network (a shared image must let nobody in)
         try:
             from ...core import card_extras, ssh_card

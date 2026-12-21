@@ -1559,7 +1559,8 @@ def test_r18_rig_fixes_pinned():
     poke = poke[:poke.index("\n}\n")]
     assert "fz_ask(1u << i)" in poke                         # the game re-decides the flipper and sends its rule
     assert rt.index("static void fz_ask(") < rt.index("static void fw_poke(")
-    assert "if (moved || !frame_action() ||" in rt            # a folder with buttons.cfg's Action, no co-op
+    assert "folders = !moved && frame_act_id() != 0u;" in rt   # a folder with buttons.cfg's Action, no co-op
+    assert "frame_action() ? frame_action()" in rt              # (Simon: frame_act_id asks frame_action first)
     assert rt.count("else frame_edge_alone(id, level, flags, pol);") == 2
     src = open(os.path.join(sdk, "battle_mode.c"), encoding="utf-8").read()
     assert 'pm_log("battle: tournament round 1 - %s vs %s"' in src

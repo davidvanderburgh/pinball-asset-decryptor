@@ -1412,3 +1412,15 @@ value coop_keep_djmult_obj 0x00781c58   # PAD-2185: 1.16's 0x007a5640, by 23 loa
 value coop_keep_perks_obj 0x00782d40   # PAD-2185: 1.16's 0x007a6738, by 29 loads of it in 1.17
 data plunger_device 0x007e2750   # PAD-2185: 1.16's 0x007d74f8, by 39 loads of it (base - 0x14) in 1.17
 site coop_adj_changed     0x0005961c 0xe92d4070 0xe1a05000   # PAD-2185: the adjustment-changed handler: 1.16's switch on the id, every id 2 lower; registered for event 8 as in 1.16
+
+# ---- Simon (2026-12-20): the start menu PAD draws (pad_mode_runtime.c "START MENU COUNTDOWN", FLIPPER TECHNIQUES'
+# way back). The same code as 1.16's, matched by its masked instructions (port_derive's derivation found the same five);
+# proven in the emulator: both flippers held opens the menu, MENU COUNTDOWN sets its seconds, Action held 5 s in a
+# Flipper Techniques game sends the signal and the start menu opens.
+site  start_menu_open        0x0005f56c 0xe92d4ff0 0xed2d8b02
+site  start_menu_count       0x00276058 0xe3a01009 0xe3a02001
+site  start_menu_count_press 0x00276710 0xe3a02009 0xe58430a8
+value start_menu_secs_at     500   # its seconds, sp+336+164 at the menu's frame, as on 1.16
+site  start_menu_signal        0x004bd16c 0xe92d4070 0xe24dd008
+value start_menu_signal_id     50
+data  start_menu_signal_arg    0x006dc860

@@ -96,6 +96,7 @@ TAB_LABELS = {
     "Attract": ("Attract", "Modes"),
     "Video Modes": ("Video Modes", "Modes"),
     "Play Options": ("Play Options", "Modes"),
+    "Start Menu": ("Start Menu", "Modes"),     # Simon (2026-12-16): the start menu PAD draws
     "Network": ("Network", "Network"),
     "Plugins": ("Plugins", "Plugins"),
     "Service Menu": ("Service Menu", "Modes"),

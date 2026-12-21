@@ -41,7 +41,11 @@ ALLOWED = ("topper-only modes", "how a mode looks", "Attract Mode", "attract mod
            "Mode Select", "MODE SELECT", "game's own modes", "MODE CHALLENGE", "names a mode",
            # then renamed Practice Mode, with its end-of-mode menu (replay, a new mode, the start menu)
            "Practice Mode", "PRACTICE MODE", "When the mode ends", "plays the mode once", "the same mode again",
-           "a new mode", "The same mode or a new one")
+           "a new mode", "The same mode or a new one",
+           # Simon (2026-12-13): the Practice menu page names the start menu's folder as the machine shows it
+           "GAME MODES",
+           # ... and the start menu's own heading on its drawing of the machine's screen (practice_menu.SPIKE2_SCREEN)
+           "CHOOSE YOUR MODE OF PLAY")
 
 #: store keys whose VALUES are data, not words a page shows (paths, ids, option values)
 _DATA_KEYS = {"mode", "modes", "kind", "key", "ns", "id", "icon", "path", "value"}

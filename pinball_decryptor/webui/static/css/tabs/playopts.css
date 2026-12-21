@@ -76,3 +76,406 @@ table.po-gridt input { width: 16px; height: 16px; accent-color: var(--accent); }
 .bt-swatches { gap: 4px; margin-top: 4px; align-items: center; }
 .bt-swatch { width: 18px; height: 18px; padding: 0; border: 1px solid rgba(128, 128, 128, 0.6); border-radius: 3px; cursor: pointer; }
 .bt-swatch.on { outline: 2px solid var(--fg, #fff); outline-offset: 1px; }
+
+/* Flipper Techniques (Simon, 2026-12-12) */
+.po-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.po-ftq-preview { width: 100%; max-height: 260px; object-fit: contain; background: #0c101e; border-radius: 6px; margin-top: 8px; }
+/* Practice menu (Simon, 2026-12-13): the map and the start menu screen (practice_map.js) */
+.pm-wrap { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.pm-map-card { flex: 1 1 420px; min-width: 0; background: var(--panel, #1e2126); border: 1px solid var(--line, #333); border-radius: 10px; padding: 12px; }
+.pm-tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.pm-gap { flex: 1 1 auto; }
+.btn.pm-on { border-color: #e8862a; box-shadow: 0 0 0 1px #e8862a inset; }
+.pm-count { margin: 8px 0; color: var(--ink-3, #aaa); }
+.pm-scroll { overflow: auto; max-height: 640px; padding: 4px 0; }
+.pm-map { position: relative; }
+.pm-wires { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.pm-wire { fill: none; stroke-width: 2; opacity: .75; }
+.pm-root { position: absolute; box-sizing: border-box; border: 2px solid #f0f0f0; border-radius: 8px; padding: 0 10px; display: flex; align-items: center; gap: 8px; background: var(--panel-2, #2a2d33); }
+.pm-root.over { box-shadow: 0 0 0 4px #4cc47c; }
+.pm-node { position: absolute; box-sizing: border-box; height: 30px; padding: 0 6px 0 8px; display: flex; align-items: center; gap: 6px; border-radius: 7px; border: 2px solid var(--pc, #666); background: color-mix(in srgb, var(--pc, #666) 16%, var(--panel-2, #2a2d33)); cursor: grab; color: var(--ink, #e8e8e8); }
+.pm-node .icon { width: 14px; height: 14px; flex: none; opacity: .8; }
+.pm-node.k-hold { border-width: 1px; border-left: 5px solid var(--pc); background: var(--panel-2, #2a2d33); }
+.pm-node.k-flipper, .pm-node.k-modes { border-style: double; border-width: 3px; }
+.pm-node.sel { box-shadow: 0 0 0 3px #e8862a; }
+.pm-node.bad { border-color: #e05555; background: color-mix(in srgb, #e05555 22%, var(--panel-2, #2a2d33)); }
+.pm-node.pm-unlisted { opacity: .5; border-style: dashed; }
+.pm-node.dragging { opacity: .4; }
+.pm-node.over-inside { box-shadow: 0 0 0 4px #4cc47c; }
+.pm-node.over-before { box-shadow: 0 -4px 0 0 #4cc47c; }
+.pm-node.over-after { box-shadow: 0 4px 0 0 #4cc47c; }
+.pm-gen { border: 1px dashed var(--pc); background: transparent; cursor: default; font-size: 12px; color: var(--ink-3, #aaa); }
+.pm-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.pm-gen .pm-name, .pm-node.k-hold .pm-name { font-weight: 400; }
+.pm-pre { opacity: .55; font-weight: 400; }
+.pm-edit { flex: 1 1 auto; min-width: 0; font: inherit; font-size: 13px; text-transform: uppercase; background: var(--panel, #1e2126); color: inherit; border: 1px solid #e8862a; border-radius: 4px; padding: 1px 4px; }
+.pm-x { flex: none; background: none; border: 0; color: inherit; opacity: .6; cursor: pointer; font-size: 16px; padding: 0 2px; }
+.pm-x:hover:not(:disabled) { opacity: 1; color: #e05555; }
+.pm-x:disabled { opacity: .2; cursor: default; }
+.pm-screen-wrap { flex: 0 1 460px; min-width: 320px; display: flex; flex-direction: column; gap: 8px; }
+.pm-screen { aspect-ratio: 16 / 9; border-radius: 8px; background: radial-gradient(ellipse at 50% 35%, #5a5a5a 0%, #262626 55%, #0b0b0b 100%); display: grid; grid-template-rows: 16% 16% 18% 12% 1fr;   /* the machine's lines: 24%, 42%, 56%, 72% down */ justify-items: center; align-items: center; text-align: center; padding: 0 4%; font-family: "Arial Black", "Segoe UI", sans-serif; font-weight: 900; letter-spacing: .04em; outline: none; user-select: none; }
+.pm-screen:focus { box-shadow: 0 0 0 2px #e8862a; }
+.pm-s-title { grid-row: 2; color: #fff; font-size: clamp(14px, 3.4vw, 24px); -webkit-text-stroke: 1px #000; text-shadow: 0 2px 0 #000; }
+.pm-s-group, .pm-s-entry { background: linear-gradient(#ffd84a, #ff8a00); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 2px 0 #000); }
+.pm-s-group { grid-row: 3; font-size: clamp(18px, 4.4vw, 32px); }
+.pm-s-entry { grid-row: 4; font-size: clamp(13px, 3vw, 22px); }
+.pm-s-hint { grid-row: 5; align-self: start; padding-top: 5%; color: #fff; font-size: clamp(9px, 2vw, 15px); }
+.pm-pad { display: flex; gap: 6px; justify-content: space-between; flex-wrap: wrap; }
+/* Simon (2026-12-19): the preview's buttons - orange border, dim orange on hover, filled while pressed */
+.pm-pad-mid { justify-content: center; }
+.btn.pm-padbtn { border-color: var(--accent); font-size: 14px; font-weight: 600; justify-content: center; text-align: center; line-height: 1; padding: 0 12px; }
+.btn.pm-padbtn:hover:not(:disabled) { background: var(--accent-soft); color: var(--ink); }
+.btn.pm-padbtn:active:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+/* the move switch (Simon, 2026-12-19: no gradient): solid, in the theme's blue - outlined while off, filled while on */
+.pm-movebtn { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: min(100%, 440px); min-height: 38px; padding: 4px 6px 4px 16px;
+  box-sizing: border-box; border-radius: 8px; border: 2px solid var(--info); cursor: pointer; user-select: none;
+  background: var(--panel-2); color: var(--info); font-family: var(--cond); font-weight: 700; font-size: 15px; letter-spacing: .04em; }
+.pm-movebtn:hover { background: var(--info-soft); }
+.pm-movebtn.on { background: var(--info); color: var(--bg); }
+.pm-movebtn-sw { display: inline-flex; gap: 4px; }
+.pm-mini { min-height: 22px; padding: 0 7px; border-radius: 5px; border: 1px solid currentColor; background: transparent; color: inherit;
+  font: inherit; font-size: 11px; font-weight: 700; letter-spacing: .03em; cursor: pointer; }
+.pm-mini.on { background: var(--info); color: var(--bg); border-color: var(--info); }
+.pm-movebtn.on .pm-mini { border-color: var(--bg); }
+.pm-movebtn.on .pm-mini.on { background: var(--bg); color: var(--info); }
+.pm-mini:disabled { opacity: .45; cursor: default; }
+.pm-said { min-height: 1.4em; color: #e8862a; font-size: 13.5px; }
+/* Simon (2026-12-19): the grid tools centred under the move button, the controls' message to their right */
+.pm-movebar-row { display: flex; align-items: stretch; gap: 10px; }
+.pm-movebar-row .pm-said { flex: 1; min-width: 0; display: block; align-self: stretch; box-sizing: border-box; padding: 0 12px; line-height: 34px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center;
+  border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line-2); }
+/* Simon (2026-12-13): the Practice menu's style and the List drawn on the screen */
+.pm-style { display: grid; gap: 6px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line, #333); }
+.pm-style-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pm-style-k { width: 190px; flex: none; font-size: 13px; color: var(--ink-2, #ccc); }
+.pm-style-off .pm-style-k { opacity: .45; }
+/* placed as pad_mode_runtime.c flist_show draws on the 1360 x 768 glass (cqw: 1360ths of the screen's width x 100) */
+.pm-screen { position: relative; container-type: inline-size; }
+/* Simon (2026-12-14): the machine's panel (flist_show: 760 of the 1360 glass wide, rows 56 tall) */
+.pm-list { position: absolute; inset: 0; border-radius: 8px; background: rgba(0, 0, 0, calc(.93 * var(--dim, .6))); display: flex; align-items: center; justify-content: center; font-family: "Segoe UI", sans-serif; letter-spacing: .02em; font-weight: 700; }
+.pm-panel { width: 75cqw; background: color-mix(in srgb, var(--c-panel, #10141e) calc(var(--see, 100%) * .97), transparent); display: flex; flex-direction: column; text-align: left;
+  border-radius: calc(.75cqw * var(--t, 1)); overflow: hidden; }   /* Simon (2026-12-18): "small radius corners" */
+/* (the badge, bar, count and footer colours follow the scheme, as the runtime's flist_shade makes them) */
+.pm-l-head { display: flex; align-items: center; gap: calc(1cqw * var(--t, 1)); height: calc(4.4cqw * var(--t, 1)); padding: 0 calc(2cqw * var(--t, 1)); background: color-mix(in srgb, var(--c-strip, #1c2233) var(--see, 100%), transparent); border-bottom: calc(.22cqw * var(--t, 1)) solid var(--c-accent, #ffc828); }
+.pm-l-path { flex: 1; min-width: 0; color: var(--c-accent, #ffc828); font-size: calc(2.5cqw * var(--t, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pm-l-count { color: color-mix(in srgb, var(--c-text, #d8dce8) 84%, black); font-size: calc(1.9cqw * var(--t, 1)); white-space: nowrap; }
+.pm-l-arrow { height: calc(2cqw * var(--t, 1)); display: flex; justify-content: center; align-items: center; color: var(--c-accent, #ffc828); font-size: calc(1.9cqw * var(--t, 1)); }
+.pm-l-body { display: flex; gap: calc(.6cqw * var(--t, 1)); padding: 0 calc(1cqw * var(--t, 1)); }
+.pm-l-rows { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pm-l-row { display: flex; align-items: center; gap: calc(1.2cqw * var(--t, 1)); height: calc(3.24cqw * var(--t, 1)); padding: 0 calc(1.4cqw * var(--t, 1)); color: var(--c-text, #d8dce8); font-size: calc(2.2cqw * var(--t, 1)); white-space: nowrap; }
+.pm-l-row .pm-l-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pm-l-ic { width: calc(2.4cqw * var(--t, 1)); display: flex; justify-content: center; font-size: calc(2.2cqw * var(--t, 1)); }
+.pm-l-folder .pm-l-ic { color: var(--c-accent, #ffc828); }
+.pm-l-ring { width: calc(1.5cqw * var(--t, 1)); height: calc(1.5cqw * var(--t, 1)); border: calc(.35cqw * var(--t, 1)) solid currentColor; border-radius: 50%; box-sizing: border-box; }
+.pm-l-n { min-width: calc(2.4cqw * var(--t, 1)); text-align: center; padding: calc(.1cqw * var(--t, 1)) calc(.6cqw * var(--t, 1)); background: color-mix(in srgb, var(--c-panel, #10141e) 88%, white); color: color-mix(in srgb, var(--c-text, #d8dce8) 88%, black); font-size: calc(1.9cqw * var(--t, 1)); }
+.pm-l-row.pm-l-hold { color: var(--c-hold, #6c7284); }
+.pm-l-row.pm-l-back { color: var(--c-back, #ff9a3c); }
+.pm-l-row.on { color: #fff; background: var(--c-pick, #1c46c8); }
+.pm-l-row.on .pm-l-ic { color: #fff; }
+.pm-l-row.on .pm-l-n { background: color-mix(in srgb, var(--c-pick, #1c46c8) 84%, black); color: #fff; }
+.pm-l-row.pm-l-back.on { background: var(--c-backpick, #b4321e); }
+.pm-l-bar { width: calc(.6cqw * var(--t, 1)); background: color-mix(in srgb, var(--c-panel, #10141e) 88%, white); }
+.pm-l-bar > div { background: color-mix(in srgb, var(--c-text, #d8dce8) 76%, black); }
+.pm-l-help { padding: calc(1cqw * var(--t, 1)) calc(1.5cqw * var(--t, 1)); background: color-mix(in srgb, var(--c-strip, #1c2233) var(--see, 100%), transparent); color: color-mix(in srgb, var(--c-text, #d8dce8) 88%, black); font-size: calc(1.4cqw * var(--t, 1)); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Simon (2026-12-14): a folder's or entry's help line - typed on the map, shown under the List's rows */
+.pm-help-edit { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; }
+.pm-help-in { flex: 1; min-width: 0; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line, #444);
+  background: var(--bg-2, #1b1f2a); color: inherit; font: inherit; }
+/* Simon (2026-12-18: "auto center any text ... make a yellow border around the entire area ... room for two lines ...
+   If only one line is entered center that single line vertically"): as pad_mode_runtime.c flist_help_box draws it */
+.pm-list .pm-l-text { box-sizing: border-box; margin: calc(1cqw * var(--t, 1)); height: calc(5.6cqw * var(--t, 1)); padding: 0 calc(1.5cqw * var(--t, 1));
+  display: flex; align-items: center; justify-content: center; text-align: center; overflow: hidden;
+  background: color-mix(in srgb, var(--c-helpbox, #182030) var(--see, 100%), transparent); color: var(--c-text, #d8dce8); border: calc(.22cqw * var(--t, 1)) solid var(--c-accent, #ffc828);
+  border-radius: calc(.45cqw * var(--t, 1)); font-size: calc(1.9cqw * var(--t, 1)); line-height: 1.23; white-space: normal; }
+
+/* Simon (2026-12-14): the List's colours and the controls */
+.pm-cols { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.pm-col { display: flex; align-items: center; gap: 4px; }
+.pm-col input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var(--line, #444); background: none; }
+.pm-sel { padding: 2px 6px; border-radius: 6px; background: var(--bg-2, #1b1f2a); color: inherit; border: 1px solid var(--line, #444); }
+
+/* Simon (2026-12-14): the Attract menu tab on the Service menu tab's map (svcmenu.css mm-*): its own bits */
+.am-body { flex: 0 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.pm-board .mm-node.pm-picked, .pm-board .mm-tile.pm-picked { box-shadow: 0 0 0 2px #fff; }
+.pm-board .pm-bad { outline: 2px dashed #e05555; outline-offset: 2px; }
+.pm-board .pm-unlisted { opacity: .5; }
+.pm-board .mm-page .small.muted { flex: none; font-size: 11px; letter-spacing: .04em; }
+.pm-board .mm-tile .mm-x { margin-left: auto; }
+.mm-usage .mm-new.pm-new-entry, .mm-pool .mm-new.pm-new-entry { position: static; width: 100%; cursor: grab; --pc: #e05555;
+  background: color-mix(in srgb, var(--pc) 18%, var(--panel-2, #2a2d33)); border: 2px dashed var(--pc); color: var(--ink, #eee); }
+/* Simon (2026-12-15): the dock's Timer, dragged onto an entry or a game mode */
+.mm-pool .mm-new.pm-new-timer { position: static; width: 100%; cursor: grab; --pc: #e8862a; justify-content: center;
+  background: color-mix(in srgb, var(--pc) 18%, var(--panel-2, #2a2d33)); border: 2px dashed var(--pc); color: #ffb066; font-weight: 600; }
+.pm-board .pm-time-x { margin-left: 5px; padding: 0 2px; color: var(--ink-3, #999); }
+.pm-board .pm-time-x:hover { color: #ff6b6b; }
+.pm-hero-row { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.pm-hero-row .pm-screen-wrap { flex: none; min-width: 0; max-width: 1100px; }
+.pm-picked-box { flex: 0 0 240px; box-sizing: border-box; padding: 10px; border: 1px solid var(--line-2, #555); border-radius: 8px;
+  display: flex; flex-direction: column; gap: 6px; }
+.pm-picked-box textarea { font: inherit; font-size: 13px; resize: vertical; background: var(--panel, #1e2126); color: inherit;
+  border: 1px solid var(--line-2, #555); border-radius: 4px; padding: 4px 6px; }
+.pm-picked-box p { margin: 0; }
+/* Simon (2026-12-14): the game's own start menu as the screen (start_screen.py), names and help changed on it */
+.pm-board .mm-scroll { max-height: 72vh; overflow: auto; }
+.pm-screen.pm-real { background: #000; }
+.pm-s-shot { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 8px; pointer-events: none; }
+.pm-screen.pm-real .pm-s-entry { position: absolute; left: 15%; right: 15%; top: 49%; height: 11%; z-index: 1; }
+.pm-screen.pm-real .pm-s-title, .pm-screen.pm-real .pm-s-group, .pm-screen.pm-real .pm-s-hint { visibility: hidden; }
+.pm-list.pm-list-real { background: transparent; }
+.pm-s-editing { display: flex; justify-content: center; align-items: center; background: none; color: #fff; filter: none; }
+.pm-edit-wrap { display: inline-flex; flex-direction: column; gap: .3cqw; width: 100%; }
+.pm-edit-wrap .sm-input { font-family: "Segoe UI", sans-serif; font-weight: 700; font-size: 2.2cqw; text-transform: uppercase; }
+.pm-edit-wrap .pm-help-edit-in { text-transform: none; font-weight: 400; font-size: 1.7cqw; }
+.pm-edit-wrap .sm-count { align-self: flex-end; font-size: 1.4cqw; color: #cfcfcf; }
+.pm-l-none { opacity: .5; font-style: italic; }
+.pm-hero-row { flex-direction: column; align-items: stretch; }
+.pm-helpline { display: flex; flex-direction: column; gap: 4px; max-width: 900px; }
+.pm-helpline-text { padding: 6px 8px; border: 1px dashed var(--line-2, #555); border-radius: 6px; min-height: 22px; }
+.pm-helpline .pm-edit-wrap .sm-input { font-size: 13px; text-transform: none; font-weight: 400; }
+.pm-helpline .pm-edit-wrap .sm-count { font-size: 11px; }
+.pm-hero-row .pm-screen-wrap > * { flex-shrink: 0; }
+.pm-hero-row .pm-screen { width: 100%; height: auto; }
+.pm-hero-row .pm-screen-wrap { display: block; width: 100%; }
+.pm-hero-row .pm-screen-wrap > * + * { margin-top: 8px; }
+/* Simon (2026-12-14): every line of the screen changed in place, as on the Service menu tab's screen */
+.pm-zone { position: absolute; z-index: 2; box-sizing: border-box; display: flex; align-items: center; justify-content: flex-end; }
+.pm-zone .sm-pencil { margin-right: .8cqw; font-size: 2.2cqw; }
+.pm-zone.pm-zone-on { justify-content: center; }
+.pm-zone .pm-edit-wrap { width: 100%; }
+.pm-zone .pm-edit-wrap .sm-input { text-align: center; font-size: 3cqw; }
+.pm-l-help.sm-editable, .pm-l-path.sm-editable { cursor: text; }
+/* Simon (2026-12-14): where a dragged box will land, made obvious - a stronger glow and tint for "inside", a thick bar
+   for above / below, and a label beside the box */
+.pm-board .mm-node.over, .pm-board .mm-tile.over { box-shadow: 0 0 0 4px #4cc47c, 0 0 18px 6px rgba(76, 196, 124, .55);
+  background: color-mix(in srgb, #4cc47c 28%, var(--panel-2, #2a2d33)) !important; }
+.pm-board .mm-node.over-before, .pm-board .mm-tile.over-before,
+.pm-board .mm-node.over-after, .pm-board .mm-tile.over-after { box-shadow: none; }
+.pm-board .mm-node.over-before::before, .pm-board .mm-tile.over-before::before,
+.pm-board .mm-node.over-after::after, .pm-board .mm-tile.over-after::after { content: ""; position: absolute; left: -14px; right: -14px;
+  height: 6px; border-radius: 3px; background: #4cc47c; box-shadow: 0 0 12px 3px rgba(76, 196, 124, .7); pointer-events: none; }
+.pm-board .mm-node.over-before::before, .pm-board .mm-tile.over-before::before { top: -9px; }
+.pm-board .mm-node.over-after::after, .pm-board .mm-tile.over-after::after { bottom: -9px; }
+.pm-board .mm-node.deny-over, .pm-board .mm-tile.deny-over { box-shadow: 0 0 0 4px #e05555, 0 0 16px 4px rgba(224, 85, 85, .55) !important; }
+.pm-drop-tag { position: absolute; z-index: 8; pointer-events: none; white-space: nowrap; padding: 3px 10px; border-radius: 12px;
+  font-size: 13px; font-weight: 700; color: #08210f; background: #4cc47c; box-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
+.pm-drop-tag.bad { color: #fff; background: #e05555; }
+.pm-drop-tag.end { transform: translateX(-100%); }
+/* Simon (2026-12-17): PAD draws the whole start menu - the Start menu box carries the first screen's style */
+.pm-board .pm-tk-root { cursor: pointer; display: flex; flex-direction: row; align-items: center; padding: 0 10px; height: 40px; box-sizing: border-box; border-width: 3px; }
+.pm-board .pm-tk-head { display: flex; align-items: center; gap: 8px; width: 100%; font-size: 14px; }
+.pm-board .pm-tk-head b { flex: 1; }
+.pm-board .pm-tk-head .icon, .pm-board .pm-tk-head svg { width: 18px; height: 18px; flex: none; }
+.pm-board .pm-tk-root .mm-count { margin-left: 0; }
+.pm-board .pm-tk-head .mm-val { margin-left: 0; }
+.am-menus { display: flex; flex-direction: column; gap: 8px; }
+.am-menus-off { border-left: 4px solid var(--warn, #e0a030); padding-left: 10px; }
+
+/* Simon (2026-12-14): a folder's own style on its box */
+.pm-board .pm-style-chip { margin-left: auto; max-width: 112px; font-size: 11px; }
+.pm-board .mm-page .pm-style-chip + .mm-count { margin-left: 6px; }
+.pm-board .pm-style-chip { max-width: 92px; }
+/* Simon (2026-12-14): an entry's timer chip */
+.pm-board .pm-time-chip { flex: none; margin-left: auto; padding: 0 6px; font: inherit; font-size: 11px; line-height: 18px; border-radius: 9px;
+  border: 1px dashed var(--line-2, #555); background: transparent; color: var(--ink-3, #999); cursor: pointer; }
+.pm-board .pm-time-chip.on { border-style: solid; border-color: #e8862a; color: #ffb066; }
+.pm-board .pm-time-chip + .mm-x, .pm-board .pm-time-chip + .pm-style-chip { margin-left: 6px; }
+.pm-board .pm-time-edit { flex: none; margin-left: auto; font-size: 11px; white-space: nowrap; }
+.pm-board .pm-time-in { width: 74px; font: inherit; font-size: 11px; padding: 0 3px; background: var(--panel, #1e2126); color: inherit;
+  border: 1px solid #e8862a; border-radius: 4px; }
+
+/* Simon (2026-12-15): phrases a name line swaps with, a folder's own helper text, and the swap time */
+.pm-phrases { display: flex; flex-direction: column; gap: 4px; max-width: 900px; }
+.pm-phrase-row { display: flex; gap: 8px; align-items: center; }
+.pm-phrase-row > span:first-child { width: 64px; flex: none; color: var(--ink-2); }
+.pm-phrase-row .sm-input { flex: 1; max-width: 420px; text-transform: uppercase; }
+.pm-phrase-row .sm-count { width: 44px; font-size: 11px; color: var(--ink-3); }
+.pm-fwords { max-width: 1100px; }
+.pm-fwords-hd { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
+.pm-fw-name { color: var(--accent); }
+.pm-fw-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.pm-fw-table th { text-align: left; font-weight: 500; color: var(--ink-3); font-size: 11.5px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.pm-fw-table td { padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.pm-fw-table td:first-child { width: 190px; color: var(--ink-2); }
+.pm-fw-text { font-family: var(--mono); font-size: 12px; }
+.pm-fw-from { font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line-2); color: var(--ink-3); white-space: nowrap; }
+.pm-fw-from.own { border-color: rgba(127,176,230,.5); color: var(--info); background: var(--info-soft); }
+.pm-fw-btns { width: 130px; white-space: nowrap; }
+.pm-fw-btns > * + * { margin-left: 4px; }
+.pm-board .pm-chip { flex: none; font-size: 10.5px; line-height: 16px; border: 1px solid var(--line-2); border-radius: 9px; padding: 0 6px; margin-left: 4px; white-space: nowrap; }
+.pm-board .pm-chip-cyc { border-color: var(--accent-line); color: var(--accent); }
+.pm-board .pm-chip-help { border-color: rgba(127,176,230,.5); color: var(--info); }
+.am-step { display: inline-flex; align-items: center; border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; }
+.am-step button { width: 28px; height: 28px; border: 0; background: var(--panel-2); color: var(--ink); font-size: 16px; cursor: pointer; }
+.am-step button:hover:not(:disabled) { background: var(--panel-3); color: var(--accent); }
+.am-step button:disabled { color: var(--ink-3); cursor: default; }
+.am-step .am-step-v { min-width: 56px; text-align: center; font-family: var(--mono); font-size: 13px; }
+/* Simon (2026-12-15): co-op games on the map; 2026-12-16: picked on any entry's box (Plays) */
+.pm-board .pm-coop-pick { flex: none; display: inline-flex; gap: 3px; margin-left: auto; }
+.pm-board .pm-coop-pick select { font-size: 10px; max-width: 92px; }
+.pm-board .pm-coop-pick + .mm-x { margin-left: 6px; }
+/* Simon (2026-12-15): the help text and alternative text lozenges under a map box, and the dock's two items */
+.pm-board .pm-loz { position: absolute; height: 18px; box-sizing: border-box; display: flex; align-items: center; gap: 5px;
+  padding: 0 4px 0 6px; border-radius: 9px; font-size: 11px; cursor: pointer; overflow: hidden; z-index: 2; }
+.pm-board .pm-loz-alt { background: rgba(232, 134, 42, .18); border: 1px solid #e8862a; color: #f3c08e; }
+.pm-board .pm-loz-help { background: rgba(74, 163, 223, .16); border: 1px solid #4aa3df; color: #a9d4f1; }
+.pm-board .pm-loz.on { box-shadow: 0 0 0 2px #fff; }
+.pm-board .pm-loz-i { font-weight: 700; flex: none; }
+.pm-board .pm-loz-t { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pm-board .pm-loz .mm-x { position: static; flex: none; padding: 0 2px; line-height: 1; }
+.pm-board .pm-loz-pop { position: absolute; z-index: 20; width: 440px; box-sizing: border-box; padding: 10px; border-radius: 8px;
+  background: var(--panel, #1e2126); border: 1px solid #8a8f98; box-shadow: 0 6px 18px rgba(0, 0, 0, .5); }
+.pm-board .pm-loz-pop .row { justify-content: flex-end; margin-top: 6px; }
+.pm-board .mm-pool .pm-new-alt, .pm-board .mm-pool .pm-new-help { position: relative; left: auto; top: auto; }
+.pm-new-alt { border: 1px dashed #e8862a; color: #f3c08e; }
+.pm-new-help { border: 1px dashed #4aa3df; color: #a9d4f1; margin-top: 6px; }
+/* Simon (2026-12-15): the dock's BACK item */
+.pm-new-back { border: 1px dashed #c9c04a; color: #e6df8a; }
+/* the dock's BACK and text items: in the flow of their box, in their own colours (over .mm-pool .mm-new's) */
+.pm-board .mm-pool .pm-new-back { position: relative; left: auto; top: auto; border: 1px dashed #c9c04a; color: #e6df8a; }
+.pm-board .mm-pool .pm-new-alt { border: 1px dashed #e8862a; color: #f3c08e; }
+.pm-board .mm-pool .pm-new-help { border: 1px dashed #4aa3df; color: #a9d4f1; }
+.pm-board .pm-time-chip[draggable="true"] { cursor: grab; }
+/* Simon (2026-12-15: "reduce the panels ... remove any text that can be"): the compact dock, kept in view */
+.pm-board .pm-dock { max-height: calc(100vh - 24px); overflow-y: auto; gap: 8px; }
+.pm-board .pm-add-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.pm-board .mm-pool .pm-chipnew { position: relative; left: auto; top: auto; height: 28px; padding: 0 6px; font-size: 12px; gap: 4px; justify-content: center; white-space: nowrap; overflow: hidden; }
+.pm-board .mm-pool .pm-padfree { grid-column: span 2; border: 1px dashed var(--line-2, #666); }
+.pm-board .mm-off { flex: 1 1 auto; min-height: 90px; }
+.pm-board .mm-pool .pm-new-folder { --pc: #e05555; border: 2px dashed var(--pc); background: color-mix(in srgb, var(--pc) 18%, var(--panel-2, #2a2d33)); color: var(--ink, #eee); }
+/* Simon (2026-12-17: "make those draggable lozenges normal width and even them up"): every Add button the same size,
+   line and look - a 1 px dashed edge in its own colour over a tint of it, no button set lower than its neighbour */
+.pm-board .mm-pool .pm-add-grid > .pm-chipnew { box-sizing: border-box; width: 100%; height: 28px; margin: 0;
+  border: 1px dashed var(--pc); background: color-mix(in srgb, var(--pc) 16%, var(--panel-2, #2a2d33)); color: var(--ink, #eee); }
+.pm-board .mm-pool .pm-add-grid > .pm-new-folder, .pm-board .mm-pool .pm-add-grid > .pm-new-entry { --pc: #e05555; }
+.pm-board .mm-pool .pm-add-grid > .pm-new-timer, .pm-board .mm-pool .pm-add-grid > .pm-new-alt { --pc: #e8862a; }
+.pm-board .mm-pool .pm-add-grid > .pm-new-back { --pc: #c9c04a; }
+.pm-board .mm-pool .pm-add-grid > .pm-new-help { --pc: #4aa3df; }
+.pm-board .mm-pool .pm-add-grid > .pm-padfree { --pc: #8a8f98; }
+
+/* Simon (2026-12-17): a Step level that ends with a BACK step */
+.pm-board .pm-chip-back { display: inline-flex; align-items: center; gap: 2px; border: 1px solid #ff9a3c; color: #ff9a3c; border-radius: 9px; padding: 0 2px 0 6px; font-size: 11px; white-space: nowrap; }
+.pm-board .pm-chip-back .mm-x { margin-left: 2px; }
+.pm-board .pm-tk-row .mm-val { margin-left: 0; }
+
+/* Simon (2026-12-18: "The small shortcut icon ... is too small and out of line"): the jump button sits beside its tick,
+   the size of the tick's box, centred on its line */
+.am-tick-link { display: inline-flex; align-items: center; gap: 6px; }
+.am-tick-link .am-to-row { width: 24px; height: 24px; margin: 0; }
+.am-tick-link .am-to-row svg { width: 16px; height: 16px; }
+
+/* Simon (2026-12-18): the colour scheme tools beside the scheme picker */
+.pm-scheme-tools { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-left: 8px; }
+.pm-scheme-name { width: 130px; padding: 3px 6px; border-radius: 4px; border: 1px solid var(--line, #444); background: var(--bg-2, #1b1f2a); color: inherit; font: inherit; }
+
+/* Simon (2026-12-18: "similar grid format to scenes and other areas"): the menu's settings as three panels side by
+   side (the Scenes side panel's tree-panel), each holding equal-width labelled boxes */
+.pm-grid3 { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(230px, .7fr) minmax(380px, 1.5fr); gap: 12px; align-items: start; }
+@media (max-width: 1250px) { .pm-grid3 { grid-template-columns: minmax(0, 1fr); } }
+.pm-gp { gap: 8px; }
+.pm-gp-off .pm-gbox, .pm-gp-off .pm-gcols > :not(.pm-gcol-on) { opacity: .55; }   /* (the hold bar's colors stay: 2026-12-19) */
+.pm-gbox { display: flex; flex-direction: column; gap: 5px; border: 1px solid var(--line-2); border-radius: 6px; padding: 6px 8px; background: var(--panel); min-width: 0; }
+.pm-gbox-off { opacity: .7; }
+.pm-gbox .seg { align-self: stretch; display: flex; }
+.pm-gbox .seg button { flex: 1 1 0; }
+.pm-gbox .pm-sel { width: 100%; }
+.pm-gk { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
+.pm-gtrio { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }   /* Simon (2026-12-18): "Align these vertically in a column" */
+.pm-gcols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.pm-gcol { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 6px; background: var(--panel); min-width: 0; }
+.pm-gcol .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-gcol input[type=color] { flex: none; width: 26px; height: 20px; padding: 0; border: 0; background: none; }
+.pm-gcols > button { grid-column: 1 / -1; justify-self: end; }
+.pm-gbox .pm-scheme-tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0; }
+.pm-gbox .pm-scheme-name { grid-column: 1 / -1; width: 100%; box-sizing: border-box; }
+
+/* Simon (2026-12-18): help is two lines - in the List's help box one under the other, and the open folder's in a
+   bordered box at the heading's right (pad_mode_runtime.c flist_show), drawn even when empty for now */
+.pm-list .pm-l-text { flex-direction: column; gap: 0; }
+.pm-l-line { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.pm-l-fhelp { flex: 1 1 0; min-width: 0; align-self: center; height: calc(2.5cqw * var(--t, 1)); margin: 0 calc(1.6cqw * var(--t, 1));
+  display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; box-sizing: border-box;
+  border: calc(.15cqw * var(--t, 1)) solid var(--c-accent, #ffc828); border-radius: calc(.37cqw * var(--t, 1));
+  color: var(--c-text, #d8dce8); font-size: calc(1.75cqw * var(--t, 1)); line-height: 1; overflow: hidden; }
+.pm-l-fhelp { flex-direction: row; gap: 0; }   /* Simon (2026-12-18): both lines on one, a short bar between */
+.pm-l-fhelp .pm-l-line { flex: 0 1 auto; min-width: 0; }
+.pm-l-fhelp .pm-l-line + .pm-l-line { border-left: calc(.15cqw * var(--t, 1)) solid var(--c-accent, #ffc828); margin-left: calc(1cqw * var(--t, 1)); padding-left: calc(1cqw * var(--t, 1)); }
+
+.pm-phrase-name { padding: 0 4px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pm-l-head .pm-l-path { flex: 0 1 auto; max-width: 55%; }   /* (the title as long as its words; the help box takes the rest) */
+/* Simon (2026-12-18: "Make the whole area line up with the bottom of the other areas"): the three panels one height,
+   the List size boxes spread to fill theirs */
+.pm-grid3 { align-items: stretch; }
+.pm-grid3 > .pm-gp { height: 100%; box-sizing: border-box; }
+.pm-gtrio { flex: 1 1 auto; grid-auto-rows: 1fr; }
+.pm-gtrio .pm-gbox { justify-content: center; }
+/* Simon (2026-12-18: "we are supposed to be able to change that text and I can't see a way"): every line of the preview
+   that can be changed shows its pencil and a faint outline all the time, not only under the pointer */
+.pm-zone.sm-editable { outline: 1px dashed rgba(255, 255, 255, .28); outline-offset: -2px; border-radius: 4px; cursor: text; }
+.pm-zone.sm-editable .sm-pencil { opacity: .85 !important; visibility: visible !important; display: inline !important; }
+.pm-zone.sm-editable:hover { outline-color: rgba(255, 200, 40, .8); }
+/* the Step screen's help line (shown only when PAD draws its own screen; the picture carries it otherwise) */
+.pm-s-help { position: absolute; left: 0; right: 0; top: 61%; text-align: center; color: #fff; font-size: clamp(10px, 2vw, 15px); text-shadow: 0 2px 0 #000; }
+.pm-screen.pm-real .pm-s-help { display: none; }
+
+/* Simon (2026-12-18: "we do need some method in the general UI to change the flipper text"): the button hints, a
+   panel across the card's width under the other three */
+.pm-grid3 > .pm-hints { grid-column: 1 / -1; order: 9; height: auto; }
+.pm-hint-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pm-hint-col { display: flex; flex-direction: column; gap: 6px; }
+.pm-hints .sm-input { width: 100%; box-sizing: border-box; text-transform: uppercase; }
+
+/* Simon (2026-12-18): the preview's lines moved by dragging - a box over each, a grid, guide lines, the tools on top */
+.pm-move-layer { position: absolute; inset: 0; z-index: 5; }
+.pm-move-grid { position: absolute; inset: 0; pointer-events: none; opacity: .35;
+  background-image: linear-gradient(rgba(255,255,255,.25) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.25) 1px, transparent 1px); }
+.pm-move-box { position: absolute; box-sizing: border-box; border: 1px dashed rgba(255, 200, 40, .9); background: rgba(255, 200, 40, .08); cursor: move; border-radius: 3px; touch-action: none; }
+.pm-move-box:hover, .pm-move-box.on { border-style: solid; background: rgba(255, 200, 40, .18); }
+.pm-move-box.moved { border-color: #4ad37a; }
+.pm-move-box.pm-move-pad { border-color: rgba(120, 190, 255, .95); background: rgba(120, 190, 255, .08); }
+.pm-move-back { position: absolute; right: -2px; top: -2px; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: #4ad37a; color: #000; font-size: 12px; cursor: pointer; }
+.pm-move-guide { position: absolute; pointer-events: none; background: #ff4fd8; }
+.pm-move-guide.v { top: 0; bottom: 0; width: 1px; }
+.pm-move-guide.h { left: 0; right: 0; height: 1px; }
+.pm-move-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: center; padding: 5px 12px;
+  border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line-2); color: var(--ink-2); font-size: 12.5px; }
+.pm-move-bar.off { opacity: .5; }
+.pm-move-bar label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+.pm-move-none { position: absolute; left: 12px; top: 12px; color: #fff; }
+
+/* Simon (2026-12-19): the List's countdown, as pad_mode_runtime.c flist_show draws it - a box at the heading's right */
+.pm-l-timer { flex: none; min-width: calc(3.2cqw * var(--t, 1)); padding: 0 calc(.8cqw * var(--t, 1)); box-sizing: border-box; text-align: center;
+  color: #fff; font-size: calc(2.2cqw * var(--t, 1)); line-height: calc(2.8cqw * var(--t, 1));
+  border: calc(.15cqw * var(--t, 1)) solid var(--c-accent, #ffc828); border-radius: calc(.45cqw * var(--t, 1)); background: var(--c-strip, #1c2233); }
+.pm-gtick { flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
+.pm-look { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; }
+.pm-look .pm-gk { grid-column: 1 / -1; }
+.pm-look input[type=range] { width: 100%; accent-color: var(--accent); }
+.pm-look-n { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+/* Simon (2026-12-19): the hold's bar, as pad_mode_runtime.c fhold_bar draws it - a track, part filled in its color */
+.pm-s-holdbar, .pm-l-holdbar { background: color-mix(in srgb, var(--c-bartrack, #444a5b) var(--track, 100%), transparent); pointer-events: auto; }
+.pm-s-holdbar i, .pm-l-holdbar i { display: block; width: 60%; height: 100%; background: var(--c-bar, #ffc828); }
+.pm-s-holdbar { position: absolute; height: .8%; min-height: 3px; z-index: 2; }
+.pm-l-holdbar { height: calc(.45cqw * var(--t, 1)); margin: 0 calc(4.4cqw * var(--t, 1)) calc(.6cqw * var(--t, 1)); }
+/* Simon (2026-12-19): a Not used item whose click shows what switches it on */
+.pm-dock .mm-tile.pm-off-link { cursor: pointer; }
+.pm-dock .mm-tile.pm-off-link:hover { outline: 1px dashed var(--accent); outline-offset: 1px; }
+.pm-gsub { flex-direction: row; gap: 18px; padding-left: 26px; }   /* (2026-12-19: where the bar shows) */
+
+/* Simon (2026-12-20): a hold time this game can't use in attract - ask on Discord */
+.pm-partly { align-self: flex-start; padding: 1px 7px; border-radius: 10px; font-size: 11px; font-weight: 700;
+  background: #2b2416; color: #f2c46a; border: 1px solid #e0a43a; }
+.pm-hold-warn { border: 1px solid #e0a43a; background: #2b2416; border-radius: 6px; padding: 9px 11px; color: #e6dcc6; }
+.pm-hold-warn p { margin: 0 0 6px; }
+.pm-hold-warn ul { margin: 0 0 7px 18px; padding: 0; }
+.pm-hold-warn li { margin-bottom: 3px; }
+.pm-hw-t { display: flex; gap: 8px; align-items: center; font-weight: 700; color: #f2c46a; margin-bottom: 6px; }
+.pm-hw-ico { flex: none; width: 18px; height: 18px; border-radius: 50%; background: #e0a43a; color: #2b2416; display: inline-flex;
+  align-items: center; justify-content: center; font-weight: 900; font-size: 13px; }
+.pm-hw-facts { background: #1d1a12; border: 1px dashed #6b5a33; border-radius: 4px; padding: 6px 9px; margin: 0 0 8px;
+  font: 12px/1.5 Consolas, monospace; color: #e9d9b0; white-space: pre; overflow-x: auto; }
+.pm-hw-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.pm-hw-copy { border-color: #e0a43a; color: #f2c46a; }
+.pm-hw-discord { background: #5865f2; border-color: #5865f2; color: #fff; }
+.pm-hw-link { margin-top: 6px; font-size: 12px; color: #8fb4ff; }

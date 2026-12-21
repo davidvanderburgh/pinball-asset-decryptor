@@ -650,6 +650,7 @@ class ModePlan:
     #: BOOT MENU FLIPPER: ``padmenu.cfg`` beside the mode files, where padmenu.so reads the row ("" = none)
     flip_file: str = ""
     history_file: str = ""                     # PAD-1790: history.cfg, GAME HISTORY's value word for the runtime
+    startmenu_file: str = ""                   # Simon (2026-12-14): startmenu.cfg, the start menu's timing
     modeselect_file: str = ""                  # PAD-2004: modeselect.cfg, MODE SELECT's row and modes for the runtime
     #: image sets: ``scenes.cfg`` beside the mode files ("" = none) and the variants' own scene files with it
     scenes_file: str = ""
@@ -3185,6 +3186,11 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             dst = os.path.join(out_dir, GH.CFG_NAME)
             shutil.copyfile(result.history_file, dst)
             extras.append(dst)
+        if getattr(result, "startmenu_file", ""):      # Simon (2026-12-14): startmenu.cfg, the start menu's timing
+            from . import start_menu as SMn
+            dst = os.path.join(out_dir, SMn.CFG_NAME)
+            shutil.copyfile(result.startmenu_file, dst)
+            extras.append(dst)
         if getattr(result, "modeselect_file", ""):     # PAD-2004: modeselect.cfg, MODE SELECT for the runtime
             from . import mode_select as MSel
             dst = os.path.join(out_dir, MSel.CFG_NAME)
@@ -3194,6 +3200,12 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             if os.path.isfile(gfx):                    # round 6: the practice menu's font set
                 dst = os.path.join(out_dir, MSel.GFX_NAME)
                 shutil.copyfile(gfx, dst)
+                extras.append(dst)
+            from . import flipper_techniques as FT
+            ftq = os.path.join(os.path.dirname(result.modeselect_file), FT.GFX_NAME)
+            if os.path.isfile(ftq) and "ftq_gfx" in open(result.modeselect_file, encoding="utf-8").read():
+                dst = os.path.join(out_dir, FT.GFX_NAME)     # Simon (2026-12-12): Flipper Techniques' clip and font
+                shutil.copyfile(ftq, dst)
                 extras.append(dst)
         if getattr(result, "scenes_file", ""):         # image sets: scenes.cfg and the variants' scene files
             from . import scene_variants as SV

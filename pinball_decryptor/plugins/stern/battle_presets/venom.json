@@ -49,7 +49,7 @@
         "name": "SCREAM",
         "sub": "Symbiote host",
         "color": "#8a5cff",
-        "bio": "A symbiote that fights with sharp claws and a piercing cry.",
+        "bio": "A Life Foundation symbiote spawned from Venom, with sharp claws and a piercing cry.",
         "ability": {
           "name": "SONIC SCREAM",
           "kind": "freeze",
@@ -60,7 +60,7 @@
         "name": "AGONY",
         "sub": "Symbiote host",
         "color": "#3ec1e0",
-        "bio": "A symbiote that fights with fast, brutal strikes.",
+        "bio": "A Life Foundation symbiote spawned from Venom, with fast, brutal strikes.",
         "ability": {
           "name": "SWIFT STRIKES",
           "kind": "double",
@@ -71,7 +71,7 @@
         "name": "PHAGE",
         "sub": "Symbiote host",
         "color": "#5f8fd0",
-        "bio": "A symbiote that fights with hungry, savage attacks.",
+        "bio": "A Life Foundation symbiote spawned from Venom, with hungry, savage attacks.",
         "ability": {
           "name": "FEEDING FRENZY",
           "kind": "steal",
@@ -82,7 +82,7 @@
         "name": "LASHER",
         "sub": "Symbiote host",
         "color": "#7b6cff",
-        "bio": "A symbiote that lashes out with long tendrils.",
+        "bio": "A Life Foundation symbiote spawned from Venom, lashing out with long tendrils.",
         "ability": {
           "name": "TENDRIL LASH",
           "kind": "lightall",
@@ -128,7 +128,7 @@
         "name": "RIOT",
         "sub": "Hostile symbiote",
         "color": "#ff3b1f",
-        "bio": "A symbiote of the first wave, set on destroying Venom.",
+        "bio": "A Life Foundation symbiote spawned from Venom, set on destroying him.",
         "ability": {
           "name": "RIOT FURY",
           "kind": "double",

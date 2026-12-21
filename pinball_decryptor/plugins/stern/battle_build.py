@@ -1216,9 +1216,10 @@ def font_preview(project, cfg):
     import io
     from PIL import Image, ImageDraw, ImageFont
     files = font_files(project, cfg)
+    sides = [(s or [{}])[0] for s in (cfg.get("fighters") or [])] + [{}, {}]
+    vs = "  VS  ".join((f.get("name") or n).upper() for f, n in zip(sides[:2], ("PLAYER 1", "PLAYER 2")))
     samples = {"title": ("ROUND 1  -  FIGHT!", 64, (255, 255, 255)),
-               "name": ("GODZILLA  VS  MOTHRA", 52, _hex(((cfg.get("fighters") or [[{}]])[0] or [{}])[0].get("color")
-                                                       or "#ff3030")),
+               "name": (vs, 52, _hex(sides[0].get("color") or "#ff3030")),
                "text": ("Hit your lit shots to land a blow. Fill the power bar for your special move.", 26,
                         (230, 230, 240))}
     rows = [(part, label) + samples[part] for part, label in SB.FONT_PARTS]

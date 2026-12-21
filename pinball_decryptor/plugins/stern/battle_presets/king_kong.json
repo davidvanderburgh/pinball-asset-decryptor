@@ -58,9 +58,9 @@
       },
       {
         "name": "JACK DRISCOLL",
-        "sub": "First mate",
+        "sub": "Ann's rescuer",
         "color": "#266bd9",
-        "bio": "A first mate on the Venture who risks all to save Ann.",
+        "bio": "A brave man who goes after Ann into the jungle of Skull Island.",
         "ability": {
           "name": "RESCUE",
           "kind": "heal",
@@ -79,10 +79,10 @@
         }
       },
       {
-        "name": "NATIVE CHIEF",
-        "sub": "Skull Island",
+        "name": "LUMPY",
+        "sub": "Ship's cook",
         "color": "#1f29ad",
-        "bio": "The leader of the island's people, who built the great wall.",
+        "bio": "The Venture's cook, who fights the island's giant bugs to save the crew.",
         "ability": {
           "name": "GREAT WALL",
           "kind": "shield",
@@ -115,9 +115,9 @@
       },
       {
         "name": "V REX",
-        "sub": "Island predator",
+        "sub": "Vastatosaurus rex",
         "color": "#d93c26",
-        "bio": "A huge island hunter, bigger than the others.",
+        "bio": "A huge island predator that hunts in packs.",
         "ability": {
           "name": "BONE CRUSH",
           "kind": "double",
@@ -139,7 +139,7 @@
         "name": "BRONTOSAURUS",
         "sub": "Long-necked giant",
         "color": "#ad521f",
-        "bio": "A long-necked giant that rules the swamp.",
+        "bio": "A long-necked giant that tramples through the island's swamps.",
         "ability": {
           "name": "SWAMP SWEEP",
           "kind": "steal",

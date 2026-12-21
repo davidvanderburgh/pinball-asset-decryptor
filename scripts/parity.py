@@ -109,7 +109,7 @@ def _split_battle(mfr):
     Stern's mode runtime, on every title with a preset (split_battle.offered)."""
     if mfr.key != "stern":                      # parity: the battle is a mode of Stern's mode runtime
         return False
-    return mfr.current_era == "spike2"          # parity: PAD-2251
+    return mfr.current_era in ("spike2", "spike3")  # parity: the mode runtime runs on Spike 2 and Spike 3 only
 
 
 CORE_ROWS = [
@@ -138,7 +138,6 @@ NATIVE = [
 #: its cells turn into "on" by themselves and the entry here can go.
 PORTS = {
     "Replace Text": [("PAD-2159", ["SAM", "JJP", "Spooky", "BoF", "DP"])],
-    "Split Flipper Battle": [("PAD-2251", ["Spike 3"])],
 }
 
 

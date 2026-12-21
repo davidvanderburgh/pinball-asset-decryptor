@@ -171,3 +171,13 @@ def test_battle_mode_reads_insert_lines_and_splits_flippers_by_button():
     assert 's_eq(w, "insert")' in c and "pm_lamp_tie(" in c and "flips_by_button" in c
     for fn in ("int pm_lamp_tie(", "int pm_flipper_count(", "int pm_flipper_button("):
         assert fn in h
+
+
+def test_refused_flipper_ability_hits_instead():
+    """A title whose flippers the runtime can't hold (Transformers, AC/DC on Spike 3) refuses Freeze and Mind
+    Control: the ability then hits the rival for twice its seconds in health, so its fighter isn't weaker there."""
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "spike2_emu", "modes", "sdk", "battle_mode.c"), encoding="utf-8").read()
+    assert "static int freeze_apply(void)" in src
+    assert "if (freeze_apply()) { b.until_freeze[s] = 0; flipper_ability_refused(s, kind, value); }" in src
+    assert "if (!b.until_mind[s]) flipper_ability_refused(s, kind, value);" in src
+    assert "harm(!s, (int)(cfg.health * value * 2u / 100u), kind);" in src

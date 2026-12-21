@@ -59,8 +59,8 @@ The last row is how much of what could apply each platform has.
 | Practice mode |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Inactivity pauses timers | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ |  | ✓ |  | · | · | · |
 | Accessibility |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
-| Split Flipper Battle |  |  | · |  | · |  |  |  |  | · |  | PAD-2251 | ✓ |  | · | · | · |
-| **Share of what applies** | 46% | 49% | 23% | 31% | 15% | 51% | 69% | 24% | 62% | 15% | 67% | 90% | 100% | 38% | 77% | 15% | 31% |
+| Split Flipper Battle |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| **Share of what applies** | 46% | 49% | 23% | 31% | 15% | 51% | 69% | 24% | 62% | 15% | 67% | 92% | 100% | 38% | 77% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 

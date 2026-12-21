@@ -82,7 +82,7 @@
         "name": "THE BASSIST",
         "sub": "Low end",
         "color": "#38bdf8",
-        "bio": "A bassist who keeps the groove and keeps it for themselves.",
+        "bio": "A bassist who locks down the groove and holds the whole band together.",
         "ability": {
           "name": "TAKE THE BEAT",
           "kind": "steal",
@@ -161,7 +161,7 @@
         "name": "OVERLORD",
         "sub": "Alien leader",
         "color": "#fb923c",
-        "bio": "The leader of the invaders, who shouts for more.",
+        "bio": "The leader of the invaders, who commands the whole fleet.",
         "ability": {
           "name": "WAR CRY",
           "kind": "double",

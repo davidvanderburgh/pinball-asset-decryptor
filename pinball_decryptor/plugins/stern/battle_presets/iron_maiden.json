@@ -139,7 +139,7 @@
         "name": "TREE FIEND",
         "sub": "Fear of the Dark (1992)",
         "color": "#ad521f",
-        "bio": "A creature that haunts a lonely tree.",
+        "bio": "The twisted tree creature from the moonlit Fear of the Dark cover.",
         "ability": {
           "name": "DARK ROOTS",
           "kind": "freeze",
@@ -150,7 +150,7 @@
         "name": "THE REAPER",
         "sub": "Dance of Death (2003)",
         "color": "#d97c26",
-        "bio": "A hooded figure of death who leads a dance.",
+        "bio": "The hooded figure of death on the Dance of Death cover.",
         "ability": {
           "name": "DEATH DANCE",
           "kind": "blast",
@@ -161,7 +161,7 @@
         "name": "SPACE ALIEN",
         "sub": "The Final Frontier (2010)",
         "color": "#e0a752",
-        "bio": "A monster from deep space.",
+        "bio": "The alien from The Final Frontier cover, adrift in deep space.",
         "ability": {
           "name": "ALIEN CLAWS",
           "kind": "double",
@@ -180,10 +180,10 @@
         }
       },
       {
-        "name": "ASYLUM WARDEN",
-        "sub": "Piece of Mind (1983)",
+        "name": "ICARUS",
+        "sub": "Flight of Icarus (1983)",
         "color": "#d9bc26",
-        "bio": "The jailer of the padded cell.",
+        "bio": "The winged man Eddie burns out of the sky on the single's cover.",
         "ability": {
           "name": "STRAITJACKET",
           "kind": "shield",

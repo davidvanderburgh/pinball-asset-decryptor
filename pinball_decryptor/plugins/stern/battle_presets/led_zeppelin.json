@@ -93,7 +93,7 @@
         "name": "PEACE PRINCE",
         "sub": "The Battle of Evermore",
         "color": "#3526d9",
-        "bio": "A lyric figure from The Battle of Evermore.",
+        "bio": "The Prince of Peace from The Battle of Evermore, who embraces the gloom.",
         "ability": {
           "name": "PEACE",
           "kind": "freeze",
@@ -150,7 +150,7 @@
         "name": "DARK LORD",
         "sub": "The Battle of Evermore",
         "color": "#d97c26",
-        "bio": "A lyric figure from The Battle of Evermore.",
+        "bio": "The dark lord who rides in force in The Battle of Evermore.",
         "ability": {
           "name": "DARK RIDE",
           "kind": "blast",
@@ -180,10 +180,10 @@
         }
       },
       {
-        "name": "STORM",
-        "sub": "Song figure",
+        "name": "WINDS OF THOR",
+        "sub": "No Quarter",
         "color": "#d9bc26",
-        "bio": "A storm that rolls over the songs.",
+        "bio": "The winds of Thor that blow cold in No Quarter.",
         "ability": {
           "name": "THUNDER",
           "kind": "freeze",

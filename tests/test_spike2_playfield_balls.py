@@ -362,3 +362,55 @@ def test_a_long_reply_keeps_its_opening_words_and_drops_older_messages(
     # A batch that alone overflows keeps its newest, still whole.
     panel.ball_say(*["batch %d" % k for k in range(n + 1)])
     assert panel.dyn()["note"] == ["batch %d" % k for k in range(1, n + 1)]
+
+
+# --- a ball waiting to be launched (PAD-2206) -------------------------------
+
+def test_a_ball_left_in_the_lane_asks_for_a_plunge(playfield, window,
+                                                   monkeypatch):
+    """A player pressed the flippers at a ball in the shooter lane, saw the
+    same screen for half a minute and reported a crash. After LANE_WAIT_S the
+    BALLS line says what to press and Plunge lights; launching clears both."""
+    panel = window().key_panel
+    if panel.ball_dots is None:
+        panel.add_trough(GZ_TROUGH, "test")
+    clock = [100.0]
+    monkeypatch.setattr(playfield.time, "monotonic", lambda: clock[0])
+    lane = _watch(playfield, [71, 70, 69, 68, 67, 62], lane=62)
+    panel.show_balls(lane, 1, [])
+    assert panel.dyn()["launch"] is False
+    assert "lane 1" in panel.dyn()["ball"]
+    clock[0] += playfield.LANE_WAIT_S
+    panel.show_balls(lane, 1, [])
+    assert panel.dyn()["launch"] is True
+    assert "in the lane" in panel.dyn()["ball"]
+    assert "Plunge" in panel.dyn()["ball"]
+    panel.show_balls(_watch(playfield, [71, 70, 69, 68, 67], lane=62), 1, [])
+    assert panel.dyn()["launch"] is False
+    assert "in play 1" in panel.dyn()["ball"]
+
+
+def test_the_lane_hint_names_f_only_when_the_title_has_that_key(playfield):
+    assert "press F or Plunge" in playfield.lane_hint(True)
+    assert " F " not in playfield.lane_hint(False)
+
+
+def test_the_game_window_title_waits_as_long_as_the_panel(playfield):
+    import re
+    rig = os.path.dirname(playfield.__file__)
+    with open(os.path.join(rig, "padglhost.c"), encoding="utf8") as f:
+        src = f.read()
+    assert float(re.search(r"#define LANE_WAIT_S ([\d.]+)", src).group(1)) \
+        == playfield.LANE_WAIT_S
+    assert "PRESS F TO LAUNCH THE BALL - %s" in src
+    assert "lane_poll(now_s());" in src
+
+
+def test_the_run_log_keeps_the_waiting_ball_line(playfield):
+    """watch.sh passes on only the renderer lines it names."""
+    rig = os.path.dirname(playfield.__file__)
+    with open(os.path.join(rig, "watch.sh"), encoding="utf8") as f:
+        keep = next(l for l in f if r"/\[padglhost\] (window opened" in l)
+    assert "a ball is waiting" in keep
+    with open(os.path.join(rig, "padglhost.c"), encoding="utf8") as f:
+        assert '"[padglhost] a ball is waiting in the shooter lane' in f.read()

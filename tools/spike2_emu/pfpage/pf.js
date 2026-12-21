@@ -1854,7 +1854,7 @@ function startMain() {
     if (spec.rows.some((r) => r.click != null)) kb.append(el("div", "kp-hint", "click Start Button or Left Coin to press it"));
 
     // the BALLS section (PAD-134)
-    let ball = null, drain = null, note = null, dots = null, ballSec = null;
+    let ball = null, plunge = null, drain = null, note = null, dots = null, ballSec = null;
     if (spec.balls) {
       const sec = el("div", "kp-sec");
       ballSec = sec;
@@ -1867,7 +1867,8 @@ function startMain() {
       dots = troughStrip(Object.assign({}, spec.balls, { clickable: false }), null);
       sec.append(dots.el);
       const bs = el("div", "kp-btns");
-      bs.append(btn("Plunge", () => api("ball", "plunge")));
+      plunge = btn("Plunge", () => api("ball", "plunge"));
+      bs.append(plunge);
       drain = btn("Drain", () => api("ball", "drain"));
       bs.append(drain, btn("Reset balls", () => api("ball", "reset")));
       // PAD-259: a spinning disc has no position on the artwork; holding
@@ -1965,7 +1966,9 @@ function startMain() {
         // will fire while it lasts
         doorTxt.textContent = d.door ? "COIN DOOR  closed - 48V on" : "COIN DOOR  OPEN - 48V off, coils dead";
       }
-      if (ball) ball.textContent = d.ball || "";
+      if (ball) { ball.textContent = d.ball || ""; ball.classList.toggle("launch", !!d.launch); }
+      // PAD-2206: a ball is waiting in the shooter lane and only this moves it
+      if (plunge) plunge.classList.toggle("launch", !!d.launch);
       if (drain) drain.disabled = !d.drain;
       if (dots && d.dots) dots.update(d.dots);
       if (note) fitNote(d.note || []);

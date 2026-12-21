@@ -1751,6 +1751,17 @@ def ball_line(watch, fed=None):
     return txt
 
 
+#: How long a ball sits in the shooter lane before the window asks for a plunge:
+#: long enough for an auto plunger to have taken it (padglhost.c LANE_WAIT_S).
+LANE_WAIT_S = 4.0
+
+
+def lane_hint(has_key):
+    """What the BALLS line says while a ball waits to be launched (PAD-2206)."""
+    return ("Ball in the lane: press F or Plunge" if has_key
+            else "Ball in the lane: press Plunge")
+
+
 def _lane_made(watch):
     lane_id = getattr(watch, "lane_id", None)
     return lane_id is not None and bool(watch.is_made(lane_id))
@@ -2467,6 +2478,8 @@ class KeyPanel:
         self._row_held = None
         self.ball_dots = None
         self._ball_drawn = None
+        self._lane_since = None
+        self._launch = False
         self._drain_live = None
         self._note = []
         self._feed_seen = []
@@ -2506,7 +2519,8 @@ class KeyPanel:
     def dyn(self):
         return {"rows": self._drawn, "svc": self._svc_drawn,
                 "door": self._door_drawn, "ball": self._ball_drawn or "",
-                "drain": bool(self._drain_live), "note": list(self._note),
+                "drain": bool(self._drain_live), "launch": self._launch,
+                "note": list(self._note),
                 "dots": self.ball_dots.dyn() if self.ball_dots else None}
 
     # ---- the service buttons: press-and-hold through the same driver --------
@@ -2575,6 +2589,18 @@ class KeyPanel:
         if self.ball_dots is None:
             return
         text = ball_line(sw, fed)
+        now = time.monotonic()
+        if not _lane_made(sw):
+            self._lane_since = None
+        elif self._lane_since is None:
+            self._lane_since = now
+        waiting = (self._lane_since is not None
+                   and now - self._lane_since >= LANE_WAIT_S)
+        if waiting:
+            text = lane_hint(any("F" in r["keys"] for r in self.rows))
+        if waiting != self._launch:
+            self._launch = waiting
+            self.dirty = True
         if text != self._ball_drawn:
             self._ball_drawn = text
             self.dirty = True

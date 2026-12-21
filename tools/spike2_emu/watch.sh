@@ -3315,7 +3315,7 @@ if [ "${PAD_EVENTS:-1}" != 0 ]; then
         # (And no apostrophes in here, as those comments say: this text is
         # INSIDE the single-quoted awk program, and one of them ends it -
         # the first draft of THIS comment broke watch.sh at line 1328.)
-        /\[padglhost\] (window opened|window:|video block|ring |UNKNOWN|picture:|display)/ \
+        /\[padglhost\] (window opened|window:|video block|ring |UNKNOWN|picture:|display|a ball is waiting)/ \
                                  { print "[event] " $0; fflush(); next }
         # `picture:` IS THE SAME GAP ONE STEP FURTHER IN. The lines above cover
         # a window that never opened; a window that opens and stays BLACK was
@@ -3386,7 +3386,8 @@ if [ "$PAD_HIDDEN" = 1 ]; then
 else
     echo "[watch] running. CLOSE THE WINDOW to stop (or press Ctrl-C here)."
     echo "[watch] CLICK the game window for keyboard play: arrows = flippers,"
-    echo "[watch] Enter/-/= = service. The playfield window lists every key."
+    echo "[watch] 5 = coin, 1 = Start, F = launch the ball, Enter/-/= = service."
+    echo "[watch] The playfield window lists every key."
 fi
 [ "$MINS" != 0 ] && echo "[watch] backstop: will stop by itself after $MINS min."
 

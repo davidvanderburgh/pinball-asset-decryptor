@@ -2139,6 +2139,8 @@ static int pause_stop(int sig)
     return pause_signal(sig);
 }
 
+static int lane_waiting;        /* a ball has sat in the shooter lane a while */
+
 static void pause_title(void)
 {
     char t[200];
@@ -2146,9 +2148,47 @@ static void pause_title(void)
     if (game_paused) {
         snprintf(t, sizeof t, "PAUSED (press Pause to resume) - %s", win_title);
         XStoreName(xdpy, xwin, t);
+    } else if (lane_waiting) {
+        snprintf(t, sizeof t, "PRESS F TO LAUNCH THE BALL - %s", win_title);
+        XStoreName(xdpy, xwin, t);
     } else {
         XStoreName(xdpy, xwin, win_title);
     }
+}
+
+/* PAD-2206: SAY THAT A BALL IS WAITING. A game with a ball in the shooter lane
+ * sits on one screen until somebody launches it, and a player who only tried
+ * the flippers reported that as a crash. Once the lane switch has been made for
+ * LANE_WAIT_S (long enough for an auto plunger to have taken the ball) the
+ * window's title names the key, and the log says it once per ball. The F row is
+ * only ever the title's own SHOOTER LANE (gen_fixed), and letting F go opens
+ * the lane the way plunge.py does. */
+#define LANE_WAIT_S 4.0
+
+static int lane_switch(void)
+{
+    int i;
+    if (!binds_resolved) return 0;
+    for (i = 0; i < nbinds; i++)
+        if (binds[i].sym == 0x66 && binds[i].want[0]) return binds[i].ids[0];
+    return 0;
+}
+
+static void lane_poll(double now)
+{
+    static double since;                /* 0 = no ball in the lane */
+    int id = lane_switch(), waiting;
+    if (!swshm || game_paused) return;
+    if (id <= 0 || id >= PADSW_MAX_ID || !swshm->mrg[id]) since = 0;
+    else if (since == 0) since = now;
+    waiting = since != 0 && now - since >= LANE_WAIT_S;
+    if (waiting == lane_waiting) return;
+    lane_waiting = waiting;
+    if (waiting)
+        fprintf(stderr, "[padglhost] a ball is waiting in the shooter lane: "
+                "press F in the game window, or Plunge in the playfield "
+                "window, to launch it\n");
+    pause_title();
 }
 
 static void pause_release(void)
@@ -3360,6 +3400,7 @@ static void win_pump(void)
     }
 
     disp_poll();            /* PAD-811: the display setting, live */
+    lane_poll(now_s());     /* PAD-2206: a ball waiting to be launched */
 
     /* ITEM 22: retry the raise across the boot. The schedule is deliberately
      * over by 30 s, which is before the game has a picture on any run measured

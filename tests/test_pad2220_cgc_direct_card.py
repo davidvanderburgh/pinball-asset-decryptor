@@ -160,6 +160,9 @@ def _apply_stream(cmd, files):
         ops = dict(t.split("=", 1) for t in toks[1:])
         assert set(ops) <= {"bs", "ibs", "obs", "skip", "seek", "count",
                             "conv"}, f"non-POSIX dd operand in {one}"
+        # uutils dd (Ubuntu 26.04) truncates its stdout where it stops
+        # without this, cutting off the rest of the card (PAD-2236).
+        assert ops.get("conv") == "notrunc", f"{one} can cut the card short"
         ib = int(ops.get("ibs", ops.get("bs")))
         ob = int(ops.get("obs", ops.get("bs")))
         ipos += int(ops.get("skip", 0)) * ib
@@ -200,7 +203,7 @@ def test_the_real_card_size_moves_in_whole_mib():
                       65537 * 512, 4194304 * 512)
     parts = cmd[2:].split(" ) < ")[0].split(" && ")
     assert len(parts) == 3
-    assert parts[1] == f"dd bs={1 << 20} count=2047"
+    assert parts[1] == f"dd bs={1 << 20} count=2047 conv=notrunc"
     assert "< '/mnt/d/cc 117.img' 1<> /var/tmp/s/inner.img" in cmd
 
 

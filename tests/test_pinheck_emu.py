@@ -627,6 +627,7 @@ def test_jetsons_text_and_numbers_go_in_the_map(tmp_path):
 
 
 def test_jetsons_layouts_draw_scores_status_and_strings(tmp_path):
+    from tools.pinheck_emu.av import Av
     from tools.pinheck_emu.propgfx import Prop
     pr = Prop(_jet_card(tmp_path))
     pr.packet(_pkt(0x03, 1, *(19253).to_bytes(4, "little")), 0)
@@ -638,6 +639,9 @@ def test_jetsons_layouts_draw_scores_status_and_strings(tmp_path):
     pr.packet(_pkt(0x04, 4, 10, 0, 5, 0, 9), 0)                 # a bar 9 long
     pr.packet(_pkt(0x0C, 1, 2, 1, 0, 1, 4), 0)                  # player 1, ball 2, free play
     pr.layouts()
+    av = Av(str(tmp_path), layout="jetsons")
+    av.packet(_pkt(0x03, 1, *(19253).to_bytes(4, "little")), 0)
+    assert av.scores == {1: 192530}                 # the window's SCORES line, as the DMD
     lines = pr.text_lines()
     assert lines[0] == "192,530"                    # the firmware's trailing 0 (scores are / 10)
     assert lines[1] == "19,253"                     # reset for every entry

@@ -224,7 +224,9 @@ class Av:
         cmd = pkt[15]
         if cmd == SCORE:
             if 1 <= pkt[0] <= 4:
-                self.scores[pkt[0]] = int.from_bytes(pkt[1:5], "little")
+                v = int.from_bytes(pkt[1:5], "little")
+                # Jetsons sends a tenth: its firmware draws the trailing 0
+                self.scores[pkt[0]] = v * 10 if self._prop is not None else v  # parity: dispatch, each Propeller firmware has its own command set
             if self._prop is None:
                 return
         if self._prop is not None:  # parity: dispatch, each Propeller firmware has its own command set

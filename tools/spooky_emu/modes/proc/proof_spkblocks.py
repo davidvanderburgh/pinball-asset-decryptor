@@ -23,7 +23,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MODES = os.path.dirname(HERE)
 
 #: A lights B; B (lit) starts BLK; a ramp is one of its scoring shots; A then C is its combo and C's first hit;
-#: the warm timer runs out; D starts TWO (2 balls); C again ends BLK; the drains end TWO and the ball
+#: the warm timer runs out; D: BLK starts TWO (2 balls, PAD-2240); C again: BLK ends TWO, then itself; the drains
+#: end the ball
 SWITCHES = ("leftInlane rightInlane leftRampMake leftInlane leftOrbit wait:4 spinner wait:3 leftOrbit "
             "drain drain wait:3 drain")
 A, B, C, D = "leftInlane", "rightInlane", "leftOrbit", "spinner"
@@ -37,8 +38,8 @@ EXPECT = (
     "BLK: its blocks scored 2000", 'BLK: award "SHOT', "BLK: combo 1 made (chain 1)", "BLK says: combo made",
     "BLK says: C once: 5 s more", "BLK: +5 s", "BLK: timer 1 ran out", "BLK says: warm timer done",
     "BLK: 40 s left", "BLK: 35 s left", "coil ", "BLK: the panel shows",
-    "TWO: started by its blocks", "TWO: multiball, 2 balls asked for", "TWO: coil ", "held 1000 ms",
-    "BLK says: C twice: the end", "BLK: lights off", "BLK says: ended after 3 or more switches",
+    "BLK starts the mode TWO", "TWO: started by another mode", "TWO: multiball, 2 balls asked for", "TWO: coil ", "held 1000 ms",
+    "BLK says: C twice: the end", "BLK ends the mode TWO", "BLK: lights off", "BLK says: ended after 3 or more switches",
 "the game's Skillshot", "BLK says: BLK: the game's Skillshot started",
     "BLK says: BLK: a drain", "TWO says: TWO over", "BLK says: BLK: the ball ended",
 )
@@ -242,7 +243,8 @@ def programs(port):
                  "value": {"k": "op", "op": "-", "a": {"k": "combo_steps", "combo": "ac"}, "b": n(0)}}]},
             {"hat": {"kind": "shot", "shot": C, "when": "running"}, "do": [
                 {"op": "if", "cond": {"k": "cmp", "op": ">=", "a": {"k": "hits", "shot": C}, "b": n(2)},
-                 "then": [log("C twice: the end"), {"op": "lights_off"}, {"op": "end_mode"}],
+                 "then": [log("C twice: the end"), {"op": "end_mode", "mode": "2_two"},      # PAD-2240
+                          {"op": "lights_off"}, {"op": "end_mode"}],
                  "else": [log("C once: 5 s more"), {"op": "add_time", "seconds": n(5)},
                           {"op": "jjp_lamp_fade", "lamp": l1, "color": "#ff0000", "ms": 1000},
                           {"op": "set_hits", "shot": A, "value": n(10)},
@@ -252,6 +254,8 @@ def programs(port):
                 {"op": "if", "cond": {"k": "cmp", "op": ">=", "a": var("sw"), "b": n(3)},
                  "then": [log("ended after 3 or more switches")], "else": [log("ended after fewer than 3 switches")]},
                 {"op": "jjp_lamp_off", "lamp": l1}, {"op": "unlight_mode"}, {"op": "music", "bed": ""}]},
+            {"hat": {"kind": "shot", "shot": D, "when": "running"}, "do": [                    # PAD-2240
+                log("D: start TWO"), {"op": "start_mode", "mode": "2_two"}]},
             {"hat": {"kind": "ball_end"}, "do": [log("BLK: the ball ended"), {"op": "timer_stop", "timer": "warm"}]},
             {"hat": {"kind": "drain"}, "do": [log("BLK: a drain")]},
         ] + ([{"hat": {"kind": "played", "mode": played, "when": "started"},
@@ -259,7 +263,6 @@ def programs(port):
     two = {
         "vars": [], "timers": [],
         "scripts": [
-            {"hat": {"kind": "shot", "shot": D, "when": "idle"}, "do": [log("D: start TWO"), {"op": "start_mode"}]},
             {"hat": {"kind": "mode_start"}, "do": [
                 {"op": "multiball", "balls": 2, "save": 5}, {"op": "jjp_coil", "coil": hold, "ms": 1000},
                 {"op": "jjp_sound", "sound": snd}, {"op": "words", "text": "TWO BALLS", "value": None, "color": "#ffd000"},

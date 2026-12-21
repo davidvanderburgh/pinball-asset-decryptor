@@ -126,7 +126,8 @@ def test_abba_proof_watches_a_multiball_it_can_start(label, tmp_path, capsys):
 
 def test_a_mode_its_blocks_start_needs_no_start_shot():
     blk, two, _nm = P.programs(PM.load_port("queen-2.1G"))
-    assert B.starts_itself(blk) and B.starts_itself(two)
+    assert B.starts_itself(blk) and not B.starts_itself(two)
+    assert B.modes_started(blk) == ["2_two"] and B.modes_started(two) == []  # PAD-2240: BLK starts TWO
     assert not B.starts_itself(_prog({"op": "score", "points": {"k": "num", "v": 5}}))
 
 

@@ -66,27 +66,23 @@ say "combo: $A then $C inside 4 s; C once adds 5 s and fades the lamp red"
 tap $A 1; tap $C 2
 waitlog "combo made" 4
 shot 4_combo; leds 4_combo
-say "the every-2-s counter and seconds-left hat"
-waitlog "30 seconds left" 20
-shot 5_left
-say "C again: BLK ends itself"
-tap $C 2
-waitlog "BLK.* over (its blocks)" 6
-shot 6_blk_over; leds 6_blk_over
-say "TWO: switch $D starts it, 2 balls, its coil held 1 s"
+say "TWO: switch $D while BLK runs makes BLK start it (PAD-2240), 2 balls, its coil held 1 s"
 tap $D 0.5
+waitlog "starts the mode TWO" 4
+waitlog "TWO started (another mode)" 4
 state 7_two_hold
 sleep 2
 for _ in 1 2 3; do ctl plunge >/dev/null; sleep 2; done
 state 7_two; shot 7_two
-say "drain to one ball: TWO ends itself"
-for _ in $(seq 1 40); do
-    grep -q "TWO over" "$LOG" && break
-    n=$(ctl state | python3 -c "import json,sys;b=json.load(sys.stdin)['balls'];print(b['in_play'] if not b['shooter'] else 0)")
-    [ "$n" -gt 1 ] && { ctl drain >/dev/null; sleep 4; }
-    sleep 1
-done
-waitlog "TWO over (its blocks)" 20
+say "the every-2-s counter and seconds-left hat"
+waitlog "30 seconds left" 20
+shot 5_left
+say "C again: BLK ends TWO, then itself"
+tap $C 2
+waitlog "ends the mode TWO" 6
+waitlog "TWO over (another mode)" 4
+waitlog "BLK.* over (its blocks)" 6
+shot 6_blk_over; leds 6_blk_over
 say "drain the last ball: the ball-end hat"
 ENDS=$(grep -c "the ball ended" "$LOG")
 for _ in $(seq 1 20); do

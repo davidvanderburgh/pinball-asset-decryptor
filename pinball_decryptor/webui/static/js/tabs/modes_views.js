@@ -109,6 +109,7 @@ export function hatWords(h = {}, ch = {}) {
     case "shot": return `When ${h.shot || "a shot"} is made${when}`;
     case "any_shot": return `When any shot is made${when}`;
     case "switch": return `When any playfield switch is hit${when}`;
+    case "var_changed": return `When ${h.var || "a variable"} ${h.test === "any" ? "changes" : "becomes " + h.value}${when}`;   // PAD-2234
     case "spare_switch": return `When the spare switch on board ${h.node} input ${h.input} closes${when}`;   // PAD-826
     case "every": return `Every ${h.seconds} seconds while it runs`;
     case "seconds_left": return `When ${h.seconds} seconds are left`;
@@ -320,7 +321,7 @@ export function ruleLines(stack, ch = {}, depth = 0) {
 
 // ------------------------------------------------------------------ Story: the mode's life (PAD-614)
 // A shot, any-shot or game-event rule has a "when" (not running / runs / any time): the Story moves it between boxes
-export const MOVABLE = new Set(["shot", "any_shot", "switch", "event", "drain", "combo"]);   // PAD-708: a combo too
+export const MOVABLE = new Set(["shot", "any_shot", "switch", "event", "drain", "combo", "var_changed"]);   // PAD-2234   // PAD-708: a combo too
 
 // Where each rule sits: waiting / running / any (a movable rule's when), start / end (on the arrows), drain (the
 // ball drains), and the clock's rules inside running
@@ -477,6 +478,7 @@ export function sharedUses(prog) {
     const h = sc.hat || {};
     if (h.kind === "timer_done" && h.timer) use(thing("timer", h.timer), si, "starts");
     if (h.kind === "menu_pick" && h.menu) use(thing("menu", h.menu), si, "starts");
+    if (h.kind === "var_changed" && h.var) use(thing("var", h.var), si, "starts");   // PAD-2234
     if (h.kind === "video_done" && h.video) use(thing("video mode", h.video), si, "starts");   // PAD-1668
     eachPart(sc.do, (o) => {
       if ((o.op === "set" || o.op === "change") && o.var) use(thing("var", o.var), si, "sets");

@@ -133,6 +133,7 @@ every insert lit live and every switch clickable.
 - **Buttons:** **Insert coin**, **Start**, **Plunge**, **Drain** and
   **Reset balls**. The status bar says what each press did ("a game needs
   CREDITS").
+- **A waiting ball is called out:** after 4 seconds in the shooter lane, the game window's title reads PRESS F TO LAUNCH THE BALL. The ball line says so too, and **Plunge** lights yellow.
 - **The coin door** buttons (BACK, -, +, SELECT) open the operator menu.
 - **Cabinet lights** (left of the playfield): the topper, the speaker
   lights and the expression-lighting blades, lit live. Untick **Expression

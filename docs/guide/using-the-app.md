@@ -661,7 +661,7 @@ an old extract onto a fresh one, one step at a time.
 |---|---|
 | Your old extract | Where your mods come from. Always needed. |
 | The new stock extract | Where they go. |
-| A clean extract of the old version | Optional. Lets audio and text move too, and keeps the factory's own changes from passing as yours. |
+| A stock extract to compare against | Optional. Keeps the factory's own changes from passing as yours. The same version as your old extract is best. |
 | The new card image | What the build goes onto. |
 
 - **Sounds are matched by content**, so a replacement follows its sound
@@ -676,9 +676,12 @@ an old extract onto a fresh one, one step at a time.
   listed in full in `logs/unmatched-text.txt`.
 - **Running it again** replaces the last run instead of stacking on it.
   Slots you re-pointed yourself are kept.
-- **A folder extracted from a card this app built:** fill the clean
-  old-version field with that card's stock extract, and both the baked-in
-  mods and the folder's own picks carry over.
+- **A folder extracted from a card this app built:** fill the compare
+  field with a stock extract, and both the baked-in mods and the folder's
+  own picks carry over.
+- **No stock copy of your old version:** a stock extract of the new one
+  works for Stern sounds and pictures. Sounds are lined up by the game's
+  own sound requests.
 
 ## Compare tab
 

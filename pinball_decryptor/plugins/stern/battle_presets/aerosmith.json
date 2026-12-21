@@ -1,0 +1,215 @@
+{
+  "game": "Aerosmith",
+  "about": "PAD-2251: Songs fight albums on Aerosmith; the sides are song and album figures, no real people.",
+  "title": "SPLIT FLIPPER ROCK BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR SONG"
+    },
+    {
+      "title": "CHOOSE YOUR ALBUM"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "DREAM ON",
+        "sub": "Dream On (1973)",
+        "color": "#2563eb",
+        "bio": "A piano ballad from the 1973 debut album that builds from a quiet verse to a huge scream.",
+        "ability": {
+          "name": "BIG FINISH",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "SWEET EMOTION",
+        "sub": "Toys in the Attic (1975)",
+        "color": "#0ea5e9",
+        "bio": "Opens with a famous bass riff, then rolls into a swaggering rock groove.",
+        "ability": {
+          "name": "BASS DROP",
+          "kind": "freeze",
+          "value": 4
+        }
+      },
+      {
+        "name": "WALK THIS WAY",
+        "sub": "Toys in the Attic (1975)",
+        "color": "#06b6d4",
+        "bio": "A riff-driven song with fast, rhythmic verses that later became a rock and hip hop crossover.",
+        "ability": {
+          "name": "RIFF WALL",
+          "kind": "shield",
+          "value": 12
+        }
+      },
+      {
+        "name": "CRYIN'",
+        "sub": "Get a Grip (1993)",
+        "color": "#14b8a6",
+        "bio": "A power ballad about heartbreak and the hurt that follows.",
+        "ability": {
+          "name": "SOFT SONG",
+          "kind": "heal",
+          "value": 30
+        }
+      },
+      {
+        "name": "ELEVATOR LOVE",
+        "sub": "Love in an Elevator (1989)",
+        "color": "#3b82f6",
+        "bio": "A cheeky rock song from Pump that only goes up.",
+        "ability": {
+          "name": "GOING UP",
+          "kind": "double",
+          "value": 15
+        }
+      },
+      {
+        "name": "LIVIN' ON EDGE",
+        "sub": "Livin' on the Edge (1993)",
+        "color": "#6366f1",
+        "bio": "A rock song about a world on the brink, from Get a Grip.",
+        "ability": {
+          "name": "SPOTLIGHT",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "JANIE'S GUN",
+        "sub": "Janie's Got a Gun (1989)",
+        "color": "#38bdf8",
+        "bio": "A serious, dark story song from the album Pump.",
+        "ability": {
+          "name": "TAKE IT BACK",
+          "kind": "steal",
+          "value": 8
+        }
+      },
+      {
+        "name": "CRAZY",
+        "sub": "Crazy (1993)",
+        "color": "#1e40af",
+        "bio": "A rock song about being swept off your feet and out of your mind, from Get a Grip.",
+        "ability": {
+          "name": "OUT OF MIND",
+          "kind": "mind",
+          "value": 10
+        }
+      }
+    ],
+    [
+      {
+        "name": "PUMP",
+        "sub": "Pump (1989)",
+        "color": "#dc2626",
+        "bio": "The 1989 album with Love in an Elevator and Janie's Got a Gun.",
+        "ability": {
+          "name": "POWER DOWN",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "ROCKS",
+        "sub": "Rocks (1976)",
+        "color": "#f97316",
+        "bio": "A hard-hitting 1976 album that lives up to its name.",
+        "ability": {
+          "name": "ROCK SLIDE",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "TOYS IN ATTIC",
+        "sub": "Toys in the Attic (1975)",
+        "color": "#e11d48",
+        "bio": "The 1975 album with Walk This Way and Sweet Emotion.",
+        "ability": {
+          "name": "TOY BOX",
+          "kind": "addball",
+          "value": 2
+        }
+      },
+      {
+        "name": "DRAW THE LINE",
+        "sub": "Draw the Line (1977)",
+        "color": "#ea580c",
+        "bio": "A 1977 album of loud, loose rock.",
+        "ability": {
+          "name": "COLD LINE",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "GET A GRIP",
+        "sub": "Get a Grip (1993)",
+        "color": "#be123c",
+        "bio": "The 1993 album with Cryin', Crazy and Livin' on the Edge.",
+        "ability": {
+          "name": "FIRM GRIP",
+          "kind": "steal",
+          "value": 15
+        }
+      },
+      {
+        "name": "NINE LIVES",
+        "sub": "Nine Lives (1997)",
+        "color": "#fb923c",
+        "bio": "The 1997 album, named for a cat's nine lives.",
+        "ability": {
+          "name": "CAT POUNCE",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "PERMANENT VAC",
+        "sub": "Permanent Vacation (1987)",
+        "color": "#b91c1c",
+        "bio": "The 1987 album that followed Done with Mirrors.",
+        "ability": {
+          "name": "DAY OFF",
+          "kind": "shield",
+          "value": 8
+        }
+      },
+      {
+        "name": "DONE W MIRRORS",
+        "sub": "Done with Mirrors (1985)",
+        "color": "#f43f5e",
+        "bio": "The 1985 album, released two years before Permanent Vacation.",
+        "ability": {
+          "name": "FRESH START",
+          "kind": "heal",
+          "value": 30
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "THE STAGE"
+    },
+    {
+      "name": "BOSTON"
+    },
+    {
+      "name": "THE ARENA"
+    },
+    {
+      "name": "THE ATTIC"
+    },
+    {
+      "name": "THE ELEVATOR"
+    },
+    {
+      "name": "THE HIGHWAY"
+    }
+  ]
+}

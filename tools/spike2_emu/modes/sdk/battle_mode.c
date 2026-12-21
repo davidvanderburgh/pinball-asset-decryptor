@@ -210,6 +210,47 @@ static const char *field(const char *s, char *out, unsigned cap)
     return *s == '|' ? s + 1 : s;
 }
 
+/* PAD-2251: the inserts battle.cfg's `insert` lines tie to a shot (a port whose lamp lines tie few inserts to its
+ * switches: most Spike 2 ports, every Spike 3 one); tied once, as the battle first lights its shots */
+#define N_TIES 160
+static struct { uint64_t mask; char name[40]; } ties[N_TIES];
+static int n_ties, ties_done;
+
+static void tie_inserts(void)
+{
+    int j, k, n = 0;
+    if (ties_done) return;
+    ties_done = 1;
+    for (j = 0; j < n_ties; j++)
+        if ((k = pm_lamp_find(ties[j].name)) >= 0 && pm_lamp_tie(k, ties[j].mask)) n++;
+    if (n_ties) pm_log("battle: %d of %d inserts tied to their shots by name", n, n_ties);
+}
+
+/* PAD-2251: a card with no `flippers` line (every title but Godzilla) gives each player the flippers its main one's
+ * button fires: player 1 those on flipper 0's button, player 2 flipper 1's (an upper flipper the same button fires is
+ * frozen with it). Unknown records keep flipper 0 and flipper 1 alone */
+static int flips_named, flips_done;
+
+static void flips_by_button(void)
+{
+    int n, i, b0, b1;
+    unsigned m0 = 0, m1 = 0;
+    if (flips_done || flips_named) return;
+    flips_done = 1;
+    n = pm_flipper_count();
+    b0 = pm_flipper_button(0);
+    b1 = pm_flipper_button(1);
+    if (n < 2 || b0 < 0 || b1 < 0 || b0 == b1) return;
+    for (i = 0; i < n && i < 8; i++) {
+        int b = pm_flipper_button((unsigned)i);
+        if (b == b0) m0 |= 1u << i;
+        else if (b == b1) m1 |= 1u << i;
+    }
+    cfg.flipper[0] = m0;
+    cfg.flipper[1] = m1;
+    pm_log("battle: flippers by button - player 1 0x%x, player 2 0x%x (of %d)", m0, m1, n);
+}
+
 static void parse(void)
 {
     const char *s = BATTLE_CFG;
@@ -321,9 +362,16 @@ static void parse(void)
                 s = word(s, w, sizeof w); cfg.side[k - 1] = num64(w);
                 field(s, cfg.side_title[k - 1], sizeof cfg.side_title[0]);
             }
+        } else if (s_eq(w, "insert")) {    /* PAD-2251: insert <mask> <name>: an insert a shot has by name only */
+            if (n_ties < N_TIES) {
+                s = word(s, w, sizeof w); ties[n_ties].mask = num64(w);
+                field(s, ties[n_ties].name, sizeof ties[0].name);
+                if (ties[n_ties].mask && ties[n_ties].name[0]) n_ties++;
+            }
         } else if (s_eq(w, "flippers")) {
             s = word(s, w, sizeof w); cfg.flipper[0] = (unsigned)num(w);
             s = word(s, w, sizeof w); cfg.flipper[1] = (unsigned)num(w);
+            flips_named = 1;
         } else if (s_eq(w, "fighter")) {
             unsigned k;
             s = word(s, w, sizeof w); k = (unsigned)num(w);
@@ -613,6 +661,8 @@ static uint64_t lit_of(int s) { return b.until_all[s] > now_ms() ? shots_of(s) :
 static int fx_paints(unsigned look) { return look == LK_STROBE || look == LK_BEAT || look == LK_WHITE; }
 static void light(void)
 {
+    tie_inserts();
+    flips_by_button();
     int s;
     uint64_t want = 0;
     for (s = 0; s < 2; s++) {
@@ -745,14 +795,19 @@ static unsigned long hurt_ms(int s)
     return pic_a[s][b.pick[s] < NF ? b.pick[s] : 0][A_HURT] ? 900u : 450u;
 }
 
-static void freeze_apply(void)
+/* 1 when the game refused the freeze (PAD-2251: a title whose flipper code the runtime can't hold, Transformers,
+ * AC/DC on Spike 3) */
+static int freeze_apply(void)
 {
     unsigned m = 0;
     int s;
     for (s = 0; s < 2; s++)
         if (b.until_freeze[s] > now_ms()) m |= cfg.flipper[!s];    /* s froze the rival's */
-    if (m != pm_flippers_frozen() && !pm_flipper_freeze(m) && m)
+    if (m != pm_flippers_frozen() && !pm_flipper_freeze(m) && m) {
         pm_log("battle: the flipper freeze was refused - the rival's flipper plays on");
+        return 1;
+    }
+    return 0;
 }
 
 /* round 18 (DoomWalrus666: "Mind Control, where P2's flipper is activated by P1's button presses"): while player s's
@@ -827,13 +882,28 @@ static void harm(int to, int amount, const char *why)
 }
 
 static void power_up(int s, int amount);
+/* PAD-2251: a Freeze or Mind Control the game won't let the battle do still counts - the rival loses twice its
+ * seconds in health (%) instead, so a fighter with one is no weaker on such a title */
+static void flipper_ability_refused(int s, const char *kind, unsigned value)
+{
+    pm_log("battle: player %d's %s hits instead (the game keeps its flippers)", s + 1, kind);
+    harm(!s, (int)(cfg.health * value * 2u / 100u), kind);
+}
 /* what an ability of *kind* and *value* does for player s (a fighter's special, or (round 18) an ally's) */
 static void apply_kind(int s, const char *kind, unsigned value)
 {
     unsigned long until = now_ms() + (unsigned long)value * 1000u;
     if (s_eq(kind, "blast")) harm(!s, (int)(cfg.health * value / 100u), "blast");
-    else if (s_eq(kind, "freeze")) { b.until_freeze[s] = until; freeze_apply(); mind_apply(); }
-    else if (s_eq(kind, "mind")) { b.until_mind[s] = until; mind_apply(); }      /* round 18 */
+    else if (s_eq(kind, "freeze")) {
+        b.until_freeze[s] = until;
+        if (freeze_apply()) { b.until_freeze[s] = 0; flipper_ability_refused(s, kind, value); }
+        mind_apply();
+    }
+    else if (s_eq(kind, "mind")) {                                                  /* round 18 */
+        b.until_mind[s] = until;
+        mind_apply();
+        if (!b.until_mind[s]) flipper_ability_refused(s, kind, value);
+    }
     else if (s_eq(kind, "steal")) b.until_steal[s] = until;
     else if (s_eq(kind, "shield")) b.until_shield[s] = until;
     else if (s_eq(kind, "heal")) {

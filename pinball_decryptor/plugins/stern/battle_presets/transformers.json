@@ -1,0 +1,212 @@
+{
+  "game": "Transformers: More Than Meets The Eye",
+  "about": "PAD-2251: Player 1 picks an Autobot, player 2 picks a Decepticon, with Optimus Prime against Megatron first.",
+  "title": "SPLIT FLIPPER ROBOT BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR AUTOBOT"
+    },
+    {
+      "title": "CHOOSE YOUR DECEPTICON"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "OPTIMUS PRIME",
+        "sub": "Autobot leader",
+        "color": "#4f8cff",
+        "bio": "The noble leader of the Autobots, who turns into a truck.",
+        "ability": {
+          "name": "ION BLASTER",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "BUMBLEBEE",
+        "sub": "Autobot scout",
+        "color": "#2fb8c6",
+        "bio": "A small yellow Autobot scout.",
+        "ability": {
+          "name": "SCOUT SPEED",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "JAZZ",
+        "sub": "Autobot specialist",
+        "color": "#36c26b",
+        "bio": "A cool Autobot who loves music.",
+        "ability": {
+          "name": "SONIC BEAT",
+          "kind": "mind",
+          "value": 6
+        }
+      },
+      {
+        "name": "IRONHIDE",
+        "sub": "Autobot weapons",
+        "color": "#8a5cff",
+        "bio": "A veteran Autobot with heavy weapons.",
+        "ability": {
+          "name": "HEAVY CANNON",
+          "kind": "double",
+          "value": 12
+        }
+      },
+      {
+        "name": "RATCHET",
+        "sub": "Autobot medic",
+        "color": "#3ec1e0",
+        "bio": "The Autobots' medical officer.",
+        "ability": {
+          "name": "REPAIR",
+          "kind": "heal",
+          "value": 30
+        }
+      },
+      {
+        "name": "ARCEE",
+        "sub": "Autobot fighter",
+        "color": "#5f8fd0",
+        "bio": "A fast and fierce Autobot fighter.",
+        "ability": {
+          "name": "SPEED STRIKE",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "WHEELJACK",
+        "sub": "Autobot inventor",
+        "color": "#7b6cff",
+        "bio": "An inventive Autobot engineer.",
+        "ability": {
+          "name": "GADGET",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "GRIMLOCK",
+        "sub": "Dinobot leader",
+        "color": "#9bd22f",
+        "bio": "The strong leader of the Dinobots.",
+        "ability": {
+          "name": "DINO SMASH",
+          "kind": "shield",
+          "value": 12
+        }
+      }
+    ],
+    [
+      {
+        "name": "MEGATRON",
+        "sub": "Decepticon leader",
+        "color": "#e04a4a",
+        "bio": "The ruthless leader of the Decepticons.",
+        "ability": {
+          "name": "FUSION CANNON",
+          "kind": "blast",
+          "value": 30
+        }
+      },
+      {
+        "name": "STARSCREAM",
+        "sub": "Air commander",
+        "color": "#ff8a1f",
+        "bio": "A seeker who wants to lead the Decepticons.",
+        "ability": {
+          "name": "BETRAYAL",
+          "kind": "steal",
+          "value": 12
+        }
+      },
+      {
+        "name": "SOUNDWAVE",
+        "sub": "Communications",
+        "color": "#ff3b1f",
+        "bio": "The Decepticons' communications officer.",
+        "ability": {
+          "name": "SIGNAL JAM",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "SHOCKWAVE",
+        "sub": "Scientist",
+        "color": "#c2183a",
+        "bio": "A cold, logical Decepticon scientist.",
+        "ability": {
+          "name": "LOGIC",
+          "kind": "freeze",
+          "value": 6
+        }
+      },
+      {
+        "name": "SKYWARP",
+        "sub": "Seeker",
+        "color": "#f2c230",
+        "bio": "A fast Decepticon seeker.",
+        "ability": {
+          "name": "WARP",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "THUNDERCRACKER",
+        "sub": "Seeker",
+        "color": "#d9632b",
+        "bio": "A Decepticon seeker with a loud sonic boom.",
+        "ability": {
+          "name": "SONIC BOOM",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "DEVASTATOR",
+        "sub": "Combiner",
+        "color": "#ff5fa8",
+        "bio": "A giant formed by the Constructicons combining.",
+        "ability": {
+          "name": "COMBINE",
+          "kind": "addball",
+          "value": 2
+        }
+      },
+      {
+        "name": "BARRICADE",
+        "sub": "Police car",
+        "color": "#c9a227",
+        "bio": "A Decepticon who disguises himself as a police car.",
+        "ability": {
+          "name": "ROAD BLOCK",
+          "kind": "shield",
+          "value": 10
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "CYBERTRON"
+    },
+    {
+      "name": "EARTH"
+    },
+    {
+      "name": "THE ARK"
+    },
+    {
+      "name": "IACON"
+    },
+    {
+      "name": "KAON"
+    }
+  ]
+}

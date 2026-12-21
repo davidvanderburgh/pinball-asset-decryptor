@@ -1,0 +1,215 @@
+{
+  "game": "Elvira's House of Horrors",
+  "about": "PAD-2251: Elvira and her haunted house crew fight the classic movie creatures on Elvira's House of Horrors.",
+  "title": "SPLIT FLIPPER SPOOK BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR HOST"
+    },
+    {
+      "title": "CHOOSE YOUR MONSTER"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "ELVIRA",
+        "sub": "Mistress of the Dark",
+        "color": "#2563eb",
+        "bio": "The horror host with big black hair and a sharp wit.",
+        "ability": {
+          "name": "WISECRACK",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "BLACK CAT",
+        "sub": "Spooky pet",
+        "color": "#0ea5e9",
+        "bio": "A black cat that stares down any creature.",
+        "ability": {
+          "name": "SPOOKY STARE",
+          "kind": "freeze",
+          "value": 4
+        }
+      },
+      {
+        "name": "WITCH",
+        "sub": "House guest",
+        "color": "#06b6d4",
+        "bio": "A witch with a broom and a spell for every problem.",
+        "ability": {
+          "name": "WARD SPELL",
+          "kind": "shield",
+          "value": 12
+        }
+      },
+      {
+        "name": "GONK",
+        "sub": "Elvira's poodle",
+        "color": "#14b8a6",
+        "bio": "Elvira's pet poodle, a very good dog.",
+        "ability": {
+          "name": "GOOD DOG",
+          "kind": "heal",
+          "value": 30
+        }
+      },
+      {
+        "name": "SKELETON",
+        "sub": "House guest",
+        "color": "#3b82f6",
+        "bio": "A bony resident of the house who loves to rattle.",
+        "ability": {
+          "name": "BONE RATTLE",
+          "kind": "double",
+          "value": 15
+        }
+      },
+      {
+        "name": "GHOST",
+        "sub": "House guest",
+        "color": "#6366f1",
+        "bio": "A friendly ghost that drifts through the walls.",
+        "ability": {
+          "name": "GHOSTLY GLOW",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "RAVEN",
+        "sub": "Spooky bird",
+        "color": "#38bdf8",
+        "bio": "A raven that loves anything shiny.",
+        "ability": {
+          "name": "SHINY THING",
+          "kind": "steal",
+          "value": 8
+        }
+      },
+      {
+        "name": "SPIDER",
+        "sub": "Web spinner",
+        "color": "#1e40af",
+        "bio": "A big spider that spins a web to trap its foes.",
+        "ability": {
+          "name": "WEB OF DREAMS",
+          "kind": "mind",
+          "value": 10
+        }
+      }
+    ],
+    [
+      {
+        "name": "VAMPIRE",
+        "sub": "Bloodsucker",
+        "color": "#dc2626",
+        "bio": "A caped creature of the night that drinks blood.",
+        "ability": {
+          "name": "BLOOD DRAIN",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "WOLFMAN",
+        "sub": "Beast",
+        "color": "#f97316",
+        "bio": "A man who becomes a wolf at the full moon.",
+        "ability": {
+          "name": "FULL MOON",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "ZOMBIE",
+        "sub": "Walking dead",
+        "color": "#e11d48",
+        "bio": "A slow, shambling corpse that keeps coming back.",
+        "ability": {
+          "name": "RISE AGAIN",
+          "kind": "addball",
+          "value": 2
+        }
+      },
+      {
+        "name": "MUMMY",
+        "sub": "Tomb dweller",
+        "color": "#ea580c",
+        "bio": "An ancient corpse wrapped in bandages.",
+        "ability": {
+          "name": "WRAPPED TIGHT",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "GARGOYLE",
+        "sub": "Stone guard",
+        "color": "#be123c",
+        "bio": "A stone monster that comes alive at night.",
+        "ability": {
+          "name": "STONE GRAB",
+          "kind": "steal",
+          "value": 15
+        }
+      },
+      {
+        "name": "FRANKIE",
+        "sub": "Frankenstein's monster",
+        "color": "#fb923c",
+        "bio": "A stitched-together monster brought to life by lightning.",
+        "ability": {
+          "name": "LIGHTNING JOLT",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "SWAMP CREATURE",
+        "sub": "Lagoon monster",
+        "color": "#b91c1c",
+        "bio": "A scaly monster from the swamp.",
+        "ability": {
+          "name": "SCALY HIDE",
+          "kind": "shield",
+          "value": 8
+        }
+      },
+      {
+        "name": "DEMON",
+        "sub": "Fiend",
+        "color": "#f43f5e",
+        "bio": "A horned fiend from the fiery depths.",
+        "ability": {
+          "name": "HELLISH HEAL",
+          "kind": "heal",
+          "value": 30
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "THE MANSION"
+    },
+    {
+      "name": "THE CRYPT"
+    },
+    {
+      "name": "THE DUNGEON"
+    },
+    {
+      "name": "THE LABORATORY"
+    },
+    {
+      "name": "THE GRAVEYARD"
+    },
+    {
+      "name": "THE ATTIC"
+    }
+  ]
+}

@@ -1,0 +1,215 @@
+{
+  "game": "James Bond 007",
+  "about": "PAD-2251: Player 1 picks Bond or an MI6 ally, player 2 picks a villain or henchman from the Bond films.",
+  "title": "SPLIT FLIPPER SPY BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR AGENT"
+    },
+    {
+      "title": "CHOOSE YOUR VILLAIN"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "JAMES BOND",
+        "sub": "Agent 007",
+        "color": "#1fadad",
+        "bio": "A British secret agent with a licence to kill.",
+        "ability": {
+          "name": "LICENCE TO KILL",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "M",
+        "sub": "Head of MI6",
+        "color": "#26bdd9",
+        "bio": "The head of MI6, who sends Bond on his missions.",
+        "ability": {
+          "name": "ORDERS",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "Q",
+        "sub": "Quartermaster",
+        "color": "#52b4e0",
+        "bio": "MI6's gadget master, who supplies Bond with the tools of his trade.",
+        "ability": {
+          "name": "Q GADGET",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "MONEYPENNY",
+        "sub": "M's secretary",
+        "color": "#1f6bad",
+        "bio": "M's secretary, who greets Bond with a smile.",
+        "ability": {
+          "name": "SHARP WIT",
+          "kind": "freeze",
+          "value": 4
+        }
+      },
+      {
+        "name": "FELIX LEITER",
+        "sub": "CIA friend",
+        "color": "#266bd9",
+        "bio": "Bond's friend at the CIA.",
+        "ability": {
+          "name": "CIA BACKUP",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "VESPER LYND",
+        "sub": "Treasury accountant",
+        "color": "#5272e0",
+        "bio": "The Treasury accountant who goes with Bond to the casino.",
+        "ability": {
+          "name": "CASINO STAKES",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "HONEY RYDER",
+        "sub": "Dr. No",
+        "color": "#1f29ad",
+        "bio": "A shell diver Bond meets on the beach in Dr. No.",
+        "ability": {
+          "name": "DIVER'S KNIFE",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "PUSSY GALORE",
+        "sub": "Goldfinger",
+        "color": "#3526d9",
+        "bio": "The pilot who leads a flying team in Goldfinger.",
+        "ability": {
+          "name": "FLYING CIRCUS",
+          "kind": "addball",
+          "value": 1
+        }
+      }
+    ],
+    [
+      {
+        "name": "DR NO",
+        "sub": "Dr. No",
+        "color": "#ad1f1f",
+        "bio": "A villain with metal hands who plots from a Caribbean island.",
+        "ability": {
+          "name": "METAL HANDS",
+          "kind": "blast",
+          "value": 30
+        }
+      },
+      {
+        "name": "GOLDFINGER",
+        "sub": "Goldfinger",
+        "color": "#d93c26",
+        "bio": "A gold-obsessed villain who plots to attack Fort Knox.",
+        "ability": {
+          "name": "GOLD RUSH",
+          "kind": "steal",
+          "value": 15
+        }
+      },
+      {
+        "name": "BLOFELD",
+        "sub": "SPECTRE chief",
+        "color": "#e07452",
+        "bio": "The head of SPECTRE, with a white cat on his lap.",
+        "ability": {
+          "name": "SPECTRE PLOT",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "ODDJOB",
+        "sub": "Goldfinger's henchman",
+        "color": "#ad521f",
+        "bio": "Goldfinger's silent henchman, who throws a steel-rimmed bowler hat.",
+        "ability": {
+          "name": "BOWLER HAT",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "JAWS",
+        "sub": "Henchman",
+        "color": "#d97c26",
+        "bio": "A giant henchman with steel teeth.",
+        "ability": {
+          "name": "STEEL TEETH",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "SCARAMANGA",
+        "sub": "The Man with the Golden Gun",
+        "color": "#e0a752",
+        "bio": "A hired killer who uses a golden gun.",
+        "ability": {
+          "name": "GOLDEN GUN",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "LE CHIFFRE",
+        "sub": "Casino Royale",
+        "color": "#ad851f",
+        "bio": "A banker to terrorists who weeps blood.",
+        "ability": {
+          "name": "HIGH STAKES",
+          "kind": "heal",
+          "value": 20
+        }
+      },
+      {
+        "name": "ROSA KLEBB",
+        "sub": "From Russia with Love",
+        "color": "#d9bc26",
+        "bio": "A SPECTRE agent with a poisoned blade in her shoe.",
+        "ability": {
+          "name": "POISON BLADE",
+          "kind": "freeze",
+          "value": 5
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "LONDON"
+    },
+    {
+      "name": "FORT KNOX"
+    },
+    {
+      "name": "MI6"
+    },
+    {
+      "name": "JAMAICA"
+    },
+    {
+      "name": "CASINO ROYALE"
+    },
+    {
+      "name": "SKYFALL"
+    }
+  ]
+}

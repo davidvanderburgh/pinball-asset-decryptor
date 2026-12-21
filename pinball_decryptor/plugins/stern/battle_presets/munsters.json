@@ -1,0 +1,215 @@
+{
+  "game": "The Munsters",
+  "about": "PAD-2251: The Munster family fights the monsters, rivals and troublemakers of Mockingbird Lane.",
+  "title": "SPLIT FLIPPER SPOOK BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR MUNSTER"
+    },
+    {
+      "title": "CHOOSE YOUR FOE"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "HERMAN",
+        "sub": "Head of the family",
+        "color": "#1e66ff",
+        "bio": "A big, gentle, Frankenstein-like father who loves his family.",
+        "ability": {
+          "name": "BIG SMASH",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "LILY",
+        "sub": "Mother of the house",
+        "color": "#3a86ff",
+        "bio": "A kind vampire mother who rules the house with a smile.",
+        "ability": {
+          "name": "VAMPIRE GAZE",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "GRANDPA",
+        "sub": "Count of Transylvania",
+        "color": "#4cc9f0",
+        "bio": "A scheming old vampire who loves potions and gadgets.",
+        "ability": {
+          "name": "POTION",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "EDDIE",
+        "sub": "The werewolf boy",
+        "color": "#2a9d8f",
+        "bio": "The family's young son, a little werewolf who loves school.",
+        "ability": {
+          "name": "WOLF HOWL",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "MARILYN",
+        "sub": "The plain niece",
+        "color": "#5390d9",
+        "bio": "A kind niece who is the normal one in the family.",
+        "ability": {
+          "name": "SWEET SMILE",
+          "kind": "heal",
+          "value": 20
+        }
+      },
+      {
+        "name": "SPOT",
+        "sub": "Pet dragon",
+        "color": "#0077b6",
+        "bio": "The family's pet dragon who lives under the stairs.",
+        "ability": {
+          "name": "FIRE BREATH",
+          "kind": "blast",
+          "value": 15
+        }
+      },
+      {
+        "name": "DRAG-U-LA",
+        "sub": "Grandpa's dragster",
+        "color": "#7aa7ff",
+        "bio": "A coffin-shaped racing car built by Grandpa.",
+        "ability": {
+          "name": "COFFIN RACER",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "MUNSTER KOACH",
+        "sub": "The family hot rod",
+        "color": "#00b4d8",
+        "bio": "The family's long, strange hearse-like car.",
+        "ability": {
+          "name": "ROAD HOG",
+          "kind": "shield",
+          "value": 10
+        }
+      }
+    ],
+    [
+      {
+        "name": "MR GATEMAN",
+        "sub": "Herman's boss",
+        "color": "#e63946",
+        "bio": "The funeral parlor boss who has no idea what his employee is.",
+        "ability": {
+          "name": "FIRE HERMAN",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "DR DUDLEY",
+        "sub": "The family doctor",
+        "color": "#ff6b35",
+        "bio": "A doctor who tries to treat the family.",
+        "ability": {
+          "name": "HOUSE CALL",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "ANGRY MOB",
+        "sub": "Pitchfork crowd",
+        "color": "#d00000",
+        "bio": "A crowd with torches who are always afraid of monsters.",
+        "ability": {
+          "name": "TORCH RUSH",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "MAD SCIENTIST",
+        "sub": "Lab madman",
+        "color": "#f77f00",
+        "bio": "A mad scientist from the old stories of monsters.",
+        "ability": {
+          "name": "LAB MAGIC",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "SWAMP BEAST",
+        "sub": "Creature of the mud",
+        "color": "#ff4d6d",
+        "bio": "A stinking creature that stalks the dark marsh.",
+        "ability": {
+          "name": "MUD SLAM",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "MUMMY",
+        "sub": "Wrapped wanderer",
+        "color": "#9d0208",
+        "bio": "An old wrapped monster from the tomb.",
+        "ability": {
+          "name": "CURSE",
+          "kind": "freeze",
+          "value": 6
+        }
+      },
+      {
+        "name": "GHOUL",
+        "sub": "Grave lurker",
+        "color": "#fb5607",
+        "bio": "A pale lurker that hangs about the graveyard.",
+        "ability": {
+          "name": "GRAVE CHILL",
+          "kind": "shield",
+          "value": 8
+        }
+      },
+      {
+        "name": "GRAVE ROBBER",
+        "sub": "Night thief",
+        "color": "#ffba08",
+        "bio": "A thief who sneaks into the graveyard at night.",
+        "ability": {
+          "name": "SNATCH",
+          "kind": "addball",
+          "value": 1
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "MOCKINGBIRD LN"
+    },
+    {
+      "name": "DUNGEON"
+    },
+    {
+      "name": "LABORATORY"
+    },
+    {
+      "name": "GRAVEYARD"
+    },
+    {
+      "name": "FUNERAL HOME"
+    },
+    {
+      "name": "DRAG STRIP"
+    }
+  ]
+}

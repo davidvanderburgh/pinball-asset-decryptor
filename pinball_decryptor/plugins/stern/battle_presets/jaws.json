@@ -1,0 +1,212 @@
+{
+  "game": "Jaws",
+  "about": "PAD-2251: Player 1 picks one of Amity's shark hunters, player 2 picks the shark or one of the sea's dangers.",
+  "title": "SPLIT FLIPPER SHARK BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR HUNTER"
+    },
+    {
+      "title": "CHOOSE YOUR DANGER"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "BRODY",
+        "sub": "Chief of Amity police",
+        "color": "#1fadad",
+        "bio": "The police chief, afraid of the water, who must face the shark.",
+        "ability": {
+          "name": "SHOTGUN",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "QUINT",
+        "sub": "Shark hunter",
+        "color": "#26bdd9",
+        "bio": "A grizzled shark hunter and captain of the Orca, who survived the USS Indianapolis.",
+        "ability": {
+          "name": "HARPOON",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "HOOPER",
+        "sub": "Oceanographer",
+        "color": "#52b4e0",
+        "bio": "A young oceanographer who knows sharks and goes down in a cage.",
+        "ability": {
+          "name": "SHARK CAGE",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "ELLEN BRODY",
+        "sub": "Chief's wife",
+        "color": "#1f6bad",
+        "bio": "The chief's wife, who worries for her family and for Amity.",
+        "ability": {
+          "name": "CLEAR HEAD",
+          "kind": "heal",
+          "value": 20
+        }
+      },
+      {
+        "name": "HENDRICKS",
+        "sub": "Deputy",
+        "color": "#266bd9",
+        "bio": "Amity's deputy, who helps the chief keep the beach in order.",
+        "ability": {
+          "name": "BEACH CLOSED",
+          "kind": "freeze",
+          "value": 4
+        }
+      },
+      {
+        "name": "MIKE BRODY",
+        "sub": "Chief's son",
+        "color": "#5272e0",
+        "bio": "The chief's eldest son, who loves to sail.",
+        "ability": {
+          "name": "SAILING SKILLS",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "MAYOR VAUGHN",
+        "sub": "Mayor of Amity",
+        "color": "#1f29ad",
+        "bio": "The mayor, who wanted the beaches kept open.",
+        "ability": {
+          "name": "KEEP OPEN",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "THE ORCA",
+        "sub": "Quint's boat",
+        "color": "#3526d9",
+        "bio": "Quint's fishing boat, which goes out to hunt the shark.",
+        "ability": {
+          "name": "FULL STEAM",
+          "kind": "addball",
+          "value": 1
+        }
+      }
+    ],
+    [
+      {
+        "name": "GREAT WHITE",
+        "sub": "The shark",
+        "color": "#ad1f1f",
+        "bio": "A huge great white shark that stalks the waters off Amity.",
+        "ability": {
+          "name": "MAN EATER",
+          "kind": "blast",
+          "value": 30
+        }
+      },
+      {
+        "name": "TIGER SHARK",
+        "sub": "The first catch",
+        "color": "#d93c26",
+        "bio": "A tiger shark caught by local fishermen, but not the right one.",
+        "ability": {
+          "name": "WRONG SHARK",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "JAWS 2 SHARK",
+        "sub": "Another great white",
+        "color": "#e07452",
+        "bio": "Another great white that comes back to Amity.",
+        "ability": {
+          "name": "REVENGE",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "BARRELS",
+        "sub": "Quint's barrels",
+        "color": "#ad521f",
+        "bio": "The yellow barrels that the shark drags beneath the waves.",
+        "ability": {
+          "name": "DRAG UNDER",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "SEA STORM",
+        "sub": "Dark weather",
+        "color": "#d97c26",
+        "bio": "A hard sea that tests every boat.",
+        "ability": {
+          "name": "HEAVY SWELL",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "RIPTIDE",
+        "sub": "Beach danger",
+        "color": "#e0a752",
+        "bio": "A hidden current that pulls swimmers away from shore.",
+        "ability": {
+          "name": "UNDERTOW",
+          "kind": "mind",
+          "value": 6
+        }
+      },
+      {
+        "name": "DEEP WATER",
+        "sub": "The open sea",
+        "color": "#ad851f",
+        "bio": "Miles of open water with nowhere to go.",
+        "ability": {
+          "name": "NO LAND",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "AIR TANK",
+        "sub": "Scuba tank",
+        "color": "#d9bc26",
+        "bio": "The tank that Brody finally uses to end the shark.",
+        "ability": {
+          "name": "BIG BANG",
+          "kind": "heal",
+          "value": 25
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "AMITY ISLAND"
+    },
+    {
+      "name": "AMITY BEACH"
+    },
+    {
+      "name": "THE HARBOR"
+    },
+    {
+      "name": "THE ORCA"
+    },
+    {
+      "name": "OPEN SEA"
+    }
+  ]
+}

@@ -1,0 +1,215 @@
+{
+  "game": "Teenage Mutant Ninja Turtles",
+  "about": "PAD-2251: The Turtles and their allies fight Shredder, the Foot Clan and the mutant villains.",
+  "title": "SPLIT FLIPPER NINJA BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR HERO"
+    },
+    {
+      "title": "CHOOSE YOUR FOE"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "LEONARDO",
+        "sub": "Leader, twin katanas",
+        "color": "#1e66ff",
+        "bio": "The leader of the Turtles, in blue, who fights with two katanas.",
+        "ability": {
+          "name": "KATANA CUT",
+          "kind": "blast",
+          "value": 15
+        }
+      },
+      {
+        "name": "DONATELLO",
+        "sub": "Brains, bo staff",
+        "color": "#3a86ff",
+        "bio": "The Turtle in purple who builds gadgets and fights with a bo staff.",
+        "ability": {
+          "name": "BO STAFF",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "RAPHAEL",
+        "sub": "Hothead, twin sai",
+        "color": "#4cc9f0",
+        "bio": "The Turtle in red with a short temper and a pair of sai.",
+        "ability": {
+          "name": "SAI STRIKE",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "MICHELANGELO",
+        "sub": "Party dude, nunchucks",
+        "color": "#2a9d8f",
+        "bio": "The Turtle in orange who loves pizza and fights with nunchucks.",
+        "ability": {
+          "name": "NUNCHUCKS",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "SPLINTER",
+        "sub": "Sensei",
+        "color": "#5390d9",
+        "bio": "The wise rat who trains the Turtles in ninjutsu.",
+        "ability": {
+          "name": "WISE WORDS",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "APRIL O'NEIL",
+        "sub": "News reporter",
+        "color": "#0077b6",
+        "bio": "A reporter who becomes a friend of the Turtles.",
+        "ability": {
+          "name": "NEWS FLASH",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "CASEY JONES",
+        "sub": "Vigilante",
+        "color": "#7aa7ff",
+        "bio": "A hockey-mask vigilante who fights with sports gear.",
+        "ability": {
+          "name": "HOCKEY STICK",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "LEATHERHEAD",
+        "sub": "Mutant gator",
+        "color": "#00b4d8",
+        "bio": "A big mutant gator who fights beside the Turtles.",
+        "ability": {
+          "name": "GATOR BITE",
+          "kind": "heal",
+          "value": 20
+        }
+      }
+    ],
+    [
+      {
+        "name": "SHREDDER",
+        "sub": "Foot Clan leader",
+        "color": "#e63946",
+        "bio": "The blade-armored master of the Foot Clan and the Turtles' arch enemy.",
+        "ability": {
+          "name": "BLADE ARMOR",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "KRANG",
+        "sub": "Brain from Dimension X",
+        "color": "#ff6b35",
+        "bio": "A talking brain from Dimension X in a robot body.",
+        "ability": {
+          "name": "ANDROID BODY",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "BEBOP",
+        "sub": "Warthog thug",
+        "color": "#d00000",
+        "bio": "A mutant warthog thug with a mohawk.",
+        "ability": {
+          "name": "BIG HOG",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "ROCKSTEADY",
+        "sub": "Rhino thug",
+        "color": "#f77f00",
+        "bio": "A mutant rhino thug, strong and slow-witted.",
+        "ability": {
+          "name": "HORN CHARGE",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "BAXTER FLY",
+        "sub": "Mad scientist",
+        "color": "#ff4d6d",
+        "bio": "A scientist who becomes a mutant fly.",
+        "ability": {
+          "name": "FLY SWARM",
+          "kind": "addball",
+          "value": 1
+        }
+      },
+      {
+        "name": "FOOT SOLDIER",
+        "sub": "Ninja trooper",
+        "color": "#9d0208",
+        "bio": "A ninja trooper of the Foot Clan, who fights in numbers.",
+        "ability": {
+          "name": "NINJA SQUAD",
+          "kind": "lightall",
+          "value": 8
+        }
+      },
+      {
+        "name": "RAT KING",
+        "sub": "Sewer lord",
+        "color": "#fb5607",
+        "bio": "A ruler of the sewer rats.",
+        "ability": {
+          "name": "RAT SWARM",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "TOKKA",
+        "sub": "Mutant snapper",
+        "color": "#ffba08",
+        "bio": "A giant mutant turtle who fights for Shredder.",
+        "ability": {
+          "name": "SHELL SLAM",
+          "kind": "freeze",
+          "value": 6
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "NEW YORK"
+    },
+    {
+      "name": "SEWERS"
+    },
+    {
+      "name": "TECHNODROME"
+    },
+    {
+      "name": "CHANNEL 6"
+    },
+    {
+      "name": "DIMENSION X"
+    },
+    {
+      "name": "SHREDDER LAIR"
+    }
+  ]
+}

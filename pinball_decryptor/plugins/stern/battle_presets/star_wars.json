@@ -1,0 +1,215 @@
+{
+  "game": "Star Wars",
+  "about": "PAD-2251: Jedi and Rebels fight the Sith and the Empire.",
+  "title": "SPLIT FLIPPER SABER BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR HERO"
+    },
+    {
+      "title": "CHOOSE YOUR FOE"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "LUKE SKYWALKER",
+        "sub": "Jedi Knight",
+        "color": "#1e66ff",
+        "bio": "A farm boy from Tatooine who becomes a Jedi.",
+        "ability": {
+          "name": "LIGHTSABER",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "PRINCESS LEIA",
+        "sub": "Rebel leader",
+        "color": "#3a86ff",
+        "bio": "A Rebel leader and senator, sharp and brave.",
+        "ability": {
+          "name": "BLASTER",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "HAN SOLO",
+        "sub": "Smuggler",
+        "color": "#4cc9f0",
+        "bio": "A smuggler who flies the Millennium Falcon.",
+        "ability": {
+          "name": "KESSEL RUN",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "OBI-WAN",
+        "sub": "Jedi Master",
+        "color": "#2a9d8f",
+        "bio": "A Jedi Master who lives as a hermit on Tatooine.",
+        "ability": {
+          "name": "JEDI MIND",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "YODA",
+        "sub": "Jedi Grand Master",
+        "color": "#5390d9",
+        "bio": "A tiny Jedi Master who lived for about 900 years.",
+        "ability": {
+          "name": "FORCE LIFT",
+          "kind": "freeze",
+          "value": 6
+        }
+      },
+      {
+        "name": "CHEWBACCA",
+        "sub": "Wookiee co-pilot",
+        "color": "#0077b6",
+        "bio": "Han Solo's Wookiee co-pilot, strong and loyal, with a bowcaster.",
+        "ability": {
+          "name": "BOWCASTER",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "REY",
+        "sub": "Scavenger of Jakku",
+        "color": "#7aa7ff",
+        "bio": "A scavenger from Jakku who learns the Force.",
+        "ability": {
+          "name": "FORCE HEAL",
+          "kind": "heal",
+          "value": 20
+        }
+      },
+      {
+        "name": "MACE WINDU",
+        "sub": "Jedi Master",
+        "color": "#00b4d8",
+        "bio": "A Jedi Master with a purple lightsaber.",
+        "ability": {
+          "name": "PURPLE BLADE",
+          "kind": "shield",
+          "value": 10
+        }
+      }
+    ],
+    [
+      {
+        "name": "DARTH VADER",
+        "sub": "Dark Lord of the Sith",
+        "color": "#e63946",
+        "bio": "A masked Sith Lord who serves the Emperor.",
+        "ability": {
+          "name": "FORCE CHOKE",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "EMPEROR",
+        "sub": "Palpatine",
+        "color": "#ff6b35",
+        "bio": "The Sith Lord who rules the Empire and shoots Force lightning.",
+        "ability": {
+          "name": "LIGHTNING",
+          "kind": "blast",
+          "value": 35
+        }
+      },
+      {
+        "name": "DARTH MAUL",
+        "sub": "Sith Apprentice",
+        "color": "#d00000",
+        "bio": "A Sith with a double-bladed lightsaber.",
+        "ability": {
+          "name": "DOUBLE BLADE",
+          "kind": "double",
+          "value": 15
+        }
+      },
+      {
+        "name": "COUNT DOOKU",
+        "sub": "Sith Lord",
+        "color": "#f77f00",
+        "bio": "A Sith with a curved-hilt lightsaber and Force lightning.",
+        "ability": {
+          "name": "DARK LORD",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "BOBA FETT",
+        "sub": "Bounty hunter",
+        "color": "#ff4d6d",
+        "bio": "A bounty hunter in Mandalorian armor with a jet pack.",
+        "ability": {
+          "name": "SLAVE I",
+          "kind": "addball",
+          "value": 1
+        }
+      },
+      {
+        "name": "TARKIN",
+        "sub": "Grand Moff",
+        "color": "#9d0208",
+        "bio": "The Imperial officer who commands the Death Star.",
+        "ability": {
+          "name": "DEATH STAR",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "KYLO REN",
+        "sub": "Dark side warrior",
+        "color": "#fb5607",
+        "bio": "A dark side warrior with a crossguard lightsaber.",
+        "ability": {
+          "name": "CROSSGUARD",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "STORMTROOPER",
+        "sub": "Imperial soldier",
+        "color": "#ffba08",
+        "bio": "A white-armored Imperial soldier.",
+        "ability": {
+          "name": "SQUAD FIRE",
+          "kind": "steal",
+          "value": 8
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "TATOOINE"
+    },
+    {
+      "name": "DEATH STAR"
+    },
+    {
+      "name": "HOTH"
+    },
+    {
+      "name": "ENDOR"
+    },
+    {
+      "name": "NABOO"
+    },
+    {
+      "name": "CORUSCANT"
+    }
+  ]
+}

@@ -1,0 +1,215 @@
+{
+  "game": "Avengers: Infinity Quest",
+  "about": "PAD-2251: Earth's heroes fight Thanos, his Black Order and other Avengers foes on Avengers: Infinity Quest.",
+  "title": "SPLIT FLIPPER HERO BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR HERO"
+    },
+    {
+      "title": "CHOOSE YOUR FOE"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "IRON MAN",
+        "sub": "Tony Stark",
+        "color": "#2563eb",
+        "bio": "A genius inventor in a flying armor suit. His repulsors hit hard.",
+        "ability": {
+          "name": "REPULSOR BLAST",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "DOCTOR STRANGE",
+        "sub": "Sorcerer Supreme",
+        "color": "#0ea5e9",
+        "bio": "A former surgeon who learned the mystic arts and guards Earth from magic threats.",
+        "ability": {
+          "name": "MYSTIC BONDS",
+          "kind": "freeze",
+          "value": 4
+        }
+      },
+      {
+        "name": "CAPT AMERICA",
+        "sub": "Steve Rogers",
+        "color": "#06b6d4",
+        "bio": "A super soldier who fights with a shield that blocks nearly anything.",
+        "ability": {
+          "name": "SHIELD WALL",
+          "kind": "shield",
+          "value": 12
+        }
+      },
+      {
+        "name": "HULK",
+        "sub": "Bruce Banner",
+        "color": "#14b8a6",
+        "bio": "A scientist who becomes a huge green brute when angry. He heals very fast.",
+        "ability": {
+          "name": "GAMMA HEALING",
+          "kind": "heal",
+          "value": 30
+        }
+      },
+      {
+        "name": "THOR",
+        "sub": "God of Thunder",
+        "color": "#3b82f6",
+        "bio": "An Asgardian prince who wields lightning and a mighty axe.",
+        "ability": {
+          "name": "STORMBREAKER",
+          "kind": "double",
+          "value": 15
+        }
+      },
+      {
+        "name": "HAWKEYE",
+        "sub": "Clint Barton",
+        "color": "#6366f1",
+        "bio": "An archer who almost never misses.",
+        "ability": {
+          "name": "NEVER MISSES",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "BLACK WIDOW",
+        "sub": "Natasha Romanoff",
+        "color": "#38bdf8",
+        "bio": "A master spy and fighter who gets what she wants without being seen.",
+        "ability": {
+          "name": "SPY'S TRICK",
+          "kind": "steal",
+          "value": 8
+        }
+      },
+      {
+        "name": "SPIDER-MAN",
+        "sub": "Peter Parker",
+        "color": "#1e40af",
+        "bio": "A young hero with spider powers who swings through New York.",
+        "ability": {
+          "name": "WEB TANGLE",
+          "kind": "mind",
+          "value": 10
+        }
+      }
+    ],
+    [
+      {
+        "name": "THANOS",
+        "sub": "The Mad Titan",
+        "color": "#dc2626",
+        "bio": "A Titan who wants all the Infinity Stones and the power they give.",
+        "ability": {
+          "name": "STONE POWER",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "EBONY MAW",
+        "sub": "Black Order",
+        "color": "#f97316",
+        "bio": "A Black Order servant who moves objects with his mind.",
+        "ability": {
+          "name": "TELEKINESIS",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "OUTRIDERS",
+        "sub": "Thanos's army",
+        "color": "#e11d48",
+        "bio": "Savage alien creatures that attack in huge swarms.",
+        "ability": {
+          "name": "SWARM",
+          "kind": "addball",
+          "value": 2
+        }
+      },
+      {
+        "name": "CULL OBSIDIAN",
+        "sub": "Black Order",
+        "color": "#ea580c",
+        "bio": "A giant, heavy brute of the Black Order.",
+        "ability": {
+          "name": "CRUSHING WEIGHT",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "PROXIMA",
+        "sub": "Proxima Midnight",
+        "color": "#be123c",
+        "bio": "A Black Order warrior who fights with a spear.",
+        "ability": {
+          "name": "CRUEL SPEAR",
+          "kind": "steal",
+          "value": 15
+        }
+      },
+      {
+        "name": "CORVUS GLAIVE",
+        "sub": "Black Order",
+        "color": "#fb923c",
+        "bio": "A Black Order warrior who fights with a glaive.",
+        "ability": {
+          "name": "GLAIVE STRIKE",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "RED SKULL",
+        "sub": "Stone keeper",
+        "color": "#b91c1c",
+        "bio": "A villain who guards a Stone on the planet Vormir.",
+        "ability": {
+          "name": "KEEPER'S VEIL",
+          "kind": "shield",
+          "value": 8
+        }
+      },
+      {
+        "name": "ULTRON",
+        "sub": "Artificial villain",
+        "color": "#f43f5e",
+        "bio": "An AI who builds himself new bodies and wants to end humanity.",
+        "ability": {
+          "name": "REBUILD",
+          "kind": "heal",
+          "value": 30
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "NEW YORK"
+    },
+    {
+      "name": "WAKANDA"
+    },
+    {
+      "name": "TITAN"
+    },
+    {
+      "name": "AVENGERS HQ"
+    },
+    {
+      "name": "ASGARD"
+    },
+    {
+      "name": "KNOWHERE"
+    }
+  ]
+}

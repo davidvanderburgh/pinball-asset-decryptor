@@ -659,7 +659,7 @@ def _sidx_new_files(reader, jobs, work, log):
 def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, hand_setting=0, saved_setting=0,
                 cvd_setting=0, spk_setting=0, diff_setting=0, coop_rows=None, comp_setting=0, video_setting=0,
                 history_setting=0, shared_cfg="", boot_cfg="", practice=None, online_setting=0,
-                scene_sets=None, image_setting=0):
+                scene_sets=None, image_setting=0, battle_rows=None):
     """PAD-1272: ``(plan, remove)`` - the project's modes for this card, and its score
     feed (:func:`.spike3_modes.plan`, or None), and whether the card carries an
     earlier build's modes that this build, with none, takes off.  A mode that
@@ -675,7 +675,8 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
                                   video_setting=video_setting, history_setting=history_setting,
                                   shared_cfg=shared_cfg, boot_cfg=boot_cfg, practice=practice,
                                   online_setting=online_setting,                      # PAD-2142
-                                  scene_sets=scene_sets, image_setting=image_setting)   # PAD-2144
+                                  scene_sets=scene_sets, image_setting=image_setting,   # PAD-2144
+                                  battle_rows=battle_rows)                            # PAD-2251
     except MW.ModeWriteError as e:
         raise PipelineError("Encode", "Modes: %s. Nothing was written." % e) from None
     if mplan is not None:
@@ -839,13 +840,15 @@ def write_card(original_path, assets_dir, output_path, log=None,
                     if menu is not None and menu.live(MS.MODE_SELECT) else {})
         image_setting = menu.live(MS.IMAGE_SET) if menu is not None else 0          # PAD-2144
         online_setting = menu.live(MS.ONLINE_COOP) if menu is not None else 0      # PAD-2142
+        battle_rows = spike3_menu.battle_live(menu)                                 # PAD-2251
         mplan, mremove = _plan_modes(assets_dir, reader, work, log, coop_setting=coop_setting,
                                      coop_ok=coop_ok, hand_setting=hand_setting, saved_setting=saved_setting,
                                      cvd_setting=cvd_setting, spk_setting=spk_setting, diff_setting=diff_setting,
                                      coop_rows=coop_rows, comp_setting=comp_setting, video_setting=video_setting,
                                      history_setting=history_setting, shared_cfg=shared_cfg, boot_cfg=boot_cfg,
                                      practice=practice, online_setting=online_setting,
-                                     scene_sets=scene_sets, image_setting=image_setting)
+                                     scene_sets=scene_sets, image_setting=image_setting,
+                                     battle_rows=battle_rows)
         sounds = plan_sounds(reader, assets_dir, baseline, work, log, check,
                              adds=mplan.sound_adds if mplan is not None else None,
                              own_db=getattr(mplan, "own_db", None))

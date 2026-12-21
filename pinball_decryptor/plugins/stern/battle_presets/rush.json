@@ -1,0 +1,215 @@
+{
+  "game": "Rush",
+  "about": "PAD-2251: Song and album figures from Rush's music fight each other; the sides are song and album figures, not the band.",
+  "title": "SPLIT FLIPPER 2112 BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR HERO"
+    },
+    {
+      "title": "CHOOSE YOUR FOE"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "STARMAN",
+        "sub": "2112 emblem",
+        "color": "#1e66ff",
+        "bio": "The Starman is Rush's symbol, a figure before the red star.",
+        "ability": {
+          "name": "STAR POWER",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "BY-TOR",
+        "sub": "By-Tor and the Snow Dog",
+        "color": "#3a86ff",
+        "bio": "A knight of the Fly By Night song who fights the Snow Dog.",
+        "ability": {
+          "name": "SWORD STRIKE",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "TOM SAWYER",
+        "sub": "Modern day warrior",
+        "color": "#4cc9f0",
+        "bio": "The song's modern day warrior, a mean, mighty and strong rider.",
+        "ability": {
+          "name": "WARRIOR",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "RED BARCHETTA",
+        "sub": "Banned car, Moving Pictures",
+        "color": "#2a9d8f",
+        "bio": "The hidden car of the song, a fast ride through the country.",
+        "ability": {
+          "name": "FAST RUN",
+          "kind": "addball",
+          "value": 1
+        }
+      },
+      {
+        "name": "THE MAPLES",
+        "sub": "The Trees",
+        "color": "#5390d9",
+        "bio": "The maples of the song who want an equal share of light.",
+        "ability": {
+          "name": "SUNLIGHT",
+          "kind": "heal",
+          "value": 20
+        }
+      },
+      {
+        "name": "APOLLO",
+        "sub": "Hemispheres",
+        "color": "#0077b6",
+        "bio": "The god of reason in the Hemispheres song.",
+        "ability": {
+          "name": "REASON",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "THE TRAVELER",
+        "sub": "Xanadu",
+        "color": "#7aa7ff",
+        "bio": "The seeker in the song, who looks for the pleasure dome.",
+        "ability": {
+          "name": "PLEASURE DOME",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "THE OWL",
+        "sub": "Fly By Night cover",
+        "color": "#00b4d8",
+        "bio": "The snowy owl on the cover of Fly By Night.",
+        "ability": {
+          "name": "NIGHT FLIGHT",
+          "kind": "freeze",
+          "value": 5
+        }
+      }
+    ],
+    [
+      {
+        "name": "PRIESTS",
+        "sub": "Temples of Syrinx",
+        "color": "#e63946",
+        "bio": "The priests who rule the world of 2112 and ban old music.",
+        "ability": {
+          "name": "ONE VOICE",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "SNOW DOG",
+        "sub": "By-Tor and the Snow Dog",
+        "color": "#ff6b35",
+        "bio": "The beast who battles By-Tor in the Fly By Night song.",
+        "ability": {
+          "name": "SNOW BITE",
+          "kind": "freeze",
+          "value": 6
+        }
+      },
+      {
+        "name": "DIONYSUS",
+        "sub": "Hemispheres",
+        "color": "#d00000",
+        "bio": "The god of love in the Hemispheres song.",
+        "ability": {
+          "name": "WILD PARTY",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "THE OAKS",
+        "sub": "The Trees",
+        "color": "#f77f00",
+        "bio": "The oaks of the song who block the light from the maples.",
+        "ability": {
+          "name": "SHADE",
+          "kind": "blast",
+          "value": 15
+        }
+      },
+      {
+        "name": "CYGNUS X-1",
+        "sub": "Black hole voyage",
+        "color": "#ff4d6d",
+        "bio": "The black hole at the end of A Farewell to Kings voyage.",
+        "ability": {
+          "name": "BLACK HOLE",
+          "kind": "blast",
+          "value": 35
+        }
+      },
+      {
+        "name": "NECROMANCER",
+        "sub": "Caress of Steel",
+        "color": "#9d0208",
+        "bio": "A dark sorcerer of the song cycle on Caress of Steel.",
+        "ability": {
+          "name": "DARK SPELL",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "WITCH HUNTERS",
+        "sub": "Witch Hunt",
+        "color": "#fb5607",
+        "bio": "The angry crowd of the song, hunting in the night.",
+        "ability": {
+          "name": "TORCH MOB",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "RED STAR",
+        "sub": "Solar Federation",
+        "color": "#ffba08",
+        "bio": "The emblem of the Solar Federation in 2112.",
+        "ability": {
+          "name": "FEDERATION",
+          "kind": "lightall",
+          "value": 8
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "TEMPLE SYRINX"
+    },
+    {
+      "name": "XANADU"
+    },
+    {
+      "name": "THE FOREST"
+    },
+    {
+      "name": "DEEP SPACE"
+    },
+    {
+      "name": "HEMISPHERES"
+    },
+    {
+      "name": "THE CITY"
+    }
+  ]
+}

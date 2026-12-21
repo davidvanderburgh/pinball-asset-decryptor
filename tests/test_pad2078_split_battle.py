@@ -26,7 +26,7 @@ def _masks(port_text):
 
 def test_godzilla_preset_has_ten_fighters_a_side():
     p = sb.preset("godzilla_le")
-    assert p and sb.offered("godzilla_pro") and not sb.offered("jaws")
+    assert p and sb.offered("godzilla_pro") and not sb.offered("no_such_title")
     assert [len(x) for x in p["fighters"]] == [10, 10]
     for side in p["fighters"]:
         for f in side:
@@ -84,7 +84,7 @@ def test_save_load_and_tick(tmp_path):
     assert sb.set_on(proj, True) is False and sb.is_on(proj)
     back = sb.load(proj, "godzilla_le", port)
     assert back["on"] and back["fighters"][0][0]["name"] == "BIG G" and back["rounds"][0]["seconds"] == 90
-    assert sb.load(proj, "jaws", "") is None
+    assert sb.load(proj, "no_such_title", "") is None
 
 
 def test_cfg_text_lines():
@@ -153,7 +153,7 @@ def test_page_state():
     assert "Right spinner" in st["shots"] and not any("sling" in s.lower() for s in st["shots"])
     assert [m["key"] for m in st["music_slots"]] == list(sb.MUSIC_SLOTS)
     assert {a["key"] for a in st["abilities"]} == set(sb.ABILITIES)
-    assert sb.page_state("", "jaws", "") == {"offered": False}
+    assert sb.page_state("", "no_such_title", "") == {"offered": False}
 
 
 # --- PAD-2078: the battle built into a generated code mode (battle_build.py) ---------------------------------------
@@ -668,9 +668,9 @@ def test_battle_file_refuses_junk_and_stray_paths(tmp_path):
         z.writestr("battle.json", json.dumps({"format": 99, "settings": d}))
     with pytest.raises(sb.BattleError):
         sb.import_file(str(proj), "godzilla_le", port, str(tmp_path / "f.padbattle"))
-    assert sb.load(str(proj), "jaws", "") is None
+    assert sb.load(str(proj), "no_such_title", "") is None
     with pytest.raises(sb.BattleError):
-        sb.import_file(str(proj), "jaws", "", str(tmp_path / "z.padbattle"))
+        sb.import_file(str(proj), "no_such_title", "", str(tmp_path / "z.padbattle"))
 
 
 def test_battle_page_has_save_and_load():

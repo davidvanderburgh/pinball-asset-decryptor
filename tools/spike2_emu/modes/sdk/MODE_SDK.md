@@ -305,7 +305,7 @@ static void stop(void) { pm_lamp_release_all(); pm_end(); }
 | hold every insert of some shots | `pm_lamp_shot(shots, rgb, pattern, period_ms)` |
 | hand them back to the game, at once | `pm_lamp_release(names)`, `pm_lamp_release_shot(shots)`, `pm_lamp_release_all()` |
 | sit under the game's shows instead of over them | `pm_lamp_priority(p)` (1-255; 255 when never called) |
-| list the inserts | `pm_lamp_count()`, `pm_lamp_at(i, &shots)`, `pm_lamp_find(name)` |
+| list the inserts | `pm_lamp_count()`, `pm_lamp_at(i, &shots)`, `pm_lamp_find(name)`, `pm_lamp_tie(i, shots)` (light insert i for these shots too) |
 | see the game's layers | `pm_lamp_layers(priorities, max)` |
 
 Patterns: `PM_LAMP_SOLID`; `PM_LAMP_BLINK` (on half the period, off half; 500 ms); `PM_LAMP_PULSE`

@@ -293,7 +293,7 @@ lacks a function switches off only its own flag (the boot log's `armed: ... can 
 Kinds, for `pm_stock_mode_running()` (item 140): `PM_STOCK_ANY`, `PM_STOCK_MULTIBALL`,
 `PM_STOCK_BATTLE`.
 
-The 272 calls. "Used by": T = `template_mode.c`, P = `examples/powerline_blitz.c`,
+The 275 calls. "Used by": T = `template_mode.c`, P = `examples/powerline_blitz.c`,
 F = `mode_file.c`, R = the runtime's own stock-rules section (item 160).
 
 | Call | What | Used by | Measured |
@@ -370,6 +370,8 @@ F = `mode_file.c`, R = the runtime's own stock-rules section (item 160).
 | `pm_flipper_follow(flipper, follows)` | PAD-2078 round 18: one flipper fired by another's button (the node board's own rule, at the flipper's own power); its own button does nothing. -1 gives it its button back. The same limits as `pm_flipper_freeze`, and the build's flipper records must be where every newest Spike 2 build has them. Dropped at the ball's end, a tilt and the mode's end. 1 done; 0 refused | `battle_mode.c` (Mind Control) | PAD-2078 |
 | `pm_flipper_follow_known()` | PAD-2078 round 18: 1 when this build's flipper records can be found | `battle_mode.c` | PAD-2078 |
 | `pm_flipper_following(flipper)` | PAD-2078 round 18: the flipper it follows now, -1 its own | `battle_mode.c` | PAD-2078 |
+| `pm_flipper_count()` | PAD-2251: how many flippers the framework's table has; 0 when this build's flipper records can't be found | `battle_mode.c` | PAD-2251 |
+| `pm_flipper_button(flipper)` | PAD-2251: the flipper's own button as node * 256 + input, also while it follows another's; -1 unknown. Flippers with the same button flip together (an upper flipper with its lower one) | `battle_mode.c` | PAD-2251 |
 | `pm_coil_pulse(name)` | PAD-1406: one of the game's own one-shot devices fired once, through the game's own function for it (`text pulse_coils`, `site <name>_fire`; Uncanny X-Men: `sentinel_kick`, the Sentinel's kicking target), at the operator's power and time; only the mode that has the whole game, in a game, not tilted, not when the operator disabled it (`value <name>_off_adj`), 1 s apart, 20 a minute. 1 fired, 0 refused | (the blocks: Fire the ...) | PAD-1406: emulator, Uncanny X-Men LE and Pro 0.98 ([coildrive] node 9 coil 3) |
 | `pm_coil_pulse_known(name)` | PAD-1406: 1 when this game's port has that one-shot device | - | PAD-1406 |
 | `pm_device_keep(name, n)` | PAD-1406: one of the game's ball devices (a lock, scoop or eject, by the game's own name for it: "UPPER LOCK", "left_scoop") keeps n balls and the framework ejects the rest its own way - the call the game's own lock rules make (`site ball_device_keep`, `data ball_devices`, `data ball_device_count`: every newest build). 0 = let every ball go; n is cut to the device's capacity. Only the mode that has the whole game; never the trough or the auto plunger, nor a kind of device the call does not take; the game's own keep comes back when the mode ends. 1 done, 0 refused | (the blocks: The ... keeps every ball / lets its balls go) | PAD-1406: emulator, Godzilla Pro's scoop held 22 s and kicked on release, Turtles Pro's upper lock released; every device of every newest build held and let go |
@@ -485,6 +487,7 @@ F = `mode_file.c`, R = the runtime's own stock-rules section (item 160).
 | `pm_lamp_count()` | how many inserts the port's `lamp` lines name; 0 without `PM_CAN_LAMPS` | `lamp_probe.c` | item mode-leds RUN 5: 88 on Premium 1.16 |
 | `pm_lamp_at(i, &shots)` | the i-th insert's name and the shot bits the game ties to it | `lamp_probe.c` | desk (`tests/test_spike2_mode_lamps.py`) |
 | `pm_lamp_find(name)` | an insert's index by name, any case; -1 | none | desk |
+| `pm_lamp_tie(i, shots)` | PAD-2251: insert i stands for these shot bits too, on top of the ones the port ties to it, so `pm_lamp_shot` and the other by-shot calls take it. 1 done; 0 without `PM_CAN_LAMPS`, for no such insert or for no shots | `battle_mode.c` | PAD-2251 |
 | `pm_lamp_set(names, rgb, pattern, ms)` | holds one insert or a comma-separated list in a colour (`PM_RGB(r, g, b)`) and a pattern (`PM_LAMP_SOLID`, `PM_LAMP_BLINK`, `PM_LAMP_PULSE`, `PM_LAMP_CHASE` across the list); returns how many it holds. Held inserts show that over the game's shows; everything else stays the game's | F `lamp_probe.c` | item mode-leds RUN 5 on Premium 1.16: the decoded node bus (MODE_SDK.md) |
 | `pm_lamp_shot(shots, rgb, pattern, ms)` | the same for every insert the port ties to these shot bits | F `lamp_probe.c` | item mode-leds RUN 5 |
 | `pm_lamp_all(rgb, pattern, ms)` | the same for every insert the port names (a mode's Lights on a title without the light language) | F `mode_file.c` (`light_all`) | item 164 (19 builds, the shim's LED view) |

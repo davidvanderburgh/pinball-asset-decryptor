@@ -1,0 +1,215 @@
+{
+  "game": "Sword of Rage",
+  "about": "PAD-2251: Heroes fight villains and beasts in a sword-and-sorcery fantasy world.",
+  "title": "SPLIT FLIPPER SWORD BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR HERO"
+    },
+    {
+      "title": "CHOOSE YOUR FOE"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "PALADIN",
+        "sub": "Holy knight",
+        "color": "#1e66ff",
+        "bio": "A knight in shining armor who fights for the light.",
+        "ability": {
+          "name": "HOLY LIGHT",
+          "kind": "heal",
+          "value": 25
+        }
+      },
+      {
+        "name": "ELF ARCHER",
+        "sub": "Forest hunter",
+        "color": "#3a86ff",
+        "bio": "A quick archer who never misses.",
+        "ability": {
+          "name": "LONG SHOT",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "DWARF",
+        "sub": "Mountain fighter",
+        "color": "#4cc9f0",
+        "bio": "A short, tough fighter with a big axe.",
+        "ability": {
+          "name": "AXE SWING",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "SHIELD MAIDEN",
+        "sub": "Northern warrior",
+        "color": "#2a9d8f",
+        "bio": "A fierce warrior who fights from behind a shield.",
+        "ability": {
+          "name": "SHIELD WALL",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "WIZARD",
+        "sub": "Wise mage",
+        "color": "#5390d9",
+        "bio": "An old mage who casts spells from his staff.",
+        "ability": {
+          "name": "FROST SPELL",
+          "kind": "freeze",
+          "value": 6
+        }
+      },
+      {
+        "name": "BARBARIAN",
+        "sub": "Wild fighter",
+        "color": "#0077b6",
+        "bio": "A strong, wild fighter with a huge sword.",
+        "ability": {
+          "name": "RAGE",
+          "kind": "blast",
+          "value": 30
+        }
+      },
+      {
+        "name": "ROGUE",
+        "sub": "Quiet thief",
+        "color": "#7aa7ff",
+        "bio": "A stealthy thief who takes what she needs.",
+        "ability": {
+          "name": "PICKPOCKET",
+          "kind": "steal",
+          "value": 12
+        }
+      },
+      {
+        "name": "MONK",
+        "sub": "Calm master",
+        "color": "#00b4d8",
+        "bio": "A calm master who fights with bare hands.",
+        "ability": {
+          "name": "INNER PEACE",
+          "kind": "mind",
+          "value": 8
+        }
+      }
+    ],
+    [
+      {
+        "name": "DRAGON",
+        "sub": "Fire beast",
+        "color": "#e63946",
+        "bio": "A huge flying beast that breathes fire.",
+        "ability": {
+          "name": "FIRE BREATH",
+          "kind": "blast",
+          "value": 35
+        }
+      },
+      {
+        "name": "LICH KING",
+        "sub": "Undead ruler",
+        "color": "#ff6b35",
+        "bio": "An undead king who rules over the dead.",
+        "ability": {
+          "name": "RAISE DEAD",
+          "kind": "addball",
+          "value": 2
+        }
+      },
+      {
+        "name": "TROLL",
+        "sub": "Cave brute",
+        "color": "#d00000",
+        "bio": "A big, slow brute that smashes with a club.",
+        "ability": {
+          "name": "CLUB SMASH",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "ORC WARLORD",
+        "sub": "Horde leader",
+        "color": "#f77f00",
+        "bio": "The leader of a warring horde.",
+        "ability": {
+          "name": "WAR CRY",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "SKELETON",
+        "sub": "Bone soldier",
+        "color": "#ff4d6d",
+        "bio": "A soldier of bones who keeps on fighting.",
+        "ability": {
+          "name": "BONE RATTLE",
+          "kind": "lightall",
+          "value": 8
+        }
+      },
+      {
+        "name": "WITCH",
+        "sub": "Dark sorceress",
+        "color": "#9d0208",
+        "bio": "A sorceress who brews curses.",
+        "ability": {
+          "name": "HEX",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "MINOTAUR",
+        "sub": "Maze beast",
+        "color": "#fb5607",
+        "bio": "A horned beast from the maze.",
+        "ability": {
+          "name": "CHARGE",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "DARK KNIGHT",
+        "sub": "Fallen hero",
+        "color": "#ffba08",
+        "bio": "A hero who fell to the dark.",
+        "ability": {
+          "name": "DARK ARMOR",
+          "kind": "shield",
+          "value": 10
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "THE KEEP"
+    },
+    {
+      "name": "DARK FOREST"
+    },
+    {
+      "name": "DRAGON CAVE"
+    },
+    {
+      "name": "OLD RUINS"
+    },
+    {
+      "name": "FROZEN PASS"
+    },
+    {
+      "name": "THE ARENA"
+    }
+  ]
+}

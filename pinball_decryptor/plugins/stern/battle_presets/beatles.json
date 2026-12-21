@@ -1,0 +1,215 @@
+{
+  "game": "The Beatles",
+  "about": "PAD-2251: Sgt. Pepper's band and the Yellow Submarine heroes fight the Blue Meanies and other song figures; the sides are song and album figures, no real people.",
+  "title": "SPLIT FLIPPER MUSIC BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR HERO"
+    },
+    {
+      "title": "CHOOSE YOUR FOE"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "SGT PEPPER",
+        "sub": "Lonely Hearts Club Band",
+        "color": "#2563eb",
+        "bio": "The leader of the band on the 1967 album, who is also its title song.",
+        "ability": {
+          "name": "LOUD CHORD",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "ELEANOR RIGBY",
+        "sub": "Eleanor Rigby (1966)",
+        "color": "#0ea5e9",
+        "bio": "A lonely figure from a song about people who feel alone.",
+        "ability": {
+          "name": "COLD SHOULDER",
+          "kind": "freeze",
+          "value": 4
+        }
+      },
+      {
+        "name": "YELLOW SUB",
+        "sub": "Yellow Submarine",
+        "color": "#06b6d4",
+        "bio": "The bright yellow submarine of the song and the film.",
+        "ability": {
+          "name": "HULL SHIELD",
+          "kind": "shield",
+          "value": 12
+        }
+      },
+      {
+        "name": "BILLY SHEARS",
+        "sub": "Sgt. Pepper's singer",
+        "color": "#14b8a6",
+        "bio": "The singer introduced by the band on Sgt. Pepper's album.",
+        "ability": {
+          "name": "FRIENDS HELP",
+          "kind": "heal",
+          "value": 30
+        }
+      },
+      {
+        "name": "MR KITE",
+        "sub": "Mr. Kite (1967)",
+        "color": "#3b82f6",
+        "bio": "The circus star of the Sgt. Pepper song who performs for the benefit of Mr. Kite.",
+        "ability": {
+          "name": "CIRCUS STUNT",
+          "kind": "double",
+          "value": 15
+        }
+      },
+      {
+        "name": "LUCY",
+        "sub": "Lucy in the Sky (1967)",
+        "color": "#6366f1",
+        "bio": "A girl in a sky full of diamonds, from the Sgt. Pepper song.",
+        "ability": {
+          "name": "SKY DIAMONDS",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "YOUNG FRED",
+        "sub": "Yellow Submarine hero",
+        "color": "#38bdf8",
+        "bio": "A young hero who sails the submarine from Pepperland to find help.",
+        "ability": {
+          "name": "BORROWED SUB",
+          "kind": "steal",
+          "value": 8
+        }
+      },
+      {
+        "name": "JEREMY BOOB",
+        "sub": "The Nowhere Man",
+        "color": "#1e40af",
+        "bio": "A Nowhere Man from the Yellow Submarine film who joins the heroes.",
+        "ability": {
+          "name": "NOWHERE MAN",
+          "kind": "mind",
+          "value": 10
+        }
+      }
+    ],
+    [
+      {
+        "name": "CHIEF MEANIE",
+        "sub": "Blue Meanies",
+        "color": "#dc2626",
+        "bio": "The ruler of the Blue Meanies, who hates music.",
+        "ability": {
+          "name": "MUSIC BAN",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "FLYING GLOVE",
+        "sub": "Blue Meanies",
+        "color": "#f97316",
+        "bio": "The Dreadful Flying Glove of the Blue Meanies, which punches its foes.",
+        "ability": {
+          "name": "GLOVE PUNCH",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "APPLE BONKERS",
+        "sub": "Blue Meanies",
+        "color": "#e11d48",
+        "bio": "Giant apples that bonk the heroes in the Yellow Submarine film.",
+        "ability": {
+          "name": "BONKER DROP",
+          "kind": "addball",
+          "value": 2
+        }
+      },
+      {
+        "name": "SNAP TURTLE",
+        "sub": "Blue Meanies",
+        "color": "#ea580c",
+        "bio": "A snapping monster the Blue Meanies send into the fight.",
+        "ability": {
+          "name": "TURTLE SNAP",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "MAX",
+        "sub": "Blue Meanies",
+        "color": "#be123c",
+        "bio": "A henchman of the Blue Meanies.",
+        "ability": {
+          "name": "MEANIE GRAB",
+          "kind": "steal",
+          "value": 15
+        }
+      },
+      {
+        "name": "MAXWELL",
+        "sub": "Maxwell's Silver Hammer",
+        "color": "#fb923c",
+        "bio": "A student turned villain who swings a silver hammer in the song.",
+        "ability": {
+          "name": "SILVER HAMMER",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "MR MUSTARD",
+        "sub": "Mean Mr. Mustard (1969)",
+        "color": "#b91c1c",
+        "bio": "A mean old man who sleeps in the park and shaves in the dark.",
+        "ability": {
+          "name": "STAY MEAN",
+          "kind": "shield",
+          "value": 8
+        }
+      },
+      {
+        "name": "THE WALRUS",
+        "sub": "I Am the Walrus (1967)",
+        "color": "#f43f5e",
+        "bio": "The strange walrus of the song, full of nonsense words.",
+        "ability": {
+          "name": "GOO GOO G'JOOB",
+          "kind": "heal",
+          "value": 30
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "PEPPERLAND"
+    },
+    {
+      "name": "LIVERPOOL"
+    },
+    {
+      "name": "SEA OF HOLES"
+    },
+    {
+      "name": "SEA OF TIME"
+    },
+    {
+      "name": "THE CIRCUS"
+    },
+    {
+      "name": "ABBEY ROAD"
+    }
+  ]
+}

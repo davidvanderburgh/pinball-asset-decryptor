@@ -373,7 +373,7 @@ def music_key(slot, mode):
 MUSIC_KEYS = tuple(music_key(s, m) for m in range(1, MUSIC_MODES_MAX + 1) for s in MUSIC_SLOTS)
 
 #: shots that are no one's to light: the slings, lanes, pops and skill shot, and the cabinet's buttons
-_NOT_SIDES = re.compile(r"(?i)sling|return lane|outlane|pop bumper|skill shot|button|trough")
+_NOT_SIDES = re.compile(r"(?i)sling|return lane|outlane|inlane|in lane|out lane|pop bumper|skill shot|button|trough")
 #: round 10 (DoomWalrus666: "add the pop bumper as a shot option"): what the page's shot picker leaves out - the pops
 #: are offered (no one's by default; the battle counts a shot at most twice a second, so a pop's kicks count as one)
 _NOT_PICKED = re.compile(r"(?i)sling|return lane|outlane|skill shot|button|trough")
@@ -385,11 +385,30 @@ class BattleError(ValueError):
 
 # ---- presets ------------------------------------------------------------------------------------------------------
 
+#: PAD-2251: the edition words a game folder ends in (``star_wars_le``, ``metallica_spike``, ``james_bond_60th_le``);
+#: one preset serves every edition of a title
+_EDITION = re.compile(r"_(le|pro|prem|premium|spike|60th|se|home)$")
+
+
+def preset_names(game):
+    """PAD-2251: the preset names tried for a game folder, best first: the folder less its edition words, then each
+    shorter ``_`` prefix (``star_wars_2025_le`` -> star_wars_2025, star_wars, star)."""
+    g = (game or "").strip().lower()
+    while _EDITION.search(g):
+        g = _EDITION.sub("", g)
+    parts = [x for x in g.split("_") if x]
+    return ["_".join(parts[:n]) for n in range(len(parts), 0, -1)]
+
+
 def preset_path(game):
-    """The preset file for a game directory (``godzilla_le`` -> ``godzilla.json``), or "" when there is none."""
-    stem = (game or "").split("_")[0].lower()
-    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), PRESET_DIR, stem + ".json")
-    return p if stem and os.path.isfile(p) else ""
+    """The preset file for a game folder (``godzilla_le`` -> ``godzilla.json``, ``star_wars_2025_le`` ->
+    ``star_wars.json``), or "" when there is none."""
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), PRESET_DIR)
+    for name in preset_names(game):
+        p = os.path.join(here, name + ".json")
+        if os.path.isfile(p):
+            return p
+    return ""
 
 
 def preset(game):
@@ -402,44 +421,172 @@ def preset(game):
 
 
 def offered(game):
-    """True when the battle is offered on this game (it has a preset: Godzilla for now)."""
+    """True when the battle is offered on this game (it has a preset)."""
     return bool(preset_path(game))
 
 
 # ---- the shots each player has ------------------------------------------------------------------------------------
 
-def port_shot_places(port_text):
-    """[(shot name, mean x of its inserts or None)] from a port's ``shot`` and ``lamp`` lines (x is 0-300 across the
-    playfield picture, 150 the middle)."""
-    shots = []
-    for line in port_text.splitlines():
+#: PAD-2251: switches of the switch drain that are no shot at all
+_NOT_SHOTS = re.compile(r"(?i)trough|shooter|plunger|tilt|coin|door|button|start|launch")
+_ROLE = re.compile(r"(?i)\b(enter|entry|made|exit|hold|hit)\b")
+_DONE = ("made", "exit")
+
+
+def _switch_group(name):
+    """(the shot a switch belongs to, its role word): ``(B)attle target`` -> ("Battle target", ""), ``Left ramp made 1
+    opto`` -> ("Left ramp", "made"), ``Lower left target-top`` -> ("Lower left target", "")."""
+    n = re.sub(r"\(([A-Za-z])\)", r"\1", name)
+    n = re.sub(r"(?i)\s*\((l|r|c)\)\s*$", "", n)
+    n = re.sub(r"(?i)-(top|mid|middle|bot|bottom|upper|lower|l\.?|r\.?|left|right|center|centre)$", "", n)
+    n = re.sub(r"(?i)\b(opto|sw|switch)\b", "", n)
+    n = re.sub(r"\s+", " ", n).strip()
+    n = re.sub(r"(?i)\s+(\d+|[lr])(?=\s|$)", "", n)          # Radroach 2 target, U/P target 1 l: the bank's
+    m = _ROLE.search(n)
+    role = m.group(1).lower() if m else ""
+    if m:
+        n = (n[:m.start()] + n[m.end():])
+    n = re.sub(r"\s+", " ", n).strip(" -")
+    return (n[:1].upper() + n[1:]) if n else name, role
+
+
+def port_shots(port_text):
+    """PAD-2251: ``[(shot name, mask)]``, the shots a battle player can have: the port's ``shot`` lines; a port with
+    none (every Spike 3 port, most Spike 2 ones) has its switch drain's ``switch <id> <mask> <name>`` lines, one shot
+    per playfield feature (a drop bank's letters, a ramp's switches). A ramp's own made / exit switches stand for it
+    when it has them: the battle counts each switch's bit, so its enter switch as well would count one shot twice."""
+    shots, named = [], {}
+    for line in (port_text or "").splitlines():
         m = re.match(r"shot\s+(0x[0-9a-fA-F]+)\s+(.+?)\s*$", line)
-        if m:
-            shots.append((m.group(2), int(m.group(1), 16)))
-    xs = {}
-    for line in port_text.splitlines():
-        m = re.match(r"lamp\s+\S+\s+(0x[0-9a-fA-F]+|0)\s+.*\bat (\d+),(\d+)", line)
         if not m:
             continue
-        mask, x, y = int(m.group(1), 16), int(m.group(2)), int(m.group(3))
-        if not mask or not (x or y):
+        name = re.sub(r"\s*\(0x[0-9a-fA-F]+\)$", "", m.group(2))       # Avengers' Tower (0x100000000) ... one shot
+        if re.match(r"(?i)shot 0x[0-9a-f]+$", name):                  # no name: no player could tell which it is
+            shots.append(None)
             continue
-        for name, bit in shots:
-            if mask & bit:
-                xs.setdefault(name, []).append(x)
-    return [(n, (sum(xs[n]) / len(xs[n])) if n in xs else None) for n, _b in shots]
+        if name in named:
+            i = named[name]
+            shots[i] = (name, shots[i][1] | int(m.group(1), 16))
+        else:
+            named[name] = len(shots)
+            shots.append((name, int(m.group(1), 16)))
+    if shots:
+        return [s for s in shots if s]
+    groups = {}
+    for line in (port_text or "").splitlines():
+        m = re.match(r"switch\s+\d+\s+(0x[0-9a-fA-F]+)\s+(.+?)\s*(#.*)?$", line)
+        if not m or _NOT_SHOTS.search(m.group(2)):
+            continue
+        name, role = _switch_group(m.group(2))
+        g = groups.setdefault(name.lower(), [name, []])
+        g[1].append((role, int(m.group(1), 16)))
+    out = []
+    for name, members in groups.values():
+        done = [b for r, b in members if r in _DONE]
+        mask = 0
+        for b in (done or [b for _r, b in members]):
+            mask |= b
+        if mask:
+            out.append((name, mask))
+    return out
+
+
+def _name_words(s):
+    s = re.sub(r"\(([A-Za-z])\)", r"\1", s or "").lower()
+    return set(re.findall(r"[a-z]+", s)) - {"target", "targets", "the", "a", "of", "shot", "sw", "opto", "l", "r"}
+
+
+def _lamps(port_text):
+    """[(mask, name, name words, x, y)] for the port's ``lamp`` lines (x, y None when the insert has no place)."""
+    out = []
+    for line in (port_text or "").splitlines():
+        m = re.match(r"lamp\s+\S+\s+(0x[0-9a-fA-F]+|0)\s+([^#]*?)\s*(#.*)?$", line)
+        if not m:
+            continue
+        p = re.search(r"\bat (\d+),(\d+)", m.group(3) or "")
+        x, y = (int(p.group(1)), int(p.group(2))) if p else (0, 0)
+        out.append((int(m.group(1), 16), m.group(2), _name_words(m.group(2)),
+                    x if (x or y) else None, y if (x or y) else None))
+    return out
+
+
+def _scale(port_text, lamps):
+    """(width, height) of the port's lamp places: Spike 2's ``shot`` ports place on 300 x 600; the others on their own
+    scale (Spike 3's Pokemon up to 375 x 836), taken from the farthest insert."""
+    xs = [x for _m, _n, _w, x, _y in lamps if x is not None]
+    ys = [y for _m, _n, _w, _x, y in lamps if y is not None]
+    if re.search(r"(?m)^shot\s+0x", port_text or "") or not xs:
+        return 300.0, 600.0
+    return max(xs) / 0.95 or 300.0, (max(ys) / 0.95 if ys else 600.0) or 600.0
+
+
+def shot_lamps(port_text):
+    """PAD-2251: ``{shot name: ([lamp index], tied)}``, each shot's inserts: the ones its ``lamp`` lines tie to its
+    mask (tied True), else the ones named most nearly as it is, every word of the shot in the insert's name (``Right
+    ramp`` -> RIGHT RAMP X, RIGHT RAMP ARROW; never LEFT RAMP ...). Most ports tie few inserts to their switches, so
+    without the names a lit shot would show nothing."""
+    lamps = _lamps(port_text)
+    out = {}
+    for name, mask in port_shots(port_text):
+        tied = [i for i, (lm, _n, _w, _x, _y) in enumerate(lamps) if lm & mask]
+        if tied:
+            out[name] = (tied, True)
+            continue
+        want = _name_words(name)
+        best, got = 0.0, []
+        for i, (_lm, _n, lw, _x, _y) in enumerate(lamps):
+            if not want or not want <= lw:
+                continue
+            score = len(want) / float(len(lw))
+            if score > best + 1e-9:
+                best, got = score, [i]
+            elif abs(score - best) < 1e-9:
+                got.append(i)
+        if got:
+            out[name] = (got, False)
+    return out
+
+
+def shot_points(port_text):
+    """PAD-2251: ``{shot name: (x, y)}`` on the 300 x 600 playfield for each shot an insert of it has a place."""
+    lamps = _lamps(port_text)
+    w, h = _scale(port_text, lamps)
+    out = {}
+    for name, (idx, _tied) in shot_lamps(port_text).items():
+        pts = [(lamps[i][3], lamps[i][4]) for i in idx if lamps[i][3] is not None]
+        if pts:
+            out[name] = (sum(p[0] for p in pts) / len(pts) * 300.0 / w, sum(p[1] for p in pts) / len(pts) * 600.0 / h)
+    return out
+
+
+def shot_inserts(port_text):
+    """PAD-2251: ``[(mask, insert name)]``, the inserts a shot has by name only: ``battle.cfg``'s ``insert`` lines tie
+    them to it, so the battle lights them."""
+    lamps = _lamps(port_text)
+    masks = dict(port_shots(port_text))
+    return [(masks[n], lamps[i][1]) for n, (idx, tied) in shot_lamps(port_text).items() if not tied for i in idx]
+
+
+def port_shot_places(port_text):
+    """[(shot name, x or None)]: where each shot is across the playfield (0-300, 150 the middle), from its inserts or,
+    with none, the left / right in its name."""
+    pts = shot_points(port_text)
+    out = []
+    for name, _mask in port_shots(port_text):
+        x = pts[name][0] if name in pts else None
+        if x is None:
+            w = set(re.findall(r"[a-z]+", name.lower()))
+            x = 75.0 if "left" in w and "right" not in w else 225.0 if "right" in w and "left" not in w else None
+        out.append((name, x))
+    return out
 
 
 def one_colour_shots(port_text):
     """Round 10: the shots whose inserts are all one-colour lamps (a ``lamp`` line with a single id): lit, they glow
     in the colour of their own lens whatever the fighter's colour is (Godzilla's Shield ramp spinner, its Maser)."""
-    shots = {}
-    for line in port_text.splitlines():
-        m = re.match(r"shot\s+(0x[0-9a-fA-F]+)\s+(.+?)\s*$", line)
-        if m:
-            shots[m.group(2)] = int(m.group(1), 16)
+    shots = dict(port_shots(port_text))
     rgb, mono = set(), set()
-    for line in port_text.splitlines():
+    for line in (port_text or "").splitlines():
         m = re.match(r"lamp\s+(\S+)\s+(0x[0-9a-fA-F]+)\s", line)
         if not m:
             continue
@@ -450,15 +597,38 @@ def one_colour_shots(port_text):
     return sorted(mono - rgb)
 
 
+#: PAD-2251: the fewest shots a player has by default
+MIN_SIDE_SHOTS = 3
+
+
 def default_sides(port_text):
     """The shots each player has by default: player 1 (the left flipper) the right side of the playfield, player 2 the
-    left, each shot by where its inserts are. Shots with no insert, and the slings, lanes, pops and buttons, are no
-    one's."""
-    p1, p2 = [], []
+    left, each shot by where its inserts are (or the side its name says). The slings, lanes, pops and buttons are no
+    one's. PAD-2251: a player left with fewer than three gets the unplaced shots, then the other's middle ones; on a
+    port that places fewer than half its shots (Fallout's inserts are all at 0,0) every unplaced shot is dealt out
+    evenly."""
+    p1, p2, loose = [], [], []
+    xs = {}
     for name, x in port_shot_places(port_text):
-        if x is None or _NOT_SIDES.search(name):
+        if _NOT_SIDES.search(name):
             continue
+        if x is None:
+            loose.append(name)
+            continue
+        xs[name] = x
         (p1 if x > 150 else p2).append(name)
+    placed = 2 * len(shot_points(port_text)) >= len(port_shots(port_text))     # most shots have a place
+    if placed and min(len(p1), len(p2)) >= MIN_SIDE_SHOTS:
+        return [p1, p2]
+    for name in loose:
+        if placed and min(len(p1), len(p2)) >= MIN_SIDE_SHOTS:
+            break
+        (p1 if len(p1) <= len(p2) else p2).append(name)
+    while min(len(p1), len(p2)) < MIN_SIDE_SHOTS and abs(len(p1) - len(p2)) > 1:
+        big, small = (p1, p2) if len(p1) > len(p2) else (p2, p1)
+        mid = min((n for n in big if n in xs), key=lambda n: abs(xs[n] - 150), default=big[-1])
+        big.remove(mid)
+        small.append(mid)
     return [p1, p2]
 
 
@@ -833,7 +1003,7 @@ def intro_cue(side, index):
 
 
 def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", flippers=None, anims=(), intros=(),
-             sounds=(), ally_sounds=()):
+             sounds=(), ally_sounds=(), inserts=()):
     """``battle.cfg``: the runtime's whole battle. *shot_masks* maps a shot's name to its mask (the title's profile);
     *buttons* the cabinet's switch ids (``left``, ``right``, ``action``, ``start``, ``lane``), *music* maps a slot to
     the name of the music bed the mode switches to for it (``music`` = its own first bed, else the slot's name: the
@@ -844,7 +1014,8 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     of the fighters whose intro video the code mode carries (as the clip of :func:`intro_cue`). *sounds* are the
     ``(side, index, "special"|"win", cue)`` of the fighters' own sounds the code mode carries as calls;
     *ally_sounds* the ``(side, index, cue)`` of the allies whose sound it carries (``(side, index)``: the call
-    :func:`ally_cue`)."""
+    :func:`ally_cue`). PAD-2251: *inserts* are the ``(mask, insert name)`` a shot has by name only
+    (:func:`shot_inserts`): an ``insert`` line each ties it to the shot, so the battle lights it."""
     cfg = clean(cfg)
     bad = problems(cfg, list(shot_masks))
     if bad:
@@ -865,6 +1036,9 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
         L.append("loading %d" % cfg.get("loading_secs", LOADING_DEFAULT))
     L.append("outline %s" % dict((k, h) for k, _l, h in OUTLINES)[cfg["outline"]])   # round 16: the text's rim
     L.extend(_round_lines(cfg, shot_masks))
+    for mask, name in inserts:
+        if mask and name:
+            L.append("insert 0x%x %s" % (int(mask), _words(name)))
     for k, s in enumerate(cfg["sides"]):
         mask = 0
         for n in s["shots"]:

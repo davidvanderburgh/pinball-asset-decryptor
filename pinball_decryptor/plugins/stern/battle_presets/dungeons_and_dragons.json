@@ -1,0 +1,215 @@
+{
+  "game": "Dungeons & Dragons: The Tyrant's Eye",
+  "about": "PAD-2251: The adventuring party fights the classic monsters on Dungeons & Dragons: The Tyrant's Eye.",
+  "title": "SPLIT FLIPPER QUEST BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR HERO"
+    },
+    {
+      "title": "CHOOSE YOUR MONSTER"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "WIZARD",
+        "sub": "Spellcaster",
+        "color": "#2563eb",
+        "bio": "A scholar who casts powerful spells.",
+        "ability": {
+          "name": "FIREBALL",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "DRUID",
+        "sub": "Nature caster",
+        "color": "#0ea5e9",
+        "bio": "A nature caster who calls on plants and animals.",
+        "ability": {
+          "name": "ENTANGLE",
+          "kind": "freeze",
+          "value": 4
+        }
+      },
+      {
+        "name": "PALADIN",
+        "sub": "Holy knight",
+        "color": "#06b6d4",
+        "bio": "A knight sworn to protect others.",
+        "ability": {
+          "name": "SHIELD OF FAITH",
+          "kind": "shield",
+          "value": 12
+        }
+      },
+      {
+        "name": "CLERIC",
+        "sub": "Healer",
+        "color": "#14b8a6",
+        "bio": "A priest who heals the party and turns back the dead.",
+        "ability": {
+          "name": "CURE WOUNDS",
+          "kind": "heal",
+          "value": 30
+        }
+      },
+      {
+        "name": "BARBARIAN",
+        "sub": "Fierce fighter",
+        "color": "#3b82f6",
+        "bio": "A fighter who fights harder when angry.",
+        "ability": {
+          "name": "RAGE",
+          "kind": "double",
+          "value": 15
+        }
+      },
+      {
+        "name": "RANGER",
+        "sub": "Wilderness hunter",
+        "color": "#6366f1",
+        "bio": "A hunter who tracks monsters through the wild.",
+        "ability": {
+          "name": "HUNTER'S MARK",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "ROGUE",
+        "sub": "Sneaky thief",
+        "color": "#38bdf8",
+        "bio": "A sneaky adventurer who picks locks and pockets.",
+        "ability": {
+          "name": "PICKPOCKET",
+          "kind": "steal",
+          "value": 8
+        }
+      },
+      {
+        "name": "BARD",
+        "sub": "Singing adventurer",
+        "color": "#1e40af",
+        "bio": "A traveling musician whose songs can charm anyone.",
+        "ability": {
+          "name": "CHARM PERSON",
+          "kind": "mind",
+          "value": 10
+        }
+      }
+    ],
+    [
+      {
+        "name": "MIND FLAYER",
+        "sub": "Psionic horror",
+        "color": "#dc2626",
+        "bio": "A tentacle-faced monster that attacks with its mind.",
+        "ability": {
+          "name": "PSIONIC DRAIN",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "RED DRAGON",
+        "sub": "Fire breather",
+        "color": "#f97316",
+        "bio": "A dragon that breathes fire and hoards treasure.",
+        "ability": {
+          "name": "FIRE BREATH",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "MIMIC",
+        "sub": "Chest monster",
+        "color": "#e11d48",
+        "bio": "A monster that disguises itself as a treasure chest.",
+        "ability": {
+          "name": "TREASURE CHEST",
+          "kind": "addball",
+          "value": 2
+        }
+      },
+      {
+        "name": "BEHOLDER",
+        "sub": "Floating eye",
+        "color": "#ea580c",
+        "bio": "A floating orb with a big central eye and many eye stalks.",
+        "ability": {
+          "name": "PARALYSIS RAY",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "GELATIN CUBE",
+        "sub": "Dungeon blob",
+        "color": "#be123c",
+        "bio": "A clear, wobbling cube that slides through dungeons and digests what it finds.",
+        "ability": {
+          "name": "ABSORB",
+          "kind": "steal",
+          "value": 15
+        }
+      },
+      {
+        "name": "OWLBEAR",
+        "sub": "Forest brute",
+        "color": "#fb923c",
+        "bio": "A fierce creature that is part owl and part bear.",
+        "ability": {
+          "name": "BEAR HUG",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "DISPLACER",
+        "sub": "Displacer beast",
+        "color": "#b91c1c",
+        "bio": "A big cat whose image seems to be a little off from where it stands.",
+        "ability": {
+          "name": "DISPLACEMENT",
+          "kind": "shield",
+          "value": 8
+        }
+      },
+      {
+        "name": "LICH",
+        "sub": "Undead wizard",
+        "color": "#f43f5e",
+        "bio": "An undead wizard who returns to life through a hidden object.",
+        "ability": {
+          "name": "PHYLACTERY",
+          "kind": "heal",
+          "value": 30
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "THE DUNGEON"
+    },
+    {
+      "name": "THE CRYPT"
+    },
+    {
+      "name": "DRAGON'S LAIR"
+    },
+    {
+      "name": "THE TAVERN"
+    },
+    {
+      "name": "THE CAVERNS"
+    },
+    {
+      "name": "THE FORTRESS"
+    }
+  ]
+}

@@ -1,0 +1,212 @@
+{
+  "game": "Batman 66",
+  "about": "PAD-2251: Batman, Robin and their allies fight the colorful villains of the 1966 TV show on Batman 66.",
+  "title": "SPLIT FLIPPER BAT BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR HERO"
+    },
+    {
+      "title": "CHOOSE YOUR VILLAIN"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "BATMAN",
+        "sub": "The Caped Crusader",
+        "color": "#2563eb",
+        "bio": "Gotham's masked defender, who fights with gadgets and his sharp mind.",
+        "ability": {
+          "name": "BATARANG",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "ROBIN",
+        "sub": "The Boy Wonder",
+        "color": "#0ea5e9",
+        "bio": "Batman's young partner, always ready with a shout of Holy something.",
+        "ability": {
+          "name": "HOLY FREEZE",
+          "kind": "freeze",
+          "value": 4
+        }
+      },
+      {
+        "name": "THE BATMOBILE",
+        "sub": "Batman's car",
+        "color": "#06b6d4",
+        "bio": "The Dynamic Duo's rocket-powered crime fighting car.",
+        "ability": {
+          "name": "BAT SHIELD",
+          "kind": "shield",
+          "value": 12
+        }
+      },
+      {
+        "name": "ALFRED",
+        "sub": "Wayne Manor butler",
+        "color": "#14b8a6",
+        "bio": "Bruce Wayne's loyal butler, who patches up the heroes between cases.",
+        "ability": {
+          "name": "TEA AND REST",
+          "kind": "heal",
+          "value": 30
+        }
+      },
+      {
+        "name": "BATGIRL",
+        "sub": "Crime fighter",
+        "color": "#3b82f6",
+        "bio": "A masked heroine who joins the fight on her Batcycle.",
+        "ability": {
+          "name": "BATCYCLE",
+          "kind": "double",
+          "value": 15
+        }
+      },
+      {
+        "name": "COMM GORDON",
+        "sub": "Police Commissioner",
+        "color": "#6366f1",
+        "bio": "Gotham's police chief, who lights the Bat-Signal when he needs help.",
+        "ability": {
+          "name": "BAT SIGNAL",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "CHIEF O'HARA",
+        "sub": "Gotham police",
+        "color": "#38bdf8",
+        "bio": "Gordon's loyal police chief, always on the case.",
+        "ability": {
+          "name": "ON THE CASE",
+          "kind": "steal",
+          "value": 8
+        }
+      },
+      {
+        "name": "AUNT HARRIET",
+        "sub": "Dick Grayson's aunt",
+        "color": "#1e40af",
+        "bio": "The kindly aunt of Dick Grayson, who keeps the household calm.",
+        "ability": {
+          "name": "KIND WORDS",
+          "kind": "mind",
+          "value": 10
+        }
+      }
+    ],
+    [
+      {
+        "name": "JOKER",
+        "sub": "Clown Prince of Crime",
+        "color": "#dc2626",
+        "bio": "A prankster villain with a laugh and a trick for every occasion.",
+        "ability": {
+          "name": "LAUGHING GAS",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "PENGUIN",
+        "sub": "Umbrella villain",
+        "color": "#f97316",
+        "bio": "A top-hatted villain who schemes with trick umbrellas.",
+        "ability": {
+          "name": "UMBRELLA BOMB",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "RIDDLER",
+        "sub": "Prince of Puzzles",
+        "color": "#e11d48",
+        "bio": "A villain who cannot resist leaving riddles for the heroes.",
+        "ability": {
+          "name": "RIDDLE ME THIS",
+          "kind": "addball",
+          "value": 2
+        }
+      },
+      {
+        "name": "MR FREEZE",
+        "sub": "Ice villain",
+        "color": "#ea580c",
+        "bio": "A villain who freezes his foes with a freeze gun.",
+        "ability": {
+          "name": "FREEZE RAY",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "CATWOMAN",
+        "sub": "Cat burglar",
+        "color": "#be123c",
+        "bio": "A sly cat-themed thief who is always one step ahead.",
+        "ability": {
+          "name": "CAT BURGLAR",
+          "kind": "steal",
+          "value": 15
+        }
+      },
+      {
+        "name": "KING TUT",
+        "sub": "Egyptian villain",
+        "color": "#fb923c",
+        "bio": "A villain who thinks he is an ancient Egyptian king.",
+        "ability": {
+          "name": "TUT'S CURSE",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "EGGHEAD",
+        "sub": "Egg-pun villain",
+        "color": "#b91c1c",
+        "bio": "A villain with a head for crime and a love of egg puns.",
+        "ability": {
+          "name": "HARD BOILED",
+          "kind": "shield",
+          "value": 8
+        }
+      },
+      {
+        "name": "MAD HATTER",
+        "sub": "Hat villain",
+        "color": "#f43f5e",
+        "bio": "A scheming villain with a taste for hats and tea.",
+        "ability": {
+          "name": "TEA PARTY",
+          "kind": "heal",
+          "value": 30
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "GOTHAM CITY"
+    },
+    {
+      "name": "THE BATCAVE"
+    },
+    {
+      "name": "WAYNE MANOR"
+    },
+    {
+      "name": "POLICE HQ"
+    },
+    {
+      "name": "THE BATPOLE"
+    }
+  ]
+}

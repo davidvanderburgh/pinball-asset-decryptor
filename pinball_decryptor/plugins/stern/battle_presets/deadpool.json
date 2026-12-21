@@ -1,0 +1,212 @@
+{
+  "game": "Deadpool",
+  "about": "PAD-2251: Deadpool and his friends fight the foes from his movies and comics on Deadpool.",
+  "title": "SPLIT FLIPPER MERC BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR MERC"
+    },
+    {
+      "title": "CHOOSE YOUR FOE"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "NEGASONIC",
+        "sub": "Negasonic Teenage Warhead",
+        "color": "#2563eb",
+        "bio": "A young mutant who builds up energy and explodes it.",
+        "ability": {
+          "name": "NUCLEAR BURST",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "COLOSSUS",
+        "sub": "X-Men",
+        "color": "#0ea5e9",
+        "bio": "A mutant who turns his skin to steel. He is strong and kind.",
+        "ability": {
+          "name": "IRON GRIP",
+          "kind": "freeze",
+          "value": 4
+        }
+      },
+      {
+        "name": "DOMINO",
+        "sub": "Mutant mercenary",
+        "color": "#06b6d4",
+        "bio": "A mercenary whose power is good luck.",
+        "ability": {
+          "name": "GOOD LUCK",
+          "kind": "shield",
+          "value": 12
+        }
+      },
+      {
+        "name": "DEADPOOL",
+        "sub": "Merc with a Mouth",
+        "color": "#14b8a6",
+        "bio": "A wisecracking mercenary who heals from almost any wound.",
+        "ability": {
+          "name": "HEALING FACTOR",
+          "kind": "heal",
+          "value": 30
+        }
+      },
+      {
+        "name": "CABLE",
+        "sub": "Soldier from the future",
+        "color": "#3b82f6",
+        "bio": "A tough soldier who travels back from the future.",
+        "ability": {
+          "name": "PLASMA RIFLE",
+          "kind": "double",
+          "value": 15
+        }
+      },
+      {
+        "name": "WEASEL",
+        "sub": "Bar owner",
+        "color": "#6366f1",
+        "bio": "Deadpool's friend, who runs the bar where mercenaries meet.",
+        "ability": {
+          "name": "HAPPY HOUR",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "BLIND AL",
+        "sub": "Deadpool's roommate",
+        "color": "#38bdf8",
+        "bio": "A sharp-tongued blind woman who shares Deadpool's home.",
+        "ability": {
+          "name": "STICKY FINGERS",
+          "kind": "steal",
+          "value": 8
+        }
+      },
+      {
+        "name": "DOPINDER",
+        "sub": "Taxi driver",
+        "color": "#1e40af",
+        "bio": "A friendly taxi driver who gets to know Deadpool.",
+        "ability": {
+          "name": "TAXI TALK",
+          "kind": "mind",
+          "value": 10
+        }
+      }
+    ],
+    [
+      {
+        "name": "AJAX",
+        "sub": "Francis",
+        "color": "#dc2626",
+        "bio": "A villain who feels no pain and hurts mutants.",
+        "ability": {
+          "name": "SAP POWER",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "JUGGERNAUT",
+        "sub": "Unstoppable",
+        "color": "#f97316",
+        "bio": "A huge mutant who cannot be stopped once he starts moving.",
+        "ability": {
+          "name": "UNSTOPPABLE",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "TASKMASTER",
+        "sub": "Move copier",
+        "color": "#e11d48",
+        "bio": "A fighter who copies the moves of anyone he sees.",
+        "ability": {
+          "name": "COPY MOVES",
+          "kind": "addball",
+          "value": 2
+        }
+      },
+      {
+        "name": "SABRETOOTH",
+        "sub": "Victor Creed",
+        "color": "#ea580c",
+        "bio": "A clawed mutant with a healing factor.",
+        "ability": {
+          "name": "PINNED DOWN",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "ANGEL DUST",
+        "sub": "Ajax's partner",
+        "color": "#be123c",
+        "bio": "A very strong fighter and one of Ajax's partners.",
+        "ability": {
+          "name": "STRENGTH GRAB",
+          "kind": "steal",
+          "value": 15
+        }
+      },
+      {
+        "name": "BULLSEYE",
+        "sub": "Assassin",
+        "color": "#fb923c",
+        "bio": "An assassin who turns anything into a deadly missile.",
+        "ability": {
+          "name": "PERFECT THROW",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "MR SINISTER",
+        "sub": "Mutant scientist",
+        "color": "#b91c1c",
+        "bio": "A scientist who experiments on mutants.",
+        "ability": {
+          "name": "CLONE GUARD",
+          "kind": "shield",
+          "value": 8
+        }
+      },
+      {
+        "name": "FIREFIST",
+        "sub": "Russell",
+        "color": "#f43f5e",
+        "bio": "An angry young mutant who sets things on fire.",
+        "ability": {
+          "name": "FIERY RESTORE",
+          "kind": "heal",
+          "value": 30
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "NEW YORK"
+    },
+    {
+      "name": "X-MANSION"
+    },
+    {
+      "name": "WEASEL'S BAR"
+    },
+    {
+      "name": "THE AIRFIELD"
+    },
+    {
+      "name": "THE JUNKYARD"
+    }
+  ]
+}

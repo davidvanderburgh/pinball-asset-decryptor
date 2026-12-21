@@ -1,0 +1,212 @@
+{
+  "game": "Uncanny X-Men",
+  "about": "PAD-2251: Player 1 picks an X-Man, player 2 picks Magneto, the Brotherhood, a Sentinel or another foe of the X-Men.",
+  "title": "SPLIT FLIPPER X-MEN BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR MUTANT"
+    },
+    {
+      "title": "CHOOSE YOUR FOE"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "WOLVERINE",
+        "sub": "Logan, X-Man",
+        "color": "#4f8cff",
+        "bio": "Short-tempered mutant with a healing factor and adamantium claws.",
+        "ability": {
+          "name": "ADAMANTIUM CLAWS",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "CYCLOPS",
+        "sub": "Scott Summers, field leader",
+        "color": "#2fb8c6",
+        "bio": "Leads the X-Men. His eyes fire a powerful optic beam, held back by a visor.",
+        "ability": {
+          "name": "OPTIC BLAST",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "STORM",
+        "sub": "Ororo Munroe, weather witch",
+        "color": "#36c26b",
+        "bio": "Controls the weather, from lightning to wind and rain.",
+        "ability": {
+          "name": "LIGHTNING",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "ROGUE",
+        "sub": "Touch steals powers",
+        "color": "#8a5cff",
+        "bio": "Her touch takes a person's powers and memories for a time.",
+        "ability": {
+          "name": "POWER ABSORB",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "GAMBIT",
+        "sub": "Remy LeBeau, card thrower",
+        "color": "#3ec1e0",
+        "bio": "A Cajun thief who charges playing cards with energy and throws them.",
+        "ability": {
+          "name": "KINETIC CARDS",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "BEAST",
+        "sub": "Hank McCoy, scientist",
+        "color": "#5f8fd0",
+        "bio": "A blue, furry scientist with great strength and agility.",
+        "ability": {
+          "name": "BRILLIANT MIND",
+          "kind": "heal",
+          "value": 20
+        }
+      },
+      {
+        "name": "NIGHTCRAWLER",
+        "sub": "Kurt Wagner, teleporter",
+        "color": "#7b6cff",
+        "bio": "A blue teleporter who vanishes in a puff of smoke.",
+        "ability": {
+          "name": "BAMF",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "COLOSSUS",
+        "sub": "Piotr Rasputin, steel skin",
+        "color": "#9bd22f",
+        "bio": "Can turn his whole body into organic steel.",
+        "ability": {
+          "name": "ORGANIC STEEL",
+          "kind": "shield",
+          "value": 12
+        }
+      }
+    ],
+    [
+      {
+        "name": "MAGNETO",
+        "sub": "Master of magnetism",
+        "color": "#e04a4a",
+        "bio": "Controls metal and magnetic fields. Believes mutants should rule.",
+        "ability": {
+          "name": "MAGNETIC FIELD",
+          "kind": "freeze",
+          "value": 6
+        }
+      },
+      {
+        "name": "MYSTIQUE",
+        "sub": "Shapeshifter",
+        "color": "#ff8a1f",
+        "bio": "Can copy anyone's face and voice. Leads the Brotherhood at times.",
+        "ability": {
+          "name": "SHAPESHIFT",
+          "kind": "steal",
+          "value": 12
+        }
+      },
+      {
+        "name": "SABRETOOTH",
+        "sub": "Victor Creed, hunter",
+        "color": "#ff3b1f",
+        "bio": "A feral mutant with claws, great strength and a healing factor.",
+        "ability": {
+          "name": "FERAL RAGE",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "JUGGERNAUT",
+        "sub": "Cain Marko, unstoppable",
+        "color": "#c2183a",
+        "bio": "Once he starts moving, almost nothing can stop him.",
+        "ability": {
+          "name": "UNSTOPPABLE",
+          "kind": "blast",
+          "value": 30
+        }
+      },
+      {
+        "name": "SENTINEL",
+        "sub": "Mutant-hunting robot",
+        "color": "#f2c230",
+        "bio": "A giant robot built to find and capture mutants.",
+        "ability": {
+          "name": "SCAN AND SEIZE",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "TOAD",
+        "sub": "Brotherhood member",
+        "color": "#d9632b",
+        "bio": "A leaping, sticky-tongued mutant who serves Magneto.",
+        "ability": {
+          "name": "STICKY TONGUE",
+          "kind": "mind",
+          "value": 6
+        }
+      },
+      {
+        "name": "MR SINISTER",
+        "sub": "Nathaniel Essex",
+        "color": "#ff5fa8",
+        "bio": "A pale scientist obsessed with mutant genes.",
+        "ability": {
+          "name": "GENE SPLICE",
+          "kind": "addball",
+          "value": 1
+        }
+      },
+      {
+        "name": "APOCALYPSE",
+        "sub": "The first mutant",
+        "color": "#c9a227",
+        "bio": "An ancient mutant who believes only the strong should survive.",
+        "ability": {
+          "name": "SURVIVAL",
+          "kind": "heal",
+          "value": 30
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "XAVIER SCHOOL"
+    },
+    {
+      "name": "DANGER ROOM"
+    },
+    {
+      "name": "GENOSHA"
+    },
+    {
+      "name": "NEW YORK"
+    },
+    {
+      "name": "THE BLACKBIRD"
+    }
+  ]
+}

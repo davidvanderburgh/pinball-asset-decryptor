@@ -1,0 +1,212 @@
+{
+  "game": "Fallout",
+  "about": "PAD-2251: Player 1 picks the Vault Dweller or a wasteland ally, player 2 picks one of the wasteland's monsters or raiders.",
+  "title": "SPLIT FLIPPER WASTE BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR HERO"
+    },
+    {
+      "title": "CHOOSE YOUR FOE"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "VAULT DWELLER",
+        "sub": "Out of the vault",
+        "color": "#4f8cff",
+        "bio": "Steps into the wasteland for the first time, armed with a Pip-Boy.",
+        "ability": {
+          "name": "S.P.E.C.I.A.L.",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "DOGMEAT",
+        "sub": "Loyal dog",
+        "color": "#2fb8c6",
+        "bio": "A loyal dog who follows and fights beside you.",
+        "ability": {
+          "name": "LOYAL BITE",
+          "kind": "blast",
+          "value": 15
+        }
+      },
+      {
+        "name": "NICK VALENTINE",
+        "sub": "Synth detective",
+        "color": "#36c26b",
+        "bio": "A synth detective who works in Diamond City.",
+        "ability": {
+          "name": "DETECTIVE EYE",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "PIPER",
+        "sub": "Reporter",
+        "color": "#8a5cff",
+        "bio": "A reporter for Publick Occurrences in Diamond City.",
+        "ability": {
+          "name": "BIG STORY",
+          "kind": "mind",
+          "value": 6
+        }
+      },
+      {
+        "name": "CODSWORTH",
+        "sub": "Mister Handy",
+        "color": "#3ec1e0",
+        "bio": "A polite Mister Handy robot butler.",
+        "ability": {
+          "name": "POLITE SERVICE",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "VAULT BOY",
+        "sub": "Vault-Tec mascot",
+        "color": "#5f8fd0",
+        "bio": "The thumbs-up mascot of Vault-Tec.",
+        "ability": {
+          "name": "THUMBS UP",
+          "kind": "heal",
+          "value": 25
+        }
+      },
+      {
+        "name": "BOS KNIGHT",
+        "sub": "Brotherhood of Steel",
+        "color": "#7b6cff",
+        "bio": "A knight of the Brotherhood of Steel, clad in power armor.",
+        "ability": {
+          "name": "POWER ARMOR",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "MINUTEMAN",
+        "sub": "Commonwealth militia",
+        "color": "#9bd22f",
+        "bio": "A settler fighter of the Commonwealth.",
+        "ability": {
+          "name": "MINUTEMEN CALL",
+          "kind": "addball",
+          "value": 1
+        }
+      }
+    ],
+    [
+      {
+        "name": "DEATHCLAW",
+        "sub": "Apex predator",
+        "color": "#e04a4a",
+        "bio": "A huge, fast clawed predator that rules the wasteland.",
+        "ability": {
+          "name": "RAZOR CLAWS",
+          "kind": "blast",
+          "value": 35
+        }
+      },
+      {
+        "name": "SUPER MUTANT",
+        "sub": "Big and green",
+        "color": "#ff8a1f",
+        "bio": "A big, strong mutant of the wasteland.",
+        "ability": {
+          "name": "MUTANT SMASH",
+          "kind": "double",
+          "value": 12
+        }
+      },
+      {
+        "name": "FERAL GHOUL",
+        "sub": "Irradiated horror",
+        "color": "#ff3b1f",
+        "bio": "A mindless ghoul that lurches out of the dark.",
+        "ability": {
+          "name": "RAD CLOUD",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "RADSCORPION",
+        "sub": "Giant scorpion",
+        "color": "#c2183a",
+        "bio": "A giant scorpion with a poisonous sting.",
+        "ability": {
+          "name": "STING",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "MIRELURK",
+        "sub": "Armored crab",
+        "color": "#f2c230",
+        "bio": "A big crab that hides in the swamps.",
+        "ability": {
+          "name": "SHELL",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "RAIDER",
+        "sub": "Wasteland thug",
+        "color": "#d9632b",
+        "bio": "A thug who takes what he wants by force.",
+        "ability": {
+          "name": "SMASH AND GRAB",
+          "kind": "steal",
+          "value": 12
+        }
+      },
+      {
+        "name": "YAO GUAI",
+        "sub": "Mutated bear",
+        "color": "#ff5fa8",
+        "bio": "A mutated bear with a nasty temper.",
+        "ability": {
+          "name": "BEAR HUG",
+          "kind": "mind",
+          "value": 6
+        }
+      },
+      {
+        "name": "BLOATFLY",
+        "sub": "Giant fly",
+        "color": "#c9a227",
+        "bio": "A giant fly that spits glands.",
+        "ability": {
+          "name": "BLOAT SPIT",
+          "kind": "addball",
+          "value": 1
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "WASTELAND"
+    },
+    {
+      "name": "VAULT 13"
+    },
+    {
+      "name": "DIAMOND CITY"
+    },
+    {
+      "name": "NEW VEGAS"
+    },
+    {
+      "name": "NUKA-WORLD"
+    }
+  ]
+}

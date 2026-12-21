@@ -1,0 +1,215 @@
+{
+  "game": "Guardians of the Galaxy",
+  "about": "PAD-2251: Player 1 picks one of the Guardians and their friends, player 2 picks Ronan, Thanos or another foe of the Guardians.",
+  "title": "SPLIT FLIPPER SPACE BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR GUARDIAN"
+    },
+    {
+      "title": "CHOOSE YOUR FOE"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "STAR-LORD",
+        "sub": "Peter Quill, leader",
+        "color": "#1fadad",
+        "bio": "Peter Quill, raised by Ravagers, leads the Guardians with a pair of quad blasters and an old mixtape.",
+        "ability": {
+          "name": "QUAD BLASTERS",
+          "kind": "blast",
+          "value": 15
+        }
+      },
+      {
+        "name": "GAMORA",
+        "sub": "Deadliest woman in the galaxy",
+        "color": "#26bdd9",
+        "bio": "Raised by Thanos, she turned on him and joined the Guardians. A master with a sword.",
+        "ability": {
+          "name": "SWORD STRIKE",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "DRAX",
+        "sub": "Drax the Destroyer",
+        "color": "#52b4e0",
+        "bio": "A warrior who wants revenge for his family. He takes every word literally.",
+        "ability": {
+          "name": "BRUTE FORCE",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "ROCKET",
+        "sub": "Raccoon and weapons expert",
+        "color": "#1f6bad",
+        "bio": "A genetically engineered raccoon and gifted tinkerer who loves big guns.",
+        "ability": {
+          "name": "GADGET BOMB",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "GROOT",
+        "sub": "Flora colossus",
+        "color": "#266bd9",
+        "bio": "A tree-like being whose only words are I am Groot.",
+        "ability": {
+          "name": "BARK WALL",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "NEBULA",
+        "sub": "Thanos's other daughter",
+        "color": "#5272e0",
+        "bio": "Gamora's adopted sister. Rebuilt with cybernetic parts, she hates Thanos.",
+        "ability": {
+          "name": "CYBER LINK",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "MANTIS",
+        "sub": "Empath",
+        "color": "#1f29ad",
+        "bio": "An empath who can feel what others feel and calm their minds.",
+        "ability": {
+          "name": "CALM TOUCH",
+          "kind": "freeze",
+          "value": 4
+        }
+      },
+      {
+        "name": "YONDU",
+        "sub": "Ravager captain",
+        "color": "#3526d9",
+        "bio": "The blue-skinned Ravager who raised Quill, with an arrow he steers by whistling.",
+        "ability": {
+          "name": "YAKA ARROW",
+          "kind": "lightall",
+          "value": 10
+        }
+      }
+    ],
+    [
+      {
+        "name": "RONAN",
+        "sub": "Ronan the Accuser",
+        "color": "#ad1f1f",
+        "bio": "A fanatical Kree warrior who wields a mighty cosmic hammer.",
+        "ability": {
+          "name": "COSMIC HAMMER",
+          "kind": "blast",
+          "value": 30
+        }
+      },
+      {
+        "name": "THANOS",
+        "sub": "The Mad Titan",
+        "color": "#d93c26",
+        "bio": "A Titan who gathers the Infinity Stones to reshape the universe.",
+        "ability": {
+          "name": "GAUNTLET",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "KORATH",
+        "sub": "Ronan's lieutenant",
+        "color": "#e07452",
+        "bio": "A Kree officer who serves Ronan and fights with a bladed weapon.",
+        "ability": {
+          "name": "KREE BLADE",
+          "kind": "double",
+          "value": 8
+        }
+      },
+      {
+        "name": "THE COLLECTOR",
+        "sub": "Taneleer Tivan",
+        "color": "#ad521f",
+        "bio": "A collector of rare beings and relics, kept in a vault on Knowhere.",
+        "ability": {
+          "name": "RELIC VAULT",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "EGO",
+        "sub": "The Living Planet",
+        "color": "#d97c26",
+        "bio": "A Celestial who walks the universe as a man and as a planet. Quill's father.",
+        "ability": {
+          "name": "LIVING PLANET",
+          "kind": "heal",
+          "value": 30
+        }
+      },
+      {
+        "name": "AYESHA",
+        "sub": "High Priestess of the Sovereign",
+        "color": "#e0a752",
+        "bio": "A golden leader of the Sovereign who sends drones after the Guardians.",
+        "ability": {
+          "name": "GOLDEN DRONES",
+          "kind": "addball",
+          "value": 1
+        }
+      },
+      {
+        "name": "ADAM WARLOCK",
+        "sub": "Golden being",
+        "color": "#ad851f",
+        "bio": "A golden being made by the Sovereign to destroy the Guardians.",
+        "ability": {
+          "name": "COSMIC BLAST",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "EVOLUTIONARY",
+        "sub": "Rocket's creator",
+        "color": "#d9bc26",
+        "bio": "A scientist obsessed with building perfect beings. Rocket was one of his creations.",
+        "ability": {
+          "name": "EVOLVE",
+          "kind": "heal",
+          "value": 20
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "XANDAR"
+    },
+    {
+      "name": "KNOWHERE"
+    },
+    {
+      "name": "THE MILANO"
+    },
+    {
+      "name": "EGO'S PLANET"
+    },
+    {
+      "name": "SOVEREIGN"
+    },
+    {
+      "name": "THE DARK ASTER"
+    }
+  ]
+}

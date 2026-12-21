@@ -46,7 +46,7 @@ const SUB_DOES = {
   handicap: "How hard the game is for every player, and each player's own handicap on top of it.",
   coop: "2-4 players share one game, or play as teams; the styles each game offers and the service menu's co-op rows.",
   online: "Co-op with players on other machines, toward one shared goal.",
-  battle: "Two players, one flipper each, fight as kaiju over three rounds.",
+  battle: "Two players, one flipper each, fight it out over three rounds.",
   insider: "Insider Connected logins, progress and achievements kept on the machine, with no internet.",
   encounters: "Which Pokémon Discover meets in each place, and how often.",
   flipper: "Flipper skills to practise under PRACTICE on the start menu, with a clip of the technique on the screen.",

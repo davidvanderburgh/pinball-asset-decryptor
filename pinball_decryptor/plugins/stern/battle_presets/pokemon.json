@@ -1,0 +1,212 @@
+{
+  "game": "Pokemon",
+  "about": "PAD-2251: Player 1 picks one of the starter and favourite Pokemon, player 2 picks a rival's or legendary Pokemon.",
+  "title": "SPLIT FLIPPER ARENA BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR POKEMON"
+    },
+    {
+      "title": "CHOOSE YOUR RIVAL"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "PIKACHU",
+        "sub": "Electric Mouse",
+        "color": "#4f8cff",
+        "bio": "An electric mouse that stores power in its cheeks.",
+        "ability": {
+          "name": "THUNDERBOLT",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "CHARIZARD",
+        "sub": "Flame Pokemon",
+        "color": "#2fb8c6",
+        "bio": "A fire and flying dragon-like Pokemon.",
+        "ability": {
+          "name": "FLAMETHROWER",
+          "kind": "double",
+          "value": 12
+        }
+      },
+      {
+        "name": "BLASTOISE",
+        "sub": "Shellfish Pokemon",
+        "color": "#36c26b",
+        "bio": "A water Pokemon with cannons in its shell.",
+        "ability": {
+          "name": "HYDRO PUMP",
+          "kind": "freeze",
+          "value": 6
+        }
+      },
+      {
+        "name": "VENUSAUR",
+        "sub": "Seed Pokemon",
+        "color": "#8a5cff",
+        "bio": "A grass Pokemon with a large flower on its back.",
+        "ability": {
+          "name": "SOLAR BEAM",
+          "kind": "lightall",
+          "value": 12
+        }
+      },
+      {
+        "name": "EEVEE",
+        "sub": "Evolution Pokemon",
+        "color": "#3ec1e0",
+        "bio": "A Pokemon that can evolve into many forms.",
+        "ability": {
+          "name": "ADAPTABILITY",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "SNORLAX",
+        "sub": "Sleeping Pokemon",
+        "color": "#5f8fd0",
+        "bio": "A huge Pokemon that eats and sleeps all day.",
+        "ability": {
+          "name": "REST",
+          "kind": "heal",
+          "value": 40
+        }
+      },
+      {
+        "name": "LUCARIO",
+        "sub": "Aura Pokemon",
+        "color": "#7b6cff",
+        "bio": "A fighting steel Pokemon that senses aura.",
+        "ability": {
+          "name": "AURA SPHERE",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "GENGAR",
+        "sub": "Shadow Pokemon",
+        "color": "#9bd22f",
+        "bio": "A ghost Pokemon that lurks in shadows.",
+        "ability": {
+          "name": "SHADOW BALL",
+          "kind": "drain",
+          "value": 0
+        }
+      }
+    ],
+    [
+      {
+        "name": "MEWTWO",
+        "sub": "Genetic Pokemon",
+        "color": "#e04a4a",
+        "bio": "A Pokemon made from the genes of Mew.",
+        "ability": {
+          "name": "PSYCHIC",
+          "kind": "mind",
+          "value": 12
+        }
+      },
+      {
+        "name": "RAYQUAZA",
+        "sub": "Sky High Pokemon",
+        "color": "#ff8a1f",
+        "bio": "A dragon that lives in the ozone layer.",
+        "ability": {
+          "name": "DRAGON ASCENT",
+          "kind": "blast",
+          "value": 35
+        }
+      },
+      {
+        "name": "LUGIA",
+        "sub": "Diving Pokemon",
+        "color": "#ff3b1f",
+        "bio": "The guardian of the sea.",
+        "ability": {
+          "name": "AEROBLAST",
+          "kind": "shield",
+          "value": 12
+        }
+      },
+      {
+        "name": "ARCEUS",
+        "sub": "Alpha Pokemon",
+        "color": "#c2183a",
+        "bio": "Said to have shaped the universe.",
+        "ability": {
+          "name": "JUDGMENT",
+          "kind": "addball",
+          "value": 2
+        }
+      },
+      {
+        "name": "GYARADOS",
+        "sub": "Atrocious Pokemon",
+        "color": "#f2c230",
+        "bio": "A fierce water dragon evolved from Magikarp.",
+        "ability": {
+          "name": "HYPER BEAM",
+          "kind": "double",
+          "value": 15
+        }
+      },
+      {
+        "name": "GARCHOMP",
+        "sub": "Mach Pokemon",
+        "color": "#d9632b",
+        "bio": "A fast dragon and ground Pokemon.",
+        "ability": {
+          "name": "EARTHQUAKE",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "DRAGONITE",
+        "sub": "Dragon Pokemon",
+        "color": "#ff5fa8",
+        "bio": "A kind dragon said to guide lost ships.",
+        "ability": {
+          "name": "OUTRAGE",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "TYRANITAR",
+        "sub": "Armor Pokemon",
+        "color": "#c9a227",
+        "bio": "A rock and dark Pokemon that is very strong.",
+        "ability": {
+          "name": "CRUNCH",
+          "kind": "steal",
+          "value": 12
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "PALLET TOWN"
+    },
+    {
+      "name": "PEWTER CITY"
+    },
+    {
+      "name": "CERULEAN CAVE"
+    },
+    {
+      "name": "INDIGO PLATEAU"
+    },
+    {
+      "name": "SAFFRON CITY"
+    }
+  ]
+}

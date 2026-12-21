@@ -1,0 +1,215 @@
+{
+  "game": "Stranger Things",
+  "about": "PAD-2251: The Hawkins kids and their allies fight the Upside Down and its monsters.",
+  "title": "SPLIT FLIPPER GATE BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR HERO"
+    },
+    {
+      "title": "CHOOSE YOUR MONSTER"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "ELEVEN",
+        "sub": "Girl with powers",
+        "color": "#1e66ff",
+        "bio": "A girl with telekinetic powers who often gets a nosebleed using them.",
+        "ability": {
+          "name": "TELEKINESIS",
+          "kind": "freeze",
+          "value": 6
+        }
+      },
+      {
+        "name": "MIKE",
+        "sub": "Leader of the party",
+        "color": "#3a86ff",
+        "bio": "The kid who leads the group and runs its Dungeons & Dragons games.",
+        "ability": {
+          "name": "PARTY LEADER",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "DUSTIN",
+        "sub": "Clever friend",
+        "color": "#4cc9f0",
+        "bio": "A funny, clever friend who loves science and wears a cap.",
+        "ability": {
+          "name": "SCIENCE",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "LUCAS",
+        "sub": "Sharp-eyed scout",
+        "color": "#2a9d8f",
+        "bio": "A friend who is good with his wrist rocket slingshot.",
+        "ability": {
+          "name": "SLINGSHOT",
+          "kind": "blast",
+          "value": 15
+        }
+      },
+      {
+        "name": "WILL",
+        "sub": "Boy who was lost",
+        "color": "#5390d9",
+        "bio": "The boy who was taken to the Upside Down and can sense it.",
+        "ability": {
+          "name": "SENSE",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "MAX",
+        "sub": "Skater",
+        "color": "#0077b6",
+        "bio": "A skateboarder who is brave and quick.",
+        "ability": {
+          "name": "SKATE",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "STEVE",
+        "sub": "Babysitter",
+        "color": "#7aa7ff",
+        "bio": "A former teen king of Hawkins, now the kids' babysitter with a nail bat.",
+        "ability": {
+          "name": "NAIL BAT",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "HOPPER",
+        "sub": "Police chief",
+        "color": "#00b4d8",
+        "bio": "The Hawkins police chief who looks after Eleven.",
+        "ability": {
+          "name": "BIG TRUCK",
+          "kind": "shield",
+          "value": 10
+        }
+      }
+    ],
+    [
+      {
+        "name": "DEMOGORGON",
+        "sub": "Monster of the gate",
+        "color": "#e63946",
+        "bio": "The first monster, a faceless creature with petal-like jaws.",
+        "ability": {
+          "name": "PETAL JAWS",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "MIND FLAYER",
+        "sub": "Shadow monster",
+        "color": "#ff6b35",
+        "bio": "A giant shadow monster that takes people over.",
+        "ability": {
+          "name": "SHADOW",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "VECNA",
+        "sub": "Dark wizard",
+        "color": "#d00000",
+        "bio": "A strong dark enemy of the kids who attacks minds.",
+        "ability": {
+          "name": "MIND CURSE",
+          "kind": "mind",
+          "value": 10
+        }
+      },
+      {
+        "name": "DEMODOGS",
+        "sub": "Pack hunters",
+        "color": "#f77f00",
+        "bio": "Fast animals that hunt in packs.",
+        "ability": {
+          "name": "PACK ATTACK",
+          "kind": "addball",
+          "value": 2
+        }
+      },
+      {
+        "name": "DEMOBATS",
+        "sub": "Winged swarm",
+        "color": "#ff4d6d",
+        "bio": "Flying monsters from the Upside Down.",
+        "ability": {
+          "name": "SWARM",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "DR BRENNER",
+        "sub": "Papa",
+        "color": "#9d0208",
+        "bio": "The scientist at Hawkins Lab who runs the tests on Eleven.",
+        "ability": {
+          "name": "LAB TESTS",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "BILLY",
+        "sub": "Billy Hargrove",
+        "color": "#fb5607",
+        "bio": "Max's stepbrother, later taken over by the Mind Flayer.",
+        "ability": {
+          "name": "CAR CRASH",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "THE FLAYED",
+        "sub": "Possessed people",
+        "color": "#ffba08",
+        "bio": "People taken over by the Mind Flayer.",
+        "ability": {
+          "name": "HIVE MIND",
+          "kind": "lightall",
+          "value": 8
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "HAWKINS"
+    },
+    {
+      "name": "UPSIDE DOWN"
+    },
+    {
+      "name": "HAWKINS LAB"
+    },
+    {
+      "name": "STARCOURT MALL"
+    },
+    {
+      "name": "BYERS HOUSE"
+    },
+    {
+      "name": "HAWKINS HIGH"
+    }
+  ]
+}

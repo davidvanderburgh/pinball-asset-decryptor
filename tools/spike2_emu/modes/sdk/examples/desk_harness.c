@@ -1357,6 +1357,7 @@ int pm_lamp_find(const char *name)
         if (lamp_is(k, name, strlen(name))) return k;
     return -1;
 }
+int pm_lamp_tie(int i, uint64_t shots) { (void)i; (void)shots; return 0; }    /* PAD-2251: the desk's ties are fixed */
 /* PAD-1401: a light of a running mode under a layer of ours that holds the insert waits under it (one deep here) */
 static struct { const struct pm_mode *owner; unsigned rgb, ms; int pattern; } under[N_LAMPS];
 static void lamp_hold(int k, unsigned rgb, int pattern, unsigned ms)

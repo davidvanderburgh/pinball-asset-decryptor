@@ -104,6 +104,14 @@ def _music_modes(mfr):
     return type(mfr).sound_modes_offer is not Manufacturer.sound_modes_offer
 
 
+def _split_battle(mfr):
+    """Split Flipper Battle (PAD-2078, PAD-2251): two players share one game, one on each flipper. It runs in
+    Stern's mode runtime, on every title with a preset (split_battle.offered)."""
+    if mfr.key != "stern":                      # parity: the battle is a mode of Stern's mode runtime
+        return False
+    return mfr.current_era in ("spike2", "spike3")  # parity: the mode runtime runs on Spike 2 and Spike 3 only
+
+
 CORE_ROWS = [
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),
@@ -114,6 +122,7 @@ CORE_ROWS = [
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB
     ("Accessibility", _core("accessibility")),  # PAD-1589 Stern, PAD-1607 Spike 3, PAD-2138 JJP, Spooky, PB
+    ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
 ]
 
 #: rows that belong to one platform by nature: (row, platforms it is for, why)

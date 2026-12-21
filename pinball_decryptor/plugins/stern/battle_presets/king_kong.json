@@ -1,0 +1,215 @@
+{
+  "game": "King Kong: Myth of Terror Island",
+  "about": "PAD-2251: Player 1 picks Kong or one of the expedition, player 2 picks one of the monsters of Skull Island.",
+  "title": "SPLIT FLIPPER KONG BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR HERO"
+    },
+    {
+      "title": "CHOOSE YOUR MONSTER"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "KONG",
+        "sub": "King of Skull Island",
+        "color": "#1fadad",
+        "bio": "The giant ape who rules Skull Island and fights anything that threatens him.",
+        "ability": {
+          "name": "GROUND POUND",
+          "kind": "blast",
+          "value": 30
+        }
+      },
+      {
+        "name": "CHAINED KONG",
+        "sub": "Kong on stage",
+        "color": "#26bdd9",
+        "bio": "Kong taken to New York and shown in chains on stage.",
+        "ability": {
+          "name": "BREAK CHAINS",
+          "kind": "double",
+          "value": 15
+        }
+      },
+      {
+        "name": "ANN DARROW",
+        "sub": "The actress",
+        "color": "#52b4e0",
+        "bio": "An actress who goes to Skull Island and wins Kong's trust.",
+        "ability": {
+          "name": "SCREAM",
+          "kind": "freeze",
+          "value": 4
+        }
+      },
+      {
+        "name": "CARL DENHAM",
+        "sub": "The filmmaker",
+        "color": "#1f6bad",
+        "bio": "A filmmaker who leads the expedition to Skull Island.",
+        "ability": {
+          "name": "FILM CAMERA",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "JACK DRISCOLL",
+        "sub": "Ann's rescuer",
+        "color": "#266bd9",
+        "bio": "A brave man who goes after Ann into the jungle of Skull Island.",
+        "ability": {
+          "name": "RESCUE",
+          "kind": "heal",
+          "value": 20
+        }
+      },
+      {
+        "name": "ENGLEHORN",
+        "sub": "Ship's captain",
+        "color": "#5272e0",
+        "bio": "The captain of the Venture, who sails the crew to the island.",
+        "ability": {
+          "name": "SHIP'S GUNS",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "LUMPY",
+        "sub": "Ship's cook",
+        "color": "#1f29ad",
+        "bio": "The Venture's cook, who fights the island's giant bugs to save the crew.",
+        "ability": {
+          "name": "GREAT WALL",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "THE VENTURE",
+        "sub": "The ship",
+        "color": "#3526d9",
+        "bio": "The steamer that carries the expedition to the island.",
+        "ability": {
+          "name": "FOG HORN",
+          "kind": "addball",
+          "value": 1
+        }
+      }
+    ],
+    [
+      {
+        "name": "T REX",
+        "sub": "Tyrannosaurus",
+        "color": "#ad1f1f",
+        "bio": "A huge meat-eater that fights Kong.",
+        "ability": {
+          "name": "JAW SNAP",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "V REX",
+        "sub": "Vastatosaurus rex",
+        "color": "#d93c26",
+        "bio": "A huge island predator that hunts in packs.",
+        "ability": {
+          "name": "BONE CRUSH",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "STEGOSAURUS",
+        "sub": "Plated dinosaur",
+        "color": "#e07452",
+        "bio": "A plated dinosaur with a spiked tail.",
+        "ability": {
+          "name": "TAIL SPIKES",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "BRONTOSAURUS",
+        "sub": "Long-necked giant",
+        "color": "#ad521f",
+        "bio": "A long-necked giant that tramples through the island's swamps.",
+        "ability": {
+          "name": "SWAMP SWEEP",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "PTERANODON",
+        "sub": "Flying hunter",
+        "color": "#d97c26",
+        "bio": "A giant flying reptile.",
+        "ability": {
+          "name": "AIR DROP",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "ELASMOSAURUS",
+        "sub": "Swamp serpent",
+        "color": "#e0a752",
+        "bio": "A long-necked sea serpent that lurks in the swamp.",
+        "ability": {
+          "name": "DEEP STRIKE",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "GIANT SPIDER",
+        "sub": "Cave dweller",
+        "color": "#ad851f",
+        "bio": "A spider as big as a car.",
+        "ability": {
+          "name": "WEB SPIN",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "GIANT SNAKE",
+        "sub": "Cave serpent",
+        "color": "#d9bc26",
+        "bio": "A snake that coils around its prey.",
+        "ability": {
+          "name": "CONSTRICT",
+          "kind": "heal",
+          "value": 25
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "SKULL ISLAND"
+    },
+    {
+      "name": "THE GREAT WALL"
+    },
+    {
+      "name": "NEW YORK"
+    },
+    {
+      "name": "EMPIRE STATE"
+    },
+    {
+      "name": "THE JUNGLE"
+    },
+    {
+      "name": "THE CHASM"
+    }
+  ]
+}

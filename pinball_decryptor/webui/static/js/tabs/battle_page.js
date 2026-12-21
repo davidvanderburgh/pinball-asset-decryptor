@@ -495,7 +495,7 @@ export function BattlePage({ p }) {
   return html`<div class="po-sub-grid">
     <div class="po-col">
       <${Card} cls="po-opt goto-battle" title="Split Flipper Battle">
-        <p class="po-does">Two players share one game, one flipper each, and fight as kaiju over three rounds. It is a
+        <p class="po-does">Two players share one game, one flipper each, and fight as the game's heroes and villains over three rounds. It is a
           new entry on the start menu's Challenge list.</p>
         <${Check} checked=${b.on} wrap label="Split Flipper Battle on the card" onChange=${(v) => call("playopts.battle_set_on", v)} />
         ${b.on && (b.problems || []).length ? html`<${Note} kind="warn">${b.problems[0]}<//>` : null}

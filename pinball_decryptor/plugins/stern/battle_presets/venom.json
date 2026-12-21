@@ -1,0 +1,212 @@
+{
+  "game": "Venom",
+  "about": "PAD-2251: Player 1 picks Venom or one of his allies, player 2 picks Carnage or another Spider-Man villain.",
+  "title": "SPLIT FLIPPER VENOM BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR HERO"
+    },
+    {
+      "title": "CHOOSE YOUR VILLAIN"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "VENOM",
+        "sub": "Eddie Brock and the symbiote",
+        "color": "#4f8cff",
+        "bio": "A journalist bonded to an alien symbiote. Strong, fast and hungry.",
+        "ability": {
+          "name": "SYMBIOTE BITE",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "SPIDER-MAN",
+        "sub": "Peter Parker",
+        "color": "#2fb8c6",
+        "bio": "Quick, strong and quick-witted, with spider senses.",
+        "ability": {
+          "name": "SPIDER SENSE",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "ANTI-VENOM",
+        "sub": "Healing symbiote",
+        "color": "#36c26b",
+        "bio": "A white symbiote that can cure and burn other symbiotes.",
+        "ability": {
+          "name": "CURE",
+          "kind": "heal",
+          "value": 30
+        }
+      },
+      {
+        "name": "SCREAM",
+        "sub": "Symbiote host",
+        "color": "#8a5cff",
+        "bio": "A Life Foundation symbiote spawned from Venom, with sharp claws and a piercing cry.",
+        "ability": {
+          "name": "SONIC SCREAM",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "AGONY",
+        "sub": "Symbiote host",
+        "color": "#3ec1e0",
+        "bio": "A Life Foundation symbiote spawned from Venom, with fast, brutal strikes.",
+        "ability": {
+          "name": "SWIFT STRIKES",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "PHAGE",
+        "sub": "Symbiote host",
+        "color": "#5f8fd0",
+        "bio": "A Life Foundation symbiote spawned from Venom, with hungry, savage attacks.",
+        "ability": {
+          "name": "FEEDING FRENZY",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "LASHER",
+        "sub": "Symbiote host",
+        "color": "#7b6cff",
+        "bio": "A Life Foundation symbiote spawned from Venom, lashing out with long tendrils.",
+        "ability": {
+          "name": "TENDRIL LASH",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "TOXIN",
+        "sub": "Carnage's offspring",
+        "color": "#9bd22f",
+        "bio": "A symbiote born from Carnage, but not a killer like him.",
+        "ability": {
+          "name": "TOXIC STRIKE",
+          "kind": "mind",
+          "value": 6
+        }
+      }
+    ],
+    [
+      {
+        "name": "CARNAGE",
+        "sub": "Cletus Kasady",
+        "color": "#e04a4a",
+        "bio": "A red symbiote serial killer. The most dangerous symbiote of all.",
+        "ability": {
+          "name": "CARNAGE RAMPAGE",
+          "kind": "blast",
+          "value": 35
+        }
+      },
+      {
+        "name": "KNULL",
+        "sub": "God of the symbiotes",
+        "color": "#ff8a1f",
+        "bio": "The ancient god who made the symbiotes.",
+        "ability": {
+          "name": "ABYSS",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "RIOT",
+        "sub": "Hostile symbiote",
+        "color": "#ff3b1f",
+        "bio": "A Life Foundation symbiote spawned from Venom, set on destroying him.",
+        "ability": {
+          "name": "RIOT FURY",
+          "kind": "double",
+          "value": 12
+        }
+      },
+      {
+        "name": "MYSTERIO",
+        "sub": "Master of illusion",
+        "color": "#c2183a",
+        "bio": "A former special-effects man who tricks heroes with illusions.",
+        "ability": {
+          "name": "SMOKE MIRRORS",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "GREEN GOBLIN",
+        "sub": "Norman Osborn",
+        "color": "#f2c230",
+        "bio": "A madman on a glider who throws pumpkin bombs.",
+        "ability": {
+          "name": "PUMPKIN BOMB",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "DR OCTOPUS",
+        "sub": "Otto Octavius",
+        "color": "#d9632b",
+        "bio": "A scientist whose four metal arms work as his own.",
+        "ability": {
+          "name": "METAL ARMS",
+          "kind": "freeze",
+          "value": 6
+        }
+      },
+      {
+        "name": "LIZARD",
+        "sub": "Dr Curt Connors",
+        "color": "#ff5fa8",
+        "bio": "A scientist turned into a giant reptile by his own cure.",
+        "ability": {
+          "name": "REGROWTH",
+          "kind": "heal",
+          "value": 25
+        }
+      },
+      {
+        "name": "SANDMAN",
+        "sub": "Flint Marko",
+        "color": "#c9a227",
+        "bio": "A criminal who can turn his whole body to sand.",
+        "ability": {
+          "name": "SAND STORM",
+          "kind": "addball",
+          "value": 1
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "NEW YORK"
+    },
+    {
+      "name": "RAVENCROFT"
+    },
+    {
+      "name": "KLYNTAR"
+    },
+    {
+      "name": "DAILY BUGLE"
+    },
+    {
+      "name": "SAN FRANCISCO"
+    }
+  ]
+}

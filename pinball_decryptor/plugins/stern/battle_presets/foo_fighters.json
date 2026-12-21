@@ -1,0 +1,215 @@
+{
+  "game": "Foo Fighters",
+  "about": "PAD-2251: Rock band roles, with no real people, fight the glowing alien invaders on Foo Fighters.",
+  "title": "SPLIT FLIPPER ALIEN BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR ROCKER"
+    },
+    {
+      "title": "CHOOSE YOUR ALIEN"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "THE GUITARIST",
+        "sub": "Lead guitar",
+        "color": "#2563eb",
+        "bio": "A guitarist who answers aliens with a wall of sound.",
+        "ability": {
+          "name": "POWER CHORD",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "THE SINGER",
+        "sub": "Front person",
+        "color": "#0ea5e9",
+        "bio": "A singer whose scream shakes the whole stage.",
+        "ability": {
+          "name": "SONIC SCREAM",
+          "kind": "freeze",
+          "value": 4
+        }
+      },
+      {
+        "name": "THE ROADIE",
+        "sub": "Stage crew",
+        "color": "#06b6d4",
+        "bio": "A roadie who stacks amps into a wall.",
+        "ability": {
+          "name": "AMP WALL",
+          "kind": "shield",
+          "value": 12
+        }
+      },
+      {
+        "name": "THE TECH",
+        "sub": "Gear fixer",
+        "color": "#14b8a6",
+        "bio": "A tech who fixes gear in a flash.",
+        "ability": {
+          "name": "QUICK FIX",
+          "kind": "heal",
+          "value": 30
+        }
+      },
+      {
+        "name": "THE DRUMMER",
+        "sub": "Beat keeper",
+        "color": "#3b82f6",
+        "bio": "A drummer who hits twice as hard on the big beat.",
+        "ability": {
+          "name": "DRUM SOLO",
+          "kind": "double",
+          "value": 15
+        }
+      },
+      {
+        "name": "THE LIGHT TECH",
+        "sub": "Stage lighting",
+        "color": "#6366f1",
+        "bio": "A tech who turns on every light in the show.",
+        "ability": {
+          "name": "FULL RIG",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "THE BASSIST",
+        "sub": "Low end",
+        "color": "#38bdf8",
+        "bio": "A bassist who locks down the groove and holds the whole band together.",
+        "ability": {
+          "name": "TAKE THE BEAT",
+          "kind": "steal",
+          "value": 8
+        }
+      },
+      {
+        "name": "THE FAN",
+        "sub": "Front row",
+        "color": "#1e40af",
+        "bio": "A fan whose whole crowd sings along.",
+        "ability": {
+          "name": "SING ALONG",
+          "kind": "mind",
+          "value": 10
+        }
+      }
+    ],
+    [
+      {
+        "name": "MOTHERSHIP",
+        "sub": "Big saucer",
+        "color": "#dc2626",
+        "bio": "A huge saucer that hovers over the show.",
+        "ability": {
+          "name": "POWER BEAM",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "FOO FIGHTER",
+        "sub": "Glowing orb",
+        "color": "#f97316",
+        "bio": "A glowing ball of light, like the strange lights WWII pilots reported.",
+        "ability": {
+          "name": "PLASMA BALL",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "SAUCER",
+        "sub": "Flying saucer",
+        "color": "#e11d48",
+        "bio": "A flying saucer that drops in more ships.",
+        "ability": {
+          "name": "DROP POD",
+          "kind": "addball",
+          "value": 2
+        }
+      },
+      {
+        "name": "GREY ALIEN",
+        "sub": "Big-eyed visitor",
+        "color": "#ea580c",
+        "bio": "A big-eyed alien who holds things still.",
+        "ability": {
+          "name": "STASIS BEAM",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "ABDUCTOR",
+        "sub": "Beam catcher",
+        "color": "#be123c",
+        "bio": "An invader with a beam that pulls things up.",
+        "ability": {
+          "name": "TRACTOR BEAM",
+          "kind": "steal",
+          "value": 15
+        }
+      },
+      {
+        "name": "OVERLORD",
+        "sub": "Alien leader",
+        "color": "#fb923c",
+        "bio": "The leader of the invaders, who commands the whole fleet.",
+        "ability": {
+          "name": "WAR CRY",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "SCOUT DRONE",
+        "sub": "Spy ship",
+        "color": "#b91c1c",
+        "bio": "A small drone that scouts the show.",
+        "ability": {
+          "name": "FORCE FIELD",
+          "kind": "shield",
+          "value": 8
+        }
+      },
+      {
+        "name": "SPORE POD",
+        "sub": "Alien plant",
+        "color": "#f43f5e",
+        "bio": "An alien seed pod that regrows.",
+        "ability": {
+          "name": "REGROW",
+          "kind": "heal",
+          "value": 30
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "THE STADIUM"
+    },
+    {
+      "name": "THE CORNFIELD"
+    },
+    {
+      "name": "THE MOTHERSHIP"
+    },
+    {
+      "name": "THE TOUR BUS"
+    },
+    {
+      "name": "BACKSTAGE"
+    },
+    {
+      "name": "THE DESERT"
+    }
+  ]
+}

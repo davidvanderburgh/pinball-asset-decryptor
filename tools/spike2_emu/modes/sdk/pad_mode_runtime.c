@@ -2417,6 +2417,15 @@ int pm_lamp_find(const char *name)
     return lamp_index(name, n);
 }
 
+/* PAD-2251: insert i stands for `shots` too, from now on: pm_lamp_shot / _flash / _release_shot of them take it (a
+ * port whose `lamp` lines tie few inserts to its switches; the battle's inserts named as its shots are) */
+int pm_lamp_tie(int i, uint64_t shots)
+{
+    if (!(can & PM_CAN_LAMPS) || i < 0 || i >= n_lamps || !shots) return 0;
+    lamps[i].shot |= shots;
+    return 1;
+}
+
 /* the slot of `light` in a group: group[0] + light * lamp_slot_size, bounded by the light count */
 static unsigned char *lamp_slot(unsigned char *group, unsigned light)
 {
@@ -21930,8 +21939,13 @@ int pm_flippers_off(void) { return fl.off; }
 static pm_addr fz_helper(void)
 {
     pm_addr on = fn("flippers_on"), q = fn("flipper_query_call");
+#if PM_A64      /* parity: dispatch, PAD-2251: Spike 3 (Pokemon 0.87 0x658520) has it at +0x80, its query at +0x50 */
+    if (!on || !q || on + 0x80u + 0x50u != q) return 0;
+    return on + 0x80u;
+#else
     if (!on || !q || on + 0x78u + 0x44u != q) return 0;
     return on + 0x78u;
+#endif
 }
 
 /* ask the game again about each flipper in `which` (the policy pass the framework runs for one flipper) */
@@ -22022,6 +22036,39 @@ static unsigned fw_n;                   /* the table's count (fw_rec) */
 
 /* the runtime record of flipper i, or 0 (no flippers_on, no movw/movt pair in its first instructions, a table that
  * doesn't look like one) */
+#if PM_A64      /* parity: dispatch, each CPU loads the table its own way */
+/* PAD-2251: Spike 3 (Pokemon LE 0.87 flippers_on 0x6584a0): adrp/add of a global (a mutex first) in its first
+ * instructions; global +48 points at {base, count, stride} (8-byte words, the accessor at 0x5fe430: base + i * stride);
+ * each definition's first word is the flipper's record, the same 8 bytes as on Spike 2 (+6 the flags it sets) */
+static volatile unsigned char *fw_rec(unsigned i)
+{
+    pm_addr on = fn("flippers_on"), g = 0, pg = 0, cont, base, count, stride, rec;
+    unsigned k, rd = 99;
+    if (!on) return 0;
+    for (k = 0; k < 6u && !g; k++) {
+        unsigned ins = ((volatile unsigned *)(unsigned long)on)[k];
+        if ((ins & 0x9f000000u) == 0x90000000u) {                       /* adrp */
+            long imm = (long)((((ins >> 5) & 0x7ffffu) << 2) | ((ins >> 29) & 3u));
+            if (imm & 0x100000L) imm -= 0x200000L;
+            pg = ((on + 4u * k) & ~(pm_addr)0xfffu) + (pm_addr)(imm << 12);
+            rd = ins & 0x1fu;
+        } else if (rd != 99 && (ins & 0xffc00000u) == 0x91000000u && ((ins >> 5) & 0x1fu) == rd)   /* add #imm */
+            g = pg + ((ins >> 10) & 0xfffu);
+    }
+    if (g < 0x10000u) return 0;
+    cont = *(volatile pm_addr *)(unsigned long)(g + 48u);
+    if (cont < 0x10000u) return 0;
+    base = ((volatile pm_addr *)(unsigned long)cont)[0];
+    count = ((volatile pm_addr *)(unsigned long)cont)[1];
+    stride = ((volatile pm_addr *)(unsigned long)cont)[2];
+    if (base < 0x10000u || !count || count > 8u || stride < 8u || stride > 0x80u || (stride & 7u)) return 0;
+    fw_n = (unsigned)count;
+    if (i >= count) return 0;
+    rec = *(volatile pm_addr *)(unsigned long)(base + stride * i);
+    if (rec < 0x10000u) return 0;
+    return (volatile unsigned char *)(unsigned long)rec;
+}
+#else
 static volatile unsigned char *fw_rec(unsigned i)
 {
     pm_addr on = fn("flippers_on");
@@ -22046,8 +22093,21 @@ static volatile unsigned char *fw_rec(unsigned i)
     if (rec < 0x10000u) return 0;
     return (volatile unsigned char *)(unsigned long)rec;
 }
+#endif
 
 int pm_flipper_follow_known(void) { return fn("flippers_on") && fw_rec(0) && fw_n >= 2u; }
+
+/* PAD-2251: how many flippers the framework's table has (0 unknown), and flipper i's button: node << 8 | input (its
+ * own while it follows another's), -1 unknown. A battle gives each player the flippers its main flipper's button
+ * fires (an upper flipper on the same button) */
+int pm_flipper_count(void) { return fn("flippers_on") && fw_rec(0) ? (int)fw_n : 0; }
+
+int pm_flipper_button(unsigned i)
+{
+    volatile unsigned char *r = i < 8u ? fw_rec(i) : 0;
+    if (!r) return -1;
+    return (int)(((unsigned)r[0] << 8) | (fw.lead[i] >= 0 ? fw.own[i] : r[1]));
+}
 
 /* set flipper i's rule input and have the game send its rule again */
 static void fw_poke(unsigned i, volatile unsigned char *r, unsigned char in)

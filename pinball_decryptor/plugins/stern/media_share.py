@@ -622,6 +622,7 @@ def music_from_card(project, cfg_text):
     idx = _card_idx(project)
     folder = os.path.join(project, MUSIC_DIR)
     slots, levels, left, copied = {}, {}, [], {}
+    card = {}                        # Simon (2026-12-21): {copied file: {dB}}, as the card plays it (SMo.CARD_FILES)
     for f in rec["files"]:
         slot, host = idx.get(f["slot"]), _card_host(project, idx, f)
         if slot is None or host is None:
@@ -632,6 +633,7 @@ def music_from_card(project, cfg_text):
                 os.path.splitext(os.path.basename(slot))[0], f["mode"])
             copied[host] = _put(folder, stem + ".wav", src=os.path.join(project, *host.split("/")))
         slots.setdefault(slot, {})[str(f["mode"])] = copied[host]
+        card.setdefault(copied[host], set()).add(int(f["db"] or 0))
         if f["db"]:
             levels.setdefault(slot, {})[str(f["mode"])] = int(f["db"])
     # PAD-565: a slot's files in turn, each from the record holding it
@@ -645,6 +647,7 @@ def music_from_card(project, cfg_text):
                 os.path.splitext(os.path.basename(slot))[0], f["turn"])
             copied[host] = _put(folder, stem + ".wav", src=os.path.join(project, *host.split("/")))
         slots.setdefault(slot, {})[_carried_key(SMo.turn_mode(f["turn"]))] = copied[host]
+        card.setdefault(copied[host], set()).add(int(f["db"] or 0))
         if f["db"]:                                   # PAD-638: its own loudness
             levels.setdefault(slot, {})[_carried_key(SMo.turn_mode(f["turn"]))] = int(f["db"])
     # PAD-641: the flipper buttons' sounds in attract, in their order
@@ -658,6 +661,7 @@ def music_from_card(project, cfg_text):
             stem = os.path.splitext(_safe_name(f["name"], ""))[0] or "attract flipper sound %d" % f["k"]
             copied[host] = _put(folder, stem + ".wav", src=os.path.join(project, *host.split("/")))
         attract.append(copied[host])
+        card.setdefault(copied[host], set()).add(0)
     # PAD-638: a music mode's own files in turn, each from the record holding it
     for f in rec.get("mode_turns") or ():
         slot, host = idx.get(f["slot"]), _card_host(project, idx, f)
@@ -670,6 +674,7 @@ def music_from_card(project, cfg_text):
                 os.path.splitext(os.path.basename(slot))[0], f["mode"], f["turn"])
             copied[host] = _put(folder, stem + ".wav", src=os.path.join(project, *host.split("/")))
         slots.setdefault(slot, {})[_carried_key(mt)] = copied[host]
+        card.setdefault(copied[host], set()).add(int(f["db"] or 0))
         if f["db"]:
             levels.setdefault(slot, {})[_carried_key(mt)] = int(f["db"])
     out = {"names": rec["names"], "slots": slots, "levels": levels}
@@ -701,6 +706,8 @@ def music_from_card(project, cfg_text):
         shots.append({"mode": g["mode"], "mode_name": g.get("mode_name") or "",
                       "switch": g["switch"], "switch_name": g.get("switch_name") or "",
                       "file": copied[host], "lit": g.get("lit") or ""})
+        card.setdefault(copied[host], set()).add(0)
+    SMo.remember_card_files(project, card)
     shots = SMo.clean_shots(shots)
     if shots:
         out["shots"] = shots
@@ -740,6 +747,7 @@ def jukebox_from_card(project, cfg_text, log=None):
             video = _put(folder, stem + " intro" + os.path.splitext(video)[1], src=video)
         back.append(JB.Song(audio=audio, video=video, weight=JB.clean_weight(f["weight"]),
                             pool=JB.clean_pool(f.get("pool"))))
+    SMo.remember_card_files(project, {s.audio: {0} for s in back})     # Simon (2026-12-21)
     if back:
         JB.save(project, JB.Jukebox(songs=back))
         log("Jukebox: this card's jukebox has %d song(s); they are back in the Audio tab (their files "

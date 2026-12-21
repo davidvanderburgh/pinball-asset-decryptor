@@ -1673,6 +1673,72 @@ def _pristine(project, rel):
     return os.path.join(project, *rel.split("/"))
 
 
+#: Simon (2026-12-21: "once that has happened ... there is no reason why the end result should be any different to the
+#: first version"): ``{project rel: {"md5", "db": [dB, ...]}}`` - each file an Extract copied out of the card's own
+#: records (a music mode's, a file in turn, the jukebox's, an attract flipper sound, a sound on a shot), as the card
+#: plays it, with the loudness offset(s) it was written at. While the file and its offset are still those, a Write
+#: puts it on as it is (engine ``_LEVEL_ASIS``): no band-limit, level fit or edge fades a second time.
+CARD_FILES = ".card_music.json"
+
+
+def _card_key(project, path):
+    p = os.path.abspath(path)
+    try:
+        rel = os.path.relpath(p, os.path.abspath(project))
+    except ValueError:                                  # another drive
+        return p
+    return p if rel.startswith("..") else rel.replace("\\", "/")
+
+
+def _md5_of(path):
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def card_files(project):
+    """The project's :data:`CARD_FILES` record (``{}`` when it has none)."""
+    try:
+        with open(os.path.join(project, CARD_FILES), encoding="utf-8") as f:
+            got = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def remember_card_files(project, files):
+    """Add *files* ``{path: {dB, ...}}`` - copied out of the card by an Extract - to :data:`CARD_FILES`."""
+    if not files:
+        return
+    rec = card_files(project)
+    for path, dbs in files.items():
+        if not os.path.isfile(path):
+            continue
+        key = _card_key(project, path)
+        old = rec.get(key) if isinstance(rec.get(key), dict) else {}
+        md5 = _md5_of(path)
+        was = set(old.get("db") or []) if old.get("md5") == md5 else set()
+        rec[key] = {"md5": md5, "db": sorted(was | {int(d or 0) for d in dbs})}
+    with open(os.path.join(project, CARD_FILES), "w", encoding="utf-8") as f:
+        json.dump(rec, f, indent=1, sort_keys=True)
+
+
+def card_file_as_is(project, src, db=0, eq=None):
+    """True when *src* is still a file an Extract copied out of the card (:data:`CARD_FILES`, by its bytes), at the
+    loudness offset it was written at (*db*) and with no EQ of its own: it goes on as the card already plays it."""
+    if eq or not src or not os.path.isfile(src):
+        return False
+    got = card_files(project).get(_card_key(project, src))
+    if not isinstance(got, dict) or int(db or 0) not in set(got.get("db") or []):
+        return False
+    try:
+        return _md5_of(src) == got.get("md5")
+    except OSError:
+        return False
+
+
 def convert(project, rel, mode, src, log=None, eq=None):
     """*src* made into slot *rel*'s own format (channels, rate, bit depth; never trimmed), kept in
     the project's write cache and reused while neither changes. Returns the WAV's path. Raises

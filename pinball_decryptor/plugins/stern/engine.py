@@ -15825,6 +15825,10 @@ def _sound_modes_grow(assets_dir, params, audio_edits, grows, modes, log, longer
             level_ref = _LEVEL_WAV + os.path.abspath(_SMo._pristine(assets_dir, rel))
         else:
             level_ref = int(max([slot] + rest, key=lambda i: (int(byidx[i].get("length", 0) or 0), -i)))
+        if _SMo.card_file_as_is(assets_dir, src, db, modes.eq(rel, mode)):
+            # Simon (2026-12-21): a file an Extract copied out of the card, unchanged, is already what the card
+            # plays: it goes on as it is (no band-limit, level fit or edge fades a second time)
+            level_ref = _LEVEL_ASIS + os.path.abspath(wav)
         entry = {"rel": rel, "slot": int(slot), "mode": int(mode), "name": modes.name(mode),
                  "level_ref": level_ref, "db": db}
         if vb is not None:

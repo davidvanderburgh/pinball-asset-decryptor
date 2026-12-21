@@ -106,6 +106,7 @@ says so. That walk runs before the game's places are known, so it never reads ga
 | When the ball ends, a ball drains | yes | the game's ball and player up; `live_balls` dropping |
 | When a game mode starts / ends, game mode played, a game mode running | yes | the game's timed-mode table (`tm_running`, `game_mode_addr`) |
 | Timers, ms left, When a timer runs out | yes | the runtime's clock |
+| When a variable changes (PAD-2234) | yes | the JJP compiler's `always()` poll |
 | Combos, combos in a row, steps made | yes | switch steps with a time limit |
 | Light the mode at a shot, put out, lit, could start now | yes | a lamp held for the player up; its switch starts the mode |
 | Start / end the mode, add / set time, score, variables, if, set hits | yes | the runtime |

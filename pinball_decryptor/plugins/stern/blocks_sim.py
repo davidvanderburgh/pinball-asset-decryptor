@@ -64,6 +64,10 @@ class Sim:
         self.chain = 0                  # PAD-708: the combos in a row
         self.chain_at = None            # ... when the last was made, and its window
         self.chain_ms = 0
+        # PAD-2234: the variables a When a variable changes hat watches, and their values as last seen
+        self.watched = sorted({(s.get("hat") or {}).get("var") for s in self.scripts
+                               if (s.get("hat") or {}).get("kind") == "var_changed"} - {None, ""})
+        self.vc_last = {}
         self.new_game()
 
     # ---------------------------------------------------------------- the game around the mode
@@ -71,7 +75,8 @@ class Sim:
         """The game as it stands, to try a shot on (the program itself is shared, never copied)."""
         out = Sim.__new__(Sim)
         out.__dict__.update(self.__dict__)
-        for key in ("vars", "hits", "mode_hits", "timers", "lit_shots", "hud", "_every", "video_due", "video_res"):
+        for key in ("vars", "hits", "mode_hits", "timers", "lit_shots", "hud", "_every", "video_due", "video_res",
+                    "vc_last"):
             setattr(out, key, dict(getattr(self, key)))
         out.events = list(self.events)
         out.combo_at = dict(self.combo_at)
@@ -93,6 +98,26 @@ class Sim:
         self.timers = {}
         self.balls = 1
         self.combo_clear()
+        self._vc_sync()
+
+    # ---------------------------------------------------------------- PAD-2234: a variable that changes, as the C
+    def _vc_sync(self):
+        """A starting value is no change: take the watched variables in as they are."""
+        self.vc_last = {name: self.vars.get(name, 0) for name in self.watched}
+
+    def _vc_poll(self):
+        """Each watched variable that changed since last seen runs its scripts once (taken in first, as the C)."""
+        if not self.watched:
+            return
+        now = {name: self.vars.get(name, 0) for name in self.watched}
+        hit = {name for name in self.watched if now[name] != self.vc_last.get(name, 0)}
+        self.vc_last = now
+        for s in self.scripts:
+            h = s.get("hat") or {}
+            if h.get("kind") != "var_changed" or h.get("var") not in hit or not self._when(h):
+                continue
+            if h.get("test") == "any" or now[h["var"]] == _num(h.get("value"), None):
+                self.run(s.get("do"))
 
     # ---------------------------------------------------------------- PAD-708: combos, as the C judges them
     def combo_clear(self):
@@ -167,6 +192,7 @@ class Sim:
                 self.run(s.get("do"))
         if not self.running and was_lit == name and self.lit == name:
             self.start()
+        self._vc_poll()                         # PAD-2234: the C looks at the next moment
         return self.starts > before
 
     def switches(self, n=1):
@@ -177,6 +203,7 @@ class Sim:
                 h = s.get("hat") or {}
                 if h.get("kind") == "switch" and self._when(h):
                     self.run(s.get("do"))
+            self._vc_poll()                     # PAD-2234
 
     def advance(self, ms):
         """``ms`` of the game go by: timers run out, Every hats tick, the clock runs down."""
@@ -220,6 +247,7 @@ class Sim:
                 self.run(self.scripts[what].get("do"))
             else:
                 self.end("time")
+            self._vc_poll()                         # PAD-2234
         self._tick_clock(end)
 
     def _tick_clock(self, at):
@@ -272,6 +300,7 @@ class Sim:
         for s in self.scripts:
             if (s.get("hat") or {}).get("kind") == "mode_start":
                 self.run(s.get("do"))
+        self._vc_sync()                         # PAD-2234: the values it starts with are no change
 
     def end(self, how):
         if not self.running:

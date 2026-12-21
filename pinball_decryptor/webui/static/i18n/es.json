@@ -13573,5 +13573,20 @@
 "down by": "menos",
 "divided by": "dividido entre",
 "What it does with the number. Up by adds it, down by takes it away, times multiplies by it. Divided by divides and drops any fraction, so 7 divided by 2 is 3. Dividing by 0 gives 0.": "Lo que hace con el número. Más lo suma, menos lo resta, por multiplica por él. Dividido entre divide y quita los decimales: 7 dividido entre 2 da 3. Dividir entre 0 da 0.",
-"Changes one of the mode's variables by a number: adds it, takes it away, multiplies or divides by it.": "Cambia una de las variables del modo en un número: lo suma, lo resta, multiplica o divide por él."
+"Changes one of the mode's variables by a number: adds it, takes it away, multiplies or divides by it.": "Cambia una de las variables del modo en un número: lo suma, lo resta, multiplica o divide por él.",
+"When a variable changes": "Cuando cambia una variable",
+"becomes": "llega a",
+"changes": "cambia",
+"Runs when a variable's value changes, for example a counter that each drop target adds {} to. Pick becomes to run it only when the count reaches a number. Its starting value at the start of the mode, ball or game doesn't count.": "Se ejecuta cuando cambia el valor de una variable, por ejemplo un contador al que cada diana abatible suma {}. Elige «llega a» para que solo se ejecute cuando la cuenta llegue a un número. Su valor inicial al empezar el modo, la bola o la partida no cuenta.",
+"Runs when a variable's value changes, for example a counter that each switch adds {} to. Pick becomes to run it only when the count reaches a number. The value it starts with when the mode starts doesn't count.": "Se ejecuta cuando cambia el valor de una variable, por ejemplo un contador al que cada interruptor suma {}. Elige «llega a» para que solo se ejecute cuando la cuenta llegue a un número. El valor con el que empieza al empezar el modo no cuenta.",
+"No block sets or changes {}, so When {} changes never runs.": "Ningún bloque fija ni cambia {}, así que «Cuando {} cambia» nunca se ejecuta.",
+"Script {} runs when {} changes and changes it too, so it can run again every moment. Use becomes a number, or keep the count in another variable.": "El script {} se ejecuta cuando {} cambia y también lo cambia, así que puede volver a ejecutarse en cada momento. Usa «llega a» un número, o lleva la cuenta en otra variable.",
+"{}'s When has no test: changes or becomes.": "El Cuando de {} no tiene prueba: cambia o llega a.",
+"{}'s When has no variable chosen.": "El Cuando de {} no tiene ninguna variable elegida.",
+"{}'s When names a variable that is not there: make it under Variables.": "El Cuando de {} nombra una variable que no existe: créala en Variables.",
+"{}'s When needs a whole number to become.": "El Cuando de {} necesita un número entero al que llegar.",
+"{}: it needs a whole number to become": "{}: necesita un número entero al que llegar",
+"{}: it says neither changes nor becomes": "{}: no dice ni «cambia» ni «llega a»",
+"{}: no variable picked": "{}: no hay ninguna variable elegida",
+"{}: this mode has no variable called {}": "{}: este modo no tiene ninguna variable llamada {}"
 }

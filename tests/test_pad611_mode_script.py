@@ -73,6 +73,7 @@ EVERY_HAT = [{"kind": "mode_start"}, {"kind": "mode_end"}, {"kind": "shot", "sho
              {"kind": "ball_end"}, {"kind": "drain", "when": "running"},
              {"kind": "event", "event": "ball_saved", "when": "any"},
              {"kind": "timer_done", "timer": "window"},
+             {"kind": "var_changed", "var": "combo", "test": "is", "value": 3, "when": "running"},   # PAD-2234
              {"kind": "challenge", "challenge": "Ahoy Mr. Bond"},                                  # PAD-615
              {"kind": "combo", "shots": ["Left ramp", "lit", "*"], "seconds": 2.5, "when": "running",
               "name": "RAMPS"},                                                                   # PAD-708

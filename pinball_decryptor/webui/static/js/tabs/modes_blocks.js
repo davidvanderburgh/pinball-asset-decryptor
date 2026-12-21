@@ -190,6 +190,7 @@ const keepHas = (ch, key, list, name) => {
   const has = ((ch || {}).has || {})[key];
   return has ? list.filter((x) => has.includes(name(x))) : list;
 };
+const VAR_TESTS = [["is", "becomes"], ["any", "changes"]];   // PAD-2234
 const JJP_WHEN = [["running", "while it runs"], ["idle", "while it is not running"], ["any", "at any time"]];
 // PAD-2133: JJP, Pinball Brothers and Spooky keep saved ones on the machine as Stern does on the card
 const JJP_RESETS = [["mode", "each time it starts"], ["kept", "kept between runs"],
@@ -250,7 +251,7 @@ const jtip = (ch, k) => (isPb(ch) && PBTIP[k]) || JTIP[k];
 const JJP_VIDEO_WHAT = [["won", "won it (1 or 0)"], ["score", "its own score"], ["paid", "the points it paid"]];
 const JJP_PLAYED = [["started", "starts"], ["ended", "ends"]];   // PAD-1512
 const valueWord = (ch, k) => (isJjp(ch) && JJP_VALUE_WORDS[k]) || VALUE_WORDS[k] || k;
-function jjpHats(ch, timers = [], menus = []) {
+function jjpHats(ch, timers = [], menus = [], vars = []) {
   const sw = (ch.shots || [])[0] || "";
   return [{ kind: "mode_start" }, { kind: "mode_end" }, { kind: "shot", shot: sw, when: "running" },
     { kind: "shot", shot: sw, when: "idle" }, { kind: "any_shot" }, { kind: "switch", when: "running" },   // PAD-2040
@@ -258,6 +259,7 @@ function jjpHats(ch, timers = [], menus = []) {
     { kind: "played", mode: (ch.played || [])[0] || "", when: "started" },
     { kind: "ball_end" }, { kind: "drain" },                                                 // PAD-2040
     { kind: "timer_done", timer: (timers[0] || {}).name || "" },
+    { kind: "var_changed", var: (vars[0] || {}).name || "", test: "is", value: 3, when: "running" },   // PAD-2234
     { kind: "menu_pick", menu: (menus[0] || {}).name || "" },
     { kind: "combo", shots: [sw, (ch.shots || [])[1] || sw], seconds: 3, when: "running" },
     { kind: "video_done" },
@@ -303,8 +305,8 @@ function jjpStmts(ch, vars, prog = {}) {
   ];
 }
 
-export function hatTemplates(ch, timers, menus = []) {
-  if (isJjp(ch)) return keepHas(ch, "hats", jjpHats(ch, timers, menus), (h) => h.kind);
+export function hatTemplates(ch, timers, menus = [], vars = []) {
+  if (isJjp(ch)) return keepHas(ch, "hats", jjpHats(ch, timers, menus, vars), (h) => h.kind);
   const shot = (ch.shots || [])[0] || "";
   const ev = ((ch.events || [])[0] || {}).name || "";
   return [
@@ -314,6 +316,7 @@ export function hatTemplates(ch, timers, menus = []) {
     { kind: "every", seconds: 5 }, { kind: "seconds_left", seconds: 10 },
     { kind: "ball_end" }, { kind: "drain", when: "running" }, { kind: "event", event: ev, when: "any" },
     { kind: "timer_done", timer: (timers[0] || {}).name || "" },
+    { kind: "var_changed", var: (vars[0] || {}).name || "", test: "is", value: 3, when: "running" },   // PAD-2234
     { kind: "menu_pick", menu: (menus[0] || {}).name || "" },          // PAD-1404
     { kind: "video_done", video: ((ch.videos || [])[0] || {}).slug || "" },   // PAD-1668
     // PAD-708: a combo of two shots (an ordered one: add shots to it), and a chain of lit shots
@@ -1002,6 +1005,14 @@ function ComboSteps({ h, path, ed }) {
       onClick=${(e) => { e.stopPropagation(); const last = steps[steps.length - 1]; setSteps([...steps, Array.isArray(last) ? last[0] : last || (isJjp(ed.ch) ? (ed.ch.shots || [])[0] || "" : "lit")]); }}>+</button>` : null}`;
 }
 
+// PAD-2234: When fab [changes | becomes 3]
+function varChanged(h, ed, set) {
+  const is = h.test !== "any";
+  return html`<span class="bk-w b">When</span><${Pick} value=${h.var} options=${ed.vars.map((v) => v.name)} missing="(no such variable)" onChange=${(v) => set("var", v)} />
+    <${Pick} value=${is ? "is" : "any"} options=${VAR_TESTS} onChange=${(v) => set("test", v)} />
+    ${is ? html`<${Num} value=${h.value} width=${58} onChange=${(v) => set("value", v)} />` : null}`;
+}
+
 export function HatBody({ h, path, ed }) {
   const set = (k, v) => ed.set([...path, k], v);
   const when = html`<${Pick} value=${h.when || "any"} options=${WHEN} onChange=${(v) => set("when", v)} />`;
@@ -1012,6 +1023,7 @@ export function HatBody({ h, path, ed }) {
     if (h.kind === "ball_end") return html`<span class="bk-w b" ...${tip(JTIP.ballEnd)}>When the ball ends</span>`;
     if (h.kind === "drain") return html`<span class="bk-w b" ...${tip(JTIP.drain)}>When a ball drains</span>`;
     if (h.kind === "video_done") return html`<span class="bk-w b" ...${tip(JTIP.videoDone)}>When its video mode is over</span>`;
+    if (h.kind === "var_changed") return html`${varChanged(h, ed, set)}${jwhen}`;   // PAD-2234
     if (h.kind === "menu_pick") return html`<span class="bk-w b" ...${tip(JTIP.menus)}>When the player picks from</span><${MenuPick} value=${h.menu} ed=${ed} onChange=${(v) => set("menu", v)} />`;
     if (h.kind === "combo") return html`<span class="bk-w b" ...${tip(TIP.combo)}>When</span><${ComboSteps} h=${h} path=${path} ed=${ed} />
       <span class="bk-w b">${(h.shots || []).length > 2 ? "each within" : "within"}</span><${Secs} value=${h.seconds} title="Seconds from one switch to the next (0.5 to 60)" onChange=${(v) => set("seconds", v)} /><span class="bk-w b">s</span>${jwhen}
@@ -1034,6 +1046,7 @@ export function HatBody({ h, path, ed }) {
     case "every": return html`<span class="bk-w b">Every</span><${Num} value=${h.seconds} width=${48} onChange=${(v) => set("seconds", v)} /><span class="bk-w b">seconds while it runs</span>`;
     case "seconds_left": return html`<span class="bk-w b">When</span><${Num} value=${h.seconds} width=${48} onChange=${(v) => set("seconds", v)} /><span class="bk-w b">seconds are left</span>`;
     case "event": return html`<span class="bk-w b">When</span><${Pick} value=${h.event} options=${(ed.ch.events || []).map((x) => [x.name, x.label])} onChange=${(v) => set("event", v)} />${when}`;
+    case "var_changed": return html`${varChanged(h, ed, set)}${when}`;   // PAD-2234
     case "timer_done": return html`<span class="bk-w b">When timer</span><${TimerPick} value=${h.timer} ed=${ed} onChange=${(v) => set("timer", v)} /><span class="bk-w b">runs out</span>`;
     case "menu_pick": return html`<span class="bk-w b" ...${tip(TIP.menus)}>When the player picks from</span><${MenuPick} value=${h.menu} ed=${ed} onChange=${(v) => set("menu", v)} />`;
     case "video_done": return html`<span class="bk-w b" ...${tip(TIP.videoDone)}>When the video mode</span><${VideoPick} value=${h.video} ed=${ed} onChange=${(v) => set("video", v)} /><span class="bk-w b">is over</span>`;
@@ -1163,6 +1176,7 @@ export function hatLabel(h) {
   return { mode_start: "When the mode starts", mode_end: "When the mode ends", shot: "When a shot is made",
     any_shot: "When any shot is made", switch: "When any playfield switch is hit", every: "Every N seconds", seconds_left: "When N seconds are left",
     ball_end: "When the ball drains", drain: "When a ball goes into the trough", event: "When the game does…", timer_done: "When a timer runs out",
+    var_changed: "When a variable changes",
     menu_pick: "When the player picks from a menu", video_done: "When a video mode is over",
     challenge: "When the player picks a challenge", battle: "When the player picks a battle",
     game_mode: "When the game starts one of its modes",
@@ -1241,7 +1255,7 @@ export function Palette({ ed }) {
   const vals = valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog);
   return html`<div class="bk-palette" aria-label="Blocks">
     <div class="bk-pal-h">When</div>
-    ${hatTemplates(ed.ch, ed.timers, ed.prog.menus || []).map((h) => piece("bk-hat", isJjp(ed.ch) ? jjpHatLabel(h) : hatLabel(h), { hat: h }, () => ed.addScript(clone(h)), "hat"))}
+    ${hatTemplates(ed.ch, ed.timers, ed.prog.menus || [], ed.vars).map((h) => piece("bk-hat", isJjp(ed.ch) ? jjpHatLabel(h) : hatLabel(h), { hat: h }, () => ed.addScript(clone(h)), "hat"))}
     ${stmtTemplates(ed.ch, ed.vars, ed.prog).filter(([_g, items]) => items.length).map(([group, items]) => html`<div class="bk-pal-h">${group}</div>
       ${items.map((t) => piece("bk-" + (STMT_CLASS[t.op] || "show"), stmtLabel(t), t, () => ed.addToTarget(clone(t)), "stmt", whyOff(t, ed.ch)))}`)}
     <div class="bk-pal-h">Values</div>
@@ -1691,7 +1705,7 @@ export function useEd(pg, ch) {
       const walk = (o) => {
         if (Array.isArray(o)) { o.forEach(walk); return; }
         if (!o || typeof o !== "object") return;
-        if ((o.op === "set" || o.op === "change") && o.var === old) o.var = name;
+        if ((o.op === "set" || o.op === "change" || o.kind === "var_changed") && o.var === old) o.var = name;
         if (o.k === "var" && o.name === old) o.name = name;
         Object.values(o).forEach(walk);
       };

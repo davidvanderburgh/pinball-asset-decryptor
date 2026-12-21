@@ -28,6 +28,8 @@ whether this mode runs or not).
 PAD-2040 (Spike 2's catalogue, as far as the JJP hooks reach; JM_API 14): switch {when} (any
 switch), ball_end, drain, timer_done {timer}, combo {name, shots: [switch or [switches]],
 seconds, when}, menu_pick {menu}, video_done (its video mode played to its end).
+PAD-2234: var_changed {var, test: any | is, value, when} (the variable changed, or became value; its value at the
+start of the mode, or read back as saved, is not a change).
 statements: start_mode (from a script that runs while it is not running), end_mode, add_time {seconds},
 set_time {seconds, at_least}, multiball {balls, save}, ball_save {seconds}, score {points},
 set {var, value}, change {var, by}, if {cond, then, else}, jjp_sound {sound}, jjp_lamp {lamp,
@@ -70,7 +72,9 @@ HATS = ("mode_start", "mode_end", "shot", "any_shot", "every", "seconds_left", "
         # PAD-2040: Spike 2's, on the JJP runtime's API 14 (always, ball, button)
         "switch", "ball_end", "drain", "timer_done", "combo", "menu_pick", "video_done",
         # PAD-2042: Spike 2's When the game starts one of its modes (ours runs in its place), API 15
-        "game_mode")
+        "game_mode",
+        # PAD-2234: Spike 2's When a variable changes, polled in always()
+        "var_changed")
 OPS = ("start_mode", "end_mode", "add_time", "set_time", "multiball", "ball_save", "score", "set",
        "change", "if", "jjp_sound", "jjp_lamp", "jjp_lamp_off", "jjp_title", "jjp_coil", "log",
        # PAD-2040
@@ -289,7 +293,7 @@ def combo_steps(hat):
 
 def _idle_hat(h):
     k = h.get("kind")
-    return k in IDLE_HATS or (k in ("shot", "switch", "combo") and h.get("when") in ("idle", "any"))
+    return k in IDLE_HATS or (k in ("shot", "switch", "combo", "var_changed") and h.get("when") in ("idle", "any"))
 
 
 def problems(program, names=None, marks=None):
@@ -359,7 +363,7 @@ def problems(program, names=None, marks=None):
         where = "Script %d (%s)" % (si + 1, hat_words(h))
         if h["kind"] == "shot":
             name_ok("switches", h.get("shot"), where)
-        if h["kind"] in ("shot", "switch", "combo") and h.get("when", "running") not in WHEN:
+        if h["kind"] in ("shot", "switch", "combo", "var_changed") and h.get("when", "running") not in WHEN:
             out.append("%s: it says neither while it runs nor while it is not running" % where)
         if h["kind"] in ("every", "seconds_left") and not _pos_num(h.get("seconds")):
             out.append("%s: the seconds must be a number above 0" % where)
@@ -369,6 +373,15 @@ def problems(program, names=None, marks=None):
             out.append("%s: none of the game's modes is picked." % where)
         if h["kind"] == "timer_done":
             named(h.get("timer"), timer_names, where, "timer")
+        if h["kind"] == "var_changed":                  # PAD-2234
+            if not str(h.get("var") or "").strip():
+                out.append("%s: no variable picked" % where)
+            elif h.get("var") not in var_names:
+                out.append("%s: this mode has no variable called %s" % (where, h.get("var")))
+            if h.get("test", "any") not in ("any", "is"):
+                out.append("%s: it says neither changes nor becomes" % where)
+            elif h.get("test") == "is" and _int(h.get("value"), None) is None:
+                out.append("%s: it needs a whole number to become" % where)
         if h["kind"] == "menu_pick":
             named(h.get("menu"), menu_names, where, "menu")
         if h["kind"] == "combo":
@@ -496,7 +509,10 @@ def hat_words(h):
             "combo": "when combo %s is made%s" % (h.get("name") or "?", _while(h)),
             "menu_pick": "when a choice is picked from menu %s" % (h.get("menu") or "?"),
             "video_done": "when its video mode is over",
-            "game_mode": "when the game starts its %s (in its place)" % (place_name(h) or "(no mode)")}.get(k, k)
+            "game_mode": "when the game starts its %s (in its place)" % (place_name(h) or "(no mode)"),
+            "var_changed": "when %s %s%s" % (h.get("var") or "a variable",                 # PAD-2234
+                                             "becomes %s" % h.get("value") if h.get("test") == "is" else "changes",
+                                             _while(h))}.get(k, k)
 
 
 def stmt_words(b):
@@ -900,6 +916,11 @@ def to_cpp(program, name="", code=""):
     combos = g.combos
     light = "light" in g.used or "light" in _cond_kinds(prog)
     stock = "stock" in g.used
+    watched = []                                        # PAD-2234: the variables a When it changes watches
+    for _i, s in by.get("var_changed", []):
+        v = s["hat"].get("var")
+        if v in g.var and v not in watched:
+            watched.append(v)
 
     L = ["// %s - made of blocks in the app's Modes tab (PAD-1384)." % (name or code or "A mode"),
          "// The app writes this file again from %s%s at every change: change the blocks, not this." % (code or "its", SUFFIX),
@@ -912,6 +933,10 @@ def to_cpp(program, name="", code=""):
         L.append("static long long %s;   // %s (%s)" % (g.var[v["name"]], v["name"].replace("*/", ""),
                                                         _RESET_WORDS.get(v["reset"], "kept")))
     saved = saved_vars(prog, code or name or "mode")
+    if watched:                                         # PAD-2234: each as last seen; a starting value taken in
+        L += ["static long long jb_vlast[%d];   // PAD-2234: %s as last seen" % (len(watched), ", ".join(watched).replace("*/", "")),
+              "static void jb_vsync()   // a starting value is not a change",
+              "{"] + ["    jb_vlast[%d] = %s;" % (k, g.var[v]) for k, v in enumerate(watched)] + ["}"]
     if saved:                                           # PAD-2133: kept on the machine over games and power cycles
         n = len(saved)
         L += ["static const char *const jb_skey[%d] = {%s};" % (n, ", ".join('"%s"' % k for _i, k, _a in saved)),
@@ -933,8 +958,10 @@ def to_cpp(program, name="", code=""):
               "    if (p != jb_sp || st != jb_sstamp) {",
               "        jb_sp = p; jb_sstamp = st;",
               "        for (int i = 0; i < %d; i++)" % n,
-              "            jb_slast[i] = *jb_svar[i] = jb_sall[i] ? jm_saved_get(jb_skey[i], 0, 0) : p > 0 ? jm_saved_get(jb_skey[i], p, 0) : 0;",
-              "    }",
+              "            jb_slast[i] = *jb_svar[i] = jb_sall[i] ? jm_saved_get(jb_skey[i], 0, 0) : p > 0 ? jm_saved_get(jb_skey[i], p, 0) : 0;"]
+        if watched:
+            L.append("        jb_vsync();   // PAD-2234: read back, not changed")
+        L += ["    }",
               "}",
               "struct jb_sguard { jb_sguard() { jb_saved(); } ~jb_sguard() { jb_saved(); } };"]
     timed = [(i, s) for i, s in by.get("every", [])]
@@ -1031,6 +1058,8 @@ def to_cpp(program, name="", code=""):
         start.append("    jb_award_until = 0;")
     for i, s in by.get("mode_start", []):
         start += ["    // script %d" % (i + 1)] + g.stmts(s["do"], 1)
+    if watched:
+        start.append("    jb_vsync();   // PAD-2234: the values it starts with are not changes")
     if start:
         fn("static void start()", start, ".start = start")
     running = [(i, s) for i, s in by.get("shot", []) if s["hat"].get("when") != "idle"]
@@ -1120,8 +1149,27 @@ def to_cpp(program, name="", code=""):
         fn("static void place(const char *name, const char *cls)", lines, ".place = place")
         regs.append(".place_of = %s" % _str(" %s " % " ".join(re.sub(r"\s+", "_", n) for n in names)))
     # ---- API 14 (PAD-2040)
-    if timers or combos or light:
+    if timers or combos or light or watched:
         lines = []
+        if watched:                                     # PAD-2234: each against the value last seen, then its scripts
+            nw = len(watched)
+            lines += ["    long long jb_vnow[%d] = {%s};" % (nw, ", ".join(g.var[v] for v in watched)),
+                      "    bool jb_vhit[%d];" % nw,
+                      "    for (int k = 0; k < %d; k++) {   // taken in first: a script that sets it runs once" % nw,
+                      "        jb_vhit[k] = jb_vnow[k] != jb_vlast[k];",
+                      "        jb_vlast[k] = jb_vnow[k];",
+                      "    }"]
+            for i, s in by.get("var_changed", []):
+                h = s["hat"]
+                if h.get("var") not in watched:
+                    continue
+                k = watched.index(h.get("var"))
+                w = h.get("when") if h.get("when") in WHEN else "running"
+                gate = "" if w == "any" else ("jm_running() && " if w == "running" else "!jm_running() && ")
+                test = " && jb_vnow[%d] == %dLL" % (k, _int(h.get("value"), 0)) if h.get("test") == "is" else ""
+                lines += ["    if (%sjb_vhit[%d]%s) {   // script %d: %s" % (gate, k, test, i + 1,
+                                                                       hat_words(h).replace("*/", ""))]
+                lines += g.stmts(s["do"], 2) + ["    }"]
         for k, t in enumerate(timers):
             lines += ["    if (jb_t[%d] && jm_now() >= jb_t[%d]) {   // timer %s ran out" % (k, k, t["name"].replace("*/", "")),
                       "        jb_t[%d] = 0;" % k,

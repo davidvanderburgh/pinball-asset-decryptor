@@ -24,6 +24,7 @@ const HATS = {
   drain: "Runs each time any ball goes into the trough, in multiball too, even one a ball save serves back.",
   event: "Runs when the game does the thing you pick from its list, one of the game's own moments.",
   timer_done: "Runs the moment one of the mode's timers runs out. A Start a timer block starts it.",
+  var_changed: "Runs when a variable's value changes, for example a counter that each drop target adds 1 to. Pick becomes to run it only when the count reaches a number. Its starting value at the start of the mode, ball or game doesn't count.",
   menu_pick: "Runs when the player picks an item from one of the mode's menus. The value \"the item picked from a menu\" says which.",
   video_done: "Runs when a video mode this mode played is over: won, lost, cut short or not played at all.",
   combo: "Runs when the player makes these shots one after another, each within the seconds you set. Add shots for a longer combo.",
@@ -35,6 +36,7 @@ const HATS = {
   spare_switch: "Runs when a switch you wired to a spare input on a node board closes. For mods that add a switch the game does not have.",
 };
 const JJP_HATS = {
+  var_changed: "Runs when a variable's value changes, for example a counter that each switch adds 1 to. Pick becomes to run it only when the count reaches a number. The value it starts with when the mode starts doesn't count.",
   shot: "Runs each time the switch you pick is hit while the mode runs.",
   shot_idle: "Runs each time the switch you pick is hit while the mode is not running. Put Start the mode in it to start the mode from that switch.",
   any_shot: "Runs each time the mode scores one of its scoring shots (the ones set in its Settings).",

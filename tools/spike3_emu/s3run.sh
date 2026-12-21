@@ -338,6 +338,39 @@ if [ "$BRIDGE" = 1 ]; then
     # switch_list.txt s3bridge writes (PAD_TABLES/PAD_GAME). Without it the
     # renderer is headless (surfaceless EGL) and only dumps frames.
     if [ "$WINDOW" = 1 ]; then
+        # A HIDDEN RUN (PAD_HIDDEN=1) IS THE SAME MACHINE ON A PRIVATE DISPLAY
+        # (PAD-2254, watch.sh's PAD-230): its game window goes on this rig's
+        # own Xvfb and no playfield window is asked for, so a session's Try it
+        # puts nothing on David's desktop. glshot.sh and the picture checks
+        # read the guest's frames either way.
+        if [ "${PAD_HIDDEN:-0}" = 1 ]; then
+            if ! HID_N=$(pad_hidden_display "$SLOT"); then
+                echo "[s3run] PAD_HIDDEN=1: no private X display for rig $SLOT" >&2
+                exit 1
+            fi
+            if ! grep -qa "@/tmp/.X11-unix/X$HID_N\$" /proc/net/unix 2>/dev/null; then
+                if ! command -v Xvfb >/dev/null 2>&1; then
+                    echo "[s3run] PAD_HIDDEN=1 needs Xvfb, which is not installed:" \
+                         "apt-get install -y xvfb" >&2
+                    exit 1
+                fi
+                rm -f "/tmp/.X$HID_N-lock" 2>/dev/null
+                HID_READY=$(mktemp)
+                setsid Xvfb -nolisten tcp ":$HID_N" -screen 0 1920x1080x24 -ac \
+                    -displayfd 3 3>"$HID_READY" </dev/null >/dev/null 2>&1 &
+                for i in $(seq 1 50); do [ -s "$HID_READY" ] && break; sleep 0.1; done
+                if [ ! -s "$HID_READY" ]; then
+                    rm -f "$HID_READY"
+                    echo "[s3run] PAD_HIDDEN=1: the private X display :$HID_N" \
+                         "did not come up in 5 s" >&2
+                    exit 1
+                fi
+                rm -f "$HID_READY"
+            fi
+            export DISPLAY=":$HID_N"
+            unset WAYLAND_DISPLAY
+            echo "[s3run] hidden: the game window is on private display :$HID_N"
+        fi
         # dump/ is what the virtual playfield window reads and writes (padsw,
         # padled - Spike 2's padpath.dump()); its switch helper runs as the
         # WSL user, not root, so the block is everyone's to write
@@ -510,7 +543,7 @@ if [ "$BUS" = 1 ]; then
             python3 "$S/s3pf.py" "$GPROG" "$TREE" "$TITLE" "$SD/tables/$TITLE" \
                 "$SD/tables/game/switch_list.txt" 2>&1 | sed 's/^/[s3run] /'
             chmod -R a+rX "$SD/tables" 2>/dev/null
-            if [ -s "$SD/tables/$TITLE/device_xy.txt" ] && [ "${PAD_S3_BOX:-0}" = 1 ]; then
+            if [ -s "$SD/tables/$TITLE/device_xy.txt" ] && [ "${PAD_S3_BOX:-0}" = 1 ] && [ "${PAD_HIDDEN:-0}" != 1 ]; then
                 # THE MAC'S CONTAINER (PAD-2186): no Windows app to open the
                 # window, so it opens here, on the box's own display beside
                 # the game's, as watch.sh opens a Spike 2 run's in there
@@ -520,7 +553,9 @@ if [ "$BUS" = 1 ]; then
                     </dev/null > "$SD/playfield.log" 2>&1 &
                 BUSPIDS="$BUSPIDS $!"
                 echo "[s3run] virtual playfield window opening (log $SD/playfield.log)"
-            elif [ -s "$SD/tables/$TITLE/device_xy.txt" ]; then
+            elif [ -s "$SD/tables/$TITLE/device_xy.txt" ] && [ "${PAD_HIDDEN:-0}" != 1 ]; then
+                # (a hidden run builds the tables its helpers use, but asks
+                # the app for no window - PAD-2254)
                 echo "PAD_PLAYFIELD_WINDOWS_LAUNCH game=$TITLE savestates=$SAVES" \
                      "root=$(wslpath -w "$SD" 2>/dev/null)" \
                      "tables=$(wslpath -w "$SD/tables" 2>/dev/null)" \

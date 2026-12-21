@@ -4018,6 +4018,11 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
     def _open_playfield(self, fields):
         if sys.platform != "win32":
             return
+        # a hidden run (a session's app, PAD-309) puts no window on the
+        # desktop: a rig older than PAD-2254 still asks for the playfield
+        from ...core import rigslot as _rs
+        if _rs.hidden():
+            return
         if self._pf_proc is not None and self._pf_proc.poll() is None:
             return
         py = rig.windows_python()

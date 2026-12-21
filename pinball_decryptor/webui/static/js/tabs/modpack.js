@@ -32,16 +32,16 @@ const T = {
   portTip: "Pick one or more stock card images (the new version, the other model, or both) and everything else is automatic: each card is extracted, this project's mods are transferred onto it, and its modded card is built — unattended, one after another.\n\nEach card's extract lands beside the builds and is reused next time, so re-shipping after a change is fast. Audio slots whose index now holds a different sound are skipped (the safe default); everything skipped is named in the log.",
   transferTip: "The same move as the one-click port, with you driving each stage: pick the two extract folders above, run the transfer, then build the card on the Write tab (the output-name preview on the left shows what it will build).\n\nThis is also the route for a card that was modded OUTSIDE this app: extract the modded card as field 1 and fill field 3 with a stock extract of that same version, so your mods can be told apart from the factory's own changes.",
   busyTip: "Working: the bar above the log moves and its line names the step. The log has the detail.",
-  verTip: "The build this item really is, read from the card's own update index (it survives renamed files). A ~ marks a filename guess — an older extract, or a card whose index can't be read. Fields 1 and 3 should show the SAME old version, and fields 2 and 4 the SAME new one; a card modded outside this app often reports no version at all, which is normal.",
+  verTip: "The build this item really is, read from the card's own update index (it survives renamed files). A ~ marks a filename guess — an older extract, or a card whose index can't be read. Fields 2 and 4 should show the same new version. A card modded outside this app often reports no version at all, which is normal.",
 };
 
 const ROWS = [
   { k: "src", ver: "src_ver", n: "1", label: "Old extract (has your mods):" },
   { k: "dst", ver: "dst_ver", n: "2", label: "New extract (stock, new version):",
     tip: "A fresh, unmodified extract of the code your mods are moving ONTO. It can be the other model of the same title as well as a newer version — a Pro extract's mods transfer onto the Premium/LE code, and the reverse." },
-  { k: "oldstock", ver: "oldstock_ver", n: "3", label: "Stock extract of the OLD version (optional):",
-    tip: "Not an alternative to field 1, and never in conflict with it: field 1 is where your mods come FROM; this is an unmodified twin of that same version, used only as the reference your old extract is compared against.",
-    browseTip: "A clean, unmodified extract of the SAME old version as field 1 — used only as a reference to compare field 1 against, so the factory's own between-version changes aren't mistaken for your mods, and AUDIO and TEXT mods can be carried too.\n\nLeave empty to compare your old extract straight against the new one (finds image + video mods)." },
+  { k: "oldstock", ver: "oldstock_ver", n: "3", label: "Stock extract to compare against (optional):",
+    tip: "Makes the transfer move only what you changed. Your old extract is compared against this clean, unmodified one, and whatever differs is taken as your mod.",
+    browseTip: "Pick a clean, unmodified extract. A stock copy of the same version as your old extract is best. A stock copy of the new version works too: sounds are then lined up by the game's own sound requests, which Stern extracts record.\n\nLeave it empty to compare your old extract straight against the new one. That carries pictures, video and Stern sounds, but not text." },
   { k: "newimg", ver: "img_ver", n: "4", label: "New version card image (.raw) to build onto:",
     tip: "The stock image the new extract came from — the base the build patches your transferred mods onto. Auto-filled from field 2's extract; it is needed as well as field 2, not instead of it.",
     browseTip: "Auto-filled from field 2 (the new extract records the image it came from). Both fields are required: the folder is where your mods land, this image is what the build patches them onto." },

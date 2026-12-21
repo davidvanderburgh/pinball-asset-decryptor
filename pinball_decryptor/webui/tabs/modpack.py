@@ -413,8 +413,8 @@ class ModPackTab(TabService):
         elif field == "oldstock":
             path = self.window.ask_folder(
                 "transfer_oldstock",
-                "Select a STOCK (unmodified) extract of the OLD version "
-                "— optional",
+                "Select a stock (unmodified) extract to compare against "
+                "(optional)",
                 initialdir=init(self.transfer_oldstock_var.get(),
                                 self.transfer_src_var.get()))
             var = self.transfer_oldstock_var

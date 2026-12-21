@@ -77,8 +77,8 @@ def main():
         api(url, "ui.pick_manufacturer", "stern")
         api(url, "ui.select_tab", "modes")
         time.sleep(3)
-        api(url, "modes.tryit")
-        t0, last, ts = time.time(), None, {}
+        say("tryit asked:", api(url, "modes.tryit"))
+        t0, last, ts, asked = time.time(), None, {}, False
         while time.time() - t0 < 1500:
             ts = (state(url).get("modes", {}) or {}).get("tryit") or {}
             now = (ts.get("state"), (ts.get("reason") or "")[:300])
@@ -87,6 +87,12 @@ def main():
                 last = now
             if now[0] in ("live", "ended", "failed"):
                 break
+            if now[0] == "idle" and time.time() - t0 > 45:
+                say("tryit never started:", json.dumps(state(url).get("modes", {}))[:1500])
+                break
+            if now[0] == "idle" and time.time() - t0 > 15 and not asked:
+                asked = True
+                say("tryit asked again:", api(url, "modes.tryit"))
             time.sleep(2)
         if ts.get("state") != "live":
             return 1

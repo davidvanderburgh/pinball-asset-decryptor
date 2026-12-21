@@ -142,6 +142,7 @@ def gather(assets_dir, cards, trees):
     built = cp.built_image_rels(assets_dir, data)
     settings = cp.asset_settings(assets_dir)
     keep = set(data.get("image_keep_size") or ())
+    placed = set(data.get(scene_edit.PLACE_KEY) or ())
     drawn = {}
     for c in want:
         for pic, nodes in manifest_drawers(trees[c]).items():
@@ -158,7 +159,10 @@ def gather(assets_dir, cards, trees):
             continue
         on = cp.asset_applies(settings, "images", rel)
         pictures[rel] = {"src": src, "name": os.path.basename(src), "keep": rel in keep,
-                         "color": on, "profile": _profile_raw(data, rel) if on else None}
+                         "color": on, "profile": _profile_raw(data, rel) if on else None,
+                         # Simon (2026-12-21): placed pixel for pixel or fitted into the
+                         # original's box - without it a load drew it 4x smaller
+                         "place_own": rel in placed}
         if drawn.get(rel[len("images/"):]):
             pictures[rel]["drawn"] = drawn[rel[len("images/"):]]
     colored, files_profile = _game_pictures_on(data, settings, built, drawn,
@@ -473,6 +477,12 @@ def export_all(assets_dir, zip_path, cards, trees, counts=None):
         states = scene_edit.states_to_save(assets_dir, edits, trees)
         if states:
             doc["states"] = states                   # PAD-403
+        # Simon (2026-12-21): the scenes as they look, every part and its picture, so a load on
+        # another card's project looks the same (scene_edit.look_plan)
+        looks = scene_edit.scene_looks(assets_dir, edits, trees)
+        if looks:
+            scene_edit.write_looks(z, assets_dir, looks, replaced=pictures)
+            doc["looks"] = looks
         if extras.get("themes"):
             # Simon (2026-11-20): the themes' own pictures and colors go with the scenes, without asking
             tpics = {}
@@ -866,10 +876,24 @@ def write_load_report(assets_dir, zip_path, report):
         for d in s.get("differs") or ():
             lines.append("        node %d %s: %s" % (d["node"], d["name"] or "(no name)",
                                                     d["what"]))
+        look = s.get("look")
+        if look:
+            # Simon (2026-12-21): made to look as the file saved it
+            lines.append("      made to look as it did where the file was saved: %d part%s "
+                         "placed, %d added, %d picture%s swapped" % (
+                             look["placed"], "" if look["placed"] == 1 else "s",
+                             len(look["added"]), len(look["pictures"]),
+                             "" if len(look["pictures"]) == 1 else "s"))
+            for name in look["added"]:
+                lines.append("        added: %s" % name)
+            for name, why in look["left"]:
+                lines.append("        could not add %s: %s" % (name, why))
     if elsewhere:
         lines += ["", "  A scene starting out otherwise is of another card, or of a card built "
                   "with other changes: its edits move and resize from there, so they land in "
-                  "other places. Extract the project from the same card for the same look."]
+                  "other places. The file was saved by an older PAD, so it does not carry the "
+                  "whole scene. Save it again from the project it was made in, then load that "
+                  "file here: it will look the same."]
 
     def section(title, items):
         if items:
@@ -1080,6 +1104,7 @@ def import_extras(assets_dir, zip_path, extras, renamed=None, overlay=True, card
     data = staged_changes.load(assets_dir) or {}
     picks = dict(data.get("image") or {})
     keep = set(data.get("image_keep_size") or ())
+    placed = set(data.get(scene_edit.PLACE_KEY) or ())
     slots_on = dict(data.get(cp.IMAGE_SLOTS_KEY) or {})
     owns = dict(cp._own_dicts(data, "images"))
     loaded, missing = [], []
@@ -1141,6 +1166,8 @@ def import_extras(assets_dir, zip_path, extras, renamed=None, overlay=True, card
                 keep.add(rel)
             else:
                 keep.discard(rel)
+            if "place_own" in p:                     # a file saved since 2026-12-21
+                (placed.add if p["place_own"] else placed.discard)(rel)
             _own(rel, p)
             loaded.append(rel)
     for rel, a in extras["added"].items():
@@ -1230,6 +1257,10 @@ def import_extras(assets_dir, zip_path, extras, renamed=None, overlay=True, card
         missing_colored.extend(colored_missing)              # PAD-552: the load report
     data["image"] = picks
     data["image_keep_size"] = sorted(r for r in keep if r in picks)
+    if placed:
+        data[scene_edit.PLACE_KEY] = sorted(placed)
+    else:
+        data.pop(scene_edit.PLACE_KEY, None)
     for key, val in ((cp.IMAGE_SLOTS_KEY, slots_on), (cp.FILE_PROFILES_KEY["images"], owns),
                      (cp.TEXT_SLOTS_KEY, tslots), (cp.FILE_PROFILES_KEY["text"], towns)):
         if val:

@@ -880,12 +880,15 @@ def write_load_report(assets_dir, zip_path, report):
         if look:
             # Simon (2026-12-21): made to look as the file saved it
             lines.append("      made to look as it did where the file was saved: %d part%s "
-                         "placed, %d added, %d picture%s swapped" % (
+                         "placed, %d added, %d hidden, %d picture%s swapped" % (
                              look["placed"], "" if look["placed"] == 1 else "s",
-                             len(look["added"]), len(look["pictures"]),
+                             len(look["added"]), len(look.get("hidden") or ()),
+                             len(look["pictures"]),
                              "" if len(look["pictures"]) == 1 else "s"))
             for name in look["added"]:
                 lines.append("        added: %s" % name)
+            for name in look.get("hidden") or ():            # PAD-2237
+                lines.append("        hidden, as the saved scene does not have it: %s" % name)
             for name, why in look["left"]:
                 lines.append("        could not add %s: %s" % (name, why))
     if elsewhere:

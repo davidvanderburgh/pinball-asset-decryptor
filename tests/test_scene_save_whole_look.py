@@ -216,3 +216,57 @@ def test_save_edits_carries_the_picture_each_part_draws(tmp_path):
     assert pics and all(p.get("picked") for p in pics)
     with zipfile.ZipFile(zp) as z:
         assert z.read(pics[0]["file"]) == src.read_bytes()
+
+
+def test_a_part_the_saved_scene_lacks_is_hidden(tmp_path):
+    """PAD-2237 review: the other way round. A scene saved from the stock card's project and
+    loaded on a project of a card built with a part of its own (Heisei's title) kept that part
+    on show, so it did not look as saved: the part is hidden, and the load says so."""
+    stock = tmp_path / "stock"
+    _seed(stock)
+    X.save(str(stock), {CARD: MOVES})
+    zp = str(tmp_path / "stock scenes.zip")
+    S.export_all(str(stock), zp, None, X.trees_of(str(stock)))
+    his = tmp_path / "his"
+    _his_card(his)
+    plans = _load(his, zp)
+    assert plans[CARD]["hidden"] == ["PAD_Extra"]
+    assert plans[CARD]["added"] == []
+    want, got = _parts(_shown(stock)), _parts(_shown(his))
+    assert X._look_hides(got["PAD_Extra"])
+    for name, rec in want.items():
+        assert X._same_tracks(got[name]["tr"], rec["tr"]), name
+        assert got[name]["kf"] == rec["kf"], name
+    hide = [op for op in X.load(str(his))[CARD]
+            if op["op"] == "look" and op["node"] == EXTRA["id"]]
+    assert X.describe(hide[0]) == "hidden: the saved scene does not have it"
+    report = S.write_load_report(str(his), zp, {"scenes": [
+        {"label": "s", "card": CARD, "ops": 3, "status": "loaded", "look": plans[CARD]}]})
+    text = open(report, encoding="utf-8").read()
+    assert "1 hidden" in text and "hidden, as the saved scene does not have it: PAD_Extra" in text
+    # the Write hides a part on the card the same way (a hide of the test scene's Tile_2)
+    sc = T.parse(scene())
+    tile = {n.name: n for n, _s in X._tree_index(sc).values()}["Tile_2"]
+    applied, notes = X.apply_scene(sc, [dict(hide[0], node=tile.id)])
+    assert applied == 1 and notes == []
+    assert tile.keyframes == [(1, 0)]
+
+
+def test_a_part_hidden_already_or_my_own_is_left_alone(tmp_path):
+    """Only a part the saved scene lacks that is on show here is hidden: one hidden already,
+    or one of my own adds (my edits draw it), gets no edit."""
+    stock = tmp_path / "stock"
+    _seed(stock)
+    X.save(str(stock), {CARD: MOVES})
+    zp = str(tmp_path / "stock scenes.zip")
+    S.export_all(str(stock), zp, None, X.trees_of(str(stock)))
+    his = tmp_path / "his"
+    _his_card(his)
+    path = his / "images" / "scene_textures" / "scene_tree.json"
+    trees = json.loads(path.read_text(encoding="utf-8"))
+    for n in trees[CARD]["root"]["kids"]:
+        if n["id"] == EXTRA["id"]:
+            n["kf"] = [[1, 0]]
+    path.write_text(json.dumps(trees), encoding="utf-8")
+    plans = _load(his, zp)
+    assert not (plans.get(CARD) or {}).get("hidden")

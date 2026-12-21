@@ -1000,6 +1000,8 @@ def describe(op):
     if k == "add_text":
         return 'added text "%s"' % op["text"]
     if k == "look":
+        if set(op) <= {"op", "node", "kf"} and _look_hides(op):
+            return "hidden: the saved scene does not have it"
         return "placed as in the saved scene"
     if k == "anim":
         bits = []
@@ -3379,7 +3381,7 @@ def look_plan(assets_dir, zip_path, trees, card, look, replaced=None):
     import zipfile
     man0 = (trees or {}).get(card)
     out = {"ops": [], "pictures": {}, "colors": {}, "added": [], "placed": 0, "left": [],
-           "fresh": []}
+           "fresh": [], "hidden": []}
     if not isinstance(man0, dict) or not look:
         return out
     ops = ops_for(assets_dir, card)
@@ -3504,6 +3506,18 @@ def look_plan(assets_dir, zip_path, trees, card, look, replaced=None):
                 out["colors"][rel] = {"color": True, "profile": theirs.get("profile")}
             new.append(add)
             out["added"].append(name or str(nid))
+    # PAD-2237: a part this card has that the saved scene does not (a card built with a part
+    # of its own, Heisei's title on a scene saved from a stock project) is hidden, or the load
+    # looks otherwise.  Not one of my own adds (my edits draw those), not one inside a part
+    # that is hidden with it, not one hidden already.
+    matched = set(idmap.values())
+    for hid, (n, parent) in here.items():
+        if hid in matched or n.get("added") or (parent is not None and parent not in matched):
+            continue
+        if n.get("kf") and _look_hides({"kf": n["kf"]}):
+            continue
+        new.append({"op": "look", "node": hid, "kf": [[1, 0]]})
+        out["hidden"].append(n.get("name") or str(hid))
     # the parts in the saved order, each among the ones its group has here
     cur = apply_manifest(man, new)[0]
     order = {}
@@ -3529,6 +3543,12 @@ def look_plan(assets_dir, zip_path, trees, card, look, replaced=None):
                 have = [x["id"] for x in kids]
     out["ops"] = new
     return out
+
+
+def _look_hides(op):
+    """Whether a ``look`` edit's keyframes keep its node hidden all the way through."""
+    kf = op.get("kf") or ()
+    return bool(kf) and all(int(v) == 0 for _f, v in kf)
 
 
 def _copy_in(assets_dir, blob, rel):

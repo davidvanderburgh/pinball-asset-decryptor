@@ -3963,7 +3963,10 @@ class TreeEditMixin:
                     extras = dict(extras, pictures=dict(extras["pictures"], **lpics),
                                   added=dict(extras["added"], **lcols))
                     more = True
-                for c in looked:
+                # PAD-2237: a file that carries a scene's look is not an old one, so a scene
+                # it needed nothing for is not reported as "saved by an older PAD" either
+                lfind = scene_edit.card_finder(scene_edit.read_looks(path).keys())
+                for c in [c for c in differs if c in looked or lfind(c) is not None]:
                     differs.pop(c, None)
                 elsewhere = len(differs)
             if more:
@@ -4074,7 +4077,8 @@ class TreeEditMixin:
                          "has" if len(ontop) == 1 else "have"))
         if looked:
             words += (" %d scene%s here %s made to look as %s did where the file was saved: "
-                      "parts placed, and parts and pictures this card lacked added."
+                      "parts were placed as saved, parts and pictures this card lacked were "
+                      "added, and parts the saved scene does not have were hidden."
                       % (len(looked), "" if len(looked) == 1 else "s",
                          "was" if len(looked) == 1 else "were",
                          "it" if len(looked) == 1 else "they"))

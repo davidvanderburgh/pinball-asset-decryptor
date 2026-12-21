@@ -2943,7 +2943,10 @@ def _dd_stream(src, dst, start, size, seek):
     where the one before stopped: the first positions both ends (skip/seek
     in blocks its own offset divides) and copies up to 1 MiB, the next
     copies whole MiBs, the last the tail. Plain POSIX dd still (no GNU
-    *_bytes flags, PAD-571), and ``1<>`` opens *dst* without truncating it."""
+    *_bytes flags, PAD-571), and ``1<>`` opens *dst* without truncating it.
+    Every dd carries ``conv=notrunc`` too: uutils dd (Ubuntu 26.04's dd)
+    truncates its standard output where it stops writing, which cut off
+    whatever followed the partition on the card (PAD-2236)."""
     ib = _pow2_dividing(start)
     ob = _pow2_dividing(seek)
     head = (-start) % _MIB or _MIB          # a multiple of ib, at most 1 MiB
@@ -2952,10 +2955,10 @@ def _dd_stream(src, dst, start, size, seek):
     cmds = [f"dd ibs={ib} obs={ob} skip={start // ib} seek={seek // ob} "
             f"count={head // ib} conv=notrunc"]
     if mid:
-        cmds.append(f"dd bs={_MIB} count={mid}")
+        cmds.append(f"dd bs={_MIB} count={mid} conv=notrunc")
     if tail:
         tb = _pow2_dividing(tail)
-        cmds.append(f"dd bs={tb} count={tail // tb}")
+        cmds.append(f"dd bs={tb} count={tail // tb} conv=notrunc")
     return (f"( {' && '.join(cmds)} ) < {shlex.quote(src)} "
             f"1<> {shlex.quote(dst)}")
 

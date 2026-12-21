@@ -129,7 +129,7 @@ def test_the_unity_runtime_records_each_game_for_a_replay(mk):
         core = f.read()
     for hook, call in (("OnNewGame", "GameStart"), ("OnBallEnd", "BallEnd"), ("OnGameEnd", "GameOver"),
                        ("Frame", "Poll")):
-        body = core.split("public void %s(" % hook, 1)[1][:800]
+        body = core.split("public void %s(" % hook, 1)[1].split("\n    }", 1)[0]   # the whole method
         assert "Trace.On." + call + "()" in body, hook
     assert "Trace.Make(Dir, Title, Loader.LogPath)" in core
     assert "t.ModeLine(s)" in core.split("public static void Log(", 1)[1][:500]

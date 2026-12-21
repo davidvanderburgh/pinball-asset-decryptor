@@ -50,16 +50,18 @@ TAP_MS = 150
 
 
 def boot(prg, seconds, log=None, card=None, nvram=None, closed=(), taps=(),
-         on_ms=(), link_box=None, game=None):
+         on_ms=(), link_box=None, game=None, balls=True):
     """``taps``: (seconds, cabinet switch name) presses, in any order;
     ``on_ms``: f(millis) after every emulated millisecond; ``link_box``: a
     list the link is appended to before the run starts; ``game``: a
     ``games.GAMES`` entry - its trough is filled and its coils move balls
-    (``link.balls``)."""
+    (``link.balls``). ``balls=False``: no balls are moved (``link.balls`` is
+    None; the trough and shooter switches are left to the caller), for a
+    program that drives the switches itself."""
     pic = Pic32(prg)
     pic.i2c_devices[0x50] = eeprom = Eeprom24(_load(nvram, *NVRAM[0]))
     pic.i2c_devices[0x68] = Rtc1307()
-    av = Av(card) if card else None
+    av = Av(card, layout=(game or {}).get("av")) if card else None
     sound = Sound(card) if card else None
 
     def on_packet(pkt):
@@ -71,9 +73,13 @@ def boot(prg, seconds, log=None, card=None, nvram=None, closed=(), taps=(),
 
     link = PropLink(pic, on_packet=on_packet, eeprom=_load(nvram, *NVRAM[1]))
     link.av = av
+    if av:
+        av.boot(link.eeprom)
     link.sound = sound
     link.board = board = Board(pic)
-    link.balls = Balls(board, game) if game else None
+    link.balls = Balls(board, game) if game and balls else None
+    if game and not balls and game.get("launch") is not None:
+        board.names["launch"] = game["launch"]
     pic.on_ms.extend(on_ms)
     if link_box is not None:
         link_box.append(link)

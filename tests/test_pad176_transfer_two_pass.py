@@ -109,7 +109,7 @@ def test_without_a_stock_extract_it_cannot_offer_and_asks_for_one(monkeypatch,
     intro = me.calls[0][2]["intro"]
     assert "NOT included" in intro
     assert "GZ Pro 1.16 Custom V1.91.raw" in intro
-    assert "Stock extract of the OLD version" in intro
+    assert "Stock extract to compare against" in intro
     assert [t for lvl, t in me.logs if lvl == "warning"]
 
 

@@ -315,6 +315,311 @@ def _audio_by_slot_key(root):
     return out
 
 
+# ---- sounds across versions: paired by the game's sound requests (PAD-2252) ----------------
+#: Extract's sidecar of the game's sound requests (``plugins/stern/clip_sounds.REQUESTS_TSV``):
+#: one row per request number, ``request idx sids name [also]``.
+REQUESTS_TSV = "sound_requests.tsv"
+#: below this share of request pairs being the same sound, two tables are not one game's
+#: numbering (another program), and the pairing is not used
+_REQUEST_AGREEMENT = 0.2
+
+
+def _request_sounds(root):
+    """``{request: [idx, ...]}`` from *root*'s :data:`REQUESTS_TSV`: the sounds each request
+    plays, its first ones (``idx``) then its later parts (``also``).  ``{}`` when the extract
+    has no table (not a Stern extract, or one that predates it)."""
+    out = {}
+    try:
+        with open(os.path.join(root, REQUESTS_TSV), encoding="utf-8") as f:
+            for line in f:
+                cols = line.rstrip("\n").split("\t")
+                if line.startswith("#") or not cols[0].isdigit():
+                    continue
+                idx = []
+                for col in (cols[1:2] + cols[4:5]):
+                    idx += [int(i) for i in col.split(",") if i.strip().isdigit()]
+                if idx:
+                    out[int(cols[0])] = idx
+    except (OSError, UnicodeDecodeError):
+        return {}
+    return out
+
+
+def _longest_rising(pairs):
+    """The longest run of *pairs* (sorted by their first number) whose second numbers rise
+    too: the anchors that agree on one order, with the stray ones that cross it dropped."""
+    tails, tail_at, prev = [], [], [None] * len(pairs)
+    for i, (_a, b) in enumerate(pairs):
+        k = bisect.bisect_left(tails, b)
+        if k:
+            prev[i] = tail_at[k - 1]
+        if k == len(tails):
+            tails.append(b)
+            tail_at.append(i)
+        else:
+            tails[k], tail_at[k] = b, i
+    out, i = [], tail_at[-1] if tail_at else None
+    while i is not None:
+        out.append(pairs[i])
+        i = prev[i]
+    return out[::-1]
+
+
+def _request_map(old, new, old_dir, new_dir):
+    """``{old request: new request}``: the two builds' request numbers lined up.
+
+    A new version keeps its requests in order but can add some, which moves every later number
+    (Jurassic Park LE 1.15 to 1.16: five new near the start, the rest moved up by five).  So the
+    numbers are lined up on anchors: requests whose sound is the same sound in both builds
+    (:func:`_same_sound`) and the only one of its length in either build's requests.  A request
+    between two anchors that moved it by the same amount moves by that amount too.  Between two that disagree (where the new requests went
+    in) it is left out, never guessed.  With no anchors at all (every sound modded) the numbers
+    are taken as they are, which is what a version that adds no requests does."""
+    def first_sizes(table, root):
+        paths, count = {}, {}
+        for req, idx in table.items():
+            path = os.path.join(root, "audio", _idx_name(root, idx[0]))
+            try:
+                size = os.path.getsize(path)
+            except OSError:
+                continue
+            paths[req] = (size, path)
+            count[size] = count.get(size, 0) + 1
+        return {r: v for r, v in paths.items() if count[v[0]] == 1}
+    so, sn = first_sizes(old, old_dir), first_sizes(new, new_dir)
+    by_size = {v[0]: (r, v[1]) for r, v in sn.items()}
+    anchors = []
+    for r, (size, path) in so.items():          # the size finds it, the audio confirms it
+        hit = by_size.get(size)
+        if hit is not None and _same_sound(path, hit[1]):
+            anchors.append((r, hit[0]))
+    anchors = _longest_rising(sorted(anchors))
+    if not anchors:
+        return {r: r for r in old if r in new}
+    at = [a for a, _b in anchors]
+    out = {}
+    for r in old:
+        k = bisect.bisect_left(at, r)
+        if k < len(at) and at[k] == r:
+            out[r] = anchors[k][1]
+            continue
+        below = anchors[k - 1][1] - anchors[k - 1][0] if k else None
+        above = anchors[k][1] - anchors[k][0] if k < len(at) else None
+        shift = below if above is None else above if below is None else (
+            below if below == above else None)
+        if shift is not None and r + shift in new:
+            out[r] = r + shift
+    return out
+
+
+def _idx_name(root, idx):
+    """The file name of sound *idx* under *root*/audio (``idxNNNN.wav`` or, named by the
+    Sound Test, ``idxNNNN - NAME.wav``), cached per folder."""
+    names = _IDX_NAMES.get(root)
+    if names is None:
+        names = _IDX_NAMES[root] = {k[1]: rel[len("audio/"):] for k, rel in
+                                    _audio_by_slot_key(root).items() if k[0] == "idx"}
+    return names.get(idx, "idx%04d.wav" % idx)
+
+
+_IDX_NAMES = {}
+
+
+def request_sound_pairs(old_dir, new_dir):
+    """``{old idx: new idx}``: each sound of one build paired with the same sound of another
+    build of the game, through the request numbers the game's code plays them by.
+
+    A new version reshuffles the sound numbers (Godzilla Pro 1.16 to 1.17: not one kept its
+    number), but its requests keep their order, and a mod made with any tool swaps the audio and
+    leaves the game code's table alone.  The request numbers are lined up first
+    (:func:`_request_map`: a version can add requests, which moves the later numbers).  Measured on
+    Godzilla Pro 1.16 vs 1.17 and Jurassic Park LE 1.15 vs 1.16: every pair the same sound.  Only
+    one-to-one pairs are kept (a sound two requests send to different places is left out).
+    ``None`` when either has no table."""
+    old, new = _request_sounds(old_dir), _request_sounds(new_dir)
+    if not old or not new:
+        return None
+    _IDX_NAMES.pop(old_dir, None)
+    _IDX_NAMES.pop(new_dir, None)
+    fwd, back = {}, {}
+    for req, new_req in _request_map(old, new, old_dir, new_dir).items():
+        old_idx, new_idx = old[req], new.get(new_req)
+        if not new_idx or len(new_idx) != len(old_idx):
+            continue
+        for a, b in zip(old_idx, new_idx):
+            fwd.setdefault(a, set()).add(b)
+            back.setdefault(b, set()).add(a)
+    return {a: next(iter(bs)) for a, bs in fwd.items()
+            if len(bs) == 1 and len(back[next(iter(bs))]) == 1}
+
+
+def _same_sound(path_a, path_b):
+    """True when two extracted sounds are the same sound: identical, or apart only by the
+    decoder's one-sample or first-frame wobble (:func:`_one_sample_apart`,
+    :func:`_lead_in_apart`), which every sound of a rebuilt card shows."""
+    if not _files_differ(path_a, path_b):
+        try:
+            return os.path.getsize(path_a) == os.path.getsize(path_b)
+        except OSError:
+            return False
+    try:
+        if os.path.getsize(path_a) != os.path.getsize(path_b):
+            return False
+    except OSError:
+        return False
+    return _one_sample_apart(path_a, path_b) or _lead_in_apart(path_a, path_b)
+
+
+def _slot_group(rel):
+    """The set a named sound belongs to: ``music_cat08_0001.wav`` is song 1 of category 8,
+    and a new version can put a category's songs in another order."""
+    return re.sub(r"_\d+$", "", os.path.splitext(os.path.basename(rel))[0]).lower()
+
+
+def _named_slots_across_versions(modded_dir, stock_dir, mod_keys, stk_keys):
+    """The named sounds (the licensed songs, ``music_catNN_MMMM``) of a modded extract lined
+    up with a stock extract of another version, by their audio, not their names: a new version
+    can reorder a category's songs (Foo Fighters LE 1.04 to 1.05: songs 1 and 2 of category 8
+    swapped places).  Returns ``({"mods": {modded_rel: stock_rel}, "unpaired": [modded_rel]},
+    unchanged count)``.
+
+    A song that is the same sound as a stock one is unchanged, wherever it moved to (when two
+    modded slots hold one stock song, the one under its own name keeps it and the other is a
+    mod).  A changed song goes onto its own name's stock slot when no unchanged song took that
+    slot, else onto the one slot of its category left over, else it is not placed."""
+    mods = {k: r for k, r in mod_keys.items() if k[0] != "idx"}
+    stks = {k: r for k, r in stk_keys.items() if k[0] != "idx"}
+    by_size = {}
+    for r in stks.values():
+        try:
+            by_size.setdefault(os.path.getsize(_abs(stock_dir, r)), []).append(r)
+        except OSError:
+            pass
+    hits = {}
+    for key, m in mods.items():
+        mp = _abs(modded_dir, m)
+        try:
+            size = os.path.getsize(mp)
+        except OSError:
+            continue
+        cands = sorted(by_size.get(size, ()), key=lambda r: r != stks.get(key))
+        hit = next((r for r in cands if _same_sound(mp, _abs(stock_dir, r))), None)
+        if hit is not None:
+            hits[m] = hit
+    owner = {}
+    for key, m in mods.items():
+        h = hits.get(m)
+        if h is not None and (h not in owner or stks.get(key) == h):
+            owner[h] = m
+    unchanged = {m for h, m in owner.items()}
+    taken = set(owner)
+    out = {"mods": {}, "unpaired": []}
+    for key, m in mods.items():
+        if m in unchanged:
+            continue
+        own = stks.get(key)
+        if own is not None and own not in taken:
+            target = own
+        else:
+            left = [r for r in stks.values() if r not in taken and _slot_group(r) == _slot_group(m)]
+            target = left[0] if len(left) == 1 else None
+        if target is None:
+            out["unpaired"].append(m)
+        else:
+            out["mods"][m] = target
+            taken.add(target)
+    return out, len(unchanged)
+
+
+def audio_mods_across_versions(modded_dir, stock_dir, log_cb=None):
+    """Find the sounds a modded extract changed, against a stock extract of ANOTHER version
+    (or the other model) of the same game, with no stock twin of the modded one.
+
+    Returns ``None`` when the two can't be lined up (no request table on either side, or the
+    tables are not one game's numbering), else::
+
+        {"mods": {stock_rel: modded_abs}, "paired": int,
+         "unpaired": [modded_rel, ...],   # changed sounds no request reaches
+         "moved": [(modded_rel, stock_rel), ...]}
+
+    A modded sound that differs from the stock sound its request plays is staged onto that
+    stock sound.  ``moved`` names the staged ones that are another stock sound swapped in (a
+    common mod, but a factory that gives a request a different sound looks the same, so the
+    caller lists them).  A changed sound no request reaches has no stock sound to go onto, so it
+    is never guessed at: those are ``unpaired``, for the user to place by hand.  The factory's own
+    re-recordings between the versions are found as mods as well; there is no telling them
+    apart without a stock twin, so the caller says so."""
+    log = log_cb or (lambda *_a, **_k: None)
+    pairs = request_sound_pairs(modded_dir, stock_dir)
+    if not pairs:
+        return None
+    mod_keys = _audio_by_slot_key(modded_dir)
+    stk_keys = _audio_by_slot_key(stock_dir)
+    rel_pair = {}
+    for a, b in pairs.items():
+        m, s = mod_keys.get(("idx", a)), stk_keys.get(("idx", b))
+        if m and s:
+            rel_pair[m] = s
+    named, named_agree = _named_slots_across_versions(modded_dir, stock_dir, mod_keys, stk_keys)
+    log("Lining up %d sound(s) by the game's sound requests (the stock extract is another "
+        "version)..." % len(mod_keys))
+    by_sig, by_size = {}, {}
+    for rel in stk_keys.values():
+        p = _abs(stock_dir, rel)
+        sig = content_signature(p)
+        if sig is not None:
+            by_sig.setdefault(sig, rel)
+            by_size.setdefault(sig[0], []).append(rel)
+    out = {"mods": {s_: os.path.abspath(_abs(modded_dir, m_)) for m_, s_ in named["mods"].items()},
+           "paired": named_agree + len(named["mods"]), "unpaired": list(named["unpaired"]),
+           "moved": []}
+    agree = named_agree
+    for i, (key, m) in enumerate(mod_keys.items(), 1):
+        if i % 250 == 0:
+            log("  ...%d/%d sounds compared" % (i, len(mod_keys)))
+        if key[0] != "idx":                   # songs: lined up by their audio above
+            continue
+        mp = _abs(modded_dir, m)
+        s = rel_pair.get(m)
+        if s is not None:
+            out["paired"] += 1
+            if _same_sound(mp, _abs(stock_dir, s)):
+                agree += 1
+                continue
+        sig = content_signature(mp)
+        if sig is None:
+            continue
+        hit = by_sig.get(sig)
+        if hit is None:
+            hit = next((r for r in by_size.get(sig[0], ())
+                        if _same_sound(mp, _abs(stock_dir, r))), None)
+        if hit is not None:
+            if s is not None:               # another stock sound swapped in: carried as a mod
+                out["moved"].append((m, hit))
+                out["mods"][s] = os.path.abspath(mp)
+            continue
+        if s is None:
+            out["unpaired"].append(m)
+        else:
+            out["mods"][s] = os.path.abspath(mp)
+    if out["paired"] and agree < _REQUEST_AGREEMENT * out["paired"]:
+        log("The two extracts' sound requests don't line up (%d of %d paired sounds match), so "
+            "they aren't one game's numbering." % (agree, out["paired"]), "warning")
+        return None
+    log("Sounds: %d changed by your mods (%d of them another stock sound swapped in), %d the "
+        "same as stock, %d changed but not reached by any request."
+        % (len(out["mods"]), len(out["moved"]), agree, len(out["unpaired"])))
+    _log_lines(log, [("warning", "  swapped in: %s holds the audio of stock %s" % (m_, h))
+                     for m_, h in out["moved"][:20]])
+    if out["unpaired"]:
+        lines = [("warning", "  not carried (no stock sound to line it up with): %s" % m_)
+                 for m_ in out["unpaired"][:40]]
+        if len(out["unpaired"]) > 40:
+            lines.append(("warning", "  ...and %d more" % (len(out["unpaired"]) - 40)))
+        _log_lines(log, lines)
+    return out
+
+
 def _walk_rels(root, topdir):
     """Forward-slash rel paths of every file under *root*/*topdir*
     (recursive — images nest, e.g. ``images/scene_textures/``), skipping
@@ -780,6 +1085,19 @@ def diff_baked_mods(modded_dir, stock_dir, log_cb=None, report_dir=None):
 
     mod_keys = _audio_by_slot_key(modded_dir)
     stk_keys = _audio_by_slot_key(stock_dir)
+    # A stock extract of ANOTHER version (or model): its sound numbers are not the modded
+    # one's, so pair through the game's sound requests instead (PAD-2252).
+    cross = None
+    if _request_sounds(modded_dir) != _request_sounds(stock_dir):
+        cross = audio_mods_across_versions(modded_dir, stock_dir, log_cb=log)
+    if cross is not None:
+        saved["audio"].update(cross["mods"])
+        notes["paired_audio"] = cross["paired"]
+        notes["unpaired_audio"] = len(cross["unpaired"])
+        notes["unpaired_audio_slots"] = [("modded", r) for r in cross["unpaired"]]
+        notes["audio_by_request"] = True
+        notes["audio_moved"] = cross["moved"]
+        stk_keys = {}
     log("Comparing %d sound slot(s)..." % len(stk_keys))
     for i, (key, stk_rel) in enumerate(stk_keys.items(), 1):
         if i % 250 == 0:
@@ -793,7 +1111,7 @@ def diff_baked_mods(modded_dir, stock_dir, log_cb=None, report_dir=None):
         if _files_differ(_abs(stock_dir, stk_rel), _abs(modded_dir, mod_rel)):
             saved["audio"][stk_rel] = os.path.abspath(_abs(modded_dir, mod_rel))
     for k, mod_rel in mod_keys.items():
-        if k not in stk_keys:
+        if cross is None and k not in stk_keys:
             notes["unpaired_audio"] += 1
             notes["unpaired_audio_slots"].append(("modded", mod_rel))
     log("Sounds: %d differ (%d unpaired)."
@@ -1057,7 +1375,19 @@ def plan_direct_diff(modded_dir, target_dir, log_cb=None):
     # Heads-up counts only — differences we can't attribute without a stock
     # old-version extract.  Guarded so a category the target extract simply
     # doesn't have (not extracted) isn't miscounted as all-unmatched.
-    tgt_audio = _audio_by_slot_key(target_dir)
+    # The game's sound requests line the two versions' sounds up, so the sounds the old extract
+    # changed can be carried with no stock twin of it (PAD-2252).
+    cross = audio_mods_across_versions(modded_dir, target_dir, log_cb=log)
+    if cross is not None:
+        for tgt_rel, repl in sorted(cross["mods"].items()):
+            plan["audio"]["remapped"].append(
+                {"src_rel": os.path.relpath(repl, os.path.abspath(modded_dir)).replace(
+                    os.sep, "/"), "tgt_rel": tgt_rel, "repl": repl})
+        notes["audio_unmatched"] = len(cross["unpaired"])
+        notes["audio_by_request"] = True
+        notes["audio_moved"] = cross["moved"]
+        notes["audio_unpaired"] = cross["unpaired"]
+    tgt_audio = _audio_by_slot_key(target_dir) if cross is None else {}
     if tgt_audio:
         log("Indexing %d new-version sound(s)..." % len(tgt_audio))
     tgt_sigs = set()
@@ -1084,7 +1414,7 @@ def plan_direct_diff(modded_dir, target_dir, log_cb=None):
                 notes["text_unmatched"] += 1
 
     transfer = (len(plan["video"]["matched"]) + len(plan["image"]["matched"])
-                + len(plan[_VARIANT_KEY]["matched"]))
+                + len(plan[_VARIANT_KEY]["matched"]) + len(plan["audio"]["remapped"]))
     plan["totals"] = {"transfer": transfer, "flagged": 0,
                       "dropped": len(plan[_VARIANT_KEY]["dropped"])}
     plan["notes"] = notes

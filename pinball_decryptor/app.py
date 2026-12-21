@@ -4397,16 +4397,16 @@ class App:
             if not os.path.isdir(old_stock):
                 messagebox.showwarning(
                     "Old stock extract not found",
-                    "The optional 'Stock extract of the OLD version' isn't a "
-                    "folder. Fix the path or clear it to compare directly.")
+                    "The stock extract to compare against isn't a folder. "
+                    "Fix the path, or clear it to compare directly.")
                 return
             if os.path.normcase(old_stock) in (os.path.normcase(source_dir),
                                                os.path.normcase(target_dir)):
                 messagebox.showwarning(
                     "Wrong folder",
-                    "The optional stock extract must be a THIRD folder: a "
-                    "clean, unmodified extract of the SAME old version as your "
-                    "modded one.")
+                    "The stock extract to compare against must be a third "
+                    "folder, not your old or new extract. Clear it to compare "
+                    "your old extract straight against the new one.")
                 return
         else:
             old_stock = None
@@ -4580,9 +4580,9 @@ class App:
                 "mods already baked into that card are its starting point "
                 "rather than replacements, and they are NOT included "
                 "below.\n\n"
-                "To carry those as well, fill \"Stock extract of the OLD "
-                "version\" with a stock extract of this card's code and run "
-                "this again." % built)
+                "To carry those as well, fill \"Stock extract to compare "
+                "against\" with a stock extract of this card's version (or of "
+                "the new version) and run this again." % built)
             self.window.append_log(intro.replace("\n\n", "  "), "warning")
         self._confirm_apply_transfer(source_dir, target_dir, plan, intro=intro)
 
@@ -4603,20 +4603,20 @@ class App:
         stock_dir = getattr(self, "_transfer_old_stock", None)
         if not stock_dir:
             self.window.append_log(
-                "No stock old-version extract given — comparing the modded "
-                "extract directly against the new one (images + video only).",
+                "No stock extract to compare against, so the modded extract "
+                "is compared straight against the new one.",
                 "info")
             self._transfer_direct_diff(modded_dir, target_dir, then=then)
             return
         self.window.append_log(
-            "Using the stock old-version extract as a baseline — this is the "
-            "accurate route and can also carry audio and text.", "info")
+            "Comparing against the stock extract, so only your own changes "
+            "move, audio and text included.", "info")
         from .core import mod_transfer
 
         log_cb = self._transfer_log_cb()
         self.window.append_log(
-            "Comparing the modded extract against the stock same-version "
-            "extract — progress below.", "info")
+            "Comparing the modded extract against the stock one. Progress "
+            "below.", "info")
 
         def _work():
             # report_dir is the NEW extract: the project being built, which
@@ -4657,7 +4657,11 @@ class App:
             return _next_transfer_pass(then)
 
         paired = diff["notes"]["paired_audio"]
-        if paired >= 20 and len(saved["audio"]) * 2 > paired:
+        # Lined up by sound request (PAD-2252), a stock extract of another
+        # version is expected, and its sounds were paired one by one.
+        by_request = diff["notes"].get("audio_by_request")
+        if (not by_request and paired >= 20
+                and len(saved["audio"]) * 2 > paired):
             if not messagebox.askyesno(
                     "Same code version?",
                     "%d of %d sounds differ between the two extracts. That "
@@ -4671,6 +4675,16 @@ class App:
                  "%d text."
                  % (n_found, len(saved["audio"]), len(saved["video"]),
                     len(saved["image"]), len(diff["text_rows"])))
+        if by_request:
+            intro += ("\n\nThe stock extract is another version, so sounds were "
+                      "lined up by the game's own sound requests. Changes the "
+                      "factory made between the versions can show up here too. "
+                      "Look over the list and leave out what isn't yours.")
+            lost = diff["notes"].get("unpaired_audio", 0)
+            if lost:
+                intro += ("\n\n%d changed sound(s) couldn't be lined up with a "
+                          "new sound and were left out. The log names them, so "
+                          "you can redo any of yours by hand." % lost)
         # Say when part of the text couldn't be lined up between the two
         # extracts, so a low (or zero) text count isn't read as "no text mods"
         # (PAD-108 — the log line from diff_baked_mods says the same thing),
@@ -4681,10 +4695,10 @@ class App:
                     + diff["notes"].get("skipped_text_assets", 0))
         if unpaired:
             intro += ("\n\n%d string(s) couldn't be lined up between the two "
-                      "old-version extracts and were skipped — the count "
+                      "extracts and were skipped — the count "
                       "above is only what could be compared.  The log quotes "
                       "every one of them, so you can see whether any are "
-                      "yours.  Extracting both old-version folders with this "
+                      "yours.  Extracting both folders with this "
                       "same app version lines them up." % unpaired)
         self._confirm_apply_transfer(stock_dir, target_dir, plan,
                                      src_saved=saved, intro=intro,
@@ -4713,7 +4727,15 @@ class App:
         """Main-thread continuation of the no-baseline compare."""
         notes = plan["notes"]
         caveats = []
-        if notes["audio_unmatched"]:
+        # PAD-2252: with both extracts' sound request tables the changed
+        # sounds were lined up by request and carried, not just counted.
+        by_request = notes.get("audio_by_request")
+        if notes["audio_unmatched"] and by_request:
+            caveats.append(
+                "%d changed sound(s) couldn't be lined up with a new sound and "
+                "were left out. The log names them, so you can redo any of "
+                "yours by hand." % notes["audio_unmatched"])
+        elif notes["audio_unmatched"]:
             caveats.append(
                 "%d old sound(s) have no identical sound in the new version — "
                 "factory changes, or audio mods this route can't carry "
@@ -4734,28 +4756,45 @@ class App:
         # gone the moment it's answered.  The finished transfer reports "0
         # audio, 0 text" whatever the user modded, and with the reason living
         # only in a dismissed dialog that zero reads as a failure (PAD-107).
-        self.window.append_log(
-            "No stock old-version extract, so this compare can carry images "
-            "and video only: audio and text will transfer as 0 even if you "
-            "modded them, because without that baseline a difference can't "
-            "be told apart from the factory's own version-to-version "
-            "changes.  To carry audio and text too, cancel and fill field 3 "
-            "with a STOCK (unmodified) extract of the OLD version.",
-            "warning")
+        if by_request:
+            self.window.append_log(
+                "Sounds were lined up by the game's own sound requests, so "
+                "changed sounds carry too. Text won't: without a stock extract "
+                "in field 3, a text change can't be told apart from the "
+                "factory's own.", "warning")
+        else:
+            self.window.append_log(
+                "No stock old-version extract, so this compare can carry images "
+                "and video only: audio and text will transfer as 0 even if you "
+                "modded them, because without that baseline a difference can't "
+                "be told apart from the factory's own version-to-version "
+                "changes.  To carry audio and text too, cancel and fill field 3 "
+                "with a STOCK (unmodified) extract of the OLD version.",
+                "warning")
         for line in caveats:
             self.window.append_log(line, "warning")
 
         if plan["totals"]["transfer"] == 0:
+            if by_request:
+                title = "No image, video or sound differences"
+                body = "No image, video or sound differs between the two extracts."
+            else:
+                title = "No image or video differences"
+                body = ("No same-named image or video differs between the two "
+                        "extracts.")
             messagebox.showinfo(
-                "No image or video differences",
-                "No same-named image or video differs between the two "
-                "extracts." + ("\n\n" + "\n".join(caveats) if caveats else ""))
+                title, body + ("\n\n" + "\n".join(caveats) if caveats else ""))
             return _next_transfer_pass(then)
 
         n_vid = len(plan["video"]["matched"])
         n_img = len(plan["image"]["matched"])
-        intro = ("Found %d differing video(s) and %d differing image(s) "
-                 "between the old and new extracts." % (n_vid, n_img))
+        if by_request:
+            intro = ("Found %d changed sound(s), %d differing video(s) and %d "
+                     "differing image(s) between the old and new extracts."
+                     % (len(plan["audio"]["remapped"]), n_vid, n_img))
+        else:
+            intro = ("Found %d differing video(s) and %d differing image(s) "
+                     "between the old and new extracts." % (n_vid, n_img))
         # Without a same-version baseline a difference can be the FACTORY's own
         # between-version re-bake, not a mod.  Carrying those writes old-version
         # bytes over re-baked assets, which the newer game can count as content

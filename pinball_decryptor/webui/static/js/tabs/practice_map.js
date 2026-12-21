@@ -43,8 +43,8 @@ const linksOf = (n, m) => {
 const placeOf = (n, m) => {
   const scr = (m && m.screen) || {}, tags = tagsOf(n, m);
   const has = (k) => (function walk(x, d) { return x && (x.kind === k || (d < 8 && (x.items || []).some((y) => walk(y, d + 1)))); })(n, 0);
-  if (tags.includes("coop") && !scr.coop_on) return { go: { tab: "playopts", sub: "coop", sel: ".card", ms: 3000 }, words: "Co-op & Teams in Play options (co-op is off)" };
-  if (has("flipper")) return { go: { tab: "playopts", sub: "flipper", sel: ".card", ms: 3000 }, words: "Flipper Techniques in Play options" };
+  if (tags.includes("coop") && !scr.coop_on) return { go: { tab: "playopts", sub: "coop", sel: ".goto-coop-play", ms: 3000 }, words: "Co-op & Teams in Play options (co-op is off)" };
+  if (has("flipper")) return { go: { tab: "playopts", sub: "flipper", sel: ".goto-flipper", ms: 3000 }, words: "Flipper Techniques in Play options" };
   const links = linksOf(n, m);
   return links.length ? { go: { tab: "svcmenu", sel: links.map((l) => ".sm-key-" + l[0]).join(", "), ms: 5000 },
     words: links.map((l) => l[1]).join(", ") + " on the Service menu tab" } : null;
@@ -177,12 +177,13 @@ function useShot(words) {
 
 function EditBox({ text, max, rows = 1, onSave, onClose, cls }) {
   const [v, setV] = useState(text || "");
-  const done = () => { onClose(); if ((v || "") !== (text || "")) onSave(v); };
+  const dropped = useRef(false);        // Escape: taking the box away blurs it, which would keep what was typed
+  const done = () => { if (dropped.current) return; onClose(); if ((v || "") !== (text || "")) onSave(v); };
   const props = {
     class: cx("sm-input pm-edit-in", cls), value: v, maxLength: max, rows,
     ref: (el) => { if (el && !el.dataset.f) { el.dataset.f = "1"; setTimeout(() => { el.focus(); el.select(); }, 0); } },
     onInput: (e) => setV(e.target.value), onBlur: done,
-    onKeyDown: (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.target.blur(); } if (e.key === "Escape") { setV(text || ""); onClose(); } e.stopPropagation(); },
+    onKeyDown: (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.target.blur(); } if (e.key === "Escape") { dropped.current = true; onClose(); } e.stopPropagation(); },
     onClick: (e) => e.stopPropagation(),
   };
   return html`<span class="pm-edit-wrap">${rows > 1 ? html`<textarea ...${props}></textarea>` : html`<input type="text" ...${props} />`}
@@ -351,8 +352,8 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
     { id: "hint", part: "Button hint", top: 65, h: 13, ...(!cur ? {} : hintKind === "game" && !playOwn ? gameZone(GAME_HINT, hint)
       : folderZone(hintKind === "game" ? "hint_play" : "hint_" + hintKind, hint, hintKind === "game" ? "The hint on an entry that plays"
         : hintKind === "open" ? "The hint on a folder" : hintKind === "hold" ? "The hint on an entry not set up yet" : "The hint on the BACK step")) },
-    { id: "cl", part: "Countdown, left", top: 78, h: 9, left: 2, w: 12, locked: "The game counts this down. Set its length in the Countdown box above." },
-    { id: "cr", part: "Countdown, right", top: 78, h: 9, left: 86, w: 12, locked: "The game counts this down. Set its length in the Countdown box above." },
+    { id: "cl", part: "Countdown, left", top: 78, h: 9, left: 2, w: 12, locked: "The game counts this down. Set its length in the Timing box on this tab." },
+    { id: "cr", part: "Countdown, right", top: 78, h: 9, left: 86, w: 12, locked: "The game counts this down. Set its length in the Timing box on this tab." },
     { id: "prices", part: "Prices", top: 89, h: 11, left: 2, w: 40, locked: "The game's prices, from the machine's own settings." },
     { id: "credits", part: "Credits", top: 89, h: 11, left: 58, w: 40, locked: "The game's credits, from the machine's own settings." },
   ];
@@ -488,10 +489,21 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
   </div>`;
 }
 
+// PR #101 review: the map's undo step, so a setting changed in the boxes over it is a step of its own (else undoing an
+// earlier move took the setting back too). The same setting again within a second (a slider's drag) is one step
+let mapRemember = null;
+const lastSet = { k: "", at: 0 };
+function rememberSetting(k) {
+  const now = Date.now();
+  if (mapRemember && !(lastSet.k === k && now - lastSet.at < 1000)) mapRemember();
+  lastSet.k = k;
+  lastSet.at = now;
+}
+
 // the menu's style, the List's setting, and (Simon, 2026-12-14) the controls and the List's colours
 export function StyleBar({ m }) {
   const opts = m.options || { style: "step", hold: "both", hold_ms: 1000, action: "play", colors: {} };
-  const set = (k, v) => call("attractmenu.set_practice_options", { [k]: v });
+  const set = (k, v) => { rememberSetting(k); return call("attractmenu.set_practice_options", { [k]: v }); };
   // the List's settings matter once any box on the map is a List
   const anyList = opts.top_style === "list" || (function has(list) { return (list || []).some((n) => n.style === "list" || has(n.items)); })(m.tree);
   const off = !anyList;
@@ -1136,11 +1148,17 @@ export function PracticeMap({ m }) {
   const optsLive = useRef(null), optsSeen = useRef(null);
   if (optsSeen.current !== m.options) { optsSeen.current = m.options; optsLive.current = m.options || {}; }
   const optsNow = () => optsLive.current || m.options || {};
-  const OPT_KEYS = ["style", "top_style", "hold", "hold_ms", "action", "colors", "width", "rows", "text", "words"];
+  const OPT_KEYS = ["style", "top_style", "hold", "hold_ms", "action", "colors", "width", "rows", "text", "words",
+    "pos", "dim", "see", "timer", "remind", "holdbar", "track", "bar_attract", "bar_menu", "coop_names", "coop_hints", "step_text",
+    "style_order", "shape_order"];   // every one of practice_menu.OPTION_KEYS: Automatic layout and Load layout set them all
   const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
   const optsSnap = () => Object.fromEntries(OPT_KEYS.filter((k) => optsNow()[k] !== undefined).map((k) => [k, clone(optsNow()[k])]));
   const snap = () => ({ t: copy(tree), u: copy(unused), o: optsSnap() });
-  const remember = () => setHist((h) => ({ undo: [...h.undo, snap()].slice(-50), redo: [] }));
+  const keep = (was) => setHist((h) => ({ undo: [...h.undo, was].slice(-50), redo: [] }));
+  const remember = () => keep(snap());
+  const mine = useRef(null);            // the map of another project is a new one: its hook is not this one's to clear
+  mapRemember = mine.current = remember;
+  useEffect(() => () => { if (mapRemember === mine.current) mapRemember = null; }, []);
   const setOpts = (changes) => { remember(); optsLive.current = { ...optsNow(), ...changes }; return call("attractmenu.set_practice_options", changes); };
   // Simon (2026-12-17: "I tried to drag the COOP tree to the Start menu and the whole tree vanished"): it had gone to
   // the end of the top folder, drawn far down the map - so the map now scrolls to whatever was just moved or added
@@ -1630,8 +1648,8 @@ export function PracticeMap({ m }) {
     if (LOZ[drag.kind] && !why) {
       const had = to && typeof to === "object" && hasLoz(to, LOZ[drag.kind]);
       return html`<div class="pm-drop-tag inside end" style=${atEnd}>${drag.kind === "addhelp"
-        ? (had ? "? Change " + name + "'s help text" : "? Give " + name + " help text")
-        : (had ? "? Change " + name + "'s help text" : "? Give " + name + " help text")}</div>`;
+        ? (had ? "Change " + name + "'s help text" : "Give " + name + " help text")
+        : (had ? "Change " + name + "'s alternative text" : "Give " + name + " alternative text")}</div>`;
     }
     if (drag.kind === "timer" && !why && (to === "root" || OPENS[to.kind])) {
       return html`<div class="pm-drop-tag inside" style=${at}>⏱ Give the entries in ${name} a timer…</div>`;
@@ -1727,7 +1745,7 @@ export function PracticeMap({ m }) {
           title=${hist.redo.length ? "Redo the change you undid (Ctrl+Y)" : "Nothing to redo"}>↷ Redo<//>
         <${Button} size="sm" onClick=${() => call("attractmenu.save_layout")}
           title="Save this menu to a file, to use again or on another project.">Save layout…<//>
-        <${Button} size="sm" onClick=${() => { remember(); call("attractmenu.load_layout"); }}
+        <${Button} size="sm" onClick=${() => { const was = snap(); call("attractmenu.load_layout").then((ok) => ok && keep(was)); }}
           title="Load a menu saved before.">Load layout…<//>
         <${Button} cls="sm-jump-btn" onClick=${() => jumpTo(".pm-hero")}
           title="Show the menu as the player will see it.">See it on the machine ↓<//>

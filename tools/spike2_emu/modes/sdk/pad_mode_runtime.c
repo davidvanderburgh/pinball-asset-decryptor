@@ -19363,7 +19363,7 @@ static void phrase_line(const char *p)
     for (b = 0; b < 3; b++) { phrases[phrases_n].p[b][0] = 0; phrases[phrases_n].ms[b] = 2000; }
     phrases[phrases_n].p[0][0] = '-';                  /* slot 0 = the name itself (its time only) */
     p += l + 1;
-    for (b = 0; *p && b < 6; b++) {                     /* ms, phrase 2, ms, phrase 3, ms */
+    for (b = 0; *p && b < 5; b++) {                     /* ms, phrase 2, ms, phrase 3, ms */
         for (e = 0; p[e] && p[e] != '|'; e++) ;
         k = (b + 1) / 2;
         if (b % 2 == 0) {
@@ -19722,6 +19722,16 @@ static int shelp_dx, shelp_dy, flist_dx, flist_dy;
 static int shelp_up;                               /* ... drawn now */
 static int switch_held(unsigned id);               /* the co-op section below */
 static unsigned frame_act_id(void) { return frame_action() ? frame_action() : frame_msel_action; }   /* + PAD-2078's */
+/* PR #101 review: whether the player has a way back out of the entry's open level - the hold (its flippers or Action
+ * known: modeselect.cfg names them) or a BACK step Action takes. Without one a level that goes round would hold the
+ * cursor for good. The top of a menu PAD draws whole has no other entry to go to: it always goes round */
+static int frame_can_back(void)
+{
+    if (msel_takeover && !frame_path[0]) return 1;
+    if (frame_backs() && frame_act_id()) return 1;
+    if (fhold_side == FHOLD_ACTION) return frame_act_id() != 0u;
+    return fhold_side != FHOLD_NONE && flist_l && flist_r;
+}
 static int frame_moving;                    /* PAD-1715: this frame's press moves the cursor onto our entry (1) or off
                                              * it (-1): the frame the game draws next shows that already */
 static unsigned frame_ours_g = ~0u;         /* PAD-1715: our entry's list position, the steps it shows (the last frame) */
@@ -20121,26 +20131,6 @@ static const char *frame_open_help(void)
     return flist_box_of(par, frame_path + last);
 }
 
-static const char *frame_small_line(const char *help)
-{
-    static char cut[2][FRAME_HELP_HINT + 1];
-    static const char *was;
-    static int w;
-    if (!help || !help[0]) return " ";
-    if (help != was) {
-        w ^= 1;
-        str_copy(cut[w], sizeof cut[w], help, FRAME_HELP_HINT);
-        if (help[FRAME_HELP_HINT - 1] && help[FRAME_HELP_HINT] && help[FRAME_HELP_HINT] != ' ') {
-            int e = FRAME_HELP_HINT;
-            while (e > 0 && cut[w][e - 1] != ' ') e--;
-            while (e > 0 && cut[w][e - 1] == ' ') e--;
-            if (e > 0) cut[w][e] = 0;
-        }
-        was = help;
-    }
-    return cut[w];
-}
-
 static void challenge_menu_frame(pm_reg *r)
 {
     unsigned char *sp = FULL_SP(r);
@@ -20298,6 +20288,13 @@ static void challenge_menu_frame(pm_reg *r)
                     eat = 3;                                 /* the other flipper is down: a both-press, no step (3:
                                                               * taken, the cursor stays) */
                     r[breg] &= ~(lbit | rbit);
+                } else if (!frame_can_back()) {              /* PR #101 review: no way back (a card with challenges and no
+                                                              * modeselect.cfg): past either end leaves, as before */
+                    frame_sub = challenge_frame_step(m, frame_sub, lp, rp, &eat);
+                    if (!eat && (lp || rp) && frame_path[0]) {   /* a folder: out to it */
+                        both = 1;
+                        eat = lp ? 1u : 2u;
+                    }
                 } else frame_sub = frame_wrap_step(m + (frame_backs() ? 1 : 0), frame_sub, lp, rp, &eat);   /* BACK last */
             }
             if (both && !frame_path[0] && msel_takeover && secs_at > 0) {   /* Simon (2026-12-17): PAD's whole menu - */
@@ -20306,6 +20303,10 @@ static void challenge_menu_frame(pm_reg *r)
                     "menu closes", *secs);
                 *secs = -1;
                 r[breg] &= ~(lbit | rbit);
+                both = 0;
+            }
+            if (both && !frame_path[0] && msel_takeover) {   /* PR #101 review: a build whose countdown is not known - */
+                r[breg] &= ~(lbit | rbit);                   /* nothing to hand the flippers to: they stay the list's */
                 both = 0;
             }
             if (both && !frame_path[0]) {                    /* the top: the start menu has the flippers again */
@@ -20628,15 +20629,20 @@ static int challenge_frame_hint_kind(void)
 static int challenge_frame_keeps(unsigned cursor, int lp, int rp)
 {
     /* Simon (2026-12-14): the steps go round - every press on the entry is its own, until BACK at its top */
+    unsigned eat = 0;
     if (!(lp || rp) || !frame_on || cursor != frame_ours_g || frame_m_g <= 0 || sty_menu_up() || frame_released) return 0;
-    return 1;
+    if (frame_can_back()) return 1;
+    (void)challenge_frame_step(frame_m_g, frame_sub, lp, rp, &eat);   /* PR #101 review: no way back - past an end leaves */
+    return eat != 0 || frame_path[0] != 0;
 }
 
 /* PAD-1715: a game start the frame menu did not make (its frame gone for over 3 s: it timed out to attract, or a
  * folder's Start once left it) plays no pick the entry left behind - a plain Start in attract is a plain game */
 static void challenge_frame_stale(void)
 {
-    if (!frame_pick || !frame_ms || pm_ms() - (frame_ms & ~1ul) <= 3000ul) return;
+    if (!frame_ms || pm_ms() - (frame_ms & ~1ul) <= 3000ul) return;
+    if (frame_game_flag_set > 0) frame_game_unpick(0u);   /* PR #101 review: a challenge's flag the menu left set */
+    if (!frame_pick) return;
     if (own_pending >= 0)
         say("challenge menu: %s was left on MODE CHALLENGE but this game was not begun from the menu - not played",
             own_challenge[own_pending].name);
@@ -45712,6 +45718,8 @@ static void ftq_off(const char *why)
     ftq_things(0);
     ftq.on = 0;
     ftq_live = 0;
+    if (ftq.ending) prc_held = 0;                      /* PR #101 review: the start menu it was owed goes with it */
+    ftq.ending = 0;
     say("%s: over (%s)", ftq.kind ? "timed practice" : "flipper techniques", why);
     ftq.kind = 0;
 }
@@ -45793,7 +45801,13 @@ static void ftq_tick(void)
     unsigned long now = pm_ms();
     int lane, in;
     if (!ftq.on) return;
-    if (ftq.ending) return;                            /* the ball's end goes to the start menu */
+    if (ftq.ending) {                                  /* the ball's end goes to the start menu */
+        /* PR #101 review: unless the game was cut short first (a slam tilt, a reset): the next game owes it nothing */
+        if (pm_player()) ftq.held_since = 0;
+        else if (!ftq.held_since) ftq.held_since = now | 1ul;
+        if (prc_overs() != ftq.overs || (ftq.held_since && now + 1ul - ftq.held_since > 3000ul)) ftq_off("the game ended");
+        return;
+    }
     if (!pm_player() || prc_overs() != ftq.overs) { ftq_off("the game ended"); return; }
     lane = msel_lane();
     in = game_flag((unsigned)pm_port_value("ball_launch_flag", 0));
@@ -45853,6 +45867,10 @@ static void ftq_ball_end(void)
 {
     if (!ftq.on || ftq.ending) return;
     if (ftq.kind == 2) { ftq_off("the mode's ball ended - its practice goes on as ever"); return; }
+    if (prc_players() > 1u) {                          /* PR #101 review: the reset would take the other players' turns */
+        ftq_off("the ball ended with more than one player - the game goes on for them");
+        return;
+    }
     ftq.ending = 1;
     ftq_things(0);
     if (coop_change_game) {

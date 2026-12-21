@@ -1834,8 +1834,8 @@ HELP_CONTENT = {
         ("PRACTICE folders", [
             "Drag entries and folders on the map to lay out PRACTICE. The drawing beside it shows the menu as the "
             "machine will, and its buttons step through it.",
-            "**Menu style** picks how the player moves through a folder: one entry at a time, one at a time with a "
-            "BACK step, or a scrolling list. Holding the flipper buttons always goes back a level.",
+            "Each folder's box on the map picks how the player moves through it: one entry at a time, one at a time with a "
+            "BACK step, or a scrolling list. **Go back by holding** picks the buttons that go back a level.",
             "PRACTICE is only on the machine when Practice Mode is ticked on the Service menu tab.",
         ]),
     ],

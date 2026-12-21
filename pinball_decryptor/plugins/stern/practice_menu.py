@@ -1061,6 +1061,15 @@ def _store(data, project, opts, tree, unused):
     data[STAGED_KEY] = rec
 
 
+def has_own_entries(tree):
+    """PR #101 review: whether *tree* holds one of the game's own entries - it is then the whole start menu, not PAD's
+    folders alone."""
+    def walk(nodes):
+        return any(isinstance(n, dict) and (n.get("game") in ("own", "comp") or walk(n.get("items") or []))
+                   for n in nodes if n)
+    return walk(tree or [])
+
+
 def save(project, tree, unused=None, from_map=False):
     """Keep *tree* as the project's start menu and, when given, *unused* as its Not used list. *from_map*: *tree* is
     the map's - the whole start menu as it showed it. Otherwise (PAD's example or plain menu, a layout file kept

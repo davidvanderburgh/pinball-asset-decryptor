@@ -49,11 +49,11 @@ function StartMenus({ s }) {
   return html`<${Card} cls="po-opt goto-start-menus" title="Custom start menus">
     <div class=${on ? "am-menus" : "am-menus am-menus-off"}>
       <p class="po-does">${on
-        ? "On: PAD draws the whole start menu as laid out below, with the game's own entries, practice and co-op where you put them."
-        : "Off: the card has the game's own start menu, exactly as Stern made it. Nothing laid out below goes on the card."}</p>
+        ? "On: PAD draws the whole start menu, with the game's own entries, practice and co-op where you put them."
+        : "Off: the card has the game's own start menu, exactly as Stern made it. The menu arranged on this tab stays off the card."}</p>
       <div class="row" style="gap:16px;flex-wrap:wrap;align-items:center">
         <${Check} checked=${on} wrap label="Use the custom start menus (On by default)"
-          title="Untick it to give the card the game's own start menu, as Stern made it. The layout below is kept for when you tick it again."
+          title="Untick it to give the card the game's own start menu, as Stern made it. Your arranged menu is kept for when you tick it again."
           onChange=${(v) => call("attractmenu.set_start_menus", v)} />
         <span class="am-tick-link"><${Check} checked=${!!s.menus_row} wrap disabled=${!on && !s.menus_row} label="Custom Start Menus in the service menu"
           title=${on ? `Adds a Custom Start Menus row (Off / On, On by default) to the operator menu.\nOff turns off every custom start menu and brings back the game's own start menu, as Stern made it, with no practice, co-op or other entries added.\nIts help line on the machine: "${s.menus_help || ""}"`
@@ -101,8 +101,8 @@ export default function AttractMenuTab() {
       <${Linked} l=${a.links || {}} />
       ${m.tree ? html`<${Card} cls="po-opt" title="How the player moves through the menu"><${StyleBar} m=${m} /><//>` : null}
       ${!m.practice ? html`<${Note} kind="warn">Practice Mode is not ticked on the Service menu tab, so the practice entries are left off the card. Co-op games on the map still go on.
-        <${Button} size="sm" icon="right" onClick=${() => call("ui.select_tab", "svcmenu")} title="Practice Mode is ticked on the Service menu tab">Service menu tab<//><//>` : null}
-      ${m.tree ? html`<${PracticeMap} m=${{ ...m, countdown: (a.startmenu || {}).count || (a.startmenu || {}).game_count || 10, game_text: a.game_text || {} }} />` : null}
+        <${Button} size="sm" icon="right" onClick=${() => call("ui.select_tab", "svcmenu")} title="Opens the Service menu tab, where Practice Mode is ticked.">Service menu tab<//><//>` : null}
+      ${m.tree ? html`<${PracticeMap} key=${a.project} m=${{ ...m, countdown: (a.startmenu || {}).count || (a.startmenu || {}).game_count || 10, game_text: a.game_text || {} }} />` : null}
     </div>`}
   </div>`;
 }

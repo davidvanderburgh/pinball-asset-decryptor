@@ -14421,14 +14421,17 @@ class _ModeSelectMenu(_MusicModeMenu):
 
 def _start_menu_due(project):
     """Simon (2026-12-20): whether *project* asks for anything on the start menu - PRACTICE MODE or a start menu row
-    ticked on the Service menu tab, or the game's own entries moved, hidden or laid out on the Start menu tab."""
+    ticked on the Service menu tab, the game's own entries moved, hidden or laid out on the Start menu tab, or
+    (PR #101 review) the countdown changed there. (Custom start menus off and nothing else asked for is the game's own menu: nothing to
+    write.)"""
     from . import service_menu as _SvM
     from . import start_menu as _SMn
     try:
         on = set(_SvM.on_keys(project))
     except Exception:                                   # noqa: BLE001 - unreadable: no rows
         on = set()
-    return bool(_SvM.MSEL_KEY in on or on & set(_SMn.ROW_KEYS) or _own_menu_changed(project))
+    return bool(_SvM.MSEL_KEY in on or on & set(_SMn.ROW_KEYS) or _SMn.load(project)["count"] is not None
+                or _own_menu_changed(project))
 
 
 def _own_menu_changed(project):
@@ -14655,8 +14658,8 @@ class _StartMenuRowMenu(_MusicModeMenu):
         if self.why or self.ok:
             return
         self.why = str(why).rstrip(".") or "unknown"
-        self.log("Start menu: %s could not be added to the operator menu (%s), so the card keeps the Play options "
-                 "page's setting." % (self._WORDS[self.KEY][0], self.why), "warning")
+        self.log("Start menu: %s could not be added to the operator menu (%s), so the card keeps the Start menu "
+                 "tab's setting." % (self._WORDS[self.KEY][0], self.why), "warning")
 
 
 def _start_menu_jobs(project, log):

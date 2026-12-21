@@ -99,7 +99,7 @@ SETTINGS = (
     ("practice_idle", "Practice Auto Quit", MSel.IDLE_WHERE),         # PAD-2069
     # Simon (2026-12-14): the start menu's countdown (Play options > Start menu)
     ("menu_countdown", "Menu Countdown", "How long the start menu waits before it closes: 10 to 60 seconds. It "
-                                         "starts at the Play options page's Start menu setting."),
+                                         "starts at the time set on the Start menu tab."),
     # Simon (2026-12-17: "make it very clear that this will allow the operator to completely turn off all custom code
     # Start menus and restore standard Stern ones")
     ("custom_menus", "Custom Start Menus", "Lets the operator switch off every custom start menu at the machine. Off: "

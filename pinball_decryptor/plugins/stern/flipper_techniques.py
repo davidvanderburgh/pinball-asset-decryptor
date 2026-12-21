@@ -64,14 +64,21 @@ def bring_clip(project, src):
     ext = os.path.splitext(src)[1].lower() or ".gif"
     folder = os.path.join(project, CLIP_DIR)
     os.makedirs(folder, exist_ok=True)
-    for old in os.listdir(folder):
-        if old.startswith("clip."):
-            try:
-                os.remove(os.path.join(folder, old))
-            except OSError:
-                pass
-    dst = os.path.join(folder, "clip" + ext)
-    hidden_data.bring_in(src, dst)
+    # PR #101 review: brought in beside the clip there first - *src* may be that very clip, and a copy that fails
+    # leaves the old one
+    new = os.path.join(folder, "new-clip" + ext)
+    try:
+        hidden_data.bring_in(src, new)
+        for old in os.listdir(folder):
+            if old.startswith("clip."):
+                try:
+                    os.remove(os.path.join(folder, old))
+                except OSError:
+                    pass
+        os.replace(new, os.path.join(folder, "clip" + ext))
+    finally:
+        if os.path.exists(new):
+            os.remove(new)
     return save(project, clip=CLIP_DIR + "/clip" + ext)
 
 

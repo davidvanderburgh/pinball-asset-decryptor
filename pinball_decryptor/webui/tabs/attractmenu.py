@@ -414,7 +414,7 @@ class AttractMenuTab(TabService):
         if not path:
             return False
         tree = PMn.load(project)
-        out = {"kind": self.LAYOUT_FILE_KIND, "version": 1,
+        out = {"kind": self.LAYOUT_FILE_KIND, "version": 1, "v": PMn.LAYOUT_V,     # v: the tree is the whole menu
                "tree": tree if tree is not None else PMn.clean(PMn.PLAIN), "options": PMn.options(project),
                "unused": PMn.load_unused(project),
                "countdown": SMn.load(project).get("count")}
@@ -451,12 +451,25 @@ class AttractMenuTab(TabService):
             self.toast("That file is not a start menu layout.", "error")
             return False
         try:
-            PMn.save(project, st["tree"], st.get("unused") if isinstance(st.get("unused"), list) else [])
-            if isinstance(st.get("options"), dict):
-                PMn.save_options(project, **st["options"])
+            # PR #101 review: the whole file is read before anything is kept (a damaged one changes nothing), and a
+            # menu saved whole goes back as it was - PAD's folders alone get the game's own entries put round them
+            opts = st["options"] if isinstance(st.get("options"), dict) else {}
+            unused = st["unused"] if isinstance(st.get("unused"), list) else []
+            if st.get("v") == PMn.LAYOUT_V or PMn.has_own_entries(st["tree"]) or PMn.has_own_entries(unused):
+                tree, unused = PMn.clean(st["tree"]), PMn.clean(unused)
+            else:
+                tree, unused = PMn.takeover_tree(project, dict(opts, v=None, tree=st["tree"], unused=unused))
+            opts = {k: v for k, v in PMn.clean_options(opts).items() if k in PMn.OPTION_KEYS and k in opts}
+            count = st.get("countdown")
+            if not isinstance(count, int) or isinstance(count, bool):
+                count = None
+            elif not SMn.COUNT_MIN <= count <= SMn.COUNT_MAX:
+                raise ValueError("The countdown is %d to %d seconds." % (SMn.COUNT_MIN, SMn.COUNT_MAX))
+            PMn.save(project, tree, unused, from_map=True)
+            if opts:
+                PMn.save_options(project, **opts)
             if "countdown" in st:
-                count = st.get("countdown")
-                SMn.save(project, int(count) if isinstance(count, int) else None)
+                SMn.save(project, count)
         except Exception as e:                              # noqa: BLE001 - a damaged file, told
             self.toast("Could not load the layout: %s" % e, "error")
             return False

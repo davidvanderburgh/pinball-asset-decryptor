@@ -479,3 +479,12 @@ table.po-gridt input { width: 16px; height: 16px; accent-color: var(--accent); }
 .pm-hw-copy { border-color: #e0a43a; color: #f2c46a; }
 .pm-hw-discord { background: #5865f2; border-color: #5865f2; color: #fff; }
 .pm-hw-link { margin-top: 6px; font-size: 12px; color: #8fb4ff; }
+/* PR #101 review: the map's pale chip words are for the dark theme - dark ones of the same colours on the light */
+html.light .mm-pool .mm-new.pm-new-timer, html.light .pm-board .pm-time-chip.on, html.light .pm-board .pm-loz-alt,
+html.light .pm-new-alt, html.light .pm-board .mm-pool .pm-new-alt { color: #8a4300; }
+html.light .pm-board .pm-loz-help, html.light .pm-new-help, html.light .pm-board .mm-pool .pm-new-help { color: #12557f; }
+html.light .pm-new-back, html.light .pm-board .mm-pool .pm-new-back { color: #615a00; }
+/* ... and a row of choices too wide for its box goes onto a second line (the last one was cut off) */
+.pm-gbox .seg { flex-wrap: wrap; max-width: 100%; }
+/* ... and the word fields that are not on the drawn screen are the page's own on the light theme */
+html.light .pm-hints .sm-input, html.light .pm-phrase-row .sm-input { color: var(--ink); background: var(--panel); }

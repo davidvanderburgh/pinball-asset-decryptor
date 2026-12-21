@@ -218,6 +218,10 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .mm-r-adjust { background: #2f3642; border-color: #7f8a9c; }
 .mm-r-machine { background: #3a4456; border-color: #a7b3c8; }
 .mm-r-custom { background: #4a5a74; border-color: #ffffff; }
+/* PR #101 review: their words are dark on the light theme, so the boxes are light there */
+html.light .mm-r-adjust { background: #e6e9ee; border-color: #7f8a9c; }
+html.light .mm-r-machine { background: #dbe3f0; border-color: #6b7a94; }
+html.light .mm-r-custom { background: #cdd9ec; border-color: #4a5a74; }
 .mm-hier { fill: none; stroke: #c8d0dc; stroke-width: 3; }
 .mm-folders { margin-left: auto; font-size: 13px; color: var(--ink-2, #ccc); }
 .mm-folders.full { color: #ff8a80; font-weight: 700; }

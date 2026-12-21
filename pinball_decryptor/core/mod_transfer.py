@@ -470,6 +470,67 @@ def _same_sound(path_a, path_b):
     return _one_sample_apart(path_a, path_b) or _lead_in_apart(path_a, path_b)
 
 
+def _slot_group(rel):
+    """The set a named sound belongs to: ``music_cat08_0001.wav`` is song 1 of category 8,
+    and a new version can put a category's songs in another order."""
+    return re.sub(r"_\d+$", "", os.path.splitext(os.path.basename(rel))[0]).lower()
+
+
+def _named_slots_across_versions(modded_dir, stock_dir, mod_keys, stk_keys):
+    """The named sounds (the licensed songs, ``music_catNN_MMMM``) of a modded extract lined
+    up with a stock extract of another version, by their audio, not their names: a new version
+    can reorder a category's songs (Foo Fighters LE 1.04 to 1.05: songs 1 and 2 of category 8
+    swapped places).  Returns ``({"mods": {modded_rel: stock_rel}, "unpaired": [modded_rel]},
+    unchanged count)``.
+
+    A song that is the same sound as a stock one is unchanged, wherever it moved to (when two
+    modded slots hold one stock song, the one under its own name keeps it and the other is a
+    mod).  A changed song goes onto its own name's stock slot when no unchanged song took that
+    slot, else onto the one slot of its category left over, else it is not placed."""
+    mods = {k: r for k, r in mod_keys.items() if k[0] != "idx"}
+    stks = {k: r for k, r in stk_keys.items() if k[0] != "idx"}
+    by_size = {}
+    for r in stks.values():
+        try:
+            by_size.setdefault(os.path.getsize(_abs(stock_dir, r)), []).append(r)
+        except OSError:
+            pass
+    hits = {}
+    for key, m in mods.items():
+        mp = _abs(modded_dir, m)
+        try:
+            size = os.path.getsize(mp)
+        except OSError:
+            continue
+        cands = sorted(by_size.get(size, ()), key=lambda r: r != stks.get(key))
+        hit = next((r for r in cands if _same_sound(mp, _abs(stock_dir, r))), None)
+        if hit is not None:
+            hits[m] = hit
+    owner = {}
+    for key, m in mods.items():
+        h = hits.get(m)
+        if h is not None and (h not in owner or stks.get(key) == h):
+            owner[h] = m
+    unchanged = {m for h, m in owner.items()}
+    taken = set(owner)
+    out = {"mods": {}, "unpaired": []}
+    for key, m in mods.items():
+        if m in unchanged:
+            continue
+        own = stks.get(key)
+        if own is not None and own not in taken:
+            target = own
+        else:
+            left = [r for r in stks.values() if r not in taken and _slot_group(r) == _slot_group(m)]
+            target = left[0] if len(left) == 1 else None
+        if target is None:
+            out["unpaired"].append(m)
+        else:
+            out["mods"][m] = target
+            taken.add(target)
+    return out, len(unchanged)
+
+
 def audio_mods_across_versions(modded_dir, stock_dir, log_cb=None):
     """Find the sounds a modded extract changed, against a stock extract of ANOTHER version
     (or the other model) of the same game, with no stock twin of the modded one.
@@ -499,9 +560,7 @@ def audio_mods_across_versions(modded_dir, stock_dir, log_cb=None):
         m, s = mod_keys.get(("idx", a)), stk_keys.get(("idx", b))
         if m and s:
             rel_pair[m] = s
-    for key, m in mod_keys.items():            # music / named slots keep their names
-        if key[0] != "idx" and key in stk_keys:
-            rel_pair[m] = stk_keys[key]
+    named, named_agree = _named_slots_across_versions(modded_dir, stock_dir, mod_keys, stk_keys)
     log("Lining up %d sound(s) by the game's sound requests (the stock extract is another "
         "version)..." % len(mod_keys))
     by_sig, by_size = {}, {}
@@ -511,11 +570,15 @@ def audio_mods_across_versions(modded_dir, stock_dir, log_cb=None):
         if sig is not None:
             by_sig.setdefault(sig, rel)
             by_size.setdefault(sig[0], []).append(rel)
-    out = {"mods": {}, "paired": 0, "unpaired": [], "moved": []}
-    agree = 0
+    out = {"mods": {s_: os.path.abspath(_abs(modded_dir, m_)) for m_, s_ in named["mods"].items()},
+           "paired": named_agree + len(named["mods"]), "unpaired": list(named["unpaired"]),
+           "moved": []}
+    agree = named_agree
     for i, (key, m) in enumerate(mod_keys.items(), 1):
         if i % 250 == 0:
             log("  ...%d/%d sounds compared" % (i, len(mod_keys)))
+        if key[0] != "idx":                   # songs: lined up by their audio above
+            continue
         mp = _abs(modded_dir, m)
         s = rel_pair.get(m)
         if s is not None:
@@ -549,7 +612,7 @@ def audio_mods_across_versions(modded_dir, stock_dir, log_cb=None):
     _log_lines(log, [("warning", "  swapped in: %s holds the audio of stock %s" % (m_, h))
                      for m_, h in out["moved"][:20]])
     if out["unpaired"]:
-        lines = [("warning", "  not carried (no request plays it): %s" % m_)
+        lines = [("warning", "  not carried (no stock sound to line it up with): %s" % m_)
                  for m_ in out["unpaired"][:40]]
         if len(out["unpaired"]) > 40:
             lines.append(("warning", "  ...and %d more" % (len(out["unpaired"]) - 40)))

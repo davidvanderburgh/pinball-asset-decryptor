@@ -199,3 +199,39 @@ def test_a_mod_where_the_new_requests_went_in_is_not_guessed(tmp_path):
     assert diff["saved"]["audio"] == {}
     assert diff["notes"]["unpaired_audio"] == 2
     assert any("idx0009" in m for m in logs) and any("idx0010" in m for m in logs)
+
+
+def _songs(root, order, changed=None):
+    """Category 8's three licensed songs, in *order* (song s at slot order[s])."""
+    changed = changed or {}
+    for s, slot in enumerate(order):
+        with open(os.path.join(root, "audio", "music_cat08_%04d.wav" % slot), "wb") as f:
+            f.write(changed.get(s, b"SONG-%d|" % s * (300 + 17 * s)))
+
+
+def test_reordered_songs_are_not_taken_for_mods(tmp_path):
+    """A new version can put a category's songs in another order (Foo
+    Fighters LE 1.04 to 1.05 swapped two): unchanged songs are found by their
+    audio wherever they moved, and nothing is carried."""
+    old, new = str(tmp_path / "old"), str(tmp_path / "new")
+    _game(old, OLD)
+    _game(new, NEW)
+    _songs(old, [0, 1, 2])
+    _songs(new, [0, 2, 1])
+    diff = mod_transfer.diff_baked_mods(old, new)
+    assert diff["notes"]["audio_by_request"] is True
+    assert diff["saved"]["audio"] == {}
+
+
+def test_a_modded_song_follows_its_song_when_they_reorder(tmp_path):
+    """Song 1 is modded and the new version moved song 1 to slot 2 and song 2
+    to slot 1: the mod goes onto slot 2, the one song of the category left
+    over, not onto the slot with its old name (now song 2)."""
+    old, new = str(tmp_path / "old"), str(tmp_path / "new")
+    _game(old, OLD)
+    _game(new, NEW)
+    _songs(old, [0, 1, 2], changed={1: b"MY-OWN-SONG" * 400})
+    _songs(new, [0, 2, 1])
+    diff = mod_transfer.diff_baked_mods(old, new)
+    assert diff["saved"]["audio"] == {
+        "audio/music_cat08_0002.wav": os.path.join(old, "audio", "music_cat08_0001.wav")}

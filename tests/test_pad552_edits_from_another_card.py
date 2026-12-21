@@ -66,15 +66,18 @@ def test_the_page_says_so_when_it_loads_them(tmp_path):
         trees[CARD] = _built(trees[CARD], EARLIER)
         tree.write_text(json.dumps(trees), encoding="utf-8")
     X.save(str(his), {CARD: MOVES})
+    new_path = str(tmp_path / "his new scenes.zip")
+    assert X.export_edits(str(his), new_path) == 1
+    # a file saved before 2026-12-21 carries no look of its scenes
     zip_path = str(tmp_path / "his scenes.zip")
-    assert X.export_edits(str(his), zip_path) == 1
+    _without_looks(new_path, zip_path)
     with web_app(tmp_path, mfr="stern") as w:
         _open(w, mine)
         w.answers.append(zip_path)
         assert w.call("text_scenes.edits_load") == [CARD]
         cap = w.state("text_scenes")["caption_full"]
         assert "1 scene here does not start out the way it did" in cap, cap
-        assert "extract this project from the same card" in cap, cap
+        assert "saved by an older PAD" in cap, cap
         # round 3: what lands elsewhere, by name, in a report in the project's logs
         logs = list((mine / "logs").glob("Load his scenes *.txt"))
         assert len(logs) == 1 and str(logs[0]) in cap, cap
@@ -87,6 +90,35 @@ def test_the_page_says_so_when_it_loads_them(tmp_path):
         assert w.call("text_scenes.edits_load") == [CARD]
         cap = w.state("text_scenes")["caption_full"]
         assert "start out" not in cap, cap
+
+        # Simon (2026-12-21): a file saved now carries the scene as it looked, so on the
+        # stock card's project its parts land where they were saved
+        X.clear(str(mine))
+        _open(w, mine)
+        w.answers.append(new_path)
+        assert w.call("text_scenes.edits_load") == [CARD]
+        cap = w.state("text_scenes")["caption_full"]
+        assert "start out" not in cap, cap
+        assert "made to look as it did where the file was saved" in cap, cap
+    want = X.look_of(_built(_built(_man(), EARLIER), MOVES))
+    trees = X.trees_of(str(mine))
+    got = X.look_of(X.apply_manifest(trees[CARD], X.load(str(mine))[CARD])[0])
+    pos = {r["id"]: r["tr"] for r in got["nodes"]}
+    for r in want["nodes"]:
+        assert X._same_tracks(pos[r["id"]], r["tr"]), r["name"]
+
+
+def _without_looks(src, dest):
+    import zipfile
+    with zipfile.ZipFile(src) as zi, zipfile.ZipFile(dest, "w") as zo:
+        for item in zi.infolist():
+            data = zi.read(item.filename)
+            if item.filename == X.SHARE_MANIFEST:
+                doc = json.loads(data.decode("utf-8"))
+                doc.pop("looks", None)
+                data = json.dumps(doc).encode("utf-8")
+            if not item.filename.startswith(X.LOOK_DIR + "/"):
+                zo.writestr(item, data)
 
 
 # ---------------------------------------------------------------------------------------------

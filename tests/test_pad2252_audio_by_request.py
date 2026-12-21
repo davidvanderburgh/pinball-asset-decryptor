@@ -150,3 +150,52 @@ def test_the_app_counts_sounds_on_the_empty_field_route():
     intro = confirms[0]["intro"]
     assert intro.startswith("Found 3 changed sound(s)")
     assert not any("images and video only" in t for t, _ in logs)
+
+
+def _shifted(root, inserted_at, count, sounds=None):
+    """A build whose requests are 1.15's with *count* new ones put in at
+    *inserted_at*: every later request number moves up by *count* (what
+    Jurassic Park LE 1.16 does to 1.15's), and the sounds are renumbered."""
+    sounds = sounds or {}
+    lists = list(range(N))
+    lists[inserted_at:inserted_at] = [100 + k for k in range(count)]
+    os.makedirs(os.path.join(root, "audio"), exist_ok=True)
+    idx_of = {}
+    for req, sid in enumerate(lists):
+        idx = (req * 7 + 3) % (N + count)
+        idx_of[req] = [idx]
+        data = sounds.get(sid, _sound(sid) if sid < 100 else b"NEW-REQ-%d|" % sid * 90)
+        with open(os.path.join(root, "audio", "idx%04d.wav" % idx), "wb") as f:
+            f.write(data)
+    clip_sounds.write_requests(os.path.join(root, clip_sounds.REQUESTS_TSV),
+                               [[s] for s in lists], idx_of, {}, also={})
+    return idx_of
+
+
+def test_new_requests_put_in_move_the_later_numbers(tmp_path):
+    """A version that adds requests: the numbers are lined up on the sounds
+    both builds share, so a mod before and one after the new requests each
+    land on their own sound, never on the sound that now has their number."""
+    old, new = str(tmp_path / "old"), str(tmp_path / "new")
+    _game(old, OLD, sounds={4: NEW_SWAP, 20: b"MINE-AFTER" * 33})
+    idx_of = _shifted(new, 10, 2)
+    diff = mod_transfer.diff_baked_mods(old, new)
+    assert diff["notes"]["audio_by_request"] is True
+    assert set(diff["saved"]["audio"]) == {"audio/idx%04d.wav" % idx_of[4][0],
+                                           "audio/idx%04d.wav" % idx_of[22][0]}
+    assert mod_transfer.request_sound_pairs(old, new)[OLD[25]] == idx_of[27][0]
+
+
+def test_a_mod_where_the_new_requests_went_in_is_not_guessed(tmp_path):
+    """Requests 9 and 10 are modded around the point where two requests went
+    in, so no anchor between them tells which way they moved: request 9 is
+    bracketed by anchors 8 (no move) and 11 (moved by 2), and is left out."""
+    old, new = str(tmp_path / "old"), str(tmp_path / "new")
+    _game(old, OLD, sounds={9: b"MINE-9" * 70, 10: b"MINE-10" * 71})
+    _shifted(new, 10, 2)
+    logs = []
+    diff = mod_transfer.diff_baked_mods(old, new, log_cb=lambda m, *a: logs.append(m))
+    assert diff["notes"]["audio_by_request"] is True
+    assert diff["saved"]["audio"] == {}
+    assert diff["notes"]["unpaired_audio"] == 2
+    assert any("idx0009" in m for m in logs) and any("idx0010" in m for m in logs)

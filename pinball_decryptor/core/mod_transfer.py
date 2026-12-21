@@ -345,21 +345,105 @@ def _request_sounds(root):
     return out
 
 
+def _longest_rising(pairs):
+    """The longest run of *pairs* (sorted by their first number) whose second numbers rise
+    too: the anchors that agree on one order, with the stray ones that cross it dropped."""
+    tails, tail_at, prev = [], [], [None] * len(pairs)
+    for i, (_a, b) in enumerate(pairs):
+        k = bisect.bisect_left(tails, b)
+        if k:
+            prev[i] = tail_at[k - 1]
+        if k == len(tails):
+            tails.append(b)
+            tail_at.append(i)
+        else:
+            tails[k], tail_at[k] = b, i
+    out, i = [], tail_at[-1] if tail_at else None
+    while i is not None:
+        out.append(pairs[i])
+        i = prev[i]
+    return out[::-1]
+
+
+def _request_map(old, new, old_dir, new_dir):
+    """``{old request: new request}``: the two builds' request numbers lined up.
+
+    A new version keeps its requests in order but can add some, which moves every later number
+    (Jurassic Park LE 1.15 to 1.16: five new near the start, the rest moved up by five).  So the
+    numbers are lined up on anchors: requests whose sound is the same sound in both builds
+    (:func:`_same_sound`) and the only one of its length in either build's requests.  A request
+    between two anchors that moved it by the same amount moves by that amount too.  Between two that disagree (where the new requests went
+    in) it is left out, never guessed.  With no anchors at all (every sound modded) the numbers
+    are taken as they are, which is what a version that adds no requests does."""
+    def first_sizes(table, root):
+        paths, count = {}, {}
+        for req, idx in table.items():
+            path = os.path.join(root, "audio", _idx_name(root, idx[0]))
+            try:
+                size = os.path.getsize(path)
+            except OSError:
+                continue
+            paths[req] = (size, path)
+            count[size] = count.get(size, 0) + 1
+        return {r: v for r, v in paths.items() if count[v[0]] == 1}
+    so, sn = first_sizes(old, old_dir), first_sizes(new, new_dir)
+    by_size = {v[0]: (r, v[1]) for r, v in sn.items()}
+    anchors = []
+    for r, (size, path) in so.items():          # the size finds it, the audio confirms it
+        hit = by_size.get(size)
+        if hit is not None and _same_sound(path, hit[1]):
+            anchors.append((r, hit[0]))
+    anchors = _longest_rising(sorted(anchors))
+    if not anchors:
+        return {r: r for r in old if r in new}
+    at = [a for a, _b in anchors]
+    out = {}
+    for r in old:
+        k = bisect.bisect_left(at, r)
+        if k < len(at) and at[k] == r:
+            out[r] = anchors[k][1]
+            continue
+        below = anchors[k - 1][1] - anchors[k - 1][0] if k else None
+        above = anchors[k][1] - anchors[k][0] if k < len(at) else None
+        shift = below if above is None else above if below is None else (
+            below if below == above else None)
+        if shift is not None and r + shift in new:
+            out[r] = r + shift
+    return out
+
+
+def _idx_name(root, idx):
+    """The file name of sound *idx* under *root*/audio (``idxNNNN.wav`` or, named by the
+    Sound Test, ``idxNNNN - NAME.wav``), cached per folder."""
+    names = _IDX_NAMES.get(root)
+    if names is None:
+        names = _IDX_NAMES[root] = {k[1]: rel[len("audio/"):] for k, rel in
+                                    _audio_by_slot_key(root).items() if k[0] == "idx"}
+    return names.get(idx, "idx%04d.wav" % idx)
+
+
+_IDX_NAMES = {}
+
+
 def request_sound_pairs(old_dir, new_dir):
     """``{old idx: new idx}``: each sound of one build paired with the same sound of another
     build of the game, through the request numbers the game's code plays them by.
 
     A new version reshuffles the sound numbers (Godzilla Pro 1.16 to 1.17: not one kept its
-    number), but a request keeps its number, and a mod made with any tool swaps the audio and
-    leaves the game code's table alone.  Measured on Godzilla Pro 1.16 vs 1.17: 2,497 of 2,534
-    sounds paired, every pair the same sound.  Only one-to-one pairs are kept (a sound two
-    requests send to different places is left out).  ``None`` when either has no table."""
+    number), but its requests keep their order, and a mod made with any tool swaps the audio and
+    leaves the game code's table alone.  The request numbers are lined up first
+    (:func:`_request_map`: a version can add requests, which moves the later numbers).  Measured on
+    Godzilla Pro 1.16 vs 1.17 and Jurassic Park LE 1.15 vs 1.16: every pair the same sound.  Only
+    one-to-one pairs are kept (a sound two requests send to different places is left out).
+    ``None`` when either has no table."""
     old, new = _request_sounds(old_dir), _request_sounds(new_dir)
     if not old or not new:
         return None
+    _IDX_NAMES.pop(old_dir, None)
+    _IDX_NAMES.pop(new_dir, None)
     fwd, back = {}, {}
-    for req, old_idx in old.items():
-        new_idx = new.get(req)
+    for req, new_req in _request_map(old, new, old_dir, new_dir).items():
+        old_idx, new_idx = old[req], new.get(new_req)
         if not new_idx or len(new_idx) != len(old_idx):
             continue
         for a, b in zip(old_idx, new_idx):

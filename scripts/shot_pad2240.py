@@ -9,6 +9,7 @@ Before PAD-2240 the blocks only said "Start the mode" / "End the mode" and could
 """
 import json
 import os
+import re
 import site
 import sys
 import tempfile
@@ -91,11 +92,11 @@ def main():
             if got_it.count():
                 got_it.first.click()
             time.sleep(2)
-            blk = page.locator(".bk-w", has_text="Start the mode").first
+            blk = page.locator(".bk-w", has_text=re.compile(r"^Start( the mode)?$")).first
             blk.scroll_into_view_if_needed()
             time.sleep(1)
             page.screenshot(path=os.path.join(out, "%s_start_block.png" % prefix))
-            for b in page.locator(".bk-w", has_text="the mode").all():
+            for b in page.locator(".bk-w", has_text=re.compile(r"^(Start|End)( the mode)?$")).all():
                 print("row:", ascii(b.evaluate("e => e.parentElement.innerText")))
             browser.close()
     finally:

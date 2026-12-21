@@ -100,3 +100,23 @@ def test_the_ending_says_which_building_it_draws():
     draw = _lift(src, "static void draw_ending(")
     assert "if (!b.bld_said) {" in draw and "the building picture (%ux%u)" in draw
     assert "b.bld_said = 0;" in _lift(src, "static void ending(")
+
+
+def test_titles_draw_over_the_fighters():
+    """DoomWalrus666: "Destoroyah's character sprites wing was in front of the ROUND 2 title". Depths draw lowest
+    first; the round card's title sat at 2, under player 2's fighter (2.1). The round card's and the ending's titles
+    now draw over the fighters and everything they throw."""
+    import re
+    src = _read("battle_mode.c")
+    d_title = float(re.search(r"#define D_TITLE ([0-9.]+)f", src).group(1))
+    fighter = _lift(src, "static void draw_fighter(")
+    depths = [float(x) for x in re.findall(r"\b(?:spark|frame|box|otext|text|body)\([^;]*?, ([0-9.]+)f?\);", fighter)]
+    assert depths and d_title > max(depths)
+    assert d_title > 2 + 0.1 + 1e-6                      # the fighters' bodies: 2, and 2.1 for player 2
+    ready = _lift(src, "static void draw_ready(")
+    assert re.search(r'"ROUND %d", b\.round \+ 1\);\s*text\(line,[^;]*D_TITLE\);', ready)
+    ending = _lift(src, "static void draw_ending(")
+    for words in ('"%s WINS!"', '"A DRAW!"', '"ROUNDS WON  %d  -  %d"'):
+        at = ending.index(words)
+        assert "D_TITLE" in ending[at:ending.index(";", ending.index("text(", at))], words
+    assert not re.search(r"text\([^;]*, [0-3](\.[0-9]+)?f?\);", ending.split("draw_count")[0].split("draw_fighter(1);")[-1])

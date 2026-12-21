@@ -58,6 +58,12 @@ except ImportError:      # loaded by its path (tools/pb_modes/pbblocks.py jb()):
         os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "row_marks.py"))
     RM = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(RM)
+    _spec = _ilu.spec_from_file_location("pad_block_change", os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "block_change.py"))
+    BC = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(BC)
+else:
+    from ...core import block_change as BC
 
 FORMAT = 1
 HATS = ("mode_start", "mode_end", "shot", "any_shot", "every", "seconds_left", "played",
@@ -262,6 +268,16 @@ def _values(x):
             yield from _values(v)
 
 
+def _dicts(x):
+    """Every dict inside *x*, an If's then and else too."""
+    if isinstance(x, dict):
+        yield x
+        x = list(x.values())
+    if isinstance(x, list):
+        for v in x:
+            yield from _dicts(v)
+
+
 def combo_steps(hat):
     """A combo's steps, each a list of the switches that make it."""
     out = []
@@ -383,6 +399,8 @@ def problems(program, names=None, marks=None):
                            " (it is already running here)" % where)
             if op in ("set", "change") and b.get("var") not in var_names:
                 out.append("%s: %s names no variable of this mode" % (where, stmt_words(b)))
+            if op == "change" and BC.problem(b, where):                              # PAD-2235
+                out.append(BC.problem(b, where))
             if op == "jjp_sound":
                 name_ok("sound", b.get("sound"), where)
             if op in ("jjp_lamp", "jjp_lamp_off", "jjp_lamp_fade", "light_mode"):
@@ -732,6 +750,8 @@ class _Gen:
             return [t + "jm_score(%s);" % self.val(b.get("points"))]
         if op == "set" and b.get("var") in self.var:
             return [t + "%s = %s;" % (self.var[b["var"]], self.val(b.get("value")))]
+        if op == "change" and b.get("var") in self.var and BC.as_set(b) is not None:   # PAD-2235: - * / as a Set
+            return [t + "%s = %s;" % (self.var[b["var"]], self.val(BC.as_set(b)))]
         if op == "change" and b.get("var") in self.var:
             return [t + "%s += %s;" % (self.var[b["var"]], self.val(b.get("by")))]
         if op == "if":
@@ -923,7 +943,9 @@ def to_cpp(program, name="", code=""):
         L.append("static long jb_every_%d;" % i)
     for i, _s in left:
         L.append("static bool jb_left_%d;" % i)
-    if any(v.get("k") == "op" and v.get("op") == "/" for s in prog["scripts"] for v in _values(s)):
+    # PAD-2235: a dividing Change block divides too, and a divide inside an If's then / else counts
+    if any((d.get("k") == "op" and d.get("op") == "/") or (d.get("op") == "change" and BC.how(d) == "div")
+           for d in _dicts(prog["scripts"])):
         L += ["static long long jb_div(long long a, long long b) { return b ? a / b : 0; }"]
     # ---- PAD-2040's state and helpers
     if g.hoff:

@@ -497,6 +497,8 @@ class _Cfg:
             return "save %d" % max(0, J._int(b.get("seconds"), 10))
         if op == "score":
             return "score %s" % self.val(b.get("points"))
+        if op == "change" and b.get("var") in self.var and J.BC.as_set(b) is not None:   # PAD-2235: - * / as a Set
+            return "set %d %s" % (self.var[b["var"]], self.val(J.BC.as_set(b)))
         if op in ("set", "change") and b.get("var") in self.var:
             return "%s %d %s" % ("set" if op == "set" else "chg", self.var[b["var"]],
                                  self.val(b.get("value" if op == "set" else "by")))

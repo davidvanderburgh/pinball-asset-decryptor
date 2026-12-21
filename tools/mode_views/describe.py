@@ -133,7 +133,8 @@ SAY = {
         b.get("node"), b.get("output"), b.get("power"), _ms(b.get("ms")), b.get("hold_power"), _ms(b.get("hold_ms"))),
     "score": lambda b: "Score %s" % points(b.get("points")),
     "set": lambda b: "Set %s to %s" % (b.get("var"), val(b.get("value"))),
-    "change": lambda b: "Add %s to %s" % (val(b.get("by")), b.get("var")),
+    "change": lambda b: {"sub": "Take %s from %s", "mul": "Multiply %s by %s", "div": "Divide %s by %s (dropping any fraction)"}.get(   # PAD-2235
+        b.get("how"), "Add %s to %s") % ((b.get("var"), val(b.get("by"))) if b.get("how") in ("mul", "div") else (val(b.get("by")), b.get("var"))),
     "online_add": lambda b: "Add %s to the online count %s" % (val(b.get("by")), b.get("count")),   # PAD-1479
     "set_hits": lambda b: "Set the hits of %s to %s" % (b.get("shot"), val(b.get("value"))),
     "timer_start": lambda b: "Start the %s timer: %s" % (b.get("timer"), _ms(b.get("ms"))),

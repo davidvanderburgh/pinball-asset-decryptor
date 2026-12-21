@@ -13568,5 +13568,10 @@
 "Windows could not be asked for administrator permission, so the card was not touched.": "Windows konnte nicht nach Administratorrechten gefragt werden, daher wurde die Karte nicht angerührt.",
 "Administrator permission was declined, so the card was not touched.": "Die Administratorrechte wurden abgelehnt, daher wurde die Karte nicht angerührt.",
 "The card work stopped before it finished (code {}).": "Die Arbeit an der Karte hat vor dem Ende aufgehört (Code {}).",
-"The card work ended without a result.": "Die Arbeit an der Karte endete ohne Ergebnis."
+"The card work ended without a result.": "Die Arbeit an der Karte endete ohne Ergebnis.",
+"up by": "plus",
+"down by": "minus",
+"divided by": "geteilt durch",
+"What it does with the number. Up by adds it, down by takes it away, times multiplies by it. Divided by divides and drops any fraction, so 7 divided by 2 is 3. Dividing by 0 gives 0.": "Was er mit der Zahl macht. Plus addiert sie, minus zieht sie ab, mal multipliziert mit ihr. Geteilt durch teilt und lässt Nachkommastellen weg: 7 geteilt durch 2 ergibt 3. Teilen durch 0 ergibt 0.",
+"Changes one of the mode's variables by a number: adds it, takes it away, multiplies or divides by it.": "Ändert eine Variable des Modus um eine Zahl: addiert sie, zieht sie ab, multipliziert oder teilt durch sie."
 }

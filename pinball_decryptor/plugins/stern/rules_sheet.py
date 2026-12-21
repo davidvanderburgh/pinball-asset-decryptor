@@ -416,7 +416,8 @@ def stage_var(program):
             continue
         name = v["name"]
         steps = sum(1 for s in program.get("scripts") or [] for b in BS.walk(s.get("do"))
-                    if b.get("op") == "change" and b.get("var") == name and (b.get("by") or {}).get("v") == 1)
+                    if b.get("op") == "change" and b.get("var") == name and (b.get("by") or {}).get("v") == 1
+                    and (b.get("how") or "add") == "add")
         compares, top = _stage_compares(program, name)
         if not steps or top < 2:
             continue

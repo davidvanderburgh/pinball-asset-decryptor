@@ -314,6 +314,8 @@ class Sim:
                 self.events.append(("score", self.val(b.get("points"))))
             elif op == "set":
                 self.vars[b.get("var")] = self.val(b.get("value"))
+            elif op == "change" and BM.BC.as_set(b) is not None:               # PAD-2235: - * / as a Set
+                self.vars[b.get("var")] = self.val(BM.BC.as_set(b))
             elif op == "change":
                 self.vars[b.get("var")] = self.vars.get(b.get("var"), 0) + self.val(b.get("by"))
             elif op == "set_hits":

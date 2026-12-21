@@ -146,7 +146,7 @@ def combo_words(hat):
 
 
 def _starts_it(stack):
-    return any(b.get("op") in ("start_mode", "light_mode") for b in BS.walk(stack))
+    return any(b.get("op") in ("start_mode", "light_mode") and not b.get("mode") for b in BS.walk(stack))   # PAD-2240
 
 
 def _idle_combos(program):
@@ -388,7 +388,8 @@ def _modes_setting(shared, others):
 def _event_words(program):
     for s in program.get("scripts") or []:
         h = s.get("hat") or {}
-        if h.get("kind") == "event" and any(b.get("op") in ("start_mode", "light_mode") for b in BS.walk(s.get("do"))):
+        if h.get("kind") == "event" and any(b.get("op") in ("start_mode", "light_mode") and not b.get("mode")
+                                                  for b in BS.walk(s.get("do"))):
             return "When the game: %s" % (h.get("event") or "?")
         if h.get("kind") == "challenge":
             return "As a challenge (%s)" % (h.get("challenge") or "?")
@@ -642,14 +643,14 @@ def end_titles(program):
             out |= {b.get("text") for b in BS.walk(s.get("do")) if b.get("op") == "hud_text"}
         for stack in _stacks(s.get("do")):
             ops = [b for b in stack if isinstance(b, dict)]
-            if any(b.get("op") == "end_mode" or b.get("op") == "timer_start" and b.get("timer") in enders
+            if any(b.get("op") == "end_mode" and not b.get("mode") or b.get("op") == "timer_start" and b.get("timer") in enders
                    for b in ops):
                 out |= {b.get("text") for b in ops if b.get("op") == "hud_text" and b.get("which") == "title"}
     return {t for t in out if t}
 
 
 def _ends_directly(stack):
-    return any(isinstance(b, dict) and b.get("op") == "end_mode" for b in stack or [])
+    return any(isinstance(b, dict) and b.get("op") == "end_mode" and not b.get("mode") for b in stack or [])
 
 
 def _stacks(stack):

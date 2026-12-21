@@ -42,7 +42,8 @@ enum { V_N = 1, V_V, V_H, V_TL, V_CS, V_PK, V_SC, V_TOT, V_SL, V_B, V_P, V_CC, V
 enum { C_CMP = 1, C_AND, C_OR, C_NOT, C_RUN, C_CAN, C_LIT, C_STOCK, C_F, C_PL };
 enum { S_STARTM = 1, S_ENDM, S_UNLIGHT, S_ALLOFF, S_PASS, S_ADDT, S_SETT, S_SETL, S_SCORE, S_PROG, S_MB, S_COIL,
        S_TSTOP, S_SHOWOFF, S_SAVE, S_GSND, S_LAMPOFF, S_PANEL, S_SET, S_CHG, S_SETHITS, S_TSTART, S_IF, S_LAMP,
-       S_LIGHT, S_FADE, S_TITLE, S_HUD, S_WORDS, S_LOG, S_CTR, S_AWARD, S_SHOW };
+       S_LIGHT, S_FADE, S_TITLE, S_HUD, S_WORDS, S_LOG, S_CTR, S_AWARD, S_SHOW,
+       S_STARTN, S_ENDN };                 /* PAD-2240: last, so the others keep their numbers */
 #define WHEN_RUNNING 0
 #define WHEN_IDLE 1
 #define WHEN_ANY 2
@@ -103,6 +104,7 @@ struct bglob {
     const char *names_at[8];            /* bsw blamp bcoil bsnd bgm bswn blampn bcoiln: their last line */
     char msg[120];
     char lb[240], *lo;
+    const struct phb *phb;              /* PAD-2240: the section, for startn / endn's file names */
     struct bscript tmp[B_SCRIPTS];
 };
 
@@ -132,6 +134,14 @@ static void lb_n(int v)
         lb_c('-');
     put_num(t, u);
     lb_s(t);
+}
+
+/* PAD-2240: the mode's name, as lb_begin writes it */
+static void lb_name_of(int i)
+{
+    int k;
+    for (k = 0; k < 20 && D.names[i][k]; k++)
+        lb_c(D.names[i][k]);
 }
 
 static void lb_begin(int i)
@@ -321,6 +331,15 @@ static int is(const char *w, int n, const char *s)
     return s[n] == 0;
 }
 
+/* <file> is <slug>.mode (PAD-2240) */
+static int file_is(const char *f, const char *s)
+{
+    int k = 0;
+    while (k < 24 && f[k] && s[k] && f[k] == s[k])
+        k++;
+    return !s[k] && k + 5 <= 24 && is(f + k, 5, ".mode");
+}
+
 static int p_int(void)
 {
     const char *w;
@@ -491,6 +510,9 @@ static void p_stmt(void)
         p_int_out();
     } else if (is(w, n, "log")) {
         emit(S_LOG);
+        p_text();
+    } else if (is(w, n, "startn") || is(w, n, "endn")) {    /* PAD-2240: another of your modes, by file name */
+        emit(is(w, n, "startn") ? S_STARTN : S_ENDN);
         p_text();
     } else if (is(w, n, "ctr")) {
         emit(S_CTR);
@@ -1549,6 +1571,47 @@ static const u8 *stmt(int i, const u8 *p)
         lb_end();
         break;
     }
+    case S_STARTN:
+    case S_ENDN: {                                          /* PAD-2240: another of your modes */
+        int j;
+        k = rd(&p);
+        untext(b->text + k, t, sizeof t - 1);
+        for (j = 0; j < D.count; j++)
+            if (BK.phb && file_is(BK.phb->file[j], t))
+                break;
+        lb_begin(i);
+        if (j >= D.count) {
+            lb_s(" asks for the mode ");
+            lb_s(t);
+            lb_s(": no such mode");
+            lb_end();
+            break;
+        }
+        if (w == S_ENDN) {
+            if (R.m[j].running) {
+                lb_s(" ends the mode ");
+                lb_name_of(j);
+                lb_end();
+                stop(j, "another mode)");
+                draw(now);
+            }
+            break;
+        }
+        if (R.m[j].running)
+            break;
+        if (b_playing() && b_can_start(j)) {
+            lb_s(" starts the mode ");
+            lb_name_of(j);
+            lb_end();
+            b_start(j, "another mode");
+        } else {
+            lb_s(" asks the mode ");
+            lb_name_of(j);
+            lb_s(" to start: it cannot start now");
+            lb_end();
+        }
+        break;
+    }
     case S_LOG:
         k = rd(&p);
         lb_begin(i);
@@ -2069,6 +2132,7 @@ static void blk_load(void)
     BK.last_balls = -1;
     if (D.magic != DATA_MAGIC || D.off || x->magic != PHB_MAGIC)
         return;
+    BK.phb = x;
     for (i = 0; i < D.count; i++) {
         struct bmode *b;
         if (!x->off[i])

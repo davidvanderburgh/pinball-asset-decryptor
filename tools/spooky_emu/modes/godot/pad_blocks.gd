@@ -22,7 +22,8 @@ const WORDS := ["start", "end", "shot", "anyshot", "switch", "every", "left", "p
 	"tstart", "tstop", "words", "hud", "ctr", "award", "panel", "snd", "music", "clip",
 	"n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
 	"cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
-	"pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass"]
+	"pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
+	"startn", "endn"]                   # PAD-2240
 const WHEN_RUNNING := 0
 const WHEN_IDLE := 1
 const WHEN_ANY := 2
@@ -42,6 +43,7 @@ const R_SAVED_ALL := 3
 
 var host = null
 var modes := []
+var every := []             # PAD-2240: every mode, for startn / endn
 var played := {}            # "player|game mode name" -> true
 var gm_running = null       # null, or {game mode name: true}
 var last_balls := -1
@@ -238,6 +240,8 @@ static func _stmt(rd: Dictionary):
 		return ["words", t, has, v, _int(rd)]
 	if w == "log":
 		return ["log", _text(rd)]
+	if w == "startn" or w == "endn":    # PAD-2240: another of your modes, by its file's name
+		return [w, _text(rd)]
 	if w == "ctr":
 		var k := _int(rd)
 		var t := _text(rd)
@@ -435,6 +439,7 @@ static func name_of(b: Dictionary, table: String, i: int):
 func setup(h, all_modes: Array) -> void:
 	host = h
 	modes = []
+	every = all_modes
 	for m in all_modes:
 		if m.get("blocks") != null:
 			modes.append(m)
@@ -581,6 +586,24 @@ func stmt(m: Dictionary, s: Array) -> void:
 	elif w == "endm":
 		if m["running"]:
 			h.b_stop(m, "its blocks")
+	elif w == "startn" or w == "endn":  # PAD-2240: another of your modes
+		var o = null
+		for x in every:
+			if str(x.get("file", "")).trim_suffix(".mode") == s[1]:
+				o = x
+				break
+		if o == null:
+			h.b_log("%s asks for the mode %s: no such mode" % [m["name"], s[1]])
+		elif w == "endn":
+			if o["running"]:
+				h.b_log("%s ends the mode %s" % [m["name"], o["name"]])
+				h.b_stop(o, "another mode")
+		elif not o["running"]:
+			if h.b_playing() and h.b_can_start(o):
+				h.b_log("%s starts the mode %s" % [m["name"], o["name"]])
+				h.b_start(o, "another mode")
+			else:
+				h.b_log("%s asks the mode %s to start: it cannot start now" % [m["name"], o["name"]])
 	elif w == "pass":                   # PAD-2042: Let the game's mode run
 		if placing:
 			place_pass = true

@@ -16,7 +16,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "tstart", "tstop", "words", "hud", "ctr", "award", "panel", "snd", "music", "clip",
          "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
          "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
-         "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass")
+         "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
+         "startn", "endn")                    # PAD-2240
 #: PAD-2133: bvars' resets: 0 each time the mode starts, 1 kept between runs, 2 saved (each player's), 3 saved_all
 R_MODE, R_KEPT, R_SAVED, R_SAVED_ALL = 0, 1, 2, 3
 WHEN_RUNNING, WHEN_IDLE, WHEN_ANY = 0, 1, 2
@@ -285,6 +286,8 @@ def _stmt(x):
         return ("words", t, has, v, x.int())
     if w == "log":
         return ("log", x.text())
+    if w in ("startn", "endn"):               # PAD-2240: another of your modes, by its file's name
+        return (w, x.text())
     if w == "ctr":
         return ("ctr", x.int(), x.text(), _val(x))
     if w == "award":
@@ -408,6 +411,7 @@ class Player(object):
     def __init__(self, host, modes):
         self.host = host
         self.modes = [m for m in modes if m.get("blocks") is not None]
+        self.every = list(modes)              # PAD-2240: startn / endn reach any of the modes
         self.played = {}                      # (player, game mode name) -> True; in co-op the side's (PAD-2137)
         self.gm_running = None
         self.last_balls = -1
@@ -520,6 +524,20 @@ class Player(object):
         elif w == "endm":
             if m["running"]:
                 h.stop(m, "its blocks")
+        elif w in ("startn", "endn"):         # PAD-2240: another of your modes
+            o = next((x for x in self.every if (x.get("file") or "")[:-5] == s[1]), None)
+            if o is None:
+                h.log("%s asks for the mode %s: no such mode" % (m["name"], s[1]))
+            elif w == "endn":
+                if o["running"]:
+                    h.log("%s ends the mode %s" % (m["name"], o["name"]))
+                    h.stop(o, "another mode")
+            elif not o["running"]:
+                if h.playing() and h.can_start(o):
+                    h.log("%s starts the mode %s" % (m["name"], o["name"]))
+                    h.start(o, "another mode")
+                else:
+                    h.log("%s asks the mode %s to start: it cannot start now" % (m["name"], o["name"]))
         elif w == "pass":                     # PAD-2042: Let the game's mode run
             if self.placing is not None:
                 self.placing["pass"] = True

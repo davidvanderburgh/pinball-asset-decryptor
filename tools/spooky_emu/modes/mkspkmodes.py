@@ -835,6 +835,7 @@ def check_modes(mode_dir, port=None, blocks=True):
             if v is not None and v < 0:
                 problems.append("%s: %s must not be below 0" % (fn, k))
         modes.append(m)
+    asked_by_others(modes, problems)
     problems.extend(MJ.start_needs_problems(modes))
     problems.extend(MJ.inside_problems(modes))
     if engine(port) in ("pinheck", "padrules"):         # PAD-2130/2162: the build works the levels out
@@ -871,7 +872,8 @@ def blocks_names(port, mode_dir=None):
     return {"switches": list(port.get("switches") or ()), "lamps": [token(n) for n in port.get("lamps") or ()],
             "sound": list(port.get("sounds") or ()),
             "coil_pulse": [token(n) for n in list(port.get("coils") or ()) + list(port.get("coil_holds") or ())],
-            "files": files}
+            "files": files,
+            "modes": sorted(f[:-5] for f in files if f.endswith(".mode")) if files is not None else None}
 
 
 def blocks_check(mode_dir, port, m, problems):
@@ -889,6 +891,12 @@ def blocks_check(mode_dir, port, m, problems):
         return
     m["_blocks"] = prog
     problems.extend("%s: %s" % (m["file"], x) for x in B.problems(prog, blocks_names(port, mode_dir), port))
+
+
+def asked_by_others(modes, problems):
+    """PAD-2240: a mode another of the modes' blocks starts needs no start rule of its own."""
+    asked = {s for m in modes if m.get("_blocks") for s in spk().modes_started(m["_blocks"])}
+    problems[:] = [x for x in problems if not any(x.startswith("%s.mode: no start rule" % s) for s in asked)]
 
 
 def _unknown(k):

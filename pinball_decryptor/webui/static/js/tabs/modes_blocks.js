@@ -152,6 +152,8 @@ const TIP = {
   shakeGame: "Plays one of the game's own shakes, as the game does: on Godzilla its hit (a battle's shot), its big hit, its jackpot (every super jackpot), its long rumble or its multiball start (five shakes over 4 seconds); on the other games the one it plays most of each length (a tap, a short, medium or long shake, a rumble). The same limits as Shake the cabinet.",
   gameShow: "One of the game's own playfield light shows, played as the game plays it, for its own few seconds (or one a mode of the game's own plays, listed under that mode, or any of them by its own number: Another, by its number…); a new one takes the place of one still playing. Only while the mode runs or as it ends (When the mode ends), never as the ball drains: the game stops its own shows then.",
   lightMode: "Lights this mode for the player up, as the game lights one of its own mini-wizards: the shot's lights and the inserts picked (a villain's; several take turns with Chase) shine in this color while the mode is not running, ball after ball, and that shot made starts the mode. As the game's own do, it waits while the game says one of its modes is in the way (on James Bond: a henchman, villain or Q Branch mode, or one of its mini-wizards) and, as this mode is set, while another of the game's modes or a multiball runs; it stays lit for the next shot. While the game says one of its modes is in the way, only the insert held solid shows: the shot's lights and the inserts picked light once that mode is over, as the game's own wait to cycle their villains. Once it could start, its shot is its own: the game does not start one of its own modes on it (on James Bond's Right ramp, a henchman or villain), which waits for a later shot. It stays lit when a ball or one of the game's modes ends. Starting, however it starts, puts the light out, and so does a new game. Each player's is their own.",
+  startMode: "Starts this mode, or another of your modes. To hand over to another mode, end this one in the same script.",
+  endMode: "Ends this mode, or another of your modes if it is running.",
   unlight: "Puts out a Light the mode at for the player up: this mode's, or another mode of yours on the card (another target's when this one is qualified, so only one is ready at a time). It lights again only when a Light the mode at block runs again.",
   setHits: "Sets a shot's hits this ball for the player up. The hits are one count for every mode of yours on the card, so setting another target's hits back below what qualifies it takes it back for its own mode too. A ball ending or a new game puts every count back to 0.",
   litMore: "Another insert lit with it. With more than one, Chase runs the light across them in turn, as James Bond cycles its villains on the Right ramp while one of its mini-wizards is lit; the other patterns light them all at once.",
@@ -626,14 +628,15 @@ function StmtBody({ b, path, ed }) {
     if (jj) return jj;
   }
   switch (b.op) {
-    case "start_mode": return html`<span class="bk-w">Start the mode</span>`;
+    case "start_mode": return modeTarget(b, ed, set, "Start", html`<span class="bk-w">Start the mode</span>`);
     case "place_pass": return html`<span class="bk-w" ...${tip(isJjp(ed.ch) ? PBTIP.pass : PASS_TIP)}>Let the game's mode run</span>`;   // PAD-2005
     case "end_mode": {   // PAD-706: the battle it took the place of, won; PAD-710: the game's mode, completed
       const hats = ((ed.prog || {}).scripts || []).map((sc) => (sc.hat || {}).kind);
       const place = hats.includes("game_mode") && !hats.includes("battle");
-      return (ed.ch.roster || []).length || (ed.ch.places || []).length || b.won
-        ? html`<span class="bk-w">End the mode</span><${Pick} value=${b.won ? "won" : "-"} options=${place ? END_PLACE_OPTS : END_OPTS} onChange=${(v) => set("won", v === "won")} title=${place ? END_PLACE_TIP : END_WON_TIP} />`
-        : html`<span class="bk-w">End the mode</span>`;
+      const words = modeTarget(b, ed, set, "End", html`<span class="bk-w">End the mode</span>`);
+      return !b.mode && ((ed.ch.roster || []).length || (ed.ch.places || []).length || b.won)   // PAD-2240: won is this mode's only
+        ? html`${words}<${Pick} value=${b.won ? "won" : "-"} options=${place ? END_PLACE_OPTS : END_OPTS} onChange=${(v) => set("won", v === "won")} title=${place ? END_PLACE_TIP : END_WON_TIP} />`
+        : words;
     }
     case "light_mode": {
       // PAD-503: lit at a shot, with one more insert of the card's (a villain's), as the game's mini-wizards are
@@ -1079,11 +1082,20 @@ export function HatBody({ h, path, ed }) {
   }
 }
 
+// PAD-2240: Start the mode / End the mode naming this mode or another of the project's blocks modes (as Put out
+// the light of does, PAD-600). With no other mode to pick, the block keeps its plain words.
+function modeTarget(b, ed, set, verb, plain) {
+  const others = (ed.ch.modes || []).map((m) => [m.slug, m.name]);
+  if (!others.length && !b.mode) return plain;
+  return html`<span class="bk-w" ...${tip(verb === "Start" ? TIP.startMode : TIP.endMode)}>${verb}</span><${Pick} value=${b.mode || "-"}
+    options=${[["-", "this mode"], ...others]} missing="(no such mode)" width=${200} onChange=${(v) => set("mode", v === "-" ? "" : v)} />`;
+}
+
 // PAD-1384: the JJP blocks, each picking the game's own names
 function jjpStmtBody(b, path, ed, set) {
   const ch = ed.ch;
   switch (b.op) {
-    case "start_mode": return html`<span class="bk-w" ...${tip("From a When … is hit while it is not running script: it starts at the next free moment, as a start rule does")}>Start the mode</span>`;
+    case "start_mode": return modeTarget(b, ed, set, "Start", html`<span class="bk-w" ...${tip("From a When … is hit while it is not running script: it starts at the next free moment, as a start rule does")}>Start the mode</span>`);
     case "jjp_sound": return html`<span class="bk-w">Play the game's sound</span><${Pick} value=${b.sound} options=${ch.sounds || []} width=${300} missing="(not on this game)" onChange=${(v) => set("sound", v)} />`;
     case "jjp_lamp": return html`<span class="bk-w">Light</span><${Pick} value=${b.lamp} options=${ch.lamps || []} width=${220} missing="(not on this game)" onChange=${(v) => set("lamp", v)} />
       <input type="color" class="bk-color" value=${b.color || "#ffd000"} onInput=${(e) => set("color", e.target.value)} ...${tip("Its color")} />

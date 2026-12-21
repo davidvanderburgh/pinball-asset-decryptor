@@ -1104,6 +1104,7 @@ Calls: `jm_score`, `jm_total`, `jm_hits`, `jm_switch_hits`, `jm_seconds_left`,
 `jm_now()`, `jm_can_start()`, `jm_flippers(0|1)` (dead flippers while it runs, as a tilt makes them),
 `jm_buttons(0|1)` (the flipper and Action buttons come to `button()`; the game gets no Action) and
 `jm_music("boss.wav")` (one of its `music_files` as the music from now on; `""` its own again) (API 14, PAD-2040),
+`jm_start_mode("2_villain")` and `jm_end_mode("2_villain")` (API 18, PAD-2240: start or end another of your modes, by its `.mode` file's name without `.mode`; a start goes through that mode's own start checks, as its start rule would),
 `JM_HEARS_EVERY_SWITCH;` (once, at file scope: its `shot()` and `idle()` hear every switch of the game, not only the ones its code names; a Blocks "when any switch is hit" script writes it) (PAD-2040),
 `jm_sound`, `jm_lamp` / `jm_lamp_off`
 (the mode's own lamp layer), `jm_coil` (the coils a mode may fire, with the
@@ -1172,6 +1173,26 @@ every change (`plugins/jjp/block_modes.py`): When the mode starts / ends, a
 switch is hit (while it runs, or before it to start it), a scoring shot is
 made, every N seconds, N seconds left; score, variables, If, the clock,
 multiball, ball save, the game's sounds, lamps and coils, the panel's title.
+
+**One mode starts or ends another (PAD-2240).** Start the mode and End the mode
+take an optional `"mode"`: another mode's slug (its `.mode` file's name without
+`.mode`; on Stern its blocks slug). Missing or empty is this mode, as before. A
+mode that another mode's blocks start needs no start rule of its own. Each maker:
+
+- Stern Spike 2: the asking mode sets a weak hidden `pad_go_<slug>` (1 start,
+  2 end); the target reads and clears it every tick and starts or ends with the
+  reason "another mode". The start goes through the target's own checks: one
+  base mode runs at a time, so a mode that hands over ends itself in the same
+  script, or the target runs over others (a layer). Only blocks modes poll it,
+  so the editor lists only those.
+- JJP: `jm_start_mode` / `jm_end_mode` (API 18).
+- Pinball Brothers and Spooky (P-ROC, Unity, Godot, pinHeck): the words
+  `startn '<slug>` and `endn '<slug>`, appended to the word list. PB finds the
+  mode by the cfg's `file <slug>` line. A mode started this way runs beside the
+  one that asked.
+
+Every player logs "X starts the mode Y", "X ends the mode Y", "X asks the mode
+Y to start: it cannot start now" and "X asks for the mode Y: no such mode".
 
 **In the app**, New mode offers the Stern tab's three ways: Blocks, C++ or the
 form. A Blocks or C++ mode has the form too, as its Settings page. The tab

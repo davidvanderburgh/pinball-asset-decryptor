@@ -301,6 +301,8 @@ class Sim:
                     self.run(b.get("then"))
                 elif b.get("else") is not None:
                     self.run(b.get("else"))
+            elif op in ("start_mode", "end_mode") and b.get("mode"):   # PAD-2240: another of your modes, not here
+                self.events.append(("asks", b["mode"], "start" if op == "start_mode" else "end"))
             elif op == "start_mode":
                 self.start()
             elif op == "end_mode":

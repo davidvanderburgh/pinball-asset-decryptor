@@ -137,6 +137,9 @@ class PbModesMixin:
         choices["playfield_rpc"] = "modes.pb_blocks_playfield"   # PAD-2041
         names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
                  "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}
+        choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in PM.list_modes(self._pb_label)
+                            if m["file"] != self._pb_file]                   # PAD-2240: Start / End another mode
+        names["modes"] = [m["slug"] for m in choices["modes"]]
         marks = []
         return {"program": prog, "choices": choices, "cpp": "",
                 "problems": PM.mk().pb().problems(prog, names, port, marks=marks),

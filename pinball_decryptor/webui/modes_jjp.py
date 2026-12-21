@@ -245,6 +245,10 @@ class JjpModesMixin:
             rows = ""
         rows = rows if isinstance(rows, list) else str(rows).splitlines()
         choices["settings"] = [r.split("|")[0].strip() for r in rows if r.split("|")[0].strip()]
+        # PAD-2240: the title's other blocks modes, which a Start or End the mode block may name (by file, no .mode)
+        choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in CM.list_modes(self._jjp_label)
+                            if m["file"] != self._jjp_file]                 # PAD-2240: Start / End another mode
+        names["modes"] = [m["slug"] for m in choices["modes"]]
         marks = []
         return {"program": prog, "choices": choices, "cpp": cpp,
                 "problems": CM.BM.problems(prog, names, marks=marks),

@@ -160,6 +160,14 @@ mode adds in (never below 0); (2) Put out the light of (``{"op": "unlight_mode",
 another mode's slug) puts out a Light the mode at for the player up: a mode's light (its ``lit_as``) is a weak global
 too (``pad_lit_<mode>``), so another mode can clear it and that mode's next tick takes its lights down.
 
+ONE MODE STARTS ANOTHER (PAD-2240). A Batman 66 owner wanted one "villain" mode to work out which real villain mode
+to run (the harder one once the villain has been beaten) and start that. Start the mode and End the mode take an
+optional ``"mode": <slug>`` ("" or missing = this mode, as before): naming another blocks mode of the project, the
+block sets that mode's weak global (``pad_go_<mode>``, 1 = start, 2 = end) and the named mode, which polls its own
+every tick, idle or running, starts or ends itself at its next tick, as its own Start or End the mode would (a start
+is refused, and logged, while another of your modes runs, so a chooser starts the next mode and then ends itself).
+The flag is cleared either way, so a refused start is not kept. End the mode's "won" is this mode's only.
+
 A LIGHT UNDER ANOTHER (PAD-601). The same owner used one insert for two things: one mode's light on it, and a
 higher one's over it while that one runs. When the higher one ended its lights went to the game, and the insert was
 dark (or the game's) though the first mode still had it lit; a Light block in its When the mode ends could not put
@@ -1218,13 +1226,13 @@ def ready_shots(program):
     if any(lit):
         return list(dict.fromkeys(s for s in lit if s))
     timers = {(s.get("hat") or {}).get("timer") for s in scripts if (s.get("hat") or {}).get("kind") == "timer_done"
-              and any(b.get("op") == "start_mode" for b in _walk(s.get("do") or []))}
+              and any(b.get("op") == "start_mode" and not b.get("mode") for b in _walk(s.get("do") or []))}
     out = []
     for s in scripts:
         h = s.get("hat") or {}
         if h.get("kind") != "shot" or h.get("when") != "idle" or not h.get("shot"):
             continue
-        if any(b.get("op") == "start_mode" or (b.get("op") == "timer_start" and b.get("timer") in timers)
+        if any((b.get("op") == "start_mode" and not b.get("mode")) or (b.get("op") == "timer_start" and b.get("timer") in timers)
                for b in _walk(s.get("do") or [])):
             out.append(h["shot"])
     return list(dict.fromkeys(out))
@@ -1691,14 +1699,14 @@ def _note_pairs(program):
     for s in program["scripts"]:
         kinds.add((s.get("hat") or {}).get("kind"))
         for b in _walk(s.get("do") or []):
-            ops.add(b.get("op"))
+            ops.add(b.get("op") if not (b.get("op") in ("start_mode", "end_mode") and b.get("mode")) else "other_mode")
             if b.get("op") == "clip":
                 wheres.add(b.get("where"))
             if b.get("op") == "light_shot" and b.get("pattern") == "hurry":
                 ops.add("hurry")
     if not {"start_mode", "light_mode"} & ops:
-        add("No block starts the mode yet: put Start the mode in a script (Start mode now "
-                   "starts it for a test either way).")
+        add("No block starts the mode yet: put Start the mode in a script, or in another of your modes "
+            "(Start mode now starts it for a test either way).")
     if not program["seconds"] and "end_mode" not in ops and not program["ends_on_drain"]:
         add("Nothing ends this mode: it has no clock, the ball draining does not end it, "
                    "and no End the mode block.")
@@ -1750,7 +1758,7 @@ def _note_pairs(program):
         add("A Selection screen count block shows on a new monster's tile, and this mode has none (a When the "
                    "player picks a battle hat, a new monster in its place): it shows nothing.", blocks(op_in("roster_progress")))
     battles = any((s.get("hat") or {}).get("kind") == "battle" for s in program["scripts"])
-    wins = any(b.get("op") == "end_mode" and b.get("won") for s in program["scripts"] for b in _walk(s.get("do") or []))
+    wins = any(b.get("op") == "end_mode" and b.get("won") and not b.get("mode") for s in program["scripts"] for b in _walk(s.get("do") or []))
     if battles and not wins:
         add("No End the mode block says the battle won, so the battle counts as won when the mode ends by its "
                    "clock or an End the mode block, and as lost when the ball drains first (then the next lit scoop "
@@ -2394,6 +2402,12 @@ def _check_stack(stack, depth, where, ctx):
         elif op == "set_hits":                          # PAD-600: one qualified at a time
             _check_shot(b.get("shot"), where + "'s Set the hits of", ctx)
             _check_num(b.get("value"), where, ctx)
+        elif op in ("start_mode", "end_mode") and b.get("mode"):   # PAD-2240: another blocks mode of the project
+            mode, verb = b.get("mode"), "starts" if op == "start_mode" else "ends"
+            if not isinstance(mode, str) or not SLUG_RE.match(mode):
+                ctx["out"].append("%s %s a mode that is not one." % (where, verb))
+            elif ctx["modes"] is not None and mode not in ctx["modes"]:
+                ctx["out"].append("%s %s a mode that is not in this project (%s): pick it again." % (where, verb, mode))
         elif op == "unlight_mode":                      # PAD-600: this mode's light, or another blocks mode's
             mode = b.get("mode") or ""
             if not isinstance(mode, str) or (mode and not SLUG_RE.match(mode)):
@@ -2696,6 +2710,7 @@ class _Gen:
         self.fb_ctx = False             # PAD-733: the script being read is a shot's while the mode runs
         self.fb_used = False            # PAD-733: one of those scores (fb_owe)
         self.unlit = []                 # PAD-600: the other modes whose light a block puts out, by slug
+        self.goes = []                  # PAD-2240: the other modes a Start or End the mode block names, by slug
         self.unlight_own = False        # PAD-600: a block puts out this mode's own light
         self.combos = []                # PAD-708: the combo hats, in the order of their scripts (COMBO[k])
         self.combo_at = {}              # PAD-708: a combo's lower-case name -> k (the first of that name)
@@ -2715,7 +2730,8 @@ class _Gen:
         # PAD-2005: a Let the game's mode run block hands a game mode's place back - only where a hat takes one
         self.place_hat = any((sc.get("hat") or {}).get("kind") == "game_mode" for sc in program["scripts"])
         self.wins_by_end = self.battle_hat and not any(
-            b.get("op") == "end_mode" and b.get("won") for sc in program["scripts"] for b in _walk(sc.get("do") or []))
+            b.get("op") == "end_mode" and b.get("won") and not b.get("mode")
+            for sc in program["scripts"] for b in _walk(sc.get("do") or []))
 
     def var(self, i, p="P()"):
         """Variable ``i`` of player ``p``, as C: its own row, or the shared global."""
@@ -2880,13 +2896,21 @@ class _Gen:
 
     def _op(self, b, op, out, pad, ind):
         if True:
-            if op == "start_mode":
+            if op == "start_mode" and self.other_mode(b):    # PAD-2240: another blocks mode starts at its next tick
+                mode = self.other_mode(b)
+                out.append(pad + "%s = 1;   /* start the mode %s */" % (go_ident(mode), _comment(mode)))
+                out.append(pad + "pm_log(\"asks the mode %%s to start\", %s);" % _c_str(mode))
+            elif op == "start_mode":
                 out.append(pad + 'start("a block", 1);')
             elif op == "place_pass":                     # PAD-2005: the game's own mode runs after all
                 if self.place_hat:
                     out.append(pad + "place_pass = 1;")
                 else:
                     out.append(pad + "/* Let the game's mode run: no When the game starts one of its modes */")
+            elif op == "end_mode" and self.other_mode(b):    # PAD-2240: another blocks mode ends at its next tick
+                mode = self.other_mode(b)
+                out.append(pad + "%s = 2;   /* end the mode %s */" % (go_ident(mode), _comment(mode)))
+                out.append(pad + "pm_log(\"asks the mode %%s to end\", %s);" % _c_str(mode))
             elif op == "end_mode":
                 if b.get("won") or self.wins_by_end:   # PAD-706: the battle it took the place of is won
                     self.battle_won = True
@@ -3193,6 +3217,16 @@ class _Gen:
                     out.append(pad + "unlight_other(%s, %s);   /* the mode %s's light out */"
                                % (lit_ident(mode), _c_str(mode), _comment(mode)))
 
+    def other_mode(self, b):
+        """PAD-2240: the slug of the other blocks mode a Start or End the mode block names ("" = this mode, or a
+        name that is not a slug, which the checks refuse). Kept in ``goes`` for its flag's declaration."""
+        mode = b.get("mode") or ""
+        if not isinstance(mode, str) or not SLUG_RE.match(mode) or go_ident(mode) == go_ident(self.slug):
+            return ""
+        if mode not in self.goes:
+            self.goes.append(mode)
+        return mode
+
     @staticmethod
     def callout(v):
         """The C that says a game's callout (a role's name or a number), or "" for none."""
@@ -3215,6 +3249,12 @@ def hits_ident(shot):
     """PAD-600: the C global that moves a shot's hits this ball in every blocks mode that reads them (a Set the hits
     of block's difference from the count): ``"Target 1"`` -> ``pad_hits_target_1``."""
     return "pad_hits_" + re.sub(r"[^a-z0-9]", "_", str(shot or "").lower())
+
+
+def go_ident(slug):
+    """PAD-2240: the C global another blocks mode's Start the mode or End the mode asks this mode through (1 = start,
+    2 = end), polled by the mode itself: ``target_1`` -> ``pad_go_target_1``."""
+    return "pad_go_" + re.sub(r"[^a-z0-9]", "_", str(slug or "").lower())
 
 
 def lit_ident(slug):
@@ -3689,6 +3729,10 @@ def to_c(program, slug):
         L.append("    long long n = (long long)h + moved;")
         L.append("    return n < 0 ? 0 : n;")
         L.append("}")
+    L.append("/* PAD-2240: another blocks mode's Start or End the mode asks this one here (1 = start, 2 = end), and the")
+    L.append(" * modes this one asks; one weak line per mode the linker keeps once */")
+    for gm in [go_ident(g.slug)] + [go_ident(m) for m in g.goes]:
+        L.append('__attribute__((weak, visibility("hidden"))) int %s;' % gm)
     lit_moves = [lit_ident(m) for m in g.unlit]
     if lit_moves:
         L.append("/* PAD-600: the other modes whose light a block puts out: each one's Light the mode at, per player */")
@@ -4911,6 +4955,12 @@ def to_c(program, slug):
         L.append("    fb_tick();                        /* PAD-733: a shot that scored and said nothing */")
     if ready:
         L.append("    ready_tick();                     /* PAD-733: its count done, the shots that start it blink */")
+    L.append("    if (%s) {                   /* PAD-2240: another of your modes asked: 1 start, 2 end */" % go_ident(slug))
+    L.append("        int go_ = %s;" % go_ident(slug))
+    L.append("        %s = 0;                      /* asked once, refused or not */" % go_ident(slug))
+    L.append('        if (go_ == 1) start("another mode", 1);')
+    L.append('        else if (go_ == 2) end("another mode");')
+    L.append("    }")
     L.append("    if (++poll % 30 == 0) {            /* the tab's Start mode now / End mode */")
     L.append('        if (pm_trigger("%s.start")) start("trigger file", 0);' % slug)
     L.append('        if (pm_trigger("%s.stop")) end("trigger file");' % slug)

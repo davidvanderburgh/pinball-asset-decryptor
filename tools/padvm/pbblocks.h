@@ -55,7 +55,8 @@ static const char *const PB_W[] = {
     "tstart", "tstop", "words", "hud", "ctr", "award", "panel", "snd", "music", "clip",
     "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
     "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
-    "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass", NULL};
+    "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
+    "startn", "endn", NULL};
 enum {
     PBW_START, PBW_END, PBW_SHOT, PBW_ANYSHOT, PBW_SWITCH, PBW_EVERY, PBW_LEFT, PBW_PLAYED, PBW_BALLEND, PBW_DRAIN,
     PBW_TIMER, PBW_COMBO,
@@ -67,6 +68,7 @@ enum {
     PBW_CMP, PBW_AND, PBW_OR, PBW_NOT, PBW_RUN, PBW_CAN, PBW_LIT, PBW_STOCK, PBW_PL, PBW_F,
     PBW_PICK, PBW_FX, PBW_GSHOW, PBW_GAUGE, PBW_PROG, PBW_MOPEN, PBW_MCLOSE, PBW_PK,
     PBW_PLACE, PBW_PASS,                                          /* PAD-2038: last, so the others keep their numbers */
+    PBW_STARTN, PBW_ENDN,                                         /* PAD-2240: start / end another of your modes */
     PBW_COUNT};
 
 enum { PB_OWN_LAMP, PB_OWN_LIT, PB_OWN_SHOW };                    /* a held lamp's: a lamp block, the lit mode, show s */
@@ -691,6 +693,19 @@ static void pb_fx_tick(pm_mode_t *m, pb_t *b, double now)
 }
 
 /* ------------------------------------------------------------------------------------------ PAD-2036: menus */
+/* PAD-2240: may mode j start now, asked by mode i's blocks? As pm_eligible, but the asker (and the mode it runs
+ * inside) is not in the way: one mode starting another runs beside it, as a mode inside another does. */
+static int pb_eligible_beside(int j, int i)
+{
+    pm_mode_t *o = &PM.m[j];
+    int up_i = PM.m[i].inside;
+    if (o->on) return 0;
+    if (o->inside >= 0) return PM.m[o->inside].on;
+    for (int k = 0; k < PM.n; k++)
+        if (k != i && k != up_i && PM.m[k].on && PM.m[k].inside < 0) return 0;
+    return 1;
+}
+
 static void pb_run(int i, int s);
 
 static void pb_menu_share(void)
@@ -927,6 +942,27 @@ static void pb_stmt(pb_x *x, int ex)
         return;
     }
     case PBW_ENDM: if (ex && m->on) pm_end(i, 1, "its blocks"); return;
+    case PBW_STARTN: case PBW_ENDN: {                             /* PAD-2240: another of your modes, by file name */
+        const char *s = pb_str(b, pb_tok(x));
+        if (!ex) return;
+        int j = -1;
+        for (int k = 0; k < PM.n; k++) if (PM.m[k].slug[0] && !strcmp(PM.m[k].slug, s)) { j = k; break; }
+        if (j < 0) { say("modes: %s asks for the mode %s: no such mode", m->title, s); return; }
+        pm_mode_t *o = &PM.m[j];
+        if (w == PBW_ENDN) {
+            if (o->on) { say("modes: %s ends the mode %s", m->title, o->title); pm_end(j, 1, "another mode"); }
+            return;
+        }
+        int up = pb_up();
+        if (o->on) return;
+        if (!PB.live || up < 1 || up > 4 || !pb_eligible_beside(j, i) || !pm_may(o, up)) {
+            say("modes: %s asks the mode %s to start: it cannot start now", m->title, o->title);
+            return;
+        }
+        say("modes: %s starts the mode %s", m->title, o->title);
+        pm_start(j, "another mode");
+        return;
+    }
     case PBW_PASS: if (ex) PB.pass = 1; return;                   /* PAD-2038: let the game's mode run */
     case PBW_ADDT: { long long v = pb_val(x); if (ex && m->on && m->clock) { m->t_end += (double)v; if (v > 0) memset(b->left_done, 0, sizeof b->left_done); pm_panel(pm_newest()); } return; }
     case PBW_SETT: case PBW_SETL: {

@@ -394,7 +394,14 @@ def problems(program, names=None, marks=None):
             if op not in OPS:
                 out.append("%s: a block this game cannot run (%s)" % (where, op))
                 return
-            if op == "start_mode" and not idle:
+            if op in ("start_mode", "end_mode") and b.get("mode"):              # PAD-2240: another of your modes
+                mode = b.get("mode")
+                if not isinstance(mode, str) or not MODE_FILE_RE.match(mode):
+                    out.append("%s: %s a mode that is not one" % (where, "starts" if op == "start_mode" else "ends"))
+                elif names.get("modes") is not None and mode not in names["modes"]:
+                    out.append("%s: %s a mode that is not in this project (%s): pick it again"
+                               % (where, "starts" if op == "start_mode" else "ends", mode))
+            elif op == "start_mode" and not idle:
                 out.append("%s: Start the mode works only in a script that runs while it is not running"
                            " (it is already running here)" % where)
             if op in ("set", "change") and b.get("var") not in var_names:
@@ -537,6 +544,10 @@ def place_name(h):
 
 
 # ============================================================================ C++
+#: PAD-2240: a Start or End the mode block's other mode: its .mode file's name without ".mode"
+MODE_FILE_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,58}$")
+
+
 def _str(s):
     """A C string literal of *s* (printable ASCII only)."""
     s = "".join(c for c in str(s or "") if 32 <= ord(c) < 127)
@@ -729,6 +740,9 @@ class _Gen:
     def stmt(self, b, ind):
         t = "    " * ind
         op = (b or {}).get("op")
+        if op in ("start_mode", "end_mode") and isinstance(b.get("mode"), str) and MODE_FILE_RE.match(b["mode"]):
+            return [t + "jm_%s_mode(%s);   /* PAD-2240: another of your modes */"
+                    % ("start" if op == "start_mode" else "end", _str(b["mode"]))]
         if op == "start_mode":
             return [t + "jm_start();"]
         if op == "place_pass":

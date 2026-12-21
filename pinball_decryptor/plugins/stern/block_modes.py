@@ -261,6 +261,7 @@ import re
 
 from . import mode_project as MP
 from ...core import row_marks as RM
+from ...core import block_change as BC
 from . import more_kaiju as MK
 
 BLOCKS_FILE = "blocks.json"
@@ -2099,6 +2100,8 @@ def _check_stack(stack, depth, where, ctx):
                 ctx["out"].append("%s sets a variable that is not there: make it under Variables."
                                   % where)
             _check_num(b.get("value" if op == "set" else "by"), where, ctx)
+            if op == "change" and BC.problem(b, where):                              # PAD-2235
+                ctx["out"].append(BC.problem(b, where))
         elif op == "online_add":                                                     # PAD-1479: online co-op
             from . import online_coop as _OC
             why = _OC.count_problem(b.get("count"))
@@ -2897,7 +2900,10 @@ class _Gen:
                     out.append(pad + "%s = %s;" % (self.var(i), self.num(b.get("value"))))
             elif op == "change":
                 i = self.vars.get(str(b.get("var") or "").lower())
-                if i is not None:
+                to = BC.as_set(b)                       # PAD-2235: take away / times / divided by: a Set
+                if i is not None and to is not None:
+                    out.append(pad + "%s = %s;" % (self.var(i), self.num(to)))
+                elif i is not None:
                     out.append(pad + "%s += %s;" % (self.var(i), self.num(b.get("by"))))
             elif op == "online_add":                                                  # PAD-1479
                 from . import online_coop as _OC

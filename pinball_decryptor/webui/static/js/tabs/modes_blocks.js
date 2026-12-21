@@ -55,7 +55,10 @@ const SAVE_MS = 450;
 const UNDO_STEPS = 100;
 const MERGE_MS = 1000;        // the same box changed again within this is the same step
 
+// PAD-2235: what a Change block does with its number (none = add, as every Change block saved before it)
+const CHANGE_HOWS = [["add", "up by"], ["sub", "down by"], ["mul", "times"], ["div", "divided by"]];
 const TIP = {
+  changeHow: "What it does with the number. Up by adds it, down by takes it away, times multiplies by it. Divided by divides and drops any fraction, so 7 divided by 2 is 3. Dividing by 0 gives 0.",
   meters: "Bars it shows while it runs, each filled with a value out of the most it can be (a health bar per character, an energy meter), its label over it. Up to four, down the right edge of the screen. Hidden under the game's own displays and gone at its end.",
   meterNumbers: "Show the value and its most after the label: CYCLOPS 3/5.",
   metersOff: "This card's game cannot take a mode's screens, so its meters would not show: the mode runs the same without them.",
@@ -668,7 +671,8 @@ function StmtBody({ b, path, ed }) {
     case "set": return html`<span class="bk-w">Set</span><${Pick} value=${b.var} options=${ed.vars.map((v) => v.name)} missing="(no such variable)" onChange=${(v) => set("var", v)} />
       <span class="bk-w">to</span><${Slot} kind="num" value=${b.value} path=${[...path, "value"]} ed=${ed} />`;
     case "change": return html`<span class="bk-w">Change</span><${Pick} value=${b.var} options=${ed.vars.map((v) => v.name)} missing="(no such variable)" onChange=${(v) => set("var", v)} />
-      <span class="bk-w">by</span><${Slot} kind="num" value=${b.by} path=${[...path, "by"]} ed=${ed} />`;
+      <${Pick} value=${b.how || "add"} options=${CHANGE_HOWS} width=${120} title=${TIP.changeHow}
+        onChange=${(v) => set("how", v === "add" ? undefined : v)} /><${Slot} kind="num" value=${b.by} path=${[...path, "by"]} ed=${ed} />`;   // PAD-2235
     case "callout": {
       const opts = (ed.ch.callouts || []).map((c) => ({ value: c.role || String(c.id), label: c.label }));
       const cur = b.role || (b.id != null ? String(b.id) : "");

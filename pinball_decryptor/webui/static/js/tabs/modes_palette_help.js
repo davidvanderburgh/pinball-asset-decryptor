@@ -80,7 +80,7 @@ const STMTS = {
   spare_drive: "Fires a driver output you wired something to that the game never uses. For mods. Its power and time are kept to safe limits.",
   score: "Adds points to the player's score.",
   set: "Sets one of the mode's variables to a value.",
-  change: "Adds to one of the mode's variables. A number below 0 takes away.",
+  change: "Changes one of the mode's variables by a number: adds it, takes it away, multiplies or divides by it.",
   set_hits: "Sets how many times the player has made a shot this ball, most often back to 0. The count is shared by all your modes on the card.",
   online_add: "Adds to one of the game's online co-op counts, which the campaign's server adds up for the team. Online co-op is set up on the Network tab.",
   timer_start: "Starts one of the mode's timers counting down from this many ms (1000 is one second). Its When a timer runs out script runs when it gets to 0.",

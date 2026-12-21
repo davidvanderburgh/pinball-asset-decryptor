@@ -164,6 +164,11 @@ FONT_EXTS = (".ttf", ".otf")
 #: default (the reporter found it easier to read); a card built before it has no "outline" line and keeps white.
 OUTLINES = (("black", "Black", "000000"), ("white", "White", "ffffff"))
 OUTLINE_DEFAULT = "black"
+#: round 20 (DoomWalrus666: "SIMPLIFIED INSERT COLORS ... select a single color for player 1 and a color for player 2"):
+#: one colour for everything of a player's (names, borders, inserts, allies) in place of the picked fighter's own
+SIMPLE_DEFAULTS = ("#0078ff", "#ff0000")
+#: round 20 ("HELPER TEXT ... allow for them to write a message (example: SHOOT FOR GREEN SHOTS)"): the longest message
+HELPER_MAX = 40
 #: round 16 ("Have a sound for each character's special move and a sound for victory"): a fighter's own sounds, a
 #: .wav each, played as the code mode's calls (sharing the mode's calls with the intro videos' sounds)
 #: round 17 (the same ask: "... and when selected on the character select screen"): a third, when the fighter is picked
@@ -298,9 +303,19 @@ ROWS = {
                       "ally, which comes in to help when its trigger happens. On the card when the battle has allies."),
     "battle_tourney": ("BATTLE TOURNAMENT", "Battle Tournament", "battletourney.cfg", 2, 2, {"onoff": True},
                        "On: the start menu also offers the 3 fighter tournament",
-                       "Lets the operator take the battle tournament off the start menu. On by default. In the "
+                       "Lets the operator take the battle tournament off the start menu. On by default. Players press "
+                       "Action on the battle's entry and pick TOURNAMENT. In the "
                        "tournament each player picks 3 fighters, one for each round, with full health every round. "
                        "On the card when the battle has a tournament."),
+    "battle_simple": ("BATTLE SIMPLE COLORS", "Battle Simple Colors", "battlesimple.cfg", 2, 2, {"onoff": True},
+                      "On: each player has one color, whichever fighter they pick",
+                      "Lets the operator switch off the simplified colors. On by default. On: each player's names, borders "
+                      "and lit shots use one color. Off: they use the picked fighter's color. On the card when the "
+                      "battle has simplified colors."),
+    "battle_helper": ("BATTLE HELPER TEXT", "Battle Helper Text", "battlehelper.cfg", 2, 2, {"onoff": True},
+                      "On: a short message under each player's name says what to do",
+                      "Lets the operator switch off the helper text. On by default. On: a short message under each "
+                      "player's name says what to shoot for. On the card when the battle has helper text."),
 }
 ROW_KEYS = tuple(ROWS)
 
@@ -326,6 +341,17 @@ def tourney_on_of(project):
     return bool(_staged_raw(project).get("tournament"))
 
 
+def simple_on_of(project):
+    """Round 20: whether the project's battle has simplified colours (the BATTLE SIMPLE COLORS row goes on then)."""
+    return bool(_staged_raw(project).get("simple_on"))
+
+
+def helper_on_of(project):
+    """Round 20: whether the project's battle has helper text to show (the BATTLE HELPER TEXT row goes on then)."""
+    raw = _staged_raw(project)
+    return bool(raw.get("helper_on")) and any(helper_words(raw))
+
+
 def combo_on_of(project):
     """PAD-2169: whether the project's battle has a combo phase (the BATTLE COMBO PHASE row goes on only then)."""
     if not project:
@@ -343,7 +369,9 @@ def row_keys_of(project):
     """PAD-2169: the :data:`ROWS` the card gets for *project*'s battle, in order (no combo row without combos)."""
     return tuple(k for k in ROW_KEYS
                  if (k != "battle_combo" or combo_on_of(project)) and (k != "battle_allies" or allies_on_of(project))
-                 and (k != "battle_tourney" or tourney_on_of(project)))
+                 and (k != "battle_tourney" or tourney_on_of(project))
+                 and (k != "battle_simple" or simple_on_of(project))
+                 and (k != "battle_helper" or helper_on_of(project)))
 
 
 def row_cfg_text(key, setting):
@@ -646,6 +674,17 @@ def _int(v, lo, hi, dflt):
     return max(lo, min(hi, v))
 
 
+def _at(v, k):
+    """Item *k* of the list *v*, None when there is none."""
+    return v[k] if isinstance(v, (list, tuple)) and k < len(v) else None
+
+
+def helper_words(cfg):
+    """Round 20: each player's helper message; player 2's left blank is player 1's."""
+    one, two = (_clip(_words(_at(cfg.get("helper"), k)), HELPER_MAX) for k in range(2))
+    return one, two or one
+
+
 def _colour(v, dflt="#ffffff"):
     v = str(v or "").strip()
     return v.lower() if re.fullmatch(r"#[0-9a-fA-F]{6}", v) else dflt
@@ -870,6 +909,10 @@ def _clean(cfg):
         "allies_on": bool(cfg.get("allies_on")),                   # round 18
         "allies": out_a,
         "tournament": bool(cfg.get("tournament")),
+        "simple_on": bool(cfg.get("simple_on")),                   # round 20
+        "simple_colors": [_colour(_at(cfg.get("simple_colors"), k), SIMPLE_DEFAULTS[k]) for k in range(2)],
+        "helper_on": bool(cfg.get("helper_on")),
+        "helper": [_clip(_words(_at(cfg.get("helper"), k)), HELPER_MAX) for k in range(2)],
     }
 
 
@@ -977,6 +1020,11 @@ def picture_name(side, index):
     return "f%d_%d" % (side + 1, index + 1)
 
 
+def simple_picture_name(side, index):
+    """Round 20: the drawn card of a fighter with no picture, in its player's simplified colour."""
+    return picture_name(side, index) + "s"
+
+
 def sprite_picture_name(side, index, state):
     """The picture set's name for a fighter's animation sheet (*state* one of :data:`SPRITE_STATES`)."""
     return "s%d_%d_%s" % (side + 1, index + 1, state)
@@ -1035,6 +1083,10 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
     if cfg.get("loading"):                                       # PAD-2200: the loading picture's least seconds
         L.append("loading %d" % cfg.get("loading_secs", LOADING_DEFAULT))
     L.append("outline %s" % dict((k, h) for k, _l, h in OUTLINES)[cfg["outline"]])   # round 16: the text's rim
+    if cfg["simple_on"]:                                         # round 20: one colour a player
+        L.append("simple %s %s" % tuple(_rgb(c) for c in cfg["simple_colors"]))
+    if cfg["helper_on"]:
+        L.extend("helper %d %s" % (k + 1, w) for k, w in enumerate(helper_words(cfg)) if w)
     L.extend(_round_lines(cfg, shot_masks))
     for mask, name in inserts:
         if mask and name:
@@ -1057,6 +1109,8 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
             L.append("special %d %d %d %d" % (k + 1, i + 1, sp["hold"] * 1000, int(sp["shake"])))
             if not f.get("picture"):                     # PAD-2169: the app draws its card; the battle writes
                 L.append("drawn %d %d" % (k + 1, i + 1))   # the ability on it while BATTLE ABILITIES is On
+                if cfg["simple_on"]:                     # round 20: the same card in the simplified colour
+                    L.append("spic %d %d %s" % (k + 1, i + 1, simple_picture_name(k, i)))
     for a in anims:
         L.append("anim %d %d %s %s %d %d %d %d %d %d" % (a[0] + 1, a[1] + 1, a[2], a[3], a[4], a[5], a[6], a[7],
                                                         int(round(a[8])), int(bool(a[9]))))
@@ -1375,6 +1429,7 @@ def page_state(project, game, port_text):
         "loading_min": LOADING[0], "loading_max": LOADING[1],
         "colour_presets": [{"value": c, "label": n} for c, n in PRESET_COLOURS],
         "outlines": [{"value": k, "label": n} for k, n, _h in OUTLINES],
+        "helper_max": HELPER_MAX,                                              # round 20
         "font_parts": [{"key": k, "label": n} for k, n in FONT_PARTS],
         "font_faces": [{"value": k, "label": n} for k, n, _p in FONT_FACES if k == "standard" or face_file(k)]
                       + [{"value": v, "label": "%s (not on this computer: Standard is used)" % dict(

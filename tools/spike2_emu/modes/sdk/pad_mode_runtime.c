@@ -16755,6 +16755,29 @@ int pm_challenge_folder(unsigned slot, const char *words)
     return 1;
 }
 
+/* PAD-2078 round 20 (DoomWalrus666: "Go to Split Flipper, press Action, Choose Tournament in the sub-menu, press Action
+ * again to confirm. If no selection is made, default to Normal"): the challenge `slot` is another way to play the
+ * challenge `base`, both the calling mode's. The start menu shows base only; Action on it opens NORMAL and the versions'
+ * `words`, the flippers walk them, Action takes one and Start begins it (frame_ver_*, below). A menu that lists every
+ * challenge as an entry of its own, or no known Action button: slot stays an entry of its own. No words: undone */
+static unsigned char own_version_of[N_OWN_CHALLENGE];        /* 1 + the base's own slot, 0 none */
+static char own_version_words[N_OWN_CHALLENGE][24];
+int pm_challenge_version(unsigned slot, unsigned base, const char *words)
+{
+    unsigned k = slot - CHALLENGE_OWN, b = base - CHALLENGE_OWN;
+    char w[40];
+    if (slot < CHALLENGE_OWN || k >= N_OWN_CHALLENGE || !own_challenge[k].fn || own_challenge[k].by != current) return 0;
+    if (!words || !*words) { own_version_of[k] = 0; return 1; }
+    if (base < CHALLENGE_OWN || b >= N_OWN_CHALLENGE || b == k || !own_challenge[b].fn
+        || own_challenge[b].by != current || own_version_of[b]) return 0;
+    challenge_words(w, words);
+    str_copy(own_version_words[k], sizeof own_version_words[k], w, sizeof own_version_words[k] - 1);
+    own_version_of[k] = (unsigned char)(b + 1);
+    say("challenge %u (%s): the %s version of %s on the start menu", slot, own_challenge[k].name, own_version_words[k],
+        own_challenge[b].name);
+    return 1;
+}
+
 void pm_challenge_release(unsigned slot)
 {
     if (slot >= CHALLENGE_OWN && slot < CHALLENGE_OWN + N_OWN_CHALLENGE) {
@@ -16763,6 +16786,11 @@ void pm_challenge_release(unsigned slot)
             say("challenge %u (%s): taken out of the game's start menu", slot, own_challenge[k].name);
             own_challenge[k].fn = 0; own_challenge[k].by = 0;
             own_challenge[k].launch = 0;
+            {                                                /* PAD-2078 round 20: no version of it, nor it one */
+                unsigned v;
+                own_version_of[k] = 0;
+                for (v = 0; v < N_OWN_CHALLENGE; v++) if (own_version_of[v] == k + 1u) own_version_of[v] = 0;
+            }
             if (!own_placed[k]) own_challenge[k].folder[0] = 0;   /* PAD-1715; the map's place kept (Simon, 2026-12-21) */
             if (own_pending == (int)k) own_pending = -1;
         }
@@ -20140,6 +20168,117 @@ static const char *frame_open_help(void)
     return flist_box_of(par, frame_path + last);
 }
 
+/* ---- PAD-2078 round 20: a challenge's versions (pm_challenge_version) - the step Action opens on its entry --------- */
+#define FVER_FLIP_MS 1500ul                  /* the entry's line takes turns */
+static const char *sty_hint_words(int open, int taken);   /* PAD-1449 round 4, below: the same words */
+static struct {
+    int base;                                /* 1 + the own slot of the entry shown that has versions, 0 none */
+    int open, at;                            /* the step is up; the version it shows (0 NORMAL) */
+    int taken;                               /* 1 + the version Action took, 0 none */
+    unsigned long walk_ms;
+} fver;
+
+/* the own slot the versions of entry `k` hang on (a timed length's: its own challenge's) */
+static int frame_ver_root(int k) { return own_base[k] ? own_base[k] - 1 : k; }
+static int frame_is_version(int k) { return own_version_of[frame_ver_root(k)] != 0; }
+/* how many versions entry `k` has beside NORMAL; with `at` 1.. the slot of that one goes in *slot */
+static int frame_versions(int k, int at, int *slot)
+{
+    int v, n = 0, root = frame_ver_root(k);
+    for (v = 0; v < N_OWN_CHALLENGE; v++)
+        if (own_version_of[v] == root + 1 && own_challenge[v].fn && ++n == at && slot) *slot = v;
+    return n;
+}
+
+static void frame_ver_reset(const char *why)
+{
+    if (fver.open || fver.taken > 1) say("challenge menu: the version step starts over - NORMAL (%s)", why);
+    fver.base = fver.open = fver.at = fver.taken = 0;
+}
+
+/* the live menu shows an entry with versions: Action is the step's */
+static int frame_ver_live(void)
+{
+    return fver.base && frame_on && frame_moving >= 0 && frame_ms && pm_ms() - (frame_ms & ~1ul) <= 1000ul;
+}
+
+/* the entry the menu shows now: own slot `k`, or -1 one without versions. A change of entry forgets the pick */
+static void frame_ver_entry(int k)
+{
+    int base = k >= 0 && frame_versions(k, 0, 0) > 0 ? k + 1 : 0;
+    if (base == fver.base) return;
+    frame_ver_reset("another entry");
+    fver.base = base;
+    fver.walk_ms = pm_ms();
+}
+
+/* the version Start plays: the one shown while the step is up, else the one taken, else NORMAL (0) */
+static int frame_ver_now(void) { return fver.open ? fver.at : fver.taken ? fver.taken - 1 : 0; }
+static int frame_ver_pick(int k)
+{
+    int slot = k;
+    if (fver.base == k + 1 && frame_ver_now() > 0) (void)frame_versions(k, frame_ver_now(), &slot);
+    return slot;
+}
+
+static const char *frame_ver_words(int at)
+{
+    int slot = -1;
+    if (at > 0) (void)frame_versions(fver.base - 1, at, &slot);
+    return slot >= 0 ? own_version_words[slot] : "NORMAL";
+}
+
+/* the entry's small line: the version and what the buttons do, in turns (`name` 0: the entry's name stands above it) */
+static const char *frame_ver_line(const char *name)
+{
+    unsigned long ph = (pm_ms() - fver.walk_ms) / FVER_FLIP_MS;
+    if (fver.open) return ph % 2ul ? "ACTION SELECTS" : frame_ver_words(fver.at);
+    if (fver.taken) {
+        ph %= name ? 3ul : 2ul;
+        return ph == 0ul ? frame_ver_words(fver.taken - 1) : ph == 1ul ? "START TO PLAY" : name;
+    }
+    return name && !(ph % 2ul) ? name : "ACTION TO CHOOSE";
+}
+
+/* the menu's frame, before its own step: 1 = the version step is up and has the flippers (both held: shut) */
+static int frame_ver_step(pm_reg *buttons, unsigned lbit, unsigned rbit)
+{
+    int n, w = ((*buttons & rbit) != 0) - ((*buttons & lbit) != 0);
+    if (!fver.open) return 0;
+    *buttons &= ~(pm_reg)(lbit | rbit);
+    if (flist_back) {
+        flist_back = 0;
+        fver.open = 0;
+        fver.walk_ms = pm_ms();
+        say("challenge menu: BACK - the version step shut");
+        return 1;
+    }
+    if (!w) return 1;
+    n = frame_versions(fver.base - 1, 0, 0) + 1;
+    fver.at = (fver.at + w + n) % n;
+    fver.walk_ms = pm_ms();
+    say("challenge menu: %s shows %s", own_challenge[fver.base - 1].name, frame_ver_words(fver.at));
+    return 1;
+}
+
+/* Action on the entry (the switch drain; the press is kept from the game): the step opens, or takes the one shown */
+static void frame_ver_action(void)
+{
+    if (fver.open) {
+        fver.taken = fver.at + 1;
+        fver.open = 0;
+        say("challenge menu: %s %s taken - Start begins it", own_challenge[fver.base - 1].name, frame_ver_words(fver.at));
+    } else {
+        fver.at = fver.taken ? fver.taken - 1 : 0;
+        fver.open = 1;
+        frame_released = 0;                                   /* its own flippers again */
+        say("challenge menu: Action on %s - its versions (the flippers walk, Action takes one)",
+            own_challenge[fver.base - 1].name);
+    }
+    fver.walk_ms = pm_ms();
+    frame_resay = 1;
+}
+
 static void challenge_menu_frame(pm_reg *r)
 {
     unsigned char *sp = FULL_SP(r);
@@ -20187,7 +20326,8 @@ static void challenge_menu_frame(pm_reg *r)
         if (own_challenge[k].fn && (!own_challenge[k].stock || msel_shows()   /* PAD-2004: Off hides them */
                                     || FRAME_IS_COOP(own_challenge[k].stock))   /* Simon (2026-12-15): not co-op's */
             && (!FRAME_IS_COOP(own_challenge[k].stock) || frame_coop_offered(own_challenge[k].stock))
-            && !own_unused[k])                                  /* Simon (2026-12-20): left in Not used */
+            && !own_unused[k]                                   /* Simon (2026-12-20): left in Not used */
+            && !(!moved && frame_act_id() && frame_is_version(k)))   /* PAD-2078 round 20: behind its entry's Action */
             own[n++] = k;
     for (k = 1; k < n; k++) {                                   /* ... and in the file's order (own_rank) */
         int x = own[k], kx = own_rank[x] ? 2 * (int)own_rank[x] - 3 : 2 * x, y = k;
@@ -20224,6 +20364,7 @@ static void challenge_menu_frame(pm_reg *r)
     if ((unsigned long)sp != frame_sp) {                     /* a new menu: the top */
         frame_path[0] = 0;
         frame_released = 0;
+        frame_ver_reset("a new start menu");                 /* PAD-2078 round 20 */
         /* Simon (2026-12-17, emulator): taken over, the cursor never arrives from a game entry beside ours, so a menu
          * closed on its BACK step opened on it again - a new menu starts on its first entry */
         if (msel_takeover) frame_sub = 0;
@@ -20279,7 +20420,8 @@ static void challenge_menu_frame(pm_reg *r)
         on = cursor == ours_at;
     } else {
         on = cursor == ours_at;
-        if (on && !sty_menu_up()) {                          /* PAD-1449 round 2: the style step has the flippers */
+        if (on && frame_ver_step(&r[breg], lbit, rbit)) ;    /* PAD-2078 round 20: the version step has the flippers */
+        else if (on && !sty_menu_up()) {                     /* PAD-1449 round 2: the style step has the flippers */
             int lp = (r[breg] & lbit) != 0, rp = (r[breg] & rbit) != 0;
             /* Simon (2026-12-14): BACK (both flippers held, or Action on a BACK step) goes one level up; at the top it
              * hands the flippers to the start menu. The steps go round at either end */
@@ -20357,6 +20499,7 @@ static void challenge_menu_frame(pm_reg *r)
         item = back_row ? 0 : items[frame_sub];
         name = back_row ? pw_word(PW_BACK, "BACK") : item >= 0 ? own_challenge[own[item]].name
              : frame_path[0] ? frame_comp_in[own[-1 - item]] : frame_comp_top[own[-1 - item]];
+        frame_ver_entry(folders && !leaving && !back_row && item >= 0 && !own_challenge[own[item]].stock ? own[item] : -1);
         frame_shows_folder = !back_row && item < 0 ? -1 - item : -1;   /* PAD-1715: Action on it opens it */
         frame_folder_name = !back_row && item < 0 ? name : "";
         frame_shows_hold = !back_row && item >= 0 && own_challenge[own[item]].stock == FRAME_HOLD_STOCK;
@@ -20390,6 +20533,11 @@ static void challenge_menu_frame(pm_reg *r)
                     ct[k] = challenge_frame_level(n, own, folders, sub_path, sub_items, sub_comp);
                 }
             }
+            if (fver.base) {                                 /* PAD-2078 round 20: its version on the row */
+                if (fver.open || fver.taken) nm[frame_sub] = frame_ver_words(frame_ver_now());
+                if (fver.open || fver.taken || !hp[frame_sub] || !hp[frame_sub][0])
+                    hp[frame_sub] = sty_hint_words(fver.open, fver.taken);
+            }
             nm[m] = pw_word(PW_BACK, "BACK");
             kd[m] = 3;
             ct[m] = 0;
@@ -20404,7 +20552,7 @@ static void challenge_menu_frame(pm_reg *r)
         if (msg > 0 && leaving) pm_message_restore((unsigned)msg);
         else if (msg > 0 && flist_up) pm_message_set((unsigned)msg, " ");   /* under the list: blank */
         else if (msg > 0 && msel_takeover && frame_path[0])  /* Simon (2026-12-18): inside a folder, the item under */
-            pm_message_set((unsigned)msg, name);              /* the folder's name */
+            pm_message_set((unsigned)msg, fver.base ? frame_ver_line(name) : name);   /* the folder's name */
         if (msel_takeover)                                   /* Simon (2026-12-18): the picked item's help, smaller,
                                                               * on a line of its own above the button hint */
             shelp_show(leaving || listing || back_row ? 0
@@ -20416,9 +20564,11 @@ static void challenge_menu_frame(pm_reg *r)
         else if (msg > 0 && msel_takeover && item < 0 && !back_row)   /* 2026-12-18: a folder, its first option under */
             pm_message_set((unsigned)msg, frame_first_in(n, own, folders, name));
         else if (msg > 0 && msel_takeover) {                 /* 2026-12-18: nothing under an entry (its help is its own */
-            pm_message_set((unsigned)msg, " ");               /* line, shelp_show) */
+            pm_message_set((unsigned)msg, fver.base ? frame_ver_line(0) : " ");   /* line, shelp_show) */
             frame_help_now = 0;                              /* (the hint line keeps the buttons' words) */
-        } else if (msg > 0) pm_message_set((unsigned)msg, back_row ? name   /* Simon (2026-12-15): its phrases swap */
+        } else if (msg > 0 && fver.base)                     /* PAD-2078 round 20 */
+            pm_message_set((unsigned)msg, frame_ver_line(phrase_now(own_challenge[own[item]].folder, name)));
+        else if (msg > 0) pm_message_set((unsigned)msg, back_row ? name   /* Simon (2026-12-15): its phrases swap */
                                          : phrase_now(item >= 0 ? own_challenge[own[item]].folder : frame_path, name));
         /* PAD-2004 (DoomWalrus666: "the category Challenge should be called Practice"): the game's own modes PRACTICE
          * MODE put on the entry are lettered PRACTICE, a pack's challenges the game's CHALLENGE; leaving, its own */
@@ -20443,7 +20593,7 @@ static void challenge_menu_frame(pm_reg *r)
         str_copy(prev_path, sizeof prev_path, frame_path, sizeof frame_path);
         /* Simon (2026-12-13): "Start always starts a normal game" - on a folder, a placeholder or BACK no mode is
          * picked, so Start begins the game's plain game (the pick below) */
-        own_pending = back_row || item < 0 || frame_shows_hold || frame_shows_coop ? -1 : own[item];
+        own_pending = back_row || item < 0 || frame_shows_hold || frame_shows_coop ? -1 : frame_ver_pick(own[item]);
         frame_pick = own_pending >= 0;
         /* the menu applied the entry LIVE as the cursor came (the game-play mode's index, then its flags), and the
          * game's start applies that index's flags again: left on King of the Monsters, the game starts its battle with
@@ -20470,6 +20620,7 @@ static void challenge_menu_frame(pm_reg *r)
             }
         }
         frame_folder = -1;                                   /* PAD-1715: off the entry, at the top again */
+        frame_ver_reset("the cursor left the entry");        /* PAD-2078 round 20 */
         if (flist_up) flist_hide();                          /* Simon (2026-12-13): the list goes with it */
         frame_path[0] = 0;
         prev_path[0] = 0;
@@ -20598,7 +20749,7 @@ static const char *challenge_frame_hint_text(int kind)
     static const char *cut_of;                               /* Simon (2026-12-15): the help shown, cut to the line */
     static char cut[2][FRAME_HELP_HINT + 1];
     static int w;
-    if (kind && kind != 4 && frame_help_now && frame_help_now[0] && !flist_up) {
+    if (kind && kind != 4 && kind != 6 && frame_help_now && frame_help_now[0] && !flist_up) {
         if (frame_help_now != cut_of) {                      /* a new pointer each time the help changes */
             w ^= 1;
             str_copy(cut[w], sizeof cut[w], frame_help_now, FRAME_HELP_HINT);
@@ -20614,6 +20765,7 @@ static const char *challenge_frame_hint_text(int kind)
     }
     return kind == 1 ? challenge_frame_hint_words() : kind == 2 ? challenge_frame_hint_hold_words()
          : kind == 3 ? challenge_frame_hint_back_words() : kind == 5 ? challenge_frame_hint_play_words()
+         : kind == 6 ? (flist_up ? " " : sty_hint_words(fver.open, fver.taken))   /* PAD-2078 round 20 */
          : kind == 4 ? " " : 0;   /* Simon (2026-12-15): 4 the hint blank under the List - none here crashed the game (the
                                    * copy read words at 0) on a co-op entry in a List folder, emulator */
 }
@@ -20624,6 +20776,7 @@ static int challenge_frame_hint_kind(void)
 {
     if (!((frame_on ? frame_moving >= 0 : frame_moving > 0) && frame_ms && pm_ms() - (frame_ms & ~1ul) <= 1000ul))
         return 0;
+    if (frame_ver_live()) return 6;                           /* PAD-2078 round 20: an entry with versions */
     return frame_shows_folder >= 0 ? 1 : frame_shows_hold ? 2 : frame_shows_back ? 3 : flist_up ? 4   /* 4: an
                                                              * entry under the List - the game's hint blank too */
          : pw_owner(PW_HINT_PLAY) || (frame_help_now && frame_help_now[0]) ? 5 : 0;   /* Simon (2026-12-15): 5 an entry
@@ -20639,6 +20792,7 @@ static int challenge_frame_keeps(unsigned cursor, int lp, int rp)
 {
     /* Simon (2026-12-14): the steps go round - every press on the entry is its own, until BACK at its top */
     unsigned eat = 0;
+    if ((lp || rp) && frame_on && cursor == frame_ours_g && fver.open) return 1;   /* PAD-2078 round 20 */
     if (!(lp || rp) || !frame_on || cursor != frame_ours_g || frame_m_g <= 0 || sty_menu_up() || frame_released) return 0;
     if (frame_can_back()) return 1;
     (void)challenge_frame_step(frame_m_g, frame_sub, lp, rp, &eat);   /* PR #101 review: no way back - past an end leaves */
@@ -20658,6 +20812,7 @@ static void challenge_frame_stale(void)
     own_pending = -1;
     frame_pick = 0;
     frame_on = 0;
+    frame_ver_reset("the menu is gone");
     frame_folder = -1;
     frame_path[0] = 0;
     frame_shows_folder = -1;
@@ -26930,6 +27085,7 @@ static unsigned sty_menu_kind(void)
                                                 tm.kind == TEAM_TEAMS)))
         return 0u;                                            /* Simon: ALTERNATIVE MODES On - no version step */
     if (sty_grid_closes(tm.pending ? tm.kind : tm.own)) return 0u;   /* Nathan: one style ticked (or none) - no step */
+    if (!tm.pending && frame_ver_live()) return 0u;           /* PAD-2078 round 20: the entry has a step of its own */
     if (tm.pending)
         return tm.kind == 1u || tm.kind == 3u || tm.kind == 4u || tm.kind == 5u || tm.kind == TEAM_TEAMS ? tm.kind : 0u;
     return tm.own;
@@ -27416,6 +27572,11 @@ static int challenge_frame_edge(unsigned id, int press)
     if (!press) {
         if (id && id == frame_eat_id) frame_eat_id = 0;
         return 0;
+    }
+    if (id && id == frame_act_id() && frame_ver_live() && !sty_menu_up()) {   /* PAD-2078 round 20 */
+        frame_eat_id = id;
+        frame_ver_action();
+        return 1;
     }
     if (id && id == frame_act_id() && fact_entry_none && frame_on && !frame_released && !sty_menu_up()
         && frame_ms && pm_ms() - (frame_ms & ~1ul) <= 500ul
@@ -40971,7 +41132,7 @@ int pm_video_modes(void)
 #else
 #define CFGSET_DIR "/usr/local/padmode/"
 #endif
-static struct { char name[32]; pm_addr at; } cfgset[8];
+static struct { char name[32]; pm_addr at; } cfgset[24];        /* the battle alone has 9 (round 20: the 9th was refused) */
 static unsigned cfgset_n;
 
 static pm_addr cfgset_load(const char *name)
@@ -45050,7 +45211,8 @@ static void flist_show(const char *path, int m, int sub, const char **names, con
     int hk = fholdbar && fbar_menu ? fhold_steps() : 0, fl = fholdbar && fbar_menu ? fback_flash() : 0,
         secs = flist_timer ? fmenu_secs : -1;
     float see = (float)flist_see / 100.0f;                  /* Simon (2026-12-19): how solid the panel is */
-    pm_snprintf(key, sizeof key, "%s#%d#%d#%d#%d#%d", path, sub, m, hk, fl, secs);
+    pm_snprintf(key, sizeof key, "%s#%d#%d#%d#%d#%d#%d", path, sub, m, hk, fl, secs,
+                fver.base ? 1 + fver.open + 2 * fver.taken + 64 * fver.at : 0);   /* PAD-2078 round 20 */
     if (flist_up && str_eq(key, flist_key)) return;
     if (!flist_font()) return;
     current = &drawn_owner;

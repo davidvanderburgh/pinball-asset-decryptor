@@ -117,7 +117,8 @@ DoomWalrus666 asked for a Mind Control ability, allies, and a tournament as a su
   flipper), every few hits, falling behind, or a knockout save. It comes in 1-3 times. Its own picture (200x200 in the
   set, `a<side>_<n>`) and sound (a call, after the fighters' sounds). Author tick box Allies (off by default) and the
   operator row BATTLE ALLIES (`battleallies.cfg`, On by default).
-- Tournament: a second start menu entry, BATTLE TOURNAMENT, in a folder named after the battle (`pm_challenge_folder`).
+- Tournament: a step of the battle's start menu entry (round 20, `pm_challenge_version`): Action opens NORMAL /
+  TOURNAMENT, Action takes one, Start alone is NORMAL. No Action button known: an entry of its own, BATTLE TOURNAMENT.
   Each player picks 3 fighters in order and uses one per round; health is full each round; more rounds won wins,
   then more health left over the rounds. The combo winner gets a power head start instead of health. It ends early
   when the lead can't be caught. Author tick box Tournament (off by default), operator row BATTLE TOURNAMENT

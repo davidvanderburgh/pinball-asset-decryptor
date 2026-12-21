@@ -560,14 +560,7 @@ def shown_tree(project, challenges=None):
             walk(n.get("items") or [])
     walk(tree)
     walk(unused)
-    battle = battle_challenges(project)
-    if battle and len(battle) > 1 and battle[0]["name"] not in placed and battle[1]["name"] not in placed:
-        # the battle with its tournament: the card puts both in a folder of the battle's name (battle_mode.c
-        # tourney_sync) - the map shows that folder, so the player sees what the map shows
-        folder = battle[0]["folder"]
-        if not [n for _p, n in _walk(tree) if n.get("kind") == "folder" and n["name"] == folder]:
-            tree.append({"name": folder, "kind": "folder", "items": []})
-    for c in list(challenges or []) + battle:
+    for c in list(challenges or []) + battle_challenges(project):
         name = pmode_name(c.get("name"))
         if not name or name in placed:
             continue
@@ -579,25 +572,35 @@ def shown_tree(project, challenges=None):
     return tree
 
 
-#: battle_mode.c TOURNEY_WORDS: the tournament's own start menu entry
+#: battle_mode.c TOURNEY_WORDS: the tournament's own entry on a map kept before round 20 (PAD-2078)
 BATTLE_TOURNEY = "BATTLE TOURNAMENT"
 
 
-def battle_folder(title):
-    """The folder battle_mode.c (tourney_sync) puts the battle and its tournament in: its title, at most 23 letters,
-    cut at a whole word."""
-    t = str(title or "")
-    if len(t) > 23 and t[23] != " ":
-        cut = t[:23].rfind(" ", 0, 23)
-        t = t[:cut] if cut > 0 else t[:23]
-    return name_of(t[:23])
+def without_tourney(tree):
+    """PAD-2078 round 20: *tree* without the tournament's own entry - it is a step of the battle's entry now (Action on
+    it: battle_mode.c tourney_sync). The folder PAD had put the two in goes too, when only the battle is left in it."""
+    out = []
+    for n in tree:
+        if n.get("kind") == "pmode" and (n.get("orig") or n["name"]) == BATTLE_TOURNEY:
+            continue
+        if n.get("kind") == "folder":
+            items = without_tourney(n["items"])
+            held = any(k.get("kind") == "pmode" and (k.get("orig") or k["name"]) == BATTLE_TOURNEY for k in n["items"])
+            if held and not items:
+                continue
+            if held and len(items) == 1 and items[0]["kind"] == "pmode" \
+                    and (items[0].get("orig") or items[0]["name"]).startswith(n["name"]):
+                out.append(items[0])
+                continue
+            n = dict(n, items=items)
+        out.append(n)
+    return out
 
 
 def battle_challenges(project):
-    """Simon (2026-12-21: Split Flipper Battle "must be movable" on the map, as every outcome): the entries the
+    """Simon (2026-12-21: Split Flipper Battle "must be movable" on the map, as every outcome): the entry the
     project's Split Flipper Battle (PAD-2169) adds to the start menu while it is switched on (``[{name, folder}]`` as
-    :func:`shown_tree` takes them) - its own, and the tournament's while that is on (both then in the battle's
-    folder); none when it is off."""
+    :func:`shown_tree` takes them); none when it is off. Its tournament is a step of that entry, not one of its own."""
     if not project:
         return []
     try:
@@ -607,14 +610,9 @@ def battle_challenges(project):
         from . import coop_play as CP
         game = getattr(CP.project_title(project), "game_dir", "") or ""
         title = ((SB.load(project, game) or {}).get("title") if SB.offered(game) else "") or "SPLIT FLIPPER BATTLE"
-        tourney = SB.tourney_on_of(project)
     except Exception:                                   # noqa: BLE001 - an unreadable battle: none
         return []
-    folder = battle_folder(title) if tourney else ""
-    out = [{"name": pmode_name(title[:31]), "folder": folder}]
-    if tourney:
-        out.append({"name": BATTLE_TOURNEY, "folder": folder})
-    return out
+    return [{"name": pmode_name(title[:31]), "folder": ""}]
 
 
 def _raw(project):
@@ -716,6 +714,12 @@ def game_entries(project, opts=None):
 
 
 def takeover_tree(project, raw):
+    """:func:`_takeover_tree`, without an entry PAD no longer has (:func:`without_tourney`)."""
+    tree, unused = _takeover_tree(project, raw)
+    return without_tourney(tree), without_tourney(unused)
+
+
+def _takeover_tree(project, raw):
     """Simon (2026-12-17): ``(tree, unused)`` - the start menu as PAD draws it whole, from the sidecar's record *raw*.
     A record kept since (``"v": 2``) is the tree itself (co-op's games added once, :func:`coop_due`). One kept before
     (or none: the plain menu) is read as the machine showed it: the game's own entries in the owner's order with PAD's

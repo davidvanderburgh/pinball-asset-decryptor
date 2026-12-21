@@ -66,7 +66,9 @@ struct fighter { unsigned rgb; char kind[10]; unsigned value; int autofire; char
                  char name[16]; char sub[62]; char ability[18]; char bio[182];
                  char does[100];                /* round 16: what the ability does, in a sentence */
                  unsigned size;                 /* round 11: its own size, % of the battle's (0 = 100) */
-                 unsigned hold_ms; int shake; };  /* round 11: its special move's least time on screen, its shake */
+                 unsigned hold_ms; int shake;     /* round 11: its special move's least time on screen, its shake */
+                 unsigned own;                    /* round 20: its own colour (rgb is the player's with simple colours) */
+                 char spic[12]; };                /* ... and its drawn card in the player's colour ("" none) */
 /* a fighter's own animation (PAD-2078 round 2): a sheet of frames on the set, cols across */
 enum { A_IDLE, A_HIT, A_SPECIAL, A_HURT, A_N };     /* round 10: A_HURT, the owner's picture as it is hit */
 struct anim { char pic[16]; unsigned fw, fh, cols, n, fps, loop; };
@@ -99,7 +101,7 @@ struct round { unsigned secs; char lit[8]; unsigned count, every, balls, add_bal
 enum { T_TIME, T_HEALTH, T_ACTION, T_HITS, T_BEHIND, T_KO, T_N };
 static const char *const trig_word[T_N] = { "time", "health", "action", "hits", "behind", "ko" };
 struct ally { unsigned rgb; char kind[10]; unsigned value; int trig; unsigned tval, uses; char pic[12], snd[16];
-              char name[16]; char does[100]; char when[80]; };
+              char name[16]; char does[100]; char when[80]; unsigned own; };
 #define NMUSIC 8                             /* music modes with music of their own (split_battle.MUSIC_MODES_MAX) */
 #define NSLOT 7                              /* the music parts; SLOTS */
 static struct {
@@ -130,6 +132,8 @@ static struct {
     struct ally al[2][NA];                   /* round 18: each side's allies ("ally" lines) */
     int na[2], allies_on;                    /* ... how many; "allies on" (the owner's Allies tick box) */
     int tourney_on;                          /* round 18: "tournament on" - the start menu offers the tournament too */
+    int simple_on; unsigned simple[2];       /* round 20: "simple <rgb1> <rgb2>" - one colour for all of a player's */
+    char helper[2][164];                     /* round 20: "helper <side> <words>" - the message under each name */
 } cfg;
 /* round 19 (DoomWalrus666: "all the game elements can be set differently for tournament setup"): the numbers a fight
  * plays by, a set for the normal battle and one for the tournament ("tour <line>" lines in battle.cfg; with none, the
@@ -377,7 +381,7 @@ static void parse(void)
             s = word(s, w, sizeof w); k = (unsigned)num(w);
             if (k >= 1 && k <= 2 && cfg.nf[k - 1] < NF) {
                 struct fighter *f = &cfg.f[k - 1][cfg.nf[k - 1]++];
-                s = word(s, w, sizeof w); f->rgb = (unsigned)num64(w) & 0xffffffu;
+                s = word(s, w, sizeof w); f->rgb = f->own = (unsigned)num64(w) & 0xffffffu;
                 s = word(s, f->kind, sizeof f->kind);
                 s = word(s, w, sizeof w); f->value = (unsigned)num(w);
                 s = word(s, w, sizeof w); f->autofire = (int)num(w);
@@ -432,6 +436,19 @@ static void parse(void)
             s = word(s, w, sizeof w); k = (unsigned)num(w);
             word(s, w, sizeof w); i = (unsigned)num(w);
             if (k >= 1 && k <= 2 && i >= 1 && i <= NF) drawn_f[k - 1][i - 1] = 1;
+        } else if (s_eq(w, "spic")) {      /* round 20: spic <side> <fighter> <picture>, the drawn card's simple one */
+            unsigned k, i;
+            s = word(s, w, sizeof w); k = (unsigned)num(w);
+            s = word(s, w, sizeof w); i = (unsigned)num(w);
+            if (k >= 1 && k <= 2 && i >= 1 && i <= NF) word(s, cfg.f[k - 1][i - 1].spic, sizeof cfg.f[0][0].spic);
+        } else if (s_eq(w, "simple")) {    /* round 20: simple <rgb1> <rgb2> */
+            s = word(s, w, sizeof w); cfg.simple[0] = (unsigned)num64(w) & 0xffffffu;
+            word(s, w, sizeof w); cfg.simple[1] = (unsigned)num64(w) & 0xffffffu;
+            cfg.simple_on = 1;
+        } else if (s_eq(w, "helper")) {    /* round 20: helper <side> <words> */
+            unsigned k;
+            s = word(s, w, sizeof w); k = (unsigned)num(w);
+            if (k >= 1 && k <= 2) field(s, cfg.helper[k - 1], sizeof cfg.helper[0]);
         } else if (s_eq(w, "outline")) {   /* round 16: outline <rgb> */
             word(s, w, sizeof w); cfg.outline = (unsigned)num64(w) & 0xffffffu;
         } else if (s_eq(w, "fsound")) {    /* round 16: fsound <side> <fighter> special|win|pick <cue> */
@@ -454,7 +471,7 @@ static void parse(void)
             s = word(s, w, sizeof w); i = (unsigned)num(w);
             if (k >= 1 && k <= 2 && i >= 1 && i <= NA) {
                 struct ally *a = &cfg.al[k - 1][i - 1];
-                s = word(s, w, sizeof w); a->rgb = (unsigned)num64(w) & 0xffffffu;
+                s = word(s, w, sizeof w); a->rgb = a->own = (unsigned)num64(w) & 0xffffffu;
                 s = word(s, a->kind, sizeof a->kind);
                 s = word(s, w, sizeof w); a->value = (unsigned)num(w);
                 s = word(s, w, sizeof w);
@@ -559,12 +576,14 @@ static struct {
      * (a health / behind trigger comes again only once the player is out of it), the last coming (ms) */
     int ally[2], ally_left[2], ally_armed[2];
     unsigned long ally_next[2], ally_t[2];
+    int simple, helper;                      /* round 20: one colour a player, the helper text (the operator's rows) */
     int allies;                              /* this fight has allies (the owner's and BATTLE ALLIES) */
     /* round 18: the tournament - each player's 3 fighters in order, one a round; the rounds won; the health left at
      * each round's end, added up (the tie break); the combo winner's power head start for the last round */
     int tourney, npick, picks[2][3], wins[2], tot_health[2], head[2], hits0[2], round_won;
 } b;
 
+static int pic_dot;                             /* round 20: the helper text's circle, "dot" (white: tinted) */
 static int pic_bld, pic_flame, pic_smoke;     /* round 17: the ending's "building", "flame", "smoke" */
 static int pic_load;                         /* PAD-2200: the set's "loading" picture, 0 none */
 static int set_h, font, font_t, font_n, font_x, font_ts, font_ns, font_xs, use_f, pic_f[2][NF], pic_place[NPLACE], pic_a[2][NF][A_N];
@@ -1442,7 +1461,7 @@ static int rim_left = RIM_QUADS;
  * (PM_RGB(0, 0, 0) is 0) is drawn as the nearest black there is, or black rims came out white */
 static unsigned ink(unsigned rgb) { return rgb ? rgb : PM_RGB(1, 1, 1); }
 static int glyphs(const char *s) { int n = 0; for (; *s; s++) if (*s != ' ' && (*s & 0xC0) != 0x80) n++; return n; }
-static void otext(const char *s, float x, float y, float size, int align, unsigned rgb, float a, float d)
+static void rtext(const char *s, float x, float y, float size, int align, unsigned rgb, unsigned rim, float a, float d)
 {
     static const float ox[4] = { 0.7071f, -0.7071f, -0.7071f, 0.7071f };
     static const float oy[4] = { 0.7071f, 0.7071f, -0.7071f, -0.7071f };
@@ -1453,9 +1472,13 @@ static void otext(const char *s, float x, float y, float size, int align, unsign
     if (size >= RIM_LEAST && cost <= rim_left) {
         rim_left -= cost;
         for (k = 0; k < 4; k++)
-            pm_gfx_text(f, s, x + ox[k] * t, y + oy[k] * t, size, align, ink(cfg.outline), a, d - 0.01f);
+            pm_gfx_text(f, s, x + ox[k] * t, y + oy[k] * t, size, align, ink(rim), a, d - 0.01f);
     }
     pm_gfx_text(f, s, x, y, size, align, ink(rgb), a, d);
+}
+static void otext(const char *s, float x, float y, float size, int align, unsigned rgb, float a, float d)
+{
+    rtext(s, x, y, size, align, rgb, cfg.outline, a, d);
 }
 /* round 16 (DoomWalrus666: "Have black or white outlines on text, author's choice"): every word gets the owner's
  * rim, but for words already near its colour (white words in a white rim would only smear) */
@@ -1935,9 +1958,35 @@ static void draw_stage(float dim)
     draw_fighter(1);
 }
 
+/* round 20 (DoomWalrus666: "HELPER TEXT ... white with a black outline near the Character name and power bar. A
+ * colored-in circle of the characters color should appear next to the text ... same approximate size as a letter"):
+ * under each player's panel, clear of the ally's chip at the screen's edge */
+static int helper_shows(void) { return b.helper && b.phase == P_ROUND && (cfg.helper[0][0] || cfg.helper[1][0]); }
+static void draw_helper(int s)
+{
+    float size, tx = s ? SW - 104 : 104, cx = s ? SW - 88 : 88, cy;
+    unsigned pw = 0, ph = 0;
+    int k;
+    if (!cfg.helper[s][0]) return;
+    size = fit(cfg.helper[s], 26, 366, 13);
+    rtext(cfg.helper[s], tx, 130, size, s ? PM_ALIGN_RIGHT : PM_ALIGN_LEFT, PM_RGB(255, 255, 255), PM_RGB(0, 0, 0), 1, 5.3f);
+    if (!pic_dot || !pm_gfx_picture_size(pic_dot, &pw, &ph) || !pw || !ph) return;
+    cy = 130 + size * 0.56f;
+    for (k = 0; k < 2; k++) {                      /* its black rim, then the player's colour */
+        struct pm_quad q;
+        q.pic = pic_dot; q.sx = q.sy = 0; q.sw = (float)pw; q.sh = (float)ph;
+        q.x = cx; q.y = cy; q.ax = q.ay = 0.5f; q.turn = 0; q.alpha = 1;
+        q.scale_x = q.scale_y = (k ? 20.0f : 26.0f) / (float)pw;
+        q.tint = k ? ink(fig(s)->rgb) : ink(0);
+        q.depth = 5.3f + 0.02f * (float)k; q.blend = PM_GFX_NORMAL;
+        pm_gfx_quad(&q);
+    }
+}
+
 static void draw_hud(void)
 {
     int s;
+    float dn = helper_shows() ? 30 : 0;            /* round 20: the lines under the panels make room for the helper text */
     char line[48];
     unsigned long left = b.phase == P_ROUND && b.round_ms > now_ms() - b.round_t0
                        ? b.round_ms - (now_ms() - b.round_t0) : 0;
@@ -1974,18 +2023,19 @@ static void draw_hud(void)
     if (b.phase == P_ROUND && cfg.r[b.round].swap && b.next_swap > now_ms()       /* round 9: the swap's clock */
         && b.next_swap < b.round_t0 + b.round_ms) {
         pm_snprintf(line, sizeof line, "SWAP IN %lu", (b.next_swap - now_ms() + 999) / 1000);
-        otext(line, SW / 2, 186, 26, PM_ALIGN_CENTER, b.swap_warn && blink(250) ? PM_RGB(255, 255, 255)
+        otext(line, SW / 2, 186 + dn, 26, PM_ALIGN_CENTER, b.swap_warn && blink(250) ? PM_RGB(255, 255, 255)
              : fig(!b.swap_who)->rgb, 1, 5.3f);
     }
     if (b.note_until > now_ms())
-        otext(b.note, SW / 2, 140, 40, PM_ALIGN_CENTER, b.note_rgb ? b.note_rgb : PM_RGB(255, 255, 255), 1, 5.4f);
+        otext(b.note, SW / 2, 140 + dn, 40, PM_ALIGN_CENTER, b.note_rgb ? b.note_rgb : PM_RGB(255, 255, 255), 1, 5.4f);
     for (s = 0; s < 2; s++)
         if (b.until_freeze[!s] > now_ms())
-            text(s ? "RIGHT FLIPPER FROZEN" : "LEFT FLIPPER FROZEN", s ? SW - 240 : 240, 140, 26,
+            text(s ? "RIGHT FLIPPER FROZEN" : "LEFT FLIPPER FROZEN", s ? SW - 240 : 240, 140 + dn, 26,
                  PM_ALIGN_CENTER, PM_RGB(120, 200, 255), 1, 5.4f);
         else if (b.until_mind[!s] > now_ms())      /* round 18 */
-            text(s ? "RIGHT FLIPPER MIND CONTROLLED" : "LEFT FLIPPER MIND CONTROLLED", s ? SW - 240 : 240, 140, 24,
+            text(s ? "RIGHT FLIPPER MIND CONTROLLED" : "LEFT FLIPPER MIND CONTROLLED", s ? SW - 240 : 240, 140 + dn, 24,
                  PM_ALIGN_CENTER, PM_RGB(220, 120, 255), 1, 5.4f);
+    if (dn > 0) for (s = 0; s < 2; s++) draw_helper(s);
     for (s = 0; s < 2; s++) {                      /* round 18: the ally's chip, a pip for each time it can still come */
         int a = b.ally[s], j;
         float x = s ? SW - 66 : 10;
@@ -2402,8 +2452,22 @@ static void begin_fight(void)
     font_ts = set_h ? pm_gfx_font(set_h, "title_s") : 0;
     font_ns = set_h ? pm_gfx_font(set_h, "name_s") : 0;
     font_xs = set_h ? pm_gfx_font(set_h, "text_s") : 0;
+    /* round 20 (DoomWalrus666: "all of the Player 1 character colors should match the Simplified Color choice"): the
+     * operator's BATTLE SIMPLE COLORS row, as the fight starts; Off, each fighter's and ally's own colour again */
+    b.simple = cfg.simple_on && pm_cfg_setting("battlesimple.cfg", 1) != 0;
+    b.helper = pm_cfg_setting("battlehelper.cfg", 1) != 0;
+    for (s = 0; s < 2; s++) {
+        for (i = 0; i < NF; i++) cfg.f[s][i].rgb = b.simple ? cfg.simple[s] : cfg.f[s][i].own;
+        for (i = 0; i < NA; i++) cfg.al[s][i].rgb = b.simple ? cfg.simple[s] : cfg.al[s][i].own;
+    }
+    pm_log("battle: colours %s, helper text %s", b.simple ? "simple - one a player" : "each fighter's own",
+           b.helper && (cfg.helper[0][0] || cfg.helper[1][0]) ? "on" : "off");
     for (s = 0; s < 2; s++)
-        for (i = 0; i < cfg.nf[s]; i++) pic_f[s][i] = set_h ? pm_gfx_picture(set_h, cfg.f[s][i].pic) : 0;
+        for (i = 0; i < cfg.nf[s]; i++) {
+            pic_f[s][i] = set_h && b.simple && cfg.f[s][i].spic[0] ? pm_gfx_picture(set_h, cfg.f[s][i].spic) : 0;
+            if (!pic_f[s][i]) pic_f[s][i] = set_h ? pm_gfx_picture(set_h, cfg.f[s][i].pic) : 0;
+        }
+    pic_dot = set_h ? pm_gfx_picture(set_h, "dot") : 0;
     for (i = 0; i < cfg.nplace; i++) pic_place[i] = set_h ? pm_gfx_picture(set_h, cfg.place_pic[i]) : 0;
     pic_load = set_h && cfg.load_s >= 0 ? pm_gfx_picture(set_h, "loading") : 0;    /* PAD-2200 */
     pic_bld = set_h ? pm_gfx_picture(set_h, "building") : 0;                      /* round 17 */
@@ -2827,32 +2891,23 @@ static void step_combo(const struct pm_input *in)
 
 /* PAD-2169: the operator's SPLIT FLIPPER BATTLE row (On by default): Off takes the battle off the start menu, On puts
  * it back. Looked at about once a second in attract, so a change in the service menu counts from the next game. */
-/* round 18 (DoomWalrus666: "the tournament ... as a sub-menu version of the split flipper item"): the tournament's
- * own entry, in a folder with the battle's, while the owner made one and the operator's BATTLE TOURNAMENT is On */
+/* round 18 (DoomWalrus666: "the tournament ... as a sub-menu version of the split flipper item"), round 20 ("Go to Split
+ * Flipper, press Action, Choose Tournament in the sub-menu, press Action again"): the tournament is a version of the
+ * battle's entry, while the owner made one and the operator's BATTLE TOURNAMENT is On. On a start menu with no such
+ * step (each challenge an entry of its own) it is an entry of its own, under these words */
 #define TOURNEY_WORDS "BATTLE TOURNAMENT"
 static void tourney_sync(int battle_on)
 {
-    char t[32];
     int on = battle_on && slot_claimed >= 0 && cfg.tourney_on && pm_cfg_setting("battletourney.cfg", 1) != 0;
-    s_cpy(t, sizeof t, cfg.title, 23);
-    int n = 0;
-    while (cfg.title[n]) n++;
-    if (n > 23 && cfg.title[23] != ' ') {           /* the folder holds 23 letters: cut at a whole word */
-        int k = 22;
-        while (k > 0 && t[k] != ' ') k--;
-        if (k > 0) t[k] = 0;
-    }
     if (on && slot_tourney < 0) {
         slot_tourney = pm_challenge_add(TOURNEY_WORDS, on_pick);
         if (slot_tourney < 0) { pm_log("battle: no room on the start menu for the tournament"); return; }
         pm_challenge_hold_serve((unsigned)slot_tourney, 1);
-        pm_challenge_folder((unsigned)slot_claimed, t);
-        pm_challenge_folder((unsigned)slot_tourney, t);
-        pm_log("battle: the tournament is on the start menu (slot %d), in the folder %s", slot_tourney, t);
+        pm_challenge_version((unsigned)slot_tourney, (unsigned)slot_claimed, "TOURNAMENT");
+        pm_log("battle: the tournament is on the start menu (slot %d), a version of %s", slot_tourney, cfg.title);
     } else if (!on && slot_tourney >= 0) {
         pm_challenge_release((unsigned)slot_tourney);
         slot_tourney = -1;
-        if (slot_claimed >= 0) pm_challenge_folder((unsigned)slot_claimed, "");
         pm_log("battle: the tournament is off the start menu");
     }
 }

@@ -105,7 +105,7 @@ def test_the_frame_walks_the_folder_and_action_on_it_opens_it():
     assert "frame_path[cut] = 0;" in frame                                     # BACK: one level up
     assert "name = back_row ? pw_word(PW_BACK, \"BACK\") : item >= 0 ? own_challenge[own[item]].name" in frame   # (List: its BACK row)
     # a folder picks no mode (Simon, 2026-12-15: nor a co-op game - co-op's own start plays it)
-    assert "own_pending = back_row || item < 0 || frame_shows_hold || frame_shows_coop ? -1 : own[item];" in frame
+    assert "own_pending = back_row || item < 0 || frame_shows_hold || frame_shows_coop ? -1 : frame_ver_pick(own[item]);" in frame
     assert "frame_folder = -1;                                   /* PAD-1715: off the entry" in frame
     assert "|| frame_resay ||" in frame                                           # the first mode of a new-opened folder said
     assert "sty_menu_hint(0);" in frame                                         # the hint line follows the folder

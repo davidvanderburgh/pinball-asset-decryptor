@@ -1719,6 +1719,9 @@ static void spark(float x, float y, float w, float h, float turn, unsigned rgb, 
 #define FIGHTER_H 380.0f                     /* a fighter's height at size 100 (its frames fit 300 x 380 there) */
 #define FIGHTER_W 300.0f
 #define FIGHTER_WMAX 600.0f                  /* round 10: the widest a fighter's frames show at size 100 */
+/* PAD-2222 (DoomWalrus666: "titles always appear over top of any characters"): the depth of the fight screen's
+ * titles, over the fighters (2 to 2.2) and everything they throw (their hits' flashes reach 4) */
+#define D_TITLE 5.0f
 static float fighter_x(int s) { return s ? SW - 330 : 330; }
 /* round 10: the owner's fighter size as a scale (2 by default), no taller than the screen above the ground.
  * round 11: times side s's fighter's own size (Ghidorah bigger than Godzilla). The tallest fighter of the battle
@@ -1932,7 +1935,7 @@ static void draw_ready(void)
     draw_stage(0.55f);
     draw_hud();
     pm_snprintf(line, sizeof line, "ROUND %d", b.round + 1);
-    text(line, 680, 250, 120, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, 2);
+    text(line, 680, 250, 120, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, D_TITLE);
     if (b.tourney) {                               /* round 18: this round's fighters */
         pm_snprintf(line, sizeof line, "%s  VS  %s", fig(0)->name, fig(1)->name);
         otext(line, 680, 366, fit(line, 30, 900, 16), PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 5.0f);
@@ -2262,18 +2265,18 @@ static void draw_ending(void)
         box(wx - 120 * z, FEET - 6, 240 * z, 14, PM_RGB(0, 0, 0), 0.5f, 1.5f);
         body(w, what, what == A_IDLE ? now - b.t0 : age, wx, wy, sc, 0, 1, 0, 2.2f, 1.0f);
         pm_snprintf(line, sizeof line, "%s WINS!", fig(w)->name);
-        otext(line, 680, 40, 72, PM_ALIGN_CENTER, fig(w)->rgb, clamp01(t - 2.0f), 3);
+        otext(line, 680, 40, 72, PM_ALIGN_CENTER, fig(w)->rgb, clamp01(t - 2.0f), D_TITLE);
         if (b.tourney) pm_snprintf(line, sizeof line, "PLAYER %d WINS THE TOURNAMENT", w + 1);   /* round 18 */
         else pm_snprintf(line, sizeof line, "PLAYER %d", w + 1);
-        text(line, 680, 130, 36, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), clamp01(t - 2.0f), 3);
+        text(line, 680, 130, 36, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), clamp01(t - 2.0f), D_TITLE);
     } else {
         draw_fighter(0);
         draw_fighter(1);
-        text("A DRAW!", 680, 60, 80, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, 3);
+        text("A DRAW!", 680, 60, 80, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, D_TITLE);
     }
     if (b.tourney) pm_snprintf(line, sizeof line, "ROUNDS WON  %d  -  %d", b.wins[0], b.wins[1]);
     else pm_snprintf(line, sizeof line, "%d  -  %d", b.health[0], b.health[1]);
-    text(line, 680, 640, 40, PM_ALIGN_CENTER, PM_RGB(230, 230, 230), 1, 3);
+    text(line, 680, 640, 40, PM_ALIGN_CENTER, PM_RGB(230, 230, 230), 1, D_TITLE);
     draw_count();
 }
 

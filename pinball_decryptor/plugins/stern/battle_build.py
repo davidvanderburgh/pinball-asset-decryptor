@@ -92,16 +92,9 @@ def game_and_port(project):
 
 
 def shot_masks(port_text):
-    """``{shot name: mask}`` from the port's ``shot 0x... Name`` lines."""
-    out = {}
-    for line in (port_text or "").splitlines():
-        parts = line.split(None, 2)
-        if len(parts) == 3 and parts[0] == "shot" and parts[1].lower().startswith("0x"):
-            try:
-                out[parts[2].strip()] = int(parts[1], 16)
-            except ValueError:
-                continue
-    return out
+    """``{shot name: mask}``, the shots a battle player can have (:func:`.split_battle.port_shots`: the port's
+    ``shot`` lines, else its playfield switches)."""
+    return dict(SB.port_shots(port_text))
 
 
 def music_plan(project, cfg):
@@ -860,24 +853,8 @@ MAP_SIZE = (220, 440)
 
 def shot_spots(port_text):
     """``{shot name: (x, y)}``, the middle of each shot's inserts on the 300 x 600 playfield (shots with none left
-    out)."""
-    import re
-    bits = {}
-    for line in (port_text or "").splitlines():
-        m = re.match(r"shot\s+(0x[0-9a-fA-F]+)\s+(.+?)\s*$", line)
-        if m:
-            bits[m.group(2)] = int(m.group(1), 16)
-    pts = {}
-    for line in (port_text or "").splitlines():
-        m = re.match(r"lamp\s+\S+\s+(0x[0-9a-fA-F]+|0)\s+.*\bat (\d+),(\d+)", line)
-        if not m:
-            continue
-        mask, x, y = int(m.group(1), 16), int(m.group(2)), int(m.group(3))
-        if mask and (x or y):
-            for name, bit in bits.items():
-                if mask & bit:
-                    pts.setdefault(name, []).append((x, y))
-    return {n: (sum(p[0] for p in v) / len(v), sum(p[1] for p in v) / len(v)) for n, v in pts.items()}
+    out; :func:`.split_battle.shot_points`)."""
+    return SB.shot_points(port_text)
 
 
 def playfield_maps(port_text, cfg):
@@ -956,7 +933,7 @@ def refresh(project, log=None):
     plan = music_plan(project, cfg)
     intros = intro_plan(project, cfg)
     sounds = sound_plan(project, cfg) + ally_sound_plan(project, cfg)     # round 18: the allies' sounds last
-    text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
+    text = SB.cfg_text(cfg, shot_masks(port_text), inserts=SB.shot_inserts(port_text), music={slot: bed for slot, bed, _s in plan},
                        gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"),
                        intros=[(k, i) for k, i, _c, _s in intros])
     pics_src = [SB.asset_path(project, f.get("picture", "")) for side in cfg["fighters"] for f in side]
@@ -998,7 +975,7 @@ def refresh(project, log=None):
     for attempt in range(6):                                # the animations shrink until the whole set fits
         sheets, anims = sprite_sheets(project, cfg, say if attempt == 0 else None, budget)
         if anims:                                           # the cfg with the sheets' frame sizes
-            text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
+            text = SB.cfg_text(cfg, shot_masks(port_text), inserts=SB.shot_inserts(port_text), music={slot: bed for slot, bed, _s in plan},
                                gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims,
                                intros=[(k, i) for k, i, _c, _s in intros])
         gfx_set.write(gfx, pics + sheets, [f for _p, f in set_fonts + small_fonts if f], premultiplied=True, fonts_first=True)
@@ -1033,7 +1010,7 @@ def refresh(project, log=None):
     more, lines = sound_files(out, sounds, CALLS_MAX - len(calls), say)   # round 16: the fighters' own sounds
     calls.update(more)
     if lines:
-        text = SB.cfg_text(cfg, shot_masks(port_text), music={slot: bed for slot, bed, _s in plan},
+        text = SB.cfg_text(cfg, shot_masks(port_text), inserts=SB.shot_inserts(port_text), music={slot: bed for slot, bed, _s in plan},
                            gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims,
                            intros=[(k, i) for k, i, _c, _s in intros],
                            sounds=[ln for ln in lines if ln[2] != "ally"],

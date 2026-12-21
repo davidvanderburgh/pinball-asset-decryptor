@@ -256,6 +256,7 @@ int pm_lights_as(unsigned owner, const char *command);    /* a specific owner id
 int pm_lamp_count(void);                                   /* how many inserts the port names */
 const char *pm_lamp_at(int i, uint64_t *shots);            /* the i-th insert's name, and its shots */
 int pm_lamp_find(const char *name);                        /* its index, or -1 */
+int pm_lamp_tie(int i, uint64_t shots);                    /* PAD-2251: insert i lights for these shots too */
 int pm_lamp_xy(int i, int *x, int *y);                     /* its place on the playfield picture (the port's
                                                               "at X,Y"; x 0-300 across, y 0-600 down); 0 = not placed */
 int pm_lamp_paint(int i, unsigned rgb);                    /* hold ONE insert solid in rgb, quietly: a light
@@ -439,6 +440,8 @@ unsigned pm_flippers_frozen(void);
  * pm_flipper_following: the flipper it follows now, -1 its own. */
 int pm_flipper_follow(unsigned flipper, int follows);
 int pm_flipper_follow_known(void);
+int pm_flipper_count(void);                       /* PAD-2251: the flippers the framework's table has, 0 unknown */
+int pm_flipper_button(unsigned flipper);          /* its button, node << 8 | input; -1 unknown */
 int pm_flipper_following(unsigned flipper);
 /* PAD-1406: THE GAME'S OWN ONE-SHOT DEVICES, for the mode that has the whole game: a toy or kicker the game fires as one
  * pulse (Uncanny X-Men's Sentinel kicking target, "sentinel_kick"), fired through the game's own function for it, at

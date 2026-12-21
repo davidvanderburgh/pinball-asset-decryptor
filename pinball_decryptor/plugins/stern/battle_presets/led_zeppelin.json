@@ -1,0 +1,215 @@
+{
+  "game": "Led Zeppelin",
+  "about": "PAD-2251: Player 1 picks a figure from Led Zeppelin's songs and album covers, player 2 picks a foe from the songs and covers; the sides are song and album figures only.",
+  "title": "SPLIT FLIPPER SONG BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR FIGURE"
+    },
+    {
+      "title": "CHOOSE YOUR FOE"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "THE HERMIT",
+        "sub": "Untitled fourth album",
+        "color": "#1fadad",
+        "bio": "The robed man with a lantern from the fourth album.",
+        "ability": {
+          "name": "LANTERN LIGHT",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "ICARUS",
+        "sub": "Swan Song logo",
+        "color": "#26bdd9",
+        "bio": "The winged figure who stands for the Swan Song label.",
+        "ability": {
+          "name": "HIGH FLIGHT",
+          "kind": "addball",
+          "value": 1
+        }
+      },
+      {
+        "name": "QUEEN OF LIGHT",
+        "sub": "The Battle of Evermore",
+        "color": "#52b4e0",
+        "bio": "A lyric figure from The Battle of Evermore.",
+        "ability": {
+          "name": "LIGHT BOW",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "THE PIPER",
+        "sub": "Stairway to Heaven",
+        "color": "#1f6bad",
+        "bio": "The piper who leads us all down the road.",
+        "ability": {
+          "name": "PIPER'S TUNE",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "THE LADY",
+        "sub": "Stairway to Heaven",
+        "color": "#266bd9",
+        "bio": "The lady who is sure that all that glitters is gold.",
+        "ability": {
+          "name": "GOLDEN GLOW",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "OLD MAN",
+        "sub": "Fourth album cover",
+        "color": "#5272e0",
+        "bio": "The old man with a bundle of sticks on the cover.",
+        "ability": {
+          "name": "SMALL FIRE",
+          "kind": "heal",
+          "value": 20
+        }
+      },
+      {
+        "name": "THE OBJECT",
+        "sub": "Presence",
+        "color": "#1f29ad",
+        "bio": "The black obelisk on the cover of Presence.",
+        "ability": {
+          "name": "BLACK MONOLITH",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "PEACE PRINCE",
+        "sub": "The Battle of Evermore",
+        "color": "#3526d9",
+        "bio": "A lyric figure from The Battle of Evermore.",
+        "ability": {
+          "name": "PEACE",
+          "kind": "freeze",
+          "value": 4
+        }
+      }
+    ],
+    [
+      {
+        "name": "HINDENBURG",
+        "sub": "First album cover",
+        "color": "#ad1f1f",
+        "bio": "The burning airship from the cover of the first album.",
+        "ability": {
+          "name": "BURNING SKY",
+          "kind": "blast",
+          "value": 30
+        }
+      },
+      {
+        "name": "GOLLUM",
+        "sub": "Ramble On",
+        "color": "#d93c26",
+        "bio": "The creature that sneaks off in Ramble On.",
+        "ability": {
+          "name": "SNEAK THIEF",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "EVIL ONE",
+        "sub": "Ramble On",
+        "color": "#e07452",
+        "bio": "A dark figure from Ramble On.",
+        "ability": {
+          "name": "DARK STEAL",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "RINGWRAITHS",
+        "sub": "The Battle of Evermore",
+        "color": "#ad521f",
+        "bio": "The black riders from The Battle of Evermore.",
+        "ability": {
+          "name": "BLACK RIDE",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "DARK LORD",
+        "sub": "The Battle of Evermore",
+        "color": "#d97c26",
+        "bio": "A lyric figure from The Battle of Evermore.",
+        "ability": {
+          "name": "DARK RIDE",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "VIKINGS",
+        "sub": "Immigrant Song",
+        "color": "#e0a752",
+        "bio": "The raiders from the land of ice and snow.",
+        "ability": {
+          "name": "HAMMER OF GODS",
+          "kind": "double",
+          "value": 15
+        }
+      },
+      {
+        "name": "THE DEVIL",
+        "sub": "No Quarter",
+        "color": "#ad851f",
+        "bio": "The figure that mocks every step in No Quarter.",
+        "ability": {
+          "name": "MOCKERY",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "STORM",
+        "sub": "Song figure",
+        "color": "#d9bc26",
+        "bio": "A storm that rolls over the songs.",
+        "ability": {
+          "name": "THUNDER",
+          "kind": "freeze",
+          "value": 5
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "STAIRWAY"
+    },
+    {
+      "name": "MISTY MOUNTAIN"
+    },
+    {
+      "name": "VALHALLA"
+    },
+    {
+      "name": "KASHMIR"
+    },
+    {
+      "name": "EVERMORE"
+    },
+    {
+      "name": "ICE AND SNOW"
+    }
+  ]
+}

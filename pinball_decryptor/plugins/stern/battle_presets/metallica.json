@@ -1,0 +1,215 @@
+{
+  "game": "Metallica Remastered",
+  "about": "PAD-2251: Song and album figures from Metallica's music fight each other; the sides are song and album figures, not the band.",
+  "title": "SPLIT FLIPPER METAL BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR HERO"
+    },
+    {
+      "title": "CHOOSE YOUR FOE"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "SANDMAN",
+        "sub": "Enter Sandman",
+        "color": "#1e66ff",
+        "bio": "The bogeyman of the song, who visits a child's dreams at night.",
+        "ability": {
+          "name": "DREAM TRAP",
+          "kind": "freeze",
+          "value": 6
+        }
+      },
+      {
+        "name": "UNFORGIVEN",
+        "sub": "The Unforgiven",
+        "color": "#3a86ff",
+        "bio": "The man in the song whose life was ruled by others.",
+        "ability": {
+          "name": "NEVER FREE",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "FADE TO BLACK",
+        "sub": "Fade to Black",
+        "color": "#4cc9f0",
+        "bio": "The ballad's lonely figure who is slowly fading into the dark.",
+        "ability": {
+          "name": "DARK FADE",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "ORION",
+        "sub": "Orion",
+        "color": "#2a9d8f",
+        "bio": "The instrumental on Master of Puppets, named for the hunter in the sky.",
+        "ability": {
+          "name": "STAR HUNTER",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "BELL TOLLS",
+        "sub": "For Whom the Bell Tolls",
+        "color": "#5390d9",
+        "bio": "The song's battlefield, where the bell rings for the fallen.",
+        "ability": {
+          "name": "TOLL THE BELL",
+          "kind": "blast",
+          "value": 15
+        }
+      },
+      {
+        "name": "ONE",
+        "sub": "One",
+        "color": "#0077b6",
+        "bio": "The wounded soldier of the song, trapped alone with his thoughts.",
+        "ability": {
+          "name": "LAND MINE",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "SEEK&DESTROY",
+        "sub": "Seek & Destroy",
+        "color": "#7aa7ff",
+        "bio": "The prowler of the Kill 'Em All song, out hunting at night.",
+        "ability": {
+          "name": "SEARCH",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "NOTHING ELSE",
+        "sub": "Nothing Else Matters",
+        "color": "#00b4d8",
+        "bio": "The calm ballad, an open heart that nothing can shake.",
+        "ability": {
+          "name": "OPEN HEART",
+          "kind": "heal",
+          "value": 25
+        }
+      }
+    ],
+    [
+      {
+        "name": "DORIS",
+        "sub": "Lady Justice, ...And Justice for All",
+        "color": "#e63946",
+        "bio": "The cracked statue of Lady Justice from the cover of ...And Justice for All.",
+        "ability": {
+          "name": "BLIND SCALES",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "ELECTRIC CHAIR",
+        "sub": "Ride the Lightning cover",
+        "color": "#ff6b35",
+        "bio": "The electric chair struck by lightning on the Ride the Lightning cover.",
+        "ability": {
+          "name": "LIGHTNING",
+          "kind": "blast",
+          "value": 35
+        }
+      },
+      {
+        "name": "PUPPETEER",
+        "sub": "Master of Puppets cover",
+        "color": "#d00000",
+        "bio": "The hands pulling strings over a field of crosses on the album cover.",
+        "ability": {
+          "name": "PULL STRINGS",
+          "kind": "mind",
+          "value": 10
+        }
+      },
+      {
+        "name": "THE HAMMER",
+        "sub": "Kill 'Em All cover",
+        "color": "#f77f00",
+        "bio": "The hammer and the pool of blood on the Kill 'Em All cover.",
+        "ability": {
+          "name": "HAMMER BLOW",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "THE SNAKE",
+        "sub": "The Black Album cover",
+        "color": "#ff4d6d",
+        "bio": "The coiled snake of the Black Album cover, on a dark background.",
+        "ability": {
+          "name": "SNAKE BITE",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "THE THING",
+        "sub": "The Thing That Should Not Be",
+        "color": "#9d0208",
+        "bio": "The sleeping horror from the deep, a nod to Lovecraft's Cthulhu.",
+        "ability": {
+          "name": "DEEP HORROR",
+          "kind": "addball",
+          "value": 1
+        }
+      },
+      {
+        "name": "HARVESTER",
+        "sub": "Harvester of Sorrow",
+        "color": "#fb5607",
+        "bio": "The grim figure of the song, born of anger and pain.",
+        "ability": {
+          "name": "REAP",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "CREEPING DEATH",
+        "sub": "Creeping Death",
+        "color": "#ffba08",
+        "bio": "The plague of the song, creeping over the land.",
+        "ability": {
+          "name": "PLAGUE",
+          "kind": "steal",
+          "value": 15
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "GRAVEYARD"
+    },
+    {
+      "name": "BEDROOM"
+    },
+    {
+      "name": "DEATH ROW"
+    },
+    {
+      "name": "COURTHOUSE"
+    },
+    {
+      "name": "NILE RIVER"
+    },
+    {
+      "name": "BATTLEFIELD"
+    }
+  ]
+}

@@ -1,0 +1,215 @@
+{
+  "game": "The Mandalorian",
+  "about": "PAD-2251: Din Djarin and his allies fight the Imperial remnant and other foes from The Mandalorian.",
+  "title": "SPLIT FLIPPER MANDO BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR ALLY"
+    },
+    {
+      "title": "CHOOSE YOUR FOE"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "DIN DJARIN",
+        "sub": "The Mandalorian",
+        "color": "#1e66ff",
+        "bio": "A Mandalorian bounty hunter in beskar armor who ends up protecting a foundling.",
+        "ability": {
+          "name": "BESKAR SHIELD",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "GROGU",
+        "sub": "The Child",
+        "color": "#3a86ff",
+        "bio": "A small green child of Yoda's species who can use the Force.",
+        "ability": {
+          "name": "FORCE PUSH",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "CARA DUNE",
+        "sub": "Former Rebel shock trooper",
+        "color": "#4cc9f0",
+        "bio": "A tough former Rebel soldier who fights beside Din Djarin.",
+        "ability": {
+          "name": "HEAVY BLASTER",
+          "kind": "blast",
+          "value": 15
+        }
+      },
+      {
+        "name": "GREEF KARGA",
+        "sub": "Guild leader, Nevarro",
+        "color": "#2a9d8f",
+        "bio": "Head of the Bounty Hunters Guild who later helps keep Nevarro safe.",
+        "ability": {
+          "name": "GUILD DEAL",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "KUIIL",
+        "sub": "Ugnaught moisture farmer",
+        "color": "#5390d9",
+        "bio": "A gruff Ugnaught who trains a blurrg to ride and helps Din Djarin.",
+        "ability": {
+          "name": "BLURRG RIDE",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "IG-11",
+        "sub": "Reprogrammed bounty droid",
+        "color": "#0077b6",
+        "bio": "A bounty droid that was reprogrammed to protect the Child.",
+        "ability": {
+          "name": "SELF DESTRUCT",
+          "kind": "blast",
+          "value": 40
+        }
+      },
+      {
+        "name": "BO-KATAN",
+        "sub": "Mandalorian warrior",
+        "color": "#7aa7ff",
+        "bio": "A Mandalorian warrior who wants to take back Mandalore.",
+        "ability": {
+          "name": "JET PACK",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "FENNEC SHAND",
+        "sub": "Elite mercenary",
+        "color": "#00b4d8",
+        "bio": "A sharp-shooting assassin who later fights alongside Din Djarin.",
+        "ability": {
+          "name": "SNIPER SHOT",
+          "kind": "blast",
+          "value": 20
+        }
+      }
+    ],
+    [
+      {
+        "name": "MOFF GIDEON",
+        "sub": "Imperial warlord",
+        "color": "#e63946",
+        "bio": "An Imperial Moff who hunts the Child and wields the Darksaber.",
+        "ability": {
+          "name": "DARKSABER",
+          "kind": "double",
+          "value": 15
+        }
+      },
+      {
+        "name": "THE CLIENT",
+        "sub": "Mysterious Imperial",
+        "color": "#ff6b35",
+        "bio": "He hires the Mandalorian to find the Child for the Empire.",
+        "ability": {
+          "name": "HIRED GUNS",
+          "kind": "addball",
+          "value": 1
+        }
+      },
+      {
+        "name": "DR PERSHING",
+        "sub": "Imperial scientist",
+        "color": "#d00000",
+        "bio": "An Imperial scientist who studies the Child for the Empire.",
+        "ability": {
+          "name": "LAB TESTS",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "DARK TROOPER",
+        "sub": "Imperial war droid",
+        "color": "#f77f00",
+        "bio": "A heavily armored droid soldier that flies and hits very hard.",
+        "ability": {
+          "name": "JET CHARGE",
+          "kind": "blast",
+          "value": 30
+        }
+      },
+      {
+        "name": "KRAYT DRAGON",
+        "sub": "Tatooine beast",
+        "color": "#ff4d6d",
+        "bio": "A huge dragon of Tatooine that lives in the desert dunes.",
+        "ability": {
+          "name": "DESERT ROAR",
+          "kind": "freeze",
+          "value": 6
+        }
+      },
+      {
+        "name": "PAZ VIZSLA",
+        "sub": "Mandalorian heavy",
+        "color": "#9d0208",
+        "bio": "A towering Mandalorian warrior of the Covert.",
+        "ability": {
+          "name": "HEAVY ARMOR",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "STORMTROOPER",
+        "sub": "Imperial soldier",
+        "color": "#fb5607",
+        "bio": "A white-armored Imperial soldier who fights in large groups.",
+        "ability": {
+          "name": "SQUAD FIRE",
+          "kind": "lightall",
+          "value": 8
+        }
+      },
+      {
+        "name": "SCOUT TROOPER",
+        "sub": "Imperial rider",
+        "color": "#ffba08",
+        "bio": "A light-armored Imperial soldier who rides a speeder bike.",
+        "ability": {
+          "name": "SPEEDER BIKE",
+          "kind": "mind",
+          "value": 5
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "NEVARRO"
+    },
+    {
+      "name": "TATOOINE"
+    },
+    {
+      "name": "SORGAN"
+    },
+    {
+      "name": "ARVALA-7"
+    },
+    {
+      "name": "MANDALORE"
+    },
+    {
+      "name": "CORUSCANT"
+    }
+  ]
+}

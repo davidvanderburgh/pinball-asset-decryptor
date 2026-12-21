@@ -1,0 +1,215 @@
+{
+  "game": "Jurassic Park",
+  "about": "PAD-2251: Player 1 picks one of the park's people, player 2 picks one of the dinosaurs, in both Jurassic Park and Jurassic Park: The Pin.",
+  "title": "SPLIT FLIPPER DINO BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR HUMAN"
+    },
+    {
+      "title": "CHOOSE YOUR DINO"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "ALAN GRANT",
+        "sub": "Paleontologist",
+        "color": "#1fadad",
+        "bio": "A paleontologist who digs for dinosaurs and dislikes children.",
+        "ability": {
+          "name": "FLARE",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "ELLIE SATTLER",
+        "sub": "Paleobotanist",
+        "color": "#26bdd9",
+        "bio": "A paleobotanist who spots the sick Triceratops and the toxic plants.",
+        "ability": {
+          "name": "PLANT LORE",
+          "kind": "heal",
+          "value": 25
+        }
+      },
+      {
+        "name": "IAN MALCOLM",
+        "sub": "Chaos theorist",
+        "color": "#52b4e0",
+        "bio": "A mathematician who warns that life finds a way.",
+        "ability": {
+          "name": "CHAOS THEORY",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "JOHN HAMMOND",
+        "sub": "Park founder",
+        "color": "#1f6bad",
+        "bio": "The founder of Jurassic Park and its dream of a living zoo.",
+        "ability": {
+          "name": "PARK TOUR",
+          "kind": "addball",
+          "value": 1
+        }
+      },
+      {
+        "name": "RAY ARNOLD",
+        "sub": "Chief engineer",
+        "color": "#266bd9",
+        "bio": "The park's chief engineer, who tries to restart the systems.",
+        "ability": {
+          "name": "REBOOT",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "ROBERT MULDOON",
+        "sub": "Game warden",
+        "color": "#5272e0",
+        "bio": "The park's game warden, who knows raptors better than anyone.",
+        "ability": {
+          "name": "HUNTING RIFLE",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "LEX MURPHY",
+        "sub": "Hammond's granddaughter",
+        "color": "#1f29ad",
+        "bio": "A computer whiz who gets the doors working again.",
+        "ability": {
+          "name": "UNIX SYSTEM",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "TIM MURPHY",
+        "sub": "Hammond's grandson",
+        "color": "#3526d9",
+        "bio": "A boy who loves dinosaurs and knows their names.",
+        "ability": {
+          "name": "DINO FACTS",
+          "kind": "double",
+          "value": 10
+        }
+      }
+    ],
+    [
+      {
+        "name": "T REX",
+        "sub": "Tyrannosaurus rex",
+        "color": "#ad1f1f",
+        "bio": "The king of the park, whose roar shakes the ground.",
+        "ability": {
+          "name": "ROAR",
+          "kind": "blast",
+          "value": 30
+        }
+      },
+      {
+        "name": "VELOCIRAPTOR",
+        "sub": "Hunter in packs",
+        "color": "#d93c26",
+        "bio": "A clever pack hunter that tests every fence.",
+        "ability": {
+          "name": "PACK HUNT",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "DILOPHOSAURUS",
+        "sub": "Frilled spitter",
+        "color": "#e07452",
+        "bio": "A spitter that opens its frill and sprays venom.",
+        "ability": {
+          "name": "VENOM SPIT",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "GALLIMIMUS",
+        "sub": "Fast runners",
+        "color": "#ad521f",
+        "bio": "A fast herd that stampedes across the plain.",
+        "ability": {
+          "name": "STAMPEDE",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "TRICERATOPS",
+        "sub": "Three-horned giant",
+        "color": "#d97c26",
+        "bio": "A calm giant with three horns.",
+        "ability": {
+          "name": "THREE HORNS",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "BRACHIOSAURUS",
+        "sub": "Gentle giant",
+        "color": "#e0a752",
+        "bio": "A gentle long-necked giant that towers over the trees.",
+        "ability": {
+          "name": "LONG NECK",
+          "kind": "heal",
+          "value": 30
+        }
+      },
+      {
+        "name": "COMPSOGNATHUS",
+        "sub": "Tiny packs",
+        "color": "#ad851f",
+        "bio": "A swarm of little biters that go for anything small.",
+        "ability": {
+          "name": "SWARM",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "SPINOSAURUS",
+        "sub": "Sail-backed hunter",
+        "color": "#d9bc26",
+        "bio": "A huge hunter with a sail on its back.",
+        "ability": {
+          "name": "SAIL RUSH",
+          "kind": "addball",
+          "value": 2
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "ISLA NUBLAR"
+    },
+    {
+      "name": "VISITOR CENTER"
+    },
+    {
+      "name": "RAPTOR PEN"
+    },
+    {
+      "name": "T REX PADDOCK"
+    },
+    {
+      "name": "CONTROL ROOM"
+    },
+    {
+      "name": "THE JUNGLE"
+    }
+  ]
+}

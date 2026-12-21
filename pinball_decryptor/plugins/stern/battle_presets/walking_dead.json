@@ -1,0 +1,215 @@
+{
+  "game": "The Walking Dead Remastered",
+  "about": "PAD-2251: Player 1 picks one of the survivors, player 2 picks a walker or one of their human enemies such as the Governor.",
+  "title": "SPLIT FLIPPER DEAD BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR SURVIVOR"
+    },
+    {
+      "title": "CHOOSE YOUR THREAT"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "RICK GRIMES",
+        "sub": "Sheriff's deputy",
+        "color": "#4f8cff",
+        "bio": "A deputy who woke from a coma into the apocalypse.",
+        "ability": {
+          "name": "LEADERSHIP",
+          "kind": "double",
+          "value": 12
+        }
+      },
+      {
+        "name": "DARYL DIXON",
+        "sub": "Crossbow hunter",
+        "color": "#2fb8c6",
+        "bio": "A skilled tracker who fights with a crossbow.",
+        "ability": {
+          "name": "CROSSBOW",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "MICHONNE",
+        "sub": "Katana fighter",
+        "color": "#36c26b",
+        "bio": "A deadly fighter with a katana.",
+        "ability": {
+          "name": "KATANA",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "CAROL",
+        "sub": "Survivor",
+        "color": "#8a5cff",
+        "bio": "Gentle on the surface and tougher than she looks.",
+        "ability": {
+          "name": "COLD NERVE",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "GLENN",
+        "sub": "Scout",
+        "color": "#3ec1e0",
+        "bio": "A quick-thinking former pizza delivery boy.",
+        "ability": {
+          "name": "QUICK THINKING",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "MAGGIE",
+        "sub": "Hershel's daughter",
+        "color": "#5f8fd0",
+        "bio": "A farm girl turned hardened survivor.",
+        "ability": {
+          "name": "HOMESTEAD",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "CARL",
+        "sub": "Rick's son",
+        "color": "#7b6cff",
+        "bio": "Rick's son, who wears his father's hat.",
+        "ability": {
+          "name": "SHARPSHOOTER",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "HERSHEL",
+        "sub": "Veterinarian",
+        "color": "#9bd22f",
+        "bio": "A kind farmer and vet who helps the group.",
+        "ability": {
+          "name": "MEDICINE",
+          "kind": "heal",
+          "value": 30
+        }
+      }
+    ],
+    [
+      {
+        "name": "THE GOVERNOR",
+        "sub": "Woodbury's leader",
+        "color": "#e04a4a",
+        "bio": "The calm and cruel leader of Woodbury.",
+        "ability": {
+          "name": "IRON RULE",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "NEGAN",
+        "sub": "Leader of the Saviors",
+        "color": "#ff8a1f",
+        "bio": "The charming and brutal leader of the Saviors.",
+        "ability": {
+          "name": "LUCILLE",
+          "kind": "blast",
+          "value": 30
+        }
+      },
+      {
+        "name": "ALPHA",
+        "sub": "Whisperers' leader",
+        "color": "#ff3b1f",
+        "bio": "The harsh leader of the Whisperers.",
+        "ability": {
+          "name": "WALKER SKIN",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "GARETH",
+        "sub": "Terminus leader",
+        "color": "#c2183a",
+        "bio": "The leader of the cannibals of Terminus.",
+        "ability": {
+          "name": "TERMINUS TRAP",
+          "kind": "freeze",
+          "value": 6
+        }
+      },
+      {
+        "name": "SAVIOR",
+        "sub": "Negan's soldier",
+        "color": "#f2c230",
+        "bio": "A soldier of the Saviors.",
+        "ability": {
+          "name": "WE ARE NEGAN",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "WALKER",
+        "sub": "Roaming dead",
+        "color": "#d9632b",
+        "bio": "A walker, slow and hungry.",
+        "ability": {
+          "name": "BITE",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "WALKER HORDE",
+        "sub": "Many walkers",
+        "color": "#ff5fa8",
+        "bio": "A huge crowd of walkers drawn by noise.",
+        "ability": {
+          "name": "HORDE",
+          "kind": "addball",
+          "value": 2
+        }
+      },
+      {
+        "name": "WELL WALKER",
+        "sub": "Stuck in a well",
+        "color": "#c9a227",
+        "bio": "A walker stuck at the bottom of a well.",
+        "ability": {
+          "name": "STENCH",
+          "kind": "heal",
+          "value": 20
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "THE FARM"
+    },
+    {
+      "name": "THE PRISON"
+    },
+    {
+      "name": "ALEXANDRIA"
+    },
+    {
+      "name": "WOODBURY"
+    },
+    {
+      "name": "TERMINUS"
+    },
+    {
+      "name": "ATLANTA"
+    }
+  ]
+}

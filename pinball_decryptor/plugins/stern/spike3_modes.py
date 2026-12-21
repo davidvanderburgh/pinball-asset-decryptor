@@ -809,7 +809,7 @@ def _history_cfg(work, setting):
 def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, ""), coop_setting=0, coop_ok=True,
          hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0, coop_rows=None,
          comp_setting=0, video_setting=0, history_setting=0, shared_cfg="", boot_cfg="", practice=None,
-         online_setting=0, scene_sets=None, image_setting=0):
+         online_setting=0, scene_sets=None, image_setting=0, battle_rows=None):
     """The project's modes for the Spike 3 games volume *reader*, built into *scratch*, or
     None when it has none this card can carry (each reason said in the log, as a Spike 2
     Write leaves modes out: the rest of the project is still written). Raises
@@ -1023,7 +1023,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                 f.write(mus.program)
             if (coop_prof is not None or hand_prof is not None or saved_setting or cvd_setting
                     or spk_setting or coop_rows or comp_setting or video_setting or history_setting
-                    or shared_cfg or boot_cfg or practice or online_setting or scn is not None):   # PAD-2141
+                    or shared_cfg or boot_cfg or practice or online_setting or scn is not None
+                    or battle_rows):                                                    # PAD-2141, PAD-2251
                 # PAD-1326: the machine runs the music modes' program, MUSIC MODE grown first and then the rows
                 # of spike3_menu.rows_wanted: CO-OP PLAY's and HANDICAP's live values are read off that same grow
                 # (PAD-1607: and COLOR BLIND's and SPOKEN SCORES')
@@ -1059,6 +1060,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                     shared_cfg = MS.shared_cfg_text(_placed)
                 if boot_cfg:
                     boot_cfg = spike3_menu.boot_cfg_text(_placed)
+                if battle_rows:                                # PAD-2251: the battle's rows, the same grow's
+                    battle_rows = {k: live[k] for k in battle_rows if live.get(k)}
                 if practice:                                   # PAD-2141: PRACTICE MODE's rows, the same grow's
                     practice = {k: live[k] for k in practice if live.get(k)}
                     if not practice.get(MS.MODE_SELECT):
@@ -1138,6 +1141,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
 
     def scan_card(names):
         return MW.CV_scene_counts(reader, var_prof.game_dir, names) if var_prof is not None else {}
+    from . import split_battle as SB                # PAD-2251: the battle's rows' cfg files
     result = MW.plan(project, hud, bank, game_raw,
                      os.path.join(scratch, "modes"), sound_ok=(False, "a Spike 3 card"), log=log,
                      end_sound=None, own_sounds=used, code_ok=True, arch="a64",
@@ -1160,6 +1164,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      video_setting=video_setting, menu_prof=_menu_prof(project, history_setting, shared_cfg, boot_cfg, practice),
                      wifi_qr=wqr_prof is not None, wifi_qr_prof=wqr_prof,             # PAD-2143
                      dex=dex_text, dex_prof=dex_prof,                                 # PAD-2177
+                     battle_idle_setting=(battle_rows or {}).get(SB.IDLE_KEY, 0),      # PAD-2251
+                     battle_row_settings={k: v for k, v in (battle_rows or {}).items() if k in SB.ROW_KEYS},
                      scenes=scenes_staged if scenes_staged[0] else None, scenes_prof=scenes_prof,   # PAD-2144
                      read_card=read_card, scan_card=scan_card)
     if result is None:

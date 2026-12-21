@@ -1,0 +1,215 @@
+{
+  "game": "Iron Maiden: Legacy of the Beast",
+  "about": "PAD-2251: Player 1 picks an Eddie from the album covers, player 2 picks one of the foes and monsters from those covers.",
+  "title": "SPLIT FLIPPER EDDIE BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR EDDIE"
+    },
+    {
+      "title": "CHOOSE YOUR FOE"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "PUNK EDDIE",
+        "sub": "Iron Maiden (1980)",
+        "color": "#1fadad",
+        "bio": "The first Eddie, a snarling face from the first album.",
+        "ability": {
+          "name": "PUNK SNARL",
+          "kind": "blast",
+          "value": 15
+        }
+      },
+      {
+        "name": "KILLER EDDIE",
+        "sub": "Killers (1981)",
+        "color": "#26bdd9",
+        "bio": "A wild-eyed Eddie with a bloody axe and nothing to lose.",
+        "ability": {
+          "name": "AXE SWING",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "PUPPET MASTER",
+        "sub": "The Number of the Beast (1982)",
+        "color": "#52b4e0",
+        "bio": "Eddie pulls the strings of the Devil himself.",
+        "ability": {
+          "name": "STRING PULL",
+          "kind": "mind",
+          "value": 10
+        }
+      },
+      {
+        "name": "ASYLUM EDDIE",
+        "sub": "Piece of Mind (1983)",
+        "color": "#1f6bad",
+        "bio": "Locked in a padded cell and a straitjacket, with a scar on his head.",
+        "ability": {
+          "name": "PADDED CELL",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "PHARAOH EDDIE",
+        "sub": "Powerslave (1984)",
+        "color": "#266bd9",
+        "bio": "Eddie as an Egyptian pharaoh among the temple statues.",
+        "ability": {
+          "name": "CURSE",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "CYBORG EDDIE",
+        "sub": "Somewhere in Time (1986)",
+        "color": "#5272e0",
+        "bio": "A future Eddie with machine parts and a laser rifle.",
+        "ability": {
+          "name": "LASER RIFLE",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "SEVENTH SON",
+        "sub": "Seventh Son of a Seventh Son (1988)",
+        "color": "#1f29ad",
+        "bio": "Eddie floats above the ice, half real and half dream.",
+        "ability": {
+          "name": "ICE VISION",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "MAYAN EDDIE",
+        "sub": "The Book of Souls (2015)",
+        "color": "#3526d9",
+        "bio": "A warrior Eddie dressed in the style of the Mayans.",
+        "ability": {
+          "name": "SUN RITUAL",
+          "kind": "heal",
+          "value": 20
+        }
+      }
+    ],
+    [
+      {
+        "name": "THE DEVIL",
+        "sub": "The Number of the Beast (1982)",
+        "color": "#ad1f1f",
+        "bio": "The horned fiend whose strings Eddie pulls on the cover.",
+        "ability": {
+          "name": "HELLFIRE",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "THE BEAST",
+        "sub": "Number of the Beast",
+        "color": "#d93c26",
+        "bio": "The monster named in the album's title song.",
+        "ability": {
+          "name": "BEAST ROAR",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "ANUBIS",
+        "sub": "Powerslave (1984)",
+        "color": "#e07452",
+        "bio": "Jackal-headed god of the dead, in stone around the pharaoh.",
+        "ability": {
+          "name": "SOUL WEIGH",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "TREE FIEND",
+        "sub": "Fear of the Dark (1992)",
+        "color": "#ad521f",
+        "bio": "A creature that haunts a lonely tree.",
+        "ability": {
+          "name": "DARK ROOTS",
+          "kind": "freeze",
+          "value": 4
+        }
+      },
+      {
+        "name": "THE REAPER",
+        "sub": "Dance of Death (2003)",
+        "color": "#d97c26",
+        "bio": "A hooded figure of death who leads a dance.",
+        "ability": {
+          "name": "DEATH DANCE",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "SPACE ALIEN",
+        "sub": "The Final Frontier (2010)",
+        "color": "#e0a752",
+        "bio": "A monster from deep space.",
+        "ability": {
+          "name": "ALIEN CLAWS",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "WICKER MAN",
+        "sub": "The Wicker Man",
+        "color": "#ad851f",
+        "bio": "A burning giant of woven wood.",
+        "ability": {
+          "name": "BURNING",
+          "kind": "addball",
+          "value": 1
+        }
+      },
+      {
+        "name": "ASYLUM WARDEN",
+        "sub": "Piece of Mind (1983)",
+        "color": "#d9bc26",
+        "bio": "The jailer of the padded cell.",
+        "ability": {
+          "name": "STRAITJACKET",
+          "kind": "shield",
+          "value": 10
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "HELL"
+    },
+    {
+      "name": "EGYPT"
+    },
+    {
+      "name": "THE ASYLUM"
+    },
+    {
+      "name": "DEEP SPACE"
+    },
+    {
+      "name": "MAYAN TEMPLE"
+    },
+    {
+      "name": "DARK FOREST"
+    }
+  ]
+}

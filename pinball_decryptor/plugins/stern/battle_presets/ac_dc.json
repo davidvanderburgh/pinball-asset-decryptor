@@ -1,0 +1,212 @@
+{
+  "game": "AC/DC",
+  "about": "PAD-2251: The sides are song and album figures only, with no real people: player 1 picks an album, player 2 a song figure.",
+  "title": "SPLIT FLIPPER ROCK BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR ALBUM"
+    },
+    {
+      "title": "CHOOSE YOUR SONG"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "BACK IN BLACK",
+        "sub": "Album, 1980",
+        "color": "#4f8cff",
+        "bio": "The black album with Hells Bells and Shoot to Thrill.",
+        "ability": {
+          "name": "BLACKOUT",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "HIGHWAY DEVIL",
+        "sub": "Highway to Hell, 1979",
+        "color": "#2fb8c6",
+        "bio": "The devil at the end of the road to Hell.",
+        "ability": {
+          "name": "DEVIL'S HORNS",
+          "kind": "blast",
+          "value": 25
+        }
+      },
+      {
+        "name": "LET THERE ROCK",
+        "sub": "Album, 1977",
+        "color": "#36c26b",
+        "bio": "The album of Whole Lotta Rosie and Bad Boy Boogie.",
+        "ability": {
+          "name": "LOUD AND PROUD",
+          "kind": "double",
+          "value": 12
+        }
+      },
+      {
+        "name": "HIGH VOLTAGE",
+        "sub": "Early album",
+        "color": "#8a5cff",
+        "bio": "A lightning bolt in sound, named for the electric spark.",
+        "ability": {
+          "name": "LIGHTNING BOLT",
+          "kind": "lightall",
+          "value": 15
+        }
+      },
+      {
+        "name": "POWERAGE",
+        "sub": "Album, 1978",
+        "color": "#3ec1e0",
+        "bio": "Home of Riff Raff and Sin City.",
+        "ability": {
+          "name": "POWER SURGE",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "DIRTY DEEDS",
+        "sub": "Dirty Deeds Done Dirt Cheap",
+        "color": "#5f8fd0",
+        "bio": "The hired gun of the album and its song.",
+        "ability": {
+          "name": "HIRED GUN",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "BALLBREAKER",
+        "sub": "Album, 1995",
+        "color": "#7b6cff",
+        "bio": "Home of Hard as a Rock.",
+        "ability": {
+          "name": "HARD AS A ROCK",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "TNT",
+        "sub": "Album and song",
+        "color": "#9bd22f",
+        "bio": "Dynamite, set to go off.",
+        "ability": {
+          "name": "DYNAMITE",
+          "kind": "addball",
+          "value": 1
+        }
+      }
+    ],
+    [
+      {
+        "name": "HELLS BELLS",
+        "sub": "The giant bell",
+        "color": "#e04a4a",
+        "bio": "A huge bell tolls to open the song.",
+        "ability": {
+          "name": "TOLL",
+          "kind": "mind",
+          "value": 8
+        }
+      },
+      {
+        "name": "THE CANNON",
+        "sub": "For Those About to Rock",
+        "color": "#ff8a1f",
+        "bio": "The cannons that fire the salute at the song's end.",
+        "ability": {
+          "name": "21 GUN SALUTE",
+          "kind": "blast",
+          "value": 35
+        }
+      },
+      {
+        "name": "THUNDERSTRUCK",
+        "sub": "The storm",
+        "color": "#ff3b1f",
+        "bio": "A song about a storm of thunder and lightning.",
+        "ability": {
+          "name": "LIGHTNING STORM",
+          "kind": "freeze",
+          "value": 6
+        }
+      },
+      {
+        "name": "ROSIE",
+        "sub": "Whole Lotta Rosie",
+        "color": "#c2183a",
+        "bio": "A big song with a big heart and a big riff.",
+        "ability": {
+          "name": "BIG RIFF",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "SHOOT THRILL",
+        "sub": "Shoot to Thrill",
+        "color": "#f2c230",
+        "bio": "A fast, loud song with a fast, loud riff.",
+        "ability": {
+          "name": "SHOT TO THRILL",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "FIRE YOUR GUNS",
+        "sub": "The Razors Edge",
+        "color": "#d9632b",
+        "bio": "A fast rocker that fires from the first note.",
+        "ability": {
+          "name": "RAPID FIRE",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "BIG GUN",
+        "sub": "Song",
+        "color": "#ff5fa8",
+        "bio": "A song that arrives with a bang.",
+        "ability": {
+          "name": "BIG BANG",
+          "kind": "heal",
+          "value": 25
+        }
+      },
+      {
+        "name": "RIFF RAFF",
+        "sub": "Powerage song",
+        "color": "#c9a227",
+        "bio": "A hard-driving song with a driving riff.",
+        "ability": {
+          "name": "DRIVING RIFF",
+          "kind": "steal",
+          "value": 12
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "THE STAGE"
+    },
+    {
+      "name": "THE HIGHWAY"
+    },
+    {
+      "name": "HELL"
+    },
+    {
+      "name": "THE ARENA"
+    },
+    {
+      "name": "THE STORM"
+    }
+  ]
+}

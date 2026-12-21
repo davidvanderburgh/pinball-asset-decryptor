@@ -1,0 +1,215 @@
+{
+  "game": "John Wick",
+  "about": "PAD-2251: Player 1 picks John Wick or one of his allies, player 2 picks someone from the High Table or one of its killers.",
+  "title": "SPLIT FLIPPER WICK BATTLE",
+  "sides": [
+    {
+      "title": "CHOOSE YOUR ALLY"
+    },
+    {
+      "title": "CHOOSE YOUR TARGET"
+    }
+  ],
+  "fighters": [
+    [
+      {
+        "name": "JOHN WICK",
+        "sub": "Baba Yaga",
+        "color": "#1fadad",
+        "bio": "A retired assassin pulled back in after a gang takes his dog and his car.",
+        "ability": {
+          "name": "PENCIL TRICK",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "WINSTON",
+        "sub": "Continental manager",
+        "color": "#26bdd9",
+        "bio": "The manager of the New York Continental, who keeps the rules.",
+        "ability": {
+          "name": "THE RULES",
+          "kind": "shield",
+          "value": 10
+        }
+      },
+      {
+        "name": "CHARON",
+        "sub": "Concierge",
+        "color": "#52b4e0",
+        "bio": "The Continental's calm concierge.",
+        "ability": {
+          "name": "FRONT DESK",
+          "kind": "freeze",
+          "value": 4
+        }
+      },
+      {
+        "name": "SOFIA",
+        "sub": "Casablanca manager",
+        "color": "#1f6bad",
+        "bio": "The manager of the Casablanca Continental, with her two dogs.",
+        "ability": {
+          "name": "DOG SIGNAL",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "BOWERY KING",
+        "sub": "Lord of the streets",
+        "color": "#266bd9",
+        "bio": "A leader of the city's homeless network, who keeps a pigeon watch.",
+        "ability": {
+          "name": "PIGEON WATCH",
+          "kind": "lightall",
+          "value": 10
+        }
+      },
+      {
+        "name": "MARCUS",
+        "sub": "Old friend",
+        "color": "#5272e0",
+        "bio": "An old friend and sharpshooter who helps Wick.",
+        "ability": {
+          "name": "LONG SHOT",
+          "kind": "blast",
+          "value": 15
+        }
+      },
+      {
+        "name": "AURELIO",
+        "sub": "Mechanic",
+        "color": "#1f29ad",
+        "bio": "A mechanic who looks after Wick's car.",
+        "ability": {
+          "name": "BODY SHOP",
+          "kind": "heal",
+          "value": 20
+        }
+      },
+      {
+        "name": "CAINE",
+        "sub": "Blind assassin",
+        "color": "#3526d9",
+        "bio": "A blind assassin, a friend of Wick's from the old days.",
+        "ability": {
+          "name": "BLIND SKILL",
+          "kind": "mind",
+          "value": 8
+        }
+      }
+    ],
+    [
+      {
+        "name": "VIGGO",
+        "sub": "Viggo Tarasov",
+        "color": "#ad1f1f",
+        "bio": "The Russian crime boss whose son starts it all.",
+        "ability": {
+          "name": "BIG BOSS",
+          "kind": "steal",
+          "value": 10
+        }
+      },
+      {
+        "name": "IOSEF",
+        "sub": "Viggo's son",
+        "color": "#d93c26",
+        "bio": "The reckless son who takes Wick's car and kills his dog.",
+        "ability": {
+          "name": "STOLEN CAR",
+          "kind": "double",
+          "value": 10
+        }
+      },
+      {
+        "name": "SANTINO",
+        "sub": "Santino D'Antonio",
+        "color": "#e07452",
+        "bio": "A crime lord who holds Wick's marker.",
+        "ability": {
+          "name": "THE MARKER",
+          "kind": "drain",
+          "value": 0
+        }
+      },
+      {
+        "name": "ADJUDICATOR",
+        "sub": "High Table official",
+        "color": "#ad521f",
+        "bio": "An envoy who enforces the High Table's rules.",
+        "ability": {
+          "name": "DECREE",
+          "kind": "freeze",
+          "value": 5
+        }
+      },
+      {
+        "name": "ZERO",
+        "sub": "Master of killers",
+        "color": "#d97c26",
+        "bio": "A skilled killer who trains a team of young fighters.",
+        "ability": {
+          "name": "BLADE RUSH",
+          "kind": "blast",
+          "value": 20
+        }
+      },
+      {
+        "name": "THE ELDER",
+        "sub": "Above the High Table",
+        "color": "#e0a752",
+        "bio": "The mysterious figure who stands above the High Table.",
+        "ability": {
+          "name": "FINAL WORD",
+          "kind": "mind",
+          "value": 10
+        }
+      },
+      {
+        "name": "THE MARQUIS",
+        "sub": "Vincent de Gramont",
+        "color": "#ad851f",
+        "bio": "A High Table member who wants Wick gone for good.",
+        "ability": {
+          "name": "OPEN CONTRACT",
+          "kind": "addball",
+          "value": 2
+        }
+      },
+      {
+        "name": "THE TABLE",
+        "sub": "High Table",
+        "color": "#d9bc26",
+        "bio": "The council of crime families that rules the underworld.",
+        "ability": {
+          "name": "EXCOMMUNICADO",
+          "kind": "blast",
+          "value": 30
+        }
+      }
+    ]
+  ],
+  "locations": [
+    {
+      "name": "CONTINENTAL"
+    },
+    {
+      "name": "NEW YORK"
+    },
+    {
+      "name": "RED CIRCLE"
+    },
+    {
+      "name": "OSAKA"
+    },
+    {
+      "name": "CASABLANCA"
+    },
+    {
+      "name": "PARIS"
+    }
+  ]
+}

@@ -2964,6 +2964,16 @@ class App:
                 other_card_message(assets_dir, other, original)):
             return
 
+        # Simon (2026-12-21): a replacement whose file can't be found stays in the
+        # project; the Write names them and asks before it builds without them.
+        if not again:
+            from .core import staged_changes as _sc
+            gone = _sc.missing_files(assets_dir)
+            if gone and not messagebox.askyesno(
+                    "Replacement files not found",
+                    _sc.missing_files_message(gone), icon="warning"):
+                return
+
         # Validate a manual update-version date (BOF, Auto unchecked).
         if getattr(self._current_mfr.capabilities,
                    "write_version_date", False):

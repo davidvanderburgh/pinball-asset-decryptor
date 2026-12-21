@@ -518,6 +518,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._comments_sig = None
         self._reveal_rel = None     # a slot to show once the scan lands (reveal_audio_slot)
         self._assign = {}           # rel -> replacement path
+        # recorded picks whose file can't be reached right now, kept in the project (Simon, 2026-12-21)
+        self._missing = {}
         self._loop = {}             # rel -> bool (BOF)
         self._keep = {}             # rel -> bool (JJP)
         self._level = {}            # rel -> int dB (Stern)
@@ -716,6 +718,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._slots = []
         self._by_rel = {}
         self._assign = {}
+        self._missing = {}
         self._loop = {}
         self._keep = {}
         self._level = {}
@@ -858,6 +861,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
     def clear_replace_assignments(self, assets_dir):
         from ...core import staged_changes
         self._assign = {}
+        self._missing = {}
         kept = {}
         try:
             from ...plugins.stern import stock_modes
@@ -872,6 +876,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         write them back over the sidecar the reset just cleared."""
         if "sounds" in kinds:
             self._assign = {}
+            self._missing = {}
             self._loop = {}
             self._keep = {}
             self._level = {}
@@ -1140,6 +1145,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             staged = self._load_staged_changes(scan_dir)
             self._assign = staged_changes.live_assignments(
                 staged.get("audio"), self._by_rel)
+            self._missing = staged_changes.missing_picks(
+                staged.get("audio"), self._by_rel)
             self._warn_dropped_assignments(staged.get("audio"), scan_dir)
             saved_loops = staged.get("audio_loop") or {}
             saved_keep = staged.get("audio_keep") or {}
@@ -1156,6 +1163,12 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         else:
             self._assign = {rel: rep for rel, rep in self._assign.items()
                             if rel in self._by_rel}
+            self._missing = {rel: rep for rel, rep in self._missing.items()
+                             if rel in self._by_rel}
+            for rel, rep in list(self._missing.items()):        # its drive is back
+                if os.path.isfile(rep):
+                    self._assign.setdefault(rel, rep)
+                    del self._missing[rel]
             self._modes = {rel: v for rel, v in self._modes.items()
                            if rel in self._by_rel}
             self._mode_levels = {rel: v for rel, v in self._mode_levels.items()
@@ -1524,6 +1537,12 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                     'made from wasn\'t found (%s), so it can\'t be '
                     're-applied until it\'s re-picked:\n        %s%s'
                     % (rel, "audio", why, path, hint), "info")
+            elif rel in self._by_rel:
+                # Simon (2026-12-21): kept in the project, not dropped
+                self.log(
+                    'The %s replacement for "%s" is kept, but its file can\'t '
+                    'be found (%s):\n        %s%s'
+                    % ("audio", rel, why, path, hint), "warning")
             else:
                 any_pending = True
                 self.log(
@@ -1572,13 +1591,17 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                 == self._norm(assets_dir)):
             return
         data = staged_changes.load(assets_dir)
+        # Simon (2026-12-21): a pick whose file can't be reached stays recorded
+        for rel in [r for r in self._missing if r in self._assign]:
+            del self._missing[rel]
+        picks = staged_changes.with_missing(self._assign, self._missing)
         hist = history_log.diff_assignments("audio", data.get("audio"),
-                                            self._assign)
+                                            picks)
         hist.append(history_log.diff_scalar(
             'audio  option "Trim / pad replacements to the original '
             'slot length"',
             data.get("audio_trim"), bool(self.audio_trim_var.get())))
-        data["audio"] = dict(self._assign)
+        data["audio"] = picks
         data["audio_loop"] = dict(self._loop)
         data["audio_keep"] = dict(self._keep)
         # PAD-1908: the sidecar's loudness and EQ are profile 1's, whichever profile is shown
@@ -1722,9 +1745,14 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         rel = s.rel_path
         rep = self._assign.get(rel)
         is_changed = rel in self._changed
+        gone = None if rep else self._missing.get(rel)
         if rep:
             rep_disp = os.path.basename(rep)
             tag = "ondisk" if is_changed else "picked"
+        elif gone:
+            from ...core import staged_changes
+            rep_disp = "%s %s" % (os.path.basename(gone), staged_changes.MISSING_MARK)
+            tag = "missing"
         elif self._not_on_card(rel):
             rep_disp, tag = _NOT_ON_CARD_MARK, "stray"
         elif is_changed:
@@ -1736,6 +1764,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                "loop": bool(self._loop.get(rel)),
                "keep": bool(self._keep.get(rel)),
                "lvl": self._level_disp(rel)}
+        if gone:
+            row["mt"] = staged_changes.missing_tip(gone)
         if rel in self._cut_rels and not self.audio_cut_var.get():
             row["cut"] = True               # PAD-1741
         md = self._modes.get(rel)
@@ -4053,10 +4083,10 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
 
     def _targets(self, rels=None):
         if rels is None:
-            rels = list(self._assign) + self._applied_rels()
+            rels = list(self._assign) + list(self._missing) + self._applied_rels()
         applied = set(self._applied_rels(rels))
         return [rel for rel in dict.fromkeys(rels)
-                if self._assign.get(rel) or rel in applied]
+                if self._assign.get(rel) or rel in applied or rel in self._missing]
 
     def _put_back_originals(self, rels):
         from ...core import history_log, staged_changes, staged_originals
@@ -4081,12 +4111,13 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
 
     def _clear_picks(self, rels, reselect=True):
         rels = list(dict.fromkeys(rels))
-        picks = [rel for rel in rels if rel in self._assign]
+        picks = [rel for rel in rels if rel in self._assign or rel in self._missing]
         applied = [] if self._running() else self._applied_rels(rels)
         if not picks and not applied:
             return 0
         for rel in picks:
-            del self._assign[rel]
+            self._assign.pop(rel, None)
+            self._missing.pop(rel, None)
         restored = self._put_back_originals(applied)
         self._save_staged_changes()
         gone = list(dict.fromkeys(picks + restored))

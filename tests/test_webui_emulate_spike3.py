@@ -263,6 +263,7 @@ def test_parse_s3check(text, expect):
 def test_spike3_launch_cmd_runs_the_launcher_as_root(monkeypatch):
     if sys.platform != "win32":
         pytest.skip("the WSL argv is Windows-only")
+    monkeypatch.setattr(emulate_core, "_s3_env", lambda: [])   # an ordinary install
     monkeypatch.setattr(emulate_core, "_wsl_head", lambda root=False: ["wsl.exe"] + (["-u", "root"] if root else []) + ["-e"])
     cmd = emulate_core.spike3_launch_cmd(r"D:\cards\x.raw", 3, 240, audio=True)
     assert cmd[:4] == ["wsl.exe", "-u", "root", "-e"]
@@ -274,10 +275,41 @@ def test_spike3_launch_cmd_runs_the_launcher_as_root(monkeypatch):
 def test_spike3_launch_cmd_hands_over_the_users_keyfile(monkeypatch):
     if sys.platform != "win32":
         pytest.skip("the WSL argv is Windows-only")
+    monkeypatch.setattr(emulate_core, "_s3_env", lambda: [])   # an ordinary install
     monkeypatch.setattr(emulate_core, "_wsl_head", lambda root=False: ["wsl.exe"] + (["-u", "root"] if root else []) + ["-e"])
     cmd = emulate_core.spike3_launch_cmd(r"D:\cards\x.raw", 3, 240,
                                          keyfile=r"C:\proj\padkeys.json")
     assert cmd[-2:] == ["--keyfile", "/mnt/c/proj/padkeys.json"]
+
+
+def test_spike3_commands_carry_the_rigs_label_and_hidden(monkeypatch):
+    """PAD-2254: a session's app (PAD_LABEL, hidden) hands its rig, its label
+    and hidden/muted to every s3launch.sh call - without them a session's Try
+    it opened the game and the playfield on David's desktop, labelled for
+    nobody on the board."""
+    if sys.platform != "win32":
+        pytest.skip("the WSL argv is Windows-only")
+    from pinball_decryptor.core import rigslot
+    monkeypatch.setattr(emulate_core, "_wsl_head", lambda root=False: ["wsl.exe"] + (["-u", "root"] if root else []) + ["-e"])
+    monkeypatch.setattr(emulate_core, "_board_env", lambda: [])
+    monkeypatch.setenv("PAD_SLOT", "1")
+    monkeypatch.setenv("PAD_LABEL", "PAD-2251")
+    monkeypatch.setenv("PAD_HIDDEN", "1")
+    monkeypatch.delenv("PAD_AUDIO", raising=False)
+    cmd = emulate_core.spike3_launch_cmd(r"D:\cards\x.raw", 1, 240)
+    assert cmd[:5] == ["wsl.exe", "-u", "root", "-e", "env"]
+    env = cmd[5:cmd.index("bash")]
+    assert "PAD_SLOT=1" in env and "PAD_LABEL=PAD-2251" in env
+    assert env[-3:] == ["PAD_HIDDEN=1", "PAD_VISIBLE=0", "PAD_AUDIO=0"]   # last: they win
+    assert cmd[cmd.index("bash") + 1].endswith("/spike3_emu/s3launch.sh")
+    assert emulate_core.spike3_stop_cmd(1)[4] == "env"
+    # David's own app (no label, not a session's): seen, as before
+    monkeypatch.setenv("PAD_HIDDEN", "0")
+    monkeypatch.delenv("PAD_LABEL")
+    monkeypatch.delenv("PAD_SLOT")
+    monkeypatch.delenv("PAD_TICKET", raising=False)
+    assert emulate_core._s3_env() == ["PAD_HIDDEN=0"] + (
+        ["PAD_AUDIO=0"] if rigslot.muted() else [])
 
 
 def test_spike3_keyfile_is_found_where_the_extract_unlock_left_it(tmp_path, monkeypatch):
@@ -653,3 +685,32 @@ def test_on_a_mac_the_spike3_launcher_runs_through_padbox(monkeypatch):
                              "--keyfile", "/Users/s/proj/padkeys.json"]
     assert emulate_core.spike3_check_cmd()[-2:] == ["s3launch.sh", "--check"]
     assert emulate_core.spike3_stop_cmd(1)[-3:] == ["s3launch.sh", "--stop", "1"]
+
+
+def test_a_hidden_spike3_run_opens_no_window():
+    """PAD-2254: s3run.sh puts a hidden run's game window on the rig's private
+    Xvfb and asks the app for no playfield window."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    sh = open(os.path.join(here, "..", "tools", "spike3_emu", "s3run.sh"),
+              encoding="utf-8").read()
+    block = sh[sh.index('if [ "$WINDOW" = 1 ]; then'):]
+    hid = block.index('if [ "${PAD_HIDDEN:-0}" = 1 ]; then')
+    assert 'pad_hidden_display "$SLOT"' in block[hid:hid + 400]
+    assert 'export DISPLAY=":$HID_N"' in block
+    launch = sh.index("PAD_PLAYFIELD_WINDOWS_LAUNCH")
+    guard = sh.rindex("elif", 0, launch)
+    assert '"${PAD_HIDDEN:-0}" != 1' in sh[guard:launch]
+
+
+def test_a_hidden_app_opens_no_playfield_window(monkeypatch):
+    """PAD-2254: even a rig that still asks, the session's app opens nothing."""
+    from pinball_decryptor.core import rigslot
+    monkeypatch.setattr(emulate_tab.sys, "platform", "win32")
+    monkeypatch.setattr(rigslot, "hidden", lambda: True)
+    called = []
+    monkeypatch.setattr(emulate_tab.rig, "windows_python", lambda: called.append(1) or None)
+
+    class _T:
+        _pf_proc = None
+    emulate_tab.EmulateTab._open_playfield(_T(), {"game": "pokemon_le"})
+    assert called == []

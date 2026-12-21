@@ -213,6 +213,9 @@ def hat(h):
         return "When the game: %s%s" % (h.get("event") or "?", when)
     if k == "timer_done":
         return "When %s runs out" % (h.get("timer") or "a timer")
+    if k == "var_changed":                                           # PAD-2234
+        return "When %s %s%s" % (h.get("var") or "a variable",
+                                 "changes" if h.get("test") == "any" else "becomes %s" % h.get("value"), when)
     if k == "menu_pick":                                             # PAD-1404
         return "When the player picks from %s" % (h.get("menu") or "a menu")
     if k == "video_done":                                            # PAD-1668

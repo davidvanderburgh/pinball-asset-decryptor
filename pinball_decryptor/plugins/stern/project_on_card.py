@@ -87,6 +87,30 @@ def set_coop_media(project, on):
     staged_changes.save(project, data)
 
 
+#: Simon (2026-12-21: "Behind a tick"): the Standard level carries the Split Flipper Battle's own pictures, music and
+#: sounds (the project's ``battle/`` folder, plugins/stern/split_battle.ASSET_DIR) too. Off unless ticked, as the
+#: co-op media: they are the author's own files. The battle's settings always go.
+BATTLE_KEY = "project_on_card_battle"
+
+
+def battle_media(project):
+    from ...core import staged_changes
+    try:
+        return staged_changes.load(project).get(BATTLE_KEY) is True
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
+def set_battle_media(project, on):
+    from ...core import staged_changes
+    data = staged_changes.load(project)
+    if on:
+        data[BATTLE_KEY] = True
+    else:
+        data.pop(BATTLE_KEY, None)
+    staged_changes.save(project, data)
+
+
 def wanted(project):
     """Whether a Write of *project* puts anything of the project on the card (any level but "minimum")."""
     return level(project) != "minimum"
@@ -184,7 +208,8 @@ def prepare(assets_dir, log=None, cancel=None, lvl=None):
 
 
 def _settings_dirs(assets_dir):
-    return PB.SETTINGS_DIRS + ((PB.COOP_DIR,) if coop_media(assets_dir) else ())
+    return (PB.SETTINGS_DIRS + ((PB.COOP_DIR,) if coop_media(assets_dir) else ())
+            + ((PB.BATTLE_DIR,) if battle_media(assets_dir) else ()))
 
 
 def put_on_card(output, assets_dir, log=None, cancel=None, lvl=None, prepared=None):

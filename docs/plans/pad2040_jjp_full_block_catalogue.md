@@ -10,6 +10,7 @@ coils and the panel title. Spike 2's has timers, menus, combos, light shows, the
 |---|---|---|
 | When any switch / a ball drains / the ball ends | yes | `shot()`/`idle()`; new `ball("drain"/"end")` (API 14) |
 | When a timer runs out, timers, ms left | yes | `always()` + `jm_now()` (API 14), kept by the compiler |
+| When a variable changes (PAD-2234) | yes | `always()` compares each watched variable with its last-seen copy; `start()` and a saved reload take the starting values in quietly |
 | Menus, When the player picks, item picked | yes | `jm_buttons(1)` + `button()` (API 14), text lines 10-12, `jm_hold_ball` |
 | Combos, combos in a row, shots made of a combo | yes | switch steps (JJP has no "lit shot"/"any shot" steps) |
 | Light the mode / put out / lit / could start now | yes | a lamp at a switch for the player up; `jm_can_start()` (API 14) |

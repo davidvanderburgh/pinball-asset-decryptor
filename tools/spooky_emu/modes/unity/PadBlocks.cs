@@ -243,7 +243,8 @@ public class BProgram {
         "tstart", "tstop", "words", "hud", "ctr", "award", "panel", "snd", "music", "clip",
         "n", "v", "h", "sc", "tot", "sl", "b", "p", "tl", "cc", "cs", "o",
         "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
-        "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass" };
+        "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
+        "startn", "endn" };                                 // PAD-2240
 
     public BProgram(string text, string name) {
         Name = name;
@@ -365,6 +366,7 @@ public class BProgram {
             case "title": case "hud": s.T = x.Text(); s.Has = x.Int() != 0; s.V = Val(x); return s;
             case "words": s.T = x.Text(); s.Has = x.Int() != 0; s.V = Val(x); s.I = new long[] { x.Int() }; return s;
             case "log": s.T = x.Text(); return s;
+            case "startn": case "endn": s.T = x.Text(); return s;     // PAD-2240: another of your modes, by file name
             case "ctr": s.I = new long[] { x.Int() }; s.T = x.Text(); s.V = Val(x); return s;
             case "award": s.T = x.Text(); s.Has = x.Int() != 0; s.V = Val(x); s.T2 = x.Text(); s.I = new long[] { x.Int() }; return s;
             case "show": {
@@ -413,6 +415,7 @@ public class BPlayer {
     public const int Shows = 8, LineWords = 0, LineHud = 1, LineAward = 5, LineAwardSub = 6;
     readonly IBlocksHost h;
     public List<IBMode> Modes;
+    public List<IBMode> Every;                                   // PAD-2240: every mode, for startn / endn
     readonly HashSet<string> played = new HashSet<string>();    // "<player>|<game mode>"
     HashSet<string> gmRunning;
     int lastBalls = -1;
@@ -421,7 +424,8 @@ public class BPlayer {
 
     public BPlayer(IBlocksHost host, IEnumerable<IBMode> modes) {
         h = host;
-        Modes = modes.Where(m => m.Blocks != null).ToList();
+        Every = modes.ToList();
+        Modes = Every.Where(m => m.Blocks != null).ToList();
     }
 
     // ------------------------------------------------------------------ PAD-2133: saved progress
@@ -593,6 +597,19 @@ public class BPlayer {
             case "endm":
                 if (m.BRunning) h.Stop(m, "its blocks");
                 break;
+            case "startn": case "endn": {                       // PAD-2240: another of your modes
+                IBMode o = Every.FirstOrDefault(x => x.BFile != null && x.BFile.EndsWith(".mode")
+                                                     && x.BFile.Substring(0, x.BFile.Length - 5) == s.T);
+                if (o == null) { h.Log(m.BName + " asks for the mode " + s.T + ": no such mode"); break; }
+                if (s.W == "endn") {
+                    if (o.BRunning) { h.Log(m.BName + " ends the mode " + o.BName); h.Stop(o, "another mode"); }
+                    break;
+                }
+                if (o.BRunning) break;
+                if (h.Playing() && h.CanStart(o)) { h.Log(m.BName + " starts the mode " + o.BName); h.Start(o, "another mode"); }
+                else h.Log(m.BName + " asks the mode " + o.BName + " to start: it cannot start now");
+                break;
+            }
             case "pass":                        // PAD-2042: Let the game's mode run
                 if (placing) placePass = true;
                 else h.Log(m.BName + ": Let the game's mode run outside a When the game starts one of its modes script: ignored");

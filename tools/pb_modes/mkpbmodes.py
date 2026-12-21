@@ -1060,6 +1060,7 @@ def check(mode_dir, port):
             if len(w) > 1:
                 problems.append("%s: %s %s: %s fires a coil as the game built it, so a time cannot be given; "
                                 "write the coil's name alone" % (m["file"], k, m[k], port.get("title", "this game")))
+    M.asked_by_others(modes, problems)                                   # PAD-2240
     return modes, problems
 
 
@@ -1101,6 +1102,7 @@ def blocks_check(mode_dir, port, m, problems):
     names = {"switches": sorted(port.get("switch_ids") or ()), "lamps": sorted(port.get("lamp_ids") or ()),
              "sound": sorted(port.get("sound_ids") or ()), "coil_pulse": sorted(port.get("coil_ids") or ()),
              "files": sorted(f for f in os.listdir(mode_dir) if os.path.isfile(os.path.join(mode_dir, f)))}
+    names["modes"] = sorted(f[:-5] for f in names["files"] if f.endswith(".mode"))     # PAD-2240
     problems += ["%s: %s" % (m["file"], x) for x in B.problems(prog, names, port)]
 
 
@@ -1418,6 +1420,7 @@ def cfg_text(modes, port, font=None, title=None):
     for m in modes:
         out.append("mode")
         out.append("title %s" % (m.get("title") or m.get("name") or "MODE")[:47])
+        out.append("file %s" % mode_slug(m)[:47])                    # PAD-2240: startn / endn find it by this
         if (m.get("use_handicap") or "yes").strip().lower() == "no":
             out.append("hc_off 1")
         out += online_lines(m, port)                # PAD-2137

@@ -285,6 +285,11 @@ def starts_itself(program):
     return pb().starts_itself(program)
 
 
+def modes_started(program):
+    """PAD-2240: the modes (file names, no .mode) its Start the mode blocks start."""
+    return pb().modes_started(program)
+
+
 #: the game's modes that are machinery, not features: always running, or every ball (by class name)
 _NOT_FEATURE = re.compile(
     r"(?i)(controller|control|monitor|util|attract|trough|tilt|broadcast|^base|coin|replay|debug|display|light|^gi"

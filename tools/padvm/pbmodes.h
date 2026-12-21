@@ -39,6 +39,7 @@
 
 typedef struct {
     char title[48];
+    char slug[48];                                                /* PAD-2240: its .mode file's name, for startn/endn */
     int inside;                                                   /* the mode it runs inside, -1 none */
     int start[PM_SW], nstart, start_count, reset_ball, once;      /* once: 0 no, 1 a ball, 2 a game */
     int start_on;                                                 /* PM_EV_* bits */
@@ -513,6 +514,7 @@ static void pm_init(void)
             m->vhold = -1;
         } else if (!m) continue;
         else if (!strcmp(k, "title")) snprintf(m->title, sizeof m->title, "%s", v);
+        else if (!strcmp(k, "file")) snprintf(m->slug, sizeof m->slug, "%s", v);        /* PAD-2240 */
         else if (!strcmp(k, "inside")) m->inside = atoi(v);
         else if (!strcmp(k, "hc_off")) m->hc_off = atoi(v);
         else if (!strcmp(k, "online") && m->nonl < 8) {           /* PAD-2137: online <when 0-3> <count> <n> <sw|-1> */

@@ -65,7 +65,7 @@ def test_jjp_code_saves_through_a_guard_in_every_function():
 
 def test_jjp_sdk_is_api_17_with_the_three_calls():
     h = _read("tools", "jjp_emu", "modes", "sdk", "jjp_mode.h")
-    assert "#define JM_API 17 " in h
+    assert int(re.search(r"#define JM_API (\d+) ", h).group(1)) >= 17   # 17 brought these; later APIs keep them
     for f in ("long long jm_saved_get(const char *key, int player, long long dflt);",
               "void jm_saved_put(const char *key, int player, long long v);", "unsigned jm_saved_stamp(void);"):
         assert f in h

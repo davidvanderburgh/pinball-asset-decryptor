@@ -132,6 +132,9 @@ class BofModesMixin:
         choices = BM.blocks_names(port, folder)
         names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
                  "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}
+        choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in BM.list_modes(self._bof_label)
+                            if m["file"] != self._bof_file]                  # PAD-2240: Start / End another mode
+        names["modes"] = [m["slug"] for m in choices["modes"]]
         return {"program": prog, "choices": choices, "cpp": "",
                 "problems": BM.ms().spk().problems(prog, names, port), "code": self._bof_file[:-5]}
 

@@ -1278,7 +1278,7 @@ export default function VideoTab() {
       width: tuned.rel ? `minmax(${COL_MIN.rep}px,${Math.max(COL_MIN.rep, tuned.rel)}px)`
         : `minmax(${COL_MIN.rep}px,${Math.min(fit.rep, fit.rel / 3)}fr)`,
       render: (r) => html`<span class="vid-repcell"><button type="button" class=${cx("vid-rep", r.rep_cls || "muted")}
-        ...${tip(r.rep_cls && profileLine(r, colorNs) ? { head: r.rep, lines: [profileLine(r, colorNs)] } : r.rep)}
+        ...${tip(r.rep_tip ? r.rep_tip : r.rep_cls && profileLine(r, colorNs) ? { head: r.rep, lines: [profileLine(r, colorNs)] } : r.rep)}
         onClick=${(e) => { e.stopPropagation(); setSel(new Set([r.rel])); anchor.current = r.rel; choose(r.rel); }}>${r.rep}</button>${r.var
         ? html`<span class="vid-var" aria-label=${`${r.var} more clips play at random`} ...${tip({ head: "Random clips", lines: [r.var_tip] })}><${Icon} name="shuffle" />+${r.var}</span>`
         : null}</span>` },

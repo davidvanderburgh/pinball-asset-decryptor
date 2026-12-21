@@ -388,6 +388,8 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         self._by_rel = {}
         self._idx = {}
         self._assignments = {}
+        # recorded picks whose file can't be reached right now, kept in the project (Simon, 2026-12-21)
+        self._missing = {}
         self._keep_size = set()
         self._place_own = set()
         self._color = {}        # rel -> this picture's own colour switch (PAD-312)
@@ -495,6 +497,8 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         self._by_rel = {}
         self._idx = {}
         self._assignments = {}
+        # recorded picks whose file can't be reached right now, kept in the project (Simon, 2026-12-21)
+        self._missing = {}
         self._keep_size = set()
         self._place_own = set()
         self._color = {}
@@ -678,18 +682,21 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
                 staged = self._load_staged_changes(scan_dir)
                 self._assignments = staged_changes.live_assignments(
                     staged.get("image"), self._by_rel)
+                self._missing = staged_changes.missing_picks(
+                    staged.get("image"), self._by_rel)
                 self._keep_size = {
                     r for r in (staged.get("image_keep_size") or ())
-                    if r in self._assignments}
+                    if r in self._assignments or r in self._missing}
                 self._place_own = {
                     r for r in (staged.get(PLACE_KEY) or ())
-                    if r in self._assignments}
+                    if r in self._assignments or r in self._missing}
                 self._color_unlocked = bool(
                     staged.get("image_color_unlocked"))
                 self._color = {
                     r: bool(v) for r, v in
                     (staged.get("image_color_slots") or {}).items()
-                    if r in self._assignments or self._is_built(r)
+                    if r in self._assignments or r in self._missing
+                    or self._is_built(r)
                     or (self._color_unlocked and r in self._by_rel)}
                 self._color_all = bool(staged.get("color_all_images"))
                 self._warn_dropped_assignments(staged.get("image"),
@@ -710,6 +717,13 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
                 self._assignments = {
                     rel: rep for rel, rep in self._assignments.items()
                     if rel in self._by_rel}
+                self._missing = {
+                    rel: rep for rel, rep in self._missing.items()
+                    if rel in self._by_rel}
+                for rel, rep in list(self._missing.items()):    # its drive is back
+                    if os.path.isfile(rep):
+                        self._assignments.setdefault(rel, rep)
+                        del self._missing[rel]
         finally:
             self._quiet -= 1
         folder_changed = scan_dir != self._scan_dir
@@ -1002,19 +1016,23 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         data = staged_changes.load(assets_dir)
         hist = []
         if self._live(assets_dir):
+            # Simon (2026-12-21): a pick whose file can't be reached stays recorded
+            for rel in [r for r in self._missing if r in self._assignments]:
+                del self._missing[rel]
+            picks = staged_changes.with_missing(self._assignments, self._missing)
             hist += history_log.diff_assignments(
-                "image", data.get("image"), self._assignments)
+                "image", data.get("image"), picks)
             self._pin_own_boxes(assets_dir, data)
-            data["image"] = dict(self._assignments)
+            data["image"] = picks
             data["image_keep_size"] = sorted(
-                r for r in self._keep_size if r in self._assignments)
-            place = sorted(r for r in self._place_own if r in self._assignments)
+                r for r in self._keep_size if r in picks)
+            place = sorted(r for r in self._place_own if r in picks)
             if place:
                 data[PLACE_KEY] = place
             else:
                 data.pop(PLACE_KEY, None)
             slots = {r: v for r, v in self._color.items()
-                     if r in self._assignments or self._is_built(r)
+                     if r in picks or self._is_built(r)
                      or (self._color_unlocked and r in self._by_rel)}
             # the themes' switches ("@<n>:<rel>", scene_variants.theme_key) are kept as they are
             slots.update({k: v for k, v in (data.get("image_color_slots") or {}).items()
@@ -1071,6 +1089,12 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
                     'made from wasn\'t found (%s), so it can\'t be '
                     're-applied until it\'s re-picked:\n        %s%s'
                     % (rel, kind, why, path, hint), "info")
+            elif rel in self._by_rel:
+                # Simon (2026-12-21): kept in the project, not dropped
+                self.log(
+                    'The %s replacement for "%s" is kept, but its file can\'t '
+                    'be found (%s):\n        %s%s'
+                    % (kind, rel, why, path, hint), "warning")
             else:
                 any_pending = True
                 self.log(
@@ -2131,9 +2155,14 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
             return self._set_row(s, n, picks, rows)
         rep = self._assignments.get(rel)
         is_changed = rel in self._changed_on_disk
+        gone = None if rep else self._missing.get(rel)
         if rep:
             disp = os.path.basename(rep)
             tag = "changed" if is_changed else "assigned"
+        elif gone:
+            from ...core import staged_changes
+            disp = "%s %s" % (os.path.basename(gone), staged_changes.MISSING_MARK)
+            tag = "missing"
         elif self._slot_not_on_card(rel):
             disp, tag = NOT_ON_CARD_MARK, "foreign"
         elif is_changed:
@@ -2147,6 +2176,8 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
                "p": disp, "t": tag, "c": self._color_state(rel),
                "co": rel in self._color, "cl": self._color_locked(rel),
                "cg": not rep}
+        if gone:
+            row["mt"] = staged_changes.missing_tip(gone)
         row.update(self._res_cells(s))
         if not rep and self._is_built(rel):
             row["cb"] = True        # PAD-463: the user's own, from a build
@@ -2840,10 +2871,11 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
     def _replacement_targets(self, rels=None):
         assigns = self._assignments
         if rels is None:
-            rels = list(assigns) + self._applied_replacement_rels()
+            rels = (list(assigns) + list(self._missing)
+                    + self._applied_replacement_rels())
         applied = set(self._applied_replacement_rels(rels))
         return [rel for rel in dict.fromkeys(rels)
-                if assigns.get(rel) or rel in applied]
+                if assigns.get(rel) or rel in applied or rel in self._missing]
 
     def _put_back_originals(self, rels):
         from ...core import history_log, staged_changes, staged_originals
@@ -2874,13 +2906,14 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
     def _clear_replacement_picks(self, rels, reselect=True):
         assigns = self._assignments
         rels = list(dict.fromkeys(rels))
-        picks = [rel for rel in rels if rel in assigns]
+        picks = [rel for rel in rels if rel in assigns or rel in self._missing]
         applied = ([] if self._is_running()
                    else self._applied_replacement_rels(rels))
         if not picks and not applied:
             return 0
         for rel in picks:
-            del assigns[rel]
+            assigns.pop(rel, None)
+            self._missing.pop(rel, None)
             self._color.pop(rel, None)
         restored = self._put_back_originals(applied)
         self._save_staged_changes()
@@ -3785,6 +3818,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         of this tab cannot write them back over the sidecar the reset just cleared."""
         if "images" in kinds:
             self._assignments = {}
+            self._missing = {}
             self._keep_size = set()
             self._place_own = set()
         if "colours" in kinds:
@@ -3819,6 +3853,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         so the other Replace tabs doing the same wipe is harmless."""
         from ...core import staged_changes
         self._assignments = {}
+        self._missing = {}
         kept = {}
         try:
             from ...plugins.stern import stock_modes

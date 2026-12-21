@@ -154,6 +154,13 @@ PROJECT_CHARS_LABEL = "With the co-op characters' pictures, clips and sounds"
 PROJECT_CHARS_TIP = ("Standard also carries the co-op characters' pictures, clips and sounds, as you picked them, so "
                     "co-op can be written again exactly.\n"
                     "Off by default: anyone who has the card gets those files.")
+#: Simon (2026-12-21: "Behind a tick"): the Split Flipper Battle's own files, as the co-op characters' are
+PROJECT_BATTLE_LABEL = "With the Split Flipper Battle's pictures, music and sounds"
+PROJECT_BATTLE_TIP = ("Standard also carries the battle's own pictures, music and sounds, so the battle can be "
+                      "written again exactly.\n"
+                      "Off by default: anyone who has the card gets those files. Off, an Extract brings the battle "
+                      "back with plain panels and no music.")
+PROJECT_BATTLE_NONE = "This project has no Split Flipper Battle (Play options > Split Flipper Battle)."
 PROJECT_CARD_TIP = ("What PAD puts on the card beside the game, so that extracting the card later gives more back.\n"
                     "Your file locations, your name and this computer's name are never included.")
 #: PAD-537: BRIGHTNESS, CONTRAST and SATURATION in the operator menu (plugins/stern/
@@ -2047,9 +2054,15 @@ class WriteTab(TabService):
             except Exception:                           # noqa: BLE001
                 pass
         coop = bool(assets) and POC.coop_media(assets)
+        from ...plugins.stern import split_battle as SB
+        has_battle = bool(assets) and SB.is_on(assets)
         self.set(project_card_cap=True, project_card_level=lvl, project_card_note=note,
                  project_card_chars=coop, project_card_chars_label=PROJECT_CHARS_LABEL,
                  project_card_chars_tip=PROJECT_CHARS_TIP,
+                 # Simon (2026-12-21): shown greyed while the project has no battle
+                 project_card_battle=bool(assets) and POC.battle_media(assets),
+                 project_card_battle_ok=has_battle, project_card_battle_label=PROJECT_BATTLE_LABEL,
+                 project_card_battle_tip=PROJECT_BATTLE_TIP if has_battle else PROJECT_BATTLE_NONE,
                  project_card_label=PROJECT_CARD_LABEL, project_card_tip=PROJECT_CARD_TIP,
                  project_card_levels=[{"value": v, "label": label,
                                        # parity: dispatch, Spike 3 has its own wording for Full
@@ -2086,6 +2099,19 @@ class WriteTab(TabService):
             return False
         POC.set_coop_media(assets, bool(on))
         self.log("Put on the card for PAD: the co-op characters' pictures, clips and sounds %s."
+                 % ("go too" if on else "stay off"), "info")
+        self._publish_project_card()
+        return True
+
+    @rpc
+    def set_project_battle(self, on):
+        """Simon (2026-12-21): the Standard level carries the Split Flipper Battle's own files too."""
+        from ...plugins.stern import project_on_card as POC
+        assets = self._info_assets_dir()
+        if self.window._running or not assets:
+            return False
+        POC.set_battle_media(assets, bool(on))
+        self.log("Put on the card for PAD: the Split Flipper Battle's pictures, music and sounds %s."
                  % ("go too" if on else "stay off"), "info")
         self._publish_project_card()
         return True

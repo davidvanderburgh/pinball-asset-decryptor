@@ -5510,6 +5510,34 @@ JMAPI void jm_start(void)
     m->pending = "its code"; m->pending_log = 0;
     lg("\"%s\" start raised: its code", m->name);
 }
+/* API 18 (PAD-2240): another of our modes by its file's name without ".mode" ("villain_two"), NULL if none */
+static pm_t *pm_named(const char *slug)
+{
+    size_t L = slug ? strlen(slug) : 0;
+    for (int i = 0; L && i < npm; i++)
+        if (!strncmp(pms[i].file, slug, L) && !strcmp(pms[i].file + L, ".mode")) return &pms[i];
+    return NULL;
+}
+JMAPI void jm_start_mode(const char *slug)      /* API 18 (PAD-2240): start that mode at the next free moment */
+{
+    pm_t *me = jm("jm_start_mode"), *m = pm_named(slug);
+    if (!me) return;
+    if (!m) { lg("\"%s\" code: no mode \"%s\" to start", me->name, slug ? slug : ""); return; }
+    if (m == me) { jm_start(); return; }
+    if (running(m) || m->pending) return;
+    const char *no = start_blocked(m);
+    if (no) { lg("\"%s\" start asked by \"%s\": %s", m->name, me->name, no); return; }
+    m->pending = "another mode"; m->pending_log = 0;
+    lg("\"%s\" start raised: \"%s\" asked", m->name, me->name);
+}
+JMAPI void jm_end_mode(const char *slug)        /* API 18 (PAD-2240): end that mode now if it runs */
+{
+    pm_t *me = jm("jm_end_mode"), *m = pm_named(slug);
+    if (!me) return;
+    if (!m) { lg("\"%s\" code: no mode \"%s\" to end", me->name, slug ? slug : ""); return; }
+    if (m == me) { jm_end(); return; }
+    if (running(m)) end_mode(m, "another mode");
+}
 JMAPI void jm_place_pass(void)                  /* API 15 (PAD-2042) */
 {
     pm_t *m = jm("jm_place_pass");

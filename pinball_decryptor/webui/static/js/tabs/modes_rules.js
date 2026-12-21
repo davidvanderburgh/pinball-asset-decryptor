@@ -174,7 +174,7 @@ export function StoryView({ c, pg }) {
         open=${open} onOpen=${setOpen} kinds=${shotKinds} extra=${{ when: "idle" }} />
       <${StoryArrow} title="It starts" items=${arrows.ins} list=${st.start} ed=${ed} open=${open} onOpen=${setOpen} kind="mode_start" why=${TIP.startArrow} />
       <${StoryBox} name="running" title="Running" sub=${prog.seconds ? `For ${prog.seconds} seconds, and any time added.` : "Until something ends it."}
-        list=${st.running} ed=${ed} open=${open} onOpen=${setOpen} kinds=${[...shotKinds, "every", "seconds_left", "timer_done"]} extra=${{ when: "running" }} />
+        list=${st.running} ed=${ed} open=${open} onOpen=${setOpen} kinds=${[...shotKinds, "every", "seconds_left", "timer_done", "var_changed"]} extra=${{ when: "running" }} />
       <${StoryArrow} title="It ends" items=${arrows.outs} list=${st.end} ed=${ed} open=${open} onOpen=${setOpen} kind="mode_end" why=${TIP.endArrow} />
       <div class="st-box st-over"><div class="st-box-hd row"><span class="st-title">Over</span></div>
         <div class="small muted st-sub">${prog.seconds || prog.ends_on_drain !== false ? "It can start again when its start comes round." : ""}</div></div>

@@ -171,6 +171,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         self._by_rel = {}                # rel -> VideoSlot
         self._reveal_after_scan = ""     # PAD-1274: a jump waiting on the scan
         self._assign = {}                # rel -> replacement file path
+        # recorded picks whose file can't be reached right now, kept in the project (Simon, 2026-12-21)
+        self._missing = {}
         self._asis = {}                  # rel -> per-clip as-is override
         self._keep = {}                  # rel -> Imported size (Simon, 2026-11-21; core/video_sizes.py)
         self._length = {}                # rel -> per-clip length choice
@@ -276,6 +278,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         self._slots = []
         self._by_rel = {}
         self._assign = {}
+        self._missing = {}
         self._asis = {}
         self._keep = {}
         self._length = {}
@@ -691,6 +694,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         every pick and wipe the sidecar (keeping what Revert all keeps)."""
         from ...core import staged_changes
         self._assign = {}
+        self._missing = {}
         self._asis = {}
         self._keep = {}
         self._length = {}
@@ -712,6 +716,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         of this tab cannot write them back over the sidecar the reset just cleared."""
         if "videos" in kinds:
             self._assign = {}
+            self._missing = {}
             self._asis = {}
             self._length = {}
             self._variants = {}
@@ -872,6 +877,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             staged = self._load_staged(scan_dir)
             self._assign = staged_changes.live_assignments(
                 staged.get("video"), self._by_rel)
+            self._missing = staged_changes.missing_picks(
+                staged.get("video"), self._by_rel)
             self._warn_dropped(staged.get("video"), scan_dir)
             self._restoring = True
             try:
@@ -905,7 +912,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                                   if v and not self._assign.get(rel)
                                   and self._color_stock}
                 self._color = {rel: v for rel, v in self._color.items()
-                               if self._assign.get(rel)}
+                               if self._assign.get(rel) or rel in self._missing}
                 self._variants = _variants_from(staged.get("video_variants"),
                                                 self._by_rel)
                 val = staged.get("video_change_filter")
@@ -924,6 +931,12 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         else:
             self._assign = {rel: rep for rel, rep in self._assign.items()
                             if rel in self._by_rel}
+            self._missing = {rel: rep for rel, rep in self._missing.items()
+                             if rel in self._by_rel}
+            for rel, rep in list(self._missing.items()):        # its drive is back
+                if os.path.isfile(rep):
+                    self._assign.setdefault(rel, rep)
+                    del self._missing[rel]
             self._asis = {rel: v for rel, v in self._asis.items()
                           if rel in self._by_rel}
             self._length = {rel: v for rel, v in self._length.items()
@@ -1009,6 +1022,12 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                     'made from wasn\'t found (%s), so it can\'t be '
                     're-applied until it\'s re-picked:\n        %s%s'
                     % (rel, "video", why, path, hint), "info")
+            elif rel in self._by_rel:
+                # Simon (2026-12-21): kept in the project, not dropped
+                self.log(
+                    'The %s replacement for "%s" is kept, but its file can\'t '
+                    'be found (%s):\n        %s%s'
+                    % ("video", rel, why, path, hint), "warning")
             else:
                 any_pending = True
                 self.log(
@@ -1481,6 +1500,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
 
     def _row(self, s):
         """One row's cells (MainWindow._refresh_video_list's insert)."""
+        from ...core import staged_changes
         rel = s.rel_path
         rep = self._assign.get(rel)
         is_changed = rel in self._changed
@@ -1493,6 +1513,10 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         elif rep:
             rep_disp = os.path.basename(rep)
             cls = "ondisk" if is_changed else "picked"
+        elif self._missing.get(rel):
+            rep_disp = "%s %s" % (os.path.basename(self._missing[rel]),
+                                  staged_changes.MISSING_MARK)
+            cls = "missing"
         elif rel in self._foreign:
             rep_disp, cls = vh.NOT_ON_CARD_MARK, "stray"
         elif is_changed:
@@ -1515,6 +1539,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                 "len": self._length_cell(rel, length), "res": res,
                 "fmt": fmt, "fmt_bad": fmt.endswith("⚠"), "aud": aud,
                 "rep": rep_disp, "rep_cls": cls, "conv": conv,
+                "rep_tip": (staged_changes.missing_tip(self._missing[rel])
+                            if cls == "missing" else ""),
                 **self._fit_row(rel, rep),
                 "conv_cls": self._conv_cls(conv),
                 "col": self._color_state(rel), "col_own": rel in self._color,
@@ -2285,8 +2311,12 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         if not (self._scan_dir and vh.same_dir(self._scan_dir, assets_dir)):
             return
         data = staged_changes.load(assets_dir)
+        # Simon (2026-12-21): a pick whose file can't be reached stays recorded
+        for rel in [r for r in self._missing if r in self._assign]:
+            del self._missing[rel]
+        picks = staged_changes.with_missing(self._assign, self._missing)
         hist = history_log.diff_assignments(
-            "video", data.get("video"), self._assign)
+            "video", data.get("video"), picks)
         hist.append(history_log.diff_scalar(
             'video  option "Trim / pad to the original clip length"',
             data.get("video_trim"), bool(self.video_trim_var.get())))
@@ -2298,7 +2328,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             'video  option "Best quality"',
             data.get("video_best_quality"),
             bool(self.video_best_quality_var.get())))
-        data["video"] = dict(self._assign)
+        data["video"] = picks
         data["video_trim"] = bool(self.video_trim_var.get())
         data["video_no_conversion"] = bool(
             self.video_no_conversion_var.get())
@@ -2324,7 +2354,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                                       in self._variants.items() if v}
         else:
             data.pop("video_variants", None)
-        slots = {rel: v for rel, v in self._color.items() if rel in self._assign}
+        slots = {rel: v for rel, v in self._color.items() if rel in picks}
         if self._color_stock:
             slots.update((rel, True) for rel in self._stock_on
                          if not self._assign.get(rel))
@@ -2561,10 +2591,10 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
     def _targets(self, rels=None):
         """MainWindow._replacement_targets("video", rels)."""
         if rels is None:
-            rels = list(self._assign) + self._applied_rels()
+            rels = list(self._assign) + list(self._missing) + self._applied_rels()
         applied = set(self._applied_rels(rels))
         return [rel for rel in dict.fromkeys(rels)
-                if self._assign.get(rel) or rel in applied]
+                if self._assign.get(rel) or rel in applied or rel in self._missing]
 
     def _put_back(self, rels):
         """MainWindow._put_back_originals("video", rels)."""
@@ -2591,12 +2621,13 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
     def _clear_picks(self, rels, reselect=True):
         """MainWindow._clear_replacement_picks("video", rels)."""
         rels = list(dict.fromkeys(rels))
-        picks = [rel for rel in rels if rel in self._assign]
+        picks = [rel for rel in rels if rel in self._assign or rel in self._missing]
         applied = [] if self._is_running() else self._applied_rels(rels)
         if not picks and not applied:
             return 0
         for rel in picks:
-            del self._assign[rel]
+            self._assign.pop(rel, None)
+            self._missing.pop(rel, None)
             self._color.pop(rel, None)
         restored = self._put_back(applied)
         self._stock_on.difference_update(rels)

@@ -146,7 +146,7 @@ def test_the_proof_modes_check_clean_and_stage_the_interpreter(mk, proof, tmp_pa
     assert (pad / "modes" / "hit.wav").is_file() and (pad / "modes" / "tune.wav").is_file()
     blk = (pad / "modes" / "1_blk.blk").read_text()
     assert blk.count("\nbs ") == len(proof.programs(port)[0]["scripts"])
-    assert "\nbstock " in blk and "\nbsw 'leftInlane 'rightInlane 'leftOrbit\n" in blk
+    assert "\nbstock " in blk and "\nbsw 'leftInlane 'rightInlane 'leftOrbit 'spinner\n" in blk
 
 
 def test_a_problem_in_the_blocks_stops_the_build(mk, proof, tmp_path):
@@ -162,11 +162,11 @@ def test_a_problem_in_the_blocks_stops_the_build(mk, proof, tmp_path):
 def test_a_mode_its_blocks_start_needs_no_start_switch(mk, proof, tmp_path):
     port = mk.load_port(RM)
     _modes, problems = proof.write_modes(port, str(tmp_path))
-    assert problems == []
-    (tmp_path / "2_two.blocks.json").write_text(json.dumps({"vars": [], "timers": [], "scripts": [
+    assert problems == []                       # TWO has no start of its own: BLK's blocks start it (PAD-2240)
+    (tmp_path / "1_blk.blocks.json").write_text(json.dumps({"vars": [], "timers": [], "scripts": [
         {"hat": {"kind": "mode_start"}, "do": [{"op": "score", "points": {"k": "num", "v": 5}}]}]}))
     _modes, problems = mk.check_modes(str(tmp_path), port)
-    assert any("2_two.mode" in p and "start" in p for p in problems)
+    assert any(p.startswith("2_two.mode: no start rule") for p in problems), problems
 
 
 # ============================================================================ the app
@@ -568,4 +568,4 @@ def test_the_godot_stage_ships_the_interpreter(mk, proof, tmp_path, label):
     for f in ("pad_modes.gd", "pad_blocks.gd", "modes/1_blk.blk", "modes/2_two.blk", "modes/1_blk.mode"):
         assert (pad / f).is_file(), f
     blk = (pad / "modes" / "1_blk.blk").read_text()
-    assert "\nbcoil 'KNOCKER\n" in blk and "\nbsw 'inlane_right 'inlane_left 'marvin_orbit\n" in blk
+    assert "\nbcoil 'KNOCKER\n" in blk and "\nbsw 'inlane_right 'inlane_left 'marvin_orbit 'spinner\n" in blk

@@ -41,7 +41,7 @@
 .vid-rep:focus-visible { outline: 2px solid var(--accent); border-radius: 3px; }
 .vid-rep.picked { color: var(--ok); }
 .vid-rep.ondisk { color: var(--info); }
-.vid-rep.stray { color: var(--warn); }
+.vid-rep.stray, .vid-rep.missing { color: var(--warn); }
 /* PAD-446: a slot's random clips, after its replacement */
 .vid-repcell { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .vid-repcell .vid-rep { flex: 0 1 auto; min-width: 0; }

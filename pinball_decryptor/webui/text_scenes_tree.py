@@ -3789,7 +3789,7 @@ class TreeEditMixin:
         from ..plugins.stern import scene_share
         from . import text_rules as R
         images = self._flush_images()
-        pics, gone, more = [], [], False
+        pics, gone, more, looked = [], [], False, {}
         tfits, tmissing, tlong, thave = [], [], 0, []
         kept, saved_to, reset_n, shown, elsewhere = 0, None, 0, 0, 0
         colours, moved, shown_k, differs, tpairs, skip_scenes = {}, {}, {}, {}, [], set()
@@ -3951,6 +3951,24 @@ class TreeEditMixin:
                     states=dict({c: states[find(c)] for c in got
                                  if find(c) in states and c not in ontop}, **fixed))
                 shown = sum(1 for c, k in shown_k.items() if k or c in fixed)
+                # Simon (2026-12-21): "are we loading it all in and placing it correctly?" -
+                # each scene made to look as it did where the file was saved (a file of another
+                # card's project: every part placed, the parts this card lacks added, the
+                # pictures that differ picked)
+                looked, lpics, lcols = scene_edit.load_looks(
+                    self.assets_dir, path, trees,
+                    [c for c in got if c in trees and c not in ontop],
+                    replaced=extras["pictures"])
+                if lpics or lcols:
+                    extras = dict(extras, pictures=dict(extras["pictures"], **lpics),
+                                  added=dict(extras["added"], **lcols))
+                    more = True
+                # PAD-2237: a file that carries a scene's look is not an old one, so a scene
+                # it needed nothing for is not reported as "saved by an older PAD" either
+                lfind = scene_edit.card_finder(scene_edit.read_looks(path).keys())
+                for c in [c for c in differs if c in looked or lfind(c) is not None]:
+                    differs.pop(c, None)
+                elsewhere = len(differs)
             if more:
                 pics, gone = scene_share.import_extras(self.assets_dir, path, extras,
                                                        renamed=renamed, overlay=overlay,
@@ -4057,11 +4075,20 @@ class TreeEditMixin:
                       "after your own edits instead of replacing them."
                       % (len(ontop), "" if len(ontop) == 1 else "s",
                          "has" if len(ontop) == 1 else "have"))
+        if looked:
+            words += (" %d scene%s here %s made to look as %s did where the file was saved: "
+                      "parts were placed as saved, parts and pictures this card lacked were "
+                      "added, and parts the saved scene does not have were hidden."
+                      % (len(looked), "" if len(looked) == 1 else "s",
+                         "was" if len(looked) == 1 else "were",
+                         "it" if len(looked) == 1 else "they"))
         if elsewhere:
             words += (" %d scene%s here %s not start out the way %s did in the project the "
                       "file was saved from, so %s edits can land in other places: that "
                       "project is of another card, or of a card built with other changes. "
-                      "For the same look, extract this project from the same card."
+                      "The file was saved by an older PAD, so it does not carry the whole "
+                      "scene. Save it again from the project it was made in, then load that "
+                      "file here: it will look the same."
                       % (elsewhere, "" if elsewhere == 1 else "s",
                          "does" if elsewhere == 1 else "do", "it" if elsewhere == 1 else "they",
                          "its" if elsewhere == 1 else "their"))
@@ -4083,10 +4110,12 @@ class TreeEditMixin:
                                 len(mine.get(here) or ()),
                                 "" if len(mine.get(here) or ()) == 1 else "s"))
                       if here in ontop
-                      else "starts out otherwise here" if here in differs else "loaded")
+                      else "starts out otherwise here" if here in differs
+                      else "loaded, made to look as it did where the file was saved"
+                      if here in looked else "loaded")
             srows.append({"label": self._scene_label(card), "card": card, "ops": len(ops),
                          "status": status, "shown": shown_k.get(here) or 0,
-                         "differs": differs.get(here) or []})
+                         "differs": differs.get(here) or [], "look": looked.get(here)})
         report = scene_share.write_load_report(self.assets_dir, path, {
             "scenes": srows, "pictures_missing": gone,
             "colored_missing": colours_missing, "moved": moved,
@@ -4095,7 +4124,7 @@ class TreeEditMixin:
             "text_missing": tmissing, "text_have": thave,
             "text_long": [(r, new) for r, new in tpairs
                           if R.row_len(r, new) > R.row_budget(r)]})
-        if report and (missing or gone or tmissing or tlong or lost or elsewhere):
+        if report and (missing or gone or tmissing or tlong or lost or elsewhere or looked):
             words += " What was left out or lands elsewhere, by name: %s" % report
         self._set_caption(words)
         if missing or gone or tmissing or tlong or lost or elsewhere:

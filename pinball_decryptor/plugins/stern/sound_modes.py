@@ -1725,6 +1725,13 @@ def remember_card_files(project, files):
         json.dump(rec, f, indent=1, sort_keys=True)
 
 
+def card_gain_built(cfg_text):
+    """True when a card's ``sounds.cfg`` (*cfg_text*) carries PAD-1909 loudness lines (``mgain`` / ``mroom``): its
+    music mode files were built with a row's default and room to turn up in them, which the runtime takes back off, so
+    an Extract's copy of one is not what the card plays at the row's default and is never put back on as it is."""
+    return any(l.startswith(("mgain\t", "mroom\t")) for l in str(cfg_text or "").split("\n"))
+
+
 def card_file_as_is(project, src, db=0, eq=None):
     """True when *src* is still a file an Extract copied out of the card (:data:`CARD_FILES`, by its bytes), at the
     loudness offset it was written at (*db*) and with no EQ of its own: it goes on as the card already plays it."""

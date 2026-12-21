@@ -707,7 +707,8 @@ def music_from_card(project, cfg_text):
                       "switch": g["switch"], "switch_name": g.get("switch_name") or "",
                       "file": copied[host], "lit": g.get("lit") or ""})
         card.setdefault(copied[host], set()).add(0)
-    SMo.remember_card_files(project, card)
+    if not SMo.card_gain_built(cfg_text):      # PR #100 review: a card built with loudness rows is made again
+        SMo.remember_card_files(project, card)
     shots = SMo.clean_shots(shots)
     if shots:
         out["shots"] = shots

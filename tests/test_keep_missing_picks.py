@@ -13,9 +13,12 @@ import os
 from pinball_decryptor.core import staged_changes
 from tests.webui_harness import web_app
 
-GONE_PIC = r"Z:\NAS\pics\gone.png"
-GONE_CLIP = r"Z:\NAS\clips\gone.mp4"
-GONE_WAV = r"Z:\NAS\music\missing.wav"
+# A drive that isn't there, in the running OS's own path form (os.path.basename
+# only splits a Windows path on Windows, so the Linux/macOS runners need theirs).
+_NAS = r"Z:\NAS" if os.name == "nt" else "/Volumes/NAS"
+GONE_PIC = os.path.join(_NAS, "pics", "gone.png")
+GONE_CLIP = os.path.join(_NAS, "clips", "gone.mp4")
+GONE_WAV = os.path.join(_NAS, "music", "missing.wav")
 
 
 # ---------------------------------------------------------------- the helpers

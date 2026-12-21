@@ -50,6 +50,16 @@
      <div class="pcol side">
       <div class="eyebrow gl">Lamps <span class="hint">as the game lights them (lamp = column x 8 + row)</span></div>
       <div class="lamps" id="lamps"></div>
+      <div class="eyebrow gl">Lights <span class="hint">general lighting and flashers, as the game switches them</span></div>
+      <div class="lamps" id="gi"></div>
+      <div class="row lights">
+        <span class="lt" title="The start button's lamp, lit when the game lights it."><span class="lamp" id="startlamp"></span>Start</span>
+        <span class="lt" title="The light on the cabinet's left side, in the colour the game last sent."><span class="rgb" id="rgbL"></span>Left</span>
+        <span class="lt" title="The light on the cabinet's right side, in the colour the game last sent."><span class="rgb" id="rgbR"></span>Right</span>
+      </div>
+      <div class="row lights" id="extrgb" hidden title="Lights on the board's extra RGB connector, in the colours the game last sent."></div>
+      <div class="eyebrow gl">Servos <span class="hint">where the game moves each one</span></div>
+      <div class="servos" id="servos"><span class="mono" id="noservo">—</span></div>
       <div class="facts">
         <div><span class="eyebrow">Scores</span> <span id="scores" class="mono">—</span></div>
         <div><span class="eyebrow">Coils</span> <span id="coils" class="mono">—</span></div>

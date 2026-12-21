@@ -752,3 +752,101 @@ def test_tiny_font_covers_the_games_screens():
     tinyfont.draw(img, 0, 0, "11", (255, 0, 0))
     assert img.getpixel((1, 1)) == (255, 0, 0) and img.getpixel((5, 1)) == (255, 0, 0)
     assert all(len(r) == 3 for g in tinyfont.GLYPHS.values() for r in g)
+
+
+# --- the board's other outputs (PAD-2244) ------------------------------------
+
+class OutPic(PinPic):
+    """PinPic with what board.Outputs reads: a clock, TRIS and the ms tick."""
+    def __init__(self):
+        super().__init__()
+        import collections
+        self.sfr = collections.defaultdict(int)       # TRIS all clear: every pin an output
+        self.clock = 0
+        self.on_ms = []
+
+    def bit(self, port, mask, on):
+        self.write(port, self.lat[port] | mask if on else self.lat[port] & ~mask)
+
+    def tick(self):
+        self.clock += 80_000
+        for f in self.on_ms:
+            f(self.clock // 80_000)
+
+
+def test_outputs_latch_the_gi_chain():
+    from tools.pinheck_emu.board import Outputs
+    pic = OutPic()
+    out = Outputs(pic)
+    word = 0b0000_1110_0000_0001            # GI 0, 9, 10, 11
+    for _ in range(30):
+        pic.bit("G", 1 << 8, True)
+        for k in range(15, -1, -1):          # MSB first: the last bit shifted in is GI 0
+            pic.bit("G", 1 << 7, word >> k & 1)
+            pic.bit("E", 1, True)
+            pic.bit("E", 1, False)
+        pic.bit("G", 1 << 8, False)          # the latch
+    assert out.gi_word == word
+    gi = out.levels()["gi"]
+    assert [k for k, v in enumerate(gi) if v > 0.9] == [0, 9, 10, 11]
+    assert all(v == 0 for k, v in enumerate(gi) if k not in (0, 9, 10, 11))
+
+
+def test_outputs_read_the_cabinet_rgb_frame_once_the_clock_rests():
+    from tools.pinheck_emu.board import Outputs
+    pic = OutPic()
+    out = Outputs(pic)
+    for byte in (255, 0, 0, 0, 16, 200):     # left red, right teal
+        for k in range(7, -1, -1):
+            pic.bit("E", 1 << 1, byte >> k & 1)
+            pic.bit("E", 1 << 2, True)
+            pic.bit("E", 1 << 2, False)
+    pic.tick()                               # the clock edges counted in this ms
+    assert out.rgb["cabinet"] == []
+    pic.tick()                               # a whole ms at rest: the frame is done
+    assert out.levels()["rgb"] == {"cabinet": [[255, 0, 0], [0, 16, 200]], "external": []}
+
+
+def test_outputs_time_a_servo_pulse_on_the_games_range():
+    from tools.pinheck_emu.board import Outputs
+    from tools.pinheck_emu.games import GAMES
+    pic = OutPic()
+    out = Outputs(pic, GAMES["JET"])
+    assert out.levels()["servos"] == [None] * 5
+    pic.bit("F", 1 << 1, True)
+    pic.clock += 1472 * 80
+    pic.bit("F", 1 << 1, False)
+    assert out.servo_us[0] == 1472 and out.servo(0) == 0.5       # Jetsons: 544..2400 us
+    pic.bit("A", 1 << 10, True)
+    pic.clock += 20_000 * 80                  # 20 ms high: not a servo pulse
+    pic.bit("A", 1 << 10, False)
+    assert out.servo_us[1] is None
+
+
+def test_outputs_start_lamp_counts_only_when_ra3_is_an_output():
+    from tools.pinheck_emu.board import Outputs
+    from tools.pinheck_emu.pic32 import PORT_BASE
+    pic = OutPic()
+    out = Outputs(pic)
+    pic.bit("A", 1 << 3, True)
+    for _ in range(40):
+        pic.tick()
+    assert out.levels()["start_lamp"] > 0.9
+    pic.sfr[PORT_BASE] = 1 << 3               # TRISA3 set: an input, not driven
+    for _ in range(40):
+        pic.tick()
+    assert out.levels()["start_lamp"] < 0.1
+
+
+def test_a_new_timer_period_counts_from_the_current_periods_start():
+    import collections
+    pic = object.__new__(Pic32)
+    pic.sfr = collections.defaultdict(int)
+    pic.sfr[0x1F800C00] = 0x8000              # T4 on, prescale 1
+    pic.sfr[0x1F800C20] = 79_999              # PR4: 1 ms
+    pic.clock = 1_000_000
+    pic._began = {4: 1_000_000}
+    pic._next = {4: 1_080_000}
+    pic.sfr[0x1F800C20] = 1_499 * 80 - 1      # the handler sets the next width, 1.499 ms
+    pic._retime(0x1F800C20)
+    assert pic._next[4] == 1_000_000 + 1_499 * 80

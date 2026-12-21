@@ -100,8 +100,9 @@ class Machine:
                                    game=self.game or None, balls=balls)
         self.board, self.balls, self.av, self.sound = (
             self.link.board, self.link.balls, self.link.av, self.link.sound)
-        from tools.pinheck_emu.board import Lamps
+        from tools.pinheck_emu.board import Lamps, Outputs
         self.lamps = Lamps(self.pic)
+        self.outputs = Outputs(self.pic, self.game)
         # the lamp driver only multiplexes lamps nobody sees here: every 8th
         # interrupt is enough, and the game is otherwise unchanged (same
         # packets and videos as a full run, PAD-320 pass 8)
@@ -233,6 +234,7 @@ class Machine:
             "playing": [c.name for c in list(self.sound.channels.values())],
             "closed": sorted(self.board.matrix),
             "lamps": self.lamps.levels(),
+            **self.outputs.levels(),
             "scores": {str(k): v for k, v in sorted(self.av.scores.items())},
             "held": sorted(str(h) for h in self.held),
             "uart": self.pic.uart[-600:].decode("latin1", "replace"),

@@ -56,6 +56,27 @@ for (let i = 0; i < 64; i++) {
   lampCells.push(d);
 }
 
+// ------------------------------------------- lights and servos (PAD-2244)
+const giCells = [];
+for (let i = 0; i < 16; i++) {
+  const d = document.createElement("span");
+  d.className = "lamp";
+  d.title = "Lighting string " + i;
+  $("gi").appendChild(d);
+  giCells.push(d);
+}
+const servoRows = [];
+let servoNames = {};
+for (let i = 0; i < 5; i++) {
+  const row = document.createElement("div");
+  row.className = "servo"; row.hidden = true;
+  row.innerHTML = '<span class="n"></span><span class="bar"><i></i></span><span class="v mono"></span>';
+  $("servos").appendChild(row);
+  servoRows.push(row);
+}
+const sentence = (name) => name.charAt(0) + name.slice(1).toLowerCase();
+const colour = (el, c) => el.style.setProperty("--c", c ? "rgb(" + c.join(",") + ")" : "transparent");
+
 // ----------------------------------------------------------------- buttons
 const keyMap = {};
 document.querySelectorAll("[data-sw]").forEach((b) => {
@@ -123,6 +144,12 @@ async function full() {
   muted = r.muted; $("mute").textContent = muted ? "Unmute" : "Mute";
   $("gain").value = Math.round((r.gain || 0) * 100);
   if (r.force_mute) { $("mute").disabled = true; $("gain").disabled = true; }
+  for (const [k, name] of Object.entries(r.gi_names || {})) giCells[+k].title = "Lighting string " + k + ": " + sentence(name);
+  servoNames = r.servo_names || {};
+  servoRows.forEach((row, i) => {
+    row.querySelector(".n").textContent = servoNames[i] ? sentence(servoNames[i]) : "Servo " + i;
+    row.title = "Where the game has moved " + (servoNames[i] ? "the " + sentence(servoNames[i]).toLowerCase() + " servo" : "servo " + i) + ", from one end of its travel to the other.";
+  });
   show(r.status);
 }
 function show(s) {
@@ -139,6 +166,30 @@ function show(s) {
   cells.forEach((c, i) => c.classList.toggle("closed", closed.has(i)));
   const lamps = s.lamps || [];
   lampCells.forEach((c, i) => c.style.setProperty("--on", lamps[i] || 0));
+  const gi = s.gi || [];
+  giCells.forEach((c, i) => c.style.setProperty("--on", gi[i] || 0));
+  $("startlamp").style.setProperty("--on", s.start_lamp || 0);
+  const rgb = s.rgb || {};
+  const cab = rgb.cabinet || [];
+  colour($("rgbL"), cab[0]); colour($("rgbR"), cab[1]);
+  const ext = rgb.external || [];
+  $("extrgb").hidden = !ext.length;
+  if ($("extrgb").children.length !== ext.length) {
+    $("extrgb").textContent = "";
+    ext.forEach(() => { const d = document.createElement("span"); d.className = "rgb"; $("extrgb").appendChild(d); });
+  }
+  ext.forEach((c, i) => colour($("extrgb").children[i], c));
+  let shown = 0;
+  (s.servos || []).forEach((sv, i) => {
+    const row = servoRows[i];
+    row.hidden = !sv && !servoNames[i];
+    if (row.hidden) return;
+    shown++;
+    row.style.setProperty("--pos", sv ? sv.pos : 0);
+    row.querySelector("i").hidden = !sv;
+    row.querySelector(".v").textContent = sv ? sv.us + " µs" : "no pulse yet";
+  });
+  $("noservo").hidden = shown > 0;
   const pre = $("uart"); const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
   pre.textContent = s.uart || ""; if (atEnd) pre.scrollTop = pre.scrollHeight;
   if (s.error) { $("note").hidden = false; $("note").textContent = "The game stopped: " + s.error; }

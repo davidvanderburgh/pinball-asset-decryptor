@@ -1602,17 +1602,30 @@ def _s3_argv(*args):
     overlay mounts need it): through ``wsl -u root`` on Windows; on macOS in a
     privileged box of its own, which ``docker/padbox.sh`` starts and runs as
     root (PAD-2186: its host paths it mounts and rewrites itself); None on a
-    Linux with no password-free root (see rig_cmd_root)."""
+    Linux with no password-free root (see rig_cmd_root).
+
+    EVERY CALL CARRIES THE RIG'S ENVIRONMENT (PAD-2254), as a Spike 2 run's
+    does: which rig and whose run it is (PAD_SLOT, PAD_LABEL - the board's
+    pill names the ticket) and whether it is hidden and muted (rigslot's
+    quiet_env). Without it a session's Try it on a Spike 3 card opened the
+    game and the playfield on David's desktop, labelled for nobody."""
+    env = _s3_env()
     if sys.platform == "darwin":
-        return rig_cmd("s3launch.sh", *args)
+        return rig_cmd("s3launch.sh", *args, env=env)
     if sys.platform == "win32":
-        return _wsl_head(root=True) + [
+        return _wsl_head(root=True) + (["env"] + env if env else []) + [
             "bash", "%s/%s" % (_wsl_path(rig_dir()), S3_LAUNCH.replace(os.sep, "/"))] + \
             [str(a) for a in args]
     if sys.platform != "darwin" and linux_root_head() is not None:
-        return list(linux_root_head()) + [
+        return list(linux_root_head()) + (["env"] + env if env else []) + [
             "bash", os.path.join(rig_dir(), S3_LAUNCH)] + [str(a) for a in args]
     return None
+
+
+def _s3_env():
+    """``NAME=value`` entries every s3launch.sh call takes (see _s3_argv):
+    the rig and its label, then hidden/muted last so they win."""
+    return list(rigslot.rig_env()) + _board_env() + list(rigslot.quiet_env())
 
 
 def spike3_check_cmd():

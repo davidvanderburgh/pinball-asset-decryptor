@@ -37,6 +37,8 @@ def _wsl(monkeypatch):
         pytest.skip("the WSL argv is Windows-only")
     monkeypatch.setattr(emulate_core, "_wsl_head",
                         lambda root=False: ["wsl.exe"] + (["-u", "root"] if root else []) + ["-e"])
+    # an ordinary install's rig env (PAD-2254 adds a session's label/hidden)
+    monkeypatch.setattr(emulate_core, "_s3_env", lambda: [])
 
 
 def test_launch_from_a_save_state_adds_restore(monkeypatch):

@@ -257,6 +257,10 @@ function ProjectCard({ s }) {
     ${s.project_card_level === "standard" ? html`<${Check} checked=${s.project_card_chars} wrap
       label=${s.project_card_chars_label} title=${s.project_card_chars_tip} disabled=${s.running}
       onChange=${(v) => call("write.set_project_chars", v)} />` : null}
+    ${s.project_card_level === "standard" ? html`<${Check} checked=${s.project_card_battle} wrap
+      label=${s.project_card_battle_label} title=${s.project_card_battle_tip}
+      disabled=${s.running || !s.project_card_battle_ok}
+      onChange=${(v) => call("write.set_project_battle", v)} />` : null}
     ${s.project_card_note ? html`<span class="small err-ink">${s.project_card_note}</span>` : null}
   </div>`;
 }

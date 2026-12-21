@@ -512,17 +512,54 @@ SETTINGS_CARRY = frozenset({
     "service_menu", "coop_play", "handicap", "difficulty", "colour_blind", "spoken_scores", "prolonged_comp", "game_history",
     "boot_show", "boot_timer", "boot_flip", "editions", "audio_profiles", "picture_settings", "attract_items",
     "online_coop", "score_feed", "idle_pause", "mode_records", "scene_variants", "cab_shows", "stock_modes",
-    "settings", "high_scores", "setting_ranges", "menu_expose_through", "score_colors", "score_colors_written"})
+    "settings", "high_scores", "setting_ranges", "menu_expose_through", "score_colors", "score_colors_written",
+    # Simon (2026-12-21, the save audit: "Standard missing settings"): the features added since 5 Dec
+    "mode_select", "practice_save", "practice_idle", "battle", "battle_idle", "insider", "own_clips"})
+#: Simon (2026-12-21): records a settings bundle carries in part - the entries :data:`SETTINGS_PART` keeps. A theme's
+#: video look is drawn by the card's runtime as the game plays (never baked into a clip), so it goes; every other
+#: entry of these records is a clip's profile, baked into that clip on the card.
+SETTINGS_PART = {
+    "video_color_slots": lambda k: isinstance(k, str) and k.startswith("@") and k.endswith(":theme video"),
+    "video_color_profiles": lambda k: isinstance(k, str) and k.startswith("@") and k.endswith(":theme video"),
+}
+#: Simon (2026-12-21: "a test that fails whenever a new setting is added without saying whether a Standard card
+#: carries it"): every project setting a settings bundle does NOT carry, and why. tests/test_standard_carry.py fails
+#: on a setting that is in none of SETTINGS_CARRY, SETTINGS_PART and this.
+_BAKED = "its effect is in the card's own files: put back, it would be applied a second time"
+_READ_BACK = "an Extract reads it back off the card itself"
+SETTINGS_LEFT = {
+    **dict.fromkeys((
+        "audio", "video", "image", "audio_loop", "audio_keep", "audio_levels", "audio_eq", "audio_cut",
+        "audio_cut_rels", "audio_trim", "grow_keep_whole", "video_trim", "video_no_conversion", "video_best_quality",
+        "video_asis_slots", "video_length_slots", "video_keep_size_slots", "image_keep_size", "image_place_own",
+        "image_color_slots", "image_color_profiles", "color_locked_switches", "replacement_names",
+        "coin_door", "final_wizard", "topper"), _BAKED),
+    **dict.fromkeys(("sound_modes", "jukebox", "video_variants"), _READ_BACK),
+    "image_group_tags": "how the Images tab groups the author's pictures, not a setting of the card",
+    "transfers": "a record of the author's own earlier mod transfers",
+    "project_on_card": "the Write's own choice of what goes on the card",
+    "project_on_card_coop": "the Write's own choice of what goes on the card",
+    "project_on_card_battle": "the Write's own choice of what goes on the card",
+    "extras": "private: remote access and its keys",
+    "wifi_qr": "private: the Wi-Fi's name and password",
+    "pokemon_pools": "written into the game program itself; not proven safe to write a second time over a card "
+                     "already written with them",
+    "totan_remake": "a Pedretti setting: only Stern cards carry their settings",
+}
 #: the project folders a settings bundle carries (the lights' recordings: no picture, clip or sound)
 SETTINGS_DIRS = ("cab_rec",)
 #: the co-op characters' pictures, clips and sounds (plugins/stern/coop_play.PICTURE_DIR): only when the author ticks
 #: them in (plugins/stern/project_on_card.coop_media)
 COOP_DIR = "coop"
+#: the Split Flipper Battle's own pictures, music and sounds (plugins/stern/split_battle.ASSET_DIR): only when the
+#: author ticks them in (plugins/stern/project_on_card.battle_media)
+BATTLE_DIR = "battle"
 #: the parts of a carried record that name the author's files or the card as it was built: left out
 SETTINGS_TRIM = {
     # themes: their names, switch and Keep size ticks go; their pictures come back out of the card
-    # (plugins/stern/theme_readback.py); a whole-scene variant of the author's own file cannot come back
-    "scene_variants": ("images", "scenes", "force", "colour"),
+    # (plugins/stern/theme_readback.py); a whole-scene variant of the author's own file cannot come back.
+    # Simon (2026-12-21): their own clips come back out of the card too (theme_readback.restore_theme_clips)
+    "scene_variants": ("images", "scenes", "force", "colour", "clips"),
 }
 
 
@@ -540,6 +577,7 @@ def assemble_settings(project, out_dir, log=None, dirs=SETTINGS_DIRS):
     files = []
     side_path = os.path.join(project, ".staged_changes.json")
     carried = []
+    data = {}
     if os.path.isfile(side_path):
         with open(side_path, encoding="utf-8") as f:
             data = json.load(f)
@@ -564,7 +602,8 @@ def assemble_settings(project, out_dir, log=None, dirs=SETTINGS_DIRS):
                 files.append(pieces.add_file(path, rel))
     from .. import __version__
     manifest = {"format": FORMAT, "kind": "settings", "app": __version__, "made": time.strftime("%Y-%m-%d"),
-                "files": files, "outside": [], "undo": None, "settings": carried}
+                "files": files, "outside": [], "undo": None, "settings": carried,
+                "left_out": left_out(data if isinstance(data, dict) else {}, project, dirs, outside.dropped)}
     _write_json(os.path.join(out_dir, MANIFEST), manifest)
     why = privacy_problems(out_dir)
     if why:
@@ -575,6 +614,40 @@ def assemble_settings(project, out_dir, log=None, dirs=SETTINGS_DIRS):
     log("Settings for the card: %d setting(s) and %d file(s), %s."
         % (len(carried), len(files) - (1 if carried else 0), _size_words(pieces.total)), "info")
     return manifest
+
+
+#: Simon (2026-12-21: "Extract says what it could not restore"): the settings a project can have that a settings
+#: bundle never carries, in the words an Extract says them
+LEFT_SAY = {
+    "pokemon_pools": "the Pokemon encounter pools",
+    "wifi_qr": "the Wi-Fi QR code (it holds the Wi-Fi password)",
+    "extras": "remote access (it holds its keys)",
+}
+
+
+def _has_files(project, top):
+    folder = os.path.join(project, top)
+    for _root, _dirs, names in os.walk(folder):
+        if any(not n.startswith(".") for n in names):
+            return True
+    return False
+
+
+def left_out(data, project, dirs, dropped=()):
+    """What *project*'s settings bundle could not carry, as the sentences an Extract of the card says: settings never
+    carried (:data:`LEFT_SAY`), the co-op characters' and the battle's own files when they were not ticked in, and
+    files the settings name from outside the project."""
+    out = [words for k, words in LEFT_SAY.items() if data.get(k)]
+    coop = data.get("coop_play")
+    if isinstance(coop, dict) and coop.get("on") and COOP_DIR not in dirs and _has_files(project, COOP_DIR):
+        out.append("the co-op characters' own pictures, clips and sounds")
+    battle = data.get("battle")
+    if isinstance(battle, dict) and battle.get("on") and BATTLE_DIR not in dirs and _has_files(project, BATTLE_DIR):
+        out.append("the Split Flipper Battle's own pictures, music and sounds (it comes back with plain panels and "
+                   "no music)")
+    if dropped:                                         # a count only: the card never carries the author's file names
+        out.append("%d file(s) the settings name from outside the project" % len(dropped))
+    return out
 
 
 #: settings a feature hands over in a card's form (``module:function(project, value)``): files of the author's pointed
@@ -590,6 +663,11 @@ def settings_only(data, project=None, files=None):
     import importlib
     out = {}
     for k, v in data.items():
+        if k in SETTINGS_PART and isinstance(v, dict):
+            v = {kk: vv for kk, vv in v.items() if SETTINGS_PART[k](kk)}
+            if v:
+                out[k] = v
+            continue
         if k not in SETTINGS_CARRY:
             continue
         if k in CONNECTION_RECORDS and isinstance(v, dict):
@@ -602,7 +680,15 @@ def settings_only(data, project=None, files=None):
             if files is not None:
                 files.extend(more)
         out[k] = v
+    if project:
+        for ref in SETTINGS_AFTER:
+            mod, fn = ref.split(":")
+            getattr(importlib.import_module(mod), fn)(project, out)
     return out
+
+
+#: Simon (2026-12-21): features that add to the carried settings once they are gathered (``fn(project, out)``)
+SETTINGS_AFTER = ("pinball_decryptor.plugins.stern.scene_variants:looks_for_card",)
 
 
 #: a carried setting's name for a clip the card itself holds (``@clip/<bank name>``): an Extract gives it back as a
@@ -688,18 +774,30 @@ def restore_settings(bundle_dir, project, log=None):
     if isinstance(side, dict):
         data = staged_changes.load(project)
         for k, v in side.items():
-            if k not in SETTINGS_CARRY:
+            if k in SETTINGS_PART and isinstance(v, dict):
+                v = {kk: vv for kk, vv in v.items() if SETTINGS_PART[k](kk)}
+            elif k not in SETTINGS_CARRY:
                 continue                                # a card can come from anyone: only what a bundle carries
             data[k] = merge_setting(k, data.get(k), v)
             n += 1
         staged_changes.save(project, data)
     log("Restored the card's settings: %d setting(s) and %d file(s)." % (n, n_files), "info")
+    left = [w for w in (man.get("left_out") or []) if isinstance(w, str)]
+    if left:
+        # Simon (2026-12-21): say what the card could not bring back
+        log("This card was written with its settings only (Standard), so these did not come back: %s."
+            % "; ".join(left), "warning")
     return n
 
 
 def merge_setting(key, extracted, carried):
     """One setting back over what the Extract read off the card itself: the carried value (the settings a bundle
-    carries are never ones an Extract reads back)."""
+    carries are never ones an Extract reads back); a record carried in part (:data:`SETTINGS_PART`) goes in beside
+    the extract's own entries."""
+    if key in SETTINGS_PART and isinstance(carried, dict):
+        out = dict(extracted) if isinstance(extracted, dict) else {}
+        out.update(carried)
+        return out
     return carried
 
 

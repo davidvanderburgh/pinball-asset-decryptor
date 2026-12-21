@@ -395,6 +395,8 @@ class Spike3ExtractPipeline(BasePipeline):
         if self.restore_project.get("settings"):
             self._log("Putting the card's settings back...", "info")
             PB.restore_settings(bundle, self.output_dir, log=self._log)
+            from . import theme_readback                # Simon (2026-12-21): the themes' own clips
+            theme_readback.restore_theme_clips(self.output_dir, log=self._log)
             from .pipeline import _restore_card_modes
             _restore_card_modes(self.input_path, self.output_dir, self._log)
             return "\nThe card's settings are restored."

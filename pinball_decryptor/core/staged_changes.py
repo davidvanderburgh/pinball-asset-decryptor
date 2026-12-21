@@ -269,9 +269,9 @@ MISSING_MARK = "(file not found)"
 def missing_tip(path):
     """The tooltip on a missing pick's row."""
     return ("This replacement's file can't be found:\n%s\n\nIt is kept in the "
-            "project. It comes back when the drive is connected again, or "
-            'after Project > "Relink moved files". Pick another file or clear '
-            "it to change it." % path)
+            "project. It comes back when the drive is connected again and you "
+            'press Scan or reopen the project, or after Project > "Relink moved '
+            'files". Pick another file or clear it to change it.' % path)
 
 
 #: The sidecar sections :func:`missing_files` looks through, with their words.

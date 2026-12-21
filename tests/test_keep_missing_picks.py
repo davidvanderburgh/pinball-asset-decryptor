@@ -168,3 +168,80 @@ def test_image_pick_comes_back_on_a_rescan_once_its_file_is_there(tmp_path):
         T._wait(w, T._settled)
         assert svc._missing == {}
         assert w.window.pending_image_assignments(assets)[1] == {T.PLAIN: str(later)}
+
+
+# ---------------------------------------------------------------- the Write
+def _write_asks(tmp_path, monkeypatch, answer, again=False):
+    """Start a Write of a project whose sidecar records a picture that can't be
+    found; the pipeline is stubbed, so a build only records that it started."""
+    from pinball_decryptor.webui import compat
+    with web_app(tmp_path, mfr="stern") as w:
+        project = tmp_path / "project"
+        project.mkdir()
+        staged_changes.save(str(project), {"image": {"x.png": GONE_PIC}})
+        original = tmp_path / "original.raw"
+        original.write_bytes(b"card")
+        out = tmp_path / "out"
+        out.mkdir()
+        w.run(w.window.write_upd_var.set, str(original))
+        w.run(w.window.write_assets_var.set, str(project))
+        w.run(w.window.write_output_var.set, str(out))
+        asked, built = [], []
+        monkeypatch.setattr(compat.messagebox, "askyesno", lambda title, text, **k: (
+            asked.append((title, text)) or (answer if title == "Replacement files not found" else True)))
+        monkeypatch.setattr(w.app._current_mfr, "make_write_pipeline",
+                            lambda *a, **k: built.append(True) or object())
+        for name in ("_hand_default_settings", "_wire_pipeline", "_run_pipeline_with_audio"):
+            monkeypatch.setattr(w.app, name, lambda *a, **k: None)
+        w.run(lambda: w.app._start_write(again=again))
+        return [t for t, _ in asked], dict(asked), built
+
+
+def test_a_write_asks_before_building_without_a_missing_pick(tmp_path, monkeypatch):
+    titles, texts, built = _write_asks(tmp_path, monkeypatch, answer=False)
+    assert "Replacement files not found" in titles
+    assert "Images: gone.png" in texts["Replacement files not found"]
+    assert built == []                                  # No stops the Write
+
+
+def test_a_write_told_yes_builds_without_it(tmp_path, monkeypatch):
+    titles, _texts, built = _write_asks(tmp_path, monkeypatch, answer=True)
+    assert "Replacement files not found" in titles and built == [True]
+
+
+def test_a_write_started_again_does_not_ask_twice(tmp_path, monkeypatch):
+    titles, _texts, built = _write_asks(tmp_path, monkeypatch, answer=False, again=True)
+    assert "Replacement files not found" not in titles and built == [True]
+
+
+# ---------------------------------------------------------------- a rescan on the other tabs
+def test_video_pick_comes_back_on_a_rescan_once_its_file_is_there(tmp_path):
+    from tests.test_webui_video import _mine, _project, _row, _scan
+    proj = _project(tmp_path)
+    mine = _mine(tmp_path)
+    later = tmp_path / "usb" / "later.mp4"
+    staged_changes.save(str(proj), {"video": {"video/attract.mp4": str(later)}})
+    with web_app(tmp_path, mfr="pb") as w:
+        svc = w.window.service("video")
+        _scan(w, proj)
+        assert svc._missing == {"video/attract.mp4": str(later)}
+        later.parent.mkdir()
+        later.write_bytes(mine.read_bytes())               # the drive is back
+        st = _scan(w, proj)
+        assert svc._missing == {} and svc._assign == {"video/attract.mp4": str(later)}
+        assert _row(st, "video/attract.mp4")["rep"] == "later.mp4"
+
+
+def test_audio_pick_comes_back_on_a_rescan_once_its_file_is_there(tmp_path):
+    from tests.test_webui_audio import _open, _project, _wait, _wav
+    folder = _project(tmp_path)
+    later = tmp_path / "usb" / "later.wav"
+    staged_changes.save(folder, {"audio": {"audio/idx0002.wav": str(later)}})
+    with web_app(tmp_path, mfr="stern") as w:
+        svc = w.window.service("audio")
+        _open(w, folder)
+        assert svc._missing == {"audio/idx0002.wav": str(later)}
+        _wav(str(later))                                   # the drive is back
+        w.call("audio.scan")
+        assert _wait(w, lambda: not svc._missing), svc._missing
+        assert svc._assign == {"audio/idx0002.wav": str(later)}

@@ -460,6 +460,7 @@ class SternExtractPipeline(BasePipeline):
                     PB.restore_settings(bundle, self.output_dir, log=self._log)
                     from . import theme_readback
                     theme_readback.restore_themes(self.input_path, self.output_dir, log=self._log)
+                    theme_readback.restore_theme_clips(self.output_dir, log=self._log)
                     _restore_card_modes(self.input_path, self.output_dir, self._log)
                     summary += "\nThe card's settings are restored."
                 else:

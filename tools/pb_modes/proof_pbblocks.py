@@ -8,7 +8,7 @@ CONDS), on the title's own switches, lamps, coils, sounds and game modes. proof_
        A then C inside 4 s is a combo. Its scoring shots are A and C: each scores more (bonus * 1000) and shows an
        award. C the first time adds 5 s and fades the lamp red; C the second time ends it, its end telling in the log
        how many switches it saw (a variable).
-  TWO  switch D while it is not running starts it (Start the mode). It asks for 2 balls with a 5 s save, holds a coil
+  TWO  switch D while BLK runs makes BLK start it (Start the mode, naming TWO); BLK's C-twice end ends it too. It asks for 2 balls with a 5 s save, holds a coil
        1 s and plays a game sound. A drain with one ball left ends it.
   Both log the ball's end, drains, and the game's own first mode starting (played), and fire their checks of the
   conditions into the log as "cond <name> <0|1>".
@@ -120,12 +120,13 @@ def programs(port):
                  "value": {"k": "op", "op": "-", "a": {"k": "combo_steps", "combo": "ac"}, "b": n(0)}}]},
             {"hat": {"kind": "shot", "shot": c, "when": "running"}, "do": [
                 {"op": "if", "cond": {"k": "cmp", "op": ">=", "a": {"k": "hits", "shot": c}, "b": n(2)},
-                 "then": [log("C twice: the end"), {"op": "lights_off"}, {"op": "end_mode"}],
+                 "then": [log("C twice: the end"), {"op": "end_mode", "mode": "2_two"}, {"op": "lights_off"}, {"op": "end_mode"}],
                  "else": [log("C once: 5 s more"), {"op": "add_time", "seconds": n(5)},
                           {"op": "jjp_lamp_fade", "lamp": l1, "color": "#ff0000", "ms": 1000},
                           {"op": "set_hits", "shot": a, "value": n(10)},
                           {"op": "hud_text", "which": "line", "text": "TIMER",
                            "value": {"k": "op", "op": "/", "a": {"k": "timer_left", "timer": "warm"}, "b": n(1)}}]}]},
+            {"hat": {"kind": "shot", "shot": d, "when": "running"}, "do": [log("D: start TWO"), {"op": "start_mode", "mode": "2_two"}]},
             {"hat": {"kind": "mode_end"}, "do": [
                 {"op": "if", "cond": {"k": "cmp", "op": ">=", "a": var("sw"), "b": n(3)},
                  "then": [log("ended after 3 or more switches")], "else": [log("ended after fewer than 3 switches")]},
@@ -137,7 +138,6 @@ def programs(port):
     two = {
         "vars": [], "timers": [],
         "scripts": [
-            {"hat": {"kind": "shot", "shot": d, "when": "idle"}, "do": [log("D: start TWO"), {"op": "start_mode"}]},
             {"hat": {"kind": "mode_start"}, "do": [
                 {"op": "multiball", "balls": 2, "save": 5}, {"op": "jjp_coil", "coil": hold, "ms": 1000},
                 {"op": "jjp_sound", "sound": snd}, {"op": "words", "text": "TWO BALLS", "value": None, "color": "#ffd000"}]},

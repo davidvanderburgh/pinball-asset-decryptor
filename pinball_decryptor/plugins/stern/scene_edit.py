@@ -24,10 +24,17 @@ Operations (``op`` and its fields)::
                                   final); on=True puts the stock keyframes back
     order   node, index           move the node to position *index* among its siblings (later
                                   siblings draw on top)
-    add_picture  parent, index, id, name, image, w, h, x, y
+    add_picture  parent, index, id, name, image, w, h, x, y[, tr][, kf][, col]
                                   a new Bitmap node under *parent* (a node whose component is a
                                   Sprite; None = the root) showing *image* (a PNG rel under
-                                  ``images/``), top-left at (x, y)
+                                  ``images/``), top-left at (x, y); with *tr* / *kf* / *col*
+                                  (a part :func:`look_plan` brings from a saved scene) it gets
+                                  that whole timeline instead
+    look    node[, tr][, kf][, col]
+                                  SET the node's tracks ``[[frame, [a, b, c, d, tx, ty]]]``,
+                                  keyframes ``[[frame, shown]]`` and colour track to the ones a
+                                  saved scene has (:func:`look_plan`, Simon 2026-12-21: a file
+                                  loaded on another card looks as it did where it was saved)
     add_text     parent, index, id, name, text, x, y, like, rgba
                                   a new Text node, a copy of the Text node *like* (its font and
                                   size) with *text*, *rgba*, at (x, y)
@@ -561,9 +568,14 @@ def export_edits(assets_dir, zip_path, cards=None):
                        if _safe_rel(rel)})
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
         doc = {"format": 1, "kind": SHARE_KIND, "scenes": edits}
-        states = states_to_save(assets_dir, edits, trees_of(assets_dir))
+        trees = trees_of(assets_dir)
+        states = states_to_save(assets_dir, edits, trees)
         if states:
             doc["states"] = states                   # PAD-403
+        looks = scene_looks(assets_dir, edits, trees)       # Simon (2026-12-21)
+        if looks:
+            write_looks(z, assets_dir, looks)
+            doc["looks"] = looks
         z.writestr(SHARE_MANIFEST, json.dumps(doc, indent=1, sort_keys=True))
         for rel in pictures:
             src = os.path.join(assets_dir, "images", *rel.split("/"))
@@ -987,6 +999,10 @@ def describe(op):
                                        " (colors corrected)" if op.get("color") else "")
     if k == "add_text":
         return 'added text "%s"' % op["text"]
+    if k == "look":
+        if set(op) <= {"op", "node", "kf"} and _look_hides(op):
+            return "hidden: the saved scene does not have it"
+        return "placed as in the saved scene"
     if k == "anim":
         bits = []
         if op.get("follow") is not None:
@@ -1365,13 +1381,16 @@ def apply_manifest(man, ops):
         try:
             if k in ("move", "scale", "visible", "order", "remove", "tint", "rotate", "shadow",
                      "text_rect", "text_align", "parent", "line_colour", "line_font",
-                     "text_font", "text_spacing", "text_flow", "text_slant", "text_stretch"):
+                     "text_font", "text_spacing", "text_flow", "text_slant", "text_stretch",
+                     "look"):
                 got = index.get(op["node"])
                 if got is None:
                     notes.append("%s: node %s is not in this scene" % (k, op["node"]))
                     continue
                 n, sibs = got
-                if k in TEXT_OPS:
+                if k == "look":
+                    _man_look(n, op)
+                elif k in TEXT_OPS:
                     texts = [(str(oid), man["objects"].get(str(oid)) or {})
                              for _s, oid in n["comps"]]
                     texts = [(oid, o) for oid, o in texts if o.get("kind") == "Text"]
@@ -1528,6 +1547,7 @@ def apply_manifest(man, ops):
                 node = {"id": int(op["id"]), "name": op["name"], "kf": [[1, 1]], "col": [],
                         "tr": [[1, [1, 0, 0, 1, op["x"], op["y"]]]], "comps": [[1, oid]],
                         "added": True}
+                _man_look(node, op)
                 kids.insert(max(0, min(len(kids), int(op.get("index", len(kids))))), node)
             elif k == "text_colour":
                 pass        # PAD-514: drawn by text_colour.line_ops, as the profile's are
@@ -1699,7 +1719,8 @@ def apply_scene(scene, ops, assets_dir=None, names=None):
         try:
             if k in ("move", "scale", "visible", "order", "remove", "tint", "rotate", "shadow",
                      "text_rect", "text_align", "parent", "line_colour", "line_font",
-                     "text_font", "text_spacing", "text_flow", "text_slant", "text_stretch"):
+                     "text_font", "text_spacing", "text_flow", "text_slant", "text_stretch",
+                     "look"):
                 nid = fresh.get(op["node"], op["node"])
                 got = index.get(nid)
                 want = names.get(op["node"])
@@ -1708,7 +1729,9 @@ def apply_scene(scene, ops, assets_dir=None, names=None):
                                  % (k, op["node"], want or "?"))
                     continue
                 n, sibs = got
-                if k in TEXT_OPS:
+                if k == "look":
+                    _tree_look(n, op)
+                elif k in TEXT_OPS:
                     texts = [c.obj for c in n.components if c.obj.kind == "Text"]
                     if not texts:
                         notes.append("%s: node %s draws no text; left alone" % (k, op["node"]))
@@ -1935,6 +1958,7 @@ def apply_scene(scene, ops, assets_dir=None, names=None):
                 node = T.Node(nid, op["name"], 1, [(1, 1)], [],
                               [(1, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, op["x"], op["y"], 0, 1])],
                               [T.Component(1, cid, obj)])
+                _tree_look(node, op)
                 kids.insert(max(0, min(len(kids), int(op.get("index", len(kids))))), node)
                 applied += 1
             elif k == "text_colour":
@@ -3050,3 +3074,530 @@ def states_to_save(assets_dir, edits, trees):
             if st is not None and len(st["ops"]) == len(ops):
                 out[card] = st
     return out
+
+
+# ---------------------------------------------------------------------------------------------
+# the whole look of a saved scene (Simon, 2026-12-21)
+# ---------------------------------------------------------------------------------------------
+# "are we saving all scene asset info? Yes.. Are we loading it all in and placing it correctly?
+# YES.... And it goes wrong again and again and again."  His Kaiju Battle Select, saved from a
+# project of the Heisei card (Nathan's build: a title and seven name pictures of his own, the
+# cards drawn bigger, the game's EBIRAH line hidden) and loaded on a project of the stock 1.17
+# card, had no title, the game's padlocks and line back and every card off by 26,52 px at 88 %:
+# a file carried the edits made on top of the scene, never the scene they were made on.
+#
+# So a save also carries the scene as it looks with its edits (:func:`look_of`: every part's
+# place, timeline and colour, the picture it draws), and a load onto a scene that looks
+# otherwise (:func:`look_plan`) adds after the file's edits what makes it look the same: each
+# part placed as saved (a ``look`` edit), each part the card here lacks added with its picture
+# and timeline, each picture that differs picked, the parts in the saved order.  A load onto the
+# scene it was saved from finds nothing to add.
+
+#: where a file keeps the pictures of the parts its saved scenes draw
+LOOK_DIR = "looks"
+
+
+def _look_walk(man):
+    """``[(node, parent id or None, its index among its siblings)]`` of manifest *man*, parents
+    before their kids, in draw order."""
+    out, seen = [], set()
+
+    def run(kids, parent):
+        for i, n in enumerate(kids):
+            out.append((n, parent, i))
+            for _s, oid in n["comps"]:
+                o = man["objects"].get(str(oid)) or {}
+                if o.get("kids") is not None and id(o) not in seen:
+                    seen.add(id(o))
+                    run(o["kids"], n["id"])
+    run(man["root"]["kids"], None)
+    return out
+
+
+def _look_pic(man, n):
+    """``(picture rel, w, h)`` of the one picture node *n* draws, else None."""
+    objs = [man["objects"].get(str(oid)) or {} for _s, oid in n["comps"]]
+    if len(objs) != 1 or objs[0].get("kind") != "Bitmap":
+        return None
+    o = objs[0]
+    if not o.get("image") or not o.get("w") or not o.get("h"):
+        return None
+    return str(o["image"]), float(o["w"]), float(o["h"])
+
+
+def _look_rect(man, n):
+    for _s, oid in n["comps"]:
+        o = man["objects"].get(str(oid)) or {}
+        if o.get("kind") == "Text" and o.get("rect") is not None:
+            return [_r(v) for v in o["rect"]]
+    return None
+
+
+def _img_size(path):
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            return tuple(int(v) for v in im.size)
+    except Exception:                                # noqa: BLE001
+        return None
+
+
+def _drawn_map(img, want, pick, keep, w, h, own=False, own_box=None):
+    """``((pw, ph), F)``: the size a bitmap of *w* x *h* draws its picture at (*img*, the file's
+    own size; *pick* whether it is the Images tab's pick, *keep* its Keep size tick) and the
+    affine *F* taking that picture's pixels into the bitmap's own units, by the rules the
+    Scenes preview and the Write share (scene_render._picture / _kept_box, PAD-865/981/1301)."""
+    from . import radium_grow, scene_render
+    want = tuple(int(v) for v in want) if want else None
+    img = tuple(int(v) for v in img)
+    if pick:
+        drawn = img if (keep or not want or img == want) else want
+    else:
+        drawn = img if (not want or img == want or scene_render.own_size(img, want)) else want
+    box = scene_render._kept_box({"kind": "bitmap", "w": w, "h": h, "own": own,
+                                  "own_box": own_box}, drawn, want)
+    f = radium_grow.fit_box(drawn[0], drawn[1], *box) if box else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    return drawn, tuple(float(v) for v in f)
+
+
+def _pixel_rules(assets_dir):
+    """A function ``(node, picture rel, w, h) -> ((pw, ph), F) or None`` for the pictures the
+    project folder *assets_dir* draws now (:func:`_drawn_map`)."""
+    from . import scene_render
+    try:
+        picks = scene_render.pending_pictures(assets_dir, bake=False) or {}
+    except Exception:                                # noqa: BLE001
+        picks = {}
+    sizes = scene_render.picture_sizes(assets_dir)
+
+    def rule(n, rel, w, h, incoming=None):
+        if incoming is not None:
+            size, keep, pick = incoming[0], incoming[1], True
+        else:
+            p = picks.get(rel) or {}
+            path = p.get("path") or os.path.join(assets_dir, "images", *rel.split("/"))
+            size, keep, pick = _img_size(path), bool(p.get("keep")), bool(p.get("path"))
+        if not size:
+            return None
+        return _drawn_map(size, sizes.get(rel), pick, keep, w, h, bool(n.get("own")),
+                          n.get("own_box"))
+    return rule
+
+
+def look_of(man, assets_dir=None):
+    """What scene *man* (a preview manifest, its edits applied, :func:`mark_own_of` marked)
+    shows: ``{"nodes": [{"id", "name", "parent", "i", "tr", "kf", "col"[, "pic": {"rel", "w",
+    "h"[, "px", "pf"]}][, "rect"]}]}`` - with *assets_dir*, each picture's drawn size (``px``)
+    and the fit into its bitmap (``pf``, :func:`_drawn_map`), so a load places its pixels."""
+    rule = _pixel_rules(assets_dir) if assets_dir else None
+    nodes = []
+    for n, parent, i in _look_walk(man):
+        rec = {"id": int(n["id"]), "name": n.get("name") or "", "parent": parent, "i": i,
+               "tr": [[int(f), [_r(v) for v in m[:6]]] for f, m in n.get("tr") or ()],
+               "kf": [[int(f), int(v)] for f, v in n.get("kf") or ()],
+               "col": _col_fp(n.get("col")) if n.get("col") else []}
+        pic = _look_pic(man, n)
+        if pic:
+            rec["pic"] = {"rel": pic[0], "w": pic[1], "h": pic[2]}
+            got = rule(n, pic[0], pic[1], pic[2]) if rule else None
+            if got:
+                rec["pic"]["px"] = list(got[0])
+                rec["pic"]["pf"] = [_r(v) for v in got[1]]
+        rect = _look_rect(man, n)
+        if rect is not None:
+            rec["rect"] = rect
+        nodes.append(rec)
+    return {"nodes": nodes}
+
+
+def scene_looks(assets_dir, edits, trees):
+    """``{card: look}`` (:func:`look_of`) of the scenes *edits* edit, as this project shows them."""
+    out = {}
+    for card, ops in (edits or {}).items():
+        man = (trees or {}).get(card)
+        if not ops or not isinstance(man, dict):
+            continue
+        try:                                         # a save never fails on it
+            shown = apply_manifest(man, to_apply(assets_dir, card, man, ops))[0]
+            mark_own_of(shown, assets_dir, card)
+            out[card] = look_of(shown, assets_dir)
+        except Exception:                            # noqa: BLE001
+            continue
+    return out
+
+
+def write_looks(z, assets_dir, looks, replaced=None):
+    """Put each picture the parts of *looks* draw into the zip *z* (``looks/<rel>``); each
+    part's ``pic`` names its member as ``file``.  One the file carries a replacement of
+    (*replaced*, ``{images/... rel: {"file": member, ...}}``) names that member instead."""
+    done = {}
+    replaced = dict(replaced or {})
+    # the Images tab's picks: a file that carries none of its own (Save edits) still carries
+    # the picture each part DRAWS, so its size (``px``) and its picture agree
+    from . import scene_render
+    try:
+        picks = scene_render.pending_pictures(assets_dir, bake=False) or {}
+    except Exception:                                # noqa: BLE001
+        picks = {}
+    for look in looks.values():
+        for rec in look["nodes"]:
+            pic = rec.get("pic")
+            rel = _safe_rel(pic["rel"]) if pic else None
+            if rel is None:
+                continue
+            got = replaced.get("images/" + rel)
+            if isinstance(got, dict) and got.get("file"):
+                pic["file"], pic["replaced"] = got["file"], True
+                continue
+            pick = picks.get(rel) or {}
+            src = pick.get("path") or os.path.join(assets_dir, "images", *rel.split("/"))
+            if not os.path.isfile(src):
+                continue
+            if pick.get("path"):
+                pic["keep"], pic["picked"] = bool(pick.get("keep")), True
+                member = "%s/picks/%d/%s" % (LOOK_DIR, len(done),
+                                             re.sub(r"[\\/:*?\"<>|]+", "_",
+                                                    os.path.basename(src)) or "picture.png")
+            else:
+                member = LOOK_DIR + "/" + rel
+            if src not in done:
+                done[src] = member
+                z.write(src, member)
+            pic["file"] = done[src]
+
+
+def read_looks(zip_path):
+    """``{card: look}`` a file carries (``{}`` for a file saved before 2026-12-21)."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(zip_path) as z:
+            data = json.loads(z.read(SHARE_MANIFEST).decode("utf-8"))
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        return {}
+    looks = data.get("looks") if isinstance(data, dict) else None
+    if not isinstance(looks, dict):
+        return {}
+    return {c: v for c, v in looks.items()
+            if isinstance(v, dict) and isinstance(v.get("nodes"), list)}
+
+
+def _man_look(n, op):
+    """A ``look`` edit (or an added part's timeline) on manifest node *n*."""
+    if op.get("tr"):
+        n["tr"] = [[int(f), [float(v) for v in m]] for f, m in op["tr"]]
+    if op.get("kf"):
+        n["kf"] = [[int(f), int(v)] for f, v in op["kf"]]
+    if "col" in op and op.get("op") == "look" or op.get("col"):
+        n["col"] = [[int(f), [float(v) for v in m], [float(v) for v in a]]
+                    for f, m, a in op.get("col") or ()]
+
+
+def _tree_look(n, op):
+    """A ``look`` edit (or an added part's timeline) on the card's scene node *n*."""
+    if op.get("tr"):
+        base = n.tracks[0][1] if n.tracks else [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+        n.tracks = [(int(f), _m16_with(base, [float(v) for v in m])) for f, m in op["tr"]]
+    if op.get("kf"):
+        n.keyframes = [(int(f), int(v)) for f, v in op["kf"]]
+    if "col" in op and op.get("op") == "look" or op.get("col"):
+        n.colors = [(int(f), [float(v) for v in m], [float(v) for v in a])
+                    for f, m, a in op.get("col") or ()]
+
+
+def _boxed(tr, fx, fy):
+    """Tracks *tr* with each picture's box *fx* times as wide and *fy* times as tall: the place a
+    picture of another size takes to cover the box the saved one covered."""
+    return [[f, [_r(m[0] * fx), _r(m[1] * fx), _r(m[2] * fy), _r(m[3] * fy), m[4], m[5]]]
+            for f, m in tr]
+
+
+def _same_tracks(a, b):
+    ident = [[1, [1, 0, 0, 1, 0, 0]]]
+    a, b = a or ident, b or ident
+    return len(a) == len(b) and all(
+        int(p[0]) == int(q[0]) and _near_affine([_r(v) for v in p[1][:6]], [_r(v) for v in q[1][:6]])
+        for p, q in zip(a, b))
+
+
+def _same_col(a, b):
+    a, b = _col_fp(a), _col_fp(b)
+    return len(a) == len(b) and all(
+        p[0] == q[0] and all(_near(x, y) for x, y in zip(p[1] + p[2], q[1] + q[2]))
+        for p, q in zip(a, b))
+
+
+def _bytes_of(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _blob_size(blob):
+    try:
+        import io
+        from PIL import Image
+        with Image.open(io.BytesIO(blob)) as im:
+            return tuple(int(v) for v in im.size)
+    except Exception:                                # noqa: BLE001
+        return None
+
+
+def _inverse(m):
+    a, b, c, d, tx, ty = m
+    det = a * d - b * c
+    if abs(det) < 1e-12:
+        return None
+    ia, ib, ic, id_ = d / det, -b / det, -c / det, a / det
+    return (ia, ib, ic, id_, -(ia * tx + ic * ty), -(ib * tx + id_ * ty))
+
+
+def _pixel_tracks(rec, drawn, fit):
+    """The tracks that put the pixels of a picture drawn at *drawn* (``(pw, ph)``) and fitted
+    by *fit* where the saved part *rec* put its own: saved track . saved fit . the scale from
+    these pixels to the saved ones . this fit, inverted.  None when it cannot be worked out."""
+    pic = rec.get("pic") or {}
+    px, pf = pic.get("px"), pic.get("pf")
+    inv = _inverse(fit)
+    if not px or not pf or not drawn or inv is None:
+        return None
+    sc = (px[0] / float(drawn[0]), 0.0, 0.0, px[1] / float(drawn[1]), 0.0, 0.0)
+    tail = _composed(sc, inv)
+    out = []
+    for f, m in rec["tr"] or [[1, [1, 0, 0, 1, 0, 0]]]:
+        full = _composed(_composed(tuple(m), tuple(pf)), tail)
+        out.append([int(f), [_r(v) for v in full]])
+    return out
+
+
+def look_plan(assets_dir, zip_path, trees, card, look, replaced=None):
+    """What makes scene *card* here (its edits as the project now has them) look like *look*
+    (:func:`look_of`, saved in *zip_path*): ``{"ops": [edit, ...], "pictures": {images/rel here:
+    {"file", "name", "keep"}}, "added": [names], "placed": n, "left": [(name, why)]}``.
+    *replaced* (``{images/... rel here: {"file", "keep"}}``) are the pictures the file's own
+    replacements pick here.  The pictures of the added parts are copied into ``images/`` (new
+    names, nothing overwritten).  Nothing is changed when the scene already looks the same."""
+    import zipfile
+    man0 = (trees or {}).get(card)
+    out = {"ops": [], "pictures": {}, "colors": {}, "added": [], "placed": 0, "left": [],
+           "fresh": [], "hidden": []}
+    if not isinstance(man0, dict) or not look:
+        return out
+    ops = ops_for(assets_dir, card)
+    man = apply_manifest(man0, to_apply(assets_dir, card, man0, ops))[0]
+    mark_own_of(man, assets_dir, card)
+    here = {n["id"]: (n, parent) for n, parent, _i in _look_walk(man)}
+    replaced = dict(replaced or {})
+    rule = _pixel_rules(assets_dir)
+    idmap, new = {}, []
+    with zipfile.ZipFile(zip_path) as z:
+        members = set(z.namelist())
+        sizes = {}
+
+        def size_of(member):
+            if member not in sizes:
+                sizes[member] = _blob_size(z.read(member)) if member in members else None
+            return sizes[member]
+
+        # a part the scene here has under another id (PAD-1301: a node one of my adds made
+        # is a node of the card's own in a project of the card built with it): the one part
+        # of that name in the same group that no part of the file has the id of
+        saved_ids = {rec["id"] for rec in look["nodes"]}
+        spare = {}
+        for hid, (n, parent) in here.items():
+            if hid not in saved_ids and n.get("name"):
+                spare.setdefault(n["name"], []).append(hid)
+        for rec in look["nodes"]:
+            nid, name = rec["id"], rec.get("name") or ""
+            got = here.get(nid)
+            pic = rec.get("pic") or None
+            if got is None or (got[0].get("name") or "") != name:
+                same = spare.get(name) or []
+                want_parent = idmap.get(rec.get("parent")) if rec.get("parent") is not None \
+                    else None
+                same = [h for h in same if here[h][1] == want_parent]
+                if len(same) == 1 and name:
+                    spare[name].remove(same[0])
+                    if here[same[0]][0].get("added"):
+                        # one of my adds: what it draws is PAD-1301's (scene_share
+                        # _swap_added), and it stays as my edits place it
+                        idmap[nid] = same[0]
+                        continue
+                    got = here[same[0]]
+            if got is not None and (got[0].get("name") or "") == name:
+                hid = got[0]["id"]
+                idmap[nid] = hid
+                nid = hid
+                n = got[0]
+                hp = _look_pic(man, n)
+                incoming = None
+                if pic and hp:
+                    mine = replaced.get("images/" + hp[0])
+                    if isinstance(mine, dict) and mine.get("file") in members:
+                        incoming = (size_of(mine["file"]), bool(mine.get("keep")))
+                    elif pic.get("file") in members and not pic.get("replaced"):
+                        # the picture it draws: the saved one, when it differs from this one
+                        blob = z.read(pic["file"])
+                        if ((pic.get("picked") or os.path.basename(hp[0]) != os.path.basename(
+                                pic["rel"])) and _bytes_of(
+                                os.path.join(assets_dir, "images", *hp[0].split("/"))) != blob):
+                            keep = (bool(pic["keep"]) if "keep" in pic
+                                    else size_of(pic["file"]) != (int(hp[1]), int(hp[2])))
+                            out["pictures"]["images/" + hp[0]] = {
+                                "file": pic["file"], "name": os.path.basename(
+                                    pic["file"] if pic.get("picked") else pic["rel"]),
+                                "keep": keep}
+                            incoming = (size_of(pic["file"]), keep)
+                tr = rec["tr"]
+                if pic and hp:
+                    drawn = rule(n, hp[0], hp[1], hp[2],
+                                 incoming if incoming and incoming[0] else None)
+                    placed = _pixel_tracks(rec, drawn[0], drawn[1]) if drawn else None
+                    if placed is not None:
+                        tr = placed
+                    elif abs(hp[1] - pic["w"]) > 0.5 or abs(hp[2] - pic["h"]) > 0.5:
+                        tr = _boxed(tr, pic["w"] / hp[1], pic["h"] / hp[2])
+                op = {"op": "look", "node": nid}
+                if not _same_tracks(n.get("tr"), tr):
+                    op["tr"] = tr
+                if [list(k) for k in n.get("kf") or ()] != rec["kf"] and rec["kf"]:
+                    op["kf"] = rec["kf"]
+                if not _same_col(n.get("col"), rec["col"]):
+                    op["col"] = rec["col"]
+                if len(op) > 2:
+                    new.append(op)
+                    out["placed"] += 1
+                rect = rec.get("rect")
+                hr = _look_rect(man, n)
+                if rect is not None and hr is not None and (
+                        len(rect) != len(hr) or not all(_near(x, y) for x, y in zip(rect, hr))):
+                    new.append({"op": "text_rect", "node": nid, "rect": list(rect)})
+                continue
+            # a part this scene does not have: added with its picture and its whole timeline
+            parent = rec.get("parent")
+            if parent is not None and parent not in idmap:
+                out["left"].append((name or str(nid), "its group is not on this card"))
+                continue
+            if not pic or pic.get("file") not in members:
+                out["left"].append((name or str(nid), "it is not a single picture"))
+                continue
+            blob = z.read(pic["file"])
+            size = size_of(pic["file"])
+            if not size:
+                out["left"].append((name or str(nid), "its picture cannot be read"))
+                continue
+            rel = _copy_in(assets_dir, blob, pic["rel"] if not pic.get("replaced") else
+                           "scene_textures/" + os.path.basename(pic["file"]))
+            tr = _pixel_tracks(rec, size, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
+            if tr is None:
+                tr = _boxed(rec["tr"], pic["w"] / size[0], pic["h"] / size[1])
+            aid = new_id(man, ops + new)
+            idmap[nid] = aid
+            out["fresh"].append(nid)
+            add = {"op": "add_picture", "parent": idmap.get(parent) if parent is not None
+                   else None, "index": rec["i"], "id": aid, "name": name or "Part",
+                   "image": rel, "w": size[0], "h": size[1], "x": 0, "y": 0,
+                   "tr": tr, "kf": rec["kf"] or [[1, 1]], "col": rec["col"]}
+            # the file's replacement of it keeps its color switch and profile
+            theirs = replaced.get("images/" + pic["rel"]) if pic.get("replaced") else None
+            if isinstance(theirs, dict) and theirs.get("color"):
+                add["color"] = True
+                out["colors"][rel] = {"color": True, "profile": theirs.get("profile")}
+            new.append(add)
+            out["added"].append(name or str(nid))
+    # PAD-2237: a part this card has that the saved scene does not (a card built with a part
+    # of its own, Heisei's title on a scene saved from a stock project) is hidden, or the load
+    # looks otherwise.  Not one of my own adds (my edits draw those), not one inside a part
+    # that is hidden with it, not one hidden already.
+    matched = set(idmap.values())
+    for hid, (n, parent) in here.items():
+        if hid in matched or n.get("added") or (parent is not None and parent not in matched):
+            continue
+        if n.get("kf") and _look_hides({"kf": n["kf"]}):
+            continue
+        new.append({"op": "look", "node": hid, "kf": [[1, 0]]})
+        out["hidden"].append(n.get("name") or str(hid))
+    # the parts in the saved order, each among the ones its group has here
+    cur = apply_manifest(man, new)[0]
+    order = {}
+    for rec in look["nodes"]:
+        if rec["id"] in idmap:
+            order.setdefault(idmap.get(rec["parent"]) if rec["parent"] is not None else None,
+                             []).append(idmap[rec["id"]])
+    for parent, want in order.items():
+        kids = _man_kids_of(cur, _man_index(cur), parent)
+        if kids is None:
+            continue
+        have = [k["id"] for k in kids]
+        slots = [i for i, k in enumerate(have) if k in set(want)]
+        target = list(have)
+        for i, k in zip(slots, [w for w in want if w in set(have)]):
+            target[i] = k
+        for i, k in enumerate(target):
+            if have[i] != k:
+                op = {"op": "order", "node": k, "index": i}
+                new.append(op)
+                cur = apply_manifest(cur, [op])[0]
+                kids = _man_kids_of(cur, _man_index(cur), parent)
+                have = [x["id"] for x in kids]
+    out["ops"] = new
+    return out
+
+
+def _look_hides(op):
+    """Whether a ``look`` edit's keyframes keep its node hidden all the way through."""
+    kf = op.get("kf") or ()
+    return bool(kf) and all(int(v) == 0 for _f, v in kf)
+
+
+def _copy_in(assets_dir, blob, rel):
+    """*blob* put in the project under ``images/`` as *rel*, or a new name beside it when one of
+    that name holds other bytes; returns the rel used."""
+    rel = _safe_rel(rel) or "scene_textures/look.png"
+    stem, ext = os.path.splitext(rel)
+    new, n = rel, 2
+    while True:
+        dest = os.path.join(assets_dir, "images", *new.split("/"))
+        if not os.path.exists(dest):
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with open(dest, "wb") as f:
+                f.write(blob)
+            _tidy(dest)
+            return new
+        if _bytes_of(dest) == blob:
+            return new
+        new, n = "%s_%d%s" % (stem, n, ext), n + 1
+
+
+def load_looks(assets_dir, zip_path, trees, cards=None, replaced=None):
+    """After a file's edits are loaded: each scene of *cards* (cards here; None: every one the
+    file has a look of) made to look as the file saved it (:func:`look_plan`), its edits kept.
+    Returns ``({card here: plan}, {images/rel: picture to pick}, {added picture rel: its color
+    switch and profile})``: both go in with the file's own (:func:`scene_share.import_extras`,
+    its ``pictures`` and ``added``)."""
+    looks = read_looks(zip_path)
+    if not looks:
+        return {}, {}, {}
+    find = card_finder(looks.keys())
+    edits = load(assets_dir)
+    plans, pictures, colors = {}, {}, {}
+    for card in (cards if cards is not None else list(trees or {})):
+        src = find(card)
+        if src is None or card not in (trees or {}) or not edits.get(card):
+            continue
+        plan = look_plan(assets_dir, zip_path, trees, card, looks[src], replaced)
+        if plan["ops"] or plan["pictures"]:
+            plans[card] = plan
+            pictures.update(plan["pictures"])
+            colors.update(plan["colors"])
+            if plan["ops"]:
+                # the file's own edits of a part this card lacks did nothing here: the part is
+                # added as it looked instead
+                gone = set(plan["fresh"])
+                edits[card] = [op for op in edits[card] if not (
+                    op.get("node") in gone and op.get("op") not in _MAKES)] + plan["ops"]
+    if any(p["ops"] for p in plans.values()):
+        save(assets_dir, edits)
+        note_shown(assets_dir, {c: trees[c] for c in plans}, edits=edits)
+    return plans, pictures, colors

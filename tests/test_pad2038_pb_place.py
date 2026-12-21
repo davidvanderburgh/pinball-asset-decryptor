@@ -133,7 +133,8 @@ def test_the_runtime_hooks_the_calls_and_names_the_starts():
     assert re.search(r"0xe8.*0xe9|0xe9.*0xe8", h)                     # only 5-byte calls and tail jumps are moved
     w = _read("tools", "padvm", "pbblocks.h")
     body = re.search(r"PB_W\[\]\s*=\s*\{(.*?)\};", w, re.S).group(1)
-    assert re.findall(r'"([^"]*)"', body)[-2:] == ["place", "pass"]
+    words = re.findall(r'"([^"]*)"', body)                          # later tickets add words after these
+    assert words[words.index("place"):words.index("place") + 2] == ["place", "pass"]
 
 
 def test_the_editor_explains_the_new_blocks_plainly():

@@ -13573,5 +13573,20 @@
 "down by": "minus",
 "divided by": "geteilt durch",
 "What it does with the number. Up by adds it, down by takes it away, times multiplies by it. Divided by divides and drops any fraction, so 7 divided by 2 is 3. Dividing by 0 gives 0.": "Was er mit der Zahl macht. Plus addiert sie, minus zieht sie ab, mal multipliziert mit ihr. Geteilt durch teilt und lässt Nachkommastellen weg: 7 geteilt durch 2 ergibt 3. Teilen durch 0 ergibt 0.",
-"Changes one of the mode's variables by a number: adds it, takes it away, multiplies or divides by it.": "Ändert eine Variable des Modus um eine Zahl: addiert sie, zieht sie ab, multipliziert oder teilt durch sie."
+"Changes one of the mode's variables by a number: adds it, takes it away, multiplies or divides by it.": "Ändert eine Variable des Modus um eine Zahl: addiert sie, zieht sie ab, multipliziert oder teilt durch sie.",
+"When a variable changes": "Wenn sich eine Variable ändert",
+"becomes": "wird zu",
+"changes": "ändert sich",
+"Runs when a variable's value changes, for example a counter that each drop target adds {} to. Pick becomes to run it only when the count reaches a number. Its starting value at the start of the mode, ball or game doesn't count.": "Läuft, wenn sich der Wert einer Variable ändert, zum Beispiel ein Zähler, zu dem jedes Fallziel {} addiert. Wählen Sie „wird zu“, damit es nur läuft, wenn der Zähler eine Zahl erreicht. Der Startwert zu Beginn des Modus, Balls oder Spiels zählt nicht.",
+"Runs when a variable's value changes, for example a counter that each switch adds {} to. Pick becomes to run it only when the count reaches a number. The value it starts with when the mode starts doesn't count.": "Läuft, wenn sich der Wert einer Variable ändert, zum Beispiel ein Zähler, zu dem jeder Schalter {} addiert. Wählen Sie „wird zu“, damit es nur läuft, wenn der Zähler eine Zahl erreicht. Der Wert beim Start des Modus zählt nicht.",
+"No block sets or changes {}, so When {} changes never runs.": "Kein Block setzt oder ändert {}, also läuft „Wenn sich {} ändert“ nie.",
+"Script {} runs when {} changes and changes it too, so it can run again every moment. Use becomes a number, or keep the count in another variable.": "Skript {} läuft, wenn sich {} ändert, und ändert es selbst, also kann es jeden Moment wieder laufen. Nehmen Sie „wird zu“ eine Zahl, oder zählen Sie in einer anderen Variable.",
+"{}'s When has no test: changes or becomes.": "Das Wenn von {} hat keinen Test: ändert sich oder wird zu.",
+"{}'s When has no variable chosen.": "Das Wenn von {} hat keine Variable gewählt.",
+"{}'s When names a variable that is not there: make it under Variables.": "Das Wenn von {} nennt eine Variable, die es nicht gibt: Legen Sie sie unter Variablen an.",
+"{}'s When needs a whole number to become.": "Das Wenn von {} braucht eine ganze Zahl für „wird zu“.",
+"{}: it needs a whole number to become": "{}: es braucht eine ganze Zahl für „wird zu“",
+"{}: it says neither changes nor becomes": "{}: es sagt weder „ändert sich“ noch „wird zu“",
+"{}: no variable picked": "{}: keine Variable gewählt",
+"{}: this mode has no variable called {}": "{}: dieser Modus hat keine Variable namens {}"
 }

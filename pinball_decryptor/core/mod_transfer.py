@@ -704,6 +704,30 @@ def _baked_variants(modded_dir):
 #: PAD-553: an extract's own random clips, for the extract's read-back (plugins.stern.media_share)
 baked_variants = _baked_variants
 
+#: a theme's own clip in the video bank (plugins/stern/clip_variants.THEME_FORMAT)
+_THEME_NAME_RE = re.compile(r"^(?P<base>.+)__PadThm(?P<n>\d+)$")
+
+
+def baked_theme_clips(modded_dir):
+    """``{theme: {base rel: file}}``: the themes' own clips a card was built with, read out of an extract of that
+    card (Simon, 2026-12-21: a Standard card lost them). The build added each to the game's video bank as
+    ``<the slot's name>__PadThm<n>``, so the extract names its file that way beside the slot's own clip, as it does a
+    random clip (:func:`_baked_variants`). One whose slot's file is not in the extract is left out."""
+    by_stem = {}
+    found = []
+    for rel in _walk_rels(modded_dir, "video"):
+        stem = os.path.splitext(_slot_name(rel))[0]
+        by_stem.setdefault(stem, rel)
+        m = _THEME_NAME_RE.match(stem)
+        if m:
+            found.append((int(m.group("n")), m.group("base"), rel))
+    out = {}
+    for n, base, rel in sorted(found):
+        base_rel = by_stem.get(base)
+        if base_rel is not None and n >= 2:
+            out.setdefault(n, {})[base_rel] = os.path.abspath(_abs(modded_dir, rel))
+    return out
+
 
 def _variant_rels(variants, modded_dir):
     """The extract rels of every random clip in :func:`_baked_variants`' answer."""

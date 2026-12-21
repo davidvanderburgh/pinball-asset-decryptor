@@ -337,6 +337,23 @@ def video_look(project, n, side=None):
     return None if prof is None or prof.is_identity() else prof
 
 
+def looks_for_card(project, out):
+    """Simon (2026-12-21): a Standard card's settings (core/project_bundle.settings_only) carry each switched-on theme
+    video look as the profile it is drawn with, put in *out* under the theme's own key - also a look that follows the
+    project's shared files profile, which the card does not carry."""
+    from ...core import colour_profile as cp
+    side = out.get(STAGED_KEY)
+    if not project or not isinstance(side, dict):
+        return
+    for n in sorted(_video_on(side)):
+        prof = video_look(project, n)
+        if prof is None:
+            continue
+        key = video_key(n)
+        out.setdefault("video_color_profiles", {})[key] = cp._profile_dict(prof)
+        out.setdefault("video_color_slots", {})[key] = True
+
+
 def theme_music(raw):
     """``{n: music mode}`` of the sidecar value *raw*."""
     out = {}

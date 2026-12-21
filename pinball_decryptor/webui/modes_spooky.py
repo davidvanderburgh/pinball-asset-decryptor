@@ -140,6 +140,8 @@ class SpookyModesMixin:
         prog = SM.read_blocks(self._spk_label, self._spk_file)
         choices = SM.blocks_names(port, folder)
         choices["playfield_rpc"] = "modes.spk_blocks_playfield"   # PAD-2041
+        choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in SM.list_modes(self._spk_label)
+                            if m["file"] != self._spk_file]                  # PAD-2240: Start / End another mode
         marks = []
         return {"program": prog, "choices": choices, "cpp": "",
                 "problems": SM.mk().spk().problems(prog, SM.mk().blocks_names(port, folder), port, marks=marks),

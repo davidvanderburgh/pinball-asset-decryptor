@@ -2749,3 +2749,110 @@ def test_a_corner_meter_shows_before_its_mode_starts_and_hides_while_another_mod
     # its own mode: the bar stays up and full until its end
     mine = out[out.index(">> shot Building"):]
     assert "0" not in gauge.findall(mine[:mine.index("] END")])
+
+
+# ---- PAD-2234: When a variable changes ---------------------------------------------------------------------------
+def _fab(**hat):
+    """Ben's FAB drops: three shots each add 1 to fab; When fab becomes 3 pays and puts it back to 0."""
+    h = {"kind": "var_changed", "var": "fab", "test": "is", "value": 3, "when": "running"}
+    h.update(hat)
+    return prog([
+        {"hat": {"kind": "event", "event": "skill_shot", "when": "idle"}, "do": [{"op": "start_mode"}]},
+        {"hat": {"kind": "mode_start"}, "do": [{"op": "set", "var": "fab", "value": num(0)},
+                                               {"op": "set", "var": "laps", "value": num(2)}]},
+        {"hat": {"kind": "shot", "shot": "Left ramp", "when": "running"}, "do": [
+            {"op": "change", "var": "fab", "by": num(1)}, {"op": "change", "var": "ramps", "by": num(1)}]},
+        {"hat": {"kind": "shot", "shot": "Right ramp", "when": "running"}, "do": [
+            {"op": "change", "var": "fab", "by": num(1)}]},
+        {"hat": {"kind": "shot", "shot": "Maser target", "when": "running"}, "do": [
+            {"op": "change", "var": "fab", "by": num(1)}]},
+        {"hat": h, "do": [{"op": "score", "points": num(5000000)}, {"op": "set", "var": "fab", "value": num(0)}]},
+        {"hat": {"kind": "var_changed", "var": "laps", "test": "any", "when": "running"},
+         "do": [{"op": "score", "points": num(11)}]},
+        {"hat": {"kind": "shot", "shot": "Building", "when": "running"}, "do": [
+            {"op": "change", "var": "laps", "by": num(1)}]},
+        {"hat": {"kind": "var_changed", "var": "ramps", "test": "any", "when": "any"},
+         "do": [{"op": "score", "points": num(100)}]},
+    ], vars=[{"name": "fab", "reset": "mode"}, {"name": "laps", "reset": "mode"},
+             {"name": "ramps", "reset": "ball"}], seconds=0)
+
+
+def test_pad2234_a_variable_changes_hat_checks_and_words():
+    p = _fab()
+    assert BM.problems(p, SHOTS, GZ.events) == []
+    assert "var_changed" in BM.HATS
+    assert BM._hat_words(p["scripts"][5]["hat"]) == "when fab becomes 3, while the mode runs"
+    assert BM._hat_words(p["scripts"][6]["hat"]) == "when laps changes, while the mode runs"
+    bad = _fab(var="nope")
+    assert any("names a variable that is not there" in t for t in BM.problems(bad, SHOTS, GZ.events))
+    assert any("has no variable chosen" in t for t in BM.problems(_fab(var=""), SHOTS, GZ.events))
+    assert any("whole number to become" in t for t in BM.problems(_fab(value="x"), SHOTS, GZ.events))
+    assert any("has no test" in t for t in BM.problems(_fab(test="odd"), SHOTS, GZ.events))
+    assert any("has no while" in t for t in BM.problems(_fab(when="later"), SHOTS, GZ.events))
+    assert not [t for t in BM.notes(p) if "fab" in t or "laps" in t or "ramps" in t]
+
+
+def test_pad2234_notes_a_variable_nothing_changes_and_a_script_that_feeds_itself():
+    lone = prog([{"hat": {"kind": "var_changed", "var": "n", "test": "any"}, "do": [{"op": "score", "points": num(1)}]}],
+                vars=[{"name": "n", "reset": "mode"}])
+    assert any("No block sets or changes n, so When n changes never runs." == t for t in BM.notes(lone))
+    marks = BM.note_marks(lone)
+    assert any(m["paths"] == [["scripts", 0, "hat"]] for m in marks if "never runs" in m["text"])
+    shared = prog(lone["scripts"], vars=[{"name": "n", "reset": "game", "shared": True}])
+    assert not any("never runs" in t for t in BM.notes(shared))        # another mode may change it
+    feeds = prog([{"hat": {"kind": "var_changed", "var": "n", "test": "any"},
+                   "do": [{"op": "change", "var": "n", "by": num(1)}]}], vars=[{"name": "n", "reset": "mode"}])
+    assert any("changes it too" in t for t in BM.notes(feeds))
+    becomes = prog([{"hat": {"kind": "var_changed", "var": "n", "test": "is", "value": 3},
+                     "do": [{"op": "set", "var": "n", "value": num(0)}]}], vars=[{"name": "n", "reset": "mode"}])
+    assert not any("changes it too" in t for t in BM.notes(becomes))   # 3 -> 0 is not 3 again: no loop
+
+
+def test_pad2234_the_c_takes_starting_values_in_silently():
+    c = BM.to_c(_fab(), "blk")
+    assert "static long long VC_LAST[3][5];" in c
+    on_start = c[c.index("static void on_mode_start(void)"):]
+    on_start = on_start[:on_start.index("\n}\n")]
+    assert on_start.rstrip().endswith("vc_sync();                        /* PAD-2234: the values it starts with are not changes */")
+    for fn in ("static void reset_ball(void)", "static void reset_mode(void)"):
+        body = c[c.index(fn):]
+        assert "vc_sync();" in body[:body.index("\n}\n")]
+    assert "VC_LAST" not in BM.to_c(prog([{"hat": {"kind": "mode_start"}, "do": []}]), "blk")
+
+
+def test_pad2234_fab_drops_on_the_harness(tmp_path):
+    # the start's fab 0 and laps 2 run nothing; F, A, B: fab 3 pays once, and its own set back to 0 does not pay
+    # again; Building changes laps (11); the Left ramp's ramps (100), and the drain's reset of ramps runs nothing
+    out = play(tmp_path, _fab(), "event", "skill_shot", "secs", 0.5, "shot", "Left ramp", "secs", 0.2,
+               "shot", "Right ramp", "secs", 0.2, "shot", "Maser target", "secs", 0.5, "shot", "Building",
+               "secs", 0.5, "ball_end", "secs", 0.5)
+    assert "START (a block)" in out
+    assert scores(out) == [100, 5000000, 11], out
+    # twice round: the reset to 0 counts again from nothing
+    out = play(tmp_path, _fab(), "event", "skill_shot", "secs", 0.5,
+               *(["shot", "Left ramp", "secs", 0.2, "shot", "Right ramp", "secs", 0.2, "shot", "Maser target",
+                  "secs", 0.5] * 2))
+    assert scores(out).count(5000000) == 2, out
+    # "changes": every change of fab pays, the set back to 0 too (3 -> 0 is a change)
+    out = play(tmp_path, _fab(test="any"), "event", "skill_shot", "secs", 0.5, "shot", "Left ramp", "secs", 0.5)
+    assert scores(out).count(5000000) == 2, out          # 0 -> 1, then its own set 1 -> 0, once a tick
+
+
+def test_pad2234_a_saved_variable_watched_builds_and_runs_on_the_harness(tmp_path):
+    p = _fab()
+    p["vars"][1]["reset"] = "saved"                 # laps read back for each player: taken in, running nothing
+    out = play(tmp_path, p, "event", "skill_shot", "secs", 0.5, "shot", "Building", "secs", 0.5)
+    assert scores(out) == [11], out
+
+
+def test_pad2234_the_desk_sim_plays_a_variable_that_changes():
+    """The rules sheet's player runs When fab becomes 3 as the C does: once a third drop, not on the start."""
+    from pinball_decryptor.plugins.stern.blocks_sim import Sim
+    sim = Sim(_fab())
+    sim.start()
+    assert [e for e in sim.events if e[0] == "score"] == []
+    for shot in ("Left ramp", "Right ramp", "Maser target") * 2:
+        sim.shot(shot)
+    scores = [e[1] for e in sim.events if e[0] == "score"]
+    assert scores.count(5000000) == 2 and sim.vars["fab"] == 0
+    assert scores.count(100) == 2                      # ramps changes on each Left ramp, mode or not

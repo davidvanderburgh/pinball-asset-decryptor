@@ -1457,6 +1457,7 @@ def check_modes(mode_dir, port=None):
     if len(files) > MAX_MODES:
         problems.append("%d modes: the runtime takes %d, the rest are ignored" % (len(files), MAX_MODES))
     shot_switches = set()
+    asked = modes_started_by_code(mode_dir)        # PAD-2240: another mode's code starts these
     for fn in files:
         with open(os.path.join(mode_dir, fn), encoding="utf-8", errors="replace") as f:
             text = f.read()
@@ -1499,7 +1500,8 @@ def check_modes(mode_dir, port=None):
         if code and CODE_NAME.match(code):
             problems.extend(code_problems(mode_dir, fn, code, port, shot_switches))
         problems.extend(video_problems(mode_dir, fn, m))
-        if not any(m.get(k) for k in START_RULES) and not (code and code_starts_itself(mode_dir, code)):
+        if not any(m.get(k) for k in START_RULES) and not (code and code_starts_itself(mode_dir, code)) \
+                and fn[:-5] not in asked:
             problems.append("%s: no start rule (start, start_on, start_after, start_score, start_combo, start_all or "
                             "game_type%s): the mode would never start"
                             % (fn, ", or an idle() or game_mode() in its code that calls jm_start" if code else ""))
@@ -1602,6 +1604,19 @@ def code_starts_itself(mode_dir, code):
     src = code_source(mode_dir, code)
     return src is None or re.search(r"\.(idle|game_mode|place)\s*=", src) is not None or (   # PAD-2040: or always()/ball() that start it
         re.search(r"\.(always|ball)\s*=", src) is not None and "jm_start(" in src)
+
+
+def modes_started_by_code(mode_dir):
+    """PAD-2240: the modes (file names without .mode) another mode's C++ starts with jm_start_mode("..."): a Start the
+    mode block naming another mode. Such a mode needs no start rule of its own."""
+    out = set()
+    try:
+        names = [n for n in os.listdir(mode_dir) if n.endswith(".cpp")]
+    except OSError:
+        return out
+    for n in names:
+        out.update(re.findall(r'jm_start_mode\(\s*"([^"\\]+)"', code_source(mode_dir, n[:-4]) or ""))
+    return out
 
 
 def code_names(src):

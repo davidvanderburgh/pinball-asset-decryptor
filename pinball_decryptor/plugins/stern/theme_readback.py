@@ -83,6 +83,39 @@ def _safe(name):
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(name)).strip(" .") or "theme"
 
 
+def restore_theme_clips(project, log=None):
+    """Simon (2026-12-21): each theme's own clips back in *project*, freshly extracted from a card written with them
+    and its settings restored. The Write added each to the video bank as ``<clip>__PadThm<n>``, so the extract has
+    it as a file of that name; it goes back as that theme's clip for the slot. Returns how many went back."""
+    log = log or (lambda *a, **k: None)
+    from ...core import mod_transfer
+    from . import scene_variants as SV
+    try:
+        found = mod_transfer.baked_theme_clips(project)
+    except Exception:                                   # noqa: BLE001 - none then
+        return 0
+    if not found:
+        return 0
+    names = SV.set_names(project)
+    done, left = 0, 0
+    for n, picks in sorted(found.items()):
+        for rel, path in sorted(picks.items()):
+            if n > len(names):
+                left += 1
+                continue
+            try:
+                SV.set_clip(project, n, rel, path)
+                done += 1
+            except Exception:                           # noqa: BLE001 - that one stays out
+                left += 1
+    if done:
+        log("Themes: %d clip(s) of the card's themes are back, each in its theme." % done, "info")
+    if left:
+        log("Themes: %d theme clip(s) on the card belong to a theme the card's settings do not name; "
+            "they are left out." % left, "warning")
+    return done
+
+
 def restore_themes(card_image, project, log=None):
     """Take each theme's pictures back out of *card_image* into *project* (freshly extracted from that card, its
     settings restored): returns how many pictures went back. Nothing happens on a card with no themes."""

@@ -103,7 +103,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "cmp", "and", "or", "not", "run", "can", "lit", "stock", "pl", "f",
          # PAD-2036
          "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk",
-         "place", "pass")                             # PAD-2038: last, so the others keep their numbers
+         "place", "pass",                             # PAD-2038: last, so the others keep their numbers
+         "startn", "endn")                            # PAD-2240: start / end another of your modes, by file name
 ARITH = ("+", "-", "*", "/")
 CMPS = ("<", "<=", "=", "!=", ">=", ">")
 WHEN = {"running": 0, "idle": 1, "any": 2}
@@ -265,8 +266,18 @@ def starts_itself(program):
     J = jb()
     got = []
     for s in J.normalize(program)["scripts"]:
-        J._walk(s["do"], lambda b, _p: got.append(b.get("op")), [])
+        J._walk(s["do"], lambda b, _p: got.append("other" if b.get("mode") else b.get("op")), [])
     return "start_mode" in got or "light_mode" in got
+
+
+def modes_started(program):
+    """PAD-2240: the modes (by file name, no .mode) this program's Start the mode blocks start."""
+    J = jb()
+    got = []
+    for s in J.normalize(program)["scripts"]:
+        J._walk(s["do"], lambda b, _p: got.append(b["mode"]) if b.get("op") == "start_mode" and b.get("mode")
+                else None, [])
+    return got
 
 
 # ============================================================================ checks
@@ -481,6 +492,8 @@ class _Cfg:
     def stmt(self, b):
         J, nm = self.J, self.nm
         op = (b or {}).get("op")
+        if op in ("start_mode", "end_mode") and b.get("mode"):       # PAD-2240: another of your modes
+            return "%s %s" % ("startn" if op == "start_mode" else "endn", text(b["mode"]))
         if op == "start_mode":
             return "startm"
         if op == "end_mode":

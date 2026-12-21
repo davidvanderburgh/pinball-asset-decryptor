@@ -102,6 +102,13 @@ for showing and deciding on, not for multiplying by again), and + - x / of two v
 compare two values, and / or / not, the mode is running, one of the game's own modes is running,
 the mode could start now, the mode is lit, the shield targets face away (PAD-690).
 
+A VARIABLE THAT CHANGES (PAD-2234). The hat ``{"kind": "var_changed", "var": "fab", "test": "is", "value": 3,
+"when": "running"}`` runs when the player's ``fab`` changes (``"test": "any"``) or changes to 3 (``"is"``): three drop
+scripts each add 1 and one script does the next step. It is a poll each tick against the value last seen, so a
+change from anywhere counts (a block, another mode's shared variable, an undo). A starting value does not: each
+reset (ball, mode, game), the mode's own When the mode starts, an undo and a saved value read again are taken in
+silently. A script that sets its own variable runs at most once a tick.
+
 COMBOS (PAD-708). A combo was built by hand from a timer and a variable (King Caesar's TAG TEAM: the Godzilla
 target starts a 20 s timer, and a pop bumper or the Mecha lane made while it runs counts one), several blocks a
 pair. The hat ``{"kind": "combo", "shots": ["Left ramp", "Right ramp"], "seconds": 3, "when": "running",
@@ -159,6 +166,14 @@ difference from the count in a weak global per shot (``pad_hits_<shot>``, as a s
 mode adds in (never below 0); (2) Put out the light of (``{"op": "unlight_mode", "mode": ""}``, "" = this mode, else
 another mode's slug) puts out a Light the mode at for the player up: a mode's light (its ``lit_as``) is a weak global
 too (``pad_lit_<mode>``), so another mode can clear it and that mode's next tick takes its lights down.
+
+ONE MODE STARTS ANOTHER (PAD-2240). A Batman 66 owner wanted one "villain" mode to work out which real villain mode
+to run (the harder one once the villain has been beaten) and start that. Start the mode and End the mode take an
+optional ``"mode": <slug>`` ("" or missing = this mode, as before): naming another blocks mode of the project, the
+block sets that mode's weak global (``pad_go_<mode>``, 1 = start, 2 = end) and the named mode, which polls its own
+every tick, idle or running, starts or ends itself at its next tick, as its own Start or End the mode would (a start
+is refused, and logged, while another of your modes runs, so a chooser starts the next mode and then ends itself).
+The flag is cleared either way, so a refused start is not kept. End the mode's "won" is this mode's only.
 
 A LIGHT UNDER ANOTHER (PAD-601). The same owner used one insert for two things: one mode's light on it, and a
 higher one's over it while that one runs. When the higher one ended its lights went to the game, and the insert was
@@ -300,7 +315,10 @@ HATS = {
     "spare_switch": "When a spare switch closes",     # PAD-826: a board input the game has no switch on (a mod's own)
     "menu_pick": "When the player picks from a menu",   # PAD-1404: one of the mode's menus, picked with the flippers
     "video_done": "When a video mode is over",          # PAD-1668: one the mode played (Play video mode)
+    "var_changed": "When a variable changes",          # PAD-2234: any change, or the change to a number
 }
+#: PAD-2234: a variable-changes hat's test: any change, or the change that makes it a number (``value``)
+VAR_TESTS = {"any": "changes", "is": "becomes"}
 #: PAD-615 round 2: the challenge hat's choice that adds the mode to the game's start menu as a challenge of its own
 CHALLENGE_NEW = "A new challenge of its own"
 #: PAD-643: the challenge hat's `launch` - who launches the challenge ball, and when: "clip" (the runtime, once the
@@ -1218,13 +1236,13 @@ def ready_shots(program):
     if any(lit):
         return list(dict.fromkeys(s for s in lit if s))
     timers = {(s.get("hat") or {}).get("timer") for s in scripts if (s.get("hat") or {}).get("kind") == "timer_done"
-              and any(b.get("op") == "start_mode" for b in _walk(s.get("do") or []))}
+              and any(b.get("op") == "start_mode" and not b.get("mode") for b in _walk(s.get("do") or []))}
     out = []
     for s in scripts:
         h = s.get("hat") or {}
         if h.get("kind") != "shot" or h.get("when") != "idle" or not h.get("shot"):
             continue
-        if any(b.get("op") == "start_mode" or (b.get("op") == "timer_start" and b.get("timer") in timers)
+        if any((b.get("op") == "start_mode" and not b.get("mode")) or (b.get("op") == "timer_start" and b.get("timer") in timers)
                for b in _walk(s.get("do") or [])):
             out.append(h["shot"])
     return list(dict.fromkeys(out))
@@ -1691,14 +1709,14 @@ def _note_pairs(program):
     for s in program["scripts"]:
         kinds.add((s.get("hat") or {}).get("kind"))
         for b in _walk(s.get("do") or []):
-            ops.add(b.get("op"))
+            ops.add(b.get("op") if not (b.get("op") in ("start_mode", "end_mode") and b.get("mode")) else "other_mode")
             if b.get("op") == "clip":
                 wheres.add(b.get("where"))
             if b.get("op") == "light_shot" and b.get("pattern") == "hurry":
                 ops.add("hurry")
     if not {"start_mode", "light_mode"} & ops:
-        add("No block starts the mode yet: put Start the mode in a script (Start mode now "
-                   "starts it for a test either way).")
+        add("No block starts the mode yet: put Start the mode in a script, or in another of your modes "
+            "(Start mode now starts it for a test either way).")
     if not program["seconds"] and "end_mode" not in ops and not program["ends_on_drain"]:
         add("Nothing ends this mode: it has no clock, the ball draining does not end it, "
                    "and no End the mode block.")
@@ -1750,7 +1768,7 @@ def _note_pairs(program):
         add("A Selection screen count block shows on a new monster's tile, and this mode has none (a When the "
                    "player picks a battle hat, a new monster in its place): it shows nothing.", blocks(op_in("roster_progress")))
     battles = any((s.get("hat") or {}).get("kind") == "battle" for s in program["scripts"])
-    wins = any(b.get("op") == "end_mode" and b.get("won") for s in program["scripts"] for b in _walk(s.get("do") or []))
+    wins = any(b.get("op") == "end_mode" and b.get("won") and not b.get("mode") for s in program["scripts"] for b in _walk(s.get("do") or []))
     if battles and not wins:
         add("No End the mode block says the battle won, so the battle counts as won when the mode ends by its "
                    "clock or an End the mode block, and as lost when the ball drains first (then the next lit scoop "
@@ -1791,6 +1809,31 @@ def _note_pairs(program):
                    "are made one after another.")
     if "timer_done" in kinds and "timer_start" not in ops:
         add("No block starts a timer, so When a timer runs out never runs.", hats(lambda s: kind(s) == "timer_done"))
+    if "var_changed" in kinds:                                                       # PAD-2234
+        shared = {str(v.get("name") or "").lower() for v in program["vars"] if v.get("shared")}
+        written = {str(b.get("var") or "").lower() for s in scripts for b in _walk(s.get("do") or [])
+                   if b.get("op") in ("set", "change")}
+        seen = set()
+        for s in scripts:
+            h = s.get("hat") or {}
+            v = str(h.get("var") or "")
+            if kind(s) != "var_changed" or not v:
+                continue
+            if v.lower() not in written and v.lower() not in shared and v.lower() not in seen:
+                seen.add(v.lower())
+                add("No block sets or changes %s, so When %s changes never runs." % (v, v),
+                    hats(lambda x, v=v: kind(x) == "var_changed" and str((x.get("hat") or {}).get("var") or "").lower()
+                         == v.lower()))
+        for si, s in enumerate(scripts):
+            h = s.get("hat") or {}
+            v = str(h.get("var") or "").lower()
+            if kind(s) == "var_changed" and h.get("test", "any") == "any" and v and any(
+                    b.get("op") in ("set", "change") and str(b.get("var") or "").lower() == v
+                    for b in _walk(s.get("do") or [])):
+                add("Script %d runs when %s changes and changes it too, so it can run again every moment. Use "
+                    "becomes a number, or keep the count in another variable." % (si + 1, h.get("var")),
+                    blocks(lambda b, v=v: b.get("op") in ("set", "change") and str(b.get("var") or "").lower() == v,
+                           {si}))
     # PAD-646: a show of the mode's own that no block runs, and one that runs until the mode ends started as it ends
     run = {str(b.get("name") or "").lower() for _i, b in show_blocks(program) if b.get("show") == "mine"}
     for s in program["shows"]:
@@ -1886,7 +1929,7 @@ def _check_hat(hat, n, ctx):
         _check_shot(hat.get("shot"), where + "'s When", ctx)
     if kind == "combo":                                                              # PAD-708
         _check_combo(hat, where, ctx)
-    if kind in ("shot", "any_shot", "switch", "event", "drain", "combo", "spare_switch") and \
+    if kind in ("shot", "any_shot", "switch", "event", "drain", "combo", "spare_switch", "var_changed") and \
             hat.get("when", "any") not in WHEN:
         ctx["out"].append("%s's When has no while." % where)
     if kind == "spare_switch":                                                       # PAD-826
@@ -1911,6 +1954,15 @@ def _check_hat(hat, n, ctx):
             ctx["out"].append("%s's seconds must be 1 to %d." % (where, SECONDS_MAX))
     if kind == "timer_done":
         _check_timer(hat.get("timer"), where + "'s When", ctx)
+    if kind == "var_changed":                                                        # PAD-2234
+        if not hat.get("var"):
+            ctx["out"].append("%s's When has no variable chosen." % where)
+        elif str(hat.get("var")).lower() not in ctx["vars"]:
+            ctx["out"].append("%s's When names a variable that is not there: make it under Variables." % where)
+        if hat.get("test", "any") not in VAR_TESTS:
+            ctx["out"].append("%s's When has no test: changes or becomes." % where)
+        elif hat.get("test") == "is" and not _int_ok(hat.get("value"), -NUMBER_MAX, NUMBER_MAX):
+            ctx["out"].append("%s's When needs a whole number to become." % where)
     if kind == "menu_pick":                                                          # PAD-1404
         _check_menu(hat.get("menu"), where + "'s When", ctx)
     if kind == "video_done":                                                         # PAD-1668
@@ -2394,6 +2446,12 @@ def _check_stack(stack, depth, where, ctx):
         elif op == "set_hits":                          # PAD-600: one qualified at a time
             _check_shot(b.get("shot"), where + "'s Set the hits of", ctx)
             _check_num(b.get("value"), where, ctx)
+        elif op in ("start_mode", "end_mode") and b.get("mode"):   # PAD-2240: another blocks mode of the project
+            mode, verb = b.get("mode"), "starts" if op == "start_mode" else "ends"
+            if not isinstance(mode, str) or not SLUG_RE.match(mode):
+                ctx["out"].append("%s %s a mode that is not one." % (where, verb))
+            elif ctx["modes"] is not None and mode not in ctx["modes"]:
+                ctx["out"].append("%s %s a mode that is not in this project (%s): pick it again." % (where, verb, mode))
         elif op == "unlight_mode":                      # PAD-600: this mode's light, or another blocks mode's
             mode = b.get("mode") or ""
             if not isinstance(mode, str) or (mode and not SLUG_RE.match(mode)):
@@ -2676,6 +2734,7 @@ class _Gen:
                 self.var_names.append((n, reset))
         self.timers = {}                # lower name -> index
         self.timer_names = []
+        self.watched = []               # PAD-2234: the variables a When it changes watches, by poll row
         for t in program["timers"]:
             n = str(t.get("name") or "")
             if VAR_RE.match(n) and n.lower() not in self.timers:
@@ -2696,6 +2755,7 @@ class _Gen:
         self.fb_ctx = False             # PAD-733: the script being read is a shot's while the mode runs
         self.fb_used = False            # PAD-733: one of those scores (fb_owe)
         self.unlit = []                 # PAD-600: the other modes whose light a block puts out, by slug
+        self.goes = []                  # PAD-2240: the other modes a Start or End the mode block names, by slug
         self.unlight_own = False        # PAD-600: a block puts out this mode's own light
         self.combos = []                # PAD-708: the combo hats, in the order of their scripts (COMBO[k])
         self.combo_at = {}              # PAD-708: a combo's lower-case name -> k (the first of that name)
@@ -2715,7 +2775,8 @@ class _Gen:
         # PAD-2005: a Let the game's mode run block hands a game mode's place back - only where a hat takes one
         self.place_hat = any((sc.get("hat") or {}).get("kind") == "game_mode" for sc in program["scripts"])
         self.wins_by_end = self.battle_hat and not any(
-            b.get("op") == "end_mode" and b.get("won") for sc in program["scripts"] for b in _walk(sc.get("do") or []))
+            b.get("op") == "end_mode" and b.get("won") and not b.get("mode")
+            for sc in program["scripts"] for b in _walk(sc.get("do") or []))
 
     def var(self, i, p="P()"):
         """Variable ``i`` of player ``p``, as C: its own row, or the shared global."""
@@ -2725,6 +2786,15 @@ class _Gen:
 
     def timer(self, name):
         return self.timers.get(str(name or "").lower())
+
+    def watch(self, name):
+        """PAD-2234: the poll row of a variable a When it changes watches (one a variable), or None."""
+        i = self.vars.get(str(name or "").lower())
+        if i is None:
+            return None
+        if i not in self.watched:
+            self.watched.append(i)
+        return self.watched.index(i)
 
     def menu(self, name):
         """PAD-1404: the menu's index, or None."""
@@ -2880,13 +2950,21 @@ class _Gen:
 
     def _op(self, b, op, out, pad, ind):
         if True:
-            if op == "start_mode":
+            if op == "start_mode" and self.other_mode(b):    # PAD-2240: another blocks mode starts at its next tick
+                mode = self.other_mode(b)
+                out.append(pad + "%s = 1;   /* start the mode %s */" % (go_ident(mode), _comment(mode)))
+                out.append(pad + "pm_log(\"asks the mode %%s to start\", %s);" % _c_str(mode))
+            elif op == "start_mode":
                 out.append(pad + 'start("a block", 1);')
             elif op == "place_pass":                     # PAD-2005: the game's own mode runs after all
                 if self.place_hat:
                     out.append(pad + "place_pass = 1;")
                 else:
                     out.append(pad + "/* Let the game's mode run: no When the game starts one of its modes */")
+            elif op == "end_mode" and self.other_mode(b):    # PAD-2240: another blocks mode ends at its next tick
+                mode = self.other_mode(b)
+                out.append(pad + "%s = 2;   /* end the mode %s */" % (go_ident(mode), _comment(mode)))
+                out.append(pad + "pm_log(\"asks the mode %%s to end\", %s);" % _c_str(mode))
             elif op == "end_mode":
                 if b.get("won") or self.wins_by_end:   # PAD-706: the battle it took the place of is won
                     self.battle_won = True
@@ -3193,6 +3271,16 @@ class _Gen:
                     out.append(pad + "unlight_other(%s, %s);   /* the mode %s's light out */"
                                % (lit_ident(mode), _c_str(mode), _comment(mode)))
 
+    def other_mode(self, b):
+        """PAD-2240: the slug of the other blocks mode a Start or End the mode block names ("" = this mode, or a
+        name that is not a slug, which the checks refuse). Kept in ``goes`` for its flag's declaration."""
+        mode = b.get("mode") or ""
+        if not isinstance(mode, str) or not SLUG_RE.match(mode) or go_ident(mode) == go_ident(self.slug):
+            return ""
+        if mode not in self.goes:
+            self.goes.append(mode)
+        return mode
+
     @staticmethod
     def callout(v):
         """The C that says a game's callout (a role's name or a number), or "" for none."""
@@ -3215,6 +3303,12 @@ def hits_ident(shot):
     """PAD-600: the C global that moves a shot's hits this ball in every blocks mode that reads them (a Set the hits
     of block's difference from the count): ``"Target 1"`` -> ``pad_hits_target_1``."""
     return "pad_hits_" + re.sub(r"[^a-z0-9]", "_", str(shot or "").lower())
+
+
+def go_ident(slug):
+    """PAD-2240: the C global another blocks mode's Start the mode or End the mode asks this mode through (1 = start,
+    2 = end), polled by the mode itself: ``target_1`` -> ``pad_go_target_1``."""
+    return "pad_go_" + re.sub(r"[^a-z0-9]", "_", str(slug or "").lower())
 
 
 def lit_ident(slug):
@@ -3244,6 +3338,7 @@ def saved_vars(g):
 #: PAD-1402: a mode's saved variables, read again whenever a player's owner changes (an Insider login, a new game, the
 #: store cleared: pm_saved_stamp) and each change kept; one for everyone goes to every player's copy
 _SAVED_C = r"""/* PAD-1402: each player's saved variables read when their owner changes, and a change kept */
+UNUSED static int saved_fresh;            /* PAD-2234: 1 once saved values were read again */
 static void saved_tick(void)
 {
     unsigned p, q, k;
@@ -3253,6 +3348,7 @@ static void saved_tick(void)
             saved_stamp[p] = s;
             for (k = 0; k < N_SAVED; k++)
                 SAVED_AT[k][p] = saved_kept[k][p] = pm_saved_get(SAVED_KEYS[k], SAVED_ALL[k] ? 0 : p, 0);
+            saved_fresh = 1;                    /* PAD-2234: When it changes takes these in silently */
             continue;
         }
         for (k = 0; k < N_SAVED; k++) {
@@ -3348,6 +3444,17 @@ def to_c(program, slug):
             elif kind == "timer_done":
                 t = g.timer(hat.get("timer"))
                 test = "(due[%d])" % t if t is not None else "(0)"
+            elif kind == "var_changed":                  # PAD-2234: judged in its variable's poll (vc_tick)
+                w = g.watch(hat.get("var"))
+                if w is None:
+                    test = "(0)"
+                else:
+                    test = "(vc_now[%d] == %dll)" % (w, int(hat["value"])) if hat.get("test") == "is" \
+                        and _int_ok(hat.get("value"), -NUMBER_MAX, NUMBER_MAX) else "(1)"
+                    test = "(vc_hit[%d] && %s)" % (w, test)
+                    gate = {"idle": "!run.on", "running": "run.on"}.get(when)
+                    if gate:
+                        test = "(%s && %s)" % (gate, test)
             elif kind == "menu_pick":                    # PAD-1404: picked on the tick (kit_menu_tick)
                 t = g.menu(hat.get("menu"))
                 test = "(menu_got[%d] >= 0)" % t if t is not None else "(0)"
@@ -3689,6 +3796,10 @@ def to_c(program, slug):
         L.append("    long long n = (long long)h + moved;")
         L.append("    return n < 0 ? 0 : n;")
         L.append("}")
+    L.append("/* PAD-2240: another blocks mode's Start or End the mode asks this one here (1 = start, 2 = end), and the")
+    L.append(" * modes this one asks; one weak line per mode the linker keeps once */")
+    for gm in [go_ident(g.slug)] + [go_ident(m) for m in g.goes]:
+        L.append('__attribute__((weak, visibility("hidden"))) int %s;' % gm)
     lit_moves = [lit_ident(m) for m in g.unlit]
     if lit_moves:
         L.append("/* PAD-600: the other modes whose light a block puts out: each one's Light the mode at, per player */")
@@ -3872,6 +3983,18 @@ def to_c(program, slug):
         L.append("")
     if saved:
         L.extend(_SAVED_C.split("\n"))
+    if g.watched:                                   # PAD-2234: the values a When it changes last saw
+        L.append("static long long VC_LAST[%d][5];     /* PAD-2234: each watched variable as last seen */"
+                 % len(g.watched))
+        L.append("static void vc_sync(void)            /* PAD-2234: a starting value taken in, running nothing */")
+        L.append("{")
+        L.append("    unsigned p;")
+        L.append("    for (p = 0; p < 5; p++) {")
+        for w, i in enumerate(g.watched):
+            L.append("        VC_LAST[%d][p] = %s;" % (w, g.var(i, "p")))
+        L.append("    }")
+        L.append("}")
+        L.append("")
     for when in ("ball", "mode"):
         L.append("static void reset_%s(void)          /* the variables reset %s */" % (when, RESETS[when]))
         L.append("{")
@@ -3879,6 +4002,8 @@ def to_c(program, slug):
         for i, (_n, reset) in enumerate(g.var_names):
             if reset == when:
                 L.append("    %s = 0;" % g.var(i, "p"))
+        if g.watched:
+            L.append("    vc_sync();                        /* PAD-2234: a reset is not a change */")
         L.append("    (void)p;")
         L.append("}")
         L.append("")
@@ -4220,6 +4345,8 @@ def to_c(program, slug):
     L.append("static void on_mode_start(void)")
     L.append("{")
     L.extend(scripts_of("mode_start") or ["    /* no script */"])
+    if g.watched:
+        L.append("    vc_sync();                        /* PAD-2234: the values it starts with are not changes */")
     L.append("}")
     L.append("")
     L.append("static void on_mode_end(void)")
@@ -4527,6 +4654,8 @@ def to_c(program, slug):
     L.append("    giving_back = 0;")
     for i in range(len(g.var_names)):
         L.append("    %s = undo_V[%d];" % (g.var(i, "up"), i))
+    if g.watched:
+        L.append("    vc_sync();                        /* PAD-2234: an undo is not a change */")
     L.append("    for (k = 0; k < %d; k++) T[k] = undo_T[k];" % ntimers)
     if ready:
         L.append("    ready_as[up] = (unsigned char)undo_ready;")
@@ -4899,9 +5028,13 @@ def to_c(program, slug):
     if done_hats:                                   # PAD-747: a met count belongs to its game
         L.append("        for (v = 0; v < %d; v++)" % len(done_hats))
         L.append("            for (p = 0; p < 5; p++) done_last[v][p] = 0, done_pend[v][p] = 0;")
+    if g.watched:
+        L.append("        vc_sync();                    /* PAD-2234: a new game's values are not changes */")
     L.append("    }")
     if saved:
         L.append("    saved_tick();                     /* PAD-1402: saved values read for a new owner, a change kept */")
+        if g.watched:
+            L.append("    if (saved_fresh) saved_fresh = 0, vc_sync();   /* PAD-2234: a value read again is no change */")
     if g.combos:
         L.append("    if (combo_chain_at && pm_ms() - combo_chain_at > combo_chain_ms)   /* PAD-708: its window lapsed */")
         L.append("        combo_chain_end();")
@@ -4911,6 +5044,12 @@ def to_c(program, slug):
         L.append("    fb_tick();                        /* PAD-733: a shot that scored and said nothing */")
     if ready:
         L.append("    ready_tick();                     /* PAD-733: its count done, the shots that start it blink */")
+    L.append("    if (%s) {                   /* PAD-2240: another of your modes asked: 1 start, 2 end */" % go_ident(slug))
+    L.append("        int go_ = %s;" % go_ident(slug))
+    L.append("        %s = 0;                      /* asked once, refused or not */" % go_ident(slug))
+    L.append('        if (go_ == 1) start("another mode", 1);')
+    L.append('        else if (go_ == 2) end("another mode");')
+    L.append("    }")
     L.append("    if (++poll % 30 == 0) {            /* the tab's Start mode now / End mode */")
     L.append('        if (pm_trigger("%s.start")) start("trigger file", 0);' % slug)
     L.append('        if (pm_trigger("%s.stop")) end("trigger file");' % slug)
@@ -5041,6 +5180,22 @@ def to_c(program, slug):
         L.append("                pm_place_over(0);")
         L.append("            }")
         L.append("        }")
+        L.append("    }")
+    vc_scripts = scripts_of("var_changed")
+    if g.watched:                                   # PAD-2234: each watched variable against the value last seen
+        nw = len(g.watched)
+        L.append("    if (in_game) {                    /* PAD-2234: the variables that changed, then their scripts */")
+        L.append("        long long vc_now[%d];" % nw)
+        L.append("        int vc_hit[%d], w;" % nw)
+        L.append("        unsigned vp = P();")
+        for w, i in enumerate(g.watched):
+            L.append("        vc_now[%d] = %s;" % (w, g.var(i, "vp")))
+        L.append("        for (w = 0; w < %d; w++) {      /* taken in first: a script that sets it runs once */" % nw)
+        L.append("            vc_hit[w] = vc_now[w] != VC_LAST[w][vp];")
+        L.append("            VC_LAST[w][vp] = vc_now[w];")
+        L.append("        }")
+        L.extend("    " + line if line else line for code in vc_scripts for line in code.split("\n"))
+        L.append("        (void)vc_hit;")
         L.append("    }")
     timer_scripts = scripts_of("timer_done")
     if timer_scripts:
@@ -6518,6 +6673,11 @@ def _hat_words(hat):
         return "when %s, %s" % (MP.EVENT_LABELS.get(hat.get("event"), hat.get("event")), when)
     if kind == "timer_done":
         return "when the timer %s runs out" % (hat.get("timer") or "(no timer)")
+    if kind == "var_changed":                                                        # PAD-2234
+        v = hat.get("var") or "(no variable)"
+        if hat.get("test") == "is":
+            return "when %s becomes %s, %s" % (v, hat.get("value"), when)
+        return "when %s changes, %s" % (v, when)
     if kind == "menu_pick":                                                          # PAD-1404
         return "when the player picks from the menu %s" % (hat.get("menu") or "(no menu)")
     if kind == "video_done":                                                         # PAD-1668

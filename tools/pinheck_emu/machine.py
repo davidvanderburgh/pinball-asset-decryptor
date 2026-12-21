@@ -72,9 +72,11 @@ def unpack(path, cache_dir=None):
 
 
 class Machine:
-    def __init__(self, path, nvram=None, mute=False, cache_dir=None, prg=None):
+    def __init__(self, path, nvram=None, mute=False, cache_dir=None, prg=None, balls=True):
         """*prg* (PAD-1422, the Modes tab's Try it): run this program instead of the update's
-        own, on the update's card (a modes PRG PAD built from the stock one)."""
+        own, on the update's card (a modes PRG PAD built from the stock one). *balls*
+        False (PAD-2242): no balls are moved for the game - ``balls`` is None and
+        ``plunge``/``drain`` do nothing; the caller drives the trough and shooter switches."""
         self.prg_path, self.card = unpack(path, cache_dir)
         if prg:
             self.prg_path = prg
@@ -95,7 +97,7 @@ class Machine:
         link_box = []
         self.pic, self.link = boot(open(self.prg_path, "rb").read(), 0, card=self.card,
                                    nvram=self.nvram, link_box=link_box,
-                                   game=self.game or None)
+                                   game=self.game or None, balls=balls)
         self.board, self.balls, self.av, self.sound = (
             self.link.board, self.link.balls, self.link.av, self.link.sound)
         from tools.pinheck_emu.board import Lamps
@@ -215,8 +217,9 @@ class Machine:
         self._q.put(("serial", text.encode("latin1")))
 
     def frame(self):
-        with self._lock:
-            return self.av.frame(self.pic.millis if self.pic.millis_addr else 0)
+        # no CPU lock (PAD-2242): Av.frame is safe from any thread on its own,
+        # so a picture never waits for an emulated millisecond to finish
+        return self.av.frame(self.pic.millis if self.pic.millis_addr else 0)
 
     def status(self):
         b = self.balls

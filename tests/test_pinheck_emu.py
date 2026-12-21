@@ -230,7 +230,8 @@ def test_av_finds_the_video_in_either_packet_layout(tmp_path):
     card = _card_with_vid(tmp_path, "ZMA")
     jet = Av(card)
     jet.packet(bytes([3]) + b"ZMA" + bytes(3) + b"\xff" + bytes(6) + b"\x01\x02", 8100)
-    assert jet.layout == "jetsons" and 3 in jet.slots
+    assert jet.layout == "jetsons" and jet.prop is not None     # Jetsons' firmware draws it
+    assert jet.played[0][:2] == (8100, "ZMA")
     av = Av(card)
     av.packet(b"ZMA\x81\x00\xff" + bytes(9) + b"\x02", 9000)
     av.packet(b"\xff" + bytes(14) + b"\x02", 9500)            # videoPriority(0)
@@ -479,34 +480,6 @@ def test_screen_uses_the_cards_font_sprite(tmp_path):
     assert img.getpixel((8, 0)) == (0, 0, 0)
 
 
-def _jet(slot, name, prio, nxt):
-    """A Jetsons video packet: slot, name, priority (byte 7), next slot (byte 8)."""
-    return bytes([slot]) + name + bytes([0, 0, 0, prio, nxt]) + bytes(6) + b"\x02"
-
-
-def test_jetsons_slots_take_turns_and_the_lower_priority_byte_wins(tmp_path):
-    from tools.pinheck_emu.av import FPS, Av
-    _vid(tmp_path, "LOG", 3, (0xE0,) * 3)       # red, 3 frames
-    _vid(tmp_path, "PRE", 2, (0x1C,) * 2)       # green, 2 frames
-    _vid(tmp_path, "GET", 2, (0x03,) * 2)       # blue
-    _vid(tmp_path, "SKL", 2, (0xFF,) * 2)       # white
-    av = Av(str(tmp_path))
-    f = 1000 // FPS + 1
-    px = lambda ms: av.frame(ms).getpixel((5, 5))
-    av.packet(_jet(4, b"LOG", 0xC8, 3), 0)      # the attract pair: 4 -> 3 -> 4
-    av.packet(_jet(3, b"PRE", 0xC8, 4), 0)      # equal priority: takes over
-    assert px(0)[1] > 200                        # PRE
-    assert px(2 * f)[0] > 200                    # played out -> slot 4, LOG
-    assert px(5 * f)[1] > 200                    # -> slot 3, PRE again
-    av.packet(_jet(5, b"GET", 0xC8, 5), 1000)   # GET READY, repeats itself
-    assert px(1000 + 5 * f)[2] > 200
-    av.packet(_jet(0, b"SKL", 0x01, 0), 1300)   # lower byte: wins at once
-    assert px(1300)[:3] == (255, 255, 255)
-    av.packet(_jet(4, b"LOG", 0xFF, 0), 1400)   # higher byte: only loaded
-    assert px(1400)[:3] == (255, 255, 255)
-    assert av.layout == "jetsons" and not av.layers
-
-
 # --- sound -----------------------------------------------------------------
 
 def _wav(path, seconds, rate=22050, level=8000):
@@ -604,26 +577,170 @@ def test_lamps_follow_the_multiplexed_port_b():
     assert lv[2 * 8 + 1] == 0 and lv[3 * 8 + 0] == 0
 
 
-def test_jetsons_text_layer_rules(tmp_path):
-    """Jetsons: a video keeps the text; 06 n ff.. clears line n; 13 03 00
-    hides it all. Byte 0 is column << 3 | line (the game's text(), PAD-1422):
-    lines 8 pixels, columns 4, glyphs 4 wide (tinyfont)."""
+# --- Jetsons' own firmware (propgfx, PAD-2242) -------------------------------
+
+def _jet_card(tmp_path, videos=(), font=b"\xff" * 1024):
+    """A card with 128x64 RGB332 videos (name, frame colours) and a ZZC font
+    whose every cell is solid."""
+    for name, colours in videos:
+        d = tmp_path / "DMD" / ("_D" + name[0])
+        d.mkdir(parents=True, exist_ok=True)
+        (d / (name + ".VID")).write_bytes(bytes(512) + b"".join(bytes([c]) * 8192 for c in colours))
+    z = tmp_path / "DMD" / "_DZ"
+    z.mkdir(parents=True, exist_ok=True)
+    if font is not None:
+        (z / "ZZC.FNT").write_bytes(font)
+    return str(tmp_path)
+
+
+def _pkt(cmd, *data):
+    return bytes(data).ljust(15, b"\0")[:15] + bytes([cmd])
+
+
+def _play(slot, name, prio=0, nxt=0, act=1):
+    """0x02: slot, name, a second name (none), priority, next slot, play flags."""
+    return bytes([slot]) + name + bytes(3) + bytes([prio, nxt]) + bytes(5) + bytes([act, 2])
+
+
+def test_jetsons_font_page_cells():
+    from tools.pinheck_emu.propgfx import font_tiles
+    page = bytearray(1024)
+    page[0] = 0xF0                        # row 0 of cell 0: all 4 pixels
+    page[16 * 5 + 1] = 0x0F               # pixel row 5 (cell row 0), bytes 0-15: cell 3 is byte 1's low nibble
+    page[128 * 1 + 0] = 0x80              # pixel row 8 = cell row 1: cell 32, its top-left dot
+    t = font_tiles(bytes(page))
+    assert t[0, 0].all() and not t[0, 1:].any()
+    assert t[3, 5].all() and t[3].sum() == 4
+    assert t[32, 0, 0] and t[32].sum() == 1
+
+
+def test_jetsons_text_and_numbers_go_in_the_map(tmp_path):
+    from tools.pinheck_emu.propgfx import Prop
+    pr = Prop(_jet_card(tmp_path))
+    pr.packet(_pkt(0x12, (3 << 3) | 2, *b"HELLO"), 0)          # column 3, line 2
+    assert pr.text_lines()[2] == "   HELLO"
+    pr.packet(_pkt(0x27, 2, 2), 0)                              # wide letters
+    pr.packet(_pkt(0x12, 0, *b"AB"), 0)
+    assert list(pr.ram[0:4]) == [128 + 66, 129 + 66, 128 + 68, 129 + 68]
+    pr.packet(_pkt(0x13, 10, 16), 0)                            # clear the map
+    assert not any(pr.ram[0:256])
+
+
+def test_jetsons_layouts_draw_scores_status_and_strings(tmp_path):
     from tools.pinheck_emu.av import Av
-    _vid(tmp_path, "AAA", 1, (0,))
-    av = Av(str(tmp_path))
-    av.packet(bytes([1]) + b"AAA" + bytes(11) + b"\x02", 0)        # Jetsons layout
-    av.packet(bytes([0x13]) + b"1 - COW" + bytes(7) + b"\x12", 1)  # column 1, line 3
-    av.packet(bytes([0x28]) + b"TOP" + bytes(11) + b"\x12", 1)     # line 0, flag bit 3
-    av.packet(bytes([3, 1]) + bytes(13) + b"\x13", 2)
-    av.packet(bytes([1]) + b"AAA" + bytes(11) + b"\x02", 3)        # a new video
-    assert set(av.texts) == {(8, 24), (20, 0)}
-    lit = lambda img: {(x // 8, y // 8) for x in range(128) for y in range(32)
-                       if img.getpixel((x, y)) != (0, 0, 0)}
-    assert (1, 3) in lit(av.frame(4)) and (2, 0) in lit(av.frame(4))
-    av.packet(bytes([3]) + b"\xff" * 7 + bytes(7) + b"\x06", 5)    # clear line 3
-    assert set(av.texts) == {(20, 0)}
-    av.packet(bytes([3, 0]) + bytes(13) + b"\x13", 6)              # text off
-    assert not av.texts and av.frame(7).getbbox() is None
+    from tools.pinheck_emu.propgfx import Prop
+    pr = Prop(_jet_card(tmp_path))
+    pr.packet(_pkt(0x03, 1, *(19253).to_bytes(4, "little")), 0)
+    pr.packet(_pkt(0x04, 0x80, 64 | 1, 0, 0, 0, 1), 0)          # screen 0: player 1's score, small
+    pr.packet(_pkt(0x04, 1, 128 | 64 | 1, 0, 1, 0, 1), 0)       # the same, no trailing 0
+    pr.packet(_pkt(0x04, 2, 7, 0, 3), 0)                        # the status line
+    pr.packet(_pkt(0x0F, 4, *b"BONUS"), 0)
+    pr.packet(_pkt(0x04, 3, 9, 2, 4, 0, 4), 0)                  # string 4
+    pr.packet(_pkt(0x04, 4, 10, 0, 5, 0, 9), 0)                 # a bar 9 long
+    pr.packet(_pkt(0x0C, 1, 2, 1, 0, 1, 4), 0)                  # player 1, ball 2, free play
+    pr.layouts()
+    av = Av(str(tmp_path), layout="jetsons")
+    av.packet(_pkt(0x03, 1, *(19253).to_bytes(4, "little")), 0)
+    assert av.scores == {1: 192530}                 # the window's SCORES line, as the DMD
+    lines = pr.text_lines()
+    assert lines[0] == "192,530"                    # the firmware's trailing 0 (scores are / 10)
+    assert lines[1] == "19,253"                     # reset for every entry
+    assert lines[3] == " FREEPLAY"
+    assert lines[4] == "  BONUS"
+    assert list(pr.ram[5 * 32:5 * 32 + 3]) == [159, 159, 156]    # 4 + 4 + 1
+
+
+def test_jetsons_boot_title_comes_from_the_chips_eeprom(tmp_path):
+    from tools.pinheck_emu.propgfx import Prop
+    ee = bytearray(b"\xff" * 1024)
+    ee[0:4] = (0x0400BAFA).to_bytes(4, "little")                # code version 4
+    for k, chunk in enumerate((b"JET ", b"- JE", b"TSON", b"S   ")):
+        ee[(128 + k) * 4:(129 + k) * 4] = int.from_bytes(chunk, "big").to_bytes(4, "little")
+    pr = Prop(_jet_card(tmp_path))
+    pr.boot(ee)
+    lines = pr.text_lines()
+    assert pr.ram[0] == ((ord("J") - 32) << 1) | 128            # two cells a letter
+    assert lines[2].startswith("CODE VERSION:") and lines[3].startswith(" A/V VERSION:")
+    assert lines[7] == "JET" and pr.mode == 0
+    blank = Prop(_jet_card(tmp_path))
+    blank.boot(b"\xff" * 1024)                                  # a new chip: nothing
+    assert not any(blank.ram[0:256]) and blank.mode == 10
+
+
+def test_jetsons_videos_chain_by_slot_and_obey_priority(tmp_path):
+    from tools.pinheck_emu.av import Av
+    from tools.pinheck_emu.propgfx import OPEN, TICK
+    card = _jet_card(tmp_path, [("LOG", (0xE0,) * 3), ("PRE", (0x1C,) * 2),
+                                ("SKL", (0x03,) * 2)], font=None)
+    av = Av(card, layout="jetsons")
+    px = lambda ms: av.frame(ms).getpixel((5, 5))
+    assert av.frame(0).size == (128, 64)
+    av.packet(_play(3, b"PRE", 10, 4, act=0), 0)                # loaded, not played
+    av.packet(_play(4, b"LOG", 10, 3), 0)                       # play now; then slot 3
+    assert px(OPEN + 1)[0] > 200                                # red
+    # played out: slot 3 (green) takes the last frame's turn, then back to 4
+    assert px(OPEN + 2 * TICK + 1)[1] > 200 and px(OPEN + 3 * TICK + 1)[0] > 200
+    t = OPEN + 6 * TICK
+    av.packet(_play(5, b"SKL", 5, 5, act=2), t)                 # 2: only at >= the priority
+    assert px(t + OPEN + 1)[1] > 200 or px(t + OPEN + 1)[0] > 200
+    av.packet(_play(5, b"SKL", 99, 5, act=2), t + 200)
+    assert px(t + 200 + OPEN + 1)[2] > 200                      # blue
+    names = [n for _, n, _ in av.played]
+    assert names[:3] == ["LOG", "PRE", "LOG"] and names.count("SKL") == 1
+
+
+def test_jetsons_text_is_drawn_over_the_video_in_its_colour(tmp_path):
+    from tools.pinheck_emu.av import Av
+    from tools.pinheck_emu.propgfx import OPEN
+    font = bytearray(1024)
+    for r in range(8):
+        font[r * 16] = 0x0F               # only cell code 1 ("!") is solid
+    av = Av(_jet_card(tmp_path, [("AAA", (0x03,) * 50)], font=bytes(font)), layout="jetsons")
+    av.packet(_play(0, b"AAA"), 0)
+    av.packet(_pkt(0x13, 3, 1), 0)                              # keep the map
+    av.packet(_pkt(0x12, (2 << 3) | 1, *b"!"), 0)               # cell 2, line 1
+    av.packet(_pkt(0x06, 0x80, 1, 0xE0), 0)                     # screen 0, row 1: red
+    img = av.frame(OPEN + 1)
+    assert img.getpixel((9, 9))[0] > 200 and img.getpixel((9, 9))[2] == 0
+    assert img.getpixel((20, 9))[2] > 200                       # the video around it
+    a, b = av.frame(OPEN + 2), av.frame(OPEN + 2)
+    assert a is not b and a.tobytes() == b.tobytes()            # a copy: the caller may draw on it
+
+
+def test_jetsons_frame_is_safe_from_another_thread(tmp_path):
+    import threading
+    from tools.pinheck_emu.av import Av
+    av = Av(_jet_card(tmp_path, [("AAA", tuple(range(1, 60)))]), layout="jetsons")
+    errors, stop = [], threading.Event()
+
+    def window():
+        try:
+            while not stop.is_set():
+                assert av.frame(av.prop.now).size == (128, 64)
+        except Exception as e:      # noqa: BLE001 - the test reports it
+            errors.append(e)
+    th = threading.Thread(target=window)
+    th.start()
+    try:
+        for ms in range(0, 2000, 5):
+            av.packet(_play(0, b"AAA") if ms % 500 == 0 else _pkt(0x12, ms & 7, *b"X"), ms)
+    finally:
+        stop.set()
+        th.join()
+    assert not errors
+
+
+def test_boot_picks_jetsons_display_and_keeps_balls_off(tmp_path, monkeypatch):
+    from tools.pinheck_emu import run
+    from tools.pinheck_emu.games import GAMES
+    from tools.pinheck_emu.run import boot
+    monkeypatch.setattr(run, "Pic32", lambda prg: bare_machine())
+    card = _jet_card(tmp_path)
+    pic, link = boot(bytes(0x1100), 0, card=card, game=GAMES["JET"], balls=False)
+    assert link.av.layout == "jetsons" and link.av.prop is not None
+    assert link.balls is None and link.board.names["launch"] == GAMES["JET"]["launch"]
+    pic, link = boot(bytes(0x1100), 0, card=card, game=GAMES["DOM"])
+    assert link.av.layout is None and link.av.prop is None     # Domino's: the AMH path
 
 
 def test_tiny_font_covers_the_games_screens():

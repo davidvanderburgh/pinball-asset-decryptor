@@ -24,7 +24,8 @@ PINS = (("C", 2), ("C", 3), ("E", 5), ("F", 3), ("E", 6), ("E", 7), ("E", 8),
 #: the shooter lane has a hand plunger (Domino's: no input launches it), and
 #: which coils load and launch. Rob Zombie's "missing balls" wants all of
 #: 1..7 closed; which of them are trough and which hold balls elsewhere is
-#: not known.
+#: not known. ``av``: the A/V firmware's command set when it is not AMH's
+#: (Jetsons' own: ``propgfx``).
 GAMES = {
     "JET": dict(
         title="Jetsons",
@@ -34,7 +35,7 @@ GAMES = {
                "BALL STOP", "BOTTOM POP", "LEFT POP", "SAUCER", "RIGHT POP",
                "SOL21", "SOL22", "SOL23"),
         trough=(34, 35), shooter=32, ready=10, launch=2,
-        load="LOAD COIL", plunge="PLUNGER"),
+        load="LOAD COIL", plunge="PLUNGER", av="jetsons"),
     "DOM": dict(
         title="Domino's Spectacular Pinball Adventure",
         coils=("KNOCKER", "SHAKER", "BTTM POP", "LEFT POP", "RIGHT POP",

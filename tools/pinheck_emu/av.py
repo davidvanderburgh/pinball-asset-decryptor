@@ -10,23 +10,17 @@ Two packet layouts are known:
   Zombie: 0x02 play, 0x06 queue after the current one (an empty name
   clears the queue); bytes 0..2 the name, byte 3 attributes (bit 7 = loop),
   byte 5 priority; a first byte of 255 only sets the priority.
-* Jetsons': byte 0 a slot, bytes 1..3 the name, byte 7 a priority (a LOWER
-  value wins: its skill-shot screen, 01, takes over from GET READY, c8, the
-  moment the ball is in the lane), byte 8 the slot to play next when this
-  one has played out (the attract logo, slot 4 -> 3, and "PRESENTS", slot 3
-  -> 4, take turns; a slot naming itself repeats). One video shows at a
-  time. This is read from the packets and the video lengths, not from the
-  Propeller's code. Its text is a layer of its own: 0x12 puts a line up
-  (byte 0 = column << 3 | line: the game's text() builds it so, column in
-  4-pixel steps, line 0..7 in 8-pixel rows; PAD-1422), 0x06 ``n ff ff
-  ..`` clears line n, ``13 03 01`` / ``13 03 00`` show / hide the text; a
-  new video keeps it.
+* Jetsons': its chip runs firmware of its own (slots, layouts, a text map
+  in the card's ``.FNT`` fonts, scores, the boot title from the chip's
+  EEPROM). ``propgfx.Prop`` is that firmware's display loop, ported from
+  the Propeller's code and checked frame by frame against PinMAME
+  (PAD-2242); for it this module only keeps the lock and the picture.
 
 Text: AMH's 0x12 (byte 0 = column << 4 | row, in 8-pixel cells; then
 ASCII) and Rob Zombie's 0x0F (byte 0 = line, then ASCII, centred).
 Scores: AMH's 0x03 ``SetScore`` (byte 0 the player 1..4, bytes 1..4 the
-score) in every game; kept in ``scores`` - the window shows them beside the
-DMD, as where the A/V chip draws them is not known yet. Text
+score) in every game; kept in ``scores`` for the window's SCORES line.
+Domino's and Rob Zombie don't draw them on the DMD here yet. Text
 stays until the next video starts. It is drawn with the card's own font
 sprite ``DMD/_DZ/ZMF.spr`` when there is one (AMH's: a 128x32 4bpp sheet of
 8x8 glyphs, ASCII 32..95), else with a small built-in font - the colour
@@ -34,6 +28,7 @@ games' ``.FNT`` fonts are not decoded yet. Scores and numbers (0x07, 0x03
 ...) are not drawn yet.
 """
 import os
+import threading
 
 from pinball_decryptor.plugins.spooky import p3_video
 
@@ -155,8 +150,13 @@ class Font:
 
 
 class Av:
-    """Follows the packets; ``frame(millis)`` is the DMD at that time."""
-    def __init__(self, card):
+    """Follows the packets; ``frame(millis)`` is the DMD at that time.
+
+    ``layout``: "jetsons" for a game whose chip runs Jetsons' firmware (its
+    own command set, drawn by ``propgfx.Prop``); None finds it from the first
+    video packet. ``packet`` and ``frame`` may be called from different
+    threads: a lock keeps them apart."""
+    def __init__(self, card, layout=None):
         self.card = card
         self.played = []            # (millis, name, Vid or None)
         self._cache = {}
@@ -164,12 +164,41 @@ class Av:
         self.queue = []             # (Vid, loop)
         self.texts = {}             # (x, y) -> str
         self.scores = {}            # player 1..4 -> score
-        self.text_on = True         # Jetsons' 13 03 xx
-        self.slots = {}             # Jetsons: slot -> (Vid, priority, next slot, name)
-        self.cur = None             # Jetsons: [slot playing, its start ms]
         self.font = None
         self.size = None            # (w, h) of the display, from the first video
-        self.layout = None          # "amh" or "jetsons", from the first video packet
+        self.layout = layout        # "amh" or "jetsons"
+        self._lock = threading.Lock()
+        self._prop = None           # Jetsons: the chip's display loop
+        self._eeprom = None
+        self._image = None          # Jetsons: (prop.version, PIL image)
+        if layout == "jetsons":     # parity: dispatch, each Propeller firmware has its own command set
+            self._start_prop()
+
+    def _start_prop(self):
+        from tools.pinheck_emu.propgfx import Prop
+        self.size = (128, 64)
+        self._prop = Prop(self.card, on_video=self._on_video)
+        if self._eeprom is not None:
+            self._prop.boot(self._eeprom)
+
+    def _on_video(self, millis, name):
+        try:
+            v = self.vid(name)
+        except (OSError, ValueError):
+            v = None
+        self.played.append((millis, name, v))
+
+    def boot(self, eeprom):
+        """The chip powers up: Jetsons' firmware draws its title from its own
+        EEPROM (``link.eeprom``)."""
+        with self._lock:
+            self._eeprom = eeprom
+            if self._prop:
+                self._prop.boot(eeprom)
+
+    @property
+    def prop(self):
+        return self._prop
 
     def path(self, name):
         return os.path.join(self.card, "DMD", "_D" + name[0], name + ".VID")
@@ -188,23 +217,20 @@ class Av:
         return self._cache[name]
 
     def packet(self, pkt, millis):
+        with self._lock:
+            self._packet(pkt, millis)
+
+    def _packet(self, pkt, millis):
         cmd = pkt[15]
         if cmd == SCORE:
             if 1 <= pkt[0] <= 4:
-                self.scores[pkt[0]] = int.from_bytes(pkt[1:5], "little")
-            return
-        if self.layout == "jetsons" and cmd == QUEUE:
-            # Jetsons' 0x06 is its text lines' command, not a video queue:
-            # 06 n ff ff .. clears line n, 06 80 n .. sets line n up
-            if pkt[0] < 8 and all(b == 0xFF for b in pkt[1:8]):
-                line = pkt[0] * 8
-                self.texts = {k: t for k, t in self.texts.items()
-                              if not (k[0] != "rz" and k[1] == line)}
-            return
-        if self.layout == "jetsons" and cmd == GRAPHICS and pkt[0] == 3:
-            self.text_on = bool(pkt[1])         # 13 03 01 shows the text, 13 03 00 hides it
-            if not self.text_on:
-                self.texts.clear()
+                v = int.from_bytes(pkt[1:5], "little")
+                # Jetsons sends a tenth: its firmware draws the trailing 0
+                self.scores[pkt[0]] = v * 10 if self._prop is not None else v  # parity: dispatch, each Propeller firmware has its own command set
+            if self._prop is None:
+                return
+        if self._prop is not None:  # parity: dispatch, each Propeller firmware has its own command set
+            self._prop.packet(pkt, millis)
             return
         if cmd in (VIDEO, QUEUE):
             if pkt[0] == 0xFF and not any(pkt[1:5]):
@@ -217,37 +243,27 @@ class Av:
             name, found, lay = self.video_name(pkt)
             if self.layout is None and lay and found:
                 self.layout = lay
+                if lay == "jetsons":    # parity: dispatch, each Propeller firmware has its own command set
+                    self._start_prop()
+                    self._prop.packet(pkt, millis)
+                    return
             if not found:
                 if cmd == VIDEO:
                     self.played.append((millis, "%s (not on card)" % name if name else "?", None))
                 return
             v = self.vid(name)
             self.size = self.size or v.shape
-            if self.layout == "jetsons":
-                layer, loop = pkt[0], False
-            else:
-                layer, loop = 0, bool(pkt[3] & 0x80)
-            if cmd == QUEUE and self.layout != "jetsons":
+            layer, loop = 0, bool(pkt[3] & 0x80)
+            if cmd == QUEUE:
                 self.queue.append((v, loop))
                 return
-            if self.layout == "jetsons":
-                # slot, priority (byte 7, LOWER wins), next slot (byte 8)
-                self.slots[layer] = (v, pkt[7], pkt[8], name)
-                cur = self.slots.get(self.cur[0]) if self.cur else None
-                if cur is None or pkt[7] <= cur[1] or self.cur[0] == layer:
-                    self.cur = [layer, millis]
-                self.played.append((millis, name, v))
-                return
             self.layers[layer] = [v, millis, loop]
-            if self.layout != "jetsons":        # AMH: a new video flushes the text
-                self.texts.clear()
+            self.texts.clear()                  # a new video flushes the text
             self.played.append((millis, name, v))
         elif cmd == TEXT or (cmd == TEXT_RZ and self.layout == "amh" and pkt[0] < 8):
             text = bytes(pkt[1:15]).split(b"\0")[0].split(b"\xff")[0].decode("latin1")
             if cmd == TEXT_RZ:
                 key = ("rz", pkt[0])
-            elif self.layout == "jetsons":      # column << 3 | line (the game's text(), PAD-1422)
-                key = ((pkt[0] >> 3) * 4, (pkt[0] & 7) * 8)
             else:
                 key = ((pkt[0] >> 4) * 8, (pkt[0] & 15) * 8)
             self.texts[key] = text
@@ -255,59 +271,56 @@ class Av:
     def frame(self, millis):
         """The DMD at ``millis`` as a PIL RGB image, 1 pixel per dot."""
         from PIL import Image
-        w, h = self.size or (128, 32)
-        img = Image.new("RGB", (w, h))
-        if self.layout == "jetsons" and self.cur:
-            slot, start = self.cur
-            v = self.slots[slot][0]
-            n = (millis - start) * FPS // 1000
-            hops = 0
-            while n >= v.frames and hops < 8:     # played out: on to its next slot
-                nxt = self.slots[slot][2]
-                if nxt not in self.slots:
-                    self.cur = None
-                    break
-                start += v.frames * 1000 // FPS
-                slot = nxt
-                self.cur = [slot, start]
-                v = self.slots[slot][0]
+        with self._lock:
+            if self._prop is not None:  # parity: dispatch, each Propeller firmware has its own command set
+                return self._prop_frame(millis).copy()
+            w, h = self.size or (128, 32)
+            img = Image.new("RGB", (w, h))
+            for layer in sorted(self.layers):
+                v, start, loop = self.layers[layer]
                 n = (millis - start) * FPS // 1000
-                hops += 1
-            if self.cur:
-                f = v.rgb(min(n, v.frames - 1))
-                img.paste(f if f.size == (w, h) else f.resize((w, h)), (0, 0))
-        for layer in sorted(self.layers):
-            v, start, loop = self.layers[layer]
-            n = (millis - start) * FPS // 1000
-            if n >= v.frames:
-                if layer == 0 and self.queue:
-                    nv, nloop = self.queue.pop(0)
-                    self.layers[0] = [nv, millis, nloop]
-                    v, n = nv, 0
-                elif loop:
-                    n %= v.frames
-                else:
-                    # played out: it leaves the screen (what is under it -
-                    # another layer, the text - shows), as on the machine
-                    del self.layers[layer]
-                    continue
-            f = v.rgb(n)
-            if f.size != (w, h):
-                f = f.resize((w, h))
-            mask = f.convert("L").point(lambda p: 255 if p else 0)
-            img.paste(f, (0, 0), mask)
-        if self.texts and self.text_on:
-            if self.font is None:
-                self.font = Font(self.card)
-            for key, text in self.texts.items():
-                if key[0] == "rz":
-                    lines = sorted(k[1] for k in self.texts if k[0] == "rz")
-                    y = (h - 8 * len(lines)) // 2 + 8 * lines.index(key[1])
-                    x = max(0, (w - self.font.advance * len(text)) // 2)
-                else:
-                    x, y = key
-                self.font.draw(img, x, y, text)
-        return img
+                if n >= v.frames:
+                    if layer == 0 and self.queue:
+                        nv, nloop = self.queue.pop(0)
+                        self.layers[0] = [nv, millis, nloop]
+                        v, n = nv, 0
+                    elif loop:
+                        n %= v.frames
+                    else:
+                        # played out: it leaves the screen (what is under it -
+                        # another layer, the text - shows), as on the machine
+                        del self.layers[layer]
+                        continue
+                f = v.rgb(n)
+                if f.size != (w, h):
+                    f = f.resize((w, h))
+                mask = f.convert("L").point(lambda p: 255 if p else 0)
+                img.paste(f, (0, 0), mask)
+            if self.texts:
+                if self.font is None:
+                    self.font = Font(self.card)
+                for key, text in self.texts.items():
+                    if key[0] == "rz":
+                        lines = sorted(k[1] for k in self.texts if k[0] == "rz")
+                        y = (h - 8 * len(lines)) // 2 + 8 * lines.index(key[1])
+                        x = max(0, (w - self.font.advance * len(text)) // 2)
+                    else:
+                        x, y = key
+                    self.font.draw(img, x, y, text)
+            return img
+
+    def _prop_frame(self, millis):
+        """Jetsons: the chip's last frame; drawn again only when it changed."""
+        from PIL import Image
+        from tools.pinheck_emu.propgfx import lut332
+        self._prop.advance(millis)
+        v = self._prop.version
+        if self._image is None or self._image[0] != v:
+            px = self._prop.pixels()
+            img = (Image.new("RGB", (128, 64)) if px is None
+                   else Image.fromarray(lut332()[px], "RGB"))
+            self._image = (v, img)
+        return self._image[1]
 
     def contact_sheet(self, path, columns=4, pixel_size=3):
         """One mid-video frame per video played, captioned with its name and

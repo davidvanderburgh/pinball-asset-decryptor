@@ -47,8 +47,9 @@ never played); `--closed` / `--tap` hold switches and press buttons.
 | `i2c.py` | the PIC-side I2C chips: 24LC256-style EEPROM (0x50), DS1307-style RTC (0x68) |
 | `board.py` | switches (cabinet shift register, 8x8 matrix), the balls (trough, shooter lane, play, drain on the game's coils), the lamps |
 | `games.py` | per game: coil names (from each game's SOLENOID TEST), trough, shooter, launch |
-| `av.py` | the Propeller's picture: videos from the card (two layouts), text, scores |
-| `tinyfont.py` | a 3x5 font standing in for the colour games' .FNT fonts |
+| `av.py` | the Propeller's picture: videos from the card, text, scores; a lock so the window can read it from its own thread |
+| `propgfx.py` | Jetsons' A/V firmware's display loop (PRP_V002), ported from its code: videos by slot, the text map in the card's .FNT fonts, scores, status line, layouts, the boot title |
+| `tinyfont.py` | a 3x5 font for Domino's text (its .FNT fonts are not decoded yet) |
 | `audio.py` | the Propeller's sound: a mixer of the card's wavs |
 | `machine.py` | a game in real time on a thread, for the window |
 | `window.py`, `page/` | the game window (the rig windows' web host, tools/spike2_emu/pfweb.py) |
@@ -57,10 +58,13 @@ never played); `--closed` / `--tap` hold switches and press buttons.
 Status (2026-10-02): Jetsons V004, Domino's V006 and Rob Zombie V26 boot,
 run attract and play - coins, Start, the ball served by the game's own
 coils, launched, scored, drained and re-served - at real time with sound.
-Approximate, from watching the games rather than the Propeller's code: the
-colour games' video slots, text positions and font, scores (listed beside
-the DMD, not drawn on it), and the commands not decoded (sprites, numbers,
-0x04, 0x0a, 0x0c ...). America's Most Haunted cannot run: its update holds
+Jetsons' picture (2026-12-21, PAD-2242) is its Propeller firmware's own
+drawing, ported from PRP_V002's code: scores, ball, credits, the attract
+pages, the service menu, match and game over are all on the 128x64 DMD.
+Checked frame by frame against PinMAME, 93-95% of frames match to the pixel
+within 4 frames; the rest are frames caught mid-change. Domino's and Rob
+Zombie are still approximate, from watching the games: text positions,
+font and scores (listed beside the DMD, not drawn on it). America's Most Haunted cannot run: its update holds
 no game program. See docs/plans/spooky-pinheck-emulator.md.
 
 Tests: `tests/test_pinheck_emu.py` (synthetic, no game files) and

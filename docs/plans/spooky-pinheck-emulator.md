@@ -214,9 +214,8 @@ are numpy lookups, ~2.5 ms each. `run.py --frames DIR` saves the screen.
 - **Sound**: AMH's packets (0x01/0x08/0x0D/0x10) in all three games plus the
   colour games' music by name (0x09).
 - **Lamps**: the lamp driver's port B multiplex, as AMH's LightDriver.
-- **Jetsons' screen**: one video at a time by slot, byte 7 a priority where
-  the lower value wins, byte 8 the next slot; text a layer of its own (0x06
-  lines, 13 03 on/off) on a 4-pixel advance. Domino's and Rob Zombie use
+- **Jetsons' screen**: replaced by its firmware's own display loop
+  (PAD-2242, at the end of this file). Domino's and Rob Zombie use
   AMH's video layout. Non-looping videos leave the screen when they end.
 
 Still approximate or missing: the colour games' .FNT fonts and sprites,
@@ -279,3 +278,26 @@ draining ball over the switches above its resting place (`OVER_MS`), so a drain 
 empty trough (both balls out) closes 35 on its way to 34, as on the machine. Proven headless
 on the stock JET_V004: one ball per launch, balls 1-2-3 each ended by a drain, a two-ball
 drain ending the ball only on the second; Domino's and Rob Zombie play the same as before.
+
+## Pass (2026-12-21, PAD-2242): Jetsons' display from its firmware
+
+`tools/pinheck_emu/propgfx.py` is the Jetsons Propeller program's display loop
+(PRP_V002.BIN, Spin bytecode), ported command by command. It covers:
+
+- videos in 8 slots, with the play flags of 0x02 (byte 14: 1 = play now,
+  2 = play if byte 7 >= the current priority) and the next slot in byte 8
+- a 32x8 text map of 4x8 cells in the card's `DMD/_DZ/Z??.FNT` 1-bit fonts
+- per-row colours (0x06)
+- the layout table (0x04), redrawn every frame: scores in three number
+  styles, the FREEPLAY / CREDITS / BALL / PLAYER line (0x0c), strings
+  (0x0f), tiles, bars and the switch-test grid (0x15)
+- the boot title, read from the chip's own EEPROM
+
+Replayed against PinMAME's pinheck driver (its Propeller emulation run on the
+same packets), 93-95% of frames are pixel-exact within 4 frames in attract,
+a game and the service menu. The rest are frames caught mid-change: the chip
+handles one packet per main-loop pass, which is not modelled.
+
+The earlier reading of the Jetsons screen ("the lower byte 7 wins", text as a
+layer of its own) is replaced. Domino's and Rob Zombie keep the AMH path.
+

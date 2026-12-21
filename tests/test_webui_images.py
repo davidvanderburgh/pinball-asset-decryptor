@@ -461,7 +461,8 @@ def test_picks_come_back_from_the_sidecar(tmp_path):
         pend = w.window.pending_image_assignments(assets)
         assert pend[1] == {BANNER: rep} and pend[2] == frozenset({BANNER})
         log = " ".join(l["text"] for l in w.window._log["stern"])
-        assert 'Saved image replacement for "%s"' % PLAIN in log
+        # Simon (2026-12-21): kept in the project, not dropped
+        assert 'The image replacement for "%s" is kept, but its file can\'t be found' % PLAIN in log
         assert "Relink moved files" in log
 
 

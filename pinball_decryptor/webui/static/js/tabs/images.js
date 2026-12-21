@@ -80,7 +80,7 @@ const colorTip = (r, cs) => (r.cl
 const COMPARE_TIP = "Show the selected pictures side by side, big, beside the Color profiles bar: up to 4 (Ctrl-click or Shift-click rows to select them). One picture shows its Original beside its Replacement.\n\nClick a picture there and the bar changes its colors, so you see a profile or a slider on it against the others as you go.";
 const UNLOCK_TIP = "Advanced. Off: the original extracted images are locked (blue lock), and only the pictures you replace can have the individual files color profile baked in. On: every picture on this tab gets a palette, so a color profile can be attached to an extracted image too, whatever is drawn in it now. It is staged from its original extracted copy when you build, so building again never corrects it twice. The same box as the Scenes tab's Advanced box beside Preview colors; Video has its own. Turning it off puts the extracted images back as they were.";
 
-const TAG_CLS = { assigned: "img-picked", changed: "img-ondisk", foreign: "img-stray" };
+const TAG_CLS = { assigned: "img-picked", changed: "img-ondisk", foreign: "img-stray", missing: "img-stray" };
 
 // Column widths (Tk _persist_tree_columns + _autosize_tree_columns).  A
 // column the user dragged keeps that width (saved by images.save_widths);
@@ -605,7 +605,7 @@ export default function ImagesTab() {
           : row.t === "changed" ? { text: "Blue name = already written to the project (by an earlier Write)", tone: "info" } : null;
       const repLines = [pl, fontLine].filter(Boolean);
       return html`<button type="button" class=${cx("img-rep ellip", TAG_CLS[row.t] || "muted")}
-        ...${tip(repLines.length ? { head: row.p, lines: repLines } : row.p === "Choose…" ? REP_TIP : row.p)}
+        ...${tip(row.mt ? row.mt : repLines.length ? { head: row.p, lines: repLines } : row.p === "Choose…" ? REP_TIP : row.p)}
         onDblClick=${(ev) => ev.stopPropagation()}
         onClick=${(ev) => {
           ev.stopPropagation();

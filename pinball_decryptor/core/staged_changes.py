@@ -234,6 +234,86 @@ def live_assignments(saved, slots_by_rel):
     return out
 
 
+def missing_picks(saved, slots_by_rel):
+    """The recorded picks :func:`live_assignments` leaves out because their
+    FILE can't be reached right now (the slot is still in this folder), as
+    ``{rel: path}``.
+
+    Simon (2026-12-21, the save audit): a pick whose drive was unplugged, NAS
+    off or folder moved was dropped on open and the tab's next save wrote the
+    list back without it - "loses work".  The tabs keep these beside their
+    live picks (:func:`with_missing`) so the record survives until the file is
+    back, the project is relinked, or the user clears or re-picks the slot."""
+    out = {}
+    for rel, path in (saved or {}).items():
+        if (rel in slots_by_rel and isinstance(path, str) and path.strip()
+                and not os.path.isfile(path)):
+            out[rel] = path
+    return out
+
+
+def with_missing(live, missing):
+    """The ``{rel: path}`` map a tab saves: its live picks, plus the recorded
+    picks whose file is missing (:func:`missing_picks`) for slots it has not
+    re-picked."""
+    out = {rel: path for rel, path in (missing or {}).items()
+           if rel not in (live or {})}
+    out.update(live or {})
+    return out
+
+
+#: The words a missing pick's row shows after its file name.
+MISSING_MARK = "(file not found)"
+
+
+def missing_tip(path):
+    """The tooltip on a missing pick's row."""
+    return ("This replacement's file can't be found:\n%s\n\nIt is kept in the "
+            "project. It comes back when the drive is connected again and you "
+            'press Scan or reopen the project, or after Project > "Relink moved '
+            'files". Pick another file or clear it to change it.' % path)
+
+
+#: The sidecar sections :func:`missing_files` looks through, with their words.
+PICK_KINDS = (("image", "Images"), ("video", "Video"), ("audio", "Audio"))
+
+
+def missing_files(assets_dir):
+    """Every recorded pick in *assets_dir*'s sidecar whose file can't be
+    found, as ``[(words for its tab, slot rel, path)]``.
+
+    Simon (2026-12-21): the tabs keep these in the project
+    (:func:`missing_picks`); a Write names them before it builds without
+    them."""
+    data = load(assets_dir) if assets_dir else {}
+    out = []
+    for kind, words in PICK_KINDS:
+        picks = data.get(kind)
+        for rel, path in sorted((picks if isinstance(picks, dict) else {}).items()):
+            if isinstance(path, str) and path.strip() and not os.path.isfile(path):
+                out.append((words, rel, path))
+    return out
+
+
+def missing_files_message(gone, most=8):
+    """The question a Write asks when *gone* (:func:`missing_files`) is not
+    empty."""
+    n = len(gone)
+    lines = ["  %s: %s" % (words, os.path.basename(path) or path)
+             for words, _rel, path in gone[:most]]
+    if n > most:
+        lines.append("  ...and %d more" % (n - most))
+    return ("%s can't be found, so this Write would leave %s out:\n\n%s\n\n"
+            "%s kept in the project. Connect the drive %s on, or use "
+            'Project > "Relink moved files", then Write again.\n\n'
+            "Write without %s?"
+            % ("1 replacement file" if n == 1 else "%d replacement files" % n,
+               "it" if n == 1 else "them", "\n".join(lines),
+               "It is" if n == 1 else "They are",
+               "it is" if n == 1 else "they are",
+               "it" if n == 1 else "them"))
+
+
 def dropped_assignments(saved, slots_by_rel):
     """The entries :func:`live_assignments` would drop, as ``[(rel, path,
     reason)]`` — the slot no longer exists in this folder, or the replacement

@@ -162,12 +162,13 @@ def test_dropped_warning_demotes_applied_slots(tmp_path):
         log=lambda text, level="info": logs.append((text, level)))
     VideoTab._warn_dropped(me, saved, str(assets))
     infos = [t for t, lv in logs if lv == "info"]
-    errors = [t for t, lv in logs if lv == "error"]
-    assert (len(infos), len(errors)) == (2, 1)
+    warns = [t for t, lv in logs if lv == "warning"]
+    assert (len(infos), len(warns)) == (2, 1)
     assert "already holds its video replacement" in infos[0]
     assert "video/a.mov" in infos[0]
-    assert "wasn't restored" in errors[0]
-    assert "video/b.mov" in errors[0]
+    # Simon (2026-12-21): its slot is here, so the pick is kept, not dropped
+    assert "is kept, but its file can't be found" in warns[0]
+    assert "video/b.mov" in warns[0]
     # …and the one-pass cure for a whole moved project is named once,
     # after the list rather than inside it (PAD-131).
     assert "Relink moved files" in infos[1]

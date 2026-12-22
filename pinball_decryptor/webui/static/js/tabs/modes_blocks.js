@@ -488,6 +488,24 @@ function Num({ value, onChange, width = 58, title }) {
     onChange=${(t) => { const n = Number(String(t).replace(/,/g, "")); onChange(t.trim() !== "" && Number.isInteger(n) ? n : t); }} />`;
 }
 
+// PAD-2265: a list of the game's own names, A to Z with numbers as numbers (Ball 2 before Ball 10). What the person made
+// (variables, timers, menus, the mode's own sounds and clips) keeps the order they made it in, and fixed choices keep theirs.
+// `key` reads the words shown. Kept per list: a page of blocks asks for the same few lists over and over.
+const AZ = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const azKept = new WeakMap();
+export function az(list, key = (x) => x) {
+  if (!list) return [];
+  const had = azKept.get(list);
+  if (had && had.n === list.length) return had.out;
+  const out = [...list].sort((a, b) => AZ.compare(String(key(a) ?? ""), String(key(b) ?? "")));
+  azKept.set(list, { n: list.length, out });
+  return out;
+}
+// ... with one entry that is not a name of the game's kept at the end
+const azThen = (list, last) => { const all = az(list); return all.includes(last) ? [...all.filter((x) => x !== last), last] : all; };
+const byLabel = (x) => x.label;
+const byItsName = (x) => x.name;
+
 function Pick({ value, options, onChange, width, title, missing = "(not on this card)" }) {
   const opts = options.map((o) => (Array.isArray(o) ? { value: o[0], label: o[1] } : typeof o === "object" ? o : { value: o, label: o }));
   if (value != null && value !== "" && !opts.some((o) => o.value === value)) opts.unshift({ value, label: `${value} ${missing}` });
@@ -506,7 +524,7 @@ function GameShowPick({ value, opts, pick, onChange }) {
 export const pickers = { shot: null };
 function ShotPick({ value, onChange, ed, lamps = false, width }) {
   const P = pickers.shot;
-  return html`<${Pick} value=${value} options=${ed.ch.shots || []} width=${width} onChange=${onChange} />${P ? html`<${P} value=${value} ed=${ed} lamps=${lamps} onPick=${onChange} />` : null}`;
+  return html`<${Pick} value=${value} options=${az(ed.ch.shots)} width=${width} onChange=${onChange} />${P ? html`<${P} value=${value} ed=${ed} lamps=${lamps} onPick=${onChange} />` : null}`;
 }
 
 // PAD-598: what a Light or Hand back block lights: a shot's inserts, or one of the game's own lights by name (an
@@ -515,8 +533,8 @@ const LAMP = "lamp:";
 function LightPick({ b, path, ed, every }) {
   const lamps = ed.ch.inserts || [];
   const opts = [...(every ? [{ value: "*", label: "every shot" }] : []),
-    ...(ed.ch.shots || []).map((n) => ({ value: n, label: n, group: "Shots" })),
-    ...lamps.map((n) => ({ value: LAMP + n, label: n, group: "The game's lights" }))];
+    ...az(ed.ch.shots).map((n) => ({ value: n, label: n, group: "Shots" })),
+    ...az(lamps).map((n) => ({ value: LAMP + n, label: n, group: "The game's lights" }))];
   if (b.insert && !lamps.includes(b.insert)) opts.unshift({ value: LAMP + b.insert, label: `${b.insert} (not on this game)` });
   const pick = (v) => ed.edit((d) => {
     const t = at(d, path);
@@ -617,8 +635,8 @@ function Cond({ e, path, ed }) {
     case "and": case "or": return html`<${Slot} kind="bool" value=${e.a} path=${[...path, "a"]} ed=${ed} />
       <span class="bk-w b">${e.k}</span><${Slot} kind="bool" value=${e.b} path=${[...path, "b"]} ed=${ed} />`;
     case "not": return html`<span class="bk-w b">not</span><${Slot} kind="bool" value=${e.a} path=${[...path, "a"]} ed=${ed} />`;
-    case "played": return html`<span class="bk-w" ...${tip(JTIP.played)}>the player has played</span><${Pick} value=${e.mode} options=${ed.ch.played || []} width=${200} missing="(not on this game)" onChange=${(v) => ed.set([...path, "mode"], v)} />`;
-    case "lamp_fitted": return html`<${Pick} value=${e.lamp} options=${ed.ch.lamps || []} width=${200} missing="(not on this game)" onChange=${(v) => ed.set([...path, "lamp"], v)} /><span class="bk-w" ...${tip(JTIP.lampFitted)}>is on this machine</span>`;
+    case "played": return html`<span class="bk-w" ...${tip(JTIP.played)}>the player has played</span><${Pick} value=${e.mode} options=${az(ed.ch.played)} width=${200} missing="(not on this game)" onChange=${(v) => ed.set([...path, "mode"], v)} />`;
+    case "lamp_fitted": return html`<${Pick} value=${e.lamp} options=${az(ed.ch.lamps)} width=${200} missing="(not on this game)" onChange=${(v) => ed.set([...path, "lamp"], v)} /><span class="bk-w" ...${tip(JTIP.lampFitted)}>is on this machine</span>`;
     case "video_playing": return html`<span class="bk-w" ...${tip(JTIP.videoPlaying)}>its video mode is playing</span>`;
     default: return html`<span class="bk-w" ...${tip(TIP[e.k] || "")}>${COND_WORDS[e.k] || e.k}</span>`;
   }
@@ -646,7 +664,7 @@ function StmtBody({ b, path, ed }) {
       // PAD-503: lit at a shot, with one more insert of the card's (a villain's), as the game's mini-wizards are
       // PAD-521: several inserts (a chase runs across them, as the game cycles its villains), and one more held solid
       const ins = ed.ch.inserts || [];
-      const opts = [["-", "none"], ...ins.map((n) => [n, n])];
+      const opts = [["-", "none"], ...az(ins).map((n) => [n, n])];
       const names = String(b.insert || "").split(",").map((n) => n.trim()).filter(Boolean);
       const setNames = (list) => set("insert", list.filter(Boolean).join(","));
       const none = ins.length ? undefined : "This card's game has no inserts a mode can light: only the mode is lit.";
@@ -681,7 +699,7 @@ function StmtBody({ b, path, ed }) {
       <${Pick} value=${b.how || "add"} options=${CHANGE_HOWS} width=${120} title=${TIP.changeHow}
         onChange=${(v) => set("how", v === "add" ? undefined : v)} /><${Slot} kind="num" value=${b.by} path=${[...path, "by"]} ed=${ed} />`;   // PAD-2235
     case "callout": {
-      const opts = (ed.ch.callouts || []).map((c) => ({ value: c.role || String(c.id), label: c.label }));
+      const opts = az(ed.ch.callouts, byLabel).map((c) => ({ value: c.role || String(c.id), label: c.label }));
       const cur = b.role || (b.id != null ? String(b.id) : "");
       return html`<span class="bk-w">Say</span><${Pick} value=${cur} options=${opts}
         onChange=${(v) => { const c = (ed.ch.callouts || []).find((x) => (x.role || String(x.id)) === v);
@@ -768,26 +786,26 @@ function StmtBody({ b, path, ed }) {
         options=${[["", "its own music"], ...(ed.prog.beds || []).map((x) => [x.name, x.name])]} missing="(not one of its beds)"
         onChange=${(v) => set("bed", v)} />`;
     case "sound": {
-      const opts = [["-", "nothing"], ...(ed.ch.callouts || []).map((c) => [c.role || String(c.id), c.label])];
+      const opts = [["-", "nothing"], ...az(ed.ch.callouts, byLabel).map((c) => [c.role || String(c.id), c.label])];
       const cur = b.fallback == null || b.fallback === "" ? "-" : String(b.fallback);
       return html`<span class="bk-w">Play the sound</span><${Pick} value=${b.sound} options=${(ed.prog.sounds || []).map((x) => x.name)} missing="(not one of its own)" onChange=${(v) => set("sound", v)} />
         <span class="bk-w" ...${tip(TIP.fallback)}>else say</span><${Pick} value=${cur} options=${opts} title=${TIP.fallback}
           onChange=${(v) => set("fallback", v === "-" ? null : (/^[0-9]+$/.test(v) ? Number(v) : v))} />`;
     }
     case "hold": return html`<span class="bk-w" ...${tip(TIP.hold)}>Hold the</span><${Pick} value=${b.what}
-        options=${(ed.ch.mechs || []).map((m) => [m.name, m.label])} missing="(not on this game)" onChange=${(v) => set("what", v)} />
+        options=${az(ed.ch.mechs, byLabel).map((m) => [m.name, m.label])} missing="(not on this game)" onChange=${(v) => set("what", v)} />
       <span class="bk-w">for</span><${Slot} kind="num" value=${b.ms} path=${[...path, "ms"]} ed=${ed} /><span class="bk-w">ms,</span>
       <${Pick} value=${b.clock || ""} options=${HOLD_CLOCK} title=${TIP.holdClock} onChange=${(v) => set("clock", v)} />`;
     case "scoop_hold": return html`<span class="bk-w" ...${tip(TIP.scoopHold)}>Hold</span><${Pick} value=${b.which || "next"} options=${SCOOP_WHICH} onChange=${(v) => set("which", v)} />
       <span class="bk-w">in the scoop for</span><${Slot} kind="num" value=${b.ms} path=${[...path, "ms"]} ed=${ed} /><span class="bk-w">ms</span>`;
     case "let_go": return html`<span class="bk-w" ...${tip(TIP.letGo)}>Let go of</span><${Pick} value=${b.what}
-        options=${[["*", "everything it holds"], ...(ed.ch.mechs || []).map((m) => [m.name, "the " + m.label]), ["scoop", "the scoop"]]}
+        options=${[["*", "everything it holds"], ...az(ed.ch.mechs, byLabel).map((m) => [m.name, "the " + m.label]), ["scoop", "the scoop"]]}
         missing="(not on this game)" onChange=${(v) => set("what", v)} />`;
     case "game_show": {
       // PAD-418: by the port's name, grouped by its kind for it
       // PAD-2036: a Pinball Brothers game's shows have no kind or length: one group, by name
       const groups = { flashy: "Flashy (a start)", subdued: "Subdued (an end)", accent: "Accent (a moment)", game: "The game's light shows" };
-      const opts = Object.keys(groups).flatMap((k) => (ed.ch.game_shows || []).filter((x) => x.kind === k)
+      const opts = Object.keys(groups).flatMap((k) => az(ed.ch.game_shows, byItsName).filter((x) => x.kind === k)
         .map((x) => ({ value: x.name, label: x.secs ? `${x.name} (${x.secs} s)` : x.name, group: groups[k] })))
         // PAD-1476: and the shows the game's own modes start, by the game's number, under the mode
         .concat((ed.ch.mode_shows || []).map((x) => ({ value: x.value, label: `${x.label}${x.checked === false ? " (not checked on this game)" : ""}`, group: `From ${x.group}` })));
@@ -802,19 +820,19 @@ function StmtBody({ b, path, ed }) {
       const how = canLight ? (b.how || "light") : "start";
       return html`<${Pick} value=${how} options=${canLight ? [["light", "Light"], ["start", "Start"]] : [["start", "Start"]]} onChange=${(v) => set("how", v)} />
         <span class="bk-w" ...${tip(TIP.gameWizard)}>the game's mini-wizard</span><${Pick} value=${b.name}
-        options=${(ed.ch.game_wizards || []).map((w) => [w.name, w.film ? `${w.name} (${w.film})` : w.name])} missing="(not on this game)" width=${260}
+        options=${az(ed.ch.game_wizards, byItsName).map((w) => [w.name, w.film ? `${w.name} (${w.film})` : w.name])} missing="(not on this game)" width=${260}
         onChange=${(v) => set("name", v)} />${how === "light" ? html`<span class="bk-w">: ${shotWord}</span>` : null}`;
     }
     case "building": return html`<span class="bk-w" ...${tip(TIP.building)}>Move the building to</span><${Pick} value=${String(b.floor ?? "3")} options=${BUILDING_FLOOR} onChange=${(v) => set("floor", v)} />`;
     case "toy": return html`<span class="bk-w" ...${tip(TIP.toy)}>Move the</span><${Pick} value=${b.what}
-        options=${(ed.ch.toys || []).map((m) => [m.name, m.label])} missing="(not on this game)" onChange=${(v) => set("what", v)} />
+        options=${az(ed.ch.toys, byLabel).map((m) => [m.name, m.label])} missing="(not on this game)" onChange=${(v) => set("what", v)} />
       <${Pick} value=${b.action} options=${(((ed.ch.toys || []).find((m) => m.name === b.what) || {}).actions || []).map((a) => [a, a])} missing="(?)" onChange=${(v) => set("action", v)} />`;   // PAD-1406
     case "kickback": return html`<span class="bk-w" ...${tip(TIP.kickback)}>Kickbacks</span><${Pick} value=${b.to || "on"} options=${[["on", "on"], ["off", "off"]]} onChange=${(v) => set("to", v)} />`;   // PAD-1406
     case "device": return html`<span class="bk-w" ...${tip(TIP.device)}>The</span><${Pick} value=${b.what}
-        options=${(ed.ch.devices || []).map((m) => [m.name, m.label])} missing="(not on this game)" onChange=${(v) => set("what", v)} />
+        options=${az(ed.ch.devices, byLabel).map((m) => [m.name, m.label])} missing="(not on this game)" onChange=${(v) => set("what", v)} />
       <${Pick} value=${b.keep || "hold"} options=${DEVICE_KEEP} onChange=${(v) => set("keep", v)} />`;   // PAD-1406
     case "pulse": return html`<span class="bk-w" ...${tip(TIP.pulse)}>Fire the</span><${Pick} value=${b.what}
-        options=${(ed.ch.pulses || []).map((m) => [m.name, m.label])} missing="(not on this game)" onChange=${(v) => set("what", v)} />`;   // PAD-1406
+        options=${az(ed.ch.pulses, byLabel).map((m) => [m.name, m.label])} missing="(not on this game)" onChange=${(v) => set("what", v)} />`;   // PAD-1406
     case "flippers": return html`<span class="bk-w" ...${tip(TIP.flippers)}>Flippers</span><${Pick} value=${b.to || "off"} options=${FLIPPERS_TO} onChange=${(v) => set("to", v)} />`;   // PAD-1406
     case "gi": return html`<span class="bk-w" ...${tip(TIP.gi)}>Turn the GI</span><${Pick} value=${b.gi || "dark"} options=${GI_HOLD} onChange=${(v) => set("gi", v)} />`;   // PAD-767
     case "shield": return html`<span class="bk-w" ...${tip(TIP.shield)}>Turn the shield targets</span><${Pick} value=${b.where || "toward"} options=${SHIELD_WHERE} onChange=${(v) => set("where", v)} />`;
@@ -825,7 +843,7 @@ function StmtBody({ b, path, ed }) {
       <span class="bk-w">for</span><${Num} value=${b.ms} width=${52} onChange=${(v) => set("ms", v)} /><span class="bk-w">ms, then hold at</span><${Num} value=${b.hold_power} width=${44} onChange=${(v) => set("hold_power", v)} />
       <span class="bk-w">for</span><${Num} value=${b.hold_ms} width=${52} onChange=${(v) => set("hold_ms", v)} /><span class="bk-w">ms</span>`;
     case "shake_game": return html`<span class="bk-w" ...${tip(TIP.shakeGame)}>Shake the cabinet with</span><${Pick} value=${b.shake}
-        options=${(ed.ch.shakes || []).map((m) => [m.name, m.label])} missing="(not on this game)" onChange=${(v) => set("shake", v)} />`;
+        options=${az(ed.ch.shakes, byLabel).map((m) => [m.name, m.label])} missing="(not on this game)" onChange=${(v) => set("shake", v)} />`;
     default: return html`<span class="bk-w">${b.op}</span>`;
   }
 }
@@ -990,7 +1008,7 @@ function Secs({ value, onChange, width = 48, title }) {
 const COMBO_ALTS_MAX = 4;
 function ComboSteps({ h, path, ed }) {
   const steps = Array.isArray(h.shots) ? h.shots : [];
-  const shots = (ed.ch.shots || []).map((n) => [n, n]);
+  const shots = az(ed.ch.shots).map((n) => [n, n]);
   const opts = isJjp(ed.ch) ? shots : [["lit", "a lit shot"], ["*", "any shot"], ...shots];   // PAD-2040: JJP steps are switches
   const setSteps = (list) => ed.set([...path, "shots"], list);
   const setStep = (i, v) => setSteps(steps.map((y, j) => (j === i ? v : y)));
@@ -1035,7 +1053,7 @@ export function HatBody({ h, path, ed }) {
     if (h.kind === "any_shot") return html`<span class="bk-w b" ...${tip("After the form scored one of its scoring shots (its Settings)")}>When a scoring shot is made</span>`;
     if (h.kind === "played") return html`<span class="bk-w b" ...${tip("In a game, whether this mode runs or not: one of the game's own modes or multiballs (PAD-1512). Start the mode works here.")}>When the game</span>
       <${Pick} value=${h.when === "ended" ? "ended" : "started"} options=${JJP_PLAYED} onChange=${(v) => set("when", v)} />
-      <${Pick} value=${h.mode} options=${ed.ch.played || []} width=${240} missing="(not on this game)" onChange=${(v) => set("mode", v)} />`;
+      <${Pick} value=${h.mode} options=${az(ed.ch.played)} width=${240} missing="(not on this game)" onChange=${(v) => set("mode", v)} />`;
   }
   switch (h.kind) {
     case "mode_start": return html`<span class="bk-w b">When the mode starts</span>`;
@@ -1049,7 +1067,7 @@ export function HatBody({ h, path, ed }) {
       <span class="bk-w b">input</span><${Num} value=${h.input} width=${40} onChange=${(v) => set("input", v)} /><span class="bk-w b">closes, it</span><${Pick} value=${h.closed || "low"} options=${SPARE_CLOSED} onChange=${(v) => set("closed", v)} />${when}`;
     case "every": return html`<span class="bk-w b">Every</span><${Num} value=${h.seconds} width=${48} onChange=${(v) => set("seconds", v)} /><span class="bk-w b">seconds while it runs</span>`;
     case "seconds_left": return html`<span class="bk-w b">When</span><${Num} value=${h.seconds} width=${48} onChange=${(v) => set("seconds", v)} /><span class="bk-w b">seconds are left</span>`;
-    case "event": return html`<span class="bk-w b">When</span><${Pick} value=${h.event} options=${(ed.ch.events || []).map((x) => [x.name, x.label])} onChange=${(v) => set("event", v)} />${when}`;
+    case "event": return html`<span class="bk-w b">When</span><${Pick} value=${h.event} options=${az(ed.ch.events, byLabel).map((x) => [x.name, x.label])} onChange=${(v) => set("event", v)} />${when}`;
     case "var_changed": return html`${varChanged(h, ed, set)}${when}`;   // PAD-2234
     case "timer_done": return html`<span class="bk-w b">When timer</span><${TimerPick} value=${h.timer} ed=${ed} onChange=${(v) => set("timer", v)} /><span class="bk-w b">runs out</span>`;
     case "menu_pick": return html`<span class="bk-w b" ...${tip(TIP.menus)}>When the player picks from</span><${MenuPick} value=${h.menu} ed=${ed} onChange=${(v) => set("menu", v)} />`;
@@ -1077,7 +1095,7 @@ export function HatBody({ h, path, ed }) {
     }
     case "game_mode": {                              // PAD-710
       const places = ed.ch.places || [];
-      const opts = places.map((x) => [String(x.id), x.name]);
+      const opts = az(places, byItsName).map((x) => [String(x.id), x.name]);
       const pt = isJjp(ed.ch) ? PBTIP.place : PLACE_TIP;   // PAD-2038/2042
       return html`<span class="bk-w b" ...${tip(pt)}>When the game starts its</span><${Pick} value=${h.mode == null ? "" : String(h.mode)} options=${opts} onChange=${(v) => ed.set(path, { ...h, mode: Number(v), name: (places.find((x) => String(x.id) === v) || {}).name || "" })} /><span class="bk-w b" ...${tip(pt)}>(in its place)</span>`;
     }
@@ -1091,7 +1109,7 @@ export function HatBody({ h, path, ed }) {
       return html`<span class="bk-w b" ...${tip(DONE_TIP)}>When the player has completed</span><${Num} value=${h.count} width=${48} onChange=${(v) => set("count", v)} /><span class="bk-w b" ...${tip(DONE_TIP)}>of these ${on.size} of the game's modes in one game:</span>
         <div class="bk-done">${all.map((x) => html`<label key=${"d" + x.id} class="bk-w nw"><input type="checkbox" checked=${on.has(x.id)} disabled=${on.size === 1 && on.has(x.id)} onChange=${(e) => flip(x.id, e.target.checked)} /> ${x.name}</label>`)}</div>`;
     }
-    case "challenge": return html`<span class="bk-w b" ...${tip(CHALLENGE_TIP)}>When the player picks the challenge</span><${Pick} value=${h.challenge} options=${(ed.ch.challenges || []).map((x) => [x, x])} onChange=${(v) => set("challenge", v)} /><span class="bk-w b" ...${tip(LAUNCH_TIP)}>, its ball launched</span><${Pick} value=${h.launch || "clip"} options=${LAUNCH_OPTS} onChange=${(v) => set("launch", v)} />${h.challenge === "A new challenge of its own" ? html`<span class="bk-w" ...${tip(FOLDER_TIP)}>, in the menu's folder</span><${Text} value=${h.folder || ""} max=${23} width=${130} placeholder="none" onChange=${(v) => set("folder", v)} />` : null}`;
+    case "challenge": return html`<span class="bk-w b" ...${tip(CHALLENGE_TIP)}>When the player picks the challenge</span><${Pick} value=${h.challenge} options=${azThen(ed.ch.challenges, "A new challenge of its own").map((x) => [x, x])} onChange=${(v) => set("challenge", v)} /><span class="bk-w b" ...${tip(LAUNCH_TIP)}>, its ball launched</span><${Pick} value=${h.launch || "clip"} options=${LAUNCH_OPTS} onChange=${(v) => set("launch", v)} />${h.challenge === "A new challenge of its own" ? html`<span class="bk-w" ...${tip(FOLDER_TIP)}>, in the menu's folder</span><${Text} value=${h.folder || ""} max=${23} width=${130} placeholder="none" onChange=${(v) => set("folder", v)} />` : null}`;
     default: return html`<span class="bk-w b">${h.kind}</span>`;
   }
 }
@@ -1110,24 +1128,24 @@ function jjpStmtBody(b, path, ed, set) {
   const ch = ed.ch;
   switch (b.op) {
     case "start_mode": return modeTarget(b, ed, set, "Start", html`<span class="bk-w" ...${tip("From a When … is hit while it is not running script: it starts at the next free moment, as a start rule does")}>Start the mode</span>`);
-    case "jjp_sound": return html`<span class="bk-w">Play the game's sound</span><${Pick} value=${b.sound} options=${ch.sounds || []} width=${300} missing="(not on this game)" onChange=${(v) => set("sound", v)} />`;
-    case "jjp_lamp": return html`<span class="bk-w">Light</span><${Pick} value=${b.lamp} options=${ch.lamps || []} width=${220} missing="(not on this game)" onChange=${(v) => set("lamp", v)} />
+    case "jjp_sound": return html`<span class="bk-w">Play the game's sound</span><${Pick} value=${b.sound} options=${az(ch.sounds)} width=${300} missing="(not on this game)" onChange=${(v) => set("sound", v)} />`;
+    case "jjp_lamp": return html`<span class="bk-w">Light</span><${Pick} value=${b.lamp} options=${az(ch.lamps)} width=${220} missing="(not on this game)" onChange=${(v) => set("lamp", v)} />
       <input type="color" class="bk-color" value=${b.color || "#ffd000"} onInput=${(e) => set("color", e.target.value)} ...${tip("Its color")} />
       <${Pick} value=${String(b.blink ?? 0)} options=${[["0", "solid"], ["1", "flashing once a second"], ["2", "flashing twice a second"], ["4", "flashing 4 times a second"], ["8", "flashing fast"]]}
         onChange=${(v) => set("blink", Number(v))} />`;
-    case "jjp_lamp_off": return html`<span class="bk-w">Give</span><${Pick} value=${b.lamp} options=${ch.lamps || []} width=${220} missing="(not on this game)" onChange=${(v) => set("lamp", v)} /><span class="bk-w">back to the game</span>`;
-    case "jjp_coil": return html`<span class="bk-w">Fire</span><${Pick} value=${b.coil} options=${ch.coils || []} width=${220} missing="(not one a mode may fire)" onChange=${(v) => set("coil", v)} />
+    case "jjp_lamp_off": return html`<span class="bk-w">Give</span><${Pick} value=${b.lamp} options=${az(ch.lamps)} width=${220} missing="(not on this game)" onChange=${(v) => set("lamp", v)} /><span class="bk-w">back to the game</span>`;
+    case "jjp_coil": return html`<span class="bk-w">Fire</span><${Pick} value=${b.coil} options=${az(ch.coils)} width=${220} missing="(not one a mode may fire)" onChange=${(v) => set("coil", v)} />
       <span class="bk-w">for</span><${Num} value=${b.ms} width=${48} title="ms (0: the coil's own pulse)" onChange=${(v) => set("ms", v)} /><span class="bk-w">ms</span>`;
     case "jjp_title": return html`<span class="bk-w">Title the panel</span><${Text} value=${b.text} max=${40} onChange=${(v) => set("text", v)} placeholder="JACKPOT" />
       <span class="bk-w">and</span><${Slot} kind="num" value=${b.value} path=${[...path, "value"]} ed=${ed} optional empty="(no number)" />`;
     // PAD-2040: the rest of the Spike 2 catalogue, as a JJP game does it
     case "light_mode": return html`<span class="bk-w" ...${tip(JTIP.lightMode)}>Light the mode at</span><${ShotPick} value=${b.shot} ed=${ed} onChange=${(v) => set("shot", v)} />
-      <span class="bk-w">with</span><${Pick} value=${b.lamp} options=${ch.lamps || []} width=${200} missing="(not on this game)" onChange=${(v) => set("lamp", v)} />
+      <span class="bk-w">with</span><${Pick} value=${b.lamp} options=${az(ch.lamps)} width=${200} missing="(not on this game)" onChange=${(v) => set("lamp", v)} />
       <input type="color" class="bk-color" value=${b.color || "#ffd000"} onInput=${(e) => set("color", e.target.value)} ...${tip("Its color")} />
       <${Pick} value=${String(b.blink ?? 2)} options=${JJP_BLINK} onChange=${(v) => set("blink", Number(v))} />`;
     case "unlight_mode": return html`<span class="bk-w" ...${tip(JTIP.unlightMode)}>Put out the mode's light</span>`;
     case "lights_off": return html`<span class="bk-w" ...${tip(JTIP.lightsOff)}>Hand back every lamp it lit</span>`;
-    case "jjp_lamp_fade": return html`<span class="bk-w" ...${tip(JTIP.lampFade)}>Fade</span><${Pick} value=${b.lamp} options=${ch.lamps || []} width=${200} missing="(not on this game)" onChange=${(v) => set("lamp", v)} />
+    case "jjp_lamp_fade": return html`<span class="bk-w" ...${tip(JTIP.lampFade)}>Fade</span><${Pick} value=${b.lamp} options=${az(ch.lamps)} width=${200} missing="(not on this game)" onChange=${(v) => set("lamp", v)} />
       <span class="bk-w">to</span><input type="color" class="bk-color" value=${b.color || "#000000"} onInput=${(e) => set("color", e.target.value)} ...${tip("The color it ends on. Black fades it out.")} />
       <span class="bk-w">over</span><${Num} value=${b.ms} width=${56} onChange=${(v) => set("ms", v)} /><span class="bk-w">ms</span>`;
     case "light_show": {
@@ -1162,9 +1180,9 @@ function jjpStmtBody(b, path, ed, set) {
     case "panel": return html`<span class="bk-w" ...${tip(JTIP.panel)}>Its panel:</span><${Pick} value=${b.show === "on" ? "on" : "off"} options=${[["off", "hidden"], ["on", "shown"]]} onChange=${(v) => set("show", v)} />`;
     case "game_sounds": return html`<span class="bk-w" ...${tip(JTIP.gameSounds)}>The game's own sounds:</span><${Pick} value=${b.which === "all" ? "all" : "none"} options=${[["none", "none"], ["all", "all"]]} onChange=${(v) => set("which", v)} />`;
     case "music_duck": return html`<span class="bk-w" ...${tip(JTIP.musicDuck)}>Callouts keep</span><${Num} value=${b.keep} width=${48} onChange=${(v) => set("keep", v)} /><span class="bk-w">% of the music</span>`;
-    case "sound": return html`<span class="bk-w" ...${tip(JTIP.sound)}>Play its sound</span><${Pick} value=${b.sound} options=${ch.own_sounds || []} width=${200} missing="(not in the mode's folder)" onChange=${(v) => set("sound", v)} />`;
-    case "music": return html`<span class="bk-w" ...${tip(JTIP.music)}>Play as the music</span><${Pick} value=${b.bed || ""} options=${[["", "its own music"], ...(ch.own_sounds || []).map((x) => [x, x])]} width=${200} missing="(not in the mode's folder)" onChange=${(v) => set("bed", v)} />`;
-    case "clip": return html`<span class="bk-w" ...${tip(jtip(ch, "clip"))}>Play</span><${Pick} value=${b.clip || ""} options=${[["", "nothing (take it away)"], ...(ch.own_clips || []).map((x) => [x, x])]} width=${200} missing="(not in the mode's folder)" onChange=${(v) => set("clip", v)} />
+    case "sound": return html`<span class="bk-w" ...${tip(JTIP.sound)}>Play its sound</span><${Pick} value=${b.sound} options=${az(ch.own_sounds)} width=${200} missing="(not in the mode's folder)" onChange=${(v) => set("sound", v)} />`;
+    case "music": return html`<span class="bk-w" ...${tip(JTIP.music)}>Play as the music</span><${Pick} value=${b.bed || ""} options=${[["", "its own music"], ...az(ch.own_sounds).map((x) => [x, x])]} width=${200} missing="(not in the mode's folder)" onChange=${(v) => set("bed", v)} />`;
+    case "clip": return html`<span class="bk-w" ...${tip(jtip(ch, "clip"))}>Play</span><${Pick} value=${b.clip || ""} options=${[["", "nothing (take it away)"], ...az(ch.own_clips).map((x) => [x, x])]} width=${200} missing="(not in the mode's folder)" onChange=${(v) => set("clip", v)} />
       <${Pick} value=${isPb(ch) && b.where === "once" ? "full" : b.where || "full"} options=${isPb(ch) ? PB_CLIP_WHERE : JJP_CLIP_WHERE} width=${220} onChange=${(v) => set("where", v)} />`;
     default: return null;
   }

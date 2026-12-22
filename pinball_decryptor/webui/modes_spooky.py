@@ -25,6 +25,7 @@ import threading
 import time
 
 from ..core import mode_notes as MN
+from ..core import name_order as NO   # PAD-2265
 from ..plugins.spooky import custom_modes as SM
 from . import modes_maker_views as MV
 from .tabs.base import rpc
@@ -104,7 +105,7 @@ class SpookyModesMixin:
             st["title"] = title
             st["can_run"] = bool(title and title["can_run"])
             if st["can_run"]:
-                modes = SM.list_modes(self._spk_label)
+                modes = NO.by_name(SM.list_modes(self._spk_label), lambda m: m["name"])      # PAD-2265
                 if self._spk_file not in [m["file"] for m in modes]:
                     self._spk_file = modes[0]["file"] if modes else ""
                 st["modes"] = modes
@@ -140,7 +141,7 @@ class SpookyModesMixin:
         prog = SM.read_blocks(self._spk_label, self._spk_file)
         choices = SM.blocks_names(port, folder)
         choices["playfield_rpc"] = "modes.spk_blocks_playfield"   # PAD-2041
-        choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in SM.list_modes(self._spk_label)
+        choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in NO.by_name(SM.list_modes(self._spk_label), lambda m: m["name"])
                             if m["file"] != self._spk_file]                  # PAD-2240: Start / End another mode
         marks = []
         return {"program": prog, "choices": choices, "cpp": "",

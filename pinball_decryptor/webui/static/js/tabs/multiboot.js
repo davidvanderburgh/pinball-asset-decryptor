@@ -430,6 +430,7 @@ function CardCard({ s, w, busy }) {
       </div>
       <span class=${cx("small", bad ? "err-ink" : "muted")}>${s.card_detail || "Enter reads a card at that path; a new name is where the card is written."}</span>
     </div>
+    ${s.fw_note && !s.alarm ? html`<div tabindex="0" ...${tip(s.fw_tip)}><${Note} kind="warn">${s.fw_note}<//></div>` : null}
     <${SizeStrip} s=${s} w=${w} />
     ${w.video_mode ? html`<${VideoModeRow} s=${s} />` : null}
     ${w.custom_modes ? html`<${CustomModesRow} s=${s} />` : null}

@@ -13668,5 +13668,19 @@
 "Put the music modes back on {} sound(s). {} file(s) were not in that folder, or it has different files with the same name.": "Modes musique remis sur {} son(s). {} fichier(s) n'étaient pas dans ce dossier, ou il contient des fichiers différents portant le même nom.",
 "The app looked in this project's settings and in its log. If the sounds had music modes in another project folder, open that folder and look there.": "L'application a cherché dans les réglages et dans le journal de ce projet. Si les sons avaient des modes musique dans un autre dossier de projet, ouvrez ce dossier et cherchez-y.",
 "{} music file(s) your sounds played in music modes can't be found:": "{} fichier(s) de musique que vos sons jouaient dans les modes musique sont introuvables :",
-"{} sound(s) lost their music modes when an earlier version of the app renamed them.": "{} son(s) ont perdu leurs modes musique lorsqu'une version précédente de l'application les a renommés."
+"{} sound(s) lost their music modes when an earlier version of the app renamed them.": "{} son(s) ont perdu leurs modes musique lorsqu'une version précédente de l'application les a renommés.",
+"Wipe": "Comparer",
+"Side by side": "Côte à côte",
+"Compare the original scene with yours": "Comparer la scène d'origine avec la vôtre",
+"Compare the original with the replacement": "Comparer l'original avec le remplacement",
+"Drawing the original…": "Dessin de l'original…",
+"Lays the replacement over the original and plays both together. Drag the line to compare them. You hear the replacement's sound.": "Pose le remplacement sur l'original et lit les deux ensemble. Faites glisser la ligne pour les comparer. Vous entendez le son du remplacement.",
+"Lays the replacement over the original. Drag the line to compare them.": "Pose le remplacement sur l'original. Faites glisser la ligne pour les comparer.",
+"Lays your version over the original scene. Drag the line to compare them.": "Pose votre version sur la scène d'origine. Faites glisser la ligne pour les comparer.",
+"Pick a replacement for this clip to compare the two.": "Choisissez un remplacement pour ce clip pour comparer les deux.",
+"Pick a replacement for this picture to compare the two.": "Choisissez un remplacement pour cette image pour comparer les deux.",
+"Shows the original and the replacement next to each other.": "Affiche l'original et le remplacement côte à côte.",
+"Shows the scene as you have it.": "Affiche la scène telle que vous l'avez.",
+"Shows the scene as you have it. Click a part of it to change it.": "Affiche la scène telle que vous l'avez. Cliquez sur une partie pour la modifier.",
+"This screen belongs to your own mode, so there is no original to compare it with.": "Cet écran appartient à votre propre mode, il n'y a donc pas d'original auquel le comparer."
 }

@@ -506,9 +506,10 @@ class MachinesMixin:
         return True
 
     @rpc
-    def machines_go_network(self, address=None):
-        """The Network tab (remote access set up, Find my machine, Send an image): the maker's of the row at
-        *address*, with that machine the one it acts on (PAD-1632); Stern's with no address (the empty page)."""
+    def machines_go_network(self, address=None, page="remote"):
+        """The Network tab's Remote access page (set it up, Find my machine, Send an image) or another *page* of it
+        (PAD-2273): the maker's of the row at *address*, with that machine the one it acts on (PAD-1632); Stern's
+        with no address (the empty page)."""
         mfr, card = "stern", ""
         if address:
             from ..core import pad_ssh_key
@@ -519,7 +520,7 @@ class MachinesMixin:
         if not self._enter(mfr, card):
             return False
         try:
-            self.window.select_tab("network")
+            self.window.service("network").open_sub(page)
         except Exception:                               # noqa: BLE001
             return False
         return True
@@ -527,7 +528,7 @@ class MachinesMixin:
     @rpc
     def machines_go_health(self, address):
         """PAD-1791: the Network tab with the machine at *address* picked, and its Machine health page open."""
-        if not address or not self.machines_go_network(address):
+        if not address or not self.machines_go_network(address, "care"):
             return False
         svc = self.window.service("network")
         if svc is None or not hasattr(svc, "open_health"):
@@ -538,7 +539,7 @@ class MachinesMixin:
     @rpc
     def machines_go_check(self, address):
         """PAD-1793: the Network tab with the machine at *address* picked, and its Machine check run."""
-        if not address or not self.machines_go_network(address):
+        if not address or not self.machines_go_network(address, "care"):
             return False
         svc = self.window.service("network")
         if svc is None or not hasattr(svc, "open_check"):

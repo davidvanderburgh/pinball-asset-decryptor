@@ -2196,6 +2196,16 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                  feed_live=live, feed_live_label=_SF.LIVE_LABEL, feed_live_tip=_SF.LIVE_TIP,
                  feed_live_note=_SF.LIVE_NOTE if on and live and kind != "err" else "",
                  feed_overlay_tip=_SF.OVERLAY_TIP)
+        self._feed_published()
+
+    def _feed_published(self):
+        """PAD-2273: the Score feed page and its dot in the left menu are the Network tab's to set."""
+        try:
+            net = self.window.service("network")
+        except AttributeError:                              # no window (the tests' bare tab)
+            return
+        if net is not None:
+            net.refresh_subs()
 
     def _title_feed(self):
         """PAD-2101: ``(score_feed module, title label)`` when the selected card is a Jersey Jack or Spooky game's,
@@ -2261,6 +2271,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                  feed_live=live, feed_live_label=JF.LIVE_LABEL, feed_live_tip=JF.LIVE_TIP,
                  feed_live_note=JF.LIVE_NOTE if on and live and kind != "err" else "",
                  feed_overlay_tip=JF.OVERLAY_TIP)
+        self._feed_published()
 
     def _title_feed_changed(self, label):
         self._publish_feed_title()
@@ -2599,7 +2610,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         net = self.window.service("network")
         if net is None:
             return False
-        self.window.select_tab("network")
+        net.open_sub("care")                            # PAD-2273: the recorded games are on Machine care
         return net.timeline_open(mid, file, focus=name)
 
     @rpc

@@ -1,19 +1,19 @@
 // Simon (2026-12-04): "is it possible in PAD generally to have forward and back mouse buttons work?" - the tabs (and
-// Play options' pages) visited, as a browser's history: the mouse's back / forward buttons (and Alt+Left / Alt+Right)
-// step through it. Only tabs and Play options pages: not scroll places, selections or dialogs - while a dialog is open
+// the pages of Play options and Network) visited, as a browser's history: the mouse's back / forward buttons (and Alt+Left / Alt+Right)
+// step through it. Only tabs and their pages: not scroll places, selections or dialogs - while a dialog is open
 // the buttons do nothing. The buttons' own browser "back" is always stopped, so they can never take the page away.
 import { useEffect } from "./ui.js";
-import { call } from "./rpc.js";
+import { isPaged, openPlace } from "./subpages.js";
 
 const MAX = 50;                 // places kept
-const SETTLE_MS = 200;          // a jump to a Play options page sets the tab, then the page: record where it settles
+const SETTLE_MS = 200;          // a jump to a tab's page sets the tab, then the page: record where it settles
 
 const hist = { list: [], at: -1, moving: null };
 const same = (a, b) => !!(a && b && a.tab === b.tab && a.sub === b.sub);
 
-/** The place now: the tab, and for Play options its page ("" its own page). */
+/** The place now: the tab, and for a tab with pages its page ("" its own page). */
 export function place(tab, sub) {
-  return { tab, sub: tab === "playopts" ? (sub || "") : "" };
+  return { tab, sub: isPaged(tab) ? (sub || "") : "" };
 }
 
 /** Record a place the page has settled on (the shell calls it; tests drive it directly). */
@@ -39,8 +39,7 @@ export function step(d) {
   hist.at = i;
   const to = hist.list[i];
   hist.moving = to;
-  if (to.tab === "playopts") call("playopts.open_sub", to.sub);
-  else call("ui.select_tab", to.tab);
+  openPlace(to.tab, to.sub);
   return true;
 }
 

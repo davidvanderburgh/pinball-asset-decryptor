@@ -30,6 +30,6 @@ def test_rail_items_tip_only_when_folded():
     js = _read("shell.js")
     rail = js[js.index("function Rail({ shell })"):js.index("function railFolded()")]
     assert 'tip(lock ? t.label + ": " + lock.short : t.label, { open: lock ? lock.short : "" })' in rail
-    assert '{ open: x.on ? "On - Write puts it on the card" : "Off" }' in rail
+    assert "{ open: pageState(x) }" in rail                      # PAD-2273: core/subpages.js, "On - ..." or "Off"
     # every tooltip in the menu has an open-menu text
     assert rail.count("tip(") == rail.count("{ open:")

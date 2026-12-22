@@ -8,18 +8,6 @@ html.bp-1100 .po-grid { grid-template-columns: 1fr; }
 
 /* Simon (2026-12-01): the tab's own pages (Handicap, Co-op & Teams, Online co-op), laid out as in
    Mockups/play-options-subtabs.html */
-.po-crumbs { display: flex; align-items: center; gap: 6px; font-family: var(--cond); font-size: 13px; color: var(--ink-3); margin-bottom: 2px; }
-.po-crumb { border: 0; background: transparent; padding: 0; color: var(--ink-3); font: inherit; cursor: pointer; }
-.po-crumb:hover { color: var(--ink); }
-.po-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-html.bp-1100 .po-tiles { grid-template-columns: 1fr; }
-.po-tile { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 14px; display: flex;
-  flex-direction: column; gap: 8px; cursor: pointer; text-align: left; color: var(--ink); font: inherit; }
-.po-tile:hover { border-color: var(--accent-line); }
-.po-tile-top { display: flex; align-items: center; gap: 8px; font-family: var(--cond); font-size: 16px; font-weight: 600; }
-.po-tile-top svg { width: 18px; height: 18px; color: var(--accent); }
-.po-tile-top .chip { margin-left: auto; }
-.po-tile p { margin: 0; font-size: 12.5px; color: var(--ink-3); line-height: 1.4; }
 .po-sub-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
 html.bp-1100 .po-sub-grid { grid-template-columns: 1fr; }
 .po-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }

@@ -618,7 +618,7 @@ html.h-short .page { padding-top: 12px; gap: 10px; }
 .field-clear:disabled { opacity: .35; cursor: default; }
 .field-clear svg.i { width: 14px; height: 14px; stroke-width: 2.4; }
 
-/* Simon (2026-12-01): Play options' own pages, hung off it on a guide line (Mockups/play-options-subtabs.html) */
+/* Simon (2026-12-01): a tab's own pages (Play options, Network), hung off it on a guide line (Mockups/play-options-subtabs.html) */
 .rail .item.has-child { color: var(--ink); }
 .rail .item.has-child svg { color: var(--accent); }
 /* PAD-2272: the list slides open and closed. Closed it is hidden, so Tab and screen readers skip it; the -2px takes back
@@ -641,6 +641,19 @@ html.h-short .page { padding-top: 12px; gap: 10px; }
 .rail .rail-sub .item .st.on { background: var(--ok); box-shadow: none; }
 html.w-rail .rail .rail-sub { margin: 2px 0 0; padding: 0; border-left: 0; }
 html.w-rail .rail .rail-sub .item .st { display: none; }
+/* a tab's own pages: the way back to it above a page's name, and its page's tiles (core/subpages.js) */
+.sub-crumbs { display: flex; align-items: center; gap: 6px; font-family: var(--cond); font-size: 13px; color: var(--ink-3); margin-bottom: 2px; }
+.sub-crumb { border: 0; background: transparent; padding: 0; color: var(--ink-3); font: inherit; cursor: pointer; }
+.sub-crumb:hover { color: var(--ink); }
+.sub-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+html.bp-1100 .sub-tiles { grid-template-columns: 1fr; }
+.sub-tile { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 14px; display: flex;
+  flex-direction: column; gap: 8px; cursor: pointer; text-align: left; color: var(--ink); font: inherit; }
+.sub-tile:hover { border-color: var(--accent-line); }
+.sub-tile-top { display: flex; align-items: center; gap: 8px; font-family: var(--cond); font-size: 16px; font-weight: 600; }
+.sub-tile-top svg { width: 18px; height: 18px; color: var(--accent); }
+.sub-tile-top .chip { margin-left: auto; }
+.sub-tile p { margin: 0; font-size: 12.5px; color: var(--ink-3); line-height: 1.4; }
 
 /* Simon (2026-12-04): the Service menu tab's "Take me to this setting's tab" icon - the section it lands on flashes a
    red border for a few seconds (core/goto.js) */

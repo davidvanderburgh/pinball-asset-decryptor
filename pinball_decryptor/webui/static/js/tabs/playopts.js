@@ -11,6 +11,8 @@
 // row; Awards, Characters, Save and Load moved here from the Modes tab).
 import { html, useState, PageHead, Card, Button, Check, Note, Empty, Select, Icon, Field, call, cx, tip, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
+import { goTo } from "../core/goto.js";
+import { SubHead, SubTiles } from "../core/subpages.js";
 import { HandicapLevelsDialog, CoopAwardsDialog, CoopCharsDialog } from "./modes_dialogs.js";
 import { BattlePage } from "./battle_page.js";
 
@@ -36,11 +38,6 @@ function Option({ title, on, tip: does, onChange, children, disabled, lockTip, g
   <//>`;
 }
 
-function Crumbs({ name }) {
-  return html`<div class="po-crumbs"><button type="button" class="po-crumb" onClick=${() => call("playopts.open_sub", "")}>Play options</button>
-    <span aria-hidden="true">›</span><span>${name}</span></div>`;
-}
-
 // ---------------------------------------------------------------- the tab itself: its pages, then the rest
 const SUB_DOES = {
   handicap: "How hard the game is for every player, and each player's own handicap on top of it.",
@@ -56,11 +53,7 @@ function Overview({ p, s, setLevels }) {
   const subs = p.subs || [];
   const rest = s.comp_shown || s.idle_shown || s.wqr_shown || s.cvd_shown || s.spk_shown;
   return html`
-    ${subs.length ? html`<div class="po-tiles">
-      ${subs.map((x) => html`<button type="button" key=${x.key} class="po-tile" onClick=${() => call("playopts.open_sub", x.key)}>
-        <div class="po-tile-top"><${Icon} name=${x.icon} />${x.label}<span class=${cx("chip sm", x.on && "ok")}>${x.on ? "On" : "Off"}</span></div>
-        <p>${SUB_DOES[x.key]}</p></button>`)}
-    </div>` : null}
+    ${subs.length ? html`<${SubTiles} tab="playopts" subs=${subs} does=${SUB_DOES} />` : null}
     ${rest ? html`<div class="po-grid">
       ${s.comp_shown ? html`<${Option} goto="prolonged_comp" title="Prolonged Competition" on=${s.comp_on} tip=${s.comp_tip}
           onChange=${(v) => call("modes.set_prolonged_comp", v)}>
@@ -299,7 +292,7 @@ function OnlinePage({ p }) {
           the campaign's server. The campaign, the server and this machine's team are set up on the Network tab.</p>
         ${o.on ? html`<${Note} kind=${o.problem ? "warn" : "ok"}>${o.problem || html`On: posts to <b>${o.url}</b> for
           ${o.team} in campaign ${o.campaign}.`}<//>` : html`<${Note}>Not set up for this project.<//>`}
-        <div class="row"><${Button} size="sm" icon="globe" onClick=${() => call("ui.select_tab", "network")}>Set it up on the Network tab<//></div>
+        <div class="row"><${Button} size="sm" icon="globe" onClick=${() => goTo({ tab: "network", sub: "feed", sel: ".goto-online-coop" })}>Set it up on the Network tab<//></div>
       <//>
       <${Card} cls="po-opt goto-online-row" title="Service menu: Online Co-op">
         <p class="po-does">Puts ONLINE CO-OP (Off / On, On to start with) in the game's service menu, so the operator can
@@ -474,7 +467,7 @@ export default function PlayOptionsTab() {
   const sub = p.sub || "";
   const head = SUB_HEAD[sub];
   return html`<div class="page po-page">
-    ${head ? html`<div class="pagehead"><div class="grow"><${Crumbs} name=${head[0]} /><h1 class="h1">${head[0]}</h1><p>${head[1]}</p></div></div>`
+    ${head ? html`<${SubHead} tab="playopts" tabLabel="Play options" title=${head[0]} sub=${head[1]} />`
       : html`<${PageHead} title="Play options" sub=${p.intro} />`}
     ${!head && p.keeps_ic ? html`<div class="po-note"><${Note} kind="ok"><b>${p.keeps_ic_head}.</b> ${p.keeps_ic}${p.coop_ic ? " " + p.coop_ic : ""}<//></div>` : null}
     ${!p.project ? html`<${Empty} icon="gear" title="No project">${p.none_why}<//>`

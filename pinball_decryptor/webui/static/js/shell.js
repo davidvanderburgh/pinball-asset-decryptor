@@ -13,6 +13,7 @@ import { setLanguage } from "./core/i18n.js";
 import { useNavHistory } from "./core/navhistory.js";
 import { Spike3KeyGuide } from "./core/spike3_guide.js";
 import { ButtonsNeed } from "./core/buttons_need.js";
+import { isPaged, openPlace, pageState } from "./core/subpages.js";
 import { MachCloud } from "./core/machine_cloud.js";
 import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS } from "./machines_extra.js";
 // The app-wide windows (Tips, Preview features, disk space, the Project
@@ -500,7 +501,7 @@ MachHint.done = () => { try { localStorage.setItem(HINT_KEY, "1"); } catch (e) {
 // ------------------------------------------------------------------ rail
 const GROUP_ORDER = ["Card", "Replace", "Make", "Build", "Inspect", "Play"];
 function Rail({ shell }) {
-  const po = useNs("playopts");                 // Simon (2026-12-01): Play options' own pages under it
+  const pages = { playopts: useNs("playopts"), network: useNs("network") };     // core/subpages.js PAGED
   const tabs = (shell.tabs || []).filter((t) => t.visible);
   const groups = [];
   for (const g of GROUP_ORDER) {
@@ -514,27 +515,30 @@ function Rail({ shell }) {
         // PAD-224: a tab with nothing to work on yet is greyed out but still
         // opens, under a banner that says why
         const lock = tabLock(t, shell.project_state, shell.spike3_key);
-        const subs = t.ns === "playopts" && !lock ? po.subs || [] : [];
-        const onSub = subs.length && shell.tab === t.ns && po.sub;
+        // PAD-2273: any tab with pages of its own (core/subpages.js)
+        const p = pages[t.ns] || {};
+        const subs = !lock && p.subs || [];
+        const onSub = subs.length && shell.tab === t.ns ? p.sub : "";
         return html`<button type="button" class=${cx("item", shell.tab === t.ns && !onSub && "on", onSub && "has-child", lock && "locked")}
           aria-current=${shell.tab === t.ns && !onSub ? "page" : undefined}
-          onClick=${() => subs.length ? call("playopts.open_sub", "") : call("ui.select_tab", t.ns)}
+          onClick=${() => isPaged(t.ns) && !lock ? openPlace(t.ns, "") : call("ui.select_tab", t.ns)}
           ...${tip(lock ? t.label + ": " + lock.short : t.label, { open: lock ? lock.short : "" })}>
           <${Icon} name=${t.icon} /><span class="lbl">${t.label}</span>
           ${lock ? html`<span class="lk"><${Icon} name="lock" /></span>`
             : t.badge != null && t.badge !== "" ? html`<span class="n">${t.badge}</span>` : null}
         </button>
-        ${/* Simon (2026-12-01): "Use the layout style you mocked up" - Play options' own pages hung under it on a guide
-            line, each with a dot that says whether its option is on (Mockups/play-options-subtabs.html).
-            PAD-2272: only while it, or one of them, is the open tab. The box stays, closed (app.css .rail-subs), so
+        ${/* Simon (2026-12-01): "Use the layout style you mocked up" - the tab's own pages hung under it on a guide
+            line, each with a dot that says whether its option is on (Mockups/play-options-subtabs.html). A page with
+            nothing to switch on has no dot.
+            PAD-2272: only while the tab, or one of its pages, is open. The box stays, closed (app.css .rail-subs), so
             the list slides both ways */
-          t.ns === "playopts" ? html`<div class=${cx("rail-subs", subs.length && shell.tab === t.ns && "open")}><div class="clip"><div class="rail-sub" role="group" aria-label=${t.label}>
+          isPaged(t.ns) ? html`<div class=${cx("rail-subs", subs.length && shell.tab === t.ns && "open")}><div class="clip"><div class="rail-sub" role="group" aria-label=${t.label}>
           ${subs.map((x) => html`<button type="button" key=${x.key}
-              class=${cx("item", shell.tab === t.ns && po.sub === x.key && "on")}
-              aria-current=${shell.tab === t.ns && po.sub === x.key ? "page" : undefined}
-              onClick=${() => call("playopts.open_sub", x.key)} ...${tip(x.label + (x.on ? ": on - Write puts it on the card" : ": off"),
-              { open: x.on ? "On - Write puts it on the card" : "Off" })}>
-            <${Icon} name=${x.icon} /><span class="lbl">${x.label}</span><span class=${cx("st", x.on && "on")}></span>
+              class=${cx("item", onSub === x.key && "on")}
+              aria-current=${onSub === x.key ? "page" : undefined}
+              onClick=${() => openPlace(t.ns, x.key)}
+              ...${tip(x.label + (pageState(x) ? ": " + pageState(x) : ""), { open: pageState(x) })}>
+            <${Icon} name=${x.icon} /><span class="lbl">${x.label}</span>${x.on == null ? null : html`<span class=${cx("st", x.on && "on")}></span>`}
           </button>`)}
         </div></div></div>` : null}`;
       })}`)}
@@ -1650,8 +1654,8 @@ export function Shell() {
   useEffect(() => { try { localStorage.setItem("pad.log.open", logOpen ? "1" : "0"); localStorage.setItem("pad.log.h", String(Math.round(logH))); } catch (e) {} }, [logOpen, logH]);
   useEffect(() => applyZoom(shell.zoom), [shell.zoom]);
   // Simon (2026-12-04): the mouse's back / forward buttons (and Alt+Left / Alt+Right) go through the tabs visited
-  const po = useNs("playopts");
-  useNavHistory(shell.tab, po.sub);
+  const paged = { playopts: useNs("playopts"), network: useNs("network") };
+  useNavHistory(shell.tab, (paged[shell.tab] || {}).sub);
   useEffect(() => applyTheme(shell.theme), [shell.theme]);
   useEffect(() => { setLanguage(shell.lang || "en"); }, [shell.lang]);
   useEffect(() => { document.title = shell.title || "Pinball Asset Decryptor"; }, [shell.title]);

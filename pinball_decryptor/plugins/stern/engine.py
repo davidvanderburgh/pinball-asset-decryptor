@@ -22498,6 +22498,19 @@ _ENCODER_KEY_CARRIED = {
     "ca7c0b03d152a5a0a901edd30a79adce143a7936":
         {"files": {"bank_build.py": "4142fef6d5d9bad250ed8dfcdcaef75de92442a7"},
          "mine": "3603738d1ac7d4da361e99008cce3cde"},
+    # PAD-2280: this release to v1.930.0, whose edits are all on the Extract's
+    # side (the decoders write a sound beside its name and rename it, and tell
+    # which bank is done): what is encoded is as before.  3.12, then 3.14.
+    "1e06678e515462bf07f3ffc0a41b731735d474e7":
+        {"files": {
+            "spike2/category.py": "b4620c591f919a792a603cf5a0d2b5f8e2fe329a",
+            "spike2/parallel.py": "4da14828a7e1d1570f1a4ac8ada08dd3cfb6fff0"},
+         "mine": "ff564d50ee9a31fff008097c125c80c9"},
+    "430425e5f389d37d86a8ccd2d35155318bc6ea57":
+        {"files": {
+            "spike2/category.py": "26ef13d452b8838ecffc3ebdb322cd95e6f38918",
+            "spike2/parallel.py": "3e5823ec317e3cf67eb7e9d0324acbefb7e5b860"},
+         "mine": "0c5ebff63a4a8715771143eeaa316022"},
 }
 
 #: ``{sha1 of the chain key's code part: the code part of the key an earlier
@@ -22573,6 +22586,11 @@ _CHAIN_KEY_CARRIED = {
         {"bank": "f39a8946282e0f7daf8cc02471f6041f", "me": "f40ecc7a5af65a88882b997e026fcb4a"},
     "66c172f42dd2b56597b06bb68404eddebaa07950":
         {"bank": "1eb7aad85a7ee8a4e785385a11ec8ec6", "me": "fea414709751c3fdb324cef3002be544"},
+    # PAD-2280: this release to v1.930.0 (see _ENCODER_KEY_CARRIED), 3.12 then 3.14
+    "abdf8ae6e7a0df55de4c4addcbb1abe6f457fc22":
+        {"files": {"spike2/parallel.py": "9bd333291b54dbc55794b6194d75430663125475"}},
+    "bded518b80d8e3d86cbf73971596e34de1069ed4":
+        {"files": {"spike2/parallel.py": "499b36e34bf28c49e2b928ab52ec496c31eb3973"}},
 }
 
 

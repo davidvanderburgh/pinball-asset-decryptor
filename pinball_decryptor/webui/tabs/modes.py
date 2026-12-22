@@ -5444,6 +5444,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         if self._code_slug and self.project() and self._blocks_own_challenge(program):   # PAD-615 round 3
             problems += self._own_challenge_problems(blocks=(self._code_slug, program)).get(self._code_slug, [])
         nm = BM.note_marks(program, getattr(p, "white_shots", ()) if p is not None else ())   # PAD-733, PAD-2223
+        if modes:                                                                             # PAD-2266
+            nm += [{"paths": [["vars", i]], "text": text}
+                   for i, text in BM.start_clashes(self.project(), modes, self._code_slug, program)]
         scripts = [sc for sc in program.get("scripts") or [] if isinstance(sc, dict)]
         if (p is not None and getattr(p, "roster", ()) and not getattr(p, "roster_counts", False)
                 and any((s.get("hat") or {}).get("kind") == "battle" for s in scripts)):

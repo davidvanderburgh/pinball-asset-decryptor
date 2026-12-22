@@ -77,7 +77,7 @@ const TIP = {
   menuClose: "Takes the menu away with nothing picked.",
   menuPick: "The number of the item the player picked from the menu (1 = the first), the player up's last pick this game; 0 before they pick.",
   hat: "A script: what sets it off, and the blocks it runs, top to bottom.",
-  vars: "A variable holds a number for each player. Reset says when it goes back to 0. A saved one never does: the card keeps it between games and over a power-off (a story's chapter, a character unlocked), each player's by their Insider login while they are logged in, else by their player number; \"for everyone\" is one number for the whole machine. The service menu's SAVED PROGRESS (Clear) and a factory reset clear them.",
+  vars: "A variable holds a number for each player. It goes back to its starting number each time it resets. A saved one never does: the card keeps it between games and over a power-off (a story's chapter, a character unlocked), each player's by their Insider login while they are logged in, else by their player number; \"for everyone\" is one number for the whole machine. The service menu's SAVED PROGRESS (Clear) and a factory reset clear them.",
   screen: "The build makes the mode a screen of its own: a panel with its name, and a line the Show words block writes. It costs a little build time.",
   seconds: "How long the mode runs once it starts. 0 = no clock: it runs until a block ends it (or the ball drains, if ticked).",
   drain: "The ball draining ends the mode.",
@@ -103,6 +103,8 @@ const TIP = {
   hudAward: "A big line, and a smaller one under it, for a moment (a jackpot). Before the mode starts it is a note shown alone, when no other mode's HUD is up. With no HUD it shows on the mode's own screen (the big line only), and an End the mode after it lets it show before the TOTAL. It shows points, it does not score them: add a Score block for that.",
   setTime: "Puts the mode's clock at this many seconds, up or down (0 = time is up). Put up, a When that many seconds are left does not run again.",
   atLeast: "A good shot keeps the mode going: the clock goes back up to this many seconds when it has run under it, and is left alone when it has more (the examples use 15 on every successful shot).",
+  start: "The number this variable starts at, and goes back to at each reset. Empty: 0.",
+  sharedStart: "The number this variable starts at, and goes back to at each reset. Set it in one mode and leave it empty in the others: an empty one uses that mode's number. Empty in all of them: 0.",
   shared: "Shared with the other modes: every mode with a variable of this name reads and writes the same number, so one mode can be lit by what another did (played it, won it). It resets each ball or each game.",
   varUsed: "Your other blocks modes with a variable of the same name, shared or not. They use one number only when it is shared in both modes.",
   timers: "A timer counts down in milliseconds, apart from the mode's clock: start it from a block (any value, so a window can get shorter), and a When it runs out script runs the moment it does. A ball ending stops every timer.",
@@ -487,8 +489,8 @@ function undoKeyOf(e) {
 let dragging = null;
 
 // ------------------------------------------------------------------ small inline controls
-function Num({ value, onChange, width = 58, title }) {
-  return html`<${Field} sm mono width=${width} value=${value == null ? "" : String(value)} title=${title}
+function Num({ value, onChange, width = 58, title, placeholder }) {
+  return html`<${Field} sm mono width=${width} value=${value == null ? "" : String(value)} title=${title} placeholder=${placeholder}
     onChange=${(t) => { const n = Number(String(t).replace(/,/g, "")); onChange(t.trim() !== "" && Number.isInteger(n) ? n : t); }} />`;
 }
 
@@ -1548,6 +1550,7 @@ function VarTable({ vars, jjp, ed }) {
   const [widths, setWidths] = useState(() => { try { return JSON.parse(localStorage.getItem(VAR_COLS)) || {}; } catch (e) { return {}; } });
   // parity: JJP modes cannot share a variable, so a name used in another mode is never the same number
   const cols = [["name", "Name", "minmax(120px, 1.2fr)"], ["reset", "Reset", "minmax(110px, 1fr)"],
+    ["start", "Starts at", "88px", jjp ? TIP.start : TIP.sharedStart],
     ...(jjp ? [] : [["shared", "Shared", "76px", TIP.shared], ["used", "Also in", "minmax(110px, 1.2fr)", TIP.varUsed]])];
   const last = cols.length - 1;
   const template = cols.map(([k, , w], i) => (i === last ? "minmax(110px, 1.2fr)"
@@ -1576,6 +1579,8 @@ function VarTable({ vars, jjp, ed }) {
         <${Field} sm width="100%" value=${v.name} maxLength=${24} onChange=${(t) => ed.renameVar(i, t)} title="Its name" />
         <${Select} sm width="100%" value=${v.reset || (jjp ? "mode" : "ball")} options=${(jjp ? JJP_RESETS : v.shared ? SHARED_RESETS : RESETS).map(([value, label]) => ({ value, label }))}
           onChange=${(r) => ed.set(["vars", i, "reset"], r)} />
+        <span><${Num} value=${v.start} placeholder=${v.shared ? "" : "0"} title=${v.shared ? TIP.sharedStart : TIP.start}
+          onChange=${(n) => ed.edit((d) => { if (n === "" || n == null) delete d.vars[i].start; else d.vars[i].start = n; })} /></span>
         ${jjp ? null : html`<${Check} checked=${!!v.shared} title=${TIP.shared}
           onChange=${(on) => ed.edit((d) => { d.vars[i].shared = on; if (on && d.vars[i].reset === "mode") d.vars[i].reset = "game"; })} />
         <span class="bk-vt-in">${uses.map((u, n) => html`<span key=${n} class=${cx("small", u.warn ? "warn" : "muted")} ...${tip(u.tip)}>${u.text}</span>`)}</span>`}

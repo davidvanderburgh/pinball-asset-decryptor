@@ -78,6 +78,7 @@ struct bmode {
     struct bscript *sc;
     u8 nsc, nvars, ntimers, ncombos, nfiles, nsw, nlamp, ncoil, nsnd, ngm, pad[2];
     u32 kept;                           /* bvars: kept from run to run */
+    int start[B_VARS];                  /* bstart: where each variable starts (PAD-2266) */
     const char **sw_name, **lamp_name, **coil_name, **snd_name;     /* their text words in flash */
     short *sw_id, *lamp_id, *coil_id;   /* the game's numbers (-1: not the game's) */
     int *var, *hits;
@@ -709,6 +710,15 @@ static struct bmode *parse(const char *text)
                 v++;
             }
             b->nvars = (u8)v;
+        } else if (is(w, n, "bstart")) {
+            int v = 0;
+            while (!BK.err) {
+                while (BK.lp < BK.le && is_space(*BK.lp))
+                    BK.lp++;
+                if (BK.lp == BK.le || v == B_VARS)
+                    break;
+                b->start[v++] = p_int();
+            }
         } else if (is(w, n, "btimers")) {
             int t = p_int();
             if (!BK.err && (t < 0 || t > B_TIMERS))
@@ -1743,7 +1753,7 @@ static void clear_game(struct bmode *b)
 {
     int k;
     for (k = 0; k < b->nvars; k++)
-        b->var[k] = 0;
+        b->var[k] = b->start[k];
     for (k = 0; k < b->ntimers; k++)
         b->t_end[k] = 0;
     for (k = 0; k < b->ncombos; k++) {
@@ -1783,7 +1793,7 @@ static void blk_started(int i)
         return;
     for (k = 0; k < b->nvars; k++)
         if (!(b->kept & (1u << k)))
-            b->var[k] = 0;
+            b->var[k] = b->start[k];
     for (k = 0; k < b->nsw; k++)
         b->hits[k] = 0;
     b->left_done[0] = b->left_done[1] = 0;

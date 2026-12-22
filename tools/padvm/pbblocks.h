@@ -118,6 +118,7 @@ typedef struct pb_prog {
     int nsaved, sv_p;                                                   /* ... how many; whose values it holds (-9: none) */
     unsigned sv_stamp;                                                  /* ... the store's clear count then */
     long long sv_last[PB_VARS];                                         /* ... each one's value as read or put */
+    int start[PB_VARS];                                                 /* PAD-2266: where each starts (bstart) */
     char file[PB_FILES][PM_PATH];
     void *chunk[PB_FILES];
     char title0[48], music0[PM_PATH];
@@ -211,7 +212,7 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
 {
     if (strcmp(k, "bvars") && strcmp(k, "btimers") && strcmp(k, "bfile") && strcmp(k, "bstock") && strcmp(k, "bs")
         && strcmp(k, "bxy") && strcmp(k, "bgi") && strcmp(k, "bfx") && strcmp(k, "bmenu") && strcmp(k, "bbuttons")
-        && strcmp(k, "bsave")) return 0;
+        && strcmp(k, "bsave") && strcmp(k, "bstart")) return 0;
     if (role != 1) return 1;                                     /* vidprog draws what pinprog shares: no program */
     if (!m->b) {
         m->b = calloc(1, sizeof(pb_t));
@@ -224,6 +225,9 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
         int w[PB_VARS];
         b->nvars = pm_list(v, w, PB_VARS);
         for (int i = 0; i < b->nvars; i++) b->kept[i] = w[i] < 0 || w[i] > 3 ? 1 : w[i];
+    } else if (!strcmp(k, "bstart")) {                            /* PAD-2266: after bvars, one each */
+        pm_list(v, b->start, PB_VARS);
+        for (int i = 0; i < PB_VARS; i++) b->var[i] = b->start[i];
     } else if (!strcmp(k, "bsave")) {                              /* PAD-2133: <variable> <key> */
         int i = -1, off = 0;
         char key[PS_KEY_MAX];
@@ -1211,7 +1215,7 @@ static void pb_reset_run(int i)
     pb_t *b = m->b;
     if (!b) return;
     double now = now_s();
-    for (int k = 0; k < b->nvars; k++) if (!b->kept[k]) b->var[k] = 0;
+    for (int k = 0; k < b->nvars; k++) if (!b->kept[k]) b->var[k] = b->start[k];
     memset(b->hits, 0, sizeof b->hits);
     memset(b->left_done, 0, sizeof b->left_done);
     for (int s = 0; s < b->ns; s++) b->every_next[s] = b->s[s].hat == PBW_EVERY ? now + b->s[s].a0 / 1000.0 : 0;
@@ -1366,8 +1370,8 @@ static void pb_saved(int p)
         if (b->sv_p == p && b->sv_stamp == ps_stamp()) continue;
         for (int k = 0; k < b->nvars; k++) {
             if (b->kept[k] < 2 || !b->skey[k][0]) continue;
-            if (b->kept[k] == 3 || p > 0) b->var[k] = ps_get(b->skey[k], b->kept[k] == 3 ? 0 : p, 0);
-            else b->var[k] = 0;
+            if (b->kept[k] == 3 || p > 0) b->var[k] = ps_get(b->skey[k], b->kept[k] == 3 ? 0 : p, b->start[k]);
+            else b->var[k] = b->start[k];
             b->sv_last[k] = b->var[k];
         }
         if (p > 0 && (b->sv_p != p || b->sv_stamp != ps_stamp()))
@@ -1386,7 +1390,7 @@ static void pb_clear_game(void)
     for (int i = 0; i < PM.n; i++) {
         pb_t *b = PM.m[i].b;
         if (!b) continue;
-        memset(b->var, 0, sizeof b->var);
+        for (int k = 0; k < PB_VARS; k++) b->var[k] = b->start[k];
         b->sv_p = -9;                                              /* PAD-2133: its saved values read again */
         memset(b->t_end, 0, sizeof b->t_end);
         memset(b->cstep, 0, sizeof b->cstep);

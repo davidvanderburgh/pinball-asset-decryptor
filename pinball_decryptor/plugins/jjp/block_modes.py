@@ -17,6 +17,8 @@ The program (the Stern program's shape, with JJP's own hats and blocks)::
     {"format": 1,
      "vars": [{"name": "bonus", "reset": "mode" | "kept" | "saved" | "saved_all"}],   (PAD-2133: saved ones are kept
                                                           on the machine over games: each player's, or everyone's)
+                                                         ("start": 3 = the number it holds first and goes back to
+                                                          at each reset, PAD-2266; none = 0)
      "timers": [{"name": "hurry"}],                                   (PAD-2040, only when it has some)
      "menus": [{"name", "title", "items", "default", "seconds", "hold", "color"}],   (PAD-2040)
      "scripts": [{"hat": {"kind": ...}, "do": [statement, ...]}]}
@@ -64,8 +66,13 @@ except ImportError:      # loaded by its path (tools/pb_modes/pbblocks.py jb()):
         os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "block_change.py"))
     BC = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(BC)
+    _spec = _ilu.spec_from_file_location("pad_block_vars", os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "core", "block_vars.py"))
+    BV = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(BV)
 else:
     from ...core import block_change as BC
+    from ...core import block_vars as BV
 
 FORMAT = 1
 HATS = ("mode_start", "mode_end", "shot", "any_shot", "every", "seconds_left", "played",
@@ -165,6 +172,8 @@ def normalize(program):
             continue
         seen.add(name.lower())
         vars_.append({"name": name, "reset": v.get("reset") if v.get("reset") in RESETS else "mode"})
+        if BV.given(v):                                  # PAD-2266: kept as typed: problems() says when it is no number
+            vars_[-1]["start"] = v["start"]
     out["vars"] = vars_
     timers = [{"name": str((t or {}).get("name") or "").strip()[:24]}
               for t in (p.get("timers") if isinstance(p.get("timers"), list) else [])[:MAX_TIMERS + 2] if isinstance(t, dict)]
@@ -184,6 +193,18 @@ def normalize(program):
 def uses_saved(program):
     """PAD-2133: whether *program* keeps a variable on the machine over games (saved progress)."""
     return any(isinstance(v, dict) and v.get("reset") in SAVED_RESETS for v in (program or {}).get("vars") or [])
+
+
+def start_of(v):
+    """PAD-2266: where variable *v* starts (0 when it does not say)."""
+    return BV.start(v) or 0
+
+
+def start_line(vars_):
+    """PAD-2266: the runtimes' config line of where *vars_* start, ``bstart <number> ...`` (one each, in bvars' order),
+    in a list; [] when all start at 0, so such a mode's config reads as it always did."""
+    starts = [start_of(v) for v in vars_]
+    return ["bstart %s" % " ".join("%d" % n for n in starts)] if any(starts) else []
 
 
 def saved_key(slug, name):
@@ -313,6 +334,7 @@ def problems(program, names=None, marks=None):
     files = set(names["files"]) if names.get("files") is not None else None
     if not prog["scripts"]:
         out.append("No scripts yet: start with a When block.")
+    out += [BV.problem(v) for v in prog["vars"] if BV.problem(v)]                # PAD-2266
     if len(timer_names) > MAX_TIMERS:
         out.append("A mode has up to %d timers." % MAX_TIMERS)
     for t in timer_names:
@@ -947,8 +969,9 @@ def to_cpp(program, name="", code=""):
         L += ["#include <stdio.h>", "#include <string.h>"]
     L.append("")
     for v in prog["vars"]:
-        L.append("static long long %s;   // %s (%s)" % (g.var[v["name"]], v["name"].replace("*/", ""),
-                                                        _RESET_WORDS.get(v["reset"], "kept")))
+        L.append("static long long %s%s;   // %s (%s)" % (
+            g.var[v["name"]], " = %d" % start_of(v) if start_of(v) else "", v["name"].replace("*/", ""),
+            _RESET_WORDS.get(v["reset"], "kept")))
     saved = saved_vars(prog, code or name or "mode")
     if watched:                                         # PAD-2234: each as last seen; a starting value taken in
         L += ["static long long jb_vlast[%d];   // PAD-2234: %s as last seen" % (len(watched), ", ".join(watched).replace("*/", "")),
@@ -959,6 +982,8 @@ def to_cpp(program, name="", code=""):
         L += ["static const char *const jb_skey[%d] = {%s};" % (n, ", ".join('"%s"' % k for _i, k, _a in saved)),
               "static long long *const jb_svar[%d] = {%s};" % (n, ", ".join("&" + g.var[prog["vars"][i]["name"]] for i, _k, _a in saved)),
               "static const bool jb_sall[%d] = {%s};   // everyone's (else the player up's)" % (n, ", ".join("true" if a else "false" for _i, _k, a in saved)),
+              "static const long long jb_sstart[%d] = {%s};   // PAD-2266: each until one is kept" % (
+                  n, ", ".join("%d" % start_of(prog["vars"][i]) for i, _k, _a in saved)),
               "static long long jb_slast[%d];" % n,
               "static int jb_sp = -9;   // whose values they hold (0: no game)",
               "static unsigned jb_sstamp;",
@@ -975,7 +1000,7 @@ def to_cpp(program, name="", code=""):
               "    if (p != jb_sp || st != jb_sstamp) {",
               "        jb_sp = p; jb_sstamp = st;",
               "        for (int i = 0; i < %d; i++)" % n,
-              "            jb_slast[i] = *jb_svar[i] = jb_sall[i] ? jm_saved_get(jb_skey[i], 0, 0) : p > 0 ? jm_saved_get(jb_skey[i], p, 0) : 0;"]
+              "            jb_slast[i] = *jb_svar[i] = jb_sall[i] ? jm_saved_get(jb_skey[i], 0, jb_sstart[i]) : p > 0 ? jm_saved_get(jb_skey[i], p, jb_sstart[i]) : jb_sstart[i];"]
         if watched:
             L.append("        jb_vsync();   // PAD-2234: read back, not changed")
         L += ["    }",
@@ -1070,7 +1095,7 @@ def to_cpp(program, name="", code=""):
             lines += g.stmts(s["do"], 4) + ["            }", "        }", "    }"]
         fn("static void jb_switch(const char *sw, int run)", ["    (void)sw; (void)run;"] + lines, None)
 
-    start = ["    %s = 0;" % g.var[v["name"]] for v in prog["vars"] if v["reset"] == "mode"]
+    start = ["    %s = %d;" % (g.var[v["name"]], start_of(v)) for v in prog["vars"] if v["reset"] == "mode"]
     start += ["    jb_every_%d = 0;" % i for i, _s in timed] + ["    jb_left_%d = false;" % i for i, _s in left]
     start += ["    jb_hoff[%d] = 0;" % i for i in range(len(g.hoff))]
     if light:
@@ -1210,7 +1235,8 @@ def to_cpp(program, name="", code=""):
                       "        jb_lit_on = jm_lamp(jb_lit_lamp, jb_lit_rgb, jb_lit_blink) != 0;"]
         fn("static void always()", lines, ".always = always")
     balls = by.get("ball_end", []) + by.get("drain", [])
-    if balls or timers or combos or light or menus or stock:
+    kept = [v for v in prog["vars"] if v["reset"] == "kept"]
+    if balls or timers or combos or light or menus or stock or kept:
         lines = ["    if (jm_is(what, \"game\")) {   // a new game: nothing carried over from the last one"]
         if timers:
             lines.append("        memset(jb_t, 0, sizeof jb_t);")
@@ -1222,6 +1248,10 @@ def to_cpp(program, name="", code=""):
             lines.append("        memset(jb_mgot, 0, sizeof jb_mgot);")
         if stock:
             lines.append("        jb_stock = 0;")
+        for v in kept:                                  # PAD-2266: kept until the game ends, as on the other makers
+            lines.append("        %s = %d;" % (g.var[v["name"]], start_of(v)))
+        if kept and watched:
+            lines.append("        jb_vsync();   // a new game's values are not changes")
         lines.append("    }")
         for i, s in by.get("drain", []):
             lines += ["    if (jm_is(what, \"drain\")) {   // script %d" % (i + 1)] + g.stmts(s["do"], 2) + ["    }"]

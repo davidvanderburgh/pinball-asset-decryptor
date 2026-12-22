@@ -26,6 +26,8 @@ THE PROGRAM (``blocks.json``)::
                                   their Insider login's while logged in, else their player number's) | "saved_all"
                                   (the same, one value for everyone); the service menu's SAVED PROGRESS clears them
                                   ("shared": true = the same value in every mode that names it)
+                                  ("start": 3 = the number it holds first and goes back to at each reset, PAD-2266;
+                                  none = 0, or for a shared one the start another mode gives it)
       "timers": [{"name": "window"}],  counts down in milliseconds (PAD-377)
       "wait_multiball": true,     a Start the mode while a multiball runs waits for the next one
       "priority": 180,            its display priority while it runs (0 = none)
@@ -187,7 +189,9 @@ What a mode in C does with the kit (``sdk/examples/intricate_kit.h``), PAD-377 g
 - A SHARED variable is one value per player that every mode naming it reads and writes - the
   kit's ledger, with which FINAL WARS is lit by what the other modes did. It is a weak C global
   (``pad_shared_<name>``), so the linker keeps one for all the modes built into the card; a mode
-  written in C shares it by declaring the same line. It resets each ball or each game.
+  written in C shares it by declaring the same line. It resets each ball or each game. Where it starts
+  (PAD-2266) is a second weak global, ``pad_start_<name>``: written once, as the modes load, by the mode
+  that gives a start, and read by every mode's reset - so a mode that gives none never undoes it.
 - A TIMER counts down in milliseconds, not whole seconds: Start timer (any value, so a window can
   shrink), Stop timer, the milliseconds a timer has left, and a When a timer runs out hat. Timers
   run whether the mode does or not; a ball ending stops them.
@@ -277,6 +281,7 @@ import re
 from . import mode_project as MP
 from ...core import row_marks as RM
 from ...core import block_change as BC
+from ...core import block_vars as BV
 from . import more_kaiju as MK
 
 BLOCKS_FILE = "blocks.json"
@@ -1495,6 +1500,8 @@ def problems(program, shots=None, events=None, folder=None, mechs=None, scoop=No
             if v.get("reset", "ball") not in SHARED_RESETS:
                 out.append("%s is shared with the other modes, so it resets each ball or each game (or is saved "
                            "between games), not each time this mode starts." % n)
+        if BV.problem(v, NUMBER_MAX):                               # PAD-2266
+            out.append(BV.problem(v, NUMBER_MAX))
     if len(names) > MAX_VARS:
         out.append("%d variables: %d at most." % (len(names), MAX_VARS))
     timers = [str(t.get("name") or "") for t in program["timers"]]
@@ -2724,6 +2731,7 @@ class _Gen:
         self.vars = {}                  # lower name -> index
         self.var_names = []
         self.shared = set()             # indices of the shared variables
+        self.starts = []                # PAD-2266: where each variable starts (None: it does not say)
         for v in program["vars"]:
             n = str(v.get("name") or "")
             if VAR_RE.match(n) and n.lower() not in self.vars:
@@ -2734,6 +2742,7 @@ class _Gen:
                     self.shared.add(len(self.var_names))
                 self.vars[n.lower()] = len(self.var_names)
                 self.var_names.append((n, reset))
+                self.starts.append(BV.start(v, NUMBER_MAX))
         self.timers = {}                # lower name -> index
         self.timer_names = []
         self.watched = []               # PAD-2234: the variables a When it changes watches, by poll row
@@ -2786,6 +2795,12 @@ class _Gen:
         if i in self.shared:
             return "%s[%s]" % (shared_ident(self.var_names[i][0]), p)
         return "V[%d][%s]" % (i, p)
+
+    def start(self, i):
+        """PAD-2266: what variable ``i`` goes back to, as C: its start, or the one a mode sharing it gave."""
+        if i in self.shared:
+            return "%s[0]" % start_ident(self.var_names[i][0])
+        return "%d" % (self.starts[i] or 0)
 
     def timer(self, name):
         return self.timers.get(str(name or "").lower())
@@ -3353,7 +3368,7 @@ static void saved_tick(void)
         if (s != saved_stamp[p]) {
             saved_stamp[p] = s;
             for (k = 0; k < N_SAVED; k++)
-                SAVED_AT[k][p] = saved_kept[k][p] = pm_saved_get(SAVED_KEYS[k], SAVED_ALL[k] ? 0 : p, 0);
+                SAVED_AT[k][p] = saved_kept[k][p] = pm_saved_get(SAVED_KEYS[k], SAVED_ALL[k] ? 0 : p, saved_start(k));
             saved_fresh = 1;                    /* PAD-2234: When it changes takes these in silently */
             continue;
         }
@@ -3395,6 +3410,34 @@ def var_uses(project, modes, skip=""):
             continue
         out += [{"slug": slug, "title": str(program.get("name") or title or slug), "name": str(v["name"]),
                  "shared": bool(v.get("shared"))} for v in program["vars"] if v.get("name")]
+    return out
+
+
+def start_ident(name):
+    """PAD-2266: the C global where a shared variable starts, ``{number, 1 once a mode gave it}``. Not under
+    ``pad_shared_``, where a variable called "<name> start" lives."""
+    return "pad_start_" + shared_ident(name)[len("pad_shared_"):]
+
+
+def start_clashes(project, slugs, slug, program):
+    """PAD-2266: ``[(variable index, line)]``: this mode's shared variables that another of the project's blocks modes
+    (*slugs*) starts at another number. Only one can hold: the first mode the game loads."""
+    mine = {shared_ident(v.get("name")): (i, v) for i, v in enumerate(program.get("vars") or [])
+            if isinstance(v, dict) and v.get("shared") and BV.start(v, NUMBER_MAX) is not None}
+    out = []
+    for other in slugs if mine else []:
+        if other == slug:
+            continue
+        try:
+            p = load(project, other)
+        except (OSError, ValueError):
+            continue
+        for v in p["vars"]:
+            i, own = mine.get(shared_ident(v.get("name")), (None, None))
+            n = BV.start(v, NUMBER_MAX)
+            if own is not None and v.get("shared") and n is not None and n != BV.start(own, NUMBER_MAX):
+                out.append((i, "%s starts at %s here and at %s in %s. They share one number, so give it a start in "
+                               "only one of them." % (own["name"], own["start"], v["start"], p.get("name") or other)))
     return out
 
 
@@ -3777,7 +3820,8 @@ def to_c(program, slug):
         nevents, ", ".join(_c_str(e) for e in g.events) or "0"))
     L.append("UNUSED static int E[%d];                     /* each event's id; -1 = this game has none */" % nevents)
     for i, (n, reset) in enumerate(g.var_names):
-        L.append("/* V[%d] = %s, per player, reset %s */" % (i, _comment(n), RESETS[reset]))
+        L.append("/* V[%d] = %s, per player, reset %s%s */" % (
+            i, _comment(n), RESETS[reset], ", starts at %d" % g.starts[i] if g.starts[i] else ""))
     L.append("UNUSED static long long V[%d][5];            /* the variables, per player 1-4 */" % nvars)
     for i in sorted(g.shared):
         n, reset = g.var_names[i]
@@ -3786,6 +3830,8 @@ def to_c(program, slug):
         L.append(" * keeps one of these weak lines for all the modes built in; a mode in C shares it by"
                  " declaring the same. */")
         L.append('__attribute__((weak, visibility("hidden"))) long long %s[5];' % shared_ident(n))
+        L.append("/* PAD-2266: where it starts, and 1 once a mode gave that: every mode's reset goes back to it */")
+        L.append('__attribute__((weak, visibility("hidden"))) long long %s[2];' % start_ident(n))
     saved = saved_vars(g)
     if saved:
         L.append("/* PAD-1402: the variables saved between games - the card's saved progress (pm_saved_get / pm_saved_put),")
@@ -3797,6 +3843,14 @@ def to_c(program, slug):
         L.append("static const unsigned char SAVED_ALL[N_SAVED] = {%s};" % ", ".join("1" if a else "0" for _i, _k, a in saved))
         L.append("static unsigned saved_stamp[5];             /* each player's owner as their values were read */")
         L.append("static long long saved_kept[N_SAVED][5];     /* each value as last read or kept */")
+        L.append("static long long saved_start(unsigned k)     /* PAD-2266: its value until one is kept */")
+        L.append("{")
+        for k, (i, _key, _a) in enumerate(saved):
+            if i in g.shared or g.starts[i]:
+                L.append("    if (k == %d) return %s;" % (k, g.start(i)))
+        L.append("    (void)k;")
+        L.append("    return 0;")
+        L.append("}")
     ntimers = max(1, len(g.timer_names))
     for i, n in enumerate(g.timer_names):
         L.append("/* T[%d] = the timer %s */" % (i, _comment(n)))
@@ -4041,7 +4095,7 @@ def to_c(program, slug):
         L.append("    unsigned p = P();")
         for i, (_n, reset) in enumerate(g.var_names):
             if reset == when:
-                L.append("    %s = 0;" % g.var(i, "p"))
+                L.append("    %s = %s;" % (g.var(i, "p"), g.start(i)))
         if g.watched:
             L.append("    vc_sync();                        /* PAD-2234: a reset is not a change */")
         L.append("    (void)p;")
@@ -4826,6 +4880,21 @@ def to_c(program, slug):
     L.append("        named |= mask;")
     L.append('    pm_log("ready on %%s %%s: %%d shot(s) named by the blocks", pm_game(), pm_version(), %d);'
              % len(g.shots))
+    for i, n in enumerate(g.starts):                # PAD-2266: where the variables start, before the first game too
+        if n is None or (n == 0 and i not in g.shared):
+            continue
+        L.append("    /* PAD-2266: %s starts at %d */" % (_comment(g.var_names[i][0]), n))
+        if i in g.shared:                           # the first mode that gives it one: the others' resets read it
+            where = start_ident(g.var_names[i][0])
+            L.append("    if (!%s[1]) {" % where)
+            L.append("        %s[0] = %d;" % (where, n))
+            L.append("        %s[1] = 1;" % where)
+            L.append("        for (i = 0; i < 5; i++) %s = %d;" % (g.var(i, "i"), n))
+            L.append("    }")
+        else:
+            L.append("    for (i = 0; i < 5; i++) %s = %d;" % (g.var(i, "i"), n))
+    if g.watched:
+        L.append("    vc_sync();                        /* PAD-2266: where it starts is not a change */")
     if media:
         L.append("    pa_load(&own);")
     for name in g.wizard_names:                     # PAD-457: the game's own lighting leaves them to this mode
@@ -5008,6 +5077,9 @@ def to_c(program, slug):
     L.append("{")
     L.append("    unsigned seconds = 0;")
     L.append("    int in_game = pm_in_game();")
+    if any(i in g.shared for i in g.watched):       # PAD-2266: a mode loaded after this one may have given the start
+        L.append("    static int vc_first;")
+        L.append("    if (!vc_first) vc_first = 1, vc_sync();   /* PAD-2266: every mode has loaded: no change yet */")
     if spare_inputs:
         L.append("    spare_ask();                      /* PAD-826: the spare switches' shot bits */")
     L.append("    find_screen();")
@@ -5050,7 +5122,7 @@ def to_c(program, slug):
         L.append("            %s[p] = 0;" % hm)
     for i, (_n, reset) in enumerate(g.var_names):
         if reset not in SAVED_RESETS:                # PAD-1402: a saved one is read again below
-            L.append("            %s = 0;" % g.var(i, "p"))
+            L.append("            %s = %s;" % (g.var(i, "p"), g.start(i)))
     if saved:
         L.append("            saved_stamp[p] = 0;       /* PAD-1402: each player's saved values read again */")
     if g.lit:

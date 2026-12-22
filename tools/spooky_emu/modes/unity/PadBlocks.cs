@@ -206,6 +206,8 @@ public class BProgram {
     public string Name;
     public List<bool> Kept = new List<bool>();
     public List<int> Reset = new List<int>();                            // PAD-2133: each variable's 0-3
+    public List<long> Start = new List<long>();                          // PAD-2266: where each starts (bstart)
+    public long StartOf(int i) { return i < Start.Count ? Start[i] : 0; }
     public Dictionary<int, string> SKey = new Dictionary<int, string>();  // PAD-2133: a saved one's key (bsave)
     public int SvP = -9, SvStamp;                                        // PAD-2133: read for whom, at which Clear
     public Dictionary<int, long> SvLast = new Dictionary<int, long>();
@@ -258,6 +260,8 @@ public class BProgram {
                 if (k == "bvars") {
                     Reset = toks.Skip(1).Select(w => w == "0" ? RMode : w == "2" ? RSaved : w == "3" ? RSavedAll : RKept).ToList();
                     Kept = Reset.Select(r => r != RMode).ToList();
+                } else if (k == "bstart") {
+                    Start = toks.Skip(1).Select(w => long.Parse(w, CultureInfo.InvariantCulture)).ToList();
                 } else if (k == "bsave") {                                // PAD-2133: <variable> <key>
                     int i = x.Int();
                     string key = x.I < toks.Length ? x.Word() : "";
@@ -281,9 +285,10 @@ public class BProgram {
         ClearGame();
     }
 
-    // A new game: every variable 0, nothing lit, no timer, nothing held.
+    // A new game: every variable where it starts, nothing lit, no timer, nothing held.
     public void ClearGame() {
         Var = new long[Kept.Count];
+        for (int i = 0; i < Var.Length; i++) Var[i] = StartOf(i);
         SvP = -9;                                       // PAD-2133: its saved values read again
         TEnd = new double[NTimers];
         CStep = new int[NCombos]; CAt = new double[NCombos]; Chain = 0;
@@ -457,8 +462,8 @@ public class BPlayer {
                 foreach (var kv in b.SKey) {
                     int i = kv.Key;
                     if (i >= b.Var.Length) continue;
-                    if (b.Reset[i] == BProgram.RSavedAll) b.Var[i] = st.Get(kv.Value, 0, 0);
-                    else if (b.Reset[i] == BProgram.RSaved) b.Var[i] = p > 0 ? st.Get(kv.Value, p, 0) : 0;
+                    if (b.Reset[i] == BProgram.RSavedAll) b.Var[i] = st.Get(kv.Value, 0, b.StartOf(i));
+                    else if (b.Reset[i] == BProgram.RSaved) b.Var[i] = p > 0 ? st.Get(kv.Value, p, b.StartOf(i)) : b.StartOf(i);
                     b.SvLast[i] = b.Var[i];
                 }
                 if (p > 0 && p != b.SvP) h.Log("modes: " + m.BName + ": saved progress of player " + p + " read");
@@ -818,7 +823,7 @@ public class BPlayer {
     public void Started(IBMode m) {
         var b = m.Blocks;
         double now = h.Now();
-        for (int i = 0; i < b.Var.Length; i++) if (!b.Kept[i]) b.Var[i] = 0;
+        for (int i = 0; i < b.Var.Length; i++) if (!b.Kept[i]) b.Var[i] = b.StartOf(i);
         b.Hits.Clear(); b.LeftDone.Clear(); b.EveryNext.Clear();
         for (int i = 0; i < b.Scripts.Count; i++)
             if (b.Scripts[i].Hat.W == "every") b.EveryNext[i] = now + b.Scripts[i].Hat.I[0] / 1000.0;

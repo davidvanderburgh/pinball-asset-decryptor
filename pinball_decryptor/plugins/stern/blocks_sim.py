@@ -57,10 +57,12 @@ class Sim:
         self.video_res = {}                # name -> its last play's results (BM.VIDEO_RESULTS)
         self.scripts = [s for s in program.get("scripts") or [] if isinstance(s, dict)]
         self.var_reset = {}
+        self.var_start = {}             # PAD-2266: where each starts (0 when it does not say)
         for v in program.get("vars") or []:
             if isinstance(v, dict) and v.get("name"):
                 self.var_reset[v["name"]] = v.get("reset") or "mode"
-        self.vars = {}
+                self.var_start[v["name"]] = BM.BV.start(v, BM.NUMBER_MAX) or 0
+        self.vars = dict(self.var_start)
         self.hits = {}
         self.online = {}                # PAD-1479: the game's online co-op counts
         self.mode_hits = {}             # PAD-721: made while it runs, since it started
@@ -107,7 +109,7 @@ class Sim:
     def new_game(self):
         for name, reset in self.var_reset.items():
             if reset not in ("saved", "saved_all"):     # PAD-1402: kept between games
-                self.vars[name] = 0
+                self.vars[name] = self.var_start[name]
         self.new_ball()
 
     def new_ball(self):
@@ -115,7 +117,7 @@ class Sim:
             self.end("drain")
         for name, reset in self.var_reset.items():
             if reset == "ball":
-                self.vars[name] = 0
+                self.vars[name] = self.var_start[name]
         self.hits = {}
         self.timers = {}
         self.balls = 1
@@ -315,7 +317,7 @@ class Sim:
         self.combo_clear()                      # PAD-708
         for name, reset in self.var_reset.items():
             if reset == "mode":
-                self.vars[name] = 0
+                self.vars[name] = self.var_start[name]
         self._every = {i: self.now + max(1, int(_num((s.get("hat") or {}).get("seconds"), 1) * 1000))
                        for i, s in enumerate(self.scripts) if (s.get("hat") or {}).get("kind") == "every"}
         self.events.append(("start", self.starts))

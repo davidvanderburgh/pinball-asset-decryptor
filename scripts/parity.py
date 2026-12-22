@@ -112,6 +112,11 @@ def _split_battle(mfr):
     return mfr.current_era in ("spike2", "spike3")  # parity: the mode runtime runs on Spike 2 and Spike 3 only
 
 
+def _warm_start(mfr):
+    from pinball_decryptor.plugins.stern import warm_start
+    return warm_start.offered(mfr)
+
+
 CORE_ROWS = [
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),
@@ -122,6 +127,7 @@ CORE_ROWS = [
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB
     ("Accessibility", _core("accessibility")),  # PAD-1589 Stern, PAD-1607 Spike 3, PAD-2138 JJP, Spooky, PB
+    ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
 ]
 

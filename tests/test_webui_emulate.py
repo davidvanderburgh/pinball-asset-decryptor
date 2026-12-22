@@ -469,13 +469,13 @@ def test_the_edition_row_offers_the_cards_models_and_start_sends_the_code(tmp_pa
         w.call("ui.set", NS, "edition", "SLE")
         assert "PAD_MODEL=I3" in started(w, svc, rec)
 
-        # A Pro card: nothing to pick, nothing sent, and the row says why.
+        # A Pro card: nothing to pick, and the row says why.
         w.run(lambda: w.window.emulate_card_var.set(str(pro)))
         _wait(w, lambda: w.state(NS)["edition_note"])
         st = w.state(NS)
         assert not st["editions_on"] and st["edition"] == ""
         assert "Pro build" in st["edition_note"]
-        assert not any(a.startswith("PAD_MODEL=") for a in started(w, svc, rec))
+        assert "PAD_MODEL=999" in started(w, svc, rec)    # the card's own (PAD-2281)
 
 
 class _LiveProc:

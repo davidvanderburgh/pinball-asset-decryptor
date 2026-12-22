@@ -139,6 +139,11 @@ Pick a new sound for any slot. Almost any file works (mp3, wav, ogg, flac,
 m4a…), and it is fitted to the slot's codec, rate and loudness when you
 build.
 
+- **Voice studio…** makes a callout in the app. Type a line and a stock voice on
+  your computer speaks it, or record one from a microphone. Drag the two handles
+  to the part to keep, then **Use in this slot**.
+  - The voices are a 172 MB download the first time, and work offline after that.
+  - The takes are kept in the project's `Voice studio` folder.
 - **EQ...** opens an equaliser and compressor for the replacement. **Match the stock sound** sets it to sound like the sound it replaces.
 
 ![The Replace Audio tab: 2,540 sound slots from a Godzilla LE card with a spectrogram preview of the selected sound](../../docs/screenshots/replace-audio.png)

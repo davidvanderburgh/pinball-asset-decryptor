@@ -61,6 +61,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
@@ -221,6 +222,82 @@ register_host(Payload(
     url=_DCS_RELEASE + "DCSEncoder.exe",
 ))
 
+# PAD-2284 Voice studio: the voice that speaks a typed line.  Kokoro-82M v1.0 (Apache-2.0) in its half-precision
+# ONNX form, nine of its stock voices, and the word lists out of the misaki wheel (Apache-2.0; it is read as a zip,
+# never imported).  Fetched when somebody first asks for a voice: most people never need the 170 MB.
+_KOKORO = ("https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/"
+           "1939ad2a8e416c0acfeecc08a694d14ef25f2231/")
+
+register_host(Payload(
+    key="KokoroModel",
+    filename="kokoro-v1.0-fp16.onnx",
+    release_tag="onnx-community/Kokoro-82M-v1.0-ONNX",
+    sha256="ba4527a874b42b21e35f468c10d326fdff3c7fc8cac1f85e9eb6c0dfc35c334a",
+    size=163234740,
+    version="Kokoro-82M v1.0 (hexgrad, Apache-2.0)",
+    what="speaks a line typed in the Voice studio",
+    dest="",
+    url=_KOKORO + "onnx/model_fp16.onnx",
+))
+
+#: the stock voices the Voice studio offers -> the pinned hash of each voice file
+KOKORO_VOICES = {
+    "af_heart": "d583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b",
+    "af_bella": "f69d836209b78eb8c66e75e3cda491e26ea838a3674257e9d4e5703cbaf55c8b",
+    "af_nicole": "cd2191ab31b914ed7b318416b0e4440fdf392ddad9106a060819aa600a64f59a",
+    "am_fenrir": "c27989f741f7ee34d273a39d8a595cc0837d35f5ced9a29b7cc162614616df43",
+    "am_michael": "1d1f21dd8da39c30705cd4c75d039d265e9bc4a2a93ed09bc9e1b1225eb95ba1",
+    "am_puck": "fcf73c989033e9233e0b98713eca600c8c74dcc1614b37009d5450ff4a2274a0",
+    "bf_emma": "669fe0647f9dd04fcab92f1439a40eeb4c8b4ab1f82e4996fe3d918ce4a63b73",
+    "bf_isabella": "3754352c4aaa46d17f27654ab7518d65b62ad6163a0f55a5f4330c2da2c4e94f",
+    "bm_george": "c4b235a4c1f2cd3b939fed08b899ce9385638b763f7b73a59616c4fc9bd6c9bc",
+}
+
+for _voice, _sha in KOKORO_VOICES.items():
+    register_host(Payload(
+        key="KokoroVoice-" + _voice,
+        filename="kokoro-%s.bin" % _voice,
+        release_tag="onnx-community/Kokoro-82M-v1.0-ONNX",
+        sha256=_sha,
+        size=522240,
+        version="Kokoro-82M v1.0 (hexgrad, Apache-2.0)",
+        what="a stock voice of the Voice studio",
+        dest="",
+        url=_KOKORO + "voices/%s.bin" % _voice,
+    ))
+
+register_host(Payload(
+    key="VoiceWords",
+    filename="misaki-0.9.4-py3-none-any.whl",
+    release_tag="misaki 0.9.4",
+    sha256="90e2eeb169786c014c429e5058d2ea6bcd02d651f2a24450ba6c9ffc0f8da15a",
+    size=3617774,
+    version="misaki 0.9.4 (hexgrad, Apache-2.0)",
+    what="how English words are said, for the Voice studio",
+    dest="",
+    url="https://files.pythonhosted.org/packages/82/ec/0ee4110ddb54278b8f21c40a140370ae8f687036c4edf578316602697c56/"
+        "misaki-0.9.4-py3-none-any.whl",
+))
+
+# Only the Windows app, and only when its Python has no onnxruntime of its own (the Mac and Linux builds carry it, and
+# so does a PC with Auto-name call-outs installed).  For Python 3.12, which is the one the app ships.
+register_host(Payload(
+    key="VoiceRuntime",
+    filename="onnxruntime-1.23.2-cp312-cp312-win_amd64.whl",
+    release_tag="onnxruntime 1.23.2",
+    sha256="25de5214923ce941a3523739d34a520aac30f21e631de53bba9174dc9c004435",
+    size=13470528,
+    version="ONNX Runtime 1.23.2 (Microsoft, MIT)",
+    what="runs the Voice studio's voice",
+    dest="",
+    url="https://files.pythonhosted.org/packages/c0/b4/569d298f9fc4d286c11c45e85d9ffa9e877af12ace98af8cab52396e8f46/"
+        "onnxruntime-1.23.2-cp312-cp312-win_amd64.whl",
+))
+
+
+class DownloadCancelled(Exception):
+    """A *progress* callback raises this to stop a download: it comes out as it is, and leaves no part file."""
+
 
 def is_published(payload: Payload) -> bool:
     """False while a payload has no pinned hash yet - the app then builds from
@@ -334,14 +411,23 @@ def _download(payload, dest, part, url, log, progress, opener) -> str:
                 done += len(block)
                 if progress:
                     progress(done, payload.size)
+    except DownloadCancelled:
+        _unlink(part)
+        raise
     except Exception as exc:                                   # noqa: BLE001
         _unlink(part)
+        host = urllib.parse.urlsplit(url).hostname or "github.com"
+        if host != "github.com":        # a file its own makers publish: there is no "Install from file" for these
+            raise RuntimeError(
+                "could not download %s: %s\n"
+                "Check that this computer is online and that a firewall is not blocking %s."
+                % (payload.filename, exc, host)) from exc
         raise RuntimeError(
             "could not download %s: %s\n"
             "If this machine is behind a firewall, %s and "
             "objects.githubusercontent.com need to be reachable on 443 — or "
             "download the file on another machine and use \"Install from "
-            "file\"." % (payload.filename, exc, "github.com")) from exc
+            "file\"." % (payload.filename, exc, host)) from exc
 
     ok, why = verify(part, payload)
     if not ok:

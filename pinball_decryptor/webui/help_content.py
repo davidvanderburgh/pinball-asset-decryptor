@@ -171,6 +171,18 @@ HELP_CONTENT = {
             "- Any sample rate or bit depth (16, 24 or 32-bit, float or integer). "
             "Length, rate and volume are fitted for you when you build.",
         ]),
+        ("Voice studio", [
+            "**Voice studio…** makes a callout for the selected sound, without another program.",
+            "- **Type a line**: a voice on this computer speaks it. Pick the voice and "
+            "how fast it talks. The first time, the voices are downloaded; after that "
+            "they work offline.\n"
+            "- **Record**: say it yourself into a microphone, up to two minutes.\n"
+            "- Drag the two handles on the waveform to the part to keep. The arrow keys "
+            "move a handle in small steps.\n"
+            "- **Use in this slot** saves the take in the project's **Voice studio** "
+            "folder and makes it the sound's replacement.\n"
+            "- A name said wrong? Spell it the way it sounds.",
+        ]),
         ("Loudness", [
             "Each replacement is matched to the loudness of the sound it replaces, "
             "so it sits with its neighbours.",
@@ -3330,9 +3342,13 @@ HELP_CONTENT = {
          "core running, plus 1–2 GB of memory, shown live in the status line.\n"
          "- **No time limit:** it runs until you press Stop emulator or close its "
          "window.\n"
-         "- **Restart game**, beside Stop emulator, boots the game again, as "
-         "switching the machine off and on does: the game window goes back to the "
-         "boot screen and the virtual playfield stays open."),
+         "- **Restart game**, beside Stop emulator, starts the game again with "
+         "the edits you have made since. The virtual playfield stays open.\n"
+         "- **Faster starts after an edit.** With \"Apply my replaced assets\" "
+         "ticked, the emulator saves the game once it has booted. If you then "
+         "change only videos, or replace sounds, the next start skips the boot. "
+         "Anything else you change boots the game as usual. The log says which "
+         "one happened. If nothing changed, Restart game does a full boot."),
         ("Sound and video",
          "- **Volume** and **Mute** set the emulator's own sound, live, and are "
          "remembered. They are not the game's volume (the coin door's -/+), which "
@@ -3778,6 +3794,20 @@ HELP_CONTENT = {
          "share one settings store.\n"
          "- No random card and no image with its own settings on such a card.\n"
          "- Untick it to give the card its menu back."),
+        ("Two code versions on one card",
+         "Factory 1.17 beside your own build on 1.16 works, but there is a "
+         "catch.\n\n"
+         "- Each code version brings its own node board firmware. Node boards run "
+         "the flippers, coils and switches. Godzilla LE 1.16 has firmware 1.36.0 "
+         "and 1.17 has 1.44.0, so the machine can reflash its node boards every "
+         "time you switch between them.\n"
+         "- A setting that only one version has goes back to its default when you "
+         "boot the other one.\n"
+         "- A note under the list tells you when the images you added have "
+         "different firmware.\n"
+         "- To avoid it, put every image on the same version: **Update to** on the "
+         "machine's row in **My machines** moves your changes onto the newer "
+         "code."),
         ("Settings, audits and high scores", [
             "A Stern Spike 2 machine keeps its settings, audits and high scores on "
             "the SD card, in the card's data partition, apart from the game "

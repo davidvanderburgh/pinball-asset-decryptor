@@ -4,6 +4,7 @@
 
 import { html, useState, Button, cx, call, openMenu } from "../core/ui.js";
 import { useNs } from "../core/store.js";
+import { arrange } from "./modes_groups.js";   // PAD-2264
 
 // numbers count as numbers: drop_2 comes before drop_10
 const byName = (a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true, sensitivity: "base" });
@@ -21,46 +22,58 @@ export function sortModes(rows, idOf, kept) {
   return az.sort((a, b) => place(a) - place(b));
 }
 
-export function useModeOrder(scope, given, idOf, selId) {
+// groups: the list's folders (PAD-2264). A mode is moved among the modes it sits with: its folder's, or those in none.
+export function useModeOrder(scope, given, idOf, selId, groups) {
   const kept = (useNs("modes").list_orders || {})[scope] || {};
   const sort = kept.sort || "name";
   const rows = sortModes(given, idOf, kept);
   const ids = rows.map(idOf);
+  const { folders, loose } = arrange(rows, groups, idOf);
+  const lists = [...folders.map((f) => f.rows), loose].map((l) => l.map(idOf));
+  const peersOf = (id) => lists.find((l) => l.includes(id)) || [];
   const [drag, setDrag] = useState(null);           // the id being dragged
   const [over, setOver] = useState(null);           // {id, after}: where it would land
   const save = (how, order) => call("modes.order_set", scope, how, order);
-  const put = (order) => { if (order.join("\n") !== ids.join("\n")) save("mine", order); };
-  const at = ids.indexOf(selId);
-  const canMove = (d) => at >= 0 && at + d >= 0 && at + d < ids.length;
-  const move = (d) => {
-    if (!canMove(d)) return;
-    const order = [...ids];
-    [order[at], order[at + d]] = [order[at + d], order[at]];
-    put(order);
+  const put = (id, by, after) => {
+    const place = (l) => { const o = l.filter((x) => x !== id); o.splice(o.indexOf(by) + (after ? 1 : 0), 0, id); return o; };
+    const peers = peersOf(by);
+    if (place(peers).join("\n") !== peers.join("\n")) save("mine", place(ids));
   };
+  const peers = peersOf(selId), at = peers.indexOf(selId);
+  const canMove = (d) => at >= 0 && at + d >= 0 && at + d < peers.length;
+  const move = (d) => { if (canMove(d)) put(selId, peers[at + d], d > 0); };
   const end = () => { setDrag(null); setOver(null); };
-  const dragProps = (id) => ({
-    draggable: ids.length > 1 ? "true" : undefined,
-    onDragStart: (e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/x-pad-mode", id); setDrag(id); },
+  // Dropped on a mode of another folder, it goes in that folder (modes_groups.js); it takes the exact place only in
+  // My order, so filing a mode away never ends a sort by name.
+  const lands = (id) => drag != null && drag !== id && (sort === "mine" || peersOf(id).includes(drag));
+  // what a mode's row takes. dir: what its folders put on it (their menu and drag), which run as well
+  const rowProps = (id, dir = {}) => ({
+    ...dir,
+    draggable: dir.draggable || ids.length > 1 ? "true" : undefined,
+    onDragStart: (e) => {
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/x-pad-mode", id);
+      setDrag(id);
+      if (dir.onDragStart) dir.onDragStart(e);
+    },
     onDragOver: (e) => {
-      if (drag == null) return;
+      if (!lands(id)) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
       const r = e.currentTarget.getBoundingClientRect();
       const after = e.clientY > r.top + r.height / 2;
       if (!over || over.id !== id || over.after !== after) setOver({ id, after });
     },
+    onDragLeave: (e) => { if (over && !e.currentTarget.contains(e.relatedTarget)) setOver(null); },
     onDrop: (e) => {
-      if (drag == null) return;
-      e.preventDefault();
-      if (over && over.id !== drag) {
-        const order = ids.filter((x) => x !== drag);
-        order.splice(order.indexOf(over.id) + (over.after ? 1 : 0), 0, drag);
-        put(order);
+      if (lands(id)) {
+        e.preventDefault();
+        const r = e.currentTarget.getBoundingClientRect();
+        put(drag, id, e.clientY > r.top + r.height / 2);
       }
       end();
     },
-    onDragEnd: end,
+    onDragEnd: (e) => { end(); if (dir.onDragEnd) dir.onDragEnd(e); },
   });
   const dragCls = (id) => cx(drag === id && "mode-dragging",
     over && over.id === id && drag !== id && (over.after ? "mode-drop-after" : "mode-drop-before"));
@@ -77,5 +90,5 @@ export function useModeOrder(scope, given, idOf, selId) {
   ]);
   const button = html`<${Button} kind="ghost" size="sm" icon="sort" cls="mode-sort-btn" disabled=${!scope || given.length < 2} onClick=${menu}
     label="Sort the modes" title="Sorts your modes by name, or in your own order. You can also drag a mode to move it. This only changes the list, not the game." />`;
-  return { rows, move, dragProps, dragCls, button };
+  return { rows, move, rowProps, dragCls, button };
 }

@@ -540,6 +540,7 @@ SETTINGS_LEFT = {
     **dict.fromkeys(("sound_modes", "jukebox", "video_variants"), _READ_BACK),
     "image_group_tags": "how the Images tab groups the author's pictures, not a setting of the card",
     "transfers": "a record of the author's own earlier mod transfers",
+    "modes_let_go": "what the author was told of lost music modes, from their own log",
     "project_on_card": "the Write's own choice of what goes on the card",
     "project_on_card_coop": "the Write's own choice of what goes on the card",
     "project_on_card_battle": "the Write's own choice of what goes on the card",
@@ -547,6 +548,7 @@ SETTINGS_LEFT = {
     "wifi_qr": "private: the Wi-Fi's name and password",
     "pokemon_pools": "written into the game program itself; not proven safe to write a second time over a card "
                      "already written with them",
+    "jukebox_music": "the game songs a jukebox off Stern plays in place of: only Stern cards carry their settings",
     "totan_remake": "a Pedretti setting: only Stern cards carry their settings",
 }
 #: the project folders a settings bundle carries (the lights' recordings: no picture, clip or sound)

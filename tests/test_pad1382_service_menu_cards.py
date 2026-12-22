@@ -130,6 +130,77 @@ def test_a_project_with_no_card_anywhere_says_so(tmp_path, monkeypatch):
     assert "No card of godzilla_le 1.16" in str(e.value) and "Extract tab" in str(e.value)
 
 
+def test_a_renamed_card_is_read_for_its_game(tmp_path, monkeypatch):
+    """Simon (2026-12-22: "in the service menu ... there's nothing showing!"): the project's own card, its file renamed so
+    that the name says no game, and nothing in this run has read its index yet."""
+    from pinball_decryptor.plugins.stern import mode_project as MP, title_reader as TR
+    card = str(tmp_path / "GZ 1.17 Premium Custom.raw")
+    with open(card, "wb") as f:
+        f.write(b"card")
+    p = _project(tmp_path, card)
+    monkeypatch.setenv("PAD_TITLE_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setattr(SM, "_settings_cards", lambda: [])
+    monkeypatch.setattr(MP, "probe_card_title", lambda image: ("godzilla_le", "1.17.0"))
+    monkeypatch.setattr(TR, "game_program", lambda image: ("godzilla_le", "1.17.0", b"\x7fELF program"))
+    elf, source = SM.find_program(p)
+    assert elf == b"\x7fELF program" and os.path.normcase(source) == os.path.normcase(card)
+    # a card that is there but cannot be read is not called missing
+    monkeypatch.setattr(MP, "probe_card_title", lambda image: (None, None))
+    with pytest.raises(ValueError) as e:
+        SM.find_program(p)
+    assert "could not be read" in str(e.value) and "not there" not in str(e.value)
+
+
+def test_an_unreadable_card_falls_back_to_the_game_the_modes_name(tmp_path, monkeypatch):
+    """PAD-2261 (PR #102 review): the card's index cannot be read, but the project's saved modes name its game. The copy
+    of that game's program kept from an earlier read is found the first time, and with no copy the card is not called
+    missing."""
+    from pinball_decryptor.plugins.stern import mode_project as MP, title_reader as TR
+    card = str(tmp_path / "GZ 1.16 Custom.raw")
+    with open(card, "wb") as f:
+        f.write(b"not a card")
+    p = _project(tmp_path, card)
+    os.makedirs(os.path.join(p, "modes", "mine"))
+    with open(os.path.join(p, "modes", "mine", MP.MODE_FILE), "w", encoding="utf-8") as f:
+        json.dump({"title": "godzilla_le_1_16"}, f)
+    monkeypatch.setenv("PAD_TITLE_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setattr(SM, "_settings_cards", lambda: [])
+    with pytest.raises(ValueError) as e:
+        SM.find_program(p)
+    assert "could not be read" in str(e.value) and "not there" not in str(e.value)
+    assert "godzilla_le 1.16" in str(e.value)
+    with open(SM._program_cache("godzilla_le", "1.16.0"), "wb") as f:
+        f.write(b"\x7fELF kept")
+    monkeypatch.setattr(MP, "_PROBED", {})                  # as after a restart: nothing read yet
+    assert SM.find_program(p)[0] == b"\x7fELF kept"
+
+
+def test_the_settings_are_listed_again_once_a_renamed_card_is_read(tmp_path, monkeypatch):
+    """PAD-2261: the tab lists its settings before the card is read; Spike 3's Co-op Play was refused then for want of a
+    game, and stayed refused until the tab was opened again."""
+    from pinball_decryptor.plugins.stern import mode_project as MP
+    from pinball_decryptor.webui.tabs.svcmenu import ServiceMenuTab
+    card = str(tmp_path / "My Star Wars.raw")
+    with open(card, "wb") as f:
+        f.write(b"card")
+    p = _project(tmp_path, card)
+    tab = object.__new__(ServiceMenuTab)
+    sent = []
+    tab._read_id = 1
+    tab._project = lambda: p
+    tab._layout = lambda project, menu: None
+    tab._settings = lambda project: ["listed with", MP.project_card(project).game_dir]
+    tab.set = lambda **kw: sent.append(kw)
+    assert not tab._game_known(p)
+    monkeypatch.setitem(MP._PROBED, MP._probe_key(card), ("star_wars_elg", "1.10.0"))
+    assert tab._game_known(p)
+    tab._done(1, "", None, early=True)
+    assert {"settings": ["listed with", "star_wars_elg"]} in sent
+    del sent[:]
+    tab._done(1, "", None)                                  # a game known from the start: not listed twice
+    assert not any("settings" in kw for kw in sent)
+
+
 def test_the_projects_own_build_output_is_a_candidate(tmp_path, monkeypatch):
     p = _project(tmp_path, os.path.join(str(tmp_path), "gone.raw"))
     os.makedirs(os.path.join(p, "build"))

@@ -26,6 +26,7 @@ import shutil
 from dataclasses import dataclass, field, fields, replace
 
 from . import cabinet_buttons as _CB
+from ...core import mode_groups as MG   # PAD-2264
 from ...core.hidden_data import tidy as _tidy
 
 FORMAT = 1
@@ -5651,6 +5652,8 @@ def copy_modes(src, dest, slugs=None, replace=False):
         else:
             report.modes.append(CopiedMode(slug, slug, COPY_SKIPPED,
                                            words="no mode called %s in %s" % (slug, src)))
+    # PAD-2264: each copied mode keeps its folder of the list
+    MG.carry(modes_dir(src), modes_dir(dest), {m.slug: m.new_slug for m in report.modes if m.new_slug})
     return report
 
 
@@ -5804,6 +5807,9 @@ def export_modes(project, zip_path, slugs=None, about=None, media_budget=None):
         left.sort()
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
         head = {"format": FORMAT, "kind": SHARE_KIND, "modes": want}
+        groups = MG.only(MG.load(modes_dir(project)), want)
+        if groups:                                     # PAD-2264: the folders of the list they sit in
+            head["groups"] = groups
         if about:
             head["from"] = dict(about)
         if left:
@@ -5872,6 +5878,9 @@ def import_modes(zip_path, project, replace=(), skip=()):
         slugs = [s for s in slugs if s not in set(skip)]
         if not slugs:
             return None
+        groups = MG.only(data.get("groups"), slugs)       # PAD-2264: copy_modes takes them from there
+        if groups and os.path.isdir(modes_dir(tmp)):
+            MG.save(modes_dir(tmp), groups)
         return copy_modes(tmp, project, slugs, replace=set(replace))
 
 
@@ -5984,6 +5993,7 @@ def duplicate_mode(project, slug):
     shutil.copytree(mode_folder(project, slug), mode_folder(project, new_slug))
     spec.name = new_name
     save(project, new_slug, spec)
+    MG.add_beside(modes_dir(project), slug, new_slug)
     return new_slug, spec
 
 
@@ -5991,6 +6001,7 @@ def delete_mode(project, slug):
     folder = mode_folder(project, slug)
     if os.path.isfile(os.path.join(folder, MODE_FILE)):
         shutil.rmtree(folder)
+        MG.drop(modes_dir(project), slug)
 
 
 # ---- checking it -------------------------------------------------------------------

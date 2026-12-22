@@ -1246,7 +1246,7 @@ export default function AudioTab() {
       ${s.shots ? html`<${ShotsButton} g=${s.shots} onOpen=${openShots} />` : null}
       ${s.adv_cap ? html`<${Button} kind="ghost" icon="gear" title=${s.level_staged ? T.advLoud : T.adv} onClick=${openAdv}>${s.adv_marker ? "Advanced…*" : "Advanced…"}<//>` : null}
       <${Button} kind="ghost" icon="more" label="More" busy=${s.profile_busy}
-        title=${"More: Export CSV, Rename from callouts.csv" + (s.mixer ? ", Name songs from the DJ Mixer" : "") + ", Update callouts.csv, Update comments, Clear replacements…, Save / load settings" + (s.modes_share ? ", Save / load music modes" : "") + (s.adv_profile ? ", Profile vs stock" : "")}
+        title=${"More: Export CSV, Rename from callouts.csv" + (s.mixer ? ", Name songs from the DJ Mixer" : "") + ", Update callouts.csv, Update comments, Clear replacements…, Save / load settings" + (s.modes_share ? ", Save / load / find lost music modes" : "") + (s.adv_profile ? ", Profile vs stock" : "")}
         onClick=${(e) => openMenu(e.currentTarget, [
           { label: "Export CSV", icon: "download", title: T.csv, onClick: () => call("audio.export_csv") },
           { label: "Rename from callouts.csv…", icon: "edit", title: T.callouts, disabled: s.running,
@@ -1272,6 +1272,9 @@ export default function AudioTab() {
           s.modes_share ? { label: "Load music modes from a file…", icon: "upload", disabled: s.running,
             title: "Give this project's sounds the music modes in a file saved here or on another PC. A sound this card names otherwise is found by what it is.",
             onClick: () => call("audio.modes_load") } : null,
+          s.modes_share ? { label: "Find lost music modes…", icon: "search", disabled: s.running,
+            title: "Looks for music modes your sounds lost when an earlier version of the app renamed them, and offers to put them back.",
+            onClick: () => call("audio.find_lost_modes") } : null,
           s.adv_profile ? { sep: true } : null,
           s.adv_profile ? { label: s.profile_busy ? "Profiling…" : "Profile vs stock", icon: "wave", title: T.profile,
             disabled: s.profile_busy, onClick: () => call("audio.profile") } : null,

@@ -84,8 +84,8 @@ def test_a_layout_with_co_op_games_already_is_left_alone(coop):
 
 def test_no_co_op_no_change(monkeypatch, tmp_path):
     monkeypatch.setattr(CP, "load", lambda p: False)
-    plain = P._styled(P.clean([P.game_entries(str(tmp_path))["STANDARD"]] + P.PLAIN), "step")
-    # Simon (2026-12-20: "no folder is special"): GAME MODES / FLIPPER TECHNIQUES shown as ordinary folders
+    # Simon (2026-12-22): with nothing switched on the map is the game's own menu alone
+    plain = P._styled(P.clean([P.game_entries(str(tmp_path))["STANDARD"]]), "step")
     assert P.shown_tree(str(tmp_path)) == P.expand(str(tmp_path), plain, [], modes=[], flipper=False)[0]
 
 

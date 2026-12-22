@@ -7,6 +7,8 @@ file, the card's modes bundle), never into a build, and a notes edit never rebui
 import json
 import os
 import pathlib
+import shutil
+import subprocess
 import zipfile
 
 import pytest
@@ -202,3 +204,49 @@ def test_every_modes_tab_strip_ends_with_notes():
     assert "form: [SETTINGS, NOTES]" in jjp and "SETTINGS, NOTES]," in jjp and "NOTES];" in jjp
     assert 'call(R("notes_save")' in jjp
     assert 'call("vmodes.notes_save"' in (JS / "vmodes.js").read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------- the Tab key in the box
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_tab_indents_in_the_box_and_esc_tab_leaves_it(tmp_path):
+    (tmp_path / "tabkey.mjs").write_text((JS.parent / "core" / "tabkey.js").read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "run.mjs").write_text(r'''
+import { tabKey } from "./tabkey.mjs";
+const box = (value, a, b) => ({ value, selectionStart: a, selectionEnd: b, inputs: 0, focus() {},
+  setSelectionRange(x, y) { this.selectionStart = x; this.selectionEnd = y; },
+  setRangeText(t, x, y) { this.value = this.value.slice(0, x) + t + this.value.slice(y);
+    this.selectionStart = this.selectionEnd = x + t.length; },
+  dispatchEvent() { this.inputs += 1; } });
+const press = (el, key, o = {}, unit) => { let kept = false;
+  tabKey({ key, currentTarget: el, preventDefault() { kept = true; }, ...o }, unit); return kept; };
+const run = (v, a, b, o, unit) => { const el = box(v, a, b); const kept = press(el, "Tab", o, unit);
+  return [el.value, el.selectionStart, el.selectionEnd, kept, el.inputs]; };
+const S = { shiftKey: true };
+const esc = box("ab", 1, 1); press(esc, "Escape"); const left = press(esc, "Tab"); const again = press(esc, "Tab");
+const back = box("ab", 1, 1); press(back, "Escape"); press(back, "Shift", S); const backed = press(back, "Tab", S);
+const typed = box("ab", 1, 1); press(typed, "Escape"); press(typed, "x"); const stays = press(typed, "Tab");
+console.log(JSON.stringify({ caret: run("ab", 1, 1), lines: run("a\n\nb\nc", 0, 5), out: run("\ta\n    b", 0, 8, S),
+  outCaret: run("x\n\tab", 4, 4, S), nothing: run("ab", 1, 1, S), code: run("a\nb", 0, 3, {}, "    "),
+  blankTop: run("\n\ta", 0, 3, S), ctrl: run("ab", 1, 1, { ctrlKey: true }), left, again, backed, stays }));
+''', encoding="utf-8")
+    got = json.loads(subprocess.run(["node", str(tmp_path / "run.mjs")], capture_output=True, text=True, check=True).stdout)
+    assert got["caret"] == ["a\tb", 2, 2, True, 1]
+    assert got["lines"] == ["\ta\n\n\tb\nc", 0, 7, True, 1]              # c, only reached, and the blank line stay
+    assert got["out"] == ["a\nb", 0, 3, True, 1]
+    assert got["outCaret"] == ["x\nab", 3, 3, True, 1]
+    assert got["nothing"] == ["ab", 1, 1, True, 0]                        # nothing to take off: the focus stays
+    assert got["code"] == ["    a\n    b", 0, 11, True, 1]                # the code box: the lines are kept
+    assert got["blankTop"] == ["\na", 0, 2, True, 1]
+    assert got["ctrl"] == ["ab", 1, 1, False, 0]
+    assert (got["left"], got["again"], got["backed"], got["stays"]) == (False, True, False, True)
+
+
+def test_the_notes_and_code_boxes_use_the_tab_key():
+    assert "onKeyDown=${(e) => tabKey(e)}" in (JS / "modes_notes.js").read_text(encoding="utf-8")
+    assert "if (tabKey(e, TAB)) return;" in (JS / "modes_script.js").read_text(encoding="utf-8")
+
+
+def test_tabs_are_kept_in_the_file(tmp_path):
+    path = str(tmp_path / "notes.md")
+    MN.save(path, "Shots\n\tLeft ramp\t5M")
+    assert MN.read_notes(path) == "Shots\n\tLeft ramp\t5M"

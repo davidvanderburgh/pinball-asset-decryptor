@@ -66,6 +66,57 @@ def _page(p, url, ns):
     return page
 
 
+def _folders(page, ns, mine, want, check, shot):
+    """PAD-2264's folders with an order: the list is in My order when this starts."""
+    def drag(name, onto, after):
+        row = lambda n: page.locator(ROW[ns]).filter(has=page.get_by_text(n, exact=True))   # noqa: E731
+        box = row(onto).bounding_box()
+        row(name).drag_to(row(onto), target_position={"x": box["width"] / 2, "y": box["height"] - 3 if after else 3})
+        time.sleep(1)
+
+    def menu(item):
+        page.locator(".mode-sort-btn").click()
+        page.get_by_role("menuitem", name=item).click()
+        time.sleep(1)
+
+    a, b, c, d = mine[:4]
+    rest = mine[4:]
+    page.locator(".mg-new").click()
+    page.locator("#mg-name").fill("Drops")
+    for n in (c, d):
+        page.locator(".mg-pick").filter(has=page.get_by_text(n, exact=True)).click()
+    page.get_by_role("button", name="Make folder").click()
+    time.sleep(1)
+    check("a folder of two", _names(page, ns), [c, d, a, b] + rest)
+    drag(d, c, False)
+    check("re-ordered inside the folder", _names(page, ns), [d, c, a, b] + rest)
+    drag(a, d, True)
+    check("My order: dropped in the folder at its place", _names(page, ns), [d, a, c, b] + rest)
+    page.locator(ROW[ns]).nth(1).click()
+    time.sleep(2)
+    menu("Move up")
+    check("Move up in the folder", _names(page, ns), [a, d, c, b] + rest)
+    page.locator(".mode-sort-btn").click()
+    check("Move up stops at the folder's top",
+          page.get_by_role("menuitem", name="Move up").evaluate("e => e.disabled || e.getAttribute('aria-disabled') === 'true'"), True)
+    page.keyboard.press("Escape")
+    time.sleep(.5)
+
+    def az(names):
+        return [n for n in want if n in names]
+    menu("Name A to Z")
+    check("A to Z in and out of the folder", _names(page, ns), az([a, c, d]) + az([b] + rest))
+    drag(b, az([a, c, d])[0], False)
+    check("A to Z: dropped in the folder, still A to Z", _names(page, ns), az([a, b, c, d]) + az(rest))
+    page.screenshot(path=shot)
+    if rest:
+        drag(d, rest[0], True)
+        check("A to Z: dragged out of the folder", _names(page, ns), az([a, b, c]) + az([d] + rest))
+    menu("My order")
+    if rest:
+        check("My order kept through the folder moves", _names(page, ns), [b, a, c, d] + rest)
+
+
 def main():
     tree, out, prefix = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), sys.argv[3]
     ns = sys.argv[4] if len(sys.argv) > 4 else "stern"
@@ -124,6 +175,15 @@ def main():
                 return
             check("default is A to Z", _names(page, ns), want)
             page.screenshot(path=shot)
+            for lang in ("de", "es", "fr", "en") if ns == "stern" else ():
+                fits = page.evaluate("""async (l) => { await (await import('/static/js/core/i18n.js')).setLanguage(l);
+                    await new Promise((r) => setTimeout(r, 400));
+                    const h = document.querySelector('.modes-list > .hd'), b = h.getBoundingClientRect();
+                    const k = [...h.children].map((e) => e.getBoundingClientRect());
+                    return [k.every((r) => r.right <= b.right - 8), Math.round(b.height), Math.round(b.width), k.map((r) => Math.round(r.width)).join(' '),
+                            h.querySelector('.btn.primary').textContent]; }""", lang)
+                print("     title line in", lang, fits, flush=True)
+                check("title line fits in " + lang, fits[0] and (lang != "en" or fits[1] < 55), True)
             btn = page.locator(".mode-sort-btn")
             btn.click()
             time.sleep(.6)
@@ -173,6 +233,7 @@ def main():
             url = _start(tree, scratch, ns, src)
             page = _page(p, url, ns)
             check("kept after a restart", _names(page, ns), mine)
+            _folders(page, ns, mine, want, check, shot.replace("_list.png", "_folders.png"))
     finally:
         webui_shot.stop_all()
         shutil.rmtree(scratch, ignore_errors=True)

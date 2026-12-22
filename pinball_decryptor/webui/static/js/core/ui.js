@@ -773,7 +773,7 @@ export function openMenu(anchor, items, { align = "left" } = {}) {
         : html`<button type="button" role="menuitem" class="mi" disabled=${!!it.disabled} onMouseEnter=${() => setSub(null)}
             onClick=${() => { close(); it.onClick && it.onClick(); }} ...${tip(it.title)}>
             ${it.checked != null ? html`<span style="width:14px">${it.checked ? "✓" : ""}</span>` : it.icon ? html`<${Icon} name=${it.icon} />` : null}
-            ${it.mark ? html`<span class=${"mi-mark " + it.mark} aria-hidden="true"></span>` : null}<span>${it.label}</span>${it.kbd ? html`<span class="k">${it.kbd}</span>` : null}</button>`)}
+            ${it.mark ? html`<span class=${"mi-mark " + it.mark} aria-hidden="true"></span>` : null}<span class=${it.raw ? "notr" : undefined}>${it.label}</span>${it.kbd ? html`<span class="k">${it.kbd}</span>` : null}</button>`)}
       ${sub ? html`<div class="menu" role="menu" key=${sub.key}
           style=${`left:${Math.min(sub.left, window.innerWidth / pageZoom() - 240)}px;top:${Math.max(8, Math.min(sub.top, window.innerHeight / pageZoom() - 40 - 32 * sub.items.length))}px`}>
         ${sub.items.filter(Boolean).map((it) => it.sep ? html`<div class="msep"></div>`
@@ -781,7 +781,7 @@ export function openMenu(anchor, items, { align = "left" } = {}) {
           : html`<button type="button" role="menuitem" class="mi" disabled=${!!it.disabled}
               onClick=${() => { close(); it.onClick && it.onClick(); }} ...${tip(it.title)}>
               ${it.checked != null ? html`<span style="width:14px">${it.checked ? "✓" : ""}</span>` : it.icon ? html`<${Icon} name=${it.icon} />` : null}
-              ${it.mark ? html`<span class=${"mi-mark " + it.mark} aria-hidden="true"></span>` : null}<span>${it.label}</span>${it.kbd ? html`<span class="k">${it.kbd}</span>` : null}</button>`)}
+              ${it.mark ? html`<span class=${"mi-mark " + it.mark} aria-hidden="true"></span>` : null}<span class=${it.raw ? "notr" : undefined}>${it.label}</span>${it.kbd ? html`<span class="k">${it.kbd}</span>` : null}</button>`)}
       </div>` : null}
     </div>`;
   };

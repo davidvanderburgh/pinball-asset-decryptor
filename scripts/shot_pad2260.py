@@ -1,12 +1,13 @@
 """PAD-2260 proof: music modes through "Name songs from the DJ Mixer", and lost ones put back.
 
     python scripts/shot_pad2260.py seed <project copy> <card>      8 mixer songs get music modes
-    python scripts/shot_pad2260.py run  <project copy> <repo> <out dir> <prefix> [--name] [--offer]
+    python scripts/shot_pad2260.py run  <project copy> <repo> <out dir> <prefix> [--name] [--offer] [--menu]
 
 <project copy> is a SCRATCH copy of a Stern project extracted before PAD-2118 (its top-level
 files and audio/); <card> is the image its DJ Mixer is read off. "run" serves <repo> on it and
 shoots the Music list as <prefix>_audio_music.png. --name names the songs from the DJ Mixer
-first; --offer answers Yes to "Put music modes back?" first (<prefix>_offer.png). The copy is
+first; --offer answers Yes to "Put music modes back?" first (<prefix>_offer.png). --menu opens More and
+runs "Find lost music modes". The copy is
 renamed in place, so never point it at a real project.
 """
 import json
@@ -67,7 +68,7 @@ def seed(project, card):
     report(project, "seeded")
 
 
-def run(project, repo, out, prefix, name, offer):
+def run(project, repo, out, prefix, name, offer, menu=False):
     import webui_shot
     from playwright.sync_api import sync_playwright
     os.makedirs(out, exist_ok=True)
@@ -134,6 +135,18 @@ def run(project, repo, out, prefix, name, offer):
             if dismiss.count():                 # the seeded card is not the one extracted
                 dismiss.first.click()
                 time.sleep(0.5)
+            if menu:
+                page.get_by_role("button", name=re.compile(r"^More")).first.click()
+                time.sleep(0.5)
+                shot("more_menu")
+                item = page.get_by_text("Find lost music modes…")
+                if item.count():
+                    item.first.click()
+                    page.wait_for_selector("text=No lost music modes were found.", timeout=60000)
+                    time.sleep(0.5)
+                    shot("nothing_found")
+                    page.get_by_role("button", name="OK").first.click()
+                    time.sleep(0.5)
             shot("audio_music")
             print("page errors:", errors, flush=True)
             browser.close()
@@ -147,4 +160,5 @@ if __name__ == "__main__":
         seed(os.path.abspath(sys.argv[2]), sys.argv[3])
     else:
         run(*(os.path.abspath(a) for a in sys.argv[2:5]), sys.argv[5],
-            "--name" in sys.argv, "--offer" in sys.argv)
+            "--name" in sys.argv, "--offer" in sys.argv,
+            "--menu" in sys.argv)

@@ -245,6 +245,7 @@ _SHOT_MAX = 32
 
 from .. import compat
 from ..find_originals import FindOriginalsMixin
+from ..song_cut import SongCutMixin
 from ..split_song import SplitSongMixin
 from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
@@ -461,7 +462,7 @@ class _ProfileButton:
     pack_forget = pack
 
 
-class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, VoiceStudioMixin,
+class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, VoiceStudioMixin,
                TabService):
     _tc_kind = "sound"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -724,6 +725,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, VoiceStudioMixi
     def on_manufacturer(self, mfr):
         caps = mfr.capabilities
         self.voice_close()
+        self.cut_close()
         self._watch_assets()
         # the Tk apply_manufacturer's clean slate
         self._slots = []
@@ -806,6 +808,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, VoiceStudioMixi
         self._split_quit()
         self.stop_all_preview_playback()
         self.voice_close()
+        self.cut_close()
         try:
             from .. import audio_media
             audio_media.cleanup()
@@ -4651,6 +4654,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, VoiceStudioMixi
         if has_assignment:
             items.append({"label": "Play replacement", "action": "play_rep",
                           "icon": "play"})
+        items.append({"label": "Use part of a song…", "action": "part",
+                      "icon": "audio"})
         items.append({"label": "Split vocals and music…", "action": "split",
                       "icon": "music"})
         siblings = self._dup_siblings(rel)
@@ -4744,6 +4749,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, VoiceStudioMixi
                     "Assign a replacement to this slot first.")
                 return False
             self._load_track(rel, autoplay="rep")
+        elif action == "part":
+            return {"open": "cut", "data": self.cut_open(rel)}
         elif action == "split":
             return self._split_open(rel)
         elif action == "fanout":

@@ -171,6 +171,17 @@ HELP_CONTENT = {
             "- Any sample rate or bit depth (16, 24 or 32-bit, float or integer). "
             "Length, rate and volume are fitted for you when you build.",
         ]),
+        ("Use part of a song", [
+            "**Use part of a song…** keeps only a section of a song, without another program. "
+            "Right-click a sound and pick it, or press **Use part…** above the replacement.",
+            "- Type **Starts at** and **Length**, or drag the two handles on the waveform. "
+            "Drag the part between them to move it along the song.\n"
+            "- **Play** plays only the part you keep.\n"
+            "- **As long as the original** makes the part the length of the sound it replaces.\n"
+            "- **Use in this slot** saves the part in the project's **Cut songs** folder and "
+            "makes it the sound's replacement. Your own file is not changed.\n"
+            "- To change it later, open **Use part of a song…** on the same sound again.",
+        ]),
         ("Voice studio", [
             "**Voice studio…** makes a callout for the selected sound, without another program.",
             "- **Type a line**: a voice on this computer speaks it. Pick the voice and "

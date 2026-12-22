@@ -169,6 +169,8 @@ NAMES = (
     _n("pad-ownmedia-", APP, "mod pack clips left out or rebuilt from your own movies and music"),
     _n("pad-decprobe-", APP, "video decoder check"),
     _n("pad-audio-", APP, "Audio tab scratch"),
+    _n("pad-voice-", APP, "Audio tab: the takes open in the Voice studio"),
+    _n("pad-songcut-", APP, "Audio tab: the song open in Use part of a song"),
     _n("pad-fonts-", APP, "Text fonts scratch"),
     _n("pad-attract-look-", APP, "Attract slide look previews"),
     _n("pad-scenes-", APP, "Scenes tab scratch"),
@@ -194,6 +196,7 @@ NAMES = (
     _n("pad_playfield_rig", APP, "Emulate playfield log"),
     _n("pad-vpx-fetched", TOOLS, "Visual Pinball fetched files", exact=True),
     # -- the emulator tools (most run in the Linux side's /tmp) -------------
+    _n("mode_p2.", STERN, "a card's system partition while modes are put on it"),
     _n("mkmulticard.", TOOLS, "Spike 2 multi-boot build"),
     _n("mkjjpmulti_", TOOLS, "JJP multi-boot build"),
     _n("mkjjpmodes_", TOOLS, "JJP modes build"),

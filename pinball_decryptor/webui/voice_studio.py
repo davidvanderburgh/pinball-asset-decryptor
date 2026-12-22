@@ -8,9 +8,9 @@ The dialog's state is the tab's ``voice`` key; ``voice_level`` events carry the 
 
 import os
 import shutil
-import tempfile
 import threading
 
+from ..core import pad_temp
 from .tabs.base import rpc
 
 _KINDS = ("type", "record")
@@ -71,7 +71,7 @@ class VoiceStudioMixin:
         self.voice_close()
         self._cancel_select_job()
         self.stop_all_preview_playback()
-        self._vs = {"rel": rel, "dir": tempfile.mkdtemp(prefix="pad-voice-"), "takes": {}, "n": 0, "files": 0,
+        self._vs = {"rel": rel, "dir": pad_temp.mkdtemp(prefix="pad-voice-"), "takes": {}, "n": 0, "files": 0,
                     "speaker": None, "recorder": None, "stop": False}
         self.set(voice={"busy": "", "error": "", "takes": {},
                         "download": 0 if voice_tts.why_not() else sum(p.size for p in voice_tts.missing())})

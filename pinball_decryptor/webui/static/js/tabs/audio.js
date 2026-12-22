@@ -11,6 +11,7 @@ import { useNs, useEvent, state } from "../core/store.js";
 import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
 import { OriginalsWindow } from "./originals.js";
 import { VoiceModal } from "./voice.js";
+import { SongCutModal } from "./song_cut.js";
 import { testCol } from "../core/testtick.js";
 import { compareCells, nextSort } from "../core/colsort.js";
 
@@ -79,6 +80,9 @@ const T = {
   balModes: "Tick the music modes whose files to balance. Mode 1 is each sound's own replacement.",
   balType: "Narrows the files to one type of sound. It is the list's own Type filter, so the list changes with it.",
   balIdeal: "The file the others are balanced to. Automatic lets PAD pick it. Manual lets you pick it from the files in the selection.",
+  part: "Keeps only a section of a song as this sound's replacement, such as 29 seconds from the middle. Your own file is not changed.",
+  paneRemove: "Takes the replacement off this sound, so the game plays the original.",
+  paneRevert: "Puts the original sound back in place of the changed one.",
   splitGo: "Splits the song into its vocals and its music. Nothing is uploaded: this PC does the work.",
   splitStop: "Stops the split. Nothing is saved.",
   splitClose: "Closes this window. The split carries on, and the log says when it is done.",
@@ -1020,6 +1024,7 @@ export default function AudioTab() {
   const [props, setProps] = useState(null);
   const [eqData, setEqData] = useState(null);
   const [voice, setVoice] = useState(null);       // PAD-2284: the Voice studio's data
+  const [cut, setCut] = useState(null);           // PAD-2313: Use part of a song's data
   const [adv, setAdv] = useState(null);
   const [bal, setBal] = useState(null);           // PAD-1916: the Auto loudness balancing window's data
   const openBal = async () => { const d = await call("audio.balance_open"); if (d) setBal(d); };
@@ -1141,6 +1146,7 @@ export default function AudioTab() {
     if (res && res.open === "props" && res.data) setProps(res.data);
     if (res && res.open === "shots" && res.data) setShotsWin(res.data);
     if (res && res.open === "voice" && res.data) { stopAll(); setVoice(res.data); }
+    if (res && res.open === "cut" && res.data) { stopAll(); setCut(res.data); }
   };
   const onContext = async (r, i, e) => {
     if (!r || r.g) return;
@@ -1293,10 +1299,12 @@ export default function AudioTab() {
 
   const repActions = html`
     <${Button} drop size="sm" disabled=${!cur} onClick=${() => landing.land(selRel, call("audio.choose_selected"))}>Choose…<//>
-    <${Button} size="sm" icon="mic" disabled=${!cur || !selRel} title=${T.voice}
+    <${Button} size="sm" disabled=${!cur || !selRel} title=${T.voice}
       onClick=${async () => { const d = await call("audio.voice_open", selRel); if (d) { stopAll(); setVoice(d); } }}>Voice studio…<//>
-    ${cur && cur.built ? html`<${Button} size="sm" kind="ghost" icon="undo" onClick=${() => call("audio.remove_selected")}>Revert to original<//>`
-      : cur && cur.assigned ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("audio.remove_selected")}>Remove replacement<//>` : null}
+    <${Button} size="sm" disabled=${!cur || !selRel} title=${T.part}
+      onClick=${async () => { const d = await call("audio.cut_open", selRel); if (d) { stopAll(); setCut(d); } }}>Use part…<//>
+    ${cur && cur.built ? html`<${Button} size="sm" kind="ghost" icon="undo" title=${T.paneRevert} onClick=${() => call("audio.remove_selected")}>Revert<//>`
+      : cur && cur.assigned ? html`<${Button} size="sm" kind="ghost" title=${T.paneRemove} onClick=${() => call("audio.remove_selected")}>Remove<//>` : null}
     <${Button} size="sm" kind="ghost" disabled=${!s.eq_enabled} title=${s.eq_enabled ? T.eq : (s.eq_why || T.eq)}
       onClick=${async () => { const d = await call("audio.eq_open", selRel); if (d) setEqData(d); }}>${s.eq_desc ? "EQ (on)…" : "EQ…"}<//>`;
 
@@ -1393,6 +1401,7 @@ export default function AudioTab() {
     <//>
     ${props ? html`<${PropsModal} data=${props} onClose=${() => setProps(null)} />` : null}
     ${eqData ? html`<${EqModal} data=${eqData} s=${s} onClose=${() => setEqData(null)} />` : null}
+    ${cut ? html`<${SongCutModal} key=${cut.rel} data=${cut} v=${s.cut} onClose=${() => setCut(null)} />` : null}
     ${voice ? html`<${VoiceModal} data=${voice} v=${s.voice} onClose=${() => setVoice(null)} />` : null}
     ${adv ? html`<${AdvancedModal} data=${adv} onClose=${() => setAdv(null)} />` : null}
     ${bal ? html`<${BalanceModal} data=${bal} s=${s} onClose=${() => setBal(null)} onReload=${openBal} />` : null}

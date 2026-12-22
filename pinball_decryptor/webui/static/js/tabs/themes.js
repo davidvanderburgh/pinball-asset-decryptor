@@ -226,8 +226,8 @@ export default function ThemesTab() {
   const [fresh, setFresh] = useState("");
   const [loading, setLoading] = useState(null);
   const startLoad = async () => { const info = await call("themes.load_pick"); if (info) setLoading(info); };
-  const [open, setOpenState] = useState(() => barOpenAtStart("video"));
-  const setOpen = (v) => { setOpenState(v); rememberBarOpen(v, "video"); };
+  const [open, setOpenState] = useState(() => barOpenAtStart("themes"));
+  const setOpen = (v) => { setOpenState(v); rememberBarOpen(v, "themes"); };
   // the Colors bar saves the look through the color service: this tab re-reads what each theme holds after it
   const color = useNs("color");
   useEffect(() => { if (s.on) call("themes.refresh"); }, [color.name, color.file && color.file.own]);
@@ -235,8 +235,7 @@ export default function ThemesTab() {
   const themes = s.themes || [];
   const openLook = (n) => { call("themes.edit", n); setOpen(true); };
   const t = s.edit ? themes[s.edit - 1] : null;
-  const file = t ? { kind: "videos", rel: `@${t.n}:theme video`, label: `Theme ${t.n} video look (${t.name})`,
-    on: !!t.video_on, more: [] } : null;
+  const look = { n: t ? t.n : 0, name: t ? t.name : "", on: !!(t && t.video_on) };
   let body;
   if (!s.on) {
     body = html`<${Empty} title="No project folder yet" icon="folder">Extract a Stern Spike 2 card on the Extract tab (or open a project) and its themes show here.<//>`;
@@ -280,7 +279,6 @@ export default function ThemesTab() {
     <${PageHead} title="Themes" sub=${INTRO} />
     ${body}
   </div>${s.on && s.enabled
-    ? html`<${ColorBar} host="video" startMode="assets" open=${open} setOpen=${setOpen} file=${file}
-        picked=${{ n: file ? 1 : 0, locked: 0, ok: file ? 1 : 0 }} />`
+    ? html`<${ColorBar} host="themes" open=${open} setOpen=${setOpen} theme=${look} />`
     : null}</div>`;
 }

@@ -35,7 +35,8 @@ def test_the_bar_reads_the_themes_own_switch(tmp_path):
     SV.add_set(p, "Dark")
     cp.set_asset_slot(p, "images", TREL, True)                 # on in theme 1
     cp.set_asset_slot(p, "images", SV.theme_key(2, TREL), False)
-    bar = types.SimpleNamespace(_project=p, _on_display=True, _file=None, _mode="assets", _rev=0)
+    bar = types.SimpleNamespace(_project=p, _on_display=True, _file=None, _mode="assets", _rev=0,
+                                _theme_bar=None)
     bar._publish = lambda **kw: None
     assert color.ColorTab.set_file(bar, "images", SV.theme_key(2, TREL), "x", True, {"ns": "images"}, [])
     assert bar._file["on"] is False

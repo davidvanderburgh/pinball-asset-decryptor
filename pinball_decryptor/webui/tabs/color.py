@@ -399,7 +399,7 @@ class ColorTab(TabService):
                  has_project=False, try_note="", mode="display",
                  per_file=False, all_images=False, all_videos=False,
                  asset_counts={"images": 0, "videos": 0, "added": 0},
-                 asset_active=False, file=None,
+                 asset_active=False, file=None, theme_look=0,
                  own_names={"images": {}, "videos": {}, "text": {}})
 
     # -- the project ---------------------------------------------------------
@@ -711,6 +711,7 @@ class ColorTab(TabService):
                                and os.path.isdir(assets)
                                and cp.screen_follows(assets)),
             project=assets, file=fstate, own_names=own_names,
+            theme_look=self._theme_bar or 0,
             **state,
             has_project=bool(assets and os.path.isdir(assets)),
             presets=presets,
@@ -858,6 +859,8 @@ class ColorTab(TabService):
     @rpc
     def undo(self, redo=False):
         """Undo (or Redo) the last change to the profile on show."""
+        if self._theme_locked():
+            return False
         assets = self._project
         key = self._mode_key()
         steps = (self._redo if redo else self._undo).get(key)
@@ -895,6 +898,8 @@ class ColorTab(TabService):
         """Stage *prof* for the project (``None`` or no change = none;
         *follow*: the machine screen follows the individual files one;
         *group*: the slider moved, so one drag is one Undo step)."""
+        if self._theme_locked():
+            return False
         assets = self._project
         if not (assets and os.path.isdir(assets)):
             self.toast("Choose a project folder on the Extract tab first.",
@@ -1102,6 +1107,10 @@ class ColorTab(TabService):
         back to the project's individual files profile.  *more* (PAD-462):
         the other files selected with it, not locked; a change gives every
         one of them the profile, attached."""
+        if self._theme_bar is not None:
+            if not rel:
+                return False            # the bar of the tab just left closing: the Themes tab's stays as it is
+            self._theme_bar_end()
         if kind not in cp.FILE_PROFILES_KEY or not rel or not self._on_display:
             if self._file is not None:
                 self._file = None
@@ -1132,6 +1141,46 @@ class ColorTab(TabService):
             self._rev += 1
         self._publish(problems=[] if not same else None)
         return True
+
+    @rpc
+    def theme_look(self, n=0, label="", on=None):
+        """The Colors bar is open on the Themes tab (PAD-2256): it shows and changes theme *n*'s video look and nothing
+        else. 0: no theme is picked, and nothing can be changed. The bar left on the overlay or on the shared files
+        profile used to take a look meant for the videos and give it to the pictures too."""
+        if not self._on_display:
+            return False
+        from ...plugins.stern import scene_variants as SV
+        try:
+            n = max(0, int(n or 0))
+        except (TypeError, ValueError):
+            n = 0
+        if self._theme_bar is None:
+            self._before_theme = self._mode
+        self._theme_bar = n
+        self._mode = "assets"
+        self._file = {"kind": "videos", "rel": SV.video_key(n), "label": str(label or "")[:120] or "Theme %d" % n,
+                      "on": on, "attach": None, "more": []} if n else None
+        self._load()
+        return True
+
+    @rpc
+    def theme_look_done(self):
+        """The Themes tab or its Colors bar is left: the bar goes back to the profile it was on before."""
+        if self._theme_bar is None:
+            return False
+        self._theme_bar_end()
+        self._rev += 1
+        self._publish(problems=[])
+        return True
+
+    def _theme_bar_end(self):
+        self._theme_bar = None
+        self._file = None
+        self._mode = self._before_theme
+
+    def _theme_locked(self):
+        """Is the bar on the Themes tab with no theme's video look to put a change in?"""
+        return self._theme_bar is not None and not (self._theme_bar and self._file_mode())
 
     @rpc
     def file_shared(self, themes="this"):
@@ -1719,6 +1768,8 @@ class ColorTab(TabService):
     def set_mode(self, mode):
         """Whole screen / Chosen files / Machine screen (Spike 2): which
         profile the sliders and the preview show."""
+        if self._theme_bar is not None:
+            return self._mode           # PAD-2256: the Themes tab's bar is on a theme's videos only
         mode = (mode if mode in ("assets", "screen") and self._on_display
                 else "display")
         if mode != self._mode:
@@ -1831,6 +1882,8 @@ class ColorTab(TabService):
     def _store_recommended(self):
         """Spike 2's Recommended overlay or files profile: the machine
         screen undone, following it from now on (PAD-346)."""
+        if self._theme_locked():
+            return False
         assets = self._project
         if not (assets and os.path.isdir(assets)):
             self.toast("Choose a project folder on the Extract tab first.",
@@ -2132,6 +2185,8 @@ class ColorTab(TabService):
     def on_show(self):
         self.set(try_note="")
         # the tab itself is the project's profiles, never one file's
+        if self._theme_bar is not None:
+            self._theme_bar_end()
         self._file = None
         self._unread = False
         self._load()
@@ -2139,11 +2194,18 @@ class ColorTab(TabService):
 
     def on_project(self, folder):
         self._file = None
+        if self._theme_bar is not None:
+            self._theme_bar = 0         # the Themes tab still on screen: no theme of this project is picked yet
         self._load_when_shown()
+
+    #: PAD-2256: the theme whose video look the Themes tab's bar is on (0: none picked; None: the bar is not there), and
+    #: the mode the bar was in before that
+    _theme_bar = None
+    _before_theme = "display"
 
     #: PAD-1546: the tabs whose page draws from this state: this one, and the Colors bar
     #: and Color column of Images, Video and Scenes (static/js/tabs/color_pane.js)
-    SHOWN_ON = ("color", "images", "video", "scenes")
+    SHOWN_ON = ("color", "images", "video", "scenes", "themes")
 
     def _load_when_shown(self):
         """Read the project's profiles now when a tab that shows them is on screen, else
@@ -2156,6 +2218,8 @@ class ColorTab(TabService):
             self._unread = True
 
     def on_tab_changed(self, ns):
+        if ns != "themes" and self._theme_bar is not None:
+            self.theme_look_done()
         # this tab's own on_show reads them in any case
         if self._unread and ns in self.SHOWN_ON and ns != self.ns:
             self._unread = False

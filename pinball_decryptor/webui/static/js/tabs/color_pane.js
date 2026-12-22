@@ -121,6 +121,7 @@ export function rememberBarOpen(open, host) {
 const HOSTS = {
   scenes: { lookNs: "text_scenes", files: "switch files on below or in Layers, or move a slider.", what: "the scene" },
   video: { lookNs: "video", files: "switch clips on below or in the Color column, or move a slider.", what: "the players" },
+  themes: { lookNs: null, files: "", what: "" },
   images: { lookNs: "images", files: "switch pictures on in the Color column, or move a slider.", what: "the pictures" },
 };
 
@@ -438,6 +439,9 @@ function TextColorLine({ line, openFont }) {
 // clicked on the host, {kind, rel, label, on, attach, more}, or null (PAD-462: more, the other
 // files selected with it that are not locked).  cls: more classes for the bar
 // (Scenes: "cpd-beside" while its Font bar is open, PAD-452, so this tab hangs from that one).
+// theme (the Themes tab, PAD-2256): {n, name, on}, the theme whose video look the bar is on, or n 0 with none picked. The
+// bar is then that look and nothing else: no Files / Machine screen / Overlay tabs and no copying to other files, so a
+// look meant for the videos never lands on the pictures.
 // line, openFont (Scenes, PAD-514): the line of text selected, its own color, and the Font bar.
 // picked (Simon, 2026-11-19: "X Assets selected"): what is selected on the host, {n, locked, ok} - n in all, locked
 // the game's own ones not unlocked, ok (optional) the ones the profile reaches (else the file's count); the rest draw
@@ -457,7 +461,7 @@ function SelectedCount({ picked, file }) {
 }
 
 export function ColorBar({ open, setOpen, host = "scenes", startMode = null, file = null, cls = "",
-  line = null, openFont = null, picked = null }) {
+  line = null, openFont = null, picked = null, theme = null }) {
   const s = useNs("color");
   const h = HOSTS[host] || HOSTS.scenes;
   const lookState = useNs(h.lookNs || "color");
@@ -467,7 +471,7 @@ export function ColorBar({ open, setOpen, host = "scenes", startMode = null, fil
   const barRef = useRef(null);
   // what the bar shows is read again from the project as it opens
   useEffect(() => {
-    if (!open) return;
+    if (!open || theme) return;
     if (startMode && !STARTED[host] && s.per_file) {
       STARTED[host] = true;
       call("color.set_mode", startMode).then(() => call("color.panel_open"));
@@ -478,11 +482,18 @@ export function ColorBar({ open, setOpen, host = "scenes", startMode = null, fil
   // kept the old file's name in SELECTED)
   const fileKey = file ? `${file.kind}\n${file.rel}\n${file.on}\n${file.label || ""}\n${(file.more || []).join("\n")}` : "";
   useEffect(() => {
-    if (!open || !s.per_file) return;
+    if (!open || !s.per_file || theme) return;
     if (file) call("color.set_file", file.kind, file.rel, file.label || "", file.on, file.attach || null, file.more || []);
     else call("color.set_file");
   }, [open, fileKey, s.per_file]);
-  useEffect(() => () => { call("color.set_file"); }, []);
+  useEffect(() => () => { call(theme ? "color.theme_look_done" : "color.set_file"); }, []);
+  // a move still waiting is saved first, so it lands on the theme it was made on
+  const themeKey = theme ? `${theme.n}\n${theme.name}\n${theme.on}\n${s.project || ""}` : "";
+  useEffect(() => {
+    if (!theme) return;
+    flush().then(() => call(open ? "color.theme_look" : "color.theme_look_done", ...(open ? [theme.n, theme.name, theme.on] : [])));
+  }, [open, themeKey, s.per_file]);
+  const themeReady = !!theme && theme.n > 0 && s.theme_look === theme.n;
   const mode = s.per_file ? (s.mode || "display") : "display";
   const tools = html`<div class="cpd-file cpd-tools"><div class="eyebrow">File Color Profile Tools</div>
     <div class="cpd-four"><${UndoRedo} s=${s} flush=${flush} size="xs" kind="" />
@@ -495,6 +506,7 @@ export function ColorBar({ open, setOpen, host = "scenes", startMode = null, fil
         aria-label="Color profiles" onClick=${() => setOpen(!open)}
         ...${tip({ head: "Color profiles", lines: [host === "scenes"
           ? "The Color profile tab's controls beside the scene: tune a profile with the scene and its Layers in view."
+          : theme ? "Changes the colors of a theme's videos. Pictures keep their own colors."
           : `The Color profile tab's controls beside the list: pick a saved profile and tune it with each ${host === "video" ? "clip's" : "picture's"} own color switch in view. The same profiles as the Scenes and Color profile tabs.`] })}>
       <span class="cpd-handle-ico"><${Icon} name="palette" /></span>
       <span class="cpd-handle-txt">Colors</span>
@@ -504,7 +516,7 @@ export function ColorBar({ open, setOpen, host = "scenes", startMode = null, fil
         onKeyDown=${(e) => undoKey(e, flush)}>
       ${open ? html`<${Grip} barRef=${barRef} width=${width} setWidth=${setWidth} />` : null}
       <div class="cpd-hd">
-        <span class="cpd-title">Color profiles <${SpectrumPal} /></span>
+        ${theme ? html`<span class="cpd-title">Video look <${SpectrumPal} /></span>` : html`<span class="cpd-title">Color profiles <${SpectrumPal} /></span>`}
         <span class="sp"></span>
         <${Button} size="xs" kind="ghost" icon="palette" onClick=${() => call("ui.select_tab", "color")}
           title="The Color profile tab: the same profiles with a test card, a before/after wipe and what each one does" />
@@ -512,7 +524,7 @@ export function ColorBar({ open, setOpen, host = "scenes", startMode = null, fil
           title="See it in the emulator: run this project with these profiles (a running game restarts)" />
         <${Button} size="xs" kind="ghost" icon="x" onClick=${() => setOpen(false)} title="Close the Color profiles bar" />
       </div>
-      ${s.per_file ? html`<div class="cpd-tabs" role="tablist">
+      ${s.per_file && !theme ? html`<div class="cpd-tabs" role="tablist">
         ${MODES.map((m) => {
           const used = !!(parts[PART[m.value]] || {}).set;
           return html`<button type="button" role="tab" key=${m.value} aria-selected=${mode === m.value ? "true" : "false"}
@@ -521,7 +533,17 @@ export function ColorBar({ open, setOpen, host = "scenes", startMode = null, fil
             ${SHORT[m.value]}${used ? html`<span class="cpd-dot" aria-label="in use"></span>` : null}</button>`;
         })}
       </div>` : null}
-      <div class="cpd-body" role="tabpanel">
+      ${theme ? html`<div class="cpd-body">
+        ${themeReady ? html`<${Tagged} tag="THEME" value=${`${theme.n}: ${theme.name}`} />
+          <p class="small muted cpd-words">Changes this theme's videos only. Pictures and text keep their own colors.</p>
+          ${theme.on ? null : html`<p class="small cpd-words">This look is switched off, so the videos play as they are. Tick Video look on the theme to use it.</p>`}
+          ${tools}
+          <${Controls} s=${s} p=${p} update=${update} />
+          <${Ranges} s=${s} p=${p} update=${update} />
+          <${CurveEditor} s=${s} p=${p} update=${update} />`
+        : html`<p class="small cpd-words cpd-pick-theme">${theme.n > 0 ? "Opening the look…"
+          : "Press Edit look on a theme to change the colors of its videos."}</p>`}
+      </div>` : html`<div class="cpd-body" role="tabpanel">
         <p class="small muted cpd-words">${s.per_file ? MODE_WORDS[mode] || MODE_WORDS.display
           : "Corrects your replaced pictures and videos when you build."}</p>
         ${/* Simon (2026-11-19): the profile's own tools in a panel of their own, four equal boxes - under the Selected
@@ -537,7 +559,7 @@ export function ColorBar({ open, setOpen, host = "scenes", startMode = null, fil
         <${Controls} s=${s} p=${p} update=${update} />
         <${Ranges} s=${s} p=${p} update=${update} />
         <${CurveEditor} s=${s} p=${p} update=${update} />
-      </div>
+      </div>`}
     </aside></div>
   </div>`;
 }

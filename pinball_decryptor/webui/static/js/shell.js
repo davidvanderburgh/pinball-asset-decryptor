@@ -420,11 +420,11 @@ function helpMenu(anchor, working, gsOpen) {
 }
 
 // PAD-2229: the gear's tooltip says what each lit dot means (the dots let the pointer through to the gear, so a
-// tooltip of their own never showed).  The menu row it is about wears the same dot.
+// tooltip of their own never showed).  PAD-2310: each line starts with the dot itself, drawn, not named.  The menu row it is about wears the same dot.
 export function gearTip(dots) {
   const lines = [];
-  if (dots.update) lines.push(["Red dot", "an update is ready. Pick the red-dot row at the top of the menu"]);
-  if (dots.warn) lines.push(["Amber dot", "disk space needs a look. Pick Manage disk space, the amber-dot row"]);
+  if (dots.update) lines.push({ dot: "err", say: "An update is ready. Pick it at the top of the menu." });
+  if (dots.warn) lines.push({ dot: "warn", say: "Disk space needs a look. Pick Manage disk space in the menu." });
   return lines.length ? { head: "Settings", lines } : "Settings";
 }
 

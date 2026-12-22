@@ -3367,7 +3367,29 @@ static void saved_tick(void)
 def shared_ident(name):
     """The C global a shared variable is in every mode that names it: case, spaces and _ aside,
     the same name is the same value (``"Maser won"`` -> ``pad_shared_maser_won``)."""
-    return "pad_shared_" + re.sub(r"[^a-z0-9]", "_", str(name or "").lower())
+    return "pad_shared_" + var_ident(name)
+
+
+def var_ident(name):
+    """A variable's name as sharing compares it (the page's varIdent does the same)."""
+    return re.sub(r"[^a-z0-9]", "_", str(name or "").lower())
+
+
+def var_uses(project, modes, skip=""):
+    """PAD-2269: the variables of the project's other blocks modes, for the Also in column of the variables' table:
+    ``[{"slug", "title", "name", "shared"}]``. ``modes``: ``[(slug, name)]``; ``skip``: the open mode's slug. A mode
+    whose blocks cannot be read is left out (the page says so when it is opened)."""
+    out = []
+    for slug, title in modes:
+        if slug == skip:
+            continue
+        try:
+            program = load(project, slug)
+        except (OSError, ValueError):
+            continue
+        out += [{"slug": slug, "title": str(program.get("name") or title or slug), "name": str(v["name"]),
+                 "shared": bool(v.get("shared"))} for v in program["vars"] if v.get("name")]
+    return out
 
 
 def to_c(program, slug):

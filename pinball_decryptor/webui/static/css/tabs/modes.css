@@ -283,6 +283,14 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-gamemodes .modes-shots { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); padding-left: 12px; }
 .bk-vars { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .bk-varbox { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 6px; border-radius: 8px; background: #c8553a22; border: 1px solid #c8553a66; }
+/* PAD-2269: the variables' table: one grid a row, every row on the same columns */
+.bk-vt { flex: 1 1 100%; min-width: 0; overflow-x: auto; border-radius: 8px; background: #c8553a22; border: 1px solid #c8553a66; }
+.bk-vt-head, .bk-vt-row { display: grid; align-items: center; gap: 12px; padding: 3px 6px 3px 8px; }
+.bk-vt-head { min-height: 28px; padding-top: 0; padding-bottom: 0; font-size: 12px; color: var(--ink-3); border-bottom: 1px solid #c8553a66; }
+.bk-vt-head .c { position: relative; align-self: stretch; display: flex; align-items: center; min-width: 0; white-space: nowrap; }
+.bk-vt-row > * { min-width: 0; }
+.bk-vt-in { display: flex; flex-wrap: wrap; gap: 2px 12px; overflow-wrap: anywhere; }
+.bk-vt-in .warn { color: var(--warn); }
 .bk-scripts { display: flex; flex-direction: column; gap: 14px; }
 .bk-newscript { padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: 8px; }
 

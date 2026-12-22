@@ -627,6 +627,12 @@ class VideoModesTab(VmMachineMixin, TabService):
                 self._peaks.setdefault(key, None)
             threading.Thread(target=work, daemon=True, name="vmodes-peaks").start()
 
+    @rpc(loop=False)
+    def levels(self, path):
+        """The levels the Sound card's bars follow while *path* plays (PAD-2302)."""
+        from .. import audio_media
+        return audio_media.sound_levels(path)
+
     @rpc
     def add_sound(self):
         """Choose a sound file: it is copied into the mode's sound/ folder and added (music when it is long)."""

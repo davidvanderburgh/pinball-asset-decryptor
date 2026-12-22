@@ -539,6 +539,8 @@ card image with every change since the extract, from every session.
 - **Building onto another card** than the project came from asks first,
   and says what the build will and won't carry. To move mods to a new game
   version, use *Transfer Mods to New Version*.
+- **Picks are converted ahead of time.** While the app is idle it converts
+  your picked sounds, clips and pictures, so a build starts sooner.
 - **Modified Files** previews what the build packs. Click a header to
   sort; **Export CSV** saves the list.
 - **Jersey Jack** builds a USB install stick, or writes straight onto the

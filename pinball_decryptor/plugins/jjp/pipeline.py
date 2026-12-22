@@ -20,7 +20,9 @@ from .executor import (CommandError, create_executor, find_usbipd,
 from ...core import runtime
 from ...core.checksums import NON_ASSET_DIRS
 from ...core.ext4_grow import loop_unavailable_reason
+from ...core.extract_feed import NO_FEED, PREV_ORIG_DIR, HasFeed, active_feed
 from ...core import pad_temp
+from ...core.staged_originals import ORIG_DIR
 
 # Where the decrypt shim writes what it learns about the running game (inside
 # the chroot).  Deliberately not the asset output dir: a successful run's
@@ -40,7 +42,8 @@ def _is_non_asset_dir(root, dirpath, name):
     itself, so it has to ask the same question here.
     """
     rel = os.path.relpath(dirpath, root).replace(os.sep, "/")
-    return rel in (".", "") and name in NON_ASSET_DIRS
+    return rel in (".", "") and (name in NON_ASSET_DIRS
+                                 or name in (ORIG_DIR, PREV_ORIG_DIR))
 
 
 # ---------------------------------------------------------------------------
@@ -1679,6 +1682,9 @@ def _out_rel(crypto_path):
 # inherit it.
 PREFIX = ""
 
+# True while the app is listing the files as they land.
+TELL_FILES = {tell_files}
+
 # path -> asset-crypto scheme, filled by the dongle-free scan and read by the
 # decrypt workers.  Sonic-era images use scheme 3 (see crypto_v3.py); every
 # older title stays on scheme 2.  Titles that come in with a decryptable
@@ -1877,6 +1883,12 @@ def main():
 
     if HAS_FL_DAT:
         print("TOTAL_FILES={{}}".format(total), flush=True)
+    # What is about to be written, for the app's tabs (PAD-2280): the list
+    # first, then a line per file as it lands.
+    if TELL_FILES:
+        with open(OUT_DIR + "/.extract_plan.txt", "w") as pf:
+            pf.write("\n".join(_out_rel(e.path) for e in entries))
+        print("FILES_LISTED", flush=True)
     print("Decrypting ({{}} workers)...".format(N_WORKERS), flush=True)
 
     ok = fail = skip = 0
@@ -1897,9 +1909,10 @@ def main():
                 ok += 1
                 if not HAS_FL_DAT:
                     crc_by_path[info] = crc
-                rel = (info[len(PREFIX):]
-                       if PREFIX and info.startswith(PREFIX) else info)
+                rel = _out_rel(info)
                 ck_lines.append(md5 + "  ./" + rel)
+                if TELL_FILES:
+                    print("[DONE] " + md5 + "  " + rel, flush=True)
             elif status == "skip":
                 skip += 1
             else:
@@ -2033,7 +2046,7 @@ class PipelineError(Exception):
         super().__init__(f"[{phase}] {message}")
 
 
-class DecryptionPipeline:
+class DecryptionPipeline(HasFeed):
     """Runs the full decryption workflow across 7 phases.
 
     Callbacks:
@@ -2042,6 +2055,9 @@ class DecryptionPipeline:
         progress_cb(current, total, desc) - progress update
         done_cb(success, summary) - pipeline finished
     """
+
+    #: copy the card's whole file system next to the decrypted files
+    full_dump = False
 
     def __init__(self, image_path, output_path, log_cb, phase_cb, progress_cb, done_cb):
         self.image_path = image_path
@@ -2089,6 +2105,23 @@ class DecryptionPipeline:
         if dt >= 5:
             self.log(f"[{label}] phase took {dt // 60}m {dt % 60:02d}s", "info")
 
+    def _decrypt_feed(self):
+        """Who hears about the decrypted files as they land.  Nobody when the
+        whole file system is copied next to them afterwards: the lists open
+        once that is there too."""
+        return NO_FEED if self.full_dump else self.feed
+
+    def _read_plan(self, feed):
+        """The decrypt worker's list of the files it is about to write."""
+        path = os.path.join(self.output_path, ".extract_plan.txt")
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                rels = f.read().splitlines()
+            os.remove(path)
+        except OSError:
+            return
+        feed.plan((rel, 0) for rel in rels)
+
     def _generate_checksums(self, wsl_out=None):
         """Write .checksums.md5 for asset tracking (host-side, parallel).
 
@@ -2123,6 +2156,8 @@ class DecryptionPipeline:
         import hashlib
         from concurrent.futures import ThreadPoolExecutor, as_completed
 
+        # every file is there now, so every tab can open (PAD-2280)
+        (active_feed(out_dir) or NO_FEED).all_listed()
         checksum_file = os.path.join(out_dir, ".checksums.md5")
         partial = os.path.join(out_dir, ".checksums.edata.md5")
 
@@ -2181,7 +2216,8 @@ class DecryptionPipeline:
 
         n_workers = min(16, max(1, os.cpu_count() or 4))
         done = len(prehashed_lines)
-        with open(checksum_file, "w", encoding="utf-8") as out:
+        # whole or not at all: this file is what says the extract is complete
+        with open(checksum_file + ".part", "w", encoding="utf-8") as out:
             if prehashed_lines:
                 out.write("\n".join(prehashed_lines) + "\n")
             if to_hash:
@@ -2200,6 +2236,7 @@ class DecryptionPipeline:
                                     f.cancel()
                                 raise PipelineError(
                                     "Canceled", "Operation canceled by user.")
+        os.replace(checksum_file + ".part", checksum_file)
         self.on_progress(total, total, "Checksums complete")
 
         # Consume the per-run sidecar so a later run can't merge a stale one.
@@ -3891,6 +3928,7 @@ class DecryptionPipeline:
         except CommandError as e:
             raise PipelineError("Copy",
                 f"Failed to create output folder: {e.output}") from e
+        self.feed.begin()
 
         # Count total files for progress reporting
         try:
@@ -5889,6 +5927,8 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
             self._detect_game()
 
             self.on_phase(2)  # Decrypt
+            if not getattr(self, "videos_only", False):
+                self.feed.begin()
             if self.extract_graphics or self.extract_sounds:
                 self._phase_decrypt_standalone()
             else:
@@ -6033,6 +6073,7 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
         shared_prefixes = [ecoredata.GEN1_PREFIX + t + "/"
                            for t in ecoredata.SHARED_TREES]
 
+        feed = self._decrypt_feed()
         script = _DECRYPT_SCRIPT.format(
             has_fl_dat="True" if has_fl_dat else "False",
             mp=mp,
@@ -6045,6 +6086,7 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
             extract_sounds="True" if self.extract_sounds else "False",
             videos_only=repr(bool(getattr(self, "videos_only", False))),
             video_exts=repr(tuple(sorted(_video_exts()))),
+            tell_files=repr(feed.begun),
         )
 
         # Write script to WSL /tmp
@@ -6075,6 +6117,14 @@ class StandaloneDecryptPipeline(DecryptionPipeline):
                 if self.cancelled:
                     self.executor.kill()
                     raise PipelineError("Decrypt", "Canceled by user.")
+
+                if line.startswith("[DONE] "):
+                    md5, _sep, rel = line[7:].rstrip("\r\n").partition("  ")
+                    feed.landed(rel, final=True, md5=md5)
+                    continue
+                if line.startswith("FILES_LISTED"):
+                    self._read_plan(feed)
+                    continue
 
                 level = "info"
                 if "[FAIL]" in line:
@@ -8408,6 +8458,7 @@ class DirectSSDDecryptPipeline(StandaloneDecryptPipeline):
                 # Game detection already done in _mount_ssd.
 
                 self.on_phase(1)  # Decrypt
+                self.feed.begin()
                 self._phase_decrypt_native()
                 self._check_cancel()
 
@@ -8421,6 +8472,7 @@ class DirectSSDDecryptPipeline(StandaloneDecryptPipeline):
                 self._detect_game()
 
                 self.on_phase(1)  # Decrypt
+                self.feed.begin()
                 self._phase_decrypt_standalone()
                 self._check_cancel()
 
@@ -8563,6 +8615,13 @@ class DirectSSDDecryptPipeline(StandaloneDecryptPipeline):
         self.log(f"TOTAL_FILES={total}", "info")
         self.on_progress(0, total, "Decrypting...")
 
+        feed = self._decrypt_feed()
+
+        def _rel_of(item):
+            return ecoredata.output_rel_for_image_path(_path_of(item), prefix)
+
+        feed.plan((_rel_of(e), 0) for e in entries)
+
         ok = fail = skip = n_v3 = 0
         computed_entries = []
         tmp_file = os.path.join(tempfile.gettempdir(),
@@ -8577,7 +8636,7 @@ class DirectSSDDecryptPipeline(StandaloneDecryptPipeline):
         last_log_ts = time.monotonic()
 
         try:
-            for i, item in enumerate(entries):
+            for i, item in enumerate(feed.in_order(entries, rel=_rel_of)):
                 self._check_cancel()
                 path = _path_of(item)
                 # filler_size is known when we came from fl_dat;
@@ -8639,6 +8698,7 @@ class DirectSSDDecryptPipeline(StandaloneDecryptPipeline):
                     os.makedirs(os.path.dirname(out_path), exist_ok=True)
                     with open(out_path, "wb") as f:
                         f.write(content)
+                    feed.landed(rel, final=True)
 
                     # Shared engine assets are in no fl.dat, so their CRCs are
                     # always recorded — Write forges against them, and without

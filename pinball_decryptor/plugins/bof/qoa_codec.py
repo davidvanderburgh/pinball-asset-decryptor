@@ -85,7 +85,85 @@ def decode(qoa_bytes):
     """
     if qoa_bytes[:4] != b"qoaf":
         raise ValueError(f"not a QOA file (magic = {qoa_bytes[:4]!r})")
-    total_samples = struct.unpack(">I", qoa_bytes[4:8])[0]
+    return _decode_frames_at_once(qoa_bytes) or _decode_one_by_one(qoa_bytes)
+
+
+def length(head):
+    """Seconds a QOA file plays, from its first 16 bytes (0 = not told)."""
+    if len(head) < 12 or head[:4] != b"qoaf":
+        return 0.0
+    rate = int.from_bytes(head[9:12], "big")
+    return struct.unpack(">I", head[4:8])[0] / rate if rate else 0.0
+
+
+def _decode_frames_at_once(qoa_bytes):
+    """:func:`decode` for a well-formed file: a frame carries the predictor
+    state it starts from, so sample *n* of every frame is worked out in one
+    numpy step (PAD-2280: a song took half a minute one sample at a time).
+    ``None`` for a file with anything odd about it."""
+    try:
+        import numpy as np
+    except ImportError:
+        return None
+    end = len(qoa_bytes)
+    frames = []                             # (offset, samples per channel)
+    p, channels, samplerate = 8, None, None
+    while p + 8 <= end:
+        ch = qoa_bytes[p]
+        spc, fsz = struct.unpack(">HH", qoa_bytes[p+4:p+8])
+        if channels is None:
+            channels = ch
+            samplerate = int.from_bytes(qoa_bytes[p+1:p+4], "big")
+        if (ch != channels or not ch or not spc or not fsz
+                or p + 8 + 16 * ch + 8 * ch * ((spc + 19) // 20) > end):
+            return None
+        frames.append((p, spc))
+        p += fsz
+    if not frames or not samplerate:
+        return None
+    raw = np.frombuffer(qoa_bytes, np.uint8)
+    at = np.array([f[0] for f in frames], np.int64)
+    spcs = np.array([f[1] for f in frames], np.int64)
+    n_frames, longest = len(frames), int(spcs.max())
+    n_slices = (longest + 19) // 20
+
+    def words(offsets, size, dtype):
+        """Big-endian numbers of *size* bytes at *offsets*."""
+        idx = np.minimum(offsets[..., None] + np.arange(size), end - 1)
+        return raw[idx].copy().view(dtype)[..., 0]
+
+    # state[k][frame, channel]: the four last samples and their weights
+    base = at[:, None] + 8 + 16 * np.arange(channels)
+    h = [words(base + 2 * k, 2, ">i2").astype(np.int64) for k in range(4)]
+    w = [words(base + 8 + 2 * k, 2, ">i2").astype(np.int64) for k in range(4)]
+    first = at[:, None] + 8 + 16 * channels + 8 * np.arange(channels)
+    table = np.array(_DEQUANT, np.int64).ravel()
+    out = np.zeros((n_frames, longest, channels), np.int16)
+    for sl in range(n_slices):
+        # past a short frame's end this reads its neighbour's bytes: those
+        # samples are cut off below
+        word = words(first + 8 * channels * sl, 8, ">u8").astype(np.uint64)
+        scale = ((word >> np.uint64(60)) & np.uint64(15)).astype(np.int64) * 8
+        for k in range(min(20, longest - sl * 20)):
+            code = ((word >> np.uint64(57 - 3 * k)) & np.uint64(7)).astype(np.int64)
+            step = table[scale + code]
+            guess = (h[0]*w[0] + h[1]*w[1] + h[2]*w[2] + h[3]*w[3]) >> 13
+            sample = np.clip(guess + step, -32768, 32767)
+            out[:, sl * 20 + k, :] = sample
+            delta = step >> 4
+            for j in range(4):
+                w[j] = w[j] + np.where(h[j] < 0, -delta, delta)
+            h = [h[1], h[2], h[3], sample]
+    if (spcs == longest).all():
+        pcm = out.astype("<i2").tobytes()
+    else:
+        pcm = b"".join(out[i, :n].astype("<i2").tobytes()
+                       for i, n in enumerate(spcs))
+    return pcm, channels, samplerate
+
+
+def _decode_one_by_one(qoa_bytes):
+    """:func:`decode` for any file, one sample after another."""
     p = 8
 
     out = bytearray()

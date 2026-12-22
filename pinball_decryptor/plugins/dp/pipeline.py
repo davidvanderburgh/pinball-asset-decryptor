@@ -67,6 +67,10 @@ class TblExtractPipeline(BasePipeline):
                 f"Big Lebowski update zip.")
         self._log("Game detected: The Big Lebowski", "success")
         os.makedirs(self.output_dir, exist_ok=True)
+        self.feed.begin()
+        # the colour-display clips are decoded after the baseline, and an
+        # update merged on top may add anything
+        self.feed.hold("video", *(("audio", "images") if self.deltas else ()))
         self._check_cancel()
 
         self._set_phase(1)
@@ -76,6 +80,8 @@ class TblExtractPipeline(BasePipeline):
                 entries = list(_safe_zip_targets(zf, self.output_dir))
                 total = len(entries)
                 self._log(f"  {total} entries found.", "info")
+                self.feed.plan((i.filename, i.file_size) for i, t in entries
+                               if t is not None and not i.is_dir())
                 for i, (info, target) in enumerate(entries):
                     self._check_cancel()
                     if target is None:
@@ -88,6 +94,8 @@ class TblExtractPipeline(BasePipeline):
                         os.makedirs(os.path.dirname(target), exist_ok=True)
                         with zf.open(info) as src, open(target, "wb") as dst:
                             dst.write(src.read())
+                        self.feed.landed(os.path.relpath(
+                            target, self.output_dir))
                     if i % 25 == 0 or i == total - 1:
                         self._progress(i + 1, total, info.filename)
         except (zipfile.BadZipFile, OSError) as e:
@@ -211,6 +219,7 @@ class AaiwExtractPipeline(BasePipeline):
         self._check_cancel()
 
         self._set_phase(1)
+        self.feed.begin()
         try:
             n = aaiw.extract(
                 self.img_path, self.output_dir, self.executor,
@@ -263,6 +272,7 @@ class DpDirectSsdExtractPipeline(BasePipeline):
 
     def _run(self):
         self._set_phase(0)  # Mount
+        self.feed.begin()
         try:
             ssd.extract_from_ssd(
                 self.device_path, self.output_dir, self.executor,

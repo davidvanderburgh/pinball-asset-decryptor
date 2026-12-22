@@ -47,6 +47,7 @@ class ExtractPipeline(BasePipeline):
         self._check_cancel()
 
         os.makedirs(self.output_dir, exist_ok=True)
+        self.feed.begin()
 
         self._set_phase(1)
         self._log("Decrypting AES-256-CBC package...", "info")
@@ -71,7 +72,8 @@ class ExtractPipeline(BasePipeline):
         try:
             files = extract_zip(
                 temp_zip, self.output_dir,
-                progress_cb=lambda d, t, n: self._progress(d, t, n))
+                progress_cb=lambda d, t, n: self._progress(d, t, n),
+                feed=self.feed)
         finally:
             if os.path.exists(temp_zip):
                 os.remove(temp_zip)

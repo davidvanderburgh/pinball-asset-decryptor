@@ -36,6 +36,7 @@ from ...core.checksums import (CHECKSUMS_FILE, NON_ASSET_DIRS,
                                is_other_extract,
                                md5_file, read_checksums)
 from ...core import runtime
+from ...core.extract_feed import NO_FEED
 from ...core.executor import CommandError, create_executor
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.elevated_flash import flash_image_with_privileges
@@ -224,6 +225,7 @@ class ExtractPipeline(BasePipeline):
         _verify_executor_tools(self.executor)
 
         os.makedirs(self.output_dir, exist_ok=True)
+        self.feed.begin()
 
         # Which kind of card it is, read from what its partitions hold: CGC's
         # installer (emmc.img inside its data partition) or a card that boots
@@ -402,7 +404,12 @@ class ExtractPipeline(BasePipeline):
             host_nested = os.path.join(host_stage, subtree_basename)
             _copy_tree_into(host_nested, self.output_dir,
                             log_cb=self._log,
-                            progress_cb=self._progress)
+                            progress_cb=self._progress,
+                            # with sounds or clips still to be decoded in
+                            # phase 3, the tabs open once those are there too
+                            feed=(NO_FEED if self.decode_dmd or game_key in
+                                  ("pulp_fiction", "cactus_canyon")
+                                  else self.feed))
 
             self._progress(100, 100, "")
             self._check_cancel()
@@ -2735,12 +2742,15 @@ def _find_renamed_sibling(assets_dir, baseline_rel):
     return None
 
 
-def _copy_tree_into(src_root, dst_root, log_cb=None, progress_cb=None):
+def _copy_tree_into(src_root, dst_root, log_cb=None, progress_cb=None,
+                    feed=NO_FEED):
     """Copy the contents of *src_root* into *dst_root*.
 
     Distinct from shutil.copytree because:
       * dst_root may already exist (Extract creates it).
       * Skips entries that already exist in dst_root, with a warning.
+
+    *feed* lists the files before they are copied, and may ask for one sooner.
     """
     if not os.path.isdir(src_root):
         raise FileNotFoundError(f"Source staging dir missing: {src_root}")
@@ -2751,8 +2761,13 @@ def _copy_tree_into(src_root, dst_root, log_cb=None, progress_cb=None):
         for f in files:
             entries.append((os.path.join(dirpath, f), False))
     total = len(entries)
-    for i, (abs_src, is_dir) in enumerate(entries):
-        rel = os.path.relpath(abs_src, src_root)
+
+    def rel_of(entry):
+        return os.path.relpath(entry[0], src_root)
+
+    feed.plan((rel_of(e), os.path.getsize(e[0])) for e in entries if not e[1])
+    for i, (abs_src, is_dir) in enumerate(feed.in_order(entries, rel=rel_of)):
+        rel = rel_of((abs_src, is_dir))
         abs_dst = os.path.join(dst_root, rel)
         if is_dir:
             os.makedirs(abs_dst, exist_ok=True)
@@ -2761,8 +2776,10 @@ def _copy_tree_into(src_root, dst_root, log_cb=None, progress_cb=None):
             if os.path.exists(abs_dst):
                 if log_cb:
                     log_cb(f"  Skipping (exists in output): {rel}", "info")
+                feed.landed(rel)
                 continue
             shutil.copyfile(abs_src, abs_dst)
+            feed.landed(rel, final=True)
         if progress_cb and (i % 50 == 0 or i == total - 1):
             progress_cb(i + 1, total, rel)
 

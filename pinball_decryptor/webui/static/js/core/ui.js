@@ -7,6 +7,7 @@
 import { h, html, render, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback }
   from "../vendor/preact-htm.js";
 import { call, setField } from "./rpc.js";
+import { rowSlider } from "./rowslide.js";
 import { dropLeavingMenus, enterPage, leaveMenu, pictureOf, worked } from "./motion.js";
 import { fileHeld, filesOver, flyTo, holdFile, letGo, useLanding } from "./dropmotion.js";
 
@@ -106,6 +107,7 @@ const P = {
   moon: "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z",
   blocks: "M4 4h6v2.5a1.5 1.5 0 0 0 3 0V4h7v7h-2.5a1.5 1.5 0 0 0 0 3H20v6H4v-6h2.5a1.5 1.5 0 0 0 0-3H4z",
   list: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
+  mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7",
   wave: "M2 12h2l2-6 3 12 3-9 2 6 2-3h6",
   music: "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
   image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 8.5h.01",
@@ -131,6 +133,9 @@ export function Icon({ name, cls = "", title }) {
   const paths = Array.isArray(d) ? html`<path class="i-body" d=${d[0]} /><path class="i-dots" d=${d[1]} />` : html`<path d=${d} />`;
   return html`<svg class=${cx("i", cls)} viewBox="0 0 24 24" aria-hidden=${title ? "false" : "true"}>${title ? html`<title>${title}</title>` : null}${paths}</svg>`;
 }
+
+// The arrow of something that folds: it turns from right to down (PAD-2299).
+export const Twist = ({ open }) => html`<${Icon} name="right" cls=${open ? "twist open" : "twist"} />`;
 
 // --------------------------------------------------------------- tooltip
 // Every tooltip in the app shows the moment the pointer is over its element
@@ -201,6 +206,16 @@ function tipBox(text, rich) {
       // Simon (2026-11-19): {text, tone} a line in a colour of its own ("accent" orange, "info" blue) - the Images
       // tab's replacement name says what its own colour means, in that colour
       if (ln && typeof ln === "object" && ln.text != null) { add("tip-l tip-tone-" + (ln.tone || "ink"), ln.text); continue; }
+      // PAD-2310: {dot, say} a line that starts with the coloured dot it is about ("err" red, "warn" amber)
+      if (typeof ln === "object" && ln.dot) {
+        const row = add("tip-row");
+        const d = document.createElement("span");
+        d.className = "tip-dot " + ln.dot;
+        const v = document.createElement("span");
+        v.textContent = ln.say;
+        row.append(d, v);
+        continue;
+      }
       if (typeof ln === "object" && !Array.isArray(ln)) {
         // PAD-369 (DragonRR): a file's color profile, in one color of its own in every tooltip
         const row = add("tip-l tip-cp");
@@ -325,7 +340,7 @@ export function tip(text, opts) {
   if (typeof text === "object") {
     rich = JSON.stringify(text);
     text = [text.head, ...(text.lines || []).map((l) => (Array.isArray(l) ? l.join(": ")
-      : l && typeof l === "object" ? (l.sec != null ? l.sec : l.li != null ? "• " + l.li
+      : l && typeof l === "object" ? (l.sec != null ? l.sec : l.li != null ? "• " + l.li : l.dot ? l.say
         : Array.isArray(l.bar) ? l.bar.map((p) => p.label).filter(Boolean).join(", ")
         : "Color profile: " + l.profile) : l))]
       .filter(Boolean).join("\n");
@@ -399,7 +414,7 @@ export function Button({ kind = "", size = "", icon, iconRight, onClick, disable
     data-drop=${drop ? "" : undefined} style=${style} aria-busy=${phase === "work" ? "true" : undefined}
     disabled=${!!disabled} onClick=${click} aria-label=${label || (typeof title === "string" && !children ? title : undefined)}
     ...${tip(title)}>
-    ${busy ? html`<span class="spin"></span>` : icon ? html`<${Icon} name=${icon} />` : null}
+    ${busy ? html`<span class="spin"></span>` : icon ? (typeof icon === "string" ? html`<${Icon} name=${icon} />` : icon) : null}
     ${children}
     ${iconRight ? html`<${Icon} name=${iconRight} />` : null}
     ${phase ? html`<span class="btn-fx" aria-hidden="true">${phase === "work" ? html`<span class="spin"></span>`
@@ -699,6 +714,14 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
   const last = Math.min(n, Math.ceil((view.top + view.h) / rowHeight) + 10);
   const slice = [];
   for (let i = first; i < last; i++) slice.push(i);
+  // the rows slide to their new place when the list is sorted, filtered or unfolded (rowslide.js)
+  const wrap = useRef(null);
+  const slider = useRef(null);
+  if (!slider.current) slider.current = rowSlider();
+  const list = { rows, rowKey, rowHeight, first, last };
+  slider.current.before(list, wrap.current, scroller.current);
+  useLayoutEffect(() => { if (!slider.current.after(list, wrap.current, scroller.current, view.top)) onScroll(); });
+  useLayoutEffect(() => () => slider.current.stop(), []);
   // keep the selected row in view when it changes from outside
   const selKey = selected instanceof Set ? null : selected;
   useEffect(() => {
@@ -747,7 +770,7 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
           ? html`<button type="button" onClick=${() => onSort(c.sort)}>${c.label}${sort && sort.key === c.sort ? (sort.desc ? " ▼" : " ▲") : ""}</button>`
           : c.label}${resizable && ci < columns.length - 1 ? html`<span class="col-grip" aria-hidden="true" onMouseDown=${(e) => startResize(e, ci)}></span>` : null}</span>`)}
       </div>` : null}
-      ${n === 0 ? (empty || null) : html`<div style=${`height:${n * rowHeight}px;position:relative`}>
+      ${n === 0 ? (typeof empty === "function" ? empty({ columns, template, rowHeight }) : empty || null) : html`<div ref=${wrap} style=${`height:${n * rowHeight}px;position:relative`}>
         ${slice.map((i) => {
           const r = rows[i];
           const id = rowKey(r, i);
@@ -976,5 +999,15 @@ export function fmtClock(sec) {
 export function mediaUrl(path) {
   const t = new URLSearchParams(location.search).get("t") || "";
   return "/media?t=" + encodeURIComponent(t) + "&p=" + encodeURIComponent(path);
+}
+// PAD-2282: a small copy of a picture for a list cell. w, h: the cell's picture in CSS pixels; ver: anything that changes
+// when the file does, where the caller knows it. Asked for at the size the screen draws it (a hi-dpi screen, Zoom),
+// in a few steps so zooming doesn't make a new set each time.
+const THUMB_STEPS = [1, 1.5, 2, 3, 4, 6];
+export function thumbUrl(path, w, h, ver = "") {
+  const px = (window.devicePixelRatio || 1) * (parseFloat(document.documentElement.style.zoom) || 1);
+  const k = THUMB_STEPS.find((x) => x >= px - 0.01) || THUMB_STEPS[THUMB_STEPS.length - 1];
+  return mediaUrl(path).replace("/media?", "/thumb?") + `&w=${Math.ceil(w * k)}&h=${Math.ceil(h * k)}`
+    + (ver ? "&v=" + encodeURIComponent(ver) : "");
 }
 export { call, setField };

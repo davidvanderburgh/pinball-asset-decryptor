@@ -31,6 +31,7 @@
 // patched table's picker names the backglass bulbs BACKBOX GI lights.
 
 import { html, Roll, useState, PageHead, Card, Button, Chip, Note, Progress, Spinner, Select, Check, Modal, Field, call, tip, mediaUrl } from "../core/ui.js";
+import { Bone } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 
 export const css = true;
@@ -388,7 +389,7 @@ export default function Vpx() {
   };
   // PAD-943: a download's row says what the app knows of it
   const downloadChip = (d) => {
-    if (!d.read) return html`<span class="vpx-skel vpx-skel-cov" ...${tip("Reading the table…")}></span>`;
+    if (!d.read) return html`<${Bone} w=${46} h=${22} cls="skel-sweep" ...${tip("Reading the table…")} />`;
     const c = d.catalog;
     // PAD-952: a game no table can ever play (America's Most Haunted)
     if (c && c.no_game) return html`<${Chip} sm kind="info" ...${tip({ head: c.platform_name + " game: plays as its author wrote it",
@@ -407,7 +408,7 @@ export default function Vpx() {
   const coverage = s.coverage || {};
   const coverBtn = (t) => {
     const c = coverage[t.title];
-    if (!c && s.coverage_busy) return html`<span class="vpx-skel vpx-skel-cov" ...${tip("Reading how much of the game the map wires…")}></span>`;
+    if (!c && s.coverage_busy && !Object.keys(s.coverage || {}).length) return html`<${Bone} w=${46} h=${22} cls="skel-sweep" ...${tip("Reading how much of the game the map wires…")} />`;
     const part = (k, name) => c && c[k] ? c[k][0] + " of " + c[k][1] + " " + name : "";
     const lines = c ? [part("switches", "switches"), part("coils", "coils the game fires"), part("inserts", "inserts"),
       "Click for the checklist: every part, marked by what the map wires, against "
@@ -625,15 +626,15 @@ export default function Vpx() {
 // PAD-943: the tables' place while the kit's first state is read (half a
 // second; the page itself never waits): four rows the shape of a table row.
 function Skeleton() {
-  return html`<div class="vpx-list vpx-skel-list">${[0, 1, 2, 3].map((i) => html`<div class="vpx-table vpx-skel-row" key=${i}>
-    <span><span class="vpx-skel" style=${"width:" + (55 + (i * 17) % 35) + "%"}></span></span>
-    <span class="vpx-by"><span class="vpx-skel" style="width:60%"></span></span>
-    <span class="vpx-from"><span class="vpx-skel" style="width:70%"></span></span>
-    <span class="vpx-machine"><span class="vpx-skel" style="width:60%"></span></span>
-    <span><span class="vpx-skel" style="width:30px"></span></span>
-    <span><span class="vpx-skel" style="width:80%"></span></span>
-    <span><span class="vpx-skel" style="width:64px"></span></span>
-    <span><span class="vpx-skel vpx-skel-cov"></span></span>
+  return html`<div class="vpx-list skel-sweep" role="status" aria-label="Reading">${[0, 1, 2, 3].map((i) => html`<div class="vpx-table" key=${i}>
+    <span><${Bone} w=${55 + (i * 17) % 35 + "%"} /></span>
+    <span class="vpx-by"><${Bone} w="60%" /></span>
+    <span class="vpx-from"><${Bone} w="70%" /></span>
+    <span class="vpx-machine"><${Bone} w="60%" /></span>
+    <span><${Bone} w="30px" /></span>
+    <span><${Bone} w="80%" /></span>
+    <span><${Bone} w="64px" /></span>
+    <span><${Bone} w=${46} h=${22} /></span>
     <span></span><span></span>
   </div>`)}</div>`;
 }

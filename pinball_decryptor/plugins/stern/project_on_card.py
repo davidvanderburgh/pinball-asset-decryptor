@@ -240,7 +240,7 @@ def put_on_card(output, assets_dir, log=None, cancel=None, lvl=None, prepared=No
             man = PB.read_manifest(bundle)
         else:
             # PAD-1939: a project that cannot fit is not bundled to find out (8 minutes for 19 GB)
-            free = _free_bytes(output)
+            free = _room(output)
             try:
                 floor = PB.size_floor(assets_dir, replaced=replaced_rels(assets_dir))
             except Exception:                           # noqa: BLE001 - bundled and measured instead
@@ -254,7 +254,7 @@ def put_on_card(output, assets_dir, log=None, cancel=None, lvl=None, prepared=No
                 return ""
         _check(cancel)
         project_bytes = PB.bundle_size(bundle)
-        free = _free_bytes(output)
+        free = _room(output)
         if project_bytes + HEADROOM > free:
             return _too_big(output, assets_dir, work, rec, log, cancel, project_bytes, free)
         undo_dir = os.path.join(work, "undo")
@@ -312,19 +312,19 @@ def clear_from_card(output, log=None):
     names = _on_card_names(output)
     if not names or card_manifest(output) is None:
         return False
+    # parity: dispatch, each era has its own card writer (a Spike 3 one can only empty them)
+    if not is_spike3(output):
+        _take_off(output, names, log)
+        if log:
+            log("The project the starting card carried was taken off: this card carries none.", "info")
+        return True
     from ...core import ext4_grow, pad_temp
     work = pad_temp.mkdtemp(prefix="pad_project_clear_")
     try:
         empty = os.path.join(work, ".empty")
         open(empty, "wb").close()
         jobs = [("%s/%s" % (PB.CARD_DIR, n), empty) for n in sorted(names)]
-        # parity: dispatch, each era has its own card writer
-        if is_spike3(output):
-            _spike3_grow(output, jobs, log)
-        else:
-            off = _p3_offset()
-            epoch = ext4_grow.partition_epoch(output, off)
-            ext4_grow.grow_files_pinned(output, off, jobs, epoch, log=log)
+        _spike3_grow(output, jobs, log)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     if log:
@@ -342,7 +342,7 @@ def _put_settings(output, assets_dir, bundle, rec, log, cancel):
         return ""
     _check(cancel)
     size = PB.bundle_size(bundle)
-    free = _free_bytes(output)
+    free = _room(output)
     if size + HEADROOM > free:
         log("The settings were not put on the card: they need %s and the card has %s free (%s of it kept for the "
             "game's own updates)." % (PB._size_words(size), PB._size_words(free), PB._size_words(HEADROOM)),
@@ -385,6 +385,16 @@ def _free_bytes(output):
     else:
         sp = card_size.read_space(output)
     return int(sp.free) * int(sp.block_size)
+
+
+def _room(output):
+    """The bytes a project may take on *output*: what is free, and what the project the last build left there holds
+    (PAD-2274: a build updated in place), which this one replaces."""
+    free = _free_bytes(output)
+    # parity: a Spike 3 card is always built from the original, so none is there
+    if not is_spike3(output):
+        free += sum(_on_card_sizes(output).values())
+    return free
 
 
 def is_spike3(image):
@@ -494,11 +504,30 @@ def undo_entries(output, rec, out_dir, log):
     return entries, pieces.total
 
 
+def _take_off(output, names, log, jobs=()):
+    """Take the files *names* out of ``/.pad_project`` (and the folder with them, when nothing else goes in), and
+    copy *jobs* on in the same go."""
+    from ...core import ext4_grow
+    off = _p3_offset()
+    epoch = ext4_grow.partition_epoch(output, off)
+    ext4_grow.grow_files_pinned(output, off, list(jobs), epoch, log=log,
+                                remove=["%s/%s" % (PB.CARD_DIR, n) for n in sorted(names)],
+                                rmdirs=() if jobs else [PB.CARD_DIR])
+
+
 def _write(output, bundle, log):
     """Copy every file of *bundle* into ``/.pad_project`` of the games partition of *output*; pieces an earlier
-    Write left there that this bundle does not use are emptied."""
-    from ...core import ext4_grow
+    Write left there that this bundle does not use come off (Spike 3: are emptied), and one that is there already
+    stays (PAD-2274: a piece is named by the SHA-256 of its bytes, so the same name is the same bytes)."""
     have = set(os.listdir(bundle))
+    # parity: dispatch, each era has its own card writer (a Spike 3 one can't take a file off)
+    if not is_spike3(output):
+        there = _on_card_sizes(output)
+        jobs = [("%s/%s" % (PB.CARD_DIR, n), os.path.join(bundle, n)) for n in sorted(have)
+                if n != PB.MANIFEST and not (len(n) == 64 and there.get(n) == os.path.getsize(os.path.join(bundle, n)))]
+        jobs.append(("%s/%s" % (PB.CARD_DIR, PB.MANIFEST), os.path.join(bundle, PB.MANIFEST)))  # last: a whole bundle
+        _take_off(output, set(there) - have, log, jobs)
+        return
     jobs = [("%s/%s" % (PB.CARD_DIR, n), os.path.join(bundle, n)) for n in sorted(have) if n != PB.MANIFEST]
     stale = [n for n in _on_card_names(output) if n not in have]
     empty = None
@@ -507,13 +536,7 @@ def _write(output, bundle, log):
         open(empty, "wb").close()
         jobs += [("%s/%s" % (PB.CARD_DIR, n), empty) for n in stale]
     jobs.append(("%s/%s" % (PB.CARD_DIR, PB.MANIFEST), os.path.join(bundle, PB.MANIFEST)))  # last: a whole bundle
-    # parity: dispatch, each era has its own card writer
-    if is_spike3(output):
-        _spike3_grow(output, jobs, log)
-    else:
-        off = _p3_offset()
-        epoch = ext4_grow.partition_epoch(output, off)
-        ext4_grow.grow_files_pinned(output, off, jobs, epoch, log=log)
+    _spike3_grow(output, jobs, log)
     if empty:
         os.remove(empty)
 
@@ -551,6 +574,15 @@ def _on_card_names(image):
             return [name for name, _node in _bundle_files(r)]
     except Exception:                                   # noqa: BLE001 - not a Stern card, or none there
         return []
+
+
+def _on_card_sizes(image):
+    """``{name: bytes}`` of the files in ``/.pad_project`` of *image*."""
+    try:
+        with _games_tree(image) as r:
+            return {name: int(node["size"]) for name, node in _bundle_files(r)}
+    except Exception:                                   # noqa: BLE001 - not a Stern card, or none there
+        return {}
 
 
 def card_manifest(image):

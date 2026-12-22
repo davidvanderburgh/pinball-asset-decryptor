@@ -419,7 +419,7 @@ function SetPicker({ b, view, onView }) {
 
 function ExtrasCard({ b, onAllies }) {
   const c = b.cfg;
-  return html`<${Card} cls="po-opt" title="Allies and tournament">
+  return html`<${Card} cls="po-opt goto-battle-tourney" title="Allies and tournament">
     <${Check} checked=${c.allies_on} wrap label="Allies"
       title="After picking a fighter, each player picks an ally. The ally comes in by itself to help, when its trigger happens. The card gets a Battle Allies row in the operator menu (On by default)."
       onChange=${(v) => set("allies_on", v)} />
@@ -429,7 +429,7 @@ function ExtrasCard({ b, onAllies }) {
       <span class="small muted">${c.allies[0].length} for player 1, ${c.allies[1].length} for player 2</span>
     </div>` : null}
     <${Check} checked=${c.tournament} wrap label="Tournament"
-      title="Adds a tournament to the battle. On the start menu, press Action on the battle, pick TOURNAMENT with the flippers and press Action again. Without that, the normal battle starts. Each player picks 3 fighters in order and uses one per round. Health is full again each round, and the player who wins more rounds wins. The card gets a Battle Tournament row in the operator menu (On by default)."
+      title="Adds a tournament to the battle. On the start menu, press Action on the battle, pick TOURNAMENT with the flippers and press Action again. Without that, the normal battle starts. The Start menu tab can give it an entry of its own instead. Each player picks 3 fighters in order and uses one per round. Health is full again each round, and the player who wins more rounds wins. The card gets a Battle Tournament row in the operator menu (On by default)."
       onChange=${(v) => set("tournament", v)} />
   <//>`;
 }

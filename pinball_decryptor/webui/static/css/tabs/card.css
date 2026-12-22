@@ -67,19 +67,9 @@
 .c-page .c-wrap { overflow-wrap: anywhere; white-space: pre-wrap; }
 html.bp-640 .c-page .c-ikv { grid-template-columns: minmax(0, 1fr); gap: 0 14px; }
 html.bp-640 .c-page .c-ikv > .k { margin-top: 5px; }
-/* while it is read: the rows it will fill, shimmering */
-.c-page .c-skel { display: flex; flex-direction: column; gap: 9px; }
-.c-page .c-skel-t, .c-page .c-skel-row i { display: block; height: 11px; border-radius: 4px;
-  background: linear-gradient(90deg, var(--panel-3) 0%, var(--panel-3) 35%, var(--accent-soft) 50%, var(--panel-3) 65%, var(--panel-3) 100%);
-  background-size: 300% 100%; animation: c-shimmer 1.5s ease-in-out infinite; }
-.c-page .c-skel-t { width: 26%; height: 13px; margin-top: 4px; }
-.c-page .c-skel-row { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr); gap: 14px; }
-.c-page .c-skel-row i:nth-child(2) { animation-delay: .12s; }
-@keyframes c-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 
 @media (prefers-reduced-motion: reduce) {
   .c-page .c-glass.on > img { animation: none; opacity: 1; }
-  .c-page .c-skel-t, .c-page .c-skel-row i { animation: none; }
 }
 
 /* PAD-435: the open project is another card's (OtherCardNote) */

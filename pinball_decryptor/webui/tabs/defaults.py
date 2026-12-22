@@ -1457,9 +1457,10 @@ class DefaultsTab(TabService):
         names = [o["name"] for o in out]
         if names == self._all_published:
             current = self.get("all") or []
-            for i, item in enumerate(out):
-                if i < len(current) and current[i] != item:
-                    self.set_item("all", i, item)
+            with self.row_batch("all"):
+                for i, item in enumerate(out):
+                    if i < len(current) and current[i] != item:
+                        self.set_item("all", i, item)
         else:
             self.set(all=out)
             self._all_published = names

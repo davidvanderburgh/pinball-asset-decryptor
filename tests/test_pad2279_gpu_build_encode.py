@@ -264,3 +264,42 @@ def test_staging_marks_what_the_card_made(rig, tmp_path, monkeypatch):
                           assets_dir=str(tmp_path))
     entry = vs.StagedCache(str(tmp_path)).entries[slot.rel_path]
     assert entry["enc"] == "gpu"
+
+
+@pytest.mark.parametrize("card", ["stand-in", "real"])
+def test_a_clip_made_ahead_of_the_build_follows_the_option(
+        tmp_path, monkeypatch, card):
+    """PAD-2278's early conversions: the build keeps one the card made while
+    the option is on, and makes it again once it is off."""
+    import shutil
+    from tests import test_pad2278_convert_ahead as ahead
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        pytest.skip("needs ffmpeg")
+    monkeypatch.delenv("PAD_BUILD_ENCODER", raising=False)
+    if card == "stand-in":
+        monkeypatch.setattr(be, "available", lambda _ffmpeg: True)
+        monkeypatch.setattr(be, "encoder_args", lambda info: [
+            "-c:v", "libx264", "-pix_fmt", "yuv420p"])
+        monkeypatch.setattr(be, "level_args", lambda args, info: list(args) + [
+            "-bsf:v", "h264_metadata=sei_user_data=%s+h264_nvenc" % be._MARK])
+    elif not be.available(ffmpeg):
+        pytest.skip("needs an NVIDIA graphics card")
+    real_clip = ahead._clip
+    monkeypatch.setattr(ahead, "_clip", lambda path, secs, size, color:
+                        real_clip(path, secs, "320x180" if color == "red"
+                                  else "640x360", color))
+    before = be._on
+    try:
+        be.set_enabled(True)
+        assets, staging = ahead._project(tmp_path, "video")
+        ahead._ahead("video", assets, staging)
+        assert ahead._build("video", assets, staging) == (2, 0, [])
+        clips = [s.abs_path for s in staging["slots_by_rel"].values()]
+        assert [be.made_by_file(c) for c in clips] == ["gpu", "gpu"]
+        assert ahead._build("video", assets, staging) == (0, 0, [])
+        be.set_enabled(False)
+        assert ahead._build("video", assets, staging) == (0, 2, [])
+        assert [be.made_by_file(c) for c in clips] == ["", ""]
+    finally:
+        be.set_enabled(before)

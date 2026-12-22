@@ -14,7 +14,7 @@
 // Python (webui/modes_jjp.py) owns every decision; this page renders modes.jjp and edits through
 // call(R("set"), key, value).
 
-import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Chip, Note, Empty, Modal, Icon, cx, tip,
+import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Chip, Note, Empty, Modal, Icon, cx, Twist, tip,
          call, mediaUrl, useEnter } from "../core/ui.js";
 import { KindTiles, EnterKey, NameField } from "./modes_new.js";
 import { useModeProgram, useEd, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar,
@@ -804,7 +804,7 @@ function TitleSettings({ j, have }) {
   const [open, setOpen] = useState(false);
   const t = j.title_cfg || {};
   return html`<section class="card jjpm-title-card">
-    <div class="hd" style="cursor:pointer" onClick=${() => setOpen(!open)}><span class="h2">${open ? "▾" : "▸"} Every mode of this game</span>
+    <div class="hd" style="cursor:pointer" onClick=${() => setOpen(!open)}><span class="h2"><${Twist} open=${open} /> Every mode of this game</span>
       <span class="muted small">defaults a mode's own settings override: ${(j.title_keys || []).some((k) => k.startsWith("font") || k.endsWith("color")) ? "fonts, colors, the panel" : "the panel"}${(j.title_keys || []).includes("game_type_at") ? ", and the attract menu's game type picker" : ""}${t.game ? ` - loads only into ${j.game_name || t.game}` : ""}</span></div>
     ${open ? html`<div class="bd">
       ${NS === "jjp" && j.layout ? html`<${ModeLayout} j=${j} screen="title_mode" title="Every mode's screen"

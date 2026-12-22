@@ -297,12 +297,13 @@ def mine_row(entry, key, pending=False, held=False):
 
 
 def view(summary, pending=(), currency="USD", name="", offline=False,
-         country="", region="", mine=()):
-    """What the page renders: the chip, the thermometer, the list, this
+         country="", region="", mine=(), cheered=0):
+    """What the page renders: the chip, the goal bar, the list, this
     install's own entries and the form's remembered choices.  ``summary``
     is the service's answer (or the cached one), ``None`` when nothing has
     ever been fetched; ``mine`` the sent entries with their ids and tokens
-    (newest last)."""
+    (newest last); ``cheered`` the highest milestone this install has
+    already played its celebration for (PAD-2307)."""
     known = bool(summary) and summary.get("total_usd") is not None
     total = float(summary.get("total_usd") or 0) if known else 0.0
     count = int(summary.get("count") or 0) if known else 0
@@ -337,6 +338,19 @@ def view(summary, pending=(), currency="USD", name="", offline=False,
         ladder.append({"usd": m, "text": fmt_short(m), "state": state,
                        "date": when.get(float(m), "") if state == "reached"
                        else ""})
+    # PAD-2307: the newest milestone the total has passed (the window's dot
+    # display shows it), and "cheer" while this install has not yet played
+    # its celebration
+    newest = None
+    for c in ladder:
+        if c["state"] == "reached":
+            newest = {"usd": c["usd"], "text": fmt_usd(c["usd"]),
+                      "date": c["date"]}
+    try:
+        cheered = float(cheered or 0)
+    except (TypeError, ValueError):
+        cheered = 0.0
+    cheer = newest if newest and newest["usd"] > cheered else None
     i_next = next((i for i, c in enumerate(ladder) if c["state"] == "next"),
                   len(ladder))
     ladder = ladder[max(0, i_next - 2):i_next + 3]
@@ -391,6 +405,11 @@ def view(summary, pending=(), currency="USD", name="", offline=False,
         "next_text": fmt_usd(nxt) if nxt else "",
         "next_short": fmt_short(nxt) if nxt else "",
         "reached_text": reached,
+        "to_go_text": ("%s to go" % fmt_usd(max(1, nxt - total)))
+        if known and nxt else "",
+        "to_go_amount": fmt_usd(max(1, nxt - total)) if known and nxt else "",
+        "newest": newest,
+        "cheer": cheer,
         "recent": recent,
         "places": places,
         "map": map_data(summary.get("places") if known else ()),
@@ -561,6 +580,10 @@ def load_cache(path):
     if isinstance(data.get("mine"), list):
         out["mine"] = [m for m in data["mine"]
                        if isinstance(m, dict) and m.get("id")]
+    try:                                  # PAD-2307: the last milestone cheered
+        out["cheered"] = float(data.get("cheered") or 0)
+    except (TypeError, ValueError):
+        pass
     return out
 
 

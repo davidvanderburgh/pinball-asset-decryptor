@@ -4,7 +4,7 @@
 // page renders its flat `rows`.
 
 import { html, useState, useEffect, PageHead, Card, Button, Field, Select, Table, Empty, openMenu, InfoBadge, tip, Icon,
-  call, cx } from "../core/ui.js";
+  call, cx, Twist } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 
 export const css = true;
@@ -78,7 +78,7 @@ export default function CompareTab() {
     { key: "change", label: "Change", width: "minmax(150px,230px)", render: (r) => {
       if (r.kind === "section") {
         return html`<span class="cmp-sec-title"><button type="button" class="cmp-tw" aria-label=${r.shut ? "Expand" : "Collapse"}
-            onClick=${(e) => { e.stopPropagation(); call("compare.toggle_section", r.sec); }}><${Icon} name=${r.shut ? "right" : "down"} /></button>
+            onClick=${(e) => { e.stopPropagation(); call("compare.toggle_section", r.sec); }}><${Twist} open=${!r.shut} /></button>
           <span class="ellip">${r.change}</span></span>`;
       }
       if (r.kind === "head") {

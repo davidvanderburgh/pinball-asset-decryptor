@@ -138,5 +138,5 @@ def test_contents_rows_are_one_column_with_a_small_picture():
     # the hints column is gone: its words are the row's tooltip
     assert 'class="sc-i' not in body
     assert "tip({ head: it.text, lines: [it.info] })" in body
-    assert 'class="sc-pic"><img src=${mediaUrl(it.thumb)}' in body
+    assert 'class="sc-pic"><img src=${thumbUrl(it.thumb, 22, 22, it.tv)}' in body
     assert '"ct-item"' in body

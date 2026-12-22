@@ -35,6 +35,8 @@ class GodotScenes:
         self.cache = {}
         self.renders = 0
         self.error = ""
+        self.wipe = False              # PAD-2298: the page shows the original too
+        self._orig_img = ""
 
     # -- state ---------------------------------------------------------------
     def _push(self, **extra):
@@ -49,6 +51,7 @@ class GodotScenes:
             "nodes": [s.info(n) for n in s.nodes] if s else [],
             "sel": self.sel,
             "img": self._img if s else "",
+            "orig_img": self._orig_img if s else "",
             "origin": list(self._origin) if s else [0, 0],
             "size": list(self._size) if s else [0, 0],
             "screen": list(s.viewport) if s else [0, 0],
@@ -114,8 +117,17 @@ class GodotScenes:
 
     def _render(self):
         s = self.scene
-        img = s.render(self.cache)
-        self._origin = s.bounds()[:2]
+        orig, area = None, s.bounds()
+        if self.wipe:
+            try:
+                orig = G.OriginalScene(self.project, s.rel, self.assets)
+                area = G.union(area, orig.bounds())
+                orig = orig.render(self.cache, area=area)
+            except Exception as e:                       # noqa: BLE001 - the scene itself still shows
+                log.warning("Godot scenes: no original of %s: %s", s.rel, e)
+                orig, area = None, s.bounds()
+        img = s.render(self.cache, area=area)
+        self._origin = area[:2]
         self._size = img.size
         folder = os.path.join(tempfile.gettempdir(), "pad_godot_scenes")
         os.makedirs(folder, exist_ok=True)
@@ -131,8 +143,21 @@ class GodotScenes:
         path = os.path.join(folder, "%s_%d.png" % (key, self.renders))
         img.convert("RGB").save(path, optimize=False, compress_level=1)
         self._img = path
+        self._orig_img = ""
+        if orig is not None:
+            self._orig_img = path[:-4] + "o.png"
+            orig.convert("RGB").save(self._orig_img, optimize=False, compress_level=1)
 
     # -- calls ---------------------------------------------------------------
+    def set_wipe(self, on):
+        """Draw the scene as it came off the card too, for the wipe."""
+        if bool(on) == self.wipe:
+            return
+        self.wipe = bool(on)
+        if self.scene is not None:
+            self._render()
+            self._push()
+
     def pick_project(self, i):
         i = int(i)
         if 0 <= i < len(self.projects) and self.projects[i] != self.project:

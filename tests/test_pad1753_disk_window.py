@@ -152,8 +152,11 @@ def test_the_virtual_disks_are_a_table(tmp_path, monkeypatch):
         assert d["bars"][0]["amount"] == "Not available — WSL is not installed."
 
 
-def test_the_clean_up_rules_are_points_not_a_paragraph(tmp_path):
+def test_the_clean_up_rules_are_points_not_a_paragraph(tmp_path, monkeypatch):
+    from pinball_decryptor.core import host_temp
     from pinball_decryptor.webui import shellx_disk
+    monkeypatch.setattr(host_temp, "usage", lambda: None)
+    monkeypatch.setattr(host_temp, "scan", lambda: [])
     assert len(shellx_disk.AUTO_POINTS) == 5
     assert shellx_disk.AUTO_NOTE == " ".join(shellx_disk.AUTO_POINTS)
     assert all(p.endswith(".") for p in shellx_disk.AUTO_POINTS)
@@ -163,11 +166,10 @@ def test_the_clean_up_rules_are_points_not_a_paragraph(tmp_path):
                  shellx_disk.RECLAIM_SHORT):
         assert len(text) < 200, text
     with web_app(tmp_path, mfr="stern") as w:
-        w.call("shellx.disk_open")
-        d = w.state("shellx")["disk"]
+        d = _scan(w)            # a finished scan: the drive's tile is named for the drive once it is measured
         assert d["auto_points"] == list(shellx_disk.AUTO_POINTS)
         assert [b["label"] for b in d["bars"]] == [
-            "The app's Linux (WSL)", "Windows drive", "Spike 2 card disk"]
+            "The app's Linux (WSL)", "Windows drive (C:)", "Spike 2 card disk"]
 
 
 def test_the_page_never_squeezes_the_list():

@@ -1005,6 +1005,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             self._reselect([first])
             self._load_track(first)
         self._start_change_scan()
+        listed = getattr(self.window, "picks_listed", None)
+        if listed is not None:
+            listed()
         self._probe_metadata_async(scan_id)
         self._screens_async(scan_id, scan_dir)
         self._targets_read()                # the Colors bar's Copy count, asked before this tab had opened
@@ -1101,10 +1104,11 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                 self.ctx.loop.after(250, _poll)
                 return
             self._screens = box["found"]
-            for rel, i in list(self._index.items()):
-                slot = self._by_rel.get(rel)
-                if slot is not None and self._screen_of(rel):
-                    self._put_row(i, self._row(slot))
+            with self.row_batch("rows"):
+                for rel, i in list(self._index.items()):
+                    slot = self._by_rel.get(rel)
+                    if slot is not None and self._screen_of(rel):
+                        self._put_row(i, self._row(slot))
 
         threading.Thread(target=_work, name="video-screens", daemon=True).start()
         self.ctx.loop.after(250, _poll)
@@ -1197,12 +1201,13 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         def _drain():
             if self._scan_id != scan_id:
                 return
-            for _ in range(500):
-                try:
-                    rel, info = q.get_nowait()
-                except queue_mod.Empty:
-                    break
-                self._apply_meta(scan_id, rel, info)
+            with self.row_batch("rows"):
+                for _ in range(500):
+                    try:
+                        rel, info = q.get_nowait()
+                    except queue_mod.Empty:
+                        break
+                    self._apply_meta(scan_id, rel, info)
             if not (done.is_set() and q.empty()):
                 self.ctx.loop.after(100, _drain)
 
@@ -1837,11 +1842,12 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         if self._sort and self._sort[0] == "fit":
             self._refresh_list()
             return
-        for rel in rels:
-            i = self._index.get(rel)
-            slot = self._by_rel.get(rel)
-            if i is not None and slot is not None:
-                self._put_row(i, self._row(slot))
+        with self.row_batch("rows"):
+            for rel in rels:
+                i = self._index.get(rel)
+                slot = self._by_rel.get(rel)
+                if i is not None and slot is not None:
+                    self._put_row(i, self._row(slot))
 
     # -- the chosen-files colour profile (PAD-312) ------------------------
     def _per_file_colour(self):
@@ -2087,10 +2093,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             self._index = {r["rel"]: i for i, r in enumerate(rows)}
             self.set(rows=rows)
             return
-        for i, row in enumerate(rows):
-            if row != self._rows[i]:
-                self._rows[i] = row
-                self.set_item("rows", i, row)
+        with self.row_batch("rows"):
+            for i, row in enumerate(rows):
+                self._put_row(i, row)
 
     def _change_pred(self):
         """MainWindow._change_filter_pred("video")."""

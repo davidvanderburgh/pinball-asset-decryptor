@@ -62,6 +62,9 @@ among it. One mode more changes all three things at once:
 
 ## What this does not change
 
+Since PAD-2274 a build with modes is updated in place too: see
+[pad2274_mode_update.md](pad2274_mode_update.md). As it stood here:
+
 A build that carries modes is always made from the original (item 149: modes
 change the system partition and the manifest's shape). Both builds in the
 ticket carried modes, so the version gate was not what cost them the rebuild;

@@ -52,6 +52,7 @@ from ..modes_pb import PbModesMixin   # PAD-2032: the tab on a Pinball Brothers 
 from ..modes_bof import BofModesMixin   # PAD-2156: the tab on a Barrels of Fun game
 from ..modes_proc import ApModesMixin, CgModesMixin, DpModesMixin, S1ModesMixin   # PAD-2155: American Pinball, Dutch Pinball; PAD-2162: Spike 1
 from .base import TabService, rpc
+from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
 from ...core import pad_temp
 from ...core.hidden_data import bring_in as _bring_in
@@ -490,6 +491,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                  feed_overlay_tip="")
         self.set(project="", project_label="", title_text="", title_note="", no_port="",
                  profile=self._profile_payload(None), mode_shows=[], show_pick={}, rows=[], sel=None, game_rows=[],
+                 mode_groups=[],                                                                  # PAD-2264
                  game_mode=None, title_origin="",
                  cap_text="", new_ok=False, ex_ok=False, dup_ok=False, del_ok=False, copy_ok=False,
                  port_ok=False, port_shown=False, port_word="", port_targets=[],                 # PAD-396
@@ -2781,7 +2783,16 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         sel = ({"slug": str(self._game_mode), "kind": "game"} if self._game_mode is not None else
                {"slug": self._code_slug, "kind": "code"} if self._code_slug else
                {"slug": self._slug, "kind": "form"} if self._slug else None)
-        self.set(rows=rows, sel=sel, game_rows=self._game_rows())
+        self.set(rows=rows, sel=sel, game_rows=self._game_rows(),
+                 mode_groups=MG.load(MP.modes_dir(self.project())) if self.project() else [])
+
+    @rpc
+    def list_group(self, op, args=None):
+        """PAD-2264: a change to the list's folders (core.mode_groups.act): ``set``, ``remove`` or ``move``.
+        Only the list changes: the modes and their order on the card stay as they are."""
+        res = MG.act(MP.modes_dir(self.project()) if self.project() else "", op, args)
+        self.set(mode_groups=res["groups"])
+        return res
 
     @rpc
     def select(self, slug, kind="form"):

@@ -323,6 +323,7 @@ def export_game(project, zip_path, name="", log_cb=None, progress_cb=None, files
             except (KeyError, ValueError, OSError):
                 pass
         # the modes, their loose files and compiled code (Stern projects)
+        from . import mode_groups
         modes_root = os.path.join(project, "modes")
         if os.path.isdir(modes_root):
             MP = _stern_modes()
@@ -348,6 +349,8 @@ def export_game(project, zip_path, name="", log_cb=None, progress_cb=None, files
                     parts.append((member, path))
             for leaf in sorted(os.listdir(modes_root)):
                 path = os.path.join(modes_root, leaf)
+                if mode_groups.is_groups_file(leaf):        # PAD-2264: the folders travel with the modes above
+                    continue
                 if os.path.isfile(path) and not leaf.endswith(".tmp") and not leaf.startswith("."):
                     head["modes_root"].append(leaf)
                     parts.append((MODES_ROOT + leaf, path))

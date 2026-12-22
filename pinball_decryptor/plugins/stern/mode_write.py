@@ -45,6 +45,7 @@ import tempfile
 import threading
 from dataclasses import dataclass, field
 
+from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
 from . import mode_project as MP
 from . import mode_runtime as MR
@@ -3517,7 +3518,7 @@ def modes_fingerprint(project):
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames.sort()
         for name in sorted(filenames):
-            if MN.is_notes_file(name):                  # PAD-2221: notes are not part of the build
+            if MN.is_notes_file(name) or MG.is_groups_file(name):   # PAD-2221, PAD-2264: not part of the build
                 continue
             p = os.path.join(dirpath, name)
             try:
@@ -3554,6 +3555,9 @@ def _assets_fingerprints(assets_dir, apart=None):
         inside = apart is not None and (
             os.path.normcase(os.path.abspath(root)) + os.sep).startswith(apart + os.sep)
         for name in files:
+            if MG.is_groups_file(name) and root == os.path.join(assets_dir, MP.MODES_DIRNAME):
+                # PAD-2264: the list's folders never reach a card
+                continue
             count += 1
             if not inside:
                 r_count += 1

@@ -9,11 +9,11 @@ Routes
   GET  /static/<path>         the page's css, js, fonts, images
   POST /api                   one call: {"m": "ns.method", "a": [...], "k": {...}}
   POST /api/prefs             the page's saved pad.* keys: {"set": {...}, "del": [...]}
-  POST /api/prefs             the page's saved pad.* keys: {"set": {...}, "del": [...]}
   POST /api/reply             a modal's answer: {"id": ..., "v": ...}
   GET  /api/state             the whole UI state and the event number it is at
   GET  /events?since=N        Server-Sent Events after N (or ?poll=1: JSON)
   GET  /media?p=<path>        a local file (audio, video, picture) with Range
+  GET  /thumb?p=&w=&h=        a small copy of a picture file for a list cell (core/thumb_cache.py)
 """
 
 import json
@@ -25,6 +25,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
+from ..core import thumb_cache
 from . import ui_prefs
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -57,6 +58,11 @@ def content_type(path):
 _RANGE = re.compile(r"bytes=(\d*)-(\d*)")
 
 
+def _keep(query):
+    """The Cache-Control for a picture asked for with *query*: kept (and asked about) only when it names a version."""
+    return "no-cache" if (query.get("v") or ["0"])[0] not in ("", "0") else "no-store"
+
+
 class _Handler(BaseHTTPRequestHandler):
     server_version = "PAD"
     protocol_version = "HTTP/1.1"
@@ -82,8 +88,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        for k, v in (headers or {}).items():
+        for k, v in dict({"Cache-Control": "no-store"}, **(headers or {})).items():
             self.send_header(k, v)
         self.end_headers()
         if self.command != "HEAD":
@@ -125,7 +130,9 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._poll_events(query)
             return self._sse(query)
         if path == "/media":
-            return self._media((query.get("p") or [""])[0])
+            return self._media((query.get("p") or [""])[0], _keep(query))
+        if path == "/thumb":
+            return self._thumb((query.get("p") or [""])[0], query)
         if path == "/screen":
             return self._screen()
         return self._send(HTTPStatus.NOT_FOUND, b'{"error":"not found"}')
@@ -259,16 +266,65 @@ class _Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
             pass
 
-    def _media(self, raw_path):
-        path = os.path.normpath(unquote(raw_path or ""))
+    # PAD-2282: a picture's answer names the file it was made from (ETag), so an unchanged one costs a 304. The browser
+    # may keep a copy only when the address says which version it is (&v=, ui.js thumbUrl): within one page a browser
+    # can show its copy for an address without asking, and WebKit does so more readily for no-cache than for no-store.
+    # Sound and video stay no-store: a media player keeps a buffer of its own.
+    def _unchanged(self, etag, keep):
+        """True when the browser's copy is *etag*, and it has been told so."""
+        have = [t.strip() for t in (self.headers.get("If-None-Match") or "").split(",")]
+        if etag not in have and "*" not in have:
+            return False
+        self.send_response(HTTPStatus.NOT_MODIFIED)
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", keep)
+        self.end_headers()
+        return True
+
+    def _thumb(self, raw_path, query):
+        path = os.path.normpath(raw_path) if raw_path else ""
+
+        def side(name):
+            try:
+                return max(16, min(512, int((query.get(name) or ["64"])[0])))
+            except ValueError:
+                return 64
+        w, h = side("w"), side("h")
+        try:
+            st = os.stat(path)
+        except (OSError, ValueError):
+            return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+        keep = _keep(query)
+        etag = '"t%d-%s-%dx%d"' % (thumb_cache.VERSION, thumb_cache.stamp(st), w, h)
+        if self._unchanged(etag, keep):
+            return None
+        data = thumb_cache.get(path, w, h)
+        if data is None:                # small already, moving, or not one Pillow reads
+            return self._media(raw_path, keep, etag)
+        return self._send(HTTPStatus.OK, data, "image/png", {"ETag": etag, "Cache-Control": keep})
+
+    def _media(self, raw_path, keep="no-store", etag=None):
+        path = os.path.normpath(raw_path or "")
+        if not os.path.isfile(path):        # an address quoted twice; a real name with a %41 in it comes first
+            path = os.path.normpath(unquote(raw_path or ""))
         if not path or not os.path.isfile(path):
             return self._send(HTTPStatus.NOT_FOUND, b"not found",
                               "text/plain")
-        size = os.path.getsize(path)
+        st = os.stat(path)
+        size = st.st_size
         ctype = content_type(path)
+        if ctype.startswith("image/"):
+            etag = etag or '"%s"' % thumb_cache.stamp(st)
+            if self._unchanged(etag, keep):
+                return None
+        else:
+            etag = None
         start, end = 0, size - 1
         status = HTTPStatus.OK
         rng = self.headers.get("Range")
+        if_range = self.headers.get("If-Range")
+        if if_range and if_range.strip() != etag:
+            rng = None                  # the rest of a file that has changed since: all of it, from the start
         if rng:
             m = _RANGE.match(rng.strip())
             if m:
@@ -289,7 +345,9 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(length))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", keep if etag else "no-store")
+        if etag:
+            self.send_header("ETag", etag)
         if status == HTTPStatus.PARTIAL_CONTENT:
             self.send_header("Content-Range",
                              "bytes %d-%d/%d" % (start, end, size))

@@ -24,6 +24,9 @@ export function needOf(t) {
   return need === "none" ? undefined : need;
 }
 
+// what each Replace tab lists, in the words of its "Still extracting" banner
+const SOON = { audio: "sounds", video: "videos", images: "pictures", text: "texts" };
+
 // one line per tab for the Select card tab's list
 export const WHAT = {
   partitions: "Browse the card's partitions and copy files off it.",
@@ -81,6 +84,19 @@ export function tabLock(t, ps, key) {
     return { need, short: "Needs an extract: this project is archived.",
       long: ps.name + " is archived, so its extracted files are not on disk and " + tab.charAt(0).toLowerCase() + tab.slice(1)
         + " has nothing to work on. Extract into it again to bring them back: your edits are set aside and restored automatically." };
+  }
+  if (ps.extracting) {
+    // PAD-2280: a Replace tab opens as soon as the running Extract has listed its files
+    if ((ps.open || []).includes(t.ns)) return null;
+    const what = SOON[t.ns];
+    return { need, short: what ? "Still extracting: the " + what + " are not listed yet." : "Still extracting: opens when it has finished.",
+      long: what ? "Still extracting. The " + what + " open as soon as they are ready."
+        : "Still extracting. " + tab + " opens when the Extract has finished." };
+  }
+  if (!ps.extracted && ps.incomplete) {
+    return { need, short: "Needs an extract: the last one did not finish.",
+      long: "The last Extract into " + ps.name + " was stopped before the end, so some files are missing. "
+        + "Extract the card again to use " + tab.charAt(0).toLowerCase() + tab.slice(1) + ". Replacements you chose are kept." };
   }
   if (!ps.extracted) {
     return { need, short: "Needs an extract: nothing is extracted into this project yet.",

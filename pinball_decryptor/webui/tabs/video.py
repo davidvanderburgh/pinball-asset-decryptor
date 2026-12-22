@@ -48,6 +48,7 @@ from .. import compat
 from ...core.video_slots import (LENGTH_FULL, LENGTH_LOOP, LENGTH_STOCK,
                                  LENGTH_STRETCH, length_seconds)
 from .. import look_switches
+from ..live_extract import WAITING, LiveExtractMixin
 from .. import video_helpers as vh
 from ..colour_save import ColourSaveMixin
 from ..video_best import BEST_TIP, BestQualityMixin, image_words
@@ -122,7 +123,7 @@ STOCK_ON_ORIG = ("no replacement assigned: the game's own clip, its color "
                  "profile is on the Original player")
 
 
-class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, UndoMixin,
+class VideoTab(LiveExtractMixin, TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, UndoMixin,
                TabService):
     _tc_kind = "video"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -664,6 +665,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
 
     def invalidate_asset_scans(self, rescan_visible=True):
         """The video part of MainWindow.invalidate_asset_scans."""
+        if rescan_visible and self._live_invalidate():      # PAD-2280
+            return
         if self._scan_dir:
             self._scan_dir_prev = self._scan_dir
         self._scan_dir = ""
@@ -839,12 +842,14 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                 keep = mfr.slot_keep_dirs(path) if mfr else ()
             except Exception:                           # noqa: BLE001
                 keep = ()
+            expected = self._live_expected(path)            # PAD-2280
             try:
                 slots = scan_video_slots(path, roots=roots, exts=exts,
                                          keep_dirs=keep,
                                          probe=False)
             except Exception:                               # noqa: BLE001
                 slots = []
+            slots = self._live_slots(slots, expected)
             if self._scan_id != scan_id:
                 return
             # PAD-446: which slots can play one of several clips at random
@@ -860,7 +865,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                                path, offer)
             self.ctx.loop.post(self._reveal_pending, scan_id)
 
-        self._set_scan_ui(True)
+        if not self._live_take_quiet(scan_id):
+            self._set_scan_ui(True)
         threading.Thread(target=_work, daemon=True,
                          name="video-scan").start()
 
@@ -869,6 +875,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         if self._scan_id != scan_id:
             return
         from ...core import staged_changes
+        quiet = self._live_populate(slots, scan_id, scan_dir)
         self._set_scan_ui(False)
         self._slots = slots
         self._by_rel = {s.rel_path: s for s in slots}
@@ -947,7 +954,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                               if rel in self._by_rel}
             self._variants = {rel: v for rel, v in self._variants.items()
                               if rel in self._by_rel}
-        folder_changed = scan_dir != self._scan_dir
+        folder_changed = scan_dir != self._scan_dir and not quiet
         self._scan_dir = scan_dir
         self._changed = set()
         self._foreign = set()
@@ -974,6 +981,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         if after:
             self._reselect(after[:1])
             self._load_track(after[0])
+        elif quiet and self._current in self._index:
+            pass                            # PAD-2280: it stays, playing or not
         elif view:
             first = self._rows[view[0]]["rel"]
             self._reselect([first])
@@ -1231,7 +1240,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         rels = [s.rel_path for s in self._slots]
         self._change_id += 1
         change_id = self._change_id
-        if not path or not os.path.isdir(path) or not rels:
+        # (PAD-2280: a running Extract writes these files; it is asked at its end)
+        if (not path or not os.path.isdir(path) or not rels
+                or self._live_on()):
             self._changed = set()
             self._foreign = set()
             self._twins = {}
@@ -1529,10 +1540,14 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             length, res = s.duration_str(), s.resolution_str()
             aud = s.info.audio_summary() if s.info else ""
         fmt = vh.fmt_cell(self._mfr_key(), s)
+        waiting = self._is_waiting(rel)
+        if waiting:                                     # PAD-2280
+            length = s.duration_str() if s.duration else "…"
+            res, aud, fmt = "…", "…", WAITING
         conv = self._conv_cell(rel, rep)
         d = os.path.dirname(rel)
         var = self._variants.get(rel) or []
-        return {"rel": rel, "name": os.path.basename(rel),
+        return {"rel": rel, "name": os.path.basename(rel), "w": waiting,
                 # PAD-446: the slot's random clips, and the words for them
                 "var": len(var), "var_tip": self._variants_words(rel),
                 "dir": (d + "/") if d else "",
@@ -2187,7 +2202,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         self._conv_pass += 1
         pass_id = self._conv_pass
         pending = [(self._conv_key(rel, path), rel, path)
-                   for rel, path in sorted(self._assign.items())]
+                   for rel, path in sorted(self._assign.items())
+                   if not self._is_waiting(rel)]        # (asked as it lands)
         pending = [p for p in pending if p[0] not in self._conv_cache]
         if not pending:
             return
@@ -3551,6 +3567,10 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                  if changed and not snap_used
                  else "Original (stock)" if snap_used else "Original")
         self._pane_seq += 1
+        if self._is_waiting(rel):               # PAD-2280
+            opath = None
+            title = ("Original (extracting it next)" if self._live_play == (rel, "orig")
+                     else "Original (not extracted yet)")
         if opath and os.path.isfile(opath):
             orig = self._pane("orig", title, opath,
                               label=os.path.basename(opath))
@@ -3566,6 +3586,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             return
         self._cancel_advance()
         self._current = rel
+        self._live_ask(rel, autoplay)           # PAD-2280
         orig = self._orig_pane(rel)
         pv = dict(self.get("preview") or self._empty_preview())
         pv["rel"] = rel
@@ -4305,6 +4326,48 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         if cb is not None:
             cb(allw)
         return True
+
+    # ==================================================================
+    # PAD-2280: the list while the Extract still runs (live_extract.py)
+    # ==================================================================
+    LIVE_KIND = "video"
+
+    def _live_path(self):
+        return self._assets_path()
+
+    def _live_pick(self, rel):
+        return self._assign.get(rel)
+
+    def _live_slot(self, row):
+        from ...core.video import VideoInfo
+        from ...core.video_slots import VideoSlot
+        path = os.path.join(self._assets_path(), *row.rel.split("/"))
+        return VideoSlot(rel_path=row.rel, abs_path=path,
+                         ext=os.path.splitext(row.rel)[1].lower(),
+                         info=VideoInfo(path, duration=row.duration or 0.0),
+                         size=row.size or 0)
+
+    def _live_filled(self, slot):
+        super()._live_filled(slot)
+        slot.probed = False
+
+    def _live_info(self, path):
+        from ...core.video import detect_video_info
+        return detect_video_info(path)
+
+    def _live_fill(self, rel, size, info, side):
+        slot = self._by_rel.get(rel)
+        if slot is None:
+            return
+        slot.planned, slot.size = False, size
+        self._apply_meta(self._scan_id, rel, info)
+        if rel == self._current:
+            pane = self._orig_pane(rel)
+            self.set(preview=dict(self.get("preview") or self._empty_preview(), orig=pane))
+            self._load_pane_async(pane)
+            if side == "orig":
+                self._play_seq += 1
+                self.set(play={"side": side, "seq": self._play_seq})
 
 
 TAB = VideoTab

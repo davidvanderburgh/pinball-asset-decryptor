@@ -1642,6 +1642,14 @@ class ExtractTab(TabService):
         self._stats_thread = t
         t.start()
 
+    def on_extract_progress(self, feed, fresh):
+        """PAD-2280: open each Replace tab as soon as the running Extract
+        has something to list on it."""
+        told = (feed.finished, tuple(feed.open_kinds()))
+        if told != getattr(self, "_feed_told", None):
+            self._feed_told = told
+            self._publish_extract_state(self._project_folder())
+
     def _publish_extract_state(self, folder):
         """The shell's ``project_state``: the rail greys out (and says why)
         the tabs that need an extract while this project has none."""

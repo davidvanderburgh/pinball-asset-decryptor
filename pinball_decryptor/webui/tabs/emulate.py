@@ -2897,6 +2897,12 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
         return self.window.cb.get("on_stage_pending")
 
     def _stage_pending(self, assets):
+        from ...core.extract_feed import active_feed
+        if active_feed(assets) is not None:
+            self._log("[emulate] not started: the Extract is still running. "
+                      "Start again when it has finished, and your "
+                      "replacements will be in the game.")
+            return False
         stage = self._stage_fn()
         self._preparing = "Applying your replacements…"
         self._post(self._repaint_preparing)

@@ -4,7 +4,8 @@
 // webui/tabs/video.py (every rule, message and file operation lives there).
 
 import { html, Roll, useEffect, useMemo, useRef, useState, PageHead, Button, Field, Check, Seg, Chip,
-         Note, Table, useLanding, Empty, Modal, Icon, Spinner, Select, openMenu, menuOpen, tip, call, cx, mediaUrl }
+         Note, Table, useLanding, Empty, Modal, Icon, Spinner, Select, openMenu, menuOpen, tip, call, cx, mediaUrl,
+         WAITING_TIP }
   from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { LookRow } from "../core/look.js";
@@ -1294,8 +1295,8 @@ export default function VideoTab() {
       render: (r) => (r.rw ? html`<span class=${cx(r.rd && "vid-res-down")} ...${tip(r.rd
         ? { head: RES_TIPS.wri, lines: [{ text: "Smaller than you imported it: the screen never shows more, or the machine can't play more.", tone: "accent" }] }
         : RES_TIPS.wri)}>${r.rw}</span>` : "") },
-    { key: "fmt", label: "Format", width: width("fmt"), sort: "fmt", titleOf: (r) => r.fmt,
-      render: (r) => html`<span class=${r.fmt_bad ? "err-ink" : "dim"}>${r.fmt}</span>` },
+    { key: "fmt", label: "Format", width: width("fmt"), sort: "fmt", titleOf: (r) => (r.w ? undefined : r.fmt),
+      render: (r) => html`<span class=${r.fmt_bad ? "err-ink" : "dim"} ...${r.w ? tip(WAITING_TIP) : null}>${r.fmt}</span>` },
     { key: "aud", label: "Audio", width: width("aud"), sort: "aud", render: (r) => html`<span class="dim">${r.aud}</span>` },
     { key: "keep", label: "Imported size", width: width("keep"), cls: "vid-keepcell", title: KEEP_TIP,
       render: (r) => (!r.kr ? ""
@@ -1481,7 +1482,7 @@ export default function VideoTab() {
           selected=${selected} onSelect=${onSelect} onActivate=${(r) => choose(r.rel)} onContext=${onContext}
           sort=${s.sort} onSort=${(k) => call("video.sort", k)}
           resizable widths=${tuned} onResize=${onResize} style=${`--vid-minw:${Math.round(minWidth)}px`}
-          rowClass=${(r) => cx(r.rep_cls === "stray" && "vid-foreign")}
+          rowClass=${(r) => cx(r.w && "row-waiting", r.rep_cls === "stray" && "vid-foreign")}
           onFileDrop=${(r) => dropOn(r.rel)} landing=${landing}
           empty=${emptyNode} />
       </div>

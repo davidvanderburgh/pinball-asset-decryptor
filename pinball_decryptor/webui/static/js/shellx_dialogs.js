@@ -14,6 +14,8 @@ import { html, useEffect, useRef, useState, Modal, Button, Field, Select, Icon, 
 import { useNs, useEvent } from "./core/store.js";
 import { call } from "./core/rpc.js";
 import { registerDialog, openDialog } from "./core/dialogs.js";
+import { Dmd } from "./shellx_dmd.js";
+import { still } from "./core/motion.js";
 import "./report_board.js";   // window.PADReportBoard (PAD-914)
 
 // ------------------------------------------------------------ helpers
@@ -1140,15 +1142,18 @@ export function ShellxOverlays() {
 // once-only opening after a user's first card write.  Where the shelter is
 // (country, state or province, both optional) feeds the Top places board.
 //
-// The page, with a little casino in it: the total spins in on slot reels,
-// marquee lamps chase around the hero band, a drawn thermometer fills
-// toward the next milestone, the ladder's milestones are lit badges, the
-// top three places stand on a podium that rises in, and an entry landing
-// is a jackpot: the band flashes, the lamps race, paw prints float off the
-// button.  An entry is confirmed before it goes ("Is that right?"), and
-// the Yours list takes one back (the service keeps a token per entry for
-// the app that added it) and refills the form with it.  Colours are the
-// app's tokens, so both themes carry it; prefers-reduced-motion stills it.
+// The page (PAD-2307): a dot-matrix display like a 90s pinball machine's
+// leads it (shellx_dmd.js) and plays the total as a score, the next goal,
+// the newest milestone, the top place and the latest gift; a milestone is
+// celebrated on it once, and an entry landing is its jackpot.  Under it the
+// total on slot reels with the milestone track, then the proof: recent
+// gifts, the top places on a podium, the tile map.  The right column is
+// the giving: the form with quick amounts, the "no money changes hands"
+// note, and the Yours list.  An entry is confirmed before it goes ("Is
+// that right?"), and the Yours list takes one back (the service keeps a
+// token per entry for the app that added it) and refills the form with it.
+// Colours are the app's tokens, so both themes carry it; the display is
+// amber on black in both.  When the app holds still, so does all of it.
 
 // a name's hue for its initials circle: the same name, the same colour
 function nameHue(name) {
@@ -1198,23 +1203,6 @@ function Odometer({ text }) {
     /[0-9]/.test(ch) ? html`<${Reel} digit=${Number(ch)} delay=${90 * n++} />` : html`<span>${ch}</span>`)}</span>`;
 }
 
-function Thermometer({ pct }) {
-  // the tube: x 31..49, y 14..234; the bulb sits on its foot
-  const T = 14, H = 220, X = 31, W = 18;
-  const inner = H - 8;
-  const fill = Math.max(0, Math.min(100, pct || 0)) / 100;
-  const mercH = inner * fill;
-  const mercY = T + 4 + inner - mercH;
-  return html`<svg class="sx-don-therm" viewBox="0 0 80 300" aria-hidden="true">
-    ${[0.25, 0.5, 0.75].map((k) => html`<line class="tick" x1=${X + W + 4} x2=${X + W + 11} y1=${T + 4 + inner * (1 - k)} y2=${T + 4 + inner * (1 - k)} />`)}
-    <rect class="tube" x=${X} y=${T} width=${W} height=${H} rx="9" />
-    <rect class="merc" x=${X + 4} width=${W - 8} rx="5" style=${"y:" + mercY + "px;height:" + (mercH + 40) + "px"} />
-    <circle class="bulb" cx=${X + W / 2} cy=${T + H + 20} r="24" />
-    <circle class="bulb-shine" cx=${X + W / 2 - 8} cy=${T + H + 12} r="5" />
-    <rect class="shine" x=${X + 3} y=${T + 8} width="3" height=${H - 30} rx="1.5" />
-  </svg>`;
-}
-
 // the tile maps: a square per country (the list core/donations.py knows)
 // and per US state, placed roughly where it sits, lit by what was given
 // there.  [column, row].
@@ -1246,62 +1234,15 @@ function TileMap({ tiles, cols, rows, data }) {
       const k = d && top ? Math.max(0.18, Math.sqrt(d.usd / top)) : 0;
       return html`<div class=${"sx-don-tile" + (d ? " lit" : "") + (k > 0.7 ? " hot" : "")} key=${code}
           style=${"grid-column:" + (tiles[code][0] + 1) + ";grid-row:" + (tiles[code][1] + 1) + ";--k:" + k.toFixed(2)}
-          title=${d ? d.label + " · " + d.amount + " · " + d.count + (d.count === 1 ? " donation" : " donations") : ""}>
+          ...${d ? tip(d.label + " · " + d.amount + " · " + d.count + (d.count === 1 ? " donation" : " donations")) : {}}>
         <i></i><span class="notr">${code}</span></div>`;
     })}
   </div>`;
 }
 
-// the playground: a dog chasing a ball past a cat, in ASCII, because a
-// window about animal shelters should have animals in it.  A tick every
-// 170 ms; still under prefers-reduced-motion.
-const PLAY_W = 62, PLAY_H = 3;
-const DOG = [
-  ["      ,_  ", " /\\__/ o\\ ", " \\_/\\_|\\_|"],
-  ["      ,_  ", " /\\__/ o\\ ", " \\_//__// "],
-];
-const CAT = [
-  [" /\\_/\\  ", "( o.o ) ", " > ^ <~ "],
-  [" /\\_/\\  ", "( o.o ) ", " > ^ < ~"],
-  [" /\\_/\\  ", "( O.O ) ", " > ^ <  "],
-];
-const BIRD = ["~v~", "-v-"];
-function putSprite(grid, x, y, lines) {
-  lines.forEach((ln, dy) => {
-    const row = y + dy;
-    if (row < 0 || row >= PLAY_H) return;
-    for (let i = 0; i < ln.length; i++) {
-      const col = x + i;
-      if (col < 0 || col >= PLAY_W || ln[i] === " ") continue;
-      grid[row][col] = ln[i];
-    }
-  });
-}
-function playFrame(t) {
-  const grid = Array.from({ length: PLAY_H }, () => Array(PLAY_W).fill(" "));
-  const lap = 70;                                     // ticks per run across
-  const dogX = -12 + (t % lap);
-  const catX = PLAY_W - 9;
-  const near = dogX + 10 >= catX - 2 && dogX < catX + 4;
-  const ballX = dogX + 13 + ((t >> 1) % 2);
-  const ballY = [0, 1, 2, 1][t % 4];
-  const birdX = PLAY_W - ((t * 2) % (PLAY_W + 30)) + 20;
-  putSprite(grid, birdX, 0, [BIRD[(t >> 2) % 2]]);
-  if (ballX < catX - 1) putSprite(grid, ballX, ballY, ["o"]);
-  putSprite(grid, catX, 0, CAT[near ? 2 : (t >> 3) % 2]);
-  putSprite(grid, dogX, 0, DOG[t % 2]);
-  return grid.map((r) => r.join("")).join("\n");
-}
-function Playground() {
-  const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const [t, setT] = useState(8);
-  useEffect(() => {
-    if (still) return undefined;
-    const id = setInterval(() => setT((n) => n + 1), 170);
-    return () => clearInterval(id);
-  }, []);
-  return html`<pre class="sx-don-play notr" aria-hidden="true">${playFrame(t)}</pre>`;
-}
+// the quick amounts under the amount box: they only fill it in
+const QUICK = [10, 25, 50, 100];
+const QUICK_X = { JPY: 100, MXN: 20, BRL: 5 };
 
 function Avatar({ name }) {
   if (!name || name === "Anonymous") {
@@ -1316,7 +1257,7 @@ function Podium({ places }) {
   const rank = [2, 1, 3];
   return html`<div class="sx-don-podium">
     ${slots.map((p, i) => html`<div class=${"sx-don-step " + cls[i] + (p ? "" : " empty")}>
-      ${p ? html`<span class="who notr ellip" title=${p.where}>${p.where}</span>
+      ${p ? html`<span class="who notr ellip" ...${tip(p.where)}>${p.where}</span>
         <span class="amt mono notr">${p.amount}</span>` : html`<span class="who dim">—</span>`}
       <div class="blk"><span class="mono">${rank[i]}</span></div>
     </div>`)}
@@ -1338,7 +1279,8 @@ function DonationsDialog({ close, auto = false }) {
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState("form");    // form | confirm
   const [added, setAdded] = useState(0);
-  const [hit, setHit] = useState(null);          // the jackpot: "+$30"
+  const [hit, setHit] = useState(null);          // the jackpot: {text: "+$30", held}
+  const [cheer, setCheer] = useState(null);      // the milestone the display is celebrating
   const [mapOf, setMapOf] = useState("world");   // world | us
   const [hist, setHist] = useState(null);        // null, or {rows, total, next, busy, err}
   const loadHistory = async (offset) => {
@@ -1350,9 +1292,16 @@ function DonationsDialog({ close, auto = false }) {
   useEffect(() => { call("shellx.donations_open", auto); }, []);
   useEffect(() => {
     if (!hit) return undefined;
-    const id = setTimeout(() => setHit(null), 2200);
+    const id = setTimeout(() => setHit(null), still() ? 2500 : 9000);   // the display ends it sooner
     return () => clearTimeout(id);
   }, [hit]);
+  // a milestone this install has not seen fall: play it once, and say so
+  // at once, so closing the window mid-show does not play it again
+  useEffect(() => {
+    if (!d.cheer || cheer) return;
+    setCheer(d.cheer);
+    call("shellx.donations_cheered", d.cheer.usd);
+  }, [d.cheer ? d.cheer.usd : 0]);
   const review = () => {
     setErr(null);
     const n = Number(String(amount).replace(/[^0-9.]/g, ""));
@@ -1366,7 +1315,7 @@ function DonationsDialog({ close, auto = false }) {
     setStage("form");
     if (!r) return;                       // the toast said what was wrong
     const n = Number(String(amount).replace(/[^0-9.]/g, ""));
-    setHit("+" + money(n, currency));
+    setHit({ text: "+" + money(n, currency), held: n * ((d.rates || {})[currency] || 1) > (d.hold_over || 299) });
     setAdded((k) => k + 1); setAmount(""); setShelter("");
   };
   const takeBack = async (row) => {
@@ -1397,7 +1346,7 @@ function DonationsDialog({ close, auto = false }) {
           ${hist.rows.map((r, i) => html`<tr key=${i}>
             <td class="muted notr">${r.date}</td>
             <td><${Avatar} name=${r.name} /><span class="notr ellip">${r.name}</span></td>
-            <td class="muted notr ellip" title=${r.where ? r.shelter + " (" + r.where + ")" : r.shelter}>${r.shelter}${r.where ? html` <span class="dim">· ${r.where}</span>` : null}</td>
+            <td class="muted notr ellip" ...${tip(r.where ? r.shelter + " (" + r.where + ")" : r.shelter)}>${r.shelter}${r.where ? html` <span class="dim">· ${r.where}</span>` : null}</td>
             <td class="mono notr">${r.amount}</td></tr>`)}
           ${!hist.rows.length && !hist.busy ? html`<tr><td class="muted" colspan="4">${hist.err || "Nothing reported yet."}</td></tr>` : null}
         </tbody></table>
@@ -1407,79 +1356,91 @@ function DonationsDialog({ close, auto = false }) {
       </div>
     <//>`;
   }
+  // what the dot display plays, and the figures it prints
+  const show = stage === "confirm" ? "confirm" : hit ? "thanks" : cheer ? "celebrate" : "attract";
+  const dmd = {
+    known: !!d.known, totalText: d.total_text || "", toGo: d.to_go_text || "", nextText: d.next_text || "",
+    milestone: d.newest || null, cheer, top: places[0] || null,
+    latest: recent[0] ? { amount: recent[0].amount, where: recent[0].where || recent[0].shelter } : null,
+    amount: money(n || 0, currency), hit: hit ? hit.text : "", held: !!(hit && hit.held),
+  };
+  const showDone = () => { if (hit) setHit(null); else if (cheer) setCheer(null); };
+  const quick = QUICK.map((v) => v * (QUICK_X[currency] || 1));
   return html`<${Modal} title="Donate to an animal shelter" icon="paw" wide onClose=${onClose} cls=${"sx-don " + uid}
     footer=${html`<${Button} kind="ghost" onClick=${() => loadHistory(0)} disabled=${!d.known}>All donations<//>
       <${Button} kind="ghost" onClick=${() => call("shellx.open_github")}
           ...${tip("Opens PAD's page on GitHub. A star there helps other machine owners find the app, and costs nothing.")}><${Icon} name="star" />Star on GitHub<//>
       <span class="grow small dim wrap">${d.offline ? "The total can't be reached right now; this is the last it answered." : ""}</span>
       <${Button} onClick=${() => call("shellx.donations_refresh")}>Refresh<//><${Button} kind="primary" onClick=${close}>Close<//>`}>
-    <div class="sx-don-nomoney" role="note">
-      <${Icon} name="info" />
-      <div><b>No money changes hands here.</b> PAD doesn't take donations, and nothing is charged or processed. You give directly to any animal shelter you choose, on your own terms. This window only keeps a running tally of what people say they gave.</div>
-    </div>
-    <p class="sx-p">${auto ? "Your card is written. " : ""}If PAD saved you money or time, give some of it to an animal shelter near you, then tell me here so it counts toward the tally.</p>
     <div class="sx-don-layout">
-      <div class="sx-don-therm-col">
-        <span class="small muted notr">${d.next_short || ""}</span>
-        <${Thermometer} pct=${d.pct || 0} />
-        <span class="small muted notr">${d.known ? d.last_text : ""}</span>
-      </div>
-      <div class="sx-don-main stack" style="gap:10px">
-        <${Playground} />
-        <div class=${"sx-don-hero" + (hit ? " hit" : "")}>
-          <${Odometer} text=${d.known ? d.total_text : "—"} />
-          <span class="stack" style="gap:2px">
-            <span class="small muted">${d.known ? "raised by PAD users" : "No total yet."}</span>
-            ${d.known ? html`<span class="chip acc sm notr" style="align-self:flex-start">${d.count_text}</span>` : null}
-          </span>
-          ${hit ? html`<span class="sx-don-plus mono notr" key=${added}>${hit}</span>` : null}
-          <span class="sx-don-paw" aria-hidden="true"><${Icon} name="paw" /></span>
-        </div>
-        <span class="small muted sx-don-h">Milestones for the tally</span>
-        <div class="sx-don-steps" role="list" aria-label="Milestones">
-          ${(d.ladder || []).map((c, i) => html`<div class=${"sx-don-step-m " + c.state} role="listitem">
-            ${i ? html`<i class="ln"></i>` : null}
-            <span class="sx-don-dot">${c.state === "reached" ? html`<${Icon} name="check" />` : c.state === "next" ? html`<${Icon} name="paw" />` : html`<b></b>`}</span>
-            <span class="lbl mono notr">${c.text}</span>
-            <span class="sub">${c.state === "reached" ? (c.date ? html`reached <span class="notr">${c.date}</span>` : "reached") : c.state === "next" ? "next up" : "later"}</span>
-          </div>`)}
-        </div>
-        <span class="small muted sx-don-h">Recent</span>
-        <table class="sx-don-list"><tbody>
-          ${recent.length ? recent.map((r) => html`<tr>
-              <td><${Avatar} name=${r.name} /><span class="notr ellip">${r.name}</span></td>
-              <td class="muted notr ellip" title=${r.where ? r.shelter + " (" + r.where + ")" : r.shelter}>${r.shelter}${r.where ? html` <span class="dim">· ${r.where}</span>` : null}</td>
-              <td class="mono notr">${r.amount}</td></tr>`)
-            : html`<tr><td class="muted" colspan="3">${d.known ? "Nothing reported yet. Be the first." : "No entries yet."}</td></tr>`}
-        </tbody></table>
-      </div>
-      <div class="sx-don-side stack" style="gap:10px">
-        ${places.length ? html`<span class="small muted sx-don-h">Top places</span>
-          <${Podium} places=${places} />
-          ${rest.length ? html`<div class="sx-don-places">
-            ${rest.map((p, i) => html`<div class="sx-don-place">
-              <span class="mono dim">${i + 4}</span>
-              <span class="notr ellip" title=${p.where}>${p.where}</span>
-              <div class="sx-bar"><i style=${"width:" + (top ? Math.max(4, Math.round(100 * p.usd / top)) : 0) + "%"}></i></div>
-              <span class="mono notr">${p.amount}</span>
-            </div>`)}
-          </div>` : null}` : null}
-        ${map.world.length ? html`<div class="row sx-don-map-head">
-            <span class="small muted sx-don-h">Map</span>
+      <div class="sx-don-show">
+        <${Dmd} show=${show} data=${dmd} onDone=${showDone}
+          label=${d.known ? "A dot display showing the tally: " + d.total_text + " given to animal shelters." : "A dot display for the tally."} />
+        <div class="sx-don-goal">
+          <div class="sx-don-hero">
+            <${Odometer} text=${d.known ? d.total_text : "—"} />
+            <span class="stack" style="gap:2px">
+              <span class="small muted">${d.known ? "raised by PAD users" : "No total yet."}</span>
+              ${d.known ? html`<span class="chip acc sm notr" style="align-self:flex-start">${d.count_text}</span>` : null}
+            </span>
             <span class="grow"></span>
-            ${map.us.length ? html`<span class="sx-don-map-pick">
-              <${Button} size="sm" kind=${mapOf === "world" ? "primary" : ""} onClick=${() => setMapOf("world")}>World<//>
-              <${Button} size="sm" kind=${mapOf === "us" ? "primary" : ""} onClick=${() => setMapOf("us")}>United States<//>
+            ${d.to_go_amount ? html`<span class="sx-don-togo">
+              <b class="mono notr">${d.to_go_amount}</b>
+              <span class="small muted">to go to reach <span class="notr">${d.next_text}</span></span>
             </span>` : null}
           </div>
-          ${mapOf === "us" && map.us.length
-            ? html`<${TileMap} tiles=${US_TILES} cols=${US_COLS} rows=${US_ROWS} data=${map.us} />`
-            : html`<${TileMap} tiles=${WORLD_TILES} cols=${WORLD_COLS} rows=${WORLD_ROWS} data=${map.world} />`}
-          <span class="small muted">${mapOf === "us" && map.us.length
-            ? (map.us.length + (map.us.length === 1 ? " state" : " states") + " so far. Brighter is more.")
-            : (map.world.length + (map.world.length === 1 ? " country" : " countries") + " so far. Brighter is more.")}${map.elsewhere ? html` <span class="notr">${map.elsewhere.amount}</span> from somewhere else.` : null}</span>` : null}
+          <div class="sx-don-steps" role="list" aria-label="Milestones">
+            ${(d.ladder || []).map((c, i) => html`<div class=${"sx-don-step-m " + c.state} role="listitem">
+              ${i ? html`<i class="ln"></i>` : null}
+              <span class="sx-don-dot">${c.state === "reached" ? html`<${Icon} name="check" />` : c.state === "next" ? html`<${Icon} name="paw" />` : html`<b></b>`}</span>
+              <span class="lbl mono notr">${c.text}</span>
+              <span class="sub">${c.state === "reached" ? (c.date ? html`reached <span class="notr">${c.date}</span>` : "reached") : c.state === "next" ? "next up" : "later"}</span>
+            </div>`)}
+          </div>
+        </div>
+        <div class="sx-don-proof">
+          <div class="sx-don-main stack" style="gap:6px">
+            <span class="small muted sx-don-h">Recent</span>
+            <table class="sx-don-list"><tbody>
+              ${recent.length ? recent.map((r) => html`<tr>
+                  <td><${Avatar} name=${r.name} /><span class="notr ellip">${r.name}</span></td>
+                  <td class="muted notr ellip" ...${tip(r.where ? r.shelter + " (" + r.where + ")" : r.shelter)}>${r.shelter}${r.where ? html` <span class="dim">· ${r.where}</span>` : null}</td>
+                  <td class="mono notr">${r.amount}</td></tr>`)
+                : html`<tr><td class="muted" colspan="3">${d.known ? "Nothing reported yet. Be the first." : "No entries yet."}</td></tr>`}
+            </tbody></table>
+          </div>
+          ${places.length ? html`<div class="sx-don-side stack" style="gap:8px">
+            <span class="small muted sx-don-h">Top places</span>
+            <${Podium} places=${places} />
+            ${rest.length ? html`<div class="sx-don-places">
+              ${rest.map((p, i) => html`<div class="sx-don-place">
+                <span class="mono dim">${i + 4}</span>
+                <span class="notr ellip" ...${tip(p.where)}>${p.where}</span>
+                <div class="sx-bar"><i style=${"width:" + (top ? Math.max(4, Math.round(100 * p.usd / top)) : 0) + "%"}></i></div>
+                <span class="mono notr">${p.amount}</span>
+              </div>`)}
+            </div>` : null}
+          </div>` : null}
+          ${map.world.length ? html`<div class="sx-don-mapcol stack" style="gap:8px">
+            <div class="row sx-don-map-head">
+              <span class="small muted sx-don-h">Map</span>
+              <span class="grow"></span>
+              ${map.us.length ? html`<span class="sx-don-map-pick">
+                <${Button} size="sm" kind=${mapOf === "world" ? "primary" : ""} onClick=${() => setMapOf("world")}>World<//>
+                <${Button} size="sm" kind=${mapOf === "us" ? "primary" : ""} onClick=${() => setMapOf("us")}>United States<//>
+              </span>` : null}
+            </div>
+            ${mapOf === "us" && map.us.length
+              ? html`<${TileMap} tiles=${US_TILES} cols=${US_COLS} rows=${US_ROWS} data=${map.us} />`
+              : html`<${TileMap} tiles=${WORLD_TILES} cols=${WORLD_COLS} rows=${WORLD_ROWS} data=${map.world} />`}
+            <span class="small muted">${mapOf === "us" && map.us.length
+              ? (map.us.length + (map.us.length === 1 ? " state" : " states") + " so far. Brighter is more.")
+              : (map.world.length + (map.world.length === 1 ? " country" : " countries") + " so far. Brighter is more.")}${map.elsewhere ? html` <span class="notr">${map.elsewhere.amount}</span> from somewhere else.` : null}</span>
+          </div>` : null}
+        </div>
       </div>
-      <div class="stack" style="gap:10px;min-width:0">
+      <div class="sx-don-give stack" style="gap:12px">
+        <p class="sx-p sx-don-pitch">${auto ? "Your card is written. " : ""}If PAD saved you money or time, give some of it to an animal shelter near you, then tell me here so it counts toward the tally.</p>
         <div class="card sx-don-form stack" style="gap:8px">
           ${stage === "confirm" ? html`
             <span class="h2">Is that right?</span>
@@ -1498,28 +1459,33 @@ function DonationsDialog({ close, auto = false }) {
               <${Select} value=${currency} options=${d.currencies || ["USD"]} onChange=${setCurrency} width=${84} />
               <${Field} value=${amount} onChange=${setAmount} placeholder="25" mono width=${96} autoFocus bad=${!!err} />
             </div>
+            <div class="sx-don-quick" role="group" aria-label="Quick amounts">
+              ${quick.map((q) => html`<${Button} size="sm" kind=${Number(amount) === q ? "primary" : ""} key=${q}
+                  onClick=${() => { setAmount(String(q)); setErr(null); }}><span class="mono notr">${money(q, currency)}</span><//>`)}
+            </div>
             <${Field} value=${shelter} onChange=${setShelter} placeholder="Shelter (optional)" maxLength=${80} />
             <${Select} value=${country} options=${d.countries || [{ value: "", label: "Country (optional)" }]} onChange=${setCountry} cls="sx-don-country" />
             <${Field} value=${region} onChange=${setRegion} placeholder="State or province (optional)" maxLength=${40} disabled=${!country} />
             <${Field} value=${name} onChange=${setName} placeholder="Your name (optional)" maxLength=${40} />
             <${Check} checked=${showName} onChange=${setShowName} label="Show my name in the list" />
             ${err ? html`<span class="small err-ink">${err}</span>` : null}
-            <${Button} kind="primary" cls="sx-don-cta" onClick=${review} disabled=${busy}>Add to the tally<//>
+            <${Button} kind="primary" cls="sx-don-cta" onClick=${review} disabled=${busy}><${Icon} name="paw" />Add to the tally<//>
             ${added ? html`<span class="small ok-ink">Thank you.</span>` : null}
             <span class="small muted wrap">Honor system. No payment here, and nothing else about you is sent.</span>`}
-          ${added ? html`<div class="sx-don-burst" key=${added} aria-hidden="true">
-            ${[0, 1, 2, 3, 4, 5, 6].map((i) => html`<i style=${"left:" + (8 + i * 13) + "%;animation-delay:" + (i * 70) + "ms;--r:" + ((i % 2 ? 1 : -1) * (10 + i * 7)) + "deg"}><${Icon} name="paw" /></i>`)}
-          </div>` : null}
         </div>
-        ${mine.length ? html`<span class="small muted sx-don-h">Yours</span>
+        <div class="sx-don-nomoney" role="note">
+          <${Icon} name="info" />
+          <div><b>No money changes hands here.</b> PAD doesn't take donations, and nothing is charged or processed. You give directly to any animal shelter you choose, on your own terms. This window only keeps a running tally of what people say they gave.</div>
+        </div>
+        ${mine.length ? html`<div class="stack" style="gap:4px"><span class="small muted sx-don-h">Yours</span>
           <div class="sx-don-mine">
             ${mine.map((m) => html`<div class="sx-don-mine-row" key=${m.key}>
               <span class="mono notr">${m.amount}</span>
-              <span class="small muted ellip notr" title=${m.shelter + (m.where ? " (" + m.where + ")" : "")}>${m.shelter || "an animal shelter"}${m.where ? " · " + m.where : ""}</span>
-              ${m.pending ? html`<span class="chip warn sm">waiting</span>` : m.held ? html`<span class="chip info sm" title="Checked by hand before it counts">in review</span>` : html`<span></span>`}
-              <${Button} kind="ghost" size="sm" icon="x" title="Take it back and fix it" onClick=${() => takeBack(m)} />
+              <span class="small muted ellip notr" ...${tip(m.shelter + (m.where ? " (" + m.where + ")" : ""))}>${m.shelter || "an animal shelter"}${m.where ? " · " + m.where : ""}</span>
+              ${m.pending ? html`<span class="chip warn sm">waiting</span>` : m.held ? html`<span class="chip info sm" ...${tip("Checked by hand before it counts.")}>in review</span>` : html`<span></span>`}
+              <${Button} kind="ghost" size="sm" icon="x" ...${tip("Takes this entry off the tally and puts it back in the form, so you can fix it.")} onClick=${() => takeBack(m)} />
             </div>`)}
-          </div>` : null}
+          </div></div>` : null}
       </div>
     </div>
   <//>`;

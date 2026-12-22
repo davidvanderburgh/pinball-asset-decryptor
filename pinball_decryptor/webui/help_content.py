@@ -171,6 +171,18 @@ HELP_CONTENT = {
             "- Any sample rate or bit depth (16, 24 or 32-bit, float or integer). "
             "Length, rate and volume are fitted for you when you build.",
         ]),
+        ("Voice studio", [
+            "**Voice studio…** makes a callout for the selected sound, without another program.",
+            "- **Type a line**: a voice on this computer speaks it. Pick the voice and "
+            "how fast it talks. The first time, the voices are downloaded; after that "
+            "they work offline.\n"
+            "- **Record**: say it yourself into a microphone, up to two minutes.\n"
+            "- Drag the two handles on the waveform to the part to keep. The arrow keys "
+            "move a handle in small steps.\n"
+            "- **Use in this slot** saves the take in the project's **Voice studio** "
+            "folder and makes it the sound's replacement.\n"
+            "- A name said wrong? Spell it the way it sounds.",
+        ]),
         ("Loudness", [
             "Each replacement is matched to the loudness of the sound it replaces, "
             "so it sits with its neighbours.",

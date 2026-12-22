@@ -246,6 +246,10 @@ def test_the_shell_hands_over_from_bones_to_a_styled_page(browser, tmp_path):
         skel = page.locator("[data-tab-loading]")
         skel.wait_for(timeout=10000)
         assert skel.get_attribute("data-skel") == "audio" and skel.locator("h1").inner_text() == "Audio"
+        for _ in range(100):                                   # the bones can be up before the held request is reported
+            if js:
+                break
+            page.wait_for_timeout(20)
         js.pop().continue_()
         for _ in range(100):
             if css:

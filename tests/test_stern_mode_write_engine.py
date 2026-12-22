@@ -391,7 +391,7 @@ def test_nothing_to_write_without_modes_reads_as_it_always_did():
         "the project's 2 mode(s) (A, B) are left out of this write (why), and "
 
 
-def test_modes_are_built_whole_and_the_build_after_them_too(tmp_path, monkeypatch):
+def test_a_build_with_modes_is_updated_like_any_other(tmp_path, monkeypatch):
     from pinball_decryptor import __version__
     project = tmp_path / "p"
     project.mkdir()
@@ -401,13 +401,11 @@ def test_modes_are_built_whole_and_the_build_after_them_too(tmp_path, monkeypatc
     orig, out = tmp_path / "o.raw", tmp_path / "b.raw"
     prev["stock"] = {"path": os.path.abspath(str(orig))}
     prev["assets"] = str(project)
-    assert engine.build_update_reason(prev, orig, out, str(project)) == \
-        "the last build here carried modes"
+    assert engine.build_update_reason(prev, orig, out, str(project)) is None
     prev.pop("modes")
     assert engine.build_update_reason(prev, orig, out, str(project)) is None
     MP.new_mode(str(project), "KAIJU RUSH")
-    assert engine.build_update_reason(prev, orig, out, str(project)) == \
-        "a build that carries modes is built whole"
+    assert engine.build_update_reason(prev, orig, out, str(project)) is None
 
 
 def _modes_info(tmp_path):

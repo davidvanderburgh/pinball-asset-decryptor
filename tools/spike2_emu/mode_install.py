@@ -330,6 +330,12 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
 
     txt = _clean(ref, card, "before the write")
     free, _total = _free_bytes(card, off, txt)
+    # PAD-2274: what an earlier install left is removed before this one is
+    # written, so its room counts as free (whole blocks, as the files take them)
+    if mk.debugfs_exists(ref, MODE_DIR):
+        bs = mk.ext_block_size(card, off)
+        free += sum(-(-e[5] // bs) * bs for e in mk.debugfs_ls(ref, MODE_DIR)
+                    if e[4] in dict(ALL_FILES) or e[4].endswith(ASSET_SUFFIXES) or scene_name_ok(e[4]))
     payload = {"mode.so": open(so_path, "rb").read()}
     if cfg_path:
         payload["mode.cfg"] = open(cfg_path, "rb").read()

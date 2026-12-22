@@ -26,3 +26,18 @@ def test_buttons_keys_and_dialogs():
     assert js.count("e.preventDefault()") >= 3                            # the browser's own back never runs
     assert 'call("playopts.open_sub", to.sub)' in js and 'call("ui.select_tab", to.tab)' in js
     assert "SETTLE_MS" in js                                              # a jump records where it settles
+
+
+def test_play_options_pages_are_listed_only_while_it_is_open():
+    """PAD-2272: "i expect it to close when i click another main tab (like video modes)"."""
+    shell = _read("shell.js")
+    assert 'cx("rail-subs", subs.length && shell.tab === t.ns && "open")' in shell
+    # "show the sub-menu animating in and out": it slides, and is hidden (not just flat) once closed
+    with open(os.path.join(os.path.dirname(JS), "css", "app.css"), encoding="utf-8") as f:
+        css = f.read()
+    box = css[css.index(".rail .rail-subs {"):]
+    box = box[:box.index("}")]
+    assert "transition: grid-template-rows" in box and "visibility: hidden" in box
+    assert "@media (prefers-reduced-motion: reduce) { .rail .rail-subs { transition: none; } }" in css
+    # clicked from another tab, with its list closed, it still opens its own page and not the page left last
+    assert 'subs.length ? call("playopts.open_sub", "") : call("ui.select_tab", t.ns)' in shell

@@ -83,6 +83,36 @@ def _notes_tab(page):
     return False
 
 
+def _tab_key(page, box):
+    """Tab in the notes box, with real key presses: what the box holds and who has the focus after each."""
+    keep = box.input_value()
+
+    def said(what):
+        print("tab key: %-34s %r focus=%s" % (what, box.input_value(), page.evaluate("document.activeElement.className")),
+              flush=True)
+    box.fill("one\ntwo\nthree")
+    box.click()
+    page.keyboard.press("Control+Home")
+    page.keyboard.press("Tab")
+    said("Tab at the start")
+    page.keyboard.press("Control+z")
+    said("Ctrl+Z")
+    page.keyboard.press("Control+a")
+    page.keyboard.press("Tab")
+    said("Tab, all selected")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Shift+Tab")
+    said("Tab, Shift+Tab, all selected")
+    page.keyboard.press("Control+z")
+    page.keyboard.press("Control+z")
+    page.keyboard.press("Control+z")
+    said("Ctrl+Z three times")
+    page.keyboard.press("Escape")
+    page.keyboard.press("Tab")
+    said("Esc, Tab")
+    box.fill(keep)
+
+
 def stern(tree, out_dir, prefix):
     sys.path.insert(0, tree)
     from pinball_decryptor.plugins.stern import mode_project as MP
@@ -115,6 +145,10 @@ def stern(tree, out_dir, prefix):
                                        ("code_mode", code_slug, "code")):
                 api("modes.select", slug, kind)
                 time.sleep(3)
+                if screen == "code_mode":
+                    page.get_by_role("tab", name="Code", exact=True).click()
+                    time.sleep(1.5)
+                    _tab_key(page, page.locator("textarea.ce-ta").first)
                 if page.get_by_role("tab", name="Notes", exact=True).count():
                     api("modes.notes_save", NOTES.replace("Ramp Frenzy", slug.replace("_", " ").title()))
                     time.sleep(1)
@@ -173,6 +207,13 @@ def jjp(tree, out_dir, prefix):
             # the typed path: words typed in the box are kept on disk by themselves, a moment after typing stops
             box = page.locator("textarea.mode-notes-text")
             if box.count():
+                box.click()
+                page.keyboard.press("Control+End")
+                for ch in "\n\nShots\n\tLeft ramp\n\t\t250,000 each\n\tRight orbit\n\t\tcollects the bonus":
+                    page.keyboard.press("Tab") if ch in "\t" else page.keyboard.type(ch)
+                time.sleep(1.5)
+                page.screenshot(path=os.path.join(out_dir, "%s_tab_key.png" % prefix))
+                _tab_key(page, box)
                 box.click()
                 page.keyboard.press("Control+End")
                 page.keyboard.type("\nTyped in the box.")

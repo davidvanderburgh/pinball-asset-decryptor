@@ -257,7 +257,7 @@ def test_the_jjp_tab_publishes_the_folders_and_still_seeds_a_new_title(tmp_path,
 
 # ---------------------------------------------------------------- the page
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
-def test_the_list_puts_folders_first_and_keeps_the_card_order_inside():
+def test_the_list_puts_folders_first_and_keeps_the_rows_order_inside():
     src = (JS / "tabs" / "modes_groups.js").read_text(encoding="utf-8")
     start = src.index("export function arrange(")
     fn = src[start:src.index("\n}\n", start) + 3]

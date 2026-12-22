@@ -32,6 +32,7 @@ from ..vmodes_machine import VmMachineMixin
 from ...core.video_mode import sound as SND
 from ...core.hidden_data import bring_in as _bring_in
 from ...core import mode_notes as MN
+from ...core import name_order as NO   # PAD-2265
 
 log = logging.getLogger(__name__)
 
@@ -310,6 +311,7 @@ class VideoModesTab(VmMachineMixin, TabService):
                               "pictures": len((doc.get("assets") or {}).get("pictures") or []), "broken": ""})
             except (OSError, ValueError) as e:
                 modes.append({"slug": slug, "title": slug, "pictures": 0, "broken": str(e)[:300]})
+        modes = NO.by_name(modes, lambda m: m["title"])      # PAD-2265
         self.set(project=folder, available=True, why="", modes=modes)
         slug = self._slug if any(m["slug"] == self._slug for m in modes) else (modes[0]["slug"] if modes else "")
         self._open(slug)

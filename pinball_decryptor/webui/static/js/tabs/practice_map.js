@@ -44,8 +44,10 @@ const placeOf = (n, m) => {
   const scr = (m && m.screen) || {}, tags = tagsOf(n, m);
   const has = (k) => (function walk(x, d) { return x && (x.kind === k || (d < 8 && (x.items || []).some((y) => walk(y, d + 1)))); })(n, 0);
   if (tags.includes("coop") && !scr.coop_on) return { go: { tab: "playopts", sub: "coop", sel: ".goto-coop-play", ms: 3000 }, words: "Co-op & Teams in Play options (co-op is off)" };
-  if (has("flipper")) return { go: { tab: "playopts", sub: "flipper", sel: ".goto-flipper", ms: 3000 }, words: "Flipper Techniques in Play options" };
-  const links = linksOf(n, m);
+  if (needsIn(n, m) === "battle") return { go: { tab: "playopts", sub: "battle", sel: ".goto-battle", ms: 3000 }, words: "Split Flipper Battle in Play options (it is off)" };
+  if (has("flipper") || (has("time") && !m.flipper)) return { go: { tab: "playopts", sub: "flipper", sel: ".goto-flipper", ms: 3000 }, words: "Flipper Techniques in Play options" };
+  if (scr.topper_game && n.game === scr.topper_game) return { go: { tab: "defaults", sel: ".dflt-card-topper", ms: 3000 }, words: "the topper, on the Defaults tab" };
+  const links = tags.every((t) => ["standard", "competition", "challenge"].includes(t)) ? [] : linksOf(n, m);   // the game's own: always on
   return links.length ? { go: { tab: "svcmenu", sel: links.map((l) => ".sm-key-" + l[0]).join(", "), ms: 5000 },
     words: links.map((l) => l[1]).join(", ") + " on the Service menu tab" } : null;
 };
@@ -116,9 +118,31 @@ function boxIcon(n) {
 }
 
 // the machine lists only what has something to start or show in it
+// Simon (2026-12-22: "we must be consistent with behaviour"): what a box needs that is not switched on ("" when it has
+// it all) - it may stand on the map ready, but the card leaves it out until then, as on the Service menu tab
+const NEEDS = {
+  practice: "Practice Mode is off (Service menu tab)",
+  flipper: "Flipper Techniques is off (Play options > Flipper Techniques)",
+  coop: "Co-op is off (Play options > Co-op & Teams)",
+  battle: "Split Flipper Battle is off (Play options > Split Flipper Battle)",
+};
+function needsOf(node, m) {
+  const scr = m.screen || {};
+  if (node.len || node.of) return "";                   // a length of a timed entry: its entry's
+  if (node.kind === "time") return !m.flipper ? "flipper" : m.practice ? "" : "practice";
+  if (node.kind === "mode" || node.kind === "hold") return m.practice ? "" : "practice";
+  if (node.kind === "coop") return scr.coop_on || GAME_OWN(node.game || "coop") ? "" : "coop";
+  if (node.kind === "pmode") return scr.battle && !scr.battle.on && (node.orig || node.name) === scr.battle.name ? "battle" : "";
+  return "";
+}
+function needsIn(node, m) {                             // a folder's: what all it holds waits for
+  if (!(node.items || []).length) return needsOf(node, m);
+  for (const n of node.items) { const w = needsIn(n, m); if (w) return w; }
+  return "";
+}
+const notOnTip = (node, m) => { const w = needsIn(node, m); return w ? `${NEEDS[w]}, so the card leaves it out. It is ready here for when you switch it on.` : ""; };
 function listed(node, m) {
-  if (node.kind === "hold" || node.kind === "coop" || node.kind === "pmode" || node.kind === "mode") return true;
-  if (node.kind === "time") return !!m.flipper;          // Flipper Techniques off: the card has none
+  if (["hold", "coop", "pmode", "mode", "time"].includes(node.kind)) return !needsOf(node, m);
   const kids = filledKids(node, m);
   if (kids) return kids.length > 0;
   return (node.items || []).some((n) => listed(n, m));
@@ -202,7 +226,7 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
   const styleAt = (folders) => (folders.length ? folders[folders.length - 1].style : opts.top_style) || opts.style;
   const levelOf = (folders) => {
     const kids = folders.length
-      ? kidsOf(folders[folders.length - 1], m).filter((n) => !n.kind || n.kind === "time" || n.kind === "mode" || listed(n, m))
+      ? kidsOf(folders[folders.length - 1], m).filter((n) => !n.kind || listed(n, m))
       : tree.filter((n) => listed(n, m));
     return styleAt(folders) !== "step" ? [...kids, backRow] : kids;   // Step through with BACK and the List: BACK last
   };
@@ -297,7 +321,7 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
   const bigLine = inside ? openF.name : topShown;
   // Simon (2026-12-18: "What I should see is that with it's first option below it"): a folder shows its first option
   // under its name (pad_mode_runtime.c frame_first_in)
-  const firstOf = (f) => { const k = kidsOf(f, m).filter((x) => !x.kind || x.kind === "time" || x.kind === "mode" || listed(x, m)); return k.length ? k[0].name : ""; };
+  const firstOf = (f) => { const k = kidsOf(f, m).filter((x) => !x.kind || listed(x, m)); return k.length ? k[0].name : ""; };
   const smallLine = inside ? topShown : opens ? firstOf(cur) : second;
   // Simon (2026-12-18: "we should not show the sub folders help text until we are within that folder. Outside it should
   // show the parent folders help text"): a folder not yet opened shows the open folder's help (pad_mode_runtime.c
@@ -398,7 +422,7 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
     const scrolls = list.length > rows;
     const icon = (kd) => (kd === "folder" ? html`<${Icon} name="folder" />` : kd === "entry" ? html`<${Icon} name="play" />`
       : kd === "back" ? html`<${Icon} name="undo" />` : html`<span class="pm-l-ring"></span>`);
-    const countOf = (n) => (opensAt(n) ? kidsOf(n, m).filter((x) => !x.kind || x.kind === "time" || x.kind === "mode" || listed(x, m)).length : 0);
+    const countOf = (n) => (opensAt(n) ? kidsOf(n, m).filter((x) => !x.kind || listed(x, m)).length : 0);
     const cols = scr.colors || {};
     const vars = Object.keys(cols).map((k) => `--c-${k}:${cols[k]}`).join(";");
     const lp = ((m.options || {}).pos || {}).list || [0, 0];   // (Simon, 2026-12-18: where the owner moved the panel)
@@ -1360,6 +1384,7 @@ export function PracticeMap({ m }) {
     if (drag.kind === "unused") {
       nu = unused.filter((x) => x !== drag.node);
       moved = copy(drag.node);
+      delete moved.auto;                               // Simon (2026-12-22): PAD's docked GAME MODES is the owner's now
     } else if (drag.kind === "node") {
       moved = atPath(next, pathOf(tree, drag.node));
       const f = find(next, moved); f.list.splice(f.i, 1);
@@ -1387,7 +1412,7 @@ export function PracticeMap({ m }) {
     const next = copy(tree);
     const n = atPath(next, pathOf(tree, node));
     const f = find(next, n); f.list.splice(f.i, 1);
-    commit(next, null, [...unused, n]);
+    commit(next, null, [...unused.filter((u) => !u.auto), n, ...unused.filter((u) => u.auto)]);
   };
   const rename = (node, text) => {
     const name = nameOf(text, node.kind === "mode" || node.kind === "time" || node.kind === "pmode" ? 39 : lim.name);
@@ -1440,7 +1465,10 @@ export function PracticeMap({ m }) {
   const rootY = Math.max(0, Math.min((y - (MAP.row - MAP.tileH)) / 2 - MAP.pageH / 2, 140));
   const H = Math.max(y, 90);
   // each entry's box as wide as the longest name in the column needs (as on the Service menu map)
-  const tW = widest(tiles.map((t) => (t.gen ? t.gen.name : t.node.name)), MAP.tW, TILE_CHROME);
+  // Simon (2026-12-22): room for the name beside its drop-downs (92 px each, playopts.css .pm-coop-pick) - STANDARD and
+  // CHALLENGE were squeezed out of boxes no wider than a plain entry's
+  const picksOf = (n) => (n.kind === "coop" ? (n.game === "comp" ? 1 : 2) : n.kind === "time" ? 2 : n.kind === "hold" ? 1 : 0);
+  const tW = tiles.reduce((w, t) => { const n = t.gen || t.node; return Math.max(w, widest([n.name], 0, TILE_CHROME + 97 * picksOf(n))); }, MAP.tW);
   const W = tileX + tW + 4;
   const [fitRef, fit] = useFit(W);
   const nodeAt = new Map(nodes.map((q) => [q.node, q]));
@@ -1734,7 +1762,7 @@ export function PracticeMap({ m }) {
       <p>Move the whole folder to Not used instead? It is left off the card until you put it back.</p>
     <//>`;
   const topStyle = (m.options || {}).top_style || (m.options || {}).style || "step";
-  const countOf = (n) => kidsOf(n, m).filter((x) => !x.kind || x.kind === "time" || x.kind === "mode" || listed(x, m)).length;
+  const countOf = (n) => kidsOf(n, m).filter((x) => !x.kind || listed(x, m)).length;
   return html`<div>
     ${askEl}
     <${Card} cls="sm-board-card pm-board" title="Arrange the menu" sub="Drag a box to move it. Click a box to see it on the machine."
@@ -1750,7 +1778,7 @@ export function PracticeMap({ m }) {
         <${Button} cls="sm-jump-btn" onClick=${() => jumpTo(".pm-hero")}
           title="Show the menu as the player will see it.">See it on the machine ↓<//>
         <${Button} size="sm" kind="ghost" icon="refresh" onClick=${() => { remember(); call("attractmenu.set_practice_layout", false); }}
-          title="PAD's plain menu: the game's modes in a GAME MODES folder, and the Flipper Techniques lengths in their own folder when it is on.">Automatic layout<//>
+          title="The start menu as the game lists it, with what is switched on: Practice Mode's GAME MODES folder, Flipper Techniques and co-op. Everything else is in Not used.">Automatic layout<//>
         <${Button} size="sm" kind="ghost" icon="list" cls=${m.example ? "sm-example-on" : ""}
           onClick=${() => { remember(); call("attractmenu.set_practice_layout", true); }}
           title=${(m.example ? "The menu is laid out as the example now. It is only an example: arrange it for your own card before a Write.\n\n" : "")
@@ -1807,7 +1835,7 @@ export function PracticeMap({ m }) {
             return html`<div key=${"p" + fullOf(n)} draggable=${edit !== n}
                 class=${cx("mm-node mm-page", d > 1 && "mm-sub", ring(n), flash === n && "flash", drag && drag.node === n && "dragging", isSel(n) && "pm-picked", bad && "pm-bad", !listed(n, m) && "pm-unlisted")}
                 style=${{ left: colX[col] + "px", top: q.y + "px", width: colW[col] + "px", "--pc": q.c }}
-                title=${bad || (!listed(n, m) ? "It is empty, so the machine does not show it." : KIND_TIP[n.kind])}
+                title=${bad || (!listed(n, m) ? notOnTip(n, m) || "It is empty, so the machine does not show it." : KIND_TIP[n.kind])}
                 onClick=${() => show(n)} ...${grab({ kind: "node", node: n })} ...${target(n)} ...${hoverOn({ node: n })}>
               ${boxIcon(n)}
               ${nameEl(n)}
@@ -1828,8 +1856,8 @@ export function PracticeMap({ m }) {
             const style = { left: tileX + "px", top: t.y + "px", width: tW + "px", "--pc": t.parent ? t.c : ROOT_COLOUR };
             const n = t.node, bad = problems[fullOf(n)];
             return html`<div key=${t.id} draggable=${edit !== n}
-                class=${cx("mm-tile", flash === n && "flash", drag && drag.node === n && "dragging", ring(n), isSel(n) && "pm-picked", bad && "pm-bad")}
-                style=${style} title=${bad || (n.kind === "time" && !m.flipper ? "Flipper Techniques is off, so the card leaves this length out. Switch it on in Play options > Flipper Techniques." : n.kind !== "hold" ? KIND_TIP[n.kind] : (n.times || []).length ? "A timed practice. The player picks a length and gets a ball save for it." : KIND_TIP.hold)}
+                class=${cx("mm-tile", flash === n && "flash", drag && drag.node === n && "dragging", ring(n), isSel(n) && "pm-picked", bad && "pm-bad", needsOf(n, m) && "pm-unlisted")}
+                style=${style} title=${bad || (needsOf(n, m) ? notOnTip(n, m) : n.kind !== "hold" ? KIND_TIP[n.kind] : (n.times || []).length ? "A timed practice. The player picks a length and gets a ball save for it." : KIND_TIP.hold)}
                 onClick=${() => show(n)} ...${grab({ kind: "node", node: n })} ...${target(n)} ...${hoverOn({ node: n })}>
               ${boxIcon(n)}
               ${nameEl(n)}
@@ -1869,10 +1897,12 @@ export function PracticeMap({ m }) {
             </div>
           </div>
           <div class=${cx("mm-pool mm-off", ring("unused"))} ...${target("unused")}
-              title="Drop anything here to leave it off the card. Drag it back onto the map to use it again.">
+              title="Everything else this start menu can have. Drag it onto the map to use it. Drop a box here to leave it off the card.">
             <div class="mm-pool-hd"><b>Not used</b> <span class="small muted">${unused.length}</span></div>
             ${unused.map((u, k) => html`<div key=${"u" + k} class=${cx("mm-tile in-off", placeOf(u, m) && "pm-off-link")} draggable=${true} style=${{ "--pc": OFF_COLOUR }}
-                title=${(u.kind === "folder" ? "A folder, with what is in it. Drag it onto the map to use it again."
+                title=${(u.kind === "coop" && scr.topper_game && u.game === scr.topper_game ? "The game lists this challenge only with a topper fitted. Drag it onto the map to list it on this card."
+                  : needsIn(u, m) ? `${NEEDS[needsIn(u, m)]}. You can still drag it onto the map to have it ready.`
+                  : u.kind === "folder" ? "A folder, with what is in it. Drag it onto the map to use it again."
                   : u.kind === "mode" ? "One of the game's own modes, left off the card. Drag it onto the map to use it again."
                   : "An entry. Drag it onto the map to use it again.") + placeTip(u, m)}
                 onClick=${() => showPlace(u, m)}
@@ -1880,7 +1910,7 @@ export function PracticeMap({ m }) {
               ${boxIcon(u)}
               <span class="mm-name">${u.name}</span>
               ${u.kind === "folder" && (u.items || []).length ? html`<span class="small muted" title="What it holds">${u.items.length}</span>` : null}
-              ${u.kind === "mode" ? null : html`<button type="button" class="mm-x" onClick=${(e) => { e.stopPropagation(); forget(u); }}
+              ${u.kind === "mode" || u.auto ? null : html`<button type="button" class="mm-x" onClick=${(e) => { e.stopPropagation(); forget(u); }}
                 title="Delete it, and all it holds. Undo puts it back.">×</button>`}
             </div>`)}
           </div>

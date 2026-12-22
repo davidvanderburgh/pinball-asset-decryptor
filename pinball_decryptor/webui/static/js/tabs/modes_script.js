@@ -10,6 +10,7 @@
 // in it too (modes.js CodePane), so C no longer needs the OS's editor.
 
 import { html, useEffect, useRef, useState, Button, Note, tip, cx, call } from "../core/ui.js";
+import { tabKey } from "../core/tabkey.js";
 import { hatTemplates, hatLabel, stmtTemplates, stmtLabel } from "./modes_blocks.js";
 
 const READ_MS = 450;
@@ -106,22 +107,8 @@ export function CodeEditor({ text, lang, err, onInput, onKey, taRef, label }) {
   useEffect(sync);
   const key = (e) => {
     if (onKey && onKey(e)) return;
-    if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      e.preventDefault();
-      const el = e.currentTarget;
-      const [a, b] = [el.selectionStart, el.selectionEnd];
-      const v = el.value;
-      if (e.shiftKey) {                                       // take one indent off the line
-        const ls = v.lastIndexOf("\n", a - 1) + 1;
-        const n = v.slice(ls, ls + TAB.length).match(/^ */)[0].length;
-        if (!n) return;
-        onInput(v.slice(0, ls) + v.slice(ls + n));
-        requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = Math.max(ls, a - n); });
-        return;
-      }
-      onInput(v.slice(0, a) + TAB + v.slice(b));
-      requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = a + TAB.length; });
-    } else if (e.key === "Enter" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    if (tabKey(e, TAB)) return;
+    if (e.key === "Enter" && !e.ctrlKey && !e.altKey && !e.metaKey) {
       // the new line keeps the indent, one more after a line ending in ":" or "{"
       e.preventDefault();
       const el = e.currentTarget;

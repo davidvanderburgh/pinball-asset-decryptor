@@ -1828,6 +1828,13 @@ HELP_CONTENT = {
             "to play. Lay out everything on it here: the game's own entries, co-op's games and your own folders, and "
             "set how long it waits before it closes.",
         ]),
+        ("What is on the map", [
+            "Until you lay it out yourself, the map is the game's own menu (STANDARD, COMPETITION and CHALLENGE on "
+            "Godzilla), plus what you have switched on. Everything else the menu can have waits in **Not used**: drag "
+            "it onto the map to use it.",
+            "A box whose setting is off can be placed early. It shows dimmed, and the card leaves it out until you "
+            "switch the setting on.",
+        ]),
         ("Countdown", [
             "The menu closes on its own after a few seconds (10 on Godzilla). Pick from 10 to 60 seconds. The count "
             "starts again at each flipper press.",
@@ -4457,6 +4464,8 @@ PREVIEW_HELP = {
              "- Notes save as you type. They go with the mode when you duplicate it, copy it "
              "or save it to a file. The game never reads them, so changing them never "
              "rebuilds the mode.\n"
+             "- Tab indents, and Shift+Tab takes an indent off. With several lines selected, "
+             "both move all of them. Press Esc and then Tab to leave the box.\n"
              "- A video mode has its Notes at the bottom of its page on the Video modes tab."),
             ("Folders",  # PAD-2264
              "- The folder button above the modes makes a folder: name it and tick the modes "
@@ -4483,6 +4492,8 @@ PREVIEW_HELP = {
                              "ball, points so far, seconds left, sums, compare, and, or, not."}]},
                 "- Drag a block from the left into a script, or press it to add it to "
                 "the script picked last. A stack's own + adds one too.\n"
+                "- The arrow on a palette group, a section or a script folds it. **Expand all** and "
+                "**Collapse all** do the whole palette or workspace.\n"
                 "- A variable holds a number for each player, and goes back to 0 each "
                 "ball, each time the mode starts, or each game.\n"
                 "- Every change saves itself; the line at the top says what is left to fix.\n"

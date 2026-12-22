@@ -182,7 +182,7 @@ def test_the_tab_opens_the_selected_games_title(tmp_path, modes_home):
     t.bof_refresh()
     st = t.state["bof"]
     assert st["on"] and st["ns"] == "bof" and st["label"] == WIN and st["maker"] == "Barrels of Fun"
-    assert [m["file"] for m in st["modes"]] == ["1_spirit_rush.mode", "2_seance_frenzy.mode"]
+    assert [m["file"] for m in st["modes"]] == ["2_seance_frenzy.mode", "1_spirit_rush.mode"]      # PAD-2265: by name
     assert st["check"]["ok"] and st["video_ok"] is False
     assert "skillshot" in st["names"]["in_place"]
     b = st["build"]

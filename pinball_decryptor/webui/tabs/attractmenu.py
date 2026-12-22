@@ -23,6 +23,7 @@ class AttractMenuTab(TabService):
 
     def __init__(self, window):
         super().__init__(window)
+        self._read_cards = set()                            # the renamed cards read (or being read) for their game
         self.set(project="", practice={}, startmenu={}, game_text={},
                  none_why="Open or extract a Stern Spike 2 card project first (Extract tab): the menu is the project's.")
 
@@ -42,9 +43,34 @@ class AttractMenuTab(TabService):
         if po is None or not project:
             self.set(project="", practice={}, startmenu={}, game_text={})
             return
+        self._read_card(project)
         links = self._links(project)
         self.set(project=project, practice=po._practice(project, links.get("challenges")),
                  startmenu=po._start_menu(project), game_text=self._game_text(project), links=links)
+
+    def _read_card(self, project):
+        """Simon (2026-12-22): a renamed card's file name does not say its game, so the menu showed STANDARD alone until
+        another tab had read the card: its own index is read once, off the UI loop (it opens the image), then the tab
+        is drawn again."""
+        import threading
+        from ...plugins.stern import mode_project as MP
+        try:
+            card = MP.project_card(project)
+            image = card.image if card is not None and not card.game_dir else ""
+        except Exception:                                   # noqa: BLE001 - no card recorded: nothing to read
+            return
+        if not image or image in self._read_cards or MP.probed_card_title(image) is not None:
+            return
+        self._read_cards.add(image)
+        work = threading.Thread(target=MP.probe_card_title, args=(image,), daemon=True, name="startmenu-card-probe")
+
+        def wait():
+            if work.is_alive():
+                self.ctx.loop.after(250, wait)
+            elif self.shown():
+                self.publish()
+        work.start()
+        self.ctx.loop.after(250, wait)
 
     # ---- Simon (2026-12-16: "The new work we are doing should read from anything existing in the attract area"): what
     # other tabs set that touches this menu - the Attract tab's flipper code and its clips (PAD-1746), its hidden

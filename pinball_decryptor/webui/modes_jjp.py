@@ -41,6 +41,7 @@ import time
 
 from ..core import mode_groups as MG   # PAD-2264
 from ..core import mode_notes as MN
+from ..core import name_order as NO   # PAD-2265
 from ..plugins.jjp import custom_modes as CM
 from ..plugins.jjp import score_feed as JSF
 from ..plugins.jjp import machinestick as MS
@@ -178,7 +179,7 @@ class JjpModesMixin:
             st["title"] = title
             st["can_run"] = bool(title and title["can_run"])
             if st["can_run"]:
-                modes = CM.list_modes(self._jjp_label)
+                modes = NO.by_name(CM.list_modes(self._jjp_label), lambda m: m["name"])      # PAD-2265
                 if self._jjp_file not in [m["file"] for m in modes]:
                     self._jjp_file = modes[0]["file"] if modes else ""
                 st["modes"] = modes
@@ -248,7 +249,7 @@ class JjpModesMixin:
         rows = rows if isinstance(rows, list) else str(rows).splitlines()
         choices["settings"] = [r.split("|")[0].strip() for r in rows if r.split("|")[0].strip()]
         # PAD-2240: the title's other blocks modes, which a Start or End the mode block may name (by file, no .mode)
-        choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in CM.list_modes(self._jjp_label)
+        choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in NO.by_name(CM.list_modes(self._jjp_label), lambda m: m["name"])
                             if m["file"] != self._jjp_file]                 # PAD-2240: Start / End another mode
         names["modes"] = [m["slug"] for m in choices["modes"]]
         marks = []

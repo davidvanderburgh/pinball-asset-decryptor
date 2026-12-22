@@ -126,11 +126,12 @@ html.bp-1020 .img-pic { height: clamp(80px, calc(22cqh - 40px), 200px); }
 
 /* PAD-2298: Wipe - the two pictures in one box over both columns, the original on top, cut at the line */
 .card > .ft.img-prev.img-wipe { grid-template-areas: "lk lk lk" "oh . rh" "on . rk" "st st st" "ov . rv"; }
-.img-wipe > .img-op, .img-wipe > .img-rp, .img-wipe > .img-cover { grid-area: st; }
+.img-wipe > .img-op, .img-wipe > .img-rp, .img-wipe > .img-cover { grid-area: st; justify-self: center; box-sizing: border-box; width: auto; aspect-ratio: var(--ar); min-width: 240px; max-width: 100%; }
 .img-wipe > .img-op { z-index: 1; }
-.img-wipe > .img-cover { align-self: stretch; margin-top: 6px; }
+.img-wipe > .img-cover { height: clamp(90px, calc(30cqh - 70px), 260px); margin-top: 6px; }
 .card > .ft.img-prev.img-wipe > .img-vsep { display: none; }
 html.bp-1020 .card > .ft.img-prev.img-wipe { grid-template-areas: "lk" "oh" "on" "rh" "rk" "st" "ov" "rv"; }
+html.bp-1020 .img-wipe > .img-cover { height: clamp(80px, calc(22cqh - 40px), 200px); }
 
 /* PAD-463: Compare - up to four pictures side by side, big, beside the Color profiles bar
    (the Video tab's PAD-440 layout) */

@@ -482,6 +482,11 @@ export function FullButton({ fv, size = "sm" }) {
 function Panes({ orig, rep, wipeOn, ...rest }) {
   const wipe = useWipe("Compare the original with the replacement");
   const [playing, setPlaying] = useState(false);
+  const [shapes, setShapes] = useState({});   // width / height of each: the box takes the wider one's
+  const onShape = (side, el) => {
+    const r = (el.videoWidth || el.naturalWidth) / (el.videoHeight || el.naturalHeight);
+    if (r > 0) setShapes((v) => (v[side] === r ? v : { ...v, [side]: r }));
+  };
   const fv = useFullView(playing);
   const on = !!(wipeOn && orig.path && rep.path);
   useLayoutEffect(() => {
@@ -500,8 +505,8 @@ function Panes({ orig, rep, wipeOn, ...rest }) {
   // a row with nothing to compare has no Wipe: leave full screen with it
   useEffect(() => { if (!on && fv.full) fv.toggle(); }, [on]);
   const pane = (side, p, head) => html`<${Pane} key=${side} pane=${p} side=${side} head=${head} wipe=${on}
-    wfv=${on ? fv : null} onPlaying=${side === "rep" ? setPlaying : undefined} ...${rest} />`;
-  return html`<div class=${cx("vid-panes", on && "vid-wipe", on && fv.cls)} style=${on ? wipe.style : undefined}
+    wfv=${on ? fv : null} onPlaying=${side === "rep" ? setPlaying : undefined} onShape=${onShape} ...${rest} />`;
+  return html`<div class=${cx("vid-panes", on && "vid-wipe", on && fv.cls)} style=${on ? `${wipe.style};--ar:${Math.max(shapes.orig || 0, shapes.rep || 0) || 1.78}` : undefined}
       onMouseMove=${on ? fv.onMouseMove : undefined}>
     ${pane("orig", orig, rest.origHead)}
     <span class="vid-vsep" key="sep"></span>
@@ -510,7 +515,7 @@ function Panes({ orig, rep, wipeOn, ...rest }) {
   </div>`;
 }
 
-function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished, wipe = false, wfv = null, onPlaying }) {
+function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished, wipe = false, wfv = null, onPlaying, onShape }) {
   const vref = useRef(null);
   const [glLive, setGlLive] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -638,8 +643,8 @@ function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished, 
           onPause=${(e) => { setPlaying(false); moved(e.currentTarget, "pause"); }} onEnded=${onEnded}
           onSeeked=${(e) => moved(e.currentTarget, "seek")}
           onTimeUpdate=${(e) => { if (!e.currentTarget.paused) { setPos(e.currentTarget.currentTime); moved(e.currentTarget, "time"); } }} onError=${onError}
-          onLoadedData=${onReady} onCanPlay=${onReady}></video>`
-        : pane.poster ? html`<img src=${mediaUrl(pane.poster)} alt="" style=${fstyle} />` : null}
+          onLoadedMetadata=${(e) => onShape(side, e.currentTarget)} onLoadedData=${onReady} onCanPlay=${onReady}></video>`
+        : pane.poster ? html`<img src=${mediaUrl(pane.poster)} alt="" onLoad=${(e) => onShape(side, e.currentTarget)} style=${fstyle} />` : null}
       ${look && look.offered && pane.path ? html`<${LookGL} media=${vref} mediaKey=${mediaKey} poster=${pane.poster}
         lut=${lut} onLive=${setGlLive} />` : null}
       ${overlay}

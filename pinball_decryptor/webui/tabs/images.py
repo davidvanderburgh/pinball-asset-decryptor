@@ -743,6 +743,9 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         else:
             self._select_first_row()
         self._start_change_scan()
+        listed = getattr(self.window, "picks_listed", None)
+        if listed is not None:
+            listed()
         self._probe_image_metadata_async(scan_id)
         self._targets_read()                # the Colors bar's Copy count, asked before this tab had opened
 

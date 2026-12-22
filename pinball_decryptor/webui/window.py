@@ -934,6 +934,22 @@ class WebWindow:
                 svc.on_running(self._running, mode)
             except Exception:                        # noqa: BLE001
                 log.exception("on_running %s", svc.ns)
+        cb = self.cb.get("on_running_change")
+        if cb:
+            cb(self._running)
+
+    def picks_listed(self):
+        """A Replace tab listed a project's files with the picks saved for
+        them (PAD-2278: those may be converted ahead of the build)."""
+        cb = self.cb.get("on_picks_listed")
+        if cb:
+            cb()
+
+    def emulator_up(self):
+        """Is any Emulate tab's game running, starting or being prepared?"""
+        return any(getattr(svc, flag, None)
+                   for svc in list(self.tabs)
+                   for flag in ("_last_up", "_starting", "_preparing"))
 
     def folder_staged(self, folder):
         """Tell the Replace tabs that their picks were just written over

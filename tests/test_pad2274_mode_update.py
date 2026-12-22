@@ -6,6 +6,7 @@ the taking-off half of ``ext4_grow``'s pinned delivery over a real ext4 image
 (needs e2fsprogs, so it runs under WSL and on Linux).
 """
 import copy
+import hashlib
 import os
 import shutil
 import subprocess
@@ -328,3 +329,58 @@ def test_the_local_copy_takes_files_off_as_the_card_itself_does(tmp_path):
         assert out is not None
         assert _masked(a) == _masked(b)
         assert not _there(b, "/g/bank/scene.assets") and _clean(b)[0]
+
+
+# ---- the project the card carries -------------------------------------------------------------
+@needs_e2fs
+def test_the_projects_pieces_already_on_the_card_stay(tmp_path, monkeypatch):
+    from pinball_decryptor.core import project_bundle as PB
+    from pinball_decryptor.plugins.stern import project_on_card as POC
+    from pinball_decryptor.plugins.stern.ext4 import Ext4Reader
+    c = _card(tmp_path)
+    size = os.path.getsize(c) - OFF
+    monkeypatch.setattr(POC, "is_spike3", lambda image: False)
+    monkeypatch.setattr(POC, "_p3_offset", lambda: OFF)
+    monkeypatch.setattr(POC, "_reader", lambda f: Ext4Reader(f, OFF, size))
+
+    def bundle(name, pieces):
+        d = tmp_path / name
+        d.mkdir()
+        for data in pieces:
+            (d / hashlib.sha256(data).hexdigest()).write_bytes(data)
+        (d / PB.MANIFEST).write_text(name)
+        return str(d)
+
+    def names():
+        with open(c, "rb") as f:
+            return {n for n, _node in POC._bundle_files(POC._reader(f))}
+    before = _free(c)
+    one, two, three = b"a" * 9000, b"b" * 9000, b"c" * 20000
+    POC._write(str(c), bundle("first", [one, two]), None)
+    put = []
+    real = ext4_grow.grow_files_pinned
+    monkeypatch.setattr(ext4_grow, "grow_files_pinned", lambda card, off, jobs, *a, **k: (
+        put.extend(os.path.basename(j[0]) for j in jobs), real(card, off, jobs, *a, **k))[1])
+    second = bundle("second", [two, three])
+    POC._write(str(c), second, None)
+    assert put == [hashlib.sha256(three).hexdigest(), PB.MANIFEST]
+    assert names() == set(os.listdir(second))
+    man = subprocess.run(["debugfs", "-R", "cat %s/%s" % (PB.CARD_DIR, PB.MANIFEST), _ref(c)],
+                         capture_output=True).stdout
+    assert man == b"second"
+    assert _clean(c)[0], _clean(c)[1]
+    POC._take_off(str(c), names(), None)
+    assert not _there(c, "/" + PB.CARD_DIR.strip("/"))
+    assert _clean(c)[0], _clean(c)[1]
+    assert _free(c) == before
+
+
+def test_no_room_left_on_the_last_build_means_a_whole_one(monkeypatch):
+    from types import SimpleNamespace
+    from pinball_decryptor.plugins.stern import card_size
+    monkeypatch.setattr(card_size, "read_space",
+                        lambda image, off: SimpleNamespace(free=100 * 256, block_size=4096))     # 100 MB
+    engine._check_update_room("card.raw", {PART: 60 << 20})
+    engine._check_update_room("card.raw", {PART: -(500 << 20)})
+    with pytest.raises(engine._CannotUpdate, match="100 MB free"):
+        engine._check_update_room("card.raw", {PART: 90 << 20})

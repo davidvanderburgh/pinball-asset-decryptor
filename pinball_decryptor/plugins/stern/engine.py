@@ -12830,6 +12830,21 @@ def _update_plan(index, parts, output_path, prev, writes, whole, digests,
                                     % _key_path(key))
             gone.append(key)
         gone_dirs = _emptied_dirs(index, prev_index, gone, now_whole)
+
+        def on_card(key):
+            hit = prev_index.lookup(key)
+            return int(hit[1].get("size") or 0) if hit else 0
+        more = {}                      # part_off -> the bytes its files grow by
+        for key, ent in now_whole.items():
+            rec = prev_whole.get(key) or {}
+            if (rec.get("digest"), rec.get("size")) != (ent[4], ent[5]):
+                more[ent[0]] = more.get(ent[0], 0) + ent[5] - on_card(key)
+        for key in back + gone:
+            off = int(key.split(":", 1)[0])
+            hit = index.lookup(key)
+            more[off] = (more.get(off, 0) - on_card(key)
+                         + (int(hit[1].get("size") or 0) if hit else 0))
+    _check_update_room(output_path, more)
     restore = []
     for key, ranges in prev_inplace.items():
         if key in now_whole:
@@ -12844,6 +12859,32 @@ def _update_plan(index, parts, output_path, prev, writes, whole, digests,
             copy.append((key, off, rel, src, kind, digest, size))
     return {"by_file": by_file, "restore": restore, "copy": copy,
             "keep": keep, "back": back, "gone": gone, "gone_dirs": gone_dirs}
+
+
+#: Kept free by :func:`_check_update_room`: block rounding, extent blocks and
+#: the manifest's own growth.
+_UPDATE_ROOM_MARGIN = 32 << 20
+
+
+def _check_update_room(output_path, more):
+    """Raise :class:`_CannotUpdate` when a partition of the last build has no
+    room for the *more* bytes (``{part_off: bytes}``) this one adds.  A build
+    also carries its project on the games partition (:mod:`.project_on_card`),
+    which goes on after everything else, so an update can run out where a build
+    from the original does not."""
+    from . import card_size as _cs
+    for off, need in more.items():
+        if need <= 0:
+            continue
+        try:
+            sp = _cs.read_space(output_path, off)
+            free = int(sp.free) * int(sp.block_size)
+        except Exception:  # noqa: BLE001 - unmeasured: the copy itself still checks
+            continue
+        if need + _UPDATE_ROOM_MARGIN > free:
+            raise _CannotUpdate(
+                "it has %d MB free and this build's files need %d MB more"
+                % (free >> 20, (need + _UPDATE_ROOM_MARGIN) >> 20))
 
 
 def _emptied_dirs(index, prev_index, gone, now_whole):

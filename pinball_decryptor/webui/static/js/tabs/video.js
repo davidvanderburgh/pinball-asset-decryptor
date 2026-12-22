@@ -3,8 +3,8 @@
 // side, and decide per clip whether Write converts it.  Python half:
 // webui/tabs/video.py (every rule, message and file operation lives there).
 
-import { html, useEffect, useMemo, useRef, useState, PageHead, Button, Field, Check, Seg, Chip,
-         Note, Table, Empty, Modal, Icon, Spinner, Select, openMenu, menuOpen, tip, call, cx, Twist, mediaUrl }
+import { html, Roll, useEffect, useMemo, useRef, useState, PageHead, Button, Field, Check, Seg, Chip,
+         Note, Table, useLanding, Empty, Modal, Icon, Spinner, Select, openMenu, menuOpen, tip, call, cx, Twist, mediaUrl }
   from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { LookRow } from "../core/look.js";
@@ -1087,8 +1087,10 @@ export default function VideoTab() {
     // job); the row already on show is left playing
     loadRow(firstOf(next));
   };
-  // Python loads the row into the panes before the picker opens
-  const choose = (rel) => { clearTimeout(selectJob.current); pauseAll(); call("video.choose", rel); };
+  // Python loads the row into the panes before the picker opens.  The file flies to its row, and the row is swept
+  // once it is set (PAD-2297)
+  const landing = useLanding();
+  const choose = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.choose", rel)); };
   // PAD-838: a video file dropped on a row from the desktop is its replacement
   const dropOn = (rel) => {
     setSel(new Set([rel])); anchor.current = rel;
@@ -1406,7 +1408,7 @@ export default function VideoTab() {
     <${PageHead} title="Video" sub=${html`${T.intro}<span class="vid-project small"><span class="lbl0">Project folder:</span>
         <button type="button" class=${cx("vid-link", !s.project && "none")} onClick=${() => call("video.open_project_folder")}
           ...${tip(T.project)}>${s.project_text}</button></span>`}>
-      ${s.status ? html`<${Chip} kind="acc">${s.status}<//>` : null}
+      ${s.status ? html`<${Chip} kind="acc"><${Roll}>${s.status}<//><//>` : null}
       <${ThemeLooks} />
       ${s.csave ? html`<${Chip} kind="acc">${s.csave.text}<//>
         <${Button} kind="ghost" icon="x" onClick=${() => call("video.colour_save_cancel")}>Cancel save<//>` : null}
@@ -1480,7 +1482,7 @@ export default function VideoTab() {
           sort=${s.sort} onSort=${(k) => call("video.sort", k)}
           resizable widths=${tuned} onResize=${onResize} style=${`--vid-minw:${Math.round(minWidth)}px`}
           rowClass=${(r) => cx(r.rep_cls === "stray" && "vid-foreign")}
-          onFileDrop=${(r) => dropOn(r.rel)}
+          onFileDrop=${(r) => dropOn(r.rel)} landing=${landing}
           empty=${emptyNode} />
       </div>
       <div class="vid-preview">

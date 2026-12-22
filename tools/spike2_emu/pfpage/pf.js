@@ -726,7 +726,13 @@ function startMain() {
     inp.maxLength = 40;
     m.append(inp);
     const ft = el("div", "ft");
-    const close = () => scrim.remove();
+    // it leaves with a fade (PAD-2294): what fades is only a picture of it, nothing in it can be pressed
+    const close = () => {
+      if (scrim.classList.contains("leaving")) return;
+      scrim.classList.add("leaving");
+      scrim.inert = true;
+      setTimeout(() => scrim.remove(), matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 120);
+    };
     const go = () => { const label = inp.value; close(); api("save", idx, label); };
     ft.append(btn("Cancel", close), btn("Save", go, "primary"));
     m.append(ft);

@@ -8,8 +8,11 @@ import { h, html, render, useEffect, useLayoutEffect, useMemo, useRef, useState,
   from "../vendor/preact-htm.js";
 import { call, setField } from "./rpc.js";
 import { rowSlider } from "./rowslide.js";
+import { dropLeavingMenus, enterPage, leaveMenu, pictureOf, worked } from "./motion.js";
+import { fileHeld, filesOver, flyTo, holdFile, letGo, useLanding } from "./dropmotion.js";
 
-export { h, html, render, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback };
+export { Roll } from "./roll.js";
+export { h, html, render, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback, useLanding };
 
 export const cx = (...parts) => parts.filter(Boolean).join(" ");
 
@@ -356,17 +359,55 @@ export function InfoBadge({ text, label = "i", onClick }) {
 // --------------------------------------------------------------- controls
 // drop: it opens a file / folder picker, so files from the desktop dropped on
 // it answer that picker (see armDrop below, PAD-838).
+// PAD-2294: a button can show its work, label to spinner to a tick that draws itself. The tick is only for work known to
+// have succeeded (motion.js worked()); anything else just brings the label back, and the page says what happened.
+//   work: onClick returns the promise of its call, and the call's answer says how it went.
+//   busy + done: the page's state says when the work runs (busy), and done is whether the last run succeeded.
+const TICK_MS = 900, SPIN_AFTER_MS = 120;       // an answer quicker than that needs no spinner
+function useWork(ref, onClick, work, busy, done) {
+  const [phase, setPhase] = useState("");       // "" the label, "work" the spinner, "done" the tick
+  const at = useRef({ busy: !!busy, running: false, timer: 0, wide: 0 }).current;
+  const show = (p) => {
+    clearTimeout(at.timer);
+    setPhase(p);
+    if (p === "done") at.timer = setTimeout(() => setPhase(""), TICK_MS);
+  };
+  useEffect(() => () => { clearTimeout(at.timer); at.gone = true; }, []);
+  useLayoutEffect(() => {
+    const ended = at.busy && !busy;
+    at.busy = !!busy;
+    if (ended && done) show("done"); else if (busy && phase) show("");
+  }, [!!busy]);
+  const click = (e) => {
+    if (at.running) return undefined;
+    if (work || done !== undefined) at.wide = ref.current ? ref.current.offsetWidth : 0;     // it keeps its size meanwhile
+    if (phase) show("");
+    const r = onClick && onClick(e);
+    if (!work || !r || typeof r.then !== "function") return r;
+    at.running = true;
+    clearTimeout(at.timer);
+    at.timer = setTimeout(() => setPhase("work"), SPIN_AFTER_MS);
+    const end = (ok) => { at.running = false; if (!at.gone) show(ok ? "done" : ""); };
+    r.then((a) => end(worked(a)), () => end(false));
+    return r;
+  };
+  return [phase, onClick ? click : onClick, (phase || busy) && at.wide ? { minWidth: at.wide + "px" } : undefined];
+}
+
 export function Button({ kind = "", size = "", icon, iconRight, onClick, disabled, title,
-                         children, busy, type = "button", cls = "", label, autoFocus, drop }) {
+                         children, busy, done, work, type = "button", cls = "", label, autoFocus, drop }) {
   const ref = useRef(null);
   useEffect(() => { if (autoFocus && ref.current) ref.current.focus(); }, []);
-  return html`<button type=${type} ref=${ref} class=${cx("btn", kind, size, !children && icon && "icon", cls)}
-    data-drop=${drop ? "" : undefined}
-    disabled=${!!disabled} onClick=${onClick} aria-label=${label || (typeof title === "string" && !children ? title : undefined)}
+  const [phase, click, style] = useWork(ref, onClick, work, busy, done);
+  return html`<button type=${type} ref=${ref} class=${cx("btn", kind, size, !children && icon && "icon", cls, phase && "fx")}
+    data-drop=${drop ? "" : undefined} style=${style} aria-busy=${phase === "work" ? "true" : undefined}
+    disabled=${!!disabled} onClick=${click} aria-label=${label || (typeof title === "string" && !children ? title : undefined)}
     ...${tip(title)}>
     ${busy ? html`<span class="spin"></span>` : icon ? (typeof icon === "string" ? html`<${Icon} name=${icon} />` : icon) : null}
     ${children}
     ${iconRight ? html`<${Icon} name=${iconRight} />` : null}
+    ${phase ? html`<span class="btn-fx" aria-hidden="true">${phase === "work" ? html`<span class="spin"></span>`
+      : html`<svg class="btn-tick" viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5" /></svg>`}</span>` : null}
   </button>`;
 }
 
@@ -539,7 +580,12 @@ export function PageHead({ title, sub, children }) {
 const hasFiles = (e) => !!e.dataTransfer && [...(e.dataTransfer.types || [])].includes("Files");
 export async function armDrop(e) {
   const names = [...e.dataTransfer.files].map((f) => f.name);
-  return names.length ? !!(await call("ui.drop_arm", names)) : false;
+  filesOver(false);
+  if (!names.length) return false;
+  holdFile(e.clientX, e.clientY, names[0]);
+  let armed = false;
+  try { armed = !!(await call("ui.drop_arm", names)); } finally { if (!armed) letGo(); }
+  return armed;
 }
 // A path box answers for the Browse… beside it (PAD-838: the New project
 // window's Stock image box took nothing): the nearest row around the box
@@ -576,16 +622,24 @@ window.addEventListener("dragover", (e) => {
 });
 window.addEventListener("dragleave", (e) => { if (!e.relatedTarget) lightDrop(null); });
 window.addEventListener("dragend", () => lightDrop(null));
+// PAD-2297: everything that takes a file lifts while one is over the window. A dragleave with nowhere to go to is the
+// window's edge, or (WebKit) just the next element: the dragover that follows then keeps things up.
+for (const kind of ["dragenter", "dragover"]) window.addEventListener(kind, (e) => { if (hasFiles(e)) filesOver(true); }, true);
+window.addEventListener("dragleave", (e) => { if (!e.relatedTarget && hasFiles(e)) filesOver(true, 400); }, true);
 // capture: the app window's own drop handler on the document cancels every
 // drop before it would bubble here (a row's drop is its own, see Table)
 window.addEventListener("drop", async (e) => {
   lightDrop(null);
+  filesOver(false);
   if (!hasFiles(e)) return;
   const el = dropTarget(e);
   if (!el) return;
   e.preventDefault();
   const btn = el.matches("button") ? el : el.querySelector("button[data-drop]");
-  if (await armDrop(e)) btn.click();
+  if (!(await armDrop(e))) return;
+  btn.click();
+  // a list's Choose… has sent the file to its row by now; anything else takes it in itself
+  if (fileHeld()) flyTo(btn.getBoundingClientRect());
 }, true);
 
 // ----------------------------------------------------------------- table
@@ -598,15 +652,18 @@ window.addEventListener("drop", async (e) => {
 // onFileDrop(row, i): files from the desktop dropped on a row, once armed (see
 // armDrop): open the row's picker and they answer it.  The row lights while
 // they are over it; fileDropOk(row, i) says which rows take them.
+// landing: a useLanding() (dropmotion.js): the dropped file flies to the row's "rep" column and
+// the row is swept once its replacement is set.
 export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect, onActivate,
                         rowClass, sort, onSort, empty, rowHeight = 34, cls = "", style,
                         onContext, header = true, multi, resizable, widths, onResize,
-                        onFileDrop, fileDropOk }) {
+                        onFileDrop, fileDropOk, landing }) {
   const scroller = useRef(null);
   const headRef = useRef(null);
   const [view, setView] = useState({ top: 0, h: 600 });
   const [live, setLive] = useState(null);
   const [dropOn, setDropOn] = useState(null);     // the row files are dragged over
+  if (landing) landing.list.current = { scroller, col: columns.findIndex((c) => c.key === "rep") };
   const wmap = live || widths || null;
   const template = columns.map((c, i) => (i === columns.length - 1 ? (c.width && !/px$/.test(c.width) ? c.width : "minmax(0,1fr)")
     : wmap && wmap[c.key] ? Math.max(36, wmap[c.key]) + "px" : (c.width || "minmax(0,1fr)"))).join(" ");
@@ -679,7 +736,8 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
     atRef.current = rowKey(rows[idx], idx);
     onSelect(rows[idx], idx, e);
   };
-  const fileDrop = (r, i, id) => !onFileDrop || (fileDropOk && !fileDropOk(r, i)) ? {} : {
+  const takesFile = (r, i) => !!onFileDrop && (!fileDropOk || !!fileDropOk(r, i));
+  const fileDrop = (r, i, id) => !takesFile(r, i) ? {} : {
     onDragOver: (e) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
@@ -705,7 +763,9 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
         ${slice.map((i) => {
           const r = rows[i];
           const id = rowKey(r, i);
-          return html`<div key=${id} class=${cx("tr", (onSelect || onActivate) && "click", isSel(id) && "sel", dropOn === id && "drop-on", rowClass && rowClass(r, i))}
+          return html`<div key=${id} class=${cx("tr", (onSelect || onActivate) && "click", isSel(id) && "sel", dropOn === id && "drop-on",
+              takesFile(r, i) && "takes-file", landing && landing.row === id && "row-set", rowClass && rowClass(r, i))}
+            data-rk=${landing ? id : undefined}
             style=${`grid-template-columns:${template};position:absolute;left:0;right:0;top:${i * rowHeight}px;height:${rowHeight}px`}
             onClick=${(e) => { atRef.current = id; if (onSelect) onSelect(r, i, e); }}
             onDblClick=${() => onActivate && onActivate(r, i)}
@@ -722,7 +782,8 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
 // ------------------------------------------------------------------ menus
 let menuHost = null;
 export function openMenu(anchor, items, { align = "left" } = {}) {
-  closeMenu();
+  shutMenu(false);
+  dropLeavingMenus();
   menuHost = document.createElement("div");
   document.body.appendChild(menuHost);
   const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: anchor.x, bottom: anchor.y, right: anchor.x, top: anchor.y };
@@ -799,13 +860,28 @@ export function openMenu(anchor, items, { align = "left" } = {}) {
   };
   render(html`<${Menu} />`, menuHost);
 }
-export function closeMenu() {
-  if (menuHost) {
-    if (menuHost._cleanup) menuHost._cleanup();
-    render(null, menuHost);
-    menuHost.remove();
-    menuHost = null;
-  }
+export function closeMenu() { shutMenu(true); }
+// fade: it leaves with a fade, unless another menu takes its place
+function shutMenu(fade) {
+  if (!menuHost) return;
+  if (menuHost._cleanup) menuHost._cleanup();
+  const picture = fade ? pictureOf(menuHost.querySelector(".menu")) : null, boxClass = menuHost.className;
+  render(null, menuHost);
+  menuHost.remove();
+  menuHost = null;
+  leaveMenu(picture, boxClass);
+}
+
+// A pane whose content is switched in place (the pages inside a mode): give the ref to the pane and it comes in the way
+// a tab does each time key changes.
+export function useEnter(key) {
+  const ref = useRef(null), was = useRef(key);
+  useLayoutEffect(() => {
+    if (was.current === key) return;
+    was.current = key;
+    enterPage(ref.current);
+  }, [key]);
+  return ref;
 }
 
 // ----------------------------------------------------------------- modal

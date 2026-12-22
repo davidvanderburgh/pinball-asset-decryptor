@@ -28,7 +28,7 @@ const cols = [{ key: "k", label: "Name", width: "200px", render: (r) => html`<${
 const root = document.getElementById("app");
 window.all = Array.from({ length: 6000 }, (_, i) => ({ k: "r" + i, n: (i * 7919) % 6000 }));
 window.show = (rows) => { window.now = rows; render(html`<${Table} columns=${cols} rows=${rows} rowKey=${(r) => r.k}
-  selected=${window.picked} style="flex:1 1 auto" />`, root); };
+  landing=${window.landing} selected=${window.picked} style="flex:1 1 auto" />`, root); };
 window.twist = (open) => render(html`<${Twist} open=${open} />`, document.body.appendChild(document.createElement("i")));
 window.box = () => document.querySelector(".tbl .scroller");
 window.rowEls = () => [...document.querySelectorAll(".tbl .tr:not(.th)")].filter((e) => !e.closest(".row-ghosts"));
@@ -141,6 +141,23 @@ def test_a_row_going_out_keeps_its_text(bare):
     text = page.evaluate("() => { touch(); show(byN()); return ghosts().map((g) => g.querySelector('.nm').textContent); }")
     assert text and all(t.startswith("r") for t in text)
     assert page.evaluate("settled()") == REST
+
+
+def test_a_dropped_file_finds_the_row_and_not_its_copy(bare):
+    # PAD-2297 flies the file to [data-rk] and sweeps .row-set: neither may be on a copy going out
+    page = bare()
+    got = page.evaluate("""async () => {
+      landing = { list: { current: null }, row: "r1" }; show([...all]);
+      const before = document.querySelectorAll("[data-rk=r1].row-set").length;
+      touch(); show(byN());
+      return [before, ghosts().length > 0, document.querySelectorAll(".row-ghosts [data-rk], .row-ghosts .row-set").length,
+              await settled()]; }""")
+    assert got == [1, True, 0, REST]
+
+
+def test_a_script_that_looks_at_the_motion_gets_it(bare):
+    n, end = bare(init="", query="?motion=1").evaluate(SORT)
+    assert n >= 10 and end == REST
 
 
 @pytest.mark.parametrize("kw", [{"motion": "reduce"}, {"init": ""}, {"query": "?settle"}])

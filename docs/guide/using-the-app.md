@@ -779,6 +779,10 @@ session.
 bar after an Extract and in the message box after a Build, card write or
 Send. They repeat until you use the mouse or keyboard or pick the window.
 
+**Opening a picture or a machine** grows the thumbnail into its preview and
+a maker's or machine's card into its page. A system set to reduce motion
+switches straight over.
+
 **Language:** English (US and UK), Spanish, German and French. Switch with
 ⚙ > **Language** in the top bar.
 

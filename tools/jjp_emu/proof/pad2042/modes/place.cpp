@@ -27,4 +27,13 @@ static void place(const char *name, const char *cls)
     }
 }
 
-JM_REGISTER({ .api = JM_API, .start = start, .place_of = " cl_mode ", .place = place });
+static void ball(const char *what)
+{
+    if (jm_is(what, "game")) {   // a new game: nothing carried over from the last one
+        v0_n = 0;
+    }
+    if (jm_is(what, "end")) {
+    }
+}
+
+JM_REGISTER({ .api = JM_API, .start = start, .ball = ball, .place_of = " cl_mode ", .place = place });

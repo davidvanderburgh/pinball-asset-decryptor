@@ -6,6 +6,8 @@
 // that left the page go out as copies, in a layer Preact knows nothing about. transform and opacity only: the browser
 // moves those without laying the page out again.
 
+import { wantsStill } from "./motion.js";
+
 export const SLIDE_MS = 200;
 const EASE = "cubic-bezier(.2,.7,.2,1)";
 const RECENT_MS = 1500;          // a list that changes with no click or key this recent (a scan filling in) just changes
@@ -20,8 +22,7 @@ if (typeof window !== "undefined" && window.addEventListener) {
 // a system asking for less motion, a test or a capture
 export function lessMotion() {
   try {
-    return !!navigator.webdriver || new URLSearchParams(location.search).has("settle")
-      || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    return wantsStill(navigator, location.search) || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   } catch (e) { return true; }
 }
 
@@ -68,6 +69,8 @@ export function rowSlider() {
       const el = wrap.children[i - o.first];
       const copy = el.cloneNode(true);       // now: Preact empties the cells of a row it takes away
       copy.removeAttribute("id");
+      copy.removeAttribute("data-rk");         // a dropped file flies to the row itself (dropmotion.js), not to its copy
+      copy.classList.remove("row-set");        // nor does the copy sweep again
       copy.style.background = copy.style.zIndex = "";          // a slide still running had set them
       drawn.set(at(o, i), { copy, i, y: i * o.rowHeight - top + offset(el) });
     }

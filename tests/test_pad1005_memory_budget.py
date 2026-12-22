@@ -83,7 +83,7 @@ def test_the_chip_is_in_the_page_head_with_one_tooltip():
                       "tabs", "audio.js")
     with open(js, encoding="utf-8") as f:
         c = f.read()
-    assert "title=${{ head: s.mem.head, lines: s.mem.lines }}>${s.mem.text}" in c
+    assert "title=${{ head: s.mem.head, lines: s.mem.lines }}><${Roll}>${s.mem.text}<//>" in c
 
 
 # ---- a game with sound banks of its own (Deadpool Pro 1.16: 16, image-sc01..55, up to 80.4 MB) --

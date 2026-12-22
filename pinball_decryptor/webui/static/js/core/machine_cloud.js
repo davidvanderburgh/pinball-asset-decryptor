@@ -39,9 +39,9 @@ export function MachCloud({ n, careOff, small }) {
       </tbody></table></div>` : null}
     <div class="row wrap">
       ${c.on ? html`
-        <${Button} size=${sz} disabled=${!n.address || n.cloud_busy} title=${CLOUD_TIP.check}
+        <${Button} size=${sz} disabled=${!n.address || n.cloud_busy} busy=${n.cloud_busy} done=${n.care_kind === "ok"} title=${CLOUD_TIP.check}
           onClick=${() => call("network.cloud_fetch")}>${n.cloud_busy ? "Checking…" : "Check for reports"}<//>
-        <${Button} size=${sz} disabled=${careOff} title=${CLOUD_TIP.send} onClick=${() => call("network.cloud_send")}>Send now<//>
+        <${Button} size=${sz} disabled=${careOff} busy=${n.care_busy === "Sending the reports now"} done=${n.care_kind === "ok"} title=${CLOUD_TIP.send} onClick=${() => call("network.cloud_send")}>Send now<//>
         <${Button} size=${sz} disabled=${careOff} title=${CLOUD_TIP.off} onClick=${() => call("network.cloud_set", false)}>Stop sending…<//>`
       : html`<${Button} size=${sz} disabled=${careOff} title=${CLOUD_TIP.on}
           onClick=${() => call("network.cloud_set", true, false)}>Let the machine send its crash reports…<//>`}

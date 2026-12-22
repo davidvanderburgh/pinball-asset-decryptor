@@ -100,14 +100,14 @@ button.x-badge:hover span { text-decoration-style: solid; }
   font-size: 13px; }
 
 /* Save card as image (a page dialog) */
-.scrim .x-rcgrid { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px 10px; align-items: center; }
-.scrim .x-readout { line-height: 1.45; }
+:is(.scrim, .scrim-out) .x-rcgrid { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px 10px; align-items: center; }
+:is(.scrim, .scrim-out) .x-readout { line-height: 1.45; }
 
 /* was @media (max-width: 1020px) */
 html.bp-1020 .x-page .x-source > .ft { flex-wrap: wrap; }
 /* was @media (max-width: 640px) */
 html.bp-640 .x-page .x-pathrow { flex-wrap: wrap; }
-html.bp-640 .scrim .x-rcgrid { grid-template-columns: minmax(0, 1fr); }
+html.bp-640 :is(.scrim, .scrim-out) .x-rcgrid { grid-template-columns: minmax(0, 1fr); }
 html.bp-640 .x-float .x-ikv { grid-template-columns: minmax(0, 1fr); gap: 0 14px; }
 html.bp-640 .x-float .x-ikv > .k { margin-top: 5px; }
 .x-page .x-kv > span, .x-float .x-kv > span { min-width: 0; overflow-wrap: anywhere; }

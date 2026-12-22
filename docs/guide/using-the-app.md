@@ -783,6 +783,9 @@ Send. They repeat until you use the mouse or keyboard or pick the window.
 a maker's or machine's card into its page. A system set to reduce motion
 switches straight over.
 
+**Sorting or filtering a list** slides its rows to their new places, and
+folded groups open smoothly. Nothing moves with reduced motion on.
+
 **Language:** English (US and UK), Spanish, German and French. Switch with
 ⚙ > **Language** in the top bar.
 

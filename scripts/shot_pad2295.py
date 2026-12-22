@@ -25,8 +25,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import webui_shot  # noqa: E402
 
-LONG_MS, STEP_MS = 220, 20      # the morph's length in app.css, and a GIF frame (the shortest that players honour)
-AT_MS = 40          # of 220: the curve is quick at the start, so this is about halfway there
+LONG_MS, STEP_MS = 240, 20      # the morph's length in app.css, and a GIF frame (the shortest that players honour)
+AT_MS = 40          # of 240: the curve is quick at the start, so this is about halfway there
 
 LAUNCHER = r'''
 import sys

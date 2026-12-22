@@ -121,7 +121,7 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 .mm-scroll { overflow-x: auto; padding: 4px 0; }
 .mm { position: relative; }
 .mm-wires { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
-.mm-wire { fill: none; stroke-width: 2; opacity: .7; transition: d .25s, opacity .35s; }
+.mm-wire { fill: none; stroke-width: 2; opacity: .7; transition: d var(--dur-slow), opacity var(--dur-slow); }
 .mm-wire.lit { stroke-width: 4; opacity: 1; animation: mm-pulse 1.2s ease-in-out 2; }
 @keyframes mm-pulse { 50% { opacity: .35; } }
 /* Simon (2026-12-03): the hovered item's lines pulse, drawn over everything (boxes and the other lines) */
@@ -132,7 +132,7 @@ html.bp-1100 .sm-dmd-wrap { grid-template-columns: 1fr; }
 @keyframes mm-hot { 50% { stroke-width: 6; opacity: .55; } }
 .mm-wire.dim { opacity: .25; }
 .mm-hier.hot { stroke-width: 3; animation: mm-hot-in .35s ease-out, mm-hot 1s ease-in-out .35s infinite; }
-.mm-node, .mm-tile, .mm-empty { position: absolute; box-sizing: border-box; border-radius: 8px; transition: top .25s, box-shadow .2s; }
+.mm-node, .mm-tile, .mm-empty { position: absolute; box-sizing: border-box; border-radius: 8px; transition: top var(--dur-slow), box-shadow var(--dur); }
 .mm-node { height: 40px; padding: 4px 10px; display: flex; align-items: center; gap: 8px; cursor: pointer; border: 2px solid var(--pc, var(--line-2, #666)); background: var(--panel-2, #2a2d33); }
 .mm-root { height: 80px; flex-direction: column; justify-content: center; align-items: flex-start; border-color: #f0f0f0; }
 .mm-page { background: color-mix(in srgb, var(--pc) 18%, var(--panel-2, #2a2d33)); cursor: grab; }
@@ -241,9 +241,9 @@ html.light .mm-r-custom { background: #cdd9ec; border-color: #4a5a74; }
 
 /* Simon (2026-12-10): "click in the text areas on the red screen and be able to alter" - the help box edits in place */
 .sm-editable { position: relative; cursor: text; border-radius: .4cqw; outline: 1px dashed transparent; outline-offset: .3cqw;
-  transition: outline-color .15s, background .15s; }
+  transition: outline-color var(--dur), background var(--dur); }
 .sm-editable:hover, .sm-editable:focus-visible { outline-color: rgba(255, 255, 255, .45); background: rgba(0, 0, 0, .18); }
-.sm-pencil { display: inline-block; margin-left: .8cqw; font-size: .85em; opacity: 0; transition: opacity .15s; color: #ffab1f; }
+.sm-pencil { display: inline-block; margin-left: .8cqw; font-size: .85em; opacity: 0; transition: opacity var(--dur); color: #ffab1f; }
 .sm-editable:hover .sm-pencil, .sm-editable:focus-visible .sm-pencil { opacity: 1; }
 .sm-edited { display: inline-block; margin-left: .8cqw; padding: 0 .6cqw; border: 1px solid #ffab1f; border-radius: .5cqw;
   color: #ffab1f; font-size: 1.6cqw; line-height: 1.5; vertical-align: middle; text-transform: uppercase; letter-spacing: .05em; }

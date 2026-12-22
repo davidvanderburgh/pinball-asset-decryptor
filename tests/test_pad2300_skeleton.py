@@ -213,6 +213,12 @@ def test_the_band_moves_unless_motion_is_off(bare):
     assert still.evaluate(MOVES) == 0 and still.locator(".bone").count() > 20
 
 
+# every frame's [tab's h1, bones?, opacity] of the page, from now on
+FRAMES = """() => { const out = window.__frames = []; const see = () => { const p = document.querySelector('main.main > .page');
+  if (p) out.push([(p.querySelector('h1') || {}).textContent || '', p.hasAttribute('data-tab-loading'), +getComputedStyle(p).opacity]);
+  requestAnimationFrame(see); }; see(); }"""
+
+
 def test_the_shell_hands_over_from_bones_to_a_styled_page(browser, tmp_path):
     """The real app: bones at once while the tab's module is held, still bones while its stylesheet is, then the page."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(WEBUI)), "scripts"))
@@ -233,8 +239,9 @@ def test_the_shell_hands_over_from_bones_to_a_styled_page(browser, tmp_path):
         js, css = [], []
         page.route("**/js/tabs/audio.js*", lambda r: js.append(r))         # noqa: PLW0108
         page.route("**/css/tabs/audio.css*", lambda r: css.append(r))      # noqa: PLW0108
-        page.goto(url)
+        page.goto(url + ("&" if "?" in url else "/?" if not url.endswith("/") else "?") + "motion=1")
         page.wait_for_function("window.__padReady === true", timeout=60000)
+        page.evaluate(FRAMES)
         webui_shot.api(url, "ui.select_tab", "audio")
         skel = page.locator("[data-tab-loading]")
         skel.wait_for(timeout=10000)
@@ -248,6 +255,17 @@ def test_the_shell_hands_over_from_bones_to_a_styled_page(browser, tmp_path):
         css.pop().continue_()
         skel.wait_for(state="detached", timeout=10000)
         assert page.locator(".page h1").first.inner_text().startswith("Audio")
+        # the bones fade in with the tab; the page that replaces them is there at full strength, never up from blank
+        page.wait_for_timeout(300)
+        seen = [f for f in page.evaluate("window.__frames") if f[0].startswith("Audio")]
+        assert min(f[2] for f in seen if f[1]) < 1
+        page_only = [f[2] for f in seen if not f[1]]
+        assert page_only and min(page_only) == 1
+        # a tab that loads while its bones still fade in carries on from there
+        webui_shot.api(url, "ui.select_tab", "write")
+        page.wait_for_function("window.__frames.some((f) => f[0].startsWith('Write') && !f[1] && f[2] === 1)")
+        fade = [f[2] for f in page.evaluate("window.__frames") if f[0].startswith("Write")]
+        assert fade[0] < 1 and all(b >= a - 0.02 for a, b in zip(fade, fade[1:])), fade
         page.unroute_all(behavior="ignoreErrors")
     finally:
         ctx.close()

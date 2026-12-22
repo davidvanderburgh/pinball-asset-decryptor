@@ -4,7 +4,7 @@
 // webui/tabs/write.py; the dialogs: ./write_dialogs.js.  Wording is the Tk
 // tab's (gui/main_window.py _build_write_tab and its methods).
 
-import { html, Roll, useState, useEffect, PageHead, Card, Button, Field, Select, Seg, Check, Chip, Note, Table, Empty,
+import { html, Roll, useState, useEffect, useMemo, PageHead, Card, Button, Field, Select, Seg, Check, Chip, Note, Table, Empty,
          Icon, InfoBadge, tip, call, cx } from "../core/ui.js";
 import { skelRows } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
@@ -78,6 +78,15 @@ function ModifiedFiles({ s }) {
   const [dragged, setDragged] = useState(null);
   useEffect(() => { setDragged(null); }, [savedKey]);
   const onResize = (w) => { setDragged(w); call("write.save_widths", w); };
+  // a row keeps its key when the list is sorted; a file named twice gets a number
+  const keys = useMemo(() => {
+    const seen = new Map();
+    return new Map(rows.map((r) => {
+      const n = seen.get(r.file) || 0;
+      seen.set(r.file, n + 1);
+      return [r, n + ":" + r.file];
+    }));
+  }, [rows]);
   const extra = html`<${Button} kind="ghost" size="sm" icon=${scanning ? "x" : "refresh"}
       disabled=${!!s.refresh_disabled && !scanning} onClick=${() => call("write.refresh")}
       title=${s.running && !scanning ? T.busyTip : undefined}>${scanning ? "Cancel scan" : "Refresh"}<//>`;
@@ -91,7 +100,7 @@ function ModifiedFiles({ s }) {
     ? html`<span class="small muted"><${Roll}>Total changes: ${count} · click a column header to sort${modes}<//></span>`
     : null;
   return html`<${Card} cls="wr-files" head=${head} bodyCls="flush wr-files-bd" footer=${footer}>
-    <${Table} columns=${columns(dragged || saved)} rows=${rows} rowKey=${(r, i) => i + ":" + r.file}
+    <${Table} columns=${columns(dragged || saved)} rows=${rows} rowKey=${(r) => keys.get(r)}
       sort=${s.sort || null} onSort=${(k) => call("write.sort", k)} resizable onResize=${onResize}
       rowClass=${(r) => (r.tag === "pending" ? "wr-pending" : "wr-modified")}
       empty=${scanning ? skelRows(s.scan_msg || "Scanning for modified files…", 14)
@@ -312,7 +321,7 @@ export default function WriteTab() {
   return html`<div class="page wr-page">
     <${PageHead} title="Write" sub=${subtitle(s)}>
       ${count ? html`<${Chip} kind="acc"><${Roll}>${count} ${plural(count, "change", "changes")} for the next build<//><//>` : null}
-      <${Button} kind="ghost" onClick=${() => call("write.export_csv")} title=${s.export_tip}>Export CSV<//>
+      <${Button} kind="ghost" work onClick=${() => call("write.export_csv")} title=${s.export_tip}>Export CSV<//>
       ${s.revert_cap ? html`<${Button} kind="danger" disabled=${!s.revert_enabled}
         title="The whole project back as it was extracted: opens Reset… with everything ticked"
         onClick=${() => openDialog("reset", { all: true })}>Revert all changes…<//>` : null}

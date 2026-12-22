@@ -3,7 +3,7 @@
 // Python: webui/text_scenes.py (ns "text_scenes").
 
 import { html, useState, useEffect, useLayoutEffect, useRef, Button, Field, Select, Seg, Table, Modal, openMenu, InfoBadge, Check,
-         Icon, Progress, Spinner, tip, call, mediaUrl, cx } from "../core/ui.js";
+         Icon, Progress, Spinner, tip, call, mediaUrl, cx, Twist } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { arrive, growFrom } from "../core/morph.js";
 import { LookRow } from "../core/look.js";
@@ -715,7 +715,7 @@ function Contents({ s, onMenu }) {
       const opened = isOpen(g);
       return html`<div class="sc-group" key=${g.key}>
         <button type="button" class="sc-gh" onClick=${() => setOpen({ ...open, [g.key]: !opened })}>
-          <${Icon} name=${opened ? "down" : "right"} />${g.title}</button>
+          <${Twist} open=${opened} />${g.title}</button>
         ${opened ? g.items.map((it, n) => html`<div key=${it.id || g.key + n} data-id=${it.id || ""}
             class=${cx("sc-item", "ct-item", it.id && s.item === it.id && "sel", !it.id && "note")}
             onClick=${(e) => {

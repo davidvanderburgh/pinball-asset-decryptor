@@ -9,7 +9,7 @@
 .cpd-shell > .page { flex: 1 1 auto; min-width: 0; padding-right: 40px; }
 
 .cpd { --cpd-w: 380px; position: relative; flex: 0 0 auto; width: 0; z-index: 3;
-  transition: width .28s cubic-bezier(.2, .8, .2, 1); }
+  transition: width var(--dur-slow) var(--ease-out); }
 .cpd.open { width: var(--cpd-w); }
 html.bp-1180 .cpd { --cpd-w: 340px; }
 @media (prefers-reduced-motion: reduce) { .cpd { transition: none; } }
@@ -18,7 +18,7 @@ html.bp-1180 .cpd { --cpd-w: 340px; }
 /* PAD-354: the divider on the bar's edge (js Grip): drag for a wider or narrower bar */
 .cpd-grip { position: absolute; left: 0; top: 0; bottom: 0; width: 9px; z-index: 2; cursor: col-resize;
   touch-action: none; outline: none; display: flex; justify-content: center; }
-.cpd-grip > span { width: 3px; height: 100%; background: transparent; transition: background .12s; }
+.cpd-grip > span { width: 3px; height: 100%; background: transparent; transition: background var(--dur-fast); }
 .cpd-grip:hover > span, .cpd-grip:focus-visible > span, .cpd.sizing .cpd-grip > span { background: var(--accent); }
 
 /* the tab that sticks out of the edge: a rainbow, so it is seen; dark words on it (PAD-370) */
@@ -26,7 +26,7 @@ html.bp-1180 .cpd { --cpd-w: 340px; }
   display: flex; flex-direction: column; align-items: center; gap: 8px; border: 0; cursor: pointer;
   border-radius: 10px 0 0 10px; color: #15171a;
   background: linear-gradient(to bottom, #e5484d, #f08c2a, #f5d33b, #4cc26b, #3d9df2, #6e5ce6, #b45ad6);
-  box-shadow: -2px 2px 8px rgba(0, 0, 0, .35); transition: filter .12s; }
+  box-shadow: -2px 2px 8px rgba(0, 0, 0, .35); transition: filter var(--dur-fast); }
 .cpd-handle:hover { filter: brightness(1.12) saturate(1.1); }
 .cpd-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cpd-handle .i { width: 18px; height: 18px; stroke-width: 2.2; }

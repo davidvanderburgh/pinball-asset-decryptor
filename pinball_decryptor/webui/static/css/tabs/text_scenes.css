@@ -18,7 +18,7 @@
 .scenes-body.wide { padding-left: 36px; }
 .sc-list-tab { position: absolute; left: 0; top: 0; bottom: 0; width: 28px; padding: 10px 0; display: flex;
   flex-direction: column; align-items: center; gap: 8px; cursor: pointer; border: 1px solid var(--line-2);
-  border-radius: 8px; background: var(--panel-2); color: var(--ink-2); transition: background .12s, color .12s, border-color .12s; }
+  border-radius: 8px; background: var(--panel-2); color: var(--ink-2); transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast); }
 .sc-list-tab:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
 .sc-list-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sc-list-tab .i { width: 16px; height: 16px; flex: 0 0 auto; color: var(--accent); }
@@ -36,7 +36,7 @@
 .sc-split { position: relative; display: flex; align-items: center; justify-content: center; touch-action: none; outline: none; }
 .sc-split.v { cursor: col-resize; }
 .sc-split.h { cursor: row-resize; flex: 0 0 10px; margin: -5px 0; z-index: 1; }
-.sc-split > span { display: block; background: var(--line); border-radius: 2px; transition: background .12s; }
+.sc-split > span { display: block; background: var(--line); border-radius: 2px; transition: background var(--dur-fast); }
 .sc-split.v > span { width: 2px; height: 100%; }
 .sc-split.h > span { height: 2px; width: 100%; }
 .sc-split:hover > span, .sc-split:focus-visible > span, .sc-split:active > span { background: var(--accent); }
@@ -163,7 +163,7 @@
 .tree-busy { position: absolute; top: 10px; right: 10px; display: inline-flex; align-items: center; gap: 7px;
   padding: 4px 11px 4px 8px; border-radius: 999px; background: rgba(12, 12, 16, .74); color: #f2f2f5;
   font-size: 12px; pointer-events: none; backdrop-filter: blur(4px); opacity: 0;
-  animation: scenes-fade .18s ease .2s forwards; }
+  animation: scenes-fade var(--dur) var(--ease-out) .2s forwards; }
 .tree-busy .spin { width: 12px; height: 12px; flex-basis: 12px; border-color: rgba(255, 255, 255, .25); border-top-color: #fff; }
 @keyframes scenes-fade { to { opacity: 1; } }
 /* a scene being drawn for the first time, and the editor being prepared */

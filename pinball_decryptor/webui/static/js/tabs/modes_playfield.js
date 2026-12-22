@@ -9,7 +9,7 @@
 // PAD-614: it is also every view's shot picker: beside each shot's list in a block, a button opens the same picture
 // and a click on an insert picks its shot (or, for a Light block, the light itself).
 
-import { html, useEffect, useRef, useState, Button, Note, tip, cx, call, openMenu } from "../core/ui.js";
+import { html, useEffect, useRef, useState, Button, Note, tip, cx, Twist, call, openMenu } from "../core/ui.js";
 import { Script, useEd, pickers } from "./modes_blocks.js";
 import { lights, names, usedShots, hatWords, countBlocks, isJjp } from "./modes_views.js";
 
@@ -64,7 +64,7 @@ function RuleRow({ sc, si, n, ed, open, onToggle }) {
   const k = countBlocks(sc);
   return html`<div class=${cx("pf-rule", open && "open")}>
     <button type="button" class="pf-rule-h" aria-expanded=${open ? "true" : "false"} onClick=${onToggle}>
-      <span class="pf-rule-k">${open ? "▾" : "▸"}</span><span>${hatWords(sc.hat, ed.ch)}</span>
+      <span class="pf-rule-k"><${Twist} open=${open} /></span><span>${hatWords(sc.hat, ed.ch)}</span>
       <span class="small muted">${k === 1 ? "1 block" : `${k} blocks`}</span></button>
     ${open ? html`<${Script} s=${sc} si=${si} n=${n} ed=${ed} />` : null}
   </div>`;

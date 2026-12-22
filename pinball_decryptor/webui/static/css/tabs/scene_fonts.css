@@ -6,9 +6,9 @@
 .cpd-shell { --fnt-w: 340px; }
 html.bp-1180 .cpd-shell { --fnt-w: 320px; }
 .cpd.fnt { --cpd-w: var(--fnt-w); }
-.cpd .cpd-handle { transition: filter .12s, left .28s cubic-bezier(.2, .8, .2, 1); }
+.cpd .cpd-handle { transition: filter var(--dur-fast), left var(--dur-slow) var(--ease-out); }
 .cpd.cpd-beside .cpd-handle { left: calc(-30px - var(--fnt-w)); }
-@media (prefers-reduced-motion: reduce) { .cpd .cpd-handle { transition: filter .12s; } }
+@media (prefers-reduced-motion: reduce) { .cpd .cpd-handle { transition: filter var(--dur-fast); } }
 
 /* its tab: below the Colors tab, paper-white so the two are told apart */
 .fnt .fnt-handle { top: calc(34% + 162px); height: 104px;

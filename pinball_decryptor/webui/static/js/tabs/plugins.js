@@ -2,7 +2,7 @@
 // need to persist between PAD updates too"): optional add-ons made by other people, downloaded from their author's
 // own project at the version the user picks (webui/tabs/plugins.py, core/card_plugins.py). One card a plugin, in
 // two halves: what is installed on this computer, and whether this project's cards carry it.
-import { html, useRef, useState, PageHead, Card, Check, Note, Button, Select, Progress, call, cx } from "../core/ui.js";
+import { html, useRef, useState, PageHead, Card, Check, Note, Button, Select, Progress, call, cx, Twist } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { morph } from "../core/morph.js";
 
@@ -17,7 +17,7 @@ function Advanced({ title, children }) {
   const [open, setOpen] = useState(false);
   return html`<div class="plg-adv">
     <button type="button" class="plg-adv-hd" aria-expanded=${open} onClick=${() => setOpen(!open)}>
-      ${open ? "▾" : "▸"} ${title}</button>
+      <${Twist} open=${open} /> ${title}</button>
     ${open ? html`<div class="plg-adv-bd">${children}</div>` : null}
   </div>`;
 }
@@ -79,7 +79,7 @@ function OnThisComputer({ p, s }) {
       <label class="lbl" for=${"plg-ver-" + p.key}>Version</label>
       <${Select} id=${"plg-ver-" + p.key} value=${p.pick} options=${versionOptions(p)} disabled=${off}
         onChange=${(v) => call("plugins.pick", p.key, v)} />
-      <${Button} kind="primary" disabled=${off || same} busy=${!!p.busy}
+      <${Button} kind="primary" disabled=${off || same} busy=${!!p.busy} done=${p.kind === "ok"}
         onClick=${() => call("plugins.install", p.key, p.pick)}>${same ? "Installed"
           : p.installed ? (p.update && p.pick === p.newest ? "Update to " + p.newest : "Install this version") : "Install"}<//>
       ${p.installed ? html`<${Button} disabled=${off} onClick=${() => call("plugins.remove", p.key)}>Remove<//>` : null}
@@ -91,7 +91,7 @@ function OnThisComputer({ p, s }) {
     ${p.releases_state && p.releases_state !== "ok" && p.releases_state !== "loading"
       ? html`<span class="small muted">${p.releases_state} ${(p.releases || []).length > 1 ? "The list shown is the last one read." : "Only " + p.tested + " is offered until the list can be read."}</span>` : null}
     <div class="plg-row">
-      <${Button} size="sm" disabled=${off || p.releases_state === "loading"} busy=${p.releases_state === "loading"}
+      <${Button} size="sm" disabled=${off || p.releases_state === "loading"} busy=${p.releases_state === "loading"} done=${p.releases_state === "ok"}
         onClick=${() => call("plugins.refresh_releases", p.key)}>Check for versions<//>
       <${Button} size="sm" disabled=${off} drop
         title="For a computer that cannot reach gitlab.com: pick the release's two .tar.gz files and its SHA256SUMS, downloaded on another computer"

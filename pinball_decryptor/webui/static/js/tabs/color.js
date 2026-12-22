@@ -428,7 +428,7 @@ export function Controls({ s, p, update }) {
   const setCh = (key, c, v) => { const arr = p[key].slice(); arr[c] = v; update({ [key]: arr }); };
   const presets = s.presets || [];
   const extra = html`<div class="row cp-file">
-    <${Button} size="sm" icon="save" onClick=${() => call("color.save_copy")}
+    <${Button} size="sm" icon="save" work onClick=${() => call("color.save_copy")}
       title="Save this profile as a file of its own, e.g. one per machine">Save a copy...<//>
     <${Button} drop size="sm" icon="upload" onClick=${() => call("color.load_file")}
       title="Use a profile file: one saved earlier, or one you or an AI made from the template (Make your own profile)">Load...<//>
@@ -747,9 +747,9 @@ function MakeOwn() {
       <li>Load the profile file it makes.</li>
     </ol>
     <div class="row cp-make-btns">
-      <${Button} size="sm" icon="download" onClick=${() => call("color.save_test_card")}
+      <${Button} size="sm" icon="download" work onClick=${() => call("color.save_test_card")}
         title="Download a test card to insert in a scene and display on your pinball table to enable you to make your own color profile">Download test card...<//>
-      <${Button} size="sm" icon="download" onClick=${() => call("color.save_template")}
+      <${Button} size="sm" icon="download" work onClick=${() => call("color.save_template")}
         title="Download a color profile template to hand to an AI, with a photo of the test card on your machine, so it can make a color profile for you. Its notes tell the AI what every number does and the test card's exact colors.">Download AI template...<//>
       <${Button} drop size="sm" icon="upload" onClick=${() => call("color.load_file")}
         title="Add a finished color profile file from your PC, made by you or by an AI from the template. It goes onto the profile on show.">Load a profile file...<//>

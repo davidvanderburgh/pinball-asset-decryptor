@@ -5,7 +5,7 @@
 // back when a clip ends on its own, for "Play sequentially").
 
 import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, Button, Field, Select, Seg, Check, Card, Chip,
-  Note, Table, useLanding, Modal, openMenu, tip, Icon, PageHead, Spinner, mediaUrl, call, cx } from "../core/ui.js";
+  Note, Table, useLanding, Modal, openMenu, tip, Icon, PageHead, Spinner, mediaUrl, call, cx, Twist } from "../core/ui.js";
 import { skelRows } from "../core/skeleton.js";
 import { useNs, useEvent, state } from "../core/store.js";
 import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
@@ -1189,7 +1189,7 @@ export default function AudioTab() {
   const columns = [
     { key: "play", label: "", width: FIXED.play + "px", cls: "aud-pc",
       render: (r) => r.g
-        ? html`<span class="aud-caret"><${Icon} name=${r.open ? "down" : "right"} /></span>`
+        ? html`<span class="aud-caret"><${Twist} open=${r.open} /></span>`
         : html`<${TrackPlay} r=${r} panes=${panes}
             onPlay=${() => { cursor.current = r.k; anchor.current = r.k; sentSel.current = JSON.stringify([r.k]); setSel([r.k]); call("audio.play_row", r.k); }} />` },
     { key: "#0", label: "Original Track", sort: "#0", width: name0, titleOf: (r) => r.g ? r.label : r.k,

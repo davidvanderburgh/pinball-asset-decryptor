@@ -8,7 +8,7 @@
 // Colors bar, and several pictures selected are one target for the bar.
 
 import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, PageHead, Button, Field, Select, Seg,
-         Check, Chip, Note, Table, useLanding, Empty, Modal, openMenu, menuOpen, Icon, Spinner, tip, call, mediaUrl, cx }
+         Check, Chip, Note, Table, useLanding, Empty, Modal, openMenu, menuOpen, Icon, Spinner, tip, call, mediaUrl, cx, Twist }
   from "../core/ui.js";
 import { skelRows } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
@@ -496,7 +496,7 @@ export default function ImagesTab() {
     render: (e) => {
       if (typeof e !== "number") {
         return html`<button type="button" class="img-chev" aria-label=${e.o ? "Collapse group" : "Expand group"}
-          onClick=${(ev) => { ev.stopPropagation(); call("images.toggle_group", e.g); }}><${Icon} name=${e.o ? "down" : "right"} /></button>`;
+          onClick=${(ev) => { ev.stopPropagation(); call("images.toggle_group", e.g); }}><${Twist} open=${e.o} /></button>`;
       }
       const row = slotAt(s, e);
       if (!row) return null;

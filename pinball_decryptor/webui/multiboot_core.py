@@ -7789,10 +7789,16 @@ class MultibootPanel:
                  "sounds need the image's Extract-time cache and say so "
                  "here when they cannot be pulled.")
 
+    #: PAD-2301: says a finished build in dots (MainWindow.milestone); a panel built on its own says nothing
+    _milestone_fn = staticmethod(lambda text: None)
+
     def __init__(self, parent, log=None, theme_fn=None, badge_fn=None,
                  resize_fn=None, flash_fn=None, emulate_fn=None,
-                 phase_fn=None, status_fn=None, platform="stern"):
+                 phase_fn=None, status_fn=None, platform="stern",
+                 milestone_fn=None):
         self._parent = parent
+        if milestone_fn is not None:
+            self._milestone_fn = milestone_fn
         #: WHICH PLATFORM the tab builds for (item 118): Stern's SD card or a
         #: JJP install ISO.  The app switches it with the manufacturer
         #: (:meth:`set_platform`); a panel built on its own is a Stern one.
@@ -11908,6 +11914,8 @@ class MultibootPanel:
                     " (no prepared media - text-only menu)"))
                 if after is not None:
                     after()
+                else:
+                    self._milestone_fn("Build finished")
             elif self.run_cancelled():
                 # The half-written file is NOT left unmentioned: it is the
                 # size of a card, it is at the path the box names, and the

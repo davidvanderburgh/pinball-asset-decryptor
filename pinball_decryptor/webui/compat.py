@@ -62,7 +62,8 @@ def _box(default_icon, buttons, title, message, options):
     default = options.get("default")
     answer = ctx().dialogs.message(icon, title, message, buttons,
                                    default=default,
-                                   detail=options.get("detail"))
+                                   detail=options.get("detail"),
+                                   milestone=options.get("milestone"))
     return answer
 
 

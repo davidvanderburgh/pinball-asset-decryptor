@@ -13667,5 +13667,9 @@
 "Put the music modes back on {} sound(s). {} file(s) were not in that folder, or it has different files with the same name.": "Modes musique remis sur {} son(s). {} fichier(s) n'étaient pas dans ce dossier, ou il contient des fichiers différents portant le même nom.",
 "The app looked in this project's settings and in its log. If the sounds had music modes in another project folder, open that folder and look there.": "L'application a cherché dans les réglages et dans le journal de ce projet. Si les sons avaient des modes musique dans un autre dossier de projet, ouvrez ce dossier et cherchez-y.",
 "{} music file(s) your sounds played in music modes can't be found:": "{} fichier(s) de musique que vos sons jouaient dans les modes musique sont introuvables :",
-"{} sound(s) lost their music modes when an earlier version of the app renamed them.": "{} son(s) ont perdu leurs modes musique lorsqu'une version précédente de l'application les a renommés."
+"{} sound(s) lost their music modes when an earlier version of the app renamed them.": "{} son(s) ont perdu leurs modes musique lorsqu'une version précédente de l'application les a renommés.",
+"Card ready": "Carte prête",
+"Build finished": "Génération terminée",
+"Extract finished": "Extraction terminée",
+"Sent to the machine": "Envoyé à la machine"
 }

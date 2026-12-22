@@ -1402,19 +1402,20 @@ class TreeEditMixin:
     def _tree_try_of(self, card, man, n):
         """PAD-1338 (DragonRR): for a box the game fills, the Selected panel's "Show it with":
         ``{"words": what the preview draws in it now ("" = its own stand-in), "options": lines
-        of the game program it might write there (:func:`.game_filled.try_lines`)}``; None
-        for anything else."""
+        of the game program it might write there (:func:`.game_filled.ranked_lines`), as the Text
+        tab has them now}``; None for anything else."""
         if _kind_of(man, n) != "Text" or n.get("added"):
             return None
         if n["id"] not in self._tree_filled(card, man):
             return None
-        stand_in, options = self._tree_try_lines(man, n)
+        stand_in, ranked = self._tree_try_lines(man, n)
+        options = list(dict.fromkeys(new for _line, _sure, new in ranked if new.strip()))
         return {"words": self._tree_tries(card, man).get(n["id"], ""), "stand_in": stand_in,
                 "options": options}
 
-    def _tree_try_lines(self, man, n, sure=False):
-        """``(stand-in, the game's lines it might show)`` for box *n* the game fills; with *sure*,
-        ``(stand-in, the line the preview draws there before one is picked, or None)``."""
+    def _tree_try_lines(self, man, n):
+        """``(stand-in, the game's lines it might show)`` for box *n* the game fills, the lines
+        as :func:`.game_filled.ranked_lines` has them: ``[(line, sure, line as edited)]``."""
         from . import game_filled
         names, parent = {}, {}
         for m, p, _d in _walk_man(man):
@@ -1425,27 +1426,29 @@ class TreeEditMixin:
             parts.append(names.get(cur, ""))
             cur, hops = parent.get(cur), hops + 1
         stand_in = _text_of(man, n, "Text") or ""
-        return stand_in, game_filled.try_lines_for(self.assets_dir, stand_in, ".".join(reversed(parts)),
-                                                   sure=sure)
+        return stand_in, game_filled.ranked_lines_for(self.assets_dir, stand_in, ".".join(reversed(parts)))
 
-    def _tree_tries(self, card, man):
+    def _tree_tries(self, card, man, edited=True):
         """The words the preview draws in each box the game fills: the one picked in "Show it with", else the first
         of the game's lines for it (Simon, 2026-11-20: the stand-in "Inactive Player" - "There is no point in this
         being shown at all ... Simply replace this with the first option - so in this case it would be PLAYER 4")
         when that line reads as the stand-in (:func:`.game_filled.sure_line`), else its stand-in: a line that only
-        shares a word with it is a guess (PAD-1494: the Match screen's MATCH drew the service menu's MATCH AWARD)."""
-        tries = {}
+        shares a word with it is a guess (PAD-1494: the Match screen's MATCH drew the service menu's MATCH AWARD).
+        A line replaced on the Text tab is drawn with its new words, as the built card shows it (PAD-2317: TITANOSAURUS
+        renamed DESTROYAH still drew TITANOSAURUS); *edited* False keeps the game's own, for the wipe's original."""
+        tries, picked = {}, self._ttry.get(card) or {}
         if man is not None:
             index = scene_edit_index(man)
             for nid in self._tree_filled(card, man):
                 n = (index.get(nid) or (None,))[0]
                 if n is None or n.get("added") or _kind_of(man, n) != "Text":
                     continue
-                line = self._tree_try_lines(man, n, sure=True)[1]
+                ranked = self._tree_try_lines(man, n)[1]
+                line = picked.get(nid) or (ranked[0][0] if ranked and ranked[0][1] else None)
                 if line:
-                    tries[nid] = line
-        tries.update(self._ttry.get(card) or {})
-        return tries
+                    news = {own: new for own, _sure, new in ranked} if edited else {}
+                    tries[nid] = news.get(line, line)
+        return {**picked, **tries}
 
     @rpc
     def tree_try_words(self, node, words=None):
@@ -1461,6 +1464,9 @@ class TreeEditMixin:
         if n is None or _kind_of(self._tman, n) != "Text":
             return False
         words = " ".join((words or "").split())
+        if words:
+            # kept as the game's own line, so a later Text tab edit of it shows too (PAD-2317)
+            words = next((own for own, _sure, new in self._tree_try_lines(self._tman, n)[1] if new == words), words)
         mine = self._ttry.setdefault(card, {})
         if words == mine.get(nid, ""):
             return False

@@ -17,6 +17,7 @@ import threading
 import time
 
 from ..core import mode_notes as MN
+from ..core import name_order as NO   # PAD-2265
 from ..plugins.pb import custom_modes as PM
 from . import modes_maker_views as MV
 from .tabs.base import rpc
@@ -99,7 +100,7 @@ class PbModesMixin:
             title = next((t for t in titles if t["label"] == self._pb_label), None)
             st["title"] = title
             st["can_run"] = bool(title and title["can_run"])
-            modes = PM.list_modes(self._pb_label)
+            modes = NO.by_name(PM.list_modes(self._pb_label), lambda m: m["name"])      # PAD-2265
             if self._pb_file not in [m["file"] for m in modes]:
                 self._pb_file = modes[0]["file"] if modes else ""
             st["modes"] = modes
@@ -137,7 +138,7 @@ class PbModesMixin:
         choices["playfield_rpc"] = "modes.pb_blocks_playfield"   # PAD-2041
         names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
                  "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}
-        choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in PM.list_modes(self._pb_label)
+        choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in NO.by_name(PM.list_modes(self._pb_label), lambda m: m["name"])
                             if m["file"] != self._pb_file]                   # PAD-2240: Start / End another mode
         names["modes"] = [m["slug"] for m in choices["modes"]]
         marks = []

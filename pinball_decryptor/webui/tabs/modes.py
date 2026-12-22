@@ -53,6 +53,7 @@ from ..modes_bof import BofModesMixin   # PAD-2156: the tab on a Barrels of Fun 
 from ..modes_proc import ApModesMixin, CgModesMixin, DpModesMixin, S1ModesMixin   # PAD-2155: American Pinball, Dutch Pinball; PAD-2162: Spike 1
 from .base import TabService, rpc
 from ...core import mode_notes as MN
+from ...core import name_order as NO   # PAD-2265
 from ...core import pad_temp
 from ...core.hidden_data import bring_in as _bring_in
 
@@ -2778,6 +2779,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             rows.append({"slug": slug, "kind": "code", "name": name, "chip": chip,
                          "chip_tip": tip, "blocks": BM.is_blocks(self.project(), slug)})
         rows.extend(self._video_rows())
+        rows = NO.by_name(rows, lambda r: r["name"])     # PAD-2265: by the name shown, not the folder's (a rename keeps the folder)
         sel = ({"slug": str(self._game_mode), "kind": "game"} if self._game_mode is not None else
                {"slug": self._code_slug, "kind": "code"} if self._code_slug else
                {"slug": self._slug, "kind": "form"} if self._slug else None)
@@ -5372,7 +5374,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         return sorted({n.strip() for n in out if n and n.strip()}, key=str.lower)
 
     def _video_modes(self):
-        """PAD-1668: ``[{slug, name, phases}]`` of the project's video modes (the Video modes tab's), by folder."""
+        """PAD-1668: ``[{slug, name, phases}]`` of the project's video modes (the Video modes tab's), by name."""
         project = self.project()
         if not project:
             return []
@@ -5385,14 +5387,14 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                 continue
             out.append({"slug": slug, "name": str(doc.get("title") or slug),
                         "phases": [str(ph.get("title") or ph.get("id") or "") for ph in doc.get("phases") or []]})
-        return out
+        return NO.by_name(out, lambda v: v["name"])
 
     def _blocks_modes(self):
-        """PAD-600: ``[(slug, name)]`` of the project's modes made of blocks."""
+        """PAD-600: ``[(slug, name)]`` of the project's modes made of blocks, in the Modes list's order (PAD-2265)."""
         project = self.project()
         if not project:
             return []
-        return [(s, n) for s, n in self._code_list if BM.is_blocks(project, s)]
+        return NO.by_name([(s, n) for s, n in self._code_list if BM.is_blocks(project, s)], lambda x: x[1])
 
     @staticmethod
     def _blocks_mechs(p):

@@ -9,10 +9,15 @@ simulator, Jersey Jack, and the padvm runtime of Spooky and Pinball Brothers) al
 ``{"k": "op", "op": "+-*/", ...}`` whose ``/`` drops the fraction (toward zero) and gives 0 for a 0 divisor. So a
 Change that does not add is built as a Set of the variable to ``var <op> by``: no runtime learns anything new, and an
 adding Change builds exactly what it built before.
+
+PAD-2267 (Ben again): bits, so one variable holds the state of many things (drop target 1 is worth 1, the next 2, 4,
+8...). The arithmetic value also takes ``& | ^ &~ << >>`` and a Change the hows ``and or xor clear shl shr``. ``&~`` is
+a AND NOT b: it clears b's bits. Everywhere: values are 64-bit signed (32-bit on Spooky's pinHeck games), a shift count
+below 0 or past the last bit gives 0, a left shift drops what falls off the top and a right shift keeps the sign.
 """
 
-HOWS = ("add", "sub", "mul", "div")
-OPS = {"sub": "-", "mul": "*", "div": "/"}
+HOWS = ("add", "sub", "mul", "div", "and", "or", "xor", "clear", "shl", "shr")
+OPS = {"sub": "-", "mul": "*", "div": "/", "and": "&", "or": "|", "xor": "^", "clear": "&~", "shl": "<<", "shr": ">>"}
 
 
 def how(b):

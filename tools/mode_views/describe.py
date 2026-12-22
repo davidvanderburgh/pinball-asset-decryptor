@@ -61,6 +61,9 @@ def val(e):
     if k == "combo_steps":
         return "shots made of the combo %s" % (e.get("combo") or "?")
     if k == "op":
+        bits = {"&": "AND", "|": "OR", "^": "XOR", "&~": "AND NOT", "<<": "shifted left by", ">>": "shifted right by"}
+        if e.get("op") in bits:                                                     # PAD-2267
+            return "(%s %s %s)" % (val(e.get("a")), bits[e.get("op")], val(e.get("b")))
         sym = {"*": "×", "/": "÷", "-": "−"}.get(e.get("op"), e.get("op"))
         return "%s %s %s" % (val(e.get("a")), sym, val(e.get("b")))
     return cond(e)
@@ -133,8 +136,10 @@ SAY = {
         b.get("node"), b.get("output"), b.get("power"), _ms(b.get("ms")), b.get("hold_power"), _ms(b.get("hold_ms"))),
     "score": lambda b: "Score %s" % points(b.get("points")),
     "set": lambda b: "Set %s to %s" % (b.get("var"), val(b.get("value"))),
-    "change": lambda b: {"sub": "Take %s from %s", "mul": "Multiply %s by %s", "div": "Divide %s by %s (dropping any fraction)"}.get(   # PAD-2235
-        b.get("how"), "Add %s to %s") % ((b.get("var"), val(b.get("by"))) if b.get("how") in ("mul", "div") else (val(b.get("by")), b.get("var"))),
+    "change": lambda b: {"sub": "Take %s from %s", "mul": "Multiply %s by %s", "div": "Divide %s by %s (dropping any fraction)",   # PAD-2235
+                         "and": "AND %s with %s", "or": "OR %s with %s", "xor": "XOR %s with %s",       # PAD-2267
+                         "clear": "Clear in %s the bits %s", "shl": "Shift %s left by %s", "shr": "Shift %s right by %s"}.get(
+        b.get("how"), "Add %s to %s") % ((b.get("var"), val(b.get("by"))) if b.get("how") not in (None, "", "add", "sub") else (val(b.get("by")), b.get("var"))),
     "online_add": lambda b: "Add %s to the online count %s" % (val(b.get("by")), b.get("count")),   # PAD-1479
     "set_hits": lambda b: "Set the hits of %s to %s" % (b.get("shot"), val(b.get("value"))),
     "timer_start": lambda b: "Start the %s timer: %s" % (b.get("timer"), _ms(b.get("ms"))),

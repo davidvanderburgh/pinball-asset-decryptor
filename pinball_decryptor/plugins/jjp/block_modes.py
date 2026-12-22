@@ -93,7 +93,8 @@ RESETS = ("mode", "kept", "saved", "saved_all")
 #: PAD-2133: the resets kept on the machine over games and power cycles (Stern's PAD-1402 saved progress)
 SAVED_RESETS = ("saved", "saved_all")
 WHEN = ("running", "idle", "any")
-ARITH = {"+": "+", "-": "-", "*": "*", "/": "/"}
+ARITH = {"+": "+", "-": "-", "*": "*", "/": "/",
+         "&": "&", "|": "|", "^": "^", "&~": "& ~", "<<": "<<", ">>": ">>"}     # PAD-2267: bits (core/block_change.py)
 CMPS = {"<": "<", "<=": "<=", "=": "==", "!=": "!=", ">=": ">=", ">": ">"}
 SUFFIX = ".blocks.json"
 
@@ -707,6 +708,8 @@ class _Gen:
             a, b, op = self.val(v.get("a")), self.val(v.get("b")), ARITH.get(v.get("op"), "+")
             if op == "/":
                 return "jb_div(%s, %s)" % (a, b)
+            if op in ("<<", ">>"):          # PAD-2267
+                return "%s(%s, %s)" % ("jb_shl" if op == "<<" else "jb_shr", a, b)
             return "(%s %s %s)" % (a, op, b)
         return "0LL"
 
@@ -985,8 +988,14 @@ def to_cpp(program, name="", code=""):
     for i, _s in left:
         L.append("static bool jb_left_%d;" % i)
     # PAD-2235: a dividing Change block divides too, and a divide inside an If's then / else counts
-    if any((d.get("k") == "op" and d.get("op") == "/") or (d.get("op") == "change" and BC.how(d) == "div")
-           for d in _dicts(prog["scripts"])):
+    sums = {d.get("op") if d.get("k") == "op" else BC.OPS.get(BC.how(d))
+            for d in _dicts(prog["scripts"]) if d.get("k") == "op" or d.get("op") == "change"}
+    if "<<" in sums:                                    # PAD-2267
+        L += ["static long long jb_shl(long long a, long long b) "
+              "{ return b < 0 || b > 63 ? 0 : (long long)((unsigned long long)a << b); }"]
+    if ">>" in sums:
+        L += ["static long long jb_shr(long long a, long long b) { return b < 0 || b > 63 ? 0 : a >> b; }"]
+    if "/" in sums:
         L += ["static long long jb_div(long long a, long long b) { return b ? a / b : 0; }"]
     # ---- PAD-2040's state and helpers
     if g.hoff:

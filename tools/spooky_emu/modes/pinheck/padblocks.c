@@ -1130,6 +1130,18 @@ static int val(int i, const u8 **pp)
             return a * c;
         if (op == 3)
             return !c ? 0 : (c == -1 ? (int)(0u - (u32)a) : a / c);
+        if (op == 4)                                    /* PAD-2267: bits (32 of them here) */
+            return a & c;
+        if (op == 5)
+            return a | c;
+        if (op == 6)
+            return a ^ c;
+        if (op == 7)
+            return a & ~c;
+        if (op == 8)
+            return c < 0 || c > 31 ? 0 : (int)((u32)a << c);
+        if (op == 9)
+            return c < 0 || c > 31 ? 0 : a >> c;
         return 0;
     }
     }

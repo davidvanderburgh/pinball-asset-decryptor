@@ -164,7 +164,8 @@ const VALUES = {
   balls: "How many balls are in play now.",
   player: "The number of the player up (1 to 4).",
   women_mult: "James Bond's Bond Women multiplier now. The game already multiplies Score points by it, so use it to show or test it.",
-  op: "A sum: adds, takes away, multiplies or divides two values.",
+  op: "Works out a number from two values: add, take away, multiply or divide. It can also do AND, OR, XOR and shifts on their bits.",
+  op_bits: "Checks or changes single bits, so one variable can remember many drop targets (worth 1, 2, 4, 8 and so on). In an If, targets AND 4 ≠ 0 is true once the third target is marked.",   // PAD-2267
 };
 const JJP_VALUES = {
   hits: "How many times a switch has been hit since the mode started.",
@@ -222,7 +223,7 @@ export function paletteHelp(ch, part, t) {
     // the palette has a Move a toy block for each of the toy's moves: say which this one is
     return t.op === "toy" && t.action && what ? what + " This one is its \"" + t.action + "\" move." : what;
   }
-  if (part === "value") return pick(t.k, VALUES, jjp ? JJP_VALUES : null, {});
+  if (part === "value") return pick(t.k === "op" && t.op === "&" ? "op_bits" : t.k, VALUES, jjp ? JJP_VALUES : null, {});
   if (part === "cond") return pick(t.k, CONDS, null, {});
   return "";
 }

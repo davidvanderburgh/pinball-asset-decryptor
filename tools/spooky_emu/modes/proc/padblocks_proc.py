@@ -326,6 +326,35 @@ def _hat(x):
 
 
 # ============================================================================ the program
+def div0(a, b):
+    """a / b as the C divides: the fraction dropped toward zero, 0 for a 0 divisor (whole numbers all the way: a
+    float loses the low bits of a big one)."""
+    if not b:
+        return 0
+    q = abs(a) // abs(b)
+    return -q if (a < 0) != (b < 0) else q
+
+
+def shl0(a, b):
+    """a << b in 64 signed bits: what falls off the top is gone, and a count outside 0 to 63 gives 0."""
+    if not 0 <= b <= 63:
+        return 0
+    v = (a << b) & 0xFFFFFFFFFFFFFFFF
+    return v - (1 << 64) if v >> 63 else v
+
+
+def arith(op, a, c):
+    """An o value: op is its place in pbblocks.py's ARITH (4 to 9, the bits: PAD-2267)."""
+    if op == 3:
+        return div0(a, c)
+    if op == 8:
+        return shl0(a, c)
+    if op == 9:
+        return a >> c if 0 <= c <= 63 else 0
+    return (a + c if op == 0 else a - c if op == 1 else a * c if op == 2 else a & c if op == 4 else
+            a | c if op == 5 else a ^ c if op == 6 else a & ~c if op == 7 else 0)
+
+
 class Program(object):
     """One mode's blocks: what it says (from its .blk) and where it is."""
 
@@ -475,7 +504,7 @@ class Player(object):
             return b.cstep[v[1]] if 0 <= v[1] < len(b.cstep) else 0
         if w == "o":
             a, c = self.val(m, v[2]), self.val(m, v[3])
-            return (a + c, a - c, a * c, int(float(a) / c) if c else 0)[v[1]] if 0 <= v[1] < 4 else 0
+            return arith(v[1], a, c)
         return 0
 
     def cond(self, m, c):

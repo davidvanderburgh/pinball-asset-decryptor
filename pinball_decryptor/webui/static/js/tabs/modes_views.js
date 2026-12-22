@@ -157,7 +157,7 @@ const COLOR_NAMES = { "#ffd000": "yellow", "#00a0ff": "blue", "#ff0000": "red", 
   "#ff7800": "orange", "#a040ff": "purple", "#00ff00": "green", "#00ff40": "green", "#000000": "black" };
 const PATTERN_WORDS = { solid: "solid", blink: "blinking", pulse: "pulsing", chase: "chasing",
   hurry: "blinking faster as time runs out", off: "dark" };
-const SYM = { "*": "×", "/": "÷", "-": "−", "+": "+", ">=": "≥", "<=": "≤", "!=": "≠", "=": "=", "<": "<", ">": ">" };
+const SYM = { "&": "AND", "|": "OR", "^": "XOR", "&~": "AND NOT", "*": "×", "/": "÷", "-": "−", "+": "+", ">=": "≥", "<=": "≤", "!=": "≠", "=": "=", "<": "<", ">": ">" };
 const big = (v) => (Number.isInteger(v) && Math.abs(v) >= 10000 ? v.toLocaleString("en-US") : String(v));
 const colorWord = (c) => COLOR_NAMES[String(c || "").toLowerCase()] || String(c || "");
 const msWords = (v) => (v && v.k === "num" && Number.isInteger(v.v) ? (v.v >= 1000 ? `${v.v / 1000} s` : `${v.v} ms`) : `${valWords(v)} ms`);
@@ -249,7 +249,7 @@ export function stmtWords(b, ch = {}) {
     case "spare_drive": return `Drive spare output ${b.node}:${b.output} at ${b.power} for ${b.ms} ms${+b.hold_power ? `, then ${b.hold_power} for ${b.hold_ms} ms` : ""}`;   // PAD-826
     case "score": return `Score ${valWords(b.points)} points`;
     case "set": return `Set ${b.var || "?"} to ${valWords(b.value)}`;
-    case "change": return `Change ${b.var || "?"} ${({ sub: "down by", mul: "times", div: "divided by" })[b.how] || "up by"} ${valWords(b.by)}`;   // PAD-2235
+    case "change": return `Change ${b.var || "?"} ${({ sub: "down by", mul: "times", div: "divided by", and: "AND with", or: "OR with", xor: "XOR with", clear: "clear bits", shl: "shift left by", shr: "shift right by" })[b.how] || "up by"} ${valWords(b.by)}`;   // PAD-2235
     case "online_add": return `Add ${valWords(b.by)} to the online count ${b.count || "?"}`;   // PAD-1479
     case "set_hits": return `Set the hits of ${b.shot || "?"} to ${valWords(b.value)}`;
     case "timer_start": return `Start timer ${b.timer || "?"} at ${msWords(b.ms)}`;

@@ -1,6 +1,6 @@
 """PAD-2300 proof: what a tab shows while it loads, still and moving.
 
-    python scripts/shot_pad2300.py <out-dir> <before|after> [tab,tab,...] [--gif] [--light] [--zoom 1.25] [--width 1440]
+    python scripts/shot_pad2300.py <out-dir> <before|after> [tab,tab,...] [--gif] [--light] [--zoom 1.25] [--width 1440] [--height 900]
 
 A tab waits twice, and both waits are held here so they can be seen: its code (the module request is kept waiting) and
 its data (the state the tab gets while Python reads the card).  Stills: <prefix>_<tab>_loading.png (the code),
@@ -44,7 +44,7 @@ READING["attract"] = {"reading": True, "pages": None}
 READING["lights"] = {"reading": True, "lights": []}
 READING["svcmenu"] = {"reading": True, "menu": None}
 READING["scenes"] = {"alive": False}
-READING["vpx"] = {"loaded": False, "tables": []}
+READING["vpx"] = {"loaded": False, "tables": [], "patched": [], "downloads": []}
 READING["modes"] = {"rows": [], "game_rows": [], "reading": {
     "state": "reading", "label": "Godzilla LE 1.16", "card": "godzilla_le-1_16_0", "pct": 42, "steps": []}}
 
@@ -127,6 +127,7 @@ def main():
     ap.add_argument("out"), ap.add_argument("prefix"), ap.add_argument("tabs", nargs="?", default=HEAVY)
     ap.add_argument("--gif", action="store_true"), ap.add_argument("--light", action="store_true")
     ap.add_argument("--zoom", type=float, default=1), ap.add_argument("--width", type=int, default=1440)
+    ap.add_argument("--height", type=int, default=900)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     scratch = tempfile.mkdtemp(prefix="pad2300-")
@@ -148,7 +149,7 @@ def main():
                 webui_shot.api(url, "ui.select_tab", ns)       # its own first read, out of the way
                 time.sleep(2.5)
                 webui_shot.api(url, "ui.select_tab", other)
-                page = b.new_page(viewport={"width": a.width, "height": 900})
+                page = b.new_page(viewport={"width": a.width, "height": a.height})
                 page.add_init_script(WRAP)
                 held = []
                 page.route("**/js/tabs/%s.js*" % ns, lambda r: held.append(r))  # noqa: B023,PLW0108
@@ -175,7 +176,9 @@ def main():
                 page.unroute("**/js/tabs/%s.js*" % ns)
                 if patch:
                     page.wait_for_timeout(DATA)
-                    if not take:
+                    if not take:                  # again: the app's own pushes may have filled it in meanwhile
+                        page.evaluate("([n, p]) => window.__send(n, p)", [ns, patch])
+                        page.wait_for_timeout(120)
                         page.screenshot(path=name("reading"))
                     page.evaluate("([n, p]) => window.__send(n, p)", [ns, {**real, **made_up(ns)}])
                 page.wait_for_timeout(REST)

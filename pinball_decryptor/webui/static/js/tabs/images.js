@@ -8,7 +8,7 @@
 // Colors bar, and several pictures selected are one target for the bar.
 
 import { html, useEffect, useLayoutEffect, useMemo, useRef, useState, PageHead, Button, Field, Select, Seg,
-         Check, Chip, Note, Table, Empty, Modal, openMenu, menuOpen, Icon, Spinner, tip, call, mediaUrl, cx }
+         Check, Chip, Note, Table, useLanding, Empty, Modal, openMenu, menuOpen, Icon, Spinner, tip, call, mediaUrl, cx }
   from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { arrive, growFrom } from "../core/morph.js";
@@ -377,18 +377,21 @@ export default function ImagesTab() {
     call("images.select", id);
   };
 
+  // a picked or dropped file: it flies to its row, and the row is swept once it is set (PAD-2297)
+  const landing = useLanding();
+  const choose = (rel) => landing.land(rel, call("images.choose", rel));
   // PAD-838: an image file dropped on a row from the desktop is its replacement
   const onFileDrop = (e) => {
     const row = slotAt(s, e);
     if (!row) return;
     selectOnly(row.r);
-    call("images.choose", row.r);
+    choose(row.r);
   };
 
   const onActivate = (e) => {
     if (typeof e === "number") {
       const row = slotAt(s, e);
-      if (row) call("images.choose", row.r);
+      if (row) choose(row.r);
     } else call("images.toggle_group", e.g);
   };
 
@@ -618,7 +621,7 @@ export default function ImagesTab() {
           ev.stopPropagation();
           if (ev.detail > 1) return;
           selectOnly(row.r);
-          call("images.choose", row.r);
+          choose(row.r);
         }}>${row.p}</button>`;
     },
   };
@@ -793,7 +796,7 @@ export default function ImagesTab() {
         onSelect=${onSelect} onActivate=${onActivate} onContext=${onContext} rowClass=${rowClass}
         sort=${s.sort} onSort=${(k) => call("images.sort", k)} empty=${tableEmpty} rowHeight=${36}
         resizable widths=${widths} onResize=${onResize}
-        fileDropOk=${(e) => typeof e === "number"} onFileDrop=${onFileDrop} />
+        fileDropOk=${(e) => typeof e === "number"} onFileDrop=${onFileDrop} landing=${landing} />
       <div class=${cx("ft img-prev", look.offered && "img-looks")}>
         <div class=${cx(look.offered && "img-lk", "lookbar-row")}>${look.offered ? html`<${LookRow} look=${look} ns="images" note=${false}
           onOpen=${colorsOn ? openColors : undefined} />` : null}<${UnlockBox} themes /></div>
@@ -811,7 +814,7 @@ export default function ImagesTab() {
             title=${PIXEL_TIP}>Edit pixels…<//>` : null}
           ${prevRel && p.anim ? html`<${Button} drop size="sm" kind="ghost" icon="folder" onClick=${() => call("images.from_animation", prevRel)} disabled=${running}
             title=${ANIM_TIP}>Replace animation…<//>` : null}
-          ${prevRel ? html`<${Button} drop size="sm" onClick=${() => call("images.choose", prevRel)}>Choose…<//>` : null}
+          ${prevRel ? html`<${Button} drop size="sm" onClick=${() => choose(prevRel)}>Choose…<//>` : null}
           ${prevRel && p.clearable ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("images.clear_one", prevRel)}>Clear replacement<//>` : null}
         </div>
         ${p.hdr_note || p.scenes || p.anim ? html`<div class="small img-on">

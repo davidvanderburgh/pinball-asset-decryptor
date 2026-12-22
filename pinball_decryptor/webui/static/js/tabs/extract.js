@@ -4,6 +4,7 @@
 
 import { html, Roll, useEffect, useLayoutEffect, useRef, useState, Button, Field, Select, Seg, Check, Card, Chip,
          Icon, InfoBadge, Modal, Note, PageHead, Spinner, openMenu, menuOpen, tip, cx, fmtBytes, call } from "../core/ui.js";
+import { SkelKv } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { Spike3KeyGuide } from "../core/spike3_guide.js";
 
@@ -485,7 +486,7 @@ function ProjectCard({ s, shell }) {
         ${rows.map(([k, v]) => html`<span class="k">${k}</span><span class=${k === "Changed" && v !== "nothing changed yet" ? "acc-ink" : ""}>${v}</span>
           ${k === "Changed" && d.off_stock ? html`<span class="k">Off stock</span><span class="warn-ink">${d.off_stock}</span>` : null}`)}
       </div>
-      ${p.loading && !rows.length ? html`<div class="row small muted"><${Spinner} />Collecting…</div>` : null}
+      ${p.loading && !rows.length ? html`<${SkelKv} groups=${[6]} text="Collecting…" />` : null}
       ${d.revisions && d.revisions.graph ? html`<${RevisionGraph} g=${d.revisions.graph} />` : null}
       <div class="note"><${Icon} name="info" /><div class="body-text">${PROJECT_TIP}</div></div>`;
   }
@@ -609,7 +610,8 @@ function ImageInfo({ info }) {
         <span class="small dim grow">${info.loading ? "" : info.status}</span>
         <${Button} kind="primary" onClick=${close}>Close<//>`}>
     <div class="mono small dim x-wrapany">${info.path}</div>
-    ${info.loading ? html`<div class="x-loading"><${Spinner} /><span>${sections.length ? info.status : "Reading image…"}</span></div>` : null}
+    ${!info.loading ? null : sections.length ? html`<div class="x-loading"><${Spinner} /><span>${info.status}</span></div>`
+      : html`<${SkelKv} text="Reading image…" />`}
     ${sections.map((sec) => html`<section class="x-isec">
         <div class="h2 x-isec-t">${sec.title}</div>
         <div class="kv x-ikv">${sec.rows.map(([k, v]) => html`<span class="k">${k}</span><span class="x-wrapany">${v}</span>`)}</div>
@@ -623,7 +625,7 @@ function ProjectInfo({ s }) {
   return html`<${FloatWin} id="pinfo" title="Project Info" icon="folder" cls="x-pinfo" dflt=${32} onClose=${close}
       footer=${html`<span class="grow"></span><${Button} kind="primary" onClick=${close}>Close<//>`}>
     <div class="x-wrapany"><b>${p.folder}</b></div>
-    ${p.loading && !(p.rows || []).length ? html`<div class="row small muted"><${Spinner} />Collecting…</div>` : null}
+    ${p.loading && !(p.rows || []).length ? html`<${SkelKv} groups=${[6]} text="Collecting…" />` : null}
     <div class="kv x-kv">${(p.rows || []).map(([k, v]) => html`<span class="k">${k}:</span><span>${v}</span>`)}</div>
   <//>`;
 }

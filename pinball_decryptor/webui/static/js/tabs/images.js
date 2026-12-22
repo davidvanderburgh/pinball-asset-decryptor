@@ -10,6 +10,7 @@
 import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, PageHead, Button, Field, Select, Seg,
          Check, Chip, Note, Table, useLanding, Empty, Modal, openMenu, menuOpen, Icon, Spinner, tip, call, mediaUrl, cx }
   from "../core/ui.js";
+import { skelRows } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { arrive, growFrom } from "../core/morph.js";
 import { LookRow } from "../core/look.js";
@@ -677,9 +678,8 @@ export default function ImagesTab() {
 
   const status = s.status || "";
   const empty = s.empty;
-  const tableEmpty = empty
-    ? html`<${Empty} icon=${empty.busy ? "refresh" : "images"}>
-        ${empty.busy ? html`<span class="row" style="justify-content:center"><${Spinner} /><span>${empty.text}</span></span>` : empty.text}<//>`
+  const tableEmpty = empty && empty.busy ? skelRows(empty.text)
+    : empty ? html`<${Empty} icon="images">${empty.text}<//>`
     : html`<${Empty} icon="search">No image matches the search and filters.<//>`;
 
   const prevRel = p.rel;

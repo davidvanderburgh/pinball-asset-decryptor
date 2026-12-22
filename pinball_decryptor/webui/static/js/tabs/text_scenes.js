@@ -663,7 +663,7 @@ export function ScenesPage({ colorsOpen = false, openColors, openFont } = {}) {
 function Preparing({ p }) {
   const pct = p.total ? Math.round((100 * p.cur) / p.total) : 0;
   return html`<div class="scenes-preparing" role="status" aria-live="polite">
-    <div class="scenes-shimmer"></div>
+    <div class="scenes-shimmer skel-sweep"></div>
     <div class="scenes-prep-body">
       <div class="row" style="gap:10px"><${Spinner} /><span class="h2">Getting the scene editor ready</span></div>
       <p class="small muted">This project was extracted before the scene editor existed, so its scenes are being read off the card once (about ten seconds). The list on the left already works.</p>
@@ -675,7 +675,7 @@ function Preparing({ p }) {
 
 // While a picture is being drawn: the canvas keeps its shape and says so.
 function Drawing({ label }) {
-  return html`<div class="scenes-drawing" role="status"><div class="scenes-shimmer"></div>
+  return html`<div class="scenes-drawing" role="status"><div class="scenes-shimmer skel-sweep"></div>
     <span class="row small" style="gap:8px"><${Spinner} />${label || "Drawing the scene…"}</span></div>`;
 }
 

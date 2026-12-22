@@ -4,6 +4,7 @@
 // plans); here they are drawn the way the machine draws them (Godzilla 1.16, emulator), a row is picked as the
 // operator picks one, and stepping MORE SETTINGS turns the row under it into the setting picked, as on the machine.
 import { html, useState, useEffect, useRef, PageHead, Card, Button, Check, Note, Empty, Seg, Spinner, Modal, Icon, call, cx, mediaUrl } from "../core/ui.js";
+import { SkelBody } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { goTo } from "../core/goto.js";
 
@@ -1411,7 +1412,7 @@ export default function ServiceMenuTab() {
       ${s.project ? html`<${Button} size="sm" icon="refresh" onClick=${() => call("svcmenu.refresh")}>Read again<//>` : null}
     <//>
     ${!s.project ? html`<${Empty} icon="list" title="No project">${s.none_why}<//>`
-      : s.reading && !menu ? html`<div class="sm-wait"><${Spinner} /> Reading the game's menu…</div>`
+      : s.reading && !menu ? html`<${SkelBody} ns="svcmenu" text="Reading the game's menu…" />`
       : s.why ? html`<${Note} kind="warn">${s.why}<//>`
       : html`<div class=${cx("sm-layout", lay.on && "map-on")}>
         <div class="sm-main">

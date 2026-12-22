@@ -12,6 +12,7 @@ import { tabLock } from "./core/locks.js";
 import { setLanguage } from "./core/i18n.js";
 import { useNavHistory } from "./core/navhistory.js";
 import { growPage } from "./core/morph.js";
+import { TabSkeleton } from "./core/skeleton.js";
 import { Spike3KeyGuide } from "./core/spike3_guide.js";
 import { ButtonsNeed } from "./core/buttons_need.js";
 import { isPaged, openPlace, pageState } from "./core/subpages.js";
@@ -107,22 +108,26 @@ function applyTheme(theme) {
 
 // ----------------------------------------------------------------- tabs
 const loaded = new Map();          // ns -> component | "error"
-const cssDone = new Set();
+const cssDone = new Map();         // href -> a promise: the sheet is in (or could not be read)
 function loadCss(href) {
-  if (cssDone.has(href)) return;
-  cssDone.add(href);
+  if (cssDone.has(href)) return cssDone.get(href);
   const l = document.createElement("link");
+  const done = new Promise((ok) => { l.onload = l.onerror = ok; });
+  cssDone.set(href, done);
   l.rel = "stylesheet"; l.href = href;
   document.head.appendChild(l);
+  return done;
 }
 loadCss("/static/css/tabs/shellx.css");
 function TabHost({ ns }) {
   const [, force] = useState(0);
   const tabState = useNs(ns);
+  const { tabs } = useNs("shell");
   useEffect(() => {
     if (!ns || loaded.has(ns)) return;
-    import("./tabs/" + ns + ".js").then((mod) => {
-      if (mod.css) loadCss("/static/css/tabs/" + ns + ".css");
+    import("./tabs/" + ns + ".js").then(async (mod) => {
+      // the skeleton gives way to a styled page, never a bare one; a slow stylesheet holds it half a second at most
+      if (mod.css) await Promise.race([loadCss("/static/css/tabs/" + ns + ".css"), new Promise((ok) => setTimeout(ok, 500))]);
       loaded.set(ns, mod.default);
       force((n) => n + 1);
     }).catch((err) => {
@@ -138,7 +143,7 @@ function TabHost({ ns }) {
   if (tabState.placeholder) {
     return html`<div class="page"><${Empty} title=${"This tab is not ready"} icon="warn">${tabState.placeholder}<//></div>`;
   }
-  if (!C) return html`<div class="page" data-tab-loading><div class="row"><${Spinner} /><span class="muted">Loading…</span></div></div>`;
+  if (!C) return html`<${TabSkeleton} key=${ns} ns=${ns} title=${((tabs || []).find((t) => t.ns === ns) || {}).label} />`;
   if (C === "error") return html`<div class="page"><${Empty} title="This tab could not load" icon="error">The details are in the session log.<//></div>`;
   return html`<${C} key=${ns} />`;
 }

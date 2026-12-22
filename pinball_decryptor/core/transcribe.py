@@ -328,47 +328,42 @@ class TranscribePipeline(BasePipeline):
             self._set_phase(2)
             self._log("Renaming speech + music files...", "info")
             new_rows = []
-            renames = {}            # old_rel -> new_rel, to re-point the baseline
-            for rel, kind, text in rows:
-                self._check_cancel()
-                # speech -> spoken text; music -> the literal tag "music".
-                label = text if kind == "speech" else (
-                    "music" if kind == "music" else "")
-                if not label:
-                    new_rows.append((rel, kind, text))
-                    continue
-                new_rel = _renamed_rel_path(rel, label, self.assets_dir)
-                if new_rel == rel:
-                    new_rows.append((rel, kind, text))
-                    skipped_renames += 1
-                    continue
-                src_abs = os.path.join(self.assets_dir, rel)
-                dst_abs = os.path.join(self.assets_dir, new_rel)
-                if os.path.exists(dst_abs):
-                    self._log(
-                        f"  Skipping rename of {rel}: "
-                        f"target already exists ({os.path.basename(new_rel)})",
-                        "info")
-                    new_rows.append((rel, kind, text))
-                    skipped_renames += 1
-                    continue
-                try:
-                    os.replace(src_abs, dst_abs)
-                except OSError as e:
-                    self._log(f"  Rename failed for {rel}: {e}", "error")
-                    new_rows.append((rel, kind, text))
-                    skipped_renames += 1
-                    continue
-                new_rows.append((new_rel, kind, text))
-                renames[rel] = new_rel
-                renamed_count += 1
+            from .slot_rename import Batch
+            # the baseline and everything set on a sound move with it, also when
+            # this is cancelled half way (PAD-2260)
+            with Batch(self.assets_dir) as batch:
+                for rel, kind, text in rows:
+                    self._check_cancel()
+                    # speech -> spoken text; music -> the literal tag "music".
+                    label = text if kind == "speech" else (
+                        "music" if kind == "music" else "")
+                    if not label:
+                        new_rows.append((rel, kind, text))
+                        continue
+                    new_rel = _renamed_rel_path(rel, label, self.assets_dir)
+                    if new_rel == rel:
+                        new_rows.append((rel, kind, text))
+                        skipped_renames += 1
+                        continue
+                    dst_abs = os.path.join(self.assets_dir, new_rel)
+                    if os.path.exists(dst_abs):
+                        self._log(
+                            f"  Skipping rename of {rel}: "
+                            f"target already exists ({os.path.basename(new_rel)})",
+                            "info")
+                        new_rows.append((rel, kind, text))
+                        skipped_renames += 1
+                        continue
+                    try:
+                        batch.rename(rel, new_rel)
+                    except OSError as e:
+                        self._log(f"  Rename failed for {rel}: {e}", "error")
+                        new_rows.append((rel, kind, text))
+                        skipped_renames += 1
+                        continue
+                    new_rows.append((new_rel, kind, text))
+                    renamed_count += 1
             rows = new_rows
-            # The rename moves the WAV after Extract wrote .checksums.md5, so
-            # re-point the baseline to the new names (bytes unchanged) — else the
-            # Replace-Audio tab flags every auto-named track as "changed on disk".
-            if renames:
-                from .checksums import rename_in_baseline
-                rename_in_baseline(self.assets_dir, renames)
             self._log(
                 f"  Renamed {renamed_count} file(s); "
                 f"{skipped_renames} skipped.",

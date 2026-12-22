@@ -120,7 +120,7 @@ def test_a_failed_baseline_repoint_still_repaints_the_list(tmp_path,
 
         assert _rows(w) == [NEW_REL]
         assert NEW_REL in svc._by_rel
-        assert any("baseline" in m for m in lines)
+        assert any("couldn't update" in m for m in lines)
 
 
 def test_rename_follows_the_slot_into_its_duplicate_group(tmp_path):

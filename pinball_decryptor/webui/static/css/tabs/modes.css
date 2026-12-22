@@ -9,7 +9,8 @@
 /* the body: the list beside the editor, both filling the height left over */
 .modes-body { display: flex; gap: 16px; flex: 1 1 auto; min-height: 0; }
 .modes-list { width: 236px; flex: 0 0 236px; }
-.modes-list > .hd { padding: 10px 12px; min-height: 46px; }
+.modes-list > .hd { padding: 10px 12px; min-height: 46px; flex-wrap: nowrap; gap: 4px; }
+.mode-sort-btn { flex: none; }
 .modes-list-bd { padding: 6px !important; gap: 0 !important; flex: 1 1 auto; overflow-y: auto; }
 .modes-list .li { min-height: 32px; padding: 6px 10px; }
 .modes-list .li .chip.sm { padding: 0 7px; }
@@ -92,6 +93,10 @@
 button.modes-list-grp { cursor: pointer; border-radius: 6px; }
 button.modes-list-grp:hover { color: var(--ink-2); background: var(--panel-2); }
 .modes-list-grp:first-child { padding-top: 2px; }
+/* PAD-2263: a mode dragged to a new place in the list, and the line where it would land */
+.mode-dragging { opacity: .5; }
+.mode-drop-before { box-shadow: inset 0 2px 0 var(--accent) !important; }
+.mode-drop-after { box-shadow: inset 0 -2px 0 var(--accent) !important; }
 .modes-list .li.game .ellip { color: var(--ink-2); }
 /* PAD-834: one of the game's modes with nothing to change here (its tooltip says so) */
 .modes-list .li.game.bare .ellip { color: var(--ink-3); }

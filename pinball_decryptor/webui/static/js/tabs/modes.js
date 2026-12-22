@@ -25,6 +25,7 @@ import { RuleCardsView, StoryView, ShotTableView, TimelineView, NodeGraphView } 
 import { ScriptView, CodeView, CEditor } from "./modes_script.js";
 import { RulesSheetDialog } from "./modes_sheet.js";
 import { NotesPage, NOTES_TIP } from "./modes_notes.js";   // PAD-2221
+import { useModeOrder, projectScope } from "./modes_order.js";   // PAD-2263
 import { JjpModes, SpookyModes, PbModes, BofModes, ApModes, DpModes, S1Modes, CgModes } from "./modes_jjp.js";   // PAD-1350: the tab on a JJP game; PAD-1417 Spooky
 
 export const css = true;
@@ -235,14 +236,15 @@ function ReadingPanel({ r }) {
 
 // One row of the list: the person's modes (form, and code with a C pill) and the game's own
 // modes (kind "game", with a count of staged changes).
-function ListRow({ r, i, selIdx, isSel }) {
+function ListRow({ r, i, selIdx, isSel, ord }) {
   const where = r.blocks ? "modes/" + r.slug + " (made of blocks)"
     : r.kind === "code" ? "modes/" + r.slug + "/" + r.slug + ".c"
     : r.kind === "video" ? "modes/" + r.slug + "/video_mode.json"
     : r.kind === "game" ? "One of the game's own modes: its timers and awards" : "modes/" + r.slug;
   return html`<button type="button" role="option" key=${r.kind + r.slug}
       aria-selected=${isSel(r)} tabindex=${i === Math.max(0, selIdx) ? 0 : -1}
-      class=${cx("li", isSel(r) && "sel", r.kind === "game" && "game", r.bare && "bare")}
+      class=${cx("li", isSel(r) && "sel", r.kind === "game" && "game", r.bare && "bare", ord && ord.dragCls(r.slug))}
+      ...${ord ? ord.dragProps(r.slug) : {}}
       onClick=${() => call("modes.select", r.slug, r.kind)}
       ...${tip(where + (r.chip_tip ? "\n" + r.chip_tip : ""))}>
       <span class="ellip">${r.name}</span>
@@ -267,7 +269,8 @@ function ModeList({ s, onNew, onAllNumbers, onSheet, onHandLevels, onRecords }) 
   const closed = fold === "closed" || (fold === "auto" && allGame.length > GAME_FOLD_AT);
   const folded = closed && sel.kind !== "game";
   const game = folded ? [] : allGame;
-  const own = s.rows || [];
+  const ord = useModeOrder(projectScope(s.project), s.rows || [], (r) => r.slug, sel.kind === "game" ? null : sel.slug);   // PAD-2263
+  const own = ord.rows;
   const rows = [...own, ...game];
   const isSel = (r) => sel.slug === r.slug && sel.kind === r.kind;
   const selIdx = rows.findIndex(isSel);
@@ -280,6 +283,7 @@ function ModeList({ s, onNew, onAllNumbers, onSheet, onHandLevels, onRecords }) 
   const onKey = (e) => {
     if (!rows.length || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
+    if (e.altKey) { if (e.key === "ArrowUp") ord.move(-1); else if (e.key === "ArrowDown") ord.move(1); return; }
     const last = rows.length - 1;
     const next = e.key === "Home" ? 0 : e.key === "End" ? last
       : e.key === "ArrowDown" ? Math.min(last, selIdx + 1) : Math.max(0, selIdx - 1);
@@ -288,12 +292,12 @@ function ModeList({ s, onNew, onAllNumbers, onSheet, onHandLevels, onRecords }) 
     if (next !== selIdx) call("modes.select", rows[next].slug, rows[next].kind);
   };
   return html`<section class="card modes-list">
-    <div class="hd"><span class="h2">Modes</span><span class="sp"></span>
+    <div class="hd"><span class="h2">Modes</span><span class="sp"></span>${ord.button}
       <${Button} kind="primary" size="sm" icon="plus" title="Make a new mode: from blocks, in C, with the form, or a video mode" onClick=${() => onNew("")}>New mode<//></div>
     <div class="bd modes-list-bd">
       ${rows.length || allGame.length ? html`<div class="list" role="listbox" aria-label="Modes in this project" onKeyDown=${onKey} ref=${listRef}>
         ${allGame.length ? html`<div class="modes-list-grp" role="presentation">Yours</div>` : null}
-        ${own.map((r, i) => html`<${ListRow} key=${r.kind + r.slug} r=${r} i=${i} selIdx=${selIdx} isSel=${isSel} />`)}
+        ${own.map((r, i) => html`<${ListRow} key=${r.kind + r.slug} r=${r} i=${i} selIdx=${selIdx} isSel=${isSel} ord=${ord} />`)}
         ${allGame.length && !own.length && s.project ? html`<div class="small muted modes-list-empty">No modes of your own yet.</div>` : null}
         ${allGame.length ? html`<button type="button" class="modes-list-grp" aria-expanded=${!folded}
             title=${folded ? "Show the game's own modes: their timers and awards" : "Fold the game's own modes away"}

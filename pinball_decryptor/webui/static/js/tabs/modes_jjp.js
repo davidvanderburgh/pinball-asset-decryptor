@@ -28,6 +28,7 @@ import { usedShots, formOf } from "./modes_views.js";
 import { LayoutEditor } from "./modes_layout.js";
 import { RulesSheetDialog } from "./modes_sheet.js";
 import { NotesPage, NOTES_TIP } from "./modes_notes.js";   // PAD-2221
+import { useModeOrder } from "./modes_order.js";   // PAD-2263
 
 // PAD-1417: the page serves Spooky too (webui/modes_spooky.py): its calls go to modes.<ns>_*, the
 // namespace of the page on screen (JjpModes: jjp, SpookyModes: spk)
@@ -576,12 +577,13 @@ function SheetButton({ j, onOpen }) {
 }
 
 function ModeList({ j, onNew }) {
-  const modes = j.modes || [];
+  const ord = useModeOrder(j.label ? `${NS}:${j.label}` : "", j.modes || [], (m) => m.file, j.open);   // PAD-2263
+  const modes = ord.rows;
   const full = modes.length >= (j.max || 24);
   return html`<section class="card jjpm-list-card">
-    <div class="hd"><span class="h2">Your modes</span><span class="muted small">${modes.length} of ${j.max}</span></div>
+    <div class="hd"><span class="h2">Your modes</span><span class="muted small">${modes.length} of ${j.max}</span><span class="sp"></span>${ord.button}</div>
     <div class="bd">
-      ${modes.map((m) => html`<div class=${cx("jjpm-mode", m.file === j.open && "on")} key=${m.file} onClick=${() => call(R("open"), m.file)}>
+      ${modes.map((m) => html`<div class=${cx("jjpm-mode", m.file === j.open && "on", ord.dragCls(m.file))} key=${m.file} ...${ord.dragProps(m.file)} onClick=${() => call(R("open"), m.file)}>
         <div class="grow"><div class="row nw" style="gap:6px"><span class="grow ellip">${m.name}</span>${KIND_PILL[m.kind]
           ? html`<span class=${cx("pill", KIND_PILL[m.kind][2])} title=${KIND_PILL[m.kind][1]}>${KIND_PILL[m.kind][0]}</span>` : null}</div>
           <div class="small muted mono">${m.starts || m.start || "nothing starts it yet"}</div></div></div>`)}

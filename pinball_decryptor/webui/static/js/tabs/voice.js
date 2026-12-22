@@ -7,13 +7,14 @@ import { html, useEffect, useLayoutEffect, useRef, useState, Button, Select, Seg
 import { useEvent } from "../core/store.js";
 import { WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
 
-const SHORTEST = 0.05;      // seconds kept at the least (voice_takes.SHORTEST)
+export const SHORTEST = 0.05;      // seconds kept at the least (voice_takes.SHORTEST)
 const SPEEDS = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5].map((v) => ({ value: String(v), label: v === 1 ? "Normal" : `${v}×` }));
 const secs = (t) => `${(Math.round(t * 10) / 10).toFixed(1)} s`;
 const words = (list) => list.join(", ");
 
-// the take on a waveform, with a handle at each end of the part that is kept
-function Take({ take, part, setPart, heard }) {
+// the take on a waveform, with a handle at each end of the part that is kept. With *slide*, the part between them can be
+// dragged along the sound as it is (PAD-2313); *step*: seconds an arrow key moves
+export function Take({ take, part, setPart, heard, slide, step: by = 0.01 }) {
   const box = useRef(null), audio = useRef(null), clock = useRef(null);
   const [playing, setPlaying] = useState(false);
   const cur = useRef(part); cur.current = part;
@@ -49,18 +50,20 @@ function Take({ take, part, setPart, heard }) {
   }, [playing]);
   useLayoutEffect(() => { if (!playing) at(part.start); }, [part.start]);
   const move = (which, t) => {
-    const p = cur.current;
-    const next = which === "start" ? { ...p, start: Math.max(0, Math.min(t, p.end - SHORTEST)) }
+    const p = cur.current, len = p.end - p.start;
+    const to = Math.max(0, Math.min(t, total - len));
+    const next = which === "band" ? { ...p, start: to, end: to + len } : which === "start" ? { ...p, start: Math.max(0, Math.min(t, p.end - SHORTEST)) }
       : { ...p, end: Math.min(total, Math.max(t, p.start + SHORTEST)) };
     cur.current = next;
     setPart(next);
   };
+  const from = (which) => cur.current[which === "band" ? "start" : which];
   const drag = (which) => (e) => {
     if (e.button) return;
     e.preventDefault();
     stop();
     const h = e.currentTarget, r = box.current.getBoundingClientRect();
-    const off = e.clientX - (r.left + (cur.current[which] / total) * r.width);   // where in the handle it was taken
+    const off = e.clientX - (r.left + (from(which) / total) * r.width);   // where in the handle it was taken
     h.focus();
     h.setPointerCapture(e.pointerId);
     const go = (ev) => move(which, ((ev.clientX - off - r.left) / Math.max(1, r.width)) * total);
@@ -69,7 +72,7 @@ function Take({ take, part, setPart, heard }) {
   };
   const key = (which) => (e) => {
     const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
-    if (step) move(which, cur.current[which] + step * (e.shiftKey ? 0.1 : 0.01));
+    if (step) move(which, from(which) + step * by * (e.shiftKey ? 10 : 1));
     else if (e.key === "Home") move(which, 0);
     else if (e.key === "End") move(which, total);
     else return;
@@ -87,6 +90,9 @@ function Take({ take, part, setPart, heard }) {
       <i class="vs-off" style=${`left:0;width:${pct(part.start)}`}></i>
       <i class="vs-off" style=${`left:${pct(part.end)};right:0`}></i>
       ${playing ? html`<i class="aud-head"></i>` : null}
+      ${slide ? html`<i class="vs-band" style=${`left:${pct(part.start)};width:${pct(part.end - part.start)}`} tabindex="0" role="slider"
+        aria-label="Kept part" aria-valuemin="0" aria-valuemax=${total.toFixed(2)} aria-valuenow=${part.start.toFixed(2)}
+        onPointerDown=${drag("band")} onKeyDown=${key("band")}></i>` : null}
       ${handle("start", "Start of the kept part")}${handle("end", "End of the kept part")}
     </div></div>`;
 }

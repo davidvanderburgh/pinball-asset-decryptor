@@ -146,6 +146,10 @@ build.
   - The voices are a 172 MB download the first time, and work offline after that.
   - The takes are kept in the project's `Voice studio` folder.
 - **EQ...** opens an equaliser and compressor for the replacement. **Match the stock sound** sets it to sound like the sound it replaces.
+- **Use part of a song...** (right-click a sound, or **Use part...** above the replacement) keeps only a section of a song, such as 29 seconds from the middle.
+  - Type where it starts and how long it is, or drag the ends on the waveform. **Play** plays only that part.
+  - **As long as the original** makes it the length of the sound it replaces.
+  - The part is saved in the project's `Cut songs` folder. Your own file is not changed.
 - **Split vocals and music...** (right-click a sound) makes two files from a song: the vocals on their own, and the music without them. Both are saved in the project's `Split songs` folder, and either one can be the replacement.
 
 ![The Replace Audio tab: 2,540 sound slots from a Godzilla LE card with a spectrogram preview of the selected sound](../../docs/screenshots/replace-audio.png)

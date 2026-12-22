@@ -128,13 +128,84 @@ def test_vm_platform_off_is_only_a_missing_service(monkeypatch, rc, want):
 
     def _run(cmd, *a, **kw):
         calls.append(cmd)
-        return subprocess.CompletedProcess(cmd, rc)
+        return subprocess.CompletedProcess(cmd, rc, stdout="1\n")
     monkeypatch.setattr(prereqs.sys, "platform", "win32")
     monkeypatch.setattr(prereqs, "_vm_platform_off_cache", None)
     monkeypatch.setattr(prereqs.subprocess, "run", _run)
     assert prereqs._vm_platform_off() is want
     assert prereqs._vm_platform_off() is want
-    assert calls == [["sc", "query", "vmcompute"]]          # asked once
+    assert calls[0] == ["sc", "query", "vmcompute"]
+    assert len(calls) == (1 if want else 2)                 # asked once
+
+
+@pytest.mark.parametrize("state,want", [
+    ("1", False), ("2", True), ("3", True), ("4", False), ("", False)])
+def test_hyper_v_without_the_platform_is_off(monkeypatch, state, want):
+    """PAD-2316: Hyper-V brings vmcompute with the feature still off."""
+    monkeypatch.setattr(prereqs.sys, "platform", "win32")
+    monkeypatch.setattr(prereqs, "_vm_platform_off_cache", None)
+    monkeypatch.setattr(
+        prereqs.subprocess, "run", lambda cmd, *a, **kw:
+        subprocess.CompletedProcess(cmd, 0, stdout=state + "\n"))
+    assert prereqs._vm_platform_off() is want
+
+
+# --- PAD-2316: Windows started without its hypervisor ------------------------
+
+@pytest.mark.parametrize("facts,vmp_off,want", [
+    ("False\nTrue\n", False, True), ("False\nTrue\n", True, False),
+    ("False\nFalse\n", False, False), ("True\nTrue\n", False, False),
+    ("True\nFalse\n", False, False), ("", False, False)])
+def test_hypervisor_off_needs_every_fact(monkeypatch, facts, vmp_off, want):
+    monkeypatch.setattr(prereqs.sys, "platform", "win32")
+    monkeypatch.setattr(prereqs, "_virt_facts_cache", None)
+    monkeypatch.setattr(prereqs, "_vm_platform_off", lambda: vmp_off)
+    monkeypatch.setattr(
+        prereqs.subprocess, "run", lambda cmd, *a, **kw:
+        subprocess.CompletedProcess(cmd, 0, stdout=facts))
+    assert prereqs._hypervisor_off() is want
+
+
+@pytest.mark.parametrize("text,boot,want", [
+    ("B1\nhypervisor\n", "B2", "hypervisor"), ("B1\n", "B2", "features"),
+    ("B1\nfeatures-direct\n", "B2", "features-direct"),
+    ("B1\nhypervisor\n", "B1", ""), ("B1\nhypervisor\n", "", ""),
+    (None, "B2", "")])
+def test_what_the_last_restart_was_for(monkeypatch, tmp_path, text, boot,
+                                       want):
+    mark = tmp_path / "pending.txt"
+    if text is not None:
+        mark.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(prereqs, "_RESTART_MARKER", str(mark))
+    monkeypatch.setattr(prereqs, "_current_boot_session_id", lambda: boot)
+    assert prereqs._wsl_restart_done_for() == want
+
+
+@pytest.mark.parametrize("pending,done_for,says,not_says", [
+    (False, "", "one Windows restart", "still did not start"),
+    (True, "", "Use Restart".lower(), "administrator"),
+    (False, "hypervisor", "Update the BIOS", "one Windows restart")])
+def test_hypervisor_off_names_its_own_step(monkeypatch, pending, done_for,
+                                           says, not_says):
+    """wsl.exe blames the feature or the BIOS for this one (0x80370102)."""
+    _wsl_env(monkeypatch)
+    monkeypatch.setattr(prereqs, "_hypervisor_off", lambda: True)
+    monkeypatch.setattr(prereqs, "_wsl_restart_pending", lambda: pending)
+    monkeypatch.setattr(prereqs, "_wsl_restart_done_for", lambda: done_for)
+    _dead_distro_run(monkeypatch, "failed with error: 0x80370102")
+    ok, msg, hint = prereqs._probe_wsl("command -v partclone.ext4")
+    assert ok is False and "hypervisor" in msg
+    assert says.lower() in hint.lower()
+    assert not_says not in msg + hint
+    assert "hypervisor" in prereqs.vm_platform_reason()
+
+
+def test_a_restart_that_did_not_take_is_named(monkeypatch):
+    monkeypatch.setattr(prereqs, "_wsl_restart_pending", lambda: False)
+    monkeypatch.setattr(prereqs, "_wsl_restart_done_for", lambda: "features")
+    msg, hint = prereqs._diagnose_vm_platform_off()
+    assert "Windows has restarted" in msg and "still switched off" in msg
+    assert "Windows Update" in hint and "BIOS" not in hint
 
 
 def test_vm_platform_query_failing_is_not_off(monkeypatch):

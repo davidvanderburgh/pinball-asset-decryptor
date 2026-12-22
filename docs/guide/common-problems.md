@@ -16,6 +16,7 @@ what happened, with the app's log, after showing you exactly what goes.
 |---|---|
 | A red ✗ in the prerequisites row | Hover it for what is missing. On Windows, run **Install Prerequisites** from the Start Menu (or ⚙ > **Prerequisites** > **Install / repair prerequisites…**), then **Re-check prerequisites**. On Linux, **Install Missing**. |
 | Ubuntu failed to install | Restart Windows with **Restart** (with Fast Startup on, *Shut down* doesn't count), then run **Install Prerequisites** again. Still missing? Install Ubuntu from the Microsoft Store, open it once, and run it again. |
+| WSL2 is still missing after the restart | Click **Install Missing** again. It checks what the restart changed, switches on whatever is still off, and names the cause if Windows stops it. |
 | Install Prerequisites reports a problem with Ubuntu, WSL or virtualization | See [If Install Prerequisites reports a problem](install.md#if-install-prerequisites-reports-a-problem): each message has its fix. |
 | macOS won't open the app | The first launch needs **Open Anyway** in System Settings > Privacy & Security ([macOS](install.md#macos)). |
 | Can't read the SD card in a reader | On Windows that needs Administrator. The app's own shortcuts start it that way; started some other way, close it and use the shortcut. |

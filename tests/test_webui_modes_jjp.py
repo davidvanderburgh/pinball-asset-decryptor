@@ -155,15 +155,15 @@ def test_new_duplicate_delete(tmp_path, preview_on):
         assert j["check"]["ok"], j["check"]
         w.call("modes.jjp_duplicate")
         j = _jjp(w)
-        assert [m["name"] for m in j["modes"]] == ["PAD Mode", "PAD Multiball", "Fizzy Lifting", "Fizzy Lifting copy"]
+        assert [m["name"] for m in j["modes"]] == ["Fizzy Lifting", "Fizzy Lifting copy", "PAD Mode", "PAD Multiball"]
         w.answers.append("no")
         w.call("modes.jjp_delete")
         assert len(_jjp(w)["modes"]) == 4
         w.answers.append("yes")
         w.call("modes.jjp_delete")
         j = _jjp(w)
-        assert [m["name"] for m in j["modes"]] == ["PAD Mode", "PAD Multiball", "Fizzy Lifting"]
-        assert j["open"] == "1_example.mode"
+        assert [m["name"] for m in j["modes"]] == ["Fizzy Lifting", "PAD Mode", "PAD Multiball"]
+        assert j["open"] == "3_fizzy_lifting.mode"      # PAD-2265: the first in the list, which goes by name
 
 
 def _fake_iso(path, volume_id):

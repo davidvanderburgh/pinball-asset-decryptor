@@ -106,7 +106,7 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk",
          "place", "pass",                             # PAD-2038: last, so the others keep their numbers
          "startn", "endn")                            # PAD-2240: start / end another of your modes, by file name
-ARITH = ("+", "-", "*", "/")
+ARITH = ("+", "-", "*", "/", "&", "|", "^", "&~", "<<", ">>")    # PAD-2267: the bits last, so the others keep their numbers
 CMPS = ("<", "<=", "=", "!=", ">=", ">")
 WHEN = {"running": 0, "idle": 1, "any": 2}
 #: pbblocks.h's limits

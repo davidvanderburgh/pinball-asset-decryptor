@@ -893,7 +893,19 @@ static long long pb_val(pb_x *x)
     case PBW_CS: k = pb_tok(x); return k >= 0 && k < b->ncb ? b->cstep[k] : 0;
     case PBW_O: {
         long long op = pb_tok(x), a = pb_val(x), c = pb_val(x);
-        return op == 0 ? a + c : op == 1 ? a - c : op == 2 ? a * c : op == 3 ? (c ? a / c : 0) : 0;
+        switch (op) {
+        case 0: return a + c;
+        case 1: return a - c;
+        case 2: return a * c;
+        case 3: return c ? a / c : 0;
+        case 4: return a & c;                       /* PAD-2267: bits */
+        case 5: return a | c;
+        case 6: return a ^ c;
+        case 7: return a & ~c;
+        case 8: return c < 0 || c > 63 ? 0 : (long long)((unsigned long long)a << c);
+        case 9: return c < 0 || c > 63 ? 0 : a >> c;
+        }
+        return 0;
     }
     }
     x->bad = 1;

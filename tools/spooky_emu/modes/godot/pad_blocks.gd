@@ -516,7 +516,23 @@ func val(m: Dictionary, v) -> int:
 			2:
 				return a * c
 			3:
-				return int(float(a) / c) if c != 0 else 0
+				if c == 0:
+					return 0
+				return -a if c == -1 else a / c
+			4:                          # PAD-2267: bits
+				return a & c
+			5:
+				return a | c
+			6:
+				return a ^ c
+			7:
+				return a & ~c
+			8:                          # a product: Godot refuses to shift a number below 0
+				return a * (1 << c) if c >= 0 and c < 64 else 0
+			9:
+				if c < 0 or c > 63:
+					return 0
+				return a >> c if a >= 0 else ~(~a >> c)
 		return 0
 	return 0
 

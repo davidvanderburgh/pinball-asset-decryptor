@@ -1178,6 +1178,17 @@ switch is hit (while it runs, or before it to start it), a scoring shot is
 made, every N seconds, N seconds left; score, variables, If, the clock,
 multiball, ball save, the game's sounds, lamps and coils, the panel's title.
 
+**Bits in one variable (PAD-2267, every maker's blocks).** A value worked out
+from two others takes `+ - * /` and the bit operators `& | ^ &~ << >>` (AND, OR,
+XOR, AND NOT, shifts in the editor); a Change block's `"how"` is `add` (when
+missing), `sub`, `mul`, `div`, `and`, `or`, `xor`, `clear` (`&~`), `shl` or
+`shr`. So one variable can hold a bank of drop targets worth 1, 2, 4, 8...:
+Change `or` 4 marks the third, `clear` 4 unmarks it, and `(targets & 4) != 0`
+asks. Numbers are 64-bit signed, 32-bit on Spooky's pinHeck games (31 targets
+to a variable there, leaving the sign alone). A typed number goes up to 10^15 on
+Stern, so a bit worth more than 2^49 is made with a shift. A shift count below 0 or
+past the last bit gives 0, and `>>` keeps the sign.
+
 **One mode starts or ends another (PAD-2240).** Start the mode and End the mode
 take an optional `"mode"`: another mode's slug (its `.mode` file's name without
 `.mode`; on Stern its blocks slug). Missing or empty is this mode, as before. A

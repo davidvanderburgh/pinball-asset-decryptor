@@ -480,6 +480,9 @@ The **Start Menu** tab lays out the menu that both flipper buttons open in
 attract. Drag its entries and folders on the map, and set how long the menu
 waits before it closes. The tab's **?** explains each control.
 
+- **The map starts as the game's own menu**, plus what you have switched
+  on. Everything else waits in **Not used**.
+
 ## Bulk picks and clearing
 
 These work on the Audio, Video and Images tabs.

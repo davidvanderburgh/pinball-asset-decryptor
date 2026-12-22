@@ -17,7 +17,7 @@
 import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Chip, Note, Empty, Modal, Icon, cx, tip,
          call, mediaUrl } from "../core/ui.js";
 import { KindTiles, EnterKey, NameField } from "./modes_new.js";
-import { useModeProgram, useEd, Palette, Variables, Timers, Menus, Script, ProgramBar,
+import { useModeProgram, useEd, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar,
          rowMarks, MarkNote, notePaths } from "./modes_blocks.js";
 import { CEditor, CodeView } from "./modes_script.js";
 import { LightShowsView } from "./modes_lightshows.js";
@@ -28,6 +28,8 @@ import { usedShots, formOf } from "./modes_views.js";
 import { LayoutEditor } from "./modes_layout.js";
 import { RulesSheetDialog } from "./modes_sheet.js";
 import { NotesPage, NOTES_TIP } from "./modes_notes.js";   // PAD-2221
+import { useModeOrder } from "./modes_order.js";   // PAD-2263
+import { useFolders, NewFolderButton } from "./modes_groups.js";   // PAD-2264
 
 // PAD-1417: the page serves Spooky too (webui/modes_spooky.py): its calls go to modes.<ns>_*, the
 // namespace of the page on screen (JjpModes: jjp, SpookyModes: spk)
@@ -576,18 +578,22 @@ function SheetButton({ j, onOpen }) {
 }
 
 function ModeList({ j, onNew }) {
-  const modes = j.modes || [];
+  const ord = useModeOrder(j.label ? `${NS}:${j.label}` : "", j.modes || [], (m) => m.file, j.open, j.mode_groups);   // PAD-2263
+  const modes = ord.rows;
   const full = modes.length >= (j.max || 24);
+  const dir = useFolders({ place: NS + ":" + j.label, groups: j.mode_groups, rows: modes, keyOf: (m) => m.file,   // PAD-2264
+    open: j.open, act: (op, args) => call(R("group"), op, args) });
   return html`<section class="card jjpm-list-card">
-    <div class="hd"><span class="h2">Your modes</span><span class="muted small">${modes.length} of ${j.max}</span></div>
+    <div class="hd"><span class="h2">Your modes</span><span class="muted small">${modes.length} of ${j.max}</span><span class="sp"></span>${ord.button}</div>
     <div class="bd">
-      ${modes.map((m) => html`<div class=${cx("jjpm-mode", m.file === j.open && "on")} key=${m.file} onClick=${() => call(R("open"), m.file)}>
+      ${dir.list((m) => html`<div class=${cx("jjpm-mode", m.file === j.open && "on", ord.dragCls(m.file))} key=${m.file} onClick=${() => call(R("open"), m.file)} ...${ord.rowProps(m.file, dir.rowProps(m.file))}>
         <div class="grow"><div class="row nw" style="gap:6px"><span class="grow ellip">${m.name}</span>${KIND_PILL[m.kind]
           ? html`<span class=${cx("pill", KIND_PILL[m.kind][2])} title=${KIND_PILL[m.kind][1]}>${KIND_PILL[m.kind][0]}</span>` : null}</div>
           <div class="small muted mono">${m.starts || m.start || "nothing starts it yet"}</div></div></div>`)}
       ${!modes.length ? html`<div class="small muted">No modes yet.</div>` : null}
       <div class="row wrap" style="gap:6px;margin-top:10px">
         <${Button} size="sm" kind="primary" icon="plus" disabled=${full} title=${full ? "A game takes 24 custom modes" : spkLike(j.ns) ? (j.blocks_ok ? "Make a new mode: from blocks or with the form" : "Make a new mode") : j.ns === "pb" ? "Make a new mode: from blocks or with the form" : "Make a new mode: from blocks, in C++, or with the form"} onClick=${onNew}>New mode<//>
+        <${NewFolderButton} disabled=${!modes.length} onClick=${() => dir.make()} />
         <${Button} size="sm" disabled=${!j.open || full} onClick=${() => call(R("duplicate"))}>Duplicate<//>
         <${Button} size="sm" kind="ghost" disabled=${!j.open} onClick=${() => call(R("delete"))}>Delete<//>
       </div>
@@ -595,6 +601,7 @@ function ModeList({ j, onNew }) {
       <div style="margin-top:8px"><${Button} size="xs" kind="ghost" icon="folder" title=${j.folder} onClick=${() => call(R("reveal"), "folder")}>Open the mode folder<//></div>
       <${Packs} j=${j} full=${full} />
     </div>
+    ${dir.dialog}
   </section>`;
 }
 
@@ -762,18 +769,22 @@ function JjpBlocks({ j, pg }) {
   const wsDrop = {
     onDragOver: (e) => { if (e.dataTransfer && e.dataTransfer.types.includes("text/plain")) e.preventDefault(); },
   };
+  const n = (list) => (list || []).length || "";
+  const sections = [                                              // PAD-2268: each folds away
+    ["Variables", html`<${Variables} prog=${pg.prog} ed=${ed} />`, n(pg.prog.vars)],
+    ["Timers", html`<${Timers} prog=${pg.prog} ed=${ed} />`, n(pg.prog.timers)],
+    (((ed.ch || {}).has || {}).ops || ["menu_open"]).includes("menu_open")
+      ? ["Menus", html`<${Menus} prog=${pg.prog} ed=${ed} />`, n(pg.prog.menus)] : null,
+  ];
   return html`<div class="bk-editor">
       <${Palette} ed=${ed} />
-      <div class="bk-ws" ...${wsDrop} onClick=${() => ed.setTarget(null)}>
-        <${Variables} prog=${pg.prog} ed=${ed} />
-        <${Timers} prog=${pg.prog} ed=${ed} />
-        ${(((ed.ch || {}).has || {}).ops || ["menu_open"]).includes("menu_open") ? html`<${Menus} prog=${pg.prog} ed=${ed} />` : null}
-        ${(b.problems || []).map((t) => html`<${MarkNote} kind="warn" key=${t} text=${t} paths=${notePaths(b.marks, t)} />`)}
+      <${Workspace} pg=${pg} ed=${ed} wsDrop=${wsDrop} sections=${sections}
+          notes=${(b.problems || []).map((t) => html`<${MarkNote} kind="warn" key=${t} text=${t} paths=${notePaths(b.marks, t)} reveal=${pg.reveal} />`)}>
         <div class="bk-scripts">
-          ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} />`)}
+          ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} fold=${pg.folds} />`)}
           <div class="bk-newscript small muted">${scripts.length ? "Press a When block on the left for another script." : "Start with a When block from the left: press it."}</div>
         </div>
-      </div>
+      <//>
     </div>`;
 }
 

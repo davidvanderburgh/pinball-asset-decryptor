@@ -301,3 +301,13 @@ def test_pinheck_plays_the_starts():
         g.switch(sw)
         got.append(g.score - was)
     assert got == [0, 205, 306, 0, 0, 207], g.log
+
+
+def test_the_variables_table_has_a_starts_at_column():
+    """PAD-2269 made the variables a table: the start is a column of it, on JJP too."""
+    with open(os.path.join(os.path.dirname(HERE), "pinball_decryptor", "webui", "static", "js", "tabs", "modes_blocks.js"),
+              encoding="utf-8") as f:
+        js = f.read()
+    table = js[js.index("function VarTable("):js.index("// PAD-1404: its menus - a name")]
+    assert '["start", "Starts at"' in table[:table.index("...(jjp ? []")]
+    assert "delete d.vars[i].start" in table

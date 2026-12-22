@@ -100,7 +100,7 @@ mode itself at a shot, as the game lights one of its mini-wizards. Values: a
 number, a variable, a shot's hits this ball, how many shots the mode has scored, its points so
 far, the seconds left, the balls in play, the player up, (PAD-889) James Bond's Bond Women multiplier as it is now (2-7
 while it runs, else 1: the game already counts it into the multiplier every Score block's points go through, so it is
-for showing and deciding on, not for multiplying by again), and + - x / of two values. Conditions:
+for showing and deciding on, not for multiplying by again), and + - x / or the bitwise AND OR XOR AND NOT << >> of two values (PAD-2267). Conditions:
 compare two values, and / or / not, the mode is running, one of the game's own modes is running,
 the mode could start now, the mode is lit, the shield targets face away (PAD-690).
 
@@ -606,7 +606,9 @@ NUM_KINDS = ("num", "var", "hits", "mode_hits", "scored", "total", "secs_left", 
              "video_result")                 # PAD-1668: how the last play of a video mode went
 BOOL_KINDS = ("cmp", "and", "or", "not", "running", "stock", "can_start", "lit",
               "shields_away")   # PAD-690: Godzilla Premium/LE's shield targets face away (never on a Pro)
-OPS = {"+": "+", "-": "-", "*": "*", "/": "/"}
+OPS = {"+": "+", "-": "-", "*": "*", "/": "/",
+       "&": "&", "|": "|", "^": "^", "&~": "& ~", "<<": "<<", ">>": ">>"}   # PAD-2267: bits (core/block_change.py)
+SHIFTS = {"<<": "shl0", ">>": "shr0"}       # the C helpers, written only into a mode that shifts
 CMPS = {"<": "<", "<=": "<=", "=": "==", "!=": "!=", ">=": ">=", ">": ">"}
 #: PAD-1668: what a video_result value reads of a video mode's last play (vm_link.h's fields), and its words
 VIDEO_RESULTS = {"won": "won it (1) or not (0)", "phases_won": "phases won", "phases_lost": "phases lost",
@@ -2659,7 +2661,7 @@ def _check_num(e, where, ctx, depth=0):
                               "name." % (where, e.get("combo")))
     elif k == "op":
         if e.get("op") not in OPS:
-            ctx["out"].append("%s has a sum with no + - x or /." % where)
+            ctx["out"].append("%s has a sum with no operator this version knows." % where)
         _check_num(e.get("a"), where, ctx, depth + 1)
         _check_num(e.get("b"), where, ctx, depth + 1)
 
@@ -2766,6 +2768,7 @@ class _Gen:
         self.unlit = []                 # PAD-600: the other modes whose light a block puts out, by slug
         self.goes = []                  # PAD-2240: the other modes a Start or End the mode block names, by slug
         self.unlight_own = False        # PAD-600: a block puts out this mode's own light
+        self.shifts = set()             # PAD-2267: which of << >> it uses
         self.combos = []                # PAD-708: the combo hats, in the order of their scripts (COMBO[k])
         self.combo_at = {}              # PAD-708: a combo's lower-case name -> k (the first of that name)
         for s in program["scripts"]:
@@ -2918,6 +2921,9 @@ class _Gen:
             op = e.get("op")
             if op == "/":
                 return "div0(%s, %s)" % (a, b)
+            if op in SHIFTS:                # PAD-2267
+                self.shifts.add(op)
+                return "%s(%s, %s)" % (SHIFTS[op], a, b)
             return "(%s %s %s)" % (a, OPS.get(op, "+"), b)
         return "0LL"
 
@@ -3382,7 +3388,29 @@ static void saved_tick(void)
 def shared_ident(name):
     """The C global a shared variable is in every mode that names it: case, spaces and _ aside,
     the same name is the same value (``"Maser won"`` -> ``pad_shared_maser_won``)."""
-    return "pad_shared_" + re.sub(r"[^a-z0-9]", "_", str(name or "").lower())
+    return "pad_shared_" + var_ident(name)
+
+
+def var_ident(name):
+    """A variable's name as sharing compares it (the page's varIdent does the same)."""
+    return re.sub(r"[^a-z0-9]", "_", str(name or "").lower())
+
+
+def var_uses(project, modes, skip=""):
+    """PAD-2269: the variables of the project's other blocks modes, for the Also in column of the variables' table:
+    ``[{"slug", "title", "name", "shared"}]``. ``modes``: ``[(slug, name)]``; ``skip``: the open mode's slug. A mode
+    whose blocks cannot be read is left out (the page says so when it is opened)."""
+    out = []
+    for slug, title in modes:
+        if slug == skip:
+            continue
+        try:
+            program = load(project, slug)
+        except (OSError, ValueError):
+            continue
+        out += [{"slug": slug, "title": str(program.get("name") or title or slug), "name": str(v["name"]),
+                 "shared": bool(v.get("shared"))} for v in program["vars"] if v.get("name")]
+    return out
 
 
 def start_ident(name):
@@ -3971,6 +3999,18 @@ def to_c(program, slug):
     L.append("    return b ? a / b : 0;")
     L.append("}")
     L.append("")
+    if "<<" in g.shifts:
+        L.append("static long long shl0(long long a, long long b)")
+        L.append("{")
+        L.append("    return b < 0 || b > 63 ? 0 : (long long)((unsigned long long)a << b);")
+        L.append("}")
+        L.append("")
+    if ">>" in g.shifts:
+        L.append("static long long shr0(long long a, long long b)")
+        L.append("{")
+        L.append("    return b < 0 || b > 63 ? 0 : a >> b;")
+        L.append("}")
+        L.append("")
     if g.combos:
         L.extend(_combo_c(g).rstrip("\n").split("\n"))
         L.append("")

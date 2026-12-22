@@ -24,7 +24,9 @@ import sys
 import threading
 import time
 
+from ..core import mode_groups as MG   # PAD-2264
 from ..core import mode_notes as MN
+from ..core import name_order as NO   # PAD-2265
 from ..plugins.spooky import custom_modes as SM
 from . import modes_maker_views as MV
 from .tabs.base import rpc
@@ -104,10 +106,11 @@ class SpookyModesMixin:
             st["title"] = title
             st["can_run"] = bool(title and title["can_run"])
             if st["can_run"]:
-                modes = SM.list_modes(self._spk_label)
+                modes = NO.by_name(SM.list_modes(self._spk_label), lambda m: m["name"])      # PAD-2265
                 if self._spk_file not in [m["file"] for m in modes]:
                     self._spk_file = modes[0]["file"] if modes else ""
                 st["modes"] = modes
+                st["mode_groups"] = MG.load(SM.title_dir(self._spk_label))   # PAD-2264
                 st["open"] = self._spk_file
                 st["form"] = dict(SM.read_mode(self._spk_label, self._spk_file)) if self._spk_file else {}
                 # PAD-1675: a video mode's row has its own page; New video mode only where the runtime plays one
@@ -140,7 +143,7 @@ class SpookyModesMixin:
         prog = SM.read_blocks(self._spk_label, self._spk_file)
         choices = SM.blocks_names(port, folder)
         choices["playfield_rpc"] = "modes.spk_blocks_playfield"   # PAD-2041
-        choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in SM.list_modes(self._spk_label)
+        choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in NO.by_name(SM.list_modes(self._spk_label), lambda m: m["name"])
                             if m["file"] != self._spk_file]                  # PAD-2240: Start / End another mode
         marks = []
         return {"program": prog, "choices": choices, "cpp": "",
@@ -342,6 +345,13 @@ class SpookyModesMixin:
             return {"ok": False, "error": "That mode is not open.", "notes": ""}
         res = MN.save(MN.notes_path(SM.title_dir(self._spk_label), self._spk_file), text)
         self._spk_publish(notes=res["notes"])
+        return res
+
+    @rpc
+    def spk_group(self, op, args=None):
+        """PAD-2264: a change to the list's folders (core.mode_groups.act): ``set``, ``remove`` or ``move``."""
+        res = MG.act(SM.title_dir(self._spk_label) if self._spk_label else "", op, args)
+        self._spk_publish(mode_groups=res["groups"])
         return res
 
     @rpc

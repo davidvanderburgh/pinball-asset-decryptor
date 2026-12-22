@@ -51,7 +51,7 @@ def main():
             page.wait_for_selector(".bk-vars", timeout=60000)
             time.sleep(2)
             page.evaluate("document.querySelector('.bk-vars').scrollIntoView({block: 'center'})")
-            starts = page.locator(".bk-varstart input")
+            starts = page.locator(".bk-vt-row input.mono, .bk-vt-row .mono input")
             if starts.count():
                 starts.nth(0).fill("3")
                 starts.nth(1).fill("7")

@@ -25,6 +25,28 @@ from . import block_modes as BM
 STEP_LIMIT = 20000
 
 
+def div0(a, b):
+    """a / b as the C divides: the fraction dropped toward zero, 0 for a 0 divisor (whole numbers all the way: a
+    float loses the low bits of a big one)."""
+    if not b:
+        return 0
+    q = abs(a) // abs(b)
+    return -q if (a < 0) != (b < 0) else q
+
+
+def shl0(a, b):
+    """a << b in 64 signed bits: what falls off the top is gone, and a count outside 0 to 63 gives 0."""
+    if not 0 <= b <= 63:
+        return 0
+    v = (a << b) & 0xFFFFFFFFFFFFFFFF
+    return v - (1 << 64) if v >> 63 else v
+
+
+#: PAD-2267: the bit operators, as the C runs them
+BIT_OPS = {"&": lambda a, b: a & b, "|": lambda a, b: a | b, "^": lambda a, b: a ^ b, "&~": lambda a, b: a & ~b,
+           "<<": shl0, ">>": lambda a, b: a >> b if 0 <= b <= 63 else 0}
+
+
 class Sim:
     """One game of one blocks program. ``stock``: one of the game's own modes runs (the "stock" condition)."""
 
@@ -465,7 +487,9 @@ class Sim:
             if op == "*":
                 return a * b
             if op == "/":
-                return 0 if b == 0 else int(a / b)
+                return div0(a, b)
+            if op in BIT_OPS:                       # PAD-2267
+                return BIT_OPS[op](a, b)
             return 0
         if _asked:                              # PAD-2041: a kind neither knows (another maker's) is 0, not a loop
             return 0

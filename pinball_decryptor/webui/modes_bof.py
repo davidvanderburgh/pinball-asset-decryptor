@@ -16,7 +16,9 @@ import os
 import threading
 import time
 
+from ..core import mode_groups as MG   # PAD-2264
 from ..core import mode_notes as MN
+from ..core import name_order as NO   # PAD-2265
 from ..plugins.bof import custom_modes as BM
 from . import modes_maker_views as MV
 from .tabs.base import rpc
@@ -99,10 +101,11 @@ class BofModesMixin:
             title = next((t for t in titles if t["label"] == self._bof_label), None)
             st["title"] = title
             st["can_run"] = bool(title and title["can_run"])
-            modes = BM.list_modes(self._bof_label)
+            modes = NO.by_name(BM.list_modes(self._bof_label), lambda m: m["name"])      # PAD-2265
             if self._bof_file not in [m["file"] for m in modes]:
                 self._bof_file = modes[0]["file"] if modes else ""
             st["modes"] = modes
+            st["mode_groups"] = MG.load(BM.title_dir(self._bof_label))   # PAD-2264
             st["open"] = self._bof_file
             st["form"] = dict(BM.read_mode(self._bof_label, self._bof_file)) if self._bof_file else {}
             st["kind"] = BM.mode_kind(self._bof_label, self._bof_file) if self._bof_file else "form"
@@ -132,7 +135,7 @@ class BofModesMixin:
         choices = BM.blocks_names(port, folder)
         names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
                  "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}
-        choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in BM.list_modes(self._bof_label)
+        choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in NO.by_name(BM.list_modes(self._bof_label), lambda m: m["name"])
                             if m["file"] != self._bof_file]                  # PAD-2240: Start / End another mode
         names["modes"] = [m["slug"] for m in choices["modes"]]
         return {"program": prog, "choices": choices, "cpp": "",
@@ -234,6 +237,13 @@ class BofModesMixin:
             return {"ok": False, "error": "That mode is not open.", "notes": ""}
         res = MN.save(MN.notes_path(BM.title_dir(self._bof_label), self._bof_file), text)
         self._bof_publish(notes=res["notes"])
+        return res
+
+    @rpc
+    def bof_group(self, op, args=None):
+        """PAD-2264: a change to the list's folders (core.mode_groups.act): ``set``, ``remove`` or ``move``."""
+        res = MG.act(BM.title_dir(self._bof_label) if self._bof_label else "", op, args)
+        self._bof_publish(mode_groups=res["groups"])
         return res
 
     @rpc

@@ -373,7 +373,7 @@ def test_a_new_game_forgets_the_last(played):
     blk = r.pad_modes[0]["blocks"]
     blk.var[1] = 7
     r.evt_game_starting()
-    assert blk.var == [0, 0, 0] and blk.lit is None and blk.shows == {}
+    assert blk.var == [0] * len(blk.var) and blk.lit is None and blk.shows == {}
 
 
 def test_the_interpreter_is_python2(mk):

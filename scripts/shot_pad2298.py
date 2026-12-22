@@ -81,6 +81,7 @@ def main():
     ap.add_argument("--tabs", default="images,video,scenes")
     ap.add_argument("--scene", default="")
     ap.add_argument("--name", default="scenes")
+    ap.add_argument("--do", default="", help='JSON list of calls made on the open scene, [["text_scenes.tree_tint", 5, "#00ff00", 100], ...]')
     ap.add_argument("--gif", action="store_true")
     a = ap.parse_args()
     repo, out, project = (os.path.abspath(x) for x in (a.repo, a.out, a.project))
@@ -138,7 +139,13 @@ def main():
                     time.sleep(2)
                     page.locator(".img-tbl, .vid-tbl").first.get_by_text(os.path.basename(rel)).first.click()
                 elif a.scene:
-                    page.get_by_text(a.scene, exact=False).first.click()
+                    if a.scene.startswith("/"):
+                        api("text_scenes.select", a.scene)
+                    else:
+                        page.get_by_text(a.scene, exact=False).first.click()
+                    time.sleep(4)
+                    for m, *args in json.loads(a.do or "[]"):
+                        print(m, args, api(m, *args), flush=True)
                 time.sleep(6)
                 if tab == "video":
                     for _ in range(60):
@@ -151,6 +158,11 @@ def main():
                 page.mouse.move(5, 5)
                 time.sleep(1)
                 shot(name)
+                if tab == "scenes" and on and a.maker == "stern":
+                    scene_check(page, api, lambda: webui_shot.state(url).get("text_scenes") or {})
+                    shot(name + "_play")
+                    api("text_scenes.tree_play", False)
+                    time.sleep(3)
                 if a.gif and on:
                     drag_gif(page, STAGE[tab], os.path.join(out, "after_%s-motion.gif" % name))
             print("page errors:", errors[:8], flush=True)
@@ -161,6 +173,27 @@ def main():
 
 CLOCKS = """() => [...document.querySelectorAll('.vid-screen video')].map((v) =>
   ({t: +v.currentTime.toFixed(3), d: +v.duration.toFixed(2), paused: v.paused, muted: v.muted, rate: +v.playbackRate.toFixed(3)}))"""
+
+
+def scene_check(page, api, st):
+    """The original beside the scene; a drag on the picture moves the line and nothing else; Play
+    runs both sides."""
+    s = st()
+    before = json.dumps(s.get("tree_view", {}).get("hits"))
+    box = page.locator(".sc-cover").bounding_box()
+    page.mouse.move(box["x"] + box["width"] * .5, box["y"] + box["height"] * .5)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * .3, box["y"] + box["height"] * .4, steps=5)
+    page.mouse.up()
+    print("line at", page.locator(".sc-cover").get_attribute("aria-valuenow"),
+          "scene untouched:", before == json.dumps(st().get("tree_view", {}).get("hits")), flush=True)
+    if (s.get("tree_view") or {}).get("frames", 1) < 2:
+        return
+    api("text_scenes.tree_play", True)
+    page.wait_for_function("() => { const c = document.querySelectorAll('canvas.tree-frame'); return c.length === 2 && c[0].dataset.src && c[1].dataset.src; }", timeout=60000)
+    for _ in range(4):
+        time.sleep(0.4)
+        print("playing", page.evaluate("() => [document.querySelector('.tree-playing').textContent, ...[...document.querySelectorAll('canvas.tree-frame')].map((c) => c.dataset.src.split(/[\\\\/]/).pop())]"), flush=True)
 
 
 def play_check(page):

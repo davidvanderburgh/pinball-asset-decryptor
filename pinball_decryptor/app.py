@@ -1554,6 +1554,9 @@ class App:
         if not rows and not wsl_rescue.failed_recently():
             return prereq_launch.ROUTE_SCRIPT, rows, ""
         self._install_vm_off = prereqs._vm_platform_off()
+        self._install_hypervisor_off = prereqs._hypervisor_off()
+        self._install_hypervisor_tried = (
+            prereqs._wsl_restart_done_for() == "hypervisor")
         restart = self._wsl_restart_needed(prereqs)
         if restart is not None:
             self._install_restart = restart
@@ -1564,7 +1567,8 @@ class App:
         route = prereq_launch.pick_route(
             True, prereqs._wsl_status_ok(), state,
             restart_pending=prereqs._wsl_restart_pending(),
-            vm_off=self._install_vm_off)
+            vm_off=self._install_vm_off,
+            hypervisor_off=self._install_hypervisor_off)
         return route, rows, state
 
     def _wsl_restart_needed(self, prereqs):
@@ -1575,7 +1579,8 @@ class App:
         from .core import runtime, wsl_rescue
         # None from wsl --status is no answer in time: not "no WSL", and
         # quite likely the very stuck WSL this is looking for
-        if self._install_vm_off or prereqs._wsl_status_ok() is False:
+        if (self._install_vm_off or self._install_hypervisor_off
+                or prereqs._wsl_status_ok() is False):
             return None
         # the Linux the app's commands run in: its own, else the default
         distro = runtime.wsl_distro()
@@ -1639,7 +1644,11 @@ class App:
         if route == prereq_launch.ROUTE_WSL:
             # the worker's answer: sc.exe is never asked on the UI thread
             if messagebox.askyesno(title, prereq_launch.wsl_setup_text(
-                    rows, vm_off=getattr(self, "_install_vm_off", False))):
+                    rows, vm_off=getattr(self, "_install_vm_off", False),
+                    hypervisor_off=getattr(
+                        self, "_install_hypervisor_off", False),
+                    tried=getattr(self, "_install_hypervisor_tried", False),
+                    has_linux=state == "ready")):
                 threading.Thread(target=self._run_install_prereqs_win,
                                  args=(script, True), daemon=True).start()
             return

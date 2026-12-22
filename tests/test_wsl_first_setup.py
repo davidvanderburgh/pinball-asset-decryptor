@@ -118,6 +118,8 @@ def _no_remembered_wsl_failure(monkeypatch, tmp_path):
 def _machine(monkeypatch, wsl_ok, state, pending=False, vm_off=False):
     monkeypatch.setattr(prereqs, "_wsl_status_ok", lambda: wsl_ok)
     monkeypatch.setattr(prereqs, "_vm_platform_off", lambda: vm_off)
+    monkeypatch.setattr(prereqs, "_hypervisor_off", lambda: False)
+    monkeypatch.setattr(prereqs, "_wsl_restart_done_for", lambda: "")
     monkeypatch.setattr(prereqs, "_wsl_restart_pending", lambda: pending)
     monkeypatch.setattr(runtime, "status",
                         lambda refresh=False: (state, "said"))
@@ -354,7 +356,11 @@ $cfg = @{}
 foreach ($kv in ($Spec -split ';')) { $k, $v = $kv -split '=', 2; $cfg[$k] = $v }
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($Ps1, [ref]$null, [ref]$null)
 $want = @('Install-WslPlatform', 'Write-Step', 'Write-OK', 'Write-Installed',
-          'Write-FAIL', 'Write-SKIP', 'Write-VirtualizationBanner')
+          'Write-FAIL', 'Write-SKIP', 'Write-VirtualizationBanner',
+          'Test-VmPlatformOn', 'Get-WslFeatureState', 'Get-WslFeaturesOff',
+          'Test-HypervisorOff', 'Get-HypervisorFailure', 'Set-RestartMarker',
+          'Enable-WslFeaturesDirect', 'Enable-Hypervisor',
+          'Write-WindowsRepairSteps')
 foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
     if ($want -contains $f.Name) { . ([scriptblock]::Create($f.Extent.Text)) }
 }
@@ -364,8 +370,31 @@ $global:calls = @()
 $global:statusAsked = 0
 function Test-VirtualizationDisabled { return ($cfg['virt'] -eq '1') }
 function Test-WslFeatureEnabled { return ($cfg['feature'] -eq '1') }
-function Test-VmPlatformOn { return ($cfg['vmp'] -ne '0') }
+function Get-Service { if ($cfg['vmp'] -ne '0') { 'vmcompute' } }
 function Get-BootSessionId { return 'BOOT42' }
+# state = what Windows says of the features; state_install / state_dism = what
+# it says once `wsl --install` / DISM has run (PAD-2316)
+$global:state = $cfg['state']
+function Get-WindowsOptionalFeature {
+    [CmdletBinding()] param([switch]$Online, $FeatureName)
+    if ($global:state) { [pscustomobject]@{ State = $global:state } }
+}
+function Get-CimInstance {
+    [CmdletBinding()] param([Parameter(Position = 0)]$ClassName)
+    [pscustomobject]@{
+        HypervisorPresent = ($cfg['hyp'] -ne '0')
+        VirtualizationFirmwareEnabled = $true
+        LastBootUpTime = (Get-Date)
+    }
+}
+function Get-WinEvent {
+    [CmdletBinding()] param($MaxEvents, $FilterHashtable)
+    [pscustomobject]@{ Message = 'Hypervisor launch failed: reason 42' }
+}
+function bcdedit.exe {
+    $global:calls += "bcdedit $($args -join ' ')"
+    $global:LASTEXITCODE = [int]$cfg['bcd']
+}
 function wsl {
     $a = $args -join ' '
     $global:calls += "wsl $a"
@@ -381,19 +410,22 @@ function wsl {
         $global:LASTEXITCODE = [int]$cfg['web']
     } elseif ($a -like '--install*') {
         $global:LASTEXITCODE = [int]$cfg['install']
+        if ($cfg['state_install']) { $global:state = $cfg['state_install'] }
     } else { $global:LASTEXITCODE = 0 }
 }
 function dism.exe {
     $global:calls += "dism $($args -join ' ')"
     Write-Output "dism output"
     $global:LASTEXITCODE = [int]$cfg['dism']
+    if ($cfg['state_dism']) { $global:state = $cfg['state_dism'] }
 }
 $script:WslSetupCode = -1
 Install-WslPlatform | Out-Null
 "CODE=$script:WslSetupCode"
 foreach ($c in $global:calls) { "CALL=$c" }
 "MARKER=" + (Test-Path -LiteralPath $Marker)
-if (Test-Path -LiteralPath $Marker) { "MARKERTEXT=" + (Get-Content -LiteralPath $Marker | Select-Object -First 1) }
+if (Test-Path -LiteralPath $Marker) { "MARKERTEXT=" + (Get-Content -LiteralPath $Marker | Select-Object -First 1)
+    "MARKERWHAT=" + (Get-Content -LiteralPath $Marker | Select-Object -Skip 1 -First 1) }
 """
 
 
@@ -403,7 +435,7 @@ def _powershell():
 
 def _run_setup(tmp_path, marker_text=None, **cfg):
     base = dict(status="1", after="1", virt="0", feature="0", vmp="1", help="new",
-                install="0", web="1", dism="0")
+                install="0", web="1", dism="0", hyp="1", bcd="0", state="")
     base.update(cfg)
     harness = tmp_path / "harness.ps1"
     harness.write_text(HARNESS, encoding="utf-8")
@@ -424,6 +456,10 @@ def _run_setup(tmp_path, marker_text=None, **cfg):
     calls = [ln[5:] for ln in out if ln.startswith("CALL=")]
     has_marker = "MARKER=True" in out
     text = next((ln[11:] for ln in out if ln.startswith("MARKERTEXT=")), None)
+    # what waits on the restart (marker line 2) and the window's text
+    _run_setup.what = next((ln[11:] for ln in out
+                            if ln.startswith("MARKERWHAT=")), None)
+    _run_setup.said = " ".join(r.stdout.split())
     return int(code[0][5:]), calls, has_marker, text
 
 
@@ -503,6 +539,140 @@ def test_setup_wsl_failure_leaves_no_restart_marker(tmp_path):
     code, calls, marker, _ = _run_setup(tmp_path, marker_text="OLD",
                                         install="1", web="1", dism="5")
     assert code == 1 and not marker
+
+
+# --- PAD-2316: "successful, restart", and after the restart still off --------
+
+def _dism(calls):
+    return [c for c in calls if c.startswith("dism")]
+
+
+def _launch(calls):
+    return [c for c in calls if c.startswith("bcdedit")]
+
+
+@needs_ps
+def test_success_that_left_the_feature_off_goes_on_to_dism(tmp_path):
+    code, calls, marker, _ = _run_setup(
+        tmp_path, vmp="0", state="Disabled", dism="3010",
+        state_dism="EnablePending")
+    assert "wsl --install --no-distribution" in calls
+    assert len(_dism(calls)) == 2
+    assert code == 3010 and marker and _run_setup.what == "features"
+
+
+@needs_ps
+def test_a_feature_that_stays_off_is_not_called_installed(tmp_path):
+    code, calls, marker, _ = _run_setup(tmp_path, vmp="0", state="Disabled")
+    assert _dism(calls)
+    assert code == 1 and not marker
+    assert "VirtualMachinePlatform" in _run_setup.said
+
+
+@needs_ps
+@pytest.mark.parametrize("mark", ["BOOT41", "BOOT41\nfeatures\n"])
+def test_a_restart_that_undid_the_feature_is_not_repeated(tmp_path, mark):
+    code, calls, marker, text = _run_setup(
+        tmp_path, marker_text=mark, vmp="0", state="Disabled", dism="3010",
+        state_install="EnablePending", state_dism="EnablePending")
+    assert not any(c.startswith("wsl --install") for c in calls)
+    assert len(_dism(calls)) == 2
+    assert code == 3010 and text == "BOOT42"
+    assert _run_setup.what == "features-direct"
+
+
+@needs_ps
+def test_undone_twice_stops_with_the_repair_steps(tmp_path):
+    code, calls, marker, _ = _run_setup(
+        tmp_path, marker_text="BOOT41\nfeatures-direct\n", vmp="0",
+        state="Disabled", dism="3010", state_dism="EnablePending")
+    assert code == 1 and not marker
+    assert not _dism(calls) and "/restorehealth" in _run_setup.said
+
+
+@needs_ps
+def test_still_pending_after_a_restart_waits_on_windows_update(tmp_path):
+    code, calls, marker, text = _run_setup(
+        tmp_path, marker_text="BOOT41", vmp="0", state="EnablePending")
+    assert code == 3010 and text == "BOOT42"
+    assert calls == ["wsl --status"]
+    assert "Windows Update" in _run_setup.said
+
+
+@needs_ps
+def test_hyper_v_on_with_the_platform_off_is_not_already_set_up(tmp_path):
+    """Hyper-V brings the same vmcompute service."""
+    code, calls, marker, _ = _run_setup(
+        tmp_path, status="0", after="0", state="Disabled",
+        state_install="EnablePending")
+    assert "wsl --install --no-distribution" in calls
+    assert code == 3010 and marker
+
+
+@needs_ps
+def test_hypervisor_off_is_switched_on_with_one_restart(tmp_path):
+    code, calls, marker, text = _run_setup(
+        tmp_path, status="0", state="Enabled", feature="1", hyp="0")
+    assert _launch(calls) == ["bcdedit /set hypervisorlaunchtype auto"]
+    assert not any("--install" in c for c in calls) and not _dism(calls)
+    assert code == 3010 and text == "BOOT42"
+    assert _run_setup.what == "hypervisor"
+
+
+@needs_ps
+def test_hypervisor_waiting_on_this_boots_restart_is_left_alone(tmp_path):
+    code, calls, marker, _ = _run_setup(
+        tmp_path, marker_text="BOOT42\nhypervisor\n", status="0",
+        state="Enabled", feature="1", hyp="0")
+    assert code == 3010 and calls == ["wsl --status"] and marker
+
+
+@needs_ps
+def test_hypervisor_still_off_after_the_restart_says_why(tmp_path):
+    code, calls, marker, text = _run_setup(
+        tmp_path, marker_text="BOOT41\nhypervisor\n", status="0",
+        state="Enabled", feature="1", hyp="0")
+    assert code == 1
+    assert "Hypervisor launch failed: reason 42" in _run_setup.said
+    # kept: the app goes on naming the real reason
+    assert text == "BOOT41" and _run_setup.what == "hypervisor"
+
+
+@needs_ps
+def test_a_refused_hypervisor_change_is_a_failure(tmp_path):
+    code, calls, marker, _ = _run_setup(
+        tmp_path, status="0", state="Enabled", feature="1", hyp="0", bcd="1")
+    assert code == 1 and not marker
+
+
+@needs_ps
+def test_enabled_but_dead_after_a_restart_asks_for_no_other(tmp_path):
+    code, calls, marker, _ = _run_setup(
+        tmp_path, marker_text="BOOT41", state="Enabled", feature="1")
+    assert code == 1 and not marker
+    assert calls.count("wsl --status") == 3      # the last one is shown
+    assert "still cannot start" in _run_setup.said
+
+
+def test_routes_and_texts_for_a_hypervisor_that_is_off(monkeypatch):
+    for state in ("absent", "ready"):
+        _machine(monkeypatch, True, state)
+        monkeypatch.setattr(prereqs, "_hypervisor_off", lambda: True)
+        fake = _fake_app(missing=("debugfs",))
+        assert fake._install_route_win()[0] == R.ROUTE_WSL
+    args = (["debugfs"], "absent", True)
+    assert R.pick_route(*args, hypervisor_off=True,
+                        restart_pending=True) != R.ROUTE_WSL
+    off = R.wsl_setup_text(["debugfs"], hypervisor_off=True)
+    assert "Switch it on now?" in off and "one restart" in off
+    assert "installs the app's own Linux" in off
+    assert "Nothing has to be installed again" in R.wsl_setup_text(
+        ["debugfs"], hypervisor_off=True, has_linux=True)
+    tried = R.wsl_setup_text(["debugfs"], hypervisor_off=True, tried=True)
+    assert "still did not start" in tried and "one restart" not in tried
+    # Stern: the one missing row is WSL2 itself
+    alone = R.wsl_setup_text(["WSL2"], hypervisor_off=True)
+    assert "is switched off.\n" in alone and "and WSL2" not in alone
 
 
 # --- PAD-1966: a stuck WSL is restarted, not reinstalled ---------------------

@@ -4467,6 +4467,14 @@ PREVIEW_HELP = {
              "- Tab indents, and Shift+Tab takes an indent off. With several lines selected, "
              "both move all of them. Press Esc and then Tab to leave the box.\n"
              "- A video mode has its Notes at the bottom of its page on the Video modes tab."),
+            ("Folders",  # PAD-2264
+             "- The folder button above the modes makes a folder: name it and tick the modes "
+             "that go in it.\n"
+             "- Drag a mode onto a folder to put it in, or right-click the mode. A mode is in "
+             "one folder at a time.\n"
+             "- Click a folder to fold its modes away. Its **...** button renames it, changes "
+             "its modes or removes it. Removing a folder keeps its modes.\n"
+             "- Folders only sort the list. The order the modes go on the card does not change."),
             ("Modes made of blocks", [
                 "**New mode > Blocks** makes a small working mode on this card's "
                 "shots, built from blocks instead of the form or C.",

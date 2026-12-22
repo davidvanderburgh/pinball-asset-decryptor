@@ -474,6 +474,8 @@ class VideoModesTab(VmMachineMixin, TabService):
                 if os.path.isfile(os.path.join(folder, MP.MODE_FILE)):   # never a form mode's folder
                     return False
                 shutil.rmtree(folder)
+                from ...core import mode_groups as MG       # PAD-2264: and its place in a folder of the list
+                MG.drop(os.path.dirname(folder), os.path.basename(folder))
         except OSError as e:
             compat.messagebox.showerror("Video modes", "Not deleted: %s" % e)
             return False

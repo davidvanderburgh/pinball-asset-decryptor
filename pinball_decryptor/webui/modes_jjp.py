@@ -39,6 +39,7 @@ import sys
 import threading
 import time
 
+from ..core import mode_groups as MG   # PAD-2264
 from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
 from ..plugins.jjp import custom_modes as CM
@@ -182,6 +183,7 @@ class JjpModesMixin:
                 if self._jjp_file not in [m["file"] for m in modes]:
                     self._jjp_file = modes[0]["file"] if modes else ""
                 st["modes"] = modes
+                st["mode_groups"] = MG.load(CM.title_dir(self._jjp_label))   # PAD-2264
                 st["open"] = self._jjp_file
                 st["form"] = dict(CM.read_mode(self._jjp_label, self._jjp_file)) if self._jjp_file else {}
                 st["kind"] = CM.mode_kind(self._jjp_label, self._jjp_file) if self._jjp_file else ""
@@ -418,6 +420,13 @@ class JjpModesMixin:
             return {"ok": False, "error": "That mode is not open.", "notes": ""}
         res = MN.save(MN.notes_path(CM.title_dir(self._jjp_label), self._jjp_file), text)
         self._jjp_publish(notes=res["notes"])
+        return res
+
+    @rpc
+    def jjp_group(self, op, args=None):
+        """PAD-2264: a change to the list's folders (core.mode_groups.act): ``set``, ``remove`` or ``move``."""
+        res = MG.act(CM.title_dir(self._jjp_label) if self._jjp_label else "", op, args)
+        self._jjp_publish(mode_groups=res["groups"])
         return res
 
     @rpc

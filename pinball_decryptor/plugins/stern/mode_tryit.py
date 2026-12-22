@@ -35,6 +35,7 @@ import shutil
 import tempfile
 from dataclasses import dataclass, field
 
+from ...core import mode_groups as MG   # PAD-2264
 from . import mode_assets as MA
 from . import mode_project as MP
 from . import mode_runtime as MR
@@ -499,6 +500,7 @@ def duplicate_code_mode(project, slug, name=None):
         BM.regenerate(project, new_slug, name=new_name)
     except (OSError, ValueError):
         pass                                        # the renamed C above still builds
+    MG.add_beside(MP.modes_dir(project), slug, new_slug)
     return new_slug, path
 
 
@@ -517,6 +519,7 @@ def delete_code_mode(project, slug):
     if os.path.isfile(os.path.join(folder, MP.MODE_FILE)):
         raise TryItError("%s is a mode made in the tab, not a code mode." % slug)
     shutil.rmtree(folder)
+    MG.drop(MP.modes_dir(project), slug)
 
 
 def code_trigger_name(slug):

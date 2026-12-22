@@ -375,10 +375,13 @@ def _digest(path, limit=4 << 20):
 
 
 def _mode_files(project):
+    from .mode_groups import is_groups_file
     root = os.path.join(project, "modes")
     out = []
     for d, _dirs, files in os.walk(root):
         for n in files:
+            if is_groups_file(n):               # PAD-2264: how a person sorts their own list is no change to send
+                continue
             p = os.path.join(d, n)
             out.append([os.path.relpath(p, root).replace("\\", "/"), _digest(p)])
     return sorted(out)

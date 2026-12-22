@@ -5,6 +5,8 @@ plugin engines read at Write time, so the round-trip (save -> load -> changed)
 and the parser's tolerance for comments / blank / short rows are what matter.
 """
 
+import pytest
+
 from pinball_decryptor.core import text_manifest as tm
 
 
@@ -157,3 +159,29 @@ def test_edit_for_and_resolve_leave_other_strings_alone():
     assert tm.edit_for({"TILT": "OOPS"}, "SLAM") is None
     assert tm.edit_for({}, GZ) is None
     assert tm.resolve({"TILT": [1]}, [("GONE", "X")]) == [("GONE", "X")]
+
+
+# Simon (2026-12-22, "Fix edits too"): an edit of a line an older Write padded, or of one
+# whose words changed on both sides of a break, was written as a single line
+_TITLE = "GODZILLA\nVS.\nKING GHIDORAH"
+
+
+@pytest.mark.parametrize("card", [_TITLE, " " * 9 + _TITLE + " " * 10, _TITLE + " " * 20,
+                                  _TITLE + "\n" + " " * 8])
+@pytest.mark.parametrize("typed, want", [
+    ("GODZILLA VS. MEGALON", "GODZILLA\nVS.\nMEGALON"),
+    ("KONG VS. MEGALON", "KONG\nVS.\nMEGALON"),
+    ("KONG VS. KING GHIDORAH", "KONG\nVS.\nKING GHIDORAH"),
+    ("KONG AND FRIENDS VS. MEGALON", "KONG AND FRIENDS\nVS.\nMEGALON"),
+    ("KONG\\nMEGALON", "KONG\nMEGALON"),                   # typed breaks are the user's own
+    ("KONG WINS", "KONG WINS"),                            # nothing kept says where one goes
+    ("A VS. B VS. C", "A VS. B VS. C"),
+])
+def test_an_edit_keeps_the_lines_breaks(card, typed, want):
+    assert tm.card_form(card, typed) == want
+
+
+def test_a_padded_replacement_keeps_its_own_spaces_and_length():
+    card = " " * 9 + _TITLE + " " * 10
+    assert tm.card_form(card, tm.escape_cell(card)) == card
+    assert tm.card_form(card, "  KONG VS. MEGALON    ") == "  KONG\nVS.\nMEGALON    "

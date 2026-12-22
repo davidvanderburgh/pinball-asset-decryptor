@@ -91,6 +91,9 @@ def card_form(card_text, replacement):
     a game-program row; with none typed, the original's breaks are put back
     where the words around them are the same (counted from the start, or
     from the end), or at the same word when the word count is unchanged.
+    Otherwise a middle line still there whole and once ("VS.") keeps the
+    breaks on both its sides, and the spaces an older Write padded the line
+    with are not counted as words (Simon, 2026-12-22: "Fix edits too").
     A break and a space are one byte each, so the length never changes
     (DragonRR, PAD-382)."""
     rep = replacement or ""
@@ -99,6 +102,16 @@ def card_form(card_text, replacement):
     if "\n" not in (card_text or "") or "\n" in rep:
         return rep
     import re
+    if rep == escape_cell(card_text):
+        return card_text
+    # the padding: 3 or more spaces at an end, or a last line of nothing but spaces
+    core = re.sub(r"^ {3,}|(?:\n +| {3,})$", "", card_text)
+    if core != card_text and core.strip():
+        words = rep.strip(" ")
+        if not words:
+            return rep
+        at = rep.index(words)
+        return rep[:at] + card_form(core, words) + rep[at + len(words):]
     parts = re.split(r"([ \n])", card_text)
     words_o, seps_o = parts[0::2], parts[1::2]
     words_r = rep.split(" ")
@@ -111,6 +124,7 @@ def card_form(card_text, replacement):
     while (suf < min(n_o, n_r) - pre
            and words_o[n_o - 1 - suf] == words_r[n_r - 1 - suf]):
         suf += 1
+    left = set()                              # breaks no kept word places
     for i, sep in enumerate(seps_o):
         if sep != "\n":
             continue
@@ -121,6 +135,18 @@ def card_form(card_text, replacement):
             seps_r[n_r - 1 - after] = "\n"
         elif n_o == n_r:
             seps_r[i] = "\n"
+        else:
+            left.add(i)
+    breaks = [i for i, sep in enumerate(seps_o) if sep == "\n"]
+    for a, b in zip(breaks, breaks[1:]):      # the middle lines: words a+1 .. b
+        line = words_o[a + 1:b + 1]
+        at = [k for k in range(n_r - len(line) + 1) if words_r[k:k + len(line)] == line]
+        if not any(line) or len(at) != 1:
+            continue
+        if a in left and at[0] > 0:
+            seps_r[at[0] - 1] = "\n"
+        if b in left and at[0] + len(line) < n_r:
+            seps_r[at[0] + len(line) - 1] = "\n"
     out = [words_r[0]]
     for sep, w in zip(seps_r, words_r[1:]):
         out += [sep, w]

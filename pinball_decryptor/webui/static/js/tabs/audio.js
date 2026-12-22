@@ -10,6 +10,7 @@ import { useNs, useEvent, state } from "../core/store.js";
 import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
 import { OriginalsWindow } from "./originals.js";
 import { testCol } from "../core/testtick.js";
+import { compareCells, nextSort } from "../core/colsort.js";
 
 export const css = true;
 
@@ -780,20 +781,11 @@ export function FilePlay({ path, title }) {
 // cols: {key: {val(row), desc}}
 function useColSort(rows, cols) {
   const [by, setBy] = useState(null);
-  const click = (k) => setBy((c) => (!c || c.key !== k ? { key: k, desc: !!cols[k].desc }
-    : c.desc === !!cols[k].desc ? { key: k, desc: !c.desc } : null));
+  const click = (k) => setBy((c) => nextSort(c, k, !!cols[k].desc));
   const shown = useMemo(() => {
     if (!by || !cols[by.key]) return rows;
     const val = cols[by.key].val;
-    const cmp = (a, b) => {
-      const x = val(a), y = val(b);
-      const ex = x === "" || x == null, ey = y === "" || y == null;
-      if (ex || ey) return ex === ey ? 0 : ex ? 1 : -1;            // empties last, either way round
-      const d = typeof x === "number" && typeof y === "number" ? x - y
-        : String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: "base" });
-      return by.desc ? -d : d;
-    };
-    return [...rows].sort((a, b) => cmp(a, b) || a.k - b.k);
+    return [...rows].sort((a, b) => compareCells(val(a), val(b), by.desc) || a.k - b.k);
   }, [rows, by]);
   const Th = ({ k, children }) => html`<th><button type="button" class="aud-sort"
     ...${tip(by && by.key === k && by.desc !== !!cols[k].desc ? "Click for the list's own order" : "Click to sort by this")}

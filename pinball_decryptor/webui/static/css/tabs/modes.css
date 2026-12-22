@@ -310,6 +310,8 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-vt-head, .bk-vt-row { display: grid; align-items: center; gap: 12px; padding: 3px 6px 3px 8px; }
 .bk-vt-head { min-height: 28px; padding-top: 0; padding-bottom: 0; font-size: 12px; color: var(--ink-3); border-bottom: 1px solid #c8553a66; }
 .bk-vt-head .c { position: relative; align-self: stretch; display: flex; align-items: center; min-width: 0; white-space: nowrap; }
+.bk-vt-head button { all: unset; cursor: pointer; }
+.bk-vt-head button:hover, .bk-vt-head button:focus-visible { color: var(--ink); }
 .bk-vt-row > * { min-width: 0; }
 .bk-vt-in { display: flex; flex-wrap: wrap; gap: 2px 12px; overflow-wrap: anywhere; }
 .bk-vt-in .warn { color: var(--warn); }

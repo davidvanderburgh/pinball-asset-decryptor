@@ -27,7 +27,8 @@ def test_both_audio_windows_sort_by_their_column_titles():
     assert "${shown.map((g) =>" in js and "${shown.map((r) =>" in js
     assert re.search(r"weight: \{ val: \(g\) => Number\(g\.weight\), desc: true \}", js)   # most often first
     # a third click gives the list its own order back
-    assert ": c.desc === !!cols[k].desc ? { key: k, desc: !c.desc } : null" in js
+    assert "nextSort(c, k, !!cols[k].desc)" in js
+    assert "by.desc === descFirst ? { key, desc: !descFirst } : null" in _read("js", "core", "colsort.js")
 
 
 def test_moving_a_song_waits_for_the_lists_own_order():

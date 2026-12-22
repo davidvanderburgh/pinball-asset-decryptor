@@ -1828,6 +1828,13 @@ HELP_CONTENT = {
             "to play. Lay out everything on it here: the game's own entries, co-op's games and your own folders, and "
             "set how long it waits before it closes.",
         ]),
+        ("What is on the map", [
+            "Until you lay it out yourself, the map is the game's own menu (STANDARD, COMPETITION and CHALLENGE on "
+            "Godzilla), plus what you have switched on. Everything else the menu can have waits in **Not used**: drag "
+            "it onto the map to use it.",
+            "A box whose setting is off can be placed early. It shows dimmed, and the card leaves it out until you "
+            "switch the setting on.",
+        ]),
         ("Countdown", [
             "The menu closes on its own after a few seconds (10 on Godzilla). Pick from 10 to 60 seconds. The count "
             "starts again at each flipper press.",

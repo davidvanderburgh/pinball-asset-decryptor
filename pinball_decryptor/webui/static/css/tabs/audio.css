@@ -68,19 +68,24 @@
 .aud-pane-hd { gap: 8px; min-height: 28px; flex-wrap: nowrap; }
 .aud-pane-hd .btn { flex: 0 0 auto; }
 .aud-pane-hd .ellip { flex: 0 1 auto; }
-.aud-strip { position: relative; height: 60px; border-radius: 6px; background: #0a0c10; border: 1px solid var(--line); overflow: hidden; user-select: none; }
+.aud-strip { position: relative; height: 92px; --at: 0; border-radius: 6px; background: #0a0c10; border: 1px solid var(--line); overflow: hidden; user-select: none; }
 .aud-strip.live { cursor: pointer; }
-.aud-strip.tall { height: auto; min-height: 60px; }
+.aud-strip.tall { height: auto; min-height: 92px; }
 .aud-strip img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; display: block; pointer-events: none; }
-.aud-hint { position: relative; display: flex; align-items: center; justify-content: center; min-height: 58px; padding: 6px 12px; color: #8b9196; font-size: 12.5px; text-align: center; line-height: 1.4; }
+/* PAD-2302: the waveform sits under the spectrogram, so one playhead crosses both */
+.aud-strip.waved img { height: 58px; }
+.aud-strip .snd-wave { position: absolute; left: 0; right: 0; bottom: 0; height: 32px; color: #7c848c; border-top: 1px solid #262b31; }
+.aud-strip .snd-wave .lit { color: #e8a33d; }
+.aud-hint { position: relative; display: flex; align-items: center; justify-content: center; min-height: 90px; padding: 6px 12px; color: #8b9196; font-size: 12.5px; text-align: center; line-height: 1.4; }
+.aud-strip.waved .aud-hint { min-height: 58px; }
 .aud-cut { position: absolute; top: 0; bottom: 0; right: 0; border-left: 1px dashed #ff6b6b; background: repeating-linear-gradient(135deg, rgba(0,0,0,.62) 0 3px, rgba(0,0,0,.34) 3px 6px); pointer-events: none; }
-.aud-cut b, .aud-grow b { position: absolute; top: 2px; left: 4px; font: 500 11px var(--sans); white-space: nowrap; }
+.aud-cut b, .aud-grow b { position: absolute; top: 18px; left: 4px; font: 500 11px var(--sans); white-space: nowrap; }
 .aud-cut b { color: #ff9d9d; }
 .aud-grow { position: absolute; top: 0; bottom: 0; border-left: 1px dashed #7fd98a; pointer-events: none; }
 .aud-grow b { color: #9de8a6; }
 .aud-eq { position: absolute; top: 2px; right: 52px; font: 600 11px var(--sans); color: #ffd27a; }
 .aud-gain { position: absolute; top: 2px; right: 6px; font: 600 11px var(--sans); color: #9dd7ff; pointer-events: none; }
-.aud-head { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px solid #ffffff; pointer-events: none; box-shadow: 0 0 4px rgba(0,0,0,.6); }
+.aud-head { position: absolute; top: 0; bottom: 0; left: calc(var(--at) * 100%); width: 0; border-left: 1.5px solid #ffffff; pointer-events: none; box-shadow: 0 0 4px rgba(0,0,0,.6); }
 .aud-transport { gap: 8px; flex-wrap: wrap; min-height: 30px; }
 .aud-transport .btn.sm .i { width: 13px; height: 13px; }
 /* PAD-701: Previous / Play / Next / Stop sit together, so the Replacement row keeps its Loudness on one line */
@@ -102,7 +107,7 @@
 /* was @media (max-width: 1020px) */
 html.bp-1020 .aud-panes { flex-direction: column; gap: 14px; }
 html.bp-1020 .aud-vsep { display: none; }
-html.bp-1020 .aud-card { min-height: 520px; }
+html.bp-1020 .aud-card { min-height: 584px; }
 /* was @media (max-width: 760px) */
 html.bp-760 .aud-kv { grid-template-columns: minmax(0, 1fr); }
 /* PAD-685: the Jukebox window's song list */

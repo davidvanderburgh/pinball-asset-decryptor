@@ -4,9 +4,10 @@
 // (Python says what to play with "audio_play" / "audio_stop" events, and hears
 // back when a clip ends on its own, for "Play sequentially").
 
-import { html, useEffect, useMemo, useRef, useState, Button, Field, Select, Seg, Check, Card, Chip,
+import { html, useEffect, useLayoutEffect, useMemo, useRef, useState, Button, Field, Select, Seg, Check, Card, Chip,
   Note, Table, Modal, openMenu, tip, Icon, PageHead, Spinner, mediaUrl, call, cx } from "../core/ui.js";
 import { useNs, useEvent, state } from "../core/store.js";
+import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
 import { OriginalsWindow } from "./originals.js";
 import { testCol } from "../core/testtick.js";
 
@@ -124,6 +125,7 @@ function elOf(p) {
     notify(p);
   });
   p.el = a;
+  p.time = soundClock(a);      // the playhead's time, steady between the player's own updates
   return a;
 }
 function syncPlayer(side, pane) {
@@ -343,6 +345,20 @@ function Pane({ side, pane, actions, extra, onPlay, onStep }) {
     const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
   };
+  const levels = useLevels("audio.levels", loaded ? pane.path : null, pane ? pane.v : 0);
+  // the playhead and the waveform's played part move every frame, outside Preact (the clock text keeps its own pace)
+  const paint = useRef(null);
+  paint.current = () => {
+    if (!strip.current) return;
+    const t = p.time && p.path ? p.time(lim ?? undefined) : 0;
+    strip.current.style.setProperty("--at", dur > 0 ? Math.max(0, Math.min(1, t / dur)).toFixed(5) : "0");
+  };
+  useLayoutEffect(() => { paint.current(); });
+  useEffect(() => {
+    if (!p.playing) return undefined;
+    let raf = requestAnimationFrame(function step() { paint.current(); raf = requestAnimationFrame(step); });
+    return () => cancelAnimationFrame(raf);
+  }, [p.playing]);
   const pct = (t) => `${Math.max(0, Math.min(100, (t / dur) * 100))}%`;
   const hint = !loaded ? (pane ? pane.hint : "")
     : pane.spec_state === "rendering" ? "rendering preview…" : pane.spec ? "" : "(preview needs ffmpeg)";
@@ -353,16 +369,17 @@ function Pane({ side, pane, actions, extra, onPlay, onStep }) {
       <span class="grow"></span>
       ${actions}
     </div>
-    <div ref=${strip} class=${cx("aud-strip", loaded && "live", !loaded && hint && hint.length > 60 && "tall")} onMouseDown=${seek}
+    <div ref=${strip} class=${cx("aud-strip", loaded && "live", levels && "waved", !loaded && hint && hint.length > 60 && "tall")} onMouseDown=${seek}
       role=${loaded ? "slider" : undefined} aria-label=${loaded ? "Seek" : undefined}
       aria-valuemin="0" aria-valuemax=${Math.round(dur)} aria-valuenow=${Math.round(pos)}>
       ${loaded && pane.spec ? html`<img src=${mediaUrl(pane.spec)} alt="" draggable="false" />` : null}
+      ${levels ? html`<${WaveBand} data=${levels} gain=${pane.gain} />` : null}
       ${hint ? html`<span class="aud-hint">${hint}</span>` : null}
       ${loaded && dur > 0 && lim != null ? html`<i class="aud-cut" style=${`left:${pct(lim)}`}><b>trimmed</b></i>` : null}
       ${loaded && dur > 0 && grow && grow < dur ? html`<i class="aud-grow" style=${`left:${pct(grow)}`}><b>original ended; bank grows</b></i>` : null}
       ${loaded && pane.eq ? html`<b class="aud-eq" title=${pane.eq}>EQ</b>` : null}
       ${loaded && pane.gain ? html`<b class="aud-gain">${(pane.gain > 0 ? "+" : "") + Math.round(pane.gain)} dB</b>` : null}
-      ${loaded && dur > 0 ? html`<i class="aud-head" style=${`left:${pct(pos)}`}></i>` : null}
+      ${loaded && dur > 0 ? html`<i class="aud-head"></i>` : null}
     </div>
     <div class="row aud-transport">
       <span class="row aud-keys">
@@ -374,6 +391,7 @@ function Pane({ side, pane, actions, extra, onPlay, onStep }) {
           stopAll(); seekTo(p, 0); call("audio.stop"); }} />
       </span>
       <span class="mono small muted nw aud-clock">${time}</span>
+      <${LevelBars} data=${levels} playing=${p.playing} time=${() => p.time(lim ?? undefined)} gain=${() => p.gainDb} />
       ${extra ? html`<span class="grow"></span>${extra}` : null}
     </div>
   </div>`;

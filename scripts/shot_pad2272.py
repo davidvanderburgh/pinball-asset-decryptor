@@ -56,12 +56,26 @@ def main():
             time.sleep(1)
             api("ui.set_era", "spike2")
             time.sleep(2)
+            page.evaluate("""() => { window.__h = []; const t0 = performance.now(); const f = () => {
+                const e = document.querySelector('.rail-subs') || document.querySelector('.rail-sub');
+                window.__h.push([Math.round(performance.now() - t0), e ? Math.round(e.getBoundingClientRect().height) : 0]);
+                requestAnimationFrame(f); }; f(); }""")
+
+            def slide(step):
+                """The list's height at every frame that changed it since the last call."""
+                time.sleep(0.5)
+                hs = page.evaluate("window.__h.splice(0)")
+                ch = [b for a, b in zip(hs, hs[1:]) if a[1] != b[1]]
+                print("slide %-22s %d frames over %d ms: %s" % (step, len(ch), ch[-1][0] - ch[0][0] if ch else 0,
+                                                              [h for _t, h in ch]), flush=True)
+
             for _ in range(60):                             # the title probe reads the card's index off the UI thread
                 api("playopts.open_sub", "")
                 time.sleep(0.5)
                 if page.locator(".rail-sub .item").count():
                     break
-            time.sleep(1)
+            slide("first open")
+            time.sleep(0.5)
             hint = page.locator(".sx-hint-x")               # the "My machines" callout lies over the page
             if hint.count():
                 hint.first.click()
@@ -77,7 +91,7 @@ def main():
                 end, ok = time.time() + 6, False
                 while not ok and time.time() < end:
                     time.sleep(0.1)
-                    n = page.locator(".rail-sub .item").count()
+                    n = page.locator(".rail-sub .item:visible").count()
                     on = page.locator(".rail .item[aria-current=page]").evaluate_all(
                         "es => es.map(e => e.querySelector('.lbl').textContent)")
                     ok = bool(n) == want_open and on == [want_on]
@@ -97,7 +111,15 @@ def main():
                 check(w + "click Play options", True, "Play options")
                 sub(0)
                 check(w + "click its first page", True, names[0])
+                page.mouse.move(900, 930)
+                time.sleep(0.4)
+                page.screenshot(path=os.path.join(out, "%s_open%s.png" % (prefix, "_folded" if folded else "")))
+                slide("(already open)")
                 tab("Video modes")
+                if not folded:
+                    time.sleep(0.09)
+                    page.screenshot(path=os.path.join(out, "%s_left_menu_sliding.png" % prefix))
+                slide(w + "close")
                 check(w + "click Video modes", False, "Video modes")
                 page.mouse.move(900, 930)                   # no tooltip over the menu
                 time.sleep(0.6)
@@ -107,6 +129,7 @@ def main():
                 page.keyboard.press("Alt+ArrowRight")
                 check(w + "forward", False, "Video modes")
                 tab("Play options")
+                slide(w + "open")
                 check(w + "click Play options from another tab", True, "Play options")
                 tab("Service menu")
                 check(w + "click Service menu", False, "Service menu")

@@ -128,6 +128,7 @@ CORE_ROWS = [
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB
     ("Accessibility", _core("accessibility")),  # PAD-1589 Stern, PAD-1607 Spike 3, PAD-2138 JJP, Spooky, PB
     ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2
+    ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
 ]
 

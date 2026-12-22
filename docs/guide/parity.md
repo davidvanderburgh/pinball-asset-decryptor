@@ -61,12 +61,13 @@ The last row is how much of what could apply each platform has.
 | Inactivity pauses timers | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ |  | ✓ |  | · | · | · |
 | Accessibility |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Emulator starts without a boot after an edit |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
+| Search by content | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Split Flipper Battle |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 44% | 46% | 23% | 29% | 15% | 49% | 66% | 22% | 59% | 15% | 63% | 90% | 100% | 37% | 77% | 15% | 31% |
+| **Share of what applies** | 45% | 48% | 23% | 31% | 15% | 50% | 67% | 24% | 60% | 15% | 64% | 91% | 100% | 38% | 79% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 
-- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: Accessibility, Attract, Bluetooth, Color Profile, Direct card access, Emulator starts without a boot after an edit, Expression Lights, Flash, Inactivity pauses timers, Modes, Multi-boot, Music modes, Network, Partition Explorer, Play Options, Plugins, Practice mode, Remote access, Remote buttons, Replace Video, Save card as image, Scenes, Score feed, Service Menu, Split Flipper Battle, Start Menu, Themes, Video Modes, Wi-Fi options.
+- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: Accessibility, Attract, Bluetooth, Color Profile, Direct card access, Emulator starts without a boot after an edit, Expression Lights, Flash, Inactivity pauses timers, Modes, Multi-boot, Music modes, Network, Partition Explorer, Play Options, Plugins, Practice mode, Remote access, Remote buttons, Replace Video, Save card as image, Scenes, Score feed, Search by content, Service Menu, Split Flipper Battle, Start Menu, Themes, Video Modes, Wi-Fi options.
 - **Key Server**: only JJP games have a USB key for it to share.
 - **Apply Delta**: only Dutch Pinball and Pinball Brothers ship update deltas.
 - **PinMAME capture**: only ROM machines run under PinMAME.

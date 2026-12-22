@@ -55,6 +55,7 @@ from ...core.video_slots import (LENGTH_FULL, LENGTH_LOOP, LENGTH_STOCK,
 from .. import look_switches
 from .. import video_helpers as vh
 from ..colour_save import ColourSaveMixin
+from ..picture_index import ContentSearchMixin
 from ..video_best import BEST_TIP, BestQualityMixin, image_words
 from ..video_modes import ModesMixin
 from ..video_undo import UndoMixin, undoable
@@ -142,7 +143,7 @@ STOCK_ON_ORIG = ("no replacement assigned: the game's own clip, its color "
 
 
 class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, UndoMixin,
-               TabService):
+               ContentSearchMixin, TabService):
     _tc_kind = "video"                # PAD-1279: a TEST tick puts the row on the test card
 
     def _tc_project(self):
@@ -266,6 +267,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         self._m_init()                  # PAD-444: Played in (video_modes.py)
         self._u_init()                  # PAD-453: Undo / Redo (video_undo.py)
         self._m_select_after = []
+        self._cs_init()                 # PAD-2285: Search by content
         for v in (self.video_search_var, self.video_change_filter_var,
                   self.video_hide_unused_var):
             v.trace_add("write", lambda *_a: self._refresh_list())
@@ -311,6 +313,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         self._color_stock = False
         self._stock_on = set()
         self._scan_dir = ""
+        self._cs.forget()
         self._changed = set()
         self._foreign = set()
         self._twins = {}
@@ -574,12 +577,25 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         self._running = bool(running)
         self.set(running=self._running)
         self._update_clear_all()
+        self._cs.set_running(running)
+
+    # PAD-2285: Search by content (picture_index.py)
+    def _cs_project(self):
+        return self._scan_dir if self._slots else ""
+
+    def _cs_files(self):
+        return [(s.rel_path, s.abs_path, "video") for s in self._slots]
+
+    def _cs_relist(self):
+        if (self.video_search_var.get() or "").strip():
+            self._refresh_list()
 
     def on_close(self):
         self._scan_id += 1
         self._conv_pass += 1
         self._q_cancel = True
         self._b_cancel = True
+        self._cs.close()
 
     def _trace_assets(self):
         """Follow the shared project folder (the Tk mirror label).  Done on
@@ -981,6 +997,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             self._clear_preview()
             self._m_reset()
             self._u_reset()
+        self._cs.kick(self)
         # the modes the card's program names (read once per card; a card read
         # before publishes now, so the rows below carry them)
         self._m_kick(scan_dir)
@@ -2156,9 +2173,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         self._players_now = self._players()
         self._publish_rows([self._row(s) for s in listed])
         query = (self.video_search_var.get() or "").strip().lower()
-        slots = [s for s in listed
-                 if not query or query in s.rel_path.lower()
-                 or query in self._m_of.get(s.rel_path, "").lower()]
+        slots, hits, rank = self._cs_order(
+            query, listed, lambda s: not query or query in s.rel_path.lower()
+            or query in self._m_of.get(s.rel_path, "").lower())
         ok = self._change_pred()
         if ok is not None:
             slots = [s for s in slots if ok(s.rel_path)]
@@ -2171,13 +2188,14 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             # PAD-1524: rows that share a Played in stay in file name order either way
             # (a reversed sort keeps equal rows in the order they came in)
             slots.sort(key=lambda s: s.rel_path.lower())
-        slots.sort(key=self._sort_key(col), reverse=desc)
+        slots.sort(key=rank or self._sort_key(col), reverse=desc)
         view = [self._index[s.rel_path] for s in slots
                 if s.rel_path in self._index]
         total = len(self._slots)
         changed_total = len(set(self._assign) | self._changed
                             | set(self._variants))
-        values = {"view": view, "sort": {"key": col, "desc": bool(desc)}}
+        values = {"view": view,
+                  "sort": {"key": "" if rank else col, "desc": bool(desc)}}
         if total == 0:
             values["status"] = ""
             if not self.get("scanning"):
@@ -2186,7 +2204,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                                    else NO_PROJECT_TEXT)
         else:
             shown = len(view)
-            extra = "  (%d shown)" % shown if shown != total else ""
+            extra = self._cs_shown(slots, hits) if hits else \
+                "  (%d shown)" % shown if shown != total else ""
             values["status"] = ("%d of %d slots changed%s"
                                 % (changed_total, total, extra)
                                 + (vh.CHANGE_SCAN_NOTE if self._change_running
@@ -2263,6 +2282,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         if col not in default:
             return False
         cur = self._sort
+        if self._cs_click(col, (self.video_search_var.get() or "").strip().lower()):
+            cur = None
         self._sort = ((col, not cur[1]) if cur and cur[0] == col
                       else (col, default[col]))
         self._refresh_list()

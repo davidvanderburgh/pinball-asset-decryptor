@@ -28,7 +28,8 @@ _MD5SUM_LINE = re.compile(r'^([a-f0-9]{32})\s+\*?(.+)$')
 # video's ".probecache.json", PAD-797) are named too: dot-files are skipped
 # by every walk anyway, but the name says so.
 TRACKING_SIDECARS = frozenset({"callouts.csv", "music_titles.csv",
-                               ".hashcache.json", ".probecache.json"})
+                               ".hashcache.json", ".probecache.json",
+                               ".picsearch.npz"})
 
 # Top-level folders inside a project that hold generated or staged state rather
 # than card assets: the build output, the hydrate parking lot, and the copies a

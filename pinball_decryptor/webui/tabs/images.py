@@ -28,6 +28,7 @@ import time
 from .. import compat, look_switches
 from ..colour_save import ColourSaveMixin
 from ..find_originals import FindOriginalsMixin
+from ..picture_index import ContentSearchMixin
 from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
 from .pixel_edit import PixelEditMixin
@@ -351,7 +352,8 @@ def same_picture(a, b):
 
 
 # ---------------------------------------------------------------------------
-class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixin, TabService):
+class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixin, ContentSearchMixin,
+                TabService):
     _tc_kind = "image"                # PAD-1279: a TEST tick puts the row on the test card
 
     def _tc_project(self):
@@ -442,6 +444,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         self._cmp_ids = 0
         self._cmp_open = False
         self._same_cancel = None
+        self._cs_init()                 # PAD-2285: Search by content
         for v in (self.image_search_var, self.image_source_filter_var,
                   self.image_change_filter_var,
                   self.image_group_by_scene_var):
@@ -505,6 +508,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         self._color_all = False
         self._color_unlocked = False
         self._scan_dir = ""
+        self._cs.forget()
         self._changed_on_disk = set()
         self._foreign_rels = set()
         self._foreign_twins = {}
@@ -543,6 +547,20 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         self._running = bool(running)
         self.set(running=bool(running))
         self._update_clear_all()
+        self._cs.set_running(running)
+
+    # PAD-2285: Search by content (picture_index.py)
+    def _cs_project(self):
+        return self._scan_dir if self._slots else ""
+
+    def _cs_files(self):
+        # a glyph is one letter of a font: there is nothing to see in it
+        return [(s.rel_path, s.abs_path, "image") for s in self._slots
+                if source_label(s.rel_path) != "Glyph"]
+
+    def _cs_relist(self):
+        if (self.image_search_var.get() or "").strip():
+            self._refresh_image_list()
 
     def _refresh_pillow(self):
         from ...core import image as _image
@@ -747,6 +765,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         listed = getattr(self.window, "picks_listed", None)
         if listed is not None:
             listed()
+        self._cs.kick(self)
         self._probe_image_metadata_async(scan_id)
         self._targets_read()                # the Colors bar's Copy count, asked before this tab had opened
 
@@ -2382,8 +2401,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         def _match(s):
             return slot_search_hit(
                 s.rel_path, query, lambda: _matched_group(s) is not None)
-        if query:
-            slots = [s for s in slots if _match(s)]
+        slots, hits, rank = self._cs_order(query, slots, _match)
         col, desc = self._sort
         res_now = self._res_table() if col in ("imp", "cur", "wri", "org") else {}
 
@@ -2439,12 +2457,18 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
                     by_grp, key=lambda k: (len(by_grp[k][1]),
                                            _disp(k).lower(), k),
                     reverse=desc)
+            elif rank:                  # the group with the best match first
+                group_order = sorted(
+                    by_grp, key=lambda k: (min(rank(s)[0] for s in by_grp[k][1]),
+                                           _disp(k).lower(), k))
             else:
                 group_order = sorted(by_grp,
                                      key=lambda k: (_disp(k).lower(), k))
             for key in group_order:
                 members = by_grp[key][1]
-                if col in ("#0", "n"):
+                if rank:
+                    members.sort(key=rank)
+                elif col in ("#0", "n"):
                     members.sort(
                         key=lambda s: (disp[s.rel_path][2],
                                        s.rel_path.lower()),
@@ -2460,7 +2484,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
                 if is_open:
                     view.extend(self._idx[s.rel_path] for s in members)
         else:
-            slots = sorted(slots, key=_key, reverse=desc)
+            slots = sorted(slots, key=rank or _key, reverse=desc)
             view = [self._idx[s.rel_path] for s in slots]
         self._view_groups = view_groups
         self._shown = len(slots)
@@ -2473,7 +2497,8 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
             empty = {"text": text, "busy": False}
         else:
             shown = len(slots)
-            extra = "  (%d shown)" % shown if shown != total else ""
+            extra = self._cs_shown(slots, hits) if hits else \
+                "  (%d shown)" % shown if shown != total else ""
             self.image_status_var.set(
                 "%d images, %d changed%s" % (total, changed_total, extra)
                 + self._change_scan_note())
@@ -2481,7 +2506,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         self._publish_chunks()
         self.set(view=view, total=total, shown=len(slots),
                  changed=changed_total,
-                 sort={"key": col, "desc": bool(desc)},
+                 sort={"key": "" if rank else col, "desc": bool(desc)},
                  cols={"n": grouped, "keep": self._offers_keep_size(),
                        "color": self._offers_color()},
                  color_unlock={"offered": self._per_file_colour(),
@@ -2516,6 +2541,8 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         if default is None:
             return False
         cur = self._sort
+        if self._cs_click(col, (self.image_search_var.get() or "").strip().lower()):
+            cur = None
         self._sort = (col, not cur[1]) if cur and cur[0] == col \
             else (col, default)
         self._refresh_image_list()

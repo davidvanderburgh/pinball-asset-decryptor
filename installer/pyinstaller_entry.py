@@ -36,6 +36,10 @@ if __name__ == "__main__":
         from pinball_decryptor.core.stem_split import worker_main
         sys.exit(worker_main(sys.argv[2:]))
 
+    if sys.argv[1:2] == ["--picture-worker"]:           # PAD-2285: Search by content's model
+        from pinball_decryptor.core.picture_search import worker_main
+        sys.exit(worker_main(sys.argv[2:]))
+
     if sys.argv[1:2] == ["--voice-worker"]:             # PAD-2284: the Voice studio's voice
         from pinball_decryptor.core.voice_tts import worker_main
         sys.exit(worker_main(sys.argv[2:]))

@@ -608,6 +608,16 @@ HELP_CONTENT = {
             "stops at the end, on ■, on a click on another row, when you open a "
             "replacement picker, or when you go to another tab.",
         ]),
+        ("Search by content",
+         "Tick **Search by content** and the search box also finds clips by what "
+         "they show: type *explosion*, *a red car* or a character's name. The "
+         "clearest matches come first, after the ones whose name matches.\n\n"
+         "The first time, PAD downloads a search model (about 210 MB) and looks "
+         "at every picture and clip once. That takes a few minutes, and you can "
+         "keep working. What it learned is kept in the project folder, so next "
+         "time it is ready at once and only new or changed files are looked at. "
+         "Everything stays on your computer. Famous characters are found by "
+         "name; one the model has never seen is not, so describe it instead."),
         ("Wipe: before and after",
          "**Wipe**, on the switch over the preview, lays your clip over the original: drag the line to compare them. One **Play** button runs both in step, and you hear only your clip."),
         ("Replace from a folder", [
@@ -1100,6 +1110,16 @@ HELP_CONTENT = {
         ]),
         ("Wipe: before and after",
          "**Wipe**, on the switch over the preview, lays your picture over the original: drag the line to compare them. On the **Scenes** tab, **Wipe** lays your version over the scene as it came off the card."),
+        ("Search by content",
+         "Tick **Search by content** and the search box also finds pictures by what "
+         "they show: type *explosion*, *a red car* or a character's name. The "
+         "clearest matches come first, after the ones whose name matches.\n\n"
+         "The first time, PAD downloads a search model (about 210 MB) and looks "
+         "at every picture and clip once. That takes a few minutes, and you can "
+         "keep working. What it learned is kept in the project folder, so next "
+         "time it is ready at once and only new or changed files are looked at. "
+         "Everything stays on your computer. Famous characters are found by "
+         "name; one the model has never seen is not, so describe it instead."),
         ("Where pictures come from",
          "The **Source** column says where a picture lives. They all replace the "
          "same way.\n\n"

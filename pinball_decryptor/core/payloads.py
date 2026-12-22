@@ -319,6 +319,30 @@ register_host(Payload(
         "htdemucs_ft_vocals_fp16weights.onnx",
 ))
 
+# The model behind "Search by content" (PAD-2285): SigLIP turns a picture and
+# a few words into numbers that can be compared.  It runs in the same
+# onnxruntime as the song splitter.
+_SIGLIP = ("https://huggingface.co/Xenova/siglip-base-patch16-224/resolve/"
+           "4649052661e53c7000355844105f8a1792088239/")
+for _key, _file, _path, _sha, _size, _what in (
+        ("picture-model", "siglip_vision_quantized.onnx",
+         "onnx/vision_model_quantized.onnx",
+         "ef14a954f3d57e1806666432bd9785004c1dc27100aa260eee0cb0f10a5de058",
+         99499129, "tells what a picture shows"),
+        ("picture-words", "siglip_text_quantized.onnx",
+         "onnx/text_model_quantized.onnx",
+         "ad0329b1f35acc66d8953ff2559ce358da8eb0a7011794cf951523d63a4dbce2",
+         111475220, "reads the words a picture is searched by"),
+        ("picture-tokenizer", "siglip_tokenizer.json", "tokenizer.json",
+         "4a17c975210be5ab4c36b47d8dae4eefb866dbfb1e676e394aad85dc30a3ae08",
+         2398744, "cuts the words a picture is searched by into pieces")):
+    register_host(Payload(
+        key=_key, filename=_file,
+        release_tag="Xenova/siglip-base-patch16-224 46490526",
+        sha256=_sha, size=_size,
+        version="SigLIP base patch16 224 (Google, Apache-2.0)",
+        what=_what, dest="", url=_SIGLIP + _path))
+
 _ORT_RELEASE = "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/"
 
 for _plat, _name, _url, _size, _sha in (
@@ -346,7 +370,7 @@ for _plat, _name, _url, _size, _sha in (
         sha256=_sha,
         size=_size,
         version="onnxruntime 1.23.2 (Microsoft, MIT)",
-        what="runs the model that splits a song",
+        what="runs the models that split a song and search pictures",
         dest="",
         url=_url + _name,
     ))

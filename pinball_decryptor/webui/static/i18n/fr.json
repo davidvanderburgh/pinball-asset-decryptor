@@ -13686,5 +13686,8 @@
 "Card ready": "Carte prête",
 "Build finished": "Génération terminée",
 "Extract finished": "Extraction terminée",
-"Sent to the machine": "Envoyé à la machine"
+"Sent to the machine": "Envoyé à la machine",
+"Wipe: before and after": "Comparer : avant et après",
+"**Wipe**, on the switch over the preview, lays your clip over the original: drag the line to compare them. One **Play** button runs both in step, and you hear only your clip.": "**Comparer**, sur le sélecteur au-dessus de l'aperçu, pose votre clip sur l'original : faites glisser la ligne pour les comparer. Un seul bouton **Lecture** joue les deux ensemble, et vous n'entendez que votre clip.",
+"**Wipe**, on the switch over the preview, lays your picture over the original: drag the line to compare them. On the **Scenes** tab, **Wipe** lays your version over the scene as it came off the card.": "**Comparer**, sur le sélecteur au-dessus de l'aperçu, pose votre image sur l'original : faites glisser la ligne pour les comparer. Dans l'onglet **Scenes**, **Comparer** pose votre version sur la scène telle qu'elle était sur la carte."
 }

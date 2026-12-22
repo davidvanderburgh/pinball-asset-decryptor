@@ -578,6 +578,8 @@ HELP_CONTENT = {
             "stops at the end, on ■, on a click on another row, when you open a "
             "replacement picker, or when you go to another tab.",
         ]),
+        ("Wipe: before and after",
+         "**Wipe**, on the switch over the preview, lays your clip over the original: drag the line to compare them. One **Play** button runs both in step, and you hear only your clip."),
         ("Replace from a folder", [
             "**Replace from folder…**, beside the project folder, picks each file in a "
             "folder of yours for the clip with its name: a whole set in one go.",
@@ -1066,6 +1068,8 @@ HELP_CONTENT = {
             "that row's replacement.\n"
             "- Keep the original's resolution for the best result.",
         ]),
+        ("Wipe: before and after",
+         "**Wipe**, on the switch over the preview, lays your picture over the original: drag the line to compare them. On the **Scenes** tab, **Wipe** lays your version over the scene as it came off the card."),
         ("Where pictures come from",
          "The **Source** column says where a picture lives. They all replace the "
          "same way.\n\n"

@@ -11,6 +11,7 @@ import { html, useEffect, useLayoutEffect, useMemo, useRef, useState, PageHead, 
          Check, Chip, Note, Table, Empty, Modal, openMenu, menuOpen, Icon, Spinner, tip, call, mediaUrl, cx }
   from "../core/ui.js";
 import { useNs } from "../core/store.js";
+import { arrive, growFrom } from "../core/morph.js";
 import { LookRow } from "../core/look.js";
 import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
 import { OriginalsWindow } from "./originals.js";
@@ -125,7 +126,8 @@ function slotAt(s, i) {
 // A preview picture: the Tk panes' own renderer (core.image.thumbnail_png),
 // asked for at the size the box has on screen.  look (PAD-463): the token of the
 // colour steps it is drawn through (images.py look.keys / a Compare picture's key).
-function Thumb({ path, ver, empty, label, cls = "", look = null }) {
+// grow: the list whose clicked thumbnail this picture grows out of (core/morph.js).
+function Thumb({ path, ver, empty, label, cls = "", look = null, grow = "" }) {
   const ref = useRef(null);
   const [box, setBox] = useState(null);
   const [src, setSrc] = useState("");
@@ -154,8 +156,12 @@ function Thumb({ path, ver, empty, label, cls = "", look = null }) {
     setBusy(true);
     call("images.thumb", path, Math.round((box.w - 8) * dpr), Math.round((box.h - 8) * dpr), look || null).then((r) => {
       if (!alive) return;
-      setSrc(r || "");
-      setBusy(false);
+      const show = () => { if (alive) { setSrc(r || ""); setBusy(false); } };
+      if (!grow) { show(); return; }
+      arrive(grow, () => {
+        const im = ref.current && ref.current.querySelector("img");
+        return im && im.getAttribute("src") === r ? im : null;
+      }, show);
     });
     return () => { alive = false; };
   }, [path, ver, look, box && box.w, box && box.h]);
@@ -364,6 +370,7 @@ export default function ImagesTab() {
     } else {
       next = new Set([id]);
       anchor.current = id;
+      if (id !== cur) growFrom("images", ev && ev.currentTarget && ev.currentTarget.querySelector(".img-mini img"), ev);
     }
     setSel(next);
     setCur(id);
@@ -824,7 +831,7 @@ export default function ImagesTab() {
             <span class="small muted">${p.color.stock ? "The game's own picture (unlocked): corrected from its original" : p.color.built ? "Your picture from an earlier build: corrected from its uncorrected copy, which goes back when this is off" : p.color.own ? "Set for this picture" : p.color.on ? "Attached by the old Every replaced picture box, still ticked in this project" : "Not attached"}${p.color.on ? ` · “${p.color.name}” is baked in when you build.` : "."}</span>
           </div>` : null}
         </div>` : null}
-        <${Thumb} cls="img-op" path=${p.orig} ver=${p.ver} look=${keys.orig || null} label="Original" />
+        <${Thumb} cls="img-op" grow="images" path=${p.orig} ver=${p.ver} look=${keys.orig || null} label="Original" />
         <${Thumb} cls="img-rp" path=${p.rep} ver=${p.ver} look=${keys.rep || null} empty=${p.empty} label="Replacement" />
         ${views.orig || views.rep ? html`<div class="img-ov"><${PaneView} side="orig" view=${views.orig} look=${look} /></div>
           <div class="img-rv"><${PaneView} side="rep" view=${views.rep} look=${look} /></div>` : null}

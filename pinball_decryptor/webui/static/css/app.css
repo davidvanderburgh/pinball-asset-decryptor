@@ -667,6 +667,24 @@ html.bp-1100 .sub-tiles { grid-template-columns: 1fr; }
 .goto-flash { outline: 3px solid #e5484d; outline-offset: 3px; border-radius: 8px; animation: goto-flash .6s ease-in-out 5; }
 @keyframes goto-flash { 50% { outline-color: rgba(229, 72, 77, .25); } }
 
+/* PAD-2295: a thumbnail grows into its preview and a machine's card into its page (js/core/morph.js). Only the two
+   named pieces are lifted off the page; a picture leaves the rest of the window live, a page (.morph-page) fades it. */
+:root:not(.morph-page) { view-transition-name: none; }
+::view-transition { pointer-events: none; }
+::view-transition-group(pad-morph), ::view-transition-old(pad-morph), ::view-transition-new(pad-morph),
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 220ms; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+::view-transition-old(pad-morph), ::view-transition-new(pad-morph) { width: 100%; height: 100%; object-fit: contain; }
+/* A page: an opaque sheet grows out of the card. The card's own words go at once at their own size (stretched to a
+   page they are only a blur), and the page comes up in their place. */
+:root.morph-page::view-transition-group(pad-morph) { overflow: clip; border-radius: 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); }
+:root.morph-page::view-transition-old(pad-morph), :root.morph-page::view-transition-new(pad-morph) { object-position: 0 0; mix-blend-mode: normal; }
+:root.morph-page::view-transition-old(pad-morph) { object-fit: none; animation-duration: 80ms; }
+:root.morph-page::view-transition-new(pad-morph) { object-fit: cover; }
+.mfrcard.morph-wait { border-color: var(--accent); background: var(--panel-2); }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+
 /* a playing sound's level bars and waveform (PAD-2302, js/core/soundmeter.js) */
 .snd-bars { display: inline-flex; flex-direction: column; justify-content: center; gap: 3px; flex: 0 0 84px; width: 84px; height: 20px; }
 .snd-bars i { position: relative; display: block; height: 5px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }

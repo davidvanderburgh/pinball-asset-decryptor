@@ -1,5 +1,8 @@
 {
 "+ − × ÷ do sums. The rest work on bits, for a variable that remembers many targets (worth 1, 2, 4, 8 and so on). targets AND 4 is 0 until the third target is marked. OR marks, AND NOT unmarks, XOR flips. << and >> move every bit left or right.": "+ − × ÷ rechnen. Die übrigen arbeiten mit Bits, für eine Variable, die sich viele Ziele merkt (Wert 1, 2, 4, 8 und so weiter). targets AND 4 ist 0, bis das dritte Ziel markiert ist. OR markiert, AND NOT hebt die Markierung auf, XOR kehrt sie um. << und >> schieben alle Bits nach links oder rechts.",
+"Is true: at least one of the bits you check is on. Is false: none of them is. Or compare with a number: (targets AND 3) = 3 needs both of the first two targets.": "Ist wahr: Mindestens eines der geprüften Bits ist an. Ist falsch: Keines davon ist an. Oder mit einer Zahl vergleichen: (targets AND 3) = 3 braucht die ersten beiden Ziele.",
+"is true": "ist wahr",
+"is false": "ist falsch",
 "AND with": "AND mit",
 "Checks or changes single bits, so one variable can remember many drop targets (worth 1, 2, 4, 8 and so on). In an If, targets AND 4 ≠ 0 is true once the third target is marked.": "Prüft oder ändert einzelne Bits, damit sich eine Variable viele Drop Targets merken kann (Wert 1, 2, 4, 8 und so weiter). In einem Wenn ist targets AND 4 ≠ 0 wahr, sobald das dritte Ziel markiert ist.",
 "OR with": "OR mit",

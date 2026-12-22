@@ -1316,11 +1316,11 @@ def pr104_walk(rig, wait, shot, result, keep):
         got = around("SPLIT FLIPPER KAIJU")
         checks.append(("its folder listed", bool(got) and got[-1].startswith("SPLIT FLIPPER KAIJU")))
         shot("pr104_folder")
-        inside = press(START)
+        inside = press(ACTION)                                 # Start on a folder begins a standard game
         shot("pr104_inside")
         checks.append(("the tournament in it", any("BATTLE TOURNAMENT" in x for x in inside)))
         if PR104 == "timed":
-            inside += press(START)
+            inside += press(ACTION)
             shot("pr104_lengths")
             inside += press(LEFT)
             checks.append(("both its lengths", all(any(w in x for x in inside) for w in ("10 MINUTES", "5 MINUTES"))))

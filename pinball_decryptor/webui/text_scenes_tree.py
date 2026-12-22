@@ -128,8 +128,26 @@ class TreeEditMixin:
     # As shipped, a new tint), so Undo puts back the list as it was and Redo the one it undid.
     # A step is ``(ops, eyes)``: an eye click in Layers is a step too, though it never changes
     # the card (DragonRR, PAD-472: Undo stayed grey after hiding layers with their eyes).
+    _preview_theme = 1            # the theme the scenes are drawn as (set_preview_theme)
+
+    @property
+    def _edits_dir(self):
+        """PAD-2256: whose scene edits the editor shows and changes: the project (theme 1), or the project as the
+        theme picked sees it (its own where it has its own version of a scene, else theme 1's)."""
+        from ..plugins.stern import scene_edit
+        return scene_edit.theme_dir(self.assets_dir, getattr(self, "_preview_theme", 1)) if self.assets_dir \
+            else self.assets_dir
+
+    def _own_scene(self, card):
+        """The theme picked when it has its own version of scene *card*, else 1."""
+        from ..plugins.stern import scene_edit
+        return self._preview_theme if card and scene_edit.has_own(self._edits_dir, card) else 1
+
+    def _hist_key(self, card):
+        return self.assets_dir, card, self._own_scene(card)
+
     def _tree_hist(self, card):
-        return self._thist.get((self.assets_dir, card))
+        return self._thist.get(self._hist_key(card))
 
     def _tree_eyes(self, card):
         """The preview's eyes on *card* as an undo step keeps them: ``(shut, turned on, solo)``."""
@@ -154,7 +172,7 @@ class TreeEditMixin:
         eyes = self._tree_eyes(card)
         h = self._tree_hist(card)
         if h is None:
-            self._thist[(self.assets_dir, card)] = {"now": ops, "eyes": eyes,
+            self._thist[self._hist_key(card)] = {"now": ops, "eyes": eyes,
                                                     "undo": [], "redo": []}
         elif ops != h["now"] or eyes != h["eyes"]:
             h["undo"].append((h["now"], h["eyes"]))
@@ -173,7 +191,7 @@ class TreeEditMixin:
 
     def _tree_ops(self, card):
         from ..plugins.stern import scene_edit
-        return scene_edit.ops_for(self.assets_dir, card)
+        return scene_edit.ops_for(self._edits_dir, card)
 
     def _tree_edited(self, card, man):
         from ..plugins.stern import scene_edit, text_colour
@@ -181,10 +199,10 @@ class TreeEditMixin:
         # them), which would otherwise move and size their nodes twice
         ops = self._tree_ops(card)
         edited, notes = scene_edit.apply_manifest(
-            man, scene_edit.to_apply(self.assets_dir, card, man, ops))
+            man, scene_edit.to_apply(self._edits_dir, card, man, ops))
         # PAD-438: its lines of text with the colour profile on, as the Write sets them
         try:
-            lines, _w = text_colour.line_ops(self.assets_dir, card, edited, ops,
+            lines, _w = text_colour.line_ops(self._edits_dir, card, edited, ops,
                                              bake=self._look_sw()["files"])
         except Exception:                            # noqa: BLE001
             log.exception("scene text colors")
@@ -203,7 +221,7 @@ class TreeEditMixin:
         if game:
             edited, _n = scene_edit.apply_manifest(edited, game)
         # PAD-981: a layout made over a kept picture at its own size draws it so
-        scene_edit.mark_own_of(edited, self.assets_dir, card)
+        scene_edit.mark_own_of(edited, self._edits_dir, card)
         return edited, notes
 
     def _tree_default(self, card):
@@ -535,17 +553,7 @@ class TreeEditMixin:
         shown (Simon: "a drop down in scenes to show the scene as it will appear in theme N"),
         that theme's pictures and colours over them."""
         from ..plugins.stern import scene_render
-        pics = scene_render.pending_pictures(self.assets_dir,
-                                             bake=self._look_sw()["files"])
-        n = getattr(self, "_preview_theme", 1)
-        if n > 1:
-            from ..plugins.stern import scene_variants as SV
-            try:
-                pics = dict(pics)
-                pics.update(SV.theme_pictures(self.assets_dir, n, bake=self._look_sw()["files"]))
-            except Exception:                           # noqa: BLE001
-                log.exception("scenes theme pictures")
-        return pics
+        return scene_render.pending_pictures(self._edits_dir, bake=self._look_sw()["files"])
 
     def on_image_set(self, n):
         """The themes picker (Images or Scenes, one theme for both: Simon, 2026-11-29) picked theme *n*: the scenes
@@ -555,14 +563,15 @@ class TreeEditMixin:
 
     @rpc
     def set_preview_theme(self, n):
-        """The Scenes tab's theme drop-down: draw the scenes as theme *n* will show them (a
-        preview: what the editor changes is still theme 1's)."""
+        """The Scenes tab's theme drop-down: draw the scenes as theme *n* will show them. The editor changes the
+        theme's own version of a scene where it has one (PAD-2256), else theme 1's."""
         try:
             n = max(1, int(n or 1))
         except (TypeError, ValueError):
             n = 1
         self._preview_theme = n
         self.set(preview_theme=n)
+        self._restate_list()
         self.pictures_changed()
         return n
 
@@ -975,7 +984,7 @@ class TreeEditMixin:
         have, memo = {}, {}
         # PAD-312: each picture's colour switch (the chosen-files profile baked into it)
         from ..core import colour_profile as _cp
-        settings = _cp.asset_settings(self.assets_dir)
+        settings = _cp.asset_settings(self._edits_dir)
         unlock = self._colour_unlock()
         built = _cp.built_image_rels(self.assets_dir)
         picks = self._tree_pictures()
@@ -996,7 +1005,7 @@ class TreeEditMixin:
                 if have[rel]:
                     pics.append(rel)
             if kind == "Text":
-                color = (_text_switch(self.assets_dir, card, man, n, ops, sidecar, fonts,
+                color = (_text_switch(self._edits_dir, card, man, n, ops, sidecar, fonts,
                                       picks, settings, unlock["on"], built)
                          if unlock["offered"] else None)
             else:
@@ -1047,12 +1056,15 @@ class TreeEditMixin:
             "color_unlock": unlock if unlock["offered"] else None,
             "can_undo": bool(ops or (self._tree_hist(card) or {}).get("undo")),
             "can_redo": bool((self._tree_hist(card) or {}).get("redo")),
-            "all_edits": scene_edit.count(self.assets_dir),
+            "all_edits": scene_edit.count(self._edits_dir),
+            # PAD-2256: the theme whose own version of the scene this is (1: theme 1's), and how many it has
+            "theme": self._preview_theme, "own_theme": self._own_scene(card), "theme_scenes": self._theme_scenes_n(),
             # PAD-539: the Filled-in marks are guesses until the card is read for the boxes
             # the game names; and a project off a written card can't go back to stock
             "fills_proven": self._tree_fills_proven(card, man),
             "base_note": self._tree_base_note(card),
-            "built": _built_state(scene_edit.built_ops(self.assets_dir, card), ops)})
+            "built": "theme" if self._own_scene(card) > 1
+            else _built_state(scene_edit.built_ops(self.assets_dir, card), ops)})
 
     def _tree_props(self, card, man, nid, ops):
         from ..plugins.stern import scene_edit
@@ -1447,7 +1459,7 @@ class TreeEditMixin:
                 return False
             op["text"] = words
             try:
-                scene_edit.set_ops(self.assets_dir, card, ops)
+                scene_edit.set_ops(self._edits_dir, card, ops)
             except OSError as e:
                 compat.messagebox.showerror("Scene edit", str(e))
                 return False
@@ -1886,7 +1898,7 @@ class TreeEditMixin:
         if card is None or not ops:
             return False
         try:
-            scene_edit.add_group(self.assets_dir, card, ops)
+            scene_edit.add_group(self._edits_dir, card, ops)
         except OSError as e:
             compat.messagebox.showerror("Scene edit", str(e))
             return False
@@ -1924,7 +1936,7 @@ class TreeEditMixin:
         baked = self._tree_baked(card)
         if on:
             for node in nodes:
-                scene_edit.drop(self.assets_dir, card, node, "visible")
+                scene_edit.drop(self._edits_dir, card, node, "visible")
             # one the card itself has hidden comes back by an edit of its own (PAD-535)
             back = [{"op": "visible", "node": n, "on": True} for n in nodes if n in baked]
             if not (back and self._tree_add_group(back)):
@@ -1933,7 +1945,7 @@ class TreeEditMixin:
         if any(n in baked for n in nodes):
             for node in nodes:
                 if node in baked:
-                    scene_edit.drop(self.assets_dir, card, node, "visible")
+                    scene_edit.drop(self._edits_dir, card, node, "visible")
             if all(n in baked for n in nodes):
                 self._tree_refresh()
                 return True
@@ -2031,7 +2043,7 @@ class TreeEditMixin:
         added = {n["id"] for n, _p, _d in _walk_man(self._tman) if n.get("added")}
         for node in nodes:
             if node in added:
-                scene_edit.reset_node(self.assets_dir, card, node)
+                scene_edit.reset_node(self._edits_dir, card, node)
         own = [n for n in nodes if n not in added]
         if own:
             return self._tree_delete(own)
@@ -2044,7 +2056,7 @@ class TreeEditMixin:
         if card is None:
             return False
         try:
-            scene_edit.add(self.assets_dir, card, op)
+            scene_edit.add(self._edits_dir, card, op)
         except OSError as e:
             compat.messagebox.showerror("Scene edit", str(e))
             return False
@@ -2439,7 +2451,7 @@ class TreeEditMixin:
         if hex_color in (None, ""):
             if had is None:
                 return False
-            scene_edit.drop(self.assets_dir, card, node, "text_colour")
+            scene_edit.drop(self._edits_dir, card, node, "text_colour")
             self._tree_refresh()
             return True
         pick = text_colors.parse_hex(hex_color)
@@ -2454,7 +2466,7 @@ class TreeEditMixin:
               "pick": text_colors.to_hex(pick), "bright": b}
         if had is not None and had.get("pick") == op["pick"] and had.get("bright") == b:
             return False
-        scene_edit.drop(self.assets_dir, card, node, "text_colour")
+        scene_edit.drop(self._edits_dir, card, node, "text_colour")
         return self._tree_add(op)
 
     @rpc
@@ -2496,7 +2508,7 @@ class TreeEditMixin:
                 if not self._tree_lines_unlocked() else
                 "There are no other lines of text to give it to.", "info")
             return False
-        edits = scene_edit.load(self.assets_dir)
+        edits = scene_edit.load_shown(self._edits_dir)
 
         def same(had):
             if mine is None:
@@ -2529,9 +2541,11 @@ class TreeEditMixin:
             n_change, len(change), "" if len(change) == 1 else "s")
         msg += ("\n\nThe score panel lines are left as they are: the game paints their "
                 "colors as it plays.\n\nUndo in Scenes puts them all back.")
+        if self._preview_theme > 1 and any(self._own_scene(c) < 2 for c in change):
+            msg += "\n\nThe scenes this theme shares with theme 1 change in theme 1 too."
         if not compat.messagebox.askyesno("Apply to all lines of text", msg):
             return False
-        edits = scene_edit.load(self.assets_dir)      # read again after the question
+        edits = scene_edit.load_shown(self._edits_dir)      # read again after the question
         after = {}
         for c, nodes in change.items():
             ops = [op for op in edits.get(c) or ()
@@ -2560,17 +2574,16 @@ class TreeEditMixin:
         from ..plugins.stern import scene_edit
         for c in after:
             self._tree_track(c)
-        edits = scene_edit.load(self.assets_dir)
+        edits = scene_edit.load_shown(self._edits_dir)
         before = {c: list(edits.get(c) or ()) for c in after}
-        edits.update({c: [dict(op) for op in ops] for c, ops in after.items()})
         try:
-            scene_edit.save(self.assets_dir, edits)
+            scene_edit.save_shown(self._edits_dir, {c: [dict(op) for op in ops] for c, ops in after.items()})
         except OSError as e:
             compat.messagebox.showerror("Scene edit", str(e))
             return False
         for c in after:
             self._tree_track(c)
-        self._tbatches.append({"dir": self.assets_dir,
+        self._tbatches.append({"dir": (self.assets_dir, self._preview_theme),
                                "cards": {c: (before[c], self._tree_ops(c)) for c in after}})
         del self._tbatches[:-self._BATCHES_KEPT]
         if note:
@@ -2587,13 +2600,14 @@ class TreeEditMixin:
         if not stack:
             return None
         for b in reversed(self._tbatches):
-            pair = b["cards"].get(card) if b["dir"] == self.assets_dir else None
+            pair = b["cards"].get(card) if b["dir"] == (self.assets_dir, self._preview_theme) else None
             if pair is None:
                 continue
             frm, to = (pair[0], pair[1]) if redo else (pair[1], pair[0])
             if h["now"] != frm or stack[-1][0] != to:
                 return None
-            edits = scene_edit.load(self.assets_dir)
+            edits = scene_edit.load_shown(self._edits_dir)
+            changed = {}
             for c, (b_ops, a_ops) in b["cards"].items():
                 ch = self._tree_hist(c)
                 frm, to = (b_ops, a_ops) if redo else (a_ops, b_ops)
@@ -2602,10 +2616,10 @@ class TreeEditMixin:
                     continue                          # changed since: left as it is
                 st.pop()
                 ch["undo" if redo else "redo"].append((ch["now"], ch["eyes"]))
-                edits[c] = [dict(op) for op in to]
+                edits[c] = changed[c] = [dict(op) for op in to]
                 ch["now"] = list(to)
             try:
-                scene_edit.save(self.assets_dir, edits)
+                scene_edit.save_shown(self._edits_dir, changed)
             except OSError as e:
                 compat.messagebox.showerror("Scene edit", str(e))
                 return False
@@ -2857,7 +2871,7 @@ class TreeEditMixin:
             return False
         gone = {int(op["id"]) for op in shadows}
         keep = [op for op in ops if op.get("id") not in gone and op.get("node") not in gone]
-        scene_edit.set_ops(self.assets_dir, card, keep)
+        scene_edit.set_ops(self._edits_dir, card, keep)
         if self._tsel in gone:
             self._tsel = int(shadows[0]["node"])
         self._tree_refresh()
@@ -2876,7 +2890,7 @@ class TreeEditMixin:
         keep = [op for op in ops if not (op.get("node") == node and op["op"] in self._FONT_OPS)]
         if len(keep) == len(ops):
             return False
-        scene_edit.set_ops(self.assets_dir, card, keep)
+        scene_edit.set_ops(self._edits_dir, card, keep)
         self._tree_refresh()
         return True
 
@@ -2972,7 +2986,7 @@ class TreeEditMixin:
         if mine:
             self._tree_track(card)
             try:
-                scene_edit.set_ops(self.assets_dir, card, scene_edit.without(ops, mine[-1]))
+                scene_edit.set_ops(self._edits_dir, card, scene_edit.without(ops, mine[-1]))
             except OSError as e:
                 compat.messagebox.showerror("Scene edit", str(e))
                 return False
@@ -3015,7 +3029,7 @@ class TreeEditMixin:
             a = max(0.0, min(1.0, float(alpha) / 100.0))
         except (ValueError, IndexError):
             return False
-        scene_edit.drop(self.assets_dir, card, node, "tint")
+        scene_edit.drop(self._edits_dir, card, node, "tint")
         if rgb == [1.0, 1.0, 1.0] and a >= 0.999:
             self._tree_refresh()
             return True
@@ -3109,7 +3123,7 @@ class TreeEditMixin:
         self._tree_view_follow(card, [node], on)
         baked = node in self._tree_baked(card)
         if on or baked:
-            scene_edit.drop(self.assets_dir, card, node, "visible")
+            scene_edit.drop(self._edits_dir, card, node, "visible")
         if on and baked:                                  # the card hid it (PAD-535)
             return self._tree_add({"op": "visible", "node": node, "on": True}) or True
         if on or baked:
@@ -3239,7 +3253,7 @@ class TreeEditMixin:
             for op in new:
                 if op.get("op") == "add_picture" and op.get("id") == node:
                     op["color"] = bool(on)
-            scene_edit.set_ops(self.assets_dir, card, new)
+            scene_edit.set_ops(self._edits_dir, card, new)
             self._tree_refresh()
             return True
         # PAD-438: a line of text (an added one too: the edited scene drawn now has it)
@@ -3268,7 +3282,7 @@ class TreeEditMixin:
         from ..plugins.stern import scene_edit, text_colour
         if not self._colour_unlock()["offered"]:
             return False
-        sw = text_colour.line_switch(self.assets_dir, card, man, n, ops)
+        sw = text_colour.line_switch(self._edits_dir, card, man, n, ops)
         if sw is None or sw.get("locked"):
             return False
         if (palette and on and sw.get("art") and not sw.get("on")
@@ -3284,14 +3298,20 @@ class TreeEditMixin:
             for op in new:
                 if op.get("op") == "add_text" and op.get("id") == n["id"]:
                     op["color"] = bool(on)
-            scene_edit.set_ops(self.assets_dir, card, new)
+            scene_edit.set_ops(self._edits_dir, card, new)
             log.info("Scenes: %s %s", n["name"], "has the color profile attached" if on
                      else "has no color profile attached")
             self._tell_colour_tabs()
             self._tree_refresh()
             self._publish_look()
             return True
-        _cp.set_text_slot(self.assets_dir, sw["rel"], bool(on))
+        own = self._own_scene(card)
+        if own > 1:                                 # PAD-2256: the theme's own line
+            from ..plugins.stern import scene_variants as SV
+            had = SV.scene_looks(self.assets_dir, own).get(sw["rel"]) or {}
+            SV.put_scene_looks(self.assets_dir, own, {sw["rel"]: {"on": bool(on), "profile": had.get("profile")}})
+        else:
+            _cp.set_text_slot(self.assets_dir, sw["rel"], bool(on))
         log.info("Scenes: the game's line %s %s", n["name"], "has the color profile attached"
                  if on else "keeps the game's own colors")
         self._tell_colour_tabs()
@@ -3448,7 +3468,7 @@ class TreeEditMixin:
         card, _man = self._tree_card()
         if card is None:
             return False
-        scene_edit.reset_node(self.assets_dir, card, int(node))
+        scene_edit.reset_node(self._edits_dir, card, int(node))
         # its preview eye goes back to the game's too (PAD-293)
         self._tree_view_hidden(card).discard(int(node))
         (self._tforce.get(card) or set()).discard(int(node))
@@ -3475,7 +3495,7 @@ class TreeEditMixin:
         here, _m = self._tree_card()
         dirs = {d.replace("\\", "/").rstrip("/"): d for d in (self._scenes or {})}
         groups = []
-        for card, ops in scene_edit.load(self.assets_dir).items():
+        for card, ops in scene_edit.load_shown(self._edits_dir).items():
             names = scene_edit.names_of(trees[card]) if card in trees else {}
             for op in ops:
                 if op["op"] in scene_edit._MAKES and op.get("id") is not None:
@@ -3509,7 +3529,7 @@ class TreeEditMixin:
     def edit_list_pick(self, card, index):
         """Go to the scene of the edit at *index* of *card*'s list and select what it changed."""
         from ..plugins.stern import scene_edit
-        ops = scene_edit.ops_for(self.assets_dir, card)
+        ops = scene_edit.ops_for(self._edits_dir, card)
         index = int(index)
         if not 0 <= index < len(ops) or not self._edit_list_go(card):
             return False
@@ -3524,7 +3544,7 @@ class TreeEditMixin:
         so a list that has changed since never drops another), on its own scene: Undo there
         puts it back."""
         from ..plugins.stern import scene_edit
-        ops = scene_edit.ops_for(self.assets_dir, card)
+        ops = scene_edit.ops_for(self._edits_dir, card)
         index = int(index)
         if not 0 <= index < len(ops) or _op_sig(ops[index]) != sig:
             self._edit_list_sync()
@@ -3534,7 +3554,7 @@ class TreeEditMixin:
         self._tree_track(card)
         was = self._tree_hidden(card)
         try:
-            scene_edit.set_ops(self.assets_dir, card, scene_edit.without(ops, index))
+            scene_edit.set_ops(self._edits_dir, card, scene_edit.without(ops, index))
         except OSError as e:
             compat.messagebox.showerror("Scene edit", str(e))
             return False
@@ -3608,7 +3628,7 @@ class TreeEditMixin:
         was = self._tree_hidden(card)
         try:
             if ops != self._tree_ops(card):              # an eye's step leaves the card be
-                scene_edit.set_ops(self.assets_dir, card, ops)
+                scene_edit.set_ops(self._edits_dir, card, ops)
         except OSError as e:
             compat.messagebox.showerror("Scene edit", str(e))
             return False
@@ -3654,6 +3674,18 @@ class TreeEditMixin:
     def tree_clear_all(self):
         """Every scene back the way the game shipped it."""
         from ..plugins.stern import scene_edit
+        t = self._preview_theme
+        if t > 1:                                   # PAD-2256: only this theme's own scenes
+            from ..plugins.stern import scene_variants as SV
+            own = SV.scene_edits(self.assets_dir, t)
+            if not own or not compat.messagebox.askyesno(
+                    "Scene edits", "Show theme 1's version of every scene in theme %d (%s) again? That drops the %d "
+                    "scene%s the theme has of its own. The other themes do not change." % (
+                        t, self._theme_name(t), len(own), "" if len(own) == 1 else "s")):
+                return False
+            SV.drop_scene_edits(self.assets_dir, t, list(own))
+            self._theme_scenes_changed()
+            return True
         edits = scene_edit.load(self.assets_dir)
         n = sum(len(v) for v in edits.values())
         if not n:
@@ -3668,6 +3700,50 @@ class TreeEditMixin:
         self._tree_view_reset()
         self._tsel = None
         self._tree_refresh()
+        return True
+
+    def _theme_name(self, n):
+        from ..plugins.stern import scene_variants as SV
+        names = SV.set_names(self.assets_dir)
+        return names[n - 1] if n <= len(names) else ""
+
+    def _theme_scenes_n(self):
+        from ..plugins.stern import scene_variants as SV
+        t = self._preview_theme
+        return len(SV.scene_edits(self.assets_dir, t)) if t > 1 else 0
+
+    def _theme_scenes_changed(self):
+        """The scenes a theme has its own version of changed: the scene on show, the list's marks and the Themes tab
+        follow."""
+        self._tree_view_reset()
+        self._tsel = None
+        self._tree_refresh()
+        self._restate_list()
+        self.pictures_changed()
+        sets = self.window.service("imgsets")
+        if sets is not None and hasattr(sets, "publish"):
+            sets.publish()
+
+    @rpc
+    def theme_scene(self, own):
+        """The strip's button with a theme picked (PAD-2256): the theme gets its own version of the scene on show
+        (*own*), as theme 1 has it now, or goes back to theme 1's."""
+        from ..plugins.stern import scene_edit, scene_variants as SV
+        card, _man = self._tree_card()
+        t = self._preview_theme
+        if card is None or t < 2:
+            return False
+        if own:
+            if not scene_edit.own_copy(self._edits_dir, card):
+                return False
+        else:
+            if self._own_scene(card) < 2 or not compat.messagebox.askyesno(
+                    "Scene edits", "Show theme 1's version of this scene in theme %d (%s) again? The theme's own "
+                    "changes to it are dropped." % (t, self._theme_name(t))):
+                return False
+            SV.drop_scene_edits(self.assets_dir, t, [card])
+            self._thist.pop((self.assets_dir, card, t), None)
+        self._theme_scenes_changed()
         return True
 
     @rpc
@@ -3690,7 +3766,7 @@ class TreeEditMixin:
                 return None
             cards = [card]
             stem = (self._scenes.get(self._sel, {}).get("label") or "scene") + " edits"
-        elif not scene_edit.count(self.assets_dir):
+        elif not scene_edit.count(self._edits_dir):
             return None
         stem = re.sub(r'[\\/:*?"<>|·]+', "_", stem).strip() or "scene edits"
         path = self.window.ask_save(
@@ -3701,7 +3777,7 @@ class TreeEditMixin:
         if not path:
             return None
         try:
-            n = scene_edit.export_edits(self.assets_dir, path, cards)
+            n = scene_edit.export_edits(self._edits_dir, path, cards)
         except (scene_edit.SceneEditError, OSError) as e:
             compat.messagebox.showerror("Save scene edits", str(e))
             return None
@@ -3772,10 +3848,26 @@ class TreeEditMixin:
             return svc, rows
         return None, text_manifest.load(self.assets_dir)
 
+    def _load_theme(self, path):
+        """PAD-2256 (DoomWalrus666: "load scene assets into a specific theme"): the theme a scene edits file goes
+        into, asked when the project has more than one; None: cancelled."""
+        from ..plugins.stern import scene_variants as SV
+        names = SV.set_names(self.assets_dir)
+        if len(names) < 2 or not SV.themes_on(self.assets_dir):
+            return 1
+        words = {1: "Every theme shows these scenes, except where it has its own."}
+        n = self.window.ask_pick(
+            "Load scene edits", "Which theme do the scenes in %s go into?" % os.path.basename(path),
+            [{"value": i, "label": "Theme %d: %s" % (i, name),
+              "note": words.get(i, "Only this theme changes. The other themes keep their scenes and pictures.")}
+             for i, name in enumerate(names, 1)], self._preview_theme)
+        return int(n) if n is not None else None
+
     @rpc
-    def edits_load(self, path=None):
+    def edits_load(self, path=None, theme=None):
         """Load edits from a file... (PAD-281): each scene in a file Save edits to a file...
         wrote takes the file's edits in place of its own, when this card has that scene.
+        *theme* (PAD-2256): the theme it goes into, asked when not given.
         Returns the scene paths loaded, or None."""
         from ..plugins.stern import scene_edit
         if not self.assets_dir:
@@ -3788,7 +3880,12 @@ class TreeEditMixin:
             return None
         from ..plugins.stern import scene_share
         from . import text_rules as R
+        theme = int(theme) if theme else self._load_theme(path)
+        if theme is None:
+            return None
+        where = scene_edit.theme_dir(self.assets_dir, theme)     # PAD-2256: whose scenes the file goes into
         images = self._flush_images()
+        left_out = []
         pics, gone, more, looked = [], [], False, {}
         tfits, tmissing, tlong, thave = [], [], 0, []
         kept, saved_to, reset_n, shown, elsewhere = 0, None, 0, 0, 0
@@ -3801,8 +3898,15 @@ class TreeEditMixin:
             # the scene nodes that draw it
             extras = scene_share.localise(self.assets_dir, scene_share.read_extras(path),
                                           self._load_trees(), moved=moved)
+            if theme > 1:
+                # one theme takes the scenes, their pictures and their colors: what the whole project shares is
+                # left as it is, and the words after the load say so
+                left_out = [w for k, w in (("overlay", "screen overlay"), ("text", "Text tab edits"),
+                                           ("themes", "other themes")) if extras.get(k)]
+                extras = dict(extras, overlay=None, text=[], themes={})
             got, missing = scene_edit.match_cards(scenes, self._load_trees().keys())
-            mine = scene_edit.load(self.assets_dir)
+            mine = scene_edit.load(where)
+            base = scene_edit.load_shown(where)      # (a theme shows theme 1's where it has none of its own)
             # PAD-552 (DragonRR, computer B): a file saved from the project of a card built
             # with my edits carries only what was changed since; where my scene with my edits
             # looks as it did there, its edits go after mine instead of replacing them
@@ -3810,8 +3914,8 @@ class TreeEditMixin:
             sfind = scene_edit.card_finder(states.keys())
             trees = self._load_trees()
             for c in got:
-                if mine.get(c) and c in trees and sfind(c) in states:
-                    rest = scene_edit.on_top_of(trees[c], mine[c], got[c], states[sfind(c)])
+                if base.get(c) and c in trees and sfind(c) in states:
+                    rest = scene_edit.on_top_of(trees[c], base[c], got[c], states[sfind(c)])
                     if rest is not None:
                         ontop[c] = rest
             # PAD-402: a scene of mine the file would leave as it is, is no conflict
@@ -3838,25 +3942,30 @@ class TreeEditMixin:
             # PAD-369 (DragonRR): what of the user's own it changes is asked about first,
             # and nothing on this PC is deleted. PAD-402: each one replaced or kept, all at
             # once or one by one, and the user's own saved to a backup file first
-            clash = scene_share.clashes(self.assets_dir, extras)
-            items = scene_share.conflict_items(self.assets_dir, over, extras, clash, tclash,
+            clash = scene_share.clashes(where, extras)
+            items = scene_share.conflict_items(where, over, extras, clash, tclash,
                                                self._scene_label)
             skip_scenes, overlay, files_profile = set(), True, True
             if items:
                 n = len(items)
                 answer = self.window.ask_conflicts(
-                    "Load scene edits", "%s changes %d thing%s you edited yourself. Tick the "
+                    "Load scene edits", ("%s changes %d thing%s you edited yourself. Tick the "
                     "ones the file's should replace, or answer for all of them. Revert my "
                     "scenes puts every scene back as the game shipped it first; otherwise "
                     "nothing else of yours changes. No file on this PC is deleted or "
                     "overwritten: the "
                     "file's pictures are copied into the project's \"%s\" folder."
+                    if theme < 2 else "%s changes %d thing%s you edited in this theme. Tick the ones the file's "
+                    "should replace, or answer for all of them. Drop this theme's scenes shows theme 1's version of "
+                    "every scene in it first. The other themes do not change. No file on this PC is deleted or "
+                    "overwritten: the file's pictures are copied into the project's \"%s\" folder.")
                     % (os.path.basename(path), n, "" if n == 1 else "s",
                        scene_share.SHARED_DIR), items,
                     backup_label="Save my scenes, pictures and text to a backup file before "
                                  "replacing any",
                     buttons=[{"id": "cancel", "label": "Cancel"},
-                             {"id": "reset", "label": "Revert my scenes, then load"},
+                             {"id": "reset", "label": "Revert my scenes, then load" if theme < 2
+                              else "Drop this theme's scenes, then load"},
                              {"id": "skip", "label": "Skip conflicts"},
                              {"id": "replace", "label": "Replace all"},
                              {"id": "pick", "label": "Replace ticked only",
@@ -3876,7 +3985,13 @@ class TreeEditMixin:
                         project_backups.keep_of(getattr(getattr(self.window, "app", None), "_settings", None)))
                 if reset:
                     reset_n = len(mine)
-                    scene_edit.clear(self.assets_dir)
+                    if theme > 1:
+                        from ..plugins.stern import scene_variants as SV
+                        SV.drop_scene_edits(self.assets_dir, theme,
+                                            list(SV.scene_edits(self.assets_dir, theme)))
+                        base = scene_edit.load_shown(where)
+                    else:
+                        scene_edit.clear(self.assets_dir)
                     ontop = {}
                 skip_scenes = {c for c in over if "scene:" + c not in take}
                 for c in skip_scenes:
@@ -3905,13 +4020,16 @@ class TreeEditMixin:
                          or extras["colored"] or extras.get("themes")) or overlay)
             renamed = {}
             if got:
-                got, missing = scene_edit.import_edits(self.assets_dir, path,
+                if theme > 1:
+                    for c in ontop:                 # the theme's own copy of theme 1's scene, the file's after it
+                        scene_edit.own_copy(where, c)
+                got, missing = scene_edit.import_edits(where, path,
                                                        self._load_trees().keys(),
                                                        renamed=renamed, skip=skip_scenes)
                 # PAD-552: the file's edits made on top of mine go after mine (an added
                 # picture of the file copied in under another name keeps that name)
                 if ontop:
-                    edits = scene_edit.load(self.assets_dir)
+                    edits = scene_edit.load(where)
                     for c, rest in ontop.items():
                         for op in rest:
                             if op.get("op") == "add_picture" and op.get("image") in renamed:
@@ -3920,43 +4038,18 @@ class TreeEditMixin:
                                     else ():
                                 if isinstance(im, dict) and im.get("image") in renamed:
                                     im["image"] = renamed[im["image"]]
-                        edits[c] = list(mine[c]) + rest
-                    scene_edit.save(self.assets_dir, edits)
-                # PAD-403: a scene here that already shows the file's edits (the card was
-                # built with them) gets only the ones it does not
-                find = scene_edit.card_finder(states.keys())
+                        edits[c] = list(base[c]) + rest
+                    scene_edit.save(where, edits)
+                # PAD-403/552/1320: a scene here that already shows the file's edits gets only the ones it does not
                 trees = self._load_trees()
-                # PAD-552: a scene here that starts out otherwise than where the file was saved,
-                # and what of it does (the load report). PAD-1320 (DragonRR, round 2): unless
-                # it already shows a version of the file's edits (a card built with the file
-                # before it was changed): then it gets only what it lacks
-                fixed, edits = {}, None
-                for c in got:
-                    if (c in trees and c not in ontop and find(c) in states
-                            and scene_edit.starts_elsewhere(
-                            trees[c], got[c], states[find(c)])):
-                        ops = scene_edit.rebased(trees[c], got[c], states[find(c)])
-                        if ops:
-                            edits = scene_edit.load(self.assets_dir) if edits is None else edits
-                            edits[c] = ops
-                            fixed[c] = scene_edit.states_of(trees[c], ops)
-                            continue
-                        differs[c] = scene_edit.start_differences(trees[c], got[c],
-                                                                  states[find(c)])
-                if fixed:
-                    scene_edit.save(self.assets_dir, edits)
-                elsewhere = len(differs)
-                shown_k = scene_edit.note_shown(
-                    self.assets_dir, {c: trees[c] for c in got if c in trees},
-                    states=dict({c: states[find(c)] for c in got
-                                 if find(c) in states and c not in ontop}, **fixed))
+                fixed, differs, shown_k = scene_share.settle_edits(where, trees, got, states, ontop)
                 shown = sum(1 for c, k in shown_k.items() if k or c in fixed)
                 # Simon (2026-12-21): "are we loading it all in and placing it correctly?" -
                 # each scene made to look as it did where the file was saved (a file of another
                 # card's project: every part placed, the parts this card lacks added, the
                 # pictures that differ picked)
                 looked, lpics, lcols = scene_edit.load_looks(
-                    self.assets_dir, path, trees,
+                    where, path, trees,
                     [c for c in got if c in trees and c not in ontop],
                     replaced=extras["pictures"])
                 if lpics or lcols:
@@ -3970,7 +4063,7 @@ class TreeEditMixin:
                     differs.pop(c, None)
                 elsewhere = len(differs)
             if more:
-                pics, gone = scene_share.import_extras(self.assets_dir, path, extras,
+                pics, gone = scene_share.import_extras(where, path, extras,
                                                        renamed=renamed, overlay=overlay,
                                                        cards_here=self._load_trees().keys(),
                                                        files_profile=files_profile,
@@ -3980,7 +4073,8 @@ class TreeEditMixin:
                                                        replaced_out=replaced_out)
                 if extras.get("themes"):
                     theme_n = scene_share.import_themes(self.assets_dir, path, extras["themes"],
-                                                        skip=theme_skip, report=theme_report)
+                                                        skip=theme_skip, report=theme_report,
+                                                        trees=self._load_trees())
             if tfits:
                 if text_tab is not None:
                     text_tab._set_replacements(
@@ -3997,12 +4091,22 @@ class TreeEditMixin:
                 sets = self.window.service("imgsets")
                 if sets is not None and hasattr(sets, "publish"):
                     sets.publish()
-        if reset_n:
+        if reset_n or theme > 1:
             self._tree_view_reset()
         self._tsel = None
+        if theme > 1:                               # the theme it went into is the one shown
+            sets = self.window.service("imgsets")
+            if sets is not None and hasattr(sets, "pick"):
+                sets.publish()
+                sets.pick(theme)
+            if self._preview_theme != theme:
+                self.set_preview_theme(theme)
         self._tree_refresh()
+        self._restate_list()
         words = "Loaded the edits of %d scene%s from %s." % (
             len(got), "" if len(got) == 1 else "s", os.path.basename(path))
+        if theme > 1:
+            words = words[:-1] + " into theme %d (%s)." % (theme, self._theme_name(theme))
         if pics:
             words = words[:-1] + " and %d replaced picture%s with %s color profile%s." % (
                 len(pics), "" if len(pics) == 1 else "s",
@@ -4029,7 +4133,15 @@ class TreeEditMixin:
             words += (" %d text edit%s %s too long for this card's line and %s left out."
                       % (tlong, "" if tlong == 1 else "s", "is" if tlong == 1 else "are",
                          "was" if tlong == 1 else "were"))
-        if reset_n:
+        if left_out:
+            words += " Left out, because every theme shares them: %s." % ", ".join(left_out)
+        if theme_report.get("scenes"):
+            ns = theme_report["scenes"]
+            words += " %d scene%s of the other themes loaded." % (ns, "" if ns == 1 else "s")
+        if reset_n and theme > 1:
+            words = "Dropped the %d scene%s theme %d had of its own first. " % (
+                reset_n, "" if reset_n == 1 else "s", theme) + words
+        elif reset_n:
             words = "Put %d scene%s back as the game shipped %s first. " % (
                 reset_n, "" if reset_n == 1 else "s", "it" if reset_n == 1 else "them") + words
         if kept:
@@ -4107,8 +4219,8 @@ class TreeEditMixin:
                       else "kept your own" if here in skip_scenes
                       else ("added after your own %d edit%s: your scene with them looks as it "
                             "did where the file was saved" % (
-                                len(mine.get(here) or ()),
-                                "" if len(mine.get(here) or ()) == 1 else "s"))
+                                len(base.get(here) or ()),
+                                "" if len(base.get(here) or ()) == 1 else "s"))
                       if here in ontop
                       else "starts out otherwise here" if here in differs
                       else "loaded, made to look as it did where the file was saved"
@@ -4164,13 +4276,15 @@ class TreeEditMixin:
         card, _man = self._tree_card()
         if card is None or not self._tree_ops(card):
             return False
+        shared = ("\n\nTheme %d shares this scene with theme 1, so it changes in theme 1 too." % self._preview_theme
+                  if self._preview_theme > 1 and self._own_scene(card) < 2 else "")
         if not compat.messagebox.askyesno(
                 "Scene edits", "Put this scene back the way the game shipped it? Every move, "
                 "resize, tint, layer change and added picture or text in it is dropped. Its color "
                 "profiles and replaced pictures stay (Reset… in the project menu puts those "
-                "back).%s" % self._tree_base_line(card)):
+                "back).%s%s" % (self._tree_base_line(card), shared)):
             return False
-        scene_edit.clear(self.assets_dir, card)
+        scene_edit.clear(self._edits_dir, card)
         self._tree_view_reset(card)
         self._tsel = None
         self._tree_refresh()

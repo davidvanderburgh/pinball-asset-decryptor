@@ -157,6 +157,26 @@ function DetailsModal({ spec }) {
 // Answers {choice, take: [ids ticked], backup} or "cancel".  PAD-1602: spec.keep (with
 // spec.keep_choices) is how many backups the project keeps, picked beside the tick and sent
 // back as answer.keep.
+// PAD-2256: one choice from a list (the theme a scene edits file goes into)
+function PickModal({ spec }) {
+  const [v, setV] = useState(String(spec.value ?? spec.options[0].value));
+  const cancel = () => reply(spec.id, "cancel");
+  const scrim = useRef(null);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape" && isTopScrim(scrim.current)) { e.preventDefault(); cancel(); } };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [spec.id]);
+  const now = spec.options.find((o) => String(o.value) === v) || {};
+  return html`<div class="scrim" ref=${scrim}><div class="modal" role="dialog" aria-modal="true" aria-label=${spec.title}>
+    <div class="hd"><span class="h2">${spec.title}</span></div>
+    <div class="bd"><div class="msg">${spec.message}</div>
+      <${Select} value=${v} onChange=${setV} options=${spec.options.map((o) => ({ value: String(o.value), label: o.label }))} />
+      ${now.note ? html`<div class="small muted">${now.note}</div>` : null}</div>
+    <div class="ft"><${Button} onClick=${cancel}>Cancel<//><${Button} kind="primary" onClick=${() => reply(spec.id, v)}>Load<//></div>
+  </div></div>`;
+}
+
 function ConflictsModal({ spec }) {
   const items = spec.items || [];
   const [take, setTake] = useState(new Set());
@@ -219,6 +239,7 @@ export function DialogHost() {
       ? html`<${FileBrowser} key=${top.id} spec=${top} onDone=${(v) => reply(top.id, v)} />`
       : top.kind === "details" ? html`<${DetailsModal} key=${top.id} spec=${top} />`
       : top.kind === "conflicts" ? html`<${ConflictsModal} key=${top.id} spec=${top} />`
+      : top.kind === "pick" ? html`<${PickModal} key=${top.id} spec=${top} />`
       : top.kind === "prompt" ? html`<${PromptModal} key=${top.id + (top.error || "")} spec=${top} />`
       : html`<${MessageModal} key=${top.id} spec=${top} />`) : null}`;
 }

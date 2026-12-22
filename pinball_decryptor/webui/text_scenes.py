@@ -684,7 +684,7 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
         try:
             from ..plugins.stern import scene_edit
             out = {card.replace("\\", "/").rsplit("/", 1)[0]: st
-                   for card, st in scene_edit.scene_states(self.assets_dir).items()}
+                   for card, st in scene_edit.scene_states(self._edits_dir).items()}
         except Exception:                            # noqa: BLE001
             return {}
         # the one not written that says most: edited, then all (a scene whose font color
@@ -734,7 +734,7 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
         added = {}
         try:
             from ..plugins.stern import scene_edit
-            for card, ops in scene_edit.load(self.assets_dir).items():
+            for card, ops in scene_edit.load_shown(self._edits_dir).items():
                 d = card.replace("\\", "/").rsplit("/", 1)[0]
                 for op in ops:
                     if op.get("op") == "add_text" and op.get("id") is not None:
@@ -2215,7 +2215,7 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
             if self._fonts is None:
                 from ..plugins.stern import fontrender as fr
                 self._fonts = fr.load_fonts(self.assets_dir)
-            pictures = scene_render.pending_pictures(self.assets_dir)
+            pictures = scene_render.pending_pictures(self._edits_dir)
             sizes = scene_render.picture_sizes(self.assets_dir)
             for i, d in enumerate(dirs):
                 if state["cancel"]:
@@ -2229,8 +2229,8 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
                     try:
                         from ..plugins.stern import scene_edit
                         man, _n = scene_edit.apply_manifest(
-                            tman, scene_edit.to_apply(self.assets_dir, tcard, tman))
-                        scene_edit.mark_own_of(man, self.assets_dir, tcard)
+                            tman, scene_edit.to_apply(self._edits_dir, tcard, tman))
+                        scene_edit.mark_own_of(man, self._edits_dir, tcard)
                         img = scene_render.render_tree(
                             self.assets_dir, man, fonts=self._fonts, background=bg,
                             colors=self._pending_colors(tcard),
@@ -2383,9 +2383,9 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
                 try:
                     if j["tree"]:
                         man, _notes = scene_edit.apply_manifest(
-                            j["stock"], scene_edit.to_apply(self.assets_dir, j["card"],
+                            j["stock"], scene_edit.to_apply(self._edits_dir, j["card"],
                                                             j["stock"]))
-                        scene_edit.mark_own_of(man, self.assets_dir, j["card"])
+                        scene_edit.mark_own_of(man, self._edits_dir, j["card"])
                         tj = {"man": man, "pins": j["pins"],
                               "frames": self._tree_frame_count(man),
                               "fps": self._tree_fps(man), "bg": bg,

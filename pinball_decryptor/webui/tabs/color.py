@@ -604,7 +604,9 @@ class ColorTab(TabService):
         if len(rels) > 1:
             m = self._raw(staged_changes.peek(self._project),
                           "files\n" + f["kind"])
-            own_n = sum(1 for r in rels if isinstance(m, dict) and r in m)
+            own_n = sum(1 for r in rels if (
+                cp.own_profile(self._project, f["kind"], r) is not None if cp.theme_look_key(r)
+                else isinstance(m, dict) and r in m))
         # a theme's picture: the profile theme 1 gives it - what "Same as theme 1" lands on (Simon)
         # - but a picture the theme chose itself is a new picture and falls back to the shared files profile instead
         # (scene_variants.theme_falls_back), so the bar must not say "theme 1's" for it (PR #39 review)
@@ -763,6 +765,8 @@ class ColorTab(TabService):
             return data.get(cp.FILE_PROFILES_KEY[key.split("\n", 1)[1]])
         if key.startswith("file\n"):
             _f, kind, rel = key.split("\n", 2)
+            if cp.theme_look_key(rel):         # PAD-2256: a theme's line or added picture
+                return cp.look_profile_raw(data, rel)
             m = data.get(cp.FILE_PROFILES_KEY[kind])
             return m.get(rel) if isinstance(m, dict) else None
         return data.get(key)
@@ -776,7 +780,9 @@ class ColorTab(TabService):
             m = dict(data.get(k) or {}) if isinstance(data.get(k), dict) \
                 else {}
             for rel, v in (value or {}).items():
-                if v is None:
+                if cp.theme_look_key(rel):
+                    cp.put_look_profile(data, rel, v)
+                elif v is None:
                     m.pop(rel, None)
                 else:
                     m[rel] = v
@@ -789,7 +795,9 @@ class ColorTab(TabService):
             k = cp.FILE_PROFILES_KEY[kind]
             m = dict(data.get(k) or {}) if isinstance(data.get(k), dict) \
                 else {}
-            if value is None:
+            if cp.theme_look_key(rel):
+                cp.put_look_profile(data, rel, value)
+            elif value is None:
                 m.pop(rel, None)
             else:
                 m[rel] = value
@@ -811,7 +819,9 @@ class ColorTab(TabService):
         *mkey* ("files\\n<kind>"), as an Undo step keeps it."""
         m = self._raw(staged_changes.peek(self._project), mkey)
         m = m if isinstance(m, dict) else {}
-        return json.dumps({r: m.get(r) for r in rels}, sort_keys=True)
+        data = staged_changes.peek(self._project)
+        return json.dumps({r: cp.look_profile_raw(data, r) if cp.theme_look_key(r) else m.get(r)
+                           for r in rels}, sort_keys=True)
 
     def _remember(self, key, before, group=None):
         """After a change to the profile stored under *key*: *before* (what
@@ -1120,7 +1130,7 @@ class ColorTab(TabService):
         f = {"kind": kind, "rel": str(rel), "label": str(label or "")[:120]
              or os.path.basename(str(rel)), "on": on,
              "attach": attach if isinstance(attach, dict) else None}
-        if kind == "images" and f["rel"].startswith("@"):
+        if kind == "images" and f["rel"].startswith("@") and not cp.theme_look_key(f["rel"]):
             # a theme's picture: the theme's own switch, read here (Simon, 2026-11-19: the Scenes bar edits the theme
             # Scenes shows, and Scenes' layers carry theme 1's switch)
             try:

@@ -662,8 +662,30 @@ def clear(assets_dir, card=None):
     save(assets_dir, edits)
 
 
+def load_shown(assets_dir):
+    """``{card: ops}`` as every scene is drawn and built: theme 1's edits, and for a :class:`ThemeDir` its own in
+    their place for each scene it has its own version of."""
+    if not isinstance(assets_dir, ThemeDir):
+        return load(assets_dir)
+    from . import scene_variants
+    out = load(assets_dir.project)
+    out.update({c: copy.deepcopy(src["edits"]) for c, src in
+                scene_variants.scene_edits(assets_dir.project, assets_dir.theme).items()})
+    return {c: ops for c, ops in out.items() if ops}
+
+
+def save_shown(assets_dir, edits):
+    """Keep the ops of *edits* (some scenes of :func:`load_shown`, changed), each where it is kept: a scene the theme
+    has its own version of in that one, any other in theme 1's."""
+    own = {c: ops for c, ops in edits.items() if has_own(assets_dir, c)}
+    first = {c: ops for c, ops in edits.items() if c not in own}
+    for where, some in ((assets_dir, own), (project_of(assets_dir), first)):
+        if some:
+            save(where, dict(load(where), **some))
+
+
 def count(assets_dir):
-    return sum(len(v) for v in load(assets_dir).values())
+    return sum(len(v) for v in load_shown(assets_dir).values())
 
 
 # ---------------------------------------------------------------------------------------------
@@ -688,7 +710,7 @@ def export_edits(assets_dir, zip_path, cards=None):
     project of the same card: the ops, and every picture an ``add_picture`` shows.  Returns
     the number of scenes written; raises :class:`SceneEditError` when there is nothing."""
     import zipfile
-    edits = load(assets_dir)
+    edits = load_shown(assets_dir)
     if cards is not None:
         edits = {c: edits[c] for c in cards if edits.get(c)}
     if not edits:
@@ -918,6 +940,14 @@ def scene_states(assets_dir):
     both now and then is absent.  *all* is *edited* where the only difference is one font
     color given to its lines that many scenes got alike (PAD-528: the Font bar's Apply to all
     lines of text, as :func:`scene_colour_states` tells the profile on all apart)."""
+    if isinstance(assets_dir, ThemeDir):            # PAD-2256: a theme's own scenes are "edited" (no last Write kept)
+        from . import scene_variants
+        out = scene_states(assets_dir.project)
+        for card, src in scene_variants.scene_edits(assets_dir.project, assets_dir.theme).items():
+            out.pop(card, None)
+            if src["edits"]:
+                out[card] = "edited"
+        return out
     now = load(assets_dir)
     built = built_all(assets_dir)
     out = {}

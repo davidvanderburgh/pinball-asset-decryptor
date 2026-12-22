@@ -1187,6 +1187,15 @@ class WebWindow:
         })
         return answer == "yes"
 
+    def ask_pick(self, title, message, options, value=None):
+        """One choice from a list (PAD-2256: the theme a file goes into). *options* ``[{"value", "label", "note"}]``;
+        the note under the list is the one of the option picked. Returns the value, or None (Cancel)."""
+        answer = self.ctx.dialogs.ask({
+            "kind": "pick", "title": title or "", "message": str(message or ""), "options": options,
+            "value": value})
+        values = {str(o["value"]): o["value"] for o in options}
+        return values.get(str(answer))
+
     def ask_conflicts(self, title, message, items, backup_label=None, buttons=None):
         """PAD-402: a load that changes the user's own edits. *items* ``[{"id", "what",
         "mine", "theirs"}]``, one row each to tick. Returns None (Cancel), else ``(choice,

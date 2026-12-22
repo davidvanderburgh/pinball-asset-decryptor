@@ -3790,6 +3790,20 @@ HELP_CONTENT = {
          "share one settings store.\n"
          "- No random card and no image with its own settings on such a card.\n"
          "- Untick it to give the card its menu back."),
+        ("Two code versions on one card",
+         "Factory 1.17 beside your own build on 1.16 works, but there is a "
+         "catch.\n\n"
+         "- Each code version brings its own node board firmware. Node boards run "
+         "the flippers, coils and switches. Godzilla LE 1.16 has firmware 1.36.0 "
+         "and 1.17 has 1.44.0, so the machine can reflash its node boards every "
+         "time you switch between them.\n"
+         "- A setting that only one version has goes back to its default when you "
+         "boot the other one.\n"
+         "- A note under the list tells you when the images you added have "
+         "different firmware.\n"
+         "- To avoid it, put every image on the same version: **Update to** on the "
+         "machine's row in **My machines** moves your changes onto the newer "
+         "code."),
         ("Settings, audits and high scores", [
             "A Stern Spike 2 machine keeps its settings, audits and high scores on "
             "the SD card, in the card's data partition, apart from the game "

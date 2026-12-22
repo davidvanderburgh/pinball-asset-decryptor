@@ -232,8 +232,9 @@ def test_the_tab_preview_draws_what_scenes_does(tmp_path):
     (tmp_path / "tabs").mkdir()
     (tmp_path / "core").mkdir()
     (tmp_path / "tabs" / "color.js").write_text(src, encoding="utf-8")
-    for mod, frm in (("ui", "../core/ui.js"), ("store", "../core/store.js")):
-        m = re.search(r"import \{([^}]*)\} from \"%s\"" % re.escape(frm), src)
+    # every core module the tab imports, stubbed: none of them does the drawing
+    for m in re.finditer(r"import \{([^}]*)\} from \"\.\./core/(\w+)\.js\"", src):
+        mod = m.group(2)
         names = [n.strip() for n in m.group(1).split(",") if n.strip()]
         (tmp_path / "core" / (mod + ".js")).write_text(
             "".join("export const %s = () => null;\n" % n for n in names),

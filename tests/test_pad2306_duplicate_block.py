@@ -49,7 +49,8 @@ def got(tmp_path_factory):
     if not node:
         pytest.skip("node is not here")
     tmp = tmp_path_factory.mktemp("dup")
-    stubs = _stage(tmp, ("modes_blocks.js", "modes_shownum.js", "modes_palette_help.js"))
+    stubs = _stage(tmp, ("modes_blocks.js", "modes_shownum.js", "modes_palette_help.js",
+                         "modes_views.js"))        # PAD-2267: the blocks file reads its bit checks from it
     names = set().union(*stubs.values()) - {"useState", "useRef", "useEffect", "call", "html"}
     (tmp / "core" / "ui.js").write_text(_UI + "".join("export const %s = () => null;\n" % n for n in sorted(names)), encoding="utf-8")
     # the real column sorter: the blocks file imports it (PAD-2269) and it imports nothing

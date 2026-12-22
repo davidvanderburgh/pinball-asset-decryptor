@@ -16719,8 +16719,11 @@ int pm_challenge_add(const char *words, int (*on_pick)(unsigned slot))
         /* Simon (2026-12-21: the battle "must be movable"): one the map placed, taken off and added again (the
          * operator's SPLIT FLIPPER BATTLE row Off, then On) goes back where the map put it */
         if (!own_challenge[k].fn && own_placed[k] && !own_challenge[k].stock && str_eq(own_key_of(k), name)) {
+            int c;
             own_challenge[k].fn = on_pick;
             own_challenge[k].by = current;
+            for (c = 0; c < N_OWN_CHALLENGE; c++)          /* PR #104 review: its timed lengths came off with it */
+                if (own_base[c] == k + 1) { own_challenge[c].fn = on_pick; own_challenge[c].by = current; }
             say("challenge %d (%s): back on the start menu where its map puts it", CHALLENGE_OWN + k, name);
             return CHALLENGE_OWN + k;
         }
@@ -16797,6 +16800,11 @@ void pm_challenge_release(unsigned slot)
                 unsigned v;
                 own_version_of[k] = 0;
                 for (v = 0; v < N_OWN_CHALLENGE; v++) if (own_version_of[v] == k + 1u) own_version_of[v] = 0;
+                for (v = 0; v < N_OWN_CHALLENGE; v++)       /* PR #104 review: nor a timed length of it left behind */
+                    if (own_base[v] == k + 1u) {
+                        own_challenge[v].fn = 0; own_challenge[v].by = 0;
+                        if (own_pending == (int)v) own_pending = -1;
+                    }
             }
             if (!own_placed[k]) own_challenge[k].folder[0] = 0;   /* PAD-1715; the map's place kept (Simon, 2026-12-21) */
             if (own_pending == (int)k) own_pending = -1;
@@ -20188,6 +20196,8 @@ static struct {
 /* the own slot the versions of entry `k` hang on (a timed length's: its own challenge's) */
 static int frame_ver_root(int k) { return own_base[k] ? own_base[k] - 1 : k; }
 static int frame_is_version(int k) { return own_version_of[frame_ver_root(k)] != 0; }
+/* PR #104 review: a version of an entry the map left in Not used - off the start menu with it, on every menu */
+static int frame_base_unused(int k) { return frame_is_version(k) && own_unused[own_version_of[frame_ver_root(k)] - 1]; }
 /* how many versions entry `k` has beside NORMAL; with `at` 1.. the slot of that one goes in *slot */
 static int frame_versions(int k, int at, int *slot)
 {
@@ -20334,6 +20344,7 @@ static void challenge_menu_frame(pm_reg *r)
                                     || FRAME_IS_COOP(own_challenge[k].stock))   /* Simon (2026-12-15): not co-op's */
             && (!FRAME_IS_COOP(own_challenge[k].stock) || frame_coop_offered(own_challenge[k].stock))
             && !own_unused[k]                                   /* Simon (2026-12-20): left in Not used */
+            && !frame_base_unused(k)
             && !(!moved && frame_act_id() && frame_is_version(k)))   /* PAD-2078 round 20: behind its entry's Action */
             own[n++] = k;
     for (k = 1; k < n; k++) {                                   /* ... and in the file's order (own_rank) */
@@ -43623,6 +43634,8 @@ static void tim_lengths(int j, const unsigned *m, int n)        /* entry j: its 
     char folder[64];
     int k, x;
     if (n == 1) { own_minutes[j] = (unsigned char)m[0]; return; }
+    if (!own_key[j][0])                                         /* PR #104 review: its mode still finds it by name */
+        str_copy(own_key[j], sizeof own_key[j], own_challenge[j].name, sizeof own_challenge[j].name);
     pm_snprintf(folder, sizeof folder, "%s%s%s", own_challenge[j].folder, own_challenge[j].folder[0] ? "/" : "",
                 own_challenge[j].name);
     for (k = 0; k < n; k++) {

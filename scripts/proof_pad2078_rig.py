@@ -25,12 +25,15 @@ import proof_pad1668_rig as P  # noqa: E402
 #: PAD-2222 (DoomWalrus666: two players logged in went back to fighter select after the victory; the stock map showed
 #: in the victory; the third game's start menu froze): --pad2222 plays three battle games in one boot - the first with
 #: two players (a second Start straight after the pick), shot every second from the victory to attract
+#: PR #104 (PAD-2308): where the start menu map has the tournament. --pr104 placed (in a folder), timed (there, with
+#: two lengths), off (timed, the operator's BATTLE TOURNAMENT row Off), unused (left in Not used: the battle's step)
+PR104 = sys.argv[sys.argv.index("--pr104") + 1] if "--pr104" in sys.argv else ""
 PAD2222 = "--pad2222" in sys.argv
 #: PAD-2257: helper messages that name the color ({COLOR}), player 2's a long one, a typed word on some fighters and one
 #: simplified color. With --r20 --rows simple=1 every round's fighter has its own word; with --r20normal the simplified
 #: words show
 PAD2257 = "--pad2257" in sys.argv
-TICKET = "PAD-2222" if PAD2222 else "PAD-2257" if PAD2257 else "PAD-2078"
+TICKET = "PAD-2308" if PR104 else "PAD-2222" if PAD2222 else "PAD-2257" if PAD2257 else "PAD-2078"
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     '    modelog) cat',
     '    both)    python3 swpoke.py 59 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
@@ -75,7 +78,7 @@ R19 = "--r19" in sys.argv or R19N
 #: --map: a start menu map of the author's own, the battle first on it, kept before round 20 (a BATTLE TOURNAMENT too)
 R20N = "--r20normal" in sys.argv
 R20OFF = "--r20off" in sys.argv
-R20 = "--r20" in sys.argv or R20N or R20OFF
+R20 = "--r20" in sys.argv or R20N or R20OFF or bool(PR104)
 R18 = "--r18" in sys.argv or R19 or R20         # round 18: the tournament in a folder, allies, Mind Control
 R17 = "--r17" in sys.argv or PAD2222               # round 17: pick sounds too, the burning building's frames close together
 #: round 17: the hits land on the real right ramp (PAD-2078: 1.17's own game hands the battle its shots)
@@ -97,7 +100,7 @@ RESET_FIRST = "--reset-first" in sys.argv
 START_IN_ROUND = "--start-in-round" in sys.argv
 LOADING = "--loading" in sys.argv or PAD2222     # PAD-2200: a loading picture (3 s at least), shot after the pick
 ROWV = ({"battle_" + k: int(v) for k, v in (x.split("=") for x in sys.argv[sys.argv.index("--rows") + 1].split(","))}
-        if "--rows" in sys.argv else {})
+        if "--rows" in sys.argv else {"battle_tourney": 1} if PR104 == "off" else {})
 
 
 def make_art(folder, tag="p1", skin=((40, 160, 60), (30, 120, 50), (25, 100, 40), (20, 90, 35))):
@@ -392,9 +395,10 @@ def main():
                             ("simple_words.1", "HOT MOLTEN MAGMA")):
                 d = SB.set_path(d, path, v)
         SB.save(project, d)
-        if "--map" in sys.argv:                             # a start menu map holding the battle
+        if "--map" in sys.argv or PR104:                    # a start menu map holding the battle
             from pinball_decryptor.plugins.stern import practice_menu as PM
             result["r20_map"] = r20_map(PM, project)
+            say("map:", result["r20_map"])
         got = SB.load(project, *BB.game_and_port(project))
         if R19:
             result["r19_cfg"] = {"normal": [got["health"], [r["seconds"] for r in got["rounds"]], got["combo"]["on"]],
@@ -489,8 +493,11 @@ def main():
         result["tryit"] = {"state": ts.get("state"), "reason": ts.get("reason")}
         if (ts.get("state") or "") != "live":
             return 2
-        ln, _m = wait(r"battle: .+ on the Challenge list|battle: off", 300)
+        ln, _m = wait(r"battle: .+ on the Challenge list|battle: off", 150)
         result["listed"] = ln
+        if not ln:                                           # why: the app's own log, and what is running
+            say("app log:", json.dumps(state(url).get("log") or state(url).get("emulate"), default=str)[-2500:])
+            say("running:", rig("ps").strip() or "(nothing)")
         if not ln or "Challenge list" not in ln:
             return 1
         time.sleep(60)                                       # into attract
@@ -539,6 +546,9 @@ def main():
 
         if PAD2222:
             rc = pad2222_games(rig, wait, shot, result, keep, pick_battle)
+            return rc
+        if PR104 and PR104 != "unused":
+            rc = pr104_walk(rig, wait, shot, result, keep)
             return rc
         if R20:
             rc = r20_walk(rig, wait, find, shot, result, keep, pos)
@@ -1258,9 +1268,75 @@ def r20_map(pm, project):
     def pmode(name):
         return {"name": name, "kind": "pmode", "orig": name, "items": []}
     tree = [n for n in pm.shown_tree(project) if n["name"] != NAME]
-    tree = [pmode(NAME), {"name": "SPLIT FLIPPER KAIJU", "kind": "folder", "items": [pmode("BATTLE TOURNAMENT")]}] + tree
-    pm.save(project, tree)
+    tour = pmode("BATTLE TOURNAMENT")
+    if PR104 in ("timed", "off"):
+        tour["times"] = [10, 5]
+    tree = [pmode(NAME), {"name": "SPLIT FLIPPER KAIJU", "kind": "folder", "items": [tour]}] + tree
+    if PR104 == "unused":
+        del tree[1]
+    pm.save(project, tree, from_map=True)
     return [(n["kind"], n["name"]) for _p, n in pm._walk(pm.shown_tree(project))]
+
+
+def pr104_walk(rig, wait, shot, result, keep):
+    """the tournament where the map put it: round the start menu's top, into its folder, and Start on it"""
+    for _ in range(3):
+        rig("coin")
+    time.sleep(3)
+    rig("both", 3500)                                        # both flipper buttons held: the start menu
+    time.sleep(2)
+
+    def press(btn):
+        rig("press", btn, 150)
+        time.sleep(1.2)
+        new = rig.new_lines()
+        keep.extend(new)
+        return [m.group(1) for m in (re.search(r"MODE CHALLENGE shows (.+?) \(\d+ of", x) for x in new) if m]
+
+    def around(stop=None):
+        """the entries met going round once (or up to `stop`)"""
+        got = []
+        for _k in range(40):
+            for name in press(LEFT):
+                if got and name == got[0]:
+                    return got
+                got.append(name)
+                if stop and name.startswith(stop):
+                    return got
+        return got
+
+    checks = []
+    top = result["pr104_top"] = around()
+    checks.append(("the battle listed", any(x.startswith(NAME) for x in top)))
+    checks.append(("no tournament at the top", not any("TOURNAMENT" in x or "MINUTES" in x for x in top)))
+    if PR104 == "off":
+        checks.append(("its folder gone with it", not any(x.startswith("SPLIT FLIPPER KAIJU") for x in top)))
+        shot("pr104_off")
+    else:
+        got = around("SPLIT FLIPPER KAIJU")
+        checks.append(("its folder listed", bool(got) and got[-1].startswith("SPLIT FLIPPER KAIJU")))
+        shot("pr104_folder")
+        inside = press(START)
+        shot("pr104_inside")
+        checks.append(("the tournament in it", any("BATTLE TOURNAMENT" in x for x in inside)))
+        if PR104 == "timed":
+            inside += press(START)
+            shot("pr104_lengths")
+            inside += press(LEFT)
+            checks.append(("both its lengths", all(any(w in x for x in inside) for w in ("10 MINUTES", "5 MINUTES"))))
+        result["pr104_inside"] = inside
+        rig("press", START, 200)
+        ln = result["pr104_picked"] = wait(r"battle: picked ", 60)[0]
+        checks.append(("Start plays the tournament", bool(ln) and "the tournament" in ln))
+        time.sleep(6)
+        shot("pr104_select")
+        rig("press", ACTION, 150)
+        ln = result["pr104_fighter"] = wait(r"battle: player 1's fighter 1 of 3 is", 20)[0]
+        checks.append(("three fighters each", bool(ln)))
+    result["checks"] = checks
+    for name, ok in checks:
+        say("  %-32s %s" % (name, "ok" if ok else "FAILED"))
+    return 0 if all(ok for _n, ok in checks) else 1
 
 
 def r20_walk(rig, wait, find, shot, result, keep, pos):

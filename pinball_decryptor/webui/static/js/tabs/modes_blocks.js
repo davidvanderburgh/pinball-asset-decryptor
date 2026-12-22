@@ -60,6 +60,7 @@ const MERGE_MS = 1000;        // the same box changed again within this is the s
 const CHANGE_HOWS = [["add", "up by"], ["sub", "down by"], ["mul", "times"], ["div", "divided by"],
   ["and", "AND with"], ["or", "OR with"], ["xor", "XOR with"], ["clear", "clear bits"], ["shl", "shift left by"], ["shr", "shift right by"]];   // PAD-2267
 const TIP = {
+  grip: "Drag to move this block. Hold Ctrl (Option on a Mac) as you drop it to leave this one here and drop a copy.",   // PAD-2306
   changeHow: "What it does with the number. Up by adds it, down by takes it away, times multiplies by it. Divided by drops any fraction, so 7 divided by 2 is 3, and dividing by 0 gives 0. The rest work on bits, so one variable can remember many targets (worth 1, 2, 4, 8 and so on). OR with 4 marks the third target, clear bits 4 unmarks it, XOR with 4 flips it, AND with 4 keeps only that one.",
   opPick: "+ − × ÷ do sums. The rest work on bits, for a variable that remembers many targets (worth 1, 2, 4, 8 and so on). targets AND 4 is 0 until the third target is marked. OR marks, AND NOT unmarks, XOR flips. << and >> move every bit left or right.",
   meters: "Bars it shows while it runs, each filled with a value out of the most it can be (a health bar per character, an energy meter), its label over it. Up to four, down the right edge of the screen. Hidden under the game's own displays and gone at its end.",
@@ -577,6 +578,11 @@ function X({ onClick, title = "Take this block out" }) {
   return html`<button type="button" class="bk-x" aria-label=${title} ...${tip(title)}
     onClick=${(e) => { e.stopPropagation(); onClick(); }}>×</button>`;
 }
+// PAD-2306: the copy goes right under what it copies
+export function Dup({ onClick, title }) {
+  return html`<button type="button" class="bk-x bk-dup" aria-label=${title} ...${tip(title)}
+    onClick=${(e) => { e.stopPropagation(); onClick(); }}><${Icon} name="copy" /></button>`;
+}
 
 // ------------------------------------------------------------------ values and conditions
 // A slot: empty, it is a hole to drop a value into (or press for a menu); filled, the value's
@@ -873,10 +879,10 @@ function RowWarn({ list }) {
     onClick=${(e) => e.stopPropagation()}><${Icon} name=${bad ? "error" : "warn"} /></span>`;
 }
 // Scroll to a warning's first row and flash it.
-export function showRow(paths) {
+export function showRow(paths, block = "center") {
   const el = (paths || []).map((p) => document.querySelector(`[data-bk-path="${p.join("/")}"]`)).find(Boolean);
   if (!el) return;
-  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  el.scrollIntoView({ block, behavior: "smooth" });
   el.classList.remove("bk-flash"); void el.offsetWidth; el.classList.add("bk-flash");
   setTimeout(() => el.classList.remove("bk-flash"), 1600);
 }
@@ -898,8 +904,8 @@ export function notePaths(marks, text) {
 function Stmt({ b, path, ed }) {
   const [stack, i] = [path.slice(0, -1), path[path.length - 1]];
   // only the grip drags (a drag that starts in a box would steal its text selection)
-  const grip = html`<span class="bk-grip" draggable="true" aria-hidden="true" ...${tip("Drag to move this block")}
-    onDragStart=${(e) => { e.stopPropagation(); dragging = { from: stack, i }; e.dataTransfer.effectAllowed = "move";
+  const grip = html`<span class="bk-grip" draggable="true" aria-hidden="true" ...${tip(TIP.grip)}
+    onDragStart=${(e) => { e.stopPropagation(); dragging = { from: stack, i }; e.dataTransfer.effectAllowed = "copyMove";
       e.dataTransfer.setData("text/plain", "block"); const el = e.currentTarget.closest(".bk"); if (el) e.dataTransfer.setDragImage(el, 12, 12); }}
     onDragEnd=${() => { dragging = null; ed.setOver(null); }}>⋮⋮</span>`;
   if (b.op === "if") {
@@ -909,7 +915,7 @@ function Stmt({ b, path, ed }) {
         <${Slot} kind="bool" value=${b.cond} path=${[...path, "cond"]} ed=${ed} /><span class="bk-w">then</span>
         <span class="sp"></span>
         <${Check} checked=${Array.isArray(b.else)} label="else" onChange=${(on) => ed.set([...path, "else"], on ? (b.else || []) : null)} />
-        <${RowWarn} list=${warn} /><${X} onClick=${() => ed.remove(stack, i)} /></div>
+        <${RowWarn} list=${warn} /><${Dup} title="Duplicate this block" onClick=${() => ed.duplicate(stack, i)} /><${X} onClick=${() => ed.remove(stack, i)} /></div>
       <div class="bk-in"><${Stack} list=${b.then || []} path=${[...path, "then"]} ed=${ed} /></div>
       ${Array.isArray(b.else) ? html`<div class="bk-line bk-else"><span class="bk-w b">else</span></div>
         <div class="bk-in"><${Stack} list=${b.else} path=${[...path, "else"]} ed=${ed} /></div>` : null}
@@ -919,7 +925,7 @@ function Stmt({ b, path, ed }) {
   const warn = rowOf(ed, path);
   return html`<div class=${cx("bk", "bk-" + (STMT_CLASS[b.op] || "show"), warn.length && "bk-marked")} data-bk-path=${path.join("/")}>
     <div class="bk-line">${grip}<${StmtBody} b=${b} path=${path} ed=${ed} />
-      <span class="sp"></span><${RowWarn} list=${warn} /><${X} onClick=${() => ed.remove(stack, i)} /></div>
+      <span class="sp"></span><${RowWarn} list=${warn} /><${Dup} title="Duplicate this block" onClick=${() => ed.duplicate(stack, i)} /><${X} onClick=${() => ed.remove(stack, i)} /></div>
     ${b.op === "show" && b.show === "own" ? html`<${ShowSteps} steps=${b.steps || []} path=${[...path, "steps"]} ed=${ed} />` : null}
   </div>`;
 }
@@ -955,13 +961,17 @@ function ShowSteps({ steps, path, ed }) {
   </div>`;
 }
 
+// PAD-2306: a block dropped with Ctrl held (Option on a Mac) is copied, and the pointer says so on the way
+const copyKey = (e) => !!(e.ctrlKey || e.altKey);
+function dropCursor(e) { if (dragging && dragging.from) e.dataTransfer.dropEffect = copyKey(e) ? "copy" : "move"; }
+
 // A drop line between two blocks of a stack: lit while a block is dragged over it.
 function Gap({ path, i, ed }) {
   const lit = ed.over && samePath(ed.over.path, path) && ed.over.i === i;
   const ok = () => dragging && (dragging.tpl ? !!dragging.tpl.op : !(dragging.from && within(path, [...dragging.from, dragging.i])));
   return html`<div class=${cx("bk-gap", lit && "on")}
-    onDragOver=${(e) => { if (!ok()) return; e.preventDefault(); e.stopPropagation(); if (!lit) ed.setOver({ path, i }); }}
-    onDrop=${(e) => { if (!ok()) return; e.preventDefault(); e.stopPropagation(); ed.dropAt(path, i); }}></div>`;
+    onDragOver=${(e) => { if (!ok()) return; e.preventDefault(); e.stopPropagation(); dropCursor(e); if (!lit) ed.setOver({ path, i }); }}
+    onDrop=${(e) => { if (!ok()) return; e.preventDefault(); e.stopPropagation(); ed.dropAt(path, i, copyKey(e)); }}></div>`;
 }
 
 export function Stack({ list, path, ed }) {
@@ -1066,10 +1076,10 @@ function ShutBody({ s, si, ed, fold }) {
       if (!dragging || (dragging.tpl && dragging.tpl.hat)) return;
       if (!since.current) since.current = Date.now();
       if (Date.now() - since.current > DWELL_MS) { fold.set(si, true); return; }
-      if (block()) { e.preventDefault(); e.stopPropagation(); }
+      if (block()) { e.preventDefault(); e.stopPropagation(); dropCursor(e); }
     }}
     onDragLeave=${(e) => { if (!e.currentTarget.contains(e.relatedTarget)) since.current = 0; }}
-    onDrop=${(e) => { if (!block()) return; e.preventDefault(); e.stopPropagation(); ed.dropAt(path, (s.do || []).length); }}>
+    onDrop=${(e) => { if (!block()) return; e.preventDefault(); e.stopPropagation(); ed.dropAt(path, (s.do || []).length, copyKey(e)); }}>
     <button type="button" class="bk-shut-n" ...${tip("Open this script")} onClick=${(e) => { e.stopPropagation(); fold.set(si, true); }}>${n === 0 ? "No blocks" : n === 1 ? "1 block" : `${n} blocks`}</button>
     <${RowWarn} list=${warn} />
   </div>`;
@@ -1302,6 +1312,7 @@ export function Script({ s, si, n, ed, fold }) {
       <span class="sp"></span><${RowWarn} list=${warn} />
       <button type="button" class="bk-x" disabled=${si === 0} aria-label="Move this script up" ...${tip("Move this script up")} onClick=${() => ed.moveScript(si, -1)}>↑</button>
       <button type="button" class="bk-x" disabled=${si === n - 1} aria-label="Move this script down" ...${tip("Move this script down")} onClick=${() => ed.moveScript(si, 1)}>↓</button>
+      <${Dup} title="Duplicate this script, with its blocks" onClick=${() => ed.duplicateScript(si)} />
       <${X} title="Take this script out, with its blocks" onClick=${() => ed.removeScript(si)} />
     </div></div>
     <div class="bk-body">${open ? html`<${Stack} list=${s.do || []} path=${["scripts", si, "do"]} ed=${ed} />`
@@ -1877,6 +1888,8 @@ export function ProgramBar({ pg, saved = "Saved · Try it builds it in" }) {
   </div>`;
 }
 
+const flash = (path) => setTimeout(() => showRow([path], "nearest"), 50);   // once the copy is drawn
+
 // What a view's blocks edit through: the program's paths, and the view's own pick (the stack a pressed palette
 // block goes to) and drop line. Every view that shows blocks makes its own.
 export function useEd(pg, ch) {
@@ -1891,6 +1904,12 @@ export function useEd(pg, ch) {
     setTarget, edit,
     set: (path, v) => edit((d) => put(d, path, v), path.join("/")),
     remove: (stack, i) => edit((d) => { at(d, stack).splice(i, 1); }),
+    // PAD-2306: a copy of the block, with all it holds, right under it; the copy flashes so it can be told from the first
+    duplicate: (stack, i) => {
+      edit((d) => { const l = at(d, stack); l.splice(i + 1, 0, clone(l[i])); });
+      setTarget(stack);
+      flash([...stack, i + 1]);
+    },
     insert: (stack, i, blk) => edit((d) => { at(d, stack).splice(i, 0, blk); }),
     addScript: (hat) => edit((d) => { d.scripts = [...(d.scripts || []), { hat, do: [] }]; setTarget(["scripts", d.scripts.length - 1, "do"]); }),
     addToTarget: (blk) => { edit((d) => {
@@ -1903,6 +1922,11 @@ export function useEd(pg, ch) {
       at(d, path).push(blk);
       opens = path;
     }); if (opens && opens[0] === "scripts") pg.folds.set(opens[1], true); },   // PAD-2268: a folded script shows what it got
+    duplicateScript: (si) => {
+      edit((d) => { d.scripts.splice(si + 1, 0, clone(d.scripts[si])); });
+      setTarget(["scripts", si + 1, "do"]);
+      flash(["scripts", si + 1, "hat"]);
+    },
     removeScript: (si) => edit((d) => { d.scripts.splice(si, 1); setTarget(null); }),
     moveScript: (si, dir) => edit((d) => { const [x] = d.scripts.splice(si, 1); d.scripts.splice(si + dir, 0, x); setTarget(null); }),
     renameVar: (i, name) => edit((d) => {
@@ -1966,7 +1990,7 @@ export function useEd(pg, ch) {
       };
       walk(d.scripts);
     }, kind + "/" + i + "/name"),
-    dropAt: (path, i) => {
+    dropAt: (path, i, copy = false) => {
       const drag = dragging;
       dragging = null;
       setOver(null);
@@ -1974,6 +1998,7 @@ export function useEd(pg, ch) {
       if (path[0] === "scripts") pg.folds.set(path[1], true);     // PAD-2268
       if (drag.tpl && drag.tpl.op) { ed.insert(path, i, clone(drag.tpl)); setTarget(path); return; }
       if (!drag.from) return;
+      if (copy) { edit((d) => { at(d, path).splice(i, 0, clone(at(d, drag.from)[drag.i])); }); setTarget(path); return; }   // PAD-2306
       edit((d) => {
         const src = at(d, drag.from);
         const [blk] = src.splice(drag.i, 1);

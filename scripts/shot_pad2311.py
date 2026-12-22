@@ -65,6 +65,14 @@ def main():
                         page.set_viewport_size({"width": w, "height": 700})
                         page.wait_for_timeout(150)
                         print(lang, w, page.evaluate(FIT))
+                    api("shellx.getting_started_open")
+                    page.locator(".sx-gs-ticks").wait_for()
+                    page.wait_for_timeout(300)
+                    print("page", lang, w, page.evaluate("""() => { const s = document.querySelector('.sx-gs .sx-sheet'),
+                      r = s.getBoundingClientRect(), t = [...document.querySelectorAll('.sx-gs-ticks, .sx-gs-close')].map((e) => e.getBoundingClientRect());
+                      return { pageover: s.scrollWidth - s.clientWidth, inside: t.every((b) => b.left >= r.left && b.right <= r.right),
+                        words: document.querySelector('.sx-gs-inbar').innerText }; }"""))
+                    api("shellx.getting_started_close")
                 return
 
             def shot(name):
@@ -97,6 +105,39 @@ def main():
                 gs.click()
                 page.locator(".sx-gs").wait_for(state="detached")
                 print("same button closes it")
+
+                def appearance(name=None):
+                    page.locator(".topbar button[aria-label='Settings']").click()
+                    page.get_by_text("Appearance", exact=True).hover()
+                    row = page.get_by_text("Show Getting started in the top bar", exact=True)
+                    row.wait_for()
+                    if name:
+                        page.wait_for_timeout(600)
+                        page.screenshot(path=os.path.join(out, "%s_%s.png" % (prefix, name)))
+                    return row
+                appearance("gear-menu").click()
+                gs.wait_for(state="detached")
+                shot("button-hidden")
+                print("hidden from the gear menu", page.evaluate(FIT))
+                page.reload()
+                page.wait_for_function("window.__padReady === true", timeout=60000)
+                page.wait_for_timeout(1500)
+                print("buttons after a reload:", gs.count())
+                page.locator(".topbar button[aria-label='Settings']").click()
+                page.get_by_text("Getting started…", exact=True).click()
+                page.locator(".sx-gs").wait_for()
+                shot("page-button-hidden")
+                page.locator(".sx-gs-inbar input").click()
+                gs.wait_for()
+                print("the page's tick brings it back")
+                page.locator(".sx-gs-inbar input").click()
+                gs.wait_for(state="detached")
+                print("and hides it")
+                page.locator(".sx-gs-close").click()
+                page.locator(".sx-gs").wait_for(state="detached")
+                appearance().click()
+                gs.wait_for()
+                print("the gear menu brings it back")
                 page.locator(".topbar .sx-help").click()
                 page.get_by_text("Tips", exact=False).first.wait_for()
                 shot("tips")

@@ -358,6 +358,9 @@ export function prereqSummary(rows) {
 // collapse the run to one space.
 const keepGaps = (t) => String(t == null ? "" : t).replace(/ {2,}/g, (m) => "\u00a0".repeat(m.length));
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform || "") ? "⌘" : "Ctrl";
+// PAD-2311: the top bar's Getting started button can be hidden, here or on its page
+const GS_IN_BAR = "Show Getting started in the top bar";
+const gsInBar = (sx) => ((sx || {}).getting_started || {}).in_bar !== false;
 export function settingsMenuItems(shell) {
   const zoom = Number(shell.zoom || 1);
   const theme = shell.theme || "dark";
@@ -387,6 +390,8 @@ export function settingsMenuItems(shell) {
       { label: "Dark", checked: theme === "dark", onClick: () => call("ui.set_theme", "dark") },
       { label: "Light", checked: theme === "light", onClick: () => call("ui.set_theme", "light") },
       { label: "Match the system", checked: theme === "system", onClick: () => call("ui.set_theme", "system") },
+      { sep: true },
+      { label: GS_IN_BAR, checked: gsInBar(state.shellx), onClick: () => call("shellx.getting_started_in_bar", !gsInBar(state.shellx)) },
     ] },
     { label: "Language", submenu: languageItems(shell) },
     { label: "Zoom (" + Math.round(zoom * 100) + "%)", submenu: [
@@ -506,10 +511,10 @@ function TopBar({ shell }) {
     ${sx.donations ? html`<button type="button" class="btn sm sx-don-btn" onClick=${() => openDialog("donations")} ...${tip(sx.donations.tip)} aria-label="Donate to an animal shelter">
         <${Icon} name="paw" /><span class="tight-4">Donate</span></button>` : null}
     <span class="sep" aria-hidden="true"></span>
-    <button type="button" class=${cx("btn ghost sm sx-gs-open", gsOpen && "on")} aria-pressed=${gsOpen ? "true" : "false"}
+    ${gsInBar(sx) ? html`<button type="button" class=${cx("btn ghost sm sx-gs-open", gsOpen && "on")} aria-pressed=${gsOpen ? "true" : "false"}
         onClick=${() => call(gsOpen ? "shellx.getting_started_close" : "shellx.getting_started_open")}
         ...${tip("Short videos and steps for the common jobs: extract a card, swap a song, build and flash, multi-boot.")} aria-label="Getting started">
-        <${Icon} name="play" /><span>Getting started</span></button>
+        <${Icon} name="play" /><span>Getting started</span></button>` : null}
     ${working ? html`<${IconBtn} icon="help" label="Tips for this tab" cls="sx-help" onClick=${() => openDialog("tips")} />` : null}
     <span class="sx-gear">
       <${IconBtn} icon="gear" label="Settings" title=${gearTip(dots)} onClick=${(e) => settingsMenu(e.currentTarget, shell)} />
@@ -1640,7 +1645,7 @@ function Picker({ shell }) {
 // The Getting started page (PAD-813, webui/shellx_getting_started.py): a short
 // video and a few steps for each job a new user comes for.  It takes the
 // place of the picker or the tab while it is open; the top bar stays, and
-// its Getting started button closes it again.
+// its Getting started button (when shown) closes it again.
 function GettingStarted({ shell }) {
   const sx = useNs("shellx");
   const gs = sx.getting_started || { tasks: [], flow: [] };
@@ -1658,8 +1663,13 @@ function GettingStarted({ shell }) {
     <div class="row wrap" style="align-items:flex-end;gap:12px 24px">
       <div class="grow"><div class="eyebrow">Pinball Asset Decryptor</div><h1 class="h1" style="font-size:28px">Getting started</h1>
         <p class="dim" style="margin:6px 0 0">Pick what you want to do. Each one is a short video and a few steps.</p></div>
-      <${Check} checked=${!!gs.at_launch} label="Show this when the app opens"
-        onChange=${(v) => call("shellx.getting_started_at_launch", v)} />
+      <div class="sx-gs-ticks">
+        <${Check} checked=${!!gs.at_launch} label="Show this when the app opens"
+          onChange=${(v) => call("shellx.getting_started_at_launch", v)} />
+        <${Check} checked=${gsInBar(sx)} label=${GS_IN_BAR} cls="sx-gs-inbar"
+          title="On by default. With it off, open this page from the gear menu."
+          onChange=${(v) => call("shellx.getting_started_in_bar", v)} />
+      </div>
       <${SheetClose} cls="sx-gs-close" onClick=${close} />
     </div>
     <ol class="sx-gs-flow">${(gs.flow || []).map((f, i) => html`<li><span class="n">${i + 1}</span><b>${f.tab}</b><span class="dim">${f.what}</span></li>`)}</ol>

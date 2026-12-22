@@ -24,7 +24,9 @@ The **?** in the top bar opens the tips for the tab you are on.
   build and flash, write an image to an SD card, a multi-boot card, trying
   it in the emulator, moving mods to a new game version). **Getting started**
   in the top bar brings it back, and a tick on the page
-  opens it at every start.
+  opens it at every start. To keep the top bar clean, untick **Show Getting
+  started in the top bar** on the page or under **Appearance** in the gear
+  menu. **Getting started…** in the gear menu still opens the page.
 - **The picker** shows a card per manufacturer with its games. A greyed,
   struck-through game can't be decrypted yet (Spooky's Total Nuclear
   Annihilation: its key is unknown). Click a card to open that

@@ -643,3 +643,5 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .topbar[data-tight~="6"] { gap: 6px; }
 .topbar[data-tight~="6"] .sx-mfr-name { max-width: 90px; }
 .topbar[data-tight~="7"] .tight-7 { display: none; }
+/* PAD-2311: the page's two ticks, one under the other */
+.sx-gs-ticks { display: grid; gap: 4px; }

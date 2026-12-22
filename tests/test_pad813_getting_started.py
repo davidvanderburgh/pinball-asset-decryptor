@@ -51,6 +51,24 @@ def test_first_launch_opens_it_once(tmp_path, monkeypatch):
         assert w.state("shellx")["getting_started"]["open"] is False
 
 
+def test_the_top_bar_button_can_be_hidden(tmp_path):
+    """PAD-2311: shown until it is turned off, the choice is kept, and the
+    gear menu opens the page either way."""
+    with web_app(tmp_path, mfr="stern") as w:
+        assert w.state("shellx")["getting_started"]["in_bar"] is True
+        w.call("shellx.getting_started_in_bar", False)
+        gs = w.state("shellx")["getting_started"]
+        assert gs["in_bar"] is False and gs["at_launch"] is False
+        assert "getting_started" in [i.get("id") for i in w.state("shell")["settings_items"]]
+        w.call("ui.settings_action", "getting_started")
+        assert w.state("shellx")["getting_started"]["open"] is True
+    assert _settings(tmp_path)["getting_started_in_top_bar"] is False
+    with web_app(tmp_path, mfr="stern", settings=_settings(tmp_path)) as w:
+        assert w.state("shellx")["getting_started"]["in_bar"] is False
+        w.call("shellx.getting_started_in_bar", True)
+        assert w.state("shellx")["getting_started"]["in_bar"] is True
+
+
 def test_tick_is_saved(tmp_path):
     with web_app(tmp_path, mfr="stern") as w:
         assert w.state("shellx")["getting_started"]["open"] is False
@@ -154,7 +172,8 @@ def test_every_page_string_is_translated():
     for a, b in GS.PROBLEMS:
         words += [a, b]
     words += ["Pick what you want to do. Each one is a short video and a few steps.",
-              "Show this when the app opens", "If something goes wrong",
+              "Show this when the app opens", "Show Getting started in the top bar",
+              "On by default. With it off, open this page from the gear menu.", "If something goes wrong",
               "New here? Short videos show the common jobs.", "Getting started…",
               "More common problems and their fixes",
               "Your first mod, written out step by step"]

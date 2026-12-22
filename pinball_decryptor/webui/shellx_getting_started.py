@@ -1,9 +1,10 @@
 """The Getting started page (PAD-813): short videos and steps for the jobs a
 new user comes for.  It opens by itself the first time the app starts (and
 at every start while "Show this when the app opens" is ticked), and Getting started
-in the top bar brings it back.
+in the top bar brings it back.  That button can be hidden (PAD-2311); the gear
+menu's "Getting started…" always opens the page.
 
-State ``shellx.getting_started``: ``open``, ``at_launch``, ``flow``, ``tasks``
+State ``shellx.getting_started``: ``open``, ``at_launch``, ``in_bar``, ``flow``, ``tasks``
 (each with its video and poster path, for the page's ``mediaUrl``) and
 ``note``.  The content is :mod:`.getting_started`; the page is
 ``GettingStarted`` in ``static/js/shell.js``.
@@ -18,6 +19,7 @@ from .rpc import rpc
 log = logging.getLogger(__name__)
 
 SETTING = "getting_started_at_launch"
+BAR_SETTING = "getting_started_in_top_bar"           # absent = shown
 
 
 class GettingStartedMixin:
@@ -30,14 +32,14 @@ class GettingStartedMixin:
         self._gs_open = GS.opens_at_launch(settings)
         if self._gs_open and SETTING not in settings:
             # a new user sees it once; the tick brings it back every start
-            self._gs_store(False)
+            self._gs_store(SETTING, False)
         self._gs_publish()
 
-    def _gs_store(self, value):
+    def _gs_store(self, key, value):
         settings = getattr(self.app, "_settings", None)
         if not isinstance(settings, dict):
             return
-        settings[SETTING] = bool(value)
+        settings[key] = bool(value)
         try:
             self.app._save_settings()
         except Exception:                               # noqa: BLE001
@@ -62,6 +64,7 @@ class GettingStartedMixin:
         self.set(getting_started={
             "open": bool(self._gs_open),
             "at_launch": bool(settings.get(SETTING, False)),
+            "in_bar": bool(settings.get(BAR_SETTING, True)),
             "flow": [{"tab": a, "what": b} for a, b in GS.FLOW],
             "tasks": tasks, "note": GS.NOTE,
             "problems": [{"title": a, "text": b} for a, b in GS.PROBLEMS]})
@@ -82,7 +85,14 @@ class GettingStartedMixin:
 
     @rpc
     def getting_started_at_launch(self, value):
-        self._gs_store(bool(value))
+        self._gs_store(SETTING, value)
+        self._gs_publish()
+        return True
+
+    @rpc
+    def getting_started_in_bar(self, value):
+        """Show or hide the top bar's Getting started button."""
+        self._gs_store(BAR_SETTING, value)
         self._gs_publish()
         return True
 

@@ -670,7 +670,7 @@ def test_the_display_art_is_small_finished_sprites():
     table = re.search(r"export const DMD_SPRITES = \{(.*?)\};", js, re.S).group(1)
     want = {m.group(1): int(m.group(2)) for m in re.finditer(r"(\w+):\s*(\d+)", table)}
     art = os.path.join(here, "img", "donate")
-    assert {f[:-4] for f in os.listdir(art)} == set(want) and len(want) >= 10
+    assert {f[:-4] for f in os.listdir(art) if f.endswith('.png')} == set(want) and len(want) >= 10
     total = 0
     for name, cells in want.items():
         path = os.path.join(art, name + ".png")
@@ -682,6 +682,21 @@ def test_the_display_art_is_small_finished_sprites():
         lit = {g for g, a in zip(grey, alpha) if a}
         assert lit and lit <= {85, 170, 255}, name
     assert total < 40_000
+    # the LCD look's pictures: the same cells, six times the detail
+    fine = os.path.join(art, 'lcd')
+    assert {f[:-4] for f in os.listdir(fine)} == set(want)
+    for name in want:
+        small, big = Image.open(os.path.join(art, name + '.png')), Image.open(os.path.join(fine, name + '.png'))
+        assert big.mode == 'LA' and big.size == (small.width * 6, small.height * 6), name
+    assert sum(os.path.getsize(os.path.join(fine, f)) for f in os.listdir(fine)) < 250_000
+    # three looks, each with a palette for every sprite, and the attract show's controls
+    assert re.search(r'DMD_LOOKS = \["amber", "color", "lcd"\]', js)
+    inks = set(re.findall(r'^  (\w+): \["#', js, re.M))
+    used = dict(re.findall(r'(\w+): "(\w+)"', re.search(r'const SPRITE_INK = \{(.*?)\};', js, re.S).group(1)))
+    assert set(used) == set(want) and set(used.values()) <= inks
+    for words in ('Previous screen', 'Next screen', 'Pause the display', 'Play the display'):
+        assert words in js
+    assert 'title=' not in js
     # the display's words are capitals the 5x7 font has
     words = re.findall(r'\.(?:c?text|line|big)\("([^"]+)"', js)
     assert len(words) >= 8

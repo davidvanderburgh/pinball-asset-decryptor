@@ -26,6 +26,7 @@ from scipy import ndimage
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "pinball_decryptor", "webui", "static", "img", "donate")
+LCD_K = 6          # the LCD look's pictures: this many pixels to the dot
 SRC = r"C:\Users\david\Documents\development\imagegen\pad2307\picks"
 
 #: name -> (source pictures (one per frame), height in dots, options).
@@ -89,16 +90,21 @@ def shrink(lum, alpha, height, floor=False, solid=False, invert=False):
     a = np.asarray(pa).astype(np.float32) / 255.0
     l = np.asarray(pl).astype(np.float32) / 255.0 / np.maximum(a, 1e-3)
     step = np.where(l > 0.62, 3, np.where(l > 0.36, 2, 1)).astype(np.uint8)
-    return step, a > 0.45
+    # the same crop at LCD_K times the detail, for the window's LCD look
+    big = (w * LCD_K, height * LCD_K)
+    hl = Image.fromarray((lum * 255).astype(np.uint8)).resize(big, Image.LANCZOS)
+    ha = Image.fromarray((alpha * 255).astype(np.uint8)).resize(big, Image.LANCZOS)
+    return step, a > 0.45, np.dstack([np.asarray(hl), np.asarray(ha)])
 
 
 def sheet(frames):
     """Frames -> one strip of equal cells, each frame standing on the
     cell's floor and centred on its upper body (legs and tails move)."""
-    cw = max(s.shape[1] for s, _ in frames) + 4
-    ch = max(s.shape[0] for s, _ in frames)
+    cw = max(f[0].shape[1] for f in frames) + 4
+    ch = max(f[0].shape[0] for f in frames)
     out = np.zeros((ch, cw * len(frames), 2), np.uint8)
-    for i, (step, on) in enumerate(frames):
+    hi = np.zeros((ch * LCD_K, cw * len(frames) * LCD_K, 2), np.uint8)
+    for i, (step, on, fine) in enumerate(frames):
         h, w = step.shape
         top = on[: max(1, int(h * 0.55))]
         cx = np.nonzero(top.any(axis=0))[0]
@@ -108,7 +114,9 @@ def sheet(frames):
         cell = out[ch - h:, i * cw + x:i * cw + x + w]
         cell[..., 0] = step * 85
         cell[..., 1] = on * 255
-    return out, cw, ch
+        K = LCD_K
+        hi[(ch - h) * K:, (i * cw + x) * K:(i * cw + x + w) * K] = fine
+    return out, cw, ch, hi
 
 
 def preview(arr, path, pitch=8):
@@ -137,8 +145,12 @@ def main():
             print("skip", name, "(no source)")
             continue
         frames = [shrink(*key_green(Image.open(os.path.join(args.src, f))), height, **opt) for f in files]
-        arr, cw, ch = sheet(frames)
+        arr, cw, ch, hi = sheet(frames)
         Image.fromarray(arr, "LA").save(os.path.join(args.out, name + ".png"), optimize=True)
+        os.makedirs(os.path.join(args.out, "lcd"), exist_ok=True)
+        # 32 greys are plenty under a tint, and keep the files small
+        hi[..., 0] = (hi[..., 0] // 8) * 8 + 4
+        Image.fromarray(hi, "LA").save(os.path.join(args.out, "lcd", name + ".png"), optimize=True)
         print("%-9s %d frame(s) of %dx%d, %d bytes" % (name, len(frames), cw, ch,
                                                         os.path.getsize(os.path.join(args.out, name + ".png"))))
         if args.preview:

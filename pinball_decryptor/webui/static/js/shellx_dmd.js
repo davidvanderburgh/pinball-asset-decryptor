@@ -17,6 +17,12 @@
 // canvas's label says the same in a sentence the app can translate.  When
 // the app holds still (core/motion.js) the display shows one frame of the
 // show and does not run.
+//
+// The same scenes play in three looks, picked under the display: amber dots,
+// colour dots (each picture and each kind of text has its own three-step
+// palette, the way a colour kit recolours a mono game) and LCD (the scenes
+// drawn smooth: the generator's pictures at full detail from
+// static/img/donate/lcd/, the app's font for the words).
 
 import { html, useEffect, useRef, useState, Icon, tip, cx } from "./core/ui.js";
 import { still } from "./core/motion.js";
@@ -114,11 +120,71 @@ function loadSprites() {
   }
 }
 
+// ------------------------------------------------------------------ inks
+// the colour looks: [low, mid, full] for each kind of thing on the display
+const INK = {
+  base: ["#7a3a06", "#e88a1c", "#fff3d0"],
+  text: ["#6a3200", "#ff9a1f", "#ffe24a"],
+  fig: ["#14601e", "#35c648", "#a8ff7a"],
+  spark: ["#6a6a6a", "#cfcfcf", "#ffffff"],
+  pup: ["#6b3d17", "#cf9254", "#fff1d6"],
+  cat: ["#6a2f08", "#e8801c", "#ffdca6"],
+  heart: ["#6a0c20", "#e0244f", "#ff7a98"],
+  gold: ["#6a4c00", "#dba800", "#fff27a"],
+  ribbon: ["#14307a", "#2f72ff", "#a6caff"],
+  house: ["#6a2012", "#dc4a2c", "#ffd4b6"],
+  paw: ["#6a1e44", "#e2609e", "#ffc4de"],
+  bone: ["#555555", "#bdbdbd", "#ffffff"],
+};
+const INKS = Object.keys(INK);
+const SPRITE_INK = {
+  pup_walk: "pup", pup_run: "pup", pup_face: "pup", pets: "pup", hug: "pup", cat_walk: "cat", cat_face: "cat",
+  rosette: "ribbon", trophy: "gold", star: "gold", house: "house", heart: "heart", paw: "paw", bone: "bone",
+};
+const inkOf = (name) => INKS.indexOf(name);
+export const DMD_LOOKS = ["amber", "color", "lcd"];
+
+// the LCD look's pictures: the same cells as the dot sprites at six times
+// the detail, grey = light and dark, tinted here with the sprite's ink
+const lcdArt = {};
+let lcdWanted = false;
+const rgb = (hex) => [1, 3, 5].map((k) => parseInt(hex.substr(k, 2), 16));
+function loadLcd() {
+  if (lcdWanted) return;
+  lcdWanted = true;
+  for (const name of Object.keys(DMD_SPRITES)) {
+    const im = new Image();
+    im.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = im.naturalWidth; c.height = im.naturalHeight;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(im, 0, 0);
+      const id = ctx.getImageData(0, 0, c.width, c.height), d = id.data;
+      const ink = INK[SPRITE_INK[name] || "base"];
+      const lo = rgb(ink[0]).map((v) => v * 0.3), mid = rgb(ink[1]), hi = rgb(ink[2]);
+      for (let i = 0; i < d.length; i += 4) {
+        const l = d[i] / 255;
+        for (let k = 0; k < 3; k++) d[i + k] = l < 0.5 ? lo[k] + (mid[k] - lo[k]) * l * 2 : mid[k] + (hi[k] - mid[k]) * (l * 2 - 1);
+      }
+      ctx.putImageData(id, 0, 0);
+      lcdArt[name] = c;
+      waiting.forEach((p) => p.refresh());
+    };
+    im.src = new URL("../img/donate/lcd/" + name + ".png", import.meta.url).href;
+  }
+  if (document.fonts && document.fonts.load) {
+    document.fonts.load("700 20px " + LCD_FACE, "ABC").then(() => waiting.forEach((p) => p.refresh()), () => {});
+  }
+}
+const LCD_FACE = '"IBM Plex Sans", "Segoe UI", Arial, sans-serif';
+
 // ------------------------------------------------------------- the buffer
 class Buf {
-  constructor() { this.px = new Uint8Array(W * H); }
-  clear(v = 0) { this.px.fill(v); }
-  set(x, y, v) { if (x >= 0 && x < W && y >= 0 && y < H) this.px[y * W + x] = v; }
+  constructor() { this.px = new Uint8Array(W * H); this.ink = new Uint8Array(W * H); this.pen = 0; }
+  clear(v = 0) { this.px.fill(v); this.ink.fill(0); }
+  set(x, y, v) { if (x >= 0 && x < W && y >= 0 && y < H) { this.px[y * W + x] = v; this.ink[y * W + x] = this.pen; } }
+  // what follows is drawn in this ink, until the next call says otherwise
+  dip(name) { const was = this.pen; this.pen = inkOf(name); return was; }
   rect(x, y, w, h, v) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.set(x + i, y + j, v); }
   invert() { for (let i = 0; i < this.px.length; i++) this.px[i] = 3 - this.px[i]; }
   // a sprite's frame with its left top at x, y; dim > 0 lowers every dot,
@@ -128,15 +194,18 @@ class Buf {
     if (!s) return;
     x = Math.round(x); y = Math.round(y);
     const f = ((frame % s.n) + s.n) % s.n;
+    const was = this.dip(SPRITE_INK[name] || "base");
     for (let j = 0; j < s.h; j++) for (let i = 0; i < s.w; i++) {
       const v = s.px[j * s.sw + f * s.w + (flip ? s.w - 1 - i : i)];
       if (v !== 255) this.set(x + i, y + j, Math.max(v ? 1 : 0, v - dim));
     }
+    this.pen = was;
   }
   spriteW(name) { return sprites[name] ? sprites[name].w : 0; }
   textW(str, scale = 1) { return str.length ? (str.length * 6 - 1) * scale : 0; }
   text(str, x, y, v = 3, scale = 1) {
     x = Math.round(x);
+    const was = this.dip("text");
     for (const ch of str) {
       const k = ch.charCodeAt(0) - 32;
       if (k >= 0 && k * 10 < FONT.length) {
@@ -147,8 +216,11 @@ class Buf {
       }
       x += 6 * scale;
     }
+    this.pen = was;
   }
   ctext(str, cx, y, v = 3, scale = 1) { this.text(str, cx - this.textW(str, scale) / 2, y, v, scale); }
+  // text that ends at xr
+  rtext(str, xr, y, v = 3) { this.text(str, xr - this.textW(str), y, v); }
   // a line that fits its box, or slides through it when it is too long
   line(str, x, w, y, t, v = 3) {
     const tw = this.textW(str);
@@ -168,12 +240,14 @@ class Buf {
     const g = bigGlyphs(str, h);
     y += g.top;
     const x = Math.round(cx - g.w / 2);
+    const was = this.dip("fig");
     if (rim) {
       for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) {
         if (g.on[j * g.w + i]) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) this.set(x + i + a, y + j + b, rim);
       }
     }
     for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) if (g.on[j * g.w + i]) this.set(x + i, y + j, v);
+    this.pen = was;
     return g.w;
   }
   bigW(str, h) { return bigGlyphs(str, h).w; }
@@ -185,12 +259,94 @@ class Buf {
   // a twinkle: a point that opens into a small cross and closes again
   twinkle(x, y, age) {
     if (age < 0 || age > 7) return;
+    const was = this.dip("spark");
     this.set(x, y, 3);
     if (age > 1 && age < 6) { this.set(x - 1, y, 2); this.set(x + 1, y, 2); this.set(x, y - 1, 2); this.set(x, y + 1, 2); }
     if (age === 3 || age === 4) { this.set(x - 2, y, 1); this.set(x + 2, y, 1); this.set(x, y - 2, 1); this.set(x, y + 2, 1); }
+    this.pen = was;
   }
   twinkles(t, spots, every = 9) {
     spots.forEach((p, i) => this.twinkle(p[0], p[1], (t + i * 5) % (every * spots.length / 2 | 0 || every)));
+  }
+}
+
+// The LCD look: the same calls, drawn smooth on a canvas `S` pixels to the dot.
+class LcdBuf extends Buf {
+  begin(g, S) { this.g = g; this.S = S; }
+  col(v, ink) { return v <= 0 ? "#060b18" : INK[ink][Math.min(3, v) - 1]; }
+  clear(v = 0) {
+    const g = this.g, S = this.S;
+    g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
+    g.shadowColor = "transparent";
+    if (v) { g.fillStyle = "#fff6dc"; g.fillRect(0, 0, W * S, H * S); return; }
+    const gr = g.createLinearGradient(0, 0, 0, H * S);
+    gr.addColorStop(0, "#15305f"); gr.addColorStop(0.55, "#0a1836"); gr.addColorStop(1, "#040814");
+    g.fillStyle = gr; g.fillRect(0, 0, W * S, H * S);
+  }
+  set(x, y, v) { this.rect(x, y, 1, 1, v); }
+  rect(x, y, w, h, v) { const g = this.g, S = this.S; g.fillStyle = this.col(v, "spark"); g.fillRect(x * S, y * S, w * S, h * S); }
+  invert() {
+    const g = this.g, S = this.S;
+    g.globalCompositeOperation = "difference"; g.fillStyle = "#fff"; g.fillRect(0, 0, W * S, H * S);
+    g.globalCompositeOperation = "source-over";
+  }
+  blit(name, frame, x, y, dim = 0, flip = false) {
+    const s = sprites[name], im = lcdArt[name], g = this.g, S = this.S;
+    if (!s || !im) return;
+    const f = ((frame % s.n) + s.n) % s.n, cw = im.width / s.n;
+    g.save();
+    g.globalAlpha = 1 - dim * 0.3;
+    g.translate((flip ? x + s.w : x) * S, y * S);
+    if (flip) g.scale(-1, 1);
+    g.drawImage(im, f * cw, 0, cw, im.height, 0, 0, s.w * S, s.h * S);
+    g.restore();
+  }
+  // words in the app's face, capitals seven dots tall, no wider than the dot font sets them
+  put(str, x, y, v, scale, align) {
+    if (!str) return;
+    const g = this.g, S = this.S;
+    g.save();
+    g.font = "700 " + (10 * scale * S) + "px " + LCD_FACE;
+    g.textAlign = align; g.textBaseline = "alphabetic";
+    g.shadowColor = "rgba(0, 0, 0, .7)"; g.shadowOffsetY = S * 0.5; g.shadowBlur = S * 0.6;
+    g.fillStyle = this.col(v, "text");
+    g.fillText(str, x * S, (y + 7 * scale) * S, this.textW(str, scale) * S);
+    g.restore();
+  }
+  text(str, x, y, v = 3, scale = 1) { this.put(str, x, y, v, scale, "left"); }
+  ctext(str, cx, y, v = 3, scale = 1) { this.put(str, cx, y, v, scale, "center"); }
+  rtext(str, xr, y, v = 3) { this.put(str, xr, y, v, 1, "right"); }
+  line(str, x, w, y, t, v = 3) {
+    const tw = this.textW(str);
+    if (tw <= w) { this.put(str, x + w / 2, y, v, 1, "center"); return; }
+    const over = tw - w, lap = over + 50, g = this.g, S = this.S;
+    const k = Math.max(0, Math.min(over, (t % lap) - 20));
+    g.save();
+    g.beginPath(); g.rect(x * S, (y - 2) * S, w * S, 12 * S); g.clip();
+    this.put(str, x - k, y, v, 1, "left");
+    g.restore();
+  }
+  big(str, cx, y, h, v = 3) {
+    const g = this.g, S = this.S;
+    g.save();
+    g.font = BIG_FACE.replace("%", (h / 0.7) * S);
+    g.textAlign = "center"; g.textBaseline = "alphabetic";
+    g.shadowColor = "rgba(0, 0, 0, .7)"; g.shadowOffsetY = S * 0.6; g.shadowBlur = S * 0.8;
+    g.fillStyle = this.col(v, "fig");
+    g.fillText(str, cx * S, (y + h) * S);
+    g.restore();
+    return this.bigW(str, h);
+  }
+  // a four-point star that opens and closes
+  twinkle(x, y, age) {
+    if (age < 0 || age > 7) return;
+    const g = this.g, S = this.S, r = (age < 4 ? age + 1 : 8 - age) * 0.8 * S;
+    const px = (x + 0.5) * S, py = (y + 0.5) * S, q = r * 0.22;
+    g.fillStyle = "#fff";
+    g.beginPath();
+    g.moveTo(px, py - r); g.lineTo(px + q, py - q); g.lineTo(px + r, py); g.lineTo(px + q, py + q);
+    g.lineTo(px, py + r); g.lineTo(px - q, py + q); g.lineTo(px - r, py); g.lineTo(px - q, py - q);
+    g.fill();
   }
 }
 
@@ -261,7 +417,7 @@ const sScores = {
       const y = 9 + r * 8, amount = up(p.amount), aw = b.textW(amount);
       b.text(String(r + 2), 2, y, 2);
       b.text(up(p.where).slice(0, Math.max(0, Math.floor((108 - aw) / 6))), 14, y, 3);
-      b.text(amount, 126 - aw, y, 3);
+      b.rtext(amount, 126, y, 3);
     });
   },
 };
@@ -408,9 +564,12 @@ export class DmdPlayer {
   constructor(canvas) {
     this.canvas = canvas;
     this.buf = new Buf();
-    this.prev = new Uint8Array(W * H);
-    this.out = new Uint8Array(W * H);
-    this.shown = new Uint8Array(W * H).fill(255);
+    this.lcd = new LcdBuf();
+    this.look = "amber";
+    this.prev = new Uint8Array(W * H); this.prevInk = new Uint8Array(W * H);
+    this.out = new Uint8Array(W * H); this.outInk = new Uint8Array(W * H);
+    this.shown = new Uint16Array(W * H).fill(0xffff);
+    this.dots = new Map();
     this.show = null; this.data = {}; this.i = 0; this.t = 0; this.wipe = 0; this.kind = 0;
     this.pitch = 0; this.raf = 0; this.last = 0; this.done = null;
     this.paused = false; this.onScene = null;
@@ -425,23 +584,71 @@ export class DmdPlayer {
     if (p === this.pitch) return;
     this.pitch = p;
     this.canvas.width = W * p; this.canvas.height = H * p;
-    this.dots = STEP.map((col, k) => {
-      const c = document.createElement("canvas");
-      c.width = c.height = p;
-      const g = c.getContext("2d");
-      g.fillStyle = GLASS; g.fillRect(0, 0, p, p);
-      g.fillStyle = col;
-      g.beginPath(); g.arc(p / 2, p / 2, p * (k ? 0.43 : 0.36), 0, Math.PI * 2); g.fill();
-      return c;
-    });
-    this.shown.fill(255);
-    this.paint();
+    this.dots = new Map();
+    this.shown.fill(0xffff);
+    // the LCD look draws on `cur`; `old` keeps the last scene for the fade
+    this.cur = document.createElement("canvas"); this.old = document.createElement("canvas");
+    this.cur.width = this.old.width = W * p; this.cur.height = this.old.height = H * p;
+    if (still()) this.refresh(); else this.paint();
+  }
+  // one dot's picture: its step, and in the colour look its ink
+  dot(code) {
+    let c = this.dots.get(code);
+    if (c) return c;
+    const p = this.pitch, step = code & 3, color = this.look === "color";
+    c = document.createElement("canvas");
+    c.width = c.height = p;
+    const g = c.getContext("2d");
+    g.fillStyle = GLASS; g.fillRect(0, 0, p, p);
+    g.fillStyle = !step ? (color ? "#1f1a16" : STEP[0]) : color ? INK[INKS[code >> 2] || "base"][step - 1] : STEP[step];
+    g.beginPath(); g.arc(p / 2, p / 2, p * (step ? 0.43 : 0.36), 0, Math.PI * 2); g.fill();
+    this.dots.set(code, c);
+    return c;
+  }
+  // amber | color | lcd
+  setLook(look) {
+    if (DMD_LOOKS.indexOf(look) < 0 || look === this.look) return;
+    this.look = look;
+    this.dots = new Map();
+    this.shown.fill(0xffff);
+    this.wipe = 0;
+    if (look === "lcd") loadLcd();
+    if (still()) this.refresh();
+  }
+  // keep what is up now, for the wipe to the next picture
+  snap() {
+    if (this.look === "lcd") { if (this.old) this.old.getContext("2d").drawImage(this.canvas, 0, 0); return; }
+    this.prev.set(this.out); this.prevInk.set(this.outInk);
+  }
+  // a scene's frame, drawn in the look that is on
+  render(sc, t) {
+    let b = this.buf;
+    if (this.look === "lcd") {
+      if (!this.cur) return;
+      b = this.lcd;
+      b.begin(this.cur.getContext("2d"), this.pitch);
+    }
+    b.clear();
+    try { sc.draw(b, t, this.data); } catch (e) { /* a frame without its figures */ }
+  }
+  present() {
+    if (this.look !== "lcd") { this.mix(); this.paint(); return; }
+    if (!this.cur) return;
+    const g = this.canvas.getContext("2d");
+    g.globalAlpha = 1;
+    if (this.wipe > 0) {
+      g.drawImage(this.old, 0, 0);
+      g.globalAlpha = 1 - (this.wipe - 1) / WIPE;
+      this.wipe--;
+    }
+    g.drawImage(this.cur, 0, 0);
+    g.globalAlpha = 1;
   }
   play(show, data, done) {
     this.data = data || {};
     this.done = done || null;
     if (show === this.show) return;                // new figures, the same show: carry on
-    this.prev.set(this.out);
+    this.snap();
     this.show = show; this.i = -1; this.t = 0;
     this.advance(true);
     clearTimeout(this.hold);
@@ -488,7 +695,7 @@ export class DmdPlayer {
     const a = this.active(), n = a.length;
     if (!n) return;
     const k = to != null ? to : Math.max(0, a.indexOf(this.i)) + dir;
-    this.prev.set(this.out);
+    this.snap();
     this.i = a[((k % n) + n) % n];
     this.t = this.paused ? this.scenes()[this.i].stillAt || 0 : 0;
     if (still()) this.refresh(); else { this.wipe = WIPE; this.kind++; }
@@ -505,14 +712,12 @@ export class DmdPlayer {
   }
   step() {
     const sc = this.scenes()[this.i];
-    this.buf.clear();
-    try { sc.draw(this.buf, this.t, this.data); } catch (e) { /* a frame without its figures */ }
-    this.mix();
-    this.paint();
+    this.render(sc, this.t);
+    this.present();
     if (this.paused && this.show === "attract") return;
     this.t++;
     if (this.t >= sc.len) {
-      this.prev.set(this.buf.px);
+      this.snap();
       if (this.advance(false)) {
         this.end();
         return;
@@ -531,7 +736,8 @@ export class DmdPlayer {
   // the wipe from the last scene's picture to this one's
   mix() {
     const a = this.prev, b = this.buf.px, o = this.out;
-    if (this.wipe <= 0) { o.set(b); return; }
+    const ai = this.prevInk, bi = this.buf.ink, oi = this.outInk;
+    if (this.wipe <= 0) { o.set(b); oi.set(bi); return; }
     const k = 1 - (this.wipe - 1) / WIPE;
     this.wipe--;
     const kind = this.kind % 4;
@@ -542,16 +748,18 @@ export class DmdPlayer {
       else if (kind === 2) fresh = ((x * 7 + y * 13) % 16) < 16 * k;          // dissolve
       else fresh = (y % 8) < 8 * k;                                           // shutters
       o[y * W + x] = fresh ? b[y * W + x] : a[y * W + x];
+      oi[y * W + x] = fresh ? bi[y * W + x] : ai[y * W + x];
     }
   }
   paint() {
-    if (!this.pitch) return;
+    if (!this.pitch || this.look === "lcd") return;
     const g = this.canvas.getContext("2d");
-    const p = this.pitch, o = this.out, s = this.shown;
+    const p = this.pitch, o = this.out, oi = this.outInk, s = this.shown, color = this.look === "color";
     for (let i = 0; i < o.length; i++) {
-      if (o[i] === s[i]) continue;
-      s[i] = o[i];
-      g.drawImage(this.dots[o[i]], (i % W) * p, ((i / W) | 0) * p);
+      const code = color && o[i] ? oi[i] * 4 + o[i] : o[i];
+      if (code === s[i]) continue;
+      s[i] = code;
+      g.drawImage(this.dot(code), (i % W) * p, ((i / W) | 0) * p);
     }
   }
   // one frame again: the art or the face arrived, or the app holds still
@@ -561,9 +769,10 @@ export class DmdPlayer {
       const sh = SHOWS[this.show] || SHOWS.attract;
       let sc = sh.loop ? sh.scenes[this.i] : null;
       if (!sc || (sc.on && !sc.on(this.data))) sc = sh.scenes[sh.still];
-      this.buf.clear();
-      try { sc.draw(this.buf, sc.stillAt || 0, this.data); } catch (e) { /* no figures yet */ }
-      this.out.set(this.buf.px);
+      this.wipe = 0;
+      this.render(sc, sc.stillAt || 0);
+      this.present();
+      return;
     }
     this.paint();
   }
@@ -578,13 +787,25 @@ export class DmdPlayer {
 // `show`: attract | celebrate | confirm | thanks.  `data`: the figures the
 // scenes print.  `onDone`: a show that ends (celebrate, thanks) ran out.
 // Under the dots, the attract show's controls: back, a pip for each screen,
-// pause, on.  A click on the dots turns to the next screen too.
+// pause, on.  A click on the dots turns to the next screen too.  The look
+// (amber dots, colour dots, LCD) is picked there as well and kept.
+const LOOK_KEY = "pad.donate.look";
+const LOOK_NAMES = { amber: "Amber", color: "Color", lcd: "LCD" };
+const LOOK_TIPS = {
+  amber: "Amber dots, like a 90s machine.",
+  color: "The same dots in color.",
+  lcd: "A smooth color screen, like a newer machine.",
+};
 export function Dmd({ show, data, label, onDone }) {
   const box = useRef(null);
   const cv = useRef(null);
   const pl = useRef(null);
   const [at, setAt] = useState("0/1");
   const [paused, setPaused] = useState(false);
+  const [look, setLook] = useState(() => {
+    try { const v = localStorage.getItem(LOOK_KEY); return DMD_LOOKS.indexOf(v) < 0 ? "amber" : v; } catch (e) { return "amber"; }
+  });
+  const pick = (v) => { setLook(v); try { localStorage.setItem(LOOK_KEY, v); } catch (e) { /* private mode */ } };
   useEffect(() => {
     const p = new DmdPlayer(cv.current);
     pl.current = p;
@@ -597,6 +818,7 @@ export function Dmd({ show, data, label, onDone }) {
   }, []);
   useEffect(() => {
     pl.current.pause(paused);
+    pl.current.setLook(look);
     pl.current.play(show, data, onDone);
     if (still()) pl.current.refresh();
     setAt(pl.current.where());
@@ -604,7 +826,7 @@ export function Dmd({ show, data, label, onDone }) {
   const [i, n] = at.split("/").map(Number);
   const live = show === "attract" && n > 1;
   const go = (dir, to) => { if (pl.current) pl.current.go(dir, to); };
-  return html`<div class="sx-dmd" ref=${box}>
+  return html`<div class=${"sx-dmd is-" + look} ref=${box}>
     <canvas ref=${cv} role="img" aria-label=${label} class=${cx(live && "is-live")} onClick=${() => go(1)}></canvas>
     <div class="sx-dmd-ctl">
       <button type="button" class="sx-dmd-btn" disabled=${!live} aria-label="Previous screen" onClick=${() => go(-1)}
@@ -612,6 +834,9 @@ export function Dmd({ show, data, label, onDone }) {
       <span class="sx-dmd-pips">${live ? Array.from({ length: n }, (_, k) => html`<button type="button" key=${k}
         class=${cx("sx-dmd-pip", k === i && "is-on")} aria-label=${"Screen " + (k + 1) + " of " + n}
         aria-current=${k === i ? "true" : null} onClick=${() => go(0, k)}></button>`) : null}</span>
+      <span class="sx-dmd-look" role="group" aria-label="How the display looks">${DMD_LOOKS.map((v) => html`<button type="button"
+        key=${v} class=${cx("sx-dmd-pick", v === look && "is-on")} aria-pressed=${v === look} onClick=${() => pick(v)}
+        ...${tip(LOOK_TIPS[v])}>${LOOK_NAMES[v]}</button>`)}</span>
       ${still() ? null : html`<button type="button" class="sx-dmd-btn" disabled=${!live} aria-pressed=${paused}
         aria-label=${paused ? "Play the display" : "Pause the display"} onClick=${() => setPaused(!paused)}
         ...${tip(paused ? "Play the display" : "Pause the display")}><${Icon} name=${paused ? "play" : "pause"} /></button>`}

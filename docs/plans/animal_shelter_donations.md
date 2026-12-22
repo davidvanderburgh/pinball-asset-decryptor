@@ -181,3 +181,29 @@ ships: no full-size pictures.
 
 - A raised-over-time sparkline once there are a few months of entries.
 - A Discord post when a milestone falls (the triage bot can poll the summary).
+
+### Attract show, controls and looks (PAD-2307, later rounds)
+
+While nobody has done anything the display turns through an attract show,
+the way a 90s machine does: the total, the next goal, GRAND CHAMPION (the
+place given the most), HIGH SCORES (places 2 to 4), the pets finding each
+other, the newest milestone, the latest gift, FREE PLAY (no money is taken
+here) and the ask.  A screen with nothing to say is skipped.
+
+Under the display: previous and next, a pip for each screen (click one to go
+to it), pause, and a click on the display itself goes to the next screen.
+A paused display holds its picture; the celebration and the thank-you still
+play.  When the app holds still there is no pause button, the screens are
+single frames, and a celebration frame makes way after six seconds.
+
+The look switch offers three ways to draw the same scenes, kept in
+`localStorage` (`pad.donate.look`):
+
+| Look | What it is |
+| --- | --- |
+| Amber | 128 x 32 amber dots, four steps (the default) |
+| Color | the same dots; every sprite and each kind of text has a three-step palette (`INK`, `SPRITE_INK` in `shellx_dmd.js`) |
+| LCD | the same scene calls drawn smooth by `LcdBuf`: the generator's pictures at six times the dot cells (`static/img/donate/lcd/`, written by `scripts/pad2307_dmd_art.py`), tinted with the sprite's palette, and the app's font |
+
+A new scene works in all three looks as long as it only draws through the
+buffer's calls (`blit`, `text`, `ctext`, `rtext`, `line`, `big`, `twinkles`).

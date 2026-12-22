@@ -256,6 +256,15 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .sx-dmd-btn:hover:not(:disabled) { background: #3a1e07; border-color: #d9740c; }
 .sx-dmd-btn:disabled { opacity: .35; cursor: default; }
 .sx-dmd-btn:focus-visible, .sx-dmd-pip:focus-visible { outline: 2px solid #ffb433; outline-offset: 2px; }
+.sx-dmd-ctl { flex-wrap: wrap; justify-content: center; }
+.sx-dmd-look { display: inline-flex; border: 1px solid #5a3208; border-radius: 6px; overflow: hidden; }
+.sx-dmd-pick { height: 22px; padding: 0 8px; border: 0; background: #1c1009; color: #d9740c; font-size: 11px; font-weight: 600;
+  letter-spacing: .04em; cursor: pointer; }
+.sx-dmd-pick + .sx-dmd-pick { border-left: 1px solid #5a3208; }
+.sx-dmd-pick:hover { background: #3a1e07; color: #ffb433; }
+.sx-dmd-pick.is-on { background: #d9740c; color: #1c1009; }
+.sx-dmd-pick:focus-visible { outline: 2px solid #ffb433; outline-offset: -2px; }
+.sx-dmd.is-lcd { background: #05070c; }
 .sx-dmd-pips { flex: 1; display: flex; justify-content: center; align-items: center; gap: 2px; min-height: 24px; }
 .sx-dmd-pip { width: 16px; height: 16px; padding: 0; border: 0; background: none; cursor: pointer; display: inline-flex;
   align-items: center; justify-content: center; }

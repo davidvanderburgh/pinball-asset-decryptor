@@ -167,6 +167,17 @@ def main():
                 page.click(".sx-dmd-pip >> nth=0")
                 write_gif(record(page, 50.0, dmd_box()), os.path.join(args.out, "%s_attract-motion.gif" % args.tag),
                           width=640, colors=12)
+                # the looks: a few screens each of colour dots and LCD, then the switch itself
+                for look, label in (("color", "Color"), ("lcd", "LCD")):
+                    page.click(".sx-dmd-pick:has-text('%s')" % label)
+                    page.click(".sx-dmd-pip >> nth=0")
+                    write_gif(record(page, 30.0, dmd_box()), os.path.join(args.out, "%s_%s-motion.gif" % (args.tag, look)),
+                              width=560, colors=40)
+                page.click(".sx-dmd-pip >> nth=4")
+                pick = lambda label: (lambda: page.click(".sx-dmd-pick:has-text('%s')" % label))
+                write_gif(record(page, 9.0, dmd_box(), acts=[(2.0, pick("Amber")), (4.0, pick("Color")), (6.0, pick("LCD")),
+                                                             (7.5, pick("Amber"))]),
+                          os.path.join(args.out, "%s_looks-motion.gif" % args.tag), width=560, colors=48)
                 # the controls: on, on, back, the seventh pip, pause, on while paused, play
                 page.click(".sx-dmd-pip >> nth=0")
                 nxt = lambda: page.click(".sx-dmd-btn[aria-label='Next screen']")
@@ -209,22 +220,28 @@ def main():
                     time.sleep(0.25)
                 time.sleep(7.0)
                 shoot("yours")
-                # every attract screen, held still, on one sheet
                 from PIL import Image
                 import io as _io
-                tiles = []
+                # every attract screen, held still, on one sheet, in each look
                 page.wait_for_selector('.sx-dmd-pip', timeout=20000)   # the held milestone frame has made way
-                for k in range(len(page.query_selector_all(".sx-dmd-pip"))):
-                    page.click(".sx-dmd-pip >> nth=%d" % k)
-                    time.sleep(0.3)
-                    tiles.append(Image.open(_io.BytesIO(page.screenshot(clip=dmd_box(), type="png"))).convert("RGB"))
-                if tiles:
+                for look, label in (("amber", "Amber"), ("color", "Color"), ("lcd", "LCD")):
+                    page.click(".sx-dmd-pick:has-text('%s')" % label)
+                    time.sleep(1.0)
+                    tiles = []
+                    for k in range(len(page.query_selector_all(".sx-dmd-pip"))):
+                        page.click(".sx-dmd-pip >> nth=%d" % k)
+                        time.sleep(0.3)
+                        tiles.append(Image.open(_io.BytesIO(page.screenshot(clip=dmd_box(), type="png"))).convert("RGB"))
                     sheet = Image.new("RGB", (tiles[0].width * 2 + 8, (tiles[0].height + 8) * ((len(tiles) + 1) // 2)), "#222")
                     for k, im in enumerate(tiles):
                         sheet.paste(im, ((k % 2) * (im.width + 8), (k // 2) * (im.height + 8)))
-                    sheet.save(os.path.join(args.out, "%s_attract_screens.png" % args.tag))
+                    sheet.save(os.path.join(args.out, "%s_screens_%s.png" % (args.tag, look)))
                     page.click(".sx-dmd-pip >> nth=0")
                     time.sleep(0.3)
+                    if look != "amber":
+                        shoot("look_" + look)
+                page.click(".sx-dmd-pick:has-text('Amber')")
+                time.sleep(0.5)
                 webui_shot.api(url, "ui.set_theme", "light")
                 time.sleep(1.5)
                 shoot("light")

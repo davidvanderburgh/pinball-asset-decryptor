@@ -2,7 +2,7 @@
 
 python scripts/proof_pad2251_rig.py <out> --slot N --card <sdcard.raw> [--version 1.12]
 
-A project of the card with the battle ticked goes through Try it on rig slot N (taken for PAD-2251 first). The
+A project of the card with the battle ticked goes through Try it on rig slot N (taken for the ticket first). The
 cabinet's buttons come from the title's own switch list on the slot. In attract the start menu's MODE CHALLENGE is
 walked to the preset's title and Start picks it; Start picks each player's fighter and the place. Each round every
 switch the port names is pressed once (both sides score), then the ball is drained until the round is over; a combo
@@ -21,11 +21,13 @@ sys.path.insert(0, HERE)
 import proof_pad1668_rig as P  # noqa: E402
 
 REPO = os.path.dirname(HERE)
-P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", "PAD-2251").replace(
+# The runs carry the OPEN ticket: the dashboard stops every rig run labelled with a closed one (PAD-2078 round 20).
+TICKET = next((d for d in REPO.replace("\\", "/").split("/") if d.startswith("PAD-")), "PAD-2251")
+P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     '    modelog) cat',
     '    both)    python3 swpoke.py "$2" "$4" & python3 swpoke.py "$3" "$4"; wait ;;\n'
     '    swlist)  cat "$(python3 -c \'import gameinfo; print(gameinfo.table("switch_list.txt"))\')" ;;\n'
-    '    modelog) bash riglock.sh use %(slot)s PAD-2251 battle proof >/dev/null 2>&1; cat')
+    '    modelog) bash riglock.sh use %(slot)s ' + TICKET + ' battle proof >/dev/null 2>&1; cat')
 
 S3_HELPER = """#!/bin/bash
 S=%(s3)s
@@ -93,7 +95,7 @@ def main():
     ver = sys.argv[sys.argv.index("--version") + 1] if "--version" in sys.argv else ""
     s3 = "spike3" in card.lower()                    # parity: dispatch, each era's rig has its own tools
     if not slot.isdigit() or (not s3 and slot not in ("1", "2", "3", "4", "5")):
-        print("refused: --slot must be a rig slot taken for PAD-2251 (Spike 2: 1 to 5; Spike 3: s3slot.sh free)")
+        print("refused: --slot must be a rig slot of your own (Spike 2: 1 to 5; Spike 3: s3slot.sh free)")
         return 2
     os.makedirs(out, exist_ok=True)
     sys.path.insert(0, REPO)
@@ -136,7 +138,7 @@ def main():
     tmp = os.path.join(scratch, "tmp")
     os.makedirs(tmp, exist_ok=True)
     env = {"PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "",
-           "PAD_UI_NO_PREREQS": "1", "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": "PAD-2251",
+           "PAD_UI_NO_PREREQS": "1", "PAD_SLOT": slot, "PAD_TICKET": "", "PAD_LABEL": TICKET,
            "PAD_HIDDEN": "1", "PAD_AUDIO": "0", "PAD_PWLIB": r"C:\tmp\pwlib"}
     proc, url = P.webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
     say("server", url.split("?")[0], "scratch", scratch)
@@ -262,6 +264,7 @@ def main():
                 if "launched" in rig("plunge"):
                     break
                 time.sleep(2)
+            shot("round%d_start" % rnd)                  # before the hits: they can knock a side out
             for k, sw in enumerate(sws):
                 rig("press", sw, 120)
                 time.sleep(0.4)

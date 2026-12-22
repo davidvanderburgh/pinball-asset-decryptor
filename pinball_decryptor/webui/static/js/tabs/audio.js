@@ -76,6 +76,12 @@ const T = {
   balModes: "Tick the music modes whose files to balance. Mode 1 is each sound's own replacement.",
   balType: "Narrows the files to one type of sound. It is the list's own Type filter, so the list changes with it.",
   balIdeal: "The file the others are balanced to. Automatic lets PAD pick it. Manual lets you pick it from the files in the selection.",
+  splitGo: "Splits the song into its vocals and its music. Nothing is uploaded: this PC does the work.",
+  splitStop: "Stops the split. Nothing is saved.",
+  splitClose: "Closes this window. The split carries on, and the log says when it is done.",
+  splitPlay: "Plays this part.",
+  splitUse: "Makes this part the replacement for the sound.",
+  splitFolder: "Opens the folder both parts are saved in.",
   balGo: "Sets each file's loudness boost so it plays as loud as the ideal balancing point. The ideal file keeps its own boost. Each boost stays between -12 and +12 dB.",
   balUndo: "Puts back the loudness boosts the last balancing changed.",
   levelAllMode: "A music mode's sound is in the Replacement pane, so this box is that file's own loudness, one file at a time. Load a sound's own replacement to set the rows together.",
@@ -774,6 +780,47 @@ export function FilePlay({ path, title }) {
     onClick=${() => { if (on) stopPlayer(p); else startPlayer(syncPlayer("file", { path, v: ++fileV }), 0); }} />`;
 }
 
+// PAD-2286: a song split into its vocals and its music. Python (webui/split_song.py) holds the state, so a
+// split carries on while the window is closed and the menu opens it again.
+const SPLIT_PARTS = [["vocals", "Vocals", "The singing on its own"], ["instrumental", "Instrumental", "The music without the singing"]];
+export function SplitModal({ d }) {
+  const close = () => call("audio.split_close");
+  const go = () => call("audio.split_start");
+  const st = d.state;
+  const foot = st === "ask" ? html`<span class="grow"></span><${Button} onClick=${close}>Cancel<//>
+      <${Button} kind="primary" title=${T.splitGo} onClick=${go}>${d.size ? `Download ${d.size} MB and split` : "Split the song"}<//>`
+    : st === "work" ? html`<${Button} kind="ghost" icon="stop" title=${T.splitStop} disabled=${d.stopping}
+        onClick=${() => call("audio.split_cancel")}>${d.stopping ? "Stopping…" : "Stop"}<//>
+      <span class="grow"></span><${Button} title=${T.splitClose} onClick=${close}>Close<//>`
+    : st === "done" ? html`<${Button} kind="ghost" icon="folder" title=${T.splitFolder} onClick=${() => call("audio.split_reveal")}>${d.reveal}<//>
+      <span class="grow"></span><${Button} onClick=${close}>Close<//>`
+    : html`<span class="grow"></span><${Button} onClick=${close}>Close<//>
+      ${d.retry ? html`<${Button} kind="primary" title=${T.splitGo} onClick=${go}>Try again<//>` : null}`;
+  return html`<${Modal} title="Split vocals and music" icon="music" onClose=${close} footer=${foot}>
+    <div class="stack" style="gap:12px">
+      <div class="mono ellip" ...${tip(d.name)}>${d.name}</div>
+      ${st === "ask" ? html`<p class="aud-split-p">Makes two files from this song: the vocals on their own, and the music without them. Both are saved in your project, and you can use either one as the replacement.</p>
+        <p class="aud-split-p muted">${d.size ? `The first split downloads the song splitter once (${d.size} MB). ` : ""}This PC does the work, and nothing is uploaded. It takes a few minutes at most on most PCs, and needs about 5 GB of free memory.</p>
+        <p class="aud-split-p muted small">Uses Demucs by Meta and ONNX Runtime by Microsoft, both under the MIT license.</p>` : null}
+      ${st === "work" ? html`<div class="row" style="gap:10px;align-items:center">
+          <div class=${cx("pbar", d.pct ? "live" : "busy")} role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${d.pct}>
+            <i style=${d.pct ? `width:${d.pct}%` : ""}></i></div>
+          <span class="aud-split-pct">${d.pct ? `${d.pct}%` : ""}</span></div>
+        <span class="muted small">${d.stopping ? "Stopping…" : d.text}</span>` : null}
+      ${st === "done" ? html`<div class="stack aud-split-parts">${SPLIT_PARTS.map(([k, label, what]) => html`
+          <div class=${cx("aud-split-part", d.used === k && "on")} key=${k}>
+            <${FilePlay} path=${d.parts[k]} title=${T.splitPlay} />
+            <div class="grow"><div class="b">${label}</div><div class="muted small">${what}</div></div>
+            ${d.used === k ? html`<span class="aud-split-used"><${Icon} name="check" />In use</span>`
+              : html`<${Button} size="sm" title=${T.splitUse} onClick=${() => call("audio.split_use", k)}>Use as replacement<//>`}
+          </div>`)}</div>
+        ${d.quiet ? html`<${Note}>Hardly any vocals were found in this song.<//>` : null}
+        <span class="muted small">${`The replacement goes on ${d.slot}.`}</span>` : null}
+      ${st === "error" ? html`<${Note} kind="err">${d.error}<//>` : null}
+    </div>
+  <//>`;
+}
+
 // PAD-1004: the Jukebox and Sounds on shots lists sort by a column's title: the first click sorts by it
 // (A to Z, or most first where the column says desc), the second turns it round, the third gives the
 // list its own order back. Only the view sorts: the list's own order (#) stays as it was.
@@ -1351,6 +1398,7 @@ export default function AudioTab() {
     ${bal ? html`<${BalanceModal} data=${bal} s=${s} onClose=${() => setBal(null)} onReload=${openBal} />` : null}
     ${juke ? html`<${JukeboxModal} data=${juke} onClose=${() => setJuke(null)} />` : null}
     ${shotsWin ? html`<${ShotsModal} data=${shotsWin} onClose=${() => setShotsWin(null)} />` : null}
+    ${s.split && s.split.open ? html`<${SplitModal} d=${s.split} />` : null}
     ${s.originals && s.originals.open ? html`<${OriginalsWindow} ns="audio" o=${s.originals} />` : null}
   </div>`;
 }

@@ -4252,6 +4252,9 @@ def _changed_music_banks(assets_dir, baseline):
     for root, _dirs, files in os.walk(assets_dir):
         _dirs[:] = [d for d in _dirs
                     if not is_other_extract(os.path.join(root, d))]
+        if os.path.normcase(os.path.abspath(root)) == os.path.normcase(os.path.abspath(assets_dir)):
+            # the user's own files: a split song's parts keep the song's name (PAD-2286)
+            _dirs[:] = [d for d in _dirs if d not in NON_ASSET_DIRS]
         for fn in files:
             if not fn.lower().endswith(".wav"):
                 continue
@@ -21003,6 +21006,8 @@ def audio_profile_report(assets_dir, log, progress=None):
                     and not is_other_extract(os.path.join(root, d))]
         folder = os.path.relpath(root, assets_dir).replace(os.sep, "/")
         folder = "" if folder == "." else folder
+        if not folder:
+            _dirs[:] = [d for d in _dirs if d not in NON_ASSET_DIRS]
         for fn in fns:
             if fn.lower().endswith(".wav"):
                 idx = _wav_idx(os.path.splitext(fn)[0])

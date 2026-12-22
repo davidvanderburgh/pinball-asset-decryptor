@@ -138,8 +138,16 @@ m4a…), and it is fitted to the slot's codec, rate and loudness when you
 build.
 
 - **EQ...** opens an equaliser and compressor for the replacement. **Match the stock sound** sets it to sound like the sound it replaces.
+- **Split vocals and music...** (right-click a sound) makes two files from a song: the vocals on their own, and the music without them. Both are saved in the project's `Split songs` folder, and either one can be the replacement.
 
 ![The Replace Audio tab: 2,540 sound slots from a Godzilla LE card with a spectrogram preview of the selected sound](../../docs/screenshots/replace-audio.png)
+
+### Splitting a song
+
+- Your PC does the work: no account, and nothing is uploaded.
+- The first split downloads the song splitter (about 180 MB).
+- It needs about 5 GB of free memory, and takes a few minutes at most on most PCs.
+- It uses [Demucs](https://github.com/facebookresearch/demucs) and [ONNX Runtime](https://github.com/microsoft/onnxruntime), both under the MIT license.
 
 ### Finding and naming sounds
 

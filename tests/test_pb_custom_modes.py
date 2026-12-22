@@ -297,7 +297,7 @@ def test_the_tab_opens_the_selected_updates_title(tmp_path, monkeypatch, modes_h
     t.pb_refresh()
     st = t.state["pb"]
     assert st["ns"] == "pb" and st["label"] == "queen-2.1G" and st["can_run"]
-    assert [m["file"] for m in st["modes"]] == ["1_ramp_frenzy.mode", "2_orbit_rush.mode"]
+    assert [m["file"] for m in st["modes"]] == ["2_orbit_rush.mode", "1_ramp_frenzy.mode"]   # PAD-2265: by name
     assert st["check"]["ok"] and st["build"]["iso"] == upd
     assert st["build"]["out"].endswith(os.path.join("PAD modes", "pbpad_modes.upd"))
     assert "left_ramp_made" in st["names"]["switches"]

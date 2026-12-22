@@ -48,7 +48,7 @@ def test_every_place_is_marked_in_its_tab():
 
 def test_the_jump_flashes_red():
     js = _read("core", "goto.js")
-    assert 'call("playopts.open_sub"' in js and 'call("ui.select_tab"' in js
+    assert "openPlace(where.tab, where.sub);" in js
     assert "goto-flash" in js
     with open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "css", "app.css"), encoding="utf-8") as f:
         assert ".goto-flash" in f.read()

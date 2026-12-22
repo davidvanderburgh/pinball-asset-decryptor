@@ -1652,12 +1652,17 @@ HELP_CONTENT = {
     # PR #38 review: what the card does on the owner's home network (webui/tabs/network.py)
     "Network": [
         ("What it's for", [
-            "Three things for a machine connected to your home network, by the same cable or Wi-Fi Insider "
-            "Connected uses: the **score feed**, which sends each game's final scores to a computer of yours, "
-            "**remote access**, which lets a computer of yours log in to the machine, and **Wi-Fi**, which makes "
-            "a machine on Wi-Fi join your network at the first attempt and, with a second tick, on 5 GHz. Tick "
-            "what you want, then Write the card.",
-            "None of them changes a score: a card with only these stays on Insider Connected.",
+            "Everything for a machine connected to your home network, by the same cable or Wi-Fi Insider Connected "
+            "uses. Click Network and its pages show under it in the left menu. A green dot means that page's option "
+            "is on. You only see the pages your machine can use.",
+            "- **Score feed** sends each game's final scores to a computer of yours. Online co-op is set up here too.",
+            "- **Wi-Fi** makes a machine on Wi-Fi join your network at the first attempt and, with a second tick, on "
+            "5 GHz.",
+            "- **Remote access** lets a computer of yours log in to the machine, and sends it your changes.",
+            "- **Machine screen** shows the machine's own screen on this computer. The remote buttons are here.",
+            "- **Machine care** has the machine's health, logs, recorded games and backups.",
+            "Tick what you want on the first three, then Write the card. None of them changes a score: a card with "
+            "only these stays on Insider Connected.",
         ]),
         ("Score feed", [
             "**Score feed** has the machine send each game's final scores to a server of "
@@ -1744,7 +1749,7 @@ HELP_CONTENT = {
             "| Not changed | the game, the Wi-Fi driver modules, `/etc/wpa_supplicant.conf` |\n\n"
             "- It does not change which Wi-Fi network the machine uses, its password or its band. A machine "
             "still joins on 2.4 GHz where that is what it joined before.\n"
-            "- The Network tab lists these same details beside the option, with what the card you picked "
+            "- Network's Wi-Fi page lists these same details beside the option, with what the card you picked "
             "has now.\n"
             "- Tick it, then Write the card, or use Send to machine on a machine that already has remote "
             "access. Writing a card without it puts the machine back as shipped.\n"

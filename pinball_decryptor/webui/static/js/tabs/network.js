@@ -4,6 +4,7 @@
 // (SSH, PR #38) is this tab's own (the `network` namespace).
 import { html, useState, useEffect, PageHead, Card, Field, Check, Note, Button, Select, Progress, call, cx, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
+import { SubHead, SubTiles } from "../core/subpages.js";
 import { ButtonsNeed } from "../core/buttons_need.js";
 import { MachCloud } from "../core/machine_cloud.js";
 import { MachineHealth, HealthCard } from "./machine_health.js";
@@ -92,7 +93,7 @@ function Direct({ n, kind }) {
 }
 
 function ScoreFeed({ s, n }) {
-  return html`<${Card} cls="net-opt" title="Score feed">
+  return html`<${Card} cls="net-opt goto-score-feed" title="Score feed">
     <p class="net-does">${s.feed_tip}</p>
     <${Check} checked=${s.feed_on} wrap label="Score feed" onChange=${(v) => call("modes.set_score_feed", v)} />
     ${s.feed_on ? html`<div class="net-field"><span class="lbl">Your server's address</span>
@@ -128,7 +129,7 @@ function OnlineCoop({ n }) {
   const goal = d.goal || { kind: "score" };
   const unit = goal.kind === "score" ? "points" : (goal.count || "count");
   const teams = (o.teams || []).map((t) => ({ value: t, label: t }));
-  return html`<${Card} cls="net-opt" title="Online co-op">
+  return html`<${Card} cls="net-opt goto-online-coop" title="Online co-op">
     <p class="net-does">Machines in different places play toward one shared goal. At the end of every game this
       machine posts its score, and any online counts its modes add to, to the campaign's server, which adds every
       machine's games up for its team and posts the campaign's map to Discord.</p>
@@ -648,48 +649,80 @@ function MachineCare({ n }) {
   <//>`;
 }
 
+// ---------------------------------------------------------------- the tab and its pages (PAD-2273: "too many things on one
+// page ... split into sub-menus like this"). webui/tabs/network.py _subs says which a maker has.
+const SUB_DOES = {
+  feed: "Sends every game's scores to a server of yours, and joins online co-op campaigns.",
+  wifi: "Joins your Wi-Fi at the first try, and on 5 GHz with the right adapter.",
+  remote: "Lets this computer reach the machine over your network, and sends it your changes.",
+  screen: "Shows what is on the machine's own screen right now.",
+  care: "How the machine is doing, its logs, its recorded games, and its settings and high scores kept safe.",
+};
+const SETTINGS = ["feed", "wifi"];          // saved and put on with the card; the rest is done over the network
+
+const settingsSub = (s) => s.feed_modes
+  ? "What the machine does on your network by itself. Saved with this game's modes and put on the machine with them"
+  : "What the machine does on your network by itself. Saved with this project and put on the card when you write it";
+const remoteSub = (n) => byInstall(n)
+  ? "Reach the machine from this computer over your network: send changes, look after it. Set it up once, with an install"
+  : "Reach the machine from this computer over your network: send changes, see its screen, look after it. Set it up once, on the card";
+
+const SUB_HEAD = {
+  feed: ["Score feed", (n, s) => s.feed_modes
+    ? "Where the machine sends its scores. Saved with this game's modes and put on the machine with them."
+    : "Where the machine sends its scores. Saved with this project and put on the card when you write it."],
+  wifi: ["Wi-Fi", () => "How the machine joins your Wi-Fi. Saved with this project and put on the card when you write it."],
+  remote: ["Remote access", (n) => byInstall(n)
+    ? "Reach the machine from this computer and send it your changes. Set it up once, with an install."
+    : "Reach the machine from this computer and send it your changes. Set it up once, on the card."],
+  screen: ["Machine screen", () => "The machine's screen on this computer, over your network. It needs remote access on the machine's card."],
+  care: ["Machine care", () => "Look after the machine from this computer, over your network. It needs remote access on the machine."],
+};
+
+function Overview({ n, s }) {
+  const subs = n.subs || [];
+  const settings = subs.filter((x) => SETTINGS.includes(x.key));
+  const remote = subs.filter((x) => !SETTINGS.includes(x.key));
+  const group = (title, sub, list) => list.length ? html`<section class="net-group" aria-label=${title}>
+    <div class="net-group-hd"><b>${title}</b><span class="muted small">${sub}</span></div>
+    <${SubTiles} tab="network" subs=${list} does=${SUB_DOES} />
+  </section>` : null;
+  return html`
+    ${n.offered === false ? html`<${Note}>Remote access works on Stern Spike 2 and Spike 3 cards and Jersey Jack
+      Pinball installs only.<//>` : null}
+    ${group("Network settings", settingsSub(s), settings)}
+    ${group("Remote access", remoteSub(n), remote)}`;
+}
+
+function FeedPage({ n, s }) {
+  const feed = !!s.feed_shown && !!(n.project || s.feed_modes);   // PAD-2101: a JJP game's goes with its modes
+  if (!feed) {
+    return n.online_missing ? html`<${Card} cls="net-opt goto-score-feed" title="Score feed and Online co-op">
+      <${Note}>${n.online_missing}<//>
+      ${n.online_reading && s.reading && s.reading.state === "reading"
+        ? html`<${Progress} pct=${s.reading.pct || 0} />` : null}
+    <//>` : null;
+  }
+  return html`<${ScoreFeed} s=${s} n=${n} />
+    ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} n=${n} />` : null}`;
+}
+
 export default function NetworkTab() {
   const n = useNs("network");
   const s = useNs("modes");
-  const feed = !!s.feed_shown && !!(n.project || s.feed_modes);   // PAD-2101: a JJP game's goes with its modes
+  const sub = (n.subs || []).some((x) => x.key === n.sub) ? n.sub : "";
+  const head = SUB_HEAD[sub];
   return html`<div class="page net-page">
-    <${PageHead} title="Network" sub=${n.intro} />
-    ${n.offered === false ? html`<${Note}>Remote access works on Stern Spike 2 and Spike 3 cards and Jersey Jack
-      Pinball installs only.<//>` : null}
-    <div class="net-layout">
-      ${feed || n.wifi_offered ? html`<section class="net-group" aria-label="Network settings">
-        <div class="net-group-hd"><b>Network settings</b><span class="muted small">${s.feed_modes
-          ? "What the machine does on your network by itself. Saved with this game's modes and put on the machine with them"
-          : "What the machine does on your network by itself. Saved with this project and put on the card when you write it"}</span></div>
-        <div class="net-col">
-          ${feed ? html`<${ScoreFeed} s=${s} n=${n} />` : null}
-          ${feed && (!s.feed_modes || (n.online && n.online.title)) ? html`<${OnlineCoop} n=${n} />` : null}
-          ${!feed && n.online_missing ? html`<${Card} cls="net-opt" title="Score feed and Online co-op">
-            <${Note}>${n.online_missing}<//>
-            ${n.online_reading && s.reading && s.reading.state === "reading"
-              ? html`<${Progress} pct=${s.reading.pct || 0} />` : null}
-          <//>` : null}
-          ${n.wifi_offered ? html`<${WifiStartup} n=${n} />` : null}
-        </div>
-      </section>` : null}
-      ${n.offered !== false ? html`<section class="net-group" aria-label="Remote access">
-        <div class="net-group-hd"><b>Remote access</b><span class="muted small">${byInstall(n)
-          ? "Reach the machine from this computer over your network: send changes, look after it. Set it up once, with an install"
-          : "Reach the machine from this computer over your network: send changes, see its screen, look after it. Set it up once, on the card"}</span></div>
-        <div class="net-cols2">
-          <div class="net-col">
-            <${RemoteAccess} n=${n} />
-            <${SendToMachine} n=${n} />
-          </div>
-          <div class="net-col">
-            ${byInstall(n) ? null : html`<${MachineScreen} n=${n} />`}
-            ${byInstall(n) ? null : html`<${HealthCard} n=${n} />`}
-            ${n.buttons_offered ? html`<${RemoteButtonsOption} n=${n} />` : null}
-            <${MachineCare} n=${n} />
-          </div>
-        </div>
-      </section>` : null}
-    </div>
+    ${head ? html`<${SubHead} tab="network" tabLabel="Network" title=${head[0]} sub=${head[1](n, s)} />`
+      : html`<${PageHead} title="Network" sub=${n.intro} />`}
+    ${!head ? html`<${Overview} n=${n} s=${s} />` : html`<div class="net-cards" key=${sub}>
+      ${sub === "feed" ? html`<${FeedPage} n=${n} s=${s} />`
+        : sub === "wifi" ? html`<${WifiStartup} n=${n} />`
+        : sub === "remote" ? html`<${RemoteAccess} n=${n} /><${SendToMachine} n=${n} />`
+        : sub === "screen" ? html`<${MachineScreen} n=${n} />
+            ${n.buttons_offered ? html`<${RemoteButtonsOption} n=${n} />` : null}`
+        : html`${byInstall(n) ? null : html`<${HealthCard} n=${n} />`}<${MachineCare} n=${n} />`}
+    </div>`}
     ${n.health_open && !n.health_inline ? html`<${MachineHealth} n=${n} />` : null}
     ${n.check_open ? html`<${MachineCheck} n=${n} />` : null}
     ${n.tl && n.tl.open ? html`<${GameTimeline} n=${n} />` : null}

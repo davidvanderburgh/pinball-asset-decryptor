@@ -539,6 +539,7 @@ def test_the_network_tab_asks_the_modes_service_for_the_score_feed(monkeypatch):
     monkeypatch.setattr(tab, "get", lambda key, default=None: state.get(key, default), raising=False)
     monkeypatch.setattr(tab, "_show_machine", lambda: None, raising=False)
     monkeypatch.setattr(tab, "refresh_cards", lambda: None, raising=False)
+    monkeypatch.setattr(tab, "_publish_subs", lambda: None, raising=False)      # PAD-2273: the left menu's pages
     tab.window = type("W", (), {"service": lambda self, ns: Modes() if ns == "modes" else None,
                                 "write_assets_var": Var(), "write_upd_var": Var()})()
     monkeypatch.setattr(NT.NetworkTab, "mfr", None, raising=False)

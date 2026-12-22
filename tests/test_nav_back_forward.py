@@ -1,5 +1,5 @@
 """Simon (2026-12-04): "is it possible in PAD generally to have forward and back mouse buttons work?" - the shell keeps
-the tabs (and Play options pages) visited; mouse buttons 4 / 5 and Alt+Left / Alt+Right step through them, an open
+the tabs (and their own pages) visited; mouse buttons 4 / 5 and Alt+Left / Alt+Right step through them, an open
 dialog stops them, and the buttons' own browser "back" is always stopped so the page never navigates away."""
 import os
 
@@ -15,7 +15,7 @@ def _read(*parts):
 def test_the_shell_keeps_the_places_visited():
     shell = _read("shell.js")
     assert 'import { useNavHistory } from "./core/navhistory.js";' in shell
-    assert "useNavHistory(shell.tab, po.sub);" in shell
+    assert "useNavHistory(shell.tab, (paged[shell.tab] || {}).sub);" in shell
 
 
 def test_buttons_keys_and_dialogs():
@@ -24,7 +24,7 @@ def test_buttons_keys_and_dialogs():
     assert 'e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0' in js and "e.altKey" in js
     assert 'if (document.querySelector(".scrim")) return false;' in js   # a dialog is open: nothing
     assert js.count("e.preventDefault()") >= 3                            # the browser's own back never runs
-    assert 'call("playopts.open_sub", to.sub)' in js and 'call("ui.select_tab", to.tab)' in js
+    assert "openPlace(to.tab, to.sub);" in js                             # the tab, on the page it was on
     assert "SETTLE_MS" in js                                              # a jump records where it settles
 
 
@@ -40,4 +40,4 @@ def test_play_options_pages_are_listed_only_while_it_is_open():
     assert "transition: grid-template-rows" in box and "visibility: hidden" in box
     assert "@media (prefers-reduced-motion: reduce) { .rail .rail-subs { transition: none; } }" in css
     # clicked from another tab, with its list closed, it still opens its own page and not the page left last
-    assert 'subs.length ? call("playopts.open_sub", "") : call("ui.select_tab", t.ns)' in shell
+    assert 'isPaged(t.ns) && !lock ? openPlace(t.ns, "") : call("ui.select_tab", t.ns)' in shell

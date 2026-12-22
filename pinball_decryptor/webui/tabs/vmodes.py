@@ -381,7 +381,7 @@ class VideoModesTab(VmMachineMixin, TabService):
         net = self.window.service("network")
         if net is None:
             return False
-        self.window.select_tab("network")
+        net.open_sub("care")                            # PAD-2273: the recorded games are on Machine care
         return net.timeline_open(mid, file, focus=mode)
 
     @rpc

@@ -63,6 +63,14 @@ NOT_OFFERED = ('Remote access works on Stern Spike 2 and Spike 3 cards, Jersey J
                'the updates of Spooky\'s Linux games, American Pinball updates and The Big Lebowski updates.')
 
 
+#: PAD-2273: the tab's pages, listed under it in the left menu as Play options' are: key, label, icon. Which of them
+#: a maker has is :meth:`NetworkTab._subs`; static/js/tabs/network.js draws them.
+SUBS = (('feed', 'Score feed', 'upload'), ('wifi', 'Wi-Fi', 'online'), ('remote', 'Remote access', 'key'),
+        ('screen', 'Machine screen', 'eye'), ('care', 'Machine care', 'wave'))
+#: the makers whose remote access goes on with an install or an update, not on a card (network.js byInstall)
+BY_INSTALL = ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp')
+
+
 def _maker(mfr):
     return getattr(mfr, 'key', '') or ''
 
@@ -232,7 +240,7 @@ class NetworkTab(TabService):
 
     def __init__(self, window):
         super().__init__(window)
-        self.set(intro=INTRO, project='', source='', supported=False,
+        self.set(sub='', subs=[], intro=INTRO, project='', source='', supported=False,
                  reason='Select a card image and project first.',
                  enabled=False, public_keys='', error='', running=False, send_intro=SEND_INTRO,
                  pad_key='', key_note='', key_kind='',                  # PAD-2173: another computer of yours
@@ -345,6 +353,76 @@ class NetworkTab(TabService):
                  buttons_now='' if info.get('unpicked') else remote_buttons.describe(info),
                  buttons_labels=[list(pair) for pair in remote_buttons.LABELS])
 
+    # ---- PAD-2273: the pages under the tab
+    def _subs(self):
+        """The pages the left menu lists under Network for this maker and project: ``{key, label, icon, note}``, with
+        ``on`` where the page has something to switch on (its dot) and ``what`` that is when it is not the page's own name. *note* is what
+        the menu's tip adds when it is on."""
+        def st(key):
+            return self.store.get('modes', key)
+        maker, project = _maker(self.mfr), self._project()
+        by_modes = bool(st('feed_modes'))                   # PAD-2101: a JJP game's feed goes with its modes
+        feed = bool(st('feed_shown')) and bool(project or by_modes)
+        card = maker not in BY_INSTALL and os.path.isdir(project or '')
+        note = 'Write puts it on the card' if card else ''
+        online = self.get('online') or {}
+        out = []
+        for key, label, icon in SUBS:
+            row = dict(key=key, label=label, icon=icon, note=note)
+            if key == 'feed':
+                if not feed and not self.get('online_missing'):
+                    continue
+                co_op = online.get('on') and (online.get('title') or not by_modes)
+                row['on'] = feed and bool(st('feed_on') or co_op)
+                if by_modes:
+                    row['note'] = ''
+            elif key == 'wifi':
+                if not wifi_card.offered(self.mfr):
+                    continue
+                row['on'] = bool(self.get('wifi_enabled'))
+            elif not ssh_card.offered(self.mfr):
+                continue
+            elif key == 'remote':
+                # PAD-1531: Build for sharing leaves remote access off, whatever this project's own tick says
+                row['on'] = bool(self.get('enabled')) and not self.get('share')
+            elif key == 'screen':
+                if maker in BY_INSTALL:
+                    continue
+                if remote_buttons.offered(self.mfr):
+                    row.update(on=bool(self.get('buttons_enabled')), what='Remote buttons')
+            out.append(row)
+        return out
+
+    def refresh_subs(self):
+        """The left menu's pages and dots again (the Modes service calls this: the Score feed's tick is kept there)."""
+        self.set(subs=self._subs())
+
+    def _publish_subs(self):
+        """The pages, and back to the tab's own page when the open one is not offered any more. Only while the tab is
+        shown: behind another tab the Score feed's state may still be the last project's."""
+        self.refresh_subs()
+        if self.shown() and self.get('sub') and self.get('sub') not in [x['key'] for x in self.get('subs')]:
+            self._leave_sub()
+            self.set(sub='')
+
+    def _leave_sub(self):
+        """Another page opens: a live view or a page over the window that belongs to the last one closes."""
+        self.stop_live()
+        self.close_health()
+        self.close_check()
+        self.timeline_close()
+
+    @rpc
+    def open_sub(self, key):
+        """Open one of the tab's pages ('' the tab's own), from the left menu or a link elsewhere in the app. A page
+        this maker or project does not have opens the tab's own."""
+        self.window.select_tab(self.ns)
+        key = key if key in [x['key'] for x in self._subs()] else ''
+        if key != self.get('sub'):
+            self._leave_sub()
+            self.set(sub=key)
+        return True
+
     def _publish_feed(self):
         modes = self.window.service('modes')
         if modes is None:
@@ -413,6 +491,7 @@ class NetworkTab(TabService):
                  enabled=enabled, public_keys=keys, error=error, offered=ssh_card.offered(self.mfr),
                  known=self._known(), maker=_maker(self.mfr), pad_key=pad_ssh_key.public_line(),
                  send_intro=SEND_INTROS.get(_maker(self.mfr), SEND_INTRO))
+        self._publish_subs()
 
     # ---- PAD-1479: online co-op - machines in different places, one shared goal (plugins/stern/online_coop.py)
     #: PAD-1486: in place of the Score feed and Online co-op boxes when they cannot show yet, so they do not just
@@ -481,6 +560,7 @@ class NetworkTab(TabService):
             project = self._project()
             self._publish_feed()
             self._publish_online(project)
+            self._publish_subs()
 
     def _title_online(self):
         """PAD-2137: ``(score_feed module, title label)`` when the selected card is a Jersey Jack, Spooky or Pinball
@@ -545,6 +625,7 @@ class NetworkTab(TabService):
             return False
         self._publish_online(project)
         self._publish_feed()
+        self.refresh_subs()
         return True
 
     @rpc
@@ -1026,7 +1107,7 @@ class NetworkTab(TabService):
         # Simon (2026-11-27): "whatever they write it must be possible to change it to anything else" - a Send that
         # changes what kind of card the machine runs (deleting its games, or laying the card out for a multi-boot
         # image) asks that instead
-        if _maker(self.mfr) not in ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp'):
+        if _maker(self.mfr) not in BY_INSTALL:
             from ...core import remote_send
             try:
                 machine = remote_send.connect(address)
@@ -2163,7 +2244,7 @@ class NetworkTab(TabService):
     def on_show(self):
         self.publish()
         self._show_machine()
-        if not self.get('cards_state') and _maker(self.mfr) not in ('jjp', 'pb', 'bof', 'spooky', 'ap', 'dp'):   # no SD card there
+        if not self.get('cards_state') and _maker(self.mfr) not in BY_INSTALL:   # no SD card there
             self.refresh_cards()
 
     def on_hide(self):

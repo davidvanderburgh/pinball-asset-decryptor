@@ -128,6 +128,12 @@ GPU_TIP = ("Converts replacement clips on an NVIDIA graphics card, which is "
            "by default.\n\nIf a clip plays black on the machine, untick this "
            "and write again: every clip the card made is converted again on "
            "the processor.")
+# the same, on the games it is on for (_gpu_default)
+GPU_TIP_ON = ("Converts replacement clips on an NVIDIA graphics card, which "
+              "is faster. Clips the card can't match still use the processor. "
+              "On by default.\n\nIf a clip plays black on the machine, untick "
+              "this and write again: every clip the card made is converted "
+              "again on the processor.")
 NO_GPU_TIP = ("Converts replacement clips on an NVIDIA graphics card. This "
               "computer has none that works with ffmpeg, so clips are "
               "converted on the processor.")
@@ -170,8 +176,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         self.video_hide_unused_var = self.var("hide_unused", "bool", False)
         # PAD-2279: about this PC, so it is kept in its settings and never in
         # the project or a mod pack.
-        build_encoder.set_enabled(
-            self._pref("video_gpu_encode", bool) is True)
+        build_encoder.set_enabled(self._gpu_on())
         self.video_hide_unused_var.set(
             self._pref("video_hide_unused", bool) is True)
         # PAD-1527: "Play sequentially", as on the Audio tab: a clip that plays
@@ -276,8 +281,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                  select={"rels": [], "seq": 0},
                  quality=self._quality_state(open_=False),
                  best_tip=BEST_TIP, best_supported=False,
-                 gpu=self._pref("video_gpu_encode", bool) is True,
-                 gpu_ok=None, gpu_tip=GPU_TIP,
+                 gpu=self._gpu_on(), gpu_ok=None, gpu_tip=self._gpu_tip(),
                  words=image_words(None),
                  color_offered=False, color_stock=False,
                  compare={"open": False, "max": COMPARE_MAX, "tiles": []},
@@ -337,6 +341,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             # PAD-2127: a Stern card is a "card"; any other maker's an image.
             words=image_words(mfr), best_tip=image_words(mfr)["best_tip"],
             quality=self._quality_state(open_=False))
+        build_encoder.set_enabled(self._gpu_on())
+        self.set(gpu=self._gpu_on(), gpu_tip=self._gpu_tip())
         self._b_cancel = True
         self._b_run += 1
         self._b_rows = []
@@ -2257,6 +2263,25 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         self._refresh_list()
         return True
 
+    _gpu_ok = None              # what gpu_check found; None until then
+
+    def _gpu_default(self):
+        """Whether "Use graphics card" starts ticked for the open game."""
+        # parity: only a Spike 2 machine's own video chip has been tested with
+        # the card's clips (PAD-2279, docs/plans/gpu-build-encode.md)
+        return (getattr(self.mfr, "key", "") == "stern"
+                and getattr(self.mfr, "_era", "") == "spike2")
+
+    def _gpu_on(self):
+        """What was ticked or unticked on this PC, else the game's default."""
+        kept = self._pref("video_gpu_encode", bool)
+        return self._gpu_default() if kept is None else kept
+
+    def _gpu_tip(self):
+        if self._gpu_ok is False:
+            return NO_GPU_TIP
+        return GPU_TIP_ON if self._gpu_default() else GPU_TIP
+
     @rpc
     def set_gpu(self, on):
         """PAD-2279: convert clips on the graphics card, where it can."""
@@ -2279,8 +2304,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         self._gpu_checked = True
 
         def _work():
-            ok = build_encoder.available(find_ffmpeg())
-            self.set(gpu_ok=ok, gpu_tip=GPU_TIP if ok else NO_GPU_TIP)
+            self._gpu_ok = build_encoder.available(find_ffmpeg())
+            self.set(gpu_ok=self._gpu_ok, gpu_tip=self._gpu_tip())
         threading.Thread(target=_work, daemon=True,
                          name="video-gpu-check").start()
         return True

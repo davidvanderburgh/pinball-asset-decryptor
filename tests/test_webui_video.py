@@ -1231,8 +1231,10 @@ def test_use_graphics_card_is_off_then_remembered(tmp_path, monkeypatch):
     monkeypatch.setattr(build_encoder, "available", lambda ffmpeg: False)
     before = build_encoder.enabled()
     try:
-        with web_app(tmp_path, mfr="stern") as w:
+        # a maker the option starts off for
+        with web_app(tmp_path, mfr="bof") as w:
             assert w.state("video")["gpu"] is False
+            assert w.state("video")["gpu_tip"] == tab.GPU_TIP
             assert build_encoder.enabled() is False
             w.call("video.set_gpu", True)
             assert w.state("video")["gpu"] is True
@@ -1244,5 +1246,29 @@ def test_use_graphics_card_is_off_then_remembered(tmp_path, monkeypatch):
             w.call("video.set_gpu", False)
             assert build_encoder.enabled() is False
             assert not w.app._settings.get("video_gpu_encode")
+    finally:
+        build_encoder.set_enabled(before)
+
+
+@pytest.mark.parametrize("era, kept, want", [
+    ("spike2", None, True), ("spike3", None, False), ("spike1", None, False),
+    ("spike2", False, False), ("spike3", True, True)])
+def test_graphics_card_starts_on_for_spike_2_only(
+        tmp_path, monkeypatch, era, kept, want):
+    """PAD-2279: a Spike 2 machine's video chip was tested with these clips,
+    so it is on there; what the user ticked or unticked always wins."""
+    from pinball_decryptor.core import build_encoder
+    from pinball_decryptor.webui.tabs import video as tab
+    monkeypatch.delenv("PAD_BUILD_ENCODER", raising=False)
+    before = build_encoder.enabled()
+    kw = {} if kept is None else {"settings": {"video_gpu_encode": kept}}
+    try:
+        with web_app(tmp_path, mfr="stern", era=era, **kw) as w:
+            assert w.state("video")["gpu"] is want
+            assert build_encoder.enabled() is want
+            assert w.state("video")["gpu_tip"] == (
+                tab.GPU_TIP_ON if era == "spike2" else tab.GPU_TIP)
+            # another game's own default is not remembered as a choice
+            assert w.app._settings.get("video_gpu_encode") is kept
     finally:
         build_encoder.set_enabled(before)

@@ -3,9 +3,9 @@
 Every Replace Video conversion goes through ``core.video.transcode_video_to``,
 for every maker.  With the Video tab's "Use graphics card" on, an H.264 clip
 this module says it can match is encoded by NVIDIA's NVENC; everything else,
-and any clip NVENC fails on, is encoded by libx264 as always.  Off by
-default: the emulator does not decode clips with the machine's own video chip,
-so it cannot prove that chip takes an NVENC stream.
+and any clip NVENC fails on, is encoded by libx264 as always.  The tab ticks
+it by default for Stern Spike 2, whose own video chip was tested with these
+clips; the emulator decodes on the PC, so it proves nothing about a chip.
 
 Only NVENC: AMD's encoder measured slower than libx264, and Quick Sync and
 VideoToolbox could not be measured.  Left on the CPU because NVENC measured

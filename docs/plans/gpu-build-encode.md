@@ -2,13 +2,24 @@
 
 The converted clips that go on a card were always encoded by libx264. With
 **Use graphics card** ticked on the Video tab, an NVIDIA card makes the H.264
-ones. Off by default; the setting is this PC's, not the project's.
+ones. On by default for Stern Spike 2, off for every other game; what the
+user ticks or unticks is this PC's, not the project's, and always wins.
 
-## Why it is off by default
+## Why Spike 2 only
 
 The emulator decodes clips with the PC's own ffmpeg, not with the machine's
-video chip, so it cannot prove that the chip takes the card's clips. Turn it on
-by default once clips made this way have played on a real machine.
+video chip, so it cannot prove that a chip takes the card's clips. A Spike 2
+chip was tested directly, on a Godzilla LE (firmware 1.16) with the game
+stopped, 2026-12-22. The clips were TMNT LE replacements, up to 363 frames:
+
+- **Exact:** 23 clips, Normal and Best quality. Every frame `vpudec` gave back
+  had the same checksum as ffmpeg's: 46 of 46 clips.
+- **Smooth:** 12 of them played at full speed three times each. No frame was
+  late or missing. The worst one ran 2.8 ms behind (libx264's clips 3.0 ms,
+  Stern's own 0.7 ms).
+
+No other platform's decoder has been tried. Turn it on by default for one
+(`webui/tabs/video.py`, `_gpu_default`) once its machine has been tested.
 
 ## What it covers (`core/build_encoder.py`)
 

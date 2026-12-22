@@ -12,6 +12,9 @@ from tests import _temp_hygiene, _worker_budget
 # PAD-1606: the DCS tools download on first use on Windows; no test may
 # reach the network for them by accident.  Tests of the fetch delenv this.
 os.environ.setdefault("PAD_NO_TOOL_DOWNLOAD", "1")
+# PAD-2279: "Use graphics card" is on by default for Spike 2. A test's clips
+# are made by libx264 on every PC, unless the test asks for the card.
+os.environ.setdefault("PAD_BUILD_ENCODER", "x264")
 
 
 # ---------------------------------------------------------------------------

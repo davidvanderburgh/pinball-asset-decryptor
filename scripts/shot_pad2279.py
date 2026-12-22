@@ -80,8 +80,6 @@ def main():
                 box = page.locator('label.chk:visible',
                                    has_text="Use graphics card").first
                 page.wait_for_timeout(3000)              # the card's test
-                box.click()
-                page.wait_for_timeout(500)
                 page.mouse.move(5, 5)
                 page.wait_for_timeout(300)
                 box.hover()

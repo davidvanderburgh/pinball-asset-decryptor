@@ -1284,6 +1284,23 @@ def _path(path, node):
     return (path + "/" if path else "") + node["name"]
 
 
+def without_coop(tree):
+    """PR #103 review: *tree* for a card with co-op switched off: no co-op entry, and no folder that held only those.
+    A card with no coop.cfg reads as co-op always on (pad_mode_runtime.c coop_switched_on), so the entries must not
+    reach ``modeselect.cfg``. The game's own entries (OWN_GAMES) stay."""
+    out = []
+    for n in tree:
+        if n["kind"] == "coop" and n.get("game", "coop") not in OWN_GAMES:
+            continue
+        if n.get("items"):
+            kept = without_coop(n["items"])
+            if not kept:
+                continue
+            n = dict(n, items=kept)
+        out.append(n)
+    return out
+
+
 def card_tree(tree, opts=None):
     """*tree* as the card lists it. Simon (2026-12-17): the tree is the whole start menu - a List's one PRACTICE step
     is a folder of the tree itself now (:func:`takeover_tree`)."""

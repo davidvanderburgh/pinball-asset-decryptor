@@ -89,3 +89,33 @@ def test_what_is_docked_never_reaches_the_card(game):
     out = P.arrange(text, P.load(game), unused=P.load_unused(game))
     assert "chal" not in out and "|CO-OP PLAY|" not in out and "unplace" not in out
     assert "coopgame |CHALLENGE|8|1" in out
+
+
+@pytest.mark.parametrize("coop_on", (False, True))
+def test_a_placed_co_op_box_is_on_the_card_only_with_co_op_on(game, monkeypatch, tmp_path, coop_on):
+    """PR #103 review: a card with no coop.cfg reads as co-op always on, so with co-op off the machine listed the
+    CO-OP PLAY box the map shows dimmed (emulator, Godzilla LE 1.17)."""
+    import os
+
+    from pinball_decryptor.plugins.stern import engine as E
+    from pinball_decryptor.plugins.stern import mode_select as MS
+    dock = P.load_unused(game)
+    P.save(game, P.load(game) + dock[:1] + [dock[3]], dock[1:3] + dock[4:], from_map=True)
+    if coop_on:
+        data = staged_changes.load(game)
+        data[CP.STAGED_KEY] = {"on": True}
+        staged_changes.save(game, data)
+    monkeypatch.setattr(MS, "write_font", lambda p: False)
+    monkeypatch.setattr(MS, "reset_of", lambda elf: {})
+    monkeypatch.setattr(P, "own_words_now", lambda p: {})
+    monkeypatch.setattr(P, "comp_flag_of", lambda elf: 0)
+    ports = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                         "tools", "spike2_emu", "modes", "sdk", "ports")
+    menu = types.SimpleNamespace(setting=types.SimpleNamespace(live=0x1000), ok=True, no_practice=True,
+                                 log=lambda *a: None)
+    path = E._mode_select_cfg(menu, str(tmp_path / "work"), os.path.join(ports, "godzilla_le-1.17.port"),
+                              game_elf=b"x", project=game)
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    assert "coopgame |CHALLENGE|8|1" in text and "coopgame |KING OF THE MONSTERS TIME ATTACK|9|1" in text
+    assert ("CO-OP PLAY" in text) is coop_on

@@ -3,6 +3,7 @@ import { html, render } from "./vendor/preact-htm.js";
 import { loadAll, connect, POLL, stopPolling } from "./core/store.js";
 import { Shell, applyZoom } from "./shell.js";
 import { dismissPageBoot } from "./core/pageboot.js";
+import { startMotion } from "./core/motion.js";
 
 async function boot() {
   const root = document.getElementById("app");
@@ -20,6 +21,7 @@ async function boot() {
   } catch (e) { /* ignore */ }
   // index.html's bouncing ball stays over the page until the first screen
   // is drawn; the shell and its tab host send it away (core/pageboot.js)
+  startMotion();
   render(html`<${Shell} />`, root);
   connect();
   // captures and tests: say when the first render has settled

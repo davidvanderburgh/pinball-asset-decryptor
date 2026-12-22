@@ -311,7 +311,7 @@ export default function WriteTab() {
   return html`<div class="page wr-page">
     <${PageHead} title="Write" sub=${subtitle(s)}>
       ${count ? html`<${Chip} kind="acc">${count} ${plural(count, "change", "changes")} for the next build<//>` : null}
-      <${Button} kind="ghost" onClick=${() => call("write.export_csv")} title=${s.export_tip}>Export CSV<//>
+      <${Button} kind="ghost" work onClick=${() => call("write.export_csv")} title=${s.export_tip}>Export CSV<//>
       ${s.revert_cap ? html`<${Button} kind="danger" disabled=${!s.revert_enabled}
         title="The whole project back as it was extracted: opens Reset… with everything ticked"
         onClick=${() => openDialog("reset", { all: true })}>Revert all changes…<//>` : null}

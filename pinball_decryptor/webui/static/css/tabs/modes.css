@@ -78,7 +78,7 @@
 .modes-tryhint { flex: 1 1 260px; min-width: 0; max-width: 520px; text-align: right; line-height: 1.35; }
 .modes-tryline-text { flex: 1 1 200px; min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.45; padding-top: 2px; user-select: text; cursor: text; }
 .modes-bar { flex: 0 1 220px; min-width: 80px; height: 6px; margin-top: 8px; border-radius: 3px; background: var(--panel-2); overflow: hidden; position: relative; }
-.modes-bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .2s ease; }
+.modes-bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width var(--dur) var(--ease-out); }
 .modes-bar.busy i { width: 30% !important; position: absolute; animation: slide 1.1s ease-in-out infinite; }
 
 /* reading a card's game build: a bar, the steps as a checklist, Cancel */
@@ -127,7 +127,7 @@ button.modes-list-grp:hover { color: var(--ink-2); background: var(--panel-2); }
 .modes-list .vm-pill { color: #2bb3a3; }
 .nmw-tile { display: flex; flex-direction: column; gap: 12px; text-align: left; padding: 16px; min-width: 0; cursor: pointer;
   color: var(--ink); font: inherit; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px;
-  border-top: 4px solid var(--kc); transition: border-color .12s, transform .12s, box-shadow .12s, background .12s; }
+  border-top: 4px solid var(--kc); transition: border-color var(--dur-fast), transform var(--dur-fast), box-shadow var(--dur-fast), background var(--dur-fast); }
 .nmw-tile:hover:not(.off), .nmw-tile:focus-visible { border-color: var(--kc); background: color-mix(in srgb, var(--kc) 9%, var(--panel-2));
   transform: translateY(-2px); box-shadow: var(--shadow); outline: none; }
 .nmw-tile.off { cursor: not-allowed; opacity: .55; }
@@ -647,7 +647,7 @@ html.light .ce-fn { color: #1d4ed8; } html.light .ce-ar { color: #a16207; } html
 .ls-legacy { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .ls-field { flex: 0 0 auto; height: 100%; padding: 12px; display: flex; flex-direction: column; gap: 8px; align-items: center; border-right: 1px solid var(--line); }
 .ls-svg { flex: 1 1 auto; min-height: 0; height: 100%; width: auto; max-width: 100%; display: block; background: #05070a; border-radius: 14px; }
-.ls-svg .pf-art { filter: none; opacity: .32; transition: opacity .15s; }
+.ls-svg .pf-art { filter: none; opacity: .32; transition: opacity var(--dur); }
 .ls-svg.ls-gi-dark .pf-art { opacity: .1; }
 .ls-svg.ls-gi-flash .pf-art { opacity: .6; }
 html.light .ls-svg .pf-art { filter: none; }
@@ -671,7 +671,7 @@ html.light .ls-svg .pf-art { filter: none; }
 .ls-lens { width: 100%; max-width: 420px; display: flex; flex-direction: column; flex: 0 0 auto; border-top: 1px solid var(--line); padding-top: 8px; }
 .ls-lens-hd { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px; border: none; background: transparent; color: var(--ink-2); font: 600 12px var(--sans); cursor: pointer; }
 .ls-lens-hd .sp { flex: 1 1 auto; }
-.ls-caret { width: 0; height: 0; border-left: 6px solid var(--ink-3); border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform .12s; }
+.ls-caret { width: 0; height: 0; border-left: 6px solid var(--ink-3); border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform var(--dur-fast); }
 .ls-caret.open { transform: rotate(90deg); }
 .ls-lens-list { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; }
 .ls-lens-row { display: flex; align-items: center; gap: 6px; padding: 1px 4px; border-radius: 4px; font-size: 12px; color: var(--ink-2); }

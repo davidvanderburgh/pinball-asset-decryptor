@@ -167,7 +167,7 @@ function Details({ info }) {
   return html`<${Card} cls="c-info" title="Card details"
       extra=${html`<span class="small dim">${loading ? "" : info.status}</span>
         <${Button} kind="ghost" size="sm" icon="copy" disabled=${loading || info.state === "partial" || !sections.length}
-          onClick=${() => call("card.info_copy")} title="Copy the report">Copy<//>
+          work onClick=${() => call("card.info_copy")} title="Copy the report">Copy<//>
         <${Button} kind="ghost" size="sm" icon="refresh" disabled=${loading}
           onClick=${() => call("card.refresh")} title="Read the card again" />`}>
     ${loading ? html`<div class="c-skel" role="status" aria-label="Reading the card">

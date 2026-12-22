@@ -10,6 +10,9 @@
 @font-face { font-family: "IBM Plex Mono"; font-weight: 500; font-display: swap; src: local("IBM Plex Mono Medium"), url(/fonts/ibm-plex-mono-latin-500-normal.woff2) format("woff2"); }
 
 :root {
+  /* motion, the app's own times and curves (webui/static/css/app.css, PAD-2294) */
+  --dur-fast: 120ms; --dur: 160ms; --dur-slow: 240ms;
+  --ease-out: cubic-bezier(.2,.75,.25,1); --ease-in: cubic-bezier(.4,0,1,1);
   color-scheme: dark;
   --bg: #15171a; --bg-2: #1b1e22; --panel: #22262b; --panel-2: #2a2f35; --panel-3: #323841;
   --line: #333940; --line-2: #414951; --ink: #e9eae7; --ink-2: #b7bbb9; --ink-3: #8b9196;
@@ -32,7 +35,7 @@ body { font-family: var(--sans); font-size: 13px; line-height: 1.4; overflow: hi
 #app.booting[data-rig] { border-top-color: var(--line); }
 .pf-load { position: absolute; top: 0; left: 0; height: 4px; width: 0; z-index: 30;
   background: var(--rig-c, var(--accent)); box-shadow: 0 0 8px var(--rig-c, var(--accent));
-  transition: width .4s ease; pointer-events: none; }
+  transition: width var(--dur-slow) var(--ease-out); pointer-events: none; }
 .pf-load[hidden] { display: none; }
 button { font: inherit; color: inherit; }
 ::-webkit-scrollbar { width: 11px; height: 11px; }
@@ -103,7 +106,7 @@ select.sel { height: 28px; border-radius: 6px; border: 1px solid var(--line-2); 
 .pf-run .boot .w { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pf-run .boot[hidden] { display: none; }
 .pf-run .boot .bar { flex: 0 0 auto; width: 90px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
-.pf-run .boot .bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+.pf-run .boot .bar i { display: block; height: 100%; background: var(--accent); transition: width var(--dur-slow) var(--ease-out); }
 .pf-run .boot .n { flex: 0 0 auto; width: 30px; text-align: right; font: 11px var(--mono); }
 
 /* ---------------------------------------------------------------- artwork */
@@ -230,6 +233,17 @@ select.sel { height: 28px; border-radius: 6px; border: 1px solid var(--line-2); 
 .pf-tip { position: fixed; z-index: 50; pointer-events: none; background: var(--panel); color: var(--ink); border: 1px solid var(--line-2); border-radius: 6px; padding: 6px 9px; font: 11.5px/1.45 var(--mono); white-space: pre; box-shadow: 0 8px 22px rgba(0,0,0,.45); max-width: 440px; }
 .pf-scrim { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 40; }
 .pf-modal { background: var(--panel); border: 1px solid var(--line-2); border-radius: 10px; padding: 16px; width: 360px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 16px 40px rgba(0,0,0,.5); }
+@keyframes pf-fade-in { from { opacity: 0; } }
+@keyframes pf-fade-out { to { opacity: 0; } }
+@keyframes pf-pop-in { from { opacity: 0; transform: scale(.97); } }
+@keyframes pf-pop-out { to { opacity: 0; transform: scale(.97); } }
+.pf-scrim { animation: pf-fade-in var(--dur) var(--ease-out); }
+.pf-modal { animation: pf-pop-in var(--dur) var(--ease-out); }
+.pf-scrim.leaving { animation: pf-fade-out var(--dur-fast) var(--ease-in) forwards; pointer-events: none; }
+.pf-scrim.leaving .pf-modal { animation: pf-pop-out var(--dur-fast) var(--ease-in) forwards; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
+}
 .pf-modal h2 { margin: 0; font: 600 16px var(--cond); }
 .pf-modal input { height: 30px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--bg); color: var(--ink); padding: 0 8px; font: 13px var(--sans); user-select: text; }
 .pf-modal input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
@@ -266,7 +280,7 @@ select.sel { height: 28px; border-radius: 6px; border: 1px solid var(--line-2); 
 .kp-acc { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
 .kp-acc > summary { list-style: none; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; cursor: pointer; font: 600 11px var(--mono); color: var(--key); letter-spacing: .06em; }
 .kp-acc > summary::-webkit-details-marker { display: none; }
-.kp-acc > summary::before { content: ""; width: 0; height: 0; border-left: 6px solid var(--ink-3); border-top: 4px solid transparent; border-bottom: 4px solid transparent; margin-right: 2px; transition: transform .12s; }
+.kp-acc > summary::before { content: ""; width: 0; height: 0; border-left: 6px solid var(--ink-3); border-top: 4px solid transparent; border-bottom: 4px solid transparent; margin-right: 2px; transition: transform var(--dur-fast) var(--ease-out); }
 .kp-acc[open] > summary::before { transform: rotate(90deg); }
 .kp-acc > summary:hover { background: rgba(255,255,255,.04); }
 .kp-kv { display: flex; flex-direction: column; gap: 1px; padding: 2px 8px 8px; }

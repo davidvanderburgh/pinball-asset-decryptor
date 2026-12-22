@@ -11,7 +11,7 @@
 /* the modes */
 .vm-mode { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 6px;
   background: var(--panel); border: 1px solid var(--line); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer;
-  transition: background 120ms cubic-bezier(.2,.75,.25,1), border-color 120ms cubic-bezier(.2,.75,.25,1); }
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
 .vm-mode:hover { background: var(--panel-2); }
 .vm-mode.on { border-color: var(--accent); background: var(--sel); }
 .vm-mode.bad { border-color: var(--err); }
@@ -21,7 +21,7 @@
 .vm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }
 .vm-sprite { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 6px;
   background: var(--panel); border: 1px solid var(--line); color: var(--ink); font: inherit; text-align: left; cursor: pointer;
-  transition: background 120ms cubic-bezier(.2,.75,.25,1), border-color 120ms cubic-bezier(.2,.75,.25,1); min-width: 0; }
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); min-width: 0; }
 .vm-sprite:hover { background: var(--panel-2); }
 .vm-sprite.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .vm-sprite.bad { border-color: var(--err); }
@@ -72,7 +72,7 @@
 .vm-meters { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .vm-meter .row { gap: 4px; align-items: baseline; }
 .vm-bar { height: 6px; border-radius: 999px; background: var(--panel-2); overflow: hidden; margin-top: 6px; }
-.vm-bar > span { display: block; height: 100%; border-radius: 999px; transition: width 180ms cubic-bezier(.2,.75,.25,1); }
+.vm-bar > span { display: block; height: 100%; border-radius: 999px; transition: width var(--dur) var(--ease-out); }
 .vm-bar > .ok { background: var(--ok); } .vm-bar > .warn { background: var(--warn); } .vm-bar > .err { background: var(--err); }
 .vm-meter .ok { color: var(--ok); } .vm-meter .warn { color: var(--warn); } .vm-meter .err { color: var(--err); }
 .vm-cost { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -142,7 +142,7 @@
 .vmp-pads { display: flex; justify-content: center; gap: 8px; flex: 0 0 auto; }
 .vmp-pad { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--line-2);
            background: var(--panel); color: var(--ink); font: 500 13px var(--sans); cursor: pointer; user-select: none; touch-action: none;
-           transition: background .12s cubic-bezier(.2, .75, .25, 1); }
+           transition: background var(--dur-fast) var(--ease-out); }
 .vmp-pad:hover { background: var(--panel-2); }
 .vmp-pad:active { background: var(--panel-3); }
 .vmp-pad.act { min-width: 160px; justify-content: center; }
@@ -191,7 +191,7 @@
 .vmp-bud { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); }
 .vmp-bud .bar { position: relative; height: 4px; border-radius: 2px; background: var(--panel-3); overflow: hidden; }
 .vmp-bud .bar s { position: absolute; top: 0; bottom: 0; width: 1px; margin-left: -0.5px; background: var(--ink-3); opacity: .7; }
-.vmp-bud .bar i { display: block; height: 100%; transition: width .12s cubic-bezier(.2, .75, .25, 1); }
+.vmp-bud .bar i { display: block; height: 100%; transition: width var(--dur-fast) var(--ease-out); }
 .vmp-bud b { font-family: var(--mono); font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; min-width: 112px; text-align: right; }
 .vmp-rec.ok { color: var(--ok); }
 .vmp-rec.bad { color: var(--err); }
@@ -239,7 +239,7 @@ body.vme-resizing, body.vme-scrubbing { cursor: ew-resize !important; user-selec
 
 .vme-layers { padding: 4px 0; }
 .vme-lay { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px 0 12px; font-size: 12px; cursor: default; user-select: none;
-           border-top: 2px solid transparent; transition: background .12s cubic-bezier(.2, .75, .25, 1); }
+           border-top: 2px solid transparent; transition: background var(--dur-fast) var(--ease-out); }
 .vme-lay:hover { background: var(--panel-2); }
 .vme-lay.on { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
 .vme-lay.child { padding-left: 28px; }
@@ -326,7 +326,7 @@ body.vme-resizing, body.vme-scrubbing { cursor: ew-resize !important; user-selec
 
 .vme-scrim { position: fixed; inset: 0; z-index: 900; background: rgba(0, 0, 0, .28); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
 .vme-palette { width: min(560px, 92vw); border-radius: 10px; background: var(--panel); border: 1px solid var(--line-2); box-shadow: 0 18px 48px rgba(0, 0, 0, .45); overflow: hidden;
-               animation: vme-pop .18s cubic-bezier(.2, .75, .25, 1); }
+               animation: vme-pop var(--dur) var(--ease-out); }
 @keyframes vme-pop { from { opacity: 0; transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) { .vme-palette { animation: none; } .vme-lay { transition: none; } }
 .vme-pal-in { width: 100%; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); font: 400 15px var(--sans); padding: 14px 16px; outline: none; }
@@ -352,7 +352,7 @@ body.vme-resizing, body.vme-scrubbing { cursor: ew-resize !important; user-selec
   background: var(--panel, #1b1e24); border: 1px solid var(--line, #2c313a); box-shadow: 0 12px 40px rgba(0,0,0,.45); z-index: 5; }
 .vmp-cal-t { font-weight: 600; }
 .vmp-cal-dots { display: flex; gap: 10px; justify-content: center; }
-.vmp-cal-dots i { width: 14px; height: 14px; border-radius: 50%; background: var(--line, #2c313a); transition: background .08s; }
+.vmp-cal-dots i { width: 14px; height: 14px; border-radius: 50%; background: var(--line, #2c313a); transition: background var(--dur-fast); }
 .vmp-cal-dots i.on { background: var(--ink-3, #7b8494); }
 .vmp-cal-dots i.now { background: var(--accent, #e5483b); }
 
@@ -363,7 +363,7 @@ body.vme-resizing, body.vme-scrubbing { cursor: ew-resize !important; user-selec
 .vme-hud-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
 .vme-hud-tile { height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink-2);
   font: 500 12px var(--sans); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: grab;
-  transition: background 120ms cubic-bezier(.2,.75,.25,1), border-color 120ms cubic-bezier(.2,.75,.25,1); }
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
 .vme-hud-tile:hover { background: var(--panel-2); border-color: var(--line); color: var(--ink); }
 .vme-hud-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .vme-hud-tile.vme-ghost { position: fixed; z-index: 1000; pointer-events: none; opacity: .9; }
@@ -377,12 +377,12 @@ body.vme-resizing, body.vme-scrubbing { cursor: ew-resize !important; user-selec
 .vme-presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .vme-preset { display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 36px; padding: 0 10px; border-radius: 6px;
   border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); font: 500 12px var(--sans); cursor: pointer;
-  transition: background 120ms cubic-bezier(.2,.75,.25,1), border-color 120ms cubic-bezier(.2,.75,.25,1); }
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
 .vme-preset:hover { background: var(--panel-2); }
 .vme-preset.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .vme-preset:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .vme-budget { height: 8px; border-radius: 999px; background: var(--panel-3); overflow: hidden; }
-.vme-budget i { display: block; height: 100%; border-radius: 999px; background: var(--ok); transition: width 180ms cubic-bezier(.2,.75,.25,1); }
+.vme-budget i { display: block; height: 100%; border-radius: 999px; background: var(--ok); transition: width var(--dur) var(--ease-out); }
 .vme-budget.warn i { background: var(--warn); }
 .vme-budget.err i { background: var(--err); }
 .vme-fx { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 28px; }
@@ -403,7 +403,7 @@ body.vme-resizing, body.vme-scrubbing { cursor: ew-resize !important; user-selec
 .vme-kinds-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .vme-kind-card { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 10px 12px 10px; border-radius: 8px;
   border: 1px solid var(--line); background: var(--bg-2); color: var(--ink); cursor: pointer; min-height: 112px;
-  transition: border-color 120ms cubic-bezier(.2,.75,.25,1), background 120ms cubic-bezier(.2,.75,.25,1); }
+  transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out); }
 .vme-kind-card:hover { background: var(--panel-2); }
 .vme-kind-card.on { border-color: var(--accent); background: var(--accent-soft); }
 .vme-kind-card:disabled { opacity: .45; cursor: default; }
@@ -481,10 +481,10 @@ body.vme-resizing, body.vme-scrubbing { cursor: ew-resize !important; user-selec
 .vmt-tour { position: fixed; inset: 0; z-index: 400; pointer-events: auto; }
 .vmt-dim { position: fixed; inset: 0; background: rgba(8, 10, 14, .62); }
 .vmt-spot { position: fixed; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(8, 10, 14, .62), 0 0 0 2px var(--accent) inset;
-  transition: left .22s ease, top .22s ease, width .22s ease, height .22s ease; pointer-events: none; }
+  transition: left var(--dur-slow) var(--ease-out), top var(--dur-slow) var(--ease-out), width var(--dur-slow) var(--ease-out), height var(--dur-slow) var(--ease-out); pointer-events: none; }
 .vmt-card { position: fixed; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 10px;
   background: var(--panel); border: 1px solid var(--line-2); box-shadow: 0 18px 50px rgba(0, 0, 0, .45);
-  transition: left .22s ease, top .22s ease; color: var(--ink); }
+  transition: left var(--dur-slow) var(--ease-out), top var(--dur-slow) var(--ease-out); color: var(--ink); }
 .vmt-head { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .vmt-head .sp { flex: 1; }
 .vmt-ic { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--accent);
@@ -547,7 +547,7 @@ body.vme-resizing, body.vme-scrubbing { cursor: ew-resize !important; user-selec
 /* the History panel: a floating panel under the right end of the toolbar */
 .vmh { position: absolute; z-index: 30; top: 50px; right: 8px; width: min(380px, calc(100% - 16px)); max-height: calc(100% - 96px); display: flex; flex-direction: column;
        border-radius: 10px; background: var(--panel); border: 1px solid var(--line-2); box-shadow: 0 18px 48px rgba(0, 0, 0, .45); overflow: hidden;
-       animation: vme-pop .18s cubic-bezier(.2, .75, .25, 1); }
+       animation: vme-pop var(--dur) var(--ease-out); }
 .vmh-h { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--line); font-size: 15px; flex: 0 0 auto; }
 .vmh-h .sp { flex: 1 1 auto; }
 .vmh-b { display: flex; flex-direction: column; gap: 8px; padding: 12px; min-height: 0; overflow: auto; overscroll-behavior: contain; }

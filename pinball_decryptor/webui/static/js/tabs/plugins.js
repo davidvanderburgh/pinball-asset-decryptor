@@ -71,7 +71,7 @@ function OnThisComputer({ p, s }) {
       <label class="lbl" for=${"plg-ver-" + p.key}>Version</label>
       <${Select} id=${"plg-ver-" + p.key} value=${p.pick} options=${versionOptions(p)} disabled=${off}
         onChange=${(v) => call("plugins.pick", p.key, v)} />
-      <${Button} kind="primary" disabled=${off || same} busy=${!!p.busy}
+      <${Button} kind="primary" disabled=${off || same} busy=${!!p.busy} done=${p.kind === "ok"}
         onClick=${() => call("plugins.install", p.key, p.pick)}>${same ? "Installed"
           : p.installed ? (p.update && p.pick === p.newest ? "Update to " + p.newest : "Install this version") : "Install"}<//>
       ${p.installed ? html`<${Button} disabled=${off} onClick=${() => call("plugins.remove", p.key)}>Remove<//>` : null}
@@ -83,7 +83,7 @@ function OnThisComputer({ p, s }) {
     ${p.releases_state && p.releases_state !== "ok" && p.releases_state !== "loading"
       ? html`<span class="small muted">${p.releases_state} ${(p.releases || []).length > 1 ? "The list shown is the last one read." : "Only " + p.tested + " is offered until the list can be read."}</span>` : null}
     <div class="plg-row">
-      <${Button} size="sm" disabled=${off || p.releases_state === "loading"} busy=${p.releases_state === "loading"}
+      <${Button} size="sm" disabled=${off || p.releases_state === "loading"} busy=${p.releases_state === "loading"} done=${p.releases_state === "ok"}
         onClick=${() => call("plugins.refresh_releases", p.key)}>Check for versions<//>
       <${Button} size="sm" disabled=${off} drop
         title="For a computer that cannot reach gitlab.com: pick the release's two .tar.gz files and its SHA256SUMS, downloaded on another computer"

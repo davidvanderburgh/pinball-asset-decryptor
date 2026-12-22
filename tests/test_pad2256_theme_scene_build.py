@@ -173,3 +173,19 @@ def test_the_runtime_reads_as_many_scene_copies_as_the_write_makes():
     with open(os.path.join(os.path.dirname(__file__), "..", "tools", "spike2_emu", "modes", "sdk",
                            "pad_mode_runtime.c"), encoding="utf-8") as f:
         assert int(re.search(r"SCNV_LINES\s*=?\s*(\d+)", f.read()).group(1)) == SV.MAX_VARIANTS
+
+
+def test_a_spike_3_card_gets_the_theme_s_own_scene_too(tmp_path):
+    p, data, _fill, _icon = _setup(tmp_path)
+    SV.set_picture(p, 2, TREL, None)
+    SV.put_scene_edits(p, 2, {RAD_PATH: {"edits": _move(5)}})
+    built, _s = _build(tmp_path, p, data)
+    assert built is not None and built != data
+    src = tmp_path / "built.radium"
+    src.write_bytes(built)
+    sets = dict(SV.load(p), scenes={RAD_PATH: {2: {"file": str(src)}}})
+    said = []
+    cfg, files = SV.stage(p, sets, b"", lambda _card: data, str(tmp_path / "s3"), live=0x1234,
+                          log=lambda m, *_a: said.append(m), arch="a64")
+    assert len(files) == 1 and open(files[0], "rb").read() == built, said
+    assert os.path.basename(files[0]) in open(cfg).read()

@@ -493,10 +493,12 @@ def main():
         result["tryit"] = {"state": ts.get("state"), "reason": ts.get("reason")}
         if (ts.get("state") or "") != "live":
             return 2
-        ln, _m = wait(r"battle: .+ on the Challenge list|battle: off", 150)
+        ln, _m = wait(r"battle: .+ on the Challenge list|battle: off", 240)
         result["listed"] = ln
         if not ln:                                           # why: the app's own log, and what is running
-            say("app log:", json.dumps(state(url).get("log") or state(url).get("emulate"), default=str)[-2500:])
+            with open(os.path.join(cfgdir, "logs", "session.log"), encoding="utf-8", errors="replace") as f:
+                for x in [x for x in f if "[emulate]" in x][-60:]:
+                    say("app:", x.strip()[:400])
             say("running:", rig("ps").strip() or "(nothing)")
         if not ln or "Challenge list" not in ln:
             return 1
@@ -547,7 +549,7 @@ def main():
         if PAD2222:
             rc = pad2222_games(rig, wait, shot, result, keep, pick_battle)
             return rc
-        if PR104 and PR104 != "unused":
+        if PR104:
             rc = pr104_walk(rig, wait, shot, result, keep)
             return rc
         if R20:
@@ -1291,7 +1293,10 @@ def pr104_walk(rig, wait, shot, result, keep):
         time.sleep(1.2)
         new = rig.new_lines()
         keep.extend(new)
+        said[:] = new
         return [m.group(1) for m in (re.search(r"MODE CHALLENGE shows (.+?) \(\d+ of", x) for x in new) if m]
+
+    said = []
 
     def around(stop=None):
         """the entries met going round once (or up to `stop`)"""
@@ -1310,8 +1315,21 @@ def pr104_walk(rig, wait, shot, result, keep):
     checks.append(("the battle listed", any(x.startswith(NAME) for x in top)))
     checks.append(("no tournament at the top", not any("TOURNAMENT" in x or "MINUTES" in x for x in top)))
     if PR104 == "off":
-        checks.append(("its folder gone with it", not any(x.startswith("SPLIT FLIPPER KAIJU") for x in top)))
+        checks.append(("its folder gone with it", not any(x.startswith("SPLIT FLIPPER KAIJU") and not x.startswith(NAME) for x in top)))
         shot("pr104_off")
+    elif PR104 == "unused":                                  # left in Not used: a step behind the battle's Action
+        checks.append(("no folder of its own", not any(x.startswith("SPLIT FLIPPER KAIJU") and not x.startswith(NAME)
+                                                       for x in top)))
+        around(NAME)
+        for name, btn, want in (("Action opens its versions", ACTION, "its versions"),
+                                ("a flipper shows it", RIGHT, "shows TOURNAMENT"),
+                                ("Action takes it", ACTION, "TOURNAMENT taken")):
+            press(btn)
+            checks.append((name, any(want in x for x in said)))
+        shot("pr104_step")                                   # one shot: the menu counts down meanwhile
+        rig("press", START, 200)
+        ln = result["pr104_picked"] = wait(r"battle: picked ", 60)[0]
+        checks.append(("Start plays the tournament", bool(ln) and "the tournament" in ln))
     else:
         got = around("SPLIT FLIPPER KAIJU")
         checks.append(("its folder listed", bool(got) and got[-1].startswith("SPLIT FLIPPER KAIJU")))

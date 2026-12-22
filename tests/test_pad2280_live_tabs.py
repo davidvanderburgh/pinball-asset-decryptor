@@ -136,6 +136,15 @@ def test_a_stopped_run_closes_the_tab_and_keeps_the_picks(live, tmp_path):
     assert state["incomplete"] and not state["extracted"] and not state["extracting"]
     assert list(_picks(run.folder)) == [B]
     assert w.app._extract_in_the_way(run.folder) is True
+    # the Write window says so before a card is picked, and builds nothing
+    card = tmp_path / "card.raw"
+    card.write_bytes(b"\0" * 4096)
+    w.window.write_upd_var.set(str(card))
+    w.call("ui.select_tab", "write")
+    w.call("write.primary")
+    dlg = w.state("write")["flash_dlg"]
+    assert not dlg["can_build"] and not dlg["build"]
+    assert "stopped before the end" in dlg["cannot_build_reason"]
 
 
 def test_what_the_card_brings_back_joins_a_pick_made_meanwhile(live, tmp_path):

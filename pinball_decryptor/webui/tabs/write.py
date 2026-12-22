@@ -2601,6 +2601,15 @@ class WriteTab(TabService):
         caps = getattr(mfr, "capabilities", None)
         can_build = (not missing and bool(caps is not None
                                           and getattr(caps, "write", False)))
+        if can_build:
+            # PAD-2280: an image built earlier can still be written
+            from ...core import extract_feed
+            if extract_feed.is_incomplete(self.write_assets_var.get().strip()):
+                can_build = False
+                reason = (
+                    "The last Extract into this folder was stopped before the "
+                    "end, so some of the card's files are missing. Extract the "
+                    "card again first.\n\nThe replacements you chose are kept.")
         initial = target if (target and os.path.isfile(target)) else None
         mfr_key = getattr(mfr, "key", "")
         choices = self._saved_flash_choices.get(mfr_key)

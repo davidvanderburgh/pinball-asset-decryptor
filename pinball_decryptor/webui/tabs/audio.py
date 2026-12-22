@@ -604,6 +604,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._foreign_notes = {}
         self._rep_names = {}
         self._rep_names_dir = ""
+        self._renames_seen = 0      # PAD-2260: how far slot_rename.since was read
         self._status_base = ""
         self._visible_rels = []
         self._row_index = {}
@@ -1101,10 +1102,22 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
     def _populate_after_scan(self, slots, scan_id, scan_dir, cats=None,
                              offer=None, uses=None, variants=None,
                              req_why="", parts=None):
-        from ...core import staged_changes
+        from ...core import slot_rename, staged_changes
         if self._scan_id != scan_id:
             return
         self._set_scanning(False)
+        # PAD-2260: what Auto-name renamed keeps its settings, and a file renamed while the
+        # scan ran is shown under the name it has now
+        self._follow_renames()
+        renames, self._renames_seen = slot_rename.since(scan_dir, 0)
+        if renames:
+            for s in slots:
+                new = renames.get(s.rel_path)
+                if new:
+                    s.rel_path, s.abs_path = new, os.path.join(scan_dir, *new.split("/"))
+            cats, offer, uses, variants, parts = (
+                slot_rename.move_all(x, renames) for x in (cats, offer, uses, variants, parts))
+        lost = None
         self._cats = cats or {}
         try:
             from ...core import audio_categories as _ac
@@ -1143,6 +1156,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         persisted_cut = bool(self.audio_cut_var.get())
         if scan_dir != self._scan_dir:
             staged = self._load_staged_changes(scan_dir)
+            lost = slot_rename.lost_modes(staged, self._by_rel)
             self._assign = staged_changes.live_assignments(
                 staged.get("audio"), self._by_rel)
             self._missing = staged_changes.missing_picks(
@@ -1254,6 +1268,89 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         announce = getattr(self.window, "audio_scanned", None)
         if announce is not None:
             announce(scan_dir)
+        if lost:
+            self._after(0, lambda: self._offer_lost_modes(scan_id, lost))
+
+    def _offer_lost_modes(self, scan_id, lost):
+        """PAD-2260: earlier versions left a sound's music modes behind when they renamed it.
+        *lost* is :func:`.slot_rename.lost_modes`' find in the project just opened: ask once
+        whether to put them back."""
+        from ...core import slot_rename, staged_changes
+        if self._scan_id != scan_id or not self._scan_dir:
+            return
+        if lost["gone"]:
+            self.log("Replace Audio: %d music mode file(s) of renamed sounds can't be found, so "
+                     "they can't be put back:\n        %s%s"
+                     % (len(lost["gone"]), "\n        ".join(lost["gone"][:6]),
+                        "\n        ..." if len(lost["gone"]) > 6 else ""), "warning")
+        if not lost["sounds"]:
+            return
+        n = len(lost["sounds"])
+        yes = compat.messagebox.askyesno(
+            "Put music modes back?",
+            "%d sound(s) lost their music modes when an earlier version of the app renamed "
+            "them.\n\nPut the music modes back?" % n)
+        if self._scan_id != scan_id or not self._scan_dir:
+            return                              # another project was opened meanwhile
+        folder = self._scan_dir
+        data = staged_changes.load(folder)
+        now = slot_rename.lost_modes(data, self._by_rel)
+        if not now:
+            return
+        slot_rename.restore_modes(data, now, put_back=yes)
+        try:
+            staged_changes.save(folder, data, strict=True)
+        except OSError as e:
+            self.log("Replace Audio: couldn't save the music modes (%s)." % e, "error")
+            return
+        if yes:
+            self.log("Replace Audio: put the music modes back on %d sound(s): %s"
+                     % (n, ", ".join(r.rpartition("/")[2] for r in lost["sounds"])), "success")
+            self._scan_dir = ""                 # read the project again
+            self._scan_async()
+
+    def _follow_renames(self):
+        """Move what this tab holds to the names Auto-name, Music ID or the saved names gave
+        its sounds since it last looked (PAD-2260). Returns whether any moved."""
+        from ...core import slot_rename
+        if not self._scan_dir:
+            return False
+        renames, self._renames_seen = slot_rename.since(self._scan_dir, self._renames_seen)
+        renames = {old: new for old, new in renames.items() if old in self._by_rel}
+        self._move_rels(renames)
+        return bool(renames)
+
+    def _move_rels(self, renames):
+        """Everything this tab holds about the sounds in *renames* (``{old_rel: new_rel}``),
+        under their new names. A new per-sound setting belongs in here."""
+        from ...core import slot_rename
+        if not renames:
+            return
+        for old, new in renames.items():
+            slot = self._by_rel.get(old)
+            if slot is not None:
+                slot.rel_path = new
+                slot.abs_path = os.path.join(self._scan_dir, *new.split("/"))
+        dicts = [self._by_rel, self._assign, self._missing, self._loop, self._keep, self._level,
+                 self._eq, self._modes, self._mode_levels, self._turns, self._turn_levels,
+                 self._mode_turns, self._mode_random, self._mode_turn_levels, self._mode_eqs,
+                 self._cats, self._uses, self._variants, self._rep_names]
+        for snap in ((self._profiles or {}).get("sets") or {}).values():
+            dicts.extend(snap.values())
+        for d in dicts:
+            slot_rename.move_keys(d, renames)
+        for name in ("_random", "_songs", "_changed", "_foreign", "_twins", "_parts", "_sm_offer",
+                     "_juke_rep", "_rep_mode", "_current_rel", "_reveal_rel"):
+            setattr(self, name, slot_rename.move_all(getattr(self, name), renames))
+        for name in ("_keep_whole", "_cut_rels", "_sel"):
+            setattr(self, name, slot_rename.move_items(getattr(self, name), renames))
+        for _label, _dur, rels in (self._dup_groups or ()):
+            rels[:] = [renames.get(r, r) for r in rels]
+        # a sound of the project can be another one's replacement
+        for name in ("_assign", "_missing", "_modes", "_turns", "_mode_turns", "_attract",
+                     "_shots", "_juke"):
+            setattr(self, name, slot_rename.move_paths(getattr(self, name), self._scan_dir,
+                                                       renames))
 
     def _common_prefix(self):
         """The folder most slots share ("audio/" on a Stern extract), so the
@@ -1590,6 +1687,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         if not (self._scan_dir and self._norm(self._scan_dir)
                 == self._norm(assets_dir)):
             return
+        if self._follow_renames():              # PAD-2260: Auto-name is still at it
+            self._refresh_list()
         data = staged_changes.load(assets_dir)
         # Simon (2026-12-21): a pick whose file can't be reached stays recorded
         for rel in [r for r in self._missing if r in self._assign]:
@@ -6348,7 +6447,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         if md5 and not new_label and new_cat != cur_cat:
             # the name was cleared but the Type the user picked stays
             name_memory.remember_category(md5, new_cat)
-        self._repoint_baseline({rel: new_rel})
+        self._settings_follow({rel: new_rel})
         self._callouts_follow({rel: new_rel}, {new_rel: words})
         self._sel = [new_rel]
         self._refresh_type_filter()
@@ -6472,11 +6571,10 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
     def _rename_slot(self, rel, new_label, new_cat):
         """Rename decode slot *rel* on disk to ``<prefix> - <new_label>``
         (bare prefix when blank), remember the name and Type against its
-        factory hash, and move every per-slot setting to the new rel.
-        Returns ``(new_rel, md5)`` (md5 None when nothing was remembered);
-        raises OSError when the target exists or the move fails.  The caller
-        re-points the extract baseline (:meth:`_repoint_baseline`) and
-        repaints the list."""
+        factory hash. Returns ``(new_rel, md5)`` (md5 None when nothing was
+        remembered); raises OSError when the target exists or the move
+        fails.  The caller moves the settings (:meth:`_settings_follow`) of
+        all it renamed and repaints the list."""
         from ...core import name_memory
         from ...core.audio_slots import replace_with_retry
         slot = self._by_rel[rel]
@@ -6503,45 +6601,32 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                 self.log(
                     "Replace Audio: couldn't remember \"%s\" for future "
                     "extracts (%s)." % (new_label, e), "error")
-        # PAD-984: and what the tab read about the slot when it loaded (the
-        # Requests count, the variants note): the bytes and idx are unchanged
-        for d in (self._assign, self._loop, self._keep, self._cats,
-                  self._level, self._uses or {}, self._variants or {}):
-            if rel in d:
-                d[new_rel] = d.pop(rel)
-        if rel in self._changed:
-            self._changed.discard(rel)
-            self._changed.add(new_rel)
-        self._keep_whole = [new_rel if r == rel else r
-                            for r in self._keep_whole]
-        self._cut_rels = [new_rel if r == rel else r for r in self._cut_rels]
+        self._cats.pop(rel, None)
         self._cats[new_rel] = new_cat
         slot.rel_path = new_rel
         slot.abs_path = dst
         self._by_rel.pop(rel, None)
         self._by_rel[new_rel] = slot
-        for _label, _dur, rels in (self._dup_groups or ()):
-            for i, r in enumerate(rels):
-                if r == rel:
-                    rels[i] = new_rel
         if self._current_rel == rel:
             self._clear_preview()
         return new_rel, md5
 
-    def _repoint_baseline(self, renames):
-        """Re-point the extract baseline at renamed files (bytes unchanged),
-        so they don't read as "changed on disk"."""
-        from ...core.checksums import rename_in_baseline
+    def _settings_follow(self, renames):
+        """The sounds in *renames* were renamed (:meth:`_rename_slot`): move
+        every setting they have, in this tab and in the project, and the
+        extract baseline, so they don't read as "changed on disk"."""
+        from ...core import slot_rename
         if not renames:
             return
+        self._move_rels(renames)
         try:
-            rename_in_baseline(self._scan_dir, renames)
+            slot_rename.renamed(self._scan_dir, renames)
         except OSError as e:
             self.log(
-                "Replace Audio: renamed the file, but couldn't re-point the "
-                "extract baseline (%s) — the slot will read as \"changed on "
-                "disk\" until the next Extract, even though its audio is "
-                "untouched." % e, "error")
+                "Replace Audio: renamed the sound, but couldn't update the "
+                "project's records (%s). It can show as \"changed on disk\" "
+                "until the next Extract; its audio is untouched." % e,
+                "error")
 
     # ------------------------------------------------------------------
     # More > Rename from callouts.csv (PAD-894)
@@ -6665,14 +6750,13 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             renames[rel] = new_rel
             row[file_key] = new_rel.rpartition("/")[2]
             forgot += not md5
-        self._repoint_baseline(renames)
+        self._settings_follow(renames)
         if renames:
             try:
                 callouts.save()
             except OSError as e:
                 self.log("Replace Audio: renamed the sounds, but couldn't "
                          "update %s (%s)." % (CALLOUTS_CSV, e), "error")
-            self._sel = [renames.get(r, r) for r in self._sel]
             self._refresh_type_filter()
             self._refresh_list()
             self._on_select(None)
@@ -6831,9 +6915,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                 failed.append("%s: %s" % (rel, e))
                 continue
             renames[rel] = new_rel
-        self._repoint_baseline(renames)
+        self._settings_follow(renames)
         if renames:
-            self._sel = [renames.get(r, r) for r in self._sel]
+            self._callouts_follow(renames)      # their comments too
             self._save_staged_changes()
         for line in failed:
             self.log("Replace Audio: couldn't rename %s" % line, "error")

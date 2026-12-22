@@ -600,35 +600,30 @@ class MusicIdPipeline(BasePipeline):
         return n
 
     def _rename(self, rows):
+        from .slot_rename import Batch
         n = 0
-        renames = {}            # old_rel -> new_rel, to re-point the baseline
-        for k, (rel, title, artist, score) in enumerate(rows):
-            if not title or score < self.min_score:
-                continue
-            src = os.path.join(self.assets_dir, rel)
-            d, base = os.path.split(rel)
-            stem, ext = os.path.splitext(base)
-            label = "%s - %s" % (artist, title) if artist else title
-            new_base = "%s - %s%s" % (stem, _sanitize(label), ext)
-            new_rel = os.path.join(d, new_base) if d else new_base
-            dst = os.path.join(self.assets_dir, new_rel)
-            if os.path.abspath(dst) == os.path.abspath(src):
-                continue
-            if os.path.exists(dst):
-                self._log("  skip rename %s: target exists" % rel, "info")
-                continue
-            try:
-                os.replace(src, dst)
-                new_rel_fs = new_rel.replace("\\", "/")
-                rows[k] = (new_rel_fs, title, artist, score)
-                renames[rel.replace("\\", "/")] = new_rel_fs
-                n += 1
-            except OSError as e:
-                self._log("  rename failed %s: %s" % (rel, e), "error")
-        # The rename moves the WAV after Extract wrote .checksums.md5, so
-        # re-point the baseline to the new names (bytes unchanged) — else the
-        # Replace-Audio tab flags every auto-named track as "changed on disk".
-        if renames:
-            from .checksums import rename_in_baseline
-            rename_in_baseline(self.assets_dir, renames)
+        # the baseline and everything set on a sound move with it (PAD-2260)
+        with Batch(self.assets_dir) as batch:
+            for k, (rel, title, artist, score) in enumerate(rows):
+                if not title or score < self.min_score:
+                    continue
+                src = os.path.join(self.assets_dir, rel)
+                d, base = os.path.split(rel)
+                stem, ext = os.path.splitext(base)
+                label = "%s - %s" % (artist, title) if artist else title
+                new_base = "%s - %s%s" % (stem, _sanitize(label), ext)
+                new_rel = os.path.join(d, new_base) if d else new_base
+                dst = os.path.join(self.assets_dir, new_rel)
+                if os.path.abspath(dst) == os.path.abspath(src):
+                    continue
+                if os.path.exists(dst):
+                    self._log("  skip rename %s: target exists" % rel, "info")
+                    continue
+                try:
+                    new_rel_fs = new_rel.replace("\\", "/")
+                    batch.rename(rel, new_rel_fs)
+                    rows[k] = (new_rel_fs, title, artist, score)
+                    n += 1
+                except OSError as e:
+                    self._log("  rename failed %s: %s" % (rel, e), "error")
         return n

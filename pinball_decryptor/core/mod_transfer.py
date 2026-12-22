@@ -1922,6 +1922,19 @@ def _plan_own_clips(source_dir, target_dir, saved, to_target=None):
     return matched, dropped
 
 
+def _loose_sound_settings(saved, sm):
+    """The sounds *saved* has a loudness, an EQ or a mark for, but neither a replacement nor
+    music mode files (*sm*, its :func:`staged_changes.sound_modes_of`)."""
+    rels = {r for k in ("audio_levels", "audio_eq") for r, v in (saved.get(k) or {}).items() if v}
+    rels.update(r for r in saved.get("jukebox_music") or () if isinstance(r, str))
+    prof = saved.get(_PROFILES_KEY)
+    sets = prof.get("sets") if isinstance(prof, dict) else None
+    for s in (sets.values() if isinstance(sets, dict) else ()):
+        for part in (s.values() if isinstance(s, dict) else ()):
+            rels.update(part if isinstance(part, dict) else ())
+    return sorted(rels - set(saved.get("audio") or ()) - set((sm or {}).get("slots") or ()))
+
+
 def plan_transfer(source_dir, target_dir, saved=None, src_text_rows=None,
                   log_cb=None):
     """Compute a reconciliation plan moving *source_dir*'s mods onto
@@ -1955,13 +1968,17 @@ def plan_transfer(source_dir, target_dir, saved=None, src_text_rows=None,
     # PAD-494: a sound's music mode files follow it as its replacement does
     sm = staged_changes.sound_modes_of(saved)
     index = None
-    if sm and saved.get("audio"):
+    loose = _loose_sound_settings(saved, sm)
+    if (sm and saved.get("audio")) or loose:
         index = _audio_index(target_dir, log_cb or (lambda *_a, **_k: None))
     a_matched, a_remapped, a_flagged, a_dropped = _plan_audio(
         source_dir, target_dir, saved.get("audio"), log_cb=log_cb, index=index)
     m_matched, m_remapped, m_flagged, m_dropped = _plan_audio(
         source_dir, target_dir, (sm or {}).get("slots"), log_cb=log_cb,
         index=index)
+    # PAD-2260: and so do the loudness, EQ and marks of a sound with neither
+    s_matched, s_remapped, _s_flagged, _s_dropped = _plan_audio(
+        source_dir, target_dir, dict.fromkeys(loose), log_cb=None, index=index)
     # PAD-2209: a mode's own clip is made again from the clip it copies, not looked up by its own name (the
     # new version has no file of that name: the old project made it)
     o_matched, o_dropped = _plan_own_clips(source_dir, target_dir, saved, to_target)
@@ -1999,7 +2016,10 @@ def plan_transfer(source_dir, target_dir, saved=None, src_text_rows=None,
                            # PAD-641: the flipper buttons' sounds in attract (no slot: as they are)
                            "attract": list((sm or {}).get("attract") or []),
                            "attract_gap": (sm or {}).get("attract_gap") or 0,
-                           "attract_eqs": dict((sm or {}).get("attract_eqs") or {})},   # PAD-1781
+                           "attract_eqs": dict((sm or {}).get("attract_eqs") or {}),    # PAD-1781
+                           # PAD-945: the sounds on the shots of the game's modes (no slot either)
+                           "shots": list((sm or {}).get("shots") or [])},
+        "sound_settings": {"matched": s_matched + s_remapped},      # PAD-2260
         "toggles": {k: saved[k] for k in _TOGGLE_KEYS if k in saved},
         "defaults": {k: dict(saved[k]) for k in _MERGE_KEYS
                      if isinstance(saved.get(k), dict) and saved[k]},
@@ -2535,6 +2555,19 @@ def apply_transfer(source_dir, target_dir, plan, include_flagged=False,
     if include_flagged:
         for e in sm_plan.get("flagged") or ():
             carried.setdefault(e["src_rel"], [e.get("tgt_rel") or e["src_rel"]])
+    for e in (plan.get("sound_settings") or {}).get("matched") or ():
+        carried.setdefault(e["src_rel"], [e["tgt_rel"]])
+    # PAD-2260: a sound with no replacement of its own keeps its loudness, EQ and "Cut" tick too,
+    # where the new version's has none yet
+    for src_rel, rels in carried.items():
+        for rel in rels:
+            if rel in record["audio"]:
+                continue
+            for src, dst in ((src_levels, tgt_levels), (src_eq, tgt_eq)):
+                if src.get(src_rel):
+                    dst.setdefault(rel, src[src_rel])
+            if src_rel in src_cut and rel not in tgt_cut:
+                tgt_cut.append(rel)
     if src_saved.get(_PROFILES_KEY):
         prof = _profiles.carry(src_saved[_PROFILES_KEY], tgt.get(_PROFILES_KEY), carried)
         if prof:
@@ -2719,6 +2752,8 @@ def _apply_sound_modes(tgt, plan, record, prior, include_flagged):
             rec["attract_gap"] = sm["attract_gap"]
         if sm.get("attract_eqs"):
             rec["attract_eqs"] = dict(sm["attract_eqs"])       # PAD-1781
+    if sm.get("shots"):
+        rec["shots"] = list(sm["shots"])
     for e in entries:
         rec["slots"][e["tgt_rel"]] = dict(e["repl"])
         if e["src_rel"] in (sm.get("random") or ()):
@@ -2730,7 +2765,7 @@ def _apply_sound_modes(tgt, plan, record, prior, include_flagged):
         if eqs.get(e["src_rel"]):
             rec["eqs"][e["tgt_rel"]] = dict(eqs[e["src_rel"]])
         record[_SOUND_MODES_KEY][e["tgt_rel"]] = dict(e["repl"])
-    if rec["slots"] or any(rec["names"]) or rec.get("attract"):
+    if rec["slots"] or any(rec["names"]) or rec.get("attract") or rec.get("shots"):
         staged_changes.merge_sound_modes(tgt, rec)
     n = 0
     stale = prior.get(_SOUND_MODES_KEY) or {}
@@ -2753,6 +2788,6 @@ def _apply_sound_modes(tgt, plan, record, prior, include_flagged):
             here["eqs"] = {r: v for r, v in (here.get("eqs") or {}).items()
                            if v and r in here["slots"]}
         if not here["slots"] and not any(here.get("names") or []) \
-                and not here.get("turns"):
+                and not here.get("turns") and not here.get("attract") and not here.get("shots"):
             tgt.pop(_SOUND_MODES_KEY, None)
     return n

@@ -246,48 +246,48 @@ def apply_saved_names(assets_dir, log=None):
     Walks the extract *baseline* (rel -> factory md5) rather than the disk, so
     matching is pure dictionary lookups — no hashing, no file reads.  Renames
     ``<prefix>[ - old label].ext`` to ``<prefix> - <label>.ext`` (overriding a
-    Sound-Test / Whisper name: the user's correction wins), re-points the
-    baseline, and returns the count renamed."""
+    Sound-Test / Whisper name: the user's correction wins), with everything
+    set on the sound (core/slot_rename), and returns the count renamed."""
     names = load()
     if not names:
         return 0
-    from .checksums import read_baseline_any, rename_in_baseline
+    from .checksums import read_baseline_any
+    from .slot_rename import Batch
     try:
         baseline = read_baseline_any(assets_dir) or {}
     except Exception:
         baseline = {}
-    renames = {}
-    for rel, md5 in baseline.items():
-        label = names.get(str(md5).lower())
-        if not label:
-            continue
-        parts = split_decode_name(rel.rpartition("/")[2])
-        if parts is None:
-            continue
-        prefix, cur_label, ext = parts
-        src = os.path.join(assets_dir, *rel.split("/"))
-        label = fit_label(os.path.dirname(src), prefix, label, ext)
-        if not label or cur_label == label:
-            continue
-        if not os.path.isfile(src):
-            continue
-        folder = rel.rpartition("/")[0]
-        new_base = "%s - %s%s" % (prefix, label, ext)
-        new_rel = (folder + "/" + new_base) if folder else new_base
-        dst = os.path.join(assets_dir, *new_rel.split("/"))
-        if clashes(src, dst):
-            if log:
-                log("  skip saved name for %s: target exists" % rel, "info")
-            continue
-        try:
-            os.replace(src, dst)
-            renames[rel] = new_rel
-        except OSError as e:
-            if log:
-                log("  saved-name rename failed for %s: %s" % (rel, e),
-                    "error")
+    with Batch(assets_dir) as batch:
+        for rel, md5 in baseline.items():
+            label = names.get(str(md5).lower())
+            if not label:
+                continue
+            parts = split_decode_name(rel.rpartition("/")[2])
+            if parts is None:
+                continue
+            prefix, cur_label, ext = parts
+            src = os.path.join(assets_dir, *rel.split("/"))
+            label = fit_label(os.path.dirname(src), prefix, label, ext)
+            if not label or cur_label == label:
+                continue
+            if not os.path.isfile(src):
+                continue
+            folder = rel.rpartition("/")[0]
+            new_base = "%s - %s%s" % (prefix, label, ext)
+            new_rel = (folder + "/" + new_base) if folder else new_base
+            dst = os.path.join(assets_dir, *new_rel.split("/"))
+            if clashes(src, dst):
+                if log:
+                    log("  skip saved name for %s: target exists" % rel, "info")
+                continue
+            try:
+                batch.rename(rel, new_rel)
+            except OSError as e:
+                if log:
+                    log("  saved-name rename failed for %s: %s" % (rel, e),
+                        "error")
+    renames = batch.done
     if renames:
-        rename_in_baseline(assets_dir, renames)
         if log:
             log("Applied %d saved name(s) from earlier renames — those "
                 "files skip transcription." % len(renames), "success")

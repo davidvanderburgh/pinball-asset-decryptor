@@ -547,6 +547,7 @@ SETTINGS_LEFT = {
     "wifi_qr": "private: the Wi-Fi's name and password",
     "pokemon_pools": "written into the game program itself; not proven safe to write a second time over a card "
                      "already written with them",
+    "jukebox_music": "the game songs a jukebox off Stern plays in place of: only Stern cards carry their settings",
     "totan_remake": "a Pedretti setting: only Stern cards carry their settings",
 }
 #: the project folders a settings bundle carries (the lights' recordings: no picture, clip or sound)

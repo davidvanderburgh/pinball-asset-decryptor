@@ -33,6 +33,7 @@ enum { FHOLD_FLIPPERS = 0, FHOLD_ACTION = 91, FHOLD_NONE = 92 };
 static int msel_takeover, backs, act, fhold_side, frame_on, frame_m_g, frame_released, frame_sub;
 static char frame_path[64];
 static unsigned flist_l, flist_r, frame_ours_g;
+static struct { int open; } fver;                          /* PAD-2078 round 20: the version step */
 static int frame_backs(void) { return backs; }
 static unsigned frame_act_id(void) { return act; }
 static int sty_menu_up(void) { return 0; }
@@ -62,12 +63,15 @@ int main(void)
     fhold_side = FHOLD_NONE; backs = 1; at("back step", 2);
     flist_l = flist_r = act = backs = 0; msel_takeover = 1; at("whole menu", 2);
     frame_path[0] = 'A'; at("in a folder", 2);
+    frame_path[0] = 0; msel_takeover = 0; at("out again", 2);
+    fver.open = 1; at("version step", 2);                  /* the flippers walk the versions: both are the step's */
     return 0;
 }
 """
     assert _run(tmp_path, code)[:-1] == [
         "first 0 1", "middle 1 1", "last 1 0", "held 1 1", "no hold 1 0", "action unknown 1 0", "action 1 1",
-        "back step 1 1", "whole menu 1 1", "in a folder 1 1"]
+        "back step 1 1", "whole menu 1 1", "in a folder 1 1",
+        "out again 1 0", "version step 1 1"]
 
 
 @needs_cc
@@ -140,21 +144,22 @@ def test_a_challenge_flag_left_by_the_menu_is_cleared(tmp_path):
     code = """#include <stdio.h>
 static unsigned long frame_ms, now_ms; static long frame_game_flag_set; static int frame_pick, own_pending = -1, unpicked;
 static struct { char name[4]; } own_challenge[1]; static struct { unsigned long ms; } fcoop;
-static int frame_on, frame_folder, frame_shows_folder, frame_shows_hold, frame_shows_coop, frame_help_now, frame_shows_back;
+static int ver_resets, frame_on, frame_folder, frame_shows_folder, frame_shows_hold, frame_shows_coop, frame_help_now, frame_shows_back;
 static char frame_path[4];
 #define say(...) ((void)0)
 static unsigned long pm_ms(void) { return now_ms; }
 static void frame_game_unpick(unsigned l) { (void)l; unpicked++; frame_game_flag_set = 0; }
+static void frame_ver_reset(const char *w) { (void)w; ver_resets++; }   /* PAD-2078 round 20: the version step */
 """ + _lift(src, "static void challenge_frame_stale(") + r"""
 int main(void)
 {
     frame_game_flag_set = 77; challenge_frame_stale(); printf("%d\n", unpicked);
     frame_ms = 1; now_ms = 2000; challenge_frame_stale(); printf("%d\n", unpicked);
-    now_ms = 9000; challenge_frame_stale(); challenge_frame_stale(); printf("%d\n", unpicked);
+    now_ms = 9000; frame_pick = 1; challenge_frame_stale(); challenge_frame_stale(); printf("%d %d\n", unpicked, ver_resets);
     return 0;
 }
 """
-    assert _run(tmp_path, code)[:-1] == ["0", "0", "1"]
+    assert _run(tmp_path, code)[:-1] == ["0", "0", "1 1"]
 
 
 # ---- the layout file ----

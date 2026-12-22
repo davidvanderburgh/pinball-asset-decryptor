@@ -158,13 +158,114 @@ OWN_KEY = "_own"
 OWN_BOX_KEY = "_own_box"
 
 
+class ThemeDir(str):
+    """PAD-2256: the project folder as one theme (2 and up) sees it. Every function here that takes the project
+    folder takes one of these too, and then reads and writes the scene edits of that theme (kept in its own record,
+    ``scene_variants.scene_edits``), never theme 1's ``scene_edits.json``. It is the folder's path in every other way:
+    joined to a file name it is a plain path, so the pictures and the scenes are the project's."""
+
+    def __new__(cls, project, n):
+        self = super().__new__(cls, project)
+        self.project, self.theme = str(project), int(n)
+        return self
+
+    def scene_looks(self):
+        """The theme's own colors for added pictures and lines of text (``core.colour_profile`` asks)."""
+        from . import scene_variants
+        return scene_variants.scene_looks(self.project, self.theme)
+
+
+def project_of(assets_dir):
+    """The project folder itself, for a :class:`ThemeDir` too."""
+    return assets_dir.project if isinstance(assets_dir, ThemeDir) else assets_dir
+
+
+def theme_dir(assets_dir, n):
+    """*assets_dir* as theme *n* sees it (theme 1 is the project itself)."""
+    return ThemeDir(project_of(assets_dir), n) if assets_dir and int(n or 1) >= 2 else project_of(assets_dir)
+
+
+def has_own(assets_dir, card):
+    """Does the theme *assets_dir* (:class:`ThemeDir`) have its own version of scene *card*?"""
+    from . import scene_variants
+    return isinstance(assets_dir, ThemeDir) and card in scene_variants.scene_edits(assets_dir.project,
+                                                                                    assets_dir.theme)
+
+
+def own_copy(theme, card):
+    """Give *theme* (:class:`ThemeDir`) its own version of scene *card*, as theme 1 has it now: from then on each is
+    edited alone. False when it has one already."""
+    from . import scene_variants
+    if has_own(theme, card):
+        return False
+    first = _raw(theme.project) or {}
+    src = {"edits": copy.deepcopy(first.get(card) or [])}
+    for key, name in ((OWN_KEY, "own"), (OWN_BOX_KEY, "own_box")):
+        if src["edits"] and (first.get(key) or {}).get(card):
+            src[name] = copy.deepcopy(first[key][card])
+    scenes = dict(scene_variants.scene_edits(theme.project, theme.theme))
+    scenes[card] = src
+    scene_variants.put_scene_edits(theme.project, theme.theme, scenes)
+    was = _carried_load(theme.project)
+    now = _carried_load(theme)
+    for k in ("carried", "states"):
+        if card in was[k]:
+            now[k][card] = copy.deepcopy(was[k][card])
+    for k in ("trees", "rev"):
+        if k in was and k not in now:
+            now[k] = was[k]
+    _carried_save(theme, now)
+    return True
+
+
+def _whose(assets_dir, card):
+    """Whose edits scene *card* is drawn and built with in *assets_dir*: a theme's own where it has its own copy of
+    the scene, else theme 1's."""
+    if isinstance(assets_dir, ThemeDir):
+        from . import scene_variants
+        if card not in scene_variants.scene_edits(assets_dir.project, assets_dir.theme):
+            return assets_dir.project
+    return assets_dir
+
+
+def _put_raw(assets_dir, data):
+    """Keep *data* (:func:`_raw`'s shape, or None: nothing) as *assets_dir*'s edits."""
+    path = path_of(assets_dir)
+    if data is None:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1, sort_keys=True)
+
+
 def _raw(assets_dir):
+    if isinstance(assets_dir, ThemeDir):
+        from . import scene_variants
+        return _theme_raw(scene_variants.scene_edits(assets_dir.project, assets_dir.theme))
     try:
         with open(path_of(assets_dir), "r", encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
+
+
+def _theme_raw(own):
+    """A theme's own scenes (``scene_variants.scene_edits``) as the file of theme 1's holds its."""
+    if not own:
+        return None
+    data = {FIT_KEY: 1, OWN_KEY: {}, OWN_BOX_KEY: {}}
+    for card, src in own.items():
+        data[card] = copy.deepcopy(src.get("edits") or [])
+        if src.get("own"):
+            data[OWN_KEY][card] = list(src["own"])
+        if src.get("own_box"):
+            data[OWN_BOX_KEY][card] = dict(src["own_box"])
+    return data
 
 
 def load(assets_dir):
@@ -202,7 +303,7 @@ def own_size_nodes(assets_dir, card):
     at its own size, so the layout stays as it was built (PAD-981: DoomWalrus666's Battle
     Select grid and portraits, centred by hand, came out shrunk and shifted).  A node whose
     edits are reset is fitted like any other."""
-    data = _raw(assets_dir)
+    data = _raw(_whose(assets_dir, card))
     own = set(_own_of(data).get(card) or ())
     return frozenset(own & _laid_out((data or {}).get(card))) if own else frozenset()
 
@@ -212,6 +313,7 @@ def own_boxes(assets_dir, card):
     their layout was made, each with the size of the picture it was made over (PAD-1301,
     :data:`OWN_BOX_KEY`): a picture of another size is fitted and centred in that box, the way
     the layout's own picture filled it."""
+    assets_dir = _whose(assets_dir, card)
     data = _raw(assets_dir) or {}
     got = data.get(OWN_BOX_KEY) if isinstance(data.get(OWN_BOX_KEY), dict) else {}
     boxes = got.get(card) if isinstance(got.get(card), dict) else {}
@@ -244,7 +346,11 @@ def placed_rels(assets_dir):
     except Exception:                                   # noqa: BLE001
         return frozenset()
     got = data.get(PLACE_KEY)
-    return frozenset(r for r in got if isinstance(r, str)) if isinstance(got, list) else frozenset()
+    rels = frozenset(r for r in got if isinstance(r, str)) if isinstance(got, list) else frozenset()
+    if isinstance(assets_dir, ThemeDir):                # PAD-2256: and those a loaded file placed in the theme
+        from . import scene_variants
+        rels |= scene_variants.placed_pictures(assets_dir.project, assets_dir.theme)
+    return rels
 
 
 def texture_offsets(assets_dir, card, rels):
@@ -298,8 +404,11 @@ def pin_own_boxes(assets_dir, boxes):
     if not changed:
         return
     data[OWN_BOX_KEY] = {k: v for k, v in have.items() if v}
-    with open(path_of(assets_dir), "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=1, sort_keys=True)
+    if isinstance(assets_dir, ThemeDir):
+        _theme_save(assets_dir, {k: v for k, v in data.items() if not k.startswith("_")},
+                    data.get(OWN_KEY) or {}, data[OWN_BOX_KEY])
+    else:
+        _put_raw(assets_dir, data)
 
 
 def mark_own(man, nodes, boxes=None):
@@ -339,37 +448,50 @@ def placed_man_nodes(man, assets_dir, rels=None):
     return frozenset(out)
 
 
+def _theme_save(theme, edits, own, boxes):
+    """Keep *edits* (``{card: ops}``) as the theme's own scenes. A scene the theme has a copy of stays its own when
+    its edits are all taken off (``[]``: the game's own scene, whatever theme 1 does to it): only
+    ``scene_variants.drop_scene_edits`` gives it back to theme 1."""
+    from . import scene_variants
+    got = {}
+    for card in set(edits) | set(scene_variants.scene_edits(theme.project, theme.theme)):
+        src = {"edits": edits.get(card) or []}
+        if src["edits"] and own.get(card):
+            src["own"] = list(own[card])
+            if boxes.get(card):
+                src["own_box"] = {str(k): list(v) for k, v in boxes[card].items()}
+        got[card] = src
+    scene_variants.put_scene_edits(theme.project, theme.theme, got)
+
+
 def save(assets_dir, edits):
-    path = path_of(assets_dir)
     edits = {k: v for k, v in (edits or {}).items() if isinstance(v, list) and v}
-    if not edits:
-        try:
-            os.remove(path)
-        except OSError:
-            pass
-        return
     raw = _raw(assets_dir)
     own = {k: v for k, v in _own_of(raw).items() if k in edits}
     boxes = (raw or {}).get(OWN_BOX_KEY) if isinstance((raw or {}).get(OWN_BOX_KEY), dict) else {}
     boxes = {k: v for k, v in boxes.items() if k in own and isinstance(v, dict) and v}
+    if isinstance(assets_dir, ThemeDir):
+        return _theme_save(assets_dir, edits, own, boxes)
+    if not edits:
+        return _put_raw(assets_dir, None)
     data = dict(edits)
     data[FIT_KEY] = 1
     if own:
         data[OWN_KEY] = own
     if boxes:
         data[OWN_BOX_KEY] = boxes
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=1, sort_keys=True)
+    _put_raw(assets_dir, data)
 
 
 def ops_for(assets_dir, card):
+    assets_dir = _whose(assets_dir, card)
     return list(load(assets_dir).get(card) or ())
 
 
 def add(assets_dir, card, op):
     """Append *op* to *card*'s list, folding it into the previous op when both move (or both
     scale about the same point) the same node, so a drag is one entry."""
+    assets_dir = _whose(assets_dir, card)
     edits = load(assets_dir)
     ops = edits.setdefault(card, [])
     last = ops[-1] if ops else None
@@ -433,6 +555,7 @@ def add_group(assets_dir, card, group):
     """Append the ops of one edit made to several nodes at once (PAD-279: a multiple selection
     moved or hidden together) as one undo step.  A move of the same nodes straight after the
     last one folds into it, so a drag or a run of arrow keys is still one step."""
+    assets_dir = _whose(assets_dir, card)
     group = [dict(op) for op in group]
     if len(group) == 1:
         return add(assets_dir, card, group[0])
@@ -461,6 +584,7 @@ def add_group(assets_dir, card, group):
 
 def reset_node(assets_dir, card, node):
     """Drop every op on *node* (and, when it was ADDED, the node itself)."""
+    assets_dir = _whose(assets_dir, card)
     edits = load(assets_dir)
     ops = edits.get(card) or []
     edits[card] = [op for op in ops if op.get("node") != node and op.get("id") != node]
@@ -469,6 +593,7 @@ def reset_node(assets_dir, card, node):
 
 def drop(assets_dir, card, node, kind):
     """Remove *node*'s ops of *kind* (showing a hidden node again = dropping its hide)."""
+    assets_dir = _whose(assets_dir, card)
     edits = load(assets_dir)
     edits[card] = [op for op in edits.get(card) or ()
                    if not (op.get("node") == node and op["op"] == kind)]
@@ -511,6 +636,7 @@ def undone(ops):
 
 
 def undo(assets_dir, card):
+    assets_dir = _whose(assets_dir, card)
     edits = load(assets_dir)
     if edits.get(card):
         edits[card] = undone(edits[card])
@@ -519,12 +645,15 @@ def undo(assets_dir, card):
 
 def set_ops(assets_dir, card, ops):
     """*card*'s whole list, as an undo or redo puts it back."""
+    assets_dir = _whose(assets_dir, card)
     edits = load(assets_dir)
     edits[card] = [dict(op) for op in ops or ()]
     save(assets_dir, edits)
 
 
 def clear(assets_dir, card=None):
+    if card is not None:
+        assets_dir = _whose(assets_dir, card)
     edits = load(assets_dir)
     if card is None:
         edits = {}
@@ -533,8 +662,30 @@ def clear(assets_dir, card=None):
     save(assets_dir, edits)
 
 
+def load_shown(assets_dir):
+    """``{card: ops}`` as every scene is drawn and built: theme 1's edits, and for a :class:`ThemeDir` its own in
+    their place for each scene it has its own version of."""
+    if not isinstance(assets_dir, ThemeDir):
+        return load(assets_dir)
+    from . import scene_variants
+    out = load(assets_dir.project)
+    out.update({c: copy.deepcopy(src["edits"]) for c, src in
+                scene_variants.scene_edits(assets_dir.project, assets_dir.theme).items()})
+    return {c: ops for c, ops in out.items() if ops}
+
+
+def save_shown(assets_dir, edits):
+    """Keep the ops of *edits* (some scenes of :func:`load_shown`, changed), each where it is kept: a scene the theme
+    has its own version of in that one, any other in theme 1's."""
+    own = {c: ops for c, ops in edits.items() if has_own(assets_dir, c)}
+    first = {c: ops for c, ops in edits.items() if c not in own}
+    for where, some in ((assets_dir, own), (project_of(assets_dir), first)):
+        if some:
+            save(where, dict(load(where), **some))
+
+
 def count(assets_dir):
-    return sum(len(v) for v in load(assets_dir).values())
+    return sum(len(v) for v in load_shown(assets_dir).values())
 
 
 # ---------------------------------------------------------------------------------------------
@@ -559,7 +710,7 @@ def export_edits(assets_dir, zip_path, cards=None):
     project of the same card: the ops, and every picture an ``add_picture`` shows.  Returns
     the number of scenes written; raises :class:`SceneEditError` when there is nothing."""
     import zipfile
-    edits = load(assets_dir)
+    edits = load_shown(assets_dir)
     if cards is not None:
         edits = {c: edits[c] for c in cards if edits.get(c)}
     if not edits:
@@ -696,29 +847,40 @@ def import_edits(assets_dir, zip_path, cards_here=None, renamed=None, skip=()):
     scenes = {c: ops for c, ops in scenes.items() if c not in set(skip)}
     renamed = {} if renamed is None else renamed
     with zipfile.ZipFile(zip_path) as z:
-        members = set(z.namelist())
-        for ops in scenes.values():
-            for rel, _c in picture_rels(ops):
-                rel = _safe_rel(rel)
-                if rel is None or rel in renamed or "images/" + rel not in members:
-                    continue
-                data = z.read("images/" + rel)
-                stem, ext = os.path.splitext(rel)
-                new, n = rel, 2
-                while True:
-                    dest = os.path.join(assets_dir, "images", *new.split("/"))
-                    if not os.path.exists(dest):
-                        break
-                    with open(dest, "rb") as f:
-                        if f.read() == data:
-                            break
-                    new, n = "%s_%d%s" % (stem, n, ext), n + 1
+        copy_added(assets_dir, z, scenes, renamed)
+    if scenes:
+        edits = load(assets_dir)
+        edits.update(scenes)
+        save(assets_dir, edits)
+    return scenes, missing
+
+
+def copy_added(assets_dir, z, scenes, renamed, folder=""):
+    """Copy the pictures *scenes* (``{card: ops}``) add out of the open zip *z* (kept there under *folder*) into the
+    project and name them in the edits as they are called here; *renamed* is filled."""
+    members = set(z.namelist())
+    for ops in scenes.values():
+        for rel, _c in picture_rels(ops):
+            rel = _safe_rel(rel)
+            if rel is None or rel in renamed or folder + "images/" + rel not in members:
+                continue
+            data = z.read(folder + "images/" + rel)
+            stem, ext = os.path.splitext(rel)
+            new, n = rel, 2
+            while True:
+                dest = os.path.join(assets_dir, "images", *new.split("/"))
                 if not os.path.exists(dest):
-                    os.makedirs(os.path.dirname(dest), exist_ok=True)
-                    with open(dest, "wb") as f:
-                        f.write(data)
-                    _tidy(dest)  # Simon (2026-12-04): no hidden personal data
-                renamed[rel] = new
+                    break
+                with open(dest, "rb") as f:
+                    if f.read() == data:
+                        break
+                new, n = "%s_%d%s" % (stem, n, ext), n + 1
+            if not os.path.exists(dest):
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                with open(dest, "wb") as f:
+                    f.write(data)
+                _tidy(dest)  # Simon (2026-12-04): no hidden personal data
+            renamed[rel] = new
     for ops in scenes.values():
         for op in ops:
             if op["op"] == "add_picture" and op.get("image") in renamed:
@@ -727,11 +889,6 @@ def import_edits(assets_dir, zip_path, cards_here=None, renamed=None, skip=()):
                 for im in op.get("images") or ():
                     if isinstance(im, dict) and im.get("image") in renamed:
                         im["image"] = renamed[im["image"]]
-    if scenes:
-        edits = load(assets_dir)
-        edits.update(scenes)
-        save(assets_dir, edits)
-    return scenes, missing
 
 
 # ---------------------------------------------------------------------------------------------
@@ -745,6 +902,7 @@ def _built_path(assets_dir):
 def mark_built(assets_dir):
     """Record the current edits as the ones the last Write built (called when a Write run from
     this project folder succeeds).  A project with no scene edits at all records nothing."""
+    assets_dir = project_of(assets_dir)
     edits = load(assets_dir)
     colours = colour_marks(assets_dir)
     path = _built_path(assets_dir)
@@ -764,6 +922,8 @@ def mark_built(assets_dir):
 def built_all(assets_dir):
     """Every scene's ops as the last Write built them (``{card: [op]}``), or ``None`` when no
     Write has been recorded."""
+    if isinstance(assets_dir, ThemeDir):                # the record is theme 1's
+        return None
     try:
         with open(_built_path(assets_dir), "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -780,6 +940,14 @@ def scene_states(assets_dir):
     both now and then is absent.  *all* is *edited* where the only difference is one font
     color given to its lines that many scenes got alike (PAD-528: the Font bar's Apply to all
     lines of text, as :func:`scene_colour_states` tells the profile on all apart)."""
+    if isinstance(assets_dir, ThemeDir):            # PAD-2256: a theme's own scenes are "edited" (no last Write kept)
+        from . import scene_variants
+        out = scene_states(assets_dir.project)
+        for card, src in scene_variants.scene_edits(assets_dir.project, assets_dir.theme).items():
+            out.pop(card, None)
+            if src["edits"]:
+                out[card] = "edited"
+        return out
     now = load(assets_dir)
     built = built_all(assets_dir)
     out = {}
@@ -958,6 +1126,9 @@ def scene_colour_states(assets_dir):
 
 def built_ops(assets_dir, card):
     """*card*'s ops as the last Write built them, or ``None`` when no Write has been recorded."""
+    assets_dir = _whose(assets_dir, card)
+    if isinstance(assets_dir, ThemeDir):                # the record is theme 1's
+        return None
     try:
         with open(_built_path(assets_dir), "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -971,6 +1142,7 @@ def built_ops(assets_dir, card):
 
 def restore_built(assets_dir, card):
     """Put *card*'s edits back to the last Write's; False when there is no recorded Write."""
+    assets_dir = _whose(assets_dir, card)
     ops = built_ops(assets_dir, card)
     if ops is None:
         return False
@@ -2051,11 +2223,15 @@ def _carried_path(assets_dir):
 
 def _carried_load(assets_dir):
     """``{"carried": {card: {ops, base, names}}, "states": {card: {ops, before, after}}}``."""
-    try:
-        with open(_carried_path(assets_dir), "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        data = {}
+    if isinstance(assets_dir, ThemeDir):
+        from . import scene_variants
+        data = scene_variants.scene_carried(assets_dir.project, assets_dir.theme)
+    else:
+        try:
+            with open(_carried_path(assets_dir), "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            data = {}
     if not isinstance(data, dict):
         data = {}
     for k in ("carried", "states"):
@@ -2065,6 +2241,9 @@ def _carried_load(assets_dir):
 
 
 def _carried_save(assets_dir, data):
+    if isinstance(assets_dir, ThemeDir):
+        from . import scene_variants
+        return scene_variants.put_scene_carried(assets_dir.project, assets_dir.theme, data)
     path = _carried_path(assets_dir)
     if not data.get("carried") and not data.get("states"):
         try:
@@ -3007,6 +3186,7 @@ def _carries(assets_dir, card, ops):
 
 def shown_ops(assets_dir, card):
     """The leading edits of *card* its scene in this project already shows (``[]``: none)."""
+    assets_dir = _whose(assets_dir, card)
     rec = _carried_load(assets_dir)["carried"].get(card) or {}
     return list(rec.get("ops") or ())
 
@@ -3015,6 +3195,7 @@ def to_apply(assets_dir, card, man, ops=None):
     """*card*'s edits (or *ops*) less the leading ones its preview manifest *man* already
     shows.  The first look at the project's scenes, or at scenes read again off a card, finds
     them; a scene first edited after that is looked at on its own."""
+    assets_dir = _whose(assets_dir, card)
     if man is not None:
         _look_again(assets_dir)        # PAD-1320: it can change the list (:func:`rebased`)
     ops = ops_for(assets_dir, card) if ops is None else list(ops)
@@ -3031,6 +3212,7 @@ def to_apply_on_card(assets_dir, card, scene, ops):
     """*ops* less the leading ones the card's own scene tree *scene* already shows (a Write
     from a card built with them).  The project's finding holds when the card shows what the
     project's scene does; else the card is looked at on its own, and nothing is kept."""
+    assets_dir = _whose(assets_dir, card)
     ops = list(ops or ())
     if not ops or not assets_dir:
         return ops

@@ -21,6 +21,8 @@ const TIPS = {
   pictures: "Pictures this theme shows instead of theme 1's. Choose them on the Images tab with this theme picked.",
   clips: "Videos this theme plays instead of theme 1's. Choose them on the Video tab with this theme picked. Each one "
     + "is a whole video file on the card.",
+  scenes: "Scenes this theme lays out its own way: what is moved, resized, hidden or added there. Edit them on the "
+    + "Scenes tab with this theme picked.",
   colours: "Pictures with a color profile of their own in this theme.",
   video: "A color look over every video the game plays while this theme is picked: black and white, sepia, warmer, "
     + "darker. The videos are not stored twice. Pictures and text are not changed.",
@@ -29,7 +31,7 @@ const TIPS = {
     + "the service menu decides, as without themes.",
   noMusic: "The project has no Music modes yet. Make them on the Audio tab.",
   add: "Adds a theme. It starts the same as theme 1.",
-  save: "Saves this theme to a file: its pictures, their color profiles, its video look, and which videos and music "
+  save: "Saves this theme to a file: its pictures, their color profiles, its scene edits, its video look, and which videos and music "
     + "it uses. Load it into this project or another one.",
   load: "Loads a saved theme as a new theme, or into one you have. Where something is already there and different, "
     + "you choose Replace or Skip.",
@@ -146,7 +148,7 @@ function LoadDialog({ first, names, onClose }) {
   const other = first.game && first.this_game && first.game !== first.this_game;
   return html`<${Modal} title=${`Load theme "${first.name}"`} icon="upload" sticky onClose=${onClose}
       footer=${html`<${Button} kind="primary" onClick=${go}>Load<//><${Button} onClick=${onClose}>Cancel<//>`}>
-    <p>${first.pictures} picture(s), ${first.clips} video(s)${first.look ? ", a video look" : ""}${first.music
+    <p>${first.pictures} picture(s), ${first.scenes ? `${first.scenes} edited scene(s), ` : ""}${first.clips} video(s)${first.look ? ", a video look" : ""}${first.music
       ? `, music (${first.music})` : ""}.</p>
     ${other ? html`<${Note} kind="warn">It was made for ${first.game}; this project is ${first.this_game}. Pictures and
       videos this game does not have are left out.<//>` : null}
@@ -201,6 +203,11 @@ function ThemeCard({ t, last, s, editing, openLook }) {
         <span class="themes-v">${one ? "The project's own" : t.clips ? count(t.clips, "video changed", "videos changed") : "Same as theme 1"}</span>
         <${Button} size="xs" onClick=${async () => { await call("themes.pictures", t.n); goTo({ tab: "video" }); }}>Edit videos<//>
       </div>
+      <div class="themes-cell" title=${TIPS.scenes}>
+        <span class="themes-k"><${Icon} name="scenes" /> Scenes</span>
+        <span class="themes-v">${one ? "The project's own" : t.scenes ? count(t.scenes, "scene of its own", "scenes of its own") : "Same as theme 1"}</span>
+        <${Button} size="xs" onClick=${async () => { await call("themes.pictures", t.n); goTo({ tab: "scenes" }); }}>Edit scenes<//>
+      </div>
       <div class="themes-cell" title=${TIPS.colours}>
         <span class="themes-k"><${Icon} name="brush" /> Picture colors</span>
         <span class="themes-v">${one ? "The project's own" : t.colours ? count(t.colours, "picture", "pictures") : "Same as theme 1"}</span>
@@ -226,8 +233,8 @@ export default function ThemesTab() {
   const [fresh, setFresh] = useState("");
   const [loading, setLoading] = useState(null);
   const startLoad = async () => { const info = await call("themes.load_pick"); if (info) setLoading(info); };
-  const [open, setOpenState] = useState(() => barOpenAtStart("video"));
-  const setOpen = (v) => { setOpenState(v); rememberBarOpen(v, "video"); };
+  const [open, setOpenState] = useState(() => barOpenAtStart("themes"));
+  const setOpen = (v) => { setOpenState(v); rememberBarOpen(v, "themes"); };
   // the Colors bar saves the look through the color service: this tab re-reads what each theme holds after it
   const color = useNs("color");
   useEffect(() => { if (s.on) call("themes.refresh"); }, [color.name, color.file && color.file.own]);
@@ -235,8 +242,7 @@ export default function ThemesTab() {
   const themes = s.themes || [];
   const openLook = (n) => { call("themes.edit", n); setOpen(true); };
   const t = s.edit ? themes[s.edit - 1] : null;
-  const file = t ? { kind: "videos", rel: `@${t.n}:theme video`, label: `Theme ${t.n} video look (${t.name})`,
-    on: !!t.video_on, more: [] } : null;
+  const look = { n: t ? t.n : 0, name: t ? t.name : "", on: !!(t && t.video_on) };
   let body;
   if (!s.on) {
     body = html`<${Empty} title="No project folder yet" icon="folder">Extract a Stern Spike 2 card on the Extract tab (or open a project) and its themes show here.<//>`;
@@ -280,7 +286,6 @@ export default function ThemesTab() {
     <${PageHead} title="Themes" sub=${INTRO} />
     ${body}
   </div>${s.on && s.enabled
-    ? html`<${ColorBar} host="video" startMode="assets" open=${open} setOpen=${setOpen} file=${file}
-        picked=${{ n: file ? 1 : 0, locked: 0, ok: file ? 1 : 0 }} />`
+    ? html`<${ColorBar} host="themes" open=${open} setOpen=${setOpen} theme=${look} />`
     : null}</div>`;
 }

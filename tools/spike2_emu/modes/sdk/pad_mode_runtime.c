@@ -41243,11 +41243,11 @@ int pm_cfg_setting(const char *name, int fallback)
  * padv_cp after its text, its main() renamed padv_main0 and a new main that runs it and passes the colour through
  * padv_cp. Every other shader goes on as the game wrote it; a set with no look leaves the slot alone. Outermost of the
  * hooks: the picture settings' step (armed before) then wraps the result as it wraps any shader. */
-#define SCNV_FILE_MAX   (96 * 1024)
+#define SCNV_FILE_MAX   (256 * 1024)
 #define SCNV_MARKS      4
 #define SCNV_POOL       (48 * 1024)
 #define VTH_SRC_MAX     (160 * 1024)
-#define SCNV_LINES      128
+#define SCNV_LINES      768   /* PAD-2256: scene_variants.MAX_VARIANTS */
 #define SCNV_PATH_MAX   200
 #define SCNV_SETS       16
 static const char *const SCNV_FILES[] = { "/usr/local/padmode/scenes.cfg", "/dump/scenes.cfg" };

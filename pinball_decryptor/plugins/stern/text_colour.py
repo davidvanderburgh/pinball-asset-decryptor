@@ -345,8 +345,8 @@ def load_record(assets_dir):
 def remember(assets_dir, card, entries):
     """Keep *entries* (``{node id: {...}}`` from :func:`line_ops`) for scene *card*.  An entry
     is never dropped: it only counts while a line still shows what it says was written."""
-    if not assets_dir or not entries:
-        return
+    if not assets_dir or not entries or getattr(assets_dir, "theme", 0):
+        return                                          # (PAD-2256: the record is of theme 1's scenes, the card's)
     data = load_record(assets_dir)
     per = data.get(card) if isinstance(data.get(card), dict) else {}
     per.update({str(k): v for k, v in entries.items()})
@@ -447,6 +447,9 @@ def line_switch(assets_dir, card, man, n, ops=(), data=None, fonts=None):
     if data is None:
         from ...core import staged_changes
         data = staged_changes.peek(assets_dir)
+    mine = cp._theme_looks(assets_dir).get(rel)
+    if mine:                                            # PAD-2256: the theme's own switch, unlock box or not
+        return dict({"line": True, "on": mine["on"], "own": True, "rel": rel, "stock": True}, **art)
     if not cp.text_unlocked(data):
         return dict({"locked": True, "line": True}, **art)
     # (cp.text_lines_on's test, looked up: Apply to all asks it of every line, PAD-471)

@@ -34,6 +34,9 @@ CFG_NAME = "scenes.cfg"
 #: the most sets IMAGE SET offers: a service-menu setting of ours names at most menu_settings.MAX_VALUES values (PAD-1390;
 #: the runtime's own table, pad_mode_runtime.c SCNV_SETS, holds 16)
 MAX_SETS = 8
+#: how many scene copies, over every theme, the mode runtime reads from scenes.cfg (pad_mode_runtime.c SCNV_LINES;
+#: PAD-2256: 128 before, which one file of scene edits loaded into a theme or two could pass)
+MAX_VARIANTS = 768
 #: the import slots the runtime re-points (pad_mode_runtime.c SCNV_SYMS)
 SYMBOLS = ("fopen64", "eglSwapBuffers")
 #: the first set's name when the project names none
@@ -457,7 +460,8 @@ def _put(project, side, raw):
     names = raw.get("names") or []
     if len(names) <= 1 and names in ([], list(DEFAULT_NAMES)) and not raw.get("scenes") and not raw.get("images") \
             and not raw.get("force") and not raw.get("on") and not raw.get("keep") and not raw.get("music") \
-            and not raw.get("video_on") and not raw.get("clips"):
+            and not raw.get("video_on") and not raw.get("clips") and not raw.get("place") \
+            and not raw.get("looks"):
         side.pop(STAGED_KEY, None)                      # one set of the default name and nothing in it: none
     else:
         side[STAGED_KEY] = raw
@@ -596,6 +600,13 @@ def _renumber(raw, order):
         raw["clips"] = clips
     else:
         raw.pop("clips", None)
+    for key in ("scene_carried", "place", "looks"):              # PAD-2256
+        got = {str(new_of[int(k)]): v for k, v in (raw.get(key) or {}).items()
+               if str(k).isdigit() and new_of.get(int(k), 0) >= 2 and v}
+        if got:
+            raw[key] = got
+        else:
+            raw.pop(key, None)
     force = raw.get("force")
     raw["force"] = new_of.get(force, 0) if isinstance(force, int) else 0
     if not raw["force"]:
@@ -673,6 +684,7 @@ def set_picture(project, n, rel, path):
         raw.pop("images", None)
     if not path:                                        # back to theme 1's: its Keep size tick goes with it
         _set_keep(raw, n, rel, False)
+    _set_place(raw, n, (rel,), False)                   # PAD-2256: the placing was the picture's before
     _put(project, side, raw)
 
 
@@ -748,6 +760,206 @@ def set_clip(project, n, rel, path):
 # Theme 1's tick is the Images tab's own (the sidecar's image_keep_size). A theme keeps its own for the pictures it
 # PICKED ({"keep": {"2": [rel, ...]}}): a new pick starts unticked, as a new picture on theme 1 does. A picture the
 # theme only colour profiles is theme 1's picture, so it follows theme 1's tick.
+
+# ---- a theme's own scene edits (PAD-2256, DoomWalrus666: "load scene assets into a specific theme ... without
+# destroying the scene assets in another theme"). scenes[card][n] = {"edits": [op], "own": [node], "own_box": {node:
+# [w, h]}}: the scene's edits in that theme, in place of theme 1's (scene_edit's ops, and what scene_edits.json keeps
+# as _own and _own_box). {"edits": []}: the theme shows the game's own scene. A scene not named is theme 1's.
+# scene_edit.ThemeDir reads and writes them for the Scenes tab, the file load and the build. scene_carried: what
+# scene_edits_carried.json is for theme 1, {"2": {"carried", "states", "trees", "rev"}}.
+
+def has_edits(src):
+    """Is the scene source *src* a theme's own scene edits?"""
+    return isinstance(src, dict) and isinstance(src.get("edits"), list)
+
+
+def scene_files(sets):
+    """Has *sets* (:func:`load`) a scene file of a theme's own? The IMAGE SET row is for those: a theme's own edits
+    go with THEMES, as its pictures do."""
+    return any(not has_edits(src) for per in ((sets or {}).get("scenes") or {}).values() for src in per.values())
+
+
+def scene_edits(project, n):
+    """``{card: {"edits": [op], ...}}``: the scenes theme *n* has edits of its own for. Only to be read."""
+    if not project or int(n) < 2:
+        return {}
+    from ...core import staged_changes
+    raw = (staged_changes.peek(project) or {}).get(STAGED_KEY)
+    scenes = raw.get("scenes") if isinstance(raw, dict) else None
+    out = {}
+    for card, sets in (scenes.items() if isinstance(scenes, dict) else ()):
+        src = sets.get(str(int(n))) if isinstance(sets, dict) else None
+        if has_edits(src):
+            out[card] = src
+    return out
+
+
+def put_scene_edits(project, n, scenes):
+    """Theme *n*'s own scene edits become *scenes* (:func:`scene_edits`' shape); the scenes it leaves out are theme
+    1's again. Its scene files from the card (``file`` / ``card``) stay, but for a scene *scenes* names."""
+    n = int(n)
+    names = set_names(project)
+    if not 2 <= n <= len(names):
+        raise SceneVariantError("there is no theme %d" % n)
+    side, raw = _raw(project)
+    raw["names"] = names
+    key, out = str(n), {}
+    for card, sets in (raw.get("scenes") or {}).items():
+        keep = dict(sets) if isinstance(sets, dict) else {}
+        if has_edits(keep.get(key)):
+            keep.pop(key)
+        if keep:
+            out[card] = keep
+    for card, src in scenes.items():
+        out.setdefault(card, {})[key] = src
+    raw["scenes"] = out
+    _put(project, side, raw)
+
+
+def drop_scene_edits(project, n, cards):
+    """Theme *n* shows theme 1's version of *cards* again; returns how many it had its own of."""
+    have = scene_edits(project, n)
+    gone = [c for c in cards if c in have]
+    if gone:
+        put_scene_edits(project, n, {c: s for c, s in have.items() if c not in gone})
+    return len(gone)
+
+
+def scene_carried(project, n):
+    """What theme *n*'s edits were found to show already in the project's scenes (``scene_edits_carried.json``'s
+    shape); the caller's own copy."""
+    _side, raw = _raw(project)
+    got = (raw.get("scene_carried") or {}).get(str(int(n)))
+    return got if isinstance(got, dict) else {}
+
+
+def put_scene_carried(project, n, data):
+    """Keep *data* (:func:`scene_carried`) for the scenes theme *n* has its own edits of."""
+    side, raw = _raw(project)
+    if STAGED_KEY not in side:
+        return
+    mine = scene_edits(project, n)
+    data = dict(data)
+    for k in ("carried", "states"):
+        data[k] = {c: v for c, v in (data.get(k) or {}).items() if c in mine}
+    all_ = {k: v for k, v in (raw.get("scene_carried") or {}).items() if k != str(int(n))}
+    if mine:
+        all_[str(int(n))] = data
+    if all_:
+        raw["scene_carried"] = all_
+    else:
+        raw.pop("scene_carried", None)
+    _put(project, side, raw)
+
+
+def _set_place(raw, n, rels, on):
+    """*raw*'s record of theme *n*'s pictures placed pixel for pixel (``image_place_own`` is theme 1's)."""
+    place = dict(raw.get("place") or {})
+    mine = set(place.get(str(n)) or ())
+    mine = mine | set(rels) if on else mine - set(rels)
+    if mine:
+        place[str(n)] = sorted(mine)
+    else:
+        place.pop(str(n), None)
+    if place:
+        raw["place"] = place
+    else:
+        raw.pop("place", None)
+
+
+def load_pictures(project, n, pictures, colours=None):
+    """Many of theme *n*'s pictures at once, as a file brings them: *pictures* ``{rel: (file, keep its size, placed
+    pixel for pixel)}``, *colours* ``{rel: {"color": bool or None, "profile": dict or None}}`` (its switch and the
+    profile of its own; None: no switch of its own any more)."""
+    n = int(n)
+    names = set_names(project)
+    if not 2 <= n <= len(names):
+        raise SceneVariantError("there is no theme %d" % n)
+    side, raw = _raw(project)
+    raw["names"] = names
+    if pictures:
+        images = dict(raw.get("images") or {})
+        images[str(n)] = dict(images.get(str(n)) or {}, **{rel: p[0] for rel, p in pictures.items()})
+        raw["images"] = images
+        for rel, (_path, keep, placed) in pictures.items():
+            _set_keep(raw, n, rel, keep)
+            _set_place(raw, n, (rel,), placed)
+    put_colours(side, {theme_key(n, rel): e for rel, e in (colours or {}).items()})
+    _put(project, side, raw)
+
+
+def put_colours(side, colours):
+    """Put *colours* (``{theme key: {"color", "profile"}}``) into the sidecar dict *side*: each picture's switch and
+    the profile of its own (None: it has none)."""
+    from ...core import colour_profile as cp
+    slots = dict(side.get(cp.IMAGE_SLOTS_KEY) or {})
+    owns = dict(cp._own_dicts(side, "images"))
+    for key, e in colours.items():
+        if e["color"] is None:
+            slots.pop(key, None)
+        else:
+            slots[key] = bool(e["color"])
+        if e["profile"] is not None:
+            owns[key] = dict(e["profile"])
+        else:
+            owns.pop(key, None)
+    for k, val in ((cp.IMAGE_SLOTS_KEY, slots), (cp.FILE_PROFILES_KEY["images"], owns)):
+        if val:
+            side[k] = val
+        else:
+            side.pop(k, None)
+
+
+def scene_looks(project, n):
+    """``{rel: {"on": bool, "profile": dict or None}}``: theme *n*'s own color switch and profile for the pictures
+    added (``scene_textures/added/...``, as their edits name them) and the lines of text (``colour_profile.text_rel``) in its own scenes.
+    Theme 1's, under the same names, are the project's switches."""
+    from ...core import staged_changes
+    raw = (staged_changes.peek(project) or {}).get(STAGED_KEY)
+    looks = raw.get("looks") if isinstance(raw, dict) else None
+    got = looks.get(str(int(n))) if isinstance(looks, dict) else None
+    return {rel: {"on": bool(e.get("on")), "profile": e.get("profile") if isinstance(e.get("profile"), dict) else None}
+            for rel, e in (got.items() if isinstance(got, dict) else ()) if isinstance(rel, str) and isinstance(e, dict)}
+
+
+def put_scene_looks(project, n, looks):
+    """Add *looks* (:func:`scene_looks`' shape; None for a rel: none of its own any more) to theme *n*'s."""
+    side, raw = _raw(project)
+    raw["names"] = set_names(project)
+    all_ = dict(raw.get("looks") or {})
+    mine = dict(scene_looks(project, n))
+    for rel, e in looks.items():
+        if e is None:
+            mine.pop(rel, None)
+        else:
+            mine[rel] = {"on": bool(e.get("on")), "profile": e.get("profile")}
+    if mine:
+        all_[str(int(n))] = mine
+    else:
+        all_.pop(str(int(n)), None)
+    if all_:
+        raw["looks"] = all_
+    else:
+        raw.pop("looks", None)
+    _put(project, side, raw)
+
+
+def set_placed(project, n, rels, on):
+    """Theme *n*'s own pictures *rels* are placed pixel for pixel from the original's origin (*on*) or fitted."""
+    side, raw = _raw(project)
+    raw["names"] = set_names(project)
+    _set_place(raw, n, rels, on)
+    _put(project, side, raw)
+
+
+def placed_pictures(project, n):
+    """Theme *n*'s own pictures placed pixel for pixel from the original's origin."""
+    from ...core import staged_changes
+    raw = (staged_changes.peek(project) or {}).get(STAGED_KEY)
+    place = raw.get("place") if isinstance(raw, dict) else None
+    got = place.get(str(int(n))) if isinstance(place, dict) else None
+    return frozenset(r for r in got if isinstance(r, str)) if isinstance(got, list) else frozenset()
+
 
 def _set_keep(raw, n, rel, on):
     keep = dict(raw.get("keep") or {})
@@ -1071,9 +1283,12 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
             log("Image sets: left out - %s." % e, "warning")
             return "", []
     os.makedirs(work, exist_ok=True)
-    lines, files = [], []
+    lines, files, over = [], [], 0
     for card, by_set in sorted(sets["scenes"].items()):
         for n, src in sorted(by_set.items()):
+            if len(lines) >= MAX_VARIANTS:
+                over += 1
+                continue
             try:
                 kind, value = variant_source(project, src)
                 if kind == "card":
@@ -1094,6 +1309,9 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
                 f.write(data)
             lines.append((card, n, name))
             files.append(path)
+    if over:
+        log("Themes: a card holds %d changed scenes over all its themes, and this project has %d. The last %d are left "
+            "out and show theme 1's." % (MAX_VARIANTS, len(lines) + over, over), "warning")
     # Simon (2026-12-16): each theme's music mode and video look (a theme may have nothing else)
     music = {n: m for n, m in (sets.get("music") or {}).items() if n <= len(sets["names"])}
     looks, marks = {}, []

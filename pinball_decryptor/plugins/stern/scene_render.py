@@ -801,6 +801,28 @@ def own_size(size, want):
     return (pad(size[0]), pad(size[1])) != (int(want[0]), int(want[1]))
 
 
+def _theme_pending(theme, n, bake, paths, identity):
+    """:func:`pending_pictures` of a theme: theme 1's, the pictures added in the theme's own scenes with the theme's
+    colors, and the theme's own pictures and colors over them."""
+    from ...core import colour_profile
+    from . import scene_edit, scene_variants
+    out = dict(pending_pictures(theme.project, bake=bake, paths=paths, identity=identity))
+    settings, resolve = colour_profile.asset_settings(theme), colour_profile.asset_resolver(theme, identity=identity)
+    for ops in scene_edit.load(theme).values():
+        for rel, own in scene_edit.picture_rels(ops):
+            on = colour_profile.asset_applies(settings, "images", rel, own=own)
+            prof = resolve("images", rel) if on and bake else None
+            path = os.path.join(theme, "images", *rel.split("/"))
+            if prof is not None and os.path.isfile(path):
+                out[rel] = {"path": path, "keep": True, "colour": prof, "skip": False}
+            elif not on:
+                out[rel] = {"path": None, "keep": False, "colour": None, "skip": True}
+            else:
+                out.pop(rel, None)
+    out.update(scene_variants.theme_pictures(theme.project, n, bake=bake))
+    return out
+
+
 def pending_pictures(assets_dir, bake=True, paths=True, identity=False):
     """The Images tab's picks, as a scene render uses them: ``{picture rel: {"path":
     replacement file or None, "keep": keep its own size, "colour": the chosen-files profile
@@ -814,7 +836,11 @@ def pending_pictures(assets_dir, bake=True, paths=True, identity=False):
     *paths* False leaves the game's own pictures' snapshot paths out (``None``), for a caller
     that wants only the colours (PAD-524: one look on disk per picture).  *identity*: a
     picture switched on whose profile is No change has it as its colour too, where it is
-    otherwise ``None`` (PAD-528: the Scenes list's dots)."""
+    otherwise ``None`` (PAD-528: the Scenes list's dots).  A theme's folder
+    (``scene_edit.ThemeDir``, PAD-2256): what that theme shows."""
+    n = getattr(assets_dir, "theme", 1)
+    if n > 1:
+        return _theme_pending(assets_dir, n, bake, paths, identity)
     try:
         from ...core import staged_changes, colour_profile
         data = staged_changes.peek(assets_dir) or {}

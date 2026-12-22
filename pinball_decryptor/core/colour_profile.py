@@ -76,6 +76,7 @@ their own colours is a picture, and its switch is that picture's.
 import contextlib
 import functools
 import os
+import re
 import threading
 from dataclasses import dataclass
 
@@ -1189,6 +1190,47 @@ def _own_parsed(assets_dir, data=None):
     return build(data, keep=False)
 
 
+_ADDED_DIR = "scene_textures/added/"
+_LOOK_KEY_RE = re.compile(r"^@(\d+):(.+)$")
+
+
+def theme_look_key(rel):
+    """PAD-2256: ``(theme, the rel its looks are kept under)`` when *rel* is a theme's key (``"@<n>:<rel>"``) of a
+    picture added in Scenes or of a line of text, whose colors are kept with the theme's scenes
+    (``scene_variants.scene_looks``); None for any other file."""
+    m = _LOOK_KEY_RE.match(str(rel or ""))
+    if not m or int(m.group(1)) < 2:
+        return None
+    r = m.group(2)
+    r = r[len("images/"):] if r.startswith("images/") else r
+    return (int(m.group(1)), r) if r.startswith(_ADDED_DIR) or is_text_rel(r) else None
+
+
+def look_profile_raw(data, rel):
+    """The own profile (as stored) of the theme's file *rel* (:func:`theme_look_key`) in the sidecar *data*."""
+    n, r = theme_look_key(rel)
+    looks = ((data.get("scene_variants") or {}).get("looks") or {}).get(str(n)) or {}
+    return (looks.get(r) or {}).get("profile")
+
+
+def put_look_profile(data, rel, value, on=True):
+    """Set it (None: none of its own). A line's switch is kept as it is, *on* where it had none yet."""
+    n, r = theme_look_key(rel)
+    sv = dict(data.get("scene_variants") or {})
+    looks = dict(sv.get("looks") or {})
+    mine = dict(looks.get(str(n)) or {})
+    had = mine.get(r)
+    if value is None and (had is None or not is_text_rel(r)):
+        mine.pop(r, None)
+    else:
+        mine[r] = {"on": had["on"] if had else bool(on), "profile": dict(value) if value is not None else None}
+    looks[str(n)] = mine
+    sv["looks"] = {k: v for k, v in looks.items() if v}
+    if not sv["looks"]:
+        sv.pop("looks")
+    data["scene_variants"] = sv
+
+
 def own_profile(assets_dir, kind, rel):
     """File *rel*'s own profile (*kind* "images" / "videos" / "text"), or
     ``None`` when it has none and gets the project's individual files
@@ -1196,6 +1238,12 @@ def own_profile(assets_dir, kind, rel):
     _profile_kind(kind)
     if not assets_dir or not rel:
         return None
+    if theme_look_key(rel):
+        from . import staged_changes
+        raw = look_profile_raw(staged_changes.peek(assets_dir), rel)
+        if isinstance(raw, dict) and raw.get("recommended"):
+            return recommended(assets_dir, files=True)
+        return _own_from(raw, assets_dir) if raw else None
     prof = _own_parsed(assets_dir)[kind].get(rel)
     if prof is _OWN_RECOMMENDED:
         return recommended(assets_dir, files=True)
@@ -1207,7 +1255,8 @@ def own_follows_screen(assets_dir, kind, rel):
     if not assets_dir or not rel:
         return False
     from . import staged_changes
-    d = _own_dicts(staged_changes.peek(assets_dir), kind).get(rel)
+    data = staged_changes.peek(assets_dir)
+    d = look_profile_raw(data, rel) if theme_look_key(rel) else _own_dicts(data, kind).get(rel)
     return bool(isinstance(d, dict) and d.get("recommended"))
 
 
@@ -1233,7 +1282,9 @@ def store_own_profiles(assets_dir, kind, rels, prof, follow=False):
     else:
         value = _profile_dict(prof)
     for rel in rels:
-        if value is None:
+        if theme_look_key(rel):
+            put_look_profile(data, rel, value)
+        elif value is None:
             m.pop(rel, None)
         else:
             m[rel] = dict(value)
@@ -1251,6 +1302,14 @@ def file_profile(assets_dir, kind, rel):
     return own if own is not None else asset_profile(assets_dir)
 
 
+def _theme_looks(assets_dir):
+    """PAD-2256: ``{rel: {"on": bool, "profile": dict or None}}``, the colors of its own a theme has for the pictures
+    added and the lines of text in its own scenes, when *assets_dir* is the project as that theme sees it
+    (``scene_edit.ThemeDir``); ``{}`` for the project itself."""
+    looks = getattr(assets_dir, "scene_looks", None)
+    return looks() if looks is not None else {}
+
+
 def asset_resolver(assets_dir, data=None, identity=False):
     """``fn(kind, rel) -> Profile or None``: what is baked into file *rel*
     with its switch on (its own profile, else the project's), ``None`` where
@@ -1259,6 +1318,8 @@ def asset_resolver(assets_dir, data=None, identity=False):
     if not assets_dir:
         return lambda kind, rel: None
     owns = _own_parsed(assets_dir, data)
+    looks = {rel: _own_from(e["profile"], assets_dir) for rel, e in _theme_looks(assets_dir).items()
+             if isinstance(e.get("profile"), dict)}
     shared, recs = [], []
 
     def _shared():
@@ -1273,7 +1334,7 @@ def asset_resolver(assets_dir, data=None, identity=False):
         return recs[0]
 
     def resolve(kind, rel):
-        prof = owns.get(kind, {}).get(rel)
+        prof = looks.get(rel) or owns.get(kind, {}).get(rel)
         if prof is _OWN_RECOMMENDED:
             prof = _rec()
         if prof is None:
@@ -1348,9 +1409,12 @@ def asset_settings(assets_dir):
         m = data.get(key)
         return ({str(r): bool(v) for r, v in m.items()}
                 if isinstance(m, dict) else {})
+    images = _slots(IMAGE_SLOTS_KEY)
+    # PAD-2256: a theme's own switches for the pictures added in its scenes
+    images.update((r, e["on"]) for r, e in _theme_looks(assets_dir).items() if not is_text_rel(r))
     return {"all_images": bool(data.get(ALL_IMAGES_KEY)),
             "all_videos": bool(data.get(ALL_VIDEOS_KEY)),
-            "images": _slots(IMAGE_SLOTS_KEY),
+            "images": images,
             "videos": _slots(VIDEO_SLOTS_KEY),
             "text": _slots(TEXT_SLOTS_KEY)}
 
@@ -1420,6 +1484,11 @@ def text_rel(card, node):
     """A line of text's key for its switch and its own profile: the card path
     of its scene and its node there (a line added in Scenes: its edit's id)."""
     return "%s#%d" % (card, int(node))
+
+
+def is_text_rel(rel):
+    """Is *rel* a :func:`text_rel` (else a picture's)?"""
+    return rel.rpartition("#")[2].isdigit() and not rel.startswith(("images/", "scene_textures/"))
 
 
 def set_text_slot(assets_dir, rel, value):
@@ -1557,10 +1626,12 @@ def text_lines_on(assets_dir, data=None):
     if data is None:
         from . import staged_changes
         data = staged_changes.peek(assets_dir)
-    if not text_unlocked(data):
-        return set()
-    m = data.get(TEXT_SLOTS_KEY)
-    return {str(r) for r, on in m.items() if on} if isinstance(m, dict) else set()
+    m = data.get(TEXT_SLOTS_KEY) if text_unlocked(data) else None
+    on_here = {str(r) for r, on in m.items() if on} if isinstance(m, dict) else set()
+    for rel, e in _theme_looks(assets_dir).items():     # PAD-2256: a theme's own lines, unlock box or not
+        if is_text_rel(rel):
+            (on_here.add if e["on"] else on_here.discard)(rel)
+    return on_here
 
 
 def stock_videos_unlocked(data):
@@ -1719,9 +1790,8 @@ def added_picture_colour(assets_dir, op, settings=None, prof=None):
         return None
     if settings is None:
         settings = asset_settings(assets_dir)
-    on = asset_applies(settings, "images", op.get("image") or "",
-                       own=op.get("color"))
-    if not on:
+    if not asset_applies(settings, "images", op.get("image") or "",
+                         own=op.get("color")):
         return None
     if prof is None:
         # its own profile (PAD-368), else the project's

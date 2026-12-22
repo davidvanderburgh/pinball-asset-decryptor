@@ -17,7 +17,8 @@ const INTRO = "Each scene of the card, drawn the way the machine draws it. Click
 // the theme's pictures and colours (scene_variants.theme_pictures) drawn over theme 1's.
 // Simon (2026-11-29): "I don't see why the user can't managed themes here as he can in images ... make the
 // functionality the same as images" - the Images tab's own picker (Theme 1..N, Manage themes…), one theme picked for
-// both tabs (image_sets.py LISTENERS); what the editor moves or resizes is still theme 1's layout, so the strip says so
+// both tabs (image_sets.py LISTENERS). The editor changes the theme's own version of a scene where it has one
+// (PAD-2256), else theme 1's, and the strip says which
 function ThemeView({ s }) {
   const sets = useNs("imgsets");
   const cur = sets.current || 1;
@@ -33,10 +34,17 @@ function ThemeStrip({ s }) {
   const t = s.preview_theme || 1;
   if (!sets.on || !sets.enabled || t < 2) return null;
   const name = (sets.names || [])[t - 1] || "";
-  return html`<div class="imgsets-strip"><${Note} kind="warn" action=${html`<${Button} size="sm"
-      onClick=${() => call("imgsets.pick", 1)}>Back to theme 1<//>`}>
-    <b>Showing theme ${t}: ${name}</b> - its pictures and color profiles, as the machine will show them. Color
-    changes in the Colors bar go to this theme; moving, resizing or hiding layers changes theme 1.<//></div>`;
+  // PAD-2256: the scene is the theme's own once it has a version of it (a file loaded into the theme, or the button)
+  const tv = s.tree_view;
+  const own = !!tv && tv.own_theme === t;
+  return html`<div class="imgsets-strip"><${Note} kind="warn" action=${html`${tv ? html`<${Button} size="sm"
+      title=${own ? "Drops this theme's changes to the scene and shows theme 1's version of it again"
+        : "Gives this theme a copy of the scene to change. Theme 1's scene then stays as it is."}
+      onClick=${() => call("text_scenes.theme_scene", !own)}>${own ? "Use theme 1's scene" : "Give this theme its own scene"}<//>` : null}
+      <${Button} size="sm" onClick=${() => call("imgsets.pick", 1)}>Back to theme 1<//>`}>
+    <b>Showing theme ${t}: ${name}</b> - its pictures and color profiles, as the machine will show them. ${own
+      ? "This scene is the theme's own: what you change here changes this theme only."
+      : "Color changes to pictures go to this theme. Moving, resizing or hiding layers changes theme 1's scene, which this theme shows."}<//></div>`;
 }
 
 export default function ScenesTab() {
@@ -114,10 +122,17 @@ function SternScenes({ p, s }) {
   // Simon (2026-11-19): with "Show theme 2" picked the Colors bar still changed theme 1, and its Copy went to the Images
   // tab's theme - he copied into theme 1 while looking at theme 2. A picture's color is now the theme shown: its theme
   // key ("@<n>:<rel>", as the Images tab sends with a theme picked), switched through the Images tab (the layer's own
-  // switch is theme 1's; the bar reads the theme's). Layout stays theme 1's.
+  // switch is theme 1's; the bar reads the theme's). PAD-2256: an added picture or a line of text in a scene the theme has
+  // its own version of is the theme's too, switched through the layer; in a scene shared with theme 1 it is theme 1's.
   const sets = useNs("imgsets");
   const shownTheme = sets.on && sets.enabled && (sets.names || []).length > 1 ? (s.preview_theme || 1) : 1;
-  if (file && shownTheme > 1 && file.kind === "images") {
+  const layerOwn = file && (file.kind === "text" || hc.added);
+  if (layerOwn && shownTheme > 1) {
+    if (t.own_theme === shownTheme) {
+      const key = (r) => `@${shownTheme}:${r}`;
+      file = { ...file, rel: key(file.rel), label: `${file.label} (theme ${shownTheme})`, more: file.more.map(key) };
+    }
+  } else if (file && shownTheme > 1 && file.kind === "images") {
     const key = (r) => `@${shownTheme}:${r}`;
     file = { ...file, rel: key(file.rel), label: `${file.label} (theme ${shownTheme})`, attach: { ns: "images" },
       more: file.more.map(key) };

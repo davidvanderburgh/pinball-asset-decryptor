@@ -2327,11 +2327,12 @@ function TreeActions({ t }) {
       onClick=${() => call("text_scenes.tree_undo")}>Undo<//>
     <${Button} size="sm" kind="ghost" icon="redo" disabled=${!t.can_redo} title="Redo the edit or eye click just undone (Ctrl+Y or Ctrl+Shift+Z)"
       onClick=${() => call("text_scenes.tree_redo")}>Redo<//>
-    <${Button} size="sm" kind="ghost" iconRight="down" disabled=${!t.edits && !t.all_edits && !t.view_apart}
+    <${Button} size="sm" kind="ghost" iconRight="down" disabled=${!t.edits && !t.all_edits && !t.view_apart && !t.theme_scenes}
       title="Put this scene (or every scene) back: as the last Write left it, or as the game shipped it"
       onClick=${(e) => openMenu(e.currentTarget, [
         { label: "Back to the last Write (this scene)", icon: "undo", disabled: t.built !== "changed",
-          title: t.built === "none" ? "No Write has been made from this project folder yet."
+          title: t.built === "theme" ? "A theme's own scene has no last Write to go back to."
+            : t.built === "none" ? "No Write has been made from this project folder yet."
             : t.built === "same" ? "Nothing in this scene has changed since the last Write."
             : "Drop every edit made to this scene since the last Write put it on a card.",
           onClick: () => call("text_scenes.tree_revert_built") },
@@ -2341,7 +2342,11 @@ function TreeActions({ t }) {
         { label: "As shipped (this scene)", icon: "refresh", disabled: !t.edits,
           title: "Put this scene back the way the game shipped it. Its color profiles and replaced pictures stay: Reset… in the project menu puts those back." + baseWord(t), onClick: () => call("text_scenes.tree_clear") },
         { sep: true },
-        { label: "As shipped (every scene)…", icon: "trash", disabled: !t.all_edits,
+        t.theme > 1 ? { label: "Same as theme 1 (every scene)…", icon: "trash", disabled: !t.theme_scenes,
+          title: t.theme_scenes ? "Drops every scene this theme has of its own, so it shows theme 1's. The other themes do not change."
+            : "This theme has no scenes of its own.",
+          onClick: () => call("text_scenes.tree_clear_all") }
+        : { label: "As shipped (every scene)…", icon: "trash", disabled: !t.all_edits,
           title: "Put every scene in this project back the way the game shipped it. Color profiles and replaced pictures stay: Reset… in the project menu puts those back." + baseWord(t),
           onClick: () => call("text_scenes.tree_clear_all") },
       ])}>Revert<//>

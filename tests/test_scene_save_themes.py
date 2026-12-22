@@ -186,7 +186,7 @@ def test_the_scenes_page_saves_and_loads_the_themes(tmp_path):
         assert "1 theme picture or color" in w.state("text_scenes").get("caption_full", w.state(
             "text_scenes").get("caption", ""))
         _open(w, friend)
-        w.answers.extend([zip_path, {"choice": "replace", "backup": False}])
+        w.answers.extend([zip_path, "1", {"choice": "replace", "backup": False}])      # into theme 1 (PAD-2256)
         w.call("text_scenes.edits_load")
         assert any(i["id"] == "themes" for i in w.asked[-1]["items"])
         assert _wait(w, lambda: os.path.basename(SV.set_pictures(str(friend), 2).get(rel, "")) == "their dark.png")

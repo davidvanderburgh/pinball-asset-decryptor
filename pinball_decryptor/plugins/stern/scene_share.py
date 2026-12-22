@@ -41,6 +41,7 @@ Text tab's own file of edits is (PAD-300); it also says which Text nodes show th
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -135,6 +136,8 @@ def gather(assets_dir, cards, trees):
     manifest}``, and then every replaced picture and text edit of the project): their edits,
     and the pictures, profiles, overlay and text described above."""
     from ...core import colour_profile as cp, staged_changes
+    if isinstance(assets_dir, scene_edit.ThemeDir):
+        return _gather_theme(assets_dir, cards, trees)
     edits = scene_edit.load(assets_dir)
     want = list(trees) if cards is None else [c for c in cards if c in trees]
     edits = {c: edits[c] for c in want if edits.get(c)}
@@ -201,19 +204,83 @@ def gather(assets_dir, cards, trees):
               "text": text_to_save(assets_dir, cards, trees),
               "themes": themes_to_save(assets_dir, data, settings,
                                        None if cards is None else {r for r in rels if drawn.get(r[7:])},
-                                       drawn)}
+                                       drawn, want, trees)}
     return edits, extras
+
+
+def _gather_theme(theme, cards, trees):
+    """:func:`gather` of one theme (PAD-2256, ``scene_edit.ThemeDir``): its own scene edits, and the pictures and
+    colors of its own. Theme 1's, the overlay, the text and the other themes are not in it."""
+    from . import scene_variants as SV
+    from ...core import colour_profile as cp, staged_changes
+    project, n = theme.project, theme.theme
+    want = list(trees) if cards is None else [c for c in cards if c in trees]
+    edits = scene_edit.load(theme)
+    edits = {c: edits[c] for c in want if edits.get(c)}
+    side = staged_changes.load(project) or {}
+    drawn = {}
+    for c in want:
+        for pic, nodes in manifest_drawers(trees[c]).items():
+            drawn.setdefault(pic, []).extend([c] + d for d in nodes)
+    picks, placed = SV.set_pictures(project, n), SV.placed_pictures(project, n)
+    settings, owns = cp.asset_settings(project), cp._own_dicts(side, "images")
+
+    def profile(rel):
+        """The profile theme *n* bakes into *rel*, as stored."""
+        own = owns.get(SV.theme_key(n, rel))
+        if isinstance(own, dict):
+            return dict(own)
+        return _profile_raw(side, rel if SV.theme_falls_back(project, n, rel, picks) else "")
+    pictures, colored = {}, {}
+    for rel in sorted(set(picks) | set(SV.theme_colour_rels(side).get(n) or ())):
+        where = drawn.get(rel[len("images/"):])
+        if not (rel.startswith("images/") and scene_edit._safe_rel(rel)) or (cards is not None and not where):
+            continue
+        on = SV.theme_colour(project, n, rel, side, settings, picks)[0]
+        src = picks.get(rel)
+        if src and os.path.isfile(src):
+            pictures[rel] = p = {"src": src, "name": os.path.basename(src), "keep": SV.keeps_size(project, n, rel, picks),
+                                 "color": on, "profile": profile(rel) if on else None, "place_own": rel in placed}
+        elif not src and on:
+            colored[rel] = p = {"profile": profile(rel)}
+        else:
+            continue
+        if where:
+            p["drawn"] = where
+    looks, mine = SV.scene_looks(project, n), cp.asset_settings(theme)
+
+    def look(rel, on):
+        prof = (looks.get(rel) or {}).get("profile")
+        return {"color": on, "profile": (prof or _profile_raw(side, rel, "text" if cp.is_text_rel(rel) else "images"))
+                if on else None}
+    added = {}
+    for ops in edits.values():
+        for img, own in scene_edit.picture_rels(ops):
+            if img and img not in added:
+                added[img] = look(img, cp.asset_applies(mine, "images", img, own=own))
+    lines, on_lines = {}, cp.text_lines_on(theme, side)
+    for c in edits:
+        per = {rel.rpartition("#")[2]: look(rel, True) for rel in on_lines if rel.rpartition("#")[0] == c}
+        for op in edits[c]:
+            if op.get("op") == "add_text" and isinstance(op.get("id"), int):
+                per[str(op["id"])] = look(cp.text_rel(c, op["id"]), bool(op.get("color")))
+        if per:
+            lines[c] = per
+    return edits, {"pictures": pictures, "added": added, "lines": lines, "colored": colored, "files_profile": None,
+                   "overlay": None, "text": [], "themes": None}
 
 
 # ---------------------------------------------------------------------------------------------
 # the themes (Simon, 2026-11-20: "if a scene has multiple theme use then any graphics that go with the scene should be
 # saved including if they are in other themes ... we would need to save Themes too without asking the user")
 # ---------------------------------------------------------------------------------------------
-def themes_to_save(assets_dir, data, settings, scope, drawn):
+def themes_to_save(assets_dir, data, settings, scope, drawn, cards=(), trees=None):
     """``{"names": [theme names, theme 1 first], "pictures": {rel: {"drawn"?, "themes": {"<n>": {"src"?, "name"?,
     "keep", "color", "profile"}}}}}`` - each theme's own picture for a picture (its file and Keep size tick) and its own
     color switch and profile, as stored (theme keys "@<n>:<rel>", :mod:`.scene_variants`) - for the pictures in
-    *scope* (None: every one); None when the project has no theme of its own for any of them."""
+    *scope* (None: every one); None when the project has no theme of its own for any of them. PAD-2256: and
+    ``"scenes"`` ``{"<n>": {"edits": {card: ops}, "looks", "states"}}``, the scenes of *cards* a theme has edits of its
+    own for."""
     from . import scene_variants as SV
     from ...core import colour_profile as cp
     names = SV.set_names(assets_dir)
@@ -226,7 +293,7 @@ def themes_to_save(assets_dir, data, settings, scope, drawn):
     out = {}
     for n in range(2, len(names) + 1):
         picks = SV.set_pictures(assets_dir, n)
-        kept = set(keeps.get(str(n)) or ())
+        kept, placed = set(keeps.get(str(n)) or ()), SV.placed_pictures(assets_dir, n)
         for rel in sorted(set(picks) | set(colour.get(n) or ())):
             if not (rel.startswith("images/") and scene_edit._safe_rel(rel)) or (scope is not None and rel not in scope):
                 continue
@@ -238,16 +305,55 @@ def themes_to_save(assets_dir, data, settings, scope, drawn):
             if src:
                 if not os.path.isfile(src):
                     continue                # a pick whose file is gone: nothing to carry
-                entry.update(src=src, name=os.path.basename(src))
+                entry.update(src=src, name=os.path.basename(src), place=rel in placed)
             p = out.setdefault(rel, {"themes": {}})
             p["themes"][str(n)] = entry
             if drawn.get(rel[len("images/"):]):
                 p["drawn"] = drawn[rel[len("images/"):]]
-    return {"names": names, "pictures": out} if out else None
+    scenes = {}
+    for n in range(2, len(names) + 1):
+        have = SV.scene_edits(assets_dir, n)
+        edits = {c: copy.deepcopy(have[c]["edits"]) for c in cards if c in have}
+        if not edits:
+            continue
+        adds = {rel for ops in edits.values() for rel, _c in scene_edit.picture_rels(ops)}
+        looks = {rel: e for rel, e in SV.scene_looks(assets_dir, n).items()
+                 if rel in adds or (cp.is_text_rel(rel) and rel.rpartition("#")[0] in edits)}
+        scenes[str(n)] = {"edits": edits, "looks": looks, "states": scene_edit.states_to_save(
+            scene_edit.theme_dir(assets_dir, n), edits, trees)}
+    return {"names": names, "pictures": out, "scenes": scenes} if out or scenes else None
 
 
 def _theme_entries(themes):
     return sum(len(p["themes"]) for p in ((themes or {}).get("pictures") or {}).values())
+
+
+def _theme_scenes_n(themes):
+    return sum(len(s["edits"]) for s in ((themes or {}).get("scenes") or {}).values())
+
+
+def _keep_copy(folder, name, blob):
+    """Put picture *blob* into *folder* as *name*: the same bytes there already are taken as they are, other bytes
+    under that name stay and it gets a new one. Returns its path."""
+    name = re.sub(r"[\\/:*?\"<>|]+", "_", os.path.basename(name or "")).strip(" .") \
+        or "picture.png"                                # (never "..": the name is the file's, not ours)
+    base, ext = os.path.splitext(name)
+    dest, n = os.path.join(folder, name), 2
+    while os.path.exists(dest):
+        with open(dest, "rb") as f:
+            if _digest(f.read()) == _digest(blob):
+                return dest
+        dest, n = os.path.join(folder, "%s_%d%s" % (base, n, ext)), n + 1
+    os.makedirs(folder, exist_ok=True)
+    with open(dest, "wb") as f:
+        f.write(blob)
+    _tidy(dest)  # Simon (2026-12-04): no hidden personal data
+    return dest
+
+
+def _stem(zip_path):
+    stem = os.path.splitext(os.path.basename(zip_path))[0]
+    return re.sub(r"[\\/:*?\"<>|]+", "_", stem).strip(" .") or "scenes"
 
 
 def read_themes(doc, members):
@@ -269,13 +375,27 @@ def read_themes(doc, members):
             f = e.get("file")
             good[str(int(k))] = {"file": f if isinstance(f, str) and f in members else None,
                                  "name": str(e.get("name") or ""), "keep": bool(e.get("keep")),
+                                 "place": bool(e.get("place")),
                                  "color": e.get("color") if isinstance(e.get("color"), bool) else None,
                                  "profile": dict(e["profile"]) if isinstance(e.get("profile"), dict) else None}
         if good:
             pictures[rel] = {"themes": good}
             if isinstance(p.get("drawn"), list):
                 pictures[rel]["drawn"] = p["drawn"]
-    return {"names": names, "pictures": pictures} if pictures and len(names) >= 2 else None
+    scenes = {}
+    for k, s in (t.get("scenes") or {}).items() if isinstance(t.get("scenes"), dict) else ():
+        if not (str(k).isdigit() and 2 <= int(k) <= len(names) and isinstance(s, dict)):
+            continue
+        dicts = {x: s[x] if isinstance(s.get(x), dict) else {} for x in ("edits", "looks", "states")}
+        edits = {c: [op for op in ops if isinstance(op, dict) and op.get("op")]
+                 for c, ops in dicts["edits"].items() if isinstance(ops, list)}
+        if edits:
+            scenes[str(int(k))] = {
+                "edits": edits, "states": {c: v for c, v in dicts["states"].items() if isinstance(v, dict)},
+                "looks": {r: {"on": bool(e.get("on")), "profile": e["profile"] if isinstance(e.get("profile"), dict)
+                              else None} for r, e in dicts["looks"].items() if isinstance(e, dict)}}
+    return {"names": names, "pictures": pictures, "scenes": scenes} if (pictures or scenes) and len(names) >= 2 \
+        else None
 
 
 def _theme_here(names_here, name):
@@ -288,7 +408,7 @@ def _theme_here(names_here, name):
 
 def theme_clashes(assets_dir, themes):
     """``[(theme name, rel)]``: a picture a theme here of the same name already gives its own picture or color for,
-    that the file would change."""
+    that the file would change; ``(theme name, "scene:" + card)`` for a scene it has other edits of its own for."""
     from . import scene_variants as SV
     from ...core import staged_changes
     if not themes:
@@ -306,20 +426,26 @@ def theme_clashes(assets_dir, themes):
             mine = SV.set_pictures(assets_dir, n).get(rel)
             if mine or rel in (colour.get(n) or ()):
                 out.append((name, rel))
+    for k, s in sorted((themes.get("scenes") or {}).items()):
+        name = themes["names"][int(k) - 1]
+        n = _theme_here(names, name)
+        have = SV.scene_edits(assets_dir, n) if n else {}
+        out += [(name, "scene:" + c) for c, ops in sorted(s["edits"].items()) if c in have and have[c]["edits"] != ops]
     return out
 
 
-def import_themes(assets_dir, zip_path, themes, skip=(), report=None):
+def import_themes(assets_dir, zip_path, themes, skip=(), report=None, trees=None):
     """Put the file's *themes* (:func:`read_themes`, localised) into the project: a theme is found here by its name,
     else added at the end (8 at most); the themes are switched on; each theme's own picture is copied into
     :data:`SHARED_DIR` (as the file's replaced pictures are) and picked, with its Keep size tick, and its own color
     switch and profile set. *skip*: ``(theme name, rel)`` the user kept their own of. A picture this project does not
     have is left out. Returns the number of theme pictures and colors loaded; *report*, a dict, is filled with
-    ``"added"`` (theme names made), ``"full"`` (names with no room), ``"missing"`` (rels not here), ``"switched_on"``."""
+    ``"added"`` (theme names made), ``"full"`` (names with no room), ``"missing"`` (rels not here), ``"switched_on"``,
+    ``"scenes"`` (how many scenes with a theme's own edits were loaded, PAD-2256; *trees*: this project's scenes)."""
     from . import scene_variants as SV
-    from ...core import colour_profile as cp, staged_changes
+    from ...core import colour_profile as cp
     report = {} if report is None else report
-    report.update(added=[], full=[], missing=[], switched_on=False)
+    report.update(added=[], full=[], missing=[], switched_on=False, scenes=0)
     if not themes:
         return 0
     skip = set(skip)
@@ -337,7 +463,8 @@ def import_themes(assets_dir, zip_path, themes, skip=(), report=None):
             pass
     here = {}
     for i, name in enumerate(themes["names"][1:], start=2):
-        if not any(str(i) in p["themes"] for p in themes["pictures"].values()):
+        if not any(str(i) in p["themes"] for p in themes["pictures"].values()) \
+                and str(i) not in (themes.get("scenes") or {}):
             continue
         n = _theme_here(SV.set_names(assets_dir), name)
         if n is None:
@@ -349,9 +476,8 @@ def import_themes(assets_dir, zip_path, themes, skip=(), report=None):
                 continue
         if n >= 2:
             here[i] = n
-    stem = os.path.splitext(os.path.basename(zip_path))[0]
-    stem = re.sub(r"[\\/:*?\"<>|]+", "_", stem).strip(" .") or "scenes"
-    colours = []
+    stem = _stem(zip_path)
+    puts, colours = {}, {}
     loaded = 0
     with zipfile.ZipFile(zip_path) as z:
         for rel, p in sorted(themes["pictures"].items()):
@@ -364,46 +490,57 @@ def import_themes(assets_dir, zip_path, themes, skip=(), report=None):
                 if n is None or (name, rel) in skip:
                     continue
                 if e["file"]:
-                    blob = z.read(e["file"])
-                    fname = re.sub(r"[\\/:*?\"<>|]+", "_", os.path.basename(e["name"] or e["file"])).strip(" .") \
-                        or "picture.png"                # (never "..": the name is the file's, not ours)
                     folder = os.path.join(assets_dir, SHARED_DIR, stem, "theme " + re.sub(r"[\\/:*?\"<>|]+", "_", name))
-                    base, ext = os.path.splitext(fname)
-                    dest, i = os.path.join(folder, fname), 2
-                    while os.path.exists(dest):
-                        with open(dest, "rb") as f:
-                            if _digest(f.read()) == _digest(blob):
-                                break
-                        dest, i = os.path.join(folder, "%s_%d%s" % (base, i, ext)), i + 1
-                    if not os.path.exists(dest):
-                        os.makedirs(folder, exist_ok=True)
-                        with open(dest, "wb") as f:
-                            f.write(blob)
-                        _tidy(dest)  # Simon (2026-12-04): no hidden personal data
-                    SV.set_picture(assets_dir, n, rel, dest)
-                    SV.set_keep_size(assets_dir, n, rel, e["keep"])
-                colours.append((SV.theme_key(n, rel), e))
+                    puts.setdefault(n, {})[rel] = (_keep_copy(folder, e["name"] or e["file"], z.read(e["file"])),
+                                                   e["keep"], e["place"])
+                colours.setdefault(n, {})[rel] = e
                 loaded += 1
-    if colours:
-        data = staged_changes.load(assets_dir) or {}
-        slots = dict(data.get(cp.IMAGE_SLOTS_KEY) or {})
-        owns = dict(cp._own_dicts(data, "images"))
-        for key, e in colours:
-            if e["color"] is None:
-                slots.pop(key, None)
-            else:
-                slots[key] = e["color"]
-            if e["profile"] is not None:
-                owns[key] = dict(e["profile"])
-            else:
-                owns.pop(key, None)
-        for k, val in ((cp.IMAGE_SLOTS_KEY, slots), (cp.FILE_PROFILES_KEY["images"], owns)):
-            if val:
-                data[k] = val
-            else:
-                data.pop(k, None)
-        staged_changes.save(assets_dir, data)
+        for k, s in sorted((themes.get("scenes") or {}).items()):
+            n, name = here.get(int(k)), themes["names"][int(k) - 1]
+            got = {c: copy.deepcopy(ops) for c, ops in s["edits"].items() if (name, "scene:" + c) not in skip}
+            if n is None or not got:
+                continue
+            theme, renamed = scene_edit.theme_dir(assets_dir, n), {}
+            scene_edit.copy_added(assets_dir, z, got, renamed, "themes/%s/" % k)
+            scene_edit.save(theme, dict(scene_edit.load(theme), **got))
+            settle_edits(theme, trees or {}, got, s["states"])
+            adds = {rel for ops in got.values() for rel, _c in scene_edit.picture_rels(ops)}
+            looks = {renamed.get(rel, rel): e for rel, e in s["looks"].items()}
+            SV.put_scene_looks(assets_dir, n, {
+                rel: e for rel, e in looks.items()
+                if rel in adds or (cp.is_text_rel(rel) and rel.rpartition("#")[0] in got)})
+            report["scenes"] += len(got)
+    for n in sorted(set(puts) | set(colours)):
+        SV.load_pictures(assets_dir, n, puts.get(n) or {}, colours.get(n))
     return loaded
+
+
+def settle_edits(where, trees, got, states, ontop=()):
+    """After the edits *got* (``{card here: ops}``) of a file are loaded into *where* (the project, or a theme's
+    ``scene_edit.ThemeDir``): each set right for a scene here that starts out otherwise than it did where the file was
+    saved (*states*, ``{card there: states}``), and the ones the card already shows noted. Returns ``(cards set right,
+    {card: what starts out otherwise}, {card: how many edits it already shows})``."""
+    find = scene_edit.card_finder(states.keys())
+    # PAD-552: a scene here that starts out otherwise than where the file was saved, and what of it does (the load
+    # report). PAD-1320 (DragonRR, round 2): unless it already shows a version of the file's edits (a card built with
+    # the file before it was changed): then it gets only what it lacks
+    fixed, differs, edits = {}, {}, None
+    for c in got:
+        if (c in trees and c not in ontop and find(c) in states
+                and scene_edit.starts_elsewhere(trees[c], got[c], states[find(c)])):
+            ops = scene_edit.rebased(trees[c], got[c], states[find(c)])
+            if ops:
+                edits = scene_edit.load(where) if edits is None else edits
+                edits[c] = ops
+                fixed[c] = scene_edit.states_of(trees[c], ops)
+                continue
+            differs[c] = scene_edit.start_differences(trees[c], got[c], states[find(c)])
+    if fixed:
+        scene_edit.save(where, edits)
+    shown = scene_edit.note_shown(
+        where, {c: trees[c] for c in got if c in trees},
+        states=dict({c: states[find(c)] for c in got if find(c) in states and c not in ontop}, **fixed))
+    return fixed, differs, shown
 
 
 def _game_pictures_on(data, settings, built, drawn, scope=None):
@@ -444,6 +581,7 @@ def export_all(assets_dir, zip_path, cards, trees, counts=None):
                       lines=sum(len(per) for per in extras["lines"].values()))
         if extras.get("themes"):
             counts["themes"] = _theme_entries(extras["themes"])
+            counts["theme_scenes"] = _theme_scenes_n(extras["themes"])
     if not (edits or extras["pictures"] or extras["text"] or extras["colored"]
             or extras["lines"] or extras.get("themes")):
         raise scene_edit.SceneEditError(
@@ -492,6 +630,8 @@ def export_all(assets_dir, zip_path, cards, trees, counts=None):
                     tp["drawn"] = p["drawn"]
                 for k, e in sorted(p["themes"].items(), key=lambda kv: int(kv[0])):
                     out = {x: e[x] for x in ("keep", "color", "profile")}
+                    if e.get("place"):
+                        out["place"] = True
                     if e.get("src"):
                         member = "themes/%s/%d/%s" % (k, i, re.sub(r"[\\/:*?\"<>|]+", "_", e["name"]) or "picture")
                         z.write(e["src"], member)
@@ -499,6 +639,13 @@ def export_all(assets_dir, zip_path, cards, trees, counts=None):
                     tp["themes"][k] = out
                 tpics[rel] = tp
             doc["themes"] = {"names": extras["themes"]["names"], "pictures": tpics}
+            for k, s in sorted((extras["themes"].get("scenes") or {}).items()):     # PAD-2256
+                doc["themes"].setdefault("scenes", {})[k] = s
+                for rel in sorted({rel for ops in s["edits"].values() for rel, _c in scene_edit.picture_rels(ops)
+                                   if scene_edit._safe_rel(rel)}):
+                    src = os.path.join(assets_dir, "images", *rel.split("/"))
+                    if os.path.isfile(src):
+                        z.write(src, "themes/%s/images/%s" % (k, rel))
         z.writestr(scene_edit.SHARE_MANIFEST, json.dumps(doc, indent=1, sort_keys=True))
     return len(edits), len(pictures), len(extras["text"])
 
@@ -626,6 +773,23 @@ def localise(assets_dir, extras, trees, moved=None):
     if themes:
         # (the themes' pictures named as this project names them too, Simon 2026-11-20)
         themes = dict(themes, pictures=_localised(assets_dir, themes["pictures"], find, trees, shown, moved))
+        # PAD-2256: and their scenes by the paths they have here; one not on this card is left out
+        lost, scenes = set(), {}
+        for k, s in (themes.get("scenes") or {}).items():
+            at = {c: find(c) for c in set(s["edits"]) | set(s["states"])}
+            lost.update(c for c in s["edits"] if at[c] is None)
+            looks = {}
+            for rel, e in s["looks"].items():
+                card, _h, node = rel.rpartition("#")
+                if card in at:
+                    rel = "%s#%s" % (at[card], node) if at[card] else None
+                if rel:
+                    looks[rel] = e
+            s = {"edits": {at[c]: ops for c, ops in s["edits"].items() if at[c]}, "looks": looks,
+                 "states": {at[c]: v for c, v in s["states"].items() if at[c]}}
+            if s["edits"]:
+                scenes[k] = s
+        themes.update(scenes=scenes, scenes_missing=sorted(lost))
     return dict(extras, pictures=_localised(assets_dir, extras.get("pictures") or {}, find,
                                             trees, shown, moved),
                 colored=_localised(assets_dir, extras.get("colored") or {}, find, trees, shown,
@@ -705,6 +869,16 @@ def clashes(assets_dir, extras):
     one the user set or that something here is attached to}`` (PAD-502)."""
     from ...core import colour_profile as cp, staged_changes
     data = staged_changes.load(assets_dir) or {}
+    if isinstance(assets_dir, scene_edit.ThemeDir):
+        # PAD-2256: what of the theme's own it would change; theme 1's things are not touched by it
+        from . import scene_variants as SV
+        n = assets_dir.theme
+        picks, colour = SV.set_pictures(assets_dir.project, n), SV.theme_colour_rels(data).get(n) or ()
+        return {"pictures": [r for r in sorted(extras["pictures"]) if r in picks and _here(assets_dir, r)],
+                "overlay": False, "files_profile": False,
+                "colored": [r for r, p in sorted((extras.get("colored") or {}).items())
+                            if r in colour and r not in picks and _here(assets_dir, r)
+                            and _profile_raw(data, SV.theme_key(n, r)) != (p.get("profile") or _files_profile(extras))]}
     picks = data.get("image") or {}
     built = cp.built_image_rels(assets_dir, data)
     pics = []
@@ -785,7 +959,11 @@ def conflict_items(assets_dir, over, extras, clash, tclash, label_of=None):
         items.append({"id": "scene:" + card, "what": "Scene " + label_of(card),
                       "mine": _ops_words(mine), "theirs": _ops_words(theirs)})
     data = staged_changes.load(assets_dir) or {}
-    picks = data.get("image") or {}
+    picks, key = data.get("image") or {}, (lambda rel: rel)
+    if isinstance(assets_dir, scene_edit.ThemeDir):     # PAD-2256: the theme's own
+        from . import scene_variants as SV
+        picks = SV.set_pictures(assets_dir.project, assets_dir.theme)
+        key = lambda rel: SV.theme_key(assets_dir.theme, rel)       # noqa: E731
     for rel in clash["pictures"]:
         mine = picks.get(rel)
         items.append({"id": "picture:" + rel, "what": "Picture " + os.path.basename(rel),
@@ -808,16 +986,18 @@ def conflict_items(assets_dir, over, extras, clash, tclash, label_of=None):
         theirs = extras["colored"]
         items.append({"id": "colored", "what": "Color profile of %d game picture%s" % (
             n, "" if n == 1 else "s"),
-            "mine": _names([_profile_raw(data, r) for r in clash["colored"]]),
+            "mine": _names([_profile_raw(data, key(r)) for r in clash["colored"]]),
             "theirs": _names([theirs[r].get("profile") or _files_profile(extras)
                               for r in clash["colored"]])})
     # Simon (2026-11-20): a theme here of the same name with its own picture or color for one the file brings - one row
     if clash.get("themes"):
-        n = len(clash["themes"])
+        s = sum(1 for _name, rel in clash["themes"] if rel.startswith("scene:"))
+        n = len(clash["themes"]) - s
         names = sorted({name for name, _rel in clash["themes"]})
-        items.append({"id": "themes", "what": "%d picture%s of theme%s %s" % (
-            n, "" if n == 1 else "s", "" if len(names) == 1 else "s", ", ".join(names)),
-            "mine": "your theme's own picture or color", "theirs": "the file's"})
+        what = " and ".join("%d %s%s" % (x, w, "" if x == 1 else "s") for x, w in ((n, "picture"), (s, "scene")) if x)
+        items.append({"id": "themes", "what": "%s of theme%s %s" % (
+            what, "" if len(names) == 1 else "s", ", ".join(names)),
+            "mine": "your theme's own", "theirs": "the file's"})
     for i, (r, new) in enumerate(tclash):
         items.append({"id": "text:%d" % i, "what": 'Text "%s"' % r["original"],
                       "mine": '"%s"' % r["replacement"], "theirs": '"%s"' % new})
@@ -1101,9 +1281,10 @@ def import_extras(assets_dir, zip_path, extras, renamed=None, overlay=True, card
     *replaced_out*, a dict, is filled with ``{"given": [those], "kept": [the ones left]}``."""
     from ...core import colour_profile as cp, staged_changes
     renamed = renamed or {}
-    stem = os.path.splitext(os.path.basename(zip_path))[0]
-    stem = re.sub(r"[\\/:*?\"<>|]+", "_", stem).strip(" .") or "scenes"
-    folder = os.path.join(assets_dir, SHARED_DIR, stem)
+    if isinstance(assets_dir, scene_edit.ThemeDir):
+        return _import_extras_theme(assets_dir, zip_path, extras, renamed, cards_here, counts, missing_colored,
+                                    replaced_too, replaced_out)
+    folder = os.path.join(assets_dir, SHARED_DIR, _stem(zip_path))
     data = staged_changes.load(assets_dir) or {}
     picks = dict(data.get("image") or {})
     keep = set(data.get("image_keep_size") or ())
@@ -1150,21 +1331,7 @@ def import_extras(assets_dir, zip_path, extras, renamed=None, overlay=True, card
                 # in this folder" at every open) and show nothing, so it is left out, as said
                 missing.append(rel)
                 continue
-            name = os.path.basename(p.get("name") or p["file"]) or "picture.png"
-            name = re.sub(r"[\\/:*?\"<>|]+", "_", name)
-            base, ext = os.path.splitext(name)
-            dest, n = os.path.join(folder, name), 2
-            while os.path.exists(dest):
-                with open(dest, "rb") as f:
-                    if _digest(f.read()) == _digest(blob):
-                        break
-                dest, n = os.path.join(folder, "%s_%d%s" % (base, n, ext)), n + 1
-            if not os.path.exists(dest):
-                os.makedirs(folder, exist_ok=True)
-                with open(dest, "wb") as f:
-                    f.write(blob)
-                _tidy(dest)  # Simon (2026-12-04): no hidden personal data
-            picks[rel] = dest
+            picks[rel] = _keep_copy(folder, p.get("name") or p["file"], blob)
             if p.get("keep"):
                 keep.add(rel)
             else:
@@ -1273,6 +1440,87 @@ def import_extras(assets_dir, zip_path, extras, renamed=None, overlay=True, card
     if overlay and extras["overlay"] is not None:
         data[cp.KEY] = dict(extras["overlay"])
     staged_changes.save(assets_dir, data)
+    return loaded, missing
+
+
+def _import_extras_theme(theme, zip_path, extras, renamed, cards_here, counts, missing_colored, replaced_too,
+                         replaced_out):
+    """:func:`import_extras` into one theme (PAD-2256, DoomWalrus666: "load scene assets into a specific theme"): the
+    pictures become the theme's own, each with its Keep size, placing, color switch and profile; the colors of the
+    game's own pictures, the added ones and the lines of text become the theme's. Theme 1 and the other themes, the
+    overlay and the individual files profile stay as they are."""
+    from . import scene_variants as SV
+    from ...core import colour_profile as cp, staged_changes
+    project, n = theme.project, theme.theme
+    folder = os.path.join(project, SHARED_DIR, _stem(zip_path), "theme %d" % n)
+    data = staged_changes.load(project) or {}
+    first, own = data.get("image") or {}, SV.set_pictures(project, n)
+    shown = dict(first, **own)
+    pics = [r for r in extras["pictures"] if not r.startswith(ADDED_PREFIX) and _here(project, r)]
+    try:
+        pin_own_boxes(theme, pics, shown, {r for r in shown if SV.keeps_size(project, n, r, own)})
+    except Exception:                                # noqa: BLE001 - the load goes on
+        pass
+    theirs = _files_profile(extras)
+
+    def entry(p):
+        on = p.get("color")
+        return {"color": on, "profile": p["profile"] if on and isinstance(p.get("profile"), dict) else None}
+    put, colours, looks, loaded, missing = {}, {}, {}, [], []
+    with zipfile.ZipFile(zip_path) as z:
+        for rel, p in sorted(extras["pictures"].items()):
+            new = rel if _here(project, rel) else None
+            if new and rel.startswith(ADDED_PREFIX):
+                new = _swap_added(theme, rel, z.read(p["file"]), bool(p.get("keep")))      # PAD-1301
+                if new is not None:
+                    looks[new[len("images/"):]] = {"on": bool(p.get("color")), "profile": entry(p)["profile"]}
+            elif new:
+                put[rel] = (_keep_copy(folder, p.get("name") or p["file"], z.read(p["file"])), bool(p.get("keep")),
+                            bool(p.get("place_own")))
+                colours[rel] = entry(p)
+            (loaded if new else missing).append(new or rel)
+    for rel, a in extras["added"].items():
+        looks.setdefault(renamed.get(rel, rel), {"on": bool(a.get("color")), "profile": entry(a)["profile"]})
+    built = cp.built_image_rels(project, data)
+    colored, gone, given, kept = 0, [], [], []
+    for rel, p in sorted((extras.get("colored") or {}).items()):
+        if rel in put:
+            continue
+        if shown.get(rel) or rel in built:
+            if not replaced_too:
+                kept.append(rel)            # replaced here: the file's color was for the game's
+                continue
+            given.append(rel)
+        elif not _here(project, rel):
+            gone.append(rel)
+            continue
+        colours[rel] = {"color": True, "profile": p.get("profile") or theirs}
+        colored += 1
+    find = scene_edit.card_finder(cards_here) if cards_here is not None else (lambda card: card)
+    lines_n, mine, copies = 0, SV.scene_edits(project, n), {}
+    for card, per in (extras.get("lines") or {}).items():
+        here = find(card)
+        if here is None:
+            continue
+        for node, a in per.items():
+            rel = cp.text_rel(here, int(node))
+            if a.get("color"):
+                looks[rel] = {"on": True, "profile": a.get("profile")}
+                lines_n += 1
+            elif rel in SV.scene_looks(project, n):
+                looks[rel] = None
+        if here not in mine and any(a.get("color") for a in per.values()):
+            copies[here] = True             # its lines are the theme's own from now on: so is the scene
+    for card in copies:
+        scene_edit.own_copy(theme, card)
+    SV.load_pictures(project, n, put, colours)
+    SV.put_scene_looks(project, n, looks)
+    if counts is not None:
+        counts.update(colored=colored, lines=lines_n, colored_missing=len(gone))
+    if replaced_out is not None:
+        replaced_out.update(given=given, kept=kept)
+    if missing_colored is not None:
+        missing_colored.extend(gone)
     return loaded, missing
 
 

@@ -5994,7 +5994,7 @@ def _scene_with_overlay(reader, node, overlays):
 
 
 def _theme_scenes(reader, assets_dir, sets, grown_radium, grown_overlays, tree_whole, work, log, cancel,
-                  dest_is_device=False):
+                  dest_is_device=False, before_tree=None):
     """Themes (PAD-1462): *sets* (``scene_variants.load``) with a scene file of its own made for each theme and each
     scene holding a picture the theme changes.
 
@@ -6006,22 +6006,45 @@ def _theme_scenes(reader, assets_dir, sets, grown_radium, grown_overlays, tree_w
     (*grown_radium*: longer text, pictures at their own size; *tree_whole*: the Scenes tab's edits) or a theme picture
     keeps its own size - re-serialized by :func:`_stage_grown_radiums` with theme 1's growth and the theme's pictures
     in place of theme 1's. Before, a theme's scene was the card's scene with theme 1's in-place edits only, so a scene
-    theme 1 grew lost its edits in every other theme."""
+    theme 1 grew lost its edits in every other theme.
+
+    PAD-2256: a scene the theme has edits of its own for (``scene_variants.scene_edits``) is built with those in place
+    of theme 1's: from *before_tree*, the in-place edits as they were before theme 1's Scenes edits went in, then the
+    theme's pictures and the theme's edits. One whose edits and pictures are theme 1's needs no file of its own."""
+    from . import scene_edit as _SE
     from . import scene_variants as _SV
     from . import mode_write as _MWt
     sources = _SV.theme_sources(assets_dir, sets, os.path.join(work, "src"), log)
-    if not sources:
+    laid = {}                                           # {n: {card: the theme's own ops}}
+    if any(_SV.has_edits(src) for per in (sets.get("scenes") or {}).values() for src in per.values()):
+        sets = dict(sets, scenes={c: {n: src for n, src in per.items() if not _SV.has_edits(src)}
+                                  for c, per in sets["scenes"].items()})
+        if not getattr(_SKIP_SCENE_EDITS, "on", False):
+            for n in range(2, len(sets["names"]) + 1):
+                mine = _SV.scene_edits(assets_dir, n)
+                if mine:
+                    own = _SE.load(_SE.theme_dir(assets_dir, n))
+                    laid[n] = {card: own.get(card) or [] for card in mine}
+        sets["scenes"] = {c: per for c, per in sets["scenes"].items() if per}
+    if not sources and not laid:
         return sets
+    trees = _load_scene_trees(assets_dir) if laid else {}
+    theme1 = _SE.load(assets_dir) if laid else {}
+    os.makedirs(work, exist_ok=True)
     from PIL import Image
     out = dict(sets)
     scenes = {c: dict(v) for c, v in (sets.get("scenes") or {}).items()}
     node_of = {}
-    for n, got in sorted(sources.items()):
+    for n in sorted(set(sources) | set(laid)):
         if cancel():
             break
+        got = sources.get(n) or {}
+        own_edits = laid.get(n) or {}
+        view = _SE.theme_dir(assets_dir, n)
         name = _SV.theme_name(sets, n)
         keep = {rel for rel, (_src, k) in got.items() if k}
-        by_card = _SV.theme_places(assets_dir, n, name, {rel: src for rel, (src, _k) in got.items()}, log)
+        by_card = _SV.theme_places(assets_dir, n, name, {rel: src for rel, (src, _k) in got.items()}, log) \
+            if got else {}
         edits, fitted = [], {}
         for card, places in sorted(by_card.items()):
             if n in scenes.get(card, {}):
@@ -6048,28 +6071,37 @@ def _theme_scenes(reader, assets_dir, sets, grown_radium, grown_overlays, tree_w
                             continue
                         fitted[(src, pw, ph)] = png
                 edits.append((rel, card, png, off, length, pw, ph, fmt))
-        if not edits:
+        pictured = {e[1] for e in edits}
+        todo = pictured | {c for c, ops in own_edits.items()
+                           if c in pictured or ops != (theme1.get(c) or [])
+                           or _SE.own_size_nodes(view, c) != _SE.own_size_nodes(assets_dir, c)
+                           or _SE.own_boxes(view, c) != _SE.own_boxes(assets_dir, c)}
+        if not todo:
             continue
-        grown_n = {}
-        _w, _n_img, overlays_n = _radium_image_writes(
-            reader, assets_dir, None, log, cancel, grow_dir=os.path.join(work, "grow%d" % n),
-            dest_is_device=dest_is_device, grown=grown_n, edits=edits)
-        made = 0
-        for card in sorted({e[1] for e in edits}):
+        grown_n, overlays_n = {}, {}
+        if edits:
+            _w, _n_img, overlays_n = _radium_image_writes(
+                reader, assets_dir, None, log, cancel, grow_dir=os.path.join(work, "grow%d" % n),
+                dest_is_device=dest_is_device, grown=grown_n, edits=edits)
+        made = relaid = 0
+        for card in sorted(todo):
+            if n in scenes.get(card, {}):
+                continue
             node = node_of.get(card)
             if node is None:
                 node = node_of[card] = _MWt.lookup(reader, card)
             if node is None:
-                log("Themes: the card has no %s; theme %d (%s)'s pictures in it are left out." % (card, n, name),
+                log("Themes: the card has no %s; theme %d (%s)'s changes to it are left out." % (card, n, name),
                     "warning")
                 continue
             ib = bytes(node["i_block"])
             mine = (overlays_n.get(ib) or (None, {}))[1]
             grew = (grown_n.get(card) or (None, {}))[1]
-            if not mine and not grew:
+            if not mine and not grew and card not in own_edits:
                 continue
             buf = bytearray(reader.read_file_bytes(node))
-            for off, b in list(((grown_overlays or {}).get(ib) or (None, {}))[1].items()) + list(mine.items()):
+            under = before_tree if card in own_edits and before_tree is not None else grown_overlays
+            for off, b in list(((under or {}).get(ib) or (None, {}))[1].items()) + list(mine.items()):
                 buf[off:off + len(b)] = b
             _g = (grown_radium or {}).get(card)
             texts = dict(_g[1]) if _g else {}
@@ -6077,6 +6109,11 @@ def _theme_scenes(reader, assets_dir, sets, grown_radium, grown_overlays, tree_w
             images = {o: v for o, v in (dict(_g[2]) if _g and len(_g) > 2 else {}).items() if o not in mine}
             images.update(grew)
             plan = (tree_whole or {}).get(card)
+            plan = plan[1] if plan else None
+            if card in own_edits:
+                # with no edits too: the color profile on a line of text goes in with them (_apply_tree_ops)
+                plan = (own_edits[card], _SE.names_of(trees[card]) if card in trees else {}, view)
+                relaid += 1
             path = os.path.join(work, "set%d_%s.radium" % (n, _SV.scene_id(card)[:12]))
             if texts or images or plan:
                 built = bytes(buf)
@@ -6090,18 +6127,26 @@ def _theme_scenes(reader, assets_dir, sets, grown_radium, grown_overlays, tree_w
                 os.makedirs(_lp(where), exist_ok=True)
                 jobs, _f = _stage_grown_radiums(
                     _Built(), {card: (node, texts, images)}, {}, where,
-                    log, tree_ops={card: plan[1]} if plan else None, assets_dir=assets_dir)
+                    log, tree_ops={card: plan} if plan else None, assets_dir=view)
+                if not jobs and card in own_edits:
+                    # none of the edits changed the card's scene: as it is, in place of theme 1's
+                    with open(_lp(path), "wb") as f:
+                        f.write(built)
+                    jobs = [(card, path)]
                 if not jobs:
                     log("Themes: theme %d (%s)'s copy of %s could not be rebuilt; it is left out." % (n, name, card),
                         "warning")
                     continue
-                shutil.copyfile(_lp(jobs[0][1]), _lp(path))
+                if jobs[0][1] != path:
+                    shutil.copyfile(_lp(jobs[0][1]), _lp(path))
             else:
                 with open(_lp(path), "wb") as f:
                     f.write(bytes(buf))
             scenes.setdefault(card, {})[n] = {"file": path}
             made += 1
-        if made:
+        if relaid:
+            log("Themes: theme %d (%s): %d scene(s) with scene edits of its own." % (n, name, relaid), "info")
+        if made and got:
             log("Themes: theme %d (%s): %d picture(s) of its own (chosen or color profiled%s), in %d scene(s)."
                 % (n, name, len(got), ", %d at its own size" % len(keep) if keep else "", made), "info")
     out["scenes"] = scenes
@@ -10936,8 +10981,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             log("Spoken scores: left out of this build: the card's sounds carry none of the spoken numbers.", "warning")
         spk_menu = _SpokenScoresMenu(log) if _spoken_on else None
         # PAD-1390: IMAGE SET, which of the project's image sets the screens show (a row of its own, or shared)
+        from . import scene_variants as _SvScn
         image_menu = (_ImageSetMenu(scenes_sets["names"], log)
-                      if scenes_sets and scenes_sets.get("scenes") and "image_set" not in _menu_off else None)
+                      if _SvScn.scene_files(scenes_sets) and "image_set" not in _menu_off else None)
         # Simon (2026-12-16): THEMES, the whole theme - a change of it sets IMAGE SET and MUSIC MODE to the theme's
         theme_menu = (_ThemesMenu(scenes_sets["names"], log)
                       if scenes_sets and "themes" not in _menu_off else None)
@@ -11339,6 +11385,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # below, so a scene they grow keeps them off too)
         pad_left_writes = _pad_leftover_writes(reader, assets_dir, radium_overlays, log)
         tree_writes, n_tree, tree_whole = [], 0, {}
+        # PAD-2256: the in-place edits without theme 1's Scenes edits, for a theme with its own of a scene
+        before_tree = {ib: (n, dict(ov)) for ib, (n, ov) in radium_overlays.items()}
         if tree_edits:
             if progress:
                 progress(91, 100, "Preparing the scene edits...")
@@ -11431,7 +11479,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             # in, each at its own size where the theme keeps it (_theme_scenes)
             scenes_sets = _theme_scenes(
                 reader, assets_dir, scenes_sets, grown_radium, grown_overlays, tree_whole,
-                os.path.join(grow_work, "scene_sets"), log, cancel, dest_is_device=dest_is_device)
+                os.path.join(grow_work, "scene_sets"), log, cancel, dest_is_device=dest_is_device,
+                before_tree=before_tree)
             scenes_staged = _SV.stage(
                 assets_dir, scenes_sets, bytes(reader.read_file_bytes(fw_node)),
                 lambda _card: (lambda _n: bytes(reader.read_file_bytes(_n)) if _n is not None else None)(
@@ -11447,7 +11496,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 _rmtree(_old[1])
             _SPIKE3_RUN.scene_sets = (_theme_scenes(
                 reader, assets_dir, _s3_scene_sets, grown_radium, grown_overlays, tree_whole,
-                os.path.join(_s3w, "scene_sets"), log, cancel, dest_is_device=dest_is_device), _s3w)
+                os.path.join(_s3w, "scene_sets"), log, cancel, dest_is_device=dest_is_device,
+                before_tree=before_tree), _s3w)
         _scenes_on = bool(scenes_staged[0])
         # PAD-1589: neither of the accessibility options survived (no voice for the words, no row for them): nothing
         # of theirs goes on the card

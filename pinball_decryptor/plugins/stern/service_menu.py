@@ -80,7 +80,7 @@ def wanted(project, honour_off=True):
     if sets:
         # Simon (2026-12-16): THEMES picks the whole theme; IMAGE SET the pictures only, so only themes with pictures
         jobs.append(E._ThemesMenu(sets["names"], log))
-        if sets.get("scenes"):
+        if SV.scene_files(sets):
             jobs.append(E._ImageSetMenu(sets["names"], log))
     from . import saved_progress as SP
     if SP.project_wants(project):                       # PAD-1402: SAVED PROGRESS, when a mode keeps progress

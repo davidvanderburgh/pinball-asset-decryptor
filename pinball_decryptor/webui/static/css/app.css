@@ -109,6 +109,13 @@ svg.i.xl { width: 28px; height: 28px; stroke-width: 1.5; }
 .statusbar { flex: 0 0 auto; min-height: 40px; background: var(--bg-2); display: flex; align-items: center; gap: 12px; padding: 6px 16px; font-size: 13px; flex-wrap: wrap; }
 @keyframes slide { 0% { left: -30%; } 100% { left: 100%; } }
 .statusbar .status { min-width: 0; flex: 1 1 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+/* PAD-2301: a finished run's message in dots (core/dmd.js), a dark display in both themes */
+.dmd { --dmd-on: #ffab3d; --dmd-off: #35250f; background: #140e07; border-radius: 4px; overflow: hidden; }
+.dmd canvas { display: block; width: 100%; height: 100%; }
+.dmd-bar { flex: 1 1 200px; min-width: 0; max-width: 480px; height: 30px; margin: -1px 0; }
+.dmd-dlg { flex: 0 0 auto; height: 65px; border-radius: 6px; }
+/* its plain words, still there for a screen reader while the dots are up */
+.statusbar .status.under-dmd { position: absolute; width: 1px; height: 1px; flex: none; clip-path: inset(50%); }
 /* the log's head: the draggable border, then the progress strip */
 .loghead { flex: 0 0 auto; background: var(--bg-2); position: relative; }
 .logsplit { flex: 0 0 10px; height: 10px; cursor: ns-resize; display: flex; align-items: center; justify-content: center; border-top: 1px solid var(--line); background: var(--bg-2); touch-action: none; }

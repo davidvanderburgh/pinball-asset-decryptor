@@ -4,9 +4,10 @@
 // (Python says what to play with "audio_play" / "audio_stop" events, and hears
 // back when a clip ends on its own, for "Play sequentially").
 
-import { html, useEffect, useMemo, useRef, useState, Button, Field, Select, Seg, Check, Card, Chip,
-  Note, Table, Modal, openMenu, tip, Icon, PageHead, Spinner, mediaUrl, call, cx } from "../core/ui.js";
+import { html, useEffect, useLayoutEffect, useMemo, useRef, useState, Button, Field, Select, Seg, Check, Card, Chip,
+  Note, Table, useLanding, Modal, openMenu, tip, Icon, PageHead, Spinner, mediaUrl, call, cx } from "../core/ui.js";
 import { useNs, useEvent, state } from "../core/store.js";
+import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
 import { OriginalsWindow } from "./originals.js";
 import { testCol } from "../core/testtick.js";
 
@@ -124,6 +125,7 @@ function elOf(p) {
     notify(p);
   });
   p.el = a;
+  p.time = soundClock(a);      // the playhead's time, steady between the player's own updates
   return a;
 }
 function syncPlayer(side, pane) {
@@ -343,6 +345,20 @@ function Pane({ side, pane, actions, extra, onPlay, onStep }) {
     const up = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
     window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
   };
+  const levels = useLevels("audio.levels", loaded ? pane.path : null, pane ? pane.v : 0);
+  // the playhead and the waveform's played part move every frame, outside Preact (the clock text keeps its own pace)
+  const paint = useRef(null);
+  paint.current = () => {
+    if (!strip.current) return;
+    const t = p.time && p.path ? p.time(lim ?? undefined) : 0;
+    strip.current.style.setProperty("--at", dur > 0 ? Math.max(0, Math.min(1, t / dur)).toFixed(5) : "0");
+  };
+  useLayoutEffect(() => { paint.current(); });
+  useEffect(() => {
+    if (!p.playing) return undefined;
+    let raf = requestAnimationFrame(function step() { paint.current(); raf = requestAnimationFrame(step); });
+    return () => cancelAnimationFrame(raf);
+  }, [p.playing]);
   const pct = (t) => `${Math.max(0, Math.min(100, (t / dur) * 100))}%`;
   const hint = !loaded ? (pane ? pane.hint : "")
     : pane.spec_state === "rendering" ? "rendering preview…" : pane.spec ? "" : "(preview needs ffmpeg)";
@@ -353,16 +369,17 @@ function Pane({ side, pane, actions, extra, onPlay, onStep }) {
       <span class="grow"></span>
       ${actions}
     </div>
-    <div ref=${strip} class=${cx("aud-strip", loaded && "live", !loaded && hint && hint.length > 60 && "tall")} onMouseDown=${seek}
+    <div ref=${strip} class=${cx("aud-strip", loaded && "live", levels && "waved", !loaded && hint && hint.length > 60 && "tall")} onMouseDown=${seek}
       role=${loaded ? "slider" : undefined} aria-label=${loaded ? "Seek" : undefined}
       aria-valuemin="0" aria-valuemax=${Math.round(dur)} aria-valuenow=${Math.round(pos)}>
       ${loaded && pane.spec ? html`<img src=${mediaUrl(pane.spec)} alt="" draggable="false" />` : null}
+      ${levels ? html`<${WaveBand} data=${levels} gain=${pane.gain} />` : null}
       ${hint ? html`<span class="aud-hint">${hint}</span>` : null}
       ${loaded && dur > 0 && lim != null ? html`<i class="aud-cut" style=${`left:${pct(lim)}`}><b>trimmed</b></i>` : null}
       ${loaded && dur > 0 && grow && grow < dur ? html`<i class="aud-grow" style=${`left:${pct(grow)}`}><b>original ended; bank grows</b></i>` : null}
       ${loaded && pane.eq ? html`<b class="aud-eq" title=${pane.eq}>EQ</b>` : null}
       ${loaded && pane.gain ? html`<b class="aud-gain">${(pane.gain > 0 ? "+" : "") + Math.round(pane.gain)} dB</b>` : null}
-      ${loaded && dur > 0 ? html`<i class="aud-head" style=${`left:${pct(pos)}`}></i>` : null}
+      ${loaded && dur > 0 ? html`<i class="aud-head"></i>` : null}
     </div>
     <div class="row aud-transport">
       <span class="row aud-keys">
@@ -374,6 +391,7 @@ function Pane({ side, pane, actions, extra, onPlay, onStep }) {
           stopAll(); seekTo(p, 0); call("audio.stop"); }} />
       </span>
       <span class="mono small muted nw aud-clock">${time}</span>
+      <${LevelBars} data=${levels} playing=${p.playing} time=${() => p.time(lim ?? undefined)} gain=${() => p.gainDb} />
       ${extra ? html`<span class="grow"></span>${extra}` : null}
     </div>
   </div>`;
@@ -1010,6 +1028,9 @@ export default function AudioTab() {
     call("audio.select", ordered, playingSide());
   };
   // one row, as a plain click or a row control does
+  // a picked or dropped file: it flies to its row, and the row is swept once it is set (PAD-2297)
+  const landing = useLanding();
+  const choose = (k) => landing.land(k, call("audio.choose", k));
   const selectOne = (k) => { cursor.current = k; anchor.current = k; select([k]); };
   // a mouse click on a row (the Table's keyboard never gets here: onKeyCapture)
   const onSelect = (r, i, e) => {
@@ -1184,7 +1205,7 @@ export default function AudioTab() {
     { key: "rep", label: "Replacement", sort: "rep", width: `minmax(${MIN_W.rep}px,1fr)`, titleOf: (r) => r.rep,
       render: (r) => r.g ? html`<span class="muted">${r.rep}</span>`
         : html`<span class="aud-repcell"><button type="button" class=${cx("aud-rep", r.t === "picked" && "picked", r.t === "ondisk" && "ondisk", (r.t === "stray" || r.t === "missing") && "stray", !r.t && "choose")}
-            ...${r.mt ? tip(r.mt) : {}} onDblClick=${noDbl} onClick=${once(() => { selectOne(r.k); call("audio.choose", r.k); })}>${r.rep}</button>${r.md
+            ...${r.mt ? tip(r.mt) : {}} onDblClick=${noDbl} onClick=${once(() => { selectOne(r.k); choose(r.k); })}>${r.rep}</button>${r.md
           ? html`<span class="aud-modes" aria-label=${`Sounds for music modes ${r.md.join(", ")}`} ...${tip({ head: "Music modes", lines: [r.md_tip] })}><${Icon} name="music" />${r.md.join(" ")}</span>`
           : null}${r.tn
           ? html`<span class="aud-modes" aria-label=${r.tr ? `Plays ${r.tn} sounds at random` : `Plays ${r.tn} sounds in turn`} ...${tip({ head: r.tr ? "Play at random" : "Play in turn", lines: [r.tn_tip] })}><${Icon} name="shuffle" />${r.tn}</span>`
@@ -1227,7 +1248,7 @@ export default function AudioTab() {
     ${s.scanning || s.dup_scanning ? html`<${Spinner} />` : null}<span class="wrap">${s.empty || ""}</span></div>`;
 
   const repActions = html`
-    <${Button} drop size="sm" disabled=${!cur} onClick=${() => call("audio.choose_selected")}>Choose…<//>
+    <${Button} drop size="sm" disabled=${!cur} onClick=${() => landing.land(selRel, call("audio.choose_selected"))}>Choose…<//>
     ${cur && cur.built ? html`<${Button} size="sm" kind="ghost" icon="undo" onClick=${() => call("audio.remove_selected")}>Revert to original<//>`
       : cur && cur.assigned ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("audio.remove_selected")}>Remove replacement<//>` : null}
     <${Button} size="sm" kind="ghost" disabled=${!s.eq_enabled} title=${s.eq_enabled ? T.eq : (s.eq_why || T.eq)}
@@ -1317,11 +1338,11 @@ export default function AudioTab() {
       </div>
       <div class="aud-tblwrap" ref=${wrapRef} onKeyDown=${onKey} onKeyDownCapture=${onKeyCapture} onMouseDownCapture=${onGripDown}>
         <${Table} cls="aud-tbl" columns=${columns} rows=${rows} rowKey=${(r) => r.k} selected=${selected}
-          onSelect=${onSelect} onActivate=${(r) => { if (!r.g) call("audio.choose", r.k); }} onContext=${onContext}
+          onSelect=${onSelect} onActivate=${(r) => { if (!r.g) choose(r.k); }} onContext=${onContext}
           sort=${s.sort || {}} onSort=${(k) => call("audio.sort", k)}
           resizable widths=${tblWidths} onResize=${onResize}
           rowClass=${(r) => cx(r.g && "aud-grp", r.t === "stray" && "aud-stray")} empty=${empty} rowHeight=${ROW_H}
-          fileDropOk=${(r) => !r.g} onFileDrop=${(r) => { selectOne(r.k); call("audio.choose", r.k); }} />
+          fileDropOk=${(r) => !r.g} onFileDrop=${(r) => { selectOne(r.k); choose(r.k); }} landing=${landing} />
       </div>
     <//>
     ${props ? html`<${PropsModal} data=${props} onClose=${() => setProps(null)} />` : null}

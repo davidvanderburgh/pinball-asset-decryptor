@@ -6827,7 +6827,7 @@ class App:
                 from .core import remote_send
                 self.window.set_phase(len(remote_send.SEND_PHASES), mode="write")
                 self.window.set_status("Sent")
-                messagebox.showinfo("Sent to the machine", summary)
+                messagebox.showinfo("Sent to the machine", summary, milestone="Sent to the machine")
             else:
                 self.window.set_status("Send failed")
                 self.window.append_log(summary, "error")
@@ -7101,6 +7101,8 @@ class App:
                         "(%s)…" % os.path.basename(in_b), "info")
                     self.root.after(
                         0, lambda: self._run_chained_extract(in_b, out_b))
+                else:
+                    self.window.milestone("Extract finished")
             else:
                 self.window.append_log(summary, "success")
                 if run_elapsed is not None:
@@ -7141,7 +7143,9 @@ class App:
                         f"{self._failure_lines(fails)}\n\n"
                         f"{self._noop_stage_hint()}")
                 elif not chain_flash and not chain_send:
-                    messagebox.showinfo("Write Complete", summary)
+                    messagebox.showinfo(
+                        "Write Complete", summary,
+                        milestone="Card ready" if flash_run else "Build finished")
                 if chain_send:
                     # PAD-1397: Write tab's Send to machine - the fresh build goes over the network instead
                     address, image_path = chain_send

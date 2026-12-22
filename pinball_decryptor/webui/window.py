@@ -878,6 +878,11 @@ class WebWindow:
     def set_status(self, text):
         self._set_footer(status=str(text))
 
+    def milestone(self, text):
+        """PAD-2301: *text* formed from dots in the status bar until someone is there (core/dmd.js).  For a real milestone
+        that has no dialog of its own (a finished Extract); one with a dialog passes ``milestone=`` to it."""
+        self.ctx.bus.publish("milestone", text=str(text))
+
     def set_step(self, no, of, label, pct, mode="extract"):
         """DragonRR (2026-12-07, PLAN-progress-bar.md): the step a run is in (core/progress_plan.py) - "step *no* of
         *of*", its *label* and its own progress *pct* - for the line under the bar.  The bar itself (``pct``) is then

@@ -2,8 +2,9 @@
 // need to persist between PAD updates too"): optional add-ons made by other people, downloaded from their author's
 // own project at the version the user picks (webui/tabs/plugins.py, core/card_plugins.py). One card a plugin, in
 // two halves: what is installed on this computer, and whether this project's cards carry it.
-import { html, useState, PageHead, Card, Check, Note, Button, Select, Progress, call, cx } from "../core/ui.js";
+import { html, useRef, useState, PageHead, Card, Check, Note, Button, Select, Progress, call, cx } from "../core/ui.js";
 import { useNs } from "../core/store.js";
+import { morph } from "../core/morph.js";
 
 export const css = true;
 
@@ -34,6 +35,13 @@ function versionOptions(p) {
 // pictures that show them. A picture opens full size when it is clicked.
 function Guide({ g }) {
   const [big, setBig] = useState(null);
+  const shot = useRef(null);                      // the small picture the open one grew out of
+  const bigImg = () => document.querySelector(".plg-big img");
+  const enlarge = (e, pic) => {
+    shot.current = e.currentTarget.querySelector("img");
+    morph({ from: shot.current, to: bigImg, change: () => setBig(pic) });
+  };
+  const shrink = () => morph({ from: bigImg(), to: () => (bigImg() ? null : shot.current), change: () => setBig(null) });
   if (!g || !(g.sections || []).length) return null;
   return html`<div class="plg-guide">
     <div class="plg-half-hd"><b>${g.title}</b><span class="muted small">${g.lead}</span></div>
@@ -42,13 +50,13 @@ function Guide({ g }) {
       <ul class="plg-guide-steps">${sec.steps.map((t, i) => html`<li key=${i}>${t}</li>`)}</ul>
       ${(sec.shots || []).length ? html`<div class="plg-guide-shots">${sec.shots.map(([file, cap]) => html`
         <figure key=${file}>
-          <button type="button" class="plg-shot" aria-label=${"Show larger: " + cap} onClick=${() => setBig([file, cap])}>
+          <button type="button" class="plg-shot" aria-label=${"Show larger: " + cap} onClick=${(e) => enlarge(e, [file, cap])}>
             <img src=${"/static/img/plugins/" + file} alt=${cap} loading="lazy" /></button>
           <figcaption class="small muted">${cap}</figcaption>
         </figure>`)}</div>` : null}
     </section>`)}</div>
     ${g.shots_note ? html`<span class="small muted">${g.shots_note}</span>` : null}
-    ${big ? html`<div class="plg-big" role="dialog" aria-label=${big[1]} onClick=${() => setBig(null)}>
+    ${big ? html`<div class="plg-big" role="dialog" aria-label=${big[1]} onClick=${shrink}>
       <figure><img src=${"/static/img/plugins/" + big[0]} alt=${big[1]} />
         <figcaption>${big[1]} <span class="muted">(click to close)</span></figcaption></figure>
     </div>` : null}

@@ -6,6 +6,7 @@
 
 import { html, useEffect, useRef, useState, Card, Button, Field, Select, Seg, Chip, Note, Icon, Check, tip, call, cx,
          mediaUrl } from "../core/ui.js";
+import { LevelBars, soundClock, useLevels } from "../core/soundmeter.js";
 
 const ON_LABEL = {
   fire: "Fire", hit: "Hit a weak point", kill: "Kill", pickup: "Pickup", hurt: "Hurt", prompt_good: "Prompt: good",
@@ -67,9 +68,9 @@ export function Wave({ peaks, seconds, loopStart, grid, fade, at, height = 54, o
     }
     const n = (peaks || []).length;
     if (n) {
-      g.fillStyle = ink;
-      const mid = h / 2, bw = w / n;
+      const mid = h / 2, bw = w / n, played = at != null && seconds > 0 ? x(at) : 0;
       for (let i = 0; i < n; i++) {
+        g.fillStyle = i * bw < played ? acc : ink;      // what has played is lit
         const [lo, hi] = peaks[i];
         const y0 = mid - Math.max(0.5, hi * mid * 0.92), y1 = mid - Math.min(-0.5, lo * mid * 0.92);
         g.fillRect(i * bw, y0, Math.max(1, bw - 0.25), y1 - y0);
@@ -81,7 +82,7 @@ export function Wave({ peaks, seconds, loopStart, grid, fade, at, height = 54, o
       g.fillStyle = warn; g.fillRect(Math.round(x(loopStart)) - 1, 0, 2, h);
       g.beginPath(); g.moveTo(x(loopStart) - 5, 0); g.lineTo(x(loopStart) + 5, 0); g.lineTo(x(loopStart), 6); g.fill();
     }
-    if (at != null && seconds > 0) { g.fillStyle = acc; g.fillRect(Math.round(x(at)), 0, 2, h); }
+    if (at != null && seconds > 0) { g.fillStyle = css.getPropertyValue("--ink").trim() || "#fff"; g.fillRect(x(at) - 1, 0, 2, h); }
   });
   const toS = (e) => {
     const r = ref.current.getBoundingClientRect();
@@ -107,7 +108,7 @@ function CountMeter({ label, used, max, title }) {
 let previewing = null;
 function usePreview(row) {
   const [at, setAt] = useState(null);
-  const el = useRef(null);
+  const el = useRef(null), clock = useRef(() => 0);
   useEffect(() => () => { if (el.current) el.current.pause(); }, []);
   const stop = () => { if (el.current) { el.current.pause(); el.current = null; } setAt(null); if (previewing && previewing.row === row.id) previewing = null; };
   const play = () => {
@@ -116,18 +117,21 @@ function usePreview(row) {
     a.volume = Math.max(0, Math.min(1, row.volume));
     a.loop = !!row.loop;
     if (row.loop && row.loop_start_s) a.addEventListener("timeupdate", () => { if (a.duration && a.currentTime >= a.duration - 0.05) a.currentTime = row.loop_start_s; });
-    el.current = a; previewing = { row: row.id, stop };
+    el.current = a; clock.current = soundClock(a); previewing = { row: row.id, stop };
     let raf = 0;
-    const tick = () => { if (el.current !== a) return; setAt(a.currentTime); raf = requestAnimationFrame(tick); };
+    const tick = () => { if (el.current !== a) return; setAt(clock.current()); raf = requestAnimationFrame(tick); };
     a.addEventListener("ended", () => { cancelAnimationFrame(raf); stop(); });
     a.play().then(() => { raf = requestAnimationFrame(tick); }).catch(() => stop());
   };
-  return { at, playing: at != null, play, stop };
+  const time = () => clock.current();
+  const gain = () => (el.current ? 20 * Math.log10(el.current.volume) : 0);
+  return { at, playing: at != null, play, stop, time, gain };
 }
 
 function SoundRow({ r, peaks, busy, disabled }) {
   const pv = usePreview(r);
   const set = (ch) => call("vmodes.set_sound", r.id, ch);
+  const levels = useLevels("vmodes.levels", r.path, r.v);
   const pk = peaks || {};
   const secs = pk.seconds || 0;
   const music = r.role === "music";
@@ -145,6 +149,7 @@ function SoundRow({ r, peaks, busy, disabled }) {
                    { value: "callout", label: "Callout", title: T.role }]} />
       <${Field} sm type="number" width="84px" min="0" max="100" step="5" suffix="%" title=${T.volume} disabled=${disabled}
         value=${String(Math.round(r.volume * 100))} onCommit=${(v) => set({ volume: Number(v) / 100 })} />
+      <${LevelBars} quiet data=${levels} playing=${pv.playing} time=${pv.time} gain=${pv.gain} />
       <${Button} kind="ghost" icon=${pv.playing ? "stop" : "play"} title=${pv.playing ? T.stop : T.preview}
         disabled=${!r.path} onClick=${() => (pv.playing ? pv.stop() : pv.play())} />
       <${Button} kind="ghost" icon="trash" title=${T.remove} disabled=${disabled || uses.length > 0}

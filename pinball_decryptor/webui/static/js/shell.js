@@ -12,10 +12,12 @@ import { dur, enterPage, keepLeaving } from "./core/motion.js";
 import { tabLock } from "./core/locks.js";
 import { setLanguage } from "./core/i18n.js";
 import { useNavHistory } from "./core/navhistory.js";
+import { growPage } from "./core/morph.js";
 import { Spike3KeyGuide } from "./core/spike3_guide.js";
 import { ButtonsNeed } from "./core/buttons_need.js";
 import { isPaged, openPlace, pageState } from "./core/subpages.js";
 import { MachCloud } from "./core/machine_cloud.js";
+import { DmdReveal } from "./core/dmd.js";
 import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS } from "./machines_extra.js";
 // The app-wide windows (Tips, Preview features, disk space, the Project
 // menu's windows) register themselves on import; ShellxOverlays draws the
@@ -146,7 +148,7 @@ function TabHost({ ns }) {
   if (tabState.placeholder) {
     return html`<div class="page"><${Empty} title=${"This tab is not ready"} icon="warn">${tabState.placeholder}<//></div>`;
   }
-  if (!C) return html`<div class="page"><div class="row page-wait"><${Spinner} /><span class="muted">Loading…</span></div></div>`;
+  if (!C) return html`<div class="page" data-tab-loading><div class="row page-wait"><${Spinner} /><span class="muted">Loading…</span></div></div>`;
   if (C === "error") return html`<div class="page"><${Empty} title="This tab could not load" icon="error">The details are in the session log.<//></div>`;
   return html`<${C} key=${ns} />`;
 }
@@ -672,6 +674,10 @@ function StatusBar({ shell }) {
   const running = shell.running;
   const phases = f.phases || [];
   const idx = f.index ?? -1;
+  // PAD-2301: a finished Extract (or Multi-boot card) says so in dots until someone has seen it, then the status is back
+  const [mile, setMile] = useState(null);
+  useEvent("milestone", (e) => setMile({ text: e.text, at: Date.now() }), []);
+  useEffect(() => { if (running) setMile(null); }, [running]);
   // Tk had ONE Cancel per run: the running tab's own button.  The status bar
   // offers one only on the other tabs.
   const ownCancel = (shell.run_mode === "extract" && shell.tab === "extract")
@@ -686,7 +692,8 @@ function StatusBar({ shell }) {
   return html`<div class="statusbar" role="status">
     ${chip}
     ${phases.length ? html`<div class="phases">${phases.map((p, i) => html`<span class=${cx("phase", i < idx && "done", i === idx && "now", idx >= phases.length && "done")}>${p}</span>`)}</div>` : null}
-    <span class="status" title=${f.status}>${f.status}</span>
+    ${mile && !running ? html`<${DmdReveal} key=${mile.at} text=${mile.text} cls="dmd-bar" onDone=${() => setMile(null)} />` : null}
+    <span class=${cx("status", mile && !running && "under-dmd")} title=${f.status}>${f.status}</span>
     ${running && !ownCancel ? html`<${Button} kind="danger" size="sm" disabled=${shell.cancelling}
       onClick=${() => call("ui.cancel")}>${shell.cancelling ? "Canceling…" : "Cancel"}<//>` : null}
   </div>`;
@@ -1172,7 +1179,7 @@ function MachHistory({ n, careOff }) {
   const rows = h.rows || [];
   const recOff = h.recording === false;
   // PAD-1792: the timeline opens over the Network tab, with this machine picked there
-  const openGame = (file) => call("shellx.machines_go_network", n.address)
+  const openGame = (file) => goMachine("network", n.address)
     .then(() => call(file ? "network.timeline_open_history" : "network.timeline_open_zip", ...(file ? [file] : [])));
   return html`<span class="mach-h">Game history</span>
     <div class="mach-hist">
@@ -1264,10 +1271,10 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
         <div class="row wrap">
           <${Button} size="sm" icon="wave" cls="mach-health-open" disabled=${!!n.running}
             title="Watch the machine's switches, coils and boards live as the game plays. Nothing on the machine is changed."
-            onClick=${() => call("shellx.machines_go_health", address)}>Open Machine health<//>
+            onClick=${() => goMachine("health", address)}>Open Machine health<//>
           <${Button} size="sm" cls="mach-check-open" disabled=${!!n.running}
             title="Looks over the games the machine recorded, its crashes and health numbers, and says whether each fault is most likely PAD's software, the game or the machine."
-            onClick=${() => call("shellx.machines_go_check", address)}>Check this machine<//>
+            onClick=${() => goMachine("check", address)}>Check this machine<//>
         </div>`}
         <span class="mach-h">Restart</span>
         <div class="row wrap">
@@ -1283,7 +1290,7 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
       ${mine ? said(n.care_note, n.care_kind) : null}
       <div class="row mach-remote-foot">
         <span class="muted small grow">Send a card image, Wi-Fi and remote access set-up are on the Network tab.</span>
-        <${Button} size="sm" kind="ghost" iconRight="right" onClick=${() => call("shellx.machines_go_network", address)}>Network tab<//>
+        <${Button} size="sm" kind="ghost" iconRight="right" onClick=${() => goMachine("network", address)}>Network tab<//>
       </div>
     </div>
   </div>`;
@@ -1310,6 +1317,14 @@ function MachineArt({ r }) {
 // 2026-12-13: "slide out panels like we do in scenes ... the boot screen replaces the details panel").  Pressed
 // again, the panel slides away.
 // Simon (2026-12-13): Boot screen first, and the one a click on the slide-out's handle opens
+// A machine's page on the Network tab (page: network, health or check): its row on My machines grows into it.
+function goMachine(page, address) {
+  const row = address ? [...document.querySelectorAll(".mach-item")].find((el) => el.dataset.addr === address) : null;
+  growPage(row, (ev, st) => ev.t === "state" && ev.ns === "shellx" && !!((st.shellx || {}).machines || {}).open
+    && !!ev.patch.machines && !ev.patch.machines.open);
+  return call("shellx.machines_go_" + page, address || null);
+}
+
 function RemoteButton({ address, name, on, open, view, stern }) {
   const shown = (v) => open && view === v;
   const lead = on === true && !open ? "primary" : "";
@@ -1341,8 +1356,8 @@ function MachineRow({ r, on, remote, view, card }) {
     ...(r.project_how === "linked" ? [{ label: "Find its project by itself again", icon: "unlock", onClick: () => call("shellx.machines_unlink_project", r.id) }] : []),
     ...(proj ? [{ label: "Extract a new project", icon: "extract", disabled: r.card_missing, onClick: () => call("shellx.machines_extract", r.id) }] : []),
     { sep: true },
-    { label: r.address ? "Remote access on the Network tab" : "Set up remote access…", icon: "globe", onClick: () => call("shellx.machines_go_network", r.address || null) },
-    ...(r.address ? [{ label: "Machine health", icon: "wave", onClick: () => call("shellx.machines_go_health", r.address) }] : []),
+    { label: r.address ? "Remote access on the Network tab" : "Set up remote access…", icon: "globe", onClick: () => goMachine("network", r.address) },
+    ...(r.address ? [{ label: "Machine health", icon: "wave", onClick: () => goMachine("health", r.address) }] : []),
     ...(r.address && r.announces === false ? [{ label: "Find it by itself…", icon: "globe", disabled: on !== true, onClick: () => call("shellx.machines_announce_on", r.address) }] : []),
     ...((r.backup_machines || []).length ? [{ sep: true },
       { label: "Back up settings now", icon: "save", onClick: () => call("shellx.machines_backup_now", r.id) },
@@ -1352,7 +1367,7 @@ function MachineRow({ r, on, remote, view, card }) {
     { sep: true },
     { label: "Remove from My machines", icon: "trash", onClick: () => call("shellx.machines_remove", r.id) },
   ]);
-  return html`<div class=${cx("mach-item", open && "open")}>
+  return html`<div class=${cx("mach-item", open && "open")} data-addr=${r.address || ""}>
   <div class="mach-row">
     <${MachineArt} r=${r} />
     <div class="stack grow" style="gap:3px;min-width:0">
@@ -1463,7 +1478,7 @@ function MyMachines({ shell }) {
   const shown = target || (shownAddr ? asTarget(shownAddr) : null);
   const details = target ? html`<${MachineRemote} address=${target.address} name=${target.name} mfr=${target.mfr} on=${online[target.address]}
     buttons=${target.mfr === "stern" ? m.buttons : []} />` : null;
-  const found = net.map((n) => html`<div class=${cx("mach-item", m.remote === n.address && "open")} key=${n.address}><div class="mach-row mach-net">
+  const found = net.map((n) => html`<div class=${cx("mach-item", m.remote === n.address && "open")} data-addr=${n.address} key=${n.address}><div class="mach-row mach-net">
     <span class="sx-logo mach-ic" aria-hidden="true"><${Icon} name="globe" /></span>
     <div class="stack grow" style="gap:2px;min-width:0">
       <div class="row wrap" style="gap:2px 10px;align-items:baseline">
@@ -1485,8 +1500,8 @@ function MyMachines({ shell }) {
       ...(rows.some((r) => r.address === n.address) ? [] : [{ label: "Add to Your machines with its card image…", icon: "plus", disabled: running,
         onClick: () => call("shellx.machines_add_network", n.address) }]),
       { sep: true },
-      { label: "Remote access on the Network tab", icon: "globe", onClick: () => call("shellx.machines_go_network", n.address) },
-      { label: "Machine health", icon: "wave", onClick: () => call("shellx.machines_go_health", n.address) },
+      { label: "Remote access on the Network tab", icon: "globe", onClick: () => goMachine("network", n.address) },
+      { label: "Machine health", icon: "wave", onClick: () => goMachine("health", n.address) },
       { sep: true },
       { label: "Forget this machine", icon: "trash", onClick: () => call("shellx.machines_forget_network", n.address) },
     ])} />`}
@@ -1565,7 +1580,21 @@ function Picker({ shell }) {
       ${shell.mfr ? html`<${Button} onClick=${() => call("ui.pick_manufacturer", shell.mfr.key)}>Back to ${shell.mfr.display}<//>` : null}
     </div>
     <div class="grid">
-      ${cards.map((m) => html`<button type="button" class="mfrcard" onClick=${() => call("ui.pick_manufacturer", m.key)}
+      ${cards.map((m) => html`<button type="button" class="mfrcard" onClick=${(e) => {
+            // another maker's tabs, and on the first pick which one is open, come after the page has turned:
+            // without them it is an empty page
+            let tabs = !!shell.mfr && shell.mfr.key === m.key && (shell.tabs || []).length > 0, tab = !!shell.tab;
+            growPage(e.currentTarget, (ev, st) => ev.t === "state" && ev.ns === "shell" && (st.shell || {}).view === "picker"
+              && !!ev.patch.view && ev.patch.view !== "picker",
+              (ev) => {
+                if (ev.t === "state" && ev.ns === "shell") {
+                  tabs = tabs || (ev.patch.tabs || []).length > 0;
+                  tab = tab || !!ev.patch.tab;
+                }
+                return tabs && tab;
+              });
+            call("ui.pick_manufacturer", m.key);
+          }}
           ...${tip(m.tip)} aria-label=${m.display + (m.badge ? ", " + m.badge : "")}>
         <div class="row" style="align-items:flex-start">
           ${m.letter ? html`<span class=${cx("sx-logo", m.letter.length > 2 && "long")} style=${m.color ? "background:" + m.color : ""} aria-hidden="true">${m.letter}</span>` : null}

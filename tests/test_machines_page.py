@@ -554,7 +554,7 @@ def test_the_row_has_remote_and_the_project_picker():
                    'call("network.capture_screen")', 'call("network.start_live")', 'call("network.machine_status")',
                    'call("network.grab_logs")', 'call("network.restart_game")',
                    'call("shellx.machines_link_project", r.id, p.folder, true)',
-                   'call("shellx.machines_go_network", address)'):
+                   'goMachine("network", address)', 'call("shellx.machines_go_" + page, address || null)'):
         assert needle in js
 
 

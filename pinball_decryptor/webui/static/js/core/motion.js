@@ -26,6 +26,13 @@ export function still() {
     || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
 }
 
+// A thumbnail or a card is growing into what it opens (morph.js).  That is the whole of the motion then: the page or dialog
+// it opens doesn't fade in as well, and what it closes leaves no picture.
+export function morphing(doc = document) {
+  const root = doc && doc.documentElement;
+  return !!(root && root.classList && root.classList.contains("morphing"));
+}
+
 // A duration token in ms: "120ms" or ".12s"; 0 when nothing moves.
 export function toMs(text) {
   const m = /^\s*([\d.]+)(m?s)\s*$/.exec(text || "");
@@ -39,7 +46,7 @@ export function dur(token) {
 // A page that was just switched to: fades in and rises 6 px.  No transform stays behind (it would move the dialogs and
 // menus the page places itself).
 export function enterPage(el) {
-  const ms = el && el.animate ? dur("--dur") : 0;
+  const ms = el && el.animate && !morphing() ? dur("--dur") : 0;
   if (!ms) return;
   el.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: ms, easing: EASE_OUT });
 }
@@ -138,7 +145,9 @@ export function onChange(records, doc = document) {
     for (const old of [...gone.keys()]) if (kindOf(old) === kind) { gone.delete(old); swap = true; }
     doc.querySelectorAll(LEFT).forEach((g) => { if (kindOf(g) === kind) { drop(g); swap = true; } });
     if (swap) n.setAttribute("data-swap", "");
+    if (morphing(doc)) n.setAttribute("data-morph", "");
   }
+  if (morphing(doc)) return;
   gone.forEach((parent, n) => { if (dur("--dur-fast")) { refill(records, n); leave(n, parent); } });
 }
 

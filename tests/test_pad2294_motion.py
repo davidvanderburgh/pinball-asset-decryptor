@@ -63,6 +63,19 @@ def test_what_leaves_is_not_found_as_open():
     assert 'for (const c of ["scrim", "menu"])' in js and "inert = true" in js
 
 
+def test_a_growing_picture_is_the_only_motion():
+    """While a thumbnail grows into its preview (morph.js) the page and dialog it opens must not fade in as well, nor the
+    one it closes leave a fading picture."""
+    js = STATIC / "js" / "core"
+    morph, motion = read(js / "morph.js"), read(js / "motion.js")
+    assert 'root.classList.add("morphing")' in morph and 'root.classList.remove("morphing", "morph-page")' in morph
+    enter = motion[motion.index("export function enterPage"):]
+    assert "!morphing()" in enter[:enter.index("}")]
+    change = motion[motion.index("export function onChange"):]
+    assert change.index("if (morphing(doc)) return;") < change.index("leave(n, parent)")
+    assert ".plg-big[data-morph] > figure { animation: none; }" in read(STATIC / "css" / "app.css")
+
+
 def test_reduced_motion_covers_everything():
     css = read(STATIC / "css" / "app.css")
     assert re.search(r"@media \(prefers-reduced-motion: reduce\)", css) and "html.still" in css

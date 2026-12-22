@@ -127,6 +127,6 @@ def test_the_page_draws_every_page_the_tab_lists():
 
 def test_the_menu_lists_a_tabs_pages_only_while_it_is_open():
     shell = _read("js", "shell.js")
-    assert "const subs = !lock && shell.tab === t.ns ? p.subs || [] : [];" in shell
+    assert 'isPaged(t.ns) ? html`<div class=${cx("rail-subs", subs.length && shell.tab === t.ns && "open")}>' in shell
     paged = 'export const PAGED = ["playopts", "network"];'
     assert paged in _read("js", "core", "subpages.js")

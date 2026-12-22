@@ -1,16 +1,18 @@
 r"""PAD-2295 proof shots: each opening caught partway through its morph (before the change: the same moment, a cut).
 
     python scripts/shot_pad2295.py <app tree> <out_dir> <prefix> --project DIR [--zoom 1.25] [--theme light]
-        [--only a,b] [--reduce]
+        [--only a,b] [--reduce] [--gif]
 
 Serves <app tree> on scratch settings with a copy of the Stern project DIR (its pictures and scenes, not its audio),
 opens each preview and page with real clicks, stops the animation partway and writes <prefix>_<screen>.png for
 maker_card_morph, machine_row_morph, thumbnail_morph, scene_morph, plugin_shot_morph, plugin_shot_close and
 sprite_morph. Prints for each how many transitions ran and whether any name was left behind. --reduce asks for less
-motion, as the system setting does.
+motion, as the system setting does. --gif also writes <prefix>_<screen>-motion.gif: the paused animation stepped through
+20 ms at a time and played back at that speed, with the real wait before it.
 """
 import argparse
 import atexit
+import io
 import json
 import os
 import shutil
@@ -23,6 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import webui_shot  # noqa: E402
 
+LONG_MS, STEP_MS = 220, 20      # the morph's length in app.css, and a GIF frame (the shortest that players honour)
 AT_MS = 40          # of 220: the curve is quick at the start, so this is about halfway there
 
 LAUNCHER = r'''
@@ -37,15 +40,16 @@ INIT = """
 Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });
 try { localStorage.setItem('pad.log.open', '0'); localStorage.setItem('pad.hint.mymachines', '1'); } catch (e) {}
 window.__vt = { n: 0, ready: 0, skipped: 0, freeze: false, held: null };
+addEventListener('click', () => { window.__vt.clicked = performance.now(); }, true);
 if (document.startViewTransition) {
   const start = Document.prototype.startViewTransition;
   Document.prototype.startViewTransition = function (cb) {
-    const v = window.__vt; v.n += 1;
+    const v = window.__vt; v.n += 1; v.wait = performance.now() - v.clicked;
     const t = start.call(this, cb);
     t.ready.then(() => {
       v.ready += 1;
       if (!v.freeze) return;
-      v.held = document.getAnimations().filter((a) => a.effect && a.effect.pseudoElement);
+      v.held = document.getAnimations().filter((a) => a.animationName === 'plg-dark' || (a.effect && a.effect.pseudoElement));
       for (const a of v.held) { a.pause(); a.currentTime = %d; }
     }, () => { v.skipped += 1; });
     return t;
@@ -67,6 +71,7 @@ def main():
     ap.add_argument("--theme", default="dark")
     ap.add_argument("--only", default="")
     ap.add_argument("--reduce", action="store_true")
+    ap.add_argument("--gif", action="store_true")
     a = ap.parse_args()
     tree, out = os.path.abspath(a.tree), os.path.abspath(a.out)
     only = [x for x in a.only.split(",") if x]
@@ -126,6 +131,24 @@ def main():
                 got.first.click()
                 time.sleep(0.4)
 
+        def motion(name, first, lit):
+            """The held animation, frame by frame, as a looping GIF at real speed."""
+            from PIL import Image
+            wait = page.evaluate("window.__vt.wait")
+            shots = [(first, 1000 if lit else 1000 + wait)] + ([(lit, max(wait, STEP_MS))] if lit else [])
+            for ms in range(0, LONG_MS + 1, STEP_MS):
+                page.evaluate("(ms) => { for (const x of window.__vt.held) x.currentTime = ms; }", ms)
+                shots.append((page.screenshot(), 1400 if ms == LONG_MS else STEP_MS))
+            pics = [Image.open(io.BytesIO(b)).convert("RGB").resize((1200, 760), Image.LANCZOS) for b, _ in shots]
+            both = Image.new("RGB", (1200, 1520))       # one palette for all frames, or still parts flicker
+            both.paste(pics[0], (0, 0))
+            both.paste(pics[-1], (0, 760))
+            pal = both.quantize(256)
+            pics = [im.quantize(palette=pal, dither=Image.Dither.NONE) for im in pics]
+            pics[0].save(os.path.join(out, "%s_%s-motion.gif" % (a.prefix, name)), save_all=True, append_images=pics[1:],
+                         duration=[int(round(ms / 10.0) * 10) for _, ms in shots], loop=0, disposal=1)
+            print("%-20s gif: %d frames, waited %d ms" % (name, len(pics), wait), flush=True)
+
         def opening(name, click, landed):
             """click opens it, landed is true once it is there."""
             if only and name not in only:
@@ -133,12 +156,21 @@ def main():
                 time.sleep(1.5)
                 return
             page.evaluate("Object.assign(window.__vt, { n: 0, ready: 0, skipped: 0, freeze: true, held: null })")
+            first, lit = page.screenshot() if a.gif else None, None
             click()
+            if a.gif and name == "maker_card_morph":
+                try:
+                    page.wait_for_selector(".mfrcard.morph-wait", timeout=1200)
+                    lit = page.screenshot()
+                except Exception:                                   # noqa: BLE001
+                    pass                                            # the tabs were in already: no wait to show
             try:
                 page.wait_for_function("window.__vt.held || window.__vt.skipped", timeout=2500)
             except Exception:                                       # noqa: BLE001
                 pass                                                # a cut: no transition to stop
             page.screenshot(path=os.path.join(out, "%s_%s.png" % (a.prefix, name)))
+            if a.gif and page.evaluate("!!(window.__vt.held && window.__vt.held.length)"):
+                motion(name, first, lit)
             page.evaluate("() => { const v = window.__vt; v.freeze = false; for (const x of v.held || []) x.play(); }")
             time.sleep(1.2)
             vt = page.evaluate("({ n: window.__vt.n, ready: window.__vt.ready, skipped: window.__vt.skipped })")
@@ -164,10 +196,9 @@ def main():
             time.sleep(1.5)
             tidy()
 
-            def open_row():
-                page.locator(".mach-item").first.get_by_role("button", name="More").click()
-                page.get_by_text("Remote access on the Network tab").click()
-            opening("machine_row_morph", open_row,
+            page.locator(".mach-item").first.get_by_role("button", name="More").click()
+            time.sleep(0.5)
+            opening("machine_row_morph", lambda: page.get_by_text("Remote access on the Network tab").click(),
                     "!document.querySelector('.mach-item') && !!document.querySelector('main.main')")
 
         if want("thumbnail_morph"):

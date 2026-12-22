@@ -56,16 +56,17 @@ def test_a_program_makes_one_callback_per_moment_registered_in_the_header_order(
     cpp = BM.to_cpp(FULL, "Block Rush", "block_rush")
     assert '#include "jjp_mode.h"' in cpp
     reg = re.search(r"JM_REGISTER\(\{ (.*) \}\);", cpp).group(1)
-    assert reg == ".api = JM_API, .start = start, .shot = shot, .scored = scored, .tick = tick, .end = end, .idle = idle"
+    assert reg == ".api = JM_API, .start = start, .shot = shot, .scored = scored, .tick = tick, .end = end, .idle = idle, .ball = ball"
     header = open(os.path.join(SDK, "jjp_mode.h"), encoding="utf-8").read()
-    order = re.findall(r"\(\*(\w+)\)\(", header[header.index("struct jm_mode {"):header.index("};", header.index("struct jm_mode {"))])
+    order = re.findall(r"\(\*(\w+)\)\(", header[header.index("struct jm_mode {"):header.index("\n};", header.index("struct jm_mode {"))])
     assert [f.split(" = ")[0][1:] for f in reg.split(", ")[1:]] == [o for o in order if o in reg]
     assert 'jm_is(sw, "switch_ramp_left_made")' in cpp and 'jm_is(sw, "switch_target_bank_2")' in cpp
     assert "jm_start();" in cpp.split("static void idle")[1]
     assert "jb_div(jm_total(), 10LL)" in cpp and "static long long jb_div" in cpp
     assert '"BLOCK \\"RUSH\\""' in cpp                                  # a quote in the words, escaped
     assert "v0_bonus = 0;" in cpp.split("static void start")[1].split("}")[0]      # reset each time it starts
-    assert "v1_tries = 0;" not in cpp                                            # kept
+    assert "v1_tries = 0;" not in cpp.split("static void start")[1].split("static void")[0]       # kept
+    assert "v1_tries = 0;" in cpp.split("static void ball")[1]                   # until a new game (PAD-2266)
     assert "(jm_switch_hits(\"switch_ramp_left_made\") == 3LL)" in cpp.replace("(long long)", "")
     assert "challenge" not in cpp
 

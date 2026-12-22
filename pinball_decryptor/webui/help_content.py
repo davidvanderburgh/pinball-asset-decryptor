@@ -4477,8 +4477,9 @@ PREVIEW_HELP = {
                              "ball, points so far, seconds left, sums, compare, and, or, not."}]},
                 "- Drag a block from the left into a script, or press it to add it to "
                 "the script picked last. A stack's own + adds one too.\n"
-                "- A variable holds a number for each player, and goes back to 0 each "
-                "ball, each time the mode starts, or each game.\n"
+                "- A variable holds a number for each player, and resets each ball, each "
+                "time the mode starts, or each game. Type a number in starts at to have it "
+                "start there and reset to it. Left empty, it starts at 0.\n"
                 "- Every change saves itself; the line at the top says what is left to fix.\n"
                 "- **Blocks**, **Rule cards**, **Story**, **Playfield**, **Shot table**, "
                 "**Timeline**, **Node graph** and **Script** are views of the same mode: "

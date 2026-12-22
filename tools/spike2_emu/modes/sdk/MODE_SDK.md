@@ -8081,6 +8081,16 @@ store is cleared) and each change is kept; a game's start, a ball's end and the 
 variable may be saved too (key `shared:<name>`: every mode naming it keeps the same value); a mode's own is
 `<slug>:<name>`. New Game Plus is a Set block putting the chapter back to 0.
 
+**Where a variable starts (PAD-2266)**: a blocks variable may give the number it starts at (`"start"`, 0 when it does
+not), and every reset goes back to it. A shared variable is one number per player for every mode naming it, and so is
+its start: the first mode loaded that gives one sets it, and a mode that gives none leaves it alone. A C mode that
+shares a blocks variable declares both, with the name in lower case and `_` for anything but letters and digits:
+
+    __attribute__((weak, visibility("hidden"))) long long pad_shared_drop_target_level[5];   /* by player, 1 to 4 */
+    __attribute__((weak, visibility("hidden"))) long long pad_start_drop_target_level[2];    /* the start; 1 once given */
+
+and puts `pad_start_drop_target_level[0]` back at its own resets, never 0.
+
 ## The operator's VIDEO MODES (PAD-1668)
 
 A card that carries a video mode (a `modes/<slug>/video_mode.json` of the Video modes tab) gets **VIDEO MODES** in the

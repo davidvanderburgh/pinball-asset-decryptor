@@ -8,6 +8,7 @@ PC: mkpbmodes writes the program into ``padmodes.cfg`` as compact lines under it
 
     bvars <reset> ...            one per variable: 0 starts at 0 each time the mode starts, 1 kept between runs,
                                  2 saved on the machine (each player's), 3 saved for everyone (PAD-2133)
+    bstart <number> ...          where each variable starts, in bvars' order; only when one is not 0 (PAD-2266)
     bsave <variable> <key>       a saved variable's key in pad_saved.progress (PAD-2133)
     btimers <n>                  the program's timers
     bfile <file>                 one per file of its own it plays (sounds, music, clips), in order: their numbers
@@ -699,6 +700,7 @@ def cfg_lines(program, port, files, slug="mode"):
     out = []
     if prog["vars"]:
         out.append("bvars %s" % " ".join("%d" % J.RESETS.index(v["reset"]) for v in prog["vars"][:VARS_MAX]))
+        out += J.start_line(prog["vars"][:VARS_MAX])                                                 # PAD-2266
         out += ["bsave %d %s" % (i, k) for i, k, _all in J.saved_vars(prog, slug) if i < VARS_MAX]   # PAD-2133
     if prog.get("timers"):
         out.append("btimers %d" % min(J.MAX_TIMERS, len(prog["timers"])))

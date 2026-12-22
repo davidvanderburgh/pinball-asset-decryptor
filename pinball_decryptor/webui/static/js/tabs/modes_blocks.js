@@ -74,7 +74,7 @@ const TIP = {
   menuClose: "Takes the menu away with nothing picked.",
   menuPick: "The number of the item the player picked from the menu (1 = the first), the player up's last pick this game; 0 before they pick.",
   hat: "A script: what sets it off, and the blocks it runs, top to bottom.",
-  vars: "A variable holds a number for each player. Reset says when it goes back to 0. A saved one never does: the card keeps it between games and over a power-off (a story's chapter, a character unlocked), each player's by their Insider login while they are logged in, else by their player number; \"for everyone\" is one number for the whole machine. The service menu's SAVED PROGRESS (Clear) and a factory reset clear them.",
+  vars: "A variable holds a number for each player. It goes back to its starting number each time it resets. A saved one never does: the card keeps it between games and over a power-off (a story's chapter, a character unlocked), each player's by their Insider login while they are logged in, else by their player number; \"for everyone\" is one number for the whole machine. The service menu's SAVED PROGRESS (Clear) and a factory reset clear them.",
   screen: "The build makes the mode a screen of its own: a panel with its name, and a line the Show words block writes. It costs a little build time.",
   seconds: "How long the mode runs once it starts. 0 = no clock: it runs until a block ends it (or the ball drains, if ticked).",
   drain: "The ball draining ends the mode.",
@@ -100,6 +100,8 @@ const TIP = {
   hudAward: "A big line, and a smaller one under it, for a moment (a jackpot). Before the mode starts it is a note shown alone, when no other mode's HUD is up. With no HUD it shows on the mode's own screen (the big line only), and an End the mode after it lets it show before the TOTAL. It shows points, it does not score them: add a Score block for that.",
   setTime: "Puts the mode's clock at this many seconds, up or down (0 = time is up). Put up, a When that many seconds are left does not run again.",
   atLeast: "A good shot keeps the mode going: the clock goes back up to this many seconds when it has run under it, and is left alone when it has more (the examples use 15 on every successful shot).",
+  start: "The number this variable starts at, and goes back to at each reset. Empty: 0.",
+  sharedStart: "The number this variable starts at, and goes back to at each reset. Set it in one mode and leave it empty in the others: an empty one uses that mode's number. Empty in all of them: 0.",
   shared: "Shared with the other modes: every mode with a variable of this name reads and writes the same number, so one mode can be lit by what another did (played it, won it). It resets each ball or each game.",
   timers: "A timer counts down in milliseconds, apart from the mode's clock: start it from a block (any value, so a window can get shorter), and a When it runs out script runs the moment it does. A ball ending stops every timer.",
   timerStart: "Starts the timer (again, if it runs) at this many milliseconds: 1000 = one second. Any value: a variable makes a window that shrinks.",
@@ -482,8 +484,8 @@ function undoKeyOf(e) {
 let dragging = null;
 
 // ------------------------------------------------------------------ small inline controls
-function Num({ value, onChange, width = 58, title }) {
-  return html`<${Field} sm mono width=${width} value=${value == null ? "" : String(value)} title=${title}
+function Num({ value, onChange, width = 58, title, placeholder }) {
+  return html`<${Field} sm mono width=${width} value=${value == null ? "" : String(value)} title=${title} placeholder=${placeholder}
     onChange=${(t) => { const n = Number(String(t).replace(/,/g, "")); onChange(t.trim() !== "" && Number.isInteger(n) ? n : t); }} />`;
 }
 
@@ -1401,6 +1403,9 @@ export function Variables({ prog, ed }) {
       <span class="small muted">reset</span>
       <${Select} sm value=${v.reset || (jjp ? "mode" : "ball")} options=${(jjp ? JJP_RESETS : v.shared ? SHARED_RESETS : RESETS).map(([value, label]) => ({ value, label }))}
         onChange=${(r) => ed.set(["vars", i, "reset"], r)} />
+      <span class="bk-varstart"><span class="small muted">starts at</span>
+        <${Num} value=${v.start} placeholder=${v.shared ? "" : "0"} title=${v.shared ? TIP.sharedStart : TIP.start}
+          onChange=${(n) => ed.edit((d) => { if (n === "" || n == null) delete d.vars[i].start; else d.vars[i].start = n; })} /></span>
       ${jjp ? null : html`<${Check} checked=${!!v.shared} label="shared" title=${TIP.shared}
         onChange=${(on) => ed.edit((d) => { d.vars[i].shared = on; if (on && d.vars[i].reset === "mode") d.vars[i].reset = "game"; })} />`}
       <${X} title="Take this variable out" onClick=${() => ed.edit((d) => { d.vars.splice(i, 1); })} />

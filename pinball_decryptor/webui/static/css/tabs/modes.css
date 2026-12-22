@@ -301,6 +301,7 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-score { background: #2f9a5b; }
 .bk.bk-var, .bk-pal.bk-var { background: #c8553a; color: #fff; }
 .bk.bk-timer, .bk-pal.bk-timer { background: #b0457e; color: #fff; }
+.bk-varstart { display: inline-flex; align-items: center; gap: 6px; }
 .bk-varbox.timer { background: #b0457e22; border-color: #b0457e66; }
 /* PAD-1404: a menu's settings - its items one a line */
 .bk-menus { flex-wrap: wrap; align-items: flex-start; }

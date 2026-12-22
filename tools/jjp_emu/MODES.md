@@ -434,13 +434,17 @@ Where it runs: JJP, Spooky's Unity, Godot, P-ROC and pinHeck titles, and Pinball
 A blocks variable can be kept on the machine over games and power cycles, as Stern's saved progress
 (PAD-1402). Pick it in the variable's reset drop-down on the Modes tab:
 
-- **mode**: back to 0 each time the mode starts.
-- **kept**: kept between the mode's runs, until the game ends.
+- **mode**: back to its start each time the mode starts.
+- **kept**: kept between the mode's runs, until the game ends (a new game puts it back to its start).
 - **saved**: kept for each player over games and power cycles.
 - **saved_all**: one value for everyone, kept over games and power cycles.
 
+A variable starts at 0, or at its `"start": 3` (the **starts at** box, PAD-2266): the number it holds first, goes back to
+at each reset, and, for a saved one, reads until one is kept. The interpreters' config says it as `bstart <number> ...`,
+one for each of `bvars`' variables, only when one is not 0.
+
 A saved variable is read when a game starts, at each ball and when the player up changes, and written
-back as it changes. With no player up (attract) a player's value reads 0.
+back as it changes. With no player up (attract) a player's value reads its start.
 
 The values live in one store file, the same format as Stern's: a line per value, `<owner> <key> <value>`,
 owner `m` (everyone) or `p1` to `p4`. The key is `<mode file's name>:<variable>` in lower case letters,

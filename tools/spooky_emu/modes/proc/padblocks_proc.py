@@ -332,6 +332,7 @@ class Program(object):
     def __init__(self, text, name="mode"):
         self.name = name
         self.kept, self.ntimers, self.files, self.stock = [], 0, [], []
+        self.start = []                       # PAD-2266: where each variable starts (bstart; none: 0)
         self.reset, self.skey = [], {}        # PAD-2133: each variable's 0-3 (R_*); a saved one's key (bsave)
         self.sv_p, self.sv_stamp, self.sv_last = -9, 0, {}
         self.names = {"bsw": [], "blamp": [], "bcoil": [], "bsnd": [], "bgm": []}
@@ -345,6 +346,8 @@ class Program(object):
                 if toks[0] == "bvars":
                     self.reset = [int(w) if w in ("0", "1", "2", "3") else R_KEPT for w in toks[1:]]
                     self.kept = [r != R_MODE for r in self.reset]
+                elif toks[0] == "bstart":                # PAD-2266: where each variable starts
+                    self.start = [x.int() for _w in toks[1:]]
                 elif toks[0] == "bsave":                 # PAD-2133: <variable> <key>
                     i = x.int()
                     k = x.word() if x.i < len(x.t) else ""
@@ -373,9 +376,13 @@ class Program(object):
         self.clear_game()
 
     # ------------------------------------------------------------ state
+    def start_of(self, i):
+        """PAD-2266: where variable *i* starts."""
+        return self.start[i] if i < len(self.start) else 0
+
     def clear_game(self):
-        """A new game: every variable 0, nothing lit, no timer, nothing held."""
-        self.var = [0] * len(self.kept)
+        """A new game: every variable where it starts, nothing lit, no timer, nothing held."""
+        self.var = [self.start_of(i) for i in range(len(self.kept))]
         self.sv_p = -9                        # PAD-2133: its saved values read again
         self.t_end = [0.0] * self.ntimers
         self.cstep, self.cat, self.chain = [0] * self.ncombos, [0.0] * self.ncombos, 0
@@ -747,7 +754,7 @@ class Player(object):
         """The mode starts: what was its last run starts again, then its start scripts."""
         b = m["blocks"]
         now = time.time()
-        b.var = [v if b.kept[i] else 0 for i, v in enumerate(b.var)]
+        b.var = [v if b.kept[i] else b.start_of(i) for i, v in enumerate(b.var)]
         b.hits.clear()
         b.left_done.clear()
         b.every_next = dict((i, now + h[1] / 1000.0) for i, (h, _b) in enumerate(b.scripts) if h[0] == "every")
@@ -840,9 +847,9 @@ class Player(object):
                     if i >= len(b.var):
                         continue
                     if b.reset[i] == R_SAVED_ALL:
-                        b.var[i] = st.get(k, 0, 0)
+                        b.var[i] = st.get(k, 0, b.start_of(i))
                     elif b.reset[i] == R_SAVED:
-                        b.var[i] = st.get(k, p, 0) if p > 0 else 0
+                        b.var[i] = st.get(k, p, b.start_of(i)) if p > 0 else b.start_of(i)
                     b.sv_last[i] = b.var[i]
                 if p > 0 and p != b.sv_p:
                     self.host.log("modes: %s: saved progress of player %d read" % (m["name"], p))

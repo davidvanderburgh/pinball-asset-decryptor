@@ -324,7 +324,7 @@ static func _hat(rd: Dictionary):
 # ============================================================================ the program
 # One mode's blocks: what its .blk says, and its state in the game. "err" is not "" when it cannot be read.
 static func parse(text: String, name: String = "mode") -> Dictionary:
-	var b := {"name": name, "err": "", "kept": [], "reset": [], "skey": {}, "sv_p": -9, "sv_stamp": 0, "sv_last": {},
+	var b := {"name": name, "err": "", "kept": [], "reset": [], "start": [], "skey": {}, "sv_p": -9, "sv_stamp": 0, "sv_last": {},
 		"ntimers": 0, "files": [], "stock": [],
 		"names": {"bsw": [], "blamp": [], "bcoil": [], "bsnd": [], "bgm": []}, "scripts": [], "ncombos": 0}
 	var n := 0
@@ -345,6 +345,11 @@ static func parse(text: String, name: String = "mode") -> Dictionary:
 				kept.append(r != R_MODE)
 			b["kept"] = kept
 			b["reset"] = reset
+		elif head == "bstart":                # PAD-2266: where each variable starts
+			var start := []
+			while rd["err"] == "" and rd["i"] < rest.size():
+				start.append(_int(rd))
+			b["start"] = start
 		elif head == "bsave":                 # PAD-2133: <variable> <key>
 			var i := _int(rd)
 			var k: String = rest[1] if rest.size() > 1 else ""
@@ -394,11 +399,16 @@ static func parse(text: String, name: String = "mode") -> Dictionary:
 	return b
 
 
-# A new game: every variable 0, nothing lit, no timer, nothing held.
+# PAD-2266: where a variable starts (bstart; none: 0).
+static func start_of(b: Dictionary, i: int) -> int:
+	return b["start"][i] if i < b["start"].size() else 0
+
+
+# A new game: every variable where it starts, nothing lit, no timer, nothing held.
 static func clear_game(b: Dictionary) -> void:
 	var v := []
-	v.resize(b["kept"].size())
-	v.fill(0)
+	for i in range(b["kept"].size()):
+		v.append(start_of(b, i))
 	b["var"] = v
 	b["sv_p"] = -9                  # PAD-2133: its saved values read again
 	var te := []
@@ -835,7 +845,7 @@ func started(m: Dictionary) -> void:
 	var now: float = host.b_now()
 	for i in range(b["var"].size()):
 		if not b["kept"][i]:
-			b["var"][i] = 0
+			b["var"][i] = start_of(b, i)
 	b["hits"].clear()
 	b["left_done"].clear()
 	b["every_next"] = {}
@@ -1095,9 +1105,9 @@ func saved(p: int) -> void:
 				if i >= vr.size():
 					continue
 				if b["reset"][i] == R_SAVED_ALL:
-					vr[i] = st.get_value(b["skey"][i], 0, 0)
+					vr[i] = st.get_value(b["skey"][i], 0, start_of(b, i))
 				elif b["reset"][i] == R_SAVED:
-					vr[i] = st.get_value(b["skey"][i], p, 0) if p > 0 else 0
+					vr[i] = st.get_value(b["skey"][i], p, start_of(b, i)) if p > 0 else start_of(b, i)
 				b["sv_last"][i] = vr[i]
 			if p > 0 and p != b["sv_p"]:
 				host.b_log("modes: %s: saved progress of player %d read" % [m["name"], p])

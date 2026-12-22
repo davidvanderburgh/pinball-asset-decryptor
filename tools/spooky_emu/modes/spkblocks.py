@@ -15,6 +15,7 @@ order), with two differences, because Spooky's runtimes name things where PB's n
     bfile <text>         one per file of the mode's own it plays, beside the .blk in pad/modes
     bvars <reset> ...    PB's, one per variable: 0 starts at 0 each time the mode starts, 1 kept between runs, 2 saved
                          on the machine (each player's), 3 saved for everyone (PAD-2133)
+    bstart <number> ...  where each variable starts, in bvars' order; only when one is not 0 (PAD-2266)
     bsave <var> <key>    a saved variable's key in pad_saved.progress, beside pad_settings.cfg (PAD-2133)
 
 and a lamp's colour is 0xRRGGBB, 8 bits a channel, with its flashes a second (0 steady) where PB has its lamp mode.
@@ -356,6 +357,7 @@ def blk_lines(program, port, slug="mode"):
             out += ["bsave %d %s" % (i, k) for i, k, _all in J.saved_vars(prog, slug) if i < VARS_MAX]
         else:                                     # parity: pinHeck has no file system: a saved variable is kept
             out.append("bvars %s" % " ".join("0" if v["reset"] == "mode" else "1" for v in prog["vars"][:VARS_MAX]))
+        out += J.start_line(prog["vars"][:VARS_MAX])                                  # PAD-2266
     if prog.get("timers"):
         out.append("btimers %d" % min(J.MAX_TIMERS, len(prog["timers"])))
     out += ["bfile %s" % P.text(f) for f in files]

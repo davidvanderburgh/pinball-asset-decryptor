@@ -805,6 +805,12 @@ def own_size(size, want):
 def _theme_pending(theme, n, bake, paths, identity):
     """:func:`pending_pictures` of a theme: theme 1's, the pictures added in the theme's own scenes with the theme's
     colors, and the theme's own pictures and colors over them."""
+    from ...core import staged_changes
+    with staged_changes.held():
+        return _theme_pending_held(theme, n, bake, paths, identity)
+
+
+def _theme_pending_held(theme, n, bake, paths, identity):
     from ...core import colour_profile
     from . import scene_edit, scene_variants
     out = dict(pending_pictures(theme.project, bake=bake, paths=paths, identity=identity))

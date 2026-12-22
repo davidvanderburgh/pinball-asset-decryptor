@@ -117,6 +117,7 @@ from __future__ import annotations
 
 import copy
 import json
+import marshal
 import math
 import os
 import re
@@ -254,13 +255,19 @@ def _raw(assets_dir):
     return data if isinstance(data, dict) else None
 
 
+def _own(ops):
+    """The caller's own copy of *ops* (JSON data), as deepcopy makes and some twenty times faster: a theme's scenes
+    are copied several times for every click on the Scenes tab (PAD-2312)."""
+    return marshal.loads(marshal.dumps(ops))
+
+
 def _theme_raw(own):
     """A theme's own scenes (``scene_variants.scene_edits``) as the file of theme 1's holds its."""
     if not own:
         return None
     data = {FIT_KEY: 1, OWN_KEY: {}, OWN_BOX_KEY: {}}
     for card, src in own.items():
-        data[card] = copy.deepcopy(src.get("edits") or [])
+        data[card] = _own(src.get("edits") or [])
         if src.get("own"):
             data[OWN_KEY][card] = list(src["own"])
         if src.get("own_box"):
@@ -669,7 +676,7 @@ def load_shown(assets_dir):
         return load(assets_dir)
     from . import scene_variants
     out = load(assets_dir.project)
-    out.update({c: copy.deepcopy(src["edits"]) for c, src in
+    out.update({c: _own(src["edits"]) for c, src in
                 scene_variants.scene_edits(assets_dir.project, assets_dir.theme).items()})
     return {c: ops for c, ops in out.items() if ops}
 
@@ -3195,6 +3202,8 @@ def to_apply(assets_dir, card, man, ops=None):
     """*card*'s edits (or *ops*) less the leading ones its preview manifest *man* already
     shows.  The first look at the project's scenes, or at scenes read again off a card, finds
     them; a scene first edited after that is looked at on its own."""
+    from ...core import staged_changes
+    staged_changes.look_again()         # PAD-2312: the list read here can be saved below
     assets_dir = _whose(assets_dir, card)
     if man is not None:
         _look_again(assets_dir)        # PAD-1320: it can change the list (:func:`rebased`)

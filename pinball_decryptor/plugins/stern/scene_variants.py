@@ -192,8 +192,7 @@ def theme_falls_back(project, n, rel, picks=None):
     (that was tuned for another picture). *picks*: :func:`set_pictures` read once by a caller with many."""
     if int(n) < 2:
         return False
-    picks = set_pictures(project, n) if picks is None else picks
-    return rel not in picks
+    return not _has_pick(project, n, rel) if picks is None else rel not in picks
 
 
 def theme_colour(project, n, rel, side=None, settings=None, picks=None):
@@ -224,14 +223,14 @@ def theme_pictures(project, n, bake=True):
         return {}
     side = staged_changes.peek(project) or {}
     settings = cp.asset_settings(project)
-    rels = set(set_pictures(project, n)) | set(theme_colour_rels(side).get(int(n)) or ())
     picks = set_pictures(project, n)
+    rels = set(picks) | set(theme_colour_rels(side).get(int(n)) or ())
     out = {}
     for rel in rels:
         if not rel.startswith("images/"):
             continue
         path = picks.get(rel) or theme1_source(project, rel)
-        on, prof = theme_colour(project, n, rel, side, settings)
+        on, prof = theme_colour(project, n, rel, side, settings, picks)
         colour = prof if (bake and on and prof is not None and not prof.is_identity()) else None
         # Simon (2026-11-20): Keep size per theme - drawn at its own size where the theme keeps it
         out[rel[len("images/"):]] = {"path": path if os.path.isfile(path) else None,
@@ -381,7 +380,7 @@ def music_modes(project):
 
 def music_of(project, n):
     """The music mode theme *n* plays, 0 for none (the MUSIC MODE row as it is)."""
-    _side, raw = _raw(project)
+    raw = _peek_raw(project)
     return theme_music(raw).get(int(n), 0)
 
 
@@ -455,6 +454,23 @@ def _raw(project):
     return side, (dict(raw) if isinstance(raw, dict) else {})
 
 
+def _peek_raw(project):
+    """The themes' record, shared and only to be read: no copy of the sidecar is made (PAD-2312: a look-up for each of
+    a theme's pictures copied the whole of it each time, and one click with theme 2 shown took minutes)."""
+    from ...core import staged_changes
+    try:
+        raw = (staged_changes.peek(project) or {}).get(STAGED_KEY)
+    except Exception:                                   # noqa: BLE001 - an unreadable sidecar: none
+        raw = None
+    return raw if isinstance(raw, dict) else {}
+
+
+def _has_pick(project, n, rel):
+    """Is *rel* in :func:`set_pictures`? One look-up, for a caller asking about one picture."""
+    path = ((_peek_raw(project).get("images") or {}).get(str(int(n))) or {}).get(rel) if project else None
+    return bool(path) and isinstance(path, str) and isinstance(rel, str)
+
+
 def _put(project, side, raw):
     from ...core import staged_changes
     names = raw.get("names") or []
@@ -475,7 +491,7 @@ def themes_on(project):
     """True when the project shows its themes: switched on, or it has more than one already."""
     if not project:
         return False
-    _side, raw = _raw(project)
+    raw = _peek_raw(project)
     return bool(raw.get("on")) or len(set_names(project)) > 1
 
 
@@ -495,7 +511,7 @@ def set_names(project):
     """The project's sets by name, set 1 first; ``["Standard"]`` when it has made none."""
     if not project:
         return list(DEFAULT_NAMES)
-    _side, raw = _raw(project)
+    raw = _peek_raw(project)
     names = [str(x).strip() for x in (raw.get("names") or ()) if str(x).strip()][:MAX_SETS]
     top = max([int(k) for sets in (raw.get("scenes") or {}).values() if isinstance(sets, dict)
                for k in sets if str(k).isdigit()]
@@ -653,7 +669,7 @@ def set_pictures(project, n):
     """``{picture rel: file}`` set *n* gives a picture of its own (empty for set 1 and a set with none)."""
     if not project or int(n) < 2:
         return {}
-    _side, raw = _raw(project)
+    raw = _peek_raw(project)
     picks = (raw.get("images") or {}).get(str(int(n))) or {}
     return {r: p for r, p in picks.items() if isinstance(r, str) and isinstance(p, str) and p}
 
@@ -713,7 +729,7 @@ def set_clips(project, n):
     """``{clip rel: file}`` theme *n* plays in place of theme 1's clips (empty for theme 1 and a theme with none)."""
     if not project or int(n) < 2:
         return {}
-    _side, raw = _raw(project)
+    raw = _peek_raw(project)
     return dict(_theme_clips(raw).get(int(n)) or {})
 
 
@@ -721,7 +737,7 @@ def theme_clips(project):
     """``{clip rel: {theme: file}}``: every clip a theme gives a file of its own."""
     if not project:
         return {}
-    _side, raw = _raw(project)
+    raw = _peek_raw(project)
     out = {}
     for n, picks in _theme_clips(raw).items():
         for rel, path in picks.items():
@@ -979,7 +995,7 @@ def theme1_keeps(project, rel):
     """Theme 1's Keep size tick for picture *rel* (the Images tab's own)."""
     from ...core import staged_changes
     try:
-        return rel in set(staged_changes.peek(project).get("image_keep_size") or ())
+        return rel in (staged_changes.peek(project).get("image_keep_size") or ())
     except Exception:                                   # noqa: BLE001
         return False
 
@@ -988,11 +1004,10 @@ def keeps_size(project, n, rel, picks=None):
     """Does theme *n*'s picture *rel* keep its own size? Its own tick for a picture it picked, else theme 1's."""
     if int(n) < 2:
         return theme1_keeps(project, rel)
-    picks = set_pictures(project, n) if picks is None else picks
-    if rel not in picks:
+    if not (_has_pick(project, n, rel) if picks is None else rel in picks):
         return theme1_keeps(project, rel)
-    _side, raw = _raw(project)
-    return rel in set((raw.get("keep") or {}).get(str(int(n))) or ())
+    raw = _peek_raw(project)
+    return rel in ((raw.get("keep") or {}).get(str(int(n))) or ())
 
 
 def set_keep_size(project, n, rel, on):

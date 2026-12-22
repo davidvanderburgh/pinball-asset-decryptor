@@ -123,6 +123,20 @@ def test_a_changed_sound_updates_a_build_with_modes(modes, monkeypatch):
     assert set(rec["whole"]) == {"0:/" + CLIP, "0:/" + SIDX}
 
 
+def test_a_build_with_modes_is_updated_under_a_new_name(modes, monkeypatch):
+    """PAD-2008's "update a copy, keep the old file" for a build with modes."""
+    old, old_rec = modes.out.read_bytes(), _record(modes)
+    new = modes.out.with_name("turtles_pro-v2.raw")
+    engine.copy_build(str(modes.out), str(new))
+    _no_copy(monkeypatch)
+    (modes.clips / "mode.mp4").write_bytes(b"ANOTHER" + b"q" * 70)
+    engine.write_image(str(modes.stock), str(modes.project), str(new), update=True)
+    assert modes.state["pinned"] == [(0, EPOCH, [CLIP], [], [])]
+    rec = engine.read_build_manifest(str(new))
+    assert rec["complete"] is True and rec["modes"] == {"names": ["KAIJU RUSH"]}
+    assert modes.out.read_bytes() == old and _record(modes) == old_rec
+
+
 def test_a_changed_clip_is_copied_with_the_builds_own_clock(modes, monkeypatch):
     _no_copy(monkeypatch)
     (modes.clips / "mode.mp4").write_bytes(b"ANOTHER" + b"q" * 70)

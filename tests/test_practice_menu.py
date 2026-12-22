@@ -71,8 +71,11 @@ def test_the_runtime_keeps_room_for_the_paths_and_names():
         assert word in src
 
 
-def test_the_layout_is_kept_in_the_project(tmp_path):
+def test_the_layout_is_kept_in_the_project(tmp_path, monkeypatch):
     project = str(tmp_path)
+    assert [n["name"] for n in PMn.load(project)] == ["STANDARD"]       # Simon (2026-12-22): nothing on, nothing more
+    monkeypatch.setattr(PMn, "_practice_on", lambda p: True)
+    monkeypatch.setattr(PMn, "_game_modes_safe", lambda p: ["BATTLE VS EBIRAH"])
     # Simon (2026-12-17): the whole start menu - the game's own STANDARD an entry of it, PAD's folders after it
     std = PMn.game_entries(project)["STANDARD"]
     # Simon (2026-12-17): named STANDARD, the game's line under it its help
@@ -80,15 +83,15 @@ def test_the_layout_is_kept_in_the_project(tmp_path):
     # Simon (2026-12-17: "remove "menu" as a choice full stop"): every folder has a style of its own
     def made(tree, style="step"):                       # Simon (2026-12-20): PAD's old filled folders as ordinary ones
         return PMn._styled(PMn.expand(project, PMn.clean(tree), [])[0], style)
-    assert PMn.load(project) == made([std] + PMn.PLAIN)
-    assert [n["kind"] for n in PMn.load(project)] == ["coop", "folder", "folder"]   # ordinary folders now
+    assert PMn.load(project) == made([std] + PMn.PLAIN[:1])             # (Flipper Techniques is off)
+    assert [n["kind"] for n in PMn.load(project)] == ["coop", "folder"]   # an ordinary folder now
     PMn.save(project, PMn.EXAMPLE)
     assert PMn.load(project) == made([std] + PMn.EXAMPLE)
     raw = json.load(open(os.path.join(project, ".staged_changes.json"), encoding="utf-8"))
     assert raw[PMn.STAGED_KEY]["v"] == PMn.LAYOUT_V
     assert [n["name"] for n in raw[PMn.STAGED_KEY]["tree"]][:2] == ["STANDARD", "BASIC TRAINING"]
     PMn.save(project, None)
-    assert PMn.load(project) == made([std] + PMn.PLAIN)
+    assert PMn.load(project) == made([std] + PMn.PLAIN[:1])
 
 
 def test_the_engine_lays_the_cfg_out_by_the_project():

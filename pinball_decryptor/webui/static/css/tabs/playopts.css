@@ -461,6 +461,9 @@ table.po-gridt input { width: 16px; height: 16px; accent-color: var(--accent); }
 /* Simon (2026-12-19): a Not used item whose click shows what switches it on */
 .pm-dock .mm-tile.pm-off-link { cursor: pointer; }
 .pm-dock .mm-tile.pm-off-link:hover { outline: 1px dashed var(--accent); outline-offset: 1px; }
+/* PR #103 review: a long name in Not used wraps, so the Time Attack does not read as the battle it belongs to */
+.pm-dock .mm-tile.in-off { height: auto; min-height: 30px; }
+.pm-dock .mm-tile.in-off .mm-name { white-space: normal; line-height: 1.2; padding: 4px 0; }
 .pm-gsub { flex-direction: row; gap: 18px; padding-left: 26px; }   /* (2026-12-19: where the bar shows) */
 
 /* Simon (2026-12-20): a hold time this game can't use in attract - ask on Discord */

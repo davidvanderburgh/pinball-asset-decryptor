@@ -5,6 +5,9 @@
 import { html, PageHead, Card, Button, Check, Note, Empty, Select, Icon, call } from "../core/ui.js";
 import { goTo } from "../core/goto.js";
 
+// Simon (2026-12-22): only a map that holds an entry of Practice Mode's (or one not set up) waits for it
+const holdsPractice = (t) => (t || []).some((n) => ["mode", "time", "hold", "modes", "flipper"].includes(n.kind) || holdsPractice(n.items));
+
 // Simon (2026-12-17: "a button on every setting that links to the setting in the service menu ... take you to that tab
 // and flash that setting with a red border for say 5 seconds"): beside a "... in the service menu" tick
 const toRow = (key, name) => html`<button type="button" class="mm-goto am-to-row" title=${`Show ${name} on the Service menu tab`}
@@ -100,7 +103,7 @@ export default function AttractMenuTab() {
       <${Countdown} m=${a.startmenu || {}} />
       <${Linked} l=${a.links || {}} />
       ${m.tree ? html`<${Card} cls="po-opt" title="How the player moves through the menu"><${StyleBar} m=${m} /><//>` : null}
-      ${!m.practice ? html`<${Note} kind="warn">Practice Mode is not ticked on the Service menu tab, so the practice entries are left off the card. Co-op games on the map still go on.
+      ${!m.practice && holdsPractice(m.tree) ? html`<${Note} kind="warn">Practice Mode is not ticked on the Service menu tab, so the practice entries are left off the card. They are the dimmed boxes on the map.
         <${Button} size="sm" icon="right" onClick=${() => call("ui.select_tab", "svcmenu")} title="Opens the Service menu tab, where Practice Mode is ticked.">Service menu tab<//><//>` : null}
       ${m.tree ? html`<${PracticeMap} key=${a.project} m=${{ ...m, countdown: (a.startmenu || {}).count || (a.startmenu || {}).game_count || 10, game_text: a.game_text || {} }} />` : null}
     </div>`}

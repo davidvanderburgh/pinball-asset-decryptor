@@ -4508,6 +4508,10 @@ PREVIEW_HELP = {
                              "ball, points so far, seconds left, sums, compare, and, or, not."}]},
                 "- Drag a block from the left into a script, or press it to add it to "
                 "the script picked last. A stack's own + adds one too.\n"
+                "- The copy button on a block makes another right under it, with "
+                "everything inside it. A script's copy button copies the whole script. To "
+                "copy a block to another place, drag it by its dots and hold Ctrl "
+                "(Option on a Mac) as you drop it.\n"
                 "- The arrow on a palette group, a section or a script folds it. **Expand all** and "
                 "**Collapse all** do the whole palette or workspace.\n"
                 "- A variable holds a number for each player, and resets each ball, each "

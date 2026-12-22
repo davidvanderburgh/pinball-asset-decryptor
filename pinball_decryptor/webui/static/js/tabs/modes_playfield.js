@@ -102,10 +102,18 @@ function Field({ pf, lit, pick, onPick, used, cls }) {
 
 export function PlayfieldView({ c, pg }) {
   const ch = (c.blocks || {}).choices || {};
-  const ed = useEd(pg, ch);
+  const base = useEd(pg, ch);
   const { prog } = pg;
   const pf = usePlayfield(c.slug, true, ch.playfield_rpc || c.playfield_rpc);
   const [open, setOpen] = useState({});
+  // PAD-2306: the open rules are kept by their place, so each follows its rule when one is copied, moved or taken out
+  const follow = (to, more = {}) => setOpen((o) => ({ ...Object.fromEntries(Object.entries(o).map(([k, v]) => [to(Number(k)), v])), ...more }));
+  const ed = {
+    ...base,
+    duplicateScript: (si) => { base.duplicateScript(si); follow((k) => (k > si ? k + 1 : k), { [si + 1]: true }); },
+    moveScript: (si, dir) => { base.moveScript(si, dir); follow((k) => (k === si ? si + dir : k === si + dir ? si : k)); },
+    removeScript: (si) => { base.removeScript(si); follow((k) => (k === si ? -1 : k > si ? k - 1 : k), { [-1]: false }); },
+  };
   const shots = c.shots || ch.shots || [];          // PAD-2041: a maker's mode, its own shots (all switches in ch)
   const used = usedShots(prog);
   const [pick, setPick] = useState(() => ({ kind: "shot", name: shots.find((n) => used.has(n)) || shots[0] || "" }));

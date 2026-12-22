@@ -216,6 +216,11 @@ class Rig:
             if time.time() - t0 > ATTRACT_S or not os.path.exists("/proc/%d" % pid):
                 return
             time.sleep(0.25)
+        if self.logged(b"could not start the video pipeline"):
+            # the video decoder was not up in time (a PC that stalled): every
+            # start from this boot would come back with no video
+            say("a video did not start this time, so this boot is not saved.")
+            return
         settings, libs = self.settings(pid), self.mapped(pid)
         if not settings:
             say("this game's settings cannot be read, so its boot is not saved.")
@@ -229,12 +234,15 @@ class Rig:
         _write(self.record, rec)
         say("saved this boot: the next start after a video or sound edit skips it.")
 
-    def at_attract(self):
+    def logged(self, words):
         try:
             with open(self.log, "rb") as f:
-                return b"[led] light show running" in f.read()
+                return words in f.read()
         except OSError:
             return False
+
+    def at_attract(self):
+        return self.logged(b"[led] light show running")
 
 
 def main(argv):

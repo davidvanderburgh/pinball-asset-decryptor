@@ -2582,7 +2582,7 @@ launch_game() {
 # your edits that can be checkpointed; PAD_WARM=0 turns it off. Not with the
 # boot selector: which game boots is chosen after this.
 WARM=""
-if [ -n "${PAD_OVERRIDE_DIR:-}" ] && [ -n "${PAD_PIVOT:-}" ] && [ "${PAD_SELECT:-0}" != 1 ] \
+if [ -n "${PAD_OVERRIDE_DIR:-}" ] && [ -n "${PAD_PIVOT:-}" ] && ! [ "${PAD_SELECT:-}" = 1 ] \
         && [ "${PAD_WARM:-1}" != 0 ]; then
     WARM=1
 fi

@@ -269,3 +269,27 @@ def test_the_apps_stop_ends_the_game_first_and_the_settings_are_kept(tmp_path, m
     assert not os.path.exists(rig.seal) and not os.path.exists(rig.now)
     kill = open(os.path.join(ROOT, "tools", "spike2_emu", "killgame.sh"), encoding="utf-8").read()
     assert kill.index("warm stopping") < kill.index("pad_pkill -9") < kill.index("warm close")
+
+
+def test_a_boot_whose_video_did_not_start_is_not_saved(tmp_path, monkeypatch, capsys):
+    """Measured: on a stalled PC the video decoder was not up in time, and
+    every start from that save would have had no video."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("pad2281_novid", os.path.join(ROOT, "tools", "spike2_emu", "warmstart.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    rig = m.Rig.__new__(m.Rig)
+    rig.log, rig.record = str(tmp_path / "game.out"), str(tmp_path / "record.json")
+    ran = []
+    monkeypatch.setattr(m.Rig, "files", lambda s: {})
+    monkeypatch.setattr(m.Rig, "facts", lambda s, libs: {})
+    monkeypatch.setattr(m.Rig, "mapped", lambda s, pid: [])
+    monkeypatch.setattr(m.Rig, "settings", lambda s, pid: {"1": 1})
+    monkeypatch.setattr(m.subprocess, "run", lambda *a, **k: ran.append(a) or type("R", (), {"returncode": 1})())
+    up = "[led] light show running\n"
+    (tmp_path / "game.out").write_text(up + "Video::InitializeGraphics: could not start the video pipeline with clip 'A'\n")
+    rig.save(1)
+    assert not ran and "not saved" in capsys.readouterr().out
+    (tmp_path / "game.out").write_text(up)
+    rig.save(1)
+    assert len(ran) == 1

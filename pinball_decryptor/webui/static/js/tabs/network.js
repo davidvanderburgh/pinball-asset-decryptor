@@ -2,7 +2,7 @@
 // someone who has never heard of it. The score feed (PAD-1204) moved here from Play options, whose other options
 // change how the game plays; its state and actions are the Modes service's (the `modes` namespace). Remote access
 // (SSH, PR #38) is this tab's own (the `network` namespace).
-import { html, useState, useEffect, PageHead, Card, Field, Check, Note, Button, Select, Progress, call, cx, mediaUrl } from "../core/ui.js";
+import { html, useState, useEffect, PageHead, Card, Field, Check, Note, Button, Select, Progress, call, cx, Twist, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { SubHead, SubTiles } from "../core/subpages.js";
 import { ButtonsNeed } from "../core/buttons_need.js";
@@ -20,7 +20,7 @@ function FeedContract({ c }) {
   if (!c) return null;
   return html`<div class="net-contract">
     <button type="button" class="net-contract-hd" aria-expanded=${open} onClick=${() => setOpen(!open)}>
-      ${open ? "▾" : "▸"} What your server receives (API contract)</button>
+      <${Twist} open=${open} /> What your server receives (API contract)</button>
     ${open ? html`<div class="net-contract-bd">
       <div class="lbl">The request, one per game</div>
       <pre class="mono net-pre">${c.request}</pre>
@@ -211,7 +211,7 @@ function Advanced({ title = "Advanced", children }) {
   const [open, setOpen] = useState(false);
   return html`<div class="net-contract net-adv">
     <button type="button" class="net-contract-hd" aria-expanded=${open} onClick=${() => setOpen(!open)}>
-      ${open ? "▾" : "▸"} ${title}</button>
+      <${Twist} open=${open} /> ${title}</button>
     ${open ? html`<div class="net-contract-bd">${children}</div>` : null}
   </div>`;
 }

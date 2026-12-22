@@ -7,6 +7,7 @@
 import { h, html, render, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback }
   from "../vendor/preact-htm.js";
 import { call, setField } from "./rpc.js";
+import { rowSlider } from "./rowslide.js";
 
 export { h, html, render, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback };
 
@@ -128,6 +129,9 @@ export function Icon({ name, cls = "", title }) {
   const paths = Array.isArray(d) ? html`<path class="i-body" d=${d[0]} /><path class="i-dots" d=${d[1]} />` : html`<path d=${d} />`;
   return html`<svg class=${cx("i", cls)} viewBox="0 0 24 24" aria-hidden=${title ? "false" : "true"}>${title ? html`<title>${title}</title>` : null}${paths}</svg>`;
 }
+
+// The arrow of something that folds: it turns from right to down (PAD-2299).
+export const Twist = ({ open }) => html`<${Icon} name="right" cls=${open ? "twist open" : "twist"} />`;
 
 // --------------------------------------------------------------- tooltip
 // Every tooltip in the app shows the moment the pointer is over its element
@@ -360,7 +364,7 @@ export function Button({ kind = "", size = "", icon, iconRight, onClick, disable
     data-drop=${drop ? "" : undefined}
     disabled=${!!disabled} onClick=${onClick} aria-label=${label || (typeof title === "string" && !children ? title : undefined)}
     ...${tip(title)}>
-    ${busy ? html`<span class="spin"></span>` : icon ? html`<${Icon} name=${icon} />` : null}
+    ${busy ? html`<span class="spin"></span>` : icon ? (typeof icon === "string" ? html`<${Icon} name=${icon} />` : icon) : null}
     ${children}
     ${iconRight ? html`<${Icon} name=${iconRight} />` : null}
   </button>`;
@@ -642,6 +646,14 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
   const last = Math.min(n, Math.ceil((view.top + view.h) / rowHeight) + 10);
   const slice = [];
   for (let i = first; i < last; i++) slice.push(i);
+  // the rows slide to their new place when the list is sorted, filtered or unfolded (rowslide.js)
+  const wrap = useRef(null);
+  const slider = useRef(null);
+  if (!slider.current) slider.current = rowSlider();
+  const list = { rows, rowKey, rowHeight, first, last };
+  slider.current.before(list, wrap.current, scroller.current);
+  useLayoutEffect(() => { if (!slider.current.after(list, wrap.current, scroller.current, view.top)) onScroll(); });
+  useLayoutEffect(() => () => slider.current.stop(), []);
   // keep the selected row in view when it changes from outside
   const selKey = selected instanceof Set ? null : selected;
   useEffect(() => {
@@ -689,7 +701,7 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
           ? html`<button type="button" onClick=${() => onSort(c.sort)}>${c.label}${sort && sort.key === c.sort ? (sort.desc ? " ▼" : " ▲") : ""}</button>`
           : c.label}${resizable && ci < columns.length - 1 ? html`<span class="col-grip" aria-hidden="true" onMouseDown=${(e) => startResize(e, ci)}></span>` : null}</span>`)}
       </div>` : null}
-      ${n === 0 ? (empty || null) : html`<div style=${`height:${n * rowHeight}px;position:relative`}>
+      ${n === 0 ? (empty || null) : html`<div ref=${wrap} style=${`height:${n * rowHeight}px;position:relative`}>
         ${slice.map((i) => {
           const r = rows[i];
           const id = rowKey(r, i);

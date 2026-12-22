@@ -4,7 +4,7 @@
 // webui/tabs/video.py (every rule, message and file operation lives there).
 
 import { html, useEffect, useMemo, useRef, useState, PageHead, Button, Field, Check, Seg, Chip,
-         Note, Table, Empty, Modal, Icon, Spinner, Select, openMenu, menuOpen, tip, call, cx, mediaUrl }
+         Note, Table, Empty, Modal, Icon, Spinner, Select, openMenu, menuOpen, tip, call, cx, Twist, mediaUrl }
   from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { LookRow } from "../core/look.js";
@@ -1486,7 +1486,7 @@ export default function VideoTab() {
       <div class="vid-preview">
         ${pv.note && !noteFolds(pv.note) ? html`<${Note} kind=${pv.note.kind}><b>${pv.note.text.replace(/^[⚠✗]\s*/, "")}</b><//>` : null}
         ${infoCount ? html`<button type="button" class=${cx("vid-notes-bar", !notesOpen && "folded")} aria-expanded=${notesOpen ? "true" : "false"}
-          onClick=${flipNotes} ...${tip(notesOpen ? T.notesHide : T.notesShow)}><${Icon} name=${notesOpen ? "down" : "right"} />
+          onClick=${flipNotes} ...${tip(notesOpen ? T.notesHide : T.notesShow)}><${Twist} open=${notesOpen} />
           <span>Clip notes</span>${notesOpen ? null : html`<span class="muted">${infoCount} hidden</span>`}</button>` : null}
         ${infoCount && notesOpen ? html`<div class="vid-notes">
         ${pv.note && noteFolds(pv.note) ? html`<${Note} kind=${pv.note.kind}><b>${pv.note.text.replace(/^[⚠✗]\s*/, "")}</b><//>` : null}

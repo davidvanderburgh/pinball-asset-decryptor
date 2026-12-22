@@ -5,6 +5,7 @@
 // opens is ready to be drawn (the picture's answer is in, the state patch has arrived), never around a call to Python.
 // The change itself runs exactly once whatever happens to the animation.
 
+import { lessMotion } from "./rowslide.js";
 import { holdPatch } from "./store.js";
 
 const NAME = "pad-morph";        // css/app.css styles the group of this name
@@ -12,11 +13,7 @@ const ORIGIN_MS = 1500;          // a picture slower than this just appears
 const WAIT_MS = 150;             // the most the page is held for the destination and its picture
 
 export function motionOff() {
-  try {
-    return typeof document.startViewTransition !== "function" || !!navigator.webdriver
-      || new URLSearchParams(location.search).has("settle")
-      || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  } catch (e) { return true; }
+  return typeof document.startViewTransition !== "function" || lessMotion();
 }
 
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));

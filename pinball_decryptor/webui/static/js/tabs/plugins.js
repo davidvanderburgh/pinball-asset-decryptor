@@ -2,7 +2,7 @@
 // need to persist between PAD updates too"): optional add-ons made by other people, downloaded from their author's
 // own project at the version the user picks (webui/tabs/plugins.py, core/card_plugins.py). One card a plugin, in
 // two halves: what is installed on this computer, and whether this project's cards carry it.
-import { html, useRef, useState, PageHead, Card, Check, Note, Button, Select, Progress, call, cx } from "../core/ui.js";
+import { html, useRef, useState, PageHead, Card, Check, Note, Button, Select, Progress, call, cx, Twist } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { morph } from "../core/morph.js";
 
@@ -17,7 +17,7 @@ function Advanced({ title, children }) {
   const [open, setOpen] = useState(false);
   return html`<div class="plg-adv">
     <button type="button" class="plg-adv-hd" aria-expanded=${open} onClick=${() => setOpen(!open)}>
-      ${open ? "▾" : "▸"} ${title}</button>
+      <${Twist} open=${open} /> ${title}</button>
     ${open ? html`<div class="plg-adv-bd">${children}</div>` : null}
   </div>`;
 }

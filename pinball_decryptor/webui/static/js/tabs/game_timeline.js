@@ -1,7 +1,7 @@
 // PAD-1792: a recorded machine game as a timeline (core/game_timeline.py, NetworkTab.timeline_*). Opened from
 // the Network tab's Game history (this computer's copy), from a logs zip made on any computer, or from a mode's
 // page in the mode maker. Every lane is on one clock: ms from the game's start.
-import { html, useState, useEffect, useMemo, useRef, Card, Button, Select, call, cx, tip } from "../core/ui.js";
+import { html, useState, useEffect, useMemo, useRef, Card, Button, Select, call, cx, Twist, tip } from "../core/ui.js";
 
 const CONTEXT_MS = 2000;            // a clicked event's surroundings, either side
 const NAME_ROWS = 40;               // an opened lane shows at most this many names, the busiest first
@@ -136,7 +136,7 @@ function Lanes({ p, rows, view, setView, sel, onPick, hits }) {
       ${rows.map((r) => html`<div class=${cx("tl-name", r.head ? "tl-head" : "tl-sub", "tl-k-" + r.lane)}
         style=${{ height: ROW + "px" }} ...${tip(r.head ? r.help : "")}>
         ${r.head && r.lane !== "health" && r.names > 1 ? html`<button class="tl-open" aria-label=${"Show each of " + r.label}
-          onClick=${() => r.toggle && r.toggle()}>${r.isOpen ? "▾" : "▸"}</button>` : html`<span class="tl-open-gap"></span>`}
+          onClick=${() => r.toggle && r.toggle()}><${Twist} open=${r.isOpen} /></button>` : html`<span class="tl-open-gap"></span>`}
         <span class="tl-label">${r.label}</span>${r.head ? html`<span class="tl-count">${r.idx.length}</span>` : null}</div>`)}
     </div>
     <svg class="tl-svg" width=${w} height=${H} viewBox=${`0 0 ${w} ${H}`} role="img"

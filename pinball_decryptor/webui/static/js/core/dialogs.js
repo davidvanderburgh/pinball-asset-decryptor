@@ -7,7 +7,7 @@
 //    bus.publish("open_dialog", name=...), a tab with openDialog(name, props).
 //    The component gets {close, ...props}.
 
-import { html, useEffect, useRef, useState, Modal, Button, Icon, Field, Check, Select, fmtBytes, cx, isTopScrim } from "./ui.js";
+import { html, useEffect, useRef, useState, Modal, Button, Icon, Twist, Field, Check, Select, fmtBytes, cx, isTopScrim } from "./ui.js";
 import { useNs, useEvent } from "./store.js";
 import { call, reply } from "./rpc.js";
 import { DmdReveal } from "./dmd.js";
@@ -143,7 +143,7 @@ function DetailsModal({ spec }) {
   return html`<div class="scrim"><div class=${cx("modal", open && "wide")} role="alertdialog" aria-modal="true">
     <div class="hd"><span class="icon-q"><${Icon} name="question" cls="lg" /></span><span class="h2">${spec.title}</span></div>
     <div class="bd"><div class="msg">${spec.message}</div>
-      <div><${Button} size="sm" kind="ghost" icon=${open ? "down" : "right"} onClick=${() => setOpen(!open)}>${spec.details_label} (${(spec.rows || []).length})<//></div>
+      <div><${Button} size="sm" kind="ghost" icon=${html`<${Twist} open=${open} />`} onClick=${() => setOpen(!open)}>${spec.details_label} (${(spec.rows || []).length})<//></div>
       ${open ? html`<div class="card" style="max-height:320px;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
         <thead><tr>${cols.map((c) => html`<th style="text-align:left;padding:6px 10px;border-bottom:1px solid var(--line)" class="eyebrow">${c}</th>`)}</tr></thead>
         <tbody>${(spec.rows || []).map((r) => html`<tr>${r.map((c) => html`<td style="padding:5px 10px;border-bottom:1px solid var(--line);vertical-align:top" class="mono small">${c}</td>`)}</tr>`)}</tbody></table></div>` : null}

@@ -11,7 +11,7 @@
 // form through ui.set("modes", "f:<key>" | "shot:<name>" | "award:<name>", value).
 
 import { html, useEffect, useRef, useState, Button, Field, Select, Check, Radio, Chip, Note, Empty,
-         InfoBadge, Icon, Progress, tip, cx, call, setField, openMenu, mediaUrl, fmtClock } from "../core/ui.js";
+         InfoBadge, Icon, Progress, tip, cx, Twist, call, setField, openMenu, mediaUrl, fmtClock } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { StockDialog, FilmDialog, ClipDialog, PlayButton,
          HandicapLevelsDialog, RecordsDialog } from "./modes_dialogs.js";
@@ -305,7 +305,7 @@ function ModeList({ s, onNew, onAllNumbers, onSheet, onHandLevels, onRecords }) 
         ${allGame.length ? html`<button type="button" class="modes-list-grp" aria-expanded=${!folded}
             title=${folded ? "Show the game's own modes: their timers and awards" : "Fold the game's own modes away"}
             onClick=${() => setFold(folded ? "open" : "closed")}>
-            <${Icon} name=${folded ? "right" : "down"} /> The game's own (${allGame.length})</button>` : null}
+            <${Twist} open=${!folded} /> The game's own (${allGame.length})</button>` : null}
         ${game.map((r, i) => html`<${ListRow} key=${"g" + r.slug} r=${r} i=${i + dir.shown.length} selIdx=${selIdx} isSel=${isSel} />`)}
         ${game.length ? html`<button type="button" class="li modes-list-all" onClick=${onAllNumbers}
             ...${tip("Every timer and award of the game's own modes in one table, with All to stock.")}>

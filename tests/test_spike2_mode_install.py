@@ -579,3 +579,46 @@ def test_an_install_counts_the_room_the_last_one_leaves(tmp_path, monkeypatch):
         f.write(b"\x7fELF" + os.urandom(4 << 20))        # more than both together
     with pytest.raises(mk.Refused):
         mi.install(card, so, cfg)
+
+
+def test_a_failed_install_leaves_the_card_as_it_was(tmp_path, monkeypatch):
+    """PAD-2274: the work happens on a copy of p2, so a failure part way never reaches the card."""
+    import mkmulticard as mk
+    import mode_install as mi
+
+    card = _mkcard(tmp_path)
+    so, cfg = _payload(tmp_path)
+    before = open(card, "rb").read()
+    real = mi._clean
+
+    def clean(ref, name, when):
+        if when.startswith("after"):
+            raise mk.Refused("not clean")
+        return real(ref, name, when)
+
+    monkeypatch.setattr(mi, "_clean", clean)
+    with pytest.raises(mk.Refused):
+        mi.install(card, so, cfg)
+    assert open(card, "rb").read() == before
+
+
+def test_the_copy_and_the_card_itself_end_up_the_same(tmp_path, monkeypatch):
+    """With no room for the copy the card is worked on directly: the same card comes out, and the sidecar holds
+    the md5 of p2 either way."""
+    import shutil
+    import mkmulticard as mk
+    import mode_install as mi
+
+    monkeypatch.setenv("E2FSPROGS_FAKE_TIME", "1700000000")
+    a = _mkcard(tmp_path)
+    b = str(tmp_path / "b.raw")
+    shutil.copyfile(a, b)
+    so, cfg = _payload(tmp_path)
+    mi.install(a, so, cfg)
+    seen, real = [], mi._install_on
+    monkeypatch.setattr(mi, "_install_on", lambda image, off, *x: (seen.append(image), real(image, off, *x))[1])
+    monkeypatch.setattr(mi, "_copy_part", lambda *x: (_ for _ in ()).throw(OSError("no room")))
+    mi.install(b, so, cfg)
+    assert seen == [b]
+    assert open(a, "rb").read() == open(b, "rb").read()
+    assert mk.read_p2_sidecar(a) == mk.read_p2_sidecar(b) == mk.md5_range(a, *mk.p2_range(a))

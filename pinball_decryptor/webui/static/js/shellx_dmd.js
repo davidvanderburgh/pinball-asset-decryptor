@@ -18,7 +18,7 @@
 // the app holds still (core/motion.js) the display shows one frame of the
 // show and does not run.
 
-import { html, useEffect, useRef } from "./core/ui.js";
+import { html, useEffect, useRef, useState, Icon, tip, cx } from "./core/ui.js";
 import { still } from "./core/motion.js";
 
 export const DMD_W = 128, DMD_H = 32, DMD_FPS = 20;
@@ -121,14 +121,15 @@ class Buf {
   set(x, y, v) { if (x >= 0 && x < W && y >= 0 && y < H) this.px[y * W + x] = v; }
   rect(x, y, w, h, v) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.set(x + i, y + j, v); }
   invert() { for (let i = 0; i < this.px.length; i++) this.px[i] = 3 - this.px[i]; }
-  // a sprite's frame with its left top at x, y; dim > 0 lowers every dot
-  blit(name, frame, x, y, dim = 0) {
+  // a sprite's frame with its left top at x, y; dim > 0 lowers every dot,
+  // flip turns it to face the other way
+  blit(name, frame, x, y, dim = 0, flip = false) {
     const s = sprites[name];
     if (!s) return;
     x = Math.round(x); y = Math.round(y);
     const f = ((frame % s.n) + s.n) % s.n;
     for (let j = 0; j < s.h; j++) for (let i = 0; i < s.w; i++) {
-      const v = s.px[j * s.sw + f * s.w + i];
+      const v = s.px[j * s.sw + f * s.w + (flip ? s.w - 1 - i : i)];
       if (v !== 255) this.set(x + i, y + j, Math.max(v ? 1 : 0, v - dim));
     }
   }
@@ -240,17 +241,53 @@ const sMilestone = {
     b.twinkles(t, [[40, 5], [125, 20], [38, 27], [124, 4]], 10);
   },
 };
-const sTop = {
-  len: 100, stillAt: 30, on: (d) => !!d.top,
+// the place given the most, the way a machine names its grand champion
+const sChamp = {
+  len: 110, stillAt: 16, on: (d) => !!d.top,
   draw(b, t, d) {
     b.blit("house", 0, 3, 3);
-    b.ctext("TOP PLACE", 83, 1, 2);
-    b.line(up(d.top.where), 40, 86, 10, t, 3);
+    b.ctext("GRAND CHAMPION", 83, 1, t % 12 < 8 ? 3 : 1);
+    b.line(up(d.top.where), 40, 86, 10, t, 2);
     b.big(d.top.amount, 83, 20, b.bigFit(d.top.amount, 84, [11, 9]));
   },
 };
+// the next three places, one row at a time
+const sScores = {
+  len: 120, stillAt: 70, on: (d) => !!(d.places && d.places.length > 1),
+  draw(b, t, d) {
+    b.ctext("HIGH SCORES", 64, 0, t % 12 < 8 ? 3 : 2);
+    d.places.slice(1, 4).forEach((p, r) => {
+      if (t < 8 + r * 10) return;
+      const y = 9 + r * 8, amount = up(p.amount), aw = b.textW(amount);
+      b.text(String(r + 2), 2, y, 2);
+      b.text(up(p.where).slice(0, Math.max(0, Math.floor((108 - aw) / 6))), 14, y, 3);
+      b.text(amount, 126 - aw, y, 3);
+    });
+  },
+};
+// the pets find each other
+const sPlay = {
+  len: 140, stillAt: 100,
+  draw(b, t) {
+    if (t < 58) {
+      const k = Math.min(t, 44), step = t < 44 ? WALK[Math.floor(t / 3) % 4] : 1;
+      b.ctext("AT THE SHELTER", 64, 1, 2);
+      b.blit("pup_walk", step, -31 + k * 1.4, 13);
+      b.blit("cat_walk", step, 128 - k * 1.4, 14, 0, true);
+      if (t >= 44 && t % 6 < 4) b.blit("heart", 0, 57, 9);
+      return;
+    }
+    b.blit("hug", 0, 47, 1);
+    b.ctext("BEST", 23, 22, 3);
+    b.ctext("FRIENDS", 105, 22, 3);
+    for (let i = 0; i < 2; i++) {
+      const k = (t + i * 13) % 26;
+      b.blit("heart", 0, 16 + i * 82, 11 - k, k > 18 ? 2 : k > 12 ? 1 : 0);
+    }
+  },
+};
 const sLatest = {
-  len: 100, stillAt: 30, on: (d) => !!d.latest,
+  len: 100, stillAt: 10, on: (d) => !!d.latest,
   draw(b, t, d) {
     b.blit("pup_face", 0, 1, 1);
     b.ctext("LATEST GIFT", 84, 1, 2);
@@ -261,8 +298,23 @@ const sLatest = {
     if (k < 16) b.blit("heart", 0, 112, 12 - (k >> 2), k > 11 ? 1 : 0);
   },
 };
+// what a machine says where its credits go: nothing to pay here
+const sFree = {
+  len: 110, stillAt: 66,
+  draw(b, t) {
+    if (t < 46) {
+      b.blit("paw", 0, 4, 12);
+      b.blit("paw", 0, 110, 12);
+      b.big("FREE PLAY", 64, 9, b.bigFit("FREE PLAY", 84, [15, 13, 11]), t % 14 < 9 ? 3 : 2);
+      return;
+    }
+    b.ctext("NO MONEY TAKEN HERE", 64, 3, 3);
+    b.ctext("GIVE TO ANY SHELTER", 64, 13, 2);
+    b.ctext("THEN ADD IT HERE", 64, 23, t % 16 < 10 ? 3 : 1);
+  },
+};
 const sAsk = {
-  len: 80, stillAt: 10,
+  len: 80, stillAt: 4,
   draw(b, t) {
     b.blit("cat_face", 0, 92, 1);
     b.ctext("DID YOU GIVE?", 46, 3, 3);
@@ -340,7 +392,7 @@ const tJackpot = {
 };
 
 const SHOWS = {
-  attract: { scenes: [sTotal, sToGo, sMilestone, sTop, sLatest, sAsk], loop: true, still: 0 },
+  attract: { scenes: [sTotal, sToGo, sChamp, sScores, sPlay, sMilestone, sLatest, sFree, sAsk], loop: true, still: 0 },
   celebrate: { scenes: [cFlash, cBig, cRun, cTrophy], still: 3 },
   confirm: { scenes: [sConfirm], loop: true, still: 0 },
   thanks: { scenes: [cFlash, tThanks, tJackpot], still: 2 },
@@ -361,6 +413,7 @@ export class DmdPlayer {
     this.shown = new Uint8Array(W * H).fill(255);
     this.show = null; this.data = {}; this.i = 0; this.t = 0; this.wipe = 0; this.kind = 0;
     this.pitch = 0; this.raf = 0; this.last = 0; this.done = null;
+    this.paused = false; this.onScene = null;
     waiting.add(this);
     loadSprites();
   }
@@ -391,7 +444,13 @@ export class DmdPlayer {
     this.prev.set(this.out);
     this.show = show; this.i = -1; this.t = 0;
     this.advance(true);
-    if (still()) { this.refresh(); return; }
+    clearTimeout(this.hold);
+    if (still()) {
+      // a show that ends is held as one frame, then makes way like any other
+      if (!(SHOWS[show] || SHOWS.attract).loop) this.hold = setTimeout(() => this.end(), 6000);
+      this.refresh();
+      return;
+    }
     this.wipe = WIPE;
     if (!this.raf) { this.last = 0; this.raf = requestAnimationFrame((ts) => this.frame(ts)); }
   }
@@ -409,8 +468,34 @@ export class DmdPlayer {
       if (!sc.on || sc.on(this.data)) break;
     }
     this.t = 0;
+    if (this.onScene) this.onScene();
     return false;
   }
+  // the scenes with something to say, by their place in the show
+  active() {
+    const out = [];
+    this.scenes().forEach((sc, k) => { if (!sc.on || sc.on(this.data)) out.push(k); });
+    return out;
+  }
+  // "2/9": the third of nine screens is up
+  where() {
+    const a = this.active();
+    return Math.max(0, a.indexOf(this.i)) + "/" + a.length;
+  }
+  // the attract show turned to another screen by hand: `dir` steps, or `to` names one
+  go(dir, to) {
+    if (this.show !== "attract") return;
+    const a = this.active(), n = a.length;
+    if (!n) return;
+    const k = to != null ? to : Math.max(0, a.indexOf(this.i)) + dir;
+    this.prev.set(this.out);
+    this.i = a[((k % n) + n) % n];
+    this.t = this.paused ? this.scenes()[this.i].stillAt || 0 : 0;
+    if (still()) this.refresh(); else { this.wipe = WIPE; this.kind++; }
+    if (this.onScene) this.onScene();
+  }
+  // a paused attract show holds its frame; the other shows still play
+  pause(flag) { this.paused = !!flag; }
   frame(ts) {
     this.raf = requestAnimationFrame((x) => this.frame(x));
     if (!this.last) this.last = ts - 1000 / DMD_FPS;
@@ -424,19 +509,24 @@ export class DmdPlayer {
     try { sc.draw(this.buf, this.t, this.data); } catch (e) { /* a frame without its figures */ }
     this.mix();
     this.paint();
+    if (this.paused && this.show === "attract") return;
     this.t++;
     if (this.t >= sc.len) {
       this.prev.set(this.buf.px);
       if (this.advance(false)) {
-        const done = this.done;
-        this.done = null;
-        this.show = null;
-        if (done) done();
-        if (!this.show) this.play("attract", this.data);
+        this.end();
         return;
       }
       if (this.scenes().length > 1 || this.scenes()[this.i] !== sc) { this.wipe = WIPE; this.kind++; }
     }
+  }
+  // a show ran out: tell its owner, and go back to the attract show
+  end() {
+    const done = this.done;
+    this.done = null;
+    this.show = null;
+    if (done) done();
+    if (!this.show) this.play("attract", this.data);
   }
   // the wipe from the last scene's picture to this one's
   mix() {
@@ -469,7 +559,8 @@ export class DmdPlayer {
     if (!this.show) return;
     if (still()) {
       const sh = SHOWS[this.show] || SHOWS.attract;
-      const sc = sh.scenes[sh.still];
+      let sc = sh.loop ? sh.scenes[this.i] : null;
+      if (!sc || (sc.on && !sc.on(this.data))) sc = sh.scenes[sh.still];
       this.buf.clear();
       try { sc.draw(this.buf, sc.stillAt || 0, this.data); } catch (e) { /* no figures yet */ }
       this.out.set(this.buf.px);
@@ -477,6 +568,7 @@ export class DmdPlayer {
     this.paint();
   }
   stop() {
+    clearTimeout(this.hold);
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
     waiting.delete(this);
@@ -485,22 +577,46 @@ export class DmdPlayer {
 
 // `show`: attract | celebrate | confirm | thanks.  `data`: the figures the
 // scenes print.  `onDone`: a show that ends (celebrate, thanks) ran out.
+// Under the dots, the attract show's controls: back, a pip for each screen,
+// pause, on.  A click on the dots turns to the next screen too.
 export function Dmd({ show, data, label, onDone }) {
   const box = useRef(null);
   const cv = useRef(null);
   const pl = useRef(null);
+  const [at, setAt] = useState("0/1");
+  const [paused, setPaused] = useState(false);
   useEffect(() => {
     const p = new DmdPlayer(cv.current);
     pl.current = p;
+    p.onScene = () => setAt(p.where());
     const size = () => p.fit(cv.current.clientWidth || box.current.clientWidth);
     size();
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(size) : null;
     if (ro) ro.observe(box.current);
-    return () => { if (ro) ro.disconnect(); p.stop(); };
+    return () => { if (ro) ro.disconnect(); p.onScene = null; p.stop(); };
   }, []);
   useEffect(() => {
+    pl.current.pause(paused);
     pl.current.play(show, data, onDone);
     if (still()) pl.current.refresh();
+    setAt(pl.current.where());
   });
-  return html`<div class="sx-dmd" ref=${box}><canvas ref=${cv} role="img" aria-label=${label}></canvas></div>`;
+  const [i, n] = at.split("/").map(Number);
+  const live = show === "attract" && n > 1;
+  const go = (dir, to) => { if (pl.current) pl.current.go(dir, to); };
+  return html`<div class="sx-dmd" ref=${box}>
+    <canvas ref=${cv} role="img" aria-label=${label} class=${cx(live && "is-live")} onClick=${() => go(1)}></canvas>
+    <div class="sx-dmd-ctl">
+      <button type="button" class="sx-dmd-btn" disabled=${!live} aria-label="Previous screen" onClick=${() => go(-1)}
+        ...${tip("Previous screen")}><${Icon} name="prev" /></button>
+      <span class="sx-dmd-pips">${live ? Array.from({ length: n }, (_, k) => html`<button type="button" key=${k}
+        class=${cx("sx-dmd-pip", k === i && "is-on")} aria-label=${"Screen " + (k + 1) + " of " + n}
+        aria-current=${k === i ? "true" : null} onClick=${() => go(0, k)}></button>`) : null}</span>
+      ${still() ? null : html`<button type="button" class="sx-dmd-btn" disabled=${!live} aria-pressed=${paused}
+        aria-label=${paused ? "Play the display" : "Pause the display"} onClick=${() => setPaused(!paused)}
+        ...${tip(paused ? "Play the display" : "Pause the display")}><${Icon} name=${paused ? "play" : "pause"} /></button>`}
+      <button type="button" class="sx-dmd-btn" disabled=${!live} aria-label="Next screen" onClick=${() => go(1)}
+        ...${tip("Next screen")}><${Icon} name="next" /></button>
+    </div>
+  </div>`;
 }

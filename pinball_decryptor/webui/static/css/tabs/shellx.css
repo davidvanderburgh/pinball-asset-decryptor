@@ -247,6 +247,21 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .sx-dmd { display: flex; justify-content: center; align-items: center; padding: 10px; border-radius: 12px; background: #0c0603; border: 2px solid #33302c;
   box-shadow: inset 0 0 0 2px #000, inset 0 0 28px rgba(255, 140, 20, .10), 0 3px 12px rgba(0, 0, 0, .35); overflow: hidden; }
 .sx-dmd canvas { display: block; width: 100%; max-width: 1152px; aspect-ratio: 4 / 1; }
+.sx-dmd { flex-direction: column; gap: 8px; }
+.sx-dmd canvas.is-live { cursor: pointer; }
+.sx-dmd-ctl { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 1152px; }
+.sx-dmd-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 24px; padding: 0;
+  border: 1px solid #5a3208; border-radius: 6px; background: #1c1009; color: #ffb433; cursor: pointer; }
+.sx-dmd-btn .i { width: 14px; height: 14px; }
+.sx-dmd-btn:hover:not(:disabled) { background: #3a1e07; border-color: #d9740c; }
+.sx-dmd-btn:disabled { opacity: .35; cursor: default; }
+.sx-dmd-btn:focus-visible, .sx-dmd-pip:focus-visible { outline: 2px solid #ffb433; outline-offset: 2px; }
+.sx-dmd-pips { flex: 1; display: flex; justify-content: center; align-items: center; gap: 2px; min-height: 24px; }
+.sx-dmd-pip { width: 16px; height: 16px; padding: 0; border: 0; background: none; cursor: pointer; display: inline-flex;
+  align-items: center; justify-content: center; }
+.sx-dmd-pip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #5a3208; }
+.sx-dmd-pip:hover::before { background: #d9740c; }
+.sx-dmd-pip.is-on::before { background: #ffb433; box-shadow: 0 0 5px #d9740c; }
 /* the total on slot reels, what is left to the next goal, the milestones */
 .sx-don-goal { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; border-radius: 12px; background: var(--accent-soft); border: 1px solid var(--accent-line); }
 .sx-don-hero { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }

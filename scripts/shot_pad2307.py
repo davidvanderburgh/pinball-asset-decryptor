@@ -56,11 +56,15 @@ class Fake(base.Fake):
         return out
 
 
-def record(page, seconds, clip, fps=10):
-    """Frames of ``clip`` for ``seconds`` at real speed: [(png bytes, ms)]."""
+def record(page, seconds, clip, fps=10, acts=()):
+    """Frames of ``clip`` for ``seconds`` at real speed: [(png bytes, ms)].
+    ``acts``: (second, callable) pairs, each run once its second has come."""
     frames, t0, last = [], time.time(), time.time()
     step = 1.0 / fps
+    acts = sorted(acts, key=lambda a: a[0])
     while time.time() - t0 < seconds:
+        while acts and time.time() - t0 >= acts[0][0]:
+            acts.pop(0)[1]()
         png = page.screenshot(clip=clip, type="png")
         now = time.time()
         frames.append([png, 0])
@@ -157,8 +161,23 @@ def main():
             page.wait_for_selector(".sx-don", timeout=15000)
             if args.motion:
                 time.sleep(0.15)
-                write_gif(record(page, 43.0, dmd_box()), os.path.join(args.out, "%s_milestone-motion.gif" % args.tag),
+                write_gif(record(page, 14.0, dmd_box()), os.path.join(args.out, "%s_milestone-motion.gif" % args.tag),
                           width=640, colors=12)
+                # one whole turn of the attract show, from its first screen
+                page.click(".sx-dmd-pip >> nth=0")
+                write_gif(record(page, 50.0, dmd_box()), os.path.join(args.out, "%s_attract-motion.gif" % args.tag),
+                          width=640, colors=12)
+                # the controls: on, on, back, the seventh pip, pause, on while paused, play
+                page.click(".sx-dmd-pip >> nth=0")
+                nxt = lambda: page.click(".sx-dmd-btn[aria-label='Next screen']")
+                write_gif(record(page, 15.0, dmd_box(), acts=[
+                    (2.0, nxt), (4.0, nxt),
+                    (6.0, lambda: page.click(".sx-dmd-btn[aria-label='Previous screen']")),
+                    (8.0, lambda: page.click(".sx-dmd-pip >> nth=6")),
+                    (10.0, lambda: page.click(".sx-dmd-btn[aria-label='Pause the display']")),
+                    (11.5, nxt),
+                    (13.0, lambda: page.click(".sx-dmd-btn[aria-label='Play the display']")),
+                ]), os.path.join(args.out, "%s_controls-motion.gif" % args.tag), width=640, colors=12)
                 fill("30", "Lollypop Farm", "New York", "David")
                 time.sleep(0.8)
                 page.click(".sx-don-form button:has-text('Yes, add it')")
@@ -188,8 +207,24 @@ def main():
                     if d["mine"] and d["mine"][0]["held"]:
                         break
                     time.sleep(0.25)
-                time.sleep(6.0)
+                time.sleep(7.0)
                 shoot("yours")
+                # every attract screen, held still, on one sheet
+                from PIL import Image
+                import io as _io
+                tiles = []
+                page.wait_for_selector('.sx-dmd-pip', timeout=20000)   # the held milestone frame has made way
+                for k in range(len(page.query_selector_all(".sx-dmd-pip"))):
+                    page.click(".sx-dmd-pip >> nth=%d" % k)
+                    time.sleep(0.3)
+                    tiles.append(Image.open(_io.BytesIO(page.screenshot(clip=dmd_box(), type="png"))).convert("RGB"))
+                if tiles:
+                    sheet = Image.new("RGB", (tiles[0].width * 2 + 8, (tiles[0].height + 8) * ((len(tiles) + 1) // 2)), "#222")
+                    for k, im in enumerate(tiles):
+                        sheet.paste(im, ((k % 2) * (im.width + 8), (k // 2) * (im.height + 8)))
+                    sheet.save(os.path.join(args.out, "%s_attract_screens.png" % args.tag))
+                    page.click(".sx-dmd-pip >> nth=0")
+                    time.sleep(0.3)
                 webui_shot.api(url, "ui.set_theme", "light")
                 time.sleep(1.5)
                 shoot("light")

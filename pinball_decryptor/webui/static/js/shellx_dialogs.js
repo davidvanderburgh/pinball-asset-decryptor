@@ -1360,7 +1360,7 @@ function DonationsDialog({ close, auto = false }) {
   const show = stage === "confirm" ? "confirm" : hit ? "thanks" : cheer ? "celebrate" : "attract";
   const dmd = {
     known: !!d.known, totalText: d.total_text || "", toGo: d.to_go_text || "", nextText: d.next_text || "",
-    milestone: d.newest || null, cheer, top: places[0] || null,
+    milestone: d.newest || null, cheer, top: places[0] || null, places: places.slice(0, 4),
     latest: recent[0] ? { amount: recent[0].amount, where: recent[0].where || recent[0].shelter } : null,
     amount: money(n || 0, currency), hit: hit ? hit.text : "", held: !!(hit && hit.held),
   };

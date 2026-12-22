@@ -3,10 +3,11 @@
 // side, and decide per clip whether Write converts it.  Python half:
 // webui/tabs/video.py (every rule, message and file operation lives there).
 
-import { html, Roll, useEffect, useMemo, useRef, useState, PageHead, Button, Field, Check, Seg, Chip,
+import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, PageHead, Button, Field, Check, Seg, Chip,
          Note, Table, useLanding, Empty, Modal, Icon, Spinner, Select, openMenu, menuOpen, tip, call, cx, Twist, mediaUrl }
   from "../core/ui.js";
 import { skelRows } from "../core/skeleton.js";
+import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 import { useNs } from "../core/store.js";
 import { LookRow } from "../core/look.js";
 import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
@@ -58,6 +59,8 @@ const T = {
   undoNone: "Nothing to undo yet: choosing or clearing a replacement, Replace from folder, a clip's conversion, length, colors or random clips, and the boxes over the list each make a step.",
   redoNone: "Nothing to redo: Redo does again what Undo just took back, until the next change.",
   soundGo: "Show this sound on the Audio tab",
+  wipe: "Lays the replacement over the original and plays both together. Drag the line to compare them. You hear the replacement's sound.",
+  noWipe: "Pick a replacement for this clip to compare the two.",
   songSync: "Play it with the clip",
   songSyncTip: "Plays this sound alongside whichever player (Original or Replacement) is playing, kept to the clip's playhead: pause, seek and stop follow it. The game plays the song from its own file, so this is how the clip looks and sounds on the machine.",
   qTitle: "Check the videos already on a card",
@@ -68,8 +71,29 @@ const T = {
 // The page's two players.  Starting one pauses the other so the soundtracks
 // never overlap (the Tk panes' sibling rule).
 const players = { orig: null, rep: null };
+// PAD-2298: in Wipe the two play together, one over the other: the replacement leads (its sound, its
+// clock) and the original follows it, muted.  `rate` is the replacement's own (PAD-1232).
+const wiped = { on: false, rate: 1 };
+function wipeFollow() {
+  const o = players.orig, r = players.rep;
+  if (!wiped.on || !o || !r || !o.duration) return;
+  const end = Math.max(0, o.duration - 0.04);
+  const want = r.currentTime / wiped.rate;
+  const at = Math.min(want, end);
+  const off = at - o.currentTime;
+  if (r.paused || want >= end) {
+    // paused, or the original is the shorter: it holds the frame
+    if (!o.paused) o.pause();
+    if (Math.abs(off) > 0.01) o.currentTime = at;
+    return;
+  }
+  // a small drift is run off, not jumped: a jump shows
+  o.playbackRate = Math.abs(off) > 0.02 ? 1 + Math.max(-0.2, Math.min(0.2, off * 2)) : 1;
+  if (Math.abs(off) > 0.3) o.currentTime = at;
+  if (o.paused) { const p = o.play(); if (p && p.catch) p.catch(() => {}); }
+}
 function playingSide() {
-  for (const side of ["orig", "rep"]) {
+  for (const side of wiped.on ? ["rep"] : ["orig", "rep"]) {
     const v = players[side];
     if (v && !v.paused && !v.ended) return side;
   }
@@ -119,7 +143,7 @@ function songFollow(v, kind) {
   }
 }
 function playingPane() {
-  for (const side of ["orig", "rep"]) {
+  for (const side of wiped.on ? ["rep"] : ["orig", "rep"]) {
     const v = players[side];
     if (v && !v.paused) return v;
   }
@@ -453,7 +477,46 @@ export function FullButton({ fv, size = "sm" }) {
     onClick=${(e) => { e.stopPropagation(); fv.toggle(); }} />`;
 }
 
-function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished }) {
+// PAD-2298: the two players, side by side or (Wipe) the original over the replacement, cut at a
+// line you drag.  The same two players either way, laid out by css/tabs/video.css, so switching
+// neither reloads a clip nor loses its place.
+function Panes({ orig, rep, wipeOn, ...rest }) {
+  const wipe = useWipe("Compare the original with the replacement");
+  const [playing, setPlaying] = useState(false);
+  const [shapes, setShapes] = useState({});   // width / height of each: the box takes the wider one's
+  const onShape = (side, el) => {
+    const r = (el.videoWidth || el.naturalWidth) / (el.videoHeight || el.naturalHeight);
+    if (r > 0) setShapes((v) => (v[side] === r ? v : { ...v, [side]: r }));
+  };
+  const fv = useFullView(playing);
+  const on = !!(wipeOn && orig.path && rep.path);
+  useLayoutEffect(() => {
+    if (!on) return undefined;
+    const o = players.orig, r = players.rep;
+    // the original was the one playing: Wipe has one Play, the replacement's
+    if (o && !o.paused && !(r && !r.paused)) o.pause();
+    wiped.on = true;
+    wipeFollow();
+    return () => {
+      wiped.on = false;
+      const v = players.orig;
+      if (v) { v.pause(); v.playbackRate = 1; }
+    };
+  }, [on]);
+  // a row with nothing to compare has no Wipe: leave full screen with it
+  useEffect(() => { if (!on && fv.full) fv.toggle(); }, [on]);
+  const pane = (side, p, head) => html`<${Pane} key=${side} pane=${p} side=${side} head=${head} wipe=${on}
+    wfv=${on ? fv : null} onPlaying=${side === "rep" ? setPlaying : undefined} onShape=${onShape} ...${rest} />`;
+  return html`<div class=${cx("vid-panes", on && "vid-wipe", on && fv.cls)} style=${on ? `${wipe.style};--ar:${Math.max(shapes.orig || 0, shapes.rep || 0) || 1.78}` : undefined}
+      onMouseMove=${on ? fv.onMouseMove : undefined}>
+    ${pane("orig", orig, rest.origHead)}
+    <span class="vid-vsep" key="sep"></span>
+    ${pane("rep", rep, rest.repHead)}
+    ${on ? html`<${WipeCover} key="wipe" wipe=${wipe} cls="vid-cover" onDblClick=${fv.toggle} />` : null}
+  </div>`;
+}
+
+function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished, wipe = false, wfv = null, onPlaying, onShape }) {
   const vref = useRef(null);
   const [glLive, setGlLive] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -469,7 +532,11 @@ function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished }
   const rate = pane.fit_to > 0 && dur > 0 ? Math.min(16, Math.max(0.0625, dur / pane.fit_to)) : 1;
   const direct = !!(pane.path && facts && enginePlays(facts) && !failed);
   const src = pane.proxy || (direct ? pane.path : null);
-  const fv = useFullView(playing);
+  const own = useFullView(playing);
+  const fv = wfv || own;
+  const led = wipe && side === "orig";   // PAD-2298: follows the replacement, silent
+  useEffect(() => { if (onPlaying) onPlaying(playing); }, [playing]);
+  useEffect(() => { if (wipe && own.full) own.toggle(); }, [wipe]);
 
   useEffect(() => { setFailed(false); setPos(0); setPlaying(false); wantPlay.current = 0; }, [pane.seq]);
   // Ask Python for a playable copy when the engine can't take the file.
@@ -481,10 +548,15 @@ function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished }
     call("video.make_proxy", side, pane.seq, proxyFormat());
   }, [pane.seq, !!facts, direct, pane.proxy, pane.proxy_busy]);
   useEffect(() => { players[side] = vref.current; return () => { if (players[side] === vref.current) players[side] = null; }; });
-  useEffect(() => { const v = vref.current; if (v) { v.defaultPlaybackRate = rate; v.playbackRate = rate; } });
+  useEffect(() => { const v = vref.current; if (v) {
+    v.muted = led;
+    v.defaultPlaybackRate = rate;
+    if (!led) v.playbackRate = rate;
+    if (wipe && side === "rep") wiped.rate = rate;
+  } });
   // autoplay: a row change while playing resumes on the same pane
   useEffect(() => {
-    if (!play || play.side !== side || !play.seq) return;
+    if (!play || (wipe ? "rep" : play.side) !== side || !play.seq) return;
     wantPlay.current = play.seq;
     const v = vref.current;
     if (v && src && v.readyState >= 2) { wantPlay.current = 0; start(); }
@@ -495,7 +567,7 @@ function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished }
     const v = vref.current;
     if (!v) return;
     const other = players[side === "orig" ? "rep" : "orig"];
-    if (other && !other.paused) other.pause();
+    if (other && !other.paused && !wipe) other.pause();
     if (v.ended || (dur > 0 && v.currentTime >= dur - 0.05)) v.currentTime = 0;
     const p = v.play();
     if (p && p.catch) p.catch(() => {});
@@ -521,14 +593,17 @@ function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished }
     v.pause();
     // load() drops the queued "pause" event, so the state is set above
     if (src) v.load();
+    if (wipe && other) other.load();
   }
   const onEnded = (e) => {
+    if (led) return;       // it holds its last frame until the replacement ends
     // played to the end: back to 0:00 and the still, as ■ does (Tk _tick)
     setPlaying(false);
     setPos(0);
     const v = e.currentTarget;
     songFollow(v, "stop");
     if (v && src) v.load();
+    if (wipe && players.orig) { players.orig.pause(); players.orig.load(); }
     // PAD-1527: "Play sequentially" moves the list on to the next row
     if (onFinished && pane.path) onFinished(side, pane.path);
   };
@@ -536,6 +611,7 @@ function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished }
     if (!pane.proxy && src) { setFailed(true); asked.current = 0; }
   };
   const onReady = () => {
+    if (led) { if (players.rep && (players.rep.currentTime > 0 || !players.rep.paused)) wipeFollow(); return; }
     if (wantPlay.current) { wantPlay.current = 0; start(); }
   };
 
@@ -551,24 +627,30 @@ function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished }
   const lut = look && look.on && look.lut ? look.lut[side] : null;
   const fid = "vid-look-" + side;
   const fstyle = steps && steps.length && !glLive ? `filter: url(#${fid})` : undefined;
+  // what a player's own events do: tell the song (PAD-1190), and in Wipe bring the original along
+  const moved = (v, kind) => {
+    if (led) return;
+    songFollow(v, kind);
+    if (wipe) wipeFollow();
+  };
   const mediaKey = pane.path && src ? pane.seq + ":" + src : "";
-  return html`<div class=${cx("vid-pane", fv.cls)} onMouseMove=${fv.onMouseMove}>
+  return html`<div class=${cx("vid-pane", !wfv && fv.cls)} onMouseMove=${wfv ? undefined : fv.onMouseMove}>
     ${fv.full ? null : head}
     <${LookFilter} id=${fid} steps=${steps} />
-    <div class="vid-screen" onDblClick=${pane.path ? fv.toggle : undefined}>
+    <div class=${cx("vid-screen", led && "wipe-before")} onDblClick=${pane.path ? fv.toggle : undefined}>
       ${mediaKey ? html`<video key=${mediaKey} ref=${vref} src=${mediaUrl(src)} style=${fstyle}
           poster=${pane.poster ? mediaUrl(pane.poster) : undefined} preload="metadata" playsinline
-          onPlay=${(e) => { setPlaying(true); songFollow(e.currentTarget, "play"); }}
-          onPause=${(e) => { setPlaying(false); songFollow(e.currentTarget, "pause"); }} onEnded=${onEnded}
-          onSeeked=${(e) => songFollow(e.currentTarget, "seek")}
-          onTimeUpdate=${(e) => { if (!e.currentTarget.paused) { setPos(e.currentTarget.currentTime); songFollow(e.currentTarget, "time"); } }} onError=${onError}
-          onLoadedData=${onReady} onCanPlay=${onReady}></video>`
-        : pane.poster ? html`<img src=${mediaUrl(pane.poster)} alt="" style=${fstyle} />` : null}
+          onPlay=${(e) => { setPlaying(true); moved(e.currentTarget, "play"); }}
+          onPause=${(e) => { setPlaying(false); moved(e.currentTarget, "pause"); }} onEnded=${onEnded}
+          onSeeked=${(e) => moved(e.currentTarget, "seek")}
+          onTimeUpdate=${(e) => { if (!e.currentTarget.paused) { setPos(e.currentTarget.currentTime); moved(e.currentTarget, "time"); } }} onError=${onError}
+          onLoadedMetadata=${(e) => onShape(side, e.currentTarget)} onLoadedData=${onReady} onCanPlay=${onReady}></video>`
+        : pane.poster ? html`<img src=${mediaUrl(pane.poster)} alt="" onLoad=${(e) => onShape(side, e.currentTarget)} style=${fstyle} />` : null}
       ${look && look.offered && pane.path ? html`<${LookGL} media=${vref} mediaKey=${mediaKey} poster=${pane.poster}
         lut=${lut} onLive=${setGlLive} />` : null}
       ${overlay}
     </div>
-    <div class="row vid-transport">
+    ${led ? null : html`<div class="row vid-transport">
       <${Button} size="sm" icon=${playing ? "pause" : "play"} onClick=${toggle}
         disabled=${!!pane.path && !src && !pane.proxy_busy && !!facts && !!pane.proxy_err}>${playing ? "Pause" : "Play"}<//>
       <${Button} size="sm" kind="ghost" icon="stop" title="Stop" onClick=${stop} disabled=${!pane.path} />
@@ -577,7 +659,7 @@ function Pane({ pane, side, play, stopSeq, onEmptyPlay, head, look, onFinished }
         onInput=${(e) => { const v = vref.current; const t = Number(e.target.value); setPos(t); if (v) v.currentTime = t; }} />
       <span class="mono small muted nw">${clock(pos / rate, pane.path ? dur / rate : 0)}</span>
       ${pane.path ? html`<${FullButton} fv=${fv} />` : null}
-    </div>
+    </div>`}
     ${!fv.full && rate !== 1 ? html`<div class="small acc-ink vid-speed" ...${tip({ head: "Speed my file to the stock clip's length",
       lines: [`Your file runs ${dur.toFixed(2)} s and the stock clip ${pane.fit_to.toFixed(2)} s, so it plays at ${(rate * 100).toFixed(1)}% speed here, as the build will make it.`] })}>
       Playing ${speedWords(rate)} to fill the stock clip's ${clock(pane.fit_to, pane.fit_to).split(" / ").pop()}</div>` : null}
@@ -991,6 +1073,7 @@ export default function VideoTab() {
   const anchor = useRef(null);
   const selectJob = useRef(null);
   const [spec, setSpec] = useState(null);
+  const [wipeOn, setWipeOn] = useWipeOn("video");   // PAD-2298
   const cardRef = useRef(null);
   // PAD-364 (DragonRR): the Color profiles bar on the right edge, as on the Scenes tab,
   // so a profile is picked from the Saved profiles list with each clip's Color switch in
@@ -1394,6 +1477,9 @@ export default function VideoTab() {
   const origHead = html`<div class="row vid-panehead">
     <span class="eyebrow">${orig.title || "Original"}</span>
     ${orig.path ? html`<span class="mono small muted nw ellip" title=${orig.path}>— ${orig.label}</span>` : null}
+    <span class="grow"></span>
+    ${currentRel ? html`<${WipeSwitch} on=${wipeOn} onChange=${setWipeOn} why=${orig.path && rep.path ? "" : T.noWipe}
+      wipeTip=${T.wipe} />` : null}
   </div>`;
   // ▶ on an empty pane: load the highlighted row and play that pane
   const emptyPlay = (side) => { if (currentRel) call("video.activate_pane", currentRel, side); };
@@ -1528,13 +1614,8 @@ export default function VideoTab() {
         </div>` : null}
         <div class="lookbar-row">${look.offered ? html`<${LookRow} look=${look} ns="video" onOpen=${colorNs.has_project ? openColors : undefined} />` : null}
           <${UnlockBox} /></div>
-        <div class="vid-panes">
-          <${Pane} pane=${orig} side="orig" play=${s.play} stopSeq=${s.stop_seq} onEmptyPlay=${emptyPlay} head=${origHead} look=${look}
-            onFinished=${s.play_through ? clipFinished : null} />
-          <span class="vid-vsep"></span>
-          <${Pane} pane=${rep} side="rep" play=${s.play} stopSeq=${s.stop_seq} onEmptyPlay=${emptyPlay} head=${repHead} look=${look}
-            onFinished=${s.play_through ? clipFinished : null} />
-        </div>
+        <${Panes} orig=${orig} rep=${rep} wipeOn=${wipeOn} origHead=${origHead} repHead=${repHead} play=${s.play} stopSeq=${s.stop_seq}
+          onEmptyPlay=${emptyPlay} look=${look} onFinished=${s.play_through ? clipFinished : null} />
       </div>
     </section>
     ${spec ? html`<${SpecDialog} spec=${spec} onClose=${() => setSpec(null)} />` : null}

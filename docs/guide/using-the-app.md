@@ -336,6 +336,8 @@ Pick a clip for any video slot. A clip that isn't a drop-in is converted
 to the slot's format when you build; transparency is kept where the
 original has it.
 
+- **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
+
 ### What the build does with your clip
 
 The **Convert** column says it before you build:
@@ -437,6 +439,9 @@ lasts until the app closes or another project opens.
 **Default Settings** work the same way: pick or edit in the
 tab, and Write puts it on the card. Which of them you see depends on the
 machine, and each tab's **?** explains its own controls.
+
+- **Wipe on Images:** switch the preview from **Side by side** to **Wipe** to lay your picture over the original, then drag the line.
+- **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
 
 ### Edit pixels (small pictures, Sonic's ring displays)
 

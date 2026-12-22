@@ -51,6 +51,8 @@ import re
 import shutil
 import struct
 
+from . import staged_originals
+
 ORIGINAL_DIR = os.path.join(".pad", "ap_original")
 ASSET_LIST = "config/asset_list.yaml"
 SCREEN = (1366, 768)
@@ -465,6 +467,22 @@ class ApProject:
     def rel(self, path):
         return os.path.relpath(path, self.assets).replace("\\", "/")
 
+    original = False            # PAD-2298: True for the unedited side of the wipe
+
+    def as_original(self):
+        """This project as it came off the card.  Only ever drawn, never saved."""
+        self.original = True
+        for doc in self.docs:
+            text = original_text(self.assets, self.rel(doc.path))
+            if text is not None and text != doc.text:
+                doc.text = text
+                doc.parse()
+        return self
+
+    def _file(self, path):
+        """The picture or font file to read for *path*."""
+        return staged_originals.pristine_path(self.assets, path) if self.original else path
+
     def load(self):
         main = os.path.join(self.game, *ASSET_LIST.split("/"))
         self.docs = [YamlDoc(main)]
@@ -649,7 +667,7 @@ class ApProject:
         sp = os.path.join(self.image_dir(), *ld["splash"].split("/")) if ld["splash"] else ""
         if sp and os.path.isfile(sp):
             try:
-                with Image.open(sp) as s:
+                with Image.open(self._file(sp)) as s:
                     img.paste(s.convert("RGB").resize((W, H)), (0, 0))
             except OSError:
                 pass
@@ -674,7 +692,7 @@ class ApProject:
         for d in self.font_dirs():
             for n in sorted(os.listdir(d)):
                 if n.lower() == "impact.ttf":
-                    return os.path.join(d, n)
+                    return self._file(os.path.join(d, n))
         return None
 
     def version_line(self):

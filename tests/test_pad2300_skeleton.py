@@ -252,6 +252,7 @@ def test_the_shell_hands_over_from_bones_to_a_styled_page(browser, tmp_path):
                 break
             page.wait_for_timeout(20)
         assert css and skel.count() == 1                       # the page is not drawn bare
+        page.wait_for_function("window.__frames.some((f) => f[0] === 'Audio' && f[1] && f[2] === 1)")     # all the way in
         css.pop().continue_()
         skel.wait_for(state="detached", timeout=10000)
         assert page.locator(".page h1").first.inner_text().startswith("Audio")

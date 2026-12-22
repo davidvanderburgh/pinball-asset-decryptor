@@ -37,6 +37,7 @@
 
 import { html, useState, useEffect, useRef, useCallback, PageHead, Card, Button, Field, Select, Seg, Note, Check,
          Icon, tip, call, cx, mediaUrl } from "../core/ui.js";
+import { useWipe, WipeLine } from "../core/wipe.js";
 import { useNs } from "../core/store.js";
 
 export const css = true;
@@ -203,10 +204,9 @@ function rangePixel(r, g, b, ranges) {
 function Preview({ s, p, screen, after = [] }) {
   const beforeRef = useRef(null);
   const afterRef = useRef(null);
-  const wrapRef = useRef(null);
   const srcData = useRef(null);
   const frame = useRef(0);
-  const [split, setSplit] = useState(50);
+  const wipe = useWipe("Compare your picture with the corrected one");
   const [failed, setFailed] = useState(false);
   const url = s.sample_url || (s.sample_path ? mediaUrl(s.sample_path) : "");
 
@@ -254,27 +254,12 @@ function Preview({ s, p, screen, after = [] }) {
     return () => cancelAnimationFrame(frame.current);
   }, [draw]);
 
-  const drag = (e) => {
-    const box = wrapRef.current && wrapRef.current.getBoundingClientRect();
-    if (!box || !box.width) return;
-    setSplit(Math.min(100, Math.max(0, ((e.clientX - box.left) / box.width) * 100)));
-  };
-  const down = (e) => { e.currentTarget.setPointerCapture(e.pointerId); drag(e); };
-  const move = (e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) drag(e); };
-  const key = (e) => {
-    if (e.key === "ArrowLeft") setSplit((v) => Math.max(0, v - 5));
-    else if (e.key === "ArrowRight") setSplit((v) => Math.min(100, v + 5));
-  };
-
   return html`<div class="cp-stage">
-    <div class="cp-wipe" ref=${wrapRef} onPointerDown=${down} onPointerMove=${move} onKeyDown=${key}
-        tabIndex="0" role="slider" aria-label="Compare your picture with the corrected one"
-        aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(split)}>
+    <div class="cp-wipe" style=${wipe.style} ...${wipe.props}>
       <canvas class="cp-after" ref=${afterRef}></canvas>
-      <canvas class="cp-before" ref=${beforeRef} style=${`clip-path: inset(0 ${100 - split}% 0 0)`}></canvas>
-      <div class="cp-handle" style=${`left:${split}%`}><span class="cp-knob"><${Icon} name="left" /><${Icon} name="right" /></span></div>
-      <span class="cp-tag cp-tag-l">Your picture</span>
-      <span class="cp-tag cp-tag-r">${screen ? "On the machine's screen" : after.length ? "On the machine" : "Written to the card"}</span>
+      <canvas class="cp-before wipe-before" ref=${beforeRef}></canvas>
+      <${WipeLine} left="Your picture"
+        right=${screen ? "On the machine's screen" : after.length ? "On the machine" : "Written to the card"} />
     </div>
     ${failed ? html`<${Note} kind="warn">That picture could not be shown here. Pick another one, or the test card.<//>` : null}
     <p class="small muted cp-why">${screen ? screenWords(p) : after.length ? throughWords(s) : previewWords(p)} Drag the line to compare.</p>

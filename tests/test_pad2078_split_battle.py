@@ -1,6 +1,7 @@
 """PAD-2078: the Split Flipper Battle's settings, presets, shot sides and battle.cfg."""
 import os
 import re
+import sys
 
 import pytest
 
@@ -1217,10 +1218,11 @@ def test_round16_runtime_source():
     assert "char does[100];" in src and "field(s, f->does, sizeof f->does);" in src
     assert 's_eq(w, "outline")' in src and 's_eq(w, "fsound")' in src
     assert "cfg.outline = PM_RGB(255, 255, 255);" in src  # a card built before round 16 keeps its white rim
-    assert "pm_gfx_text(f, s, x + ox[k] * t, y + oy[k] * t, size, align, ink(cfg.outline)," in _fn(src, "otext")
+    assert "pm_gfx_text(f, s, x + ox[k] * t, y + oy[k] * t, size, align, ink(rim)," in _fn(src, "rtext")
+    assert "rtext(s, x, y, size, align, rgb, cfg.outline, a, d);" in _fn(src, "otext")
     # a quad's tint 0 is "the picture's own colours" (white for a font): black words and rims are drawn as 1,1,1
     assert "static unsigned ink(unsigned rgb) { return rgb ? rgb : PM_RGB(1, 1, 1); }" in src
-    assert "ink(rgb)" in _fn(src, "otext") and "ink(rgb)" in _fn(src, "text")
+    assert "ink(rgb)" in _fn(src, "rtext") and "ink(rgb)" in _fn(src, "text")
     # words under SMALL_BELOW px come from the part's small bake, so heavy fonts stay open at name size
     i = src.index("static int fnt(float size)\n{")
     f = src[i:src.index("\n}\n", i)]
@@ -1230,7 +1232,7 @@ def test_round16_runtime_source():
     t = _fn(src, "text")
     assert "otext(" in t and "luma(cfg.outline)" in t
     # rims are 4 more quads a glyph: they draw from a per-frame budget so the words always fit the 2048-quad list
-    o = _fn(src, "otext")
+    o = _fn(src, "rtext")
     assert "size >= RIM_LEAST && cost <= rim_left" in o and "rim_left -= cost;" in o
     assert "#define RIM_QUADS 1000" in src
     assert "if (!pm_gfx_begin()) return;\n    rim_left = RIM_QUADS;" in src
@@ -1518,7 +1520,7 @@ def test_an_ally_is_cleaned_and_takes_new_defaults():
 
 
 def test_the_rows_help_fits_the_machine():
-    for key in ("battle_allies", "battle_tourney"):
+    for key in ("battle_allies", "battle_tourney", "battle_simple", "battle_helper"):
         caption, _l, cfg, values, default, opts, help_line, tip = sb.ROWS[key]
         assert len(help_line) <= 63 and values == 2 and default == 2 and opts.get("onoff") and tip
 
@@ -1527,7 +1529,7 @@ def test_battle_carries_the_tournament_and_allies():
     src = open(bb.source_file(), encoding="utf-8").read()
     sync = _fn(src, "tourney_sync")
     assert '#define TOURNEY_WORDS "BATTLE TOURNAMENT"' in src and "TOURNEY_WORDS" in sync and 'pm_cfg_setting("battletourney.cfg", 1)' in sync
-    assert "pm_challenge_folder(" in sync and "pm_challenge_release(" in sync
+    assert "pm_challenge_version(" in sync and "pm_challenge_folder(" not in sync and "pm_challenge_release(" in sync
     assert "tourney_sync(" in _fn(src, "menu_sync")
     fight = _fn(src, "begin_fight")
     assert 'pm_cfg_setting("battleallies.cfg", 1)' in fight
@@ -1649,3 +1651,87 @@ def test_r19_battle_page_keeps_which_set_it_shows():
     page = js[js.index("export function BattlePage"):]
     assert page.index('const [view, setView] = useState("normal")') < page.index("if (!b.offered)")
     assert "SetPicker" in page and 'pre = tour ? "tour." : ""' in page
+
+
+# ---- round 20 (DoomWalrus666): one color per player, the helper text, the tournament as a step of the battle's entry
+
+def _gz_cfg(**kw):
+    port = open(os.path.join(PORTS, "godzilla_le-1.17.port"), encoding="utf-8").read()
+    return sb.clean(dict(sb.defaults("godzilla_le", port), **kw)), bb.shot_masks(port)
+
+
+def test_simple_colors_and_helper_text_stay_off_until_ticked():
+    d, masks = _gz_cfg()
+    assert d["simple_on"] is False and d["helper_on"] is False
+    assert d["simple_colors"] == list(sb.SIMPLE_DEFAULTS)
+    text = sb.cfg_text(d, masks)
+    assert not re.search(r"(?m)^(simple|helper|spic) ", text)      # a battle kept before round 20 is written as it was
+
+
+def test_simple_colors_reach_the_card():
+    d, masks = _gz_cfg(simple_on=True, simple_colors=["#00FF00", "not a color"])
+    assert d["simple_colors"] == ["#00ff00", sb.SIMPLE_DEFAULTS[1]]
+    line = re.search(r"(?m)^simple (\S+) (\S+)$", sb.cfg_text(d, masks))
+    assert line and line.group(1).lower().lstrip("#").replace("0x", "").endswith("00ff00")
+    d = sb.set_path(d, "simple_colors.1", "#ff0000")
+    assert d["simple_colors"][1] == "#ff0000"
+
+
+def test_helper_text_is_one_message_a_player_and_the_first_stands_in():
+    d, masks = _gz_cfg(helper_on=True, helper=[" SHOOT  FOR GREEN SHOTS", ""])
+    text = sb.cfg_text(d, masks)
+    assert "\nhelper 1 SHOOT FOR GREEN SHOTS\n" in text and "\nhelper 2 SHOOT FOR GREEN SHOTS\n" in text
+    d = sb.set_path(d, "helper.1", "x" * 90)
+    assert len(sb.helper_words(d)[1]) == sb.HELPER_MAX
+    d, masks = _gz_cfg(helper_on=True, helper=["", ""])
+    assert "\nhelper " not in sb.cfg_text(d, masks)               # no message: nothing on the card
+
+
+def test_round20_battle_source():
+    src = _mode_src()
+    fight = _fn(src, "begin_fight")
+    assert 'pm_cfg_setting("battlesimple.cfg", 1)' in fight and 'pm_cfg_setting("battlehelper.cfg", 1)' in fight
+    assert "draw_helper(" in _fn(src, "draw_hud")
+    assert "PM_RGB(1, 1, 1)" in src and "rtext(" in _fn(src, "draw_helper")      # a black rim whatever the battle's is
+
+
+def test_round20_the_tournament_is_a_step_of_the_battles_entry():
+    """Action on the entry opens NORMAL / TOURNAMENT; Start alone is NORMAL, and leaving the entry forgets the pick."""
+    rt = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"), encoding="utf-8").read()
+    i = rt.index("static int frame_ver_now(void)")
+    assert "fver.open ? fver.at : fver.taken ? fver.taken - 1 : 0" in rt[i:i + 120]
+    assert "fver.base = fver.open = fver.at = fver.taken = 0;" in _fn(rt, "frame_ver_reset")
+    assert 'frame_ver_reset("another entry");' in _fn(rt, "frame_ver_entry")
+    assert "&& !(!moved && frame_act_id() && frame_is_version(k))" in rt       # no Action button: an entry of its own
+    assert "own_version_of[k] = 0;" in rt[rt.index("void pm_challenge_release("):][:900]
+
+
+def test_one_press_reaches_the_start_menu_entry_once():
+    """round 20 (rig): with a start menu map and no co-op, both frame_edge_alone and msel_edge passed Action on, so one
+    press opened the version step and took NORMAL"""
+    src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"), encoding="utf-8").read()
+    body = src[src.rindex("static void msel_edge("):]
+    body = body[:body.index("\n}\n")]
+    assert "challenge_frame_edge(" not in body
+    assert src.count("    else frame_edge_alone(id, level, flags, pol);") == 2
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the rig's press tool runs on Linux (flock)")
+def test_two_rig_presses_held_at_once_both_let_go(tmp_path):
+    """The start menu is opened with both flippers held, which share a byte: whichever lets go first, neither is left
+    down (a stuck one made the next press close the menu again)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "s3press_t", os.path.join(ROOT, "tools", "spike3_emu", "s3press.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    p = tmp_path / "nodesw"
+    for order in ((24, 25), (25, 24)):
+        p.write_bytes(bytes(128))
+        with open(p, "r+b", buffering=0) as a, open(p, "r+b", buffering=0) as b:
+            m.node_bit(a, 67, 24, True)
+            m.node_bit(b, 67, 25, True)
+            assert p.read_bytes()[67] == 3
+            for bit in order:
+                m.node_bit(a if bit == 24 else b, 67, bit, False)
+        assert p.read_bytes() == bytes(128)

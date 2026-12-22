@@ -47,6 +47,8 @@ const GOTO = {
   battle_power: { tab: "playopts", sub: "battle", sel: ".goto-battle" },
   battle_allies: { tab: "playopts", sub: "battle", sel: ".goto-battle" },
   battle_tourney: { tab: "playopts", sub: "battle", sel: ".goto-battle" },
+  battle_simple: { tab: "playopts", sub: "battle", sel: ".goto-battle" },
+  battle_helper: { tab: "playopts", sub: "battle", sel: ".goto-battle" },
   boot_show: { tab: "multiboot", sel: ".mb-menu" },
   boot_timer: { tab: "multiboot", sel: ".mb-menu" },
   boot_flip: { tab: "multiboot", sel: ".mb-menu" },

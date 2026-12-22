@@ -106,7 +106,8 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
                ("saved.cfg", 0o100644), ("buttons.cfg", 0o100644), ("padmenu.cfg", 0o100644),
                ("videomodes.cfg", 0o100644), ("battleidle.cfg", 0o100644),
                *((_b, 0o100644) for _b in ("battlemenu.cfg", "battlerounds.cfg", "battlecombo.cfg", "battlepower.cfg",
-                                                  "battleallies.cfg", "battletourney.cfg")),
+                                                  "battleallies.cfg", "battletourney.cfg",
+                                                  "battlesimple.cfg", "battlehelper.cfg")),
                ("history.cfg", 0o100644),
                ("modeselect.cfg", 0o100644), ("practice.padgfx", 0o100644), ("makers", 0o100644),
                ("dex.cfg", 0o100644), ("flipper.padgfx", 0o100644), ("startmenu.cfg", 0o100644))
@@ -128,6 +129,7 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
 #: PAD-2169: battlemenu.cfg, battlerounds.cfg, battlecombo.cfg and battlepower.cfg, the battle's other rows (SPLIT
 #: FLIPPER BATTLE, BATTLE ROUNDS, BATTLE COMBO PHASE, BATTLE ABILITIES) - never alone: they come with Kaiju Battle.
 #: PAD-2078 round 18: battleallies.cfg and battletourney.cfg (BATTLE ALLIES, BATTLE TOURNAMENT), the same way.
+#: Round 20: battlesimple.cfg and battlehelper.cfg (BATTLE SIMPLE COLORS, BATTLE HELPER TEXT) too.
 #: PAD-1790: history.cfg, where the service menu's GAME HISTORY row keeps its value (pad_mode_runtime.c "GAME
 #: HISTORY"); a whole install too (a row of its own needs nothing else).
 #: PAD-2004: modeselect.cfg, the service menu's MODE SELECT row and the game's modes its start menu lists

@@ -389,7 +389,7 @@ export function FightersDialog({ b, onClose }) {
 }
 
 // round 18 (DoomWalrus666: "Allies - 3 per side to choose from, each player picks 1"; "a tournament, 1 character per
-// round"): the allies each player picks from, and the tournament entry on the start menu
+// round"): the allies each player picks from, and the tournament, a step of the battle's entry on the start menu
 // round 19 (DoomWalrus666: "a drop-down selector, like audio profiles, where all the game elements can be set
 // differently for tournament setup"): which set of fight numbers the cards below show and change
 function SetPicker({ b, view, onView }) {
@@ -420,8 +420,41 @@ function ExtrasCard({ b, onAllies }) {
       <span class="small muted">${c.allies[0].length} for player 1, ${c.allies[1].length} for player 2</span>
     </div>` : null}
     <${Check} checked=${c.tournament} wrap label="Tournament"
-      title="Adds a Battle Tournament entry next to the battle on the start menu. Each player picks 3 fighters in order and uses one per round. Health is full again each round, and the player who wins more rounds wins. The card gets a Battle Tournament row in the operator menu (On by default)."
+      title="Adds a tournament to the battle. On the start menu, press Action on the battle, pick TOURNAMENT with the flippers and press Action again. Without that, the normal battle starts. Each player picks 3 fighters in order and uses one per round. Health is full again each round, and the player who wins more rounds wins. The card gets a Battle Tournament row in the operator menu (On by default)."
       onChange=${(v) => set("tournament", v)} />
+  <//>`;
+}
+
+// round 20 (DoomWalrus666: "Simplified insert colors", "Helper text"): one color per player, and a line in the fight
+// that names it
+function ColorsCard({ b }) {
+  const c = b.cfg;
+  const max = b.helper_max || 40;
+  return html`<${Card} cls="po-opt goto-battle-colors" title="Simplified colors and helper text">
+    <${Check} checked=${c.simple_on} wrap label="Simplified colors"
+      title="Gives each player one color for the whole battle, whichever fighter they pick. Names, borders, bars, allies and lit shots all use it. The card gets a Battle Simple Colors row in the operator menu (On by default). Off: each fighter's own color."
+      onChange=${(v) => set("simple_on", v)} />
+    ${c.simple_on ? [0, 1].map((k) => html`<div class="row bt-swatches bt-simple" key=${k}>
+      <span class="small muted">Player ${k + 1}</span>
+      <input type="color" class="bt-color" value=${c.simple_colors[k]} title=${`Player ${k + 1}'s color.`}
+        onChange=${(e) => set(`simple_colors.${k}`, e.target.value)} />
+      ${(b.colour_presets || []).map((p) => html`<button type="button" key=${p.value}
+        class=${cx("bt-swatch", (c.simple_colors[k] || "").toLowerCase() === p.value && "on")} style=${`background:${p.value}`}
+        title=${`${p.label}. These 12 colors stay easy to tell apart on the playfield inserts, even side by side.`}
+        onClick=${() => set(`simple_colors.${k}`, p.value)}></button>`)}
+    </div>`) : null}
+    ${c.simple_on && (b.one_colour || []).length ? html`<p class="hint">Shots with inserts of one fixed color keep that color.</p>` : null}
+    <${Check} checked=${c.helper_on} wrap label="Helper text"
+      title="Shows your message under each player's power bar during the rounds, in white with a black outline. A circle in the player's color sits beside it. The card gets a Battle Helper Text row in the operator menu (On by default)."
+      onChange=${(v) => set("helper_on", v)} />
+    ${c.helper_on ? [0, 1].map((k) => html`<div class="row bt-helper" key=${k} style="gap:8px;margin-top:4px">
+      <span class="small muted">Player ${k + 1}</span>
+      <${Field} sm width=${300} value=${c.helper[k]} maxLength=${max} placeholder=${k ? "Same as player 1" : "SHOOT FOR GREEN SHOTS"}
+        title=${k ? "Player 2's message. Leave it empty to show player 1's." : "Player 1's message, shown as you type it."}
+        onCommit=${(v) => { if (v !== c.helper[k]) set(`helper.${k}`, v); }} />
+    </div>`) : null}
+    ${c.helper_on && !c.simple_on ? html`<p class="hint">Fighters keep their own colors, so a message that names one only fits
+      with Simplified colors on.</p>` : null}
   <//>`;
 }
 
@@ -534,6 +567,7 @@ export function BattlePage({ p }) {
       <${RoundsCard} b=${fb} pre=${pre} />
       <${FightCard} b=${fb} pre=${pre} />
       <${ExtrasCard} b=${b} onAllies=${() => setAllies(true)} />
+      <${ColorsCard} b=${b} />
       <${FontsCard} b=${b} />
     </div>
     <div class="po-col">

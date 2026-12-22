@@ -135,7 +135,10 @@ BATTLE_IDLE = "battle_idle"
 BATTLE_MENU, BATTLE_ROUNDS, BATTLE_COMBO, BATTLE_POWER = "battle_menu", "battle_rounds", "battle_combo", "battle_power"
 #: PAD-2078 round 18: BATTLE ALLIES and BATTLE TOURNAMENT (Off / On), shown only when the battle carries them
 BATTLE_ALLIES, BATTLE_TOURNEY = "battle_allies", "battle_tourney"
-BATTLE_ROWS = (BATTLE_MENU, BATTLE_ROUNDS, BATTLE_COMBO, BATTLE_POWER, BATTLE_ALLIES, BATTLE_TOURNEY)
+#: round 20: BATTLE SIMPLE COLORS and BATTLE HELPER TEXT (Off / On), the same way
+BATTLE_SIMPLE, BATTLE_HELPER = "battle_simple", "battle_helper"
+BATTLE_ROWS = (BATTLE_MENU, BATTLE_ROUNDS, BATTLE_COMBO, BATTLE_POWER, BATTLE_ALLIES, BATTLE_TOURNEY,
+               BATTLE_SIMPLE, BATTLE_HELPER)
 #: Simon (2026-12-03, after a review of the co-op settings: "All five co-op settings please"): CO-OP AWARDS (Off / On,
 #: the awards after a co-op game) and CHARACTER PICK TIME (seconds, 0 no limit, :data:`STEPS`) - coop.cfg ``awards_row``
 #: / ``pick_row`` - and PROLONGED COMPETITION (Off / On, its start menu entry; comp.cfg ``setting``). Idle Pause is the
@@ -210,6 +213,8 @@ SETTINGS = {
     BATTLE_POWER: (None, "BATTLE ABILITIES", "Battle Abilities", 16),
     BATTLE_ALLIES: (None, "BATTLE ALLIES", "Battle Allies", 16),                    # PAD-2078 round 18
     BATTLE_TOURNEY: (None, "BATTLE TOURNAMENT", "Battle Tournament", 16),
+    BATTLE_SIMPLE: (None, "BATTLE SIMPLE COLORS", "Battle Simple Colors", 16),       # round 20
+    BATTLE_HELPER: (None, "BATTLE HELPER TEXT", "Battle Helper Text", 16),
     COOP_AWARDS: (None, "CO-OP AWARDS", "Co-op Awards", 16),                    # Simon (2026-12-03)
     COOP_PICK_TIME: (None, "CHARACTER PICK TIME", "Character Pick Time", 16),
     PROLONGED_COMP: (None, "PROLONGED COMPETITION", "Prolonged Competition", 16),
@@ -237,7 +242,8 @@ START_MENU = {
 NOT_START_MENU = frozenset((MUSIC_MODE, AUDIO_PROFILE, EDITION, BRIGHTNESS, CONTRAST, SATURATION, HANDICAP, DIFFICULTY,
                             IMAGE_SET, SAVED_PROGRESS, VIDEO_MODES, COLOUR_BLIND, SPOKEN_SCORES, BOOT_FLIP, BOOT_SHOW,
                             BOOT_TIMER, GAME_HISTORY, THEMES, PRACTICE_IDLE, BATTLE_IDLE, BATTLE_ROUNDS,
-                            BATTLE_COMBO, BATTLE_POWER, BATTLE_ALLIES) + tuple(gain_key(_m) for _m in range(1, 9)))
+                            BATTLE_COMBO, BATTLE_POWER, BATTLE_ALLIES,
+                            BATTLE_SIMPLE, BATTLE_HELPER) + tuple(gain_key(_m) for _m in range(1, 9)))
 
 
 def caption_of(key):

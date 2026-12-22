@@ -805,6 +805,8 @@ def pictures(project, cfg, face):
                 except Exception:                           # noqa: BLE001 - a picture that does not open: drawn
                     im = None
             out.append((SB.picture_name(k, i), im if im is not None else placeholder(f, face)))
+            if cfg.get("simple_on") and not f.get("picture"):   # round 20: its card in the player's simplified colour
+                out.append((SB.simple_picture_name(k, i), placeholder(dict(f, color=cfg["simple_colors"][k]), face)))
     for i, p in enumerate(cfg["locations"]):
         src = SB.asset_path(project, p.get("picture", ""))
         im = None
@@ -816,6 +818,19 @@ def pictures(project, cfg, face):
                 im = None
         out.append((SB.place_picture_name(i), im if im is not None else place_placeholder(p, i)))
     return out + ally_pictures(project, cfg)
+
+
+def helper_dot():
+    """Round 20: ``[("dot", PIL image)]``: the white disc the battle tints with the player's colour beside the helper
+    text."""
+    from PIL import Image, ImageDraw
+    n = 48
+    im = Image.new("L", (n * 4, n * 4), 0)
+    ImageDraw.Draw(im).ellipse([4, 4, n * 4 - 5, n * 4 - 5], fill=255)
+    a = im.resize((n, n), Image.LANCZOS)
+    out = Image.new("RGBA", (n, n), (255, 255, 255, 0))
+    out.putalpha(a)
+    return [("dot", out)]
 
 
 #: round 18: an ally's picture in the set (the ally card fits it in its box)
@@ -946,7 +961,7 @@ def refresh(project, log=None):
     with open(source_file(), "rb") as f:
         src_digest = hashlib.sha1(f.read()).hexdigest()
     made_from = {"cfg": text, "source": src_digest, "pictures": [_stamp(p) if p else None for p in pics_src],
-                 "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 6,
+                 "music": [[slot, bed, _stamp(s)] for slot, bed, s in plan], "version": 7,
                  "frames": [SB.clean_frame(f.get("frame")) for side in cfg["fighters"] for f in side],
                  "intros": [[cue, _stamp(s)] for _k, _i, cue, s in intros],
                  "sounds": [[cue, _stamp(s)] for _k, _i, _w, cue, s in sounds],
@@ -968,6 +983,8 @@ def refresh(project, log=None):
     face = set_fonts[[k for k, _l in SB.FONT_PARTS].index("name")][0]
     pics = loading_picture(project, cfg) + pictures(project, cfg, face) + playfield_maps(port_text, cfg)      # round 14: the VS screen's diagram
     pics += ending_pictures(project, cfg)                  # round 17: the building, its fire and smoke
+    if cfg["helper_on"]:
+        pics += helper_dot()                               # round 20
     from . import coop_play as CP
     gfx = os.path.join(out, GEN_DIR, SLUG + ".padgfx")
     cap = CP.DRAWN_SET_MAX - CP.DRAWN_SET_ROOM              # the runtime loads no set over 96 MB: no pictures at all

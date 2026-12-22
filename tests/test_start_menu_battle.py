@@ -1,5 +1,5 @@
 """Simon (2026-12-21: the Split Flipper Battle must be movable on the start menu map, as every outcome): the battle's
-entry (and its tournament's) shows on the map while the battle is on, lands where the card would put it, and the card
+entry shows on the map while the battle is on, lands where the card would put it, and the card
 keeps the map's place for it - also when the operator's SPLIT FLIPPER BATTLE row takes it off and puts it back."""
 import os
 import types
@@ -44,13 +44,28 @@ def test_the_battle_is_an_entry_at_the_end(project):
                         "items": []}
 
 
-def test_with_its_tournament_both_sit_in_the_battles_folder(project):
+def test_with_its_tournament_it_is_still_one_entry(project):
+    """PAD-2078 round 20: the tournament is a step of the battle's entry, so the map has the battle alone."""
     _battle(project, tournament=True)
-    tree = PMn.shown_tree(project)
-    folder = tree[-1]
-    assert folder["kind"] == "folder" and folder["name"] == "SPLIT FLIPPER KAIJU"     # battle_mode.c's 23 letters
-    assert [(n["kind"], n["name"]) for n in folder["items"]] == [
-        ("pmode", "SPLIT FLIPPER KAIJU BATTLE"), ("pmode", "BATTLE TOURNAMENT")]
+    names = _names(PMn.shown_tree(project))
+    assert names.count(("pmode", "SPLIT FLIPPER KAIJU BATTLE")) == 1
+    assert ("pmode", "BATTLE TOURNAMENT") not in names and ("folder", "SPLIT FLIPPER KAIJU") not in names
+
+
+def _pmode(name):
+    return {"name": name, "kind": "pmode", "orig": name, "items": []}
+
+
+def test_a_map_kept_with_the_tournaments_entry_loses_it(project):
+    _battle(project, tournament=True)
+    battle, tour = _pmode("SPLIT FLIPPER KAIJU BATTLE"), _pmode("BATTLE TOURNAMENT")
+    pads = {"name": "SPLIT FLIPPER KAIJU", "kind": "folder", "items": [battle, tour]}
+    own = {"name": "TRAINING", "kind": "folder", "items": [battle, tour]}
+    assert PMn.without_tourney([pads]) == [battle]                       # PAD's own folder goes with it
+    assert PMn.without_tourney([own]) == [dict(own, items=[battle])]     # one the owner made stays
+    assert PMn.without_tourney([dict(pads, items=[tour])]) == []         # no empty folder is left behind
+    PMn.save(project, [own], unused=[tour], from_map=True)
+    assert "BATTLE TOURNAMENT" not in [n for _k, n in _names(PMn.shown_tree(project) + PMn.load_unused(project))]
 
 
 def test_where_the_map_put_it_stays(project):
@@ -61,12 +76,6 @@ def test_where_the_map_put_it_stays(project):
     assert names.count(("pmode", "SPLIT FLIPPER KAIJU BATTLE")) == 1
     training = [n for _p, n in PMn._walk(PMn.shown_tree(project)) if n["name"] == "TRAINING"][0]
     assert [n["name"] for n in training["items"]] == ["SPLIT FLIPPER KAIJU BATTLE"]
-
-
-def test_the_folder_cut_matches_the_cards():
-    assert PMn.battle_folder("SPLIT FLIPPER KAIJU BATTLE") == "SPLIT FLIPPER KAIJU"
-    assert PMn.battle_folder("SHORT BATTLE") == "SHORT BATTLE"
-    assert PMn.battle_folder("ABCDEFGHIJKLMNOPQRSTUVWXYZ") == "ABCDEFGHIJKLMNOPQRSTUVW"
 
 
 def test_the_runtime_keeps_the_maps_place_when_the_operator_switches_it_back_on():

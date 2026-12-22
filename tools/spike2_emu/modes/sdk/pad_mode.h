@@ -1135,6 +1135,11 @@ int pm_challenge_add(const char *words, int (*on_pick)(unsigned slot)); /* its s
  * end back out to the folder; Start on one of them begins it. Where the game's start cannot be held back the folder's
  * modes are steps of their own as before. */
 int pm_challenge_folder(unsigned slot, const char *words);           /* 1 = set; the adder only */
+/* PAD-2078 round 20: the challenge `slot` is another version of the challenge `base` (both the mode's own): the start menu
+ * shows base, Action on it opens NORMAL and the versions' words (at most 23 letters), the flippers walk them, Action
+ * takes one, Start begins it; none taken: base. Where the menu has no such step, slot stays an entry of its own. No
+ * words: undone */
+int pm_challenge_version(unsigned slot, unsigned base, const char *words);   /* 1 = set; the adder only */
 /* PAD-643: a challenge game's ball waits in the shooter lane as the mode starts. Where the port names the game's
  * launch (pm_ball_launch_known), the runtime launches it for the player - by default once the mode's start clip is
  * over; pm_challenge_launch(slot, ms) changes that for a challenge the calling mode holds or added: ms after the mode

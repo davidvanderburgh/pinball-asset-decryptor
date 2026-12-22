@@ -32,6 +32,7 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     '    both)    python3 swpoke.py 59 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
     '    startleft) python3 swpoke.py 36 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
     '    rules)   python3 %(scripts)s/pad2078_rules.py "$ROOT/dump/padled" ;;\n'
+    '    leds)    python3 %(scripts)s/pad2078_leds.py "$ROOT/dump/padled" ;;\n'
     '    players) python3 %(scripts)s/pad2222_players.py %(slot)s "$2" $3 ;;\n'
     '    where)   python3 -c "import plunge as p; m=p._open(); g=p._mrg(m); print(\'trough\', p._model().count(g), \'lane\', g[p.SHOOTER])" ;;\n'
     '    modelog) bash riglock.sh use %(slot)s ' + TICKET + ' battle proof >/dev/null 2>&1; cat')
@@ -65,7 +66,13 @@ R13 = "--r13" in sys.argv
 #: (health 100, 35 s rounds, combo on); --r19 plays the tournament, --r19normal the normal battle from the same folder
 R19N = "--r19normal" in sys.argv
 R19 = "--r19" in sys.argv or R19N
-R18 = "--r18" in sys.argv or R19         # round 18: the tournament in a folder, allies, Mind Control
+#: round 20: simplified colors, helper text, the tournament as a version of the battle's entry. --r20 plays the
+#: tournament, --r20normal the normal battle (Start alone, a freeze), --r20off with the three rows Off;
+#: --map: a start menu map of the author's own, the battle first on it, kept before round 20 (a BATTLE TOURNAMENT too)
+R20N = "--r20normal" in sys.argv
+R20OFF = "--r20off" in sys.argv
+R20 = "--r20" in sys.argv or R20N or R20OFF
+R18 = "--r18" in sys.argv or R19 or R20         # round 18: the tournament in a folder, allies, Mind Control
 R17 = "--r17" in sys.argv or PAD2222               # round 17: pick sounds too, the burning building's frames close together
 #: round 17: the hits land on the real right ramp (PAD-2078: 1.17's own game hands the battle its shots)
 R16 = "--r16" in sys.argv or "--r16many" in sys.argv or R17
@@ -371,7 +378,13 @@ def main():
             d["combo"]["on"] = True
             for path, v in (("tour.health", 60), ("tour.rounds.0.seconds", 25), ("tour.combo.on", False)):
                 d = SB.set_path(d, path, v)
+        if R20:
+            d["simple_on"], d["simple_colors"] = True, ["#00ff00", "#ff4040"]
+            d["helper_on"], d["helper"] = True, ["SHOOT FOR GREEN SHOTS", "SHOOT FOR RED SHOTS"]
         SB.save(project, d)
+        if "--map" in sys.argv:                             # a start menu map holding the battle
+            from pinball_decryptor.plugins.stern import practice_menu as PM
+            result["r20_map"] = r20_map(PM, project)
         got = SB.load(project, *BB.game_and_port(project))
         if R19:
             result["r19_cfg"] = {"normal": [got["health"], [r["seconds"] for r in got["rounds"]], got["combo"]["on"]],
@@ -516,6 +529,9 @@ def main():
 
         if PAD2222:
             rc = pad2222_games(rig, wait, shot, result, keep, pick_battle)
+            return rc
+        if R20:
+            rc = r20_walk(rig, wait, find, shot, result, keep, pos)
             return rc
         if R18:
             rc = r18_walk(rig, wait, find, shot, rules, result, keep, pos)   # the finally reports it
@@ -1225,6 +1241,163 @@ def r19_normal(rig, wait, shot, result, keep, pos):
     ok = "normal set - health 100" in s and "rounds 35/35/35 s, combo on" in s \
         and any("round 1 - 35 s" in x for x in result["r19_rounds"])
     return 0 if ok else 1
+
+
+def r20_map(pm, project):
+    """a start menu map with the battle first and, from before round 20, the tournament in a folder"""
+    def pmode(name):
+        return {"name": name, "kind": "pmode", "orig": name, "items": []}
+    tree = [n for n in pm.shown_tree(project) if n["name"] != NAME]
+    tree = [pmode(NAME), {"name": "SPLIT FLIPPER KAIJU", "kind": "folder", "items": [pmode("BATTLE TOURNAMENT")]}] + tree
+    pm.save(project, tree)
+    return [(n["kind"], n["name"]) for _p, n in pm._walk(pm.shown_tree(project))]
+
+
+def r20_walk(rig, wait, find, shot, result, keep, pos):
+    """round 20: the tournament is a version of the battle's one entry (Action, flippers, Action, Start), the players'
+    simplified colours on the screens and the inserts, the helper text in the rounds"""
+    for _ in range(3):
+        rig("coin")
+    time.sleep(3)
+    rig("both", 3500)                                        # both flipper buttons held: the start menu
+    time.sleep(2)
+    seen = result["r20_menu"] = []
+
+    def lines(secs=1.2):
+        time.sleep(secs)
+        new = rig.new_lines()
+        keep.extend(new)
+        pos[0] = len(keep)
+        got = [x.strip()[-150:] for x in new if "challenge menu:" in x or "MODE CHALLENGE shows" in x]
+        seen.extend(got)
+        return got
+
+    def to_battle():
+        for _k in range(60):
+            rig("press", LEFT, 150)
+            if any(re.search(r"MODE CHALLENGE shows " + NAME, x) for x in lines()):
+                return True
+        return False
+
+    def press(btn, want=None):
+        rig("press", btn, 150)
+        got = lines()
+        return next((x for x in got if want and re.search(want, x)), None)
+
+    def leds(tag):
+        result.setdefault("leds", {})[tag] = rig("leds").strip().splitlines()
+
+    if not to_battle():
+        return 1
+    result["r20_one_entry"] = not any("BATTLE TOURNAMENT" in x for x in seen)
+    shot("r20_menu")
+    checks = []
+    if R20OFF:
+        checks.append(("off: no tournament", not any("the tournament is on" in x for x in keep)))   # Start (and Action) plays it
+    elif not R20N:
+        checks.append(("Action opens", bool(press(ACTION, r"its versions"))))
+        shot("r20_step_normal")
+        checks.append(("flipper shows it", bool(press(RIGHT, r"shows TOURNAMENT"))))
+        shot("r20_step_tournament")
+        checks.append(("Action takes it", bool(press(ACTION, r"TOURNAMENT taken"))))
+        shot("r20_taken")
+        rig("press", RIGHT, 150)                             # away: the choice is forgotten
+        checks.append(("away: back to NORMAL", any("starts over - NORMAL" in x for x in lines())))
+        checks.append(("the battle again", to_battle()))
+        shot("r20_back_normal")
+        press(ACTION)
+        press(RIGHT)
+        checks.append(("taken again", bool(press(ACTION, r"TOURNAMENT taken"))))
+    rig("press", START, 200)
+    tour = not (R20N or R20OFF)
+    ln = wait(r"battle: picked ", 60)[0]
+    result["r20_picked"] = ln
+    checks.append(("picked the right one", bool(ln) and ("the tournament" in ln) == tour))
+    ln = next((x for x in keep if "battle: colours " in x), None) or wait(r"battle: colours ", 60)[0]
+    result["r20_colours"] = ln
+    checks.append(("colours and helper", bool(ln) and (("each fighter's own, helper text off" if R20OFF else
+                                                        "simple - one a player, helper text on") in ln)))
+    time.sleep(5)
+    shot("r20_select_p1")
+    picks = []
+    if tour:
+        for side in (1, 2):
+            for k in range(3):
+                rig("press", ACTION, 150)
+                picks.append(wait(r"battle: player %d's fighter %d of 3 is" % (side, k + 1), 20)[0])
+                time.sleep(1.2)
+                if k == 1:
+                    shot("r20_select_p%d" % side)
+            if side == 1:
+                time.sleep(1.0)
+                rig("press", RIGHT, 150)
+                time.sleep(0.8)
+                shot("r20_ally_pick")
+                rig("press", ACTION, 150)
+                time.sleep(1.5)
+    else:                                                    # player 1's fighter and ally, player 2's fighter
+        rig("press", RIGHT, 150)                             # the second fighter: KINGOJI, freeze
+        time.sleep(0.8)
+        shot("r20_select_p1_moved")
+        for tag in ("ally_pick", "select_p2", "place"):
+            rig("press", ACTION, 150)
+            time.sleep(1.8)
+            shot("r20_" + tag)
+    time.sleep(1.0)
+    rig("press", ACTION, 150)
+    result["place"] = wait(r"battle: the fight is at", 30)[0]
+    time.sleep(2.5)
+    shot("r20_vs")
+    result["round1"] = wait(r"battle: round 1 - ", 60)[0]
+    time.sleep(2)
+    for _ in range(3):
+        if "launched" in rig("plunge").strip()[-100:]:
+            break
+        time.sleep(2)
+    time.sleep(1.0)
+    shot("r20_round1_hud")
+    leds("round1")
+    if tour or R20OFF:
+        result["r20_ally"] = wait(r"battle: player \d's ally .* comes in", 40)[0]
+        time.sleep(0.4)
+        shot("r20_ally_in")
+        leds("ally")
+    else:
+        for _ in range(5):                                   # the power bar full: ACTION freezes player 2
+            rig("press", RIGHT_RAMP, 150)
+            time.sleep(1.2)
+        shot("r20_power_full")
+        rig("press", ACTION, 150)
+        time.sleep(0.8)
+        shot("r20_frozen")
+        time.sleep(1.2)
+        shot("r20_frozen_b")
+    ends, t0, n = [], time.time(), 0
+    while time.time() - t0 < 420:
+        rig("press", RIGHT_RAMP, 150)
+        time.sleep(2.0)
+        keep.extend(rig.new_lines())
+        for x in keep[pos[0]:]:
+            if re.search(r"battle: (round \d |player \d wins|tournament round \d|the tournament is a draw|the end|over)", x):
+                ends.append(x.strip()[-150:])
+        pos[0] = len(keep)
+        n += 1
+        if n in (8, 20):
+            shot("r20_fight_%d" % n)
+            leds("fight_%d" % n)
+        if any(re.search(r"wins the tournament|is a draw|: the end|: over", x) for x in ends):
+            break
+    result["r20_rounds"] = ends
+    for k in range(3):
+        time.sleep(2.5)
+        shot("r20_ending_%d" % k)
+    result["over"] = wait(r"battle: over", 120)[0] or next((x for x in ends if "battle: over" in x), None)
+    checks.append(("six picks", len([x for x in picks if x]) == 6 or not tour))
+    checks.append(("over", bool(result["over"])))
+    result["r20_checks"] = checks
+    for c in checks:
+        say("  %-26s %s" % (c[0], "ok" if c[1] else "FAILED"))
+    return 0 if all(c[1] for c in checks) else 1
 
 
 def rows_menu_off(rig, wait, shot, result, keep, pos):

@@ -21,14 +21,15 @@ def _fn(src, name):
 
 def test_rows_fit_the_machine_and_the_menu_tables():
     assert sb.ROW_KEYS == ("battle_menu", "battle_rounds", "battle_combo", "battle_power", "battle_allies",
-                          "battle_tourney")
+                          "battle_tourney", "battle_simple", "battle_helper")
     for key, (caption, label, cfg, values, default, opts, help_line, tip) in sb.ROWS.items():
         assert len(help_line) <= 63 and caption.isupper() and cfg.endswith(".cfg") and tip
         assert 1 <= default <= values
         assert caption in [v[1] for v in ms.SETTINGS.values()]
     assert sb.ROWS["battle_rounds"][3:5] == (3, 3)                       # 1 to 3 rounds, 3 by default
     assert all(sb.ROWS[k][5].get("onoff") and sb.ROWS[k][4] == 2 for k in ("battle_menu", "battle_combo", "battle_power",
-                                                                              "battle_allies", "battle_tourney"))
+                                                                              "battle_allies", "battle_tourney", "battle_simple",
+                                                                              "battle_helper"))
     assert list(sm.ENGINE_ORDER).index("battle_idle") + 1 == list(sm.ENGINE_ORDER).index("battle_menu")
 
 
@@ -58,6 +59,20 @@ def test_rows_follow_the_battle_and_drop_combo_without_combos(tmp_path, monkeypa
     staged_changes.save(proj, data)
     assert [j.KEY for j in en._battle_row_jobs(proj, None)] == ["battle_menu", "battle_rounds", "battle_power",
                                                                 "battle_allies", "battle_tourney"]
+    data = staged_changes.load(proj)
+    data[sb.STAGED_KEY].update(simple_on=True, helper_on=True, helper=["", ""])
+    staged_changes.save(proj, data)                       # PAD-2078 round 20: the helper's row needs a message
+    assert [j.KEY for j in en._battle_row_jobs(proj, None)][-2:] == ["battle_tourney", "battle_simple"]
+    data[sb.STAGED_KEY]["helper"] = ["SHOOT FOR GREEN SHOTS", ""]
+    staged_changes.save(proj, data)
+    assert [j.KEY for j in en._battle_row_jobs(proj, None)][-2:] == ["battle_simple", "battle_helper"]
+
+
+def test_the_runtime_keeps_room_for_every_battle_row():
+    """pm_cfg_setting remembers a fixed number of files: every battle row beside the others a battle card reads."""
+    import re
+    c = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"), encoding="utf-8").read()
+    assert int(re.search(r"\} cfgset\[(\d+)\]", c).group(1)) >= 2 * len(sb.ROW_KEYS)
 
 
 def test_write_puts_a_cfg_per_row_and_the_installer_takes_them(tmp_path):
@@ -68,10 +83,10 @@ def test_write_puts_a_cfg_per_row_and_the_installer_takes_them(tmp_path):
     assert "setting 0x1238" in open(os.path.join(str(tmp_path), "battlerounds.cfg")).read()
     inst = open(os.path.join(ROOT, "tools", "spike2_emu", "mode_install.py"), encoding="utf-8").read()
     for cfg in ("battlemenu.cfg", "battlerounds.cfg", "battlecombo.cfg", "battlepower.cfg", "battleallies.cfg",
-                "battletourney.cfg"):
+                "battletourney.cfg", "battlesimple.cfg", "battlehelper.cfg"):
         assert '"%s"' % cfg in inst
     for sh in ("cardmodes.sh", "tryit.sh"):
-        assert '"$DUMP"/battle[amrcpt]*.cfg' in open(os.path.join(ROOT, "tools", "spike2_emu", "modes", sh),
+        assert '"$DUMP"/battle[amrcpths]*.cfg' in open(os.path.join(ROOT, "tools", "spike2_emu", "modes", sh),
                                                    encoding="utf-8").read()
 
 

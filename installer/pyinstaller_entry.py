@@ -30,6 +30,12 @@ if __name__ == "__main__":
         from pinball_decryptor.core.transcribe_cuda import worker_main
         sys.exit(worker_main())
 
+    # The song splitter's helper (PAD-2286): a process of its own, so the
+    # model's memory goes back when it ends and Cancel can end it.
+    if sys.argv[1:2] == ["--stem-worker"]:
+        from pinball_decryptor.core.stem_split import worker_main
+        sys.exit(worker_main(sys.argv[2:]))
+
     if sys.argv[1:2] == ["--voice-worker"]:             # PAD-2284: the Voice studio's voice
         from pinball_decryptor.core.voice_tts import worker_main
         sys.exit(worker_main(sys.argv[2:]))

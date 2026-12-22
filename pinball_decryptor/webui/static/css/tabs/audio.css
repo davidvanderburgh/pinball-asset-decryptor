@@ -130,6 +130,14 @@ html.bp-760 .aud-kv { grid-template-columns: minmax(0, 1fr); }
 /* PAD-1916: the Auto loudness balancing window */
 .aud-bal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 16px; }
 .aud-bal-ideal { min-height: 32px; gap: 8px; padding: 0 10px; align-items: center; }
+/* PAD-2286: the Split vocals and music window */
+.aud-split-p { margin: 0; line-height: 1.5; }
+.aud-split-pct { min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+.aud-split-parts { gap: 8px; }
+.aud-split-part { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); transition: border-color var(--dur-slow) var(--ease-out); }
+.aud-split-part.on { border-color: var(--accent); }
+.aud-split-part .b { font-weight: 600; }
+.aud-split-used { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-size: 13px; }
 
 /* PAD-2284 Voice studio */
 .vs-modal { width: min(660px, 94vw); }

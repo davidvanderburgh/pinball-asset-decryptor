@@ -1654,7 +1654,13 @@ def test_stern_declares_ext4_grow_prereq_per_platform():
     import sys as _sys
     from pinball_decryptor.core.registry import get_manufacturer, load_plugins
     load_plugins()
-    names = [p.name for p in get_manufacturer("stern").prerequisites]
+    stern = get_manufacturer("stern")
+    was = stern._era                 # a window test before this one may have left another era picked
+    stern.set_era("spike2")
+    try:
+        names = [p.name for p in stern.prerequisites]
+    finally:
+        stern.set_era(was)
     if _sys.platform == "win32":
         assert "WSL2" in names
     elif _sys.platform == "darwin":

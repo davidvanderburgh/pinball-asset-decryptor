@@ -422,6 +422,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.audio_profiles" \
     --hidden-import "pinball_decryptor.plugins.stern.theme_readback" \
     --hidden-import "pinball_decryptor.plugins.stern.theme_file" \
+    --hidden-import "pinball_decryptor.plugins.stern.warm_start" \
     --hidden-import "pinball_decryptor.plugins.stern.prolonged_comp" \
     --hidden-import "pinball_decryptor.plugins.stern.score_feed" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_shows" \

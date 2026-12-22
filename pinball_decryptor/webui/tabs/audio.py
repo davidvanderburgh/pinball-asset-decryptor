@@ -245,6 +245,7 @@ _SHOT_MAX = 32
 
 from .. import compat
 from ..find_originals import FindOriginalsMixin
+from ..split_song import SplitSongMixin
 from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
 from ..voice_studio import VoiceStudioMixin
@@ -460,7 +461,8 @@ class _ProfileButton:
     pack_forget = pack
 
 
-class AudioTab(TestTagMixin, FindOriginalsMixin, VoiceStudioMixin, TabService):
+class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, VoiceStudioMixin,
+               TabService):
     _tc_kind = "sound"                # PAD-1279: a TEST tick puts the row on the test card
 
     def _tc_project(self):
@@ -801,6 +803,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, VoiceStudioMixin, TabService):
         self._update_clear_all()
 
     def on_close(self):
+        self._split_quit()
         self.stop_all_preview_playback()
         self.voice_close()
         try:
@@ -4648,6 +4651,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, VoiceStudioMixin, TabService):
         if has_assignment:
             items.append({"label": "Play replacement", "action": "play_rep",
                           "icon": "play"})
+        items.append({"label": "Split vocals and music…", "action": "split",
+                      "icon": "music"})
         siblings = self._dup_siblings(rel)
         if has_assignment and siblings:
             items.append({"label": "Apply to all %d copies of this sound"
@@ -4739,6 +4744,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, VoiceStudioMixin, TabService):
                     "Assign a replacement to this slot first.")
                 return False
             self._load_track(rel, autoplay="rep")
+        elif action == "split":
+            return self._split_open(rel)
         elif action == "fanout":
             self._fanout_to_copies(rel)
         elif action == "revert":

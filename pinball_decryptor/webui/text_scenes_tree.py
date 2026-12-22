@@ -128,6 +128,7 @@ class TreeEditMixin:
     # As shipped, a new tint), so Undo puts back the list as it was and Redo the one it undid.
     # A step is ``(ops, eyes)``: an eye click in Layers is a step too, though it never changes
     # the card (DragonRR, PAD-472: Undo stayed grey after hiding layers with their eyes).
+    _tpics = None                 # the pictures of the draw going on (_tree_pictures), None outside one
     _preview_theme = 1            # the theme the scenes are drawn as (set_preview_theme)
 
     @property
@@ -249,6 +250,15 @@ class TreeEditMixin:
         on the canvas stays until the new one is ready - an edit never blanks it; the page
         shows it is updating (``tree_busy``), or, for a scene not drawn yet, that it is being
         drawn (``tree_loading``).  *quiet*: only the selection's layers change."""
+        from ..core import staged_changes
+        self._tpics = {}                         # PAD-2312: one draw asks for the pictures four times
+        try:
+            with staged_changes.held():
+                self._render_tree_job(scene_dir, quiet)
+        finally:
+            self._tpics = None
+
+    def _render_tree_job(self, scene_dir, quiet):
         from ..plugins.stern import scene_eval
         card, stock = self._tree_card(scene_dir)
         if not quiet:
@@ -557,7 +567,12 @@ class TreeEditMixin:
         shown (Simon: "a drop down in scenes to show the scene as it will appear in theme N"),
         that theme's pictures and colours over them."""
         from ..plugins.stern import scene_render
-        return scene_render.pending_pictures(self._edits_dir, bake=self._look_sw()["files"])
+        kept = self._tpics                       # what this draw has worked out already, only to be read
+        if kept is None:
+            return scene_render.pending_pictures(self._edits_dir, bake=self._look_sw()["files"])
+        if "pics" not in kept:
+            kept["pics"] = scene_render.pending_pictures(self._edits_dir, bake=self._look_sw()["files"])
+        return kept["pics"]
 
     def on_image_set(self, n):
         """The themes picker (Images or Scenes, one theme for both: Simon, 2026-11-29) picked theme *n*: the scenes

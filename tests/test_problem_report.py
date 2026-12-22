@@ -1118,6 +1118,7 @@ def test_a_running_app_asks_every_quarter_hour_while_a_report_is_open(
     w.run(svc._report_tick)
     assert until(w, lambda: worker.asked == [["r-o"]])
     assert later == [1, 1]
+    assert until(w, lambda: not svc._rep_checking)           # its answer sets checked_at
     # the Report a problem window asks too, once the last ask is old
     svc._rep_cache["checked_at"] = time.time() - R.BOARD_STATUS_AFTER - 5
     w.call("shellx.report_open", "")

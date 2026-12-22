@@ -1,6 +1,7 @@
 """PAD-2078: the Split Flipper Battle's settings, presets, shot sides and battle.cfg."""
 import os
 import re
+import sys
 
 import pytest
 
@@ -1703,3 +1704,34 @@ def test_round20_the_tournament_is_a_step_of_the_battles_entry():
     assert 'frame_ver_reset("another entry");' in _fn(rt, "frame_ver_entry")
     assert "&& !(!moved && frame_act_id() && frame_is_version(k))" in rt       # no Action button: an entry of its own
     assert "own_version_of[k] = 0;" in rt[rt.index("void pm_challenge_release("):][:900]
+
+
+def test_one_press_reaches_the_start_menu_entry_once():
+    """round 20 (rig): with a start menu map and no co-op, both frame_edge_alone and msel_edge passed Action on, so one
+    press opened the version step and took NORMAL"""
+    src = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"), encoding="utf-8").read()
+    body = src[src.rindex("static void msel_edge("):]
+    body = body[:body.index("\n}\n")]
+    assert "challenge_frame_edge(" not in body
+    assert src.count("    else frame_edge_alone(id, level, flags, pol);") == 2
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the rig's press tool runs on Linux (flock)")
+def test_two_rig_presses_held_at_once_both_let_go(tmp_path):
+    """The start menu is opened with both flippers held, which share a byte: whichever lets go first, neither is left
+    down (a stuck one made the next press close the menu again)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "s3press_t", os.path.join(ROOT, "tools", "spike3_emu", "s3press.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    p = tmp_path / "nodesw"
+    for order in ((24, 25), (25, 24)):
+        p.write_bytes(bytes(128))
+        with open(p, "r+b", buffering=0) as a, open(p, "r+b", buffering=0) as b:
+            m.node_bit(a, 67, 24, True)
+            m.node_bit(b, 67, 25, True)
+            assert p.read_bytes()[67] == 3
+            for bit in order:
+                m.node_bit(a if bit == 24 else b, 67, bit, False)
+        assert p.read_bytes() == bytes(128)

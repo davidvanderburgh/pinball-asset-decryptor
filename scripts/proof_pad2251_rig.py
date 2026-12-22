@@ -111,6 +111,9 @@ def main():
     game, port_text = BB.game_and_port(project)
     d = SB.load(project, game, port_text)
     d["idle"] = 0                                    # the proof presses switches, not always a flipper: no auto quit
+    if "--r20" in sys.argv:                          # PAD-2078 round 20: one colour a player, helper text, the tournament
+        d.update(simple_on=True, simple_colors=["#00ff00", "#ff4040"], helper_on=True,
+                 helper=["SHOOT FOR GREEN SHOTS", "SHOOT FOR RED SHOTS"], tournament=True)
     SB.save(project, d)
     say("battle built:", BB.refresh(project, log=say), game)
     name = (d.get("title") or "SPLIT FLIPPER BATTLE").upper()
@@ -199,11 +202,16 @@ def main():
             rig("coin")
         time.sleep(3)
         rig("both", L, R, 3500)                          # both flipper buttons held: the start menu
-        time.sleep(2)
+        shot("start_menu")
+        for k in range(4 if "--menu-idle" in sys.argv else 0):   # does the menu stay up with nothing pressed?
+            time.sleep(0.6)
+            shot("menu_idle%d" % (k + 1))
         shown, seen = None, set()
-        for _ in range(60):
+        for k in range(60):
             rig("press", L, 150)
             time.sleep(1.2)
+            if k in (0, 3, 8):
+                shot("menu_press%d" % (k + 1))
             new = rig.new_lines()
             keep.extend(new)
             pos[0] = len(keep)

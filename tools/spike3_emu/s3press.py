@@ -480,11 +480,25 @@ def main_node_press(slot, node, bit, ms):
     """Close a node switch for MS ms (nodesw is logical: 1 = closed)."""
     p = os.path.join(BASE % slot, "nodesw")
     off = 8 * node + bit // 8
-    with open(p, "r+b") as f:
-        f.seek(off); v = f.read(1)[0]
-        f.seek(off); f.write(bytes([v | (1 << (bit % 8))])); f.flush()
+    with open(p, "r+b", buffering=0) as f:
+        node_bit(f, off, bit, True)
         time.sleep(ms / 1000.0)
-        f.seek(off); f.write(bytes([v & ~(1 << (bit % 8)) & 0xFF])); f.flush()
+        node_bit(f, off, bit, False)
+
+
+def node_bit(f, off, bit, down):
+    """Set or clear one switch in nodesw, leaving its neighbours as they are NOW: two presses held at once (both
+    flippers) share a byte, and writing back the byte read at the press left the other one stuck down."""
+    import fcntl
+    fcntl.flock(f, fcntl.LOCK_EX)
+    try:
+        f.seek(off)
+        v = f.read(1)[0]
+        m = 1 << (bit % 8)
+        f.seek(off)
+        f.write(bytes([v | m if down else v & ~m & 0xFF]))
+    finally:
+        fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def main():

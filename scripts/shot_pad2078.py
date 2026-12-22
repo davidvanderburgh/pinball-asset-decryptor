@@ -72,7 +72,9 @@ def main():
             api("ui.select_tab", "playopts")
             time.sleep(12)                                  # the title probe reads the card's index off the UI thread
             page.screenshot(path=os.path.join(out, "%s_playopts.png" % prefix))
-            if "--r19" in sys.argv:
+            if "--r20" in sys.argv:
+                r20(api, page, project, out, prefix)
+            elif "--r19" in sys.argv:
                 r19(api, page, project, out, prefix)
             elif "--r18" in sys.argv:
                 r18(api, page, project, out, prefix)
@@ -133,6 +135,54 @@ def main():
     finally:
         proc.terminate()
     print("shots in", out, "server log", os.path.join(scratch, "server.log"), flush=True)
+
+
+def r20(api, page, project, out, prefix):
+    """Round 20: the Allies and tournament card with the tournament ticked and what follows it; after, the colours and
+    helper text card filled in through the page, then the Service menu tab's battle rows."""
+    api("playopts.open_sub", "battle")
+    time.sleep(3)
+    card = page.locator(".po-opt:has(.hd .h2:has-text('Allies and tournament'))").first
+    card.locator("label.chk:has-text('Tournament')").first.click()
+    time.sleep(2)
+    new = page.locator(".goto-battle-colors").first
+    if prefix == "after":
+        for name in ("Simplified colors", "Helper text"):
+            new.locator("label.chk", has_text=name).first.click()
+            time.sleep(1.5)
+        boxes = new.locator("input[type=text], input:not([type])")
+        print("text boxes:", boxes.count(), flush=True)
+        boxes.first.fill("SHOOT FOR BLUE SHOTS")
+        boxes.first.press("Tab")
+        time.sleep(1)
+        boxes.last.fill("SHOOT FOR RED SHOTS")
+        boxes.last.press("Tab")
+        time.sleep(1.5)
+    hint = page.locator(".sx-hint-x")                       # the "My machines" callout lies over the card
+    if hint.count():
+        hint.first.click()
+    card.evaluate("e => e.scrollIntoView({block: 'start'})")
+    time.sleep(1)
+    page.screenshot(path=os.path.join(out, "%s_r20_battle.png" % prefix))
+    if prefix == "after":
+        st = json.load(open(os.path.join(project, ".staged_changes.json"), encoding="utf-8"))["battle"]
+        print("staged:", {k: st.get(k) for k in ("tournament", "simple_on", "simple_colors", "helper_on", "helper")}, flush=True)
+    api("ui.select_tab", "svcmenu")
+    time.sleep(3)
+    try:                                                     # the game's menu is read from the card
+        page.wait_for_function("!document.querySelector('.sm-wait')", timeout=150000)
+        page.get_by_text("BATTLE TOURNAMENT").first.wait_for(timeout=20000)
+    except Exception as e:                                   # noqa: BLE001
+        print("rows:", str(e)[:200], flush=True)
+    row = page.get_by_text("BATTLE HELPER TEXT").first
+    if not row.count():
+        row = page.get_by_text("BATTLE TOURNAMENT").first
+    print("rows:", [x for x in ("BATTLE TOURNAMENT", "BATTLE SIMPLE COLORS", "BATTLE HELPER TEXT")
+                    if page.get_by_text(x).count()], flush=True)
+    if row.count():
+        row.evaluate("e => e.scrollIntoView({block: 'center'})")
+    time.sleep(1)
+    page.screenshot(path=os.path.join(out, "%s_r20_rows.png" % prefix))
 
 
 def r19(api, page, project, out, prefix):

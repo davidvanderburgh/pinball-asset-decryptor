@@ -44152,8 +44152,9 @@ static void msel_edge(unsigned id, unsigned level, unsigned flags, unsigned pola
     unsigned closed = (flags & 0xc00u) == 0x400u ? 0u : (flags & 0xc00u) == 0x800u ? 1u : (polarity & 4u) ? 1u : 0u;
     if ((level & 1u) == closed && id && (id == msel.left || id == msel.right))
         pidle.press = pm_ms() | 1;               /* PAD-2069: a flipper pressed - PRACTICE AUTO QUIT's clock again */
-    /* Simon (2026-12-13): the start menu's folders where co-op is off (co-op's own edge does it where it is on) */
-    if (!coop_live && challenge_frame_edge(id, (level & 1u) == closed)) return;
+    /* PAD-2078 round 20: a press the start menu's entry took is its own. frame_edge_alone passed it on already (co-op's own
+     * edge where that is on): passed on here too, one Action opened the version step and shut it */
+    if (id && id == frame_eat_id) return;
     if (!mpk.open || (level & 1u) != closed) return;
     if (id == msel.left) mpk.walk--;
     else if (id == msel.right) mpk.walk++;

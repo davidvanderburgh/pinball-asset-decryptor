@@ -130,6 +130,27 @@ def test_a_project_with_no_card_anywhere_says_so(tmp_path, monkeypatch):
     assert "No card of godzilla_le 1.16" in str(e.value) and "Extract tab" in str(e.value)
 
 
+def test_a_renamed_card_is_read_for_its_game(tmp_path, monkeypatch):
+    """Simon (2026-12-22: "in the service menu ... there's nothing showing!"): the project's own card, its file renamed so
+    that the name says no game, and nothing in this run has read its index yet."""
+    from pinball_decryptor.plugins.stern import mode_project as MP, title_reader as TR
+    card = str(tmp_path / "GZ 1.17 Premium Custom.raw")
+    with open(card, "wb") as f:
+        f.write(b"card")
+    p = _project(tmp_path, card)
+    monkeypatch.setenv("PAD_TITLE_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setattr(SM, "_settings_cards", lambda: [])
+    monkeypatch.setattr(MP, "probe_card_title", lambda image: ("godzilla_le", "1.17.0"))
+    monkeypatch.setattr(TR, "game_program", lambda image: ("godzilla_le", "1.17.0", b"\x7fELF program"))
+    elf, source = SM.find_program(p)
+    assert elf == b"\x7fELF program" and os.path.normcase(source) == os.path.normcase(card)
+    # a card that is there but cannot be read is not called missing
+    monkeypatch.setattr(MP, "probe_card_title", lambda image: (None, None))
+    with pytest.raises(ValueError) as e:
+        SM.find_program(p)
+    assert "could not be read" in str(e.value) and "not there" not in str(e.value)
+
+
 def test_the_projects_own_build_output_is_a_candidate(tmp_path, monkeypatch):
     p = _project(tmp_path, os.path.join(str(tmp_path), "gone.raw"))
     os.makedirs(os.path.join(p, "build"))

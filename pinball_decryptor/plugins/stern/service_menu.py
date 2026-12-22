@@ -1183,6 +1183,12 @@ def find_program(project, extra=()):
     game = getattr(pc, "game_dir", "") or ""
     version = getattr(pc, "version", "") or ""
     recorded = getattr(pc, "image", "") or ""
+    # Simon (2026-12-22, "in the service menu ... there's nothing showing!"): a card whose file was renamed ("GZ 1.17
+    # Premium ... .raw") names no game until its own index is read, and nothing had read it yet - so the project's own
+    # card was passed over and the page said it was not there
+    if not game and os.path.isfile(recorded):
+        g, v = MP.probe_card_title(recorded)
+        game, version = g or "", v or version
     tried = 0
     for card in card_candidates(project, extra):
         if not os.path.isfile(card):
@@ -1213,6 +1219,8 @@ def find_program(project, extra=()):
                 return elf, "the copy of %s %s kept from an earlier read" % (game, version)
         except OSError:
             pass
+    if not game and os.path.isfile(recorded):
+        raise ValueError("The game on the card this project was made from could not be read (%s)." % recorded)
     if not game:
         raise ValueError("This project does not say which game it is for, and the card it was made from is not "
                          "there (%s)." % (recorded or "none recorded"))

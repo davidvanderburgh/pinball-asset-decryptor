@@ -215,6 +215,9 @@ Audio Content.
 - **Sharing:** **More** > **Save the music modes to a file…** makes a .zip
   another project can load. Extracting a card built with music modes
   brings them back.
+- **Lost music modes:** **More** > **Find lost music modes** puts back modes that
+  an earlier version dropped when it renamed a sound. It looks in the project's
+  settings and log, and asks for the folder of any music files that have moved.
 - Needs an image build, not a direct SD write.
 
 ### Play in turn and at random (Stern Spike 2)

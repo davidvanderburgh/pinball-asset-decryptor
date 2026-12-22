@@ -159,3 +159,194 @@ def test_letters_come_from_the_atlas(tmp_path):
         fr.load_fonts = real
     assert fr.load_slice(g).getpixel((1, 1))[:3] == (255, 0, 0)
     assert fr.load_slice(cut).getpixel((1, 1))[:3] == (255, 255, 255)
+
+
+# -- Godot and American Pinball ----------------------------------------------------------
+
+class _Tab:
+    """The Scenes tab's namespace, for the two services that sit under it."""
+    def __init__(self):
+        self.state = {}
+
+    def set(self, **kw):
+        self.state.update(kw)
+
+    def toast(self, *a, **k):
+        pass
+
+
+def _files(root):
+    return {os.path.relpath(os.path.join(d, f), root).replace(os.sep, "/")
+            for d, _, fs in os.walk(root) for f in fs}
+
+
+def _keep(assets, rel):
+    """What a replacement on the Images tab does: the original goes to .orig first."""
+    import shutil
+    from PIL import Image
+    kept = os.path.join(assets, ".orig", *rel.split("/"))
+    live = os.path.join(assets, *rel.split("/"))
+    os.makedirs(os.path.dirname(kept), exist_ok=True)
+    shutil.copyfile(live, kept)
+    with Image.open(live) as im:
+        size = im.size
+    Image.new("RGB", (size[0] + 1, size[1]), (250, 0, 250)).save(live)
+
+
+GD_PROJECT = '[display]\nwindow/size/viewport_width=320\nwindow/size/viewport_height=200\n'
+GD_SCENE = """[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Texture2D" path="res://art/logo.png" id="1"]
+
+[node name="Main" type="Control"]
+offset_right = 320.0
+offset_bottom = 200.0
+
+[node name="Logo" type="TextureRect" parent="."]
+offset_left = 20.0
+offset_top = 20.0
+offset_right = 60.0
+offset_bottom = 50.0
+texture = ExtResource("1")
+
+[node name="Box" type="ColorRect" parent="."]
+offset_left = 100.0
+offset_top = 40.0
+offset_right = 160.0
+offset_bottom = 90.0
+color = Color(1, 0, 0, 1)
+"""
+
+
+@pytest.fixture
+def godot(tmp_path):
+    from PIL import Image
+    from pinball_decryptor.webui.godot_scenes import GodotScenes
+    a = tmp_path / "assets"
+    p = a / "godot_project"
+    (p / "art").mkdir(parents=True)
+    (p / ".pad" / "original").mkdir(parents=True)
+    (p / "project.godot").write_text(GD_PROJECT, encoding="utf-8")
+    for d in (p, p / ".pad" / "original"):
+        (d / "main.tscn").write_text(GD_SCENE, encoding="utf-8", newline="")
+    Image.new("RGB", (40, 30), (0, 200, 0)).save(str(p / "art" / "logo.png"))
+    svc = GodotScenes(_Tab())
+    # which folders are Godot projects is the extractor's business, not the wipe's
+    svc.assets, svc.projects, svc.project = str(a), [str(p)], str(p)
+    svc._refresh_list()
+    svc.pick_scene("main.tscn")
+    return svc, str(a)
+
+
+def _gd(svc):
+    st = svc.tab.state["godot"]
+    return st, _px(st["img"]), _px(st["orig_img"])
+
+
+def test_godot_draws_the_original_only_while_the_wipe_is_on(godot):
+    svc, assets = godot
+    assert svc.tab.state["godot"]["orig_img"] == ""
+    had = _files(assets)
+    svc.set_wipe(True)
+    st, mine, orig = _gd(svc)
+    assert mine == orig
+    svc.set_wipe(False)
+    assert svc.tab.state["godot"]["orig_img"] == ""
+    assert _files(assets) == had
+
+
+def test_godot_edits_leave_the_original_side_alone(godot):
+    svc, assets = godot
+    svc.set_wipe(True)
+    _st0, stock, _ = _gd(svc)
+    svc.move("Box", 40, 10)
+    svc.set_colour("Box", "#0000ff")
+    st, mine, orig = _gd(svc)
+    assert orig == stock and mine != stock
+    _keep(assets, "godot_project/art/logo.png")
+    svc.pick_scene("main.tscn")              # the same path, another picture
+    _st1, mine2, orig2 = _gd(svc)
+    assert orig2 == stock and mine2 != mine
+
+
+def test_godot_sides_share_one_frame_when_an_item_leaves_the_screen(godot):
+    """The preview covers what is drawn: moved off the edge, both sides grow alike."""
+    svc, _assets = godot
+    svc.set_wipe(True)
+    svc.move("Box", -200, 0)
+    st, mine, orig = _gd(svc)
+    assert mine[0] == orig[0] == tuple(st["size"]) and st["origin"][0] == -100
+
+
+def test_godot_original_can_not_be_saved(godot):
+    from pinball_decryptor.core import godot_scenes as G
+    svc, assets = godot
+    with pytest.raises(G.SceneError):
+        G.OriginalScene(svc.project, "main.tscn", assets).save()
+
+
+def _ap_open(assets):
+    from pinball_decryptor.webui.ap_screens import ApScreens
+    svc = ApScreens(_Tab())
+    assert svc.open(assets)
+    return svc
+
+
+def _ap(svc):
+    st = svc.tab.state["ap"]
+    return _px(st["img"]), _px(st["orig_img"])
+
+
+def test_ap_loading_screen_original(tmp_path):
+    from PIL import Image
+    from tests.test_pad2160_ap_screens import _card
+    assets, game = _card(tmp_path)
+    logo = os.path.join(game, "assets", "dmd", "logo.png")
+    Image.new("RGB", (80, 60), (0, 90, 0)).save(logo)
+    svc = _ap_open(assets)
+    assert svc.tab.state["ap"]["orig_img"] == ""
+    had = _files(assets)
+    svc.set_wipe(True)
+    stock, orig = _ap(svc)
+    assert stock == orig and _files(assets) == had
+    svc.set_colour("fill", "#ff00ff")
+    mine, orig = _ap(svc)
+    assert orig == stock and mine != stock
+    _keep(assets, os.path.relpath(logo, assets).replace(os.sep, "/"))
+    assert svc.open(assets)                  # back from the Images tab
+    mine2, orig = _ap(svc)
+    assert orig == stock and mine2 != mine
+
+
+def test_ap_screen_files_original(tmp_path):
+    from PIL import Image
+    from tests.test_pad2160_ap_defs import _project
+    a = tmp_path / "card"
+    a.mkdir()
+    p = _project(a)
+    pic = os.path.join(p.media, "logo.png")
+    Image.new("RGB", (80, 60), (0, 90, 0)).save(pic)
+    cal = os.path.join(p.defs, "cal.json")
+    with open(cal, encoding="utf-8") as f:
+        text = f.read()
+    with open(cal, "w", encoding="utf-8", newline="") as f:
+        f.write(text.rstrip().rstrip("]") + '{"Image": {"id": "padcal.pic", "container": "padcal", "x": 700, '
+                '"y": 300, "width": 80, "height": 60, "pathname": "logo.png"}}\n]\n')
+    (tmp_path / "card" / "tank" / "config").mkdir()
+    (tmp_path / "card" / "tank" / "config" / "asset_list.yaml").write_text("UserInterface:\n    single_line: True\n")
+    svc = _ap_open(str(a))
+    svc.pick_file("tank/assets/defs/cal.json")
+    svc.pick_page("padcal")
+    svc.set_wipe(True)
+    stock, orig = _ap(svc)
+    assert stock == orig
+    node = next(n for n in svc.tab.state["ap"]["nodes"] if n["name"] == "r1")
+    assert svc.move(node["path"], 50, 20)
+    mine, orig = _ap(svc)
+    assert orig == stock and mine != stock
+    _keep(str(a), "tank/assets/screen/logo.png")
+    assert svc.open(str(a))
+    mine2, orig = _ap(svc)
+    assert orig == stock and mine2 != mine
+    svc.set_wipe(False)
+    assert svc.tab.state["ap"]["orig_img"] == ""

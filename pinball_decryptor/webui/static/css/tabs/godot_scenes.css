@@ -11,11 +11,13 @@
 .gsc-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; margin-left: auto; }
 .gsc-none { padding: 6px; }
 .gsc-mid { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.gsc-path { font-family: var(--mono); }
+.gsc-path { font-family: var(--mono); min-width: 0; overflow-wrap: anywhere; }
+.gsc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .gsc-stage { overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: #000; outline: none; }
 .gsc-stage:focus-visible { border-color: var(--accent-line); }
 .gsc-canvas { position: relative; user-select: none; }
 .gsc-canvas img { display: block; image-rendering: auto; }
+.gsc-canvas .wipe-before { position: absolute; inset: 0; width: 100%; height: 100%; }
 .gsc-screen { position: absolute; border: 1px dashed rgba(255,255,255,.35); pointer-events: none; }
 .gsc-sel { position: absolute; border: 1px solid var(--accent); box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
 .gsc-sel.can { cursor: move; }

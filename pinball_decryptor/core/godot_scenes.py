@@ -38,6 +38,8 @@ import re
 import shutil
 import subprocess
 
+from . import staged_originals
+
 PROJECT_DIR = "godot_project"
 ORIGINAL_DIR = os.path.join(".pad", "original")
 
@@ -625,7 +627,7 @@ class Scene:
             ref = parse_value(ls[1].props["font"][0])
         got = self.resource(ref)
         path = self.res_path(got[1]) if got and got[0] == "ext" else None
-        key = ("font", path, size)
+        key = ("font", path, _stamp(path), size)
         if key in cache:
             return cache[key]
         font = None
@@ -950,14 +952,50 @@ class Scene:
         os.replace(tmp, self.path)
 
     # -- preview ------------------------------------------------------------
-    def render(self, cache=None, highlight=None):
-        """The scene drawn as saved: a Pillow RGBA image of :meth:`bounds`."""
-        return Renderer(self, cache if cache is not None else {}).draw()
+    def render(self, cache=None, highlight=None, area=None):
+        """The scene drawn as saved: a Pillow RGBA image of *area*
+        (``(x, y, w, h)``; :meth:`bounds` when not given)."""
+        return Renderer(self, cache if cache is not None else {}).draw(area)
+
+
+class OriginalScene(Scene):
+    """The scene as it came off the card, for the wipe (PAD-2298): the
+    recovered text, and the pictures, fonts and videos the project replaced
+    read from their kept copies.  Only ever drawn, never saved."""
+
+    def __init__(self, project, rel, assets):
+        self.assets = assets
+        super().__init__(project, rel, original_text(project, rel.replace("\\", "/")))
+
+    def res_path(self, res):
+        p = super().res_path(res)
+        if p is None:
+            return None
+        kept = os.path.join(self.project, ORIGINAL_DIR, *res[len("res://"):].split("/"))
+        return kept if os.path.isfile(kept) else staged_originals.pristine_path(self.assets, p)
+
+    def save(self):
+        raise SceneError("The original scene is only for looking at.")
+
+
+def union(a, b):
+    """The smallest ``(x, y, w, h)`` that holds both."""
+    x, y = min(a[0], b[0]), min(a[1], b[1])
+    return (x, y, max(a[0] + a[2], b[0] + b[2]) - x, max(a[1] + a[3], b[1] + b[3]) - y)
 
 
 # --------------------------------------------------------------------------
 # helpers
 # --------------------------------------------------------------------------
+
+def _stamp(path):
+    """A picture replaced on the Images tab keeps its path; this tells the two apart."""
+    try:
+        st = os.stat(path) if path else None
+    except OSError:
+        st = None
+    return (st.st_mtime_ns, st.st_size) if st else None
+
 
 def _rgb(hex_rgb):
     h = (hex_rgb or "#ffffff").lstrip("#")
@@ -1093,9 +1131,9 @@ class Renderer:
         self.s = scene
         self.cache = cache
 
-    def draw(self):
+    def draw(self, area=None):
         from PIL import Image
-        bx, by, bw, bh = self.s.bounds()
+        bx, by, bw, bh = area or self.s.bounds()
         self.origin = (bx, by)
         canvas = Image.new("RGBA", (max(bw, 1), max(bh, 1)), (0, 0, 0, 255))
         self.canvas = canvas
@@ -1160,7 +1198,7 @@ class Renderer:
         from PIL import Image
         if not path:
             return None
-        key = ("tex", path)
+        key = ("tex", path, _stamp(path))
         if key not in self.cache:
             try:
                 with Image.open(path) as im:
@@ -1217,7 +1255,7 @@ class Renderer:
         from PIL import Image
         if not path:
             return None
-        key = ("vid", path)
+        key = ("vid", path, _stamp(path))
         if key in self.cache:
             return self.cache[key]
         self.cache[key] = None
@@ -1312,7 +1350,7 @@ def _ttf_for(path, cache):
     there (Pillow's FreeType reads TTF, OTF and WOFF)."""
     if not path.lower().endswith(".woff2"):
         return path
-    key = ("woff2", path)
+    key = ("woff2", path, _stamp(path))
     if key in cache:
         return cache[key]
     import io

@@ -540,6 +540,7 @@ SETTINGS_LEFT = {
     **dict.fromkeys(("sound_modes", "jukebox", "video_variants"), _READ_BACK),
     "image_group_tags": "how the Images tab groups the author's pictures, not a setting of the card",
     "transfers": "a record of the author's own earlier mod transfers",
+    "modes_let_go": "what the author was told of lost music modes, from their own log",
     "project_on_card": "the Write's own choice of what goes on the card",
     "project_on_card_coop": "the Write's own choice of what goes on the card",
     "project_on_card_battle": "the Write's own choice of what goes on the card",

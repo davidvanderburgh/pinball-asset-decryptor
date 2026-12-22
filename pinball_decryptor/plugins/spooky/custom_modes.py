@@ -26,6 +26,7 @@ import os
 import re
 import shutil
 
+from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
 
 #: the title names, by the plugin's game key
@@ -489,12 +490,14 @@ def duplicate_mode(label, fn):
         shutil.copyfile(blocks_path(label, fn), blocks_path(label, new))
     MN.copy_notes(MN.notes_path(title_dir(label), fn), MN.notes_path(title_dir(label), new))   # PAD-2221
     write_mode(label, new, v)
+    MG.add_beside(title_dir(label), fn, new)
     return new
 
 
 def delete_mode(label, fn):
     os.unlink(os.path.join(title_dir(label), _safe(fn)))
     MN.remove_notes(MN.notes_path(title_dir(label), fn))         # PAD-2221: its notes go with it
+    MG.drop(title_dir(label), fn)
     if os.path.isfile(blocks_path(label, fn)):
         os.unlink(blocks_path(label, fn))
 

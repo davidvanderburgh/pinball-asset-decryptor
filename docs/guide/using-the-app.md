@@ -215,6 +215,9 @@ Audio Content.
 - **Sharing:** **More** > **Save the music modes to a file…** makes a .zip
   another project can load. Extracting a card built with music modes
   brings them back.
+- **Lost music modes:** **More** > **Find lost music modes** puts back modes that
+  an earlier version dropped when it renamed a sound. It looks in the project's
+  settings and log, and asks for the folder of any music files that have moved.
 - Needs an image build, not a direct SD write.
 
 ### Play in turn and at random (Stern Spike 2)
@@ -476,6 +479,9 @@ result before you Write.
 The **Start Menu** tab lays out the menu that both flipper buttons open in
 attract. Drag its entries and folders on the map, and set how long the menu
 waits before it closes. The tab's **?** explains each control.
+
+- **The map starts as the game's own menu**, plus what you have switched
+  on. Everything else waits in **Not used**.
 
 ## Bulk picks and clearing
 

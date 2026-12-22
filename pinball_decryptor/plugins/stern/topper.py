@@ -101,6 +101,12 @@ FEATURES = {
 }
 
 
+def challenge_of(game_dir):
+    """The name of the start menu challenge the game lists only with a topper fitted (:data:`FEATURES`), "" when none."""
+    words = (FEATURES.get(game_dir) or ("",))[0]
+    return words.split('"')[1] if '" challenge' in words else ""
+
+
 def _imm16(x):
     return ((x >> 4) & 0xF000) | (x & 0xFFF)
 

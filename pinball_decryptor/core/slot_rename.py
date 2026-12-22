@@ -260,46 +260,65 @@ def _record(folder, renames):
 
 # -- music modes an earlier version left under an old name ----------------------
 
-def _sound_id(rel):
+def sound_id(rel):
     """``audio/idx0836`` for a decoded sound under any name, else None."""
     folder, _s, base = rel.rpartition("/")
     m = _IDX_RE.search(base)
     return (folder + "/" + m.group(1)).lower() if m else None
 
 
-def lost_modes(data, rels):
+#: a project's staged changes: what the user was told about lost music modes, so opening it does
+#: not ask again (``{"at": the newest log line, "gone": [files]}``)
+LET_GO_KEY = "modes_let_go"
+
+
+def _by_id(rels):
+    out = {}
+    for rel in rels:
+        i = sound_id(rel)
+        if i:
+            out.setdefault(i, []).append(rel)
+    return out
+
+
+def names_now(held, rels):
+    """``{old: new}`` for each name in *held* that is none of *rels* (the folder's sounds), where
+    just one of them has its idx number."""
+    rels = set(rels)
+    ids = _by_id(rels)
+    out = {}
+    for rel in held:
+        got = ids.get(sound_id(rel) or "") or () if rel not in rels else ()
+        if len(got) == 1:
+            out[rel] = got[0]
+    return out
+
+
+def lost_modes(data, rels, log=None, again=False):
     """The music modes in *data* (a folder's staged changes) recorded under a name no sound in
     *rels* (the folder's sounds) has now: ``{"renames": {old: new}, "sounds": [the ones that would
     get modes back], "slots": {new: {mode: file}} (from mod transfers), "gone": [files that are
-    not there any more]}``, or None when nothing is under an old name.
+    not there any more], "levels", "random", "mode_random" (of the slots), "at"}``, or None when
+    nothing is under an old name.
 
     A sound is matched on its idx number, and only when one sound has it. Records come from the
     settings themselves and from what earlier mod transfers wrote down. Only modes the sound has
-    no file for now count."""
+    no file for now count.
+
+    *log* (:func:`.mode_log.read`) adds what the project's log says a sound was given under an
+    old name and nothing else remembers. What the user already answered (:data:`LET_GO_KEY`) is
+    left out, unless they ask *again*: then a sound that still has its old name counts too."""
+    from . import mode_log
+    data = data if isinstance(data, dict) else {}
     rels = set(rels)
-    by_id = {}
-    for rel in rels:
-        i = _sound_id(rel)
-        if i:
-            by_id.setdefault(i, []).append(rel)
-
-    def now(rel):
-        got = by_id.get(_sound_id(rel) or "") or ()
-        return got[0] if rel not in rels and len(got) == 1 else None
-
+    told = data.get(LET_GO_KEY) if not again and isinstance(data.get(LET_GO_KEY), dict) else {}
     have = (staged_changes.sound_modes_of(data) or {}).get("slots") or {}
-    transfers = data.get("transfers") if isinstance(data, dict) else None
+    transfers = data.get("transfers")
     carried = [rec["sound_modes"] for rec in
                (transfers.values() if isinstance(transfers, dict) else ())
                if isinstance(rec, dict) and isinstance(rec.get("sound_modes"), dict)]
-    renames = {}
-    for src in [have] + carried:
-        for rel, files in src.items():
-            new = now(rel) if isinstance(rel, str) and isinstance(files, dict) else None
-            if new is not None:
-                renames[rel] = new
-    if not renames:
-        return None
+    renames = names_now([rel for src in [have] + carried for rel, files in src.items()
+                         if isinstance(rel, str) and isinstance(files, dict)], rels)
     # what the settings alone bring back, then what only a transfer's record still has
     trial = {"sound_modes": copy.deepcopy(data.get("sound_modes")),
              "audio_levels": dict(data.get("audio_levels") or {})}
@@ -314,13 +333,65 @@ def lost_modes(data, rels):
                 if not isinstance(f, str) or not f.strip() or m in (held.get(new) or ()) \
                         or m in slots.get(new, ()):
                     continue
-                if os.path.isfile(f):
-                    slots.setdefault(new, {})[m] = f
-                elif f not in gone:
-                    gone.append(f)
+                if not os.path.isfile(f):
+                    f, was = mode_log.path_of(log, re.split(r"[\\/]", f)[-1]), f
+                    if not f:
+                        gone.append(was)
+                        continue
+                slots.setdefault(new, {})[m] = f
+    more = _logged(log, rels, held, slots, told.get("at") or "", again, gone)
     slots = {new: _playable(files, held.get(new) or {}) for new, files in slots.items()}
     slots = {new: files for new, files in slots.items() if files}
-    return {"renames": renames, "sounds": sorted(sounds | set(slots)), "slots": slots, "gone": gone}
+    gone = [f for f in dict.fromkeys(gone) if f not in (told.get("gone") or ())]
+    if not renames and not slots and not gone:
+        return None
+    return dict(more, renames=renames, sounds=sorted(sounds | set(slots)), slots=slots, gone=gone)
+
+
+def _logged(log, rels, held, slots, told, again, gone):
+    """Add to *slots* the modes of *log* that neither *held* nor *slots* has, and to *gone* the
+    names of files that can't be found. Returns their ``levels``, ``random``, ``mode_random`` and
+    the time of the newest line used (``at``)."""
+    from . import mode_log
+    out = {"levels": {}, "random": [], "mode_random": {}, "at": told}
+    ids = _by_id(rels)
+    for sound, by_mode in ((log or {}).get("sounds") or {}).items():
+        now = ids.get(sound) or ()
+        if len(now) != 1:
+            continue
+        new = now[0]
+        taken = set(held.get(new) or ()) | set(slots.get(new) or ())
+        for mode, p in sorted(by_mode.items()):
+            if not again and (p["rel"] == new or p["at"] <= told):
+                continue
+            lead = "m%dt" % mode if mode else "t"
+            if (str(mode) in taken) if mode else any(re.match(r"^t\d+$", t) for t in taken):
+                continue
+            if mode and not p["file"]:
+                continue                        # the line that gave it is not in the log any more
+            out["at"] = max(out["at"], p["at"])
+            files = [(str(mode), p["file"], p["db"])] if mode else []
+            files += [(None, f, db) for f, db in p["turns"]]
+            k = 2
+            for key, name, db in files:
+                path = mode_log.path_of(log, name)
+                if not path:
+                    gone.append(name)
+                    if key:
+                        gone.extend(f for f, _db in p["turns"] if not mode_log.path_of(log, f))
+                        break                   # its files in turn play with it only
+                    continue
+                if key is None:
+                    key, k = "%s%d" % (lead, k), k + 1
+                slots.setdefault(new, {})[key] = path
+                if db:
+                    out["levels"].setdefault(new, {})[key] = db
+            if p["random"] and k > 2:
+                if mode:
+                    out["mode_random"].setdefault(new, []).append(str(mode))
+                else:
+                    out["random"].append(new)
+    return out
 
 
 def _playable(files, held):
@@ -339,14 +410,23 @@ def _playable(files, held):
     return out
 
 
+def let_go(data, lost):
+    """Write down in *data* that the user was told of *lost*."""
+    was = data.get(LET_GO_KEY) if isinstance(data.get(LET_GO_KEY), dict) else {}
+    data[LET_GO_KEY] = {"at": max(was.get("at") or "", lost["at"]),
+                        "gone": list(dict.fromkeys(list(was.get("gone") or ()) + lost["gone"]))}
+
+
 def restore_modes(data, lost, put_back=True):
     """Settle *lost* (:func:`lost_modes`) in *data*, so it is found once only: with *put_back* the
     sounds get their modes back, without it the old records of them are let go."""
     renames = lost["renames"]
+    let_go(data, lost)
     if put_back:
         rekey(data, renames)
         if lost["slots"]:
-            staged_changes.merge_sound_modes(data, {"names": [], "slots": lost["slots"]})
+            staged_changes.merge_sound_modes(data, dict(
+                {k: lost[k] for k in ("slots", "levels", "random", "mode_random")}, names=[]))
         return
     held = [data["sound_modes"].get(p) for p in MODE_PARTS] \
         if isinstance(data.get("sound_modes"), dict) else []

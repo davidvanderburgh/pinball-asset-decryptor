@@ -34,7 +34,8 @@ TRANSFER_KEYS = frozenset({
     "coin_door", "final_wizard", "topper",
     "own_clips"})                       # PAD-2209: each made again on the new version's clip (mod_transfer)
 #: what a Write left behind, about the card it wrote, not a choice: the new extract has not been written
-WRITTEN_KEYS = frozenset({"score_colors_written"})
+#: (and PAD-2260: what the user was told of the old project's own log)
+WRITTEN_KEYS = frozenset({"score_colors_written", "modes_let_go"})
 #: sections keyed by a picture's or clip's slot (a rel path): carried for the slots the new extract has
 MEDIA_SLOT_KEYS = frozenset({
     "image_keep_size", "image_place_own", "video_asis_slots", "video_length_slots", "video_keep_size_slots",

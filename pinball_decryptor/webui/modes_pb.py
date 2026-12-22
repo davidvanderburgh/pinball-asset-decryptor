@@ -16,7 +16,9 @@ import os
 import threading
 import time
 
+from ..core import mode_groups as MG   # PAD-2264
 from ..core import mode_notes as MN
+from ..core import name_order as NO   # PAD-2265
 from ..plugins.pb import custom_modes as PM
 from . import modes_maker_views as MV
 from .tabs.base import rpc
@@ -99,10 +101,11 @@ class PbModesMixin:
             title = next((t for t in titles if t["label"] == self._pb_label), None)
             st["title"] = title
             st["can_run"] = bool(title and title["can_run"])
-            modes = PM.list_modes(self._pb_label)
+            modes = NO.by_name(PM.list_modes(self._pb_label), lambda m: m["name"])      # PAD-2265
             if self._pb_file not in [m["file"] for m in modes]:
                 self._pb_file = modes[0]["file"] if modes else ""
             st["modes"] = modes
+            st["mode_groups"] = MG.load(PM.title_dir(self._pb_label))   # PAD-2264
             st["open"] = self._pb_file
             st["form"] = dict(PM.read_mode(self._pb_label, self._pb_file)) if self._pb_file else {}
             st["kind"] = PM.mode_kind(self._pb_label, self._pb_file) if self._pb_file else "form"
@@ -137,7 +140,7 @@ class PbModesMixin:
         choices["playfield_rpc"] = "modes.pb_blocks_playfield"   # PAD-2041
         names = {"switches": choices["shots"], "lamps": choices["lamps"], "sound": choices["sounds"],
                  "coil_pulse": choices["coils"], "files": choices["own_sounds"] + choices["own_clips"]}
-        choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in PM.list_modes(self._pb_label)
+        choices["modes"] = [{"slug": m["file"][:-5], "name": m["name"]} for m in NO.by_name(PM.list_modes(self._pb_label), lambda m: m["name"])
                             if m["file"] != self._pb_file]                   # PAD-2240: Start / End another mode
         names["modes"] = [m["slug"] for m in choices["modes"]]
         marks = []
@@ -323,6 +326,13 @@ class PbModesMixin:
             return {"ok": False, "error": "That mode is not open.", "notes": ""}
         res = MN.save(MN.notes_path(PM.title_dir(self._pb_label), self._pb_file), text)
         self._pb_publish(notes=res["notes"])
+        return res
+
+    @rpc
+    def pb_group(self, op, args=None):
+        """PAD-2264: a change to the list's folders (core.mode_groups.act): ``set``, ``remove`` or ``move``."""
+        res = MG.act(PM.title_dir(self._pb_label) if self._pb_label else "", op, args)
+        self._pb_publish(mode_groups=res["groups"])
         return res
 
     @rpc

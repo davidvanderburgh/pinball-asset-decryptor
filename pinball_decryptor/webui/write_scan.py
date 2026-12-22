@@ -881,12 +881,15 @@ def mode_rows(mfr, assets_path, *, direct):
 def _modes_fingerprint(assets_path):
     files = []
     try:
+        from ..core import mode_groups, mode_notes
         from ..plugins.stern import mode_project, mode_write
         root = mode_project.modes_dir(assets_path) if assets_path else ""
         if root and os.path.isdir(root):
             for dirpath, dirnames, filenames in os.walk(root):
                 dirnames.sort()
                 for name in sorted(filenames):
+                    if mode_notes.is_notes_file(name) or mode_groups.is_groups_file(name):
+                        continue                    # PAD-2221, PAD-2264: neither reaches a card
                     p = os.path.join(dirpath, name)
                     try:
                         st = os.stat(p)

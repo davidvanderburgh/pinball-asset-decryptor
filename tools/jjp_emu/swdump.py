@@ -115,7 +115,6 @@ axes, and the axis the lane offset cannot corrupt is the one to keep.
 """
 
 import argparse
-import jjpslot  # noqa: E402  this rig slot's own files (PAD-2071)
 import itertools
 import json
 import os
@@ -124,6 +123,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jjpslot  # noqa: E402  this rig slot's own files (PAD-2071)
 from jjpelf import GameElf                                       # noqa: E402
 
 #: Where the game binary lives inside the jail, MINUS the title.

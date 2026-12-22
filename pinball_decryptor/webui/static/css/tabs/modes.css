@@ -9,7 +9,10 @@
 /* the body: the list beside the editor, both filling the height left over */
 .modes-body { display: flex; gap: 16px; flex: 1 1 auto; min-height: 0; }
 .modes-list { width: 236px; flex: 0 0 236px; }
-.modes-list > .hd { padding: 10px 12px; min-height: 46px; }
+.modes-list > .hd { padding: 10px 10px 10px 12px; min-height: 46px; flex-wrap: wrap; }
+.modes-list > .hd .btn { flex: none; padding: 0 8px; gap: 5px; }
+.modes-list > .hd .sp { margin-left: -4px; }
+.modes-list > .hd .btn.mode-sort-btn, .modes-list > .hd .btn.mg-new { padding: 0 5px; }   /* sort, folder and New mode on one line */
 .modes-list-bd { padding: 6px !important; gap: 0 !important; flex: 1 1 auto; overflow-y: auto; }
 .modes-list .li { min-height: 32px; padding: 6px 10px; }
 .modes-list .li .chip.sm { padding: 0 7px; }
@@ -92,6 +95,10 @@
 button.modes-list-grp { cursor: pointer; border-radius: 6px; }
 button.modes-list-grp:hover { color: var(--ink-2); background: var(--panel-2); }
 .modes-list-grp:first-child { padding-top: 2px; }
+/* PAD-2263: a mode dragged to a new place in the list, and the line where it would land */
+.mode-dragging { opacity: .5; }
+.mode-drop-before { box-shadow: inset 0 2px 0 var(--accent) !important; }
+.mode-drop-after { box-shadow: inset 0 -2px 0 var(--accent) !important; }
 .modes-list .li.game .ellip { color: var(--ink-2); }
 /* PAD-834: one of the game's modes with nothing to change here (its tooltip says so) */
 .modes-list .li.game.bare .ellip { color: var(--ink-3); }
@@ -264,8 +271,23 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-editor { display: flex; flex: 1 1 auto; min-height: 0; height: 100%; }
 .bk-palette { flex: 0 0 196px; overflow-y: auto; padding: 10px 10px 16px; border-right: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 4px; background: var(--panel-2); }
-.bk-pal-h { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); margin: 8px 0 2px; }
-.bk-pal-h:first-child { margin-top: 0; }
+/* PAD-2268: the palette's groups and the sections and scripts beside it fold away */
+.bk-pal-h { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; margin: 6px -4px 0; padding: 3px 4px; border: 0; border-radius: 6px; background: none;
+  text-align: left; font: 600 11px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); cursor: pointer; }
+.bk-pal-h:hover, .bk-sec-h:hover { color: var(--ink); background: var(--panel-3); }
+.bk-pal-h svg, .bk-sec-h svg, .bk-foldx svg { width: 13px; height: 13px; flex: 0 0 auto; }
+.bk-foldall { display: flex; flex-wrap: wrap; gap: 2px; flex: 0 0 auto; }
+.bk-palette .bk-foldall { position: sticky; top: -10px; z-index: 1; margin: -10px -10px 0; padding: 6px 6px 4px; background: var(--panel-2); }
+.bk-ws > .bk-foldall { justify-content: flex-end; margin: -6px 0 -8px; }
+.bk-sec { display: flex; align-items: flex-start; gap: 4px; margin-left: -10px; }
+.bk-sec-bd { flex: 1 1 auto; min-width: 0; }
+.bk-sec-h { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; margin: 5px 0 0; padding: 4px 3px; border: 0; border-radius: 6px; background: none;
+  color: var(--ink-3); font: inherit; cursor: pointer; }
+.bk-sec.shut .bk-sec-h { flex: 1 1 auto; margin: -3px 0; text-align: left; }
+.bk-shut { display: flex; align-items: center; gap: 6px; border-radius: 6px; padding: 4px 0; }
+.bk-shut-n { border: 1px dashed var(--line-2); border-radius: 6px; padding: 3px 12px; background: none; color: var(--ink-2); font: 500 12.5px var(--sans); cursor: pointer; }
+.bk-shut-n:hover { color: var(--ink); border-color: var(--ink-3); }
+.bk-shut.picked .bk-shut-n { border: 1px solid var(--accent); }
 .bk-pal { text-align: left; border: 0; border-radius: 6px; padding: 5px 9px; font: 500 12.5px var(--sans); color: #fff;
   cursor: grab; box-shadow: inset 0 -2px 0 rgba(0,0,0,.18); }
 .bk-pal:hover { filter: brightness(1.08); }
@@ -283,6 +305,14 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-gamemodes .modes-shots { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); padding-left: 12px; }
 .bk-vars { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .bk-varbox { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 6px; border-radius: 8px; background: #c8553a22; border: 1px solid #c8553a66; }
+/* PAD-2269: the variables' table: one grid a row, every row on the same columns */
+.bk-vt { flex: 1 1 100%; min-width: 0; overflow-x: auto; border-radius: 8px; background: #c8553a22; border: 1px solid #c8553a66; }
+.bk-vt-head, .bk-vt-row { display: grid; align-items: center; gap: 12px; padding: 3px 6px 3px 8px; }
+.bk-vt-head { min-height: 28px; padding-top: 0; padding-bottom: 0; font-size: 12px; color: var(--ink-3); border-bottom: 1px solid #c8553a66; }
+.bk-vt-head .c { position: relative; align-self: stretch; display: flex; align-items: center; min-width: 0; white-space: nowrap; }
+.bk-vt-row > * { min-width: 0; }
+.bk-vt-in { display: flex; flex-wrap: wrap; gap: 2px 12px; overflow-wrap: anywhere; }
+.bk-vt-in .warn { color: var(--warn); }
 .bk-scripts { display: flex; flex-direction: column; gap: 14px; }
 .bk-newscript { padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: 8px; }
 
@@ -362,6 +392,7 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-pane .modes-editor-bd .stack { padding: 12px 16px; min-height: 0; }
 html.bp-1100 .bk-palette { flex-basis: 160px; }
 html.bp-860 .bk-editor { flex-direction: column; }
+html.bp-860 .bk-palette .bk-foldall, html.bp-860 .bk-pal-h { flex: 1 0 100%; }
 html.bp-860 .bk-palette { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
 .bk-stack.bk-empty > .bk-gap { height: 22px; border: 1px dashed var(--line-2); border-radius: 6px; margin: 2px 0; }
 .bk-stack.bk-empty > .bk-gap.on { background: var(--accent-soft); border-color: var(--accent); }

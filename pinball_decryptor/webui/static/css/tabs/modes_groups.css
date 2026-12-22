@@ -1,0 +1,19 @@
+/* PAD-2264: folders in the Modes list (modes_groups.js) */
+.mg-group, .mg-loose { display: flex; flex-direction: column; border-radius: 6px; }
+.mg-group { margin-bottom: 2px; }
+.mg-group.over, .mg-loose.over { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.mg-head { display: flex; align-items: center; gap: 2px; border-radius: 6px; padding-right: 4px; }
+.mg-head:hover { background: var(--panel-2); }
+.mg-fold { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 6px 4px 6px 6px; border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; border-radius: 6px; }
+.mg-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mg-fold .ico, .mg-fold svg { flex: 0 0 auto; color: var(--ink-3); }
+.mg-name { min-width: 0; }
+.mg-n { margin-left: auto; color: var(--ink-3); font-weight: 400; font-size: 12px; }
+.mg-head.holds { box-shadow: inset 2px 0 0 var(--accent); }
+.mg-in { display: flex; flex-direction: column; margin-left: 14px; padding-left: 4px; border-left: 1px solid var(--line); }
+.mg-empty, .mg-out { padding: 6px 10px; }
+.mg-out { border: 1px dashed var(--line-2); border-radius: 6px; margin: 4px 2px; }
+.mg-picks { display: flex; flex-direction: column; gap: 2px; max-height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.mg-pick { padding: 3px 0; }
+.mg-where { margin-left: 8px; }
+.modes-list > .hd { gap: 4px; }   /* the sort button, the folder button and New mode on one line */

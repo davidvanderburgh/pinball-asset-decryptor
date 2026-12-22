@@ -195,7 +195,7 @@ def test_an_edit_made_in_the_same_second_as_the_extract_still_goes(tmp_path):
     proj = tmp_path / "proj"
     _extraction(proj)
     (proj / "text" / "strings.tsv").write_text("idx\ttext\n1\tOLLEH\n", encoding="utf-8")
-    t = os.path.getmtime(proj / ".checksums.md5")
+    t = int(os.path.getmtime(proj / ".checksums.md5"))     # that second, never the original file's own tick
     os.utime(proj / "text" / "strings.tsv", (t, t))
     man = PB.assemble(str(proj), str(tmp_path / "b"))
     assert "text/strings.tsv" in [e["rel"] for e in man["files"]]

@@ -261,6 +261,11 @@ _CAT_DISP = {"music": "Music", "sfx": "Sound FX", "callouts": "Callouts"}
 
 #: PAD-635: the Requests column's heading tip, and how many requests a cell's
 #: tip names before it says how many more there are
+_NO_LOST_MODES = (
+    "No lost music modes were found.\n\nThe app looked in this project's settings and in its log. "
+    "If the sounds had music modes in another project folder, open that folder and look there.\n\n"
+    "A card you built with the music modes can bring them back too: extract that card into a new "
+    "folder and look at its sounds.")
 _REQ_TIP = ("How many of the game code's sound requests play this sound. The "
             "game's code asks for a sound by its request number, and each "
             "request plays one or more sounds. None = no request plays it: "
@@ -604,6 +609,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         self._foreign_notes = {}
         self._rep_names = {}
         self._rep_names_dir = ""
+        self._finding_modes = False
         self._renames_seen = 0      # PAD-2260: how far slot_rename.since was read
         self._status_base = ""
         self._visible_rels = []
@@ -1051,10 +1057,18 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
                     assets_path, [s.rel_path for s in slots]) if mfr else None)
             except Exception:                           # noqa: BLE001
                 parts = None
+            # PAD-2260: what the project's log says of music modes, for a project just opened
+            log = None
+            if assets_path != self._scan_dir:
+                try:
+                    from ...core import mode_log, staged_changes
+                    log = mode_log.read(assets_path, staged_changes.load(assets_path))
+                except Exception:                       # noqa: BLE001
+                    log = None
             if self._scan_id != scan_id:
                 return
             self._post(self._populate_after_scan, slots, scan_id,
-                       assets_path, cats, offer, uses, variants, req_why, parts)
+                       assets_path, cats, offer, uses, variants, req_why, parts, log)
 
         self._set_scanning(True)
         threading.Thread(target=_work, daemon=True,
@@ -1101,7 +1115,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
 
     def _populate_after_scan(self, slots, scan_id, scan_dir, cats=None,
                              offer=None, uses=None, variants=None,
-                             req_why="", parts=None):
+                             req_why="", parts=None, mode_log=None):
         from ...core import slot_rename, staged_changes
         if self._scan_id != scan_id:
             return
@@ -1156,7 +1170,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         persisted_cut = bool(self.audio_cut_var.get())
         if scan_dir != self._scan_dir:
             staged = self._load_staged_changes(scan_dir)
-            lost = slot_rename.lost_modes(staged, self._by_rel)
+            lost = slot_rename.lost_modes(staged, self._by_rel, mode_log)
             self._assign = staged_changes.live_assignments(
                 staged.get("audio"), self._by_rel)
             self._missing = staged_changes.missing_picks(
@@ -1175,6 +1189,10 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             self.audio_group_dups_var.set(False)
             self._load_modes(staged)
         else:
+            # PAD-2260: a file renamed outside the app keeps its settings under its new name
+            self._move_rels(slot_rename.names_now(
+                set().union(self._assign, self._missing, self._level, self._eq, self._modes,
+                            self._turns, self._mode_eqs), self._by_rel))
             self._assign = {rel: rep for rel, rep in self._assign.items()
                             if rel in self._by_rel}
             self._missing = {rel: rep for rel, rep in self._missing.items()
@@ -1275,39 +1293,125 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         """PAD-2260: earlier versions left a sound's music modes behind when they renamed it.
         *lost* is :func:`.slot_rename.lost_modes`' find in the project just opened: ask once
         whether to put them back."""
-        from ...core import slot_rename, staged_changes
-        if self._scan_id != scan_id or not self._scan_dir:
-            return
-        if lost["gone"]:
-            self.log("Replace Audio: %d music mode file(s) of renamed sounds can't be found, so "
-                     "they can't be put back:\n        %s%s"
-                     % (len(lost["gone"]), "\n        ".join(lost["gone"][:6]),
-                        "\n        ..." if len(lost["gone"]) > 6 else ""), "warning")
-        if not lost["sounds"]:
-            return
-        n = len(lost["sounds"])
-        yes = compat.messagebox.askyesno(
-            "Put music modes back?",
-            "%d sound(s) lost their music modes when an earlier version of the app renamed "
-            "them.\n\nPut the music modes back?" % n)
-        if self._scan_id != scan_id or not self._scan_dir:
-            return                              # another project was opened meanwhile
+        if self._scan_id == scan_id and self._scan_dir:
+            self._settle_lost_modes(lost)
+
+    @rpc
+    def find_lost_modes(self):
+        """More > Find lost music modes...: look for music modes sounds lost when an earlier
+        version renamed them, and always say what came of it."""
+        if not self._scan_dir or self._finding_modes:
+            return False
+        self.log("Replace Audio: looking for lost music modes...", "info")
+        self._read_mode_log(None, self._lost_modes_answer)
+        return True
+
+    def _read_mode_log(self, look_in, done):
+        """Read the project's log for its music modes off the UI thread, then call ``done(log)``.
+        *look_in*: a folder the user says the files are in."""
+        from ...core import mode_log, staged_changes
         folder = self._scan_dir
-        data = staged_changes.load(folder)
-        now = slot_rename.lost_modes(data, self._by_rel)
-        if not now:
+        self._finding_modes = True
+
+        def _work():
+            try:
+                log = mode_log.read(folder, staged_changes.load(folder), look_in)
+            except Exception as e:                      # noqa: BLE001
+                self._post(self.log, "Replace Audio: couldn't read the project's log (%s)." % e,
+                           "error")
+                log = None
+            self._post(_done, log)
+
+        def _done(log):
+            self._finding_modes = False
+            if self._scan_dir == folder:                # else another project was opened
+                done(log)
+
+        threading.Thread(target=_work, daemon=True, name="mode-log").start()
+
+    def _lost_modes_now(self, log):
+        from ...core import slot_rename, staged_changes
+        return slot_rename.lost_modes(staged_changes.load(self._scan_dir), self._by_rel, log, True)
+
+    def _lost_modes_answer(self, log):
+        lost = self._lost_modes_now(log)
+        if lost and (lost["sounds"] or lost["gone"]):
+            self._settle_lost_modes(lost, asked=True)
             return
-        slot_rename.restore_modes(data, now, put_back=yes)
+        self.log("Replace Audio: found no lost music modes.", "info")
+        compat.messagebox.showinfo("Find lost music modes", _NO_LOST_MODES)
+
+    def _settle_lost_modes(self, lost, asked=False):
+        """Ask what to do about *lost*. *asked*: the user started it, so a No changes nothing."""
+        folder, yes = self._scan_dir, False
+        if lost["sounds"]:
+            n = len(lost["sounds"])
+            yes = bool(compat.messagebox.askyesno(
+                "Put music modes back?",
+                "%d sound(s) lost their music modes when an earlier version of the app renamed "
+                "them.\n\nPut the music modes back?" % n))
+            if self._scan_dir != folder:
+                return                          # another project was opened meanwhile
+        if lost["gone"] and (yes or not lost["sounds"]):
+            names = [re.split(r"[\\/]", f)[-1] for f in lost["gone"]]
+            some = "\n".join(names[:6]) + ("\n..." if len(names) > 6 else "")
+            self.log("Replace Audio: %d music mode file(s) of renamed sounds can't be found, so "
+                     "they can't be put back:\n        %s"
+                     % (len(names), "\n        ".join(lost["gone"])), "warning")
+            pick = compat.messagebox.askyesno(
+                "Find the music files?",
+                "%d music file(s) your sounds played in music modes can't be found:\n\n%s\n\n"
+                "Choose the folder they are in now?" % (len(names), some))
+            if self._scan_dir != folder:
+                return
+            look_in = self._ask_path("folder", "audio_replacement",
+                                     "Choose the folder your music files are in") if pick else None
+            if self._scan_dir != folder:
+                return
+            if look_in:
+                self._read_mode_log(look_in, self._lost_modes_from_folder)
+                return
+        if self._settle_in(folder, lost, yes if lost["sounds"] else None, asked) and yes:
+            self._scan_dir = ""                 # read the project again
+            self._scan_async()
+
+    def _lost_modes_from_folder(self, log):
+        """The user showed where the files are: what is there goes back on."""
+        lost = self._lost_modes_now(log)
+        folder = self._scan_dir
+        put = bool(lost and lost["sounds"])
+        if lost and not self._settle_in(folder, lost, True if put else None):
+            return
+        left = len(lost["gone"]) if lost else 0
+        if left or not put:
+            compat.messagebox.showinfo(
+                "Find lost music modes",
+                "Put the music modes back on %d sound(s). %d file(s) were not in that folder, or "
+                "it has different files with the same name."
+                % (len(lost["sounds"]) if lost else 0, left))
+        if put and self._scan_dir == folder:
+            self._scan_dir = ""                 # read the project again
+            self._scan_async()
+
+    def _settle_in(self, folder, lost, put_back, asked=False):
+        """Save the answer to *lost* in *folder*: put back (True), let go (False), or only told
+        (None). Returns whether it is saved."""
+        from ...core import slot_rename, staged_changes
+        data = staged_changes.load(folder)
+        if put_back or (put_back is False and not asked):
+            slot_rename.restore_modes(data, lost, put_back=put_back)
+        else:
+            slot_rename.let_go(data, lost)
         try:
             staged_changes.save(folder, data, strict=True)
         except OSError as e:
             self.log("Replace Audio: couldn't save the music modes (%s)." % e, "error")
-            return
-        if yes:
-            self.log("Replace Audio: put the music modes back on %d sound(s): %s"
-                     % (n, ", ".join(r.rpartition("/")[2] for r in lost["sounds"])), "success")
-            self._scan_dir = ""                 # read the project again
-            self._scan_async()
+            return False
+        if put_back:
+            self.log("Replace Audio: put the music modes back on %d sound(s): %s" % (
+                len(lost["sounds"]),
+                ", ".join(r.rpartition("/")[2] for r in lost["sounds"])), "success")
+        return True
 
     def _follow_renames(self):
         """Move what this tab holds to the names Auto-name, Music ID or the saved names gave

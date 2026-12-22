@@ -3,6 +3,7 @@
 // tab and the Video modes tab. The words are kept in a file beside the mode (core/mode_notes.py), which the game
 // never reads, so a notes edit never rebuilds the mode.
 import { html, useEffect, useRef, useState } from "../core/ui.js";
+import { tabKey } from "../core/tabkey.js";
 
 const CSS = "/static/css/tabs/modes_notes.css";
 if (typeof document !== "undefined" && !document.querySelector(`link[href="${CSS}"]`)) {
@@ -61,6 +62,6 @@ export function NotesPage({ id, text, save, compact }) {
       ${said ? html`<span class=${state === "saved" ? "muted" : "err"}>${said}</span>` : null}
     </div>
     <textarea class="mode-notes-text" value=${v} placeholder=${PLACEHOLDER} spellcheck=${true}
-      onInput=${onInput} onBlur=${flush}></textarea>
+      onInput=${onInput} onKeyDown=${(e) => tabKey(e)} onBlur=${flush}></textarea>
   </div>`;
 }

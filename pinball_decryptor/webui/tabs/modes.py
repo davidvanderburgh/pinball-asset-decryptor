@@ -43,6 +43,7 @@ from ..modes_reading import TitleReadMixin
 from ..modes_stock_remap import StockRemapMixin
 from ..modes_stock_rewrite import StockRewriteMixin   # item 161
 from ..modes_check import GameCheckMixin
+from ..modes_order import ModesOrderMixin
 from ..modes_sheet import RulesSheetMixin     # PAD-664
 from ..modes_how import HowItWorksMixin       # PAD-1064
 from ..modes_tryit import TryItMixin
@@ -52,7 +53,9 @@ from ..modes_pb import PbModesMixin   # PAD-2032: the tab on a Pinball Brothers 
 from ..modes_bof import BofModesMixin   # PAD-2156: the tab on a Barrels of Fun game
 from ..modes_proc import ApModesMixin, CgModesMixin, DpModesMixin, S1ModesMixin   # PAD-2155: American Pinball, Dutch Pinball; PAD-2162: Spike 1
 from .base import TabService, rpc
+from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
+from ...core import name_order as NO   # PAD-2265
 from ...core import pad_temp
 from ...core.hidden_data import bring_in as _bring_in
 
@@ -261,7 +264,7 @@ def _show_name(sh, reading, num):
 
 
 class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
-               RulesSheetMixin, HowItWorksMixin, TabService):
+               RulesSheetMixin, HowItWorksMixin, ModesOrderMixin, TabService):
     ns = "modes"
     key = "Modes"
     label = "Modes"
@@ -457,6 +460,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._init_check()
         self._init_reading()
         self._init_sheet()
+        self._init_order()
         self._init_how()
         self.set(coop_on=False, coop_locked=False, coop_note="", coop_note_kind="", coop_shown=False,   # PAD-1017
                  coop_awards_ok=False,
@@ -490,6 +494,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                  feed_overlay_tip="")
         self.set(project="", project_label="", title_text="", title_note="", no_port="",
                  profile=self._profile_payload(None), mode_shows=[], show_pick={}, rows=[], sel=None, game_rows=[],
+                 mode_groups=[],                                                                  # PAD-2264
                  game_mode=None, title_origin="",
                  cap_text="", new_ok=False, ex_ok=False, dup_ok=False, del_ok=False, copy_ok=False,
                  port_ok=False, port_shown=False, port_word="", port_targets=[],                 # PAD-396
@@ -2778,10 +2783,20 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             rows.append({"slug": slug, "kind": "code", "name": name, "chip": chip,
                          "chip_tip": tip, "blocks": BM.is_blocks(self.project(), slug)})
         rows.extend(self._video_rows())
+        rows = NO.by_name(rows, lambda r: r["name"])     # PAD-2265: by the name shown, not the folder's (a rename keeps the folder)
         sel = ({"slug": str(self._game_mode), "kind": "game"} if self._game_mode is not None else
                {"slug": self._code_slug, "kind": "code"} if self._code_slug else
                {"slug": self._slug, "kind": "form"} if self._slug else None)
-        self.set(rows=rows, sel=sel, game_rows=self._game_rows())
+        self.set(rows=rows, sel=sel, game_rows=self._game_rows(),
+                 mode_groups=MG.load(MP.modes_dir(self.project())) if self.project() else [])
+
+    @rpc
+    def list_group(self, op, args=None):
+        """PAD-2264: a change to the list's folders (core.mode_groups.act): ``set``, ``remove`` or ``move``.
+        Only the list changes: the modes and their order on the card stay as they are."""
+        res = MG.act(MP.modes_dir(self.project()) if self.project() else "", op, args)
+        self.set(mode_groups=res["groups"])
+        return res
 
     @rpc
     def select(self, slug, kind="form"):
@@ -5372,7 +5387,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         return sorted({n.strip() for n in out if n and n.strip()}, key=str.lower)
 
     def _video_modes(self):
-        """PAD-1668: ``[{slug, name, phases}]`` of the project's video modes (the Video modes tab's), by folder."""
+        """PAD-1668: ``[{slug, name, phases}]`` of the project's video modes (the Video modes tab's), by name."""
         project = self.project()
         if not project:
             return []
@@ -5385,14 +5400,14 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                 continue
             out.append({"slug": slug, "name": str(doc.get("title") or slug),
                         "phases": [str(ph.get("title") or ph.get("id") or "") for ph in doc.get("phases") or []]})
-        return out
+        return NO.by_name(out, lambda v: v["name"])
 
     def _blocks_modes(self):
-        """PAD-600: ``[(slug, name)]`` of the project's modes made of blocks."""
+        """PAD-600: ``[(slug, name)]`` of the project's modes made of blocks, in the Modes list's order (PAD-2265)."""
         project = self.project()
         if not project:
             return []
-        return [(s, n) for s, n in self._code_list if BM.is_blocks(project, s)]
+        return NO.by_name([(s, n) for s, n in self._code_list if BM.is_blocks(project, s)], lambda x: x[1])
 
     @staticmethod
     def _blocks_mechs(p):
@@ -5470,6 +5485,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             c_text = ""
         data["blocks"] = {"program": program, "problems": problems, "notes": notes, "marks": marks,   # PAD-2223
                           "summary": BM.summary(program), "c": c_text,
+                          "var_uses": BM.var_uses(project, self._blocks_modes(), slug),   # PAD-2269
                           "choices": self._blocks_choices()}
         if not self._refusal():
             data["status"] = ("Ready to build." if not problems else

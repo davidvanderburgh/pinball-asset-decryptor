@@ -19,6 +19,7 @@ import pytest
 PIL = pytest.importorskip("PIL.Image")
 np = pytest.importorskip("numpy")
 
+from pinball_decryptor.core import text_manifest                                 # noqa: E402
 from pinball_decryptor.plugins.stern import (                                  # noqa: E402
     scene_edit as X, scene_eval as E, scene_render as R, scene_tree as T)
 from tests.test_pad383_fit_text_box import _draw, _ink_box, _text, fonts      # noqa: E402,F401
@@ -287,6 +288,48 @@ def test_write_recentres_a_card_an_older_write_padded(tmp_path):
     out = T.parse(_apply(buf, writes))
     got = next(o for o in out.objects.values() if o.kind == "Text").body["text"]
     assert got == b" " * 13 + b"GODZILLA VS BATTRA" + b" " * 13
+
+
+def _write_repairs(tmp_path, card_text, replacement="", flags=(0, 0)):
+    """What the Write puts on the card for a centred line it holds as *card_text*."""
+    from pinball_decryptor.plugins.stern import radium
+    from tests.test_stern_radium import _FakeReader, _apply, _write_tsv
+    sc = T.parse(scene())
+    text = next(o for o in sc.objects.values() if o.kind == "Text")
+    text.body.update(text=card_text.encode("latin1"), align=1, flags=flags)
+    buf = T.serialize(sc)
+    assert any(e["text"] == card_text for e in radium.display_texts(buf))
+    _write_tsv(tmp_path, [("/g/a.radium", text_manifest.escape_cell(card_text), replacement)])
+    writes, n, _ov, _fw, _grown = engine._radium_text_writes(
+        _FakeReader({"/g/a.radium": buf}), str(tmp_path), log=lambda *a, **k: None,
+        cancel=lambda: False)
+    out = T.parse(_apply(buf, writes))
+    got = next(o for o in out.objects.values() if o.kind == "Text").body["text"]
+    return got.decode("latin1"), n
+
+
+def test_the_repair_keeps_a_lines_own_line_breaks(tmp_path):
+    """Simon (2026-12-22): Godzilla's "GODZILLA / VS. / KING GHIDORAH" title, padded by an
+    older Write and not edited, came out of the next one as a single line."""
+    words = "GODZILLA\nVS.\nKING GHIDORAH"
+    got, n = _write_repairs(tmp_path, words + " " * 20)             # all of it after the words
+    assert n == 1 and got == " " * 10 + words + " " * 10
+    split = " " * 9 + words + " " * 10                              # where a Write put it since
+    assert _write_repairs(tmp_path, split)[0] == split
+    got, n = _write_repairs(tmp_path, "\nVS.\nGIGAN" + " " * 8)      # a blank first line is its own
+    assert n == 1 and got == " " * 4 + "\nVS.\nGIGAN" + " " * 4
+
+
+def test_the_repair_leaves_spaces_on_a_line_of_their_own(tmp_path):
+    """Spaces under the words are where a Write hides them; they move no line."""
+    under = "GODZILLA\nVS.\nGIGAN\n" + " " * 12
+    assert _write_repairs(tmp_path, under, flags=(1, 0)) == (under, 0)
+
+
+def test_an_edit_of_a_padded_line_with_breaks_is_still_the_edit(tmp_path):
+    got, n = _write_repairs(tmp_path, " " * 9 + "GODZILLA\nVS.\nGIGAN" + " " * 10,
+                            "GODZILLA\\nVS.\\nBATTRA")
+    assert n == 1 and got.strip(" ") == "GODZILLA\nVS.\nBATTRA"
 
 
 # ---------------------------------------------------------------------------------------------

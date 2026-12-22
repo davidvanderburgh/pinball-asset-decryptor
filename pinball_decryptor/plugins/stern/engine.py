@@ -4354,7 +4354,9 @@ def _changed_radium_text(assets_dir):
     back to its words here even when its row isn't edited: a project re-read
     from such a card holds the padded line as its "original", so without this
     every card built on top of it kept the shift.  :func:`_padded_text` then
-    puts the spaces where the line's alignment hides them."""
+    puts the spaces where the line's alignment hides them.  The manifest holds a
+    line with line breaks flattened, so such a line's repair is made from the card's
+    own text at Write time (:func:`_unpadded_lines`)."""
     from ...core import text_manifest
     out = {}
     for path, pairs in text_manifest.changed(assets_dir).items():
@@ -4412,6 +4414,22 @@ def _old_padding(text):
     with (3 or more: after the words before v1.121.1, then before, after or both by its
     alignment; no stock Godzilla line has more than 2 at either end)?"""
     return bool(text.strip()) and (text.endswith("   ") or text.startswith("   "))
+
+
+def _unpadded_lines(card_text):
+    """*card_text*, a scene line exactly as the card holds it, without an older Write's
+    padding and with its own line breaks.  Only a first or last line that has words loses
+    its run of spaces: a last line of nothing but spaces is where :func:`_padded_text` hides
+    them under the words, which moves nothing.  Returned as it is when neither end has a
+    run (:func:`_old_padding`) beside its words."""
+    lines = card_text.split("\n")
+    if not _old_padding(card_text):
+        return card_text
+    if lines[0].strip():
+        lines[0] = lines[0].lstrip(" ")
+    if lines[-1].strip():
+        lines[-1] = lines[-1].rstrip(" ")
+    return "\n".join(lines)
 
 
 def _mode_family_on():
@@ -5739,6 +5757,8 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
     if not edits:
         return [], 0, {}, {}, grown
     nodes = _resolve_card_nodes(reader, list(edits.keys()), cancel)
+    # the rows the user edited; any other scene row in *edits* is an old padding's repair
+    edited_rows = {p: {o for o, _r in prs} for p, prs in _tm_parts.changed(assets_dir).items()}
 
     # The growth gate is asked once, and only when some edit is longer than
     # its original (the ext4 probe reaches for WSL; a write of same-length
@@ -5799,7 +5819,16 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
                 occ_by_text.setdefault(e["text"], []).append(e)
         # a line with line breaks is in the manifest flattened (PAD-382)
         from ...core import text_manifest as _tm
-        pairs = _tm.resolve(occ_by_text, pairs)
+        # Simon (2026-12-22): "GODZILLA\nVS.\nKING GHIDORAH", padded by an older Write and not
+        # edited, was put back as one line: its repair came from the flattened row.  The
+        # breaks are only on the card, so the repair of such a line is made from the card's text.
+        edited = edited_rows.get(card_path, ())
+        repairs = {_tm.escape_cell(o) for o, _r in pairs if o not in edited}
+        pairs = [(o, _unpadded_lines(o) if "\n" in o and _tm.escape_cell(o) in repairs else r)
+                 for o, r in _tm.resolve(occ_by_text, pairs)]
+        pairs = [(o, r) for o, r in pairs if o != r]       # nothing beside its words to repair
+        if not pairs:
+            continue
         looks = _radium_text_looks(data, _scene_align_ops(assets_dir, card_path), card_path)
         over = [(o, r) for o, r in pairs
                 if len(r.encode("latin1", "replace"))

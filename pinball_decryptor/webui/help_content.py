@@ -4457,6 +4457,8 @@ PREVIEW_HELP = {
              "- Notes save as you type. They go with the mode when you duplicate it, copy it "
              "or save it to a file. The game never reads them, so changing them never "
              "rebuilds the mode.\n"
+             "- Tab indents, and Shift+Tab takes an indent off. With several lines selected, "
+             "both move all of them. Press Esc and then Tab to leave the box.\n"
              "- A video mode has its Notes at the bottom of its page on the Video modes tab."),
             ("Modes made of blocks", [
                 "**New mode > Blocks** makes a small working mode on this card's "

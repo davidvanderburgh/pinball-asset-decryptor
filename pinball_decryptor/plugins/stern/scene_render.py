@@ -1162,9 +1162,11 @@ def _unpadded(text):
     """*text* as the next Write puts it on the card: a line a Write padded with a run of
     spaces (3 or more at either end, ``engine._old_padding``; also a replacement read back
     off such a card) has them placed where its alignment hides them, so it is drawn by its
-    words alone (PAD-412)."""
+    words alone (PAD-412), each of its lines by its own (PAD-2309)."""
     t = str(text)
-    return t.strip(" ") if t.strip() and (t.endswith("   ") or t.startswith("   ")) else t
+    if not t.strip() or not (t.endswith("   ") or t.startswith("   ")):
+        return t
+    return "\n".join(ln.strip(" ") for ln in t.split("\n"))
 
 
 #: a Text's VerticalAlignment (the last u32 of its record): where its lines sit in its rect

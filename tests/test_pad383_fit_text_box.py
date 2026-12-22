@@ -84,14 +84,18 @@ def test_a_pending_replacement_is_what_the_box_is_fitted_to(tmp_path, fonts):
 def test_a_replaced_title_with_line_breaks_is_fitted_to_the_replacement(tmp_path, fonts):
     """DragonRR, round 2: Godzilla's three-line title ("GODZILLA AND JET JAGUAR / VS. /
     MEGALON AND GIGAN") replaced with "GODZILLA VS. GIGAN" kept a three-line-tall box: the
-    Text tab keys a line with breaks flat (spaces), and the fit looked it up as drawn."""
+    Text tab keys a line with breaks flat (spaces), and the fit looked it up as drawn.
+    Since Simon's "Fix edits too" (2026-12-22) that replacement keeps the breaks round its
+    "VS.", so its box is as tall as its three lines and as wide as its own words."""
     d = _text("GODZILLA AND JET JAGUAR\nVS.\nMEGALON AND GIGAN", (-2, -2, 340, 60), 1,
               flags=(1, 0))
-    edits = {"GODZILLA AND JET JAGUAR VS. MEGALON AND GIGAN": "GODZILLA VS. GIGAN"}
-    rect = R.text_fit_rect(d, fonts[0], edits)
-    assert rect[3] - rect[1] < 12 + R.FIT_MARGIN + 2       # one line tall, not three
-    assert np.array_equal(_draw(tmp_path, dict(d, rect=rect), fonts, edits),
-                          _draw(tmp_path, d, fonts, edits))
+    for typed, lines in (("GODZILLA WINS", 1), ("GODZILLA VS. GIGAN", 3)):
+        edits = {"GODZILLA AND JET JAGUAR VS. MEGALON AND GIGAN": typed}
+        rect = R.text_fit_rect(d, fonts[0], edits)
+        assert 12 * (lines - 1) < rect[3] - rect[1] < 12 * lines + R.FIT_MARGIN + 2
+        assert rect[2] - rect[0] < 6 * len(typed) + 2 * (R.FIT_MARGIN + PAD) + 1
+        assert np.array_equal(_draw(tmp_path, dict(d, rect=rect), fonts, edits),
+                              _draw(tmp_path, d, fonts, edits))
 
 
 def test_a_wrapping_line_breaks_where_it_did(tmp_path, fonts):

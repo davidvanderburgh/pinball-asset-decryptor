@@ -796,7 +796,10 @@ class App:
         #
         # Nothing below changes anything this writes, so first costs nothing.
         self._save_session_state()
-        self._early_stop()
+        try:
+            self._early_stop()
+        except Exception:
+            pass
         # Stop any preview that's still playing -- an ffplay child is a
         # separate OS process and keeps playing the sound after the window
         # is gone unless we kill it first.

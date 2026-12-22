@@ -631,3 +631,15 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
    a warm tint of the accent, and an accent line under it */
 .topbar { background: linear-gradient(to right, color-mix(in srgb, var(--accent) 26%, var(--bg-2)), color-mix(in srgb, var(--accent) 11%, var(--bg-2)));
   border-bottom: 2px solid color-mix(in srgb, var(--accent) 75%, transparent); }
+/* PAD-2311: Getting started is words with no box, so it is found without another button shouting for attention */
+.btn.ghost.sx-gs-open { gap: 7px; font-weight: 600; color: var(--ink); }
+.btn.ghost.sx-gs-open.on { color: var(--accent); }
+/* what the bar lets go of when it does not fit, a step at a time (fitTopBar in shell.js) */
+.topbar .sx-proj-btn { max-width: 420px; }
+.topbar[data-tight~="1"] .tight-1, .topbar[data-tight~="2"] .tight-2, .topbar[data-tight~="3"] .tight-3,
+.topbar[data-tight~="4"] .tight-4 { display: none; }
+/* the names, not their buttons: a button's width animates, and the fit is measured in the same frame */
+.topbar[data-tight~="5"] .sx-proj-btn .mono { max-width: 90px; }
+.topbar[data-tight~="6"] { gap: 6px; }
+.topbar[data-tight~="6"] .sx-mfr-name { max-width: 90px; }
+.topbar[data-tight~="7"] .tight-7 { display: none; }

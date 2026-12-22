@@ -241,3 +241,26 @@ def test_the_readme_links_both_guides_and_names_the_page():
     for page in ("getting-started.md", "common-problems.md"):
         assert "(docs/guide/%s)" % page in text, page
     assert "**Getting started** page" in text
+
+
+def test_getting_started_is_in_plain_sight():
+    """PAD-2311: a user told to open the Getting started page could not find
+    it in the ? menu.  It is a button with its words in the top bar, one click
+    from everywhere, and a real button on the start page."""
+    static = os.path.join(REPO, "pinball_decryptor", "webui", "static")
+    with open(os.path.join(static, "js", "shell.js"), encoding="utf-8") as f:
+        shell = f.read()
+    bar = shell[shell.index("function TopBar("):shell.index("const HINT_KEY")]
+    button = re.search(r'<button[^>]*sx-gs-open.*?</button>', bar, re.S).group(0)
+    assert '"shellx.getting_started_open"' in button
+    # its words never go, however narrow the window is
+    assert "<span>Getting started</span>" in button
+    assert "helpMenu" not in shell
+    picker = shell[shell.index("function Picker("):shell.index("function GettingStarted(")]
+    assert 'cls="sx-gs-start"' in picker
+
+    # every step the bar takes when it does not fit has a rule behind it
+    with open(os.path.join(static, "css", "tabs", "shellx.css"), encoding="utf-8") as f:
+        css = f.read()
+    steps = int(re.search(r"TIGHT_STEPS = (\d+)", shell).group(1))
+    assert {int(n) for n in re.findall(r'\.topbar\[data-tight~="(\d+)"\]', css)} == set(range(1, steps + 1))

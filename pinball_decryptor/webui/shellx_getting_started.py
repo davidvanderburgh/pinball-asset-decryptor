@@ -1,7 +1,7 @@
 """The Getting started page (PAD-813): short videos and steps for the jobs a
 new user comes for.  It opens by itself the first time the app starts (and
 at every start while "Show this when the app opens" is ticked), and Getting started
-in the top bar's ? menu brings it back.
+in the top bar brings it back.
 
 State ``shellx.getting_started``: ``open``, ``at_launch``, ``flow``, ``tasks``
 (each with its video and poster path, for the page's ``mediaUrl``) and

@@ -4484,6 +4484,8 @@ PREVIEW_HELP = {
                              "ball, points so far, seconds left, sums, compare, and, or, not."}]},
                 "- Drag a block from the left into a script, or press it to add it to "
                 "the script picked last. A stack's own + adds one too.\n"
+                "- The arrow on a palette group, a section or a script folds it. **Expand all** and "
+                "**Collapse all** do the whole palette or workspace.\n"
                 "- A variable holds a number for each player, and goes back to 0 each "
                 "ball, each time the mode starts, or each game.\n"
                 "- Every change saves itself; the line at the top says what is left to fix.\n"

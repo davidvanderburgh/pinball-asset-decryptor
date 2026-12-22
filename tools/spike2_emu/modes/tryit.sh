@@ -26,6 +26,9 @@
 #                                  own start ($ROOT/dump/startmode.go; route rule, wizard, go or block - the port row
 #                                  that names it). Only a run with startmode.on (soundlog.sh) answers; it waits for a
 #                                  game in play and says what happened in mode.log ("start a mode: ...")
+#   tryit.sh startmode sound <request> [<key>]
+#   tryit.sh startmode clip <name> PAD-2289, See it in the game: one of the game's sounds (the recording with that record
+#                                  key, 16 hex digits, when one is given) or clips played now, over the game in play
 #   tryit.sh game                  PAD-1669: put a game in play (a coin, Start, the ball plunged: plunge.py game)
 #   tryit.sh replay <name> <inputs> <seed> <level> <offset> [STEP...]
 #                                  PAD-1669: the video mode <name> plays a recording when it next starts:
@@ -315,9 +318,20 @@ case "$cmd" in
         echo "[tryit] $n.start"
         ;;
     startmode)
-        r=${2:-}; n=${3:-}
-        case "$r" in rule|wizard|go|block) ;; *) die "a mode's route is rule, wizard, go or block, not '$r'" ;; esac
-        case "$n" in ""|*[!0-9]*) die "a mode's number is a number, not '$n'" ;; esac
+        r=${2:-}; n=${3:-}; k=${4:-}
+        case "$r" in rule|wizard|go|block|sound|clip) ;;
+            *) die "a mode's route is rule, wizard, go or block (or sound, clip), not '$r'" ;; esac
+        if [ "$r" = clip ]; then
+            case "$n" in ""|" "*|*[!A-Za-z0-9_.\ /-]*) die "that is not a clip's name: '$n'" ;; esac
+            [ "${#n}" -lt 96 ] || die "a clip's name is under 96 characters"
+        else
+            case "$n" in ""|*[!0-9]*) die "a mode's number is a number, not '$n'" ;; esac
+        fi
+        if [ -n "$k" ]; then
+            [ "$r" = sound ] && [ "${#k}" -eq 16 ] || die "only a sound takes a recording's key, 16 hex digits"
+            case "$k" in *[!0-9A-Fa-f]*) die "a recording's key is 16 hex digits, not '$k'" ;; esac
+            n="$n $k"
+        fi
         # where mode.log ends before the request: the app reads the runtime's answer from there (modelog)
         size=$( [ -f "$DUMP/mode.log" ] && wc -c < "$DUMP/mode.log" | tr -d ' ' )
         echo "@@modelog ${size:-0}"

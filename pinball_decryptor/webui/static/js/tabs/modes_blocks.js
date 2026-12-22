@@ -880,8 +880,9 @@ export function showRow(paths) {
   el.classList.remove("bk-flash"); void el.offsetWidth; el.classList.add("bk-flash");
   setTimeout(() => el.classList.remove("bk-flash"), 1600);
 }
-// A note at the top, with a way to its row when it is about one.  reveal opens the script the row is folded into.
-export function MarkNote({ text, kind, paths, reveal }) {
+// A note at the top, with a way to its row when it is about one.  reveal opens the script the row is folded into;
+// extra: another button after it (PAD-2304: Hide, Show again).
+export function MarkNote({ text, kind, paths, reveal, extra }) {
   const show = () => {
     if (!reveal) { showRow(paths); return; }
     reveal(paths);
@@ -889,7 +890,7 @@ export function MarkNote({ text, kind, paths, reveal }) {
   };
   const go = (paths || []).length ? html`<${Button} size="xs" kind="ghost" title="Scroll to the row this is about"
     onClick=${show}>Show the row<//>` : null;
-  return html`<${Note} kind=${kind} action=${go}>${text}<//>`;
+  return html`<${Note} kind=${kind} action=${extra ? html`<span class="bk-note-acts">${go}${extra}</span>` : go}>${text}<//>`;
 }
 export function notePaths(marks, text) {
   return (marks || []).filter((m) => m.text === text).flatMap((m) => m.paths || []);
@@ -1004,6 +1005,52 @@ function useFolds(key) {
       setShut(next);
       try { localStorage.setItem(key, JSON.stringify(next)); } catch (e) { /* private window */ }
     } };
+}
+
+// ------------------------------------------------------------------ hidden notes (PAD-2304)
+// Ben: a note can be right and still not matter for a mode. Hide puts it (and its row's icon) away behind one line under
+// the notes, for that project's mode, kept for good. By the note's own words, so one that comes to say something else
+// shows again. Only notes: a problem stops a build, so it always shows.
+const HIDDEN_NOTES = "pad.blocks.hidden_notes";
+const HIDDEN_MAX = 200, HIDDEN_CHARS = 48000;                    // ui_prefs keeps at most 64 KB a key
+export function readHidden(text) {
+  try {
+    const v = JSON.parse(text || "[]");
+    return Array.isArray(v) ? v.filter((x) => Array.isArray(x) && x.length === 3 && x.every((t) => typeof t === "string")) : [];
+  } catch (e) { return []; }
+}
+// The list with a note of a mode hidden (as its newest) or shown again; the oldest go when it is full.
+export function flipHidden(list, project, slug, text, hide) {
+  const next = list.filter((x) => !(x[0] === project && x[1] === slug && x[2] === text));
+  if (hide) next.push([project, slug, text]);
+  while (next.length > HIDDEN_MAX || JSON.stringify(next).length > HIDDEN_CHARS) next.shift();
+  return next;
+}
+// A mode's notes and marks as [notes shown, notes hidden, marks shown]
+export function splitNotes(list, project, slug, notes, marks) {
+  const off = new Set(list.filter((x) => x[0] === project && x[1] === slug).map((x) => x[2]));
+  return [(notes || []).filter((t) => !off.has(t)), (notes || []).filter((t) => off.has(t)),
+    (marks || []).filter((m) => m.kind !== "note" || !off.has(m.text))];
+}
+function useHiddenNotes(project, slug) {
+  const read = () => { try { return readHidden(localStorage.getItem(HIDDEN_NOTES)); } catch (e) { return []; } };
+  const [list, setList] = useState(read);
+  return { list, flip: (text, hide) => {
+    const next = flipHidden(read(), project, slug, text, hide);
+    setList(next);
+    try { localStorage.setItem(HIDDEN_NOTES, JSON.stringify(next)); } catch (e) { /* private window */ }
+  } };
+}
+// The one line the hidden notes fold into; shut each time the mode is opened.
+function HiddenNotes({ notes, children }) {
+  const [open, setOpen] = useState(false);
+  if (!notes.length) return null;
+  return html`<div class="bk-hidden">
+    <button type="button" class="bk-hidden-h small" aria-expanded=${open ? "true" : "false"}
+      ...${tip(open ? "Folds the hidden notes away" : "Shows the notes you hid on this mode")}
+      onClick=${(e) => { e.stopPropagation(); setOpen(!open); }}><${Twist} open=${open} />${notes.length === 1 ? "1 hidden note" : `${notes.length} hidden notes`}</button>
+    ${open ? children : null}
+  </div>`;
 }
 
 function FoldAll({ onAll, openTip, shutTip }) {
@@ -1991,7 +2038,9 @@ export function BlocksEditor({ s, c, pg }) {
   const b = c.blocks || {};
   const { prog } = pg;
   const ed = useEd(pg, { ...(b.choices || {}), mode_shows: s.mode_shows || [], show_pick: s.show_pick || {} });   // PAD-1476; PAD-1475 reopened
-  ed.marks = rowMarks(b.marks);   // PAD-2223
+  const hidden = useHiddenNotes(s.project || "", c.slug);   // PAD-2304
+  const [shown, away, marks] = splitNotes(hidden.list, s.project || "", c.slug, b.notes, b.marks);
+  ed.marks = rowMarks(marks);   // PAD-2223
   ed.varUses = b.var_uses || [];   // PAD-2269
   // a hat dropped on the workspace starts a new script
   const wsDrop = {
@@ -2045,10 +2094,14 @@ export function BlocksEditor({ s, c, pg }) {
     ["Its own clips and sounds", html`<${OwnMedia} prog=${prog} ed=${ed} s=${s} folder=${c.folder} />`,
       n([...(prog.clips || []), ...(prog.sounds || []), ...(prog.beds || []), ...(prog.music ? [prog.music] : [])])],
   ];
+  const note = (t, hide) => html`<${MarkNote} key=${t} text=${t} paths=${notePaths(b.marks, t)} reveal=${pg.reveal}
+    extra=${html`<${Button} size="xs" kind="ghost" title=${hide ? "Hides this note on this mode. It stays in the hidden notes line below."
+      : "Puts this note back with the others"} onClick=${(e) => { e.stopPropagation(); hidden.flip(t, hide); }}>${hide ? "Hide" : "Show again"}<//>`} />`;
   return html`<div class="bk-editor">
     <${Palette} ed=${ed} />
     <${Workspace} pg=${pg} ed=${ed} wsDrop=${wsDrop} sections=${sections}
-        notes=${(b.notes || []).map((t) => html`<${MarkNote} key=${t} text=${t} paths=${notePaths(b.marks, t)} reveal=${pg.reveal} />`)}>
+        notes=${html`${shown.map((t) => note(t, true))}
+          <${HiddenNotes} key=${"hidden " + c.slug} notes=${away}>${away.map((t) => note(t, false))}<//>`}>
       <div class="bk-scripts">
         ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} fold=${pg.folds} />`)}
         <div class="bk-newscript small muted">${scripts.length ? "Drag a When block here, or press one on the left, for another script." : "Start with a When block from the left: drag it here or press it."}</div>

@@ -56,7 +56,8 @@ BOOL_KINDS = ("cmp", "and", "or", "not", "running", "stock", "can_start", "lit",
 CALL_KINDS = {"hits", "mode_hits", "scored", "total", "secs_left", "balls", "player", "timer_left", "running", "stock",
               "can_start", "lit", "shields_away", "combo_chain", "combo_steps", "women_mult", "menu_pick",
               "video_result", "all_played", "weapon_mult", "setting", "played", "lamp_fitted", "video_playing"}
-BINOPS = {"+": ast.Add, "-": ast.Sub, "*": ast.Mult, "/": ast.Div}
+BINOPS = {"+": ast.Add, "-": ast.Sub, "*": ast.Mult, "/": ast.Div,
+          "&": ast.BitAnd, "|": ast.BitOr, "^": ast.BitXor, "<<": ast.LShift, ">>": ast.RShift}     # PAD-2267
 CMPOPS = {"<": ast.Lt, "<=": ast.LtE, "=": ast.Eq, "!=": ast.NotEq, ">=": ast.GtE, ">": ast.Gt}
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 #: the names a bare variable must not take: what the script itself calls
@@ -139,6 +140,8 @@ def expr(e, value_ctx=True):
         return n if _kw_ok(n) and n not in RESERVED else "var(%s)" % lit(n)
     if k == "op" and keys == {"k", "op", "a", "b"} and e["op"] in BINOPS:
         return "(%s %s %s)" % (expr(e["a"]), e["op"], expr(e["b"]))
+    if k == "op" and keys == {"k", "op", "a", "b"} and e["op"] == "&~":        # PAD-2267: a AND NOT b
+        return "(%s & ~%s)" % (expr(e["a"]), expr(e["b"]))
     if k == "cmp" and keys == {"k", "op", "a", "b"} and e["op"] in CMPOPS:
         return "(%s %s %s)" % (expr(e["a"]), "==" if e["op"] == "=" else e["op"], expr(e["b"]))
     if k in ("and", "or") and keys == {"k", "a", "b"}:
@@ -273,6 +276,9 @@ def read_expr(node, value_ctx=True):
         return node.value
     if isinstance(node, ast.Name):
         return {"k": "var", "name": node.id}
+    if (isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitAnd) and isinstance(node.right, ast.UnaryOp)
+            and isinstance(node.right.op, ast.Invert)):
+        return {"k": "op", "op": "&~", "a": read_expr(node.left), "b": read_expr(node.right.operand)}
     if isinstance(node, ast.BinOp):
         for sym, cls in BINOPS.items():
             if isinstance(node.op, cls):

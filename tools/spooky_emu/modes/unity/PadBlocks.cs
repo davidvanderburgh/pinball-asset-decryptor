@@ -539,7 +539,13 @@ public class BPlayer {
                     case 0: return a + c;
                     case 1: return a - c;
                     case 2: return a * c;
-                    case 3: return c != 0 ? (long)((double)a / c) : 0;
+                    case 3: return c == 0 ? 0 : c == -1 ? unchecked(-a) : a / c;
+                    case 4: return a & c;                       // PAD-2267: bits
+                    case 5: return a | c;
+                    case 6: return a ^ c;
+                    case 7: return a & ~c;
+                    case 8: return c < 0 || c > 63 ? 0 : a << (int)c;
+                    case 9: return c < 0 || c > 63 ? 0 : a >> (int)c;
                 }
                 return 0;
             }

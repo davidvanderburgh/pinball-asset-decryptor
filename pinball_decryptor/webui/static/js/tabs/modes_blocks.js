@@ -37,7 +37,8 @@ const PATTERNS = [["solid", "solid"], ["blink", "blinking"], ["pulse", "pulsing"
 const PACED = ["blink", "pulse", "chase"];
 const LIT_PATTERNS = PATTERNS.filter(([p]) => p !== "hurry" && p !== "off");   // PAD-503: no clock runs while a mode is lit
 const LIT_INSERTS_MAX = 8;                                        // PAD-521: block_modes.LIT_INSERTS_MAX
-const OPS = [["+", "+"], ["-", "−"], ["*", "×"], ["/", "÷"]];
+const OPS = [["+", "+"], ["-", "−"], ["*", "×"], ["/", "÷"],
+  ["&", "AND"], ["|", "OR"], ["^", "XOR"], ["&~", "AND NOT"], ["<<", "<<"], [">>", ">>"]];   // PAD-2267: bits (core/block_change.py)
 const CMPS = [["<", "<"], ["<=", "≤"], ["=", "="], ["!=", "≠"], [">=", "≥"], [">", ">"]];
 const SCOOP_WHICH = [["next", "the next ball"], ["every", "every ball"]];   // PAD-395
 const HOLD_CLOCK = [["", "its clock runs"], ["wait", "its clock waits until it lets go"]];   // PAD-621 (block_modes.HOLD_CLOCK)
@@ -56,9 +57,11 @@ const UNDO_STEPS = 100;
 const MERGE_MS = 1000;        // the same box changed again within this is the same step
 
 // PAD-2235: what a Change block does with its number (none = add, as every Change block saved before it)
-const CHANGE_HOWS = [["add", "up by"], ["sub", "down by"], ["mul", "times"], ["div", "divided by"]];
+const CHANGE_HOWS = [["add", "up by"], ["sub", "down by"], ["mul", "times"], ["div", "divided by"],
+  ["and", "AND with"], ["or", "OR with"], ["xor", "XOR with"], ["clear", "clear bits"], ["shl", "shift left by"], ["shr", "shift right by"]];   // PAD-2267
 const TIP = {
-  changeHow: "What it does with the number. Up by adds it, down by takes it away, times multiplies by it. Divided by divides and drops any fraction, so 7 divided by 2 is 3. Dividing by 0 gives 0.",
+  changeHow: "What it does with the number. Up by adds it, down by takes it away, times multiplies by it. Divided by drops any fraction, so 7 divided by 2 is 3, and dividing by 0 gives 0. The rest work on bits, so one variable can remember many targets (worth 1, 2, 4, 8 and so on). OR with 4 marks the third target, clear bits 4 unmarks it, XOR with 4 flips it, AND with 4 keeps only that one.",
+  opPick: "+ − × ÷ do sums. The rest work on bits, for a variable that remembers many targets (worth 1, 2, 4, 8 and so on). targets AND 4 is 0 until the third target is marked. OR marks, AND NOT unmarks, XOR flips. << and >> move every bit left or right.",
   meters: "Bars it shows while it runs, each filled with a value out of the most it can be (a health bar per character, an energy meter), its label over it. Up to four, down the right edge of the screen. Hidden under the game's own displays and gone at its end.",
   meterNumbers: "Show the value and its most after the label: CYCLOPS 3/5.",
   metersOff: "This card's game cannot take a mode's screens, so its meters would not show: the mode runs the same without them.",
@@ -254,6 +257,7 @@ const jtip = (ch, k) => (isPb(ch) && PBTIP[k]) || JTIP[k];
 const JJP_VIDEO_WHAT = [["won", "won it (1 or 0)"], ["score", "its own score"], ["paid", "the points it paid"]];
 const JJP_PLAYED = [["started", "starts"], ["ended", "ends"]];   // PAD-1512
 const valueWord = (ch, k) => (isJjp(ch) && JJP_VALUE_WORDS[k]) || VALUE_WORDS[k] || k;
+const valueTplWord = (ch, t) => (t.k === "op" && t.op === "&" ? "bits (AND, OR, XOR)" : valueWord(ch, t.k));   // PAD-2267
 function jjpHats(ch, timers = [], menus = [], vars = []) {
   const sw = (ch.shots || [])[0] || "";
   return [{ kind: "mode_start" }, { kind: "mode_end" }, { kind: "shot", shot: sw, when: "running" },
@@ -413,7 +417,7 @@ function valueTemplates(ch, vars, timers, prog = {}) {
     { k: "timer_left", timer: ((timers || [])[0] || {}).name || "" }, { k: "combo_chain" }, { k: "combo_steps", combo: comboNames(prog)[0] || "" },
     { k: "menu_pick", menu: ((prog.menus || [])[0] || {}).name || "" }, { k: "video_result", what: "won" }, { k: "weapon_mult" },
     ...((ch.settings || []).length ? [{ k: "setting", key: ch.settings[0] }] : []),
-    { k: "op", op: "+", a: null, b: null }], (v) => v.k);
+    { k: "op", op: "+", a: null, b: null }, { k: "op", op: "&", a: null, b: null }], (v) => v.k);
   return [num(1000), { k: "var", name: (vars[0] || {}).name || "" }, { k: "hits", shot: (ch.shots || [])[0] || "" }, { k: "mode_hits", shot: (ch.shots || [])[0] || "" },
     { k: "scored" }, { k: "total" }, { k: "secs_left" }, { k: "timer_left", timer: ((timers || [])[0] || {}).name || "" },
     { k: "combo_chain" }, { k: "combo_steps", combo: comboNames(prog)[0] || "" },          // PAD-708
@@ -421,7 +425,7 @@ function valueTemplates(ch, vars, timers, prog = {}) {
     ...((ch.videos || []).length ? [{ k: "video_result", video: ch.videos[0].slug, what: "phases_won" }] : []),   // PAD-1668
     { k: "balls" }, { k: "player" },
     ...(ch.bond_women ? [{ k: "women_mult" }] : []),                                      // PAD-889: Bond LE / Pro only
-    { k: "op", op: "+", a: null, b: null }];
+    { k: "op", op: "+", a: null, b: null }, { k: "op", op: "&", a: null, b: null }];          // PAD-2267: the bits, findable
 }
 
 // PAD-708: the names of the program's combos (a When shots are made one after another's own name)
@@ -578,7 +582,7 @@ function X({ onClick, title = "Take this block out" }) {
 function slotMenu(e, kind, ed, path) {
   const items = kind === "bool"
     ? condTemplates(ed.ch).map((t) => ({ label: COND_WORDS[t.k], onClick: () => ed.set(path, t) }))
-    : valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog).map((t) => ({ label: valueWord(ed.ch, t.k), onClick: () => ed.set(path, t) }));
+    : valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog).map((t) => ({ label: valueTplWord(ed.ch, t), onClick: () => ed.set(path, t) }));
   openMenu(e.currentTarget, items);
 }
 
@@ -621,7 +625,7 @@ function Val({ e, path, ed }) {
     case "weapon_mult": return html`<span class="bk-w" ...${tip(JTIP.weaponMult)}>the weapon multiplier</span>`;
     case "combo_steps": return html`<span class="bk-w" ...${tip(TIP.comboSteps)}>shots made of</span><${Pick} value=${e.combo} options=${comboNames(ed.prog)} missing="(no combo has that name)" onChange=${(v) => set("combo", v)} />`;
     case "op": return html`<span class="bk-w">(</span><${Slot} kind="num" value=${e.a} path=${[...path, "a"]} ed=${ed} />
-      <${Pick} value=${e.op} options=${OPS} width=${54} onChange=${(v) => set("op", v)} />
+      <${Pick} value=${e.op} options=${OPS} width=${e.op === "&~" ? 104 : /[&|^]/.test(e.op) ? 78 : 58} title=${TIP.opPick} onChange=${(v) => set("op", v)} />
       <${Slot} kind="num" value=${e.b} path=${[...path, "b"]} ed=${ed} /><span class="bk-w">)</span>`;
     default: return html`<span class="bk-w" ...${tip(TIP[e.k] || "")}>${valueWord(ed.ch, e.k)}</span>`;
   }
@@ -1389,7 +1393,7 @@ export function Palette({ ed }) {
     ["When", () => hatTemplates(ed.ch, ed.timers, ed.prog.menus || [], ed.vars).map((h) => piece("bk-hat", isJjp(ed.ch) ? jjpHatLabel(h) : hatLabel(h), { hat: h }, () => ed.addScript(clone(h)), "hat"))],
     ...stmtTemplates(ed.ch, ed.vars, ed.prog).filter(([_g, items]) => items.length).map(([group, items]) => [group,
       () => items.map((t) => piece("bk-" + (STMT_CLASS[t.op] || "show"), stmtLabel(t), t, () => ed.addToTarget(clone(t)), "stmt", whyOff(t, ed.ch)))]),
-    ["Values", () => valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog).map((t) => piece("bk-num", valueWord(ed.ch, t.k), t, null, "value"))],
+    ["Values", () => valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog).map((t) => piece("bk-num", valueTplWord(ed.ch, t), t, null, "value"))],
     ["Conditions", () => condTemplates(ed.ch).map((t) => piece("bk-bool", COND_WORDS[t.k], t, null, "cond"))],
   ];
   return html`<div class="bk-palette" aria-label="Blocks">

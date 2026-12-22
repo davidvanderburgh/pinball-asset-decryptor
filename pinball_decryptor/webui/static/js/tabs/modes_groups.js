@@ -2,7 +2,7 @@
 // and the JJP-style makers' Modes tab draw their own rows, and take the folders' headings, menus, drag and dialog from
 // here. A folder only sorts the list (core/mode_groups.py): the modes keep their order on the card, so nothing here
 // may reorder or rename a mode.
-import { html, useEffect, useRef, useState, Button, Check, Field, Icon, Modal, Note, cx, openMenu, tip } from "../core/ui.js";
+import { html, useEffect, useRef, useState, Button, Check, Field, Icon, Modal, Note, cx, Twist, openMenu, tip } from "../core/ui.js";
 import { EnterKey } from "./modes_new.js";
 
 const CSS = "/static/css/tabs/modes_groups.css";
@@ -113,7 +113,7 @@ export function useFolders({ place, groups, rows, keyOf, open, act }) {
     return html`<div class=${cx("mg-head", holds && "holds")} role="presentation" onContextMenu=${(e) => folderMenu(point(e), f)}>
       <button type="button" class="mg-fold" aria-expanded=${!closed} onClick=${() => fold(f.name, !closed)}
         ...${tip(closed ? "Shows this folder's modes." : "Folds this folder's modes away.")}>
-        <${Icon} name=${closed ? "right" : "down"} /><${Icon} name="folder" /><span class="mg-name ellip notr">${f.name}</span><span class="mg-n">${n}</span></button>
+        <${Twist} open=${!closed} /><${Icon} name="folder" /><span class="mg-name ellip notr">${f.name}</span><span class="mg-n">${n}</span></button>
       <${Button} kind="ghost" size="xs" icon="more" cls="mg-more" label="Folder menu" title="Edit or remove this folder." onClick=${(e) => folderMenu(e.currentTarget, f)} />
     </div>`;
   };

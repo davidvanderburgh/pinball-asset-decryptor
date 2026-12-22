@@ -104,6 +104,10 @@ a:hover { filter: brightness(1.12); }
 svg.i { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
 svg.i.lg { width: 18px; height: 18px; }
 svg.i.xl { width: 28px; height: 28px; stroke-width: 1.5; }
+/* the arrow of something that folds (PAD-2299) */
+svg.i.twist { transition: transform var(--dur) var(--ease-out); }
+svg.i.twist.open { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { svg.i.twist { transition: none; } }
 /* PAD-370: a color palette switch (Images / Video Color column, Scenes layers) is filled in
    with its green or red, the paint dots dark on it */
 .img-color .i-body, .vid-color .i-body, .ly-color .i-body { fill: currentColor; }
@@ -307,6 +311,8 @@ input[type=range] { accent-color: var(--accent); }
 .tbl .th button:hover { color: var(--ink); }
 .tbl .tr.sel { background: var(--sel); box-shadow: inset 2px 0 0 var(--accent); }
 .tbl .tr.sel:hover { background: var(--sel); }
+/* copies of the rows a sort, a filter or a fold took away, on their way out (core/rowslide.js) */
+.tbl .row-ghosts { position: absolute; left: 0; right: 0; overflow: hidden; pointer-events: none; }
 /* a file from the desktop dragged over a row, a Browse… or a path that takes it (PAD-838) */
 .drop-on:not(.tr) { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 .tbl .tr.drop-on, .tbl .tr.drop-on:hover { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }

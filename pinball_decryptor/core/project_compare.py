@@ -35,7 +35,7 @@ KINDS = (("pictures", "Pictures", True), ("scenes", "Scenes", True), ("text", "T
          ("service", "Service menu", False), ("modes", "Modes", False))
 
 #: who made a difference -> the words for it
-WHO = {"here": "This project", "there": "Other project", "both": "Both projects",
+WHO = {"here": "Project A", "there": "Project B", "both": "Both projects",
        "game": "The game's maker", "": ""}
 
 THREADS = 8
@@ -215,6 +215,36 @@ def version_of(folder):
         return str((read_extract_source(folder) or {}).get("card_version") or "")
     except Exception:                                    # noqa: BLE001
         return ""
+
+
+def same_game(a, b):
+    """Whether two projects are of the same model and game version, so one reference does for both."""
+    ver = version_of(a)
+    return bool(ver) and ver == version_of(b) and MT._game_folder(a) == MT._game_folder(b)
+
+
+def reference_note(ref, here, there, side):
+    """What to warn of a reference picked for project *side* (``"A"`` / ``"B"``), or ``""``.  Only a
+    warning (Simon, 2026-12-22): "a user who REALLY knows what they are doing might have a special
+    use for this"."""
+    if not ref or not os.path.isdir(ref):
+        return "This folder is not there." if ref else ""
+
+    def real(f):
+        return os.path.normcase(os.path.realpath(f)) if f else ""
+    for name, f in (("A", here), ("B", there)):
+        if real(ref) == real(f):
+            return "This is project (%s) itself. A reference should be an untouched extraction of the original game." % name
+    own = here if side == "A" else there
+    if not own:
+        return ""
+    a, b = version_of(ref), version_of(own)
+    if a and b and a != b:
+        return "This reference is game version %s, but project (%s) is %s." % (a, side, b)
+    a, b = MT._game_folder(ref), MT._game_folder(own)
+    if a and b and a != b:
+        return "This reference is for another model of the game (%s), but project (%s) is %s." % (a, side, b)
+    return ""
 
 
 def find_stock(folder, candidates):
@@ -430,8 +460,8 @@ def compare_pictures(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
         res = meter.map(lambda r: _apart(side, r, ref, p[r][0]), rels, words)
         return dict(added, **{r: bool(x[0]) for r, x in zip(rels, res) if x is not None and (exact or not x[0])})
 
-    was_a = unlike_stock(sa, ref_a, exact_a, [a for a, _b in off], "Checking this project against stock")
-    was_b = unlike_stock(sb, ref_b, exact_b, [b for _a, b in off], "Checking the other project against stock")
+    was_a = unlike_stock(sa, ref_a, exact_a, [a for a, _b in off], "Checking (A) against its reference")
+    was_b = unlike_stock(sb, ref_b, exact_b, [b for _a, b in off], "Checking (B) against its reference")
     rows, fonts = [], {}
     for (a, b), (how, far) in off.items():
         who = _who(was_a.get(a), was_b.get(b))
@@ -592,14 +622,14 @@ def _place(p, q):
     out = []
     if "place" in worst:
         _by, u, v = worst["place"]
-        out.append(("place", "Place %s, %s here; %s, %s in the other" % tuple(_n(z) for z in u[:2] + v[:2])))
+        out.append(("place", "Place %s, %s in A; %s, %s in B" % tuple(_n(z) for z in u[:2] + v[:2])))
     if "size" in worst:
         _by, u, v = worst["size"]
-        out.append(("size", "Size %s%s x %s%s here; %s%s x %s%s in the other"
+        out.append(("size", "Size %s%s x %s%s in A; %s%s x %s%s in B"
                     % (_n(u[2]), unit, _n(u[3]), unit, _n(v[2]), unit, _n(v[3]), unit)))
     if "turn" in worst:
         _by, u, v = worst["turn"]
-        out.append(("turn", "Turned %s° here; %s° in the other" % (_n(u[4]), _n(v[4]))))
+        out.append(("turn", "Turned %s° in A; %s° in B" % (_n(u[4]), _n(v[4]))))
     return out
 
 
@@ -634,11 +664,11 @@ def scene_parts_apart(a, b):
     both = {i for i in pa if twin(i)}
     for i, p in pa.items():
         if i not in both:
-            add(p, "only", "Only in this project")
+            add(p, "only", "Only in A")
     for i, q in pb.items():
         if i not in both:
             key = "only" if i not in pa else "only_b"
-            add(q, key, "Only in the other project")
+            add(q, key, "Only in B")
     for i in both:
         p, q = pa[i], pb[i]
         for key, text in _place(p, q):
@@ -648,11 +678,11 @@ def scene_parts_apart(a, b):
         if not _near(p["color"], q["color"], 0.011):
             ca, cb = p["color"][0], q["color"][0]
             if len(ca) == len(cb) == 1 and ca != cb and len(ca[0]) >= 3 and len(cb[0]) >= 3:
-                add(p, "color", "Color %s here; %s in the other" % (_hex(ca[0]), _hex(cb[0])))
+                add(p, "color", "Color %s in A; %s in B" % (_hex(ca[0]), _hex(cb[0])))
             else:
                 add(p, "color", "Another color or fade")
         if p["words"] != q["words"]:
-            add(p, "words", "Says %s here; %s in the other" % (_quoted(p["words"]), _quoted(q["words"])))
+            add(p, "words", "Says %s in A; %s in B" % (_quoted(p["words"]), _quoted(q["words"])))
         if not _near(p["text_box"], q["text_box"], PIXELS):
             add(p, "text_box", "Another text box")
         if p["font"] != q["font"] or not _near(p["lines"], q["lines"], 0.05):
@@ -704,7 +734,7 @@ def compare_scenes(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
         a, b = _parts(sa, card), _parts(sb, other)
         if b is None:
             rows.append({"a": card, "b": None, "name": label_of(card), "who": "", "details": [
-                {"part": "The scene", "key": "only", "text": "Only in this project", "who": "", "n": 1}]})
+                {"part": "The scene", "key": "only", "text": "Only in A", "who": "", "n": 1}]})
             continue
         off = scene_parts_apart(a, b)
         ta, tb = sa.text_looks(card), sb.text_looks(other)
@@ -735,7 +765,7 @@ def compare_scenes(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
     for card, m in sb.trees.items():
         if card not in seen and isinstance(m, dict) and m.get("root"):
             rows.append({"a": None, "b": card, "name": label_of(card), "who": "", "details": [
-                {"part": "The scene", "key": "only", "text": "Only in the other project", "who": "", "n": 1}]})
+                {"part": "The scene", "key": "only", "text": "Only in B", "who": "", "n": 1}]})
     rows.sort(key=lambda r: (-len(r["details"]), r["name"]))
     for i, r in enumerate(rows):
         r["id"] = "s%d" % i
@@ -760,8 +790,7 @@ class Comparison:
         self.a, self.b = Side(here), Side(there)
         self.versions = (version_of(here), version_of(there))
         # one stock project does for both when the two are of the same version and model
-        one = self.versions[0] and self.versions[0] == self.versions[1] and MT._game_folder(here) == MT._game_folder(there)
-        if one:
+        if same_game(here, there):
             stock_here, stock_there = stock_here or stock_there, stock_there or stock_here
         self.stock = (stock_here, stock_there)
         ref_a = Side(stock_here, True) if stock_here else None
@@ -797,11 +826,11 @@ class Comparison:
 
 def check_stock(folder, here):
     if not os.path.isdir(os.path.join(folder, "images")):
-        raise CompareError("The stock folder has no extracted pictures. Pick a project folder made by "
+        raise CompareError("The reference folder has no extracted pictures. Pick a project folder made by "
                            "Extract, or leave it empty.\n%s" % folder)
     a, b = _title(folder), _title(here)
     if a and b and a != b:
-        raise CompareError("The stock project is of another game (%s).\n%s" % (a.replace("_", " "), folder))
+        raise CompareError("The reference is of another game (%s).\n%s" % (a.replace("_", " "), folder))
 
 
 def _on_gray(img, w, h):
@@ -833,8 +862,8 @@ def _letters(side, rels, cell=48, across=8, most=48):
 
 
 #: a picture row's ``what`` -> its words
-WHAT = {"picture": "Another picture", "colors": "Other colors", "only_a": "Only in this project",
-        "only_b": "Only in the other project", "font": "Font letters"}
+WHAT = {"picture": "Another picture", "colors": "Other colors", "only_a": "Only in A",
+        "only_b": "Only in B", "font": "Font letters"}
 
 
 def what_words(row):
@@ -868,7 +897,7 @@ def write_report(cmp, path, ids=None, progress=None, cancel=None):
     out = ["<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Project comparison</title>"
            "<style>%s</style></head><body><h1>Project comparison</h1><table>" % _CSS]
     # names, not whole paths: a report gets passed on
-    for word, side, ver in (("This project", cmp.a, cmp.versions[0]), ("Other project", cmp.b, cmp.versions[1])):
+    for word, side, ver in (("Project A", cmp.a, cmp.versions[0]), ("Project B", cmp.b, cmp.versions[1])):
         out.append("<tr><th>%s</th><td>%s%s</td></tr>" % (word, esc(side.name), " (game version %s)" % esc(ver) if ver else ""))
     out.append("</table>")
     parts = [(k, title, p) for k, title, p in (("pictures", "Pictures", cmp.pictures), ("scenes", "Scenes", cmp.scenes)) if p]
@@ -892,10 +921,10 @@ def write_report(cmp, path, ids=None, progress=None, cancel=None):
             else:
                 out.append("<ul>%s</ul>" % "".join(
                     "<li><b>%s</b>%s: %s%s</li>" % (esc(d["part"]), " (%d alike)" % d["n"] if d["n"] > 1 else "", esc(d["text"]),
-                                                  " (%s)" % esc(WHO[d["who"]].lower()) if d["who"] else "")
+                                                  " (%s)" % esc(WHO[d["who"]]) if d["who"] else "")
                     for d in r["details"]))
             out.append("<div class=\"pair\">")
-            for word, side in (("This project", "a"), ("Other project", "b")):
+            for word, side in (("Project A", "a"), ("Project B", "b")):
                 try:
                     img = cmp.draw(r["id"], side, 480, 260)
                 except Exception:                        # noqa: BLE001 - the words still say it

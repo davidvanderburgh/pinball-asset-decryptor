@@ -20,9 +20,9 @@ TITLE = "Compare projects"
 SETTING = "compare_projects"
 
 #: the window's fields -> what the folder picker is called
-FIELDS = {"there": "The project to compare with",
-          "stock_here": "The stock project of this project's game version",
-          "stock_there": "The stock project of the other project's game version"}
+FIELDS = {"there": "Project To Compare (B)",
+          "stock_here": "Reference For (A)",
+          "stock_there": "Reference For (B)"}
 
 
 def _labels(folder):
@@ -70,7 +70,7 @@ class CompareMixin:
             "recent": [f for f in folders if os.path.normcase(f) != os.path.normcase(here)][:12],
             "kinds": [{"key": k, "label": label, "ready": ready} for k, label, ready in pc.KINDS],
             "result": None})
-        self._cmp_stock()
+        self._cmp_stock(("here", "there"))
         return self.get("compare")
 
     def _cmp_put(self, **kw):
@@ -78,9 +78,10 @@ class CompareMixin:
         if st is not None:
             self.set(compare=dict(st, **kw))
 
-    def _cmp_stock(self):
-        """Fill the stock fields: what was picked for these versions before, else a project the app
-        knows that came off the maker's own card."""
+    def _cmp_stock(self, sides=()):
+        """The versions and warnings beside the folders.  The references of *sides* are filled in
+        first: what was picked for that version before, else a project the app knows that came off
+        the maker's own card.  (B)'s stays empty where (A)'s does for both."""
         from ..core import project_compare as pc
         st = self.get("compare")
         kept = (self._settings().get(SETTING) or {}).get("stock")
@@ -89,14 +90,24 @@ class CompareMixin:
         def find():
             folders = self._cmp_folders()
             out = {}
+            one = bool(st["there"]) and pc.same_game(st["here"], st["there"])
             for side in ("here", "there"):
                 f = st[side]
                 ver = pc.version_of(f) if f else ""
-                old = kept.get("%s %s" % (pc._title(f), ver)) if ver else ""
                 out["version_" + side] = ver
+                if side not in sides:
+                    continue
+                if side == "there" and one:
+                    out["stock_there"] = ""
+                    continue
+                old = kept.get("%s %s" % (pc._title(f), ver)) if ver else ""
                 out["stock_" + side] = (old if old and os.path.isdir(old)
                                         else pc.find_stock(f, [c for c in folders if c != f]) if f else "")
-            return out
+            for side, name in (("here", "A"), ("there", "B")):
+                ref = out.get("stock_" + side, st["stock_" + side])
+                out["version_stock_" + side] = pc.version_of(ref) if ref else ""
+                out["note_" + side] = pc.reference_note(ref, st["here"], st["there"], name)
+            return dict(out, one=one)
         self._cmp_put(**off_loop(self.ctx, find))
 
     @rpc
@@ -117,8 +128,7 @@ class CompareMixin:
             return True
         self._cmp = None
         self._cmp_put(**{field: folder, "result": None})
-        if field == "there":
-            self._cmp_stock()
+        self._cmp_stock(("there",) if field == "there" else ())
         return True
 
     def _cmp_keep(self, st):
@@ -128,7 +138,9 @@ class CompareMixin:
         was = dict(was) if isinstance(was, dict) else {}
         stock = dict(was.get("stock") or {})
         for side in ("here", "there"):
-            if st["stock_" + side] and st.get("version_" + side):
+            # a reference picked for a special use is not offered again as that version's own
+            if (st["stock_" + side] and st.get("version_" + side) and not st.get("note_" + side)
+                    and not (side == "there" and st.get("one"))):
                 stock["%s %s" % (pc._title(st[side]), st["version_" + side])] = st["stock_" + side]
         settings[SETTING] = {"there": st["there"], "stock": stock}
         save = getattr(self.app, "_save_settings", None)
@@ -173,7 +185,7 @@ class CompareMixin:
                 return
             self._cmp = res
             self._cmp_keep(st)
-            self._cmp_put(result=self._cmp_result(res), stock_here=res.stock[0], stock_there=res.stock[1])
+            self._cmp_put(result=self._cmp_result(res))
 
         self._start_job(TITLE, "Comparing the two projects...", work, done)
         return True

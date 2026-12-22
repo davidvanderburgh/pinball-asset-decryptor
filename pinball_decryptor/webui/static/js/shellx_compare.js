@@ -9,9 +9,11 @@ import { FloatWin, useSingleton } from "./shellx_dialogs.js";
 
 const base = (f) => (f || "").replace(/[\\/]+$/, "").split(/[\\/]/).slice(-2).join(" / ");
 const TITLES = { pictures: "Pictures", scenes: "Scenes" };
+// Simon's words
+const REF_NOTE = "* Select an untouched (vanilla) extraction of Stern's original game, with the same Stern version number as the project itself. PAD uses the reference(s) to tell you who made each change. Leave them empty and PAD will still show the differences. Generally, just fill in Reference For (A). Fill in Reference For (B) as well if the two projects are not the same Stern version.";
 const NOT_YET = "PAD can't compare this yet.";
 
-function FolderRow({ label, field, value, version, recent, placeholder, title }) {
+function FolderRow({ label, field, value, version, recent, placeholder, title, note }) {
   const [text, setText] = useState(null);
   const send = (t) => { setText(null); call("shellx.compare_set", field, t); };
   return html`<span class="lbl nw" ...${tip(title)}>${label}</span>
@@ -21,7 +23,8 @@ function FolderRow({ label, field, value, version, recent, placeholder, title })
       ${recent ? html`<${Button} icon="down" title="Projects opened in PAD" disabled=${!recent.length}
         onClick=${(e) => openMenu(e.currentTarget, recent.map((f) => ({ label: base(f), title: f, onClick: () => send(f) })))} />` : null}
       <${Button} drop onClick=${() => { setText(null); call("shellx.compare_browse", field); }}>Browse…<//>
-    </span>`;
+    </span>
+    ${note ? html`<div class="sxc-wide"><${Note} kind="warn">${note}<//></div>` : null}`;
 }
 
 function Pair({ row, part, names }) {
@@ -37,9 +40,9 @@ function Pair({ row, part, names }) {
     return () => clearTimeout(t);
   }, [row.id]);
   const size = (s) => (s ? s[0] + " x " + s[1] : "");
-  return html`<div class="sxc-pair">${["This project", "Other project"].map((w, i) => html`<figure key=${w}>
+  return html`<div class="sxc-pair">${["Project A", "Project B"].map((w, i) => html`<figure key=${w}>
       <div class="sxc-shot">${!got ? html`<${Spinner} />` : got[i] ? html`<img src=${got[i]} alt=${row.name + ", " + w} />`
-        : html`<span class="muted">Not in this one</span>`}</div>
+        : html`<span class="muted">Not in this project</span>`}</div>
       <figcaption><b>${w}</b>${part === "pictures" && size(i ? row.size_b : row.size_a) ? " (" + size(i ? row.size_b : row.size_a) + ")" : ""}
         <div class="small muted ellip" title=${names[i]}>${names[i]}</div></figcaption></figure>`)}</div>`;
 }
@@ -92,26 +95,29 @@ function CompareDialog({ close }) {
       <${Button} kind="primary" disabled=${!st.there || !picked.length || !!sx.job} onClick=${() => call("shellx.compare_run", picked)}>Compare<//>
       <${Button} onClick=${close}>Close<//>`}>
     <div class="sxc-folders">
-      <span class="lbl nw">This project</span><span class="mono small ellip sxc-path" title=${st.here}>${st.here}</span>
+      <span class="lbl nw">This Project (A)</span><span class="mono small ellip sxc-path" title=${st.here}>${st.here}</span>
       <span class="small muted nw sxc-ver">${st.version_here ? "Game " + st.version_here : ""}</span><span></span>
-      <${FolderRow} label="Other project" field="there" value=${st.there} version=${st.version_there} recent=${st.recent}
+      <${FolderRow} label="Project To Compare (B)" field="there" value=${st.there} version=${st.version_there} recent=${st.recent}
         title="Another extracted project of the same game." />
-      <${FolderRow} label="Stock for this one" field="stock_here" value=${st.stock_here} placeholder="Optional"
-        title=${{ head: "Stock for this one", lines: ["The game as it was sold, extracted with PAD, in the same version as this project.", "With it, PAD can say who made each change."] }} />
-      <${FolderRow} label="Stock for the other" field="stock_there" value=${st.stock_there} placeholder="Optional"
-        title=${{ head: "Stock for the other", lines: ["The game as it was sold, extracted with PAD, in the same version as the other project.", "If both projects have the same version, one stock project is enough."] }} />
+      <${FolderRow} label="Reference For (A) OPTIONAL*" field="stock_here" value=${st.stock_here} version=${st.version_stock_here}
+        note=${st.note_here} title="Stern's original game, in the same version as project (A)." />
+      <${FolderRow} label="Reference For (B) OPTIONAL*" field="stock_there" value=${st.stock_there} version=${st.version_stock_there}
+        note=${st.note_there} placeholder=${st.one ? (st.stock_here ? "Empty: PAD uses Reference For (A)" : "")
+          : st.version_there && st.version_here && st.version_there !== st.version_here ? "The versions differ: pick a " + st.version_there + " reference" : ""}
+        title="Stern's original game, in the same version as project (B)." />
+      <div class="small muted sxc-wide">${REF_NOTE}</div>
     </div>
     <div class="row sxc-kinds"><span class="lbl nw">Compare</span>${st.kinds.map((k) => html`<${Check} key=${k.key} label=${k.label}
       checked=${k.ready && !!on[k.key]} disabled=${!k.ready} title=${k.ready ? undefined : NOT_YET}
       onChange=${(v) => setOn({ ...on, [k.key]: v })} />`)}</div>
-    ${!res ? html`<div class="empty small sxc-fill">Pick another project and press Compare. Nothing in either project is changed.</div>` : html`
+    ${!res ? html`<div class="empty small sxc-fill">Pick a Project To Compare (B) and press Compare. Nothing in either project is changed.</div>` : html`
       <div class="row sxc-bar">
         <${Seg} value=${cur} onChange=${(v) => { setPart(v); setSel(null); setWho(""); }}
           options=${Object.keys(parts).map((k) => ({ value: k, label: TITLES[k] + " (" + parts[k].rows.length + ")" }))} />
         <${Select} value=${who} options=${whos} onChange=${setWho} width=${240} />
         <${Field} value=${find} onChange=${setFind} placeholder="Search" cls="grow" />
       </div>
-      <div class="small muted">${parts[cur].same} ${cur} are the same.${parts[cur].unread ? " " + parts[cur].unread + " could not be read." : ""}${res.stock ? "" : " Add a stock project to see who made each change."}</div>
+      <div class="small muted">${parts[cur].same} ${cur} are the same.${parts[cur].unread ? " " + parts[cur].unread + " could not be read." : ""}${res.stock ? "" : " Add a reference to see who made each change."}</div>
       <div class="sxc-body">
         <${Table} columns=${cols} rows=${rows} rowKey=${(r) => r.id} selected=${row && row.id} onSelect=${(r) => setSel(r.id)}
           cls="card sx-fill" resizable widths=${widths} onResize=${setWidths}

@@ -126,7 +126,7 @@ def test_each_scene_difference_is_named(make, change, key):
 def test_a_size_change_says_both_sizes(make):
     c = PC.Comparison(make("a"), make("b", _tree(scale=2.0)), kinds=["scenes"])
     texts = [d["text"] for d in c.scenes["rows"][0]["details"]]
-    assert "Size 64 x 32 here; 128 x 64 in the other" in texts
+    assert "Size 64 x 32 in A; 128 x 64 in B" in texts
 
 
 def test_comparing_and_the_report_write_nothing_in_a_project(make, tmp_path):
@@ -193,3 +193,58 @@ def test_the_window_lists_what_the_engine_found(make):
     got = json.loads(json.dumps(CompareMixin._cmp_result(c)))
     assert [r["what"] for r in got["parts"]["pictures"]["rows"]] == ["Other colors"]
     assert got["parts"]["scenes"]["rows"][0]["what"] == "1 difference" and got["stock"] is False
+
+
+def _versions(make, monkeypatch, **versions):
+    dirs = {n: make(n) for n in versions}
+    for n, ver in versions.items():
+        monkeypatch.setitem(FAKE, dirs[n], {"card_version": ver, "stock": {"status": "official" if n.startswith("ref") else "modified"}})
+    monkeypatch.setattr("pinball_decryptor.core.extract_source.read_extract_source", FAKE.get)
+    monkeypatch.setattr(PC.MT, "_game_folder", lambda f: "godzilla_le")
+    return dirs
+
+
+def test_a_reference_is_warned_of_never_refused(make, monkeypatch):
+    d = _versions(make, monkeypatch, a="1.16.0", b="1.17.0", ref16="1.16.0", ref17="1.17.0")
+    assert PC.reference_note(d["ref16"], d["a"], d["b"], "A") == ""
+    assert PC.reference_note("", d["a"], d["b"], "B") == ""
+    assert "1.16.0, but project (B) is 1.17.0" in PC.reference_note(d["ref16"], d["a"], d["b"], "B")
+    assert "project (A) itself" in PC.reference_note(d["a"], d["a"], d["b"], "A")
+    assert PC.Comparison(d["a"], d["b"], d["ref17"], d["ref16"]).pictures is not None
+
+
+def test_reference_b_is_filled_in_only_for_another_version(make, monkeypatch):
+    from pinball_decryptor.webui import shellx_compare as SC
+    d = _versions(make, monkeypatch, a="1.16.0", same="1.16.0", newer="1.17.0", ref16="1.16.0", ref17="1.17.0")
+    monkeypatch.setattr(SC, "off_loop", lambda _ctx, f: f())
+
+    class Win(SC.CompareMixin):
+        ctx = app = None
+        saved = {}
+
+        def __init__(self):
+            self.st = {"compare": {"here": d["a"], "there": d["same"], "stock_here": "", "stock_there": "", "result": None}}
+
+        def get(self, k):
+            return self.st[k]
+
+        def set(self, **kw):
+            self.st.update(kw)
+
+        def _settings(self):
+            return self.saved
+
+        def _cmp_folders(self):
+            return list(d.values())
+    w = Win()
+    w._cmp_stock(("here", "there"))
+    st = w.st["compare"]
+    assert (st["stock_here"], st["stock_there"], st["one"]) == (d["ref16"], "", True)
+    w.compare_set("stock_there", d["ref17"])             # a special use: taken, warned of, not kept for later
+    st = w.st["compare"]
+    assert st["stock_there"] == d["ref17"] and st["note_there"] and st["version_stock_there"] == "1.17.0"
+    w._cmp_keep(st)
+    assert w.saved[SC.SETTING]["stock"] == {"%s 1.16.0" % PC._title(d["a"]): d["ref16"]}
+    w.compare_set("there", d["newer"])
+    st = w.st["compare"]
+    assert (st["stock_here"], st["stock_there"], st["note_there"]) == (d["ref16"], d["ref17"], "")

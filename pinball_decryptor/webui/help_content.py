@@ -5574,11 +5574,13 @@ GENERAL_CONTENT = [
     ("Compare two projects",
      "**Project ▾ > Compare projects…** shows how the pictures and scenes of the open "
      "project differ from another project of the same game, side by side.\n\n"
-     "1. Pick the **Other project**.\n"
-     "2. Add a **stock** project (the game as it was sold, extracted with PAD) if you "
-     "have one. PAD can then say who made each change: you, the other project, or the "
-     "game's maker.\n"
-     "3. Tick what to compare and press **Compare**.\n\n"
+     "1. Pick the **Project To Compare (B)**. The open project is **(A)**.\n"
+     "2. Pick a **Reference For (A)** if you have one: an untouched extraction of "
+     "Stern's original game, in the same version as the project. PAD can then say who "
+     "made each change: A, B, both, or the game's maker.\n"
+     "3. Pick a **Reference For (B)** too if the two projects are not the same Stern "
+     "version.\n"
+     "4. Tick what to compare and press **Compare**.\n\n"
      "**Save report…** saves the list as a web page with the pictures in it. Nothing "
      "in either project is changed."),
     ("Moved to another PC?",

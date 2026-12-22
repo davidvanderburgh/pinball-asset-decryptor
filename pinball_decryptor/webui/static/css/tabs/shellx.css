@@ -728,6 +728,7 @@ html.bp-900 .cg-hero, html.bp-700 .cg-hero, html.bp-700 .cg-form { grid-template
 /* Project > Compare projects (shellx_compare.js) */
 .sx-compare { width: min(1240px, calc(100vw - 32px)); height: min(820px, calc(100vh - 80px)); }
 .sxc-folders { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px 10px; align-items: center; flex: 0 0 auto; }
+.sxc-wide { grid-column: 1 / -1; }
 .sxc-ver { min-width: 84px; }
 .sxc-btns { justify-content: flex-end; gap: 6px; }
 .sxc-kinds { flex-wrap: wrap; gap: 6px 18px; flex: 0 0 auto; }

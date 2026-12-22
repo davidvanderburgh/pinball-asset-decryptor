@@ -1891,6 +1891,7 @@
 "Convert the distro to WSL {} in PowerShell, then click 'Re-check' above the tabs:": "Convierte la distribución a WSL {} en PowerShell y luego haz clic en 'Volver a comprobar' sobre las pestañas:",
 "Convert {} now?": "¿Convertir {} ahora?",
 "Converted clips are kept, so a rebuild converts only what changed.": "Los clips convertidos se conservan, así que una recompilación convierte solo lo que cambió.",
+"**Use graphics card** converts clips faster on an NVIDIA graphics card. On by default for Stern Spike 2 only.": "**Usar tarjeta gráfica** convierte los clips más rápido en una tarjeta gráfica NVIDIA. Activado de forma predeterminada solo en Stern Spike 2.",
 "Copied {} mode{} into {} for {}.": "Se copiaron {} modo{} en {} para {}.",
 "Copies": "Copias",
 "Copies the whole card, sector for sector, into one file — a backup you can flash back later, open on the Partitions tab, or compare against another image. The card itself is only read from; nothing on it changes.": "Copia toda la tarjeta, sector a sector, en un solo archivo — una copia de seguridad que puedes volver a flashear, abrir en la pestaña Particiones o comparar con otra imagen. De la tarjeta solo se lee; no cambia nada en ella.",

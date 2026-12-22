@@ -786,7 +786,9 @@ HELP_CONTENT = {
                          "gets the bits its picture needs."}]},
             "- Too big? Build for a 16, 32 or 64 GB SD card on the Write tab; a build that "
             "won't fit says so before copying.\n"
-            "- Converted clips are kept, so a rebuild converts only what changed.",
+            "- Converted clips are kept, so a rebuild converts only what changed.\n"
+            "- **Use graphics card** converts clips faster on an NVIDIA graphics card. "
+            "On by default for Stern Spike 2 only.",
             "### Finding your original files\n"
             "Card built on another PC, or from oddly named files? **Best quality…** finds "
             "them by how they look, not by name or file type.",

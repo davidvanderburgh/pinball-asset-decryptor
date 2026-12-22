@@ -378,8 +378,8 @@ The **Convert** column says it before you build:
   picture needs instead. Build for a bigger SD card if they don't fit.
 - **Use graphics card** converts replacement clips on an NVIDIA graphics card,
   which takes about half to two thirds of the time. Clips the card can't match
-  still use the processor. It is on by default for Stern Spike 2 and off for
-  other games. Your choice is saved on this computer.
+  still use the processor. On by default for Stern Spike 2 only, and your
+  choice is saved on this computer.
 - **Best quality…** on the toolbar finds your original files for a card
   built elsewhere, by how they look, not by name.
 - **Check card…** lists the clips on any built card whose bitrate is low

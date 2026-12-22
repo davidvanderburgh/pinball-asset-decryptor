@@ -287,6 +287,26 @@ input[type=range] { accent-color: var(--accent); }
 /* a file from the desktop dragged over a row, a Browse… or a path that takes it (PAD-838) */
 .drop-on:not(.tr) { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 .tbl .tr.drop-on, .tbl .tr.drop-on:hover { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+/* PAD-2297 (js/core/dropmotion.js): while a file is over the window, everything that takes it lifts off the page, the one
+   under the file most; the dropped file's name flies to its row; the row is swept once when its replacement is set */
+.tbl .tr.takes-file, [data-drop] { transition: transform .18s ease-out, box-shadow .18s ease-out; }
+html[data-files="page"] .tbl .tr.takes-file, html[data-files="dialog"] .scrim .tbl .tr.takes-file { transform: translateY(-2px); border-bottom-color: transparent; }
+html[data-files="page"] .tbl .tr.takes-file::before, html[data-files="dialog"] .scrim .tbl .tr.takes-file::before { content: ""; position: absolute;
+  inset: 3px 5px 2px; z-index: -1; border-radius: 7px; background: var(--panel-3); box-shadow: 0 0 0 1px var(--line-2), 0 3px 6px rgba(0,0,0,.32); }
+html[data-files] .tbl .tr.takes-file.drop-on, html[data-files] .tbl .tr.takes-file.drop-on:hover { transform: translateY(-4px); background: transparent; box-shadow: none; z-index: 1; }
+html[data-files] .tbl .tr.takes-file.drop-on::before { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel-3); box-shadow: 0 0 0 2px var(--accent), 0 7px 14px rgba(0,0,0,.45); }
+html[data-files="page"] [data-drop]:not(:disabled), html[data-files="dialog"] .scrim [data-drop]:not(:disabled) { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--accent-line), 0 5px 10px rgba(0,0,0,.35); border-radius: 8px; }
+html[data-files] [data-drop] [data-drop]:not(:disabled) { transform: none; box-shadow: none; }
+.drop-ghost { position: fixed; left: 0; top: 0; z-index: 400; pointer-events: none; max-width: 280px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--accent);
+  background: var(--panel-3); color: var(--ink); font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 8px 20px rgba(0,0,0,.45); }
+.tbl .tr.row-set { isolation: isolate; }
+.tbl .tr.row-set::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(90deg, transparent, var(--accent-line) 60%, transparent) no-repeat -80% 0 / 45% 100%;
+  animation: row-sweep .75s ease-in-out; }
+@keyframes row-sweep { to { background-position: 180% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .tbl .tr.takes-file, [data-drop] { transition: none; transform: none !important; }
+  .tbl .tr.row-set::after { animation: none; background: var(--accent-soft); }
+}
 .tbl .c { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .tbl .num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 12.5px; }
 .tbl .picked { color: var(--ok); }

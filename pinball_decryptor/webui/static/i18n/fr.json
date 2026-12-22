@@ -13852,5 +13852,8 @@
 "**Play** plays only the part you keep.": "**Lire** ne joue que la partie que vous gardez.",
 "**As long as the original** makes the part the length of the sound it replaces.": "**Aussi long que l'original** donne à la partie la durée du son qu'elle remplace.",
 "**Use in this slot** saves the part in the project's **Cut songs** folder and makes it the sound's replacement. Your own file is not changed.": "**Utiliser dans cet emplacement** enregistre la partie dans le dossier **Cut songs** du projet et en fait le remplacement du son. Votre propre fichier n'est pas modifié.",
-"To change it later, open **Use part of a song…** on the same sound again.": "Pour la changer plus tard, rouvrez **Utiliser une partie d'un morceau…** sur le même son."
+"To change it later, open **Use part of a song…** on the same sound again.": "Pour la changer plus tard, rouvrez **Utiliser une partie d'un morceau…** sur le même son.",
+"Working while it runs": "Travailler pendant l’extraction",
+"The **Audio**, **Video**, **Images** and **Text** tabs open while Extract is still running. A file not ready yet shows as **Waiting…**, and you can already pick its replacement. Press **Play** on one to get its file next.": "Les onglets **Audio**, **Vidéo**, **Images** et **Texte** s’ouvrent pendant que l’extraction tourne encore. Un fichier pas encore prêt s’affiche **En attente…**, et vous pouvez déjà choisir son remplacement. Appuyez sur **Lire** sur l’un d’eux pour que son fichier passe en premier.",
+"**Write** needs a finished Extract. After a cancelled or failed one, run Extract again before building; an image built earlier can still be written.": "**Écrire** demande une extraction terminée. Après une extraction annulée ou échouée, relancez-la avant de construire ; une image construite plus tôt peut toujours être écrite."
 }

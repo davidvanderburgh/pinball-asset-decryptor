@@ -9,6 +9,7 @@ import { arrive, growFrom } from "../core/morph.js";
 import { LookRow } from "../core/look.js";
 import { testCol } from "../core/testtick.js";
 import { UnlockBox } from "../core/unlock_box.js";
+import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 
 // Load its own sheet once.
 const CSS_HREF = "/static/css/tabs/text_scenes.css";
@@ -430,6 +431,12 @@ export function ScenesPage({ colorsOpen = false, openColors, openFont } = {}) {
   const [listWithColors, setListWithColors] = useState(false);
   const wide = colorsOpen ? !listWithColors : wideOwn;
   const setWide = (v) => (colorsOpen ? setListWithColors(!v) : setWideOwn(v));
+  const [wipeOn, setWipeOn] = useWipeOn("scenes");
+  // the original is drawn only while this page shows the wipe
+  useEffect(() => {
+    call("text_scenes.set_wipe", wipeOn);
+    return () => { if (wipeOn) call("text_scenes.set_wipe", false); };
+  }, [wipeOn]);
   const [playFrame, setPlayFrame] = useState(0); // the frame a playback is on
   useEffect(() => { if (!s.tree_play) setPlayFrame(0); }, [s.tree_play]);
   const [split, setSplit] = useState(loadSplit);
@@ -522,6 +529,10 @@ export function ScenesPage({ colorsOpen = false, openColors, openFont } = {}) {
     openMenu({ x: e.clientX, y: e.clientY }, items);
   };
   const editor = !!(s.tree && s.tree_view);
+  // PAD-2298: a mode's own screen, laid out here, is not one of the game's: nothing to compare it with
+  const noWipe = s.mode_layout && s.mode_layout.scene_dir === s.sel
+    ? "This screen belongs to your own mode, so there is no original to compare it with." : "";
+  const wiping = wipeOn && !noWipe && !s.preparing;
   // PAD-468: the arrows stay with nothing typed (every line of text, in turn)
   const searching = !!(s.search || "").trim();
   const find = s.find && (searching || s.find.n) ? s.find : null;
@@ -600,6 +611,7 @@ export function ScenesPage({ colorsOpen = false, openColors, openFont } = {}) {
           style=${`--ar:${stage[0] / stage[1]};--z:${zoom.zoom}`}>
           ${s.preparing ? html`<${Preparing} p=${s.preparing} />`
             : editor && s.tree_play ? html`<${TreePlayer} s=${s} onFrame=${setPlayFrame} />`
+            : wiping && (s.frames || []).length ? html`<${WipeView} s=${s} />`
             : editor ? html`<${TreeCanvas} s=${s} />` : html`<${Preview} s=${s} tip=${tips.preview} />`}
         </div>
         <div class="scenes-stagebar">
@@ -607,6 +619,10 @@ export function ScenesPage({ colorsOpen = false, openColors, openFont } = {}) {
             title=${wide ? "Show the scene list" : "Hide the scene list: more room for the preview"}
             onClick=${() => setWide(!wide)}>${wide ? "Show list" : "Hide list"}<//>
           <${ZoomControls} z=${zoom} />
+          ${s.preparing || !s.sel ? null : html`<${WipeSwitch} on=${wipeOn} onChange=${setWipeOn} why=${noWipe}
+            plain=${editor ? "Edit" : "Preview"}
+            plainTip=${editor ? "Shows the scene as you have it. Click a part of it to change it." : "Shows the scene as you have it."}
+            wipeTip="Lays your version over the original scene. Drag the line to compare them." />`}
           ${s.preparing ? html`<span class="grow"></span>`
             : editor ? html`<${TreeActions} t=${s.tree_view} /><span class="grow"></span>
               ${s.tree_live ? html`<span class=${cx("chip sm tree-live-chip", s.tree_live.kind === "live" ? "ok" : "warn")}
@@ -663,7 +679,7 @@ export function ScenesPage({ colorsOpen = false, openColors, openFont } = {}) {
 function Preparing({ p }) {
   const pct = p.total ? Math.round((100 * p.cur) / p.total) : 0;
   return html`<div class="scenes-preparing" role="status" aria-live="polite">
-    <div class="scenes-shimmer"></div>
+    <div class="scenes-shimmer skel-sweep"></div>
     <div class="scenes-prep-body">
       <div class="row" style="gap:10px"><${Spinner} /><span class="h2">Getting the scene editor ready</span></div>
       <p class="small muted">This project was extracted before the scene editor existed, so its scenes are being read off the card once (about ten seconds). The list on the left already works.</p>
@@ -675,7 +691,7 @@ function Preparing({ p }) {
 
 // While a picture is being drawn: the canvas keeps its shape and says so.
 function Drawing({ label }) {
-  return html`<div class="scenes-drawing" role="status"><div class="scenes-shimmer"></div>
+  return html`<div class="scenes-drawing" role="status"><div class="scenes-shimmer skel-sweep"></div>
     <span class="row small" style="gap:8px"><${Spinner} />${label || "Drawing the scene…"}</span></div>`;
 }
 
@@ -1586,35 +1602,42 @@ function TreePlayer({ s, onFrame }) {
   const [shown, setShown] = useState(false);
   const [filling, setFilling] = useState(true);    // holding until frames are ready ahead
   const cvRef = useRef(null);
+  const origRef = useRef(null);                      // PAD-2298: the unedited scene's frames, for the wipe
+  const wipe = useWipe("Compare the original scene with yours");
+  const orig = play.orig || null;
   const imgs = useRef(new Map());                    // frame file -> its Image, loading
   const playRef = useRef(play);
   playRef.current = play;
   useEffect(() => {
-    for (const src of play.srcs || []) {
+    for (const src of [...(play.srcs || []), ...((orig && orig.srcs) || [])]) {
       if (src && !imgs.current.has(src)) {
         const im = new Image();
         im.src = mediaUrl(src);
         imgs.current.set(src, im);
       }
     }
-  }, [play.srcs]);
+  }, [play.srcs, orig && orig.srcs]);
   useEffect(() => {
     let i = 0;
     let fill = true;                                // start (and after a stall) on a full buffer
     const t0 = performance.now();
     const fps = play.fps || 30;
     const ms = Math.max(15, Math.round(1000 / fps));
-    const ready = (p, k) => {                       // frame k drawn and loaded (or failed)
+    const readyIn = (p, k) => {                     // frame k drawn and loaded (or failed)
       const want = (p.map || [])[k];
       if (want == null) return false;
       const src = (p.srcs || [])[want] || "";
       const im = src ? imgs.current.get(src) : null;
       return !src || !!(im && im.complete && im.naturalWidth > 0);
     };
-    const paint = (p, k) => {                       // frame k on the canvas
+    const ready = (p, k) => readyIn(p, k) && (!p.orig || readyIn(p.orig, k));
+    const paint = (p, k) => {                       // frame k on the canvas, and the original's on its own
+      paintOn(cvRef.current, p, k);
+      if (p.orig) paintOn(origRef.current, p.orig, k);
+    };
+    const paintOn = (cv, p, k) => {
       const src = (p.srcs || [])[p.map[k]] || "";
       const im = src ? imgs.current.get(src) : null;
-      const cv = cvRef.current;
       if (im && cv) {                               // (a frame that failed to draw: skipped)
         if (cv.width !== im.naturalWidth || cv.height !== im.naturalHeight) {
           cv.width = im.naturalWidth;
@@ -1658,12 +1681,69 @@ function TreePlayer({ s, onFrame }) {
     }, ms);
     return () => clearInterval(timer);
   }, [play.run, play.fps, play.frames]);
-  return html`<div class="scenes-canvas tree-canvas" style=${`background:${s.bg_rgb || "#101014"};aspect-ratio:${W} / ${H}`}>
+  return html`<div class="scenes-canvas tree-canvas" style=${`background:${s.bg_rgb || "#101014"};aspect-ratio:${W} / ${H};${wipe.style}`}>
     <canvas class="tree-frame" ref=${cvRef} style=${shown ? "" : "visibility:hidden"}></canvas>
+    ${orig ? html`<canvas class="tree-frame wipe-before sc-before" ref=${origRef}
+      style=${`background:${s.bg_rgb || "#101014"};${shown ? "" : "visibility:hidden"}`}></canvas>` : null}
+    ${orig && shown ? html`<${WipeCover} wipe=${wipe} cls="sc-cover" right="Yours" />` : null}
     ${shown ? null : html`<${Drawing} label="Drawing the frames…" />`}
     <div class="tree-playing small">${filling && !play.done
       ? `Getting frames ready… ${(play.map || []).length} of ${play.frames}`
       : `Frame ${f + 1} of ${play.frames}`}</div>
+  </div>`;
+}
+
+// Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z anywhere on the page, not only with the preview focused
+// (PAD-283: after a click on Draw 1:1 or any side-panel button the preview has no focus).
+// A text box keeps its own undo; a dialog or another tab is left alone.
+function useUndoKeys(box, flush) {
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      const redo = k === "y" || (k === "z" && e.shiftKey);
+      if (k !== "z" && !redo) return;
+      const el = e.target;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (!box.current || !box.current.getClientRects().length || document.querySelector(".scrim")) return;
+      e.preventDefault();
+      if (flushRef.current) flushRef.current();
+      call(redo ? "text_scenes.tree_redo" : "text_scenes.tree_undo");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}
+
+// PAD-2298: the scene as the project has it with the unedited one over it, cut off at a line the
+// user drags.  To look at only: no picking or moving here, so a drag is always the line's.
+function WipeView({ s }) {
+  const box = useRef(null);
+  const wipe = useWipe("Compare the original scene with yours");
+  useUndoKeys(box);
+  const t = s.tree_view;
+  const frames = s.frames || [], orig = s.orig_frames || [];
+  const both = orig.length > 0 && orig.length === frames.length;
+  const got = useLoaded(both ? [...frames, ...orig] : null, s.sel);      // swapped in together
+  const srcs = got && got.key === s.sel ? got.srcs : null;
+  const n = srcs ? srcs.length / 2 : 0;
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    setI(0);
+    if (n < 2) return undefined;
+    const ms = Math.max(10, Math.round(1000 / Math.max(1, Number(s.fps) || 12)));
+    const timer = setInterval(() => setI((k) => (k + 1) % n), ms);
+    return () => clearInterval(timer);
+  }, [srcs, n, s.fps]);
+  const bg = `background:${s.bg_rgb || "#101014"}`;
+  const ar = t && t.stage ? `;aspect-ratio:${t.stage[0]} / ${t.stage[1]}` : "";
+  return html`<div class="scenes-canvas tree-canvas" ref=${box} style=${`${bg}${ar};${wipe.style}`}>
+    ${srcs ? srcs.map((p, k) => html`<img key=${p} src=${mediaUrl(p)} alt="" draggable="false" class=${k >= n ? "wipe-before sc-before" : ""}
+        style=${`${k >= n ? bg : ""}${k % n === i ? "" : ";display:none"}`} />`)
+      : html`<img src=${mediaUrl(frames[0])} alt="" draggable="false" /><${Drawing} label="Drawing the original…" />`}
+    ${srcs ? html`<${WipeCover} wipe=${wipe} cls="sc-cover" right="Yours" />` : null}
   </div>`;
 }
 
@@ -1865,27 +1945,7 @@ function TreeCanvas({ s }) {
       call("text_scenes.tree_delete", multi ? sels : [p.id]);
     }
   };
-  // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z anywhere on the page, not only with the preview focused
-  // (PAD-283: after a click on Draw 1:1 or any side-panel button the preview has no focus).
-  // A text box keeps its own undo; a dialog or another tab is left alone.
-  const flushRef = useRef(flushNudge);
-  flushRef.current = flushNudge;
-  useEffect(() => {
-    const onKey = (e) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-      const k = e.key.toLowerCase();
-      const redo = k === "y" || (k === "z" && e.shiftKey);
-      if (k !== "z" && !redo) return;
-      const el = e.target;
-      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
-      if (!box.current || !box.current.getClientRects().length || document.querySelector(".scrim")) return;
-      e.preventDefault();
-      flushRef.current();
-      call(redo ? "text_scenes.tree_redo" : "text_scenes.tree_undo");
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useUndoKeys(box, flushNudge);
 
   // what is moved by hand: the drag under way, then edits not yet drawn (on the picture) or
   // not yet in the outlines the page was sent (on the outline)

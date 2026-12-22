@@ -88,6 +88,18 @@ def snapshot_path(assets_dir, rel):
     return p if os.path.isfile(p) else None
 
 
+def pristine_path(assets_dir, path):
+    """The file to read for *path* as it came off the card: its snapshot when
+    the project replaced it, else *path* itself."""
+    try:
+        rel = os.path.relpath(path, assets_dir)
+    except ValueError:                                  # another drive
+        return path
+    if rel.split(os.sep)[0] == os.pardir:
+        return path
+    return snapshot_path(assets_dir, rel.replace(os.sep, "/")) or path
+
+
 def snapshot_rels(assets_dir):
     """Set of ``/``-separated rel paths that have a snapshot under ``.orig/``."""
     out = set()

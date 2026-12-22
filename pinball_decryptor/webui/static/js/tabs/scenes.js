@@ -2,7 +2,8 @@
 // editor.  Python: webui/tabs/scenes.py (ns "scenes": which project shows) and
 // webui/text_scenes.py (ns "text_scenes": the scenes themselves, ScenesPage).
 
-import { html, useState, useEffect, PageHead, Empty, Spinner, Select, Note, Button, call } from "../core/ui.js";
+import { html, useState, useEffect, PageHead, Empty, Select, Note, Button, call } from "../core/ui.js";
+import { SkelBody } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { SetPicker } from "../core/image_sets.js";
 import { ScenesPage, ScenesActions } from "./text_scenes.js";
@@ -149,7 +150,7 @@ function SternScenes({ p, s }) {
   } else if (p.empty === "unavailable") {
     body = html`<${Empty} title="The scenes could not open" icon="warn">The details are in the session log.<//>`;
   } else if (!s.alive) {
-    body = html`<div class="row scenes-opening"><${Spinner} /><span class="muted">Opening the scenes…</span></div>`;
+    body = html`<${SkelBody} ns="scenes" text="Opening the scenes…" />`;
   } else {
     body = html`<${ScenesPage} colorsOpen=${colors || fontOn} openColors=${openColors} openFont=${() => setFont(true)} />`;
   }

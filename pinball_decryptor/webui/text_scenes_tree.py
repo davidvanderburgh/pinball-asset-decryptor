@@ -305,7 +305,7 @@ class TreeEditMixin:
         new_scene = card != self._tshown_card
         state = {"tree": True, "animated": False, "screens": []}
         if new_scene:
-            state.update(frames=[], tree_layers=None, tree_loading=True, tree_busy=False,
+            state.update(frames=[], orig_frames=[], tree_layers=None, tree_loading=True, tree_busy=False,
                          can_save=False, can_video=False, canvas_msg="")
         elif not quiet:
             state.update(tree_busy=True)
@@ -323,6 +323,10 @@ class TreeEditMixin:
                "colors": self._pending_colors(card), "tmp": self._tmpdir(),
                "cache": self._tcache, "assets": self.assets_dir,
                "pictures": self._tree_pictures(), "sizes": self._tree_sizes()}
+        if self._wipe_on(card):
+            job["orig"] = self._wipe_still(card, stock, frame, job["view"], pins=pins,
+                                           show=peek, force=force, through=through,
+                                           unveil=unveil, hidden=gone)
         with self._tlock:
             self._tjob = job
             start = not self._trunning
@@ -704,8 +708,12 @@ class TreeEditMixin:
                "pictures": self._tree_pictures(), "sizes": self._tree_sizes(),
                "view": self._machine_view(), "as_made": self._as_made(),
                "tmp": self._tmpdir(), "assets": self.assets_dir, "cache": self._tcache}
+        if self._wipe_on(card):
+            job["orig"] = self._wipe_play(card, stock)
         self.set(tree_play={"run": "p%d" % id(state), "fps": fps, "frames": frames,
-                            "map": [], "srcs": [], "done": False})
+                            "map": [], "srcs": [], "done": False,
+                            # PAD-2298: the same frames of the unedited scene, for the wipe
+                            "orig": {"map": [], "srcs": []} if job.get("orig") else None})
         threading.Thread(target=self._play_draw, args=(state, job), daemon=True,
                          name="scene-play").start()
         return True
@@ -714,57 +722,75 @@ class TreeEditMixin:
         import time
         from ..plugins.stern import scene_eval, scene_render
         s = self._PLAY_SCALE
-        w, h = job["man"]["stage"][0], job["man"]["stage"][1]
-        small = dict(job["man"], stage=[round(w * s), round(h * s)] + list(job["man"]["stage"][2:]))
         shrink = (s, 0.0, 0.0, s, 0.0, 0.0)
+
+        def track(name, man, **look):
+            w, h = man["stage"][0], man["stage"][1]
+            return {"name": name, "man": man, "look": look, "srcs": [], "map": [], "prev": None,
+                    "small": dict(man, stage=[round(w * s), round(h * s)] + list(man["stage"][2:])),
+                    "inks": {}}      # every line of text laid out once for the whole play
+
+        def draw(t, f, unveil, hidden, tries):
+            draws = scene_eval.draw_list(t["man"], f, pins=job["pins"], play=True,
+                                         unveil=unveil, hidden=hidden)
+            draws = _with_tries(draws, tries)
+            if t["prev"] is None or not scene_eval._same(draws, t["prev"]):
+                t["prev"] = draws
+                scaled = [dict(d, m=scene_eval.compose(shrink, d["m"])) for d in draws]
+                img = scene_render.render_tree(
+                    job["assets"], t["small"], draws=scaled, background=job["bg"],
+                    sizes=job["sizes"], inks=t["inks"], view=job.get("view"), **t["look"])
+                path = os.path.join(job["tmp"], "%s_%d.png" % (t["name"], len(t["srcs"])))
+                if img is not None:
+                    img.save(path, compress_level=1)
+                t["srcs"].append(path if img is not None else "")
+            t["map"].append(len(t["srcs"]) - 1)
+
         tag = "p%d" % id(state)                     # = tree_play's "run"
-        srcs, index, last, prev = [], [], 0.0, None
-        inks = {}                    # every line of text laid out once for the whole play
+        main = {"srcs": [], "map": []}
+        o, orig = job.get("orig"), None
+        last = 0.0
         try:
             if self._fonts is None:
                 from ..plugins.stern import fontrender as fr
                 self._fonts = fr.load_fonts(job["assets"])
+            main = track(tag, job["man"], fonts=self._fonts, colors=job["colors"],
+                         text_edits=job["text_edits"], cache=job["cache"],
+                         pictures=job["pictures"], as_made=job.get("as_made", False))
+            if o:
+                orig = track(tag + "o", o["man"], cache={}, **self._wipe_looks())
             # each frame drawn as soon as it is worked out (a held stretch is drawn once), so
             # the first is on the page at once, not after the whole timeline is (PAD-261:
             # Godzilla's credits waited ~5 s for all 120)
             for f in range(1, job["frames"] + 1):
                 if state["cancel"]:
                     return
-                draws = scene_eval.draw_list(job["man"], f, pins=job["pins"], play=True,
-                                             unveil=job["unveil"], hidden=job["hidden"])
-                draws = _with_tries(draws, job.get("tries"))
-                if prev is None or not scene_eval._same(draws, prev):
-                    prev = draws
-                    scaled = [dict(d, m=scene_eval.compose(shrink, d["m"])) for d in draws]
-                    img = scene_render.render_tree(
-                        job["assets"], small, draws=scaled, fonts=self._fonts,
-                        background=job["bg"], colors=job["colors"],
-                        text_edits=job["text_edits"], cache=job["cache"],
-                        pictures=job["pictures"], sizes=job["sizes"], inks=inks,
-                        view=job.get("view"), as_made=job.get("as_made", False))
-                    path = os.path.join(job["tmp"], "%s_%d.png" % (tag, len(srcs)))
-                    if img is not None:
-                        img.save(path, compress_level=1)
-                    srcs.append(path if img is not None else "")
-                index.append(len(srcs) - 1)
+                draw(main, f, job["unveil"], job["hidden"], job.get("tries"))
+                if orig:
+                    draw(orig, min(f, o["frames"]), job["unveil"], o["hidden"], o["tries"])
                 now = time.time()
                 if f == 1 or now - last > 0.4 or f == job["frames"]:
                     last = now
-                    self.ctx.loop.post(self._play_publish, state, list(index), list(srcs),
-                                       f == job["frames"])
+                    self.ctx.loop.post(self._play_publish, state, list(main["map"]),
+                                       list(main["srcs"]), f == job["frames"],
+                                       orig and {"map": list(orig["map"]),
+                                                 "srcs": list(orig["srcs"])})
         except Exception:                            # noqa: BLE001
             if state["cancel"]:
                 return                               # stopped (a close drops the folder)
             log.exception("scene play")
-            self.ctx.loop.post(self._play_publish, state, list(index), list(srcs), True)
+            n = len(orig["map"]) if orig else len(main["map"])
+            self.ctx.loop.post(self._play_publish, state, list(main["map"])[:n],
+                               list(main["srcs"]), True,
+                               orig and {"map": list(orig["map"]), "srcs": list(orig["srcs"])})
 
-    def _play_publish(self, state, index, srcs, done):
+    def _play_publish(self, state, index, srcs, done, orig=None):
         if state is not self._tplay or state["cancel"]:
             return
         cur = dict(self.store.get(self.ns, "tree_play") or {})
         if not cur:
             return
-        cur.update(map=index, srcs=srcs, done=done)
+        cur.update(map=index, srcs=srcs, done=done, orig=orig)
         self.set(tree_play=cur)
 
     # ------------------------------------------------------------------
@@ -881,6 +907,8 @@ class TreeEditMixin:
             paths[key] = path
         if "full" not in paths:
             return None, {}
+        if job.get("orig"):
+            paths["orig"] = self._wipe_draw(job)     # PAD-2298
         return parts["full"], paths
 
     def _tree_see(self, job):
@@ -917,7 +945,9 @@ class TreeEditMixin:
         if job["sel"] is not None and all(k in paths for k in ("under", "sel", "over")):
             layers = {"node": job["sel"], "under": paths["under"], "sel": paths["sel"],
                       "over": paths["over"]}
-        self.set(frames=[full] if full else [], tree_layers=layers, tree_busy=False,
+        orig = paths.get("orig")
+        self.set(frames=[full] if full else [], orig_frames=[orig] if orig else [],
+                 tree_layers=layers, tree_busy=False,
                  tree_loading=False, tree_img_rev=job["rev"], can_save=img is not None,
                  tree_see=see or {},
                  # PAD-365: a scene that moves exports as a video
@@ -926,7 +956,7 @@ class TreeEditMixin:
         keep = {os.path.basename(p) for p in paths.values()}
         tmp = self._tmpdir()
         for name in os.listdir(tmp):
-            if name.startswith("t") and name not in keep:
+            if name.startswith(("t", "orig_")) and name not in keep:
                 try:
                     os.remove(os.path.join(tmp, name))
                 except OSError:

@@ -507,7 +507,7 @@ def _layout_edit(layout_edits, text):
 
 def render_layout(assets_dir, layout, fonts=None, frame=0, background=None,
                   colors=None, state=0, group=None, layout_edits=None,
-                  text_edits=None, view=None):
+                  text_edits=None, view=None, pictures=None):
     """Composite *layout* into an RGB ``PIL.Image``, or ``None`` if nothing
     could be drawn.  Pass *fonts* (``fontrender.load_fonts`` output) to render
     many scenes without re-reading the glyph manifest each time, and *frame* to
@@ -561,7 +561,8 @@ def render_layout(assets_dir, layout, fonts=None, frame=0, background=None,
         rel = seq[frame % len(seq)] if seq else sp.get("image")
         if not rel:
             continue
-        path = os.path.join(assets_dir, "images", *rel.split("/"))
+        path = ((pictures or {}).get(rel) or {}).get("path") \
+            or os.path.join(assets_dir, "images", *rel.split("/"))
         try:
             img = Image.open(path).convert("RGBA")
         except (OSError, ValueError):

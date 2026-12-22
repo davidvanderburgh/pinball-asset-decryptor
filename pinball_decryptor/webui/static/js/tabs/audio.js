@@ -6,6 +6,7 @@
 
 import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, Button, Field, Select, Seg, Check, Card, Chip,
   Note, Table, useLanding, Modal, openMenu, tip, Icon, PageHead, Spinner, mediaUrl, call, cx, Twist } from "../core/ui.js";
+import { skelRows } from "../core/skeleton.js";
 import { useNs, useEvent, state } from "../core/store.js";
 import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
 import { OriginalsWindow } from "./originals.js";
@@ -1244,8 +1245,8 @@ export default function AudioTab() {
   const selRel = sel.find((k) => index.has(k) && !String(k).startsWith("::dupgrp::")) || null;
   const cur = s.cur;
 
-  const empty = html`<div class=${cx("aud-empty", (s.scanning || s.dup_scanning) && "busy")}>
-    ${s.scanning || s.dup_scanning ? html`<${Spinner} />` : null}<span class="wrap">${s.empty || ""}</span></div>`;
+  const empty = s.scanning || s.dup_scanning ? skelRows(s.empty || "Scanning for audio files…")
+    : html`<div class="aud-empty"><span class="wrap">${s.empty || ""}</span></div>`;
 
   const repActions = html`
     <${Button} drop size="sm" disabled=${!cur} onClick=${() => landing.land(selRel, call("audio.choose_selected"))}>Choose…<//>

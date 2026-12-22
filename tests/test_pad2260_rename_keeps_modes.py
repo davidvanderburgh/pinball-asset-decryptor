@@ -451,3 +451,12 @@ def test_the_lines_the_app_writes_are_the_ones_it_reads(tmp_path, monkeypatch):
     got = mode_log.replay(assets)[0][slot_rename.sound_id(OLD)]
     assert set(got) == {2} and got[2]["file"] == "m2.wav" and got[2]["db"] == -4
     assert [t[0] for t in got[2]["turns"]] == ["m2t2.wav"]
+
+
+def test_the_answer_stays_in_its_project(tmp_path):
+    """The note of what was answered is about this project's log: another project asks for itself."""
+    from pinball_decryptor.core import project_carry
+    src = {slot_rename.LET_GO_KEY: {"at": "2026-12-20 10:00:00", "gone": []}}
+    tgt = {}
+    project_carry.apply_sections(src, tgt, str(tmp_path), [])
+    assert slot_rename.LET_GO_KEY not in tgt

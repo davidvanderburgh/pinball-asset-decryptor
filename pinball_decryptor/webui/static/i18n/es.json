@@ -13595,7 +13595,7 @@
 "Select a stock (unmodified) extract to compare against (optional)": "Elige una extracción original (sin modificar) para comparar (opcional)",
 "The build this item really is, read from the card's own update index (it survives renamed files). A ~ marks a filename guess — an older extract, or a card whose index can't be read. Fields {} and {} should show the same new version. A card modded outside this app often reports no version at all, which is normal.": "La compilación que este elemento es en realidad, leída del propio índice de actualización de la tarjeta (sobrevive a archivos renombrados). Una ~ marca una suposición por el nombre de archivo: una extracción antigua, o una tarjeta cuyo índice no se puede leer. Los campos {} y {} deberían mostrar la misma versión nueva. Una tarjeta modificada fuera de esta app a menudo no indica ninguna versión, lo cual es normal.",
 ", Save / load / find lost music modes": ", Guardar / cargar / buscar modos de música perdidos",
-"A card you built with the music modes still has them: extract that card into a new folder and they come back with it.": "Una tarjeta que creaste con los modos de música aún los tiene: extrae esa tarjeta en una carpeta nueva y volverán con ella.",
+"A card you built with the music modes can bring them back too: extract that card into a new folder and look at its sounds.": "Una tarjeta que creaste con los modos de música también puede devolverlos: extrae esa tarjeta en una carpeta nueva y mira allí sus sonidos.",
 "Choose the folder they are in now?": "¿Elegir la carpeta en la que están ahora?",
 "Choose the folder your music files are in": "Elige la carpeta donde están tus archivos de música",
 "Find lost music modes": "Buscar modos de música perdidos",

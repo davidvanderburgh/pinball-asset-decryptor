@@ -264,8 +264,8 @@ _CAT_DISP = {"music": "Music", "sfx": "Sound FX", "callouts": "Callouts"}
 _NO_LOST_MODES = (
     "No lost music modes were found.\n\nThe app looked in this project's settings and in its log. "
     "If the sounds had music modes in another project folder, open that folder and look there.\n\n"
-    "A card you built with the music modes still has them: extract that card into a new folder and "
-    "they come back with it.")
+    "A card you built with the music modes can bring them back too: extract that card into a new "
+    "folder and look at its sounds.")
 _REQ_TIP = ("How many of the game code's sound requests play this sound. The "
             "game's code asks for a sound by its request number, and each "
             "request plays one or more sounds. None = no request plays it: "

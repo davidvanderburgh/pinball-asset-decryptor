@@ -16,4 +16,4 @@
 .mg-picks { display: flex; flex-direction: column; gap: 2px; max-height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
 .mg-pick { padding: 3px 0; }
 .mg-where { margin-left: 8px; }
-.modes-list > .hd { gap: 6px; }   /* the folder button and New mode on one line */
+.modes-list > .hd { gap: 4px; }   /* the sort button, the folder button and New mode on one line */

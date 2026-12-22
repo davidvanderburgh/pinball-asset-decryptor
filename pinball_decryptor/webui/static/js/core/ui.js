@@ -57,6 +57,7 @@ const P = {
   x: "M6 6l12 12M18 6L6 18",
   down: "M6 9l6 6 6-6",
   up: "M6 15l6-6 6 6",
+  sort: "M8 5v14M4 15l4 4 4-4M16 19V5M12 9l4-4 4 4",
   right: "M9 6l6 6-6 6",
   left: "M15 6l-6 6 6 6",
   edit: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4",

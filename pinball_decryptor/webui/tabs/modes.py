@@ -43,6 +43,7 @@ from ..modes_reading import TitleReadMixin
 from ..modes_stock_remap import StockRemapMixin
 from ..modes_stock_rewrite import StockRewriteMixin   # item 161
 from ..modes_check import GameCheckMixin
+from ..modes_order import ModesOrderMixin
 from ..modes_sheet import RulesSheetMixin     # PAD-664
 from ..modes_how import HowItWorksMixin       # PAD-1064
 from ..modes_tryit import TryItMixin
@@ -263,7 +264,7 @@ def _show_name(sh, reading, num):
 
 
 class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
-               RulesSheetMixin, HowItWorksMixin, TabService):
+               RulesSheetMixin, HowItWorksMixin, ModesOrderMixin, TabService):
     ns = "modes"
     key = "Modes"
     label = "Modes"
@@ -459,6 +460,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._init_check()
         self._init_reading()
         self._init_sheet()
+        self._init_order()
         self._init_how()
         self.set(coop_on=False, coop_locked=False, coop_note="", coop_note_kind="", coop_shown=False,   # PAD-1017
                  coop_awards_ok=False,

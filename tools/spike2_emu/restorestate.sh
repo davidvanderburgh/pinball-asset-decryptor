@@ -607,6 +607,16 @@ awk '\$5 != "/" && \$5 != "/proc" && \$5 != "/dev" && \$5 != "/dev/pts" { print 
     [ -n "\$PAD_NS_KEEP" ] && [ "\$mp" = "\$PAD_NS_KEEP" ] && continue
     [ -n "\$PAD_NS_KEEP_ROOT" ] && [ "\$mp" = "\$PAD_NS_KEEP_ROOT" ] && continue
     grep -qxF -- "\$mp" "$NSKEEP" 2>/dev/null && continue
+    # A MOUNT THAT A KEPT PATH LIVES UNDER STAYS TOO (PAD-2281): umount -l takes
+    # everything below with it, so sweeping the data disk the rig sits on
+    # (/mnt/wsl/paddata) took the rootfs away and every load there died with
+    # "Unable to mount <root>: No such file or directory".
+    for k in "$R" "\$PAD_NS_KEEP" "\$PAD_NS_KEEP_ROOT"; do
+        case "\$k/" in "\$mp"/*) continue 2 ;; esac
+    done
+    while IFS= read -r k; do
+        case "\$k/" in "\$mp"/*) continue 2 ;; esac
+    done < "$NSKEEP"
     umount -l "\$mp" 2>/dev/null
 done
 umount -l /proc 2>/dev/null

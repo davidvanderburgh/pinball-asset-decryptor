@@ -3,6 +3,7 @@
 
 import { html, useState, useEffect, useRef, Button, Field, Select, Check, Note, Empty, call, mediaUrl, tip, cx }
   from "../core/ui.js";
+import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 
 const CSS_HREF = "/static/css/tabs/godot_scenes.css";
 if (typeof document !== "undefined" && !document.querySelector(`link[href="${CSS_HREF}"]`)) {
@@ -52,9 +53,26 @@ function SceneList({ g }) {
 
 const GODOT_API = { select: "scenes.g_select", move: "scenes.g_move", box: "scenes.g_box" };
 
+// PAD-2298: which view the stage was left in.  Python draws the original only while the wipe is on
+export function useStageWipe(rpc) {
+  const [on, set] = useWipeOn("scenes");
+  useEffect(() => { call(rpc, on); }, [on]);
+  return [on, set];
+}
+
+// the line over the stage: the file shown, and Edit | Wipe
+export function StageHead({ path, wipe, onWipe }) {
+  return html`<div class="gsc-head"><div class="muted small gsc-path">${path}</div>
+    <${WipeSwitch} on=${wipe} onChange=${onWipe} plain="Edit"
+      plainTip="Shows the scene as you have it. Click a part of it to change it."
+      wipeTip="Lays your version over the original scene. Drag the line to compare them." /></div>`;
+}
+
 // the picture, with a box over each item; the picked one can be dragged and resized.  The American Pinball page
 // (ap_screens.js) uses it too, with its own calls in *api*
-export function Stage({ g, api = GODOT_API }) {
+export function Stage({ g, api = GODOT_API, wiping = false }) {
+  const wipe = useWipe("Compare the original scene with yours");
+  const over = wiping && !!g.orig_img;
   const wrap = useRef(null);
   const [fit, setFit] = useState(1);
   const [drag, setDrag] = useState(null);        // {mode, sx, sy, box}
@@ -129,12 +147,14 @@ export function Stage({ g, api = GODOT_API }) {
   };
   const box = drag ? drag.cur : sel && sel.box;
   const css = (b) => `left:${(b[0] - ox) * fit}px;top:${(b[1] - oy) * fit}px;width:${b[2] * fit}px;height:${b[3] * fit}px`;
-  return html`<div class="gsc-stage" ref=${wrap} tabindex="0" onKeyDown=${key}>
-    <div class="gsc-canvas" style=${`width:${iw * fit}px;height:${ih * fit}px`} onMouseDown=${pick}>
+  return html`<div class="gsc-stage" ref=${wrap} tabindex=${over ? "-1" : "0"} onKeyDown=${over ? null : key}>
+    <div class="gsc-canvas" style=${`width:${iw * fit}px;height:${ih * fit}px;${wipe.style}`} onMouseDown=${over ? null : pick}>
       ${g.img ? html`<img src=${mediaUrl(g.img)} draggable="false" style=${`width:${iw * fit}px;height:${ih * fit}px`} />` : null}
       ${g.screen && (ox < 0 || oy < 0 || iw + ox > g.screen[0] || ih + oy > g.screen[1])
         ? html`<div class="gsc-screen" style=${css([0, 0, g.screen[0], g.screen[1]])} ...${tip("The edge of the screen.")}></div>` : null}
-      ${box ? html`<div class=${cx("gsc-sel", sel && sel.movable && "can")} style=${css(box)}
+      ${over ? html`<img class="wipe-before" src=${mediaUrl(g.orig_img)} draggable="false" />
+        <${WipeCover} wipe=${wipe} right="Yours" />` : null}
+      ${box && !over ? html`<div class=${cx("gsc-sel", sel && sel.movable && "can")} style=${css(box)}
           onMouseDown=${start("move")}>
         ${sel && sel.resizable ? ["tl", "tr", "bl", "br"].map((h) => html`<span key=${h} class=${"gsc-h " + h}
           onMouseDown=${start(h)}></span>`) : null}
@@ -206,6 +226,7 @@ export function GodotActions({ g }) {
 }
 
 export function GodotScenesPage({ g, empty, mfr }) {
+  const [wipe, setWipe] = useStageWipe("scenes.g_wipe");
   if (empty === "no_godot") {
     return html`<${Empty} title="No Godot project in this folder" icon="folder">
       This tab edits the scenes of games made with Godot. Tick Godot project on the Extract tab and extract again, and the
@@ -221,8 +242,8 @@ export function GodotScenesPage({ g, empty, mfr }) {
     <div class="gsc-body">
       <${SceneList} g=${g} />
       <div class="gsc-mid">
-        <div class="muted small gsc-path">${g.rel}</div>
-        <${Stage} g=${g} />
+        <${StageHead} path=${g.rel} wipe=${wipe} onWipe=${setWipe} />
+        <${Stage} g=${g} wiping=${wipe} />
         <div class="muted small">Scripts move some items when the game runs, so a few may sit elsewhere on the machine.</div>
       </div>
       <div class="gsc-side"><${Props} g=${g} /><${ItemTree} g=${g} /></div>

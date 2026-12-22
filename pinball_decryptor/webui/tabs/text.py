@@ -486,9 +486,10 @@ class TextTab(TabService):
         if rebuild_rows:
             self.set(rows=[self._row_view(r) for r in rows])
         elif changed:
-            for i in changed:
-                if 0 <= i < len(rows):
-                    self.set_item("rows", i, self._row_view(rows[i]))
+            with self.row_batch("rows"):
+                for i in changed:
+                    if 0 <= i < len(rows):
+                        self.set_item("rows", i, self._row_view(rows[i]))
         query = (self.text_search_var.get() or "").strip().lower()
         mode = self.text_change_filter_var.get()
         want_changed = (mode == "Changed") if mode in (

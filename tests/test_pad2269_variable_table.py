@@ -2,6 +2,11 @@
 other modes with a variable of the same name."""
 import json
 import os
+import pathlib
+import shutil
+import subprocess
+
+import pytest
 
 from pinball_decryptor.plugins.stern import block_modes as BM
 from tests.test_webui_modes import _project, _svc, preview_on  # noqa: F401 - a fixture
@@ -50,3 +55,25 @@ def test_the_table_drags_by_the_apps_own_grip_and_keeps_its_widths():
     table = js[js.index("function VarTable("):js.index("// PAD-1404: its menus - a name")]
     assert "col-grip" in table and "localStorage.setItem(VAR_COLS" in table
     assert "ed.varUses = b.var_uses" in js
+
+
+def test_a_title_sorts_the_view_and_rows_stay_put_while_edited():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("needs node")
+    mod = pathlib.Path(ROOT, "pinball_decryptor", "webui", "static", "js", "core", "colsort.js")
+    out = subprocess.run([node, "--input-type=module", "-e", """
+const { nextSort, sortedOrder, keepOrder } = await import("data:text/javascript," + encodeURIComponent(process.argv[1]));
+const id = (x) => x, a = nextSort(null, "name"), b = nextSort(a, "name");
+console.log(JSON.stringify([a, b, nextSort(b, "name"), nextSort(b, "reset"), nextSort(null, "shared", true),
+  sortedOrder(["b10", "B2", "", "a"], id, false), sortedOrder(["b10", "B2", "", "a"], id, true), sortedOrder(["b", "a"], null),
+  keepOrder([1, 0, 2], ["b", "a", "c"], ["b", "z", "c"]), keepOrder([1, 0], ["b", "a"], ["b", "a", "new"]),
+  keepOrder([1, 0, 2], ["b", "a", "c"], ["a", "c"]), keepOrder([1, 0, 2], ["b", "a", "c"], ["b", "a"]),
+  keepOrder([1, 0], ["b", "a"], ["b", "x", "a"])]));
+""", mod.read_text(encoding="utf-8")], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == [
+        {"key": "name", "desc": False}, {"key": "name", "desc": True}, None, {"key": "reset", "desc": False}, {"key": "shared", "desc": True},
+        [3, 1, 0, 2], [0, 1, 3, 2], [0, 1],         # an empty one is last either way
+        [1, 0, 2], [1, 0, 2],                       # typed over: stays; added: last
+        [0, 1], [1, 0], None]                       # taken out: the others stay; put back by Undo: sort again

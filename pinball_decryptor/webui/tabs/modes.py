@@ -5455,6 +5455,9 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         if self._code_slug and self.project() and self._blocks_own_challenge(program):   # PAD-615 round 3
             problems += self._own_challenge_problems(blocks=(self._code_slug, program)).get(self._code_slug, [])
         nm = BM.note_marks(program, getattr(p, "white_shots", ()) if p is not None else ())   # PAD-733, PAD-2223
+        if modes and any(m["text"] == BM.NOTHING_STARTS for m in nm) \
+                and BM.started_by(self.project(), modes, self._code_slug):   # PAD-2304: another of the modes starts it
+            nm = [m for m in nm if m["text"] != BM.NOTHING_STARTS]
         if modes:                                                                             # PAD-2266
             nm += [{"paths": [["vars", i]], "text": text}
                    for i, text in BM.start_clashes(self.project(), modes, self._code_slug, program)]

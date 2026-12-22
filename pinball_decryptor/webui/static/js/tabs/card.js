@@ -7,6 +7,7 @@
 // webui/tabs/card.py.
 
 import { html, useEffect, useState, Button, Card, Chip, Icon, PageHead, Seg, Spinner, call, cx, mediaUrl, tip } from "../core/ui.js";
+import { SkelKv } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { WHAT, needOf, tabLock } from "../core/locks.js";
 import { Booting } from "../core/booting.js";
@@ -160,7 +161,6 @@ function Glass({ p }) {
 // The Image Info report, under the card tile.  While it is read the rows it
 // will fill shimmer in place; the quick rows show as soon as they are read,
 // the video count following (PAD-626: "partial").
-const SKELETON = [[38, 62], [30, 48], [44, 70], [26, 40], [34, 56]];
 function Details({ info }) {
   const loading = info.state === "loading";
   const sections = info.sections || [];
@@ -170,12 +170,7 @@ function Details({ info }) {
           work onClick=${() => call("card.info_copy")} title="Copy the report">Copy<//>
         <${Button} kind="ghost" size="sm" icon="refresh" disabled=${loading}
           onClick=${() => call("card.refresh")} title="Read the card again" />`}>
-    ${loading ? html`<div class="c-skel" role="status" aria-label="Reading the card">
-        <div class="c-skel-t"></div>
-        ${SKELETON.map(([k, v]) => html`<div class="c-skel-row"><i style=${`width:${k}%`}></i><i style=${`width:${v}%`}></i></div>`)}
-        <div class="c-skel-t"></div>
-        ${SKELETON.slice(0, 3).map(([k, v]) => html`<div class="c-skel-row"><i style=${`width:${v - 10}%`}></i><i style=${`width:${k + 12}%`}></i></div>`)}
-      </div>`
+    ${loading ? html`<${SkelKv} />`
       : sections.map((sec) => html`<section class="c-isec">
           <div class="c-isec-t">${sec.title}</div>
           <div class="kv c-ikv">${sec.rows.map(([k, v]) => html`<span class="k">${k}</span><span class="c-wrap">${v}</span>`)}</div>

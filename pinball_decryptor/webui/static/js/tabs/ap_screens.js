@@ -4,7 +4,7 @@
 // core/ap_defs.py (the screen files).
 
 import { html, useEffect, useRef, Button, Field, Select, Note, Empty, call, mediaUrl, tip, cx } from "../core/ui.js";
-import { Stage, Num } from "./godot_scenes.js";
+import { Stage, StageHead, useStageWipe, Num } from "./godot_scenes.js";
 
 export const AP_INTRO = "The game's loading screen and the styles its text is drawn in. Drag the loading bar to move or resize it, or pick new colors. Each change is saved at once, and Write puts it in the game.";
 export const AP_DEFS_INTRO = "The game's screens. Pick one, then drag what it shows to move or resize it, or pick new colors. Each change is saved at once, and Write puts it in the game.";
@@ -80,15 +80,15 @@ function DefsProps({ a }) {
   </div>`;
 }
 
-function DefsPage({ a }) {
+function DefsPage({ a, wipe, setWipe }) {
   return html`<div class="gsc">
     ${a.error ? html`<${Note} kind="warn">${a.error}<//>` : null}
     ${(a.broken || []).length ? html`<${Note} kind="warn">These screen files can't be read, so their screens are not listed: ${a.broken.join("; ")}<//>` : null}
     <div class="gsc-body">
       <${DefsList} a=${a} />
       <div class="gsc-mid">
-        <div class="muted small gsc-path">${a.file || ""}</div>
-        ${a.img ? html`<${Stage} g=${a} api=${API} />` : null}
+        <${StageHead} path=${a.file || ""} wipe=${wipe} onWipe=${setWipe} />
+        ${a.img ? html`<${Stage} g=${a} api=${API} wiping=${wipe} />` : null}
         <div class="muted small">The game switches parts of a screen on and off as it plays, so on the machine some of these show at different times. Videos show their first picture.</div>
       </div>
       <div class="gsc-side"><${DefsProps} a=${a} /><${DefsItems} a=${a} /></div>
@@ -155,6 +155,7 @@ export function ApActions({ a }) {
 }
 
 export function ApScreensPage({ a, empty }) {
+  const [wipe, setWipe] = useStageWipe("scenes.a_wipe");
   if (empty === "apiav") {
     return html`<${Empty} title="This game's screen files can't be found" icon="folder">
       Hot Wheels, Galactic Tank Force and BBQ keep their screens in the game's assets/defs folder. Extract the game again
@@ -165,14 +166,15 @@ export function ApScreensPage({ a, empty }) {
       Extract an American Pinball game on the Extract tab, and its loading screen and text styles show here.<//>`;
   }
   if (!a || !a.on) return null;
-  if (a.defs) return html`<${DefsPage} a=${a} />`;
+  if (a.defs) return html`<${DefsPage} a=${a} wipe=${wipe} setWipe=${setWipe} />`;
   return html`<div class="gsc">
     ${a.error ? html`<${Note} kind="warn">${a.error}<//>` : null}
     <div class="gsc-body">
       <${Pages} a=${a} />
       <div class="gsc-mid">
-        <div class="muted small gsc-path">${a.file || ""}</div>
-        ${a.page === "loading" ? html`<${Stage} g=${a} api=${API} />
+        ${a.page === "loading" ? html`<${StageHead} path=${a.file || ""} wipe=${wipe} onWipe=${setWipe} />`
+          : html`<div class="muted small gsc-path">${a.file || ""}</div>`}
+        ${a.page === "loading" ? html`<${Stage} g=${a} api=${API} wiping=${wipe} />
           <div class="muted small">Shown about a third of the way through loading.</div>`
           : html`<${Styles} a=${a} />`}
       </div>

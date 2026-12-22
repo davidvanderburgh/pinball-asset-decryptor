@@ -22,3 +22,6 @@ pyogg==0.6.14a1
 faster-whisper==1.2.1
 pywhispercpp==1.5.1; sys_platform == "darwin" and platform_machine == "arm64"
 imageio-ffmpeg==0.6.0
+# The Voice studio's microphone (PAD-2284). The Mac wheel carries PortAudio; the Linux one does not, so Linux records
+# with parecord or arecord instead. The Windows build gets it from requirements-windows.txt.
+sounddevice==0.5.6; sys_platform == "darwin"

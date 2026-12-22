@@ -121,6 +121,6 @@ def test_the_editor_shows_an_icon_on_each_marked_row():
     with open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "modes_jjp.js"), encoding="utf-8") as f:
         jjp = f.read()
     assert js.count("<${RowWarn} list=${warn} />") == 4                 # an If, any other block, a When block, a folded script (PAD-2268)
-    assert js.count(" data-bk-path=$") == 3 and "ed.marks = rowMarks(b.marks)" in js and "ed.marks = rowMarks(b.marks)" in jjp
+    assert js.count(" data-bk-path=$") == 3 and "ed.marks = rowMarks(marks)" in js and "ed.marks = rowMarks(b.marks)" in jjp
     assert "Show the row" in js and "MarkNote" in jjp
     assert 'title=""' not in js[js.index("function RowWarn"):js.index("function Stmt(")]

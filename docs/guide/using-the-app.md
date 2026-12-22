@@ -15,16 +15,19 @@ first mod](getting-started.md) is a shorter walk through one song swap, and
 3. **Replace**: swap the sounds, videos, pictures and text you want.
 4. **Write**: build a new card image, then flash it.
 
-The **?** menu in the top bar has **Tips for this tab** on every tab.
+The **?** in the top bar opens the tips for the tab you are on.
 
 ## Getting started
 
 - **The Getting started page** opens the first time the app starts: a short
   video and a few steps for each common job (extract a card, swap a song,
   build and flash, write an image to an SD card, a multi-boot card, trying
-  it in the emulator, moving mods to a new game version). **?** >
-  **Getting started** in the top bar brings it back, and a tick on the page
+  it in the emulator, moving mods to a new game version). **Getting started**
+  in the top bar brings it back, and a tick on the page
   opens it at every start.
+- **To keep the top bar clean**, untick **Show Getting started in the top bar**
+  on the page or under **Appearance** in the gear menu. **Getting started…** in
+  the gear menu still opens the page.
 - **The picker** shows a card per manufacturer with its games. A greyed,
   struck-through game can't be decrypted yet (Spooky's Total Nuclear
   Annihilation: its key is unknown). Click a card to open that
@@ -137,6 +140,11 @@ Pick a new sound for any slot. Almost any file works (mp3, wav, ogg, flac,
 m4a…), and it is fitted to the slot's codec, rate and loudness when you
 build.
 
+- **Voice studio…** makes a callout in the app. Type a line and a stock voice on
+  your computer speaks it, or record one from a microphone. Drag the two handles
+  to the part to keep, then **Use in this slot**.
+  - The voices are a 172 MB download the first time, and work offline after that.
+  - The takes are kept in the project's `Voice studio` folder.
 - **EQ...** opens an equaliser and compressor for the replacement. **Match the stock sound** sets it to sound like the sound it replaces.
 - **Split vocals and music...** (right-click a sound) makes two files from a song: the vocals on their own, and the music without them. Both are saved in the project's `Split songs` folder, and either one can be the replacement.
 
@@ -344,6 +352,8 @@ Pick a clip for any video slot. A clip that isn't a drop-in is converted
 to the slot's format when you build; transparency is kept where the
 original has it.
 
+- **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
+
 ### What the build does with your clip
 
 The **Convert** column says it before you build:
@@ -446,6 +456,9 @@ lasts until the app closes or another project opens.
 tab, and Write puts it on the card. Which of them you see depends on the
 machine, and each tab's **?** explains its own controls.
 
+- **Wipe on Images:** switch the preview from **Side by side** to **Wipe** to lay your picture over the original, then drag the line.
+- **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
+
 ### Edit pixels (small pictures, Sonic's ring displays)
 
 Right-click a small PNG on the Images tab (up to 256 x 256) and pick **Edit
@@ -542,6 +555,8 @@ card image with every change since the extract, from every session.
 - **Building onto another card** than the project came from asks first,
   and says what the build will and won't carry. To move mods to a new game
   version, use *Transfer Mods to New Version*.
+- **Picks are converted ahead of time.** While the app is idle it converts
+  your picked sounds, clips and pictures, so a build starts sooner.
 - **Modified Files** previews what the build packs. Click a header to
   sort; **Export CSV** saves the list.
 - **Jersey Jack** builds a USB install stick, or writes straight onto the

@@ -8,8 +8,9 @@
 // Colors bar, and several pictures selected are one target for the bar.
 
 import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, PageHead, Button, Field, Select, Seg,
-         Check, Chip, Note, Table, useLanding, Empty, Modal, openMenu, menuOpen, Icon, Spinner, tip, call, mediaUrl, cx, Twist }
+         Check, Chip, Note, Table, useLanding, Empty, Modal, openMenu, menuOpen, Icon, Spinner, tip, call, thumbUrl, cx, Twist }
   from "../core/ui.js";
+import { skelRows } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { arrive, growFrom } from "../core/morph.js";
 import { LookRow } from "../core/look.js";
@@ -19,10 +20,12 @@ import { testCol } from "../core/testtick.js";
 import { SetPicker, SetStrip } from "../core/image_sets.js";
 import { UnlockBox } from "../core/unlock_box.js";
 import { PixelEditor } from "./pixel_edit.js";
+import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 
 export const css = true;
 
 const GROUP = "::grp::";
+const NO_WIPE = "Pick a replacement for this picture to compare the two.";
 const WEB_PICTURES = new Set(["png", "jpg", "jpeg", "gif", "bmp", "webp"]);
 
 // Tk wording (gui/main_window.py _build_image_tab and the shared row helpers)
@@ -127,7 +130,8 @@ function slotAt(s, i) {
 // asked for at the size the box has on screen.  look (PAD-463): the token of the
 // colour steps it is drawn through (images.py look.keys / a Compare picture's key).
 // grow: the list whose clicked thumbnail this picture grows out of (core/morph.js).
-function Thumb({ path, ver, empty, label, cls = "", look = null, grow = "" }) {
+// None in the wipe: the browser flies the picture without the wipe's clip, over your version.
+function Thumb({ path, ver, empty, label, cls = "", look = null, grow = "", onShape = null }) {
   const ref = useRef(null);
   const [box, setBox] = useState(null);
   const [src, setSrc] = useState("");
@@ -166,7 +170,7 @@ function Thumb({ path, ver, empty, label, cls = "", look = null, grow = "" }) {
     return () => { alive = false; };
   }, [path, ver, look, box && box.w, box && box.h]);
   return html`<div class=${cx("thumb img-pic", cls)} ref=${ref} aria-label=${label}>
-    ${src ? html`<img src=${src} alt=${label || ""} />`
+    ${src ? html`<img src=${src} alt=${label || ""} onLoad=${onShape ? (e) => onShape(e.target.naturalWidth / e.target.naturalHeight) : undefined} />`
       : busy ? html`<${Spinner} />`
       : !path && empty ? html`<span class="img-empty small">${empty}</span>` : null}
   </div>`;
@@ -334,9 +338,20 @@ export default function ImagesTab() {
   const [cur, setCur] = useState(null);
   const [rename, setRename] = useState(null);
   const [pixel, setPixel] = useState(null);
+  // PAD-2298: the original over the replacement, cut at a line you drag
+  const [wipeOn, setWipeOn] = useWipeOn("images");
+  const wipe = useWipe("Compare the original with the replacement");
+  const [shapes, setShapes] = useState({});   // width / height of each: the box takes the wider one's
   const anchor = useRef(null);
 
   const idOf = (e) => (typeof e === "number" ? ((slotAt(s, e) || {}).r || "#" + e) : GROUP + e.g);
+
+  // PAD-2282: a picture changed in another program shows once this window is come back to
+  useEffect(() => {
+    const back = () => call("images.restamp");
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, []);
 
   // Python moves the selection (a fresh scan, a pick, a clear, a jump here)
   const focusN = s.focus && s.focus.n;
@@ -501,7 +516,7 @@ export default function ImagesTab() {
       if (!row) return null;
       const ext = extOf(row.r);
       if (!WEB_PICTURES.has(ext) || !s.dir) return html`<span class="img-mini img-ext">${ext.toUpperCase()}</span>`;
-      return html`<span class="img-mini"><img loading="lazy" decoding="async" alt="" src=${mediaUrl(s.dir + "/" + row.r)} /></span>`;
+      return html`<span class="img-mini"><img loading="lazy" decoding="async" alt="" src=${thumbUrl(s.dir + "/" + row.r, 36, 28, row.m)} /></span>`;
     },
   };
   const nameCol = {
@@ -677,9 +692,8 @@ export default function ImagesTab() {
 
   const status = s.status || "";
   const empty = s.empty;
-  const tableEmpty = empty
-    ? html`<${Empty} icon=${empty.busy ? "refresh" : "images"}>
-        ${empty.busy ? html`<span class="row" style="justify-content:center"><${Spinner} /><span>${empty.text}</span></span>` : empty.text}<//>`
+  const tableEmpty = empty && empty.busy ? skelRows(empty.text)
+    : empty ? html`<${Empty} icon="images">${empty.text}<//>`
     : html`<${Empty} icon="search">No image matches the search and filters.<//>`;
 
   const prevRel = p.rel;
@@ -742,6 +756,7 @@ export default function ImagesTab() {
       onOpenColors=${colorsOn ? openColors : undefined} unlock=${s.color_unlock} running=${running} />${bar}</div>`;
   }
   const views = look.offered ? look.views || {} : {};
+  const wiping = !!(wipeOn && prevRel && p.orig && p.rep);
   const keys = look.offered && look.on ? look.keys || {} : {};
   return html`<div class="cpd-shell"><div class="page img-page">
     <${PageHead} title="Images" sub=${INTRO}>
@@ -797,12 +812,14 @@ export default function ImagesTab() {
         sort=${s.sort} onSort=${(k) => call("images.sort", k)} empty=${tableEmpty} rowHeight=${36}
         resizable widths=${widths} onResize=${onResize}
         fileDropOk=${(e) => typeof e === "number"} onFileDrop=${onFileDrop} landing=${landing} />
-      <div class=${cx("ft img-prev", look.offered && "img-looks")}>
+      <div class=${cx("ft img-prev", look.offered && "img-looks", wiping && "img-wipe")} style=${wiping ? `${wipe.style};--ar:${Math.max(shapes.orig || 0, shapes.rep || 0) || 1.78}` : undefined}>
         <div class=${cx(look.offered && "img-lk", "lookbar-row")}>${look.offered ? html`<${LookRow} look=${look} ns="images" note=${false}
           onOpen=${colorsOn ? openColors : undefined} />` : null}<${UnlockBox} themes /></div>
         <div class="row img-panehd img-oh">
           <span class="eyebrow nw">${p.hdr_main || "Original"}</span>
           ${prevRel ? html`<span class="mono small muted ellip" title=${prevRel}>— ${base(prevRel)}</span>` : null}
+          <span class="grow"></span>
+          ${prevRel ? html`<${WipeSwitch} on=${wipeOn} onChange=${setWipeOn} why=${p.orig && p.rep ? "" : NO_WIPE} />` : null}
         </div>
         <span class="vsep img-vsep"></span>
         <div class="row img-panehd img-rh">
@@ -834,8 +851,11 @@ export default function ImagesTab() {
             <span class="small muted">${p.color.stock ? "The game's own picture (unlocked): corrected from its original" : p.color.built ? "Your picture from an earlier build: corrected from its uncorrected copy, which goes back when this is off" : p.color.own ? "Set for this picture" : p.color.on ? "Attached by the old Every replaced picture box, still ticked in this project" : "Not attached"}${p.color.on ? ` · “${p.color.name}” is baked in when you build.` : "."}</span>
           </div>` : null}
         </div>` : null}
-        <${Thumb} cls="img-op" grow="images" path=${p.orig} ver=${p.ver} look=${keys.orig || null} label="Original" />
-        <${Thumb} cls="img-rp" path=${p.rep} ver=${p.ver} look=${keys.rep || null} empty=${p.empty} label="Replacement" />
+        <${Thumb} cls=${cx("img-op", wiping && "wipe-before")} grow=${wiping ? "" : "images"} path=${p.orig} ver=${p.ver} look=${keys.orig || null} label="Original"
+          onShape=${(r) => setShapes((v) => (v.orig === r ? v : { ...v, orig: r }))} />
+        <${Thumb} cls="img-rp" path=${p.rep} ver=${p.ver} look=${keys.rep || null} empty=${p.empty} label="Replacement"
+          onShape=${(r) => setShapes((v) => (v.rep === r ? v : { ...v, rep: r }))} />
+        ${wiping ? html`<${WipeCover} wipe=${wipe} cls="img-cover" />` : null}
         ${views.orig || views.rep ? html`<div class="img-ov"><${PaneView} side="orig" view=${views.orig} look=${look} /></div>
           <div class="img-rv"><${PaneView} side="rep" view=${views.rep} look=${look} /></div>` : null}
       </div>

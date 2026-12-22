@@ -47,8 +47,8 @@ export function dur(token) {
 // menus the page places itself).
 export function enterPage(el) {
   const ms = el && el.animate && !morphing() ? dur("--dur") : 0;
-  if (!ms) return;
-  el.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: ms, easing: EASE_OUT });
+  if (!ms) return null;
+  return el.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: ms, easing: EASE_OUT });
 }
 
 // ---------------------------------------------------------------- leaving

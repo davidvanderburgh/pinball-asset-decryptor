@@ -464,3 +464,17 @@ def test_closing_the_app_ends_the_split(tmp_path, ready):
         _start(w)
         time.sleep(1)
     assert not os.path.isdir(os.path.join(folder, "Split songs"))
+
+
+def test_a_moved_project_still_finds_its_split_parts(tmp_path):
+    from pinball_decryptor.core import staged_changes
+
+    old, new = tmp_path / "old", tmp_path / "new"
+    part = os.path.join(stem_split.SPLIT_SONGS_DIR, "song (music).wav")
+    for d in (old, new):
+        d.mkdir()
+    here = new / part
+    here.parent.mkdir()
+    here.write_bytes(b"x")
+    staged_changes.save(str(new), {"audio": {REL: str(old / part)}})
+    assert staged_changes.load(str(new))["audio"][REL] == str(here)

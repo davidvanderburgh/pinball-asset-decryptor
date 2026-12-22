@@ -5,7 +5,8 @@
 // sends edits (ui.set "val:<AD name>" / "hs:<slot>:<field>", debounced).
 
 import { html, useEffect, useRef, useState, Button, Card, Check, Field, Select, Note, Empty, Table,
-         Modal, PageHead, InfoBadge, Spinner, Icon, tip, call, setField, openMenu, menuOpen, cx } from "../core/ui.js";
+         Modal, PageHead, InfoBadge, Icon, tip, call, setField, openMenu, menuOpen, cx } from "../core/ui.js";
+import { SkelForm } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 
 export const css = true;
@@ -392,7 +393,7 @@ function PresetPicker({ presets, value }) {
 // --------------------------------------------------------------- page
 function StateBody({ s, onEdit }) {
   if (s.phase === "loading") {
-    return html`<div class="empty dflt-loading"><${Spinner} /><div class="h2">${s.message}</div></div>`;
+    return html`<${SkelForm} text=${s.message} />`;
   }
   if (s.phase === "error") {
     return html`<${Note} kind="err">${s.message}<//>`;

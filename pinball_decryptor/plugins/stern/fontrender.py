@@ -225,6 +225,8 @@ def load_slice(glyph, image=None):
     (:func:`save_slices` / :func:`revert_slices`) never do this — on-card
     bytes keep the opaque background."""
     Image = _pil()
+    if image is None and glyph.get("cut"):
+        image = glyph["cut"](glyph)
     img = image if image is not None else Image.open(_lp(glyph["abs"]))
     img = img.convert("RGBA")
     if img.size != (glyph["w"], glyph["h"]):
@@ -775,6 +777,36 @@ def clear_font(font):
     companion removes it, and the imported font's own Outline setting can draw
     a new one.  Reversible with :func:`revert_slices`."""
     return save_slices(font, blank_slices(font))
+
+
+def stock_fonts(assets_dir):
+    """:func:`load_fonts` with every letter as the card has it, whatever font was imported over
+    the slice PNGs: cut from its atlas PNG when drawn (PAD-2298, the Scenes wipe's original).
+    An atlas picture replaced on the Images tab and built is read from its kept original."""
+    from ...core import staged_originals
+    Image = _pil()
+    atlases = {}
+
+    def cut(g):
+        arel = g["atlas_rel"].replace("\\", "/")
+        if arel not in atlases:
+            path = staged_originals.snapshot_path(assets_dir, "images/" + arel) \
+                or os.path.join(assets_dir, "images", *arel.split("/"))
+            try:
+                atlases[arel] = Image.open(_lp(path)).convert("RGBA")
+            except OSError:
+                atlases[arel] = None
+        atlas = atlases[arel]
+        if atlas is None:
+            return None                       # no atlas picture: the slice PNG it is
+        return atlas.crop((g["x"], g["y"], g["x"] + g["w"], g["y"] + g["h"]))
+
+    fonts = load_fonts(assets_dir)
+    for font in fonts:
+        for g in font["glyphs"].values():
+            if g.get("atlas_rel"):
+                g["cut"] = cut
+    return fonts
 
 
 def revert_slices(assets_dir, font):

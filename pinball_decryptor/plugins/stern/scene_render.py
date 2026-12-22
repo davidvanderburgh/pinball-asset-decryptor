@@ -507,7 +507,7 @@ def _layout_edit(layout_edits, text):
 
 def render_layout(assets_dir, layout, fonts=None, frame=0, background=None,
                   colors=None, state=0, group=None, layout_edits=None,
-                  text_edits=None, view=None):
+                  text_edits=None, view=None, pictures=None):
     """Composite *layout* into an RGB ``PIL.Image``, or ``None`` if nothing
     could be drawn.  Pass *fonts* (``fontrender.load_fonts`` output) to render
     many scenes without re-reading the glyph manifest each time, and *frame* to
@@ -561,7 +561,8 @@ def render_layout(assets_dir, layout, fonts=None, frame=0, background=None,
         rel = seq[frame % len(seq)] if seq else sp.get("image")
         if not rel:
             continue
-        path = os.path.join(assets_dir, "images", *rel.split("/"))
+        path = ((pictures or {}).get(rel) or {}).get("path") \
+            or os.path.join(assets_dir, "images", *rel.split("/"))
         try:
             img = Image.open(path).convert("RGBA")
         except (OSError, ValueError):
@@ -804,6 +805,12 @@ def own_size(size, want):
 def _theme_pending(theme, n, bake, paths, identity):
     """:func:`pending_pictures` of a theme: theme 1's, the pictures added in the theme's own scenes with the theme's
     colors, and the theme's own pictures and colors over them."""
+    from ...core import staged_changes
+    with staged_changes.held():
+        return _theme_pending_held(theme, n, bake, paths, identity)
+
+
+def _theme_pending_held(theme, n, bake, paths, identity):
     from ...core import colour_profile
     from . import scene_edit, scene_variants
     out = dict(pending_pictures(theme.project, bake=bake, paths=paths, identity=identity))
@@ -1155,9 +1162,11 @@ def _unpadded(text):
     """*text* as the next Write puts it on the card: a line a Write padded with a run of
     spaces (3 or more at either end, ``engine._old_padding``; also a replacement read back
     off such a card) has them placed where its alignment hides them, so it is drawn by its
-    words alone (PAD-412)."""
+    words alone (PAD-412), each of its lines by its own (PAD-2309)."""
     t = str(text)
-    return t.strip(" ") if t.strip() and (t.endswith("   ") or t.startswith("   ")) else t
+    if not t.strip() or not (t.endswith("   ") or t.startswith("   ")):
+        return t
+    return "\n".join(ln.strip(" ") for ln in t.split("\n"))
 
 
 #: a Text's VerticalAlignment (the last u32 of its record): where its lines sit in its rect

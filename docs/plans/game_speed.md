@@ -206,6 +206,33 @@ were the wall's anyway. rigbatch now runs every job at **4x by default** (`--spe
 batch as they free; the copier runs two ahead per rig and takes turns across distros. docs/plans/rig_slots.md,
 "PAD-649", has the measurements and the proof.
 
+## PAD-2281: starting from the saved boot after an edit
+
+Yes, a boot saved at attract can take changed files, as long as the game had not read them into memory. The rig saves
+each full boot (criu, about 2 s of freeze) and `warmstart.py` decides at the next Start or Restart game whether to load
+it. The rule is in `core/warm_start.py`; which Spike 2 file is which is in `plugins/stern/warm_start.py`.
+
+| Change since the saved boot | What happens |
+|---|---|
+| A video replaced or added | loads |
+| A sound replaced at the same packed size | loads |
+| A sound that grows `image.bin` | full boot |
+| A video put back to stock | full boot |
+| Scenes, text, modes, or any part of the game program | full boot |
+| A game setting | full boot |
+| Restart game with nothing changed | full boot (it is what was asked for) |
+| A save that will not load | full boot |
+
+Click to attract, through the app, muted and hidden on a rig with the card cached (one run each, 2026-12-22):
+
+| Title | Stop, then Start with a new clip | Restart game with a new clip | Restart game, nothing new (full boot) |
+|---|---|---|---|
+| Godzilla LE 1.17 | 10.1 s | 5.4 s | 18.5 s |
+| King Kong LE 1.01 | 15.0 s | 6.7 s | 29.1 s |
+
+Not kept: scores and audits made after the save was taken go back to what they were when it loads. The replaced sound was
+proven to load, not listened to. `PAD_WARM=0` turns it off.
+
 ## Not done, and what is next
 
 - **More rigs at once.** Since PAD-488 rigbatch fits `nproc*10/20` rigs at its default 15 pictures a second;

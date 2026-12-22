@@ -1333,8 +1333,7 @@ def test_the_windows_installer_ships_every_rig_the_app_looks_for():
 def test_the_appimage_ships_the_rigs_its_multiboot_tab_runs():
     """On a Linux desktop the Multi-boot tab runs its tool with python3 from
     beside the package, for Stern and JJP alike (multiboot_backend.py), and a
-    JJP ISO onto a game SSD runs mkjjpmulti.py the same way.  The Emulate JJP
-    and Spike 1 tabs are WSL-only, so the AppImage needs no more than these."""
+    JJP ISO onto a game SSD runs mkjjpmulti.py the same way."""
     linux_build = (INSTALLER / "build_linux.sh").read_text(encoding="utf-8")
     for rig in ("spike2_emu", "jjp_emu", "bof_emu"):
         assert "tools/%s:tools/%s" % (rig, rig) in linux_build, (
@@ -1361,34 +1360,50 @@ def test_the_mac_app_ships_the_rigs_its_multiboot_tab_runs():
             "the macOS .app does not carry tools/%s" % rig)
 
 
-def test_the_bof_multiboot_builder_s_leaf_modules_ship_as_files():
-    """PAD-342: tools/bof_emu/mkbofmulti.py reads both programs' Godot pack
-    directories with plugins.bof.pck_directory from a bare python3; inside a
-    bundle the package is in the archive, so the two leaf modules ship as
-    files - or the delta falls back to byte offsets and the update outgrows a
-    FAT32 stick."""
+def test_the_mac_and_linux_apps_carry_the_whole_package_as_files():
+    """PyInstaller packs the package's code inside the program, where a rig's
+    own python3, a container and a script loaded by path cannot read it.  Each
+    such file used to be listed by hand, and a forgotten one was a dead tab
+    (PAD-342, PAD-2259): now a clean copy of the whole package goes in."""
     for build in ("build_linux.sh", "build_macos.sh"):
         text = (INSTALLER / build).read_text(encoding="utf-8")
-        # 'auto' sound decodes the game's samples: a Mac build's media step
-        # failed on the missing source_converter (PAD-342, 2026-10-05)
-        for mod in ("pck_directory.py", "aes_py.py", "source_converter.py", "qoa_codec.py"):
-            assert ("pinball_decryptor/plugins/bof/%s:pinball_decryptor/plugins/bof" % mod) in text, (
-                "%s does not ship plugins/bof/%s" % (build, mod))
+        whole = '--add-data "$STAGE_DIR/pinball_decryptor:pinball_decryptor"'
+        assert text.count(whole) == 1, build
+        # the copy is made before PyInstaller runs, without compiled leftovers
+        staged = text[:text.index(whole)]
+        assert "--exclude '__pycache__'" in staged, build
+        # nobody goes back to listing single files
+        assert '--add-data "$ROOT_DIR/pinball_decryptor/' not in text, build
 
 
-def test_every_staged_multiboot_leaf_module_ships_as_a_file():
-    """Every leaf module multiboot_docker._PACKAGE_FILES stages into the
-    macOS container (BOF + Stern Spike 2 mkmulticard.py / selectmedia.py)
-    must be shipped as a real file on disk by both frozen builds, because
-    PyInstaller puts pinball_decryptor inside the binary's PYZ archive."""
-    from pinball_decryptor.webui import multiboot_docker as D
+def test_the_mac_and_linux_builds_stop_when_a_tab_does_not_load():
+    """PAD-2259: both run the finished app's own check, after PyInstaller and
+    before anything is packed for download."""
+    for build, pack in (("build_linux.sh", "# --- Assemble AppDir"),
+                        ("build_macos.sh", "# --- Package as DMG")):
+        text = (INSTALLER / build).read_text(encoding="utf-8")
+        assert "set -euo pipefail" in text, build
+        line = re.search(r'^"[^"]+" --check-bundle$', text, re.M)
+        assert line, "%s does not check the app it built" % build
+        assert text.index("--add-data") < line.start() < text.index(pack), build
+    entry = (INSTALLER / "pyinstaller_entry.py").read_text(encoding="utf-8")
+    assert '["--check-bundle"]' in entry
 
+
+def test_every_tools_folder_of_the_windows_install_ships_in_the_other_two():
+    """PAD-2259: the Modes tabs of Spooky, Pinball Brothers, American Pinball,
+    Dutch Pinball and others load their maker's builder from tools/, and seven of those
+    folders shipped on Windows only."""
+    folders = set(re.findall(r'^\s*Source:\s*"\{#ProjectDir\}\\tools\\([^"*]+)\\\*"',
+                             ISS.read_text(encoding="utf-8", errors="replace"), re.M))
+    assert {"spooky_emu", "proc_modes", r"cgc_emu\modes"} <= folders
     for build in ("build_linux.sh", "build_macos.sh"):
         text = (INSTALLER / build).read_text(encoding="utf-8")
-        for rel in D._PACKAGE_FILES:
-            parent = rel.rsplit("/", 1)[0]
-            assert ("%s:%s" % (rel, parent)) in text, (
-                "%s does not ship %s as a file" % (build, rel))
+        carried = {m.group(1) for m in re.finditer(r'--add-data "\$ROOT_DIR/tools/([^":]+):tools/\1"', text)}
+        # a folder also ships inside its parent (spike2_emu/icons)
+        missing = [f for f in sorted(folders)
+                   if not {f.replace("\\", "/"), f.split("\\")[0]} & carried]
+        assert not missing, "%s does not carry tools/ %s" % (build, missing)
 
 
 def test_the_jjp_rig_can_run_from_program_files():
@@ -2875,7 +2890,5 @@ def test_installers_ship_the_spike3_rig_and_luks_otp():
         text = (root / "installer" / name).read_text(encoding="utf-8")
         for need in ("tools/spike3_emu:tools/spike3_emu",
                      "tools/stern-spike-3/tools/luks_otp.py:tools/stern-spike-3/tools",
-                     "plugins/stern/spike3.py:pinball_decryptor/plugins/stern",
-                     "plugins/stern/spike3_keys.py:pinball_decryptor/plugins/stern",
-                     "plugins/stern/ext4.py:pinball_decryptor/plugins/stern"):
+                     "pinball_decryptor:pinball_decryptor"):
             assert need in text, (name, need)

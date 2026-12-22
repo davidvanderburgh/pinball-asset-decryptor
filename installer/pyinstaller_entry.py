@@ -86,5 +86,11 @@ if __name__ == "__main__":
         spec.loader.exec_module(mod)
         sys.exit(mod.main(sys.argv[2:]))
 
+    # Does this packaged app load every tab and every maker's modes (PAD-2259)?
+    # The build scripts run it on what they built; no window opens.
+    if sys.argv[1:2] == ["--check-bundle"]:
+        from pinball_decryptor.webui.bundle_check import main as check_main
+        sys.exit(check_main())
+
     from pinball_decryptor.webui.host import main
     sys.exit(main(sys.argv[1:]))

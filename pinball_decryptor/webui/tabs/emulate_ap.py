@@ -122,7 +122,7 @@ class EmulateAPTab(RigTabMixin, TabService):
     # hooks
     # ------------------------------------------------------------------
     def _rig_ready(self):
-        return ap.rig_available()
+        return ap.can_run()
 
     def on_manufacturer(self, mfr):
         if getattr(self, "_visible", False):
@@ -319,7 +319,7 @@ class EmulateAPTab(RigTabMixin, TabService):
 
     @rpc
     def open_cache(self):
-        if not ap.rig_available() or not ap.platform_ok():
+        if not ap.can_run():
             return False
         if self._cache_open:
             return True
@@ -693,7 +693,7 @@ class EmulateAPTab(RigTabMixin, TabService):
             self._go_busy = False
             self._starting = False
             self._cancelling = False
-            self._set_go(enabled=ap.rig_available())
+            self._set_go(enabled=ap.can_run())
             self._poll_now()
         self._post(done)
 
@@ -761,11 +761,11 @@ class EmulateAPTab(RigTabMixin, TabService):
                   setup_msg=msg, setup_btn=btn,
                   cells=[{"label": lbl, "key": k, "value": values.get(k, "—")}
                          for lbl, k in CELLS],
-                  note="" if ap.rig_available() else self.get("note"),
+                  note="" if ap.can_run() else self.get("note"),
                   up=up, game=ap.title_name(info) if up else "")
         if not self._busy:
             kw["go_label"] = "Stop" if up else "Start"
-            kw["go_enabled"] = ap.rig_available()
+            kw["go_enabled"] = ap.can_run()
             self._footer_from_info()
         kw["busy"] = self._busy
         kw["go_busy"] = self._go_busy
@@ -781,7 +781,7 @@ class EmulateAPTab(RigTabMixin, TabService):
         self._stopped = True
         self._cancel_poll()
         self._close_switches(wait=True)
-        if rig_off() or not ap.rig_available() or not ap.platform_ok():
+        if rig_off() or not ap.can_run():
             return
         if not self._started_here or not (self._last_up or self._busy):
             return

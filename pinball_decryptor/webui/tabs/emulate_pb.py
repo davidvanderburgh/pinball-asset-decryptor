@@ -149,7 +149,7 @@ class EmulatePBTab(RigTabMixin, TabService):
     # hooks
     # ------------------------------------------------------------------
     def _rig_ready(self):
-        return pb.rig_available()
+        return pb.can_run()
 
     def on_manufacturer(self, mfr):
         if getattr(self, "_visible", False):
@@ -368,7 +368,7 @@ class EmulatePBTab(RigTabMixin, TabService):
 
     @rpc
     def open_cache(self):
-        if not pb.rig_available() or not pb.platform_ok():
+        if not pb.can_run():
             return False
         if self._cache_open:
             return True
@@ -720,7 +720,7 @@ class EmulatePBTab(RigTabMixin, TabService):
             self._go_busy = False
             self._starting = False
             self._cancelling = False
-            self._set_go(enabled=pb.rig_available())
+            self._set_go(enabled=pb.can_run())
             self._poll_now()
         self._post(done)
 
@@ -790,12 +790,12 @@ class EmulatePBTab(RigTabMixin, TabService):
                   setup_msg=msg, setup_btn=btn,
                   cells=[{"label": lbl, "key": k, "value": values.get(k, "—")}
                          for lbl, k in CELLS],
-                  note="" if pb.rig_available() else self.get("note"),
+                  note="" if pb.can_run() else self.get("note"),
                   up=up, ready=ready, game=name if up else "",
                   title_note=pb.TITLE_NOTES.get(name, "") if up else "")
         if not self._busy:
             kw["go_label"] = "Stop" if up else "Start"
-            kw["go_enabled"] = pb.rig_available()
+            kw["go_enabled"] = pb.can_run()
             self._footer_from_info()
         kw["busy"] = self._busy
         kw["go_busy"] = self._go_busy
@@ -811,7 +811,7 @@ class EmulatePBTab(RigTabMixin, TabService):
         self._stopped = True
         self._cancel_poll()
         self._close_switches(wait=True)
-        if rig_off() or not pb.rig_available() or not pb.platform_ok():
+        if rig_off() or not pb.can_run():
             return
         if not self._started_here or not (self._last_up or self._busy):
             return

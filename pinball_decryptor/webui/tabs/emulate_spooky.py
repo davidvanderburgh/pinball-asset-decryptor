@@ -135,7 +135,7 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
     # hooks
     # ------------------------------------------------------------------
     def _rig_ready(self):
-        return spk.rig_available()
+        return spk.can_run()
 
     def on_manufacturer(self, mfr):
         if getattr(self, "_visible", False):
@@ -260,7 +260,7 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
 
     @rpc
     def open_cache(self):
-        if not spk.rig_available() or not spk.platform_ok():
+        if not spk.can_run():
             return False
         if self._cache_open:
             return True
@@ -717,7 +717,7 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
             self._go_busy = False
             self._starting = False
             self._cancelling = False
-            self._set_go(enabled=spk.rig_available())
+            self._set_go(enabled=spk.can_run())
             self._poll_now()
         self._post(done)
 
@@ -766,12 +766,12 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
         kw = dict(state_label=label, state_hint=hint, tone=tone,
                   cells=[{"label": lbl, "key": k, "value": values.get(k, "—")}
                          for lbl, k in CELLS],
-                  note="" if spk.rig_available() else self.get("note"),
+                  note="" if spk.can_run() else self.get("note"),
                   up=up, ready=ready, game=game,
                   pinheck=info.get("pinheck") == "1")
         if not self._busy:
             kw["go_label"] = "Stop" if up else "Start"
-            kw["go_enabled"] = spk.rig_available()
+            kw["go_enabled"] = spk.can_run()
             self._footer_from_info()
         kw["busy"] = self._busy
         kw["go_busy"] = self._go_busy
@@ -788,7 +788,7 @@ class EmulateSpookyTab(RigTabMixin, SpookyMachineReplayMixin, TabService):
         self._cancel_poll()
         self._close_switches(wait=True)
         self._close_pinheck(wait=True)
-        if rig_off() or not spk.rig_available() or not spk.platform_ok():
+        if rig_off() or not spk.can_run():
             return
         if not self._started_here or not (self._last_up or self._busy):
             return

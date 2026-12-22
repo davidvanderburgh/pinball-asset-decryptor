@@ -347,10 +347,9 @@ def test_the_mac_build_carries_the_spooky_rig():
         build = fh.read()
     for src in ("tools/spooky_emu:tools/spooky_emu",
                 "tools/proc_emu:tools/proc_emu", "tools/ap_emu:tools/ap_emu",
-                "tools/rigboard.sh:tools",
-                "pinball_decryptor/plugins/spooky/games.py:"
-                "pinball_decryptor/plugins/spooky"):
+                "tools/rigboard.sh:tools"):
         assert '--add-data "$ROOT_DIR/%s"' % src in build, src
+    assert '"$STAGE_DIR/pinball_decryptor:pinball_decryptor"' in build
 
 
 # PR #17: a Mac with Podman and no docker. The stand-in becomes `podman`

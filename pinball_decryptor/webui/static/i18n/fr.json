@@ -3044,6 +3044,7 @@
 "How loud THIS replacement lands, in dB.": "Le volume que prendra CE remplacement, en dB.",
 "How loud mode {}'s sound ({}) plays, in dB from -{} to +{}. {} matches the sound it stands in for. It is this file's own: the loudness set on {} itself is that sound's, not this one's.": "Le volume du son du mode {} ({}), en dB de -{} à +{}. {} correspond au son qu'il remplace. Il est propre à ce fichier : le volume réglé sur {} lui-même est celui de ce son-là, pas de celui-ci.",
 "How loud the knocker fires.": "Volume du knocker.",
+"How loud the sound is right now. Two bars are left and right, one bar is a mono sound.": "Le volume du son en ce moment. Deux barres : gauche et droite ; une seule barre : un son mono.",
 "How loud you exported your file makes no difference. To make a sound louder or quieter than stock, use the boxes below, not your editor.": "Le volume auquel vous avez exporté votre fichier n'a aucune importance. Pour rendre un son plus fort ou plus faible que l'original, utilisez les cases ci-dessous, pas votre éditeur.",
 "How many balls are in play together, {} to {}. A machine with fewer balls serves what it has.": "Combien de billes sont en jeu ensemble, de {} à {}. Une machine avec moins de billes sert celles qu'elle a.",
 "How many degrees of hue are fully in the range.": "Combien de degrés de teinte sont entièrement dans la plage.",
@@ -13667,5 +13668,9 @@
 "Put the music modes back on {} sound(s). {} file(s) were not in that folder, or it has different files with the same name.": "Modes musique remis sur {} son(s). {} fichier(s) n'étaient pas dans ce dossier, ou il contient des fichiers différents portant le même nom.",
 "The app looked in this project's settings and in its log. If the sounds had music modes in another project folder, open that folder and look there.": "L'application a cherché dans les réglages et dans le journal de ce projet. Si les sons avaient des modes musique dans un autre dossier de projet, ouvrez ce dossier et cherchez-y.",
 "{} music file(s) your sounds played in music modes can't be found:": "{} fichier(s) de musique que vos sons jouaient dans les modes musique sont introuvables :",
-"{} sound(s) lost their music modes when an earlier version of the app renamed them.": "{} son(s) ont perdu leurs modes musique lorsqu'une version précédente de l'application les a renommés."
+"{} sound(s) lost their music modes when an earlier version of the app renamed them.": "{} son(s) ont perdu leurs modes musique lorsqu'une version précédente de l'application les a renommés.",
+"Card ready": "Carte prête",
+"Build finished": "Génération terminée",
+"Extract finished": "Extraction terminée",
+"Sent to the machine": "Envoyé à la machine"
 }

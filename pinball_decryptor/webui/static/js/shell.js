@@ -16,6 +16,7 @@ import { Spike3KeyGuide } from "./core/spike3_guide.js";
 import { ButtonsNeed } from "./core/buttons_need.js";
 import { isPaged, openPlace, pageState } from "./core/subpages.js";
 import { MachCloud } from "./core/machine_cloud.js";
+import { DmdReveal } from "./core/dmd.js";
 import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS } from "./machines_extra.js";
 // The app-wide windows (Tips, Preview features, disk space, the Project
 // menu's windows) register themselves on import; ShellxOverlays draws the
@@ -663,6 +664,10 @@ function StatusBar({ shell }) {
   const running = shell.running;
   const phases = f.phases || [];
   const idx = f.index ?? -1;
+  // PAD-2301: a finished Extract (or Multi-boot card) says so in dots until someone has seen it, then the status is back
+  const [mile, setMile] = useState(null);
+  useEvent("milestone", (e) => setMile({ text: e.text, at: Date.now() }), []);
+  useEffect(() => { if (running) setMile(null); }, [running]);
   // Tk had ONE Cancel per run: the running tab's own button.  The status bar
   // offers one only on the other tabs.
   const ownCancel = (shell.run_mode === "extract" && shell.tab === "extract")
@@ -677,7 +682,8 @@ function StatusBar({ shell }) {
   return html`<div class="statusbar" role="status">
     ${chip}
     ${phases.length ? html`<div class="phases">${phases.map((p, i) => html`<span class=${cx("phase", i < idx && "done", i === idx && "now", idx >= phases.length && "done")}>${p}</span>`)}</div>` : null}
-    <span class="status" title=${f.status}>${f.status}</span>
+    ${mile && !running ? html`<${DmdReveal} key=${mile.at} text=${mile.text} cls="dmd-bar" onDone=${() => setMile(null)} />` : null}
+    <span class=${cx("status", mile && !running && "under-dmd")} title=${f.status}>${f.status}</span>
     ${running && !ownCancel ? html`<${Button} kind="danger" size="sm" disabled=${shell.cancelling}
       onClick=${() => call("ui.cancel")}>${shell.cancelling ? "Canceling…" : "Cancel"}<//>` : null}
   </div>`;

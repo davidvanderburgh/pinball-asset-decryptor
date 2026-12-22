@@ -95,14 +95,16 @@ class Dialogs:
     # message boxes (tkinter.messagebox semantics)
     # ------------------------------------------------------------------
     def message(self, icon, title, message, buttons, default=None,
-                detail=None):
-        answer = self.ask({
+                detail=None, milestone=None):
+        spec = {
             "kind": "message", "icon": icon, "title": title or "",
             "message": "" if message is None else str(message),
             "detail": detail or "", "buttons": buttons,
             "default": default,
-        })
-        return answer
+        }
+        if milestone:               # PAD-2301: said in dots over the message
+            spec["milestone"] = str(milestone)
+        return self.ask(spec)
 
     # ------------------------------------------------------------------
     # file pickers (tkinter.filedialog semantics: "" / () when cancelled)

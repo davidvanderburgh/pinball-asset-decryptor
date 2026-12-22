@@ -164,6 +164,8 @@ build.
 
 - **Original** and **Replacement** play side by side, each with its own
   spectrogram. Starting one pauses the other.
+- **While a sound plays**, a playhead moves over its waveform and level bars
+  show how loud each channel is.
 - **Play sequentially** plays down the list on its own, following your
   sort, search and filter.
 - **Play replacements** plays your replacement wherever a row has one, so
@@ -772,6 +774,10 @@ presets.
 line. ⚙ > **Logs** turns that off or opens the full log history.
 Right-click the log > **Copy current session log** copies just this
 session.
+
+**Finished messages** form from dots like a pinball display, in the status
+bar after an Extract and in the message box after a Build, card write or
+Send. They repeat until you use the mouse or keyboard or pick the window.
 
 **Language:** English (US and UK), Spanish, German and French. Switch with
 ⚙ > **Language** in the top bar.

@@ -6,6 +6,7 @@ keeps both as files in one temporary folder for the session:
 
 * :func:`spectrogram_file` - the strip ``core.audio.render_spectrogram_png``
   draws, written once per (file, size, loudness offset);
+* :func:`sound_levels` - the waveform and levels drawn while it plays;
 * :func:`playable_copy` - a plain 16-bit WAV of a file the page's player
   cannot decode (WMA, AIFF...), made with the same ffmpeg the app converts
   replacements with.
@@ -17,6 +18,7 @@ the window closes.
 import hashlib
 import os
 import shutil
+import json
 import subprocess
 import tempfile
 import threading
@@ -103,6 +105,31 @@ def playable_copy(path):
                 os.remove(tmp)
             except OSError:
                 pass
+
+
+def sound_levels(path):
+    """The waveform and levels the page draws for *path* while it plays
+    (PAD-2302, :mod:`core.audio_levels`), read once per file; ``None`` when
+    the file cannot be read."""
+    from ..core import audio_levels
+    if not path or not os.path.isfile(path):
+        return None
+    out = os.path.join(cache_dir(), "levels-%s.json" % _key(path))
+    try:
+        with open(out, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        pass
+    got = audio_levels.levels(path)
+    if got:
+        tmp = out + ".%d.tmp" % threading.get_ident()
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(got, f)
+            os.replace(tmp, out)
+        except OSError:
+            pass
+    return got
 
 
 def eq_copy(path, eq):

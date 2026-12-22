@@ -671,3 +671,15 @@ html.bp-1100 .sub-tiles { grid-template-columns: 1fr; }
    red border for a few seconds (core/goto.js) */
 .goto-flash { outline: 3px solid #e5484d; outline-offset: 3px; border-radius: 8px; animation: goto-flash .6s ease-in-out 5; }
 @keyframes goto-flash { 50% { outline-color: rgba(229, 72, 77, .25); } }
+
+/* a playing sound's level bars and waveform (PAD-2302, js/core/soundmeter.js) */
+.snd-bars { display: inline-flex; flex-direction: column; justify-content: center; gap: 3px; flex: 0 0 84px; width: 84px; height: 20px; }
+.snd-bars i { position: relative; display: block; height: 5px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
+.snd-bars i::before { content: ""; position: absolute; inset: 0; clip-path: inset(0 calc((1 - var(--v, 0)) * 100%) 0 0);
+  background: linear-gradient(90deg, var(--ok) 0 78%, var(--warn) 88%, var(--err) 97%); }
+.snd-bars i::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--hold, 0) * 100% - 2px); width: 2px;
+  background: var(--ink); opacity: min(1, calc(var(--hold, 0) * 20)); }
+.snd-bars.quiet:not(.on) { opacity: 0; }
+.snd-wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.snd-wave .lit { clip-path: inset(0 calc((1 - var(--at, 0)) * 100%) 0 0); }
+@media (prefers-reduced-motion: reduce) { .snd-bars i::after { display: none; } }

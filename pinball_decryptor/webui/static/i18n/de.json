@@ -3044,6 +3044,7 @@
 "How loud THIS replacement lands, in dB.": "Wie laut DIESER Ersatz ausfällt, in dB.",
 "How loud mode {}'s sound ({}) plays, in dB from -{} to +{}. {} matches the sound it stands in for. It is this file's own: the loudness set on {} itself is that sound's, not this one's.": "Wie laut der Sound von Modus {} ({}) abgespielt wird, in dB von -{} bis +{}. {} entspricht dem Sound, den er vertritt. Er gehört zu dieser Datei: Die für {} selbst eingestellte Lautstärke gehört zu jenem Sound, nicht zu diesem.",
 "How loud the knocker fires.": "Wie laut der Knocker auslöst.",
+"How loud the sound is right now. Two bars are left and right, one bar is a mono sound.": "Wie laut der Ton gerade ist. Zwei Balken sind links und rechts, ein Balken ist ein Mono-Ton.",
 "How loud you exported your file makes no difference. To make a sound louder or quieter than stock, use the boxes below, not your editor.": "Wie laut Sie Ihre Datei exportiert haben, spielt keine Rolle. Um einen Sound lauter oder leiser als das Original zu machen, nutzen Sie die Felder unten, nicht Ihren Editor.",
 "How many balls are in play together, {} to {}. A machine with fewer balls serves what it has.": "Wie viele Bälle gleichzeitig im Spiel sind, {} bis {}. Ein Automat mit weniger Bällen serviert die, die er hat.",
 "How many degrees of hue are fully in the range.": "Wie viele Grad Farbton vollständig im Bereich liegen.",

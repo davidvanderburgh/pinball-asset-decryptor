@@ -164,6 +164,8 @@ build.
 
 - **Original** and **Replacement** play side by side, each with its own
   spectrogram. Starting one pauses the other.
+- **While a sound plays**, a playhead moves over its waveform and level bars
+  show how loud each channel is.
 - **Play sequentially** plays down the list on its own, following your
   sort, search and filter.
 - **Play replacements** plays your replacement wherever a row has one, so

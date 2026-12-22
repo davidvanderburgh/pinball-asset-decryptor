@@ -3010,6 +3010,12 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         from .. import audio_media
         return audio_media.playable_copy(path)
 
+    @rpc(loop=False)
+    def levels(self, path):
+        """The waveform and levels the panes draw for *path* (PAD-2302)."""
+        from .. import audio_media
+        return audio_media.sound_levels(path)
+
     @rpc
     def cant_preview(self, path=""):
         from ...core import audio as _audio

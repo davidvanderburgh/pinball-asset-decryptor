@@ -8,7 +8,7 @@
 // Colors bar, and several pictures selected are one target for the bar.
 
 import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, PageHead, Button, Field, Select, Seg,
-         Check, Chip, Note, Table, useLanding, Empty, Modal, openMenu, menuOpen, Icon, Spinner, tip, call, mediaUrl, cx, Twist }
+         Check, Chip, Note, Table, useLanding, Empty, Modal, openMenu, menuOpen, Icon, Spinner, tip, call, thumbUrl, cx, Twist }
   from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { arrive, growFrom } from "../core/morph.js";
@@ -338,6 +338,13 @@ export default function ImagesTab() {
 
   const idOf = (e) => (typeof e === "number" ? ((slotAt(s, e) || {}).r || "#" + e) : GROUP + e.g);
 
+  // PAD-2282: a picture changed in another program shows once this window is come back to
+  useEffect(() => {
+    const back = () => call("images.restamp");
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, []);
+
   // Python moves the selection (a fresh scan, a pick, a clear, a jump here)
   const focusN = s.focus && s.focus.n;
   useEffect(() => {
@@ -501,7 +508,7 @@ export default function ImagesTab() {
       if (!row) return null;
       const ext = extOf(row.r);
       if (!WEB_PICTURES.has(ext) || !s.dir) return html`<span class="img-mini img-ext">${ext.toUpperCase()}</span>`;
-      return html`<span class="img-mini"><img loading="lazy" decoding="async" alt="" src=${mediaUrl(s.dir + "/" + row.r)} /></span>`;
+      return html`<span class="img-mini"><img loading="lazy" decoding="async" alt="" src=${thumbUrl(s.dir + "/" + row.r, 36, 28, row.m)} /></span>`;
     },
   };
   const nameCol = {

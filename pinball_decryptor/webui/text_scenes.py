@@ -995,7 +995,7 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
                             "text": os.path.basename(rel),
                             "info": "double-click: show on Images tab",
                             # PAD-567: the row's own small picture
-                            "thumb": self._item_thumb(rel)}
+                            **self._item_picture(rel)}
                            for _off, rel in sc["images"]]})
         fonts = [{"id": "font::" + table, "text": "%s (%dpx)"
                   % (name or table, px),
@@ -1075,6 +1075,15 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
         """The picture file at *rel* under the project, "" when it is not there."""
         path = os.path.join(self.assets_dir, *rel.split("/"))
         return path if os.path.isfile(path) else ""
+
+    def _item_picture(self, rel):
+        """A Contents row's small picture and its version, which changes with the file (PAD-2282)."""
+        from ..core.thumb_cache import stamp
+        path = self._item_thumb(rel)
+        try:
+            return {"thumb": path, "tv": stamp(os.stat(path)) if path else ""}
+        except OSError:
+            return {"thumb": "", "tv": ""}
 
     # ---- THE LAYERED TEST (Simon, 2026-11-22/26): "a layered test on the TEST CARD - a clip with scenes over it
     # (e.g. Match clip + 0335207f MATCH/digits + 9d578751 score panel)". The scene shown here, the scenes drawn

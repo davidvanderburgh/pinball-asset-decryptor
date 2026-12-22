@@ -3,7 +3,7 @@
 // Python: webui/text_scenes.py (ns "text_scenes").
 
 import { html, useState, useEffect, useLayoutEffect, useRef, Button, Field, Select, Seg, Table, Modal, openMenu, InfoBadge, Check,
-         Icon, Progress, Spinner, tip, call, mediaUrl, cx, Twist } from "../core/ui.js";
+         Icon, Progress, Spinner, tip, call, mediaUrl, thumbUrl, cx, Twist } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { arrive, growFrom } from "../core/morph.js";
 import { LookRow } from "../core/look.js";
@@ -726,7 +726,7 @@ function Contents({ s, onMenu }) {
             onDblClick=${() => it.id && call("text_scenes.activate", it.id)}
             onContextMenu=${(e) => { e.preventDefault(); onMenu(it, e); }}
             ...${tip({ head: it.text, lines: [it.info] })}>
-          ${it.thumb ? html`<span class="sc-pic"><img src=${mediaUrl(it.thumb)} alt="" loading="lazy" decoding="async" /></span>`
+          ${it.thumb ? html`<span class="sc-pic"><img src=${thumbUrl(it.thumb, 22, 22, it.tv)} alt="" loading="lazy" decoding="async" /></span>`
             : it.swatch ? html`<span class="swatch sc-sw" style=${`background:${it.swatch}`}></span>` : html`<span></span>`}
           <span class="sc-t ellip notr">${it.text}</span>
         </div>`) : null}

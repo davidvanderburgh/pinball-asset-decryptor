@@ -534,6 +534,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         self._refresh_pillow()
         self._tc_publish()           # PAD-1279: the TEST column
         self._maybe_rescan_image()
+        self.restamp()
         self.set(pex=self._pex_available())
         # the Color profile tab's profiles change elsewhere (PAD-463)
         self.publish_look()
@@ -1663,6 +1664,8 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
             if stock:
                 self._put_back_originals(
                     self._applied_replacement_rels(stock))
+            if not before:
+                self.restamp()
         if before:
             self._save_staged_changes()
             self._publish_chunks()
@@ -2147,6 +2150,50 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
             self.on_image_set(n)
         return len(gone)
 
+    # -- the small picture's version (PAD-2282): a cell asks for its picture by address, and a browser shows the copy it
+    # holds for an address it knows, so the address changes with the file ------------------------------------------
+    def _stamps(self, slots, whole):
+        """``{rel: stamp}`` of the picture files of *slots*. *whole*: all of them, read a folder at a time (a stat
+        each is a third of a second over Godzilla's 5,800)."""
+        from ...core.thumb_cache import stamp
+        root, out = self._scan_dir, {}
+        if not root:
+            return out
+        if not whole:
+            for s in slots:
+                try:
+                    out[s.rel_path] = stamp(os.stat(os.path.join(root, s.rel_path)))
+                except OSError:
+                    pass
+            return out
+        for folder in {s.rel_path.rpartition("/")[0] for s in slots}:
+            try:
+                with os.scandir(os.path.join(root, folder)) as entries:
+                    for e in entries:
+                        try:
+                            out[folder + "/" + e.name if folder else e.name] = stamp(e.stat())
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+        return out
+
+    @rpc
+    def restamp(self):
+        """Send again the rows whose picture file changed since they were sent: by another program, or by a step here
+        that puts pictures back without a new list. Called when the tab opens and when the window is come back to."""
+        if not self._slots or self.get("scanning"):
+            return 0
+        now, sent = self._stamps(self._slots, True), getattr(self, "_stamp_now", None) or {}
+        dirty = {i // CHUNK for i, s in enumerate(self._slots) if now.get(s.rel_path, "") != sent.get(s.rel_path, "")}
+        if dirty:
+            self._publish_chunks(dirty, now)
+        return len(dirty)
+
+    def _stamped(self, row):
+        row["m"] = (getattr(self, "_stamp_now", None) or {}).get(row["r"], "")
+        return row
+
     def _row(self, s):
         rel = s.rel_path
         state = getattr(self, "_set_state", None)       # (a test's stand-in borrows _row alone)
@@ -2271,14 +2318,26 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
                 out["og"] = og
         return out
 
-    def _publish_chunks(self, which=None):
-        """Send the rows (all chunks, or the chunk numbers in *which*)."""
+    def _publish_chunks(self, which=None, stamps=None):
+        """Send the rows (all chunks, or the chunk numbers in *which*); *stamps*: every row's, when just read."""
         n = (len(self._slots) + CHUNK - 1) // CHUNK
         out = {}
         ks = range(n) if which is None else sorted(k for k in which if k < n)
         self._res_now = self._res_table()
+        ks = list(ks)
+        if stamps is not None:
+            self._stamp_now = stamps
+        elif which is None:
+            self._stamp_now = self._stamps(self._slots, True)
+        else:
+            some = [s for k in ks for s in self._slots[k * CHUNK:(k + 1) * CHUNK]]
+            kept = dict(getattr(self, "_stamp_now", None) or {})
+            for s in some:
+                kept.pop(s.rel_path, None)
+            kept.update(self._stamps(some, False))
+            self._stamp_now = kept
         for k in ks:
-            out["rows_%d" % k] = [self._row(s) for s in
+            out["rows_%d" % k] = [self._stamped(self._row(s)) for s in
                                   self._slots[k * CHUNK:(k + 1) * CHUNK]]
         if which is None:
             for k in range(n, self._nchunks):

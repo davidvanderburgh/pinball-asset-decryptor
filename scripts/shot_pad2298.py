@@ -15,13 +15,14 @@ import os
 import shutil
 import site
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import webui_shot  # noqa: E402
 
 W, H = 1500, 950
-STAGE = {"images": ".img-cover", "video": ".vid-cover", "scenes": ".wipe-cover"}
+STAGE = {"images": ".img-cover", "video": ".vid-cover", "scenes": ".wipe-cover:visible"}
 
 
 def settled(url, ns, secs=90):
@@ -58,14 +59,20 @@ def drag_gif(page, sel, path, crop_pad=8):
 
 
 def wipe(page, tab):
-    b = page.locator(".wipe-switch button", has_text="Wipe").first
+    b = page.locator(".wipe-switch button:visible", has_text="Wipe").first
     if not b.count():
         return False
     print(tab, "switch disabled:", b.is_disabled(), b.get_attribute("aria-checked"), flush=True)
     if b.is_disabled():
         return False
     b.click()
-    page.locator(STAGE[tab]).first.wait_for(state="visible", timeout=60000)
+    try:
+        page.locator(STAGE[tab]).first.wait_for(state="visible", timeout=20000)
+    except Exception:
+        page.screenshot(path=os.path.join(tempfile.gettempdir(), "pad2298_stuck.png"))
+        print("no wipe:", page.evaluate("""() => [...document.querySelectorAll('.wipe-cover, .gsc-canvas, .gsc-canvas img')].map((e) => {
+          const r = e.getBoundingClientRect(); return [e.className, r.width, r.height, getComputedStyle(e).position]; })"""), flush=True)
+        raise
     time.sleep(2.5)
     return True
 
@@ -83,6 +90,7 @@ def main():
     ap.add_argument("--name", default="scenes")
     ap.add_argument("--do", default="", help='JSON list of calls made on the open scene, [["text_scenes.tree_tint", 5, "#00ff00", 100], ...]')
     ap.add_argument("--gif", action="store_true")
+    ap.add_argument("--width", type=int, default=W)
     a = ap.parse_args()
     repo, out, project = (os.path.abspath(x) for x in (a.repo, a.out, a.project))
     os.makedirs(out, exist_ok=True)
@@ -109,7 +117,7 @@ def main():
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(channel="msedge")
-            page = browser.new_page(viewport={"width": W, "height": H})
+            page = browser.new_page(viewport={"width": a.width, "height": H})
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
@@ -141,7 +149,7 @@ def main():
                 elif a.scene:
                     if a.scene.startswith("/"):
                         api("text_scenes.select", a.scene)
-                    else:
+                    elif a.scene != "-":                    # "-": the calls in --do pick it
                         page.get_by_text(a.scene, exact=False).first.click()
                     time.sleep(4)
                     for m, *args in json.loads(a.do or "[]"):

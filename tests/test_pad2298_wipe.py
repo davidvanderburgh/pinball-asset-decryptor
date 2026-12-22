@@ -350,3 +350,16 @@ def test_ap_screen_files_original(tmp_path):
     assert orig == stock and mine2 != mine
     svc.set_wipe(False)
     assert svc.tab.state["ap"]["orig_img"] == ""
+
+def test_the_draggable_layer_covers_the_picture():
+    """The Godot and American Pinball pages' cover once had no height, so the line couldn't be
+    dragged: every page that lays a WipeCover over its picture has to stretch it."""
+    import os
+    import re
+    css = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                       "pinball_decryptor", "webui", "static", "css", "tabs")
+    for name, sel in (("godot_scenes.css", ".gsc-canvas .wipe-cover"),
+                      ("text_scenes.css", ".wipe-cover.sc-cover")):
+        with open(os.path.join(css, name), encoding="utf-8") as f:
+            m = re.search(r"^" + re.escape(sel) + r"\s*\{([^}]*)\}", f.read(), re.M)
+        assert m and "position: absolute" in m.group(1) and "inset: 0" in m.group(1), sel

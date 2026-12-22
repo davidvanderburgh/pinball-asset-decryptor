@@ -11,7 +11,7 @@
 // form through ui.set("modes", "f:<key>" | "shot:<name>" | "award:<name>", value).
 
 import { html, useEffect, useRef, useState, Button, Field, Select, Check, Radio, Chip, Note, Empty,
-         InfoBadge, Icon, Progress, tip, cx, call, setField, openMenu, mediaUrl, fmtClock } from "../core/ui.js";
+         InfoBadge, Icon, Progress, tip, cx, call, setField, openMenu, mediaUrl, fmtClock, useEnter } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { StockDialog, FilmDialog, ClipDialog, PlayButton,
          HandicapLevelsDialog, RecordsDialog } from "./modes_dialogs.js";
@@ -1114,6 +1114,7 @@ function ScoringPage({ s, f, off }) {
 // ------------------------------------------------------------------ the editor
 function Editor({ s, showClip }) {
   const [page, setPage] = useStored("pad.modes.page", "mode");
+  const pane = useEnter(page);
   const f = s.form || {};
   const off = !s.editor_on;
   const dis = s.dis || {};
@@ -1143,7 +1144,7 @@ function Editor({ s, showClip }) {
       ${PAGES.map(([k, l]) => html`<button type="button" role="tab" aria-selected=${page === k} class=${cx(page === k && "on", offPages.has(k) && "off")} onClick=${() => setPage(k)}
         ...${tip(fixPages.has(k) ? "What the line above says to fix is on this page." : offPages.has(k) ? offTip : "")}>${l}${fixPages.has(k) ? html`<span class="m" aria-label="to fix">•</span>` : null}</button>`)}
     </div>
-    <div class="bd modes-editor-bd">${handOff && page !== "mode" && page !== "notes"
+    <div class="bd modes-editor-bd" ref=${pane}>${handOff && page !== "mode" && page !== "notes"
       ? html`<div class="modes-show-off"><${Reason} text=${`This mode is the game's own ${f.game_wizard}: when it starts, the player gets the game's mode, with its own screens, lights, sounds and award, so nothing on this page is used. The Mode page sets it.`} /></div>`
       : html`<${P} ...${props} />`}</div>
   </section>`;
@@ -1192,6 +1193,7 @@ function BlocksViews({ s, c }) {
   const page = BLOCKS_PAGES.some(([k]) => k === stored) ? stored : "blocks";
   const View = BLOCKS_PAGES.find(([k]) => k === page)[3];
   const pg = useModeProgram(c);
+  const pane = useEnter(page);
   return html`<div class="bk-views row">
       <div class="pages" role="tablist">
         ${BLOCKS_PAGES.map(([k, l, t]) => html`<button type="button" role="tab" aria-selected=${page === k} class=${page === k ? "on" : ""}
@@ -1199,13 +1201,14 @@ function BlocksViews({ s, c }) {
       </div>
       <${ProgramBar} pg=${pg} />
     </div>
-    <div class="bd modes-editor-bd bk-pane-bd">
+    <div class="bd modes-editor-bd bk-pane-bd" ref=${pane}>
       ${View ? html`<${View} s=${s} c=${c} pg=${pg} />` : html`<${BlocksCode} c=${c} View=${CodeView} />`}
     </div>`;
 }
 
 function CodePane({ s }) {
   const [page, setPage] = useStored("pad.modes.codepage", "code");
+  const pane = useEnter(page);
   const c = s.code || {};
   const ready = c.status === "Ready to build.";
   return html`<section class="card modes-editor">
@@ -1219,7 +1222,7 @@ function CodePane({ s }) {
     <div class="pages" role="tablist">
       ${[["code", "Code", ""], ["assets", "Assets", ""], ["notes", "Notes", NOTES_TIP]].map(([k, l, t]) => html`<button type="button" role="tab" aria-selected=${page === k} class=${page === k ? "on" : ""} title=${t || undefined} onClick=${() => setPage(k)}>${l}</button>`)}
     </div>
-    <div class="bd modes-editor-bd">
+    <div class="bd modes-editor-bd" ref=${pane}>
       ${page === "notes" ? html`<${SternNotes} s=${s} />` : page === "code" ? html`
         <div class="kv">
           <span class="k">Source</span><span class="mono small ellip" title=${c.source}>${c.source}</span>

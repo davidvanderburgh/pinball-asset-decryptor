@@ -50,10 +50,11 @@ export function morph({ from, to, change, page = false }) {
     if (over) return;
     over = true;
     clear();
-    if (page) root.classList.remove("morph-page");
+    root.classList.remove("morphing", "morph-page");
     if (running === me) running = null;
   };
   name(from);
+  root.classList.add("morphing");      // motion.js: nothing else fades in or out meanwhile
   if (page) root.classList.add("morph-page");
   running = me;
   try {

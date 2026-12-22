@@ -605,7 +605,7 @@ function ImageInfo({ info }) {
   const close = () => call("extract.info_close");
   return html`<${FloatWin} id="info" title="Image Info" icon="info" cls="x-info" onClose=${close}
       footer=${html`<${Button} icon="refresh" onClick=${() => call("extract.info_refresh")}>Refresh<//>
-        <${Button} icon="copy" disabled=${!sections.length || info.loading} onClick=${() => call("extract.info_copy")}>Copy Report<//>
+        <${Button} icon="copy" disabled=${!sections.length || info.loading} work onClick=${() => call("extract.info_copy")}>Copy Report<//>
         <span class="small dim grow">${info.loading ? "" : info.status}</span>
         <${Button} kind="primary" onClick=${close}>Close<//>`}>
     <div class="mono small dim x-wrapany">${info.path}</div>

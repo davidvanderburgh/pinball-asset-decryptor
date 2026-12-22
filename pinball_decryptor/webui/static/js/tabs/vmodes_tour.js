@@ -65,8 +65,9 @@ export function EditorTour({ root, starter, onClose }) {
     };
     place();
     window.addEventListener("resize", place);
+    const soon = setTimeout(place, 200);               // a page still rising into place has landed by then (PAD-2294)
     const t = setInterval(place, 400);                  // docks resize, folds and the timeline move under it
-    return () => { window.removeEventListener("resize", place); clearInterval(t); };
+    return () => { window.removeEventListener("resize", place); clearInterval(t); clearTimeout(soon); };
   }, [i, root]);
   useEffect(() => {
     const kd = (ev) => {

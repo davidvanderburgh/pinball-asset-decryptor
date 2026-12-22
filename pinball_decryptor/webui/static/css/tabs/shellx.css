@@ -25,7 +25,7 @@
 .sx-disclaimer { max-height: none; flex: 0 1 auto; min-height: 90px; overflow: auto; padding-right: 6px; }
 .modal.sx-disc { max-height: calc(100vh - 32px); }
 .modal.sx-disc > .bd { overflow: hidden; }
-.scrim.sx-gate { background: var(--bg); }
+:is(.scrim, .scrim-out).sx-gate { background: var(--bg); }
 /* was @media (max-width: 700px) */
 html.bp-700 .sx-form { grid-template-columns: minmax(0, 1fr); }
 html.bp-700 .sx-row > .lbl { padding-top: 4px; }
@@ -193,7 +193,7 @@ ul.sx-more { margin: 6px 0 4px; padding-left: 20px; display: flex; flex-directio
 .sx-th { font-size: 12.5px; color: var(--ink-2); line-height: 1.4; }
 .sx-ts { font-size: 13px; color: var(--ink); white-space: nowrap; }
 .sx-tw { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; }
-.sx-tw.has::before { content: ""; border: solid var(--ink-2); border-width: 0 2px 2px 0; padding: 3px; transform: rotate(-45deg); transition: transform .12s; }
+.sx-tw.has::before { content: ""; border: solid var(--ink-2); border-width: 0 2px 2px 0; padding: 3px; transform: rotate(-45deg); transition: transform var(--dur-fast); }
 .sx-tw.has.open::before { transform: rotate(45deg) translate(-2px, -2px); }
 .sx-disks { padding: 0 0 2px; overflow: hidden; }
 .sx-disks-hd, .sx-disks-row { display: grid; grid-template-columns: minmax(0, 1fr) 56px 120px 110px 130px; gap: 12px; align-items: center; padding: 6px 14px; }
@@ -344,7 +344,7 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .sx-don-map-head .sx-don-h { margin-top: 0; }
 .sx-don-map-pick { display: inline-flex; gap: 4px; }
 .sx-don-map { display: grid; gap: 3px; width: 100%; max-width: 460px; }
-.sx-don-tile { position: relative; aspect-ratio: 1; min-width: 0; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; font: 600 9.5px var(--cond); color: var(--ink-3); overflow: hidden; transition: transform .15s ease; }
+.sx-don-tile { position: relative; aspect-ratio: 1; min-width: 0; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; font: 600 9.5px var(--cond); color: var(--ink-3); overflow: hidden; transition: transform var(--dur) var(--ease-out); }
 .sx-don-tile i { position: absolute; inset: 0; background: var(--accent); opacity: var(--k, 0); }
 .sx-don-tile span { position: relative; }
 .sx-don-tile.lit { color: var(--ink); border-color: var(--accent-line); }
@@ -406,7 +406,7 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 /* --------------------------------------------------------------- menus */
 /* the menus shell.js opens (openShellMenu): a submenu never wider than the
    window */
-.sx-menuhost .menu .menu { max-width: calc(100vw - 16px); }
+.sx-menuhost :is(.menu .menu, .menu-out .menu-out) { max-width: calc(100vw - 16px); }
 
 /* ------------------------------------------------------ the log (rules) */
 /* the pane pins the reader's row itself (shell.js LogDrawer), so the
@@ -454,9 +454,9 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 /* ---- My machines' slide-out, stock machines and network (Simon, 2026-12-13: "slide out panels like we do in
    scenes"; js/machines_extra.js).  The panel is the Scenes tab's Color profiles bar in look: an edge tab, a grip,
    the page pushed aside so nothing is covered. */
-.sx-mach-page { transition: padding-right .28s cubic-bezier(.2, .8, .2, 1); }
+.sx-mach-page { transition: padding-right var(--dur-slow) var(--ease-out); }
 .sx-mach-page.md-pushed { padding-right: calc(min(var(--md-w), 100% - 240px) + 26px); }
-.md-slide { position: absolute; right: 0; top: 0; bottom: 0; width: 0; z-index: 5; transition: width .28s cubic-bezier(.2, .8, .2, 1); }
+.md-slide { position: absolute; right: 0; top: 0; bottom: 0; width: 0; z-index: 5; transition: width var(--dur-slow) var(--ease-out); }
 .md-slide.open { width: min(var(--md-w), calc(100% - 240px)); }
 @media (prefers-reduced-motion: reduce) { .md-slide, .sx-mach-page { transition: none; } }
 .md-tabs { position: absolute; top: 10%; left: -30px; width: 30px; display: flex; flex-direction: column; gap: 8px; }
@@ -573,9 +573,9 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 
 /* Simon (2026-12-13): My machines drops down from its top-bar button, over the tab, right of the side tabs; the
    side tabs stay usable and a click on the dimmed area beside it closes it. The slide-out lives inside it. */
-.mach-drop-scrim { position: fixed; right: 0; bottom: 0; z-index: 14; background: color-mix(in srgb, #000 38%, transparent); animation: mdFade .18s ease-out; }
+.mach-drop-scrim { position: fixed; right: 0; bottom: 0; z-index: 14; background: color-mix(in srgb, #000 38%, transparent); animation: mdFade var(--dur) var(--ease-out); }
 .mach-drop { position: fixed; right: 0; bottom: 0; z-index: 15; padding: 8px 14px 14px; display: flex; pointer-events: none;
-  animation: mdDrop .22s cubic-bezier(.2, .8, .2, 1); }
+  animation: mdDrop var(--dur-slow) var(--ease-out); }
 .mach-frame { pointer-events: auto; position: relative; flex: 1 1 auto; min-width: 0; display: flex; overflow: hidden;
   background: var(--bg); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: 0 18px 48px rgba(0, 0, 0, .45); }
 .mach-scroll { flex: 1 1 auto; min-width: 0; overflow: auto; padding: 20px 52px 28px 26px; display: flex; flex-direction: column; gap: 18px; }
@@ -603,7 +603,7 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
    than turned, which keeps it sharp. */
 .md-tabs { width: 34px; left: -34px; gap: 8px; }
 .md-tabs .md-handle { width: 34px; min-height: 140px; max-height: 250px; padding: 12px 0; filter: none; color: #0a0c0f;
-  box-shadow: -2px 2px 8px rgba(0, 0, 0, .4); transition: filter .15s ease, box-shadow .15s ease; }
+  box-shadow: -2px 2px 8px rgba(0, 0, 0, .4); transition: filter var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out); }
 .md-tabs .md-handle.h-boot { background: #f0a336; }
 .md-tabs .md-handle.h-details { background: #79b0ee; }
 .md-tabs .md-handle.h-health { background: #68c776; }
@@ -622,7 +622,7 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   border-left: 1px solid var(--line-2); }
 .sx-hint { position: absolute; top: calc(100% + 10px); left: 0; z-index: 30; width: 290px; padding: 10px 12px; border-radius: 10px;
   background: var(--accent); color: var(--accent-ink); font-size: 13px; line-height: 1.35; box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
-  animation: sxHintIn .3s ease-out; }
+  animation: sxHintIn var(--dur-slow) var(--ease-out); }
 .sx-hint::before { content: ""; position: absolute; top: -6px; left: 22px; width: 12px; height: 12px; background: var(--accent); transform: rotate(45deg); }
 .sx-hint-x { display: block; margin: 8px 0 0 auto; font: inherit; font-weight: 700; cursor: pointer; border: 0; border-radius: 6px;
   padding: 3px 10px; background: rgba(0, 0, 0, .2); color: inherit; }

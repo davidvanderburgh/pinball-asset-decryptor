@@ -266,7 +266,7 @@ function CoopPage({ s }) {
         <div class="row po-coop-btns">
           <${Button} size="sm" icon="star" disabled=${!can} onClick=${() => setAw(true)} title=${why || s.coop_awards_tip}>Awards…<//>
           <${Button} size="sm" icon="list" disabled=${!can} onClick=${() => setCh(true)} title=${why || s.coop_chars_tip}>Characters…<//>
-          <${Button} size="sm" icon="save" disabled=${!can} onClick=${() => call("modes.coop_settings_save")} title=${why || s.coop_save_tip}>Save…<//>
+          <${Button} size="sm" icon="save" disabled=${!can} work onClick=${() => call("modes.coop_settings_save")} title=${why || s.coop_save_tip}>Save…<//>
           <${Button} size="sm" icon="folder" disabled=${!can} onClick=${() => call("modes.coop_settings_load")} title=${why || s.coop_load_tip}>Load…<//>
         </div>
       <//>

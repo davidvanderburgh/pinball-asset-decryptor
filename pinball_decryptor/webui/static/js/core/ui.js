@@ -7,6 +7,7 @@
 import { h, html, render, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback }
   from "../vendor/preact-htm.js";
 import { call, setField } from "./rpc.js";
+import { dropLeavingMenus, enterPage, leaveMenu, pictureOf, worked } from "./motion.js";
 import { fileHeld, filesOver, flyTo, holdFile, letGo, useLanding } from "./dropmotion.js";
 
 export { Roll } from "./roll.js";
@@ -354,17 +355,55 @@ export function InfoBadge({ text, label = "i", onClick }) {
 // --------------------------------------------------------------- controls
 // drop: it opens a file / folder picker, so files from the desktop dropped on
 // it answer that picker (see armDrop below, PAD-838).
+// PAD-2294: a button can show its work, label to spinner to a tick that draws itself. The tick is only for work known to
+// have succeeded (motion.js worked()); anything else just brings the label back, and the page says what happened.
+//   work: onClick returns the promise of its call, and the call's answer says how it went.
+//   busy + done: the page's state says when the work runs (busy), and done is whether the last run succeeded.
+const TICK_MS = 900, SPIN_AFTER_MS = 120;       // an answer quicker than that needs no spinner
+function useWork(ref, onClick, work, busy, done) {
+  const [phase, setPhase] = useState("");       // "" the label, "work" the spinner, "done" the tick
+  const at = useRef({ busy: !!busy, running: false, timer: 0, wide: 0 }).current;
+  const show = (p) => {
+    clearTimeout(at.timer);
+    setPhase(p);
+    if (p === "done") at.timer = setTimeout(() => setPhase(""), TICK_MS);
+  };
+  useEffect(() => () => { clearTimeout(at.timer); at.gone = true; }, []);
+  useLayoutEffect(() => {
+    const ended = at.busy && !busy;
+    at.busy = !!busy;
+    if (ended && done) show("done"); else if (busy && phase) show("");
+  }, [!!busy]);
+  const click = (e) => {
+    if (at.running) return undefined;
+    if (work || done !== undefined) at.wide = ref.current ? ref.current.offsetWidth : 0;     // it keeps its size meanwhile
+    if (phase) show("");
+    const r = onClick && onClick(e);
+    if (!work || !r || typeof r.then !== "function") return r;
+    at.running = true;
+    clearTimeout(at.timer);
+    at.timer = setTimeout(() => setPhase("work"), SPIN_AFTER_MS);
+    const end = (ok) => { at.running = false; if (!at.gone) show(ok ? "done" : ""); };
+    r.then((a) => end(worked(a)), () => end(false));
+    return r;
+  };
+  return [phase, onClick ? click : onClick, (phase || busy) && at.wide ? { minWidth: at.wide + "px" } : undefined];
+}
+
 export function Button({ kind = "", size = "", icon, iconRight, onClick, disabled, title,
-                         children, busy, type = "button", cls = "", label, autoFocus, drop }) {
+                         children, busy, done, work, type = "button", cls = "", label, autoFocus, drop }) {
   const ref = useRef(null);
   useEffect(() => { if (autoFocus && ref.current) ref.current.focus(); }, []);
-  return html`<button type=${type} ref=${ref} class=${cx("btn", kind, size, !children && icon && "icon", cls)}
-    data-drop=${drop ? "" : undefined}
-    disabled=${!!disabled} onClick=${onClick} aria-label=${label || (typeof title === "string" && !children ? title : undefined)}
+  const [phase, click, style] = useWork(ref, onClick, work, busy, done);
+  return html`<button type=${type} ref=${ref} class=${cx("btn", kind, size, !children && icon && "icon", cls, phase && "fx")}
+    data-drop=${drop ? "" : undefined} style=${style} aria-busy=${phase === "work" ? "true" : undefined}
+    disabled=${!!disabled} onClick=${click} aria-label=${label || (typeof title === "string" && !children ? title : undefined)}
     ...${tip(title)}>
     ${busy ? html`<span class="spin"></span>` : icon ? html`<${Icon} name=${icon} />` : null}
     ${children}
     ${iconRight ? html`<${Icon} name=${iconRight} />` : null}
+    ${phase ? html`<span class="btn-fx" aria-hidden="true">${phase === "work" ? html`<span class="spin"></span>`
+      : html`<svg class="btn-tick" viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5" /></svg>`}</span>` : null}
   </button>`;
 }
 
@@ -731,7 +770,8 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
 // ------------------------------------------------------------------ menus
 let menuHost = null;
 export function openMenu(anchor, items, { align = "left" } = {}) {
-  closeMenu();
+  shutMenu(false);
+  dropLeavingMenus();
   menuHost = document.createElement("div");
   document.body.appendChild(menuHost);
   const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: anchor.x, bottom: anchor.y, right: anchor.x, top: anchor.y };
@@ -808,13 +848,28 @@ export function openMenu(anchor, items, { align = "left" } = {}) {
   };
   render(html`<${Menu} />`, menuHost);
 }
-export function closeMenu() {
-  if (menuHost) {
-    if (menuHost._cleanup) menuHost._cleanup();
-    render(null, menuHost);
-    menuHost.remove();
-    menuHost = null;
-  }
+export function closeMenu() { shutMenu(true); }
+// fade: it leaves with a fade, unless another menu takes its place
+function shutMenu(fade) {
+  if (!menuHost) return;
+  if (menuHost._cleanup) menuHost._cleanup();
+  const picture = fade ? pictureOf(menuHost.querySelector(".menu")) : null, boxClass = menuHost.className;
+  render(null, menuHost);
+  menuHost.remove();
+  menuHost = null;
+  leaveMenu(picture, boxClass);
+}
+
+// A pane whose content is switched in place (the pages inside a mode): give the ref to the pane and it comes in the way
+// a tab does each time key changes.
+export function useEnter(key) {
+  const ref = useRef(null), was = useRef(key);
+  useLayoutEffect(() => {
+    if (was.current === key) return;
+    was.current = key;
+    enterPage(ref.current);
+  }, [key]);
+  return ref;
 }
 
 // ----------------------------------------------------------------- modal

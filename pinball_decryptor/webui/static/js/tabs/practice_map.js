@@ -1771,7 +1771,7 @@ export function PracticeMap({ m }) {
           title=${hist.undo.length ? "Undo the last change (Ctrl+Z)" : "Nothing to undo yet"}>↶ Undo<//>
         <${Button} size="sm" onClick=${() => back("redo", "undo")} disabled=${!hist.redo.length}
           title=${hist.redo.length ? "Redo the change you undid (Ctrl+Y)" : "Nothing to redo"}>↷ Redo<//>
-        <${Button} size="sm" onClick=${() => call("attractmenu.save_layout")}
+        <${Button} size="sm" work onClick=${() => call("attractmenu.save_layout")}
           title="Save this menu to a file, to use again or on another project.">Save layout…<//>
         <${Button} size="sm" onClick=${() => { const was = snap(); call("attractmenu.load_layout").then((ok) => ok && keep(was)); }}
           title="Load a menu saved before.">Load layout…<//>

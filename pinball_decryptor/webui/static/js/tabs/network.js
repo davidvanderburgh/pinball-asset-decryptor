@@ -104,7 +104,7 @@ function ScoreFeed({ s, n }) {
       <${Check} checked=${s.feed_live} wrap label=${s.feed_live_label} title=${s.feed_live_tip}
         onChange=${(v) => call("modes.set_score_feed_live", v)} />
       <${Said} text=${s.feed_live_note} kind="" />
-      ${s.feed_live ? html`<div class="row"><${Button} title=${s.feed_overlay_tip}
+      ${s.feed_live ? html`<div class="row"><${Button} work title=${s.feed_overlay_tip}
         onClick=${() => call("modes.save_feed_overlay")}>Save the sample overlay…<//>
         <span class="small muted">A page for OBS or a second screen that shows the game live</span></div>` : null}
     </div>` : null}
@@ -262,7 +262,7 @@ function ProjectRemote({ n }) {
       <div class="row net-send-row">
         <input class="field mono net-padkey" readonly value=${n.pad_key} aria-label="This computer's key"
           onFocus=${(e) => e.target.select()} />
-        <${Button} onClick=${() => call("network.copy_pad_key")}>Copy this computer's key<//>
+        <${Button} work onClick=${() => call("network.copy_pad_key")}>Copy this computer's key<//>
       </div>` : null}
       <p class="small"><b>Your own SSH program:</b> paste your key's <b>public</b> half below (the line that starts${" "}
         <span class="mono">ssh-ed25519</span>, <span class="mono">ssh-rsa</span> or <span class="mono">ecdsa-</span>),
@@ -341,7 +341,7 @@ function RemoteAccess({ n }) {
     ${n.cards_state === "none" ? html`<span class="small muted">Put the machine's SD card in this computer's card
       reader, then Refresh.</span>` : null}
     <div class="row net-send-row">
-      <${Button} kind="primary" disabled=${busy || !n.card} onClick=${() => call("network.set_up_card")}>
+      <${Button} kind="primary" disabled=${busy || !n.card} busy=${n.setup_busy} done=${n.setup_kind === "ok"} onClick=${() => call("network.set_up_card")}>
         ${n.setup_busy ? "Setting up…" : "Set up remote access on this card"}<//>
       <${Button} kind="ghost" disabled=${busy} title="Put remote access on a card image file instead, then write it to the card as usual"
         onClick=${() => call("network.set_up_image")}>Use a card image file…<//>
@@ -376,9 +376,9 @@ function SendToMachine({ n }) {
         : html`<span class="muted">No machine yet: switch it on, then Find my machine.</span>`}
     </div>`}
     <div class="row net-send-row">
-      <${Button} kind=${n.address ? "" : "primary"} icon="search" disabled=${busy} onClick=${() => call("network.scan")}>
+      <${Button} kind=${n.address ? "" : "primary"} icon="search" disabled=${busy} busy=${n.scanning} done=${n.scan_kind === "ok"} onClick=${() => call("network.scan")}>
         ${n.scanning ? "Looking…" : "Find my machine"}<//>
-      <${Button} disabled=${busy || !n.address} onClick=${() => call("network.check_connection")}>${n.checking ? "Checking…" : "Check connection"}<//>
+      <${Button} disabled=${busy || !n.address} busy=${n.checking} done=${n.check_kind === "ok"} onClick=${() => call("network.check_connection")}>${n.checking ? "Checking…" : "Check connection"}<//>
       <${Button} kind=${n.address ? "primary" : ""} disabled=${busy || !n.address} title="Pick any card image: a new code version, a custom code card, a multi-boot card or a build"
         onClick=${() => call("network.send_image")}>Send an image to the machine…<//>
     </div>
@@ -494,12 +494,12 @@ function MachineScreen({ n }) {
       the game keeps running and nothing on the machine is changed. It needs remote access on the machine's card,
       like Send to machine.</p>
     <div class="row">
-      <${Button} kind=${n.screen_live ? "" : "primary"} disabled=${busy || n.screen_live || !n.address}
+      <${Button} kind=${n.screen_live ? "" : "primary"} disabled=${busy || n.screen_live || !n.address} busy=${n.screen_busy} done=${n.screen_kind === "ok"}
         onClick=${() => call("network.capture_screen")}>${n.screen_busy ? "Capturing…" : "Capture the screen"}<//>
       ${n.screen_live
         ? html`<${Button} kind="primary" onClick=${() => call("network.stop_live")}>Stop live view<//>`
         : html`<${Button} disabled=${busy || !n.address} onClick=${() => call("network.start_live")}>Live view<//>`}
-      <${Button} disabled=${!(n.screen_path || n.screen_live)}
+      <${Button} disabled=${!(n.screen_path || n.screen_live)} work
         onClick=${() => call("network.save_screen")}>Save picture…<//>
       ${n.screen_live || n.screen_recording ? html`<${Button}
         onClick=${() => call("network.record_live", !n.screen_recording)}>${n.screen_recording ? "Stop and save the recording…" : "Record"}<//>` : null}
@@ -605,7 +605,7 @@ function MachineCare({ n }) {
     <p class="net-does">Look after your machine from here, over remote access: see how it is doing, collect its
       logs for a problem report, keep its settings and high scores safe, or restart it.</p>
     <div class="lbl">Status</div>
-    <div class="row"><${Button} disabled=${off} onClick=${() => call("network.machine_status")}>Read the status<//></div>
+    <div class="row"><${Button} disabled=${off} busy=${n.care_busy === "Reading the status"} done=${n.care_kind === "ok"} onClick=${() => call("network.machine_status")}>Read the status<//></div>
     ${(n.care_status || []).length ? html`<table class="net-fields net-wifi-details">
       <tbody>${n.care_status.map((r) => html`<tr key=${r[0]}><th scope="row">${r[0]}</th><td>${Array.isArray(r[1])
         ? html`<ul class="care-list">${r[1].map((t) => html`<li key=${t}>${t}</li>`)}</ul>` : r[1]}</td></tr>`)}</tbody>

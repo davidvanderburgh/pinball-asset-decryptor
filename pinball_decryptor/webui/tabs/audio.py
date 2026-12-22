@@ -247,6 +247,7 @@ from .. import compat
 from ..find_originals import FindOriginalsMixin
 from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
+from ..voice_studio import VoiceStudioMixin
 
 #: The tail the count line wears while the change diff runs.
 _CHANGE_SCAN_NOTE = "  ·  still checking…"
@@ -459,7 +460,7 @@ class _ProfileButton:
     pack_forget = pack
 
 
-class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
+class AudioTab(TestTagMixin, FindOriginalsMixin, VoiceStudioMixin, TabService):
     _tc_kind = "sound"                # PAD-1279: a TEST tick puts the row on the test card
 
     def _tc_project(self):
@@ -720,6 +721,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
     # ------------------------------------------------------------------
     def on_manufacturer(self, mfr):
         caps = mfr.capabilities
+        self.voice_close()
         self._watch_assets()
         # the Tk apply_manufacturer's clean slate
         self._slots = []
@@ -800,6 +802,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
 
     def on_close(self):
         self.stop_all_preview_playback()
+        self.voice_close()
         try:
             from .. import audio_media
             audio_media.cleanup()
@@ -4171,6 +4174,11 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             path = path[0] if path else ""
             if not path:
                 return False
+        self._assign_file(rel, path)
+        return True
+
+    def _assign_file(self, rel, path):
+        """*path* is *rel*'s replacement now, and *rel* the sound shown."""
         self._assign[rel] = path
         self._save_staged_changes()
         self.log("Replace Audio: %s ← %s" % (rel, os.path.basename(path)),
@@ -4181,7 +4189,6 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             self._load_rep_pane(rel)
         else:
             self._on_select(None)
-        return True
 
     @rpc
     def toggle_flag(self, rel, which):
@@ -4622,7 +4629,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         items = [{"label": "Play original", "action": "play_orig",
                   "icon": "play"},
                  {"label": "Choose replacement…", "action": "choose",
-                  "icon": "file"}]
+                  "icon": "file"},
+                 {"label": "Voice studio…", "action": "voice",
+                  "icon": "mic"}]
         if _nmem.split_decode_name(os.path.basename(rel)):
             items.append({"label": "Properties…  (name / type / comment)",
                           "action": "props", "kbd": "F2", "icon": "edit"})
@@ -4712,6 +4721,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
             self._load_track(rel, autoplay="orig")
         elif action == "choose":
             return self.choose(rel)
+        elif action == "voice":
+            return {"open": "voice", "data": self.voice_open(rel)}
         elif action == "props":
             return {"open": "props", "data": self.props_info(rel)}
         elif action == "shot_here":                  # PAD-945: this sound, on a shot of a game mode

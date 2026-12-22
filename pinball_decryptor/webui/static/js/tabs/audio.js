@@ -9,6 +9,7 @@ import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, Butt
 import { useNs, useEvent, state } from "../core/store.js";
 import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
 import { OriginalsWindow } from "./originals.js";
+import { VoiceModal } from "./voice.js";
 import { testCol } from "../core/testtick.js";
 
 export const css = true;
@@ -80,6 +81,7 @@ const T = {
   balUndo: "Puts back the loudness boosts the last balancing changed.",
   levelAllMode: "A music mode's sound is in the Replacement pane, so this box is that file's own loudness, one file at a time. Load a sound's own replacement to set the rows together.",
   levelAllModes: "Give the listed sounds this same offset: pick their own replacements, one music mode's files, or every music mode's files.\n\nThe list's search box, Type filter and Show: Changed/Unchanged narrow what \"listed\" means, so set Type to Music and pick a mode to move every song's file for that mode at once. A mode's files in turn with it go too, and each file can still be set on its own afterwards from the row's Music modes menu.\n\nSetting it back to 0 the same way clears them.",
+  voice: "Makes a new callout for this sound. Type a line and a voice speaks it, or record one, then keep the part you want.",
   eq: "Shapes the tone of this replacement before it goes on the card. Cut boom, tame harsh highs, even out the level, or match it to the sound it replaces. The Replacement preview plays it with the EQ.",
   eqPreset: "Fills in ready-made settings. You can change any of them after.",
   eqMatch: "Measures the stock sound and your replacement, then sets the filters, compressor and gain so your file comes close to the stock sound's tone, evenness and loudness. You can change the result after.",
@@ -977,6 +979,7 @@ export default function AudioTab() {
   const wrapRef = useRef(null);
   const [props, setProps] = useState(null);
   const [eqData, setEqData] = useState(null);
+  const [voice, setVoice] = useState(null);       // PAD-2284: the Voice studio's data
   const [adv, setAdv] = useState(null);
   const [bal, setBal] = useState(null);           // PAD-1916: the Auto loudness balancing window's data
   const openBal = async () => { const d = await call("audio.balance_open"); if (d) setBal(d); };
@@ -1097,6 +1100,7 @@ export default function AudioTab() {
     const res = await call("audio.menu_action", action, rel, cur);
     if (res && res.open === "props" && res.data) setProps(res.data);
     if (res && res.open === "shots" && res.data) setShotsWin(res.data);
+    if (res && res.open === "voice" && res.data) { stopAll(); setVoice(res.data); }
   };
   const onContext = async (r, i, e) => {
     if (!r || r.g) return;
@@ -1249,6 +1253,8 @@ export default function AudioTab() {
 
   const repActions = html`
     <${Button} drop size="sm" disabled=${!cur} onClick=${() => landing.land(selRel, call("audio.choose_selected"))}>Choose…<//>
+    <${Button} size="sm" icon="mic" disabled=${!cur || !selRel} title=${T.voice}
+      onClick=${async () => { const d = await call("audio.voice_open", selRel); if (d) { stopAll(); setVoice(d); } }}>Voice studio…<//>
     ${cur && cur.built ? html`<${Button} size="sm" kind="ghost" icon="undo" onClick=${() => call("audio.remove_selected")}>Revert to original<//>`
       : cur && cur.assigned ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("audio.remove_selected")}>Remove replacement<//>` : null}
     <${Button} size="sm" kind="ghost" disabled=${!s.eq_enabled} title=${s.eq_enabled ? T.eq : (s.eq_why || T.eq)}
@@ -1347,6 +1353,7 @@ export default function AudioTab() {
     <//>
     ${props ? html`<${PropsModal} data=${props} onClose=${() => setProps(null)} />` : null}
     ${eqData ? html`<${EqModal} data=${eqData} s=${s} onClose=${() => setEqData(null)} />` : null}
+    ${voice ? html`<${VoiceModal} data=${voice} v=${s.voice} onClose=${() => setVoice(null)} />` : null}
     ${adv ? html`<${AdvancedModal} data=${adv} onClose=${() => setAdv(null)} />` : null}
     ${bal ? html`<${BalanceModal} data=${bal} s=${s} onClose=${() => setBal(null)} onReload=${openBal} />` : null}
     ${juke ? html`<${JukeboxModal} data=${juke} onClose=${() => setJuke(null)} />` : null}

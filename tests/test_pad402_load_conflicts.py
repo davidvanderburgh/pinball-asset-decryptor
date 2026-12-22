@@ -55,7 +55,7 @@ def test_scenes_ask_about_each_conflict_and_back_up_first(tmp_path):
         _open(w, mine)
 
         # every conflict is a row: the scene and the text line, mine beside the file's
-        w.answers.extend([zip_path, "cancel"])
+        w.answers.extend([zip_path, "1", "cancel"])
         assert w.call("text_scenes.edits_load") is None
         spec = w.asked[-1]
         assert spec["kind"] == "conflicts" and spec["backup_label"]
@@ -66,7 +66,7 @@ def test_scenes_ask_about_each_conflict_and_back_up_first(tmp_path):
         assert scene_edit.ops_for(str(mine), CARD) == MINE and _backups(mine) == []
 
         # Skip conflicts: nothing of mine changes, and nothing is backed up
-        w.answers.extend([zip_path, {"choice": "skip", "backup": True}])
+        w.answers.extend([zip_path, "1", {"choice": "skip", "backup": True}])
         w.call("text_scenes.edits_load")
         assert scene_edit.ops_for(str(mine), CARD) == MINE
         assert text_manifest.changed(str(mine)) == {CARD: [("KAIJU", "GOJI")]}
@@ -74,7 +74,7 @@ def test_scenes_ask_about_each_conflict_and_back_up_first(tmp_path):
         assert "2 things you edited were kept" in w.state("text_scenes")["caption_full"]
 
         # one by one: the line replaced, the scene kept, mine saved to a file first
-        w.answers.extend([zip_path, {"choice": "pick", "take": ["text:0"], "backup": True}])
+        w.answers.extend([zip_path, "1", {"choice": "pick", "take": ["text:0"], "backup": True}])
         w.call("text_scenes.edits_load")
         assert _wait(w, lambda: text_manifest.changed(str(mine)) == {CARD: [("KAIJU", "BEAST")]})
         assert scene_edit.ops_for(str(mine), CARD) == MINE
@@ -89,16 +89,16 @@ def test_scenes_ask_about_each_conflict_and_back_up_first(tmp_path):
             ("KAIJU", "GOJI")]
 
         # Replace all with the backup cleared: the file's scene, no second backup
-        w.answers.extend([zip_path, {"choice": "replace", "backup": False}])
+        w.answers.extend([zip_path, "1", {"choice": "replace", "backup": False}])
         w.call("text_scenes.edits_load")
         assert scene_edit.ops_for(str(mine), CARD) == THEIRS
         assert len(_backups(mine)) == 1
 
         # the same edits again: nothing to ask
         n = len(w.asked)
-        w.answers.append(zip_path)
+        w.answers.extend([zip_path, "1"])
         w.call("text_scenes.edits_load")
-        assert [s.get("kind") for s in w.asked[n:]] == ["file"]
+        assert [s.get("kind") for s in w.asked[n:]] == ["file", "pick"]
 
 
 def test_scenes_reset_mine_then_load_the_file(tmp_path):
@@ -115,7 +115,7 @@ def test_scenes_reset_mine_then_load_the_file(tmp_path):
         w.answers.append(zip_path)
         assert w.call("text_scenes.edits_save", "all", True) == zip_path
         _open(w, mine)
-        w.answers.extend([zip_path, {"choice": "reset", "backup": True}])
+        w.answers.extend([zip_path, "1", {"choice": "reset", "backup": True}])
         w.call("text_scenes.edits_load")
         assert "reset" in [b["id"] for b in w.asked[-1]["buttons"]]
         assert scene_edit.load(str(mine)) == {CARD: THEIRS}

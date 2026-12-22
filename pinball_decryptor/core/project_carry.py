@@ -182,7 +182,7 @@ def apply_sections(src_saved, tgt, target_dir, audio_map):
 
 def _themes_here(val, media):
     """The themes record with each theme's pictures on the slots the new extract has: ``(record, left out)``."""
-    out = {k: v for k, v in val.items() if k not in ("images", "keep", "place", "scene_carried")}
+    out = {k: v for k, v in val.items() if k not in ("images", "keep", "place", "fit", "scene_carried")}
     images, lost = {}, 0
     for n, picks in (val.get("images") or {}).items() if isinstance(val.get("images"), dict) else ():
         mine = {}
@@ -195,7 +195,7 @@ def _themes_here(val, media):
             images[str(n)] = mine
     if images:
         out["images"] = images
-    for part in ("keep", "place"):                      # each theme's Keep size ticks, and pictures placed exactly
+    for part in ("keep", "place", "fit"):               # each theme's Keep size ticks, and how its pictures are placed
         kept = {}
         for n, rels in (val.get(part) or {}).items() if isinstance(val.get(part), dict) else ():
             mine = [r for rel in (rels if isinstance(rels, list) else ()) for r in media(rel)]

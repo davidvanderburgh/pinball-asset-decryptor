@@ -1627,7 +1627,8 @@ HELP_CONTENT = {
          "- **Pictures**: choose them on the Images tab with the theme picked (**Edit pictures** takes you there).\n"
          "- **Picture colors**: a color profile of its own for a picture, in the Colors bar on Images or Scenes.\n"
          "- **Scenes**: its own version of a scene, with things moved, resized, hidden or added (**Edit scenes** "
-         "takes you there). Loading a scene edits file asks which theme it goes into.\n"
+         "takes you there). Loading a scene edits file asks which theme it goes into, "
+         "or makes a new theme for it.\n"
          "- **Video look**: a color look over every video the game plays, such as black and white or sepia.\n"
          "- **Music**: one of the project's Music modes.\n\n"
          "A theme can hold any of these alone. A theme with only a video look, or only music, is fine."),

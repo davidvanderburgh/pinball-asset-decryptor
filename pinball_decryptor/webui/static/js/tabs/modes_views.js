@@ -192,11 +192,24 @@ export function valWords(e) {
   }
 }
 
+// PAD-2267: a check of bits, (targets AND 4) ≠ 0, reads "is true", and = 0 "is false"; null for any other compare
+export const onBits = (e) => !!e && e.k === "op" && ["&", "|", "^", "&~"].includes(e.op);
+export function bitTruth(e) {
+  if (!onBits(e.a) || !e.b || e.b.k !== "num" || e.b.v !== 0) return null;
+  return e.op === "!=" ? "true" : e.op === "=" ? "false" : null;
+}
+
+// PAD-2267: a compare of bits with v picked. "Is true" hides its 0, so = or ≠ picked from it starts at the bits checked
+export function pickTruth(e, v) {
+  if (v === "true" || v === "false") return { ...e, op: v === "true" ? "!=" : "=", b: { k: "num", v: 0 } };
+  return { ...e, op: v, b: bitTruth(e) && (v === "=" || v === "!=") ? structuredClone(e.a.b) : e.b };
+}
+
 // A condition in words
 export function condWords(e) {
   if (e == null) return "?";
   switch (e.k) {
-    case "cmp": return `${valWords(e.a)} ${SYM[e.op] || e.op} ${valWords(e.b)}`;
+    case "cmp": return bitTruth(e) ? `${valWords(e.a)} is ${bitTruth(e)}` : `${valWords(e.a)} ${SYM[e.op] || e.op} ${valWords(e.b)}`;
     case "and": return `${condWords(e.a)} and ${condWords(e.b)}`;
     case "or": return `${condWords(e.a)} or ${condWords(e.b)}`;
     case "not": return `not (${condWords(e.a)})`;

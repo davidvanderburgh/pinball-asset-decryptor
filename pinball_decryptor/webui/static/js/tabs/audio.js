@@ -5,7 +5,7 @@
 // back when a clip ends on its own, for "Play sequentially").
 
 import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, Button, Field, Select, Seg, Check, Card, Chip,
-  Note, Table, Modal, openMenu, tip, Icon, PageHead, Spinner, mediaUrl, call, cx } from "../core/ui.js";
+  Note, Table, useLanding, Modal, openMenu, tip, Icon, PageHead, Spinner, mediaUrl, call, cx } from "../core/ui.js";
 import { useNs, useEvent, state } from "../core/store.js";
 import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
 import { OriginalsWindow } from "./originals.js";
@@ -1028,6 +1028,9 @@ export default function AudioTab() {
     call("audio.select", ordered, playingSide());
   };
   // one row, as a plain click or a row control does
+  // a picked or dropped file: it flies to its row, and the row is swept once it is set (PAD-2297)
+  const landing = useLanding();
+  const choose = (k) => landing.land(k, call("audio.choose", k));
   const selectOne = (k) => { cursor.current = k; anchor.current = k; select([k]); };
   // a mouse click on a row (the Table's keyboard never gets here: onKeyCapture)
   const onSelect = (r, i, e) => {
@@ -1202,7 +1205,7 @@ export default function AudioTab() {
     { key: "rep", label: "Replacement", sort: "rep", width: `minmax(${MIN_W.rep}px,1fr)`, titleOf: (r) => r.rep,
       render: (r) => r.g ? html`<span class="muted">${r.rep}</span>`
         : html`<span class="aud-repcell"><button type="button" class=${cx("aud-rep", r.t === "picked" && "picked", r.t === "ondisk" && "ondisk", (r.t === "stray" || r.t === "missing") && "stray", !r.t && "choose")}
-            ...${r.mt ? tip(r.mt) : {}} onDblClick=${noDbl} onClick=${once(() => { selectOne(r.k); call("audio.choose", r.k); })}>${r.rep}</button>${r.md
+            ...${r.mt ? tip(r.mt) : {}} onDblClick=${noDbl} onClick=${once(() => { selectOne(r.k); choose(r.k); })}>${r.rep}</button>${r.md
           ? html`<span class="aud-modes" aria-label=${`Sounds for music modes ${r.md.join(", ")}`} ...${tip({ head: "Music modes", lines: [r.md_tip] })}><${Icon} name="music" />${r.md.join(" ")}</span>`
           : null}${r.tn
           ? html`<span class="aud-modes" aria-label=${r.tr ? `Plays ${r.tn} sounds at random` : `Plays ${r.tn} sounds in turn`} ...${tip({ head: r.tr ? "Play at random" : "Play in turn", lines: [r.tn_tip] })}><${Icon} name="shuffle" />${r.tn}</span>`
@@ -1245,7 +1248,7 @@ export default function AudioTab() {
     ${s.scanning || s.dup_scanning ? html`<${Spinner} />` : null}<span class="wrap">${s.empty || ""}</span></div>`;
 
   const repActions = html`
-    <${Button} drop size="sm" disabled=${!cur} onClick=${() => call("audio.choose_selected")}>Choose…<//>
+    <${Button} drop size="sm" disabled=${!cur} onClick=${() => landing.land(selRel, call("audio.choose_selected"))}>Choose…<//>
     ${cur && cur.built ? html`<${Button} size="sm" kind="ghost" icon="undo" onClick=${() => call("audio.remove_selected")}>Revert to original<//>`
       : cur && cur.assigned ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("audio.remove_selected")}>Remove replacement<//>` : null}
     <${Button} size="sm" kind="ghost" disabled=${!s.eq_enabled} title=${s.eq_enabled ? T.eq : (s.eq_why || T.eq)}
@@ -1335,11 +1338,11 @@ export default function AudioTab() {
       </div>
       <div class="aud-tblwrap" ref=${wrapRef} onKeyDown=${onKey} onKeyDownCapture=${onKeyCapture} onMouseDownCapture=${onGripDown}>
         <${Table} cls="aud-tbl" columns=${columns} rows=${rows} rowKey=${(r) => r.k} selected=${selected}
-          onSelect=${onSelect} onActivate=${(r) => { if (!r.g) call("audio.choose", r.k); }} onContext=${onContext}
+          onSelect=${onSelect} onActivate=${(r) => { if (!r.g) choose(r.k); }} onContext=${onContext}
           sort=${s.sort || {}} onSort=${(k) => call("audio.sort", k)}
           resizable widths=${tblWidths} onResize=${onResize}
           rowClass=${(r) => cx(r.g && "aud-grp", r.t === "stray" && "aud-stray")} empty=${empty} rowHeight=${ROW_H}
-          fileDropOk=${(r) => !r.g} onFileDrop=${(r) => { selectOne(r.k); call("audio.choose", r.k); }} />
+          fileDropOk=${(r) => !r.g} onFileDrop=${(r) => { selectOne(r.k); choose(r.k); }} landing=${landing} />
       </div>
     <//>
     ${props ? html`<${PropsModal} data=${props} onClose=${() => setProps(null)} />` : null}

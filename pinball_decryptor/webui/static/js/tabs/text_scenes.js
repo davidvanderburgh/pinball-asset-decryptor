@@ -5,6 +5,7 @@
 import { html, useState, useEffect, useLayoutEffect, useRef, Button, Field, Select, Seg, Table, Modal, openMenu, InfoBadge, Check,
          Icon, Progress, Spinner, tip, call, mediaUrl, cx } from "../core/ui.js";
 import { useNs } from "../core/store.js";
+import { arrive, growFrom } from "../core/morph.js";
 import { LookRow } from "../core/look.js";
 import { testCol } from "../core/testtick.js";
 import { UnlockBox } from "../core/unlock_box.js";
@@ -638,7 +639,7 @@ export function ScenesPage({ colorsOpen = false, openColors, openFont } = {}) {
         </div>
         ${layout ? html`<${LayoutEditor} key=${layout.kind + "\u0000" + layout.text} d=${layout} />` : null}
         ${editor || s.preparing ? null : html`<div class="row scenes-bottom">
-          <div class="thumb scenes-thumb">${s.thumb ? html`<img src=${mediaUrl(s.thumb)} alt="" />` : null}</div>
+          <${ItemPicture} path=${s.thumb} />
           <span class="small muted mono scenes-detail">${s.detail}</span>
         </div>`}
       </div>
@@ -717,7 +718,11 @@ function Contents({ s, onMenu }) {
           <${Icon} name=${opened ? "down" : "right"} />${g.title}</button>
         ${opened ? g.items.map((it, n) => html`<div key=${it.id || g.key + n} data-id=${it.id || ""}
             class=${cx("sc-item", "ct-item", it.id && s.item === it.id && "sel", !it.id && "note")}
-            onClick=${() => it.id && call("text_scenes.select_item", it.id)}
+            onClick=${(e) => {
+              if (!it.id) return;
+              if (s.item !== it.id) growFrom("scenes", e.currentTarget.querySelector(".sc-pic img"), e);
+              call("text_scenes.select_item", it.id);
+            }}
             onDblClick=${() => it.id && call("text_scenes.activate", it.id)}
             onContextMenu=${(e) => { e.preventDefault(); onMenu(it, e); }}
             ...${tip({ head: it.text, lines: [it.info] })}>
@@ -728,6 +733,21 @@ function Contents({ s, onMenu }) {
       </div>`;
     })}
   </div>`;
+}
+
+// The picture of the item picked in Contents, grown out of its row's thumbnail (core/morph.js).
+function ItemPicture({ path }) {
+  const ref = useRef(null);
+  const src = path ? mediaUrl(path) : "";
+  const [shown, setShown] = useState(src);
+  useLayoutEffect(() => {
+    if (src === shown) return;
+    arrive("scenes", () => {
+      const im = ref.current && ref.current.querySelector("img");
+      return im && im.getAttribute("src") === src ? im : null;
+    }, () => setShown(src));
+  }, [src]);
+  return html`<div class="thumb scenes-thumb" ref=${ref}>${shown ? html`<img src=${shown} alt="" />` : null}</div>`;
 }
 
 function Preview({ s, tip: help }) {

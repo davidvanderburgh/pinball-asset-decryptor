@@ -8,9 +8,10 @@
 // Colors bar, and several pictures selected are one target for the bar.
 
 import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, PageHead, Button, Field, Select, Seg,
-         Check, Chip, Note, Table, Empty, Modal, openMenu, menuOpen, Icon, Spinner, tip, call, mediaUrl, cx }
+         Check, Chip, Note, Table, useLanding, Empty, Modal, openMenu, menuOpen, Icon, Spinner, tip, call, mediaUrl, cx }
   from "../core/ui.js";
 import { useNs } from "../core/store.js";
+import { arrive, growFrom } from "../core/morph.js";
 import { LookRow } from "../core/look.js";
 import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
 import { OriginalsWindow } from "./originals.js";
@@ -125,7 +126,8 @@ function slotAt(s, i) {
 // A preview picture: the Tk panes' own renderer (core.image.thumbnail_png),
 // asked for at the size the box has on screen.  look (PAD-463): the token of the
 // colour steps it is drawn through (images.py look.keys / a Compare picture's key).
-function Thumb({ path, ver, empty, label, cls = "", look = null }) {
+// grow: the list whose clicked thumbnail this picture grows out of (core/morph.js).
+function Thumb({ path, ver, empty, label, cls = "", look = null, grow = "" }) {
   const ref = useRef(null);
   const [box, setBox] = useState(null);
   const [src, setSrc] = useState("");
@@ -154,8 +156,12 @@ function Thumb({ path, ver, empty, label, cls = "", look = null }) {
     setBusy(true);
     call("images.thumb", path, Math.round((box.w - 8) * dpr), Math.round((box.h - 8) * dpr), look || null).then((r) => {
       if (!alive) return;
-      setSrc(r || "");
-      setBusy(false);
+      const show = () => { if (alive) { setSrc(r || ""); setBusy(false); } };
+      if (!grow) { show(); return; }
+      arrive(grow, () => {
+        const im = ref.current && ref.current.querySelector("img");
+        return im && im.getAttribute("src") === r ? im : null;
+      }, show);
     });
     return () => { alive = false; };
   }, [path, ver, look, box && box.w, box && box.h]);
@@ -364,24 +370,28 @@ export default function ImagesTab() {
     } else {
       next = new Set([id]);
       anchor.current = id;
+      if (id !== cur) growFrom("images", ev && ev.currentTarget && ev.currentTarget.querySelector(".img-mini img"), ev);
     }
     setSel(next);
     setCur(id);
     call("images.select", id);
   };
 
+  // a picked or dropped file: it flies to its row, and the row is swept once it is set (PAD-2297)
+  const landing = useLanding();
+  const choose = (rel) => landing.land(rel, call("images.choose", rel));
   // PAD-838: an image file dropped on a row from the desktop is its replacement
   const onFileDrop = (e) => {
     const row = slotAt(s, e);
     if (!row) return;
     selectOnly(row.r);
-    call("images.choose", row.r);
+    choose(row.r);
   };
 
   const onActivate = (e) => {
     if (typeof e === "number") {
       const row = slotAt(s, e);
-      if (row) call("images.choose", row.r);
+      if (row) choose(row.r);
     } else call("images.toggle_group", e.g);
   };
 
@@ -611,7 +621,7 @@ export default function ImagesTab() {
           ev.stopPropagation();
           if (ev.detail > 1) return;
           selectOnly(row.r);
-          call("images.choose", row.r);
+          choose(row.r);
         }}>${row.p}</button>`;
     },
   };
@@ -786,7 +796,7 @@ export default function ImagesTab() {
         onSelect=${onSelect} onActivate=${onActivate} onContext=${onContext} rowClass=${rowClass}
         sort=${s.sort} onSort=${(k) => call("images.sort", k)} empty=${tableEmpty} rowHeight=${36}
         resizable widths=${widths} onResize=${onResize}
-        fileDropOk=${(e) => typeof e === "number"} onFileDrop=${onFileDrop} />
+        fileDropOk=${(e) => typeof e === "number"} onFileDrop=${onFileDrop} landing=${landing} />
       <div class=${cx("ft img-prev", look.offered && "img-looks")}>
         <div class=${cx(look.offered && "img-lk", "lookbar-row")}>${look.offered ? html`<${LookRow} look=${look} ns="images" note=${false}
           onOpen=${colorsOn ? openColors : undefined} />` : null}<${UnlockBox} themes /></div>
@@ -804,7 +814,7 @@ export default function ImagesTab() {
             title=${PIXEL_TIP}>Edit pixels…<//>` : null}
           ${prevRel && p.anim ? html`<${Button} drop size="sm" kind="ghost" icon="folder" onClick=${() => call("images.from_animation", prevRel)} disabled=${running}
             title=${ANIM_TIP}>Replace animation…<//>` : null}
-          ${prevRel ? html`<${Button} drop size="sm" onClick=${() => call("images.choose", prevRel)}>Choose…<//>` : null}
+          ${prevRel ? html`<${Button} drop size="sm" onClick=${() => choose(prevRel)}>Choose…<//>` : null}
           ${prevRel && p.clearable ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("images.clear_one", prevRel)}>Clear replacement<//>` : null}
         </div>
         ${p.hdr_note || p.scenes || p.anim ? html`<div class="small img-on">
@@ -824,7 +834,7 @@ export default function ImagesTab() {
             <span class="small muted">${p.color.stock ? "The game's own picture (unlocked): corrected from its original" : p.color.built ? "Your picture from an earlier build: corrected from its uncorrected copy, which goes back when this is off" : p.color.own ? "Set for this picture" : p.color.on ? "Attached by the old Every replaced picture box, still ticked in this project" : "Not attached"}${p.color.on ? ` · “${p.color.name}” is baked in when you build.` : "."}</span>
           </div>` : null}
         </div>` : null}
-        <${Thumb} cls="img-op" path=${p.orig} ver=${p.ver} look=${keys.orig || null} label="Original" />
+        <${Thumb} cls="img-op" grow="images" path=${p.orig} ver=${p.ver} look=${keys.orig || null} label="Original" />
         <${Thumb} cls="img-rp" path=${p.rep} ver=${p.ver} look=${keys.rep || null} empty=${p.empty} label="Replacement" />
         ${views.orig || views.rep ? html`<div class="img-ov"><${PaneView} side="orig" view=${views.orig} look=${look} /></div>
           <div class="img-rv"><${PaneView} side="rep" view=${views.rep} look=${look} /></div>` : null}

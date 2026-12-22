@@ -4,7 +4,7 @@
 // webui/tabs/video.py (every rule, message and file operation lives there).
 
 import { html, Roll, useEffect, useMemo, useRef, useState, PageHead, Button, Field, Check, Seg, Chip,
-         Note, Table, Empty, Modal, Icon, Spinner, Select, openMenu, menuOpen, tip, call, cx, mediaUrl }
+         Note, Table, useLanding, Empty, Modal, Icon, Spinner, Select, openMenu, menuOpen, tip, call, cx, mediaUrl }
   from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { LookRow } from "../core/look.js";
@@ -1087,8 +1087,10 @@ export default function VideoTab() {
     // job); the row already on show is left playing
     loadRow(firstOf(next));
   };
-  // Python loads the row into the panes before the picker opens
-  const choose = (rel) => { clearTimeout(selectJob.current); pauseAll(); call("video.choose", rel); };
+  // Python loads the row into the panes before the picker opens.  The file flies to its row, and the row is swept
+  // once it is set (PAD-2297)
+  const landing = useLanding();
+  const choose = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.choose", rel)); };
   // PAD-838: a video file dropped on a row from the desktop is its replacement
   const dropOn = (rel) => {
     setSel(new Set([rel])); anchor.current = rel;
@@ -1480,7 +1482,7 @@ export default function VideoTab() {
           sort=${s.sort} onSort=${(k) => call("video.sort", k)}
           resizable widths=${tuned} onResize=${onResize} style=${`--vid-minw:${Math.round(minWidth)}px`}
           rowClass=${(r) => cx(r.rep_cls === "stray" && "vid-foreign")}
-          onFileDrop=${(r) => dropOn(r.rel)}
+          onFileDrop=${(r) => dropOn(r.rel)} landing=${landing}
           empty=${emptyNode} />
       </div>
       <div class="vid-preview">

@@ -1,0 +1,917 @@
+"""Two extracted projects compared by what they show (Project > Compare projects).
+
+Simon (2026-12-22): "I think having a function in PAD to compare two extracted images would be
+very useful ... we would need to compare everything from check box selections.  We would need to
+have a report facility".  Pictures and scenes so far; the rest follow.
+
+The Compare tab (:mod:`.folder_compare`) lists the files whose BYTES differ.  Between two built
+cards, or two versions of a game, that is nearly every file: a Write saves each picture again and
+an extract names a picture after its bytes.  So here
+
+* a picture is paired by where the card keeps it (:func:`.mod_transfer._image_rel_remap`), then by
+  the part of a scene that draws it, and the two are compared by eye: their pixels, small;
+* a scene is paired by its path and its parts by their id, and a part is compared by what it draws
+  on the screen: a 632 pixel picture at 100% and a 416 pixel one at 152% are the same size;
+* with a project of the stock game beside each, a difference also says who made it: this project,
+  the other one, both, or the maker between two versions of the game.
+
+Nothing is ever written into either folder: the edits a scene already shows are worked out
+without keeping the finding (:func:`_edits_to_draw`), which the Scenes tab does keep.
+"""
+import base64
+import html
+import io
+import math
+import os
+import re
+from concurrent.futures import ThreadPoolExecutor
+
+from . import mod_transfer as MT
+from . import staged_originals
+
+#: what a comparison can take in, in the order the window lists them: ``(key, label, ready)``
+KINDS = (("pictures", "Pictures", True), ("scenes", "Scenes", True), ("text", "Text", False),
+         ("video", "Videos", False), ("audio", "Audio and music modes", False),
+         ("service", "Service menu", False), ("modes", "Modes", False))
+
+#: who made a difference -> the words for it
+WHO = {"here": "This project", "there": "Other project", "both": "Both projects",
+       "game": "The game's maker", "": ""}
+
+THREADS = 8
+#: the longest side two pictures are compared at
+EYE = 256
+#: how far apart (0-255, over the pixels either picture covers) reads as another picture: a card's
+#: own picture format and a re-save stay under both
+MEAN_OFF, FAR_OFF, FAR_SHARE = 9.0, 48, 0.04
+#: shapes this alike (correlation of brightness) with other colours are a recolour
+ALIKE = 0.80
+#: a place or a size is another one past this many pixels, or this share of the part's size
+PIXELS, SHARE = 1.0, 0.004
+
+
+class CompareError(Exception):
+    """Why two folders cannot be compared, in the user's words."""
+
+
+class Cancelled(Exception):
+    pass
+
+
+# ------------------------------------------------------------------ one project
+class Side:
+    """One project folder as a comparison reads it.  *as_extracted*: as it came off its card,
+    whatever was edited in it since (a stock project is a reference, not a mod)."""
+
+    def __init__(self, folder, as_extracted=False):
+        from ..plugins.stern import scene_edit, scene_render
+        self.folder = os.path.normpath(folder)
+        self.as_extracted = as_extracted
+        self.trees = scene_edit.trees_of(self.folder)
+        self.edits = {} if as_extracted else scene_edit.load(self.folder)
+        self.sizes = scene_render.picture_sizes(self.folder)
+        if as_extracted:
+            self.picks = {}
+            for rel in staged_originals.snapshot_rels(self.folder):
+                rel = rel.replace("\\", "/")
+                if rel.startswith("images/"):
+                    self.picks[rel[7:]] = {"path": staged_originals.snapshot_path(self.folder, rel),
+                                           "keep": True}
+        else:
+            self.picks = scene_render.pending_pictures(self.folder) or {}
+        self._man, self._size, self._fonts = {}, {}, None
+        self._texts = None
+
+    @property
+    def name(self):
+        """The folder's name with the one above it: every extract is called much the same."""
+        up, last = os.path.split(self.folder)
+        up = os.path.basename(up)
+        return "%s / %s" % (up, last) if up else last
+
+    # -- pictures
+    def file(self, rel):
+        p = self.picks.get(rel) or {}
+        return p.get("path") or os.path.join(self.folder, "images", *rel.split("/"))
+
+    def raw(self, rel):
+        """Whether the card's own file is what shows: no pick and no colour on it."""
+        p = self.picks.get(rel) or {}
+        return p.get("colour") is None
+
+    def image(self, rel):
+        """The picture as the card shows it: the pick, its size and its colour profile."""
+        from ..plugins.stern import scene_render
+        return scene_render._picture(self.folder, rel, {}, self.picks, self.sizes)
+
+    def size(self, rel):
+        if rel not in self._size:
+            try:
+                from PIL import Image
+                with Image.open(self.file(rel)) as im:
+                    self._size[rel] = tuple(im.size)
+            except Exception:                            # noqa: BLE001
+                self._size[rel] = None
+        return self._size[rel]
+
+    # -- scenes
+    def scene(self, card):
+        """*card*'s scene with this project's edits on it, or None."""
+        if card not in self._man:
+            man = self.trees.get(card)
+            if isinstance(man, dict) and man.get("root"):
+                from ..plugins.stern import scene_edit
+                ops = self.edits.get(card)
+                if ops:
+                    man = scene_edit.apply_manifest(man, _edits_to_draw(self.folder, card, man, ops))[0]
+                if not self.as_extracted:
+                    if not ops:
+                        import copy
+                        man = copy.deepcopy(man)         # mark_own writes on it
+                    man = scene_edit.mark_own_of(man, self.folder, card) or man
+            else:
+                man = None
+            self._man[card] = man
+        return self._man[card]
+
+    def words(self, card):
+        """``{line: its replacement}`` from the Text tab, for *card*'s scene."""
+        if self._texts is None:
+            from . import text_manifest
+            self._texts = {}
+            if not self.as_extracted:
+                for row in text_manifest.load(self.folder):
+                    rep = row.get("replacement")
+                    if rep and rep != row.get("original"):
+                        self._texts.setdefault(row.get("path"), {})[row.get("original")] = rep
+        return self._texts.get(card) or {}
+
+    def text_looks(self, card):
+        """The Text tab's own colours and places of *card*'s lines."""
+        if self.as_extracted:
+            return {}, {}
+        from ..plugins.stern import text_colors, text_layout
+        out = []
+        for fn in (text_colors.colors_for, text_layout.layout_for):
+            try:
+                out.append(fn(self.folder, card) or {})
+            except Exception:                            # noqa: BLE001
+                out.append({})
+        return tuple(out)
+
+    def draw_scene(self, card, frame=None):
+        """The scene at *frame* (its resting frame) as a picture, or None."""
+        from ..plugins.stern import fontrender, scene_eval, scene_render
+        man = self.scene(card)
+        if man is None:
+            return None
+        if self._fonts is None:
+            self._fonts = fontrender.load_fonts(self.folder)
+        return scene_render.render_tree(
+            self.folder, man, frame or scene_eval.default_frame(self.trees[card]),
+            fonts=self._fonts, background="Black", colors=self.text_looks(card)[0],
+            text_edits=self.words(card), pictures=self.picks, sizes=self.sizes, cache={})
+
+
+def _edits_to_draw(folder, card, man, ops):
+    """``scene_edit.to_apply`` that keeps nothing in the project: *ops* less the leading ones the
+    scene, read off a card built with them, already shows."""
+    from ..plugins.stern import scene_edit as SE
+    data = SE._carried_load(folder)
+    base = SE._Base.of_manifest(man)
+    rec = data["carried"].get(card)
+    if rec is not None and SE._same_base(base, rec):
+        return SE._pending(ops, rec.get("ops") or [])
+    return list(ops)[SE.shown_count(base, ops, data["states"].get(card)):]
+
+
+# ------------------------------------------------------------------ which folders
+def _title(folder):
+    from ..plugins.stern.mode_project import title_family
+    g = MT._game_folder(folder)
+    return title_family(g) if g else None
+
+
+def check(here, there):
+    """Raises :class:`CompareError` when the two cannot be compared."""
+    for f in (here, there):
+        if not f or not os.path.isdir(f):
+            raise CompareError("This folder is not there:\n%s" % (f or "(none picked)"))
+        if not os.path.isdir(os.path.join(f, "images")):
+            raise CompareError("This folder has no extracted pictures. Pick a project folder "
+                               "made by Extract.\n%s" % f)
+    if os.path.normcase(os.path.realpath(here)) == os.path.normcase(os.path.realpath(there)):
+        raise CompareError("Both are the same folder. Pick another project to compare with.")
+    a, b = _title(here), _title(there)
+    if a and b and a != b:
+        raise CompareError("These are two different games (%s and %s). Only projects of the same "
+                           "game can be compared." % (a.replace("_", " "), b.replace("_", " ")))
+
+
+def version_of(folder):
+    """The game version a project was extracted from (``"1.16.0"``), or ``""``."""
+    from .extract_source import read_extract_source
+    try:
+        return str((read_extract_source(folder) or {}).get("card_version") or "")
+    except Exception:                                    # noqa: BLE001
+        return ""
+
+
+def find_stock(folder, candidates):
+    """The first of *candidates* extracted from the maker's own card of the game and version
+    *folder* is of, or ``""``."""
+    from .extract_source import read_extract_source
+    want = (MT._game_folder(folder), version_of(folder))
+    if not all(want):
+        return ""
+    for c in candidates:
+        try:
+            src = read_extract_source(c) or {}
+            if (((src.get("stock") or {}).get("status")) == "official"
+                    and str(src.get("card_version") or "") == want[1]
+                    and MT._game_folder(c) == want[0]):
+                return c
+        except Exception:                                # noqa: BLE001
+            continue
+    return ""
+
+
+# ------------------------------------------------------------------ pictures
+def _small(img):
+    import numpy as np
+    from PIL import Image
+    return lambda size: np.asarray(img.convert("RGBA").resize(size, Image.BOX), dtype=np.float32)
+
+
+def look_apart(a, b):
+    """``(how, far)``: *how* two pictures differ to the eye - ``""`` not at all, ``"colors"`` the
+    same picture in other colours, ``"picture"`` another one - and how far, for sorting."""
+    import numpy as np
+    w, h = min(a.width, b.width), min(a.height, b.height)
+    k = min(1.0, EYE / max(w, h, 1))
+    size = (max(1, round(w * k)), max(1, round(h * k)))
+    x, y = _small(a)(size), _small(b)(size)
+    cover = np.maximum(x[..., 3], y[..., 3]) > 8
+    if not cover.any():
+        return "", 0.0
+    off = np.abs(x - y).max(axis=2)[cover]
+    mean = float(off.mean())
+    if mean <= MEAN_OFF and float((off > FAR_OFF).mean()) <= FAR_SHARE:
+        return "", mean
+    lum = np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    p, q = (x[..., :3] @ lum)[cover], (y[..., :3] @ lum)[cover]
+    shape = float((np.abs(x[..., 3] - y[..., 3])[cover] > FAR_OFF).mean())
+    sp, sq = float(p.std()), float(q.std())
+    if sp < 4 and sq < 4:                                # one flat colour each
+        alike = 1.0
+    elif sp < 1 or sq < 1:
+        alike = 0.0
+    else:
+        alike = float(((p - p.mean()) * (q - q.mean())).mean() / (sp * sq))
+    return ("colors" if alike >= ALIKE and shape <= 0.05 else "picture"), mean
+
+
+def _apart(sa, ra, sb, rb):
+    """:func:`look_apart` of picture *ra* of *sa* and *rb* of *sb*; None when one is unreadable."""
+    try:
+        if sa.raw(ra) and sb.raw(rb):
+            pa, pb = sa.file(ra), sb.file(rb)
+            if os.path.getsize(pa) == os.path.getsize(pb):
+                with open(pa, "rb") as f, open(pb, "rb") as g:
+                    if f.read() == g.read():
+                        return "", 0.0
+        a, b = sa.image(ra), sb.image(rb)
+        return look_apart(a, b) if a is not None and b is not None else None
+    except Exception:                                    # noqa: BLE001 - an odd file is said, not raised
+        return None
+
+
+def _drawers(side):
+    """``{(card, node, frame): picture}`` of every scene as extracted, and the other way round
+    ``{picture: [card, ...]}``."""
+    from ..plugins.stern.scene_share import manifest_drawers
+    at, used = {}, {}
+    for card, man in side.trees.items():
+        for rel, where in manifest_drawers(man).items():
+            used.setdefault(rel, []).append(card)
+            for w in where:
+                at[(card,) + tuple(w)] = rel
+    return at, used
+
+
+def _pairs(sa, sb, to_there):
+    """``{picture of sa: [picture of sb, ...]}``, letters included."""
+    remap, claimed = MT._image_rel_remap(sa.folder, sb.folder, to_there)
+    out = {s[7:]: [t[7:] for t in ts] for s, ts in remap.items() if s.startswith("images/")}
+    at_a, _ = _drawers(sa)
+    at_b, _ = _drawers(sb)
+    for key, rel in at_a.items():                        # a scene with parts added: by its own parts
+        if rel in out:
+            continue
+        other = at_b.get((to_there(key[0]),) + key[1:])
+        if other:
+            out.setdefault(rel, []).append(other)
+    here, there = _loose(sa.folder), _loose(sb.folder)
+    for rel in here:
+        if rel not in out and "images/" + rel not in claimed:
+            t = to_there(rel)
+            if t in there:
+                out[rel] = [t]
+    return {k: list(dict.fromkeys(v)) for k, v in out.items()}
+
+
+def _loose(folder):
+    """Every picture file under ``images/`` (rel), letters aside."""
+    from .image import REPLACEMENT_EXTS
+    root = os.path.join(folder, "images")
+    out = set()
+    for d, dirs, files in os.walk(root):
+        dirs[:] = [x for x in dirs if x != "glyphs" and not x.startswith(".")]
+        for f in files:
+            if f.lower().endswith(tuple(REPLACEMENT_EXTS)):
+                out.add(os.path.relpath(os.path.join(d, f), root).replace("\\", "/"))
+    return out
+
+
+_GLYPH = re.compile(r"^(.*/)?glyphs/([^/]+)/[^/]+$")
+
+
+def _font_of(rel):
+    m = _GLYPH.match(rel)
+    return m.group(2) if m else None
+
+
+def _letter_sheets(folder):
+    """The pictures holding a font's letters: the same font can lay them out another way, so its
+    letters are compared one by one and the sheet is not."""
+    root = os.path.join(folder, "images", "scene_textures", "glyphs")
+    try:
+        return {"scene_textures/%s.png" % d for d in os.listdir(root)}
+    except OSError:
+        return set()
+
+
+def _who(here, there):
+    """Who made a difference: *here* / *there*, whether each side is unlike its stock (None: not
+    known, and then nobody is named)."""
+    if here is None or there is None:
+        return ""
+    return {(True, False): "here", (False, True): "there", (True, True): "both",
+            (False, False): "game"}[(here, there)]
+
+
+def _refs(ref_a, ref_b):
+    """``((stock, exact), (stock, exact))``: with one stock project only, it is asked about the
+    other side too.  A part the same as in ANY stock version is not that side's change; one that is
+    not could be the maker's own, between the versions, so that says nothing (*exact* False)."""
+    return (ref_a or ref_b, ref_a is not None), (ref_b or ref_a, ref_b is not None)
+
+
+def _whos(whos):
+    """Who made the differences of a row, of who made each: one name when it is all one's."""
+    whos = set(whos) - {"game"} or set(whos)            # the maker's part of it is not the news
+    if len(whos) == 1:
+        return whos.pop()
+    return "" if "" in whos else "both"
+
+
+class _Meter:
+    def __init__(self, progress, cancel):
+        self.progress, self.cancel = progress, cancel
+
+    def step(self, i, n, words):
+        if self.cancel and self.cancel():
+            raise Cancelled()
+        if self.progress:
+            self.progress(i, max(1, n), words)
+
+    def map(self, fn, jobs, words):
+        jobs = list(jobs)
+        out = []
+        with ThreadPoolExecutor(THREADS) as ex:
+            futures = [ex.submit(fn, j) for j in jobs]
+            try:
+                for i, f in enumerate(futures):
+                    out.append(f.result())
+                    if i % 20 == 0:
+                        self.step(i, len(jobs), "%s: %d of %d" % (words, i, len(jobs)))
+            except BaseException:
+                for f in futures:
+                    f.cancel()
+                raise
+        return out
+
+
+def compare_pictures(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
+    """``{"rows": [...], "same": n, "unread": n}``.  A row is ``{"id", "a", "b", "name", "what",
+    "who", "far", "size_a", "size_b", "scenes"}`` (*a* / *b* None: only in the other), a font's
+    ``"letters": [(a, b), ...]`` too."""
+    meter = meter or _Meter(None, None)
+    label_of = label_of or _short
+    to_there = MT._model_remap(sa.folder, sb.folder)
+    meter.step(0, 1, "Pairing the pictures")
+    pairs = _pairs(sa, sb, to_there)
+    sheets_a, sheets_b = _letter_sheets(sa.folder), _letter_sheets(sb.folder)
+    _at, used = _drawers(sa)
+    _at, used_b = _drawers(sb)
+    jobs = [(a, b) for a, bs in pairs.items() if a not in sheets_a for b in bs]
+    got = dict(zip(jobs, meter.map(lambda j: _apart(sa, j[0], sb, j[1]), jobs, "Comparing pictures")))
+    off = {j: r for j, r in got.items() if r and r[0]}
+
+    (ref_a, exact_a), (ref_b, exact_b) = _refs(ref_a, ref_b)
+
+    def unlike_stock(side, ref, exact, rels, words):
+        """``{rel: whether it is unlike its stock picture}`` where that is known."""
+        if ref is None or not rels:
+            return {}
+        p = _pairs(side, ref, MT._model_remap(side.folder, ref.folder))
+        added = {r: True for r in rels if not p.get(r)} if exact else {}      # the stock game has no such picture
+        rels = [r for r in dict.fromkeys(rels) if p.get(r)]
+        res = meter.map(lambda r: _apart(side, r, ref, p[r][0]), rels, words)
+        return dict(added, **{r: bool(x[0]) for r, x in zip(rels, res) if x is not None and (exact or not x[0])})
+
+    was_a = unlike_stock(sa, ref_a, exact_a, [a for a, _b in off], "Checking this project against stock")
+    was_b = unlike_stock(sb, ref_b, exact_b, [b for _a, b in off], "Checking the other project against stock")
+    rows, fonts = [], {}
+    for (a, b), (how, far) in off.items():
+        who = _who(was_a.get(a), was_b.get(b))
+        font = _font_of(a)
+        if font:
+            fonts.setdefault((font, _font_of(b) or font), []).append((a, b, far, who))
+            continue
+        rows.append({"a": a, "b": b, "name": os.path.basename(a), "what": how, "who": who,
+                     "far": far, "size_a": sa.size(a), "size_b": sb.size(b),
+                     "scenes": [label_of(c) for c in used.get(a, ())]})
+    for (fa, fb), ls in fonts.items():
+        whos = {x[3] for x in ls}
+        rows.append({"a": ls[0][0], "b": ls[0][1], "name": _font_name(fa), "what": "font",
+                     "who": _whos(whos),
+                     "far": max(x[2] for x in ls), "size_a": None, "size_b": None,
+                     "letters": [(x[0], x[1]) for x in ls],
+                     "scenes": [label_of(c) for c in used.get("scene_textures/%s.png" % fa, ())]})
+    paired_b = {b for bs in pairs.values() for b in bs}
+    for side, ref, exact, seen, sheets, by, key, own in (
+            (sa, ref_a, exact_a, pairs, sheets_a, used, "a", "here"),
+            (sb, ref_b, exact_b, paired_b, sheets_b, used_b, "b", "there")):
+        alone = sorted(_loose(side.folder) - set(seen) - sheets)
+        stock = _pairs(side, ref, MT._model_remap(side.folder, ref.folder)) if ref and alone else {}
+        for rel in alone:
+            who = "" if ref is None else "game" if stock.get(rel) else own if exact else ""
+            rows.append({"a": rel if key == "a" else None, "b": rel if key == "b" else None,
+                         "name": os.path.basename(rel), "what": "only_" + key, "who": who, "far": 0.0,
+                         "size_a": side.size(rel) if key == "a" else None,
+                         "size_b": side.size(rel) if key == "b" else None,
+                         "scenes": [label_of(c) for c in by.get(rel, ())]})
+    order = {"picture": 0, "colors": 1, "only_a": 2, "only_b": 3, "font": 4}
+    # what shows most on the screen first: how far apart, times how big
+    rows.sort(key=lambda r: (order[r["what"]], -r["far"] * math.prod(r["size_a"] or (1, 1)), r["name"]))
+    for i, r in enumerate(rows):
+        r["id"] = "p%d" % i
+    return {"rows": rows, "same": sum(1 for r in got.values() if r and not r[0]),
+            "unread": sum(1 for r in got.values() if r is None)}
+
+
+def _font_name(folder):
+    m = re.match(r"^radimg_(.*?)_?(\d+x\d+)_[0-9a-f]{8}$", folder)
+    return "Font " + (m.group(1) if m and m.group(1) else folder)
+
+
+def _short(card):
+    return card.rsplit("/", 2)[-2][:8] if card.count("/") >= 2 else card
+
+
+# ------------------------------------------------------------------ scenes
+def _mul(m, k):
+    """The affine *k* and then *m* (each ``a b c d x y``)."""
+    a, b, c, d, x, y = m
+    e, f, g, h, u, v = k
+    return (a * e + c * f, b * e + d * f, a * g + c * h, b * g + d * h, a * u + c * v + x, b * u + d * v + y)
+
+
+def _part(side, man, n, parent):
+    """What the part *n* of a scene shows, in screen terms."""
+    from ..plugins.stern import scene_edit as SE
+    objs = [man["objects"].get(str(oid)) or {} for _s, oid in n["comps"]]
+    texts = [o for o in objs if o.get("kind") == "Text"]
+    pic = SE._look_pic(man, n)
+    fit, box = None, None
+    if pic:
+        rel, w, h = pic
+        size = side.size(rel)
+        p = side.picks.get(rel) or {}
+        if size:
+            want = side.sizes.get(rel)
+            px, fit = SE._drawn_map(size, want, bool(p.get("path")) and not side.as_extracted,
+                                    bool(p.get("keep")), w, h, bool(n.get("own")), n.get("own_box"))
+            # a texture is padded to a multiple of 4: the bitmap says how much of it is picture
+            box = px if fit != (1.0, 0.0, 0.0, 1.0, 0.0, 0.0) or p.get("path") else (w, h)
+        else:
+            box = (w, h)
+    track = []
+    for f, m in n.get("tr") or ():
+        m = tuple(float(v) for v in m[:6])
+        track.append((int(f), _mul(m, fit) if fit else m))
+    videos = sorted({c for o in objs if o.get("kind") == "Video" for c in o.get("clips") or ()})
+    return {"id": int(n["id"]), "name": n.get("name") or "", "parent": parent, "track": track, "box": box,
+            "show": [(int(f), int(v)) for f, v in n.get("kf") or ()],
+            "color": ([[round(float(v), 2) for v in o.get("rgba") or ()] for o in texts],
+                      SE._col_fp(n.get("col")) if n.get("col") else []),
+            "words": [str(o.get("text") or "") for o in texts],
+            "text_box": [[float(v) for v in o.get("rect") or ()] for o in texts],
+            "font": [(re.sub(r"_[0-9a-f]{8}$", "", str(o.get("font") or "")), o.get("font_px")) for o in texts],
+            "lines": [(o.get("align"), o.get("valign"), o.get("line"), tuple(o.get("spacing") or ()), o.get("fit"))
+                      for o in texts],
+            "videos": videos, "kinds": sorted(str(o.get("kind")) for o in objs),
+            "rel": pic[0] if pic else None}
+
+
+def _parts(side, card):
+    """``({id: part}, {parent id: [child id, ...]})`` of *card*'s scene, or None."""
+    from ..plugins.stern import scene_edit as SE
+    man = side.scene(card)
+    if man is None:
+        return None
+    parts, kids = {}, {}
+    words = side.words(card)
+    for n, parent, _i in SE._look_walk(man):
+        p = _part(side, man, n, parent)
+        p["words"] = [words.get(t, t) for t in p["words"]]
+        parts[p["id"]] = p
+        kids.setdefault(parent, []).append(p["id"])
+    return parts, kids
+
+
+def _call(part):
+    """What to call a part: its words, else its name, else what it is."""
+    words = " ".join(w.replace("\\n", " ").replace("\n", " ") for w in part["words"]).strip()
+    if words:
+        return "Text \"%s\"" % (words if len(words) <= 40 else words[:39] + "…")
+    name = part["name"]
+    if name and not re.match(r"^unnamed_instance_\d+$", name):
+        return name
+    kind = {"Bitmap": "Picture", "Sprite": "Group", "Shape": "Shape", "Video": "Video",
+            "StreamingFlipbook": "Animation"}.get((part["kinds"] or [""])[0], "Part")
+    return "%s %d" % (kind, part["id"])
+
+
+def _measure(m, box):
+    """``(x, y, width, height, angle)`` of a part at the affine *m*: a picture's middle and size on
+    the screen, else the part's own origin and its scale in percent."""
+    a, b, c, d, x, y = m
+    sx, sy = math.hypot(a, b), math.hypot(c, d)
+    turn = math.degrees(math.atan2(b, a))
+    if not box:
+        return x, y, sx * 100.0, sy * 100.0, turn
+    w, h = box
+    return (a * w / 2 + c * h / 2 + x, b * w / 2 + d * h / 2 + y, sx * w, sy * h, turn)
+
+
+def _n(v):
+    v = round(float(v), 1)
+    return "%d" % v if v == int(v) else "%.1f" % v
+
+
+def _place(p, q):
+    """``[(part key, words), ...]`` of where and how big two parts are."""
+    fp, fq = [f for f, _m in p["track"]], [f for f, _m in q["track"]]
+    if fp != fq:
+        return [("motion", "It moves at other times")] if fp and fq else []
+    picture = bool(p["box"] and q["box"])
+    worst = {}
+    for (_f, m), (_g, k) in zip(p["track"], q["track"]):
+        u = _measure(m, p["box"] if picture else None)
+        v = _measure(k, q["box"] if picture else None)
+        size_ok = max(PIXELS, SHARE * max(u[2], v[2], u[3], v[3])) if picture else 1.0
+        moved = math.hypot(u[0] - v[0], u[1] - v[1])
+        sized = max(abs(u[2] - v[2]), abs(u[3] - v[3]))
+        turned = abs((u[4] - v[4] + 180) % 360 - 180)
+        for key, by, ok in (("place", moved, size_ok), ("size", sized, size_ok), ("turn", turned, 0.5)):
+            if by > ok and by > worst.get(key, (0,))[0]:
+                worst[key] = (by, u, v)
+    unit = "" if picture else "%"
+    out = []
+    if "place" in worst:
+        _by, u, v = worst["place"]
+        out.append(("place", "Place %s, %s here; %s, %s in the other" % tuple(_n(z) for z in u[:2] + v[:2])))
+    if "size" in worst:
+        _by, u, v = worst["size"]
+        out.append(("size", "Size %s%s x %s%s here; %s%s x %s%s in the other"
+                    % (_n(u[2]), unit, _n(u[3]), unit, _n(v[2]), unit, _n(v[3]), unit)))
+    if "turn" in worst:
+        _by, u, v = worst["turn"]
+        out.append(("turn", "Turned %s° here; %s° in the other" % (_n(u[4]), _n(v[4]))))
+    return out
+
+
+def _near(a, b, by):
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(_near(x, y, by) for x, y in zip(a, b))
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(a - b) <= by
+    return a == b
+
+
+def _hex(rgba):
+    return "#%02X%02X%02X" % tuple(max(0, min(255, round(float(v) * 255))) for v in rgba[:3])
+
+
+def _quoted(words):
+    return ", ".join("\"%s\"" % w.replace("\n", " ") for w in words) or "nothing"
+
+
+def scene_parts_apart(a, b):
+    """``{(part id, key): {"part", "key", "text"}}`` of two scenes read by :func:`_parts`."""
+    (pa, ka), (pb, kb) = a, b
+    out = {}
+
+    def add(part, key, text):
+        out[(part["id"], key)] = {"part": _call(part), "key": key, "text": text}
+
+    def twin(i):
+        # an added part's number is only the next free one: the same number can be another part
+        p, q = pa.get(i), pb.get(i)
+        return bool(p and q and p["name"] == q["name"] and p["kinds"] == q["kinds"])
+    both = {i for i in pa if twin(i)}
+    for i, p in pa.items():
+        if i not in both:
+            add(p, "only", "Only in this project")
+    for i, q in pb.items():
+        if i not in both:
+            key = "only" if i not in pa else "only_b"
+            add(q, key, "Only in the other project")
+    for i in both:
+        p, q = pa[i], pb[i]
+        for key, text in _place(p, q):
+            add(p, key, text)
+        if p["show"] != q["show"]:
+            add(p, "show", "Shown or hidden at other times")
+        if not _near(p["color"], q["color"], 0.011):
+            ca, cb = p["color"][0], q["color"][0]
+            if len(ca) == len(cb) == 1 and ca != cb and len(ca[0]) >= 3 and len(cb[0]) >= 3:
+                add(p, "color", "Color %s here; %s in the other" % (_hex(ca[0]), _hex(cb[0])))
+            else:
+                add(p, "color", "Another color or fade")
+        if p["words"] != q["words"]:
+            add(p, "words", "Says %s here; %s in the other" % (_quoted(p["words"]), _quoted(q["words"])))
+        if not _near(p["text_box"], q["text_box"], PIXELS):
+            add(p, "text_box", "Another text box")
+        if p["font"] != q["font"] or not _near(p["lines"], q["lines"], 0.05):
+            add(p, "font", "Another font, letter size or line spacing")
+        if p["videos"] != q["videos"]:
+            add(p, "videos", "Plays other videos")
+        if p["parent"] != q["parent"]:
+            add(p, "group", "In another group")
+    for parent, ids in ka.items():                       # the order among the parts both have
+        mine = [i for i in ids if i in both]
+        theirs = {i: k for k, i in enumerate(kb.get(parent, ()))}
+        mine = [i for i in mine if i in theirs]
+        kept = {k for k, _j in MT._longest_monotone([(k, theirs[i]) for k, i in enumerate(mine)])}
+        moved = [i for k, i in enumerate(mine) if k not in kept]
+        if moved:
+            # said of the group: which of two swapped parts moved depends on the side asked, so a
+            # part's own entry would not match the one against the stock scene
+            names = list(dict.fromkeys(_call(pa[i]) for i in moved))
+            out[(parent or 0, "order")] = {
+                "part": _call(pa[parent]) if parent in pa else "The scene", "key": "order",
+                "text": "Draws its parts in another order: %s%s" % (
+                    ", ".join(names[:4]), " and %d more" % (len(names) - 4) if len(names) > 4 else "")}
+    return out
+
+
+def compare_scenes(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
+    """``{"rows": [...], "same": n}``: a row is a scene, ``{"id", "a", "b", "name", "who",
+    "details": [{"part", "key", "text", "who", "n": parts alike}, ...]}``."""
+    meter = meter or _Meter(None, None)
+    label_of = label_of or _short
+    to_there = MT._model_remap(sa.folder, sb.folder)
+    (ref_a, exact_a), (ref_b, exact_b) = _refs(ref_a, ref_b)
+    rows, same = [], 0
+    seen = set()
+    cards = [c for c, m in sa.trees.items() if isinstance(m, dict) and m.get("root")]
+
+    def unlike_stock(side, ref, card):
+        if ref is None:
+            return None
+        a = _parts(side, card)
+        b = _parts(ref, MT._model_remap(side.folder, ref.folder)(card))
+        return None if a is None or b is None else set(scene_parts_apart(a, b))
+
+    for i, card in enumerate(cards):
+        if i % 10 == 0:
+            meter.step(i, len(cards), "Comparing scenes: %d of %d" % (i, len(cards)))
+        other = to_there(card)
+        seen.add(other)
+        a, b = _parts(sa, card), _parts(sb, other)
+        if b is None:
+            rows.append({"a": card, "b": None, "name": label_of(card), "who": "", "details": [
+                {"part": "The scene", "key": "only", "text": "Only in this project", "who": "", "n": 1}]})
+            continue
+        off = scene_parts_apart(a, b)
+        ta, tb = sa.text_looks(card), sb.text_looks(other)
+        if ta != tb:
+            off[(-1, "text_tab")] = {"part": "The Text tab", "key": "text_tab",
+                                     "text": "Other color or place edits on this scene's lines"}
+        if not off:
+            same += 1
+            continue
+        was_a, was_b = unlike_stock(sa, ref_a, card), unlike_stock(sb, ref_b, other)
+        details = []
+        for k, d in sorted(off.items(), key=lambda z: (z[0][0], z[0][1])):
+            if k[0] == -1:
+                who = _who(bool(any(ta)), bool(any(tb)))
+            else:
+                key = (k[0], "only") if k[1] == "only_b" else k
+                who = _who(*(None if was is None or (key in was and not exact) else key in was
+                             for was, exact in ((was_a, exact_a), (was_b, exact_b))))
+            # five lines of a score table recoloured the same way are one line of the list
+            twin = next((x for x in details if (x["part"], x["text"], x["who"]) == (d["part"], d["text"], who)), None)
+            if twin:
+                twin["n"] += 1
+            else:
+                details.append(dict(d, who=who, n=1))
+        whos = {d["who"] for d in details}
+        rows.append({"a": card, "b": other, "name": label_of(card), "details": details,
+                     "who": _whos(whos)})
+    for card, m in sb.trees.items():
+        if card not in seen and isinstance(m, dict) and m.get("root"):
+            rows.append({"a": None, "b": card, "name": label_of(card), "who": "", "details": [
+                {"part": "The scene", "key": "only", "text": "Only in the other project", "who": "", "n": 1}]})
+    rows.sort(key=lambda r: (-len(r["details"]), r["name"]))
+    for i, r in enumerate(rows):
+        r["id"] = "s%d" % i
+    return {"rows": rows, "same": same}
+
+
+# ------------------------------------------------------------------ the whole comparison
+class Comparison:
+    """The result, which can still draw what its rows are about."""
+
+    def __init__(self, here, there, stock_here="", stock_there="", kinds=("pictures", "scenes"), label_of=None,
+                 progress=None, cancel=None):
+        check(here, there)
+        for f in (stock_here, stock_there):
+            if f:
+                check_stock(f, here)
+        meter = _Meter(progress, cancel)
+        meter.step(0, 1, "Reading the projects")
+        self.kinds = [k for k, _l, ready in KINDS if ready and k in kinds]
+        if not self.kinds:
+            raise CompareError("Tick at least one thing to compare.")
+        self.a, self.b = Side(here), Side(there)
+        self.versions = (version_of(here), version_of(there))
+        # one stock project does for both when the two are of the same version and model
+        one = self.versions[0] and self.versions[0] == self.versions[1] and MT._game_folder(here) == MT._game_folder(there)
+        if one:
+            stock_here, stock_there = stock_here or stock_there, stock_there or stock_here
+        self.stock = (stock_here, stock_there)
+        ref_a = Side(stock_here, True) if stock_here else None
+        ref_b = (ref_a if stock_there == stock_here else Side(stock_there, True)) if stock_there else None
+        self.pictures = self.scenes = None
+        if "pictures" in self.kinds:
+            self.pictures = compare_pictures(self.a, self.b, ref_a, ref_b, label_of, meter)
+        if "scenes" in self.kinds:
+            self.scenes = compare_scenes(self.a, self.b, ref_a, ref_b, label_of, meter)
+
+    def row(self, rid):
+        for part in (self.pictures, self.scenes):
+            for r in (part or {}).get("rows", ()):
+                if r["id"] == rid:
+                    return r
+        return None
+
+    def draw(self, rid, side, w=640, h=480):
+        """Row *rid* as the project *side* (``"a"`` / ``"b"``) has it: a PIL picture on gray no
+        bigger than *w* x *h*, or None when that project has none."""
+        r = self.row(rid)
+        s = self.a if side == "a" else self.b
+        if r is None or not r.get(side):
+            return None
+        if rid.startswith("s"):
+            img = s.draw_scene(r[side])
+        elif r.get("letters"):
+            img = _letters(s, [x[0 if side == "a" else 1] for x in r["letters"]])
+        else:
+            img = s.image(r[side])
+        return None if img is None else _on_gray(img, w, h)
+
+
+def check_stock(folder, here):
+    if not os.path.isdir(os.path.join(folder, "images")):
+        raise CompareError("The stock folder has no extracted pictures. Pick a project folder made by "
+                           "Extract, or leave it empty.\n%s" % folder)
+    a, b = _title(folder), _title(here)
+    if a and b and a != b:
+        raise CompareError("The stock project is of another game (%s).\n%s" % (a.replace("_", " "), folder))
+
+
+def _on_gray(img, w, h):
+    """A premultiplied card picture over mid gray, where a black and a clear part both show."""
+    from PIL import Image
+    img = img.copy()
+    img.thumbnail((w, h), Image.LANCZOS)
+    if img.mode != "RGBA":
+        return img.convert("RGB")
+    import numpy as np
+    x = np.asarray(img, dtype=np.float32)
+    out = x[..., :3] + 96.0 * (1.0 - x[..., 3:4] / 255.0)
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGB")
+
+
+def _letters(side, rels, cell=48, across=8, most=48):
+    """A sheet of a font's letters."""
+    from PIL import Image
+    rels = rels[:most]
+    sheet = Image.new("RGBA", (across * cell, cell * ((len(rels) + across - 1) // across)), (0, 0, 0, 0))
+    for i, rel in enumerate(rels):
+        img = side.image(rel)
+        if img is None:
+            continue
+        img = img.convert("RGBA")
+        img.thumbnail((cell - 6, cell - 6), Image.LANCZOS)
+        sheet.paste(img, ((i % across) * cell + (cell - img.width) // 2, (i // across) * cell + (cell - img.height) // 2))
+    return sheet
+
+
+#: a picture row's ``what`` -> its words
+WHAT = {"picture": "Another picture", "colors": "Other colors", "only_a": "Only in this project",
+        "only_b": "Only in the other project", "font": "Font letters"}
+
+
+def what_words(row):
+    if row["what"] == "font":
+        n = len(row["letters"])
+        return "%d letter%s" % (n, "" if n == 1 else "s")
+    words = WHAT[row["what"]]
+    if row["size_a"] and row["size_b"] and row["size_a"] != row["size_b"]:
+        words += ", other size"
+    return words
+
+
+def data_url(img, kind="JPEG"):
+    buf = io.BytesIO()
+    img.save(buf, kind, **({"quality": 82} if kind == "JPEG" else {}))
+    return "data:image/%s;base64,%s" % (kind.lower(), base64.b64encode(buf.getvalue()).decode())
+
+
+_CSS = """body{font:15px/1.5 system-ui,Segoe UI,sans-serif;margin:32px auto;max-width:1080px;padding:0 20px;color:#1d2330;background:#fff}
+h1{font-size:26px;margin:0 0 12px}h2{font-size:20px;margin:36px 0 8px}h3{font-size:15px;margin:0}
+table{border-collapse:collapse}th{text-align:left;padding:2px 16px 2px 0;font-weight:600;vertical-align:top}
+.item{border-top:1px solid #d5dae3;padding:12px 0;break-inside:avoid}.item p{margin:2px 0 8px;color:#566074}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}.pair figure{margin:0}.pair img{max-width:100%;max-height:260px;border:1px solid #d5dae3}
+figcaption{font-size:13px;color:#566074}ul{margin:4px 0 8px;padding-left:20px}"""
+
+
+def write_report(cmp, path, ids=None, progress=None, cancel=None):
+    """The comparison as one web page at *path*, its pictures inside it; *ids*: only those rows."""
+    meter = _Meter(progress, cancel)
+    esc = html.escape
+    out = ["<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Project comparison</title>"
+           "<style>%s</style></head><body><h1>Project comparison</h1><table>" % _CSS]
+    # names, not whole paths: a report gets passed on
+    for word, side, ver in (("This project", cmp.a, cmp.versions[0]), ("Other project", cmp.b, cmp.versions[1])):
+        out.append("<tr><th>%s</th><td>%s%s</td></tr>" % (word, esc(side.name), " (game version %s)" % esc(ver) if ver else ""))
+    out.append("</table>")
+    parts = [(k, title, p) for k, title, p in (("pictures", "Pictures", cmp.pictures), ("scenes", "Scenes", cmp.scenes)) if p]
+    rows = {k: [r for r in p["rows"] if ids is None or r["id"] in ids] for k, _t, p in parts}
+    total = sum(len(v) for v in rows.values())
+    done = 0
+    for key, title, part in parts:
+        out.append("<h2>%s: %d different, %d the same</h2>" % (title, len(part["rows"]), part["same"]))
+        if len(rows[key]) != len(part["rows"]):
+            out.append("<p>This report lists %d of them.</p>" % len(rows[key]))
+        if part.get("unread"):
+            out.append("<p>%d could not be read.</p>" % part["unread"])
+        for r in rows[key]:
+            meter.step(done, total, "Writing the report: %d of %d" % (done, total))
+            done += 1
+            out.append("<section class=\"item\"><h3>%s</h3>" % esc(r["name"]))
+            who = "Changed by: %s" % WHO[r["who"]] if r["who"] else ""
+            if key == "pictures":
+                bits = [what_words(r), who, "Scenes: " + ", ".join(r["scenes"]) if r["scenes"] else ""]
+                out.append("<p>%s</p>" % esc(". ".join(b for b in bits if b)))
+            else:
+                out.append("<ul>%s</ul>" % "".join(
+                    "<li><b>%s</b>%s: %s%s</li>" % (esc(d["part"]), " (%d alike)" % d["n"] if d["n"] > 1 else "", esc(d["text"]),
+                                                  " (%s)" % esc(WHO[d["who"]].lower()) if d["who"] else "")
+                    for d in r["details"]))
+            out.append("<div class=\"pair\">")
+            for word, side in (("This project", "a"), ("Other project", "b")):
+                try:
+                    img = cmp.draw(r["id"], side, 480, 260)
+                except Exception:                        # noqa: BLE001 - the words still say it
+                    img = None
+                size = r.get("size_" + side)
+                out.append("<figure>%s<figcaption>%s%s</figcaption></figure>" % (
+                    "<img alt=\"\" src=\"%s\">" % data_url(img) if img is not None else "",
+                    word, " (%d x %d)" % tuple(size) if size else "" if img is not None else ": none"))
+            out.append("</div></section>")
+    out.append("</body></html>")
+    tmp = path + ".part"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write("\n".join(out))
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return total

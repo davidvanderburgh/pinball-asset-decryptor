@@ -5571,6 +5571,16 @@ GENERAL_CONTENT = [
      "project folder. So a slot that says \"changed on disk\" still shows, months "
      "later, what it was changed with. Open it from **Project ▾ > Change history…**; "
      "it is plain text."),
+    ("Compare two projects",
+     "**Project ▾ > Compare projects…** shows how the pictures and scenes of the open "
+     "project differ from another project of the same game, side by side.\n\n"
+     "1. Pick the **Other project**.\n"
+     "2. Add a **stock** project (the game as it was sold, extracted with PAD) if you "
+     "have one. PAD can then say who made each change: you, the other project, or the "
+     "game's maker.\n"
+     "3. Tick what to compare and press **Compare**.\n\n"
+     "**Save report…** saves the list as a web page with the pictures in it. Nothing "
+     "in either project is changed."),
     ("Moved to another PC?",
      "A project records WHERE each replacement came from, not a copy. Move the "
      "project or your media to another drive and the Replace tabs come up empty.\n\n"

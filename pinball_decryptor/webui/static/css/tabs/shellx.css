@@ -724,3 +724,23 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .cg-file { overflow-wrap: anywhere; margin-top: 4px; }
 .sx-cg-new { min-width: 16px; padding: 0 5px; border-radius: 8px; background: var(--accent); color: var(--bg); font-size: 11px; font-weight: 700; }
 html.bp-900 .cg-hero, html.bp-700 .cg-hero, html.bp-700 .cg-form { grid-template-columns: minmax(0, 1fr); }
+
+/* Project > Compare projects (shellx_compare.js) */
+.sx-compare { width: min(1240px, calc(100vw - 32px)); height: min(820px, calc(100vh - 80px)); }
+.sxc-folders { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px 10px; align-items: center; flex: 0 0 auto; }
+.sxc-ver { min-width: 84px; }
+.sxc-btns { justify-content: flex-end; gap: 6px; }
+.sxc-kinds { flex-wrap: wrap; gap: 6px 18px; flex: 0 0 auto; }
+.sxc-bar { gap: 10px; flex: 0 0 auto; }
+.sxc-fill { flex: 1 1 auto; }
+.sxc-body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 12px; flex: 1 1 auto; min-height: 260px; }
+.sxc-body > * { min-width: 0; min-height: 0; }
+.sxc-detail { padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+.sxc-detail > * { flex: 0 0 auto; }
+.sxc-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.sxc-pair figure { margin: 0; min-width: 0; }
+.sxc-shot { height: 240px; display: flex; align-items: center; justify-content: center; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.sxc-shot img { max-width: 100%; max-height: 100%; }
+.sxc-pair figcaption { margin-top: 6px; }
+.sxc-list { margin: 0; padding-left: 18px; }
+.sxc-list li { margin-bottom: 6px; }

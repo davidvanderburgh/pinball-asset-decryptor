@@ -50,7 +50,7 @@ const onEnter = (fn) => (e) => {
 // and Relink windows).  No scrim, so the app stays usable behind it; drag it
 // by its title bar, resize it from its corner; Escape closes it while focus
 // is in it and no modal window is up.
-function FloatWin({ title, icon, onClose, children, footer, cls = "" }) {
+export function FloatWin({ title, icon, onClose, children, footer, cls = "" }) {
   const ref = useRef(null);
   const [pos, setPos] = useState(null);
   useEffect(() => {
@@ -92,7 +92,7 @@ function FloatWin({ title, icon, onClose, children, footer, cls = "" }) {
 const openNow = new Set();
 // Tk's manager / relink / tips windows are single per app: a second open
 // raises the first instead of stacking another.
-function useSingleton(name, close) {
+export function useSingleton(name, close) {
   const [dup] = useState(() => openNow.has(name));
   useEffect(() => {
     if (dup) { close(); return undefined; }

@@ -234,43 +234,58 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .btn.sx-discord-btn:hover { background: #4752c4; border-color: #4752c4; color: #fff; }
 .btn.sx-discord-btn svg { width: 18px; height: 18px; flex: 0 0 18px; fill: currentColor; stroke: none; }
 .topbar .chip svg { width: 14px; height: 14px; }
-/* nearly the whole screen (David): four columns, the thermometer, the
-   total and the list, the places and the map, the form */
+/* PAD-2307: nearly the whole screen (David).  Left, the show: the dot
+   display, the total with its milestones, then the proof (recent gifts,
+   top places, the map).  Right, the giving: the form, the "no money
+   changes hands" note, the Yours list. */
 .modal.sx-don { width: min(1480px, calc(100vw - 40px)); max-height: calc(100vh - 32px); }
-.sx-don-layout { display: grid; grid-template-columns: 76px minmax(0, 1.15fr) minmax(0, 1fr) 250px; gap: 18px; align-items: start; }
-.sx-don-side { min-width: 0; }
-.sx-don-side .sx-don-h:first-child { margin-top: 0; }
-@media (max-width: 1180px) { .sx-don-layout { grid-template-columns: 76px minmax(0, 1fr) 250px; } .sx-don-side { grid-column: 2; } }
-/* the thermometer */
-.sx-don-therm-col { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.sx-don-therm { width: 76px; height: 290px; display: block; }
-.sx-don-therm .tube { fill: var(--panel-2); stroke: var(--line-2); stroke-width: 1.5; }
-.sx-don-therm .merc { fill: var(--accent); transition: y .9s cubic-bezier(.2,.8,.2,1), height .9s cubic-bezier(.2,.8,.2,1); }
-.sx-don-therm .bulb { fill: var(--accent); stroke: var(--accent-line); stroke-width: 1.5; }
-.sx-don-therm .bulb-shine { fill: #fff; opacity: .35; }
-.sx-don-therm .shine { fill: #fff; opacity: .18; }
-.sx-don-therm .tick { stroke: var(--ink-3); stroke-width: 1.5; }
-/* the hero: marquee lamps along its top and bottom edges, the total on
-   slot reels, a jackpot flash when an entry lands */
-.sx-don-hero { position: relative; display: flex; align-items: center; gap: 14px; padding: 16px 16px; border-radius: 12px; background: var(--accent-soft); border: 1px solid var(--accent-line); overflow: hidden; }
-.sx-don-hero::before, .sx-don-hero::after { content: ""; position: absolute; left: 10px; right: 10px; height: 6px; pointer-events: none;
-  background-image: radial-gradient(circle, var(--accent) 0 2px, transparent 2.6px), radial-gradient(circle, var(--accent-line) 0 2px, transparent 2.6px);
-  background-size: 16px 6px, 16px 6px; background-position: 0 0, 8px 0; background-repeat: repeat-x;
-  animation: sx-don-lamps .8s steps(1, end) infinite; }
-.sx-don-hero::before { top: 4px; } .sx-don-hero::after { bottom: 4px; }
-@keyframes sx-don-lamps { 0% { background-position: 0 0, 8px 0; } 50% { background-position: 8px 0, 16px 0; } 100% { background-position: 0 0, 8px 0; } }
-.sx-don-hero.hit { animation: sx-don-jackpot 2.2s ease-out; }
-.sx-don-hero.hit::before, .sx-don-hero.hit::after { animation-duration: .16s; }
-@keyframes sx-don-jackpot { 0% { box-shadow: 0 0 0 0 var(--accent-line); background: var(--accent-soft); } 12% { box-shadow: 0 0 28px 6px var(--accent-line); background: var(--sel); } 100% { box-shadow: 0 0 0 0 transparent; background: var(--accent-soft); } }
-.sx-don-plus { position: absolute; right: 56px; top: 50%; color: var(--accent); font-size: 20px; font-weight: 700; animation: sx-don-plus 2.2s ease-out forwards; }
-@keyframes sx-don-plus { 0% { opacity: 0; transform: translateY(16px); } 15% { opacity: 1; transform: translateY(-50%); } 70% { opacity: 1; transform: translateY(-50%); } 100% { opacity: 0; transform: translateY(-50%) translateX(-40px) scale(.6); } }
+.sx-don-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.sx-don-show { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.sx-don-give { min-width: 0; }
+.sx-don-pitch { margin: 0; font-size: 14px; }
+/* the dot display: amber on black in both themes, in a dark bezel */
+.sx-dmd { display: flex; justify-content: center; align-items: center; padding: 10px; border-radius: 12px; background: #0c0603; border: 2px solid #33302c;
+  box-shadow: inset 0 0 0 2px #000, inset 0 0 28px rgba(255, 140, 20, .10), 0 3px 12px rgba(0, 0, 0, .35); overflow: hidden; }
+.sx-dmd canvas { display: block; width: 100%; max-width: 1152px; aspect-ratio: 4 / 1; }
+.sx-dmd { flex-direction: column; gap: 8px; }
+.sx-dmd canvas.is-live { cursor: pointer; }
+.sx-dmd-ctl { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 1152px; }
+.sx-dmd-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 24px; padding: 0;
+  border: 1px solid #5a3208; border-radius: 6px; background: #1c1009; color: #ffb433; cursor: pointer; }
+.sx-dmd-btn .i { width: 14px; height: 14px; }
+.sx-dmd-btn:hover:not(:disabled) { background: #3a1e07; border-color: #d9740c; }
+.sx-dmd-btn:disabled { opacity: .35; cursor: default; }
+.sx-dmd-btn:focus-visible, .sx-dmd-pip:focus-visible { outline: 2px solid #ffb433; outline-offset: 2px; }
+.sx-dmd-ctl { flex-wrap: wrap; justify-content: center; }
+.sx-dmd-look { display: inline-flex; border: 1px solid #5a3208; border-radius: 6px; overflow: hidden; }
+.sx-dmd-pick { height: 22px; padding: 0 8px; border: 0; background: #1c1009; color: #d9740c; font-size: 11px; font-weight: 600;
+  letter-spacing: .04em; cursor: pointer; }
+.sx-dmd-pick + .sx-dmd-pick { border-left: 1px solid #5a3208; }
+.sx-dmd-pick:hover { background: #3a1e07; color: #ffb433; }
+.sx-dmd-pick.is-on { background: #d9740c; color: #1c1009; }
+.sx-dmd-pick:focus-visible { outline: 2px solid #ffb433; outline-offset: -2px; }
+.sx-dmd.is-lcd { background: #05070c; }
+.sx-dmd-pips { flex: 1; display: flex; justify-content: center; align-items: center; gap: 2px; min-height: 24px; }
+.sx-dmd-pip { width: 16px; height: 16px; padding: 0; border: 0; background: none; cursor: pointer; display: inline-flex;
+  align-items: center; justify-content: center; }
+.sx-dmd-pip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #5a3208; }
+.sx-dmd-pip:hover::before { background: #d9740c; }
+.sx-dmd-pip.is-on::before { background: #ffb433; box-shadow: 0 0 5px #d9740c; }
+/* the total on slot reels, what is left to the next goal, the milestones */
+.sx-don-goal { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; border-radius: 12px; background: var(--accent-soft); border: 1px solid var(--accent-line); }
+.sx-don-hero { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.sx-don-togo { display: flex; flex-direction: column; align-items: flex-end; gap: 0; }
+.sx-don-togo b { font-size: 22px; line-height: 1.1; color: var(--ink); }
 .sx-don-total { font-size: 38px; font-weight: 700; color: var(--accent); line-height: 1; letter-spacing: -.02em; display: inline-flex; align-items: flex-end; }
 .sx-don-reel { display: inline-block; height: 1em; overflow: hidden; line-height: 1; }
 .sx-don-reel .strip { display: flex; flex-direction: column; line-height: 1; will-change: transform; }
 .sx-don-reel .strip span { display: block; height: 1em; }
 .sx-don-reel .strip.go { transition: transform 1.4s cubic-bezier(.15, .85, .25, 1.06); }
-.sx-don-paw { position: absolute; right: -10px; top: -16px; color: var(--accent); opacity: .14; pointer-events: none; }
-.sx-don-paw svg { width: 96px; height: 96px; }
+/* the proof under it: three columns, two on a smaller window */
+.sx-don-proof { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.sx-don-side, .sx-don-mapcol, .sx-don-main { min-width: 0; }
+.sx-don-proof .sx-don-h { margin-top: 0; }
+@media (max-width: 1320px) { .sx-don-proof { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .sx-don-main { grid-row: span 2; } }
 /* the milestones: a track with a node per milestone, so they never read as
    amounts to give.  (Its own class names: the app's .dot is a chip's 6px
    status dot.) */
@@ -295,8 +310,6 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 /* no money changes hands: the notice at the top */
 .sx-don-nomoney { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--info); background: var(--info-soft); color: var(--ink); font-size: 13px; line-height: 1.45; }
 .sx-don-nomoney svg { color: var(--info); flex: 0 0 18px; width: 18px; height: 18px; margin-top: 1px; }
-/* the ASCII playground */
-.sx-don-play { margin: 0; font: 12px/1.2 var(--mono); color: var(--accent); background: var(--log-bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; overflow: hidden; white-space: pre; }
 .sx-don-h { margin-top: 4px; text-transform: uppercase; letter-spacing: .08em; font-size: 11px; }
 /* the list */
 .sx-don-list { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
@@ -324,9 +337,12 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .sx-don-place { display: grid; grid-template-columns: 18px minmax(0, 1fr) 120px 64px; gap: 8px; align-items: center; }
 .sx-don-place .sx-bar i { background: var(--accent); }
 .sx-don-place .mono:last-child { text-align: right; }
-/* the form, and the paw prints that float off its button */
-.sx-don-form { padding: 12px 14px; position: relative; overflow: hidden; }
-.sx-don-cta { position: relative; overflow: hidden; }
+/* the form: quick amounts that fill the box, and one big button */
+.sx-don-form { padding: 14px 16px; position: relative; overflow: hidden; border-color: var(--accent-line); }
+.sx-don-quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.sx-don-quick .btn { justify-content: center; }
+.sx-don-cta { position: relative; overflow: hidden; min-height: 42px; font-size: 15px; font-weight: 600; justify-content: center; gap: 8px; }
+.sx-don-cta svg { width: 18px; height: 18px; }
 .sx-don-cta::after { content: ""; position: absolute; top: -60%; bottom: -60%; left: -70%; width: 36%; transform: skewX(-22deg); pointer-events: none;
   background: linear-gradient(100deg, transparent, rgba(255,255,255,.5), transparent); animation: sx-don-gloss 3.4s ease-in-out infinite; }
 @keyframes sx-don-gloss { 0%, 72% { left: -70%; } 100% { left: 140%; } }
@@ -335,10 +351,6 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .sx-don-mine { display: flex; flex-direction: column; gap: 2px; }
 .sx-don-mine-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px; align-items: center; font-size: 12.5px; padding: 2px 0 2px 4px; border-top: 1px solid var(--line); }
 .sx-don-form .sx-don-country { width: 100%; }
-.sx-don-burst { position: absolute; inset: 0; pointer-events: none; }
-.sx-don-burst i { position: absolute; bottom: 36%; color: var(--accent); opacity: 0; animation: sx-don-float 1.4s ease-out forwards; }
-.sx-don-burst i svg { width: 18px; height: 18px; }
-@keyframes sx-don-float { 0% { opacity: 0; transform: translateY(0) scale(.5) rotate(var(--r)); } 15% { opacity: .9; } 100% { opacity: 0; transform: translateY(-150px) scale(1.1) rotate(var(--r)); } }
 /* the tile maps and the All donations list */
 .sx-don-map-head { align-items: center; margin-top: 4px; }
 .sx-don-map-head .sx-don-h { margin-top: 0; }
@@ -356,7 +368,14 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .sx-don-hist-table td:nth-child(2) { width: 26%; }
 .sx-don-hist-table td:nth-child(3) { padding-left: 8px; text-align: left; width: auto; }
 .sx-don-hist-table td:nth-child(4) { text-align: right; width: 72px; }
-@media (max-width: 760px) { .sx-don-layout { grid-template-columns: minmax(0, 1fr); } .sx-don-side { grid-column: 1; } .sx-don-therm-col { display: none; } }
+/* one column: the form comes right after the total, before the lists */
+@media (max-width: 980px) {
+  .sx-don-layout { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+  .sx-don-show { display: contents; }
+  .sx-don-give { order: 1; }
+  .sx-don-proof { order: 2; }
+}
+@media (max-width: 760px) { .sx-don-proof { grid-template-columns: minmax(0, 1fr); } .sx-don-main { grid-row: auto; } }
 @media (prefers-reduced-motion: reduce) { .sx-don *, .sx-don *::before, .sx-don *::after { animation: none !important; transition: none !important; } }
 
 /* ---------------------------------------------------------- top bar */

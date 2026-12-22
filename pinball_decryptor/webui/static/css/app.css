@@ -246,6 +246,18 @@ input[type=range] { accent-color: var(--accent); }
 .chip.acc { color: var(--accent); border-color: transparent; background: var(--accent-soft); }
 .chip.sm { padding: 0 7px; font-size: 12px; }
 .chip button { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0; font: inherit; }
+/* a number on its way to a new value (core/roll.js): the text itself, see-through, and the reels over it */
+.roll { position: relative; display: inline-block; max-width: 100%; }
+.roll.on > .roll-t { opacity: 0; }
+.roll-o { position: absolute; left: 0; top: 0; right: 0; pointer-events: none; user-select: none; }
+.roll-o.line, .roll-w { white-space: nowrap; }
+.roll-d { display: inline-block; position: relative; clip-path: inset(0); }
+.roll-h { visibility: hidden; }
+/* laid out with the digit it ends on in place, so it lands on the text to the pixel */
+.roll-strip { position: absolute; left: 0; right: 0; height: 100%; animation: roll-strip .7s cubic-bezier(.15, .85, .25, 1.06) both; }
+.roll-strip > span { display: block; height: 100%; text-align: center; }
+@keyframes roll-strip { from { transform: translateY(var(--from)); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .roll-o { display: none; } .roll.on > .roll-t { opacity: 1; } }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; display: inline-block; flex: 0 0 8px; }
 .note { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); color: var(--ink-2); font-size: 13px; }
 .note.warn { background: var(--warn-soft); border-color: transparent; color: var(--ink); }

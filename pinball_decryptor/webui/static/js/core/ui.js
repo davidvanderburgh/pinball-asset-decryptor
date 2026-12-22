@@ -8,6 +8,7 @@ import { h, html, render, useEffect, useLayoutEffect, useMemo, useRef, useState,
   from "../vendor/preact-htm.js";
 import { call, setField } from "./rpc.js";
 
+export { Roll } from "./roll.js";
 export { h, html, render, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback };
 
 export const cx = (...parts) => parts.filter(Boolean).join(" ");

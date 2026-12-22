@@ -7,7 +7,7 @@
 // profile on each), Compare puts up to four pictures side by side beside the
 // Colors bar, and several pictures selected are one target for the bar.
 
-import { html, useEffect, useLayoutEffect, useMemo, useRef, useState, PageHead, Button, Field, Select, Seg,
+import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, PageHead, Button, Field, Select, Seg,
          Check, Chip, Note, Table, Empty, Modal, openMenu, menuOpen, Icon, Spinner, tip, call, mediaUrl, cx }
   from "../core/ui.js";
 import { useNs } from "../core/store.js";
@@ -735,7 +735,7 @@ export default function ImagesTab() {
   const keys = look.offered && look.on ? look.keys || {} : {};
   return html`<div class="cpd-shell"><div class="page img-page">
     <${PageHead} title="Images" sub=${INTRO}>
-      ${status ? html`<${Chip} kind=${s.changed ? "acc" : ""}>${status.trim()}<//>` : null}
+      ${status ? html`<${Chip} kind=${s.changed ? "acc" : ""}><${Roll}>${status.trim()}<//><//>` : null}
       ${s.csave ? html`<${Chip} kind="acc">${s.csave.text}<//>
         <${Button} kind="ghost" icon="x" onClick=${() => call("images.colour_save_cancel")}>Cancel save<//>` : null}
       ${s.same ? html`<${Chip} kind="acc">${s.same.text}<//>

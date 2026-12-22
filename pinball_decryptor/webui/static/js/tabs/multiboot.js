@@ -5,7 +5,7 @@
 // headless (webui/multiboot_panel.py); every button calls the same panel
 // method its Tk widget did.  Status: docs/plans/web_ui_tabs/multiboot.md.
 
-import { html, useEffect, useRef, useState, PageHead, Card, Button, Field, Select, Check, Table, Modal, Note, openMenu,
+import { html, Roll, useEffect, useRef, useState, PageHead, Card, Button, Field, Select, Check, Table, Modal, Note, openMenu,
          menuOpen, InfoBadge, tip, Icon, mediaUrl, call, setField, cx } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { Booting } from "../core/booting.js";
@@ -466,7 +466,7 @@ function SizeStrip({ s, w }) {
   return html`<div class="row wrap mb-size">
     <div class="row mb-size-head" onClick=${again} ...${tip(z.tip)}>
       <span class="lbl nw">${noColon(w.medium_needed)}</span>
-      <b class=${cx("nw", z.over && "err-ink")}>${z.head}</b>
+      <b class=${cx("nw", z.over && "err-ink")}><${Roll}>${z.head}<//></b>
     </div>
     <div class=${cx("mb-bar", z.measuring && !z.frac && "thinking")} onClick=${again} role="img"
       aria-label=${z.known ? z.detail : "Not measured"} ...${tip(z.tip)}>
@@ -475,7 +475,7 @@ function SizeStrip({ s, w }) {
       ${z.known && z.cap_pct != null ? html`<i class="b-over" style=${`left:${z.cap_pct}%`}></i>` : null}
       ${z.measuring && z.frac ? html`<i class="b-prog" style=${`width:${z.frac * 100}%`}></i>` : null}
     </div>
-    ${z.detail ? html`<span class=${cx("small mb-size-detail", z.over ? "err-ink" : "dim")} ...${tip(z.why)}>${z.detail}</span>` : null}
+    ${z.detail ? html`<span class=${cx("small mb-size-detail", z.over ? "err-ink" : "dim")} ...${tip(z.why)}><${Roll}>${z.detail}<//></span>` : null}
     ${w.compact ? html`<${Check} ns=${NS} k="compact" checked=${s.compact} disabled=${s.compact_locked} label="Compact build" title=${s.compact_tip} />` : null}
   </div>`;
 }

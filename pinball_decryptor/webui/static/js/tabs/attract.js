@@ -3,7 +3,7 @@
 // move one, the menu on a game screen to add after or before it. The modes' challenge champions and the attract
 // flipper sounds (kept by the Audio tab) are set here too. Python half: webui/tabs/attract.py.
 
-import { html, useState, PageHead, Card, Button, Field, Check, Chip, Note, Icon, Empty, Spinner, tip, call, cx,
+import { html, Roll, useState, PageHead, Card, Button, Field, Check, Chip, Note, Icon, Empty, Spinner, tip, call, cx,
          openMenu, Modal, Seg, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { FilePlay, FileEq } from "./audio.js";
@@ -359,7 +359,7 @@ function MakerPage({ s }) {
   const items = m.items || [];
   const full = items.length >= (L.max || 16);
   const head = html`<${PageHead} title="Attract" sub=${s.intro}>
-    ${items.length ? html`<${Chip} kind="acc">${items.length} of ${L.max} items<//>` : null}
+    ${items.length ? html`<${Chip} kind="acc"><${Roll}>${items.length} of ${L.max} items<//><//>` : null}
     <${Button} icon="refresh" onClick=${() => call("attract.refresh")}>Read again<//>
   <//>`;
   if (!m.label || m.why) {
@@ -401,7 +401,7 @@ export default function AttractTab() {
   const s = useNs("attract");
   if (s.mk) return html`<${MakerPage} s=${s} />`;
   const head = html`<${PageHead} title="Attract" sub=${s.intro}>
-    ${s.count ? html`<${Chip} kind="acc">${s.count} of ${s.max} items<//>` : null}
+    ${s.count ? html`<${Chip} kind="acc"><${Roll}>${s.count} of ${s.max} items<//><//>` : null}
     <${Button} icon="refresh" disabled=${s.reading} onClick=${() => call("attract.refresh")}>Read again<//>
     <${Button} kind="primary" icon="play" disabled=${!s.available || s.running} title=${T.tryit}
       onClick=${() => call("attract.try_it")}>Run in emulator<//>
@@ -420,7 +420,7 @@ export default function AttractTab() {
         ${s.replaced
           ? html`<${Button} icon="refresh" disabled=${s.running} onClick=${() => call("attract.replace_all", false)}>Show the game's own screens again<//>`
           : html`<${Button} kind="primary" icon="star" disabled=${s.running} onClick=${() => call("attract.replace_all", true)}>Replace the game's attract<//>`}
-        ${s.hidden ? html`<${Chip} kind="warn">${s.hidden} of ${s.pages} game screens taken off<//>` : null}
+        ${s.hidden ? html`<${Chip} kind="warn"><${Roll}>${s.hidden} of ${s.pages} game screens taken off<//><//>` : null}
       </div>
       <div class="row small muted">
         <span>The high score screens keep the game's own words (GRAND CHAMPION, HIGH SCORE #1…). Rename them to your

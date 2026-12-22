@@ -6,7 +6,7 @@
 // is written. Play (PAD-1659) plays the mode in the app: vmodes_play.js. Python half: webui/tabs/vmodes.py; the rules:
 // core/video_mode/art.py and pack.py.
 
-import { html, useEffect, useMemo, useRef, useState, PageHead, Card, Button, Field, Select, Seg, Chip, Note, Icon,
+import { html, Roll, useEffect, useMemo, useRef, useState, PageHead, Card, Button, Field, Select, Seg, Chip, Note, Icon,
          Empty, Spinner, Modal, tip, call, cx, mediaUrl, fmtBytes, openMenu } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { PixelEditor } from "./pixel_edit.js";
@@ -571,7 +571,7 @@ function Meter({ label, used, budget, title }) {
   const kind = pct > 100 ? "err" : pct > 80 ? "warn" : "ok";
   return html`<div class="vm-meter" ...${tip(title)}>
     <div class="row small"><span class="vm-lbl">${label}</span><span class="sp"></span>
-      <span class=${cx("mono", kind)}>${fmtBytes(used)}</span><span class="mono muted"> of ${fmtBytes(budget)}</span></div>
+      <span class=${cx("mono", kind)}><${Roll}>${fmtBytes(used)}<//></span><span class="mono muted"> of ${fmtBytes(budget)}</span></div>
     <div class="vm-bar"><span class=${kind} style=${{ width: Math.min(100, pct).toFixed(1) + "%" }}></span></div>
   </div>`;
 }

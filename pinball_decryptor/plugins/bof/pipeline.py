@@ -11,6 +11,7 @@ import threading
 import time
 import zipfile
 
+from ...core.checksums import NON_ASSET_DIRS
 from .games import (
     GAME_DB, FUN_FILE_TO_GAME, DECRYPT_PHASES, MODIFY_PHASES,
     GPG_DECRYPT_TIMEOUT, TAR_EXTRACT_TIMEOUT, GDRE_TIMEOUT,
@@ -585,7 +586,10 @@ def _read_baseline(folder):
 def _generate_checksums(folder, log_cb, progress_cb):
     """Walk folder and write .checksums.md5. Returns file count."""
     files = []
-    for dirpath, _, filenames in os.walk(folder):
+    for dirpath, dirs, filenames in os.walk(folder):
+        if dirpath == folder:
+            # the user's own files, never the game's (PAD-2286)
+            dirs[:] = [d for d in dirs if d not in NON_ASSET_DIRS]
         for fn in filenames:
             if fn.startswith("."):
                 continue

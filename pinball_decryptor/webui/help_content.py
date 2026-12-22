@@ -421,6 +421,13 @@ HELP_CONTENT = {
          "- **Play replacements** (turns Play sequentially on too) plays your "
          "replacement wherever a row has one, so the list sounds like the built "
          "card. Anything still stock-sounding is a clip you haven't replaced."),
+        ("Splitting a song",
+         "Right-click a sound and pick **Split vocals and music…** to make two "
+         "files from its song: the vocals on their own, and the music without "
+         "them. Play each one, then press **Use as replacement** on the one you "
+         "want. Both stay in your project's Split songs folder.\n\n"
+         "The first split downloads the song splitter (about 180 MB). Your PC "
+         "does the work, and nothing is uploaded."),
         ("Finding things",
          "Click a column header to sort (again to flip). **Search** filters by "
          "name, including transcribed callout words and matched song titles.\n\n"

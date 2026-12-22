@@ -230,8 +230,9 @@ def load(assets_dir):
     return _own_files(marshal.loads(got.frozen), assets_dir) if got is not None else {}
 
 
-#: the project folders the app keeps files it made for the user in (checksums.PIXEL_EDITS_DIR, VOICE_STUDIO_DIR)
-_OWN_FILE = re.compile(r"[\\/]((?:Pixel edits|Voice studio)[\\/].+)$")
+#: the project folders the app keeps files it made for the user in (checksums.PIXEL_EDITS_DIR, VOICE_STUDIO_DIR,
+#: SPLIT_SONGS_DIR)
+_OWN_FILE = re.compile(r"[\\/]((?:Pixel edits|Voice studio|Split songs)[\\/].+)$")
 
 
 def _own_files(data, assets_dir):

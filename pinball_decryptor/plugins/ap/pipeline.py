@@ -7,7 +7,7 @@ Done, re-zipping the modified asset tree and re-encrypting with the same key.
 
 import os
 
-from ...core.checksums import generate_checksums, md5_file, read_checksums
+from ...core.checksums import NON_ASSET_DIRS, generate_checksums, md5_file, read_checksums
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.tar_utils import format_size
 from .crypto import decrypt_aes_pkg, encrypt_aes_pkg
@@ -205,7 +205,10 @@ class WritePipeline(BasePipeline):
 
         if remote is not None:
             added = []
-            for root, _dirs, names in os.walk(self.assets_dir):
+            for root, dirs, names in os.walk(self.assets_dir):
+                if root == self.assets_dir:
+                    # the user's own files, never sent (PAD-2286)
+                    dirs[:] = [d for d in dirs if d not in NON_ASSET_DIRS]
                 for name in names:
                     rel = os.path.relpath(os.path.join(root, name), self.assets_dir).replace("\\", "/")
                     # (a dot-entry at the root the game never had is the project's own: .staged_changes.json)

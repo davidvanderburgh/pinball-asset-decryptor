@@ -296,7 +296,60 @@ register_host(Payload(
 
 
 class DownloadCancelled(Exception):
-    """A *progress* callback raises this to stop a download: it comes out as it is, and leaves no part file."""
+    """A download was stopped, by its *cancel* saying so or its *progress* callback raising this: it comes out as it is,
+    and leaves no part file."""
+
+
+# PAD-2286: "Split vocals and music" (core.stem_split) runs a voice model on
+# this PC.  Both halves are upstream files fetched on first use: the model
+# (Meta's Demucs v4, the vocals specialist, as ONNX with half-size weights)
+# and Microsoft's onnxruntime, of which only the native library is used, from
+# whichever archive the platform's official release ships it in.
+register_host(Payload(
+    key="stem-model",
+    filename="htdemucs_ft_vocals_fp16weights.onnx",
+    release_tag="StemSplitio/htdemucs-ft-vocals-onnx 2ef0d757",
+    sha256="0cbe651f535415c9d26a7bb614f7d322dd5a080fa0298f2e50f478030a994dce",
+    size=165612636,
+    version="Demucs v4 htdemucs_ft vocals (Meta, MIT)",
+    what="tells the vocals and the music of a song apart",
+    dest="",
+    url="https://huggingface.co/StemSplitio/htdemucs-ft-vocals-onnx/resolve/"
+        "2ef0d757d3e226d0da85fb8c71514f464fcabdd0/"
+        "htdemucs_ft_vocals_fp16weights.onnx",
+))
+
+_ORT_RELEASE = "https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/"
+
+for _plat, _name, _url, _size, _sha in (
+        ("win-x64", "onnxruntime-1.23.2-cp312-cp312-win_amd64.whl",
+         "https://files.pythonhosted.org/packages/c0/b4/"
+         "569d298f9fc4d286c11c45e85d9ffa9e877af12ace98af8cab52396e8f46/",
+         13470528,
+         "25de5214923ce941a3523739d34a520aac30f21e631de53bba9174dc9c004435"),
+        ("linux-x64", "onnxruntime-linux-x64-1.23.2.tgz", _ORT_RELEASE,
+         8309231,
+         "1fa4dcaef22f6f7d5cd81b28c2800414350c10116f5fdd46a2160082551c5f9b"),
+        ("linux-arm64", "onnxruntime-linux-aarch64-1.23.2.tgz", _ORT_RELEASE,
+         7254068,
+         "7c63c73560ed76b1fac6cff8204ffe34fe180e70d6582b5332ec094810241e5c"),
+        ("mac-arm64", "onnxruntime-osx-arm64-1.23.2.tgz", _ORT_RELEASE,
+         9999931,
+         "b4d513ab2b26f088c66891dbbc1408166708773d7cc4163de7bdca0e9bbb7856"),
+        ("mac-x64", "onnxruntime-osx-x86_64-1.23.2.tgz", _ORT_RELEASE,
+         11676322,
+         "d10359e16347b57d9959f7e80a225a5b4a66ed7d7e007274a15cae86836485a6")):
+    register_host(Payload(
+        key="onnxruntime-" + _plat,
+        filename=_name,
+        release_tag="microsoft/onnxruntime v1.23.2",
+        sha256=_sha,
+        size=_size,
+        version="onnxruntime 1.23.2 (Microsoft, MIT)",
+        what="runs the model that splits a song",
+        dest="",
+        url=_url + _name,
+    ))
 
 
 def is_published(payload: Payload) -> bool:
@@ -378,8 +431,12 @@ def download(payload: Payload, dest: Optional[str] = None,
              log: Optional[Callable[[str], None]] = None,
              progress: Optional[Callable[[int, int], None]] = None,
              opener: Optional[Callable] = None,
-             repo: str = GITHUB_REPO) -> str:
+             repo: str = GITHUB_REPO,
+             cancel: Optional[Callable[[], bool]] = None) -> str:
     """Fetch one payload into the host cache and return its path.
+
+    *cancel* is asked between blocks; once it says yes the partial file goes
+    and :class:`DownloadCancelled` is raised.
 
     Writes ``<dest>.part`` and renames only after :func:`verify` passes, so a
     failed or tampered download leaves NOTHING that a later run could mistake
@@ -393,10 +450,12 @@ def download(payload: Payload, dest: Optional[str] = None,
         log("Downloading %s (%s)…" % (payload.filename, payload.version))
     part = dest + ".part"
     with in_use(dest):
-        return _download(payload, dest, part, url, log, progress, opener)
+        return _download(payload, dest, part, url, log, progress, opener,
+                         cancel)
 
 
-def _download(payload, dest, part, url, log, progress, opener) -> str:
+def _download(payload, dest, part, url, log, progress, opener,
+              cancel=None) -> str:
     do_open = opener or net.urlopen
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "pad-payloads"})
@@ -404,6 +463,8 @@ def _download(payload, dest, part, url, log, progress, opener) -> str:
                 open(part, "wb") as out:
             done = 0
             while True:
+                if cancel and cancel():
+                    raise DownloadCancelled(payload.filename)
                 block = resp.read(_CHUNK)
                 if not block:
                     break
@@ -443,7 +504,7 @@ def _download(payload, dest, part, url, log, progress, opener) -> str:
 
 
 def ensure_cached(payload: Payload, log=None, progress=None, opener=None,
-                  repo: str = GITHUB_REPO) -> str:
+                  repo: str = GITHUB_REPO, cancel=None) -> str:
     """The cached payload, downloading it only if what is cached is not it.
 
     A cached file that fails verification is re-downloaded rather than trusted
@@ -459,7 +520,7 @@ def ensure_cached(payload: Payload, log=None, progress=None, opener=None,
                 % payload.filename)
         _unlink(path)
     return download(payload, path, log=log, progress=progress, opener=opener,
-                    repo=repo)
+                    repo=repo, cancel=cancel)
 
 
 def install_from_file(payload: Payload, path: str, installer=None, log=None) -> str:

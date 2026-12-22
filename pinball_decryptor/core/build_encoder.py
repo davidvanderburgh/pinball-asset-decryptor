@@ -18,6 +18,7 @@ the card, ``nvenc`` always tries it.
 """
 
 import logging
+import mmap
 import os
 import subprocess
 import tempfile
@@ -28,6 +29,12 @@ log = logging.getLogger(__name__)
 #: ends the log detail of a clip the graphics card made; the caches of
 #: converted clips read it back (:func:`made_by`)
 NOTE = "made on the graphics card"
+
+#: Signs the video stream of a clip the graphics card made, the way libx264
+#: signs its own (Stern's clips carry libx264's).  It travels with the file, so
+#: whoever records a conversion in a cache need not be told who made it
+#: (:func:`made_by_file`).
+_MARK = "7d1c5b0e6a4f4c0f9d3e2a8b5c9e1f42"
 
 #: Best quality's constant quality: 7% bigger than libx264's CRF 16 and a
 #: little closer to the source (VMAF 97.3, was 96.5) over a real retheme's 298
@@ -89,18 +96,19 @@ def _frames_held(info):
 
 
 def level_args(args, info):
-    """*args* with its ``-level`` turned into one NVENC takes.
+    """*args* with its ``-level`` turned into one NVENC takes, and the clip
+    signed (:data:`_MARK`).
 
     Stern's own clips are 1360x768 labelled level 3.0, which is too low for
     that size.  libx264 writes the label regardless; NVENC refuses the clip.
     So it is left to pick a level, held to the frames the slot's level has
     room for, and the slot's level is stamped into the finished stream."""
-    if "-level" not in args:
-        return list(args)
-    i = args.index("-level")
-    return (list(args[:i]) + ["-dpb_size", str(_frames_held(info) or 1),
-                              "-bsf:v", "h264_metadata=level=%d" % info.level]
-            + list(args[i + 2:]))
+    out, stamp = list(args), "sei_user_data=%s+h264_nvenc" % _MARK
+    if "-level" in out:
+        i = out.index("-level")
+        out[i:i + 2] = ["-dpb_size", str(_frames_held(info) or 1)]
+        stamp = "level=%d:%s" % (info.level, stamp)
+    return out + ["-bsf:v", "h264_metadata=" + stamp]
 
 
 def _probe(ffmpeg):
@@ -188,6 +196,16 @@ def failed(ffmpeg):
 def made_by(detail):
     """``"gpu"`` when the conversion *detail* describes ran on the card."""
     return "gpu" if NOTE in (detail or "") else ""
+
+
+def made_by_file(path):
+    """``"gpu"`` when the clip at *path* carries the graphics card's mark."""
+    try:
+        with open(path, "rb") as f, \
+                mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+            return "gpu" if m.find(bytes.fromhex(_MARK)) >= 0 else ""
+    except (OSError, ValueError):               # gone, or empty
+        return ""
 
 
 def usable_entry(entry):

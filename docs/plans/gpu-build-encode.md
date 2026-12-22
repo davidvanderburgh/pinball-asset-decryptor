@@ -31,8 +31,11 @@ card gets `-dpb_size` (the frames the level allows) and the level is written
 into the header with `h264_metadata`, as an integer (30, not 3.0). The header
 then matches Stern's: profile, level, one reference, one held frame, CAVLC.
 
-**Caches.** A clip the card made is marked in the caches. Ticking the option
-remakes nothing; unticking it makes the next Write convert those clips again.
+**Caches.** Each clip the card makes is signed inside its video stream, as
+libx264 signs its own. Whatever records a conversion reads the mark back, also
+for clips converted before the build asks (`core/convert_ahead.py`). Ticking the
+option remakes nothing; unticking it makes the next Write convert those clips
+again.
 
 `PAD_BUILD_ENCODER` = `nvenc` / `x264` overrides the setting.
 

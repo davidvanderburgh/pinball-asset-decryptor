@@ -92,7 +92,7 @@ def test_on_keeps_the_slots_profile_level_and_rate(rig, profile, bf, pinned):
     assert (arg("-bf"), arg("-profile:v")) == (bf, pinned)
     # stamped on afterwards: NVENC refuses a clip too big for its level
     assert "-level" not in cmd
-    assert arg("-bsf:v") == "h264_metadata=level=32"
+    assert arg("-bsf:v").startswith("h264_metadata=level=32:sei_user_data=")
     assert arg("-dpb_size") == ("3" if bf == "0" else "4")
     assert (arg("-b:v"), arg("-maxrate")) == ("8000000", "8000000")
     assert be.made_by(detail) == "gpu"
@@ -110,7 +110,8 @@ def test_a_clip_too_big_for_its_level_asks_for_no_more_frames(
     cmd = rig.cmds[0]
     assert cmd[cmd.index("-dpb_size") + 1] == held
     assert cmd[cmd.index("-bf") + 1] == bf
-    assert cmd[cmd.index("-bsf:v") + 1] == "h264_metadata=level=%d" % level
+    assert cmd[cmd.index("-bsf:v") + 1].startswith(
+        "h264_metadata=level=%d:" % level)
 
 
 def test_best_quality_uses_the_cards_own_scale_then_the_held_rate(rig):
@@ -204,21 +205,33 @@ def test_the_environment_wins(rig, monkeypatch):
     assert be.enabled()
 
 
-def _slot(tmp_path):
+def _slot(tmp_path, enc=""):
+    """A slot whose clip carries the graphics card's mark, or none."""
     path = tmp_path / "video" / "a.mov"
     path.parent.mkdir(exist_ok=True)
-    path.write_bytes(b"clip")
+    path.write_bytes(b"clip" + (bytes.fromhex(be._MARK) if enc else b""))
     return vs.VideoSlot(rel_path="video/a.mov", abs_path=str(path), ext=".mov",
                         info=SLOT, size=4, probed=True)
+
+
+def test_a_clip_with_no_known_level_is_signed_too():
+    assert be.level_args(["-profile:v", "main"], SLOT)[-2:] == [
+        "-bsf:v", "h264_metadata=sei_user_data=%s+h264_nvenc" % be._MARK]
+
+
+def test_an_empty_or_missing_clip_has_no_mark(tmp_path):
+    (tmp_path / "e.mov").write_bytes(b"")
+    assert be.made_by_file(str(tmp_path / "e.mov")) == ""
+    assert be.made_by_file(str(tmp_path / "gone.mov")) == ""
 
 
 @pytest.mark.parametrize("enc,on,kept", [
     ("", True, True), ("", False, True), ("gpu", True, True),
     ("gpu", False, False)])
 def test_only_turning_it_off_remakes_clips(rig, tmp_path, enc, on, kept):
-    slot = _slot(tmp_path)
+    slot = _slot(tmp_path, enc)
     cache = vs.StagedCache(str(tmp_path))
-    cache.record(slot, "r", enc)
+    cache.record(slot, "r")         # told nothing: the clip says who made it
     cache.save()
     be.set_enabled(on)
     assert vs.StagedCache(str(tmp_path)).fresh(slot, "r") is kept
@@ -240,8 +253,12 @@ def test_staging_marks_what_the_card_made(rig, tmp_path, monkeypatch):
     slot = _slot(tmp_path)
     src = tmp_path / "mine.mp4"
     src.write_bytes(b"mine")
-    monkeypatch.setattr(vs, "stage_replacement", lambda *a, **k: (
-        True, "encoded at 8 Mbps, " + be.NOTE))
+
+    def stage(slot, *a, **k):
+        with open(slot.abs_path, "wb") as f:
+            f.write(b"new" + bytes.fromhex(be._MARK))
+        return True, "encoded at 8 Mbps, " + be.NOTE
+    monkeypatch.setattr(vs, "stage_replacement", stage)
     monkeypatch.setattr(vs, "detect_video_info", lambda p: SLOT)
     vs.stage_replacements({slot.rel_path: slot}, {slot.rel_path: str(src)},
                           assets_dir=str(tmp_path))

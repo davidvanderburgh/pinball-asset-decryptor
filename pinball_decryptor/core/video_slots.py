@@ -580,10 +580,7 @@ class StagedCache:
         return (st.st_size == e.get("size")
                 and st.st_mtime_ns == e.get("mtime_ns"))
 
-    def record(self, slot: VideoSlot, recipe: Optional[str],
-               enc: str = "") -> None:
-        """Keep what was staged; *enc* is ``"gpu"`` for a clip the graphics
-        card made (:func:`core.build_encoder.made_by`)."""
+    def record(self, slot: VideoSlot, recipe: Optional[str]) -> None:
         if not recipe:
             self.entries.pop(slot.rel_path, None)
             return
@@ -591,6 +588,7 @@ class StagedCache:
             st = os.stat(slot.abs_path)
         except OSError:
             return
+        enc = build_encoder.made_by_file(slot.abs_path)
         self.entries[slot.rel_path] = {"recipe": recipe, "size": st.st_size,
                                        "mtime_ns": st.st_mtime_ns,
                                        **({"enc": enc} if enc else {})}
@@ -1034,7 +1032,7 @@ def stage_replacements(slots_by_rel: Dict[str, VideoSlot],
                                           if clip_colour is not None else {}))
         with lock:
             if ok:
-                cache.record(slot, recipe, build_encoder.made_by(detail))
+                cache.record(slot, recipe)
             else:
                 cache.forget(rel)
         if ok:

@@ -61,6 +61,44 @@ def test_the_tabs_that_read_draw_bones(tab, call):
     assert call in _read("js", "tabs", tab + ".js")
 
 
+def test_a_rescan_keeps_the_list_that_is_on_screen():
+    """Going back to Write scans again: the list already there stays, bones are for a list never read."""
+    from types import SimpleNamespace as NS
+    from pinball_decryptor.webui.tabs.write import WriteTab
+
+    class Tab:
+        _begin_scan_ui, _publish_rows = WriteTab._begin_scan_ui, WriteTab._publish_rows
+        _sorted_rows, sort = WriteTab._sorted_rows, WriteTab.sort
+        _scan_t0 = _scan_reason = None
+        _sort, _scanning, ns = (None, False), False, "write"
+
+        def __init__(self):
+            self.state, self._rows = {}, []
+            self.window = NS(set_tab_badge=lambda *a: None)
+
+        def set(self, **kw):
+            self.state.update(kw)
+
+        def _log_scan(self, text):
+            pass
+
+        def _sync_buttons(self):
+            pass
+
+    t = Tab()
+    t._begin_scan_ui()
+    assert t.state["rows"] == [] and t.state["scanning"]        # never read: bones
+    t._rows, t._scanning = [("b.wav", "audio", "Modified", "modified")], False
+    t._publish_rows()
+    t._begin_scan_ui(keep=True)
+    t.sort("file")
+    assert [r["file"] for r in t.state["rows"]] == ["b.wav"] and t.state["scanning"]
+    t._begin_scan_ui()
+    assert t.state["rows"] == []                                # another project's list never lingers
+    with open(os.path.join(WEBUI, "tabs", "write.py"), encoding="utf-8") as f:
+        assert "_begin_scan_ui(keep=assets_path == self._rows_folder)" in f.read()
+
+
 # ---------------------------------------------------------------- in a browser
 PAGE = """<!doctype html><html><head><link rel="stylesheet" href="/static/css/app.css"></head>
 <body><div id="app" style="height:700px;display:flex;flex-direction:column"></div><script type="module">

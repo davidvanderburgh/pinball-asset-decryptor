@@ -86,11 +86,12 @@ function ModifiedFiles({ s }) {
   const modes = s.direct && rows.some((r) => r.type === "mode")
     ? " · modes go on an image build and are left out of a direct " + (s.medium === "SD card" || !s.medium ? "SD" : s.medium) + " write"
     : "";
-  const footer = count
+  // the last list stays up while a new scan runs; the footer says so
+  const footer = scanning && rows.length ? html`<span class="small muted" role="status">${s.scan_msg || "Scanning for modified files…"}</span>` : count
     ? html`<span class="small muted"><${Roll}>Total changes: ${count} · click a column header to sort${modes}<//></span>`
     : null;
   return html`<${Card} cls="wr-files" head=${head} bodyCls="flush wr-files-bd" footer=${footer}>
-    <${Table} columns=${columns(dragged || saved)} rows=${scanning ? [] : rows} rowKey=${(r, i) => i + ":" + r.file}
+    <${Table} columns=${columns(dragged || saved)} rows=${rows} rowKey=${(r, i) => i + ":" + r.file}
       sort=${s.sort || null} onSort=${(k) => call("write.sort", k)} resizable onResize=${onResize}
       rowClass=${(r) => (r.tag === "pending" ? "wr-pending" : "wr-modified")}
       empty=${scanning ? skelRows(s.scan_msg || "Scanning for modified files…", 14)

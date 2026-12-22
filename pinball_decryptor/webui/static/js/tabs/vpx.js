@@ -408,7 +408,7 @@ export default function Vpx() {
   const coverage = s.coverage || {};
   const coverBtn = (t) => {
     const c = coverage[t.title];
-    if (!c && s.coverage_busy) return html`<${Bone} w=${46} h=${22} cls="skel-sweep" ...${tip("Reading how much of the game the map wires…")} />`;
+    if (!c && s.coverage_busy && !Object.keys(s.coverage || {}).length) return html`<${Bone} w=${46} h=${22} cls="skel-sweep" ...${tip("Reading how much of the game the map wires…")} />`;
     const part = (k, name) => c && c[k] ? c[k][0] + " of " + c[k][1] + " " + name : "";
     const lines = c ? [part("switches", "switches"), part("coils", "coils the game fires"), part("inserts", "inserts"),
       "Click for the checklist: every part, marked by what the map wires, against "

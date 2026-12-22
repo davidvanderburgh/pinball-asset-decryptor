@@ -17,7 +17,7 @@
 import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Chip, Note, Empty, Modal, Icon, cx, tip,
          call, mediaUrl } from "../core/ui.js";
 import { KindTiles, EnterKey, NameField } from "./modes_new.js";
-import { useModeProgram, useEd, Palette, Variables, Timers, Menus, Script, ProgramBar,
+import { useModeProgram, useEd, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar,
          rowMarks, MarkNote, notePaths } from "./modes_blocks.js";
 import { CEditor, CodeView } from "./modes_script.js";
 import { LightShowsView } from "./modes_lightshows.js";
@@ -762,18 +762,22 @@ function JjpBlocks({ j, pg }) {
   const wsDrop = {
     onDragOver: (e) => { if (e.dataTransfer && e.dataTransfer.types.includes("text/plain")) e.preventDefault(); },
   };
+  const n = (list) => (list || []).length || "";
+  const sections = [                                              // PAD-2268: each folds away
+    ["Variables", html`<${Variables} prog=${pg.prog} ed=${ed} />`, n(pg.prog.vars)],
+    ["Timers", html`<${Timers} prog=${pg.prog} ed=${ed} />`, n(pg.prog.timers)],
+    (((ed.ch || {}).has || {}).ops || ["menu_open"]).includes("menu_open")
+      ? ["Menus", html`<${Menus} prog=${pg.prog} ed=${ed} />`, n(pg.prog.menus)] : null,
+  ];
   return html`<div class="bk-editor">
       <${Palette} ed=${ed} />
-      <div class="bk-ws" ...${wsDrop} onClick=${() => ed.setTarget(null)}>
-        <${Variables} prog=${pg.prog} ed=${ed} />
-        <${Timers} prog=${pg.prog} ed=${ed} />
-        ${(((ed.ch || {}).has || {}).ops || ["menu_open"]).includes("menu_open") ? html`<${Menus} prog=${pg.prog} ed=${ed} />` : null}
-        ${(b.problems || []).map((t) => html`<${MarkNote} kind="warn" key=${t} text=${t} paths=${notePaths(b.marks, t)} />`)}
+      <${Workspace} pg=${pg} ed=${ed} wsDrop=${wsDrop} sections=${sections}
+          notes=${(b.problems || []).map((t) => html`<${MarkNote} kind="warn" key=${t} text=${t} paths=${notePaths(b.marks, t)} reveal=${pg.reveal} />`)}>
         <div class="bk-scripts">
-          ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} />`)}
+          ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} fold=${pg.folds} />`)}
           <div class="bk-newscript small muted">${scripts.length ? "Press a When block on the left for another script." : "Start with a When block from the left: press it."}</div>
         </div>
-      </div>
+      <//>
     </div>`;
 }
 

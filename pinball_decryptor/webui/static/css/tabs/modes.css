@@ -264,8 +264,23 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-editor { display: flex; flex: 1 1 auto; min-height: 0; height: 100%; }
 .bk-palette { flex: 0 0 196px; overflow-y: auto; padding: 10px 10px 16px; border-right: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 4px; background: var(--panel-2); }
-.bk-pal-h { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); margin: 8px 0 2px; }
-.bk-pal-h:first-child { margin-top: 0; }
+/* PAD-2268: the palette's groups and the sections and scripts beside it fold away */
+.bk-pal-h { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; margin: 6px -4px 0; padding: 3px 4px; border: 0; border-radius: 6px; background: none;
+  text-align: left; font: 600 11px var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); cursor: pointer; }
+.bk-pal-h:hover, .bk-sec-h:hover { color: var(--ink); background: var(--panel-3); }
+.bk-pal-h svg, .bk-sec-h svg, .bk-foldx svg { width: 13px; height: 13px; flex: 0 0 auto; }
+.bk-foldall { display: flex; flex-wrap: wrap; gap: 2px; flex: 0 0 auto; }
+.bk-palette .bk-foldall { position: sticky; top: -10px; z-index: 1; margin: -10px -10px 0; padding: 6px 6px 4px; background: var(--panel-2); }
+.bk-ws > .bk-foldall { justify-content: flex-end; margin: -6px 0 -8px; }
+.bk-sec { display: flex; align-items: flex-start; gap: 4px; margin-left: -10px; }
+.bk-sec-bd { flex: 1 1 auto; min-width: 0; }
+.bk-sec-h { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; margin: 5px 0 0; padding: 4px 3px; border: 0; border-radius: 6px; background: none;
+  color: var(--ink-3); font: inherit; cursor: pointer; }
+.bk-sec.shut .bk-sec-h { flex: 1 1 auto; margin: -3px 0; text-align: left; }
+.bk-shut { display: flex; align-items: center; gap: 6px; border-radius: 6px; padding: 4px 0; }
+.bk-shut-n { border: 1px dashed var(--line-2); border-radius: 6px; padding: 3px 12px; background: none; color: var(--ink-2); font: 500 12.5px var(--sans); cursor: pointer; }
+.bk-shut-n:hover { color: var(--ink); border-color: var(--ink-3); }
+.bk-shut.picked .bk-shut-n { border: 1px solid var(--accent); }
 .bk-pal { text-align: left; border: 0; border-radius: 6px; padding: 5px 9px; font: 500 12.5px var(--sans); color: #fff;
   cursor: grab; box-shadow: inset 0 -2px 0 rgba(0,0,0,.18); }
 .bk-pal:hover { filter: brightness(1.08); }
@@ -370,6 +385,7 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-pane .modes-editor-bd .stack { padding: 12px 16px; min-height: 0; }
 html.bp-1100 .bk-palette { flex-basis: 160px; }
 html.bp-860 .bk-editor { flex-direction: column; }
+html.bp-860 .bk-palette .bk-foldall, html.bp-860 .bk-pal-h { flex: 1 0 100%; }
 html.bp-860 .bk-palette { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
 .bk-stack.bk-empty > .bk-gap { height: 22px; border: 1px dashed var(--line-2); border-radius: 6px; margin: 2px 0; }
 .bk-stack.bk-empty > .bk-gap.on { background: var(--accent-soft); border-color: var(--accent); }

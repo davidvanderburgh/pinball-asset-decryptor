@@ -201,7 +201,11 @@ class Rig:
         r = subprocess.run(["bash", RIG + "/loadgame.sh", self.game + "/" + SLOT], env=env,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if r.returncode == 0:
-            os.replace(aside, self.record)
+            # "changed" is from here on: what this game runs with now
+            rec = _load(aside)
+            rec["files"] = {k: list(v) for k, v in self.files().items()}
+            _write(self.record, rec)
+            os.remove(aside)
             return True
         for line in r.stdout.decode("utf-8", "replace").splitlines()[-6:]:
             say("  " + line)

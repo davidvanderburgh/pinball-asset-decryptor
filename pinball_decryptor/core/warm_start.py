@@ -98,7 +98,7 @@ def decide(record, facts, files, settings):
             return _boot("%s changed" % _a(f.what))
         if now.kind == SAME_SIZE and was.size != now.size:
             return _boot("the %ss no longer fit where they were" % f.what)
-        if (was.size, was.stamp) != (now.size, now.stamp):
+        if now.kind != FROZEN and (was.size, was.stamp) != (now.size, now.stamp):
             late.add(f.what)
 
     if not settings or not old_settings:

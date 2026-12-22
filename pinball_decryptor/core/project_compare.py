@@ -24,6 +24,7 @@ import io
 import math
 import os
 import re
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from . import mod_transfer as MT
@@ -79,7 +80,7 @@ class Side:
                                            "keep": True}
         else:
             self.picks = scene_render.pending_pictures(self.folder) or {}
-        self._man, self._size, self._fonts = {}, {}, None
+        self._man, self._size, self._fonts, self._line_fonts = {}, {}, None, None
         self._texts = None
 
     @property
@@ -129,10 +130,25 @@ class Side:
                         import copy
                         man = copy.deepcopy(man)         # mark_own writes on it
                     man = scene_edit.mark_own_of(man, self.folder, card) or man
+                    man = self._line_colors(man, card, ops or ())
             else:
                 man = None
             self._man[card] = man
         return self._man[card]
+
+    def _line_colors(self, man, card, ops):
+        """*man* with the colours its lines are given in PAD: the Text tab's, the Font bar's and a
+        colour profile's, which the Scenes tab and a Write put on the same way."""
+        from ..plugins.stern import scene_edit, text_colour
+        picks = self.text_looks(card)[0]
+        if self._line_fonts is None:
+            self._line_fonts = (text_colour.fonts_by_key(self.folder), text_colour.load_record(self.folder))
+        lines, _written = text_colour.line_ops(self.folder, card, man, ops, fonts=self._line_fonts[0],
+                                               record=self._line_fonts[1])
+        for o in man["objects"].values():
+            if o and o.get("kind") == "Text" and not o.get("styled") and picks.get(o.get("text")):
+                o["rgba"] = [c / 255.0 for c in picks[o["text"]][:3]] + list(o.get("rgba") or (1, 1, 1, 1))[3:]
+        return scene_edit.apply_manifest(man, lines)[0] if lines else man
 
     def words(self, card):
         """``{line: its replacement}`` from the Text tab, for *card*'s scene."""
@@ -347,7 +363,40 @@ def _pairs(sa, sb, to_there):
             t = to_there(rel)
             if t in there:
                 out[rel] = [t]
+    out.update(_letter_pairs(sa, sb, to_there))
     return {k: list(dict.fromkeys(v)) for k, v in out.items()}
+
+
+def _letter_pairs(sa, sb, to_there):
+    """The letters of the fonts the same lines of text are drawn in, by their characters: ``{letter of
+    sa: [letter of sb]}``.  A font whose letters were all recoloured is another file with nothing in
+    common, but its lines still say which one it is."""
+    seen = {}
+    for card, man in sa.trees.items():
+        other = (sb.trees.get(to_there(card)) or {}).get("objects") or {}
+        for oid, o in (man.get("objects") or {}).items():
+            q = other.get(oid) or {}
+            if o and o.get("kind") == q.get("kind") == "Text" and o.get("font") and q.get("font"):
+                seen.setdefault(o["font"], Counter())[q["font"]] += 1
+    out = {}
+    here, there = _font_letters(sa.folder), _font_letters(sb.folder)
+    for font, fonts in seen.items():
+        twin = there.get(fonts.most_common(1)[0][0]) or {}
+        for ch, rel in (here.get(font) or {}).items():
+            if ch in twin:
+                out[rel] = [twin[ch]]
+    return out
+
+
+def _font_letters(folder):
+    """``{font: {character: its picture}}``: a font's letters can lie on several sheets."""
+    from ..plugins.stern import fontrender
+    out = {}
+    for f in fontrender.load_fonts(folder):
+        for ch, g in f["glyphs"].items():
+            rel = g["rel"].replace("\\", "/")
+            out.setdefault(f["key"], {}).setdefault(ch, rel[7:] if rel.startswith("images/") else rel)
+    return out
 
 
 def _loose(folder):
@@ -518,6 +567,12 @@ def _mul(m, k):
     return (a * e + c * f, b * e + d * f, a * g + c * h, b * g + d * h, a * u + c * v + x, b * u + d * v + y)
 
 
+def _tints(steps):
+    """A colour track, or [] for one that changes nothing: a part without one looks the same."""
+    same = all(all(abs(v - 1.0) < 0.005 for v in mul) and all(abs(v) < 0.005 for v in add) for _f, mul, add in steps)
+    return [] if same else steps
+
+
 def _part(side, man, n, parent):
     """What the part *n* of a scene shows, in screen terms."""
     from ..plugins.stern import scene_edit as SE
@@ -534,7 +589,8 @@ def _part(side, man, n, parent):
             px, fit = SE._drawn_map(size, want, bool(p.get("path")) and not side.as_extracted,
                                     bool(p.get("keep")), w, h, bool(n.get("own")), n.get("own_box"))
             # a texture is padded to a multiple of 4: the bitmap says how much of it is picture
-            box = px if fit != (1.0, 0.0, 0.0, 1.0, 0.0, 0.0) or p.get("path") else (w, h)
+            slot = not p.get("path") or tuple(px) == tuple(want or ())
+            box = (w, h) if slot and fit == (1.0, 0.0, 0.0, 1.0, 0.0, 0.0) else px
         else:
             box = (w, h)
     track = []
@@ -545,7 +601,8 @@ def _part(side, man, n, parent):
     return {"id": int(n["id"]), "name": n.get("name") or "", "parent": parent, "track": track, "box": box,
             "show": [(int(f), int(v)) for f, v in n.get("kf") or ()],
             "color": ([[round(float(v), 2) for v in o.get("rgba") or ()] for o in texts],
-                      SE._col_fp(n.get("col")) if n.get("col") else []),
+                      _tints(SE._col_fp(n.get("col")) if n.get("col") else []),
+                      [o.get("art") for o in texts]),
             "words": [str(o.get("text") or "") for o in texts],
             "text_box": [[float(v) for v in o.get("rect") or ()] for o in texts],
             "font": [(re.sub(r"_[0-9a-f]{8}$", "", str(o.get("font") or "")), o.get("font_px")) for o in texts],
@@ -601,6 +658,14 @@ def _n(v):
     return "%d" % v if v == int(v) else "%.1f" % v
 
 
+def _same_grid(a, b):
+    """Two pictures' sizes, the smaller of each side for both where only the padding of a texture (to a
+    multiple of 4, see-through) is between them: a picked file has it, the game's bitmap leaves it out."""
+    if a and b and all(-(-int(x) // 4) == -(-int(y) // 4) for x, y in zip(a, b)):
+        a = b = tuple(min(x, y) for x, y in zip(a, b))
+    return a, b
+
+
 def _place(p, q):
     """``[(part key, words), ...]`` of where and how big two parts are."""
     fp, fq = [f for f, _m in p["track"]], [f for f, _m in q["track"]]
@@ -608,9 +673,10 @@ def _place(p, q):
         return [("motion", "It moves at other times")] if fp and fq else []
     picture = bool(p["box"] and q["box"])
     worst = {}
+    box_p, box_q = _same_grid(p["box"], q["box"]) if picture else (None, None)
     for (_f, m), (_g, k) in zip(p["track"], q["track"]):
-        u = _measure(m, p["box"] if picture else None)
-        v = _measure(k, q["box"] if picture else None)
+        u = _measure(m, box_p)
+        v = _measure(k, box_q)
         size_ok = max(PIXELS, SHARE * max(u[2], v[2], u[3], v[3])) if picture else 1.0
         moved = math.hypot(u[0] - v[0], u[1] - v[1])
         sized = max(abs(u[2] - v[2]), abs(u[3] - v[3]))
@@ -737,10 +803,10 @@ def compare_scenes(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
                 {"part": "The scene", "key": "only", "text": "Only in A", "who": "", "n": 1}]})
             continue
         off = scene_parts_apart(a, b)
-        ta, tb = sa.text_looks(card), sb.text_looks(other)
+        ta, tb = sa.text_looks(card)[1], sb.text_looks(other)[1]       # their colours are in the parts
         if ta != tb:
             off[(-1, "text_tab")] = {"part": "The Text tab", "key": "text_tab",
-                                     "text": "Other color or place edits on this scene's lines"}
+                                     "text": "Other place or size edits on this scene's lines"}
         if not off:
             same += 1
             continue
@@ -748,7 +814,7 @@ def compare_scenes(sa, sb, ref_a=None, ref_b=None, label_of=None, meter=None):
         details = []
         for k, d in sorted(off.items(), key=lambda z: (z[0][0], z[0][1])):
             if k[0] == -1:
-                who = _who(bool(any(ta)), bool(any(tb)))
+                who = _who(bool(ta), bool(tb))
             else:
                 key = (k[0], "only") if k[1] == "only_b" else k
                 who = _who(*(None if was is None or (key in was and not exact) else key in was

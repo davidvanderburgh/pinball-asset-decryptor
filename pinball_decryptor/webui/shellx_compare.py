@@ -2,7 +2,7 @@
 
 Simon (2026-12-22): "The compare function could be inserted into the project menu - perhaps be
 called compare projects?"  The comparing is :mod:`..core.project_compare`, which writes nothing
-into either project; the window is ``CompareDialog`` in ``static/js/shellx_compare.js``.
+into either project; Merge (:mod:`..core.project_merge`) writes into the open one only; the window is ``CompareDialog`` in ``static/js/shellx_compare.js``.
 """
 
 import logging
@@ -35,11 +35,16 @@ def _labels(folder):
         return {}
 
 
+def _n(n, word):
+    return "%d %s%s" % (n, word, "" if n == 1 else "s")
+
+
 class CompareMixin:
     """Mixed into the ``shellx`` service beside ProjectsMixin (its ``_start_job``)."""
 
     _cmp = None
     _cmp_open = False
+    _cmp_undo = None                                    # the last merge, while its project stays open
 
     def _cmp_init(self):
         self._cmp_lock = threading.Lock()
@@ -69,9 +74,13 @@ class CompareMixin:
             "here": here, "there": there, "stock_here": "", "stock_there": "",
             "recent": [f for f in folders if os.path.normcase(f) != os.path.normcase(here)][:12],
             "kinds": [{"key": k, "label": label, "ready": ready} for k, label, ready in pc.KINDS],
-            "result": None})
+            "result": None, "undo": self._cmp_undo_name(here)})
         self._cmp_stock(("here", "there"))
         return self.get("compare")
+
+    def _cmp_undo_name(self, here):
+        u = self._cmp_undo
+        return u["name"] if u and os.path.normcase(u["undo"].folder) == os.path.normcase(here) else ""
 
     def _cmp_put(self, **kw):
         st = self.get("compare")
@@ -190,21 +199,144 @@ class CompareMixin:
         self._start_job(TITLE, "Comparing the two projects...", work, done)
         return True
 
+    def _cmp_reload(self, folder, lines):
+        """The tabs show what a merge, or its Undo, put into the project, and its history says so."""
+        from ..core import history_log
+        history_log.record(folder, lines)
+        for line in lines:
+            self.window.append_log(line, "success")
+        self._scenes_reload(folder)
+        self.window.reload_assets_tabs()
+
+    @rpc
+    def compare_merge(self, ids):
+        """Simon (2026-12-22): "Most important: We want to be able to selectively merge one file into
+        another."  The ticked rows (*ids*), out of (B) into the open project (A)."""
+        from ..core import project_backups, project_compare as pc, project_merge as pm
+        res = self._cmp
+        if res is None or self.get("job"):
+            return False
+        if self._running():
+            compat.messagebox.showwarning(TITLE, "Wait for the running job to finish first.")
+            return False
+        folder = res.a.folder
+        if os.path.normcase(folder) != os.path.normcase(os.path.normpath(self._active_folder() or "")):
+            compat.messagebox.showwarning(TITLE, "Another project is open now. Close this window and compare again.")
+            return False
+        rows = [r for r in (res.row(str(i)) for i in ids or ()) if r is not None and not pm.why_not(r)]
+        if not rows:
+            return False
+        ids = [r["id"] for r in rows]
+
+        def count():
+            return pm.shared_with(res, ids), pm.fonts_left(res, ids)
+        shared, fonts = off_loop(self.ctx, count)
+        n_s = sum(r["id"].startswith("s") for r in rows)
+        n_p = len(rows) - n_s
+        what = " and ".join(_n(n, w) for n, w in ((n_p, "picture"), (n_s, "scene")) if n)
+        text = ["Bring %s from Project B into Project A?" % what,
+                "Project A: %s\nProject B: %s" % (folder, res.b.folder)]
+        if n_s:
+            text.append("A scene brings the pictures it draws. It replaces the changes you made to that scene.")
+        if shared:
+            text.append("%s not ticked will change too, because they draw the same pictures." % _n(shared, "scene"))
+        if fonts:
+            text.append("These scenes use %s that differ in Project B and are not ticked:\n%s\n"
+                        "Tick them under Pictures to bring their letters too."
+                        % ("a font" if len(fonts) == 1 else "fonts",
+                           "\n".join(fonts[:6] + (["and %d more" % (len(fonts) - 6)] if len(fonts) > 6 else []))))
+        text.append("Undo merge takes it all back. If Project A has changed pictures, scenes or text already, PAD "
+                    "makes a backup of them first. Project B is not changed.")
+        if not compat.messagebox.askyesno(TITLE, "\n\n".join(text)):
+            return False
+        self._flush_tabs()                              # what the tabs hold and have not saved yet
+
+        def fits(row, new):
+            from .text_rules import row_budget, row_len
+            return row_len(row, new) <= row_budget(row)
+
+        def work(progress, cancel):
+            from ..plugins.stern import scene_share
+            progress(0, 1, "Making a backup")
+            kept = scene_share.backup(folder, "Before merging %s.zip" % res.b.name, res.a.trees,
+                                      project_backups.keep_of(self._settings()))
+            try:
+                return dict(pm.merge(res, ids, fits, progress, cancel), backup=kept)
+            except pc.Cancelled:
+                return None
+
+        def done(out, error):
+            if error is not None:
+                compat.messagebox.showerror(TITLE, "%s\n\nProject A is as it was before." % (
+                    error if isinstance(error, pc.CompareError) else "The merge failed:\n%s" % error))
+                return
+            if out is None:
+                return
+            line = "Merged %s from %s." % (what, res.b.folder)
+            self._cmp_undo = {"undo": out["undo"], "name": what, "before": res}
+            self._cmp_reload(folder, [line] + (["Backup from before the merge: %s" % out["backup"]] if out["backup"] else []))
+            if self._cmp is res and self.get("compare") is not None:
+                self._cmp = out["cmp"]
+                self._cmp_put(result=self._cmp_result(out["cmp"]), undo=what)
+            said = [line]
+            if out["with_scenes"]:
+                said.append("%s came in with the scenes." % _n(out["with_scenes"], "picture"))
+            if out["left"]:
+                said.append("%s could not be made exactly the same and stayed in the list:\n%s" % (
+                    _n(len(out["left"]), "row"), "\n".join(
+                        "%s: %s" % (res.row(i)["name"], why[0] if len(why) == 1 else "%d differences left" % len(why))
+                        for i, why in list(out["left"].items())[:8])))
+                if len(out["left"]) > 8:
+                    said[-1] += "\nand %d more" % (len(out["left"]) - 8)
+            said.append("It goes on the card at the next Write.")
+            compat.messagebox.showinfo(TITLE, "\n\n".join(said))
+
+        self._start_job(TITLE, "Merging into Project A...", work, done)
+        return True
+
+    @rpc
+    def compare_undo_merge(self):
+        """The project as it was before the last merge."""
+        st, u = self.get("compare"), self._cmp_undo
+        if st is None or u is None or self.get("job") or not self._cmp_undo_name(st["here"]):
+            return False
+        if self._running():
+            compat.messagebox.showwarning(TITLE, "Wait for the running job to finish first.")
+            return False
+        self._flush_tabs()
+        undo = u["undo"]
+        text = "Take back the merge of %s?" % u["name"]
+        if undo.changed_since():
+            text += "\n\nYou have changed some of the merged pictures, scenes or text since. Those changes are lost too."
+        if not compat.messagebox.askyesno(TITLE, text):
+            return False
+        try:
+            off_loop(self.ctx, undo.put_back)
+        except OSError as e:
+            compat.messagebox.showerror(TITLE, "The merge could not be taken back:\n%s" % e)
+            return False
+        self._cmp_undo = None
+        self._cmp_reload(undo.folder, ["Took back the merge of %s." % u["name"]])
+        same = os.path.normcase(st["there"]) == os.path.normcase(u["before"].b.folder)
+        self._cmp = u["before"] if same else None
+        self._cmp_put(undo="", result=self._cmp_result(self._cmp) if same else None)
+        return True
+
     @staticmethod
     def _cmp_result(res):
         """What the page lists of a comparison."""
-        from ..core import project_compare as pc
+        from ..core import project_compare as pc, project_merge as pm
         parts = {}
         if res.pictures:
             parts["pictures"] = {"same": res.pictures["same"], "unread": res.pictures["unread"], "rows": [
                 {"id": r["id"], "name": r["name"], "what": pc.what_words(r), "kind": r["what"], "who": r["who"],
-                 "scenes": r["scenes"], "size_a": r["size_a"], "size_b": r["size_b"]}
+                 "scenes": r["scenes"], "size_a": r["size_a"], "size_b": r["size_b"], "no": pm.why_not(r)}
                 for r in res.pictures["rows"]]}
         if res.scenes:
             parts["scenes"] = {"same": res.scenes["same"], "rows": [
                 {"id": r["id"], "name": r["name"], "who": r["who"],
                  "what": "%d difference%s" % (len(r["details"]), "" if len(r["details"]) == 1 else "s"),
-                 "details": r["details"], "sides": [bool(r["a"]), bool(r["b"])]}
+                 "details": r["details"], "sides": [bool(r["a"]), bool(r["b"])], "no": pm.why_not(r)}
                 for r in res.scenes["rows"]]}
         return {"parts": parts, "names": [res.a.name, res.b.name], "versions": list(res.versions),
                 "who": pc.WHO, "stock": bool(any(res.stock))}

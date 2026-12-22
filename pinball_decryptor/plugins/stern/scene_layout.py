@@ -997,7 +997,7 @@ def parse_scene_layout(data, images, tables=None):
 _KF_RGBA_AT = 32
 
 
-def _text_keyframes(data, start):
+def _text_keyframes(data, start, images=None, tables=None):
     """Every keyframe block that CARRIES a display string, as ``(offset, kf)``
     in file order: the Text node's keyframes before the stage header AND the
     instance keyframes after it.
@@ -1011,8 +1011,12 @@ def _text_keyframes(data, start):
     a move of them was reported as "not drawn in this scene".  The stage
     header itself never parses as a keyframe (its first word is no 0x80
     handle), so the walk simply continues through it to the end of the file;
-    ``_MAX_ELEMENTS`` still bounds it."""
-    j, n = start, 0
+    ``_MAX_ELEMENTS`` still bounds it.
+
+    A line whose Text node sits BETWEEN the pictures comes last, and only when
+    the tail draws its words nowhere (Simon, 2026-12-22: Godzilla's "15" on the
+    initials screen stayed white, with "no longer drawn in #ffffff")."""
+    j, n, seen = start, 0, set()
     while j < len(data) and n < _MAX_ELEMENTS:
         got = _parse_keyframe(data, j)
         if got is None:
@@ -1020,9 +1024,23 @@ def _text_keyframes(data, start):
             continue
         kf, end = got
         if kf["text"]:
+            seen.add(kf["text"])
             yield j, kf
             n += 1
         j = end
+    at = 0
+    for lo, hi in _decoded_ranges(images, tables) + [(start, start)]:
+        j, at = at, max(at, hi)
+        while j < min(lo, start) and n < _MAX_ELEMENTS:
+            got = _parse_keyframe(data, j) if data[j + 3] == 0x80 else None
+            if got is None or got[1] > lo:
+                j += 1
+                continue
+            kf, end = got
+            if kf["text"] and kf["text"] not in seen:
+                yield j, kf
+                n += 1
+            j = end
 
 
 def text_color_offsets(data, images, tables=None):
@@ -1050,7 +1068,7 @@ def text_color_offsets(data, images, tables=None):
         found = _find_stage(data, start)
         if found is None:
             return out
-        for j, kf in _text_keyframes(data, start):
+        for j, kf in _text_keyframes(data, start, images, tables):
             out.setdefault(kf["text"], []).append(
                 (j + _KF_RGBA_AT, list(kf["rgba"])))
     except Exception:
@@ -1120,7 +1138,7 @@ def text_layout_offsets(data, images, tables=None):
             return out
         _stage, after_stage = found
         by_name = _tables_by_name(tables)
-        for j, kf in _text_keyframes(data, start):
+        for j, kf in _text_keyframes(data, start, images, tables):
             out.setdefault(kf["text"], []).append({
                 "off": j,
                 "rect_off": j + _KF_RECT_AT, "rect": list(kf["rect"]),

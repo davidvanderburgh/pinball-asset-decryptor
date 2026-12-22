@@ -185,6 +185,23 @@ def test_offsets_leave_an_ambiguous_font_unresolved():
     assert kf["font_name"] == "FillFont" and kf["table"] is None
 
 
+def test_a_line_kept_between_the_pictures_is_found_when_nothing_else_draws_it():
+    """Simon (2026-12-22): Godzilla's "15" on the initials screen sits before the scene's last font,
+    so its new color never reached the card."""
+    def scene(early, late):
+        return (_font("FillFont", 3, FILL_METRICS, ()) + _keyframe(9, early, "FillFont")
+                + _scene([(late, "FillFont", (0.0, 0.0, 300.0, 40.0), 0, 2.0)],
+                         [("OutlineFont", 13, OUTLINE_METRICS, ())]))
+    buf = scene("BA", "AB")
+    found = scene_layout.text_color_offsets(buf, *_parse(buf))
+    assert {k: len(v) for k, v in found.items()} == {"AB": 1, "BA": 1}
+    (off, rgba), = found["BA"]
+    assert struct.unpack_from("<4f", buf, off) == tuple(rgba) == (1.0, 1.0, 1.0, 1.0)
+    assert list(scene_layout.text_layout_offsets(buf, *_parse(buf))) == ["AB", "BA"]
+    buf = scene("AB", "AB")                              # drawn in the tail too: that one, as before
+    assert len(scene_layout.text_color_offsets(buf, *_parse(buf))["AB"]) == 1
+
+
 def test_offsets_never_raise_on_junk():
     assert scene_layout.text_layout_offsets(b"\x00" * 4096, []) == {}
     assert scene_layout.text_layout_offsets(b"", None) == {}

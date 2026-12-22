@@ -5581,8 +5581,14 @@ GENERAL_CONTENT = [
      "3. Pick a **Reference For (B)** too if the two projects are not the same Stern "
      "version.\n"
      "4. Tick what to compare and press **Compare**.\n\n"
-     "**Save report…** saves the list as a web page with the pictures in it. Nothing "
-     "in either project is changed."),
+     "**Save report…** saves the list as a web page with the pictures in it. "
+     "Comparing changes nothing in either project.\n\n"
+     "To bring changes from **(B)** into **(A)**, tick the rows you want and press "
+     "**Merge into (A)…**. A scene brings the pictures it draws, and its lines' "
+     "colors and words. The letters of a font are a row of their own under "
+     "Pictures. PAD makes a backup first, **Undo merge** takes the merge back, and "
+     "(B) is never changed. To go the other way, open project (B) and compare "
+     "again."),
     ("Moved to another PC?",
      "A project records WHERE each replacement came from, not a copy. Move the "
      "project or your media to another drive and the Replace tabs come up empty.\n\n"

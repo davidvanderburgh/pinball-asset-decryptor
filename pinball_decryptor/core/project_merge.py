@@ -1,0 +1,518 @@
+"""Chosen differences of a comparison brought from project (B) into project (A), the open one.
+
+Simon (2026-12-22): "Most important: We want to be able to selectively merge one file into
+another."  What goes in are PAD's own edits, as if made by hand on the Images, Scenes and Text
+tabs, so each can be changed or cleared there and a Write builds them; (B) is only read.
+
+* A picture becomes a pick of (A)'s Images tab: (B)'s file, copied into the project.  One read off
+  a card has its colours in it already, so its colour switch goes in OFF; one (B) still has a
+  profile on brings the file and the profile.
+* A scene is made to look as in (B): its parts placed, shown and tinted by the Scenes tab's own
+  load (:func:`..plugins.stern.scene_edit.look_plan`), then its lines' colours, layout and words.
+  The pictures its parts draw come with it.
+
+A scene is then compared again, and what is still different is said rather than assumed.  A backup
+is made first, a merge that fails or is cancelled is taken back, and :meth:`Undo.put_back` takes
+back a finished one.
+"""
+import json
+import os
+import re
+import tempfile
+import zipfile
+
+from . import mod_transfer as MT
+from . import project_compare as PC
+
+#: the files of a project a merge can change
+STATE = (".staged_changes.json", "images/scene_textures/scene_edits.json",
+         "images/scene_textures/scene_edits_carried.json", "text/strings.tsv", "text/colors.tsv",
+         "text/layout.tsv")
+
+
+def why_not(row):
+    """Why *row* of a comparison cannot be brought in, or ``""``."""
+    if not row.get("b"):
+        return "Only in A: there is nothing in B to bring in."
+    if not row.get("a"):
+        return ("Only in B: this project has no place for it. It comes in with a scene that draws it."
+                if row["id"].startswith("p") else "Only in B: this project has no such scene.")
+    return ""
+
+
+# ------------------------------------------------------------------ taking it back
+_NONE = object()
+
+
+def _put_back(now, was, after):
+    """``(value, touched)``: *now* with what went from *was* to *after* taken back, entry by entry, and
+    whether any of those entries was changed again since.  Everything else in *now* stays."""
+    if was == after:
+        return now, False
+    if all(isinstance(v, dict) for v in (now, was, after)):
+        out, touched = dict(now), False
+        for k in set(was) | set(after):
+            v, t = _put_back(now.get(k, _NONE), was.get(k, _NONE), after.get(k, _NONE))
+            touched |= t
+            if v is _NONE:
+                out.pop(k, None)
+            else:
+                out[k] = v
+        return out, touched
+    if all(v is _NONE or isinstance(v, list) and all(isinstance(x, str) for x in v) for v in (now, was, after)):
+        n, w, a = ([] if v is _NONE else v for v in (now, was, after))     # a list of names: a set
+        came, went = set(a) - set(w), set(w) - set(a)
+        out = [x for x in n if x not in came] + [x for x in w if x in went and x not in n]
+        return (out if out or was is not _NONE else _NONE), bool(came - set(n) or went & set(n))
+    if all(v is _NONE or isinstance(v, dict) for v in (now, was, after)):
+        v, touched = _put_back(*({} if v is _NONE else v for v in (now, was, after)))
+        return (v if v or was is not _NONE else _NONE), touched
+    return was, now != after
+
+
+class Undo:
+    """The project's edits as they were before a merge, and the files the merge added."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.was = {rel: self._read(rel) for rel in STATE}
+        self._files = self._listing()
+        self.added, self.after = (), None
+
+    def _read(self, rel):
+        try:
+            with open(os.path.join(self.folder, *rel.split("/")), "rb") as f:
+                return f.read()
+        except OSError:
+            return None
+
+    def _listing(self):
+        from ..plugins.stern.scene_share import SHARED_DIR
+        return {os.path.join(d, f) for top in ("images", SHARED_DIR)
+                for d, _dirs, files in os.walk(os.path.join(self.folder, top)) for f in files}
+
+    def done(self):
+        self.added = sorted(self._listing() - self._files)
+        self._files, self.after = None, {rel: self._read(rel) for rel in STATE}
+
+    def _back(self, rel):
+        """``(bytes or None, touched)`` for the file *rel* as it should be again."""
+        now, was = self._read(rel), self.was[rel]
+        after = now if self.after is None else self.after[rel]
+        if now == after or was == after:
+            return (was if now == after else now), False
+        if rel.endswith(".json"):                        # a tab saves these files whole: go by what is in them
+            try:
+                data = [json.loads(v.decode("utf-8")) if v else {} for v in (now, was, after)]
+            except ValueError:
+                return was, True
+            out, touched = _put_back(*data)
+            if out == data[1]:
+                return was, touched
+            return json.dumps(out, indent=2, ensure_ascii=False).encode("utf-8"), touched
+        return was, True
+
+    def changed_since(self):
+        """Whether something the merge put in was edited after it (putting back loses that too)."""
+        return any(self._back(rel)[1] for rel in STATE)
+
+    def put_back(self):
+        added = self.added if self._files is None else sorted(self._listing() - self._files)
+        for rel in STATE:
+            data = self._back(rel)[0]
+            path = os.path.join(self.folder, *rel.split("/"))
+            if data is None:
+                if os.path.exists(path):
+                    os.remove(path)
+            elif self._read(rel) != data:
+                tmp = path + ".part"
+                with open(tmp, "wb") as f:
+                    f.write(data)
+                os.replace(tmp, path)
+        for path in added:                               # nothing names them any more
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+
+# ------------------------------------------------------------------ pictures
+class _Pictures:
+    """(B)'s pictures on their way in: each once in the zip *z*, with how (A) picks it."""
+
+    def __init__(self, sa, sb, z):
+        from . import staged_changes
+        from ..plugins.stern import scene_edit
+        self.sa, self.sb, self.z = sa, sb, z
+        self.data = staged_changes.load(sb.folder) or {}
+        self.placed = set(self.data.get(scene_edit.PLACE_KEY) or ())
+        self.members, self.take, self.letters = {}, {}, set()
+
+    def color(self, rel_b):
+        """The colour switch and profile (B) has on its picture."""
+        from ..plugins.stern import scene_share
+        if (self.sb.picks.get(rel_b) or {}).get("colour") is None:
+            return {"color": False, "profile": None}
+        return {"color": True, "profile": scene_share._profile_raw(self.data, "images/" + rel_b)}
+
+    def add(self, rel_a, rel_b):
+        """(A)'s picture *rel_a* is to be (B)'s *rel_b*."""
+        key = "images/" + rel_a
+        if key in self.take:
+            return
+        src = self.sb.file(rel_b)
+        pick = self.sb.picks.get(rel_b) or {}
+        if src not in self.members:
+            self.members[src] = "pictures/%d/%s" % (len(self.members), os.path.basename(src))
+            self.z.write(src, self.members[src])
+        mine = pick.get("path") and not pick.get("stock")
+        keep = bool(pick.get("keep")) if mine else self.sb.size(rel_b) != self.sa.sizes.get(rel_a)
+        if PC._font_of(rel_a):                           # a letter goes into its cell of the font's sheet
+            keep = False
+        self.take[key] = dict(self.color(rel_b), file=self.members[src], name=os.path.basename(src), keep=keep)
+        if mine:
+            self.take[key]["place_own"] = "images/" + rel_b in self.placed
+
+
+# ------------------------------------------------------------------ scenes
+def _texts(man):
+    """``{node id: (object id, Text)}`` of the lines of a scene."""
+    from ..plugins.stern import scene_edit
+    out = {}
+    for n, _parent, _i in scene_edit._look_walk(man):
+        for _s, oid in n["comps"]:
+            o = man["objects"].get(str(oid)) or {}
+            if o.get("kind") == "Text":
+                out[int(n["id"])] = (str(oid), o, n)
+                break
+    return out
+
+
+def _font_name(o):
+    return re.sub(r"_[0-9a-f]{8}$", "", str(o.get("font") or "")), o.get("font_px")
+
+
+def _text_ops(here, there, man):
+    """The edits that give the lines *here* the font, spacing and layout they have *there*."""
+    from ..plugins.stern import scene_edit
+    ops, seen = [], set()
+    fonts = {}
+    for fid, f in scene_edit.font_table(man).items():
+        fonts.setdefault(_font_name(f), fid)
+    for nid, (oid, o, _n) in here.items():
+        if nid not in there or oid in seen:
+            continue
+        seen.add(oid)
+        w = there[nid][1]
+        if _font_name(o) != _font_name(w) and _font_name(w) in fonts:
+            ops.append({"op": "text_font", "node": nid, "font": fonts[_font_name(w)], "s": 1.0})
+        if (o.get("align"), o.get("valign")) != (w.get("align"), w.get("valign")) \
+                and None not in (w.get("align"), w.get("valign")):
+            ops.append({"op": "text_align", "node": nid, "align": w["align"], "valign": w["valign"]})
+        sp = [float(v) for v in (list(w.get("spacing") or ()) + [0.0, 0.0])[:2]]
+        if not PC._near(sp, [float(v) for v in (list(o.get("spacing") or ()) + [0.0, 0.0])[:2]], 0.05):
+            ops.append({"op": "text_spacing", "node": nid, "line": sp[0], "letter": sp[1]})
+        flags, had = ([int(bool(v)) for v in (list(x.get("flags") or ()) + [0, 0])[:2]] for x in (w, o))
+        if flags != had or bool(w.get("fit")) != bool(o.get("fit")):
+            ops.append({"op": "text_flow", "node": nid, "multiline": bool(flags[0]), "wrap": bool(flags[1]),
+                        "fit": bool(w.get("fit"))})
+    return ops
+
+
+def _white(node):
+    """Whether *node*'s timeline leaves its line's colour alone (it may still fade it in and out)."""
+    return all(abs(v - 1.0) < 0.005 for step in node.get("col") or () for v in step[1][:3])
+
+
+def _line_colors(here, there):
+    """``(Text tab colours {line: (from, to)}, Font bar edits)`` that give the lines *here* the
+    colour they have *there*.  The Text tab's changes a line's own colour and leaves its fades
+    alone, but it goes by the words: where two lines of the same words are to differ, each gets a
+    colour of its own instead."""
+    from ..plugins.stern import text_colors
+    want, plain = {}, {}
+
+    def rgb(o):
+        return tuple(max(0, min(255, round(float(v) * 255))) for v in (o.get("rgba") or (1, 1, 1))[:3])
+    for nid, (_oid, o, _n) in here.items():
+        if o.get("styled"):                              # its font ignores its colour
+            continue
+        to = rgb(there[nid][1]) if nid in there and not there[nid][1].get("styled") else rgb(o)
+        plain.setdefault(o.get("text") or "", []).append((nid, rgb(o), to))
+    ops = []
+    for words, lines in plain.items():
+        if all(a == b for _nid, a, b in lines):
+            continue
+        # a line that fades through a colour of its own keeps its fade only on the Text tab
+        tinted = {(a, b) for nid, a, b in lines if nid in there and not _white(there[nid][2])}
+        same = {(a, b) for _nid, a, b in lines}
+        first = tinted if len(tinted) == 1 else same if len(same) == 1 else ()
+        a0 = next(iter(first), None) if words else None
+        if a0 and a0[0] != a0[1]:
+            want[words] = a0
+        else:
+            a0 = None
+        for nid, a, b in lines:
+            if (a, b) != a0 and (a != b or a0) and nid in there and _white(there[nid][2]):
+                ops.append({"op": "text_colour", "node": nid, "rgb": [v / 255.0 for v in b],
+                            "pick": text_colors.to_hex(b), "bright": 100})
+    return want, ops
+
+
+def _own_colors(sb, card):
+    """(B)'s Font bar colours of the lines whose letters are drawn in their own copy of the font."""
+    from ..plugins.stern import text_colour
+    return {nid: op for nid, op in text_colour.own_colours(sb.edits.get(card)).items()}
+
+
+def _clean_lines(folder, cards):
+    """The colours (A) gave these scenes' lines go: the look coming in has its own."""
+    from . import colour_profile as cp, staged_changes
+    from ..plugins.stern import scene_edit, text_colors
+    edits = scene_edit.load(folder)
+    for card in cards:
+        if edits.get(card):
+            edits[card] = [op for op in edits[card] if op.get("op") != "text_colour"]
+    scene_edit.save(folder, edits)
+    colors = text_colors.load(folder)
+    if any(colors.pop(card, None) for card in cards):
+        text_colors.save(folder, colors)
+    data = staged_changes.load(folder) or {}
+    lines = data.get(cp.TEXT_SLOTS_KEY)
+    if isinstance(lines, dict):
+        kept = {rel: v for rel, v in lines.items() if rel.rpartition("#")[0] not in cards}
+        # off, not dropped: a project can have every line switched on
+        off = {rel: False for rel in lines if rel not in kept}
+        if off:
+            data[cp.TEXT_SLOTS_KEY] = dict(kept, **off)
+            staged_changes.save(folder, data)
+
+
+def _words(sa, rows, card, here, sb, other, there, fits):
+    """``([(Text tab row, new words)], [words left])`` for the lines that say something else."""
+    mine, theirs = sa.words(card), sb.words(other)
+    want = {}
+    for nid, (_oid, o, _n) in here.items():
+        if nid in there:
+            old = o.get("text") or ""
+            new = there[nid][1].get("text") or ""
+            want.setdefault(old, set()).add(theirs.get(new, new))
+    pairs, left = [], []
+    by_words = {r["original"]: r for r in rows if r.get("path") == card}
+    for old, news in want.items():
+        now = mine.get(old, old)
+        if news == {now}:
+            continue
+        r = by_words.get(old)
+        new = next(iter(news))
+        if len(news) == 1 and r is not None and fits(r, new):
+            pairs.append((r, new))
+        else:
+            left.append(old)
+    return pairs, left
+
+
+def _plan_scenes(sa, sb, cards, z, path, pics, fits, meter):
+    """The edits of *cards* (``[(card in A, card in B), ...]``), saved into (A); returns
+    ``{card: [(part, why it was left)]}`` and the pictures added with them."""
+    from . import text_manifest
+    from ..plugins.stern import scene_edit as SE, scene_share, text_colors, text_layout
+    folder = sa.folder
+    _clean_lines(folder, {a for a, _b in cards})
+    looks = {}
+    for i, (a, b) in enumerate(cards):
+        meter.step(i, len(cards), "Reading the scenes of B: %d of %d" % (i, len(cards)))
+        looks[a] = SE.look_of(sb.scene(b), sb.folder)
+    SE.write_looks(z, sb.folder, looks)
+    z.close()                                            # look_plan reads it
+    source = {pic["file"]: pic["rel"] for look in looks.values() for rec in look["nodes"]
+              for pic in [rec.get("pic")] if pic and pic.get("file")}
+    edits = SE.load(folder)
+    left, added, colors_all, layout_all = {}, {}, text_colors.load(folder), text_layout.load(folder)
+    rows = text_manifest.load(folder)
+    text_pairs = []
+    for i, (a, b) in enumerate(cards):
+        meter.step(i, len(cards), "Merging scenes: %d of %d" % (i, len(cards)))
+        look, tree = looks[a], sa.trees[a]
+        plan = SE.look_plan(folder, path, sa.trees, a, look, pics.take)
+        for rel, p in plan["pictures"].items():
+            theirs = source.get(p["file"])
+            # saved again on another card is not another picture: only what shows comes in
+            if theirs and sa.size(rel[7:]) == sb.size(theirs):
+                off = PC._apart(sa, rel[7:], sb, theirs)
+                if off is not None and not off[0]:
+                    continue
+            pics.take[rel] = dict(p, **(pics.color(theirs) if theirs else {"color": False, "profile": None}))
+            pics.take[rel].setdefault("place_own", "images/" + str(theirs) in pics.placed)
+        by_id = {rec["id"]: rec for rec in look["nodes"]}
+        fresh = [by_id[i] for i in plan["fresh"]]
+        for rec, op in zip(fresh, [op for op in plan["ops"] if op["op"] == "add_picture"]):
+            c = pics.color(rec["pic"]["rel"])
+            op["color"] = c["color"]
+            added["images/" + op["image"]] = c
+        gone = set(plan["fresh"])
+        ops = [op for op in edits.get(a) or () if not (op.get("node") in gone and op.get("op") not in SE._MAKES)]
+        ops += plan["ops"]
+        man = SE.apply_manifest(tree, SE.to_apply(folder, a, tree, ops))[0]
+        here, there = _texts(man), _texts(sb.scene(b))
+        there = {nid: v for nid, v in there.items() if nid in here and (v[2].get("name") or "") == (here[nid][2].get("name") or "")}
+        ops += _text_ops(here, there, man)
+        art = {nid for nid, (_oid, o, _n) in there.items() if o.get("art")}
+        ops += [dict(op) for nid, op in _own_colors(sb, b).items() if nid in art]
+        want, own = _line_colors({n: v for n, v in here.items() if n not in art}, there)
+        ops += own
+        if want:
+            colors_all[a] = want
+        theirs = text_layout.layout_for(sb.folder, b)
+        if theirs or a in layout_all:
+            layout_all[a] = dict(theirs)
+        pairs, words_left = _words(sa, rows, a, here, sb, b, there, fits)
+        text_pairs += pairs
+        left[a] = list(plan["left"]) + [("Text \"%s\"" % w, "its words do not fit this project's line") for w in words_left]
+        edits[a] = ops
+    SE.save(folder, edits)
+    SE.note_shown(folder, {a: sa.trees[a] for a, _b in cards}, edits=edits)
+    text_colors.save(folder, colors_all)
+    text_layout.save(folder, layout_all)
+    scene_share.import_text(folder, rows, text_pairs)
+    return left, added
+
+
+# ------------------------------------------------------------------ the merge
+def merge(cmp, ids, fits=None, progress=None, cancel=None):
+    """Bring the rows *ids* of the comparison *cmp* from its (B) into its (A).
+
+    Returns ``{"undo": :class:`Undo`, "pictures": n, "scenes": n, "with_scenes": pictures that came
+    with a scene, "left": {row id: [what is still different]}, "cmp": the comparison as it is now}``.
+    *fits* ``(Text tab row, new words) -> bool``: whether the words fit the line."""
+    meter = PC._Meter(progress, cancel)
+    rows = [r for r in (cmp.row(i) for i in ids) if r is not None and not why_not(r)]
+    if not rows:
+        raise PC.CompareError("Nothing that can be merged is ticked.")
+    PC.check(cmp.a.folder, cmp.b.folder)
+    meter.step(0, 1, "Reading the projects")
+    sa, sb = PC.Side(cmp.a.folder), PC.Side(cmp.b.folder)
+    undo = Undo(sa.folder)
+    try:
+        report = _merge(cmp, sa, sb, rows, fits or (lambda _r, _new: True), meter)
+        undo.done()
+    except BaseException:
+        undo.put_back()
+        raise
+    return dict(report, undo=undo)
+
+
+def _merge(cmp, sa, sb, rows, fits, meter):
+    from ..plugins.stern import scene_share
+    ticked = [r for r in rows if r["id"].startswith("p")]
+    scenes = [(r["a"], r["b"]) for r in rows if r["id"].startswith("s")]
+    name = re.sub(r'[\\/:*?"<>|]+', "_", os.path.basename(os.path.dirname(sb.folder)) or sb.name).strip(" .")[:60]
+    with tempfile.TemporaryDirectory(prefix="pad_merge_") as tmp:
+        path = os.path.join(tmp, "Merged from %s.zip" % (name or "another project"))
+        z = zipfile.ZipFile(path, "w", zipfile.ZIP_STORED)
+        try:
+            pics = _Pictures(sa, sb, z)
+            for i, r in enumerate(ticked):
+                if i % 20 == 0:
+                    meter.step(i, len(ticked), "Reading the pictures of B: %d of %d" % (i, len(ticked)))
+                for a, b in r.get("letters") or [(r["a"], r["b"])]:
+                    pics.add(a, b)
+            n_ticked = len(pics.take)
+            left, added = _plan_scenes(sa, sb, scenes, z, path, pics, fits, meter) if scenes else ({}, {})
+        finally:
+            z.close()
+        meter.step(1, 1, "Putting the pictures in")
+        _loaded, missing = scene_share.import_extras(sa.folder, path, {
+            "pictures": pics.take, "added": added, "lines": {}, "colored": {}, "overlay": None,
+            "files_profile": None}, overlay=False, files_profile=False)
+    return dict(_after(cmp, sb, rows, pics.take, left, missing, meter), pictures=n_ticked, scenes=len(scenes),
+                with_scenes=len(pics.take) - n_ticked, name=name)
+
+
+def _after(cmp, sb, rows, took, left, missing, meter):
+    """The comparison as it is now: every row the merge can have changed looked at again."""
+    import copy
+    new = copy.copy(cmp)
+    new.a, new.b = PC.Side(cmp.a.folder), sb
+    merged = {r["id"] for r in rows}
+    still = {}
+    if cmp.pictures:
+        rels = {k[7:] for k in took}
+        out, same = [], cmp.pictures["same"]
+        for i, r in enumerate(cmp.pictures["rows"]):
+            if i % 50 == 0:
+                meter.step(i, len(cmp.pictures["rows"]), "Checking the pictures")
+            pairs = r.get("letters") or [(r["a"], r["b"])]
+            if not (r["a"] and r["b"] and any(a in rels for a, _b in pairs)):
+                out.append(r)
+                continue
+            off = [(a, b, x) for a, b in pairs for x in [PC._apart(new.a, a, new.b, b)] if x is None or x[0]]
+            if not off:
+                same += len(pairs)
+                continue
+            r = dict(r, size_a=None if r.get("letters") else new.a.size(r["a"]))
+            if r.get("letters"):
+                same += len(pairs) - len(off)
+                r["letters"] = [(a, b) for a, b, _x in off]
+            if r["id"] in merged:
+                still[r["id"]] = ["It could not be put in this project's place for it."
+                                  if any("images/" + a in missing for a, _b, _x in off) else "It still looks different."]
+            out.append(r)
+        new.pictures = dict(cmp.pictures, rows=out, same=same)
+    if cmp.scenes:
+        out, same = [], cmp.scenes["same"]
+        for i, r in enumerate(cmp.scenes["rows"]):
+            meter.step(i, len(cmp.scenes["rows"]), "Checking the scenes")
+            if r["id"] not in merged:
+                out.append(r)
+                continue
+            was = {(d["part"], d["key"]): d["who"] for d in r["details"]}
+            off = PC.scene_parts_apart(PC._parts(new.a, r["a"]), PC._parts(new.b, r["b"]))
+            if new.a.text_looks(r["a"])[1] != new.b.text_looks(r["b"])[1]:
+                off[(-1, "text_tab")] = {"part": "The Text tab", "key": "text_tab",
+                                         "text": "Other place or size edits on this scene's lines"}
+            if not off:
+                same += 1
+                continue
+            details = []
+            for d in off.values():
+                twin = next((x for x in details if (x["part"], x["text"]) == (d["part"], d["text"])), None)
+                if twin:
+                    twin["n"] += 1
+                else:
+                    details.append(dict(d, who=was.get((d["part"], d["key"]), ""), n=1))
+            why = {part: reason for part, reason in left.get(r["a"], ())}
+            still[r["id"]] = ["%s: %s%s" % (d["part"], d["text"], " (%s)" % why[d["part"]] if d["part"] in why else "")
+                              for d in details]
+            out.append(dict(r, details=details))
+        new.scenes = dict(cmp.scenes, rows=out, same=same)
+    return {"cmp": new, "left": still}
+
+
+def fonts_left(cmp, ids):
+    """The names of the changed fonts the ticked scenes' lines are drawn in that are not ticked
+    themselves: a font's letters are shared by many scenes, so a scene does not bring them."""
+    ids = set(ids)
+    used = {o.get("font") for r in (cmp.row(i) for i in ids) if r and r["id"].startswith("s") and r.get("a")
+            for o in (cmp.a.trees.get(r["a"]) or {}).get("objects", {}).values() if o and o.get("kind") == "Text"}
+    if not used:
+        return []
+    font_of = {rel: font for font, per in PC._font_letters(cmp.a.folder).items() for rel in per.values()}
+    return sorted({r["name"] for r in (cmp.pictures or {}).get("rows", ())
+                   if r["what"] == "font" and r["id"] not in ids
+                   and used & {font_of.get(a) for a, _b in r["letters"]}})
+
+
+def shared_with(cmp, ids):
+    """How many scenes other than the ticked ones draw a picture that would change (each picture of
+    the project is one file, whichever scenes draw it)."""
+    ticked = [r for r in (cmp.row(i) for i in ids) if r is not None and not why_not(r)]
+    mine = {r["a"] for r in ticked if r["id"].startswith("s")}
+    rels = {r["a"] for r in ticked if r["id"].startswith("p")}
+    _at, used = PC._drawers(cmp.a)
+    for rel, cards in used.items():
+        if mine & set(cards):
+            row = next((r for r in (cmp.pictures or {}).get("rows", ()) if r["a"] == rel and r["b"]), None)
+            if row is not None:
+                rels.add(rel)
+    return len({c for rel in rels for c in used.get(rel, ())} - mine)

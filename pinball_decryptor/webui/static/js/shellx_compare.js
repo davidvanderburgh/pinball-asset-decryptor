@@ -57,6 +57,7 @@ function CompareDialog({ close }) {
   const [find, setFind] = useState("");
   const [sel, setSel] = useState(null);
   const [widths, setWidths] = useState(null);
+  const [ticks, setTicks] = useState({});
   const st = sx.compare;
   const res = st && st.result;
   useEffect(() => {
@@ -73,7 +74,7 @@ function CompareDialog({ close }) {
       && (!t || (r.name + " " + r.what + " " + (r.scenes || []).join(" ") + " "
         + (r.details || []).map((d) => d.part + " " + d.text).join(" ")).toLowerCase().includes(t)));
   }, [all, who, find]);
-  useEffect(() => { setSel(null); setWho(""); setFind(""); }, [res]);
+  useEffect(() => { setSel(null); setWho(""); setFind(""); setTicks({}); }, [res]);
   if (dup || !ready || !st) return null;
   const row = rows.find((r) => r.id === sel) || rows[0] || null;
   const picked = st.kinds.filter((k) => k.ready && on[k.key]).map((k) => k.key);
@@ -82,7 +83,13 @@ function CompareDialog({ close }) {
     ...["here", "there", "both", "game"].map((w) => ({ value: w, label: res.who[w] + " (" + count(w) + ")" })),
     { value: "?", label: "Not known (" + count("?") + ")" }].filter((o) => !o.value || count(o.value)) : [];
   const filtered = !!(who || find.trim());
+  const can = rows.filter((r) => !r.no);
+  const allOn = can.length > 0 && can.every((r) => ticks[r.id]);
+  const ticked = Object.keys(parts).flatMap((k) => parts[k].rows).filter((r) => ticks[r.id]).map((r) => r.id);
+  const tickAll = (v) => { const t = { ...ticks }; can.forEach((r) => { t[r.id] = v; }); setTicks(t); };
   const cols = [
+    { key: "tick", label: "", width: "34px", render: (r) => html`<span onClick=${(e) => e.stopPropagation()}><${Check} label="" checked=${!!ticks[r.id]}
+      disabled=${!!r.no} title=${r.no || "Bring this into Project A."} onChange=${(v) => setTicks({ ...ticks, [r.id]: v })} /></span>` },
     { key: "name", label: cur === "scenes" ? "Scene" : "Picture", width: "minmax(0,1.5fr)", render: (r) => html`<span class="ellip sx-cell" title=${r.name}>${r.name}</span>` },
     { key: "what", label: "Difference", width: "minmax(0,1fr)", render: (r) => html`<span class="small ellip sx-cell" title=${r.what}>${r.what}</span>` },
     { key: "who", label: "Changed by", width: "minmax(0,0.8fr)", render: (r) => html`<span class=${cx("small ellip sx-cell", !r.who && "muted")}>${res.who[r.who] || "Not known"}</span>` },
@@ -92,6 +99,10 @@ function CompareDialog({ close }) {
         title=${filtered ? "Saves the rows listed now as a web page with pictures." : "Saves every difference as a web page with pictures."}
         onClick=${() => call("shellx.compare_report", filtered ? rows.map((r) => r.id) : null)}>${filtered ? "Save report of these " + rows.length + "…" : "Save report…"}<//>
       <span class="grow"></span>
+      <${Button} icon="undo" disabled=${!st.undo || !!sx.job} title=${st.undo ? "Takes back the merge of " + st.undo + "." : "There is no merge to take back."}
+        onClick=${() => call("shellx.compare_undo_merge")}>Undo merge<//>
+      <${Button} disabled=${!ticked.length || !!sx.job} title="Brings the ticked rows from Project B into Project A. You are asked first."
+        onClick=${() => call("shellx.compare_merge", ticked)}>${ticked.length ? "Merge " + ticked.length + " into (A)…" : "Merge into (A)…"}<//>
       <${Button} kind="primary" disabled=${!st.there || !picked.length || !!sx.job} onClick=${() => call("shellx.compare_run", picked)}>Compare<//>
       <${Button} onClick=${close}>Close<//>`}>
     <div class="sxc-folders">
@@ -110,14 +121,17 @@ function CompareDialog({ close }) {
     <div class="row sxc-kinds"><span class="lbl nw">Compare</span>${st.kinds.map((k) => html`<${Check} key=${k.key} label=${k.label}
       checked=${k.ready && !!on[k.key]} disabled=${!k.ready} title=${k.ready ? undefined : NOT_YET}
       onChange=${(v) => setOn({ ...on, [k.key]: v })} />`)}</div>
-    ${!res ? html`<div class="empty small sxc-fill">Pick a Project To Compare (B) and press Compare. Nothing in either project is changed.</div>` : html`
+    ${!res ? html`<div class="empty small sxc-fill">Pick a Project To Compare (B) and press Compare. Comparing changes nothing in either project.</div>` : html`
       <div class="row sxc-bar">
         <${Seg} value=${cur} onChange=${(v) => { setPart(v); setSel(null); setWho(""); }}
           options=${Object.keys(parts).map((k) => ({ value: k, label: TITLES[k] + " (" + parts[k].rows.length + ")" }))} />
         <${Select} value=${who} options=${whos} onChange=${setWho} width=${240} />
         <${Field} value=${find} onChange=${setFind} placeholder="Search" cls="grow" />
       </div>
-      <div class="small muted">${parts[cur].same} ${cur} are the same.${parts[cur].unread ? " " + parts[cur].unread + " could not be read." : ""}${res.stock ? "" : " Add a reference to see who made each change."}</div>
+      <div class="row sxc-bar"><${Check} label=${filtered ? "Tick these " + can.length : "Tick all " + can.length} checked=${allOn} disabled=${!can.length}
+          title="Ticks every row listed now that can be merged." onChange=${tickAll} />
+        <span class="small muted">${ticked.length ? ticked.length + " ticked to merge into Project A." : "Tick what you want Project A to take from Project B."}</span>
+        <span class="grow"></span><span class="small muted">${parts[cur].same} ${cur} are the same.${parts[cur].unread ? " " + parts[cur].unread + " could not be read." : ""}${res.stock ? "" : " Add a reference to see who made each change."}</span></div>
       <div class="sxc-body">
         <${Table} columns=${cols} rows=${rows} rowKey=${(r) => r.id} selected=${row && row.id} onSelect=${(r) => setSel(r.id)}
           cls="card sx-fill" resizable widths=${widths} onResize=${setWidths}

@@ -26,7 +26,11 @@ import proof_pad1668_rig as P  # noqa: E402
 #: in the victory; the third game's start menu froze): --pad2222 plays three battle games in one boot - the first with
 #: two players (a second Start straight after the pick), shot every second from the victory to attract
 PAD2222 = "--pad2222" in sys.argv
-TICKET = "PAD-2222" if PAD2222 else "PAD-2078"
+#: PAD-2257: helper messages that name the color ({COLOR}), player 2's a long one, a typed word on some fighters and one
+#: simplified color. With --r20 --rows simple=1 every round's fighter has its own word; with --r20normal the simplified
+#: words show
+PAD2257 = "--pad2257" in sys.argv
+TICKET = "PAD-2222" if PAD2222 else "PAD-2257" if PAD2257 else "PAD-2078"
 P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     '    modelog) cat',
     '    both)    python3 swpoke.py 59 "$2" & python3 swpoke.py 60 "$2"; wait ;;\n'
@@ -381,6 +385,12 @@ def main():
         if R20:
             d["simple_on"], d["simple_colors"] = True, ["#00ff00", "#ff4040"]
             d["helper_on"], d["helper"] = True, ["SHOOT FOR GREEN SHOTS", "SHOOT FOR RED SHOTS"]
+        if PAD2257:
+            # with --r20normal the longest message and word there can be: two lines
+            d["helper"] = ["SHOOT FOR {COLOR} SHOTS", "HIT %s{COLOR} SHOTS TO HURT YOUR RIVAL" % ("ALL " if R20N else "")]
+            for path, v in (("fighters.0.0.color_word", "ATOMIC BLUE"), ("fighters.1.1.color_word", "ULTRA DEEP GREEN"),
+                            ("simple_words.1", "HOT MOLTEN MAGMA")):
+                d = SB.set_path(d, path, v)
         SB.save(project, d)
         if "--map" in sys.argv:                             # a start menu map holding the battle
             from pinball_decryptor.plugins.stern import practice_menu as PM
@@ -1316,6 +1326,8 @@ def r20_walk(rig, wait, find, shot, result, keep, pos):
     ln = next((x for x in keep if "battle: colours " in x), None) or wait(r"battle: colours ", 60)[0]
     result["r20_colours"] = ln
     checks.append(("colours and helper", bool(ln) and (("each fighter's own, helper text off" if R20OFF else
+                                                        "each fighter's own, helper text on"
+                                                        if ROWV.get("battle_simple") == 1 else
                                                         "simple - one a player, helper text on") in ln)))
     time.sleep(5)
     shot("r20_select_p1")
@@ -1377,6 +1389,9 @@ def r20_walk(rig, wait, find, shot, result, keep, pos):
         rig("press", RIGHT_RAMP, 150)
         time.sleep(2.0)
         keep.extend(rig.new_lines())
+        if PAD2257 and any("player 2 helper text:" in x for x in keep[pos[0]:]):
+            time.sleep(1.0)
+            shot("r20_helper")
         for x in keep[pos[0]:]:
             if re.search(r"battle: (round \d |player \d wins|tournament round \d|the tournament is a draw|the end|over)", x):
                 ends.append(x.strip()[-150:])

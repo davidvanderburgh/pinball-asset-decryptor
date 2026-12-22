@@ -10,6 +10,7 @@ object), drawn with moving pictures. This module is the app's half: the project'
 edited on Play options > Split Flipper Battle), the presets (``battle_presets/<title stem>.json``), the shots each
 player has by default (the port's insert places), and ``battle.cfg``, the runtime's file.
 """
+import colorsys
 import copy
 import json
 import os
@@ -680,9 +681,58 @@ def _at(v, k):
 
 
 def helper_words(cfg):
-    """Round 20: each player's helper message; player 2's left blank is player 1's."""
-    one, two = (_clip(_words(_at(cfg.get("helper"), k)), HELPER_MAX) for k in range(2))
+    """Round 20: each player's helper message; player 2's left blank is player 1's. PAD-2257: the color's place in it is
+    always written COLOR_TOKEN, however the author typed it."""
+    one, two = (_clip(_COLOR_TOKEN_RE.sub(COLOR_TOKEN, _words(_at(cfg.get("helper"), k))), HELPER_MAX)
+                for k in range(2))
     return one, two or one
+
+
+#: PAD-2257 (DoomWalrus666: "have the text name the color itself, and allow for the author to define the color word"):
+#: where a helper message has this, the machine shows the color word of the player's fighter, or the player's simplified
+#: color word while the operator has the simplified colors on
+COLOR_TOKEN = "{COLOR}"
+_COLOR_TOKEN_RE = re.compile(r"\{\s*colou?r\s*\}", re.I)
+COLOR_WORD_MAX = 16
+
+
+def colour_name(rgb):
+    """The quick color nearest to *rgb*, in capitals: what a color word left blank says. The hue decides, so a dark or a
+    pale shade keeps its color's name; a color with next to no hue (white, the greys, black) is WHITE."""
+    v = _colour(rgb)
+    h, sat, val = colorsys.rgb_to_hsv(*(int(v[i:i + 2], 16) / 255.0 for i in (1, 3, 5)))
+    if sat < 0.15 or val < 0.05:
+        return "WHITE"
+
+    def gap(c):
+        d = abs(colorsys.rgb_to_hsv(*(int(c[i:i + 2], 16) / 255.0 for i in (1, 3, 5)))[0] - h)
+        return min(d, 1 - d)
+    return min((p for p in PRESET_COLOURS if p[1] != "White"), key=lambda p: gap(p[0]))[1].upper()
+
+
+def _color_word(v):
+    return _clip(_words(v), COLOR_WORD_MAX)
+
+
+def fighter_word(f):
+    """The color word of fighter *f*: the author's, or the name of its color."""
+    return _color_word(f.get("color_word")) or colour_name(f.get("color"))
+
+
+def simple_word(cfg, k):
+    """The word of player *k*'s simplified color: the author's, or the color's name."""
+    return _color_word(_at(cfg.get("simple_words"), k)) or colour_name(_at(cfg.get("simple_colors"), k))
+
+
+def _word_lines(cfg):
+    """The color words of a cleaned *cfg* for battle.cfg; none when no helper message names the color."""
+    if not (cfg["helper_on"] and any(COLOR_TOKEN in w for w in helper_words(cfg))):
+        return []
+    out = ["cword %d %d %s" % (k + 1, i + 1, fighter_word(f))
+           for k, side in enumerate(cfg["fighters"]) for i, f in enumerate(side)]
+    if cfg["simple_on"]:
+        out += ["simpleword %d %s" % (k + 1, simple_word(cfg, k)) for k in range(2)]
+    return out
 
 
 def _colour(v, dflt="#ffffff"):
@@ -774,6 +824,7 @@ def clean_fighter(f):
         "sub": _clip(f.get("sub"), SUB_MAX),
         "bio": _clip(f.get("bio"), BIO_MAX),
         "color": _colour(f.get("color")),
+        "color_word": _color_word(f.get("color_word")),             # PAD-2257: "" the color's own name
         "picture": str(f.get("picture") or ""),
         "sprite": clean_sprite(f.get("sprite")),
         "intro": str(f.get("intro") or ""),
@@ -911,6 +962,7 @@ def _clean(cfg):
         "tournament": bool(cfg.get("tournament")),
         "simple_on": bool(cfg.get("simple_on")),                   # round 20
         "simple_colors": [_colour(_at(cfg.get("simple_colors"), k), SIMPLE_DEFAULTS[k]) for k in range(2)],
+        "simple_words": [_color_word(_at(cfg.get("simple_words"), k)) for k in range(2)],      # PAD-2257
         "helper_on": bool(cfg.get("helper_on")),
         "helper": [_clip(_words(_at(cfg.get("helper"), k)), HELPER_MAX) for k in range(2)],
     }
@@ -1087,6 +1139,7 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
         L.append("simple %s %s" % tuple(_rgb(c) for c in cfg["simple_colors"]))
     if cfg["helper_on"]:
         L.extend("helper %d %s" % (k + 1, w) for k, w in enumerate(helper_words(cfg)) if w)
+    L.extend(_word_lines(cfg))                                   # PAD-2257: the words for {COLOR} in them
     L.extend(_round_lines(cfg, shot_masks))
     for mask, name in inserts:
         if mask and name:
@@ -1430,6 +1483,9 @@ def page_state(project, game, port_text):
         "colour_presets": [{"value": c, "label": n} for c, n in PRESET_COLOURS],
         "outlines": [{"value": k, "label": n} for k, n, _h in OUTLINES],
         "helper_max": HELPER_MAX,                                              # round 20
+        "color_token": COLOR_TOKEN, "color_word_max": COLOR_WORD_MAX,          # PAD-2257: and each blank word's name
+        "color_names": [[colour_name(f["color"]) for f in side] for side in cfg["fighters"]],
+        "simple_names": [colour_name(c) for c in cfg["simple_colors"]],
         "font_parts": [{"key": k, "label": n} for k, n in FONT_PARTS],
         "font_faces": [{"value": k, "label": n} for k, n, _p in FONT_FACES if k == "standard" or face_file(k)]
                       + [{"value": v, "label": "%s (not on this computer: Standard is used)" % dict(

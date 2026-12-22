@@ -124,3 +124,9 @@ DoomWalrus666 asked for a Mind Control ability, allies, and a tournament as a su
   when the lead can't be caught. Author tick box Tournament (off by default), operator row BATTLE TOURNAMENT
   (`battletourney.cfg`, On by default).
 Rig proof: proof_pad2078_rig.py --r18, Godzilla LE 1.17.
+
+Helper text (`helper <side> <words>`), PAD-2257: `{COLOR}` in a message is swapped as it is drawn for the word of the
+color the player has now. `cword <side> <fighter> <word>` is a fighter's word, `simpleword <side> <word>` the player's
+simplified color's, used while BATTLE SIMPLE COLORS is On. The author types them (`color_word`, `simple_words`); left
+blank, the app writes the nearest quick color's name. The lines are only written when a message has `{COLOR}`.
+Rig proof: proof_pad2078_rig.py --pad2257 with --r20 --rows simple=1 or --r20normal, Godzilla LE 1.17.

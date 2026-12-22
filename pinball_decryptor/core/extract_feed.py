@@ -128,6 +128,7 @@ class ExtractFeed:
         self._fresh = set()
         self._sent = set()
         self._timer = None
+        self._ask = None            # (see follow)
 
     # -- the run ----------------------------------------------------------
     def begin(self):
@@ -137,6 +138,13 @@ class ExtractFeed:
             if self.begun:
                 return
             self.begun = True
+        if self._ask is None:
+            self._set_previous_aside()
+        with _active_lock:
+            _active[_key(self.folder)] = self
+        self._changed()
+
+    def _set_previous_aside(self):
         os.makedirs(self.folder, exist_ok=True)
         from .checksums import CHECKSUMS_FILE
         from .staged_originals import ORIG_DIR
@@ -153,9 +161,6 @@ class ExtractFeed:
                 shutil.rmtree(self._path(ORIG_DIR), ignore_errors=True)
         with open(self._path(MARKER), "w", encoding="utf-8") as f:
             json.dump({"started": int(time.time())}, f)
-        with _active_lock:
-            _active[_key(self.folder)] = self
-        self._changed()
 
     def finish(self, success):
         """The run is over.  *success*: the marker goes and the folder is a
@@ -171,6 +176,18 @@ class ExtractFeed:
         if timer is not None:
             timer.cancel()
         self.settle()
+        if self._ask is None:
+            self._close_folder(success)
+        with _active_lock:
+            if _active.get(_key(self.folder)) is self:
+                del _active[_key(self.folder)]
+        pool, self._pool = self._pool, None
+        if pool is not None:
+            pool.shutdown(wait=False)
+        if self._listener is not None:
+            self._listener(self, set())
+
+    def _close_folder(self, success):
         from .checksums import CHECKSUMS_FILE
         whole = success and os.path.isfile(self._path(CHECKSUMS_FILE))
         if whole:
@@ -187,14 +204,6 @@ class ExtractFeed:
             whole = True
         if whole:
             _remove(self._path(MARKER))
-        with _active_lock:
-            if _active.get(_key(self.folder)) is self:
-                del _active[_key(self.folder)]
-        pool, self._pool = self._pool, None
-        if pool is not None:
-            pool.shutdown(wait=False)
-        if self._listener is not None:
-            self._listener(self, set())
 
     def discard_previous(self):
         """The previous extract's set-aside baseline and originals: gone."""
@@ -364,11 +373,7 @@ class ExtractFeed:
             row = self._rows.get(rel)
             if row is None:
                 row = self._rows[rel] = FeedRow(rel, kind_of(rel))
-            row.size, row.stat, row.md5 = size, (size, mtime_ns), md5
-            row.final, row.failed = final, False
-            if rel in self._wanted:
-                self._wanted.remove(rel)
-            self._fresh.add(rel)
+            self._land(row, size, mtime_ns, md5, final)
         self._changed()
 
     def settle(self):
@@ -390,7 +395,9 @@ class ExtractFeed:
             if rel in self._wanted:
                 self._wanted.remove(rel)
             self._wanted.insert(0, rel)
-            return True
+        if self._ask is not None:
+            self._ask(rel)
+        return True
 
     def next_wanted(self, among):
         """The rel of *among* (a dict or set of what is still to do) somebody
@@ -470,6 +477,74 @@ class ExtractFeed:
 
     def _path(self, *parts):
         return os.path.join(self.folder, *parts)
+
+    # -- a run in another process ------------------------------------------------
+    def follow(self, ask):
+        """The run is in another process, which keeps a :class:`RelayFeed` and
+        looks after the folder: this feed only repeats what that one says
+        (:meth:`heard`).  *ask(rel)* sends a :meth:`want` across."""
+        self._ask = ask
+
+    def heard(self, what, *args):
+        """One message of the other process's :class:`RelayFeed`."""
+        if what in ("begin", "expect", "failed", "dropped", "kind_done",
+                    "picks_restored"):
+            getattr(self, what)(*args)
+        elif what == "landed":
+            rel, kind, size, mtime_ns, md5, final = args
+            with self._lock:
+                row = self._rows.get(rel)
+                if row is None:
+                    row = self._rows[rel] = FeedRow(rel, kind)
+                self._land(row, size, mtime_ns, md5, final)
+            self._changed()
+
+    def _land(self, row, size, mtime_ns, md5, final):
+        row.size, row.stat, row.md5 = size, (size, mtime_ns), md5
+        row.final, row.failed = final, False
+        if row.rel in self._wanted:
+            self._wanted.remove(row.rel)
+        self._fresh.add(row.rel)
+
+
+class RelayFeed(ExtractFeed):
+    """The feed of a run in a helper process: *send(what, *args)* takes each
+    thing it learns to the app's feed (:meth:`ExtractFeed.heard`)."""
+
+    def __init__(self, folder, send):
+        super().__init__(folder)
+        self._send = send
+
+    def begin(self):
+        if not self.begun:
+            super().begin()
+            self._send("begin")
+
+    def expect(self, kind, rows):
+        rows = [list(r) for r in rows]
+        super().expect(kind, rows)
+        self._send("expect", kind, rows)
+
+    def _forget(self, rel, failed):
+        super()._forget(rel, failed)
+        self._send("failed" if failed else "dropped", _norm(rel))
+
+    def kind_done(self, kind):
+        super().kind_done(kind)
+        self._send("kind_done", kind)
+
+    def all_listed(self):
+        super().all_listed()
+        for kind in self.open_kinds():
+            self._send("kind_done", kind)
+
+    def picks_restored(self):
+        super().picks_restored()
+        self._send("picks_restored")
+
+    def _land(self, row, size, mtime_ns, md5, final):
+        super()._land(row, size, mtime_ns, md5, final)
+        self._send("landed", row.rel, row.kind, size, mtime_ns, md5, final)
 
 
 class NoFeed:

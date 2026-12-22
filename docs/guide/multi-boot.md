@@ -145,6 +145,25 @@ can be updated in place later.
 once. For example, three images of one title that needed a 32 GB card fit
 on 16 GB. A song-set variant then costs only its changed songs.
 
+### Two code versions on one card
+
+You can put two code versions of a game on one card, say factory 1.17 beside
+your own build on 1.16. It works, but there is a catch.
+
+- **Each code version brings its own node board firmware.** Node boards run
+  the flippers, coils and switches. Godzilla LE 1.16 has firmware 1.36.0 and
+  1.17 has 1.44.0, so the machine can reflash its node boards every time you
+  switch between them.
+- **Some settings can reset.** A setting that only one version has goes back
+  to its default when you boot the other one.
+- **PAD tells you before you build.** It reads the firmware in every image you
+  add and shows a note under the list when they differ. When you build, it
+  asks **Build anyway?** first.
+- **To avoid it, put every image on the same version.** Use **Update to** on
+  the machine's row in **My machines** to move your changes onto the newer
+  code, then put that card beside the factory one. See
+  [Stern updates on a card made with PAD](stern-updates.md).
+
 ### Changing a card later
 
 - **A card you built:** point the path box at it and every field fills in.

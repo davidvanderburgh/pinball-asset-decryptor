@@ -306,6 +306,24 @@ def rec_wanted(have):
     return any(p in have for p in rec_owners())
 
 
+def recorder_in_place(r):
+    """Whether the flight recorder is on the system partition *r* reads, when :func:`sync_recorder_rootfs` would
+    change nothing there (a start-up script it does not know it leaves alone: False); None when it would."""
+    have = {p for p in rec_owners() + (REC_SO,) if ssh_card._node(r, p) is not None}
+    script = _read(r, MONITOR, 64 << 10)
+    if script is None:
+        return False
+    want = rec_wanted(have)
+    try:
+        text = monitor_text(script, has_block(script, ALL_HOOK_LINES), mode=MODE_SO in have,
+                            menu=ssh_card._node(r, MENU_SO) is not None, rec=want).encode('utf-8')
+    except ExtrasError:
+        return False
+    if text != script or want != (REC_SO in have) or (want and _read(r, REC_SO) != rec_bytes()):
+        return None
+    return want
+
+
 def sync_recorder_rootfs(part, work, cancel=None):
     """Bring the scratch plaintext ext filesystem *part* to carry the flight recorder exactly when one of
     :func:`rec_owners` is on it: the file and the start-up block that loads it. Run after another option has

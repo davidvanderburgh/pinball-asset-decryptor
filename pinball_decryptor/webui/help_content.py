@@ -2129,8 +2129,10 @@ HELP_CONTENT = {
          "back. Minutes, not hours, on a big mod.\n\n"
          "- Its record is the **.pad-build.json** beside it. Answer **No**, or delete "
          "it, to build from the original.\n"
-         "- A different original, a file changed since, a failed copy or an app update "
-         "starts over from the original; the log says why."),
+         "- A build with modes (Stern Spike 2) is updated too, also when you add, change "
+         "or remove a mode.\n"
+         "- A different original, a file changed since or a failed copy starts over from "
+         "the original; the log says why."),
         ("Building from a multi-boot card",
          "A multi-boot original gives a multi-boot build: the **first** game carries "
          "your changes, the other games and the menu are copied as they were. To "

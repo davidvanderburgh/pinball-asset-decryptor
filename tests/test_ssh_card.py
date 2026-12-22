@@ -205,3 +205,32 @@ def test_card_text_files_get_lf_on_any_host(tmp_path, monkeypatch):
     assert b'\r' not in got and got == keys.encode()
     shipped = (Path(S.__file__).parents[1] / 'resources' / 'ssh' / 'sshd').read_bytes()
     assert shipped.startswith(b'#!/bin/sh\n'), 'checkout gave the start script CRLF: see .gitattributes'
+
+
+def test_a_card_that_already_has_it_is_not_written_again(card, tmp_path, monkeypatch):
+    """PAD-2274: a build that updated the last one in place finds remote access as it left it."""
+    monkeypatch.setattr(S, 'QUALIFIED_PLATFORMS', {'stern-spike2'})
+    out = tmp_path / 'out.raw'; shutil.copyfile(card, out)
+    calls, real = [], S.rewrite_partition
+    monkeypatch.setattr(S, 'rewrite_partition', lambda *a, **k: (calls.append(1), real(*a, **k)))
+    first = {'enabled': True, 'public_keys': key()}
+    said = S.apply_to_build(str(card), str(out), first)
+    before = out.read_bytes()
+    assert S.apply_to_build(str(card), str(out), first) == said
+    assert len(calls) == 1 and out.read_bytes() == before
+    S.apply_to_build(str(card), str(out), {'enabled': True, 'public_keys': key(seed=b'y')})
+    assert len(calls) == 2
+    for _ in range(2):
+        S.apply_to_build(str(card), str(out), {'enabled': False})
+    assert len(calls) == 3 and not S.inspect_image(str(out))['enabled']
+
+
+def test_a_newer_program_from_this_app_is_written_again(card, tmp_path, monkeypatch):
+    monkeypatch.setattr(S, 'QUALIFIED_PLATFORMS', {'stern-spike2'})
+    out = tmp_path / 'out.raw'; shutil.copyfile(card, out)
+    config = {'enabled': True, 'public_keys': S.card_extras.validate_keys(key())}
+    S.apply_to_build(str(card), str(out), config)
+    _, _, start, size = S.inspect_image(str(out))['partition']
+    assert S._in_place(str(out), start, size, config) is False      # no start-up script here: no recorder
+    monkeypatch.setattr(S, 'payload_bytes', lambda *a: b'another version')
+    assert S._in_place(str(out), start, size, config) is None

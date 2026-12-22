@@ -190,6 +190,21 @@ def load(assets_dir):
     return marshal.loads(got.frozen) if got is not None else {}
 
 
+#: Called with the folder after each :func:`save` (any thread)
+_WATCHERS = []
+
+
+def watch(fn):
+    """Have *fn(assets_dir)* called whenever a folder's sidecar was saved:
+    every pick and every option of the Replace tabs goes through it."""
+    _WATCHERS.append(fn)
+
+
+def unwatch(fn):
+    if fn in _WATCHERS:
+        _WATCHERS.remove(fn)
+
+
 def save(assets_dir, payload, *, strict=False):
     """Write *payload* (a JSON-able dict) to ``assets_dir``/:data:`SIDE_CAR`.
 
@@ -215,6 +230,8 @@ def save(assets_dir, payload, *, strict=False):
     raw = text.replace("\n", os.linesep).encode("utf-8")
     _remember(path, _Entry((st.st_mtime_ns, st.st_size), now, raw,
                            _parsed(raw)))
+    for fn in list(_WATCHERS):
+        fn(assets_dir)
 
 
 def live_assignments(saved, slots_by_rel):

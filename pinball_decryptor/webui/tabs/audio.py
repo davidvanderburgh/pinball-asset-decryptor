@@ -1281,6 +1281,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, TabService):
         if rel not in self._by_rel or not self._reveal_now(rel):
             self._select_first_row()
         self._start_change_scan()
+        listed = getattr(self.window, "picks_listed", None)
+        if listed is not None:
+            listed()
         self._probe_metadata_async(scan_id)
         # PAD-1068: the Expression lights songs are this scan's; however long it took
         announce = getattr(self.window, "audio_scanned", None)

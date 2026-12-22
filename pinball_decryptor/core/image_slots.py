@@ -142,14 +142,16 @@ def _same_bytes(a, b):
 def stage_replacement(slot: ImageSlot, replacement_path: str,
                       keep_size: bool = False,
                       original_info: Optional[ImageInfo] = None,
-                      colour=None):
+                      colour=None, out: Optional[str] = None):
     """Stage a single replacement over *slot*.
 
     The replacement is scaled to the slot's pixel dimensions (unless
     *keep_size*), saved in the slot's format, and written atomically over
     ``slot.abs_path``.  *original_info* describes the slot's PRISTINE file
     when the caller has it (the slot's own file may already hold an earlier
-    replacement).  Returns ``(ok, detail)`` — on success *detail*
+    replacement).  *out*, when given, is the file the conversion goes to
+    instead of the slot's own (:mod:`core.convert_ahead`).
+    Returns ``(ok, detail)`` — on success *detail*
     summarises the conversions (may be empty); on failure it's an error
     message.
 
@@ -164,7 +166,8 @@ def stage_replacement(slot: ImageSlot, replacement_path: str,
     if not pil_available():
         return False, "need Pillow to convert images"
 
-    tmp = slot.abs_path + ".stage" + slot.ext
+    out = out or slot.abs_path
+    tmp = out + ".stage" + slot.ext
     try:
         info = (original_info or slot.info
                 or detect_image_info(slot.abs_path))
@@ -180,10 +183,10 @@ def stage_replacement(slot: ImageSlot, replacement_path: str,
                     pass
             return False, detail
         _tidy(tmp, os.path.basename(replacement_path))  # Simon (2026-12-04): no hidden personal data on PAD's copy
-        if _same_bytes(tmp, slot.abs_path):
+        if _same_bytes(tmp, out):
             os.remove(tmp)
         else:
-            replace_with_retry(tmp, slot.abs_path)
+            replace_with_retry(tmp, out)
         return True, detail
     except (OSError, ValueError) as e:
         if os.path.exists(tmp):

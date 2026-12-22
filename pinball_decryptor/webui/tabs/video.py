@@ -979,6 +979,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             self._reselect([first])
             self._load_track(first)
         self._start_change_scan()
+        listed = getattr(self.window, "picks_listed", None)
+        if listed is not None:
+            listed()
         self._probe_metadata_async(scan_id)
         self._screens_async(scan_id, scan_dir)
         self._targets_read()                # the Colors bar's Copy count, asked before this tab had opened

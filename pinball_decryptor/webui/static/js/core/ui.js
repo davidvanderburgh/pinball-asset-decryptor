@@ -10,6 +10,7 @@ import { call, setField } from "./rpc.js";
 import { dropLeavingMenus, enterPage, leaveMenu, pictureOf, worked } from "./motion.js";
 import { fileHeld, filesOver, flyTo, holdFile, letGo, useLanding } from "./dropmotion.js";
 
+export { Roll } from "./roll.js";
 export { h, html, render, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback, useLanding };
 
 export const cx = (...parts) => parts.filter(Boolean).join(" ");

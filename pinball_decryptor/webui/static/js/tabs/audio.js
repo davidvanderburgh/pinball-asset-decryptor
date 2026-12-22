@@ -4,7 +4,7 @@
 // (Python says what to play with "audio_play" / "audio_stop" events, and hears
 // back when a clip ends on its own, for "Play sequentially").
 
-import { html, useEffect, useLayoutEffect, useMemo, useRef, useState, Button, Field, Select, Seg, Check, Card, Chip,
+import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, Button, Field, Select, Seg, Check, Card, Chip,
   Note, Table, useLanding, Modal, openMenu, tip, Icon, PageHead, Spinner, mediaUrl, call, cx } from "../core/ui.js";
 import { useNs, useEvent, state } from "../core/store.js";
 import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
@@ -1256,8 +1256,8 @@ export default function AudioTab() {
 
   return html`<div class="page aud-page">
     <${PageHead} title="Audio" sub=${T.intro}>
-      ${s.status ? html`<${Chip} kind="acc">${s.status}<//>` : null}
-      ${s.mem ? html`<${Chip} kind=${s.mem.kind} dot=${!!s.mem.kind} title=${{ head: s.mem.head, lines: s.mem.lines }}>${s.mem.text}<//>` : null}
+      ${s.status ? html`<${Chip} kind="acc"><${Roll}>${s.status}<//><//>` : null}
+      ${s.mem ? html`<${Chip} kind=${s.mem.kind} dot=${!!s.mem.kind} title=${{ head: s.mem.head, lines: s.mem.lines }}><${Roll}>${s.mem.text}<//><//>` : null}
       <${Button} onClick=${() => call("audio.scan")} icon=${s.scanning ? "x" : "refresh"}>${s.scanning ? "Cancel scan" : "Scan"}<//>
       <${Button} drop icon="folder" disabled=${s.running} title=${T.fromFolder} onClick=${() => call("audio.replace_from_folder")}>Replace from folder…<//>
       <${Button} icon="search" disabled=${s.running} title=${T.originals} onClick=${() => call("audio.originals_open")}>Find originals…<//>

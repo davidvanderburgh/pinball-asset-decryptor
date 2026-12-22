@@ -6,7 +6,7 @@
 //   StockMachines - the pinball machines PAD can't read (shellx.netlook.stock)
 //   NetPanel    - the router and every other device (shellx.netlook)
 //   CardLine    - the line under a machine's name once its card has been read
-import { html, useEffect, useRef, useState, Icon, Button, Chip, Spinner, Seg, tip, cx, mediaUrl } from "./core/ui.js";
+import { html, Roll, useEffect, useRef, useState, Icon, Button, Chip, Spinner, Seg, tip, cx, mediaUrl } from "./core/ui.js";
 import { call } from "./core/rpc.js";
 import { useNs } from "./core/store.js";
 import { MachineHealth } from "./tabs/machine_health.js";
@@ -83,7 +83,7 @@ function Item({ it, n }) {
         </div>
         <div class="small muted ellip" ...${tip(it.what + ". Kept on " + it.where + ".")}>${it.what} · ${it.where}</div>
       </div>
-      <span class="md-isize" ...${tip(it.pct ? it.pct.toFixed(1) + "% of the SD card" : "")}>${it.size}</span>
+      <span class="md-isize" ...${tip(it.pct ? it.pct.toFixed(1) + "% of the SD card" : "")}><${Roll}>${it.size}<//></span>
       <span class="md-ishare"><i style=${`width:${Math.min(100, Math.max(it.pct ? 2 : 0, it.pct))}%`}></i></span>
       ${more ? html`<${Button} size="sm" onClick=${() => setOpen(!open)} title=${open ? "Hide what it holds" : "Show what it holds"}>${open ? "Less" : "More"}<//>` : html`<span></span>`}
     </div>
@@ -100,7 +100,7 @@ function SdCard({ v }) {
   const onCard = [...parts].sort((a, b) => a.start - b.start);
   const maker = c.maker || (c.maker_id ? "Maker id " + c.maker_id : "");
   return html`<div class="md-box">
-    <div class="md-box-h">SD card · ${c.size}${c.label ? " (sold as " + c.label + ")" : ""}</div>
+    <div class="md-box-h"><${Roll}>SD card · ${c.size}${c.label ? " (sold as " + c.label + ")" : ""}<//></div>
     <div class="md-bar" aria-label="The SD card's partitions">
       ${onCard.map((p) => html`<span key=${p.n} class="md-seg" style=${`flex-grow:${Math.max(p.pct, 0.6)};--c:${partColour(p.n)}`}
           ...${tip({ head: `Partition ${p.n}: ${p.role}, ${p.size}`, lines: [p.what, p.used ? `${p.used} used, ${p.free} free` : ""] })}>
@@ -110,16 +110,16 @@ function SdCard({ v }) {
       ${parts.map((p) => html`<div class="md-part" key=${p.n}>
         <span class="md-sw" style=${`background:${partColour(p.n)}`}></span><span class="md-pn">p${p.n}</span>
         <span class="ellip" ...${tip(p.what)}>${p.role}${p.game ? html` <span class="muted">· ${p.game}</span>` : null}</span>
-        <span class="md-num">${p.size}</span><span class="muted md-num">${p.used ? p.used + " used" : ""}</span>
+        <span class="md-num"><${Roll}>${p.size}<//></span><span class="muted md-num"><${Roll}>${p.used ? p.used + " used" : ""}<//></span>
       </div>`)}
       ${(v.disks || []).map((d) => html`<div class="md-part" key=${d.name}><span class="md-sw" style="background:#6d7681"></span>
         <span class="md-pn"></span><span class="ellip" ...${tip("Another card or stick in the machine (" + d.name + ")")}>${d.mount || d.name}</span>
-        <span class="md-num">${d.size}</span><span class="muted md-num">${d.used ? d.used + " used" : ""}</span></div>`)}
+        <span class="md-num"><${Roll}>${d.size}<//></span><span class="muted md-num"><${Roll}>${d.used ? d.used + " used" : ""}<//></span></div>`)}
     </div>
     <div class="kv small md-kv">
       ${maker ? html`<span class="k">Maker</span><span>${maker}${c.name ? html` <span class="muted mono">${c.name}</span>` : null}</span>` : null}
       ${c.date ? html`<span class="k">Made</span><span>${c.date}</span>` : null}
-      ${c.unused ? html`<span class="k">Not partitioned</span><span>${c.unused}</span>` : null}
+      ${c.unused ? html`<span class="k">Not partitioned</span><span><${Roll}>${c.unused}<//></span>` : null}
     </div>
   </div>`;
 }
@@ -237,7 +237,7 @@ export function MachSlide({ target, shown, choices, view, sv, on, details, width
         </div>
         ${t.stern ? html`<div class="md-seg-row"><${Seg} value=${view} options=${["boot", "details", "health"].map((k) => ({ value: k, ...VIEWS[k] }))}
           onChange=${(k) => call("shellx.machines_remote", t.address, true, k)} /></div>` : null}
-        <div class="md-body">${!target ? null : v === "boot" ? html`<${BootView} address=${t.address} sv=${sv} on=${on} />` : v === "health" ? html`<${HealthView} address=${t.address} />` : details}</div>`
+        <div class="md-body">${!target ? null : v === "boot" ? html`<${BootView} key=${t.address} address=${t.address} sv=${sv} on=${on} />` : v === "health" ? html`<${HealthView} address=${t.address} />` : details}</div>`
       : html`<div class="md-hd"><span class="md-title grow">Machine details</span><${Button} kind="ghost" icon="x" title="Slide it away" onClick=${close} /></div>
         <div class="md-body muted small">No machine to show yet. Search your network or add a machine from a file, then its details and its SD card show here.</div>`}
     </div></div>

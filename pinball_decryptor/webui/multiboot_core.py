@@ -6224,6 +6224,14 @@ _TOTAL_RE = re.compile(r"^image:\s+\d+\s+sectors\s+=\s+(\d+)\s+bytes")
 _VERSION_ROW_RE = re.compile(
     r"^\s*(\d+)\s+\S+\s+.*?\s(\d+\.\d+\.\d+|UNKNOWN)(?:\s|$)")
 
+#: ...the last column of the same row, the node board firmware (PAD-2305):
+#:     ... sidx + ELF             1.36.0 (17 hex)
+_NODE_FW_RE = re.compile(r"\s(\d+\.\d+\.\d+) \(\d+ hex\)\s*$")
+#: ...and the tool's own verdict that the images' firmware sets differ: a WARNING
+#: under the table, or a line of the "build will REFUSE" block below it
+_NODE_FW_DIFF_RE = re.compile(
+    r"^(?:WARNING: )?the images ship DIFFERENT NODE BOARD FIRMWARE")
+
 #: ...and a line of its ``== custom modes`` block (PAD-226):
 #:     modes image 2: 2 mode files, 0 code modes (carried to ...)
 _MODES_ROW_RE = re.compile(r"^modes image (\d+): (.+?) \(")
@@ -6251,7 +6259,8 @@ def parse_plan(text, platform="stern"):
     nothing and is the same number by the same route (David: "the code
     column is not being populated for me when i load in images")."""
     info = {"bytes": None, "fits": {}, "versions": {}, "sizes": [],
-            "overhead": None, "free": None, "shared": None, "modes": {}}
+            "overhead": None, "free": None, "shared": None, "modes": {},
+            "node_fw": {}, "node_fw_differs": False}
     be = backend_for(platform)
     fits_re, total_re = be.fits_re, be.total_re
     for line in (text or "").splitlines():
@@ -6288,12 +6297,46 @@ def parse_plan(text, platform="stern"):
         if m:
             info["fat32"] = m.group(1) == "fits"
             continue
+        if _NODE_FW_DIFF_RE.match(line.strip()):
+            info["node_fw_differs"] = True
+            continue
         m = _VERSION_ROW_RE.match(line)
         if m and not line.lstrip().startswith("NOTE"):
             version = m.group(2)
             info["versions"][int(m.group(1))] = (
                 "" if version == "UNKNOWN" else version)
+            fw = _NODE_FW_RE.search(line)
+            if fw:
+                info["node_fw"][int(m.group(1))] = fw.group(1)
     return info
+
+
+#: The tooltip behind :func:`firmware_note`.
+FIRMWARE_TIP = (
+    "Node boards run the flippers, coils and switches. Each game code "
+    "version brings its own firmware for them, and the machine loads it when "
+    "that game boots. If these images are the same game, put them all on the "
+    "same code version to avoid this. Update to, in My machines, moves your "
+    "changes onto newer code.")
+
+
+def firmware_note(info):
+    """The note under the image list when the images ship different node
+    board firmware, or "" (PAD-2305).  *info* is :func:`parse_plan`'s answer.
+
+    The tool decides whether the sets differ; the numbers only name them.
+    Two sets can differ without two numbers to show (a set whose files
+    disagree among themselves has none), and then the note goes without."""
+    if not info or not info.get("node_fw_differs"):
+        return ""
+    found = sorted(set((info.get("node_fw") or {}).values()),
+                   key=lambda v: [int(n) for n in v.split(".")])
+    if len(found) < 2:
+        return ("These images have different node board firmware. The machine "
+                "can reflash its node boards each time you switch games.")
+    return ("These images have different node board firmware: %s. The machine "
+            "can reflash its node boards each time you switch games."
+            % ", ".join(found))
 
 
 # ---------------------------------------------------------------------------

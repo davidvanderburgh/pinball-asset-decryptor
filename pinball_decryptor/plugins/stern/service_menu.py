@@ -1189,6 +1189,9 @@ def find_program(project, extra=()):
     if not game and os.path.isfile(recorded):
         g, v = MP.probe_card_title(recorded)
         game, version = g or "", v or version
+        if not game:                        # no index to read: the game the project's saved modes name, if any
+            pc = MP.project_card(project)
+            game, version = pc.game_dir or "", pc.version or version
     tried = 0
     for card in card_candidates(project, extra):
         if not os.path.isfile(card):
@@ -1224,6 +1227,9 @@ def find_program(project, extra=()):
     if not game:
         raise ValueError("This project does not say which game it is for, and the card it was made from is not "
                          "there (%s)." % (recorded or "none recorded"))
+    if os.path.isfile(recorded):
+        raise ValueError("The card this project was made from could not be read (%s). Put a good copy of that card in "
+                         "its place, or pick any card of %s %s on the Extract tab." % (recorded, game, version))
     raise ValueError("No card of %s %s was found: the card this project was made from is not there (%s). Put that "
                      "card back, or pick any card of the same game and version on the Extract tab."
                      % (game, version, recorded or "none recorded"))

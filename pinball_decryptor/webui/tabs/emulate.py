@@ -1140,11 +1140,11 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, Tab
 
     def _edition_env(self):
         """PAD_MODEL for the run: the picked edition's code, or the engine's
-        "999" (the card's own) - always sent for a card that has choices, so a
-        board an earlier run made an SLE goes back to the card's own."""
+        "999" (the card's own) - always sent, so a board an earlier run made an
+        SLE goes back to the card's own. Also before the card's choices are
+        read (PAD-2281): a Start pressed that early and the next one must not
+        look like two ways to start the game, which costs a boot."""
         choices = dict((self._editions or {}).get("choices") or [])
-        if not choices:
-            return []
         from ...plugins.stern import cabinet_model
         code = choices.get(self.emulate_edition_var.get(), cabinet_model.WILDCARD)
         return ["PAD_MODEL=%s" % code]

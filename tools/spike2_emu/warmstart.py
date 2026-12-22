@@ -86,11 +86,12 @@ class Rig:
     def __init__(self):
         self.root = padpath.root()
         self.game = os.environ["PAD_GAME"]
-        self.watch = int(os.environ["PAD_WARM_WATCH"])
+        self.watch = int(os.environ.get("PAD_WARM_WATCH") or 0)      # none from killgame.sh
         self.saves = os.path.join(self.root, "saves", self.game)
         self.record = os.path.join(self.saves, SLOT, "record.json")
         self.seal = os.path.join(self.saves, SLOT + ".seal.json")
         self.now = os.path.join(self.saves, SLOT + ".settings.json")
+        self.noted = os.path.join(self.saves, SLOT + ".stopping.json")
         self.log = os.path.join(self.root, "dump", "game.out")
         self.stage = os.path.join(os.environ.get("PAD_SLOTDIR") or os.environ["PAD_HOME"],
                                   "override")
@@ -113,14 +114,9 @@ class Rig:
         return {p: _sha1(p) for p in sorted(paths)}
 
     def _libs(self, paths):
-        out = {}
-        for p in paths:
-            try:
-                st = os.stat(self.root + p)
-                out[p] = [st.st_size, st.st_mtime_ns]
-            except OSError:
-                out[p] = None
-        return out
+        """By content: every Start puts the same pad_mode.so in again, with a
+        new stamp (about 15 MB in all, off the rig's own disk)."""
+        return {p: _sha1(self.root + p) for p in paths}
 
     def facts(self, libs):
         env = self._env()
@@ -245,7 +241,7 @@ def main(argv):
     rig, cmd = Rig(), argv[1]
     if cmd == "open":
         seal = _load(rig.seal) or {}
-        for p in (rig.seal, rig.now):
+        for p in (rig.seal, rig.now, rig.noted):
             if os.path.exists(p):
                 os.remove(p)
         if seal and seal.get("nvram") == rig.nvram():
@@ -279,11 +275,19 @@ def main(argv):
         return 0 if rig.load(d.reason) else 1
     elif cmd == "settings":
         pid = rig.guest()
-        settings = rig.settings(pid) if pid else {}
+        # the app's Stop (killgame.sh) noted them before it ended the game
+        settings = (rig.settings(pid) if pid else {}) or _load(rig.noted)
         if settings:
             _write(rig.now, settings)
         elif os.path.exists(rig.now):
             os.remove(rig.now)
+    elif cmd == "stopping":
+        if os.path.exists(rig.noted):
+            os.remove(rig.noted)
+        pid = rig.guest() if os.path.exists(rig.record) else None
+        settings = rig.settings(pid) if pid else {}
+        if settings:
+            _write(rig.noted, settings)
     elif cmd == "close":
         settings = _load(rig.now)
         if settings:

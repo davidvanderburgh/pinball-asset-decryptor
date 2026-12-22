@@ -209,3 +209,63 @@ def test_only_spike_2_offers_it():
     assert S.offered(M)
     M.current_era = "spike3"
     assert not S.offered(M)
+
+
+def test_a_library_put_in_again_unchanged_is_not_a_changed_emulator(tmp_path, monkeypatch):
+    """Every Start copies pad_mode.so in again, with a new stamp."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("pad2281_rig", os.path.join(ROOT, "tools", "spike2_emu", "warmstart.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    rig = m.Rig.__new__(m.Rig)
+    rig.root = str(tmp_path)
+    lib = tmp_path / "pad_mode.so"
+    lib.write_bytes(b"same")
+    os.utime(lib, (1, 1))
+    was = rig._libs(["/pad_mode.so", "/gone.so"])
+    os.utime(lib, (2, 2))
+    assert rig._libs(["/pad_mode.so", "/gone.so"]) == was
+    lib.write_bytes(b"diff")
+    assert rig._libs(["/pad_mode.so", "/gone.so"]) != was
+
+
+def test_a_start_before_the_editions_are_read_says_the_same_model():
+    from pinball_decryptor.webui.tabs.emulate import EmulateTab as E
+    tab = type("T", (), {"_editions": None,
+                         "emulate_edition_var": type("V", (), {"get": lambda s: ""})()})()
+    early = E._edition_env(tab)
+    tab._editions = {"built": "LE", "choices": [("Premium", "I2"), ("LE", "I0")]}
+    assert early == E._edition_env(tab) == ["PAD_MODEL=999"]
+
+
+def test_the_apps_stop_ends_the_game_first_and_the_settings_are_kept(tmp_path, monkeypatch):
+    """killgame.sh notes them (`stopping`); the teardown finds no game left."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("pad2281_stop", os.path.join(ROOT, "tools", "spike2_emu", "warmstart.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    monkeypatch.setenv("PAD_GAME", "g")
+    monkeypatch.setenv("PAD_HOME", str(tmp_path))
+    monkeypatch.delenv("PAD_WARM_WATCH", raising=False)
+    monkeypatch.setattr(m.padpath, "root", lambda: str(tmp_path))
+    slot = tmp_path / "saves" / "g" / m.SLOT
+    slot.mkdir(parents=True)
+    (slot / "record.json").write_text("{}")
+    up = [7]
+    monkeypatch.setattr(m.Rig, "guest", lambda s: up[0])
+    monkeypatch.setattr(m.Rig, "settings", lambda s, pid: {"5": 3})
+    monkeypatch.setattr(m.Rig, "nvram", lambda s: "n")
+    m.main(["", "stopping"])
+    up[0] = None
+    m.main(["", "settings"])
+    m.main(["", "close"])
+    rig = m.Rig()
+    assert m._load(rig.seal) == {"nvram": "n", "settings": {"5": 3}}
+    m.main(["", "open"])
+    assert m._load(rig.now) == {"5": 3}
+    # a game that ends by itself in the next run has no settings to keep
+    m.main(["", "settings"])
+    m.main(["", "close"])
+    assert not os.path.exists(rig.seal) and not os.path.exists(rig.now)
+    kill = open(os.path.join(ROOT, "tools", "spike2_emu", "killgame.sh"), encoding="utf-8").read()
+    assert kill.index("warm stopping") < kill.index("pad_pkill -9") < kill.index("warm close")

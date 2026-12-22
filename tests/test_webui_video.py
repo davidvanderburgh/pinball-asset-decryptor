@@ -1220,3 +1220,29 @@ def test_play_sequentially_is_remembered(tmp_path):
         svc = _svc(w)
         assert svc._pref("video_play_through", bool) is True
         assert w.app._settings.get("video_play_through") is True
+
+
+def test_use_graphics_card_is_off_then_remembered(tmp_path, monkeypatch):
+    """PAD-2279: this PC's own setting, off until ticked, and a PC whose card
+    does not work says so."""
+    from pinball_decryptor.core import build_encoder
+    from pinball_decryptor.webui.tabs import video as tab
+    monkeypatch.delenv("PAD_BUILD_ENCODER", raising=False)
+    monkeypatch.setattr(build_encoder, "available", lambda ffmpeg: False)
+    before = build_encoder.enabled()
+    try:
+        with web_app(tmp_path, mfr="stern") as w:
+            assert w.state("video")["gpu"] is False
+            assert build_encoder.enabled() is False
+            w.call("video.set_gpu", True)
+            assert w.state("video")["gpu"] is True
+            assert build_encoder.enabled() is True
+            assert w.app._settings.get("video_gpu_encode") is True
+            w.call("video.gpu_check")
+            st = _wait(w, lambda st: st.get("gpu_ok") is False)
+            assert st["gpu_tip"] == tab.NO_GPU_TIP
+            w.call("video.set_gpu", False)
+            assert build_encoder.enabled() is False
+            assert not w.app._settings.get("video_gpu_encode")
+    finally:
+        build_encoder.set_enabled(before)

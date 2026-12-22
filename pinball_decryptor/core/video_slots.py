@@ -31,6 +31,7 @@ import shutil
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional
 
+from . import build_encoder
 from .audio_slots import replace_with_retry
 from .hidden_data import tidy as _tidy
 from .checksums import slot_dir_filter
@@ -570,6 +571,8 @@ class StagedCache:
         e = self.entries.get(slot.rel_path)
         if not recipe or not isinstance(e, dict) or e.get("recipe") != recipe:
             return False
+        if not build_encoder.usable_entry(e):
+            return False
         try:
             st = os.stat(slot.abs_path)
         except OSError:
@@ -577,7 +580,10 @@ class StagedCache:
         return (st.st_size == e.get("size")
                 and st.st_mtime_ns == e.get("mtime_ns"))
 
-    def record(self, slot: VideoSlot, recipe: Optional[str]) -> None:
+    def record(self, slot: VideoSlot, recipe: Optional[str],
+               enc: str = "") -> None:
+        """Keep what was staged; *enc* is ``"gpu"`` for a clip the graphics
+        card made (:func:`core.build_encoder.made_by`)."""
         if not recipe:
             self.entries.pop(slot.rel_path, None)
             return
@@ -586,7 +592,8 @@ class StagedCache:
         except OSError:
             return
         self.entries[slot.rel_path] = {"recipe": recipe, "size": st.st_size,
-                                       "mtime_ns": st.st_mtime_ns}
+                                       "mtime_ns": st.st_mtime_ns,
+                                       **({"enc": enc} if enc else {})}
 
     def forget(self, rel: str) -> None:
         self.entries.pop(rel, None)
@@ -1027,7 +1034,7 @@ def stage_replacements(slots_by_rel: Dict[str, VideoSlot],
                                           if clip_colour is not None else {}))
         with lock:
             if ok:
-                cache.record(slot, recipe)
+                cache.record(slot, recipe, build_encoder.made_by(detail))
             else:
                 cache.forget(rel)
         if ok:

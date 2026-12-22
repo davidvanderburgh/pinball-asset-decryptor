@@ -13672,5 +13672,9 @@
 "Card ready": "Tarjeta lista",
 "Build finished": "Compilación terminada",
 "Extract finished": "Extracción terminada",
-"Sent to the machine": "Enviado a la máquina"
+"Sent to the machine": "Enviado a la máquina",
+"Use graphics card": "Usar la tarjeta gráfica",
+"Converts replacement clips on an NVIDIA graphics card, which is faster. Clips the card can't match still use the processor. Off by default.\n\nIf a clip plays black on the machine, untick this and write again: every clip the card made is converted again on the processor.": "Convierte los clips de reemplazo en una tarjeta gráfica NVIDIA, que es más rápido. Los clips que la tarjeta no puede igualar siguen usando el procesador. Desactivado por defecto.\n\nSi un clip se ve negro en la máquina, desmarca esto y vuelve a escribir: cada clip hecho en la tarjeta se convierte otra vez en el procesador.",
+"Converts replacement clips on an NVIDIA graphics card. This computer has none that works with ffmpeg, so clips are converted on the processor.": "Convierte los clips de reemplazo en una tarjeta gráfica NVIDIA. Este ordenador no tiene ninguna que funcione con ffmpeg, así que los clips se convierten en el procesador.",
+"made on the graphics card": "hecho en la tarjeta gráfica"
 }

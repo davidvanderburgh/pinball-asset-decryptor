@@ -354,6 +354,9 @@ The **Convert** column says it before you build:
   log says which property forced it.
 - **Best quality** (Stern Spike 2) gives each re-encoded clip the bits its
   picture needs instead. Build for a bigger SD card if they don't fit.
+- **Use graphics card** converts replacement clips on an NVIDIA graphics card,
+  which takes about half to two thirds of the time. Clips the card can't match
+  still use the processor. It is off by default and is saved on this computer.
 - **Best quality…** on the toolbar finds your original files for a card
   built elsewhere, by how they look, not by name.
 - **Check card…** lists the clips on any built card whose bitrate is low

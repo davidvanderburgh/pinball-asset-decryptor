@@ -23,6 +23,9 @@ Store namespace ``video``:
   quality    the "Check the videos on a card" report window
   best_quality  the "Best quality" option (exported)
   best       the "Best quality…" window (webui/video_best.py)
+  gpu        the "Use graphics card" option (this PC's, not the project's)
+  gpu_ok     whether this PC has a card that can: None until it was tested
+  gpu_tip    its tooltip
   widths     {column key: px} the columns the user dragged (settings.json
              column_widths["video_web"]); the rest fit their content
   compare    {open, max, tiles: [{id, rel, side, sides, pane, look}]}: the
@@ -45,6 +48,8 @@ import time
 from dataclasses import replace
 
 from .. import compat
+from ...core import build_encoder
+from ...core.video import find_ffmpeg
 from ...core.video_slots import (LENGTH_FULL, LENGTH_LOOP, LENGTH_STOCK,
                                  LENGTH_STRETCH, length_seconds)
 from .. import look_switches
@@ -118,6 +123,14 @@ NO_PROJECT_MIRROR = "(no project yet — extract into one on the Extract tab)"
 # (PAD-336, PAD-448)
 STOCK_COLOURED = "With its color profile"
 # PAD-462: and the main Replacement player's words for it, which stays empty
+GPU_TIP = ("Converts replacement clips on an NVIDIA graphics card, which is "
+           "faster. Clips the card can't match still use the processor. Off "
+           "by default.\n\nIf a clip plays black on the machine, untick this "
+           "and write again: every clip the card made is converted again on "
+           "the processor.")
+NO_GPU_TIP = ("Converts replacement clips on an NVIDIA graphics card. This "
+              "computer has none that works with ffmpeg, so clips are "
+              "converted on the processor.")
 STOCK_ON_ORIG = ("no replacement assigned: the game's own clip, its color "
                  "profile is on the Original player")
 
@@ -155,6 +168,10 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         # game never plays (Played in: Not played) leave the list; remembered
         # between sessions. The store holds the opposite (hide_unused).
         self.video_hide_unused_var = self.var("hide_unused", "bool", False)
+        # PAD-2279: about this PC, so it is kept in its settings and never in
+        # the project or a mod pack.
+        build_encoder.set_enabled(
+            self._pref("video_gpu_encode", bool) is True)
         self.video_hide_unused_var.set(
             self._pref("video_hide_unused", bool) is True)
         # PAD-1527: "Play sequentially", as on the Audio tab: a clip that plays
@@ -229,6 +246,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         # PAD-448: the players' colour tables still to build ({path: steps}),
         # newest last, and whether a worker is on them
         self._lut_lock = threading.Lock()
+        self._gpu_checked = False
         self._lut_want = {}
         self._lut_busy = False
         self._play_seq = 0
@@ -258,6 +276,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                  select={"rels": [], "seq": 0},
                  quality=self._quality_state(open_=False),
                  best_tip=BEST_TIP, best_supported=False,
+                 gpu=self._pref("video_gpu_encode", bool) is True,
+                 gpu_ok=None, gpu_tip=GPU_TIP,
                  words=image_words(None),
                  color_offered=False, color_stock=False,
                  compare={"open": False, "max": COMPARE_MAX, "tiles": []},
@@ -2235,6 +2255,34 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         self._sort = ((col, not cur[1]) if cur and cur[0] == col
                       else (col, default[col]))
         self._refresh_list()
+        return True
+
+    @rpc
+    def set_gpu(self, on):
+        """PAD-2279: convert clips on the graphics card, where it can."""
+        on = bool(on)
+        build_encoder.set_enabled(on)
+        self._remember_pref("video_gpu_encode", on)
+        self.set(gpu=on)
+        self.log("Replace Video: " + (
+            "replacements are converted on the graphics card where it can "
+            "match the clip." if on else
+            "replacements are converted on the processor. Clips the graphics "
+            "card made are converted again on the next Write."), "info")
+        return True
+
+    @rpc
+    def gpu_check(self):
+        """The page shows the tick box: test the card, once a run."""
+        if self._gpu_checked:
+            return False
+        self._gpu_checked = True
+
+        def _work():
+            ok = build_encoder.available(find_ffmpeg())
+            self.set(gpu_ok=ok, gpu_tip=GPU_TIP if ok else NO_GPU_TIP)
+        threading.Thread(target=_work, daemon=True,
+                         name="video-gpu-check").start()
         return True
 
     @rpc

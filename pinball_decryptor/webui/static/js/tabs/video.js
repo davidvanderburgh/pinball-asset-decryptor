@@ -986,6 +986,7 @@ export default function VideoTab() {
   const q = s.quality || {};
   const best = s.best || {};
   const undo = s.undo || {};
+  useEffect(() => { call("video.gpu_check"); }, []);
   const [sel, setSel] = useState(() => new Set());
   const anchor = useRef(null);
   const selectJob = useRef(null);
@@ -1473,6 +1474,8 @@ export default function VideoTab() {
             onChange=${(v) => call("video.set_trim", v)} />
           ${s.best_supported && (s.words || {}).best_tick !== false ? html`<${Check} checked=${s.best_quality} label="Best quality" title=${s.best_tip} cls="small"
             onChange=${(v) => call("video.set_best_quality", v)} />` : null}
+          <${Check} checked=${s.gpu && s.gpu_ok !== false} label="Use graphics card" title=${s.gpu_tip} cls="small" disabled=${s.gpu_ok === false}
+            onChange=${(v) => call("video.set_gpu", v)} />
         </span>
       </div>
       <${SetStrip} what="clips" />

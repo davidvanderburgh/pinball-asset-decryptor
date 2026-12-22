@@ -6,6 +6,7 @@
 import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, PageHead, Button, Field, Check, Seg, Chip,
          Note, Table, useLanding, Empty, Modal, Icon, Spinner, Select, openMenu, menuOpen, tip, call, cx, Twist, mediaUrl }
   from "../core/ui.js";
+import { skelRows } from "../core/skeleton.js";
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 import { useNs } from "../core/store.js";
 import { LookRow } from "../core/look.js";
@@ -1424,7 +1425,7 @@ export default function VideoTab() {
   ].filter(Boolean);
   const selected = sel.size === 1 ? [...sel][0] : sel;
   const emptyNode = s.scanning
-    ? html`<${Empty} icon="film" title=${html`<span class="row" style="gap:10px;justify-content:center"><${Spinner} />${s.empty || "Scanning for video files…"}</span>`} />`
+    ? skelRows(s.empty || "Scanning for video files…")
     : s.empty ? html`<${Empty} icon="film">${s.empty}<//>` : null;
 
   // The table gives up height when the WRONG FORMAT callout (or anything

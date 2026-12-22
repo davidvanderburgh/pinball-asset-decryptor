@@ -12,6 +12,7 @@
 
 import { html, useEffect, useRef, useState, Button, Field, Select, Check, Radio, Chip, Note, Empty,
          InfoBadge, Icon, Progress, tip, cx, Twist, call, setField, openMenu, mediaUrl, fmtClock, useEnter } from "../core/ui.js";
+import { ListBones, ModeBones } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { StockDialog, FilmDialog, ClipDialog, PlayButton,
          HandicapLevelsDialog, RecordsDialog } from "./modes_dialogs.js";
@@ -262,7 +263,7 @@ function ListRow({ r, i, selIdx, isSel, more, cls }) {
 // GAME_FOLD_AT of them (a person's choice to open or fold them is kept in this browser).
 const GAME_FOLD_AT = 6;
 
-function ModeList({ s, onNew, onAllNumbers, onSheet, onHandLevels, onRecords }) {
+function ModeList({ s, reading, onNew, onAllNumbers, onSheet, onHandLevels, onRecords }) {
   const [fold, setFold] = useStored("pad.modes.game_fold2", "auto");
   const sel = s.sel || {};
   const allGame = s.game_rows || [];
@@ -310,7 +311,7 @@ function ModeList({ s, onNew, onAllNumbers, onSheet, onHandLevels, onRecords }) 
         ${game.length ? html`<button type="button" class="li modes-list-all" onClick=${onAllNumbers}
             ...${tip("Every timer and award of the game's own modes in one table, with All to stock.")}>
             <${Icon} name="list" /> <span>All timers and awards…</span></button>` : null}
-      </div>` : s.project ? html`<div class="small muted modes-list-empty">No modes yet.</div>` : null}
+      </div>` : reading ? html`<${ListBones} />` : s.project ? html`<div class="small muted modes-list-empty">No modes yet.</div>` : null}
     </div>
     <div class="ft modes-list-ft">
       ${/* Simon (2026-12-02): "Move the following from Modes Tab to the Co-Op/Teams section of Play Options: Awards
@@ -1592,13 +1593,15 @@ export default function ModesTab() {
   if (s.dpm && s.dpm.on) return html`<${DpModes} s=${s} />`;
   if (s.s1m && s.s1m.on) return html`<${S1Modes} s=${s} />`;   // PAD-2162
   if (s.cgm && s.cgm.on) return html`<${CgModes} s=${s} />`;
+  // the card is being read and there is no mode to show yet: bones where the list and the editor go
+  const firstRead = !!s.reading && s.reading.state === "reading" && !(s.rows || []).length && !(s.game_rows || []).length;
   return html`<div class="page modes-page">
     <${Head} s=${s} />
     <${ReadingPanel} r=${s.reading} />
     ${s.title_note ? html`<${TitleNote} s=${s} />` : null}
     <${CheckNote} s=${s} />
     <div class="modes-body">
-      <${ModeList} s=${s} onNew=${(k) => setNewMode({ kind: k })} onAllNumbers=${() => setStock(true)}
+      <${ModeList} s=${s} reading=${firstRead} onNew=${(k) => setNewMode({ kind: k })} onAllNumbers=${() => setStock(true)}
         onSheet=${() => { setSheet(true); call("modes.sheet_open"); }}
         onRecords=${() => setRecs(true)}
         onHandLevels=${() => setHandLv(true)} />
@@ -1606,6 +1609,7 @@ export default function ModesTab() {
         : s.code && s.code.blocks ? html`<${BlocksPane} s=${withClip} />`
         : s.code ? html`<${CodePane} s=${withClip} />`
         : s.open ? html`<${Editor} s=${s} showClip=${showClip} />`
+        : firstRead ? html`<${ModeBones} />`
         : hasProject && !(s.rows || []).length ? html`<${FirstMode} s=${s} onNew=${(k) => setNewMode({ kind: k })} />`
         : html`<section class="card modes-editor modes-empty">
             <${Empty} icon="modes" title=${hasProject ? "No mode open" : "No project"}>

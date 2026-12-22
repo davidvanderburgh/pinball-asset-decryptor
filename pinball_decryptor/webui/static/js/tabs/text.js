@@ -3,8 +3,9 @@
 // rule (webui/tabs/text.py, webui/text_rules.py); this draws them.
 
 import { html, Roll, useState, useEffect, useRef, useMemo, PageHead, Card, Button, Field, Select, Seg,
-         Check, Chip, Table, Empty, Modal, openMenu, InfoBadge, tip, Spinner, call, cx }
+         Check, Chip, Table, Empty, Modal, openMenu, InfoBadge, tip, call, cx }
   from "../core/ui.js";
+import { skelRows } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 
 export const css = true;
@@ -139,7 +140,7 @@ export default function TextTab() {
   // folder, none found, cancelled — the last one even with rows loaded, as
   // Tk's list went blank); otherwise the filters hid everything.
   const empty = s.scanning
-    ? html`<${Empty} icon="search" title=${s.empty}><${Spinner} /><//>`
+    ? skelRows(s.empty)
     : s.empty || total === 0
       ? html`<${Empty} icon="text">${s.empty}<//>`
       : html`<${Empty} icon="search">${s.status}<//>`;

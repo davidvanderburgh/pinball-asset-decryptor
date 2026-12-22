@@ -6,7 +6,6 @@
    which scroll on their own).  A short or narrow window falls back to a page that scrolls. */
 .scenes-page { gap: 12px; overflow: hidden; }
 .scenes-card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 12px; container-type: inline-size; }
-.scenes-opening { gap: 10px; padding: 24px 4px; }
 .scenes-msg-head { max-width: 420px; }
 /* --sc-left / --sc-right: where the user dragged the dividers (unset: these proportions) */
 .scenes-body { display: grid; grid-template-columns: var(--sc-left, minmax(230px, min(340px, 25%))) 14px minmax(0, 1fr) 14px var(--sc-right, 304px);
@@ -174,17 +173,14 @@
 .scenes-drawing { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #b9b9c4; overflow: hidden; }
 .scenes-drawing > .row { position: relative; }
 .scenes-canvas:not(.tree-canvas) { position: relative; }
-.scenes-shimmer { position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .06) 50%, transparent 70%);
-  background-size: 250% 100%; animation: scenes-shimmer 1.5s linear infinite; }
-@keyframes scenes-shimmer { from { background-position: 150% 0; } to { background-position: -100% 0; } }
+.scenes-shimmer.skel-sweep { position: absolute; inset: 0; pointer-events: none; --sheen: rgba(255, 255, 255, .06); }
 .scenes-preparing { position: relative; overflow: hidden;
   border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel-2); }
 .scenes-prep-body { position: relative; height: 100%; box-sizing: border-box; padding: 28px 32px; display: flex;
   flex-direction: column; justify-content: center; gap: 10px; }
 .scenes-prep-body p { margin: 0; max-width: 520px; }
 .scenes-prep-bar { max-width: 420px; }
-@media (prefers-reduced-motion: reduce) { .scenes-shimmer { animation: none; } .tree-busy { animation-duration: .01s; } }
+@media (prefers-reduced-motion: reduce) { .tree-busy { animation-duration: .01s; } }
 .tree-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 /* PAD-515: what the game does to a box as it plays, a color each - teal it fills its words in
    (PAD-485), violet it paints its colors (PAD-507) - on its outline, its Layers row and its

@@ -3,8 +3,9 @@
 // move one, the menu on a game screen to add after or before it. The modes' challenge champions and the attract
 // flipper sounds (kept by the Audio tab) are set here too. Python half: webui/tabs/attract.py.
 
-import { html, Roll, useState, PageHead, Card, Button, Field, Check, Chip, Note, Icon, Empty, Spinner, tip, call, cx,
+import { html, Roll, useState, PageHead, Card, Button, Field, Check, Chip, Note, Icon, Empty, tip, call, cx,
          openMenu, Modal, Seg, mediaUrl } from "../core/ui.js";
+import { SkelBody } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { FilePlay, FileEq } from "./audio.js";
 
@@ -407,7 +408,7 @@ export default function AttractTab() {
       onClick=${() => call("attract.try_it")}>Run in emulator<//>
   <//>`;
   if (s.reading && !s.pages) {
-    return html`<div class="page at-page">${head}<div class="row"><${Spinner} /><span class="muted">Reading the game's attract screens…</span></div></div>`;
+    return html`<div class="page at-page">${head}<${SkelBody} ns="attract" text="Reading the game's attract screens…" /></div>`;
   }
   if (!s.available) {
     return html`<div class="page at-page">${head}<${Empty} title="Nothing to edit here" icon="info">${s.why}<//></div>`;

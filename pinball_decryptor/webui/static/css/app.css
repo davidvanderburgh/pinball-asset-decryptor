@@ -430,8 +430,6 @@ html[data-files] [data-drop] [data-drop]:not(:disabled) { transform: none; box-s
 .leaving { animation: fade-out var(--dur-fast) var(--ease-in) forwards !important; }
 .leaving > :is(.modal, .jjpm-picker, .vme-palette, figure) { animation: pop-out var(--dur-fast) var(--ease-in) forwards !important; }
 .leaving > .vms-sheet { animation: slide-out var(--dur-fast) var(--ease-in) forwards !important; }
-/* a page still loading says so only when it takes a moment */
-.page-wait { animation: fade-in var(--dur) var(--ease-out) 200ms backwards; }
 
 /* a toast slides in from the right while its row opens, so the ones above move up; leaving is the same backwards */
 .toast-slot { display: grid; grid-template: 1fr / minmax(0, 1fr); animation: toast-in var(--dur-slow) var(--ease-out); }
@@ -817,3 +815,54 @@ html.bp-1100 .sub-tiles { grid-template-columns: 1fr; }
 .snd-wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .snd-wave .lit { clip-path: inset(0 calc((1 - var(--at, 0)) * 100%) 0 0); }
 @media (prefers-reduced-motion: reduce) { .snd-bars i::after { display: none; } }
+
+/* ---------------------------------------------------------------- skeletons
+   PAD-2300: what a tab shows while it loads (js/core/skeleton.js).  Bones stand still; one band of the surface's own
+   colour crosses them, so it shows on the bones and not between them.  The band moves by transform alone: the
+   compositor keeps it going while the page is busy reading the tab's code.  This is the app's one shimmer. */
+.bone { display: block; flex: none; max-width: 100%; border-radius: 4px; background: var(--panel-3); }
+.skel-btn { border-radius: 7px; }
+.skel-pic { border-radius: 8px; }
+.skel-sweep { position: relative; overflow: hidden; --sheen: color-mix(in srgb, var(--panel) 62%, transparent); }
+.skel-sweep.skel-bare { --sheen: color-mix(in srgb, var(--bg) 62%, transparent); }
+.skel-sweep::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; transform: translateX(-100%);
+  background: linear-gradient(100deg, transparent 25%, var(--sheen) 50%, transparent 75%);
+  animation: skel-shimmer 1.6s ease-in-out infinite; }
+.skel-sweep .skel-sweep::after { display: none; }
+@keyframes skel-shimmer { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .skel-sweep::after { display: none; } }
+.skel-page { overflow: hidden; }
+.skel-page > * { flex: none; }
+.skel-page > .skel-fill, .skel-page .card > .bd.skel-fill, .skel-page .bd > .tbl.skel-fill { flex: 1 1 0; min-height: 0; }
+.skel-page .card.skel-fill, .skel-page .bd.skel-fill { display: flex; flex-direction: column; }
+.skel-fill > .skel-fill { min-height: 0; }
+.skel-under { flex-basis: 100%; }
+.skel-under.skel-end { justify-content: flex-end; }
+.skel-wide { flex: 1 1 auto; min-width: 0; }
+.skel-page .bd.flush { gap: 0; }
+.skel-more { flex: 1 0 100%; height: 32px; display: flex; align-items: center; justify-content: flex-end; }
+.skel-bar { flex: none; padding: 10px 14px 0; border-top: 1px solid var(--line); }
+.skel-bar + .skel-panes { border-top: 0; }
+.skel-page > .card > .ft > .skel-col { flex: 1; }
+.skel-line { height: 21px; display: flex; align-items: center; }
+.skel-text { display: flex; align-items: center; color: var(--ink-2); }
+.skel-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.skel-field { display: flex; flex-direction: column; gap: 7px; }
+.skel-field > .bone:first-child { max-width: 220px; }
+.skel-field + .skel-field { margin-top: 12px; }
+.skel-item { display: flex; align-items: center; gap: 10px; height: 34px; }
+.skel-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow: hidden; }
+.skel-col .skel-item { height: 24px; }
+.skel-split { display: grid; gap: 16px; grid-template-columns: var(--skel-split); }
+.skel-grid, .skel-panes { display: grid; gap: 14px; width: 100%; grid-template-columns: repeat(var(--skel-cols), minmax(0, 1fr)); }
+.skel-panes > div { display: flex; flex-direction: column; gap: 10px; }
+.bd > .skel-panes { flex: none; padding: 12px 14px; border-top: 1px solid var(--line); }
+.skel-kv { display: flex; flex-direction: column; gap: 14px; }
+.skel-kv-g { display: flex; flex-direction: column; gap: 9px; }
+.skel-kv-r { display: grid; grid-template-columns: minmax(80px, 200px) minmax(0, 1fr); gap: 14px; }
+.skel-rows { -webkit-mask-image: linear-gradient(#000 25%, transparent); mask-image: linear-gradient(#000 25%, transparent); }
+.skel-rows > .skel-text { padding: 0 14px; border-bottom: 1px solid var(--line); }
+.skel-rows .num .bone { margin-left: auto; }
+.tbl .scroller:has(> .skel-rows) { overflow: hidden; }
+html.w-stack .skel-split { grid-template-columns: minmax(0, 1fr); }
+html.w-stack .skel-split.skel-fill { flex: none; }

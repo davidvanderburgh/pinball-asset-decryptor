@@ -204,7 +204,7 @@ def test_the_index_is_kept_and_only_new_pictures_are_looked_at(model, pics):
         h.close()
 
 
-def test_a_damaged_or_foreign_index_starts_again(model, pics):
+def test_a_damaged_or_foreign_index_starts_again(model, pics, monkeypatch):
     h = ps.Helper(ps.ensure())
     try:
         ix = ps.Index(str(pics))
@@ -219,12 +219,10 @@ def test_a_damaged_or_foreign_index_starts_again(model, pics):
         assert ps.Index(str(pics)).load().files == {}
     with open(ix.path, "wb") as f:
         f.write(good)
-    old = ps.Index._model
-    try:
-        ps.Index._model = staticmethod(lambda: "another model")
+    with monkeypatch.context() as m:
+        m.setattr(ps.Index, "_model", staticmethod(lambda: "another model"))
         assert ps.Index(str(pics)).load().files == {}
-    finally:
-        ps.Index._model = old
+    assert len(ps.Index(str(pics)).load().files) == 4
 
 
 def test_a_stopped_look_keeps_what_it_has(model, pics):

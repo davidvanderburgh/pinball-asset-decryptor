@@ -1014,3 +1014,10 @@ def test_pad2229_gear_dots_name_their_rows(tmp_path):
     assert ".menu .mi-mark.warn { background: var(--warn); }" in css
     # the gear's own tooltip says what each dot means
     assert "title=${gearTip(dots)}" in shell_js
+    # PAD-2310: with the dot itself, drawn in its colour, not the words "Red dot"
+    assert 'lines.push({ dot: "err", say: ' in shell_js
+    assert 'lines.push({ dot: "warn", say: ' in shell_js
+    assert "Red dot" not in shell_js and "Amber dot" not in shell_js
+    assert 'd.className = "tip-dot " + ln.dot' in ui_js
+    assert ".tip .tip-dot.err { background: var(--err); }" in css
+    assert ".tip .tip-dot.warn { background: var(--warn); }" in css

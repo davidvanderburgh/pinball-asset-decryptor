@@ -1184,7 +1184,8 @@ XOR, AND NOT, shifts in the editor); a Change block's `"how"` is `add` (when
 missing), `sub`, `mul`, `div`, `and`, `or`, `xor`, `clear` (`&~`), `shl` or
 `shr`. So one variable can hold a bank of drop targets worth 1, 2, 4, 8...:
 Change `or` 4 marks the third, `clear` 4 unmarks it, and `(targets & 4) != 0`
-asks. Numbers are 64-bit signed, 32-bit on Spooky's pinHeck games (31 targets
+asks (the editor shows `!= 0` as "is true" and `= 0` as "is false" after AND,
+OR, XOR or AND NOT). Numbers are 64-bit signed, 32-bit on Spooky's pinHeck games (31 targets
 to a variable there, leaving the sign alone). A typed number goes up to 10^15 on
 Stern, so a bit worth more than 2^49 is made with a shift. A shift count below 0 or
 past the last bit gives 0, and `>>` keeps the sign.

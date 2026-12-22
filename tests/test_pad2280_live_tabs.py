@@ -106,6 +106,26 @@ def test_play_on_a_waiting_sound_puts_it_next_and_plays_it(live):
     assert _wait(w, lambda: ("orig", C, True) in played), played
 
 
+def test_splitting_a_sound_still_to_come_says_so_and_a_picked_song_splits(
+        live, tmp_path, monkeypatch):
+    """PAD-2286's split reads the sound's own file, which may be half written."""
+    from pinball_decryptor.webui import split_song
+    w, run = live
+    said = []
+    monkeypatch.setattr(split_song.compat.messagebox, "showinfo",
+                        lambda title, text, **k: said.append(text))
+    svc = w.window.service("audio")
+    path = os.path.join(run.folder, *B.split("/"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(b"RIFF")
+    assert w.run(lambda: svc._split_open(B)) is False
+    assert "not reached this sound yet" in said[0]
+    _pick(w, tmp_path, B)
+    assert w.run(lambda: svc._split_open(B)) is True
+    assert len(said) == 1
+
+
 def test_a_sound_that_failed_leaves_the_list_and_its_pick_is_named(live, tmp_path):
     w, run = live
     _pick(w, tmp_path, B)

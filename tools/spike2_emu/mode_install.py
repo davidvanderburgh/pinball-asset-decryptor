@@ -54,7 +54,9 @@ half written... the rootfs stays bootable". The differences:
      timestamps is not "the card stock" in the only sense that can be checked.
 """
 import argparse
+import hashlib
 import os
+import shutil
 import stat
 import sys
 import tempfile
@@ -259,6 +261,74 @@ def inspect(card):
     return out
 
 
+#: PAD-2274: the pieces a changed p2 goes back to the card in
+_PIECE = 64 << 10
+
+
+def _copy_part(card, off, length, dest):
+    """Copy p2 of *card* to the file *dest* (its empty pieces left as holes); the digest of every piece."""
+    marks, empty = [], bytes(_PIECE)
+    with open(card, "rb") as src, open(dest, "wb") as dst:
+        src.seek(off)
+        dst.truncate(length)
+        left = length
+        while left:
+            b = src.read(min(_PIECE, left))
+            if not b:
+                raise OSError("the card ends inside p2")
+            if b != empty[:len(b)]:
+                dst.seek(length - left)
+                dst.write(b)
+            marks.append(hashlib.blake2b(b, digest_size=16).digest())
+            left -= len(b)
+    return marks
+
+
+def _put_back(card, off, part, marks):
+    """Write the pieces of *part* that no longer match *marks* over p2 of *card*; the md5 of the whole of *part*."""
+    whole = hashlib.md5()
+    with open(part, "rb") as src, open(card, "r+b") as dst:
+        for n, mark in enumerate(marks):
+            b = src.read(_PIECE)
+            whole.update(b)
+            if hashlib.blake2b(b, digest_size=16).digest() != mark:
+                dst.seek(off + n * _PIECE)
+                dst.write(b)
+        dst.flush()
+        os.fsync(dst.fileno())
+    return whole.hexdigest()
+
+
+def _on_local_copy(card, work):
+    """Run ``work(image, offset)`` on a copy of the card's p2 on this Linux's own disk, put the pieces it changed
+    back in the card, and record the md5 of p2 as the card then reads.
+
+    PAD-2274: debugfs and e2fsck read and write a block or two at a time, and on Windows each one crossed the
+    mount to the card's drive: two checks and 200 files read back took 115 of a build's 258 seconds. A failure
+    in *work* leaves the card untouched. With no room for the copy, *work* runs on the card itself."""
+    off, length = mk.p2_range(card)
+    tmp = tempfile.mkdtemp(prefix="mode_p2.")
+    try:
+        part = os.path.join(tmp, "p2.img")
+        marks = None
+        if shutil.disk_usage(tmp).free > length + (512 << 20):       # and what is staged
+            try:
+                marks = _copy_part(card, off, length, part)
+            except OSError:
+                pass                                   # no copy: the card itself, as before
+        if marks is None:
+            done = work(card, off)
+            mk.write_p2_sidecar(card)
+            return done
+        done = work(part, 0)
+        want = _put_back(card, off, part, marks)
+        if mk.write_p2_sidecar(card) != want:
+            raise mk.Refused("p2 read back from %s differs from what was written" % card)
+        return done
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=(), assets=(),
             extras=(), bundle=None, rec=None):
     """Put mode.so + mode.cfg (+ game.port) on p2 and hook game_monitor. Idempotent.
@@ -319,7 +389,16 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
     files = ((CARD_FILES if cfg_path else CARD_FILES[:1]) + ((PORT_FILE,) if port_path else ())
              + EXTRA_CFGS[:len(extra_cfgs)] + tuple((os.path.basename(a), ASSET_MODE) for a in assets)
              + tuple((os.path.basename(x), _extra_mode(os.path.basename(x))) for x in extras))
-    ref, off = _ref(card)
+    return _on_local_copy(card, lambda image, off: _install_on(
+        image, off, card, files, so_path, cfg_path, port_path, workdir, extra_cfgs, assets, extras, bundle, rec))
+
+
+def _install_on(image, off, card, files, so_path, cfg_path, port_path, workdir, extra_cfgs, assets, extras,
+                bundle, rec):
+    """:func:`install`'s work on the ext partition at *off* of *image* (the card, or a local copy of its p2);
+    *card* is only named in messages."""
+    global LEFT_OFF
+    ref = mk.fs_ref(image, off)
 
     # The script we are about to edit, and the hook, BEFORE anything is written:
     # a refusal here must cost nothing.
@@ -329,7 +408,13 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
     mon_after = modehook.hook_game_monitor(mon_before).encode("utf-8")
 
     txt = _clean(ref, card, "before the write")
-    free, _total = _free_bytes(card, off, txt)
+    free, _total = _free_bytes(image, off, txt)
+    # PAD-2274: what an earlier install left is removed before this one is
+    # written, so its room counts as free (whole blocks, as the files take them)
+    if mk.debugfs_exists(ref, MODE_DIR):
+        bs = mk.ext_block_size(image, off)
+        free += sum(-(-e[5] // bs) * bs for e in mk.debugfs_ls(ref, MODE_DIR)
+                    if e[4] in dict(ALL_FILES) or e[4].endswith(ASSET_SUFFIXES) or scene_name_ok(e[4]))
     payload = {"mode.so": open(so_path, "rb").read()}
     if cfg_path:
         payload["mode.cfg"] = open(cfg_path, "rb").read()
@@ -407,7 +492,6 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
         cmds += _restore_monitor_attrs(st, mon_path)
         mk.debugfs_write_script(ref, cmds)
     finally:
-        import shutil
         shutil.rmtree(stage, ignore_errors=True)
 
     _clean(ref, card, "after the write")
@@ -420,7 +504,6 @@ def install(card, so_path, cfg_path, port_path=None, workdir=None, extra_cfgs=()
         raise mk.Refused("%s read back from p2 differs from what was written" % mon_path)
     if rec_data is not None and mk.debugfs_cat(ref, modehook.REC_SO) != rec_data:
         raise mk.Refused("%s read back from p2 differs from what was written" % modehook.REC_SO)
-    mk.write_p2_sidecar(card)
     return sorted(payload)
 
 
@@ -431,7 +514,12 @@ def remove(card, workdir=None):
     buttons): there the start-up block stays, so the recorder still loads. Every line of it is guarded by its
     file, so with the mode library gone the game starts as it would with the block of remote access alone."""
     mk.need_tools("debugfs", "e2fsck")
-    ref, _off = _ref(card)
+    return _on_local_copy(card, lambda image, off: _remove_on(image, off, card, workdir))
+
+
+def _remove_on(image, off, card, workdir):
+    """:func:`remove`'s work on the ext partition at *off* of *image*, as :func:`_install_on`."""
+    ref = mk.fs_ref(image, off)
     mon_path = mk.p2_file(ref, GAME_MONITOR)          # past a link (PAD-742)
     mon_before = mk.debugfs_cat(ref, mon_path)
     st = mk.debugfs_stat(ref, mon_path)
@@ -465,7 +553,6 @@ def remove(card, workdir=None):
             return []
         mk.debugfs_write_script(ref, cmds)
     finally:
-        import shutil
         shutil.rmtree(stage, ignore_errors=True)
 
     _clean(ref, card, "after the removal")
@@ -475,7 +562,6 @@ def remove(card, workdir=None):
     if modehook.has_hook(back) != keep_block:
         raise mk.Refused("%s %s the mode hook after the removal"
                          % (mon_path, "lost" if keep_block else "still carries"))
-    mk.write_p2_sidecar(card)
     return sorted(n for n in present if n in dict(ALL_FILES) or n.endswith(ASSET_SUFFIXES) or scene_name_ok(n))
 
 

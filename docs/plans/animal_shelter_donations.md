@@ -124,7 +124,86 @@ answered, so a dead webhook never slows or fails an entry.
 URL is in `config.py`, the chip shows no total and an entry is kept locally
 with a toast saying so.
 
+## Redesign with a dot-matrix display (PAD-2307)
+
+Once the tally passed $500 the window was rebuilt to invite more reports. The
+functions did not change: the total, the milestones, Top places, the map,
+Recent, All donations, the confirm step, Yours with take-back, the hold note
+over $299, the offline note, Refresh and Star on GitHub are all still there,
+and the Worker is untouched.
+
+**Layout.** Two columns. Left: the display, the goal card (total, count,
+what is left to the next milestone, the milestone track) and the proof
+(Recent, Top places, the map). Right: the pitch, the form with quick amounts
+and one big button, the "No money changes hands here." note in full, and
+Yours. Under 980 px it is one column and the form comes straight after the
+goal card, before the lists.
+
+**The display** (`webui/static/js/shellx_dmd.js`) is a 128 x 32 amber
+dot-matrix in the style of a 1990s pinball machine: four brightness steps,
+drawn on a canvas at 20 frames a second, the same in the light and dark
+themes. It plays four shows:
+
+| Show | When | What plays |
+|---|---|---|
+| attract | the window is idle | total counting up, next goal with the pets chasing a bone, last milestone, top place, latest gift, "Did you give?" |
+| celebrate | once per install, the first time the window opens after a milestone falls | stripe wipe, the figure flashing, the pets running under "MILESTONE REACHED", rosette and trophy |
+| confirm | the "Is that right?" step is up | the amount about to be added |
+| thanks | an entry was just added | "THANK YOU" with hearts, then the amount as a jackpot |
+
+The install remembers the milestone it has cheered in the donations cache
+(`cheered`), set by the `shellx.donations_cheered` call when the show
+starts. `core.donations.view()` hands the page `newest`, `cheer`,
+`to_go_text` and `to_go_amount`.
+
+The words on the display are English capitals from a 5 x 7 font, as on a
+real machine. The canvas carries a label that says the same thing in a
+sentence, and that label is translated. Big figures are the app's own font
+snapped to dots. With motion off (the system setting, or a scripted page) the
+display holds one finished frame of the show.
+
+**The art** comes from the local image generator, never drawn by code. The
+jobs are in `scripts/pad2307_art_jobs.json`: every prompt shares one style
+("bold black and white cartoon mascot art, very thick black outlines ...
+1990s arcade game sprite look") and one description of each pet, with only
+the pose words changed, on a green chroma-key background. Seeds picked:
+pup walk 22, pup run 22, cat walk 24, pets 74, hug 52, pup face 83, cat face
+82, rosette 32, trophy 32, house 92, heart / paw / star / bone 41.
+`scripts/pad2307_dmd_art.py` keys out the green and shrinks each pick to a
+strip of dot cells (white to full, grey to mid, black to dim), written to
+`webui/static/img/donate/` as 14 small PNGs, under 5 KB in all. Nothing else
+ships: no full-size pictures.
+
+`scripts/shot_pad2307.py` takes the proof shots against a fake service;
+`--motion` records the display.
+
 ## Later
 
 - A raised-over-time sparkline once there are a few months of entries.
 - A Discord post when a milestone falls (the triage bot can poll the summary).
+
+### Attract show, controls and looks (PAD-2307, later rounds)
+
+While nobody has done anything the display turns through an attract show,
+the way a 90s machine does: the total, the next goal, GRAND CHAMPION (the
+place given the most), HIGH SCORES (places 2 to 4), the pets finding each
+other, the newest milestone, the latest gift, FREE PLAY (no money is taken
+here) and the ask.  A screen with nothing to say is skipped.
+
+Under the display: previous and next, a pip for each screen (click one to go
+to it), pause, and a click on the display itself goes to the next screen.
+A paused display holds its picture; the celebration and the thank-you still
+play.  When the app holds still there is no pause button, the screens are
+single frames, and a celebration frame makes way after six seconds.
+
+The look switch offers three ways to draw the same scenes, kept in
+`localStorage` (`pad.donate.look`):
+
+| Look | What it is |
+| --- | --- |
+| Amber | 128 x 32 amber dots, four steps (the default) |
+| Color | the same dots; every sprite and each kind of text has a three-step palette (`INK`, `SPRITE_INK` in `shellx_dmd.js`) |
+| LCD | the same scene calls drawn smooth by `LcdBuf`: the generator's pictures at six times the dot cells (`static/img/donate/lcd/`, written by `scripts/pad2307_dmd_art.py`), tinted with the sprite's palette, and the app's font |
+
+A new scene works in all three looks as long as it only draws through the
+buffer's calls (`blit`, `text`, `ctext`, `rtext`, `line`, `big`, `twinkles`).

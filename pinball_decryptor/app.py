@@ -606,6 +606,8 @@ class App:
             initial_report=s.get("report") or {},
             on_report_change=self._on_report_change,
             on_ui_zoom_change=self._on_ui_zoom_change,
+            on_running_change=self._early_running,
+            on_picks_listed=self._early_poke,
             initial_language=s.get("ui_language"),
             on_language_change=self._on_language_change,
         )
@@ -636,6 +638,7 @@ class App:
         else:
             self.window.show_picker()
         self._session_started = True
+        self._early_start()
         self._poll_queue()
         # Compose (not overwrite) the title: the manufacturer restore above
         # may already have detected the saved card and set its caption —
@@ -793,6 +796,10 @@ class App:
         #
         # Nothing below changes anything this writes, so first costs nothing.
         self._save_session_state()
+        try:
+            self._early_stop()
+        except Exception:
+            pass
         # Stop any preview that's still playing -- an ffplay child is a
         # separate OS process and keeps playing the sound after the window
         # is gone unless we kill it first.
@@ -6225,6 +6232,81 @@ class App:
                 frozenset(r for r in (saved.get("image_keep_size") or ())
                           if r in assignments))
 
+    # ------------------------------------------------------------------
+    # PAD-2278: picks are converted before the build asks for them
+    # ------------------------------------------------------------------
+    def _early_start(self):
+        """The worker that does it (webui/early_convert.py), and what tells
+        it to look."""
+        from .core import staged_changes
+        from .webui.early_convert import EarlyConverter
+        self._early = EarlyConverter(self.root, self._early_job,
+                                     self.window.emulator_up)
+        staged_changes.watch(self._early.poke)
+
+    def _early_stop(self):
+        early = getattr(self, "_early", None)
+        if early is not None:
+            from .core import staged_changes
+            staged_changes.unwatch(early.poke)
+            early.close()
+
+    def _early_poke(self):
+        early = getattr(self, "_early", None)
+        if early is not None:
+            early.poke()
+
+    def _early_running(self, running):
+        early = getattr(self, "_early", None)
+        if early is not None:
+            early.set_running(running)
+
+    def _early_paused(self):
+        """Held around whatever writes the project's own files."""
+        import contextlib
+        early = getattr(self, "_early", None)
+        return contextlib.nullcontext() if early is None else early.pause()
+
+    def _early_job(self):
+        """The open project's picks, for the worker; on the window's loop.
+        A kind whose tab has not listed this folder yet is left out."""
+        from .core import staged_changes
+        from .webui.early_convert import Job
+        folder = (self.window.write_assets_var.get() or "").strip()
+        if not folder or not os.path.isdir(folder) or not self._current_mfr:
+            return None
+        saved = staged_changes.load(folder) or {}
+        options = [v for k, v in sorted(saved.items())
+                   if k not in ("audio", "video", "image")]
+        options.append(self._audio_level_rule())
+        stagings, facts = {}, {}
+        for kind, pending, staging in (
+                ("audio", self.window.pending_audio_assignments,
+                 self._audio_staging),
+                ("video", self.window.pending_video_assignments,
+                 self._video_staging),
+                ("image", self.window.pending_image_assignments,
+                 self._image_staging)):
+            pend = pending(folder)
+            if pend:
+                stagings[kind] = (lambda s=staging, p=pend: s(folder, pend=p))
+                facts[kind] = list(pend[1:]) + options
+            elif not saved.get(kind):
+                stagings[kind] = None
+        return Job(folder, stagings, facts, self._colour_on_display())
+
+    def _use_converted_ahead(self, kind, assets_dir, staging, cancel_cb=None):
+        """Put what was converted ahead over its slots, just before the
+        staging that would convert it (and that then keeps it)."""
+        from .core import colour_profile, convert_ahead
+        n = convert_ahead.adopt(kind, assets_dir, staging,
+                                colour_profile.active(assets_dir),
+                                cancel_cb=cancel_cb)
+        if n:
+            self.msg_queue.put(LogMsg(
+                f"{n} of them {'was' if n == 1 else 'were'} already "
+                f"converted while you worked.", "info"))
+
     def _stage_pending_audio(self, assets_dir, progress_cb=None):
         """Convert + write the user's assigned replacement tracks over the
         matching files in *assets_dir* (so the Write pipeline that follows
@@ -6234,43 +6316,21 @@ class App:
         replacements were assigned for this folder, *staged* how many landed on
         disk, *failures* a list of ``(label, error)``.  ``(0, 0, [])`` when
         nothing is assigned for this folder."""
-        pend = (self.window.pending_audio_assignments(assets_dir)
-                or self._sidecar_pending(assets_dir, "audio"))
-        if not pend:
+        staging = self._audio_staging(assets_dir)
+        if not staging:
             return (0, 0, [])
-        slots_by_rel, assignments, trim, keep_full = pend
-        if trim and self.window._audio_grow_active():
-            # A longer replacement is the engine's to place: it grows the
-            # sound bank, or, when this write can't, fits the clip to its slot
-            # itself (and pads a shorter one).  Trimming it here first threw
-            # away the very part the growth was for, so a whole song assigned
-            # to a 38 s music loop still went on the card at 38 s with the
-            # option ticked (PAD-174).
-            trim = False
+        assignments = staging["assignments"]
         from .core.audio_slots import stage_replacements
         log_cb = lambda t, l="info": self.msg_queue.put(LogMsg(t, l))
         self.msg_queue.put(LogMsg(
             f"Applying {len(assignments)} audio replacement(s) to the "
             f"assets folder...", "info"))
         try:
-            # PAD-1774: each sound's EQ, as the Replace Audio tab saved it
-            from .core import staged_changes as _sc
-            sidecar = _sc.load(assets_dir) or {}
-            eqs = sidecar.get("audio_eq") or {}
-            levels, rule = None, None
-            mfr = getattr(self, "_current_mfr", None)
-            if mfr is not None and getattr(mfr.capabilities,
-                                           "audio_level_at_staging", False):
-                # PAD-2124: these makers' games play the staged file as it
-                # is, so it is leveled here, as a Stern encoder levels it
-                from .plugins.stern import audio_profiles as _APr
-                levels, eqs = _APr.shown_set(sidecar)
-                rule = self._audio_level_rule()
-            staged, failures = stage_replacements(
-                slots_by_rel, assignments, trim_to_length=trim, log_cb=log_cb,
-                assets_dir=assets_dir, keep_full_rels=keep_full,
-                eq_by_rel=eqs, progress_cb=progress_cb,
-                level_by_rel=levels, level_rule=rule)
+            with self._early_paused():
+                self._use_converted_ahead("audio", assets_dir, staging)
+                staged, failures = stage_replacements(
+                    log_cb=log_cb, assets_dir=assets_dir,
+                    progress_cb=progress_cb, **staging)
             self.msg_queue.put(LogMsg(
                 f"Applied {staged} audio replacement(s)."
                 + (f"  {len(failures)} could not be converted (see above)."
@@ -6287,6 +6347,40 @@ class App:
             self.msg_queue.put(LogMsg(
                 f"Audio replacement failed: {e}", "error"))
             return (len(assignments), 0, [("audio replacements", str(e))])
+
+    def _audio_staging(self, assets_dir, pend=None):
+        """:meth:`_video_staging` for the sounds, or ``None``.  *pend*: the
+        tab's own answer when the caller has it (PAD-2278)."""
+        if pend is None:
+            pend = (self.window.pending_audio_assignments(assets_dir)
+                    or self._sidecar_pending(assets_dir, "audio"))
+        if not pend:
+            return None
+        slots_by_rel, assignments, trim, keep_full = pend
+        if trim and self.window._audio_grow_active():
+            # A longer replacement is the engine's to place: it grows the
+            # sound bank, or, when this write can't, fits the clip to its slot
+            # itself (and pads a shorter one).  Trimming it here first threw
+            # away the very part the growth was for, so a whole song assigned
+            # to a 38 s music loop still went on the card at 38 s with the
+            # option ticked (PAD-174).
+            trim = False
+        # PAD-1774: each sound's EQ, as the Replace Audio tab saved it
+        from .core import staged_changes as _sc
+        sidecar = _sc.load(assets_dir) or {}
+        eqs = sidecar.get("audio_eq") or {}
+        levels, rule = None, None
+        mfr = getattr(self, "_current_mfr", None)
+        if mfr is not None and getattr(mfr.capabilities,
+                                       "audio_level_at_staging", False):
+            # PAD-2124: these makers' games play the staged file as it
+            # is, so it is leveled here, as a Stern encoder levels it
+            from .plugins.stern import audio_profiles as _APr
+            levels, eqs = _APr.shown_set(sidecar)
+            rule = self._audio_level_rule()
+        return dict(slots_by_rel=slots_by_rel, assignments=assignments,
+                    trim_to_length=trim, keep_full_rels=keep_full,
+                    eq_by_rel=eqs, level_by_rel=levels, level_rule=rule)
 
     def _audio_level_rule(self):
         """PAD-2124: how staging levels replacements, from the Advanced Audio
@@ -6328,7 +6422,9 @@ class App:
         options = {k: v for k, v in staging.items()
                    if k not in ("slots_by_rel", "assignments")}
         try:
-            with self._colour_assets_scope():
+            with self._early_paused(), self._colour_assets_scope():
+                self._use_converted_ahead("video", assets_dir, staging,
+                                          cancel_cb)
                 staged, failures = stage_replacements(
                     staging["slots_by_rel"], assignments, log_cb=log_cb,
                     cancel_cb=cancel_cb, progress_cb=progress_cb, **options)
@@ -6353,13 +6449,15 @@ class App:
                 f"Video replacement failed: {e}", "error"))
             return (len(assignments), 0, [("video replacements", str(e))])
 
-    def _video_staging(self, assets_dir):
+    def _video_staging(self, assets_dir, pend=None):
         """What staging *assets_dir*'s videos is: the keyword arguments of
         :func:`core.video_slots.stage_replacements` (all but its callbacks),
         or ``None`` when there is nothing to stage.  One answer for the
-        staging and for the count of it before it starts (PAD-489)."""
-        pend = (self.window.pending_video_assignments(assets_dir)
-                or self._sidecar_pending(assets_dir, "video"))
+        staging and for the count of it before it starts (PAD-489).
+        *pend*: the tab's own answer when the caller has it (PAD-2278)."""
+        if pend is None:
+            pend = (self.window.pending_video_assignments(assets_dir)
+                    or self._sidecar_pending(assets_dir, "video"))
         if not pend:
             return None
         slots_by_rel, assignments, trim, no_conversion, asis = pend[:5]
@@ -6415,12 +6513,13 @@ class App:
                     length_overrides=lengths,
                     **({"sizes": sizes} if sizes else {}))
 
-    def _image_staging(self, assets_dir):
+    def _image_staging(self, assets_dir, pend=None):
         """:meth:`_video_staging` for the pictures: ``slots_by_rel``,
         ``assignments`` and ``keep_size``, or ``None``."""
-        pend = (self.window.pending_image_assignments(assets_dir)
-                or self._sidecar_pending(assets_dir, "image")
-                or self._stock_colour_pending(assets_dir))
+        if pend is None:
+            pend = (self.window.pending_image_assignments(assets_dir)
+                    or self._sidecar_pending(assets_dir, "image")
+                    or self._stock_colour_pending(assets_dir))
         if not pend:
             return None
         # Pictures the user kept at their own size (PAD-154); the Write
@@ -6448,7 +6547,9 @@ class App:
             f"Applying {len(assignments)} image replacement(s) to the "
             f"assets folder...", "info"))
         try:
-            with self._colour_assets_scope():
+            with self._early_paused(), self._colour_assets_scope():
+                self._use_converted_ahead("image", assets_dir, staging,
+                                          cancel_cb)
                 staged, failures = stage_replacements(
                     slots_by_rel, assignments, log_cb=log_cb,
                     assets_dir=assets_dir, keep_size=keep_size,
@@ -6507,14 +6608,16 @@ class App:
         apply it twice), so staging runs with it held off."""
         import contextlib
         from .core import colour_profile
+        return (colour_profile.forced(False) if self._colour_on_display()
+                else contextlib.nullcontext())
+
+    def _colour_on_display(self):
+        """Does the open maker's game correct its display by itself?"""
         mfr = self._current_mfr
         try:
-            on_display = bool(mfr is not None
-                              and mfr.colour_profile_on_display())
+            return bool(mfr is not None and mfr.colour_profile_on_display())
         except Exception:                               # noqa: BLE001
-            on_display = False
-        return (colour_profile.forced(False) if on_display
-                else contextlib.nullcontext())
+            return False
 
     def stage_pending_replacements(self, assets_dir, cancel_cb=None,
                                    progress_cb=None, confirm_cb=None,
@@ -6587,17 +6690,27 @@ class App:
         """PAD-489: what staging :meth:`_video_staging`'s *video* and
         :meth:`_image_staging`'s *image* comes to, counted as the staging
         will see it (under the same colour scope), nothing written."""
-        from .core import image_slots, video_slots
+        from .core import (colour_profile, convert_ahead, image_slots,
+                           video_slots)
         from .core.staging_work import Work
         clips, coloured, pictures = {}, frozenset(), 0
         try:
             with self._colour_assets_scope():
                 if video:
                     clips, coloured = video_slots.conversions_due(**video)
+                    # PAD-2278: those wait converted, only to be moved in
+                    done = convert_ahead.ready(
+                        "video", assets_dir, video,
+                        colour_profile.active(assets_dir))
+                    clips = {r: n for r, n in clips.items() if r not in done}
+                    coloured = frozenset(coloured) - done
                 if image:
                     pictures = image_slots.pictures_due(
                         image["slots_by_rel"], image["assignments"],
                         assets_dir=assets_dir, keep_size=image["keep_size"])
+                    pictures -= len(convert_ahead.ready(
+                        "image", assets_dir, image,
+                        colour_profile.active(assets_dir)))
         except Exception:                               # noqa: BLE001
             log.exception("counting the staging")
         return Work(clips=clips, coloured=coloured, pictures=pictures)
@@ -6678,7 +6791,8 @@ class App:
             pass
         # 2) Instant snapshot restores (the common, going-forward case).
         try:
-            instant = len(staged_originals.revert_all(assets_dir))
+            with self._early_paused():
+                instant = len(staged_originals.revert_all(assets_dir))
         except Exception:
             instant = 0
 
@@ -6716,7 +6830,8 @@ class App:
             # as Revert all: every Replace tab drops what else it holds of the sidecar
             self.window.clear_replace_assignments(assets_dir)
         try:
-            instant = len(project_reset.restore_snapshots(assets_dir, kinds))
+            with self._early_paused():
+                instant = len(project_reset.restore_snapshots(assets_dir, kinds))
         except Exception:
             instant = 0
         for line in said:
@@ -9760,6 +9875,7 @@ class App:
         self._settings["audio_advanced"] = dict(cfg or {})
         self._apply_audio_advanced_env(cfg)
         self._save_settings()
+        self._early_poke()
 
     #: Settings key for the Write tab's "grow the game program for longer
     #: text" option (the old spike2 longer program text notes).  Default ON.

@@ -85,7 +85,7 @@ def test_probe_never_raises_on_a_missing_ffmpeg(tmp_path):
     assert pe.probe("ffmpeg", "no-such-encoder") is False
 
 
-def test_card_encoders_stay_x264():
+def test_card_encoders_default_to_x264():
     from pinball_decryptor.core import video
     assert video._ENCODERS["h264"][0][:2] == ["-c:v", "libx264"]
 

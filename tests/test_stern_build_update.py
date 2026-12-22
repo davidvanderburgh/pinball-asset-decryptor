@@ -720,13 +720,13 @@ def test_a_last_build_that_cannot_be_updated_says_why(monkeypatch, tmp_path,
     """A new name used to build from the original without a word when the
     last build couldn't be updated; now the reason is said first."""
     got, asked, _ = _explain(monkeypatch, tmp_path, ["v1.raw"],
-                             {"v1.raw": "the last build here carried modes"},
+                             {"v1.raw": "a multi-boot card is built whole"},
                              ok)
     assert got == ("" if ok else None)
     (title, text), = asked
     assert title == "Build the new file from the original?"
     assert ("Your last build of this project, v1.raw, can't be updated into "
-            "the new file, because the last build here carried modes."
+            "the new file, because a multi-boot card is built whole."
             in text)
     assert ("v3.raw will be built from the original, which takes longer. "
             "v1.raw is kept as it is." in text)
@@ -755,15 +755,15 @@ def test_no_prompt_without_an_earlier_build(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("lang,want", [
     ("de", "Ihr letzter Build dieses Projekts, v1.raw, kann nicht in die "
-           "neue Datei aktualisiert werden: Der letzte Build hier enthielt "
-           "Modi."),
+           "neue Datei aktualisiert werden: eine Multi-Boot-Karte wird "
+           "komplett neu erstellt."),
     ("fr", "Votre dernière génération de ce projet, v1.raw, ne peut pas"),
     ("es", "Tu última compilación de este proyecto, v1.raw, no se puede")])
 def test_the_reason_note_is_translated(lang, want):
     from pinball_decryptor.webui.i18n import translator
     tr = translator(lang)
     got = tr("Your last build of this project, v1.raw, can't be updated "
-             "into the new file, because the last build here carried modes.")
+             "into the new file, because a multi-boot card is built whole.")
     assert want in got
     assert tr("Build the new file from the original?") != (
         "Build the new file from the original?")

@@ -56,6 +56,8 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 
+from ...core import build_encoder
+
 #: the project sidecar's key
 STAGED_KEY = "attract_items"
 #: items a card may carry (pad_mode_runtime.c AIT_ITEMS) and game pages that may take them (AIT_ANCHORS)
@@ -1361,6 +1363,8 @@ def _stage(project, rel, info, src, out, cancel=None):
     try:
         st = os.stat(out)
         kept[key] = {"recipe": recipe, "size": st.st_size, "mtime_ns": st.st_mtime_ns}
+        if build_encoder.made_by(detail):
+            kept[key]["enc"] = "gpu"
     except OSError:
         kept.pop(key, None)
     _staged_save(project, kept)
@@ -1383,6 +1387,8 @@ def _staged_kept(project):
 
 def _staged_fresh(entry, recipe, out):
     if not isinstance(entry, dict) or entry.get("recipe") != recipe:
+        return False
+    if not build_encoder.usable_entry(entry):
         return False
     try:
         st = os.stat(out)

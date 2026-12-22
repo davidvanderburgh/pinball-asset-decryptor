@@ -246,8 +246,11 @@ _SHOT_MAX = 32
 from .. import compat
 from ..find_originals import FindOriginalsMixin
 from ..live_extract import WAITING, LiveExtractMixin
+from ..song_cut import SongCutMixin
+from ..split_song import SplitSongMixin
 from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
+from ..voice_studio import VoiceStudioMixin
 
 #: The tail the count line wears while the change diff runs.
 _CHANGE_SCAN_NOTE = "  ·  still checking…"
@@ -460,7 +463,8 @@ class _ProfileButton:
     pack_forget = pack
 
 
-class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, TabService):
+class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, VoiceStudioMixin,
+               TabService):
     _tc_kind = "sound"                # PAD-1279: a TEST tick puts the row on the test card
 
     def _tc_project(self):
@@ -721,6 +725,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, TabService):
     # ------------------------------------------------------------------
     def on_manufacturer(self, mfr):
         caps = mfr.capabilities
+        self.voice_close()
+        self.cut_close()
         self._watch_assets()
         # the Tk apply_manufacturer's clean slate
         self._slots = []
@@ -800,7 +806,10 @@ class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, TabService):
         self._update_clear_all()
 
     def on_close(self):
+        self._split_quit()
         self.stop_all_preview_playback()
+        self.voice_close()
+        self.cut_close()
         try:
             from .. import audio_media
             audio_media.cleanup()
@@ -1289,6 +1298,9 @@ class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, TabService):
             if not (quiet and self._sel and self._sel[0] in self._row_index):
                 self._select_first_row()
         self._start_change_scan()
+        listed = getattr(self.window, "picks_listed", None)
+        if listed is not None:
+            listed()
         self._probe_metadata_async(scan_id)
         # PAD-1068: the Expression lights songs are this scan's; however long it took
         announce = getattr(self.window, "audio_scanned", None)
@@ -1548,12 +1560,13 @@ class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, TabService):
         def _drain():
             if self._scan_id != scan_id:
                 return
-            for _ in range(500):
-                try:
-                    rel, info = q.get_nowait()
-                except queue_mod.Empty:
-                    break
-                self._apply_meta(scan_id, rel, info)
+            with self.row_batch("rows"):
+                for _ in range(500):
+                    try:
+                        rel, info = q.get_nowait()
+                    except queue_mod.Empty:
+                        break
+                    self._apply_meta(scan_id, rel, info)
             if not (done.is_set() and q.empty()):
                 self._after(100, _drain)
 
@@ -4188,6 +4201,11 @@ class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, TabService):
             path = path[0] if path else ""
             if not path:
                 return False
+        self._assign_file(rel, path)
+        return True
+
+    def _assign_file(self, rel, path):
+        """*path* is *rel*'s replacement now, and *rel* the sound shown."""
         self._assign[rel] = path
         self._save_staged_changes()
         self.log("Replace Audio: %s ← %s" % (rel, os.path.basename(path)),
@@ -4198,7 +4216,6 @@ class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, TabService):
             self._load_rep_pane(rel)
         else:
             self._on_select(None)
-        return True
 
     @rpc
     def toggle_flag(self, rel, which):
@@ -4236,10 +4253,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, TabService):
             elif not on and r in self._cut_rels:
                 self._cut_rels.remove(r)
         self._save_staged_changes()
-        for r in rels:
-            i = self._row_index.get(r)
-            if i is not None:
-                self.patch_item("rows", i, cut=on)
+        at = [self._row_index.get(r) for r in rels]
+        self.patch_items("rows", {i: {"cut": on} for i in at if i is not None})
         if self._current_rel in rels and self._assign.get(self._current_rel):
             self._load_rep_pane(self._current_rel)
         self._memory_soon()
@@ -4639,7 +4654,9 @@ class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, TabService):
         items = [{"label": "Play original", "action": "play_orig",
                   "icon": "play"},
                  {"label": "Choose replacement…", "action": "choose",
-                  "icon": "file"}]
+                  "icon": "file"},
+                 {"label": "Voice studio…", "action": "voice",
+                  "icon": "mic"}]
         if _nmem.split_decode_name(os.path.basename(rel)):
             items.append({"label": "Properties…  (name / type / comment)",
                           "action": "props", "kbd": "F2", "icon": "edit"})
@@ -4654,6 +4671,10 @@ class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, TabService):
         if has_assignment:
             items.append({"label": "Play replacement", "action": "play_rep",
                           "icon": "play"})
+        items.append({"label": "Use part of a song…", "action": "part",
+                      "icon": "audio"})
+        items.append({"label": "Split vocals and music…", "action": "split",
+                      "icon": "music"})
         siblings = self._dup_siblings(rel)
         if has_assignment and siblings:
             items.append({"label": "Apply to all %d copies of this sound"
@@ -4729,6 +4750,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, TabService):
             self._load_track(rel, autoplay="orig")
         elif action == "choose":
             return self.choose(rel)
+        elif action == "voice":
+            return {"open": "voice", "data": self.voice_open(rel)}
         elif action == "props":
             return {"open": "props", "data": self.props_info(rel)}
         elif action == "shot_here":                  # PAD-945: this sound, on a shot of a game mode
@@ -4743,6 +4766,10 @@ class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, TabService):
                     "Assign a replacement to this slot first.")
                 return False
             self._load_track(rel, autoplay="rep")
+        elif action == "part":
+            return {"open": "cut", "data": self.cut_open(rel)}
+        elif action == "split":
+            return self._split_open(rel)
         elif action == "fanout":
             self._fanout_to_copies(rel)
         elif action == "revert":

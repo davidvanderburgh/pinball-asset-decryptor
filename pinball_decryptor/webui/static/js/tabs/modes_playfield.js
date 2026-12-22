@@ -9,7 +9,7 @@
 // PAD-614: it is also every view's shot picker: beside each shot's list in a block, a button opens the same picture
 // and a click on an insert picks its shot (or, for a Light block, the light itself).
 
-import { html, useEffect, useRef, useState, Button, Note, tip, cx, call, openMenu } from "../core/ui.js";
+import { html, useEffect, useRef, useState, Button, Note, tip, cx, Twist, call, openMenu } from "../core/ui.js";
 import { Script, useEd, pickers } from "./modes_blocks.js";
 import { lights, names, usedShots, hatWords, countBlocks, isJjp } from "./modes_views.js";
 
@@ -64,7 +64,7 @@ function RuleRow({ sc, si, n, ed, open, onToggle }) {
   const k = countBlocks(sc);
   return html`<div class=${cx("pf-rule", open && "open")}>
     <button type="button" class="pf-rule-h" aria-expanded=${open ? "true" : "false"} onClick=${onToggle}>
-      <span class="pf-rule-k">${open ? "▾" : "▸"}</span><span>${hatWords(sc.hat, ed.ch)}</span>
+      <span class="pf-rule-k"><${Twist} open=${open} /></span><span>${hatWords(sc.hat, ed.ch)}</span>
       <span class="small muted">${k === 1 ? "1 block" : `${k} blocks`}</span></button>
     ${open ? html`<${Script} s=${sc} si=${si} n=${n} ed=${ed} />` : null}
   </div>`;
@@ -102,10 +102,18 @@ function Field({ pf, lit, pick, onPick, used, cls }) {
 
 export function PlayfieldView({ c, pg }) {
   const ch = (c.blocks || {}).choices || {};
-  const ed = useEd(pg, ch);
+  const base = useEd(pg, ch);
   const { prog } = pg;
   const pf = usePlayfield(c.slug, true, ch.playfield_rpc || c.playfield_rpc);
   const [open, setOpen] = useState({});
+  // PAD-2306: the open rules are kept by their place, so each follows its rule when one is copied, moved or taken out
+  const follow = (to, more = {}) => setOpen((o) => ({ ...Object.fromEntries(Object.entries(o).map(([k, v]) => [to(Number(k)), v])), ...more }));
+  const ed = {
+    ...base,
+    duplicateScript: (si) => { base.duplicateScript(si); follow((k) => (k > si ? k + 1 : k), { [si + 1]: true }); },
+    moveScript: (si, dir) => { base.moveScript(si, dir); follow((k) => (k === si ? si + dir : k === si + dir ? si : k)); },
+    removeScript: (si) => { base.removeScript(si); follow((k) => (k === si ? -1 : k > si ? k - 1 : k), { [-1]: false }); },
+  };
   const shots = c.shots || ch.shots || [];          // PAD-2041: a maker's mode, its own shots (all switches in ch)
   const used = usedShots(prog);
   const [pick, setPick] = useState(() => ({ kind: "shot", name: shots.find((n) => used.has(n)) || shots[0] || "" }));

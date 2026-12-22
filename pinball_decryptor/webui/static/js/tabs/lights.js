@@ -19,6 +19,7 @@
 
 import { html, Roll, useEffect, useRef, useState, PageHead, Card, Button, Field, Select, Check, Chip, Note, Empty, Spinner,
          tip, cx, call, openMenu, mediaUrl } from "../core/ui.js";
+import { SkelBody } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 import { compileStep, showColours, gameColour, recColour, CX_REC, srcOf } from "./cabfx.js";
 
@@ -445,7 +446,7 @@ export default function LightsTab() {
       onClick=${() => call("lights.try_it")}>Run in emulator<//>
   <//>`;
   if (s.reading && !(s.lights || []).length) {
-    return html`<div class="page xl-page">${head}<div class="row"><${Spinner} /><span class="muted">Reading the cabinet's lights off the card…</span></div></div>`;
+    return html`<div class="page xl-page">${head}<${SkelBody} ns="lights" text="Reading the cabinet's lights off the card…" /></div>`;
   }
   if (!s.available) {
     return html`<div class="page xl-page">${head}<${Empty} title=${s.addable ? "No expression lights of its own" : "Nothing to light here"}

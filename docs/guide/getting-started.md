@@ -12,8 +12,8 @@ of each common job: installing, extracting a card, swapping a song, a
 video, a picture or the game's text, building and flashing, writing an
 image to an SD card, a multi-boot card, trying it in the emulator and
 moving your mods to a new game version. It opens by itself the first time
-the app starts. To open it again, press **?** in the top bar and pick
-**Getting started**.
+the app starts. To open it again, press **Getting started**
+in the top bar.
 
 **What you need:**
 
@@ -117,6 +117,6 @@ original card back in (or flash your backup image onto a card).
 - **Other manufacturers** follow the same four steps (pick, extract,
   replace, write); what each one can change is in [Supported
   manufacturers](manufacturers.md).
-- The **?** menu in the top bar has **Tips for this tab** on every tab.
+- The **?** in the top bar opens the tips for the tab you are on.
 
 The full tour of every tab is [Using the app](using-the-app.md).

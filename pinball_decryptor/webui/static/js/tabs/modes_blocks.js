@@ -18,11 +18,13 @@
 // step, a run of typing or dragging in one box is one step, and Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z
 // work them as on the Color profile tab (a text box keeps its own undo).
 
-import { html, useEffect, useRef, useState, Button, Field, Select, Check, Note, Icon, tip, cx, call,
+import { html, useEffect, useRef, useState, Button, Field, Select, Check, Note, Icon, tip, cx, Twist, call,
          openMenu, pageZoom } from "../core/ui.js";
+import { keepOrder, nextSort, sortedOrder } from "../core/colsort.js";
 import { PlayButton } from "./modes_dialogs.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { paletteTip, paletteHelp } from "./modes_palette_help.js";   // PAD-2195: a tooltip of its own for each block
+import { onBits, bitTruth, pickTruth } from "./modes_views.js";   // PAD-2267: a check of bits is true or false
 
 const WHEN = [["any", "any time"], ["idle", "while it is not running"], ["running", "while it runs"]];
 const SPARE_CLOSED = [["low", "reads low when closed"], ["high", "reads high when closed"]];   // PAD-826
@@ -40,6 +42,7 @@ const LIT_INSERTS_MAX = 8;                                        // PAD-521: bl
 const OPS = [["+", "+"], ["-", "−"], ["*", "×"], ["/", "÷"],
   ["&", "AND"], ["|", "OR"], ["^", "XOR"], ["&~", "AND NOT"], ["<<", "<<"], [">>", ">>"]];   // PAD-2267: bits (core/block_change.py)
 const CMPS = [["<", "<"], ["<=", "≤"], ["=", "="], ["!=", "≠"], [">=", "≥"], [">", ">"]];
+const TRUTHS = [["true", "is true"], ["false", "is false"]];   // PAD-2267: after bits, saved as != 0 and = 0
 const SCOOP_WHICH = [["next", "the next ball"], ["every", "every ball"]];   // PAD-395
 const HOLD_CLOCK = [["", "its clock runs"], ["wait", "its clock waits until it lets go"]];   // PAD-621 (block_modes.HOLD_CLOCK)
 const DEVICE_KEEP = [["hold", "keeps every ball that lands"], ["let_go", "lets its balls go"]];   // PAD-1406
@@ -60,8 +63,10 @@ const MERGE_MS = 1000;        // the same box changed again within this is the s
 const CHANGE_HOWS = [["add", "up by"], ["sub", "down by"], ["mul", "times"], ["div", "divided by"],
   ["and", "AND with"], ["or", "OR with"], ["xor", "XOR with"], ["clear", "clear bits"], ["shl", "shift left by"], ["shr", "shift right by"]];   // PAD-2267
 const TIP = {
+  grip: "Drag to move this block. Hold Ctrl (Option on a Mac) as you drop it to leave this one here and drop a copy.",   // PAD-2306
   changeHow: "What it does with the number. Up by adds it, down by takes it away, times multiplies by it. Divided by drops any fraction, so 7 divided by 2 is 3, and dividing by 0 gives 0. The rest work on bits, so one variable can remember many targets (worth 1, 2, 4, 8 and so on). OR with 4 marks the third target, clear bits 4 unmarks it, XOR with 4 flips it, AND with 4 keeps only that one.",
   opPick: "+ − × ÷ do sums. The rest work on bits, for a variable that remembers many targets (worth 1, 2, 4, 8 and so on). targets AND 4 is 0 until the third target is marked. OR marks, AND NOT unmarks, XOR flips. << and >> move every bit left or right.",
+  truePick: "Is true: at least one of the bits you check is on. Is false: none of them is. Or compare with a number: (targets AND 3) = 3 needs both of the first two targets.",
   meters: "Bars it shows while it runs, each filled with a value out of the most it can be (a health bar per character, an energy meter), its label over it. Up to four, down the right edge of the screen. Hidden under the game's own displays and gone at its end.",
   meterNumbers: "Show the value and its most after the label: CYCLOPS 3/5.",
   metersOff: "This card's game cannot take a mode's screens, so its meters would not show: the mode runs the same without them.",
@@ -577,6 +582,11 @@ function X({ onClick, title = "Take this block out" }) {
   return html`<button type="button" class="bk-x" aria-label=${title} ...${tip(title)}
     onClick=${(e) => { e.stopPropagation(); onClick(); }}>×</button>`;
 }
+// PAD-2306: the copy goes right under what it copies
+export function Dup({ onClick, title }) {
+  return html`<button type="button" class="bk-x bk-dup" aria-label=${title} ...${tip(title)}
+    onClick=${(e) => { e.stopPropagation(); onClick(); }}><${Icon} name="copy" /></button>`;
+}
 
 // ------------------------------------------------------------------ values and conditions
 // A slot: empty, it is a hole to drop a value into (or press for a menu); filled, the value's
@@ -636,8 +646,9 @@ function Val({ e, path, ed }) {
 function Cond({ e, path, ed }) {
   switch (e.k) {
     case "cmp": return html`<${Slot} kind="num" value=${e.a} path=${[...path, "a"]} ed=${ed} />
-      <${Pick} value=${e.op} options=${CMPS} width=${54} onChange=${(v) => ed.set([...path, "op"], v)} />
-      <${Slot} kind="num" value=${e.b} path=${[...path, "b"]} ed=${ed} />`;
+      ${onBits(e.a) ? html`<${Pick} value=${bitTruth(e) || e.op} options=${[...TRUTHS, ...CMPS]} width=${bitTruth(e) ? 90 : 54} title=${TIP.truePick} onChange=${(v) => ed.set(path, pickTruth(e, v))} />`
+        : html`<${Pick} value=${e.op} options=${CMPS} width=${54} onChange=${(v) => ed.set([...path, "op"], v)} />`}
+      ${bitTruth(e) ? null : html`<${Slot} kind="num" value=${e.b} path=${[...path, "b"]} ed=${ed} />`}`;
     case "and": case "or": return html`<${Slot} kind="bool" value=${e.a} path=${[...path, "a"]} ed=${ed} />
       <span class="bk-w b">${e.k}</span><${Slot} kind="bool" value=${e.b} path=${[...path, "b"]} ed=${ed} />`;
     case "not": return html`<span class="bk-w b">not</span><${Slot} kind="bool" value=${e.a} path=${[...path, "a"]} ed=${ed} />`;
@@ -873,15 +884,16 @@ function RowWarn({ list }) {
     onClick=${(e) => e.stopPropagation()}><${Icon} name=${bad ? "error" : "warn"} /></span>`;
 }
 // Scroll to a warning's first row and flash it.
-export function showRow(paths) {
+export function showRow(paths, block = "center") {
   const el = (paths || []).map((p) => document.querySelector(`[data-bk-path="${p.join("/")}"]`)).find(Boolean);
   if (!el) return;
-  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  el.scrollIntoView({ block, behavior: "smooth" });
   el.classList.remove("bk-flash"); void el.offsetWidth; el.classList.add("bk-flash");
   setTimeout(() => el.classList.remove("bk-flash"), 1600);
 }
-// A note at the top, with a way to its row when it is about one.  reveal opens the script the row is folded into.
-export function MarkNote({ text, kind, paths, reveal }) {
+// A note at the top, with a way to its row when it is about one.  reveal opens the script the row is folded into;
+// extra: another button after it (PAD-2304: Hide, Show again).
+export function MarkNote({ text, kind, paths, reveal, extra }) {
   const show = () => {
     if (!reveal) { showRow(paths); return; }
     reveal(paths);
@@ -889,7 +901,7 @@ export function MarkNote({ text, kind, paths, reveal }) {
   };
   const go = (paths || []).length ? html`<${Button} size="xs" kind="ghost" title="Scroll to the row this is about"
     onClick=${show}>Show the row<//>` : null;
-  return html`<${Note} kind=${kind} action=${go}>${text}<//>`;
+  return html`<${Note} kind=${kind} action=${extra ? html`<span class="bk-note-acts">${go}${extra}</span>` : go}>${text}<//>`;
 }
 export function notePaths(marks, text) {
   return (marks || []).filter((m) => m.text === text).flatMap((m) => m.paths || []);
@@ -898,8 +910,8 @@ export function notePaths(marks, text) {
 function Stmt({ b, path, ed }) {
   const [stack, i] = [path.slice(0, -1), path[path.length - 1]];
   // only the grip drags (a drag that starts in a box would steal its text selection)
-  const grip = html`<span class="bk-grip" draggable="true" aria-hidden="true" ...${tip("Drag to move this block")}
-    onDragStart=${(e) => { e.stopPropagation(); dragging = { from: stack, i }; e.dataTransfer.effectAllowed = "move";
+  const grip = html`<span class="bk-grip" draggable="true" aria-hidden="true" ...${tip(TIP.grip)}
+    onDragStart=${(e) => { e.stopPropagation(); dragging = { from: stack, i }; e.dataTransfer.effectAllowed = "copyMove";
       e.dataTransfer.setData("text/plain", "block"); const el = e.currentTarget.closest(".bk"); if (el) e.dataTransfer.setDragImage(el, 12, 12); }}
     onDragEnd=${() => { dragging = null; ed.setOver(null); }}>⋮⋮</span>`;
   if (b.op === "if") {
@@ -909,7 +921,7 @@ function Stmt({ b, path, ed }) {
         <${Slot} kind="bool" value=${b.cond} path=${[...path, "cond"]} ed=${ed} /><span class="bk-w">then</span>
         <span class="sp"></span>
         <${Check} checked=${Array.isArray(b.else)} label="else" onChange=${(on) => ed.set([...path, "else"], on ? (b.else || []) : null)} />
-        <${RowWarn} list=${warn} /><${X} onClick=${() => ed.remove(stack, i)} /></div>
+        <${RowWarn} list=${warn} /><${Dup} title="Duplicate this block" onClick=${() => ed.duplicate(stack, i)} /><${X} onClick=${() => ed.remove(stack, i)} /></div>
       <div class="bk-in"><${Stack} list=${b.then || []} path=${[...path, "then"]} ed=${ed} /></div>
       ${Array.isArray(b.else) ? html`<div class="bk-line bk-else"><span class="bk-w b">else</span></div>
         <div class="bk-in"><${Stack} list=${b.else} path=${[...path, "else"]} ed=${ed} /></div>` : null}
@@ -919,7 +931,7 @@ function Stmt({ b, path, ed }) {
   const warn = rowOf(ed, path);
   return html`<div class=${cx("bk", "bk-" + (STMT_CLASS[b.op] || "show"), warn.length && "bk-marked")} data-bk-path=${path.join("/")}>
     <div class="bk-line">${grip}<${StmtBody} b=${b} path=${path} ed=${ed} />
-      <span class="sp"></span><${RowWarn} list=${warn} /><${X} onClick=${() => ed.remove(stack, i)} /></div>
+      <span class="sp"></span><${RowWarn} list=${warn} /><${Dup} title="Duplicate this block" onClick=${() => ed.duplicate(stack, i)} /><${X} onClick=${() => ed.remove(stack, i)} /></div>
     ${b.op === "show" && b.show === "own" ? html`<${ShowSteps} steps=${b.steps || []} path=${[...path, "steps"]} ed=${ed} />` : null}
   </div>`;
 }
@@ -955,13 +967,17 @@ function ShowSteps({ steps, path, ed }) {
   </div>`;
 }
 
+// PAD-2306: a block dropped with Ctrl held (Option on a Mac) is copied, and the pointer says so on the way
+const copyKey = (e) => !!(e.ctrlKey || e.altKey);
+function dropCursor(e) { if (dragging && dragging.from) e.dataTransfer.dropEffect = copyKey(e) ? "copy" : "move"; }
+
 // A drop line between two blocks of a stack: lit while a block is dragged over it.
 function Gap({ path, i, ed }) {
   const lit = ed.over && samePath(ed.over.path, path) && ed.over.i === i;
   const ok = () => dragging && (dragging.tpl ? !!dragging.tpl.op : !(dragging.from && within(path, [...dragging.from, dragging.i])));
   return html`<div class=${cx("bk-gap", lit && "on")}
-    onDragOver=${(e) => { if (!ok()) return; e.preventDefault(); e.stopPropagation(); if (!lit) ed.setOver({ path, i }); }}
-    onDrop=${(e) => { if (!ok()) return; e.preventDefault(); e.stopPropagation(); ed.dropAt(path, i); }}></div>`;
+    onDragOver=${(e) => { if (!ok()) return; e.preventDefault(); e.stopPropagation(); dropCursor(e); if (!lit) ed.setOver({ path, i }); }}
+    onDrop=${(e) => { if (!ok()) return; e.preventDefault(); e.stopPropagation(); ed.dropAt(path, i, copyKey(e)); }}></div>`;
 }
 
 export function Stack({ list, path, ed }) {
@@ -1006,6 +1022,52 @@ function useFolds(key) {
     } };
 }
 
+// ------------------------------------------------------------------ hidden notes (PAD-2304)
+// Ben: a note can be right and still not matter for a mode. Hide puts it (and its row's icon) away behind one line under
+// the notes, for that project's mode, kept for good. By the note's own words, so one that comes to say something else
+// shows again. Only notes: a problem stops a build, so it always shows.
+const HIDDEN_NOTES = "pad.blocks.hidden_notes";
+const HIDDEN_MAX = 200, HIDDEN_CHARS = 48000;                    // ui_prefs keeps at most 64 KB a key
+export function readHidden(text) {
+  try {
+    const v = JSON.parse(text || "[]");
+    return Array.isArray(v) ? v.filter((x) => Array.isArray(x) && x.length === 3 && x.every((t) => typeof t === "string")) : [];
+  } catch (e) { return []; }
+}
+// The list with a note of a mode hidden (as its newest) or shown again; the oldest go when it is full.
+export function flipHidden(list, project, slug, text, hide) {
+  const next = list.filter((x) => !(x[0] === project && x[1] === slug && x[2] === text));
+  if (hide) next.push([project, slug, text]);
+  while (next.length > HIDDEN_MAX || JSON.stringify(next).length > HIDDEN_CHARS) next.shift();
+  return next;
+}
+// A mode's notes and marks as [notes shown, notes hidden, marks shown]
+export function splitNotes(list, project, slug, notes, marks) {
+  const off = new Set(list.filter((x) => x[0] === project && x[1] === slug).map((x) => x[2]));
+  return [(notes || []).filter((t) => !off.has(t)), (notes || []).filter((t) => off.has(t)),
+    (marks || []).filter((m) => m.kind !== "note" || !off.has(m.text))];
+}
+function useHiddenNotes(project, slug) {
+  const read = () => { try { return readHidden(localStorage.getItem(HIDDEN_NOTES)); } catch (e) { return []; } };
+  const [list, setList] = useState(read);
+  return { list, flip: (text, hide) => {
+    const next = flipHidden(read(), project, slug, text, hide);
+    setList(next);
+    try { localStorage.setItem(HIDDEN_NOTES, JSON.stringify(next)); } catch (e) { /* private window */ }
+  } };
+}
+// The one line the hidden notes fold into; shut each time the mode is opened.
+function HiddenNotes({ notes, children }) {
+  const [open, setOpen] = useState(false);
+  if (!notes.length) return null;
+  return html`<div class="bk-hidden">
+    <button type="button" class="bk-hidden-h small" aria-expanded=${open ? "true" : "false"}
+      ...${tip(open ? "Folds the hidden notes away" : "Shows the notes you hid on this mode")}
+      onClick=${(e) => { e.stopPropagation(); setOpen(!open); }}><${Twist} open=${open} />${notes.length === 1 ? "1 hidden note" : `${notes.length} hidden notes`}</button>
+    ${open ? children : null}
+  </div>`;
+}
+
 function FoldAll({ onAll, openTip, shutTip }) {
   return html`<div class="bk-foldall">
     <${Button} size="xs" kind="ghost" title=${openTip} onClick=${(e) => { e.stopPropagation(); onAll(true); }}>Expand all<//>
@@ -1025,7 +1087,7 @@ export function Workspace({ pg, ed, sections, notes, wsDrop, children }) {
       return html`<div class=${cx("bk-sec", !open && "shut")} key=${name}>
         <button type="button" class="bk-sec-h" aria-expanded=${open ? "true" : "false"} aria-label=${name}
           ...${tip(open ? "Fold this section away" : "Open this section")}
-          onClick=${(e) => { e.stopPropagation(); folds.set([name], !open); }}><${Icon} name=${open ? "down" : "right"} />${open ? null
+          onClick=${(e) => { e.stopPropagation(); folds.set([name], !open); }}><${Twist} open=${open} />${open ? null
             : html`<span class="lbl">${name}</span>${extra ? html`<span class="small muted">${extra}</span>` : null}`}</button>
         ${open ? html`<div class="bk-sec-bd">${body}</div>` : null}
       </div>`;
@@ -1066,10 +1128,10 @@ function ShutBody({ s, si, ed, fold }) {
       if (!dragging || (dragging.tpl && dragging.tpl.hat)) return;
       if (!since.current) since.current = Date.now();
       if (Date.now() - since.current > DWELL_MS) { fold.set(si, true); return; }
-      if (block()) { e.preventDefault(); e.stopPropagation(); }
+      if (block()) { e.preventDefault(); e.stopPropagation(); dropCursor(e); }
     }}
     onDragLeave=${(e) => { if (!e.currentTarget.contains(e.relatedTarget)) since.current = 0; }}
-    onDrop=${(e) => { if (!block()) return; e.preventDefault(); e.stopPropagation(); ed.dropAt(path, (s.do || []).length); }}>
+    onDrop=${(e) => { if (!block()) return; e.preventDefault(); e.stopPropagation(); ed.dropAt(path, (s.do || []).length, copyKey(e)); }}>
     <button type="button" class="bk-shut-n" ...${tip("Open this script")} onClick=${(e) => { e.stopPropagation(); fold.set(si, true); }}>${n === 0 ? "No blocks" : n === 1 ? "1 block" : `${n} blocks`}</button>
     <${RowWarn} list=${warn} />
   </div>`;
@@ -1297,11 +1359,12 @@ export function Script({ s, si, n, ed, fold }) {
   return html`<div class="bk-script">
     <div class=${cx("bk bk-hat", warn.length && "bk-marked")} data-bk-path=${`scripts/${si}/hat`}><div class="bk-line">
       ${fold ? html`<button type="button" class="bk-x bk-foldx" aria-expanded=${open ? "true" : "false"} aria-label="The blocks of this script"
-        ...${tip(open ? "Fold this script away" : "Open this script")} onClick=${(e) => { e.stopPropagation(); fold.set(si, !open); }}><${Icon} name=${open ? "down" : "right"} /></button>` : null}
+        ...${tip(open ? "Fold this script away" : "Open this script")} onClick=${(e) => { e.stopPropagation(); fold.set(si, !open); }}><${Twist} open=${open} /></button>` : null}
       <${HatBody} h=${s.hat || {}} path=${["scripts", si, "hat"]} ed=${ed} />
       <span class="sp"></span><${RowWarn} list=${warn} />
       <button type="button" class="bk-x" disabled=${si === 0} aria-label="Move this script up" ...${tip("Move this script up")} onClick=${() => ed.moveScript(si, -1)}>↑</button>
       <button type="button" class="bk-x" disabled=${si === n - 1} aria-label="Move this script down" ...${tip("Move this script down")} onClick=${() => ed.moveScript(si, 1)}>↓</button>
+      <${Dup} title="Duplicate this script, with its blocks" onClick=${() => ed.duplicateScript(si)} />
       <${X} title="Take this script out, with its blocks" onClick=${() => ed.removeScript(si)} />
     </div></div>
     <div class="bk-body">${open ? html`<${Stack} list=${s.do || []} path=${["scripts", si, "do"]} ed=${ed} />`
@@ -1403,7 +1466,7 @@ export function Palette({ ed }) {
     ${groups.map(([name, blocks]) => {
       const open = folds.isOpen(name);
       return html`<button type="button" key=${"h" + name} class="bk-pal-h" aria-expanded=${open ? "true" : "false"}
-        ...${tip(open ? "Fold this group away" : "Open this group")} onClick=${() => folds.set([name], !open)}><${Icon} name=${open ? "down" : "right"} />${name}</button>
+        ...${tip(open ? "Fold this group away" : "Open this group")} onClick=${() => folds.set([name], !open)}><${Twist} open=${open} />${name}</button>
         ${open ? blocks() : null}`;
     })}
   </div>`;
@@ -1535,7 +1598,11 @@ export function Variables({ prog, ed }) {
 
 // PAD-2269: the variables as one table. A column's right edge drags it wider or narrower (kept for every mode);
 // the last column takes what is left. "Also in" names the other modes with a variable of the same name.
+// A column's title sorts the table by it (kept for every mode too). The program keeps its variables in the order they
+// were added, and rows stay put while one is edited: a title clicked, or the mode opened again, sorts anew.
 const VAR_COLS = "pad.modes.varcols";
+const VAR_SORT = "pad.modes.varsort";
+const readKept = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } };
 const varIdent = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "_");   // block_modes.py's var_ident
 function varUse(v, u) {
   if (v.shared && u.shared) return { text: u.title + ": shared", tip: u.title + " reads and writes this same number." };
@@ -1547,11 +1614,33 @@ function varUse(v, u) {
 }
 function VarTable({ vars, jjp, ed }) {
   const head = useRef(null);
-  const [widths, setWidths] = useState(() => { try { return JSON.parse(localStorage.getItem(VAR_COLS)) || {}; } catch (e) { return {}; } });
+  const [widths, setWidths] = useState(() => readKept(VAR_COLS) || {});
+  const [picked, setPicked] = useState(() => readKept(VAR_SORT));
   // parity: JJP modes cannot share a variable, so a name used in another mode is never the same number
   const cols = [["name", "Name", "minmax(120px, 1.2fr)"], ["reset", "Reset", "minmax(110px, 1fr)"],
     ["start", "Starts at", "88px", jjp ? TIP.start : TIP.sharedStart],
     ...(jjp ? [] : [["shared", "Shared", "76px", TIP.shared], ["used", "Also in", "minmax(110px, 1.2fr)", TIP.varUsed]])];
+  const resets = (v) => (jjp ? JJP_RESETS : v.shared ? SHARED_RESETS : RESETS);
+  const resetOf = (v) => v.reset || (jjp ? "mode" : "ball");
+  const usesOf = (v) => (jjp || !v.name ? [] : (ed.varUses || []).filter((u) => varIdent(u.name) === varIdent(v.name)).map((u) => varUse(v, u)));
+  const vals = {
+    name: (v) => v.name,
+    reset: (v) => (resets(v).find(([k]) => k === resetOf(v)) || [])[1],
+    start: (v) => (typeof v.start === "number" ? v.start : v.shared ? null : 0),   // a shared one left empty may start elsewhere
+    shared: (v) => (v.shared ? 1 : 0),
+    used: (v) => usesOf(v).map((u) => u.text).join(", "),
+  };
+  const by = picked && cols.some(([k]) => k === picked.key) ? picked : null;   // JJP has no Shared or Also in to sort by
+  const sortBy = (k) => {
+    const next = nextSort(by, k, k === "shared");                // the ticked ones first
+    setPicked(next);
+    try { localStorage.setItem(VAR_SORT, JSON.stringify(next)); } catch (err) { /* private window */ }
+  };
+  const drawn = useRef({});
+  const names = vars.map((v) => v.name);
+  const order = (drawn.current.picked === picked && keepOrder(drawn.current.order, drawn.current.names, names))
+    || sortedOrder(vars, by && vals[by.key], by && by.desc);
+  drawn.current = { picked, names, order };
   const last = cols.length - 1;
   const template = cols.map(([k, , w], i) => (i === last ? "minmax(110px, 1.2fr)"
     : Number(widths[k]) > 0 ? "minmax(60px, " + Number(widths[k]) + "px)" : w)).join(" ") + " 24px";
@@ -1570,14 +1659,15 @@ function VarTable({ vars, jjp, ed }) {
   };
   return html`<div class="bk-vt">
     <div class="bk-vt-head" ref=${head} style=${"grid-template-columns:" + template}>
-      ${cols.map(([k, label, , t], i) => html`<span key=${k} class="c"><span ...${tip(t)}>${label}</span>${i < last
+      ${cols.map(([k, label, , t], i) => html`<span key=${k} class="c"><button type="button" ...${tip((t ? t + " " : "") + (by && by.key === k && by.desc !== (k === "shared")
+        ? "Click for the order they were added in." : "Click to sort by this."))} onClick=${() => sortBy(k)}>${label}${by && by.key === k ? (by.desc ? " ▼" : " ▲") : ""}</button>${i < last
         ? html`<span class="col-grip" aria-hidden="true" onMouseDown=${(e) => drag(e, i)}></span>` : null}</span>`)}
     </div>
-    ${vars.map((v, i) => {
-      const uses = jjp || !v.name ? [] : (ed.varUses || []).filter((u) => varIdent(u.name) === varIdent(v.name)).map((u) => varUse(v, u));
+    ${order.map((i) => {
+      const v = vars[i], uses = usesOf(v);
       return html`<div class="bk-vt-row" key=${i} style=${"grid-template-columns:" + template}>
         <${Field} sm width="100%" value=${v.name} maxLength=${24} onChange=${(t) => ed.renameVar(i, t)} title="Its name" />
-        <${Select} sm width="100%" value=${v.reset || (jjp ? "mode" : "ball")} options=${(jjp ? JJP_RESETS : v.shared ? SHARED_RESETS : RESETS).map(([value, label]) => ({ value, label }))}
+        <${Select} sm width="100%" value=${resetOf(v)} options=${resets(v).map(([value, label]) => ({ value, label }))}
           onChange=${(r) => ed.set(["vars", i, "reset"], r)} />
         <span><${Num} value=${v.start} placeholder=${v.shared ? "" : "0"} title=${v.shared ? TIP.sharedStart : TIP.start}
           onChange=${(n) => ed.edit((d) => { if (n === "" || n == null) delete d.vars[i].start; else d.vars[i].start = n; })} /></span>
@@ -1877,6 +1967,8 @@ export function ProgramBar({ pg, saved = "Saved · Try it builds it in" }) {
   </div>`;
 }
 
+const flash = (path) => setTimeout(() => showRow([path], "nearest"), 50);   // once the copy is drawn
+
 // What a view's blocks edit through: the program's paths, and the view's own pick (the stack a pressed palette
 // block goes to) and drop line. Every view that shows blocks makes its own.
 export function useEd(pg, ch) {
@@ -1891,6 +1983,12 @@ export function useEd(pg, ch) {
     setTarget, edit,
     set: (path, v) => edit((d) => put(d, path, v), path.join("/")),
     remove: (stack, i) => edit((d) => { at(d, stack).splice(i, 1); }),
+    // PAD-2306: a copy of the block, with all it holds, right under it; the copy flashes so it can be told from the first
+    duplicate: (stack, i) => {
+      edit((d) => { const l = at(d, stack); l.splice(i + 1, 0, clone(l[i])); });
+      setTarget(stack);
+      flash([...stack, i + 1]);
+    },
     insert: (stack, i, blk) => edit((d) => { at(d, stack).splice(i, 0, blk); }),
     addScript: (hat) => edit((d) => { d.scripts = [...(d.scripts || []), { hat, do: [] }]; setTarget(["scripts", d.scripts.length - 1, "do"]); }),
     addToTarget: (blk) => { edit((d) => {
@@ -1903,6 +2001,11 @@ export function useEd(pg, ch) {
       at(d, path).push(blk);
       opens = path;
     }); if (opens && opens[0] === "scripts") pg.folds.set(opens[1], true); },   // PAD-2268: a folded script shows what it got
+    duplicateScript: (si) => {
+      edit((d) => { d.scripts.splice(si + 1, 0, clone(d.scripts[si])); });
+      setTarget(["scripts", si + 1, "do"]);
+      flash(["scripts", si + 1, "hat"]);
+    },
     removeScript: (si) => edit((d) => { d.scripts.splice(si, 1); setTarget(null); }),
     moveScript: (si, dir) => edit((d) => { const [x] = d.scripts.splice(si, 1); d.scripts.splice(si + dir, 0, x); setTarget(null); }),
     renameVar: (i, name) => edit((d) => {
@@ -1966,7 +2069,7 @@ export function useEd(pg, ch) {
       };
       walk(d.scripts);
     }, kind + "/" + i + "/name"),
-    dropAt: (path, i) => {
+    dropAt: (path, i, copy = false) => {
       const drag = dragging;
       dragging = null;
       setOver(null);
@@ -1974,6 +2077,7 @@ export function useEd(pg, ch) {
       if (path[0] === "scripts") pg.folds.set(path[1], true);     // PAD-2268
       if (drag.tpl && drag.tpl.op) { ed.insert(path, i, clone(drag.tpl)); setTarget(path); return; }
       if (!drag.from) return;
+      if (copy) { edit((d) => { at(d, path).splice(i, 0, clone(at(d, drag.from)[drag.i])); }); setTarget(path); return; }   // PAD-2306
       edit((d) => {
         const src = at(d, drag.from);
         const [blk] = src.splice(drag.i, 1);
@@ -1991,7 +2095,9 @@ export function BlocksEditor({ s, c, pg }) {
   const b = c.blocks || {};
   const { prog } = pg;
   const ed = useEd(pg, { ...(b.choices || {}), mode_shows: s.mode_shows || [], show_pick: s.show_pick || {} });   // PAD-1476; PAD-1475 reopened
-  ed.marks = rowMarks(b.marks);   // PAD-2223
+  const hidden = useHiddenNotes(s.project || "", c.slug);   // PAD-2304
+  const [shown, away, marks] = splitNotes(hidden.list, s.project || "", c.slug, b.notes, b.marks);
+  ed.marks = rowMarks(marks);   // PAD-2223
   ed.varUses = b.var_uses || [];   // PAD-2269
   // a hat dropped on the workspace starts a new script
   const wsDrop = {
@@ -2045,10 +2151,14 @@ export function BlocksEditor({ s, c, pg }) {
     ["Its own clips and sounds", html`<${OwnMedia} prog=${prog} ed=${ed} s=${s} folder=${c.folder} />`,
       n([...(prog.clips || []), ...(prog.sounds || []), ...(prog.beds || []), ...(prog.music ? [prog.music] : [])])],
   ];
+  const note = (t, hide) => html`<${MarkNote} key=${t} text=${t} paths=${notePaths(b.marks, t)} reveal=${pg.reveal}
+    extra=${html`<${Button} size="xs" kind="ghost" title=${hide ? "Hides this note on this mode. It stays in the hidden notes line below."
+      : "Puts this note back with the others"} onClick=${(e) => { e.stopPropagation(); hidden.flip(t, hide); }}>${hide ? "Hide" : "Show again"}<//>`} />`;
   return html`<div class="bk-editor">
     <${Palette} ed=${ed} />
     <${Workspace} pg=${pg} ed=${ed} wsDrop=${wsDrop} sections=${sections}
-        notes=${(b.notes || []).map((t) => html`<${MarkNote} key=${t} text=${t} paths=${notePaths(b.marks, t)} reveal=${pg.reveal} />`)}>
+        notes=${html`${shown.map((t) => note(t, true))}
+          <${HiddenNotes} key=${"hidden " + c.slug} notes=${away}>${away.map((t) => note(t, false))}<//>`}>
       <div class="bk-scripts">
         ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} fold=${pg.folds} />`)}
         <div class="bk-newscript small muted">${scripts.length ? "Drag a When block here, or press one on the left, for another script." : "Start with a When block from the left: drag it here or press it."}</div>

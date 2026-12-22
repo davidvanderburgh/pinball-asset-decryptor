@@ -5,6 +5,7 @@
 
 import { html, useRef, useEffect, useLayoutEffect, Modal, Button, Field, Select, Check, Radio, Spinner, call, cx }
   from "../core/ui.js";
+import { SkelKv } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 
 // The Build / flash dialog over ANY tab.  Tk opened it over whatever tab was
@@ -211,7 +212,7 @@ export function InfoDialog({ info }) {
   return html`<${Modal} title="Image Info" icon="info" wide onClose=${close} footer=${footer} cls="wr-infodlg">
     <div class="mono small dim wr-path">${info.path}</div>
     ${info.busy && !(info.sections || []).length
-      ? html`<div class="wr-scan" role="status"><${Spinner} /><div class="msg">Reading image…</div></div>`
+      ? html`<${SkelKv} text="Reading image…" />`
       : html`<div class="wr-info-list">
         ${info.busy ? html`<div class="wr-scan" role="status"><${Spinner} /><div class="msg">${info.status}</div></div>` : null}
         ${(info.sections || []).map((sec) => html`<div class="wr-info-sec">

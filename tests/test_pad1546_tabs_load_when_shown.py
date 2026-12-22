@@ -171,7 +171,7 @@ def test_the_page_store_parses_and_subscribes_in_the_render_task(tmp_path):
     # second): a change in between was lost and the shell stayed on Starting
     body = src[src.index("export function useNs"):src.index("export function onEvent")]
     assert "useLayoutEffect" in body and "useEffect(" not in body
-    assert "nsVersion.get(ns)" in body and "logVersion" in body
+    assert "nsChanged.get(ns)" in body and "logVersion" in body
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not on this PC")

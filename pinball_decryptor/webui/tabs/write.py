@@ -586,6 +586,7 @@ class WriteTab(TabService):
         self._small_hint_seen = {}
         self._suggested_mfr = None
         self._rows = []                  # [(file, type, status, tag)]
+        self._rows_folder = None         # the folder the list on screen belongs to
         self._sort = (None, False)
         self._scan_id = 0
         self._scan_t0 = None
@@ -2166,7 +2167,8 @@ class WriteTab(TabService):
     def _log_scan(self, text):
         self.log(text, "info")
 
-    def _begin_scan_ui(self):
+    def _begin_scan_ui(self, keep=False):
+        """*keep*: the list on screen stays until the new one replaces it (PAD-2300)."""
         if self._scan_t0 is not None:
             self._log_scan("Write change scan replaced after %.1f s by a "
                            "newer scan." % (time.monotonic() - self._scan_t0))
@@ -2179,7 +2181,8 @@ class WriteTab(TabService):
         self._scanning = True
         self.set(scanning=True, scan_msg="Scanning for modified files…",
                  empty="Scanning for modified files…")
-        self._publish_rows()
+        if not keep:
+            self._publish_rows()
 
     def _end_scan_ui(self):
         if self._scan_t0 is not None:
@@ -2198,7 +2201,8 @@ class WriteTab(TabService):
         assets_path = (self.write_assets_var.get() or "").strip()
         self._scan_id += 1
         scan_id = self._scan_id
-        self._begin_scan_ui()
+        self._begin_scan_ui(keep=assets_path == self._rows_folder)
+        self._rows_folder = assets_path
         self._sync_buttons()
         mfr = self.mfr
         hide_imported_cache = mfr is not None and mfr.key == "bof"
@@ -2394,7 +2398,11 @@ class WriteTab(TabService):
             self._sort = (col, True)
         else:
             self._sort = (None, False)
-        self._publish_rows()
+        if self._scanning:              # the list on screen is the last scan's; the new one lands in this order
+            col, desc = self._sort
+            self.set(sort={"key": col, "desc": desc} if col else None)
+        else:
+            self._publish_rows()
         return True
 
     @rpc

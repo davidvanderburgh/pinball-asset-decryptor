@@ -23,6 +23,9 @@ Store namespace ``video``:
   quality    the "Check the videos on a card" report window
   best_quality  the "Best quality" option (exported)
   best       the "Best quality…" window (webui/video_best.py)
+  gpu        the "Use graphics card" option (this PC's, not the project's)
+  gpu_ok     whether this PC has a card that can: None until it was tested
+  gpu_tip    its tooltip
   widths     {column key: px} the columns the user dragged (settings.json
              column_widths["video_web"]); the rest fit their content
   compare    {open, max, tiles: [{id, rel, side, sides, pane, look}]}: the
@@ -45,6 +48,8 @@ import time
 from dataclasses import replace
 
 from .. import compat
+from ...core import build_encoder
+from ...core.video import find_ffmpeg
 from ...core.video_slots import (LENGTH_FULL, LENGTH_LOOP, LENGTH_STOCK,
                                  LENGTH_STRETCH, length_seconds)
 from .. import look_switches
@@ -119,6 +124,20 @@ NO_PROJECT_MIRROR = "(no project yet — extract into one on the Extract tab)"
 # (PAD-336, PAD-448)
 STOCK_COLOURED = "With its color profile"
 # PAD-462: and the main Replacement player's words for it, which stays empty
+GPU_TIP = ("Converts replacement clips on an NVIDIA graphics card, which is "
+           "faster. Clips the card can't match still use the processor. Off "
+           "by default.\n\nIf a clip plays black on the machine, untick this "
+           "and write again: every clip the card made is converted again on "
+           "the processor.")
+# the same, on the games it is on for (_gpu_default)
+GPU_TIP_ON = ("Converts replacement clips on an NVIDIA graphics card, which "
+              "is faster. Clips the card can't match still use the processor. "
+              "On by default.\n\nIf a clip plays black on the machine, untick "
+              "this and write again: every clip the card made is converted "
+              "again on the processor.")
+NO_GPU_TIP = ("Converts replacement clips on an NVIDIA graphics card. This "
+              "computer has none that works with ffmpeg, so clips are "
+              "converted on the processor.")
 STOCK_ON_ORIG = ("no replacement assigned: the game's own clip, its color "
                  "profile is on the Original player")
 
@@ -156,6 +175,9 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ColourSaveMixin, ModesMixin, Best
         # game never plays (Played in: Not played) leave the list; remembered
         # between sessions. The store holds the opposite (hide_unused).
         self.video_hide_unused_var = self.var("hide_unused", "bool", False)
+        # PAD-2279: about this PC, so it is kept in its settings and never in
+        # the project or a mod pack.
+        build_encoder.set_enabled(self._gpu_on())
         self.video_hide_unused_var.set(
             self._pref("video_hide_unused", bool) is True)
         # PAD-1527: "Play sequentially", as on the Audio tab: a clip that plays
@@ -230,6 +252,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ColourSaveMixin, ModesMixin, Best
         # PAD-448: the players' colour tables still to build ({path: steps}),
         # newest last, and whether a worker is on them
         self._lut_lock = threading.Lock()
+        self._gpu_checked = False
         self._lut_want = {}
         self._lut_busy = False
         self._play_seq = 0
@@ -259,6 +282,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ColourSaveMixin, ModesMixin, Best
                  select={"rels": [], "seq": 0},
                  quality=self._quality_state(open_=False),
                  best_tip=BEST_TIP, best_supported=False,
+                 gpu=self._gpu_on(), gpu_ok=None, gpu_tip=self._gpu_tip(),
                  words=image_words(None),
                  color_offered=False, color_stock=False,
                  compare={"open": False, "max": COMPARE_MAX, "tiles": []},
@@ -318,6 +342,8 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ColourSaveMixin, ModesMixin, Best
             # PAD-2127: a Stern card is a "card"; any other maker's an image.
             words=image_words(mfr), best_tip=image_words(mfr)["best_tip"],
             quality=self._quality_state(open_=False))
+        build_encoder.set_enabled(self._gpu_on())
+        self.set(gpu=self._gpu_on(), gpu_tip=self._gpu_tip())
         self._b_cancel = True
         self._b_run += 1
         self._b_rows = []
@@ -988,6 +1014,9 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ColourSaveMixin, ModesMixin, Best
             self._reselect([first])
             self._load_track(first)
         self._start_change_scan()
+        listed = getattr(self.window, "picks_listed", None)
+        if listed is not None:
+            listed()
         self._probe_metadata_async(scan_id)
         self._screens_async(scan_id, scan_dir)
         self._targets_read()                # the Colors bar's Copy count, asked before this tab had opened
@@ -1084,10 +1113,11 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ColourSaveMixin, ModesMixin, Best
                 self.ctx.loop.after(250, _poll)
                 return
             self._screens = box["found"]
-            for rel, i in list(self._index.items()):
-                slot = self._by_rel.get(rel)
-                if slot is not None and self._screen_of(rel):
-                    self._put_row(i, self._row(slot))
+            with self.row_batch("rows"):
+                for rel, i in list(self._index.items()):
+                    slot = self._by_rel.get(rel)
+                    if slot is not None and self._screen_of(rel):
+                        self._put_row(i, self._row(slot))
 
         threading.Thread(target=_work, name="video-screens", daemon=True).start()
         self.ctx.loop.after(250, _poll)
@@ -1180,12 +1210,13 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ColourSaveMixin, ModesMixin, Best
         def _drain():
             if self._scan_id != scan_id:
                 return
-            for _ in range(500):
-                try:
-                    rel, info = q.get_nowait()
-                except queue_mod.Empty:
-                    break
-                self._apply_meta(scan_id, rel, info)
+            with self.row_batch("rows"):
+                for _ in range(500):
+                    try:
+                        rel, info = q.get_nowait()
+                    except queue_mod.Empty:
+                        break
+                    self._apply_meta(scan_id, rel, info)
             if not (done.is_set() and q.empty()):
                 self.ctx.loop.after(100, _drain)
 
@@ -1826,11 +1857,12 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ColourSaveMixin, ModesMixin, Best
         if self._sort and self._sort[0] == "fit":
             self._refresh_list()
             return
-        for rel in rels:
-            i = self._index.get(rel)
-            slot = self._by_rel.get(rel)
-            if i is not None and slot is not None:
-                self._put_row(i, self._row(slot))
+        with self.row_batch("rows"):
+            for rel in rels:
+                i = self._index.get(rel)
+                slot = self._by_rel.get(rel)
+                if i is not None and slot is not None:
+                    self._put_row(i, self._row(slot))
 
     # -- the chosen-files colour profile (PAD-312) ------------------------
     def _per_file_colour(self):
@@ -2076,10 +2108,9 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ColourSaveMixin, ModesMixin, Best
             self._index = {r["rel"]: i for i, r in enumerate(rows)}
             self.set(rows=rows)
             return
-        for i, row in enumerate(rows):
-            if row != self._rows[i]:
-                self._rows[i] = row
-                self.set_item("rows", i, row)
+        with self.row_batch("rows"):
+            for i, row in enumerate(rows):
+                self._put_row(i, row)
 
     def _change_pred(self):
         """MainWindow._change_filter_pred("video")."""
@@ -2251,6 +2282,53 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ColourSaveMixin, ModesMixin, Best
         self._sort = ((col, not cur[1]) if cur and cur[0] == col
                       else (col, default[col]))
         self._refresh_list()
+        return True
+
+    _gpu_ok = None              # what gpu_check found; None until then
+
+    def _gpu_default(self):
+        """Whether "Use graphics card" starts ticked for the open game."""
+        # parity: only a Spike 2 machine's own video chip has been tested with
+        # the card's clips (PAD-2279, docs/plans/gpu-build-encode.md)
+        return (getattr(self.mfr, "key", "") == "stern"
+                and getattr(self.mfr, "_era", "") == "spike2")
+
+    def _gpu_on(self):
+        """What was ticked or unticked on this PC, else the game's default."""
+        kept = self._pref("video_gpu_encode", bool)
+        return self._gpu_default() if kept is None else kept
+
+    def _gpu_tip(self):
+        if self._gpu_ok is False:
+            return NO_GPU_TIP
+        return GPU_TIP_ON if self._gpu_default() else GPU_TIP
+
+    @rpc
+    def set_gpu(self, on):
+        """PAD-2279: convert clips on the graphics card, where it can."""
+        on = bool(on)
+        build_encoder.set_enabled(on)
+        self._remember_pref("video_gpu_encode", on)
+        self.set(gpu=on)
+        self.log("Replace Video: " + (
+            "replacements are converted on the graphics card where it can "
+            "match the clip." if on else
+            "replacements are converted on the processor. Clips the graphics "
+            "card made are converted again on the next Write."), "info")
+        return True
+
+    @rpc
+    def gpu_check(self):
+        """The page shows the tick box: test the card, once a run."""
+        if self._gpu_checked:
+            return False
+        self._gpu_checked = True
+
+        def _work():
+            self._gpu_ok = build_encoder.available(find_ffmpeg())
+            self.set(gpu_ok=self._gpu_ok, gpu_tip=self._gpu_tip())
+        threading.Thread(target=_work, daemon=True,
+                         name="video-gpu-check").start()
         return True
 
     @rpc

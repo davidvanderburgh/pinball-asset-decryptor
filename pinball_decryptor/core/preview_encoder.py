@@ -4,8 +4,9 @@ The preview pane, Video Compare and the Audio tab's player all watch a small
 H.264 copy of a clip (``webui.video_helpers.browser_proxy``).  Those copies
 never go on a machine, so they may be made on the PC's GPU (NVIDIA NVENC,
 Intel Quick Sync, AMD AMF, Apple VideoToolbox) when it has one, with libx264
-as the fallback.  Anything that goes onto a card keeps its own x264 flags in
-``core.video`` and never comes through here, so its bytes do not change.
+as the fallback.  Anything that goes onto a card never comes through here:
+it keeps the flags in ``core.video``, or, with the Video tab's "Use graphics
+card" on, those in ``core.build_encoder``.
 
 The encoder list ffmpeg prints is not proof: a full build lists NVENC on a
 PC with no NVIDIA card, and QSV on one whose driver is too old.  So each

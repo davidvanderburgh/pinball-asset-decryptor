@@ -555,3 +555,70 @@ def test_the_battle_auto_quit_cfg_goes_on_with_kaiju_battle(tmp_path):
     assert mk.e2fsck(ref)[0] == 0
     assert "battleidle.cfg" in mi.remove(card)
     assert not mk.debugfs_exists(ref, mi.MODE_DIR)
+
+
+def test_an_install_counts_the_room_the_last_one_leaves(tmp_path, monkeypatch):
+    """PAD-2274: installing again over a nearly full system partition works: the
+    files the last install left come off first, so their room is this one's."""
+    import mkmulticard as mk
+    import mode_install as mi
+
+    card = _mkcard(tmp_path)
+    so, cfg = _payload(tmp_path)
+    with open(so, "wb") as f:
+        f.write(b"\x7fELF" + os.urandom(2 << 20))
+    mi.install(card, so, cfg)
+    ref, off = mi._ref(card)
+    real = mi._free_bytes
+    # what is free now is less than the payload, and more than nothing
+    monkeypatch.setattr(mi, "_free_bytes",
+                        lambda *a: (mk.P2_FREE_MARGIN + (1 << 20), real(*a)[1]))
+    mi.install(card, so, cfg)
+    assert mk.debugfs_cat(ref, mi.MODE_DIR + "/mode.so") == open(so, "rb").read()
+    with open(so, "wb") as f:
+        f.write(b"\x7fELF" + os.urandom(4 << 20))        # more than both together
+    with pytest.raises(mk.Refused):
+        mi.install(card, so, cfg)
+
+
+def test_a_failed_install_leaves_the_card_as_it_was(tmp_path, monkeypatch):
+    """PAD-2274: the work happens on a copy of p2, so a failure part way never reaches the card."""
+    import mkmulticard as mk
+    import mode_install as mi
+
+    card = _mkcard(tmp_path)
+    so, cfg = _payload(tmp_path)
+    before = open(card, "rb").read()
+    real = mi._clean
+
+    def clean(ref, name, when):
+        if when.startswith("after"):
+            raise mk.Refused("not clean")
+        return real(ref, name, when)
+
+    monkeypatch.setattr(mi, "_clean", clean)
+    with pytest.raises(mk.Refused):
+        mi.install(card, so, cfg)
+    assert open(card, "rb").read() == before
+
+
+def test_the_copy_and_the_card_itself_end_up_the_same(tmp_path, monkeypatch):
+    """With no room for the copy the card is worked on directly: the same card comes out, and the sidecar holds
+    the md5 of p2 either way."""
+    import shutil
+    import mkmulticard as mk
+    import mode_install as mi
+
+    monkeypatch.setenv("E2FSPROGS_FAKE_TIME", "1700000000")
+    a = _mkcard(tmp_path)
+    b = str(tmp_path / "b.raw")
+    shutil.copyfile(a, b)
+    so, cfg = _payload(tmp_path)
+    mi.install(a, so, cfg)
+    seen, real = [], mi._install_on
+    monkeypatch.setattr(mi, "_install_on", lambda image, off, *x: (seen.append(image), real(image, off, *x))[1])
+    monkeypatch.setattr(mi, "_copy_part", lambda *x: (_ for _ in ()).throw(OSError("no room")))
+    mi.install(b, so, cfg)
+    assert seen == [b]
+    assert open(a, "rb").read() == open(b, "rb").read()
+    assert mk.read_p2_sidecar(a) == mk.read_p2_sidecar(b) == mk.md5_range(a, *mk.p2_range(a))

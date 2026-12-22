@@ -4510,6 +4510,9 @@ def _changed_music_banks(assets_dir, baseline):
     for root, _dirs, files in os.walk(assets_dir):
         _dirs[:] = [d for d in _dirs
                     if not is_other_extract(os.path.join(root, d))]
+        if os.path.normcase(os.path.abspath(root)) == os.path.normcase(os.path.abspath(assets_dir)):
+            # the user's own files: a split song's parts keep the song's name (PAD-2286)
+            _dirs[:] = [d for d in _dirs if d not in NON_ASSET_DIRS]
         for fn in files:
             if not fn.lower().endswith(".wav"):
                 continue
@@ -4612,7 +4615,9 @@ def _changed_radium_text(assets_dir):
     back to its words here even when its row isn't edited: a project re-read
     from such a card holds the padded line as its "original", so without this
     every card built on top of it kept the shift.  :func:`_padded_text` then
-    puts the spaces where the line's alignment hides them."""
+    puts the spaces where the line's alignment hides them.  The manifest holds a
+    line with line breaks flattened, so such a line's repair is made from the card's
+    own text at Write time (:func:`_unpadded_lines`)."""
     from ...core import text_manifest
     out = {}
     for path, pairs in text_manifest.changed(assets_dir).items():
@@ -4670,6 +4675,16 @@ def _old_padding(text):
     with (3 or more: after the words before v1.121.1, then before, after or both by its
     alignment; no stock Godzilla line has more than 2 at either end)?"""
     return bool(text.strip()) and (text.endswith("   ") or text.startswith("   "))
+
+
+def _unpadded_lines(card_text):
+    """*card_text*, a scene line exactly as the card holds it, without an older Write's
+    padding and with its own line breaks.  A line of nothing but spaces keeps them: that is
+    where :func:`_padded_text` hides them under (or between) the words, which moves nothing.
+    Returned as it is when neither end has a run of them (:func:`_old_padding`)."""
+    if not _old_padding(card_text):
+        return card_text
+    return "\n".join(ln.strip(" ") or ln for ln in card_text.split("\n"))
 
 
 def _mode_family_on():
@@ -5898,7 +5913,11 @@ def _padded_text(new_bytes, orig_len, looks=()):
     it: after the words when left-aligned, before them when right-aligned, half on each
     side when centred.  A Text that keeps line breaks, sits at the top of its box and isn't
     scaled to fit it takes them as one more line of spaces under the words instead, which
-    moves no line (centred padding would shift its first and last lines)."""
+    moves no line (centred padding would shift its first and last lines).  Any other centred
+    line with line breaks gets them in pairs, one on each side of whichever of its lines is
+    shortest at that point, so every line stays centred and none grows past the widest while
+    there is room (PAD-2309: Godzilla's battle title, which the game shrinks to fit, had its
+    first line pushed right and its last pushed left)."""
     room = orig_len - len(new_bytes)
     if room <= 0:
         return new_bytes
@@ -5909,6 +5928,12 @@ def _padded_text(new_bytes, orig_len, looks=()):
         return new_bytes + b"\n" + b" " * (room - 1)
     if aligns == {2}:
         return b" " * room + new_bytes
+    if aligns == {1} and b"\n" in new_bytes and all(m for _a, m, _t, _f in looks):
+        lines = new_bytes.split(b"\n")
+        for n in range(room, 0, -2):
+            i = min(range(len(lines)), key=lambda k: len(lines[k]))
+            lines[i] = b" " + lines[i] + b" " if n > 1 else lines[i] + b" "
+        return b"\n".join(lines)
     half = room // 2
     return b" " * half + new_bytes + b" " * (room - half)
 
@@ -5997,6 +6022,8 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
     if not edits:
         return [], 0, {}, {}, grown
     nodes = _resolve_card_nodes(reader, list(edits.keys()), cancel)
+    # the rows the user edited; any other scene row in *edits* is an old padding's repair
+    edited_rows = {p: {o for o, _r in prs} for p, prs in _tm_parts.changed(assets_dir).items()}
 
     # The growth gate is asked once, and only when some edit is longer than
     # its original (the ext4 probe reaches for WSL; a write of same-length
@@ -6057,7 +6084,16 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
                 occ_by_text.setdefault(e["text"], []).append(e)
         # a line with line breaks is in the manifest flattened (PAD-382)
         from ...core import text_manifest as _tm
-        pairs = _tm.resolve(occ_by_text, pairs)
+        # Simon (2026-12-22): "GODZILLA\nVS.\nKING GHIDORAH", padded by an older Write and not
+        # edited, was put back as one line: its repair came from the flattened row.  The
+        # breaks are only on the card, so the repair of such a line is made from the card's text.
+        edited = edited_rows.get(card_path, ())
+        repairs = {_tm.escape_cell(o) for o, _r in pairs if o not in edited}
+        pairs = [(o, _unpadded_lines(o) if "\n" in o and _tm.escape_cell(o) in repairs else r)
+                 for o, r in _tm.resolve(occ_by_text, pairs)]
+        pairs = [(o, r) for o, r in pairs if o != r]       # nothing beside its words to repair
+        if not pairs:
+            continue
         looks = _radium_text_looks(data, _scene_align_ops(assets_dir, card_path), card_path)
         over = [(o, r) for o, r in pairs
                 if len(r.encode("latin1", "replace"))
@@ -12695,13 +12731,13 @@ def build_update_reason(prev, original_path, output_path, assets_dir):
             return "a multi-boot card is built whole"
     except Exception:
         pass
-    # Item 149: modes change the system partition and the manifest's shape,
-    # which an in-place update cannot put back; a build with modes, or the
-    # first build after one, starts from the original - so taking every mode
-    # out of a project gives a card without them.
-    if prev.get("modes"):
-        return ("the last build here carried modes" if _mode_family_on()
-                else "the last build here carried preview content")
+    # PAD-2274: a build with modes is updated like any other: what they put on
+    # the games partition is in the record's "whole", and their runtime is
+    # installed afresh on the system partition.  A copy with the preview switch
+    # off leaves the modes out, and taking them all off is a build from the
+    # original (write_image).
+    if prev.get("modes") and not _mode_family_on():
+        return "the last build here carried preview content"
     # The SD card size the build is for (card_size.py): a build grown to 16 GB
     # is not the one a build for 32 GB (or the original's size) would update.
     try:
@@ -12729,12 +12765,9 @@ def build_update_reason(prev, original_path, output_path, assets_dir):
         return "the last build here was made as small as it could be"
     try:
         from . import mode_write as _MW
-        if _mode_family_on() and _MW.enabled() and (
-                _MW.project_modes(assets_dir) or _MW.code_mode_list(assets_dir)) and (
-                not _MW.card_refusal(assets_dir, probe=False)):
-            # (a card with no port for its build carries none of them: the Write leaves
-            # them out, so the update in place still applies)
-            return "a build that carries modes is built whole"
+        if _mode_family_on() and _MW.enabled():
+            _MW.project_modes(assets_dir)
+            _MW.code_mode_list(assets_dir)
     except Exception:
         return "the project's modes could not be read"
     return None
@@ -12841,6 +12874,23 @@ class _CardIndex:
         except (ValueError, AttributeError):
             return None
         return self.part_files(part_off).get(key)
+
+    def entry(self, key):
+        """``(reader, node)`` of whatever *key*'s path names, a folder and an
+        empty file too (:meth:`lookup` knows neither), or ``None`` when nothing
+        is there.  Raises ``KeyError`` when its partition can't be read."""
+        r = self._readers[int(key.split(":", 1)[0])]
+        node = r.read_inode(2)
+        for name in _key_path(key).strip("/").split("/"):
+            if (node["mode"] & 0xF000) != 0x4000:
+                return None
+            for n, child, _t in r._iter_dir(node):
+                if n == name:
+                    node = r.read_inode(child)
+                    break
+            else:
+                return None
+        return r, node
 
     def map_writes(self, writes):
         """Group absolute-disk *writes* by the card file each lands in:
@@ -12992,12 +13042,14 @@ def _update_plan(index, parts, output_path, prev, writes, whole, digests,
                  out_parts=None):
     """How the build at *output_path* (recorded in *prev*) becomes this one.
 
-    Returns ``{"by_file", "restore", "copy", "keep", "back"}``: this build's
+    Returns ``{"by_file", "restore", "copy", "keep", "back", "gone",
+    "gone_dirs"}``: this build's
     in-place writes by file; the last build's in-place ranges that get the
     stock bytes back first; the whole-file copies whose source changed (or
     is new); the ones already on the card as they are; and the files the
     last build replaced whole that this build does not, which get the stock
-    file back.  Raises :class:`_CannotUpdate` with the reason whenever the
+    file back - or, for one the last build ADDED (a mode's clip, PAD-2274),
+    come off the card, with the folder made for them once it is empty.  Raises :class:`_CannotUpdate` with the reason whenever the
     record can't vouch for the result — the caller builds whole.
 
     THE ONE RULE THAT MAKES IT SAFE: every in-place patch was resolved
@@ -13035,6 +13087,7 @@ def _update_plan(index, parts, output_path, prev, writes, whole, digests,
                 "%s was rewritten whole by the last build and is patched in "
                 "place by this one" % _key_path(key))
     check = set(by_file) | {k for k in prev_inplace if k not in now_whole}
+    back, gone, gone_dirs = [], [], []
     with open(_lp(output_path), "rb") as prev_f:
         prev_index = _CardIndex(prev_f, expect)
         for key in sorted(check):
@@ -13053,6 +13106,39 @@ def _update_plan(index, parts, output_path, prev, writes, whole, digests,
                 raise _CannotUpdate(
                     "%s no longer sits in the blocks it had on the original "
                     "card (the last build rewrote it whole)" % _key_path(key))
+        for key in sorted(prev_whole):
+            if key in now_whole:
+                continue
+            if index.lookup(key) is not None:
+                back.append(key)
+                continue
+            # only a file the record names AND the original has nothing at
+            # comes off (an empty stock file is there, and has no lookup)
+            try:
+                there = index.entry(key)
+            except Exception as e:  # noqa: BLE001 - unreadable: never delete on a guess
+                raise _CannotUpdate("%s could not be looked up on the original card"
+                                    % _key_path(key)) from e
+            if there is not None:
+                raise _CannotUpdate("the stock content of %s can't be put back"
+                                    % _key_path(key))
+            gone.append(key)
+        gone_dirs = _emptied_dirs(index, prev_index, gone, now_whole)
+
+        def on_card(key):
+            hit = prev_index.lookup(key)
+            return int(hit[1].get("size") or 0) if hit else 0
+        more = {}                      # part_off -> the bytes its files grow by
+        for key, ent in now_whole.items():
+            rec = prev_whole.get(key) or {}
+            if (rec.get("digest"), rec.get("size")) != (ent[4], ent[5]):
+                more[ent[0]] = more.get(ent[0], 0) + ent[5] - on_card(key)
+        for key in back + gone:
+            off = int(key.split(":", 1)[0])
+            hit = index.lookup(key)
+            more[off] = (more.get(off, 0) - on_card(key)
+                         + (int(hit[1].get("size") or 0) if hit else 0))
+    _check_update_room(output_path, more)
     restore = []
     for key, ranges in prev_inplace.items():
         if key in now_whole:
@@ -13065,23 +13151,96 @@ def _update_plan(index, parts, output_path, prev, writes, whole, digests,
             keep[key] = {"digest": digest, "size": size}
         else:
             copy.append((key, off, rel, src, kind, digest, size))
-    back = []
-    for key in sorted(prev_whole):
-        if key in now_whole:
-            continue
-        if index.lookup(key) is None:
-            raise _CannotUpdate("%s is not on the original card, so its stock "
-                                "content can't be put back" % _key_path(key))
-        back.append(key)
     return {"by_file": by_file, "restore": restore, "copy": copy,
-            "keep": keep, "back": back}
+            "keep": keep, "back": back, "gone": gone, "gone_dirs": gone_dirs}
+
+
+#: Kept free by :func:`_check_update_room`: block rounding, extent blocks and
+#: the manifest's own growth.
+_UPDATE_ROOM_MARGIN = 32 << 20
+
+
+def _check_update_room(output_path, more):
+    """Raise :class:`_CannotUpdate` when a partition of the last build has no
+    room for the *more* bytes (``{part_off: bytes}``) this one adds.  A build
+    also carries its project on the games partition (:mod:`.project_on_card`),
+    which goes on after everything else, so an update can run out where a build
+    from the original does not."""
+    from . import card_size as _cs
+    for off, need in more.items():
+        if need <= 0:
+            continue
+        try:
+            sp = _cs.read_space(output_path, off)
+            free = int(sp.free) * int(sp.block_size)
+        except Exception:  # noqa: BLE001 - unmeasured: the copy itself still checks
+            continue
+        if need + _UPDATE_ROOM_MARGIN > free:
+            raise _CannotUpdate(
+                "it has %d MB free and this build's files need %d MB more"
+                % (free >> 20, (need + _UPDATE_ROOM_MARGIN) >> 20))
+
+
+def _emptied_dirs(index, prev_index, gone, now_whole):
+    """The folders a build made on the card (:func:`.ext4_grow._makes_dir`)
+    that hold nothing but *gone* files, so a card made whole has none of them."""
+    from ...core import ext4_grow
+    out = []
+    for key in gone:
+        made = ext4_grow._makes_dir(_key_path(key))
+        if not made:
+            continue
+        off = int(key.split(":", 1)[0])
+        dkey = _file_key(off, "/" + made[0])
+        if (dkey in out or index.entry(dkey) is not None
+                or any(k.startswith(dkey + "/") for k in now_whole)):
+            continue
+        there = prev_index.entry(dkey)
+        if there is None:
+            continue
+        reader, node = there
+        if all(n in (".", "..") or dkey + "/" + n in gone
+               for n, _c, _t in reader._iter_dir(node)):
+            out.append(dkey)
+    return out
+
+
+def _update_epochs(disk_f, grow_plan, plan):
+    """``{part_off: clock}`` for an update's pinned copies: the games partition
+    of a build with modes, as a whole build pins it, and any partition files
+    come off (only the pinned copy can take one off).  Raises
+    :class:`_CannotUpdate`, before a byte is written, when files must come off
+    and this computer can't do it."""
+    from . import mode_write as _MW
+    from ...core import ext4_grow
+    out = {}
+    if grow_plan and grow_plan.get("epoch") is not None:
+        out[int(grow_plan["offset"])] = grow_plan["epoch"]
+    for key in plan["gone"]:
+        off = int(key.split(":", 1)[0])
+        if off not in out:
+            try:
+                out[off] = _MW.epoch_at(disk_f, off)
+            except _MW.ModeWriteError as e:
+                raise _CannotUpdate(str(e)) from e
+    if plan["gone"]:
+        ok, why = ext4_grow.available()
+        if not ok:
+            raise _CannotUpdate("files the last build added can't be taken off "
+                                "on this computer: %s" % why)
+    return out
 
 
 def _apply_update(disk_f, index, output_path, plan, writes, log, label=None):
     """Turn the last build into this one: the last build's in-place edits
     come out (stock bytes back over every range it patched), this build's go
     in, then the whole-file copies whose source changed, and the stock file
-    back for anything the last build replaced whole that this one doesn't.
+    back for anything the last build replaced whole that this one doesn't; a
+    file the last build added comes off (``plan["gone"]``).
+
+    ``plan["epochs"]`` is the clock each partition's copies are pinned to (a
+    build with modes, or one that takes files off), as a whole build's are.
+    ``plan["gone_failed"]`` is set when files could not be taken off.
 
     Returns ``(whole_record, failed)`` — the record's whole-file half as it
     stands after the copies, and ``[(key, card_rel, kind), ...]`` for copies
@@ -13134,12 +13293,25 @@ def _apply_update(disk_f, index, output_path, plan, writes, log, label=None):
             log("%d file(s) the last build replaced whole are no longer "
                 "replaced; the stock file goes back." % len(plan["back"]),
                 "info")
-        for off in sorted(groups):
-            jobs = groups[off]
+        gone, dirs = {}, {}
+        for into, keys in ((gone, plan.get("gone") or ()),
+                           (dirs, plan.get("gone_dirs") or ())):
+            for key in keys:
+                into.setdefault(int(key.split(":", 1)[0]), []).append(
+                    _key_path(key).lstrip("/"))
+        epochs = plan.get("epochs") or {}
+        for off in sorted(set(groups) | set(gone)):
+            jobs = groups.get(off, [])
             t0 = time.monotonic()
+            plan.pop("stopped", None)
             n_ok = _grow_whole(output_path, off,
                                [(rel, src) for _k, rel, src, *_ in jobs], log,
-                               hint_sizes=plan.get("hint_sizes"), report=plan)
+                               epoch=epochs.get(off),
+                               hint_sizes=plan.get("hint_sizes"), report=plan,
+                               remove=gone.get(off, ()),
+                               rmdirs=dirs.get(off, ()))
+            if gone.get(off) and plan.get("stopped"):
+                plan["gone_failed"] = True
             _stage_done(log, "copying %d file(s) whole onto the card"
                         % len(jobs), t0)
             for i, (key, rel, src, kind, digest, size) in enumerate(jobs):
@@ -15285,6 +15457,7 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edit
                 from .handicap import start_button
                 if not _CPt.load(project):              # PR #103 review: a co-op box may stand on the map, co-op off
                     tree = _PMn.without_coop(tree)
+                tree = _PMn.without_off_battle(project, tree)   # Simon (2026-12-22): nor the battle's, it off
                 try:
                     start = start_button(game_elf)
                 except Exception:                       # noqa: BLE001 - placeholders then let Start through
@@ -18230,7 +18403,11 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
             # modes, and the Write the user asked for is the card without
             # them - which is the original, copied now.  ONLY on
             # NothingToWrite: any other missing file is a failed build.
-            if prev_modes and not updating:
+            if prev_modes:
+                if updating:
+                    updating = False
+                    if grow_to:
+                        _cs.check_tools(grow_to)
                 if copier is None:
                     copier = _start_copy()
                 copier.join()
@@ -18310,10 +18487,16 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
         plan = None
         if updating:
             try:
+                if prev_modes and not (grow_plan or {}).get("modes"):
+                    # the runtime's whole footprint on the system partition goes
+                    raise _CannotUpdate("the last build's modes are not in this "
+                                        "one" if _mode_family_on() else
+                                        "the last build carried preview content")
                 plan = _update_plan(index, parts, output_path, prev, wlist,
                                     whole, digests,
                                     out_parts=_cs.output_parts(
                                         original_path, parts, grow_to))
+                plan["epochs"] = _update_epochs(disk_f, grow_plan, plan)
                 if not _mark_building(output_path):
                     raise _CannotUpdate("the build record beside the output "
                                         "can't be written")
@@ -18365,7 +18548,22 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 counts, audio_mode = _report_failed_copies(
                     failed, counts, audio_mode, log,
                     no_space=bool(plan.get("no_space")))
+            if plan.get("gone_failed"):
+                complete = False
+                log("Files the last build added could not be taken off the card, so "
+                    "the next build starts from the original.", "error")
             n_audio, n_video, n_image, n_text = counts
+            # the modes' system-partition half, as a whole build does it: the
+            # installer clears what the last build put there first
+            if (grow_plan or {}).get("modes"):
+                _step("runtime")
+                short = len(failed) + bool(plan.get("gone_failed"))
+                t0 = time.monotonic()
+                mode_rec, _mok = _install_modes(output_path, grow_plan["modes"],
+                                                len(whole) - short, len(whole), log)
+                _stage_done(log, "putting the mode runtime on the system partition", t0)
+                if not _mok:
+                    complete = False
         else:
             _step("patch")
             # the copy is already on disk; patch the changed bytes in place
@@ -19928,7 +20126,7 @@ def _grow_video_slots(image_or_device, grow_plan, log):
 
 
 def _grow_whole(image_or_device, part_offset, jobs, log, epoch=None,
-                hint_sizes=None, report=None):
+                hint_sizes=None, report=None, remove=(), rmdirs=()):
     """Copy ``[(card_rel, source), ...]`` whole onto the partition at
     *part_offset* through the ext4 driver and return how many landed (they
     land in order, so it is the first N).  Failures are logged, never
@@ -19938,7 +20136,9 @@ def _grow_whole(image_or_device, part_offset, jobs, log, epoch=None,
     :func:`.ext4_grow.grow_files_pinned` with the clock fixed, so the same
     project and original give a byte-identical card.  *report*, a dict,
     gets ``no_space`` set when the copies stopped because the partition ran
-    out of room, so what the caller says next points at making room."""
+    out of room, so what the caller says next points at making room, and
+    ``stopped`` whenever they stopped.  *remove* and *rmdirs* (files and
+    folders to take off the card first) need an *epoch*."""
     from ...core import ext4_grow
     # The default 1800 s is generous for a handful of videos and thin for a
     # 1-2 GB sound bank on a slow disk (macOS writes it through debugfs).
@@ -19954,15 +20154,23 @@ def _grow_whole(image_or_device, part_offset, jobs, log, epoch=None,
         if epoch is not None:
             return ext4_grow.grow_files_pinned(image_or_device, part_offset,
                                                jobs, epoch, log=log,
-                                               timeout=timeout)
+                                               timeout=timeout,
+                                               **({"remove": remove, "rmdirs": rmdirs}
+                                                  if remove or rmdirs else {}))
+        if remove or rmdirs:
+            raise ext4_grow.Ext4GrowError("no clock to take files off the card with")
         return ext4_grow.grow_files(image_or_device, part_offset, jobs,
                                     log=log, timeout=timeout)
     except ext4_grow.Ext4GrowUnavailable as e:
+        if report is not None:
+            report["stopped"] = True
         log("Could not write the full-size file(s): %s" % e, "warning")
         return 0
     except ext4_grow.Ext4GrowError as e:
-        if report is not None and isinstance(e, ext4_grow.Ext4GrowNoSpace):
-            report["no_space"] = True
+        if report is not None:
+            report["stopped"] = True
+            if isinstance(e, ext4_grow.Ext4GrowNoSpace):
+                report["no_space"] = True
         log("Writing the full-size file(s) failed: %s%s"
             % (e, _bigger_card_hint(e, image_or_device, part_offset,
                                     hint_sizes)),
@@ -21261,6 +21469,8 @@ def audio_profile_report(assets_dir, log, progress=None):
                     and not is_other_extract(os.path.join(root, d))]
         folder = os.path.relpath(root, assets_dir).replace(os.sep, "/")
         folder = "" if folder == "." else folder
+        if not folder:
+            _dirs[:] = [d for d in _dirs if d not in NON_ASSET_DIRS]
         for fn in fns:
             if fn.lower().endswith(".wav"):
                 idx = _wav_idx(os.path.splitext(fn)[0])

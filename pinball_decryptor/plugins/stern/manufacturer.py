@@ -1589,10 +1589,10 @@ class SternManufacturer(Manufacturer):
     # patch only what changed since (engine.write_image).  The Build button
     # asks these two before its overwrite prompt.
     def supports_build_update(self):
-        return self._era == "spike2"  # parity: gap, not ported yet: build update (patch only what changed) on Spike 1 and Spike 3
+        return self._era == "spike2"  # parity: the card copy is all an update saves: 18 s of a 40 s Spike 3 build (PAD-2274)
 
     def build_update_reason(self, original_path, assets_dir, output_path):
-        # parity: gap, not ported yet: build update (patch only what changed) on Spike 1 and Spike 3
+        # parity: the card copy is all an update saves: 18 s of a 40 s Spike 3 build (PAD-2274)
         if self._era != "spike2":
             return super().build_update_reason(original_path, assets_dir,
                                                output_path)

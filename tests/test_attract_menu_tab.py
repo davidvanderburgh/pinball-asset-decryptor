@@ -410,7 +410,8 @@ def test_the_runtime_puts_help_on_a_step_screens_hint_line():
     src = open(os.path.join(os.path.dirname(__file__), "..", "tools", "spike2_emu", "modes", "sdk", "pad_mode_runtime.c"),
                encoding="utf-8").read()
     text = src[src.index("static const char *challenge_frame_hint_text(int kind)\n{"):][:900]
-    assert "kind != 4 && frame_help_now" in text and "FRAME_HELP_HINT" in text   # cut to the line, never in the List
+    # cut to the line, never in the List (4), nor over a version entry's own hint (6, PAD-2078 round 20)
+    assert "kind != 4 && kind != 6 && frame_help_now" in text and "FRAME_HELP_HINT" in text
     assert "pw_owner(PW_HINT_PLAY) || (frame_help_now && frame_help_now[0]) ? 5 : 0" in src   # Action stays the game's
     assert "frame_help_now = listing || back_row ? 0" in src
     assert 'str_starts(p, "coophint ")' in src and "coop_hint[tm.kind][0]" in src

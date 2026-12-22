@@ -246,7 +246,7 @@ def test_browse_each_field(tmp_path):
         for field, title_part, mode in (
                 ("src", "OLD extract folder", "folder"),
                 ("dst", "NEW version's extract folder", "folder"),
-                ("oldstock", "STOCK (unmodified) extract", "folder")):
+                ("oldstock", "stock (unmodified) extract", "folder")):
             w.answers.append(str(folder))
             assert w.call("modpack.browse", field) == os.path.normpath(
                 str(folder))

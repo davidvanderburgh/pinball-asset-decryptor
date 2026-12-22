@@ -262,6 +262,24 @@ input[type=range] { accent-color: var(--accent); }
 .prog i { display: block; height: 100%; background: var(--accent); }
 .thumb { background: #0a0c10; border-radius: 6px; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: #6d7480; font-family: var(--cond); overflow: hidden; }
 .thumb img, .thumb video { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+
+/* PAD-2298: the before / after wipe (js/core/wipe.js).  --split is on the box that holds both layers */
+.wipe-before { clip-path: inset(0 calc(100% - var(--split, 50%)) 0 0); }
+.wipe-cover { position: relative; z-index: 1; cursor: ew-resize; touch-action: none; user-select: none; outline: none; border-radius: 6px; }
+.wipe-cover:focus-visible { box-shadow: 0 0 0 2px var(--accent-line); }
+.wipe-line { position: absolute; top: 0; bottom: 0; left: var(--split, 50%); width: 2px; margin-left: -1px; background: var(--accent);
+  box-shadow: 0 0 0 1px rgba(0,0,0,.35); pointer-events: none; }
+.wipe-knob { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: flex; align-items: center;
+  justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--accent-ink);
+  box-shadow: var(--shadow); }
+.wipe-knob .i { width: 13px; height: 13px; margin: 0 -2px; stroke-width: 2.4; }
+.wipe-tag { position: absolute; top: 10px; line-height: 1.2; font-family: var(--cond); font-size: 12px; font-weight: 600;
+  letter-spacing: .03em; padding: 4px 9px; border-radius: 999px; background: rgba(0,0,0,.62); color: #fff; pointer-events: none; }
+.wipe-tag-l { left: 10px; }
+.wipe-tag-r { right: 10px; }
+.wipe-switch { display: inline-flex; flex: 0 0 auto; }
+.wipe-switch .seg button { padding: 3px 10px; font-size: 12.5px; }
+
 .pill { font-family: var(--mono); font-size: 11.5px; padding: 1px 7px; border-radius: 4px; background: var(--panel-2); color: var(--ink-2); border: 1px solid var(--line); }
 .swatch { width: 22px; height: 22px; border-radius: 5px; border: 1px solid var(--line-2); display: inline-block; }
 .vsep { width: 1px; align-self: stretch; background: var(--line); }

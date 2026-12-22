@@ -18,10 +18,12 @@ import { testCol } from "../core/testtick.js";
 import { SetPicker, SetStrip } from "../core/image_sets.js";
 import { UnlockBox } from "../core/unlock_box.js";
 import { PixelEditor } from "./pixel_edit.js";
+import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 
 export const css = true;
 
 const GROUP = "::grp::";
+const NO_WIPE = "Pick a replacement for this picture to compare the two.";
 const WEB_PICTURES = new Set(["png", "jpg", "jpeg", "gif", "bmp", "webp"]);
 
 // Tk wording (gui/main_window.py _build_image_tab and the shared row helpers)
@@ -328,6 +330,9 @@ export default function ImagesTab() {
   const [cur, setCur] = useState(null);
   const [rename, setRename] = useState(null);
   const [pixel, setPixel] = useState(null);
+  // PAD-2298: the original over the replacement, cut at a line you drag
+  const [wipeOn, setWipeOn] = useWipeOn("images");
+  const wipe = useWipe("Compare the original with the replacement");
   const anchor = useRef(null);
 
   const idOf = (e) => (typeof e === "number" ? ((slotAt(s, e) || {}).r || "#" + e) : GROUP + e.g);
@@ -732,6 +737,7 @@ export default function ImagesTab() {
       onOpenColors=${colorsOn ? openColors : undefined} unlock=${s.color_unlock} running=${running} />${bar}</div>`;
   }
   const views = look.offered ? look.views || {} : {};
+  const wiping = !!(wipeOn && prevRel && p.orig && p.rep);
   const keys = look.offered && look.on ? look.keys || {} : {};
   return html`<div class="cpd-shell"><div class="page img-page">
     <${PageHead} title="Images" sub=${INTRO}>
@@ -787,12 +793,14 @@ export default function ImagesTab() {
         sort=${s.sort} onSort=${(k) => call("images.sort", k)} empty=${tableEmpty} rowHeight=${36}
         resizable widths=${widths} onResize=${onResize}
         fileDropOk=${(e) => typeof e === "number"} onFileDrop=${onFileDrop} />
-      <div class=${cx("ft img-prev", look.offered && "img-looks")}>
+      <div class=${cx("ft img-prev", look.offered && "img-looks", wiping && "img-wipe")} style=${wiping ? wipe.style : undefined}>
         <div class=${cx(look.offered && "img-lk", "lookbar-row")}>${look.offered ? html`<${LookRow} look=${look} ns="images" note=${false}
           onOpen=${colorsOn ? openColors : undefined} />` : null}<${UnlockBox} themes /></div>
         <div class="row img-panehd img-oh">
           <span class="eyebrow nw">${p.hdr_main || "Original"}</span>
           ${prevRel ? html`<span class="mono small muted ellip" title=${prevRel}>— ${base(prevRel)}</span>` : null}
+          <span class="grow"></span>
+          ${prevRel ? html`<${WipeSwitch} on=${wipeOn} onChange=${setWipeOn} why=${p.orig && p.rep ? "" : NO_WIPE} />` : null}
         </div>
         <span class="vsep img-vsep"></span>
         <div class="row img-panehd img-rh">
@@ -824,8 +832,9 @@ export default function ImagesTab() {
             <span class="small muted">${p.color.stock ? "The game's own picture (unlocked): corrected from its original" : p.color.built ? "Your picture from an earlier build: corrected from its uncorrected copy, which goes back when this is off" : p.color.own ? "Set for this picture" : p.color.on ? "Attached by the old Every replaced picture box, still ticked in this project" : "Not attached"}${p.color.on ? ` · “${p.color.name}” is baked in when you build.` : "."}</span>
           </div>` : null}
         </div>` : null}
-        <${Thumb} cls="img-op" path=${p.orig} ver=${p.ver} look=${keys.orig || null} label="Original" />
+        <${Thumb} cls=${cx("img-op", wiping && "wipe-before")} path=${p.orig} ver=${p.ver} look=${keys.orig || null} label="Original" />
         <${Thumb} cls="img-rp" path=${p.rep} ver=${p.ver} look=${keys.rep || null} empty=${p.empty} label="Replacement" />
+        ${wiping ? html`<${WipeCover} wipe=${wipe} cls="img-cover" />` : null}
         ${views.orig || views.rep ? html`<div class="img-ov"><${PaneView} side="orig" view=${views.orig} look=${look} /></div>
           <div class="img-rv"><${PaneView} side="rep" view=${views.rep} look=${look} /></div>` : null}
       </div>

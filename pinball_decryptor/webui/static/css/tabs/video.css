@@ -58,6 +58,24 @@
 .vid-panes { display: flex; gap: 18px; align-items: stretch; min-width: 0; }
 .vid-vsep { width: 1px; background: var(--line); flex: 0 0 1px; }
 .vid-pane { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+/* PAD-2298: Wipe - the two screens in one box over both columns, the original on top, cut at the line.
+   The panes' own boxes step aside (display: contents), so the same two players serve both views */
+.vid-panes.vid-wipe { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 18px; row-gap: 6px; }
+.vid-wipe > .vid-pane { display: contents; }
+.vid-wipe > .vid-vsep { display: none; }
+.vid-wipe .vid-panehead { grid-row: 1; }
+.vid-wipe .vid-screen, .vid-wipe > .vid-cover { grid-row: 2; grid-column: 1 / -1; }
+.vid-wipe .vid-screen.wipe-before { z-index: 1; }
+.vid-wipe > .vid-cover { z-index: 2; }
+.vid-wipe .vid-transport { grid-row: 3; grid-column: 1 / -1; }
+.vid-wipe .vid-speed { grid-row: 4; grid-column: 1 / -1; }
+.vid-wipe .vid-view { grid-row: 5; grid-column: 1; }
+.vid-wipe > .vid-pane:not(:first-child) .vid-view { grid-column: 2; }
+.vid-panes.vid-wipe.vid-full { position: fixed; inset: 0; z-index: 58; display: block; background: #000; }
+.vid-wipe.vid-full .vid-screen, .vid-wipe.vid-full > .vid-cover { position: absolute; inset: 0; }
+.vid-wipe.vid-full .vid-transport { z-index: 3; }
+.vid-wipe.vid-full.vid-idle > .vid-cover { cursor: none; }
+.vid-wipe.vid-full.vid-idle .wipe-tag { opacity: 0; }
 .vid-panehead { gap: 8px; min-height: 28px; flex-wrap: nowrap; }
 .vid-panehead .eyebrow { white-space: nowrap; }
 .vid-screen { position: relative; height: clamp(100px, 17vh, 240px); background: #0a0c10; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; display: flex; align-items: center; justify-content: center; }

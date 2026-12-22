@@ -855,10 +855,15 @@ export function showRow(paths) {
   el.classList.remove("bk-flash"); void el.offsetWidth; el.classList.add("bk-flash");
   setTimeout(() => el.classList.remove("bk-flash"), 1600);
 }
-// A note at the top, with a way to its row when it is about one.
-export function MarkNote({ text, kind, paths }) {
+// A note at the top, with a way to its row when it is about one.  reveal opens the script the row is folded into.
+export function MarkNote({ text, kind, paths, reveal }) {
+  const show = () => {
+    if (!reveal) { showRow(paths); return; }
+    reveal(paths);
+    setTimeout(() => showRow(paths), 50);                        // once the opened script is drawn
+  };
   const go = (paths || []).length ? html`<${Button} size="xs" kind="ghost" title="Scroll to the row this is about"
-    onClick=${() => showRow(paths)}>Show the row<//>` : null;
+    onClick=${show}>Show the row<//>` : null;
   return html`<${Note} kind=${kind} action=${go}>${text}<//>`;
 }
 export function notePaths(marks, text) {
@@ -952,6 +957,97 @@ function addMenu(ed, path) {
     items.forEach((t) => out.push({ label: stmtLabel(t), onClick: () => ed.insert(path, at(ed.prog, path).length, clone(t)) }));
   });
   return out;
+}
+
+// ------------------------------------------------------------------ folding (PAD-2268)
+// The groups of the palette and the sections above the scripts fold away; which are shut is kept for good, for every
+// mode and game (a group this game lacks stays shut for the one that has it). Scripts fold too, kept in the page while
+// the mode is open (useModeProgram's folds): nothing here touches the program.
+const PAL_FOLDS = "pad.blocks.palette_shut";
+const SEC_FOLDS = "pad.blocks.sections_shut";
+export function readShut(text) {
+  try { const v = JSON.parse(text || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch (e) { return []; }
+}
+export function flipShut(shut, ids, open) {
+  return open ? shut.filter((x) => !ids.includes(x)) : [...new Set([...shut, ...ids])];
+}
+function useFolds(key) {
+  const [shut, setShut] = useState(() => { try { return readShut(localStorage.getItem(key)); } catch (e) { return []; } });
+  return { isOpen: (id) => !shut.includes(id),
+    set: (ids, open) => {
+      const next = flipShut(shut, ids, open);
+      setShut(next);
+      try { localStorage.setItem(key, JSON.stringify(next)); } catch (e) { /* private window */ }
+    } };
+}
+
+function FoldAll({ onAll, openTip, shutTip }) {
+  return html`<div class="bk-foldall">
+    <${Button} size="xs" kind="ghost" title=${openTip} onClick=${(e) => { e.stopPropagation(); onAll(true); }}>Expand all<//>
+    <${Button} size="xs" kind="ghost" title=${shutTip} onClick=${(e) => { e.stopPropagation(); onAll(false); }}>Collapse all<//>
+  </div>`;
+}
+
+// The sections above the scripts: [name, what is in it, a count or a word for its folded line]; a null is not shown now.
+export function Workspace({ pg, ed, sections, notes, wsDrop, children }) {
+  const folds = useFolds(SEC_FOLDS);
+  const list = sections.filter(Boolean);
+  const all = (open) => { folds.set(list.map(([name]) => name), open); pg.folds.all(open); };
+  return html`<div class="bk-ws" ...${wsDrop} onClick=${() => ed.setTarget(null)}>
+    <${FoldAll} onAll=${all} openTip="Opens every section and script" shutTip="Folds every section and script down to one line" />
+    ${list.map(([name, body, extra]) => {
+      const open = folds.isOpen(name);
+      return html`<div class=${cx("bk-sec", !open && "shut")} key=${name}>
+        <button type="button" class="bk-sec-h" aria-expanded=${open ? "true" : "false"} aria-label=${name}
+          ...${tip(open ? "Fold this section away" : "Open this section")}
+          onClick=${(e) => { e.stopPropagation(); folds.set([name], !open); }}><${Icon} name=${open ? "down" : "right"} />${open ? null
+            : html`<span class="lbl">${name}</span>${extra ? html`<span class="small muted">${extra}</span>` : null}`}</button>
+        ${open ? html`<div class="bk-sec-bd">${body}</div>` : null}
+      </div>`;
+    })}
+    ${notes}
+    ${children}
+  </div>`;
+}
+
+// How many blocks a stack holds, the ones inside its Ifs too
+export function countBlocks(list) {
+  return (list || []).reduce((n, b) => n + 1 + countBlocks(b.then) + countBlocks(b.else), 0);
+}
+
+// ids for a program's scripts, following each through an edit: the edit's own copy still holds the same script objects
+let scriptIds = 0;
+export const newIds = (prog) => (prog.scripts || []).map(() => ++scriptIds);
+export function keepIds(draft, ids, fn) {
+  const by = new Map((draft.scripts || []).map((x, i) => [x, ids[i]]));
+  fn(draft);
+  return (draft.scripts || []).map((x) => by.get(x) || ++scriptIds);
+}
+
+// A folded script's blocks: one line saying how many. A press opens it; a block dropped on it goes at its end, and a
+// drag that waits over it opens it.
+const DWELL_MS = 500;
+function ShutBody({ s, si, ed, fold }) {
+  const since = useRef(0);
+  const path = ["scripts", si, "do"];
+  const n = countBlocks(s.do);
+  const warn = [];
+  for (const [k, list] of Object.entries(ed.marks || {})) {
+    if (k.startsWith(path.join("/") + "/")) for (const m of list) if (!warn.some((x) => x.text === m.text)) warn.push(m);
+  }
+  const block = () => dragging && (dragging.from || (dragging.tpl && dragging.tpl.op));
+  return html`<div class=${cx("bk-shut", ed.target && within(ed.target, path) && "picked")}
+    onDragOver=${(e) => {
+      if (!dragging || (dragging.tpl && dragging.tpl.hat)) return;
+      if (!since.current) since.current = Date.now();
+      if (Date.now() - since.current > DWELL_MS) { fold.set(si, true); return; }
+      if (block()) { e.preventDefault(); e.stopPropagation(); }
+    }}
+    onDragLeave=${(e) => { if (!e.currentTarget.contains(e.relatedTarget)) since.current = 0; }}
+    onDrop=${(e) => { if (!block()) return; e.preventDefault(); e.stopPropagation(); ed.dropAt(path, (s.do || []).length); }}>
+    <button type="button" class="bk-shut-n" ...${tip("Open this script")} onClick=${(e) => { e.stopPropagation(); fold.set(si, true); }}>${n === 0 ? "No blocks" : n === 1 ? "1 block" : `${n} blocks`}</button>
+    <${RowWarn} list=${warn} />
+  </div>`;
 }
 
 // ------------------------------------------------------------------ scripts
@@ -1169,17 +1265,22 @@ function jjpStmtBody(b, path, ed, set) {
   }
 }
 
-export function Script({ s, si, n, ed }) {
+// fold: the Blocks view's (pg.folds), where a script folds to its When block; the other views pass none
+export function Script({ s, si, n, ed, fold }) {
   const warn = rowOf(ed, ["scripts", si, "hat"]);
+  const open = !fold || fold.isOpen(si);
   return html`<div class="bk-script">
     <div class=${cx("bk bk-hat", warn.length && "bk-marked")} data-bk-path=${`scripts/${si}/hat`}><div class="bk-line">
+      ${fold ? html`<button type="button" class="bk-x bk-foldx" aria-expanded=${open ? "true" : "false"} aria-label="The blocks of this script"
+        ...${tip(open ? "Fold this script away" : "Open this script")} onClick=${(e) => { e.stopPropagation(); fold.set(si, !open); }}><${Icon} name=${open ? "down" : "right"} /></button>` : null}
       <${HatBody} h=${s.hat || {}} path=${["scripts", si, "hat"]} ed=${ed} />
       <span class="sp"></span><${RowWarn} list=${warn} />
       <button type="button" class="bk-x" disabled=${si === 0} aria-label="Move this script up" ...${tip("Move this script up")} onClick=${() => ed.moveScript(si, -1)}>↑</button>
       <button type="button" class="bk-x" disabled=${si === n - 1} aria-label="Move this script down" ...${tip("Move this script down")} onClick=${() => ed.moveScript(si, 1)}>↓</button>
       <${X} title="Take this script out, with its blocks" onClick=${() => ed.removeScript(si)} />
     </div></div>
-    <div class="bk-body"><${Stack} list=${s.do || []} path=${["scripts", si, "do"]} ed=${ed} /></div>
+    <div class="bk-body">${open ? html`<${Stack} list=${s.do || []} path=${["scripts", si, "do"]} ed=${ed} />`
+      : html`<${ShutBody} s=${s} si=${si} ed=${ed} fold=${fold} />`}</div>
   </div>`;
 }
 
@@ -1264,16 +1365,22 @@ export function Palette({ ed }) {
     onDragStart=${(e) => { if (off) { e.preventDefault(); return; } dragging = { tpl: clone(tpl) }; e.dataTransfer.effectAllowed = "copy"; e.dataTransfer.setData("text/plain", "block"); }}
     onDragEnd=${() => { dragging = null; ed.setOver(null); }}
     onClick=${off ? null : onPress} ...${tip(off ? [off, paletteHelp(ed.ch, part, tpl.hat || tpl)].filter(Boolean).join(" ") : paletteTip(ed.ch, part, tpl.hat || tpl))}>${label}</button>`;
-  const vals = valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog);
+  const folds = useFolds(PAL_FOLDS);
+  const groups = [
+    ["When", () => hatTemplates(ed.ch, ed.timers, ed.prog.menus || [], ed.vars).map((h) => piece("bk-hat", isJjp(ed.ch) ? jjpHatLabel(h) : hatLabel(h), { hat: h }, () => ed.addScript(clone(h)), "hat"))],
+    ...stmtTemplates(ed.ch, ed.vars, ed.prog).filter(([_g, items]) => items.length).map(([group, items]) => [group,
+      () => items.map((t) => piece("bk-" + (STMT_CLASS[t.op] || "show"), stmtLabel(t), t, () => ed.addToTarget(clone(t)), "stmt", whyOff(t, ed.ch)))]),
+    ["Values", () => valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog).map((t) => piece("bk-num", valueWord(ed.ch, t.k), t, null, "value"))],
+    ["Conditions", () => condTemplates(ed.ch).map((t) => piece("bk-bool", COND_WORDS[t.k], t, null, "cond"))],
+  ];
   return html`<div class="bk-palette" aria-label="Blocks">
-    <div class="bk-pal-h">When</div>
-    ${hatTemplates(ed.ch, ed.timers, ed.prog.menus || [], ed.vars).map((h) => piece("bk-hat", isJjp(ed.ch) ? jjpHatLabel(h) : hatLabel(h), { hat: h }, () => ed.addScript(clone(h)), "hat"))}
-    ${stmtTemplates(ed.ch, ed.vars, ed.prog).filter(([_g, items]) => items.length).map(([group, items]) => html`<div class="bk-pal-h">${group}</div>
-      ${items.map((t) => piece("bk-" + (STMT_CLASS[t.op] || "show"), stmtLabel(t), t, () => ed.addToTarget(clone(t)), "stmt", whyOff(t, ed.ch)))}`)}
-    <div class="bk-pal-h">Values</div>
-    ${vals.map((t) => piece("bk-num", valueWord(ed.ch, t.k), t, null, "value"))}
-    <div class="bk-pal-h">Conditions</div>
-    ${condTemplates(ed.ch).map((t) => piece("bk-bool", COND_WORDS[t.k], t, null, "cond"))}
+    <${FoldAll} onAll=${(open) => folds.set(groups.map(([name]) => name), open)} openTip="Opens every group of blocks" shutTip="Folds every group of blocks down to its name" />
+    ${groups.map(([name, blocks]) => {
+      const open = folds.isOpen(name);
+      return html`<button type="button" key=${"h" + name} class="bk-pal-h" aria-expanded=${open ? "true" : "false"}
+        ...${tip(open ? "Fold this group away" : "Open this group")} onClick=${() => folds.set([name], !open)}><${Icon} name=${open ? "down" : "right"} />${name}</button>
+        ${open ? blocks() : null}`;
+    })}
   </div>`;
 }
 
@@ -1615,6 +1722,18 @@ export function useModeProgram(c) {
   const progRef = useRef(prog);
   // the steps back and forward; key + when: the last change's box, to fold typing into one step
   const hist = useRef({ past: [], future: [], key: null, when: 0 });
+  // PAD-2268: the scripts folded away. By an id that follows a script through edits, moves and undo; never in the program
+  const ids = useRef(new WeakMap());
+  const idsOf = (p) => { if (!ids.current.has(p)) ids.current.set(p, newIds(p)); return ids.current.get(p); };
+  const [shut, setShut] = useState([]);
+  const folds = {
+    isOpen: (si) => !shut.includes(idsOf(prog)[si]),
+    // by the program as it is now, so a script an edit just made or moved is the one meant
+    set: (si, open) => { const id = idsOf(progRef.current)[si]; if (id) setShut((was) => flipShut(was, [id], open)); },
+    all: (open) => { const every = idsOf(progRef.current); setShut((was) => flipShut(was, every, open)); },
+  };
+  // the script that the first of a note's rows is in, opened
+  const reveal = (paths) => { const p = (paths || []).find((x) => x[0] === "scripts"); if (p) folds.set(p[1], true); };
   // another mode opened (or this one duplicated, or put back by Python): take its program
   useEffect(() => {
     if (slugRef.current === c.slug) return;
@@ -1638,7 +1757,7 @@ export function useModeProgram(c) {
   const edit = (fn, key = null) => {
     const was = progRef.current;
     const d = clone(was);
-    fn(d);
+    ids.current.set(d, keepIds(d, idsOf(was), fn));
     if (JSON.stringify(d) === JSON.stringify(was)) return;      // a box giving back what it had
     const h = hist.current, now = Date.now();
     if (!(key && key === h.key && now - h.when < MERGE_MS)) {
@@ -1672,7 +1791,7 @@ export function useModeProgram(c) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  return { prog, edit, undo, saving, slug: c.slug, canUndo: hist.current.past.length > 0, canRedo: hist.current.future.length > 0 };
+  return { prog, edit, undo, saving, folds, reveal, slug: c.slug, canUndo: hist.current.past.length > 0, canRedo: hist.current.future.length > 0 };
 }
 
 // Undo, Redo and the saved line: one for the mode, above whichever view is open.
@@ -1692,6 +1811,7 @@ export function useEd(pg, ch) {
   const { prog, edit } = pg;
   // a stack that an undo (here or in another tab) took away is not picked
   const target = picked && Array.isArray(at(prog, picked)) ? picked : null;
+  let opens = null;
   const ed = {
     prog, ch, slug: pg.slug, vars: prog.vars || [], timers: prog.timers || [], target, over, setOver,
     setTarget, edit,
@@ -1699,7 +1819,7 @@ export function useEd(pg, ch) {
     remove: (stack, i) => edit((d) => { at(d, stack).splice(i, 1); }),
     insert: (stack, i, blk) => edit((d) => { at(d, stack).splice(i, 0, blk); }),
     addScript: (hat) => edit((d) => { d.scripts = [...(d.scripts || []), { hat, do: [] }]; setTarget(["scripts", d.scripts.length - 1, "do"]); }),
-    addToTarget: (blk) => edit((d) => {
+    addToTarget: (blk) => { edit((d) => {
       let path = target && at(d, target) ? target : null;
       if (!path) {
         if (!(d.scripts || []).length) d.scripts = [{ hat: { kind: "mode_start" }, do: [] }];
@@ -1707,7 +1827,8 @@ export function useEd(pg, ch) {
         setTarget(path);
       }
       at(d, path).push(blk);
-    }),
+      opens = path;
+    }); if (opens && opens[0] === "scripts") pg.folds.set(opens[1], true); },   // PAD-2268: a folded script shows what it got
     removeScript: (si) => edit((d) => { d.scripts.splice(si, 1); setTarget(null); }),
     moveScript: (si, dir) => edit((d) => { const [x] = d.scripts.splice(si, 1); d.scripts.splice(si + dir, 0, x); setTarget(null); }),
     renameVar: (i, name) => edit((d) => {
@@ -1776,6 +1897,7 @@ export function useEd(pg, ch) {
       dragging = null;
       setOver(null);
       if (!drag) return;
+      if (path[0] === "scripts") pg.folds.set(path[1], true);     // PAD-2268
       if (drag.tpl && drag.tpl.op) { ed.insert(path, i, clone(drag.tpl)); setTarget(path); return; }
       if (!drag.from) return;
       edit((d) => {
@@ -1802,10 +1924,8 @@ export function BlocksEditor({ s, c, pg }) {
     onDrop: (e) => { if (dragging && dragging.tpl && dragging.tpl.hat) { e.preventDefault(); ed.addScript(clone(dragging.tpl.hat)); dragging = null; } },
   };
   const scripts = prog.scripts || [];
-  return html`<div class="bk-editor">
-    <${Palette} ed=${ed} />
-    <div class="bk-ws" ...${wsDrop} onClick=${() => ed.setTarget(null)}>
-      <div class="bk-settings row wrap">
+  const n = (list) => (list || []).length || "";
+  const settings = html`<div class="bk-settings row wrap">
         <label class="lbl" for="bk-name">Name</label>
         <${Field} id="bk-name" sm width=${180} value=${prog.name || ""} maxLength=${40} onChange=${(t) => ed.set(["name"], t)} />
         <span class="lbl" ...${tip(TIP.seconds)}>Runs for</span>
@@ -1835,23 +1955,30 @@ export function BlocksEditor({ s, c, pg }) {
           onChange=${(v) => ed.set(["info", "on"], v)} />
         <${Check} checked=${(prog.meters || []).length > 0} label="meters" title=${ed.ch.info_line === false ? TIP.metersOff : TIP.meters}
           onChange=${(v) => ed.edit((d) => { d.meters = v ? [{ label: "ENERGY", color: "#20b0ff", value: null, max: { k: "num", v: 100 }, numbers: false }] : []; })} />
-      </div>
-      ${(prog.bar || {}).on && prog.bar.fill === "value" ? html`<${BarFill} prog=${prog} ed=${ed} />` : null}
-      ${(prog.info || {}).on ? html`<${InfoLine} prog=${prog} ed=${ed} slug=${c.slug} />` : null}
-      ${(prog.meters || []).length ? html`<${Meters} prog=${prog} ed=${ed} />` : null}
-      <${GameModes} prog=${prog} ed=${ed} />
-      <${WithMyModes} prog=${prog} ed=${ed} />
-      <${Variables} prog=${prog} ed=${ed} />
-      <${Timers} prog=${prog} ed=${ed} />
-      <${Menus} prog=${prog} ed=${ed} />
-      ${(prog.hud || {}).on ? html`<${Hud} prog=${prog} ed=${ed} />` : null}
-      <${OwnMedia} prog=${prog} ed=${ed} s=${s} folder=${c.folder} />
-      ${(b.notes || []).map((t) => html`<${MarkNote} key=${t} text=${t} paths=${notePaths(b.marks, t)} />`)}
+      </div>`;
+  const sections = [
+    ["Settings", settings, prog.name],
+    (prog.bar || {}).on && prog.bar.fill === "value" ? ["The bar", html`<${BarFill} prog=${prog} ed=${ed} />`] : null,
+    (prog.info || {}).on ? ["Under its name", html`<${InfoLine} prog=${prog} ed=${ed} slug=${c.slug} />`] : null,
+    (prog.meters || []).length ? ["Meters", html`<${Meters} prog=${prog} ed=${ed} />`, n(prog.meters)] : null,
+    ["The game's modes", html`<${GameModes} prog=${prog} ed=${ed} />`],
+    ["My other modes", html`<${WithMyModes} prog=${prog} ed=${ed} />`],
+    ["Variables", html`<${Variables} prog=${prog} ed=${ed} />`, n(prog.vars)],
+    ["Timers", html`<${Timers} prog=${prog} ed=${ed} />`, n(prog.timers)],
+    ["Menus", html`<${Menus} prog=${prog} ed=${ed} />`, n(prog.menus)],
+    (prog.hud || {}).on ? ["Its HUD", html`<${Hud} prog=${prog} ed=${ed} />`] : null,
+    ["Its own clips and sounds", html`<${OwnMedia} prog=${prog} ed=${ed} s=${s} folder=${c.folder} />`,
+      n([...(prog.clips || []), ...(prog.sounds || []), ...(prog.beds || []), ...(prog.music ? [prog.music] : [])])],
+  ];
+  return html`<div class="bk-editor">
+    <${Palette} ed=${ed} />
+    <${Workspace} pg=${pg} ed=${ed} wsDrop=${wsDrop} sections=${sections}
+        notes=${(b.notes || []).map((t) => html`<${MarkNote} key=${t} text=${t} paths=${notePaths(b.marks, t)} reveal=${pg.reveal} />`)}>
       <div class="bk-scripts">
-        ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} />`)}
+        ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} fold=${pg.folds} />`)}
         <div class="bk-newscript small muted">${scripts.length ? "Drag a When block here, or press one on the left, for another script." : "Start with a When block from the left: drag it here or press it."}</div>
       </div>
-    </div>
+    <//>
   </div>`;
 }
 

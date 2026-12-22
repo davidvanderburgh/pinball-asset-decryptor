@@ -31,6 +31,7 @@ import shutil
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional
 
+from . import build_encoder
 from .audio_slots import replace_with_retry
 from .hidden_data import tidy as _tidy
 from .checksums import slot_dir_filter
@@ -575,6 +576,8 @@ class StagedCache:
         e = self.entries.get(slot.rel_path)
         if not recipe or not isinstance(e, dict) or e.get("recipe") != recipe:
             return False
+        if not build_encoder.usable_entry(e):
+            return False
         try:
             st = os.stat(slot.abs_path)
         except OSError:
@@ -590,8 +593,10 @@ class StagedCache:
             st = os.stat(slot.abs_path)
         except OSError:
             return
+        enc = build_encoder.made_by_file(slot.abs_path)
         self.entries[slot.rel_path] = {"recipe": recipe, "size": st.st_size,
-                                       "mtime_ns": st.st_mtime_ns}
+                                       "mtime_ns": st.st_mtime_ns,
+                                       **({"enc": enc} if enc else {})}
 
     def forget(self, rel: str) -> None:
         self.entries.pop(rel, None)

@@ -53,20 +53,25 @@ for f in "$ROOT_DIR"/pinball_decryptor/webui/*.py "$ROOT_DIR"/pinball_decryptor/
     WEBUI_HIDDEN="$WEBUI_HIDDEN --hidden-import $mod"
 done
 
+# The app's own files, as plain files beside the archive, exactly as the
+# Windows installer ships them ({app}\pinball_decryptor).  PyInstaller packs
+# only the compiled modules, and plenty reads the files themselves: the page's
+# js, data, C sources, the modules the rigs' bare python3 imports, and
+# webui/modes_proc.py, which makes four makers' Modes tabs from another tab's
+# source.  These used to be listed one by one, and each file somebody forgot
+# was a tab that worked everywhere but in the packaged app (PAD-2259: no
+# Modes tab at all on a Mac).  The app still imports from the archive first.
+STAGE_DIR="$BUILD_DIR/stage"
+rm -rf "$STAGE_DIR"
+mkdir -p "$STAGE_DIR"
+tar -C "$ROOT_DIR" --exclude '__pycache__' --exclude '*.pyc' -cf - pinball_decryptor \
+    | tar -C "$STAGE_DIR" -xf -
+
 pyinstaller \
     --name "pinball-decryptor" \
     --windowed \
     --paths "$ROOT_DIR" \
-    --add-data "$ROOT_DIR/pinball_decryptor/icon.png:pinball_decryptor" \
-    --add-data "$ROOT_DIR/pinball_decryptor/resources/ssh:pinball_decryptor/resources/ssh" \
-    --add-data "$ROOT_DIR/pinball_decryptor/resources/pieces:pinball_decryptor/resources/pieces" \
-    --add-data "$ROOT_DIR/pinball_decryptor/resources/wifi:pinball_decryptor/resources/wifi" \
-    --add-data "$ROOT_DIR/pinball_decryptor/resources/bluetooth_rtl:pinball_decryptor/resources/bluetooth_rtl" \
-    --add-data "$ROOT_DIR/pinball_decryptor/resources/remote:pinball_decryptor/resources/remote" \
-    --add-data "$ROOT_DIR/pinball_decryptor/resources/net:pinball_decryptor/resources/net" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/spooky/Dockerfile:pinball_decryptor/plugins/spooky" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/jjp/Dockerfile:pinball_decryptor/plugins/jjp" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/jjp/partclone_to_raw.py:pinball_decryptor/plugins/jjp" \
+    --add-data "$STAGE_DIR/pinball_decryptor:pinball_decryptor" \
     `# The Spike 2 emulator rig. The Emulate tab resolves it relative to the` \
     `# package, so it lands where emulate_tab.DEFAULT_RIG_DIR looks. Native` \
     `# Linux is a first-class host for it: the chroot, qemu-user, the node bus` \
@@ -75,13 +80,24 @@ pyinstaller \
     `# workarounds the Linux path skips.` \
     --add-data "$ROOT_DIR/tools/spike2_emu:tools/spike2_emu" \
     `# The Spike 3 rig (PAD-1090) and what its card store loads by path: the` \
-    `# LUKS2/OTP code and the app's own Spike 3 + ext4 readers, as plain files` \
-    `# (the frozen archive is not readable from the rig's python3).` \
+    `# LUKS2/OTP code (the app's own Spike 3 decryption loads it too).` \
     --add-data "$ROOT_DIR/tools/spike3_emu:tools/spike3_emu" \
     --add-data "$ROOT_DIR/tools/stern-spike-3/tools/luks_otp.py:tools/stern-spike-3/tools" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/spike3.py:pinball_decryptor/plugins/stern" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/spike3_keys.py:pinball_decryptor/plugins/stern" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/ext4.py:pinball_decryptor/plugins/stern" \
+    `# The tool folders the Modes tabs load by path: every maker's mode builder,` \
+    `# its ports and its example modes, and the emulator folders those read` \
+    `# (switch maps, title tables). Same list as pinball_decryptor.iss, which` \
+    `# tests/test_installer.py holds both scripts to (PAD-2259).` \
+    --add-data "$ROOT_DIR/tools/proc_modes:tools/proc_modes" \
+    --add-data "$ROOT_DIR/tools/pb_modes:tools/pb_modes" \
+    --add-data "$ROOT_DIR/tools/cgc_emu/modes:tools/cgc_emu/modes" \
+    --add-data "$ROOT_DIR/tools/padvm:tools/padvm" \
+    --add-data "$ROOT_DIR/tools/pinheck_emu:tools/pinheck_emu" \
+    --add-data "$ROOT_DIR/tools/spike1_emu:tools/spike1_emu" \
+    --add-data "$ROOT_DIR/tools/pb_emu:tools/pb_emu" \
+    --add-data "$ROOT_DIR/tools/pbio_emu:tools/pbio_emu" \
+    --add-data "$ROOT_DIR/tools/ap_emu:tools/ap_emu" \
+    --add-data "$ROOT_DIR/tools/proc_emu:tools/proc_emu" \
+    --add-data "$ROOT_DIR/tools/rigboard.sh:tools" \
     `# The JJP rig, for the same reason: the JJP Multi-boot tab and installing` \
     `# an ISO onto a game SSD both run tools/jjp_emu/mkjjpmulti.py with python3` \
     `# from beside the package, exactly as they run Spike 2's mkmulticard.py.` \
@@ -89,61 +105,14 @@ pyinstaller \
     --add-data "$ROOT_DIR/tools/jjp_emu:tools/jjp_emu" \
     `# The Barrels of Fun rig: the BOF Multi-boot tab runs` \
     `# tools/bof_emu/mkbofmulti.py the same way (PAD-342), and that reads the` \
-    `# programs' Godot pack directories with plugins.bof.pck_directory from a` \
-    `# bare python3 - so the two leaf modules ship as files beside the rig.` \
+    `# programs' Godot pack directories with plugins.bof.pck_directory.` \
     --add-data "$ROOT_DIR/tools/bof_emu:tools/bof_emu" \
     `# The Dutch Pinball rig: the Big Lebowski Multi-boot tab runs` \
     `# tools/dp_emu/mkdpmulti.py and ensuredpselect.sh the same way (PAD-853).` \
     --add-data "$ROOT_DIR/tools/dp_emu:tools/dp_emu" \
     `# The Spooky rig: the Spooky Multi-boot tab runs tools/spooky_emu/` \
     `# mkspkmulti.py and ensurespkselect.sh the same way (PAD-980).` \
-    --add-data "$ROOT_DIR/tools/spooky_emu:tools/spooky_emu"     `# Spooky Multi-boot leaf modules (mkspkmulti.py, PAD-980): the updates are`     `# read and packed with the plugin's own detection and GPG layers.`     --add-data "$ROOT_DIR/pinball_decryptor/plugins/spooky/formats.py:pinball_decryptor/plugins/spooky"     --add-data "$ROOT_DIR/pinball_decryptor/plugins/spooky/gpg.py:pinball_decryptor/plugins/spooky"     `# gpg.py finds gpg with this stdlib-only leaf (PAD-2033).`     --add-data "$ROOT_DIR/pinball_decryptor/core/host_gpg.py:pinball_decryptor/core"     --add-data "$ROOT_DIR/pinball_decryptor/plugins/spooky/games.py:pinball_decryptor/plugins/spooky" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/bof/pck_directory.py:pinball_decryptor/plugins/bof" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/bof/aes_py.py:pinball_decryptor/plugins/bof" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/bof/source_converter.py:pinball_decryptor/plugins/bof" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/bof/qoa_codec.py:pinball_decryptor/plugins/bof" \
-    `# Stern Spike 2 Multi-boot leaf modules (mkmulticard.py + selectmedia.py):` \
-    `# imported by the rig's bare python3, so they must exist on disk beside` \
-    `# tools/spike2_emu rather than only inside the frozen PYZ archive.` \
-    --add-data "$ROOT_DIR/pinball_decryptor/core/atomic_file.py:pinball_decryptor/core" \
-    --add-data "$ROOT_DIR/pinball_decryptor/core/audio.py:pinball_decryptor/core" \
-    --add-data "$ROOT_DIR/pinball_decryptor/core/checksums.py:pinball_decryptor/core" \
-    --add-data "$ROOT_DIR/pinball_decryptor/core/colour_profile.py:pinball_decryptor/core" \
-    --add-data "$ROOT_DIR/pinball_decryptor/core/ext4_used.py:pinball_decryptor/core" \
-    --add-data "$ROOT_DIR/pinball_decryptor/core/longpath.py:pinball_decryptor/core"     --add-data "$ROOT_DIR/pinball_decryptor/core/pad_temp.py:pinball_decryptor/core" \
-    --add-data "$ROOT_DIR/pinball_decryptor/core/rawdevice.py:pinball_decryptor/core" \
-    --add-data "$ROOT_DIR/pinball_decryptor/core/source_alias.py:pinball_decryptor/core" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/adjustments.py:pinball_decryptor/plugins/stern" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/editions.py:pinball_decryptor/plugins/stern" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/engine.py:pinball_decryptor/plugins/stern" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/explorer.py:pinball_decryptor/plugins/stern" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/ext4.py:pinball_decryptor/plugins/stern" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/factory_volume.py:pinball_decryptor/plugins/stern" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/formats.py:pinball_decryptor/plugins/stern" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/games.py:pinball_decryptor/plugins/stern" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/menu_settings.py:pinball_decryptor/plugins/stern" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/progreloc.py:pinball_decryptor/plugins/stern" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/shader_profile.py:pinball_decryptor/plugins/stern" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/sidx.py:pinball_decryptor/plugins/stern" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/valpatch.py:pinball_decryptor/plugins/stern" \
-    `# the official Stern stock fingerprints (PAD-426): data, not code` \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/data/stock_prints.json.xz:pinball_decryptor/plugins/stern/data" \
-    --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/video_mode.schema.json:pinball_decryptor/core/video_mode" \
-    `# the video mode player (PAD-1659): the engine built for the browser, loaded by the page` \
-    --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/engine/vm_engine.wasm:pinball_decryptor/core/video_mode/engine" \
-    --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/engine/vm_engine.js:pinball_decryptor/core/video_mode/engine" \
-    `# the starter video modes (PAD-1670): whole games to start from, copied into a project by New mode` \
-    --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/starter_games:pinball_decryptor/core/video_mode/starter_games" \
-    `# the engine's C, which the machine builds compile (PAD-1660 Spike 2; PAD-1676 CGC, with the dots renderer)` \
-    --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/engine/*.c:pinball_decryptor/core/video_mode/engine" \
-    --add-data "$ROOT_DIR/pinball_decryptor/core/video_mode/engine/*.h:pinball_decryptor/core/video_mode/engine" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/cgc/vm_cgc_runtime.h:pinball_decryptor/plugins/cgc" \
-    `# Spike 3 LUKS2 verifier/decryptor: stern/spike3.py loads it by path at run` \
-    `# time (_luks_otp(), four parents up from the plugin then` \
-    `# tools/stern-spike-3/tools/luks_otp.py), so the whole Spike 3 key/decrypt path` \
-    `# throws without it. It lives outside the package; ship it at the exact` \
-    `# _MEIPASS-relative path _luks_otp() rebuilds.` \
-    --add-data "$ROOT_DIR/tools/stern-spike-3/tools/luks_otp.py:tools/stern-spike-3/tools" \
+    --add-data "$ROOT_DIR/tools/spooky_emu:tools/spooky_emu" \
     `# THE PREREQUISITE INSTALLER ITSELF, which this AppImage has never` \
     `# carried. The gear menu's "Install Prerequisites" looks for it beside` \
     `# the package (app.py::_find_prereqs_script_linux) and an AppImage user` \
@@ -407,7 +376,6 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.text_layout" \
     --hidden-import "pinball_decryptor.plugins.stern.topper" \
     --hidden-import "pinball_decryptor.plugins.stern.coop_play" \
-    --add-data "$ROOT_DIR/pinball_decryptor/plugins/stern/coop_presets:pinball_decryptor/plugins/stern/coop_presets" \
     --hidden-import "pinball_decryptor.plugins.stern.portcoop" \
     --hidden-import "pinball_decryptor.plugins.stern.idle_pause" \
     --hidden-import "pinball_decryptor.plugins.stern.wifi_qr" \
@@ -491,8 +459,7 @@ pyinstaller \
     --collect-all "certifi" \
     --collect-submodules "pinball_decryptor.plugins" \
     --collect-submodules "pinball_decryptor.core" \
-    `# The web UI: its page files, every module, and pywebview's own js.` \
-    --add-data "$ROOT_DIR/pinball_decryptor/webui/static:pinball_decryptor/webui/static" \
+    `# The web UI: every module, and pywebview's own js.` \
     --collect-submodules "pinball_decryptor.webui" \
     $WEBUI_HIDDEN \
     --collect-data "webview" \
@@ -516,6 +483,12 @@ pyinstaller \
     --workpath "$BUILD_DIR/work" \
     --specpath "$BUILD_DIR" \
     "$SCRIPT_DIR/pyinstaller_entry.py"
+
+# --- Does the app just built load every tab? ----------------------------
+# Nothing but the packaged app itself shows a file it was built without: the
+# Modes tab was dead on every Mac and Linux copy and no test saw it (PAD-2259).
+echo "Checking every tab loads in the packaged app..."
+"$BUILD_DIR/dist/pinball-decryptor/pinball-decryptor" --check-bundle
 
 # --- Assemble AppDir ----------------------------------------------------
 # Layout follows the AppImage spec: a top-level AppRun, .desktop, icon,

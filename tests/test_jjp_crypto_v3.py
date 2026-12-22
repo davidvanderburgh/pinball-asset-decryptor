@@ -515,7 +515,7 @@ def test_module_is_deployed_and_bundled():
 
     build = os.path.join(root, "installer", "build_macos.sh")
     with open(build, encoding="utf-8") as f:
-        assert "jjp/crypto_v3.py:pinball_decryptor/plugins/jjp" in f.read()
+        assert '"$STAGE_DIR/pinball_decryptor:pinball_decryptor"' in f.read()
 
 
 def test_deployed_module_can_import_flat(tmp_path):

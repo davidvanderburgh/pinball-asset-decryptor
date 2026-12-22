@@ -17,6 +17,7 @@ places replaced:
 import importlib.util
 import os
 
+from ..core.module_copy import copy_of
 from .spooky import custom_modes as _SM
 
 #: per platform: the settings folder and env, the tools folder under tools/, the module there, the card library,
@@ -45,11 +46,7 @@ def maker(key):
     if key not in MAKERS:
         raise ValueError("no custom modes for %r" % key)
     if key not in _MODS:
-        name = "%s._padrules_%s" % (_SM.__package__, key)
-        spec = importlib.util.spec_from_file_location(name, _SM.__file__)
-        mod = importlib.util.module_from_spec(spec)
-        mod.__package__ = _SM.__package__
-        spec.loader.exec_module(mod)
+        mod = copy_of(_SM, "%s._padrules_%s" % (_SM.__package__, key))
         _adapt(mod, key)
         _MODS[key] = mod
     return _MODS[key]

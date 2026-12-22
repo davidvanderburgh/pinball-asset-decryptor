@@ -173,6 +173,14 @@ def platform_ok():
     return sys.platform in ("win32", "darwin")
 
 
+def can_run():
+    """The rig is here and this computer can run it: what the tab's Start needs.
+
+    The Linux app carries the rig folder too, so the folder alone says
+    nothing about the platform (PAD-2259)."""
+    return rig_available() and platform_ok()
+
+
 def in_box():
     """Does this machine run the rig in the container (macOS)?  Its own
     function for the same reason as :func:`platform_ok`."""

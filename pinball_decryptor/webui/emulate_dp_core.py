@@ -75,6 +75,14 @@ def platform_ok():
     return sys.platform == "win32"
 
 
+def can_run():
+    """The rig is here and this computer can run it: what the tab's Start needs.
+
+    The Mac and Linux apps carry the rig folders too (PAD-2259), so the
+    folder alone says nothing about the platform."""
+    return rig_available() and platform_ok()
+
+
 def rig_distro():
     return runtime.distro_for("dp")
 

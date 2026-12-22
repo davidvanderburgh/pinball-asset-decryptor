@@ -16,6 +16,7 @@ import importlib.util
 import os
 import re
 
+from ..core.module_copy import copy_of
 from .spooky import custom_modes as _SM
 
 #: per maker: (settings folder name and env, the image library, the update's kind)
@@ -44,11 +45,7 @@ def maker(key):
     if key not in MAKERS:
         raise ValueError("no custom modes for %r" % key)
     if key not in _MODS:
-        name = "%s._proc_%s" % (_SM.__package__, key)
-        spec = importlib.util.spec_from_file_location(name, _SM.__file__)
-        mod = importlib.util.module_from_spec(spec)
-        mod.__package__ = _SM.__package__
-        spec.loader.exec_module(mod)
+        mod = copy_of(_SM, "%s._proc_%s" % (_SM.__package__, key))
         _adapt(mod, key)
         _MODS[key] = mod
     return _MODS[key]
@@ -63,10 +60,7 @@ def score_feed(key):
     if key not in _FEEDS:
         from .spooky import score_feed as _KF
         from . import mode_feed as _MF
-        spec = importlib.util.spec_from_file_location("%s._proc_feed_%s" % (_KF.__package__, key), _KF.__file__)
-        mod = importlib.util.module_from_spec(spec)
-        mod.__package__ = _KF.__package__
-        spec.loader.exec_module(mod)
+        mod = copy_of(_KF, "%s._proc_feed_%s" % (_KF.__package__, key))
         mod._mk = lambda: maker(key)
         f = _MF.ModeFolderFeed(mod._mk, mod._version)
         mod._F = f

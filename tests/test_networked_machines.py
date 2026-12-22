@@ -270,7 +270,7 @@ def test_the_maker_table_ships_with_the_installers():
     for name in ("build_linux.sh", "build_macos.sh"):
         with open(os.path.join(ROOT, "installer", name), encoding="utf-8") as f:
             text = f.read()
-        assert "resources/net:pinball_decryptor/resources/net" in text, name
+        assert '"$STAGE_DIR/pinball_decryptor:pinball_decryptor"' in text, name
         for mod in ("core.net_look", "core.machine_survey", "webui.shellx_netlook", "webui.machine_card_view"):
             assert "pinball_decryptor.%s" % mod in text, (name, mod)
 

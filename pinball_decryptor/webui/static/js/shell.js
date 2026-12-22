@@ -19,6 +19,7 @@ import { ButtonsNeed } from "./core/buttons_need.js";
 import { isPaged, openPlace, pageState } from "./core/subpages.js";
 import { MachCloud } from "./core/machine_cloud.js";
 import { DmdReveal } from "./core/dmd.js";
+import { StepLamps } from "./core/bootsteps.js";
 import { CardPicture } from "./core/cardpicture.js";
 import { CardTip, showsTip } from "./core/cardtip.js";
 import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS } from "./machines_extra.js";
@@ -822,6 +823,19 @@ function useTick(running) {
   }, [running]);
 }
 
+// PAD-2296: the run as a playfield's insert lamps, one per step: lit when its step is done, blinking while it is the
+// one running, and all of them flash once when the run finishes well (window.lamps_ready).  The steps are the plan's,
+// or the step chips of a run without a plan (a flash, the other makers) and of Multi-boot's build.
+// {n: how many, on: how many are lit, now: the one blinking (-1 none), at: when it finished} or null.
+function lampsOf(f, running) {
+  const chips = (f.phases || []).length, idx = f.index ?? -1;
+  if (f.mode === "emulate") return null;        // a game starting is not a run
+  if (running && f.step_no != null && f.step_of != null) return { n: f.step_of, on: f.step_no - 1, now: f.step_no - 1 };
+  if (!running && f.lamps_done) return { n: f.lamps_done.n, on: f.lamps_done.n, now: -1, at: f.lamps_done.at };
+  if ((running || f.mode === "multiboot") && chips && idx >= 0) return { n: chips, on: idx, now: idx };
+  return null;
+}
+
 function ProgressStrip() {
   const shell = useNs("shell");
   const f = shell.footer || {};
@@ -836,6 +850,7 @@ function ProgressStrip() {
   // the bar's width takes tenths (it moves while a long step creeps); the number stays whole, never rounded up to 100
   const pct = f.pct == null ? null : Math.max(0, Math.min(100, f.pct));
   const whole = pct == null ? null : Math.floor(pct);
+  const lamps = lampsOf(f, running);
   return html`<div class=${cx("lprog", planned && running && "planned")}>
     <div class="lprog-row" role="progressbar" aria-valuemin="0" aria-valuemax="100"
         aria-valuenow=${busy || pct == null ? undefined : whole} aria-label="Progress">
@@ -848,12 +863,13 @@ function ProgressStrip() {
         : !planned && stepEta != null ? html`<span class="eta mono" title="About this long left in this step, from its pace so far">ETA ${fmtClock(stepEta)}</span>` : null}
       ${f.started ? html`<span class="elapsed" title="Time since this run started"><${Elapsed} started=${f.started} /> elapsed</span>` : null}
     </div>
-    ${planned && running ? html`<div class="lstep">
-      <span class="lstep-no mono">Step ${f.step_no} of ${f.step_of}</span>
+    ${lamps || (planned && running) ? html`<div class="lstep">
+      ${lamps ? html`<${StepLamps} ...${lamps} />` : null}
+      ${planned && running ? html`<span class="lstep-no mono">Step ${f.step_no} of ${f.step_of}</span>
       <span class="lstep-name">${f.step_label}</span>
       ${f.step_pct != null ? html`<span class="lstep-pct mono">${f.step_pct}%</span>` : null}
       ${stepEta != null ? html`<span class="eta mono" title="About this long left in this step, from its pace so far">step ETA ${fmtClock(stepEta)}</span>` : null}
-      <span class="lstep-words" title=${f.status || undefined}>${f.status || ""}</span>
+      <span class="lstep-words" title=${f.status || undefined}>${f.status || ""}</span>` : null}
     </div>` : null}
     ${showsTip(shell) ? html`<${CardTip} state=${shell.card_tip} />` : null}
   </div>`;

@@ -143,3 +143,76 @@ def test_the_display_has_dots_for_every_language(tmp_path):
     assert g["accent"][:4] == ["...#.", "..#..", ".....", "#####"] and len(g["accent"]) == 10
     assert g["late"] <= g["reveal"] <= 1000                     # short, and every dot is lit by its end
     assert all(p >= 3 for p in g["dialog"]) and g["none"] == 0
+
+
+# DmdReveal's own effect on a clock moved by hand: [ms, what happens] in, when each forming starts and ends out
+_CLOCK = r"""
+const [steps, still, stays] = JSON.parse(process.argv[2]);
+let now = 1000, id = 0, jobs = [], on = {}, blank = 0, fills = 0;
+globalThis.window = globalThis;
+globalThis.devicePixelRatio = 1;
+globalThis.matchMedia = () => ({ matches: still });
+globalThis.addEventListener = (k, f) => { on[k] = f; };
+globalThis.removeEventListener = (k) => { delete on[k]; };
+globalThis.document = { documentElement: { style: {} } };
+globalThis.getComputedStyle = () => ({ getPropertyValue: (n) => n });
+const later = (f, ms) => { jobs.push({ id: ++id, at: now + ms, f }); return id; };
+const drop = (i) => { jobs = jobs.filter((j) => j.id !== i); };
+globalThis.setTimeout = later; globalThis.clearTimeout = drop;
+globalThis.requestAnimationFrame = (f) => later(() => f(now), 20); globalThis.cancelAnimationFrame = drop;
+const ctx = { clearRect() { fills = 0; }, fillRect() { if (this.fillStyle === "--dmd-on") fills++; }, beginPath() {}, arc() {},
+  fill() { if (this.fillStyle === "--dmd-on") fills++; } };
+const el = { clientWidth: 480, clientHeight: 30, style: {} };
+globalThis.__refs = [{ current: el }, { current: { getContext: () => ctx } }];
+const m = await import("./core/dmd.js");
+const total = m.layout("Extract finished").dots.length, log = [];
+m.DmdReveal({ text: "Extract finished", onDone: stays ? null : () => log.push(["done", now - 1000]) });
+let full = false;
+const run = (to) => { for (;;) {
+  const j = jobs.filter((x) => x.at <= to).sort((a, b) => a.at - b.at)[0];
+  if (!j) break;
+  drop(j.id); now = j.at; j.f();
+  const f = fills === total;
+  if (f !== full) { full = f; log.push([f ? "formed" : "forming", now - 1000]); }
+} now = to; };
+for (const [ms, type, x] of steps) { run(1000 + ms); if (on[type]) on[type]({ type, screenX: x || 0, screenY: 0 }); }
+console.log(JSON.stringify({ log, pending: jobs.length, listening: Object.keys(on).length }));
+"""
+
+
+def _clock(tmp_path, steps, still=False, stays=False):
+    core = tmp_path / "core"
+    core.mkdir(exist_ok=True)
+    shutil.copy(os.path.join(STATIC, "js", "core", "dmd.js"), str(core / "dmd.js"))
+    (core / "ui.js").write_text("export const html = () => null, useEffect = (f) => f();\n"
+                                "export const useRef = (v) => globalThis.__refs.shift() || { current: v };\n",
+                                encoding="utf-8")
+    (core / "i18n.js").write_text("export const t = (s) => s;\n", encoding="utf-8")
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    (tmp_path / "clock.js").write_text(_CLOCK, encoding="utf-8")
+    run = subprocess.run([shutil.which("node"), str(tmp_path / "clock.js"), json.dumps([steps, still, stays])],
+                         capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=str(tmp_path))
+    assert run.returncode == 0, run.stderr
+    return json.loads(run.stdout)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+def test_it_forms_again_until_someone_is_there(tmp_path):
+    def kinds(r):
+        return [k for k, _ in r["log"]]
+    # someone there from the start: once, then the plain status is back
+    r = _clock(tmp_path, [[300, "keydown"], [30000, ""]])
+    assert kinds(r) == ["formed", "done"] and r["log"][-1][1] < 4000 and not r["pending"]
+    # nobody: again and again, never over; a pointer that "moves" on the spot is nobody
+    r = _clock(tmp_path, [[300, "pointermove", 5], [900, "pointermove", 5], [30000, ""]])
+    assert kinds(r).count("forming") >= 3 and "done" not in kinds(r)
+    # back while it waits: it forms at once, once, and is over
+    r = _clock(tmp_path, [[300, "pointermove", 5], [5000, "pointermove", 9], [30000, ""]])
+    assert kinds(r) == ["formed", "forming", "formed", "done"]
+    assert 5000 < r["log"][1][1] < 5100 and not r["pending"] and not r["listening"]
+    # in a dialog it then stays lit
+    r = _clock(tmp_path, [[5000, "focus"], [30000, ""]], stays=True)
+    assert kinds(r) == ["formed", "forming", "formed"] and not r["pending"]
+    # reduced motion: nothing repeats, but it waits to be seen
+    r = _clock(tmp_path, [[20000, "keydown"], [30000, ""]], still=True)
+    assert kinds(r) == ["formed", "done"] and r["log"][-1][1] > 20000

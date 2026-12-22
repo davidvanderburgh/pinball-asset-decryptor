@@ -13,6 +13,7 @@ const CELL = 5, TALL = 7;                 // a letter's dots; one column between
 const SWEEP = 550, SCATTER = 350;         // ms: left to right, and how far a dot strays from it
 export const REVEAL = SWEEP + SCATTER;
 export const HOLD = 2500;                 // how long the formed message stays
+export const AGAIN = 3500;                // ...and how much longer before it forms again, with nobody there
 
 // a letter's seven rows, two hex digits a row, the leftmost dot is 0x10
 const GLYPHS = {
@@ -82,8 +83,29 @@ export function pitchFor(grid, width, height, pitches) {
 
 const PITCHES = [5, 4, 3, 2];
 
-// Fills the width it is given (the CSS sets the height).  onDone runs once the
-// message has been up a while; without it the message stays.  A message that
+// Calls fn once, when someone is at the app: a key, a click, the wheel, the
+// window picked, or the pointer really moved (a browser also says "moved" when
+// the page changes under a still one).  Returns the way to stop listening.
+function whenSomeoneIsThere(fn) {
+  const kinds = ["keydown", "pointerdown", "wheel", "focus", "pointermove"];
+  let at = null;
+  const on = (e) => {
+    if (e.type === "pointermove") {
+      const here = e.screenX + "," + e.screenY;
+      if (at === null || at === here) { at = here; return; }
+    }
+    off();
+    fn();
+  };
+  const off = () => kinds.forEach((k) => window.removeEventListener(k, on));
+  kinds.forEach((k) => window.addEventListener(k, on, { passive: true }));
+  return off;
+}
+
+// Fills the width it is given (the CSS sets the height).  A long run often ends
+// with nobody watching, so the message forms again every few seconds until
+// someone is there; it then forms once more for them.  After that onDone runs;
+// without it the message stays lit.  A message that
 // cannot be shown (no room, a letter with no dots) is over at once.
 export function DmdReveal({ text, onDone = null, cls = "" }) {
   const box = useRef(null), canvas = useRef(null), done = useRef(onDone);
@@ -97,7 +119,7 @@ export function DmdReveal({ text, onDone = null, cls = "" }) {
     if (!ctx || missing(words).length) { el.style.display = "none"; over(); return undefined; }
     const still = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     const lit = new Map(grid.dots.map(([x, y]) => [x + "," + y, still ? 0 : litAt(x, y, grid.cols)]));
-    let raf = 0, timer = 0, start = 0, age = still ? REVEAL : 0;
+    let raf = 0, timer = 0, start = 0, age = 0, seen = false, waiting = false;
 
     const draw = () => {
       const w = el.clientWidth, h = el.clientHeight;
@@ -133,12 +155,23 @@ export function DmdReveal({ text, onDone = null, cls = "" }) {
       age = Math.max(age, now - start);
       if (!draw()) { el.style.display = "none"; over(); return; }
       if (age < REVEAL) raf = requestAnimationFrame(frame);
-      else if (done.current) timer = setTimeout(over, HOLD);
+      else timer = setTimeout(held, HOLD);
     };
-    raf = requestAnimationFrame(frame);
+    const play = () => {
+      clearTimeout(timer);
+      waiting = false; start = 0; age = still ? REVEAL : 0;
+      raf = requestAnimationFrame(frame);
+    };
+    const held = () => {
+      if (seen) { over(); return; }
+      waiting = true;
+      if (!still) timer = setTimeout(play, AGAIN);
+    };
+    const unwatch = whenSomeoneIsThere(() => { seen = true; if (waiting) play(); });
+    play();
     const ro = window.ResizeObserver ? new ResizeObserver(() => { if (start) draw(); }) : null;
     if (ro) ro.observe(el);
-    return () => { cancelAnimationFrame(raf); clearTimeout(timer); if (ro) ro.disconnect(); };
+    return () => { unwatch(); cancelAnimationFrame(raf); clearTimeout(timer); if (ro) ro.disconnect(); };
   }, [text]);
   return html`<div class=${"dmd " + cls} ref=${box} aria-hidden="true"><canvas ref=${canvas}></canvas></div>`;
 }

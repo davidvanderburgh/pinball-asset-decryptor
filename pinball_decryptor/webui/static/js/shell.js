@@ -663,7 +663,7 @@ function StatusBar({ shell }) {
   const running = shell.running;
   const phases = f.phases || [];
   const idx = f.index ?? -1;
-  // PAD-2301: a finished Extract (or Multi-boot card) says so in dots for a moment, then the status is back
+  // PAD-2301: a finished Extract (or Multi-boot card) says so in dots until someone has seen it, then the status is back
   const [mile, setMile] = useState(null);
   useEvent("milestone", (e) => setMile({ text: e.text, at: Date.now() }), []);
   useEffect(() => { if (running) setMile(null); }, [running]);

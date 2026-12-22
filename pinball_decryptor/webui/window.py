@@ -879,7 +879,7 @@ class WebWindow:
         self._set_footer(status=str(text))
 
     def milestone(self, text):
-        """PAD-2301: *text* formed from dots in the status bar for a moment (core/dmd.js).  For a real milestone
+        """PAD-2301: *text* formed from dots in the status bar until someone is there (core/dmd.js).  For a real milestone
         that has no dialog of its own (a finished Extract); one with a dialog passes ``milestone=`` to it."""
         self.ctx.bus.publish("milestone", text=str(text))
 

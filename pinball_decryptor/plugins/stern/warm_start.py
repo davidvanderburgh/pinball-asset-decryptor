@@ -109,3 +109,8 @@ def files(stage, game):
             else:
                 out[rel] = File(FROZEN, st.st_size, _sha1(path), _what(rel), stamp)
     return out
+
+
+def offered(mfr):
+    """Does *mfr*'s emulator start an edited card from a saved boot?"""
+    return mfr.key == "stern" and mfr.current_era == "spike2"  # parity: only Spike 2's saves are proven to take changed files

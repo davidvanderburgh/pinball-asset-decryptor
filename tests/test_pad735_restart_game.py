@@ -245,7 +245,7 @@ def test_watch_reboots_the_guest_inside_the_session():
     # the poll loop takes the request before it can read the gap as an exit
     loop = src[src.index("\nwhile :; do"):]
     assert loop.index('[ -f "$REBOOT_REQ" ]') < loop.index("if ! pad_guest_up; then")
-    assert 'rm -f "$REBOOT_REQ"\n        reboot_game' in loop
+    assert 'rm -f "$REBOOT_REQ"\n        warm_restart || reboot_game' in loop
 
 
 def test_restartgame_asks_through_the_request_file():

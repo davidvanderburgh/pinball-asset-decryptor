@@ -3328,9 +3328,13 @@ HELP_CONTENT = {
          "core running, plus 1–2 GB of memory, shown live in the status line.\n"
          "- **No time limit:** it runs until you press Stop emulator or close its "
          "window.\n"
-         "- **Restart game**, beside Stop emulator, boots the game again, as "
-         "switching the machine off and on does: the game window goes back to the "
-         "boot screen and the virtual playfield stays open."),
+         "- **Restart game**, beside Stop emulator, starts the game again with "
+         "the edits you have made since. The virtual playfield stays open.\n"
+         "- **Faster starts after an edit.** With \"Apply my replaced assets\" "
+         "ticked, the emulator saves the game once it has booted. If you then "
+         "change only videos, or replace sounds, the next start skips the boot. "
+         "Anything else you change boots the game as usual. The log says which "
+         "one happened. If nothing changed, Restart game does a full boot."),
         ("Sound and video",
          "- **Volume** and **Mute** set the emulator's own sound, live, and are "
          "remembered. They are not the game's volume (the coin door's -/+), which "

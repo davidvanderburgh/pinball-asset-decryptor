@@ -38,10 +38,12 @@ def test_planned_rows_open_the_tab_before_any_file(feed):
     assert list(checksums.read_baseline_any(feed.folder)) == ["audio/idx0001.wav"]
 
 
-def test_a_file_nobody_planned_opens_its_tab_as_it_lands(feed):
+def test_a_kind_opens_once_all_of_it_is_listed(feed):
     _write(feed.folder, "graphics/logo.png")
     feed.landed("graphics\\logo.png")
     feed.settle()
+    assert feed.open_kinds() == []          # there may be more pictures to come
+    feed.kind_done("images")
     assert feed.open_kinds() == ["images"]
 
 
@@ -186,3 +188,30 @@ def test_the_listener_is_batched(tmp_path):
     assert done.wait(5)
     assert set().union(*calls) == {"%d.wav" % i for i in range(200)}
     assert len(calls) < 20
+
+
+def test_an_archive_lists_its_sounds_before_it_is_unpacked(tmp_path):
+    feed = ExtractFeed(str(tmp_path))
+    feed.begin()
+    feed.plan([("snd/a.wav", 10), ("snd/b.wav", 20), ("clip.mp4", 5),
+               ("pic.png", 7), ("snd/c.mp3", 9), (".hid/d.wav", 1)])
+    assert [r.rel for r in feed.rows("audio")] == ["snd/a.wav", "snd/b.wav"]
+    assert feed.open_kinds() == ["audio", "video"]
+    # Play on b: it is unpacked first
+    feed.want("snd/b.wav")
+    order = list(feed.in_order(["snd/a.wav", "snd/b.wav"], rel=str))
+    assert order == ["snd/b.wav", "snd/a.wav"]
+    feed.finish(False)
+
+
+def test_the_baseline_opens_every_kind_and_drops_what_never_came(tmp_path):
+    feed = ExtractFeed(str(tmp_path))
+    feed.begin()
+    feed.plan([("a.wav", 10), ("gone.wav", 10)])
+    (tmp_path / "a.wav").write_bytes(b"1")
+    (tmp_path / "pic.png").write_bytes(b"2")
+    feed.landed("a.wav", final=True)
+    checksums.generate_checksums(str(tmp_path))
+    assert feed.open_kinds() == ["audio", "images"]
+    assert [r.rel for r in feed.rows("audio")] == ["a.wav"]
+    feed.finish(True)

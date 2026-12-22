@@ -42,6 +42,7 @@ from ...core.source_alias import origin as _src_origin  # PAD-2022: an exported 
 from ...core.longpath import ext as _lp
 from ...core.checksums import MUSIC_MODE_FILES_DIR, NON_ASSET_DIRS, is_other_extract
 from ...core import pad_temp
+from ...core.extract_feed import NO_FEED
 
 # The engine is wired; a missing unicorn/numpy is surfaced via the plugin's
 # prerequisite probe + a lazy import error, not by hiding the tabs.
@@ -1018,55 +1019,105 @@ def _video_names(vids, title_for, keep=None):
     return out
 
 
+class VideoPlan:
+    """The card's videos and the file each one goes to, known from the file
+    system alone before any is copied (PAD-2280).  ``todo`` is what is still to
+    copy, ``{rel: index}``."""
+
+    def __init__(self, vids, names, prev, vid_dir):
+        self.vids = vids
+        self.names = names
+        self.prev = prev                 # the last extract's {name: card path}
+        self.vid_dir = vid_dir
+        self.todo = {"video/" + fname: i
+                     for i, (fname, _titled) in enumerate(names)}
+        self.done = set()
+
+    def rows(self):
+        """For :meth:`core.extract_feed.ExtractFeed.expect`."""
+        return [(rel, 0.0, self.vids[i][1]["size"])
+                for rel, i in self.todo.items()]
+
+    def copy(self, reader, rel, feed):
+        i = self.todo.pop(rel)
+        out = os.path.join(self.vid_dir, self.names[i][0])
+        reader.extract_file(self.vids[i][1], out + ".part")
+        os.replace(out + ".part", out)
+        self.done.add(i)
+        feed.landed(rel, final=True)
+
+    def copy_wanted(self, reader, feed):
+        """The videos somebody pressed Play on, ahead of their turn."""
+        while True:
+            rel = feed.next_wanted(self.todo)
+            if rel is None:
+                return
+            self.copy(reader, rel, feed)
+
+
+def plan_videos(reader, output_dir, cancel=None, keep_names=None):
+    """Find and name the card's videos: a :class:`VideoPlan`, or ``None`` when
+    there are none (or the run was cancelled)."""
+    vids, radiums = find_card_videos(reader, cancel or (lambda: False))
+    if not vids or (cancel and cancel()):
+        return None
+    vid_dir = os.path.join(output_dir, "video")
+    os.makedirs(vid_dir, exist_ok=True)
+    prev = _read_video_manifest(vid_dir)
+    if keep_names is None:
+        keep_names = {card: name for name, card in prev.items()}
+    names = _video_names(vids, video_titler(reader, radiums), keep_names)
+    return VideoPlan(vids, names, prev, vid_dir)
+
+
 def extract_videos(reader, output_dir, log=None, progress=None, cancel=None,
-                   keep_names=None):
+                   keep_names=None, plan=None, feed=None):
     """Extract every directly-stored video (H.264 in an MP4/QuickTime ``ftyp``
     container) from the card's asset tree to ``output_dir/video/``.
 
     Spike 2 stores LCD videos verbatim as ``.asset`` files; this sniffs the
     ``ftyp`` magic so it catches them regardless of name/extension, and names
     each one from its scene's ``scene.radium`` (e.g. ``Cowabunga_Background``).
-    A ``manifest.txt`` records each output name -> original card path."""
+    A ``manifest.txt`` records each output name -> original card path.
+
+    *plan*: what :func:`plan_videos` found, when it has run already."""
     log = log or (lambda *a, **k: None)
     cancel = cancel or (lambda: False)
-    log("Scanning for video assets...", "info")
-    vids, radiums = find_card_videos(reader, cancel)
-    if cancel():
-        return 0
-    if not vids:
-        log("No video assets found.", "info")
-        return 0
-
-    _title_for = video_titler(reader, radiums)
-
-    vid_dir = os.path.join(output_dir, "video")
-    os.makedirs(vid_dir, exist_ok=True)
-    prev = _read_video_manifest(vid_dir)
-    if keep_names is None:
-        keep_names = {card: name for name, card in prev.items()}
-    names = _video_names(vids, _title_for, keep_names)
-    log("Extracting %d video(s)..." % len(vids), "info")
+    feed = feed or NO_FEED
+    if plan is None:
+        log("Scanning for video assets...", "info")
+        plan = plan_videos(reader, output_dir, cancel, keep_names)
+        if cancel():
+            return 0
+        if plan is None:
+            log("No video assets found.", "info")
+            return 0
+        feed.expect("video", plan.rows())
+    total = len(plan.vids)
+    log("Extracting %d video(s)..." % total, "info")
+    while plan.todo and not cancel():
+        if progress:
+            n = len(plan.done)
+            progress(n, total, "Extracting video %d/%d" % (n + 1, total))
+        plan.copy(reader, feed.next_wanted(plan.todo) or next(iter(plan.todo)),
+                  feed)
     manifest = []
     written = {}       # card path -> output filename this run
     named = 0
-    for i, ((path, node, _brand), (fname, titled)) in enumerate(zip(vids, names)):
-        if cancel():
-            break
-        if progress:
-            progress(i, len(vids), "Extracting video %d/%d" % (i + 1, len(vids)))
-        if titled:
-            named += 1
-        reader.extract_file(node, os.path.join(vid_dir, fname))
+    for i in sorted(plan.done):
+        path, node, _brand = plan.vids[i]
+        fname, titled = plan.names[i]
+        named += bool(titled)
         manifest.append("%s\t%s\t%d" % (fname, path, node["size"]))
         written[path] = fname
     try:
-        with open(os.path.join(vid_dir, "manifest.txt"), "w", encoding="utf-8") as f:
+        with open(os.path.join(plan.vid_dir, "manifest.txt"), "w", encoding="utf-8") as f:
             f.write("# output\tcard path\tbytes\n" + "\n".join(manifest) + "\n")
     except Exception:
         pass
-    _remove_renamed_video_twins(vid_dir, prev, written, log)
+    _remove_renamed_video_twins(plan.vid_dir, plan.prev, written, log)
     log("Extracted %d video(s) to %s (%d named from scene data)."
-        % (len(manifest), vid_dir, named), "success")
+        % (len(manifest), plan.vid_dir, named), "success")
     return len(manifest)
 
 
@@ -2547,9 +2598,10 @@ def _write_wav(path, L, R, stereo):
     inter = np.empty(n * len(chans), np.int16)
     for i, c in enumerate(chans):
         inter[i::len(chans)] = np.clip(c, -32768, 32767).astype(np.int16)
-    w = wave.open(path, "wb")
+    w = wave.open(path + ".part", "wb")
     w.setnchannels(len(chans)); w.setsampwidth(2); w.setframerate(44100)
     w.writeframes(inter.tobytes()); w.close()
+    os.replace(path + ".part", path)
 
 
 # --------------------------------------------------------------------------
@@ -2593,7 +2645,8 @@ def _wav_basename(p, duration_names):
     return "%02dm%02ds%03d - idx%04d.wav" % (m, s, ms, p["idx"])
 
 
-def _remove_renamed_audio_twins(audio_dir, log=None, duration_names=False):
+def _remove_renamed_audio_twins(audio_dir, log=None, duration_names=False,
+                                keep=()):
     """Delete stale decode WAVs in *audio_dir* the fresh decode won't overwrite.
 
     Two kinds go: (a) a previous run's Auto-transcribe/Music-ID *renamed*
@@ -2604,14 +2657,16 @@ def _remove_renamed_audio_twins(audio_dir, log=None, duration_names=False):
     otherwise survive as a duplicate.  Either way a leftover means two files
     per idx: GUI clutter and a hazard for the idx-keyed Write mapping.  The
     same-style bare files are left alone (they're overwritten in place).
-    No-op on a first extract into an empty folder.
+    No-op on a first extract into an empty folder.  *keep*: the names this run
+    writes; those are replaced in their turn (PAD-2280).
     """
     if not os.path.isdir(audio_dir):
         return
     stale_bare = _BARE_IDX_RE if duration_names else _PREFIXED_IDX_RE
     removed = 0
     for fn in os.listdir(audio_dir):
-        if _RENAMED_AUDIO_RE.match(fn) or stale_bare.match(fn):
+        if fn not in keep and (_RENAMED_AUDIO_RE.match(fn)
+                               or stale_bare.match(fn)):
             try:
                 os.remove(os.path.join(audio_dir, fn))
                 removed += 1
@@ -2898,35 +2953,145 @@ def _write_sound_test_names(game_real_path, output_dir, log=None):
 _ILLEGAL_FN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
-def _apply_sfx_names(audio_dir, name_map, params, duration_names, log=None):
-    """Rename each decoded ``idx####.wav`` to ``idx#### - <STERN NAME>.wav`` for
-    the SFX the Sound Test menu names.  Runs after decode; a missing bare file
-    (a sound that failed to decode) is skipped.  Returns the count renamed."""
-    if not name_map or not os.path.isdir(audio_dir):
-        return 0
-    by_idx = {p["idx"]: p for p in params}
-    renamed = 0
-    for idx, name in name_map.items():
-        p = by_idx.get(idx)
-        if p is None:
-            continue
+def _sound_file_names(params, name_map, duration_names):
+    """``{idx: file name}`` of the decoded sounds: ``idx####.wav``, or
+    ``idx#### - <STERN NAME>.wav`` for one the Sound Test menu names."""
+    out = {}
+    for p in params:
         base = _wav_basename(p, duration_names)
-        src = os.path.join(audio_dir, base)
-        if not os.path.isfile(src):
-            continue
-        safe = _ILLEGAL_FN.sub("", name).strip().rstrip(".")[:80] or "sound"
-        dst = os.path.join(audio_dir, base[:-4] + " - " + safe + ".wav")
-        if os.path.abspath(dst) == os.path.abspath(src):
-            continue
+        name = (name_map or {}).get(p["idx"])
+        if name:
+            safe = _ILLEGAL_FN.sub("", name).strip().rstrip(".")[:80] or "sound"
+            base = base[:-4] + " - " + safe + ".wav"
+        out[p["idx"]] = base
+    return out
+
+
+def _remove_part_files(folder):
+    """The half-written files a stopped decode leaves."""
+    for fn in os.listdir(folder):
+        if fn.endswith(".wav.part"):
+            try:
+                os.remove(os.path.join(folder, fn))
+            except OSError:
+                pass
+
+
+def _next_sound(todo, feed):
+    """Take the next sound out of *todo* ``{rel: params}``: the one somebody
+    pressed Play on, else the card's own order."""
+    rel = feed.next_wanted(todo) or next(iter(todo))
+    return rel, todo.pop(rel)
+
+
+class _SoundRun:
+    """The card's sounds, decoded in the background from the moment they are
+    listed while the rest of the card is copied out (PAD-2280)."""
+
+    def __init__(self, gr_path, img_path, params, names, output_dir, log,
+                 cancel, log_line, feed):
+        self.gr_path, self.img_path = gr_path, img_path
+        self.params = params
+        self.output_dir = output_dir
+        self.sounds = {"audio/" + names[p["idx"]]: p for p in params}
+        self.log, self.log_line, self.feed = log, log_line, feed
+        self.cancel = lambda: self._stop or cancel()
+        self._stop = False
+        self._progress = None
+        self._thread = None
+        self._pooled = False             # the pool went through them all
+        self._again = []
+        self._done = set()
+
+    def rows(self):
+        """For :meth:`core.extract_feed.ExtractFeed.expect`."""
+        from .spike2.emulator import emitted_total
+        return [(rel, emitted_total(p) / 44100.0,
+                 44 + 2 * emitted_total(p) * (2 if p.get("chan", 1) == 2 else 1))
+                for rel, p in self.sounds.items()]
+
+    # -- the feed the decoders talk to --
+    def next_wanted(self, among):
+        return self.feed.next_wanted(among)
+
+    def landed(self, rel, final=False):
+        self._done.add(rel)
+        self.feed.landed(rel, final=final)
+
+    def failed(self, rel):
+        self.feed.failed(rel)
+
+    def start(self):
+        nworkers = _decode_workers(self.img_path, self.log)
+        if nworkers < 2 or self.cancel():
+            return
+        self.log("Decoding %d sounds across %d processes..."
+                 % (len(self.sounds), nworkers), "info")
+        self._thread = threading.Thread(target=self._pool, args=(nworkers,),
+                                        name="pad-extract-sounds", daemon=True)
+        self._thread.start()
+
+    def _pool(self, nworkers):
         try:
-            os.replace(src, dst)
-            renamed += 1
-        except OSError:
-            pass
-    if renamed and log:
-        log("Named %d sounds with the names the game gives them." % renamed,
-            "success")
-    return renamed
+            _ok, self._again = _parallel_decode(
+                self.gr_path, self.img_path, self.sounds, self.output_dir,
+                self.log, self._count, self.cancel, nworkers,
+                log_line=self.log_line, feed=self)
+            self._pooled = True
+        except Exception as e:                              # noqa: BLE001
+            self.log("Parallel decode unavailable (%s); using a single process."
+                     % e, "warning")
+
+    def _count(self, *a):
+        if self._progress is not None:
+            self._progress(*a)
+
+    def finish(self, progress):
+        """Wait for the sounds, their counts going to *progress* from here on.
+        Returns how many decoded."""
+        self._progress = progress
+        if self._thread is not None:
+            self._thread.join()
+        if not self._pooled:
+            # (what a pool that broke down had decoded is the user's by now)
+            self._alone([rel for rel in self.sounds if rel not in self._done],
+                        progress)
+        elif self._again and not self.cancel():
+            # PAD-830: the sounds that did not decode in the pool, once it has
+            # gone and given its memory back (out of memory does not always
+            # say so: the codec probes take any failure for a codec that does
+            # not fit, and the sound then decodes to nothing)
+            self.log("%d sound(s) did not decode beside the others; decoding "
+                     "them again one at a time." % len(self._again), "warning")
+            self._alone(self._again, None)
+        if not self.cancel():
+            # one that never decoded leaves no copy of an earlier extract's
+            for rel in self.sounds:
+                if rel not in self._done:
+                    try:
+                        os.remove(os.path.join(self.output_dir, *rel.split("/")))
+                    except OSError:
+                        pass
+        return len(self._done)
+
+    def _alone(self, rels, progress):
+        if self.cancel() or not rels:
+            return
+        from .spike2.emulator import Spike2Emu
+        emu = Spike2Emu(self.gr_path, self.img_path)
+        try:
+            emu.boot()
+            _serial_decode(emu, {rel: self.sounds[rel] for rel in rels},
+                           self.output_dir, self.log, progress, self.cancel,
+                           log_line=self.log_line, feed=self)
+        finally:
+            emu.close()
+
+    def stop(self):
+        """The run ended early: the pool goes before its files do."""
+        self._stop = True
+        if self._thread is not None:
+            self._thread.join()
 
 
 # --------------------------------------------------------------------------
@@ -2934,7 +3099,7 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
                 cancel=None, phase=None, open_disk=None, log_line=None,
                 music_banks=True, do_audio=True, do_video=True,
                 do_images=True, do_text=True, label=None,
-                duration_names=False, step=None, skip=None):
+                duration_names=False, step=None, skip=None, feed=None):
     """Decode every cat-0 sound in the card image to ``output_dir`` as WAV
     (under ``audio/``) and extract videos (under ``video/``).
 
@@ -2960,12 +3125,15 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
     the run's progress plan (core/progress_plan.py).  Each stage is named
     before it starts (:data:`EXTRACT_STEPS`) and *progress* gets that
     stage's own counts, not its slice of one 0-100 bar.
+
+    ``feed`` (PAD-2280, core/extract_feed.py) is told every file the card will
+    give as soon as it is known, and each one as it lands.
     """
+    feed = feed or NO_FEED
     log = log or (lambda *a, **k: None)
     cancel = cancel or (lambda: False)
     phase = phase or (lambda i: None)
-    from .spike2.emulator import (Spike2Emu, audio_decode_missing,
-                                  audio_decode_supported)
+    from .spike2.emulator import Spike2Emu, audio_decode_supported
     planned = step is not None and progress is not None
 
     def _step(key):
@@ -2996,9 +3164,11 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
 
     work = _work_dir(label)
     emu = None
+    sounds = None
     disk_f = (open_disk() if open_disk is not None
               else open(_lp(image_path), "rb"))
     try:
+        feed.begin()
         os.makedirs(output_dir, exist_ok=True)
         _step("image_bin")
         gr_path, img_path, reader, _fw, _img = _extract_inputs(
@@ -3020,25 +3190,89 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
         if cancel():
             return 0
 
-        # videos + images first (quick file copies) so they appear before the
-        # long audio decode
-        phase(2)  # Extract video
-        _step("video")
+        # PAD-2280: what the card holds comes first, so the Replace tabs can
+        # list it: every sound's name and length, then every video.  The sounds
+        # decode in the background from then on, while the rest is copied out.
+        unread = None                    # why the sounds can't be read
+        if do_audio:
+            if audio_decode_supported(gr_path):
+                log("Booting firmware codec engine...", "info")
+                _step("codec")
+                try:
+                    emu = Spike2Emu(gr_path, img_path)
+                    emu.boot()
+                    _step("derive")
+                    params = _load_or_derive_params(emu, gr_path, img_path, log, progress)
+                except Exception as e:                      # noqa: BLE001
+                    unread = _engine_refused_why(e, gr_path, output_dir, log)
+                else:
+                    _step("names")
+                    names = _list_sounds(emu, reader, gr_path, img_path, params,
+                                         output_dir, log, duration_names)
+                if emu is not None:
+                    try:
+                        emu.close()
+                    except Exception:                       # noqa: BLE001
+                        pass
+                emu = None   # decode runs in worker processes (or a fresh emu)
+            else:
+                unread = _program_unread_why(gr_path, output_dir, log, do_video,
+                                             do_images, do_text)
+            if unread:
+                _skip(*audio_steps)
+            else:
+                sounds = _SoundRun(gr_path, img_path, params, names, output_dir,
+                                   log, cancel, log_line, feed)
+                feed.expect("audio", sounds.rows())
+        if cancel():
+            return 0
+        videos = None
         if do_video:
             try:
-                extract_videos(reader, output_dir, log=log,
-                               progress=_slice(5, 8), cancel=cancel)
+                videos = plan_videos(reader, output_dir, cancel)
+                if videos:
+                    feed.expect("video", videos.rows())
+            except Exception:                               # noqa: BLE001
+                pass                     # extract_videos looks again, and says why
+        if sounds:
+            sounds.start()
+
+        def _pictures_prog():
+            """A picture stage's progress; a video somebody pressed Play on is
+            copied between two pictures."""
+            count = _slice(13, 2)
+
+            def cb(*a):
+                if videos:
+                    videos.copy_wanted(reader, feed)
+                if count:
+                    count(*a)
+            return cb
+
+        # editable LCD display text (.radium scenes) -> text/strings.tsv
+        if do_text and not cancel():
+            _step("text")
+            since = time.time()
+            try:
+                extract_radium_text(reader, output_dir, log=log, cancel=cancel)
             except Exception as e:
-                log("Video extraction failed (%s); continuing." % e, "warning")
+                log("Display-text extraction failed (%s); continuing." % e,
+                    "warning")
+            feed.landed_tree("text", final=True, since=since)
+            feed.kind_done("text")
         if cancel():
             return 0
 
-        phase(3)  # Extract images
-        _step("pictures")
+        phase(2)  # Extract images
         if do_images:
+            since = time.time()
+
+            def _landed():
+                feed.landed_tree("images", final=True, since=since)
+            _step("pictures")
             try:
                 extract_images(reader, output_dir, log=log,
-                               progress=_slice(13, 2), cancel=cancel)
+                               progress=_pictures_prog(), cancel=cancel)
             except Exception as e:
                 log("Image extraction failed (%s); continuing." % e, "warning")
             if cancel():
@@ -3050,31 +3284,34 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
             except Exception as e:
                 log("Boot screen extraction failed (%s); continuing." % e,
                     "warning")
+            _landed()
             # Scene textures (BC3/DXT5 glyph/sprite atlases inside scene.assets)
             # — decoded to editable PNGs; an own try/except so a texture hiccup
             # never blocks the loose-PNG or audio extraction.
             _step("textures")
             try:
                 extract_scene_textures(reader, output_dir, log=log,
-                                       progress=_slice(15, 0),
+                                       progress=_pictures_prog(),
                                        cancel=cancel)
             except Exception as e:
                 log("Scene-texture extraction failed (%s); continuing." % e,
                     "warning")
             if cancel():
                 return 0
+            _landed()
             # DXT5 images embedded inline in the radium scenes (the song-title
             # text glyphs like "ROCK AND ROLL") — same codec, patched in place.
             _step("radium")
             try:
                 extract_radium_images(reader, output_dir, log=log,
-                                      progress=_slice(15, 0),
+                                      progress=_pictures_prog(),
                                       cancel=cancel)
             except Exception as e:
                 log("Radium-image extraction failed (%s); continuing." % e,
                     "warning")
             if cancel():
                 return 0
+            _landed()
             # Spine skeletons embedded verbatim in scene.radium (the 2D
             # skeletal-animation rigs) -> spine/*.json — own try/except so a
             # skeleton hiccup never blocks the other media or audio.
@@ -3083,186 +3320,43 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
                 from . import spine as _spine
                 _spine.extract_spine(
                     reader, output_dir, log=log,
-                    progress=_slice(15, 0),
+                    progress=_pictures_prog(),
                     cancel=cancel)
             except Exception as e:
                 log("Spine extraction failed (%s); continuing." % e, "warning")
+            feed.kind_done("images")
         if cancel():
             return 0
 
-        # editable LCD display text (.radium scenes) -> text/strings.tsv
-        if do_text:
-            _step("text")
+        phase(3)  # Extract video
+        if do_video:
+            _step("video")
             try:
-                extract_radium_text(reader, output_dir, log=log, cancel=cancel)
+                extract_videos(reader, output_dir, log=log,
+                               progress=_slice(5, 8), cancel=cancel,
+                               plan=videos, feed=feed)
             except Exception as e:
-                log("Display-text extraction failed (%s); continuing." % e,
-                    "warning")
-            if cancel():
-                return 0
+                log("Video extraction failed (%s); continuing." % e, "warning")
+            feed.kind_done("video")
+        if cancel():
+            return 0
 
         phase(4)  # Decode audio
-        if not do_audio:
-            log("Audio extraction skipped (unchecked).", "info")
+        if not sounds:
+            if unread:
+                log(unread, "warning")
+            else:
+                log("Audio extraction skipped (unchecked).", "info")
             phase(5)  # Checksums
             return 0
-        if not audio_decode_supported(gr_path):
-            _skip(*audio_steps)
-            # PAD-657: every Stern build the library holds locates, so a card
-            # that doesn't is a program nobody here has seen: keep it for the
-            # developer, as the boot-failure path below does
-            # (PAD-674: not when the key is on the CPU board -- no update
-            # can read those sounds, so there is nothing to send)
-            gone = audio_decode_missing(gr_path)
-            saved = (None if gone == ["BOARD_KEY"]
-                     else _save_firmware_for_support(gr_path, output_dir, log))
-            done = [w for w, on in (("video", do_video), ("images", do_images),
-                                    ("text", do_text)) if on]
-            log(_sounds_unread_why(gone)
-                + ((" The %s extracted normally."
-                    % " and ".join([", ".join(done[:-1])] + done[-1:]
-                                   if len(done) > 1 else done))
-                   if done else "")
-                + ((" The game program was saved to %s -- send that file to "
-                    "the developer to get this card's sounds supported in a "
-                    "future update." % saved) if saved else ""), "warning")
-            phase(5)  # Checksums
-            return 0
-        log("Booting firmware codec engine...", "info")
-        _step("codec")
-        try:
-            emu = Spike2Emu(gr_path, img_path)
-            emu.boot()
-            _step("derive")
-            params = _load_or_derive_params(emu, gr_path, img_path, log, progress)
-        except Exception as e:
-            # A newer / unrecognised firmware build the codec locator can't map:
-            # skip audio but keep the video / image / text extract that already
-            # succeeded (mirrors the audio_decode_supported early-out above), and
-            # save the firmware next to the output so the user can send it in for
-            # a locator fix -- the work dir it lives in is deleted on return.
-            if emu is not None:
-                try:
-                    emu.close()
-                except Exception:
-                    pass
-                emu = None
-            from .spike2.netbridge import BoardFirmwareError
-            if isinstance(e, BoardFirmwareError):
-                # PAD-674: a board-keyed program without a board program the
-                # app can run; the message says which, and nothing is saved
-                log(str(e), "warning")
-                _skip(*audio_steps)
-                phase(5)  # Checksums
-                return 0
-            saved = _save_firmware_for_support(gr_path, output_dir, log)
-            log("Audio couldn't be extracted from this card: the engine could "
-                "not map this firmware build's audio codec (%s). This is "
-                "usually a newer game update than this version of the app "
-                "recognizes -- video, images and text extracted normally.%s"
-                % (e, (" The firmware was saved to %s -- send that file to the "
-                       "developer to get this build's audio supported in a "
-                       "future update." % saved) if saved else ""), "warning")
-            _skip(*audio_steps)
-            phase(5)  # Checksums
-            return 0
-        # Map the game's Sound Test menu names onto the sounds while the codec
-        # emu is still booted (mines the firmware menu + drives its resolver).
-        # Best-effort + cached; {} for titles without the menu.
-        _step("names")
-        name_emu = _resolver_emu(emu, gr_path, img_path)
-        # (PR #85 review: a sound an earlier Write put in a bank keeps its Sound Test name)
-        try:
-            from . import bank_build as _BBn
-            _bank_sids = _BBn.card_sid_map(reader)
-        except Exception:  # noqa: BLE001 - named as a card with no banks
-            _bank_sids = {}
-        sfx_name_map = _load_or_build_sfx_names(
-            name_emu, gr_path, img_path, params, log, sid_map=_bank_sids)
-        # Even with auto-apply off, the menu NAME LIST itself is verified data
-        # (name<->displayed-number matches the machine's menu): ship it as a
-        # sidecar so users can play a number in the machine's Sound Test and
-        # rename the matching slot themselves (right-click -> Rename offers
-        # these as suggestions; David's idea after the binding proved wrong).
-        _write_sound_test_names(gr_path, output_dir, log)
-        # Which sounds each request plays, for the Video tab's "sounds this
-        # clip's code plays" (clip_sounds); the resolver needs this emu.
-        _songs = {}
-        _write_sound_requests(name_emu, gr_path, img_path, params, output_dir, log,
-                              sid_map=_bank_sids, song_names=_songs)
-        # PAD-2118: the DJ Mixer's song names title the music the Sound Test
-        # leaves unnamed (a Sound Test name always wins).
-        if _songs and os.environ.get("PINBALL_SFX_NAMES") != "0":
-            sfx_name_map = {**_songs, **(sfx_name_map or {})}
-        if name_emu is not emu:
-            name_emu.close()
-        name_emu = None
-        # The sounds whose file is several variants one after another (PAD-637),
-        # for the Audio tab's Format and Type columns.
-        try:
-            from . import clip_sounds as _cs
-            n_var = _cs.write_variants(output_dir, params)
-            if n_var:
-                log("%d sound(s) on this card are several variants of one sound (the "
-                    "game picks one each time it plays); each extracts as its "
-                    "variants one after another." % n_var, "info")
-        except Exception as e:
-            log("The sound variants list couldn't be written (%s)." % e, "info")
-        # PAD-1071: each sound's record key, so the Emulate tab's Sound and video log can name the
-        # very recording a request played (the key the engine looks up)
-        try:
-            from . import clip_sounds as _cs
-            _cs.write_keys(output_dir, params)
-        except Exception as e:
-            log("The sound keys list couldn't be written (%s)." % e, "info")
-        emu.close()
-        emu = None   # decode runs in worker processes (or a fresh emu on fallback)
-
         audio_dir = os.path.join(output_dir, "audio")
-        os.makedirs(audio_dir, exist_ok=True)
-        # Drop a previous extract's auto-named twins so re-extracting doesn't
-        # accumulate "idx0001.wav" + "idx0001 - music.wav" duplicates.
-        _remove_renamed_audio_twins(audio_dir, log,
-                                    duration_names=duration_names)
         total = len(params)
-        ok = None
-        again = []
         _step("sounds")
         # the decoders count 15-100 of the old bar; a planned run takes it as
         # the sounds' own 0-85
-        dec_progress = ((lambda c, t, d="": progress(max(0, c - 15), 85, d))
-                        if planned else progress)
-        nworkers = _decode_workers(img_path, log)
-        if nworkers > 1 and not cancel():
-            try:
-                log("Decoding %d sounds across %d processes..." % (total, nworkers), "info")
-                ok, again = _parallel_decode(gr_path, img_path, params, audio_dir,
-                                             log, dec_progress, cancel, nworkers,
-                                             log_line=log_line,
-                                             duration_names=duration_names)
-            except Exception as e:
-                log("Parallel decode unavailable (%s); using a single process."
-                    % e, "warning")
-                ok = None
-        if ok is None:
-            emu = Spike2Emu(gr_path, img_path)
-            emu.boot()
-            ok = _serial_decode(emu, params, audio_dir, log, dec_progress, cancel,
-                                log_line=log_line,
-                                duration_names=duration_names)
-        elif again and not cancel():
-            # PAD-830: the sounds that did not decode in the pool, once it has
-            # gone and given its memory back (out of memory does not always
-            # say so: the codec probes take any failure for a codec that does
-            # not fit, and the sound then decodes to nothing)
-            log("%d sound(s) did not decode beside the others; decoding them "
-                "again one at a time." % len(again), "warning")
-            emu = Spike2Emu(gr_path, img_path)
-            emu.boot()
-            ok += _serial_decode(emu, again, audio_dir, log, None, cancel,
-                                 log_line=log_line,
-                                 duration_names=duration_names)
-        if ok == 0 and total > 0:
+        ok = sounds.finish((lambda c, t, d="": progress(max(0, c - 15), 85, d))
+                           if planned else progress)
+        if ok == 0 and total > 0 and not cancel():
             # Every sound failed to decode -- a systemic problem (a build whose
             # codec the engine couldn't drive), not a per-sound hiccup.  Surface
             # it loudly instead of a green "Decoded 0/N" that reads like success.
@@ -3271,24 +3365,144 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
                 "video, images and text extracted normally." % total, "error")
         else:
             log("Decoded %d/%d sounds to %s" % (ok, total, audio_dir), "success")
-            # Title the decoded SFX with their Sound Test menu names (no-op {}).
-            _apply_sfx_names(audio_dir, sfx_name_map, params, duration_names, log)
         if music_banks and not cancel():
-            if emu is not None:
-                emu.close(); emu = None    # free the cat-0 emu before booting CatEmu
             ok += _extract_category_banks(
                 reader, gr_path, img_path, work, audio_dir, log, progress, cancel,
                 pad_banks=(pad_banks if pad_banks is not None else
                            _card_bank_records(image_path, partitions, open_disk)),
                 pad_dir=os.path.join(output_dir, *_PAD_BANK_FILES),
                 step=step if planned else None,
-                game_dir=os.path.join(output_dir, *_PAD_GAME_FILES), params=params)
+                game_dir=os.path.join(output_dir, *_PAD_GAME_FILES), params=params,
+                feed=feed)
+        feed.kind_done("audio")
         return ok
     finally:
+        if sounds:
+            sounds.stop()
         if emu is not None:
             emu.close()
         disk_f.close()
         _rmtree(work)
+
+
+def _program_unread_why(gr_path, output_dir, log, do_video, do_images, do_text):
+    """The log line for a card whose program the sound engine doesn't know."""
+    from .spike2.emulator import audio_decode_missing
+    # PAD-657: every Stern build the library holds locates, so a card
+    # that doesn't is a program nobody here has seen: keep it for the
+    # developer, as the boot-failure path below does
+    # (PAD-674: not when the key is on the CPU board -- no update
+    # can read those sounds, so there is nothing to send)
+    gone = audio_decode_missing(gr_path)
+    saved = (None if gone == ["BOARD_KEY"]
+             else _save_firmware_for_support(gr_path, output_dir, log))
+    done = [w for w, on in (("video", do_video), ("images", do_images),
+                            ("text", do_text)) if on]
+    return (_sounds_unread_why(gone)
+            + ((" The %s extracted normally."
+                % " and ".join([", ".join(done[:-1])] + done[-1:]
+                               if len(done) > 1 else done))
+               if done else "")
+            + ((" The game program was saved to %s -- send that file to "
+                "the developer to get this card's sounds supported in a "
+                "future update." % saved) if saved else ""))
+
+
+def _engine_refused_why(e, gr_path, output_dir, log):
+    """The log line for a card whose program the sound engine could not start.
+
+    A newer / unrecognised firmware build the codec locator can't map: the
+    firmware is saved next to the output so the user can send it in for a
+    locator fix -- the work dir it lives in is deleted when the extract ends."""
+    from .spike2.netbridge import BoardFirmwareError
+    if isinstance(e, BoardFirmwareError):
+        # PAD-674: a board-keyed program without a board program the
+        # app can run; the message says which, and nothing is saved
+        return str(e)
+    saved = _save_firmware_for_support(gr_path, output_dir, log)
+    return ("Audio couldn't be extracted from this card: the engine could "
+            "not map this firmware build's audio codec (%s). This is "
+            "usually a newer game update than this version of the app "
+            "recognizes -- video, images and text extracted normally.%s"
+            % (e, (" The firmware was saved to %s -- send that file to the "
+                   "developer to get this build's audio supported in a "
+                   "future update." % saved) if saved else ""))
+
+
+def _list_sounds(emu, reader, gr_path, img_path, params, output_dir, log,
+                 duration_names):
+    """Name every sound before any is decoded: the sidecars that need the
+    booted engine *emu* are written, a previous extract's leftovers go, and
+    ``{idx: file name}`` comes back (:func:`_sound_file_names`)."""
+    # Map the game's Sound Test menu names onto the sounds while the codec
+    # emu is still booted (mines the firmware menu + drives its resolver).
+    # Best-effort + cached; {} for titles without the menu.
+    name_emu = _resolver_emu(emu, gr_path, img_path)
+    # (PR #85 review: a sound an earlier Write put in a bank keeps its Sound Test name)
+    try:
+        from . import bank_build as _BBn
+        _bank_sids = _BBn.card_sid_map(reader)
+    except Exception:  # noqa: BLE001 - named as a card with no banks
+        _bank_sids = {}
+    sfx_name_map = _load_or_build_sfx_names(
+        name_emu, gr_path, img_path, params, log, sid_map=_bank_sids)
+    # Even with auto-apply off, the menu NAME LIST itself is verified data
+    # (name<->displayed-number matches the machine's menu): ship it as a
+    # sidecar so users can play a number in the machine's Sound Test and
+    # rename the matching slot themselves (right-click -> Rename offers
+    # these as suggestions; David's idea after the binding proved wrong).
+    _write_sound_test_names(gr_path, output_dir, log)
+    # Which sounds each request plays, for the Video tab's "sounds this
+    # clip's code plays" (clip_sounds); the resolver needs this emu.
+    _songs = {}
+    _write_sound_requests(name_emu, gr_path, img_path, params, output_dir, log,
+                          sid_map=_bank_sids, song_names=_songs)
+    # PAD-2118: the DJ Mixer's song names title the music the Sound Test
+    # leaves unnamed (a Sound Test name always wins).
+    if _songs and os.environ.get("PINBALL_SFX_NAMES") != "0":
+        sfx_name_map = {**_songs, **(sfx_name_map or {})}
+    if name_emu is not emu:
+        name_emu.close()
+    # The sounds whose file is several variants one after another (PAD-637),
+    # for the Audio tab's Format and Type columns.
+    try:
+        from . import clip_sounds as _cs
+        n_var = _cs.write_variants(output_dir, params)
+        if n_var:
+            log("%d sound(s) on this card are several variants of one sound (the "
+                "game picks one each time it plays); each extracts as its "
+                "variants one after another." % n_var, "info")
+    except Exception as e:
+        log("The sound variants list couldn't be written (%s)." % e, "info")
+    # PAD-1071: each sound's record key, so the Emulate tab's Sound and video log can name the
+    # very recording a request played (the key the engine looks up)
+    try:
+        from . import clip_sounds as _cs
+        _cs.write_keys(output_dir, params)
+    except Exception as e:
+        log("The sound keys list couldn't be written (%s)." % e, "info")
+
+    audio_dir = os.path.join(output_dir, "audio")
+    os.makedirs(audio_dir, exist_ok=True)
+    # Drop a previous extract's auto-named twins so re-extracting doesn't
+    # accumulate "idx0001.wav" + "idx0001 - music.wav" duplicates.
+    names = _sound_file_names(params, sfx_name_map, duration_names)
+    _remove_renamed_audio_twins(audio_dir, log, duration_names=duration_names,
+                                keep=set(names.values()))
+    titled = 0
+    for p in params:
+        bare = _wav_basename(p, duration_names)
+        if names[p["idx"]] == bare:
+            continue
+        titled += 1
+        try:                             # an older extract's, before it had a name
+            os.remove(os.path.join(audio_dir, bare))
+        except OSError:
+            pass
+    if titled:
+        log("Named %d sounds with the names the game gives them." % titled,
+            "success")
+    return names
 
 
 #: PAD-608: where an extract puts the music modes' files it decodes out of the app's own
@@ -3359,7 +3573,7 @@ def _card_bank_records(image_path, partitions, open_disk):
 
 def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
                             progress, cancel, pad_banks=None, pad_dir=None,
-                            step=None, game_dir=None, params=None):
+                            step=None, game_dir=None, params=None, feed=None):
     """Extract the card's ``image-scNN.bin`` banks to ``work`` and decode each to
     WAV under ``audio/`` (named ``music_catNN_idx.wav`` so the existing
     AcoustID auto-naming can title the songs; a song the game's Sound Test
@@ -3449,9 +3663,19 @@ def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
         gr_path, img_path, sc_paths, audio_dir, log=log,
         progress=None if step else _prog, cancel=cancel,
         names=os.environ.get("PINBALL_SFX_NAMES") != "0",
-        progress_bytes=_banks_prog("Songs") if step else None)
+        progress_bytes=_banks_prog("Songs") if step else None,
+        on_bank=lambda cat: _bank_landed(feed or NO_FEED, audio_dir, cat))
     log("Decoded %d per-category music sound(s)." % n, "success")
     return n
+
+
+def _bank_landed(feed, audio_dir, cat):
+    """The songs of music bank *cat* are written."""
+    if feed is NO_FEED:
+        return
+    for fn in os.listdir(audio_dir):
+        if fn.startswith("music_cat%02d_" % cat) and fn.endswith(".wav"):
+            feed.landed("audio/" + fn, final=True)
 
 
 def _sid_sounds(params, sites, mask):
@@ -3536,6 +3760,8 @@ def longer_sounds_from_card(assets_dir, log=None):
         hits = by_idx.get(idx) or []
         if len(hits) != 1 or not os.path.isfile(src):
             continue
+        if _SO.snapshot_path(assets_dir, "audio/" + hits[0]):
+            continue        # PAD-2280: changed by hand while the extract ran; that one stays
         _SO.snapshot(assets_dir, "audio/" + hits[0], None)
         shutil.copyfile(src, os.path.join(audio_dir, hits[0]))
         with open(src, "rb") as f:
@@ -3584,18 +3810,23 @@ def _decode_workers(img_path, log):
     return n
 
 
-def _serial_decode(emu, params, audio_dir, log, progress, cancel, log_line=None,
-                   duration_names=False):
-    total = len(params)
+def _serial_decode(emu, sounds, output_dir, log, progress, cancel, log_line=None,
+                   feed=None):
+    """Decode *sounds* ``{rel: params}`` one at a time on *emu*."""
+    feed = feed or NO_FEED
+    todo = dict(sounds)
+    total = len(todo)
     ok = 0
 
     def emit(msg):
         _emit_decode(msg, log, log_line)
 
-    for i, p in enumerate(params):
+    while todo:
         if cancel():
             log("Canceled after %d sounds." % ok, "info")
             break
+        i = total - len(todo)
+        rel, p = _next_sound(todo, feed)
         if progress:
             progress(15 + int(i * 85 / max(total, 1)), 100,
                      "Decoding sound %d/%d" % (i + 1, total))
@@ -3606,12 +3837,15 @@ def _serial_decode(emu, params, audio_dir, log, progress, cancel, log_line=None,
                            progress=_serial_progress_cb(p, emit))
         except Exception as e:
             log("idx %d: decode failed (%s)" % (p["idx"], e), "warning")
+            feed.failed(rel)
             continue
         if r is None:
+            if not cancel():
+                feed.failed(rel)
             continue
         L, R, stereo = r
-        _write_wav(os.path.join(audio_dir, _wav_basename(p, duration_names)),
-                   L, R, stereo)
+        _write_wav(os.path.join(output_dir, *rel.split("/")), L, R, stereo)
+        feed.landed(rel, final=True)
         emit(("done", p["idx"], length, chan))
         ok += 1
     return ok
@@ -3668,19 +3902,22 @@ def _emit_decode(msg, log, log_line):
         log(text, level)
 
 
-def _parallel_decode(gr_path, img_path, params, audio_dir, log, progress, cancel,
-                     nworkers, log_line=None, duration_names=False):
-    """Decode across ``nworkers`` spawned emulator processes (each boots once,
+def _parallel_decode(gr_path, img_path, sounds, output_dir, log, progress, cancel,
+                     nworkers, log_line=None, feed=None):
+    """Decode *sounds* ``{rel: params}`` across ``nworkers`` spawned emulator processes (each boots once,
     decodes its share, writes WAVs directly).  Raises on any pool failure so the
-    caller can fall back to a single process.  Returns ``(decoded, params of
+    caller can fall back to a single process.  Returns ``(decoded, rels of
     the sounds that did not decode)``, for the caller to try alone (PAD-830).
+
+    Only a sound or two more than there are workers is handed out at a time, so
+    one somebody presses Play on is next (PAD-2280).
 
     A shared queue carries per-sound start/progress/done events from the
     workers; a daemon thread drains it and forwards each to ``_emit_decode`` so
     the GUI shows one in-place, animating line per sound (the long music tracks
     no longer look stalled)."""
     import multiprocessing as mp
-    import threading
+    import queue
 
     from .spike2.parallel import decode_to_wav, init_worker, probe
 
@@ -3689,11 +3926,12 @@ def _parallel_decode(gr_path, img_path, params, audio_dir, log, progress, cancel
     # per-sound progress below surfaces the long music tracks (which would
     # otherwise look stalled) without reordering the queue, so we don't trade
     # away that "files appear as it goes" feedback.
-    tasks = [(p, os.path.join(audio_dir, _wav_basename(p, duration_names)))
-             for p in params]
-    byidx = {p["idx"]: p for p in params}
+    feed = feed or NO_FEED
+    todo = dict(sounds)
+    rels = {p["idx"]: rel for rel, p in sounds.items()}
     again = []
-    total = len(tasks)
+    total = len(todo)
+    done = queue.Queue()
     ctx = mp.get_context("spawn")
     # Manager queue: picklable across spawn (a plain mp.Queue isn't), so it can
     # ride in the pool initargs to every worker.
@@ -3724,12 +3962,31 @@ def _parallel_decode(gr_path, img_path, params, audio_dir, log, progress, cancel
         # pool (e.g. an unguarded entry re-running the GUI) raises here and the
         # caller falls back to a single process.
         pool.apply_async(probe).get(timeout=180)
-        i = 0
-        for idx, good in pool.imap_unordered(decode_to_wav, tasks, chunksize=4):
+        i = out = 0
+        while todo or out:
+            while todo and out < nworkers + 2:
+                rel, p = _next_sound(todo, feed)
+                pool.apply_async(
+                    decode_to_wav,
+                    ((p, os.path.join(output_dir, *rel.split("/"))),),
+                    callback=done.put, error_callback=done.put)
+                out += 1
+            try:
+                got = done.get(timeout=0.5)
+            except queue.Empty:
+                if cancel():
+                    log("Canceled after %d sounds." % ok, "info")
+                    break
+                continue
+            if isinstance(got, BaseException):
+                raise got
+            idx, good = got
+            out -= 1
             if good is True:
                 ok += 1
+                feed.landed(rels[idx], final=True)
             else:
-                again.append(byidx[idx])
+                again.append(rels[idx])
             i += 1
             if progress and (i % 4 == 0 or i == total):
                 progress(15 + int(i * 85 / max(total, 1)), 100,
@@ -3747,6 +4004,7 @@ def _parallel_decode(gr_path, img_path, params, audio_dir, log, progress, cancel
         fwd.join(timeout=1.0)
         pool.terminate()
         pool.join()
+        _remove_part_files(os.path.join(output_dir, "audio"))
         try:
             mgr.shutdown()
         except Exception:

@@ -265,8 +265,8 @@ _BARE_WAV = re.compile(r"^(?:\d+m\d+s\d+ - )?idx0*(\d+)\.wav$", re.IGNORECASE)  
 
 
 def apply_names(audio_dir, name_map, log=None):
-    """Rename each bare ``idxNNNN.wav`` the map names to ``idxNNNN - <NAME>.wav`` (Spike 2's
-    menu-named files, ``engine._apply_sfx_names``).  Returns the count renamed."""
+    """Rename each bare ``idxNNNN.wav`` the map names to ``idxNNNN - <NAME>.wav`` (as Spike 2's
+    menu-named files are).  Returns the count renamed."""
     if not name_map or not os.path.isdir(audio_dir):
         return 0
     renamed = 0

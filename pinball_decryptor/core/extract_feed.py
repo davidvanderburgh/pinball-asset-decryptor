@@ -115,14 +115,18 @@ class ExtractFeed:
         self.folder = folder
         self.begun = False
         self.finished = False
+        self.success = False
+        self.restored = 0           # times the run wrote to the saved picks
         self._listener = listener
         self._lock = threading.RLock()
         self._rows = {}
         self._listed = set()
+        self._held = set()
         self._wanted = []
         self._pool = None
         self._pending = []
         self._fresh = set()
+        self._sent = set()
         self._timer = None
 
     # -- the run ----------------------------------------------------------
@@ -162,6 +166,7 @@ class ExtractFeed:
                 self.finished = True
                 return
             self.finished = True
+            self.success = bool(success)
             timer, self._timer = self._timer, None
         if timer is not None:
             timer.cancel()
@@ -205,8 +210,10 @@ class ExtractFeed:
             return False
         old = parse_baseline(prev)
         with self._lock:
-            return all(old.get(r.rel) == r.md5 for r in self._rows.values()
-                       if r.md5 is not None)
+            if not all(old.get(r.rel) == r.md5 for r in self._rows.values()
+                       if r.md5 is not None):
+                return False
+        return all(os.path.isfile(self._path(rel)) for rel in old)
 
     # -- what the run says --------------------------------------------------
     def expect(self, kind, rows):
@@ -224,24 +231,80 @@ class ExtractFeed:
             self._listed.add(kind)
         self._changed()
 
-    def landed(self, rel, final=False):
+    def plan(self, files):
+        """An archive's list of contents, ``(rel, bytes)`` each, read before
+        it is unpacked: its sounds and clips are listed now, but for the kinds
+        of file a tab only knows by opening them.  Its pictures wait
+        for :meth:`all_listed`, their tab has no rows for files to come."""
+        from .checksums import NON_ASSET_DIRS
+        kinds = {}
+        for rel, size in files:
+            rel = _norm(rel)
+            kind = kind_of(rel)
+            if (kind in ("audio", "video")
+                    and not rel.lower().endswith((".mp3", ".flac", ".cdmd"))
+                    and not any(p.startswith(".") for p in rel.split("/"))
+                    and rel.split("/")[0] not in NON_ASSET_DIRS):
+                kinds.setdefault(kind, []).append((rel, 0, size))
+        for kind, rows in kinds.items():
+            if kind not in self._held:
+                self.expect(kind, rows)
+
+    def in_order(self, items, rel):
+        """*items*, one at a time, those somebody is waiting for first.
+        *rel* gives an item's path in the folder."""
+        todo = {_norm(rel(item)): item for item in items}
+        while todo:
+            yield todo.pop(self.next_wanted(todo) or next(iter(todo)))
+
+    def hold(self, *kinds):
+        """More files of *kinds* are made after the baseline: their tabs stay
+        closed until :meth:`kind_done` or the end of the run."""
+        with self._lock:
+            self._held.update(kinds)
+
+    def all_listed(self):
+        """Every sound, clip and picture is in the folder: the tabs of the
+        kinds that are there open, and a planned file that never came goes.
+        :func:`core.checksums.generate_checksums` says so for every maker."""
+        self.settle()
+        for row in [r for k in ("audio", "video") for r in self.rows(k)]:
+            if row.waiting and not os.path.isfile(
+                    self._path(*row.rel.split("/"))):
+                self.failed(row.rel)
+        from .checksums import NON_ASSET_DIRS
+        there = set()
+        for root, dirs, files in os.walk(self.folder):
+            dirs[:] = [d for d in dirs if not d.startswith(".")
+                       and not (root == self.folder and d in NON_ASSET_DIRS)]
+            there.update(kind_of(fn) for fn in files)
+            if there >= {"audio", "video", "images"}:
+                break
+        with self._lock:
+            self._listed |= (there & {"audio", "video", "images"}) - self._held
+        self._changed()
+
+    def landed(self, rel, final=False, md5=None):
         """*rel* has its final name and content.  *final*: nothing in this run
-        writes it again, so any later change to it is the user's."""
+        writes it again, so any later change to it is the user's.  *md5*: its
+        checksum, from a run that already worked it out."""
         if not self.begun or self.finished:
             return
         rel = _norm(rel)
         with self._lock:
+            self._sent.add(rel)
             if self._pool is None:
                 from concurrent.futures import ThreadPoolExecutor
                 self._pool = ThreadPoolExecutor(
                     max_workers=2, thread_name_prefix="pad-extract-feed")
             if len(self._pending) > 256:
                 self._pending = [f for f in self._pending if not f.done()]
-            self._pending.append(self._pool.submit(self._hash, rel, final))
+            self._pending.append(self._pool.submit(self._hash, rel, final, md5))
 
-    def landed_tree(self, sub="", final=False):
+    def landed_tree(self, sub="", final=False, since=0.0):
         """Every file under the folder *sub* that has not landed yet: for a
-        tool that writes a whole stage at once."""
+        tool that writes a whole stage at once.  *since* (``time.time()`` as
+        the stage began) passes over what an earlier extract left there."""
         from .checksums import NON_ASSET_DIRS
         top = self._path(*sub.split("/")) if sub else self.folder
         for root, dirs, files in os.walk(top):
@@ -251,9 +314,14 @@ class ExtractFeed:
             for fn in files:
                 rel = os.path.relpath(os.path.join(root, fn),
                                       self.folder).replace(os.sep, "/")
-                row = self._rows.get(rel)
-                if not fn.startswith(".") and (row is None or row.waiting):
-                    self.landed(rel, final)
+                if fn.startswith(".") or fn.endswith(".part") or rel in self._sent:
+                    continue
+                try:
+                    if os.path.getmtime(os.path.join(root, fn)) < since - 2:
+                        continue         # (2 s: a FAT stick's clock)
+                except OSError:
+                    continue
+                self.landed(rel, final)
 
     def failed(self, rel):
         """*rel* was planned but could not be made: its row goes."""
@@ -281,10 +349,15 @@ class ExtractFeed:
             self._listed.add(kind)
         self._changed()
 
-    def _hash(self, rel, final):
+    def _hash(self, rel, final, md5=None):
         from .checksums import _stat_and_md5
+        path = self._path(*rel.split("/"))
         try:
-            size, mtime_ns, md5 = _stat_and_md5(self._path(*rel.split("/")))
+            if md5:
+                st = os.stat(path)
+                size, mtime_ns = st.st_size, st.st_mtime_ns
+            else:
+                size, mtime_ns, md5 = _stat_and_md5(path)
         except OSError:
             return
         with self._lock:
@@ -341,10 +414,20 @@ class ExtractFeed:
             return self._rows.get(_norm(rel))
 
     def open_kinds(self):
-        """The kinds a tab can already work on."""
+        """The kinds a tab can already work on: every file of them is listed
+        (a tab opened on half a list would forget the saved picks of the rest)."""
         with self._lock:
-            return sorted(self._listed | {r.kind for r in self._rows.values()
-                                          if r.kind and not r.failed})
+            return sorted(self._listed)
+
+    def picks_restored(self):
+        """The run put replacements the card carries among the saved picks:
+        a tab already open reads them again, at once."""
+        with self._lock:
+            if not self.begun or self.finished:
+                return
+            self.restored += 1
+        if self._listener is not None:
+            self._listener(self, set())
 
     def counts(self, kind):
         """``(landed, all)`` of *kind*."""
@@ -400,6 +483,9 @@ class NoFeed:
     def known(self):
         return None
 
+    def in_order(self, items, rel):
+        return iter(items)
+
     def __getattr__(self, name):
         if name.startswith("_"):
             raise AttributeError(name)
@@ -407,3 +493,12 @@ class NoFeed:
 
 
 NO_FEED = NoFeed()
+
+
+class HasFeed:
+    """A pipeline that can tell a feed about its files."""
+    feed = NO_FEED
+
+    def set_feed(self, feed):
+        """Wire the run's :class:`ExtractFeed`."""
+        self.feed = feed

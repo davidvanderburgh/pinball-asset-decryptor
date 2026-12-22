@@ -341,8 +341,9 @@ def generate_checksums(folder, log_cb=None, progress_cb=None,
     """
     from . import extract_feed
     if known is None:
-        feed = extract_feed.active_feed(folder)
-        known = feed.known() if feed is not None else {}
+        feed = extract_feed.active_feed(folder) or extract_feed.NO_FEED
+        feed.all_listed()
+        known = feed.known() or {}
     cancel = cancel or (lambda: False)
     # Always exclude the .orig snapshot mirror (core.staged_originals) — it is a
     # backup of edited assets, not part of the card, and must never enter the

@@ -60,9 +60,10 @@ The last row is how much of what could apply each platform has.
 | Practice mode |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Inactivity pauses timers | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ |  | ✓ |  | · | · | · |
 | Accessibility |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Pick while extracting | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Emulator starts without a boot after an edit |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Split Flipper Battle |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 44% | 46% | 23% | 29% | 15% | 49% | 66% | 22% | 59% | 15% | 63% | 90% | 100% | 37% | 77% | 15% | 31% |
+| **Share of what applies** | 45% | 48% | 23% | 31% | 15% | 50% | 67% | 24% | 60% | 15% | 64% | 91% | 100% | 38% | 79% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 
@@ -71,5 +72,6 @@ Why a cell is · (can't apply there):
 - **Apply Delta**: only Dutch Pinball and Pinball Brothers ship update deltas.
 - **PinMAME capture**: only ROM machines run under PinMAME.
 - **Test Card**: only Stern Spike 2 and Spike 3 have a factory test card.
+- **Pick while extracting**: these have no Replace tabs to open while an Extract runs.
 - **Scenes**: Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, and Dutch Pinball's screens are Python code and encoded clips, so there is no layout file to edit (PAD-2160).
 <!-- end of parity matrix -->

@@ -191,6 +191,7 @@ class Spike3SpkExtractPipeline(BasePipeline):
                 self._log("Index: %d files." % len(arc.files), "info")
 
                 os.makedirs(self.output_dir, exist_ok=True)
+                self.feed.begin()
                 counts = self._extract(arc)
             finally:
                 f.close()

@@ -10,6 +10,7 @@ import tarfile
 import zipfile
 
 from ...core.checksums import NON_ASSET_DIRS
+from ...core.extract_feed import NO_FEED
 from .games import (GAME_DB, KNOWN_GAMES, PKG_FILENAME_PATTERNS,
                     ZIP_GAME_PATTERNS)
 
@@ -174,37 +175,47 @@ def _is_clonezilla_zip(path):
 # Archive helpers (extract / create)
 # ---------------------------------------------------------------------------
 
-def extract_zip(zip_path, output_dir, progress_cb=None, only=None):
+def extract_zip(zip_path, output_dir, progress_cb=None, only=None,
+                feed=NO_FEED):
     """Extract a ZIP archive to *output_dir* (*zip_path* a path or an open
     file).  *only(name)* picks the members to extract (PAD-2127: just the
-    clips, for the Video tab's quality report and source search)."""
+    clips, for the Video tab's quality report and source search).  *feed*
+    lists the files before they are unpacked, and may ask for one sooner."""
     with zipfile.ZipFile(zip_path, "r") as zf:
         members = [m for m in zf.namelist() if only is None or only(m)]
         total = len(members)
         extracted = []
-        for i, member in enumerate(members):
+        feed.plan((m, zf.getinfo(m).file_size) for m in members)
+        for i, member in enumerate(feed.in_order(members, rel=str)):
             zf.extract(member, output_dir)
+            if not member.endswith("/"):
+                feed.landed(member, final=True)
             extracted.append(member)
             if progress_cb:
                 progress_cb(i + 1, total, member)
     return extracted
 
 
-def extract_tar_gz(tar_path, output_dir, progress_cb=None, only=None):
+def extract_tar_gz(tar_path, output_dir, progress_cb=None, only=None,
+                   feed=NO_FEED):
     """Extract a tar.gz (or plain tar) archive with path-traversal protection.
-    *only(name)* picks the members, as :func:`extract_zip`."""
+    *only(name)* picks the members, and *feed* lists them, as
+    :func:`extract_zip`."""
     abs_output = os.path.abspath(output_dir)
     with tarfile.open(tar_path, "r:*") as tf:
         members = [m for m in tf.getmembers()
                    if only is None or (m.isfile() and only(m.name))]
         total = len(members)
         extracted = []
+        feed.plan((m.name, m.size) for m in members if m.isfile())
         for i, member in enumerate(members):
             member_path = os.path.normpath(
                 os.path.join(abs_output, member.name))
             if not member_path.startswith(abs_output):
                 continue  # skip suspicious paths
             tf.extract(member, output_dir)
+            if member.isfile():
+                feed.landed(member.name, final=True)
             extracted.append(member.name)
             if progress_cb:
                 progress_cb(i + 1, total, member.name)

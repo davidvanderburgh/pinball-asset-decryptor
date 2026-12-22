@@ -32,6 +32,11 @@ class SplitSongMixin:
         if self._split_job:
             self._split_set(open=True)          # the one at work, whoever asks
             return True
+        if self._is_waiting(rel) and not self._open_target(rel, "rep"):
+            compat.messagebox.showinfo(          # PAD-2280: half a file or none
+                "Split vocals and music", "Extract has not reached this sound "
+                "yet. Try again once its row fills in.")
+            return False
         src = self._split_source(rel)
         if not src or not os.path.isfile(src):
             compat.messagebox.showinfo(

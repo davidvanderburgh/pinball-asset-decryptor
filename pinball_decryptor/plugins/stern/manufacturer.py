@@ -611,8 +611,8 @@ class SternManufacturer(Manufacturer):
               "(.bin or .zip) or MAME ROM zip (Whitestar)",
         extensions=(".img", ".bin", ".raw", ".iso", ".zip", ".ebi", ".spk"),
     )
-    _SPIKE2_EXTRACT_PHASES = ("Detect", "Locate partitions", "Extract video",
-                              "Extract images", "Decode audio", "Checksums")
+    _SPIKE2_EXTRACT_PHASES = ("Detect", "Locate partitions", "Extract images",
+                              "Extract video", "Decode audio", "Checksums")
     _SPIKE1_EXTRACT_PHASES = Spike1ExtractPipeline.PHASES
     _SPIKE2_WRITE_PHASES = ("Detect", "Stage", "Re-encode", "Patch image")
     _SPIKE1_WRITE_PHASES = Spike1WritePipeline.PHASES
@@ -624,7 +624,7 @@ class SternManufacturer(Manufacturer):
     # Direct-SD extract drives the same engine phases as the file Extract (its
     # phase indices 2-5 must line up), with phase 0/1 reworded for the card.
     _SPIKE2_DIRECT_PHASES = ("Read SD card", "Locate partitions",
-                             "Extract video", "Extract images",
+                             "Extract images", "Extract video",
                              "Decode audio", "Checksums")
 
     @property

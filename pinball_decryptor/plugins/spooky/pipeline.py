@@ -11,6 +11,7 @@ import shutil
 import threading
 
 from ...core.checksums import generate_checksums
+from ...core.extract_feed import NO_FEED
 from ...core.pipeline_base import BasePipeline as _CoreBasePipeline
 from ...core.pipeline_base import PipelineError  # re-exported for callers
 from .crypto import AES_KEYS, decrypt_aes_pkg, encrypt_aes_pkg
@@ -121,6 +122,8 @@ class ExtractPipeline(_BasePipeline):
         # Phase 1: Decrypt / strip signature
         self.phase(1)
         os.makedirs(self.output_dir, exist_ok=True)
+        if not self.videos_only:
+            self.feed.begin()
 
         if fmt in ("rm_pkg", "ac_pkg"):
             self._extract_aes_pkg()
@@ -180,6 +183,15 @@ class ExtractPipeline(_BasePipeline):
             f"This game's encryption key has not been found. "
             f"Use the Clonezilla restore image instead to extract assets.")
 
+    def _archive_feed(self):
+        """Who hears about the archive's files as they land.  Nobody on a game
+        whose real assets are converted out of them afterwards: the lists
+        open once those are there too."""
+        name = self.game_file.game_name
+        more = (name in UNITY_GAMES or name in GODOT_GAMES
+                or (self.convert_vids and name in P3_GAMES))
+        return NO_FEED if more or self.videos_only else self.feed
+
     def _extract_aes_pkg(self):
         fmt = self.game_file.format_type
         key = AES_KEYS[fmt]
@@ -218,7 +230,7 @@ class ExtractPipeline(_BasePipeline):
             files = extract_zip(
                 temp_zip, self.output_dir,
                 progress_cb=lambda d, t, n: self.progress(d, t, n),
-                only=self._only)
+                only=self._only, feed=self._archive_feed())
             self.log(f"Extracted {len(files)} files", "success")
         finally:
             os.remove(temp_zip)
@@ -248,7 +260,7 @@ class ExtractPipeline(_BasePipeline):
             files = extract_tar_gz(
                 temp_tar, self.output_dir,
                 progress_cb=lambda d, t, n: self.progress(d, t, n),
-                only=self._only)
+                only=self._only, feed=self._archive_feed())
             self.log(f"Extracted {len(files)} files", "success")
         finally:
             os.remove(temp_tar)
@@ -261,7 +273,7 @@ class ExtractPipeline(_BasePipeline):
         files = extract_tar_gz(
             self.input_path, self.output_dir,
             progress_cb=lambda d, t, n: self.progress(d, t, n),
-                only=self._only)
+                only=self._only, feed=self._archive_feed())
         self.log(f"Extracted {len(files)} files", "success")
 
     def _extract_gpg_tar_gz(self):
@@ -287,7 +299,7 @@ class ExtractPipeline(_BasePipeline):
             files = extract_tar_gz(
                 temp_tar, self.output_dir,
                 progress_cb=lambda d, t, n: self.progress(d, t, n),
-                only=self._only)
+                only=self._only, feed=self._archive_feed())
             self.log(f"Extracted {len(files)} files", "success")
         finally:
             os.remove(temp_tar)
@@ -300,7 +312,7 @@ class ExtractPipeline(_BasePipeline):
         files = extract_zip(
             self.input_path, self.output_dir,
             progress_cb=lambda d, t, n: self.progress(d, t, n),
-                only=self._only)
+                only=self._only, feed=self._archive_feed())
         self.log(f"Extracted {len(files)} files", "success")
 
     # ------------------------------------------------------------------
@@ -349,6 +361,7 @@ class ExtractPipeline(_BasePipeline):
             return
 
         os.makedirs(self.output_dir, exist_ok=True)
+        self.feed.begin()
         self.phase(1)
         try:
             extract_clonezilla(

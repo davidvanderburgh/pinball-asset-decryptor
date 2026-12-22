@@ -126,6 +126,7 @@
 "Attract menu: line color": "Attract menu: line colour",
 "Attract menu: panel color": "Attract menu: panel colour",
 "Attract menu: picked line color": "Attract menu: picked line colour",
+"Audio couldn't be extracted from this card: the engine could not map this firmware build's audio codec ({}). This is usually a newer game update than this version of the app recognizes -- video, images and text extracted normally.{}": "Audio couldn't be extracted from this card: the engine could not map this firmware build's audio codec ({}). This is usually a newer game update than this version of the app recognises -- video, images and text extracted normally.{}",
 "Auto-name canceled.": "Auto-name cancelled.",
 "Back to the original color": "Back to the original colour",
 "Battle Simple Colors": "Battle Simple Colours",

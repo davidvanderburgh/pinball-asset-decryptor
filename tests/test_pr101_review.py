@@ -298,6 +298,6 @@ def test_a_setting_is_an_undo_step_and_a_new_project_a_new_map():
 
 
 def test_the_jump_to_play_options_finds_its_card():
-    js, po = _js("practice_map.js"), _js("playopts.js")
+    js, po = _js("practice_map.js"), _js("playopts.js") + _js("battle_page.js")
     for sel in re.findall(r'sel: "\.goto-([a-z-]+)"', js):
         assert 'goto="%s"' % sel in po or "goto-%s\"" % sel in po, sel

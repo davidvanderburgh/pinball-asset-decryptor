@@ -5470,6 +5470,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             c_text = ""
         data["blocks"] = {"program": program, "problems": problems, "notes": notes, "marks": marks,   # PAD-2223
                           "summary": BM.summary(program), "c": c_text,
+                          "var_uses": BM.var_uses(project, self._blocks_modes(), slug),   # PAD-2269
                           "choices": self._blocks_choices()}
         if not self._refusal():
             data["status"] = ("Ready to build." if not problems else

@@ -19,7 +19,7 @@
 // work them as on the Color profile tab (a text box keeps its own undo).
 
 import { html, useEffect, useRef, useState, Button, Field, Select, Check, Note, Icon, tip, cx, call,
-         openMenu } from "../core/ui.js";
+         openMenu, pageZoom } from "../core/ui.js";
 import { PlayButton } from "./modes_dialogs.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { paletteTip, paletteHelp } from "./modes_palette_help.js";   // PAD-2195: a tooltip of its own for each block
@@ -101,6 +101,7 @@ const TIP = {
   setTime: "Puts the mode's clock at this many seconds, up or down (0 = time is up). Put up, a When that many seconds are left does not run again.",
   atLeast: "A good shot keeps the mode going: the clock goes back up to this many seconds when it has run under it, and is left alone when it has more (the examples use 15 on every successful shot).",
   shared: "Shared with the other modes: every mode with a variable of this name reads and writes the same number, so one mode can be lit by what another did (played it, won it). It resets each ball or each game.",
+  varUsed: "Your other blocks modes with a variable of the same name, shared or not. They use one number only when it is shared in both modes.",
   timers: "A timer counts down in milliseconds, apart from the mode's clock: start it from a block (any value, so a window can get shorter), and a When it runs out script runs the moment it does. A ball ending stops every timer.",
   timerStart: "Starts the timer (again, if it runs) at this many milliseconds: 1000 = one second. Any value: a variable makes a window that shrinks.",
   timerLeft: "The milliseconds the timer has left; 0 when it is not running.",
@@ -1396,16 +1397,62 @@ export function Variables({ prog, ed }) {
   };
   return html`<div class="bk-vars">
     <span class="lbl" ...${tip(TIP.vars)}>Variables</span>
-    ${vars.map((v, i) => html`<span class="bk-varbox" key=${i}>
-      <${Field} sm width=${110} value=${v.name} maxLength=${24} onChange=${(t) => ed.renameVar(i, t)} title="Its name" />
-      <span class="small muted">reset</span>
-      <${Select} sm value=${v.reset || (jjp ? "mode" : "ball")} options=${(jjp ? JJP_RESETS : v.shared ? SHARED_RESETS : RESETS).map(([value, label]) => ({ value, label }))}
-        onChange=${(r) => ed.set(["vars", i, "reset"], r)} />
-      ${jjp ? null : html`<${Check} checked=${!!v.shared} label="shared" title=${TIP.shared}
-        onChange=${(on) => ed.edit((d) => { d.vars[i].shared = on; if (on && d.vars[i].reset === "mode") d.vars[i].reset = "game"; })} />`}
-      <${X} title="Take this variable out" onClick=${() => ed.edit((d) => { d.vars.splice(i, 1); })} />
-    </span>`)}
     <${Button} size="sm" kind="ghost" icon="plus" onClick=${add}>Variable<//>
+    ${vars.length ? html`<${VarTable} vars=${vars} jjp=${jjp} ed=${ed} />` : null}
+  </div>`;
+}
+
+// PAD-2269: the variables as one table. A column's right edge drags it wider or narrower (kept for every mode);
+// the last column takes what is left. "Also in" names the other modes with a variable of the same name.
+const VAR_COLS = "pad.modes.varcols";
+const varIdent = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "_");   // block_modes.py's var_ident
+function varUse(v, u) {
+  if (v.shared && u.shared) return { text: u.title + ": shared", tip: u.title + " reads and writes this same number." };
+  if (v.shared) return { warn: true, text: u.title + ": not shared there",
+    tip: u.title + " has a variable of this name that is not shared, so it keeps a number of its own. Tick shared there too to use one number." };
+  if (u.shared) return { warn: true, text: u.title + ": shared there, not here",
+    tip: u.title + " shares a variable of this name. This one is not shared, so it keeps a number of its own. Tick shared to use one number." };
+  return { text: u.title + ": separate", tip: u.title + " has a variable of this name too. Neither is shared, so each mode keeps its own number." };
+}
+function VarTable({ vars, jjp, ed }) {
+  const head = useRef(null);
+  const [widths, setWidths] = useState(() => { try { return JSON.parse(localStorage.getItem(VAR_COLS)) || {}; } catch (e) { return {}; } });
+  // parity: JJP modes cannot share a variable, so a name used in another mode is never the same number
+  const cols = [["name", "Name", "minmax(120px, 1.2fr)"], ["reset", "Reset", "minmax(110px, 1fr)"],
+    ...(jjp ? [] : [["shared", "Shared", "76px", TIP.shared], ["used", "Also in", "minmax(110px, 1.2fr)", TIP.varUsed]])];
+  const last = cols.length - 1;
+  const template = cols.map(([k, , w], i) => (i === last ? "minmax(110px, 1.2fr)"
+    : Number(widths[k]) > 0 ? "minmax(60px, " + Number(widths[k]) + "px)" : w)).join(" ") + " 24px";
+  const drag = (e, idx) => {
+    e.preventDefault(); e.stopPropagation();
+    const z = pageZoom(), x0 = e.clientX, start = {};
+    cols.slice(0, last).forEach(([k], i) => { start[k] = Math.round(head.current.children[i].getBoundingClientRect().width / z); });
+    const key = cols[idx][0];
+    let cur = start;
+    const move = (ev) => { cur = { ...start, [key]: Math.max(60, Math.round(start[key] + (ev.clientX - x0) / z)) }; setWidths(cur); };
+    const up = () => {
+      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+      try { localStorage.setItem(VAR_COLS, JSON.stringify(cur)); } catch (err) { /* private window */ }
+    };
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+  };
+  return html`<div class="bk-vt">
+    <div class="bk-vt-head" ref=${head} style=${"grid-template-columns:" + template}>
+      ${cols.map(([k, label, , t], i) => html`<span key=${k} class="c"><span ...${tip(t)}>${label}</span>${i < last
+        ? html`<span class="col-grip" aria-hidden="true" onMouseDown=${(e) => drag(e, i)}></span>` : null}</span>`)}
+    </div>
+    ${vars.map((v, i) => {
+      const uses = jjp || !v.name ? [] : (ed.varUses || []).filter((u) => varIdent(u.name) === varIdent(v.name)).map((u) => varUse(v, u));
+      return html`<div class="bk-vt-row" key=${i} style=${"grid-template-columns:" + template}>
+        <${Field} sm width="100%" value=${v.name} maxLength=${24} onChange=${(t) => ed.renameVar(i, t)} title="Its name" />
+        <${Select} sm width="100%" value=${v.reset || (jjp ? "mode" : "ball")} options=${(jjp ? JJP_RESETS : v.shared ? SHARED_RESETS : RESETS).map(([value, label]) => ({ value, label }))}
+          onChange=${(r) => ed.set(["vars", i, "reset"], r)} />
+        ${jjp ? null : html`<${Check} checked=${!!v.shared} title=${TIP.shared}
+          onChange=${(on) => ed.edit((d) => { d.vars[i].shared = on; if (on && d.vars[i].reset === "mode") d.vars[i].reset = "game"; })} />
+        <span class="bk-vt-in">${uses.map((u, n) => html`<span key=${n} class=${cx("small", u.warn ? "warn" : "muted")} ...${tip(u.tip)}>${u.text}</span>`)}</span>`}
+        <${X} title="Take this variable out" onClick=${() => ed.edit((d) => { d.vars.splice(i, 1); })} />
+      </div>`;
+    })}
   </div>`;
 }
 
@@ -1461,7 +1508,7 @@ export function Timers({ prog, ed }) {
   return html`<div class="bk-vars">
     <span class="lbl" ...${tip(TIP.timers)}>Timers</span>
     ${timers.map((t, i) => html`<span class="bk-varbox timer" key=${i}>
-      <${Field} sm width=${110} value=${t.name} maxLength=${24} onChange=${(name) => ed.renameTimer(i, name)} title="Its name" />
+      <${Field} sm width=${210} value=${t.name} maxLength=${24} onChange=${(name) => ed.renameTimer(i, name)} title="Its name" />
       <${X} title="Take this timer out" onClick=${() => ed.edit((d) => { d.timers.splice(i, 1); })} />
     </span>`)}
     <${Button} size="sm" kind="ghost" icon="plus" onClick=${add}>Timer<//>
@@ -1796,6 +1843,7 @@ export function BlocksEditor({ s, c, pg }) {
   const { prog } = pg;
   const ed = useEd(pg, { ...(b.choices || {}), mode_shows: s.mode_shows || [], show_pick: s.show_pick || {} });   // PAD-1476; PAD-1475 reopened
   ed.marks = rowMarks(b.marks);   // PAD-2223
+  ed.varUses = b.var_uses || [];   // PAD-2269
   // a hat dropped on the workspace starts a new script
   const wsDrop = {
     onDragOver: (e) => { if (dragging && dragging.tpl && dragging.tpl.hat) e.preventDefault(); },

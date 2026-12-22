@@ -205,6 +205,16 @@ function tipBox(text, rich) {
       // Simon (2026-11-19): {text, tone} a line in a colour of its own ("accent" orange, "info" blue) - the Images
       // tab's replacement name says what its own colour means, in that colour
       if (ln && typeof ln === "object" && ln.text != null) { add("tip-l tip-tone-" + (ln.tone || "ink"), ln.text); continue; }
+      // PAD-2310: {dot, say} a line that starts with the coloured dot it is about ("err" red, "warn" amber)
+      if (typeof ln === "object" && ln.dot) {
+        const row = add("tip-row");
+        const d = document.createElement("span");
+        d.className = "tip-dot " + ln.dot;
+        const v = document.createElement("span");
+        v.textContent = ln.say;
+        row.append(d, v);
+        continue;
+      }
       if (typeof ln === "object" && !Array.isArray(ln)) {
         // PAD-369 (DragonRR): a file's color profile, in one color of its own in every tooltip
         const row = add("tip-l tip-cp");
@@ -329,7 +339,7 @@ export function tip(text, opts) {
   if (typeof text === "object") {
     rich = JSON.stringify(text);
     text = [text.head, ...(text.lines || []).map((l) => (Array.isArray(l) ? l.join(": ")
-      : l && typeof l === "object" ? (l.sec != null ? l.sec : l.li != null ? "• " + l.li
+      : l && typeof l === "object" ? (l.sec != null ? l.sec : l.li != null ? "• " + l.li : l.dot ? l.say
         : Array.isArray(l.bar) ? l.bar.map((p) => p.label).filter(Boolean).join(", ")
         : "Color profile: " + l.profile) : l))]
       .filter(Boolean).join("\n");

@@ -1027,7 +1027,7 @@ function MenuMap({ lay, onOpen }) {
           title=${hist.undo.length ? "Undo the last change to the menu (Ctrl+Z)" : "Nothing to undo yet"}>↶ Undo<//>
         <${Button} size="sm" onClick=${redo} disabled=${!hist.redo.length}
           title=${hist.redo.length ? "Redo the change you undid (Ctrl+Y)" : "Nothing to redo"}>↷ Redo<//>
-        <${Button} size="sm" onClick=${() => call("svcmenu.save_layout")}
+        <${Button} size="sm" work onClick=${() => call("svcmenu.save_layout")}
           title="Save this layout to a file: the folders, where every setting sits, the names, the values, and which settings are used">Save layout…<//>
         <${Button} size="sm" onClick=${() => { const st = snap(); call("svcmenu.load_layout").then((ok) => ok && setHist((h) => ({ undo: [...h.undo.slice(-49), st], redo: [] }))); }}
           title="Load a layout saved before (from this project or another). Settings this project does not have are skipped.">Load layout…<//>

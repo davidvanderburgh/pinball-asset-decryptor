@@ -31,7 +31,7 @@
 .vtl-name .dim { margin-left: auto; font-family: var(--mono); font-size: 10.5px; }
 .vtl-name.sub { padding-left: 26px; color: var(--ink-3); }
 .vtl-name.sub.on { color: var(--ink); background: var(--sel, var(--accent-soft)); }
-.vtl-name.sub .vtl-rm { margin-left: auto; opacity: 0; height: 18px; width: 18px; transition: opacity 120ms cubic-bezier(.2,.75,.25,1); }
+.vtl-name.sub .vtl-rm { margin-left: auto; opacity: 0; height: 18px; width: 18px; transition: opacity var(--dur-fast) var(--ease-out); }
 .vtl-name.sub:hover .vtl-rm, .vtl-name.sub .vtl-rm:focus-visible { opacity: 1; }
 .vtl-name.add { gap: 4px; padding-left: 22px; }
 .vtl-addprop { height: 18px; padding: 0 7px; font-size: 11px; cursor: pointer; border: 1px dashed var(--line-2); background: transparent; color: var(--ink-2); }
@@ -59,7 +59,7 @@
 .vtl-curve { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .vtl-curve path { fill: none; stroke: var(--ink-3); stroke-width: 1.2; }
 .vtl-kf { position: absolute; top: 7px; width: 10px; height: 10px; margin-left: -5px; transform: rotate(45deg); background: var(--panel-3);
-          border: 1px solid var(--ink-2); cursor: grab; z-index: 1; transition: background 120ms cubic-bezier(.2,.75,.25,1); }
+          border: 1px solid var(--ink-2); cursor: grab; z-index: 1; transition: background var(--dur-fast) var(--ease-out); }
 .vtl-kf:hover { border-color: var(--accent); }
 .vtl-kf.on { background: var(--accent); border-color: var(--accent); }
 .vtl-kf.motion { border-color: var(--info); }
@@ -111,7 +111,7 @@
 .vtl-kins { display: flex; flex-direction: column; }
 .vtl-presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .vtl-preset { height: 34px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); display: grid; place-items: center; cursor: pointer; color: var(--ink-2);
-              transition: border-color 120ms cubic-bezier(.2,.75,.25,1), background 120ms cubic-bezier(.2,.75,.25,1); }
+              transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out); }
 .vtl-preset:hover { border-color: var(--line-2); background: var(--panel-2); }
 .vtl-preset.on { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
 .vtl-preset.txt { font-size: 12px; font-weight: 500; }

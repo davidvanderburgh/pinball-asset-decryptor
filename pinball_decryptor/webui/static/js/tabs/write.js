@@ -4,7 +4,7 @@
 // webui/tabs/write.py; the dialogs: ./write_dialogs.js.  Wording is the Tk
 // tab's (gui/main_window.py _build_write_tab and its methods).
 
-import { html, useState, useEffect, PageHead, Card, Button, Field, Select, Seg, Check, Chip, Note, Table, Empty,
+import { html, Roll, useState, useEffect, useMemo, PageHead, Card, Button, Field, Select, Seg, Check, Chip, Note, Table, Empty,
          Icon, InfoBadge, tip, call, cx } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { openDialog } from "../core/dialogs.js";
@@ -77,6 +77,15 @@ function ModifiedFiles({ s }) {
   const [dragged, setDragged] = useState(null);
   useEffect(() => { setDragged(null); }, [savedKey]);
   const onResize = (w) => { setDragged(w); call("write.save_widths", w); };
+  // a row keeps its key when the list is sorted; a file named twice gets a number
+  const keys = useMemo(() => {
+    const seen = new Map();
+    return new Map(rows.map((r) => {
+      const n = seen.get(r.file) || 0;
+      seen.set(r.file, n + 1);
+      return [r, n + ":" + r.file];
+    }));
+  }, [rows]);
   const extra = html`<${Button} kind="ghost" size="sm" icon=${scanning ? "x" : "refresh"}
       disabled=${!!s.refresh_disabled && !scanning} onClick=${() => call("write.refresh")}
       title=${s.running && !scanning ? T.busyTip : undefined}>${scanning ? "Cancel scan" : "Refresh"}<//>`;
@@ -86,12 +95,12 @@ function ModifiedFiles({ s }) {
     ? " · modes go on an image build and are left out of a direct " + (s.medium === "SD card" || !s.medium ? "SD" : s.medium) + " write"
     : "";
   const footer = count
-    ? html`<span class="small muted">Total changes: ${count} · click a column header to sort${modes}</span>`
+    ? html`<span class="small muted"><${Roll}>Total changes: ${count} · click a column header to sort${modes}<//></span>`
     : null;
   return html`<${Card} cls="wr-files" head=${head} bodyCls="flush wr-files-bd" footer=${footer}>
     ${scanning
       ? html`<div class="wr-scan" role="status"><span class="spin"></span><div class="msg">${s.scan_msg || "Scanning for modified files…"}</div></div>`
-      : html`<${Table} columns=${columns(dragged || saved)} rows=${rows} rowKey=${(r, i) => i + ":" + r.file}
+      : html`<${Table} columns=${columns(dragged || saved)} rows=${rows} rowKey=${(r) => keys.get(r)}
           sort=${s.sort || null} onSort=${(k) => call("write.sort", k)} resizable onResize=${onResize}
           rowClass=${(r) => (r.tag === "pending" ? "wr-pending" : "wr-modified")}
           empty=${html`<${Empty} icon=${s.empty && s.empty.startsWith("Scan paused") ? "pause" : "list"}>${s.empty || ""}<//>`} />`}
@@ -275,7 +284,7 @@ function CardSize({ s }) {
     <label class="lbl" for="wr-cardsize" ...${tip(s.card_size_tip)}>${s.card_size_label}</label>
     <${Select} id="wr-cardsize" ns="write" k="card_size" value=${s.card_size_shown}
       options=${s.card_size_options || []} width=${240} title=${s.card_size_tip} disabled=${s.running} />
-    ${s.card_size_note ? html`<span class=${cx("small", s.card_size_note_kind === "err" ? "err-ink" : "muted")}>${s.card_size_note}</span>` : null}
+    ${s.card_size_note ? html`<span class=${cx("small", s.card_size_note_kind === "err" ? "err-ink" : "muted")}><${Roll}>${s.card_size_note}<//></span>` : null}
   </div>`;
 }
 
@@ -290,7 +299,7 @@ function CardFit({ s }) {
     ${s.card_fit ? html`<label class="lbl" for="wr-cardfitspare" ...${tip(s.card_fit_spare_tip)}>${s.card_fit_spare_label}</label>
     <${Select} id="wr-cardfitspare" ns="write" k="card_fit_spare" value=${s.card_fit_spare || ""}
       options=${s.card_fit_spare_options || []} width=${240} title=${s.card_fit_spare_tip} disabled=${s.running} />` : null}
-    ${s.card_fit_note ? html`<span class=${cx("small", s.card_fit_note_kind === "err" ? "err-ink" : "muted")}>${s.card_fit_note}</span>` : null}
+    ${s.card_fit_note ? html`<span class=${cx("small", s.card_fit_note_kind === "err" ? "err-ink" : "muted")}><${Roll}>${s.card_fit_note}<//></span>` : null}
   </div>`;
 }
 
@@ -310,8 +319,8 @@ export default function WriteTab() {
   const count = s.count || 0;
   return html`<div class="page wr-page">
     <${PageHead} title="Write" sub=${subtitle(s)}>
-      ${count ? html`<${Chip} kind="acc">${count} ${plural(count, "change", "changes")} for the next build<//>` : null}
-      <${Button} kind="ghost" onClick=${() => call("write.export_csv")} title=${s.export_tip}>Export CSV<//>
+      ${count ? html`<${Chip} kind="acc"><${Roll}>${count} ${plural(count, "change", "changes")} for the next build<//><//>` : null}
+      <${Button} kind="ghost" work onClick=${() => call("write.export_csv")} title=${s.export_tip}>Export CSV<//>
       ${s.revert_cap ? html`<${Button} kind="danger" disabled=${!s.revert_enabled}
         title="The whole project back as it was extracted: opens Reset… with everything ticked"
         onClick=${() => openDialog("reset", { all: true })}>Revert all changes…<//>` : null}

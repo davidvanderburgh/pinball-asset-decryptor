@@ -18,7 +18,7 @@
 // step, a run of typing or dragging in one box is one step, and Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z
 // work them as on the Color profile tab (a text box keeps its own undo).
 
-import { html, useEffect, useRef, useState, Button, Field, Select, Check, Note, Icon, tip, cx, call,
+import { html, useEffect, useRef, useState, Button, Field, Select, Check, Note, Icon, tip, cx, Twist, call,
          openMenu, pageZoom } from "../core/ui.js";
 import { PlayButton } from "./modes_dialogs.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
@@ -1025,7 +1025,7 @@ export function Workspace({ pg, ed, sections, notes, wsDrop, children }) {
       return html`<div class=${cx("bk-sec", !open && "shut")} key=${name}>
         <button type="button" class="bk-sec-h" aria-expanded=${open ? "true" : "false"} aria-label=${name}
           ...${tip(open ? "Fold this section away" : "Open this section")}
-          onClick=${(e) => { e.stopPropagation(); folds.set([name], !open); }}><${Icon} name=${open ? "down" : "right"} />${open ? null
+          onClick=${(e) => { e.stopPropagation(); folds.set([name], !open); }}><${Twist} open=${open} />${open ? null
             : html`<span class="lbl">${name}</span>${extra ? html`<span class="small muted">${extra}</span>` : null}`}</button>
         ${open ? html`<div class="bk-sec-bd">${body}</div>` : null}
       </div>`;
@@ -1297,7 +1297,7 @@ export function Script({ s, si, n, ed, fold }) {
   return html`<div class="bk-script">
     <div class=${cx("bk bk-hat", warn.length && "bk-marked")} data-bk-path=${`scripts/${si}/hat`}><div class="bk-line">
       ${fold ? html`<button type="button" class="bk-x bk-foldx" aria-expanded=${open ? "true" : "false"} aria-label="The blocks of this script"
-        ...${tip(open ? "Fold this script away" : "Open this script")} onClick=${(e) => { e.stopPropagation(); fold.set(si, !open); }}><${Icon} name=${open ? "down" : "right"} /></button>` : null}
+        ...${tip(open ? "Fold this script away" : "Open this script")} onClick=${(e) => { e.stopPropagation(); fold.set(si, !open); }}><${Twist} open=${open} /></button>` : null}
       <${HatBody} h=${s.hat || {}} path=${["scripts", si, "hat"]} ed=${ed} />
       <span class="sp"></span><${RowWarn} list=${warn} />
       <button type="button" class="bk-x" disabled=${si === 0} aria-label="Move this script up" ...${tip("Move this script up")} onClick=${() => ed.moveScript(si, -1)}>↑</button>
@@ -1403,7 +1403,7 @@ export function Palette({ ed }) {
     ${groups.map(([name, blocks]) => {
       const open = folds.isOpen(name);
       return html`<button type="button" key=${"h" + name} class="bk-pal-h" aria-expanded=${open ? "true" : "false"}
-        ...${tip(open ? "Fold this group away" : "Open this group")} onClick=${() => folds.set([name], !open)}><${Icon} name=${open ? "down" : "right"} />${name}</button>
+        ...${tip(open ? "Fold this group away" : "Open this group")} onClick=${() => folds.set([name], !open)}><${Twist} open=${open} />${name}</button>
         ${open ? blocks() : null}`;
     })}
   </div>`;

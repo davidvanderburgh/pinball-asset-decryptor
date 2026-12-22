@@ -2,8 +2,9 @@
 // need to persist between PAD updates too"): optional add-ons made by other people, downloaded from their author's
 // own project at the version the user picks (webui/tabs/plugins.py, core/card_plugins.py). One card a plugin, in
 // two halves: what is installed on this computer, and whether this project's cards carry it.
-import { html, useState, PageHead, Card, Check, Note, Button, Select, Progress, call, cx } from "../core/ui.js";
+import { html, useRef, useState, PageHead, Card, Check, Note, Button, Select, Progress, call, cx, Twist } from "../core/ui.js";
 import { useNs } from "../core/store.js";
+import { morph } from "../core/morph.js";
 
 export const css = true;
 
@@ -16,7 +17,7 @@ function Advanced({ title, children }) {
   const [open, setOpen] = useState(false);
   return html`<div class="plg-adv">
     <button type="button" class="plg-adv-hd" aria-expanded=${open} onClick=${() => setOpen(!open)}>
-      ${open ? "▾" : "▸"} ${title}</button>
+      <${Twist} open=${open} /> ${title}</button>
     ${open ? html`<div class="plg-adv-bd">${children}</div>` : null}
   </div>`;
 }
@@ -34,6 +35,13 @@ function versionOptions(p) {
 // pictures that show them. A picture opens full size when it is clicked.
 function Guide({ g }) {
   const [big, setBig] = useState(null);
+  const shot = useRef(null);                      // the small picture the open one grew out of
+  const bigImg = () => document.querySelector(".plg-big img");
+  const enlarge = (e, pic) => {
+    shot.current = e.currentTarget.querySelector("img");
+    morph({ from: shot.current, to: bigImg, change: () => setBig(pic) });
+  };
+  const shrink = () => morph({ from: bigImg(), to: () => (bigImg() ? null : shot.current), change: () => setBig(null) });
   if (!g || !(g.sections || []).length) return null;
   return html`<div class="plg-guide">
     <div class="plg-half-hd"><b>${g.title}</b><span class="muted small">${g.lead}</span></div>
@@ -42,13 +50,13 @@ function Guide({ g }) {
       <ul class="plg-guide-steps">${sec.steps.map((t, i) => html`<li key=${i}>${t}</li>`)}</ul>
       ${(sec.shots || []).length ? html`<div class="plg-guide-shots">${sec.shots.map(([file, cap]) => html`
         <figure key=${file}>
-          <button type="button" class="plg-shot" aria-label=${"Show larger: " + cap} onClick=${() => setBig([file, cap])}>
+          <button type="button" class="plg-shot" aria-label=${"Show larger: " + cap} onClick=${(e) => enlarge(e, [file, cap])}>
             <img src=${"/static/img/plugins/" + file} alt=${cap} loading="lazy" /></button>
           <figcaption class="small muted">${cap}</figcaption>
         </figure>`)}</div>` : null}
     </section>`)}</div>
     ${g.shots_note ? html`<span class="small muted">${g.shots_note}</span>` : null}
-    ${big ? html`<div class="plg-big" role="dialog" aria-label=${big[1]} onClick=${() => setBig(null)}>
+    ${big ? html`<div class="plg-big" role="dialog" aria-label=${big[1]} onClick=${shrink}>
       <figure><img src=${"/static/img/plugins/" + big[0]} alt=${big[1]} />
         <figcaption>${big[1]} <span class="muted">(click to close)</span></figcaption></figure>
     </div>` : null}
@@ -71,7 +79,7 @@ function OnThisComputer({ p, s }) {
       <label class="lbl" for=${"plg-ver-" + p.key}>Version</label>
       <${Select} id=${"plg-ver-" + p.key} value=${p.pick} options=${versionOptions(p)} disabled=${off}
         onChange=${(v) => call("plugins.pick", p.key, v)} />
-      <${Button} kind="primary" disabled=${off || same} busy=${!!p.busy}
+      <${Button} kind="primary" disabled=${off || same} busy=${!!p.busy} done=${p.kind === "ok"}
         onClick=${() => call("plugins.install", p.key, p.pick)}>${same ? "Installed"
           : p.installed ? (p.update && p.pick === p.newest ? "Update to " + p.newest : "Install this version") : "Install"}<//>
       ${p.installed ? html`<${Button} disabled=${off} onClick=${() => call("plugins.remove", p.key)}>Remove<//>` : null}
@@ -83,7 +91,7 @@ function OnThisComputer({ p, s }) {
     ${p.releases_state && p.releases_state !== "ok" && p.releases_state !== "loading"
       ? html`<span class="small muted">${p.releases_state} ${(p.releases || []).length > 1 ? "The list shown is the last one read." : "Only " + p.tested + " is offered until the list can be read."}</span>` : null}
     <div class="plg-row">
-      <${Button} size="sm" disabled=${off || p.releases_state === "loading"} busy=${p.releases_state === "loading"}
+      <${Button} size="sm" disabled=${off || p.releases_state === "loading"} busy=${p.releases_state === "loading"} done=${p.releases_state === "ok"}
         onClick=${() => call("plugins.refresh_releases", p.key)}>Check for versions<//>
       <${Button} size="sm" disabled=${off} drop
         title="For a computer that cannot reach gitlab.com: pick the release's two .tar.gz files and its SHA256SUMS, downloaded on another computer"

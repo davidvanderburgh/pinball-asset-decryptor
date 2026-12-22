@@ -13682,5 +13682,9 @@
 "Shows the original and the replacement next to each other.": "Affiche l'original et le remplacement côte à côte.",
 "Shows the scene as you have it.": "Affiche la scène telle que vous l'avez.",
 "Shows the scene as you have it. Click a part of it to change it.": "Affiche la scène telle que vous l'avez. Cliquez sur une partie pour la modifier.",
-"This screen belongs to your own mode, so there is no original to compare it with.": "Cet écran appartient à votre propre mode, il n'y a donc pas d'original auquel le comparer."
+"This screen belongs to your own mode, so there is no original to compare it with.": "Cet écran appartient à votre propre mode, il n'y a donc pas d'original auquel le comparer.",
+"Card ready": "Carte prête",
+"Build finished": "Génération terminée",
+"Extract finished": "Extraction terminée",
+"Sent to the machine": "Envoyé à la machine"
 }

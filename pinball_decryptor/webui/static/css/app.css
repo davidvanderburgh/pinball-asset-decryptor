@@ -23,6 +23,10 @@
   --sans: "IBM Plex Sans", system-ui, "Segoe UI", sans-serif;
   --cond: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
   --rail-w: 208px;
+  /* PAD-2294: how long everything moves, and how. Fast: a hover, anything leaving. Plain: a page, a menu. Slow: a dialog,
+     a panel's width. Tab sheets use these too, never a time of their own (tests/test_pad2294_motion.py) */
+  --dur-fast: 120ms; --dur: 160ms; --dur-slow: 240ms;
+  --ease-out: cubic-bezier(.2,.75,.25,1); --ease-in: cubic-bezier(.4,0,1,1);
   --cp-ink: #d18cff;
 }
 :root.light {
@@ -100,6 +104,10 @@ a:hover { filter: brightness(1.12); }
 svg.i { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
 svg.i.lg { width: 18px; height: 18px; }
 svg.i.xl { width: 28px; height: 28px; stroke-width: 1.5; }
+/* the arrow of something that folds (PAD-2299) */
+svg.i.twist { transition: transform var(--dur) var(--ease-out); }
+svg.i.twist.open { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { svg.i.twist { transition: none; } }
 /* PAD-370: a color palette switch (Images / Video Color column, Scenes layers) is filled in
    with its green or red, the paint dots dark on it */
 .img-color .i-body, .vid-color .i-body, .ly-color .i-body { fill: currentColor; }
@@ -109,17 +117,24 @@ svg.i.xl { width: 28px; height: 28px; stroke-width: 1.5; }
 .statusbar { flex: 0 0 auto; min-height: 40px; background: var(--bg-2); display: flex; align-items: center; gap: 12px; padding: 6px 16px; font-size: 13px; flex-wrap: wrap; }
 @keyframes slide { 0% { left: -30%; } 100% { left: 100%; } }
 .statusbar .status { min-width: 0; flex: 1 1 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+/* PAD-2301: a finished run's message in dots (core/dmd.js), a dark display in both themes */
+.dmd { --dmd-on: #ffab3d; --dmd-off: #35250f; background: #140e07; border-radius: 4px; overflow: hidden; }
+.dmd canvas { display: block; width: 100%; height: 100%; }
+.dmd-bar { flex: 1 1 200px; min-width: 0; max-width: 480px; height: 30px; margin: -1px 0; }
+.dmd-dlg { flex: 0 0 auto; height: 65px; border-radius: 6px; }
+/* its plain words, still there for a screen reader while the dots are up */
+.statusbar .status.under-dmd { position: absolute; width: 1px; height: 1px; flex: none; clip-path: inset(50%); }
 /* the log's head: the draggable border, then the progress strip */
 .loghead { flex: 0 0 auto; background: var(--bg-2); position: relative; }
 .logsplit { flex: 0 0 10px; height: 10px; cursor: ns-resize; display: flex; align-items: center; justify-content: center; border-top: 1px solid var(--line); background: var(--bg-2); touch-action: none; }
-.logsplit .knob { width: 38px; height: 6px; background-image: radial-gradient(circle, var(--ink-3) 1.3px, transparent 1.7px); background-size: 6.33px 6px; opacity: .8; transition: opacity .12s; }
+.logsplit .knob { width: 38px; height: 6px; background-image: radial-gradient(circle, var(--ink-3) 1.3px, transparent 1.7px); background-size: 6.33px 6px; opacity: .8; transition: opacity var(--dur-fast); }
 .logsplit:hover, .logsplit:focus-visible, html.dragging-log .logsplit { border-top-color: var(--accent-line); }
 .logsplit:hover .knob, .logsplit:focus-visible .knob, html.dragging-log .logsplit .knob { background-image: radial-gradient(circle, var(--accent) 1.3px, transparent 1.7px); opacity: 1; }
 .logsplit:focus { outline: none; }
 /* PAD-2194: the menu's right edge, dragged like the log's (the knob's dots stand on end) */
 .rail { border-right: 0; }
 .railsplit { flex: 0 0 8px; width: 8px; cursor: ew-resize; display: flex; align-items: center; justify-content: center; border-right: 1px solid var(--line); background: var(--bg-2); touch-action: none; }
-.railsplit .knob { width: 6px; height: 38px; background-image: radial-gradient(circle, var(--ink-3) 1.3px, transparent 1.7px); background-size: 6px 6.33px; opacity: .8; transition: opacity .12s; }
+.railsplit .knob { width: 6px; height: 38px; background-image: radial-gradient(circle, var(--ink-3) 1.3px, transparent 1.7px); background-size: 6px 6.33px; opacity: .8; transition: opacity var(--dur-fast); }
 .railsplit:hover, .railsplit:focus-visible, html.dragging-rail .railsplit { border-right-color: var(--accent-line); }
 .railsplit:hover .knob, .railsplit:focus-visible .knob, html.dragging-rail .railsplit .knob { background-image: radial-gradient(circle, var(--accent) 1.3px, transparent 1.7px); opacity: 1; }
 .railsplit:focus { outline: none; }
@@ -136,7 +151,7 @@ html.dragging-log, html.dragging-log * { cursor: ns-resize !important; user-sele
 .lstep .eta { white-space: nowrap; }
 .lstep-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
 .pbar { flex: 1 1 auto; min-width: 80px; height: 10px; border-radius: 5px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; position: relative; }
-.pbar i { display: block; height: 100%; background: var(--accent); border-radius: 5px; transition: width .35s ease; }
+.pbar i { display: block; height: 100%; background: var(--accent); border-radius: 5px; transition: width var(--dur-slow) var(--ease-out); }
 .pbar.live i { background-image: linear-gradient(135deg, rgba(255,255,255,.22) 25%, transparent 25%, transparent 50%, rgba(255,255,255,.22) 50%, rgba(255,255,255,.22) 75%, transparent 75%, transparent); background-size: 20px 20px; animation: pbar-stripes .9s linear infinite; }
 .pbar.busy i { width: 30%; position: absolute; top: 0; bottom: 0; animation: slide 1.3s ease-in-out infinite; }
 @keyframes pbar-stripes { from { background-position: 0 0; } to { background-position: 20px 0; } }
@@ -246,6 +261,18 @@ input[type=range] { accent-color: var(--accent); }
 .chip.acc { color: var(--accent); border-color: transparent; background: var(--accent-soft); }
 .chip.sm { padding: 0 7px; font-size: 12px; }
 .chip button { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0; font: inherit; }
+/* a number on its way to a new value (core/roll.js): the text itself, see-through, and the reels over it */
+.roll { position: relative; display: inline-block; max-width: 100%; }
+.roll.on > .roll-t { opacity: 0; }
+.roll-o { position: absolute; left: 0; top: 0; right: 0; pointer-events: none; user-select: none; }
+.roll-o.line, .roll-w { white-space: nowrap; }
+.roll-d { display: inline-block; position: relative; clip-path: inset(0); }
+.roll-h { visibility: hidden; }
+/* laid out with the digit it ends on in place, so it lands on the text to the pixel */
+.roll-strip { position: absolute; left: 0; right: 0; height: 100%; animation: roll-strip .7s cubic-bezier(.15, .85, .25, 1.06) both; }
+.roll-strip > span { display: block; height: 100%; text-align: center; }
+@keyframes roll-strip { from { transform: translateY(var(--from)); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .roll-o { display: none; } .roll.on > .roll-t { opacity: 1; } }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; display: inline-block; flex: 0 0 8px; }
 .note { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); color: var(--ink-2); font-size: 13px; }
 .note.warn { background: var(--warn-soft); border-color: transparent; color: var(--ink); }
@@ -302,9 +329,31 @@ input[type=range] { accent-color: var(--accent); }
 .tbl .th button:hover { color: var(--ink); }
 .tbl .tr.sel { background: var(--sel); box-shadow: inset 2px 0 0 var(--accent); }
 .tbl .tr.sel:hover { background: var(--sel); }
+/* copies of the rows a sort, a filter or a fold took away, on their way out (core/rowslide.js) */
+.tbl .row-ghosts { position: absolute; left: 0; right: 0; overflow: hidden; pointer-events: none; }
 /* a file from the desktop dragged over a row, a Browse… or a path that takes it (PAD-838) */
 .drop-on:not(.tr) { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 .tbl .tr.drop-on, .tbl .tr.drop-on:hover { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+/* PAD-2297 (js/core/dropmotion.js): while a file is over the window, everything that takes it lifts off the page, the one
+   under the file most; the dropped file's name flies to its row; the row is swept once when its replacement is set */
+.tbl .tr.takes-file, [data-drop] { transition: transform var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out); }
+html[data-files="page"] .tbl .tr.takes-file, html[data-files="dialog"] .scrim .tbl .tr.takes-file { transform: translateY(-2px); border-bottom-color: transparent; }
+html[data-files="page"] .tbl .tr.takes-file::before, html[data-files="dialog"] .scrim .tbl .tr.takes-file::before { content: ""; position: absolute;
+  inset: 3px 5px 2px; z-index: -1; border-radius: 7px; background: var(--panel-3); box-shadow: 0 0 0 1px var(--line-2), 0 3px 6px rgba(0,0,0,.32); }
+html[data-files] .tbl .tr.takes-file.drop-on, html[data-files] .tbl .tr.takes-file.drop-on:hover { transform: translateY(-4px); background: transparent; box-shadow: none; z-index: 1; }
+html[data-files] .tbl .tr.takes-file.drop-on::before { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel-3); box-shadow: 0 0 0 2px var(--accent), 0 7px 14px rgba(0,0,0,.45); }
+html[data-files="page"] [data-drop]:not(:disabled), html[data-files="dialog"] .scrim [data-drop]:not(:disabled) { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--accent-line), 0 5px 10px rgba(0,0,0,.35); border-radius: 8px; }
+html[data-files] [data-drop] [data-drop]:not(:disabled) { transform: none; box-shadow: none; }
+.drop-ghost { position: fixed; left: 0; top: 0; z-index: 400; pointer-events: none; max-width: 280px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--accent);
+  background: var(--panel-3); color: var(--ink); font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 8px 20px rgba(0,0,0,.45); }
+.tbl .tr.row-set { isolation: isolate; }
+.tbl .tr.row-set::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(90deg, transparent, var(--accent-line) 60%, transparent) no-repeat -80% 0 / 45% 100%;
+  animation: row-sweep .75s ease-in-out; }
+@keyframes row-sweep { to { background-position: 180% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .tbl .tr.takes-file, [data-drop] { transition: none; transform: none !important; }
+  .tbl .tr.row-set::after { animation: none; background: var(--accent-soft); }
+}
 .tbl .c { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .tbl .num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 12.5px; }
 .tbl .picked { color: var(--ok); }
@@ -323,7 +372,7 @@ input[type=range] { accent-color: var(--accent); }
 .pages button .m { color: var(--warn); margin-left: 4px; }
 
 /* ---------------------------------------------------------------- overlays */
-.scrim { position: fixed; inset: 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 24px; }
+.scrim, .scrim-out { position: fixed; inset: 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 24px; }
 .modal { background: var(--panel); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow); width: min(560px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column; min-height: 0; }
 .modal.wide { width: min(860px, 100%); }
 .modal.xwide { width: min(1120px, 100%); }
@@ -341,20 +390,81 @@ input[type=range] { accent-color: var(--accent); }
 .modal > .ft { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
 .modal .msg { white-space: pre-wrap; color: var(--ink); line-height: 1.5; overflow-wrap: anywhere; }
 .modal .icon-q { color: var(--info); } .modal .icon-w { color: var(--warn); } .modal .icon-e { color: var(--err); } .modal .icon-i { color: var(--info); }
-.menu { position: fixed; z-index: 60; background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: var(--shadow); padding: 6px; min-width: 220px; max-height: calc(100vh - 80px); overflow: auto; }
-.menu .mi { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border-radius: 5px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; white-space: nowrap; }
-.menu .mi:hover { background: var(--panel-2); }
-.menu .mi:disabled { opacity: .45; cursor: default; background: transparent; }
-.menu .mi .k { margin-left: auto; color: var(--ink-3); font-family: var(--mono); font-size: 11.5px; padding-left: 16px; }
+.menu, .menu-out { position: fixed; z-index: 60; background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: var(--shadow); padding: 6px; min-width: 220px; max-height: calc(100vh - 80px); overflow: auto; }
+:is(.menu, .menu-out) .mi { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border-radius: 5px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; white-space: nowrap; }
+:is(.menu, .menu-out) .mi:hover { background: var(--panel-2); }
+:is(.menu, .menu-out) .mi:disabled { opacity: .45; cursor: default; background: transparent; }
+:is(.menu, .menu-out) .mi .k { margin-left: auto; color: var(--ink-3); font-family: var(--mono); font-size: 11.5px; padding-left: 16px; }
 /* PAD-2229: the coloured dot before a menu row, the same red / amber as the dot it lights on its button */
-.menu .mi-mark { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; margin-right: -2px; }
+:is(.menu, .menu-out) .mi-mark { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; margin-right: -2px; }
 .menu .mi-mark.err { background: var(--err); }
 .menu .mi-mark.warn { background: var(--warn); }
-.menu .msep { height: 1px; background: var(--line); margin: 5px 4px; }
-.menu .mh { padding: 6px 10px 2px; }
-.toasts { position: fixed; right: 18px; bottom: 58px; display: flex; flex-direction: column; gap: 8px; z-index: 70; max-width: min(440px, calc(100vw - 36px)); }
-.toast { background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: var(--shadow); padding: 10px 12px; display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
+.menu-out .mi-mark.err { background: var(--err); }
+.menu-out .mi-mark.warn { background: var(--warn); }
+:is(.menu, .menu-out) .msep { height: 1px; background: var(--line); margin: 5px 4px; }
+:is(.menu, .menu-out) .mh { padding: 6px 10px 2px; }
+.toasts { position: fixed; right: 18px; bottom: 50px; display: flex; flex-direction: column; z-index: 70; max-width: min(440px, calc(100vw - 36px)); }
+.toast { position: relative; overflow: hidden; margin-bottom: 8px; background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: var(--shadow); padding: 10px 12px; display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
 .toast .body-text { flex: 1 1 auto; white-space: pre-line; }
+
+/* ---------------------------------------------------------------- motion (PAD-2294)
+   One system for what comes and goes: tabs (core/motion.js enterPage), dialogs, menus, toasts and buttons. Things leave
+   faster than they come. A leaving dialog or menu is a copy core/motion.js puts back for that moment (.leaving). */
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(.97); } }
+@keyframes pop-out { to { opacity: 0; transform: scale(.97); } }
+@keyframes slide-out { to { opacity: 0; transform: translateX(24px); } }
+/* a menu moves by its margin: a transform would carry its open submenu along and clip it */
+@keyframes menu-in { from { opacity: 0; margin-top: -4px; } }
+.scrim, .jjpm-scrim, .vme-scrim, .vms-scrim, .plg-big, .pf-pop, .pm-loz-pop, .mh-wrap:not(.mh-inline) { animation: fade-in var(--dur) var(--ease-out); }
+.scrim > .modal, .jjpm-scrim > .jjpm-picker, .plg-big > figure { animation: pop-in var(--dur-slow) var(--ease-out); }
+/* one dialog giving way to the next keeps the backdrop; the disclaimer is the first thing there is to see */
+[data-swap], .scrim.sx-gate, .scrim.sx-gate > * { animation: none; }
+/* a picture that grows out of its thumbnail (core/morph.js) doesn't pop in too */
+.plg-big[data-morph] > figure { animation: none; }
+.menu { animation: menu-in var(--dur) var(--ease-out); }
+.menu .menu { animation-name: fade-in; }
+.leaving, .leaving * { pointer-events: none !important; }
+.leaving * { animation: none !important; }
+.leaving { animation: fade-out var(--dur-fast) var(--ease-in) forwards !important; }
+.leaving > :is(.modal, .jjpm-picker, .vme-palette, figure) { animation: pop-out var(--dur-fast) var(--ease-in) forwards !important; }
+.leaving > .vms-sheet { animation: slide-out var(--dur-fast) var(--ease-in) forwards !important; }
+/* a page still loading says so only when it takes a moment */
+.page-wait { animation: fade-in var(--dur) var(--ease-out) 200ms backwards; }
+
+/* a toast slides in from the right while its row opens, so the ones above move up; leaving is the same backwards */
+.toast-slot { display: grid; grid-template: 1fr / minmax(0, 1fr); animation: toast-in var(--dur-slow) var(--ease-out); }
+.toast-slot.out { animation: toast-out var(--dur-fast) var(--ease-in) forwards; pointer-events: none; }
+.toast-fit { min-height: 0; display: flow-root; }
+@keyframes toast-in { from { grid-template-rows: 0fr; opacity: 0; transform: translateX(24px); } }
+@keyframes toast-out { to { grid-template-rows: 0fr; opacity: 0; transform: translateX(24px); } }
+.toast-time { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); opacity: .7; transform-origin: left; animation: toast-time linear forwards; }
+.toast-time.held { animation-play-state: paused; }
+@keyframes toast-time { to { transform: scaleX(0); } }
+
+/* a button that shows its work: the label gives way to a spinner, then to a tick that draws itself */
+.btn.fx { position: relative; color: transparent; }
+.btn.fx > :not(.btn-fx) { visibility: hidden; }
+.btn-fx { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ok); animation: fade-in var(--dur-fast) var(--ease-out); }
+.btn.primary .btn-fx { color: var(--accent-ink); }
+.btn.danger.solid .btn-fx { color: #fff; }
+.btn.primary .btn-fx .spin { border-color: color-mix(in srgb, var(--accent-ink) 35%, transparent); border-top-color: var(--accent-ink); }
+.btn .btn-tick { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 1; animation: tick-draw var(--dur-slow) var(--ease-out); }
+@keyframes tick-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
+/* Nothing moves for a computer set to reduce motion (html.still is the same for a page a script drives): every animation
+   and transition in the app jumps to its end, and loops run once. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important; transition-delay: 0s !important; }
+  .toast-time { display: none; }
+}
+html.still *, html.still *::before, html.still *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+  transition-duration: .01ms !important; transition-delay: 0s !important; }
+html.still .toast-time { display: none; }
+
 .banner { display: flex; align-items: center; gap: 12px; padding: 8px 16px; font-size: 13.5px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .banner.info { background: var(--info-soft); }
 .banner.warn { background: var(--warn-soft); }
@@ -551,7 +661,7 @@ html.h-short .page { padding-top: 12px; gap: 10px; }
 .boot-txt::after { content: "_"; margin-left: 2px; animation: boot-caret 1s steps(1) infinite; }
 @keyframes boot-caret { 50% { opacity: 0; } }
 .boot-sub { font-size: 12px; color: #9ea4ab; margin-top: -6px; }
-.crt-on { animation: crt-on .6s cubic-bezier(.2,.75,.25,1) both; }
+.crt-on { animation: crt-on .6s var(--ease-out) both; }
 @keyframes crt-on {
   0%   { opacity: 1; transform: scale(.04, .006); filter: brightness(5) saturate(0); }
   30%  { opacity: 1; transform: scale(1, .006); filter: brightness(4) saturate(0); }
@@ -643,7 +753,7 @@ html.h-short .page { padding-top: 12px; gap: 10px; }
    the menu's gap, and .clip's sides leave room for a focus ring */
 .rail .rail-subs { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 0fr; flex-shrink: 0;
   margin-top: -2px; opacity: 0; visibility: hidden;
-  transition: grid-template-rows .2s ease, opacity .2s ease, visibility .2s; }
+  transition: grid-template-rows var(--dur) var(--ease-out), opacity var(--dur) var(--ease-out), visibility var(--dur); }
 .rail .rail-subs.open { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
 .rail .rail-subs .clip { min-height: 0; overflow: hidden; margin: 0 -4px; padding: 0 4px; }
 @media (prefers-reduced-motion: reduce) { .rail .rail-subs { transition: none; } }
@@ -677,6 +787,24 @@ html.bp-1100 .sub-tiles { grid-template-columns: 1fr; }
    red border for a few seconds (core/goto.js) */
 .goto-flash { outline: 3px solid #e5484d; outline-offset: 3px; border-radius: 8px; animation: goto-flash .6s ease-in-out 5; }
 @keyframes goto-flash { 50% { outline-color: rgba(229, 72, 77, .25); } }
+
+/* PAD-2295: a thumbnail grows into its preview and a machine's card into its page (js/core/morph.js). Only the two
+   named pieces are lifted off the page; a picture leaves the rest of the window live, a page (.morph-page) fades it. */
+:root:not(.morph-page) { view-transition-name: none; }
+::view-transition { pointer-events: none; }
+::view-transition-group(pad-morph), ::view-transition-old(pad-morph), ::view-transition-new(pad-morph),
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--dur-slow); animation-timing-function: var(--ease-out); }
+::view-transition-old(pad-morph), ::view-transition-new(pad-morph) { width: 100%; height: 100%; object-fit: contain; }
+/* A page: an opaque sheet grows out of the card. The card's own words go at once at their own size (stretched to a
+   page they are only a blur), and the page comes up in their place. */
+:root.morph-page::view-transition-group(pad-morph) { overflow: clip; border-radius: 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); }
+:root.morph-page::view-transition-old(pad-morph), :root.morph-page::view-transition-new(pad-morph) { object-position: 0 0; mix-blend-mode: normal; }
+:root.morph-page::view-transition-old(pad-morph) { object-fit: none; animation-duration: 80ms; }
+:root.morph-page::view-transition-new(pad-morph) { object-fit: cover; }
+.mfrcard.morph-wait { border-color: var(--accent); background: var(--panel-2); }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
 
 /* a playing sound's level bars and waveform (PAD-2302, js/core/soundmeter.js) */
 .snd-bars { display: inline-flex; flex-direction: column; justify-content: center; gap: 3px; flex: 0 0 84px; width: 84px; height: 20px; }

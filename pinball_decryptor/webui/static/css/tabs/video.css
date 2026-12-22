@@ -214,7 +214,7 @@ a.vid-sound-go:hover { color: var(--accent); }
 .vid-full .vid-screen { flex: 1 1 auto; height: auto; min-height: 0; border: 0; border-radius: 0; background: #000; }
 .vid-full .vid-transport { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; padding: 22px 16px 10px;
   background: linear-gradient(to top, rgba(0, 0, 0, .85), rgba(0, 0, 0, .55) 60%, rgba(0, 0, 0, 0));
-  transition: opacity .25s ease; }
+  transition: opacity var(--dur-slow) var(--ease-out); }
 .vid-full .vid-transport .muted { color: #d0d4d9; }
 .vid-full.vid-idle { cursor: none; }
 .vid-full.vid-idle .vid-screen { cursor: none; }

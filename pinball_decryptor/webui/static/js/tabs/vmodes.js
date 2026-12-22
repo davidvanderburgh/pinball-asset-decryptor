@@ -6,9 +6,10 @@
 // is written. Play (PAD-1659) plays the mode in the app: vmodes_play.js. Python half: webui/tabs/vmodes.py; the rules:
 // core/video_mode/art.py and pack.py.
 
-import { html, useEffect, useMemo, useRef, useState, PageHead, Card, Button, Field, Select, Seg, Chip, Note, Icon,
+import { html, Roll, useEffect, useMemo, useRef, useState, PageHead, Card, Button, Field, Select, Seg, Chip, Note, Icon,
          Empty, Spinner, Modal, tip, call, cx, mediaUrl, fmtBytes, openMenu } from "../core/ui.js";
 import { useNs } from "../core/store.js";
+import { morph } from "../core/morph.js";
 import { PixelEditor } from "./pixel_edit.js";
 import { VideoModePlayer, MachineLine, MACHINE_BUSY } from "./vmodes_play.js";
 import { VideoModeEditor } from "./vmodes_edit.js";
@@ -208,17 +209,18 @@ function SpriteCard({ p, on, onPick }) {
     openMenu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY - 4 } : { x: r.left + 12, y: r.top + r.height / 2 }, [
       { header: p.id },
       { label: "Swap its art…", icon: "image", title: "Pick another file: everything that uses this picture follows", onClick: () => call("vmodes.pick", p.id) },
-      { label: "Its settings", icon: "edit", onClick: onPick },
+      { label: "Its settings", icon: "edit", onClick: () => onPick() },
       { sep: true },
       { label: "Take it out of the mode", icon: "trash", disabled: !!(p.uses && p.uses.length),
         title: p.uses && p.uses.length ? "Used by " + p.uses.join(", ") + ": take it off there first" : "", onClick: () => call("vmodes.remove_picture", p.id) },
     ]);
   };
-  return html`<button type="button" class=${cx("vm-sprite", on && "on", p.missing && "bad")} onClick=${onPick} onContextMenu=${menu}
+  return html`<button type="button" class=${cx("vm-sprite", on && "on", p.missing && "bad")}
+      onClick=${(e) => onPick(e.currentTarget.querySelector("canvas"))} onContextMenu=${menu}
       ...${tip({ head: p.id, lines: [p.missing ? "Its file is missing from the mode's folder: swap its art to bring one in" : "Click for its settings: frames, speed, anchor and hit box", "Right-click for more"] })}>
     <div class="vm-thumb">
       ${p.missing ? html`<span class="err small">file missing</span>`
-        : html`<${SheetPlayer} src=${srcOf(p.path, p.v)} cols=${p.cols} fw=${p.fw} fh=${p.fh} seq=${seq} fps=${p.fps}
+        : html`<${SheetPlayer} key=${p.id} src=${srcOf(p.path, p.v)} cols=${p.cols} fw=${p.fw} fh=${p.fh} seq=${seq} fps=${p.fps}
             loop=${p.loop} box=${[112, 84]} />`}
     </div>
     <div class="vm-sprite-name ellip">${p.id}</div>
@@ -335,7 +337,7 @@ function SpriteInspector({ p, running }) {
     <div class="vm-insp-body">
       <div class="vm-frame-wrap" onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} ...${tip(T.hitbox)}>
         ${p.missing ? html`<${Empty} title="The picture's file is missing">${p.file}<//>`
-          : html`<${SheetPlayer} src=${srcOf(p.path, p.v)} cols=${p.cols} fw=${p.fw} fh=${p.fh} seq=${seq} fps=${p.fps}
+          : html`<${SheetPlayer} key=${p.id} src=${srcOf(p.path, p.v)} cols=${p.cols} fw=${p.fw} fh=${p.fh} seq=${seq} fps=${p.fps}
               loop=${p.loop} playing=${playing} frame=${shown} onFrame=${setFrame} box=${box} overlay=${overlay}
               cls="vm-big" />`}
       </div>
@@ -571,7 +573,7 @@ function Meter({ label, used, budget, title }) {
   const kind = pct > 100 ? "err" : pct > 80 ? "warn" : "ok";
   return html`<div class="vm-meter" ...${tip(title)}>
     <div class="row small"><span class="vm-lbl">${label}</span><span class="sp"></span>
-      <span class=${cx("mono", kind)}>${fmtBytes(used)}</span><span class="mono muted"> of ${fmtBytes(budget)}</span></div>
+      <span class=${cx("mono", kind)}><${Roll}>${fmtBytes(used)}<//></span><span class="mono muted"> of ${fmtBytes(budget)}</span></div>
     <div class="vm-bar"><span class=${kind} style=${{ width: Math.min(100, pct).toFixed(1) + "%" }}></span></div>
   </div>`;
 }
@@ -661,6 +663,9 @@ export default function VideoModesTab() {
   const [editing, setEditing] = useState(false);     // PAD-1661: the editor; Play from it opens the player on its phase
   const pics = s.pictures || [];
   const sel = pics.find((p) => p.id === pick) || pics[0];
+  // from: the clicked card's own picture, which grows into the settings card's
+  const pickSprite = (p, from) => (from && sel && sel.id !== p.id && !p.missing
+    ? morph({ from, to: () => document.querySelector(".vm-insp canvas.vm-big"), change: () => setPick(p.id) }) : setPick(p.id));
   const canPlay = s.available && s.slug && !(s.problems || []).length;
   useEffect(() => { if (!canPlay) { setPlaying(false); setEditing(false); } }, [canPlay, s.slug]);
   // PAD-1671: this effect sat below the two early returns, so while the editor or the player was open the hook was
@@ -747,7 +752,7 @@ export default function VideoModesTab() {
       <${Card} title="Pictures" sub="Sprites with their frames, and the pictures backgrounds are made of" cls="vm-pics"
         extra=${html`<${Button} kind="primary" icon="plus" disabled=${s.running} title=${T.add} onClick=${() => call("vmodes.pick")}>Bring art in…<//>`}>
         ${pics.length ? html`<div class="vm-grid">
-          ${pics.map((p) => html`<${SpriteCard} p=${p} on=${sel && sel.id === p.id} onPick=${() => setPick(p.id)} />`)}
+          ${pics.map((p) => html`<${SpriteCard} p=${p} on=${sel && sel.id === p.id} onPick=${(from) => pickSprite(p, from)} />`)}
         </div>` : html`<${Empty} title="No pictures yet" icon="image"
             action=${html`<${Button} kind="primary" icon="plus" onClick=${() => call("vmodes.pick")}>Bring art in…<//>`}>
             A picture, a numbered run of PNGs, a GIF, a sprite sheet or a stretch of video.<//>`}

@@ -30,7 +30,7 @@
 // B2S's DMD and sends the START and LOCKDOWN button lights to DOF; each
 // patched table's picker names the backglass bulbs BACKBOX GI lights.
 
-import { html, useState, PageHead, Card, Button, Chip, Note, Progress, Spinner, Select, Check, Modal, Field, call, tip, mediaUrl } from "../core/ui.js";
+import { html, Roll, useState, PageHead, Card, Button, Chip, Note, Progress, Spinner, Select, Check, Modal, Field, call, tip, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 
 export const css = true;
@@ -281,7 +281,7 @@ export default function Vpx() {
           ci.kind === "store" ? "The shared card store: a disk of its own on this PC, holding nothing but cached cards."
             : "The emulator's own disk" + (ci.limit_gb ? ", the cache kept under " + ci.limit_gb + " GB." : "."),
           "A game's first start copies only what its card uses (a Spike 2 image is half blank); the next starts read the copy.",
-          "Cache… lists every cached card and deletes any of them."] })}>Card cache: ${ci.free_gb} GB free of ${ci.size_gb} GB${ci.kind === "store" ? " (the shared card store)" : ""}.</span>`
+          "Cache… lists every cached card and deletes any of them."] })}><${Roll}>Card cache: ${ci.free_gb} GB free of ${ci.size_gb} GB${ci.kind === "store" ? " (the shared card store)" : ""}.<//></span>`
         : s.space_busy ? html`<span class="muted">Asking the emulator's cache what each card needs…</span>`
         : s.space_error ? html`<span class="muted">${s.space_error}</span>` : null}
       <${Check} cls="vpx-cache-box" checked=${s.card_cache !== false} disabled=${busy || !s.ok}

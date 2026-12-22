@@ -203,6 +203,62 @@ function apply(e) {
   }
 }
 
+// ---- a patch the page waits for (PAD-2295) ---------------------------------
+// holdPatch(test, run): the next event test(event, state) picks waits, with
+// everything after it and in order, until run's release() is called: a page
+// that opens with a motion needs its old look one frame longer.  Used once.
+// A release that never comes happens by itself after HOLD_MS, and a hold
+// nothing matched (the switch was refused) is dropped after HOLD_WAIT_MS.
+// ready(event): a page that comes in pieces.  run waits for the piece ready
+// picks (and what follows right behind it), READY_MS at the longest.
+const HOLD_MS = 300, HOLD_WAIT_MS = 5000, READY_MS = 1500, BEHIND_MS = 25;
+let hold = null;
+
+export function holdPatch(test, run, ready = null) {
+  flushHold();
+  hold = { test, run, ready, until: Date.now() + HOLD_WAIT_MS, queue: null, release: null };
+}
+
+function flushHold() {
+  if (hold && hold.release) hold.release();
+  hold = null;
+}
+
+function receive(e) {
+  if (hold && hold.queue) { hold.queue.push(e); hold.look(e); return; }
+  if (hold && Date.now() > hold.until) hold = null;
+  if (!hold || !hold.test(e, state)) { apply(e); return; }
+  const h = hold;
+  h.queue = [e];
+  let timer = null;
+  h.release = () => {
+    if (!h.queue) return;
+    const events = h.queue;
+    h.queue = null;
+    clearTimeout(timer);
+    if (hold === h) hold = null;
+    for (const x of events) {
+      try { apply(x); } catch (err) { console.error(err, x); }
+    }
+  };
+  const go = () => {
+    clearTimeout(timer);
+    h.look = () => {};
+    if (!h.queue) return;
+    timer = setTimeout(h.release, HOLD_MS);
+    h.run(h.release);
+  };
+  h.look = (x) => {
+    if (!h.ready(x)) return;
+    h.look = () => {};
+    clearTimeout(timer);
+    timer = setTimeout(go, BEHIND_MS);
+  };
+  if (!h.ready) { go(); return; }
+  timer = setTimeout(go, READY_MS);
+  h.look(e);
+}
+
 async function reloadLog() {
   try {
     const r = await fetch("/api", {
@@ -225,6 +281,7 @@ export async function loadAll() {
   const r = await fetch("/api/state?t=" + encodeURIComponent(TOKEN));
   if (!r.ok) throw new Error("state " + r.status);
   const j = await r.json();
+  flushHold();            // older than what was just read
   for (const k of Object.keys(state)) delete state[k];
   Object.assign(state, j.state || {});
   seq = j.seq || 0;
@@ -256,7 +313,7 @@ export function connect() {
   es.onmessage = (m) => {
     if (!opened) { opened = true; clearTimeout(guard); setConnected(true); }
     seq = Number(m.lastEventId) || seq;
-    try { apply(JSON.parse(m.data)); } catch (err) { console.error(err, m.data); }
+    try { receive(JSON.parse(m.data)); } catch (err) { console.error(err, m.data); }
   };
   es.addEventListener("gap", async () => {
     es.close();
@@ -282,7 +339,7 @@ async function longPollLoop() {
       const j = await r.json();
       setConnected(true);
       if (j.gap) { await loadAll(); continue; }
-      for (const ev of j.events) { seq = ev.seq; apply(ev.e); }
+      for (const ev of j.events) { seq = ev.seq; receive(ev.e); }
     } catch (err) {
       setConnected(false);
       await new Promise((res) => setTimeout(res, 1000));
@@ -300,7 +357,7 @@ async function pollLoop() {
       const r = await fetch("/events?poll=1&wait=0.3&t=" + encodeURIComponent(TOKEN) + "&since=" + seq);
       const j = await r.json();
       if (j.gap) { await loadAll(); continue; }
-      for (const ev of j.events) { seq = ev.seq; apply(ev.e); }
+      for (const ev of j.events) { seq = ev.seq; receive(ev.e); }
     } catch (err) {
       setConnected(false);
       await new Promise((res) => setTimeout(res, 500));

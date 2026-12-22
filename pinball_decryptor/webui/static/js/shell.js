@@ -8,13 +8,16 @@ import { useNs, useLog, useConnected, useEvent, state } from "./core/store.js";
 import { call, onCallError } from "./core/rpc.js";
 import { DialogHost, openDialog } from "./core/dialogs.js";
 import { dismissPageBoot } from "./core/pageboot.js";
+import { dur, enterPage, keepLeaving } from "./core/motion.js";
 import { tabLock } from "./core/locks.js";
 import { setLanguage } from "./core/i18n.js";
 import { useNavHistory } from "./core/navhistory.js";
+import { growPage } from "./core/morph.js";
 import { Spike3KeyGuide } from "./core/spike3_guide.js";
 import { ButtonsNeed } from "./core/buttons_need.js";
 import { isPaged, openPlace, pageState } from "./core/subpages.js";
 import { MachCloud } from "./core/machine_cloud.js";
+import { DmdReveal } from "./core/dmd.js";
 import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS } from "./machines_extra.js";
 // The app-wide windows (Tips, Preview features, disk space, the Project
 // menu's windows) register themselves on import; ShellxOverlays draws the
@@ -129,6 +132,15 @@ function TabHost({ ns }) {
       force((n) => n + 1);
     });
   }, [ns]);
+  // PAD-2294: a tab that is switched to, or one of its own pages (Play options, Network), fades in and rises into place
+  const at = ns && (tabState.placeholder || loaded.get(ns)) ? ns + "/" + (tabState.sub || "") : "";
+  const was = useRef("");
+  useLayoutEffect(() => {
+    if (!at || at === was.current) return;
+    const first = !was.current;
+    was.current = at;
+    if (!first) enterPage(document.querySelector("main.main > .page, main.main > .cpd-shell"));
+  }, [at]);
   // the starting screen's ball stays until the first tab has something to show
   useEffect(() => { if (!ns || tabState.placeholder || loaded.get(ns)) dismissPageBoot(); });
   if (!ns) return html`<div class="page"><${Empty} title="Nothing to show" icon="info">This manufacturer has no tabs.<//></div>`;
@@ -136,7 +148,7 @@ function TabHost({ ns }) {
   if (tabState.placeholder) {
     return html`<div class="page"><${Empty} title=${"This tab is not ready"} icon="warn">${tabState.placeholder}<//></div>`;
   }
-  if (!C) return html`<div class="page"><div class="row"><${Spinner} /><span class="muted">Loading…</span></div></div>`;
+  if (!C) return html`<div class="page" data-tab-loading><div class="row page-wait"><${Spinner} /><span class="muted">Loading…</span></div></div>`;
   if (C === "error") return html`<div class="page"><${Empty} title="This tab could not load" icon="error">The details are in the session log.<//></div>`;
   return html`<${C} key=${ns} />`;
 }
@@ -662,6 +674,10 @@ function StatusBar({ shell }) {
   const running = shell.running;
   const phases = f.phases || [];
   const idx = f.index ?? -1;
+  // PAD-2301: a finished Extract (or Multi-boot card) says so in dots until someone has seen it, then the status is back
+  const [mile, setMile] = useState(null);
+  useEvent("milestone", (e) => setMile({ text: e.text, at: Date.now() }), []);
+  useEffect(() => { if (running) setMile(null); }, [running]);
   // Tk had ONE Cancel per run: the running tab's own button.  The status bar
   // offers one only on the other tabs.
   const ownCancel = (shell.run_mode === "extract" && shell.tab === "extract")
@@ -676,7 +692,8 @@ function StatusBar({ shell }) {
   return html`<div class="statusbar" role="status">
     ${chip}
     ${phases.length ? html`<div class="phases">${phases.map((p, i) => html`<span class=${cx("phase", i < idx && "done", i === idx && "now", idx >= phases.length && "done")}>${p}</span>`)}</div>` : null}
-    <span class="status" title=${f.status}>${f.status}</span>
+    ${mile && !running ? html`<${DmdReveal} key=${mile.at} text=${mile.text} cls="dmd-bar" onDone=${() => setMile(null)} />` : null}
+    <span class=${cx("status", mile && !running && "under-dmd")} title=${f.status}>${f.status}</span>
     ${running && !ownCancel ? html`<${Button} kind="danger" size="sm" disabled=${shell.cancelling}
       onClick=${() => call("ui.cancel")}>${shell.cancelling ? "Canceling…" : "Cancel"}<//>` : null}
   </div>`;
@@ -1026,24 +1043,47 @@ function Banners({ shell }) {
   </div>`)}`;
 }
 
+// One message in the corner. Its own clock takes it away; the line along its bottom edge is the time it has left, and both
+// stop while the pointer or the keyboard is on it.
+function Toast({ t, out, onClose }) {
+  const [held, setHeld] = useState(false);
+  const left = useRef(t.ms || 0);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (!t.ms || out || held) return undefined;
+    const from = performance.now();
+    const timer = setTimeout(() => close.current(), left.current);
+    return () => { clearTimeout(timer); left.current = Math.max(0, left.current - (performance.now() - from)); };
+  }, [held, out]);
+  const icon = t.level === "error" ? "error" : t.level === "warning" ? "warn" : "info";
+  return html`<div class=${cx("toast-slot", out && "out")} aria-hidden=${out ? "true" : undefined}><div class="toast-fit">
+    <div class="toast" onMouseEnter=${() => setHeld(true)} onMouseLeave=${() => setHeld(false)}
+      onfocusin=${() => setHeld(true)} onfocusout=${() => setHeld(false)}>
+      ${icon === "error" ? html`<span class="err-ink"><${Icon} name="error" /></span>` : html`<${Icon} name=${icon} />`}
+      <div class="body-text">${t.text}</div><${Button} kind="ghost" size="xs" icon="x" title="Dismiss" onClick=${onClose} />
+      ${t.ms ? html`<i class=${cx("toast-time", held && "held")} style=${{ animationDuration: t.ms + "ms" }}></i>` : null}
+    </div></div></div>`;
+}
+
 function Toasts({ shell }) {
-  const toasts = shell.toasts || [];
+  const [local, setLocal] = useState([]);      // the page's own: a call that failed
   useEffect(() => {
-    const timers = toasts.filter((t) => t.ms).map((t) => setTimeout(() => call("ui.dismiss_toast", t.id), t.ms));
-    return () => timers.forEach(clearTimeout);
-  }, [toasts.map((t) => t.id).join(",")]);
-  const [local, setLocal] = useState([]);
-  useEffect(() => {
-    onCallError((msg) => {
-      const id = Math.random();
-      setLocal((l) => [...l.slice(-2), { id, text: msg }]);
-      setTimeout(() => setLocal((l) => l.filter((x) => x.id !== id)), 8000);
-    });
+    onCallError((msg) => setLocal((l) => [...l.slice(-2), { id: "page" + Math.random(), text: msg, level: "error", ms: 8000 }]));
   }, []);
+  const kept = useRef([]);
+  const [, redraw] = useState(0);
+  const ms = dur("--dur-fast");
+  kept.current = keepLeaving(kept.current, [...(shell.toasts || []), ...local], ms, performance.now());
+  const leaving = kept.current.filter((r) => r.out);
+  useEffect(() => {
+    if (!leaving.length) return undefined;
+    const timer = setTimeout(() => redraw((n) => n + 1), Math.max(1, leaving[0].out + ms - performance.now()));
+    return () => clearTimeout(timer);
+  });
+  const close = (t) => (local.some((x) => x.id === t.id) ? setLocal((l) => l.filter((x) => x.id !== t.id)) : call("ui.dismiss_toast", t.id));
   return html`<div class="toasts" aria-live="polite">
-    ${toasts.map((t) => html`<div class="toast" key=${t.id}><${Icon} name=${t.level === "error" ? "error" : t.level === "warning" ? "warn" : "info"} />
-      <div class="body-text">${t.text}</div><${Button} kind="ghost" size="xs" icon="x" title="Dismiss" onClick=${() => call("ui.dismiss_toast", t.id)} /></div>`)}
-    ${local.map((t) => html`<div class="toast" key=${t.id}><span class="err-ink"><${Icon} name="error" /></span><div class="body-text">${t.text}</div></div>`)}
+    ${kept.current.map(({ item, out }) => html`<${Toast} key=${item.id} t=${item} out=${!!out} onClose=${() => close(item)} />`)}
   </div>`;
 }
 
@@ -1139,7 +1179,7 @@ function MachHistory({ n, careOff }) {
   const rows = h.rows || [];
   const recOff = h.recording === false;
   // PAD-1792: the timeline opens over the Network tab, with this machine picked there
-  const openGame = (file) => call("shellx.machines_go_network", n.address)
+  const openGame = (file) => goMachine("network", n.address)
     .then(() => call(file ? "network.timeline_open_history" : "network.timeline_open_zip", ...(file ? [file] : [])));
   return html`<span class="mach-h">Game history</span>
     <div class="mach-hist">
@@ -1187,12 +1227,12 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
     ${jjp ? null : html`<div class="mach-remote-col">
       <div class="row wrap mach-remote-bar">
         <span class="mach-h grow">Screen</span>
-        <${Button} size="sm" kind=${live || shot ? "" : "primary"} disabled=${off || n.screen_busy || live} title=${MACH.screenTip}
+        <${Button} size="sm" kind=${live || shot ? "" : "primary"} disabled=${off || n.screen_busy || live} busy=${mine && n.screen_busy} done=${n.screen_kind === "ok"} title=${MACH.screenTip}
           onClick=${() => call("network.capture_screen")}>${mine && n.screen_busy ? "Capturing…" : "Capture"}<//>
         ${live ? html`<${Button} size="sm" kind="primary" icon="stop" onClick=${() => call("network.stop_live")}>Stop live view<//>`
           : html`<${Button} size="sm" icon="eye" disabled=${off || n.screen_busy} title=${MACH.liveTip} onClick=${() => call("network.start_live")}>Live view<//>`}
         ${live || (mine && n.screen_recording) ? html`<${Button} size="sm" onClick=${() => call("network.record_live", !n.screen_recording)}>${n.screen_recording ? "Stop and save recording…" : "Record"}<//>` : null}
-        <${Button} size="sm" icon="save" disabled=${!(shot || live)} title="Save the picture on show as a PNG" onClick=${() => call("network.save_screen")}>Save…<//>
+        <${Button} size="sm" icon="save" disabled=${!(shot || live)} title="Save the picture on show as a PNG" work onClick=${() => call("network.save_screen")}>Save…<//>
       </div>
       ${live ? html`<img class="mach-screen" alt="The machine's screen, live" src=${"/screen?t=" + token + "&v=" + (n.screen_live_id || 0)} />`
         : shot ? html`<img class="mach-screen" alt="The machine's screen" src=${mediaUrl(n.screen_path) + "&v=" + (n.screen_seq || 0)} />`
@@ -1207,7 +1247,7 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
     <div class="mach-remote-col">
       <div class="row mach-remote-bar">
         <span class="mach-h grow">Status</span>
-        <${Button} size="sm" icon="refresh" disabled=${careOff} onClick=${() => call("network.machine_status")}>${reading ? "Reading…" : "Read again"}<//>
+        <${Button} size="sm" icon="refresh" disabled=${careOff} busy=${reading} done=${n.care_kind === "ok"} onClick=${() => call("network.machine_status")}>${reading ? "Reading…" : "Read again"}<//>
       </div>
       ${status.length ? html`<table class="mach-status"><tbody>${status.map((r) => html`<tr key=${r[0]}><th scope="row">${r[0]}</th><td>${Array.isArray(r[1])
           ? html`<ul class="care-list">${r[1].map((t) => html`<li key=${t}>${t}</li>`)}</ul>` : r[1]}</td></tr>`)}</tbody></table>`
@@ -1231,10 +1271,10 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
         <div class="row wrap">
           <${Button} size="sm" icon="wave" cls="mach-health-open" disabled=${!!n.running}
             title="Watch the machine's switches, coils and boards live as the game plays. Nothing on the machine is changed."
-            onClick=${() => call("shellx.machines_go_health", address)}>Open Machine health<//>
+            onClick=${() => goMachine("health", address)}>Open Machine health<//>
           <${Button} size="sm" cls="mach-check-open" disabled=${!!n.running}
             title="Looks over the games the machine recorded, its crashes and health numbers, and says whether each fault is most likely PAD's software, the game or the machine."
-            onClick=${() => call("shellx.machines_go_check", address)}>Check this machine<//>
+            onClick=${() => goMachine("check", address)}>Check this machine<//>
         </div>`}
         <span class="mach-h">Restart</span>
         <div class="row wrap">
@@ -1250,7 +1290,7 @@ function MachineRemote({ address, name, mfr, on, buttons }) {
       ${mine ? said(n.care_note, n.care_kind) : null}
       <div class="row mach-remote-foot">
         <span class="muted small grow">Send a card image, Wi-Fi and remote access set-up are on the Network tab.</span>
-        <${Button} size="sm" kind="ghost" iconRight="right" onClick=${() => call("shellx.machines_go_network", address)}>Network tab<//>
+        <${Button} size="sm" kind="ghost" iconRight="right" onClick=${() => goMachine("network", address)}>Network tab<//>
       </div>
     </div>
   </div>`;
@@ -1277,6 +1317,14 @@ function MachineArt({ r }) {
 // 2026-12-13: "slide out panels like we do in scenes ... the boot screen replaces the details panel").  Pressed
 // again, the panel slides away.
 // Simon (2026-12-13): Boot screen first, and the one a click on the slide-out's handle opens
+// A machine's page on the Network tab (page: network, health or check): its row on My machines grows into it.
+function goMachine(page, address) {
+  const row = address ? [...document.querySelectorAll(".mach-item")].find((el) => el.dataset.addr === address) : null;
+  growPage(row, (ev, st) => ev.t === "state" && ev.ns === "shellx" && !!((st.shellx || {}).machines || {}).open
+    && !!ev.patch.machines && !ev.patch.machines.open);
+  return call("shellx.machines_go_" + page, address || null);
+}
+
 function RemoteButton({ address, name, on, open, view, stern }) {
   const shown = (v) => open && view === v;
   const lead = on === true && !open ? "primary" : "";
@@ -1308,8 +1356,8 @@ function MachineRow({ r, on, remote, view, card }) {
     ...(r.project_how === "linked" ? [{ label: "Find its project by itself again", icon: "unlock", onClick: () => call("shellx.machines_unlink_project", r.id) }] : []),
     ...(proj ? [{ label: "Extract a new project", icon: "extract", disabled: r.card_missing, onClick: () => call("shellx.machines_extract", r.id) }] : []),
     { sep: true },
-    { label: r.address ? "Remote access on the Network tab" : "Set up remote access…", icon: "globe", onClick: () => call("shellx.machines_go_network", r.address || null) },
-    ...(r.address ? [{ label: "Machine health", icon: "wave", onClick: () => call("shellx.machines_go_health", r.address) }] : []),
+    { label: r.address ? "Remote access on the Network tab" : "Set up remote access…", icon: "globe", onClick: () => goMachine("network", r.address) },
+    ...(r.address ? [{ label: "Machine health", icon: "wave", onClick: () => goMachine("health", r.address) }] : []),
     ...(r.address && r.announces === false ? [{ label: "Find it by itself…", icon: "globe", disabled: on !== true, onClick: () => call("shellx.machines_announce_on", r.address) }] : []),
     ...((r.backup_machines || []).length ? [{ sep: true },
       { label: "Back up settings now", icon: "save", onClick: () => call("shellx.machines_backup_now", r.id) },
@@ -1319,7 +1367,7 @@ function MachineRow({ r, on, remote, view, card }) {
     { sep: true },
     { label: "Remove from My machines", icon: "trash", onClick: () => call("shellx.machines_remove", r.id) },
   ]);
-  return html`<div class=${cx("mach-item", open && "open")}>
+  return html`<div class=${cx("mach-item", open && "open")} data-addr=${r.address || ""}>
   <div class="mach-row">
     <${MachineArt} r=${r} />
     <div class="stack grow" style="gap:3px;min-width:0">
@@ -1430,7 +1478,7 @@ function MyMachines({ shell }) {
   const shown = target || (shownAddr ? asTarget(shownAddr) : null);
   const details = target ? html`<${MachineRemote} address=${target.address} name=${target.name} mfr=${target.mfr} on=${online[target.address]}
     buttons=${target.mfr === "stern" ? m.buttons : []} />` : null;
-  const found = net.map((n) => html`<div class=${cx("mach-item", m.remote === n.address && "open")} key=${n.address}><div class="mach-row mach-net">
+  const found = net.map((n) => html`<div class=${cx("mach-item", m.remote === n.address && "open")} data-addr=${n.address} key=${n.address}><div class="mach-row mach-net">
     <span class="sx-logo mach-ic" aria-hidden="true"><${Icon} name="globe" /></span>
     <div class="stack grow" style="gap:2px;min-width:0">
       <div class="row wrap" style="gap:2px 10px;align-items:baseline">
@@ -1452,8 +1500,8 @@ function MyMachines({ shell }) {
       ...(rows.some((r) => r.address === n.address) ? [] : [{ label: "Add to Your machines with its card image…", icon: "plus", disabled: running,
         onClick: () => call("shellx.machines_add_network", n.address) }]),
       { sep: true },
-      { label: "Remote access on the Network tab", icon: "globe", onClick: () => call("shellx.machines_go_network", n.address) },
-      { label: "Machine health", icon: "wave", onClick: () => call("shellx.machines_go_health", n.address) },
+      { label: "Remote access on the Network tab", icon: "globe", onClick: () => goMachine("network", n.address) },
+      { label: "Machine health", icon: "wave", onClick: () => goMachine("health", n.address) },
       { sep: true },
       { label: "Forget this machine", icon: "trash", onClick: () => call("shellx.machines_forget_network", n.address) },
     ])} />`}
@@ -1462,7 +1510,7 @@ function MyMachines({ shell }) {
   // Simon (2026-12-13): "Move all the network stuff to the top. This is the primary best method of adding a machine."
   // One search button inside the network section looks for both kinds of machine and the router.
   const busy = m.finding === true || !!(sx.netlook && sx.netlook.looking);
-  const find = html`<${Button} kind="primary" cls="sx-mach-find" icon="search" disabled=${busy} title=${MACH.find} onClick=${() => call("shellx.machines_find")}>${busy ? "Searching…" : "Search my network"}<//>`;
+  const find = html`<${Button} kind="primary" cls="sx-mach-find" icon="search" disabled=${busy} busy=${busy} done=${m.find_kind === "ok"} title=${MACH.find} onClick=${() => call("shellx.machines_find")}>${busy ? "Searching…" : "Search my network"}<//>`;
   const findLine = m.finding ? html`<div class="mach-find row" style="gap:10px;align-items:center"><div class="grow"><${Progress} pct=${m.find_pct || 0} /></div><span class="muted small">${m.find_note}</span></div>`
     : m.find_note ? html`<div class=${cx("mach-find small", m.find_kind === "err" ? "err-ink" : m.find_kind === "ok" ? "ok-ink" : "muted")}>${m.find_note}</div>` : null;
   const add = html`<${Button} icon="plus" disabled=${running} title=${MACH.add} onClick=${() => call("shellx.machines_add")}>Add from a file…<//>`;
@@ -1532,7 +1580,21 @@ function Picker({ shell }) {
       ${shell.mfr ? html`<${Button} onClick=${() => call("ui.pick_manufacturer", shell.mfr.key)}>Back to ${shell.mfr.display}<//>` : null}
     </div>
     <div class="grid">
-      ${cards.map((m) => html`<button type="button" class="mfrcard" onClick=${() => call("ui.pick_manufacturer", m.key)}
+      ${cards.map((m) => html`<button type="button" class="mfrcard" onClick=${(e) => {
+            // another maker's tabs, and on the first pick which one is open, come after the page has turned:
+            // without them it is an empty page
+            let tabs = !!shell.mfr && shell.mfr.key === m.key && (shell.tabs || []).length > 0, tab = !!shell.tab;
+            growPage(e.currentTarget, (ev, st) => ev.t === "state" && ev.ns === "shell" && (st.shell || {}).view === "picker"
+              && !!ev.patch.view && ev.patch.view !== "picker",
+              (ev) => {
+                if (ev.t === "state" && ev.ns === "shell") {
+                  tabs = tabs || (ev.patch.tabs || []).length > 0;
+                  tab = tab || !!ev.patch.tab;
+                }
+                return tabs && tab;
+              });
+            call("ui.pick_manufacturer", m.key);
+          }}
           ...${tip(m.tip)} aria-label=${m.display + (m.badge ? ", " + m.badge : "")}>
         <div class="row" style="align-items:flex-start">
           ${m.letter ? html`<span class=${cx("sx-logo", m.letter.length > 2 && "long")} style=${m.color ? "background:" + m.color : ""} aria-hidden="true">${m.letter}</span>` : null}

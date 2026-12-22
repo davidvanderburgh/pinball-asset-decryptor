@@ -461,4 +461,5 @@ def test_the_check_and_its_ways_in_are_there():
     assert 'network.open_check' in (web / 'static/js/tabs/machine_health.js').read_text(encoding='utf-8')
     net = (web / 'static/js/tabs/network.js').read_text(encoding='utf-8')
     assert 'MachineCheck' in net and 'network.play_stock_once' in net
-    assert 'shellx.machines_go_check' in (web / 'static/js/shell.js').read_text(encoding='utf-8')
+    shell = (web / 'static/js/shell.js').read_text(encoding='utf-8')
+    assert '"shellx.machines_go_" + page' in shell and 'goMachine("check", ' in shell

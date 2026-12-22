@@ -4,7 +4,7 @@
 // renders its flat `rows` and sends the clicks back.
 
 import { html, useRef, useEffect, PageHead, Card, Button, Field, Select, Seg, Table,
-  Empty, Modal, openMenu, InfoBadge, tip, Icon, call, mediaUrl, cx } from "../core/ui.js";
+  Empty, Modal, openMenu, InfoBadge, tip, Icon, call, mediaUrl, cx, Twist } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 
 export const css = true;
@@ -144,7 +144,7 @@ export default function PartitionsTab() {
   const columns = [
     { key: "name", label: "Name", width: "minmax(0,1fr)", render: (r) => html`<span class="pex-name" style=${`padding-left:${r.depth * 18}px`}>
         ${r.dir ? html`<button type="button" class="pex-tw" aria-label=${r.open ? "Collapse" : "Expand"}
-            onClick=${(e) => { e.stopPropagation(); toggle(r); }}><${Icon} name=${r.open ? "down" : "right"} /></button>`
+            onClick=${(e) => { e.stopPropagation(); toggle(r); }}><${Twist} open=${r.open} /></button>`
           : html`<span class="pex-tw"></span>`}
         <${Icon} name=${r.dir ? "folder" : "file"} cls=${r.dir ? "pex-ic-dir" : "pex-ic-file"} />
         <span class="ellip">${r.name}</span></span>`, titleOf: (r) => r.id },

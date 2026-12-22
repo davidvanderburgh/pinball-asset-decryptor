@@ -14,8 +14,8 @@
 // Python (webui/modes_jjp.py) owns every decision; this page renders modes.jjp and edits through
 // call(R("set"), key, value).
 
-import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Chip, Note, Empty, Modal, Icon, cx, tip,
-         call, mediaUrl } from "../core/ui.js";
+import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Chip, Note, Empty, Modal, Icon, cx, Twist, tip,
+         call, mediaUrl, useEnter } from "../core/ui.js";
 import { KindTiles, EnterKey, NameField } from "./modes_new.js";
 import { useModeProgram, useEd, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar,
          rowMarks, MarkNote, notePaths } from "./modes_blocks.js";
@@ -737,8 +737,9 @@ function Editor({ j, have }) {
   const f = j.form || {};
   const pages = (j.kind === "blocks" ? blocksPages(NS, j) : PAGES[j.kind]) || null;
   const [stored, setPage] = useStored("pad.modes.jjppage", "");
-  if (!j.open) return html`<section class="card jjpm-editor"><${Empty} icon="modes" title="No mode open">Make one with New mode.<//></section>`;
   const page = pages && pages.some(([k]) => k === stored) ? stored : pages ? pages[0][0] : "settings";
+  const pane = useEnter(page);
+  if (!j.open) return html`<section class="card jjpm-editor"><${Empty} icon="modes" title="No mode open">Make one with New mode.<//></section>`;
   return html`<section class="card jjpm-editor">
     <div class="hd"><span class="h2">${f.name || j.open}</span>${KIND_PILL[j.kind]
       ? html`<span class=${cx("pill", KIND_PILL[j.kind][2])} title=${KIND_PILL[j.kind][1]}>${KIND_PILL[j.kind][0]}</span>` : null}
@@ -748,7 +749,7 @@ function Editor({ j, have }) {
     ${pages ? html`<div class="jjpm-pages row"><div class="pages" role="tablist">
         ${pages.map(([k, l, t]) => html`<button type="button" role="tab" key=${k} aria-selected=${page === k} class=${page === k ? "on" : ""}
           title=${t} onClick=${() => setPage(k)}>${l}</button>`)}</div></div>` : null}
-    <div class="bd">
+    <div class="bd" ref=${pane}>
       ${page === "notes" ? html`<${NotesPage} id=${j.open} text=${j.notes || ""} save=${(text, fn) => call(R("notes_save"), text, fn || "")} />`
         : page === "settings" ? html`<${FormGroups} j=${j} have=${have} />`
         : j.kind === "video" ? html`<${JjpVideo} j=${j} />`
@@ -803,7 +804,7 @@ function TitleSettings({ j, have }) {
   const [open, setOpen] = useState(false);
   const t = j.title_cfg || {};
   return html`<section class="card jjpm-title-card">
-    <div class="hd" style="cursor:pointer" onClick=${() => setOpen(!open)}><span class="h2">${open ? "▾" : "▸"} Every mode of this game</span>
+    <div class="hd" style="cursor:pointer" onClick=${() => setOpen(!open)}><span class="h2"><${Twist} open=${open} /> Every mode of this game</span>
       <span class="muted small">defaults a mode's own settings override: ${(j.title_keys || []).some((k) => k.startsWith("font") || k.endsWith("color")) ? "fonts, colors, the panel" : "the panel"}${(j.title_keys || []).includes("game_type_at") ? ", and the attract menu's game type picker" : ""}${t.game ? ` - loads only into ${j.game_name || t.game}` : ""}</span></div>
     ${open ? html`<div class="bd">
       ${NS === "jjp" && j.layout ? html`<${ModeLayout} j=${j} screen="title_mode" title="Every mode's screen"
@@ -852,7 +853,7 @@ function JjpTryCard({ j }) {
   return html`<section class="card jjpm-try">
     <div class="hd"><span class="h2">Try it</span><span class="muted small">these modes in the emulator, on the stock ISO, without building an ISO or writing a stick</span></div>
     <div class="bd"><div class="row" style="gap:8px">
-      <${Button} kind="primary" icon="play" busy=${t.running} disabled=${!!why || t.running}
+      <${Button} kind="primary" icon="play" busy=${t.running} done=${!!t.ok} disabled=${!!why || t.running}
         title=${why || "Starts the game in the Emulate tab with these modes in it. The first time for this ISO, the mode runtime is built in the app's Linux as administrator first"}
         onClick=${() => call(R("try"))}>${t.running ? "Getting ready…" : "Try it"}<//>
       ${t.running ? html`<${Button} kind="ghost" onClick=${() => call(R("try_cancel"))}>Cancel<//>` : null}
@@ -875,7 +876,7 @@ function BuildCard({ j }) {
       <div class="jjpm-row"><span class="jjpm-lbl">New ISO</span><div class="jjpm-in"><${PathField} ns="modes" k="jjp_out" value=${b.out}
         onBrowse=${() => call(R("out_browse"))} onCommit=${(v) => call(R("set_out"), v)} disabled=${b.running} /></div></div>
       <div class="row" style="gap:8px;margin-top:8px">
-        <${Button} kind="primary" icon="disk" busy=${b.running} disabled=${b.busy || !c.ok || !b.iso}
+        <${Button} kind="primary" icon="disk" busy=${b.running} done=${!!b.ok} disabled=${b.busy || !c.ok || !b.iso}
           title=${!c.ok ? "Fix what the check found first" : "Runs in the app's Linux as administrator: it opens the ISO's game partition"}
           onClick=${() => call(R("build"))}>${b.running ? "Building…" : b.button || "Build"}<//>
         ${b.running ? html`<${Button} kind="ghost" onClick=${() => call(R("build_cancel"))}>Cancel<//>` : null}
@@ -931,7 +932,7 @@ function StickCard({ j }) {
       ${fsBad ? html`<${Note} kind="warn">This stick is ${k.fs}. The machine reads FAT32 sticks: format it FAT32 first.<//>` : null}
       ${k.owner === "other" ? html`<${Note} kind="warn">This stick already has a hotfix folder that is not a modes stick. Use another stick, or delete that folder first.<//>` : null}
       <div class="row" style="gap:8px;margin-top:8px">
-        <${Button} kind="primary" icon="download" busy=${k.running} disabled=${busy || !!why}
+        <${Button} kind="primary" icon="download" busy=${k.running} done=${!!k.ok} disabled=${busy || !!why}
           title=${why || (k.owner === "pad" ? "Replaces the modes stick already on it" : "Writes a hotfix folder to the top of the stick")}
           onClick=${() => call(R("write_stick"))}>${k.running ? "Writing…" : "Write to USB stick"}<//>
         ${k.running && !k.runtime_ready ? html`<${Button} kind="ghost" onClick=${() => call(R("stick_cancel"))}>Cancel<//>` : null}
@@ -1001,7 +1002,7 @@ function SpookyBuildCard({ j }) {
       <div class="jjpm-row"><span class="jjpm-lbl">${b.out_label || "New update"}</span><div class="jjpm-in"><${PathField} ns="modes" k=${NS + "_out"} value=${b.out}
         onBrowse=${() => call(R("out_browse"))} onCommit=${(v) => call(R("set_out"), v)} disabled=${b.running} /></div></div>
       <div class="row" style="gap:8px;margin-top:8px">
-        <${Button} kind="primary" icon="disk" busy=${b.running} disabled=${b.busy || !c.ok || !b.iso || !!b.no_build}
+        <${Button} kind="primary" icon="disk" busy=${b.running} done=${!!b.ok} disabled=${b.busy || !c.ok || !b.iso || !!b.no_build}
           title=${b.no_build ? b.no_build : !c.ok ? "Fix what the check found first" : j.build_tip || "Copies the stock update with the modes added: a minute or two"}
           onClick=${() => call(R("build"))}>${b.running ? "Building…" : "Build"}<//>
         ${b.running ? html`<${Button} kind="ghost" onClick=${() => call(R("build_cancel"))}>Cancel<//>` : null}

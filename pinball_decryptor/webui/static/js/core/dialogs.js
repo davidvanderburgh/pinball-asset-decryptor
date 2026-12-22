@@ -7,9 +7,10 @@
 //    bus.publish("open_dialog", name=...), a tab with openDialog(name, props).
 //    The component gets {close, ...props}.
 
-import { html, useEffect, useRef, useState, Modal, Button, Icon, Field, Check, Select, fmtBytes, cx, isTopScrim } from "./ui.js";
+import { html, useEffect, useRef, useState, Modal, Button, Icon, Twist, Field, Check, Select, fmtBytes, cx, isTopScrim } from "./ui.js";
 import { useNs, useEvent } from "./store.js";
 import { call, reply } from "./rpc.js";
+import { DmdReveal } from "./dmd.js";
 
 const registry = new Map();
 let openHook = null;
@@ -45,7 +46,7 @@ function MessageModal({ spec }) {
   return html`<div class="scrim" ref=${scrim}>
     <div class="modal" role="alertdialog" aria-modal="true" aria-label=${spec.title}>
       <div class="hd"><span class=${iconCls}><${Icon} name=${icon} cls="lg" /></span><span class="h2">${spec.title || "Pinball Asset Decryptor"}</span></div>
-      <div class="bd"><div class="msg">${spec.message}</div>${spec.detail ? html`<div class="msg muted small">${spec.detail}</div>` : null}</div>
+      <div class="bd">${spec.milestone ? html`<${DmdReveal} text=${spec.milestone} cls="dmd-dlg" />` : null}<div class="msg">${spec.message}</div>${spec.detail ? html`<div class="msg muted small">${spec.detail}</div>` : null}</div>
       <div class="ft">${spec.icon === "error" && spec.report !== false ? html`<${Button} kind="ghost" size="sm" icon="flag" cls="dlg-report"
           title="Send the developer what happened, with the log and the card's details"
           onClick=${() => { answer(buttons.length === 1 ? buttons[0].id : cancelId); openDialog("report", { prefill: reportWords(spec) }); }}>Report a problem…<//><span class="grow"></span>` : null}
@@ -142,7 +143,7 @@ function DetailsModal({ spec }) {
   return html`<div class="scrim"><div class=${cx("modal", open && "wide")} role="alertdialog" aria-modal="true">
     <div class="hd"><span class="icon-q"><${Icon} name="question" cls="lg" /></span><span class="h2">${spec.title}</span></div>
     <div class="bd"><div class="msg">${spec.message}</div>
-      <div><${Button} size="sm" kind="ghost" icon=${open ? "down" : "right"} onClick=${() => setOpen(!open)}>${spec.details_label} (${(spec.rows || []).length})<//></div>
+      <div><${Button} size="sm" kind="ghost" icon=${html`<${Twist} open=${open} />`} onClick=${() => setOpen(!open)}>${spec.details_label} (${(spec.rows || []).length})<//></div>
       ${open ? html`<div class="card" style="max-height:320px;overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
         <thead><tr>${cols.map((c) => html`<th style="text-align:left;padding:6px 10px;border-bottom:1px solid var(--line)" class="eyebrow">${c}</th>`)}</tr></thead>
         <tbody>${(spec.rows || []).map((r) => html`<tr>${r.map((c) => html`<td style="padding:5px 10px;border-bottom:1px solid var(--line);vertical-align:top" class="mono small">${c}</td>`)}</tr>`)}</tbody></table></div>` : null}

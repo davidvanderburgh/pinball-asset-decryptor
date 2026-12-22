@@ -215,3 +215,31 @@ def test_the_baseline_opens_every_kind_and_drops_what_never_came(tmp_path):
     assert feed.open_kinds() == ["audio", "images"]
     assert [r.rel for r in feed.rows("audio")] == ["a.wav"]
     feed.finish(True)
+
+
+def test_a_whole_stage_lands_without_a_stat_per_file(feed, monkeypatch):
+    """Fallout writes 30,000 pictures in one stage: asking Windows for each
+    one's date added over a minute to its extract."""
+    for i in range(600):
+        _write(feed.folder, "images/a/%03d.png" % i, b"%d" % i)
+    _write(feed.folder, "images/a/half.png.part")
+    _write(feed.folder, "images/.cache/x.png")
+    old = _write(feed.folder, "images/old.png")
+    since = time.time()
+    os.utime(old, (since - 900, since - 900))
+    feed.landed("images/a/000.png", final=True)
+    asked = []
+    real = os.path.getmtime
+    monkeypatch.setattr(extract_feed.os.path, "getmtime",
+                        lambda p: asked.append(os.path.basename(p)) or real(p))
+    hashed = []
+    md5 = checksums._stat_and_md5
+    monkeypatch.setattr(checksums, "_stat_and_md5",
+                        lambda p: hashed.append(p) or md5(p))
+    feed.landed_tree("images", final=True, since=since)
+    feed.settle()
+    assert asked == ["old.png"]
+    assert len(hashed) in (599, 600)        # 000.png may be hashing already
+    rows = {r.rel: r for r in feed.rows("images")}
+    assert sorted(rows) == ["images/a/%03d.png" % i for i in range(600)]
+    assert all(r.md5 and r.final for r in rows.values())

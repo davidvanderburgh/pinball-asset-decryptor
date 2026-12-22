@@ -123,8 +123,9 @@ class ExtractFeed:
         self._listed = set()
         self._held = set()
         self._wanted = []
-        self._pool = None
+        self._pool = self._tree_pool = None
         self._pending = []
+        self._prune_at = 256
         self._fresh = set()
         self._sent = set()
         self._timer = None
@@ -181,6 +182,9 @@ class ExtractFeed:
         with _active_lock:
             if _active.get(_key(self.folder)) is self:
                 del _active[_key(self.folder)]
+        tree_pool, self._tree_pool = self._tree_pool, None
+        if tree_pool is not None:
+            tree_pool.shutdown(wait=False)
         pool, self._pool = self._pool, None
         if pool is not None:
             pool.shutdown(wait=False)
@@ -299,38 +303,70 @@ class ExtractFeed:
         checksum, from a run that already worked it out."""
         if not self.begun or self.finished:
             return
-        rel = _norm(rel)
         with self._lock:
-            self._sent.add(rel)
             if self._pool is None:
-                from concurrent.futures import ThreadPoolExecutor
-                self._pool = ThreadPoolExecutor(
-                    max_workers=2, thread_name_prefix="pad-extract-feed")
-            if len(self._pending) > 256:
-                self._pending = [f for f in self._pending if not f.done()]
-            self._pending.append(self._pool.submit(self._hash, rel, final, md5))
+                self._pool = self._new_pool(2)
+            self._submit(self._pool, _norm(rel), final, md5)
+
+    @staticmethod
+    def _new_pool(threads):
+        from concurrent.futures import ThreadPoolExecutor
+        return ThreadPoolExecutor(max_workers=threads,
+                                  thread_name_prefix="pad-extract-feed")
+
+    def _submit(self, pool, rel, final, md5=None):
+        self._sent.add(rel)
+        if len(self._pending) > self._prune_at:
+            self._pending = [f for f in self._pending if not f.done()]
+            self._prune_at = max(256, 2 * len(self._pending))
+        self._pending.append(pool.submit(self._hash, rel, final, md5))
 
     def landed_tree(self, sub="", final=False, since=0.0):
         """Every file under the folder *sub* that has not landed yet: for a
         tool that writes a whole stage at once.  *since* (``time.time()`` as
-        the stage began) passes over what an earlier extract left there."""
-        from .checksums import NON_ASSET_DIRS
+        the stage began) passes over what an earlier extract left there.
+
+        A stage can be 30,000 pictures (Fallout), so the dates come with the
+        folder listing (a stat each took over a minute on Windows) and the
+        files are hashed on as many threads as the baseline step uses."""
+        from .checksums import HASH_THREADS
+        if not self.begun or self.finished:
+            return
         top = self._path(*sub.split("/")) if sub else self.folder
-        for root, dirs, files in os.walk(top):
-            at_top = os.path.normcase(root) == os.path.normcase(self.folder)
-            dirs[:] = [d for d in dirs if not d.startswith(".")
-                       and not (at_top and d in NON_ASSET_DIRS)]
-            for fn in files:
-                rel = os.path.relpath(os.path.join(root, fn),
-                                      self.folder).replace(os.sep, "/")
-                if fn.startswith(".") or fn.endswith(".part") or rel in self._sent:
+        for rel, entry in self._tree(top, sub.strip("/")):
+            if rel in self._sent:
+                continue
+            try:
+                # the listing's date can lag behind (a hard link), so an old
+                # one is checked on the file itself
+                if (entry.stat().st_mtime < since - 2        # (2 s: a FAT
+                        and os.path.getmtime(entry.path) < since - 2):  # clock)
                     continue
-                try:
-                    if os.path.getmtime(os.path.join(root, fn)) < since - 2:
-                        continue         # (2 s: a FAT stick's clock)
-                except OSError:
-                    continue
-                self.landed(rel, final)
+            except OSError:
+                continue
+            with self._lock:
+                if self._tree_pool is None:
+                    self._tree_pool = self._new_pool(HASH_THREADS)
+                self._submit(self._tree_pool, rel, final)
+
+    def _tree(self, top, sub):
+        """``(rel, os.DirEntry)`` of every file under *top* (*sub* in the
+        project) that is part of the extract."""
+        from .checksums import NON_ASSET_DIRS
+        try:
+            with os.scandir(top) as it:
+                entries = list(it)
+        except OSError:
+            return
+        for e in entries:
+            if e.name.startswith("."):
+                continue
+            rel = sub + "/" + e.name if sub else e.name
+            if e.is_dir():
+                if not e.is_symlink() and (sub or e.name not in NON_ASSET_DIRS):
+                    yield from self._tree(e.path, rel)
+            elif not e.name.endswith(".part"):
+                yield rel, e
 
     def failed(self, rel):
         """*rel* was planned but could not be made: its row goes."""

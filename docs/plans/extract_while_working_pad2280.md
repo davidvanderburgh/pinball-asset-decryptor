@@ -40,6 +40,7 @@ Whole Extract, v1.930.0 against this change:
 | Deadpool Pro 1.16 | 896 s | 746 s | one pair, busy disk |
 | Dialed In 2.02 | 61.9 s | 60.4 s | mean of 3 alternating pairs, card file in memory |
 | SAM Metallica 1.70 | 42.7 s | 42.3 s | mean of 4 alternating pairs, card file in memory |
+| Fallout LE 0.83 | 143 and 183 s | 157 s | two runs before, one after, card file in memory |
 | Primus 1.03 | 4.3 s | 4.4 s | mean of 12 alternating pairs, card file in memory |
 
 The "one pair" rows show no slowdown, not an exact gain: load differed between
@@ -67,6 +68,9 @@ because the card's sound file has to be read first.
 
 ## Things to keep
 
+- `landed_tree` takes file dates from the folder listing and hashes on as many
+  threads as the baseline step. A stat per file on two threads made Fallout's
+  30,000 pictures wait 60 to 90 s.
 - The Spike 2 decoders are also part of the audio encoder's cache keys. An
   edit there needs `tools/audio_key_carry.py`, or every project encodes its
   sounds again after the update.

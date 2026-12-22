@@ -17,7 +17,7 @@
 // says what is on his - speaker lights, blade pixels a side - and they are this cabinet's lights: the game itself
 // lights them, with the shows made here (the card's addcab.cfg).
 
-import { html, useEffect, useRef, useState, PageHead, Card, Button, Field, Select, Check, Chip, Note, Empty, Spinner,
+import { html, Roll, useEffect, useRef, useState, PageHead, Card, Button, Field, Select, Check, Chip, Note, Empty, Spinner,
          tip, cx, call, openMenu, mediaUrl } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { compileStep, showColours, gameColour, recColour, CX_REC, srcOf } from "./cabfx.js";
@@ -439,7 +439,7 @@ export default function LightsTab() {
   };
 
   const head = html`<${PageHead} title=${(s.maker && s.maker.page) || "Expression lights"} sub=${s.intro}>
-    ${shows.length ? html`<${Chip} kind="acc">${shows.length} of ${s.max} shows<//>` : null}
+    ${shows.length ? html`<${Chip} kind="acc"><${Roll}>${shows.length} of ${s.max} shows<//><//>` : null}
     <${Button} icon="refresh" disabled=${s.reading} onClick=${() => call("lights.refresh")}>Read again<//>
     <${Button} kind="primary" icon="play" disabled=${!s.available || s.running || !shows.length} title=${s.maker ? MAKER_TIP.tryit : TIP.tryit}
       onClick=${() => call("lights.try_it")}>Run in emulator<//>

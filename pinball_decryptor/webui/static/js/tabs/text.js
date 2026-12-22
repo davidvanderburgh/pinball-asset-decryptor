@@ -2,7 +2,7 @@
 // in-place editor.  Python owns the rows, the filters, the sort and every
 // rule (webui/tabs/text.py, webui/text_rules.py); this draws them.
 
-import { html, useState, useEffect, useRef, useMemo, PageHead, Card, Button, Field, Select, Seg,
+import { html, Roll, useState, useEffect, useRef, useMemo, PageHead, Card, Button, Field, Select, Seg,
          Check, Chip, Table, Empty, Modal, openMenu, InfoBadge, tip, Spinner, call, cx }
   from "../core/ui.js";
 import { useNs } from "../core/store.js";
@@ -146,7 +146,7 @@ export default function TextTab() {
 
   return html`<div class="page text-page">
     <${PageHead} title="Text" sub=${html`${INTRO_HEAD} <${InfoBadge} text=${INTRO} />`}>
-      ${total ? html`<${Chip} kind=${s.edited ? "acc" : ""}>${s.status}<//>` : null}
+      ${total ? html`<${Chip} kind=${s.edited ? "acc" : ""}><${Roll}>${s.status}<//><//>` : null}
       <${Button} onClick=${() => call(s.scanning ? "text.cancel_scan" : "text.scan")}
         icon=${s.scanning ? "x" : "refresh"}>${s.scanning ? "Cancel scan" : "Scan"}<//>
       <${Button} kind="ghost" title=${TIP_REPLACE} onClick=${() => openReplace(null)}>Replace everywhere…<//>

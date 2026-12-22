@@ -3,7 +3,7 @@
 // side, and decide per clip whether Write converts it.  Python half:
 // webui/tabs/video.py (every rule, message and file operation lives there).
 
-import { html, useEffect, useMemo, useRef, useState, PageHead, Button, Field, Check, Seg, Chip,
+import { html, Roll, useEffect, useMemo, useRef, useState, PageHead, Button, Field, Check, Seg, Chip,
          Note, Table, useLanding, Empty, Modal, Icon, Spinner, Select, openMenu, menuOpen, tip, call, cx, mediaUrl }
   from "../core/ui.js";
 import { useNs } from "../core/store.js";
@@ -1408,7 +1408,7 @@ export default function VideoTab() {
     <${PageHead} title="Video" sub=${html`${T.intro}<span class="vid-project small"><span class="lbl0">Project folder:</span>
         <button type="button" class=${cx("vid-link", !s.project && "none")} onClick=${() => call("video.open_project_folder")}
           ...${tip(T.project)}>${s.project_text}</button></span>`}>
-      ${s.status ? html`<${Chip} kind="acc">${s.status}<//>` : null}
+      ${s.status ? html`<${Chip} kind="acc"><${Roll}>${s.status}<//><//>` : null}
       <${ThemeLooks} />
       ${s.csave ? html`<${Chip} kind="acc">${s.csave.text}<//>
         <${Button} kind="ghost" icon="x" onClick=${() => call("video.colour_save_cancel")}>Cancel save<//>` : null}

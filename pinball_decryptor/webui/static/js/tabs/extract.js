@@ -2,7 +2,7 @@
 // reader) into a project folder.  The Python half is webui/tabs/extract.py;
 // every label, tooltip and message here is the Tk tab's wording.
 
-import { html, useEffect, useLayoutEffect, useRef, useState, Button, Field, Select, Seg, Check, Card, Chip,
+import { html, Roll, useEffect, useLayoutEffect, useRef, useState, Button, Field, Select, Seg, Check, Card, Chip,
          Icon, InfoBadge, Modal, Note, PageHead, Spinner, openMenu, menuOpen, tip, cx, fmtBytes, call } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { Spike3KeyGuide } from "../core/spike3_guide.js";
@@ -147,7 +147,7 @@ export function SourceBody({ s, hist }) {
         onBrowse=${() => call("extract.browse_input")} />
       ${det ? html`<div class="row wrap x-chips">
           ${det.caption ? html`<${Chip} kind="ok" dot>${det.caption}<//>` : null}
-          ${det.size != null ? html`<${Chip}>${fmtBytes(det.size)}<//>` : null}
+          ${det.size != null ? html`<${Chip}><${Roll}>${fmtBytes(det.size)}<//><//>` : null}
           ${det.era ? html`<${Chip}>${det.era}<//>` : null}
           <span class="small muted">read as it is, never written to</span>
         </div>` : null}
@@ -325,7 +325,7 @@ function CardSummary({ s }) {
         </div>
         ${!s.ssd && det ? html`<div class="row wrap x-chips">
             ${det.caption ? html`<${Chip} kind="ok" dot>${det.caption}<//>` : null}
-            ${det.size != null ? html`<${Chip}>${fmtBytes(det.size)}<//>` : null}
+            ${det.size != null ? html`<${Chip}><${Roll}>${fmtBytes(det.size)}<//><//>` : null}
             ${det.era ? html`<${Chip}>${det.era}<//>` : null}
           </div>` : null}
         ${s.ssd && s.identify && s.card_line ? html`<div class="x-cardline">${s.card_line}</div>` : null}`

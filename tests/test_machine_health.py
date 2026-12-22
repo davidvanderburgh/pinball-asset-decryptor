@@ -283,4 +283,5 @@ def test_the_page_and_its_ways_in_are_there():
     net = (web / 'static/js/tabs/network.js').read_text(encoding='utf-8')
     assert 'HealthCard' in net and 'MachineHealth' in net
     shell = (web / 'static/js/shell.js').read_text(encoding='utf-8')
-    assert shell.count('shellx.machines_go_health') == 3 and 'mach-health-open' in shell
+    assert '"shellx.machines_go_" + page' in shell
+    assert shell.count('goMachine("health", ') == 3 and 'mach-health-open' in shell

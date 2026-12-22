@@ -48,8 +48,9 @@ not build this project from the original used here.
 
 - Updated card against a whole build of the same state, after one sound, after
   a mode was taken out, and after a clip and a sound: no difference in the games
-  partition, one name different elsewhere each time. After the first it was the
-  date inside `pad_modes.zip`; the other two were not looked into further.
+  partition and one elsewhere each time. After the first and the last (which
+  carries all the edits) it was looked into: a date inside `pad_modes.zip`,
+  whose files are the same. File dates on the system partition differ too.
 - `e2fsck -fn` clean on both partitions, every time.
 - Emulator, on the updated card: boots, modes armed, a game starts, KUMONGA
   plays the changed intro clip and the changed sound. The mode taken out is not

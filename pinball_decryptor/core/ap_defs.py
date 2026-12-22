@@ -36,6 +36,7 @@ import re
 import subprocess
 
 from . import ap_screens as A
+from . import staged_originals
 
 SCREEN_MAIN = (1920, 1080)
 DRAWN = ("Rectangle", "Text", "Image", "Video")
@@ -373,6 +374,25 @@ class DefsProject:
             out += [os.path.join(d, f) for f in fs if f.lower().endswith(".json")]
         return sorted(out)
 
+    original = False            # PAD-2298: True for the unedited side of the wipe
+
+    def as_original(self):
+        """This project as it came off the card.  Only ever drawn, never saved."""
+        self.original = True
+        for df in self.files:
+            text = A.original_text(self.assets, df.rel)
+            if text is not None and text != df.text:
+                df.text = text
+                df.parse()
+        self._img_cache = {}
+        self.build()
+        return self
+
+    def _file(self, rel):
+        """The picture, font or video file *rel* names."""
+        p = os.path.join(self.media, *rel.split("/"))
+        return staged_originals.pristine_path(self.assets, p) if self.original else p
+
     def load(self):
         self.files = [DefsFile(p, self.rel(p)) for p in self.root_list()]
         self.build()
@@ -529,7 +549,7 @@ class DefsProject:
         if sc:
             size = max(4, int(round(size * sc)))
         p = f.get("pathname")
-        path = os.path.join(self.media, *p.split("/")) if isinstance(p, str) else ""
+        path = self._file(p) if isinstance(p, str) else ""
         return A._font(path if path and os.path.isfile(path) else "", size)
 
     @staticmethod
@@ -539,7 +559,7 @@ class DefsProject:
 
     def _open(self, rel):
         from PIL import Image
-        p = os.path.join(self.media, *rel.split("/"))
+        p = self._file(rel)
         if p not in self._img_cache:
             try:
                 im = Image.open(p)
@@ -561,7 +581,7 @@ class DefsProject:
         p = a.get("pathname")
         if not isinstance(p, str):
             return None
-        src = os.path.join(self.media, *p.split("/"))
+        src = self._file(p)
         key = src + "#frame"
         if key in self._img_cache:
             return self._img_cache[key]

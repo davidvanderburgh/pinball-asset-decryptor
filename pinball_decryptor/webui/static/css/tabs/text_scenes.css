@@ -159,6 +159,9 @@
 .tree-canvas img { position: absolute; inset: 0; user-select: none; pointer-events: none; }
 .tree-canvas canvas.tree-frame { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .tree-canvas.loading { cursor: progress; }
+/* PAD-2298: the line lies over the whole picture */
+.wipe-cover.sc-cover { position: absolute; inset: 0; border-radius: inherit; }
+.tree-canvas:has(> .sc-cover) .tree-playing { bottom: 8px; z-index: 2; }
 .tree-live { transform-origin: 0 0; will-change: transform; }
 /* a redraw on its way: the picture stays, a quiet pill says so (only if it takes a moment) */
 .tree-busy { position: absolute; top: 10px; right: 10px; display: inline-flex; align-items: center; gap: 7px;

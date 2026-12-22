@@ -15,16 +15,6 @@ html.bp-1020 .cp-grid { grid-template-columns: minmax(0, 1fr); }
 .cp-wipe:focus-visible { box-shadow: 0 0 0 2px var(--accent-line); }
 .cp-wipe canvas { display: block; max-width: 100%; height: auto; }
 .cp-wipe .cp-before { position: absolute; inset: 0; width: 100%; height: 100%; }
-.cp-handle { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent);
-  box-shadow: 0 0 0 1px rgba(0,0,0,.35); pointer-events: none; }
-.cp-knob { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: flex; align-items: center;
-  justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--accent-ink);
-  box-shadow: var(--shadow); }
-.cp-knob .i { width: 13px; height: 13px; margin: 0 -2px; stroke-width: 2.4; }
-.cp-tag { position: absolute; top: 10px; line-height: 1.2; font-family: var(--cond); font-size: 12px; font-weight: 600;
-  letter-spacing: .03em; padding: 4px 9px; border-radius: 999px; background: rgba(0,0,0,.62); color: #fff; pointer-events: none; }
-.cp-tag-l { left: 10px; }
-.cp-tag-r { right: 10px; }
 .cp-why { margin: 0; }
 
 /* the controls */

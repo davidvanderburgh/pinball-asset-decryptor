@@ -20,6 +20,7 @@
 
 import { html, useEffect, useRef, useState, Button, Field, Select, Check, Note, Icon, tip, cx, Twist, call,
          openMenu, pageZoom } from "../core/ui.js";
+import { keepOrder, nextSort, sortedOrder } from "../core/colsort.js";
 import { PlayButton } from "./modes_dialogs.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { paletteTip, paletteHelp } from "./modes_palette_help.js";   // PAD-2195: a tooltip of its own for each block
@@ -1535,7 +1536,11 @@ export function Variables({ prog, ed }) {
 
 // PAD-2269: the variables as one table. A column's right edge drags it wider or narrower (kept for every mode);
 // the last column takes what is left. "Also in" names the other modes with a variable of the same name.
+// A column's title sorts the table by it (kept for every mode too). The program keeps its variables in the order they
+// were added, and rows stay put while one is edited: a title clicked, or the mode opened again, sorts anew.
 const VAR_COLS = "pad.modes.varcols";
+const VAR_SORT = "pad.modes.varsort";
+const readKept = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } };
 const varIdent = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "_");   // block_modes.py's var_ident
 function varUse(v, u) {
   if (v.shared && u.shared) return { text: u.title + ": shared", tip: u.title + " reads and writes this same number." };
@@ -1547,11 +1552,33 @@ function varUse(v, u) {
 }
 function VarTable({ vars, jjp, ed }) {
   const head = useRef(null);
-  const [widths, setWidths] = useState(() => { try { return JSON.parse(localStorage.getItem(VAR_COLS)) || {}; } catch (e) { return {}; } });
+  const [widths, setWidths] = useState(() => readKept(VAR_COLS) || {});
+  const [picked, setPicked] = useState(() => readKept(VAR_SORT));
   // parity: JJP modes cannot share a variable, so a name used in another mode is never the same number
   const cols = [["name", "Name", "minmax(120px, 1.2fr)"], ["reset", "Reset", "minmax(110px, 1fr)"],
     ["start", "Starts at", "88px", jjp ? TIP.start : TIP.sharedStart],
     ...(jjp ? [] : [["shared", "Shared", "76px", TIP.shared], ["used", "Also in", "minmax(110px, 1.2fr)", TIP.varUsed]])];
+  const resets = (v) => (jjp ? JJP_RESETS : v.shared ? SHARED_RESETS : RESETS);
+  const resetOf = (v) => v.reset || (jjp ? "mode" : "ball");
+  const usesOf = (v) => (jjp || !v.name ? [] : (ed.varUses || []).filter((u) => varIdent(u.name) === varIdent(v.name)).map((u) => varUse(v, u)));
+  const vals = {
+    name: (v) => v.name,
+    reset: (v) => (resets(v).find(([k]) => k === resetOf(v)) || [])[1],
+    start: (v) => (typeof v.start === "number" ? v.start : v.shared ? null : 0),   // a shared one left empty may start elsewhere
+    shared: (v) => (v.shared ? 1 : 0),
+    used: (v) => usesOf(v).map((u) => u.text).join(", "),
+  };
+  const by = picked && cols.some(([k]) => k === picked.key) ? picked : null;   // JJP has no Shared or Also in to sort by
+  const sortBy = (k) => {
+    const next = nextSort(by, k, k === "shared");                // the ticked ones first
+    setPicked(next);
+    try { localStorage.setItem(VAR_SORT, JSON.stringify(next)); } catch (err) { /* private window */ }
+  };
+  const drawn = useRef({});
+  const names = vars.map((v) => v.name);
+  const order = (drawn.current.picked === picked && keepOrder(drawn.current.order, drawn.current.names, names))
+    || sortedOrder(vars, by && vals[by.key], by && by.desc);
+  drawn.current = { picked, names, order };
   const last = cols.length - 1;
   const template = cols.map(([k, , w], i) => (i === last ? "minmax(110px, 1.2fr)"
     : Number(widths[k]) > 0 ? "minmax(60px, " + Number(widths[k]) + "px)" : w)).join(" ") + " 24px";
@@ -1570,14 +1597,15 @@ function VarTable({ vars, jjp, ed }) {
   };
   return html`<div class="bk-vt">
     <div class="bk-vt-head" ref=${head} style=${"grid-template-columns:" + template}>
-      ${cols.map(([k, label, , t], i) => html`<span key=${k} class="c"><span ...${tip(t)}>${label}</span>${i < last
+      ${cols.map(([k, label, , t], i) => html`<span key=${k} class="c"><button type="button" ...${tip((t ? t + " " : "") + (by && by.key === k && by.desc !== (k === "shared")
+        ? "Click for the order they were added in." : "Click to sort by this."))} onClick=${() => sortBy(k)}>${label}${by && by.key === k ? (by.desc ? " ▼" : " ▲") : ""}</button>${i < last
         ? html`<span class="col-grip" aria-hidden="true" onMouseDown=${(e) => drag(e, i)}></span>` : null}</span>`)}
     </div>
-    ${vars.map((v, i) => {
-      const uses = jjp || !v.name ? [] : (ed.varUses || []).filter((u) => varIdent(u.name) === varIdent(v.name)).map((u) => varUse(v, u));
+    ${order.map((i) => {
+      const v = vars[i], uses = usesOf(v);
       return html`<div class="bk-vt-row" key=${i} style=${"grid-template-columns:" + template}>
         <${Field} sm width="100%" value=${v.name} maxLength=${24} onChange=${(t) => ed.renameVar(i, t)} title="Its name" />
-        <${Select} sm width="100%" value=${v.reset || (jjp ? "mode" : "ball")} options=${(jjp ? JJP_RESETS : v.shared ? SHARED_RESETS : RESETS).map(([value, label]) => ({ value, label }))}
+        <${Select} sm width="100%" value=${resetOf(v)} options=${resets(v).map(([value, label]) => ({ value, label }))}
           onChange=${(r) => ed.set(["vars", i, "reset"], r)} />
         <span><${Num} value=${v.start} placeholder=${v.shared ? "" : "0"} title=${v.shared ? TIP.sharedStart : TIP.start}
           onChange=${(n) => ed.edit((d) => { if (n === "" || n == null) delete d.vars[i].start; else d.vars[i].start = n; })} /></span>

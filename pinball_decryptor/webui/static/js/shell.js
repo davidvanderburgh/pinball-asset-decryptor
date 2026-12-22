@@ -669,7 +669,10 @@ function Elapsed({ started }) {
   return html`<span class="mono muted">${fmtClock(Date.now() / 1000 - started)}</span>`;
 }
 
-function StatusBar({ shell }) {
+// PAD-2283: a running job writes the footer many times a second, so the parts that show it ask for the shell's state
+// themselves.  Handed the Shell's own object, their reads counted as the Shell's and each message redrew the whole page.
+function StatusBar() {
+  const shell = useNs("shell");
   const f = shell.footer || {};
   const running = shell.running;
   const phases = f.phases || [];
@@ -730,7 +733,8 @@ function useTick(running) {
   }, [running]);
 }
 
-function ProgressStrip({ shell }) {
+function ProgressStrip() {
+  const shell = useNs("shell");
   const f = shell.footer || {};
   const running = !!shell.running;
   useTick(running);
@@ -811,11 +815,11 @@ function LogSplit({ open, setOpen, height, setHeight }) {
 }
 
 // Under the status row: the progress strip and the log's Hide / Show.
-function LogHead({ shell, open, setOpen }) {
+function LogHead({ open, setOpen }) {
   const toggle = () => setOpen(!open);
   return html`<div class=${cx("loghead", !open && "closed")}>
     <div class="logbar">
-      <${ProgressStrip} shell=${shell} />
+      <${ProgressStrip} />
       <${Button} kind="ghost" size="sm" cls="logtoggle" onClick=${toggle}
         title=${open ? "Hide the log (the progress stays here)" : "Show the log"}>${open ? "Hide log ▾" : "Show log ▴"}<//>
     </div>
@@ -1788,8 +1792,8 @@ export function Shell() {
           <${LockBanner} shell=${shell} />
           <${KeyLockedPage} shell=${shell}><${TabHost} ns=${shell.tab} /><//>
           <${LogSplit} open=${logOpen} setOpen=${setLogOpen} height=${logH} setHeight=${setLogH} />
-          <${StatusBar} shell=${shell} />
-          <${LogHead} shell=${shell} open=${logOpen} setOpen=${setLogOpen} />
+          <${StatusBar} />
+          <${LogHead} open=${logOpen} setOpen=${setLogOpen} />
           <${LogDrawer} open=${logOpen} height=${logH} setHeight=${setLogH} />
         </main>
       </div>`}

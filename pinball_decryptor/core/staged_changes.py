@@ -187,7 +187,27 @@ def load(assets_dir):
     if not assets_dir:
         return {}
     got = _entry(assets_dir)
-    return marshal.loads(got.frozen) if got is not None else {}
+    return _own_files(marshal.loads(got.frozen), assets_dir) if got is not None else {}
+
+
+#: the project folders the app keeps files it made for the user in (checksums.PIXEL_EDITS_DIR, VOICE_STUDIO_DIR)
+_OWN_FILE = re.compile(r"[\\/]((?:Pixel edits|Voice studio)[\\/].+)$")
+
+
+def _own_files(data, assets_dir):
+    """A project that was moved or copied (PAD-2284): a pick whose file is gone from where it was, but which the app
+    saved inside the project, is the one in this folder."""
+    for kind in ("audio", "video", "images"):
+        picks = data.get(kind)
+        if not isinstance(picks, dict):
+            continue
+        for rel, path in picks.items():
+            m = _OWN_FILE.search(path) if isinstance(path, str) else None
+            if m and not os.path.isfile(path):
+                here = os.path.join(assets_dir, *re.split(r"[\\/]", m.group(1)))
+                if os.path.isfile(here):
+                    picks[rel] = here
+    return data
 
 
 #: Called with the folder after each :func:`save` (any thread)

@@ -107,6 +107,7 @@ const P = {
   moon: "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z",
   blocks: "M4 4h6v2.5a1.5 1.5 0 0 0 3 0V4h7v7h-2.5a1.5 1.5 0 0 0 0 3H20v6H4v-6h2.5a1.5 1.5 0 0 0 0-3H4z",
   list: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
+  mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7",
   wave: "M2 12h2l2-6 3 12 3-9 2 6 2-3h6",
   music: "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
   image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 8.5h.01",
@@ -205,6 +206,16 @@ function tipBox(text, rich) {
       // Simon (2026-11-19): {text, tone} a line in a colour of its own ("accent" orange, "info" blue) - the Images
       // tab's replacement name says what its own colour means, in that colour
       if (ln && typeof ln === "object" && ln.text != null) { add("tip-l tip-tone-" + (ln.tone || "ink"), ln.text); continue; }
+      // PAD-2310: {dot, say} a line that starts with the coloured dot it is about ("err" red, "warn" amber)
+      if (typeof ln === "object" && ln.dot) {
+        const row = add("tip-row");
+        const d = document.createElement("span");
+        d.className = "tip-dot " + ln.dot;
+        const v = document.createElement("span");
+        v.textContent = ln.say;
+        row.append(d, v);
+        continue;
+      }
       if (typeof ln === "object" && !Array.isArray(ln)) {
         // PAD-369 (DragonRR): a file's color profile, in one color of its own in every tooltip
         const row = add("tip-l tip-cp");
@@ -329,7 +340,7 @@ export function tip(text, opts) {
   if (typeof text === "object") {
     rich = JSON.stringify(text);
     text = [text.head, ...(text.lines || []).map((l) => (Array.isArray(l) ? l.join(": ")
-      : l && typeof l === "object" ? (l.sec != null ? l.sec : l.li != null ? "• " + l.li
+      : l && typeof l === "object" ? (l.sec != null ? l.sec : l.li != null ? "• " + l.li : l.dot ? l.say
         : Array.isArray(l.bar) ? l.bar.map((p) => p.label).filter(Boolean).join(", ")
         : "Color profile: " + l.profile) : l))]
       .filter(Boolean).join("\n");

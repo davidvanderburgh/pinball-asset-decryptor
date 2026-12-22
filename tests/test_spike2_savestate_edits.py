@@ -332,3 +332,55 @@ def test_a_containers_tmpfs_dev_binds_are_externals_like_devtmpfs():
         out = subprocess.run(["bash", "-s"], input=script.encode("utf-8"),
                              stdout=subprocess.PIPE, timeout=30)
         assert out.stdout.decode().strip() == want[mp], (mp, out.stdout)
+
+
+# --- PAD-2281: a rig whose folder is on a disk of its own ------------------
+# The mounts of the real failing load (rig 2 on the data disk): the restore's
+# clean-up swept /mnt/wsl/paddata, which took the rig's rootfs with it, and
+# criu died with "Unable to mount .../padslots/2/root ... No such file".
+SWEEP_MI = """\
+1 0 0:1 / / rw - ext4 /dev/sdc rw
+2 1 0:2 / /mnt/wsl rw - tmpfs none rw
+3 2 0:3 / /mnt/wsl/paddata rw - ext4 /dev/sdg rw
+4 3 0:4 / /mnt/wsl/paddata/spike2/padslots/2/root rw - overlay overlay rw
+5 3 0:5 / /mnt/wsl/paddata/spike2/padslots/2/card/my\\040card rw - fuse f rw
+6 3 0:6 / /mnt/wsl/paddata/spike2/padslots/1/root rw - overlay overlay rw
+7 1 0:7 / /mnt/c rw - 9p C: rw
+8 1 0:8 / /mnt/edits rw - ext4 /dev/sdh rw
+9 1 0:9 / /mnt/wslg rw - tmpfs none rw
+"""
+
+
+@pytest.mark.skipif(not HAS_BASH, reason="needs bash")
+@pytest.mark.parametrize("root,is_mount", [
+    ("/mnt/wsl/paddata/spike2/padslots/2/root", True),   # a numbered rig
+    ("/mnt/wsl/paddata/spike2/spike2root", False),       # rig 0: a plain folder
+])
+def test_the_sweep_keeps_the_disk_a_kept_path_lives_on(root, is_mount):
+    text = src("restorestate.sh").replace("\r", "")
+    head = 'cat > "$NSCLEAN" <<EOF\n'
+    body = text[text.index(head) + len(head):]
+    body = body[:body.index("\nEOF\n")]
+    # up to the end of the sweep loop: what follows needs a real namespace
+    body = body[body.index("awk "):body.index("\ndone\n", body.index("umount -l")) + 6]
+    base = "/mnt/wsl/paddata/spike2/padslots/2"
+    script = "\n".join([
+        "set -u", "d=$(mktemp -d)", "trap 'rm -rf $d' EXIT",
+        "cat > $d/mi <<'MI'", SWEEP_MI + "MI",
+        "echo /mnt/edits/set > $d/keep",
+        "umount() { echo \"GONE $2\"; }",
+        "R='%s'; NSKEEP=$d/keep" % root,
+        "PAD_NS_KEEP='%s/card/my card'" % base,
+        "PAD_NS_KEEP_ROOT='%s'" % (root if is_mount else ""),
+        "eval \"$(cat <<EOF", body.replace("/proc/self/mountinfo", "$d/mi"),
+        "EOF", ")\"", ""])
+    out = subprocess.run(["bash", "-s"], input=script.encode(), stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, timeout=60)
+    gone = [x[5:] for x in out.stdout.decode().splitlines() if x.startswith("GONE ")]
+    assert not out.stderr.strip(), out.stderr
+    for kept in ("/mnt/wsl/paddata", "/mnt/wsl", "/mnt/edits", base + "/card/my card"):
+        assert kept not in gone, (kept, gone)
+    # and it still clears what nothing kept needs
+    assert {"/mnt/c", "/mnt/wslg", "/mnt/wsl/paddata/spike2/padslots/1/root"} <= set(gone)
+    if is_mount:
+        assert root not in gone

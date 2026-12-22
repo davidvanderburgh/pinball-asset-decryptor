@@ -13,6 +13,7 @@ class WhisperWorkerError(RuntimeError):
 
 class WhisperWorker:
     error_type = WhisperWorkerError
+    name = "Whisper worker"         # what an error message calls it
 
     def __init__(self, module, flag, *args):
         executable = sys.executable
@@ -45,10 +46,10 @@ class WhisperWorker:
             line = self.process.stdout.readline()
             if not line:
                 status = self.process.wait()
-                raise self.error_type(f"Whisper worker exited with status {status}")
+                raise self.error_type(f"{self.name} exited with status {status}")
             reply = json.loads(line)
         except (OSError, ValueError) as exc:
-            raise self.error_type(f"Could not read from the Whisper worker: {exc}") from exc
+            raise self.error_type(f"Could not read from the {self.name}: {exc}") from exc
         if "fatal" in reply:
             raise self.error_type(reply["fatal"])
         return reply
@@ -58,7 +59,7 @@ class WhisperWorker:
             self.process.stdin.write(json.dumps(payload) + "\n")
             self.process.stdin.flush()
         except OSError as exc:
-            raise self.error_type(f"Could not send request to the Whisper worker: {exc}") from exc
+            raise self.error_type(f"Could not send request to the {self.name}: {exc}") from exc
         return self._receive()
 
     def transcribe(self, path, **options):

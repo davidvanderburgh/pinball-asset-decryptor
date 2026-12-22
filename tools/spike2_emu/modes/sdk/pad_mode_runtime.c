@@ -16768,6 +16768,13 @@ int pm_challenge_version(unsigned slot, unsigned base, const char *words)
     char w[40];
     if (slot < CHALLENGE_OWN || k >= N_OWN_CHALLENGE || !own_challenge[k].fn || own_challenge[k].by != current) return 0;
     if (!words || !*words) { own_version_of[k] = 0; return 1; }
+    /* Simon (2026-12-22, the battle's tournament: every outcome "must be movable"): the start menu map gave it a place
+     * of its own, so it is an entry there and not a step of the other's */
+    if (own_placed[k] && !own_unused[k]) {
+        own_version_of[k] = 0;
+        say("challenge %u (%s): an entry of its own, where the start menu map puts it", slot, own_challenge[k].name);
+        return 0;
+    }
     if (base < CHALLENGE_OWN || b >= N_OWN_CHALLENGE || b == k || !own_challenge[b].fn
         || own_challenge[b].by != current || own_version_of[b]) return 0;
     challenge_words(w, words);
@@ -43758,6 +43765,7 @@ static void msel_place(const char *p)
             }
             str_copy(own_challenge[k].folder, sizeof own_challenge[k].folder, path, sizeof path);
             own_placed[k] = 1;
+            own_version_of[k] = 0;                          /* Simon (2026-12-22): its own entry (pm_challenge_version) */
             for (f = 0; f < N_OWN_CHALLENGE && own_challenge[f].fn; f++) ;   /* Simon (2026-12-20): its place in */
             own_rank[k] = (unsigned short)(f + 1);                          /* the file's order */
             return;

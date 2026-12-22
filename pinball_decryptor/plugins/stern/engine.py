@@ -15163,6 +15163,7 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edit
                 from .handicap import start_button
                 if not _CPt.load(project):              # PR #103 review: a co-op box may stand on the map, co-op off
                     tree = _PMn.without_coop(tree)
+                tree = _PMn.without_off_battle(project, tree)   # Simon (2026-12-22): nor the battle's, it off
                 try:
                     start = start_button(game_elf)
                 except Exception:                       # noqa: BLE001 - placeholders then let Start through

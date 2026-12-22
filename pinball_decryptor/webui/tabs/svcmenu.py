@@ -395,6 +395,7 @@ class ServiceMenuTab(TabService):
         if not project:
             self.set(project="", menu=None, why="", reading=False, settings=[], real_png="", real_why="")
             return
+        early = not self._game_known(project)
         self.set(project=project, reading=True, settings=self._settings(project), real_png="", real_why="")
 
         def work():
@@ -402,12 +403,24 @@ class ServiceMenuTab(TabService):
                 why, menu = project_menu(project)
             except Exception as e:                      # noqa: BLE001 - said on the page
                 why, menu = "This game's service menu could not be read (%s)." % e, None
-            self.ctx.loop.post(lambda: self._done(rid, why, menu))
+            self.ctx.loop.post(lambda: self._done(rid, why, menu, early))
         threading.Thread(target=work, daemon=True, name="svcmenu-read").start()
 
-    def _done(self, rid, why, menu):
+    @staticmethod
+    def _game_known(project):
+        """False for a renamed card's project until the card's own index has been read."""
+        from ...plugins.stern import mode_project as MP
+        try:
+            card = MP.project_card(project)
+        except Exception:                               # noqa: BLE001 - find_program says why
+            return True
+        return card is None or bool(card.game_dir)
+
+    def _done(self, rid, why, menu, early=False):
         if rid != self._read_id:
             return
+        if early:       # PAD-2261: the settings were listed before the game was known (Spike 3's Co-op Play was refused)
+            self.set(settings=self._settings(self._project()))
         # Simon (2026-12-03, Load layout... left the map as it was): the map keeps its own copy while a change saves, so
         # every reading is sent - stamped with its number - even when it equals the last one sent (a Redo's reading
         # overtaken by a Load's that put the menu back where it was before)

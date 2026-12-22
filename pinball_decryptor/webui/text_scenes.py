@@ -26,6 +26,7 @@ from . import compat
 from .rpc import rpc
 from .scene_mode_layout import ModeLayoutMixin
 from .text_scenes_tree import TreeEditMixin
+from .text_scenes_wipe import SceneWipeMixin
 from ..core import pad_temp
 
 log = logging.getLogger(__name__)
@@ -300,7 +301,7 @@ def glyph_atlas_rel(assets, rel):
 
 from .testcard_tags import TestTagMixin
 
-class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
+class TextScenesService(TestTagMixin, ModeLayoutMixin, SceneWipeMixin, TreeEditMixin):
     ns = "text_scenes"
     _tc_kind = "scene"            # PAD-1279: a scene's TEST tick puts its resting frame on the test card
 
@@ -410,7 +411,7 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
                  sel=None,
                  sort={"col": "#0", "rev": False}, contents=None, item=None,
                  thumb="", detail="", caption="", caption_full="",
-                 frames=[], fps=0, canvas_msg="", can_save=False,
+                 frames=[], orig_frames=[], fps=0, canvas_msg="", can_save=False,
                  screens=[], screen=_ALL_SCREENS, animated=False,
                  fps_choice=_FPS_FROM_FILE, fps_choices=list(_FPS_CHOICES),
                  bg=self._bg, bgs=self._bg_names(), bg_rgb=self._bg_rgb(),
@@ -983,7 +984,7 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
             self._preview_full = None
             self._frames_full = []
             self.set(sel=None, contents=None, item=None, thumb="",
-                     detail="", frames=[], canvas_msg="", can_save=False,
+                     detail="", frames=[], orig_frames=[], canvas_msg="", can_save=False,
                      can_video=False, caption="", caption_full="", screens=[],
                      animated=False)
             return
@@ -995,7 +996,7 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
                             "text": os.path.basename(rel),
                             "info": "double-click: show on Images tab",
                             # PAD-567: the row's own small picture
-                            "thumb": self._item_thumb(rel)}
+                            **self._item_picture(rel)}
                            for _off, rel in sc["images"]]})
         fonts = [{"id": "font::" + table, "text": "%s (%dpx)"
                   % (name or table, px),
@@ -1075,6 +1076,15 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
         """The picture file at *rel* under the project, "" when it is not there."""
         path = os.path.join(self.assets_dir, *rel.split("/"))
         return path if os.path.isfile(path) else ""
+
+    def _item_picture(self, rel):
+        """A Contents row's small picture and its version, which changes with the file (PAD-2282)."""
+        from ..core.thumb_cache import stamp
+        path = self._item_thumb(rel)
+        try:
+            return {"thumb": path, "tv": stamp(os.stat(path)) if path else ""}
+        except OSError:
+            return {"thumb": "", "tv": ""}
 
     # ---- THE LAYERED TEST (Simon, 2026-11-22/26): "a layered test on the TEST CARD - a clip with scenes over it
     # (e.g. Match clip + 0335207f MATCH/digits + 9d578751 score panel)". The scene shown here, the scenes drawn
@@ -1866,7 +1876,7 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
                 + ("" if self._layouts else
                    " This project was extracted before previews existed"
                    " — re-extract with Images enabled to get them."))
-            self.set(frames=[], canvas_msg="no preview for this scene",
+            self.set(frames=[], orig_frames=[], canvas_msg="no preview for this scene",
                      can_save=False, can_video=False, screens=[], animated=False)
             return
         self._set_caption("Drawing…")
@@ -1874,7 +1884,7 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
         # leftover from the previous scene reads as the wrong scene.  A new
         # scene also drops the previous one's screen list.
         self.set(canvas_msg="drawing…", can_save=False, can_video=False, frames=[],
-                 animated=False)
+                 orig_frames=[], animated=False)
         if new_scene:
             self.set(screens=[], screen=_ALL_SCREENS)
         bg = self._bg
@@ -1883,8 +1893,10 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
         text_edits = self._pending_texts(card, layout)
         group = self._screen_index(layout)
         tmp = self._tmpdir()
+        wipe, view = self._wipe_on(card), self._machine_view()
 
         def work():
+            origs = []
             try:
                 if self._fonts is None:
                     from ..plugins.stern import fontrender as fr
@@ -1898,31 +1910,35 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
                         layout, fonts=self._fonts, frame=i, background=bg,
                         colors=colors, group=group,
                         layout_edits=layout_edits, text_edits=text_edits))
+                if wipe:                             # PAD-2298: the same frames, unedited
+                    origs = self._wipe_layout_frames(layout, len(frames), group, bg, view, token)
             except Exception:                        # noqa: BLE001
                 log.exception("scene render")
                 frames = []
             frames = [f for f in frames if f is not None]
-            paths = []
+            paths, orig_paths = [], []
             try:
                 from PIL import Image
-                for i, f in enumerate(frames):
-                    if token != self._token:
-                        return
-                    shown = f.copy()
-                    shown.thumbnail(_DISPLAY_SIZE, Image.LANCZOS)
-                    p = os.path.join(tmp, "s%d_%d.png" % (token, i))
-                    shown.save(p, compress_level=1)
-                    paths.append(p)
+                for name, pics, out in (("s%d_%d.png", frames, paths),
+                                        ("s%d_o%d.png", origs, orig_paths)):
+                    for i, f in enumerate(pics):
+                        if token != self._token:
+                            return
+                        shown = f.copy()
+                        shown.thumbnail(_DISPLAY_SIZE, Image.LANCZOS)
+                        p = os.path.join(tmp, name % (token, i))
+                        shown.save(p, compress_level=1)
+                        out.append(p)
             except Exception:                        # noqa: BLE001
                 log.exception("scene preview frames")
-                paths = []
+                paths, orig_paths = [], []
             self.ctx.loop.post(self._show_preview, token, frames, paths,
-                               layout, group)
+                               layout, group, orig_paths)
 
         threading.Thread(target=work, daemon=True,
                          name="scene-preview").start()
 
-    def _show_preview(self, token, frames, paths, layout, group=None):
+    def _show_preview(self, token, frames, paths, layout, group=None, orig=()):
         from ..plugins.stern import scene_render
         if token != self._token or not self._alive:
             return
@@ -1940,7 +1956,7 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
             self._set_caption(
                 "This scene's layout is known but it could not be drawn "
                 "(a missing image or font in this project folder).")
-            self.set(frames=[], canvas_msg="nothing could be drawn",
+            self.set(frames=[], orig_frames=[], canvas_msg="nothing could be drawn",
                      can_save=False, can_video=False)
             return
         self._preview_full = frames[0]
@@ -1950,7 +1966,7 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
             note += (" Playing the first %d of them — \"Export picture…\" writes"
                      " all %d to MP4." % (len(frames), n_all))
         self._set_caption(note, lead=lead)
-        self.set(frames=paths, canvas_msg="" if paths else
+        self.set(frames=paths, orig_frames=list(orig), canvas_msg="" if paths else
                  "nothing could be drawn", can_save=True, can_video=animated,
                  fps=self._effective_fps(layout))
 
@@ -2651,7 +2667,7 @@ class TextScenesService(TestTagMixin, ModeLayoutMixin, TreeEditMixin):
         self._token += 1
         self._frames_full = []
         self._preview_full = None
-        self.set(frames=[], canvas_msg="", can_save=False, animated=False)
+        self.set(frames=[], orig_frames=[], canvas_msg="", can_save=False, animated=False)
 
     def _rebuild_done(self, state, n, err, msgs):
         if state is not self._rebuild:

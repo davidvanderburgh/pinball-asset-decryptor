@@ -1284,6 +1284,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, VoiceStudioMixin, TabService):
         if rel not in self._by_rel or not self._reveal_now(rel):
             self._select_first_row()
         self._start_change_scan()
+        listed = getattr(self.window, "picks_listed", None)
+        if listed is not None:
+            listed()
         self._probe_metadata_async(scan_id)
         # PAD-1068: the Expression lights songs are this scan's; however long it took
         announce = getattr(self.window, "audio_scanned", None)
@@ -1543,12 +1546,13 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, VoiceStudioMixin, TabService):
         def _drain():
             if self._scan_id != scan_id:
                 return
-            for _ in range(500):
-                try:
-                    rel, info = q.get_nowait()
-                except queue_mod.Empty:
-                    break
-                self._apply_meta(scan_id, rel, info)
+            with self.row_batch("rows"):
+                for _ in range(500):
+                    try:
+                        rel, info = q.get_nowait()
+                    except queue_mod.Empty:
+                        break
+                    self._apply_meta(scan_id, rel, info)
             if not (done.is_set() and q.empty()):
                 self._after(100, _drain)
 
@@ -4226,10 +4230,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, VoiceStudioMixin, TabService):
             elif not on and r in self._cut_rels:
                 self._cut_rels.remove(r)
         self._save_staged_changes()
-        for r in rels:
-            i = self._row_index.get(r)
-            if i is not None:
-                self.patch_item("rows", i, cut=on)
+        at = [self._row_index.get(r) for r in rels]
+        self.patch_items("rows", {i: {"cut": on} for i in at if i is not None})
         if self._current_rel in rels and self._assign.get(self._current_rel):
             self._load_rep_pane(self._current_rel)
         self._memory_soon()

@@ -13,6 +13,7 @@ import { tabLock } from "./core/locks.js";
 import { setLanguage } from "./core/i18n.js";
 import { useNavHistory } from "./core/navhistory.js";
 import { growPage } from "./core/morph.js";
+import { TabSkeleton } from "./core/skeleton.js";
 import { Spike3KeyGuide } from "./core/spike3_guide.js";
 import { ButtonsNeed } from "./core/buttons_need.js";
 import { isPaged, openPlace, pageState } from "./core/subpages.js";
@@ -108,22 +109,26 @@ function applyTheme(theme) {
 
 // ----------------------------------------------------------------- tabs
 const loaded = new Map();          // ns -> component | "error"
-const cssDone = new Set();
+const cssDone = new Map();         // href -> a promise: the sheet is in (or could not be read)
 function loadCss(href) {
-  if (cssDone.has(href)) return;
-  cssDone.add(href);
+  if (cssDone.has(href)) return cssDone.get(href);
   const l = document.createElement("link");
+  const done = new Promise((ok) => { l.onload = l.onerror = ok; });
+  cssDone.set(href, done);
   l.rel = "stylesheet"; l.href = href;
   document.head.appendChild(l);
+  return done;
 }
 loadCss("/static/css/tabs/shellx.css");
 function TabHost({ ns }) {
   const [, force] = useState(0);
   const tabState = useNs(ns);
+  const { tabs } = useNs("shell");
   useEffect(() => {
     if (!ns || loaded.has(ns)) return;
-    import("./tabs/" + ns + ".js").then((mod) => {
-      if (mod.css) loadCss("/static/css/tabs/" + ns + ".css");
+    import("./tabs/" + ns + ".js").then(async (mod) => {
+      // the skeleton gives way to a styled page, never a bare one; a slow stylesheet holds it half a second at most
+      if (mod.css) await Promise.race([loadCss("/static/css/tabs/" + ns + ".css"), new Promise((ok) => setTimeout(ok, 500))]);
       loaded.set(ns, mod.default);
       force((n) => n + 1);
     }).catch((err) => {
@@ -132,15 +137,20 @@ function TabHost({ ns }) {
       force((n) => n + 1);
     });
   }, [ns]);
-  // PAD-2294: a tab that is switched to, or one of its own pages (Play options, Network), fades in and rises into place
-  const at = ns && (tabState.placeholder || loaded.get(ns)) ? ns + "/" + (tabState.sub || "") : "";
-  const was = useRef("");
+  // PAD-2294: a tab that is switched to, or one of its own pages (Play options, Network), fades in and rises into place.
+  // A tab still loading comes in as its skeleton; the page that takes over carries on from there, never from blank.
+  const ready = !!(tabState.placeholder || loaded.get(ns));
+  const at = ns ? ns + "/" + (tabState.sub || "") : "";
+  const was = useRef({});
   useLayoutEffect(() => {
-    if (!at || at === was.current) return;
-    const first = !was.current;
-    was.current = at;
-    if (!first) enterPage(document.querySelector("main.main > .page, main.main > .cpd-shell"));
-  }, [at]);
+    const old = was.current;
+    const now = was.current = { ns, at, ready, anim: old.anim };
+    if (!at || !old.at) return;
+    const takesOver = old.ns === ns && !old.ready;
+    if (takesOver ? !ready || !old.anim : at === old.at) return;
+    now.anim = enterPage(document.querySelector("main.main > .page, main.main > .cpd-shell"));
+    if (takesOver && now.anim) now.anim.currentTime = old.anim.currentTime;
+  }, [at, ready]);
   // the starting screen's ball stays until the first tab has something to show
   useEffect(() => { if (!ns || tabState.placeholder || loaded.get(ns)) dismissPageBoot(); });
   if (!ns) return html`<div class="page"><${Empty} title="Nothing to show" icon="info">This manufacturer has no tabs.<//></div>`;
@@ -148,7 +158,7 @@ function TabHost({ ns }) {
   if (tabState.placeholder) {
     return html`<div class="page"><${Empty} title=${"This tab is not ready"} icon="warn">${tabState.placeholder}<//></div>`;
   }
-  if (!C) return html`<div class="page" data-tab-loading><div class="row page-wait"><${Spinner} /><span class="muted">Loading…</span></div></div>`;
+  if (!C) return html`<${TabSkeleton} key=${ns} ns=${ns} title=${((tabs || []).find((t) => t.ns === ns) || {}).label} />`;
   if (C === "error") return html`<div class="page"><${Empty} title="This tab could not load" icon="error">The details are in the session log.<//></div>`;
   return html`<${C} key=${ns} />`;
 }
@@ -669,7 +679,10 @@ function Elapsed({ started }) {
   return html`<span class="mono muted">${fmtClock(Date.now() / 1000 - started)}</span>`;
 }
 
-function StatusBar({ shell }) {
+// PAD-2283: a running job writes the footer many times a second, so the parts that show it ask for the shell's state
+// themselves.  Handed the Shell's own object, their reads counted as the Shell's and each message redrew the whole page.
+function StatusBar() {
+  const shell = useNs("shell");
   const f = shell.footer || {};
   const running = shell.running;
   const phases = f.phases || [];
@@ -730,7 +743,8 @@ function useTick(running) {
   }, [running]);
 }
 
-function ProgressStrip({ shell }) {
+function ProgressStrip() {
+  const shell = useNs("shell");
   const f = shell.footer || {};
   const running = !!shell.running;
   useTick(running);
@@ -811,11 +825,11 @@ function LogSplit({ open, setOpen, height, setHeight }) {
 }
 
 // Under the status row: the progress strip and the log's Hide / Show.
-function LogHead({ shell, open, setOpen }) {
+function LogHead({ open, setOpen }) {
   const toggle = () => setOpen(!open);
   return html`<div class=${cx("loghead", !open && "closed")}>
     <div class="logbar">
-      <${ProgressStrip} shell=${shell} />
+      <${ProgressStrip} />
       <${Button} kind="ghost" size="sm" cls="logtoggle" onClick=${toggle}
         title=${open ? "Hide the log (the progress stays here)" : "Show the log"}>${open ? "Hide log ▾" : "Show log ▴"}<//>
     </div>
@@ -1788,8 +1802,8 @@ export function Shell() {
           <${LockBanner} shell=${shell} />
           <${KeyLockedPage} shell=${shell}><${TabHost} ns=${shell.tab} /><//>
           <${LogSplit} open=${logOpen} setOpen=${setLogOpen} height=${logH} setHeight=${setLogH} />
-          <${StatusBar} shell=${shell} />
-          <${LogHead} shell=${shell} open=${logOpen} setOpen=${setLogOpen} />
+          <${StatusBar} />
+          <${LogHead} open=${logOpen} setOpen=${setLogOpen} />
           <${LogDrawer} open=${logOpen} height=${logH} setHeight=${setLogH} />
         </main>
       </div>`}

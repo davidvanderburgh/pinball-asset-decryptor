@@ -58,6 +58,9 @@ class ApScreens:
         self.kind = ""
         self.renders = 0
         self._img = ""
+        self.wipe = False       # PAD-2298: the page shows the original too
+        self._orig = None       # the project as it came off the card
+        self._orig_img = ""
         self._samples = {}
         self.dfile = ""         # apiav: the screen file shown
         self.items = []         # apiav: [(node, depth)] of the screen shown
@@ -77,7 +80,7 @@ class ApScreens:
                 ld = p.loading()
                 x, y, w, h = p.bar_rect(ld)
                 st.update({
-                    "img": self._img, "origin": [0, 0], "size": list(p.screen), "screen": list(p.screen),
+                    "img": self._img, "orig_img": self._orig_img, "origin": [0, 0], "size": list(p.screen), "screen": list(p.screen),
                     "pinned": ld["pinned"], "file": ld["file"],
                     "nodes": [{"path": BAR, "name": "Loading bar", "type": "Bar", "box": [x, y, w, h],
                                "shown": True, "movable": True, "resizable": True,
@@ -111,13 +114,13 @@ class ApScreens:
                     "movable": not why, "resizable": not why and p.resizable(n), "fixed": why,
                     "colours": {k: _hex(c) for k, (_, c) in p.colours(n).items()},
                     "text": D.DefsProject.words(a)[:80], "picture": a.get("pathname") if isinstance(a.get("pathname"), str) else ""})
-            st.update({"img": self._img, "origin": [0, 0], "size": [W, H], "screen": [W, H], "nodes": nodes})
+            st.update({"img": self._img, "orig_img": self._orig_img, "origin": [0, 0], "size": [W, H], "screen": [W, H], "nodes": nodes})
         st.update(extra)
         self.tab.set(ap=st)
 
     def close(self):
         self.assets = ""
-        self.proj = None
+        self.proj = self._orig = None
         self.sel = ""
         self.undo = []
         self.tab.set(ap={"on": False})
@@ -151,6 +154,7 @@ class ApScreens:
         elif not same or isinstance(self.proj, D.DefsProject):
             self.page, self.sel, self.undo = "loading", "", []
         self.assets, self.proj, self.error = assets, proj, ""
+        self._orig = None
         self._render()
         self._push()
         return True
@@ -182,10 +186,36 @@ class ApScreens:
                 return g["ids"][0]
         return ""
 
+    def _render_original(self):
+        """The same page as it came off the card, for the wipe (PAD-2298)."""
+        self._orig_img = ""
+        p = self.proj
+        if not self.wipe or p is None:
+            return
+        defs = isinstance(p, D.DefsProject)
+        try:
+            if self._orig is None:
+                self._orig = (D.DefsProject(self.assets, p.game) if defs else A.ApProject(self.assets)).as_original()
+            if defs and self.page in self._orig.by_id:
+                self._orig_img = self._fresh("orig_defs", self._orig.render(self.page)[0])
+            elif not defs and self.page == "loading":
+                self._orig_img = self._fresh("orig_loading", self._orig.render_loading())
+        except Exception as e:                           # noqa: BLE001 - the page itself still shows
+            log.warning("AP screens: no original of %s: %s", self.page, e)
+
+    def set_wipe(self, on):
+        if bool(on) == self.wipe:
+            return
+        self.wipe = bool(on)
+        if self.proj is not None:
+            self._render_original()
+            self._push()
+
     def _render(self):
         p = self.proj
         if p is None:
             return
+        self._render_original()
         try:
             if isinstance(p, D.DefsProject):
                 self.items = []

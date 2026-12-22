@@ -44,7 +44,18 @@ def program(after):
                  "then": [{"op": "score", "points": num(1000)}], "else": []}]}]}
 
 
-def main():
+def shoot_lists(page, out, prefix):
+    for name, option in (("bit_ops_compare", "*"), ("bit_ops_change", "mul")):
+        sel = page.locator("select:has(option[value='%s'])" % option).first
+        sel.scroll_into_view_if_needed()
+        print(name, sel.evaluate("""e => { e.size = e.options.length; e.style.height = "auto"; e.style.minWidth = "104px"; e.parentElement.style.minWidth = "104px";
+            return [...e.options].map(o => o.text).join(" | "); }"""))
+        time.sleep(1)
+        page.screenshot(path=os.path.join(out, "%s_%s.png" % (prefix, name)))
+        sel.evaluate("e => { e.size = 0; e.style.height = ''; e.style.minWidth = ''; e.parentElement.style.minWidth = ''; }")
+
+
+def main(program=program, shoot=shoot_lists):
     sys.stdout.reconfigure(encoding="utf-8")
     repo, out = (os.path.abspath(a) for a in sys.argv[1:3])
     prefix = sys.argv[sys.argv.index("--prefix") + 1] if "--prefix" in sys.argv else "after"
@@ -94,14 +105,7 @@ def main():
             if got_it.count():
                 got_it.first.click()
             time.sleep(2)
-            for name, option in (("bit_ops_compare", "*"), ("bit_ops_change", "mul")):
-                sel = page.locator("select:has(option[value='%s'])" % option).first
-                sel.scroll_into_view_if_needed()
-                print(name, sel.evaluate("""e => { e.size = e.options.length; e.style.height = "auto"; e.style.minWidth = "104px"; e.parentElement.style.minWidth = "104px";
-                    return [...e.options].map(o => o.text).join(" | "); }"""))
-                time.sleep(1)
-                page.screenshot(path=os.path.join(out, "%s_%s.png" % (prefix, name)))
-                sel.evaluate("e => { e.size = 0; e.style.height = ''; e.style.minWidth = ''; e.parentElement.style.minWidth = ''; }")
+            shoot(page, out, prefix)
             browser.close()
     finally:
         webui_shot.stop_all()

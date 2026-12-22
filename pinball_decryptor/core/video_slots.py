@@ -337,7 +337,8 @@ def stage_replacement(slot: VideoSlot, replacement_path: str,
                       cancel_cb=None, byte_budget: Optional[int] = None,
                       match_bitrate: Optional[float] = None,
                       best_quality: bool = False, colour=None,
-                      loop: bool = False, stretch: bool = False):
+                      loop: bool = False, stretch: bool = False,
+                      out: Optional[str] = None):
     """Stage a single replacement over *slot*.
 
     With *no_conversion* set, the replacement is copied through verbatim and
@@ -376,6 +377,9 @@ def stage_replacement(slot: VideoSlot, replacement_path: str,
     speeds a longer one up) to the slot's length (PAD-1232).  Only a
     re-encode can do either; a custom-backend format pads as before.
 
+    *out*, when given, is the file the conversion goes to instead of the
+    slot's own, which is then only read (:mod:`core.convert_ahead`).
+
     Returns ``(ok, detail)`` — on success *detail* summarises the conversions
     applied (may be empty, or note a copy-through); on failure it's an error
     message.
@@ -384,7 +388,8 @@ def stage_replacement(slot: VideoSlot, replacement_path: str,
         return False, "replacement file not found"
 
     rep_ext = os.path.splitext(replacement_path)[1].lower()
-    tmp = slot.abs_path + ".stage" + slot.ext
+    out = out or slot.abs_path
+    tmp = out + ".stage" + slot.ext
     has_backend = backend_for(slot.abs_path) is not None
     # *colour*, the project's colour profile (PAD-305), changes every frame,
     # so a clip that would otherwise be copied through or repackaged is
@@ -478,7 +483,7 @@ def stage_replacement(slot: VideoSlot, replacement_path: str,
                 f"→ {slot.ext}")
 
         _tidy(tmp, os.path.basename(replacement_path))  # Simon (2026-12-04): no hidden personal data on PAD's copy
-        replace_with_retry(tmp, slot.abs_path)
+        replace_with_retry(tmp, out)
         return True, detail
     except (OSError, ValueError) as e:
         if os.path.exists(tmp):
@@ -708,13 +713,29 @@ def _pristine_slot(slot: VideoSlot, orig: Optional[str]) -> VideoSlot:
     return replace(slot, info=info, probed=True)
 
 
-def _staging_items(slots_by_rel, assignments, assets_dir):
+#: :func:`_staging_items`' "ask the project" (None is an answer: no profile)
+_ASK = object()
+
+
+def staging_target(slot: VideoSlot, orig, seconds, size) -> VideoSlot:
+    """*slot* as the clip a conversion has to match: the pristine one, at the
+    length and size asked for."""
+    target = _pristine_slot(slot, orig)
+    if seconds:
+        target = _with_length(target, seconds)
+    if size:
+        target = _with_size(target, size)
+    return target
+
+
+def _staging_items(slots_by_rel, assignments, assets_dir, colour=_ASK):
     """``(colour, chosen, items)`` of a staging pass: the project's colour
     profile (PAD-305), the files profiles ``{rel: Profile}``, and the
     ``[(rel, replacement), ...]`` it stages, in that order."""
     from . import colour_profile, staged_originals
     # the project's colour profile (PAD-305), read once for the whole pass
-    colour = colour_profile.active(assets_dir) if assets_dir else None
+    if colour is _ASK:
+        colour = colour_profile.active(assets_dir) if assets_dir else None
     items = [(rel, rep) for rel, rep in assignments.items()
              if rep and rel in slots_by_rel]
     # The chosen-files profile (PAD-312), baked into the clips switched on;
@@ -1007,11 +1028,8 @@ def stage_replacements(slots_by_rel: Dict[str, VideoSlot],
             say((f"  ✓ {rel}  (already converted from this file — kept)",
                  "success"))
             return True, True, None, lines
-        target = _pristine_slot(slot, orig)
-        if seconds:
-            target = _with_length(target, seconds)
+        target = staging_target(slot, orig, seconds, size)
         if size:
-            target = _with_size(target, size)
             say((f"  {rel}: your clip goes on at {size[0]}x{size[1]}, the "
                  f"most the game shows this slot (its zoom included)",
                  "info"))

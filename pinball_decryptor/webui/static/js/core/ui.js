@@ -760,7 +760,7 @@ export function Table({ columns, rows, rowKey = (r, i) => i, selected, onSelect,
           ? html`<button type="button" onClick=${() => onSort(c.sort)}>${c.label}${sort && sort.key === c.sort ? (sort.desc ? " ▼" : " ▲") : ""}</button>`
           : c.label}${resizable && ci < columns.length - 1 ? html`<span class="col-grip" aria-hidden="true" onMouseDown=${(e) => startResize(e, ci)}></span>` : null}</span>`)}
       </div>` : null}
-      ${n === 0 ? (empty || null) : html`<div ref=${wrap} style=${`height:${n * rowHeight}px;position:relative`}>
+      ${n === 0 ? (typeof empty === "function" ? empty({ columns, template, rowHeight }) : empty || null) : html`<div ref=${wrap} style=${`height:${n * rowHeight}px;position:relative`}>
         ${slice.map((i) => {
           const r = rows[i];
           const id = rowKey(r, i);
@@ -989,5 +989,15 @@ export function fmtClock(sec) {
 export function mediaUrl(path) {
   const t = new URLSearchParams(location.search).get("t") || "";
   return "/media?t=" + encodeURIComponent(t) + "&p=" + encodeURIComponent(path);
+}
+// PAD-2282: a small copy of a picture for a list cell. w, h: the cell's picture in CSS pixels; ver: anything that changes
+// when the file does, where the caller knows it. Asked for at the size the screen draws it (a hi-dpi screen, Zoom),
+// in a few steps so zooming doesn't make a new set each time.
+const THUMB_STEPS = [1, 1.5, 2, 3, 4, 6];
+export function thumbUrl(path, w, h, ver = "") {
+  const px = (window.devicePixelRatio || 1) * (parseFloat(document.documentElement.style.zoom) || 1);
+  const k = THUMB_STEPS.find((x) => x >= px - 0.01) || THUMB_STEPS[THUMB_STEPS.length - 1];
+  return mediaUrl(path).replace("/media?", "/thumb?") + `&w=${Math.ceil(w * k)}&h=${Math.ceil(h * k)}`
+    + (ver ? "&v=" + encodeURIComponent(ver) : "");
 }
 export { call, setField };

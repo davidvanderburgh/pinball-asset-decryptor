@@ -47,8 +47,6 @@
 .dflt .dflt-in.dflt-name { width: 100%; max-width: 260px; }
 .dflt .dflt-tog { min-height: 28px; }
 .dflt .dflt-msg { padding: 6px 2px; }
-.dflt .dflt-loading { padding: 40px 16px; }
-.dflt .dflt-loading .spin { width: 28px; height: 28px; border-width: 3px; }
 
 /* every setting on the image */
 .dflt .dflt-all { height: min(60vh, 560px); min-height: 240px; }

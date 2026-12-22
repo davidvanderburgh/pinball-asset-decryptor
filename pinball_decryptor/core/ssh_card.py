@@ -631,6 +631,25 @@ OFF_TEXT = 'Remote access off: no SSH server and no trusted keys on the card.'
 REC_TEXT = "Flight recorder on: the game's switches, coils and board faults are kept for Grab logs."
 
 
+def _in_place(output, start, size, config):
+    """PAD-2274: whether the flight recorder is on, when the card already carries all that *config* puts on it, so
+    there is nothing to write (a build that updated the last one in place); None when there is."""
+    from . import remote_buttons
+    with open(output, 'rb') as f, tempfile.TemporaryDirectory(prefix='pad-ssh-') as work:
+        r = Ext4Reader(f, start, size)
+        payload = {}
+        if config['enabled']:
+            l = layout()
+            for name in l['files']:
+                payload[name] = Path(work) / name
+                payload[name].write_bytes(payload_bytes(name, config, l))
+        try:
+            _verify_tree(r, config, payload)
+            return remote_buttons.recorder_in_place(r)
+        except (ExtrasError, Ext4Error, OSError, TypeError):   # TypeError: a missing directory's node is None
+            return None
+
+
 def _apply_ssh(original, output, config, log=None, cancel=None, key_source=None):
     if config is None:
         return ''
@@ -658,8 +677,9 @@ def _apply_ssh(original, output, config, log=None, cancel=None, key_source=None)
         from . import remote_buttons                # PAD-1787: the flight recorder comes with remote access
         prepare.rec = remote_buttons.sync_recorder_rootfs(part, work, cancel)
 
-    prepare.rec = False
-    rewrite_partition(output, start, size, prepare, cancel)
+    prepare.rec = _in_place(output, start, size, config)
+    if prepare.rec is None:
+        rewrite_partition(output, start, size, prepare, cancel)
     text = 'SSH server enabled (key-only, port 22).' if config['enabled'] else OFF_TEXT
     if prepare.rec:
         text += ' ' + REC_TEXT

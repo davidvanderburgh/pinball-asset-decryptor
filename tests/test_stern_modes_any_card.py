@@ -142,8 +142,7 @@ def test_a_card_that_carries_no_mode_keeps_the_update_in_place(tmp_path, monkeyp
     _name_card(gz, "godzilla_pro-1_15_0.raw")
     _a_mode(gz)
     prev["assets"] = str(gz)
-    assert engine.build_update_reason(prev, orig, out, str(gz)) == \
-        "a build that carries modes is built whole"
+    assert engine.build_update_reason(prev, orig, out, str(gz)) is None
 
 
 # ---- the engine's Write ----------------------------------------------------------------------

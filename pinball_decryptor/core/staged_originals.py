@@ -25,6 +25,7 @@ all skip dot-entries / unknown paths) ignore it; :data:`ORIG_DIR`.
 
 import os
 import shutil
+import time
 
 from .checksums import md5_file
 
@@ -88,6 +89,18 @@ def snapshot_path(assets_dir, rel):
     return p if os.path.isfile(p) else None
 
 
+def pristine_path(assets_dir, path):
+    """The file to read for *path* as it came off the card: its snapshot when
+    the project replaced it, else *path* itself."""
+    try:
+        rel = os.path.relpath(path, assets_dir)
+    except ValueError:                                  # another drive
+        return path
+    if rel.split(os.sep)[0] == os.pardir:
+        return path
+    return snapshot_path(assets_dir, rel.replace(os.sep, "/")) or path
+
+
 def snapshot_rels(assets_dir):
     """Set of ``/``-separated rel paths that have a snapshot under ``.orig/``."""
     out = set()
@@ -101,6 +114,19 @@ def snapshot_rels(assets_dir):
             rel = os.path.relpath(os.path.join(dirpath, fn), root)
             out.add(rel.replace(os.sep, "/"))
     return out
+
+
+def _remove_patiently(path):
+    """``os.remove``, given a moment when something is reading the file
+    (Windows refuses then): a preview, a virus scanner, or the conversion of
+    a pick measuring the stock sound (PAD-2278)."""
+    for wait in (0.05, 0.1, 0.2, 0.4):
+        try:
+            os.remove(path)
+            return
+        except PermissionError:
+            time.sleep(wait)
+    os.remove(path)
 
 
 def revert(assets_dir, rel):
@@ -119,7 +145,7 @@ def revert(assets_dir, rel):
     try:
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy2(src, dst)
-        os.remove(src)
+        _remove_patiently(src)
     except OSError:
         return False
     _prune_empty_dirs(os.path.join(assets_dir, ORIG_DIR), os.path.dirname(src))

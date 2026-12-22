@@ -57,8 +57,6 @@
 .aud-flag.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .aud-flag .i { width: 12px; height: 12px; stroke-width: 2.6; }
 .aud-empty { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 40px 20px; color: var(--ink-3); text-align: center; }
-.aud-empty.busy { font-family: var(--cond); font-size: 20px; font-weight: 600; color: var(--ink-2); }
-.aud-empty.busy .spin { width: 20px; height: 20px; flex-basis: 20px; }
 
 /* the two preview panes */
 .aud-card > .ft { padding: 12px 16px 14px; }

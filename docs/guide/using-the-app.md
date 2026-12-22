@@ -341,6 +341,8 @@ Pick a clip for any video slot. A clip that isn't a drop-in is converted
 to the slot's format when you build; transparency is kept where the
 original has it.
 
+- **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
+
 ### What the build does with your clip
 
 The **Convert** column says it before you build:
@@ -443,6 +445,9 @@ lasts until the app closes or another project opens.
 tab, and Write puts it on the card. Which of them you see depends on the
 machine, and each tab's **?** explains its own controls.
 
+- **Wipe on Images:** switch the preview from **Side by side** to **Wipe** to lay your picture over the original, then drag the line.
+- **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
+
 ### Edit pixels (small pictures, Sonic's ring displays)
 
 Right-click a small PNG on the Images tab (up to 256 x 256) and pick **Edit
@@ -539,6 +544,8 @@ card image with every change since the extract, from every session.
 - **Building onto another card** than the project came from asks first,
   and says what the build will and won't carry. To move mods to a new game
   version, use *Transfer Mods to New Version*.
+- **Picks are converted ahead of time.** While the app is idle it converts
+  your picked sounds, clips and pictures, so a build starts sooner.
 - **Modified Files** previews what the build packs. Click a header to
   sort; **Export CSV** saves the list.
 - **Jersey Jack** builds a USB install stick, or writes straight onto the

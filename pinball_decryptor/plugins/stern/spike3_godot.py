@@ -22,9 +22,11 @@ asset tree the rest of the extract reads.  Here:
 
 from __future__ import annotations
 
+import itertools
 import os
 import time
 
+from ...core.extract_feed import NO_FEED
 from . import godot_pck as G
 
 IMAGE_DIR = ("images", "godot")
@@ -55,11 +57,39 @@ def _picture_name(source):
     return source if ext.lower() == ".png" else stem + ext.replace(".", "_") + ".png"
 
 
+def _pack_sub(packs, card_path):
+    """The folders a pack's files go below: its own when there are several."""
+    return () if len(packs) == 1 else (
+        os.path.splitext(os.path.basename(card_path))[0],)
+
+
+def _clips(pack):
+    return [e for e in pack.entries
+            if e.path.lower().endswith(G.VIDEO_EXTS) and G.readable(e)]
+
+
+def clip_rows(packs):
+    """The clips :func:`extract_packs` will write, for
+    :meth:`core.extract_feed.ExtractFeed.expect`."""
+    rows = []
+    for card_path, read in packs:
+        if not G.is_pack(read(0, 4)):
+            continue
+        try:
+            pack = G.parse(read)
+        except G.PckError:
+            continue                       # extract_packs says so
+        where = "/".join(VIDEO_DIR + _pack_sub(packs, card_path))
+        rows += [(where + "/" + e.path, 0.0, e.size) for e in _clips(pack)]
+    return rows
+
+
 def extract_packs(packs, output_dir, want_images=True, want_video=True,
-                  log=None, progress=None, cancel=None):
+                  log=None, progress=None, cancel=None, feed=None):
     """Every picture and clip of the Godot *packs* (``[(card path, read)]``,
-    ``read(offset, n)`` reading the pack) into the project.  Returns
-    ``(pictures, clips)``."""
+    ``read(offset, n)`` reading the pack) into the project, the clips first.
+    Returns ``(pictures, clips)``."""
+    feed = feed or NO_FEED
     log = log or (lambda *a, **k: None)
     progress = progress or (lambda *a, **k: None)
     cancel = cancel or (lambda: False)
@@ -74,24 +104,24 @@ def extract_packs(packs, output_dir, want_images=True, want_video=True,
             log("Godot pack %s: %s; its pictures and clips are not "
                 "extracted." % (card_path, e), "warning")
             continue
-        sub = () if len(packs) == 1 else (
-            os.path.splitext(os.path.basename(card_path))[0],)
+        sub = _pack_sub(packs, card_path)
+        clips = [("vid", e.path, e.path)
+                 for e in (_clips(pack) if want_video else ())]
         jobs = []
         if want_images:
             for entry, source in sorted(G.texture_sources(pack, read).items(),
                                         key=lambda kv: kv[1]):
                 jobs.append(("img", entry, source))
-        if want_video:
-            for e in pack.entries:
-                if e.path.lower().endswith(G.VIDEO_EXTS) and G.readable(e):
-                    jobs.append(("vid", e.path, e.path))
-        if not jobs:
+        total = len(jobs) + len(clips)
+        if not total:
             continue
         log("Godot pack %s: %d picture(s) and clip(s) to extract..."
-            % (card_path, len(jobs)), "info")
+            % (card_path, total), "info")
+        clip_dir = "/".join(VIDEO_DIR + sub) + "/"
         skipped = 0
         taken = set()
-        for i, (kind, entry, source) in enumerate(jobs):
+        for i, (kind, entry, source) in enumerate(itertools.chain(
+                feed.in_order(clips, lambda job: clip_dir + job[2]), jobs)):
             if cancel():
                 return n_img, n_vid
             e = pack.by_path[entry]
@@ -117,7 +147,7 @@ def extract_packs(packs, output_dir, want_images=True, want_video=True,
                 rel = "/".join(VIDEO_DIR[1:] + sub) + "/" + source
                 out = os.path.join(output_dir, VIDEO_DIR[0], *rel.split("/"))
                 os.makedirs(os.path.dirname(out), exist_ok=True)
-                with open(out, "wb") as f:
+                with open(out + ".part", "wb") as f:
                     off, left = e.offset, e.size
                     while left:
                         b = read(off, min(left, 4 << 20))
@@ -126,9 +156,11 @@ def extract_packs(packs, output_dir, want_images=True, want_video=True,
                         f.write(b)
                         off += len(b)
                         left -= len(b)
+                os.replace(out + ".part", out)
+                feed.landed(VIDEO_DIR[0] + "/" + rel, final=True)
                 vid_rows.append((rel, card_path, entry))
                 n_vid += 1
-            progress(i + 1, len(jobs), "Godot %d/%d" % (i + 1, len(jobs)))
+            progress(i + 1, total, "Godot %d/%d" % (i + 1, total))
         if skipped:
             log("Godot pack %s: %d texture(s) are not pictures PAD can "
                 "rebuild (GPU-compressed), left out." % (card_path, skipped),

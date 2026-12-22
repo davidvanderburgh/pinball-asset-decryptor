@@ -126,6 +126,24 @@ class ImageSound:
         self.records = self._parse_directory(dir_bytes)
 
     @classmethod
+    def from_file(cls, fh, filesize=None):
+        """The view of the open binary file *fh* (a container still on its
+        card), its sounds not read."""
+        if filesize is None:
+            filesize = fh.seek(0, 2)
+        fh.seek(0)
+        hdr = fh.read(HEADER_SIZE)
+        if len(hdr) < HEADER_SIZE:
+            raise ValueError("file too small to be an image.bin container")
+        md_off = struct.unpack_from("<Q", hdr, MD_OFF_FIELD)[0]
+        count = struct.unpack_from("<I", hdr, COUNT_FIELD)[0]
+        directory = b""
+        if md_off + RECORD_SIZE * count <= filesize:
+            fh.seek(md_off)
+            directory = fh.read(RECORD_SIZE * count)
+        return cls.from_parts(hdr, directory, filesize)
+
+    @classmethod
     def from_parts(cls, hdr: bytes, dir_bytes: bytes, filesize: int,
                    path: str = "") -> "ImageSound":
         """The view from the container's header and directory bytes alone
@@ -214,6 +232,39 @@ def wav_name(img: "ImageSound", rec: SoundRecord, duration_names=False) -> str:
 _OLD_IDX_WAV = re.compile(r"^(?:\d+m\d+s\d+ - )?idx\d+(?: - .*)?\.wav$", re.IGNORECASE)
 
 
+def sound_file_name(img, rec, stem=None, duration_names=False):
+    """The WAV *rec* of the container *img* comes out as: :func:`wav_name`, or
+    ``<stem>_NNNN.wav`` for a music bank."""
+    if stem:
+        return "%s_%04d.wav" % (stem, rec.index)
+    return wav_name(img, rec, duration_names)
+
+
+def clear_old(out_dir, stem=None):
+    """Remove the WAVs an earlier extract of this container left in *out_dir*."""
+    lead = (stem + "_").lower() if stem else "idx"
+    for name in os.listdir(out_dir):
+        low = name.lower()
+        if (low.startswith(lead) and low.endswith(".wav")) or (
+                not stem and _OLD_IDX_WAV.match(name)):
+            try:
+                os.remove(os.path.join(out_dir, name))
+            except OSError:
+                pass
+
+
+def write_pcm(path, rec, pcm):
+    """The samples *pcm* of *rec* as the WAV *path*."""
+    if len(pcm) != rec.body_bytes:
+        raise ValueError("record %d: short read (%d of %d bytes)"
+                         % (rec.index, len(pcm), rec.body_bytes))
+    with wave.open(path, "wb") as w:
+        w.setnchannels(rec.channels)
+        w.setsampwidth(SAMPLE_WIDTH)
+        w.setframerate(SAMPLE_RATE)
+        w.writeframes(pcm)
+
+
 def decode_container(path, out_dir, progress=None, cancel=None, stem=None,
                      duration_names=False):
     """Decode every sound in the image.bin at *path* to ``out_dir/idxNNNN.wav``.
@@ -230,15 +281,7 @@ def decode_container(path, out_dir, progress=None, cancel=None, stem=None,
     img = ImageSound(path)
     img.validate()
     os.makedirs(out_dir, exist_ok=True)
-    lead = (stem + "_").lower() if stem else "idx"
-    for name in os.listdir(out_dir):
-        low = name.lower()
-        if (low.startswith(lead) and low.endswith(".wav")) or (
-                not stem and _OLD_IDX_WAV.match(name)):
-            try:
-                os.remove(os.path.join(out_dir, name))
-            except OSError:
-                pass
+    clear_old(out_dir, stem)
     total = img.count
     seconds = 0.0
     mono = 0
@@ -248,16 +291,8 @@ def decode_container(path, out_dir, progress=None, cancel=None, stem=None,
                 cancel()
             fh.seek(r.offset)
             pcm = fh.read(r.body_bytes)
-            if len(pcm) != r.body_bytes:
-                raise ValueError("record %d: short read (%d of %d bytes)"
-                                 % (r.index, len(pcm), r.body_bytes))
-            fname = ("%s_%04d.wav" % (stem, r.index) if stem
-                     else wav_name(img, r, duration_names))
-            with wave.open(os.path.join(out_dir, fname), "wb") as w:
-                w.setnchannels(r.channels)
-                w.setsampwidth(SAMPLE_WIDTH)
-                w.setframerate(SAMPLE_RATE)
-                w.writeframes(pcm)
+            write_pcm(os.path.join(out_dir, sound_file_name(
+                img, r, stem, duration_names)), r, pcm)
             seconds += r.duration_s
             mono += r.channels == 1
             if progress:

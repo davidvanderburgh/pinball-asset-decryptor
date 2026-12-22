@@ -14,6 +14,7 @@ derive every sound's keystream, then decode/re-encode.
 import os
 import shutil
 import tempfile
+import time
 import re
 
 from ...core.checksums import generate_checksums
@@ -1363,8 +1364,8 @@ class Spike1ExtractPipeline(BasePipeline):
     """Decode every sound in a Spike 1 card image (.iso) to a per-sound WAV,
     and every DMD picture, font glyph and animation frame to a PNG."""
 
-    PHASES = ("Detect", "Locate partitions", "Decode audio",
-              "Decode pictures", "Checksums")
+    PHASES = ("Detect", "Locate partitions", "Decode pictures",
+              "Decode audio", "Checksums")
 
     def __init__(self, input_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb,
@@ -1416,7 +1417,7 @@ class Spike1ExtractPipeline(BasePipeline):
                 phase=self._set_phase,
                 duration_names=self.duration_names,
                 do_text=flags["do_text"],
-                do_images=flags["do_images"])
+                do_images=flags["do_images"], feed=self.feed)
         except spike1.Spike1Error as e:
             raise PipelineError("Decode audio", str(e))
         self._check_cancel()
@@ -1663,7 +1664,7 @@ class SamExtractPipeline(BasePipeline):
                 self.input_path, self.output_dir, log=log,
                 progress=self._progress,
                 cancel=lambda: self._cancelled,
-                duration_names=self.duration_names)
+                duration_names=self.duration_names, feed=self.feed)
         except sam_audio.SamAudioCancelled:
             self._cancelled = True
             self._check_cancel()   # raises PipelineError("Cancelled", ...)
@@ -1703,8 +1704,11 @@ class SamExtractPipeline(BasePipeline):
         result["text"] = 0
         if data is not None:
             from . import sam_text
+            since = time.time()
             result["text"] = sam_text.extract_text(data, self.output_dir,
                                                    log)
+            self.feed.landed_tree("text", final=True, since=since)
+            self.feed.kind_done("text")
         return result
 
     def _run(self):
@@ -1758,6 +1762,10 @@ class SamExtractPlusCapturePipeline(BasePipeline):
         sounds = SamExtractPipeline(
             self.input_path, self.output_dir, self._log, self._set_phase,
             self._progress, lambda ok, msg: None)
+        # the capture draws more pictures and clips after these: their tabs
+        # open at its end
+        self.feed.hold("images", "video")
+        sounds.set_feed(self.feed)
         self._inner = sounds
         result = sounds._extract()
         self._inner = None

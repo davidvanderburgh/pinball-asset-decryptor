@@ -273,6 +273,13 @@ function PreviewDialog({ b, side, index, start = "fight", onClose }) {
   <//>`;
 }
 
+// PAD-2257: the word the helper text names a color by; empty, the color's own name, shown in the empty box
+function ColorWord({ b, value, auto, path, title }) {
+  return html`<span class="small muted" style="margin-left:10px">Color word</span>
+    <${Field} sm cls="bt-colorword" width=${130} value=${value} maxLength=${b.color_word_max || 16} placeholder=${auto}
+      title=${title} onCommit=${(v) => { if (v !== value) set(path, v); }} />`;
+}
+
 export function FightersDialog({ b, onClose }) {
   const [side, setSide] = useState(0);
   const [preview, setPreview] = useState(-1);
@@ -318,6 +325,8 @@ export function FightersDialog({ b, onClose }) {
             class=${cx("bt-swatch", (f.color || "").toLowerCase() === c.value && "on")} style=${`background:${c.value}`}
             title=${`${c.label}. These 12 colors stay easy to tell apart on the playfield inserts, even side by side.`}
             onClick=${() => set(at(i, "color"), c.value)}></button>`)}
+          <${ColorWord} b=${b} value=${f.color_word || ""} auto=${((b.color_names || [])[side] || [])[i]} path=${at(i, "color_word")}
+            title="The word the helper text uses for this fighter's color. Leave it empty to use the name shown." />
         </div>
         <div class="row" style="gap:6px;margin-top:4px">
           <${Field} sm width=${150} value=${f.ability.name} maxLength=${16} title="The ability's name, as the screen shows it."
@@ -430,6 +439,18 @@ function ExtrasCard({ b, onAllies }) {
 function ColorsCard({ b }) {
   const c = b.cfg;
   const max = b.helper_max || 40;
+  const tok = b.color_token || "{COLOR}";
+  const example = `SHOOT FOR ${tok} SHOTS`;
+  const messages = [c.helper[0], c.helper[1] || c.helper[0]].map((m) => (m || "").replace(/\{\s*colou?r\s*\}/gi, tok));
+  const first = (k) => c.fighters[k][0] || {};
+  const word = (k) => (c.simple_on ? (c.simple_words || [])[k] || (b.simple_names || [])[k]
+    : first(k).color_word || ((b.color_names || [])[k] || [])[0]) || "";
+  // the box's own text, not the saved message: a click right after typing gets here before the edit is back
+  const addColor = (k, e) => {
+    const v = e.currentTarget.closest(".bt-helper").querySelector("input").value.trim();
+    const next = v ? `${v} ${tok}` : example;
+    if (next.length <= max) set(`helper.${k}`, next);
+  };
   return html`<${Card} cls="po-opt goto-battle-colors" title="Simplified colors and helper text">
     <${Check} checked=${c.simple_on} wrap label="Simplified colors"
       title="Gives each player one color for the whole battle, whichever fighter they pick. Names, borders, bars, allies and lit shots all use it. The card gets a Battle Simple Colors row in the operator menu (On by default). Off: each fighter's own color."
@@ -442,6 +463,8 @@ function ColorsCard({ b }) {
         class=${cx("bt-swatch", (c.simple_colors[k] || "").toLowerCase() === p.value && "on")} style=${`background:${p.value}`}
         title=${`${p.label}. These 12 colors stay easy to tell apart on the playfield inserts, even side by side.`}
         onClick=${() => set(`simple_colors.${k}`, p.value)}></button>`)}
+      <${ColorWord} b=${b} value=${(c.simple_words || [])[k] || ""} auto=${(b.simple_names || [])[k]} path=${`simple_words.${k}`}
+        title=${`The word the helper text uses for player ${k + 1}'s color. Leave it empty to use the name shown.`} />
     </div>`) : null}
     ${c.simple_on && (b.one_colour || []).length ? html`<p class="hint">Shots with inserts of one fixed color keep that color.</p>` : null}
     <${Check} checked=${c.helper_on} wrap label="Helper text"
@@ -449,12 +472,19 @@ function ColorsCard({ b }) {
       onChange=${(v) => set("helper_on", v)} />
     ${c.helper_on ? [0, 1].map((k) => html`<div class="row bt-helper" key=${k} style="gap:8px;margin-top:4px">
       <span class="small muted">Player ${k + 1}</span>
-      <${Field} sm width=${300} value=${c.helper[k]} maxLength=${max} placeholder=${k ? "Same as player 1" : "SHOOT FOR GREEN SHOTS"}
+      <${Field} sm width=${300} value=${c.helper[k]} maxLength=${max} placeholder=${k ? "Same as player 1" : example}
         title=${k ? "Player 2's message. Leave it empty to show player 1's." : "Player 1's message, shown as you type it."}
         onCommit=${(v) => { if (v !== c.helper[k]) set(`helper.${k}`, v); }} />
+      <${Button} size="xs" kind="ghost" icon="plus" disabled=${c.helper[k].length + tok.length + 1 > max}
+        title="Adds the player's color to the end of the message. The machine shows the color word there."
+        onClick=${(e) => addColor(k, e)}>Insert color<//>
+      ${messages[k].includes(tok) ? html`<span class="small muted bt-helper-eg">${first(k).name && !c.simple_on
+        ? `With ${first(k).name}: ` : "Shows: "}${messages[k].split(tok).join(word(k))}</span>` : null}
     </div>`) : null}
-    ${c.helper_on && !c.simple_on ? html`<p class="hint">Fighters keep their own colors, so a message that names one only fits
-      with Simplified colors on.</p>` : null}
+    ${c.helper_on ? html`<p class="hint">${tok} in a message becomes the color word of the player's fighter. While simplified
+      colors are on, it becomes the player's simplified color word.</p>` : null}
+    ${c.helper_on && !c.simple_on && messages.some((m) => m && !m.includes(tok)) ? html`<p class="hint">A message
+      without ${tok} stays the same whichever fighter is picked.</p>` : null}
   <//>`;
 }
 

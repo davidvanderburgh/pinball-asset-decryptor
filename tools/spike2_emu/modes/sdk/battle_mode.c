@@ -68,7 +68,8 @@ struct fighter { unsigned rgb; char kind[10]; unsigned value; int autofire; char
                  unsigned size;                 /* round 11: its own size, % of the battle's (0 = 100) */
                  unsigned hold_ms; int shake;     /* round 11: its special move's least time on screen, its shake */
                  unsigned own;                    /* round 20: its own colour (rgb is the player's with simple colours) */
-                 char spic[12]; };                /* ... and its drawn card in the player's colour ("" none) */
+                 char spic[12];                   /* ... and its drawn card in the player's colour ("" none) */
+                 char cword[68]; };               /* PAD-2257: the word for its colour in the helper text */
 /* a fighter's own animation (PAD-2078 round 2): a sheet of frames on the set, cols across */
 enum { A_IDLE, A_HIT, A_SPECIAL, A_HURT, A_N };     /* round 10: A_HURT, the owner's picture as it is hit */
 struct anim { char pic[16]; unsigned fw, fh, cols, n, fps, loop; };
@@ -134,6 +135,7 @@ static struct {
     int tourney_on;                          /* round 18: "tournament on" - the start menu offers the tournament too */
     int simple_on; unsigned simple[2];       /* round 20: "simple <rgb1> <rgb2>" - one colour for all of a player's */
     char helper[2][164];                     /* round 20: "helper <side> <words>" - the message under each name */
+    char simple_word[2][68];                 /* PAD-2257: "simpleword <side> <word>" - the word for simple[side] */
 } cfg;
 /* round 19 (DoomWalrus666: "all the game elements can be set differently for tournament setup"): the numbers a fight
  * plays by, a set for the normal battle and one for the tournament ("tour <line>" lines in battle.cfg; with none, the
@@ -449,6 +451,15 @@ static void parse(void)
             unsigned k;
             s = word(s, w, sizeof w); k = (unsigned)num(w);
             if (k >= 1 && k <= 2) field(s, cfg.helper[k - 1], sizeof cfg.helper[0]);
+        } else if (s_eq(w, "cword")) {     /* PAD-2257: cword <side> <fighter> <word>, its colour's word */
+            unsigned k, i;
+            s = word(s, w, sizeof w); k = (unsigned)num(w);
+            s = word(s, w, sizeof w); i = (unsigned)num(w);
+            if (k >= 1 && k <= 2 && i >= 1 && i <= NF) field(s, cfg.f[k - 1][i - 1].cword, sizeof cfg.f[0][0].cword);
+        } else if (s_eq(w, "simpleword")) {    /* PAD-2257: simpleword <side> <word> */
+            unsigned k;
+            s = word(s, w, sizeof w); k = (unsigned)num(w);
+            if (k >= 1 && k <= 2) field(s, cfg.simple_word[k - 1], sizeof cfg.simple_word[0]);
         } else if (s_eq(w, "outline")) {   /* round 16: outline <rgb> */
             word(s, w, sizeof w); cfg.outline = (unsigned)num64(w) & 0xffffffu;
         } else if (s_eq(w, "fsound")) {    /* round 16: fsound <side> <fighter> special|win|pick <cue> */
@@ -601,6 +612,31 @@ static unsigned long in_phase(void) { return now_ms() - b.t0; }
 static void phase(int p) { b.phase = p; b.t0 = now_ms(); }
 
 static struct fighter *fig(int side) { return &cfg.f[side][b.pick[side] < cfg.nf[side] ? b.pick[side] : 0]; }
+/* PAD-2257 (DoomWalrus666: "have the text name the color itself"): player *s*'s helper message, every {COLOR} in it
+ * the word for the colour they play in now - the picked fighter's, or their simplified one while the operator has the
+ * simple colours on. A colour with no word leaves no gap; a message too long for *out* ends at a whole character. */
+#define HELPER_CAP 512
+static const char *helper_text(int s, char *out, unsigned cap)
+{
+    static const char tok[] = "{COLOR}";
+    const char *m = cfg.helper[s], *c = b.simple ? cfg.simple_word[s] : fig(s)->cword;
+    unsigned n = 0, k;
+    while (*m) {
+        for (k = 0; tok[k] && m[k] == tok[k]; k++) ;
+        if (!tok[k]) {
+            const char *p = c;
+            m += k;
+            if (!*c && *m == ' ' && (!n || out[n - 1] == ' ')) m++;
+            while (*p && n + 1 < cap) out[n++] = *p++;
+            if (*p) { m = p; break; }
+        } else if (n + 1 < cap) out[n++] = *m++;
+        else break;
+    }
+    if (*m) while (n && ((unsigned char)*m & 0xc0) == 0x80) { m--; n--; }      /* cut inside a character: drop it */
+    while (n && out[n - 1] == ' ') n--;
+    out[n] = 0;
+    return out;
+}
 
 /* round 16 (DoomWalrus666: "allow for each character to have a sound that plays during their special move and during
  * victory"): the owner's sound of player *s*'s fighter, 0 its special move, 1 its victory, 2 (round 17) its pick */
@@ -1136,6 +1172,12 @@ static void round_begin(void)
     light();
     phase(P_ROUND);
     pm_log("battle: round %d - %u s, %s lit", b.round + 1, r->secs, r->lit);
+    if (b.helper) {                                /* PAD-2257: what each player reads this round */
+        char t[HELPER_CAP];
+        int k;
+        for (k = 0; k < 2; k++)
+            if (cfg.helper[k][0]) pm_log("battle: player %d helper text: %s", k + 1, helper_text(k, t, sizeof t));
+    }
     if (r->swap)
         pm_log("battle: round %d - shots 0x%llx swap every %u s, player %d first", b.round + 1,
                (unsigned long long)r->swap, r->swap_secs, b.swap_who + 1);
@@ -1966,10 +2008,16 @@ static void draw_helper(int s)
 {
     float size, tx = s ? SW - 104 : 104, cx = s ? SW - 88 : 88, cy;
     unsigned pw = 0, ph = 0;
-    int k;
-    if (!cfg.helper[s][0]) return;
-    size = fit(cfg.helper[s], 26, 366, 13);
-    rtext(cfg.helper[s], tx, 130, size, s ? PM_ALIGN_RIGHT : PM_ALIGN_LEFT, PM_RGB(255, 255, 255), PM_RGB(0, 0, 0), 1, 5.3f);
+    int k, n = 1;
+    char t[HELPER_CAP], ln[WRAP_LINES][96];
+    if (!helper_text(s, t, sizeof t)[0]) return;
+    size = fit(t, 26, 366, 13);
+    if (size < RIM_LEAST && (n = wrap(t, RIM_LEAST, 366, ln, 2)) == 2) {     /* PAD-2257: long with its word: two lines */
+        size = RIM_LEAST;
+        for (k = 0; k < 2; k++)
+            rtext(ln[k], tx, 124 + 18 * (float)k, size, s ? PM_ALIGN_RIGHT : PM_ALIGN_LEFT, PM_RGB(255, 255, 255),
+                  PM_RGB(0, 0, 0), 1, 5.3f);
+    } else rtext(t, tx, 130, size, s ? PM_ALIGN_RIGHT : PM_ALIGN_LEFT, PM_RGB(255, 255, 255), PM_RGB(0, 0, 0), 1, 5.3f);
     if (!pic_dot || !pm_gfx_picture_size(pic_dot, &pw, &ph) || !pw || !ph) return;
     cy = 130 + size * 0.56f;
     for (k = 0; k < 2; k++) {                      /* its black rim, then the player's colour */

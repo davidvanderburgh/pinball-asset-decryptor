@@ -39,6 +39,7 @@ class LiveExtractMixin:
     _live_quiet_id = None       # ... and this is that scan's id
     _live_reload = False        # its end reads the saved picks again
     _live_job = None
+    _live_early = False         # the list was read before the run gave its own
     _live_opening = False       # the first scan for this run is under way
 
     # -- asked by the tab ---------------------------------------------------
@@ -89,6 +90,10 @@ class LiveExtractMixin:
         if feed is not None:
             waiting = {r.rel for r in feed.rows(self.LIVE_KIND) if r.waiting}
             self._live_restored = feed.restored
+        # read before the run said what it will write (the locked tab was
+        # clicked): an earlier Extract's files, to be read again once it has
+        self._live_early = (feed is not None
+                            and self.LIVE_KIND not in feed.open_kinds())
         for s in slots:
             if getattr(s, "planned", False) and s.rel_path not in waiting:
                 self._live_filled(s)
@@ -153,6 +158,10 @@ class LiveExtractMixin:
             return
         if not self._live_dir():
             self._live_open()
+            return
+        if self._live_early:
+            self._live_early = False
+            self._live_again(reload=True)
             return
         if feed.restored != self._live_restored:
             self._live_restored = feed.restored

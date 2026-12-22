@@ -148,6 +148,43 @@ def test_what_the_card_brings_back_joins_a_pick_made_meanwhile(live, tmp_path):
     assert _wait(w, lambda: set(w.window.service("audio")._assign) == {A, B})
 
 
+def test_a_look_at_the_folder_that_outlasts_the_start_of_a_second_extract(
+        tmp_path, monkeypatch):
+    """The tab was reading the folder as the run began, and shows the earlier
+    Extract's files.  The run lists the same names, so none of them is new:
+    they are all still to come and the list has to be read again."""
+    import threading
+
+    from pinball_decryptor.core import audio_slots
+    folder = str(tmp_path / "proj")
+    for rel in (A, B):
+        _wav(os.path.join(folder, *rel.split("/")), seconds=0.3)
+    checksums.generate_checksums(folder)
+    real = audio_slots.scan_audio_slots
+    reading, go_on = threading.Event(), threading.Event()
+
+    def slow(*a, **k):
+        slots = real(*a, **k)
+        reading.set()
+        go_on.wait(20)
+        return slots
+
+    with web_app(tmp_path, mfr="stern", era="spike2") as w:
+        monkeypatch.setattr(audio_slots, "scan_audio_slots", slow)
+        w.run(lambda: w.window.write_assets_var.set(folder))
+        w.call("ui.select_tab", "audio")
+        assert reading.wait(20)
+        run = Run(w, folder)
+        tab = w.window.service("audio")
+        assert _wait(w, lambda: tab._live_feed is run.feed)
+        go_on.set()
+        assert _wait(w, lambda: not w.state("audio")["scanning"])
+        run.feed.expect("audio", [(A, 2.0, 0), (B, 3.0, 0)])
+        assert _wait(w, lambda: len(_rows(w)) == 2
+                     and all(r.get("w") for r in _rows(w).values())), _rows(w)
+        run.feed.finish(False)
+
+
 def test_the_video_tab_lists_waiting_clips_and_takes_a_pick(tmp_path):
     with web_app(tmp_path, mfr="stern", era="spike2") as w:
         run = Run(w, str(tmp_path / "proj"))

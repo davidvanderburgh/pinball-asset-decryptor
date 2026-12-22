@@ -104,14 +104,20 @@ def card_form(card_text, replacement):
     import re
     if rep == escape_cell(card_text):
         return card_text
-    # the padding: 3 or more spaces at an end, or a last line of nothing but spaces
+    # the padding: 3 or more spaces at an end, a last line of nothing but spaces, or (PAD-2309)
+    # spaces round any of the lines; a replacement read back off such a card has their run too
     core = re.sub(r"^ {3,}|(?:\n +| {3,})$", "", card_text)
-    if core != card_text and core.strip():
+    if core.strip() and (core != card_text or re.search(r"^ | \n|\n | $", core)
+                         or re.search(r"\S {3,}\S", rep)):
+        core = "\n".join(ln.strip(" ") for ln in core.split("\n"))
         words = rep.strip(" ")
         if not words:
             return rep
         at = rep.index(words)
-        return rep[:at] + card_form(core, words) + rep[at + len(words):]
+        tail = rep[at + len(words):]
+        words = re.sub(" {2,}", " ", words)
+        if core != card_text or words != rep:
+            return rep[:at] + card_form(core, words) + tail
     parts = re.split(r"([ \n])", card_text)
     words_o, seps_o = parts[0::2], parts[1::2]
     words_r = rep.split(" ")

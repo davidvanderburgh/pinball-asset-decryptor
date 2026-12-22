@@ -167,7 +167,9 @@ _TITLE = "GODZILLA\nVS.\nKING GHIDORAH"
 
 
 @pytest.mark.parametrize("card", [_TITLE, " " * 9 + _TITLE + " " * 10, _TITLE + " " * 20,
-                                  _TITLE + "\n" + " " * 8])
+                                  _TITLE + "\n" + " " * 8,
+                                  "  GODZILLA   \n     VS.     \nKING GHIDORAH",   # PAD-2309
+                                  " GODZILLA \nVS.\nKING GHIDORAH"])
 @pytest.mark.parametrize("typed, want", [
     ("GODZILLA VS. MEGALON", "GODZILLA\nVS.\nMEGALON"),
     ("KONG VS. MEGALON", "KONG\nVS.\nMEGALON"),
@@ -185,3 +187,9 @@ def test_a_padded_replacement_keeps_its_own_spaces_and_length():
     card = " " * 9 + _TITLE + " " * 10
     assert tm.card_form(card, tm.escape_cell(card)) == card
     assert tm.card_form(card, "  KONG VS. MEGALON    ") == "  KONG\nVS.\nMEGALON    "
+
+
+def test_a_replacement_read_off_a_padded_card_drops_the_spaces_round_its_lines():
+    """PAD-2309: a transfer from a card a Write padded brings each line's spaces along."""
+    typed = "GODZILLA         VS.         KING GHIDORAH"
+    assert tm.card_form("GODZILLA AND JET JAGUAR\nVS.\nMEGALON AND GIGAN", typed) == _TITLE

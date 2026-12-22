@@ -200,11 +200,27 @@ def test_a_multiline_centred_text_takes_its_padding_as_a_line_under_it():
     words = b"GODZILLA\nVS. BATTRA"
     top = [(1, True, True, False)]
     assert engine._padded_text(words, len(words) + 6, top) == words + b"\n" + b" " * 5
-    # middle/bottom of its box, or scaled to fit: one more line would move it, so split
+    # middle/bottom of its box, or scaled to fit: one more line would move it, so in pairs
+    # round its shortest lines, which leaves every line centred (PAD-2309)
     for looks in ([(1, True, False, False)], [(1, True, True, True)]):
         assert engine._padded_text(words, len(words) + 6, looks) == \
-            b" " * 3 + words + b" " * 3
+            b"  GODZILLA  \n VS. BATTRA "
     assert engine._padded_text(words, len(words), top) == words
+
+
+@pytest.mark.parametrize("room", [1, 2, 7, 19, 40])
+def test_the_padding_of_a_centred_title_moves_none_of_its_lines(room):
+    """PAD-2309: with half the spaces before "GODZILLA" and half after "KING GHIDORAH", the
+    first line drew right of the middle and the last one left of it."""
+    words = b"GODZILLA\nVS.\nKING GHIDORAH"
+    got = engine._padded_text(words, len(words) + room, [(1, True, True, False), (1, True, False, True)])
+    assert len(got) == len(words) + room
+    lines = got.split(b"\n")
+    assert [ln.strip() for ln in lines] == words.split(b"\n")
+    sides = [len(ln) - len(ln.lstrip()) - (len(ln) - len(ln.rstrip())) for ln in lines]
+    assert sorted(sides) == [-(room % 2), 0, 0]               # an odd one out is half a space
+    if room <= 14:                                            # what the two short lines can take
+        assert max(map(len, lines)) == len(b"KING GHIDORAH")
 
 
 def test_the_scene_says_how_each_string_is_aligned():
@@ -290,13 +306,13 @@ def test_write_recentres_a_card_an_older_write_padded(tmp_path):
     assert got == b" " * 13 + b"GODZILLA VS BATTRA" + b" " * 13
 
 
-def _write_repairs(tmp_path, card_text, replacement="", flags=(0, 0)):
+def _write_repairs(tmp_path, card_text, replacement="", flags=(0, 0), tail=(0, 0)):
     """What the Write puts on the card for a centred line it holds as *card_text*."""
     from pinball_decryptor.plugins.stern import radium
     from tests.test_stern_radium import _FakeReader, _apply, _write_tsv
     sc = T.parse(scene())
     text = next(o for o in sc.objects.values() if o.kind == "Text")
-    text.body.update(text=card_text.encode("latin1"), align=1, flags=flags)
+    text.body.update(text=card_text.encode("latin1"), align=1, flags=flags, tail=tail)
     buf = T.serialize(sc)
     assert any(e["text"] == card_text for e in radium.display_texts(buf))
     _write_tsv(tmp_path, [("/g/a.radium", text_manifest.escape_cell(card_text), replacement)])
@@ -318,6 +334,30 @@ def test_the_repair_keeps_a_lines_own_line_breaks(tmp_path):
     assert _write_repairs(tmp_path, split)[0] == split
     got, n = _write_repairs(tmp_path, "\nVS.\nGIGAN" + " " * 8)      # a blank first line is its own
     assert n == 1 and got == " " * 4 + "\nVS.\nGIGAN" + " " * 4
+
+
+def test_a_repaired_title_the_machine_shrinks_to_fit_has_every_line_centred(tmp_path):
+    """PAD-2309, the padded title of a real custom Godzilla card: its breaks were back, but its
+    first line still sat right of the middle and its last left of it.  The next Write of a card
+    built since changes nothing, and an edit of it still finds its breaks."""
+    look = {"flags": (1, 0), "tail": (1, 1)}
+    words = "GODZILLA\nVS.\nKING GHIDORAH"
+    want = engine._padded_text(words.encode(), len(words) + 19, [(1, True, False, True)]).decode()
+    assert all(abs(len(ln) - len(ln.lstrip()) - len(ln) + len(ln.rstrip())) <= 1
+               for ln in want.split("\n"))
+    got, n = _write_repairs(tmp_path, " " * 9 + words + " " * 10, **look)
+    assert (got, n) == (want, 1)
+    assert _write_repairs(tmp_path, want, **look)[0] == want
+    got, _n = _write_repairs(tmp_path, want, "KONG VS. MEGALON", **look)
+    assert [ln.strip() for ln in got.split("\n")] == ["KONG", "VS.", "MEGALON"]
+
+
+def test_scenes_draws_each_line_of_a_padded_title_by_its_words(tmp_path, fonts):
+    words = "GODZILLA\nVS.\nKING GHIDORAH"
+    d = _text(words, (-2, -2, 340, 60), 1, flags=(1, 0))
+    want = _draw(tmp_path, d, fonts)
+    for card in (" " * 9 + words + " " * 10, "   GODZILLA   \n   VS.   \nKING GHIDORAH"):
+        assert np.array_equal(_draw(tmp_path, dict(d, text=card), fonts), want)
 
 
 def test_the_repair_leaves_spaces_on_a_line_of_their_own(tmp_path):

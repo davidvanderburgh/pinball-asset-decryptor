@@ -4418,18 +4418,12 @@ def _old_padding(text):
 
 def _unpadded_lines(card_text):
     """*card_text*, a scene line exactly as the card holds it, without an older Write's
-    padding and with its own line breaks.  Only a first or last line that has words loses
-    its run of spaces: a last line of nothing but spaces is where :func:`_padded_text` hides
-    them under the words, which moves nothing.  Returned as it is when neither end has a
-    run (:func:`_old_padding`) beside its words."""
-    lines = card_text.split("\n")
+    padding and with its own line breaks.  A line of nothing but spaces keeps them: that is
+    where :func:`_padded_text` hides them under (or between) the words, which moves nothing.
+    Returned as it is when neither end has a run of them (:func:`_old_padding`)."""
     if not _old_padding(card_text):
         return card_text
-    if lines[0].strip():
-        lines[0] = lines[0].lstrip(" ")
-    if lines[-1].strip():
-        lines[-1] = lines[-1].rstrip(" ")
-    return "\n".join(lines)
+    return "\n".join(ln.strip(" ") or ln for ln in card_text.split("\n"))
 
 
 def _mode_family_on():
@@ -5658,7 +5652,11 @@ def _padded_text(new_bytes, orig_len, looks=()):
     it: after the words when left-aligned, before them when right-aligned, half on each
     side when centred.  A Text that keeps line breaks, sits at the top of its box and isn't
     scaled to fit it takes them as one more line of spaces under the words instead, which
-    moves no line (centred padding would shift its first and last lines)."""
+    moves no line (centred padding would shift its first and last lines).  Any other centred
+    line with line breaks gets them in pairs, one on each side of whichever of its lines is
+    shortest at that point, so every line stays centred and none grows past the widest while
+    there is room (PAD-2309: Godzilla's battle title, which the game shrinks to fit, had its
+    first line pushed right and its last pushed left)."""
     room = orig_len - len(new_bytes)
     if room <= 0:
         return new_bytes
@@ -5669,6 +5667,12 @@ def _padded_text(new_bytes, orig_len, looks=()):
         return new_bytes + b"\n" + b" " * (room - 1)
     if aligns == {2}:
         return b" " * room + new_bytes
+    if aligns == {1} and b"\n" in new_bytes and all(m for _a, m, _t, _f in looks):
+        lines = new_bytes.split(b"\n")
+        for n in range(room, 0, -2):
+            i = min(range(len(lines)), key=lambda k: len(lines[k]))
+            lines[i] = b" " + lines[i] + b" " if n > 1 else lines[i] + b" "
+        return b"\n".join(lines)
     half = room // 2
     return b" " * half + new_bytes + b" " * (room - half)
 

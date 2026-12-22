@@ -66,6 +66,26 @@ _SIDECAR = {
 _RECORD_FILES = frozenset({"text/strings.tsv"})
 
 
+def _theme_scene_edits(assets_dir):
+    """How many scene edits the themes have of their own (PAD-2256)."""
+    from ..plugins.stern import scene_variants as SV
+    return sum(len(src["edits"]) for n in range(2, len(SV.set_names(assets_dir)) + 1)
+               for src in SV.scene_edits(assets_dir, n).values())
+
+
+def _drop_theme_scenes(assets_dir):
+    from ..plugins.stern import scene_variants as SV
+    for n in range(2, len(SV.set_names(assets_dir)) + 1):
+        if SV.drop_scene_edits(assets_dir, n, list(SV.scene_edits(assets_dir, n))):
+            SV.put_scene_looks(assets_dir, n, dict.fromkeys(SV.scene_looks(assets_dir, n)))
+
+
+def _theme_looks(assets_dir):
+    """``[(theme, rel)]``: the themes' colors for the pictures and lines their own scenes add (PAD-2256)."""
+    from ..plugins.stern import scene_variants as SV
+    return [(n, rel) for n in range(2, len(SV.set_names(assets_dir)) + 1) for rel in SV.scene_looks(assets_dir, n)]
+
+
 def _colour_keys():
     from . import colour_profile as cp
     return (cp.KEY, cp.ASSET_KEY, cp.ALL_IMAGES_KEY, cp.ALL_VIDEOS_KEY, cp.IMAGE_SLOTS_KEY,
@@ -133,7 +153,7 @@ def _colour_count(assets_dir, data):
             n += len(val)
         elif val:
             n += 1
-    return n
+    return n + len(_theme_looks(assets_dir))
 
 
 def counts(assets_dir, changed=None):
@@ -145,7 +165,7 @@ def counts(assets_dir, changed=None):
     data = staged_changes.load(assets_dir)
     try:
         from ..plugins.stern import scene_edit
-        out["scenes"] += scene_edit.count(assets_dir)
+        out["scenes"] += scene_edit.count(assets_dir) + _theme_scene_edits(assets_dir)
     except Exception:                                # noqa: BLE001
         pass
     out["scenes"] += len(data.get("score_colors") or {})
@@ -228,11 +248,16 @@ def drop_records(assets_dir, kinds):
     if kinds == set(KEYS) and "own_clips" in staged_changes.load(assets_dir):
         _remove_clip_copies(assets_dir)
     staged_changes.save(assets_dir, data)
+    if "colours" in kinds:
+        from ..plugins.stern import scene_variants as SV
+        for n, rel in _theme_looks(assets_dir):
+            SV.put_scene_looks(assets_dir, n, {rel: None})
     if "scenes" in kinds:
         try:
             from ..plugins.stern import scene_edit
-            n = scene_edit.count(assets_dir)
+            n = scene_edit.count(assets_dir) + _theme_scene_edits(assets_dir)
             scene_edit.clear(assets_dir)
+            _drop_theme_scenes(assets_dir)
             if n:
                 said.append("dropped %d Scenes edit(s)" % n)
         except Exception:                            # noqa: BLE001

@@ -604,7 +604,9 @@ def theme_rows(mfr, assets_path):
             out.append(("%s: %s  —  %s" % (who, rel, ", ".join(what)),
                         os.path.splitext(rel)[1].lstrip(".") or "?", status, "pending"))
         for card in sorted(scenes_by.get(n) or ()):
-            out.append(("%s: scene %s  —  a scene file of its own" % (who, SV.scene_id(card)[:8]),
+            src = sets["scenes"][card].get(n) or sets["scenes"][card].get(str(n))
+            own = "its own scene edits" if SV.has_edits(src) else "a scene file of its own"
+            out.append(("%s: scene %s  —  %s" % (who, SV.scene_id(card)[:8], own),
                         "image", status, "pending"))
     # Simon (2026-12-16): a theme's video look and music, from the Themes tab
     music = sets.get("music") or {}
@@ -987,7 +989,10 @@ def fingerprint(window, assets_path, epoch, grow_on):
                       sorted((n, sorted(r)) for n, r in (sets.get("colour") or {}).items()),
                       sorted((sets.get("music") or {}).items()), sorted(sets.get("video") or ()),
                       sorted((n, sorted(p.items())) for n, p in (sets.get("clips") or {}).items()),
-                      _image_set_off(assets_path)))
+                      _image_set_off(assets_path),
+                      [(n, sorted(scene_variants.placed_pictures(assets_path, n)),       # PAD-2256
+                        repr(sorted(scene_variants.scene_looks(assets_path, n).items())))
+                       for n in range(2, len(sets.get("names") or ()) + 1)]))
     except Exception:                                   # noqa: BLE001
         parts.append(None)
     from ..core import card_extras

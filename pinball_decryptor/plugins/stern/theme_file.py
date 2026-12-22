@@ -22,6 +22,7 @@ sets everything the Images, Video and Themes tabs show. Whatever is already ther
 person answers Replace or Skip, one by one or for all that are left (:func:`check` lists them, :func:`load` takes the
 answers). A file the theme names that is not on this PC is listed by :func:`missing`, with where it should be.
 """
+import copy
 import hashlib
 import json
 import os
@@ -90,6 +91,100 @@ def _ref(path):
     return {"source": path, "name": os.path.basename(path), "size": size}
 
 
+# ---- a theme's own scene edits (PAD-2256) ----------------------------------------------------------------------------
+#: the pictures the scene edits add, inside the theme file: SCENES_IN + "images/scene_textures/added/..."
+SCENES_IN = "scenes/"
+
+
+def _scene_words(card):
+    return "scene " + SV.scene_id(card)[:8]
+
+
+def _scenes_of(project, n):
+    """``{card: {"edits", "own"..., "looks": {rel: look}}}``: theme *n*'s own scenes, each with the color switches and
+    profiles of the pictures and lines it adds."""
+    from . import scene_edit as SE
+    looks = SV.scene_looks(project, n)
+    out = {}
+    for card, src in sorted(SV.scene_edits(project, n).items()):
+        rec = copy.deepcopy(src)
+        added = {rel for rel, _c in SE.picture_rels(rec["edits"])}
+        mine = {rel: e for rel, e in sorted(looks.items()) if rel in added or rel.rsplit("#", 1)[0] == card}
+        if mine:
+            rec["looks"] = mine
+        out[card] = rec
+    return out
+
+
+def _scene_key(rec, digest):
+    """What two versions of one scene are compared by: an added picture by its bytes, not by the name it got here."""
+    from . import scene_edit as SE
+    text = json.dumps(rec, sort_keys=True)
+    for rel in sorted({r for r, _c in SE.picture_rels(rec.get("edits"))}, key=len, reverse=True):
+        text = text.replace(json.dumps(rel), json.dumps(digest(rel) or rel))
+    # looks are keyed by the name too: put back in one order
+    return json.dumps(json.loads(text), sort_keys=True)
+
+
+def _keys_here(project, scenes):
+    from . import scene_edit as SE
+
+    def digest(rel):
+        safe = SE._safe_rel(rel)
+        path = os.path.join(project, "images", *safe.split("/")) if safe else ""
+        return _digest(path) if path and os.path.isfile(path) else None
+    return {c: _scene_key(r, digest) for c, r in scenes.items()}
+
+
+def _keys_in(path, scenes):
+    out = {}
+    with zipfile.ZipFile(path) as z:
+        members = set(z.namelist())
+
+        def digest(rel):
+            arc = SCENES_IN + "images/" + rel
+            return hashlib.sha256(z.read(arc)).hexdigest() if arc in members else None
+        for c, r in scenes.items():
+            out[c] = _scene_key(r, digest)
+    return out
+
+
+def _file_scenes(man):
+    """The scene edits of the theme file *man*, only what reads as such."""
+    out = {}
+    for card, rec in (man.get("scenes") or {}).items() if isinstance(man.get("scenes"), dict) else ():
+        if not isinstance(card, str) or not SV.has_edits(rec):
+            continue
+        rec = {k: copy.deepcopy(rec[k]) for k in ("edits", "own", "own_box", "looks") if k in rec}
+        rec["edits"] = [op for op in rec["edits"] if isinstance(op, dict) and op.get("op")]
+        out[card] = rec
+    return out
+
+
+def _load_scenes(project, path, n, take):
+    """Put *take* (``{card: record}`` of the theme file *path*) into theme *n*, its other scenes as they are."""
+    from . import scene_edit as SE
+    renamed = {}
+    with zipfile.ZipFile(path) as z:
+        SE.copy_added(project, z, {c: r["edits"] for c, r in take.items()}, renamed, folder=SCENES_IN)
+    have = _scenes_of(project, n)
+    looks = {rel: None for c in take for rel in (have.get(c) or {}).get("looks") or {}}
+    # a picture another scene of the theme still shows keeps its color
+    for c, r in have.items():
+        if c not in take:
+            for rel in r.get("looks") or {}:
+                looks.pop(rel, None)
+    scenes = dict(SV.scene_edits(project, n))
+    for card, rec in take.items():
+        for rel, e in (rec.pop("looks", None) or {}).items():
+            if isinstance(e, dict):
+                looks[renamed.get(rel, rel)] = e
+        scenes[card] = rec
+    SV.put_scene_edits(project, n, scenes)
+    if looks:
+        SV.put_scene_looks(project, n, looks)
+
+
 # ---- what a theme holds ----------------------------------------------------------------------------------------------
 def gather(project, n):
     """``theme.json``'s dict for theme *n* of *project* (no files)."""
@@ -100,10 +195,16 @@ def gather(project, n):
     side = _side(project)
     raw = side.get(SV.STAGED_KEY) if isinstance(side.get(SV.STAGED_KEY), dict) else {}
     keep = set((raw.get("keep") or {}).get(str(n)) or ())
+    placed = SV.placed_pictures(project, n)
     out = {"kind": KIND, "v": VERSION, "name": names[n - 1], "game": _game(project), "from_theme": n,
            "pictures": [], "colours": {}, "look": None, "clips": [], "music": None}
     for rel, path in sorted(SV.set_pictures(project, n).items()):
         out["pictures"].append(dict(_ref(path), rel=rel, keep=rel in keep))
+        if rel in placed:
+            out["pictures"][-1]["place"] = True
+    scenes = _scenes_of(project, n)
+    if scenes:                                          # only then: a theme saved before PAD-2256 stays as saved
+        out["scenes"] = scenes
     pre = "@%d:" % n
     slots = side.get("image_color_slots") if isinstance(side.get("image_color_slots"), dict) else {}
     profs = side.get("image_color_profiles") if isinstance(side.get("image_color_profiles"), dict) else {}
@@ -145,6 +246,12 @@ def save(project, n, path, pictures=True, videos=False, music=False):
                     arc = "pictures/%d_%s" % (k, _safe(p["name"]))
                     z.write(src, arc)
                     p["file"] = arc
+        from . import scene_edit as SE
+        for rel in sorted({r for rec in (man.get("scenes") or {}).values() for r, _c in SE.picture_rels(rec["edits"])}):
+            safe = SE._safe_rel(rel)                    # the project's own copies, so they always go inside
+            src = os.path.join(project, "images", *safe.split("/")) if safe else ""
+            if src and os.path.isfile(src):
+                z.write(src, SCENES_IN + "images/" + safe)
         k = 0
         stored = {}                                     # one copy of a file several clips or sounds use
         for kind, items in (("videos", man["clips"] if videos else []),
@@ -184,9 +291,10 @@ def _theme_dir(project, name):
 
 
 def _not_a_file(arc):
-    """True for a theme file entry that is no file to unpack: theme.json, a folder, or a name of only
-    ``.``/``..`` (which would name the theme's own folder or the one above it)."""
-    return arc == "theme.json" or arc.endswith(("/", "\\")) or os.path.basename(arc) in ("", ".", "..")
+    """True for a theme file entry that is no file to unpack: theme.json, a folder, a name of only
+    ``.``/``..`` (which would name the theme's own folder or the one above it), or a picture the scene edits add
+    (:func:`_load_scenes` copies those)."""
+    return arc == "theme.json" or arc.startswith(SCENES_IN) or arc.endswith(("/", "\\")) or os.path.basename(arc) in ("", ".", "..")
 
 
 def _arc_target(project, name, arc):
@@ -204,7 +312,7 @@ def check(project, path, into=0):
     same = next((i for i, x in enumerate(names, 1) if x.strip().lower() == name.strip().lower() and i > 1), 0)
     out = {"name": name, "game": man.get("game") or "", "this_game": _game(project), "same_name": same,
            "pictures": len(man.get("pictures") or ()), "clips": len(man.get("clips") or ()),
-           "look": bool(man.get("look")), "music": (man.get("music") or {}).get("name") or "", "conflicts": []}
+           "scenes": len(_file_scenes(man)), "look": bool(man.get("look")), "music": (man.get("music") or {}).get("name") or "", "conflicts": []}
     into = int(into or 0)
     cs = out["conflicts"]
     if into >= 2:
@@ -213,6 +321,14 @@ def check(project, path, into=0):
             if p.get("rel") in have and not _same(path, p, have[p["rel"]]):
                 cs.append({"id": "picture:" + p["rel"], "what": "picture " + p["rel"],
                            "mine": os.path.basename(have[p["rel"]]), "theirs": p.get("name") or ""})
+        theirs, mine = _file_scenes(man), _scenes_of(project, into)
+        both = [c for c in theirs if c in mine]
+        if both:
+            a, b = _keys_in(path, {c: theirs[c] for c in both}), _keys_here(project, {c: mine[c] for c in both})
+            for c in both:
+                if a[c] != b[c]:
+                    cs.append({"id": "scene:" + c, "what": _scene_words(c), "mine": _edits_n(mine[c]),
+                               "theirs": _edits_n(theirs[c])})
         side = _side(project)
         slots = side.get("image_color_slots") or {}
         profs = side.get("image_color_profiles") or {}
@@ -290,6 +406,11 @@ def free_name(names, name):
 _THEIRS_NONE = "none - theme 1's"
 
 
+def _edits_n(rec):
+    n = len(rec.get("edits") or ())
+    return "1 edit" if n == 1 else "%d edits" % n
+
+
 def _extras(project, man, n):
     """The conflicts for what theme *n* holds that the theme file *man* does not."""
     out = []
@@ -297,6 +418,11 @@ def _extras(project, man, n):
     for rel, path in sorted(SV.set_pictures(project, n).items()):
         if rel not in file_pics:
             out.append({"id": "picture-:" + rel, "what": "picture " + rel, "mine": os.path.basename(path),
+                        "theirs": _THEIRS_NONE})
+    theirs = _file_scenes(man)
+    for card, rec in _scenes_of(project, n).items():
+        if card not in theirs:
+            out.append({"id": "scene-:" + card, "what": _scene_words(card), "mine": _edits_n(rec),
                         "theirs": _THEIRS_NONE})
     file_clips = {c.get("rel") for c in man.get("clips") or ()}
     for rel, path in sorted(SV.set_clips(project, n).items()):
@@ -400,7 +526,24 @@ def load(project, path, into=0, answers=None):
                 SV.set_keep_size(project, n, rel, True)
             except SV.SceneVariantError:
                 pass
+        if n >= 2 and bool(p.get("place")) != (rel in SV.placed_pictures(project, n)):
+            SV.set_placed(project, n, (rel,), bool(p.get("place")))
         done.append("picture " + rel)
+    scenes = _file_scenes(man) if n >= 2 else {}
+    if scenes:
+        mine = {c: r for c, r in _scenes_of(project, n).items() if c in scenes}
+        a, b = _keys_in(path, {c: scenes[c] for c in mine}), _keys_here(project, mine)
+        take = {}
+        for c, rec in scenes.items():
+            if c in mine and a[c] == b[c]:
+                continue                                # already this very scene
+            if c in mine and not ok("scene:" + c):
+                skipped.append(_scene_words(c))
+                continue
+            take[c] = rec
+            done.append(_scene_words(c))
+        if take:
+            _load_scenes(project, path, n, take)
     side = _side(project)
     slots = dict(side.get("image_color_slots") or {})
     profs = dict(side.get("image_color_profiles") or {})
@@ -475,6 +618,13 @@ def load(project, path, into=0, answers=None):
             kind, _sep, rel = cid.partition(":")
             if kind == "picture-":
                 SV.set_picture(project, n, rel, None)
+            elif kind == "scene-":
+                looks = (_scenes_of(project, n).get(rel) or {}).get("looks") or {}
+                SV.drop_scene_edits(project, n, [rel])
+                left = {r for rec in _scenes_of(project, n).values() for r in rec.get("looks") or {}}
+                gone = {r: None for r in looks if r not in left}
+                if gone:
+                    SV.put_scene_looks(project, n, gone)
             elif kind == "clip-":
                 SV.set_clip(project, n, rel, None)
             elif kind == "colour-":

@@ -141,8 +141,9 @@ class ThemesService(TabService):
             return False
         TF.remember(project, n, path if path.lower().endswith(TF.EXT) else path + TF.EXT)
         self.publish()
-        self.log("Themes: saved theme %d (%s) to %s - %d picture(s), %d video(s)%s%s%s." % (
+        self.log("Themes: saved theme %d (%s) to %s - %d picture(s), %d video(s)%s%s%s%s." % (
             n, names[n - 1], path, len(man["pictures"]), len(man["clips"]),
+            ", %d edited scene(s)" % len(man["scenes"]) if man.get("scenes") else "",
             ", a video look" if man.get("look") else "", ", music" if man.get("music") else "",
             (" - inside: %s" % ", ".join(k for k, v in man["inside"].items() if v)) if any(man["inside"].values())
             else " - every file by where it is"), "success")

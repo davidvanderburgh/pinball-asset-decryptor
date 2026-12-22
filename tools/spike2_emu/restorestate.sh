@@ -125,6 +125,19 @@ while read -r kind a b c; do
         exit 1
     fi
 done < "$DDIR/restore.env"
+# PAD-2281: ...and be the size it was, if the game had it open. criu refuses
+# another size, but only after the running game is gone.
+while read -r kind a b; do
+    [ "$kind" = held ] || continue
+    b=$(unesc "$b")
+    if [ "$(stat -c %s "$b" 2>/dev/null)" != "$a" ]; then
+        echo "[restore] this save cannot be loaded: the edited file"
+        echo "[restore]   $b"
+        echo "[restore] is another size than when the save was made."
+        echo "[restore] Save again with these edits. The running game is untouched."
+        exit 1
+    fi
+done < "$DDIR/restore.env"
 # ...and the layers of a new-files overlay (savestate.sh's `ovl`), the same way.
 while read -r kind a b c; do
     [ "$kind" = ovl ] || continue
@@ -212,6 +225,8 @@ if [ -n "$(pad_pids -x game)" ]; then
         exit 1
     fi
 fi
+# PAD-2281: the saved boot brings its log back, in place (watch.sh tails it).
+[ -f "$DDIR/game.out" ] && cat "$DDIR/game.out" > "$R/dump/game.out"
 
 # --- install the slot's own libraries where this build's differ -----------
 # Planned by the pre-flight above, executed HERE - after the kill, before

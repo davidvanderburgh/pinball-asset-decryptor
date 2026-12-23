@@ -879,7 +879,7 @@ def _bank_pool_indexed(arg):
 def extract_category_audio_parallel(game_real_path, image_path, sc_files, out_dir,
                                     nworkers=None, log=None, progress=None,
                                     cancel=None, only=None, names=False,
-                                    progress_bytes=None):
+                                    progress_bytes=None, on_bank=None):
     """Parallel twin of :func:`extract_category_audio` — one task PER BANK, each
     deriving + decoding on a fresh emulator in its own spawned process (so the
     per-bank derive can't accumulate the state that grinds a long-lived emu, and
@@ -892,6 +892,7 @@ def extract_category_audio_parallel(game_real_path, image_path, sc_files, out_di
     *progress_bytes* (``cb(done_bytes, total_bytes, done, total)``, PLAN-progress-bar.md PR 2): as each bank finishes,
     how much of the banks' bytes is done - the biggest go first, so a count of banks alone runs slow then fast."""
     log = log or (lambda *a, **k: None)
+    on_bank = on_bank or (lambda catid: None)   # a bank's files are all written
     cancel = cancel or (lambda: False)
     files = sorted((c, p) for p in sc_files
                    if (c := read_category_id(p)) is not None)
@@ -959,6 +960,7 @@ def extract_category_audio_parallel(game_real_path, image_path, sc_files, out_di
                     titled += t
                     done += 1
                     done_bytes += sizes[i]
+                    on_bank(task[3])
                 if progress:
                     progress(done, len(tasks))
                 if progress_bytes:
@@ -986,6 +988,7 @@ def extract_category_audio_parallel(game_real_path, image_path, sc_files, out_di
             titled += t
             done += 1
             done_bytes += sizes[tasks.index(task)]
+            on_bank(task[3])
             if progress:
                 progress(done, len(tasks))
             if progress_bytes:

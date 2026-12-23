@@ -176,9 +176,11 @@ def discard(assets_dir):
 
     Used by Extract: a fresh decode rewrites every file pristine and lays down a
     new baseline, so any snapshots from a previous session now describe stale
-    content and must go.
+    content and must go.  (Under a running Extract's live record they went when
+    it began: what is there now was saved for a change made since, PAD-2280.)
     """
-    if not assets_dir:
+    from .extract_feed import active_feed
+    if not assets_dir or active_feed(assets_dir) is not None:
         return
     root = os.path.join(assets_dir, ORIG_DIR)
     if os.path.isdir(root):

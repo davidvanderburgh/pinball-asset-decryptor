@@ -502,14 +502,22 @@ def with_wifi_qr(port, elf, scratch):
     return out
 
 
-def request_sids(game_elf, image_head, request):
-    """The sid chain the game's request table gives *request* (what ``callout N`` plays)."""
+def request_table(game_elf, image_head):
+    """``(count, table offset)`` of the program's sound-request table, for :func:`request_sids`."""
     from .info import container_counts
     from .spike2 import sound_requests as SR
-    from .spike2.elf import parse_elf
     counts = container_counts(image_head)
     fragments = counts[0] if isinstance(counts, tuple) else counts.get("fragments")
-    count, table = SR.locate_sound_requests(game_elf, fragments)
+    return SR.locate_sound_requests(game_elf, fragments)
+
+
+def request_sids(game_elf, image_head, request, at=None):
+    """The sid chain the game's request table gives *request* (what ``callout N`` plays).  *at* is
+    :func:`request_table`'s answer for this program: a caller with many requests asks for it once,
+    since finding it again means hashing the whole program each time (PAD-2275)."""
+    from .spike2 import sound_requests as SR
+    from .spike2.elf import parse_elf
+    count, table = at if at is not None else request_table(game_elf, image_head)
     if table is None:
         return []
     # A request the table does not have (a profile's number out of range, or an
@@ -3110,6 +3118,54 @@ def p2_offset(disk_f):
         raise ModeWriteError("the card image has no MBR")
     start, _count = struct.unpack_from("<II", mbr, 0x1BE + 16 + 8)
     return start * 512
+
+
+#: Simon (2026-12-22): room on the system partition kept back from the themes' scene files for the rest of what goes
+#: there (the runtime, the modes' pictures and sounds)
+P2_REST = 32 << 20
+#: what the installer leaves free (tools/spike2_emu/mkmulticard.P2_FREE_MARGIN)
+P2_FREE_MARGIN = 8 << 20
+
+
+def p2_free(disk_f):
+    """Bytes free on the system partition of an open card stream (its superblock's count, as mode_install's)."""
+    off = p2_offset(disk_f)
+    disk_f.seek(off + 1024)
+    sb = disk_f.read(1024)
+    if len(sb) < 1024 or sb[0x38:0x3A] != b"\x53\xef":
+        raise ModeWriteError("the card's system partition could not be read")
+    free = struct.unpack_from("<I", sb, 0x0C)[0]
+    if struct.unpack_from("<I", sb, 0x60)[0] & 0x80:            # INCOMPAT_64BIT
+        free |= struct.unpack_from("<I", sb, 0x158)[0] << 32
+    return free * (1024 << struct.unpack_from("<I", sb, 0x18)[0])
+
+
+def scenes_p2_room(disk_f):
+    """The bytes the themes' scene files may take on the system partition; past it they go on the games partition."""
+    return max(0, p2_free(disk_f) - P2_FREE_MARGIN - P2_REST)
+
+
+def check_p2_room(disk_f, payload):
+    """Simon (2026-12-22): a payload the system partition cannot hold is refused before the card is written (it was
+    found by the installer, with everything else already on the card). What an earlier build of the card holds there
+    is replaced, so it counts as free; the project's copy (``bundle``) is left off when it does not fit."""
+    from .ext4 import Ext4Reader
+    need = sum(os.path.getsize(p) for p in [payload["so"], payload["port"]] + list(payload.get("cfgs") or ())
+               + list(payload.get("assets") or ()) + list(payload.get("extras") or ()) if p)
+    try:
+        free = p2_free(disk_f)
+    except ModeWriteError:
+        return                      # nothing to judge by here: the installer checks the room again
+    reader = Ext4Reader(disk_f, p2_offset(disk_f), 0)
+    folder = lookup(reader, "usr/local/padmode")
+    if folder is not None:
+        for name, ino, _t in reader._iter_dir(folder):
+            node = reader.read_inode(ino) if name not in (".", "..") else None
+            if node is not None and (node["mode"] & 0xF000) == 0x8000:
+                free += node["size"]
+    if need > free - P2_FREE_MARGIN:
+        raise ModeWriteError("the card's system partition has room for %d MB and this project puts %d MB there"
+                             % (max(0, free - P2_FREE_MARGIN) >> 20, -(-need >> 20)))
 
 
 # ---- the system partition ---------------------------------------------------------------------

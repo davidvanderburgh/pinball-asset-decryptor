@@ -943,6 +943,9 @@ class WebMultibootPanel(_Base):
         grouped = any(mt.is_group(r) for r in self._rows)
         locked = grouped or any(mt.is_edits_row(r) for r in self._rows)
         size = {"tip": self.SIZE_TIP}
+        # the same plan run reads each image's node board firmware (PAD-2305)
+        out["fw_note"] = mt.firmware_note(self._plan_info)
+        out["fw_tip"] = mt.FIRMWARE_TIP
         if not view or not view.get("known"):
             state, text = self._size_state()
             thinking = state == "measuring"

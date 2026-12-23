@@ -439,6 +439,39 @@ def test_a_failure_shows_in_the_row(images, monkeypatch):
     assert st["preview"]["rep"] == small
 
 
+def test_a_clip_picked_before_its_original_is_extracted(tmp_path, clip, tool):
+    """PAD-2280 lets a pick be made for a clip the Extract has still to write:
+    its size is not known then, and is looked at again once it lands."""
+    import shutil
+    from tests.test_pad2280_live_tabs import Run
+    _assets, _slots, rep, slot = clip("mp4")
+    rel = "clips/later.mp4"
+    with web_app(tmp_path / "app", mfr="stern", era="spike2") as w:
+        run = Run(w, str(tmp_path / "extracting"))
+        w.call("ui.select_tab", "video")
+        run.feed.expect("video", [(rel, 0, os.path.getsize(slot))])
+        _until(w, "video", lambda s: s.get("rows"))
+        w.answers = [rep]
+        w.call("video.choose", rel)
+        w.call("video.select", rel)
+        time.sleep(0.5)
+        w.drain()
+        assert w.state("video")["sharp"] is None
+        w.call("video.set_sharpen", [rel], True)
+        path = os.path.join(run.folder, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        shutil.copyfile(slot, path)
+        run.feed.landed(rel, final=True)
+        run.feed.settle()
+        st = _until(w, "video", lambda s: s["sharp"]
+                    and s["sharp"]["phase"] == "done")
+        assert st["sharp"]["on"] and st["sharp"]["rel"] == rel
+        run.end()
+        _until(w, "video", lambda s: not s.get("scanning") and s["sharp"]
+               and s["sharp"]["phase"] == "done")
+        assert w.window.pending_video_assignments(run.folder)[6] == {rel}
+
+
 def test_video_tick_and_undo(tmp_path, clip, tool):
     from pinball_decryptor.core import checksums, staged_changes
     assets, _slots, rep, _slot = clip("mp4")

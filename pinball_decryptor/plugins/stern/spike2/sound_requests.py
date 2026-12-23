@@ -85,11 +85,31 @@ def locate_sound_requests(fw, fragments):
     with _FOUND_LOCK:
         got = _FOUND.get(key)
         if got is None:
-            got = _locate_sound_requests(fw, fragments)
+            got = _locate_kept(fw, key)
             if len(_FOUND) >= 8:
                 _FOUND.clear()
             _FOUND[key] = got
     return got
+
+
+def _locate_kept(fw, key):
+    """The scan for the program and fragment count of *key*, its answer kept between runs (PAD-2275).
+    A stand-in scan (a test's), or a program small enough to scan at once, is always scanned."""
+    fragments = key[1]
+    if _locate_sound_requests is not _SCAN or len(fw) < 1 << 20:
+        return _locate_sound_requests(fw, fragments)
+    try:
+        from .. import kept_staging as KS
+        from . import elf
+        import sys
+    except ImportError:                 # this folder used on its own
+        return _locate_sound_requests(fw, fragments)
+    return KS.shared(
+        lambda: KS.key_of("sound requests", key[0], fragments,
+                          KS.code_of((sys.modules[__name__], ("_locate_sound_requests",)),
+                                     (elf, ("parse_elf",)))),
+        lambda: tuple(_locate_sound_requests(fw, fragments)),
+        keep=lambda got: got[0] is not None)
 
 
 def _locate_sound_requests(fw, fragments):
@@ -160,6 +180,9 @@ def _locate_sound_requests(fw, fragments):
                 break
             return c, start
     return None, None
+
+
+_SCAN = _locate_sound_requests
 
 
 def count_sound_requests(fw, fragments):

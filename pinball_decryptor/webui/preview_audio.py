@@ -380,6 +380,10 @@ class NullBackend(object):
         return ""
 
 
+#: the players with a stream open now: listing the microphones afresh restarts PortAudio, which would cut them off
+open_streams = set()
+
+
 class SoundDeviceBackend(object):
     """PortAudio, mixing our own voices - the one backend that behaves like
     the card, because the click really does play over the music."""
@@ -427,6 +431,7 @@ class SoundDeviceBackend(object):
                         pass
                 continue
             self.stream = stream
+            open_streams.add(self)
             self.note = "It is playing through %s." % how
             return how
         raise last if last is not None else RuntimeError(
@@ -481,6 +486,7 @@ class SoundDeviceBackend(object):
         self.mixer.stop_all()
         self._loop_voice = -1
         s, self.stream = self.stream, None
+        open_streams.discard(self)
         if s is None:
             return ""
         try:

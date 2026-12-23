@@ -340,7 +340,7 @@ class _TextLines:
                         resolve = cp.asset_resolver(assets, data, identity=True)
                         want = self.tab._shown().key()
                     if all(p is not None and p.key() == want
-                           for p in text_colour.font_looks(sw, data, resolve)):
+                           for p in text_colour.font_looks(sw, data, resolve, assets, identity=True)):
                         self.left_out += 1
                         continue
                 out[rel] = False

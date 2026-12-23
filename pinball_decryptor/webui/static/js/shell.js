@@ -358,6 +358,9 @@ export function prereqSummary(rows) {
 // collapse the run to one space.
 const keepGaps = (t) => String(t == null ? "" : t).replace(/ {2,}/g, (m) => "\u00a0".repeat(m.length));
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform || "") ? "⌘" : "Ctrl";
+// PAD-2311: the top bar's Getting started button can be hidden, here or on its page
+const GS_IN_BAR = "Show Getting started in the top bar";
+const gsInBar = (sx) => ((sx || {}).getting_started || {}).in_bar !== false;
 export function settingsMenuItems(shell) {
   const zoom = Number(shell.zoom || 1);
   const theme = shell.theme || "dark";
@@ -387,6 +390,8 @@ export function settingsMenuItems(shell) {
       { label: "Dark", checked: theme === "dark", onClick: () => call("ui.set_theme", "dark") },
       { label: "Light", checked: theme === "light", onClick: () => call("ui.set_theme", "light") },
       { label: "Match the system", checked: theme === "system", onClick: () => call("ui.set_theme", "system") },
+      { sep: true },
+      { label: GS_IN_BAR, checked: gsInBar(state.shellx), onClick: () => call("shellx.getting_started_in_bar", !gsInBar(state.shellx)) },
     ] },
     { label: "Language", submenu: languageItems(shell) },
     { label: "Zoom (" + Math.round(zoom * 100) + "%)", submenu: [
@@ -408,23 +413,22 @@ function settingsMenu(anchor, shell) {
   openShellMenu(anchor, settingsMenuItems(shell), { align: "right" });
 }
 
-// The top bar's ? menu (PAD-1877): Getting started lives here, with the
-// tips for the tab that is showing while a manufacturer is open.
-function helpMenu(anchor, working, gsOpen) {
-  openShellMenu(anchor, [
-    { label: "Getting started", icon: "play", checked: gsOpen ? true : undefined,
-      title: "Short videos and steps for the common jobs: extract a card, swap a song, build and flash, multi-boot.",
-      onClick: () => call(gsOpen ? "shellx.getting_started_close" : "shellx.getting_started_open") },
-    ...(working ? [{ label: "Tips for this tab", icon: "help", onClick: () => openDialog("tips") }] : []),
-  ], { align: "right" });
+// PAD-2311: when the bar's buttons are wider than the window, it lets go of words one step at a time (shellx.css
+// ".topbar[data-tight~=...]"), least needed first, so the gear is never pushed off the edge.  Getting started keeps
+// its words at every step: a user told to open it has to be able to find it.
+const TIGHT_STEPS = 7;
+function fitTopBar(bar) {
+  let on = "";
+  bar.dataset.tight = on;
+  for (let i = 1; i <= TIGHT_STEPS && bar.scrollWidth > bar.clientWidth; i++) bar.dataset.tight = on += " " + i;
 }
 
 // PAD-2229: the gear's tooltip says what each lit dot means (the dots let the pointer through to the gear, so a
-// tooltip of their own never showed).  The menu row it is about wears the same dot.
+// tooltip of their own never showed).  PAD-2310: each line starts with the dot itself, drawn, not named.  The menu row it is about wears the same dot.
 export function gearTip(dots) {
   const lines = [];
-  if (dots.update) lines.push(["Red dot", "an update is ready. Pick the red-dot row at the top of the menu"]);
-  if (dots.warn) lines.push(["Amber dot", "disk space needs a look. Pick Manage disk space, the amber-dot row"]);
+  if (dots.update) lines.push({ dot: "err", say: "An update is ready. Pick it at the top of the menu." });
+  if (dots.warn) lines.push({ dot: "warn", say: "Disk space needs a look. Pick Manage disk space in the menu." });
   return lines.length ? { head: "Settings", lines } : "Settings";
 }
 
@@ -452,20 +456,29 @@ function TopBar({ shell }) {
     const id = setTimeout(() => setShown(false), 2500);
     return () => clearTimeout(id);
   }, [connectedNow]);
+  // the bar and what is in it: a translation or a longer project name changes a button, not the bar
+  const bar = useRef(null);
+  useLayoutEffect(() => {
+    const el = bar.current;
+    fitTopBar(el);
+    const ro = new ResizeObserver(() => fitTopBar(el));
+    for (const n of [el, ...el.children]) ro.observe(n);
+    return () => ro.disconnect();
+  });
   // broad to specific, left to right: manufacturer (and era), then project
   const pyChanged = shell.dev_py_changed || [];
-  return html`<header class="topbar">
+  return html`<header class="topbar" ref=${bar}>
     ${mfr && working ? html`<button type="button" class="btn sm" style="gap:8px" onClick=${(e) => eraMenu(e.currentTarget, shell)}
         ...${tip("Switch manufacturer" + (eraLabel ? " or era" : ""))}
         aria-label=${"Manufacturer " + mfr.display + (eraLabel ? ", era " + eraLabel : "")}>
-        <span class="ellip notr">${mfr.display}</span>${eraLabel ? html`<span class="chip acc sm">${eraLabel}</span>` : null}<span class="muted">▾</span>
+        <span class="ellip sx-mfr-name notr">${mfr.display}</span>${eraLabel ? html`<span class="chip acc sm">${eraLabel}</span>` : null}<span class="muted">▾</span>
       </button>
       <span class="crumb" aria-hidden="true">›</span>` : null}
-    <button type="button" class="btn sm" style="gap:10px;max-width:420px" disabled=${!!shell.running && false}
+    <button type="button" class="btn sm sx-proj-btn" style="gap:10px" disabled=${!!shell.running && false}
       onClick=${(e) => projectMenu(e.currentTarget, shell)} ...${tip(proj.folder || "Project")} aria-label="Project menu">
       <${Icon} name="folder" />
       <span class=${cx("mono ellip", proj.name && "notr")} style="color:var(--accent)">${proj.name || "No project"}</span>
-      ${proj.caption ? html`<span class="dim ellip hide-narrow notr">${proj.caption}</span>` : null}
+      ${proj.caption ? html`<span class="dim ellip hide-narrow tight-1 notr">${proj.caption}</span>` : null}
       <span class="muted">▾</span>
     </button>
     ${(() => {
@@ -476,7 +489,7 @@ function TopBar({ shell }) {
       return html`<span class="sx-mach-wrap"><button type="button" class=${cx("btn sm sx-mach-open sx-mach-lead", machOpen && "on")}
         onClick=${() => { MachHint.done(); call(machOpen ? "shellx.machines_close" : "shellx.machines_open"); }}
         ...${tip(MACH.header(mm))} aria-label="My machines">
-        <${Icon} name="sd" /><span>My machines</span>
+        <${Icon} name="sd" /><span class="tight-7">My machines</span>
         ${nOn ? html`<span class="sx-mach-on hide-narrow"><span class="mach-dot on"></span>${nOn} on</span>` : null}
         ${mm.newer_count ? html`<span class="sx-mach-badge">${mm.newer_count}</span>` : null}</button>
         ${machOpen ? null : html`<${MachHint} />`}</span>`;
@@ -489,16 +502,20 @@ function TopBar({ shell }) {
     ${!connected ? html`<${Chip} kind="err" dot>Reconnecting…<//>` : null}
     ${upd && upd.available ? html`<${Chip} kind="info" dot onClick=${() => call("ui.settings_action", "install_update")}
         title=${upd.tip || "Pinball Asset Decryptor v" + upd.version + " is available — you're on v" + (shell.version || "") + "."}>${upd.label || ("v" + upd.version + " available")}<//>`
-      : html`<span class="hide-narrow"><${Chip} kind="ok" dot title=${sx.update_state === "latest" ? "You're on the latest version." : "This version"}>v${shell.version || ""}${sx.update_state === "latest" ? ", latest" : ""}<//></span>`}
+      : html`<span class="hide-narrow tight-1"><${Chip} kind="ok" dot title=${sx.update_state === "latest" ? "You're on the latest version." : "This version"}>v${shell.version || ""}${sx.update_state === "latest" ? ", latest" : ""}<//></span>`}
     <button type="button" class="btn sm sx-rep-btn" onClick=${() => openDialog("report")} ...${tip("Something went wrong? Send the developer what happened, with the log and the card's details.")} aria-label="Report a problem">
-        <${Icon} name="flag" /><span class="hide-narrow">Report a problem</span></button>
+        <${Icon} name="flag" /><span class="hide-narrow tight-2">Report a problem</span></button>
     <button type="button" class="btn sm sx-discord-btn" onClick=${() => call("shellx.open_discord")}
         ...${tip("Join the PAD Discord server: ask questions, share what you made and hear about new releases.")} aria-label="Join our Discord">
-        <${Icon} name="discord" /><span class="hide-narrow">Discord</span></button>
+        <${Icon} name="discord" /><span class="hide-narrow tight-3">Discord</span></button>
     ${sx.donations ? html`<button type="button" class="btn sm sx-don-btn" onClick=${() => openDialog("donations")} ...${tip(sx.donations.tip)} aria-label="Donate to an animal shelter">
-        <${Icon} name="paw" /><span>Donate</span></button>` : null}
+        <${Icon} name="paw" /><span class="tight-4">Donate</span></button>` : null}
     <span class="sep" aria-hidden="true"></span>
-    <${IconBtn} icon="help" label="Help" cls=${cx("sx-help sx-gs-open", gsOpen && "on")} onClick=${(e) => helpMenu(e.currentTarget, working, gsOpen)} />
+    ${gsInBar(sx) ? html`<button type="button" class=${cx("btn ghost sm sx-gs-open", gsOpen && "on")} aria-pressed=${gsOpen ? "true" : "false"}
+        onClick=${() => call(gsOpen ? "shellx.getting_started_close" : "shellx.getting_started_open")}
+        ...${tip("Short videos and steps for the common jobs: extract a card, swap a song, build and flash, multi-boot.")} aria-label="Getting started">
+        <${Icon} name="play" /><span>Getting started</span></button>` : null}
+    ${working ? html`<${IconBtn} icon="help" label="Tips for this tab" cls="sx-help" onClick=${() => openDialog("tips")} />` : null}
     <span class="sx-gear">
       <${IconBtn} icon="gear" label="Settings" title=${gearTip(dots)} onClick=${(e) => settingsMenu(e.currentTarget, shell)} />
       ${dots.update ? html`<span class="sx-dot upd" aria-hidden="true"></span>` : null}
@@ -679,7 +696,10 @@ function Elapsed({ started }) {
   return html`<span class="mono muted">${fmtClock(Date.now() / 1000 - started)}</span>`;
 }
 
-function StatusBar({ shell }) {
+// PAD-2283: a running job writes the footer many times a second, so the parts that show it ask for the shell's state
+// themselves.  Handed the Shell's own object, their reads counted as the Shell's and each message redrew the whole page.
+function StatusBar() {
+  const shell = useNs("shell");
   const f = shell.footer || {};
   const running = shell.running;
   const phases = f.phases || [];
@@ -740,7 +760,8 @@ function useTick(running) {
   }, [running]);
 }
 
-function ProgressStrip({ shell }) {
+function ProgressStrip() {
+  const shell = useNs("shell");
   const f = shell.footer || {};
   const running = !!shell.running;
   useTick(running);
@@ -821,11 +842,11 @@ function LogSplit({ open, setOpen, height, setHeight }) {
 }
 
 // Under the status row: the progress strip and the log's Hide / Show.
-function LogHead({ shell, open, setOpen }) {
+function LogHead({ open, setOpen }) {
   const toggle = () => setOpen(!open);
   return html`<div class=${cx("loghead", !open && "closed")}>
     <div class="logbar">
-      <${ProgressStrip} shell=${shell} />
+      <${ProgressStrip} />
       <${Button} kind="ghost" size="sm" cls="logtoggle" onClick=${toggle}
         title=${open ? "Hide the log (the progress stays here)" : "Show the log"}>${open ? "Hide log ▾" : "Show log ▴"}<//>
     </div>
@@ -1586,7 +1607,8 @@ function Picker({ shell }) {
     <div class="row" style="align-items:flex-end;gap:16px">
       <div class="grow"><div class="eyebrow">Pinball Asset Decryptor</div><h1 class="h1" style="font-size:28px">Choose a manufacturer</h1>
         <p class="dim" style="margin:6px 0 0">Pick the maker of the game you are working on. You can switch at any time from the manufacturer menu in the top bar.</p>
-        <p style="margin:6px 0 0"><a href="#" class="sx-gs-link" onClick=${(e) => { e.preventDefault(); call("shellx.getting_started_open"); }}>New here? Short videos show the common jobs.</a></p></div>
+        <div class="row wrap" style="margin:12px 0 0;gap:8px 12px"><${Button} icon="play" cls="sx-gs-start" onClick=${() => call("shellx.getting_started_open")}>Getting started<//>
+          <span class="dim">New here? Short videos show the common jobs.</span></div></div>
       ${shell.mfr ? html`<${Button} onClick=${() => call("ui.pick_manufacturer", shell.mfr.key)}>Back to ${shell.mfr.display}<//>` : null}
     </div>
     <div class="grid">
@@ -1623,7 +1645,7 @@ function Picker({ shell }) {
 // The Getting started page (PAD-813, webui/shellx_getting_started.py): a short
 // video and a few steps for each job a new user comes for.  It takes the
 // place of the picker or the tab while it is open; the top bar stays, and
-// Getting started in its ? menu closes it again.
+// its Getting started button (when shown) closes it again.
 function GettingStarted({ shell }) {
   const sx = useNs("shellx");
   const gs = sx.getting_started || { tasks: [], flow: [] };
@@ -1641,8 +1663,13 @@ function GettingStarted({ shell }) {
     <div class="row wrap" style="align-items:flex-end;gap:12px 24px">
       <div class="grow"><div class="eyebrow">Pinball Asset Decryptor</div><h1 class="h1" style="font-size:28px">Getting started</h1>
         <p class="dim" style="margin:6px 0 0">Pick what you want to do. Each one is a short video and a few steps.</p></div>
-      <${Check} checked=${!!gs.at_launch} label="Show this when the app opens"
-        onChange=${(v) => call("shellx.getting_started_at_launch", v)} />
+      <div class="sx-gs-ticks">
+        <${Check} checked=${!!gs.at_launch} label="Show this when the app opens"
+          onChange=${(v) => call("shellx.getting_started_at_launch", v)} />
+        <${Check} checked=${gsInBar(sx)} label=${GS_IN_BAR} cls="sx-gs-inbar"
+          title="On by default. With it off, open this page from the gear menu."
+          onChange=${(v) => call("shellx.getting_started_in_bar", v)} />
+      </div>
       <${SheetClose} cls="sx-gs-close" onClick=${close} />
     </div>
     <ol class="sx-gs-flow">${(gs.flow || []).map((f, i) => html`<li><span class="n">${i + 1}</span><b>${f.tab}</b><span class="dim">${f.what}</span></li>`)}</ol>
@@ -1798,8 +1825,8 @@ export function Shell() {
           <${LockBanner} shell=${shell} />
           <${KeyLockedPage} shell=${shell}><${TabHost} ns=${shell.tab} /><//>
           <${LogSplit} open=${logOpen} setOpen=${setLogOpen} height=${logH} setHeight=${setLogH} />
-          <${StatusBar} shell=${shell} />
-          <${LogHead} shell=${shell} open=${logOpen} setOpen=${setLogOpen} />
+          <${StatusBar} />
+          <${LogHead} open=${logOpen} setOpen=${setLogOpen} />
           <${LogDrawer} open=${logOpen} height=${logH} setHeight=${setLogH} />
         </main>
       </div>`}

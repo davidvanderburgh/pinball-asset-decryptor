@@ -32,6 +32,7 @@ the tab is this instead (``JjpModesMixin``, the ``jjp`` key of the ``modes`` sta
 
 The Stern half of the tab is untouched: every Stern hook returns early on JJP (``_jjp_on``).
 """
+import contextlib
 import json
 import os
 import subprocess
@@ -53,6 +54,11 @@ from .tabs.base import rpc
 #: app settings key: {"iso": {label: path}, "out": {label: path},
 #: "sounds": {label: folder}, "stick": the stick last written to, "stick_action": {label: action}}
 SETTINGS_KEY = "jjp_modes"
+
+#: why the pages that RUN a JJP game refuse on a Mac (PAD-2321)
+NO_GAME_ON_MAC = ("Jersey Jack games do not run in the app on a Mac: they need their USB security key and Linux "
+                  "devices a Mac cannot give them. Use the app on Windows or Linux for this, or try the modes on "
+                  "the machine from a USB stick.")
 
 
 
@@ -553,19 +559,93 @@ class JjpModesMixin:
         from . import multiboot_core as MC
         return MC.root_command(CM.code_args(label, MC.wsl))
 
+    # ------------------------------------------------------------------ the Mac's container (PAD-2321)
+    @contextlib.contextmanager
+    def _jjp_toolbox(self, paths, reads, lines=None, tick=None):
+        """The app's Linux, ready for one run: on a Mac the container is started when it is not up
+        and kept up until the run is over (multiboot_docker.acquire); elsewhere nothing to do.
+        *paths* is every file and folder the run touches, *reads* the files it reads; *lines* and
+        *tick* show the first set-up's progress and make it cancelable.  Worker thread only."""
+        from . import multiboot_core as MC
+        from . import multiboot_docker as D
+        if not D.enabled():
+            yield
+            return
+        job = lines is not None
+        last = [0.0]
+
+        def say(line):
+            for ln in str(line).splitlines() if job else ():
+                if ln.strip():
+                    lines.append(ln.rstrip())
+            if job and time.time() - last[0] > 0.5:
+                last[0] = time.time()
+                self.ctx.loop.post(tick)
+
+        def cancelled():
+            return job and bool(getattr(self, "_jjp_cancelled", False))
+        if job:
+            self._jjp_preparing = True
+        try:
+            say("Getting the Linux toolbox ready (the first time takes a few minutes)...")
+            release = D.acquire(paths, reads, MC.rig_repo_dir(), log=say, cancelled=cancelled)
+        except D.Cancelled:
+            raise _Stop("Canceled.") from None
+        except (D.Unshared, D.Unreadable, D.Busy) as e:
+            raise _Stop(str(e)) from None
+        except Exception as e:                              # noqa: BLE001
+            said = [ln.strip() for ln in str(e).splitlines() if ln.strip()]
+            raise _Stop(" ".join([said[0], said[-1]] if len(said) > 1 else said)
+                        or "The Linux toolbox did not start.") from None
+        finally:
+            if job:
+                self._jjp_preparing = False
+        try:
+            if cancelled():
+                raise _Stop("Canceled.")
+            yield
+        finally:
+            release()
+
+    @staticmethod
+    def _jjp_resolved(argv):
+        """*argv* as it is run: a callable resolved (worker thread), and on a Mac a file the
+        container cannot read named by its copy."""
+        from . import multiboot_docker as D
+        if callable(argv):
+            argv = argv([])
+        return D.remap_argv(argv) if D.enabled() else argv
+
+    def _jjp_cancel(self, job, pattern):
+        """Cancel the *job* that is running: its Linux tool, or a Mac's container still being set up."""
+        p = self._jjp_proc
+        if self._jjp_job != job or p is None:
+            return
+        if p is True:
+            if getattr(self, "_jjp_preparing", False):
+                from . import multiboot_docker as D
+                self._jjp_cancelled = True
+                threading.Thread(target=D.cancel_build, daemon=True).start()
+            return
+        self._jjp_cancelled = True
+        # the tool runs inside Linux as root: stopping wsl.exe leaves it running, so it is
+        # asked to stop there (it unmounts and deletes its scratch on SIGTERM), then wsl.exe
+        threading.Thread(target=self._jjp_stop_linux, args=(p, pattern), daemon=True).start()
+
     def _jjp_code_worker(self, label, argv):
         lines = []
         try:
-            if callable(argv):
-                argv = argv([])
             kw = {}
             if sys.platform == "win32":
                 kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            r = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                               encoding="utf-8", errors="replace", timeout=900, **kw)
+            with self._jjp_toolbox([CM.modes_root()], ()):
+                r = subprocess.run(self._jjp_resolved(argv), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   text=True, encoding="utf-8", errors="replace", timeout=900, **kw)
             lines = [ln.rstrip() for ln in (r.stdout or "").splitlines() if ln.strip()]
             ok = r.returncode == 0
             msg = "Built." if ok else "The C++ did not build: see the lines below."
+        except _Stop as e:
+            ok, msg = False, str(e)
         except Exception as e:                              # noqa: BLE001
             ok, msg = False, "The C++ build could not start: %s" % e
         self.ctx.loop.post(self._jjp_code_end, label, ok, msg, lines)
@@ -728,6 +808,13 @@ class JjpModesMixin:
         self._jjp_screen_write(lines)
 
     # ---------------------------------------------- Show it in the game (PAD-1515)
+    @staticmethod
+    def _jjp_need_a_pc():
+        from . import multiboot_docker as D
+        # parity: a Mac's container has no USB, so no security key, and none of the game's Linux devices
+        if D.enabled():
+            raise ValueError(NO_GAME_ON_MAC)
+
     def jjp_screens_argv(self, iso, runtime):
         """The screens run's argv, as root in the app's Linux (see jjp_build_argv)."""
         from . import multiboot_core as MC
@@ -745,6 +832,7 @@ class JjpModesMixin:
         muted on the app's emulator with this title's modes; a census in attract and with a ball in
         play names every part it draws (jjpmodes.c, tools/jjp_emu/jjpscreens.sh).  The runtime is
         built for the ISO first when it has not been (the USB stick's, kept per ISO)."""
+        self._jjp_need_a_pc()
         label = self._jjp_need()
         if self._jjp_proc is not None:
             raise ValueError("a build, a stick or a screens run is going")
@@ -819,6 +907,7 @@ class JjpModesMixin:
         runtime and the mode folder preloaded, for that start only, as on Spike 2 and Spooky.
         The runtime is built for the ISO first when it has not been (the stick's, kept per ISO).
         -> True when the start was handed over, False while the runtime is being built."""
+        self._jjp_need_a_pc()
         label = self._jjp_need()
         if self._jjp_proc is not None:
             raise ValueError("a build, a stick or a screens run is going")
@@ -908,19 +997,11 @@ class JjpModesMixin:
 
     @rpc
     def jjp_try_cancel(self):
-        p = self._jjp_proc
-        if self._jjp_job != "try" or p is None or p is True:
-            return
-        self._jjp_cancelled = True
-        threading.Thread(target=self._jjp_stop_linux, args=(p, CM.RUNTIME_PATTERN), daemon=True).start()
+        self._jjp_cancel("try", CM.RUNTIME_PATTERN)
 
     @rpc
     def jjp_screens_cancel(self):
-        p = self._jjp_proc
-        if self._jjp_job != "screens" or p is None or p is True:
-            return
-        self._jjp_cancelled = True
-        threading.Thread(target=self._jjp_stop_linux, args=(p, CM.SCREENS_PATTERN), daemon=True).start()
+        self._jjp_cancel("screens", CM.SCREENS_PATTERN)
 
     @rpc
     def jjp_screen_label(self, census):
@@ -1033,14 +1114,15 @@ class JjpModesMixin:
         self._jjp_proc = True                               # taken: the worker fills it in
         self._jjp_job = "build"
         self._jjp_publish(build=self._jjp_build_state(), stick=self._jjp_stick_state())
-        threading.Thread(target=self._jjp_build_worker, args=(argv, out), daemon=True,
+        threading.Thread(target=self._jjp_build_worker, args=(argv, label, iso, out), daemon=True,
                          name="jjp-modes-build").start()
 
-    def _jjp_build_worker(self, argv, out):
+    def _jjp_build_worker(self, argv, label, iso, out):
         ok, msg = False, ""
         try:
-            rc = self._jjp_stream(argv, self._jjp_build_lines, self._jjp_build_tick)
             lines = self._jjp_build_lines
+            with self._jjp_toolbox([iso, out, CM.modes_root()], [iso], lines, self._jjp_build_tick):
+                rc = self._jjp_stream(argv, lines, self._jjp_build_tick)
             refused = [ln for ln in lines if ln.startswith("refused:")]
             if rc == 0 and os.path.isfile(out):
                 ok, msg = True, "Built %s (%.1f GB)." % (os.path.basename(out), os.path.getsize(out) / 1e9)
@@ -1049,6 +1131,8 @@ class JjpModesMixin:
             else:
                 msg = (refused[-1][len("refused:"):].strip() if refused
                        else "The build stopped (exit %d): %s" % (rc, lines[-1] if lines else "no output"))
+        except _Stop as e:
+            msg = "Build canceled." if getattr(self, "_jjp_cancelled", False) else str(e)
         except Exception as e:                              # noqa: BLE001
             msg = "The build could not start: %s" % e
         self.ctx.loop.post(self._jjp_build_end, ok, msg)
@@ -1056,8 +1140,7 @@ class JjpModesMixin:
     def _jjp_stream(self, argv, lines, tick):
         """Run *argv* (a callable on Windows: resolved here, on the worker), its lines into
         *lines*, *tick* posted to the UI loop at most twice a second.  -> the exit code."""
-        if callable(argv):
-            argv = argv([])
+        argv = self._jjp_resolved(argv)
         kw = {}
         if sys.platform == "win32":
             kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -1094,23 +1177,18 @@ class JjpModesMixin:
 
     @rpc
     def jjp_build_cancel(self):
-        p = self._jjp_proc
-        if self._jjp_job != "build" or p is None or p is True:
-            return
-        self._jjp_cancelled = True
-        # the tool runs inside Linux as root: stopping wsl.exe leaves it running, so it is
-        # asked to stop there (it unmounts and deletes its scratch on SIGTERM), then wsl.exe
-        threading.Thread(target=self._jjp_stop_linux, args=(p,), daemon=True).start()
+        self._jjp_cancel("build", CM.BUILD_PATTERN)
 
     def _jjp_stop_linux(self, p, pattern=CM.BUILD_PATTERN):
         try:
             from ..core import runtime
+            from . import multiboot_docker as D
             line = "pkill -TERM -f '%s'" % pattern
-            if sys.platform == "win32":
-                argv = runtime.wsl_head(root=True) + ["-e", "bash", "-c", line]
+            if D.enabled():
+                D.signal_running(pattern)
             else:
-                argv = ["bash", "-c", line]
-            subprocess.run(argv, timeout=60, capture_output=True)
+                argv = (runtime.wsl_head(root=True) + ["-e"] if sys.platform == "win32" else []) + ["bash", "-c", line]
+                subprocess.run(argv, timeout=60, capture_output=True)
         except Exception:                                   # noqa: BLE001
             pass
         try:
@@ -1242,16 +1320,17 @@ class JjpModesMixin:
         self._jjp_job = "stick"
         self._jjp_publish(stick=self._jjp_stick_state(), build=self._jjp_build_state())
         whole = s["whole"] and action in MS.ACTIONS
-        threading.Thread(target=self._jjp_stick_worker, args=(label, path, action, rt, rt_argv, whole),
+        threading.Thread(target=self._jjp_stick_worker, args=(label, path, action, rt, rt_argv, whole, s["iso"]),
                          daemon=True, name="jjp-modes-stick").start()
 
-    def _jjp_stick_worker(self, label, path, action, rt, rt_argv, whole=False):
+    def _jjp_stick_worker(self, label, path, action, rt, rt_argv, whole=False, iso=""):
         ok, msg = False, ""
         lines = self._jjp_stick_lines
         try:
             if rt_argv is not None:
                 os.makedirs(os.path.dirname(rt), exist_ok=True)
-                rc = self._jjp_stream(rt_argv, lines, self._jjp_stick_tick)
+                with self._jjp_toolbox([iso, CM.modes_root()], [iso], lines, self._jjp_stick_tick):
+                    rc = self._jjp_stream(rt_argv, lines, self._jjp_stick_tick)
                 if getattr(self, "_jjp_cancelled", False):
                     raise _Stop("Canceled.")
                 if rc != 0 or not os.path.isfile(rt):
@@ -1305,11 +1384,7 @@ class JjpModesMixin:
 
     @rpc
     def jjp_stick_cancel(self):
-        p = self._jjp_proc
-        if self._jjp_job != "stick" or p is None or p is True:
-            return
-        self._jjp_cancelled = True
-        threading.Thread(target=self._jjp_stop_linux, args=(p, CM.RUNTIME_PATTERN), daemon=True).start()
+        self._jjp_cancel("stick", CM.RUNTIME_PATTERN)
 
     @rpc
     def jjp_reveal_stick(self):
@@ -1320,4 +1395,4 @@ class JjpModesMixin:
 
 
 class _Stop(Exception):
-    """The stick worker's own stop: its message is the whole status line."""
+    """A worker's own stop: its message is the whole status line."""

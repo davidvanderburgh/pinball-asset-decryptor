@@ -198,7 +198,7 @@ def test_a_file_whose_every_sound_id_a_request_names_can_go_into_a_bank(monkeypa
     monkeypatch.setattr(E, "_desc_key_mask", lambda *a, **k: MASK)
     from pinball_decryptor.plugins.stern import mode_write as MW
     monkeypatch.setattr(MW, "request_sids",
-                        lambda elf_, head, req: [24] if req == 77 else [])
+                        lambda elf_, head, req, at=None: [24] if req == 77 else [])
     used = [{"rel": "a", "slot": 1, "mode": 2, "host": 40, "song": {20: [2]}, "bodies": {21: [2]}},
             {"rel": "a", "slot": 1, "mode": 3, "host": 40, "song": {20: [2]}, "bodies": {21: [2]}},
             {"rel": "b", "slot": 3, "mode": 2, "host": 41},

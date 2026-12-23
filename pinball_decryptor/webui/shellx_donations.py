@@ -63,7 +63,8 @@ class DonationsMixin:
             offline=self._don_offline,
             country=self._don_settings.get("country") or "",
             region=self._don_settings.get("region") or "",
-            mine=self._don_cache.get("mine") or ()))
+            mine=self._don_cache.get("mine") or (),
+            cheered=self._don_cache.get("cheered") or 0))
 
     def _save_donations_settings(self, **changes):
         self._don_settings.update(changes)
@@ -124,6 +125,22 @@ class DonationsMixin:
                 or self._don_cache.get("pending"):
             self._donations_refresh(flush=True)
         return self.get("donations")
+
+    @rpc
+    def donations_cheered(self, usd=0):
+        """The window played its celebration for the milestone at ``usd``:
+        remember it, so each milestone is celebrated once per install
+        (PAD-2307)."""
+        try:
+            usd = float(usd or 0)
+        except (TypeError, ValueError):
+            return False
+        if usd <= float(self._don_cache.get("cheered") or 0):
+            return False
+        self._don_cache["cheered"] = usd
+        donations.save_cache(self._don_path, self._don_cache)
+        self._publish_donations()
+        return True
 
     @rpc
     def donations_submit(self, amount, currency="USD", shelter="", name="",

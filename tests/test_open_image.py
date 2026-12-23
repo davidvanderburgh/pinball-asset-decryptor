@@ -96,7 +96,7 @@ def test_uninstall_removes_what_the_app_registers():
 
 
 def _stern_spike2(monkeypatch, image):
-    from pinball_decryptor.core.registry import Game
+    from pinball_decryptor.core.registry import Game, all_manufacturers
     from pinball_decryptor.plugins.stern.manufacturer import \
         SternManufacturer
     real = SternManufacturer.detect
@@ -108,6 +108,10 @@ def _stern_spike2(monkeypatch, image):
                         notes="Spike 2 card image")
         return real(self, path)
     monkeypatch.setattr(SternManufacturer, "detect", _detect)
+    # A test that patched detect on the registered object itself leaves it
+    # pinned there when it is undone, hiding the class's.
+    for m in all_manufacturers():
+        monkeypatch.delitem(vars(m), "detect", raising=False)
 
 
 def test_opened_image_switches_manufacturer_and_opens_write(tmp_path,

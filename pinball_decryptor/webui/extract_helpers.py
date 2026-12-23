@@ -330,9 +330,12 @@ def collect_project_stats(folder):
 def extract_state(folder):
     """What the rail needs to grey out the tabs that work on extracted
     files (PAD-224): ``{"folder", "name", "exists", "extracted",
-    "archived"}`` for *folder*, or None when there is no project folder.
-    Cheap (two stats and the anchor), so it runs on the UI loop."""
-    from ..core import project_file
+    "archived", "extracting", "open", "incomplete"}`` for *folder*, or None
+    when there is no project folder.  While an Extract is writing into it
+    (PAD-2280) ``open`` names the kinds of file a tab can already work on;
+    ``incomplete`` says the last one was stopped before the end.
+    Cheap (a few stats and the anchor), so it runs on the UI loop."""
+    from ..core import extract_feed, project_file
     folder = (folder or "").strip()
     if not folder:
         return None
@@ -347,10 +350,14 @@ def extract_state(folder):
                                 .get("archived"))
         except Exception:                               # noqa: BLE001
             archived = False
-    extracted = exists and os.path.isfile(
+    feed = extract_feed.active_feed(folder)
+    extracted = exists and feed is None and os.path.isfile(
         os.path.join(folder, ".checksums.md5"))
     return {"folder": folder, "name": name, "exists": exists,
-            "extracted": bool(extracted), "archived": archived}
+            "extracted": bool(extracted), "archived": archived,
+            "extracting": feed is not None,
+            "open": feed.open_kinds() if feed is not None else [],
+            "incomplete": extract_feed.is_incomplete(folder)}
 
 
 def project_details(folder, manufacturers=(), current=None):

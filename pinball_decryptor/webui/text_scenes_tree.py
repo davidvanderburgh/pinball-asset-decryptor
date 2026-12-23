@@ -128,6 +128,7 @@ class TreeEditMixin:
     # As shipped, a new tint), so Undo puts back the list as it was and Redo the one it undid.
     # A step is ``(ops, eyes)``: an eye click in Layers is a step too, though it never changes
     # the card (DragonRR, PAD-472: Undo stayed grey after hiding layers with their eyes).
+    _tpics = None                 # the pictures of the draw going on (_tree_pictures), None outside one
     _preview_theme = 1            # the theme the scenes are drawn as (set_preview_theme)
 
     @property
@@ -249,6 +250,15 @@ class TreeEditMixin:
         on the canvas stays until the new one is ready - an edit never blanks it; the page
         shows it is updating (``tree_busy``), or, for a scene not drawn yet, that it is being
         drawn (``tree_loading``).  *quiet*: only the selection's layers change."""
+        from ..core import staged_changes
+        self._tpics = {}                         # PAD-2312: one draw asks for the pictures four times
+        try:
+            with staged_changes.held():
+                self._render_tree_job(scene_dir, quiet)
+        finally:
+            self._tpics = None
+
+    def _render_tree_job(self, scene_dir, quiet):
         from ..plugins.stern import scene_eval
         card, stock = self._tree_card(scene_dir)
         if not quiet:
@@ -557,7 +567,12 @@ class TreeEditMixin:
         shown (Simon: "a drop down in scenes to show the scene as it will appear in theme N"),
         that theme's pictures and colours over them."""
         from ..plugins.stern import scene_render
-        return scene_render.pending_pictures(self._edits_dir, bake=self._look_sw()["files"])
+        kept = self._tpics                       # what this draw has worked out already, only to be read
+        if kept is None:
+            return scene_render.pending_pictures(self._edits_dir, bake=self._look_sw()["files"])
+        if "pics" not in kept:
+            kept["pics"] = scene_render.pending_pictures(self._edits_dir, bake=self._look_sw()["files"])
+        return kept["pics"]
 
     def on_image_set(self, n):
         """The themes picker (Images or Scenes, one theme for both: Simon, 2026-11-29) picked theme *n*: the scenes
@@ -1387,19 +1402,20 @@ class TreeEditMixin:
     def _tree_try_of(self, card, man, n):
         """PAD-1338 (DragonRR): for a box the game fills, the Selected panel's "Show it with":
         ``{"words": what the preview draws in it now ("" = its own stand-in), "options": lines
-        of the game program it might write there (:func:`.game_filled.try_lines`)}``; None
-        for anything else."""
+        of the game program it might write there (:func:`.game_filled.ranked_lines`), as the Text
+        tab has them now}``; None for anything else."""
         if _kind_of(man, n) != "Text" or n.get("added"):
             return None
         if n["id"] not in self._tree_filled(card, man):
             return None
-        stand_in, options = self._tree_try_lines(man, n)
+        stand_in, ranked = self._tree_try_lines(man, n)
+        options = list(dict.fromkeys(new for _line, _sure, new in ranked if new.strip()))
         return {"words": self._tree_tries(card, man).get(n["id"], ""), "stand_in": stand_in,
                 "options": options}
 
-    def _tree_try_lines(self, man, n, sure=False):
-        """``(stand-in, the game's lines it might show)`` for box *n* the game fills; with *sure*,
-        ``(stand-in, the line the preview draws there before one is picked, or None)``."""
+    def _tree_try_lines(self, man, n):
+        """``(stand-in, the game's lines it might show)`` for box *n* the game fills, the lines
+        as :func:`.game_filled.ranked_lines` has them: ``[(line, sure, line as edited)]``."""
         from . import game_filled
         names, parent = {}, {}
         for m, p, _d in _walk_man(man):
@@ -1410,27 +1426,29 @@ class TreeEditMixin:
             parts.append(names.get(cur, ""))
             cur, hops = parent.get(cur), hops + 1
         stand_in = _text_of(man, n, "Text") or ""
-        return stand_in, game_filled.try_lines_for(self.assets_dir, stand_in, ".".join(reversed(parts)),
-                                                   sure=sure)
+        return stand_in, game_filled.ranked_lines_for(self.assets_dir, stand_in, ".".join(reversed(parts)))
 
-    def _tree_tries(self, card, man):
+    def _tree_tries(self, card, man, edited=True):
         """The words the preview draws in each box the game fills: the one picked in "Show it with", else the first
         of the game's lines for it (Simon, 2026-11-20: the stand-in "Inactive Player" - "There is no point in this
         being shown at all ... Simply replace this with the first option - so in this case it would be PLAYER 4")
         when that line reads as the stand-in (:func:`.game_filled.sure_line`), else its stand-in: a line that only
-        shares a word with it is a guess (PAD-1494: the Match screen's MATCH drew the service menu's MATCH AWARD)."""
-        tries = {}
+        shares a word with it is a guess (PAD-1494: the Match screen's MATCH drew the service menu's MATCH AWARD).
+        A line replaced on the Text tab is drawn with its new words, as the built card shows it (PAD-2317: TITANOSAURUS
+        renamed DESTROYAH still drew TITANOSAURUS); *edited* False keeps the game's own, for the wipe's original."""
+        tries, picked = {}, self._ttry.get(card) or {}
         if man is not None:
             index = scene_edit_index(man)
             for nid in self._tree_filled(card, man):
                 n = (index.get(nid) or (None,))[0]
                 if n is None or n.get("added") or _kind_of(man, n) != "Text":
                     continue
-                line = self._tree_try_lines(man, n, sure=True)[1]
+                ranked = self._tree_try_lines(man, n)[1]
+                line = picked.get(nid) or (ranked[0][0] if ranked and ranked[0][1] else None)
                 if line:
-                    tries[nid] = line
-        tries.update(self._ttry.get(card) or {})
-        return tries
+                    news = {own: new for own, _sure, new in ranked} if edited else {}
+                    tries[nid] = news.get(line, line)
+        return {**picked, **tries}
 
     @rpc
     def tree_try_words(self, node, words=None):
@@ -1446,6 +1464,9 @@ class TreeEditMixin:
         if n is None or _kind_of(self._tman, n) != "Text":
             return False
         words = " ".join((words or "").split())
+        if words:
+            # kept as the game's own line, so a later Text tab edit of it shows too (PAD-2317)
+            words = next((own for own, _sure, new in self._tree_try_lines(self._tman, n)[1] if new == words), words)
         mine = self._ttry.setdefault(card, {})
         if words == mine.get(nid, ""):
             return False
@@ -3316,7 +3337,7 @@ class TreeEditMixin:
         if sw is None or sw.get("locked"):
             return False
         if (palette and on and sw.get("art") and not sw.get("on")
-                and text_colour.font_on(sw, staged_changes.peek(self.assets_dir))):
+                and text_colour.font_on(sw, staged_changes.peek(self.assets_dir), self._edits_dir)):
             font = sw.get("font") or "its font"
             self.window.toast("This line is corrected with every line in %s: its font's "
                               "pictures have the color profile attached on the Images tab. To "
@@ -3880,18 +3901,35 @@ class TreeEditMixin:
 
     def _load_theme(self, path):
         """PAD-2256 (DoomWalrus666: "load scene assets into a specific theme"): the theme a scene edits file goes
-        into, asked when the project has more than one; None: cancelled."""
+        into, asked at every load; None: cancelled. Simon (2026-12-22, an old file "brought in as a THEME rather than
+        a replacement scene for ... Theme 1"): a new theme can be made for it here, so a project with no themes yet is
+        asked too. The name of a new one is returned, which :meth:`edits_load` makes."""
         from ..plugins.stern import scene_variants as SV
         names = SV.set_names(self.assets_dir)
-        if len(names) < 2 or not SV.themes_on(self.assets_dir):
-            return 1
-        words = {1: "Every theme shows these scenes, except where it has its own."}
-        n = self.window.ask_pick(
-            "Load scene edits", "Which theme do the scenes in %s go into?" % os.path.basename(path),
-            [{"value": i, "label": "Theme %d: %s" % (i, name),
-              "note": words.get(i, "Only this theme changes. The other themes keep their scenes and pictures.")}
-             for i, name in enumerate(names, 1)], self._preview_theme)
-        return int(n) if n is not None else None
+        words = {1: "Every theme shows these scenes, except where it has its own." if len(names) > 1
+                 else "The scenes change as the project has them now."}
+        options = [{"value": i, "label": "Theme %d: %s" % (i, name),
+                    "note": words.get(i, "Only this theme changes. The other themes keep their scenes and pictures.")}
+                   for i, name in enumerate(names, 1)]
+        ask = "Which theme do the scenes in %s go into?" % os.path.basename(path)
+        if len(names) < SV.MAX_SETS:
+            options.append({"value": "new", "label": "New theme...",
+                            "note": "Makes a new theme for these scenes. The themes you have do not change."})
+        else:
+            ask += " This project has %d themes, the most it can have." % SV.MAX_SETS
+        n = self.window.ask_pick("Load scene edits", ask, options, min(self._preview_theme, len(names)))
+        if n != "new":
+            return int(n) if n is not None else None
+        name, why = "Theme %d" % (len(names) + 1), ""
+        while True:
+            name = compat.simpledialog.askstring(
+                "New theme", why + "Name the new theme (24 characters at most).", initialvalue=name)
+            if name is None:
+                return None
+            try:
+                return SV._clean_name(name, names)
+            except SV.SceneVariantError as e:
+                why = str(e)[:1].upper() + str(e)[1:] + ". "
 
     @rpc
     def edits_load(self, path=None, theme=None):
@@ -3899,7 +3937,7 @@ class TreeEditMixin:
         wrote takes the file's edits in place of its own, when this card has that scene.
         *theme* (PAD-2256): the theme it goes into, asked when not given.
         Returns the scene paths loaded, or None."""
-        from ..plugins.stern import scene_edit
+        from ..plugins.stern import scene_variants as SV
         if not self.assets_dir:
             return None
         if not path:
@@ -3908,11 +3946,35 @@ class TreeEditMixin:
                 filetypes=[("PAD scene edits", "*.zip"), ("All files", "*.*")])
         if not path:
             return None
-        from ..plugins.stern import scene_share
-        from . import text_rules as R
         theme = int(theme) if theme else self._load_theme(path)
         if theme is None:
             return None
+        if not isinstance(theme, str):
+            return self._edits_load(path, theme)
+        # a new theme made for the file, and taken away again when nothing of the file went in
+        project, was_on, got = self.assets_dir, SV.themes_on(self.assets_dir), None
+        try:
+            SV.set_themes_on(project, True)
+            n = SV.add_set(project, theme)
+        except SV.SceneVariantError as e:
+            compat.messagebox.showerror("Load scene edits", str(e)[:1].upper() + str(e)[1:] + ".")
+            return None
+        try:
+            got = self._edits_load(path, n)
+        finally:
+            if got is None:
+                SV.remove_set(project, n)
+                if not was_on:
+                    SV.set_themes_on(project, False)
+                sets = self.window.service("imgsets")
+                if sets is not None and hasattr(sets, "publish"):
+                    sets.publish()
+        return got
+
+    def _edits_load(self, path, theme):
+        """:meth:`edits_load` of the file *path* into the theme numbered *theme*."""
+        from ..plugins.stern import scene_edit, scene_share
+        from . import text_rules as R
         where = scene_edit.theme_dir(self.assets_dir, theme)     # PAD-2256: whose scenes the file goes into
         images = self._flush_images()
         left_out = []
@@ -3921,6 +3983,7 @@ class TreeEditMixin:
         kept, saved_to, reset_n, shown, elsewhere = 0, None, 0, 0, 0
         colours, moved, shown_k, differs, tpairs, skip_scenes = {}, {}, {}, {}, [], set()
         colours_missing, ontop, replaced_out = [], {}, {}
+        stock, stock_lost = [], []
         theme_skip, theme_report, theme_n = set(), {}, 0     # Simon (2026-11-20): the themes come too
         try:
             scenes = scene_edit.read_share(path)
@@ -4074,6 +4137,10 @@ class TreeEditMixin:
                 trees = self._load_trees()
                 fixed, differs, shown_k = scene_share.settle_edits(where, trees, got, states, ontop)
                 shown = sum(1 for c, k in shown_k.items() if k or c in fixed)
+                # Simon (2026-12-22): a picture the file's scenes show as the game has it, not as theme 1 does
+                stock, stock_lost = scene_share.game_pictures(where, path, extras,
+                                                              [c for c in got if c not in ontop], trees)
+                more = more or bool(stock)
                 # Simon (2026-12-21): "are we loading it all in and placing it correctly?" -
                 # each scene made to look as it did where the file was saved (a file of another
                 # card's project: every part placed, the parts this card lacks added, the
@@ -4100,7 +4167,8 @@ class TreeEditMixin:
                                                        counts=colours,
                                                        missing_colored=colours_missing,
                                                        replaced_too=bool(ontop),
-                                                       replaced_out=replaced_out)
+                                                       replaced_out=replaced_out,
+                                                       stock=stock)
                 if extras.get("themes"):
                     theme_n = scene_share.import_themes(self.assets_dir, path, extras["themes"],
                                                         skip=theme_skip, report=theme_report,
@@ -4163,6 +4231,12 @@ class TreeEditMixin:
             words += (" %d text edit%s %s too long for this card's line and %s left out."
                       % (tlong, "" if tlong == 1 else "s", "is" if tlong == 1 else "are",
                          "was" if tlong == 1 else "were"))
+        if stock:
+            words += (" %d picture%s theme 1 has replaced %s the game's own here, as in the file."
+                      % (len(stock), "" if len(stock) == 1 else "s", "is" if len(stock) == 1 else "are"))
+        if stock_lost:
+            words += (" %d picture%s still theme 1's: the project does not have the game's own any more."
+                      % (len(stock_lost), " is" if len(stock_lost) == 1 else "s are"))
         if left_out:
             words += " Left out, because every theme shares them: %s." % ", ".join(left_out)
         if theme_report.get("scenes"):
@@ -4633,7 +4707,7 @@ def _text_switch(assets_dir, card, man, n, ops, data, fonts, picks, settings, un
         rels = sw.get("font_pictures") or []
         sw = dict(sw, font_pictures=["images/" + r for r in rels],
                   scenes=text_colour.font_scenes(assets_dir, rels),
-                  font_on=text_colour.font_on(sw, data))
+                  font_on=text_colour.font_on(sw, data, assets_dir))
     return dict(sw, kind="text")
 
 def _kept_size(pick, assets_dir, rel, stock=None):

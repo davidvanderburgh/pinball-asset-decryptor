@@ -45,6 +45,8 @@ import os
 import shutil
 from dataclasses import dataclass, field, replace
 
+from ...core import build_encoder
+
 #: the project sidecar's key: ``{slot rel: [file, ...]}``, the slot's clips beyond its own
 STAGED_KEY = "video_variants"
 #: clips a slot may have beyond its own (pad_mode_runtime.c CLIPV_PICKS - 1)
@@ -437,18 +439,21 @@ class _Cache:
         e = self.entries.get(key)
         if not recipe or not isinstance(e, dict) or e.get("recipe") != recipe:
             return False
+        if not build_encoder.usable_entry(e):
+            return False
         try:
             st = os.stat(out)
         except OSError:
             return False
         return st.st_size == e.get("size") and st.st_mtime_ns == e.get("mtime_ns")
 
-    def record(self, key, recipe, out):
+    def record(self, key, recipe, out, enc=""):
         try:
             st = os.stat(out)
         except OSError:
             return
-        self.entries[key] = {"recipe": recipe, "size": st.st_size, "mtime_ns": st.st_mtime_ns}
+        self.entries[key] = {"recipe": recipe, "size": st.st_size, "mtime_ns": st.st_mtime_ns,
+                             **({"enc": enc} if enc else {})}
 
     def save(self):
         try:
@@ -559,7 +564,7 @@ def stage(project, rel, files, log=None, cancel=None, tag="", first=2, what="ran
             if want and want.failed:
                 cache.entries.pop(key, None)            # made plainly: the next build tries again
             else:
-                cache.record(key, recipe, out)
+                cache.record(key, recipe, out, build_encoder.made_by(detail))
             log("  ✓ %s, %s %d  ←  %s%s" % (rel, what, k, os.path.basename(src),
                                               ("  (%s)" % detail) if detail else ""),
                 "success")

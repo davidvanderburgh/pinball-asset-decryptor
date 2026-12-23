@@ -70,6 +70,7 @@ class TotanExtractPipeline(BasePipeline):
                 f"Arabian Nights Remake update.")
         self._log(f"Game: {TOTAN_DISPLAY}", "success")
         os.makedirs(self.output_dir, exist_ok=True)
+        self.feed.begin()
 
         self._set_phase(1)
         self._log("Unpacking the update...", "info")
@@ -109,6 +110,7 @@ class TotanExtractPipeline(BasePipeline):
             raise PipelineError("Sounds",
                 f"The sounds in {_USB} could not be read: {e}")
         self._log(f"  {sounds} sounds", "info")
+        self.feed.kind_done("audio")
 
         self._set_phase(3)
         pictures = 0

@@ -117,6 +117,7 @@ from __future__ import annotations
 
 import copy
 import json
+import marshal
 import math
 import os
 import re
@@ -254,13 +255,19 @@ def _raw(assets_dir):
     return data if isinstance(data, dict) else None
 
 
+def _own(ops):
+    """The caller's own copy of *ops* (JSON data), as deepcopy makes and some twenty times faster: a theme's scenes
+    are copied several times for every click on the Scenes tab (PAD-2312)."""
+    return marshal.loads(marshal.dumps(ops))
+
+
 def _theme_raw(own):
     """A theme's own scenes (``scene_variants.scene_edits``) as the file of theme 1's holds its."""
     if not own:
         return None
     data = {FIT_KEY: 1, OWN_KEY: {}, OWN_BOX_KEY: {}}
     for card, src in own.items():
-        data[card] = copy.deepcopy(src.get("edits") or [])
+        data[card] = _own(src.get("edits") or [])
         if src.get("own"):
             data[OWN_KEY][card] = list(src["own"])
         if src.get("own_box"):
@@ -349,7 +356,9 @@ def placed_rels(assets_dir):
     rels = frozenset(r for r in got if isinstance(r, str)) if isinstance(got, list) else frozenset()
     if isinstance(assets_dir, ThemeDir):                # PAD-2256: and those a loaded file placed in the theme
         from . import scene_variants
-        rels |= scene_variants.placed_pictures(assets_dir.project, assets_dir.theme)
+        project, n = assets_dir.project, assets_dir.theme
+        # Simon (2026-12-22): less the ones it fitted, which drew far too big under theme 1's mark
+        rels = (rels - scene_variants.fitted_pictures(project, n)) | scene_variants.placed_pictures(project, n)
     return rels
 
 
@@ -669,7 +678,7 @@ def load_shown(assets_dir):
         return load(assets_dir)
     from . import scene_variants
     out = load(assets_dir.project)
-    out.update({c: copy.deepcopy(src["edits"]) for c, src in
+    out.update({c: _own(src["edits"]) for c, src in
                 scene_variants.scene_edits(assets_dir.project, assets_dir.theme).items()})
     return {c: ops for c, ops in out.items() if ops}
 
@@ -3195,6 +3204,8 @@ def to_apply(assets_dir, card, man, ops=None):
     """*card*'s edits (or *ops*) less the leading ones its preview manifest *man* already
     shows.  The first look at the project's scenes, or at scenes read again off a card, finds
     them; a scene first edited after that is looked at on its own."""
+    from ...core import staged_changes
+    staged_changes.look_again()         # PAD-2312: the list read here can be saved below
     assets_dir = _whose(assets_dir, card)
     if man is not None:
         _look_again(assets_dir)        # PAD-1320: it can change the list (:func:`rebased`)
@@ -3353,15 +3364,18 @@ def _pixel_rules(assets_dir):
     sizes = scene_render.picture_sizes(assets_dir)
 
     def rule(n, rel, w, h, incoming=None):
+        own = bool(n.get("own"))
         if incoming is not None:
             size, keep, pick = incoming[0], incoming[1], True
+            if len(incoming) > 2:                    # Simon (2026-12-22): placed as the file has it, not as mine was
+                own = n["id"] in incoming[3] or bool(incoming[2])
         else:
             p = picks.get(rel) or {}
             path = p.get("path") or os.path.join(assets_dir, "images", *rel.split("/"))
             size, keep, pick = _img_size(path), bool(p.get("keep")), bool(p.get("path"))
         if not size:
             return None
-        return _drawn_map(size, sizes.get(rel), pick, keep, w, h, bool(n.get("own")),
+        return _drawn_map(size, sizes.get(rel), pick, keep, w, h, own,
                           n.get("own_box"))
     return rule
 
@@ -3384,7 +3398,7 @@ def look_of(man, assets_dir=None):
             got = rule(n, pic[0], pic[1], pic[2]) if rule else None
             if got:
                 rec["pic"]["px"] = list(got[0])
-                rec["pic"]["pf"] = [_r(v) for v in got[1]]
+                rec["pic"]["pf"] = [round(float(v), 7) for v in got[1]]
         rect = _look_rect(man, n)
         if rect is not None:
             rec["rect"] = rect
@@ -3544,6 +3558,10 @@ def _pixel_tracks(rec, drawn, fit):
     inv = _inverse(fit)
     if not px or not pf or not drawn or inv is None:
         return None
+    if [int(v) for v in px] == [int(v) for v in drawn] and all(abs(a - b) < 0.00051 for a, b in zip(pf, fit)):
+        # the same picture fitted the same way: a file from before 2026-12-22 has the fit to 3 places only, and a
+        # 4000 px wide card came back a pixel larger
+        return [[int(f), [_r(v) for v in m]] for f, m in rec["tr"] or [[1, [1, 0, 0, 1, 0, 0]]]]
     sc = (px[0] / float(drawn[0]), 0.0, 0.0, px[1] / float(drawn[1]), 0.0, 0.0)
     tail = _composed(sc, inv)
     out = []
@@ -3572,6 +3590,7 @@ def look_plan(assets_dir, zip_path, trees, card, look, replaced=None):
     here = {n["id"]: (n, parent) for n, parent, _i in _look_walk(man)}
     replaced = dict(replaced or {})
     rule = _pixel_rules(assets_dir)
+    laid_own = own_size_nodes(assets_dir, card)
     idmap, new = {}, []
     with zipfile.ZipFile(zip_path) as z:
         members = set(z.namelist())
@@ -3617,7 +3636,8 @@ def look_plan(assets_dir, zip_path, trees, card, look, replaced=None):
                 if pic and hp:
                     mine = replaced.get("images/" + hp[0])
                     if isinstance(mine, dict) and mine.get("file") in members:
-                        incoming = (size_of(mine["file"]), bool(mine.get("keep")))
+                        incoming = (size_of(mine["file"]), bool(mine.get("keep")), bool(mine.get("place_own")),
+                                    laid_own)
                     elif pic.get("file") in members and not pic.get("replaced"):
                         # the picture it draws: the saved one, when it differs from this one
                         blob = z.read(pic["file"])
@@ -3630,7 +3650,7 @@ def look_plan(assets_dir, zip_path, trees, card, look, replaced=None):
                                 "file": pic["file"], "name": os.path.basename(
                                     pic["file"] if pic.get("picked") else pic["rel"]),
                                 "keep": keep}
-                            incoming = (size_of(pic["file"]), keep)
+                            incoming = (size_of(pic["file"]), keep, False, laid_own)
                 tr = rec["tr"]
                 if pic and hp:
                     drawn = rule(n, hp[0], hp[1], hp[2],

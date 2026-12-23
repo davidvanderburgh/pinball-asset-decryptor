@@ -283,7 +283,7 @@ def test_the_scenes_page_saves_and_loads_them(tmp_path):
         assert sorted(_doc(zip_path)["colored"]) == pics
 
         _open(w, mine)
-        w.answers.append(zip_path)
+        w.answers.extend([zip_path, "1"])
         w.call("text_scenes.edits_load")
         cap = w.state("text_scenes")["caption_full"]
         assert "and the color profiles of %d game picture" % len(pics) in cap, cap

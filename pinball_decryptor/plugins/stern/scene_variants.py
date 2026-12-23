@@ -23,6 +23,7 @@ THE PROJECT'S SIDECAR (``.staged_changes.json`` :data:`STAGED_KEY`)::
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import struct
@@ -43,6 +44,8 @@ SYMBOLS = ("fopen64", "eglSwapBuffers")
 DEFAULT_NAMES = ("Standard",)
 
 _R_ARM_JUMP_SLOT = 22
+#: a variant's file, as :func:`file_name` names it
+FILE_NAME_RE = re.compile(r"^scn_[0-9a-f]{12}_\d+\.radium$")
 _SCENE_RE = re.compile(r"/([0-9a-f]{40})/scene\.radium$")
 
 
@@ -477,7 +480,7 @@ def _put(project, side, raw):
     if len(names) <= 1 and names in ([], list(DEFAULT_NAMES)) and not raw.get("scenes") and not raw.get("images") \
             and not raw.get("force") and not raw.get("on") and not raw.get("keep") and not raw.get("music") \
             and not raw.get("video_on") and not raw.get("clips") and not raw.get("place") \
-            and not raw.get("looks"):
+            and not raw.get("fit") and not raw.get("looks"):
         side.pop(STAGED_KEY, None)                      # one set of the default name and nothing in it: none
     else:
         side[STAGED_KEY] = raw
@@ -616,7 +619,7 @@ def _renumber(raw, order):
         raw["clips"] = clips
     else:
         raw.pop("clips", None)
-    for key in ("scene_carried", "place", "looks"):              # PAD-2256
+    for key in ("scene_carried", "place", "fit", "looks"):       # PAD-2256
         got = {str(new_of[int(k)]): v for k, v in (raw.get(key) or {}).items()
                if str(k).isdigit() and new_of.get(int(k), 0) >= 2 and v}
         if got:
@@ -700,7 +703,7 @@ def set_picture(project, n, rel, path):
         raw.pop("images", None)
     if not path:                                        # back to theme 1's: its Keep size tick goes with it
         _set_keep(raw, n, rel, False)
-    _set_place(raw, n, (rel,), False)                   # PAD-2256: the placing was the picture's before
+    _set_place(raw, n, (rel,), None)                    # PAD-2256: the placing was the picture's before
     _put(project, side, raw)
 
 
@@ -869,23 +872,27 @@ def put_scene_carried(project, n, data):
 
 
 def _set_place(raw, n, rels, on):
-    """*raw*'s record of theme *n*'s pictures placed pixel for pixel (``image_place_own`` is theme 1's)."""
-    place = dict(raw.get("place") or {})
-    mine = set(place.get(str(n)) or ())
-    mine = mine | set(rels) if on else mine - set(rels)
-    if mine:
-        place[str(n)] = sorted(mine)
-    else:
-        place.pop(str(n), None)
-    if place:
-        raw["place"] = place
-    else:
-        raw.pop("place", None)
+    """*raw*'s record of how theme *n*'s pictures *rels* are placed: pixel for pixel (*on*, ``place``), fitted into
+    the original's box (False, ``fit``), or as theme 1's picture there is (None: no record; ``image_place_own`` is
+    theme 1's). Simon (2026-12-22): a file loaded into a theme says which, and without ``fit`` its pictures took theme
+    1's mark and drew far too big."""
+    for key, add in (("place", on is True), ("fit", on is False)):
+        every = dict(raw.get(key) or {})
+        mine = set(every.get(str(n)) or ())
+        mine = mine | set(rels) if add else mine - set(rels)
+        if mine:
+            every[str(n)] = sorted(mine)
+        else:
+            every.pop(str(n), None)
+        if every:
+            raw[key] = every
+        else:
+            raw.pop(key, None)
 
 
 def load_pictures(project, n, pictures, colours=None):
     """Many of theme *n*'s pictures at once, as a file brings them: *pictures* ``{rel: (file, keep its size, placed
-    pixel for pixel)}``, *colours* ``{rel: {"color": bool or None, "profile": dict or None}}`` (its switch and the
+    pixel for pixel: True, False, or None as theme 1's is)}``, *colours* ``{rel: {"color": bool or None, "profile": dict or None}}`` (its switch and the
     profile of its own; None: no switch of its own any more)."""
     n = int(n)
     names = set_names(project)
@@ -968,11 +975,16 @@ def set_placed(project, n, rels, on):
     _put(project, side, raw)
 
 
-def placed_pictures(project, n):
+def fitted_pictures(project, n):
+    """Theme *n*'s own pictures fitted into the original's box, however theme 1's picture there is placed."""
+    return placed_pictures(project, n, "fit")
+
+
+def placed_pictures(project, n, key="place"):
     """Theme *n*'s own pictures placed pixel for pixel from the original's origin."""
     from ...core import staged_changes
     raw = (staged_changes.peek(project) or {}).get(STAGED_KEY)
-    place = raw.get("place") if isinstance(raw, dict) else None
+    place = raw.get(key) if isinstance(raw, dict) else None
     got = place.get(str(int(n))) if isinstance(place, dict) else None
     return frozenset(r for r in got if isinstance(r, str)) if isinstance(got, list) else frozenset()
 
@@ -1147,7 +1159,7 @@ def theme_places(project, n, name, picks, log=None):
     *picks* ``{rel: file}`` go, from the Extract's table; a missing file or a picture in no scene is left out (said)."""
     log = log or (lambda *a, **k: None)
     rows = picture_rows(project)
-    by_card = {}
+    by_card, outside = {}, []
     for rel, src in sorted(picks.items()):
         if not os.path.isfile(src):
             log("Themes: theme %d (%s)'s picture for %s is missing (%s); left out." % (n, name, rel, src),
@@ -1155,11 +1167,16 @@ def theme_places(project, n, name, picks, log=None):
             continue
         places = rows.get(rel)
         if not places:
-            log("Themes: %s is not inside a scene, so theme %d (%s) cannot change it; left out."
-                % (rel, n, name), "warning")
+            if "/glyphs/" not in rel:       # a font's letter goes with the font's own picture
+                outside.append(rel)
             continue
         for card, off, length, pw, ph, fmt in places:
             by_card.setdefault(card, []).append((src, rel, off, length, pw, ph, fmt))
+    if outside:
+        # Simon (2026-12-22): one line, not one for each picture (an older scene file loaded as a theme said 4,400)
+        log("Themes: theme %d (%s) cannot change %d picture(s) that are not inside a scene file, such as animation "
+            "frames. They stay as theme 1 has them: %s%s." % (
+                n, name, len(outside), ", ".join(outside[:3]), " and more" if len(outside) > 3 else ""), "warning")
     return by_card
 
 
@@ -1191,7 +1208,7 @@ def picture_variants(project, sets, base_scene, work, log=None):
             data, done = encode_pictures(base, places, log)
             if not done:
                 continue
-            path = os.path.join(work, "set%d_%s.radium" % (n, scene_id(card)[:12]))
+            path = os.path.join(work, "set%d_%s.radium" % (n, scene_key(card)))
             with open(path, "wb") as f:
                 f.write(data)
             scenes.setdefault(card, {})[n] = {"file": path}
@@ -1211,15 +1228,34 @@ def scene_id(card_path):
     return m.group(1)
 
 
+def scene_key(card_path):
+    """12 hex digits that are this scene's alone: the first 12 of its id, or for a scene inside another scene's folder
+    a digest of both ids. Found 2026-12-22 on Godzilla 1.17: two scenes are on the card twice, once in a folder of
+    their own and once inside another scene's, as different files with one id - and a theme wrote both into one file,
+    so one of the two screens opened the other's scene."""
+    sid = scene_id(card_path)
+    outer = card_path.rsplit("/", 3)[-3] if card_path.count("/") > 2 else ""
+    if re.match(r"^[0-9a-f]{40}$", outer):
+        return hashlib.sha1(("%s/%s" % (outer, sid)).encode("ascii")).hexdigest()[:12]
+    return sid[:12]
+
+
 def file_name(card_path, n):
-    """The variant's file beside the runtime: ``scn_<first 12 of the id>_<set>.radium``."""
-    return "scn_%s_%d.radium" % (scene_id(card_path)[:12], n)
+    """The variant's file: ``scn_<scene_key>_<set>.radium``."""
+    return "scn_%s_%d.radium" % (scene_key(card_path), n)
+
+
+#: Simon (2026-12-22): what stands before a variant's name in scenes.cfg when its file is in the game's own folder on
+#: the games partition, beside image.bin, instead of beside the runtime (scnv_beside_game in the runtime)
+GAME_FOLDER = "@"
 
 
 def tail(card_path):
-    """What the runtime matches the game's path against: from the scene's folder on (``<id>/scene.radium``), so a
-    title folder of another name (a Premium card's ``godzilla_le``) still matches."""
-    return "%s/scene.radium" % scene_id(card_path)
+    """What the runtime matches the game's path against: from the folder the scene's is in on
+    (``demand_loaded/<id>/scene.radium``), so a title folder of another name (a Premium card's ``godzilla_le``) still
+    matches, and a scene with a second copy inside another scene's folder is not taken for it (:func:`scene_key`)."""
+    scene_id(card_path)                                 # refuses what is no scene
+    return "/".join(card_path.strip("/").split("/")[-3:])
 
 
 def variant_source(project, src):
@@ -1281,13 +1317,44 @@ def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=()
     return "\n".join(out) + "\n"
 
 
-def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None, theme=0, arch="arm"):
+def scene_room(project, sets, size_of):
+    """About how many bytes the scene files of *sets*' themes take, before any is built: each scene a theme's pictures
+    or its own scene edits are in, at *size_of* ``(card path)`` its size on the card, with what its pictures kept at
+    their own size add. For the check of the games partition's room (engine._space_check)."""
+    if not sets:
+        return 0
+    rows, total = None, 0
+    for n in range(2, len(sets.get("names") or ()) + 1):
+        picks = dict((sets.get("images") or {}).get(n) or {})
+        rels = set(picks) | set((sets.get("colour") or {}).get(n) or ())
+        cards = set(scene_edits(project, n)) | {c for c, per in (sets.get("scenes") or {}).items() if n in per}
+        if rels and rows is None:
+            rows = picture_rows(project)
+        for rel in rels:
+            places = rows.get(rel) or ()
+            cards.update(p[0] for p in places)
+            if places and rel in picks and keeps_size(project, n, rel, picks):
+                try:
+                    from PIL import Image
+                    with Image.open(picks[rel]) as im:
+                        w, h = im.size
+                    total += sum(max(0, w * h - int(p[2])) for p in places)
+                except Exception:                       # noqa: BLE001 - counted at its place's size
+                    pass
+        total += sum(int(size_of(c) or 0) for c in cards)
+    return total
+
+
+def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None, theme=0, arch="arm", room=None):
     """Write each variant's file and ``scenes.cfg`` under *work*; returns ``(cfg path, [variant paths])``, or
     ``("", [])`` when none could go (each reason logged). *read_card* ``(card path) -> bytes or None`` reads a scene
     off the card being written. *live* IMAGE SET's value, *theme* THEMES' (0: that row is not on the card). Simon
     (2026-12-16): "Image set ... only should apply if we are ONLY changing images" - a theme's video look and music
     need THEMES; IMAGE SET alone carries the pictures.
-    PAD-2144: *arch* ``"a64"`` for a Spike 3 card (no import slots read)."""
+    PAD-2144: *arch* ``"a64"`` for a Spike 3 card (no import slots read).
+    Simon (2026-12-22): *room*, the bytes the system partition has for them: variants that need more are named in
+    ``scenes.cfg`` as files of the game's own folder (:data:`GAME_FOLDER`), where the caller has to put them
+    (:func:`in_game_folder`). None: they go beside the runtime."""
     log = log or (lambda *a, **k: None)
     slots = None
     # parity: Spike 3 cards have no import slots to read
@@ -1358,6 +1425,11 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
     clips = bool(theme and sets.get("clips"))
     if not lines and not music and not looks and not clips:
         return "", []
+    big = sum(os.path.getsize(p) for p in files)
+    if room is not None and big > room:
+        lines = [(card, n, GAME_FOLDER + name) for card, n, name in lines]
+        log("Themes: their %d changed scenes take %d MB, more than the card's system partition can spare, so they go "
+            "in the game's own folder on the games partition." % (len(files), -(-big >> 20)), "info")
     cfg = os.path.join(work, CFG_NAME)
     with open(cfg, "w", encoding="ascii", newline="\n") as f:
         f.write(cfg_text(slots, live, len(sets["names"]), lines, only=only, force=sets.get("force") or 0,
@@ -1374,6 +1446,14 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
             what.append("music mode %d" % music[n])
         log("Themes: %s has %s." % (theme_name(sets, n), " and ".join(what)), "info")
     return cfg, files
+
+
+def in_game_folder(cfg):
+    """Does the ``scenes.cfg`` at *cfg* (:func:`stage`; "" none) name its files in the game's own folder?"""
+    if not cfg:
+        return False
+    with open(cfg, encoding="ascii") as f:
+        return any(ln.startswith("scene\t") and ln.split("\t")[3].startswith(GAME_FOLDER) for ln in f)
 
 
 def _shader_slot(elf):

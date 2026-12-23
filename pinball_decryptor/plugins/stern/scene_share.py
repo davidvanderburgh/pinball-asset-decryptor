@@ -222,7 +222,7 @@ def _gather_theme(theme, cards, trees):
     for c in want:
         for pic, nodes in manifest_drawers(trees[c]).items():
             drawn.setdefault(pic, []).extend([c] + d for d in nodes)
-    picks, placed = SV.set_pictures(project, n), SV.placed_pictures(project, n)
+    picks, placed = SV.set_pictures(project, n), scene_edit.placed_rels(theme)
     settings, owns = cp.asset_settings(project), cp._own_dicts(side, "images")
 
     def profile(rel):
@@ -293,7 +293,7 @@ def themes_to_save(assets_dir, data, settings, scope, drawn, cards=(), trees=Non
     out = {}
     for n in range(2, len(names) + 1):
         picks = SV.set_pictures(assets_dir, n)
-        kept, placed = set(keeps.get(str(n)) or ()), SV.placed_pictures(assets_dir, n)
+        kept, placed = set(keeps.get(str(n)) or ()), scene_edit.placed_rels(scene_edit.theme_dir(assets_dir, n))
         for rel in sorted(set(picks) | set(colour.get(n) or ())):
             if not (rel.startswith("images/") and scene_edit._safe_rel(rel)) or (scope is not None and rel not in scope):
                 continue
@@ -305,7 +305,7 @@ def themes_to_save(assets_dir, data, settings, scope, drawn, cards=(), trees=Non
             if src:
                 if not os.path.isfile(src):
                     continue                # a pick whose file is gone: nothing to carry
-                entry.update(src=src, name=os.path.basename(src), place=rel in placed)
+                entry.update(src=src, name=os.path.basename(src), place=rel in placed, fit=rel not in placed)
             p = out.setdefault(rel, {"themes": {}})
             p["themes"][str(n)] = entry
             if drawn.get(rel[len("images/"):]):
@@ -375,7 +375,8 @@ def read_themes(doc, members):
             f = e.get("file")
             good[str(int(k))] = {"file": f if isinstance(f, str) and f in members else None,
                                  "name": str(e.get("name") or ""), "keep": bool(e.get("keep")),
-                                 "place": bool(e.get("place")),
+                                 # neither: a file from before 2026-12-22, which did not say (as theme 1's is)
+                                 "place": True if e.get("place") else False if e.get("fit") else None,
                                  "color": e.get("color") if isinstance(e.get("color"), bool) else None,
                                  "profile": dict(e["profile"]) if isinstance(e.get("profile"), dict) else None}
         if good:
@@ -630,8 +631,9 @@ def export_all(assets_dir, zip_path, cards, trees, counts=None):
                     tp["drawn"] = p["drawn"]
                 for k, e in sorted(p["themes"].items(), key=lambda kv: int(kv[0])):
                     out = {x: e[x] for x in ("keep", "color", "profile")}
-                    if e.get("place"):
-                        out["place"] = True
+                    for x in ("place", "fit"):
+                        if e.get(x):
+                            out[x] = True
                     if e.get("src"):
                         member = "themes/%s/%d/%s" % (k, i, re.sub(r"[\\/:*?\"<>|]+", "_", e["name"]) or "picture")
                         z.write(e["src"], member)
@@ -711,7 +713,9 @@ def read_extras(zip_path):
                      else None)
     return {"pictures": pictures, "added": added, "overlay": overlay, "text": text,
             "lines": lines, "colored": colored, "files_profile": files_profile,
-            "themes": read_themes(doc, members)}
+            "themes": read_themes(doc, members),
+            # a file saved with its pictures: one it does not name was the game's own there
+            "with_pictures": isinstance(doc.get("pictures"), dict)}
 
 
 def has_extras(extras):
@@ -1260,7 +1264,7 @@ def pin_own_boxes(assets_dir, rels, picks, keep):
 
 def import_extras(assets_dir, zip_path, extras, renamed=None, overlay=True, cards_here=None,
                   files_profile=True, counts=None, missing_colored=None, replaced_too=False,
-                  replaced_out=None):
+                  replaced_out=None, stock=()):
     """Put *extras* (:func:`read_extras` of *zip_path*) into the project: each replaced
     picture copied into :data:`SHARED_DIR` and picked, with its Keep size tick, color switch
     and profile; each added picture's switch and profile (*renamed*: ``{its rel in the file:
@@ -1278,12 +1282,13 @@ def import_extras(assets_dir, zip_path, extras, renamed=None, overlay=True, card
     pictures.  A game picture of the file that this project has replaced is left as it is,
     unless *replaced_too* (PAD-552: the file was saved from a card built from this project, so
     its game picture is my replacement): then it takes the file's switch and profile.
-    *replaced_out*, a dict, is filled with ``{"given": [those], "kept": [the ones left]}``."""
+    *replaced_out*, a dict, is filled with ``{"given": [those], "kept": [the ones left]}``.
+    *stock*: the pictures a theme was just given the game's own of (:func:`game_pictures`)."""
     from ...core import colour_profile as cp, staged_changes
     renamed = renamed or {}
     if isinstance(assets_dir, scene_edit.ThemeDir):
         return _import_extras_theme(assets_dir, zip_path, extras, renamed, cards_here, counts, missing_colored,
-                                    replaced_too, replaced_out)
+                                    replaced_too, replaced_out, stock)
     folder = os.path.join(assets_dir, SHARED_DIR, _stem(zip_path))
     data = staged_changes.load(assets_dir) or {}
     picks = dict(data.get("image") or {})
@@ -1443,8 +1448,39 @@ def import_extras(assets_dir, zip_path, extras, renamed=None, overlay=True, card
     return loaded, missing
 
 
+def game_pictures(theme, zip_path, extras, cards, trees):
+    """Simon (2026-12-22): a file loaded into a theme leaves a picture of its scenes *cards* as the game's own, and
+    theme 1 has replaced it here: the theme showed theme 1's in the file's scene. Each such picture (one the theme has
+    no picture of its own for) is given to the theme as the game has it. Returns ``(rels given, rels whose original
+    is not kept in the project)``; nothing for a file saved without its pictures, which does not say."""
+    from . import scene_variants as SV
+    from ...core import colour_profile as cp, staged_changes, staged_originals as SO
+    if not isinstance(theme, scene_edit.ThemeDir) or not extras.get("with_pictures"):
+        return [], []
+    project, n = theme.project, theme.theme
+    data = staged_changes.peek(project) or {}
+    first, own, built = data.get("image") or {}, SV.set_pictures(project, n), cp.built_image_rels(project, data)
+    drawn = {"images/" + pic for c in cards for pic in manifest_drawers((trees or {}).get(c))}
+    folder = os.path.join(project, SHARED_DIR, _stem(zip_path), "theme %d" % n)
+    put, lost = {}, []
+    for rel in sorted(drawn - set(own) - set(extras["pictures"])):
+        if not (first.get(rel) or rel in built) or not scene_edit._safe_rel(rel):
+            continue
+        src = SO.snapshot_path(project, rel)
+        if src is None and rel not in built:
+            src = os.path.join(project, *rel.split("/"))     # not written over yet: still the game's
+        if src is None or not os.path.isfile(src):
+            lost.append(rel)
+            continue
+        with open(src, "rb") as f:
+            put[rel] = (_keep_copy(folder, os.path.basename(rel), f.read()), False, False)
+    if put:
+        SV.load_pictures(project, n, put)
+    return sorted(put), lost
+
+
 def _import_extras_theme(theme, zip_path, extras, renamed, cards_here, counts, missing_colored, replaced_too,
-                         replaced_out):
+                         replaced_out, stock=()):
     """:func:`import_extras` into one theme (PAD-2256, DoomWalrus666: "load scene assets into a specific theme"): the
     pictures become the theme's own, each with its Keep size, placing, color switch and profile; the colors of the
     game's own pictures, the added ones and the lines of text become the theme's. Theme 1 and the other themes, the
@@ -1486,7 +1522,7 @@ def _import_extras_theme(theme, zip_path, extras, renamed, cards_here, counts, m
     for rel, p in sorted((extras.get("colored") or {}).items()):
         if rel in put:
             continue
-        if shown.get(rel) or rel in built:
+        if rel not in stock and (shown.get(rel) or rel in built):
             if not replaced_too:
                 kept.append(rel)            # replaced here: the file's color was for the game's
                 continue

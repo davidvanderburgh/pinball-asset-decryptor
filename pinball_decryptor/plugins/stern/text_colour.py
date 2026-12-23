@@ -466,24 +466,44 @@ def line_switch(assets_dir, card, man, n, ops=(), data=None, fonts=None):
 _LINE_OPS = ("add_text", "remove", "text_font")
 
 
-def font_on(sw, data):
+def _theme_font(assets_dir, rels):
+    """``[(on, profile or None)]`` of a line's font's pictures *rels* in the theme *assets_dir* (scene_edit.ThemeDir) is,
+    or None for theme 1. Simon (2026-12-22, a theme's file): two lines he had set to No change went gray, because the
+    theme's own switches on the font's pictures were not looked at, only theme 1's."""
+    n = getattr(assets_dir, "theme", 1)
+    if n < 2:
+        return None
+    from . import scene_variants
+    return [scene_variants.theme_colour(assets_dir.project, n, r if r.startswith("images/") else "images/" + r)
+            for r in rels]
+
+
+def font_on(sw, data, assets_dir=None):
     """Do all of a line's font's pictures (*sw* :func:`line_switch`'s, a line in a font with
     colours of its own) have the profile attached on the Images tab?  Then every line in the
-    font is corrected, this one too (PAD-451)."""
+    font is corrected, this one too (PAD-451).  *assets_dir* the project, or a theme's view of it: that theme's
+    switches."""
     from ...core import colour_profile as cp
     rels = (sw or {}).get("font_pictures") or []
+    mine = _theme_font(assets_dir, rels)
+    if mine is not None:
+        return bool(mine) and all(on for on, _p in mine)
     slots = data.get(cp.IMAGE_SLOTS_KEY)
     slots = slots if isinstance(slots, dict) else {}
     return bool(rels) and all(slots.get(r if r.startswith("images/") else "images/" + r)
                               for r in rels)
 
 
-def font_looks(sw, data, resolve):
+def font_looks(sw, data, resolve, assets_dir=None, identity=False):
     """What each of a line's font's pictures (*sw* :func:`line_switch`'s, a line in a font
     with colours of its own) has baked in on the card: its profile, ``None`` where it is left
     as the game has it (switched off, or a profile that changes nothing).  *resolve* is
-    :func:`colour_profile.asset_resolver`'s."""
+    :func:`colour_profile.asset_resolver`'s; *assets_dir* as :func:`font_on`'s, a theme's looks with No change among
+    them when *identity*."""
     from ...core import colour_profile as cp
+    mine = _theme_font(assets_dir, (sw or {}).get("font_pictures") or [])
+    if mine is not None:
+        return [p if on and p is not None and (identity or not p.is_identity()) else None for on, p in mine]
     slots = data.get(cp.IMAGE_SLOTS_KEY)
     slots = slots if isinstance(slots, dict) else {}
     out = []
@@ -530,7 +550,7 @@ def every_line(assets_dir, trees=None, data=None, fonts=None):
             if sw is None or sw.get("locked"):
                 continue
             if sw.get("art"):
-                sw = dict(sw, font_on=font_on(sw, data))
+                sw = dict(sw, font_on=font_on(sw, data, assets_dir))
             out[sw["rel"]] = sw
     return out
 
@@ -720,7 +740,7 @@ def line_ops(assets_dir, card, man, ops=(), data=None, fonts=None, record=None, 
         on = bool(bake and sw and sw.get("line") and sw.get("on"))
         prof = resolve("text", sw["rel"]) if on else None
         if (prof is None and on and sw.get("art")
-                and any(p is not None for p in font_looks(sw, data, resolve))):
+                and any(p is not None for p in font_looks(sw, data, resolve, assets_dir))):
             # PAD-568 (DragonRR): No change on a line whose font's pictures are corrected
             # (Black and white on every image): its own copy of the font, as the game has it
             if not exact:

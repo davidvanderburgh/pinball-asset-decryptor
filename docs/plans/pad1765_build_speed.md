@@ -194,7 +194,7 @@ pictures and no answers from the program.
 
 | Platform | Its modes step when nothing changed | Change |
 |---|---|---|
-| Stern Spike 3 | Same screens, clips and compile code as Spike 2 | Gets all of the above |
+| Stern Spike 3 | Same screens, clips and compile code as Spike 2 | Gets all of the above. Compiling six sample modes for its 64-bit CPU after editing one: 21.8 s before, 0.8 s now, same bytes |
 | Stern Spike 1 | 1.5 s (4 s with gcc) | None needed |
 | Chicago Gaming | about 3 s, one compile | None needed |
 | Jersey Jack, Pinball Brothers | Already skips a mode that has not changed | None needed |

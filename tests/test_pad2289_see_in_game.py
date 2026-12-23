@@ -2,6 +2,7 @@
 import os
 import subprocess
 import sys
+import threading
 import types
 
 import pytest
@@ -244,6 +245,25 @@ def test_a_game_is_put_in_play_when_none_is():
     emu = _Emu(_plan(), [("waiting", "waits"), OK], [True])
     emu.click()
     assert ("game",) in emu.asked
+
+
+def test_the_mode_is_seen_while_the_ball_is_still_being_plunged(monkeypatch):
+    """The plunge command can outlast the mode's clip: waiting for it said "is playing now" once it was over."""
+    plunging, over = threading.Event(), []
+
+    class Slow(_Emu):
+        def _gms_tryit(self, *args, timeout=60):
+            if args[0] == "game":
+                over.append(plunging.wait(20))
+            return super()._gms_tryit(*args, timeout=timeout)
+
+    monkeypatch.setattr(WSG, "COIN_POLL_S", 0.01)
+    emu = Slow(_plan(), [("waiting", ""), ("", ""), OK], [True])
+    try:
+        assert emu.click() == "Roar is playing now, in Agony."
+        assert not over                                    # told with the plunge still going
+    finally:
+        plunging.set()
 
 
 def test_a_picture_is_done_when_its_mode_started():

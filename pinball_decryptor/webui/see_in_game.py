@@ -27,6 +27,7 @@ DIRECT_SEEN_S = 15.0
 #: answers when the game program is up; an attract clip can hold Start back)
 ANSWER_S = 8.0
 IN_PLAY_S = 25.0
+COIN_POLL_S = 1.0
 TRIES_S = 420.0
 
 #: the runtime's words when nobody started a game in time (sdk/pad_mode_runtime.c)
@@ -292,8 +293,7 @@ class SeeInGameMixin(SeeCard):
                 while not state and alive() and self._last_up and time.monotonic() < end:
                     say(TEXT_COIN)
                     self._see_clips_from = self._see_clip_end()   # not a clip of the attract show
-                    self._gms_tryit("game", timeout=120)
-                    state, line = self._gms_answer(since, IN_PLAY_S, want=("started", "refused"))
+                    state, line = self._see_coin(since)
                 if state == "refused" and NO_GAME in line:
                     continue                        # the runtime's own wait ran out: ask again
             elif not state:
@@ -301,6 +301,24 @@ class SeeInGameMixin(SeeCard):
             if state:
                 return state, line, since
         return "", "", 0
+
+    def _see_coin(self, since):
+        """Start a game and give the runtime's answer. The mode starts with the ball, while the command
+        that plunges it can go on for a minute more, so the log is watched in the meantime."""
+        want, done = ("started", "refused"), threading.Event()
+
+        def coin():
+            try:
+                self._gms_tryit("game", timeout=120)
+            finally:
+                done.set()
+
+        threading.Thread(target=coin, daemon=True).start()
+        while not done.wait(COIN_POLL_S):
+            state, line = self._gms_answer(since, 0.0, want=want)
+            if state == "started":
+                return state, line
+        return self._gms_answer(since, IN_PLAY_S, want=want)
 
     def _see_clip_end(self):
         """Where the video host's log ends now, so only clips asked for after this count."""

@@ -3844,6 +3844,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, See
             os.remove(stop_req_file(slot))
         except OSError:
             pass
+        self._see_started()
         self._starting = True
         self._cancel_prepare = False
         self._s3_slot = slot
@@ -3901,6 +3902,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, See
                                             self._paint_run_btn()))
                         return
                     mode_so, mode_files = got
+                walk = False
                 if prepare is not None:
                     more = self._s3_prepare(prepare, card)
                     if more is None:
@@ -3912,6 +3914,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, See
                         return
                     kv = dict(e.split("=", 1) for e in more if "=" in e)
                     mode_so, mode_files = kv.get("PAD_S3_MODE_SO"), kv.get("PAD_S3_MODE_FILES")
+                    walk = kv.get("PAD_S3_AUTOGUIDE") == "walk"
                 restore, self._s3_restore = self._s3_restore, None
                 # PAD-2149: "Show it through the machine's screen" - the same renderer
                 # filter as a Spike 2 run's (PAD-408), handed through the launcher
@@ -3921,7 +3924,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, See
                                             audio_ctl=audio_ctl_file() if audio else None,
                                             restore=None if (mode_so or mode_files) else restore,
                                             mode_so=mode_so, mode_files=mode_files,
-                                            screen_glsl=screen)
+                                            screen_glsl=screen, walk_setup=walk)
                 self._log("[emulate] %s" % " ".join(str(c) for c in cmd))
                 self._proc = self._popen(cmd, stdout=subprocess.PIPE,
                                          stderr=subprocess.STDOUT)

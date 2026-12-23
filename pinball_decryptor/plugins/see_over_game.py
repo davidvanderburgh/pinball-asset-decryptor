@@ -8,6 +8,7 @@ the maker's Emulate tab, as the Modes tab's Try it runs a mode.
 :data:`MAKERS` has one adapter per maker, :func:`plan` finds the game and says why not, and
 :func:`prepare` makes the folder. No UI here; the run is ``webui/see_over_game.py``.
 """
+import json
 import os
 import random
 import re
@@ -66,6 +67,12 @@ class _Maker:
 
     def check(self, d, port):
         return self.cm().mk().check(d, port)[1]
+
+    def write(self, d, name, p, fn, seconds):
+        """The mode in *d*, beside its file *fn*."""
+        for fn2, text in (("title.cfg", ""), ("1_see.mode", mode_text(name, p.kind, fn, seconds))):
+            with open(os.path.join(d, fn2), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
 
     def stage(self, d, out, port, source, run):
         """*d* made into what the Emulate tab's start takes -> that."""
@@ -180,7 +187,67 @@ class _Jjp(_Maker):
         return emu.launch_iso(source, modes=staged)
 
 
-MAKERS = {m.key: m for m in (_Bof("bof"), _Pb("pb"), _Spooky("spooky"), _Proc("ap"), _Proc("dp"), _Jjp("jjp"))}
+class _Spike3(_Maker):
+    """Stern Spike 3: the folder is a small project of its own with one mode in it, made from the same card,
+    and it runs as the Modes tab's Try it runs one (plugins/stern/spike3_modes.py)."""
+    service = "emulate"
+    SLUG = "see"
+    #: the part of a title's profile that says a mode there cannot carry the kind
+    PARTS = {"video_file": "clip", "picture_file": "screen"}
+
+    def cm(self):
+        from .stern import mode_project
+        return mode_project
+
+    def label(self, project, source):
+        prof = self.cm().project_profile(project, probe=True)[1]
+        return prof.key if prof is not None else ""
+
+    def port(self, label):
+        return {"profile": self.cm().profile(label)}
+
+    def name(self, label):
+        return self.cm().profile(label).label
+
+    def exts(self, port, media):
+        if self.PARTS.get(media) in dict(port["profile"].cannot):
+            return ()
+        return {"sound_file": ("wav",), "picture_file": ("png",), "video_file": ("mp4", "mov", "mkv")}[media]
+
+    def write(self, d, name, p, fn, seconds):
+        mp = self.cm()
+        spec = mp.blank_spec(mp.profile(p.label), name=name)
+        spec.starts_on = "event ball_start"
+        spec.seconds, spec.countdown, spec.game_modes = seconds, False, "stack"
+        if p.kind == SIG.AUDIO:
+            spec.sound_start = fn
+        elif p.kind == SIG.IMAGE:
+            spec.screen_art = fn
+        else:
+            spec.clip, spec.clip_file = "file", fn
+        mp.save(d, self.SLUG, spec)
+        os.replace(os.path.join(d, fn), os.path.join(mp.mode_folder(d, self.SLUG), fn))
+        from ..core.extract_source import read_extract_source
+        with open(os.path.join(d, ".extract_source.json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(read_extract_source(p.project), f)
+
+    def check(self, d, port):
+        folder = self.cm().mode_folder(d, self.SLUG)
+        return self.cm().validate(self.cm().load(os.path.join(folder, self.cm().MODE_FILE)), folder)
+
+    def stage(self, d, out, port, source, run):
+        return d
+
+    def launch(self, emu, source, staged):
+        from ..webui.modes_tryit import run_spike3_project
+        emu.emulate_card_var.set(source)
+        # known for a Spike 3 card already: started on its rig at once, not after the card's own probe
+        emu._spike3_probed, emu._spike3, emu._spike3_why = emu._card(), True, ""
+        return run_spike3_project(emu.window, staged, walk_setup=True)
+
+
+MAKERS = {m.key: m for m in (_Bof("bof"), _Pb("pb"), _Spooky("spooky"), _Proc("ap"), _Proc("dp"), _Jjp("jjp"),
+                             _Spike3("spike3"))}
 
 
 class Plan(SIG.Plan):
@@ -188,6 +255,7 @@ class Plan(SIG.Plan):
     maker = None
     source = ""
     label = ""
+    project = ""
     exts = ()
 
     @property
@@ -201,6 +269,7 @@ def plan(key, project, kind, rel):
     m = MAKERS[key]
     p = Plan(kind, rel, os.path.splitext(os.path.basename(rel))[0])
     p.maker = m
+    p.project = project
     p.source = (read_extract_source(project) or {}).get("input_path") or ""
     if not p.source:
         p.why = NO_SOURCE
@@ -268,9 +337,7 @@ def write_mode(p, src, d):
     elif not _convert(p.kind, src, dst) or not os.path.isfile(dst):
         raise Cannot(NOT_READ % p.name)
     name = mode_name(p.name)
-    for fn2, text in (("title.cfg", ""), ("1_see.mode", mode_text(name, p.kind, fn, seconds_for(p.kind, dst)))):
-        with open(os.path.join(d, fn2), "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
+    p.maker.write(d, name, p, fn, seconds_for(p.kind, dst))
     return name
 
 

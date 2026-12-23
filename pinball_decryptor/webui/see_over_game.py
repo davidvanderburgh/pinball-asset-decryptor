@@ -34,7 +34,11 @@ TEXT_NO_RUNTIME = "%s did not play: the game started without the app's mode in i
 def adapter(mfr):
     """The maker's adapter (``plugins/see_over_game.py``), or None."""
     from ..plugins import see_over_game as SOG
-    return SOG.MAKERS.get(getattr(mfr, "key", ""))
+    key = getattr(mfr, "key", "")
+    # parity: dispatch, a Stern Spike 2 game is asked for the asset itself (see_in_game.py)
+    if key == "stern":
+        key = getattr(mfr, "_era", "") or ""
+    return SOG.MAKERS.get(key)
 
 
 class OverGameMixin(WSG.SeeCard):
@@ -161,6 +165,55 @@ class OverGameMixin(WSG.SeeCard):
         try:
             r = subprocess.run(run("../see_over_game.sh", maker.key, act, *args), stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            return str(exc)
+        return r.stdout.decode("utf-8", "replace")
+
+
+class Spike3Run(OverGameMixin):
+    """The same run on the Stern Emulate tab, for a Spike 3 card: that tab's own words for its state,
+    its Stop and its rig."""
+
+    def __init__(self, emu):
+        self._emu = emu
+        self._see_own = self._see_starting = False
+        self.window = emu.window
+        self._see_call = emu._see_call
+        self._see_picks = emu._see_picks
+        self._see_begin = self._begin
+
+    def _begin(self, name, *args):
+        # the tab's own card, one wait at a time; the run behind it is this class's
+        return self._emu._see_begin(name, *args, run=self._see_run)
+
+    @property
+    def _last_up(self):
+        return self._emu._last_up
+
+    @property
+    def _busy(self):
+        e = self._emu
+        return bool(e._starting or e._stopping or e._preparing is not None or (e._launched() and not e._last_up))
+
+    def _stop_async(self):
+        self._emu.stop()
+
+    def _see_launch(self, maker, source, staged):
+        self._see_starting = True
+        try:
+            return bool(maker.launch(self._emu, source, staged))
+        finally:
+            self._see_starting = False
+
+    def _see_rig(self, maker, act, *args):
+        slot = self._emu._s3_slot
+        if slot is None:
+            return ""
+        from . import emulate_rig as rig
+        try:
+            r = subprocess.run(rig.spike3_see_cmd(slot, act, *args), stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
             return str(exc)

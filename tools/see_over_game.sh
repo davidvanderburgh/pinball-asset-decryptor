@@ -6,13 +6,16 @@
 # rig, launch the ball, and count the mode's STARTED lines in the runtime's own log.
 #   @@loaded 0|1    the mode runtime has written a log
 #   @@started <n>   how often the mode has started
-# <maker>: bof pb spooky ap dp jjp. PAD_SLOT picks the rig, as for every rig script.
+# <maker>: bof pb spooky ap dp jjp spike3.
+# PAD_SLOT picks the rig, as for every rig script.
 HERE="$(cd "$(dirname "$0")" && pwd)"
 maker="$1"; act="$2"; name="$3"
 S="${PAD_SLOT:-0}"
 
 ctl() { bash "$HERE/${maker}_emu/ctl.sh" "$@"; }
 sw() { python3 "$HERE/${maker}_emu/sw.py" "$@"; }
+
+s3() { python3 "$HERE/spike3_emu/s3press.py" "$1" "$S" "${@:2}"; }
 
 jjp_steps() {
     local f; f="$(mktemp)"
@@ -31,6 +34,7 @@ logs() {
             local r="${SPK_ROOT:-/var/tmp/pad_spooky}/rig$S"
             ls "$r/logs/padunity.log" "$r/tmp/pad_modes.log" \
                 "${SPK_PROC_ROOT:-/var/tmp/pad_spkproc}/rig$S"/game/*/pad/padmodes.log 2>/dev/null ;;
+        spike3) echo "/var/tmp/pad-s3/slot$S/connectivity.up/dump/mode.log" ;;
         jjp) (cd "$HERE/jjp_emu" && python3 -c 'import jjpslot; print(jjpslot.jail() + "/jjpe/temp/jjpmodes.log")') ;;
     esac
 }
@@ -43,6 +47,7 @@ case "$act" in
             spooky) sw coin; sleep 0.4; sw coin; sleep 0.8; sw start ;;
             ap) sw coin1; sleep 0.4; sw coin1; sleep 0.8; sw startButton ;;
             dp) sw 3; sleep 0.4; sw 3; sleep 0.8; sw startButton ;;       # 3 is the coin on every build's keyboard map
+            spike3) s3 gamesetup; s3 coin 4; sleep 0.8; s3 sw "START BUTTON" ;;
             jjp) jjp_steps "press dswitch_coin_1" "press dswitch_coin_1" "press dswitch_start" ;;
         esac ;;
     plunge)
@@ -51,6 +56,7 @@ case "$act" in
             pb) sw plunge ;;
             spooky) sw launch; sleep 0.5; sw plunge ;;
             ap | dp) ctl plunge ;;
+            spike3) s3 plunge ;;
             jjp) jjp_steps "plunge" ;;
         esac ;;
     log)
@@ -58,7 +64,7 @@ case "$act" in
         while IFS= read -r f; do
             [ -s "$f" ] || continue
             loaded=1
-            c="$(grep -aicE "(^|[^A-Za-z0-9])$name\"?:? started" "$f")"
+            c="$(grep -aicE "(^|[^A-Za-z0-9])$name\"?:? start(ed| [(0-9])" "$f")"
             n=$((n + ${c:-0}))
         done < <(logs)
         echo "@@loaded $loaded"

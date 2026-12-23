@@ -53,8 +53,8 @@ def offered(mfr):
 def service_of(mfr):
     """The Emulate tab that shows one of *mfr*'s assets in the game, or ""."""
     # parity: dispatch, each maker's games are asked in their own way (see_over_game.py has the others)
-    if getattr(mfr, "key", "") == "stern":
-        return "emulate" if (getattr(mfr, "_era", "") or "") == "spike2" else ""
+    if getattr(mfr, "key", "") == "stern" and (getattr(mfr, "_era", "") or "") == "spike2":
+        return "emulate"
     from . import see_over_game
     maker = see_over_game.adapter(mfr)
     return maker.service if maker is not None else ""
@@ -72,7 +72,9 @@ def menu_entry(window):
     name, emu = _tab(window)
     if emu is None:
         return None
-    return {"label": SIG.MENU_LABEL, "tip": SIG.MENU_TIP if name == "emulate" else SIG.MENU_TIP_OVER}
+    from . import see_over_game
+    over = see_over_game.adapter(window.current_mfr) is not None
+    return {"label": SIG.MENU_LABEL, "tip": SIG.MENU_TIP_OVER if over else SIG.MENU_TIP}
 
 
 def go(window, kind, rel, project, edited=False):
@@ -124,15 +126,15 @@ class SeeCard:
         done.wait(60)
         return got[0] if got else None
 
-    def _see_begin(self, name, *args):
-        """A click on *name*: a wait already going on is dropped for it, and ``_see_run`` gets *args*."""
+    def _see_begin(self, name, *args, run=None):
+        """A click on *name*: a wait already going on is dropped for it, and ``_see_run`` (or *run*) gets *args*."""
         self._see_token += 1
         self._see_show(self._see_token, TEXT_FINDING % name, True)
-        threading.Thread(target=self._see_work, args=(self._see_token,) + args, daemon=True,
+        threading.Thread(target=self._see_work, args=(self._see_token, run or self._see_run) + args, daemon=True,
                          name="emulate-see-in-game").start()
         return True
 
-    def _see_work(self, token, *args):
+    def _see_work(self, token, run, *args):
         def alive():
             return token == self._see_token
 
@@ -140,7 +142,7 @@ class SeeCard:
             self._post(self._see_show, token, text, busy)
 
         try:
-            text = self._see_run(alive, say, *args)
+            text = run(alive, say, *args)
         except Exception as exc:                         # noqa: BLE001 - said on the strip
             self._log("[emulate] See it in the game: %s" % exc)
             text = "This could not be shown in the game: %s" % exc
@@ -154,15 +156,24 @@ class SeeInGameMixin(SeeCard):
 
     def _see_init(self):
         super()._see_init()
+        self._see_spike3 = None
         self._see_clips_from = 0
         self._see_ran = {}                   # the picks this run was started with
 
     def _see_started(self):
         """A run is starting (tabs/emulate.py): remember the picks it gets."""
         self._see_ran = self._see_picks()
+        if self._see_spike3 is not None:
+            self._see_spike3._see_rig_starting()
 
     def see_asset(self, kind, rel, project, edited=False):
         """Bring the game to *rel*; a wait already going on is dropped for it."""
+        # parity: dispatch, a Spike 3 card gets the asset as a small mode of its own (see_over_game.py)
+        if (getattr(self.window.current_mfr, "_era", "") or "") == "spike3":
+            from . import see_over_game
+            if self._see_spike3 is None:
+                self._see_spike3 = see_over_game.Spike3Run(self)
+            return self._see_spike3.see_asset(kind, rel, project, edited)
         repicked = self._see_picks().get((kind, rel)) != self._see_ran.get((kind, rel))
         return self._see_begin(os.path.splitext(os.path.basename(rel))[0], kind, rel, project, bool(edited), repicked)
 

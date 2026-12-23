@@ -193,7 +193,7 @@ class _Emu(WSG.SeeInGameMixin):
 
     def click(self, edited=False, repicked=False):
         self._see_token += 1
-        self._see_work(self._see_token, self.plan.kind, self.plan.rel, "proj", edited, repicked)
+        self._see_work(self._see_token, self._see_run, self.plan.kind, self.plan.rel, "proj", edited, repicked)
         return self.state["see"]["text"]
 
 
@@ -281,7 +281,7 @@ def test_cancel_ends_the_wait():
     emu = _Emu(_plan(), [OK], [False])
     emu._gms_answer = lambda *a, **k: (emu.see_dismiss(), OK)[1]
     emu._see_token += 1
-    emu._see_work(emu._see_token, SIG.AUDIO, "r", "proj", False)
+    emu._see_work(emu._see_token, emu._see_run, SIG.AUDIO, "r", "proj", False)
     assert emu.state["see"] is None
 
 

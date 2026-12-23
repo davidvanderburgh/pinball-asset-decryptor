@@ -180,7 +180,7 @@ class _Emu(WOG.OverGameMixin):
 
     def click(self):
         self._see_token += 1
-        self._see_work(self._see_token, _RUN, SIG.AUDIO, "audio/horn.wav", "proj", "horn.wav")
+        self._see_work(self._see_token, self._see_run, _RUN, SIG.AUDIO, "audio/horn.wav", "proj", "horn.wav")
         return self.state["text"]
 
 
@@ -265,6 +265,11 @@ def test_a_missed_ball_is_tried_again_and_giving_up_says_why(quick):
 @pytest.mark.parametrize("key", MAKERS)
 def test_the_makers_tab_has_the_run_and_the_card(key):
     import importlib
+    if key == "spike3":                 # the Stern tab's own card, with the run in a class beside it
+        mfr = types.SimpleNamespace(key="stern", _era="spike3")
+        assert WOG.adapter(mfr) is SOG.MAKERS[key] and WSG.service_of(mfr) == "emulate"
+        assert "spike3) s3 plunge" in _read("tools", "see_over_game.sh")
+        return
     mod = importlib.import_module("pinball_decryptor.webui.tabs.emulate_%s" % key)
     tab = [c for c in vars(mod).values() if isinstance(c, type) and issubclass(c, WOG.OverGameMixin)
            and c.__module__ == mod.__name__]
@@ -274,6 +279,86 @@ def test_the_makers_tab_has_the_run_and_the_card(key):
     assert "SeeInGame" in _read("pinball_decryptor", "webui", "static", "js", "tabs", "emulate_%s.js" % key)
     mfr = types.SimpleNamespace(key=key)
     assert WOG.adapter(mfr) is SOG.MAKERS[key] and WSG.service_of(mfr) == SOG.MAKERS[key].service
+
+
+# -- Spike 3 ---------------------------------------------------------------------------------------
+class _SternTab:
+    """The Stern Emulate tab as the Spike 3 run sees it."""
+
+    def __init__(self, accepts=True):
+        self.window = types.SimpleNamespace(current_mfr=types.SimpleNamespace(key="stern", _era="spike3"))
+        self._starting = self._stopping = self._last_up = False
+        self._preparing, self._s3_slot, self.accepts, self.begun = None, None, accepts, []
+
+    def _launched(self):
+        return self._starting
+
+    def _see_call(self, fn, *a):
+        return fn(*a)
+
+    def _see_picks(self):
+        return {(SIG.AUDIO, "audio/horn.wav"): "D:/new.wav"}
+
+    def _see_begin(self, name, *args, run=None):
+        self.begun.append((name, args, run))
+        return True
+
+
+def test_a_spike3_click_runs_on_the_stern_tab_with_the_picked_file():
+    tab = _SternTab()
+    see = WOG.Spike3Run(tab)
+    assert see.see_asset(SIG.AUDIO, "audio/horn.wav", "proj")
+    (name, args, run), = tab.begun
+    assert name == "horn" and args[0] is SOG.MAKERS["spike3"] and args[-1] == "D:/new.wav" and run == see._see_run
+
+
+def test_a_spike3_run_is_its_own_until_the_user_starts_one():
+    tab = _SternTab()
+    see = WOG.Spike3Run(tab)
+
+    def launch(emu, source, staged):
+        see._see_rig_starting()          # the tab's start() says so
+        emu._starting = True
+        return True
+    assert see._see_state() == "idle"
+    assert see._see_launch(types.SimpleNamespace(launch=launch), "card", "folder") and see._see_state() == "busy"
+    tab._starting, tab._last_up = False, True
+    assert see._see_state() == "own"
+    see._see_rig_starting()
+    assert see._see_state() == "user"
+
+
+def test_a_spike3_run_asks_its_own_slot(monkeypatch):
+    from pinball_decryptor.webui import emulate_core
+    monkeypatch.setattr(emulate_core, "_s3_argv", lambda *a: list(a))
+    asked = []
+    monkeypatch.setattr(WOG.subprocess, "run", lambda argv, **k: asked.append(argv) or types.SimpleNamespace(
+        stdout=b"@@loaded 1\n@@started 2\n"))
+    tab = _SternTab()
+    see = WOG.Spike3Run(tab)
+    m = SOG.MAKERS["spike3"]
+    assert see._see_log(m, "SEE AB") == (False, False) and not asked        # no run yet
+    tab._s3_slot = 4
+    assert see._see_log(m, "SEE AB") == (True, True) and asked == [["--see", 4, "log", "SEE AB"]]
+
+
+def test_a_spike3_project_has_one_mode_and_names_the_same_card(tmp_path):
+    pytest.importorskip("numpy")
+    m = SOG.MAKERS["spike3"]
+    mp = m.cm()
+    label = mp.profile_for_card("fallout_le", "0.83.0", arch="a64").key
+    project, d = tmp_path / "project", tmp_path / "see"
+    project.mkdir(), d.mkdir()
+    (project / ".extract_source.json").write_text(
+        '{"input_path": "D:/x.raw", "input_name": "x.raw", "size": 5, "mtime": 6}')
+    for kind, fn, want in ((SIG.AUDIO, "a.wav", "sound_start"), (SIG.IMAGE, "a.png", "screen_art"),
+                           (SIG.VIDEO, "a.mp4", "clip_file")):
+        (d / fn).write_bytes(b"x")
+        m.write(str(d), "SEE AB", types.SimpleNamespace(kind=kind, label=label, project=str(project)), fn, 9)
+        spec = mp.load(os.path.join(mp.mode_folder(str(d), m.SLUG), mp.MODE_FILE))
+        assert (spec.name, spec.starts_on, getattr(spec, want)) == ("SEE AB", "event ball_start", fn)
+        assert os.path.isfile(os.path.join(mp.mode_folder(str(d), m.SLUG), fn))
+    assert "x.raw" in (d / ".extract_source.json").read_text()
 
 
 def test_the_other_makers_have_no_adapter():

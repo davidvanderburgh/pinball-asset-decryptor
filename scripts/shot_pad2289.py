@@ -30,6 +30,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("tree"), ap.add_argument("out"), ap.add_argument("prefix"), ap.add_argument("project")
     ap.add_argument("--mfr", default="stern")
+    ap.add_argument("--spike3", action="store_true", help="the project is a Spike 3 card's")
     ap.add_argument("--card", default="", help="the card or disk image the Extract tab has picked")
     ap.add_argument("--rig", default="")
     ap.add_argument("--click", action="append", default=[])
@@ -46,6 +47,7 @@ def main():
         f.write(LAUNCHER % os.path.abspath(a.tree))
     settings = os.path.join(scratch, "settings.json")
     project = os.path.abspath(a.project)
+    a.tree_abs = os.path.abspath(a.tree).replace("\\", "/")
     with open(settings, "w", encoding="utf-8") as f:
         json.dump({"disclaimer_accepted": True, "last_manufacturer": a.mfr,
                    "manufacturers": {a.mfr: {"extract_output": project, "write_assets": project,
@@ -89,6 +91,8 @@ def main():
 
             def grab(kind):
                 """Six frames of the game's own screen, over the few seconds the asset plays."""
+                if a.mfr == "stern":
+                    return grab_spike3(kind)
                 import importlib
                 import subprocess
                 sys.path.insert(0, a.tree)
@@ -103,6 +107,22 @@ def main():
                     if r.returncode:
                         print("no frame:", (r.stderr or r.stdout).strip()[-200:], flush=True)
                         break
+                    time.sleep(0.4)
+                return True
+
+            def grab_spike3(kind):
+                """The newest frames the Spike 3 run dumped of its own screen."""
+                import subprocess
+                from PIL import Image
+                for i in range(6):
+                    ppm = os.path.join(scratch, "frame.ppm")
+                    wsl = "/mnt/%s%s" % (ppm[0].lower(), ppm[2:].replace("\\", "/"))
+                    subprocess.run(["wsl.exe", "-d", "PAD-Runtime", "-u", "root", "--", "python3", "-c",
+                                    "import sys,shutil; sys.path.insert(0, sys.argv[1]); import s3press; "
+                                    "shutil.copyfile(s3press.newest_frame(int(sys.argv[2])), sys.argv[3])",
+                                    "/mnt/%s%s/tools/spike3_emu" % (a.tree_abs[0].lower(), a.tree_abs[2:]), a.rig, wsl])
+                    if os.path.exists(ppm):
+                        Image.open(ppm).save(os.path.join(out, "%s_game-%s-%d.png" % (a.prefix, kind, i)))
                     time.sleep(0.4)
                 return True
 
@@ -131,7 +151,7 @@ def main():
                     if now != last:
                         last = now
                         print("%5.1fs %s: %s" % (time.time() - t0, kind, now), flush=True)
-                    if a.mfr != "stern" and "playing now" in now and not grabbed:
+                    if (a.mfr != "stern" or a.spike3) and "playing now" in now and not grabbed:
                         grabbed = grab(kind)
                     if now and box.get_by_role("button", name="Close").count():
                         break
@@ -140,7 +160,7 @@ def main():
                 print("DONE", kind, flush=True)
                 up = up or "playing now" in last
                 flag = os.path.join(scratch, "next_%s" % kind)       # the caller looks at the game first
-                end = time.time() + (40 if a.mfr == "stern" else 3)
+                end = time.time() + (40 if a.mfr == "stern" and not a.spike3 else 3)
                 while not os.path.exists(flag) and time.time() < end:
                     time.sleep(0.5)
             if up:                                                  # else the button would start the game

@@ -28,6 +28,7 @@ import json
 import os
 import threading
 
+from ..shellx_games import look as look_for_game
 from .base import TabService, rpc
 from .. import card_preview as CP
 
@@ -85,6 +86,7 @@ class CardTab(TabService):
         if not path or mfr is None:
             return True
         self._key, self._path = key, path
+        look_for_game(self.window, path)
         seq = self._seq
         self._start_info(seq, mfr, path)
         # parity: gap, not ported yet: card preview for other makers

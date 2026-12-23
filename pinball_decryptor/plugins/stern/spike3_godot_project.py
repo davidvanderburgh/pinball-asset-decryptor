@@ -34,6 +34,7 @@ import re
 import shlex
 import shutil
 import struct
+import threading
 
 from . import godot_pck as G
 
@@ -144,7 +145,9 @@ def gdre_prefix():
     d = shlex.quote(_gdre_dir)
     # xvfb-run only where it is installed (:func:`gdre_missing` looks):
     # --headless needs no X server
-    return ("DISPLAY= WAYLAND_DISPLAY= GODOT_SILENCE_ROOT_WARNING=1 "
+    from ...core.gdre_linux import WSL_PATH
+    return ((WSL_PATH if sys.platform == "win32" else "") +
+            "DISPLAY= WAYLAND_DISPLAY= GODOT_SILENCE_ROOT_WARNING=1 "
             "LD_LIBRARY_PATH=%s %s%s/gdre_tools.x86_64 --headless "
             % (d, "xvfb-run -a " if _xvfb else "", d))
 
@@ -213,11 +216,33 @@ def gdre_missing(executor, log=None):
     return None
 
 
-def _gdre(executor, args, timeout=1800):
-    """Run GDRE with *args* (already quoted); its output."""
+def _until_stopped(cmd, stop):
+    """*cmd* (a GDRE command) ended within half a second of the file *stop*
+    (quoted) appearing: ending wsl.exe would leave GDRE running in Linux.
+    Under xvfb-run only GDRE is ended, so that xvfb-run takes its X server
+    away itself."""
+    import sys
+    end = ("pkill -KILL -P $p -f gdre_tools" if "xvfb-run " in cmd
+           else "kill -KILL $p")
+    head, rest = "{ %s & " % cmd, (
+        "p=$!; while kill -0 $p 2>/dev/null; do "
+        "if [ -e %s ]; then %s; fi; sleep 0.5; done; wait $p; }" % (stop, end))
+    if sys.platform == "win32":
+        # wsl.exe hands the line through a shell of its own, which would
+        # put nothing in place of each variable
+        rest = rest.replace("$", "\\$")
+    return head + rest
+
+
+def _gdre(executor, args, timeout=1800, stop=None):
+    """Run GDRE with *args* (already quoted); its output.  The host file
+    *stop*, once it is there, ends it early (a :class:`ProjectError`)."""
     from ...core.executor import CommandError
+    cmd = gdre_prefix() + args + " 2>&1"
+    if stop:
+        cmd = _until_stopped(cmd, _q(executor, stop))
     try:
-        return executor.run(gdre_prefix() + args + " 2>&1", timeout=timeout) or ""
+        return executor.run(cmd, timeout=timeout) or ""
     except CommandError as e:
         raise ProjectError("GDRE Tools failed (exit %s): %s"
                            % (e.returncode, _tail(e.output))) from None
@@ -278,36 +303,139 @@ def extract_projects(packs, output_dir, log, progress=None, cancel=None,
     *standins* adds the editor stand-ins for Stern's own node types (Spike 3
     only); *origins* (``{card path: offset}``) is where a pack embedded in a
     program starts in it (PAD-2125)."""
-    origins = origins or {}
-    cancel = cancel or (lambda: False)
     progress = progress or (lambda *a: None)
+    cancel = cancel or (lambda: False)
+    executor = executor or _executor() if packs else None
+    dumped = _dump_all(packs, output_dir, log, cancel, executor, origins,
+                       progress)
+    return _recover_all(dumped, output_dir, log, cancel, executor, standins,
+                        progress)
+
+
+class ProjectRun:
+    """The projects of dumped packs being recovered on a thread of its own:
+    GDRE Tools takes most of a minute for Pokemon's and needs nothing of the
+    card, so the rest of the extract goes on beside it (PAD-2325)."""
+
+    def __init__(self, recover, stop_file):
+        self._made, self._error = 0, None
+        self._stop_file = stop_file
+
+        def run():
+            try:
+                self._made = recover()
+            except Exception as e:                        # noqa: BLE001
+                self._error = e
+        self._thread = threading.Thread(target=run, name="godot-project",
+                                        daemon=True)
+        self._thread.start()
+
+    def finish(self):
+        """End it if it still runs, and wait until nothing writes into the
+        project folder any more."""
+        while self._thread.is_alive():
+            try:
+                open(self._stop_file, "wb").close()
+            except OSError:
+                pass                    # its folder is gone: about to end
+            self._thread.join(1.0)
+        # a stop file made while the thread was taking its folder away kept
+        # the folder
+        shutil.rmtree(os.path.dirname(self._stop_file), ignore_errors=True)
+
+    def result(self, progress=None, cancel=None):
+        """The number of projects made, once they are; raises what went
+        wrong.  *progress* is told what the wait is for; a *cancel* ends the
+        wait and the work."""
+        while self._thread.is_alive():
+            if cancel and cancel():
+                self.finish()
+                return 0
+            if progress:
+                progress(0, 1, "Godot project: finishing")
+            self._thread.join(1.0)
+        if self._error is not None:
+            raise self._error
+        return self._made
+
+
+def start_projects(packs, output_dir, log, progress=None, cancel=None,
+                   executor=None):
+    """:func:`extract_projects` for a card, not waited for: the packs are
+    dumped here, on the caller's thread (the card reader is not safe on
+    two), and recovered beside it.  A :class:`ProjectRun`, or ``None`` when
+    there is nothing to recover or no GDRE Tools to do it with."""
+    cancel = cancel or (lambda: False)
+    executor = executor or _executor() if packs else None
+    dumped = _dump_all(packs, output_dir, log, cancel, executor, None,
+                       progress or (lambda *a: None))
+    if not dumped:
+        return None
+    stop = os.path.join(_tmp_dir(output_dir), "stop")
+    return ProjectRun(lambda: _recover_all(dumped, output_dir, log, cancel,
+                                           executor, stop=stop), stop)
+
+
+def _tmp_dir(output_dir):
+    return os.path.join(output_dir, ".pad_godot_tmp")
+
+
+def _dump_all(packs, output_dir, log, cancel, executor, origins, progress):
+    """``[(card path, pack, its copy on disk, its project folder)]`` of
+    *packs*; none when GDRE Tools is missing or the run was canceled."""
     if not packs:
-        return 0
-    executor = executor or _executor()
+        return []
     why = gdre_missing(executor, log)
     if why:
         log("Godot project left out: %s." % why, "warning")
-        return 0
-    tmp = os.path.join(output_dir, ".pad_godot_tmp")
+        return []
+    tmp = _tmp_dir(output_dir)
     os.makedirs(tmp, exist_ok=True)
-    made = 0
+    out = []
     try:
         for i, (card_path, read) in enumerate(packs):
+            pack = G.parse(read, (origins or {}).get(card_path, 0))
+            progress(i, len(packs), "Godot project: %s" % card_path)
+            pck = os.path.join(tmp, "%d.pck" % i)
+            if cancel() or not _dump(read, pack, pck, cancel):
+                shutil.rmtree(tmp, ignore_errors=True)
+                return []
+            out.append((card_path, pack, pck,
+                        project_dir(output_dir, card_path, len(packs) > 1)))
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    return out
+
+
+def _recover_all(dumped, output_dir, log, cancel, executor, standins=True,
+                 progress=None, stop=None):
+    """Recover each of :func:`_dump_all`'s packs in turn, and take the copies
+    away again.  The number of projects made.  The file *stop* ends it early;
+    a project it cut short is taken away."""
+    made = 0
+    if not dumped:
+        return made
+    try:
+        for i, (card_path, pack, pck, dest) in enumerate(dumped):
             if cancel():
                 break
-            pack = G.parse(read, origins.get(card_path, 0))
-            dest = project_dir(output_dir, card_path, len(packs) > 1)
-            progress(i, len(packs), "Godot project: %s" % card_path)
+            if progress:
+                progress(i, len(dumped), "Godot project: %s" % card_path)
             log("Godot project: recovering %s (Godot %s, %d files)..."
                 % (card_path, engine_version(pack), len(pack.entries)), "info")
-            pck = os.path.join(tmp, "%d.pck" % i)
-            if not _dump(read, pack, pck, cancel):
-                break
             if os.path.isdir(dest):
                 shutil.rmtree(dest)
             os.makedirs(dest, exist_ok=True)
-            out = _gdre(executor, "--recover=%s --output=%s"
-                        % (_q(executor, pck), _q(executor, dest)), timeout=3600)
+            try:
+                out = _gdre(executor, "--recover=%s --output=%s"
+                            % (_q(executor, pck), _q(executor, dest)),
+                            timeout=3600, stop=stop)
+            except ProjectError:
+                if stop and os.path.exists(stop):
+                    shutil.rmtree(dest, ignore_errors=True)
+                    break
+                raise
             os.remove(pck)
             finish_project(dest, card_path, pack, standins=standins)
             stats = [ln.strip() for ln in out.splitlines()
@@ -320,7 +448,7 @@ def extract_projects(packs, output_dir, log, progress=None, cancel=None,
                    engine_version(pack)), "info")
             made += 1
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(_tmp_dir(output_dir), ignore_errors=True)
     return made
 
 

@@ -151,6 +151,13 @@ def web_app(tmp_path, mfr=None, era=None, settings=None):
         harness.drain()
         yield harness
     finally:
+        # App._on_close does this on a real quit.  A test that ends with a
+        # run still on would leave the computer kept awake (a count for the
+        # whole process) for the next tests in this worker (PAD-2387).
+        try:
+            ctx.loop.call(lambda: ctx.app.jobs.close(), timeout=30)
+        except Exception:                               # noqa: BLE001
+            pass
         try:
             ctx.loop.call(lambda: ctx.window.close(), timeout=30)
         except Exception:                               # noqa: BLE001

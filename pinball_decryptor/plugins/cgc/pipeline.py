@@ -38,6 +38,7 @@ from ...core.checksums import (CHECKSUMS_FILE, NON_ASSET_DIRS,
 from ...core import runtime
 from ...core.extract_feed import NO_FEED
 from ...core.executor import CommandError, create_executor
+from ...core.card_map import card_kw
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.elevated_flash import flash_image_with_privileges
 from ...core.rawdevice import (SKIP_VERIFY_LOG, FlashCancelled, FlashError,
@@ -2115,7 +2116,8 @@ class FlashImagePipeline(BasePipeline):
                 self.image_path, self.device_path,
                 log=self._log, progress=self._progress,
                 cancel=lambda: self._cancelled, verify=self.verify,
-                on_verify_start=lambda: self._set_phase(2))  # Verify card
+                on_verify_start=lambda: self._set_phase(2),  # Verify card
+                **card_kw(self._card_cb))
         except FlashCancelled:
             self._log("Flash canceled -- the card is incomplete and must be "
                       "re-flashed before use.", "error")

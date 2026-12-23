@@ -24,6 +24,14 @@
    works it out from the columns: --vid-minw); narrower windows scroll it
    sideways instead of crushing the names */
 .vid-tblwrap { display: contents; }
+/* PAD-2345: the clip under the pointer (js/core/clipscrub.js), above the pointer and under any tooltip */
+.clip-scrub { position: fixed; left: 0; top: 0; z-index: 75; display: flex; gap: 6px; padding: 5px; pointer-events: none;
+  background: var(--panel-3); border: 1px solid var(--line-2); border-radius: 6px; box-shadow: var(--shadow); will-change: transform; }
+.clip-scrub figure { margin: 0; display: none; }
+.clip-scrub figure.on { display: block; }
+.clip-scrub-frame { overflow: hidden; border-radius: 3px; background: #000; }
+.clip-scrub-frame img { display: block; max-width: none; }
+.clip-scrub figcaption { margin-top: 3px; font-size: 11.5px; text-align: center; color: var(--ink-2); }
 .vid-tbl { flex: 1 1 0; min-height: 170px; }
 .vid-tbl .scroller > * { min-width: var(--vid-minw, 900px); }
 .vid-tbl .tr { gap: 10px; padding: 0 12px 0 8px; }

@@ -121,7 +121,7 @@ class ElevatedPipeline:
         self._job = {"mode": "pipeline", "mfr": mfr.key, "era": era, "factory": factory,
                      "args": _encode(list(args)), "kwargs": _encode(kwargs)}
         self._cbs = {"log": log_cb, "phase": phase_cb, "progress": progress_cb, "done": done_cb,
-                     "log_line": None, "step": None}
+                     "log_line": None, "step": None, "card": None}
         self._cancelled = False
         self._cancel_path = None
         self._ended = False
@@ -147,6 +147,9 @@ class ElevatedPipeline:
 
     def set_step_cb(self, cb):
         self._cbs["step"] = cb
+
+    def set_card_cb(self, cb):
+        self._cbs["card"] = cb
 
     def set_feed(self, feed):
         """The app's record of a running Extract (core/extract_feed.py): the helper keeps the real one, this
@@ -283,7 +286,7 @@ def run_in_helper(job, ipc):
     events = os.path.join(ipc, _EVENTS)
     cancel_path = os.path.join(ipc, _CANCEL)
     lock = threading.Lock()
-    state = {"pending": None, "last": 0.0, "done": False}
+    state = {"pending": None, "card": None, "last": 0.0, "done": False}
 
     def _write(name, args):
         line = json.dumps({"cb": name, "a": _encode(list(args))})
@@ -292,6 +295,9 @@ def run_in_helper(job, ipc):
             f.flush()
 
     def _flush_progress():
+        card, state["card"] = state["card"], None
+        if card is not None:
+            _write("card", (card,))
         pending, state["pending"] = state["pending"], None
         if pending is not None:
             _write("progress", pending)
@@ -301,6 +307,10 @@ def run_in_helper(job, ipc):
         with lock:
             _flush_progress()
             _write(name, args)
+
+    def on_card(snapshot):
+        with lock:
+            state["card"] = snapshot         # goes out with the next progress, log line or phase
 
     def progress(*args):
         with lock:
@@ -341,6 +351,8 @@ def run_in_helper(job, ipc):
             pipeline.set_log_line_cb(lambda *a: emit("log_line", *a))
         if hasattr(pipeline, "set_step_cb"):
             pipeline.set_step_cb(lambda *a: emit("step", *a))
+        if hasattr(pipeline, "set_card_cb"):
+            pipeline.set_card_cb(on_card)
         if job.get("feed") and hasattr(pipeline, "set_feed"):
             from .extract_feed import RelayFeed
             feed = RelayFeed(job["feed"], lambda *a: emit("feed", *a))

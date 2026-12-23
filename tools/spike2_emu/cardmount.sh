@@ -394,8 +394,23 @@ cache_limit_file() { if store_capped; then echo "$STORE_ROOT/.limit_gb"; else ec
 # dedupe's hash index, a few MB), so its own used blocks, less what the empty filesystem takes (.base_kb, written
 # when it was made), are the cache's size. XFS finishes its pending frees before it answers statfs, so a measure
 # right after an eviction already sees it gone.
+# PAD-2326: the sounds the app keeps for faster extracts (core/sound_store.py: a folder of packs on Windows' own disk,
+# or this one on Linux) count under the same limit. The app names the folder, PAD_KEPT_SOUNDS, and it is remembered
+# beside the limit for what runs without the app (precache.sh, a sweep). Read live: 0 when it is gone. The app trims
+# it to its share of the limit itself; nothing here deletes from it.
+kept_sounds_kb() {
+    local f d=${PAD_KEPT_SOUNDS:-} was k
+    f=$(cache_limit_file); f=${f%/*}/.kept_sounds_dir
+    was=$(cat "$f" 2>/dev/null)
+    if [ -z "$d" ]; then d=$was
+    elif [ "$d" != "$was" ] && [ -d "${f%/*}" ]; then { echo "$d" > "$f"; } 2>/dev/null; fi
+    k=0
+    if [ -n "$d" ] && [ -d "$d" ]; then k=$(du -sk "$d" 2>/dev/null | tail -1 | cut -f1); fi
+    echo "${k:-0}"
+}
 cache_used_kb() {
-    local u b
+    local u b s
+    s=$(kept_sounds_kb 2>/dev/null); s=${s:-0}
     local d=${CACHE_DISK:-/mnt/wsl/padcache}
     # PAD-2082: on the store, everything the store's disk holds - library, cache, Spike 3 trees - against one cap
     store_capped && d=$STORE_ROOT
@@ -404,11 +419,11 @@ cache_used_kb() {
         b=$(tr -dc 0-9 2>/dev/null < "$d/.base_kb")
         if [ -n "$u" ]; then
             u=$(( u - ${b:-0} )); [ "$u" -lt 0 ] && u=0
-            echo "$u"; return
+            echo $(( u + s )); return
         fi
     fi
     u=$(du -ck "$CACHE"/*.raw "$CACHE"/*.raw.partial 2>/dev/null | tail -1 | cut -f1)
-    echo "${u:-0}"
+    echo $(( ${u:-0} + s ))
 }
 
 # ITEM 77: never start a copy the disk cannot hold - the cache was measured
@@ -1325,6 +1340,8 @@ if [ "${1:-}" = "--cache-list" ]; then
     done
     k=$(cache_kind)
     printf 'limit\t%s\t%s\t%s\t%s\n' "$(cache_limit_gb)" "$(cache_used_kb)" "$CACHE" "$k"
+    # PAD-2326: how much of that is sounds kept for faster extracts
+    printf 'sounds\t%s\n' "$(kept_sounds_kb)"
     df -k --output=avail,size "$CACHE" 2>/dev/null | tail -1 \
         | awk '{printf "disk\t%s\t%s\n", $1, $2}'
     exit 0

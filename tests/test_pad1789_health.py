@@ -173,7 +173,8 @@ def test_a_mode_calling_malloc_is_still_refused():
     own code on Spike 2 as well as Spike 3."""
     sh = (SDK / "build_mode.sh").read_text(encoding="utf-8")
     assert 'if [ -n "${RUNTIME:-}" ]; then' in sh
-    assert '"$CC" -std=gnu17 $ARCHFLAGS -fno-stack-protector -fPIC -fvisibility=hidden -O2 -funwind-tables -w' in sh
+    # PAD-2277: read from the modes' own objects, the runtime's (the first linked) left out
+    assert 'ruled=$("$NM" --undefined-only "${linked[@]:1}"' in sh
 
 
 # PAD-1802: the flight recorder's coil, switch and fault counts in the health sample

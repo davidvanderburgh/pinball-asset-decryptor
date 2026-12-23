@@ -18,6 +18,7 @@ import time
 import re
 
 from ...core.checksums import generate_checksums
+from ...core.card_map import card_kw
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.staged_originals import discard as discard_snapshots
 from .formats import detect_game, display_for_key, linux_partitions
@@ -1324,6 +1325,7 @@ class SternFlashImagePipeline(BasePipeline):
                 cancel=lambda: self._cancelled, verify=self.verify,
                 on_verify_start=lambda: self._set_phase(2),  # Verify card
                 menu_only=self.menu_only,
+                **card_kw(self._card_cb),
                 **({"keep_data": True} if self.keep_data else {}))
         except FlashCancelled:
             # The card is now partially written — surface it as a cancel, but

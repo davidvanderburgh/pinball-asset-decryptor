@@ -1,6 +1,6 @@
 """PAD-2322 proof: a block dragged over the scripts lands on the lit line wherever the button is let go.
 
-    python scripts/shot_pad2322.py <repo to run> <out dir> --prefix before|after [--part others | --part jjp --jjp <image>]
+    python scripts/shot_pad2322.py <repo to run> <out dir> --prefix before|after [--part strip | --part strip-more | --part others | --part jjp --jjp <image>]
 
 Drags with a real mouse in Edge, lets go in the places people do (the middle of a block, the strip at the bottom, the
 script's margin, its + button) and says what each drop did, as saved. Shoots the drags half way and records one as a
@@ -118,8 +118,6 @@ def stern(page, out, prefix, project):
     film.save(os.path.join(out, prefix + "_drag_on_block-motion.gif"))
     case("If let go on its lower half goes below it", take("If"), (b["x"] + 300, b["y"] + b["height"] - 6),
          lambda g: g[0][1:3] == ["score7500", "if()"])
-    case("If let go on the strip at the bottom goes at the end of the last script", take("If"), h.mid(page.locator(".bk-newscript")),
-         lambda g: g[1] == ["score5000000", "if()"], shoot=snap("drag_on_strip"))
     case("If let go on the + button goes at the end of that script", take("If"), h.mid(script(0).locator(".bk-body > .bk-stack > .bk-add")),
          lambda g: g[0][-1] == "if()")
     case("If let go in the left margin lands", take("If"), (h.box(script(0))["x"] + 4, b["y"] + 3), lambda g: g[0][1] == "if()")
@@ -170,6 +168,133 @@ def stern(page, out, prefix, project):
     r = h.box(rows.nth(1))
     case("a rule card's block moved onto another", h.mid(rows.nth(2).locator(".bk-grip")), (r["x"] + 200, r["y"] + 8),
          lambda g: g[0][1:] == ["add_time5", "score7500"])
+
+
+def strip(page, api, url, out, prefix, project, more):
+    """The strip under the scripts: a block let go there asks for its When and starts a script of its own."""
+    S.open_blocks(page, api, url, program())
+
+    def saved():
+        time.sleep(1.2)
+        with open(glob.glob(os.path.join(project, "modes", "*", "blocks.json"))[0], encoding="utf-8") as f:
+            return json.load(f)["scripts"]
+    page.locator(".bk-ws").get_by_role("button", name="Collapse all").click()
+    time.sleep(0.4)
+    for x in page.locator(".bk-foldx").all():
+        x.click()
+        time.sleep(0.2)
+    page.evaluate(CURSOR)
+    h = Hand(page, saved)
+    bar, pal = page.locator(".bk-newscript"), page.locator(".bk-pal", has_text="If").first
+    menu = page.locator(".menu")
+    snap = lambda name: page.screenshot(path=os.path.join(out, "%s_%s.png" % (prefix, name)))   # noqa: E731
+    base = saved()
+    says = lambda x: [(s["hat"]["kind"], ops(s["do"])) for s in x]                              # noqa: E731
+
+    def carry(a, film=None, key=None):
+        """Drags to the strip as a hand does: on towards it for as long as it is not under the pointer."""
+        page.mouse.move(*a)
+        page.mouse.down()
+        for k in range(4):
+            to = h.mid(bar)
+            to = (min(to[0], h.box(bar)["x"] + 260), to[1])
+            film.move(a, to, 22 if k == 0 else 5) if film else page.mouse.move(*to, steps=12)
+            time.sleep(0.25)
+            a = to
+        if key:
+            page.keyboard.down(key)
+        page.mouse.move(a[0] + 1, a[1])
+        time.sleep(0.2)
+        return page.locator(".bk-gap.on, .bk-shut.over").count(), page.locator(".bk-newscript.over").count()
+
+    def pick(name):
+        item = menu.get_by_text(name, exact=True)
+        if not item.count():
+            ok("the list of When blocks opens", False, says(saved()))
+            return False
+        item.first.click()
+        time.sleep(0.4)
+        return True
+
+    def start():
+        bar.scroll_into_view_if_needed()
+        pal.scroll_into_view_if_needed()
+
+    for high in () if more else (1200, 760):                    # the small window has the strip at its bottom edge
+        page.set_viewport_size({"width": 1400, "height": high})
+        start()
+        film = Film(page) if high == 1200 else None
+        if film:
+            left = h.box(page.locator(".bk-pal").first)["x"] - 12
+            film.box = {"x": left, "y": film.box["y"], "width": h.box(page.locator(".bk-ws"))["x"] + 760 - left, "height": film.box["height"]}
+        lit = carry(h.mid(pal), film)
+        ok("the strip is lit, and no line, window %d high" % high, lit == (0, 1), lit)
+        if film:
+            snap("block_on_strip")
+        page.mouse.up()
+        time.sleep(0.4)
+        if film:
+            film.roll(1.2)
+            snap("block_let_go")
+        ok("nothing is added before the When is picked", saved() == base, says(saved()))
+        if pick("When a shot is made"):
+            if film:
+                film.roll(1.4)
+                snap("new_script")
+            got = saved()
+            foot, pane = h.box(page.locator(".bk-script").nth(2)), h.box(page.locator(".modes-blocks, .bk-ws").first)
+            print("new script", foot, "in", pane, flush=True)
+            ok("an If let go on the strip is a new script", says(got[:2]) == says(base) and says(got[2:]) == [("shot", ["if()"])], says(got))
+        if film:
+            film.save(os.path.join(out, prefix + "_block_on_strip-motion.gif"))
+        if saved() != base:
+            h.undo()
+        ok("one Undo takes it all back", saved() == base, says(saved()))
+    if not more:
+        return
+    page.set_viewport_size({"width": 1400, "height": 1200})
+    start()
+    grip = page.locator(".bk-script").nth(0).locator(".bk-body > .bk-stack > div > .bk").nth(0).locator(".bk-grip").first
+    whole = base[0]["do"][0]
+    for key in (None, "Control"):
+        carry(h.mid(grip), key=key)
+        page.mouse.up()
+        if key:
+            page.keyboard.up(key)
+        time.sleep(0.4)
+        if pick("When the mode ends"):
+            got = saved()
+            left_over = base[0]["do"] if key else base[0]["do"][1:]
+            ok("a block %s to the strip by its grip, with all it holds" % ("copied" if key else "moved"),
+               got[2:] == [{"hat": {"kind": "mode_end"}, "do": [whole]}] and got[0]["do"] == left_over, says(got))
+        if saved() != base:
+            h.undo()
+    carry(h.mid(pal))
+    page.mouse.up()
+    time.sleep(0.4)
+    page.keyboard.press("Escape")
+    ok("Escape in the list adds nothing", menu.count() == 0 and saved() == base, says(saved()))
+    # the line at the end of the last script is still there for the taking, just above the strip
+    b = h.box(page.locator(".bk-script").nth(1).locator(".bk-body > .bk-stack > .bk-add"))
+    start()
+    h.drag(h.mid(pal), (b["x"] + 200, b["y"] + 4))
+    ok("a block let go beside the last + goes at the end of that script", says(saved())[1:] == [("any_shot", ["score5000000", "if()"])], says(saved()))
+    if saved() != base:
+        h.undo()
+    hat = page.locator(".bk-pal.bk-hat").first
+    hat.scroll_into_view_if_needed()
+    carry(h.mid(hat))
+    page.mouse.up()
+    time.sleep(0.4)
+    ok("a When let go on the strip starts its script at once", menu.count() == 0 and len(saved()) == 3, says(saved()))
+    h.undo()
+    plus = bar.get_by_role("button")
+    ok("the strip has a +", plus.count() == 1)
+    if plus.count():
+        plus.click()
+        time.sleep(0.3)
+        pick("When the mode ends")
+        ok("the + starts a script with the When picked", says(saved())[2:] == [("mode_end", [])], says(saved()))
 
 
 def others(page, api, url, out, prefix, project):
@@ -237,6 +362,24 @@ def jjp(page, api, url, image, out, prefix):
         at = (h.mid(hat), h.mid(strip))
         h.drag(*at)
         ok("JJP: a When let go on the strip starts a new script, window %d high" % high, count()[0] == was + 1, (at, was, count()))
+        was = count()
+        strip.evaluate("(el) => el.scrollIntoView({ block: 'end' })")
+        pal.evaluate("(el) => { const p = el.closest('.bk-palette'); p.scrollTop += el.getBoundingClientRect().top - p.getBoundingClientRect().top - 120; }")
+        time.sleep(0.4)
+        page.mouse.move(*h.mid(pal))
+        page.mouse.down()
+        for _ in range(4):                                       # after it, as the line above opens and pushes it down
+            page.mouse.move(*h.mid(strip), steps=8)
+            time.sleep(0.2)
+        print("If", h.mid(pal), "strip", h.box(strip), "lit", page.locator(".bk-newscript.over").count(), flush=True)
+        page.mouse.up()
+        time.sleep(0.4)
+        item = page.locator(".menu").get_by_text("When the ball ends", exact=True)
+        ok("JJP: an If let go on the strip asks for its When, window %d high" % high, item.count() == 1 and count() == was, (was, count()))
+        if item.count():
+            item.click()
+            time.sleep(0.6)
+            ok("JJP: and starts a new script with it", count() == (was[0] + 1, was[1] + 1), (was, count()))
     page.set_viewport_size(size)
     start = count()
     hat.scroll_into_view_if_needed()
@@ -260,6 +403,8 @@ def main():
             part = sys.argv[sys.argv.index("--part") + 1] if "--part" in sys.argv else "stern"
             if part == "jjp":
                 jjp(page, api, url, sys.argv[sys.argv.index("--jjp") + 1], out, prefix)
+            elif part.startswith("strip"):
+                strip(page, api, url, out, prefix, project, part == "strip-more")
             elif part == "others":
                 others(page, api, url, out, prefix, project)
             else:

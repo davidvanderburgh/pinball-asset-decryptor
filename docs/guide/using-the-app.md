@@ -25,6 +25,10 @@ The **?** in the top bar opens the tips for the tab you are on.
   it in the emulator, moving mods to a new game version). **Getting started**
   in the top bar brings it back, and a tick on the page
   opens it at every start.
+- **To always see the names of the top bar's icons**, tick **Always show button
+  names in the top bar** under **Appearance** in the gear menu. Off by default:
+  a name slides out when you point at its icon. In a narrow window, names that
+  don't fit stay icons.
 - **To keep the top bar clean**, untick **Show Getting started in the top bar**
   on the page or under **Appearance** in the gear menu. **Getting started…** in
   the gear menu still opens the page.
@@ -148,6 +152,14 @@ build.
   to the part to keep, then **Use in this slot**.
   - The voices are a 172 MB download the first time, and work offline after that.
   - The takes are kept in the project's `Voice studio` folder.
+- **Find voices** listens to every callout and groups them by who is speaking. It
+  runs on your computer and sends nothing out.
+  - Name a voice once and all its lines have the name, in the **Voice** column.
+  - Pick a voice to show only its lines.
+  - **Replace lines…** replaces them together, from a folder of your recordings
+    or spoken by a stock voice.
+  - One character can come out as several voices. Give them the same name to make
+    them one. Right-click a line to move it to another voice.
 - **EQ...** opens an equaliser and compressor for the replacement. **Match the stock sound** sets it to sound like the sound it replaces.
 - **Use part of a song...** (right-click a sound, or **Use part...** above the replacement) keeps only a section of a song, such as 29 seconds from the middle.
   - Type where it starts and how long it is, or drag the ends on the waveform. **Play** plays only that part.
@@ -389,6 +401,7 @@ The **Convert** column says it before you build:
 - **Check card…** lists the clips on any built card whose bitrate is low
   enough to look blocky. It opens the card read-only.
 - **More > Export compare report (CSV)…** writes one row per replacement, random clip and mode copy beside the game's own clip: lengths, the length after Write, resolution, fps and a note when Write cuts, pads or scales.
+- **Peek at a clip:** move the pointer across a row to see a small picture of the clip, first frame at the left and last at the right. It shows the Original, and your Replacement where the row has one.
 - **Full screen:** the button at the right of a player's bar, or a double-click on the picture, fills the window with it. Esc comes back; the bar and pointer hide while it plays.
 - **The Big Lebowski's** `.cdmd` clips are re-encoded back into `.cdmd`
   at the original frame count, so they stay in sync with their sound.
@@ -597,6 +610,8 @@ card image with every change since the extract, from every session.
 - **Build / flash SD card…** (Stern Spike 2, CGC) builds a fresh image,
   flashes one onto an SD card, or both in one go. It remembers your last
   ticks. Flashing erases the whole card.
+- **Card picture:** while a card is flashed or saved, a picture of it beside the progress bar fills in. It shows skipped parts and the check apart from the write.
+- **Card images in Windows:** a tip under the progress bar offers **Turn on**, which adds Compact, Move and Copy with PAD to a right-click on a card image. Close it to hide it for good.
 - **Send to machine** (Stern Spike 2 cards built with Remote access on; also a card on the Network tab) sends the changes to a machine over remote access, without taking the card out. A PAD build goes up as just what changed and the game restarts; any other image of the same layout is sent in full and the machine reboots. The machine's own data, dump and connectivity folders are never touched, and system files are replaced by copy and rename, never in place.
 - **Wi-Fi start-up** (Network tab, Stern Spike 2) makes a machine on a USB Wi-Fi adapter join your Wi-Fi at the first attempt when it starts, in place of the minutes of failed tries the shipped set-up can take. It is one settings file on the card; the network, password and band stay as they are.
 - **Phone page** (Network tab, every machine with Remote access) puts the machine on your phone: turn it on and scan the code.
@@ -748,6 +763,15 @@ A mod pack is a small zip of only your changed files, to share.
   right-click **Replace** there.
 - **Working files** (decrypted blobs, raw `.img`s) are left out, so a pack
   weighs what its assets weigh.
+
+### Mod library
+
+Lists packs other owners made for your maker's games. **Install** downloads
+one and adds it to the open project, after showing what it changes. See
+[Mod library](mod-library.md) for the rules and how to share yours.
+
+**Showcase** (the shelf icon at the top of the window) shows whole games people made: the ones you got, yours, and the ones
+their creators share. See [Showcase](showcase.md).
 
 ### Port + build
 
@@ -902,7 +926,7 @@ about new releases.
 
 ## Report a problem
 
-**Report a problem** in the top bar (also ⚙ > **Report a problem…**, and a
+**Report a problem** (the flag in the top bar, also ⚙ > **Report a problem…**, and a
 link on every error box) sends what happened straight to the developer.
 Write what you did and what you expected; the app fills in the rest.
 

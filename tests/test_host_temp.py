@@ -65,6 +65,7 @@ def test_cc_dcs_matched_before_generic_cc():
     # Folders kept on purpose between builds say so.
     ("spike2_card_cache", "card copies kept for faster rebuilds"),
     ("spike2_clip_cache", "video clips kept for faster rebuilds"),
+    ("spike2_bc3_cache", "encoded pictures kept for faster rebuilds"),
     ("spike2_code_cache", "compiled objects kept for faster rebuilds"),
 ])
 def test_spike2_title(name, detail):

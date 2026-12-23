@@ -19,11 +19,14 @@ import { ButtonsNeed } from "./core/buttons_need.js";
 import { isPaged, openPlace, pageState } from "./core/subpages.js";
 import { MachCloud } from "./core/machine_cloud.js";
 import { DmdReveal } from "./core/dmd.js";
+import { CardPicture } from "./core/cardpicture.js";
+import { CardTip, showsTip } from "./core/cardtip.js";
 import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS } from "./machines_extra.js";
 // The app-wide windows (Tips, Preview features, disk space, the Project
 // menu's windows) register themselves on import; ShellxOverlays draws the
 // progress windows the shellx service drives (docs/plans/web_ui_tabs/shellx.md).
 import { ShellxOverlays } from "./shellx_dialogs.js";
+import { CustomGames } from "./custom_games.js";
 // The Build / flash dialog floats over any tab (Write, and Multi-boot's
 // Build / flash card...), so opening it no longer switches tabs.
 import { WriteOverlays } from "./tabs/write_dialogs.js";
@@ -310,11 +313,14 @@ export function projectMenuItems(shell) {
       title: { head: "Reset this project", lines: [["Click", "put images, videos, sounds, text, fonts, scenes, colors, modes or remote access back as extracted, or everything at once"]] } },
   ];
 }
+// The bar's one switcher: the manufacturer and era as its first row's cascade, then the project's own entries.
 function projectMenu(anchor, shell) {
-  openShellMenu(anchor, projectMenuItems(shell));
+  const mfr = shell.view === "mfr" && shell.mfr;
+  openShellMenu(anchor, [...(mfr ? [{ label: mfr.eras && mfr.eras.length > 1 ? "Switch manufacturer or era" : "Switch manufacturer",
+    submenu: eraItems(shell) }, { sep: true }] : []), ...projectMenuItems(shell)]);
 }
 
-function eraMenu(anchor, shell) {
+function eraItems(shell) {
   const mfr = shell.mfr || {};
   const items = [];
   if (mfr.eras && mfr.eras.length > 1) {
@@ -336,7 +342,7 @@ function eraMenu(anchor, shell) {
   items.push({ sep: true });
   items.push({ label: "My machines and manufacturers…", icon: "home", disabled: locked,
     onClick: () => call("ui.back_to_picker") });
-  openShellMenu(anchor, items);
+  return items;
 }
 
 // The gear menu's prerequisite line (Tk _prereq_menu_summary): the live
@@ -391,6 +397,8 @@ export function settingsMenuItems(shell) {
       { label: "Light", checked: theme === "light", onClick: () => call("ui.set_theme", "light") },
       { label: "Match the system", checked: theme === "system", onClick: () => call("ui.set_theme", "system") },
       { sep: true },
+      { label: "Always show button names in the top bar", checked: !!(state.shellx || {}).bar_names,
+        onClick: () => call("shellx.top_bar_names", !(state.shellx || {}).bar_names) },
       { label: GS_IN_BAR, checked: gsInBar(state.shellx), onClick: () => call("shellx.getting_started_in_bar", !gsInBar(state.shellx)) },
     ] },
     { label: "Language", submenu: languageItems(shell) },
@@ -416,11 +424,64 @@ function settingsMenu(anchor, shell) {
 // PAD-2311: when the bar's buttons are wider than the window, it lets go of words one step at a time (shellx.css
 // ".topbar[data-tight~=...]"), least needed first, so the gear is never pushed off the edge.  Getting started keeps
 // its words at every step: a user told to open it has to be able to find it.
-const TIGHT_STEPS = 7;
+const TIGHT_STEPS = 5;
+// PAD-2287: a Fold's name may be sliding out or in while this measures, so the names are left out of the sum. A name
+// slides out under the pointer when the widest fits (data-room 1); one is held out when two fit (2).  A long project
+// name is cut short for that, the gaps close up, then the version number goes; nothing else gives way.
+// With "Always show button names" on (data-names) every name that fits stays out, in this order; the rest stay icons
+// (their tooltips say the name).
+const NAMES_FIRST = [".sx-mach-open", ".sx-cg-open", ".sx-don-btn", ".sx-discord-btn", ".sx-rep-btn"];
 function fitTopBar(bar) {
+  const gap = bar.querySelector(":scope > .grow"), names = [...bar.querySelectorAll(".sx-fold-in")];
+  const spare = () => bar.clientWidth - bar.scrollWidth + (gap ? gap.offsetWidth : 0) + names.reduce((n, e) => n + e.parentElement.offsetWidth, 0);
+  const always = !!bar.dataset.names, all = names.reduce((n, e) => n + e.scrollWidth, 0);
+  const widest = (list) => { const w = list.map((e) => e.scrollWidth).sort((a, b) => b - a); return [w[0] || 0, (w[0] || 0) + (w[1] || 0)]; };
+  let [one, two] = widest(names);
   let on = "";
   bar.dataset.tight = on;
-  for (let i = 1; i <= TIGHT_STEPS && bar.scrollWidth > bar.clientWidth; i++) bar.dataset.tight = on += " " + i;
+  for (let i = 1; i <= TIGHT_STEPS && spare() < (always && i <= 3 ? all : i === 1 ? two : i <= 3 ? one : 0); i++) bar.dataset.tight = on += " " + i;
+  let left = spare();
+  const slide = [...names];
+  for (const e of names) delete e.closest(".sx-fold").dataset.out;
+  if (always) for (const sel of NAMES_FIRST) {
+    const b = bar.querySelector(sel), e = b && b.querySelector(".sx-fold-in");
+    if (!e || e.scrollWidth > left) continue;
+    left -= e.scrollWidth;
+    b.dataset.out = "1";
+    slide.splice(slide.indexOf(e), 1);
+  }
+  [one, two] = widest(slide);
+  bar.dataset.room = left >= two ? "2" : left >= one ? "1" : "";
+}
+
+// PAD-2287 (David: "it feels far too cluttered"): a top-bar button that is only its icon until it is pointed at or
+// tabbed to; then its name slides out.  The tooltip says the name
+// too, for a window with no room for it.  `side` "start" puts the name before the icon: the buttons right of the bar's
+// gap grow to the left, so the icon stays under the pointer.  `show` holds the name out.
+// `more` slides out after the name; `mark` sits on the icon's corner.
+function Fold({ icon, text, label, tipText, onClick, cls = "", side = "end", show, pressed, badge, more, mark }) {
+  const name = html`<span class="sx-fold-name"><span class="sx-fold-in"><span>${text}</span>${more}</span></span>`;
+  return html`<button type="button" class=${cx("btn ghost sm sx-fold", side, cls, show && "show", pressed && "on")} onClick=${onClick}
+    aria-pressed=${pressed == null ? undefined : pressed ? "true" : "false"} ...${tip({ head: text, lines: [tipText] })} aria-label=${label}>
+    ${side === "start" ? name : null}<${Icon} name=${icon} />${mark}${side === "start" ? null : name}
+    ${badge ? html`<span class="sx-cg-new">${badge}</span>` : null}</button>`;
+}
+
+// Showcase (PAD-2287): its name slides out by itself for a few seconds when a game someone sent arrives.
+function ShowcaseBtn({ games }) {
+  const g = games || {}, fresh = g.fresh || 0, was = useRef(0);
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const more = fresh > was.current;
+    was.current = fresh;
+    if (!more) { if (!fresh) setShow(false); return; }
+    setShow(true);
+    const id = setTimeout(() => setShow(false), 6000);
+    return () => clearTimeout(id);
+  }, [fresh]);
+  return html`<${Fold} icon="shelf" text="Showcase" label="Showcase" cls="sx-cg-open" pressed=${!!g.open} show=${show || !!g.open} badge=${fresh}
+    onClick=${() => call(g.open ? "shellx.games_close" : "shellx.games_open")}
+    tipText="Games people made: the ones you got, yours, and the ones their creators share." />`;
 }
 
 // PAD-2229: the gear's tooltip says what each lit dot means (the dots let the pointer through to the gear, so a
@@ -465,35 +526,31 @@ function TopBar({ shell }) {
     for (const n of [el, ...el.children]) ro.observe(n);
     return () => ro.disconnect();
   });
-  // broad to specific, left to right: manufacturer (and era), then project
+  // My machines first, then one switcher for the project and the manufacturer it is for (David, PAD-2287)
   const pyChanged = shell.dev_py_changed || [];
-  return html`<header class="topbar" ref=${bar}>
-    ${mfr && working ? html`<button type="button" class="btn sm" style="gap:8px" onClick=${(e) => eraMenu(e.currentTarget, shell)}
-        ...${tip("Switch manufacturer" + (eraLabel ? " or era" : ""))}
-        aria-label=${"Manufacturer " + mfr.display + (eraLabel ? ", era " + eraLabel : "")}>
-        <span class="ellip sx-mfr-name notr">${mfr.display}</span>${eraLabel ? html`<span class="chip acc sm">${eraLabel}</span>` : null}<span class="muted">▾</span>
-      </button>
-      <span class="crumb" aria-hidden="true">›</span>` : null}
-    <button type="button" class="btn sm sx-proj-btn" style="gap:10px" disabled=${!!shell.running && false}
-      onClick=${(e) => projectMenu(e.currentTarget, shell)} ...${tip(proj.folder || "Project")} aria-label="Project menu">
-      <${Icon} name="folder" />
-      <span class=${cx("mono ellip", proj.name && "notr")} style="color:var(--accent)">${proj.name || "No project"}</span>
-      ${proj.caption ? html`<span class="dim ellip hide-narrow tight-1 notr">${proj.caption}</span>` : null}
-      <span class="muted">▾</span>
-    </button>
+  return html`<header class="topbar" ref=${bar} data-names=${sx.bar_names ? "1" : undefined}>
     ${(() => {
-      // Simon (2026-12-13): "I struggle to 'see' the top menu ... I didn't even know My Machines existed". It sits by
-      // the project (a project is the work for a machine), in the accent, and says how many machines are on.
+      // Simon (2026-12-13): "I struggle to 'see' the top menu ... I didn't even know My Machines existed". It is
+      // the bar's first button (David, PAD-2287), in the accent, with a lit dot when a machine is on. Its name and
+      // how many are on slide out like the other buttons' names, and stay out while the panel is open.
       const mm = sx.machines || {};
       const nOn = Object.values(mm.online || {}).filter((v) => v === true).length;
-      return html`<span class="sx-mach-wrap"><button type="button" class=${cx("btn sm sx-mach-open sx-mach-lead", machOpen && "on")}
+      return html`<span class="sx-mach-wrap"><${Fold} icon="sd" cls="sx-mach-open sx-mach-lead" text="My machines" label="My machines"
+        pressed=${machOpen} show=${machOpen} badge=${mm.newer_count} tipText=${MACH.header(mm).lines[0]}
         onClick=${() => { MachHint.done(); call(machOpen ? "shellx.machines_close" : "shellx.machines_open"); }}
-        ...${tip(MACH.header(mm))} aria-label="My machines">
-        <${Icon} name="sd" /><span class="tight-7">My machines</span>
-        ${nOn ? html`<span class="sx-mach-on hide-narrow"><span class="mach-dot on"></span>${nOn} on</span>` : null}
-        ${mm.newer_count ? html`<span class="sx-mach-badge">${mm.newer_count}</span>` : null}</button>
+        mark=${nOn ? html`<span class="sx-mach-lit" aria-hidden="true"></span>` : null}
+        more=${nOn ? html`<span class="sx-mach-on">${nOn} on</span>` : null} />
         ${machOpen ? null : html`<${MachHint} />`}</span>`;
     })()}
+    <span class="sep sx-bar-sep" aria-hidden="true"></span>
+    <button type="button" class="btn ghost sm sx-proj-btn" aria-haspopup="menu" onClick=${(e) => projectMenu(e.currentTarget, shell)}
+      ...${tip({ head: proj.name || "No project", lines: [proj.caption, proj.folder, ["Click", working && mfr ? "open or manage a project, or switch manufacturer" : "open or manage a project"]].filter(Boolean) })} aria-label="Project menu">
+      <span class="sx-where"><span class=${cx("ellip sx-where-proj", proj.name && "notr")}>${proj.name || "No project"}</span>
+        ${mfr && working ? html`<span class="ellip sx-where-mfr notr">${mfr.display}${eraLabel ? " · " + eraLabel : ""}</span>` : null}</span>
+      <span class="muted" aria-hidden="true">▾</span>
+    </button>
+    <span class="sep sx-bar-sep" aria-hidden="true"></span>
+    <${ShowcaseBtn} games=${sx.games} />
     <span class="grow"></span>
     ${working && sx.team_news ? html`<${Chip} kind="acc" dot onClick=${() => openDialog("project_team")}
         title=${{ head: "Team", lines: [["Click", "open Project > Team: other people shared new parts of this project"]] }}>Team: ${sx.team_news} new<//>` : null}
@@ -502,15 +559,13 @@ function TopBar({ shell }) {
     ${!connected ? html`<${Chip} kind="err" dot>Reconnecting…<//>` : null}
     ${upd && upd.available ? html`<${Chip} kind="info" dot onClick=${() => call("ui.settings_action", "install_update")}
         title=${upd.tip || "Pinball Asset Decryptor v" + upd.version + " is available — you're on v" + (shell.version || "") + "."}>${upd.label || ("v" + upd.version + " available")}<//>`
-      : html`<span class="hide-narrow tight-1"><${Chip} kind="ok" dot title=${sx.update_state === "latest" ? "You're on the latest version." : "This version"}>v${shell.version || ""}${sx.update_state === "latest" ? ", latest" : ""}<//></span>`}
-    <button type="button" class="btn sm sx-rep-btn" onClick=${() => openDialog("report")} ...${tip("Something went wrong? Send the developer what happened, with the log and the card's details.")} aria-label="Report a problem">
-        <${Icon} name="flag" /><span class="hide-narrow tight-2">Report a problem</span></button>
-    <button type="button" class="btn sm sx-discord-btn" onClick=${() => call("shellx.open_discord")}
-        ...${tip("Join the PAD Discord server: ask questions, share what you made and hear about new releases.")} aria-label="Join our Discord">
-        <${Icon} name="discord" /><span class="hide-narrow tight-3">Discord</span></button>
-    ${sx.donations ? html`<button type="button" class="btn sm sx-don-btn" onClick=${() => openDialog("donations")} ...${tip(sx.donations.tip)} aria-label="Donate to an animal shelter">
-        <${Icon} name="paw" /><span class="tight-4">Donate</span></button>` : null}
-    <span class="sep" aria-hidden="true"></span>
+      : html`<span class="sx-ver hide-narrow tight-3 notr" ...${tip(sx.update_state === "latest" ? "You're on the latest version." : "This version")}>v${shell.version || ""}</span>`}
+    <${Fold} icon="flag" side="start" cls="sx-rep-btn" text="Report a problem" label="Report a problem" onClick=${() => openDialog("report")}
+        tipText="Something went wrong? Send the developer what happened, with the log and the card's details." />
+    <${Fold} icon="discord" side="start" cls="sx-discord-btn" text="Discord" label="Join our Discord" onClick=${() => call("shellx.open_discord")}
+        tipText="Join the PAD Discord server: ask questions, share what you made and hear about new releases." />
+    ${sx.donations ? html`<${Fold} icon="paw" side="start" cls="sx-don-btn" text="Donate" label="Donate to an animal shelter" onClick=${() => openDialog("donations")} tipText=${sx.donations.tip} />` : null}
+    <span class="sep sx-end-sep" aria-hidden="true"></span>
     ${gsInBar(sx) ? html`<button type="button" class=${cx("btn ghost sm sx-gs-open", gsOpen && "on")} aria-pressed=${gsOpen ? "true" : "false"}
         onClick=${() => call(gsOpen ? "shellx.getting_started_close" : "shellx.getting_started_open")}
         ...${tip("Short videos and steps for the common jobs: extract a card, swap a song, build and flash, multi-boot.")} aria-label="Getting started">
@@ -793,6 +848,7 @@ function ProgressStrip() {
       ${stepEta != null ? html`<span class="eta mono" title="About this long left in this step, from its pace so far">step ETA ${fmtClock(stepEta)}</span>` : null}
       <span class="lstep-words" title=${f.status || undefined}>${f.status || ""}</span>
     </div>` : null}
+    ${showsTip(shell) ? html`<${CardTip} state=${shell.card_tip} />` : null}
   </div>`;
 }
 
@@ -844,8 +900,10 @@ function LogSplit({ open, setOpen, height, setHeight }) {
 // Under the status row: the progress strip and the log's Hide / Show.
 function LogHead({ open, setOpen }) {
   const toggle = () => setOpen(!open);
+  const card = (useNs("shell").footer || {}).card;
   return html`<div class=${cx("loghead", !open && "closed")}>
     <div class="logbar">
+      ${card ? html`<${CardPicture} card=${card} />` : null}
       <${ProgressStrip} />
       <${Button} kind="ghost" size="sm" cls="logtoggle" onClick=${toggle}
         title=${open ? "Hide the log (the progress stays here)" : "Show the log"}>${open ? "Hide log ▾" : "Show log ▴"}<//>
@@ -1606,9 +1664,10 @@ function Picker({ shell }) {
   return html`<div class="picker"><div class="inner">
     <div class="row" style="align-items:flex-end;gap:16px">
       <div class="grow"><div class="eyebrow">Pinball Asset Decryptor</div><h1 class="h1" style="font-size:28px">Choose a manufacturer</h1>
-        <p class="dim" style="margin:6px 0 0">Pick the maker of the game you are working on. You can switch at any time from the manufacturer menu in the top bar.</p>
+        <p class="dim" style="margin:6px 0 0">Pick the maker of the game you are working on. You can switch at any time from the project menu in the top bar.</p>
         <div class="row wrap" style="margin:12px 0 0;gap:8px 12px"><${Button} icon="play" cls="sx-gs-start" onClick=${() => call("shellx.getting_started_open")}>Getting started<//>
-          <span class="dim">New here? Short videos show the common jobs.</span></div></div>
+          <span class="dim">New here? Short videos show the common jobs.</span>
+          <${Button} icon="shelf" onClick=${() => call("shellx.games_open")}>Showcase<//></div></div>
       ${shell.mfr ? html`<${Button} onClick=${() => call("ui.pick_manufacturer", shell.mfr.key)}>Back to ${shell.mfr.display}<//>` : null}
     </div>
     <div class="grid">
@@ -1748,6 +1807,7 @@ export function Shell() {
   const sx = useNs("shellx");
   const gsOpen = !!(sx.getting_started && sx.getting_started.open);
   const machOpen = !!(sx.machines && sx.machines.open);
+  const cgOpen = !!(sx.games && sx.games.open);
   const [logOpen, setLogOpen] = useState(() => { try { return localStorage.getItem("pad.log.open") !== "0"; } catch (e) { return true; } });
   const [logH, setLogH] = useState(() => { try { return Number(localStorage.getItem("pad.log.h")) || 150; } catch (e) { return 150; } });
   useEffect(() => { try { localStorage.setItem("pad.log.open", logOpen ? "1" : "0"); localStorage.setItem("pad.log.h", String(Math.round(logH))); } catch (e) {} }, [logOpen, logH]);
@@ -1768,7 +1828,7 @@ export function Shell() {
   // when the first tab is in for a project (TabHost; the timer is only the
   // net under it).
   const started = !!shell.disclaimer || (!!shell.view && !shell.opening);
-  const ownScreen = !!shell.disclaimer || gsOpen || shell.view === "picker";
+  const ownScreen = !!shell.disclaimer || gsOpen || cgOpen || shell.view === "picker";
   useEffect(() => {
     if (!started) return undefined;
     if (ownScreen) { dismissPageBoot(); return undefined; }
@@ -1821,7 +1881,7 @@ export function Shell() {
   return html`<div class="app">
     <${TopBar} shell=${shell} />
     <${Banners} shell=${shell} />
-    ${gsOpen ? html`<${GettingStarted} shell=${shell} />` : shell.view === "picker" ? html`<${Picker} shell=${shell} />` : html`
+    ${gsOpen ? html`<${GettingStarted} shell=${shell} />` : cgOpen ? html`<${CustomGames} useSheetClose=${useSheetClose} />` : shell.view === "picker" ? html`<${Picker} shell=${shell} />` : html`
       <${Prereqs} shell=${shell} />
       <div class="body">
         <${Rail} shell=${shell} />

@@ -1008,7 +1008,7 @@ def screen(p, name, art_rgba, words, x, y, words_at=None, words_rgba=(1.0, 0.9, 
     h, w = art.shape[:2]
     if w % 4 or h % 4:
         raise SceneWriteError("art is %dx%d; BC3 wants both sides a multiple of 4" % (w, h))
-    blob = art_blob if art_blob is not None else _dds.encode_bc3(art)
+    blob = art_blob if art_blob is not None else _dds.kept_bc3(art)
     ids = list(range(p.first_free_id, p.first_free_id + screen_ids(layers)))
     names = {"sprite": "Sprite", "bitmap": "Bitmap", "text": "Text"}
     poly = {k: (u32(FLAG | v) + string(names[k]) if k in p.new_poly else v) for k, v in p.poly.items()}
@@ -1026,7 +1026,7 @@ def screen(p, name, art_rgba, words, x, y, words_at=None, words_rgba=(1.0, 0.9, 
         sp, so, lp, lo, lt = ids[7 + 5 * k:12 + 5 * k]
         pic = node(FLAG | lp, lay["name"] + "_Pic", 1, [(1, 1)], [(1, matrix())],
                    [(1, p.poly["bitmap"], FLAG | lo,
-                     bitmap_body(p.symbol["bitmap"], lw, lh, texture_new(lt, lw, lh, _dds.encode_bc3(la))))])
+                     bitmap_body(p.symbol["bitmap"], lw, lh, texture_new(lt, lw, lh, _dds.kept_bc3(la))))])
         kids.append(node(FLAG | sp, lay["name"], 1, [(1, 1)],
                          [(1, matrix(lay.get("sx", 1.0), lay.get("sy", 1.0), tx=lay.get("x", 0.0), ty=lay.get("y", 0.0)))],
                          [(1, p.poly["sprite"], FLAG | so, sprite_body(p.symbol["sprite"], [pic]))]))
@@ -1386,7 +1386,7 @@ def _encode_arts(arts):
         a = np.asarray(art, dtype=np.uint8)
         if a.ndim != 3 or a.shape[2] != 4 or a.shape[0] % 4 or a.shape[1] % 4:
             return None
-        return _dds.encode_bc3(a)
+        return _dds.kept_bc3(a)
     if len(arts) < 2:
         return [one(a) for a in arts]
     from concurrent.futures import ThreadPoolExecutor

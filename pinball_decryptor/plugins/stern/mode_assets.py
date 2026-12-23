@@ -629,30 +629,28 @@ def build(project, stock_hud, stock_bank, out_dir, ffmpeg=None, only=None, code=
         made, scratch = make_clips([j for j in jobs if j is not None], ffmpeg, progress=progress)
     try:
         if code_clips and not clips:
-            bank, _parsed = _add_code_clips(project, code_clips, stock_bank, VB.parse(stock_bank),
-                                            prof, out_dir, ffmpeg, result, made, frame=frame)
-            write("%s/scene.radium" % prof.lcd("bank"), with_screens(bank))
+            edit = VB.BankEdit(stock_bank, VB.parse(stock_bank))
+            _add_code_clips(project, code_clips, edit, prof, out_dir, ffmpeg, result, made, frame=frame)
+            write("%s/scene.radium" % prof.lcd("bank"), with_screens(edit.done()))
             code_clips = []
         if clips:
-            bank = stock_bank
-            parsed = VB.parse(bank)
+            edit = VB.BankEdit(stock_bank, VB.parse(stock_bank))
             for slug, spec in clips:
                 names = MP.asset_names(slug)
-                path = VB.next_path(parsed)
+                path = edit.next_path()
                 rel = "%s/scene.assets/%s" % (prof.lcd("bank"), path)
                 local = os.path.join(out_dir, *rel.split("/"))
                 os.makedirs(os.path.dirname(local), exist_ok=True)
                 _place_clip(_first_clip_job(project, slug, spec, frame), local, made, ffmpeg)
                 result.files.append(rel)
                 result.new_files.append(rel)
-                bank, _info = VB.add_clip(bank, names["clip"], os.path.getsize(local), path)
-                parsed = VB.parse(bank)
-                bank, parsed = _add_second_clip(project, slug, spec, bank, parsed, prof, out_dir,
-                                                ffmpeg, result, made, frame=frame)
+                edit.add(names["clip"], os.path.getsize(local), path)
+                _add_second_clip(project, slug, spec, edit, prof, out_dir, ffmpeg, result, made,
+                                 frame=frame)
             if code_clips:
-                bank, parsed = _add_code_clips(project, code_clips, bank, parsed, prof, out_dir,
-                                               ffmpeg, result, made, frame=frame)
-            write("%s/scene.radium" % prof.lcd("bank"), with_screens(bank))
+                _add_code_clips(project, code_clips, edit, prof, out_dir, ffmpeg, result, made,
+                                frame=frame)
+            write("%s/scene.radium" % prof.lcd("bank"), with_screens(edit.done()))
     finally:
         if scratch:
             shutil.rmtree(scratch, ignore_errors=True)
@@ -710,24 +708,22 @@ def _modes_for_the_card(project, found):
     return out
 
 
-def _add_second_clip(project, slug, spec, bank, parsed, prof, out_dir, ffmpeg, result, made=None,
-                     frame=None):
+def _add_second_clip(project, slug, spec, edit, prof, out_dir, ffmpeg, result, made=None, frame=None):
     """Item 141: a mode's SECOND clip (``clip_both`` a title card or a video file), added to
-    the bank as :func:`MP.second_clip_name`. "same" plays the first clip again and adds
-    nothing. Returns the bank and its parse. ``made``: the clips :func:`make_clips` made;
-    ``frame``: the clip's size (the bank's parse's when not given)."""
-    job = _second_clip_job(project, slug, spec, frame or parsed)
+    the bank (``edit``, a :class:`.video_bank.BankEdit`) as :func:`MP.second_clip_name`. "same"
+    plays the first clip again and adds nothing. ``made``: the clips :func:`make_clips` made;
+    ``frame``: the clip's size (the bank's when not given)."""
+    job = _second_clip_job(project, slug, spec, frame or edit)
     if job is None:
-        return bank, parsed
-    path = VB.next_path(parsed)
+        return
+    path = edit.next_path()
     rel = "%s/scene.assets/%s" % (prof.lcd("bank"), path)
     local = os.path.join(out_dir, *rel.split("/"))
     os.makedirs(os.path.dirname(local), exist_ok=True)
     _place_clip(job, local, made, ffmpeg)
     result.files.append(rel)
     result.new_files.append(rel)
-    bank, _info = VB.add_clip(bank, MP.second_clip_name(slug), os.path.getsize(local), path)
-    return bank, VB.parse(bank)
+    edit.add(MP.second_clip_name(slug), os.path.getsize(local), path)
 
 
 # ---- a mode's screen: what it shows and where ------------------------------------------------
@@ -1000,23 +996,20 @@ def _more_scene(project, forms, code, prof, stock):
         raise ModeAssetError(str(e))
 
 
-def _add_code_clips(project, code_clips, bank, parsed, prof, out_dir, ffmpeg, result, made=None,
-                    frame=None):
-    """The code modes' start clips into the bank, after the form modes' (``PadMode_<slug>_Clip``),
-    each made into the bank's format like a form mode's own video. Returns the bank and its parse.
-    ``made``: the clips :func:`make_clips` made; ``frame``: their size (the bank's parse's when
+def _add_code_clips(project, code_clips, edit, prof, out_dir, ffmpeg, result, made=None, frame=None):
+    """The code modes' start clips into the bank (``edit``, a :class:`.video_bank.BankEdit`), after
+    the form modes' (``PadMode_<slug>_Clip``), each made into the bank's format like a form mode's
+    own video. ``made``: the clips :func:`make_clips` made; ``frame``: their size (the bank's when
     not given)."""
-    for job, name in _code_clip_jobs(project, code_clips, frame or parsed):
-        path = VB.next_path(parsed)
+    for job, name in _code_clip_jobs(project, code_clips, frame or edit):
+        path = edit.next_path()
         rel = "%s/scene.assets/%s" % (prof.lcd("bank"), path)
         local = os.path.join(out_dir, *rel.split("/"))
         os.makedirs(os.path.dirname(local), exist_ok=True)
         _place_clip(job, local, made, ffmpeg)
         result.files.append(rel)
         result.new_files.append(rel)
-        bank, _info = VB.add_clip(bank, name, os.path.getsize(local), path)
-        parsed = VB.parse(bank)
-    return bank, parsed
+        edit.add(name, os.path.getsize(local), path)
 
 
 @dataclass

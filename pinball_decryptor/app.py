@@ -14,7 +14,7 @@ from .core import build_output, build_queue, desktop, modpack, update_slots, upd
 from .core.atomic_file import write_json_atomic
 from .core.config import APP_NAME, SETTINGS_FILE
 from .core.extract_source import write_extract_source
-from .core.messages import (DoneMsg, LinkMsg, LogLineMsg, LogMsg, PhaseMsg,
+from .core.messages import (CardMsg, DoneMsg, LinkMsg, LogLineMsg, LogMsg, PhaseMsg,
                             PrereqMsg, ProgressMsg, StepMsg, UiCallMsg)
 from .core.prereqs import check_prerequisite, probes_wsl
 from .core.registry import all_manufacturers, get_manufacturer, load_plugins
@@ -555,6 +555,7 @@ class App:
             on_back=self._on_back_to_picker,
             on_export=self._needs_whole_extract(self._start_export),
             on_import=self._needs_whole_extract(self._start_import),
+            on_import_file=self._needs_whole_extract(self._import_pack_file),
             on_transfer_mods=self._needs_whole_extract(self._start_transfer_mods),
             on_port_mods=self._needs_whole_extract(self._start_port_mods),
             on_whats_new=self._start_whats_new,
@@ -700,6 +701,8 @@ class App:
                 self.ctx.host.bring_to_front()
         except Exception:                               # noqa: BLE001
             pass
+        if path.lower().endswith(".padgame"):           # PAD-2287: a custom game's details, no image
+            return bool(self.window.games_add_file(path))
         from .webui import open_image as _oi
         mfr, game = _oi.detect(self._manufacturers, path)
         name = os.path.basename(path)
@@ -925,6 +928,8 @@ class App:
                         self.window.update_log_line(msg.key, msg.text, msg.level)
                     elif isinstance(msg, StepMsg):
                         self.window.set_step(msg.no, msg.of, msg.label, msg.pct, mode=self._active_mode)
+                    elif isinstance(msg, CardMsg):
+                        self.window.set_card(msg.card)
                     elif isinstance(msg, DoneMsg):
                         self._job_done(msg.success, msg.summary)
                     elif isinstance(msg, UiCallMsg):
@@ -2081,12 +2086,18 @@ class App:
         ``set_step_cb`` by :meth:`_wire_pipeline`)."""
         self.msg_queue.put(StepMsg(no, of, label, pct))
 
+    def _post_card(self, card):
+        """Thread-safe poster for the picture of the card a run fills in (core/card_map.py)."""
+        self.msg_queue.put(CardMsg(card))
+
     def _wire_pipeline(self, pipeline):
         """The optional hooks a BasePipeline takes (non-BasePipeline plugins, e.g. JJP, lack them)."""
         if hasattr(pipeline, "set_log_line_cb"):
             pipeline.set_log_line_cb(self._post_log_line)
         if hasattr(pipeline, "set_step_cb"):
             pipeline.set_step_cb(self._post_step)
+        if hasattr(pipeline, "set_card_cb"):
+            pipeline.set_card_cb(self._post_card)
 
     # -- a running Extract the tabs can already use (PAD-2280) ----------
     def _extract_feed(self, folder, done_cb, restore=None):
@@ -3150,6 +3161,7 @@ class App:
                                         if chain_send else None)
         # what _offer_bigger_card needs if this build is refused for room
         self._last_build_output = output_path
+        self._custom_game_build = (assets_dir, output_path)     # PAD-2287, for _job_done
         self._space_refusal = None
         self.pipeline = self._current_mfr.make_write_pipeline(
             original, assets_dir, output_path,
@@ -3522,6 +3534,7 @@ class App:
             self._flash_run_active = False
             self.window.set_running(False, mode="write")
             raise
+        self._wire_pipeline(self.pipeline)
         run = self.pipeline.run
         if not menu_only:
             # PAD-1588: a card written whole loses the machine's settings, audits and high scores; a machine running
@@ -3619,6 +3632,7 @@ class App:
         log_cb, phase_cb, progress_cb, done_cb = self._make_callbacks()
         self.pipeline = mfr.make_read_card_pipeline(
             device_path, image_path, log_cb, phase_cb, progress_cb, done_cb)
+        self._wire_pipeline(self.pipeline)
         threading.Thread(target=self.pipeline.run, daemon=True).start()
 
     # ------------------------------------------------------------------
@@ -4032,6 +4046,18 @@ class App:
         if not zip_path:
             return
         self.window.remember_browse_dir("mod_pack", zip_path)
+        self._import_pack_file(zip_path)
+
+    def _import_pack_file(self, zip_path):
+        """Import the pack at *zip_path* (picked by hand, or brought by the
+        Mod library, PAD-2287) into the open project, asking first."""
+        if not self._current_mfr.capabilities.modpack:
+            return
+        assets_dir = self.window.write_assets_var.get().strip()
+        if not assets_dir or not os.path.isdir(assets_dir):
+            messagebox.showwarning("Missing Input",
+                "Select an assets folder on the Write tab first.")
+            return
 
         # Look inside the pack BEFORE asking, so the question can say what will
         # actually happen: a pack from another card matches almost nothing here,
@@ -4345,7 +4371,10 @@ class App:
                    plan.get("here_card") or "a different card", tail))
             return
         lines = ["Extract mod pack into:\n  %s\n" % assets_dir]
-        if not n_apply:
+        if not n_all:
+            # a pack of attract items or settings alone never had any
+            lines.append("The pack brings %s." % also)
+        elif not n_apply:
             lines.append("The pack holds no files for this extract.")
         elif n_apply == n_all:
             lines.append("%d file(s) will be imported. Existing files with "
@@ -4354,8 +4383,15 @@ class App:
             lines.append("%d of the pack's %d file(s) will be imported; "
                          "existing files with the same names will be "
                          "overwritten." % (n_apply, n_all))
-        if also:
+        if also and n_all:
             lines.append("It also brings %s." % also)
+        if extras.get("attract_items"):
+            # PAD-2287: a pack's attract items take the place of the project's
+            from .plugins.stern import attract_items
+            n_here = len(attract_items.load(assets_dir).items)
+            if n_here:
+                lines.append("They replace the %d attract item(s) this "
+                             "project has now." % n_here)
         for level, text in modpack.mismatch_lines(plan):
             if level == "warning":
                 lines.append(text)
@@ -4442,6 +4478,17 @@ class App:
                               "Partitions tab."
                               % (len(named),
                                  modpack.describe_card_files(named)))
+                attract_n = res["extras"].get("attract_items")
+                if attract_n:                       # PAD-2287
+                    extra += ("\n\nThe pack's attract items are in the "
+                              "project too. See them on the Attract tab.")
+                if not n and extra:
+                    # a pack of settings or attract items alone: no file to
+                    # count, no scan to wait for
+                    self.root.after(0, lambda: messagebox.showinfo(
+                        "Import Complete", extra.strip().replace(
+                            " too", "", 1)))
+                    return
                 self.root.after(0, lambda: messagebox.showinfo(
                     "Import Complete",
                     f"Imported {n} file(s)"
@@ -7038,6 +7085,7 @@ class App:
     def _job_done(self, success, summary):
         """A run ended: the taskbar button and the notice first (the dialogs of :meth:`_on_done` wait for a click), and a
         queued build goes on to the next one (PAD-2291)."""
+        self._name_custom_game(success)
         canceled = bool(getattr(self, "_cancel_requested", False))
         builds, jobs = getattr(self, "builds", None), getattr(self, "jobs", None)
         if builds is not None and builds.owns_run():
@@ -7052,7 +7100,24 @@ class App:
                           time.time() - started if started else 0)
         self._on_done(success, summary)
 
+    def _name_custom_game(self, success):
+        """PAD-2287: a finished build of a project registered as a custom game carries its name, before
+        anything writes or sends it."""
+        built, self._custom_game_build = getattr(self, "_custom_game_build", None), None
+        if not built or not success:
+            return
+        folder, output = built
+        output = (getattr(getattr(self, "pipeline", None), "output_upd", None)
+                  or getattr(getattr(self, "pipeline", None), "output_fun_path", None) or output)
+        self._custom_game_last = (folder, output)
+        try:
+            self.window.games_built(folder, output)
+        except Exception:       # noqa: BLE001 - the build itself is fine
+            log.exception("could not name the build as a custom game")
+            self.window.append_log("PAD could not put the game's name on this build.", "error")
+
     def _on_done(self, success, summary):
+        self.window.end_card(success and not self._cancel_requested)
         if not success:
             try:
                 self._show_failed_prereqs(summary)
@@ -7423,7 +7488,7 @@ class App:
                     address, image_path = chain_send
                     # PAD-2157: a Pinball Brothers build from a restore image names its update itself
                     # (a Barrels of Fun one its .fun)
-                    image_path = (getattr(self.pipeline, "output_upd", None)
+                    image_path = (getattr(getattr(self, "pipeline", None), "output_upd", None)
                                   or getattr(self.pipeline, "output_fun_path", None) or image_path)
                     self.window.append_log("Build complete — sending its changes to the machine...", "info")
                     self.root.after(0, lambda: self._start_send(image_path, address))

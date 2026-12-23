@@ -17,7 +17,7 @@
 import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Chip, Note, Empty, Modal, Icon, cx, Twist, tip,
          call, mediaUrl, useEnter } from "../core/ui.js";
 import { KindTiles, EnterKey, NameField } from "./modes_new.js";
-import { useModeProgram, useEd, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar,
+import { NewScript, useModeProgram, useEd, Palette, Workspace, Variables, Timers, Menus, Script, ProgramBar,
          rowMarks, MarkNote, notePaths } from "./modes_blocks.js";
 import { CEditor, CodeView } from "./modes_script.js";
 import { LightShowsView } from "./modes_lightshows.js";
@@ -780,7 +780,7 @@ function JjpBlocks({ j, pg }) {
           notes=${(b.problems || []).map((t) => html`<${MarkNote} kind="warn" key=${t} text=${t} paths=${notePaths(b.marks, t)} reveal=${pg.reveal} />`)}>
         <div class="bk-scripts">
           ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} fold=${pg.folds} />`)}
-          <div class=${`bk-newscript small muted ${ed.over && ed.over.hat ? "over" : ""}`}>${scripts.length ? "Drag a When block here, or press one on the left, for another script." : "Start with a When block from the left: drag it here or press it."}</div>
+          <${NewScript} ed=${ed} any=${scripts.length > 0} />
         </div>
       <//>
     </div>`;

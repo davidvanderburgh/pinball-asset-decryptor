@@ -13,6 +13,7 @@ import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.j
 import { OriginalsWindow } from "./originals.js";
 import { VoiceModal } from "./voice.js";
 import { SongCutModal } from "./song_cut.js";
+import { SayModal, VoiceTools } from "./voices.js";
 import { testCol } from "../core/testtick.js";
 import { compareCells, nextSort } from "../core/colsort.js";
 
@@ -476,7 +477,7 @@ export function BalanceModal({ data, s, onClose, onReload }) {
     setFiles(got || []);
   };
   const what = [data.type && data.type !== "All types" ? `Type: ${data.type}` : "",
-    data.search ? `search "${data.search}"` : ""].filter(Boolean).join(", ");
+    data.voice ? `Voice: ${data.voice}` : "", data.search ? `search "${data.search}"` : ""].filter(Boolean).join(", ");
   return html`<${Modal} title="Auto loudness balancing" icon="audio" wide onClose=${onClose}
     footer=${html`
       <${Button} kind="ghost" icon="download" title=${T.balReport} disabled=${busy}
@@ -743,12 +744,13 @@ By default every replacement is gained to the same loudness as the sound it repl
 // -------------------------------------------------------------------- tab
 // Default column widths (px) until the user drags one; the dragged ones are
 // the Tk tree's own (settings.json column_widths.audio, shared with Tk).
-const FIXED = { play: 30, len: 96, fmt: 184, type: 92, org: 76, mark: MARK_W, rq: 88, loop: 58, keep: 58, lvl: 76 };
+const FIXED = { play: 30, len: 96, fmt: 184, type: 92, voice: 116, org: 76, mark: MARK_W, rq: 88, loop: 58, keep: 58, lvl: 76 };
 // Simon (2026-11-21): "another column (Probably audio, video, images and even text) to account for whether the
 // asset is original or custom (custom being an asset that isn't original but has been extracted from the current
 // card)" - the Images tab's Origin column and words
 const ORG_TIP = "Origin: Original is the official card's asset; Custom is not the official card's, but was on the card this project was extracted from.";
 const ROW_H = 32;
+const isWaiting = (r) => !!r.w;      // PAD-2280: its file is still to come
 const MIN_W = { "#0": 80, rep: 110, cm: 90 };    // the Tk columns' minwidth (cm: PAD-1069's Comment)
 // A control inside a row: its second click of a double-click does nothing
 // (one picker, one play, one toggle), and the double-click never reaches the
@@ -1025,7 +1027,7 @@ export default function AudioTab() {
   const [props, setProps] = useState(null);
   const [eqData, setEqData] = useState(null);
   const [voice, setVoice] = useState(null);       // PAD-2284: the Voice studio's data
-  const [cut, setCut] = useState(null);           // PAD-2313: Use part of a song's data
+  const [say, setSay] = useState(null);           // PAD-2335: the data of "Speak the lines"
   const [adv, setAdv] = useState(null);
   const [bal, setBal] = useState(null);           // PAD-1916: the Auto loudness balancing window's data
   const openBal = async () => { const d = await call("audio.balance_open"); if (d) setBal(d); };
@@ -1069,6 +1071,7 @@ export default function AudioTab() {
   // select_tab stops every preview, but its "audio_stop" can land after this
   // page has unmounted, and the players outlive it
   useEffect(() => () => stopAll(), []);
+  useEffect(() => { if (s.song_cut) stopAll(); }, [!s.song_cut]);
 
   const select = (next) => {
     const ordered = byIndex(next, index);
@@ -1147,7 +1150,6 @@ export default function AudioTab() {
     if (res && res.open === "props" && res.data) setProps(res.data);
     if (res && res.open === "shots" && res.data) setShotsWin(res.data);
     if (res && res.open === "voice" && res.data) { stopAll(); setVoice(res.data); }
-    if (res && res.open === "cut" && res.data) { stopAll(); setCut(res.data); }
   };
   const onContext = async (r, i, e) => {
     if (!r || r.g) return;
@@ -1256,6 +1258,9 @@ export default function AudioTab() {
     { key: "fmt", label: "Format", sort: "fmt", width: FIXED.fmt + "px", titleOf: (r) => (r.fmt_tip || r.w ? undefined : r.fmt),
       render: (r) => html`<span class="dim" ...${r.w ? tip(WAITING_TIP) : r.fmt_tip ? tip({ head: "Variants", lines: r.fmt_tip }) : {}}>${r.fmt || ""}</span>` },
     { key: "type", label: "Type", sort: "type", width: FIXED.type + "px", render: (r) => r.type || "" },
+    ...(s.voices && s.voices.have ? [{ key: "voice", label: "Voice", sort: "voice", width: FIXED.voice + "px", titleOf: (r) => r.vo,
+      title: "Who says it. Right-click a line to name its voice or move it to another.",
+      render: (r) => r.vo ? html`<span class=${cx("ellip", r.vn && "dim")}>${r.vo}</span>` : "" }] : []),
     { key: "rep", label: "Replacement", sort: "rep", width: `minmax(${MIN_W.rep}px,1fr)`, titleOf: (r) => r.rep,
       render: (r) => r.g ? html`<span class="muted">${r.rep}</span>`
         : html`<span class="aud-repcell"><button type="button" class=${cx("aud-rep", r.t === "picked" && "picked", r.t === "ondisk" && "ondisk", (r.t === "stray" || r.t === "missing") && "stray", !r.t && "choose")}
@@ -1306,7 +1311,7 @@ export default function AudioTab() {
     <${Button} size="sm" disabled=${!cur || !selRel} title=${T.voice}
       onClick=${async () => { const d = await call("audio.voice_open", selRel); if (d) { stopAll(); setVoice(d); } }}>Voice studio…<//>
     <${Button} size="sm" disabled=${!cur || !selRel} title=${T.part}
-      onClick=${async () => { const d = await call("audio.cut_open", selRel); if (d) { stopAll(); setCut(d); } }}>Use part…<//>
+      onClick=${() => call("audio.cut_open", selRel)}>Use part…<//>
     ${cur && cur.built ? html`<${Button} size="sm" kind="ghost" icon="undo" title=${T.paneRevert} onClick=${() => call("audio.remove_selected")}>Revert<//>`
       : cur && cur.assigned ? html`<${Button} size="sm" kind="ghost" title=${T.paneRemove} onClick=${() => call("audio.remove_selected")}>Remove<//>` : null}
     <${Button} size="sm" kind="ghost" disabled=${!s.eq_enabled} title=${s.eq_enabled ? T.eq : (s.eq_why || T.eq)}
@@ -1314,7 +1319,8 @@ export default function AudioTab() {
 
   return html`<div class="page aud-page">
     <${PageHead} title="Audio" sub=${T.intro}>
-      ${s.status ? html`<${Chip} kind="acc"><${Roll}>${s.status}<//><//>` : null}
+      ${s.arrived ? html`<${Chip} title="Files from this Extract that are ready so far."><${Roll}>${s.arrived}<//><//>` : null}
+      ${s.status && !(s.arrived && s.status.startsWith("0 of ")) ? html`<${Chip} kind="acc"><${Roll}>${s.status}<//><//>` : null}
       ${s.mem ? html`<${Chip} kind=${s.mem.kind} dot=${!!s.mem.kind} title=${{ head: s.mem.head, lines: s.mem.lines }}><${Roll}>${s.mem.text}<//><//>` : null}
       <${Button} onClick=${() => call("audio.scan")} icon=${s.scanning ? "x" : "refresh"}>${s.scanning ? "Cancel scan" : "Scan"}<//>
       <${Button} drop icon="folder" disabled=${s.running} title=${T.fromFolder} onClick=${() => call("audio.replace_from_folder")}>Replace from folder…<//>
@@ -1378,6 +1384,7 @@ export default function AudioTab() {
         <${Field} cls="search" ns="audio" k="search" value=${s.search} placeholder="Search" prefix=${html`<${Icon} name="search" />`} />
         ${s.type_useful ? html`<span class="row aud-seg" ...${tip(T.type)}><span class="lbl">Type</span>
           <${Seg} value=${s.type} options=${TYPES} onChange=${(v) => call("audio.set_type", v)} /></span>` : null}
+        <${VoiceTools} s=${s} onSay=${setSay} />
         ${s.dups_cap ? html`<${Check} checked=${s.group_dups} label="Group duplicates" title=${T.dups}
           onChange=${(v) => call("audio.set_group_dups", v)} />` : null}
         <span class="row aud-seg" ...${tip(T.show)}><span class="lbl">Show</span>
@@ -1400,14 +1407,15 @@ export default function AudioTab() {
           onSelect=${onSelect} onActivate=${(r) => { if (!r.g) choose(r.k); }} onContext=${onContext}
           sort=${s.sort || {}} onSort=${(k) => call("audio.sort", k)}
           resizable widths=${tblWidths} onResize=${onResize}
-          rowClass=${(r) => cx(r.g && "aud-grp", r.w && "row-waiting", r.t === "stray" && "aud-stray")} empty=${empty} rowHeight=${ROW_H}
+          rowClass=${(r) => cx(r.g && "aud-grp", r.w && "row-waiting", r.t === "stray" && "aud-stray")} empty=${empty} rowHeight=${ROW_H} waiting=${isWaiting}
           fileDropOk=${(r) => !r.g} onFileDrop=${(r) => { selectOne(r.k); choose(r.k); }} landing=${landing} />
       </div>
     <//>
     ${props ? html`<${PropsModal} data=${props} onClose=${() => setProps(null)} />` : null}
     ${eqData ? html`<${EqModal} data=${eqData} s=${s} onClose=${() => setEqData(null)} />` : null}
-    ${cut ? html`<${SongCutModal} key=${cut.rel} data=${cut} v=${s.cut} onClose=${() => setCut(null)} />` : null}
+    ${s.song_cut ? html`<${SongCutModal} key=${s.song_cut.rel} v=${s.song_cut} />` : null}
     ${voice ? html`<${VoiceModal} data=${voice} v=${s.voice} onClose=${() => setVoice(null)} />` : null}
+    ${say ? html`<${SayModal} data=${say} v=${s.vsay} onClose=${() => setSay(null)} />` : null}
     ${adv ? html`<${AdvancedModal} data=${adv} onClose=${() => setAdv(null)} />` : null}
     ${bal ? html`<${BalanceModal} data=${bal} s=${s} onClose=${() => setBal(null)} onReload=${openBal} />` : null}
     ${juke ? html`<${JukeboxModal} data=${juke} onClose=${() => setJuke(null)} />` : null}

@@ -74,9 +74,9 @@ a:hover { filter: brightness(1.12); }
 
 /* ---------------------------------------------------------------- frame */
 .app { height: 100%; display: flex; flex-direction: column; background: var(--bg); }
-.topbar { height: 52px; flex: 0 0 52px; background: var(--bg-2); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; min-width: 0; }
-.topbar .sep { width: 1px; height: 22px; background: var(--line-2); flex: 0 0 1px; }
-.topbar .crumb { color: var(--ink-3); font-size: 18px; line-height: 1; margin: 0 -2px; user-select: none; }
+.topbar { height: 40px; flex: 0 0 40px; background: var(--bg-2); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; min-width: 0; }
+/* mixed from the text color, so it shows on every maker's tint */
+.topbar .sep { width: 1px; height: 20px; background: color-mix(in srgb, var(--ink) 38%, transparent); flex: 0 0 1px; }
 .body { flex: 1 1 auto; display: flex; min-height: 0; }
 .rail { width: var(--rail-w); flex: 0 0 var(--rail-w); background: var(--bg-2); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 8px 10px 12px; gap: 2px; overflow-y: auto; }
 .rail .group { padding: 12px 10px 4px; }
@@ -141,6 +141,25 @@ svg.i.twist.open { transform: rotate(90deg); }
 html.dragging-rail, html.dragging-rail * { cursor: ew-resize !important; user-select: none; }
 html.dragging-log, html.dragging-log * { cursor: ns-resize !important; user-select: none !important; }
 .logbar { display: flex; align-items: center; gap: 12px; padding: 0 12px 7px 16px; }
+/* PAD-2347: the card a flash or a card save fills in (core/cardpicture.js): a dot display in a memory card, dark in both themes.
+   84 x 63: an SD card is 32 x 24 mm, here on its side */
+.cardpic { --card-new: #d9862a; --card-new-ok: #ffc25e; --card-had: #3f6c95; --card-had-ok: #7fb6ea; --card-todo: #3d2b13; --card-free: #1d140b;
+  --card-hot: #fff3d6; flex: 0 0 auto; margin-top: 5px; }
+.cardpic-body { box-sizing: border-box; width: 84px; height: 63px; display: flex; align-items: center; gap: 5px; padding: 5px 6px 5px 5px; border-radius: 4px; background: var(--line-2);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%); }
+.cardpic-dots { display: grid; grid-auto-flow: column; grid-template-rows: repeat(12, 3px); grid-auto-columns: 3px; gap: 1px; padding: 3px;
+  border-radius: 2px; background: #140e07; }
+.cardpic-dots i { border-radius: 1px; background: var(--card-free); transition: background-color var(--dur) var(--ease-out); }
+.cardpic-dots .todo { background: var(--card-todo); }
+.cardpic-dots .new { background: var(--card-new); }
+.cardpic-dots .had { background: var(--card-had); }
+.cardpic-dots .new.ok { background: var(--card-new-ok); }
+.cardpic-dots .had.ok { background: var(--card-had-ok); }
+.cardpic-dots i.at { background: var(--card-hot); }
+.cardpic-dots .free.at { background: var(--card-free); }
+.cardpic-pins { width: 7px; height: 43px; margin-top: 8px; background: repeating-linear-gradient(#cfa24a 0 3px, transparent 3px 5px); border-radius: 1px; }
+.cardpic.flash .cardpic-dots { animation: card-finish calc(var(--dur-slow) * 3) var(--ease-out); }
+@keyframes card-finish { 0% { filter: none; } 25% { filter: brightness(2.1) saturate(.7); } 100% { filter: none; } }
 .lprog { flex: 1 1 auto; display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12.5px; }
 .lprog-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
 /* DragonRR (2026-12-07, PLAN-progress-bar.md): the step a planned run is in, under the bar */
@@ -150,6 +169,16 @@ html.dragging-log, html.dragging-log * { cursor: ns-resize !important; user-sele
 .lstep-pct { color: var(--ink); white-space: nowrap; }
 .lstep .eta { white-space: nowrap; }
 .lstep-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
+/* PAD-2347: the tip about card images in Explorer (core/cardtip.js); it fades in a moment after the run has settled */
+.cardtip { display: flex; align-items: center; gap: 8px; min-width: 0; height: 18px; font-size: 12px; color: var(--ink-3); animation: cardtip-in var(--dur-slow) var(--ease-out) 2.5s backwards; }
+@keyframes cardtip-in { from { opacity: 0; visibility: hidden; } to { opacity: 1; visibility: visible; } }
+.cardtip-ic { flex: 0 0 auto; width: 13px; height: 10px; border-radius: 1px; background: linear-gradient(90deg, transparent 9px, var(--accent) 9px 11px, transparent 11px), var(--line-2); clip-path: polygon(0 0, 10px 0, 100% 3px, 100% 100%, 0 100%); }
+.cardtip-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cardtip button { flex: 0 0 auto; padding: 0 2px; border: 0; background: none; font: inherit; line-height: 18px; color: var(--ink-3); cursor: pointer; border-radius: 3px; }
+.cardtip .cardtip-on { color: var(--accent); font-weight: 600; }
+.cardtip .cardtip-on:hover { text-decoration: underline; }
+.cardtip .cardtip-x { padding: 0 5px; font-size: 14px; }
+.cardtip .cardtip-x:hover { color: var(--ink); }
 .pbar { flex: 1 1 auto; min-width: 80px; height: 10px; border-radius: 5px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; position: relative; }
 .pbar i { display: block; height: 100%; background: var(--accent); border-radius: 5px; transition: width var(--dur-slow) var(--ease-out); }
 .pbar.live i { background-image: linear-gradient(135deg, rgba(255,255,255,.22) 25%, transparent 25%, transparent 50%, rgba(255,255,255,.22) 50%, rgba(255,255,255,.22) 75%, transparent 75%, transparent); background-size: 20px 20px; animation: pbar-stripes .9s linear infinite; }
@@ -345,6 +374,16 @@ input[type=range] { accent-color: var(--accent); }
 /* PAD-2280: a file the running Extract has still to write; it brightens as it lands */
 :where(.tbl .tr) > * { transition: opacity var(--dur) var(--ease-out); }
 .tbl .tr.row-waiting > * { opacity: .5; }
+/* PAD-2346: its file is here (js/core/arrivals.js): one sweep, and what it says of itself fills in.  The sweep is a
+   strip that slides, so nothing is painted again while hundreds land */
+.tbl .tr.row-landed { isolation: isolate; overflow: hidden; }
+.tbl .tr.row-landed > * { transition-delay: var(--land); }
+.tbl .tr.row-landed > .fills { animation: row-fill var(--dur-slow) var(--ease-out) calc(var(--land) + 140ms) backwards; }
+.tbl .tr.row-landed:not(.row-set)::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 45%; z-index: -1; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--accent-line) 60%, transparent); transform: translateX(-100%);
+  animation: row-land .75s ease-in-out var(--land) both; }
+@keyframes row-land { to { transform: translateX(225%); } }
+@keyframes row-fill { from { opacity: 0; transform: translateX(-6px); } }
 .tbl .tr.takes-file, [data-drop] { transition: transform var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out); }
 html[data-files="page"] .tbl .tr.takes-file, html[data-files="dialog"] .scrim .tbl .tr.takes-file { transform: translateY(-2px); border-bottom-color: transparent; }
 html[data-files="page"] .tbl .tr.takes-file::before, html[data-files="dialog"] .scrim .tbl .tr.takes-file::before { content: ""; position: absolute;
@@ -361,6 +400,9 @@ html[data-files] [data-drop] [data-drop]:not(:disabled) { transform: none; box-s
 @keyframes row-sweep { to { background-position: 180% 0; } }
 @media (prefers-reduced-motion: reduce) {
   .tbl .tr.takes-file, [data-drop] { transition: none; transform: none !important; }
+  :where(.tbl .tr) > *, .tbl .tr.row-landed > * { transition: none; }
+  .tbl .tr.row-landed > .fills { animation: none; }
+  .tbl .tr.row-landed:not(.row-set)::after { content: none; }
   .tbl .tr.row-set::after { animation: none; background: var(--accent-soft); }
 }
 .tbl .c { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -698,7 +740,7 @@ html.h-short .page { padding-top: 12px; gap: 10px; }
 .look-note { margin-left: auto; font-size: 12px; color: var(--ink-3); }
 
 /* ---------------------------------------------- Getting started (PAD-813) */
-.sx-gs-open.on, .sx-mach-open.on { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+.sx-gs-open.on, .sx-cg-open.on, .sx-mach-open.on { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
 /* PAD-1585: My machines in the top bar - how many machines have newer game code out */
 .sx-mach-open { position: relative; }
 .sx-mach-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px; padding: 0 5px; margin-left: 2px; border-radius: 999px; background: var(--ok); color: var(--bg); font-size: 11px; font-weight: 700; }

@@ -319,6 +319,52 @@ def open_url(url, env=None):
     return False, err
 
 
+def _discord_app_installed(env):
+    """Whether something on this computer answers ``discord://`` links.
+
+    Asked first on Windows and Linux: there an unanswered link pops up a
+    "get an app" window, or lands in a browser that cannot open it, instead
+    of failing.
+    """
+    if sys.platform == "win32":
+        import winreg
+        try:
+            cmd = winreg.QueryValue(winreg.HKEY_CLASSES_ROOT,
+                                    r"discord\shell\open\command")
+        except OSError:
+            return False
+        # an uninstalled Discord can leave its registration behind
+        exe = cmd.split('"')[1] if cmd.startswith('"') else cmd.split(" ")[0]
+        return os.path.isfile(exe)
+    if sys.platform == "darwin":
+        return True              # ``open`` fails by itself with no such app
+    if not (_which("xdg-mime", env) and _which("xdg-open", env)):
+        return False
+    try:
+        got = subprocess.run(
+            ["xdg-mime", "query", "default", "x-scheme-handler/discord"],
+            env=env, capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return bool(got.stdout.strip())
+
+
+def open_discord(path, web_url):
+    """Open *path* ("channels/<server>/<channel>", "invite/<code>") in the
+    Discord app, or *web_url* in the browser when the app is not there.
+    Returns ``(ok, error_text)``; blocks like :func:`open_url`."""
+    env = desktop_env()
+    if _discord_app_installed(env):
+        link = "discord://-/" + path
+        if sys.platform.startswith("linux"):
+            ok, _err = _launch(["xdg-open", link], env)
+        else:
+            ok, _err = open_url(link, env)
+        if ok:
+            return True, ""
+    return open_url(web_url)
+
+
 def run_detached(argv, env=None, grace=_LAUNCH_GRACE):
     """Start *argv* as an independent program; ``(ok, error_text)``.
 

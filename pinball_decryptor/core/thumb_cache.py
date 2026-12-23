@@ -70,7 +70,7 @@ def get(path, w, h):
     return data
 
 
-def _read(entry, head):
+def _read(entry, head, start=_PNG, end=_IEND):
     try:
         with open(entry, "rb") as f:
             raw = f.read()
@@ -78,7 +78,7 @@ def _read(entry, head):
     except OSError:
         return None
     data = raw[len(head):]
-    if raw[:len(head)] != head or not data.startswith(_PNG) or not data.endswith(_IEND):
+    if raw[:len(head)] != head or not data.startswith(start) or not data.endswith(end):
         return None
     if time.time() - used > TOUCH_AFTER:
         try:
@@ -151,21 +151,22 @@ def trim_once():
     threading.Thread(target=trim, daemon=True, name="thumb-trim").start()
 
 
-def trim(max_bytes=None, max_age=MAX_AGE):
-    """Drop the entries unused for *max_age* seconds, then the longest unused until they fit in *max_bytes*."""
+def trim(max_bytes=None, max_age=MAX_AGE, folder=None, ext=".thumb"):
+    """Drop the entries unused for *max_age* seconds, then the longest unused until they fit in *max_bytes*.
+    *folder*, *ext*: another cache kept the same way (``clip_strip``)."""
     max_bytes = MAX_BYTES if max_bytes is None else max_bytes
     now, kept = time.time(), []
-    for folder, _dirs, names in os.walk(cache_dir()):
+    for sub, _dirs, names in os.walk(folder or cache_dir()):
         for name in names:
-            if not name.endswith((".thumb", ".tmp")):
+            if not name.endswith((ext, ".tmp")):
                 continue
-            p = os.path.join(folder, name)
+            p = os.path.join(sub, name)
             try:
                 st = os.stat(p)
             except OSError:
                 continue
             # a .tmp an hour old was left by a run that was killed
-            if now - st.st_mtime > (max_age if name.endswith(".thumb") else 3600):
+            if now - st.st_mtime > (max_age if name.endswith(ext) else 3600):
                 _drop(p)
             else:
                 kept.append((st.st_mtime, st.st_size, p))

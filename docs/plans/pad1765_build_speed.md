@@ -156,3 +156,47 @@ Write, could be kept. "Again" is with the file already in the system's cache.
 
 The Barrels of Fun and Jersey Jack times are of the same data through gpg and
 gunzip on Windows, not of the app's own step.
+
+## The modes step of a build now (PAD-2277)
+
+The modes step makes the card's `mode.so`, every mode's screens and clips, the
+random clips and the co-op pictures. It did most of that again on every build.
+Now each piece is kept under what it is made from, and only pieces whose
+inputs moved are made.
+
+Measured on a Godzilla project with 25 code modes, 159 random clips and the
+co-op games. Old and new code made the same files in each row compared.
+
+| Modes step | Before | Now |
+|---|---|---|
+| Nothing changed | 13.6 s | 3.4 s |
+| One edited mode (its blocks or C file) | 83 s | 6.2 s |
+| One edited picture or clip of a mode | about 14 s | 3.1 s |
+| One changed random clip | about 14 s | 4.7 s |
+| `mode.so` alone, nothing kept | 59 s | 21 s |
+
+- **Code modes.** `build_mode.sh` compiled every mode twice, one after another,
+  whenever any of them changed. Now each file is compiled once, up to 8 at a
+  time. With `-k` its object is kept under the file as the preprocessor hands
+  it over, the flags and the compiler. The linked object is the same bytes a
+  single gcc command makes. Try it uses the same kept objects.
+- **Pictures.** An encoded picture is kept by its pixels, in the temp folder,
+  512 MB at most.
+- **The clip bank.** All new clips go into a scene in one edit. Before, the
+  scene was read and rebuilt once per clip.
+- **The game program.** What a build looks up in it is kept by the program and
+  the code that looks.
+
+`PAD_CODE_CACHE=0` compiles every time, and `PAD_STERN_AUDIO_CACHE=0` keeps no
+pictures and no answers from the program.
+
+### Other platforms
+
+| Platform | Its modes step when nothing changed | Change |
+|---|---|---|
+| Stern Spike 3 | Same screens, clips and compile code as Spike 2 | Gets all of the above. Compiling six sample modes for its 64-bit CPU after editing one: 21.8 s before, 0.8 s now, same bytes |
+| Stern Spike 1 | 1.5 s (4 s with gcc) | None needed |
+| Chicago Gaming | about 3 s, one compile | None needed |
+| Jersey Jack, Pinball Brothers | Already skips a mode that has not changed | None needed |
+| Spooky | Already keeps its video modes, clips and sounds; the older games' code is written without a compiler | None needed |
+| American Pinball, Barrels of Fun, Dutch Pinball | The Write has no modes step | None |

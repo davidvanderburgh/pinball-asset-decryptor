@@ -5,7 +5,7 @@
 // Python half: webui/tabs/modpack.py.  Every question, picker and
 // confirmation comes from the run logic (app.py) through the dialog host.
 
-import { html, PageHead, Card, Button, Field, Check, Chip, Note, Icon, tip, call, cx } from "../core/ui.js";
+import { html, PageHead, Card, Button, Field, Check, Chip, Note, Icon, Empty, Progress, mediaUrl, tip, call, cx } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 
 export const css = true;
@@ -22,6 +22,13 @@ const T = {
   modesTip: "Your modes with their sounds, clips and pictures, their saved progress and the compiled code you played, so another owner's card runs exactly your game. The card's own files never go in: the owner's card supplies them.",
   // PAD-2080
   ownMediaTip: "Leaves out the videos, sounds and pictures you cut from a movie, show or album, so the pack holds none of them. When you export, PAD asks for the folder with those films and songs. Whoever imports the pack picks their own copies, and PAD cuts the same clips from them. Your own artwork and sounds stay in the pack. Off by default.",
+  // PAD-2287
+  libTitle: "Mod library",
+  libSub: "Packs other owners made. Each one is checked before it is listed.",
+  libInstall: "Downloads the pack and adds it to the open project. You see what it changes before anything is written.",
+  libNoProject: "Open or extract a project first. The pack is installed into it.",
+  libRefresh: "Reads the list again.",
+  libShare: "Opens the page that says what can be shared and where to send your pack.",
   moveTitle: "Move Your Mods to Another Card",
   routeA: "New game version, or the other model (Pro ↔ Premium): pick the new card image and build",
   routeAsub: "No extracting by hand: each card is extracted for you (once, and reused), checked for what it adds, and built with your mods.",
@@ -95,6 +102,49 @@ function PackCard({ s }) {
         <${Button} kind="primary" icon="download" title=${T.importTip} onClick=${() => call("modpack.import_pack")}>Import Mod Pack…<//>
       </div>
     </div>
+  <//>`;
+}
+
+// PAD-2287: the shared packs for the open maker (webui/tabs/modpack_library.py)
+function LibraryPack({ p, job, s }) {
+  const mine = job && job.id === p.id;
+  return html`<li class=${cx("mp-lib", p.why && "other")}>
+    <div class="mp-lpic">${p.preview ? html`<img src=${mediaUrl(p.preview)} alt="" draggable="false" />`
+      : html`<${Icon} name="modpack" cls="xl" />`}</div>
+    <div class="mp-ltext">
+      <div class="mp-lname"><b>${p.name}</b><span class="small muted">by ${p.author}</span></div>
+      <div class="small">${p.about}</div>
+      ${p.note ? html`<div class="small muted">${p.note}</div>` : null}
+      <div class="mp-lfoot">
+        <span class="small muted">${(p.why || p.games).replace(/\.$/, "")} · ${p.size}</span>
+        ${p.why ? null : mine ? html`<div class="mp-ljob">
+            <${Progress} pct=${job.pct} busy=${job.checking} />
+            <${Button} size="sm" onClick=${() => call("modpack.library_cancel")}>Cancel<//>
+          </div>`
+        : html`<${Button} kind="primary" size="sm" icon="download" disabled=${!s.project || !!job || !!s.running}
+            title=${s.project ? T.libInstall : T.libNoProject} label=${"Install " + p.name}
+            onClick=${() => call("modpack.library_install", p.id)}>Install<//>`}
+      </div>
+    </div>
+  </li>`;
+}
+
+function LibraryCard({ s }) {
+  const lib = s.library || {}, packs = lib.packs || [];
+  if (!lib.on) return null;
+  const extra = html`<div class="row" style="gap:8px">
+    <${Button} size="sm" icon="refresh" title=${T.libRefresh} busy=${!!lib.loading} disabled=${!!lib.loading}
+      onClick=${() => call("modpack.library_refresh")}>Refresh<//>
+    <${Button} size="sm" icon="upload" title=${T.libShare} onClick=${() => call("modpack.library_rules")}>Share yours<//>
+  </div>`;
+  return html`<${Card} cls="mp-library" title=${T.libTitle} sub=${T.libSub} extra=${extra}>
+    ${lib.error ? html`<${Note} kind="warn">${lib.error}${lib.read ? " This is the list from " + lib.read + "." : ""}<//>` : null}
+    ${packs.length ? html`<ul class="mp-libs">${packs.map((p) => html`<${LibraryPack} key=${p.id} p=${p} job=${s.library_job} s=${s} />`)}</ul>
+        ${s.project ? null : html`<div class="small muted">${T.libNoProject}</div>`}`
+    : lib.loading || lib.error ? null
+    : html`<${Empty} icon="modpack" title="No packs for this maker yet">Share yours and it can be the first.<//>`}
+    <div class="row wrap small muted" style="gap:8px"><span>Looking for whole games people made?</span>
+      <${Button} size="sm" kind="ghost" icon="shelf" onClick=${() => call("shellx.games_open")}>Showcase<//></div>
   <//>`;
 }
 
@@ -212,6 +262,7 @@ export default function ModPackTab() {
   return html`<div class="page mp-page">
     <${PageHead} title="Mod Pack" sub=${T.intro} />
     <${PackCard} s=${s} />
+    <${LibraryCard} s=${s} />
     ${s.transfer_cap ? html`<${TransferCard} s=${s} />` : null}
   </div>`;
 }

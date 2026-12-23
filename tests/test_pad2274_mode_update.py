@@ -164,7 +164,10 @@ def test_a_folder_with_something_else_in_it_stays(modes, monkeypatch):
 def test_a_file_that_would_not_come_off_leaves_the_record_incomplete(modes):
     modes.state["grow"] = modes.plan(clip=False)
     modes.state["pinned_fails"] = True
-    _, lines = _build(modes)
+    lines = []
+    with pytest.raises(RuntimeError, match="Do not use this card"):      # Simon, 2026-12-22: never called finished
+        engine.write_image(str(modes.stock), str(modes.project), str(modes.out), update=True,
+                           log=lambda m, l="info": lines.append((m, l)))
     assert any("could not be taken off the card" in m for m, _l in lines)
     assert _record(modes)["complete"] is False
     assert modes.state["installs"] == [(0, 1)]           # so the runtime stays off
@@ -172,7 +175,8 @@ def test_a_file_that_would_not_come_off_leaves_the_record_incomplete(modes):
 
 def test_an_install_that_fails_leaves_the_record_incomplete(modes):
     modes.state["install_ok"] = False
-    _build(modes)
+    with pytest.raises(RuntimeError, match="Do not use this card"):
+        _build(modes)
     assert _record(modes)["complete"] is False
 
 

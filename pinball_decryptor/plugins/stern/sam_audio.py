@@ -31,6 +31,7 @@ import wave
 import zipfile
 
 from ...core import checksums, staged_changes
+from ...core.extract_feed import NO_FEED
 from ...core.longpath import ext as _lp
 from ..pinmame_classic import sam as sam_id
 from ..pinmame_classic import sam_sound
@@ -137,11 +138,11 @@ def _write_wav(path, data, sample):
     _write_pcm(path, sam_sound.decode(data, sample), sample.rate)
 
 
-def _write_songs(data, bank, output_dir, log, check):
-    """Stitch every song stored in pieces into ``music/``; returns them."""
-    found = sam_sound.songs(data, bank)
+def _write_songs(data, bank, found, output_dir, log, check, feed=NO_FEED):
+    """Stitch every song stored in pieces into ``music/``; *found* are
+    the songs (:func:`.sam_sound.songs`)."""
     if not found:
-        return []
+        return
     song_dir = os.path.join(output_dir, SONG_DIR)
     os.makedirs(song_dir, exist_ok=True)
     for n, song in enumerate(found, 1):
@@ -150,20 +151,22 @@ def _write_songs(data, bank, output_dir, log, check):
         _write_pcm(os.path.join(song_dir, song_name(n, song)),
                    _song_pcm(data, bank, song),
                    bank.samples[song.pieces[0]].rate)
+        feed.landed(SONG_DIR + "/" + song_name(n, song), final=True)
     log("Music: %d song(s) stored as short pieces, %.1f minutes - each "
         "stitched whole into %s/ (an edited song is split back into its "
         "pieces on Write)" % (len(found),
                               sum(s.seconds(bank) for s in found) / 60.0,
                               SONG_DIR))
-    return found
 
 
 def extract_all(path, output_dir, log=None, progress=None, cancel=None,
-                duration_names=False):
+                duration_names=False, feed=None):
     """Decode every sample to ``output_dir/audio``, and every song stored
     in pieces whole to ``output_dir/music``.  Returns ``{"samples",
-    "sounds", "seconds", "engine", "songs"}``."""
+    "sounds", "seconds", "engine", "songs"}``.  *feed*
+    (:mod:`core.extract_feed`) has them all listed before any is written."""
     log = log or (lambda *a, **k: None)
+    feed = feed or NO_FEED
     check = cancel or (lambda: False)
     data, _match = read_image(path)
     bank = _bank(data)
@@ -173,15 +176,22 @@ def extract_all(path, output_dir, log=None, progress=None, cancel=None,
     audio_dir = os.path.join(output_dir, "audio")
     os.makedirs(audio_dir, exist_ok=True)
     n = len(bank.samples)
-    for i, s in enumerate(bank.samples):
+    found = sam_sound.songs(data, bank)
+    jobs = [("audio/" + wav_name(i, s, duration_names), s)
+            for i, s in enumerate(bank.samples)]
+    feed.begin()
+    feed.expect("audio", [(rel, s.seconds, 0) for rel, s in jobs] + [
+        (SONG_DIR + "/" + song_name(k, song), song.seconds(bank), 0)
+        for k, song in enumerate(found, 1)])
+    for i, (rel, s) in enumerate(feed.in_order(jobs, lambda job: job[0])):
         if check():
             raise SamAudioCancelled("cancelled")
-        _write_wav(os.path.join(audio_dir, wav_name(i, s, duration_names)),
-                   data, s)
+        _write_wav(os.path.join(output_dir, *rel.split("/")), data, s)
+        feed.landed(rel, final=True)
         if progress and (i % 16 == 0 or i == n - 1):
             progress(i + 1, n, "Decoding audio (%d/%d)" % (i + 1, n))
     log("Decoded %d WAVs" % n)
-    found = _write_songs(data, bank, output_dir, log, check)
+    _write_songs(data, bank, found, output_dir, log, check, feed)
     return {"samples": n, "sounds": bank.entries, "seconds": bank.seconds,
             "engine": bank.engine, "songs": len(found)}
 

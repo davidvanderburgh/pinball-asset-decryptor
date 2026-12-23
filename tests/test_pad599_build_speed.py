@@ -527,7 +527,7 @@ def test_anything_the_encode_depends_on_encodes_it_again(tmp_path, monkeypatch,
     if change == "row":
         row = _chain_row(key0=12)
     elif change == "wav":
-        wav.write_bytes(b"RIFF-song-2")
+        wav.write_bytes(b"RIFF-song-two")   # another size: the clock may not tick
     elif change == "window":
         emu.mm.data[70] = 9
     elif change == "where":

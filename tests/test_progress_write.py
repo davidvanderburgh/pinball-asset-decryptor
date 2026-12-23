@@ -46,8 +46,15 @@ def test_every_stage_the_engine_names_is_a_write_step_in_run_order():
     named = re.findall(r'_step\("([a-z_]+)"\)', src)
     keys = [st[0] for st in P.SternWritePipeline.PLAN_STEPS]
     assert named and set(named) <= set(keys)
-    order = [keys.index(k) for k in dict.fromkeys(named)]
-    assert order == sorted(order), "the engine names its stages in the order of the Write's steps"
+    # the engine writes the card one of two ways, each starting at "patch": the last build updated in place, or a whole
+    # build.  A Write runs one of them, so each is in order by itself.
+    at = [i for i, k in enumerate(named) if k == "patch"]
+    assert len(at) == 2
+    update, whole = named[at[0]:at[1]], named[at[1]:]
+    assert "runtime" in update and "copy_in" in whole
+    for way in (update, whole):
+        order = [keys.index(k) for k in dict.fromkeys(named[:at[0]] + way)]
+        assert order == sorted(order), "the engine names its stages in the order of the Write's steps"
 
 
 def test_the_step_hook_never_fails_a_build_and_is_per_thread():

@@ -131,6 +131,9 @@ def _wsl_env(monkeypatch):
     # ...and the Virtual Machine Platform on (sc.exe, also rejected by the
     # fakes); the PAD-1564 tests switch it off.
     monkeypatch.setattr(prereqs, "_vm_platform_off", lambda: False)
+    # ...and the hypervisor running (PAD-2316)
+    monkeypatch.setattr(prereqs, "_hypervisor_off", lambda: False)
+    monkeypatch.setattr(prereqs, "_wsl_restart_done_for", lambda: "")
     monkeypatch.setattr(wsl_disk, "registered_distros", lambda: [])
     monkeypatch.setattr(prereqs, "_wsl_exe_count", lambda: 0)
     monkeypatch.setattr(prereqs, "_wsl_host_space", lambda distros: None)
@@ -911,7 +914,7 @@ def _cim_run(monkeypatch, stdout, returncode=0):
         return subprocess.CompletedProcess(cmd, returncode,
                                            stdout=stdout, stderr="")
     monkeypatch.setattr(prereqs.subprocess, "run", _run)
-    monkeypatch.setattr(prereqs, "_virt_disabled_cache", None)
+    monkeypatch.setattr(prereqs, "_virt_facts_cache", None)
 
 
 def test_virtualization_disabled_needs_explicit_double_false(monkeypatch):
@@ -942,7 +945,7 @@ def test_virtualization_probe_runs_once_per_session(monkeypatch):
                                            stderr="")
 
     monkeypatch.setattr(prereqs.subprocess, "run", _run)
-    monkeypatch.setattr(prereqs, "_virt_disabled_cache", None)
+    monkeypatch.setattr(prereqs, "_virt_facts_cache", None)
     assert prereqs._virtualization_disabled() is True
     assert prereqs._virtualization_disabled() is True
     assert len(calls) == 1

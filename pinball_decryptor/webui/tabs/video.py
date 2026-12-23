@@ -23,6 +23,9 @@ Store namespace ``video``:
   quality    the "Check the videos on a card" report window
   best_quality  the "Best quality" option (exported)
   best       the "Best quality…" window (webui/video_best.py)
+  gpu        the "Use graphics card" option (this PC's, not the project's)
+  gpu_ok     whether this PC has a card that can: None until it was tested
+  gpu_tip    its tooltip
   widths     {column key: px} the columns the user dragged (settings.json
              column_widths["video_web"]); the rest fit their content
   compare    {open, max, tiles: [{id, rel, side, sides, pane, look}]}: the
@@ -45,9 +48,12 @@ import time
 from dataclasses import replace
 
 from .. import compat
+from ...core import build_encoder
+from ...core.video import find_ffmpeg
 from ...core.video_slots import (LENGTH_FULL, LENGTH_LOOP, LENGTH_STOCK,
                                  LENGTH_STRETCH, length_seconds)
 from .. import look_switches
+from ..live_extract import WAITING, LiveExtractMixin
 from .. import video_helpers as vh
 from ..colour_save import ColourSaveMixin
 from ..video_best import BEST_TIP, BestQualityMixin, image_words
@@ -55,6 +61,7 @@ from ..video_modes import ModesMixin
 from ..video_undo import UndoMixin, undoable
 from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
+from ..list_pick import ListPickMixin
 
 log = logging.getLogger(__name__)
 
@@ -118,11 +125,25 @@ NO_PROJECT_MIRROR = "(no project yet — extract into one on the Extract tab)"
 # (PAD-336, PAD-448)
 STOCK_COLOURED = "With its color profile"
 # PAD-462: and the main Replacement player's words for it, which stays empty
+GPU_TIP = ("Converts replacement clips on an NVIDIA graphics card, which is "
+           "faster. Clips the card can't match still use the processor. Off "
+           "by default.\n\nIf a clip plays black on the machine, untick this "
+           "and write again: every clip the card made is converted again on "
+           "the processor.")
+# the same, on the games it is on for (_gpu_default)
+GPU_TIP_ON = ("Converts replacement clips on an NVIDIA graphics card, which "
+              "is faster. Clips the card can't match still use the processor. "
+              "On by default.\n\nIf a clip plays black on the machine, untick "
+              "this and write again: every clip the card made is converted "
+              "again on the processor.")
+NO_GPU_TIP = ("Converts replacement clips on an NVIDIA graphics card. This "
+              "computer has none that works with ffmpeg, so clips are "
+              "converted on the processor.")
 STOCK_ON_ORIG = ("no replacement assigned: the game's own clip, its color "
                  "profile is on the Original player")
 
 
-class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, UndoMixin,
+class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, UndoMixin,
                TabService):
     _tc_kind = "video"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -155,6 +176,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         # game never plays (Played in: Not played) leave the list; remembered
         # between sessions. The store holds the opposite (hide_unused).
         self.video_hide_unused_var = self.var("hide_unused", "bool", False)
+        # PAD-2279: about this PC, so it is kept in its settings and never in
+        # the project or a mod pack.
+        build_encoder.set_enabled(self._gpu_on())
         self.video_hide_unused_var.set(
             self._pref("video_hide_unused", bool) is True)
         # PAD-1527: "Play sequentially", as on the Audio tab: a clip that plays
@@ -229,6 +253,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         # PAD-448: the players' colour tables still to build ({path: steps}),
         # newest last, and whether a worker is on them
         self._lut_lock = threading.Lock()
+        self._gpu_checked = False
         self._lut_want = {}
         self._lut_busy = False
         self._play_seq = 0
@@ -258,6 +283,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                  select={"rels": [], "seq": 0},
                  quality=self._quality_state(open_=False),
                  best_tip=BEST_TIP, best_supported=False,
+                 gpu=self._gpu_on(), gpu_ok=None, gpu_tip=self._gpu_tip(),
                  words=image_words(None),
                  color_offered=False, color_stock=False,
                  compare={"open": False, "max": COMPARE_MAX, "tiles": []},
@@ -317,6 +343,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             # PAD-2127: a Stern card is a "card"; any other maker's an image.
             words=image_words(mfr), best_tip=image_words(mfr)["best_tip"],
             quality=self._quality_state(open_=False))
+        build_encoder.set_enabled(self._gpu_on())
+        self.set(gpu=self._gpu_on(), gpu_tip=self._gpu_tip())
         self._b_cancel = True
         self._b_run += 1
         self._b_rows = []
@@ -664,6 +692,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
 
     def invalidate_asset_scans(self, rescan_visible=True):
         """The video part of MainWindow.invalidate_asset_scans."""
+        if rescan_visible and self._live_invalidate():      # PAD-2280
+            return
         if self._scan_dir:
             self._scan_dir_prev = self._scan_dir
         self._scan_dir = ""
@@ -754,6 +784,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                 return True
             return False
         self._reveal_after_scan = ""
+        self._pick_reveal(rel)
         i = self._index.get(rel)
         if i is None or i not in set(self.get("view") or []):
             self.video_search_var.set("")
@@ -839,12 +870,14 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                 keep = mfr.slot_keep_dirs(path) if mfr else ()
             except Exception:                           # noqa: BLE001
                 keep = ()
+            expected = self._live_expected(path)            # PAD-2280
             try:
                 slots = scan_video_slots(path, roots=roots, exts=exts,
                                          keep_dirs=keep,
                                          probe=False)
             except Exception:                               # noqa: BLE001
                 slots = []
+            slots = self._live_slots(slots, expected)
             if self._scan_id != scan_id:
                 return
             # PAD-446: which slots can play one of several clips at random
@@ -860,7 +893,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                                path, offer)
             self.ctx.loop.post(self._reveal_pending, scan_id)
 
-        self._set_scan_ui(True)
+        if not self._live_take_quiet(scan_id):
+            self._set_scan_ui(True)
         threading.Thread(target=_work, daemon=True,
                          name="video-scan").start()
 
@@ -869,6 +903,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         if self._scan_id != scan_id:
             return
         from ...core import staged_changes
+        quiet = self._live_populate(slots, scan_id, scan_dir)
         self._set_scan_ui(False)
         self._slots = slots
         self._by_rel = {s.rel_path: s for s in slots}
@@ -947,7 +982,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                               if rel in self._by_rel}
             self._variants = {rel: v for rel, v in self._variants.items()
                               if rel in self._by_rel}
-        folder_changed = scan_dir != self._scan_dir
+        folder_changed = scan_dir != self._scan_dir and not quiet
         self._scan_dir = scan_dir
         self._changed = set()
         self._foreign = set()
@@ -974,6 +1009,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         if after:
             self._reselect(after[:1])
             self._load_track(after[0])
+        elif quiet and self._current in self._index:
+            pass                            # PAD-2280: it stays, playing or not
         elif view:
             first = self._rows[view[0]]["rel"]
             self._reselect([first])
@@ -1078,10 +1115,11 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                 self.ctx.loop.after(250, _poll)
                 return
             self._screens = box["found"]
-            for rel, i in list(self._index.items()):
-                slot = self._by_rel.get(rel)
-                if slot is not None and self._screen_of(rel):
-                    self._put_row(i, self._row(slot))
+            with self.row_batch("rows"):
+                for rel, i in list(self._index.items()):
+                    slot = self._by_rel.get(rel)
+                    if slot is not None and self._screen_of(rel):
+                        self._put_row(i, self._row(slot))
 
         threading.Thread(target=_work, name="video-screens", daemon=True).start()
         self.ctx.loop.after(250, _poll)
@@ -1174,12 +1212,13 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         def _drain():
             if self._scan_id != scan_id:
                 return
-            for _ in range(500):
-                try:
-                    rel, info = q.get_nowait()
-                except queue_mod.Empty:
-                    break
-                self._apply_meta(scan_id, rel, info)
+            with self.row_batch("rows"):
+                for _ in range(500):
+                    try:
+                        rel, info = q.get_nowait()
+                    except queue_mod.Empty:
+                        break
+                    self._apply_meta(scan_id, rel, info)
             if not (done.is_set() and q.empty()):
                 self.ctx.loop.after(100, _drain)
 
@@ -1234,7 +1273,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         rels = [s.rel_path for s in self._slots]
         self._change_id += 1
         change_id = self._change_id
-        if not path or not os.path.isdir(path) or not rels:
+        # (PAD-2280: a running Extract writes these files; it is asked at its end)
+        if (not path or not os.path.isdir(path) or not rels
+                or self._live_on()):
             self._changed = set()
             self._foreign = set()
             self._twins = {}
@@ -1532,10 +1573,14 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             length, res = s.duration_str(), s.resolution_str()
             aud = s.info.audio_summary() if s.info else ""
         fmt = vh.fmt_cell(self._mfr_key(), s)
+        waiting = self._is_waiting(rel)
+        if waiting:                                     # PAD-2280
+            length = s.duration_str() if s.duration else "…"
+            res, aud, fmt = "…", "…", WAITING
         conv = self._conv_cell(rel, rep)
         d = os.path.dirname(rel)
         var = self._variants.get(rel) or []
-        return {"rel": rel, "name": os.path.basename(rel),
+        return {"rel": rel, "name": os.path.basename(rel), "w": waiting,
                 # PAD-446: the slot's random clips, and the words for them
                 "var": len(var), "var_tip": self._variants_words(rel),
                 "dir": (d + "/") if d else "",
@@ -1679,7 +1724,28 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
 
     def _origin_row(self, rel):
         og = self._origin_word(rel)
-        return {"og": og} if og else {}
+        out = {"og": og} if og else {}
+        mk = self._mark_of(rel)
+        if mk:
+            out["mk"] = mk
+        return out
+
+    # -- a list opened from the Retheme map (PAD-2288) ------------------
+    PICK_VARS = (("video_search_var", ""), ("video_change_filter_var", "All"), ("video_hide_unused_var", False))
+
+    def _pick_extra(self, back=None):
+        """The Played in filter."""
+        was = self._m_filter
+        self._m_filter = back["extra"] if back else ""
+        self.set(modes=dict(self.get("modes") or {}, filter=self._m_filter))
+        return was
+
+    def _pick_landed(self):
+        view = self.get("view") or []
+        rel = next((r for r, i in self._index.items() if view and i == view[0]), None)
+        if rel in self._by_rel:
+            self._reselect([rel])
+            self._load_track(rel)
 
     # -- Vs stock: the replacement's length against the stock clip's -----
     @staticmethod
@@ -1814,11 +1880,12 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         if self._sort and self._sort[0] == "fit":
             self._refresh_list()
             return
-        for rel in rels:
-            i = self._index.get(rel)
-            slot = self._by_rel.get(rel)
-            if i is not None and slot is not None:
-                self._put_row(i, self._row(slot))
+        with self.row_batch("rows"):
+            for rel in rels:
+                i = self._index.get(rel)
+                slot = self._by_rel.get(rel)
+                if i is not None and slot is not None:
+                    self._put_row(i, self._row(slot))
 
     # -- the chosen-files colour profile (PAD-312) ------------------------
     def _per_file_colour(self):
@@ -2064,10 +2131,9 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             self._index = {r["rel"]: i for i, r in enumerate(rows)}
             self.set(rows=rows)
             return
-        for i, row in enumerate(rows):
-            if row != self._rows[i]:
-                self._rows[i] = row
-                self.set_item("rows", i, row)
+        with self.row_batch("rows"):
+            for i, row in enumerate(rows):
+                self._put_row(i, row)
 
     def _change_pred(self):
         """MainWindow._change_filter_pred("video")."""
@@ -2095,6 +2161,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                 return (a.lower(), s.rel_path.lower())
             if col == "org":
                 return (self._origin_word(s.rel_path) or "", s.rel_path.lower())
+            if col == "mark":
+                return (self._mark_sort(s.rel_path), s.rel_path.lower())
             if col in ("imp", "cur", "wri"):            # Simon (2026-11-21): the resolution columns
                 got = self._sizes_of(s, self._assign.get(s.rel_path))[("imp", "cur", "wri").index(col) + 1]
                 return (tuple(got) if got else (-1, -1), s.rel_path.lower())
@@ -2121,7 +2189,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         """MainWindow._refresh_video_list: filter + sort, the rows, the
         count line, the empty state, the Clear button, the Convert pass and
         the callout under the preview."""
-        if self._restoring:
+        if self._restoring or self._pick_gate():
             return
         listed = self._m_slots()            # PAD-444: + the followers' rows
         self._origins()
@@ -2131,6 +2199,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         slots = [s for s in listed
                  if not query or query in s.rel_path.lower()
                  or query in self._m_of.get(s.rel_path, "").lower()]
+        slots = [s for s in slots if self._pick_ok(s.rel_path)]
         ok = self._change_pred()
         if ok is not None:
             slots = [s for s in slots if ok(s.rel_path)]
@@ -2190,7 +2259,8 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         self._conv_pass += 1
         pass_id = self._conv_pass
         pending = [(self._conv_key(rel, path), rel, path)
-                   for rel, path in sorted(self._assign.items())]
+                   for rel, path in sorted(self._assign.items())
+                   if not self._is_waiting(rel)]        # (asked as it lands)
         pending = [p for p in pending if p[0] not in self._conv_cache]
         if not pending:
             return
@@ -2238,6 +2308,53 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         self._sort = ((col, not cur[1]) if cur and cur[0] == col
                       else (col, default[col]))
         self._refresh_list()
+        return True
+
+    _gpu_ok = None              # what gpu_check found; None until then
+
+    def _gpu_default(self):
+        """Whether "Use graphics card" starts ticked for the open game."""
+        # parity: only a Spike 2 machine's own video chip has been tested with
+        # the card's clips (PAD-2279, docs/plans/gpu-build-encode.md)
+        return (getattr(self.mfr, "key", "") == "stern"
+                and getattr(self.mfr, "_era", "") == "spike2")
+
+    def _gpu_on(self):
+        """What was ticked or unticked on this PC, else the game's default."""
+        kept = self._pref("video_gpu_encode", bool)
+        return self._gpu_default() if kept is None else kept
+
+    def _gpu_tip(self):
+        if self._gpu_ok is False:
+            return NO_GPU_TIP
+        return GPU_TIP_ON if self._gpu_default() else GPU_TIP
+
+    @rpc
+    def set_gpu(self, on):
+        """PAD-2279: convert clips on the graphics card, where it can."""
+        on = bool(on)
+        build_encoder.set_enabled(on)
+        self._remember_pref("video_gpu_encode", on)
+        self.set(gpu=on)
+        self.log("Replace Video: " + (
+            "replacements are converted on the graphics card where it can "
+            "match the clip." if on else
+            "replacements are converted on the processor. Clips the graphics "
+            "card made are converted again on the next Write."), "info")
+        return True
+
+    @rpc
+    def gpu_check(self):
+        """The page shows the tick box: test the card, once a run."""
+        if self._gpu_checked:
+            return False
+        self._gpu_checked = True
+
+        def _work():
+            self._gpu_ok = build_encoder.available(find_ffmpeg())
+            self.set(gpu_ok=self._gpu_ok, gpu_tip=self._gpu_tip())
+        threading.Thread(target=_work, daemon=True,
+                         name="video-gpu-check").start()
         return True
 
     @rpc
@@ -3554,6 +3671,10 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
                  if changed and not snap_used
                  else "Original (stock)" if snap_used else "Original")
         self._pane_seq += 1
+        if self._is_waiting(rel):               # PAD-2280
+            opath = None
+            title = ("Original (extracting it next)" if self._live_play == (rel, "orig")
+                     else "Original (not extracted yet)")
         if opath and os.path.isfile(opath):
             orig = self._pane("orig", title, opath,
                               label=os.path.basename(opath))
@@ -3569,6 +3690,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
             return
         self._cancel_advance()
         self._current = rel
+        self._live_ask(rel, autoplay)           # PAD-2280
         orig = self._orig_pane(rel)
         pv = dict(self.get("preview") or self._empty_preview())
         pv["rel"] = rel
@@ -4268,7 +4390,7 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
     # content; the page fits the others, as _autosize_tree_columns did)
     # ==================================================================
     _WIDTHS_KEY = "video_web"
-    _WIDTH_COLS = ("rel", "len", "res", "imp", "cur", "wri", "keep", "fmt", "aud", "org", "rep", "fit",
+    _WIDTH_COLS = ("rel", "len", "res", "imp", "cur", "wri", "keep", "fmt", "aud", "org", "mark", "rep", "fit",
                    "col", "conv")
 
     def _all_widths(self):
@@ -4308,6 +4430,48 @@ class VideoTab(TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, Undo
         if cb is not None:
             cb(allw)
         return True
+
+    # ==================================================================
+    # PAD-2280: the list while the Extract still runs (live_extract.py)
+    # ==================================================================
+    LIVE_KIND = "video"
+
+    def _live_path(self):
+        return self._assets_path()
+
+    def _live_pick(self, rel):
+        return self._assign.get(rel)
+
+    def _live_slot(self, row):
+        from ...core.video import VideoInfo
+        from ...core.video_slots import VideoSlot
+        path = os.path.join(self._assets_path(), *row.rel.split("/"))
+        return VideoSlot(rel_path=row.rel, abs_path=path,
+                         ext=os.path.splitext(row.rel)[1].lower(),
+                         info=VideoInfo(path, duration=row.duration or 0.0),
+                         size=row.size or 0)
+
+    def _live_filled(self, slot):
+        super()._live_filled(slot)
+        slot.probed = False
+
+    def _live_info(self, path):
+        from ...core.video import detect_video_info
+        return detect_video_info(path)
+
+    def _live_fill(self, rel, size, info, side):
+        slot = self._by_rel.get(rel)
+        if slot is None:
+            return
+        slot.planned, slot.size = False, size
+        self._apply_meta(self._scan_id, rel, info)
+        if rel == self._current:
+            pane = self._orig_pane(rel)
+            self.set(preview=dict(self.get("preview") or self._empty_preview(), orig=pane))
+            self._load_pane_async(pane)
+            if side == "orig":
+                self._play_seq += 1
+                self.set(play={"side": side, "seq": self._play_seq})
 
 
 TAB = VideoTab

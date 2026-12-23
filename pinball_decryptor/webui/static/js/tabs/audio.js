@@ -5,11 +5,14 @@
 // back when a clip ends on its own, for "Play sequentially").
 
 import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, Button, Field, Select, Seg, Check, Card, Chip,
-  Note, Table, useLanding, Modal, openMenu, tip, Icon, PageHead, Spinner, mediaUrl, call, cx, Twist } from "../core/ui.js";
+  Note, Table, useLanding, Modal, openMenu, tip, Icon, PageHead, Spinner, mediaUrl, call, cx, Twist, WAITING_TIP } from "../core/ui.js";
+import { MarkCell, MARK_TIP, MARK_W, PickBar, markMenu, markWord, showMarks } from "../core/marks.js";
 import { skelRows } from "../core/skeleton.js";
 import { useNs, useEvent, state } from "../core/store.js";
 import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
 import { OriginalsWindow } from "./originals.js";
+import { VoiceModal } from "./voice.js";
+import { SongCutModal } from "./song_cut.js";
 import { testCol } from "../core/testtick.js";
 import { compareCells, nextSort } from "../core/colsort.js";
 
@@ -78,10 +81,20 @@ const T = {
   balModes: "Tick the music modes whose files to balance. Mode 1 is each sound's own replacement.",
   balType: "Narrows the files to one type of sound. It is the list's own Type filter, so the list changes with it.",
   balIdeal: "The file the others are balanced to. Automatic lets PAD pick it. Manual lets you pick it from the files in the selection.",
+  part: "Keeps only a section of a song as this sound's replacement, such as 29 seconds from the middle. Your own file is not changed.",
+  paneRemove: "Takes the replacement off this sound, so the game plays the original.",
+  paneRevert: "Puts the original sound back in place of the changed one.",
+  splitGo: "Splits the song into its vocals and its music. Nothing is uploaded: this PC does the work.",
+  splitStop: "Stops the split. Nothing is saved.",
+  splitClose: "Closes this window. The split carries on, and the log says when it is done.",
+  splitPlay: "Plays this part.",
+  splitUse: "Makes this part the replacement for the sound.",
+  splitFolder: "Opens the folder both parts are saved in.",
   balGo: "Sets each file's loudness boost so it plays as loud as the ideal balancing point. The ideal file keeps its own boost. Each boost stays between -12 and +12 dB.",
   balUndo: "Puts back the loudness boosts the last balancing changed.",
   levelAllMode: "A music mode's sound is in the Replacement pane, so this box is that file's own loudness, one file at a time. Load a sound's own replacement to set the rows together.",
   levelAllModes: "Give the listed sounds this same offset: pick their own replacements, one music mode's files, or every music mode's files.\n\nThe list's search box, Type filter and Show: Changed/Unchanged narrow what \"listed\" means, so set Type to Music and pick a mode to move every song's file for that mode at once. A mode's files in turn with it go too, and each file can still be set on its own afterwards from the row's Music modes menu.\n\nSetting it back to 0 the same way clears them.",
+  voice: "Makes a new callout for this sound. Type a line and a voice speaks it, or record one, then keep the part you want.",
   eq: "Shapes the tone of this replacement before it goes on the card. Cut boom, tame harsh highs, even out the level, or match it to the sound it replaces. The Replacement preview plays it with the EQ.",
   eqPreset: "Fills in ready-made settings. You can change any of them after.",
   eqMatch: "Measures the stock sound and your replacement, then sets the filters, compressor and gain so your file comes close to the stock sound's tone, evenness and loudness. You can change the result after.",
@@ -730,7 +743,7 @@ By default every replacement is gained to the same loudness as the sound it repl
 // -------------------------------------------------------------------- tab
 // Default column widths (px) until the user drags one; the dragged ones are
 // the Tk tree's own (settings.json column_widths.audio, shared with Tk).
-const FIXED = { play: 30, len: 96, fmt: 184, type: 92, org: 76, rq: 88, loop: 58, keep: 58, lvl: 76 };
+const FIXED = { play: 30, len: 96, fmt: 184, type: 92, org: 76, mark: MARK_W, rq: 88, loop: 58, keep: 58, lvl: 76 };
 // Simon (2026-11-21): "another column (Probably audio, video, images and even text) to account for whether the
 // asset is original or custom (custom being an asset that isn't original but has been extracted from the current
 // card)" - the Images tab's Origin column and words
@@ -774,6 +787,47 @@ export function FilePlay({ path, title }) {
   useEffect(() => () => { const f = player("file"); if (f.path === path) stopPlayer(f); }, [path]);
   return html`<${Button} size="sm" kind="ghost" icon=${on ? "stop" : "play"} title=${on ? "Stop" : title} disabled=${!path}
     onClick=${() => { if (on) stopPlayer(p); else startPlayer(syncPlayer("file", { path, v: ++fileV }), 0); }} />`;
+}
+
+// PAD-2286: a song split into its vocals and its music. Python (webui/split_song.py) holds the state, so a
+// split carries on while the window is closed and the menu opens it again.
+const SPLIT_PARTS = [["vocals", "Vocals", "The singing on its own"], ["instrumental", "Instrumental", "The music without the singing"]];
+export function SplitModal({ d }) {
+  const close = () => call("audio.split_close");
+  const go = () => call("audio.split_start");
+  const st = d.state;
+  const foot = st === "ask" ? html`<span class="grow"></span><${Button} onClick=${close}>Cancel<//>
+      <${Button} kind="primary" title=${T.splitGo} onClick=${go}>${d.size ? `Download ${d.size} MB and split` : "Split the song"}<//>`
+    : st === "work" ? html`<${Button} kind="ghost" icon="stop" title=${T.splitStop} disabled=${d.stopping}
+        onClick=${() => call("audio.split_cancel")}>${d.stopping ? "Stopping…" : "Stop"}<//>
+      <span class="grow"></span><${Button} title=${T.splitClose} onClick=${close}>Close<//>`
+    : st === "done" ? html`<${Button} kind="ghost" icon="folder" title=${T.splitFolder} onClick=${() => call("audio.split_reveal")}>${d.reveal}<//>
+      <span class="grow"></span><${Button} onClick=${close}>Close<//>`
+    : html`<span class="grow"></span><${Button} onClick=${close}>Close<//>
+      ${d.retry ? html`<${Button} kind="primary" title=${T.splitGo} onClick=${go}>Try again<//>` : null}`;
+  return html`<${Modal} title="Split vocals and music" icon="music" onClose=${close} footer=${foot}>
+    <div class="stack" style="gap:12px">
+      <div class="mono ellip" ...${tip(d.name)}>${d.name}</div>
+      ${st === "ask" ? html`<p class="aud-split-p">Makes two files from this song: the vocals on their own, and the music without them. Both are saved in your project, and you can use either one as the replacement.</p>
+        <p class="aud-split-p muted">${d.size ? `The first split downloads the song splitter once (${d.size} MB). ` : ""}This PC does the work, and nothing is uploaded. It takes a few minutes at most on most PCs, and needs about 5 GB of free memory.</p>
+        <p class="aud-split-p muted small">Uses Demucs by Meta and ONNX Runtime by Microsoft, both under the MIT license.</p>` : null}
+      ${st === "work" ? html`<div class="row" style="gap:10px;align-items:center">
+          <div class=${cx("pbar", d.pct ? "live" : "busy")} role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${d.pct}>
+            <i style=${d.pct ? `width:${d.pct}%` : ""}></i></div>
+          <span class="aud-split-pct">${d.pct ? `${d.pct}%` : ""}</span></div>
+        <span class="muted small">${d.stopping ? "Stopping…" : d.text}</span>` : null}
+      ${st === "done" ? html`<div class="stack aud-split-parts">${SPLIT_PARTS.map(([k, label, what]) => html`
+          <div class=${cx("aud-split-part", d.used === k && "on")} key=${k}>
+            <${FilePlay} path=${d.parts[k]} title=${T.splitPlay} />
+            <div class="grow"><div class="b">${label}</div><div class="muted small">${what}</div></div>
+            ${d.used === k ? html`<span class="aud-split-used"><${Icon} name="check" />In use</span>`
+              : html`<${Button} size="sm" title=${T.splitUse} onClick=${() => call("audio.split_use", k)}>Use as replacement<//>`}
+          </div>`)}</div>
+        ${d.quiet ? html`<${Note}>Hardly any vocals were found in this song.<//>` : null}
+        <span class="muted small">${`The replacement goes on ${d.slot}.`}</span>` : null}
+      ${st === "error" ? html`<${Note} kind="err">${d.error}<//>` : null}
+    </div>
+  <//>`;
 }
 
 // PAD-1004: the Jukebox and Sounds on shots lists sort by a column's title: the first click sorts by it
@@ -970,6 +1024,8 @@ export default function AudioTab() {
   const wrapRef = useRef(null);
   const [props, setProps] = useState(null);
   const [eqData, setEqData] = useState(null);
+  const [voice, setVoice] = useState(null);       // PAD-2284: the Voice studio's data
+  const [cut, setCut] = useState(null);           // PAD-2313: Use part of a song's data
   const [adv, setAdv] = useState(null);
   const [bal, setBal] = useState(null);           // PAD-1916: the Auto loudness balancing window's data
   const openBal = async () => { const d = await call("audio.balance_open"); if (d) setBal(d); };
@@ -1090,6 +1146,8 @@ export default function AudioTab() {
     const res = await call("audio.menu_action", action, rel, cur);
     if (res && res.open === "props" && res.data) setProps(res.data);
     if (res && res.open === "shots" && res.data) setShotsWin(res.data);
+    if (res && res.open === "voice" && res.data) { stopAll(); setVoice(res.data); }
+    if (res && res.open === "cut" && res.data) { stopAll(); setCut(res.data); }
   };
   const onContext = async (r, i, e) => {
     if (!r || r.g) return;
@@ -1107,7 +1165,8 @@ export default function AudioTab() {
       icon: it.icon, kbd: it.kbd, disabled: it.disabled,
       submenu: it.submenu ? it.submenu.map(item) : undefined,
       onClick: it.action ? () => doAction(it.action, r.k, cur) : undefined });
-    openMenu({ x, y }, items.map(item));
+    const have = new Map((s.rows || []).map((q) => [q.k, q.mk]));
+    openMenu({ x, y }, items.map(item).concat([{ sep: true }, markMenu("audio", cur, cur.map((k) => have.get(k)))]));
   };
   const openProps = async () => {
     const data = await call("audio.props_info");
@@ -1190,10 +1249,12 @@ export default function AudioTab() {
     { key: "org", label: "Origin", sort: "org", width: FIXED.org + "px", title: ORG_TIP,
       render: (r) => r.g ? "" : !r.og ? html`<span class="muted">—</span>`
         : html`<span class=${r.og === "Custom" ? "aud-org-custom" : "dim"} ...${tip(ORG_TIP)}>${r.og}</span>` },
+    ...(showMarks(s) ? [{ key: "mark", label: "Mark", sort: "mark", width: FIXED.mark + "px", title: MARK_TIP,
+      render: (r) => r.g ? "" : html`<${MarkCell} mk=${r.mk} />` }] : []),
     { key: "len", label: "Length", sort: "len", width: FIXED.len + "px", num: true, render: (r) => r.len },
     // PAD-637: a file of several variants of one sound says so, and how Write takes it
-    { key: "fmt", label: "Format", sort: "fmt", width: FIXED.fmt + "px", titleOf: (r) => r.fmt_tip ? undefined : r.fmt,
-      render: (r) => html`<span class="dim" ...${r.fmt_tip ? tip({ head: "Variants", lines: r.fmt_tip }) : {}}>${r.fmt || ""}</span>` },
+    { key: "fmt", label: "Format", sort: "fmt", width: FIXED.fmt + "px", titleOf: (r) => (r.fmt_tip || r.w ? undefined : r.fmt),
+      render: (r) => html`<span class="dim" ...${r.w ? tip(WAITING_TIP) : r.fmt_tip ? tip({ head: "Variants", lines: r.fmt_tip }) : {}}>${r.fmt || ""}</span>` },
     { key: "type", label: "Type", sort: "type", width: FIXED.type + "px", render: (r) => r.type || "" },
     { key: "rep", label: "Replacement", sort: "rep", width: `minmax(${MIN_W.rep}px,1fr)`, titleOf: (r) => r.rep,
       render: (r) => r.g ? html`<span class="muted">${r.rep}</span>`
@@ -1242,8 +1303,12 @@ export default function AudioTab() {
 
   const repActions = html`
     <${Button} drop size="sm" disabled=${!cur} onClick=${() => landing.land(selRel, call("audio.choose_selected"))}>Choose…<//>
-    ${cur && cur.built ? html`<${Button} size="sm" kind="ghost" icon="undo" onClick=${() => call("audio.remove_selected")}>Revert to original<//>`
-      : cur && cur.assigned ? html`<${Button} size="sm" kind="ghost" onClick=${() => call("audio.remove_selected")}>Remove replacement<//>` : null}
+    <${Button} size="sm" disabled=${!cur || !selRel} title=${T.voice}
+      onClick=${async () => { const d = await call("audio.voice_open", selRel); if (d) { stopAll(); setVoice(d); } }}>Voice studio…<//>
+    <${Button} size="sm" disabled=${!cur || !selRel} title=${T.part}
+      onClick=${async () => { const d = await call("audio.cut_open", selRel); if (d) { stopAll(); setCut(d); } }}>Use part…<//>
+    ${cur && cur.built ? html`<${Button} size="sm" kind="ghost" icon="undo" title=${T.paneRevert} onClick=${() => call("audio.remove_selected")}>Revert<//>`
+      : cur && cur.assigned ? html`<${Button} size="sm" kind="ghost" title=${T.paneRemove} onClick=${() => call("audio.remove_selected")}>Remove<//>` : null}
     <${Button} size="sm" kind="ghost" disabled=${!s.eq_enabled} title=${s.eq_enabled ? T.eq : (s.eq_why || T.eq)}
       onClick=${async () => { const d = await call("audio.eq_open", selRel); if (d) setEqData(d); }}>${s.eq_desc ? "EQ (on)…" : "EQ…"}<//>`;
 
@@ -1308,6 +1373,7 @@ export default function AudioTab() {
         <${Pane} side="rep" pane=${panes.rep} onPlay=${playPane} onStep=${stepPane} actions=${repActions}
           extra=${s.level_cap ? html`<${Loudness} s=${s} selRel=${selRel} onBalance=${openBal} />` : null} />
       </div>`}>
+      <${PickBar} ns="audio" s=${s} />
       <div class="toolbar aud-tools">
         <${Field} cls="search" ns="audio" k="search" value=${s.search} placeholder="Search" prefix=${html`<${Icon} name="search" />`} />
         ${s.type_useful ? html`<span class="row aud-seg" ...${tip(T.type)}><span class="lbl">Type</span>
@@ -1334,16 +1400,19 @@ export default function AudioTab() {
           onSelect=${onSelect} onActivate=${(r) => { if (!r.g) choose(r.k); }} onContext=${onContext}
           sort=${s.sort || {}} onSort=${(k) => call("audio.sort", k)}
           resizable widths=${tblWidths} onResize=${onResize}
-          rowClass=${(r) => cx(r.g && "aud-grp", r.t === "stray" && "aud-stray")} empty=${empty} rowHeight=${ROW_H}
+          rowClass=${(r) => cx(r.g && "aud-grp", r.w && "row-waiting", r.t === "stray" && "aud-stray")} empty=${empty} rowHeight=${ROW_H}
           fileDropOk=${(r) => !r.g} onFileDrop=${(r) => { selectOne(r.k); choose(r.k); }} landing=${landing} />
       </div>
     <//>
     ${props ? html`<${PropsModal} data=${props} onClose=${() => setProps(null)} />` : null}
     ${eqData ? html`<${EqModal} data=${eqData} s=${s} onClose=${() => setEqData(null)} />` : null}
+    ${cut ? html`<${SongCutModal} key=${cut.rel} data=${cut} v=${s.cut} onClose=${() => setCut(null)} />` : null}
+    ${voice ? html`<${VoiceModal} data=${voice} v=${s.voice} onClose=${() => setVoice(null)} />` : null}
     ${adv ? html`<${AdvancedModal} data=${adv} onClose=${() => setAdv(null)} />` : null}
     ${bal ? html`<${BalanceModal} data=${bal} s=${s} onClose=${() => setBal(null)} onReload=${openBal} />` : null}
     ${juke ? html`<${JukeboxModal} data=${juke} onClose=${() => setJuke(null)} />` : null}
     ${shotsWin ? html`<${ShotsModal} data=${shotsWin} onClose=${() => setShotsWin(null)} />` : null}
+    ${s.split && s.split.open ? html`<${SplitModal} d=${s.split} />` : null}
     ${s.originals && s.originals.open ? html`<${OriginalsWindow} ns="audio" o=${s.originals} />` : null}
   </div>`;
 }

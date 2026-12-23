@@ -30,6 +30,8 @@ TABS = (
      "palette"),
     # Simon (2026-12-16): the project's themes, what each holds, its music and its video look
     ("themes", "themes", "Themes", "Themes", "Replace", "star"),
+    # PAD-2288: how much of the game is replaced, by kind and by mode, and what is left
+    ("retheme", "retheme", "Retheme Map", "Retheme map", "Replace", "list"),
     ("modes", "modes", "Modes", "Modes", "Make", "modes"),
     ("defaults", "defaults", "Default Settings", "Defaults", "Make",
      "defaults"),

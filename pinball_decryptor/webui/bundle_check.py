@@ -80,8 +80,19 @@ def _have(name):
         return False
 
 
+def voice_problems():
+    """What the Voice studio (PAD-2284) needs and this app was packed without."""
+    out = []
+    for mod in ("onnxruntime",) + (("sounddevice",) if sys.platform == "darwin" else ()):
+        try:
+            importlib.import_module(mod)
+        except Exception as e:                              # noqa: BLE001 - its reason is the report
+            out.append("Voice studio: %s: %s: %s" % (mod, type(e).__name__, e))
+    return out
+
+
 def problems():
-    out = tab_problems()
+    out = tab_problems() + (voice_problems() if getattr(sys, "frozen", False) else [])
     try:
         found = makers()
     except Exception as e:                                  # noqa: BLE001

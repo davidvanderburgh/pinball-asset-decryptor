@@ -48,7 +48,8 @@ THEMES_KEY = "scene_variants"
 
 #: the project's own files that never go over: the settings and records the new extract has its own of, what the
 #: last Write built, and the modes (core/game_update carries those, checked against the new build)
-_SKIP_FILES = frozenset({".staged_changes.json", ".pad-lineage.json", "scene_edits_built.json"})
+_SKIP_FILES = frozenset({".staged_changes.json", ".pad-lineage.json", "scene_edits_built.json",
+                         ".asset_marks.json"})        # the marks go over by carry_marks
 _SKIP_TOP = frozenset({"modes"})
 #: PAD-2209: a sound slot's own name, ``audio/idx0165[ - name].wav`` / ``audio/music_cat01_0002...``
 _SLOT_SOUND_RE = re.compile(r"^audio/(idx\d+|music_cat\d+_\d+)\b[^/]*\.wav$", re.IGNORECASE)
@@ -180,9 +181,25 @@ def apply_sections(src_saved, tgt, target_dir, audio_map):
     return res
 
 
+def carry_marks(source_dir, target_dir, audio_map):
+    """PAD-2288: the marks on the old extract's assets, on the same assets of the new one.  How many."""
+    from . import asset_marks
+    audio_map = audio_map or {}
+
+    def media(rel):
+        if rel.startswith("audio/"):
+            return list(audio_map.get(rel) or ())
+        return [rel] if os.path.isfile(os.path.join(target_dir, *rel.split("/"))) else []
+
+    try:
+        return asset_marks.carry(source_dir, target_dir, media)
+    except OSError:
+        return 0
+
+
 def _themes_here(val, media):
     """The themes record with each theme's pictures on the slots the new extract has: ``(record, left out)``."""
-    out = {k: v for k, v in val.items() if k not in ("images", "keep", "place", "scene_carried")}
+    out = {k: v for k, v in val.items() if k not in ("images", "keep", "place", "fit", "scene_carried")}
     images, lost = {}, 0
     for n, picks in (val.get("images") or {}).items() if isinstance(val.get("images"), dict) else ():
         mine = {}
@@ -195,7 +212,7 @@ def _themes_here(val, media):
             images[str(n)] = mine
     if images:
         out["images"] = images
-    for part in ("keep", "place"):                      # each theme's Keep size ticks, and pictures placed exactly
+    for part in ("keep", "place", "fit"):               # each theme's Keep size ticks, and how its pictures are placed
         kept = {}
         for n, rels in (val.get(part) or {}).items() if isinstance(val.get(part), dict) else ():
             mine = [r for rel in (rels if isinstance(rels, list) else ()) for r in media(rel)]

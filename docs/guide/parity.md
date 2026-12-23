@@ -25,6 +25,7 @@ The last row is how much of what could apply each platform has.
 | Scenes | ✓ | ✓ | · |  | · | · | · | · | · | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Color Profile | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Themes |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Retheme Map | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Write | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Mod Pack | ✓ | ✓ |  | ✓ |  | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |
 | Partition Explorer |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
@@ -61,15 +62,18 @@ The last row is how much of what could apply each platform has.
 | Practice mode |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
 | Inactivity pauses timers | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ |  | ✓ |  | · | · | · |
 | Accessibility |  |  | · |  | · |  | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · |
+| Pick while extracting | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
+| Emulator starts without a boot after an edit |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · |
 | Split Flipper Battle |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
-| **Share of what applies** | 49% | 49% | 23% | 29% | 15% | 54% | 68% | 22% | 61% | 15% | 66% | 93% | 100% | 37% | 77% | 15% | 31% |
+| **Share of what applies** | 50% | 50% | 23% | 32% | 15% | 55% | 68% | 26% | 61% | 15% | 66% | 91% | 100% | 39% | 80% | 15% | 31% |
 
 Why a cell is · (can't apply there):
 
-- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: Accessibility, Attract, Bluetooth, Color Profile, Direct card access, Expression Lights, Flash, Inactivity pauses timers, Modes, Multi-boot, Music modes, Network, Partition Explorer, Phone page, Play Options, Plugins, Practice mode, Remote access, Remote buttons, Replace Video, Save card as image, Scenes, Score feed, Service Menu, Split Flipper Battle, Start Menu, Themes, Video Modes, Wi-Fi options.
+- **ROM machines** (Capcom, DE, Sega, SAM, Whitestar, WPC) run a game from a CPU's ROM with no operating system or files, so these can't go on them: Accessibility, Attract, Bluetooth, Color Profile, Direct card access, Emulator starts without a boot after an edit, Expression Lights, Flash, Inactivity pauses timers, Modes, Multi-boot, Music modes, Network, Partition Explorer, Phone page, Play Options, Plugins, Practice mode, Remote access, Remote buttons, Replace Video, Retheme Map, Save card as image, Scenes, Score feed, Service Menu, Split Flipper Battle, Start Menu, Themes, Video Modes, Wi-Fi options.
 - **Key Server**: only JJP games have a USB key for it to share.
 - **Apply Delta**: only Dutch Pinball and Pinball Brothers ship update deltas.
 - **PinMAME capture**: only ROM machines run under PinMAME.
 - **Test Card**: only Stern Spike 2 and Spike 3 have a factory test card.
+- **Pick while extracting**: these have no Replace tabs to open while an Extract runs.
 - **Scenes**: Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, and Dutch Pinball's screens are Python code and encoded clips, so there is no layout file to edit (PAD-2160).
 <!-- end of parity matrix -->

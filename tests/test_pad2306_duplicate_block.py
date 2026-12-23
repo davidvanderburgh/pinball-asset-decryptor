@@ -4,6 +4,7 @@ The editor's own edits are run in Node (its UI imports stubbed). The page itself
 """
 import json
 import re
+import os
 import shutil
 import subprocess
 
@@ -48,9 +49,13 @@ def got(tmp_path_factory):
     if not node:
         pytest.skip("node is not here")
     tmp = tmp_path_factory.mktemp("dup")
-    stubs = _stage(tmp, ("modes_blocks.js", "modes_shownum.js", "modes_palette_help.js"))
+    stubs = _stage(tmp, ("modes_blocks.js", "modes_shownum.js", "modes_palette_help.js",
+                         "modes_views.js"))        # PAD-2267: the blocks file reads its bit checks from it
     names = set().union(*stubs.values()) - {"useState", "useRef", "useEffect", "call", "html"}
     (tmp / "core" / "ui.js").write_text(_UI + "".join("export const %s = () => null;\n" % n for n in sorted(names)), encoding="utf-8")
+    # the real column sorter: the blocks file imports it (PAD-2269) and it imports nothing
+    js = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pinball_decryptor", "webui", "static", "js")
+    shutil.copy(os.path.join(js, "core", "colsort.js"), str(tmp / "core" / "colsort.js"))
     (tmp / "tabs" / "modes_dialogs.js").write_text("export const PlayButton = () => null;\n", encoding="utf-8")
     (tmp / "package.json").write_text('{"type": "module"}', encoding="utf-8")
     (tmp / "run.js").write_text(_RUN, encoding="utf-8")

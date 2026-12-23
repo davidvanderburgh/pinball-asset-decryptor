@@ -70,6 +70,10 @@ HELP_CONTENT = {
          "the Replace, Write and Mod Pack tabs all work out of.\n\n"
          "- **Change** goes back to Select card.\n"
          "- The ticks and auto-name options are remembered per manufacturer."),
+        ("Working while it runs",
+         "The **Audio**, **Video**, **Images** and **Text** tabs open while Extract is still running. A file not ready yet shows as **Waiting…**, and you can already pick its replacement. Press **Play** on one to get its file next."
+         "\n\n"
+         "**Write** needs a finished Extract. After a canceled or failed one, run Extract again before building; an image built earlier can still be written."),
         ("Which game is this card?",
          "In **From SD card** mode, the line under the dropdown names the game on the "
          "card (and how many games a boot menu holds), read in place with nothing "
@@ -170,6 +174,29 @@ HELP_CONTENT = {
             "that row's replacement.\n"
             "- Any sample rate or bit depth (16, 24 or 32-bit, float or integer). "
             "Length, rate and volume are fitted for you when you build.",
+        ]),
+        ("Use part of a song", [
+            "**Use part of a song…** keeps only a section of a song, without another program. "
+            "Right-click a sound and pick it, or press **Use part…** above the replacement.",
+            "- Type **Starts at** and **Length**, or drag the two handles on the waveform. "
+            "Drag the part between them to move it along the song.\n"
+            "- **Play** plays only the part you keep.\n"
+            "- **As long as the original** makes the part the length of the sound it replaces.\n"
+            "- **Use in this slot** saves the part in the project's **Cut songs** folder and "
+            "makes it the sound's replacement. Your own file is not changed.\n"
+            "- To change it later, open **Use part of a song…** on the same sound again.",
+        ]),
+        ("Voice studio", [
+            "**Voice studio…** makes a callout for the selected sound, without another program.",
+            "- **Type a line**: a voice on this computer speaks it. Pick the voice and "
+            "how fast it talks. The first time, the voices are downloaded; after that "
+            "they work offline.\n"
+            "- **Record**: say it yourself into a microphone, up to two minutes.\n"
+            "- Drag the two handles on the waveform to the part to keep. The arrow keys "
+            "move a handle in small steps.\n"
+            "- **Use in this slot** saves the take in the project's **Voice studio** "
+            "folder and makes it the sound's replacement.\n"
+            "- A name said wrong? Spell it the way it sounds.",
         ]),
         ("Loudness", [
             "Each replacement is matched to the loudness of the sound it replaces, "
@@ -409,6 +436,13 @@ HELP_CONTENT = {
          "- **Play replacements** (turns Play sequentially on too) plays your "
          "replacement wherever a row has one, so the list sounds like the built "
          "card. Anything still stock-sounding is a clip you haven't replaced."),
+        ("Splitting a song",
+         "Right-click a sound and pick **Split vocals and music…** to make two "
+         "files from its song: the vocals on their own, and the music without "
+         "them. Play each one, then press **Use as replacement** on the one you "
+         "want. Both stay in your project's Split songs folder.\n\n"
+         "The first split downloads the song splitter (about 180 MB). Your PC "
+         "does the work, and nothing is uploaded."),
         ("Finding things",
          "Click a column header to sort (again to flip). **Search** filters by "
          "name, including transcribed callout words and matched song titles.\n\n"
@@ -746,7 +780,9 @@ HELP_CONTENT = {
                          "gets the bits its picture needs."}]},
             "- Too big? Build for a 16, 32 or 64 GB SD card on the Write tab; a build that "
             "won't fit says so before copying.\n"
-            "- Converted clips are kept, so a rebuild converts only what changed.",
+            "- Converted clips are kept, so a rebuild converts only what changed.\n"
+            "- **Use graphics card** converts clips faster on an NVIDIA graphics card. "
+            "On by default for Stern Spike 2 only.",
             "### Finding your original files\n"
             "Card built on another PC, or from oddly named files? **Best quality…** finds "
             "them by how they look, not by name or file type.",
@@ -1581,6 +1617,27 @@ HELP_CONTENT = {
     # the mode maker is in every copy since PAD-763 (core/preview.RELEASED).
     # The key stays so every notebook tab has an entry.
     # PAD-1554: add-ons made by other people, pulled from their author's project (webui/tabs/plugins.py)
+    # PAD-2288
+    "Retheme Map": [
+        ("What it shows",
+         "How much of the game your project has replaced: callouts, music, other sounds, clips, pictures and text. "
+         "Below that, the same for each of the game's modes, when the app can tell which mode uses what.\n\n"
+         "- **Replaced**: changed in this project, or already changed on the card it came from.\n"
+         "- **Left to do**: not replaced yet, or marked Needs work.\n"
+         "- **Never used**: on the card, but the game never plays or shows it. Not counted in the shares.\n\n"
+         "An asset that two modes use counts in both, so the modes add up to more than the whole."),
+        ("Opening a list",
+         "Click any number to see those rows on their own tab. A number that adds up several kinds asks which "
+         "one you want. The list stays the same while you work through it. **Show every row** closes it and "
+         "puts your filters back."),
+        ("Marks",
+         "Right-click a row on the Audio, Video, Images or Text tab and pick **Mark as**. You can mark several "
+         "selected rows at once.\n\n"
+         "- **To do**: every row starts as this.\n"
+         "- **Checked**: you are happy with it. It is no longer counted as left, even if you kept the original.\n"
+         "- **Needs work**: it counts as left, even if it is replaced.\n\n"
+         "The marks are saved in the project. They never go on the card."),
+    ],
     # Simon (2026-12-16): the Themes tab
     "Themes": [
         ("What a theme is",
@@ -1591,7 +1648,8 @@ HELP_CONTENT = {
          "- **Pictures**: choose them on the Images tab with the theme picked (**Edit pictures** takes you there).\n"
          "- **Picture colors**: a color profile of its own for a picture, in the Colors bar on Images or Scenes.\n"
          "- **Scenes**: its own version of a scene, with things moved, resized, hidden or added (**Edit scenes** "
-         "takes you there). Loading a scene edits file asks which theme it goes into.\n"
+         "takes you there). Loading a scene edits file asks which theme it goes into, "
+         "or makes a new theme for it.\n"
          "- **Video look**: a color look over every video the game plays, such as black and white or sepia.\n"
          "- **Music**: one of the project's Music modes.\n\n"
          "A theme can hold any of these alone. A theme with only a video look, or only music, is fine."),
@@ -3332,9 +3390,13 @@ HELP_CONTENT = {
          "core running, plus 1–2 GB of memory, shown live in the status line.\n"
          "- **No time limit:** it runs until you press Stop emulator or close its "
          "window.\n"
-         "- **Restart game**, beside Stop emulator, boots the game again, as "
-         "switching the machine off and on does: the game window goes back to the "
-         "boot screen and the virtual playfield stays open."),
+         "- **Restart game**, beside Stop emulator, starts the game again with "
+         "the edits you have made since. The virtual playfield stays open.\n"
+         "- **Faster starts after an edit.** With \"Apply my replaced assets\" "
+         "ticked, the emulator saves the game once it has booted. If you then "
+         "change only videos, or replace sounds, the next start skips the boot. "
+         "Anything else you change boots the game as usual. The log says which "
+         "one happened. If nothing changed, Restart game does a full boot."),
         ("Sound and video",
          "- **Volume** and **Mute** set the emulator's own sound, live, and are "
          "remembered. They are not the game's volume (the coin door's -/+), which "
@@ -3780,6 +3842,20 @@ HELP_CONTENT = {
          "share one settings store.\n"
          "- No random card and no image with its own settings on such a card.\n"
          "- Untick it to give the card its menu back."),
+        ("Two code versions on one card",
+         "Factory 1.17 beside your own build on 1.16 works, but there is a "
+         "catch.\n\n"
+         "- Each code version brings its own node board firmware. Node boards run "
+         "the flippers, coils and switches. Godzilla LE 1.16 has firmware 1.36.0 "
+         "and 1.17 has 1.44.0, so the machine can reflash its node boards every "
+         "time you switch between them.\n"
+         "- A setting that only one version has goes back to its default when you "
+         "boot the other one.\n"
+         "- A note under the list tells you when the images you added have "
+         "different firmware.\n"
+         "- To avoid it, put every image on the same version: **Update to** on the "
+         "machine's row in **My machines** moves your changes onto the newer "
+         "code."),
         ("Settings, audits and high scores", [
             "A Stern Spike 2 machine keeps its settings, audits and high scores on "
             "the SD card, in the card's data partition, apart from the game "

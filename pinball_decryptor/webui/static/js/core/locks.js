@@ -12,6 +12,7 @@
 // Visual Pinball, Network, Multi-boot, Test card) work without one.
 export const NEEDS = {
   audio: "extract", video: "extract", images: "extract", text: "extract", scenes: "extract", themes: "extract",
+  retheme: "extract",
   write: "extract", modpack: "extract",
   modes: "project", defaults: "project",
   vmodes: "project", playopts: "project", svcmenu: "project", attract: "project", lights: "project",
@@ -23,6 +24,9 @@ export function needOf(t) {
   const need = t && t.needs != null ? t.needs : NEEDS[t && t.ns];
   return need === "none" ? undefined : need;
 }
+
+// what each Replace tab lists, in the words of its "Still extracting" banner
+const SOON = { audio: "sounds", video: "videos", images: "pictures", text: "texts" };
 
 // one line per tab for the Select card tab's list
 export const WHAT = {
@@ -48,6 +52,7 @@ export const WHAT = {
   text: "Replace on-screen text.",
   color: "Correct your pictures' and videos' colors for the machine's screen.",
   scenes: "See each scene as the machine draws it; move, resize, recolour or add to it.",
+  retheme: "See how much of the game you have replaced and what is left.",
   write: "Build a new card with your changes.",
   write_flash: "Flash a card image onto an SD card, or build one with your changes.",
   modpack: "Share your changes as a zip, or apply someone else's.",
@@ -81,6 +86,19 @@ export function tabLock(t, ps, key) {
     return { need, short: "Needs an extract: this project is archived.",
       long: ps.name + " is archived, so its extracted files are not on disk and " + tab.charAt(0).toLowerCase() + tab.slice(1)
         + " has nothing to work on. Extract into it again to bring them back: your edits are set aside and restored automatically." };
+  }
+  if (ps.extracting) {
+    // PAD-2280: a Replace tab opens as soon as the running Extract has listed its files
+    if ((ps.open || []).includes(t.ns)) return null;
+    const what = SOON[t.ns];
+    return { need, short: what ? "Still extracting: the " + what + " are not listed yet." : "Still extracting: opens when it has finished.",
+      long: what ? "Still extracting. The " + what + " open as soon as they are ready."
+        : "Still extracting. " + tab + " opens when the Extract has finished." };
+  }
+  if (!ps.extracted && ps.incomplete) {
+    return { need, short: "Needs an extract: the last one did not finish.",
+      long: "The last Extract into " + ps.name + " was stopped before the end, so some files are missing. "
+        + "Extract the card again to use " + tab.charAt(0).toLowerCase() + tab.slice(1) + ". Replacements you chose are kept." };
   }
   if (!ps.extracted) {
     return { need, short: "Needs an extract: nothing is extracted into this project yet.",

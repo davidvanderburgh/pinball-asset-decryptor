@@ -80,13 +80,13 @@ class SceneWipeMixin:
 
     def _wipe_play(self, card, stock):
         man, mine = self._wipe_tree(card, stock)
-        return {"man": man, "tries": self._tree_tries(card, man),
+        return {"man": man, "tries": self._tree_tries(card, man, edited=False),
                 "hidden": set(self._tree_view_hidden(card)) - mine,
                 "frames": max(1, int(man["root"].get("frames") or 1))}
 
     def _wipe_tries(self, card, man, draws):
         from .text_scenes_tree import _with_tries
-        return _with_tries(draws, self._tree_tries(card, man))
+        return _with_tries(draws, self._tree_tries(card, man, edited=False))
 
     # -- drawing it (worker) -----------------------------------------------
     def _wipe_looks(self):

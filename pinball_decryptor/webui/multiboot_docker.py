@@ -189,6 +189,7 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   "pinball_decryptor/core/atomic_file.py",     # source_alias writes through it
                   "pinball_decryptor/core/audio.py",
                   "pinball_decryptor/core/checksums.py",
+                  "pinball_decryptor/core/extract_feed.py",
                   "pinball_decryptor/core/colour_profile.py",
                   "pinball_decryptor/core/ext4_used.py",
                   "pinball_decryptor/core/longpath.py",

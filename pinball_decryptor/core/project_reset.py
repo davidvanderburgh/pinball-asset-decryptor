@@ -213,6 +213,15 @@ def drop_records(assets_dir, kinds):
     if not kinds or not assets_dir:
         return []
     said = []
+    from . import asset_marks
+    every = kinds == set(KEYS)
+    try:
+        n = asset_marks.clear(assets_dir, None if every else lambda k: (
+            "text" if k.startswith(asset_marks.TEXT) else kind_of_rel(k)) in kinds)
+        if n:
+            said.append("cleared %d mark(s)" % n)
+    except OSError:
+        pass
     data = staged_changes.load(assets_dir)
     if kinds == set(KEYS):
         try:

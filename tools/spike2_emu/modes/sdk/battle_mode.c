@@ -2942,18 +2942,26 @@ static void step_combo(const struct pm_input *in)
 /* round 18 (DoomWalrus666: "the tournament ... as a sub-menu version of the split flipper item"), round 20 ("Go to Split
  * Flipper, press Action, Choose Tournament in the sub-menu, press Action again"): the tournament is a version of the
  * battle's entry, while the owner made one and the operator's BATTLE TOURNAMENT is On. On a start menu with no such
- * step (each challenge an entry of its own) it is an entry of its own, under these words */
+ * step (each challenge an entry of its own) it is an entry of its own, under these words. Simon (2026-12-22): so it is
+ * where the start menu map gave it a place (pm_challenge_version says 0) */
 #define TOURNEY_WORDS "BATTLE TOURNAMENT"
 static void tourney_sync(int battle_on)
 {
+    static int added;
     int on = battle_on && slot_claimed >= 0 && cfg.tourney_on && pm_cfg_setting("battletourney.cfg", 1) != 0;
-    if (on && slot_tourney < 0) {
+    /* added once whatever the operator's row says: the place the map keeps for it is taken, then let go of below - an
+     * untaken place would stay on the start menu as an entry that is not set up */
+    if ((on || (!added && cfg.tourney_on)) && slot_tourney < 0) {
+        int version;
         slot_tourney = pm_challenge_add(TOURNEY_WORDS, on_pick);
         if (slot_tourney < 0) { pm_log("battle: no room on the start menu for the tournament"); return; }
         pm_challenge_hold_serve((unsigned)slot_tourney, 1);
-        pm_challenge_version((unsigned)slot_tourney, (unsigned)slot_claimed, "TOURNAMENT");
-        pm_log("battle: the tournament is on the start menu (slot %d), a version of %s", slot_tourney, cfg.title);
-    } else if (!on && slot_tourney >= 0) {
+        added = 1;
+        version = slot_claimed >= 0 && pm_challenge_version((unsigned)slot_tourney, (unsigned)slot_claimed, "TOURNAMENT");
+        pm_log("battle: the tournament is on the start menu (slot %d), %s%s", slot_tourney,
+               version ? "a version of " : "an entry of its own", version ? cfg.title : "");
+    }
+    if (!on && slot_tourney >= 0) {
         pm_challenge_release((unsigned)slot_tourney);
         slot_tourney = -1;
         pm_log("battle: the tournament is off the start menu");

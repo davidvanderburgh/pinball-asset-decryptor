@@ -143,7 +143,7 @@ def save_words(project, idx, text):
 # ---- the card ----------------------------------------------------------------------------------------------------
 def impossible(ms, text):
     """Whether *text* is more than anyone can say in *ms*: a transcriber making words up over a noise or a short shout
-    (327 letters for one second on a King Kong LE 1.01 card). Real callouts stay well under 20 letters a second."""
+    (327 letters for one second on a King Kong LE 1.00 card). Real callouts stay well under 20 letters a second."""
     return len(text) > 40 + ms * 0.04
 
 

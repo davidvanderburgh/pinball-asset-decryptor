@@ -362,6 +362,15 @@ HELP_CONTENT = {
          "- Amber rows are worth a listen: ▶ plays the copy and the file found. "
          "Nothing changes until **Use these files**, and what comes back are "
          "ordinary picks."),
+        ("See it in the game",
+         "Right-click a sound > **See it in the game** starts the emulator and plays it "
+         "in a running game. No card is built.\n\n"
+         "- **Stern Spike 2:** the game runs with your edits. The app starts the mode that "
+         "plays this sound, or plays it by itself when no mode is known for it.\n"
+         "- **Stern Spike 3 and the other makers:** the app starts a ball and plays "
+         "this file over the game.\n"
+         "- **The message on the Emulate tab** says what is playing, or why it "
+         "could not be played."),
         ("Clearing and undo",
          "Your picks are saved in the project folder itself, so they survive "
          "closing the app and changing the card. They never vanish on their own.\n\n"
@@ -606,6 +615,15 @@ HELP_CONTENT = {
          "([more](#random-clips)) |\n"
          "| Remove / revert | drops a pick, or puts back a file a build changed "
          "([more](#clearing-and-undoing)) |"),
+        ("See it in the game",
+         "Right-click a slot > **See it in the game** starts the emulator and plays it "
+         "in a running game. No card is built.\n\n"
+         "- **Stern Spike 2:** the game runs with your edits. The app starts the mode that "
+         "plays this clip, or plays it by itself when no mode is known for it.\n"
+         "- **Stern Spike 3 and the other makers:** the app starts a ball and plays "
+         "this file over the game.\n"
+         "- **The message on the Emulate tab** says what is playing, or why it "
+         "could not be played."),
         ("Clearing and undoing",
          "Right-click a slot, or a selection (Shift-click a range, Ctrl-click to add), "
          "to drop picks. **Clear replacements…** (More menu, the ⋯ button at the top) "
@@ -1181,6 +1199,15 @@ HELP_CONTENT = {
             "from another font) can stand in when the real file isn't in the folder. "
             "Nothing changes until **Use these files**.",
         ]),
+        ("See it in the game",
+         "Right-click a picture > **See it in the game** starts the emulator and plays it "
+         "in a running game. No card is built.\n\n"
+         "- **Stern Spike 2:** the game runs with your edits. The app starts the mode that "
+         "shows this picture.\n"
+         "- **Stern Spike 3 and the other makers:** the app starts a ball and plays "
+         "this file over the game.\n"
+         "- **The message on the Emulate tab** says what is playing, or why it "
+         "could not be played."),
         ("Clearing and undo", [
             "Your picks are saved in the project folder itself, so they survive "
             "closing the app (even with another card picked on Extract) and never "

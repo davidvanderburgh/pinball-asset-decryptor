@@ -72,6 +72,24 @@ nothing; one that isn't gets an amber notice naming each missing piece.
 - **Use the extracted card** and **Use the last build** switch back to the
   project's own cards.
 
+### Hear or see one replacement in the game
+
+Right-click a sound, clip or picture on the Audio, Video or Images tab and
+pick **See it in the game**. The app opens the Emulate tab, starts the game
+and brings it up. No card is built.
+
+- **Stern Spike 2.** The game runs with your edits. The app starts the mode
+  that uses the file. A sound or clip no mode is known for is played by
+  itself. A picture no mode is known for can't be shown, and the menu says
+  so.
+- **Stern Spike 3, Jersey Jack, Barrels of Fun, Spooky, American Pinball,
+  Pinball Brothers and Dutch Pinball.** The app starts a ball and plays your
+  file over the game. The rest of the game is as it was on the card.
+- **A run you started yourself is left alone.** The message on the Emulate
+  tab asks you to stop it first when it can't be used.
+- **Some games can't do it yet.** The menu row is grey, or the message says
+  why.
+
 ### Run your edits without building a card
 
 Tick **Apply my replaced assets on top, without rebuilding the card**, and

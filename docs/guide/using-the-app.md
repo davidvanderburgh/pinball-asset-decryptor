@@ -499,6 +499,9 @@ These work on the Audio, Video and Images tabs.
 - **Select several rows** (Shift-click a range, Ctrl-click to add) and
   right-click to drop or revert them together. Sort by **Replacement** to
   see your picks side by side.
+- **See it in the game** (right-click a sound, clip or picture) starts the
+  emulator and plays it in a running game. No card is built. See
+  [Hear or see one replacement in the game](emulate.md#hear-or-see-one-replacement-in-the-game).
 - **Clear replacements…** drops every pick on the tab. A slot a build or an
   emulator Start already wrote gets the card's own file back too.
 - **Clear replacements identical to the original…** (Images tab, More

@@ -582,6 +582,7 @@ def test_the_footer_bar_takes_tenths_and_shows_whole_percent():
     from pinball_decryptor.webui import window
     got = []
     w = window.WebWindow.__new__(window.WebWindow)
+    w.cb = {}                                           # no app listening for the taskbar button (PAD-2291)
     w._set_footer = lambda **kw: got.append(kw)
     w.set_status = lambda text: None
     w.set_progress(573, 1000)

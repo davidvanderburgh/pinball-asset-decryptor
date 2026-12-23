@@ -278,6 +278,9 @@ class _NoteStub:
     def _m_seen_preview(self, rel):
         return None                       # no emulator record of clips (PAD-827)
 
+    def _sh_publish(self):
+        pass                              # no Sharpen with AI row (PAD-2290)
+
     def _mfr_key(self):
         return "stern"
 

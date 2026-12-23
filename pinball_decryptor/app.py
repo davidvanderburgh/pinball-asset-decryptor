@@ -14,7 +14,7 @@ from .core import build_output, build_queue, desktop, modpack, update_slots, upd
 from .core.atomic_file import write_json_atomic
 from .core.config import APP_NAME, SETTINGS_FILE
 from .core.extract_source import write_extract_source
-from .core.messages import (DoneMsg, LinkMsg, LogLineMsg, LogMsg, PhaseMsg,
+from .core.messages import (CardMsg, DoneMsg, LinkMsg, LogLineMsg, LogMsg, PhaseMsg,
                             PrereqMsg, ProgressMsg, StepMsg, UiCallMsg)
 from .core.prereqs import check_prerequisite, probes_wsl
 from .core.registry import all_manufacturers, get_manufacturer, load_plugins
@@ -297,7 +297,7 @@ class App:
         # apps) under the plain name "ffmpeg" on PATH before anything probes
         # for it -- so the per-plugin ffmpeg finders (some verbatim-upstream,
         # uneditable) and the `ffmpeg -version` prerequisite checks all resolve
-        # it without a system install.  No-op when a real ffmpeg is on PATH.
+        # it without a system install.  No-op when the one on PATH can write .ogg.
         from .core.audio import ensure_bundled_ffmpeg_on_path
         ensure_bundled_ffmpeg_on_path()
 
@@ -928,6 +928,8 @@ class App:
                         self.window.update_log_line(msg.key, msg.text, msg.level)
                     elif isinstance(msg, StepMsg):
                         self.window.set_step(msg.no, msg.of, msg.label, msg.pct, mode=self._active_mode)
+                    elif isinstance(msg, CardMsg):
+                        self.window.set_card(msg.card)
                     elif isinstance(msg, DoneMsg):
                         self._job_done(msg.success, msg.summary)
                     elif isinstance(msg, UiCallMsg):
@@ -2084,12 +2086,18 @@ class App:
         ``set_step_cb`` by :meth:`_wire_pipeline`)."""
         self.msg_queue.put(StepMsg(no, of, label, pct))
 
+    def _post_card(self, card):
+        """Thread-safe poster for the picture of the card a run fills in (core/card_map.py)."""
+        self.msg_queue.put(CardMsg(card))
+
     def _wire_pipeline(self, pipeline):
         """The optional hooks a BasePipeline takes (non-BasePipeline plugins, e.g. JJP, lack them)."""
         if hasattr(pipeline, "set_log_line_cb"):
             pipeline.set_log_line_cb(self._post_log_line)
         if hasattr(pipeline, "set_step_cb"):
             pipeline.set_step_cb(self._post_step)
+        if hasattr(pipeline, "set_card_cb"):
+            pipeline.set_card_cb(self._post_card)
 
     # -- a running Extract the tabs can already use (PAD-2280) ----------
     def _extract_feed(self, folder, done_cb, restore=None):
@@ -3526,6 +3534,7 @@ class App:
             self._flash_run_active = False
             self.window.set_running(False, mode="write")
             raise
+        self._wire_pipeline(self.pipeline)
         run = self.pipeline.run
         if not menu_only:
             # PAD-1588: a card written whole loses the machine's settings, audits and high scores; a machine running
@@ -3623,6 +3632,7 @@ class App:
         log_cb, phase_cb, progress_cb, done_cb = self._make_callbacks()
         self.pipeline = mfr.make_read_card_pipeline(
             device_path, image_path, log_cb, phase_cb, progress_cb, done_cb)
+        self._wire_pipeline(self.pipeline)
         threading.Thread(target=self.pipeline.run, daemon=True).start()
 
     # ------------------------------------------------------------------
@@ -7107,6 +7117,7 @@ class App:
             self.window.append_log("PAD could not put the game's name on this build.", "error")
 
     def _on_done(self, success, summary):
+        self.window.end_card(success and not self._cancel_requested)
         if not success:
             try:
                 self._show_failed_prereqs(summary)

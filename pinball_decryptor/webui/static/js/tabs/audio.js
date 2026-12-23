@@ -1029,7 +1029,6 @@ export default function AudioTab() {
   const [eqData, setEqData] = useState(null);
   const [voice, setVoice] = useState(null);       // PAD-2284: the Voice studio's data
   const [say, setSay] = useState(null);           // PAD-2335: the data of "Speak the lines"
-  const [cut, setCut] = useState(null);           // PAD-2313: Use part of a song's data
   const [adv, setAdv] = useState(null);
   const [bal, setBal] = useState(null);           // PAD-1916: the Auto loudness balancing window's data
   const openBal = async () => { const d = await call("audio.balance_open"); if (d) setBal(d); };
@@ -1073,6 +1072,7 @@ export default function AudioTab() {
   // select_tab stops every preview, but its "audio_stop" can land after this
   // page has unmounted, and the players outlive it
   useEffect(() => () => stopAll(), []);
+  useEffect(() => { if (s.song_cut) stopAll(); }, [!s.song_cut]);
 
   const select = (next) => {
     const ordered = byIndex(next, index);
@@ -1151,7 +1151,6 @@ export default function AudioTab() {
     if (res && res.open === "props" && res.data) setProps(res.data);
     if (res && res.open === "shots" && res.data) setShotsWin(res.data);
     if (res && res.open === "voice" && res.data) { stopAll(); setVoice(res.data); }
-    if (res && res.open === "cut" && res.data) { stopAll(); setCut(res.data); }
   };
   const onContext = async (r, i, e) => {
     if (!r || r.g) return;
@@ -1313,7 +1312,7 @@ export default function AudioTab() {
     <${Button} size="sm" disabled=${!cur || !selRel} title=${T.voice}
       onClick=${async () => { const d = await call("audio.voice_open", selRel); if (d) { stopAll(); setVoice(d); } }}>Voice studio…<//>
     <${Button} size="sm" disabled=${!cur || !selRel} title=${T.part}
-      onClick=${async () => { const d = await call("audio.cut_open", selRel); if (d) { stopAll(); setCut(d); } }}>Use part…<//>
+      onClick=${() => call("audio.cut_open", selRel)}>Use part…<//>
     ${cur && cur.built ? html`<${Button} size="sm" kind="ghost" icon="undo" title=${T.paneRevert} onClick=${() => call("audio.remove_selected")}>Revert<//>`
       : cur && cur.assigned ? html`<${Button} size="sm" kind="ghost" title=${T.paneRemove} onClick=${() => call("audio.remove_selected")}>Remove<//>` : null}
     <${Button} size="sm" kind="ghost" disabled=${!s.eq_enabled} title=${s.eq_enabled ? T.eq : (s.eq_why || T.eq)}
@@ -1416,7 +1415,7 @@ export default function AudioTab() {
     <//>
     ${props ? html`<${PropsModal} data=${props} onClose=${() => setProps(null)} />` : null}
     ${eqData ? html`<${EqModal} data=${eqData} s=${s} onClose=${() => setEqData(null)} />` : null}
-    ${cut ? html`<${SongCutModal} key=${cut.rel} data=${cut} v=${s.cut} onClose=${() => setCut(null)} />` : null}
+    ${s.song_cut ? html`<${SongCutModal} key=${s.song_cut.rel} v=${s.song_cut} />` : null}
     ${voice ? html`<${VoiceModal} data=${voice} v=${s.voice} onClose=${() => setVoice(null)} />` : null}
     <${TranslateModal} ns="audio" />
     ${say ? html`<${SayModal} data=${say} v=${s.vsay} onClose=${() => setSay(null)} />` : null}

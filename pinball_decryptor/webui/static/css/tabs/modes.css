@@ -323,8 +323,15 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-vt-row > * { min-width: 0; }
 .bk-vt-in { display: flex; flex-wrap: wrap; gap: 2px 12px; overflow-wrap: anywhere; }
 .bk-vt-in .warn { color: var(--warn); }
+/* PAD-2338: watching the mode run. The strip stays in sight while its scripts scroll. */
+.bk-watch { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px;
+  background: var(--panel-2, var(--panel)); border: 1px solid #46d16088; }
+.bk-watch.paused { border-color: var(--accent); }
+.bk [data-bk-held], .bk[data-bk-held] { outline: 3px solid #ffd21f; outline-offset: 2px; scroll-margin: 60px 0; }
+.bk-now { font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .bk-scripts { display: flex; flex-direction: column; gap: 14px; }
-.bk-newscript { padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: 8px; }
+.bk-newscript { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: 8px; }
+.bk-newscript .bk-add { align-self: center; margin-top: 0; }
 .bk-newscript.over { border: 1px solid var(--accent); color: var(--ink); }
 
 /* the blocks: Scratch's idea, the app's type. White words on a solid colour read in both themes. */

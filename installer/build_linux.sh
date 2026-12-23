@@ -389,6 +389,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.portwifi" \
     --hidden-import "pinball_decryptor.plugins.stern.handicap" \
     --hidden-import "pinball_decryptor.plugins.stern.accessibility" \
+    --hidden-import "pinball_decryptor.plugins.stern.captions" \
     --hidden-import "pinball_decryptor.plugins.stern.audio_profiles" \
     --hidden-import "pinball_decryptor.plugins.stern.theme_readback" \
     --hidden-import "pinball_decryptor.plugins.stern.theme_file" \
@@ -451,6 +452,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.ret_use" \
     --hidden-import "pinball_decryptor.plugins.stern.retheme_modes" \
     --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
+    --hidden-import "pinball_decryptor.plugins.stern.block_watch" \
+    --hidden-import "pinball_decryptor.plugins.stern.kept_sounds" \
     --collect-all "unicorn" \
     --collect-all "capstone" \
     --collect-all "numpy" \

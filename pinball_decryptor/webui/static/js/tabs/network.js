@@ -647,6 +647,8 @@ function GameHistory({ n, off }) {
     </table></div>` : null}
     <div class="row">
       <${Button} disabled=${off} onClick=${() => call("network.history_collect")}>Collect now<//>
+      <${Button} disabled=${!n.address} onClick=${() => call("network.stats_open")}
+        title="Opens the Play statistics tab for this machine: shots made and missed, scores and players.">Play statistics<//>
       <${Button} disabled=${n.running || !n.address} onClick=${() => call("network.open_check", "history")}
         title="Looks for faults in the games this computer collected, and says whether each is most likely PAD's software, the game or the machine.">Check these games<//>
       <${Button} disabled=${!n.address} onClick=${() => call("network.history_open")}>Show the files<//>

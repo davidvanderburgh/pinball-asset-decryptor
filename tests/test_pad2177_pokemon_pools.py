@@ -580,9 +580,9 @@ def test_an_only_card_still_adds_the_species_on_its_first_tick():
     assert "dex_slots();" in hand and "if (!started)" in hand
     start = _section(src, "static void pad_mode_start(void)", "\n}\n")
     gate = _section(start, 'say("armed: %s%s', "        return;\n    }\n")
-    assert "dex_wanted()) && !hook(fn(\"tick\"), on_hand_tick)" in gate
+    assert "dex_wanted() || icn.on)\n            && !hook(fn(\"tick\"), on_hand_tick)" in gate
     after = _section(start, "if (!insider_arm())", "saved_arm();")
-    assert "dex_wanted() && !hook(fn(\"tick\"), on_hand_tick)" in after
+    assert "(dex_wanted() || icn.on) && !hook(fn(\"tick\"), on_hand_tick)" in after
     assert "static int dex_wanted(void) { return 0; }" in src
 
 

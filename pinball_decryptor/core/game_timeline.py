@@ -224,6 +224,17 @@ def games(bundle):
     return out
 
 
+def key_of_file(found, name):
+    """The key, among *found* (:func:`games`), of the game history file *name* holds: one run of the machine can
+    hold many games, each in its own file, named by the second the file was begun."""
+    m = FR.HISTORY_NAME.match(name or "")
+    timed = [g for g in found if g["source"] == "flight" and g["started"] > 1000000000]
+    if not m or not timed:
+        return ""
+    unix = int(name.split("-")[0])
+    return min(timed, key=lambda g: abs(g["started"] - unix))["key"]
+
+
 def _title(session):
     t, v = FR.game_name(session)
     return ("%s %s" % (t, v)) if t else session.title
@@ -425,6 +436,8 @@ def _mark(ev, e, t, modes, refused, crashes, balls, players, scores):
     elif n == 11:
         players.add(e.id)
         ev.add(t, "mark", "Player %d" % e.id if e.id else "Player", "player %d up" % e.id if e.id else "player up")
+    elif n == FR.MARK_PLAYER:
+        ev.add(t, "mark", "Player %d" % e.id, FR.player_said(e))
     else:
         what = FR.MARKS.get(n, "mark %d" % n)
         ev.add(t, "mark", "Game", what + (" " + e.text if e.text else ""))
@@ -711,6 +724,25 @@ def _names_file(title):
                         + ".json")
 
 
+def tables_for(title):
+    """A folder with *title*'s emulator tables this computer can read, or '': those of an emulator game running now,
+    else any the emulator left in PAD-Runtime (``wsl -l --running`` reads empty from some processes, so the tables
+    are just tried)."""
+    from . import machine_health, wsl_disk
+    try:
+        d = machine_health.tables_dir(title)
+        if d or not title:
+            return d
+        if "pad-runtime" in (wsl_disk._lxss_names() or ()):
+            for r in RIG_ROOTS:
+                d = machine_health._win_path("PAD-Runtime", r + "/dump/tables/" + title)
+                if os.path.isfile(os.path.join(d, "switch_list.txt")):
+                    return d
+    except Exception:                                  # noqa: BLE001 - names and pictures are a nicety
+        pass
+    return ""
+
+
 def names_for(title):
     """*title*'s switch and coil names (flight_record.names): from an emulator game running now, else the copy this
     computer kept the last time it found them, else the emulator's tables in PAD-Runtime when it is installed
@@ -734,16 +766,9 @@ def names_for(title):
                     for k in ("switch", "coil")}
         except (OSError, ValueError, AttributeError):
             pass
-        try:
-            from . import wsl_disk
-            if "pad-runtime" in (wsl_disk._lxss_names() or ()):
-                for r in RIG_ROOTS:
-                    d = machine_health._win_path("PAD-Runtime", r + "/dump/tables/" + title)
-                    if os.path.isfile(os.path.join(d, "switch_list.txt")):
-                        names = FR.names(d)
-                        break
-        except Exception:                              # noqa: BLE001
-            pass
+        d = tables_for(title)
+        if d:
+            names = FR.names(d)
     if names["switch"]:
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)

@@ -7792,6 +7792,24 @@ as on Spike 2; spike3_modes.wifi_wanted puts it on the card. A title with no Spi
 have it: no runtime reaches its game. Proven on the Spike 3 emulator (Pokemon LE 0.88, Walking Dead Remastered LE
 0.92): a phone's code handed to the wrapped store is kept in Stern's layout.
 
+## The Insider Connected notice (PAD-2389)
+
+A card whose scores stay off Insider Connected says so on the power-up splash, and says why. A Write (and the emulator's
+staging) puts `icnotice.cfg` and its font, `icnotice.padgfx`, beside the runtime:
+
+    only                          a card with nothing else for the runtime (Offline Insider alone)
+    gfx icnotice.padgfx           the font
+    <when> title|text|why <words> one line on the glass, already wrapped to the panel
+
+`<when>` names the case the line is for: `every` (every game is held back), `row` (held back while CO-OP PLAY is On),
+`game` (only co-op and team games are) and `offline` (Offline Insider answers the game). The card carries each one it could
+need; `icn_pick` reads the live score gate at the first tick and picks one, or none. So a card whose gate never went in,
+or whose CO-OP PLAY is Off, shows nothing. The panel comes off after 15 seconds, at Start, when a game starts, or when
+another screen is drawn. `mode.log` says which case it was (`insider notice: ...`).
+
+The words are `core/ic_notice.py`'s, the files `plugins/stern/ic_notice.py`'s. Spike 3 reads the same two files from
+`/games/pad/padmode/`.
+
 ## Prolonged Competition (PAD-1041)
 
 Venom and Dungeons & Dragons offer **COMPETITION GAME PLAY UNTIL POWERED OFF** on their start menu (CHOOSE YOUR MODE OF
@@ -8442,6 +8460,25 @@ fixed amount of work a step. Two things to know:
 
 `tests/test_video_mode_rules.py::test_the_step_hook_runs_a_makers_own_c` builds the example above with the engine
 and plays it.
+
+## Who is playing (PAD-2341)
+
+The app's Play statistics tab keeps each player's shots and scores apart, so the flight recorder writes down who the
+players are. Nothing to call: the runtime does it on every card that carries modes. Each name is a `P` text, then
+`MARK` 16 with id = the player (1 to 4) and a = where the name comes from:
+
+| a | The text | When |
+|---|---|---|
+| 0 | the Insider Connected login, 32 hex digits | at the game's start, or when the login comes in during the game |
+| 1 | the initials entered for a high score | after the game over |
+| 2 | the login's own name | not written yet: the game keeps no copy of it at an address we know |
+
+The logins are read from the game's user manager (the `users` line saved progress uses; a card without saved progress
+gets a `saved.cfg` with only that line). The initials come from the HIGHEST SCORES table: an entry that holds a player's
+final score and wasn't there before the game is that player's. Two players with the same score are told apart by order.
+
+The names stay in the recordings on the machine and on the computer that collects them. The score feed and the crash
+report don't carry them.
 
 ## Crash records (PAD-1788)
 

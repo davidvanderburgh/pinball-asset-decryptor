@@ -243,6 +243,19 @@ def detect_video_info(path):
     return info
 
 
+#: how many ffprobes :func:`probe_ahead` runs at once
+_PROBE_WORKERS = min(8, max(2, (os.cpu_count() or 2) // 2))
+
+
+def probe_ahead(paths):
+    """Probe *paths* side by side, so :func:`detect_video_info` then answers
+    each from its memo (PAD-2327: a project with 360 clips spent 30 s on one
+    ffprobe after another before its build could begin).  Only the time
+    changes: a clip that couldn't be probed here is probed again there."""
+    from . import side_by_side
+    side_by_side.ahead(detect_video_info, paths, _PROBE_WORKERS, "probe-ahead")
+
+
 #: :func:`detect_video_info`'s answers, ``{(path, size, mtime_ns, prober):
 #: VideoInfo or None}``; callers get a copy, since some adjust what they get
 _PROBE_MEMO: dict = {}

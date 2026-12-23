@@ -333,7 +333,8 @@ def test_the_runtime_runs_them_without_the_score_gate():
     assert "acc_ball_end();" in _lift(rt, "static void on_ball_end(pm_reg *r)")
     assert "acc_tick();" in _lift(rt, "static void on_tick(pm_reg *r)")
     assert "acc_tick();" in _lift(rt, "static void on_hand_tick(pm_reg *r)")
-    assert "spk_lookup(r)" in _lift(rt, "static void on_sound_lookup(pm_reg *r)")
+    assert "sound_lookup_ours(r);" in _lift(rt, "static void on_sound_lookup(pm_reg *r)")
+    assert "spk_lookup(r)" in _lift(rt, "static void sound_lookup_ours(pm_reg *r)\n")
 
 
 def test_the_playfield_window_previews_and_stands_down(tmp_path, monkeypatch):

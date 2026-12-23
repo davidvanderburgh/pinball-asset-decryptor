@@ -32,10 +32,13 @@ A card we can't unlock still detects and reports cleanly.
 
 from __future__ import annotations
 
+import copy
 import os
 import shutil
 import re
+import threading
 
+from ...core.ordered_threads import OrderedThreads
 from ...core.pipeline_base import BasePipeline, PipelineError
 from . import spike3
 from . import spike3_sound
@@ -463,10 +466,20 @@ class Spike3ExtractPipeline(BasePipeline):
         return self._summary(counts)
 
     def _extract_project(self, reader):
+        """:meth:`_extract_stages`; however they end, nothing still writes
+        into the project folder afterwards."""
+        background = []
+        try:
+            return self._extract_stages(reader, background)
+        finally:
+            for run in background:
+                run.finish()
+
+    def _extract_stages(self, reader, background):
         """The Spike 2 extractors over the decrypted games volume, then the
-        sounds.  Returns the per-category counts for the summary."""
+        sounds.  Returns the per-category counts for the summary.  What runs
+        beside them is added to *background*."""
         from . import engine
-        import threading
         import time
         out, feed = self.output_dir, self.feed
         log, cancel = self._log, (lambda: self._cancelled)
@@ -499,6 +512,17 @@ class Spike3ExtractPipeline(BasePipeline):
             packs = [(p, spike3_godot.node_reader(reader, n))
                      for p, n in step("Godot pack search",
                                       spike3_godot.card_packs, reader) or ()]
+        project = None
+        if self._want("godot"):
+            # PAD-2090: the Godot game as a project the Godot editor opens,
+            # made beside the stages below (PAD-2325)
+            from . import spike3_godot_project
+            project = step("Godot project", spike3_godot_project.start_projects,
+                           packs, out, log=log, progress=prog, cancel=cancel)
+            if project:
+                background.append(project)
+            counts["godot"] = 0
+            self._check_cancel()
         if self._want("video"):
             self._set_phase(2)
             log("Scanning for video assets...", "info")
@@ -533,13 +557,6 @@ class Spike3ExtractPipeline(BasePipeline):
             counts["images"] += got[0]
             counts["video"] += got[1]
             self._check_cancel()
-        if self._want("godot"):
-            # PAD-2090: the Godot game as a project the Godot editor opens
-            from . import spike3_godot_project
-            counts["godot"] = step(
-                "Godot project", spike3_godot_project.extract_projects, packs,
-                out, log=log, progress=prog, cancel=cancel) or 0
-            self._check_cancel()
         if self._want("scenes"):
             self._set_phase(4)
             step("Scene-texture extraction", engine.extract_scene_textures,
@@ -566,6 +583,10 @@ class Spike3ExtractPipeline(BasePipeline):
         if sounds:
             self._set_phase(5)
             counts["audio"], counts["seconds"] = sounds.write_all()
+        if project:
+            counts["godot"] = step("Godot project", project.result, prog,
+                                   cancel) or 0
+            self._check_cancel()
         return counts
 
     def _extract_sounds(self, reader):
@@ -579,14 +600,16 @@ class Spike3ExtractPipeline(BasePipeline):
 
 class _CardSounds:
     """The card's sounds, listed and named from their containers' headers
-    before any is written (PAD-2280), then read straight off the volume one by
-    one.  Each container goes to its project folder (spike3_write's
+    before any is written (PAD-2280), then read straight off the volume and
+    written on threads (PAD-2325).  Each container goes to its project folder (spike3_write's
     :func:`.spike3_write.sound_dir`): ``audio/`` for the game's own, its music
     banks beside them as ``music_catNN_NNNN.wav``."""
 
     def __init__(self, pipe, reader):
         from . import spike3_modes, spike3_write
         self.pipe, self.reader = pipe, reader
+        self.written = 0
+        self._local = threading.local()     # each thread's own .reader
         self.conts = []             # [{"path", "node", "folder", "records"}]
         self.todo = {}              # {rel: (container, record)}
         for card_path, node, folder, stem in spike3_write.project_sound_dirs(
@@ -644,12 +667,26 @@ class _CardSounds:
         return [(rel, r.duration_s, 44 + r.body_bytes)
                 for rel, (_cont, r) in self.todo.items()]
 
-    def write(self, rel):
-        cont, r = self.todo.pop(rel)
+    def _save(self, rel, cont, r, read_range):
+        """One sound off the card into its WAV; which one, for :meth:`_landed`."""
         out = os.path.join(self.pipe.output_dir, *rel.split("/"))
-        spike3_sound.write_pcm(out + ".part", r, self.reader.read_range(
+        spike3_sound.write_pcm(out + ".part", r, read_range(
             cont["node"], r.offset, r.body_bytes))
         os.replace(out + ".part", out)
+        return rel, cont
+
+    def _save_on_thread(self, rel, cont, r):
+        """:meth:`_save` through this thread's own view of the volume."""
+        own = getattr(self._local, "reader", None)
+        if own is None:
+            own = copy.copy(self.reader)
+            own.f = self.reader.f.view()
+            self._local.reader = own
+        return self._save(rel, cont, r, own.read_range)
+
+    def _landed(self, saved):
+        rel, cont = saved
+        self.written += 1
         self.pipe.feed.landed(rel, final=True)
         cont["left"] -= 1
         if not cont["left"]:
@@ -667,17 +704,29 @@ class _CardSounds:
             rel = self.pipe.feed.next_wanted(self.todo)
             if rel is None:
                 return
-            self.write(rel)
+            self._landed(self._save(rel, *self.todo.pop(rel),
+                                    self.reader.read_range))
 
     def write_all(self):
-        while self.todo:
-            self.pipe._check_cancel()
-            self.write(self.pipe.feed.next_wanted(self.todo)
+        def landed(saved):
+            self._landed(saved)
+            if self.written == self.total or self.written % 25 == 0:
+                self.pipe._progress(self.written, self.total, "Sounds: %d/%d"
+                                    % (self.written, self.total))
+        # made here, before a thread needs it (the volume's lock with it)
+        threaded = hasattr(getattr(self.reader, "f", None), "view")
+        if threaded:
+            self.reader.f.view()
+        with OrderedThreads() as pool:
+            while self.todo:
+                self.pipe._check_cancel()
+                rel = (self.pipe.feed.next_wanted(self.todo)
                        or next(iter(self.todo)))
-            done = self.total - len(self.todo)
-            if not self.todo or done % 25 == 0:
-                self.pipe._progress(done, self.total, "Sounds: %d/%d"
-                                    % (done, self.total))
+                job = (rel, *self.todo.pop(rel))
+                if threaded:
+                    pool.submit(self._save_on_thread, *job, done=landed)
+                else:
+                    landed(self._save(*job, self.reader.read_range))
         return (sum(len(c["records"]) for c in self.conts),
                 sum(r.duration_s for c in self.conts for r in c["records"]))
 

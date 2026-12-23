@@ -80,10 +80,11 @@ def forget(path):
         _save(data)
 
 
-def card_sha256(path, progress=None):
+def card_sha256(path, progress=None, cancel=None):
     """The sha256 of the whole file at *path* (hex), from the cache when the file is
     unchanged; ``None`` when it is not a readable regular file.  *progress(done, total)*
-    is called as it reads.  Reads the whole file: call off the UI thread."""
+    is called as it reads; ``None`` too once *cancel()* says so.  Reads the whole file: call
+    off the UI thread."""
     if not path or not os.path.isfile(path):
         return None
     got = cached(path)
@@ -95,6 +96,8 @@ def card_sha256(path, progress=None):
     try:
         with open(path, "rb") as f:
             while True:
+                if cancel is not None and cancel():
+                    return None
                 block = f.read(_CHUNK)
                 if not block:
                     break

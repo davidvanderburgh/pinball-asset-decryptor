@@ -425,6 +425,226 @@ class _SparseWriter:
         self.f.close()
 
 
+# PAD-2327: a big copy on Windows goes around the file cache.  Written 64 KB
+# at a time through the cache, a 17 GB card took 60 to 80 s of a build and
+# slowed everything else the build was reading and working out meanwhile; the
+# same card in big uncached pieces takes about 40, and leaves nothing unwritten
+# behind it for other writes to wait on (what FLUSH_EVERY is for below).
+
+#: Copies with less data than this go through the cache, which is quicker.
+DIRECT_MIN = 256 << 20
+#: How many pieces are on their way at once, and how big each is.
+DIRECT_THREADS = 3
+DIRECT_CHUNK = 8 << 20
+#: Uncached reads and writes start and end on a multiple of this.
+DIRECT_ALIGN = 4096
+#: Windows errors that mean "not this way", not "the drive is broken": invalid
+#: function, not supported, invalid parameter
+_NOT_DIRECT = (1, 50, 87)
+
+
+class _NoDirect(Exception):
+    """This copy can't go around the cache; copy it the ordinary way."""
+
+
+class _DirectFile:
+    """A file on Windows opened around the file cache (``FILE_FLAG_NO_BUFFERING``);
+    offsets, lengths and buffers must be aligned."""
+
+    def __init__(self, path, writable=False):
+        from ctypes import wintypes as w
+
+        class Overlapped(ctypes.Structure):
+            _fields_ = [("a", ctypes.c_void_p), ("b", ctypes.c_void_p),
+                        ("lo", w.DWORD), ("hi", w.DWORD), ("ev", w.HANDLE)]
+
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateFileW.restype = w.HANDLE
+        k.CreateFileW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID,
+                                  w.DWORD, w.DWORD, w.HANDLE]
+        k.CloseHandle.argtypes = [w.HANDLE]
+        for fn in (k.ReadFile, k.WriteFile):
+            fn.argtypes = [w.HANDLE, ctypes.c_void_p, w.DWORD,
+                           ctypes.POINTER(w.DWORD), ctypes.POINTER(Overlapped)]
+        self._k, self._ov, self._dword = k, Overlapped, w.DWORD
+        self.path = path
+        # share everything; open what is there; no buffering
+        self.h = k.CreateFileW(os.path.abspath(path),
+                               0xC0000000 if writable else 0x80000000,
+                               7, None, 3, 0x20000000, None)
+        if self.h in (None, w.HANDLE(-1).value):
+            self.h = None
+            raise _NoDirect("error %d" % ctypes.get_last_error())
+
+    def _io(self, fn, addr, n, off):
+        ov = self._ov(lo=off & 0xFFFFFFFF, hi=off >> 32)
+        got = self._dword(0)
+        if not fn(self.h, addr, n, ctypes.byref(got), ctypes.byref(ov)):
+            code = ctypes.get_last_error()
+            if code in _NOT_DIRECT:
+                raise _NoDirect("error %d" % code)
+            e = ctypes.WinError(code)
+            e.filename = self.path
+            raise e
+        if got.value != n:
+            raise OSError("%s: %d of %d bytes at %d" % (self.path, got.value,
+                                                        n, off))
+
+    def read(self, addr, n, off):
+        self._io(self._k.ReadFile, addr, n, off)
+
+    def write(self, addr, n, off):
+        self._io(self._k.WriteFile, addr, n, off)
+
+    def close(self):
+        if self.h is not None:
+            self._k.CloseHandle(self.h)
+            self.h = None
+
+
+def _direct_pieces(ranges, end):
+    """*ranges* below *end* as ``[(offset, length)]`` pieces of at most
+    DIRECT_CHUNK, each starting and ending on a multiple of BLOCK (or at
+    *end*), none overlapping: two writers never share a block."""
+    pieces = []
+    at = 0
+    for off, n in ranges:
+        a = max(at, off // BLOCK * BLOCK)
+        b = min(end, -(-(off + n) // BLOCK) * BLOCK)
+        while a < b:
+            c = min(b, (a // DIRECT_CHUNK + 1) * DIRECT_CHUNK)
+            pieces.append((a, c - a))
+            a = c
+        at = max(at, b)
+    return pieces
+
+
+def _direct_copy(src, dst, ranges, end, tell, cancel):
+    """Copy *ranges* of *src* (up to *end*, a multiple of DIRECT_ALIGN) into
+    the existing sparse file *dst* around the cache, leaving its zero blocks
+    holes.  ``tell(bytes)`` and *cancel* are called on the caller's thread.
+    Raises :class:`_NoDirect` when the drive won't have it."""
+    import mmap
+    import threading
+    pieces = _direct_pieces(ranges, end)
+    lock = threading.Condition()
+    state = {"next": 0, "done": 0, "live": 0, "err": None, "stop": False}
+
+    def work(rd_f, wr_f, buf):
+        addr = ctypes.addressof(ctypes.c_char.from_buffer(buf))
+        try:
+            while True:
+                with lock:
+                    if state["stop"] or state["next"] >= len(pieces):
+                        return
+                    off, n = pieces[state["next"]]
+                    state["next"] += 1
+                rd_f.read(addr, n, off)
+                first = None                # where the data being joined began
+                for i in range(0, n + BLOCK, BLOCK):
+                    j = min(i + BLOCK, n)
+                    data = i < n and (any(buf[i:i + 16])
+                                      or buf[i:j] != _ZERO_BLOCK[:j - i])
+                    if data and first is None:
+                        first = i
+                    elif not data and first is not None:
+                        last = min(i, n)
+                        wr_f.write(addr + first, last - first, off + first)
+                        first = None
+                with lock:
+                    state["done"] += n
+                    lock.notify_all()
+        except BaseException as e:          # noqa: BLE001 - raised by the caller
+            with lock:
+                state["err"] = state["err"] or e
+                state["stop"] = True
+        finally:
+            with lock:
+                state["live"] -= 1
+                lock.notify_all()
+
+    files, threads = [], []
+    try:
+        for _ in range(max(1, min(DIRECT_THREADS, len(pieces)))):
+            a = _DirectFile(src)
+            files.append(a)
+            b = _DirectFile(dst, writable=True)
+            files.append(b)
+            # an anonymous map starts on a page, which uncached I/O needs
+            threads.append(threading.Thread(
+                target=work, args=(a, b, mmap.mmap(-1, DIRECT_CHUNK)),
+                name="card-copy", daemon=True))
+        state["live"] = len(threads)
+        started = 0
+        try:
+            for t in threads:
+                t.start()
+                started += 1
+            while True:
+                with lock:
+                    if state["live"]:
+                        lock.wait(0.25)
+                    live, done = state["live"], state["done"]
+                if cancel:
+                    cancel()
+                tell(done)
+                if not live:
+                    break
+        finally:
+            with lock:
+                state["stop"] = True
+            for t in threads[:started]:
+                t.join()
+    finally:
+        for f in files:
+            f.close()
+    if state["err"] is not None:
+        raise state["err"]
+
+
+def direct_put(dst, puts):
+    """Write whole files into places in the existing file *dst* around the cache: *puts* is ``[(source, offset in
+    it, offset in dst, length)]``, places that never overlap; past a source's end the bytes are zeros. False when
+    that can't be done here (nothing says how much was written: write it all the ordinary way)."""
+    from . import side_by_side
+    if (sys.platform != "win32" or os.environ.get("PAD_COPY_DIRECT") == "0"
+            or sum(p[3] for p in puts) < DIRECT_MIN
+            or any(v % DIRECT_ALIGN for p in puts for v in p[2:])):
+        return False
+    pieces = [(src, a + i, b + i, min(DIRECT_CHUNK, n - i))
+              for src, a, b, n in puts for i in range(0, n, DIRECT_CHUNK)]
+
+    def lane(mine):
+        import mmap
+        buf = mmap.mmap(-1, DIRECT_CHUNK)       # starts on a page, which uncached I/O needs
+        addr = ctypes.addressof(ctypes.c_char.from_buffer(buf))
+        out = _DirectFile(dst, writable=True)
+        try:
+            for src, a, b, n in mine:
+                with open(src, "rb") as f:
+                    f.seek(a)
+                    data = f.read(n)
+                buf[:n] = data + bytes(n - len(data))
+                out.write(addr, n, b)
+        finally:
+            out.close()
+
+    try:
+        side_by_side.each(lane, [pieces[i::DIRECT_THREADS] for i in range(DIRECT_THREADS)],
+                          DIRECT_THREADS, "card-put")
+    except _NoDirect:
+        return False
+    return True
+
+
+def _direct_wanted(ranges, sparse):
+    """Copy around the cache?  On Windows, a copy worth it, onto a drive with
+    holes; ``PAD_COPY_DIRECT=0`` says no."""
+    return (sys.platform == "win32" and sparse
+            and os.environ.get("PAD_COPY_DIRECT") != "0"
+            and sum(n for _o, n in ranges) >= DIRECT_MIN)
+
+
 def sparse_copy(src, dst, *, progress=None, cancel=None):
     """Copy image *src* to a new sparse file *dst*: only *src*'s allocated
     ranges are read, and only blocks with data are written.  *progress* is
@@ -439,6 +659,23 @@ def sparse_copy(src, dst, *, progress=None, cancel=None):
             ranges = allocated_ranges(fi, size)
             covered = 0
             hole_bytes = size - sum(n for _o, n in ranges)
+
+            def tell(done):
+                if progress:
+                    progress(min(size, done + hole_bytes
+                                 * done // max(size - hole_bytes, 1)), size)
+
+            if _direct_wanted(ranges, w.sparse):
+                end = size // DIRECT_ALIGN * DIRECT_ALIGN
+                try:
+                    _direct_copy(src, dst, ranges, end, tell, cancel)
+                except _NoDirect:
+                    pass                    # all of it again, the ordinary way
+                else:
+                    written = sum(max(0, min(o + n, end) - o)
+                                  for o, n in ranges)
+                    covered = written
+                    ranges = [(end, size - end)] if end < size else []
             for off, n in ranges:
                 fi.seek(off)
                 pos = off
@@ -457,10 +694,7 @@ def sparse_copy(src, dst, *, progress=None, cancel=None):
                         unflushed = 0
                     pos += len(b)
                     covered += len(b)
-                    if progress:
-                        progress(min(size, covered + hole_bytes
-                                     * covered // max(size - hole_bytes, 1)),
-                                 size)
+                    tell(covered)
         if not w.sparse:
             # a drive without holes: the gaps have to be real zeros
             w.f.truncate(size)

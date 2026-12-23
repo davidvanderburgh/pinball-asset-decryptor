@@ -265,7 +265,9 @@ class _BasePipeline(HasFeed):
                 f"'{_mac_gdre_binary()}' --headless "
             )
         # Linux / WSL: needs xvfb for headless display
+        from ...core.gdre_linux import WSL_PATH
         return (
+            (WSL_PATH if _platform() == "win32" else "") +
             "DISPLAY= WAYLAND_DISPLAY= "
             "GODOT_SILENCE_ROOT_WARNING=1 "
             "LD_LIBRARY_PATH=/opt/gdre_tools "

@@ -132,8 +132,8 @@ class PhoneHost:
             self._drawn = link, qr.svg_path(link) if link else None
         return self._drawn[1]
 
-    def publish(self):
-        """What the Phone page in the app draws."""
+    def publish(self, menu=True):
+        """What the Phone page in the app draws, and (*menu*) its dot in the left menu."""
         link = self.link()
         self.net.set(phone=dict(
             on=self.kept["on"], link=link, code=self._code(link), address=self.address(),
@@ -141,7 +141,8 @@ class PhoneHost:
             parts=self._snap.get("parts") or {}, why=self.why or ("" if link or not self.kept["on"] or "address" in self._looking or not self.server
                              else NO_NETWORK),
             firewall=self.firewall, can_open=self.can_open, opening=self.opening))
-        self.net.refresh_subs()
+        if menu:
+            self.net.refresh_subs()
 
     # -------------------------------------------------------------------------------- what takes a moment to read
     def _look(self, what):

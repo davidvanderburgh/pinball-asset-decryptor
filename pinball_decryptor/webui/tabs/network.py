@@ -255,7 +255,7 @@ class NetworkTab(TabService):
         self._found = {}
         self.phone = PhoneHost(self)                            # PAD-2292
         self.phone.refresh()
-        self.phone.publish()
+        self.phone.publish(menu=False)      # the menu reads the project, whose tab is not built yet
 
     def rail_needs(self):
         # PAD-1427: setting up a card and finding the machine need no project (only its builds' setting does)

@@ -133,11 +133,12 @@ def test_not_used_is_left_off_the_card(tmp_path):
     P.save(str(tmp_path), tree, [{"name": "BASIC", "kind": "folder", "items": [{"name": "Y", "kind": "hold"}]},
                                  {"name": "FT", "kind": "flipper"}])
     # Simon (2026-12-20): the game mode left out of GAME MODES is an entry of its own in Not used
-    assert [n["name"] for n in P.load_unused(str(tmp_path))] == ["BASIC", "FT", "BATTLE VS GIGAN"]
+    assert [n["name"] for n in P.load_unused(str(tmp_path))] == [
+        "BASIC", "Y", "FT", "10 MINUTES", "5 MINUTES", "1 MINUTE", "BATTLE VS GIGAN"]   # (each on its own: 2026-12-23)
     P.save_options(str(tmp_path), style="list")                 # an option changed keeps Not used
-    assert len(P.load_unused(str(tmp_path))) == 3
+    assert len(P.load_unused(str(tmp_path))) == 7
     P.save(str(tmp_path), P.load(str(tmp_path)))                # a layout saved without it keeps it too
-    assert len(P.load_unused(str(tmp_path))) == 3
+    assert len(P.load_unused(str(tmp_path))) == 7
     text = "gfx x\nmode\tA 1\tBattle vs Gigan\nmode\tA 2\tBattle vs Ebirah\nftq_time 10\n"
     out = P.arrange(text, P.load(str(tmp_path)), unused=P.load_unused(str(tmp_path))).splitlines()
     assert "mode\tA 2\tBattle vs Ebirah" in out and not [ln for ln in out if "Gigan" in ln]

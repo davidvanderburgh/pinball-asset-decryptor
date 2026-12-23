@@ -131,6 +131,24 @@ const NEEDS = {
 // Simon (2026-12-22): the Split Flipper Battle's own boxes among the challenges - the battle, and its tournament
 const isBattle = (n, scr) => n.kind === "pmode" && !!(scr && scr.battle) && (n.orig || n.name) === scr.battle.name;
 const isTourney = (n, scr) => n.kind === "pmode" && !!(scr && scr.battle) && (n.orig || n.name) === scr.battle.tourney;
+// Simon (2026-12-23: "have a dock that is made of sub panels with the settings grouped inside them. A setting dragged back
+// to anywhere on the dock automatically chooses the correct sub panel"): [key, title, the folder its title makes on the
+// map], and the one a box belongs in
+const DOCKS = [["own", "The game's own"], ["coop", "Co-op play", "CO-OP PLAY"], ["teams", "Team play", "TEAM PLAY"],
+  ["battle", "Split Flipper", "SPLIT FLIPPER"], ["time", "Flipper Techniques", "FLIPPER TECHNIQUES"], ["mode", "Game modes", "GAME MODES"],
+  ["pmode", "Your modes", "YOUR MODES"], ["hold", "Your entries"], ["folder", "Your folders"]];
+const dockOf = (n, scr) => {
+  if (n.kind === "coop") { const g = String(n.game || "coop"); return g === "coop" ? "coop" : g === "own" || g === "comp" || g.startsWith("chal") ? "own" : "teams"; }
+  if (n.kind === "pmode") return isBattle(n, scr) || isTourney(n, scr) ? "battle" : "pmode";
+  return DOCKS.some(([k]) => k === n.kind) ? n.kind : "hold";
+};
+// "All settings even when off must be available": in Not used every entry stands on its own, none inside a folder; a folder
+// of the owner's stays, empty (practice_menu._loose)
+const loose = (list) => list.flatMap((n) => (n.kind !== "folder" ? [n]
+  : [...((n.phrases || []).length || n.help || n.words || n.alt || !DOCKS.some((d) => d[2] === n.name) || n.name === "YOUR MODES" ? [{ ...n, items: [] }] : []),
+    ...loose(n.items || [])]));
+// what an entry plays, to tell a second one of the same from the only one
+const playsKey = (n) => [n.kind, n.orig || "", n.game || "", n.coop_style || "", n.minutes || ""].join("|");
 const boxTip = (n, scr) => (isTourney(n, scr) ? "The Split Flipper Battle's tournament. Start on it plays the tournament."
   : isBattle(n, scr) ? "The Split Flipper Battle. Start on it plays the battle." : KIND_TIP[n.kind]);
 function needsOf(node, m) {
@@ -1441,8 +1459,9 @@ export function PracticeMap({ m }) {
     const next = copy(tree);
     let moved, nu;
     if (drag.kind === "unused") {
-      nu = unused.filter((x) => x !== drag.node);
+      nu = unused.filter((x) => !(drag.members || [drag.node]).includes(x));   // (a sub panel's title: all it holds)
       moved = copy(drag.node);
+      (moved.items || []).forEach((x) => delete x.auto);
       delete moved.auto;                               // Simon (2026-12-22): PAD's docked GAME MODES is the owner's now
     } else if (drag.kind === "node") {
       moved = atPath(next, pathOf(tree, drag.node));
@@ -1464,6 +1483,8 @@ export function PracticeMap({ m }) {
     if (drag.kind === "new") setEdit(moved);
   };
   // onto Not used: a box off the map, with all it holds
+  const [docked, setDocked] = useState([]);
+  const dockedTimer = useRef(0);
   const toUnused = (d = drag) => { if (d.kind === "node") remove(d.node); };
   const forget = (x) => commit(copy(tree), null, unused.filter((u) => u !== x));    // gone for good
   // Simon (2026-12-14): × takes a box off the map into Not used (dormant, to put back), as the Service menu map does
@@ -1471,7 +1492,13 @@ export function PracticeMap({ m }) {
     const next = copy(tree);
     const n = atPath(next, pathOf(tree, node));
     const f = find(next, n); f.list.splice(f.i, 1);
-    commit(next, null, [...unused.filter((u) => !u.auto), n, ...unused.filter((u) => u.auto)]);
+    const off = loose([n]);
+    commit(next, null, [...unused.filter((u) => !u.auto), ...off, ...unused.filter((u) => u.auto)]);
+    const keys = [...new Set(off.map((x) => dockOf(x, scr)))];   // the sub panels it went to, shown for a moment
+    setDocked(keys);
+    clearTimeout(dockedTimer.current);
+    dockedTimer.current = setTimeout(() => setDocked([]), 2500);
+    if (keys.length) setTimeout(() => { const e = document.querySelector(".pm-dock .pm-sub-" + keys[0]); if (e) e.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, 60);
   };
   const rename = (node, text) => {
     const name = nameOf(text, node.kind === "mode" || node.kind === "time" || node.kind === "pmode" ? 39 : lim.name);
@@ -1759,6 +1786,26 @@ export function PracticeMap({ m }) {
   const nameEl = (n, pre) => html`<${MapName} tip="Click to rename it." value=${n.name} placeholder=${n.name} max=${n.kind === "mode" || n.kind === "time" || n.kind === "pmode" ? 39 : lim.name} editing=${edit === n}
     onEdit=${(on) => setEdit(on ? n : null)} onSave=${(v) => rename(n, v)} />${pre}`;
 
+  // one entry in Not used
+  const onMap = [];
+  (function walk(list) { for (const n of list) { onMap.push(n); walk(n.items || []); } })(tree);
+  const dockTile = (u, key) => {
+    const twice = [...unused, ...onMap].filter((x) => playsKey(x) === playsKey(u)).length > 1;
+    return html`<div key=${key} class=${cx("mm-tile in-off", placeOf(u, m) && "pm-off-link")} draggable=${true} style=${{ "--pc": OFF_COLOUR }}
+        title=${(u.kind === "coop" && scr.topper_game && u.game === scr.topper_game ? "The game lists this challenge only with a topper fitted. Drag it onto the map to list it on this card."
+          : needsIn(u, m) ? `${NEEDS[needsIn(u, m)]}. You can still drag it onto the map to have it ready.`
+          : u.kind === "folder" ? "Your folder, with its own text. Drag it onto the map to use it again."
+          : isTourney(u, scr) ? "The Split Flipper Battle's tournament, left off the start menu. Drag it onto the map to use it."
+          : u.kind === "mode" ? "One of the game's own modes, left off the card. Drag it onto the map to use it again."
+          : "An entry. Drag it onto the map to use it again.") + placeTip(u, m)}
+        onClick=${() => showPlace(u, m)}
+        ...${grab({ kind: "unused", node: u })}>
+      ${boxIcon(u)}
+      <span class="mm-name">${u.name}</span>
+      ${u.kind === "folder" || u.kind === "hold" || (twice && !u.auto) ? html`<button type="button" class="mm-x" onClick=${(e) => { e.stopPropagation(); forget(u); }}
+        title="Delete it. Undo puts it back.">×</button>` : null}
+    </div>`;
+  };
   const coopOn = !!scr.coop_on;
   // Simon (2026-12-16): what an entry plays, picked on its box (an entry that plays a game has no timer)
   const setPlays = (n, v) => edit2(n, (_t, x) => {
@@ -1938,7 +1985,7 @@ export function PracticeMap({ m }) {
           ${nodes.map((q) => lozEls(q.node, colX[colOf(q.node)] + 14, q.y + NODE_H + LOZ_GAP, colW[colOf(q.node)] - 14))}
           ${tiles.map((t) => lozEls(t.gen || t.node, tileX + 14, t.y + MAP.tileH + LOZ_GAP, tW - 14))}
         </div>${lozPop()}</div></div>
-        <div class="mm-side pm-dock">
+        <div class="mm-side pm-dock" ...${target("unused")}>
           ${/* Simon (2026-12-15: "Lets reduce the panels (within reason) remove any text that can be"): one Add box, each
              item a small chip in two columns, what it does in its tooltip; Not used below it, the dock kept in view */""}
           <div class="mm-pool pm-add">
@@ -1961,24 +2008,24 @@ export function PracticeMap({ m }) {
                   ...${grab({ kind: "addalt" })}>? Help text</div>
             </div>
           </div>
-          <div class=${cx("mm-pool mm-off", ring("unused"))} ...${target("unused")}
-              title="Everything else this start menu can have. Drag it onto the map to use it. Drop a box here to leave it off the card.">
+          <div class=${cx("mm-pool mm-off", ring("unused"))}
+              title="Everything else this start menu can have. Drag it onto the map to use it. Drop a box anywhere here to leave it off the card. It goes in its own panel.">
             <div class="mm-pool-hd"><b>Not used</b> <span class="small muted">${unused.length}</span></div>
-            ${unused.map((u, k) => html`<div key=${"u" + k} class=${cx("mm-tile in-off", placeOf(u, m) && "pm-off-link")} draggable=${true} style=${{ "--pc": OFF_COLOUR }}
-                title=${(u.kind === "coop" && scr.topper_game && u.game === scr.topper_game ? "The game lists this challenge only with a topper fitted. Drag it onto the map to list it on this card."
-                  : needsIn(u, m) ? `${NEEDS[needsIn(u, m)]}. You can still drag it onto the map to have it ready.`
-                  : u.kind === "folder" ? "A folder, with what is in it. Drag it onto the map to use it again."
-                  : isTourney(u, scr) ? "The Split Flipper Battle's tournament, left off the start menu. Drag it onto the map to use it."
-                  : u.kind === "mode" ? "One of the game's own modes, left off the card. Drag it onto the map to use it again."
-                  : "An entry. Drag it onto the map to use it again.") + placeTip(u, m)}
-                onClick=${() => showPlace(u, m)}
-                ...${grab({ kind: "unused", node: u })}>
-              ${boxIcon(u)}
-              <span class="mm-name">${u.name}</span>
-              ${u.kind === "folder" && (u.items || []).length ? html`<span class="small muted" title="What it holds">${u.items.length}</span>` : null}
-              ${u.kind === "mode" || u.auto ? null : html`<button type="button" class="mm-x" onClick=${(e) => { e.stopPropagation(); forget(u); }}
-                title="Delete it, and all it holds. Undo puts it back.">×</button>`}
-            </div>`)}
+            ${DOCKS.map(([key, title, word]) => {
+              const here = unused.filter((u) => dockOf(u, scr) === key);
+              if (key === "mode") here.sort((a, b) => a.name.localeCompare(b.name));
+              if (key === "time") here.sort((a, b) => b.minutes - a.minutes);
+              // (a panel with nothing left in it stays while the map has its entries, so it is seen where they go back)
+              if (!here.length && (key === "hold" || key === "folder" || !onMap.some((n) => n.kind !== "folder" && dockOf(n, scr) === key))) return null;
+              const all = word && here.length > 1 ? { kind: "unused", node: { name: word, kind: "folder", items: here }, members: here } : null;
+              const goes = drag && drag.kind === "node" && loose([drag.node]).some((x) => dockOf(x, scr) === key);
+              return html`<div key=${key} class=${cx("pm-sub pm-sub-" + key, goes && "goes", docked.includes(key) && "hit")}>
+                <div class=${cx("pm-sub-hd", all && "grab")} draggable=${!!all} ...${all ? grab(all) : {}}
+                    title=${all ? "Drag this title onto the map to add everything in this panel, in a folder." : ""}>
+                  <span>${title}</span><span class="muted">${here.length}</span></div>
+                ${here.length ? here.map((u, k) => dockTile(u, key + k)) : html`<div class="small muted pm-sub-none">All on the map</div>`}
+              </div>`;
+            })}
           </div>
         </div>
       </div>

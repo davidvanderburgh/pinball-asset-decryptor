@@ -802,7 +802,7 @@ def takeover_tree(project, raw):
     used (:func:`_docked`)."""
     tree, unused = _takeover_tree(project, raw)
     tree, unused = with_tournament(project, tree, unused, raw.get(TOUR_KEY) == TOUR_SEEN)
-    return tree, unused + _docked(project, tree, unused, raw)
+    return tree, _loose(unused + _docked(project, tree, unused, raw))
 
 
 def _takeover_tree(project, raw):
@@ -918,6 +918,28 @@ MODES_HOME = "GAME MODES"                           # where a mode the map has n
 FLIPPER_HOME = "FLIPPER TECHNIQUES"                 # ... and Flipper Techniques' lengths
 
 
+#: the folders PAD's own entries come in: in Not used only what is in them is listed (the page groups it by itself)
+DOCK_FOLDERS = (MODES_HOME, FLIPPER_HOME, SPLIT_FOLDER, "CO-OP PLAY", "TEAM PLAY")
+
+
+def _loose(nodes, auto=False):
+    """Simon (2026-12-23: "All settings even when off must be available ... rather than show the settings themselves we
+    have a group of settings"): *nodes* of Not used with every entry on its own, none inside a folder (practice_map.js
+    ``loose`` does the same as a box is dropped there). A folder of the owner's stays, empty, with its own words; one of
+    PAD's (:data:`DOCK_FOLDERS`) only when the owner gave it words of its own."""
+    out = []
+    for n in nodes:
+        mine = auto or n.get("auto") is True
+        if n["kind"] != "folder":
+            out.append(dict(n, auto=True) if mine else n)
+            continue
+        own = any(n.get(k) for k in ("phrases", "help", "words", "alt"))
+        if not mine and (own or n["name"] not in DOCK_FOLDERS):
+            out.append(dict(n, items=[]))
+        out += _loose(n["items"], mine)
+    return out
+
+
 def _game_modes_safe(project):
     try:
         return game_modes(project) if project else []
@@ -943,7 +965,10 @@ def _docked(project, tree, unused, raw=None):
     if not project:
         return []
     everything = [n for _p, n in _walk(tree)] + [n for _p, n in _walk(unused)]
-    games = {n.get("game", "coop") for n in everything if n["kind"] == "coop"}
+    # Simon (2026-12-23: "All settings even when off must be available"): by game and style; one that asks for the style
+    # is there when its game is, at any style
+    games = {(n.get("game", "coop"), st) for n in everything if n["kind"] == "coop"
+             for st in (n.get("coop_style", "ask"), "ask")}
     opts = clean_options(raw)
     out = []
 
@@ -955,7 +980,7 @@ def _docked(project, tree, unused, raw=None):
                 n = dict(n, items=missing(n["items"]))
                 if n["items"]:
                     kept.append(n)
-            elif n["kind"] != "coop" or n.get("game", "coop") not in games:
+            elif n["kind"] != "coop" or (n.get("game", "coop"), n.get("coop_style", "ask")) not in games:
                 kept.append(n)
         return kept
 
@@ -967,9 +992,9 @@ def _docked(project, tree, unused, raw=None):
     left = [o for o in modes if o not in have]
     if left:
         out.append(_n(MODES_HOME, "folder", [{"name": o, "kind": "mode", "orig": o, "items": []} for o in left]))
-    if modes and not any(n["kind"] == "time" for n in everything):   # it is a practice of its own: where the modes are
-        out.append(_n(FLIPPER_HOME, "folder", [{"name": _minutes_words(m), "kind": "time", "minutes": m, "items": []}
-                                               for m in (10, 5, 1)]))
+    timed = {n.get("minutes") for n in everything if n["kind"] == "time"}
+    if modes:                                           # it is a practice of its own: where the modes are
+        out += [{"name": _minutes_words(m), "kind": "time", "minutes": m, "items": []} for m in (10, 5, 1) if m not in timed]
     out += missing(coop_today(project, opts, every=True))
     battle = battle_entry(project)
     if battle:                                          # (switched on, the battle goes on the map: shown_tree)

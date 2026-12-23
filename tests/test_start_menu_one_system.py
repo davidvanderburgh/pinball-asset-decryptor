@@ -92,7 +92,7 @@ def test_the_map_refuses_the_battle_nothing():
     js = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "practice_map.js"))
     lines = [ln for ln in js.splitlines() if re.search(r"\bis(Battle|Tourney)\(", ln)]
     allowed = ("const placeOf", "needsIn(n, m) ===", "const boxTip", ": isBattle(n, scr) ?", "if (isBattle(node, scr)",
-               ": isTourney(u, scr) ?")
+               ": isTourney(u, scr) ?", 'if (n.kind === "pmode") return isBattle(n, scr)')      # (its panel in Not used)
     for ln in lines:
         assert any(a in ln for a in allowed), "a rule of the battle's own on the map: " + ln.strip()[:120]
 
@@ -148,3 +148,29 @@ def test_switching_it_on_shows_the_folder_closed_in_the_preview():
     ACTION is the closed folder's line."""
     js = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "practice_map.js"))
     assert "setSel(n), showClosed.current = true" in js and "const wasOpen = !closed && again" in js
+
+
+# ---- Simon (2026-12-23: "All settings even when off must be available ... have a dock that is made of sub panels with the
+# settings grouped inside them. A setting dragged back to anywhere on the dock automatically chooses the correct sub panel")
+
+def test_a_folder_put_in_not_used_leaves_its_entries_listed_there(project):
+    folder = {"name": "MINE", "kind": "folder", "items": [
+        {"name": "DEEPER", "kind": "folder", "items": [{"name": "A", "kind": "hold"}]}, {"name": "B", "kind": "hold"}]}
+    pads = {"name": "TEAM PLAY", "kind": "folder", "items": [{"name": "C", "kind": "hold"}]}
+    off = [n for n in PMn._loose(PMn.clean([folder, pads]))]
+    assert [n["name"] for n in off] == ["MINE", "DEEPER", "A", "B", "C"]      # PAD's own folder is the panel's title
+    assert not any(n["items"] for n in off)
+    assert PMn._loose(off) == off
+
+
+def test_nothing_in_not_used_is_hidden_inside_a_folder(project):
+    PMn.save(project, [], [{"name": "KEPT", "kind": "folder", "items": [{"name": "A", "kind": "hold"}]}])
+    assert not any(n["items"] for n in PMn.load_unused(project))
+
+
+def test_every_kind_of_entry_has_a_panel_and_the_whole_dock_takes_a_drop():
+    js = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "practice_map.js"))
+    docks = js[js.index("const DOCKS = "):js.index("const dockOf = ")]
+    for kind in ("mode", "time", "pmode", "hold", "folder"):
+        assert '["%s", ' % kind in docks
+    assert 'class="mm-side pm-dock" ...${target("unused")}' in js and "const off = loose([n]);" in js

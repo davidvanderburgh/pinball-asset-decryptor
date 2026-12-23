@@ -337,6 +337,14 @@ table.po-gridt input { width: 16px; height: 16px; accent-color: var(--accent); }
 .pm-board .mm-pool .pm-chipnew { position: relative; left: auto; top: auto; height: 28px; padding: 0 6px; font-size: 12px; gap: 4px; justify-content: center; white-space: nowrap; overflow: hidden; }
 .pm-board .mm-pool .pm-padfree { grid-column: span 2; border: 1px dashed var(--line-2, #666); }
 .pm-board .mm-off { flex: 1 1 auto; min-height: 90px; }
+/* Not used: a sub panel for each kind of entry (practice_map.js DOCKS) */
+.pm-dock .pm-sub { display: flex; flex-direction: column; gap: 5px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); }
+.pm-dock .pm-sub-hd { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.pm-dock .pm-sub-hd.grab { cursor: grab; }
+.pm-dock .pm-sub-hd.grab:hover { color: var(--accent); }
+.pm-dock .pm-sub-none { font-size: 11px; }
+.pm-dock .pm-sub.goes { border-color: #4cc47c; }
+.pm-dock .pm-sub.hit { border-color: #4cc47c; box-shadow: 0 0 0 2px #4cc47c88; }
 .pm-board .mm-pool .pm-new-folder { --pc: #e05555; border: 2px dashed var(--pc); background: color-mix(in srgb, var(--pc) 18%, var(--panel-2, #2a2d33)); color: var(--ink, #eee); }
 /* Simon (2026-12-17: "make those draggable lozenges normal width and even them up"): every Add button the same size,
    line and look - a 1 px dashed edge in its own colour over a tint of it, no button set lower than its neighbour */

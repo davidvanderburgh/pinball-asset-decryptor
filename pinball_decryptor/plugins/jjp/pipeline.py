@@ -18,6 +18,7 @@ from .executor import (CommandError, create_executor, find_usbipd,
                        _decode_output as _exec_decode_output,
                        _CREATE_FLAGS as _exec_create_flags)
 from ...core import cloud_files, runtime
+from ...core.card_map import CardMap
 from ...core.checksums import NON_ASSET_DIRS
 from ...core.ext4_grow import loop_unavailable_reason
 from ...core.extract_feed import NO_FEED, PREV_ORIG_DIR, HasFeed, active_feed
@@ -11045,6 +11046,12 @@ class RestoreToSSDPipeline:
         self._verifying = False
         self._done_ok = False
         self._fails = 0
+        self._card_cb = None
+        self._card = None
+
+    def set_card_cb(self, cb):
+        """Wire the picture of the disk the install fills in (core/card_map.py, PAD-2347)."""
+        self._card_cb = cb
 
     def cancel(self):
         self.cancelled = True
@@ -11216,6 +11223,11 @@ class RestoreToSSDPipeline:
                      " --image %d --from %s" % (int(self.image), os.path.basename(self.from_iso)) if self.mode == "image" else "")),
                  "info")
         self._verifying, self._done_ok, self._fails = False, False, 0
+        # PAD-2347: the tool says how much is done, not where on the disk.  A menu or a single image is one unknown
+        # part of the disk, so those get no picture rather than a wrong one.
+        self._card = CardMap(1000, emit=self._card_cb) if self.mode == "full" else None
+        if self._card is not None:
+            self._card.show()
         try:
             for line in self.executor.stream(cmd, timeout=config.INSTALL_TO_DISK_TIMEOUT):
                 self._check_cancel()
@@ -11229,12 +11241,16 @@ class RestoreToSSDPipeline:
         lines flip the phase, its refusal and its last line say how it ended."""
         m = self.PROGRESS_RE.match(line)
         if m:
+            if self._card is not None and not self._verifying:
+                self._card.fill_to(float(m.group(3)), 100)
             self.on_progress(int(float(m.group(3))), 100, m.group(4).strip() or "Installing")
             return
         if self.CHECK_RE.match(line):
             if not self._verifying:
                 self._verifying = True
                 self.on_phase(2)
+                if self._card is not None:
+                    self._card.start_check()
             if line.startswith("FAIL"):
                 self._fails += 1
                 self.log(line, "error")

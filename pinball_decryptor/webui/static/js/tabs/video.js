@@ -19,6 +19,7 @@ import { UnlockBox } from "../core/unlock_box.js";
 import { SharpenRow } from "../core/sharpen.js";
 import { ContentSearch } from "../core/content_search.js";
 import { goTo } from "../core/goto.js";
+import { useClipScrub } from "../core/clipscrub.js";
 import { SetPicker, SetStrip } from "../core/image_sets.js";
 
 export const css = true;
@@ -304,6 +305,7 @@ const colorTip = (r, cs) => (r.col_lock
 // shortens names, never "MP4 h264 30fps" or a length.
 const FLEX = ["rel", "rep", "modes", "seen"];
 const ROW_H = 34;
+const isWaiting = (r) => !!r.w;      // PAD-2280: its file is still to come
 let measurer = null;
 const textCache = new Map();
 function textWidth(text, font) {
@@ -1179,6 +1181,8 @@ export default function VideoTab() {
   // Python loads the row into the panes before the picker opens.  The file flies to its row, and the row is swept
   // once it is set (PAD-2297)
   const landing = useLanding();
+  // PAD-2345: the clip under the pointer, wherever on its row that is
+  const scrubRef = useClipScrub("video", LookFilter, [s.rows, s.view, s.look, s.sharp]);
   const choose = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.choose", rel)); };
   // PAD-838: a video file dropped on a row from the desktop is its replacement
   const dropOn = (rel) => {
@@ -1508,7 +1512,8 @@ export default function VideoTab() {
     <${PageHead} title="Video" sub=${html`${T.intro}<span class="vid-project small"><span class="lbl0">Project folder:</span>
         <button type="button" class=${cx("vid-link", !s.project && "none")} onClick=${() => call("video.open_project_folder")}
           ...${tip(T.project)}>${s.project_text}</button></span>`}>
-      ${s.status ? html`<${Chip} kind="acc"><${Roll}>${s.status}<//><//>` : null}
+      ${s.arrived ? html`<${Chip} title="Files from this Extract that are ready so far."><${Roll}>${s.arrived}<//><//>` : null}
+      ${s.status && !(s.arrived && s.status.startsWith("0 of ")) ? html`<${Chip} kind="acc"><${Roll}>${s.status}<//><//>` : null}
       <${ThemeLooks} />
       ${s.csave ? html`<${Chip} kind="acc">${s.csave.text}<//>
         <${Button} kind="ghost" icon="x" onClick=${() => call("video.colour_save_cancel")}>Cancel save<//>` : null}
@@ -1580,13 +1585,13 @@ export default function VideoTab() {
         </span>
       </div>
       <${SetStrip} what="clips" />
-      <div class="vid-tblwrap" onMouseDownCapture=${onGripDown}>
+      <div class="vid-tblwrap" ref=${scrubRef} onMouseDownCapture=${onGripDown}>
         <${Table} cls="vid-tbl" columns=${columns} rows=${rows} rowKey=${(r) => r.rel} rowHeight=${ROW_H}
           selected=${selected} onSelect=${onSelect} onActivate=${(r) => choose(r.rel)} onContext=${onContext}
           sort=${s.sort} onSort=${(k) => call("video.sort", k)}
           resizable widths=${tuned} onResize=${onResize} style=${`--vid-minw:${Math.round(minWidth)}px`}
           rowClass=${(r) => cx(r.w && "row-waiting", r.rep_cls === "stray" && "vid-foreign")}
-          onFileDrop=${(r) => dropOn(r.rel)} landing=${landing}
+          onFileDrop=${(r) => dropOn(r.rel)} landing=${landing} waiting=${isWaiting}
           empty=${emptyNode} />
       </div>
       <div class="vid-preview">

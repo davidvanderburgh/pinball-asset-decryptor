@@ -198,6 +198,18 @@ HELP_CONTENT = {
             "folder and makes it the sound's replacement.\n"
             "- A name said wrong? Spell it the way it sounds.",
         ]),
+        ("Voices", [
+            "**Find voices** listens to every callout and groups them by who is speaking. "
+            "The first time, a small file is downloaded. No sound leaves this computer.",
+            "- Pick a voice next to the button to show only its lines. **Unsorted** holds "
+            "the lines that sound like nobody else.\n"
+            "- **Name** names the voice. The name is kept with the project.\n"
+            "- One character can come out as two or three voices, for example calm and "
+            "shouting. Give them the same name to make them one.\n"
+            "- A line in the wrong voice? Right-click it and pick **Voice**.\n"
+            "- **Replace lines…** replaces the lines of the voice together, from a folder "
+            "of your own recordings or spoken by a stock voice.",
+        ]),
         ("Loudness", [
             "Each replacement is matched to the loudness of the sound it replaces, "
             "so it sits with its neighbours.",
@@ -613,6 +625,8 @@ HELP_CONTENT = {
             "Transparency is kept where the original has it.\n"
             "- Picks are stored in the project folder, not the card: they survive "
             "closing the app or pointing Extract at another card image.\n"
+            "- **Peek at a clip:** move the pointer across a row to see a small picture "
+            "of it, first frame at the left and last at the right.\n"
             "- **Full screen:** the button at the right of a player's bar, or a "
             "double-click on the picture, fills the window with it; Esc comes back.\n"
             "- **Play sequentially** plays down the list on its own, following your "
@@ -2549,6 +2563,13 @@ HELP_CONTENT = {
          "- Files swapped on the Partitions tab (like SternLogo.png) can't be applied: "
          "Import puts them in the project's **card_files** folder for one right-click "
          "**Replace** there."),
+        ("Mod library",
+         "Lists packs other owners made for your maker's games.\n\n"
+         "- **Install** downloads a pack and adds it to the open project. You see what "
+         "it changes before anything is written.\n"
+         "- **Share yours** opens the page that says what can be shared and where to "
+         "send your pack.\n"
+         "- Without internet, the last list is shown."),
         ("Port + build", [
             "Pick the new **stock card image** (the .raw straight from the manufacturer, "
             "no extracting by hand) and press **Port + build**: a new firmware, the "
@@ -3467,6 +3488,8 @@ HELP_CONTENT = {
          "- **Cache…** beside Browse lists every cached card with its size and last "
          "boot, and deletes any of them. The same cards are in **Manage disk space** "
          "(⚙ settings menu).\n"
+         "- Extracting a Spike 2 card keeps its decoded sounds too, so the next extract "
+         "of that card is much faster. They count toward the cache's size limit.\n"
          "- Deleting is always safe: the card re-copies on its next boot. When disk "
          "space runs low the cache drops the longest-unbooted cards by itself."),
         ("Country, Power and Topper", [

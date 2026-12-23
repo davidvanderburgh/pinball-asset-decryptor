@@ -12,6 +12,7 @@ A tab sets ``LIVE_KIND`` and the ``_live_*`` hooks at the end of the class.
 
 import os
 import threading
+import time
 
 from ..core import extract_feed
 
@@ -19,6 +20,7 @@ WAITING = "Waiting…"
 # files nobody listed first (a music bank's songs) come in bunches: one new
 # look at the folder answers for all that landed within this many ms
 RESCAN_MS = 1500
+READ_S = .2                 # rows are filled in this often as files are read
 
 
 def _same(a, b):
@@ -30,8 +32,11 @@ class LiveExtractMixin:
     LIVE_KIND = ""
     LIVE_SHOWS_WAITING = True   # False: a file is listed only once it is there
 
+    LIVE_COUNTS = False         # True: the tab shows how many have landed
+
     _live_feed = None           # the run this tab's list was last read under
     _live_waiting = frozenset()  # the listed rels whose files are still to come
+    _live_reading = frozenset()  # landed, and their rows not filled in yet
     _live_play = None           # (rel, side) to play when it lands
     _live_restored = 0          # feed.restored as the picks were last read
     _live_asked = frozenset()   # landed rels that already had us look again
@@ -100,6 +105,7 @@ class LiveExtractMixin:
         self._live_opening = False
         have = {s.rel_path for s in slots}
         self._live_waiting = waiting & have
+        self._live_reading = frozenset()        # the walk filled them in
         if feed is not None:
             # listed or written while the folder was being walked
             missed = self._live_rels(feed) - have
@@ -108,6 +114,7 @@ class LiveExtractMixin:
         if self._live_reload:
             self._live_reload = False
             self._live_set_dir("")      # its picks are read from the folder
+        self._live_count()
         quiet = self._live_quiet_id == scan_id
         self._live_quiet_id = None
         return quiet
@@ -139,8 +146,11 @@ class LiveExtractMixin:
         changed, or the run ended)."""
         path = self._live_path()
         if not _same(path, feed.folder):
+            if feed is self._live_feed:
+                self._live_count(over=True)     # the tab moved to another folder
             return
         if feed.finished:
+            self._live_count(over=True)
             if feed is self._live_feed and not feed.success:
                 # cancelled or failed: the tab closes, and opens on a fresh read
                 self._live_forget()
@@ -151,6 +161,7 @@ class LiveExtractMixin:
             # another run: what this tab shows is the last extract's
             self._live_feed = feed
             self._live_waiting = frozenset()
+            self._live_reading = frozenset()
             self._live_asked = frozenset()
             self._live_opening = False
             self._live_set_dir("")
@@ -169,6 +180,7 @@ class LiveExtractMixin:
         rows = {r.rel: r for r in feed.rows(self.LIVE_KIND)}
         landed = [r for r in fresh if r in self._live_waiting and r in rows]
         self._live_waiting = set(self._live_waiting) - set(landed)
+        self._live_reading = self._live_reading | set(landed)
         if landed:
             threading.Thread(target=self._live_read, args=(feed, landed),
                              daemon=True, name="live-extract").start()
@@ -178,6 +190,7 @@ class LiveExtractMixin:
         if gone:
             self._live_waiting -= gone
             self._live_lost(gone)
+            self._live_count()
         if gone or new:
             self._live_look_soon(new, RESCAN_MS if self._live_waiting else 1)
 
@@ -188,9 +201,13 @@ class LiveExtractMixin:
             self._live_job = self.ctx.loop.after(ms, self._live_look)
 
     def _live_read(self, feed, rels):
-        """(A worker.)  What the landed files say of themselves."""
-        out = []
+        """(A worker.)  What the landed files say of themselves, handed on a
+        few times a second: hundreds of clips can land at once."""
+        out, sent = [], time.monotonic()
         for rel in rels:
+            if out and time.monotonic() - sent > READ_S:
+                self.ctx.loop.post(self._live_landed, feed, out)
+                out, sent = [], time.monotonic()
             path = os.path.join(feed.folder, *rel.split("/"))
             try:
                 out.append((rel, os.path.getsize(path), self._live_info(path)))
@@ -201,6 +218,7 @@ class LiveExtractMixin:
     def _live_landed(self, feed, read):
         if feed is not self._live_feed:
             return
+        self._live_reading = self._live_reading - {r[0] for r in read}
         for rel, size, info in read:
             if self._is_waiting(rel):
                 continue
@@ -208,6 +226,21 @@ class LiveExtractMixin:
             if self._live_play and self._live_play[0] == rel:
                 side, self._live_play = self._live_play[1], None
             self._live_fill(rel, size, info, side)
+        self._live_count()
+
+    def _live_count(self, over=False):
+        """Say how many of the run's files have landed and show their details
+        (PAD-2346), or nothing once it is over."""
+        if not self.LIVE_COUNTS:
+            return
+        text = ""
+        if self._live_on() and not over:
+            landed, total = self._live_feed.counts(self.LIVE_KIND)
+            if total:
+                text = "%d of %d extracted" % (
+                    max(0, landed - len(self._live_reading)), total)
+        if (self.get("arrived") or "") != text:
+            self.set(arrived=text)
 
     def _live_look(self):
         self._live_job = None
@@ -230,7 +263,8 @@ class LiveExtractMixin:
     def _live_forget(self):
         self._live_opening = False
         self._live_feed = None
-        self._live_waiting = frozenset()
+        self._live_count()
+        self._live_waiting = self._live_reading = frozenset()
         self._live_play = None
         self._live_set_dir("")
 

@@ -8,8 +8,8 @@ import { useEvent } from "../core/store.js";
 import { WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
 
 export const SHORTEST = 0.05;      // seconds kept at the least (voice_takes.SHORTEST)
-const SPEEDS = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5].map((v) => ({ value: String(v), label: v === 1 ? "Normal" : `${v}×` }));
-const secs = (t) => `${(Math.round(t * 10) / 10).toFixed(1)} s`;
+export const SPEEDS = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5].map((v) => ({ value: String(v), label: v === 1 ? "Normal" : `${v}×` }));
+export const secs = (t) => `${(Math.round(t * 10) / 10).toFixed(1)} s`;
 const words = (list) => list.join(", ");
 
 // the take on a waveform, with a handle at each end of the part that is kept. With *slide*, the part between them can be

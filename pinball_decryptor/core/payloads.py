@@ -240,6 +240,20 @@ register_host(Payload(
     url=_KOKORO + "onnx/model_fp16.onnx",
 ))
 
+register_host(Payload(
+    key="VoicePrints",
+    filename="3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
+    release_tag="k2-fsa/sherpa-onnx speaker-recongition-models",
+    sha256="c4947caf150b8502fdd75bbe4089b971ab1ec42e90ee3ba547faca2cde44d9ee",
+    size=26485264,
+    version="ERes2Net English, VoxCeleb (3D-Speaker, Apache-2.0)",
+    what="tells the voices of a game's callouts apart on the Audio tab",
+    dest="",
+    # "recongition" is how the release spells it
+    url="https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
+        "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
+))
+
 #: the stock voices the Voice studio offers -> the pinned hash of each voice file
 KOKORO_VOICES = {
     "af_heart": "d583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b",

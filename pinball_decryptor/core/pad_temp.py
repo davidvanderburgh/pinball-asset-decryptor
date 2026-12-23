@@ -60,6 +60,9 @@ NAMES = (
        exact=True, kept=True, child_days=30),
     _n("pinball_spike2_params", STERN, "build settings kept for faster rebuilds",
        exact=True, kept=True, child_days=30),
+    # PAD-2326 (core/sound_store.py): one file per decoded set; a use touches it
+    _n("pad_kept_sounds", SHARED, "decoded sounds kept for faster extracts",
+       exact=True, kept=True, child_days=30),
     # PAD-1598: a cache, not scratch - Stern's card lists, menus read off a card, and a Spooky
     # update's unpacked layer and member list (one per update, keyed by its content).  As
     # scratch the keeper took it whole a day after the last build, and the next plan of a
@@ -182,6 +185,7 @@ NAMES = (
     _n("pad_bof_", "Barrels of Fun", "game program staging"),
     _n("pad-update-", APP, "update download staging"),
     _n("pad-voice-", APP, "Voice studio takes"),
+    _n("pad-voices-", APP, "Lines spoken for a group of callouts"),
     _n("pad-swap-", APP, "update swap staging"),
     _n("pad-splash-", APP, "update splash"),
     _n("pad-report-machine-", APP, "machine logs for a problem report"),

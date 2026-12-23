@@ -168,3 +168,17 @@ html.bp-760 .aud-kv { grid-template-columns: minmax(0, 1fr); }
 .cut-song b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cut-time { width: 92px; }
 .cut-time input { font-family: var(--mono); }
+
+/* PAD-2335: voices */
+.aud-voices { gap: 6px; }
+.aud-voices-bar { width: 110px; }
+.vsay-body { min-height: 0; }
+.vsay-list { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.vsay-rows { max-height: min(46vh, 460px); overflow-y: scroll; }
+.vsay-row { display: grid; grid-template-columns: 20px minmax(120px, 220px) minmax(160px, 1fr) 56px 36px; gap: 10px; align-items: center; padding: 5px 10px; border-top: 1px solid var(--line); }
+.vsay-rows > .vsay-row:first-child { border-top: 0; }
+.vsay-head { border-top: 0; border-bottom: 1px solid var(--line); padding-right: 26px; font-size: 12px; color: var(--muted); }
+.vsay-row .num { text-align: right; }
+.vsay-row .field { min-height: 28px; }
+.vsay-row .field input { padding: 4px 0; }
+.vsay-name { display: flex; flex-direction: column; min-width: 0; }

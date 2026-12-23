@@ -150,10 +150,13 @@ GUIDES = {
 
 
 def guide_url(key):
-    from ..core.config import GITHUB_REPO
     page = GUIDES.get(key)
-    if not page:
-        return ""
+    return docs_url(page) if page else ""
+
+
+def docs_url(page):
+    """The address of a page of ``docs/guide/``."""
+    from ..core.config import GITHUB_REPO
     return "https://github.com/%s/blob/main/docs/guide/%s" % (GITHUB_REPO, page)
 
 

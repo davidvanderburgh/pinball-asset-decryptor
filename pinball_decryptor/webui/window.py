@@ -901,6 +901,19 @@ class WebWindow:
         self._set_footer(step_no=int(no), step_of=int(of), step_label=str(label or ""),
                          step_pct=None if pct is None else max(0, min(100, int(pct))))
 
+    def set_card(self, card):
+        """PAD-2347: the picture of the card a flash or a card save is filling in (core/card_map.py ``snapshot``), drawn
+        beside the bar by static/js/core/cardpicture.js."""
+        if self._running:
+            self._set_footer(card=card)
+
+    def end_card(self, ok):
+        """The run is over: a finished card stays in view, whole, until the next run; one that failed or was canceled
+        is taken away."""
+        card = self._footer().get("card")
+        if card:
+            self._set_footer(card=dict(card, phase="done") if ok else None)
+
     def set_task(self, busy, status=None):
         """A background step that is not a run (Transfer mods' comparisons
         and copy): the footer shows it working, with its own elapsed clock,
@@ -929,7 +942,7 @@ class WebWindow:
             self.ctx.store.set("shell", running=True, run_mode=mode,
                                cancelling=False, back_enabled=False)
             self._set_footer(status="Starting…", busy=True, pct=None,
-                             started=self._start_time, task=False,
+                             started=self._start_time, task=False, card=None,
                              step_no=None, step_of=None, step_label="", step_pct=None)
         else:
             self._start_time = None

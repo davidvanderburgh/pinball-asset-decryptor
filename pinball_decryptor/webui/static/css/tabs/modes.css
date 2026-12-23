@@ -324,7 +324,8 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-vt-in { display: flex; flex-wrap: wrap; gap: 2px 12px; overflow-wrap: anywhere; }
 .bk-vt-in .warn { color: var(--warn); }
 .bk-scripts { display: flex; flex-direction: column; gap: 14px; }
-.bk-newscript { padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: 8px; }
+.bk-newscript { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: 8px; }
+.bk-newscript .bk-add { align-self: center; margin-top: 0; }
 .bk-newscript.over { border: 1px solid var(--accent); color: var(--ink); }
 
 /* the blocks: Scratch's idea, the app's type. White words on a solid colour read in both themes. */
@@ -362,8 +363,14 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-c .bk-foot { height: 10px; }
 .bk-stack { display: flex; flex-direction: column; border-radius: 6px; padding: 1px 0; }
 .bk-stack.picked { box-shadow: -3px 0 0 var(--accent); }
-.bk-gap { height: 5px; border-radius: 3px; margin: 0 2px; }
-.bk-gap.on { height: 10px; background: var(--accent); }
+.bk-gap { height: 5px; border-radius: 3px; margin: 0 2px; transition: height var(--dur) var(--ease-out); }
+.bk-gap.on { background: var(--accent); }
+/* PAD-2349: the lit line opens to the dragged block's height (--bk-room, set by the drag). The heights at rest, 5 px here
+   and 22 px in an empty stack, are blockmotion.js's LINE and LINE_EMPTY too. */
+.bk-gap.on.open, .bk-stack.bk-empty > .bk-gap.on.open { height: var(--bk-room, 34px); background: var(--accent-soft); border: 1px dashed var(--accent); border-radius: 6px; }
+.bk-snap .bk-gap { transition: none; }
+@media (prefers-reduced-motion: reduce) { .bk-gap { transition: none; } }
+.bk-moving { opacity: .4; }
 .bk-add { align-self: flex-start; margin-top: 2px; border: 1px dashed var(--line-2); background: transparent; color: var(--ink-3);
   border-radius: 6px; padding: 2px 10px; font: 12px var(--sans); cursor: pointer; }
 .bk-add:hover { color: var(--ink); border-color: var(--ink-3); }

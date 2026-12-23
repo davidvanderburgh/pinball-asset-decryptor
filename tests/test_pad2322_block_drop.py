@@ -48,7 +48,8 @@ def got(tmp_path_factory):
     names = set().union(*stubs.values()) - {"useState", "useRef", "useEffect", "call", "html"}
     (tmp / "core" / "ui.js").write_text(_UI + "".join("export const %s = () => null;\n" % n for n in sorted(names)), encoding="utf-8")
     js = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pinball_decryptor", "webui", "static", "js")
-    shutil.copy(os.path.join(js, "core", "colsort.js"), str(tmp / "core" / "colsort.js"))
+    for name in ("colsort.js", "blockmotion.js", "motion.js"):      # PAD-2349: the last two
+        shutil.copy(os.path.join(js, "core", name), str(tmp / "core" / name))
     (tmp / "tabs" / "modes_dialogs.js").write_text("export const PlayButton = () => null;\n", encoding="utf-8")
     (tmp / "package.json").write_text('{"type": "module"}', encoding="utf-8")
     (tmp / "run.js").write_text(_RUN, encoding="utf-8")
@@ -81,3 +82,11 @@ def test_every_view_with_blocks_takes_drops_through_the_one_area():
     assert 'class="bk-script" ...${fold ? {} : dropZone(ed)}' in src
     assert "...${dropZone(ed)}" in _src("modes_rules.js")
     assert "wsDrop" not in src + _src("modes_jjp.js")
+
+
+def test_a_block_on_the_strip_starts_a_script_with_the_when_picked():
+    """It went to the end of the last script; scripts/shot_pad2322.py --part strip drags it there in the page."""
+    src = _src("modes_blocks.js")
+    assert "if (scripts && y >= strip) return { hat: true };" in src
+    assert "openMenu({ x, y }, hatMenu(ed," in src
+    assert "openMenu(e.currentTarget, hatMenu(ed))" in src       # and its + button, with no block

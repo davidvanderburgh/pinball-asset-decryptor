@@ -6,7 +6,7 @@ menu's "Getting started…" always opens the page.
 
 State ``shellx.getting_started``: ``open``, ``at_launch``, ``in_bar``, ``flow``, ``tasks``
 (each with its video and poster path, for the page's ``mediaUrl``) and
-``note``.  The content is :mod:`.getting_started`; the page is
+``note``; and ``shellx.bar_names``, the tick for the top bar's other buttons.  The content is :mod:`.getting_started`; the page is
 ``GettingStarted`` in ``static/js/shell.js``.
 """
 
@@ -20,6 +20,7 @@ log = logging.getLogger(__name__)
 
 SETTING = "getting_started_at_launch"
 BAR_SETTING = "getting_started_in_top_bar"           # absent = shown
+NAMES_SETTING = "top_bar_names"                      # PAD-2287: absent = icons whose names slide out
 
 
 class GettingStartedMixin:
@@ -61,7 +62,7 @@ class GettingStartedMixin:
                 "steps": list(t["steps"]),
                 "video": video if os.path.isfile(video) else "",
                 "poster": poster if os.path.isfile(poster) else ""})
-        self.set(getting_started={
+        self.set(bar_names=bool(settings.get(NAMES_SETTING, False)), getting_started={
             "open": bool(self._gs_open),
             "at_launch": bool(settings.get(SETTING, False)),
             "in_bar": bool(settings.get(BAR_SETTING, True)),
@@ -74,6 +75,8 @@ class GettingStartedMixin:
         self._gs_open = True
         if getattr(self, "_mach_open", False):          # PAD-1585: one page over the app at a time
             self.machines_close()
+        if getattr(self, "_games_open", False):
+            self.games_close()
         self._gs_publish()
         return True
 
@@ -86,6 +89,13 @@ class GettingStartedMixin:
     @rpc
     def getting_started_at_launch(self, value):
         self._gs_store(SETTING, value)
+        self._gs_publish()
+        return True
+
+    @rpc
+    def top_bar_names(self, value):
+        """Keep the names of the top bar's icons out, or let them slide out when pointed at."""
+        self._gs_store(NAMES_SETTING, value)
         self._gs_publish()
         return True
 

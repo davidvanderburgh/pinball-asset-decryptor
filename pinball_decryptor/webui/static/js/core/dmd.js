@@ -16,7 +16,7 @@ export const HOLD = 2500;                 // how long the formed message stays
 export const AGAIN = 3500;                // ...and how much longer before it forms again, with nobody there
 
 // a letter's seven rows, two hex digits a row, the leftmost dot is 0x10
-const GLYPHS = {
+export const GLYPHS = {
   A: "0e11111f111111", B: "1e11111e11111e", C: "0e11101010110e", D: "1e11111111111e",
   E: "1f10101e10101f", F: "1f10101e101010", G: "0e11101711110f", H: "1111111f111111",
   I: "0e04040404040e", J: "0702020202120c", K: "11121418141211", L: "1010101010101f",

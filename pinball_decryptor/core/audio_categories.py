@@ -61,9 +61,11 @@ def needs_length_fallback(categories, songs=()):
     "Cheering" SFX sitting in a Music-filtered list (2026-08-11).
 
     *songs* (:func:`mixer_songs`) don't count: the DJ Mixer lists only some
-    of a title's music, so its songs alone must not hide the rest."""
+    of a title's music, so its songs alone must not hide the rest.  Nor do
+    tunes known by a Sound Test name ("SE GZ MX ..."), for the same reason."""
     return not any(c == MUSIC for rel, c in (categories or {}).items()
-                   if rel not in songs)
+                   if rel not in songs and not re.search(
+                       r" - se (?:[a-z0-9]+ )?mx\b", rel.lower()))
 
 
 def effective_category(category, duration, length_fallback=True):
@@ -207,6 +209,12 @@ def derived(assets_dir, rel):
                          _load_music_titles(assets_dir))
 
 
+#: A Sound Test name of an effect ("SE FX ...") or a tune ("SE GZ MX ..."),
+#: with the game's own letters in it or not (PAD-2335).  "SE GZ VO ..." is
+#: speech and goes by the rules for a name.
+_CODE_NAME_RE = re.compile(r"se (?:[a-z0-9]+ )?(fx|mx)\b")
+
+
 def _classify_one(rel, callouts, titled):
     base = rel.rpartition("/")[2]
     stem = os.path.splitext(base)[0]
@@ -216,8 +224,9 @@ def _classify_one(rel, callouts, titled):
         return MUSIC
     if label:
         low = label.lower()
-        if low.startswith("se fx"):
-            return SFX
+        coded = _CODE_NAME_RE.match(low)
+        if coded:
+            return SFX if coded.group(1) == "fx" else MUSIC
         if low == "music" or low.startswith("music - "):
             return MUSIC
     kind = callouts.get(rel)

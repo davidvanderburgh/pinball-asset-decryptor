@@ -68,7 +68,7 @@ def _has_runtime():
         return False
 
 
-def _runtime_payload():
+def runtime_payload():
     """The pinned onnxruntime, where it is wanted and fits this Python; else None."""
     if _has_runtime():
         return None
@@ -80,7 +80,7 @@ def _runtime_payload():
 
 def why_not():
     """Why no voice can speak on this computer whatever is downloaded, or ''."""
-    if _has_runtime() or _runtime_payload():
+    if _has_runtime() or runtime_payload():
         return ""
     return ("Typed lines need the Python package onnxruntime, which is not installed here. "
             "Install it with: pip install onnxruntime")
@@ -90,7 +90,7 @@ def needed():
     """The payloads the voice needs on this computer."""
     keys = ["KokoroModel", "VoiceWords"] + ["KokoroVoice-" + v[0] for v in VOICES]
     out = [payloads.HOST_PAYLOADS[k] for k in keys]
-    rt = _runtime_payload()
+    rt = runtime_payload()
     return out + ([rt] if rt else [])
 
 
@@ -102,14 +102,19 @@ def _there(p):
         return False
 
 
+def not_there(wanted):
+    return [p for p in wanted if not _there(p)]
+
+
 def missing():
-    return [p for p in needed() if not _there(p)]
+    return not_there(needed())
 
 
-def fetch(progress=None, cancelled=None, log=None, opener=None):
+def fetch(progress=None, cancelled=None, log=None, opener=None, todo=None):
     """Download what is missing.  *progress* ``(done, total)`` counts the lot as one; *cancelled* is asked as it goes,
-    and stops it (``payloads.DownloadCancelled``).  Files that finished are kept, so a retry carries on from there."""
-    todo = missing()
+    and stops it (``payloads.DownloadCancelled``).  Files that finished are kept, so a retry carries on from there.
+    *todo*: these payloads instead of the voice's."""
+    todo = missing() if todo is None else todo
     total = sum(p.size for p in todo)
     before = 0
     for p in todo:
@@ -123,9 +128,9 @@ def fetch(progress=None, cancelled=None, log=None, opener=None):
         before += p.size
 
 
-def _unpacked_runtime():
+def unpacked_runtime():
     """The folder onnxruntime is imported from when it is the downloaded one ('' when it is not needed)."""
-    p = _runtime_payload()
+    p = runtime_payload()
     if not p:
         return ""
     root = os.path.join(os.path.dirname(payloads.cache_root()), "voice-runtime", p.sha256[:12])
@@ -139,6 +144,18 @@ def _unpacked_runtime():
     shutil.rmtree(root, ignore_errors=True)
     os.replace(tmp, root)
     return root
+
+
+def check(wanted, error=VoiceError):
+    """Raise *error* when one of the downloaded payloads *wanted* is not the file it should be."""
+    for p in wanted:
+        ok, why = payloads.verify(payloads.cache_path(p), p)
+        if not ok:                      # fetch() gets it again: a wrong file must not look like a present one
+            try:
+                os.remove(payloads.cache_path(p))
+            except OSError:
+                pass
+            raise error("The voice download is damaged (%s: %s). Download it again." % (p.filename, why))
 
 
 # -- the app's side -------------------------------------------------------------
@@ -157,18 +174,11 @@ class Speaker:
         self._closed = False
 
     def _start(self):
-        for p in needed():
-            ok, why = payloads.verify(payloads.cache_path(p), p)
-            if not ok:                  # fetch() gets it again: a wrong file must not look like a present one
-                try:
-                    os.remove(payloads.cache_path(p))
-                except OSError:
-                    pass
-                raise VoiceError("The voice download is damaged (%s: %s). Download it again." % (p.filename, why))
+        check(needed())
         cfg = {"model": payloads.cache_path(payloads.HOST_PAYLOADS["KokoroModel"]),
                "words": payloads.cache_path(payloads.HOST_PAYLOADS["VoiceWords"]),
                "voices": {v[0]: payloads.cache_path(payloads.HOST_PAYLOADS["KokoroVoice-" + v[0]]) for v in VOICES},
-               "runtime": _unpacked_runtime()}
+               "runtime": unpacked_runtime()}
         return _Worker("pinball_decryptor.core.voice_tts", "--voice-worker", json.dumps(cfg))
 
     def say(self, text, voice, speed, out):

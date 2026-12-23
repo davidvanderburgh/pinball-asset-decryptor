@@ -19,8 +19,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import webui_shot  # noqa: E402
 
-LAUNCHER = "import sys\nsys.path.insert(0, %r)\nfrom pinball_decryptor.webui import host\n" \
-           "sys.argv = ['host'] + sys.argv[1:]\nsys.exit(host.main())\n"
+# guarded: the app's helper processes import this file again
+LAUNCHER = "import sys\nsys.path.insert(0, %r)\nif __name__ == '__main__':\n" \
+           "    from pinball_decryptor.webui import host\n" \
+           "    sys.argv = ['host'] + sys.argv[1:]\n    sys.exit(host.main())\n"
 ENTRY = "See it in the game"
 
 
@@ -31,7 +33,7 @@ def main():
     ap.add_argument("--rig", default="")
     ap.add_argument("--click", action="append", default=[])
     ap.add_argument("--menus", action="append", default=[], help="kind=row text, for the menu shots")
-    ap.add_argument("--wait", type=float, default=540)
+    ap.add_argument("--wait", type=float, default=1500)
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
@@ -48,7 +50,7 @@ def main():
                    "manufacturers": {a.mfr: {"extract_output": project, "write_assets": project}}}, f)
     env = {"PYTHONPATH": site.getusersitepackages(), "PAD_SPACE_KEEPER": "0", "PAD_DISK_GIVEBACK": "0"}
     if a.rig:
-        env.update(PAD_UI_NO_RIG="0", PAD_UI_CAPTURE="", PAD_SLOT=a.rig, PAD_LABEL="PAD-2289", PAD_HIDDEN="1")
+        env.update(PAD_UI_NO_RIG="", PAD_UI_CAPTURE="", PAD_SLOT=a.rig, PAD_LABEL="PAD-2289", PAD_HIDDEN="1")
     _proc, url = webui_shot.start_server(settings, scratch, extra_env=env, app_cmd=[sys.executable, launcher])
     api = lambda m, *x: webui_shot.api(url, m, *x)                  # noqa: E731
     from playwright.sync_api import sync_playwright
@@ -66,8 +68,16 @@ def main():
 
             def menu(kind, text):
                 api("ui.select_tab", kind)
-                row = page.locator(".tr", has_text=text).first
-                row.wait_for(timeout=120000)
+                box = page.locator(".search input:visible").first
+                box.wait_for(timeout=60000)
+                row = page.locator(".tr:visible", has_text=text).first
+                end = time.time() + 75
+                while not row.count():                               # the list draws only the rows in view
+                    box.fill(text)
+                    time.sleep(1.5)
+                    if time.time() > end:
+                        page.screenshot(path=os.path.join(scratch, "stuck.png"))
+                        sys.exit("no row %r on %s, see %s/stuck.png" % (text, kind, scratch))
                 time.sleep(2)
                 row.click(button="right")
                 page.locator(".menu [role=menuitem]").first.wait_for(timeout=20000)

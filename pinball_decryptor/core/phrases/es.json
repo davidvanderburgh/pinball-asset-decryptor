@@ -1,0 +1,341 @@
+{
+ "Shoot again": [
+  "Tira de nuevo",
+  "Otra vez"
+ ],
+ "Same player shoots again": [
+  "El mismo jugador repite",
+  "Tira de nuevo"
+ ],
+ "Extra ball": "Bola extra",
+ "Extra ball is lit": [
+  "Bola extra encendida",
+  "Bola extra lista"
+ ],
+ "Extra ball lit": [
+  "Bola extra encendida",
+  "Bola extra lista"
+ ],
+ "Get the extra ball": "Consigue la bola extra",
+ "Special": "Especial",
+ "Special is lit": "Especial encendido",
+ "Replay": [
+  "Partida gratis",
+  "Gratis"
+ ],
+ "Replay at {x}": [
+  "Partida gratis con {x}",
+  "Gratis con {x}"
+ ],
+ "Ball": "Bola",
+ "Ball {x}": "Bola {x}",
+ "Ball saved": "Bola salvada",
+ "Ball save": "Salvabolas",
+ "Ball saver": "Salvabolas",
+ "Ball save is lit": "Salvabolas activo",
+ "Balls": "Bolas",
+ "Ball locked": "Bola atrapada",
+ "Ball {x} locked": "Bola {x} atrapada",
+ "Balls locked": "Bolas atrapadas",
+ "Lock": "Lock",
+ "Lock is lit": "Lock encendido",
+ "Lock a ball": "Atrapa una bola",
+ "Locks are lit": "Locks encendidos",
+ "Skill shot": "Skill shot",
+ "Super skill shot": "Super skill shot",
+ "Secret skill shot": "Skill shot secreto",
+ "Combo": "Combo",
+ "Jackpot": "Jackpot",
+ "Super jackpot": "Súper jackpot",
+ "Double jackpot": "Doble jackpot",
+ "Triple jackpot": "Triple jackpot",
+ "Double super jackpot": "Doble súper jackpot",
+ "Triple super jackpot": "Triple súper jackpot",
+ "{x} jackpot": "Jackpot {x}",
+ "Jackpot is lit": "Jackpot encendido",
+ "Jackpots are lit": "Jackpots encendidos",
+ "Super jackpot is lit": "Súper jackpot encendido",
+ "Get the jackpot": "Consigue el jackpot",
+ "Multiball": "Multibola",
+ "{x} multiball": "Multibola {x}",
+ "Multiball is lit": "Multibola encendida",
+ "Multiball is ready": "Multibola lista",
+ "Start multiball": "Inicia la multibola",
+ "Bonus": "Bonus",
+ "Bonus x": "Bonus x",
+ "Total bonus": "Bonus total",
+ "End of ball bonus": [
+  "Bonus de fin de bola",
+  "Bonus de bola"
+ ],
+ "Bonus held": "Bonus guardado",
+ "Bonus multiplier": [
+  "Multiplicador de bonus",
+  "Multi bonus"
+ ],
+ "Playfield multiplier": [
+  "Multiplicador de mesa",
+  "Multi mesa"
+ ],
+ "Total": "Total",
+ "{x} total": "Total {x}",
+ "Total score": "Puntos totales",
+ "Mode total": "Total del modo",
+ "Score": "Puntos",
+ "High score": "Récord",
+ "High scores": "Récords",
+ "Grand champion": "Gran campeón",
+ "Grand champion score": [
+  "Récord del gran campeón",
+  "Gran récord"
+ ],
+ "Enter initials": [
+  "Escribe tus iniciales",
+  "Iniciales"
+ ],
+ "Enter your initials": [
+  "Escribe tus iniciales",
+  "Iniciales"
+ ],
+ "Game over": [
+  "Fin de partida",
+  "Fin"
+ ],
+ "Match": "Lotería",
+ "Tilt": "Tilt",
+ "Slam tilt": "Slam tilt",
+ "Warning": "Aviso",
+ "Danger": "Peligro",
+ "Press start": "Pulsa start",
+ "Press start to play": [
+  "Pulsa start para jugar",
+  "Pulsa start"
+ ],
+ "Press start button": [
+  "Pulsa el botón start",
+  "Pulsa start"
+ ],
+ "Press the action button": [
+  "Pulsa el botón de acción",
+  "Botón de acción"
+ ],
+ "Press action button": [
+  "Pulsa el botón de acción",
+  "Botón de acción"
+ ],
+ "Insert coins": "Inserta monedas",
+ "Free play": "Juego libre",
+ "Credit": "Crédito",
+ "Credits": "Créditos",
+ "Credits {x}": "Créditos {x}",
+ "Player": "Jugador",
+ "Player {x}": "Jugador {x}",
+ "Player {x} up": [
+  "Turno del jugador {x}",
+  "Jugador {x}"
+ ],
+ "Player one": "Jugador uno",
+ "Player two": "Jugador dos",
+ "Player three": "Jugador tres",
+ "Player four": "Jugador cuatro",
+ "Launch ball": [
+  "Lanza la bola",
+  "Lanza"
+ ],
+ "Launch the ball": [
+  "Lanza la bola",
+  "Lanza"
+ ],
+ "Please wait": "Espera",
+ "Locating pinballs": [
+  "Buscando las bolas",
+  "Buscando bolas"
+ ],
+ "Ball search": "Buscando la bola",
+ "Ready": "Listo",
+ "Lit": "Listo",
+ "{x} is lit": "{x}: listo",
+ "{x} are lit": "{x}: listos",
+ "{x} lit": "{x}: listo",
+ "{x} is ready": "{x}: listo",
+ "{x} ready": "{x}: listo",
+ "Completed": "Completado",
+ "Complete": "Completo",
+ "{x} completed": "{x}: completado",
+ "{x} complete": "{x}: completo",
+ "Failed": "Fallado",
+ "{x} failed": "{x}: fallado",
+ "Defeated": "Derrotado",
+ "{x} defeated": "{x}: derrotado",
+ "You win": "Has ganado",
+ "Victory": "Victoria",
+ "Congratulations": "Felicidades",
+ "Well done": "Bien hecho",
+ "Great shot": "Gran tiro",
+ "Nice shot": "Buen tiro",
+ "Time": "Tiempo",
+ "Time is up": [
+  "Se acabó el tiempo",
+  "Sin tiempo"
+ ],
+ "Time is running out": "Se acaba el tiempo",
+ "Hurry up": [
+  "Date prisa",
+  "Rápido"
+ ],
+ "Hurry-up": "Hurry-up",
+ "Seconds": [
+  "Segundos",
+  "Seg."
+ ],
+ "Super": "Súper",
+ "Super {x}": "Súper {x}",
+ "Double": "Doble",
+ "Double scoring": [
+  "Puntos dobles",
+  "Puntos x2"
+ ],
+ "Triple scoring": [
+  "Puntos triples",
+  "Puntos x3"
+ ],
+ "Mystery": "Misterio",
+ "Mystery award": [
+  "Premio misterio",
+  "Misterio"
+ ],
+ "Award": "Premio",
+ "Bumper": "Bumper",
+ "Bumpers": "Bumpers",
+ "Pop bumpers": "Bumpers",
+ "Spinner": "Spinner",
+ "Spins": "Giros",
+ "Left ramp": [
+  "Rampa izquierda",
+  "Rampa izq."
+ ],
+ "Right ramp": [
+  "Rampa derecha",
+  "Rampa der."
+ ],
+ "Center ramp": "Rampa central",
+ "Ramp": "Rampa",
+ "Ramps": "Rampas",
+ "Left orbit": [
+  "Órbita izquierda",
+  "Órbita izq."
+ ],
+ "Right orbit": [
+  "Órbita derecha",
+  "Órbita der."
+ ],
+ "Orbit": "Órbita",
+ "Orbits": "Órbitas",
+ "Scoop": "Scoop",
+ "Target": "Diana",
+ "Targets": "Dianas",
+ "Drop targets": "Dianas abatibles",
+ "Captive ball": "Bola cautiva",
+ "Flippers": "Flippers",
+ "Shots": "Tiros",
+ "Shoot": "Tira",
+ "Shoot {x}": [
+  "Apunta: {x}",
+  "{x}"
+ ],
+ "Shoot the {x}": [
+  "Apunta: {x}",
+  "{x}"
+ ],
+ "Shoot flashing shots": [
+  "Apunta a lo que parpadea",
+  "Lo que parpadea"
+ ],
+ "Shoot the flashing shots": [
+  "Apunta a lo que parpadea",
+  "Lo que parpadea"
+ ],
+ "Shoot lit shots": [
+  "Apunta a lo encendido",
+  "A lo encendido"
+ ],
+ "Shoot the lit shots": [
+  "Apunta a lo encendido",
+  "A lo encendido"
+ ],
+ "Hit the {x}": [
+  "Apunta: {x}",
+  "{x}"
+ ],
+ "Mode": "Modo",
+ "Modes": "Modos",
+ "Select mode": "Elige modo",
+ "Choose": "Elige",
+ "Select": "Elige",
+ "Select {x}": "Elige: {x}",
+ "Choose {x}": "Elige: {x}",
+ "Level": "Nivel",
+ "Level {x}": "Nivel {x}",
+ "Remaining": "Restantes",
+ "{x} remaining": "Quedan {x}",
+ "{x} more": "{x} más",
+ "{x} left": "Quedan {x}",
+ "Points": "Puntos",
+ "{x} points": "{x} puntos",
+ "Million": "Millón",
+ "Next": "Siguiente",
+ "Continue": "Continuar",
+ "Paused": "Pausa",
+ "On": "Sí",
+ "Off": "No",
+ "Yes": "Sí",
+ "No": "No",
+ "Quit": "Salir",
+ "Win": "Gana",
+ "Wizard mode": "Modo wizard",
+ "Top {x}": "Top {x}",
+ "Destroy {x}": "Destruye {x}",
+ "Destroy the {x}": "Destruye: {x}",
+ "Defeat {x}": "Derrota a {x}",
+ "Defeat the {x}": "Derrota: {x}",
+ "Player one, you are up": "Jugador uno, te toca",
+ "Player two, you are up": "Jugador dos, te toca",
+ "Player three, you are up": "Jugador tres, te toca",
+ "Player four, you are up": "Jugador cuatro, te toca",
+ "{x} shots": "{x} tiros",
+ "{x} shot": "{x} tiro",
+ "{x} balls": "{x} bolas",
+ "{x} spins": "{x} giros",
+ "{x} hits": "{x} golpes",
+ "{x} seconds": [
+  "{x} segundos",
+  "{x} seg."
+ ],
+ "norway": "Noruega",
+ "new zealand": "Nueva Zelanda",
+ "your score": [
+  "Tu puntuación",
+  "Tus puntos"
+ ],
+ "light {x} awarded": "{x} activado",
+ "in memory of": "En memoria de",
+ "volume": "Volumen",
+ "volume %s": "Volumen %s",
+ "back": "Atrás",
+ "no errors": "Sin errores",
+ "game development credits": "Desarrollo del juego",
+ "credits": "Créditos",
+ "flipper buttons change selection": "Botones de flipper: elegir",
+ "{x} skill shot": "{x} skill shot",
+ "{x} skill shots": "{x} skill shots",
+ "{x} loop": "{x} loop",
+ "{x} loops": "{x} loops",
+ "{x} train": "{x} tren",
+ "{x} trains": "{x} trenes",
+ "{x} ball added": "{x} bola más",
+ "{x} balls added": "{x} bolas más",
+ "{x} credit": "{x} crédito",
+ "{x} credits": "{x} créditos",
+ "{x} credit for a": "{x} crédito por un",
+ "{x} credits for a": "{x} créditos por un"
+}

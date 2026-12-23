@@ -36,6 +36,7 @@ from .. import game_filled
 from .. import text_rules as R
 from ..live_extract import LiveExtractMixin
 from ..list_pick import ListPickMixin
+from ..translate import TranslateTextMixin
 from .base import TabService, rpc
 
 EMPTY_NO_FOLDER = "Set the project folder on the Extract tab, then click Scan."
@@ -74,7 +75,7 @@ def reveal_in_file_manager(path):
             raise RuntimeError(err)
 
 
-class TextTab(LiveExtractMixin, ListPickMixin, TabService):
+class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, TabService):
     ns = "text"
     key = "Replace Text"
     label = "Text"
@@ -155,6 +156,8 @@ class TextTab(LiveExtractMixin, ListPickMixin, TabService):
         # manifest can't leak across a manufacturer switch.
         self._text_scan_id += 1
         self._scan_t0 = None
+        self.tr_close()
+        self._tr_offer(mfr)
         self._text_rows = []
         self._text_scan_dir = ""
         # The Scenes window shows the previous project's scenes: close it
@@ -192,6 +195,7 @@ class TextTab(LiveExtractMixin, ListPickMixin, TabService):
         self.scenes.lines_changed()
 
     def on_close(self):
+        self.tr_close()
         self.scenes.close()
         self.fonts.close(force=True)
 
@@ -660,6 +664,8 @@ class TextTab(LiveExtractMixin, ListPickMixin, TabService):
             note = R.scene_note(r, self._scene_name(r["path"]))
         else:
             note = R.program_note(r)
+            if self._names_a_box(r):
+                note = R.BOX_NAME_NOTE + " " + note
         # Pre-fill with the current effective text so the user edits from
         # what's shown today.
         self.set(sel=i, orig=r["original"], scene_note=note, can_edit=True,
@@ -723,6 +729,14 @@ class TextTab(LiveExtractMixin, ListPickMixin, TabService):
         """The project folder the rows came from, for :func:`.game_filled.locked_note` (its clip names)."""
         return self._text_scan_dir or self._assets_path()
 
+    def _names_a_box(self, r):
+        """Is program row *r* a word the game may also find a text box by (PAD-2336)?"""
+        folder = self._note_dir()
+        if not folder or not R.row_in_stern_program(r):
+            return False
+        from ...plugins.stern import scene_render
+        return r["original"] in scene_render.box_names(folder)
+
     def _locked(self, r):
         """PAD-513 (DragonRR): a scene line every box of which the game writes as it plays
         (:mod:`..game_filled`): new words for it would never show, so they are refused."""
@@ -737,9 +751,10 @@ class TextTab(LiveExtractMixin, ListPickMixin, TabService):
         return ((bool(self.text_apply_all_var.get()) or getattr(self, "_rows_linked", False))
                 and not R.row_part(r))
 
-    def _set_replacements(self, changes):
+    def _set_replacements(self, changes, note=""):
         """The one way an edit lands: set each ``(row, effective)``, save the
-        manifest once, record history + log, refresh the list."""
+        manifest once, record history + log, refresh the list.  *note*: the one log line for a batch of
+        thousands (PAD-2336), in place of a line each."""
         from ...core import history_log
         groups, order = {}, []
         index_of = {id(rr): n for n, rr in enumerate(self._text_rows)}
@@ -768,12 +783,14 @@ class TextTab(LiveExtractMixin, ListPickMixin, TabService):
                 ('text  "%s"  changed to: "%s"%s%s' % (orig, eff, was, copies))
                 if eff else
                 ('text  "%s"  reverted to original%s%s' % (orig, was, copies)))
-            if eff:
+            if eff and not note:
                 self.log('Replace Text: "%s" → "%s"%s'
                          % (R.ellipsize(orig),
                             R.ellipsize(R.shown_replacement(eff)),
                             " (%d copies)" % g["n"] if g["n"] > 1 else ""),
                          "info")
+        if note:
+            self.log(note, "info")
         if events:
             history_log.record(self._text_scan_dir, events)
         self._refresh_list(changed=touched)

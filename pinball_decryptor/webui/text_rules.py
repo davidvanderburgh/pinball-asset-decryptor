@@ -450,6 +450,11 @@ def file_note(r):
     return note
 
 
+#: before the note of a program row whose word is also the name of a text box
+BOX_NAME_NOTE = ("Careful: this word is also the name of a text box. The game may look the box up by it, and can "
+                 "crash if the word is changed.")
+
+
 def program_note(r):
     """The note under the editor for a game-program row."""
     part = row_part(r)
@@ -505,7 +510,8 @@ FILL_IN_NOTE = ("The game fills in each %-code as it plays (%d a number, %s a na
 def fill_in_codes(s):
     """The '%'-codes of game line *s* the game fills in, as the Write checks them
     (:func:`.progtext._fmt_tokens`: the character after each '%')."""
-    return tuple(re.findall(r"%(.|$)", (s or "").replace("\\n", "\n")))
+    from ..core.text_manifest import fill_in_codes as codes
+    return codes((s or "").replace("\\n", "\n"))
 
 
 def fill_in_message(r, new):

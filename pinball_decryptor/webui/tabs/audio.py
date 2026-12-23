@@ -252,6 +252,7 @@ from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
 from ..list_pick import ListPickMixin
 from ..voice_studio import VoiceStudioMixin
+from ..translate import TranslateCalloutsMixin
 from ..voices import VoicesMixin
 
 #: The tail the count line wears while the change diff runs.
@@ -465,7 +466,7 @@ class _ProfileButton:
     pack_forget = pack
 
 
-class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, VoiceStudioMixin, VoicesMixin,
+class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, VoiceStudioMixin, TranslateCalloutsMixin, VoicesMixin,
                TabService):
     _tc_kind = "sound"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -729,6 +730,8 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         caps = mfr.capabilities
         self.voice_close()
         self.voices_say_close()
+        self.tr_close()
+        self._tr_offer(mfr)
         self._vg_forget()
         self.cut_close()
         self._watch_assets()
@@ -814,6 +817,7 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         self.stop_all_preview_playback()
         self.voice_close()
         self.voices_say_close()
+        self.tr_close()
         self._vg_stop()
         self.cut_close()
         try:

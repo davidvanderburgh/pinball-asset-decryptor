@@ -44,7 +44,7 @@ def test_the_map_is_the_games_own_menu_and_not_used_has_the_rest(game):
     assert [(n["name"], n["kind"], n["game"]) for n in tree] == [
         ("STANDARD", "coop", "own"), ("COMPETITION", "coop", "comp"), ("CHALLENGE", "coop", "chal0")]
     dock = P.load_unused(game)
-    assert names(dock)[:-2] == ["KING OF THE MONSTERS TIME ATTACK"] + MODES + LENGTHS + ["CO-OP PLAY"] + TEAMS
+    assert names(dock)[:-2] == ["KING OF THE MONSTERS TIME ATTACK"] + MODES + LENGTHS + ["CO-OP PLAY"] + TEAMS + ["ENHANCED STANDARD"]
     assert [n["kind"] for n in dock[-2:]] == ["pmode", "pmode"]   # the battle, then its tournament, last
     assert dock[-1]["name"] == "SPLIT FLIPPER TOURNAMENT" and not any(n["items"] for n in dock)
     assert P.shown_tree(game) == tree                    # a battle that is off is not put on the map
@@ -125,3 +125,20 @@ def test_a_placed_co_op_box_is_on_the_card_only_with_co_op_on(game, monkeypatch,
         text = f.read()
     assert "coopgame |CHALLENGE|8|1" in text and "coopgame |KING OF THE MONSTERS TIME ATTACK|9|1" in text
     assert ("CO-OP PLAY" in text) is coop_on
+
+
+def test_every_game_the_drop_down_offers_is_on_the_map_or_in_not_used(game):
+    """Simon (2026-12-23: "All settings even when off must be available"): Enhanced Standard was only in a box's own
+    drop-down."""
+    there = {n["game"] for n in P.load(game) + P.load_unused(game) if n["kind"] == "coop"}
+    assert {g for g, _label in P.screen(game)["coop_games"]} <= there
+
+
+def test_only_a_blank_entry_picks_its_game():
+    """Simon (2026-12-23: "Why do we have this drop down?"): one that plays something is swapped from Not used."""
+    import os
+    js = open(os.path.join(os.path.dirname(P.__file__), "..", "..", "webui", "static", "js", "tabs", "practice_map.js"),
+              encoding="utf-8").read()
+    pick = js[js.index("function PlaysPick("):js.index("function TimeChip(")]
+    assert '${n.kind === "hold" ? html`<select class="mm-val" value="" title=${tip}' in pick
+    assert pick.count("<select") == 3 and "Start on it plays: ${playsWord(n, scr)}." in js

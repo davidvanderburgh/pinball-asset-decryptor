@@ -995,7 +995,10 @@ def _docked(project, tree, unused, raw=None):
     timed = {n.get("minutes") for n in everything if n["kind"] == "time"}
     if modes:                                           # it is a practice of its own: where the modes are
         out += [{"name": _minutes_words(m), "kind": "time", "minutes": m, "items": []} for m in (10, 5, 1) if m not in timed]
-    out += missing(coop_today(project, opts, every=True))
+    coop = coop_today(project, opts, every=True)
+    if coop:                                            # Simon (2026-12-23): Enhanced Standard was only in a box's drop-down
+        coop.append(_coop_entry("ENHANCED STANDARD", "standard", "ask"))
+    out += missing(coop)
     battle = battle_entry(project)
     if battle:                                          # (switched on, the battle goes on the map: shown_tree)
         out += [{"name": name, "kind": "pmode", "orig": orig, "items": []}

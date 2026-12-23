@@ -198,7 +198,7 @@ class _Emu(WOG.OverGameMixin):
 
 
 class _Run:
-    key, missing, says_sound = "bof", "", False
+    key, missing, says_sound, says_clip = "bof", "", False, False
 
     def needs(self, emu):
         return self.missing
@@ -411,10 +411,10 @@ def test_the_helper_counts_this_modes_starts_only(tmp_path):
         r = subprocess.run(["bash", os.path.join(ROOT, "tools", "see_over_game.sh"), "bof", "log", name],
                            env=dict(os.environ, BOF_ROOT=str(tmp_path), PAD_SLOT="3"), capture_output=True, text=True)
         return r.stdout.split()
-    assert read("HORN AB") == ["@@loaded", "0", "@@started", "0", "@@sound", "0"]
+    assert read("HORN AB") == ["@@loaded", "0", "@@started", "0", "@@sound", "0", "@@clip", "0"]
     log.write_text("mode HORN AB: started\nmode HORN XY: started\nHORN AB: ended\n")
-    assert read("HORN AB") == ["@@loaded", "1", "@@started", "1", "@@sound", "0"]
-    assert read("RN AB") == ["@@loaded", "1", "@@started", "0", "@@sound", "0"]
+    assert read("HORN AB") == ["@@loaded", "1", "@@started", "1", "@@sound", "0", "@@clip", "0"]
+    assert read("RN AB") == ["@@loaded", "1", "@@started", "0", "@@sound", "0", "@@clip", "0"]
 
 
 @pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="the rig's own shell")
@@ -431,6 +431,53 @@ def test_the_helper_counts_the_sound_after_this_modes_start(tmp_path):
     assert sound(played + "HORN AB started\n") == "0"
     assert sound("HORN AB started\nown sound: start call 12 not played: the game is busy\n") == "0"
     assert sound("HORN AB started\n" + played) == "1"
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="the rig's own shell")
+def test_the_helper_counts_the_clip_this_mode_ends_with(tmp_path):
+    log = tmp_path / "rig3" / "pad" / "pad_modes.log"
+    log.parent.mkdir(parents=True)
+
+    def clip(text):
+        log.write_text(text)
+        r = subprocess.run(["bash", os.path.join(ROOT, "tools", "see_over_game.sh"), "bof", "log", "HORN AB"],
+                           env=dict(os.environ, BOF_ROOT=str(tmp_path), PAD_SLOT="3"), capture_output=True, text=True)
+        return re.search(r"@@clip (\d+)", r.stdout).group(1)
+    played = '[mode] clip "PadMode_see_Clip" played (mode end)\n'
+    assert clip(played + "[mode] HORN AB START (event ball_start)\n") == "0"
+    assert clip("[mode] HORN AB START (event ball_start)\n") == "0"
+    assert clip("[mode] HORN AB START (event ball_start)\n" + played) == "1"
+
+
+def test_a_mode_that_started_without_its_clip_is_not_called_playing(quick, monkeypatch):
+    monkeypatch.setattr(WOG, "SOUND_S", 0)
+    monkeypatch.setattr(_RUN, "says_clip", True, raising=False)
+    audio = SOG.plan
+
+    def plan(*a):
+        p = audio(*a)
+        p.kind = SIG.VIDEO
+        return p
+    monkeypatch.setattr(SOG, "plan", plan)
+    assert _Emu().click() == WOG.TEXT_NO_CLIP % "horn"
+    e = _Emu()
+    rig = e._see_rig
+    e._see_rig = lambda m, act, *a: rig(m, act, *a) + ("@@clip 1\n" if act == "log" else "")
+    assert e.click() == "horn is playing now, over the game."
+
+
+def test_a_spike3_clip_plays_a_few_seconds_into_the_ball(tmp_path):
+    """Pokemon starts a clip of its own right after the ball starts, over one that started with the ball."""
+    pytest.importorskip("numpy")
+    m = SOG.MAKERS["spike3"]
+    mp = m.cm()
+    label = mp.profile_for_card("fallout_le", "0.83.0", arch="a64").key
+    project, d = tmp_path / "project", tmp_path / "see"
+    project.mkdir(), d.mkdir()
+    (d / "a.mp4").write_bytes(b"x")
+    m.write(str(d), "SEE AB", types.SimpleNamespace(kind=SIG.VIDEO, label=label, project=str(project)), "a.mp4", 15)
+    spec = mp.load(os.path.join(mp.mode_folder(str(d), m.SLUG), mp.MODE_FILE))
+    assert (spec.clip_when, spec.seconds, spec.screen) == ("end", m.CLIP_AFTER_S, False)
 
 
 # -- a Spike 3 game's own calls carry the sound ------------------------------------------------------

@@ -44,6 +44,7 @@ class _Maker:
     """One maker: its modes module, how its folder is staged and how its Emulate tab is started."""
     service = ""                         # the Emulate tab's service
     says_sound = False                   # its runtime logs that a mode's own sound went out
+    says_clip = False                    # ... and that its clip was started
 
     def __init__(self, key):
         self.key = key
@@ -192,8 +193,11 @@ class _Spike3(_Maker):
     """Stern Spike 3: the folder is a small project of its own with one mode in it, made from the same card,
     and it runs as the Modes tab's Try it runs one (plugins/stern/spike3_modes.py)."""
     service = "emulate"
-    says_sound = True
+    says_sound = says_clip = True
     SLUG = "see"
+    #: how far into the ball a clip plays, in seconds. Pokemon starts a clip of its own on the same screen right
+    #: after the ball starts, and a clip started with the ball was off the screen after a tenth of a second.
+    CLIP_AFTER_S = 5
     #: the part of a title's profile that says a mode there cannot carry the kind
     PARTS = {"video_file": "clip", "picture_file": "screen"}
 
@@ -229,7 +233,9 @@ class _Spike3(_Maker):
         elif p.kind == SIG.IMAGE:
             spec.screen_art = fn
         else:
-            spec.clip, spec.clip_file = "file", fn
+            # the mode's last act, with no screen of its own over the footage
+            spec.clip, spec.clip_file, spec.clip_when = "file", fn, "end"
+            spec.seconds, spec.screen = self.CLIP_AFTER_S, False
         mp.save(d, self.SLUG, spec)
         os.replace(os.path.join(d, fn), os.path.join(mp.mode_folder(d, self.SLUG), fn))
         from ..core.extract_source import read_extract_source

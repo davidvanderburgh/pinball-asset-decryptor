@@ -6,6 +6,7 @@
 # rig, launch the ball, and count the mode's STARTED lines in the runtime's own log.
 #   @@loaded 0|1    the mode runtime has written a log
 #   @@started <n>   how often the mode has started
+#   @@sound <n>, @@clip <n>   on Stern, how often the mode's own sound or clip went out
 # <maker>: bof pb spooky ap dp jjp spike3.
 # PAD_SLOT picks the rig, as for every rig script.
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -60,7 +61,7 @@ case "$act" in
             jjp) jjp_steps "plunge" ;;
         esac ;;
     log)
-        loaded=0; n=0; own=0
+        loaded=0; n=0; own=0; clips=0
         while IFS= read -r f; do
             [ -s "$f" ] || continue
             loaded=1
@@ -71,10 +72,16 @@ case "$act" in
                  index(l, n) { on = 1 } on && l ~ /own sound: start .* played/ && l !~ /not played/ { k++ }
                  END { print k + 0 }' "$f")"
             own=$((own + ${c:-0}))
+            # ... and that its clip was started, which is at the mode's end (plugins/see_over_game.py)
+            c="$(awk -v n="$name" 'BEGIN { n = tolower(n) " start" } { l = tolower($0) }
+                 index(l, n) { on = 1 } on && l ~ /clip ".*" played \(mode end/ { k++ }
+                 END { print k + 0 }' "$f")"
+            clips=$((clips + ${c:-0}))
         done < <(logs)
         echo "@@loaded $loaded"
         echo "@@started $n"
-        echo "@@sound $own" ;;
+        echo "@@sound $own"
+        echo "@@clip $clips" ;;
     *) echo "see_over_game.sh <maker> press | plunge | log <mode name>" >&2; exit 2 ;;
 esac
 exit 0

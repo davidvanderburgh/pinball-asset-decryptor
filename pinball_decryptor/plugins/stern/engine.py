@@ -108,6 +108,8 @@ _CACHE_KINDS = (
     (_REV_TAG + ".sfxnames6.json",  re.compile(r"^[0-9a-f]{32}(\.r\d+)?\.sfxnames\d+\.json$")),
     (_REV_TAG + ".sites3.pkl",      re.compile(r"^[0-9a-f]{32}(\.r\d+)?\.sites\d+\.pkl$")),
     (_REV_TAG + ".requests3.json",  re.compile(r"^[0-9a-f]{32}(\.r\d+)?\.requests\d+\.json$")),
+    # PAD-2275: kept_staging's answers about a card
+    (_REV_TAG + ".kept1.bin",       re.compile(r"^[0-9a-f]{32}(\.r\d+)?\.kept\d+\.bin$")),
 )
 
 
@@ -10160,7 +10162,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                         "the card", t0)
             if cancel():
                 return None, None, None, None, None
-            if not audio_decode_supported(gr_path):
+            if not _audio_decodes(gr_path, audio_decode_supported):
                 # This card's sounds can't be re-encoded.  If the user only
                 # edited video/images, carry on and write those; otherwise
                 # it's a hard error.
@@ -10786,8 +10788,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             if progress:
                                 progress(12, 100,
                                          "Deriving the grown sound bank...")
-                            params, _greads = _derive_grown(
-                                gr_path, img_path, params, log,
+                            params, _greads = _derive_grown_kept(
+                                assets_dir, gr_path, img_path, params, log,
                                 _span(progress, 12, 30,
                                       "Deriving the grown sound bank"))
                             if cancel():
@@ -16852,7 +16854,7 @@ def _sound_mode_descriptors(gr_path, staged, params, sites, used, log):
     end it."""
     from . import sound_modes as _SMo
     mask = _desc_key_mask(params, sites)
-    found = _whole_descriptors_once(gr_path, staged)
+    found = _whole_descriptors_kept(gr_path, staged)
     out = _mode_descriptor_table(found, params, mask, used, log,
                                  ends={sid: len(d) for sid, _o, d in found})
     return [(m, sid, bytes(d)[:_SMo.RUNTIME_DESC]) for m, sid, d in out]
@@ -26012,6 +26014,46 @@ def _derive_grown(gr_path, staged, params_stock, log, progress=None):
     return params, reads
 
 
+_DERIVE_GROWN = _derive_grown
+
+
+def _derive_grown_kept(assets_dir, gr_path, staged, params_stock, log, progress=None):
+    """:func:`_derive_grown`, its result kept in the project between builds (PAD-2275).
+
+    The staged bank of a project whose sounds have not changed is the same to the last byte, and so
+    is what the firmware derives from it (4.6 s on a Godzilla with 25 modes).  :class:`_GrownBankCache`
+    keeps a whole finished bank, and only a project with no sound banks of its own can use it; this
+    keeps the derive alone, so every later step still runs, the firmware integrity check too.
+
+    The key is the whole content of the program and of the staged bank, the stock table, and the
+    code (:func:`_audio_encoder_fingerprint`, which :func:`_derive_grown` is part of).  A stand-in
+    derive (a test's) is always asked."""
+    from . import kept_staging as KS
+    path = key = None
+    if assets_dir and _derive_grown is _DERIVE_GROWN and KS.enabled():
+        try:
+            path = KS.grown_path(assets_dir)
+            key = KS.key_of("grown derive", _DERIVE_REV, _audio_encoder_fingerprint(),
+                            KS.file_digest(gr_path), KS.file_digest(staged),
+                            KS.value_digest(params_stock))
+            got = KS.load(path, key)
+        except Exception as e:                              # noqa: BLE001
+            log("The kept sound table could not be used (%s); the grown sound bank is derived "
+                "again." % e, "info")
+            got = None
+        if got is not None:
+            (params, had_reads), offs = got
+            log("Sound bank staged as the last build staged it, so its derived table is used again: "
+                "%d sound(s) at a new length; the other %d are byte-identical." % (
+                    sum(1 for p in params if p.get("grown")),
+                    sum(1 for p in params if not p.get("grown"))), "info")
+            return params, set(offs) if had_reads else None
+    params, reads = _derive_grown(gr_path, staged, params_stock, log, progress)
+    if key is not None:
+        KS.store(path, key, (params, reads is not None), reads or ())
+    return params, reads
+
+
 # --------------------------------------------------------------------------
 # Appended records encoded ALONG the firmware's chain (item 150 follow-up)
 # --------------------------------------------------------------------------
@@ -27192,11 +27234,12 @@ def _game_sounds_for_banks(gr_path, img_path, params, sites, user_grows, edited,
         head = f.read(1 << 16)
     slots = BB.stock_slots(BB.request_list_slots(elf, head), old_map or {})
     exclude = set()
+    at = _MW.request_table(elf, head) if used else None
     for u in used or ():
         if u and u.get("request") is not None:
             # (a list an earlier Write pointed at a bank names the game's sid)
             exclude.update((old_map or {}).get(x, x)
-                           for x in _MW.request_sids(elf, head, int(u["request"])))
+                           for x in _MW.request_sids(elf, head, int(u["request"]), at))
         if u and u.get("sid"):
             exclude.add(int(u["sid"]))
     exclude.update(int(x) for x in exclude_sids or ())
@@ -27253,7 +27296,7 @@ def _wide_descriptors(gr_path, img_path, params, mask):
     fourth record at byte 76.  Raises when the resolver cannot be located."""
     by_key = {bytes(p["findkey"]): p["idx"] for p in params if p.get("findkey")}
     return {sid: (desc, [by_key.get(_play_key(pl, sid, mask)) for _o, pl in _op11_payloads(desc)])
-            for sid, _off, desc in _whole_descriptors_once(gr_path, img_path)}
+            for sid, _off, desc in _whole_descriptors_kept(gr_path, img_path)}
 
 
 def _whole_descriptors(gr_path, img_path):
@@ -27295,6 +27338,45 @@ def _whole_descriptors(gr_path, img_path):
             n = _DESC_OPS_AT + sum(len(o) for o in ops) if ops else len(desc)
         out.append((sid, off, desc[:n]))
     return out
+
+
+_WHOLE_DESCRIPTORS = _whole_descriptors
+
+
+def _whole_descriptors_kept(gr_path, img_path):
+    """:func:`_whole_descriptors_once`, its answer kept between builds too (PAD-2275) for the very
+    program and sound bank it read: a build asks it of the card's bank and again of the staged one,
+    1.1 s each.  A stand-in reader (a test's) is always asked.  The builder of the sound banks calls
+    the plain one: a change there would change every sound's key (:func:`_audio_encoder_fingerprint`)
+    and encode them all again."""
+    if _whole_descriptors is not _WHOLE_DESCRIPTORS:
+        return _whole_descriptors_once(gr_path, img_path)
+    from . import kept_staging as KS
+    from .spike2 import sfx_names as SN
+    memo = tuple((os.path.abspath(p), st.st_size, st.st_mtime_ns)
+                 for p in (gr_path, img_path) for st in (os.stat(_lp(p)),))
+    if _WHOLE_ONCE[0] == memo:
+        return _WHOLE_ONCE[1]
+    got = KS.shared(
+        lambda: KS.key_of("whole descriptors", _audio_encoder_fingerprint(),
+                          KS.code_of((sys.modules[__name__], ("_whole_descriptors",)),
+                                     (SN, ("_find_resolver", "resolve_descriptor", "sid_ceiling"))),
+                          KS.file_digest(gr_path), KS.file_digest(img_path)),
+        lambda: _whole_descriptors(gr_path, img_path), keep=bool)
+    _WHOLE_ONCE[:] = [memo, got]
+    return got
+
+
+def _audio_decodes(gr_path, supported):
+    """``supported(gr_path)`` (:func:`.spike2.emulator.audio_decode_supported`), a yes kept between
+    builds for the very program it was about (PAD-2275).  A no is always asked again."""
+    from . import kept_staging as KS
+    if (getattr(supported, "__module__", "") != __package__ + ".spike2.emulator"
+            or getattr(supported, "__name__", "") != "audio_decode_supported"):
+        return supported(gr_path)
+    return KS.shared(lambda: KS.key_of("codec located", _audio_encoder_fingerprint(),
+                                       KS.file_digest(gr_path)),
+                     lambda: bool(supported(gr_path)), keep=bool)
 
 
 _WHOLE_ONCE = [None, None]
@@ -27468,10 +27550,11 @@ def _sound_modes_for_banks(gr_path, img_path, params, sites, sm_used, used, old_
         head = f.read(1 << 16)
     slots = BB.stock_slots(BB.request_list_slots(elf, head), old_map or {})
     exclude = set()
+    at = _MW.request_table(elf, head) if used else None
     for u in used or ():
         if u and u.get("request") is not None:
             exclude.update((old_map or {}).get(x, x)
-                           for x in _MW.request_sids(elf, head, int(u["request"])))
+                           for x in _MW.request_sids(elf, head, int(u["request"]), at))
         if u and u.get("sid"):
             exclude.add(int(u["sid"]))
     by_host, every, host_sids = {}, set(), {}

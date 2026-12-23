@@ -502,14 +502,22 @@ def with_wifi_qr(port, elf, scratch):
     return out
 
 
-def request_sids(game_elf, image_head, request):
-    """The sid chain the game's request table gives *request* (what ``callout N`` plays)."""
+def request_table(game_elf, image_head):
+    """``(count, table offset)`` of the program's sound-request table, for :func:`request_sids`."""
     from .info import container_counts
     from .spike2 import sound_requests as SR
-    from .spike2.elf import parse_elf
     counts = container_counts(image_head)
     fragments = counts[0] if isinstance(counts, tuple) else counts.get("fragments")
-    count, table = SR.locate_sound_requests(game_elf, fragments)
+    return SR.locate_sound_requests(game_elf, fragments)
+
+
+def request_sids(game_elf, image_head, request, at=None):
+    """The sid chain the game's request table gives *request* (what ``callout N`` plays).  *at* is
+    :func:`request_table`'s answer for this program: a caller with many requests asks for it once,
+    since finding it again means hashing the whole program each time (PAD-2275)."""
+    from .spike2 import sound_requests as SR
+    from .spike2.elf import parse_elf
+    count, table = at if at is not None else request_table(game_elf, image_head)
     if table is None:
         return []
     # A request the table does not have (a profile's number out of range, or an

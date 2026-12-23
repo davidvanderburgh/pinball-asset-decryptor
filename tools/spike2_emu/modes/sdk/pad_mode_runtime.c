@@ -1156,7 +1156,14 @@ static const struct pm_mode drawn_owner = { "drawn screens", 0, 0, 0, 0, 0 };   
  * while its practice game is on */
 static const struct pm_mode ftq_owner = { "flipper techniques", 0, 0, 0, 0, 0 };
 static int ftq_live;
-static int runs_now(const struct pm_mode *m) { return m && (m == running || m == &drawn_owner || (m == &ftq_owner && ftq_live) || layer_of(m) >= 0); }
+/* PAD-2389: the power-up notice that Insider Connected is off (section "THE INSIDER NOTICE"), while it shows */
+static const struct pm_mode icn_owner = { "insider notice", 0, 0, 0, 0, 0 };
+static int icn_live;
+static int runs_now(const struct pm_mode *m)
+{
+    return m && (m == running || m == &drawn_owner || (m == &ftq_owner && ftq_live) || (m == &icn_owner && icn_live)
+                 || layer_of(m) >= 0);
+}
 /* any mode of ours is running */
 static int any_ours(void) { return running || n_layers; }
 /* PAD-1656: the mode that has the game in screen game state (pm_screen_game, the buttons section below); 0 = none.
@@ -13223,6 +13230,7 @@ static void hl_tick_end(void);
 static void on_tick_timed(pm_reg *r);           /* PAD-1789: on_tick, timed (the end of this file) */
 static void dex_slots(void);                    /* PAD-2177: catchable species (dex.cfg) */
 static int dex_wanted(void);                    /* PAD-2177: dex.cfg has species for the first tick */
+static void icn_tick(void);                     /* PAD-2389: the power-up notice that Insider Connected is off */
 
 static void on_tick(pm_reg *r)
 {
@@ -13267,6 +13275,7 @@ static void on_tick(pm_reg *r)
     hist_tick();                              /* PAD-1790: GAME HISTORY Off / On / Clear */
     EACH_MODE(m) if (m->tick) HL_CB(m, m->tick());
     current = 0;
+    icn_tick();                               /* PAD-2389: before gfx_tick, which takes an ended notice down */
     gfx_tick();                               /* PAD-1655: a drawing mode's end takes its pictures off the glass */
     flist_stale();                            /* Simon (2026-12-13): the practice list's held BACK and its end */
     own_text_stale();                         /* Simon (2026-12-15): the game's own entries' words back */
@@ -33091,6 +33100,8 @@ static void hand_tick(void)
     hand.was_right = r;
 }
 
+static int icn_wanted(void);                    /* PAD-2389 */
+
 /* the tick of a card of handicaps and nothing else (on_tick calls hand_tick on any other) */
 static void on_hand_tick(pm_reg *r)
 {
@@ -33108,7 +33119,8 @@ static void on_hand_tick(pm_reg *r)
     cabs_tick();                                /* PAD-1040: an "only" card's expression light shows */
     lamps_tick();
     mgain_tick();                               /* PAD-1909: an "only" card's music mode loudness rows */
-    if (cap_live) gfx_tick();                   /* PAD-2337: the drawing's once-a-minute line */
+    if (icn_wanted()) icn_tick();               /* PAD-2389: Offline Insider's power-up notice, before gfx_tick */
+    if (icn_wanted() || cap_live) gfx_tick();   /* PAD-2389, PAD-2337: the drawing of the notice and the captions */
     hl_tick_end();
 }
 
@@ -36276,6 +36288,8 @@ static pm_addr insider_while;                     /* PAD-1326: an address */
  * its session, high scores, events and achievement awards on the machine; a Standard game is the game's own */
 static int insider_per_game;
 static int insider_game_held;                     /* this game's session began as one of ours, or became one */
+static int insider_gated;                         /* PAD-2389: insider_arm's hooks are in: 1 it can hold back, -1 a card of
+                                                   * an attract flipper code's set alone, which holds nothing back */
 #define INSIDER_SESSION_START "/api/v3/game/session_start"
 
 /* 1 when the gate holds back now (tests lift it verbatim) */
@@ -36433,6 +36447,7 @@ static int insider_arm(void)
         } else if (none) {
             insider_per_game = 1;                     /* PAD-1746: no game is ever one of ours - none is held back */
         }
+        insider_gated = none ? -1 : 1;
     }
     return 1;
 }
@@ -46758,6 +46773,163 @@ static void ftq_after_arm(void)
         ftq.frame_ms, ftq.lit[0] ? ftq.lit : "none");
 }
 
+/* ---- THE INSIDER NOTICE (PAD-2389) ------------------------------------------------------------------------------
+ * David: "Users may not understand why IC was disabled on their image or what 'disabled' even means. Especially if they
+ * got the image from somewhere else and didn't make it themselves." For ICN_MS at each power-up a panel says what
+ * of Insider Connected is off and why, over whatever the game shows. Only time the panel is on the glass counts
+ * (icn_seen): a game still loading ticks for many seconds without showing a frame.
+ * icnotice.cfg beside the runtime (core/ic_notice.py has the words, plugins/stern/ic_notice.py writes the file):
+ *   only                       the card carries nothing that holds Insider back but Offline Insider
+ *   gfx <file>                 the picture set with the font
+ *   <when> <kind> <words>      a line of the panel, in order. when: every (each game is held back), row (co-op's, while
+ *                              CO-OP PLAY is not Off), game (co-op's games alone), offline (Offline Insider).
+ *                              kind: title, text, why
+ * Which of the four shows is not the file's to say: it is read off the gate itself, so a card whose gate never went in,
+ * or whose CO-OP PLAY is Off, shows nothing. Start, a game, or anybody else drawing ends it. */
+#define ICN_MS     15000ul
+#define ICN_FRAME_MS 250ul                 /* the most one frame counts for */
+#define ICN_LINES  48
+#define ICN_AGENT  "/usr/local/padinsider/padagent"          /* core/offline_insider.py's BIN */
+enum { ICN_NONE, ICN_EVERY, ICN_ROW, ICN_GAME, ICN_OFFLINE };
+static const char *const ICN_FILES[] = { "/usr/local/padmode/icnotice.cfg", "/dump/icnotice.cfg" };
+static const char *const ICN_WHEN[] = { "", "every ", "row ", "game ", "offline " };
+static const struct pm_mode *gfx_drawer;                     /* the drawn screens' section, below */
+static volatile unsigned gfx_drawn;                          /* the same: frames shown with a mode's pictures on them */
+static struct {
+    int on, only, done, n, idle, asked;
+    unsigned drawn;                                          /* gfx_drawn at the last new frame */
+    unsigned long last, seen;                                /* when that was; ms the panel was on the glass */
+    char gfx[64];
+    struct { unsigned char when, kind; const char *s; } line[ICN_LINES];      /* kind 0 title, 1 text, 2 why */
+} icn;
+
+/* which notice this card's Insider Connected asks for (tests lift it verbatim). gated: insider_gated; practice: a card
+ * of PRACTICE MODE alone, which holds back only a practice game */
+static int icn_pick(int offline, int gated, int practice, int row, int row_holds, int per_game)
+{
+    if (offline) return ICN_OFFLINE;
+    if (gated <= 0 || practice) return ICN_NONE;
+    if (row) return row_holds ? ICN_ROW : ICN_NONE;
+    return per_game ? ICN_GAME : ICN_EVERY;
+}
+
+static int icn_wanted(void) { return icn.on; }
+static int icn_cfg_only(void) { return icn.on && icn.only; }
+
+static void icn_arm(void)
+{
+    static char raw[8192];
+    static const char *const kinds[] = { "title ", "text ", "why " };
+    long n = -1;
+    unsigned k;
+    char *p, *e;
+    for (k = 0; k < sizeof ICN_FILES / sizeof ICN_FILES[0] && n < 0; k++)
+        n = pm_read_file(ICN_FILES[k], raw, sizeof raw - 1);
+    if (n <= 0) return;
+    raw[n] = 0;
+    for (p = raw; *p; p = e) {
+        for (e = p; *e && *e != '\n'; e++) ;
+        if (*e) *e++ = 0;
+        if (str_starts(p, "only")) { icn.only = 1; continue; }
+        if (str_starts(p, "gfx ")) { str_copy(icn.gfx, sizeof icn.gfx, p + 4, sizeof icn.gfx - 1); continue; }
+        for (k = 1; k <= ICN_OFFLINE; k++) {
+            unsigned j, w = 0;
+            if (!str_starts(p, ICN_WHEN[k])) continue;
+            while (ICN_WHEN[k][w]) w++;
+            for (j = 0; j < 3 && icn.n < ICN_LINES; j++)
+                if (str_starts(p + w, kinds[j])) {
+                    icn.line[icn.n].when = (unsigned char)k;
+                    icn.line[icn.n].kind = (unsigned char)j;
+                    icn.line[icn.n++].s = p + w + (j == 0 ? 6 : j == 1 ? 5 : 4);
+                }
+        }
+    }
+    icn.on = icn.n && icn.gfx[0];
+}
+
+static void icn_as(int on) { static const struct pm_mode *was; if (on) { was = current; current = &icn_owner; } else current = was; }
+
+static void icn_draw(int when)
+{
+    static const float size[] = { 56.0f, 36.0f, 32.0f }, step[] = { 84.0f, 46.0f, 42.0f };
+    static const unsigned rgb[] = { 0xffc828u, 0xffffffu, 0xb8d8ffu };
+    float h = 0, y;
+    int i, kind = -1, set, fnt, drew = 0;
+    for (i = 0; i < icn.n; i++)
+        if (icn.line[i].when == when) {
+            h += step[icn.line[i].kind] + (kind == 1 && icn.line[i].kind == 2 ? 22.0f : 0);
+            kind = icn.line[i].kind;
+        }
+    if (!h) return;
+    icn_as(1);
+    icn_live = 1;
+    set = pm_gfx_load(icn.gfx);
+    fnt = set ? pm_gfx_font(set, 0) : 0;
+    if (fnt && pm_gfx_begin()) {
+        h += 60.0f;
+        y = h < 500.0f ? 256.0f : 768.0f - h - 12.0f;   /* under the splash's model, country and version */
+        pm_gfx_box(100.0f, y, 1160.0f, h, 0xffc828u, 1.0f, 0);
+        pm_gfx_box(104.0f, y + 4.0f, 1152.0f, h - 8.0f, 0x10141cu, 1.0f, 1);
+        y += 30.0f;
+        for (i = 0, kind = -1; i < icn.n; i++) {
+            if (icn.line[i].when != when) continue;
+            if (kind == 1 && icn.line[i].kind == 2) y += 22.0f;
+            kind = icn.line[i].kind;
+            pm_gfx_text(fnt, icn.line[i].s, 680.0f, y, size[kind], PM_ALIGN_CENTER, rgb[kind], 1.0f, 2);
+            y += step[kind];
+        }
+        pm_gfx_end();
+        drew = 1;
+    }
+    icn_as(0);
+    if (!drew) icn_live = 0;
+}
+
+/* every tick: a new frame adds the ms since the frame before it (many ticks go by between two), ICN_FRAME_MS at most,
+ * so a game that stalls on one frame does not use the notice's time up */
+static void icn_seen(unsigned drawn, unsigned long now)
+{
+    unsigned long ms = now - icn.last;
+    if (drawn == icn.drawn) return;
+    icn.seen += ms > ICN_FRAME_MS ? ICN_FRAME_MS : ms;
+    icn.drawn = drawn;
+    icn.last = now;
+}
+
+/* every tick, before gfx_tick (which takes an ended drawer's pictures down) */
+static void icn_tick(void)
+{
+    unsigned st;
+    const char *why;
+    if (!icn.on || icn.done) return;
+    if (!icn.asked) {
+        int fd = open(ICN_AGENT, O_RDONLY), row = insider_while != 0, when;
+        if (fd >= 0) close(fd);
+        when = icn_pick(fd >= 0, insider_gated, msel.armed && msel.only, row,
+                        row && insider_holding(1, *(volatile const unsigned *)(unsigned long)insider_while), insider_per_game);
+        icn.asked = 1;
+        icn.last = pm_ms();
+        icn.drawn = gfx_drawn;
+        if (when && !gfx_drawer) icn_draw(when);   /* the game has only just started: nobody can be playing yet */
+        say("insider notice: %s%s", when ? "shown for: " : "none - nothing holds Insider Connected back now",
+            when ? ICN_WHEN[when] : "");
+        if (!icn_live) {
+            if (when) say("insider notice: not on the glass (the drawing is off on this game)");
+            icn.done = 1;
+        }
+        return;
+    }
+    icn_seen(gfx_drawn, pm_ms());
+    st = in_id[PM_BTN_START];
+    if (!pm_in_game()) icn.idle = 1;            /* attract was seen: from here a game is one that started */
+    why = gfx_drawer != &icn_owner ? "another screen is drawn" : icn.idle && pm_in_game() ? "a game started"
+        : st && prc_sw(st) ? "Start" : icn.seen >= ICN_MS ? "its time is up" : 0;
+    if (!why) return;
+    icn_live = 0;
+    icn.done = 1;
+    say("insider notice: over (%s), %lu ms on the glass", why, icn.seen);
+}
+
 /* PAD-1793: the app's "Play one game with PAD's modes off" puts this file on the card and restarts the game. The
  * runtime deletes it first (so a crash in that game still leaves the next start with PAD's modes) and hooks
  * nothing in that run of the game. */
@@ -46816,11 +46988,12 @@ static void pad_mode_start(void)
     comp_arm();                               /* PAD-1041: nor does Prolonged Competition (the game's own Competition) */
     cabs_arm();                               /* PAD-1040: nor do the card's expression light shows */
     feed_arm();                               /* PAD-1204: nor does the score feed (it only reads the scores) */
+    icn_arm();                                /* PAD-2389: nor does saying that Insider Connected is off */
     if (((clipv_only || sndm_only || pic_only || scnv_only || idle_only || wqr_cfg_only() || hand_cfg_only() || comp_cfg_only() || (cabs_only && n_cabs))
-         || feed_cfg_only() || acc_cfg_only() || mset_cfg_only() || smc_cfg_only())
+         || feed_cfg_only() || acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only())
         && !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted()) {   /* PAD-782: attract items take the whole gate;
                                                                          * PAD-1017: co-op too; PAD-1280: records too */
-        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
+        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
             clipv_only ? "clip variants " : "", sndm_only ? "music modes " : "", pic_only ? "picture settings " : "",
             scnv_only ? "image sets " : "",
             idle_only ? "inactivity pausing timers " : "", wqr_cfg_only() ? "phone Wi-Fi QR codes " : "",
@@ -46828,15 +47001,18 @@ static void pad_mode_start(void)
             comp_cfg_only() ? "prolonged competition " : "", cabs_only && n_cabs ? "expression light shows " : "",
             feed_cfg_only() ? "score feed " : "", acc_cfg_only() ? "accessibility " : "",
             mset_cfg_only() ? "service menu settings " : "", smc_cfg_only() ? "start menu countdown " : "",
+            icn_cfg_only() ? "Offline Insider's notice " : "",
             clipv_only ? "clips.cfg" : sndm_only ? "sounds.cfg" : pic_only ? "picture.cfg" : scnv_only ? "scenes.cfg" : idle_only ? "idle.cfg"
             : wqr_cfg_only() ? "wifiqr.cfg"
             : hand_cfg_only() ? "handicap.cfg" : comp_cfg_only() ? "comp.cfg" : feed_cfg_only() ? "scorefeed.cfg"
             : acc_cfg_only() ? "access.cfg" : mset_cfg_only() ? "settings.cfg" : smc_cfg_only() ? "startmenu.cfg"
+            : icn_cfg_only() ? "icnotice.cfg"
             : "cabshow.cfg");
         if (n_cabs || acc.cvd_wanted) lamps_arm();   /* PAD-1040: the shows hold the cabinet's lights on the lamp layer;
                                                       * PAD-1589: the colour-blind inserts the game's */
         if (lv.on) events_arm();              /* PAD-1575: counting only - the live feed's multiball site events */
-        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted()) && !hook(fn("tick"), on_hand_tick)) {
+        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted() || icn.on)
+            && !hook(fn("tick"), on_hand_tick)) {
             if (dex_wanted()) say("species: none added or made catchable - the game's tick could not be hooked");
             hand.on = 0;
             mgain_any = 0;
@@ -46874,7 +47050,7 @@ static void pad_mode_start(void)
         return;
     }
     if (!insider_arm()) {                     /* no score gate, no modes: see insider_arm */
-        if (dex_wanted() && !hook(fn("tick"), on_hand_tick))   /* PAD-2177: but the species dex.cfg adds, which
+        if ((dex_wanted() || icn.on) && !hook(fn("tick"), on_hand_tick) && dex_wanted())   /* PAD-2177: but the species dex.cfg adds, which
                                                                 * the pools already pick, still get their names */
             say("species: none added or made catchable - the game's tick could not be hooked");
         return;

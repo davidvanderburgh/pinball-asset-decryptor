@@ -33,7 +33,7 @@ def test_the_emulator_runs_a_card_with_only_its_service_menu():
     cm = open(os.path.join(ROOT, "tools", "spike2_emu", "modes", "cardmodes.sh"), encoding="utf-8").read()
     assert 'SETROWS=$(grep -c "^option\t" "$S/settings.cfg" 2>/dev/null)' in cm
     assert 'then WHAT="the service menu settings"' in cm
-    assert '[ "$MSELROW" = 0 ] && [ "$SETROWS" = 0 ] && [ "$SMENU" = 0 ]; }; then' in cm
+    assert '[ "$MSELROW" = 0 ] && [ "$SETROWS" = 0 ] && [ "$SMENU" = 0 ] && [ "$ICN" = 0 ]; }; then' in cm
 
 
 # ---- and it keeps Insider Connected: the service menu's settings score nothing ----------------------------------
@@ -55,11 +55,11 @@ def test_the_runtime_arms_the_rows_and_nothing_else_on_such_a_card():
     assert 'if (n == 1 && str_eq(f[0], "only")) { mset_only = 1; return; }' in src
     assert "static int mset_cfg_only(void) { return mset_n && mset_only; }" in src
     gate = src[src.index("    mset_arm();                               /* PAD-1382"):src.index("if (!insider_arm()) {")]
-    assert "|| acc_cfg_only() || mset_cfg_only() || smc_cfg_only())" in gate          # the "no modes" way out, before the score gate
+    assert "|| acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only())" in gate          # the "no modes" way out, before the score gate
     assert 'mset_cfg_only() ? "settings.cfg"' in gate
-    # the armed line's slots match its arguments (14 %s: 13 names and the file; Simon 2026-12-14: + the start menu)
+    # the armed line's slots match its arguments (15 %s: 14 names and the file; Simon 2026-12-14: + the start menu; PAD-2389: + the notice)
     line = gate[gate.index('say("armed: '):]
-    assert line[:line.index("only (")].count("%s") == 13
+    assert line[:line.index("only (")].count("%s") == 14
 
 
 def test_the_write_names_it_and_does_not_call_it_a_modes_card():

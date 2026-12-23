@@ -109,13 +109,14 @@ def bank_edits(spilled, byidx, directory):
 # staging
 # --------------------------------------------------------------------------
 def stage_bank(gr_path, img_path, work, byidx, edits, cat, log, emu=None, stride=None,
-               aliases=(), desc_slot=SB.DESC_SLOT, mapped=0):
+               aliases=(), desc_slot=SB.DESC_SLOT, mapped=0, behind=None):
     """Write the bank for category *cat* holding *edits* into *work* and return
     ``(path, places)``.  Each body starts as the host's stock audio repeated
     to fill; *emu* is a booted emulator on the card's program (one is made
     when None).  PAD-608: *aliases* (:func:`.soundbank.plan_bank`) are the
     fragments past the records that play one of them.  PAD-779: *desc_slot* and
-    *mapped* as :func:`.soundbank.plan_bank` takes them (a song in parts)."""
+    *mapped* as :func:`.soundbank.plan_bank` takes them (a song in parts).
+    PAD-2327: *behind* as :func:`.soundbank.write_bank` takes it."""
     from .spike2.emulator import Spike2Emu
     if stride is None:
         with open(_lp(img_path), "rb") as f:
@@ -142,7 +143,8 @@ def stage_bank(gr_path, img_path, work, byidx, edits, cat, log, emu=None, stride
         # guess packs a directory the game rejects (found building the first
         # bank of a Write, whose emulator had read nothing)
         MD.read_directory(_lp(img_path), emu)
-        size = SB.write_bank(_lp(path), directory, places, scaffold, emu, stride)
+        size = SB.write_bank(_lp(path), directory, places, scaffold, emu, stride,
+                             behind=behind)
     finally:
         if own:
             emu.close()

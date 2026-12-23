@@ -198,7 +198,7 @@ def test_write_image_copy_failure_surfaces(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "_apply_writes",
                         lambda *a, **k: pytest.fail("must not patch when copy failed"))
 
-    def bad_copy(_s, _d):
+    def bad_copy(_s, _d, cancel=None):
         raise OSError("disk full")
     monkeypatch.setattr(sparse_card, "sparse_copy", bad_copy)
     with pytest.raises(OSError, match="disk full"):
@@ -221,7 +221,7 @@ def test_write_image_waits_for_slow_copy_before_patching(tmp_path, monkeypatch):
 
     real_copy = sparse_card.sparse_copy
 
-    def slow_copy(s, d):
+    def slow_copy(s, d, cancel=None):
         time.sleep(0.15)            # finishes well after compute returns
         return real_copy(s, d)
     monkeypatch.setattr(sparse_card, "sparse_copy", slow_copy)

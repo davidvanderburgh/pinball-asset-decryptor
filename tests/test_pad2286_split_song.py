@@ -380,7 +380,7 @@ def test_split_and_use_on_every_maker(tmp_path, ready, mfr, era):
         w.call("audio.split_close")
         # the parts are not sounds of the game
         w.call("audio.scan")
-        assert _wait(w, lambda: not w.state("audio")["scanning"])
+        assert _wait(w, lambda: not w.state("audio")["scanning"] and w.state("audio")["rows"])
         rows = w.state("audio")["rows"]
         assert len(rows) == n and "Split songs" not in json.dumps(rows).replace(
             "Split songs" + os.sep, "").replace(json.dumps(os.sep)[1:-1], os.sep)

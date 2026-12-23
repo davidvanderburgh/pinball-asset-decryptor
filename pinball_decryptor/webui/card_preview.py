@@ -402,11 +402,23 @@ def menu_png(path, out_dir, runner):
     is drawn as it is, so there is no prepare step."""
     from PIL import Image
     from . import multiboot_core as mt
+    mac = mt._mac
+    if mac.enabled():
+        # a preview never builds the toolbox image behind the user (PAD-2321)
+        if not mac.image_ready():
+            raise RuntimeError("the app's Linux toolbox is not set up on this Mac yet")
+        if not mac.ensure_ready_container((path, out_dir), mt.rig_repo_dir()):
+            raise RuntimeError(mac.preview_reason((path, out_dir)).rstrip(".")
+                               or "the app's Linux toolbox did not start")
+        mac.settle_reads_quietly((path,))
+
+    def run(label, argv):
+        return runner.run(label, mac.remap_argv(argv) if mac.enabled() else argv)
     media = os.path.join(out_dir, "media")
     conf = os.path.join(out_dir, "images.conf")
     ppm = os.path.join(out_dir, "menu.ppm")
     os.makedirs(media, exist_ok=True)
-    text = runner.run("Reading the menu", mt.wsl_command(
+    text = run("Reading the menu", mt.wsl_command(
         mt.inspect_args(path, media, as_json=True)))
     info = mt.parse_inspect(text)
     if not isinstance(info, dict):
@@ -417,13 +429,13 @@ def menu_png(path, out_dir, runner):
         raise RuntimeError("the card has no boot menu")
     with open(conf, "w", encoding="utf-8", newline="\n") as f:
         f.write(mt.write_preview_conf(form))
-    text = runner.run("Finding the menu program", mt.ensure_selector_args(
+    text = run("Finding the menu program", mt.ensure_selector_args(
         form, card=mt.selector_card(form, path)))
     binary = mt.parse_selector_path(text)
     if not binary:
         raise RuntimeError("the menu program could not be found or built")
     row = min(max(int(form.default), 0), len(form.images) - 1)
-    runner.run("Drawing the menu", mt.wsl_command(mt.preview_snapshot_args(
+    run("Drawing the menu", mt.wsl_command(mt.preview_snapshot_args(
         binary, conf, media, ppm, mt.preview_highlight(form, row), 0,
         mt.rootfs_for(form.selector_dir)), exe=None))
     dst = os.path.join(out_dir, "menu.png")

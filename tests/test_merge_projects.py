@@ -335,6 +335,25 @@ def test_an_animated_picture_of_a_theme_comes_in(make):
         c for c, ops in SE.load(a).items() if any(o["op"] == "add_picture" for o in ops)}
 
 
+def test_undo_drops_the_names_the_images_tab_gave_the_merged_pictures(make):
+    from pinball_decryptor.core import colour_profile as cp
+    a, b = make("a", card=_pic(GREY), built=_pic(GREY)), make("b", card=_pic(RED), built=_pic(RED))
+    staged_changes.save(a, {"replacement_names": {"images/built.png": "old.png"}})
+    before = staged_changes.load(a) or {}
+    cmp = PC.Comparison(a, b)
+    out = PM.merge(cmp, _ids(cmp, "p"))
+    data = staged_changes.load(a)
+    assert data["image"]
+    data["replacement_names"] = dict({r: "red.png" for r in data["image"]}, **{"audio/x.wav": "mine.wav"})
+    staged_changes.save(a, data)
+    out["undo"].put_back()
+    data = staged_changes.load(a)
+    assert data["replacement_names"] == {"audio/x.wav": "mine.wav", "images/built.png": "old.png"}
+    assert cp.built_image_rels(a) == {"images/built.png"}
+    assert {k: v for k, v in data.items() if k != "replacement_names"} == {
+        k: v for k, v in before.items() if k != "replacement_names"}
+
+
 def test_the_window_asks_about_each_theme():
     from pinball_decryptor.webui import shellx_compare as SC
     from pinball_decryptor.plugins.stern import scene_variants as SV
@@ -343,7 +362,8 @@ def test_the_window_asks_about_each_theme():
     class Win(SC.CompareMixin):
         class window:
             @staticmethod
-            def ask_pick(_t, message, options, value=None):
+            def ask_pick(_t, message, options, value=None, ok="Load"):
+                assert ok == "Continue"
                 asked.append((message, [o["value"] for o in options], value))
                 return say.pop(0) if say else None
     mp = pytest.MonkeyPatch()

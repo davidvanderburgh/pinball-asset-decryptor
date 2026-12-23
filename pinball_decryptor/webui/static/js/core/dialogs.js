@@ -174,7 +174,7 @@ function PickModal({ spec }) {
     <div class="bd"><div class="msg">${spec.message}</div>
       <${Select} value=${v} onChange=${setV} options=${spec.options.map((o) => ({ value: String(o.value), label: o.label }))} />
       ${now.note ? html`<div class="small muted">${now.note}</div>` : null}</div>
-    <div class="ft"><${Button} onClick=${cancel}>Cancel<//><${Button} kind="primary" onClick=${() => reply(spec.id, v)}>Load<//></div>
+    <div class="ft"><${Button} onClick=${cancel}>Cancel<//><${Button} kind="primary" onClick=${() => reply(spec.id, v)}>${spec.ok || "Load"}<//></div>
   </div></div>`;
 }
 

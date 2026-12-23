@@ -231,7 +231,7 @@ class CompareMixin:
             got = self.window.ask_pick(
                 TITLE, "Theme %d of Project B (%s) shows %s of the ticked scenes in its own way.\n\n"
                 "Bring that into Project A too?" % (e["n"], e["name"], n), options,
-                twin or ("new" if options[-1]["value"] == "new" else "no"))
+                twin or ("new" if options[-1]["value"] == "new" else "no"), ok="Continue")
             if got is None:
                 return None
             if got == "new":
@@ -277,7 +277,7 @@ class CompareMixin:
                         "that scene.")
         coming = [e["name"] for e in found if e["n"] in themes]
         if coming:
-            text.append("%s of Project B: %s." % ("Theme" if len(coming) == 1 else "Themes", ", ".join(coming)))
+            text.append("Also brings the %s from Project B: %s." % ("theme" if len(coming) == 1 else "themes", ", ".join(coming)))
         if shared:
             text.append("%s not ticked will change too, because they draw the same pictures." % _n(shared, "scene"))
         if fonts:

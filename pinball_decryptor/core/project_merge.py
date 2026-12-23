@@ -73,6 +73,20 @@ def _put_back(now, was, after):
     return was, now != after
 
 
+def _forget_names(out, was, after):
+    """The Images tab names each picked file as it saves. Such a name left without its pick reads as the user's
+    own picture built into the project (``colour_profile.built_image_rels``), so a picture whose pick is as before
+    the merge gets the name it had then, or none."""
+    names, had = out.get("replacement_names"), was.get("replacement_names") or {}
+    if isinstance(names, dict):
+        picks, old = out.get("image") or {}, was.get("image") or {}
+        back = {r for r in after.get("image") or {} if picks.get(r) == old.get(r)}
+        out["replacement_names"] = {r: had.get(r) if r in back else n for r, n in names.items()
+                                    if r not in back or r in had}
+        if not out["replacement_names"] and "replacement_names" not in was:
+            del out["replacement_names"]
+
+
 class Undo:
     """The project's edits as they were before a merge, and the files the merge added."""
 
@@ -110,6 +124,8 @@ class Undo:
             except ValueError:
                 return was, True
             out, touched = _put_back(*data)
+            if rel == STATE[0]:
+                _forget_names(out, *data[1:])
             if out == data[1]:
                 return was, touched
             return json.dumps(out, indent=2, ensure_ascii=False).encode("utf-8"), touched

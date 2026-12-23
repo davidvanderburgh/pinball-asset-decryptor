@@ -141,3 +141,10 @@ def test_the_map_offers_the_switch_on_every_folder_and_says_it_is_needed():
     js = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "practice_map.js"))
     assert js.count("<${SwapChip} ") == 1 and "disabled=${list}" in js
     assert "Step folders don't use swapping text unless you switch it on." in js
+
+
+def test_switching_it_on_shows_the_folder_closed_in_the_preview():
+    """Simon (2026-12-23: "Doesn't seem to work here at least"): a folder's box opens it in the preview, and PRESS
+    ACTION is the closed folder's line."""
+    js = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "practice_map.js"))
+    assert "setSel(n), showClosed.current = true" in js and "const wasOpen = !closed && again" in js

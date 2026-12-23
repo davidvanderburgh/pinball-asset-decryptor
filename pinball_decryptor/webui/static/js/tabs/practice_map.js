@@ -1185,6 +1185,7 @@ export function PracticeMap({ m }) {
   const [hist, setHist] = useState({ undo: [], redo: [] });
   const [sel, setSelNow] = useState(null);            // a node of tree, an entry PAD fills a folder with, or "root"
   const selKey = useRef("");                          // its place by name, kept for the next layout
+  const showClosed = useRef(false);                   // the next change shows its folder closed (⇄ Text switched on)
   const mapPick = useRef(0);                          // when the map last moved the screen (see onShow)
   const [edit, setEdit] = useState(null);             // a node being renamed
   const [drag, setDrag] = useState(null);             // { kind: "node", node } | { kind: "new", what: "folder" | "hold" } | { kind: "pad", what } | { kind: "timer" }
@@ -1594,7 +1595,10 @@ export function PracticeMap({ m }) {
     let again = null;
     (function walk(list) { for (const n of list) { if (fullOf(n) === was) again = n; const k = filledKids(n, m); if (k) for (const g of k) if (keyOf(g) === was) again = g; walk(n.items || []); } })(tree);
     // (a picked folder that was open on the screen stays open, in its new style)
-    const wasOpen = again && OPENS[again.kind] && nav.folders.length && nav.folders[nav.folders.length - 1].name === again.name;
+    // Simon (2026-12-23: "Doesn't seem to work here"): ⇄ Text switched on shows the folder closed, where PRESS ACTION is
+    const closed = showClosed.current;
+    showClosed.current = false;
+    const wasOpen = !closed && again && OPENS[again.kind] && nav.folders.length && nav.folders[nav.folders.length - 1].name === again.name;
     if (again) show(again, true, !wasOpen); else { setSel(null); setNav({ folders: [], i: 0 }); }
   }, [tree]);
   // Simon (2026-12-14: "I don't see the lists in the preview?"): a folder clicked on the map opens on the screen, so its
@@ -1905,7 +1909,7 @@ export function PracticeMap({ m }) {
               ${Object.keys(n.words || {}).length ? html`<span class="pm-chip pm-chip-help" title=${"This folder has its own button help. The folders inside it use it too, unless they have their own. Open the folder on the machine screen to change it."}>own help</span>` : null}
               <${BackTag} on=${n.style === "back"} onOff=${() => edit2(n, (_t, x) => { x.style = "step"; return null; })} />
               <${SvcLink} links=${linksOf(n, m)} />
-              <${SwapChip} n=${n} m=${m} onPick=${(v) => edit2(n, (_t, x) => { if (v) x.alt = true; else delete x.alt; return null; })} />
+              <${SwapChip} n=${n} m=${m} onPick=${(v) => (v ? (setSel(n), showClosed.current = true) : 0, edit2(n, (_t, x) => { if (v) x.alt = true; else delete x.alt; return null; }))} />
               <${StyleChip} value=${n.style || (m.options || {}).style || "step"} m=${m}
                 onPick=${(v) => edit2(n, (_t, x) => { if (v) x.style = v; else delete x.style; return null; })} />
               <span class="small mm-count" title="What it holds">${countOf(n)}</span>

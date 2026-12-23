@@ -333,5 +333,9 @@
  "{x} train": "{x} tren",
  "{x} trains": "{x} trenes",
  "{x} ball added": "{x} bola más",
- "{x} balls added": "{x} bolas más"
+ "{x} balls added": "{x} bolas más",
+ "{x} credit": "{x} crédito",
+ "{x} credits": "{x} créditos",
+ "{x} credit for a": "{x} crédito por un",
+ "{x} credits for a": "{x} créditos por un"
 }

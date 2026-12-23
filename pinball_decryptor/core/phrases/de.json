@@ -342,5 +342,9 @@
  "{x} train": "{x} Zug",
  "{x} trains": "{x} Züge",
  "{x} ball added": "{x} Kugel mehr",
- "{x} balls added": "{x} Kugeln mehr"
+ "{x} balls added": "{x} Kugeln mehr",
+ "{x} credit": "{x} Kredit",
+ "{x} credits": "{x} Kredite",
+ "{x} credit for a": "{x} Kredit für ein",
+ "{x} credits for a": "{x} Kredite für ein"
 }

@@ -86,6 +86,24 @@ def test_a_doubtful_answer_is_marked():
     assert guess.propose("The tower falls down now")["look"] == T.UNSURE
 
 
+@pytest.mark.parametrize("line, said", [
+    (" ROW: %d    SUM: %d ", " WORT: %d    WORT: %d "),         # two columns
+    ("SIGNAL: %d\\nNAME: %s", "WORT: %d\\nWORT: %s"),           # a label on each line
+    ("LOOK AT %d\\n%s", "WORT %d\\n%s"),
+    ("Part %s\\n  file %d", "Wort %s\\n  Wort %d"),
+])
+def test_a_line_the_game_lays_out_keeps_its_gaps_and_breaks(line, said):
+    def model(text):
+        return re.sub(r"[A-Za-z][A-Za-z ]*[A-Za-z]", "Wort", text), -0.1
+    assert T.Proposer("de", book=T.Phrasebook({}), model=model).propose(line)["text"] == said
+
+
+def test_a_sentence_over_two_lines_is_translated_whole():
+    asked = []
+    T.Proposer("de", book=T.Phrasebook({}), model=lambda t: (asked.append(t), (t, -0.1))[1]).propose("SHOOT %d RAMPS\\nTO WIN")
+    assert len(asked) == 1 and asked[0].endswith("<1> ramps to win")
+
+
 def test_a_lost_code_is_not_offered():
     got = T.Proposer("fr", book=T.Phrasebook({}), model=lambda t: ("rien du tout", -0.1)).propose("COLLECT %d TOWERS NOW")
     assert got["text"] == "" and got["look"] == T.CODES

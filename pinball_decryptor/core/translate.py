@@ -172,6 +172,11 @@ class Phrasebook:
         return None
 
 
+#: the gap between two columns of a line, and the break between two of its lines
+_GAP = re.compile(r"(?<=\S)((?:\\n|\n) +| {2,})(?=\S)")
+_SEAM = re.compile(r"(\\n|\n)")
+
+
 # -- proposing --------------------------------------------------------------------
 def spread(words, lines):
     """*words* over *lines* lines, as even as they go."""
@@ -306,6 +311,27 @@ class Proposer:
         return words and {"text": words[0], "short": words[1:], "source": many["source"],
                           "look": one["look"] or many["look"]} or None
 
+    def _pieces(self, text):
+        """A line the game lays out itself (columns with a gap between them, a label and its number on each line), said
+        piece by piece so that every gap and break stays where it is.  None = one line of words."""
+        parts = _GAP.split(text)
+        if len(parts) < 2:
+            parts = _SEAM.split(text)
+            lines = parts[::2]
+            if len(lines) < 2 or not (all(":" in x for x in lines) or self._alone(lines[0]) or self._alone(lines[-1])):
+                return None
+        got = [None if i % 2 else self.propose(x) for i, x in enumerate(parts)]
+        said = [g for g in got if g]
+        if not said:
+            return None
+        look = next((k for k in (CODES, UNSURE) if any(g["look"] == k for g in said)), "")
+        if look == CODES:
+            return {"text": "", "short": [], "source": said[0]["source"], "look": CODES}
+        words = "".join(g["text"] if g else x for g, x in zip(got, parts))
+        short = "".join((g["short"] or [g["text"]])[-1] if g else x for g, x in zip(got, parts))
+        return {"text": words, "short": [short] if short != words else [], "look": look,
+                "source": max((g["source"] for g in said), key=(GAME, PHRASEBOOK, MODEL).index)}
+
     def _propose(self, text):
         joint = "\\n" if "\\n" in text else "\n"
         flat = " ".join(_BREAK.sub(" ", text).split())
@@ -321,6 +347,9 @@ class Proposer:
             if fill_in_codes(wordings[0]) != fill_in_codes(flat):
                 said = None
         if said is None:
+            laid_out = kept and self._pieces(text)
+            if laid_out:
+                return laid_out
             if _PLURAL.search(text):                    # its English ending would be stuck on another word
                 return self._plurals(text)
             wordings = self.book.find(marked, lambda part: self._inner(part, caps))

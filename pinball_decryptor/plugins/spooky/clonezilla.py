@@ -26,7 +26,7 @@ import tempfile
 import uuid
 
 from .executor import CommandError, DockerExecutor
-from ...core import pad_temp
+from ...core import cloud_files, pad_temp
 
 
 # Known partition layouts for each game.
@@ -521,6 +521,7 @@ def extract_clonezilla(image_path, output_dir, executor, game_key=None,
 
     # Start Docker container if needed
     if isinstance(executor, DockerExecutor):
+        cloud_files.ensure_local(image_path, log)
         log("Starting Docker container...")
         executor.start_container([image_path, output_dir])
 
@@ -639,12 +640,16 @@ def extract_clonezilla(image_path, output_dir, executor, game_key=None,
         log("Step 3: Running partclone.restore...")
         indeterminate("Restoring partition image...")
 
+        # The empty file is made first, and -O lets partclone write over it:
+        # with no file there partclone goes by leftover memory and can give up
+        # instead of making it (PAD-2320).
         _exec_run(executor,
-            f"partclone.restore -C -L /tmp/partclone.log -s {exec_tmp} -o {exec_raw}",
+            f": > {exec_raw} && partclone.restore -C -L /tmp/partclone.log "
+            f"-s {exec_tmp} -O {exec_raw}",
             timeout=600, log_cb=log)
 
         raw_size = _exec_run(executor, f"stat -c%s {exec_raw} 2>/dev/null")
-        if raw_size:
+        if raw_size and raw_size != "0":
             log(f"Raw ext4 size: {int(raw_size) / (1024**3):.2f} GB")
         else:
             raise RuntimeError(
@@ -751,12 +756,37 @@ def _extract_ext4_recursive(exec_raw_img, base_path, output_dir, executor,
         base = "/"
 
     log(f"Extracting {base} ...")
-    try:
-        _exec_run(executor,
-            f'debugfs -R "rdump \\"{base}\\" \\"{exec_output}\\"" {exec_raw_img} 2>/dev/null',
-            timeout=600, log_cb=None)
-    except (CommandError, subprocess.TimeoutExpired):
-        log("rdump timed out — trying file-by-file extraction", "warning")
+
+    def rdump(dest, errors="2>/dev/null"):
+        try:
+            return _exec_run(executor,
+                f'debugfs -R "rdump \\"{base}\\" \\"{dest}\\"" {exec_raw_img} {errors}',
+                timeout=600, log_cb=None)
+        except (CommandError, subprocess.TimeoutExpired):
+            log("rdump timed out — trying file-by-file extraction", "warning")
+            return ""
+
+    stopped = ""
+    if isinstance(executor, DockerExecutor):
+        stopped = rdump(exec_output, "2>&1 >/dev/null | grep -m1 -oE "
+                                     f"'{cloud_files.REFUSED_TEXT}|File exists'")
+    else:
+        rdump(exec_output)
+    if stopped:
+        # The Mac refused its container a file in the project folder
+        # (PAD-2320), or debugfs gave up on a folder an earlier, refused try
+        # left there: extract inside the container, move from the Mac's side.
+        if cloud_files.REFUSED_TEXT in stopped:
+            log("Docker could not write to the project folder. The app is "
+                "moving the files there itself.", "info")
+        spill = cloud_files.Spill(executor, "spooky_spill", output_dir)
+        spill.clean()
+        try:
+            _exec_run(executor, f"mkdir -p {spill.exec_dir}")
+            rdump(spill.exec_dir)
+            spill.collect_all()
+        finally:
+            spill.clean()
 
     # List what was extracted
     extracted = []

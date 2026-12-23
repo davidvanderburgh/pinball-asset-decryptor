@@ -163,6 +163,7 @@ public class CMode : IBMode {
     public string HoldWhen = "shots", HoldCoil;
     public int HoldMs = 1000, HoldPower = 8;
     public bool HoldsOk, MbServed, MbSeen, Held;
+    public int RunPlayer;                       // PAD-2293: who was up when it started
     public float StartedAt, MbAt, OneSince, HeldUntil, LampAt;
     public int LampPhase = -1;
     // a mode's own files (PAD-1424)
@@ -245,6 +246,7 @@ public class PadRuntime {
         if (string.IsNullOrEmpty(Dir))
             Dir = Path.Combine(Path.GetDirectoryName(typeof(Loader).Assembly.Location) ?? ".", "modes");
         Feed.Make(Dir);            // PAD-2101: the score feed, modes or none
+        Boards.Make(Dir);          // PAD-2293: the mode boards, with a feed or without
         if (!Directory.Exists(Dir)) { Loader.Log("no mode folder " + Dir + ": no custom modes"); return; }
         if (System.IO.File.Exists(Path.Combine(Dir, "off"))) { Loader.Log(Dir + "/off is there: custom modes are off"); return; }
         PadLights.Load(Dir);            // PAD-2139: the light shows (PadLights.cs), modes or none
@@ -593,6 +595,7 @@ public class PadRuntime {
         GameIsOver = false;
         if (Trace.On != null) Trace.On.GameStart();
         if (Feed.On != null) Feed.On.GameStart();
+        if (Boards.On != null) Boards.On.GameStart();      // PAD-2293
         PadLevels.CompGameStart();               // PAD-2131: Prolonged Competition, latched before co-op
         Coop.GameStart();                        // PAD-2137: Co-op Play as it is now, for this game
         Practice.GameStart(this);                // PAD-2132: a practice game when the menu was on a mode
@@ -849,6 +852,7 @@ public class PadRuntime {
         if (Trace.On != null) { if (ballLive) Trace.On.BallEnd(); Trace.On.GameOver(); }
         EndModes();
         if (Feed.On != null) Feed.On.GameEnd();  // PAD-2137: after the modes' ends, their online end counts in the report
+        if (Boards.On != null) Boards.On.GameEnd();        // PAD-2293: after the modes' ends too
         Coop.GameEnd();                          // PAD-2137: the team's result, and co-op's records
         if (HasBlocks) Blocks.GameEnd();         // PAD-2133: the last player's saved values
         if (Challenge != null) Loader.Log("challenge game of " + Challenge.Name + " over");
@@ -923,6 +927,7 @@ public class PadRuntime {
         Loader.Log(m.Name + ": STARTED (" + (m.Seconds > 0 ? m.Seconds + " s" : "until the ball ends") + ")");
         Sound(m, "sound_start");
         m.StartedAt = Time.unscaledTime;
+        m.RunPlayer = Glue.Player();             // PAD-2293
         m.MbServed = false; m.OneSince = 0f; m.Added = 0; m.LampPhase = -1;
         try { Files.Music(this, m, true); Files.Show(this, m, true); } catch (Exception e) { Loader.Log(m.Name + ": files: " + e); }
         Coil(m, "coil_start");
@@ -1019,6 +1024,7 @@ public class PadRuntime {
             try { Blocks.Ended(m); } catch (Exception e) { Loader.Log(m.Name + ": blocks: " + e.Message); }
             bhost.Release(m);
         }
+        if (Boards.On != null) Boards.On.Result(m, won);      // PAD-2293: with its end blocks' points
         try {
             Files.Music(this, m, false);
             Files.Show(this, m, false);
@@ -1042,6 +1048,7 @@ public class PadRuntime {
         if (PadAccess.Any) try { PadAccess.Tick(this); } catch (Exception e) { Loader.Log("accessibility: " + e); }   // PAD-2138
         if (Trace.On != null) Trace.On.Poll();         // PAD-1806: the switches, before the modes react
         if (Feed.On != null) Feed.On.Poll();           // PAD-2101: the scores, for the score feed
+        if (Boards.On != null) Boards.On.Read();       // PAD-2293
         if (placeEarly.Count > 0 && now - placeEarlyAt > 2f) PlaceEarly(false);    // PAD-2042
         try { PadVideo.Tick(this); } catch (Exception e) { Loader.Log("video mode: " + e); }   // PAD-1675
         // the port report's points scale, 2 s into a ball: Texas Chainsaw sets its playfield
@@ -2961,7 +2968,7 @@ public class Feed {
     // ------------------------------------------------------------------ what it posts
     static long Ms() { return clock.ElapsedMilliseconds; }
 
-    static string Str(string v) {
+    public static string Str(string v) {
         if (v == null) return "null";
         var b = new StringBuilder("\"");
         foreach (char c in v) {
@@ -3042,8 +3049,10 @@ public class Feed {
         }
     }
 
-    // (status, why): one HTTP/1.0 POST; status 0 when no answer
-    int Post(string body, int waitMs, out string why) {
+    int Post(string body, int waitMs, out string why) { return Post(host, tcpPort, path, body, waitMs, null, out why); }
+
+    // (status, why): one HTTP/1.0 POST; status 0 when no answer.  sign: a mode board's signature (PAD-2293)
+    public static int Post(string host, int tcpPort, string path, string body, int waitMs, string sign, out string why) {
         why = "";
         try {
             using (var c = new System.Net.Sockets.TcpClient()) {
@@ -3054,6 +3063,7 @@ public class Feed {
                 var data = Encoding.UTF8.GetBytes(body);
                 var head = Encoding.ASCII.GetBytes("POST " + path + " HTTP/1.0\r\nHost: " + (tcpPort == 80 ? host :
                     host + ":" + tcpPort) + "\r\nUser-Agent: PAD-score-feed\r\nContent-Type: application/json\r\n" +
+                    (sign == null ? "" : "X-PAD-Sign: " + sign + "\r\n") +
                     "Content-Length: " + data.Length + "\r\nConnection: close\r\n\r\n");
                 var st = c.GetStream();
                 st.Write(head, 0, head.Length);
@@ -3103,6 +3113,217 @@ public class Feed {
                 Loader.Log("score feed: game " + it[1] + " not taken on try " + n + " of " + Tries + " - " + why);
                 if (n == Tries) Loader.Log("score feed: game " + it[1] + " DROPPED after " + Tries + " tries");
                 else System.Threading.Thread.Sleep(GapMs);
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ mode boards (PAD-2293)
+// A mode a group shares can have a board: a page on a server of the group's own (pinball_decryptor/mode_board_server.py)
+// that ranks each machine by its best run.  scorefeed.cfg has a line for each board this machine joined:
+//   board <http://a.b.c.d[:port][/path]>|<board id>|<the machine's key>|<the mode's rules>|<machine>|<mode>
+// At a game's end each board whose mode was played gets one signed post, apart from the feed's report.  The contract is
+// tools/jjp_emu/mode_board.h's.  The key is never sent and never logged.
+public class Boards {
+    const int Max = 4, Tries = 3, GapMs = 10000, WaitMs = 5000;
+    const long PointsMax = 10000000000000L;
+    const int SecondsMax = 86400;
+    public static Boards On;
+    class Board { public string Url, Host, Path, Id, Rules, Machine, Mode; public int Port; public byte[] Key; }
+    class Best { public long Points; public bool Won; public int Seconds; }
+    class Item { public Board To; public int Game; public string Body; }
+    readonly List<Board> list = new List<Board>();
+    readonly Dictionary<string, Best> best = new Dictionary<string, Best>();      // "board id/player": this game's best runs
+    readonly List<Item> queue = new List<Item>();
+    readonly object gate = new object();
+    readonly long[] scores = new long[4];
+    string title = "Spooky game", port = "";
+    int games, players, said;
+    bool inGame;
+
+    // What follows "board " on a line -> the board, or null and what is wrong with it (never the key)
+    static Board Line(string text, out string why) {
+        var p = text.Split(new[] { '|' }, 6);
+        why = "the line is not one the app writes";
+        if (p.Length != 6 || p.Any(x => x.Length == 0)) return null;
+        why = "its id, rules or key is not one";
+        if (!Hex(p[1], 16) || !Hex(p[2], 64) || !Hex(p[3], 16)) return null;
+        why = "its address is not an http:// one with an IPv4 server";
+        var m = System.Text.RegularExpressions.Regex.Match(p[0],
+            @"^http://(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::(\d{1,5}))?(/\S*)?$");
+        if (!m.Success) return null;
+        for (int i = 1; i <= 4; i++) if (int.Parse(m.Groups[i].Value) > 255) return null;
+        int tp = m.Groups[5].Success ? int.Parse(m.Groups[5].Value) : 80;
+        if (tp <= 0 || tp > 65535) return null;
+        var key = new byte[32];
+        for (int i = 0; i < 32; i++) key[i] = Convert.ToByte(p[2].Substring(2 * i, 2), 16);
+        why = "";
+        return new Board { Url = p[0], Host = m.Groups[1].Value + "." + m.Groups[2].Value + "." + m.Groups[3].Value + "." +
+            m.Groups[4].Value, Port = tp, Path = m.Groups[6].Success && m.Groups[6].Value.Length > 0 ? m.Groups[6].Value : "/",
+            Id = p[1], Key = key, Rules = p[3], Machine = p[4], Mode = p[5] };
+    }
+
+    static bool Hex(string v, int n) { return v.Length == n && v.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')); }
+
+    public static void Make(string dir) {
+        try {
+            string p = Path.Combine(dir, "scorefeed.cfg");
+            if (!System.IO.File.Exists(p)) return;
+            var b = new Boards();
+            foreach (var raw in System.IO.File.ReadAllLines(p)) {
+                string ln = raw.Trim(), why = "a machine is on up to " + Max + " boards";
+                if (ln.StartsWith("title ", StringComparison.Ordinal)) b.title = ln.Substring(6).Trim();
+                else if (ln.StartsWith("port ", StringComparison.Ordinal)) b.port = ln.Substring(5).Trim();
+                if (!ln.StartsWith("board ", StringComparison.Ordinal)) continue;
+                var one = b.list.Count < Max ? Line(ln.Substring(6).Trim(), out why) : null;
+                if (one == null) { Loader.Log("mode boards: a board line was left out - " + why); continue; }
+                b.list.Add(one);
+                Loader.Log("mode boards: runs of \"" + one.Mode + "\" are posted to " + one.Url + " as \"" + one.Machine + "\"");
+            }
+            if (b.list.Count == 0) return;
+            On = b;
+            new System.Threading.Thread(b.Run) { IsBackground = true, Name = "pad-mode-boards" }.Start();
+        } catch (Exception e) { Loader.Log("mode boards: " + e.Message); }
+    }
+
+    // ------------------------------------------------------------------ what the game does (main thread)
+    public void GameStart() {
+        games++; inGame = true; players = 1;
+        best.Clear();
+        for (int i = 0; i < 4; i++) scores[i] = 0;
+    }
+
+    public void Read() {
+        if (!inGame) return;
+        try {
+            if (!Glue.HasPlayers()) return;
+            int pl = Glue.Player();
+            if (pl < 0 || pl > 3) return;
+            if (pl + 1 > players) players = pl + 1;
+            scores[pl] = Math.Max(scores[pl], Glue.PlayerScore());
+        } catch (Exception) { }
+    }
+
+    // A run of mode m ended: its player's best of the game is kept for the board the mode is on
+    public void Result(CMode m, bool won) {
+        try {
+            var b = inGame ? list.FirstOrDefault(x => x.Mode == m.Name) : null;
+            int p = m.RunPlayer, h, d;
+            if (b == null || p < 0 || p > 3) return;
+            PadLevels.Of(p, out h, out d);
+            if (h != 0 || d != 2) {
+                if (said != games)
+                    Loader.Log("mode boards: player " + (p + 1) + "'s run of " + m.Name + " does not count - " +
+                               (h != 0 ? "the player has a handicap" : "Custom Mode Difficulty is not Medium"));
+                said = games;
+                return;
+            }
+            var r = new Best { Points = Math.Max(0, Math.Min(PointsMax, (long)m.Total)), Won = won,
+                Seconds = Math.Max(0, Math.Min(SecondsMax, (int)(Time.unscaledTime - m.StartedAt))) };
+            Best old;
+            string k = b.Id + "/" + (p + 1);
+            if (best.TryGetValue(k, out old) && (r.Points < old.Points || (r.Points == old.Points && (old.Won || !won)))) return;
+            best[k] = r;
+            Loader.Log("mode boards: player " + (p + 1) + "'s best run of " + m.Name + " this game: " + r.Points + ", " +
+                       r.Seconds + " s" + (won ? ", won" : ""));
+        } catch (Exception e) { Loader.Log("mode boards: " + e.Message); }
+    }
+
+    public void GameEnd() {
+        if (!inGame) return;
+        Read();
+        inGame = false;
+        if (best.Count == 0 || Practice.Game != null) return;      // PAD-2132: a practice game's runs are nobody's
+        // a challenge game's own rules leave the custom mode as it is, so its runs count: "standard" to the board
+        string type = PadLevels.CpGame != 0 ? "competition" : Feed.GameType(null, Coop.Game, players);
+        if (type == "cooperation" || type == "team") {
+            Loader.Log("mode boards: game " + games + " was a " + type + " game - its runs are not for a board");
+            return;
+        }
+        string run = Guid.NewGuid().ToString("N");      // this game's own id
+        foreach (var b in list) {
+            string body = Json(b, type, run);
+            if (body == null) continue;
+            lock (gate) {
+                if (queue.Count >= 16) { Loader.Log("mode boards: game " + games + " DROPPED - 16 posts wait already"); continue; }
+                queue.Add(new Item { To = b, Game = games, Body = body });
+                System.Threading.Monitor.Pulse(gate);
+            }
+        }
+    }
+
+    static string Num(long v) { return v.ToString(CultureInfo.InvariantCulture); }
+
+    string Json(Board b, string type, string run) {
+        var res = new List<string>();
+        int n = players;
+        for (int p = 1; p <= 4; p++) {
+            Best r;
+            if (!best.TryGetValue(b.Id + "/" + p, out r)) continue;
+            n = Math.Max(n, p);
+            res.Add("{\"player\":" + p + ",\"points\":" + Num(r.Points) + ",\"won\":" + (r.Won ? "true" : "false") +
+                    ",\"seconds\":" + r.Seconds + "}");
+        }
+        if (res.Count == 0) return null;
+        long t = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
+        return "{\"source\":\"PAD mode board\",\"v\":1,\"board\":\"" + b.Id + "\",\"machine\":" + Feed.Str(b.Machine) +
+               ",\"rules\":\"" + b.Rules + "\",\"mode\":" + Feed.Str(b.Mode) + ",\"game\":" + Feed.Str(title) + ",\"port\":" +
+               Feed.Str(port) + ",\"game_number\":" + games + ",\"game_type\":\"" + type + "\",\"time\":" +
+               Num(t > 1000000000 ? t : 0) + ",\"run\":\"" + run + "\",\"scores\":[" +
+               string.Join(",", scores.Take(n).Select(Num).ToArray()) + "],\"results\":[" + string.Join(",", res.ToArray()) + "]}";
+    }
+
+    // ------------------------------------------------------------------ what it posts (its own thread)
+    // The hex HMAC-SHA256 of body under a 32-byte key (RFC 2104), on SHA256Managed: a game's mscorlib always has that
+    public static string Sign(byte[] key, byte[] body) {
+        var a = new byte[64 + body.Length];
+        var b = new byte[96];
+        for (int i = 0; i < 64; i++) {
+            byte k = i < key.Length ? key[i] : (byte)0;
+            a[i] = (byte)(k ^ 0x36);
+            b[i] = (byte)(k ^ 0x5c);
+        }
+        Buffer.BlockCopy(body, 0, a, 64, body.Length);
+        using (var sha = new System.Security.Cryptography.SHA256Managed()) {
+            Buffer.BlockCopy(sha.ComputeHash(a), 0, b, 64, 32);
+            var o = new StringBuilder();
+            foreach (byte x in sha.ComputeHash(b)) o.Append(x.ToString("x2"));
+            return o.ToString();
+        }
+    }
+
+    static string Why(int code, string why) {
+        return code == 0 ? why : code == 403 ? "the board does not know this machine or its key" :
+               code == 409 ? "this copy of the mode has other rules than the board's" :
+               code == 422 ? "the run does not count on this board" : code == 429 ? "too many posts at once" :
+               "the server refused it";
+    }
+
+    // Up to 3 tries: a server that said no is not asked again, one that is not there (or busy) is
+    void Run() {
+        while (true) {
+            Item it;
+            lock (gate) {
+                while (queue.Count == 0) System.Threading.Monitor.Wait(gate);
+                it = queue[0]; queue.RemoveAt(0);
+            }
+            for (int n = 1; n <= Tries; n++) {
+                string why;
+                int code = 0;
+                try {
+                    code = Feed.Post(it.To.Host, it.To.Port, it.To.Path, it.Body, WaitMs,
+                                     Sign(it.To.Key, Encoding.UTF8.GetBytes(it.Body)), out why);
+                } catch (Exception e) { why = e.Message; }
+                if (code >= 200 && code < 300) {
+                    Loader.Log("mode boards: game " + it.Game + " posted to the board of " + it.To.Mode + " at " + it.To.Url +
+                               " (HTTP " + code + "): " + it.Body);
+                    break;
+                }
+                bool again = n < Tries && (code == 0 || code >= 500 || code == 429);
+                Loader.Log("mode boards: game " + it.Game + " not taken by the board of " + it.To.Mode + " on try " + n + " of " +
+                           Tries + " - " + Why(code, why) + " (HTTP " + code + ")" + (again ? "" : " - DROPPED"));
+                if (!again) break;
+                System.Threading.Thread.Sleep(GapMs);
             }
         }
     }

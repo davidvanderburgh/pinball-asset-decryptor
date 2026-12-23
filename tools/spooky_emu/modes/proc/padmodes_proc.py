@@ -91,7 +91,8 @@ PLACES = {"top": 0.04, "middle": 0.36, "bottom": 0.68}
 #: the priority of our mode: above every game mode that may stop a switch (the game's own go
 #: up to 9000, service mode; its tilt mode is 99998 and must stay above us)
 PRIORITY = 9500
-_state = {"game": None, "made": False, "runtime": None, "log": None, "trace": None, "proc": None, "feed": None}
+_state = {"game": None, "made": False, "runtime": None, "log": None, "trace": None, "proc": None, "feed": None,
+          "boards": None}
 
 
 # ============================================================================ log
@@ -1009,9 +1010,10 @@ def join(game, mode_dir=None):
     port = os.environ.get("PADMODES_PORT", "")
     tr = make_trace(title, mode_dir or MODE_DIR)
     fd = make_feed(mode_dir or MODE_DIR)                 # PAD-2101: the score feed, modes or none
+    bd = make_boards(mode_dir or MODE_DIR)               # PAD-2293: the mode boards, with a feed or without
     at = load_attract(title, mode_dir or MODE_DIR)       # PAD-2136: the owner's pictures, clips and cards
     _state["lights"] = make_lights(game, mode_dir or MODE_DIR)     # PAD-2139: shows need no PadRuntime
-    if not modes and not port and tr is None and fd is None and not at["items"]:
+    if not modes and not port and tr is None and fd is None and bd is None and not at["items"]:
         if snd_rows_on() or ac_any():                    # PAD-2134, PAD-2138: a folder with only these has the page too
             try:
                 _state["page"] = make_page(game)
@@ -3194,12 +3196,23 @@ def _runtime_class(base):
 
         def pad_feed(self, what, player=0, ball=0):
             """PAD-2101: the score feed's view of the game (make_feed), when scorefeed.cfg asks for it."""
-            fd = _state.get("feed")
-            if fd is None:
+            fd, bd = _state.get("feed"), _state.get("boards")
+            if fd is None and bd is None:
                 return
             try:
                 g = self.game
                 sc, n = _all_scores(g), len(_items(getattr(g, "players", None)))
+                if bd is not None:                          # PAD-2293
+                    if what == "game_start":
+                        bd.game_start(COOP["game"], COMP["game"])
+                    elif what == "game_end":
+                        bd.game_end(sc, n, PRACTICE["game"] is not None)
+                    else:
+                        bd.read(sc, n)
+                if fd is None:
+                    if what == "ball_start":
+                        self.pad_feed_ball_over = False
+                    return
                 if what == "game_start":
                     fd.game_start()
                     fd.coop = COOP["game"]                  # PAD-2137: "cooperation" / "team" with 2+ players
@@ -3457,6 +3470,7 @@ def _runtime_class(base):
             m["left"] = float(m["seconds"])
             if m.get("blocks") is not None:        # PAD-2039: a run starts with its own title and music
                 m["title"], m["music"] = m["title0"], m["music0"]
+            m["run_player"], m["run_at"] = _player_index(self.game), time.time()     # PAD-2293
             log("%s: STARTED (%s)%s" % (m["name"], ("%d s" % m["seconds"]) if m["seconds"] > 0 else "until the ball ends",
                                         (" for side %d, start %d this game" % (self.pad_side(), m["runs_game"]))
                                         if COOP["game"] else ""))
@@ -3595,8 +3609,9 @@ def _runtime_class(base):
             m["running"] = False
             m["ended_at"] = time.time()           # cooldown (PAD-1508)
             ow = m.get("end_why") or why or ""      # PAD-2137: online won / end
-            if ow in ("completion", "won") or ow.startswith("end shot") or (
-                    ow == "time ran out" and not m.get("end_shots") and m.get("complete", 0) <= 0):
+            won = (ow in ("completion", "won") or ow.startswith("end shot") or
+                   (ow == "time ran out" and not m.get("end_shots") and m.get("complete", 0) <= 0))
+            if won:
                 self.pad_online(m, "won")
             self.pad_online(m, "end")
             m["end_why"] = None
@@ -3608,6 +3623,7 @@ def _runtime_class(base):
                 self.pad_sound(m, "sound_end")
             if m.get("blocks") is not None:
                 self.blocks.ended(m)
+            self.pad_board(m, won)
             self.pad_lamps(m, False)
             self.pad_music(m, False)
             self.pad_media(m, False)
@@ -3617,6 +3633,19 @@ def _runtime_class(base):
             if self.shown is m:
                 self.shown = next((x for x in self.pad_modes if x["running"]), None)
             self.pad_draw()
+
+        def pad_board(self, m, won):
+            """PAD-2293: the run that just ended, for the board its mode is on."""
+            bd = _state.get("boards")
+            if bd is None:
+                return
+            try:
+                p = m.get("run_player", 0)
+                h, d = level_of(p)
+                bd.result(m["name"], p + 1, m["total"], won, time.time() - m.get("run_at", time.time()),
+                          "the player has a handicap" if h else "Custom Mode Difficulty is not Medium" if d != DF_MEDIUM else None)
+            except Exception:
+                log("mode boards: %s" % traceback.format_exc())
 
         def pad_stop_all(self, why):
             self.ball_live = False
@@ -4378,6 +4407,39 @@ def _json_str(v):
                                             if sys.version_info[0] < 3 else str(v)))
 
 
+def http_post(host, port, path, body, wait, sign=None):
+    """(status, why): one HTTP/1.0 POST of *body* (*sign*: its X-PAD-Sign, PAD-2293); status 0 when no answer."""
+    import socket
+    s = None
+    try:
+        s = socket.create_connection((host, port), wait)
+        s.settimeout(wait)
+        data = body.encode("utf-8") if not isinstance(body, bytes) else body
+        at = host if port == 80 else "%s:%d" % (host, port)
+        s.sendall(("POST %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: PAD-score-feed\r\nContent-Type: "
+                   "application/json\r\n%sContent-Length: %d\r\nConnection: close\r\n\r\n" % (
+                       path, at, "X-PAD-Sign: %s\r\n" % sign if sign else "", len(data))).encode("ascii") + data)
+        got = b""
+        while b"\r\n" not in got and len(got) < 256:
+            c = s.recv(256)
+            if not c:
+                break
+            got += c
+        line = got.split(b"\r\n")[0].decode("latin-1")
+        parts = line.split()
+        if len(parts) >= 2 and parts[0].startswith("HTTP/") and parts[1].isdigit():
+            return int(parts[1]), line
+        return 0, "no HTTP answer"
+    except Exception as e:                              # noqa: BLE001 - said in the log, never raised
+        return 0, str(e) or e.__class__.__name__
+    finally:
+        if s is not None:
+            try:
+                s.close()
+            except Exception:                           # noqa: BLE001
+                pass
+
+
 class Feed(object):
     TRIES, GAP, WAIT, LIVE_WAIT, LIVE_HOLD, SCORE_GAP = 3, 10.0, 5.0, 1.5, 5.0, 1.0
 
@@ -4528,36 +4590,7 @@ class Feed(object):
             self.cv.notify()
 
     def post(self, body, wait):
-        """(status, why): one HTTP/1.0 POST of *body*; status 0 when no answer."""
-        import socket
-        s = None
-        try:
-            s = socket.create_connection((self.host, self.port), wait)
-            s.settimeout(wait)
-            data = body.encode("utf-8") if not isinstance(body, bytes) else body
-            host = self.host if self.port == 80 else "%s:%d" % (self.host, self.port)
-            s.sendall(("POST %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: PAD-score-feed\r\nContent-Type: "
-                       "application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % (
-                           self.path, host, len(data))).encode("ascii") + data)
-            got = b""
-            while b"\r\n" not in got and len(got) < 256:
-                c = s.recv(256)
-                if not c:
-                    break
-                got += c
-            line = got.split(b"\r\n")[0].decode("latin-1")
-            parts = line.split()
-            if len(parts) >= 2 and parts[0].startswith("HTTP/") and parts[1].isdigit():
-                return int(parts[1]), line
-            return 0, "no HTTP answer"
-        except Exception as e:                              # noqa: BLE001 - said in the log, never raised
-            return 0, str(e) or e.__class__.__name__
-        finally:
-            if s is not None:
-                try:
-                    s.close()
-                except Exception:                           # noqa: BLE001
-                    pass
+        return http_post(self.host, self.port, self.path, body, wait)
 
     def _run(self):
         while True:
@@ -4643,6 +4676,229 @@ def make_feed(mode_dir):
         log('score feed: online co-op - campaign "%s", team "%s", machine "%s"%s' % (
             fd.campaign, fd.team, fd.machine, ", with a join key" if fd.key else ""))
     return fd
+
+
+# ============================================================================ mode boards (PAD-2293)
+# A mode a group shares can have a board: a page on a server of the group's own (pinball_decryptor/mode_board_server.py)
+# that ranks each machine by its best run.  scorefeed.cfg has a line for each board this machine joined:
+#   board <http://a.b.c.d[:port][/path]>|<board id>|<the machine's key>|<the mode's rules>|<machine>|<mode>
+# At a game's end each board whose mode was played gets one signed post, apart from the feed's report.  The contract is
+# tools/jjp_emu/mode_board.h's.  The key is never sent and never logged.
+BOARDS_MAX, BOARD_POINTS, BOARD_SECONDS = 4, 10 ** 13, 86400
+BOARD_WHY = {403: "the board does not know this machine or its key",
+             409: "this copy of the mode has other rules than the board's",
+             422: "the run does not count on this board", 429: "too many posts at once"}
+
+
+def _sha_tables():
+    """SHA-256's constants: the first 32 bits of the fraction of the first 64 primes' cube and first 8's square roots."""
+    primes, n = [], 2
+    while len(primes) < 64:
+        if all(n % q for q in primes):
+            primes.append(n)
+        n += 1
+
+    def root(v, k):                                  # the whole k-th root of v, by halving
+        lo, hi = 0, 1 << (v.bit_length() // k + 1)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            lo, hi = (mid, hi) if mid ** k <= v else (lo, mid - 1)
+        return lo
+    return ([root(q << 96, 3) & 0xffffffff for q in primes], [root(q << 64, 2) & 0xffffffff for q in primes[:8]])
+
+
+_SHA = {}
+
+
+def sha256(data):
+    """SHA-256 of *data* (a bytearray), as one.  By hand: some of these games carry a Python with no hashlib."""
+    if not _SHA:
+        _SHA["k"], _SHA["h"] = _sha_tables()
+    k, h, full = _SHA["k"], list(_SHA["h"]), 0xffffffff
+    msg = bytearray(data) + bytearray([0x80]) + bytearray((55 - len(data)) % 64)
+    msg += bytearray([(len(data) * 8 >> s) & 255 for s in range(56, -8, -8)])
+    for at in range(0, len(msg), 64):
+        w = [msg[at + i] << 24 | msg[at + i + 1] << 16 | msg[at + i + 2] << 8 | msg[at + i + 3] for i in range(0, 64, 4)]
+        for i in range(16, 64):
+            x, y = w[i - 15], w[i - 2]
+            w.append((w[i - 16] + w[i - 7] + ((x >> 7 | x << 25) & full ^ (x >> 18 | x << 14) & full ^ x >> 3)
+                      + ((y >> 17 | y << 15) & full ^ (y >> 19 | y << 13) & full ^ y >> 10)) & full)
+        a, b, c, d, e, f, g, z = h
+        for i in range(64):
+            t = (z + ((e >> 6 | e << 26) & full ^ (e >> 11 | e << 21) & full ^ (e >> 25 | e << 7) & full)
+                 + (e & f ^ ~e & full & g) + k[i] + w[i])
+            u = ((a >> 2 | a << 30) & full ^ (a >> 13 | a << 19) & full ^ (a >> 22 | a << 10) & full) + (a & b ^ a & c ^ b & c)
+            a, b, c, d, e, f, g, z = (t + u) & full, a, b, c, (d + t) & full, e, f, g
+        h = [(p + q) & full for p, q in zip(h, (a, b, c, d, e, f, g, z))]
+    return bytearray([v >> s & 255 for v in h for s in (24, 16, 8, 0)])
+
+
+def hmac_hex(key, body):
+    """The hex HMAC-SHA256 of *body* under the 32-byte *key* (RFC 2104)."""
+    key = bytearray(key) + bytearray(32)
+    inner = sha256(bytearray([b ^ 0x36 for b in key]) + bytearray(body))
+    return "".join("%02x" % b for b in sha256(bytearray([b ^ 0x5c for b in key]) + inner))
+
+
+def _text(v):
+    return v if isinstance(v, type(u"")) else v.decode("utf-8", "replace")
+
+
+def board_line(text):
+    """What follows ``board `` on a scorefeed.cfg line, as a dict; ValueError says what is wrong (never the key)."""
+    p = [x.strip() for x in _text(text).split("|", 5)]
+    if len(p) != 6 or not all(p):
+        raise ValueError("the line is not one the app writes")
+    if not re.match(r"^[0-9a-f]{16}$", p[1]) or not re.match(r"^[0-9a-f]{64}$", p[2]) or not re.match(r"^[0-9a-f]{16}$", p[3]):
+        raise ValueError("its id, rules or key is not one")
+    m = re.match(r"^http://(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?(/[^\s]*)?$", p[0])
+    if not m or not all(int(x) <= 255 for x in m.group(1).split(".")) or not 0 < int(m.group(2) or 80) < 65536:
+        raise ValueError("its address is not an http:// one with an IPv4 server")
+    return {"host": str(m.group(1)), "port": int(m.group(2) or 80), "path": str(m.group(3) or "/"), "id": str(p[1]),
+            "key": bytearray(int(p[2][i:i + 2], 16) for i in range(0, 64, 2)), "rules": str(p[3]), "machine": p[4], "mode": p[5]}
+
+
+class Boards(object):
+    TRIES, GAP, WAIT = 3, 10.0, 5.0
+
+    def __init__(self, boards, title, port_name):
+        import threading
+        self.boards, self.title, self.port_name = boards, title, port_name
+        self.games, self.in_game, self.said = 0, False, 0
+        self.best, self.scores, self.players, self.kind = {}, [0] * 4, 0, 0
+        self.comp = 0
+        self.queue, self.cv = [], threading.Condition()
+        th = threading.Thread(target=self._run, name="pad-mode-boards")
+        th.daemon = True
+        th.start()
+
+    def game_start(self, coop=0, comp=0):
+        self.games += 1
+        self.in_game, self.kind, self.comp = True, coop, comp
+        self.best, self.scores, self.players = {}, [0] * 4, 1
+
+    def read(self, scores, players):
+        """The highest score seen for each player: a game empties its players as it ends."""
+        if self.in_game:
+            for n, v in enumerate((scores or [])[:4]):
+                self.scores[n] = max(self.scores[n], v)
+            self.players = max(self.players, min(4, int(players or 0)))
+
+    def result(self, name, player, points, won, seconds, no=None):
+        """A run of mode *name* by *player* (1 up) ended.  *no*: why it does not count.  The player's best is kept."""
+        name = _text(name)
+        b = next((b for b in self.boards if b["mode"] == name), None)
+        if b is None or not self.in_game or not 1 <= player <= 4:
+            return False
+        if no:
+            if self.said != self.games:
+                self.said = self.games
+                log("mode boards: player %d's run of %s does not count - %s" % (player, _shown(name), no))
+            return False
+        run = (min(max(int(points), 0), BOARD_POINTS), bool(won), min(max(int(seconds), 0), BOARD_SECONDS))
+        old = self.best.setdefault(b["id"], {}).get(player)
+        if old is None or run[:2] > old[:2]:
+            self.best[b["id"]][player] = run
+            log("mode boards: player %d's best run of %s this game: %d, %d s%s" % (
+                player, _shown(name), run[0], run[2], ", won" if won else ""))
+        return True
+
+    def game_end(self, scores, players, practice=False):
+        if not self.in_game:
+            return
+        self.read(scores, players)
+        self.in_game = False
+        if not self.best or practice:
+            return
+        if self.kind and self.players >= 2:
+            log("mode boards: game %d was a %s game - its runs are not for a board" % (
+                self.games, "cooperation" if self.kind == 1 else "team"))
+            return
+        run = "".join("%02x" % c for c in bytearray(os.urandom(16)))
+        for b in self.boards:
+            if b["id"] in self.best:
+                self._put((b, self.games, self.body(b, run)))
+
+    def body(self, b, run):
+        t, best = int(time.time()), self.best[b["id"]]
+        n = max([self.players] + list(best))
+        return ('{"source":"PAD mode board","v":1,"board":"%s","machine":%s,"rules":"%s","mode":%s,"game":%s,"port":%s,'
+                '"game_number":%d,"game_type":"%s","time":%d,"run":"%s","scores":[%s],"results":[%s]}' % (
+                    b["id"], _json_str(b["machine"]), b["rules"], _json_str(b["mode"]), _json_str(self.title),
+                    _json_str(self.port_name), self.games, "competition" if self.comp else "standard",
+                    t if t > 1000000000 else 0, run, ",".join(str(int(v)) for v in self.scores[:n]),
+                    ",".join('{"player":%d,"points":%d,"won":%s,"seconds":%d}' % (
+                        p, best[p][0], "true" if best[p][1] else "false", best[p][2]) for p in sorted(best))))
+
+    def _put(self, item):
+        with self.cv:
+            if len(self.queue) < 16:
+                self.queue.append(item)
+                self.cv.notify()
+            else:
+                log("mode boards: game %d DROPPED - 16 posts wait already" % item[1])
+
+    def _run(self):
+        while True:
+            with self.cv:
+                while not self.queue:
+                    self.cv.wait()
+                b, number, body = self.queue.pop(0)
+            try:
+                self.send(b, number, body)
+            except Exception:                               # the next post still goes
+                log("mode boards: %s" % traceback.format_exc())
+
+    def send(self, b, number, body):
+        """Up to 3 tries: a server that said no is not asked again, one that is not there (or busy) is."""
+        data = body.encode("ascii")
+        sign, name = hmac_hex(b["key"], data), _shown(b["mode"])
+        for n in range(1, self.TRIES + 1):
+            st, why = http_post(b["host"], b["port"], b["path"], data, self.WAIT, sign)
+            if 200 <= st < 300:
+                log("mode boards: game %d posted to the board of %s at http://%s:%d (HTTP %d): %s" % (
+                    number, name, b["host"], b["port"], st, body))
+                return
+            again = n < self.TRIES and (not st or st >= 500 or st == 429)
+            log("mode boards: game %d not taken by the board of %s on try %d of %d - %s (HTTP %d)%s" % (
+                number, name, n, self.TRIES, BOARD_WHY.get(st, "the server refused it") if st else why, st,
+                "" if again else " - DROPPED"))
+            if not again:
+                return
+            time.sleep(self.GAP)
+
+
+def _shown(name):
+    """A mode's name for the log: this Python's own str."""
+    return name if isinstance(name, str) else name.encode("utf-8")
+
+
+def make_boards(mode_dir):
+    """The mode boards scorefeed.cfg names (with the feed on, off or not set up), or None."""
+    path = os.path.join(mode_dir, FEED_CFG)
+    if not os.path.isfile(path):
+        return None
+    boards, title, port_name = [], "", ""
+    for raw in _read(path).splitlines():
+        ln = raw.strip()
+        if ln.startswith("title "):
+            title = ln[6:].strip()
+        elif ln.startswith("port "):
+            port_name = ln[5:].strip()
+        elif ln.startswith("board "):
+            try:
+                if len(boards) >= BOARDS_MAX:
+                    raise ValueError("a machine is on up to %d boards" % BOARDS_MAX)
+                boards.append(board_line(ln[6:]))
+            except ValueError as e:
+                log("mode boards: a board line was left out - %s" % e)
+    if not boards:
+        return None
+    for b in boards:
+        log('mode boards: runs of "%s" are posted to http://%s:%d as "%s"' % (
+            _shown(b["mode"]), b["host"], b["port"], _shown(b["machine"])))
+    _state["boards"] = Boards(boards, title or "Spooky game", port_name)
+    return _state["boards"]
 
 
 def _closed_now(game, tr):

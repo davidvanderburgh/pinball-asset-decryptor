@@ -74,6 +74,28 @@ def load_layouts(assets_dir):
     return got if isinstance(got, dict) else {}
 
 
+def tree_texts(assets_dir):
+    """``[(scene path, text component)]`` of every text box in this project's scene trees, shown at first or not."""
+    try:
+        with open(os.path.join(assets_dir, os.path.dirname(SCENE_LAYOUT_MANIFEST), "scene_tree.json"),
+                  "r", encoding="utf-8") as f:
+            trees = json.load(f)
+    except (OSError, ValueError):
+        return []
+    out = []
+    for path, tree in trees.items() if isinstance(trees, dict) else ():
+        todo = [tree]
+        while todo:
+            o = todo.pop()
+            if isinstance(o, dict):
+                if o.get("kind") == "Text" and o.get("text") and isinstance(o["text"], str):
+                    out.append((path, o))
+                todo.extend(o.values())
+            elif isinstance(o, list):
+                todo.extend(o)
+    return out
+
+
 _box_names = {}
 
 

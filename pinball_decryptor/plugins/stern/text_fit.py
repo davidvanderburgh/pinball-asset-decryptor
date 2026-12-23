@@ -39,6 +39,12 @@ class Fitter:
             for d in (layout or {}).get("texts") or ():
                 if d.get("text"):
                     self._draws.setdefault((path, escape_cell(d["text"])), {})[self._same(d)] = d
+        # the layout is one moment of a scene: a box it leaves out is measured as the whole scene has it
+        seen = set(self._draws)
+        for path, d in scene_render.tree_texts(assets_dir):
+            key = (path, escape_cell(d["text"]))
+            if path in self._scenes and key not in seen:
+                self._draws.setdefault(key, {})[self._same(d)] = d
         self._draws = {k: list(v.values()) for k, v in self._draws.items()}
 
     @staticmethod

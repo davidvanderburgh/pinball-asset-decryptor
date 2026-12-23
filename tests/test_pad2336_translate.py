@@ -206,6 +206,20 @@ def test_a_program_word_that_names_a_text_box_stays(tmp_path):
         "COUNTRY": ["/g/game"], "Country": [_scene("")["path"]]}
 
 
+def test_a_box_the_layout_leaves_out_is_still_a_line(tmp_path):
+    """"PRESS START" under the credits: hidden at the moment the layout shows, drawn later."""
+    from pinball_decryptor.plugins.stern import text_fit
+    folder = tmp_path / "images" / "scene_textures"
+    folder.mkdir(parents=True)
+    path = "/g/a/scene.radium"
+    (folder / "scene_layout.json").write_text(json.dumps({path: {"texts": [], "sprites": []}}), "utf-8")
+    (folder / "scene_tree.json").write_text(json.dumps({path: {"objects": {"1": {
+        "name": "Hidden", "comps": [{"kind": "Text", "text": "GO NOW", "rect": [0, 0, 90, 20]}]}}}}), "utf-8")
+    fit = text_fit.Fitter(str(tmp_path))
+    assert fit.drawn(path, "GO NOW") and len(fit.boxes(path, "GO NOW")) == 1
+    assert not fit.drawn(path, "Hidden")
+
+
 def test_a_shorter_wording_is_taken_before_small_letters():
     line = X.lines([_scene("BALL ONE")], None, _Fit())[0]
     assert X.land(line, ["ACHTZEHN BUCHSTABEN", "KUGEL 1"], "de", _Fit())["to"] == "KUGEL 1"

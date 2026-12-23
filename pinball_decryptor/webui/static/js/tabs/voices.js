@@ -76,7 +76,7 @@ export function SayModal({ data, v, onClose }) {
       ${busy === "say" ? html`<${Button} icon="stop" onClick=${() => call("audio.voices_say_stop")}>Stop<//>`
         : html`<${Button} onClick=${close}>${finished ? "Close" : "Cancel"}<//>`}
       <${Button} kind=${finished ? "" : "primary"} icon="mic" busy=${busy === "say"} disabled=${cant || !n} onClick=${start}>${
-        `Speak ${n} line${n === 1 ? "" : "s"}`}<//>`}>
+        n === 1 ? "Speak 1 line" : `Speak ${n} lines`}<//>`}>
     <div class="vs-body vsay-body">
       ${data.why ? html`<${Note} kind="warn">${data.why}<//>` : null}
       <div class="row vs-line">

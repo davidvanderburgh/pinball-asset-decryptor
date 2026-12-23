@@ -432,7 +432,9 @@ table.po-gridt input { width: 16px; height: 16px; accent-color: var(--accent); }
 .pm-hint-hd b { flex: 1 1 auto; min-width: 0; }
 .pm-hint-off { flex: none; font-size: 11px; color: var(--ink-3); border: 1px solid var(--line-2); border-radius: 9px; padding: 1px 7px; }
 .pm-hint-show { flex: none; }
-.pm-hint-fixed { border: 1px dashed var(--line-2); border-radius: 6px; padding: 6px 10px; color: var(--ink-3); font-size: 13px; }
+/* the line that can't be typed in: as the others, its inside a little lighter */
+.pm-hints .sm-input.pm-hint-fixed { background: #2e3338; cursor: default; }
+html.light .pm-hints .sm-input.pm-hint-fixed { background: #dfe2e6; }
 /* a Show me screen on the preview: nothing on it can be clicked until the owner's own screen is back */
 .pm-demo .pm-screen, .pm-demo .pm-pad { pointer-events: none; }
 .pm-demo .pm-pad { opacity: .45; }

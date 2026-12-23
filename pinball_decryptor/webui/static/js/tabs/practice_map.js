@@ -908,8 +908,9 @@ function HintWords({ m, words, onSave }) {
     <div class="pm-hint-cols">
       <div class="pm-hint-col"><span class="pm-hint-sort"><b>Step</b> <span class="small muted">The player sees one item at a time.</span></span>
         ${HINT_ROWS.step.map(box)}
-        ${hold === "none" ? null : row("goback", "The player is inside a folder with SWAP TEXT on", "Bottom line. Takes turns with the button help, 3 seconds each.",
-          html`<div class="pm-hint-fixed" title="These words follow Go back by holding, in the Buttons box.">${GO_BACK_WORDS[hold]}</div>`)}</div>
+        ${hold === "none" ? null : row("goback", "The player is inside a folder with SWAP TEXT on", "Bottom line. Takes turns with the button help, 3 seconds each. NOT CURRENTLY EDITABLE",
+          html`<input type="text" class="sm-input pm-hint-fixed" readOnly tabIndex="-1" placeholder=${GO_BACK_WORDS[hold]}
+            aria-label=${GO_BACK_WORDS[hold]} title="These words follow Go back by holding, in the Buttons box." />`)}</div>
       <div class="pm-hint-col"><span class="pm-hint-sort"><b>List</b> <span class="small muted">The player sees several items at once.</span></span>
         ${HINT_ROWS.list.map(box)}</div>
     </div>

@@ -1194,6 +1194,50 @@ def _keyint_args(info):
     return ["-g", str(k)] if k else []
 
 
+_THEORA_LOCK = threading.Lock()
+_THEORA_BROKEN = {}                      # (ffmpeg, its size and date) -> bool
+
+
+def theora_encoder_broken(ffmpeg):
+    """Whether *ffmpeg*'s libtheora writes damaged clips. The Windows build of ffmpeg 8.1.2 the prerequisites
+    installer fetches does: every frame that builds on the one before it comes out as garbage blocks, with no error
+    (PAD-2289). Asked of the encoder itself, once per ffmpeg: a second of moving picture, encoded and read back.
+    A check that cannot run says no."""
+    try:
+        st = os.stat(ffmpeg)
+        key = (ffmpeg, st.st_size, st.st_mtime_ns)
+    except (OSError, TypeError):
+        key = (ffmpeg, 0, 0)
+    with _THEORA_LOCK:
+        if key not in _THEORA_BROKEN:
+            _THEORA_BROKEN[key] = _try_theora(ffmpeg)
+        return _THEORA_BROKEN[key]
+
+
+def _try_theora(ffmpeg):
+    head = [ffmpeg, "-hide_banner", "-v", "error", "-nostdin"]
+    try:
+        with tempfile.TemporaryDirectory(prefix="pad_theora_") as d:
+            clip = os.path.join(d, "t.ogv")
+            made = subprocess.run(_clean_args(head + ["-y", "-f", "lavfi", "-i", "testsrc=s=320x192:r=25:d=1",
+                                                      "-pix_fmt", "yuv420p", "-c:v", "libtheora", "-q:v", "7", clip]),
+                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
+                                  creationflags=_CREATE_FLAGS)
+            if made.returncode or not os.path.isfile(clip):
+                return False
+            read = subprocess.run(head + ["-i", clip, "-f", "null", "-"], stdin=subprocess.DEVNULL,
+                                  capture_output=True, timeout=60, creationflags=_CREATE_FLAGS)
+            return bool(read.returncode or read.stderr.strip())
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def theora_args(ffmpeg, vargs):
+    """What to add after *vargs* so a Theora clip comes out whole: every frame a key frame when this ffmpeg's encoder
+    damages the others (about twice the size), nothing otherwise. Goes after any other ``-g``."""
+    return ["-g", "1"] if "libtheora" in vargs and theora_encoder_broken(ffmpeg) else []
+
+
 # How each container is named on the "What this slot needs" panel.  Every
 # extension used to render as "MP4 (<ext>)", so a Spooky .ogv and a JJP .webm
 # both read as MP4 — which is exactly the assumption that put an H.264 recipe
@@ -1739,6 +1783,7 @@ def transcode_video_to(src_path, dst_path, original_info,
                 if "libx264" in vargs:
                     cmd += _h264_profile_args(original_info, scaled_to_slot)
                 cmd += _keyint_args(original_info)
+                cmd += theora_args(ffmpeg, vargs)
                 if budget:
                     cmd += ["-b:v", str(_vbps)]
                     if pass_no != 1:               # stats pass needs no cap
@@ -1943,6 +1988,7 @@ def shrink_video_to_size(src_path, dst_path, max_bytes, original_info=None,
                 if "libx264" in vargs:
                     cmd += _h264_profile_args(info, scaled_to_slot=bool(vf))
                 cmd += _keyint_args(info)
+                cmd += theora_args(ffmpeg, vargs)
                 cmd += ["-b:v", str(_vbps)]
                 # The analysis pass only collects statistics, so it is given
                 # neither the rate cap nor the audio track: both cost time and

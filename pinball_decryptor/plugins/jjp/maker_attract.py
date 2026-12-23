@@ -202,9 +202,11 @@ def bring_in(CM, label, path, ffmpeg=None):
             ffmpeg = audio.find_ffmpeg()
         if not ffmpeg:
             return None, "Making %s into a %s clip needs ffmpeg, and none was found." % (os.path.basename(path), target)
+        from ...core.video import theora_args
         name = _free_name(d, stem, target)
         out = os.path.join(d, name)
-        r = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", path] + _FFMPEG[target] + [out],
+        r = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", path] + _FFMPEG[target]
+                           + theora_args(ffmpeg, _FFMPEG[target]) + [out],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if r.returncode != 0 or not os.path.isfile(out):

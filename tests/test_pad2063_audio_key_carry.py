@@ -23,9 +23,9 @@ HERE = os.path.dirname(os.path.abspath(E.__file__))
 #: The code parts' sha1s of this release's audio keys, ``{python: (encoder, chain)}``.
 #: An edit that moves one fails :func:`test_the_audio_keys_are_pinned`.
 PINNED = {
-    (3, 12): ("1e06678e515462bf07f3ffc0a41b731735d474e7",
+    (3, 12): ("85d40023873a2cfdf1c4ed05dc080720986fbf9f",
               "abdf8ae6e7a0df55de4c4addcbb1abe6f457fc22"),
-    (3, 14): ("430425e5f389d37d86a8ccd2d35155318bc6ea57",
+    (3, 14): ("cde5a3f98efdab62ebc68b77edd4d6466a25b32a",
               "bded518b80d8e3d86cbf73971596e34de1069ed4"),
 }
 

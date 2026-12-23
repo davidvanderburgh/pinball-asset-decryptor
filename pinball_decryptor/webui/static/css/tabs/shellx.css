@@ -725,6 +725,14 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .sx-cg-new { min-width: 16px; padding: 0 5px; border-radius: 8px; background: var(--accent); color: var(--bg); font-size: 11px; font-weight: 700; }
 html.bp-900 .cg-hero, html.bp-700 .cg-hero, html.bp-700 .cg-form { grid-template-columns: minmax(0, 1fr); }
 
+/* Retheme map > Share reel (shellx_reel.js) */
+.sx-float.sx-reel { width: min(640px, calc(100vw - 32px)); height: auto; min-height: 0; }
+.sxr-intro { margin: 0; }
+.sxr-form { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; align-items: center; }
+.sxr-card { gap: 6px; }
+.sxr-card > :first-child { flex: 1 1 auto; min-width: 0; }
+.sxr-find { gap: 8px; min-height: 32px; }
+
 /* Project > Compare projects (shellx_compare.js) */
 .sx-compare { width: min(1240px, calc(100vw - 32px)); height: min(820px, calc(100vh - 80px)); }
 .sxc-folders { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px 10px; align-items: center; flex: 0 0 auto; }

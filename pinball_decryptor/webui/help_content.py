@@ -5594,6 +5594,15 @@ GENERAL_CONTENT = [
      "project folder. So a slot that says \"changed on disk\" still shows, months "
      "later, what it was changed with. Open it from **Project ▾ > Change history…**; "
      "it is plain text."),
+    ("Make a video of your retheme",
+     "**Retheme map > Share reel…** makes a video of about a minute to post: your "
+     "clips beside the originals, up to five new callouts, your music, and a count "
+     "of what you replaced.\n\n"
+     "Nothing you did not replace is shown as yours. The game's own music is never "
+     "used.\n\n"
+     "A project from a custom Stern Spike 2 card has no original clips in it. Pick the "
+     "game's official card image in **Original clips from** and they are read from "
+     "there. A clip with no known original plays alone."),
     ("Compare two projects",
      "**Project ▾ > Compare projects…** shows how the pictures and scenes of the open "
      "project differ from another project of the same game, side by side.\n\n"

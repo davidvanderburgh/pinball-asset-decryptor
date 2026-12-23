@@ -190,8 +190,10 @@ def _fake_code(tmp_path, monkeypatch):
         calls.append(args)
         return [sys.executable, str(fake)] + args[1:]
 
-    from pinball_decryptor.webui import modes_jjp
+    from pinball_decryptor.webui import modes_jjp, multiboot_docker
     monkeypatch.setattr(modes_jjp.JjpModesMixin, "jjp_code_argv", argv)
+    # the stand-in runs right here: on a Mac the build would first wait for a Docker container
+    monkeypatch.setattr(multiboot_docker, "enabled", lambda: False)
     return calls
 
 

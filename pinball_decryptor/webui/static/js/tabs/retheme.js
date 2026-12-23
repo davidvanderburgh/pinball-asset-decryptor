@@ -3,6 +3,7 @@
 import { html, PageHead, Empty, Button, Note, Card, Icon, call, cx, openMenu, tip } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { TabSkeleton } from "../core/skeleton.js";
+import { openDialog } from "../core/dialogs.js";
 
 export const css = true;
 
@@ -63,11 +64,14 @@ export default function Retheme() {
       ${s.error ? html`<${Note} kind="err">${s.error}<//>` : html`<${Empty} icon="list" title="No project open">Extract a card, or open a project, and its map shows here.<//>`}</div>`;
   }
   const kinds = s.kinds.map((k) => ({ ...k, id: k.kind, of: [k] }));
+  const clips = (s.kinds.find((k) => k.kind === "clips") || {}).replaced;
   const modes = s.modes.map((m) => ({ ...m, id: m.mode || "?",
     of: Object.entries(m.kinds).map(([kind, c]) => ({ ...c, kind, label: label[kind] })) }));
   return html`<div class="page rt-page">
     <${PageHead} title="Retheme map" sub=${INTRO}>
       ${s.busy ? html`<span class="muted small">Counting again…</span>` : null}
+      ${s.reel ? html`<${Button} icon="video" disabled=${s.busy || !clips} title=${clips ? "Makes a short video of your retheme to post." : "Replace a video clip first. The reel is made from your clips."}
+        onClick=${() => openDialog("share_reel")}>Share reel…<//>` : null}
       <${Button} icon="refresh" disabled=${s.busy} onClick=${() => call("retheme.refresh")}>Count again<//>
     <//>
     ${s.error ? html`<${Note} kind="err">${s.error}<//>` : null}

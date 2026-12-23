@@ -1218,6 +1218,20 @@ class Manufacturer(ABC):
         plugin cannot say.  Called off the UI thread."""
         return None
 
+    def stock_clips(self, assets_dir, card, rels, out_dir, cancel=None):
+        """The game's own versions of the project's clips *rels*, copied off
+        the official card image *card* into *out_dir* (PAD-2342, the share
+        reel): ``{rel: file}``.  A clip that is not known to be the game's
+        own is left out.  Called off the UI thread."""
+        return {}
+
+    def find_stock_card(self, assets_dir, folders):
+        """A card image in *folders* that :meth:`stock_clips` can read this
+        project's clips off, ``""`` when there is none there, or ``None`` (the
+        default) when this plugin cannot read clips off a card at all.
+        Called off the UI thread."""
+        return None
+
     def mode_name(self, mode):
         """The name of one of :meth:`asset_modes`' modes, or of a mode a line
         of text is marked with."""

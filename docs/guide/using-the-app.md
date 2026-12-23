@@ -794,6 +794,15 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
   badly. With remote access set up (Network tab), **Check it on the machine** on this tab switches it back on.
 - Paired headphones and their settings are kept on the machine, not on the card.
 
+## Make a video of your retheme
+
+**Retheme map > Share reel…** makes a video of about a minute, ready to post.
+
+- **What it shows:** the title you type, your clips beside the originals, up to five new callouts, your music, and a last page that counts what you replaced.
+- **Only your work:** a clip or sound you did not replace is never shown as yours, and the game's own music is never used. With no new music, you hear your clips' own sound.
+- **Original clips from:** on Stern Spike 2, a project extracted from a custom card has no originals in it. Pick the game's official card image and they are read from there. A clip with no known original plays alone.
+- The video is an .mp4 that plays in any browser. Making it changes nothing in the project.
+
 ## Compare two projects
 
 **Project ▾ > Compare projects…** lists how the open project (A) differs from another project (B) of the same game.

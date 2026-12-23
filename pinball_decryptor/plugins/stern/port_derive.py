@@ -17,6 +17,9 @@ In order:
    :func:`user_ports_dir` with a sidecar ``.json`` naming the program's SHA-1, the reference
    ports and recipes it came from and the drafting revision; any of them changed, it is
    derived again.
+   For a release Stern shipped, the answer that came with the app (:mod:`.shipped_reads`) is
+   put there first when it was made from these very references: the same bytes a derivation
+   here would give, and as unproven.
 3. Derived NOW: every shipped port of the same framework generation (the event bus's id bound
    tells the two apart; a port is never carried across them) drafts the build from its recipe
    (:mod:`.portgen`, in up to four processes), and only entries the references agree on are
@@ -1050,7 +1053,7 @@ def derive(elf, game, version, refs, progress=None, cancel=None, workers=None, t
     used = {w for p in provenance.values() for w in p.get("refs", [])}
     names = ", ".join(r.label for r in refs if r.name in used) or "no reference"
     gen = refs[0].generation if refs else ""
-    header = ["# %s %s - port DERIVED on this machine from the ports of %s." % (game, ver, names),
+    header = ["# %s %s - port DERIVED from the ports of %s." % (game, ver, names),
               "# NOT RUN: drafted and never run in the emulator. Every entry says how it was placed and from",
               "# which ports; shots come from the build itself when no reference is the same title. Prove it",
               "# before trusting it (MODE_SDK.md, \"Making a port\").",
@@ -1060,7 +1063,7 @@ def derive(elf, game, version, refs, progress=None, cancel=None, workers=None, t
     problems = portgen.check_port(text, tgt)
     ok = not missing and not problems
     if ok:
-        notes = ["The port for %s was derived on this machine from the ports of %s and has not been run "
+        notes = ["The port for %s was derived from the ports of %s and has not been run "
                  "in the emulator yet." % (label, names)] + notes
     else:
         what = ", ".join(_WORDS.get(m, m) for m in missing) or "a port that passes its check"
@@ -1140,10 +1143,9 @@ def _spike3_port(elf, game, label, say):
                              "build): no port for it ships." % label,))
 
 
-def _ensure(elf, tgt, game, version, say, check, cancel, workers, t0):
-    """ensure_port's three steps, once the program has been read."""
-    from . import portgen
-    # 1. a shipped port measured on this very program (this version's first)
+def shipped_port(tgt, game, version):
+    """``(path, text)`` of the shipped port measured on this very program (a
+    :class:`.portgen.Elf`), this version's first, or None."""
     from .mode_project import version_key
     cands = [(v, g) for g, v in _shipped_list() if g == game]
     cands.sort(key=lambda gv: version_key(gv[0]) != version_key(version))
@@ -1154,15 +1156,22 @@ def _ensure(elf, tgt, game, version, say, check, cancel, workers, t0):
         except OSError:
             continue
         if not site_mismatches(text, tgt):
-            say(1.0, "")
-            return PortResult(path=p, origin="shipped", proven=_proven(text))
-    check()
-    # 2. derived earlier, for this very program and these references
-    say(0.05, "Looking for a port derived earlier")
-    refs, ref_notes = references()
-    gen = portgen.generation(portgen.bus_bound(tgt))
-    usable = [r for r in refs if gen and r.generation == gen]
-    key = dict(elf_sha1=tgt.sha1, revision=portgen.REVISION,
+            return p, text
+    return None
+
+
+def usable_references(gen):
+    """``([Reference], notes)``: the references a build of framework generation *gen* is
+    drafted from."""
+    refs, notes = references()
+    return [r for r in refs if gen and r.generation == gen], notes
+
+
+def derive_key(elf_sha1, usable):
+    """What a derived port depends on: the program, the drafting revision, and the reference
+    ports, recipes and event maps it came from."""
+    from . import portgen
+    key = dict(elf_sha1=elf_sha1, revision=portgen.REVISION,
                refs={r.name: [r.entries_sha1, r.recipe_sha1] for r in usable})
     bmaps = {}                          # PAD-1389: the event maps a draft may read ids through
     for b in sorted({r.recipe.get("bus_bound", 0) for r in usable} - {0}):
@@ -1171,19 +1180,55 @@ def _ensure(elf, tgt, game, version, say, check, cancel, workers, t0):
             bmaps[str(b)] = _stat_cached(p, _sha1_file)
     if bmaps:
         key["busmaps"] = bmaps
-    port_path, side_path, draft_path = _paths(game, version)
+    return key
+
+
+def _kept(port_path, side_path, key):
+    """The :class:`PortResult` kept in the user folder for *key*, or None."""
     try:
         with open(side_path, "r", encoding="utf-8") as f:
             side = json.load(f)
     except (OSError, ValueError):
-        side = None
-    if side and side.get("key") == key:
-        if side.get("ok") and os.path.isfile(port_path):
-            say(1.0, "")
-            return PortResult(path=port_path, origin="derived", proven=False, notes=tuple(side.get("notes", ())))
-        if not side.get("ok"):
-            say(1.0, "")
-            return PortResult(missing=tuple(side.get("missing", ())), notes=tuple(side.get("notes", ())))
+        return None
+    if not side or side.get("key") != key:
+        return None
+    if not side.get("ok"):
+        return PortResult(missing=tuple(side.get("missing", ())), notes=tuple(side.get("notes", ())))
+    if os.path.isfile(port_path):
+        return PortResult(path=port_path, origin="derived", proven=False, notes=tuple(side.get("notes", ())))
+    return None
+
+
+def _ensure(elf, tgt, game, version, say, check, cancel, workers, t0):
+    """ensure_port's three steps, once the program has been read."""
+    from . import portgen, shipped_reads
+    # 1. a shipped port measured on this very program
+    got = shipped_port(tgt, game, version)
+    if got is not None:
+        say(1.0, "")
+        return PortResult(path=got[0], origin="shipped", proven=_proven(got[1]))
+    check()
+    # 2. derived earlier, for this very program and these references
+    say(0.05, "Looking for a port derived earlier")
+    gen = portgen.generation(portgen.bus_bound(tgt))
+    usable, ref_notes = usable_references(gen)
+    key = derive_key(tgt.sha1, usable)
+    port_path, side_path, draft_path = _paths(game, version)
+    kept = _kept(port_path, side_path, key)
+    if kept is None:
+        came = shipped_reads.port(tgt.sha1, key)       # PAD-2331: worked out before the release
+        if came is not None:
+            text, side = came
+            if side.get("ok"):
+                _write(port_path, text)
+                _remove(draft_path)
+            else:
+                _remove(port_path)
+            _write(side_path, json.dumps(side, indent=1))
+            kept = _kept(port_path, side_path, key)
+    if kept is not None:
+        say(1.0, "")
+        return kept
     check()
     # 3. derived now
     return _derive_now(elf, tgt, game, version, gen, usable, ref_notes, key, say, cancel, workers, t0)

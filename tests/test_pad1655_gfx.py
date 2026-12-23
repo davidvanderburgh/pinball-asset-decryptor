@@ -351,7 +351,10 @@ int main(int argc, char **argv)
 def _section():
     src = RUNTIME.read_text(encoding="utf-8")
     src = src[src.index("/* ---- moving pictures on the glass (PAD-1655)"):]
-    return src[:src.index("/* ---- PAD-1789: the health numbers")]   # the section after it is not the drawing's
+    src = src[:src.index("/* ---- PAD-1789: the health numbers")]   # the section after it is not the drawing's
+    # PAD-2337: nor are the captions in it, which hook the game's sound calls (tests/test_pad2337_captions.py)
+    return (src[:src.index("/* ---- PAD-2337: captions ---")]
+            + src[src.index("/* ---- PAD-2015: drawn screens ---"):])
 
 
 @pytest.fixture(scope="module")

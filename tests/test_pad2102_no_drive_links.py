@@ -11,8 +11,9 @@ import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "spike2_emu", "vpx"))
-# built in pieces so this file does not match itself
-LINK = re.compile(r"(drive|docs)\.google" + r"\.com|drive\.usercontent\.google|goo\.gl/", re.I)
+# built in pieces so this file does not match itself; a host's bare name is no link (core/custom_games.py names the
+# hosts it refuses)
+LINK = re.compile(r"(drive|docs)\.google" + r"\.com/|drive\.usercontent\.google" + r"\.com/|goo\.gl/", re.I)
 
 
 def _tracked():

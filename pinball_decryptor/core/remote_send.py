@@ -3097,8 +3097,21 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
             if free < need:
                 raise SendError(root_short_words(need, free, parts))
             removable = {op.path for op in one_by_one if op.path in existing and can_remove_first(op, held, links)}
+        here, programs, running, here_sizes = [], set(), set(), {}
         if tight:
             machine.stop_game()
+            # PAD-2323: a program that still runs changes in a copy beside it, which needs its room
+            here = [op for op in puts if op.mount == GAMES and (getattr(op, "cur", None) or ("",))[0] == "file"]
+            programs, running = game_programs(machine, plan.trees[GAMES][0], here, {op.path for op in here})
+            here_sizes = machine_sizes(machine, sorted(programs))
+            if running:
+                need = SPARE + programs_room(here, here_sizes, running) + sum(
+                    op.size for op in puts if op.mount == GAMES and op not in here)
+                free = machine.free(GAMES)
+                if free < need:
+                    raise NoGameRoom("There isn't room on the machine's game partition for this Send (%s needed, %s "
+                                     "free). Nothing was changed." % (_human(need), _human(free)),
+                                     need=need, free=free)
         for mount in mounts:
             machine.remount(mount, True)
             rw.append(mount)
@@ -3116,8 +3129,8 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
         if tight:
             # PAD-1435: the game files changed in place are built from 64 KB pieces the machine has anywhere among
             # them (it reads only those, as the 1 MiB delta did), the rest sent
-            here = [op for op in puts if op.mount == GAMES and (getattr(op, "cur", None) or ("",))[0] == "file"]
-            job = pieces_prepare(machine, plan.trees[GAMES][0], GAMES, here, {op.path for op in here}, progress,
+            data = [op for op in here if op.path not in programs]
+            job = pieces_prepare(machine, plan.trees[GAMES][0], GAMES, data, {op.path for op in data}, progress,
                                  log)
             if job is not None and job.ops:
                 if not changed:
@@ -3134,9 +3147,9 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
                 if not changed:
                     machine.screen_changing()
                     changed = True
-                log("Updating %s in place (only the parts that differ)..." % op.path, "info")
-                delta_put(machine, plan.trees[op.mount][0], op, cancel,
-                          progress=lambda done, base=sent: progress(base + done, total, "Updating"))
+                log("Updating %s (only the parts that differ)..." % op.path, "info")
+                games_put(machine, plan.trees[GAMES][0], GAMES, op, programs, running, here_sizes.get(op.path, 0),
+                          cancel, progress=lambda done, base=sent: progress(base + done, total, "Updating"))
                 sent += op.size
                 progress(sent, total, "Updating")
                 continue
@@ -3408,6 +3421,49 @@ def delta_replace(machine, tree, op, cancel=None, progress=None):
             machine.remove([tmp])
         raise
     return sent
+
+
+#: how every program and library starts
+ELF = b"\x7fELF"
+
+
+def game_programs(machine, tree, puts, has):
+    """PAD-2323: -> (programs, running): of *puts* on a game partition, the paths the machine *has* a copy of that
+    are programs or libraries, and those of them running now.  Holding the game doesn't stop them all: Stern's
+    Insider Connected agent (conagent) has its own loop, which starts it again within a second, and the kernel
+    refuses to write into a running program ("text file busy"), so a Send to another code version failed there.
+    They change in a copy renamed over them (:func:`games_put`).  Told by what is in the file, not only by what
+    runs: one caught between two starts runs again by the time its turn comes."""
+    held = machine.in_use() & has
+    programs = set()
+    for op in puts:
+        if op.path not in has:
+            continue
+        if (op.size >= len(ELF) and _read_node(tree, op.node, 0, len(ELF)) == ELF
+                or op.path in held and machine.read_ranges(op.path, [(0, len(ELF))])[0] == ELF):
+            programs.add(op.path)
+    return programs, programs & held
+
+
+def programs_room(puts, existing, running):
+    """The room the *running* programs' new copies take: each old copy keeps its room until the machine restarts."""
+    return sum(_on_disk(max(op.size, existing.get(op.path, 0))) for op in puts if op.path in running)
+
+
+def games_put(machine, tree, mount, op, programs, running, old=0, cancel=None, progress=None):
+    """A file the machine has on game partition *mount*, made the build's by the parts that differ: in place, or for one of
+    the *programs* (:func:`game_programs`) in a copy renamed over it.  One that isn't *running* still goes in place
+    when there is no room for the copy (*old*: its bytes on the machine).  Returns the bytes written."""
+    if op.path in programs and (op.path in running
+                                or machine.free(mount) >= _on_disk(max(op.size, old)) + SPARE):
+        return delta_replace(machine, tree, op, cancel, progress=progress)
+    try:
+        return delta_put(machine, tree, op, cancel, progress=progress)
+    except OSError as e:
+        if "text file busy" not in str(e).lower():
+            raise
+        raise SendError("%s is running on the machine and there isn't room there for a new copy beside it (%s); "
+                        "write the card instead." % (op.path, _human(op.size)))
 
 
 class PieceJob:
@@ -3704,13 +3760,14 @@ def system_order(op):
     return (program, op.path)
 
 
-def games_room(ops, existing, shared):
+def games_room(ops, existing, shared, running=()):
     """-> (needed, freed): the room a game partition's *ops* take, and what its deletes give back first.
     *existing*: ``{path: size}`` of the files the machine has there.  On a plain game partition the deletes run
     first and a file the machine has changes in place, so only the net growth counts.  A
     shared store (PAD-1543) frees nothing until its last step relinks the games' names, and every file sent
     there is a new name beside the old, so each counts whole and its deletes give nothing back (PAD-1715: a
-    multi-boot card of the new layout over the old one ran out of room 6 GB into 21 GB)."""
+    multi-boot card of the new layout over the old one ran out of room 6 GB into 21 GB).  PAD-2323: a program that is
+    *running* (:func:`game_programs`) needs room for its new copy beside the old."""
     puts = [op for op in ops if op.kind == "put"]
     if shared:
         return sum(op.size for op in puts) + SPARE, 0
@@ -3718,17 +3775,17 @@ def games_room(ops, existing, shared):
     # pieces job builds a new file out of an old one's room), so only the net growth is sure to be wanted
     need = max(0, sum(op.size - existing.get(op.path, 0) for op in puts))
     freed = sum(existing.get(op.path, 0) for op in ops if op.kind == "delete")
-    return need + SPARE, freed
+    return need + programs_room(puts, existing, running) + SPARE, freed
 
 
-def _check_games_room(machine, all_ops, walks, shared):
+def _check_games_room(machine, all_ops, walks, shared, running=()):
     """Every game partition's room, checked before anything on the machine is touched (PAD-1715: a Send that
     found out halfway had already put the new menu over the old games)."""
     for mount, ops in all_ops.items():
         if mount == ROOT or not any(op.kind == "put" for op in ops):
             continue
         existing = {p: v[1] for p, v in (walks.get(mount) or {}).items() if v and v[0] == "file"}
-        need, freed = games_room(ops, existing, mount in shared)
+        need, freed = games_room(ops, existing, mount in shared, running)
         free = machine.free(mount)
         if free + freed < need:
             words = ("There isn't room on the machine's game partition for this card (%s needed, %s free). Nothing "
@@ -4179,14 +4236,20 @@ def sync(target, machine, log=None, progress=None, cancel=None):
             return "The machine already has this image."
         # PAD-1435: changed game files are built from 64 KB pieces the machine has anywhere among the files it
         # rewrites (only those are read, as the 1 MiB delta read them), the rest sent
-        jobs = {}
+        jobs, programs, running = {}, set(), set()
         for mount, ops in all_ops.items():
             if mount == ROOT or mount in shared:
                 # PAD-1543: nothing of a shared store is changed in place (below), so no pieces job there
                 continue
             mine_puts = [op for op in ops if op.kind == "put"]
             has = {op.path for op in mine_puts if (walks[mount].get(op.path) or ("",))[0] == "file"}
-            job = pieces_prepare(machine, trees[mount], mount, mine_puts, has, progress, log)
+            # PAD-2323: its programs change in a copy beside them, one by one: some run through a Send
+            mine_programs, mine_running = game_programs(machine, trees[mount], mine_puts, has)
+            programs |= mine_programs
+            running |= mine_running
+            job = pieces_prepare(machine, trees[mount], mount,
+                                 [op for op in mine_puts if op.path not in mine_programs],
+                                 has - mine_programs, progress, log)
             if job is not None:
                 jobs[mount] = job
         puts = [op for ops in all_ops.values() for op in ops if op.kind == "put"]
@@ -4208,7 +4271,7 @@ def sync(target, machine, log=None, progress=None, cancel=None):
         removable = _check_root_room(machine, root_puts, {op.path: walks[ROOT][op.path][1] for op in root_puts
                                                           if (walks[ROOT].get(op.path) or ("",))[0] == "file"},
                                      freed=sum(walks[ROOT][p][1] for p in leftovers))
-        _check_games_room(machine, all_ops, walks, shared)
+        _check_games_room(machine, all_ops, walks, shared, running)
         # the game was held before the comparison: an update, not an edit.  The machine restarts on a new system
         # or game partition or boot files; other changes (a multi-boot card's spare images) restart only its game
         reboot = bool(all_ops.get(ROOT) or all_ops.get(games_at) or raws)
@@ -4245,14 +4308,16 @@ def sync(target, machine, log=None, progress=None, cancel=None):
             names = {}                          # PAD-1543: {a shared file: its other names}
             for name, first in shared.get(mount, {}).items():
                 names.setdefault(first, []).append(name)
-            order = system_order if mount == ROOT else (lambda o: 0)
+            # programs last: the old copy of one that runs keeps its room until the machine restarts
+            order = system_order if mount == ROOT else (lambda o: o.path in programs)
             for op in sorted((o for o in ops if o.kind == "put" and (job is None or o.path not in job.paths)),
                              key=order):
                 check()
                 have = walks[mount].get(op.path)
                 if have is not None and have[0] == "file":
                     # the machine has a copy: only its changed blocks go (the game is stopped; a cut-off Send is
-                    # finished by the next one, which compares everything again).  Game files change in place;
+                    # finished by the next one, which compares everything again).  Game files change in place
+                    # (their programs in a copy renamed over them, PAD-2323: one may be running);
                     # system files in a copy renamed over them (delta_replace: the session runs on those), and so
                     # do a shared store's (PAD-1543: in place, a file changes under every name it has, another
                     # game's among them)
@@ -4265,9 +4330,10 @@ def sync(target, machine, log=None, progress=None, cancel=None):
                         delta_bytes += replace_one(machine, tree, op, True, cancel, temps,
                                                    removable=op.path in removable, old=have[1], progress=step,
                                                    log=log)
+                    elif mount in shared:
+                        delta_bytes += delta_replace(machine, tree, op, cancel, progress=step)
                     else:
-                        delta_bytes += (delta_replace if mount in shared else delta_put)(
-                            machine, tree, op, cancel, progress=step)
+                        delta_bytes += games_put(machine, tree, mount, op, programs, running, have[1], cancel, step)
                     sent += op.size
                     progress(sent, total, "Updating")
                     continue

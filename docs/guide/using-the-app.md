@@ -517,6 +517,19 @@ waits before it closes. The tab's **?** explains each control.
 - **The map starts as the game's own menu**, plus what you have switched
   on. Everything else waits in **Not used**.
 
+## Retheme Map tab
+
+The last tab in the Replace group shows how much of the game your project has
+replaced, and what is left.
+
+- **What it counts.** Callouts, music, other sounds, clips, pictures and text.
+  It counts them overall, by kind, and by mode where the mode is known.
+- **Open a number.** Click it to see those rows on their own tab. **Show every
+  row** puts your filters back.
+- **Mark as.** Right-click rows on Audio, Video, Images or Text and pick To do,
+  Checked or Needs work. The marks are saved in the project and never go on
+  the card.
+
 ## Bulk picks and clearing
 
 These work on the Audio, Video and Images tabs.

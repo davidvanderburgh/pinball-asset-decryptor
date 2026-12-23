@@ -610,7 +610,7 @@ export function StyleBar({ m }) {
           title="On this game, this hold time works inside the start menu but not in attract.">⚠ Partly</span>` : ""}</div>
       <${HoldNotMapped} ah=${m.attract_hold} ms=${opts.hold_ms} />
       ${/* Simon (2026-12-19: "We don't tell people in the mid sized text that they can back out with both flippers") */""}
-      <label class="pm-gbox pm-gtick" title=${"Lets folders swap their text, 3 seconds each.\nOnly folders with ⇄ Text switched on use it.\nOff: no folder swaps its text."}>
+      <label class="pm-gbox pm-gtick" title=${"Lets folders swap their text, 3 seconds each.\nOnly folders with ⇄ ALT TEXT switched on use it.\nOff: no folder swaps its text."}>
         <input type="checkbox" checked=${opts.remind !== false}
           onChange=${(e) => set("remind", e.currentTarget.checked)} />
         <span>Swap text in folders</span></label>
@@ -767,7 +767,7 @@ const LOZ_H = 22;                                     // a help / alternative te
 // .mm-node), more than the map's row for it, so its help box goes under its real bottom, clear of the picked outline
 const NODE_H = 40, LOZ_GAP = 4;
 const OFF_COLOUR = "#7a7f88";
-const FOLDER_CHROME = 252, TILE_CHROME = 170;     // a folder box: icon, count, ×, its Swap button and style chip
+const FOLDER_CHROME = 280, TILE_CHROME = 170;     // a folder box: icon, count, ×, its Swap button and style chip
 const HOVER_IN_MS = 350, HOVER_OUT_MS = 250;
 let hoverTimer = null;
 const PAD_FOLDERS = [];   // (2026-12-20: no folders PAD fills - every mode and length is an entry on the map)
@@ -1019,7 +1019,7 @@ function SwapChip({ n, m, onPick }) {
       : !n.alt ? "Swapping text is off for this folder.\nClick to switch it on."
       : `Swapping text is on for this folder.\nBefore it opens, its text swaps with PRESS ACTION.\nInside it, the button hint swaps with how to go back.${
         all ? "" : "\nIt won't show: Swap text in folders is off in the Buttons box."}`}
-    onMouseDown=${(e) => e.stopPropagation()} onClick=${(e) => { e.stopPropagation(); onPick(!n.alt); }}>⇄ Text</button>`;
+    onMouseDown=${(e) => e.stopPropagation()} onClick=${(e) => { e.stopPropagation(); onPick(!n.alt); }}>⇄ ALT TEXT</button>`;
 }
 function StyleChip({ value, top, m, onPick }) {
   const noStep = (m.options || {}).hold === "none";     // no hold and no BACK step: no way back
@@ -1185,7 +1185,7 @@ export function PracticeMap({ m }) {
   const [hist, setHist] = useState({ undo: [], redo: [] });
   const [sel, setSelNow] = useState(null);            // a node of tree, an entry PAD fills a folder with, or "root"
   const selKey = useRef("");                          // its place by name, kept for the next layout
-  const showClosed = useRef(false);                   // the next change shows its folder closed (⇄ Text switched on)
+  const showClosed = useRef(false);                   // the next change shows its folder closed (⇄ ALT TEXT switched on)
   const mapPick = useRef(0);                          // when the map last moved the screen (see onShow)
   const [edit, setEdit] = useState(null);             // a node being renamed
   const [drag, setDrag] = useState(null);             // { kind: "node", node } | { kind: "new", what: "folder" | "hold" } | { kind: "pad", what } | { kind: "timer" }
@@ -1595,7 +1595,7 @@ export function PracticeMap({ m }) {
     let again = null;
     (function walk(list) { for (const n of list) { if (fullOf(n) === was) again = n; const k = filledKids(n, m); if (k) for (const g of k) if (keyOf(g) === was) again = g; walk(n.items || []); } })(tree);
     // (a picked folder that was open on the screen stays open, in its new style)
-    // Simon (2026-12-23: "Doesn't seem to work here"): ⇄ Text switched on shows the folder closed, where PRESS ACTION is
+    // Simon (2026-12-23: "Doesn't seem to work here"): ⇄ ALT TEXT switched on shows the folder closed, where PRESS ACTION is
     const closed = showClosed.current;
     showClosed.current = false;
     const wasOpen = !closed && again && OPENS[again.kind] && nav.folders.length && nav.folders[nav.folders.length - 1].name === again.name;
@@ -1851,7 +1851,7 @@ export function PracticeMap({ m }) {
       <p class="small muted">This is the whole start menu, in the order the machine lists it. STANDARD, COMPETITION and the
         challenges are ordinary entries. Pick what each entry plays on its box. Drop a box on the top or bottom edge of
         another box to put it above or below. Drop it on the middle of a folder to put it inside. Click a name to rename it.</p>
-      <p class="small muted">Step folders don't use swapping text unless you switch it on. Click ⇄ Text on a folder's box to use it there.
+      <p class="small muted">Step folders don't use swapping text unless you switch it on. Click ⇄ ALT TEXT on a folder's box to use it there.
         Swap text in folders, in the Buttons box, must be on too.</p>
       <div class="mm-warn-row" aria-live="polite">${warning ? html`<div key=${warning.n} class="mm-warn" role="alert">⚠ ${warning.text}</div>` : null}</div>
       <div class="mm-wrap">

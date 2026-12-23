@@ -195,3 +195,39 @@ def resolve(project, kind, rel, cancel=None):
         clips = None
     make = {AUDIO: plan_sound, VIDEO: plan_clip, IMAGE: plan_picture}[kind]
     return card, make(project, rel, clips, GMS.modes_for_port(port))
+
+
+_SOUND = re.compile(r"\[pad\] sound (\d+) \d+\s*$")
+_KEY = re.compile(r"\[pad\] sound key ([0-9a-fA-F]{16})")
+_CLIP = re.compile(r" serving \d+x\d+ \d+ frames (?:\(acked [^)]*\) )?(\S+)")
+
+
+def heard_reader(project, kind, rel):
+    """A function that says whether *rel* is in what ``tryit.sh heard`` printed: the game's own
+    plays, read from the run's logs. A sound counts from the line that says the mode started, by
+    the recording that was played, or by its request in a project extracted before the keys."""
+    if kind == VIDEO:
+        from .clip_seen import names_of, project_game
+        paths = {g for g, (r, _n) in names_of(project, project_game(project)).items() if r == rel}
+        return lambda out: any(m.group(1) in paths
+                               for m in _CLIP.finditer(out.partition("@@cliplog ")[2]))
+    from .emulator_log import Names
+    names = Names(project)
+
+    def sound(out):
+        on = False
+        for line in out.partition("@@cliplog ")[0].splitlines():
+            if "start a mode: " in line and " started (" in line:
+                on = True
+            elif on and names.has_keys():
+                m = _KEY.search(line)
+                if m and names.rel_of(names.idx_of_key(m.group(1))) == rel:
+                    return True
+            elif on:
+                m = _SOUND.search(line)
+                if m:
+                    _name, rels, _idxs, firsts = names.sound(m.group(1))
+                    if rel in rels[:firsts]:
+                        return True
+        return False
+    return sound

@@ -382,6 +382,23 @@ case "$cmd" in
         echo "@@modelog $size"
         [ "$size" -gt "$from" ] && head -c "$size" "$DUMP/mode.log" 2>/dev/null | tail -c +$(( from + 1 ))
         ;;
+    heard)
+        # what the run played since two byte offsets: mode.log (its sound lines) and the video
+        # host's log (the clips the game asked for). No window has to be open for either.
+        # "end" for an offset says only where that log ends now.
+        for f in "$DUMP/mode.log:${2:-0}:modelog" "$PAD_LOGDIR/padvid.log:${3:-0}:cliplog"; do
+            tag=${f##*:}; f=${f%:*}; from=${f##*:}; f=${f%:*}
+            size=$( [ -f "$f" ] && wc -c < "$f" | tr -d ' ' )
+            size=${size:-0}
+            case "$from" in end) from=$size ;; ""|*[!0-9]*) from=0 ;; esac
+            [ "$tag" = cliplog ] && [ "$size" -lt "$from" ] && from=0    # the video host was restarted
+            echo "@@$tag $size"
+            [ "$size" -gt "$from" ] || continue
+            head -c "$size" "$f" 2>/dev/null | tail -c +$(( from + 1 )) \
+                | { if [ "$tag" = cliplog ]; then grep ' serving '; else cat; fi; }
+        done
+        true
+        ;;
     stop)
         shift
         for n in "$@"; do       # every name checked BEFORE anything is written

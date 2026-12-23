@@ -182,12 +182,10 @@ class _Emu(WSG.SeeInGameMixin):
     def _see_resolve(self, project, kind, rel, cancel):
         return "c.raw", self.plan
 
-    def _see_watch(self, project, rel):
-        hit = self.seen.pop(0) if self.seen else False
-        return lambda: hit
-
     def _gms_tryit(self, *args, timeout=60):
         self.asked.append(args)
+        if args[0] == "heard" and args[1] != "end":
+            return True, "HIT start a mode: x plays the recording asked for" if self.seen and self.seen.pop(0) else ""
         return True, "@@modelog 10" if args[0] == "startmode" else ""
 
     def _gms_answer(self, since, wait_s, want=None):
@@ -208,6 +206,7 @@ OK = ("started", "start a mode: started")
 def _fast(monkeypatch):
     monkeypatch.setattr(WSG.time, "sleep", lambda s: None)
     monkeypatch.setattr(WSG, "MODE_SEEN_S", 0.0)
+    monkeypatch.setattr(SSG, "heard_reader", lambda *a: lambda out: "HIT" in out)
     monkeypatch.setattr(WSG, "DIRECT_SEEN_S", 0.0)
 
 
@@ -228,8 +227,15 @@ def test_a_mode_that_does_not_play_it_is_followed_by_the_sound_itself():
     assert [a[1:] for a in emu.asked if a[0] == "startmode"] == [("go", "3"), ("sound", "500")]
 
 
+def test_a_game_still_booting_is_coined_again_and_the_mode_is_not_given_up():
+    late = ("refused", "start a mode: Agony not started - no game was put in play")
+    emu = _Emu(_plan(), [("waiting", ""), ("", ""), late, ("waiting", ""), OK], [True])
+    assert emu.click() == "Roar is playing now, in Agony."
+    assert [a[0] for a in emu.asked if a[0] != "heard"] == ["startmode", "game", "game", "startmode", "game"]
+
+
 def test_a_refused_mode_is_followed_by_the_sound_itself():
-    emu = _Emu(_plan(), [("refused", "start a mode: Agony not started - not now"), OK], [False, True])
+    emu = _Emu(_plan(), [("refused", "start a mode: Agony not started - not now"), OK], [True])
     assert emu.click().endswith("over the game.")
 
 
@@ -331,3 +337,69 @@ def test_a_clip_reading_is_kept_per_set_of_scene_folders(tmp_path):
     card.write_bytes(b"x")
     a, b = CM._cache_path(str(card), ()), CM._cache_path(str(card), ("/g/scenes/a",))
     assert a != b and a == CM._cache_path(str(card), ())
+
+
+_heard_reader = SSG.heard_reader
+
+
+def _heard_project(tmp_path, monkeypatch, keys=True):
+    from pinball_decryptor.plugins.stern import clip_seen, emulator_log
+
+    class Names:
+        def __init__(self, project):
+            pass
+
+        def has_keys(self):
+            return keys
+
+        def idx_of_key(self, key):
+            return {"e08831aa00000209": 1}.get(key)
+
+        def rel_of(self, idx):
+            return {1: "audio/a.wav"}.get(idx, "")
+
+        def sound(self, n):
+            return "x", ["audio/a.wav", "audio/late.wav"] if int(n) == 1107 else [], [1, 2], 1
+
+    monkeypatch.setattr(emulator_log, "Names", Names)
+    monkeypatch.setattr(clip_seen, "project_game", lambda p: "godzilla_le")
+    monkeypatch.setattr(clip_seen, "names_of", lambda p, g="": {"./assets/x/0.asset": ["video/a.mp4", "a"]})
+
+
+PLAYED = ("  115680 [pad] sound 1107 0\n  115682 [pad] sound key e08831aa00000209\n")
+STARTED = "  111014 [pad] start a mode: Bridge started (the game's own start, rule 3, player 1)\n"
+
+
+@pytest.mark.parametrize("keys", [True, False])
+def test_a_sound_the_mode_played_is_read_from_the_runs_log(tmp_path, monkeypatch, keys):
+    _heard_project(tmp_path, monkeypatch, keys)
+    heard = _heard_reader("p", SIG.AUDIO, "audio/a.wav")
+    assert heard("@@modelog 9\n" + STARTED + PLAYED + "@@cliplog 0\n")
+    assert not heard("@@modelog 9\n" + PLAYED + STARTED + "@@cliplog 0\n")      # before the mode
+    assert not _heard_reader("p", SIG.AUDIO, "audio/late.wav")("@@modelog 9\n" + STARTED + PLAYED)
+
+
+def test_a_clip_the_mode_played_is_read_from_the_video_hosts_log(tmp_path, monkeypatch):
+    _heard_project(tmp_path, monkeypatch)
+    heard = _heard_reader("p", SIG.VIDEO, "video/a.mp4")
+    line = "[padvid  351.24] ch0 serving 1360x768 164 frames (acked 0.8 ms after notice) %s  (30.000 fps)\n"
+    assert heard("@@modelog 0\n@@cliplog 9\n" + line % "./assets/x/0.asset")
+    assert not heard("@@modelog 0\n@@cliplog 9\n" + line % "./assets/y/0.asset")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="runs tryit.sh with bash")
+def test_heard_reads_both_logs_from_their_offsets(tmp_path):
+    root = tmp_path / "root"
+    (root / "dump").mkdir(parents=True)
+    (root / "dump" / "mode.log").write_text("one\ntwo\n")
+    (tmp_path / "padvid.log").write_text("[padvid 1] old serving x\n[padvid 2] noise\n[padvid 3] ch0 serving y\n")
+    sh = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "spike2_emu", "modes", "tryit.sh")
+    env = dict(os.environ, PAD_HOME=str(tmp_path), PAD_ROOT=str(root), PAD_LOGDIR=str(tmp_path), PAD_SLOT="0",
+               PAD_PATHS_SLOT="0")
+
+    def run(*a):
+        return subprocess.run(["bash", sh, "heard", *a], env=env, capture_output=True, text=True).stdout
+    size = (tmp_path / "padvid.log").stat().st_size
+    assert run("end", "end") == "@@modelog 8\n@@cliplog %d\n" % size
+    assert run("4", "25") == "@@modelog 8\ntwo\n@@cliplog %d\n[padvid 3] ch0 serving y\n" % size
+    assert "old serving" in run("8", "99999")       # a restarted video host's log is shorter

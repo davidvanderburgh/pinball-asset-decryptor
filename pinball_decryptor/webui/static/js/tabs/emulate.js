@@ -567,9 +567,9 @@ export default function EmulateTab() {
         <${MachineReplay} s=${s} />
       </div>
       <div class="stack emu-col">
+        <${SeeInGame} s=${s} />
         <${Status} s=${s} />
         <${WindowsCard} s=${s} />
-        <${SeeInGame} s=${s} />
         <${StartMode} s=${s} />
         <${GameDisplay} s=${s} />
       </div>

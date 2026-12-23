@@ -28,6 +28,9 @@ ANSWER_S = 8.0
 IN_PLAY_S = 25.0
 TRIES_S = 420.0
 
+#: the runtime's words when nobody started a game in time (sdk/pad_mode_runtime.c)
+NO_GAME = "no game was put in play"
+
 TEXT_FINDING = "Finding what plays %s…"
 TEXT_STARTING = "Starting the emulator with your edits. %s plays when the game is up."
 TEXT_BOOTING = "Waiting for the game to start up…"
@@ -69,6 +72,7 @@ class SeeInGameMixin:
 
     def _see_init(self):
         self._see_token = 0
+        self._see_clips_from = 0
         self._see_ran = {}                   # the picks this run was started with
         self.set(see=None)
 
@@ -200,8 +204,9 @@ class SeeInGameMixin:
 
     def _see_play(self, alive, say, plan, project):
         why = ""
+        from ..plugins.stern import see_in_game as SSG
+        seen = None if plan.kind == SIG.IMAGE else SSG.heard_reader(project, plan.kind, plan.rel)
         for target in plan.targets:
-            seen = self._see_watch(project, plan.rel)
             state, line, since = self._see_request(alive, say, target)
             if not alive():
                 return ""
@@ -231,6 +236,7 @@ class SeeInGameMixin:
             if not self._last_up:
                 return "ended", "", 0
             say(TEXT_ASKING % target.label)
+            self._see_clips_from = self._see_clip_end()
             ok, out = self._gms_tryit("startmode", *target.args)
             m = re.search(r"@@modelog (\d+)", out) if ok else None
             if m is None:
@@ -239,43 +245,36 @@ class SeeInGameMixin:
             since = int(m.group(1))
             state, line = self._gms_answer(since, ANSWER_S)
             if state == "waiting":
-                say(TEXT_COIN)
-                self._gms_tryit("game", timeout=120)
-                state, line = self._gms_answer(since, IN_PLAY_S, want=("started", "refused"))
+                # a game still booting takes no coin yet, so the start is tried again until one is in play
+                state = ""
+                while not state and alive() and self._last_up and time.monotonic() < end:
+                    say(TEXT_COIN)
+                    self._see_clips_from = self._see_clip_end()   # not a clip of the attract show
+                    self._gms_tryit("game", timeout=120)
+                    state, line = self._gms_answer(since, IN_PLAY_S, want=("started", "refused"))
+                if state == "refused" and NO_GAME in line:
+                    continue                        # the runtime's own wait ran out: ask again
             elif not state:
                 say(TEXT_BOOTING)
             if state:
                 return state, line, since
         return "", "", 0
 
-    def _see_watch(self, project, rel):
-        """A reader of the run's own sound and clip log from here on: a function that says whether
-        *rel* played since."""
-        from ..plugins.stern import emulator_log as EL
-        d, n = self._elog_dir_slot()
-        log = EL.Log(d, n, project)
-        log.poll()
-        at = [log.first + len(log.rows) + len(log.pending)]
-
-        def seen():
-            log.poll()
-            for r in log.rows:
-                if r["i"] < at[0]:
-                    continue
-                if r["rel"] == rel or (r["kind"] == "sound" and r.get("played") is None
-                                       and not log.keyed and rel in r["rels"][:r["firsts"]]):
-                    return True
-            return False
-        return seen
+    def _see_clip_end(self):
+        """Where the video host's log ends now, so only clips asked for after this count."""
+        ok, out = self._gms_tryit("heard", "end", "end", timeout=30)
+        m = re.search(r"@@cliplog (\d+)", out) if ok else None
+        return int(m.group(1)) if m else 0
 
     def _see_seen(self, alive, seen, since, target):
-        """Whether the asset came up: in the run's log, or in the runtime's word on a direct request."""
+        """Whether the asset came up: in the run's logs, or in the runtime's word on a direct request."""
         end = time.monotonic() + (MODE_SEEN_S if target.how == SIG.MODE else DIRECT_SEEN_S)
         while alive() and self._last_up:
-            if seen():
-                return True
-            if target.how == SIG.DIRECT:
-                ok, out = self._gms_tryit("modelog", str(since), timeout=30)
+            ok, out = self._gms_tryit("heard", str(since), str(self._see_clips_from), timeout=30)
+            if target.how == SIG.MODE:
+                if ok and seen(out):
+                    return True
+            else:
                 if ok and re.search(r"start a mode: .*(plays the recording asked for|is on the screen)", out):
                     return True
                 if ok and re.search(r"start a mode: .*(was not played by the game|did not come up on the screen)", out):

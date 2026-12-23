@@ -42,7 +42,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 from dataclasses import dataclass, field, replace
 
 from ...core import build_encoder
@@ -427,6 +426,7 @@ class _Cache:
     def __init__(self, project):
         self.path = os.path.join(project, CACHE_FILE)
         self.entries = {}
+        self.changed = False
         try:
             with open(self.path, encoding="utf-8") as f:
                 data = json.load(f)
@@ -454,8 +454,15 @@ class _Cache:
             return
         self.entries[key] = {"recipe": recipe, "size": st.st_size, "mtime_ns": st.st_mtime_ns,
                              **({"enc": enc} if enc else {})}
+        self.changed = True
+
+    def drop(self, key):
+        if self.entries.pop(key, None) is not None:
+            self.changed = True
 
     def save(self):
+        if not self.changed:                    # PAD-2277: written once a slot, all of it, for nothing
+            return
         try:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             tmp = self.path + ".tmp"
@@ -558,7 +565,7 @@ def stage(project, rel, files, log=None, cancel=None, tag="", first=2, what="ran
                 match_bitrate=rate, best_quality=best, **fill, **({"sharpen": want} if want else {}),
                 **({"colour": colour} if colour is not None else {}))
             if not ok:
-                cache.entries.pop(key, None)
+                cache.drop(key)
                 raise VariantError("%s: %s %d (%s) could not be made into this slot's "
                                    "format: %s" % (rel, what, k, os.path.basename(src), detail))
             if want and want.failed:
@@ -581,9 +588,10 @@ _STAGE = stage
 def build(project, prof, bank, out_dir, only, variants=None, log=None, progress=None, cancel=None,
           stage_fn=None, read_card=None, scan_card=None):
     """Every varying slot's extra clips added to ``bank`` (the title's bank scene, stock or with
-    the modes' clips already in it), each converted clip copied to its card path under
-    ``out_dir``, and ``clips.cfg`` written there. ``None`` when the project has no variants that
-    can go on this title. ``only``: the card carries no mode (the runtime arms this and nothing
+    the modes' clips already in it), each with the card path its converted clip goes to,
+    and ``clips.cfg`` written in ``out_dir``. ``None`` when the project has no variants that
+    can go on this title. PAD-2277: ``new`` and ``reused`` name the converted files themselves, in the
+    project's cache: they are only read from here on. ``only``: the card carries no mode (the runtime arms this and nothing
     else). PAD-723: a slot in another of the title's bank scenes (:func:`slot_refusal`) is added to
     that scene, read with *read_card* ``(card path) -> bytes or None``, and returned in
     ``others``. A slot in a DEMAND-loaded bank, which the runtime cannot look up by id, has its
@@ -687,39 +695,32 @@ def build(project, prof, bank, out_dir, only, variants=None, log=None, progress=
     done = 0
     new = []
     reused = []
-    taken = {}                                    # {scene card path: the names its library has}
+    edits = {}                                    # {scene card path: its bank as it grows}, one parse each
     added = set()                                 # (scene, name) this build added or reused
 
     def add(sc, name, src):
-        if sc not in taken:                       # read here: a jukebox-only build parses the bank late
-            taken[sc] = {c.name for c in bank_of(sc)[0].library.entries}
+        if sc not in edits:                       # read here: a jukebox-only build parses the bank late
+            edits[sc] = VB.BankEdit(data[sc], bank_of(sc)[0])
         if (sc, name) in added:
             return False
         added.add((sc, name))
-        if name in taken[sc]:
+        if name in edits[sc]:
             # PAD-862: a card an earlier build gave random clips (a project extracted from it, or
             # the card itself written again): that clip's entry and file take this one, so the
             # bank and the card stay the size they are and nothing the game plays moves
             try:
-                data[sc], path = VB.set_clip_size(data[sc], name, os.path.getsize(src))
+                path = edits[sc].set_size(name, os.path.getsize(src))
             except VB.VideoBankError as e:
                 raise VariantError("%s could not be put in the video bank (%s)" % (name, e)) from None
             card = sc[:-len("scene.radium")] + "scene.assets/" + path
-            dst = os.path.join(out_dir, *card.split("/"))
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copyfile(src, dst)
-            reused.append((card, dst))
+            reused.append((card, src))
             return card
         try:
-            data[sc], info = VB.add_clip(data[sc], name, os.path.getsize(src), spaces=" " in name)
+            info = edits[sc].add(name, os.path.getsize(src), spaces=" " in name)
         except VB.VideoBankError as e:
             raise VariantError("%s could not be added to the video bank (%s)" % (name, e)) from None
-        taken[sc].add(name)
         card = sc[:-len("scene.radium")] + "scene.assets/" + info["path"]
-        dst = os.path.join(out_dir, *card.split("/"))
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        shutil.copyfile(src, dst)
-        new.append((card, dst))
+        new.append((card, src))
         return card
 
     for s in slots:
@@ -769,6 +770,11 @@ def build(project, prof, bank, out_dir, only, variants=None, log=None, progress=
     if kept:
         log("  ✓ %d clip(s) already converted from their files by an earlier build - kept"
             % len(kept), "success")
+    for sc, edit in edits.items():
+        try:
+            data[sc] = edit.done()
+        except VB.VideoBankError as e:
+            raise VariantError("the clips could not be added to the video bank (%s)" % e) from None
     os.makedirs(out_dir, exist_ok=True)
     cfg = os.path.join(out_dir, CFG_NAME)
     with open(cfg, "w", encoding="utf-8", newline="\n") as f:

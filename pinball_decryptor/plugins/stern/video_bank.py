@@ -324,15 +324,6 @@ def clip_frame(data, bank=None):
     return bank.width, bank.height
 
 
-def _sorted_at(vm, name):
-    key = name.encode("latin1")
-    for c in vm.entries:
-        if c.name.encode("latin1") > key:
-            return c.start
-    last = vm.entries[-1] if vm.entries else None
-    return last.end if last else vm.count_at + 8
-
-
 def next_path(bank):
     """The next unused ``<dir>/<n>.asset`` in the directory the stock clips share. A bank whose
     clips sit at the top of ``scene.assets`` (item 164: Munsters' and Iron Maiden's one-clip
@@ -353,61 +344,125 @@ def next_path(bank):
     return "%s/%d.asset" % (d, max(used, default=-1) + 1)
 
 
+class BankEdit:
+    """Clips added to a bank scene (and earlier builds' clips given a new size), any number of them
+    for one parse before and one after (PAD-2277: a build with 159 random clips parsed the bank 1199
+    times). The bytes :meth:`done` gives are those the same edits give one at a time.
+
+    ``bank``: ``data``'s :func:`parse_scene`, when the caller has it."""
+
+    def __init__(self, data, bank=None):
+        self.data = data
+        self.bank = bank or parse_scene(data)
+        self.width, self.height = self.bank.width, self.bank.height
+        lib, surf = self.bank.library.entries, self.bank.surface.entries
+        # each map as [name as bytes, the entry's own bytes, what it reads as], in the file's order
+        self._lib = [[c.name.encode("latin1"), data[c.start:c.end], (c.name, c.clip_id, c.path, c.size)]
+                     for c in lib]
+        self._surf = [[c.name.encode("latin1"), data[c.start:c.end], None] for c in surf]
+        self._names = {c.name for c in lib}
+        self._paths = {c.path for c in lib}
+        self._top = self.bank.max_id
+        self._next = None                  # next_path's (format, number), once worked out
+        self.edits = 0
+
+    def __contains__(self, name):
+        return name in self._names
+
+    def next_path(self):
+        """:func:`next_path`, of the bank as it is with the clips added so far."""
+        if self._next is None:
+            clips = [Clip(*e[2], 0, 0) for e in self._lib]
+            path = next_path(Bank("", 0, 0, VideoMap(0, clips), VideoMap(0), "", [], 0))
+            m = re.fullmatch(r"(.*?)([0-9]+)\.asset", path)
+            self._next = m.group(1), int(m.group(2))
+        return "%s%d.asset" % self._next
+
+    @staticmethod
+    def _put(entries, raw, blob, reads=None):
+        """Before the first name that sorts after it, as the stock maps are ordered."""
+        at = next((k for k, e in enumerate(entries) if e[0] > raw), len(entries))
+        entries.insert(at, [raw, blob, reads])
+
+    def add(self, name, size, path=None, spaces=False):
+        """:func:`add_clip`. Returns ``{"name", "clip_id", "path", "size"}``."""
+        try:
+            raw = name.encode("latin1")
+        except UnicodeEncodeError:
+            raise VideoBankError("a clip name is latin-1") from None
+        low = 0x20 if spaces else 0x21
+        if not raw or raw[:1] == b" " or raw[-1:] == b" " or any(b < low or b > 0x7E for b in raw):
+            raise VideoBankError("a clip name is printable ASCII with no spaces: %r" % name)
+        if name in self._names:
+            raise VideoBankError("the bank already has a clip called %r" % name)
+        if not 0 < size < 0x100000000:
+            raise VideoBankError("a clip's size field is a u32; got %d" % size)
+        following = path is None or (self._next is not None and path == self.next_path())
+        path = path or self.next_path()
+        if path in self._paths:
+            raise VideoBankError("a stock clip already lives at %s" % path)
+        cid = self._top + 1
+        self._put(self._lib, raw,
+                  struct.pack("<Q", len(raw)) + raw + struct.pack("<I", FLAG | cid)
+                  + struct.pack("<Q", len(path)) + path.encode("latin1") + struct.pack("<I", size),
+                  (name, cid, path, size))
+        self._put(self._surf, raw, struct.pack("<Q", len(raw)) + raw + struct.pack("<I", cid))
+        self._names.add(name)
+        self._paths.add(path)
+        self._top = cid
+        self._next = (self._next[0], self._next[1] + 1) if following else None
+        self.edits += 1
+        return {"name": name, "clip_id": cid, "path": path, "size": size}
+
+    def set_size(self, name, size):
+        """:func:`set_clip_size`. Returns the clip's path."""
+        if name not in self._names:
+            raise VideoBankError("the bank has no clip called %r" % name)
+        if not 0 < size < 0x100000000:
+            raise VideoBankError("a clip's size field is a u32; got %d" % size)
+        entry = next(e for e in self._lib if e[2][0] == name)
+        path = entry[2][2]
+        entry[1] = entry[1][:-4] + struct.pack("<I", size)      # the library entry ends with its size
+        entry[2] = entry[2][:3] + (size,)
+        self.edits += 1
+        return path
+
+    def done(self):
+        """The bank with every edit in it, read back and checked clip by clip."""
+        if not self.edits:
+            return self.data
+        out, at = [], 0
+        for vm, entries in ((self.bank.library, self._lib), (self.bank.surface, self._surf)):
+            out += [self.data[at:vm.count_at], struct.pack("<Q", len(entries))]
+            out += [e[1] for e in entries]
+            at = vm.entries[-1].end if vm.entries else vm.count_at + 8
+        new = b"".join(out + [self.data[at:]])
+        got = parse_scene(new).library.entries
+        if len(got) != len(self._lib):
+            raise VideoBankError("the grown bank does not read back with its %d clips" % len(self._lib))
+        for c, e in zip(got, self._lib):
+            if (c.name, c.clip_id, c.path, c.size) != e[2]:
+                raise VideoBankError("the bank does not read back with %r as it was put in" % c.name)
+        return new
+
+
 def add_clip(data, name, size, path=None, spaces=False):
     """Add a clip ``name`` whose file is ``size`` bytes at ``scene.assets/<path>``.
+    Several clips: a :class:`BankEdit`, which reads the bank once for all of them.
 
     Returns (new bytes, info). info names the clip id, the path to put the file at and
     the new file's md5. PAD-723: a scene :func:`parse_scene` reads takes one too, and
     ``spaces`` lets the name have spaces - a random clip's name is the game's own plus a
     suffix, and Metallica 1.04 has "Metallica Moth into Flame v1"."""
-    bank = parse_scene(data)
-    try:
-        raw = name.encode("latin1")
-    except UnicodeEncodeError:
-        raise VideoBankError("a clip name is latin-1") from None
-    low = 0x20 if spaces else 0x21
-    if not raw or raw[:1] == b" " or raw[-1:] == b" " or any(b < low or b > 0x7E for b in raw):
-        raise VideoBankError("a clip name is printable ASCII with no spaces: %r" % name)
-    if any(c.name == name for c in bank.library.entries):
-        raise VideoBankError("the bank already has a clip called %r" % name)
-    if not 0 < size < 0x100000000:
-        raise VideoBankError("a clip's size field is a u32; got %d" % size)
-    path = path or next_path(bank)
-    if any(c.path == path for c in bank.library.entries):
-        raise VideoBankError("a stock clip already lives at %s" % path)
-    cid = bank.max_id + 1
-    lib_entry = (struct.pack("<Q", len(raw)) + raw + struct.pack("<I", FLAG | cid)
-                 + struct.pack("<Q", len(path)) + path.encode("latin1") + struct.pack("<I", size))
-    surf_entry = struct.pack("<Q", len(raw)) + raw + struct.pack("<I", cid)
-    lib_at = _sorted_at(bank.library, name)
-    surf_at = _sorted_at(bank.surface, name)
-    new = bytearray(data)
-    # the surface map is later in the file: splice it first so lib_at stays true
-    new[surf_at:surf_at] = surf_entry
-    struct.pack_into("<Q", new, bank.surface.count_at, len(bank.surface.entries) + 1)
-    new[lib_at:lib_at] = lib_entry
-    struct.pack_into("<Q", new, bank.library.count_at, len(bank.library.entries) + 1)
-    new = bytes(new)
-    check = parse_scene(new)
-    if len(check.library.entries) != len(bank.library.entries) + 1:
-        raise VideoBankError("the grown bank does not read back with one more clip")
-    info = {"name": name, "clip_id": cid, "path": path, "size": size,
-            "clips": len(check.library.entries), "md5": hashlib.md5(new).hexdigest()}
-    return new, info
+    edit = BankEdit(data)
+    info = edit.add(name, size, path, spaces)
+    new = edit.done()
+    return new, dict(info, clips=len(edit.bank.library.entries) + 1, md5=hashlib.md5(new).hexdigest())
 
 
 def set_clip_size(data, name, size):
     """PAD-862: the bank with clip ``name``'s size field set to ``size`` - an earlier build's added
     clip whose file a new build puts a new clip in, at the same path. Returns (new bytes, path)."""
-    bank = parse_scene(data)
-    clip = next((c for c in bank.library.entries if c.name == name), None)
-    if clip is None:
-        raise VideoBankError("the bank has no clip called %r" % name)
-    if not 0 < size < 0x100000000:
-        raise VideoBankError("a clip's size field is a u32; got %d" % size)
-    new = bytearray(data)
-    struct.pack_into("<I", new, clip.end - 4, size)     # the library entry ends with its size
-    new = bytes(new)
-    if next(c for c in parse_scene(new).library.entries if c.name == name).size != size:
-        raise VideoBankError("the bank does not read back with %r's new size" % name)
-    return new, clip.path
+    edit = BankEdit(data)
+    path = edit.set_size(name, size)
+    return edit.done(), path

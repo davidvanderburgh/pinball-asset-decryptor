@@ -54,6 +54,8 @@ NAMES = (
        exact=True, kept=True, child_days=30),
     _n("spike2_clip_cache", STERN, "video clips kept for faster rebuilds",
        exact=True, kept=True, child_days=30),
+    _n("spike2_bc3_cache", STERN, "encoded pictures kept for faster rebuilds",
+       exact=True, kept=True, child_days=30),
     _n("spike2_code_cache", STERN, "compiled objects kept for faster rebuilds",
        exact=True, kept=True, child_days=30),
     _n("pinball_spike2_params", STERN, "build settings kept for faster rebuilds",

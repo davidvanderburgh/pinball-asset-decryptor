@@ -138,6 +138,7 @@ def test_words_over_a_background_picture_get_an_outline(tmp_path):
 # ---- the build --------------------------------------------------------------------------------------------------
 def test_the_build_makes_a_styled_item_from_its_drawn_card(tmp_path, monkeypatch):
     from pinball_decryptor.plugins.stern import video_bank as VB
+    from tests.fake_bank_edit import bank_edit
     proj = str(tmp_path / "proj")
     os.makedirs(proj)
     photo = _pic(str(tmp_path / "p.png"), (100, 100), (0, 0, 255))
@@ -149,17 +150,13 @@ def test_the_build_makes_a_styled_item_from_its_drawn_card(tmp_path, monkeypatch
         {"kind": "text", "entry": 0, "text": "HI", "seconds": 4}]})
     stills = []
 
-    class Lib:
-        entries = []
-
     monkeypatch.setattr(AI, "title_refusal", lambda prof: "")
     monkeypatch.setattr(AI, "port_table", lambda prof: {"count": 3, "video_clip": ""})
     monkeypatch.setattr(CV, "attract_scene", lambda prof: "a/scene.radium")
     monkeypatch.setattr(CV, "bank_scene", lambda prof: "a/scene.radium")
     monkeypatch.setattr(AI, "reference_slot", lambda p, prof: ("video/x.mp4", type("I", (), {"width": 320,
                                                                                             "height": 180})()))
-    monkeypatch.setattr(VB, "parse_scene", lambda data: type("S", (), {"library": Lib})())
-    monkeypatch.setattr(VB, "add_clip", lambda data, name, size: (data, {"path": name + ".mp4"}))
+    monkeypatch.setattr(VB, "BankEdit", bank_edit(path=lambda name: name + ".mp4"))
 
     def still(image, seconds, out, w, h, ffmpeg=None):
         stills.append(image)

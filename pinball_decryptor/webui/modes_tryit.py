@@ -323,8 +323,11 @@ class TryItMixin:
         return self._rig_cmd("modes/tryit.sh", "push", self._linux_path(path), str(int(slot)))
 
     def compile_cmd(self, out, sources):
+        from ..plugins.stern import mode_write as MW
         interp = os.path.join(MR.sdk_dir(), "mode_file.c")
+        kept = MW.kept_files_dir()      # PAD-2277: only the code modes edited since are compiled
         return self._rig_cmd("modes/sdk/build_mode.sh", "-o", self._linux_path(out),
+                             *(["-k", self._linux_path(kept)] if kept else []),
                              *[self._linux_path(s) for s in sources],
                              self._linux_path(interp))
 

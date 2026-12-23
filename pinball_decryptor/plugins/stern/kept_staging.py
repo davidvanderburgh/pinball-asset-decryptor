@@ -30,8 +30,8 @@ import zlib
 _MAGIC = b"PADKS1\n"
 #: Raise when what an entry holds changes.
 REV = 1
-#: How many shared answers stay: a card has four or five, and each changed bank one more.
-SHARED_MAX = 40
+#: How many shared answers stay: a card has about ten, and each changed bank one more.
+SHARED_MAX = 80
 _CHUNK = 16 << 20
 
 
@@ -83,6 +83,53 @@ def code_of(*what):
     they reach in that module (:func:`.engine._code_closure_digest`)."""
     from .engine import _code_closure_digest
     return " ".join(_code_closure_digest(m, names) for m, names in what)
+
+
+_REACHED = {}
+
+
+def code_reached(module, roots):
+    """PAD-2277: a digest of the functions *roots* of *module* and of all they reach in this plugin,
+    followed through the modules their code imports: for an answer several modules work out
+    together, where a list kept by hand would miss one.  Worked out once in a process."""
+    import importlib
+    import pkgutil
+    import sys
+    import types
+    from .engine import _code_closure_digest
+    asked = module.__name__, tuple(roots)
+    if asked in _REACHED:
+        return _REACHED[asked]
+    pkg = __name__.rpartition(".")[0]
+    here = {i.name for i in pkgutil.iter_modules(sys.modules[pkg].__path__)}     # the app's too, as a checkout's
+    names = {module: set(roots)}
+    seen = set(roots)
+    prints = {}
+    while True:
+        before = {m: frozenset(n) for m, n in names.items()}
+        for m, wanted in before.items():
+            if prints.get(m, (None,))[0] == wanted:
+                continue
+            reached = set()
+            prints[m] = wanted, _code_closure_digest(m, sorted(wanted), reached)
+            seen |= reached
+        for n in seen & here:                                     # imported inside a function
+            names.setdefault(importlib.import_module("%s.%s" % (pkg, n)), set())
+        for m in list(names):                                     # or at the top, perhaps by another name
+            for n in seen:
+                obj = vars(m).get(n)
+                home = obj if isinstance(obj, types.ModuleType) else sys.modules.get(
+                    getattr(obj, "__module__", None) or "")
+                if home is not None and home is not m and home.__name__.startswith(pkg + "."):
+                    names.setdefault(home, set())
+        for m in names:
+            names[m] |= {n for n in seen if n in vars(m) and not n.startswith("__")
+                         and not isinstance(vars(m)[n], types.ModuleType)}
+        if {m: frozenset(n) for m, n in names.items()} == before:
+            break
+    got = " ".join("%s=%s" % (m.__name__, prints[m][1]) for m in sorted(prints, key=lambda m: m.__name__))
+    _REACHED[asked] = got = hashlib.sha256(got.encode()).hexdigest()
+    return got
 
 
 # ---- values as JSON ----------------------------------------------------------------------
@@ -197,6 +244,18 @@ def shared(make_key, work, keep=lambda value: value is not None):
     if path is not None and keep(value) and store(path, key, value):
         _prune(os.path.dirname(path))
     return value
+
+
+def program_answer(what, game_elf, module, roots, work, *also):
+    """PAD-2277: ``work()``, an answer read from the game program *game_elf* (bytes) by the functions
+    *roots* of *module*, or the one kept from an earlier build.  *what* names the answer; *also* is
+    the rest it depends on (plain values).  An answer that reads nothing is a good one too.  Only a
+    real program's answers are kept, never those for the bytes a test or a tool stands in for one."""
+    from ... import __version__
+    if game_elf[:4] != b"\x7fELF":
+        return work()
+    return shared(lambda: key_of("program", what, __version__, hashlib.sha256(game_elf).digest(),
+                                 code_reached(module, roots), value_digest(also)), lambda: (work(),))[0]
 
 
 def _prune(folder):

@@ -192,6 +192,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.bof" \
     --hidden-import "pinball_decryptor.plugins.jjp" \
     --hidden-import "pinball_decryptor.plugins.jjp.remote_access" \
+    --hidden-import "pinball_decryptor.plugins.stern.kept_staging" \
     --hidden-import "pinball_decryptor.plugins.stern.ret_use" \
     --hidden-import "pinball_decryptor.plugins.stern.dj_mixer" \
     --hidden-import "pinball_decryptor.plugins.cgc" \

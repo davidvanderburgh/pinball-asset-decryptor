@@ -189,7 +189,7 @@ def test_one_command_per_grab_and_it_is_never_resent():
 def test_the_game_can_end_the_grab_without_aborting():
     """The game ends a process by throwing through its stack: the runtime carries unwind tables."""
     build = (SDK / "build_mode.sh").read_text(encoding="utf-8")
-    compile_line = build[build.index('"$CC" -std=gnu17'):build.index("-lgcc")]
+    compile_line = build[build.index('CFLAGS="-std=gnu17'):build.index("-Wall")]
     assert "-funwind-tables" in compile_line
     so = (SDK / "prebuilt" / "mode.so").read_bytes()
     phoff, phentsize, phnum = struct.unpack_from("<I", so, 0x1c)[0], *struct.unpack_from("<HH", so, 0x2a)

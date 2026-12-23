@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
+from . import kept_staging
 from . import mode_project as MP
 from . import mode_runtime as MR
 from . import sidx, sidx_append
@@ -463,9 +464,13 @@ def with_framework(port, elf, scratch):
             text = f.read()
     except OSError:
         return port
-    lines = (MF.lines_for(elf, text) + MF.plain_lines_for(elf, text)   # C++ titles' framework; plain-C titles' books
-             + MF.challenge_place_lines(text))                          # challenges that are one of its modes
-    lines += MF.mystery_lines(elf, text + "\n" + "\n".join(lines))   # PAD-1715: a mystery award, as an event
+
+    def read():
+        lines = (MF.lines_for(elf, text) + MF.plain_lines_for(elf, text)   # C++ titles' framework; plain-C titles' books
+                 + MF.challenge_place_lines(text))                          # challenges that are one of its modes
+        return lines + MF.mystery_lines(elf, text + "\n" + "\n".join(lines))   # PAD-1715: a mystery award, as an event
+    lines = kept_staging.program_answer("framework lines", elf, MF, (
+        "lines_for", "plain_lines_for", "challenge_place_lines", "mystery_lines"), read, text)
     if not lines:
         return port
     os.makedirs(scratch, exist_ok=True)
@@ -1271,7 +1276,7 @@ def buttons_into(result, game_elf, scratch, prof, modes=(), code=()):
     from . import cabinet_buttons as CB
     names = set(getattr(prof, "button_shots", ()) or ())
     shots = [(n, m) for n, m in prof.shots if n in names]
-    ids = CB.switch_ids(game_elf)
+    ids = kept_staging.program_answer("button ids", game_elf, CB, ("switch_ids",), lambda: CB.switch_ids(game_elf))
     lines, missing = CB.cfg_lines(shots, ids)
     used = [n for n, _m in shots if _named_in(n, modes, code)]
     for name in missing:
@@ -1298,7 +1303,8 @@ def saved_into(result, game_elf, scratch, setting=0):
     from . import coop_play as CP
     from . import saved_progress as SP
     try:
-        users = CP.insider_users(game_elf)
+        users = kept_staging.program_answer("insider users", game_elf, CP, ("insider_users",),
+                                            lambda: CP.insider_users(game_elf))
     except Exception:                                   # noqa: BLE001 - then each player's is their slot's
         users = None
     os.makedirs(scratch, exist_ok=True)
@@ -1929,7 +1935,7 @@ def coop_clips_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
     assets = bank_card[:-len("scene.radium")] + "scene.assets/"
     folder = os.path.join(scratch, "coop_clips")
     os.makedirs(folder, exist_ok=True)
-    out = []
+    out, put = [], []
     for k, (i, name, src) in enumerate(got):
         if progress is not None:
             progress(k, len(got), "Making the co-op characters' videos (%d of %d)..." % (k + 1, len(got)))
@@ -1939,12 +1945,9 @@ def coop_clips_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
                        lambda: CP.window_clip(src, made, w, h, ffmpeg))
         except CP.CoopError as e:
             raise ModeWriteError(str(e)) from None
-        try:
-            bank = _coop_clip_put(result, bank, name, made, assets)
-        except VB.VideoBankError as e:
-            raise ModeWriteError("the co-op characters' videos: %s could not be added to the video bank (%s)"
-                                 % (name, e)) from None
+        put.append((name, made))
         out.append((i + 1, name))
+    bank = _coop_clips_put(result, bank, put, assets, "the co-op characters' videos")
     if not bank_src:
         bank_src = os.path.join(scratch, "coop_tree", *bank_card.split("/"))
         os.makedirs(os.path.dirname(bank_src), exist_ok=True)
@@ -1958,26 +1961,32 @@ def coop_clips_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
 
 
 
-def _coop_clip_put(result, bank, name, made, assets):
-    """PAD-1552: the co-op clip ``name`` (the file ``made``) into the bank scene ``bank``; returns the new bank.
+def _coop_clips_put(result, bank, clips, assets, what):
+    """PAD-2277: every ``(name, made)`` of ``clips`` put as :func:`_coop_clip_put` puts one, the bank read once for
+    all of them. ``what`` starts the message of a clip that cannot go in."""
+    from . import video_bank as VB
+    name = clips[0][0] if clips else ""
+    try:
+        edit = VB.BankEdit(bank)
+        for name, made in clips:
+            _coop_clip_put(result, edit, name, made, assets)
+        return edit.done()
+    except VB.VideoBankError as e:
+        raise ModeWriteError("%s: %s could not be added to the video bank (%s)" % (what, name, e)) from None
+
+
+def _coop_clip_put(result, edit, name, made, assets):
+    """PAD-1552: the co-op clip ``name`` (the file ``made``) into the bank scene ``edit`` (a video_bank.BankEdit).
     A card an earlier build gave co-op clips (Heisei V2.3 written over by another project with co-op characters)
     already has clips of our names: the bank has no way to take one out, and adding one again was refused ("the
     bank already has a clip called 'PadCoopIntro'"), so the build stopped. Such a clip's entry and file take this
     one instead, as a random clip's does (PAD-862, clip_variants): the bank keeps its size and the card one file.
     ``assets``: the bank's ``scene.assets/`` folder on the card."""
-    from . import video_bank as VB
     size = os.path.getsize(made)
-    try:
-        there = any(c.name == name for c in VB.parse_scene(bank).library.entries)
-    except VB.VideoBankError:                           # not a bank this reads: add_clip says why
-        there = False
-    if there:
-        bank, path = VB.set_clip_size(bank, name, size)
-        result.replaced.append((assets + path, made))
-        return bank
-    bank, got = VB.add_clip(bank, name, size)
-    result.new.append((assets + got["path"], made))
-    return bank
+    if name in edit:
+        result.replaced.append((assets + edit.set_size(name, size), made))
+    else:
+        result.new.append((assets + edit.add(name, size)["path"], made))
 
 
 def coop_intro_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
@@ -2019,10 +2028,8 @@ def coop_intro_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
         raise ModeWriteError(str(e)) from None
     info = detect_video_info(made)
     ms = int(round(float(getattr(info, "duration", 0) or 0) * 1000)) if info else 0
-    try:
-        bank = _coop_clip_put(result, bank, CP.INTRO_CLIP, made, bank_card[:-len("scene.radium")] + "scene.assets/")
-    except VB.VideoBankError as e:
-        raise ModeWriteError("the co-op intro video could not be added to the video bank (%s)" % e) from None
+    bank = _coop_clips_put(result, bank, [(CP.INTRO_CLIP, made)], bank_card[:-len("scene.radium")] + "scene.assets/",
+                           "the co-op intro video")
     if not bank_src:
         bank_src = os.path.join(scratch, "coop_tree", *bank_card.split("/"))
         os.makedirs(os.path.dirname(bank_src), exist_ok=True)
@@ -2066,11 +2073,8 @@ def coop_ceremony_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
     except CP.CoopError as e:
         raise ModeWriteError(str(e)) from None
     info = detect_video_info(made)
-    try:
-        bank = _coop_clip_put(result, bank, CP.CEREMONY_CLIP, made,
-                              bank_card[:-len("scene.radium")] + "scene.assets/")
-    except VB.VideoBankError as e:
-        raise ModeWriteError("the co-op awards ceremony video could not be added to the video bank (%s)" % e) from None
+    bank = _coop_clips_put(result, bank, [(CP.CEREMONY_CLIP, made)],
+                           bank_card[:-len("scene.radium")] + "scene.assets/", "the co-op awards ceremony video")
     _coop_bank_put(result, scratch, bank_card, bank, bank_src)
     result.lines.append("co-op awards: %s (%.1f s, looped) plays behind the award cards"
                         % (os.path.basename(src), float(getattr(info, "duration", 0) or 0) if info else 0.0))
@@ -2093,15 +2097,10 @@ def _coop_kept(project, made, inputs, params, make):
         make()
         return made
     from . import coop_play as CP
-    from . import mode_assets as MA
-    h = hashlib.md5(b"coop-kept 1 ")
-    for mod in (CP, MA):
-        try:
-            with open(mod.__file__, "rb") as f:
-                h.update(hashlib.sha1(f.read()).digest())
-        except OSError:
-            make()
-            return made
+    # PAD-2277: the clips' own code, not all of two modules (an edit anywhere in them made every clip again) and
+    # not their .py files, which an installed Mac or Linux app does not have (it kept nothing)
+    h = hashlib.md5(b"coop-kept 2 ")
+    h.update(kept_staging.code_reached(CP, ("window_clip", "intro_clip", "picked_clip", "bonus_clip")).encode())
     h.update(repr(params).encode("utf-8", "replace"))
     for path in inputs:
         h.update(b"\0")
@@ -2183,7 +2182,7 @@ def coop_picked_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
     folder = os.path.join(scratch, "coop_clips")
     os.makedirs(folder, exist_ok=True)
     chars = CP.load_characters(project)["list"]
-    out = []
+    out, put = [], []
     for k, (i, name, src) in enumerate(got):
         if progress is not None:
             progress(k, len(got), "Making the co-op characters' picked clips (%d of %d)..." % (k + 1, len(got)))
@@ -2200,12 +2199,9 @@ def coop_picked_into(result, stock_bank, scratch, ffmpeg=None, progress=None):
             raise ModeWriteError(str(e)) from None
         info = detect_video_info(made)
         ms = int(round(float(getattr(info, "duration", 0) or 0) * 1000)) if info else 0
-        try:
-            bank = _coop_clip_put(result, bank, name, made, assets)
-        except VB.VideoBankError as e:
-            raise ModeWriteError("the co-op characters' picked clips: %s could not be added to the video bank (%s)"
-                                 % (name, e)) from None
+        put.append((name, made))
         out.append((i + 1, name, ms))
+    bank = _coop_clips_put(result, bank, put, assets, "the co-op characters' picked clips")
     _coop_bank_put(result, scratch, bank_card, bank, bank_src)
     result.lines.append("co-op characters: a clip once picked for %s"
                         % ", ".join(chars[n - 1]["name"] for n, _name, _ms in out))
@@ -2262,7 +2258,7 @@ def coop_bonus_into(result, stock_bank, scratch, read_card=None, ffmpeg=None, pr
     chars = CP.load_characters(project)
     theme = CP.theme_of(chars.get("theme"))
     seconds = CP.media_seconds(src, ffmpeg) or None
-    out = []
+    out, put = [], []
     for k, (i, name, pic, vid) in enumerate(got):
         if progress is not None:
             progress(k, len(got), "Putting the co-op characters on the bonus (%d of %d)..." % (k + 1, len(got)))
@@ -2278,12 +2274,9 @@ def coop_bonus_into(result, stock_bank, scratch, read_card=None, ffmpeg=None, pr
                                              project=project))
         except CP.CoopError as e:
             raise ModeWriteError(str(e)) from None
-        try:
-            bank = _coop_clip_put(result, bank, name, made, assets)
-        except VB.VideoBankError as e:
-            raise ModeWriteError("the co-op characters on the bonus: %s could not be added to the video bank (%s)"
-                                 % (name, e)) from None
+        put.append((name, made))
         out.append((i + 1, name))
+    bank = _coop_clips_put(result, bank, put, assets, "the co-op characters on the bonus")
     _coop_bank_put(result, scratch, bank_card, bank, bank_src)
     result.lines.append("co-op characters: on their teammate's End of Ball Bonus (%s, its portrait bottom-right, its name across the picture's foot) "
                         "for %s" % (loop_name, ", ".join(chars["list"][n - 1]["name"] for n, _name in out)))
@@ -2443,10 +2436,12 @@ def coop_into(result, game_elf, scratch, setting=0, only=False, stock_hud=b"", s
                 f.write(hud)
             result.replaced.append(("%s/%s" % (result.profile.game_dir, rel), src))
     try:
-        text = CP.cfg_text(game_elf, CP.load_awards(project), CP.load_characters(project),     # PAD-1028/1031
-                           CP.port_sites(result.profile), CP.port_values(result.profile), setting=setting, only=only,
-                           # parity: dispatch, a64 (Spike 3) co-op cfg takes its own port tables
-                           port=CP.port_of(result.profile) if a64 else None)
+        made_of = (CP.load_awards(project), CP.load_characters(project),     # PAD-1028/1031
+                   CP.port_sites(result.profile), CP.port_values(result.profile), setting, only,
+                   # parity: dispatch, a64 (Spike 3) co-op cfg takes its own port tables
+                   CP.port_of(result.profile) if a64 else None)
+        text = kept_staging.program_answer("coop.cfg", game_elf, CP, ("cfg_text",),
+                                           lambda: CP.cfg_text(game_elf, *made_of), *made_of)
         if CP.load_characters(project).get("pick"):          # PAD-1449 round 2: the start menu's ENHANCED line
             text += "team_words %s\n" % CP.team_words(project).upper()
         text += CP.style_line(project)                       # PAD-1558: the style when none is chosen
@@ -4149,12 +4144,14 @@ def own_sounds_taken(own):
 BUILD_MODE = "build_mode.sh"
 
 
-def compile_command(ex, out, sources, arch="arm"):
+def compile_command(ex, out, sources, arch="arm", keep=None):
     """The bash command that builds *sources* (the code modes' .c files) with the mode-file
     interpreter into *out*, through ``sdk/build_mode.sh`` in the executor's Linux.
     PAD-1295: ``arch="a64"`` builds for a Spike 3 card's 64-bit ARM (``build_mode.sh -a a64``)
     with the pinned aarch64 gcc :func:`.mode_runtime.xgcc_script` unpacks (once, about 41 MB);
-    Spike 2's command is the one it always was."""
+    Spike 2's command is the one it always was.
+    PAD-2277: *keep* is the folder each file's own compiled object is kept in
+    (:func:`kept_files_dir`), so an edited code mode compiles that mode only."""
     import shlex
     q = shlex.quote
     ab = os.path.abspath
@@ -4164,6 +4161,8 @@ def compile_command(ex, out, sources, arch="arm"):
     if arch == "a64":
         args += ["-a", "a64"]
     args += ["-o", ex.to_exec_path(ab(out))]
+    if keep:
+        args += ["-k", ex.to_exec_path(ab(keep))]
     args += [ex.to_exec_path(ab(s)) for s in sources]
     args.append(ex.to_exec_path(ab(os.path.join(sdk, "mode_file.c"))))
     return "bash " + " ".join(q(a) for a in args)
@@ -4183,6 +4182,25 @@ def code_cache_dir():
     """Where compiled objects are kept: the temp dir, under a ``spike2_`` name like the other
     build scratch."""
     return os.path.join(tempfile.gettempdir(), "spike2_code_cache")
+
+
+#: The kept objects of single files: their bytes at most (a mode's is about 0.1 MB).
+KEPT_FILES_BYTES = 256 << 20
+
+
+def kept_files_dir():
+    """PAD-2277: where ``build_mode.sh -k`` keeps the object of each file it compiles, or ``None``
+    with :data:`CODE_CACHE_ENV` off. The card's whole object is kept by all of its sources
+    (:func:`code_object_key`); these are what is left to use when one of them was edited."""
+    if os.environ.get(CODE_CACHE_ENV) == "0":
+        return None
+    return os.path.join(code_cache_dir(), "files")
+
+
+def prune_kept_files():
+    """Drop the single files' objects used longest ago, past :data:`KEPT_FILES_BYTES`."""
+    from . import dds
+    dds._prune_kept(os.path.join(code_cache_dir(), "files"), KEPT_FILES_BYTES)
 
 
 #: What sits beside a code mode's C that a compile never reads: its pictures, clips, sounds
@@ -4322,11 +4340,13 @@ def compile_code_object(sources, out, log=None, executor=None, timeout=600, arch
                     "mode.so is used (%d bytes; PAD_CODE_CACHE=0 compiles every time)."
                     % (names, os.path.getsize(out)), "info")
             return out
+    keep = None
     if executor is None:
         from ...core.executor import create_executor
         executor = create_executor()
+        keep = kept_files_dir()
     try:
-        said = executor.run(compile_command(executor, out, sources, arch), timeout=timeout)
+        said = executor.run(compile_command(executor, out, sources, arch, keep), timeout=timeout)
     except Exception as e:                   # the executor's CommandError, a missing WSL
         raise ModeWriteError("the code modes did not build: %s" % str(e)[-600:]) from None
     if not os.path.isfile(out):
@@ -4334,6 +4354,7 @@ def compile_code_object(sources, out, log=None, executor=None, timeout=600, arch
                              % (said or "").strip()[-400:])
     if key:
         _keep_object(key, out)
+        prune_kept_files()
     say("Modes: built the code mode(s) %s into the card's mode.so with the mode-file interpreter (%d bytes%s)."
         # parity: dispatch, log wording names the arch
         % (names, os.path.getsize(out), ", for Spike 3's 64-bit ARM" if arch == "a64" else ""), "info")
@@ -4372,9 +4393,10 @@ def prefetch_code_object(sources, timeout=600, arch="arm"):
         try:
             from ...core.executor import create_executor
             ex = create_executor()
-            ex.run(compile_command(ex, out, sources, arch), timeout=timeout)
+            ex.run(compile_command(ex, out, sources, arch, kept_files_dir()), timeout=timeout)
             if os.path.isfile(out):
                 _keep_object(key, out)
+                prune_kept_files()
                 with _PENDING_LOCK:
                     _PREFETCHED.add(key)
         except Exception:                                   # noqa: BLE001

@@ -89,7 +89,7 @@ def test_rows_carry_what_the_list_draws(tmp_path, monkeypatch):
             ("WSL staging", "1 item"), ("Emulators' files in WSL", "2 items")]
         # what the location is, and what deleting from it costs
         assert top[0]["hint"] == shellx_disk.LOC_HINT["wsl"]
-        assert "next Start slower" in top[1]["hint"]
+        assert "next Start or build slower" in top[1]["hint"]
         mfr = by["M:rig:American Pinball"]
         assert (mfr["name"], mfr["count"], mfr["parent"]) == (
             "American Pinball", "1", "L:rig")

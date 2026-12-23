@@ -244,7 +244,7 @@ newest() {
 }
 find /tmp /var/tmp -maxdepth 1 \( @NAMES@ \) 2>/dev/null |
 while IFS= read -r p; do
-  s=$(du -sxb "$p" 2>/dev/null | cut -f1)
+  s=$(du -sx -B1 "$p" 2>/dev/null | cut -f1)
   [ "${s:-0}" -ge @MIN@ ] || continue
   printf 'S\t%s\t%s\t%s\n' "$s" "$(newest "$p")" "$p"
 done
@@ -259,14 +259,14 @@ for c in /var/tmp/pad_*/cache/*/ /var/tmp/@BOFMULTI@/*/; do
     *) last=$(stat -c %Y "$c" "$c/used" "$c/.used" "$c/.complete" "$c/.boot" \
               "$c/source" "$c/.pad_source" "$c/launcher" 2>/dev/null | sort -rn | head -1) ;;
   esac
-  s=$(du -scxb "$c" "$c.media" 2>/dev/null | tail -1 | cut -f1)
+  s=$(du -scx -B1 "$c" "$c.media" 2>/dev/null | tail -1 | cut -f1)
   printf 'C\t%s\t%s\t%s\t%s\n' "$n" "${s:-0}" "${last:-0}" "$c"
 done
 for c in /var/tmp/jjp_*/; do
   [ -d "${c}iso" ] || [ -e "${c}sda3.raw" ] || continue
   c=${c%/}
   last=$(stat -c %Y "$c" "$c/.used" 2>/dev/null | sort -rn | head -1)
-  s=$(du -sxb "$c" 2>/dev/null | cut -f1)
+  s=$(du -sx -B1 "$c" 2>/dev/null | cut -f1)
   printf 'C\tjjp\t%s\t%s\t%s\n' "${s:-0}" "${last:-0}" "$c"
 done
 for r in /var/tmp/pad_*/; do
@@ -276,7 +276,7 @@ for r in /var/tmp/pad_*/; do
     [ -d "$c" ] || continue
     c=${c%/}; nm=${c##*/}
     case $nm in cache|rig[0-9]*|nv|nv[0-9]*|home|lower|loctmp|py27*|py3*|mamba*|env*|bin*|site*) continue ;; esac
-    s=$(du -sxb "$c" 2>/dev/null | cut -f1)
+    s=$(du -sx -B1 "$c" 2>/dev/null | cut -f1)
     [ "${s:-0}" -ge @MIN@ ] || continue
     printf 'R\t%s\t%s\t%s\t%s\n' "$n" "$s" "$(newest "$c")" "$c"
   done
@@ -286,7 +286,7 @@ for g in /var/tmp/pad_spooky/nv[0-9]*/*/game; do
     [ -e "$g/code/uptest/.update_file" ] || continue
   parts=()
   for x in @SPKPARTS@; do [ -e "$g/$x" ] && parts+=("$g/$x"); done
-  s=$(du -scxb "${parts[@]}" 2>/dev/null | tail -1 | cut -f1)
+  s=$(du -scx -B1 "${parts[@]}" 2>/dev/null | tail -1 | cut -f1)
   last=0
   for x in "${parts[@]}"; do
     t=$(newest "$x"); [ "${t:-0}" -gt "$last" ] && last=$t
@@ -368,14 +368,14 @@ def _partial(path):
     return path.endswith((".partial", ".part"))
 
 
-def plan_wsl(scan, now, room=None, floor=FLOOR_BYTES, cap=None):
+def plan_wsl(scan, now, room=None, floor=FLOOR_BYTES, cap=None, aged=True):
     """What to remove from WSL, in order: ``[{path, size, why, what,
     extra}]``.  Pure: the whole decision, testable without a WSL.
 
     *room* is the room the app's Linux really has (:func:`room_left`), None
     when unknown - then nothing is removed for room, only for age.  *cap*
     is the most the emulator games may hold together (:func:`cache_cap`),
-    None for no cap."""
+    None for no cap.  *aged* False: a game's age alone removes nothing."""
     held, live = scan["held"], scan["live"]
     out = []
 
@@ -442,13 +442,13 @@ def plan_wsl(scan, now, room=None, floor=FLOOR_BYTES, cap=None):
             continue
         idle = now - e["last"]
         name = e["path"].rsplit("/", 1)[-1]
-        what = ("Jersey Jack Pinball: emulator image %s" % name[4:] if jjp
+        what = ("Jersey Jack Pinball: unpacked game %s" % name[4:] if jjp
                 else "%s: %s" % (wsl_disk.RIG_MAKERS.get(e["root"],
                                                          "Emulator"), name))
         if _partial(e["path"]):
             if idle >= STALE_SECS:
                 take(e, "leftover", what + " (half unpacked)")
-        elif idle >= UNUSED_SECS:
+        elif aged and idle >= UNUSED_SECS:
             take(e, "unused", what)
         elif idle >= RECENT_SECS:
             games.append((e, what))
@@ -492,6 +492,54 @@ def _wsl_room(scan):
     except OSError:
         size = host = None
     return room_left(scan["free"], scan["used"], size, host)
+
+
+def wsl_room():
+    """The room the app's Linux really has, or None when that is not known
+    (or there is no WSL here)."""
+    try:
+        if not wsl_disk.is_supported():
+            return None
+        u = wsl_disk.usage()
+        return _wsl_room({"free": u["free"], "used": u["used"]})
+    except Exception:                                       # noqa: BLE001
+        return None
+
+
+def trim_games(now=None):
+    """The cap (:func:`cache_cap`) held right after a run kept one more
+    unpacked game, with the automatic clean-up on or off (PAD-2328).
+    Nothing else goes.  Returns what was removed."""
+    cap = cache_cap()
+    if cap is None or disabled():
+        return []
+    with _lock:
+        scan = parse_scan(wsl_disk._wsl_script(_SCAN, timeout=600))
+        plan = [p for p in plan_wsl(scan, time.time() if now is None else now,
+                                    cap=cap, aged=False)
+                if p["why"] == "cap"]
+        done = _remove_wsl(plan) if plan else []
+        for p in done:
+            log.info("space keeper: removed %s (%s, %s)", p["path"],
+                     p["what"], _WHY["cap"])
+        owe_giveback(sum(p["size"] for p in done))
+        return done
+
+
+def trim_games_soon():
+    """:func:`trim_games` in the background.  False where there is no WSL."""
+    if not wsl_disk.is_supported():
+        return False
+    if disabled():
+        return True
+
+    def work():
+        try:
+            trim_games()
+        except Exception as exc:                            # noqa: BLE001
+            log.info("space keeper: the cap was not checked (%s)", exc)
+    threading.Thread(target=work, daemon=True, name="trim-games").start()
+    return True
 
 
 def _remove_wsl(plan):

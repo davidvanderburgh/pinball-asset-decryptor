@@ -196,7 +196,7 @@ def test_the_tab_lists_it_and_removes_only_what_was_offered(
                                         "reclaimable": GB})
         rows = {r["id"]: r for r in d["inside"]}
         assert [r["name"] for r in d["inside"] if r["level"] == 0] == [
-            "Emulators' unpacked games", "Working files",
+            "Unpacked games", "Working files",
             "Settings, high scores and saves", "Linux and the app's tools"]
         # saved data: no group tick, an item's own
         assert rows["C:keep"]["leaves"] == []

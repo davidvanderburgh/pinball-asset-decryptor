@@ -194,7 +194,8 @@ on every title that can run modes whose binary was at hand: Wonka, Dialed In,
 Hobbit, Toy Story); a game without them drops the group with a log line. And
 the rig booted the old restore of an ISO written again under the same name (the
 Build overwrites `<title>.modes.iso`): `mount.sh` restores it again when the
-ISO is newer than its cached root.
+ISO is newer than its cached root, and (PAD-2328) when the note beside that
+root names another image.
 
 ## The game's own modes (PAD-1351)
 

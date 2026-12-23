@@ -43,6 +43,7 @@ import time
 from ..core import mode_groups as MG   # PAD-2264
 from ..core import mode_notes as MN
 from ..core import name_order as NO   # PAD-2265
+from ..core import space_keeper
 from ..plugins.jjp import custom_modes as CM
 from ..plugins.jjp import score_feed as JSF
 from ..plugins.jjp import machinestick as MS
@@ -1174,6 +1175,8 @@ class JjpModesMixin:
                                 "msg": msg, "secs": int(time.time() - self._jjp_build.get("started", time.time()))})
         self.log(("JJP modes: " + msg), "info" if ok else "error")
         self._jjp_publish(build=self._jjp_build_state(), stick=self._jjp_stick_state())
+        if ok:
+            space_keeper.trim_games_soon()      # the build may have kept one more game
 
     @rpc
     def jjp_build_cancel(self):

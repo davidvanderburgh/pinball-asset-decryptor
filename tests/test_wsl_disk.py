@@ -175,7 +175,8 @@ def test_scan_rigs_sizes_each_root_in_one_du_games_first():
     listed first, counts those files once (for the game)."""
     script = wsl_disk._RIG_SCAN
     assert '"$r"/cache/*/ "$r"/*/' in script
-    assert 'du -sxb "${list[@]}"' in script
+    # what it takes on the disk (-B1), not the size a sparse image declares
+    assert 'du -sx -B1 "${list[@]}"' in script
     assert "[/]var/tmp/$n/" in script          # never matches its own grep
 
 

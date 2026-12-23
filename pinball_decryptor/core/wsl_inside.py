@@ -351,7 +351,7 @@ def build(data, known=()):
             "Part of the Linux system."))
 
     spec = (
-        ("games", "Emulators' unpacked games", wsl_hint("games"), games),
+        ("games", "Unpacked games", wsl_hint("games"), games),
         ("staging", "Leftovers of extracts and builds", wsl_hint("staging"),
          staging),
         ("scratch", "Working files", wsl_hint("scratch"), scratch),
@@ -384,8 +384,8 @@ def build(data, known=()):
 
 
 _HINTS = {
-    "games": "Unpacked again on a game's next Start, so deleting one only "
-             "makes that Start slower.",
+    "games": "Unpacked again on a game's next Start or build, so deleting one "
+             "only makes that one slower.",
     "staging": "Left by crashed or canceled runs. Safe to delete.",
     "scratch": "Build folders, job leftovers and temporary files. The app "
                "makes them again when it needs them.",

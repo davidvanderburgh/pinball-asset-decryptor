@@ -149,13 +149,13 @@ Write, could be kept. "Again" is with the file already in the system's cache.
 | Stern SAM | Read the ROM | 1.3 s, again 0.03 s | Nothing to skip |
 | Chicago Gaming | Copy the 3.6 GB partition out | 55 s cold, again 1.1 s | No: gigabytes per card to save a file copy |
 | Barrels of Fun | Decrypt and unpack the update | over 100 s (stopped at 1.9 GB) | No: gigabytes per game |
-| Jersey Jack | Unpack the game partition | over 100 s (stopped at 2.1 GB) | No: many gigabytes per game |
+| Jersey Jack | Unpack the game partition | 46 to 73 s on an idle drive | Yes, since PAD-2328: see the end of this page |
 | Dutch Pinball, Pinball Brothers | None: the original is repacked straight into the output | not timed | Nothing to skip |
 | American Pinball, Spooky | None | not timed | Nothing to skip |
 | Pedretti | One pass over the update | not timed, no update file at hand | No |
 
-The Barrels of Fun and Jersey Jack times are of the same data through gpg and
-gunzip on Windows, not of the app's own step.
+The Barrels of Fun time is of the same data through gpg on Windows, not of the
+app's own step.
 
 ## The modes step of a build now (PAD-2277)
 
@@ -243,3 +243,41 @@ and random ids, and two builds by the same code differ in the same five.
 
 Stern Spike 3 already copies only the used parts of its card, and this ticket did
 not change or time any other platform's build.
+
+## The unpacked Jersey Jack game (PAD-2328)
+
+A Jersey Jack ISO holds the game's disk as a compressed Clonezilla image, and
+every build unpacked all of it first. Now one unpacked copy per game stays in
+the app's Linux, at `/var/tmp/jjp_<game>/sda3.raw`. The emulator, Extract,
+Write, the Modes builder and the multi-boot builder all use the same copy.
+
+Measured on one PC with Wonka, one run each:
+
+| Build | Nothing kept | Game kept |
+|---|---|---|
+| Modes build | 159 s | 137 s |
+| Write (sound and picture changes) | 207 s | 124 s |
+
+The unpack step of Write went from 69 s to 10 s.
+
+What decides whether a kept copy is used (`tools/jjp_emu/jjpstore.py`):
+
+- **It must come from this very ISO.** A note beside the copy (`sda3.id`)
+  says which image it was unpacked from. A copy of another ISO with the same
+  name is not used.
+- **It must be untouched and whole.** A copy that changed since, or one a
+  stopped run left half written, is not used.
+- **A copy without a note is unpacked once more.** That is every copy made
+  before PAD-2328.
+- **Builds change their own copy,** never the kept one.
+
+The kept games count under the 40 GB limit for unpacked games, the least
+recently used going first. They used to be counted at their full 32 GB each,
+although most of that is empty. Now they count what they really take, 5 to
+10 GB. With little room left, nothing is kept and the build unpacks as before.
+
+The result is the same. A Modes build from a kept game has the same 65,733
+files, byte for byte, except the build time written in `padmodes/build.json`.
+A Write differs in 28 bytes, all clock times in the disk's own bookkeeping.
+
+On a Mac, Extract and Write work as before: nothing is kept there yet.

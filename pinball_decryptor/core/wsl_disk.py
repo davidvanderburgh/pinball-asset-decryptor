@@ -437,6 +437,11 @@ def is_jjp_image(path):
         and m.group(1) not in JJP_EMU_FIXED
 
 
+#: How a Jersey Jack game kept unpacked for the emulator and the builds is
+#: named; its entry is a "game", not a leftover (PAD-2328).
+JJP_KEPT = "Unpacked game: "
+
+
 def _jjp_detail(base):
     """Pull the game title out of a `jjp_*` staging name.
 
@@ -467,7 +472,7 @@ def _jjp_detail(base):
     if base in JJP_EMU_FIXED or re.search(r"\.(log|json|pid|[cho]|sh|so)$",
                                           base):
         return "the emulator's own files"
-    return "Emulator image: %s" % _title_from_filename(base[len("jjp_"):])
+    return JJP_KEPT + _title_from_filename(base[len("jjp_"):])
 
 
 def _bof_detail(base):
@@ -500,12 +505,12 @@ def scan_staging():
     """Return a list of leftover staging entries, largest first.
 
     Each entry is ``{path, size, manufacturer, detail}`` (size in bytes).
-    ``du -sxb`` stays on one filesystem (``-x``) so a still-mounted loop image
+    ``du -sx -B1`` stays on one filesystem (``-x``) so a still-mounted loop image
     under a crashed run's mountpoint is reported as its staging footprint, not
     the mounted device's size.
     """
     # One `find` over both roots: -maxdepth 1 keeps it to the top-level staging
-    # entries, the -name group matches our prefixes, and `du -sxb` sizes each
+    # entries, the -name group matches our prefixes, and `du -sx -B1` sizes each
     # without crossing into a still-mounted loop image (-x).  `find` returns 0
     # on no-match (unlike a `nullglob` for-loop, whose trailing `[ -e ]` test
     # fails and exits 1), but a missing /var/tmp would still make it non-zero,
@@ -513,7 +518,7 @@ def scan_staging():
     roots = " ".join(_SCAN_ROOTS)
     name_expr = " -o ".join(f"-name '{n}'" for n in _SCAN_NAMES)
     cmd = (f"find {roots} -maxdepth 1 \\( {name_expr} \\) "
-           f"-exec du -sxb {{}} + 2>/dev/null; true")
+           f"-exec du -sx -B1 {{}} + 2>/dev/null; true")
     out = _wsl_bash(cmd, timeout=300)
     entries = []
     for line in out.splitlines():
@@ -537,6 +542,8 @@ def scan_staging():
         mfr, detail = _classify(path)
         entries.append({"path": path, "size": size,
                         "manufacturer": mfr, "detail": detail})
+        if detail.startswith(JJP_KEPT):
+            entries[-1]["kind"] = "game"        # as scan_rigs marks its own
     entries.sort(key=lambda e: e["size"], reverse=True)
     return entries
 
@@ -607,7 +614,7 @@ for r in /var/tmp/pad_*/; do
     list+=("$c")
   done
   [ ${#list[@]} -gt 0 ] || continue
-  du -sxb "${list[@]}" 2>/dev/null | sed "s/\$/\t$live/"
+  du -sx -B1 "${list[@]}" 2>/dev/null | sed "s/\$/\t$live/"
 done
 true
 """

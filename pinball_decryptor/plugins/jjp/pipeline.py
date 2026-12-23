@@ -14,10 +14,11 @@ from dataclasses import dataclass, field
 
 from . import config, ecoredata, remote_key, usbstick
 from .resources import DECRYPT_C_SOURCE, ENCRYPT_C_SOURCE, STUB_C_SOURCE
+from .custom_modes import tools_dir
 from .executor import (CommandError, create_executor, find_usbipd,
                        _decode_output as _exec_decode_output,
                        _CREATE_FLAGS as _exec_create_flags)
-from ...core import cloud_files, runtime
+from ...core import cloud_files, runtime, space_keeper
 from ...core.card_map import CardMap
 from ...core.checksums import NON_ASSET_DIRS
 from ...core.ext4_grow import loop_unavailable_reason
@@ -2574,6 +2575,11 @@ class DecryptionPipeline(HasFeed):
             "info",
         )
 
+        # PAD-2328: the same game unpacked by an earlier run, or by the
+        # emulator or the modes builder, is copied instead of unpacked again.
+        if self._take_kept_game():
+            return
+
         # Native partclone.restore is the primary converter — it's what every
         # field install has actually been running (the Docker image ships it;
         # WSL gets a one-time apt install).  The bundled Python converter
@@ -2624,6 +2630,118 @@ class DecryptionPipeline(HasFeed):
         except CommandError as e:
             raise PipelineError("Extract",
                 f"Raw image was not created: {e.output}") from e
+
+        # Only partclone's own restore is kept: it is the one the emulator
+        # and the modes builder make too, byte for byte.
+        if has_partclone:
+            self._keep_game()
+
+    # --- The kept copy of the unpacked game (PAD-2328) ---
+
+    def _kept_game_cmd(self, verb, *more):
+        """tools/jjp_emu/jjpstore.py's command line for this ISO, or None
+        where nothing is kept."""
+        from .executor import DockerExecutor
+        # parity: on a Mac the toolbox container and its /var/tmp go when the
+        # app closes, so there is no place there that keeps a game.
+        if isinstance(self.executor, DockerExecutor) or not self._is_iso():
+            return None
+        tool = os.path.join(tools_dir(), "jjpstore.py")
+        if not os.path.isfile(tool):
+            return None
+        words = ["python3", self.executor.to_exec_path(tool), verb,
+                 "--iso", self.executor.to_exec_path(self.image_path)]
+        return " ".join(shlex.quote(str(w)) for w in words + list(more))
+
+    def _kept_game_room(self):
+        """``--spare`` (and ``--room`` where Windows' own disk is the limit):
+        the free space a run must still have next to the kept game."""
+        room = space_keeper.wsl_room()
+        return (["--spare", str(space_keeper.FLOOR_BYTES)]
+                + (["--room", str(max(0, int(room)))] if room is not None else []))
+
+    def _run_kept_game(self, verb, desc):
+        """Run ``jjpstore.py`` *verb* on the working image with its progress
+        shown: True when it did it.  Only a cancel stops the run - whatever
+        else goes wrong, the game is simply unpacked the long way."""
+        try:
+            cmd = self._kept_game_cmd(verb, "--file", self._raw_img_path,
+                                      *self._kept_game_room())
+            if not cmd:
+                return False
+            last = -1
+            for line in self.executor.stream(cmd + " 2>&1",
+                                             timeout=config.EXTRACT_TIMEOUT):
+                if self.cancelled:
+                    self.executor.kill()
+                    raise PipelineError("Extract", "Canceled by user.")
+                m = re.search(r"Completed:\s*(\d+)%", line)
+                if m and int(m.group(1)) > last:
+                    last = int(m.group(1))
+                    self.on_progress(last, 100, desc)
+            return True
+        except PipelineError:
+            raise
+        except Exception:                                   # noqa: BLE001
+            self._check_cancel()
+            return False
+
+    def _take_kept_game(self):
+        """The kept game as this run's working image: True when it is there."""
+        if getattr(self, "_skip_kept_game", False):
+            return False
+        if not self._run_kept_game("take", "Copying the unpacked game…"):
+            return False
+        self._extend_to_filesystem()
+        self._from_kept_game = True
+        self.log("Used the unpacked game kept from an earlier run.", "success")
+        return True
+
+    def _keep_game(self):
+        """Keep the game just unpacked, before anything changes it."""
+        if self._kept_game_cmd("keep") is None:
+            return
+        if not self._run_kept_game("keep", "Keeping the unpacked game…"):
+            self.log("Not enough free space to keep the unpacked game, so the "
+                     "next run unpacks it again.", "info")
+            return
+        self.log("Kept the unpacked game, so the next run can skip this step.",
+                 "info")
+        self._trim_kept_games()
+
+    def _trim_kept_games(self):
+        if space_keeper.trim_games_soon():
+            return
+        cmd = self._kept_game_cmd("trim", "--cap",
+                                  str(space_keeper.cache_cap() or 0))
+        if cmd and space_keeper.cache_cap():
+            try:
+                self.executor.run(cmd, timeout=60)
+            except Exception:                               # noqa: BLE001
+                pass
+
+    def _drop_kept_game(self):
+        """The kept game would not mount: never use that copy again."""
+        self._skip_kept_game = True
+        self._from_kept_game = False
+        try:
+            cmd = self._kept_game_cmd("drop")
+            if cmd:
+                self.executor.run(cmd, timeout=60)
+        except Exception:                                   # noqa: BLE001
+            pass
+
+    def _delete_working_image(self):
+        """The unpacked copy a Write changed is no use to a later one, and is
+        as big as the game (PAD-2328)."""
+        if (self._is_iso() and self._raw_img_path
+                and self._raw_img_path.startswith("/var/tmp/")):
+            try:
+                self.executor.run(
+                    f"rm -f '{self._raw_img_path}' 2>/dev/null; true",
+                    timeout=30)
+            except CommandError:
+                pass
 
     @staticmethod
     def _truncated_restore_message(last_pct, output=""):
@@ -2721,6 +2839,9 @@ class DecryptionPipeline(HasFeed):
                 raise PipelineError("Extract",
                     self._truncated_restore_message(last_pct))
 
+        self._extend_to_filesystem()
+
+    def _extend_to_filesystem(self):
         # partclone.restore -C creates a truncated image containing only
         # used blocks. The ext4 driver requires the image to be at least
         # block_count * block_size bytes. Read the expected size from the
@@ -2837,6 +2958,8 @@ class DecryptionPipeline(HasFeed):
                     self.executor.run(f"rm -f '{self._raw_img_path}'", timeout=10)
                 except CommandError:
                     pass
+                if getattr(self, "_from_kept_game", False):
+                    self._drop_kept_game()
 
                 # Re-run extraction from scratch
                 self.on_phase(0)
@@ -4755,29 +4878,6 @@ class ModPipeline(DecryptionPipeline):
             raise PipelineError("Scan", _no_room_message(*short,
                                                          self.assets_folder))
 
-    # --- Extract override ---
-
-    def _phase_extract(self):
-        """Always extract a fresh image from the original ISO for mod runs.
-
-        Each mod run must start from a pristine image to avoid accumulated
-        state from previous runs (modified files, dirty journals, etc.).
-        Deletes any cached images from /tmp before extracting.
-        """
-        import os
-
-        # Delete any cached image from previous runs to force fresh extraction
-        cache_path = self._raw_img_cache_path()
-        self.log("Clearing cached image to ensure fresh extraction...", "info")
-        try:
-            self.executor.run(
-                f"rm -f '{cache_path}' 2>/dev/null; true", timeout=30)
-        except CommandError:
-            pass
-
-        # Extract fresh from the original ISO
-        super()._phase_extract()
-
     # --- Phase 0: Scan ---
 
     def _phase_scan(self):
@@ -5777,6 +5877,8 @@ class ModPipeline(DecryptionPipeline):
                 self.executor.run(f"rm -rf '{self._chunks_dir}'", timeout=60)
             except CommandError:
                 self.log(f"Warning: Could not remove {self._chunks_dir}", "info")
+
+        self._delete_working_image()
 
         # Clean up partclone log and temp scripts
         try:
@@ -8240,6 +8342,8 @@ class StandaloneModPipeline(ModPipeline):
                     f"rm -rf '{self._chunks_dir}'", timeout=60)
             except CommandError:
                 pass
+
+        self._delete_working_image()
 
         try:
             self.executor.run(

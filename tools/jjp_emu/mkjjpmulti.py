@@ -143,6 +143,7 @@ SPIKE2_EMU = os.path.join(REPO_ROOT, "tools", "spike2_emu")
 CODESELECT = os.path.join(SPIKE2_EMU, "codeselect")
 if SPIKE2_EMU not in sys.path:
     sys.path.insert(0, SPIKE2_EMU)
+import jjpstore                                                     # noqa: E402  the kept unpacked games
 import mkmulticard as mkc                                           # noqa: E402  the shared pure parts
 from mkmulticard import Refused, say, PROGRESS, check_output_path   # noqa: E402
 
@@ -318,13 +319,7 @@ def _gb(n):
     return "%.2f GB" % (n / 1e9)
 
 
-def iso_slug(path):
-    """padpath.sh's jjp_slug: the basename without .iso, every other character a '_', trailing
-    '_' dropped - the directory the rig restores an ISO into."""
-    b = os.path.basename(path)
-    b = re.sub(r"\.[Ii][Ss][Oo]$", "", b)
-    b = re.sub(r"[^A-Za-z0-9._-]", "_", b)
-    return b.rstrip("_")
+iso_slug = jjpstore.iso_slug            # the directory the rig restores an ISO into (padpath.sh's jjp_slug)
 
 
 def cache_base(iso, cache_dir=None):
@@ -701,25 +696,35 @@ def cache_is_a_root(raw):
     return True
 
 
-def cached_root_raw(iso,cache_dir=None, mnt=None, info=None, meter=None):
-    """The rig-shaped restore of an ISO's sda3 (restored here when absent and `mnt` allows)."""
+def cached_root_raw(iso, cache_dir=None, mnt=None, info=None, meter=None, sure=False):
+    """The kept restore of an ISO's sda3 (restored here when absent and `mnt` allows).
+
+    A build (`mnt` given) only ever gets a copy known to be THIS ISO's game (jjpstore.py,
+    PAD-2328); one kept before copies said what they were is restored once more.  Without
+    `mnt` such an old one still does for a look inside, unless `sure`; None otherwise."""
     base = cache_base(iso, cache_dir)
     raw = os.path.join(base, "sda3.raw")
-    if os.path.isfile(raw) and os.path.getsize(raw) > 0:
-        if mnt is None or info is None or cache_is_a_root(raw):
-            return raw
+    state = jjpstore.state(iso, base)
+    if state == "same" and (mnt is None or info is None or cache_is_a_root(raw)):
+        jjpstore.touch(base)
+        return raw
+    if mnt is None or info is None:
+        return raw if state == "unknown" and not sure and os.path.getsize(raw) > 0 else None
+    if state != "none":
         # PAD-218: a cancelled restore that was never really stopped renamed a
         # second run's half-written root into place, and every build after
         # copied it and refused "no GAMENAME ... not a JJP root".  The cache is
         # only ever a copy of the ISO's pieces, so one that is no JJP root is
         # thrown away and restored again - never trusted, never a dead end.
-        say("the cached root %s is not a whole JJP root (an interrupted restore): restoring it again" % raw)
-        os.unlink(raw)
-    if mnt is None or info is None:
-        return None
+        say("the kept copy %s is not known to be this ISO's game: restoring it again" % raw)
+        jjpstore.forget(base)
+        os.unlink(raw)                  # a game that stands on it keeps the file it has open
     os.makedirs(base, exist_ok=True)
     say("restoring %s's root into %s (%s compressed)" % (os.path.basename(iso), raw, _gb(info.piece_bytes(ROOT_PART))))
     restore_pieces(piece_paths(mnt, info, ROOT_PART), raw, meter, label=os.path.basename(iso) + " sda3")
+    jjpstore.stamp(iso, base)
+    jjpstore.touch(base)
+    jjpstore.trim_here(cache_dir, base)
     return raw
 
 
@@ -1917,8 +1922,8 @@ def build_iso(a):
                 info.check_stock_shape("image %d" % i)
                 if OCS_STOCK not in info.cfg.get(CFG_FILES[0], "") and OCS_PAD not in info.cfg.get(CFG_FILES[0], ""):
                     raise Refused("image %d: %s has no %s line" % (i, CFG_FILES[0], OCS_STOCK))
-            cache1 = cached_root_raw(extras[0], a.cache_dir)
-            cache0 = cached_root_raw(primary, a.cache_dir)
+            cache1 = cached_root_raw(extras[0], a.cache_dir, sure=True)
+            cache0 = cached_root_raw(primary, a.cache_dir, sure=True)
             b = _budget(infos, cache1 is not None, media, None)
             if cache0 is not None:
                 b["restore0"] = 0

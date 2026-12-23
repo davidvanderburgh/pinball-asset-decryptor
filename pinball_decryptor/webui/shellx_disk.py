@@ -44,7 +44,8 @@ LOC_HINT = {
     LOC_WSL: "Left by crashed or canceled runs, or by one still going. "
              "Safe to delete.",
     LOC_RIG: "Unpacked games and the emulators' own Python. They are meant "
-             "to be there: deleting one makes its next Start slower.",
+             "to be there: deleting one makes its next Start or build "
+             "slower.",
     LOC_HOST: "Left by crashed or canceled runs, or by one still going. "
               "Safe to delete.",
     LOC_EMU: "Whole cards kept so a game boots fast. They are meant to be "
@@ -73,10 +74,12 @@ GIVEBACK_POLL_MS = 5 * 60 * 1000
 AUTO_POINTS = (
     "Leftovers from crashed or canceled runs go once nothing has used them "
     "for a day.",
-    "An emulator's unpacked game, and a cached Spike 2 card, go "
-    "after %d days unplayed — and the least recently played go first "
-    "whenever the app's Linux has under %d GB of room left."
+    "A game the app keeps unpacked, and a cached Spike 2 card, go "
+    "after %d days unused. The least recently used go first whenever the "
+    "unpacked games take more than %d GB together, or the app's Linux has "
+    "under %d GB of room left."
     % (space_keeper.UNUSED_SECS // 86400,
+       space_keeper.CACHE_CAP_BYTES // 1024 ** 3,
        space_keeper.FLOOR_BYTES // 1024 ** 3),
     "Nothing in use is touched, nor settings, high scores or save states.",
     "The space freed inside the app's Linux disks goes back to Windows by "
@@ -881,7 +884,10 @@ class DiskMixin:
                       LOC_EMU: data.get("emu_usage")}
         entries = []
         for e in data.get("wsl_entries", []) or []:
-            entries.append(dict(e, location=LOC_WSL))
+            # a game kept unpacked (PAD-2328) is meant to be there, like the
+            # emulators' other games: not among the crashed runs' leftovers
+            entries.append(dict(e, location=LOC_RIG if e.get("kind") == "game"
+                                else LOC_WSL))
         for e in data.get("rig_entries", []) or []:
             entries.append(dict(e, location=LOC_RIG))
         for e in data.get("host_entries", []) or []:
@@ -988,8 +994,8 @@ class DiskMixin:
                                           _fmt(staging_sz)))
         if rig_paths:
             lines.append("%d emulator item%s in WSL (%s) — an unpacked game "
-                         "is unpacked again on its next Start, an emulator's "
-                         "Python is installed again when next needed."
+                         "is unpacked again on its next Start or build, an "
+                         "emulator's Python is installed again when next needed."
                          % (len(rig_paths),
                             "" if len(rig_paths) == 1 else "s",
                             _fmt(rig_sz)))

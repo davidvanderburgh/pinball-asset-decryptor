@@ -239,8 +239,11 @@ disk. **⚙ > Manage disk space** shows it all.
   every half hour while WSL runs. Untick **Clean up automatically** to
   stop it.
   - Leftovers of crashed runs go after a day unused.
-  - Unpacked games and cached cards go after 30 days unplayed, oldest
-    first when the app's Linux has under 15 GB free.
+  - Unpacked games and cached cards go after 30 days unused. The oldest go
+    first when the unpacked games take over 40 GB together, or the app's
+    Linux has under 15 GB free.
+  - Jersey Jack games stay unpacked between builds too, about 5 to 8 GB
+    each, so the next Extract, Write or modes build starts sooner.
   - Saved settings, high scores and save states are never touched.
 
 ## Auto-update

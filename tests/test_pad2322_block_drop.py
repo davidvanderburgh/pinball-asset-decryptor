@@ -48,7 +48,8 @@ def got(tmp_path_factory):
     names = set().union(*stubs.values()) - {"useState", "useRef", "useEffect", "call", "html"}
     (tmp / "core" / "ui.js").write_text(_UI + "".join("export const %s = () => null;\n" % n for n in sorted(names)), encoding="utf-8")
     js = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pinball_decryptor", "webui", "static", "js")
-    shutil.copy(os.path.join(js, "core", "colsort.js"), str(tmp / "core" / "colsort.js"))
+    for name in ("colsort.js", "blockmotion.js", "motion.js"):      # PAD-2349: the last two
+        shutil.copy(os.path.join(js, "core", name), str(tmp / "core" / name))
     (tmp / "tabs" / "modes_dialogs.js").write_text("export const PlayButton = () => null;\n", encoding="utf-8")
     (tmp / "package.json").write_text('{"type": "module"}', encoding="utf-8")
     (tmp / "run.js").write_text(_RUN, encoding="utf-8")

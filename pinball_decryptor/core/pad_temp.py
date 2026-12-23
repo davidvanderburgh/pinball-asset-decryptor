@@ -70,6 +70,7 @@ NAMES = (
     _n("pad_vmrun", SHARED, "video mode engine runner, built once per engine version",
        exact=True, kept=True, child_days=30),
     _n("pad_vm_", SHARED, "video mode text harness scratch"),
+    _n("pad_theora_", SHARED, "the one-second clip that tells whether ffmpeg makes Theora whole"),
     _n("pad_vmodes_", APP, "Video modes tab art staging"),
     _n("vmmatch-", STERN, "video mode match check: the runtime built beside the engine"),
     _n("pad_appkg_", SHARED, "American Pinball update rebuilt with a video mode"),

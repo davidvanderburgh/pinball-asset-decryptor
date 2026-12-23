@@ -4,11 +4,12 @@
 
 Serves the app from this tree on scratch settings with a scratch project holding RAMP RUSH (the "ramps" example with a
 timer added), presses Try it, starts a game, and writes <out>/live.json ({url, slug, helper}). It then waits for
-<out>/stop, so scripts/look_pad2338.py can be run against the live page as often as needed. Hidden and muted.
+<out>/stop (<out>/again: stop it and Try it once more), so scripts/look_pad2338.py can be run against the live page as often as needed. Hidden and muted.
 """
 import json
 import os
 import re
+import shutil
 import sys
 import subprocess
 import threading
@@ -64,8 +65,8 @@ def main():
         return 2
     say("slot", slot)
     threading.Thread(target=keep_slot, args=(slot,), daemon=True).start()
-    stop, live = os.path.join(out, "stop"), os.path.join(out, "live.json")
-    for f in (stop, live):
+    stop, live, again = (os.path.join(out, n) for n in ("stop", "live.json", "again"))
+    for f in (stop, live, again):
         if os.path.exists(f):
             os.remove(f)
     rig = P.Rig(slot, out)
@@ -97,15 +98,14 @@ def main():
     os.makedirs(tmp, exist_ok=True)
     env = {"PYTHONPATH": site.getusersitepackages(), "TEMP": tmp, "TMP": tmp, "PAD_UI_NO_RIG": "", "PAD_SLOT": slot,
            "PAD_TICKET": "", "PAD_LABEL": "PAD-2338", "PAD_HIDDEN": "1", "PAD_AUDIO": "0"}
+    if arg("--cache"):                                       # a folder of copied cards, instead of the shared one
+        env.update(PAD_CARD_CACHE_DIR=arg("--cache"), WSLENV=os.environ.get("WSLENV", "") + ":PAD_CARD_CACHE_DIR")
     proc, url = webui_shot.start_server(settings, scratch, app_cmd=[sys.executable, launcher], extra_env=env)
 
     def tab(name):
         return webui_shot.state(url).get(name, {}) or {}
-    try:
-        webui_shot.api(url, "ui.pick_manufacturer", "stern")
-        webui_shot.api(url, "ui.select_tab", "modes")
-        time.sleep(3)
-        webui_shot.api(url, "modes.select", slug, "code")
+
+    def play():
         webui_shot.api(url, "modes.tryit")
         t0, last = time.time(), None
         while time.time() - t0 < 1500:
@@ -114,22 +114,23 @@ def main():
             if now != last:
                 say("%ds tryit %s" % (time.time() - t0, now))
                 last = now
-            if t.get("state") in ("live", "ended", "failed"):
+            early = time.time() - t0 < 60 and t.get("state") in ("idle", "ended")
+            if t.get("state") in ("live", "ended", "failed") and not early:
                 break
-            if t.get("state") == "idle":                     # refused: the slot's last run is still being noticed
+            if early:                     # refused: the slot's last run is still being noticed
                 e = tab("emulate")
                 say("refused; emulate up=%s busy=%s" % (e.get("up"), e.get("busy")))
                 time.sleep(8)
                 webui_shot.api(url, "modes.tryit")
             time.sleep(2)
         if last[0] != "live":
-            return 2
-        for _ in range(60):                                  # the app says live before the game is up
-            if "qemu" in rig("ps") and rig("modelog").strip():
+            return False
+        for _ in range(400):                                 # the app says live before the game is up
+            if "padglhost" in rig("ps") and rig("modelog").strip():
                 break
             if (tab("modes").get("tryit") or {}).get("state") != "live":
                 say("the run ended:", tab("modes").get("tryit"))
-                return 2
+                return False
             time.sleep(3)
         for _ in range(12):                                  # a game in play: a coin, Start, and the ball plunged
             time.sleep(10)
@@ -137,10 +138,30 @@ def main():
             time.sleep(8)
             if re.search(r"in_game 0 -> 1", rig("modelog")):
                 break
+        return True
+
+    try:
+        webui_shot.api(url, "ui.pick_manufacturer", "stern")
+        webui_shot.api(url, "ui.select_tab", "modes")
+        time.sleep(3)
+        webui_shot.api(url, "modes.select", slug, "code")
+        if not play():
+            return 2
         with open(live, "w", encoding="utf-8") as f:
             json.dump({"url": url, "slug": slug, "helper": rig.sh, "log": os.path.join(scratch, "server.log")}, f)
         say("LIVE watch:", tab("modes").get("watch"))
         while not os.path.exists(stop) and proc.poll() is None:
+            if os.path.exists(again):                        # stopped and tried again: from the boot this one saved
+                webui_shot.api(url, "ui.select_tab", "emulate")
+                webui_shot.api(url, "emulate.toggle")
+                while tab("emulate").get("up"):
+                    time.sleep(1)
+                say("stopped; again")
+                webui_shot.api(url, "ui.select_tab", "modes")
+                if not play():
+                    return 2
+                os.remove(again)
+                say("AGAIN watch:", tab("modes").get("watch"))
             time.sleep(1)
         return 0
     finally:
@@ -151,6 +172,10 @@ def main():
                 time.sleep(15)
         except Exception as e:                               # noqa: BLE001
             say("stop:", e)
+        try:
+            shutil.copy(os.path.join(cfg, "logs", "session.log"), os.path.join(out, "session.log"))
+        except OSError as e:
+            say("log:", e)
         say("rig after:", rig("ps").strip() or "(nothing running)")
         say(riglock("release", slot, "PAD-2338").strip()[-120:])
         proc.terminate()

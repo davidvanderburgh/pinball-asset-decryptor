@@ -8,6 +8,7 @@ import { html, Roll, useState, useEffect, useRef, useMemo, PageHead, Card, Butto
 import { MarkCell, MARK_TIP, MARK_W, PickBar, markMenu, markWord, showMarks } from "../core/marks.js";
 import { skelRows } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
+import { TranslateButton, TranslateModal } from "./translate.js";
 
 export const css = true;
 
@@ -154,6 +155,7 @@ export default function TextTab() {
       <${Button} onClick=${() => call(s.scanning ? "text.cancel_scan" : "text.scan")}
         icon=${s.scanning ? "x" : "refresh"}>${s.scanning ? "Cancel scan" : "Scan"}<//>
       <${Button} kind="ghost" title=${TIP_REPLACE} onClick=${() => openReplace(null)}>Replace everywhere…<//>
+      <${TranslateButton} ns="text" s=${s} disabled=${!total || s.scanning} />
       ${s.scenes ? html`<${Button} kind="ghost" title=${TIP_SCENES}
         onClick=${() => call("text.show_in_scene", null)}>Show in Scenes…<//>` : null}
       <${Button} kind="ghost" iconRight="down" disabled=${!total}
@@ -207,6 +209,7 @@ export default function TextTab() {
         resizable widths=${s.col_widths} onResize=${(w) => call("text.save_widths", w)} />
     <//>
 
+    <${TranslateModal} ns="text" />
     ${replace ? html`<${ReplaceDialog} init=${replace} onClose=${() => setReplace(null)} />` : null}
     ${rename ? html`<${RenameDialog} p=${rename} onClose=${() => setRename(null)} />` : null}
     ${/* the Fonts and Scenes windows are hosted by the shell (shell.js) */ null}

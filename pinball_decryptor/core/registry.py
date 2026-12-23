@@ -374,6 +374,10 @@ class Capabilities:
     # plugins whose Extract writes that manifest — e.g. Stern Spike 2 (LCD text
     # in .radium scene files).
     replace_text: bool = False
+    # PAD-2336 The game in your language: the Text and Audio tabs offer Translate (core/translate.py). A maker says so
+    # once its texts and callouts have been through it on a real game; what it knows of its own games' translations
+    # and text boxes comes from ``stock_translations`` and ``text_fitter`` below.
+    translate: bool = False
     # Flash-image path: surfaces a "Flash image to SD card" action (a button on
     # the Write tab that opens a small dialog) for putting a pre-built image
     # onto a physical card/stick.  For Stern/CGC that is a dd-style raw
@@ -1360,6 +1364,20 @@ class Manufacturer(ABC):
         metadata-level probe (Stern's is the multi-boot image count).
         """
         return ""
+
+    def stock_translations(self, assets_dir, lang) -> dict:
+        """``{English: translated}``: the translations the game in *assets_dir* already carries in *lang* ("de", "fr",
+        "es", "it").  Nothing is known by default (PAD-2336)."""
+        return {}
+
+    def text_fitter(self, assets_dir):
+        """What tells whether other words fit where the game draws a line: an object with
+        ``check(path, original, words, stand_ins)`` -> ``{"words", "state", "size"}``, as
+        :class:`..plugins.stern.text_fit.Fitter`.  None (the default) when the boxes are not known (PAD-2336)."""
+        return None
+
+    def set_text_size(self, assets_dir, path, original, percent) -> None:
+        """Draw the line *original* of scene *path* at *percent* of its size (PAD-2336)."""
 
     def audio_export_supported(self, path) -> bool:
         """Whether extracting *path* yields audio assets the

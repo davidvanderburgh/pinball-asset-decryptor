@@ -22,13 +22,14 @@ import threading
 
 from .. import compat
 from .base import TabService, rpc
+from .modpack_library import LibraryMixin
 
 #: Tooltips and hints, word for word from the Tk tab.
 PROJECT_TIP = ("Shared by every tab — it is set on the Extract tab. "
                "Click to open it.")
 
 
-class ModPackTab(TabService):
+class ModPackTab(LibraryMixin, TabService):
     ns = "modpack"
     key = "Mod Pack"
     label = "Mod Pack"
@@ -95,6 +96,7 @@ class ModPackTab(TabService):
         self.set(project="", transfer_cap=False, modpack_cap=False,
                  running=False, transfer_busy=False, news=[],
                  proj_ver="", imgs_ver="")
+        self._library_start()                        # PAD-2287
 
     # -- the shared project folder (Tk: _project_path_display over
     #    write_assets_var) ------------------------------------------------
@@ -123,6 +125,7 @@ class ModPackTab(TabService):
         if folder != self.get("project"):
             self.set(news=[])
         self.set(project=folder, proj_ver=self._dir_version(folder))
+        self._library_show()
 
     # -- hooks -------------------------------------------------------------
     def on_manufacturer(self, mfr):
@@ -138,11 +141,13 @@ class ModPackTab(TabService):
         # mod_transfer plugins, and pre-fills the destination when it does.
         if transfer:
             self._prefill_transfer_dst()
+        self._library_show()
 
     def on_show(self):
         # Tk _scan_assets_tab_by_name("Mod Pack") -> _prefill_transfer_dst
         self._bind_project_var()
         self._prefill_transfer_dst()
+        self._library_visit()
 
     def on_project(self, folder):
         self._bind_project_var()
@@ -171,6 +176,8 @@ class ModPackTab(TabService):
         self.set(running=bool(running))
 
     def on_close(self):
+        self._lib_closed = True
+        self.library_cancel()
         pending = self._transfer_img_probe_after
         self._transfer_img_probe_after = None
         if pending is not None:

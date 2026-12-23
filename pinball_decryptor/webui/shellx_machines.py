@@ -483,6 +483,8 @@ class MachinesMixin:
         self._mach_open = True
         if getattr(self, "_gs_open", False):
             self.getting_started_close()
+        if getattr(self, "_games_open", False):
+            self.games_close()
         self._machines_set()
         self._machines_refresh()
         # Simon (2026-12-13): the machines PAD can't read and the router, looked for once a session by itself

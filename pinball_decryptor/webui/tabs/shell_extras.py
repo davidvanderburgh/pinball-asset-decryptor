@@ -39,6 +39,7 @@ from ..shellx_olddistro import OldDistroMixin
 from ..shellx_machines import MachinesMixin
 from ..shellx_netlook import NetLookMixin
 from ..shellx_donations import DonationsMixin
+from ..shellx_games import GamesMixin
 from ..shellx_getting_started import GettingStartedMixin
 from ..shellx_projects import ProjectsMixin
 from ..shellx_report import ReportMixin
@@ -127,7 +128,7 @@ def _visuals():
 
 
 class ShellExtras(ProjectsMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDistroMixin, CardsMixin, ResetMixin, TeamMixin,
-                  DonationsMixin, ReportMixin, GettingStartedMixin, TabService):
+                  DonationsMixin, ReportMixin, GettingStartedMixin, GamesMixin, TabService):
     ns = "shellx"
     key = ""
     label = ""
@@ -141,7 +142,7 @@ class ShellExtras(ProjectsMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDist
         "set_update_check_running", "show_update_banner",
         "show_up_to_date_toast", "open_update_download_dialog",
         "apply_preview_features",
-        "note_card_written",
+        "note_card_written", "games_look", "games_add_file", "games_built",
     )
 
     def __init__(self, window):
@@ -203,6 +204,7 @@ class ShellExtras(ProjectsMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDist
         self._team_init()
         self._machines_init()
         self._gs_init()
+        self._games_init()
         self.set(update_state="", download=None, log_seed=None,
                  disk_badge="", picker=self._picker_cards(),
                  prereq_hints={}, platform=sys.platform,

@@ -1,0 +1,34 @@
+{
+  "format": 1,
+  "packs": [
+    {
+      "id": "free-play-tonight",
+      "name": "Free Play tonight",
+      "author": "PAD",
+      "maker": "stern",
+      "eras": [
+        "spike2"
+      ],
+      "match": [],
+      "games": "Stern Spike 2 games",
+      "about": "Adds a page to the attract show that tells your guests the game is on free play. It looks like an old dot-matrix display.",
+      "note": "Replaces any attract items already in the project. A card with attract items keeps its scores on the machine, so they do not go to Insider Connected. It does not turn free play on: that is a setting in the machine's own menu.",
+      "needs": [
+        "attract"
+      ],
+      "version": "1",
+      "added": "2026-12-22",
+      "pack": {
+        "url": "packs/free-play-tonight-1.zip",
+        "size": 56588,
+        "sha256": "ee722a200262d67d7f8ffd19b5656d0e914b4be2cf1932d0f86a1702463ac1ea"
+      },
+      "preview": {
+        "url": "previews/free-play-tonight.jpg",
+        "size": 62714,
+        "sha256": "58b87a44613b4a058d42f0aaa63f4222f57728c38cd4df12f95b71b5ce6a6603"
+      }
+    }
+  ],
+  "games": []
+}

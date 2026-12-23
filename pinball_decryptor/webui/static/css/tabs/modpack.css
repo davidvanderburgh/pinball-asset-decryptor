@@ -24,6 +24,23 @@
 .mp-action .stack { flex: 1 1 200px; }
 .mp-action .t { font-family: var(--cond); font-weight: 600; font-size: 15px; color: var(--ink); }
 
+/* PAD-2287: the shared packs, a picture beside its words; under it when narrow */
+.mp-libs { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); }
+.mp-lib { display: flex; flex-wrap: wrap; gap: 14px; padding: 12px; min-width: 0;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.mp-lpic { flex: 1 1 200px; align-self: flex-start; max-width: 260px; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden;
+  background: var(--bg-2); color: var(--ink-3); display: flex; align-items: center; justify-content: center; }
+.mp-lpic img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.mp-ltext { flex: 2 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.mp-lname { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.mp-lname b { font-family: var(--cond); font-weight: 600; font-size: 16px; color: var(--ink); }
+.mp-lfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  margin-top: auto; padding-top: 4px; }
+.mp-ljob { display: flex; align-items: center; gap: 10px; flex: 1 1 160px; }
+.mp-ljob .prog { flex: 1; }
+.mp-lib.other .mp-lpic { opacity: .6; }
+
 /* the two transfer routes */
 .mp-route { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 14px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--panel-2); min-width: 0; }

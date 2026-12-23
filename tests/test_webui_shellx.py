@@ -404,7 +404,7 @@ def test_discord_button_opens_the_pad_server(tmp_path, monkeypatch):
           / "shell.js").read_text(encoding="utf-8")
     top = js[js.index("function TopBar("):js.index("// ---", js.index("function TopBar("))]
     assert 'call("shellx.open_discord")' in top
-    assert 'aria-label="Join our Discord"' in top
+    assert ' label="Join our Discord"' in top
     assert "discord.gg" not in js
 
 

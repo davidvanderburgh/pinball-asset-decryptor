@@ -2528,6 +2528,13 @@ HELP_CONTENT = {
          "- Files swapped on the Partitions tab (like SternLogo.png) can't be applied: "
          "Import puts them in the project's **card_files** folder for one right-click "
          "**Replace** there."),
+        ("Mod library",
+         "Lists packs other owners made for your maker's games.\n\n"
+         "- **Install** downloads a pack and adds it to the open project. You see what "
+         "it changes before anything is written.\n"
+         "- **Share yours** opens the page that says what can be shared and where to "
+         "send your pack.\n"
+         "- Without internet, the last list is shown."),
         ("Port + build", [
             "Pick the new **stock card image** (the .raw straight from the manufacturer, "
             "no extracting by hand) and press **Port + build**: a new firmware, the "

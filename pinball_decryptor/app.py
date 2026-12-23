@@ -555,6 +555,7 @@ class App:
             on_back=self._on_back_to_picker,
             on_export=self._needs_whole_extract(self._start_export),
             on_import=self._needs_whole_extract(self._start_import),
+            on_import_file=self._needs_whole_extract(self._import_pack_file),
             on_transfer_mods=self._needs_whole_extract(self._start_transfer_mods),
             on_port_mods=self._needs_whole_extract(self._start_port_mods),
             on_whats_new=self._start_whats_new,
@@ -700,6 +701,8 @@ class App:
                 self.ctx.host.bring_to_front()
         except Exception:                               # noqa: BLE001
             pass
+        if path.lower().endswith(".padgame"):           # PAD-2287: a custom game's details, no image
+            return bool(self.window.games_add_file(path))
         from .webui import open_image as _oi
         mfr, game = _oi.detect(self._manufacturers, path)
         name = os.path.basename(path)
@@ -3150,6 +3153,7 @@ class App:
                                         if chain_send else None)
         # what _offer_bigger_card needs if this build is refused for room
         self._last_build_output = output_path
+        self._custom_game_build = (assets_dir, output_path)     # PAD-2287, for _job_done
         self._space_refusal = None
         self.pipeline = self._current_mfr.make_write_pipeline(
             original, assets_dir, output_path,
@@ -4032,6 +4036,18 @@ class App:
         if not zip_path:
             return
         self.window.remember_browse_dir("mod_pack", zip_path)
+        self._import_pack_file(zip_path)
+
+    def _import_pack_file(self, zip_path):
+        """Import the pack at *zip_path* (picked by hand, or brought by the
+        Mod library, PAD-2287) into the open project, asking first."""
+        if not self._current_mfr.capabilities.modpack:
+            return
+        assets_dir = self.window.write_assets_var.get().strip()
+        if not assets_dir or not os.path.isdir(assets_dir):
+            messagebox.showwarning("Missing Input",
+                "Select an assets folder on the Write tab first.")
+            return
 
         # Look inside the pack BEFORE asking, so the question can say what will
         # actually happen: a pack from another card matches almost nothing here,
@@ -4345,7 +4361,10 @@ class App:
                    plan.get("here_card") or "a different card", tail))
             return
         lines = ["Extract mod pack into:\n  %s\n" % assets_dir]
-        if not n_apply:
+        if not n_all:
+            # a pack of attract items or settings alone never had any
+            lines.append("The pack brings %s." % also)
+        elif not n_apply:
             lines.append("The pack holds no files for this extract.")
         elif n_apply == n_all:
             lines.append("%d file(s) will be imported. Existing files with "
@@ -4354,8 +4373,15 @@ class App:
             lines.append("%d of the pack's %d file(s) will be imported; "
                          "existing files with the same names will be "
                          "overwritten." % (n_apply, n_all))
-        if also:
+        if also and n_all:
             lines.append("It also brings %s." % also)
+        if extras.get("attract_items"):
+            # PAD-2287: a pack's attract items take the place of the project's
+            from .plugins.stern import attract_items
+            n_here = len(attract_items.load(assets_dir).items)
+            if n_here:
+                lines.append("They replace the %d attract item(s) this "
+                             "project has now." % n_here)
         for level, text in modpack.mismatch_lines(plan):
             if level == "warning":
                 lines.append(text)
@@ -4442,6 +4468,17 @@ class App:
                               "Partitions tab."
                               % (len(named),
                                  modpack.describe_card_files(named)))
+                attract_n = res["extras"].get("attract_items")
+                if attract_n:                       # PAD-2287
+                    extra += ("\n\nThe pack's attract items are in the "
+                              "project too. See them on the Attract tab.")
+                if not n and extra:
+                    # a pack of settings or attract items alone: no file to
+                    # count, no scan to wait for
+                    self.root.after(0, lambda: messagebox.showinfo(
+                        "Import Complete", extra.strip().replace(
+                            " too", "", 1)))
+                    return
                 self.root.after(0, lambda: messagebox.showinfo(
                     "Import Complete",
                     f"Imported {n} file(s)"
@@ -7038,6 +7075,7 @@ class App:
     def _job_done(self, success, summary):
         """A run ended: the taskbar button and the notice first (the dialogs of :meth:`_on_done` wait for a click), and a
         queued build goes on to the next one (PAD-2291)."""
+        self._name_custom_game(success)
         canceled = bool(getattr(self, "_cancel_requested", False))
         builds, jobs = getattr(self, "builds", None), getattr(self, "jobs", None)
         if builds is not None and builds.owns_run():
@@ -7051,6 +7089,22 @@ class App:
             jobs.finished(self._job_name(), success, canceled, summary,
                           time.time() - started if started else 0)
         self._on_done(success, summary)
+
+    def _name_custom_game(self, success):
+        """PAD-2287: a finished build of a project registered as a custom game carries its name, before
+        anything writes or sends it."""
+        built, self._custom_game_build = getattr(self, "_custom_game_build", None), None
+        if not built or not success:
+            return
+        folder, output = built
+        output = (getattr(getattr(self, "pipeline", None), "output_upd", None)
+                  or getattr(getattr(self, "pipeline", None), "output_fun_path", None) or output)
+        self._custom_game_last = (folder, output)
+        try:
+            self.window.games_built(folder, output)
+        except Exception:       # noqa: BLE001 - the build itself is fine
+            log.exception("could not name the build as a custom game")
+            self.window.append_log("PAD could not put the game's name on this build.", "error")
 
     def _on_done(self, success, summary):
         if not success:
@@ -7423,7 +7477,7 @@ class App:
                     address, image_path = chain_send
                     # PAD-2157: a Pinball Brothers build from a restore image names its update itself
                     # (a Barrels of Fun one its .fun)
-                    image_path = (getattr(self.pipeline, "output_upd", None)
+                    image_path = (getattr(getattr(self, "pipeline", None), "output_upd", None)
                                   or getattr(self.pipeline, "output_fun_path", None) or image_path)
                     self.window.append_log("Build complete — sending its changes to the machine...", "info")
                     self.root.after(0, lambda: self._start_send(image_path, address))

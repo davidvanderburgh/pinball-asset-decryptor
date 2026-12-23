@@ -25,6 +25,7 @@ from .. import compat
 from .. import write_scan
 from ..write_dialogs import DiagnoseDialog, FlashDialog, ImageInfo
 from ..write_queue import QueueMixin
+from ..shellx_games import look as look_for_game
 from .base import TabService, rpc
 
 log = logging.getLogger(__name__)
@@ -2626,6 +2627,7 @@ class WriteTab(QueueMixin, TabService):
         handed_in = ""
         if initial_image and os.path.isfile(initial_image):
             initial = initial_image
+            look_for_game(self.window, initial_image)
             # PAD-1514: an image double-clicked in Explorer, not a card the
             # Multi-boot tab made
             handed_in = "" if opened_file else "Multi-boot"

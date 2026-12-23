@@ -25,6 +25,10 @@ The **?** in the top bar opens the tips for the tab you are on.
   it in the emulator, moving mods to a new game version). **Getting started**
   in the top bar brings it back, and a tick on the page
   opens it at every start.
+- **To always see the names of the top bar's icons**, tick **Always show button
+  names in the top bar** under **Appearance** in the gear menu. Off by default:
+  a name slides out when you point at its icon. In a narrow window, names that
+  don't fit stay icons.
 - **To keep the top bar clean**, untick **Show Getting started in the top bar**
   on the page or under **Appearance** in the gear menu. **Getting started…** in
   the gear menu still opens the page.
@@ -749,6 +753,15 @@ A mod pack is a small zip of only your changed files, to share.
 - **Working files** (decrypted blobs, raw `.img`s) are left out, so a pack
   weighs what its assets weigh.
 
+### Mod library
+
+Lists packs other owners made for your maker's games. **Install** downloads
+one and adds it to the open project, after showing what it changes. See
+[Mod library](mod-library.md) for the rules and how to share yours.
+
+**Showcase** (the shelf icon at the top of the window) shows whole games people made: the ones you got, yours, and the ones
+their creators share. See [Showcase](showcase.md).
+
 ### Port + build
 
 Pick one or more stock card images (the .raw from the manufacturer: a new
@@ -902,7 +915,7 @@ about new releases.
 
 ## Report a problem
 
-**Report a problem** in the top bar (also ⚙ > **Report a problem…**, and a
+**Report a problem** (the flag in the top bar, also ⚙ > **Report a problem…**, and a
 link on every error box) sends what happened straight to the developer.
 Write what you did and what you expected; the app fills in the rest.
 

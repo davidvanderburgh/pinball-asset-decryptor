@@ -118,12 +118,12 @@ most often run into.
    put it in the machine. Keep a backup of the original first.
 
 The **?** button in the app opens tips for whichever tab you are on.
-Something wrong? **Report a problem** in the top bar sends the developer
+Something wrong? **Report a problem** (the flag in the top bar) sends the developer
 what happened, with the app's log and the card's details, after showing
 you exactly what goes. No email needed: the app tells you when a release
 addresses your report.
 
-Questions, or something to show off? The **Discord** button in the top bar
+Questions, or something to show off? The **Discord** icon in the top bar
 (also ⚙ > **Join our Discord**) opens the PAD Discord server.
 
 ## Documentation

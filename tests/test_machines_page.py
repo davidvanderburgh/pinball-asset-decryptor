@@ -95,8 +95,7 @@ def test_the_page_opens_from_the_top_bar_and_offers_what_remote_access_found(tmp
 
 def test_the_top_bar_has_the_button_and_the_picker_no_longer_carries_the_list():
     js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "shell.js").read_text(encoding="utf-8")
-    assert re.search(r'class=\$\{cx\("btn sm sx-mach-open sx-mach-lead", machOpen && "on"\)\}', js)
-    assert 'aria-label="My machines"' in js
+    assert '<${Fold} icon="sd" cls="sx-mach-open sx-mach-lead" text="My machines" label="My machines"' in js
     picker = js[js.index("function Picker("):js.index("function Picker(") + 2000]
     assert "MyMachines" not in picker
     # Simon (2026-12-13): a drop-down over the working view, the side tabs left usable
@@ -595,16 +594,16 @@ def test_my_machines_and_getting_started_are_sheets_that_close():
     assert 'call(machOpen ? "shellx.machines_close" : "shellx.machines_open")' in js
 
 
-def test_the_top_bar_shows_my_machines_by_the_project():
+def test_the_top_bar_starts_with_my_machines():
     """Simon (2026-12-13): "I struggle to 'see' the top menu ... I didn't even know My Machines existed": My machines
-    sits right after the project button (before the bar's gap), says how many machines are on, and a one-time hint
+    is the bar's first button (David, PAD-2287), shows that a machine is on, and a one-time hint
     points at it. The bar is tinted with the accent."""
     js = (ROOT / "pinball_decryptor" / "webui" / "static" / "js" / "shell.js").read_text(encoding="utf-8")
     bar = js[js.index("function TopBar("):js.index("// ------------------------------------------------------------------ rail")]
-    assert bar.index('aria-label="Project menu"') < bar.index('aria-label="My machines"') < bar.index('<span class="grow"></span>')
+    assert bar.index(' label="My machines"') < bar.index('aria-label="Project menu"') < bar.index('<span class="grow"></span>')
     assert 'nOn} on</span>' in bar and "Object.values(mm.online || {}).filter((v) => v === true)" in bar
-    # Report a problem, Discord and Donate stay as they were, on the right
-    for label in ('aria-label="Report a problem"', 'aria-label="Join our Discord"', 'aria-label="Donate to an animal shelter"'):
+    # Report a problem, Discord and Donate are on the right (PAD-2287: each an icon whose name slides out)
+    for label in (' label="Report a problem"', ' label="Join our Discord"', ' label="Donate to an animal shelter"'):
         assert bar.index('<span class="grow"></span>') < bar.index(label)
     assert 'const HINT_KEY = "pad.hint.mymachines"' in js and "MachHint.done()" in bar
     assert "${machOpen ? null : html`<${MachHint} />`}" in bar

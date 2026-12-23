@@ -45,6 +45,7 @@ from ..emulate_log import EmulateLogMixin
 from ..emulate_modestart import EmulateModeStartMixin
 from ..see_in_game import SeeInGameMixin
 from ..emulate_replay import MachineReplayMixin
+from ..shellx_games import look as look_for_game
 from .base import TabService, rpc
 from ...core import pad_temp
 
@@ -724,6 +725,7 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, See
     # the card path and what follows it
     # ------------------------------------------------------------------
     def _on_card_changed(self, *_a):
+        look_for_game(self.window, self.emulate_card_var.get())
         self.set(game=self._card_game())
         self._slots_paint()
         self._backup_kick()

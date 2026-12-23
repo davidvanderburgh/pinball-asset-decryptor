@@ -73,6 +73,13 @@ def cached(path):
     return None
 
 
+def forget(path):
+    """Drop the card's remembered hash: its bytes changed and its size and time did not."""
+    data = _load()
+    if data.pop(_key(path), None) is not None:
+        _save(data)
+
+
 def card_sha256(path, progress=None):
     """The sha256 of the whole file at *path* (hex), from the cache when the file is
     unchanged; ``None`` when it is not a readable regular file.  *progress(done, total)*

@@ -11,6 +11,14 @@ WRITE_PHASES = ["Detect", "Scan", "Repack", "Cleanup"]
 # GitHub repo for the unified app's auto-update check.
 GITHUB_REPO = "davidvanderburgh/pinball-asset-decryptor"
 
+# The Mod library (PAD-2287, core/mod_library.py): the list of shared mod
+# packs, a plain file in this repository.  PAD_LIBRARY_URL points the app at
+# another list (tests, a list being prepared); empty turns the library off.
+LIBRARY_URL = os.environ.get(
+    "PAD_LIBRARY_URL",
+    "https://raw.githubusercontent.com/%s/main/modlibrary/index.json"
+    % GITHUB_REPO)
+
 # The animal shelter donations total (PAD-754, core/donations.py): the
 # Cloudflare Worker in tools/donations_worker.  PAD_DONATIONS_URL points the
 # app elsewhere (tests, a staging copy); empty disables the network side and

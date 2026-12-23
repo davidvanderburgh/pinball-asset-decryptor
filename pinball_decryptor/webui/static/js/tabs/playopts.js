@@ -14,6 +14,7 @@ import { useNs } from "../core/store.js";
 import { goTo } from "../core/goto.js";
 import { SubHead, SubTiles } from "../core/subpages.js";
 import { HandicapLevelsDialog, CoopAwardsDialog, CoopCharsDialog } from "./modes_dialogs.js";
+import { CaptionWordsDialog } from "./caption_words.js";
 import { BattlePage } from "./battle_page.js";
 
 // the co-op dialogs' styles are the Modes tab's (Simon, 2026-12-02: they moved here from it)
@@ -51,7 +52,7 @@ const SUB_DOES = {
 
 function Overview({ p, s, setLevels }) {
   const subs = p.subs || [];
-  const rest = s.comp_shown || s.idle_shown || s.wqr_shown || s.cvd_shown || s.spk_shown;
+  const rest = s.comp_shown || s.idle_shown || s.wqr_shown || s.cvd_shown || s.spk_shown || s.cap_shown;
   return html`
     ${subs.length ? html`<${SubTiles} tab="playopts" subs=${subs} does=${SUB_DOES} />` : null}
     ${rest ? html`<div class="po-grid">
@@ -79,6 +80,14 @@ function Overview({ p, s, setLevels }) {
       ${s.spk_shown ? html`<${Option} goto="spoken_scores" title="Spoken scores" on=${s.spk_on} tip=${s.spk_tip}
           onChange=${(v) => call("modes.set_spoken_scores", v)}>
         <${Said} text=${s.spk_note} kind=${s.spk_note_kind} />
+      <//>` : null}
+      ${s.cap_shown ? html`<${Option} goto="captions" title="Captions" on=${s.cap_on} tip=${s.cap_tip}
+          onChange=${(v) => call("modes.set_captions", v)}>
+        <div class="row">
+          <${Said} text=${s.cap_note} kind=${s.cap_note_kind} />
+          ${s.cap_words ? html`<span class="grow"></span><${Button} size="sm" icon="list" onClick=${() => setLevels("words")}
+            title="Lists every callout with its words. Play one and correct what it says.">Check the words<//>` : null}
+        </div>
       <//>` : null}
     </div>` : null}
     ${!subs.length && (s.hand_shown || s.diff_shown) ? html`<div class="po-grid"><${HandicapCards} s=${s} setLevels=${setLevels} /></div>` : null}`;
@@ -463,7 +472,7 @@ export default function PlayOptionsTab() {
   const p = useNs("playopts");
   const s = useNs("modes");
   const [levels, setLevels] = useState(false);
-  const any = s.hand_shown || s.diff_shown || s.comp_shown || s.idle_shown || s.wqr_shown || s.cvd_shown || s.spk_shown || (p.subs || []).length;
+  const any = s.hand_shown || s.diff_shown || s.comp_shown || s.idle_shown || s.wqr_shown || s.cvd_shown || s.spk_shown || s.cap_shown || (p.subs || []).length;
   const sub = p.sub || "";
   const head = SUB_HEAD[sub];
   return html`<div class="page po-page">
@@ -480,6 +489,7 @@ export default function PlayOptionsTab() {
       : sub === "encounters" ? html`<${EncountersPage} p=${p} />`
       : sub === "flipper" ? html`<${FlipperPage} p=${p} />`
       : html`<${Overview} p=${p} s=${s} setLevels=${setLevels} />`}
-    ${levels ? html`<${HandicapLevelsDialog} s=${s} kind=${levels === "presets" ? "presets" : "levels"} onClose=${() => setLevels(false)} />` : null}
+    ${levels === "words" ? html`<${CaptionWordsDialog} onClose=${() => setLevels(false)} />`
+      : levels ? html`<${HandicapLevelsDialog} s=${s} kind=${levels === "presets" ? "presets" : "levels"} onClose=${() => setLevels(false)} />` : null}
   </div>`;
 }

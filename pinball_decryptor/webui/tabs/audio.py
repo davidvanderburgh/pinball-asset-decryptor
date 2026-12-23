@@ -6606,6 +6606,13 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             self.set_comment(new_rel, comment)
         return True
 
+    def words_typed(self, rel, text):
+        """PAD-2337: the words typed for sound *rel* in Play options' Captions list name it here too, as typing them
+        in Audio Properties would. Nothing when this tab has not listed the sound."""
+        if rel not in self._by_rel:
+            return False
+        return self._props_rename(rel, text, self._cats.get(rel) or "other") is not None
+
     def _props_rename(self, rel, text, new_cat):
         """:meth:`rename` without the comment: the sound's path after it, or
         None when it failed."""
@@ -7303,6 +7310,9 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
         if not renames or not self._scan_dir:
             return
         path = os.path.join(self._scan_dir, CALLOUTS_CSV)
+        if words:                                       # PAD-2337: typed now, so they are this recording's
+            from ...core import caption_words
+            caption_words.mark(self._scan_dir, [os.path.join(self._scan_dir, *r.split("/")) for r in words])
 
         def lost(rel, typed):
             parts = name_memory.split_decode_name(rel.rpartition("/")[2])

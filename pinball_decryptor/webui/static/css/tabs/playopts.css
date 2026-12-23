@@ -479,3 +479,14 @@ html.light .pm-new-back, html.light .pm-board .mm-pool .pm-new-back { color: #61
 .pm-gbox .seg { flex-wrap: wrap; max-width: 100%; }
 /* ... and the word fields that are not on the drawn screen are the page's own on the light theme */
 html.light .pm-hints .sm-input, html.light .pm-phrase-row .sm-input { color: var(--ink); background: var(--panel); }
+
+/* PAD-2337: Captions > Check the words */
+.cap-lead { margin: 0 0 8px; color: var(--ink-2); font-size: 13.5px; }
+.cap-list { margin-top: 10px; height: 52vh; overflow: auto; }
+.cap-row { display: flex; align-items: center; gap: 10px; padding: 5px 4px; border-bottom: 1px solid var(--line); }
+.cap-row input { flex: 1; min-width: 0; background: transparent; border: 1px solid transparent; border-radius: 6px;
+  color: var(--ink); font: inherit; font-size: 14px; padding: 5px 8px; }
+.cap-row input:hover, .cap-row input:focus { border-color: var(--line); background: var(--bg); }
+.cap-sec { width: 48px; text-align: right; font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+.cap-why { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+.cap-more { padding: 10px; text-align: center; }

@@ -166,3 +166,19 @@ Spike 2 needs: it reads the switch table). On the rig the left flipper button wa
 and nothing was said; the arming now hooks the edges as the handicaps do, and a hold the runtime sees outside attract
 says why it was not taken (the mode mask and in-game state).
 
+
+## Captions (PAD-2337)
+
+A callout's words on the game's screen while it plays. The words are the project's transcripts
+(`core/caption_words.py`), corrected in the app under the Captions option, and written to the card as `captions.cfg`
+(`plugins/stern/captions.py`): one line per recording, the recording's 8-byte key, its length and its words. The
+runtime learns which request was asked for in the `sound_worker` hook and which recording answered it in
+`sound_lookup` 1 to 5 ms later, so a sound with several takes shows the words of the take that played. It draws in a
+display-list triple of its own over the modes' one, so a mode's picture and a caption can be up together.
+
+* The service menu's CAPTIONS row turns it on and off while the game runs. It is Off by default.
+* A caption goes when the voice stops, whether the callout ran out or another one cut it. Two voices at once: the
+  newer one's words show. Words too long for two lines are shown a page at a time over the callout's length.
+* A sound the user replaced has no caption until its new words are known; the old words would be wrong.
+* mode.log says each one: `captions: shown | gone | replaced | next lines <key> request <n> <ms> "<words>"`.
+* Spike 2 only for now. Spike 3 needs the same two sound sites and an overlay list proven on its programs.

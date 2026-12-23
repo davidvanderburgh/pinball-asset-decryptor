@@ -1,0 +1,89 @@
+"""PAD-2337: the Captions option on Play options, its list of words, and its row on the Service menu tab.
+
+    python scripts/shot_pad2337.py <repo> <out dir> <project with callouts.csv> [--prefix before|after]
+
+Serves the app from <repo> on scratch settings with a copy of the project (its wavs are not needed) and shoots
+<prefix>_playopts.png, <prefix>_svcmenu.png and, where the app has it, <prefix>_words.png with a word search typed in."""
+import json
+import os
+import shutil
+import site
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import webui_shot  # noqa: E402
+
+CARD = r"D:\Pinball\images\Stern\spike2\godzilla_le-1_17_0_spike2.Release.8G.sdcard.raw"
+
+
+def main():
+    sys.stdout.reconfigure(errors="replace")
+    repo, out, src = (os.path.abspath(a) for a in sys.argv[1:4])
+    prefix = sys.argv[sys.argv.index("--prefix") + 1] if "--prefix" in sys.argv else "after"
+    scratch = tempfile.mkdtemp(prefix="pad2337-")
+    project = os.path.join(scratch, "Godzilla")
+    shutil.copytree(src, project)
+    settings = os.path.join(scratch, "settings.json")
+    with open(settings, "w", encoding="utf-8") as f:
+        json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern",
+                   "manufacturers": {"stern": {"extract_output": project, "write_assets": project, "extract_input": CARD}}}, f)
+    env = {"PYTHONPATH": site.getusersitepackages(), "PAD_TITLE_CACHE": os.path.join(scratch, "titles.json"),
+           "PYTHONUSERBASE": os.path.join(os.environ.get("APPDATA", ""), "Python")}
+    proc, url = webui_shot.start_server(
+        settings, scratch, app_cmd=[sys.executable, os.path.join(repo, "Pinball Asset Decryptor.pyw")], extra_env=env)
+    api = lambda m, *a: webui_shot.api(url, m, *a)                  # noqa: E731
+    from playwright.sync_api import sync_playwright
+    try:
+        with sync_playwright() as p:
+            page = p.chromium.launch(channel="msedge").new_page(viewport={"width": 1500, "height": 950})
+            page.set_default_timeout(15000)
+            page.on("pageerror", lambda e: print("PAGE ERROR", e))
+            page.add_init_script("try { localStorage.setItem('pad.log.open', '0');"
+                                 " localStorage.setItem('pad.colorbar.open', '0'); } catch (e) {}")
+            page.goto(url)
+            page.wait_for_function("window.__padReady === true", timeout=60000)
+            api("ui.pick_manufacturer", "stern")
+            time.sleep(1)
+            api("ui.set_era", "spike2")
+            time.sleep(2)
+
+            def tab(label):
+                page.locator(".rail > .item").filter(has=page.get_by_text(label, exact=True)).first.click()
+                time.sleep(1.5)
+                hint = page.locator(".sx-hint-x")
+                if hint.count():
+                    hint.first.click()
+
+            tab("Play options")
+            page.locator(".goto-spoken_scores").wait_for(timeout=60000)
+            opt = page.locator(".goto-captions")
+            (opt if opt.count() else page.locator(".goto-spoken_scores")).scroll_into_view_if_needed()
+            if opt.count() and not opt.locator("input[type=checkbox]").is_checked():
+                opt.locator("input[type=checkbox]").click()
+            page.mouse.move(900, 940)
+            time.sleep(1.5)
+            page.screenshot(path=os.path.join(out, prefix + "_playopts.png"))
+            if opt.count():
+                opt.get_by_role("button").click()
+                page.locator(".cap-row").first.wait_for()
+                page.locator(".modal input[type=text], .modal input[type=search]").first.fill("godzilla")
+                time.sleep(1)
+                page.screenshot(path=os.path.join(out, prefix + "_words.png"))
+                page.keyboard.press("Escape")
+                time.sleep(0.5)
+            tab("Service menu")
+            row = page.get_by_text("Captions" if opt.count() or prefix == "after" else "Spoken Scores", exact=True).first
+            row.wait_for(timeout=60000)
+            row.scroll_into_view_if_needed()
+            row.click()
+            time.sleep(2)
+            page.screenshot(path=os.path.join(out, prefix + "_svcmenu.png"))
+    finally:
+        proc.terminate()
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -1549,8 +1549,10 @@ def expand_image(path, target, log=None, cancel=None, epoch=None):
     """Grow the card image at *path* IN PLACE to Stern's *target* class
     (``"8G"`` / ``"16G"`` / ``"32G"``), or :data:`BIG`.  Returns True when it grew, False when it was
     that size or bigger already.  Raises :class:`CardSizeError` (and
-    :class:`Cancelled` when *cancel* says so); a failure before the partition
-    table is rewritten leaves the card as it was.  *epoch*: see
+    :class:`Cancelled` when *cancel* says so).  A failure before the partition
+    table is rewritten leaves the card as it was, unless it grows by less than
+    the settings and log partitions take: their new place then overlaps the old
+    one, and the image has to be thrown away.  *epoch*: see
     :meth:`_E2fs.grow`."""
     log = log or (lambda *a, **k: None)
     cancel = cancel or (lambda: False)

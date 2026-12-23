@@ -861,6 +861,12 @@ int pm_roster_claim(unsigned slot, int (*on_pick)(unsigned slot))
 void pm_roster_release(unsigned slot) { if (slot < 16) roster_fn[slot] = 0; }
 void pm_roster_over(int won) { printf("%6lu ROSTER OVER %s\n", now_ms, won ? "WON" : "lost"); }
 void pm_roster_done(void) { pm_roster_over(0); }
+/* PAD-2293: a finished run, as the mode boards would note it */
+int pm_board_result(const char *mode, unsigned player, long long points, int won, unsigned seconds)
+{
+    printf("%6lu BOARD %s player %u: %lld%s in %us\n", now_ms, mode, player, points, won ? " WON" : "", seconds);
+    return 0;
+}
 int pm_roster_callout(unsigned slot, unsigned id) { (void)id; return slot < 7 && roster_fn[slot]; }
 /* PAD-707: new monsters on the selection screen; `pickmore <name>` is the player picking that monster on
  * the list's own screen (its on_pick called as the runtime's menu calls it) */

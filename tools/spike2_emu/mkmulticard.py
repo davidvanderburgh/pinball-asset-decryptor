@@ -7039,7 +7039,9 @@ def _update_locked(a, ts, card, dry):
         newplan = make_plan(sources[0], sources[1:], "multi", multi_sectors=plan.multi_part.count,
                             multi_subdirs=["img%d" % i for i in range(1, len(sources))])
     versions = plan_identities(newplan, progress=None)
-    report_versions(versions, a.allow_version_mismatch)
+    # a dry run only measures, and a card that already mixes versions was accepted when it was built:
+    # the question is for the update that brings the first mix in
+    report_versions(versions, a.allow_version_mismatch or a.dry_run or mixes_versions(card_identities(card, plan)))
     # PAD-226: the images' own modes follow the new list - when every source is here to read
     # them; otherwise the card's sets are left exactly as they are, and that is said
     if all(source_exists(p) for p in sources):
@@ -8970,6 +8972,15 @@ def report_versions(recs, allow=False):
     return found
 
 
+VERSION_GATES = ("title_mismatch", "version_only", "node_fw_mismatch")
+
+
+def mixes_versions(recs):
+    """True when these images are not the same game code: what :func:`check_versions` refuses."""
+    findings = version_findings(recs)
+    return any(findings[k] for k in VERSION_GATES)
+
+
 def check_versions(recs, allow=False, flag="--allow-version-mismatch"):
     """Refuse a card whose images are not the same game code, unless `allow`.  A refusal you can
     override IS the loud warning, so the message says what it costs and how to fix it.  ->
@@ -8977,7 +8988,7 @@ def check_versions(recs, allow=False, flag="--allow-version-mismatch"):
     findings = version_findings(recs)
     # one paragraph each, loudest first: a different TITLE, then a different VERSION, then a
     # different NODE FIRMWARE set (which can be the only difference)
-    bad = [findings[k] for k in ("title_mismatch", "version_only", "node_fw_mismatch") if findings[k]]
+    bad = [findings[k] for k in VERSION_GATES if findings[k]]
     if not bad or allow:
         return findings
     rows = "\n".join(
@@ -10334,6 +10345,15 @@ def selftest(d, selector_file=None):
     print("== update: nothing changed -> nothing written")
     ok &= main(["update", "--card", out3, "--selector-dir", sel, "--dry-run"]) == 0
     ok &= main(["update", "--card", out3, "--selector-dir", sel]) == 0
+    print("== update: the first mix of game versions is a question, and nothing is written before the answer")
+    out3b = os.path.join(d, "same_versions.img")
+    ok &= main(["build", "--primary", V[0], "--extra", V[1], "--out", out3b, "--selector-dir", sel]) == 0
+    swap = ["update", "--card", out3b, "--selector-dir", sel, "--primary", V[0], "--extra", V[2]]
+    before3b = md5_file(out3b)
+    ok &= main(swap + ["--dry-run"]) == 0                  # it measures; it does not ask
+    ok &= main(swap) == 2 and md5_file(out3b) == before3b
+    ok &= main(swap + ["--allow-version-mismatch"]) == 0
+    os.unlink(out3b)
     print("== update: one file changed in the extra's source -> only that file written")
     v2 = V[2]
     _t, st2, cnt2 = Geometry.from_file(v2).part(3)

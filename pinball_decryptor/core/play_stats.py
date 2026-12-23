@@ -376,6 +376,33 @@ def _keep(mid, path, recs):
         lock.release()
 
 
+# ---- the playfield picture ---------------------------------------------------------------------------------------
+
+@functools.lru_cache(maxsize=4)
+def _kept_picture(path, _when):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def picture(title):
+    """*title*'s playfield with where its switches are (``machine_health.playfield``) or None: the copy this computer
+    kept, else the emulator's, which it makes when it runs the title and which is kept from then on."""
+    from . import game_timeline, machine_health
+    path = game_timeline._names_file(title)[:-len(".json")] + ".playfield.json"
+    try:
+        return _kept_picture(path, os.path.getmtime(path))
+    except (OSError, ValueError):
+        pass
+    pic = machine_health.playfield(game_timeline.tables_for(title))
+    if pic:
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            write_text_atomic(path, json.dumps(pic))
+        except OSError:
+            pass
+    return pic
+
+
 # ---- the page ----------------------------------------------------------------------------------------------------
 
 def _file_of(chain, start):

@@ -1,0 +1,288 @@
+"""PAD-2341: play statistics - shots made and missed, game and ball lengths, scores, from the recorded games."""
+import json
+import os
+import struct
+import time
+
+import pytest
+
+from pinball_decryptor.core import flight_record as F
+from pinball_decryptor.core import game_timeline as T
+from pinball_decryptor.core import machine_history as MH
+from pinball_decryptor.core import play_stats as P
+
+START = 1796176100
+NAMES = {(8, 1): 'Left Ramp Enter', (8, 2): 'Left Ramp Exit', (8, 3): 'Left Orbit Spinner', (8, 4): 'Center Scoop',
+         (9, 1): 'Left Slingshot', (9, 2): 'Right Outlane', (9, 3): 'Left Flipper EOS'}
+ENTER, MADE, SPIN, SCOOP, SLING, EOS = (8, 1), (8, 2), (8, 3), (8, 4), (9, 1), (9, 3)
+
+
+def rec(ms, kind, node=0, rid=0, a=0, b=0):
+    return struct.pack('<IBBHII', ms, kind, node, rid, a, b)
+
+
+def head(kind=F.SESSION, start=START, title='godzilla_le'):
+    out = rec(0, kind, F.FORMAT, 0, F.MAGIC, start)
+    path = '/games/%s/game' % title
+    for i in range(0, len(path), 8):
+        a, b = struct.unpack('<II', path[i:i + 8].encode().ljust(8, b'\0'))
+        out += rec(0, F.TEXT, ord('E'), i // 8, a, b)
+    return out
+
+
+def hit(at, *times):
+    """The switch closes (low, no switch map) at each time and opens 20 ms on."""
+    return b''.join(rec(t, F.SWITCH, at[0], at[1], 0) + rec(t + 20, F.SWITCH, at[0], at[1], 1) for t in times)
+
+
+def mark(ms, what, a=0):
+    return rec(ms, F.MARK, what, 0, a, ms)
+
+
+def game(lo, body, hi=None, scores=(1000,), ball_ends=((1, 60000),), unix=None):
+    out = mark(lo, F.MARK_GAME_START, unix or START + lo // 1000) + mark(lo + 10, F.MARK_BALL_START, 1) + body
+    for player, ms in ball_ends:
+        out += mark(ms, F.MARK_BALL_END, player)
+    for i, v in enumerate(scores):
+        out += rec(hi or lo + 1, F.SCORE, i + 1, 0, v & 0xffffffff, v >> 32)
+    return out + (mark(hi, F.MARK_GAME_OVER) if hi else b'')
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    monkeypatch.setattr(MH, 'root', lambda: str(tmp_path))
+    monkeypatch.setattr(P, 'switch_names', lambda title: dict(NAMES))
+    d = tmp_path / 'id-test'
+    d.mkdir()
+
+    def put(blob, start=START, n=1):
+        name = '%d-%03d.rec' % (start, n)
+        (d / name).write_bytes(blob)
+        return name
+    put.dir = d
+    return put
+
+
+def shot(page, name):
+    return next(s for s in page['shots'] if s['name'] == name)
+
+
+# ---- which switches are shots -----------------------------------------------------------------------------------
+
+def test_an_entrance_and_an_exit_make_one_shot_and_the_rest_cannot_be_missed():
+    shots = {s['name']: s for s in P.shot_map(NAMES)}
+    assert set(shots) == {'Left Ramp', 'Left Orbit Spinner', 'Center Scoop'}       # no sling, outlane or EOS
+    assert (shots['Left Ramp']['enter'], shots['Left Ramp']['made']) == (ENTER, MADE)
+    assert shots['Center Scoop']['enter'] is None and shots['Left Orbit Spinner']['spinner']
+
+
+def test_every_shipped_title_has_shots_with_names_of_their_own():
+    titles = P._shipped()
+    assert len(titles) > 30
+    for title in titles:
+        shots = P.shot_map(P.switch_names(title))
+        assert len(shots) >= 5, title
+        assert len({s['name'] for s in shots}) == len(shots), title
+        used = [k for s in shots for k in (s['made'], s['enter']) if k]
+        assert len(set(used)) == len(used), title                                  # no switch in two shots
+
+
+# ---- counting ---------------------------------------------------------------------------------------------------
+
+def test_a_bouncing_switch_is_one_visit():
+    assert P.visits([100, 500, 1400, 2400, 2500]) == [(100, 1400), (2400, 2500)]
+
+
+@pytest.mark.parametrize('enter, made, missed', [
+    ([1000], [2000], 0),                 # up the ramp
+    ([1000], [], 1),                     # not far enough
+    ([1000], [4500], 1),                 # made far too late: another ball
+    ([1000, 3000], [4500], 1),           # a miss, then a hit straight after it
+    ([1000, 2100], [2000, 3100], 0),     # two balls up one ramp
+    ([2000], [1500], 0),                 # round the loop backwards: made first, out by the entrance
+    ([5000], [1500], 1),                 # that ball was long gone
+])
+def test_entrances_and_made_visits_are_matched_one_to_one(enter, made, missed):
+    assert len(P.match(P.visits(enter), P.visits(made))) == missed
+
+
+def test_a_machines_games_add_up(store):
+    ball = hit(ENTER, 5000) + hit(MADE, 6000) + hit(ENTER, 20000) + hit(SCOOP, 30000, 30300) + hit(SLING, 31000)
+    ball += hit(SPIN, *range(40000, 41000, 100)) + hit(EOS, 45000)
+    name = store(head() + hit(SCOOP, 100) + game(1000, ball, hi=91000, scores=(5000000000, 7),
+                                                 ball_ends=((1, 61000), (2, 91000))))
+    page = P.page_state('id-test')
+    ramp, scoop, spin = shot(page, 'Left Ramp'), shot(page, 'Center Scoop'), shot(page, 'Left Orbit Spinner')
+    assert (ramp['made'], ramp['missed'], ramp['rate']) == (1, 1, 50)
+    assert (scoop['made'], scoop['missed'], scoop['rate']) == (1, None, None)      # the hit before the game is out
+    assert (spin['made'], spin['spins']) == (1, 10)
+    assert (page['games'], page['unfinished'], page['balls'], page['game_s']) == (1, 0, 2, 90)
+    assert page['ball_s'] == pytest.approx((59.99 + 30) / 2) and page['best'] == 5000000000
+    (g,) = page['trend']
+    assert g['scores'] == [5000000000, 7] and g['file'] == name
+    assert 'Left Slingshot' in [h['name'] for h in page['hits']]                   # on the picture, not a shot
+    assert not [h for h in page['hits'] if 'EOS' in h['name'].upper()]
+
+
+def test_a_game_cut_short_counts_its_shots_but_not_its_length(store):
+    store(head() + game(1000, hit(MADE, 5000), hi=61000))
+    store(head(start=START + 500) + game(1000, hit(MADE, 5000), ball_ends=()) + rec(9000, F.SWITCH, 1, 1, 1),
+          START + 500)
+    page = P.page_state('id-test')
+    assert (page['games'], page['unfinished'], page['game_s']) == (2, 1, 60)
+    assert shot(page, 'Left Ramp')['made'] == 2
+
+
+def test_a_game_split_over_two_files_is_one_game(store):
+    whole = head() + game(1000, hit(ENTER, 5000), ball_ends=())
+    store(whole)
+    store(head(F.SESSION_CONT) + hit(MADE, 6000) + mark(60000, F.MARK_BALL_END, 1) + mark(61000, F.MARK_GAME_OVER),
+          START + 5, 2)
+    page = P.page_state('id-test')
+    assert (page['games'], page['unfinished'], page['game_s']) == (1, 0, 60)
+    assert (shot(page, 'Left Ramp')['made'], shot(page, 'Left Ramp')['missed']) == (1, 0)
+
+
+def test_many_games_of_one_run_each_open_their_own(store, monkeypatch):
+    """The machine keeps one file a game; a later one carries the same run on."""
+    first = store(head() + game(1000, hit(MADE, 5000), hi=61000))
+    second = store(head(F.SESSION_CONT) + game(101000, hit(MADE, 105000, 109000), hi=171000,
+                                               ball_ends=((1, 161000),)), START + 101, 2)
+    page = P.page_state('id-test')
+    assert [g['file'] for g in page['trend']] == [first, second]
+    b = T.from_history('id-test', second, str(store.dir))
+    found = T.games(b)
+    key = T.key_of_file(found, second)
+    assert next(g for g in found if g['key'] == key)['started'] == START + 101
+    assert T.key_of_file([], second) == '' and T.key_of_file(found, 'x.zip') == ''
+
+
+def test_without_switch_names_every_switch_is_listed_by_its_board(store, monkeypatch):
+    monkeypatch.setattr(P, 'switch_names', lambda title: {})
+    store(head(title='newgame_le') + game(1000, hit(ENTER, 5000), hi=61000))
+    page = P.page_state('id-test')
+    (s,) = page['shots']
+    assert not page['named'] and s['made'] == 1 and s['missed'] is None and s['name'].endswith('bit 1')
+
+
+def test_a_months_games_and_the_last_ten(store):
+    for i in range(12):
+        at = START + i * 86400 * 5
+        store(head(start=at) + game(1000, hit(MADE, 5000), hi=61000, unix=at), at)
+    now = START + 11 * 86400 * 5 + 60
+    assert P.page_state('id-test', now=now)['games'] == 12
+    assert P.page_state('id-test', span='ten', now=now)['games'] == 10
+    assert P.page_state('id-test', span='month', now=now)['games'] == 6
+
+
+def test_two_titles_on_one_machine_are_kept_apart(store):
+    store(head() + game(1000, b'', hi=61000))
+    store(head(start=START + 900, title='jaws_le') + game(1000, b'', hi=31000, unix=START + 901), START + 900)
+    page = P.page_state('id-test')
+    assert (page['title'], page['titles'], page['games']) == ('jaws_le', ['godzilla_le', 'jaws_le'], 1)
+    assert P.page_state('id-test', 'godzilla_le')['game_s'] == 60
+    assert P.page_state('id-test', 'gone')['title'] == 'jaws_le'
+
+
+# ---- the kept counts --------------------------------------------------------------------------------------------
+
+def test_a_counted_game_is_not_read_again_until_something_changes(store, monkeypatch):
+    store(head() + game(1000, hit(MADE, 5000), hi=61000))
+    read, count = [], P._count_chain
+    monkeypatch.setattr(P, '_count_chain', lambda *a: read.append(1) or count(*a))
+    want = P.page_state('id-test')
+    assert P.page_state('id-test') == want and len(read) == 1
+    store(head(start=START + 900) + game(1000, hit(MADE, 5000), hi=61000), START + 900)
+    assert P.page_state('id-test')['games'] == 2 and len(read) == 2                # only the new one
+    monkeypatch.setattr(P, 'VERSION', P.VERSION + 1)
+    P.page_state('id-test')
+    assert len(read) == 4
+    monkeypatch.setattr(P, 'switch_names', lambda title: {MADE: 'Other Ramp Exit'})
+    assert shot(P.page_state('id-test'), 'Other Ramp')['made'] == 2 and len(read) == 6
+    (store.dir / P.CACHE).write_text('{broken', encoding='utf-8')
+    assert P.page_state('id-test')['games'] == 2
+
+
+def test_a_deleted_recording_leaves_the_counts(store):
+    a = store(head() + game(1000, b'', hi=61000))
+    store(head(start=START + 900) + game(1000, b'', hi=61000), START + 900)
+    assert P.page_state('id-test')['games'] == 2
+    os.remove(store.dir / a)
+    assert P.page_state('id-test')['games'] == 1
+    assert len(json.loads((store.dir / P.CACHE).read_text(encoding='utf-8'))['recordings']) == 1
+
+
+def test_a_long_history_fills_in_newest_first(store):
+    for i in range(6):
+        store(head(start=START + i * 900) + game(1000, b'', hi=61000, unix=START + i * 900), START + i * 900)
+    clock = iter(range(1000))
+    real, P.time.monotonic = P.time.monotonic, lambda: next(clock)
+    try:
+        got = P.page_state('id-test', within=2.5)
+    finally:
+        P.time.monotonic = real
+    assert 0 < got['games'] < 6 and got['games'] + got['left'] == 6
+    assert got['trend'][-1]['start'] == START + 5 * 900
+    done = P.page_state('id-test', within=60)
+    assert (done['games'], done['left']) == (6, 0)
+
+
+def test_no_history_is_an_empty_page(store):
+    page = P.page_state('id-nobody')
+    assert (page['games'], page['shots'], page['trend'], page['game_s'], page['left']) == (0, [], [], None, 0)
+    assert not os.path.exists(store.dir.parent / 'id-nobody')
+
+
+def test_removing_the_history_removes_the_counts(store):
+    store(head() + game(1000, b'', hi=61000))
+    P.page_state('id-test')
+    assert (store.dir / P.CACHE).is_file()
+    MH.wipe(mid='id-test')
+    assert not (store.dir / P.CACHE).exists()
+
+
+# ---- the page ---------------------------------------------------------------------------------------------------
+
+def test_the_page_opens_picks_and_closes(store, tmp_path, monkeypatch):
+    from tests.webui_harness import web_app
+    at = '192.168.1.77'
+    mid = MH.id_for_address(at)
+    os.rename(store.dir, tmp_path / mid)
+    (tmp_path / mid / ('%d-001.rec' % START)).write_bytes(head() + game(1000, hit(MADE, 5000), hi=61000))
+    monkeypatch.setattr(P, 'picture', lambda title: None)
+    with web_app(tmp_path / 'a', mfr='stern') as w:
+        net = w.window.service('network')
+
+        def until(ok):
+            end = time.time() + 10
+            while time.time() < end:
+                w.drain()
+                ps = net.get('ps')
+                if ok(ps):
+                    return ps
+                time.sleep(.02)
+            raise AssertionError(net.get('ps'))
+        w.run(lambda: net.set(address=''))
+        w.drain()
+        assert w.call('network.stats_open') is False
+        w.run(lambda: net.set(address=at))
+        w.drain()
+        assert w.call('network.stats_open') is True
+        ps = until(lambda s: s and s.get('page') and not s['busy'])
+        assert ps['open'] and ps['page']['games'] == 1 and ps['page']['title'] == 'godzilla_le'
+        assert w.call('network.stats_pick', 'godzilla_le', 'ten') is True
+        until(lambda s: s['page']['span'] == 'ten' and not s['busy'])
+        # closed while it still reads: the answer that comes late does not open it again
+        go, was = [], P.page_state
+
+        def slow(*a, **k):
+            while not go:
+                time.sleep(.01)
+            return was(*a, **k)
+        monkeypatch.setattr(P, 'page_state', slow)
+        assert w.call('network.stats_pick', '', 'all') is True
+        assert w.call('network.stats_close') is True
+        go.append(1)
+        time.sleep(.3)
+        w.drain()
+        assert net.get('ps') is None and w.call('network.stats_pick', '', 'all') is False

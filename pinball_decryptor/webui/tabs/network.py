@@ -1896,6 +1896,8 @@ class NetworkTab(BoardsCard, TabService):
     # ------------------------------------------------------------------ PAD-1792: a recorded game as a timeline
     # core/game_timeline.py reads a game from this computer's copy of the history or from a logs zip; the page
     # (static/js/tabs/game_timeline.js) draws it. ``tl``: {open, games, sel, page, busy, why, focus}
+    _tl_asked = _ps_asked = None
+
     def _tl_set(self, **kw):
         tl = dict(self.get('tl') or {})
         tl.update(kw)
@@ -1907,6 +1909,7 @@ class NetworkTab(BoardsCard, TabService):
         from ...core import game_timeline as T
         self._tl_bundle = None
         self._tl = None
+        self._tl_asked = asked = object()                # a page closed, or another opened, while this reads
         self._tl_set(open=True, games=[], sel='', page=None, busy=True, why='Reading the game…', focus=focus or '')
 
         def run():
@@ -1918,7 +1921,7 @@ class NetworkTab(BoardsCard, TabService):
                 b, gl, why = None, [], str(e)
             except Exception as e:                      # noqa: BLE001 - said, never raised into the UI
                 b, gl, why = None, [], "Couldn't read the game: %s" % e
-            self.ctx.loop.post(lambda: self._tl_read(b, gl, why, want))
+            self.ctx.loop.post(lambda: self._tl_asked is asked and self._tl_read(b, gl, why, want))
         threading.Thread(target=run, daemon=True, name='pad-game-timeline').start()
         return True
 
@@ -1928,8 +1931,8 @@ class NetworkTab(BoardsCard, TabService):
         if gl:
             key = gl[-1]['key']
             if want and bundle is not None and want in bundle.history:
-                # the history file's own game is in its first session
-                key = next((g['key'] for g in gl if g['key'].startswith('f0.')), key)
+                from ...core import game_timeline as T
+                key = T.key_of_file(gl, want) or key
             self.timeline_pick(key)
 
     @rpc
@@ -2027,7 +2030,55 @@ class NetworkTab(BoardsCard, TabService):
     def timeline_close(self):
         self._tl_bundle = None
         self._tl = None
+        self._tl_asked = None
         self.set(tl=None)
+        return True
+
+    # ------------------------------------------------------------------ PAD-2341: the machine's play statistics
+    # core/play_stats.py counts the recorded games; the page (static/js/tabs/play_stats.js) draws them. ``ps``:
+    # {open, busy, why, page, pic}
+    def _ps_set(self, asked, **kw):
+        if self._ps_asked is asked:
+            self.set(ps=dict(self.get('ps') or {}, **kw))
+
+    def _ps_load(self, title='', span='all'):
+        from ...core import machine_history, play_stats as P
+        mid = machine_history.id_for_address(self.get('address'))
+        self._ps_asked = asked = object()                # a later pick, or the page closed, drops this one's answer
+        self._ps_set(asked, open=True, busy=True, why='')
+
+        def run():
+            def say(**kw):
+                self.ctx.loop.post(lambda: self._ps_set(asked, **kw))
+            try:
+                while self._ps_asked is asked:
+                    page = P.page_state(mid, title, span, within=1.0)
+                    say(page=page, busy=bool(page['left']))
+                    if not page['left']:
+                        break
+                if self._ps_asked is asked and page['title']:
+                    say(pic=P.picture(page['title']))
+            except Exception as e:                      # noqa: BLE001 - said, never raised into the UI
+                say(busy=False, why="Couldn't count the games: %s" % e)
+        threading.Thread(target=run, daemon=True, name='pad-play-stats').start()
+        return True
+
+    @rpc
+    def stats_open(self):
+        """Open the play statistics of the picked machine (this computer's copy of its games)."""
+        if not self.get('address'):
+            return False
+        self.set(ps=None)
+        return self._ps_load()
+
+    @rpc
+    def stats_pick(self, title, span):
+        return bool((self.get('ps') or {}).get('open')) and self._ps_load(title or '', span or 'all')
+
+    @rpc
+    def stats_close(self):
+        self._ps_asked = None
+        self.set(ps=None)
         return True
 
     def _care_progress(self, i, n, what):

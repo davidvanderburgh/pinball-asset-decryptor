@@ -68,6 +68,7 @@ def main():
             time.sleep(1.5)
             title = page.locator(".lbl", has_text="Game history").first
             title.scroll_into_view_if_needed()
+            page.get_by_role("button", name="Collect now").first.scroll_into_view_if_needed()
             time.sleep(.5)
             page.screenshot(path=name("network_history"))
             button = page.get_by_role("button", name="Play statistics")

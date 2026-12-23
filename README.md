@@ -34,7 +34,8 @@ Like PAD? A ⭐ star [on GitHub](https://github.com/davidvanderburgh/pinball-ass
   French, Spanish or Italian.
 - **Build** a new card image or update with your changes, or write them
   straight onto the SD card or SSD.
-- **Share** your changes as a small mod pack, or apply someone else's.
+- **Share** your changes as a small mod pack, apply someone else's,
+  or compare two projects and merge changes from one into the other.
 - **Emulate** the game on your PC to see and hear your changes before they
   go near the machine.
 - **Play in Visual Pinball** (Windows, **no longer developed**): the Stern

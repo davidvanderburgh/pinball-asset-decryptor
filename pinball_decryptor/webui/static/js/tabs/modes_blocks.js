@@ -26,6 +26,7 @@ import { LINE, LINE_EMPTY, ROOM_MIN, roomFor, makeAim, aimY, landPath, lift, pop
 import { PlayButton } from "./modes_dialogs.js";
 import { useShowNumber } from "./modes_shownum.js";   // PAD-1475 reopened
 import { paletteTip, paletteHelp } from "./modes_palette_help.js";   // PAD-2195: a tooltip of its own for each block
+import { WatchStrip, VarNow, TimerNow, useWatching } from "./modes_watch.js";   // PAD-2338
 import { onBits, bitTruth, pickTruth } from "./modes_views.js";   // PAD-2267: a check of bits is true or false
 
 const WHEN = [["any", "any time"], ["idle", "while it is not running"], ["running", "while it runs"]];
@@ -113,6 +114,7 @@ const TIP = {
   start: "The number this variable starts at, and goes back to at each reset. Empty: 0.",
   sharedStart: "The number this variable starts at, and goes back to at each reset. Set it in one mode and leave it empty in the others: an empty one uses that mode's number. Empty in all of them: 0.",
   shared: "Shared with the other modes: every mode with a variable of this name reads and writes the same number, so one mode can be lit by what another did (played it, won it). It resets each ball or each game.",
+  varNow: "This variable's value in the running game, for the player who is up.",
   varUsed: "Your other blocks modes with a variable of the same name, shared or not. They use one number only when it is shared in both modes.",
   timers: "A timer counts down in milliseconds, apart from the mode's clock: start it from a block (any value, so a window can get shorter), and a When it runs out script runs the moment it does. A ball ending stops every timer.",
   timerStart: "Starts the timer (again, if it runs) at this many milliseconds: 1000 = one second. Any value: a variable makes a window that shrinks.",
@@ -1749,7 +1751,8 @@ function VarTable({ vars, jjp, ed }) {
   const [widths, setWidths] = useState(() => readKept(VAR_COLS) || {});
   const [picked, setPicked] = useState(() => readKept(VAR_SORT));
   // parity: JJP modes cannot share a variable, so a name used in another mode is never the same number
-  const cols = [["name", "Name", "minmax(120px, 1.2fr)"], ["reset", "Reset", "minmax(110px, 1fr)"],
+  const watching = useWatching();   // PAD-2338
+  const cols = [["name", "Name", "minmax(120px, 1.2fr)"], ...(watching ? [["now", "Now", "88px", TIP.varNow]] : []), ["reset", "Reset", "minmax(110px, 1fr)"],
     ["start", "Starts at", "88px", jjp ? TIP.start : TIP.sharedStart],
     ...(jjp ? [] : [["shared", "Shared", "76px", TIP.shared], ["used", "Also in", "minmax(110px, 1.2fr)", TIP.varUsed]])];
   const resets = (v) => (jjp ? JJP_RESETS : v.shared ? SHARED_RESETS : RESETS);
@@ -1791,14 +1794,15 @@ function VarTable({ vars, jjp, ed }) {
   };
   return html`<div class="bk-vt">
     <div class="bk-vt-head" ref=${head} style=${"grid-template-columns:" + template}>
-      ${cols.map(([k, label, , t], i) => html`<span key=${k} class="c"><button type="button" ...${tip((t ? t + " " : "") + (by && by.key === k && by.desc !== (k === "shared")
-        ? "Click for the order they were added in." : "Click to sort by this."))} onClick=${() => sortBy(k)}>${label}${by && by.key === k ? (by.desc ? " ▼" : " ▲") : ""}</button>${i < last
+      ${cols.map(([k, label, , t], i) => html`<span key=${k} class="c">${k === "now" ? html`<span ...${tip(t)}>${label}</span>` : html`<button type="button" ...${tip((t ? t + " " : "") + (by && by.key === k && by.desc !== (k === "shared")
+        ? "Click for the order they were added in." : "Click to sort by this."))} onClick=${() => sortBy(k)}>${label}${by && by.key === k ? (by.desc ? " ▼" : " ▲") : ""}</button>`}${i < last
         ? html`<span class="col-grip" aria-hidden="true" onMouseDown=${(e) => drag(e, i)}></span>` : null}</span>`)}
     </div>
     ${order.map((i) => {
       const v = vars[i], uses = usesOf(v);
       return html`<div class="bk-vt-row" key=${i} style=${"grid-template-columns:" + template}>
         <${Field} sm width="100%" value=${v.name} maxLength=${24} onChange=${(t) => ed.renameVar(i, t)} title="Its name" />
+        ${watching ? html`<${VarNow} name=${v.name} />` : null}
         <${Select} sm width="100%" value=${resetOf(v)} options=${resets(v).map(([value, label]) => ({ value, label }))}
           onChange=${(r) => ed.set(["vars", i, "reset"], r)} />
         <span><${Num} value=${v.start} placeholder=${v.shared ? "" : "0"} title=${v.shared ? TIP.sharedStart : TIP.start}
@@ -1865,6 +1869,7 @@ export function Timers({ prog, ed }) {
     <span class="lbl" ...${tip(TIP.timers)}>Timers</span>
     ${timers.map((t, i) => html`<span class="bk-varbox timer" key=${i}>
       <${Field} sm width=${210} value=${t.name} maxLength=${24} onChange=${(name) => ed.renameTimer(i, name)} title="Its name" />
+      <${TimerNow} name=${t.name} />
       <${X} title="Take this timer out" onClick=${() => ed.edit((d) => { d.timers.splice(i, 1); })} />
     </span>`)}
     <${Button} size="sm" kind="ghost" icon="plus" onClick=${add}>Timer<//>
@@ -2288,6 +2293,7 @@ export function BlocksEditor({ s, c, pg }) {
     <${Workspace} pg=${pg} ed=${ed} sections=${sections}
         notes=${html`${shown.map((t) => note(t, true))}
           <${HiddenNotes} key=${"hidden " + c.slug} notes=${away}>${away.map((t) => note(t, false))}<//>`}>
+      <${WatchStrip} pg=${pg} />
       <div class="bk-scripts">
         ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} fold=${pg.folds} />`)}
         <${NewScript} ed=${ed} any=${scripts.length > 0} />

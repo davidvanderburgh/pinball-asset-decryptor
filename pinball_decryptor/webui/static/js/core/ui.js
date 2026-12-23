@@ -38,6 +38,7 @@ const P = {
   // PAD-802: the Visual Pinball tab, a playfield with its flippers and a ball
   playfield: "M7 2h10l2 20H5zM8.5 17.5l2.5 1.5M15.5 17.5l-2.5 1.5M12 8a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z",
   pause: "M7 5h3v14H7zM14 5h3v14h-3z",
+  step: "M5 4l10 8-10 8zM17 5h3v14h-3z",
   // PAD-701: the Audio players' previous / next row
   prev: "M18 5L9 12l9 7zM6 5v14",
   next: "M6 5l9 7-9 7zM18 5v14",

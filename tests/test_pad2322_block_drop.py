@@ -82,3 +82,11 @@ def test_every_view_with_blocks_takes_drops_through_the_one_area():
     assert 'class="bk-script" ...${fold ? {} : dropZone(ed)}' in src
     assert "...${dropZone(ed)}" in _src("modes_rules.js")
     assert "wsDrop" not in src + _src("modes_jjp.js")
+
+
+def test_a_block_on_the_strip_starts_a_script_with_the_when_picked():
+    """It went to the end of the last script; scripts/shot_pad2322.py --part strip drags it there in the page."""
+    src = _src("modes_blocks.js")
+    assert "if (scripts && y >= strip) return { hat: true };" in src
+    assert "openMenu({ x, y }, hatMenu(ed," in src
+    assert "openMenu(e.currentTarget, hatMenu(ed))" in src       # and its + button, with no block

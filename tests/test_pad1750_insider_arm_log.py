@@ -29,7 +29,7 @@ static int on_agent_begin(pm_reg *r) { (void)r; return 0; }
 static int insider_achq = -1;
 static pm_addr insider_achq_at = 0x3000u;
 static unsigned insider_while, row_value = 1;
-static int insider_per_game, coop_cfg_only, holds, coop, rec, attract;
+static int insider_per_game, coop_cfg_only, holds, coop, rec, attract, insider_gated;
 static pm_addr row_at;
 static pm_addr coop_setting_wanted(void) { return row_at; }
 static int attract_holds(void) { return holds; }

@@ -898,6 +898,8 @@ if [ -n "${PAD_CARD:-}" ] \
     printf '%s\n' $OI_MADE > "$OI_D/made"
     [ -e "$R/dev/mmcblk2p1" ] || { : > "$R/dev/mmcblk2p1"; echo /dev/mmcblk2p1 >> "$OI_D/made"; }
     [ -e "$R/connectivity/EULA" ] || { echo accepted > "$R/connectivity/EULA"; echo /connectivity/EULA >> "$OI_D/made"; }
+    # PAD-2389: the mode runtime looks for the agent where the machine has it, to say that Insider is offline
+    [ -e "$R/usr/local/padinsider" ] || { ln -s /dump/pad_oi/padinsider "$R/usr/local/padinsider"; echo /usr/local/padinsider >> "$OI_D/made"; }
     chroot "$R" /dump/pad_oi/padinsider/padagent -c /dump/pad_oi/padinsider </dev/null >/dev/null 2>&1 &
     echo "[run] Offline Insider: the card's padagent started in place of conagent (log /dump/log/connectivity/padagent.log)"
 else

@@ -112,7 +112,10 @@ EXTRA_FILES = (("stock.cfg", 0o100644), ("clips.cfg", 0o100644), ("sounds.cfg", 
                                                   "battlesimple.cfg", "battlehelper.cfg")),
                ("history.cfg", 0o100644),
                ("modeselect.cfg", 0o100644), ("practice.padgfx", 0o100644), ("makers", 0o100644),
-               ("dex.cfg", 0o100644), ("flipper.padgfx", 0o100644), ("startmenu.cfg", 0o100644))
+               ("dex.cfg", 0o100644), ("flipper.padgfx", 0o100644), ("startmenu.cfg", 0o100644),
+               # PAD-2389: the power-up notice that Insider Connected is off, and its font set; alone on a card
+               # of Offline Insider and nothing else
+               ("icnotice.cfg", 0o100644), ("icnotice.padgfx", 0o100644))
 #: BOOT MENU FLIPPER (Simon, 2026-11-25): padmenu.cfg, where the row's value is - read by padmenu.so (the multi-boot
 #: menu's object inside the game), not by the runtime; a whole install too (a row of its own needs nothing else).
 #: PAD-1516: cabrec0-7.bin, recordings of a game's cabinet lights the shows play - never alone: they come with the
@@ -156,7 +159,7 @@ STANDALONE_FILES = (CLIPS_FILE, "sounds.cfg", "picture.cfg", "attract.cfg", "coo
                     # stand-in rows) on the card with "[error] Modes: the mode runtime could not be put on the
                     # card's system partition" - settings.cfg alone was refused, so the rows went on with no
                     # runtime to turn them (sub-pages, MORE SETTINGS)
-                    "settings.cfg", "startmenu.cfg")
+                    "settings.cfg", "startmenu.cfg", "icnotice.cfg")
 #: image sets: a scene's variant beside scenes.cfg (scene_variants.file_name), any number of them; one an earlier
 #: install left and this one does not bring is removed too
 SCENE_PREFIX, SCENE_SUFFIX = "scn_", ".radium"

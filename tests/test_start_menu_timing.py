@@ -106,7 +106,7 @@ def test_the_tab_shows_the_rows_values(tmp_path):
 def test_the_write_and_the_emulator_carry_the_file():
     with open(os.path.join(ROOT, "tools", "spike2_emu", "mode_install.py"), encoding="utf-8") as f:
         mi = f.read()
-    assert '("startmenu.cfg", 0o100644)' in mi and '"settings.cfg", "startmenu.cfg")' in mi
+    assert '("startmenu.cfg", 0o100644)' in mi and '"settings.cfg", "startmenu.cfg", "icnotice.cfg")' in mi
     for name in ("cardmodes.sh", "tryit.sh"):
         with open(os.path.join(ROOT, "tools", "spike2_emu", "modes", name), encoding="utf-8") as f:
             assert "startmenu.cfg" in f.read()
@@ -129,7 +129,7 @@ def test_the_godzilla_port_names_the_countdown():
 def test_the_runtime_reads_and_arms_it_and_leaves_the_chooser_alone():
     src = _rt()
     assert '"/usr/local/padmode/startmenu.cfg", "/dump/startmenu.cfg"' in src
-    assert "smc_arm();" in src and "|| smc_cfg_only())" in src
+    assert "smc_arm();" in src and "|| smc_cfg_only() || icn_cfg_only())" in src
     # Simon: "coop mode for the time being is left with its autocycle" - the chooser's lines as they were
     letter = _lift(src, "static void sty_menu_letter(")
     assert "int phase = (int)((pm_ms() - smn.walk_ms) / COOP_PICK_FLIP_MS), say_it;" in letter

@@ -35,9 +35,10 @@ from . import build_encoder
 from .audio_slots import replace_with_retry
 from .hidden_data import tidy as _tidy
 from .checksums import slot_dir_filter
-from .video import (VIDEO_EXTS, VideoInfo, backend_for, detect_video_info,
-                    encode_replacement, find_ffmpeg, isobmff_brand,
-                    keyint_conflict, profile_rank, remux_video_to,
+from .video import (MKV_KIND, VIDEO_EXTS, WEBM_KIND, VideoInfo, backend_for,
+                    container_kind, detect_video_info, encode_replacement,
+                    find_ffmpeg, isobmff_brand, keyint_conflict, named_kind,
+                    profile_rank, remux_video_to,
                     same_pix_fmt, short_keyint, transcode_video_to)
 
 
@@ -50,6 +51,7 @@ class VideoSlot:
     info: Optional[VideoInfo]      # None if not yet probed / ffprobe failed
     size: int
     probed: bool = False           # True once ffprobe has been attempted
+    stock_path: str = ""           # the clip it shipped with, when kept apart
 
     @property
     def folder(self) -> str:
@@ -293,6 +295,76 @@ def _same_container(a: str, b: str) -> bool:
     return (ba == b"qt  ") == (bb == b"qt  ")
 
 
+def container_conflict(slot: VideoSlot, path: str) -> Optional[str]:
+    """Why the KIND of file *path* is can't go into *slot* untouched, or
+    ``None``.  Read off the file's first bytes, not its name: an .mp4 suits a
+    .mov slot (one family of container), and an MKV somebody named .mov does
+    not.  A file whose bytes say nothing is taken at its name.  No ffmpeg."""
+    name = os.path.basename(path)
+    ext = os.path.splitext(path)[1].lower()
+    want, got = named_kind("x" + slot.ext), container_kind(path)
+    if got is None:
+        if ext == slot.ext:
+            return None
+        return ("this slot takes %s, and the app can't tell what kind of "
+                "video %s is" % (_slot_takes(slot, want), name))
+    if got == want or got == container_kind(
+            slot.stock_path or slot.abs_path):
+        return None
+    if ext == slot.ext and (want is None or {got, want} == {WEBM_KIND,
+                                                            MKV_KIND}):
+        return None         # WebM is Matroska with a shorter list of codecs
+    return ("this slot takes %s, and %s is really %s"
+            % (_slot_takes(slot, want), name, _a_file(got)))
+
+
+def _a_file(kind: str) -> str:
+    an = kind[0] in "AO" or kind.startswith("MP")       # an Ogg, an MPEG
+    return "%s %s file" % ("an" if an else "a", kind)
+
+
+def _slot_takes(slot: VideoSlot, kind: Optional[str]) -> str:
+    return _a_file(kind) if kind else "a %s file" % slot.ext
+
+
+def asis_conflict(slot: VideoSlot, path: str) -> Optional[str]:
+    """Why "use my files as-is" can't put *path* into *slot*, or ``None``.
+
+    The kind of file decides (:func:`container_conflict`).  One named like
+    the slot is then the user's word that it plays, as ever.  One with
+    another name must also hold the slot's kind of video: a ProRes .mp4 is
+    no H.264 .mov, whatever the two containers share."""
+    if backend_for(slot.abs_path) is not None:
+        return "%s is a custom format that always has to be converted" % slot.ext
+    why = container_conflict(slot, path)
+    if why or os.path.splitext(path)[1].lower() == slot.ext:
+        return why
+    name = os.path.basename(path)
+    info = detect_video_info(path)
+    if info is None:
+        # without ffmpeg nothing can be asked, and the container suits
+        return ("the app can't find any video in %s" % name
+                if find_ffmpeg() else None)
+    si = slot.info or detect_video_info(slot.stock_path or slot.abs_path)
+    want = ((si.vcodec if si else "") or "").lower()
+    got = (info.vcodec or "").lower()
+    if want and got != want:
+        return ("this slot's clip is %s video, and %s is %s"
+                % (want.upper(), name, got.upper() or "an unknown codec"))
+    return None
+
+
+def asis_conflicts(pairs) -> List[Optional[str]]:
+    """:func:`asis_conflict` for each ``(slot, path)``, side by side: each may
+    ask ffprobe about two files."""
+    from concurrent.futures import ThreadPoolExecutor
+    pairs = list(pairs)
+    if not pairs:
+        return []
+    with ThreadPoolExecutor(max_workers=min(8, len(pairs))) as pool:
+        return list(pool.map(lambda p: asis_conflict(*p), pairs))
+
+
 def _already_matches(slot: VideoSlot, replacement_path: str, rep_ext: str,
                      match_length: bool = False, fps_tol: float = 0.05) -> bool:
     """True when *replacement_path* is already in the slot's exact container,
@@ -350,9 +422,10 @@ def stage_replacement(slot: VideoSlot, replacement_path: str,
     """Stage a single replacement over *slot*.
 
     With *no_conversion* set, the replacement is copied through verbatim and
-    must already be in the slot's container (no re-encode at all — the user
-    vouches it's playable); a different container is rejected, and a custom
-    backend format (``.cdmd``) can't be copied as-is so it's rejected too.
+    must already be the slot's kind of file (no re-encode at all — the user
+    vouches it's playable).  Its content decides that, not its name (see
+    :func:`asis_conflict`); another kind is rejected, and a custom backend
+    format (``.cdmd``) can't be copied as-is so it's rejected too.
 
     Otherwise: when the replacement is *already* in the slot's exact container /
     codec / resolution / frame rate / alpha (see :func:`_already_matches`) it's
@@ -363,7 +436,7 @@ def stage_replacement(slot: VideoSlot, replacement_path: str,
     resolution (preserving alpha for formats that carry it), and written
     atomically over ``slot.abs_path``.  Slots in a custom-backend format
     (``.cdmd``) are routed to that backend's encoder instead.  When ffmpeg is
-    unavailable a same-extension replacement is copied as-is (best effort, no
+    unavailable a replacement of the slot's kind is copied as-is (best effort, no
     conversion); any other case fails with a clear message.
 
     *byte_budget*, when given, is the size the re-encode should land under
@@ -412,16 +485,17 @@ def stage_replacement(slot: VideoSlot, replacement_path: str,
     try:
         if no_conversion:
             # User forced 'use my file as-is'.  Only a verbatim copy is allowed,
-            # so the container must match and custom formats (which *require* an
+            # so the kind of file must match and custom formats (which *require* an
             # encode) are refused with a clear reason.
             if has_backend:
                 return False, (
                     f"'no conversion' can't be used for {slot.ext} (a custom "
                     f"format that must be re-encoded) — uncheck it for this clip")
-            if rep_ext != slot.ext:
+            why = asis_conflict(slot, replacement_path)
+            if why:
                 return False, (
-                    f"'no conversion' needs a {slot.ext} file (got "
-                    f"{rep_ext or 'this file'}) — uncheck it to convert")
+                    f"'no conversion' can't be used: {why} — uncheck it for "
+                    f"this clip to have it converted")
             shutil.copy2(replacement_path, tmp)
             detail = "copied as-is (no conversion)"
         elif has_backend:
@@ -490,8 +564,8 @@ def stage_replacement(slot: VideoSlot, replacement_path: str,
                 if why:
                     detail = ("re-encoded because %s%s"
                               % (why, "; " + detail if detail else ""))
-        elif rep_ext == slot.ext:
-            # No ffmpeg, but the user supplied the same container — copy it
+        elif asis_conflict(slot, replacement_path) is None:
+            # No ffmpeg, but the user supplied the same kind of file — copy it
             # through unchanged (it won't be resolution/codec-matched).
             shutil.copy2(replacement_path, tmp)
             detail = "copied (no ffmpeg — not re-encoded)"
@@ -715,7 +789,7 @@ def _with_size(slot: VideoSlot, size) -> VideoSlot:
 STOCK_SOURCE = "<stock clip>"
 
 
-def _pristine_slot(slot: VideoSlot, orig: Optional[str]) -> VideoSlot:
+def pristine_slot(slot: VideoSlot, orig: Optional[str]) -> VideoSlot:
     """*slot* as the clip it shipped with, for a conversion to match.
 
     Once a build has staged a replacement, the file in the slot IS that
@@ -731,8 +805,8 @@ def _pristine_slot(slot: VideoSlot, orig: Optional[str]) -> VideoSlot:
     except Exception:                                   # noqa: BLE001
         info = None
     if info is None:
-        return slot
-    return replace(slot, info=info, probed=True)
+        return replace(slot, stock_path=orig)
+    return replace(slot, info=info, probed=True, stock_path=orig)
 
 
 #: :func:`_staging_items`' "ask the project" (None is an answer: no profile)
@@ -742,7 +816,7 @@ _ASK = object()
 def staging_target(slot: VideoSlot, orig, seconds, size) -> VideoSlot:
     """*slot* as the clip a conversion has to match: the pristine one, at the
     length and size asked for."""
-    target = _pristine_slot(slot, orig)
+    target = pristine_slot(slot, orig)
     if seconds:
         target = _with_length(target, seconds)
     if size:

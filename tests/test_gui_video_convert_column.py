@@ -39,9 +39,9 @@ def _rep(codec="h264", w=1360, h=768, fps=30.0, pix_fmt="yuv420p"):
 
 
 def test_wrong_container_says_what_is_needed(monkeypatch):
-    """His 27 .mp4-into-.mov rows.  Write refuses these, and the column used
-    to go blank rather than saying so."""
-    got = VH.conv_mode(_slot(".mov"), "/x/promo.mp4",
+    """Write refuses these, and the column used to go blank rather than
+    saying so.  (An .mp4 for a .mov goes by its content: PAD-2396.)"""
+    got = VH.conv_mode(_slot(".mov"), "/x/promo.webm",
                        no_conversion=True, trim=False)
     assert got == "✗ needs .mov"
 

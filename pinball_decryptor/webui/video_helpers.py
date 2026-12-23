@@ -194,15 +194,15 @@ def noconv_conflict(slot, rel, path, stock_path=None, deep=True):
     as-is for slot *rel*, or None.  *deep* adds the ffprobe-backed half."""
     if slot is None:
         return None
-    from ..core.video_slots import backend_for
+    from ..core.video_slots import (asis_conflict, backend_for,
+                                    container_conflict, pristine_slot)
     if backend_for(slot.abs_path) is not None:
         return ("%s is a custom %s format that always needs a re-encode"
                 % (rel, slot.ext))
-    rep_ext = os.path.splitext(path)[1].lower()
-    if rep_ext != slot.ext:
-        return ("%s needs a %s file, but %s is %s" % (
-            rel, slot.ext, os.path.basename(path),
-            rep_ext or "extension-less"))
+    why = (asis_conflict(pristine_slot(slot, stock_path), path) if deep
+           else container_conflict(slot, path))
+    if why:
+        return "%s: %s" % (rel, why)
     if not deep:
         return None
     return (playability_conflict(slot, path, stock_path)
@@ -213,16 +213,19 @@ def conv_mode(slot, path, no_conversion, trim, stock_path=None):
     """MainWindow._video_conv_mode: what Write will do with *path* for
     *slot* (touches no UI state, so the Convert pass calls it off-loop)."""
     from ..core.video_slots import (_already_matches, _remuxable,
-                                    backend_for, find_ffmpeg)
+                                    asis_conflict, backend_for,
+                                    container_conflict, find_ffmpeg,
+                                    pristine_slot)
     if slot is None or not path:
         return ""
     rep_ext = os.path.splitext(path)[1].lower()
     if no_conversion:
         if backend_for(slot.abs_path) is not None:
             return CONV_REJECT
-        if rep_ext != slot.ext:
+        stock = pristine_slot(slot, stock_path)
+        if container_conflict(stock, path):
             return CONV_WRONG_TYPE % slot.ext
-        if playability_conflict(slot, path, stock_path):
+        if asis_conflict(stock, path) or playability_conflict(slot, path, stock_path):
             return CONV_REJECT
         if extra_audio(slot, path):
             return CONV_ASIS_NOISY
@@ -241,7 +244,7 @@ def conv_mode(slot, path, no_conversion, trim, stock_path=None):
         except Exception:                               # noqa: BLE001
             repack = False
         return CONV_REPACK if repack else CONV_REENC
-    if rep_ext == slot.ext:
+    if asis_conflict(slot, path) is None:
         return CONV_ASIS
     return ""
 
@@ -252,7 +255,7 @@ def conversion_note(slot, rel, path, no_conversion, trim, stock_path=None):
     if slot is None:
         return ""
     from ..core.video_slots import (_already_matches, _remuxable,
-                                    backend_for, find_ffmpeg)
+                                    asis_conflict, backend_for, find_ffmpeg)
     rep_ext = os.path.splitext(path)[1].lower()
     if no_conversion:
         return ("will be copied in as-is — no conversion"
@@ -275,7 +278,7 @@ def conversion_note(slot, rel, path, no_conversion, trim, stock_path=None):
             return ("already this slot's video — only its %s container "
                     "will be repackaged, no re-encode" % slot.ext)
         return "will be re-encoded to match this slot"
-    if rep_ext == slot.ext:
+    if asis_conflict(slot, path) is None:
         return "will be copied in unchanged (no ffmpeg — not re-encoded)"
     return ""
 

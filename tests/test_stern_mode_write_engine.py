@@ -195,7 +195,7 @@ def test_a_modes_only_project_builds_files_manifest_sound_and_count_patch(monkey
     assert _said(msgs, "goes on the card as a new record for request 1295")
     pay = plan["modes"]["payload"]
     assert os.path.basename(pay["so"]) == "mode.so" and len(pay["cfgs"]) == 2
-    assert plan["modes"]["p2"] == ["mode.so", "mode.cfg", "mode1.cfg", "game.port"]
+    assert plan["modes"]["p2"] == ["mode.so", "mode.cfg", "mode1.cfg", "icnotice.cfg", "icnotice.padgfx", "game.port"]
     assert plan["cleanup"] and pay["so"].startswith(plan["cleanup"])
     engine._rmtree_grow_plan(plan)
 
@@ -224,7 +224,8 @@ def test_a_code_mode_in_the_project_is_carried_to_the_card(monkeypatch, tmp_path
     assert _said(msgs, "Found 1 code mode(s) to write: BLITZ.")
     assert not _said(msgs, "are not put on the card")
     assert built == [["blitz.c"]]
-    assert plan["modes"]["p2"] == ["mode.so", "mode.cfg", "mode1.cfg", "blitz.assets", "game.port"]
+    assert plan["modes"]["p2"] == ["mode.so", "mode.cfg", "mode1.cfg", "blitz.assets", "icnotice.cfg", "icnotice.padgfx",
+                                   "game.port"]
     assert plan["modes"]["code_object"] is True
     with open(plan["modes"]["payload"]["so"], "rb") as f:
         assert f.read() == b"\x7fELF code modes"
@@ -503,7 +504,8 @@ def test_the_emulator_override_set_is_built_by_the_same_code(monkeypatch, tmp_pa
     listed = engine.read_override_manifest(str(out))
     modes = listed["modes"]
     assert modes["dir"] == str(out) + engine.OVERRIDE_MODES_SUFFIX
-    assert modes["files"] == [engine.OVERRIDE_MODES_OBJECT, "mode.cfg", "mode1.cfg", "game.port"]
+    assert modes["files"] == [engine.OVERRIDE_MODES_OBJECT, "mode.cfg", "mode1.cfg", "icnotice.cfg", "icnotice.padgfx",
+                              "game.port"]
     assert os.path.isfile(os.path.join(modes["dir"], "mode1.cfg"))
     assert modes["end_sound"]["request"] == 1295
     assert _said(msgs, "Override: the modes' runtime")

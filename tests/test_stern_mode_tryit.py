@@ -782,7 +782,8 @@ def test_the_real_cards_give_a_run_through_writes_code(tmp_path, monkeypatch, ke
     ts = MT.build_set(project, card, base=str(tmp_path / "try"))
     # PAD-1403: buttons.cfg, the cabinet buttons as shots, on the switch ids the card's own program names
     # PAD-2341: saved.cfg, only where the players' logins are (saved progress itself stays off)
-    assert sorted(os.listdir(ts.stage_dir)) == ["buttons.cfg", "game.port", "mode.cfg", "pad_mode.so", "saved.cfg"]
+    assert sorted(os.listdir(ts.stage_dir)) == [
+        "buttons.cfg", "game.port", "icnotice.cfg", "icnotice.padgfx", "mode.cfg", "pad_mode.so", "saved.cfg"]
     saved = open(os.path.join(ts.stage_dir, "saved.cfg"), encoding="utf-8").read().splitlines()
     assert "on" not in [line.strip() for line in saved] and any(line.startswith("users") for line in saved)
     with open(os.path.join(ts.stage_dir, "game.port"), "rb") as a, open(MP.port_path(prof), "rb") as b:

@@ -9950,6 +9950,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
     # PAD-1894: phone Wi-Fi QR codes - wifiqr.cfg beside the runtime (the modes' delivery)
     wqr_prof = _wifi_qr_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
     _wqr_on = wqr_prof is not None
+    # PAD-2389: Offline Insider's power-up notice - icnotice.cfg beside the runtime (the modes' delivery)
+    from . import ic_notice as _ICN
+    icn_prof = _ICN.offline_prof(assets_dir, dest_is_device, **_mode_gate_kw)
+    _icn_on = icn_prof is not None
     # PAD-1033: a handicap for each player - handicap.cfg beside the runtime (the modes' delivery)
     hand_prof = _handicap_for_build(assets_dir, dest_is_device, log, **_mode_gate_kw)
     _hand_on = hand_prof is not None
@@ -10017,7 +10021,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # PAD-2143: phone Wi-Fi QR codes are spike3_modes.wifi_wanted's (_wifi_qr_for_build above has said whether
         # they go on)
         attract_prof = coop_prof = idle_prof = wqr_prof = hand_prof = comp_prof = None
-        _attract_on = _coop_on = _idle_on = _wqr_on = _hand_on = _comp_on = False
+        _attract_on = _coop_on = _idle_on = _wqr_on = _icn_on = _hand_on = _comp_on = False
         # PAD-1607: the accessibility options are spike3_modes.access_wanted's (_access_for_build above has said
         # whether they go on)
         acc_prof, acc_preset, _acc_spoken, _acc_captions, _acc_on = None, "", False, False, False
@@ -10037,7 +10041,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         and not tree_edits
         and not boot_edits and not mode_list and not code_list
         and not variant_slots and not sound_modes and not editions
-        and picture_prof is None and not _attract_on and not _coop_on and not _idle_on and not _wqr_on
+        and picture_prof is None and not _attract_on and not _coop_on and not _idle_on and not _wqr_on and not _icn_on
         and not _hand_on and not _acc_on and not _cabs_on and not _comp_on and not _feed_on and not _rec_on
         and not stock_mode_edits and shader_prof is None
         and not own_clips and not score_edits
@@ -10051,7 +10055,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
             and not tree_edits
             and not boot_edits and not mode_list and not code_list
             and not variant_slots and not sound_modes and not editions
-            and picture_prof is None and not _attract_on and not _coop_on and not _idle_on and not _wqr_on
+            and picture_prof is None and not _attract_on and not _coop_on and not _idle_on and not _wqr_on and not _icn_on
             and not _hand_on and not _acc_on and not _cabs_on and not _comp_on and not _feed_on and not _rec_on
             and not stock_mode_edits and shader_prof is None
             and not own_clips and not score_edits and not wifi_menu
@@ -10736,7 +10740,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                                 # earlier Write's banks of its sounds are this one's to replace
                                 retire_touched=(set(_bank_touched.values()) if (
                                     mode_list or code_list or sound_mode_used or _clips_on
-                                    or _attract_on or _coop_on or _idle_on or _wqr_on or _hand_on or _acc_on
+                                    or _attract_on or _coop_on or _idle_on or _wqr_on or _icn_on or _hand_on or _acc_on
                                     or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on)
                                     else None),
                                 # (PR #85: image.bin grown before, so a bank or a trim)
@@ -12037,11 +12041,12 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 else "Score feed" if _feed_on and not _stime_on
                 else "Image sets" if _scenes_on and not _stime_on
                 else "Screen times" if _stime_on
+                else "Offline Insider's power-up notice" if _icn_on
                 else "Service menu settings")
         _who_hud = _who
         if (bank_plan is not None and bank_plan.retired
                 and not (_modes_on or _clips_on or sound_modes_cfg or picture_cfg
-                         or _attract_on or _coop_on or _idle_on or _wqr_on or _hand_on or _acc_on or _cabs_on
+                         or _attract_on or _coop_on or _idle_on or _wqr_on or _icn_on or _hand_on or _acc_on or _cabs_on
                          or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg or flip_cfg or hist_cfg
                          or msel_cfg or smenu_cfg)):
             # PAD-1235: the earlier Write's runtime files would stay and play the
@@ -12053,7 +12058,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 "card without the earlier build's music modes, or keep a music mode or "
                 "another mode feature in the project.")
         if (_modes_on or _clips_on or sound_modes_cfg or picture_cfg or _attract_on or _coop_on or _idle_on
-                or _wqr_on or _hand_on or _acc_on or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg
+                or _wqr_on or _icn_on or _hand_on or _acc_on or _cabs_on or _comp_on or _stime_on or _feed_on or _rec_on or settings_cfg
                 or _scenes_on
                 or flip_cfg or hist_cfg or msel_cfg or smenu_cfg):
             t0 = time.monotonic()
@@ -12068,7 +12073,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                          if _attract_on else "Adding co-op play..."
                          if _coop_on else "Adding inactivity pausing the timers..."
                          if _idle_on else "Adding phone Wi-Fi QR codes..."
-                         if _wqr_on else "Adding the handicaps..."
+                         if _wqr_on else "Adding Offline Insider's power-up notice..."
+                         if _icn_on else "Adding the handicaps..."
                          if _hand_on else "Adding the accessibility options..."
                          if _acc_on else "Adding the expression light shows..."
                          if _cabs_on else "Adding Prolonged Competition..."
@@ -12087,7 +12093,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 _mprof = _build_mode_profile(mode_list, code_list, assets_dir, (
                     variant_prof, sound_modes_prof, picture_prof, attract_prof, coop_prof, idle_prof,
                     hand_prof, cabs_prof, comp_prof, stime_prof, feed_prof, rec_prof, scenes_prof, acc_prof, _menu_prof,
-                    wqr_prof))                                  # PAD-1894: a Wi-Fi QR card alone names its game too
+                    wqr_prof, icn_prof))                        # PAD-1894: a Wi-Fi QR card alone names its game too
                 # PAD-1040: each show's song, as the sound ids that start it on this card
                 _cabs_sids = (_cab_sids_for_build(disk_f, parts, grow_work, log, gr_path, img_path, cabs_shows)
                               if _cabs_on else {})
@@ -12160,6 +12166,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     coop_rows=coop_rows,                               # Nathan Hestley: ALTERNATIVE MODES' rows
                     idle=_idle_on, idle_prof=idle_prof,               # PAD-1022
                     wifi_qr=_wqr_on, wifi_qr_prof=wqr_prof,           # PAD-1894
+                    offline=_icn_on, offline_prof=icn_prof,           # PAD-2389
                     handicap=_hand_on, handicap_prof=hand_prof,       # PAD-1033
                     handicap_setting=hand_setting, difficulty_setting=diff_setting,     # PAD-2061
                     access=({"cvd": acc_preset, "cvd_setting": cvd_setting, "spoken": _spoken_on,   # PAD-1589
@@ -12305,6 +12312,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                               else "adding co-op play" if _coop_on
                               else "adding inactivity pausing the timers" if _idle_on
                               else "adding phone Wi-Fi QR codes" if _wqr_on
+                              else "adding Offline Insider's power-up notice" if _icn_on
                               else "adding the handicaps" if _hand_on
                               else "adding the accessibility options" if _acc_on
                               else "adding the expression light shows" if _cabs_on
@@ -12651,6 +12659,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 "idle": bool(getattr(mode_plan, "idle_file", "")),
                 # PAD-1894: phone Wi-Fi QR codes
                 "wifi_qr": bool(getattr(mode_plan, "wifiqr_file", "")),
+                "offline_notice": bool(_icn_on and getattr(mode_plan, "icnotice_file", "")),   # PAD-2389
                 # PAD-1033: a handicap for each player
                 "handicap": bool(getattr(mode_plan, "handicap_file", "")
                                  and getattr(mode_plan, "handicap_pick", True)),
@@ -18188,7 +18197,8 @@ _P2_CARRIES = (("names", "modes"), ("variants", "random clips"), ("music_modes",
                ("picture", "picture settings"), ("attract", "attract items"), ("coop", "co-op play"),
                ("idle", "inactivity pausing the timers"), ("wifi_qr", "phone Wi-Fi QR codes"),
                ("handicap", "handicaps"), ("difficulty", "the game difficulty"), ("comp", "Prolonged Competition"), ("score_feed", "score feed"),
-               ("records", "high score records"), ("service_menu", "service menu settings"))
+               ("records", "high score records"), ("service_menu", "service menu settings"),
+               ("offline_notice", "Offline Insider's power-up notice"))
 
 
 def _p2_lost_words(modes, who):
@@ -18221,7 +18231,7 @@ def _install_modes(output_path, modes, landed, planned, log):
                                                  or modes.get("handicap") or modes.get("difficulty")
                                                  or modes.get("comp")
                                                  or modes.get("score_feed") or modes.get("records")
-                                                 or modes.get("service_menu"))
+                                                 or modes.get("service_menu") or modes.get("offline_notice"))
            else "Random clips" if modes.get("variants") else "Music modes"
            if modes.get("music_modes") else "Picture settings" if modes.get("picture")
            else "Attract items" if modes.get("attract")   # PAD-782
@@ -18233,6 +18243,8 @@ def _install_modes(output_path, modes, landed, planned, log):
            else "Prolonged Competition" if modes.get("comp")   # PAD-1041
            else "Score feed" if modes.get("score_feed")   # PAD-1204
            else "High score records" if modes.get("records")   # PAD-1280
+           else "Offline Insider's power-up notice"
+           if modes.get("offline_notice") and not modes.get("service_menu")   # PAD-2389
            else "Service menu settings")                  # Simon (2026-12-09): the service menu alone
     if who == "Music modes" and all(t.endswith(" in attract") for t in modes["music_modes"]):
         who = "Attract flipper sounds"   # PAD-641: the same program, its own words
@@ -18252,6 +18264,9 @@ def _install_modes(output_path, modes, landed, planned, log):
                 "that picks them was NOT put on the system partition. The grown "
                 "sound bank and game program may already be on it, so do not use "
                 "this card: fix the issue above and Write again.", "error")
+        elif modes.get("offline_notice") and who == "Offline Insider's power-up notice":   # PAD-2389
+            log("%s: not every file reached the card, so the program that shows it was NOT put on the system "
+                "partition. Fix the issue above and Write again." % who, "error")
         elif who in ("Picture settings", "Service menu settings"):
             log("%s: not every file reached the card, so the program "
                 "that applies them was NOT put on the system partition. The game "
@@ -18324,6 +18339,9 @@ def _install_modes(output_path, modes, landed, planned, log):
         from . import wifi_qr as _WQ
         log("Phone Wi-Fi QR codes on the card: %s. They change no score, so the card stays on Insider Connected."
             % _WQ.HOW, "success")
+    if modes.get("offline_notice"):           # PAD-2389
+        log("Power-up notice on the card: each time the machine starts, it says that Insider Connected is offline "
+            "and why.", "success")
     if modes.get("handicap"):                 # PAD-1033
         from . import handicap as _HC
         log("Handicaps on the card: %s. Like the operator's own settings, handicaps keep the card on Insider "
@@ -18350,6 +18368,7 @@ def _install_modes(output_path, modes, landed, planned, log):
                                   or modes.get("difficulty") or modes.get("comp")
                                   or modes.get("score_feed") or modes.get("records")
                                   or modes.get("themes")       # PAD-1462: a themes-only card is no "0 mode(s)"
+                                  or modes.get("offline_notice")   # PAD-2389
                                   or modes.get("service_menu")):   # nor is a service-menu-only one
         log("Modes: %d mode(s) on the card: %s."
             % (len(modes.get("names") or ()), ", ".join(modes.get("names") or ())),

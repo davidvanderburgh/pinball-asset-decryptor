@@ -3,6 +3,7 @@
 /* PAD-2273: the tab's own page is two groups of tiles, what a card carries and what is done with the machine now; a page
    of it is its one or two cards side by side, stacked when the window is narrow, and a lone card is kept readable */
 .net-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.net-stack { display: grid; gap: 16px; min-width: 0; }
 .net-cards > :only-child { grid-column: 1 / -1; max-width: 900px; }
 html.bp-1100 .net-cards { grid-template-columns: 1fr; }
 .net-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }

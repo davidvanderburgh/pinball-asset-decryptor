@@ -768,9 +768,8 @@ function FeedPage({ n, s }) {
         ? html`<${Progress} pct=${s.reading.pct || 0} />` : null}
     <//>` : null;
   }
-  return html`<${ScoreFeed} s=${s} n=${n} />
-    ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} n=${n} />` : null}
-    <${ModeBoards} n=${n} />`;
+  return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} n=${n} /></div>
+    ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} n=${n} />` : null}`;
 }
 
 export default function NetworkTab() {

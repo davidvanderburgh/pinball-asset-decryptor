@@ -2249,8 +2249,9 @@ def extract_radium_text(reader, output_dir, log=None, progress=None, cancel=None
             if progress:
                 progress(len(rads), len(rads) + 1,
                          "Scanning the game program for display text")
+            fw_raw = reader.read_file_bytes(fw_node)
             entries = progtext.enumerate_program_strings(
-                reader.read_file_bytes(fw_node), modes=True, ctx=prog_ctx)
+                fw_raw, modes=True, ctx=prog_ctx)
             prog_rows = []
             from ...core import text_manifest as _tm
             for e in entries:
@@ -2258,6 +2259,12 @@ def extract_radium_text(reader, output_dir, log=None, progress=None, cancel=None
         except Exception as e:
             log("Couldn't scan the game program for display text (%s); "
                 "program strings skipped." % e, "warning")
+        try:                             # the game's own translations (PAD-2336)
+            from . import stock_lines
+            if prog_ctx.get("table"):
+                stock_lines.save(output_dir, stock_lines.read(fw_raw, *prog_ctx["table"], shown=prog_ctx.get("shown", ())))
+        except Exception as e:                                  # noqa: BLE001
+            log("Couldn't read the game's own translations (%s)." % e, "info")
         if prog_rows:
             log("Found %d editable game-program string(s) in %s."
                 % (len(prog_rows), fw_path), "info")
@@ -2474,6 +2481,40 @@ def program_text_needs_refresh(assets_dir, rows):
     return rev < text_modes.READ_REV or scenes_rev < SCENES_REV
 
 
+def _project_card(assets_dir, card=None):
+    """``(card, is it the one)``: the card this project came out of (or *card*), with a
+    cheap identity check, as a different image at the same path would answer for the
+    wrong build.  ``(None, False)`` when none is recorded."""
+    import json
+    from ...core.extract_source import SIDE_CAR
+    try:
+        with open(_lp(os.path.join(assets_dir, SIDE_CAR)),
+                  "r", encoding="utf-8") as f:
+            src = json.load(f)
+        want = None if card else src.get("size")
+        card = card or src.get("input_path") or ""
+    except Exception:
+        if not card:
+            return None, False
+        want = None
+    try:
+        return card, bool(card) and os.path.isfile(_lp(card)) and (
+            not want or os.path.getsize(_lp(card)) == want)
+    except OSError:
+        return card, False
+
+
+def project_game_program(assets_dir):
+    """The bytes of the game program on the card this project came out of, or None."""
+    card, ok = _project_card(assets_dir)
+    if not ok:
+        return None
+    parts = _linux_partitions(card)
+    with open(_lp(card), "rb") as disk_f:
+        reader, fw_node, _img = _locate(disk_f, parts)
+        return reader.read_file_bytes(fw_node) if fw_node is not None else None
+
+
 def refresh_program_text_flags(assets_dir, log=None, cancel=None, card=None):
     """Refresh the game-program rows of an existing ``text/strings.tsv`` from
     the card the project was extracted from, and return how many rows were
@@ -2497,11 +2538,9 @@ def refresh_program_text_flags(assets_dir, log=None, cancel=None, card=None):
     unwritable manifest all return 0 without raising.  *card*: read that
     card image instead of the recorded one (the Scenes tab's Re-read from
     card, PAD-539, with the card its caller resolved to this project's)."""
-    import json
     log = log or (lambda *a, **k: None)
     cancel = cancel or (lambda: False)
     from ...core import text_manifest
-    from ...core.extract_source import SIDE_CAR
 
     try:
         rows = text_manifest.load(assets_dir)
@@ -2512,23 +2551,9 @@ def refresh_program_text_flags(assets_dir, log=None, cancel=None, card=None):
     if not prog or cancel():
         return 0
 
-    # The card this project came out of, and a cheap identity check: a
-    # different image at the same path would answer for the wrong build.
-    try:
-        with open(_lp(os.path.join(assets_dir, SIDE_CAR)),
-                  "r", encoding="utf-8") as f:
-            src = json.load(f)
-        want = None if card else src.get("size")
-        card = card or src.get("input_path") or ""
-    except Exception:
-        if not card:
-            return 0
-        want = None
-    try:
-        ok = bool(card) and os.path.isfile(_lp(card)) and (
-            not want or os.path.getsize(_lp(card)) == want)
-    except OSError:
-        ok = False
+    card, ok = _project_card(assets_dir, card)
+    if card is None:
+        return 0
     if not ok:
         log("The card image this project was extracted from isn't where it "
             "was (%s), so the game program's exact text limits couldn't be "
@@ -6197,6 +6222,13 @@ def _radium_text_writes(reader, assets_dir, log, cancel, patched_fw=None,
     if not edits:
         return [], 0, {}, {}, grown
     nodes = _resolve_card_nodes(reader, list(edits.keys()), cancel)
+    # PAD-2336: a program word that is also a text box's name may be how the game finds that box
+    from .scene_render import box_names as _box_names
+    _named = _box_names(assets_dir)
+    for o in sorted({o for p, prs in edits.items() if not p.lower().endswith(".radium")
+                     for o, n in prs if o in _named and n != o}):
+        log("Display text: \"%s\" is also the name of a text box. If the game crashes with this card, put that "
+            "word back on the Text tab." % o, "warning")
     # the rows the user edited; any other scene row in *edits* is an old padding's repair
     edited_rows = {p: {o for o, _r in prs} for p, prs in _tm_parts.changed(assets_dir).items()}
 
@@ -8535,6 +8567,9 @@ def _compute_sidx_writes(reader, disk_f, img_node, audio_patches, music_patches,
                 blob = f.read()
             modified[p] = sidx.digests(blob)
             resized[p] = len(blob)
+    sidx.digests_ahead(
+        [_lp(staged) for ib, staged in (grown_files or {}).items()
+         if ipath.get(ib)] + [_lp(staged) for _rel, staged in whole_files or ()])
     for ib, staged in (grown_files or {}).items():
         p = ipath.get(ib)
         if p:
@@ -8940,6 +8975,13 @@ def _unsized_bytes(assets_dir, mode_list, code_list, radimg_edits, variants=None
     at random (:func:`.clip_variants.size_bound`).  Each is an upper bound,
     so a build that passes has room for them."""
     from . import clip_variants as _CV
+    from ...core import video as _video
+    if code_list:
+        from . import mode_project as _MP
+        _video.probe_ahead(
+            [os.path.join(_MP.mode_folder(assets_dir, slug), f)
+             for slug, spec in code_list if hasattr(spec, "clip_list")
+             for _cue, f in spec.clip_list() if f])
     total = _CV.jukebox_size_bound(assets_dir)     # PAD-685: the jukebox's intro videos
     if variants:
         total += _CV.size_bound(assets_dir, variants)
@@ -13235,9 +13277,18 @@ def _whole_digests(whole, assets_dir, scratch):
     """``{key: (digest, size)}`` for :func:`_whole_jobs`' sources — taken
     BEFORE the copies run, since a scratch source is gone afterwards.  An
     unreadable source maps to ``None``."""
+    from ...core import side_by_side
     out = {}
-    for key, _off, _rel, src, _kind in whole:
-        d = _source_digest(assets_dir, src, scratch)
+    whole = list(whole)
+    if not whole:
+        return out
+    # the first alone, since it is what loads the project's hash cache; the
+    # rest side by side (PAD-2327)
+    took = [_source_digest(assets_dir, whole[0][3], scratch)]
+    took += side_by_side.each(
+        lambda job: _source_digest(assets_dir, job[3], scratch), whole[1:],
+        name="whole-digests")
+    for (key, _off, _rel, src, _kind), d in zip(whole, took):
         try:
             size = os.path.getsize(_lp(src))
         except OSError:
@@ -18507,6 +18558,10 @@ def _build_scope(fn):
     return build
 
 
+class _CopyStopped(Exception):
+    """The background card copy was told to stop: its build is not going on."""
+
+
 @_build_scope
 def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 cancel=None, label=None, update=None, allow_empty=False,
@@ -18644,6 +18699,8 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
     # refused leaves the file at the output and its record as they were, and
     # is refused in a second rather than after the whole card was copied.
     copy_err = []
+    copy_stop = threading.Event()
+    grown, grow_err = [], []                # what _expand_card said, or raised
     # PLAN-progress-bar.md PR 3: how far the background copy is, for the
     # wait at its end (bytes of the original covered) - in a build with a
     # progress plan only (decided here: the copy runs on a thread of its own)
@@ -18660,11 +18717,44 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
         try:
             from ...core import sparse_card
             sparse_card.sparse_copy(
-                _lp(original_path), _lp(output_path),
+                _lp(original_path), _lp(output_path), cancel=_copy_going,
                 **({"progress": lambda d, t: copy_at.update(d=d, t=t)}
                    if copy_counted else {}))
+        except _CopyStopped:                # the build gave up on it
+            return
         except BaseException as e:          # surfaced to the caller after join
             copy_err.append(e)
+            return
+        # PAD-2327: the card is made its new size here too, while the edits
+        # are still being worked out.  The edits go in afterwards: growing
+        # moves none of the blocks they were placed by (_expand_card checks).
+        if grow_to and not shrink:
+            copy_at["growing"] = True
+            try:
+                grown.append(_expand_card(
+                    original_path, output_path, parts, grow_to,
+                    lambda *a, **k: None if copy_stop.is_set() else log(*a, **k),
+                    lambda: copy_stop.is_set() or bool(cancel and cancel())))
+            except BaseException as e:
+                grow_err.append(e)
+
+    def _copy_going():
+        if copy_stop.is_set():
+            raise _CopyStopped()
+
+    def _drop_copy():
+        # nothing will come of this build: stop the copy where it is
+        if copier is not None:
+            copy_stop.set()
+            copier.join()
+            _discard_output(output_path)
+
+    def _copy_grown():
+        # after the join: whether the card is its new size (False: the user
+        # cancelled while it was made that)
+        if grow_err:
+            raise grow_err[0]               # _expand_card discarded the output
+        return not grown or grown[0]
 
     def _start_copy():
         # The stub record goes down first: from here on the file at the
@@ -18736,9 +18826,7 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 copier.join()
                 if not copy_err:
                     # the original, at the SD card size this build is for
-                    if grow_to and not shrink and not _expand_card(
-                            original_path, output_path, parts, grow_to, log,
-                            cancel):
+                    if not _copy_grown():
                         return (0, 0, 0, 0), None, None
                     if (shrink or fit) and not _shrink_card(
                             original_path, output_path, grow_to, log, cancel,
@@ -18768,19 +18856,13 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                                _no_modes_why(assets_dir)),
                             "success")
                     return (0, 0, 0, 0), None, None
-            if copier is not None:
-                copier.join()               # let the copy finish before unlinking
-                _discard_output(output_path)
+            _drop_copy()
             raise
         except BaseException:
-            if copier is not None:
-                copier.join()               # let the copy finish before unlinking
-                _discard_output(output_path)
+            _drop_copy()
             raise
         if writes is None:                  # cancelled mid-compute
-            if copier is not None:
-                copier.join()
-                _discard_output(output_path)
+            _drop_copy()
             return (0, 0, 0, 0), None, None
         # a build the pre-flight didn't measure starts its copy here
         budget.clear()
@@ -18845,6 +18927,8 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 copier.join(0.5)
                 if planned and copy_at.get("t"):
                     progress(copy_at["d"], copy_at["t"],
+                             "Making the card a %s card" % _cs.words(grow_to)
+                             if copy_at.get("growing") else
                              "Copying the card: %d of %d MB"
                              % (copy_at["d"] >> 20, copy_at["t"] >> 20))
             _stage_done(log, "waiting for the card-image copy to finish (the "
@@ -18857,6 +18941,8 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 raise OSError("Could not copy the card image to the build's "
                               "destination:\n\n    %s\n\n%s"
                               % (output_path, copy_err[0])) from copy_err[0]
+            if not _copy_grown():
+                return (0, 0, 0, 0), None, None     # cancelled
             _log_copy_on_disk(output_path, log)
 
         whole_record, complete = {}, True
@@ -18898,10 +18984,7 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 out.flush()
                 os.fsync(out.fileno())
             _stage_done(log, "writing the patched bytes into the image", t0)
-            _step("expand")
-            if grow_to and not shrink and not _expand_card(
-                    original_path, output_path, parts, grow_to, log, cancel):
-                return (0, 0, 0, 0), None, None     # cancelled
+            _step("expand")                 # done beside the edits (_bg_copy)
             _step("copy_in")
             # Grow the files that outgrew their slots (oversized videos kept at
             # full quality, and the rebuilt firmware when a blip-free build is
@@ -29401,6 +29484,7 @@ def _build_sound_banks(gr_path, img_path, params, sites, plan, used, loop_idx, g
     <request> <sid>`` for a call).  Returns ``{}`` (nothing of a bank sound's
     is re-pointed in ``image.bin``).  *carried* ``{idx: wav}`` are the card's own longer
     sounds grown again (PAD-855): each is matched to its own file, as in ``image.bin``."""
+    from ...core import side_by_side as _side_by_side
     from . import bank_build as BB
     from . import mode_write as _MW
     from .spike2 import soundbank as SB
@@ -29429,26 +29513,28 @@ def _build_sound_banks(gr_path, img_path, params, sites, plan, used, loop_idx, g
     emu = Spike2Emu(gr_path, img_path)
     try:
         emu.boot()
-        for cat, edits in plan.banks:
-            # PAD-608: a fragment more for each further sound id that plays a music
-            # mode's file (the first plays the record's own)
-            aliases = [e.idx for e in edits for _f in plan.sm_frags.get(e.idx, ())[1:]]
-            sm_alias_n[cat] = len(aliases)
-            # PAD-779: and for each further sound id that plays a song in parts
-            seq_al = [h for g in plan.seqs.get(cat, ()) for _s, h in BB.seq_fragments(g)[1]]
-            seq_alias_n[cat] = len(seq_al)
-            # PAD-791: and for each further (mode, sound id) that plays a music mode's file in
-            # parts, from the record its descriptor opens with
-            mseq_al = [h for g in plan.sm_seqs.get(cat, ())
-                       for _n, h in BB.mode_seq_fragments(g)[1]]
-            path, places = BB.stage_bank(gr_path, img_path, work, byidx, edits, cat, log,
-                                         emu=emu, aliases=aliases + seq_al + mseq_al,
-                                         desc_slot=_seq_desc_slot(
-                                             list(plan.seqs.get(cat, ()))
-                                             + list(plan.sm_seqs.get(cat, ()))),
-                                         mapped=len(seq_al))
-            plan.files.append((cat, path))
-            plan.rows[cat] = (places, None)
+        # PAD-2327: each bank's file is written while the next is worked out
+        with _side_by_side.Behind(name="bank-write") as behind:
+            for cat, edits in plan.banks:
+                # PAD-608: a fragment more for each further sound id that plays a music
+                # mode's file (the first plays the record's own)
+                aliases = [e.idx for e in edits for _f in plan.sm_frags.get(e.idx, ())[1:]]
+                sm_alias_n[cat] = len(aliases)
+                # PAD-779: and for each further sound id that plays a song in parts
+                seq_al = [h for g in plan.seqs.get(cat, ()) for _s, h in BB.seq_fragments(g)[1]]
+                seq_alias_n[cat] = len(seq_al)
+                # PAD-791: and for each further (mode, sound id) that plays a music mode's file in
+                # parts, from the record its descriptor opens with
+                mseq_al = [h for g in plan.sm_seqs.get(cat, ())
+                           for _n, h in BB.mode_seq_fragments(g)[1]]
+                path, places = BB.stage_bank(gr_path, img_path, work, byidx, edits, cat, log,
+                                             emu=emu, aliases=aliases + seq_al + mseq_al,
+                                             desc_slot=_seq_desc_slot(
+                                                 list(plan.seqs.get(cat, ()))
+                                                 + list(plan.sm_seqs.get(cat, ()))),
+                                             mapped=len(seq_al), behind=behind)
+                plan.files.append((cat, path))
+                plan.rows[cat] = (places, None)
         # PAD-779: the game's own records a song in parts is copied with, decoded off
         # image.bin to be encoded into the bank along its chain as the rest are
         todo = sorted(j for j, w in plan.wavs.items() if w is None)

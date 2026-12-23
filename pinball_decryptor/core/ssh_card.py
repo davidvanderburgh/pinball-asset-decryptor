@@ -1,7 +1,10 @@
 """Checked, offline SSH changes to image copies. Platform qualification is explicit."""
 
+import base64
+import contextlib
 import hashlib
 import os
+import re
 from pathlib import Path
 import shlex
 import shutil
@@ -11,7 +14,7 @@ import tempfile
 
 from . import card_extras
 from .card_extras import ExtrasError
-from .executor import create_executor
+from .executor import WslExecutor, create_executor
 from .rawdevice import is_device_path
 from ..plugins.stern.ext4 import Ext4Reader, Ext4Error
 
@@ -443,10 +446,118 @@ def _hash_file(path):
     return h.hexdigest()
 
 
-def _command(ex, program, *args):
-    cmd = ' '.join(shlex.quote(str(x)) for x in (program, *args))
+class _LocalPart:
+    """A copy of the scratch partition file *part* on the Linux side's own disk, for the filesystem tools.
+
+    PAD-2327: e2fsck and debugfs read and write a block or two at a time, and under WSL each one crossed the mount to
+    the Windows drive: two checks and one write took 15 s of a build. :func:`_command` runs them here instead. After
+    a write the changed pieces go back into *part*, and the two must then hash the same. No copy (no room, a tool
+    missing): the tools run on *part* itself, as before."""
+
+    PIECE = 4 << 20
+    READERS = 4
+
+    def __init__(self, part):
+        self.part = Path(part)
+        self.dir = None
+        self.seen = None
+        self.off = False
+
+    @staticmethod
+    def _run(ex, script):
+        # as base64: the shell wsl.exe itself starts would fill in the script's own $names first
+        return ex.run('echo %s | base64 -d | bash' % base64.b64encode(script.encode()).decode(), timeout=180)
+
+    def _stat(self):
+        st = self.part.stat()
+        return st.st_size, st.st_mtime_ns
+
+    def ready(self, ex, exec_part):
+        """The copy's path, made or made again when *part* changed since; None when there is no copy."""
+        if self.off:
+            return None
+        if self.dir and self._stat() == self.seen:
+            return self.dir + '/part'
+        self.close(ex)
+        size, _ = seen = self._stat()
+        each = -(-size // (self.PIECE * self.READERS))
+        script = (
+            'd=$(mktemp -d /tmp/pad-part.XXXXXX) || exit 1; '
+            '( [ "$(df -Pk "$d" | awk \'NR==2{print $4}\')" -gt %d ] || exit 1; truncate -s %d "$d/part" || exit 1; '
+            'p=; for i in %s; do dd if=%s of="$d/part" bs=%d skip=$((i*%d)) seek=$((i*%d)) count=%d '
+            'conv=notrunc,sparse status=none & p="$p $!"; done; '
+            'for i in $p; do wait $i || exit 1; done; cp --sparse=always "$d/part" "$d/was" ) '
+            '&& echo "$d" || { rm -rf "$d"; exit 1; }'
+            % ((2 * size >> 10) + (256 << 10), size, ' '.join(map(str, range(self.READERS))),
+               shlex.quote(exec_part), self.PIECE, each, each, each))
+        try:
+            got = self._run(ex, script).strip().splitlines()[-1]
+        except Exception:
+            got = ''
+        if not re.fullmatch(r'/tmp/pad-part\.\w+', got):
+            self.off = True
+            return None
+        self.dir, self.seen = got, seen
+        return got + '/part'
+
+    def put_back(self, ex, exec_part):
+        """The pieces a tool changed, written into *part*; both files must then be the same."""
+        size = self._stat()[0]
+        out = self._run(
+            ex, 'cd %s || exit 1; n=0; while [ $n -lt %d ]; do '
+            'cmp -s -i $((n*%d)) -n %d part was || {'
+            ' dd if=part of=%s bs=%d skip=$n seek=$n count=1 conv=notrunc status=none || exit 1;'
+            ' dd if=part of=was bs=%d skip=$n seek=$n count=1 conv=notrunc status=none || exit 1; }; '
+            'n=$((n+1)); done; sha256sum part'
+            % (shlex.quote(self.dir), -(-size // self.PIECE), self.PIECE, self.PIECE, shlex.quote(exec_part),
+               self.PIECE, self.PIECE))
+        if out.split()[:1] != [_hash_file(self.part)]:
+            raise ExtrasError('The staged system partition did not read back as it was changed.')
+        self.seen = self._stat()
+
+    def close(self, ex):
+        if self.dir:
+            gone, self.dir = self.dir, None
+            try:
+                ex.run('rm -rf %s' % shlex.quote(gone), timeout=60)
+            except Exception:
+                pass
+
+
+#: The scratch partitions a :func:`rewrite_partition` is working on: {host path: _LocalPart}.
+_LOCAL_PARTS = {}
+
+
+@contextlib.contextmanager
+def _tools_on_a_local_copy(part):
+    """While open, :func:`_command` runs the filesystem tools on a local copy of *part* where the tools are across a
+    mount (WSL). Elsewhere they read the file directly already."""
+    ex = create_executor()
+    if not isinstance(ex, WslExecutor):
+        yield
+        return
+    local = _LOCAL_PARTS[str(part)] = _LocalPart(part)
     try:
-        return ex.run(cmd, timeout=180)
+        yield
+    finally:
+        _LOCAL_PARTS.pop(str(part), None)
+        local.close(ex)
+
+
+def _command(ex, program, *args):
+    args = [str(x) for x in args]
+    try:
+        local = next((l for host, l in list(_LOCAL_PARTS.items()) if args and args[-1] == ex.to_exec_path(host)), None)
+        part = args[-1] if args else ''
+        there = local.ready(ex, part) if local else None
+        if there:
+            args[-1] = there
+        out = ex.run(' '.join(shlex.quote(x) for x in (program, *args)), timeout=180)
+        if there and '-w' in args:
+            local.put_back(ex, part)
+        return out
+    except ExtrasError:
+        raise
     except Exception:
         # CommandError contains the command and output; key content must never
         # be included in a user-facing error. All requested values are files.
@@ -564,8 +675,13 @@ def rewrite_partition(output, start, size, prepare, cancel=None, what='SSH', sto
     """Copy the *size* bytes at *start* of the image *output* to a scratch file, let ``prepare(part, work)`` change
     and verify that file, then write it back and read it back.  Only a prepared, verified partition is written;
     a failure raises ExtrasError and the caller must treat *output* as incomplete.  *what* names the change in the
-    messages; *stop* is the cancel check (default: this module's)."""
+    messages; *stop* is the cancel check (default: this module's).
+
+    PAD-2327: only the pieces ``prepare`` changed are written, and the whole partition is still read back: a step
+    changes a few MB of the 336, and a build takes up to four of these."""
     stop = stop or _cancel
+    piece = 1 << 20
+    marks = []
     with tempfile.TemporaryDirectory(prefix='pad-ssh-', dir=str(Path(output).parent)) as work:
         work = Path(work)
         part = work / 'rootfs.img'
@@ -574,23 +690,27 @@ def rewrite_partition(output, start, size, prepare, cancel=None, what='SSH', sto
             remaining = size
             while remaining:
                 stop(cancel)
-                chunk = src.read(min(1 << 20, remaining))
-                if not chunk:
+                chunk = src.read(min(piece, remaining))
+                if not chunk or (len(chunk) < piece and len(chunk) < remaining):
                     raise ExtrasError('The system partition is truncated.')
                 dst.write(chunk)
+                marks.append(hashlib.sha256(chunk).digest())
                 remaining -= len(chunk)
-        prepare(part, work)
+        with _tools_on_a_local_copy(part):
+            prepare(part, work)
         stop(cancel)
-        expected = _hash_file(part)
+        want = hashlib.sha256()
         with open(output, 'r+b') as dst, part.open('rb') as src:
-            dst.seek(start)
             remaining = size
-            while remaining:
+            for n, mark in enumerate(marks):
                 stop(cancel)
-                chunk = src.read(min(1 << 20, remaining))
-                if not chunk:
+                chunk = src.read(min(piece, remaining))
+                if len(chunk) < min(piece, remaining):
                     raise ExtrasError('The staged system partition is truncated.')
-                dst.write(chunk)
+                want.update(chunk)
+                if hashlib.sha256(chunk).digest() != mark:
+                    dst.seek(start + n * piece)
+                    dst.write(chunk)
                 remaining -= len(chunk)
             dst.flush(); os.fsync(dst.fileno())
             dst.seek(start)
@@ -601,7 +721,7 @@ def rewrite_partition(output, start, size, prepare, cancel=None, what='SSH', sto
                 if not chunk:
                     raise ExtrasError('%s system partition read-back was truncated.' % what)
                 got.update(chunk); remaining -= len(chunk)
-            if got.hexdigest() != expected:
+            if got.digest() != want.digest():
                 raise ExtrasError('%s system partition read-back verification failed.' % what)
 
 

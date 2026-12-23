@@ -67,7 +67,7 @@ def main():
                 for w in (1300, 1100, 900):          # nothing overflows with a name out
                     page.set_viewport_size({"width": w, "height": 860})
                     time.sleep(.4)
-                    for sel in (".sx-cg-open", ".sx-rep-btn", ".sx-discord-btn", ".sx-don-btn"):
+                    for sel in (".sx-mach-open", ".sx-cg-open", ".sx-rep-btn", ".sx-discord-btn", ".sx-don-btn"):
                         if not page.locator(sel).count():
                             continue
                         page.mouse.move(400, 500)
@@ -91,9 +91,21 @@ def main():
                 page.click("[aria-label='My machines']")
                 time.sleep(1)
                 page.screenshot(path=os.path.join(out, "machines.png"))
+                mach = """() => [!!document.querySelector('.mach-frame'),
+                    Math.round(document.querySelector('.sx-mach-open').getBoundingClientRect().width)]"""
+                print("My machines, panel open / button width: open", page.evaluate(mach))
                 page.click("[aria-label='My machines']")
                 page.mouse.move(400, 500)
-                time.sleep(.5)
+                time.sleep(.8)
+                print("  closed by its button", page.evaluate(mach))
+                page.click("[aria-label='My machines']")
+                time.sleep(.6)
+                r = page.locator(".mach-drop").bounding_box()
+                print("  panel", r)
+                page.mouse.click(min(1296, r["x"] + r["width"] + 8), 700)
+                time.sleep(.8)
+                print("  closed by a click beside it", page.evaluate(mach))
+                print("bar height", page.evaluate("document.querySelector('.topbar').offsetHeight"))
                 page.add_style_tag(content=".tip, .tipbox, [role=tooltip] { visibility: hidden !important; }")
                 page.evaluate(CURSOR)
                 cdp = page.context.new_cdp_session(page)
@@ -114,6 +126,14 @@ def main():
                 def go(sel):
                     r = page.locator(sel).bounding_box()
                     page.mouse.move(r["x"] + r["width"] / 2, r["y"] + r["height"] / 2)
+                grab(.4)
+                go(".sx-mach-open")
+                grab(.9)
+                page.mouse.down()
+                page.mouse.up()
+                grab(1.1)
+                page.mouse.down()
+                page.mouse.up()
                 grab(.4)
                 go(".sx-proj-btn")
                 grab(.4)
@@ -143,6 +163,27 @@ def main():
                 sheet.save(os.path.join(out, "sheet.png"))
                 cdp.send("Animation.setPlaybackRate", {"playbackRate": 1})
                 page.mouse.move(400, 500)
+            if prefix == "after":        # two machines on and new code for one; then the hint a new user gets
+                page.evaluate("""async () => { const m = await import(new URL('js/core/store.js', document.querySelector('script[type=module][src]').src.replace(/js\\/.*$/, '')).href);
+                    m.state.shellx.machines = { ...m.state.shellx.machines, online: { a: true, b: true }, newer_count: 1 }; }""")
+                for _ in range(2):       # any change to the page's state draws the bar again
+                    page.click(".sx-cg-open")
+                    time.sleep(.6)
+                strip = {"x": 0, "y": 0, "width": 700, "height": 150}
+                page.mouse.move(400, 500)
+                time.sleep(.5)
+                page.screenshot(path=os.path.join(out, "lit.png"), clip=strip)
+                page.hover(".sx-mach-open")
+                time.sleep(.6)
+                page.screenshot(path=os.path.join(out, "lit_open.png"), clip=strip)
+                new = b.new_page(viewport={"width": 1300, "height": 860})
+                # webui_shot marks the hint as seen; this page is a new user's
+                new.add_init_script("const g = Storage.prototype.getItem; Storage.prototype.getItem = function (k) {"
+                                    " return k === 'pad.hint.mymachines' ? null : g.call(this, k); };")
+                new.goto(url)
+                new.wait_for_function("window.__padReady === true", timeout=60000)
+                time.sleep(1)
+                new.screenshot(path=os.path.join(out, "hint.png"), clip=strip)
             print("page errors:", errors)
             b.close()
     finally:

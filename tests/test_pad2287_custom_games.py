@@ -349,8 +349,8 @@ def test_listing_a_game_from_its_file(tmp_path):
 
 # ---- the top bar ---------------------------------------------------------------------------------
 def test_the_top_bar_keeps_the_quiet_buttons_to_an_icon_with_a_name():
-    """David: "it feels far too cluttered". Four buttons are icons whose name slides out; the two that people could
-    not find before (My machines, Getting started) keep their words."""
+    """David: "it feels far too cluttered". Then: ""My Machines" never collapses and the top bar feels too tall".
+    Five buttons are icons whose name slides out; Getting started, which people could not find, keeps its words."""
     static = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pinball_decryptor", "webui", "static")
     with open(os.path.join(static, "js", "shell.js"), encoding="utf-8") as f:
         js = f.read()
@@ -360,7 +360,11 @@ def test_the_top_bar_keeps_the_quiet_buttons_to_an_icon_with_a_name():
     folds = re.findall(r'<\$\{Fold\} icon="(\w+)" side="start" cls="[\w-]+" text="([^"]+)" label="([^"]+)"', bar)
     assert [(i, t) for i, t, _l in folds] == [("flag", "Report a problem"), ("discord", "Discord"), ("paw", "Donate")]
     assert "<${ShowcaseBtn} games=${sx.games} />" in bar and 'icon="shelf" text="Showcase" label="Showcase"' in js
-    assert '<span class="tight-5">My machines</span>' in bar and "<span>Getting started</span>" in bar
+    assert "<span>Getting started</span>" in bar
+    # My machines' name stays out only while its panel is open
+    assert 'text="My machines" label="My machines"' in bar and "pressed=${machOpen} show=${machOpen}" in bar
+    with open(os.path.join(static, "css", "app.css"), encoding="utf-8") as f:
+        assert int(re.search(r"\.topbar \{[^}]*?height: (\d+)px", f.read()).group(1)) <= 40
     fold = js[js.index("function Fold("):js.index("function ShowcaseBtn(")]
     assert "aria-label=${label}" in fold and "tip({ head: text" in fold        # said by a screen reader, and by the tooltip
     # it opens for the keyboard as for the mouse, and only where the bar has room for the name

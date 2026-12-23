@@ -74,7 +74,7 @@ a:hover { filter: brightness(1.12); }
 
 /* ---------------------------------------------------------------- frame */
 .app { height: 100%; display: flex; flex-direction: column; background: var(--bg); }
-.topbar { height: 52px; flex: 0 0 52px; background: var(--bg-2); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; min-width: 0; }
+.topbar { height: 40px; flex: 0 0 40px; background: var(--bg-2); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; min-width: 0; }
 .topbar .sep { width: 1px; height: 22px; background: var(--line-2); flex: 0 0 1px; }
 .body { flex: 1 1 auto; display: flex; min-height: 0; }
 .rail { width: var(--rail-w); flex: 0 0 var(--rail-w); background: var(--bg-2); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 8px 10px 12px; gap: 2px; overflow-y: auto; }

@@ -423,14 +423,14 @@ function settingsMenu(anchor, shell) {
 const TIGHT_STEPS = 5;
 // PAD-2287: a Fold's name may be sliding out or in while this measures, so the names are left out of the sum. A name
 // slides out under the pointer when the widest fits (data-room 1); one is held out when two fit (2).  A long project
-// name is cut short for that; nothing else gives way.
+// name is cut short for that, the gaps close up, then the version number goes; nothing else gives way.
 function fitTopBar(bar) {
   const gap = bar.querySelector(":scope > .grow"), names = [...bar.querySelectorAll(".sx-fold-in")];
   const spare = () => bar.clientWidth - bar.scrollWidth + (gap ? gap.offsetWidth : 0) + names.reduce((n, e) => n + e.parentElement.offsetWidth, 0);
   const wide = names.map((e) => e.scrollWidth).sort((a, b) => b - a), one = wide[0] || 0, two = one + (wide[1] || 0);
   let on = "";
   bar.dataset.tight = on;
-  for (let i = 1; i <= TIGHT_STEPS && spare() < (i === 1 ? two : 0); i++) bar.dataset.tight = on += " " + i;
+  for (let i = 1; i <= TIGHT_STEPS && spare() < (i === 1 ? two : i <= 3 ? one : 0); i++) bar.dataset.tight = on += " " + i;
   bar.dataset.room = spare() >= two ? "2" : spare() >= one ? "1" : "";
 }
 
@@ -438,11 +438,12 @@ function fitTopBar(bar) {
 // tabbed to; then its name slides out.  The tooltip says the name
 // too, for a window with no room for it.  `side` "start" puts the name before the icon: the buttons right of the bar's
 // gap grow to the left, so the icon stays under the pointer.  `show` holds the name out.
-function Fold({ icon, text, label, tipText, onClick, cls = "", side = "end", show, pressed, badge }) {
-  const name = html`<span class="sx-fold-name"><span class="sx-fold-in"><span>${text}</span></span></span>`;
+// `more` slides out after the name; `mark` sits on the icon's corner.
+function Fold({ icon, text, label, tipText, onClick, cls = "", side = "end", show, pressed, badge, more, mark }) {
+  const name = html`<span class="sx-fold-name"><span class="sx-fold-in"><span>${text}</span>${more}</span></span>`;
   return html`<button type="button" class=${cx("btn ghost sm sx-fold", side, cls, show && "show", pressed && "on")} onClick=${onClick}
     aria-pressed=${pressed == null ? undefined : pressed ? "true" : "false"} ...${tip({ head: text, lines: [tipText] })} aria-label=${label}>
-    ${side === "start" ? name : null}<${Icon} name=${icon} />${side === "start" ? null : name}
+    ${side === "start" ? name : null}<${Icon} name=${icon} />${mark}${side === "start" ? null : name}
     ${badge ? html`<span class="sx-cg-new">${badge}</span>` : null}</button>`;
 }
 
@@ -510,15 +511,15 @@ function TopBar({ shell }) {
   return html`<header class="topbar" ref=${bar}>
     ${(() => {
       // Simon (2026-12-13): "I struggle to 'see' the top menu ... I didn't even know My Machines existed". It is
-      // the bar's first button (David, PAD-2287), in the accent, and says how many machines are on.
+      // the bar's first button (David, PAD-2287), in the accent, with a lit dot when a machine is on. Its name and
+      // how many are on slide out like the other buttons' names, and stay out while the panel is open.
       const mm = sx.machines || {};
       const nOn = Object.values(mm.online || {}).filter((v) => v === true).length;
-      return html`<span class="sx-mach-wrap"><button type="button" class=${cx("btn ghost sm sx-mach-open sx-mach-lead", machOpen && "on")}
+      return html`<span class="sx-mach-wrap"><${Fold} icon="sd" cls="sx-mach-open sx-mach-lead" text="My machines" label="My machines"
+        pressed=${machOpen} show=${machOpen} badge=${mm.newer_count} tipText=${MACH.header(mm).lines[0]}
         onClick=${() => { MachHint.done(); call(machOpen ? "shellx.machines_close" : "shellx.machines_open"); }}
-        ...${tip(MACH.header(mm))} aria-label="My machines">
-        <${Icon} name="sd" /><span class="tight-5">My machines</span>
-        ${nOn ? html`<span class="sx-mach-on hide-narrow"><span class="mach-dot on"></span>${nOn} on</span>` : null}
-        ${mm.newer_count ? html`<span class="sx-mach-badge">${mm.newer_count}</span>` : null}</button>
+        mark=${nOn ? html`<span class="sx-mach-lit" aria-hidden="true"></span>` : null}
+        more=${nOn ? html`<span class="sx-mach-on">${nOn} on</span>` : null} />
         ${machOpen ? null : html`<${MachHint} />`}</span>`;
     })()}
     <span class="sep sx-bar-sep" aria-hidden="true"></span>
@@ -537,7 +538,7 @@ function TopBar({ shell }) {
     ${!connected ? html`<${Chip} kind="err" dot>Reconnecting…<//>` : null}
     ${upd && upd.available ? html`<${Chip} kind="info" dot onClick=${() => call("ui.settings_action", "install_update")}
         title=${upd.tip || "Pinball Asset Decryptor v" + upd.version + " is available — you're on v" + (shell.version || "") + "."}>${upd.label || ("v" + upd.version + " available")}<//>`
-      : html`<span class="sx-ver hide-narrow tight-2 notr" ...${tip(sx.update_state === "latest" ? "You're on the latest version." : "This version")}>v${shell.version || ""}</span>`}
+      : html`<span class="sx-ver hide-narrow tight-3 notr" ...${tip(sx.update_state === "latest" ? "You're on the latest version." : "This version")}>v${shell.version || ""}</span>`}
     <${Fold} icon="flag" side="start" cls="sx-rep-btn" text="Report a problem" label="Report a problem" onClick=${() => openDialog("report")}
         tipText="Something went wrong? Send the developer what happened, with the log and the card's details." />
     <${Fold} icon="discord" side="start" cls="sx-discord-btn" text="Discord" label="Join our Discord" onClick=${() => call("shellx.open_discord")}

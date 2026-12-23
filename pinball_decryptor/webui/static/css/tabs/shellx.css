@@ -646,14 +646,16 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .md-tabs .md-handle:hover { filter: brightness(1.08); }
 /* the top bar's My machines - its first button, in the accent, with how many machines are on */
 .sx-mach-wrap { position: relative; display: inline-flex; }
-.btn.ghost.sx-mach-lead { gap: 8px; margin-left: -8px; font-weight: 600; color: var(--accent); }
+.btn.ghost.sx-mach-lead { margin-left: -7px; color: var(--accent); }
 .btn.ghost.sx-mach-lead:hover { background: var(--accent-soft); color: var(--accent); }
-.sx-mach-on { display: inline-flex; align-items: center; gap: 2px; font-weight: 500; color: var(--ink-2); padding-left: 8px;
-  border-left: 1px solid var(--line-2); }
+.sx-fold-in > .sx-mach-on { font-weight: 500; color: var(--ink-2); }
+/* on the icon's corner: a machine is on */
+.sx-mach-lit { flex: 0 0 7px; height: 7px; margin: 0 -2px 11px -5px; border-radius: 50%; background: var(--ok);
+  box-shadow: 0 0 0 2px var(--bg-2); }
 .sx-hint { position: absolute; top: calc(100% + 10px); left: 0; z-index: 30; width: 290px; padding: 10px 12px; border-radius: 10px;
   background: var(--accent); color: var(--accent-ink); font-size: 13px; line-height: 1.35; box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
   animation: sxHintIn var(--dur-slow) var(--ease-out); }
-.sx-hint::before { content: ""; position: absolute; top: -6px; left: 22px; width: 12px; height: 12px; background: var(--accent); transform: rotate(45deg); }
+.sx-hint::before { content: ""; position: absolute; top: -6px; left: 6px; width: 12px; height: 12px; background: var(--accent); transform: rotate(45deg); }
 .sx-hint-x { display: block; margin: 8px 0 0 auto; font: inherit; font-weight: 700; cursor: pointer; border: 0; border-radius: 6px;
   padding: 3px 10px; background: rgba(0, 0, 0, .2); color: inherit; }
 @keyframes sxHintIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
@@ -665,20 +667,20 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .btn.ghost.sx-gs-open { gap: 7px; font-weight: 600; color: var(--ink); }
 .btn.ghost.sx-gs-open.on { color: var(--accent); }
 /* what the bar lets go of when it does not fit, a step at a time (fitTopBar in shell.js) */
-/* PAD-2287: the one switcher, the project over the manufacturer and era it is for; quiet until it is pointed at */
+/* PAD-2287: the one switcher, the project then the manufacturer and era it is for, on one line; quiet until it is pointed at */
 .sx-bar-sep { margin: 0 4px; }
-.btn.ghost.sx-proj-btn { gap: 12px; min-height: 40px; margin-right: 10px; text-align: left; color: var(--ink); }
-.sx-where { display: grid; line-height: 1.25; }
+.btn.ghost.sx-proj-btn { gap: 10px; margin-right: 10px; text-align: left; color: var(--ink); }
+.sx-where { display: flex; align-items: baseline; gap: 10px; }
 .sx-where > .ellip { max-width: 260px; }
 .sx-where-proj { font-weight: 600; }
-.sx-where-mfr { font-size: 11.5px; font-weight: 400; color: var(--ink-2); }
+.sx-where-mfr { font-size: 12px; font-weight: 400; color: var(--ink-2); }
 .topbar[data-tight~="1"] .sx-where > .ellip { max-width: 170px; }
-.topbar[data-tight~="2"] .tight-2 { display: none; }
+.topbar[data-tight~="2"] { gap: 6px; }
+.topbar[data-tight~="2"] .btn.sx-proj-btn { margin-right: 0; }
+.topbar[data-tight~="3"] .tight-3 { display: none; }
 /* the names, not their buttons: a button's width animates, and the fit is measured in the same frame */
-.topbar[data-tight~="3"] .sx-where > .ellip { max-width: 110px; }
-.topbar[data-tight~="4"] { gap: 6px; }
-.topbar[data-tight~="4"] .btn.sx-proj-btn { margin-right: 0; }
-.topbar[data-tight~="5"] .tight-5 { display: none; }
+.topbar[data-tight~="4"] .sx-where-proj + .sx-where-mfr { display: none; }
+.topbar[data-tight~="5"] .sx-where > .ellip { max-width: 110px; }
 /* PAD-2311: the page's two ticks, one under the other */
 .sx-gs-ticks { display: grid; gap: 4px; }
 

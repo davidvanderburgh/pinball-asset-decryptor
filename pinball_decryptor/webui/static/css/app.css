@@ -454,6 +454,7 @@ html[data-files] [data-drop] [data-drop]:not(:disabled) { transform: none; box-s
 .menu-out .mi-mark.warn { background: var(--warn); }
 :is(.menu, .menu-out) .msep { height: 1px; background: var(--line); margin: 5px 4px; }
 :is(.menu, .menu-out) .mh { padding: 6px 10px 2px; }
+.menu > .mh:first-child { position: sticky; top: -6px; z-index: 1; background: var(--panel); }   /* a long list scrolls under it */
 .toasts { position: fixed; right: 18px; bottom: 50px; display: flex; flex-direction: column; z-index: 70; max-width: min(440px, calc(100vw - 36px)); }
 .toast { position: relative; overflow: hidden; margin-bottom: 8px; background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; box-shadow: var(--shadow); padding: 10px 12px; display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
 .toast .body-text { flex: 1 1 auto; white-space: pre-line; }

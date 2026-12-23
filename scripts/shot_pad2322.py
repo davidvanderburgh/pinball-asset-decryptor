@@ -171,7 +171,7 @@ def stern(page, out, prefix, project):
 
 
 def strip(page, api, url, out, prefix, project, more):
-    """The strip under the scripts: a block let go there asks for its When and starts a script of its own."""
+    """The strip under the scripts: a block let go there starts a script of its own, and Change on its When picks another."""
     S.open_blocks(page, api, url, program())
 
     def saved():
@@ -236,7 +236,18 @@ def strip(page, api, url, out, prefix, project, more):
         if film:
             film.roll(1.2)
             snap("block_let_go")
-        ok("nothing is added before the When is picked", saved() == base, says(saved()))
+        ok("no list opens", menu.count() == 0)
+        got = saved()
+        ok("an If let go on the strip is a new script at once", says(got) == says(base) + [("mode_start", ["if()"])], says(got))
+        change = page.locator(".bk-script").last.get_by_role("button", name="Change what starts this script")
+        if change.count():
+            film.move((h.box(bar)["x"] + 260, h.mid(bar)[1]), h.mid(change), 16) if film else None
+            change.click()
+            time.sleep(0.4)
+            ok("the list's heading is in view", page.locator(".menu .mh").first.is_visible() and h.box(page.locator(".menu .mh").first)["y"] >= 0)
+            if film:
+                film.roll(1.2)
+                snap("change_when")
         if pick("When a shot is made"):
             if film:
                 film.roll(1.4)
@@ -244,12 +255,14 @@ def strip(page, api, url, out, prefix, project, more):
             got = saved()
             foot, pane = h.box(page.locator(".bk-script").nth(2)), h.box(page.locator(".modes-blocks, .bk-ws").first)
             print("new script", foot, "in", pane, flush=True)
-            ok("an If let go on the strip is a new script", says(got[:2]) == says(base) and says(got[2:]) == [("shot", ["if()"])], says(got))
+            ok("Change swaps its When and keeps the If", says(got[:2]) == says(base) and says(got[2:]) == [("shot", ["if()"])], says(got))
         if film:
             film.save(os.path.join(out, prefix + "_block_on_strip-motion.gif"))
         if saved() != base:
             h.undo()
-        ok("one Undo takes it all back", saved() == base, says(saved()))
+            ok("Undo takes the change back, then the script", says(saved())[2:] == [("mode_start", ["if()"])], says(saved()))
+            h.undo()
+        ok("a second Undo takes the script out", saved() == base, says(saved()))
     if not more:
         return
     page.set_viewport_size({"width": 1400, "height": 1200})
@@ -262,18 +275,18 @@ def strip(page, api, url, out, prefix, project, more):
         if key:
             page.keyboard.up(key)
         time.sleep(0.4)
-        if pick("When the mode ends"):
+        if menu.count() == 0:
             got = saved()
             left_over = base[0]["do"] if key else base[0]["do"][1:]
             ok("a block %s to the strip by its grip, with all it holds" % ("copied" if key else "moved"),
-               got[2:] == [{"hat": {"kind": "mode_end"}, "do": [whole]}] and got[0]["do"] == left_over, says(got))
+               got[2:] == [{"hat": {"kind": "mode_start"}, "do": [whole]}] and got[0]["do"] == left_over, says(got))
         if saved() != base:
             h.undo()
-    carry(h.mid(pal))
-    page.mouse.up()
+    page.locator(".bk-script").nth(1).get_by_role("button", name="Change what starts this script").click()
     time.sleep(0.4)
     page.keyboard.press("Escape")
-    ok("Escape in the list adds nothing", menu.count() == 0 and saved() == base, says(saved()))
+    time.sleep(0.3)
+    ok("Escape in the Change list alters nothing", menu.count() == 0 and saved() == base, says(saved()))
     # the line at the end of the last script is still there for the taking, just above the strip
     b = h.box(page.locator(".bk-script").nth(1).locator(".bk-body > .bk-stack > .bk-add"))
     start()
@@ -374,12 +387,13 @@ def jjp(page, api, url, image, out, prefix):
         print("If", h.mid(pal), "strip", h.box(strip), "lit", page.locator(".bk-newscript.over").count(), flush=True)
         page.mouse.up()
         time.sleep(0.4)
-        item = page.locator(".menu").get_by_text("When the ball ends", exact=True)
-        ok("JJP: an If let go on the strip asks for its When, window %d high" % high, item.count() == 1 and count() == was, (was, count()))
-        if item.count():
-            item.click()
-            time.sleep(0.6)
-            ok("JJP: and starts a new script with it", count() == (was[0] + 1, was[1] + 1), (was, count()))
+        ok("JJP: an If let go on the strip starts a new script at once, window %d high" % high,
+           page.locator(".menu").count() == 0 and count() == (was[0] + 1, was[1] + 1), (was, count()))
+        last = page.locator(".bk-script").last
+        last.get_by_role("button", name="Change what starts this script").click()
+        page.locator(".menu").get_by_text("When the ball ends", exact=True).click()
+        time.sleep(0.6)
+        ok("JJP: Change swaps its When and keeps the If", "When the ball ends" in last.inner_text() and count() == (was[0] + 1, was[1] + 1), count())
     page.set_viewport_size(size)
     start = count()
     hat.scroll_into_view_if_needed()

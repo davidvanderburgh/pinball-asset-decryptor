@@ -976,7 +976,7 @@ function dim(on) { if (dragging && dragging.el) dragging.el.classList.toggle("bk
 // PAD-2322: a drag is taken by the whole area that holds the blocks, not by the thin lines between them: a block goes to
 // the line nearest the pointer, a value to the slot nearest it in the row under it. What is lit (ed.aim: {path, i} a
 // line, {slot} a slot, {hat} the strip for a new script) is where it lands. A block let go on that strip, or under it,
-// asks for its When and starts a script.
+// starts a script at once, under When the mode starts; Change on the When picks another.
 // PAD-2349: open: the lit line opens to the block's height and the blocks part. Lines are compared where they are with
 // none open (aimY), measured once a drag and again when the editor is drawn anew (a script unfolds) or its width changes.
 const pathOf = (text) => text.split("/").map((k) => (/^\d+$/.test(k) ? Number(k) : k));
@@ -1092,7 +1092,10 @@ export function dropZone(ed) {
         const taken = from && !copyKey(e) ? { stack: from, i } : null;
         dragging = null;
         ed.setOver(null);
-        openMenu({ x, y }, hatMenu(ed, clone(from ? at(ed.prog, from)[i] : tpl), taken));
+        const hats = hatsOf(ed), n = ed.prog.scripts.length;
+        const slide = lift(zone.closest(".bk-ws") || zone, pageZoom() || 1);
+        ed.startScript(clone(hats.find((h) => h.kind === "mode_start") || hats[0]), clone(from ? at(ed.prog, from)[i] : tpl), taken);
+        if (slide) slide({ land: [["scripts", n], "script"], x, y, carried: !!from });
         return;
       }
       const land = to && !to.slot ? lift(zone.closest(".bk-ws, .rc-grid") || zone, pageZoom() || 1) : null;
@@ -1130,12 +1133,10 @@ export function Stack({ list, path, ed }) {
   </div>`;
 }
 
-// The When blocks to start a new script with, holding blk when one is given; taken: {stack, i}, where blk is moved from
-function hatMenu(ed, blk, taken) {
-  return [{ header: "Pick what starts this script" },
-    ...hatTemplates(ed.ch, ed.timers, ed.prog.menus || [], ed.vars)
-      .map((h) => ({ label: paletteHatLabel(ed.ch, h), onClick: () => ed.startScript(clone(h), blk, taken) }))];
-}
+// The When blocks a script can start with, and the list to pick one from
+const hatsOf = (ed) => hatTemplates(ed.ch, ed.timers, ed.prog.menus || [], ed.vars);
+const hatMenu = (ed, pick) => [{ header: "Pick what starts this script" },
+  ...hatsOf(ed).map((h) => ({ label: paletteHatLabel(ed.ch, h), onClick: () => pick(clone(h)) }))];
 
 function addMenu(ed, path) {
   const out = [];
@@ -1507,6 +1508,8 @@ export function Script({ s, si, n, ed, fold }) {
       ${fold ? html`<button type="button" class="bk-x bk-foldx" aria-expanded=${open ? "true" : "false"} aria-label="The blocks of this script"
         ...${tip(open ? "Fold this script away" : "Open this script")} onClick=${(e) => { e.stopPropagation(); fold.set(si, !open); }}><${Twist} open=${open} /></button>` : null}
       <${HatBody} h=${s.hat || {}} path=${["scripts", si, "hat"]} ed=${ed} />
+      <button type="button" class="bk-x bk-pic" aria-label="Change what starts this script" ...${tip("Picks something else to start this script. Its blocks stay.")}
+        onClick=${(e) => { e.stopPropagation(); openMenu(e.currentTarget, hatMenu(ed, (hat) => ed.set(["scripts", si, "hat"], hat))); }}>Change</button>
       <span class="sp"></span><${RowWarn} list=${warn} />
       <button type="button" class="bk-x" disabled=${si === 0} aria-label="Move this script up" ...${tip("Move this script up")} onClick=${() => ed.moveScript(si, -1)}>↑</button>
       <button type="button" class="bk-x" disabled=${si === n - 1} aria-label="Move this script down" ...${tip("Move this script down")} onClick=${() => ed.moveScript(si, 1)}>↓</button>
@@ -1518,11 +1521,11 @@ export function Script({ s, si, n, ed, fold }) {
   </div>`;
 }
 
-// The strip under the scripts that starts a new one: with a When block, or with any other and the When picked for it
+// The strip under the scripts that starts a new one, with a When block or any other let go on it
 export function NewScript({ ed, any }) {
   const over = useLit(ed, (to) => !!(to && to.hat));
   return html`<div class=${cx("bk-newscript small muted", over && "over")}>
-    <button type="button" class="bk-add" aria-label="New script" onClick=${(e) => { e.stopPropagation(); openMenu(e.currentTarget, hatMenu(ed)); }}
+    <button type="button" class="bk-add" aria-label="New script" onClick=${(e) => { e.stopPropagation(); openMenu(e.currentTarget, hatMenu(ed, (hat) => ed.startScript(hat))); }}
       ...${tip("Starts a new script. Pick what starts it from the list.")}>+</button>
     <span>${any ? "Drag a block here, or press +, for another script." : "Start with a When block from the left: drag it here or press it."}</span>
   </div>`;
@@ -2155,20 +2158,18 @@ export function useEd(pg, ch) {
     startScript: (hat, blk, taken) => {
       let n = 0;
       edit((d) => {
-        if (taken) {
-          const l = at(d, taken.stack);
-          if (l && JSON.stringify(l[taken.i]) === JSON.stringify(blk)) l.splice(taken.i, 1);   // an undo may have come between
-        }
+        if (taken) at(d, taken.stack).splice(taken.i, 1);
         n = (d.scripts || []).length;
         d.scripts = [...(d.scripts || []), { hat, do: blk ? [blk] : [] }];
         setTarget(["scripts", n, "do"]);
       });
       pg.folds.set(n, true);
-      setTimeout(() => {                                             // once it is drawn: all of it, not its When alone
-        showRow([["scripts", n, "hat"]], "nearest");
+      const whole = () => {                                          // all of it, not its When alone
         const el = document.querySelector(`[data-bk-path="scripts/${n}/hat"]`);
         if (el) el.closest(".bk-script").scrollIntoView({ block: "nearest", behavior: "smooth" });
-      }, 50);
+      };
+      setTimeout(() => { showRow([["scripts", n, "hat"]], "nearest"); whole(); }, 50);   // once it is drawn
+      setTimeout(whole, 800);                                        // and once checked: a note at the top pushes it down
     },
     addToTarget: (blk) => { edit((d) => {
       let path = target && at(d, target) ? target : null;

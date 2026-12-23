@@ -114,6 +114,16 @@ def test_one_flipped_byte_fails_the_check(mk, made, where, n):
     assert not verify(mk, made, card)
 
 
+def test_the_check_reads_no_file_a_second_time(mk, made, monkeypatch):
+    """The files are hashed while the partition is read back, and those hashes are the ones used."""
+    ts = mk._treesync()
+    asked = []
+    real = ts.hash_inodes
+    monkeypatch.setattr(ts, "hash_inodes", lambda r, nodes, *a: asked.append(len(nodes)) or real(r, nodes, *a))
+    assert verify(mk, made, made[4])
+    assert asked and not any(asked)
+
+
 def test_a_card_from_an_older_version_still_verifies(mk, made):
     """Whole-partition md5 sidecars and no used ones, as every card built before has."""
     card = copy_of(made[4], "older.img")

@@ -9339,7 +9339,7 @@ def verify_card(card, plan, selector_dir=None, media_dir=None, mode="full", touc
     if trees_rec is not None:
         check("%s: not mid-update (dirty %r)" % (TREES_MANIFEST, trees_rec.dirty), not trees_rec.dirty,
               "an update was interrupted; run update again" if trees_rec.dirty else "")
-        verify_trees(card, plan, trees_rec, hash_mode, check, touched)
+        verify_trees(card, plan, trees_rec, hash_mode, check, touched, hashed)
         if plan.layout == "store":
             verify_store(card, plan, trees_rec, check, hash_mode)
     elif plan.layout == "store":

@@ -172,8 +172,8 @@ class Phrasebook:
         return None
 
 
-#: the gap between two columns of a line, and the break between two of its lines
-_GAP = re.compile(r"(?<=\S)((?:\\n|\n) +| {2,})(?=\S)")
+#: the gap between two columns of a line (or a blank line, or an indent), and the break between two of its lines
+_GAP = re.compile(r"(?<=\S)((?:\\n|\n)(?:(?:\\n|\n)+ *| +)| {2,})(?=\S)")
 _SEAM = re.compile(r"(\\n|\n)")
 
 

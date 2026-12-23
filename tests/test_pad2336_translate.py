@@ -91,6 +91,7 @@ def test_a_doubtful_answer_is_marked():
     ("SIGNAL: %d\\nNAME: %s", "WORT: %d\\nWORT: %s"),           # a label on each line
     ("LOOK AT %d\\n%s", "WORT %d\\n%s"),
     ("Part %s\\n  file %d", "Wort %s\\n  Wort %d"),
+    ("Part %s\\n\\nfile %d", "Wort %s\\n\\nWort %d"),
 ])
 def test_a_line_the_game_lays_out_keeps_its_gaps_and_breaks(line, said):
     def model(text):

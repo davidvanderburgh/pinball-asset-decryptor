@@ -170,6 +170,10 @@ your own build on 1.16. It works, but there is a catch.
   A changed title, picture or setting is written in seconds, and a changed
   image writes only its changed files, in about a minute. You don't need
   to rebuild.
+- **A new Stern release for the first image:** it goes into the same card
+  when the release fits it, and only the files that differ are written. If
+  it does not fit, a new card is built beside the old one. A stopped update
+  is finished by running it again.
 - **The card in the reader:** **From SD card…** reads just the boot menu
   (and writes your changes back onto that card), or reads the whole card
   into a `.raw` file.

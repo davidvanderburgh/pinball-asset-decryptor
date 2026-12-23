@@ -62,6 +62,7 @@ import tempfile
 import time
 
 from ...core.admin import is_admin
+from ...core.card_map import CardMap
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.rawdevice import is_device_path
 
@@ -855,6 +856,10 @@ class UsbStickPreparePipeline(BasePipeline):
             self._log("Copying %d files (%.1f GB) onto the stick, the boot "
                       "files first..." % (len(files), total / 1e9), "info")
             self._set_band(10, 90)
+            # PAD-2347: files, not places on the stick, so the picture
+            # follows how much of the copy is done
+            card = CardMap(total, emit=self._card_cb)
+            card.show()
             copied = 0
             for src in files:
                 self._check_cancel()
@@ -869,12 +874,14 @@ class UsbStickPreparePipeline(BasePipeline):
                             break
                         fout.write(chunk)
                         copied += len(chunk)
+                        card.fill_to(copied, total)
                         self._bp(copied, total, "Copying %s" % rel)
                         self._check_cancel()
 
             self._set_phase(3)  # Verify
             self._set_band(90, 98)
             self._log("Verifying the copy...", "info")
+            card.start_check()
             bad = []
             for i, src in enumerate(files):
                 self._check_cancel()
@@ -884,6 +891,8 @@ class UsbStickPreparePipeline(BasePipeline):
                     bad.append("%s (missing)" % rel)
                 elif os.path.getsize(dst) != os.path.getsize(src):
                     bad.append("%s (size mismatch)" % rel)
+                if not bad:
+                    card.check_to(i + 1, len(files))
                 self._bp(i + 1, len(files), "Verifying")
             if bad:
                 raise PipelineError(

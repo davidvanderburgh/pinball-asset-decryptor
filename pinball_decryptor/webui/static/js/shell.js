@@ -19,6 +19,7 @@ import { ButtonsNeed } from "./core/buttons_need.js";
 import { isPaged, openPlace, pageState } from "./core/subpages.js";
 import { MachCloud } from "./core/machine_cloud.js";
 import { DmdReveal } from "./core/dmd.js";
+import { CardPicture } from "./core/cardpicture.js";
 import { MachSlide, StockMachines, NetPanel, CardLine, slideWidth, VIEWS } from "./machines_extra.js";
 // The app-wide windows (Tips, Preview features, disk space, the Project
 // menu's windows) register themselves on import; ShellxOverlays draws the
@@ -897,8 +898,10 @@ function LogSplit({ open, setOpen, height, setHeight }) {
 // Under the status row: the progress strip and the log's Hide / Show.
 function LogHead({ open, setOpen }) {
   const toggle = () => setOpen(!open);
+  const card = (useNs("shell").footer || {}).card;
   return html`<div class=${cx("loghead", !open && "closed")}>
     <div class="logbar">
+      ${card ? html`<${CardPicture} card=${card} />` : null}
       <${ProgressStrip} />
       <${Button} kind="ghost" size="sm" cls="logtoggle" onClick=${toggle}
         title=${open ? "Hide the log (the progress stays here)" : "Show the log"}>${open ? "Hide log ▾" : "Show log ▴"}<//>

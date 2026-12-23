@@ -29,6 +29,7 @@ class BasePipeline:
         # DragonRR (2026-12-07, PLAN-progress-bar.md): "step N of M" and the step's own name for the line under the
         # bar (core/progress_plan.py).  None until the App wires it via ``set_step_cb``.
         self._step_cb = None
+        self._card_cb = None
         self._phase_plan = None
         # PR #74 review: False for a pipeline another one runs inside itself (the flash's "keep my network settings"
         # Write calls ``_run`` directly, so its ``_done`` never stops a plan's watchdog on a failure, and its step
@@ -77,6 +78,10 @@ class BasePipeline:
     def set_step_cb(self, cb):
         """Wire the step callback (``cb(step_no, step_of, label, step_pct)``) a :meth:`progress_plan` reports to."""
         self._step_cb = cb
+
+    def set_card_cb(self, cb):
+        """Wire the picture of the card a flash or a card save fills in (``cb(snapshot)``, :mod:`core.card_map`)."""
+        self._card_cb = cb
 
     def set_feed(self, feed):
         """Wire the run's :class:`core.extract_feed.ExtractFeed`."""
@@ -197,6 +202,7 @@ class ReadCardPipeline(BasePipeline):
     def _run(self):
         import os
 
+        from .card_map import card_kw
         from .elevated_flash import read_device_with_privileges
         from .rawdevice import (FlashCancelled, FlashError, format_size,
                                 is_device_path)
@@ -223,7 +229,7 @@ class ReadCardPipeline(BasePipeline):
             read = read_device_with_privileges(
                 self.device_path, self.image_path,
                 log=self._log, progress=self._progress,
-                cancel=lambda: self._cancelled)
+                cancel=lambda: self._cancelled, **card_kw(self._card_cb))
         except FlashCancelled:
             # Nothing was written to the card and the partial image was
             # deleted, so there is nothing for the user to clean up.

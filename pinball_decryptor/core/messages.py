@@ -35,6 +35,12 @@ class StepMsg:
         self.pct = pct
 
 
+class CardMsg:
+    """PAD-2347: the picture of the card a flash or a card save is filling in (core/card_map.py ``snapshot``)."""
+    def __init__(self, card):
+        self.card = card
+
+
 class DoneMsg:
     def __init__(self, success, summary):
         self.success = success

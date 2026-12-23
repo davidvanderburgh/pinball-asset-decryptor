@@ -132,7 +132,7 @@ def test_the_helpers_progress_callback_swallows_a_refused_rename(tmp_path,
         {"image": "img", "device": "dev", "verify": True}))
 
     def fake_flash(image, device, log, progress, cancel, verify,
-                   on_verify_start):
+                   on_verify_start, on_card):
         for i in range(5):
             progress(i, 4)               # every tick refused below
         return 1234

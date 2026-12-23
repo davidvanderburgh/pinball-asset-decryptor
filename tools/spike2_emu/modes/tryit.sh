@@ -37,6 +37,8 @@
 #                                  <name>.replay, the steps it holds at (the match check's frames) to <name>.holds
 #   tryit.sh noreplay <name>       that recording taken back (its next start is played on the buttons)
 #   tryit.sh go <name>             a video mode held at a step goes on (<name>.go)
+#   tryit.sh watch                 PAD-2338: which blocks of the run's modes run, one JSON line a change; pause, step <slug>
+#                                  and resume on stdin (blkwatch.py). It ends when stdin does
 #   tryit.sh shot <png>            the machine's screen now, as a PNG (glshot.sh: the guest's own framebuffer)
 #   tryit.sh modelog [BYTES]       the runtime's log of this run (mode.log), from byte BYTES on, after a first line
 #                                  "@@modelog SIZE" (the file's size: where the next read starts; what WSL itself
@@ -143,7 +145,7 @@ case "$cmd" in
         # have a later stock run take THOSE out.
         rm -f "$DUMP"/mode.cfg "$DUMP"/mode[1-7].cfg "$DUMP"/mode.start "$DUMP"/mode[1-7].start \
               "$DUMP"/mode.stop "$DUMP"/mode.clip "$DUMP"/mode.log "$DUMP"/cardmodes.from \
-              "$DUMP"/*.assets "$DUMP"/*.padgfx "$DUMP"/stock.cfg "$DUMP"/clips.cfg "$DUMP"/sounds.cfg "$DUMP"/picture.cfg "$DUMP"/settings.cfg "$DUMP"/scenes.cfg "$DUMP"/scn_*.radium "$DUMP"/attract.cfg "$DUMP"/coop.cfg "$DUMP"/idle.cfg "$DUMP"/wifiqr.cfg "$DUMP"/handicap.cfg "$DUMP"/access.cfg "$DUMP"/comp.cfg "$DUMP"/cabshow.cfg "$DUMP"/cabrec[0-7].bin "$DUMP"/addcab.cfg "$DUMP"/scorefeed.cfg "$DUMP"/records.cfg "$DUMP"/saved.cfg "$DUMP"/videomodes.cfg "$DUMP"/battleidle.cfg "$DUMP"/battle[amrcpths]*.cfg "$DUMP"/buttons.cfg "$DUMP"/startmenu.cfg "$DUMP"/padmenu.cfg "$DUMP"/history.cfg "$DUMP"/modeselect.cfg "$DUMP"/gamecheck.on \
+              "$DUMP"/blk_* "$DUMP"/*.assets "$DUMP"/*.padgfx "$DUMP"/stock.cfg "$DUMP"/clips.cfg "$DUMP"/sounds.cfg "$DUMP"/picture.cfg "$DUMP"/settings.cfg "$DUMP"/scenes.cfg "$DUMP"/scn_*.radium "$DUMP"/attract.cfg "$DUMP"/coop.cfg "$DUMP"/idle.cfg "$DUMP"/wifiqr.cfg "$DUMP"/icnotice.cfg "$DUMP"/handicap.cfg "$DUMP"/access.cfg "$DUMP"/captions.cfg "$DUMP"/comp.cfg "$DUMP"/cabshow.cfg "$DUMP"/cabrec[0-7].bin "$DUMP"/addcab.cfg "$DUMP"/scorefeed.cfg "$DUMP"/records.cfg "$DUMP"/saved.cfg "$DUMP"/videomodes.cfg "$DUMP"/battleidle.cfg "$DUMP"/battle[amrcpths]*.cfg "$DUMP"/buttons.cfg "$DUMP"/startmenu.cfg "$DUMP"/padmenu.cfg "$DUMP"/history.cfg "$DUMP"/modeselect.cfg "$DUMP"/gamecheck.on \
               "$DUMP"/census.mark "$DUMP"/soundlog.only
         put "$S/pad_mode.so" "$LIB/pad_mode.so" || die "could not copy the mode object into $LIB"
         put "$S/game.port" "$DUMP/game.port" || die "could not copy the port into $DUMP"
@@ -210,6 +212,10 @@ case "$cmd" in
         if [ -f "$S/wifiqr.cfg" ]; then
             put "$S/wifiqr.cfg" "$DUMP/wifiqr.cfg" || die "could not copy wifiqr.cfg"
         fi
+        # PAD-2389: the power-up notice that Insider Connected is off, read beside the mode files
+        if [ -f "$S/icnotice.cfg" ]; then
+            put "$S/icnotice.cfg" "$DUMP/icnotice.cfg" || die "could not copy icnotice.cfg"
+        fi
         # PAD-1033: a handicap for each player, read beside the mode files
         if [ -f "$S/handicap.cfg" ]; then
             put "$S/handicap.cfg" "$DUMP/handicap.cfg" || die "could not copy handicap.cfg"
@@ -217,6 +223,9 @@ case "$cmd" in
         # PAD-1589: colour-blind insert colours and spoken scores, read beside the mode files
         if [ -f "$S/access.cfg" ]; then
             put "$S/access.cfg" "$DUMP/access.cfg" || die "could not copy access.cfg"
+            if [ -f "$S/captions.cfg" ]; then    # PAD-2337: the callouts' words
+                put "$S/captions.cfg" "$DUMP/captions.cfg" || die "could not copy captions.cfg"
+            fi
         fi
         # PAD-1040: the card's expression light shows, read beside the mode files
         if [ -f "$S/cabshow.cfg" ]; then
@@ -293,7 +302,7 @@ case "$cmd" in
         # game reads them as root), so it is said, not fatal.
         if [ "$(id -u)" = 0 ]; then
             given=("$LIB/pad_mode.so" "$DUMP/game.port")
-            for f in "$DUMP"/mode.cfg "$DUMP"/mode[1-7].cfg "$DUMP"/*.assets "$DUMP"/*.padgfx "$DUMP"/stock.cfg "$DUMP"/clips.cfg "$DUMP"/sounds.cfg "$DUMP"/picture.cfg "$DUMP"/settings.cfg "$DUMP"/scenes.cfg "$DUMP"/scn_*.radium "$DUMP"/attract.cfg "$DUMP"/coop.cfg "$DUMP"/idle.cfg "$DUMP"/wifiqr.cfg "$DUMP"/handicap.cfg "$DUMP"/access.cfg "$DUMP"/comp.cfg "$DUMP"/cabshow.cfg "$DUMP"/cabrec[0-7].bin "$DUMP"/addcab.cfg "$DUMP"/scorefeed.cfg "$DUMP"/records.cfg "$DUMP"/saved.cfg "$DUMP"/videomodes.cfg "$DUMP"/battleidle.cfg "$DUMP"/battle[amrcpths]*.cfg "$DUMP"/buttons.cfg "$DUMP"/startmenu.cfg "$DUMP"/padmenu.cfg "$DUMP"/history.cfg "$DUMP"/modeselect.cfg "$DUMP"/gamecheck.on "$DUMP"/soundlog.only; do
+            for f in "$DUMP"/mode.cfg "$DUMP"/mode[1-7].cfg "$DUMP"/*.assets "$DUMP"/*.padgfx "$DUMP"/stock.cfg "$DUMP"/clips.cfg "$DUMP"/sounds.cfg "$DUMP"/picture.cfg "$DUMP"/settings.cfg "$DUMP"/scenes.cfg "$DUMP"/scn_*.radium "$DUMP"/attract.cfg "$DUMP"/coop.cfg "$DUMP"/idle.cfg "$DUMP"/wifiqr.cfg "$DUMP"/icnotice.cfg "$DUMP"/handicap.cfg "$DUMP"/access.cfg "$DUMP"/captions.cfg "$DUMP"/comp.cfg "$DUMP"/cabshow.cfg "$DUMP"/cabrec[0-7].bin "$DUMP"/addcab.cfg "$DUMP"/scorefeed.cfg "$DUMP"/records.cfg "$DUMP"/saved.cfg "$DUMP"/videomodes.cfg "$DUMP"/battleidle.cfg "$DUMP"/battle[amrcpths]*.cfg "$DUMP"/buttons.cfg "$DUMP"/startmenu.cfg "$DUMP"/padmenu.cfg "$DUMP"/history.cfg "$DUMP"/modeselect.cfg "$DUMP"/gamecheck.on "$DUMP"/soundlog.only; do
                 [ -f "$f" ] && given+=("$f")
             done
             pad_give_back "${given[@]}"
@@ -305,6 +314,10 @@ case "$cmd" in
             fi
         fi
         echo "[tryit] installed the mode object, the port, $n mode file(s) and $a code mode asset file(s) in $ROOT"
+        ;;
+    watch)
+        # PAD-2338: says which blocks run, one JSON line a change, and pauses and steps on stdin's word (blkwatch.py)
+        exec python3 "$HERE/blkwatch.py"
         ;;
     start)
         name=$(slot_name "${2:-0}" start) || exit 1
@@ -441,6 +454,6 @@ case "$cmd" in
         exit 2
         ;;
     *)
-        die "usage: tryit.sh check | install <stage> | start [K] | start-code <name> | stop [NAME...] | push <file> <K> | armed | game | replay <name> <inputs> <seed> <level> <offset> [STEP...] | noreplay <name> | go <name> | shot <png> | modelog [BYTES]"
+        die "usage: tryit.sh check | install <stage> | start [K] | start-code <name> | stop [NAME...] | push <file> <K> | armed | game | replay <name> <inputs> <seed> <level> <offset> [STEP...] | noreplay <name> | go <name> | shot <png> | watch | modelog [BYTES]"
         ;;
 esac

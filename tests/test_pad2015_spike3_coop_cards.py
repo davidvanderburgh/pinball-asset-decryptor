@@ -81,8 +81,7 @@ def test_the_runtime_routes_at_screens_to_the_drawn_cards():
     src = RUNTIME.read_text(encoding="utf-8")
     assert 'str_starts(s, "drawn ")' in src
     # the drawn cards have their own owner that always runs, so gfx_tick never drops them
-    src_line = [ln for ln in src.splitlines() if ln.startswith("static int runs_now(const struct pm_mode *m) {")]
-    assert src_line and "m == &drawn_owner" in src_line[0]
+    assert "m == &drawn_owner" in _runtime_body("static int runs_now(const struct pm_mode *m)\n{")
     # the ceremony covers the game under the award cards, and uncovers it after
     assert "drawn_cover_set(1, COOP_CER_COVER)" in _runtime_body("static void coop_cer_begin(void)\n{")
     assert "drawn_cover_set(0, 0)" in _runtime_body("static void coop_cer_end(void)\n{")

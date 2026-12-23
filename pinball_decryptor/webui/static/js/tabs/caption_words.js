@@ -1,0 +1,82 @@
+// PAD-2337: Play options' Captions > Check the words - every callout with its words, to play and correct. A replaced
+// sound that still has the old recording's words comes first; Write leaves it without a caption until they are saved.
+import { html, useState, useEffect, useRef, Modal, Button, Field, Empty, Icon, call, cx, tip, mediaUrl } from "../core/ui.js";
+
+const STEP = 150;                                     // rows on the page at a time: a game has up to 2,000 callouts
+const WHY = {
+  old: "Replaced: check the words",
+  takes: "Several takes: no caption",
+};
+const WHY_TIP = {
+  old: "You replaced this sound, and these are the old recording's words. It gets a caption once you save the right ones.",
+  takes: "The game picks one of several recordings here, and these are the words of all of them. It gets no caption.",
+};
+
+function WordRow({ r, playing, onPlay, onSaved }) {
+  const [text, setText] = useState(r.text);
+  const [busy, setBusy] = useState(false);
+  const dirty = text.trim() !== r.text;
+  const save = async () => {
+    if (busy || !(dirty || r.why === "old")) return;
+    setBusy(true);
+    const ok = await call("modes.save_caption_words", r.idx, text);
+    setBusy(false);
+    if (ok) onSaved(r.idx, text.trim().replace(/\s+/g, " "));
+  };
+  return html`<div class=${cx("cap-row", r.why === "old" && "old")}>
+    <${Button} size="sm" icon=${playing ? "stop" : "play"} disabled=${!r.path} title=${r.path ? (playing ? "Stop" : "Play this callout") : "The sound's file is not in the project."}
+      onClick=${() => onPlay(r)} />
+    <span class="cap-sec">${r.sec} s</span>
+    <input type="text" value=${text} aria-label=${"Words of sound " + r.idx} spellcheck="true"
+      onInput=${(e) => setText(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter") save(); }} />
+    ${r.why ? html`<span class=${cx("cap-why", r.why === "old" && "warn-ink")} ...${tip(WHY_TIP[r.why])}>${WHY[r.why]}</span>` : null}
+    ${dirty || r.why === "old" ? html`<${Button} size="sm" kind="primary" disabled=${busy} onClick=${save}>${dirty ? "Save" : "Words are right"}<//>` : null}
+  </div>`;
+}
+
+export function CaptionWordsDialog({ onClose }) {
+  const [rows, setRows] = useState(null);
+  const [q, setQ] = useState("");
+  const [show, setShow] = useState(STEP);
+  const [playing, setPlaying] = useState(null);
+  const player = useRef(null);
+  const stop = () => { if (player.current) { player.current.pause(); player.current = null; } setPlaying(null); };
+  useEffect(() => {
+    call("modes.caption_words").then((r) => setRows(r || []));
+    return () => { if (player.current) player.current.pause(); };
+  }, []);
+  const play = (r) => {
+    const again = playing === r.idx;
+    stop();
+    if (again) return;
+    const a = new Audio(mediaUrl(r.path));
+    a.onended = () => { if (player.current === a) stop(); };
+    player.current = a;
+    setPlaying(r.idx);
+    a.play().catch(() => { if (player.current === a) stop(); });
+  };
+  const saved = (idx, text) => {
+    setRows((all) => all.map((r) => (r.idx === idx ? { ...r, text, why: r.why === "old" ? "" : r.why } : r)));
+    // the Audio tab may have renamed the sound after its words: its new path comes from Python
+    call("modes.caption_words").then((r) => r && setRows((all) => all.map((o) => {
+      const n = r.find((x) => x.idx === o.idx);
+      return n ? { ...o, path: n.path, rel: n.rel } : o;
+    })));
+  };
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = (rows || []).filter((r) => words.every((w) => r.text.toLowerCase().includes(w) || String(r.idx) === w));
+  const old = (rows || []).filter((r) => r.why === "old").length;
+  return html`<${Modal} title="Captions: check the words" icon="list" xwide cls="cap-words" onClose=${onClose}
+      footer=${html`<span class="small muted">${rows ? `${hits.length.toLocaleString()} of ${rows.length.toLocaleString()} callouts` : ""}</span>
+        <span class="grow"></span><${Button} onClick=${onClose}>Close<//>`}>
+    <p class="cap-lead">These words show on the game's screen while each callout plays. Clear a callout's words and it gets no caption.</p>
+    ${old ? html`<p class="cap-lead warn-ink"><${Icon} name="warn" /> ${old === 1 ? "1 sound you replaced has" : `${old} sounds you replaced have`} the old recording's words. Save the right ones to caption ${old === 1 ? "it" : "them"}.</p>` : null}
+    <${Field} type="search" autoFocus placeholder="Search the words" value=${q} onChange=${(v) => { setQ(v); setShow(STEP); }} />
+    <div class="cap-list">
+      ${!rows ? html`<${Empty} icon="list" title="Reading the callouts…" />`
+        : !hits.length ? html`<${Empty} icon="list" title="No callout has those words" />`
+        : hits.slice(0, show).map((r) => html`<${WordRow} key=${r.idx} r=${r} playing=${playing === r.idx} onPlay=${play} onSaved=${saved} />`)}
+      ${hits.length > show ? html`<div class="cap-more"><${Button} size="sm" onClick=${() => setShow(show + STEP)}>Show more<//></div>` : null}
+    </div>
+  <//>`;
+}

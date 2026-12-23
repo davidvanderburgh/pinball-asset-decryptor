@@ -79,6 +79,13 @@ def project_wants(project):
 NVM_DIR = "/data/nv/%s/NVM"
 
 
+def logins_text(users):
+    """PAD-2341: ``saved.cfg`` for a card whose modes keep nothing: no ``on``, so saved progress stays off, only where
+    the game keeps its players' Insider logins, *users* ``(manager, A, B)``."""
+    return ("# PAD-2341: who is playing (pad_mode_runtime.c \"WHO IS PLAYING\"); saved progress is off\n"
+            "users 0x%x 0x%x 0x%x\n" % tuple(int(u) for u in users))
+
+
 def cfg_text(setting=0, users=None, title=""):
     """``saved.cfg``: on; the SAVED PROGRESS row's value *setting* (0: no row - nothing clears it); *users*
     ``(manager, A, B)`` where the game keeps its players' Insider logins (coop_play.insider_users), or None; *title*

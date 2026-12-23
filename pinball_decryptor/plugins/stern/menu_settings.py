@@ -109,6 +109,8 @@ VIDEO_MODES = "video_modes"
 COLOUR_BLIND = "colour_blind"
 #: PAD-1589: spoken scores: Off/On (stored 0, 1), Off to start with
 SPOKEN_SCORES = "spoken_scores"
+#: PAD-2337: captions: Off/On (stored 0, 1), Off to start with
+CAPTIONS = "captions"
 #: Simon (2026-11-25): BOOT MENU FLIPPER (:mod:`.boot_flip`): a multi-boot card's right flipper hold back to the boot menu,
 #: seconds with no game on before the hold counts, 0 Off (2026-11-26) - read by padmenu.so, not by the runtime
 BOOT_FLIP = "boot_flip"
@@ -199,6 +201,7 @@ SETTINGS = {
     VIDEO_MODES: (None, "VIDEO MODES", "Video Modes", 16),              # PAD-1668: Off / Short / Normal / Long
     COLOUR_BLIND: (None, "COLOR BLIND", "Color Blind", 16),
     SPOKEN_SCORES: (None, "SPOKEN SCORES", "Spoken Scores", 16),
+    CAPTIONS: (None, "CAPTIONS", "Captions", 16),
     BOOT_FLIP: (None, "BOOT MENU VIA FLIPPER", "Boot Menu Via Flipper", 16),   # Simon 2026-11-27: "Via"
     BOOT_SHOW: (None, "BOOT MENU", "Boot Menu", 16),
     BOOT_TIMER: (None, "BOOT MENU TIMER", "Boot Menu Timer", 16),
@@ -240,7 +243,8 @@ START_MENU = {
     BATTLE_MENU: ("challenge",), BATTLE_TOURNEY: ("challenge",),
 }
 NOT_START_MENU = frozenset((MUSIC_MODE, AUDIO_PROFILE, EDITION, BRIGHTNESS, CONTRAST, SATURATION, HANDICAP, DIFFICULTY,
-                            IMAGE_SET, SAVED_PROGRESS, VIDEO_MODES, COLOUR_BLIND, SPOKEN_SCORES, BOOT_FLIP, BOOT_SHOW,
+                            IMAGE_SET, SAVED_PROGRESS, VIDEO_MODES, COLOUR_BLIND, SPOKEN_SCORES, CAPTIONS, BOOT_FLIP,
+                            BOOT_SHOW,
                             BOOT_TIMER, GAME_HISTORY, THEMES, PRACTICE_IDLE, BATTLE_IDLE, BATTLE_ROUNDS,
                             BATTLE_COMBO, BATTLE_POWER, BATTLE_ALLIES,
                             BATTLE_SIMPLE, BATTLE_HELPER) + tuple(gain_key(_m) for _m in range(1, 9)))
@@ -2141,7 +2145,8 @@ for _n, _k in enumerate(SLOT_KEYS, 1):
 PAGE_KINDS = (
     ("Co-op & Teams", "Co-op and team games: which are offered and how", (ALT_AVAIL, ALT_STYLE, ALT_PICK, ONLINE_COOP,
                                                                           COOP_PLAY, ALT_MODES)),
-    ("Players", "Handicap and the players' own settings", (DIFFICULTY, HANDICAP, COLOUR_BLIND, SPOKEN_SCORES)),
+    ("Players", "Handicap and the players' own settings", (DIFFICULTY, HANDICAP, COLOUR_BLIND, SPOKEN_SCORES,
+                                                           CAPTIONS)),
     ("Picture", "The screen's brightness, contrast and saturation", (BRIGHTNESS, CONTRAST, SATURATION)),
     ("Boot Menu", "The multi-boot card's menu", (BOOT_SHOW, BOOT_TIMER, BOOT_FLIP)),
     ("Game Extras", "Music, themes, video modes and saved progress", (MUSIC_MODE, AUDIO_PROFILE, THEMES, IMAGE_SET,

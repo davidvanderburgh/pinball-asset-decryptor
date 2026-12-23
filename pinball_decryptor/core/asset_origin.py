@@ -31,6 +31,20 @@ def _baseline(folder):
         return {}
 
 
+def _by_sound(baseline):
+    """``sound(rel)`` -> the MD5 *baseline* has for the same sound slot under another name (None for none, or for a
+    slot two files have).  A decoded sound's file is named after its slot and the game's name for it (``idx0491 - SE
+    FX ROAR.wav``), and which names an extract could read differs between two extracts of one release (PAD-2288: 1191
+    of a Godzilla card's sounds read Custom for that alone)."""
+    from .slot_rename import sound_id
+    ids = {}
+    for rel, md5 in baseline.items():
+        i = sound_id(rel) if rel.startswith("audio/") else None
+        if i:
+            ids[i] = None if i in ids and ids[i] != md5 else md5
+    return lambda rel: ids.get(sound_id(rel) or "")
+
+
 def _text_keys(folder):
     """``{(source, words)}`` of a project's ``text/strings.tsv`` (its first two columns)."""
     out = set()
@@ -87,9 +101,15 @@ def origins(assets_dir, candidates=()):
             ref = ""
         if ref:
             mine, theirs = _baseline(assets_dir), _baseline(ref)
+            sound = _by_sound(theirs)
             for rel, md5 in mine.items():
                 kind = rel.split("/", 1)[0]
-                if kind in ("images", "audio", "video") and theirs.get(rel) != md5:
+                if kind not in ("images", "audio", "video"):
+                    continue
+                other = theirs.get(rel)
+                if other is None and kind == "audio":
+                    other = sound(rel)
+                if other != md5:
                     out["custom"].add(rel)
             out["text_custom"] = _text_keys(assets_dir) - _text_keys(ref)
             out["against"] = ref

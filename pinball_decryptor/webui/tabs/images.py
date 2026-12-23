@@ -30,6 +30,7 @@ from ..colour_save import ColourSaveMixin
 from ..find_originals import FindOriginalsMixin
 from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
+from ..list_pick import ListPickMixin
 from .pixel_edit import PixelEditMixin
 
 #: the sidecar key of the pictures placed pixel for pixel from the original's origin (the same as
@@ -52,7 +53,7 @@ SORT_CFG = (("#0", "Original Image", False), ("n", "Images", True),
             ("res", "Original", True), ("imp", "Imported", True),
             ("cur", "Current", True), ("wri", "Written", True),
             ("fmt", "Format", False), ("src", "Source", False),
-            ("org", "Origin", False), ("keep", "Imported size", True),
+            ("org", "Origin", False), ("mark", "Mark", False), ("keep", "Imported size", True),
             ("color", "Color", True), ("rep", "Replacement", False))
 CHUNK = 256
 #: pictures side by side in Compare (PAD-463, as the Video tab's PAD-440)
@@ -351,7 +352,7 @@ def same_picture(a, b):
 
 
 # ---------------------------------------------------------------------------
-class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixin, TabService):
+class ImagesTab(TestTagMixin, ListPickMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixin, TabService):
     _tc_kind = "image"                # PAD-1279: a TEST tick puts the row on the test card
 
     def _tc_project(self):
@@ -2272,7 +2273,20 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
             og = asset_origin.origin_of(info, s.rel_path)
             if og:
                 out["og"] = og
+        mk = self._mark_of(s.rel_path)
+        if mk:
+            out["mk"] = mk
         return out
+
+    # -- a list opened from the Retheme map (PAD-2288) -------------------
+    PICK_VARS = (("image_search_var", ""), ("image_source_filter_var", "All sources"),
+                 ("image_change_filter_var", "All"), ("image_group_by_scene_var", False))
+
+    def _pick_refresh(self):
+        self._refresh_image_list()
+
+    def _pick_landed(self):
+        self._select_first_row()
 
     def _publish_chunks(self, which=None):
         """Send the rows (all chunks, or the chunk numbers in *which*)."""
@@ -2303,6 +2317,8 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         if self._quiet or self.get("scanning"):
             # a scan in flight owns the (blanked) list; it refreshes on landing
             return
+        if self._pick_gate():
+            return
         query = (self.image_search_var.get() or "").strip().lower()
         grouped = bool(self.image_group_by_scene_var.get())
         changed = self._changed_on_disk
@@ -2313,6 +2329,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         srcf = self.image_source_filter_var.get()
         if srcf and srcf != "All sources":
             slots = [s for s in slots if source_label(s.rel_path) == srcf]
+        slots = [s for s in slots if self._pick_ok(s.rel_path)]
 
         def _matched_group(s):
             for g in self._groups_of(s.rel_path):
@@ -3763,6 +3780,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
         self._reveal(rel)
 
     def _reveal(self, rel):
+        self._pick_reveal(rel)
         if rel not in self._shown_rels():
             self._quiet += 1
             try:
@@ -3885,7 +3903,7 @@ class ImagesTab(TestTagMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixi
     #: A key of its own: Tk's "image" widths are Tk pixels for another font
     #: and a table without the thumbnail column (the Audio port's rule).
     _WIDTHS_KEY = "image_web"
-    _WIDTH_COLS = ("th", "#0", "n", "res", "imp", "cur", "wri", "fmt", "src", "org", "keep", "color",
+    _WIDTH_COLS = ("th", "#0", "n", "res", "imp", "cur", "wri", "fmt", "src", "org", "mark", "keep", "color",
                    "rep")
 
     def _all_widths(self):

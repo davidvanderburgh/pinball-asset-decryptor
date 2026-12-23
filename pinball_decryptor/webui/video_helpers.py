@@ -60,7 +60,7 @@ SORT_CFG = (("#0", "Original Video", False), ("len", "Length", True),
             ("res", "Original", True), ("imp", "Imported", True),
             ("cur", "Current", True), ("wri", "Written", True),
             ("fmt", "Format", False),
-            ("aud", "Audio", False), ("org", "Origin", False),
+            ("aud", "Audio", False), ("org", "Origin", False), ("mark", "Mark", False),
             ("rep", "Replacement", False),
             ("fit", "Vs stock", False),                # PAD-1232
             ("conv", "Convert", False),

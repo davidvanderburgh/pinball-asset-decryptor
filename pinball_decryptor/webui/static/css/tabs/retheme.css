@@ -1,0 +1,33 @@
+/* The Retheme map tab (js/tabs/retheme.js, PAD-2288): one meter a row, every number a button */
+.rt-page { gap: 16px; }
+.rt-page > * { max-width: 1180px; }
+.rt-page > .card { flex: none; }
+.rt-hero { display: flex; align-items: center; gap: 24px; }
+.rt-big { font-size: 46px; line-height: 1; font-weight: 600; min-width: 112px; }
+.rt-hero-r { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.rt-facts { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+.rt-fact { display: inline-flex; align-items: baseline; gap: 5px; }
+.rt-meter { display: block; width: 100%; height: 8px; border-radius: 4px; background: var(--panel-3); overflow: hidden; }
+.rt-meter.big { height: 12px; border-radius: 6px; }
+.rt-meter > i { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0;
+  transition: width 500ms var(--ease-out); animation: rt-grow 700ms var(--ease-out) backwards; }
+@keyframes rt-grow { from { width: 0; } }
+@media (prefers-reduced-motion: reduce) { .rt-meter > i { animation: none; transition: none; } }
+.rt-scroll { overflow-x: auto; }
+.rt-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rt-table th, .rt-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.rt-table tr > :first-child { padding-left: 16px; }
+.rt-table tr > :last-child { padding-right: 16px; }
+.rt-table tbody tr:last-child > * { border-bottom: 0; }
+.rt-table thead th { font-size: 12px; font-weight: 500; color: var(--ink-3); }
+.rt-table tbody th { font-weight: 500; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.rt-table .r { text-align: right; }
+.rt-table .rt-m { width: 34%; min-width: 120px; }
+.rt-pct { color: var(--ink-2); }
+.rt-n { font: inherit; font-variant-numeric: tabular-nums; color: var(--ink); background: none; border: 0; padding: 2px 4px; margin: -2px -4px;
+  border-radius: 4px; cursor: pointer; display: inline-flex; align-items: baseline; gap: 4px;
+  text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.rt-n:hover { background: var(--accent-soft); text-decoration-color: var(--accent); }
+.rt-n:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rt-needs svg { color: var(--warn); width: 13px; height: 13px; align-self: center; margin: -2px 0; }
+.rt-zero { color: var(--ink-3); }

@@ -316,6 +316,7 @@ input[type=range] { accent-color: var(--accent); }
 .list .li.sel { background: var(--sel); box-shadow: inset 2px 0 0 var(--accent); }
 .list .li .r { margin-left: auto; }
 .spin { width: 14px; height: 14px; border: 2px solid var(--line-2); border-top-color: var(--accent); border-radius: 50%; animation: rot .8s linear infinite; display: inline-block; flex: 0 0 14px; }
+.cs-line { display: inline-flex; align-items: center; gap: 6px; }
 @keyframes rot { to { transform: rotate(360deg); } }
 
 /* ----------------------------------------------------------------- tables */

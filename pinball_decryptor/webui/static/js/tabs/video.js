@@ -16,6 +16,7 @@ import { ColorBar, barOpenAtStart, rememberBarOpen } from "./color_pane.js";
 import { LookGL } from "./video_gl.js";
 import { testCol } from "../core/testtick.js";
 import { UnlockBox } from "../core/unlock_box.js";
+import { ContentSearch } from "../core/content_search.js";
 import { goTo } from "../core/goto.js";
 import { SetPicker, SetStrip } from "../core/image_sets.js";
 
@@ -1554,6 +1555,7 @@ export default function VideoTab() {
           onChange=${(v) => call("video.set_change_filter", v)} /></span>
         ${md.ready ? html`<${Check} checked=${!s.hide_unused} label="Show unused" title=${T.unused}
           onChange=${(v) => call("video.set_hide_unused", !v)} />` : null}
+        <${ContentSearch} ns="video" content=${s.content} />
         ${modesCol ? html`<${Select} cls="vid-modefilter" sm value=${md.filter || ""} title=${T.modeFilter}
           options=${[{ value: "", label: "Every mode" }].concat((md.list || []).map((m) => ({ value: m.id, label: `${m.label} (${m.n})` })))}
           onChange=${(v) => call("video.set_mode_filter", v)} />`

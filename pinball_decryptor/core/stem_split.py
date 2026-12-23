@@ -90,18 +90,21 @@ def platform_key():
     return key if key in LIBRARIES else None
 
 
+def mac_too_old():
+    try:
+        have = tuple(int(x) for x in platform.mac_ver()[0].split(".")[:2])
+    except ValueError:
+        have = ()
+    return bool(have) and have < MAC_MIN
+
+
 def problem():
     """Why a song cannot be split on this PC, or "" when it can."""
     key = platform_key()
     if key is None:
         return "Splitting a song does not work on this kind of computer."
-    if key.startswith("mac"):
-        try:
-            have = tuple(int(x) for x in platform.mac_ver()[0].split(".")[:2])
-        except ValueError:
-            have = ()
-        if have and have < MAC_MIN:
-            return "Splitting a song needs macOS %d.%d or newer." % MAC_MIN
+    if key.startswith("mac") and mac_too_old():
+        return "Splitting a song needs macOS %d.%d or newer." % MAC_MIN
     from .audio import find_ffmpeg
     if not find_ffmpeg():
         return "Splitting a song needs ffmpeg, and PAD cannot find it."
@@ -145,7 +148,7 @@ def download_size():
     return sum(p.size for p in _missing(key)) if key else 0
 
 
-def _unpack(archive, key):
+def _unpack(archive, key, what="song splitter"):
     """Take the one library out of the pinned *archive*, checked."""
     member, size, sha = LIBRARIES[key]
     dest = library_path(key)
@@ -162,12 +165,11 @@ def _unpack(archive, key):
                 with src, open(part, "wb") as out:
                     shutil.copyfileobj(src, out)
         if not _sized(part, size) or payloads.file_sha256(part) != sha:
-            raise SplitError("The downloaded song splitter is damaged. "
-                             "Try again.")
+            raise SplitError("The downloaded %s is damaged. Try again." % what)
         os.replace(part, dest)
     except (OSError, KeyError, zipfile.BadZipFile, tarfile.TarError) as e:
-        raise SplitError("The song splitter could not be unpacked: %s"
-                         % e) from e
+        raise SplitError("The %s could not be unpacked: %s"
+                         % (what, e)) from e
     finally:
         try:
             os.remove(part)
@@ -184,17 +186,26 @@ def ensure(progress=None, cancel=None, log=None):
         raise SplitError(problem())
     if not download_size() and progress:
         progress(1, 1)
-    model, runtime = _payloads(key)
+    lib, paths = fetch([_payloads(key)[0]], key, "song splitter", progress,
+                       cancel, log)
+    return lib, paths[0]
+
+
+def fetch(models, key, what, progress=None, cancel=None, log=None):
+    """``(library, [a path for each of models])``: the onnxruntime library for
+    *key* and the pinned *models*, checked, downloading what is missing.
+    *what* names the feature in the messages (PAD-2285 uses this too)."""
+    runtime = payloads.HOST_PAYLOADS["onnxruntime-" + key]
     member_sha = LIBRARIES[key][2]
     lib = library_path(key)
     need_lib = not (os.path.isfile(lib)
                     and payloads.file_sha256(lib) == member_sha)
-    model_path = payloads.cache_path(model)
-    todo = ([] if payloads.verify(model_path, model)[0] else [model]) \
+    todo = [m for m in models
+            if not payloads.verify(payloads.cache_path(m), m)[0]] \
         + ([runtime] if need_lib else [])
     if todo and os.environ.get("PAD_NO_TOOL_DOWNLOAD"):
-        raise SplitError("The song splitter is not on this PC, and downloads "
-                         "are switched off (PAD_NO_TOOL_DOWNLOAD).")
+        raise SplitError("The %s is not on this PC, and downloads "
+                         "are switched off (PAD_NO_TOOL_DOWNLOAD)." % what)
     total = sum(p.size for p in todo)
     before = 0
     for p in todo:
@@ -207,18 +218,18 @@ def ensure(progress=None, cancel=None, log=None):
         except payloads.DownloadCancelled:
             raise Cancelled() from None
         except OSError as e:
-            raise SplitError("The song splitter could not be saved: %s"
-                             % e) from e
+            raise SplitError("The %s could not be saved: %s"
+                             % (what, e)) from e
         except RuntimeError as e:
             raise SplitError(str(e)) from e
         before += p.size
         if p is runtime:
-            _unpack(path, key)
+            _unpack(path, key, what)
             try:
                 os.remove(path)         # only the library is ever used
             except OSError:
                 pass
-    return lib, model_path
+    return lib, [payloads.cache_path(m) for m in models]
 
 
 # --------------------------------------------------------- the project's parts
@@ -497,32 +508,39 @@ class _Ort:
         C = self.C
         C.CFUNCTYPE(None, C.c_void_p)(self.api[self.AT[name]])(what)
 
-    def vocals(self, mix):
-        """The vocals of one segment: float32 (2, SEGMENT) in and out."""
+    def infer(self, name, x, out, shape):
+        """Run the model on *x* (float32 or int64) as input *name*; its
+        output *out* as float32 of *shape*."""
         import numpy as np
         C, P, N = self.C, self.C.c_void_p, self.C.c_size_t
-        x = np.ascontiguousarray(mix[None], np.float32)
-        shape = (C.c_int64 * 3)(*x.shape)
+        x = np.ascontiguousarray(x)
+        kind = {"float32": 1, "int64": 7}[x.dtype.name]
+        dims = (C.c_int64 * x.ndim)(*x.shape)
         value = P()
         self._call("tensor", (P, P, N, P, N, C.c_int, P), self.memory,
-                   x.ctypes.data, x.nbytes, C.cast(shape, P), 3, 1,
+                   x.ctypes.data, x.nbytes, C.cast(dims, P), x.ndim, kind,
                    C.byref(value))
         outs = (P * 1)()
         try:
             self._call("run", (P, P, P, P, N, P, N, P), self.session, None,
-                       C.cast((C.c_char_p * 1)(b"mix"), P),
+                       C.cast((C.c_char_p * 1)(name), P),
                        C.cast((P * 1)(value), P), 1,
-                       C.cast((C.c_char_p * 1)(b"stems"), P), 1,
+                       C.cast((C.c_char_p * 1)(out), P), 1,
                        C.cast(outs, P))
             data = P()
             self._call("data", (P, P), outs[0], C.byref(data))
-            stems = np.ctypeslib.as_array(
-                C.cast(data, C.POINTER(C.c_float)), (4, 2, x.shape[2]))
-            return stems[VOCALS].copy()
+            return np.ctypeslib.as_array(
+                C.cast(data, C.POINTER(C.c_float)), shape).copy()
         finally:
             self._free("free_value", value)
             if outs[0]:
                 self._free("free_value", outs[0])
+
+    def vocals(self, mix):
+        """The vocals of one segment: float32 (2, SEGMENT) in and out."""
+        import numpy as np
+        x = np.ascontiguousarray(mix[None], np.float32)
+        return self.infer(b"mix", x, b"stems", (4, 2, x.shape[2]))[VOCALS]
 
 
 def segments(total, size=SEGMENT, overlap=OVERLAP):

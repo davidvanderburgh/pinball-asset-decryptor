@@ -29,6 +29,7 @@ _MD5SUM_LINE = re.compile(r'^([a-f0-9]{32})\s+\*?(.+)$')
 # by every walk anyway, but the name says so.
 TRACKING_SIDECARS = frozenset({"callouts.csv", "music_titles.csv",
                                ".hashcache.json", ".probecache.json",
+                               ".picsearch.npz",
                                # core.asset_marks (PAD-2288)
                                ".asset_marks.json"})
 

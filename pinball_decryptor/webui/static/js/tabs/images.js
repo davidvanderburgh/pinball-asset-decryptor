@@ -20,6 +20,7 @@ import { OriginalsWindow } from "./originals.js";
 import { testCol } from "../core/testtick.js";
 import { SetPicker, SetStrip } from "../core/image_sets.js";
 import { UnlockBox } from "../core/unlock_box.js";
+import { ContentSearch } from "../core/content_search.js";
 import { PixelEditor } from "./pixel_edit.js";
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 
@@ -815,6 +816,7 @@ export default function ImagesTab() {
           <${Seg} value=${s.show || "All"} options=${s.shows || []} onChange=${(v) => call("images.set_show", v)} />
         </span>
         ${s.shades_only || !s.scenes ? null : html`<${Check} checked=${!!s.grouped} onChange=${(v) => call("images.set_grouped", v)} label="Group by scene" title=${GROUP_TIP} />`}
+        <${ContentSearch} ns="images" content=${s.content} />
         <${SetPicker} />
         <span class="sp"></span>
       </div>

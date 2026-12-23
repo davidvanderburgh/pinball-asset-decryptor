@@ -2988,10 +2988,12 @@ def _next_sound(todo, feed):
 
 class _SoundRun:
     """The card's sounds, decoded in the background from the moment they are
-    listed while the rest of the card is copied out (PAD-2280)."""
+    listed while the rest of the card is copied out (PAD-2280).  *keep*
+    (:class:`.kept_sounds.Sounds`, PAD-2326): copies of the ones an earlier
+    extract decoded, which are not decoded again."""
 
     def __init__(self, gr_path, img_path, params, names, output_dir, log,
-                 cancel, log_line, feed):
+                 cancel, log_line, feed, keep=None):
         self.gr_path, self.img_path = gr_path, img_path
         self.params = params
         self.output_dir = output_dir
@@ -3004,6 +3006,8 @@ class _SoundRun:
         self._pooled = False             # the pool went through them all
         self._again = []
         self._done = set()
+        self.keep = keep
+        self.copied = 0                  # out of an earlier extract's
 
     def rows(self):
         """For :meth:`core.extract_feed.ExtractFeed.expect`."""
@@ -3017,26 +3021,98 @@ class _SoundRun:
         return self.feed.next_wanted(among)
 
     def landed(self, rel, final=False):
+        if self.keep:                    # before anybody hears of it and edits it
+            self.keep.add(self.sounds[rel]["idx"], self._path(rel))
         self._done.add(rel)
         self.feed.landed(rel, final=final)
 
     def failed(self, rel):
         self.feed.failed(rel)
 
+    def _path(self, rel):
+        return os.path.join(self.output_dir, *rel.split("/"))
+
+    def _left(self):
+        return {rel: p for rel, p in self.sounds.items() if rel not in self._done}
+
     def start(self):
-        nworkers = _decode_workers(self.img_path, self.log)
-        if nworkers < 2 or self.cancel():
-            return
-        self.log("Decoding %d sounds across %d processes..."
-                 % (len(self.sounds), nworkers), "info")
-        self._thread = threading.Thread(target=self._pool, args=(nworkers,),
+        if self.keep:
+            target, args = self._kept_first, ()
+        else:
+            nworkers = _decode_workers(self.img_path, self.log)
+            if nworkers < 2 or self.cancel():
+                return
+            target, args = self._pool, (nworkers,)
+        self._thread = threading.Thread(target=target, args=args,
                                         name="pad-extract-sounds", daemon=True)
         self._thread.start()
 
+    def _kept_first(self):
+        """Copy the sounds an earlier extract decoded, then decode the rest."""
+        from .kept_sounds import FEW
+        try:
+            self._copy_kept()
+        except Exception as e:                              # noqa: BLE001
+            self.log("The sounds kept from an earlier extract could not be read "
+                     "(%s); decoding them." % e, "warning")
+        if self.copied:
+            self.log("Copied %d sounds kept from an earlier extract of this card."
+                     % self.copied, "info")
+        left = self._left()
+        if self.cancel():
+            return
+        if len(left) <= FEW:
+            try:
+                self._alone(list(left), None)
+                self._pooled = True
+            except Exception:                               # noqa: BLE001
+                pass                     # finish() tries, and says why
+            return
+        nworkers = _decode_workers(self.img_path, self.log)
+        if nworkers >= 2 and not self.cancel():
+            self._pool(nworkers)
+
+    def _copy_kept(self):
+        from .kept_sounds import COPIERS
+        self.keep.open(sum(size for _rel, _secs, size in self.rows()))
+        todo = {rel: p for rel, p in self.sounds.items() if self.keep.has(p["idx"])}
+        total, lock, broke = len(todo), threading.Lock(), []
+
+        def copier():
+            try:
+                while not self.cancel():
+                    with lock:
+                        if not todo:
+                            return
+                        rel, p = _next_sound(todo, self)
+                    if not self.keep.restore(p["idx"], self._path(rel)):
+                        continue         # damaged: decoded with the rest
+                    self.feed.landed(rel, final=True)
+                    with lock:
+                        self._done.add(rel)
+                        self.copied += 1
+                        n = self.copied
+                    if n % 50 == 0 or n == total:
+                        self._count(15 + int(n * 85 / total), 100,
+                                    "Copying kept sound %d/%d" % (n, total))
+            except Exception as e:                          # noqa: BLE001
+                broke.append(e)
+        crew = [threading.Thread(target=copier, daemon=True)
+                for _ in range(min(COPIERS, total))]
+        for t in crew:
+            t.start()
+        for t in crew:
+            t.join()
+        if broke:
+            raise broke[0]
+
     def _pool(self, nworkers):
+        left = self._left()
+        self.log("Decoding %d sounds across %d processes..."
+                 % (len(left), nworkers), "info")
         try:
             _ok, self._again = _parallel_decode(
-                self.gr_path, self.img_path, self.sounds, self.output_dir,
+                self.gr_path, self.img_path, left, self.output_dir,
                 self.log, self._count, self.cancel, nworkers,
                 log_line=self.log_line, feed=self)
             self._pooled = True
@@ -3071,9 +3147,11 @@ class _SoundRun:
             for rel in self.sounds:
                 if rel not in self._done:
                     try:
-                        os.remove(os.path.join(self.output_dir, *rel.split("/")))
+                        os.remove(self._path(rel))
                     except OSError:
                         pass
+            if self.keep:
+                self.keep.close(keep=True)
         return len(self._done)
 
     def _alone(self, rels, progress):
@@ -3094,6 +3172,8 @@ class _SoundRun:
         self._stop = True
         if self._thread is not None:
             self._thread.join()
+        if self.keep:
+            self.keep.close(keep=False)      # (nothing left to drop once finished)
 
 
 # --------------------------------------------------------------------------
@@ -3135,7 +3215,10 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
     log = log or (lambda *a, **k: None)
     cancel = cancel or (lambda: False)
     phase = phase or (lambda i: None)
+    from ...core import sound_store as _store
+    from . import kept_sounds as _KS
     from .spike2.emulator import Spike2Emu, audio_decode_supported
+    inputs = kept_banks = None
     planned = step is not None and progress is not None
 
     def _step(key):
@@ -3223,8 +3306,15 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
             if unread:
                 _skip(*audio_steps)
             else:
+                if _store.enabled():
+                    # PAD-2326: what an earlier extract decoded is copied
+                    inputs = _KS.Inputs(gr_path, img_path)
+                    kept_banks = _KS.Banks(
+                        inputs, image_path if open_disk is None else None,
+                        os.environ.get("PINBALL_SFX_NAMES") != "0", cancel)
                 sounds = _SoundRun(gr_path, img_path, params, names, output_dir,
-                                   log, cancel, log_line, feed)
+                                   log, cancel, log_line, feed,
+                                   keep=_KS.Sounds(inputs, params) if inputs else None)
                 feed.expect("audio", sounds.rows())
         if cancel():
             return 0
@@ -3365,6 +3455,9 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
             log("Decoded 0/%d sounds -- audio decode failed for this card. The "
                 "firmware build may use a codec path the engine can't drive yet; "
                 "video, images and text extracted normally." % total, "error")
+        elif sounds.copied:
+            log("%d/%d sounds are in %s: %d copied from an earlier extract, %d decoded"
+                % (ok, total, audio_dir, sounds.copied, ok - sounds.copied), "success")
         else:
             log("Decoded %d/%d sounds to %s" % (ok, total, audio_dir), "success")
         if music_banks and not cancel():
@@ -3375,7 +3468,9 @@ def extract_all(image_path, partitions, output_dir, log=None, progress=None,
                 pad_dir=os.path.join(output_dir, *_PAD_BANK_FILES),
                 step=step if planned else None,
                 game_dir=os.path.join(output_dir, *_PAD_GAME_FILES), params=params,
-                feed=feed)
+                feed=feed, kept=kept_banks)
+        if inputs and not cancel():
+            _store.trim()
         feed.kind_done("audio")
         return ok
     finally:
@@ -3575,7 +3670,8 @@ def _card_bank_records(image_path, partitions, open_disk):
 
 def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
                             progress, cancel, pad_banks=None, pad_dir=None,
-                            step=None, game_dir=None, params=None, feed=None):
+                            step=None, game_dir=None, params=None, feed=None,
+                            kept=None):
     """Extract the card's ``image-scNN.bin`` banks to ``work`` and decode each to
     WAV under ``audio/`` (named ``music_catNN_idx.wav`` so the existing
     AcoustID auto-naming can title the songs; a song the game's Sound Test
@@ -3589,8 +3685,31 @@ def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
 
     *step* (PLAN-progress-bar.md PR 2): the run's progress plan.  The music
     modes' files and the songs are steps of their own, each counted bank by
-    bank as they finish, weighted by bank size (the biggest go first)."""
+    bank as they finish, weighted by bank size (the biggest go first).
+
+    *kept* (:class:`.kept_sounds.Banks`, PAD-2326): copies of the songs an
+    earlier extract decoded."""
     from .spike2.category import extract_category_audio_parallel
+
+    def _copied(name):
+        (feed or NO_FEED).landed("audio/" + name, final=True)
+    if kept is not None and not pad_banks:
+        at = [0]
+
+        def _checking(what):
+            if step is not None:
+                step("songs")
+            if progress:
+                progress(at[0], 100, what)
+        kept.progress = _checking
+        n = kept.from_card(audio_dir, _copied)
+        at[0] = 100                      # the card is only read again at the end
+        if n is not None:
+            if step is not None:
+                step("songs")
+            log("Copied %d songs kept from an earlier extract of this card." % n,
+                "success")
+            return n
 
     def _banks_prog(what):
         if not progress:
@@ -3600,7 +3719,7 @@ def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
             progress(done_bytes, max(total_bytes, 1),
                      "%s: bank %d of %d" % (what, done, total))
         return cb
-    sc_paths, pad_paths, game_banks = [], [], {}
+    sc_paths, pad_paths, game_banks, own = [], [], {}, 0
     for path, _ino, node in reader.iter_regular_files(min_size=1):
         if cancel():
             break
@@ -3610,6 +3729,7 @@ def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
             reader.extract_file(node, op)
             from .spike2 import soundbank as _SB
             if _SB.is_pad_bank(op):
+                own += 1
                 # PAD-595: a bank this app built for the modes' own sounds;
                 # its records are the modes' calls and music, not songs
                 from .spike2.category import read_category_id
@@ -3650,6 +3770,15 @@ def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
                 "be read back (%s): the project has the game's own sounds there." % e, "warning")
     if not sc_paths:
         return 0
+    copied = 0
+    if kept is not None and not cancel():
+        copied, sc_paths = kept.restore(sc_paths, audio_dir, _copied)
+        if copied:
+            log("Copied %d songs kept from an earlier extract." % copied, "success")
+        if not sc_paths:
+            if not own:
+                kept.remember_card()
+            return copied
     log("Extracting %d per-category music bank(s) — the licensed songs / extra "
         "sounds outside image.bin." % len(sc_paths), "info")
 
@@ -3659,6 +3788,11 @@ def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
                      "Decoding music bank %d/%d" % (c, t))
     if step is not None:
         step("songs")
+
+    def _on_bank(cat):
+        if kept is not None:             # before anybody hears of them and edits one
+            kept.keep(cat, audio_dir)
+        _bank_landed(feed or NO_FEED, audio_dir, cat)
     # PAD-820: the songs the game's Sound Test names are titled by it
     # (PINBALL_SFX_NAMES=0 turns it off with the sound effects' names)
     n = extract_category_audio_parallel(
@@ -3666,9 +3800,11 @@ def _extract_category_banks(reader, gr_path, img_path, work, audio_dir, log,
         progress=None if step else _prog, cancel=cancel,
         names=os.environ.get("PINBALL_SFX_NAMES") != "0",
         progress_bytes=_banks_prog("Songs") if step else None,
-        on_bank=lambda cat: _bank_landed(feed or NO_FEED, audio_dir, cat))
+        on_bank=_on_bank)
     log("Decoded %d per-category music sound(s)." % n, "success")
-    return n
+    if kept is not None and not own:
+        kept.remember_card()
+    return copied + n
 
 
 def _bank_landed(feed, audio_dir, cat):

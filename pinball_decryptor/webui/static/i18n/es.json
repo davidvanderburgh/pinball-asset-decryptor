@@ -13432,6 +13432,7 @@
 "{} last booted {} (its image changed or is gone: removed first)": "{} arrancada por última vez {} (su imagen cambió o ya no está: se borra primero)",
 "{} (its image changed or is gone: removed first)": "{} (su imagen cambió o ya no está: se borra primero)",
 "{} used of its {} cap": "{} usados de su límite de {}",
+"{} used of its {} cap, {} of it sounds kept for faster extracts": "{} usados de su límite de {}, de ellos {} de sonidos guardados para extraer más rápido",
 "Stern Spike {} on the card store": "Stern Spike {} en el almacén de tarjetas",
 "Last clean-up {} removed {} item and freed {}.": "Última limpieza {}: se quitó {} elemento y se liberaron {}.",
 "Last clean-up {} removed {} items and freed {}.": "Última limpieza {}: se quitaron {} elementos y se liberaron {}.",

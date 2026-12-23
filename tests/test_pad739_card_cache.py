@@ -143,7 +143,7 @@ def test_the_list_carries_image_state_use_and_unfinished_copies():
     assert by["kk"]["use"] == "mounted" and by["kk"]["source"] == "unreachable"
     assert by["half"]["leftover"] is True and by["half"]["real_kb"] == 600000
     assert disk == (900000000, 1000000000)
-    assert emulate_core.parse_cache_meta(_LIST) == {
+    assert emulate_core.parse_cache_meta(_LIST) == {"sounds_kb": 0, 
         "limit_gb": 64, "used_kb": 34474368, "dir": "/home/u/cardcache", "store": False,
         "kind": "distro"}
     # an older rig's list: no state lines, no limit - read as before

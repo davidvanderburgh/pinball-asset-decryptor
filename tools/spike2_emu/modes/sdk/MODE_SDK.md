@@ -85,6 +85,10 @@ bash killgame.sh
 `build_mode.sh` refuses a misspelt `pm_` call, and a libc call a mode must not make (rule 2).
 The C compiler catches most other mistakes, because every call is declared in `pad_mode.h`.
 
+Every file is compiled once, up to 8 at a time. With `-k DIR` each file's compiled object is kept in
+DIR and used again while the file, its headers, the flags and the compiler are the same, so a card
+with many modes compiles only the one you edited. The app's Write and Try it build this way.
+
 **Which switch makes which shot** (to test with `swpoke.py`) is measured per game. On
 Godzilla Pro 1.15, one 150 ms press each:
 

@@ -4141,12 +4141,14 @@ def own_sounds_taken(own):
 BUILD_MODE = "build_mode.sh"
 
 
-def compile_command(ex, out, sources, arch="arm"):
+def compile_command(ex, out, sources, arch="arm", keep=None):
     """The bash command that builds *sources* (the code modes' .c files) with the mode-file
     interpreter into *out*, through ``sdk/build_mode.sh`` in the executor's Linux.
     PAD-1295: ``arch="a64"`` builds for a Spike 3 card's 64-bit ARM (``build_mode.sh -a a64``)
     with the pinned aarch64 gcc :func:`.mode_runtime.xgcc_script` unpacks (once, about 41 MB);
-    Spike 2's command is the one it always was."""
+    Spike 2's command is the one it always was.
+    PAD-2277: *keep* is the folder each file's own compiled object is kept in
+    (:func:`kept_files_dir`), so an edited code mode compiles that mode only."""
     import shlex
     q = shlex.quote
     ab = os.path.abspath
@@ -4156,6 +4158,8 @@ def compile_command(ex, out, sources, arch="arm"):
     if arch == "a64":
         args += ["-a", "a64"]
     args += ["-o", ex.to_exec_path(ab(out))]
+    if keep:
+        args += ["-k", ex.to_exec_path(ab(keep))]
     args += [ex.to_exec_path(ab(s)) for s in sources]
     args.append(ex.to_exec_path(ab(os.path.join(sdk, "mode_file.c"))))
     return "bash " + " ".join(q(a) for a in args)
@@ -4175,6 +4179,25 @@ def code_cache_dir():
     """Where compiled objects are kept: the temp dir, under a ``spike2_`` name like the other
     build scratch."""
     return os.path.join(tempfile.gettempdir(), "spike2_code_cache")
+
+
+#: The kept objects of single files: their bytes at most (a mode's is about 0.1 MB).
+KEPT_FILES_BYTES = 256 << 20
+
+
+def kept_files_dir():
+    """PAD-2277: where ``build_mode.sh -k`` keeps the object of each file it compiles, or ``None``
+    with :data:`CODE_CACHE_ENV` off. The card's whole object is kept by all of its sources
+    (:func:`code_object_key`); these are what is left to use when one of them was edited."""
+    if os.environ.get(CODE_CACHE_ENV) == "0":
+        return None
+    return os.path.join(code_cache_dir(), "files")
+
+
+def prune_kept_files():
+    """Drop the single files' objects used longest ago, past :data:`KEPT_FILES_BYTES`."""
+    from . import dds
+    dds._prune_kept(os.path.join(code_cache_dir(), "files"), KEPT_FILES_BYTES)
 
 
 #: What sits beside a code mode's C that a compile never reads: its pictures, clips, sounds
@@ -4314,11 +4337,13 @@ def compile_code_object(sources, out, log=None, executor=None, timeout=600, arch
                     "mode.so is used (%d bytes; PAD_CODE_CACHE=0 compiles every time)."
                     % (names, os.path.getsize(out)), "info")
             return out
+    keep = None
     if executor is None:
         from ...core.executor import create_executor
         executor = create_executor()
+        keep = kept_files_dir()
     try:
-        said = executor.run(compile_command(executor, out, sources, arch), timeout=timeout)
+        said = executor.run(compile_command(executor, out, sources, arch, keep), timeout=timeout)
     except Exception as e:                   # the executor's CommandError, a missing WSL
         raise ModeWriteError("the code modes did not build: %s" % str(e)[-600:]) from None
     if not os.path.isfile(out):
@@ -4326,6 +4351,7 @@ def compile_code_object(sources, out, log=None, executor=None, timeout=600, arch
                              % (said or "").strip()[-400:])
     if key:
         _keep_object(key, out)
+        prune_kept_files()
     say("Modes: built the code mode(s) %s into the card's mode.so with the mode-file interpreter (%d bytes%s)."
         # parity: dispatch, log wording names the arch
         % (names, os.path.getsize(out), ", for Spike 3's 64-bit ARM" if arch == "a64" else ""), "info")
@@ -4364,9 +4390,10 @@ def prefetch_code_object(sources, timeout=600, arch="arm"):
         try:
             from ...core.executor import create_executor
             ex = create_executor()
-            ex.run(compile_command(ex, out, sources, arch), timeout=timeout)
+            ex.run(compile_command(ex, out, sources, arch, kept_files_dir()), timeout=timeout)
             if os.path.isfile(out):
                 _keep_object(key, out)
+                prune_kept_files()
                 with _PENDING_LOCK:
                     _PREFETCHED.add(key)
         except Exception:                                   # noqa: BLE001

@@ -306,15 +306,15 @@ def _keep_blob(path, blob):
             _kept_added = 0
 
 
-def _prune_kept(folder):
-    """Drop the pictures used longest ago, down to :data:`KEPT_MAX_BYTES`, and any half-written
-    file more than an hour old."""
+def _prune_kept(folder, budget=None):
+    """Drop the files used longest ago, down to *budget* bytes (:data:`KEPT_MAX_BYTES`), and any
+    half-written file more than an hour old."""
     import time
     try:
         found = [(s.st_mtime, s.st_size, e.path) for e in os.scandir(folder) for s in (e.stat(),)]
     except OSError:
         return
-    left = KEPT_MAX_BYTES
+    left = KEPT_MAX_BYTES if budget is None else budget
     for when, size, path in sorted(found, reverse=True):
         part = path.endswith(".part")
         if not part:

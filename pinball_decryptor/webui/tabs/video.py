@@ -51,7 +51,9 @@ from .. import compat
 from ...core import build_encoder
 from ...core.video import find_ffmpeg
 from ...core.video_slots import (LENGTH_FULL, LENGTH_LOOP, LENGTH_STOCK,
-                                 LENGTH_STRETCH, length_seconds)
+                                 LENGTH_STRETCH, asis_conflict,
+                                 asis_conflicts, length_seconds,
+                                 pristine_slot)
 from .. import look_switches, see_in_game
 from ..live_extract import WAITING, LiveExtractMixin
 from .. import video_helpers as vh
@@ -2574,21 +2576,29 @@ class VideoTab(ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, Co
             why = vh.noconv_conflict(self._by_rel.get(rel), rel, path,
                                      self._stock_path(rel))
             if why is not None:
+                refused = asis_conflict(
+                    pristine_slot(self._by_rel[rel], self._stock_path(rel)),
+                    path) is not None
                 if compat.messagebox.askyesno(
                         "Using your files as-is",
-                        "%s.\n\nAs things stand this file goes onto the card "
-                        "exactly as it is, and the machine plays its sound "
-                        "over a black picture.\n\nConvert just this clip to "
+                        "%s.\n\n%s\n\nConvert just this clip to "
                         "suit the slot? Every other clip keeps whatever it is "
-                        "set to." % why, icon="warning"):
+                        "set to." % (why, (
+                            "It can't go on the card as it is, so the build "
+                            "would refuse it."
+                            if refused else
+                            "As things stand this file goes onto the card "
+                            "exactly as it is, and the machine plays its "
+                            "sound over a black picture.")), icon="warning"):
                     self._asis[rel] = False
                     self.log("Replace Video: %s is set to be converted, "
                              "whatever the box below says." % rel, "info")
                 else:
                     self.log(
-                        "Replace Video: %s — %s; it goes on the card as it "
-                        "is. Right-click the row → This clip's conversion to "
-                        "change just this one." % (rel, why), "error")
+                        "Replace Video: %s — %s; %s. Right-click the row → "
+                        "This clip's conversion to change just this one."
+                        % (rel, why, "the build will refuse it" if refused
+                           else "it goes on the card as it is"), "error")
         if rel in self._m_follow:
             # PAD-444: a mode that played its shared clip gets a clip of its own
             if not self._m_materialize(rel):
@@ -2955,17 +2965,27 @@ class VideoTab(ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, Co
         n = len(pairs)
         lines = ["Use %d file(s) from\n%s\nas replacements, each for the slot "
                  "with its name?" % (n, folder)]
-        to_convert = [rel for rel in found["retyped"] if self._asis_for(rel)]
+        # As-is goes by what a file IS: an .mp4 for a .mov slot stays as-is
+        asis = [rel for rel in found["retyped"] if self._asis_for(rel)]
+        to_convert = [rel for rel, why in zip(asis, asis_conflicts(
+            (pristine_slot(self._by_rel[rel], self._stock_path(rel)),
+             pairs[rel]) for rel in asis)) if why]
+        kept = len(asis) - len(to_convert)
+        converted = len(found["retyped"]) - kept
         if found["retyped"]:
             slot = found["retyped"][0]
             lines.append(
                 "%d of them are a different file type from their slot (%s "
-                "for %s). That's fine: each is converted to suit its slot, "
-                "like any other pick.%s"
+                "for %s). That's fine: %s%s"
                 % (len(found["retyped"]),
                    os.path.basename(pairs[slot]), os.path.basename(slot),
-                   (" %d of those clips were set to go on as-is, which "
-                    "needs the slot's own file type, so just those are set "
+                   "each is converted to suit its slot, like any other pick."
+                   if not kept else
+                   "the ones that suit their slot go on as they are (%d)%s."
+                   % (kept, ", and the rest are converted (%d)" % converted
+                      if converted else ""),
+                   (" %d of those clips were set to go on as-is, but their "
+                    "files don't suit the slot, so just those are set "
                     "to be converted." % len(to_convert))
                    if to_convert else ""))
         already = [rel for rel in pairs if self._assign.get(rel)]
@@ -2990,12 +3010,12 @@ class VideoTab(ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, Co
             "%s: picked %d replacement(s) by name from %s%s."
             % (_LABEL, n, folder,
                (" (%d of a different file type, converted to suit their "
-                "slot)" % len(found["retyped"])) if found["retyped"] else ""),
+                "slot)" % converted) if converted else ""),
             "info")
         if to_convert:
             self.log(
                 "%s: %s set to be converted, whatever the box below says — "
-                "a clip that goes on as-is has to be the slot's own file type."
+                "their files don't suit the slot as they are."
                 % (_LABEL, vh.folder_match_list(to_convert)), "info")
         if found["unmatched"]:
             self.log("%s: %d file(s) named like no slot on this tab: %s"
@@ -4262,8 +4282,19 @@ class VideoTab(ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, Co
                         "picture. Assign a good replacement (or "
                         "right-click → revert the slot) before building."
                         % why)}
-            elif rep and mode in (vh.CONV_REJECT, vh.CONV_ASIS_NOISY):
-                if mode == vh.CONV_ASIS_NOISY:
+            elif rep and (mode in (vh.CONV_REJECT, vh.CONV_ASIS_NOISY)
+                          or mode == vh.CONV_WRONG_TYPE % slot.ext):
+                refused = (None if mode == vh.CONV_ASIS_NOISY
+                           else asis_conflict(pristine_slot(
+                               slot, self._stock_path(rel)), rep))
+                if refused:
+                    note = {"kind": "err", "text": (
+                        "✗  WRONG FORMAT — %s. The build will refuse it "
+                        "as-is. Right-click the row → This clip's "
+                        "conversion → Always convert this clip, or untick "
+                        "\"Use my files as-is\" to convert them all."
+                        % refused)}
+                elif mode == vh.CONV_ASIS_NOISY:
                     note = {"kind": "warn", "text": (
                         "⚠  %s brings its own audio track and this "
                         "slot's clip has none — the machine will play it "

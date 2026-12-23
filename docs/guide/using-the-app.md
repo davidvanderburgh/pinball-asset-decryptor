@@ -485,6 +485,33 @@ machine, and each tab's **?** explains its own controls.
 - **Wipe on Images:** switch the preview from **Side by side** to **Wipe** to lay your picture over the original, then drag the line.
 - **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
 
+### Translate (Replace Text and Replace Audio)
+
+**Translate…** puts the game in German, French, Spanish or Italian. On
+**Replace Text** it proposes words for every line on the display. On **Replace
+Audio** it proposes words for every callout and speaks them.
+
+1. Extract the game. For the callouts, tick **Auto-name call-outs** too.
+2. Press **Translate…**, pick the language and press **Translate**.
+3. Read the list. Type over any line you want to change.
+4. Press **Use lines** or **Speak callouts**, close the window, and build as usual.
+
+- Only ticked lines are used. Those the app is not sure of start unticked and say
+  why. Pick **To check** to see only those.
+- A line too wide for its place is shortened or drawn smaller. One that still
+  does not fit starts unticked.
+- Each voice in the game gets its own stock voice. Pick another one above the list,
+  and press play on a line to hear it.
+- To take a line back, untick it and press the same button again.
+- It runs on your computer and sends nothing out. The first time it downloads up to
+  136 MB for a language, and 400 MB for the voices.
+- It is for Stern Spike 2 games.
+
+The translations are made with [Opus-MT](https://github.com/Helsinki-NLP/Opus-MT)
+by Helsinki-NLP (CC BY 4.0). The voices are
+[Supertonic 3](https://huggingface.co/Supertone/supertonic-3) by Supertone
+(OpenRAIL-M).
+
 ### Sharpen with AI (small clips and pictures)
 
 A clip or picture smaller than its slot has to be made bigger, and that can

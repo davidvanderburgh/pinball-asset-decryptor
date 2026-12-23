@@ -204,7 +204,7 @@ def _fake_clip_staging(monkeypatch, fail=()):
         return True, "re-encoded"
 
     monkeypatch.setattr(video_slots, "stage_replacement", fake)
-    monkeypatch.setattr(video_slots, "_pristine_slot", lambda s, o: s)
+    monkeypatch.setattr(video_slots, "pristine_slot", lambda s, o: s)
     monkeypatch.setattr(video_slots, "_clip_bitrate", lambda p: None)
     monkeypatch.setattr(video_slots, "_slot_keyint", lambda p: 0)
     return state

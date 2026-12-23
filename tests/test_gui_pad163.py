@@ -152,9 +152,10 @@ def test_no_picks_change_when_the_confirm_is_declined(tmp_path):
 
 def test_clips_set_to_go_on_as_is_are_converted_when_the_type_differs(
         tmp_path):
-    """As-is needs the slot's own file type; the one-clip picker offers to
-    convert just that clip, so the folder does the same for its retyped
-    clips and leaves the rest alone."""
+    """These .mp4s hold no video, so they can't go on as they are; the
+    one-clip picker offers to convert just that clip, so the folder does the
+    same and leaves the rest alone.  (Files that suit stay as-is: PAD-2396.)
+    """
     with web_app(tmp_path, mfr="stern") as w:
         _assets, svc = _project(w, tmp_path)
         w.run(svc.video_no_conversion_var.set, True)

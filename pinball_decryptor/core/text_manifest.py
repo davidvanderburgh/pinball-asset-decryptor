@@ -18,6 +18,7 @@ about radium / ext4 / how the strings are patched back in.
 """
 
 import os
+import re
 
 RELDIR = "text"
 FILENAME = "strings.tsv"
@@ -307,3 +308,16 @@ def revert_all(assets_dir):
             r["replacement"] = ""
         save(assets_dir, rows)
     return n
+
+
+_PLURAL = re.compile(r"%P(\d+)(?:/[^/%]*)*/%")
+
+
+def fill_in_codes(s):
+    """The '%'-codes of game line *s* that new words must keep: the character after each '%', in order.
+
+    A plural (``SHOT%P1//S/%``) fills nothing in: it picks one of its own endings by a number the line already has, and
+    the games' own translations write other endings, in other places and as many as the language needs
+    (``PUNKT%P1//E/%``, ``I%P1/L//% %d MIGLIOR PUNT. VINC%P1/E/ONO/%``).  So it counts once per number, last."""
+    plurals = sorted({"P" + m.group(1) for m in _PLURAL.finditer(s)})
+    return tuple(re.findall(r"%(.|$)", _PLURAL.sub("", s))) + tuple(plurals)

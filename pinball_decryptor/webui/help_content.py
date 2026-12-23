@@ -198,6 +198,16 @@ HELP_CONTENT = {
             "folder and makes it the sound's replacement.\n"
             "- A name said wrong? Spell it the way it sounds.",
         ]),
+        ("Translate", [
+            "**Translate…** puts the callouts in German, French, Spanish or Italian and speaks them. "
+            "Run **Auto-name call-outs** on the Extract tab first, so the app knows what each callout says.",
+            "- Pick the language and press **Translate**. Type over any line you want to change.\n"
+            "- Each voice in the game gets its own stock voice. Pick another one above the list.\n"
+            "- The play buttons beside a line play the original and the spoken translation.\n"
+            "- **Speak callouts** makes each ticked line its sound's replacement. To take one back, untick it "
+            "and press the button again.\n"
+            "- The first time, the language and the voices are downloaded. After that they work offline.",
+        ]),
         ("Voices", [
             "**Find voices** listens to every callout and groups them by who is speaking. "
             "The first time, a small file is downloaded. No sound leaves this computer.",
@@ -652,7 +662,8 @@ HELP_CONTENT = {
             "folder of yours for the clip with its name: a whole set in one go.",
             "- Names pair whatever the file type or capitals (.mp4 for a .mov clip "
             "pairs); each is converted to suit its slot when you build. A clip set to "
-            "go on as-is that comes back as another file type is set to convert.\n"
+            "go on as-is stays that way when the file suits it, and is set to convert "
+            "when it doesn't.\n"
             "- Subfolders count. When two slots share a name, put the file under a "
             "folder named like its slot's.\n"
             "- The log names files left out: named like no slot, like several, or "
@@ -720,13 +731,14 @@ HELP_CONTENT = {
             "| Re-encode | the picture is converted: slow, and the only one that costs "
             "quality |\n"
             "| As-is ⚠ audio | adds a soundtrack the machine will play: strip it first |\n"
-            "| ✗ needs .mov | the build would refuse the container |\n"
-            "| ✗ wrong format | goes on, but plays sound over a black picture |",
+            "| ✗ needs .mov | another kind of file, whatever its name: the build refuses it |\n"
+            "| ✗ wrong format | the machine can't play this video |",
             "### Use my files as-is\n"
             "One checkbox for EVERY pick; flip it any time and Convert re-answers, no "
             "re-picking.\n\n"
             "- **On:** files are copied in byte for byte and must be game-ready. The ✗ "
-            "answers show only then.\n"
+            "answers show only then. An .mp4 can go in a .mov slot, and a .mov in an "
+            ".mp4 slot.\n"
             "- **Off:** anything not a match is converted to suit the slot, still at "
             "full size.",
         ]),
@@ -1473,6 +1485,14 @@ HELP_CONTENT = {
          "- It counts matching rows as you type. Rows that would go over budget are "
          "listed, not changed, so you can shorten them by hand.\n"
          "- Opened from an edited row, it fills in the word you changed."),
+        ("Translate", [
+            "**Translate…** proposes German, French, Spanish or Italian words for every line on the display.",
+            "- Pick the language and press **Translate**. Type over any line you want to change.\n"
+            "- Only ticked lines are used. Lines the app is not sure of start unticked, and the note beside each says why.\n"
+            "- A line too wide for its place is shortened or drawn smaller. If it still does not fit, it starts unticked.\n"
+            "- **Use lines** puts the ticked lines on this tab. To take one back, untick it and press the button again.\n"
+            "- The first time, the language is downloaded. After that it works offline, and nothing is sent out.",
+        ]),
         ("Names inside a longer line",
          "Some names are only the tail end of a longer line: EBIRAH is the end of "
          "GODZILLA VS EBIRAH. That tail gets its own row.\n\n"

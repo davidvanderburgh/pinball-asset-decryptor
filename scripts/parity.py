@@ -163,6 +163,7 @@ CORE_ROWS = [
     ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
+    ("Translate", _core("translate")),                   # PAD-2336 Stern Spike 2
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
     ("Play statistics", _core("play_stats")),   # PAD-2341 the shots, game lengths and scores of recorded games
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Stern Spike 2 first

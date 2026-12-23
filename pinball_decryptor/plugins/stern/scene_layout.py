@@ -1275,11 +1275,13 @@ def text_layout_patches(data, images, tables, edits, log=None):
                 t = kf.get("table")
                 if t is not None:
                     users.setdefault(t["table_off"], set()).add(text)
+        # The Text tab lists a line the scene breaks in two with a space there.
+        joined = {" ".join(t.split()): t for t in offs if "\n" in t}
         scaled = {}                   # table_off -> (factor, first string)
         for text, edit in edits.items():
             try:
                 edit = edit or {}
-                kfs = offs.get(text)
+                kfs = offs.get(text) or offs.get(joined.get(text))
                 if not kfs:
                     note("'%s' is not drawn in this scene; left alone"
                          % text)

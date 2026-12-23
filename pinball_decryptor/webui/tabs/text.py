@@ -36,6 +36,7 @@ from .. import game_filled
 from .. import text_rules as R
 from ..live_extract import LiveExtractMixin
 from ..list_pick import ListPickMixin
+from ..translate import TranslateTextMixin
 from .base import TabService, rpc
 
 EMPTY_NO_FOLDER = "Set the project folder on the Extract tab, then click Scan."
@@ -74,7 +75,7 @@ def reveal_in_file_manager(path):
             raise RuntimeError(err)
 
 
-class TextTab(LiveExtractMixin, ListPickMixin, TabService):
+class TextTab(LiveExtractMixin, ListPickMixin, TranslateTextMixin, TabService):
     ns = "text"
     key = "Replace Text"
     label = "Text"
@@ -155,6 +156,8 @@ class TextTab(LiveExtractMixin, ListPickMixin, TabService):
         # manifest can't leak across a manufacturer switch.
         self._text_scan_id += 1
         self._scan_t0 = None
+        self.tr_close()
+        self._tr_offer(mfr)
         self._text_rows = []
         self._text_scan_dir = ""
         # The Scenes window shows the previous project's scenes: close it
@@ -192,6 +195,7 @@ class TextTab(LiveExtractMixin, ListPickMixin, TabService):
         self.scenes.lines_changed()
 
     def on_close(self):
+        self.tr_close()
         self.scenes.close()
         self.fonts.close(force=True)
 
@@ -737,9 +741,10 @@ class TextTab(LiveExtractMixin, ListPickMixin, TabService):
         return ((bool(self.text_apply_all_var.get()) or getattr(self, "_rows_linked", False))
                 and not R.row_part(r))
 
-    def _set_replacements(self, changes):
+    def _set_replacements(self, changes, note=""):
         """The one way an edit lands: set each ``(row, effective)``, save the
-        manifest once, record history + log, refresh the list."""
+        manifest once, record history + log, refresh the list.  *note*: the one log line for a batch of
+        thousands (PAD-2336), in place of a line each."""
         from ...core import history_log
         groups, order = {}, []
         index_of = {id(rr): n for n, rr in enumerate(self._text_rows)}
@@ -768,12 +773,14 @@ class TextTab(LiveExtractMixin, ListPickMixin, TabService):
                 ('text  "%s"  changed to: "%s"%s%s' % (orig, eff, was, copies))
                 if eff else
                 ('text  "%s"  reverted to original%s%s' % (orig, was, copies)))
-            if eff:
+            if eff and not note:
                 self.log('Replace Text: "%s" → "%s"%s'
                          % (R.ellipsize(orig),
                             R.ellipsize(R.shown_replacement(eff)),
                             " (%d copies)" % g["n"] if g["n"] > 1 else ""),
                          "info")
+        if note:
+            self.log(note, "info")
         if events:
             history_log.record(self._text_scan_dir, events)
         self._refresh_list(changed=touched)

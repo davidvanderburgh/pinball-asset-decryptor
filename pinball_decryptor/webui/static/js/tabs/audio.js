@@ -14,6 +14,7 @@ import { OriginalsWindow } from "./originals.js";
 import { VoiceModal } from "./voice.js";
 import { SongCutModal } from "./song_cut.js";
 import { SayModal, VoiceTools } from "./voices.js";
+import { TranslateButton, TranslateModal } from "./translate.js";
 import { testCol } from "../core/testtick.js";
 import { compareCells, nextSort } from "../core/colsort.js";
 
@@ -1326,6 +1327,7 @@ export default function AudioTab() {
       <${Button} onClick=${() => call("audio.scan")} icon=${s.scanning ? "x" : "refresh"}>${s.scanning ? "Cancel scan" : "Scan"}<//>
       <${Button} drop icon="folder" disabled=${s.running} title=${T.fromFolder} onClick=${() => call("audio.replace_from_folder")}>Replace from folder…<//>
       <${Button} icon="search" disabled=${s.running} title=${T.originals} onClick=${() => call("audio.originals_open")}>Find originals…<//>
+      <${TranslateButton} ns="audio" s=${s} disabled=${s.running || s.scanning || !s.folder} />
       ${s.attract ? html`<${Button} kind="ghost" icon="audio" title="The attract flipper sounds are on the Attract page now"
         onClick=${() => call("ui.select_tab", "attract")}>Attract flipper sounds…<//>` : null}
       ${s.jukebox ? html`<${JukeboxButton} j=${s.jukebox} onOpen=${openJuke} />` : null}
@@ -1416,6 +1418,7 @@ export default function AudioTab() {
     ${eqData ? html`<${EqModal} data=${eqData} s=${s} onClose=${() => setEqData(null)} />` : null}
     ${cut ? html`<${SongCutModal} key=${cut.rel} data=${cut} v=${s.cut} onClose=${() => setCut(null)} />` : null}
     ${voice ? html`<${VoiceModal} data=${voice} v=${s.voice} onClose=${() => setVoice(null)} />` : null}
+    <${TranslateModal} ns="audio" />
     ${say ? html`<${SayModal} data=${say} v=${s.vsay} onClose=${() => setSay(null)} />` : null}
     ${adv ? html`<${AdvancedModal} data=${adv} onClose=${() => setAdv(null)} />` : null}
     ${bal ? html`<${BalanceModal} data=${bal} s=${s} onClose=${() => setBal(null)} onReload=${openBal} />` : null}

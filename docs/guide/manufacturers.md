@@ -398,6 +398,7 @@ decode and re-encode them bit-exact.
 | Replace Text | The scenes' text and the game program's own text (mode names, award lines), which may grow longer than the original. |
 | Color profile | One colour correction for the whole screen, or a profile baked into chosen files only. |
 | Default Settings | The settings and factory high scores a fresh card boots with, including names, and settings the machine's menu hides. |
+| Play Options | **Captions** shows each callout's words on the screen while it plays, using your transcripts. The operator menu gets a CAPTIONS row, Off by default. A sound you replaced needs its new words saved first. |
 
 ### Building the card
 
@@ -410,6 +411,9 @@ decode and re-encode them bit-exact.
 - **Full-size files** (videos, longer sounds, longer text) need an image
   build through the Linux filesystem driver: WSL2 on Windows, `debugfs` on
   macOS (`brew install e2fsprogs`).
+- **The machine says when Insider Connected is off** (Spike 2 and Spike 3).
+  A panel at power-up says what is off and why. Write a card built earlier
+  again to get it.
 - **SD card size** builds for a bigger card when the stock card's free
   room runs out: see [SD card size](using-the-app.md#sd-card-size-stern-spike-2).
 - **Rebuilds are quick:** a second build onto the same image updates it in

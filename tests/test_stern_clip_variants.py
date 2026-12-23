@@ -591,7 +591,7 @@ def test_modes_and_random_clips_share_one_bank_and_one_runtime(monkeypatch, tmp_
     assert {"PadMode_kaiju_rush_Clip", "Delta__PadVar2", "Delta__PadVar3"} <= names
     modes = plan["modes"]
     assert len(modes["names"]) == 2 and modes["variants"] == ["video/Delta.mov"]
-    assert modes["p2"] == ["mode.so", "mode.cfg", "mode1.cfg", "clips.cfg", "game.port"]
+    assert modes["p2"] == ["mode.so", "mode.cfg", "mode1.cfg", "clips.cfg", "icnotice.cfg", "icnotice.padgfx", "game.port"]
     cfg = open(modes["payload"]["extras"][0], encoding="utf-8").read().splitlines()
     assert "only" not in cfg                     # a card WITH modes keeps the score gate
     engine._rmtree_grow_plan(plan)

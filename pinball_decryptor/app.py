@@ -297,7 +297,7 @@ class App:
         # apps) under the plain name "ffmpeg" on PATH before anything probes
         # for it -- so the per-plugin ffmpeg finders (some verbatim-upstream,
         # uneditable) and the `ffmpeg -version` prerequisite checks all resolve
-        # it without a system install.  No-op when a real ffmpeg is on PATH.
+        # it without a system install.  No-op when the one on PATH can write .ogg.
         from .core.audio import ensure_bundled_ffmpeg_on_path
         ensure_bundled_ffmpeg_on_path()
 

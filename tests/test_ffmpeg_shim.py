@@ -18,6 +18,7 @@ import pinball_decryptor.core.audio as audio
 def test_shim_noop_when_ffmpeg_already_on_path(monkeypatch):
     audio._ffmpeg_shimmed = False
     monkeypatch.setattr(shutil, "which", lambda _n: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(audio, "_pick_ffmpeg", lambda: "/usr/bin/ffmpeg")
     before = os.environ.get("PATH", "")
     audio.ensure_bundled_ffmpeg_on_path()
     assert os.environ.get("PATH", "") == before  # PATH untouched
@@ -52,6 +53,7 @@ def test_shim_is_idempotent(monkeypatch):
         return "/usr/bin/ffmpeg"
 
     monkeypatch.setattr(shutil, "which", _which)
+    monkeypatch.setattr(audio, "_pick_ffmpeg", lambda: "/usr/bin/ffmpeg")
     audio.ensure_bundled_ffmpeg_on_path()
     audio.ensure_bundled_ffmpeg_on_path()
     assert len(calls) == 1  # second call short-circuits on the guard

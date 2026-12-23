@@ -38,6 +38,8 @@ GAME_COLOURS = {"red": 0xff0000, "orange": 0xff6000, "yellow": 0xffd000, "green"
 CVD_MENU_VALUES = 1 + len(PRESET_ORDER)
 CVD_MENU_HELP = "0 Off, 1 red-green, 2 blue-yellow: inserts in colors kept apart"
 SPOKEN_MENU_HELP = "On: says the player and score at each ball's end"
+#: PAD-2337: the service menu's CAPTIONS row
+CAPTIONS_MENU_HELP = "On: shows each callout's words on the screen"
 
 
 def _tdiv(a, b):

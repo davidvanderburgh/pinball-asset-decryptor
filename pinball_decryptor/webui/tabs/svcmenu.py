@@ -78,6 +78,7 @@ SETTINGS = (
                              "picks -3 to +3 at their first ball."),
     ("colour_blind", "Color Blind", "Play options tab: color-blind insert colors."),
     ("spoken_scores", "Spoken Scores", "Play options tab: the machine says each player's score."),
+    ("captions", "Captions", "Shows each callout's words on the game's screen while it plays. Off by default."),
     # Simon (2026-12-16): "We need a new service item in there for THEMES"; Image Set "only should apply if we are
     # ONLY changing images"
     ("themes", "Themes", "Lets the operator pick a theme: its pictures, video look and music. It shows from the next "
@@ -320,9 +321,9 @@ class ServiceMenuTab(TabService):
             elif key == "difficulty":                   # PAD-2061: the Play options tab's tick
                 on = HC.load_difficulty(project)
                 row.update(can=True, on=on, note="" if on else "Not on the card.")
-            elif key in ("colour_blind", "spoken_scores"):     # PAD-1589: the Play options tab's ticks
+            elif key in ("colour_blind", "spoken_scores", "captions"):     # PAD-1589: the Play options tab's ticks
                 from ...plugins.stern import accessibility as AC
-                on = bool(AC.load_cvd(project) if key == "colour_blind" else AC.load_spoken(project))
+                on = bool({"colour_blind": AC.load_cvd, "captions": AC.load_captions}.get(key, AC.load_spoken)(project))
                 row.update(can=True, on=on, note="" if on else "Not on the card.")
             elif key == "saved_progress":               # PAD-1402: follows the modes, not switched here
                 on = key in has
@@ -877,6 +878,8 @@ class ServiceMenuTab(TabService):
             ok = modes.set_colour_blind(bool(on))
         elif key == "spoken_scores":
             ok = modes.set_spoken_scores(bool(on))
+        elif key == "captions":                         # PAD-2337
+            ok = modes.set_captions(bool(on))
         elif key in SM.TICK_KEYS:                        # PAD-1393 round 2: the row on or off the card, the setting kept
             project = self._project()
             if not project:
@@ -1103,6 +1106,8 @@ def _switched_off(key, project):
             return E._DifficultyMenu(None).wanted()
         if key == "spoken_scores":
             return E._SpokenScoresMenu(None).wanted()
+        if key == "captions":
+            return E._CaptionsMenu(None).wanted()
         if key == "colour_blind":
             from ...plugins.stern import accessibility as AC
             return E._ColourBlindMenu(AC.load_cvd(project) or AC.DEFAULT_PRESET, None).wanted()

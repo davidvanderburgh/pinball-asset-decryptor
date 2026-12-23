@@ -886,6 +886,9 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     slots, var_prof = variants_wanted(project, real_card=real_card)
     comp_prof = comp_wanted(project, real_card=real_card)
     wqr_prof = wifi_wanted(project, real_card=real_card)                   # PAD-2143
+    from . import ic_notice as ICN
+    icn_prof = ICN.offline_prof(project, ext4_available=None if real_card else lambda: (True, ""),
+                                spike3=True)                               # PAD-2389
     dex_prof = dex_wanted(project, real_card=real_card)                    # PAD-2177
     if dex_prof is None:
         from . import pokemon_dex as PD
@@ -916,7 +919,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
-            and wqr_prof is None and dex_prof is None and scn is None):    # PAD-2141: GAME HISTORY alone too
+            and wqr_prof is None and dex_prof is None and scn is None and icn_prof is None):    # PAD-2141: GAME HISTORY alone too
         return None
 
     def left(why):
@@ -934,7 +937,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     if (not modes and not code and not feed and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
-            and wqr_prof is None and dex_prof is None and scn is None):    # PAD-2141: GAME HISTORY alone too
+            and wqr_prof is None and dex_prof is None and scn is None and icn_prof is None):    # PAD-2141: GAME HISTORY alone too
         return None
     state, target = card_state(reader)
     if state == "multiboot":
@@ -976,6 +979,9 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         if wqr_prof is not None:                    # PAD-2143
             log("Phone Wi-Fi QR codes: left out of this build: %s." % MULTIBOOT_WORDS.replace(
                 "modes go on", "phone Wi-Fi QR codes go on"), "warning")
+        if icn_prof is not None:                    # PAD-2389
+            log("Offline Insider's power-up notice: left out of this build: %s." % MULTIBOOT_WORDS.replace(
+                "modes go on", "the notice goes on").replace("they were", "it was"), "warning")
         if scn is not None:                         # PAD-2144
             log("Image sets: left out of this build: %s." % MULTIBOOT_WORDS.replace(
                 "modes go on", "the themes go on"), "warning")
@@ -990,7 +996,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     if (not modes and not code and not feed and not slots and not stime and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
-            and wqr_prof is None and dex_prof is None and scn is None):
+            and wqr_prof is None and dex_prof is None and scn is None and icn_prof is None):
         return None
     dex_text = ""
     if dex_prof is not None:                        # PAD-2177: read off the card's own program
@@ -1141,7 +1147,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     if (not modes and not code and not feed and not slots and not stime and mus is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
-            and wqr_prof is None and dex_prof is None and not extra_cfg and not scenes_staged[0]):
+            and wqr_prof is None and dex_prof is None and icn_prof is None and not extra_cfg and not scenes_staged[0]):
         # PAD-1326: co-op or handicaps alone; PAD-1327: or Competition; PAD-2141; PAD-2145: or turns/attract;
         # PAD-2144: or the image sets
         return None
@@ -1202,6 +1208,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      coop_rows=coop_rows or None, comp_setting=comp_setting,          # PAD-2141
                      video_setting=video_setting, menu_prof=_menu_prof(project, history_setting, shared_cfg, boot_cfg, practice),
                      wifi_qr=wqr_prof is not None, wifi_qr_prof=wqr_prof,             # PAD-2143
+                     offline=icn_prof is not None, offline_prof=icn_prof,             # PAD-2389
                      dex=dex_text, dex_prof=dex_prof,                                 # PAD-2177
                      battle_idle_setting=(battle_rows or {}).get(SB.IDLE_KEY, 0),      # PAD-2251
                      battle_row_settings={k: v for k, v in (battle_rows or {}).items() if k in SB.ROW_KEYS},

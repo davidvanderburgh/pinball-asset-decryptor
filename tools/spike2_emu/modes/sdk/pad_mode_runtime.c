@@ -1156,7 +1156,14 @@ static const struct pm_mode drawn_owner = { "drawn screens", 0, 0, 0, 0, 0 };   
  * while its practice game is on */
 static const struct pm_mode ftq_owner = { "flipper techniques", 0, 0, 0, 0, 0 };
 static int ftq_live;
-static int runs_now(const struct pm_mode *m) { return m && (m == running || m == &drawn_owner || (m == &ftq_owner && ftq_live) || layer_of(m) >= 0); }
+/* PAD-2389: the power-up notice that Insider Connected is off (section "THE INSIDER NOTICE"), while it shows */
+static const struct pm_mode icn_owner = { "insider notice", 0, 0, 0, 0, 0 };
+static int icn_live;
+static int runs_now(const struct pm_mode *m)
+{
+    return m && (m == running || m == &drawn_owner || (m == &ftq_owner && ftq_live) || (m == &icn_owner && icn_live)
+                 || layer_of(m) >= 0);
+}
 /* any mode of ours is running */
 static int any_ours(void) { return running || n_layers; }
 /* PAD-1656: the mode that has the game in screen game state (pm_screen_game, the buttons section below); 0 = none.
@@ -1954,6 +1961,9 @@ static void sound_key_say(const unsigned char *k)
 #define WORKER_N(r)   ((r)[2])
 #endif
 static int srv_worker(unsigned request);    /* PAD-1478, with the serve below */
+static volatile int cap_live;               /* PAD-2337: captions, with the drawing below */
+static void cap_worker(unsigned request);
+static void cap_heard(const unsigned char *key);
 static void srv_tick(void);
 static void on_sound_worker(pm_reg *r)
 {
@@ -1961,6 +1971,7 @@ static void on_sound_worker(pm_reg *r)
         sound_say(WORKER_REQ(r), WORKER_N(r));
         sound_last = pm_ms() ? pm_ms() : 1;
     }
+    if (cap_live) cap_worker(WORKER_REQ(r));     /* PAD-2337: the request a caption lasts as long as */
     if (cabs_live) cabs_worker(WORKER_REQ(r));   /* PAD-1040: a song with an expression light show of the card's */
     if (att_live) att_worker(WORKER_REQ(r));     /* PAD-645: the game's own sound at an attract press */
     if (blist_live) blist_play(WORKER_REQ(r));
@@ -2140,9 +2151,17 @@ static int msw_lookup(pm_reg *r);         /* PAD-1324: a music mode's record for
 static volatile int msw_live;
 #endif
 
+static void sound_lookup_ours(pm_reg *r);
 static void on_sound_lookup(pm_reg *r)
 {
     if (worker_log && r[1]) sound_key_say(LOOKUP_KEY(r));   /* PAD-1071 */
+    sound_lookup_ours(r);
+    if (cap_live && r[1]) cap_heard(LOOKUP_KEY(r));   /* PAD-2337: after the swaps, so the recording really played */
+}
+
+/* the recording of ours that takes this lookup, if any */
+static void sound_lookup_ours(pm_reg *r)
+{
     if (att_live && r[1] && att_lookup(r)) return;   /* PAD-641: its carrier's record, swapped */
     if (gms_live && r[1] && gms_lookup(r)) return;   /* PAD-945: its carrier's record, swapped */
     if (ccer_live && r[1] && ccer_lookup(r)) return;   /* PAD-1317: the co-op awards ceremony's music */
@@ -13211,6 +13230,7 @@ static void hl_tick_end(void);
 static void on_tick_timed(pm_reg *r);           /* PAD-1789: on_tick, timed (the end of this file) */
 static void dex_slots(void);                    /* PAD-2177: catchable species (dex.cfg) */
 static int dex_wanted(void);                    /* PAD-2177: dex.cfg has species for the first tick */
+static void icn_tick(void);                     /* PAD-2389: the power-up notice that Insider Connected is off */
 
 static void on_tick(pm_reg *r)
 {
@@ -13255,6 +13275,7 @@ static void on_tick(pm_reg *r)
     hist_tick();                              /* PAD-1790: GAME HISTORY Off / On / Clear */
     EACH_MODE(m) if (m->tick) HL_CB(m, m->tick());
     current = 0;
+    icn_tick();                               /* PAD-2389: before gfx_tick, which takes an ended notice down */
     gfx_tick();                               /* PAD-1655: a drawing mode's end takes its pictures off the glass */
     flist_stale();                            /* Simon (2026-12-13): the practice list's held BACK and its end */
     own_text_stale();                         /* Simon (2026-12-15): the game's own entries' words back */
@@ -33120,6 +33141,8 @@ static void hand_tick(void)
     hand.was_right = r;
 }
 
+static int icn_wanted(void);                    /* PAD-2389 */
+
 /* the tick of a card of handicaps and nothing else (on_tick calls hand_tick on any other) */
 static void on_hand_tick(pm_reg *r)
 {
@@ -33137,6 +33160,8 @@ static void on_hand_tick(pm_reg *r)
     cabs_tick();                                /* PAD-1040: an "only" card's expression light shows */
     lamps_tick();
     mgain_tick();                               /* PAD-1909: an "only" card's music mode loudness rows */
+    if (icn_wanted()) icn_tick();               /* PAD-2389: Offline Insider's power-up notice, before gfx_tick */
+    if (icn_wanted() || cap_live) gfx_tick();   /* PAD-2389, PAD-2337: the drawing of the notice and the captions */
     hl_tick_end();
 }
 
@@ -36304,6 +36329,8 @@ static pm_addr insider_while;                     /* PAD-1326: an address */
  * its session, high scores, events and achievement awards on the machine; a Standard game is the game's own */
 static int insider_per_game;
 static int insider_game_held;                     /* this game's session began as one of ours, or became one */
+static int insider_gated;                         /* PAD-2389: insider_arm's hooks are in: 1 it can hold back, -1 a card of
+                                                   * an attract flipper code's set alone, which holds nothing back */
 #define INSIDER_SESSION_START "/api/v3/game/session_start"
 
 /* 1 when the gate holds back now (tests lift it verbatim) */
@@ -36461,6 +36488,7 @@ static int insider_arm(void)
         } else if (none) {
             insider_per_game = 1;                     /* PAD-1746: no game is ever one of ours - none is held back */
         }
+        insider_gated = none ? -1 : 1;
     }
     return 1;
 }
@@ -42839,6 +42867,8 @@ static int dex_wanted(void) { return 0; }
  *                                   COLOUR BLIND row's value (0: no row, the preset always on; 0 Off, 1, 2 the presets)
  *   spoken  <row> <left>,<right>    spoken scores: the SPOKEN SCORES row's value (0: always on; 1 On) and the flipper
  *                                   buttons' switches
+ *   captions <row> <file>           PAD-2337: captions, the CAPTIONS row's value (0: always on; 1 On) and the picture set
+ *                                   that carries their font; the words are in captions.cfg (cap_read)
  *   only                            the card carries no modes: these run on their own (no score gate - they change no
  *                                   score, so the card stays on Insider Connected)
  *
@@ -42872,6 +42902,9 @@ static struct {
     pm_addr cvd_setting;
     int spoken_wanted, hold_ok;
     pm_addr spk_setting;
+    int cap_wanted;                  /* PAD-2337: captions */
+    pm_addr cap_setting;
+    char cap_font[48];
     unsigned sw[2];
     unsigned long left_at, menu_ms;
     int left_said, cvd_said, cvd_samples;
@@ -42966,6 +42999,14 @@ static void acc_line(char *s)
         acc.spoken_wanted = 1;
         return;
     }
+    if (n >= 3 && str_eq(f[0], "captions")) {
+        p = f[1];
+        acc.cap_setting = (pm_addr)number(&p, &ok);
+        if (!ok) { acc.bad++; return; }
+        str_copy(acc.cap_font, sizeof acc.cap_font, f[2], sizeof acc.cap_font);
+        acc.cap_wanted = 1;
+        return;
+    }
     acc.bad++;
 }
 
@@ -42991,7 +43032,7 @@ static void acc_read(void)
 static int acc_wanted(void)
 {
     acc_read();
-    return acc.cvd_wanted || acc.spoken_wanted;
+    return acc.cvd_wanted || acc.spoken_wanted || acc.cap_wanted;
 }
 
 static int acc_cfg_only(void) { return acc.on && acc.only; }
@@ -43257,10 +43298,13 @@ static void acc_cvd_note(int preset)
 }
 
 /* from on_tick (or the tick of a card of these only): before cabs_tick and lamps_tick write this tick's levels */
+static void cap_arm(void);                 /* PAD-2337, with the drawing below */
+static void cap_tick(void);
 static void acc_tick(void)
 {
     int k, preset;
     if (!acc.on) return;
+    if (cap_live) cap_tick();
     preset = acc_cvd_value();
     if (acc.cvd_wanted) acc_cvd_note(preset);
     if (preset != acc_cvd_now) {
@@ -43419,7 +43463,8 @@ static void acc_arm(void)
         }
         acc.spoken_wanted = spk_live;
     }
-    acc.on = acc.cvd_wanted || acc.spoken_wanted;
+    if (acc.cap_wanted) cap_arm();
+    acc.on = acc.cvd_wanted || acc.spoken_wanted || cap_live;
 }
 
 /* ==== PAD-1788's crash records, game starts and hangs: kept by the flight recorder (PAD-1787) ====================
@@ -46771,6 +46816,163 @@ static void ftq_after_arm(void)
         ftq.frame_ms, ftq.lit[0] ? ftq.lit : "none");
 }
 
+/* ---- THE INSIDER NOTICE (PAD-2389) ------------------------------------------------------------------------------
+ * David: "Users may not understand why IC was disabled on their image or what 'disabled' even means. Especially if they
+ * got the image from somewhere else and didn't make it themselves." For ICN_MS at each power-up a panel says what
+ * of Insider Connected is off and why, over whatever the game shows. Only time the panel is on the glass counts
+ * (icn_seen): a game still loading ticks for many seconds without showing a frame.
+ * icnotice.cfg beside the runtime (core/ic_notice.py has the words, plugins/stern/ic_notice.py writes the file):
+ *   only                       the card carries nothing that holds Insider back but Offline Insider
+ *   gfx <file>                 the picture set with the font
+ *   <when> <kind> <words>      a line of the panel, in order. when: every (each game is held back), row (co-op's, while
+ *                              CO-OP PLAY is not Off), game (co-op's games alone), offline (Offline Insider).
+ *                              kind: title, text, why
+ * Which of the four shows is not the file's to say: it is read off the gate itself, so a card whose gate never went in,
+ * or whose CO-OP PLAY is Off, shows nothing. Start, a game, or anybody else drawing ends it. */
+#define ICN_MS     15000ul
+#define ICN_FRAME_MS 250ul                 /* the most one frame counts for */
+#define ICN_LINES  48
+#define ICN_AGENT  "/usr/local/padinsider/padagent"          /* core/offline_insider.py's BIN */
+enum { ICN_NONE, ICN_EVERY, ICN_ROW, ICN_GAME, ICN_OFFLINE };
+static const char *const ICN_FILES[] = { "/usr/local/padmode/icnotice.cfg", "/dump/icnotice.cfg" };
+static const char *const ICN_WHEN[] = { "", "every ", "row ", "game ", "offline " };
+static const struct pm_mode *gfx_drawer;                     /* the drawn screens' section, below */
+static volatile unsigned gfx_drawn;                          /* the same: frames shown with a mode's pictures on them */
+static struct {
+    int on, only, done, n, idle, asked;
+    unsigned drawn;                                          /* gfx_drawn at the last new frame */
+    unsigned long last, seen;                                /* when that was; ms the panel was on the glass */
+    char gfx[64];
+    struct { unsigned char when, kind; const char *s; } line[ICN_LINES];      /* kind 0 title, 1 text, 2 why */
+} icn;
+
+/* which notice this card's Insider Connected asks for (tests lift it verbatim). gated: insider_gated; practice: a card
+ * of PRACTICE MODE alone, which holds back only a practice game */
+static int icn_pick(int offline, int gated, int practice, int row, int row_holds, int per_game)
+{
+    if (offline) return ICN_OFFLINE;
+    if (gated <= 0 || practice) return ICN_NONE;
+    if (row) return row_holds ? ICN_ROW : ICN_NONE;
+    return per_game ? ICN_GAME : ICN_EVERY;
+}
+
+static int icn_wanted(void) { return icn.on; }
+static int icn_cfg_only(void) { return icn.on && icn.only; }
+
+static void icn_arm(void)
+{
+    static char raw[8192];
+    static const char *const kinds[] = { "title ", "text ", "why " };
+    long n = -1;
+    unsigned k;
+    char *p, *e;
+    for (k = 0; k < sizeof ICN_FILES / sizeof ICN_FILES[0] && n < 0; k++)
+        n = pm_read_file(ICN_FILES[k], raw, sizeof raw - 1);
+    if (n <= 0) return;
+    raw[n] = 0;
+    for (p = raw; *p; p = e) {
+        for (e = p; *e && *e != '\n'; e++) ;
+        if (*e) *e++ = 0;
+        if (str_starts(p, "only")) { icn.only = 1; continue; }
+        if (str_starts(p, "gfx ")) { str_copy(icn.gfx, sizeof icn.gfx, p + 4, sizeof icn.gfx - 1); continue; }
+        for (k = 1; k <= ICN_OFFLINE; k++) {
+            unsigned j, w = 0;
+            if (!str_starts(p, ICN_WHEN[k])) continue;
+            while (ICN_WHEN[k][w]) w++;
+            for (j = 0; j < 3 && icn.n < ICN_LINES; j++)
+                if (str_starts(p + w, kinds[j])) {
+                    icn.line[icn.n].when = (unsigned char)k;
+                    icn.line[icn.n].kind = (unsigned char)j;
+                    icn.line[icn.n++].s = p + w + (j == 0 ? 6 : j == 1 ? 5 : 4);
+                }
+        }
+    }
+    icn.on = icn.n && icn.gfx[0];
+}
+
+static void icn_as(int on) { static const struct pm_mode *was; if (on) { was = current; current = &icn_owner; } else current = was; }
+
+static void icn_draw(int when)
+{
+    static const float size[] = { 56.0f, 36.0f, 32.0f }, step[] = { 84.0f, 46.0f, 42.0f };
+    static const unsigned rgb[] = { 0xffc828u, 0xffffffu, 0xb8d8ffu };
+    float h = 0, y;
+    int i, kind = -1, set, fnt, drew = 0;
+    for (i = 0; i < icn.n; i++)
+        if (icn.line[i].when == when) {
+            h += step[icn.line[i].kind] + (kind == 1 && icn.line[i].kind == 2 ? 22.0f : 0);
+            kind = icn.line[i].kind;
+        }
+    if (!h) return;
+    icn_as(1);
+    icn_live = 1;
+    set = pm_gfx_load(icn.gfx);
+    fnt = set ? pm_gfx_font(set, 0) : 0;
+    if (fnt && pm_gfx_begin()) {
+        h += 60.0f;
+        y = h < 500.0f ? 256.0f : 768.0f - h - 12.0f;   /* under the splash's model, country and version */
+        pm_gfx_box(100.0f, y, 1160.0f, h, 0xffc828u, 1.0f, 0);
+        pm_gfx_box(104.0f, y + 4.0f, 1152.0f, h - 8.0f, 0x10141cu, 1.0f, 1);
+        y += 30.0f;
+        for (i = 0, kind = -1; i < icn.n; i++) {
+            if (icn.line[i].when != when) continue;
+            if (kind == 1 && icn.line[i].kind == 2) y += 22.0f;
+            kind = icn.line[i].kind;
+            pm_gfx_text(fnt, icn.line[i].s, 680.0f, y, size[kind], PM_ALIGN_CENTER, rgb[kind], 1.0f, 2);
+            y += step[kind];
+        }
+        pm_gfx_end();
+        drew = 1;
+    }
+    icn_as(0);
+    if (!drew) icn_live = 0;
+}
+
+/* every tick: a new frame adds the ms since the frame before it (many ticks go by between two), ICN_FRAME_MS at most,
+ * so a game that stalls on one frame does not use the notice's time up */
+static void icn_seen(unsigned drawn, unsigned long now)
+{
+    unsigned long ms = now - icn.last;
+    if (drawn == icn.drawn) return;
+    icn.seen += ms > ICN_FRAME_MS ? ICN_FRAME_MS : ms;
+    icn.drawn = drawn;
+    icn.last = now;
+}
+
+/* every tick, before gfx_tick (which takes an ended drawer's pictures down) */
+static void icn_tick(void)
+{
+    unsigned st;
+    const char *why;
+    if (!icn.on || icn.done) return;
+    if (!icn.asked) {
+        int fd = open(ICN_AGENT, O_RDONLY), row = insider_while != 0, when;
+        if (fd >= 0) close(fd);
+        when = icn_pick(fd >= 0, insider_gated, msel.armed && msel.only, row,
+                        row && insider_holding(1, *(volatile const unsigned *)(unsigned long)insider_while), insider_per_game);
+        icn.asked = 1;
+        icn.last = pm_ms();
+        icn.drawn = gfx_drawn;
+        if (when && !gfx_drawer) icn_draw(when);   /* the game has only just started: nobody can be playing yet */
+        say("insider notice: %s%s", when ? "shown for: " : "none - nothing holds Insider Connected back now",
+            when ? ICN_WHEN[when] : "");
+        if (!icn_live) {
+            if (when) say("insider notice: not on the glass (the drawing is off on this game)");
+            icn.done = 1;
+        }
+        return;
+    }
+    icn_seen(gfx_drawn, pm_ms());
+    st = in_id[PM_BTN_START];
+    if (!pm_in_game()) icn.idle = 1;            /* attract was seen: from here a game is one that started */
+    why = gfx_drawer != &icn_owner ? "another screen is drawn" : icn.idle && pm_in_game() ? "a game started"
+        : st && prc_sw(st) ? "Start" : icn.seen >= ICN_MS ? "its time is up" : 0;
+    if (!why) return;
+    icn_live = 0;
+    icn.done = 1;
+    say("insider notice: over (%s), %lu ms on the glass", why, icn.seen);
+}
+
 /* PAD-1793: the app's "Play one game with PAD's modes off" puts this file on the card and restarts the game. The
  * runtime deletes it first (so a crash in that game still leaves the next start with PAD's modes) and hooks
  * nothing in that run of the game. */
@@ -46829,11 +47031,12 @@ static void pad_mode_start(void)
     comp_arm();                               /* PAD-1041: nor does Prolonged Competition (the game's own Competition) */
     cabs_arm();                               /* PAD-1040: nor do the card's expression light shows */
     feed_arm();                               /* PAD-1204: nor does the score feed (it only reads the scores) */
+    icn_arm();                                /* PAD-2389: nor does saying that Insider Connected is off */
     if (((clipv_only || sndm_only || pic_only || scnv_only || idle_only || wqr_cfg_only() || hand_cfg_only() || comp_cfg_only() || (cabs_only && n_cabs))
-         || feed_cfg_only() || acc_cfg_only() || mset_cfg_only() || smc_cfg_only())
+         || feed_cfg_only() || acc_cfg_only() || mset_cfg_only() || smc_cfg_only() || icn_cfg_only())
         && !attract_wanted() && !coop_wanted() && !rec_wanted() && !msel_wanted()) {   /* PAD-782: attract items take the whole gate;
                                                                          * PAD-1017: co-op too; PAD-1280: records too */
-        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
+        say("armed: %s%s%s%s%s%s%s%s%s%s%s%s%s%sonly (%s says the card has no modes) - nothing else is hooked",
             clipv_only ? "clip variants " : "", sndm_only ? "music modes " : "", pic_only ? "picture settings " : "",
             scnv_only ? "image sets " : "",
             idle_only ? "inactivity pausing timers " : "", wqr_cfg_only() ? "phone Wi-Fi QR codes " : "",
@@ -46841,21 +47044,25 @@ static void pad_mode_start(void)
             comp_cfg_only() ? "prolonged competition " : "", cabs_only && n_cabs ? "expression light shows " : "",
             feed_cfg_only() ? "score feed " : "", acc_cfg_only() ? "accessibility " : "",
             mset_cfg_only() ? "service menu settings " : "", smc_cfg_only() ? "start menu countdown " : "",
+            icn_cfg_only() ? "Offline Insider's notice " : "",
             clipv_only ? "clips.cfg" : sndm_only ? "sounds.cfg" : pic_only ? "picture.cfg" : scnv_only ? "scenes.cfg" : idle_only ? "idle.cfg"
             : wqr_cfg_only() ? "wifiqr.cfg"
             : hand_cfg_only() ? "handicap.cfg" : comp_cfg_only() ? "comp.cfg" : feed_cfg_only() ? "scorefeed.cfg"
             : acc_cfg_only() ? "access.cfg" : mset_cfg_only() ? "settings.cfg" : smc_cfg_only() ? "startmenu.cfg"
+            : icn_cfg_only() ? "icnotice.cfg"
             : "cabshow.cfg");
         if (n_cabs || acc.cvd_wanted) lamps_arm();   /* PAD-1040: the shows hold the cabinet's lights on the lamp layer;
                                                       * PAD-1589: the colour-blind inserts the game's */
         if (lv.on) events_arm();              /* PAD-1575: counting only - the live feed's multiball site events */
-        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted()) && !hook(fn("tick"), on_hand_tick)) {
+        if ((hand.on || n_cabs || acc.on || mgain_any || dex_wanted() || icn.on)
+            && !hook(fn("tick"), on_hand_tick)) {
             if (dex_wanted()) say("species: none added or made catchable - the game's tick could not be hooked");
             hand.on = 0;
             mgain_any = 0;
             n_cabs = 0;
             acc.on = 0;
             spk_live = 0;
+            cap_live = 0;
             say("handicap / expression lights / accessibility / music mode loudness: off - the game's tick could not be "
                 "hooked");
         }
@@ -46886,7 +47093,7 @@ static void pad_mode_start(void)
         return;
     }
     if (!insider_arm()) {                     /* no score gate, no modes: see insider_arm */
-        if (dex_wanted() && !hook(fn("tick"), on_hand_tick))   /* PAD-2177: but the species dex.cfg adds, which
+        if ((dex_wanted() || icn.on) && !hook(fn("tick"), on_hand_tick) && dex_wanted())   /* PAD-2177: but the species dex.cfg adds, which
                                                                 * the pools already pick, still get their names */
             say("species: none added or made catchable - the game's tick could not be hooked");
         return;
@@ -47152,6 +47359,17 @@ struct gfx_list {
 static struct gfx_list gfx_list[3];
 static volatile unsigned gfx_ready = 1;          /* the list handed over last (| GFX_FRESH: not taken yet) */
 static unsigned gfx_back, gfx_front = 2;         /* the tick's (being written); the renderer's (being drawn) */
+/* PAD-2337: the captions' own list, drawn over the one above: a caption never takes a mode's, the co-op cards' or a
+ * menu's pictures off the glass, nor they the caption. Handed over the same way. (Of these arrays only the pages a
+ * caption's few quads touch are ever in memory.) */
+static struct gfx_list cap_list[3];
+static volatile unsigned cap_ready = 1;
+static unsigned cap_back, cap_front = 2;
+static struct gfx_list *cap_take(void)            /* the renderer: the caption to draw now, 0 for none */
+{
+    if (cap_ready & GFX_FRESH) cap_front = __sync_lock_test_and_set(&cap_ready, cap_front) & 3u;
+    return cap_list[cap_front].n_v > 6 ? &cap_list[cap_front] : 0;
+}
 
 /* the list being built: quads in call order, sorted by depth at pm_gfx_end */
 struct gfx_q { float depth; unsigned short seq, pic; unsigned char add; };
@@ -47939,7 +48157,8 @@ static void gfx_draw(struct gfx_list *L, int sw, int sh)
     if (calls > gfx_calls_max) gfx_calls_max = calls;
 }
 
-static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int draw)
+/* L: the modes' list, drawn when `mine`; C: the caption's over it, or 0 */
+static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struct gfx_list *C)
 {
     int prog, abuf, fb, vp[4], vao, unit, tex0, w = 0, h = 0;
 #if PM_A64
@@ -47948,6 +48167,7 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int draw)
     int bsr, bdr, bsa, bda, ber = GX_FUNC_ADD, bea = GX_FUNC_ADD;
     unsigned char cm[4] = { 1, 1, 1, 1 }, blend, cull, depth, sc, st, a2c, scov;
     unsigned long sent;
+    int draw = mine || C;
     gx.GetIntegerv(GX_CURRENT_PROGRAM, &prog);
     gx.GetIntegerv(GX_ARRAY_BUFFER_BINDING, &abuf);
     gx.GetIntegerv(GX_FRAMEBUFFER_BINDING, &fb);
@@ -48008,7 +48228,11 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int draw)
                 gx.BlendFuncSeparate(GX_ONE, GX_ONE_MINUS_SRC_ALPHA, GX_ZERO, GX_ONE);
                 if (gx.BlendEquationSeparate) gx.BlendEquationSeparate(GX_FUNC_ADD, GX_FUNC_ADD);
                 gx.UseProgram(gx_prog);
-                gfx_draw(L, w, h);
+                if (mine) gfx_draw(L, w, h);
+                if (C) {                                      /* PAD-2337: with the blend a glowing quad may have left */
+                    if (mine) gx.BlendFuncSeparate(GX_ONE, GX_ONE_MINUS_SRC_ALPHA, GX_ZERO, GX_ONE);
+                    gfx_draw(C, w, h);
+                }
             }
         }
     }
@@ -48038,7 +48262,7 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int draw)
 
 static unsigned gfx_swap(void *dpy, void *surf)
 {
-    struct gfx_list *L;
+    struct gfx_list *L, *C;
     int s, work = 0;
     gfx_swaps++;
     if (gfx_ready & GFX_FRESH) {                              /* the tick handed over a newer list: take it */
@@ -48046,18 +48270,20 @@ static unsigned gfx_swap(void *dpy, void *surf)
         gfx_lists_taken++;
     }
     L = &gfx_list[gfx_front];
+    C = cap_take();
     for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
 #if PM_A64
     work |= gfx_streams_fresh();
 #endif
-    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover)) {
+    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || C)) {
         unsigned long long t = gfx_now_us(), dt;
-        int draw = L->n_v > 6 || L->cover;
-        gfx_frame(dpy, surf, L, draw);
-        if (draw) {
+        int mine = L->n_v > 6 || L->cover;
+        gfx_frame(dpy, surf, L, mine, C);
+        if (mine || C) {
+            unsigned q = (mine ? L->quads : 0) + (C ? C->quads : 0);
             gfx_drawn++;
-            gfx_quads_sum += L->quads;
-            if (L->quads > gfx_quads_max) gfx_quads_max = L->quads;
+            gfx_quads_sum += q;
+            if (q > gfx_quads_max) gfx_quads_max = q;
         }
         dt = gfx_now_us() - t;
         gfx_us_sum += dt;
@@ -48221,7 +48447,7 @@ static void flip_forget(void)
 
 static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *data)
 {
-    struct gfx_list *L;
+    struct gfx_list *L, *C;
     int s, work = 0, held = 0;
     flip_drm_fb *f;
     if (crtc != flip_main_crtc && fx.GetFB && (f = fx.GetFB(fd, fb))) {   /* which screen is the game's main one */
@@ -48246,22 +48472,24 @@ static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *d
         gfx_lists_taken++;
     }
     L = &gfx_list[gfx_front];
+    C = cap_take();
     for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
     for (s = 0; s < FLIP_FBS; s++) held |= flip_fb[s].fb != 0;
-    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || held)) {
+    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || C || held)) {
         unsigned long long t = gfx_now_us(), dt;
-        int draw = L->n_v > 6 || L->cover;
+        int mine = L->n_v > 6 || L->cover;
         if (!fx.CurrentContext()) {
             if (!flip_said_ctx++) say("gfx: the game flips with no GL context current on this thread - nothing drawn");
             return flip_next(fd, crtc, fb, flags, data);
         }
         flip_cur_fd = fd;
         flip_cur_fb = fb;
-        gfx_frame(0, 0, L, draw);
-        if (draw) {
+        gfx_frame(0, 0, L, mine, C);
+        if (mine || C) {
+            unsigned q = (mine ? L->quads : 0) + (C ? C->quads : 0);
             gfx_drawn++;
-            gfx_quads_sum += L->quads;
-            if (L->quads > gfx_quads_max) gfx_quads_max = L->quads;
+            gfx_quads_sum += q;
+            if (q > gfx_quads_max) gfx_quads_max = q;
         }
         fx.Finish();                                          /* ours in the buffer before it goes to the glass */
         dt = gfx_now_us() - t;
@@ -48848,14 +49076,10 @@ float pm_gfx_text(int font, const char *s, float x, float y, float size, int ali
     return widest;
 }
 
-int pm_gfx_end(void)
+/* the quads called since pm_gfx_begin, by depth, into L; returns its vertices and sets *batches */
+static unsigned gfx_emit(struct gfx_list *L, unsigned *batches)
 {
-    struct gfx_list *L;
-    unsigned long long t0;
     unsigned i, n_v = 6, n_b = 0, w;
-    if (!gfx_open) return 0;
-    gfx_open = 0;
-    t0 = gfx_now_us();
     /* by depth, the call order kept among equals: a bottom-up merge sort */
     for (w = 1; w < gfx_nq; w *= 2) {
         unsigned lo;
@@ -48868,7 +49092,6 @@ int pm_gfx_end(void)
         }
         for (lo = 0; lo < gfx_nq; lo++) gfx_q[lo] = gfx_qt[lo];
     }
-    L = &gfx_list[gfx_back];
     for (i = 0; i < gfx_nq; i++) {
         unsigned k;
         if (!n_b || L->b_pic[n_b - 1] != gfx_q[i].pic || L->b_add[n_b - 1] != gfx_q[i].add) {
@@ -48883,6 +49106,18 @@ int pm_gfx_end(void)
         n_v += 6;
         L->b_n[n_b - 1] += 6;
     }
+    *batches = n_b;
+    return n_v;
+}
+
+int pm_gfx_end(void)
+{
+    unsigned long long t0;
+    unsigned n_v, n_b;
+    if (!gfx_open) return 0;
+    gfx_open = 0;
+    t0 = gfx_now_us();
+    n_v = gfx_emit(&gfx_list[gfx_back], &n_b);
     gfx_publish(n_v, n_b, (n_v - 6) / 6);
     gfx_drawer = current;
     {
@@ -48909,6 +49144,348 @@ void pm_gfx_clear(void)
     gfx_open = 0;
     gfx_publish(6, 0, 0);
     gfx_drawer = current;
+}
+
+/* ---- PAD-2337: captions -----------------------------------------------------------------------------------------
+ * The words of the callout playing, on the game's screen while it plays, for a player who cannot hear it. access.cfg's
+ * `captions` line switches it on and names the font's set; captions.cfg beside it has a line a recording, sorted by key:
+ *
+ *   <16 hex key>\t<its length, ms>\t<words, UTF-8>
+ *
+ * WHICH CALLOUT: the recording's key, not the request (nearly half a title's requests pick one of several). The sound
+ * worker is handed a request and looks up the recording it picked 1-5 ms later; both hooks may run on the game's sound
+ * thread, so they only note what they saw (cap_worker, cap_heard) and the tick does the rest. The lookup is read after
+ * the swaps, so a carrier playing a sound of ours, whose key captions.cfg does not have, shows nothing.
+ *
+ * HOW LONG: from the tick a channel plays the request until none has for CAP_QUIET_MS; without a channel table, the
+ * recording's own length. A request the engine turned away never gets a channel, and never a caption. A newer callout
+ * takes the older one's place. Words too long for two lines are shown two lines at a time, each for its share.
+ *
+ * Nothing is drawn, read or loaded while the operator's CAPTIONS row is Off. */
+static const char *const CAP_FILES[] = { "/usr/local/padmode/captions.cfg", "/dump/captions.cfg" };
+#define CAP_MAX      16384
+#define CAP_WORDS    640                         /* bytes of one caption's words (captions.WORDS_MAX) */
+#define CAP_LINES    24
+#define CAP_ASK_MS   100ul                       /* a lookup belongs to a request at most this long before it */
+#define CAP_START_MS 300ul                       /* a channel has this long to take the request */
+#define CAP_QUIET_MS 150ul
+#define CAP_SIZE     44.0f
+#define CAP_LINE_H   52.0f
+#define CAP_WIDE     1160.0f                     /* the widest line, of the 1360 */
+#define CAP_BOTTOM   744.0f
+#define CAP_BUS_MUSIC 1u
+struct cap_ent { unsigned char key[8]; unsigned ms; const char *words; };
+static struct cap_ent cap_ent[CAP_MAX];
+static char cap_raw[2 << 20];
+static struct { volatile unsigned request; volatile unsigned long at; int used; } cap_req[8];
+static struct { unsigned char key[8]; volatile unsigned long at; volatile unsigned seq; } cap_key[8];
+static volatile unsigned cap_req_n, cap_key_n;
+static struct {
+    int n, on, set, font, state;                 /* state: 0 no font asked for yet, 1 on its way, 2 on GL, -1 none */
+    unsigned key_seen;
+    struct { const struct cap_ent *e; unsigned long at; } wait[4];
+    const struct cap_ent *e;                     /* the caption on the glass */
+    unsigned request;
+    unsigned long at, heard, played;
+    int channels, lines, page;
+    unsigned short line[CAP_LINES + 1];          /* where each line starts in text; the last one's end */
+    char text[CAP_WORDS + 1];
+} cap = { .on = -1 };
+
+static int cap_cmp(const unsigned char *a, const unsigned char *b)
+{
+    int i;
+    for (i = 0; i < 8; i++) if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
+    return 0;
+}
+
+static const struct cap_ent *cap_find(const unsigned char *key)
+{
+    int lo = 0, hi = cap.n;
+    while (lo < hi) {
+        int mid = (lo + hi) / 2, c = cap_cmp(key, cap_ent[mid].key);
+        if (!c) return &cap_ent[mid];
+        if (c < 0) hi = mid; else lo = mid + 1;
+    }
+    return 0;
+}
+
+/* captions.cfg's text (kept: the words are read from it) into cap_ent; returns the lines not taken */
+static int cap_parse(char *raw)
+{
+    char *s = raw;
+    int bad = 0;
+    cap.n = 0;
+    while (*s) {
+        char *line = s, *t, *f[3];
+        const char *p;
+        int n = 1, ok;
+        while (*s && *s != '\n' && *s != '\r') s++;
+        if (*s) *s++ = 0;
+        if (!*line || *line == '#') continue;
+        f[0] = line;
+        for (t = line; *t && n < 3; t++)
+            if (*t == '\t') { *t = 0; f[n++] = t + 1; }
+        if (n < 3 || !*f[2] || cap.n >= CAP_MAX || !key_hex(f[0], cap_ent[cap.n].key)) { bad++; continue; }
+        p = f[1];
+        cap_ent[cap.n].ms = (unsigned)number(&p, &ok);
+        cap_ent[cap.n].words = f[2];
+        if (!ok || (cap.n && cap_cmp(cap_ent[cap.n - 1].key, cap_ent[cap.n].key) >= 0)) { bad++; continue; }
+        cap.n++;
+    }
+    return bad;
+}
+
+/* the sound worker's request, and the recording looked up (any thread): noted, nothing more */
+static void cap_worker(unsigned request)
+{
+    unsigned i;
+    if (!request) return;
+    i = __sync_fetch_and_add(&cap_req_n, 1u) & 7u;
+    cap_req[i].request = 0;
+    __sync_synchronize();
+    cap_req[i].at = pm_ms();
+    cap_req[i].used = 0;
+    __sync_synchronize();
+    cap_req[i].request = request;
+}
+
+static void cap_heard(const unsigned char *key)
+{
+    unsigned i, k;
+    if (cap.on != 1 || !cap_req_n || !cap_find(key)) return;   /* Off; the bank's index at boot; no words for it */
+    i = __sync_fetch_and_add(&cap_key_n, 1u);
+    for (k = 0; k < 8; k++) cap_key[i & 7u].key[k] = key[k];
+    cap_key[i & 7u].at = pm_ms();
+    __sync_synchronize();
+    cap_key[i & 7u].seq = i + 1u;
+}
+
+/* the words broken into lines of at most `wide` at spaces (a word wider than that has a line of its own), each line
+ * ended by a 0 in text; returns the lines */
+static int cap_wrap(const char *words, int font, float size, float wide)
+{
+    char *t = cap.text;
+    int n = 0, i, start = 0, space = -1;
+    str_copy(t, sizeof cap.text, words, sizeof cap.text);
+    for (i = 0; ; i++) {
+        if (t[i] && t[i] != ' ') continue;
+        {
+            char c = t[i];
+            float w;
+            t[i] = 0;
+            w = pm_gfx_text_width(font, t + start, size);
+            t[i] = c;
+            if (w > wide && space > start) {
+                if (n >= CAP_LINES - 1) { t[space] = 0; break; }
+                t[space] = 0;
+                cap.line[n++] = (unsigned short)start;
+                start = space + 1;
+            }
+        }
+        space = i;
+        if (!t[i]) break;
+    }
+    cap.line[n++] = (unsigned short)start;
+    while (t[i]) i++;
+    cap.line[n] = (unsigned short)(i + 1);
+    return n;
+}
+
+/* which two lines to show `gone` ms in: each page has the share of the callout its letters are */
+static int cap_page(const unsigned short *line, int lines, unsigned long gone, unsigned ms)
+{
+    int pages = (lines + 1) / 2, p;
+    unsigned all = line[lines];
+    for (p = 1; p < pages; p++)
+        if (gone < (unsigned long)ms * line[p * 2] / all) return p - 1;
+    return pages - 1;
+}
+
+static void cap_publish(unsigned n_v, unsigned n_b)
+{
+    struct gfx_list *L = &cap_list[cap_back];
+    L->n_v = n_v;
+    L->n_b = n_b;
+    L->quads = (n_v - 6) / 6;
+    L->cover = 0;
+    L->stage_w = 1360;
+    L->stage_h = 768;
+    __sync_synchronize();
+    cap_back = __sync_lock_test_and_set(&cap_ready, cap_back | GFX_FRESH) & 3u;
+}
+
+static void cap_draw(void)
+{
+    const struct pm_mode *was = current;
+    int a = cap.page * 2, n = cap.lines - a > 1 ? 2 : 1, i;
+    unsigned n_v, n_b;
+    float w = 0, h = CAP_LINE_H * (float)n + 20.0f, y = CAP_BOTTOM - h;
+    current = &drawn_owner;
+    for (i = 0; i < n; i++) {
+        float lw = pm_gfx_text_width(cap.font, cap.text + cap.line[a + i], CAP_SIZE);
+        if (lw > w) w = lw;
+    }
+    if (pm_gfx_begin()) {
+        pm_gfx_box(680.0f - w / 2 - 24.0f, y, w + 48.0f, h, 0x000000u, 0.72f, 0);
+        for (i = 0; i < n; i++)
+            pm_gfx_text(cap.font, cap.text + cap.line[a + i], 680.0f, y + 10.0f + CAP_LINE_H * (float)i, CAP_SIZE,
+                        PM_ALIGN_CENTER, 0xffffffu, 1.0f, 1);
+        gfx_open = 0;
+        n_v = gfx_emit(&cap_list[cap_back], &n_b);
+        cap_publish(n_v, n_b);
+    }
+    current = was;
+}
+
+/* with the sound log on, each caption's start and end; without it the first few, so a log says they work */
+static void cap_say(const char *what, unsigned long ms)
+{
+    static int said;
+    const unsigned char *k = cap.e->key;
+    if (!worker_log && said >= 6) return;
+    said++;
+    say("captions: %s %02x%02x%02x%02x%02x%02x%02x%02x request %u %lu ms \"%s\"", what, k[0], k[1], k[2], k[3], k[4],
+        k[5], k[6], k[7], cap.request, ms, cap.e->words);
+}
+
+static void cap_clear(const char *why)
+{
+    if (!cap.e) return;
+    cap_say(why, pm_ms() - cap.at);
+    cap.e = 0;
+    cap_publish(6, 0);
+}
+
+/* the font: read on a thread of its own, then sent to GL by the renderer */
+static int cap_font_ready(void)
+{
+    const struct pm_mode *was = current;
+    if (cap.state == 2) return 1;
+    if (cap.state < 0) return 0;
+    current = &drawn_owner;
+    if (!cap.set && pm_gfx_preload(acc.cap_font) != 1) {
+        cap.set = pm_gfx_load(acc.cap_font);
+        cap.font = cap.set ? pm_gfx_font(cap.set, "") : 0;
+        if (!cap.font) {
+            say("captions: off - their font %s could not be loaded", acc.cap_font);
+            cap.state = -1;
+        }
+    }
+    if (cap.state >= 0) cap.state = cap.set && pm_gfx_ready(cap.set) ? 2 : 1;
+    current = was;
+    return cap.state == 2;
+}
+
+/* the request this recording was looked up for, once a channel plays it: 0 not (yet), else the ring's entry + 1.
+ * chans < 0: the port has no channel table, the last request before the lookup is taken */
+static int cap_request_of(unsigned long at, const unsigned *reqs, const unsigned *buses, int chans)
+{
+    unsigned last = cap_req_n, k;
+    for (k = 1; k <= 8 && k <= last; k++) {              /* the newest first */
+        int i = (int)((last - k) & 7u), c;
+        unsigned r = cap_req[i].request;
+        if (!r || cap_req[i].used || (long)(at - cap_req[i].at) < 0 || at - cap_req[i].at > CAP_ASK_MS) continue;
+        if (chans < 0) return i + 1;
+        for (c = 0; c < chans; c++)
+            if (reqs[c] == r && buses[c] != CAP_BUS_MUSIC) return i + 1;
+    }
+    return 0;
+}
+
+static void cap_tick(void)
+{
+    unsigned reqs[16], buses[16];
+    unsigned long now = pm_ms();
+    int on = !acc.cap_setting || *(volatile const unsigned *)(unsigned long)acc.cap_setting == 1u, chans, i, k;
+    if (on != cap.on) {
+        say("captions: %s", on ? "On" : "Off");
+        if (!on) cap_clear("gone (Off)");
+        cap.key_seen = cap_key_n;
+        for (i = 0; i < 4; i++) cap.wait[i].e = 0;
+        cap.on = on;
+    }
+    if (!on || !cap_font_ready() || gfx_open) return;     /* a mode's list being built: the next tick */
+    while (cap.key_seen != cap_key_n) {                   /* the recordings looked up since the last tick */
+        unsigned q = cap.key_seen & 7u;
+        const struct cap_ent *e;
+        if (cap_key_n - cap.key_seen > 8u) { cap.key_seen = cap_key_n - 8u; continue; }
+        if (cap_key[q].seq != cap.key_seen + 1u) break;   /* being written */
+        cap.key_seen++;
+        if (!(e = cap_find(cap_key[q].key))) continue;
+        for (i = 3; i > 0; i--) cap.wait[i] = cap.wait[i - 1];
+        cap.wait[0].e = e;
+        cap.wait[0].at = cap_key[q].at;
+    }
+    chans = pm_sound_playing(reqs, buses, 16);
+    if (chans > 16) chans = 16;
+    for (i = 0; i < 4; i++) {                             /* the newest first */
+        const struct cap_ent *e = cap.wait[i].e;
+        if (!e) continue;
+        if ((k = cap_request_of(cap.wait[i].at, reqs, buses, chans))) {
+            cap_clear("replaced");
+            cap.e = e;
+            cap.request = cap_req[k - 1].request;
+            cap_req[k - 1].used = 1;
+            cap.heard = cap.wait[i].at;
+            cap.at = cap.played = now;
+            cap.channels = chans >= 0;
+            cap.lines = cap_wrap(e->words, cap.font, CAP_SIZE, CAP_WIDE);
+            cap.page = 0;
+            cap_draw();
+            cap_say("shown", now - cap.heard);
+            for (; i < 4; i++) cap.wait[i].e = 0;         /* and those before it are over */
+            break;
+        }
+        if (now - cap.wait[i].at > CAP_START_MS) cap.wait[i].e = 0;   /* turned away: never on a channel */
+    }
+    if (!cap.e) return;
+    for (i = 0; i < chans; i++) if (reqs[i] == cap.request) cap.played = now;
+    if (cap.channels ? now - cap.played > CAP_QUIET_MS : now - cap.at > cap.e->ms) { cap_clear("gone"); return; }
+    /* the voice is over, though its request still holds a channel: seen on Godzilla LE 1.17 when a request is played
+     * again and again (998 and 1053). A voice ends within 15 ms of its recording's length, so the length decides */
+    if (now - cap.at > cap.e->ms + CAP_QUIET_MS) { cap_clear("gone (its length)"); return; }
+    k = cap_page(cap.line, cap.lines, now - cap.at, cap.e->ms);
+    if (k != cap.page) {
+        cap.page = k;
+        cap_draw();
+        cap_say("next lines", now - cap.at);
+    }
+}
+
+static void cap_arm(void)
+{
+    long n = -1;
+    unsigned k;
+    int bad;
+    for (k = 0; k < sizeof CAP_FILES / sizeof CAP_FILES[0] && n < 0; k++)
+        n = pm_read_file(CAP_FILES[k], cap_raw, sizeof cap_raw - 1);
+    cap_raw[n > 0 ? n : 0] = 0;
+    bad = cap_parse(cap_raw);
+    if (bad) say("captions: %d line(s) of captions.cfg not read", bad);
+    if (!cap.n) { say("captions: off - captions.cfg has no words"); return; }
+    if (!fn("sound_worker") || !fn("sound_lookup")) {
+        say("captions: off - the port has no sound_worker or sound_lookup for this build");
+        return;
+    }
+    if (!lookup_hooked && !(lookup_hooked = hook(fn("sound_lookup"), on_sound_lookup))) {
+        say("captions: off - sound_lookup 0x%08" PMA " cannot be hooked", fn("sound_lookup"));
+        return;
+    }
+    if (!worker_hooked && !(worker_hooked = hook(fn("sound_worker"), on_sound_worker))) {
+        say("captions: off - sound_worker 0x%08" PMA " cannot be hooked", fn("sound_worker"));
+        return;
+    }
+    if (acc.cap_setting) {
+        acc.cap_setting = setting_addr(acc.cap_setting);
+        if (!maps_has(acc.cap_setting, 4, MAP_R)) {
+            say("captions: off - the CAPTIONS setting's value 0x%08" PMA " is not mapped", acc.cap_setting);
+            return;
+        }
+    }
+    cap_live = 1;
+    say("captions: the words of %d recording(s), %s", cap.n,
+        acc.cap_setting ? "while the service menu's CAPTIONS is On" : "always on");
 }
 
 /* ---- PAD-2015: drawn screens -------------------------------------------------------------------------------------

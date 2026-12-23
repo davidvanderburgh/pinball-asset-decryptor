@@ -219,11 +219,15 @@ def stage_replacement(slot: AudioSlot, replacement_path: str,
 
     def _render(af, extra):
         """The replacement in the slot's format at *tmp*, through the filters *af*."""
+        why = []
+
+        def _failed(what):
+            return f"ffmpeg failed {what}" + (f": {why[0]}" if why else "")
         if af:
             if not find_ffmpeg():
                 return "need ffmpeg to " + ("apply the EQ" if chain else "set the loudness")
-            if not transcode_to(replacement_path, tmp, slot.info, af=af):
-                return "ffmpeg failed " + ("applying the EQ" if chain else "setting the loudness")
+            if not transcode_to(replacement_path, tmp, slot.info, af=af, why=why):
+                return _failed("applying the EQ" if chain else "setting the loudness")
             if chain:
                 extra.append("EQ: " + audio_eq.describe(eq))
         elif rep_ext == slot.ext:
@@ -235,8 +239,8 @@ def stage_replacement(slot: AudioSlot, replacement_path: str,
             if not find_ffmpeg():
                 return (f"need ffmpeg to convert {rep_ext or 'this file'} "
                         f"→ {slot.ext}")
-            if not transcode_to(replacement_path, tmp, slot.info):
-                return f"ffmpeg failed converting to {slot.ext}"
+            if not transcode_to(replacement_path, tmp, slot.info, why=why):
+                return _failed(f"converting to {slot.ext}")
         if not chain and rep_ext != slot.ext:
             extra.append(f"{rep_ext.lstrip('.')}→{slot.ext.lstrip('.')}")
         if slot.info is not None:

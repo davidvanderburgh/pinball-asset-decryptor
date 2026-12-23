@@ -49099,7 +49099,9 @@ static void cap_tick(void)
     if (!cap.e) return;
     for (i = 0; i < chans; i++) if (reqs[i] == cap.request) cap.played = now;
     if (cap.channels ? now - cap.played > CAP_QUIET_MS : now - cap.at > cap.e->ms) { cap_clear("gone"); return; }
-    if (now - cap.at > cap.e->ms + 1000ul) { cap_clear("gone (its length)"); return; }   /* a channel left as it was */
+    /* the voice is over, though its request still holds a channel: seen on Godzilla LE 1.17 when a request is played
+     * again and again (998 and 1053). A voice ends within 15 ms of its recording's length, so the length decides */
+    if (now - cap.at > cap.e->ms + CAP_QUIET_MS) { cap_clear("gone (its length)"); return; }
     k = cap_page(cap.line, cap.lines, now - cap.at, cap.e->ms);
     if (k != cap.page) {
         cap.page = k;

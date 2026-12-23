@@ -18,6 +18,7 @@ import threading
 import time
 
 from .base import TabService, rpc
+from .network_boards import BoardsCard
 from .. import compat
 from ...core import card_extras, pad_ssh_key, remote_buttons, ssh_card, wifi_card
 
@@ -231,7 +232,7 @@ def _careful_note(count):
             "more slowly, at the %d addresses that didn't answer (%s)..." % (count, when))
 
 
-class NetworkTab(TabService):
+class NetworkTab(BoardsCard, TabService):
     ns = 'network'
     key = 'Network'
     label = 'Network'
@@ -373,7 +374,7 @@ class NetworkTab(TabService):
                 if not feed and not self.get('online_missing'):
                     continue
                 co_op = online.get('on') and (online.get('title') or not by_modes)
-                row['on'] = feed and bool(st('feed_on') or co_op)
+                row['on'] = feed and bool(st('feed_on') or co_op or (self.get('boards') or {}).get('joined'))
                 if by_modes:
                     row['note'] = ''
             elif key == 'wifi':
@@ -440,6 +441,7 @@ class NetworkTab(TabService):
             # Build reads its error.
             self._publish_feed()
             self._publish_online(project)                   # PAD-1479
+            self._publish_boards()                          # PAD-2293
         info = self._inspect()
         # PAD-1531: the key box starts empty for a project that never saved one, never with the card's own keys:
         # those may be another person's computer (an image they built with remote access on), and the first tick
@@ -560,6 +562,7 @@ class NetworkTab(TabService):
             project = self._project()
             self._publish_feed()
             self._publish_online(project)
+            self._publish_boards()
             self._publish_subs()
 
     def _title_online(self):

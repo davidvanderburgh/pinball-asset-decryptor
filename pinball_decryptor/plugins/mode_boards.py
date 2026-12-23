@@ -417,6 +417,14 @@ def server_command(path, port=PORT):
     return 'python -m pinball_decryptor.mode_board_server --board "%s" --port %d' % (path, port)
 
 
+def said(e):
+    """An error as a sentence for the page."""
+    if isinstance(e, OSError):
+        return "The file could not be written: %s." % (e.strerror or e)
+    s = str(e)
+    return s[:1].upper() + s[1:] + ("" if s.endswith(".") else ".")
+
+
 def default_file_name(what, name):
     """A file name for a board or an invite, from the mode's and the machine's names."""
     stem = re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-").lower() or "mode"

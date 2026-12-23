@@ -206,9 +206,74 @@ function OnlineCoop({ n }) {
   <//>`;
 }
 
+// PAD-2293: score boards for shared custom modes (webui/tabs/network_boards.py). A machine's key never reaches the page.
+function ModeBoards({ n }) {
+  const b = n.boards;
+  const [mode, setMode] = useState("");
+  const [url, setUrl] = useState("");
+  const [who, setWho] = useState("");
+  if (!b) return null;
+  const own = b.own;
+  const pick = b.modes.includes(mode) ? mode : b.modes[0] || "";
+  const named = async (fn) => { if (await call(fn, who.trim())) setWho(""); };
+  return html`<${Card} cls="net-opt goto-mode-boards" title="Mode boards">
+    <p class="net-does">Compares scores in one custom mode between machines. After every game, this machine posts its
+      players' best run of the mode to the board. The board keeps each machine's best.</p>
+    ${b.joined.map((j) => html`<div class="net-oc-row net-board" key=${j.id}>
+      <span class="grow"><b>${j.title}</b> <span class="small muted">as ${j.machine}, at <span class="mono">${j.url}</span></span>
+        ${j.why ? html`<br /><span class="small err-ink">${j.why}</span>` : null}</span>
+      <${Button} size="sm" title="Stops posting to this board" onClick=${() => call("network.boards_leave", j.id)}>Leave<//>
+    </div>`)}
+    <div class="net-oc-row">
+      <${Button} disabled=${b.joined.length >= b.max} title="Opens the invite file the board's owner sent you"
+        onClick=${() => call("network.boards_join")}>Join a board…<//>
+    </div>
+    <${Said} text=${b.note} kind=${b.kind} />
+    <p class="small muted">Co-op and team games don't count, nor do runs with a handicap or a changed difficulty.
+      Everyone needs the same copy of the mode.</p>
+    <${Advanced} title="Keep a board for others to join" start=${!!own}>
+      ${own ? html`
+        <div class="net-oc-row"><span class="grow"><b>${own.title}</b> <span class="small muted">at <span class="mono">${own.url}</span></span></span>
+          <${Button} size="sm" onClick=${() => call("network.boards_close")}>Close<//></div>
+        ${own.machines.length ? own.machines.map((m) => html`<div class="net-oc-row" key=${m}><span class="grow">${m}</span>
+          <${Button} size="sm" title="Takes this machine and its score off the board" onClick=${() => call("network.boards_remove", m)}>Remove<//></div>`)
+          : html`<p class="small muted">No machines on it yet.</p>`}
+        <div class="net-field"><span class="lbl">Add a machine</span>
+          <div class="net-oc-row"><${Field} value=${who} maxLength=${b.name_max} width=${220} placeholder="Dave's Godzilla LE" onChange=${setWho}
+            title="The name the board shows for this machine" />
+            <${Button} size="sm" disabled=${!who.trim()} title="Saves a file for that machine's owner to join with"
+              onClick=${() => named("network.boards_invite")}>Save an invite…<//>
+            <${Button} size="sm" disabled=${!who.trim()} title="Puts the machine you build this project for on the board"
+              onClick=${() => named("network.boards_join_own")}>Add my machine<//></div></div>
+        ${own.others.includes(own.mode) ? html`<div class="net-oc-row"><span class="small grow">Your copy of ${own.mode} differs from
+          the board's.</span><${Button} size="sm" title="Use this when it is the same mode made for another model of the game"
+            onClick=${() => call("network.boards_allow", own.mode)}>Count my copy too<//></div>` : null}
+        <p class="small">The board's server has to be running for scores to arrive. Run this on the computer at that
+          address (Python 3.9 or newer, with PAD's code):</p>
+        <pre class="mono net-pre">${own.server}</pre>
+        <p class="small muted">Keep the board file private: it holds every machine's key. Scores are signed, so nobody
+          can post as another machine. A machine's own owner could still send a made-up score. Remove any you don't believe.</p>`
+      : html`
+        ${b.modes.length ? html`
+          <div class="net-field"><span class="lbl">Mode</span>
+            <${Select} value=${pick} options=${b.modes.map((m) => ({ value: m, label: m }))} onChange=${setMode} title="The mode the board compares" /></div>
+          <div class="net-field"><span class="lbl">The board's address</span>
+            <${Field} value=${url} mono placeholder="http://203.0.113.10:8091/" onChange=${setUrl}
+              title="Where the board's server will run: http://, its IP address, its port. Names and https don't work." /></div>`
+          : html`<p class="small muted">This game has no custom mode that can have a board yet.</p>`}
+        ${b.left_out.map((m) => html`<p class="small muted" key=${m.name}>${m.name}: ${m.why}</p>`)}
+        <div class="net-oc-row">
+          ${b.modes.length ? html`<${Button} size="sm" disabled=${!url.trim()} onClick=${() => call("network.boards_start", pick, url)}>Start a board…<//>` : null}
+          <${Button} size="sm" onClick=${() => call("network.boards_open")}>Open a board file…<//>
+        </div>`}
+    <//>
+    <${Ways} n=${n} panel="score_feed" />
+  <//>`;
+}
+
 // PAD-1427: what the friendly path leaves out, folded away (the score feed's API contract does the same)
-function Advanced({ title = "Advanced", children }) {
-  const [open, setOpen] = useState(false);
+function Advanced({ title = "Advanced", start = false, children }) {
+  const [open, setOpen] = useState(start);
   return html`<div class="net-contract net-adv">
     <button type="button" class="net-contract-hd" aria-expanded=${open} onClick=${() => setOpen(!open)}>
       <${Twist} open=${open} /> ${title}</button>
@@ -652,7 +717,7 @@ function MachineCare({ n }) {
 // ---------------------------------------------------------------- the tab and its pages (PAD-2273: "too many things on one
 // page ... split into sub-menus like this"). webui/tabs/network.py _subs says which a maker has.
 const SUB_DOES = {
-  feed: "Sends every game's scores to a server of yours, and joins online co-op campaigns.",
+  feed: "Sends every game's scores to a server of yours. Joins online co-op campaigns and mode boards.",
   wifi: "Joins your Wi-Fi at the first try, and on 5 GHz with the right adapter.",
   remote: "Lets this computer reach the machine over your network, and sends it your changes.",
   screen: "Shows what is on the machine's own screen right now.",
@@ -704,7 +769,8 @@ function FeedPage({ n, s }) {
     <//>` : null;
   }
   return html`<${ScoreFeed} s=${s} n=${n} />
-    ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} n=${n} />` : null}`;
+    ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} n=${n} />` : null}
+    <${ModeBoards} n=${n} />`;
 }
 
 export default function NetworkTab() {

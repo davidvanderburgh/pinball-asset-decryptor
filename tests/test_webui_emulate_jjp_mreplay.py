@@ -38,6 +38,8 @@ def lib(tmp_path, monkeypatch):
     monkeypatch.setattr(MOD + ".iso_folders", lambda iso="": [str(d)])
     monkeypatch.setattr(MOD + ".replay_dir", lambda: str(tmp_path / "replays"))
     monkeypatch.setattr("pinball_decryptor.webui.emulate_jjp_core.rig_available", lambda: True)
+    # a Mac is told that JJP games do not run there; these tests are about where they do
+    monkeypatch.setattr("pinball_decryptor.webui.multiboot_docker.enabled", lambda: False)
     return d
 
 

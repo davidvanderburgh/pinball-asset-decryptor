@@ -244,7 +244,9 @@ def test_a_half_finished_extract_is_not_built_and_the_rest_go_on(rig):
     assert w.asked == []
 
 
-def test_the_open_project_and_settings_come_back(rig):
+def test_the_open_project_and_settings_come_back(rig, monkeypatch):
+    # a Mac cannot grow a card, so there a row's card size reads as the original's
+    monkeypatch.setattr("pinball_decryptor.webui.tabs.write.card_size_supported", lambda platform=None: True)
     w = rig
     app = w.app
     w.run(lambda: app._apply_project_folder(w.projects[2], project_file.load_anchor(w.projects[2])))

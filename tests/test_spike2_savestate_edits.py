@@ -372,8 +372,9 @@ def test_the_sweep_keeps_the_disk_a_kept_path_lives_on(root, is_mount):
         "R='%s'; NSKEEP=$d/keep" % root,
         "PAD_NS_KEEP='%s/card/my card'" % base,
         "PAD_NS_KEEP_ROOT='%s'" % (root if is_mount else ""),
-        "eval \"$(cat <<EOF", body.replace("/proc/self/mountinfo", "$d/mi"),
-        "EOF", ")\"", ""])
+        # by way of a file: a Mac's bash 3.2 cannot read a case inside $( )
+        "cat > $d/sweep <<EOF", body.replace("/proc/self/mountinfo", "$d/mi"),
+        "EOF", ". $d/sweep", ""])
     out = subprocess.run(["bash", "-s"], input=script.encode(), stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, timeout=60)
     gone = [x[5:] for x in out.stdout.decode().splitlines() if x.startswith("GONE ")]

@@ -84,9 +84,12 @@ def test_every_view_with_blocks_takes_drops_through_the_one_area():
     assert "wsDrop" not in src + _src("modes_jjp.js")
 
 
-def test_a_block_on_the_strip_starts_a_script_with_the_when_picked():
-    """It went to the end of the last script; scripts/shot_pad2322.py --part strip drags it there in the page."""
+def test_a_block_on_the_strip_starts_a_script_at_once():
+    """It went to the end of the last script, then to a list of every When, which read as the drop not working. Now it
+    lands, and Change on the When picks another; scripts/shot_pad2322.py --part strip does both in the page."""
     src = _src("modes_blocks.js")
     assert "if (scripts && y >= strip) return { hat: true };" in src
-    assert "openMenu({ x, y }, hatMenu(ed," in src
-    assert "openMenu(e.currentTarget, hatMenu(ed))" in src       # and its + button, with no block
+    assert src.count("openMenu({ x, y }") == 0                  # no list in the way of a drop
+    assert 'h.kind === "mode_start") || hats[0]' in src
+    assert 'hatMenu(ed, (hat) => ed.set(["scripts", si, "hat"], hat))' in src
+    assert "hatMenu(ed, (hat) => ed.startScript(hat))" in src    # and its + button, with no block

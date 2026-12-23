@@ -178,7 +178,8 @@ class LiveExtractMixin:
             self._live_restored = feed.restored
             self._live_again(reload=True)
         rows = {r.rel: r for r in feed.rows(self.LIVE_KIND)}
-        landed = [r for r in fresh if r in self._live_waiting and r in rows]
+        fresh = set(fresh)                      # read in the list's order, not the set's
+        landed = [r for r in rows if r in fresh and r in self._live_waiting]
         self._live_waiting = set(self._live_waiting) - set(landed)
         self._live_reading = self._live_reading | set(landed)
         if landed:

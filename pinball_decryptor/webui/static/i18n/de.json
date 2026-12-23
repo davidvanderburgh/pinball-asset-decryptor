@@ -2401,6 +2401,8 @@
 "Drag a block here, or press +, for another script.": "Ziehen Sie einen Block hierher oder klicken Sie auf + für ein weiteres Skript.",
 "New script": "Neues Skript",
 "Pick what starts this script": "Wählen Sie, was dieses Skript startet",
+"Change what starts this script": "Ändern, was dieses Skript startet",
+"Picks something else to start this script. Its blocks stay.": "Wählt etwas anderes, das dieses Skript startet. Seine Blöcke bleiben.",
 "Starts a new script. Pick what starts it from the list.": "Startet ein neues Skript. Wählen Sie in der Liste, was es startet.",
 "Drag a block into a script, or press it to add it to the script you picked last (the one with the lit edge).": "Ziehen Sie einen Block in ein Skript oder klicken Sie ihn an, um ihn dem zuletzt gewählten Skript hinzuzufügen (dem mit dem leuchtenden Rand).",
 "Drag a row in **Layers** above or below another to re-order it; drop an added layer on a group's row to move it into that group. The game's own layers stay in their group.": "Ziehen Sie eine Zeile in **Ebenen** über oder unter eine andere, um sie umzusortieren; legen Sie eine hinzugefügte Ebene auf die Zeile einer Gruppe ab, um sie in diese Gruppe zu verschieben. Die eigenen Ebenen des Spiels bleiben in ihrer Gruppe.",

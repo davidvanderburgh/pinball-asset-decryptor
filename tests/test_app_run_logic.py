@@ -775,10 +775,11 @@ def test_sidecar_pending_fallback_without_tab_scan(tmp_path):
         # ...but the sidecar fallback rebuilds the pending tuple for the build.
         pend = app._sidecar_pending(str(assets), "image")
         assert pend is not None
-        slots_by_rel, assignments, keep_size = pend
+        slots_by_rel, assignments, keep_size, sharpen = pend
         assert assignments == {"images/backglass.png": str(repl)}
         assert "images/backglass.png" in slots_by_rel
         assert keep_size == frozenset()
+        assert sharpen == frozenset()
         # A kept-size flag recorded for the pick reaches the build (PAD-154).
         staged_changes.save(str(assets), {
             "image": {"images/backglass.png": str(repl)},

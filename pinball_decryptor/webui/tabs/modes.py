@@ -47,6 +47,7 @@ from ..modes_order import ModesOrderMixin
 from ..modes_sheet import RulesSheetMixin     # PAD-664
 from ..modes_how import HowItWorksMixin       # PAD-1064
 from ..modes_tryit import TryItMixin
+from ..modes_blockwatch import BlockWatchMixin   # PAD-2338
 from ..modes_jjp import JjpModesMixin         # PAD-1350: the tab on a JJP game
 from ..modes_spooky import SpookyModesMixin   # PAD-1417: the tab on a Spooky game
 from ..modes_pb import PbModesMixin   # PAD-2032: the tab on a Pinball Brothers game
@@ -263,7 +264,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, TitleReadMixin, TryItMixin, BlockWatchMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                RulesSheetMixin, HowItWorksMixin, ModesOrderMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -457,6 +458,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._title_key = None         # PAD-434: the card the shown title came from (_card_key)
         self._title_files = None       # PAD-434: what that card was read from (_title_files_sig)
         self._init_tryit()
+        self._init_blockwatch()
         self._init_check()
         self._init_reading()
         self._init_sheet()
@@ -755,6 +757,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     def on_close(self):
         self._ticker_on = False
+        self._watch_stop()
         if self._save_job is not None:
             try:
                 self.ctx.loop.after_cancel(self._save_job)
@@ -816,6 +819,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             return
         try:
             self._tryit_tick()
+            self._watch_follow()
             self._check_tick()
             self._show_emu(quiet=True)
             if shown and not working:
@@ -5492,6 +5496,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         except (OSError, ValueError) as e:
             data["blocks"] = {"error": "Its blocks could not be read: %s" % e}
             return
+        self._watch_opened(slug, program)               # PAD-2338
         from ...plugins.stern import code_modes as CM
         marks = []
         problems, notes = self._blocks_check(program, MP.mode_folder(project, slug), marks)
@@ -5563,6 +5568,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         except (OSError, ValueError) as e:
             self._tryit_note("%s could not be saved: %s" % (slug, e))
             return None
+        self._watch_opened(slug, program)               # PAD-2338
         self._refresh_list()
         c = self.get("code") or {}
         b = c.get("blocks") or {}

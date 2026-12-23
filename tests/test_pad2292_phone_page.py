@@ -317,6 +317,46 @@ def test_as_the_machines_own_c_code_posts(served):
     assert server.board.view()["ball"] == 2
 
 
+def test_jjps_own_sender_reaches_the_phone(served, tmp_path):
+    """The real mode runtime of a Jersey Jack game (tools/jjp_emu/jjp_feed.c), a game played to its end."""
+    from tests import test_pad2101_jjp_score_feed as J
+    if not sys.platform.startswith("linux") or not shutil.which("gcc"):
+        pytest.skip("the harness builds with gcc on Linux")
+    _hub, server = served
+    exe = str(tmp_path / "jjp_feed_harness")
+    subprocess.run(["gcc", "-O1", "-o", exe, J.HARNESS, "-lpthread"], check=True)
+    rc, log = J._run(exe, tmp_path, "feed http://127.0.0.1:%d/scores\ntitle The Godfather 02.03\nport g 1\nlive\n"
+                     % server.port, J.GAME)
+    assert rc == 0 and "(HTTP 204)" in log, log
+    v = server.board.view()
+    assert v["game"] == "The Godfather 02.03" and v["last"] == ["4000", "2500"] and not v["playing"]
+
+
+def test_the_proc_games_own_sender_reaches_the_phone(served, tmp_path, monkeypatch):
+    """The real mode runtime of the P-ROC games (tools/proc_modes), during a game and after it."""
+    from tests import test_pad2101_spooky_score_feed as S
+    monkeypatch.setenv("PAD_MODES_LOG", str(tmp_path / "padmodes.log"))
+    proc = S._load("pad_padmodes_proc_t2292", os.path.join(S.MODES, "proc", "padmodes_proc.py"))
+    proc.log_file = tmp_path / "padmodes.log"
+    _hub, server = served
+    assert proc.make_feed(S._cfg(tmp_path, "feed http://127.0.0.1:%d/scores\ntitle Rick and Morty\nport r 1\nlive\n"
+                                 % server.port)) is not None
+    g = S._Game()
+    rt = proc._runtime_class(S._Mode)(g, [], {})
+    g.players, g.ball = [S._P()], 1
+    rt.evt_game_starting()
+    rt.evt_ball_starting()
+    g.players[0].score = 120000
+    rt.mode_tick()
+    v = _wait(lambda: (server.board.view() or {}).get("scores") == ["120000"] and server.board.view())
+    assert v["playing"] and v["game"] == "Rick and Morty"
+    rt.evt_ball_ending()
+    g.players = []
+    rt.evt_game_ending()
+    _wait(lambda: not server.board.view()["playing"])
+    assert server.board.view()["last"] == ["120000"]
+
+
 def test_the_port_is_taken(served):
     _hub, server = served
     with pytest.raises(PP.PortTaken):

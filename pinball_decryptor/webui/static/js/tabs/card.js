@@ -57,6 +57,8 @@ function WhatCard({ shell, s }) {
     ${ps && d.card_kind === "other" ? html`<${OtherCardNote} ps=${ps} d=${d} />` : html`<div class="note"><${Icon} name=${anyLocked ? "lock" : "info"} /><div class="body-text">
       ${!ps ? html`There is no project folder yet. Extract the card into one to unlock the tabs marked with a lock; until then they are grayed out in the list on the left.`
         : anyLocked && ps.archived ? html`Project ${project} is archived. Extract into it again to unlock the tabs marked with a lock; until then they are grayed out in the list on the left.`
+        : anyLocked && ps.extracting ? html`Project ${project} is still extracting. The tabs marked with a lock open as their files are ready.`
+        : anyLocked && ps.incomplete ? html`The last Extract into project ${project} did not finish. Extract the card again to unlock the tabs marked with a lock.`
         : anyLocked ? html`Project ${project} has no extract yet. Extract the card into it to unlock the tabs marked with a lock; until then they are grayed out in the list on the left.`
         : html`Project ${project} holds an extract, so every tab is ready.`}
     </div></div>`}

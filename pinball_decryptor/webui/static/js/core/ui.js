@@ -15,6 +15,8 @@ export { Roll } from "./roll.js";
 export { h, html, render, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback, useLanding };
 
 export const cx = (...parts) => parts.filter(Boolean).join(" ");
+// PAD-2280: a row whose file the running Extract has still to write
+export const WAITING_TIP = "Not extracted yet. You can already pick a replacement. Play extracts it next.";
 
 // ---------------------------------------------------------------- icons
 const P = {

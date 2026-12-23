@@ -15,7 +15,7 @@ from .rpc import rpc
 PREF = "search_by_content"
 #: The page's tick box and progress line before anything is known.
 EMPTY = {"offered": False, "on": False, "why": "", "mb": 0, "busy": False,
-         "text": "", "stopped": False, "error": ""}
+         "text": "", "stopped": False, "waits": False, "error": ""}
 
 
 class PictureIndex:
@@ -65,13 +65,15 @@ class PictureIndex:
                 "offered": ps.offered(tab.mfr), "on": self.on and not why,
                 "why": why, "mb": round(size / 1e6), "busy": bool(self.job),
                 "text": self.text, "stopped": self.stopped and self.on,
+                "waits": self.on and self.running and not why
+                and (self.index is None or self.index.project != self.project),
                 "error": self.error if self.on else ""})
 
     def refresh(self):
         """New answers: list again, where something is typed."""
         self._changes += 1
         for tab in self.tabs:
-            tab._cs_relist()
+            tab._ci_relist()
 
     # ---- the job ------------------------------------------------------
     def turn(self, on, tab):
@@ -104,6 +106,7 @@ class PictureIndex:
             self._halt()
         else:
             self.kick()
+        self.publish()
 
     def forget(self):
         """Another game or folder: what is on the page is not its."""
@@ -118,13 +121,13 @@ class PictureIndex:
         """Look at what is new, if anything is and nothing stands in the
         way.  *tab* has just listed its files."""
         if tab is not None:
-            self.project = tab._cs_project()
+            self.project = tab._ci_project()
         if not self.on or self.running or self.stopped or self.closed \
                 or ps.problem():
             return
         project = self.project
-        files = [f for t in self.tabs if t._cs_project() == project
-                 for f in t._cs_files()]
+        files = [f for t in self.tabs if t._ci_project() == project
+                 for f in t._ci_files()]
         if not project or not files:
             return
         if self.job:
@@ -315,58 +318,58 @@ class PictureIndex:
 
 
 class ContentSearchMixin:
-    """The tab's part.  A tab says where its files are (``_cs_project``,
-    ``_cs_files``) and how to list again (``_cs_relist``)."""
+    """The tab's part.  A tab says where its files are (``_ci_project``,
+    ``_ci_files``) and how to list again (``_ci_relist``)."""
 
-    def _cs_init(self):
-        self._cs = PictureIndex.of(self.window)
-        self._cs_sorted = None          # the search a column was clicked in
-        self._cs_ranked = False
+    def _ci_init(self):
+        self._ci = PictureIndex.of(self.window)
+        self._ci_sorted = None          # the search a column was clicked in
+        self._ci_ranked = False
         self.set(content=dict(EMPTY))
-        self._cs.join(self)
+        self._ci.join(self)
 
     @rpc
     def set_content(self, on):
         """The "Search by content" tick box."""
-        self._cs.turn(on, self)
+        self._ci.turn(on, self)
         return True
 
     @rpc
     def content_stop(self):
-        self._cs.stop()
+        self._ci.stop()
         return True
 
     @rpc
     def content_go(self):
-        self._cs.turn(True, self)
+        self._ci.turn(True, self)
         return True
 
-    def _cs_order(self, query, slots, by_name):
+    def _ci_order(self, query, slots, by_name):
         """The slots that match *query*, and what finds and orders them.
 
         Returns ``(slots, hits, rank)``: *hits* the files their content found
         beyond their names, *rank* a sort key (names first, then the clearest
         picture) or None when a column decides."""
-        found = self._cs.hits(query, self._cs_project()) if query else {}
+        found = self._ci.hits(query, self._ci_project()) if query else {}
         named = {s.rel_path for s in slots if by_name(s)}
         hits = {r: z for r, z in found.items() if r not in named}
         slots = [s for s in slots
                  if s.rel_path in named or s.rel_path in hits]
-        self._cs_ranked = bool(hits) and self._sort == ("#0", False) \
-            and self._cs_sorted != query
+        self._ci_ranked = bool(hits) and self._sort == ("#0", False) \
+            and self._ci_sorted != query
 
         def _rank(s):
             return (-hits.get(s.rel_path, 1e9), s.rel_path.lower())
-        return slots, hits, _rank if self._cs_ranked else None
+        return slots, hits, _rank if self._ci_ranked else None
 
-    def _cs_click(self, col, query):
+    def _ci_click(self, col, query):
         """A column was clicked: it orders this search's result from now on.
         True when that click only takes over from the best-first order."""
-        self._cs_sorted = query
-        return self._cs_ranked and col == "#0"
+        self._ci_sorted = query
+        return self._ci_ranked and col == "#0"
 
     @staticmethod
-    def _cs_shown(slots, hits):
+    def _ci_shown(slots, hits):
         """The count line's "(25 shown: 3 by name, 22 by content)"."""
         by = sum(1 for s in slots if s.rel_path in hits)
         return "  (%d shown: %d by name, %d by content)" % (

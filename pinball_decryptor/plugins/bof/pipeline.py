@@ -11,7 +11,8 @@ import threading
 import time
 import zipfile
 
-from ...core.checksums import NON_ASSET_DIRS
+from ...core.checksums import generate_checksums
+from ...core.extract_feed import HasFeed
 from .games import (
     GAME_DB, FUN_FILE_TO_GAME, DECRYPT_PHASES, MODIFY_PHASES,
     GPG_DECRYPT_TIMEOUT, TAR_EXTRACT_TIMEOUT, GDRE_TIMEOUT,
@@ -142,7 +143,7 @@ class PipelineError(Exception):
         super().__init__(message)
 
 
-class _BasePipeline:
+class _BasePipeline(HasFeed):
     def __init__(self, log_cb, phase_cb, progress_cb, done_cb):
         self._log = log_cb
         self._phase_cb = phase_cb
@@ -583,33 +584,9 @@ def _read_baseline(folder):
     return baseline
 
 
-def _generate_checksums(folder, log_cb, progress_cb):
+def _generate_checksums(folder, log_cb, progress_cb, cancel=None):
     """Walk folder and write .checksums.md5. Returns file count."""
-    files = []
-    for dirpath, dirs, filenames in os.walk(folder):
-        if dirpath == folder:
-            # the user's own files, never the game's (PAD-2286)
-            dirs[:] = [d for d in dirs if d not in NON_ASSET_DIRS]
-        for fn in filenames:
-            if fn.startswith("."):
-                continue
-            abs_path = os.path.join(dirpath, fn)
-            rel_path = os.path.relpath(abs_path, folder).replace("\\", "/")
-            files.append((rel_path, abs_path))
-
-    checksums_path = os.path.join(folder, CHECKSUMS_FILE)
-    # UTF-8 whatever the Windows code page: names like "we’ll" must read
-    # back the same, or Write takes those files as changed (PAD-2125)
-    with open(checksums_path, "w", encoding="utf-8") as out:
-        for i, (rel_path, abs_path) in enumerate(files):
-            md5 = _md5_file(abs_path)
-            out.write(f"{rel_path}\t{md5}\n")
-            if progress_cb:
-                progress_cb(i + 1, len(files), rel_path)
-
-    if log_cb:
-        log_cb(f"Checksums written for {len(files)} file(s).", "success")
-    return len(files)
+    return generate_checksums(folder, log_cb, progress_cb, cancel=cancel)
 
 
 # ---------------------------------------------------------------------------
@@ -790,6 +767,8 @@ class DecryptPipeline(_BasePipeline):
         ok, msg = self.executor.check_path_accessible(self.output_dir)
         if not ok:
             raise PipelineError("Detect", msg)
+        if not self.videos_only:
+            self.feed.begin()
 
         container = game_info.get("container", "gpg")
         out_wsl = self.executor.to_exec_path(self.output_dir)
@@ -915,6 +894,8 @@ class DecryptPipeline(_BasePipeline):
                     # at pck/assets/videos/ in a playable form.  Only the
                     # imported Godot binaries need decoding.
                     if not self.videos_only:
+                        self.feed.landed_tree("pck", final=True)
+                        self.feed.kind_done("video")
                         self._log(
                             "Converting imported assets to editable formats "
                             "(audio→wav, textures→webp, fonts→ttf/otf)...",
@@ -924,7 +905,11 @@ class DecryptPipeline(_BasePipeline):
                     conv_stats = ({"success": False} if self.videos_only
                                   else convert_imported_tree(
                                       pck_win, src_dir, log_cb=self._log,
-                                      progress_cb=_convert_progress))
+                                      progress_cb=_convert_progress,
+                                      feed=self.feed,
+                                      feed_sub=f"pck/{EDITABLE_DIR_NAME}",
+                                      cancel_cb=lambda: self._cancelled))
+                    self._check_cancel()
                     if conv_stats["success"]:
                         ext_summary = ", ".join(
                             f"{n} {ext}" for ext, n in
@@ -943,6 +928,8 @@ class DecryptPipeline(_BasePipeline):
                                 src_dir)
                     self._progress(100, 100,
                                    f"{stats['files_written']} files extracted")
+                except PipelineError:
+                    raise                    # canceled
                 except Exception as e:
                     unpack_error = f"The native PCK unpack failed: {e}"
                     self._log(unpack_error, "error")
@@ -1052,7 +1039,8 @@ class DecryptPipeline(_BasePipeline):
         if not self.videos_only:
             self._log("Generating baseline checksums...", "info")
             _generate_checksums(self.output_dir, self._log,
-                                lambda c, t, d: self._progress(c, t, d))
+                                lambda c, t, d: self._progress(c, t, d),
+                                cancel=lambda: self._cancelled)
         self._check_cancel()
 
         # Phase 4 — Cleanup

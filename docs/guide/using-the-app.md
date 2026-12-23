@@ -102,6 +102,9 @@ that project instead.
 Choose an output folder and press **Extract**. That folder becomes your
 project: the Replace, Write and Mod Pack tabs all work out of it.
 
+- **Work while it runs.** The Audio, Video, Images and Text tabs open before
+  Extract ends. You can pick replacements for files still **Waiting…**, and
+  **Play** gets that file next. Write needs a finished Extract.
 - **Which game is this card?** In **From SD card** mode (Stern Spike 2)
   the line under the dropdown names the game on the card, read in place.
   Plug cards in one by one to sort a stack.

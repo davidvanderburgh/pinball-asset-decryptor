@@ -70,6 +70,10 @@ HELP_CONTENT = {
          "the Replace, Write and Mod Pack tabs all work out of.\n\n"
          "- **Change** goes back to Select card.\n"
          "- The ticks and auto-name options are remembered per manufacturer."),
+        ("Working while it runs",
+         "The **Audio**, **Video**, **Images** and **Text** tabs open while Extract is still running. A file not ready yet shows as **Waiting…**, and you can already pick its replacement. Press **Play** on one to get its file next."
+         "\n\n"
+         "**Write** needs a finished Extract. After a cancelled or failed one, run Extract again before building; an image built earlier can still be written."),
         ("Which game is this card?",
          "In **From SD card** mode, the line under the dropdown names the game on the "
          "card (and how many games a boot menu holds), read in place with nothing "

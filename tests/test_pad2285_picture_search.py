@@ -450,3 +450,38 @@ def test_every_maker_with_pictures_or_clips_is_offered_it():
         c = m.capabilities
         assert ps.offered(m) == bool(getattr(c, "replace_image", False)
                                      or getattr(c, "replace_video", False))
+
+
+def test_a_search_during_an_extract_starts_when_it_is_done(tmp_path, pics,
+                                                           model):
+    """PAD-2280 opens the tabs while the card is still being read."""
+    import shutil
+    from tests.test_pad2280_live_tabs import Run
+    names = sorted(os.path.relpath(p, pics).replace(os.sep, "/")
+                   for p in pics.rglob("*.png"))
+    with web_app(tmp_path, mfr="stern", era="spike2") as w:
+        run = Run(w, str(tmp_path / "live"))
+        w.run(lambda: w.window.service("images").on_running(True, "extract"))
+        w.call("ui.select_tab", "images")
+        run.feed.expect("images", [(n, 0, 0) for n in names])
+        for n in names:
+            to = os.path.join(run.folder, *n.split("/"))
+            os.makedirs(os.path.dirname(to), exist_ok=True)
+            shutil.copy(pics / n, to)
+            run.feed.landed(n, final=True)
+        run.feed.settle()
+        run.feed.kind_done("images")
+        run.feed.settle()
+        _wait(w, "images", lambda s: len(_shown(s)) == len(names))
+        w.call("images.set_content", True)
+        w.drain()
+        c = w.state("images")["content"]
+        assert c["waits"] and not c["busy"] and not c["error"]
+        assert not os.path.exists(os.path.join(run.folder, ps.INDEX_NAME))
+        run.end()
+        w.run(lambda: w.window.service("images").on_running(False, "extract"))
+        _set(w, "image_search_var", "green")
+        st = _wait(w, "images", lambda s: _done(s)
+                   and _shown(s) == ["c_two.png"])
+        assert not st["content"]["waits"]
+        assert ps.INDEX_NAME not in checksums.read_baseline_any(run.folder)

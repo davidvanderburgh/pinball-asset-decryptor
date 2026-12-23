@@ -15,6 +15,7 @@ export function ContentSearch({ ns, content }) {
     ${c.busy ? html`<span class="cs-line small muted nw"><${Spinner} /> <span>${c.text || "Getting ready to search…"}</span>
         <${Button} size="sm" kind="ghost" onClick=${() => call(`${ns}.content_stop`)}
           title="Stops looking. What was looked at so far is kept and can be searched.">Stop<//></span>`
+      : c.waits ? html`<span class="cs-line small muted nw">Waiting for Extract or Write to finish.</span>`
       : c.stopped ? html`<span class="cs-line small muted nw"><span>Not every picture was looked at.</span>
         <${Button} size="sm" kind="ghost" onClick=${() => call(`${ns}.content_go`)}
           title="Looks at the pictures and clips that are left.">Continue<//></span>`

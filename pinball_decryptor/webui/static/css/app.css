@@ -337,6 +337,9 @@ input[type=range] { accent-color: var(--accent); }
 .tbl .tr.drop-on, .tbl .tr.drop-on:hover { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
 /* PAD-2297 (js/core/dropmotion.js): while a file is over the window, everything that takes it lifts off the page, the one
    under the file most; the dropped file's name flies to its row; the row is swept once when its replacement is set */
+/* PAD-2280: a file the running Extract has still to write; it brightens as it lands */
+:where(.tbl .tr) > * { transition: opacity var(--dur) var(--ease-out); }
+.tbl .tr.row-waiting > * { opacity: .5; }
 .tbl .tr.takes-file, [data-drop] { transition: transform var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out); }
 html[data-files="page"] .tbl .tr.takes-file, html[data-files="dialog"] .scrim .tbl .tr.takes-file { transform: translateY(-2px); border-bottom-color: transparent; }
 html[data-files="page"] .tbl .tr.takes-file::before, html[data-files="dialog"] .scrim .tbl .tr.takes-file::before { content: ""; position: absolute;

@@ -300,7 +300,7 @@ def test_the_tab_asks_with_the_sizes_then_starts_the_run(monkeypatch):
 
 def test_the_app_and_the_page_offer_it():
     app = open(os.path.join(ROOT, "pinball_decryptor", "app.py"), encoding="utf-8").read()
-    assert "on_grow_test_card=self._start_grow," in app
+    assert "on_grow_test_card=self._needs_whole_extract(self._start_grow)," in app
     assert "testcard_grow.GrowPipeline(address, log_cb, phase_cb, progress_cb, done_cb)" in app
     js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "testcard.js"),
               encoding="utf-8").read()

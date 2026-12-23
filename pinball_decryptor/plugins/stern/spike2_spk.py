@@ -453,7 +453,8 @@ class Spike2SpkExtractPipeline(BasePipeline):
                     cancel=lambda: self._cancelled, phase=self._set_phase,
                     open_disk=lambda: _PackageFile(raw),
                     log_line=self._log_line, label=label,
-                    duration_names=self.duration_names, **flags)
+                    duration_names=self.duration_names,
+                    feed=self.feed, **flags)
             self._check_cancel()
         finally:
             if tmpdir:

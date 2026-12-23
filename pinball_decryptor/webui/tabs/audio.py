@@ -245,6 +245,7 @@ _SHOT_MAX = 32
 
 from .. import compat
 from ..find_originals import FindOriginalsMixin
+from ..live_extract import WAITING, LiveExtractMixin
 from ..song_cut import SongCutMixin
 from ..split_song import SplitSongMixin
 from .base import TabService, rpc
@@ -462,7 +463,7 @@ class _ProfileButton:
     pack_forget = pack
 
 
-class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, VoiceStudioMixin,
+class AudioTab(LiveExtractMixin, TestTagMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, VoiceStudioMixin,
                TabService):
     _tc_kind = "sound"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -858,6 +859,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, V
     # fan-out calls the run logic makes (window._fan)
     # ------------------------------------------------------------------
     def invalidate_asset_scans(self, rescan_visible=True):
+        if rescan_visible and self._live_invalidate():      # PAD-2280
+            return
         if self._scan_dir:
             self._scan_dir_prev = self._scan_dir
         self._scan_dir = ""
@@ -1023,12 +1026,14 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, V
                 keep = mfr.slot_keep_dirs(assets_path) if mfr else ()
             except Exception:                           # noqa: BLE001
                 keep = ()
+            expected = self._live_expected(assets_path)     # PAD-2280
             try:
                 slots = scan_audio_slots(assets_path, roots=roots, exts=exts,
                                          keep_dirs=keep,
                                          probe=False)
             except Exception:                           # noqa: BLE001
                 slots = []
+            slots = self._live_slots(slots, expected)
             try:
                 from ...core import audio_categories
                 cats = audio_categories.classify(
@@ -1079,7 +1084,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, V
             self._post(self._populate_after_scan, slots, scan_id,
                        assets_path, cats, offer, uses, variants, req_why, parts, log)
 
-        self._set_scanning(True)
+        if not self._live_take_quiet(scan_id):
+            self._set_scanning(True)
         threading.Thread(target=_work, daemon=True,
                          name="pad-audio-scan").start()
 
@@ -1128,6 +1134,7 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, V
         from ...core import slot_rename, staged_changes
         if self._scan_id != scan_id:
             return
+        quiet = self._live_populate(slots, scan_id, scan_dir)
         self._set_scanning(False)
         # PAD-2260: what Auto-name renamed keeps its settings, and a file renamed while the
         # scan ran is shown under the name it has now
@@ -1274,8 +1281,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, V
         self.set(cut_visible=self._audio_grow_active())
         self._changed = set()
         self._foreign = set()
-        if self._dup_scan_dir and self._dup_scan_dir != scan_dir:
-            self._dup_groups = None
+        if quiet or self._dup_scan_dir and self._dup_scan_dir != scan_dir:
+            self._dup_groups = None             # quiet: more files came (PAD-2280)
         elif (self._dup_groups is not None
               and any(r not in self._by_rel
                       for _l, _d, rels in self._dup_groups for r in rels)):
@@ -1288,7 +1295,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, V
         self._refresh_list()
         rel, self._reveal_rel = self._reveal_rel, None
         if rel not in self._by_rel or not self._reveal_now(rel):
-            self._select_first_row()
+            if not (quiet and self._sel and self._sel[0] in self._row_index):
+                self._select_first_row()
         self._start_change_scan()
         listed = getattr(self.window, "picks_listed", None)
         if listed is not None:
@@ -1588,7 +1596,9 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, V
         rels = [s.rel_path for s in self._slots]
         self._change_scan_id += 1
         scan_id = self._change_scan_id
-        if not assets_path or not os.path.isdir(assets_path) or not rels:
+        # (PAD-2280: a running Extract writes these files; it is asked at its end)
+        if (not assets_path or not os.path.isdir(assets_path) or not rels
+                or self._live_on()):
             self._changed = set()
             self._foreign = set()
             self._twins = {}
@@ -1951,6 +1961,8 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, V
     def _fmt_cells(self, s):
         """The Format cell, and its tip when the file is several variants of one
         sound one after another (PAD-637)."""
+        if self._is_waiting(s.rel_path):
+            return {"fmt": WAITING, "w": True}
         nv = self._variants.get(s.rel_path)
         if not nv:
             return {"fmt": s.format_summary()}
@@ -2674,6 +2686,11 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, V
             return
         from ...core import staged_originals
         self._current_rel = rel
+        if self._live_ask(rel, autoplay):       # PAD-2280
+            self._pane_clear("orig", base=("Original (extracting it next)" if autoplay == "orig"
+                                           else "Original (not extracted yet)"))
+            self._load_rep_pane(rel, autoplay=(autoplay == "rep"))
+            return
         slot = self._by_rel.get(rel)
         opath = slot.abs_path if slot else None
         snap_used = False
@@ -7652,6 +7669,44 @@ class AudioTab(TestTagMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, V
             cb(allw)
         self.set(widths=self._saved_widths())
         return True
+
+    # ------------------------------------------------------------------
+    # PAD-2280: the list while the Extract still runs (live_extract.py)
+    # ------------------------------------------------------------------
+    LIVE_KIND = "audio"
+
+    def _live_path(self):
+        return self._assets()
+
+    def _live_pick(self, rel):
+        return self._assign.get(rel)
+
+    def _live_slot(self, row):
+        from ...core.audio import AudioInfo
+        from ...core.audio_slots import AudioSlot
+        path = os.path.join(self._assets(), *row.rel.split("/"))
+        return AudioSlot(rel_path=row.rel, abs_path=path,
+                         ext=os.path.splitext(row.rel)[1].lower(),
+                         info=AudioInfo(path, duration=row.duration or 0.0),
+                         size=row.size or 0)
+
+    def _live_info(self, path):
+        from ...core.audio import detect_audio_info
+        return detect_audio_info(path)
+
+    def _live_fill(self, rel, size, info, side):
+        slot = self._by_rel.get(rel)
+        if slot is None:
+            return
+        slot.planned, slot.size, slot.info = False, size, info
+        i = self._row_index.get(rel)
+        if i is not None:
+            self.patch_item("rows", i, len=slot.duration_str(),
+                            **dict({"w": False}, **self._fmt_cells(slot)))
+        if rel == self._current_rel:
+            self._pane_load("orig", slot.abs_path, slot.duration,
+                            autoplay=(side == "orig"), base="Original", rel=rel)
+            self._publish_cur()
 
 
 TAB = AudioTab

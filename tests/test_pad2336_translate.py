@@ -486,3 +486,13 @@ def test_it_is_offered_where_it_works(tmp_path, mfr, era):
 def test_a_code_name_is_known_from_a_line():
     assert voice_groups.code_words("SE GZ VO TOWER FALLS") is not None
     assert W._CODE_NAME.match("SE GZ FX BOOM") and not W._CODE_NAME.match("The tower falls")
+
+
+def test_to_light_is_a_thing_to_do_and_a_light_stays_a_light():
+    """ "to light battle" came back as an easy fight in every language."""
+    from pinball_decryptor.core.translate import clear
+    assert clear("ramps to light battle") == "ramps to activate battle"
+    assert clear("light lock") == "activate lock"
+    assert clear("bonus and light ally") == "bonus and activate ally"
+    for said in ("green light", "the flashing light", "light show", "light is on"):
+        assert clear(said) == said

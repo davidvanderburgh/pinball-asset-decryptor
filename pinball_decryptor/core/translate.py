@@ -230,6 +230,8 @@ _CLEAR = [(re.compile(r"\b(?:%s)(?!\w)" % a, re.I), b) for a, b in (
      r"\b(?!.*\bor\b)(?!.*s\b))", "hit the"),
     ("shoot", "hit"), ("draining", "losing the ball"), ("drain", "lose the ball"), ("drained", "lost"),
     (r"locking(?= (?:\d+ )?balls?\b)", "catching"), (r"lock(?= (?:\d+ |the )?balls?\b)", "catch"),
+    # "light" as a thing to do ("SHOOT RAMP TO LIGHT BATTLE" came back as an easy fight)
+    (r"to light(?= \w)(?! up\b)", "to activate"), (r"(?:(?<=^)|(?<=and )|(?<=[+&] ))lights?(?= \w)(?! (?:is|are|up|show)\b)", "activate"),
     (r"cab\.", "cabinet"), ("lit", "lit up"), ("perk", "bonus"), ("mins", "minutes"), ("secs?", "seconds"), ("saucer", "flying saucer"),
     ("vs?[.]?", "against"), ("power-?ups?", "bonus"))]
 

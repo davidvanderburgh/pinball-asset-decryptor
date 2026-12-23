@@ -195,7 +195,7 @@ def test_own_sounds_key_each_sound_beside_its_carriers_record(tmp_path, monkeypa
     monkeypatch.setattr(MW, "choose_own_sounds", lambda *a, **k: [dict(e) for e in wanted])
     monkeypatch.setattr(Q, "Program", lambda raw: object())
     monkeypatch.setattr(Q, "request_table", lambda prog, frag: [[], [], [], [], [], [7], [8]])
-    monkeypatch.setattr(Q, "sound_parts", lambda f: {7: [0], 8: [1]})
+    monkeypatch.setattr(Q, "sound_parts", lambda f, levels=None: {7: [0], 8: [1]})
     monkeypatch.setattr("pinball_decryptor.plugins.stern.info.container_counts", lambda head: (9, 2))
     used, adds = S3M.own_sounds("proj", [("m", object())], r, b"", _Prof())
     assert [u["request"] for u in used] == [5, 6]                # distinct within one mode

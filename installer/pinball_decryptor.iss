@@ -251,6 +251,8 @@ Source: "{#ProjectDir}\tools\padvm\select_panel.png"; DestDir: "{app}\tools\padv
 ; The rig board helper every rig above sources from its parent folder
 ; (PAD-296): each run posts itself where the triage dashboard can see it.
 Source: "{#ProjectDir}\tools\rigboard.sh"; DestDir: "{app}\tools"; Flags: ignoreversion
+; PAD-2289: coin, Start and the launch for "See it in the game" on those rigs
+Source: "{#ProjectDir}\tools\see_over_game.sh"; DestDir: "{app}\tools"; Flags: ignoreversion
 
 ; --- Entry point + bundled launcher --------------------------------------
 Source: "{#ProjectDir}\Pinball Asset Decryptor.pyw"; DestDir: "{app}"; Flags: ignoreversion

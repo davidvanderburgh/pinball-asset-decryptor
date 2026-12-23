@@ -443,3 +443,12 @@ def test_a_reused_tree_cannot_mix_two_dialects():
     assert "-name '*.o' -print -quit" in block, (
         "a tree with no objects has nothing to clean and would just lose "
         "three minutes to `make clean`")
+
+
+def test_the_restarted_video_host_logs_where_the_run_reads_it():
+    """PAD-2289: on a rig slot the restarted host wrote to the home folder, so
+    no clip played after a load reached the slot's own padvid.log."""
+    text = src("restorestate.sh")
+    base = text.index("VLOG=${VHOME:-/root}/padvid.log")
+    slot = text.index('case "$R" in */padslots/*/root) VLOG=${R%/root}/padvid.log ;; esac')
+    assert base < slot < text.index(">> '$VLOG' 2>&1")

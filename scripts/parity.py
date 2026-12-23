@@ -107,6 +107,13 @@ def _music_modes(mfr):
     return type(mfr).sound_modes_offer is not Manufacturer.sound_modes_offer
 
 
+def _see_in_game(mfr):
+    """See it in the game (PAD-2289): a sound, clip or picture row whose right-click menu plays it in the
+    running game. It runs in the Emulate tab, so the web app has the check."""
+    from pinball_decryptor.webui import see_in_game
+    return see_in_game.offered(mfr)
+
+
 def _split_battle(mfr):
     """Split Flipper Battle (PAD-2078, PAD-2251): two players share one game, one on each flipper. It runs in
     Stern's mode runtime, on every title with a preset (split_battle.offered)."""
@@ -142,6 +149,7 @@ CORE_ROWS = [
     ("Pick while extracting", _while_extracting),
     ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2
     ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
+    ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
 ]
 
@@ -170,6 +178,9 @@ CANT = [
      "Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, "
      "and Dutch Pinball's screens are Python code and encoded clips, so there is no "
      "layout file to edit (PAD-2160)"),
+    ("See it in the game", {"Spike 1"},
+     "a Spike 1 game's modes can't play a file of your own, and its emulator runs the card as it "
+     "is, without the project's edits"),
 ]
 
 

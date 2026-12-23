@@ -243,7 +243,7 @@ _SHOT_TIP_PLAIN = ("Sounds the machine plays when a shot is hit while one of the
 #: PAD-945: the most of them (sound_modes.SHOT_MAX)
 _SHOT_MAX = 32
 
-from .. import compat
+from .. import compat, see_in_game
 from ..find_originals import FindOriginalsMixin
 from ..live_extract import WAITING, LiveExtractMixin
 from ..song_cut import SongCutMixin
@@ -4734,6 +4734,10 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             items += [] if sm or tm else [{"sep": True}]
             items.append({"label": "Play on a shot in one of the game's modes…", "action": "shot_here",
                           "icon": "audio", "disabled": bool(self._shots_why())})
+        see = see_in_game.menu_entry(self.window)
+        if see:                                    # PAD-2289
+            items += [{"sep": True}, {"label": see["label"], "title": see["tip"], "action": "see_game",
+                                      "icon": "play"}]
         jm = self._juke_mark_menu(rel)
         if jm:
             items += [{"sep": True}, jm]
@@ -4781,6 +4785,9 @@ class AudioTab(LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin
             return self._turn_action(action, rel)
         if action.startswith("mturn_"):
             return self._mode_turn_action(action, rel)
+        if action == "see_game":                     # PAD-2289
+            return see_in_game.go(self.window, "audio", rel, self._scan_dir,
+                                  bool(self._assign.get(rel)) or self._changed_on_disk(rel))
         if action == "play_orig":
             self._load_track(rel, autoplay="orig")
         elif action == "choose":

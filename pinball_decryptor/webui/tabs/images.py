@@ -25,7 +25,7 @@ import sys
 import threading
 import time
 
-from .. import compat, look_switches
+from .. import compat, look_switches, see_in_game
 from ..colour_save import ColourSaveMixin
 from ..sharpen_ui import SharpenMixin
 from ..find_originals import FindOriginalsMixin
@@ -3698,6 +3698,9 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
             if iid in self._color and self._assignments.get(iid):
                 items.append({"label": "Colors: follow the Color profile "
                               "tab's box again", "act": "color_box"})
+        see = see_in_game.menu_entry(self.window)
+        if see:                                      # PAD-2289
+            items += [{"sep": True}, {"label": see["label"], "title": see["tip"], "act": "see_game"}]
         src = source_label(iid)
         if src in ("Glyph", "Radium", "Scene texture"):
             items.append({"sep": True})
@@ -3725,6 +3728,9 @@ class ImagesTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, 
             return self.choose(iid)
         if action == "animation":
             return self.from_animation(iid)
+        if action == "see_game":                     # PAD-2289
+            return see_in_game.go(self.window, "image", iid, self._scan_dir,
+                                  bool(self._assignments.get(iid)) or self._slot_changed_on_disk(iid))
         if action == "pixel_edit":
             # PAD-1547: the page opens the Edit pixels window on it
             return {"pixel": iid} if self._pixel_offered(iid) else None

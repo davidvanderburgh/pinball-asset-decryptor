@@ -166,11 +166,14 @@ def test_restart_prepares_the_edits_first(tmp_path, monkeypatch, extra, restarts
         svc = _svc(w)
         rec = _patch(svc, monkeypatch)
         asked = _up(w, svc, ("card.raw", False, ["PAD_OVERRIDE_DIR=/x"]), extra, monkeypatch)
+        monkeypatch.setattr(svc, "_see_picks", lambda: {("audio", "a.wav"): "new.wav"})
         _restart(w, svc)
         assert asked == [(("card.raw", "proj"), {"selector": False})]
         assert _asked(rec, "restartgame.sh") is restarts
         assert not _asked(rec, "killgame.sh")       # refused: the game plays on
         assert any("was not restarted" in ln for ln in _lines(w)) is not restarts
+        # PAD-2289: a restart that took the edits plays the picks of now, a refused one still the old ones
+        assert (svc._see_ran == {("audio", "a.wav"): "new.wav"}) is restarts
 
 
 def test_edits_the_run_was_started_without_take_a_stop_and_a_start(tmp_path, monkeypatch):

@@ -30,7 +30,7 @@ import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
-from . import payloads
+from . import pad_temp, payloads
 
 #: part of every kept file's name and of every sharpened item's recipe
 REV = 1
@@ -214,7 +214,7 @@ def prepare(log=None, progress=None, cancel=None):
 
 def _try_out(cancel):
     from PIL import Image
-    work = tempfile.mkdtemp(prefix="pad-sharpen-")
+    work = pad_temp.mkdtemp(prefix="pad-sharpen-")
     try:
         im = Image.radial_gradient("L").resize((64, 48)).convert("RGB")
         _enlarge([im], work, CLIP_MODEL, 2, cancel)

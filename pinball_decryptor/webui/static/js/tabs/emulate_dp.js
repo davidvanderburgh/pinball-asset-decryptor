@@ -5,7 +5,7 @@
 
 import { html, PageHead, Card, Button, PathField, Chip, Note, Check, call } from "../core/ui.js";
 import { useNs } from "../core/store.js";
-import { StateChip, introLines } from "./emulate_jjp_shared.js";
+import { StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
 
 export const css = true;
 
@@ -45,6 +45,7 @@ export default function EmulateDP() {
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}
       </div>
       <div class="stack emu-col">
+        <${SeeInGame} ns="emulate_dp" s=${s} />
         <${Card} title="Status" extra=${html`<${StateChip} tone=${s.tone} label=${s.state_label} />`}>
           ${s.state_hint ? html`<div class=${"emu-hint " + (s.tone === "warn" ? "warn" : "")}>${s.state_hint}</div>` : null}
           <div class="kv emu-kv">

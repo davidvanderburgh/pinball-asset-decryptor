@@ -509,7 +509,7 @@ export default function ImagesTab() {
       return "";
     };
     openMenu(at, items.map((it) => (it.sep ? { sep: true }
-      : { label: it.label, disabled: !!it.disabled, onClick: it.act ? () => runAct(it.act, id, selIds) : undefined }))
+      : { label: it.label, title: it.title, disabled: !!it.disabled, onClick: it.act ? () => runAct(it.act, id, selIds) : undefined }))
       .concat(more, pics.length ? [{ sep: true }, markMenu("images", pics, pics.map(markOf))] : []));
   };
 

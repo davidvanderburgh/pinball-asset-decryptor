@@ -342,6 +342,7 @@ class EmulateDPTab(RigTabMixin, TabService):
         if self._refuse_off():
             return
         self._busy = True
+        self._see_rig_starting()         # PAD-2289: whose run this is
         self._go_busy = False
         self._starting = True
         self._cancelling = False

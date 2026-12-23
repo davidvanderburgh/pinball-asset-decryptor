@@ -70,7 +70,22 @@ class _TryItPrepare:
         return "<Try it preparation of the web Modes tab>"
 
 
-def run_spike3_project(window, project):
+class _WalkSetup:
+    """A Try it preparation whose run walks the machine's Guided Setup by itself (PAD-2289: nobody is asked to)."""
+
+    def __init__(self, prepare):
+        self._prepare = prepare
+
+    @property
+    def last_reason(self):
+        return self._prepare.last_reason
+
+    def __call__(self, card):
+        env = self._prepare(card)
+        return env + ["PAD_S3_AUTOGUIDE=walk"] if env else env
+
+
+def run_spike3_project(window, project, walk_setup=False):
     """PAD-1379: "Run in emulator" for a page whose changes ride the mode runtime (Expression lights, Attract) on a
     Spike 3 card's *project*: the Emulate tab started through the Modes tab's Try it preparation, which builds what
     :func:`.spike3_modes.plan` carries (the shows, the items, any modes) into the rig's /dump - a plain Start runs a
@@ -92,7 +107,7 @@ def run_spike3_project(window, project):
     if getattr(emu, "_last_up", False) or emu._launched():
         return True
     try:
-        return bool(emu.launch_with(modes.tryit_prepare))
+        return bool(emu.launch_with(_WalkSetup(modes.tryit_prepare) if walk_setup else modes.tryit_prepare))
     except Exception:                                   # noqa: BLE001 - the Emulate tab says why
         return False
 

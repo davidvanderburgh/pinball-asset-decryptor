@@ -876,6 +876,9 @@ class SternWritePipeline(BasePipeline):
                         "out (%s)") % ", ".join(had_modes))
         ssh_note = wifi_note = buttons_note = bluetooth_note = insider_note = ''
         if extras_on:
+            # PAD-2275: a canceled build left no card here; without this the marker below was
+            # written beside it, and the next build there had to be a whole one
+            self._check_cancel()
             self.plan.step("extras")
             marker = str(ssh_card.pending_marker(self.output_path))
             step = 'Remote access'

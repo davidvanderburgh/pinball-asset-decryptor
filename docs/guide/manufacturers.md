@@ -12,8 +12,8 @@ and [Multi-boot cards](multi-boot.md).
 - **Games:** 6 (Houdini, Oktoberfest, Hot Wheels, Legends of Valhalla, Galactic Tank Force, Barry-O's BBQ)
 - **Reads:** `.pkg` (AES-256-CBC encrypted ZIP)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Scenes, Color Profile, Write, Mod Pack, Default Settings, Compare,
-  Emulate, Modes, Video Modes, Network, Visual Pinball
+  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Default
+  Settings, Compare, Emulate, Modes, Video Modes, Network, Visual Pinball
 
 - **One key opens every title.** The game tree is an encrypted ZIP behind
   a small header, and a single static key decrypts every title from 2020
@@ -28,8 +28,8 @@ and [Multi-boot cards](multi-boot.md).
 - **Games:** 4 (Labyrinth, Dune, Winchester, Bon Jovi)
 - **Reads:** `.fun`
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Scenes, Color Profile, Write, Mod Pack, Compare, Emulate,
-  Multi-boot, Modes, Video Modes, Network, Visual Pinball
+  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Compare,
+  Emulate, Multi-boot, Modes, Video Modes, Network, Visual Pinball
 
 - **Needed for recent firmware.** From the April 2026 firmware (Winchester
   4/29, Dune 5/13) BOF ships a custom Godot pack no public extractor reads,
@@ -94,7 +94,7 @@ per scene, and needs libpinmame too.  You supply the ROMs.
 - **Games:** 5 (Medieval Madness Remake, AFM Remake, MB Remake, Pulp Fiction, Cactus Canyon)
 - **Reads:** `.img` (the raw bootable installer image; Cactus Canyon ships on a microSD master, so image the whole card to `.img`)
 - **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Color
-  Profile, Write, Mod Pack, Compare, Modes, Video Modes
+  Profile, Retheme Map, Write, Mod Pack, Compare, Modes, Video Modes
 - **Inside the tabs:** Flash, Auto-transcribe
 
 The installer `.img` nests three disk images inside each other, with no
@@ -181,8 +181,8 @@ per scene.
 - **Games:** 2 (The Big Lebowski, Alice's Adventures in Wonderland)
 - **Reads:** The Big Lebowski: `.zip` (full + delta updates); Alice: `.img` (Clonezilla auto-installer)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Color Profile, Write, Mod Pack, Default Settings, Compare, Emulate,
-  Multi-boot, Modes, Video Modes, Network, Visual Pinball
+  Text, Color Profile, Retheme Map, Write, Mod Pack, Default Settings,
+  Compare, Emulate, Multi-boot, Modes, Video Modes, Network, Visual Pinball
 - **Inside the tabs:** Apply Delta, Direct SSD
 
 - **Unencrypted.** Both games ship plain files.
@@ -205,9 +205,9 @@ per scene.
 - **Games:** 12 (Wonka, GnR, Hobbit, Wizard of Oz, Avatar, Sonic the Hedgehog, etc.)
 - **Reads:** `.iso` Clonezilla image, or **directly from the game SSD**
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Color
-  Profile, Write, Mod Pack, Default Settings, Compare, Emulate, Key Server,
-  Multi-boot, Modes, Attract, Video Modes, Network, Service Menu, Expression
-  Lights, Visual Pinball
+  Profile, Retheme Map, Write, Mod Pack, Default Settings, Compare, Emulate,
+  Key Server, Multi-boot, Modes, Attract, Video Modes, Network, Service
+  Menu, Expression Lights, Visual Pinball
 - **Inside the tabs:** Direct SSD, Flash
 
 - **No dongle needed** to extract or write, on every title including the
@@ -268,7 +268,7 @@ Sonic's support was worked out.
 - **Games:** 2 (Funhouse 2.0, "Rudy's Nightmare", the FAST and PinSound kit for a Williams Funhouse; Tales of the Arabian Nights Remake)
 - **Reads:** `.code` (the Funhouse 2.0 kit's USB update, e.g. `pinball-fh2-10.code`), `.zip` (a Tales of the Arabian Nights Remake update from Pedretti's support site)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Color Profile, Write, Mod Pack, Compare
+  Text, Color Profile, Retheme Map, Write, Mod Pack, Compare
 
 ### Funhouse 2.0
 
@@ -313,8 +313,9 @@ DRIVE in the machine's menu.
 - **Games:** 4 (ABBA, Alien, Queen, Predator)
 - **Reads:** `.upd`, `.iso` (Clonezilla)
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Color Profile, Write, Mod Pack, Default Settings, Compare, Emulate,
-  Modes, Attract, Video Modes, Network, Expression Lights, Visual Pinball
+  Text, Color Profile, Retheme Map, Write, Mod Pack, Default Settings,
+  Compare, Emulate, Modes, Attract, Video Modes, Network, Expression Lights,
+  Visual Pinball
 - **Inside the tabs:** Apply Delta
 
 **Emulate PB** plays Predator, Alien, ABBA and Queen from their update
@@ -337,9 +338,9 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
 - **Games:** 14 (Beetlejuice, Evil Dead, R&M, Halloween, Looney Tunes, etc.)
 - **Reads:** `.pkg`, `.ed`, `.scooby`, `.beetlejuice`, `.looney`, `.iso`, `.zip`
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Scenes, Color Profile, Write, Mod Pack, Default Settings, Compare,
-  Emulate, Multi-boot, Modes, Attract, Video Modes, Network, Expression
-  Lights, Visual Pinball
+  Text, Scenes, Color Profile, Retheme Map, Write, Mod Pack, Default
+  Settings, Compare, Emulate, Multi-boot, Modes, Attract, Video Modes,
+  Network, Expression Lights, Visual Pinball
 - **Inside the tabs:** Music ID
 
 - **Replace Video** lists every video the game ships in its own tree, in
@@ -368,10 +369,10 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
   or (Extract only) **Stern's own update download**, the `<title>-<version>.spk.zip`
   from Stern's game-code page: no card or machine needed
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Scenes, Color Profile, Themes, Write, Mod Pack, Partition Explorer,
-  Default Settings, Compare, Emulate, Multi-boot, Test Card, Modes, Attract,
-  Video Modes, Play Options, Network, Plugins, Service Menu, Start Menu,
-  Expression Lights, Visual Pinball
+  Text, Scenes, Color Profile, Themes, Retheme Map, Write, Mod Pack,
+  Partition Explorer, Default Settings, Compare, Emulate, Multi-boot, Test
+  Card, Modes, Attract, Video Modes, Play Options, Network, Plugins, Service
+  Menu, Start Menu, Expression Lights, Visual Pinball
 - **Inside the tabs:** Direct SD, Flash, Save card as image,
   Auto-transcribe, Music ID
 
@@ -442,10 +443,10 @@ picks Spike 2, Spike 3, Spike 1, SAM or Whitestar. Architecture notes:
 - **Reads:** raw SD-card `.img` / `.bin` / `.raw`, **the SD card in a reader**,
   or (Extract only) Stern's own `.spk.zip` update download
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
-  Text, Scenes, Color Profile, Themes, Write, Mod Pack, Partition Explorer,
-  Default Settings, Compare, Emulate, Multi-boot, Test Card, Modes, Attract,
-  Video Modes, Play Options, Network, Plugins, Service Menu, Start Menu,
-  Expression Lights, Visual Pinball
+  Text, Scenes, Color Profile, Themes, Retheme Map, Write, Mod Pack,
+  Partition Explorer, Default Settings, Compare, Emulate, Multi-boot, Test
+  Card, Modes, Attract, Video Modes, Play Options, Network, Plugins, Service
+  Menu, Start Menu, Expression Lights, Visual Pinball
 - **Inside the tabs:** Direct SD (read only), Flash, Save card as image,
   Auto-transcribe, Music ID
 
@@ -474,9 +475,9 @@ then work much as they do on Spike 2.
 
 - **Games:** 6 (WWE WrestleMania, KISS, Whoa Nellie!, Game of Thrones, Spider-Man VE, Ghostbusters)
 - **Reads:** Stern's update `.iso` (a raw MBR SD-card image), or a card dump (`.img`/`.bin`/`.raw`)
-- **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Write, Mod
-  Pack, Default Settings, Compare, Emulate, Modes, Video Modes, Visual
-  Pinball
+- **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Retheme
+  Map, Write, Mod Pack, Default Settings, Compare, Emulate, Modes, Video
+  Modes, Visual Pinball
 - **Inside the tabs:** Flash, Auto-transcribe, Music ID
 
 - **Fast extract.** Every sound is plain 16-bit PCM, so a whole card
@@ -539,8 +540,8 @@ needed, so a PC with WSL but no distro can emulate.
 - **Games:** 26 (Mustang, Metallica, AC/DC, TRON: Legacy, The Walking Dead, Star Trek, X-Men, The Avengers, Avatar, Iron Man, Spider-Man, Batman: The Dark Knight, Indiana Jones, CSI, Family Guy, Shrek, Pirates of the Caribbean, World Poker Tour, etc.), every version PinMAME has (375)
 - **Reads:** the code update as Stern ships it for the USB stick: the `.bin` (The Walking Dead 1.05: `.ebi`), the `.zip` it comes in, or a MAME romset zip
 - **Writes:** a copy of that `.bin` with your sounds, pictures and animation frames in, for the game's USB update
-- **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Write, Mod
-  Pack, Compare
+- **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Retheme
+  Map, Write, Mod Pack, Compare
 - **Inside the tabs:** PinMAME capture, Auto-transcribe, Music ID
 
 | Extracted | Count on TRON | Replace notes |

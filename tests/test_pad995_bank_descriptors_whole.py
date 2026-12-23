@@ -99,7 +99,7 @@ def test_write_bank_tables_copies_the_carrier_s_descriptor_whole(monkeypatch, tm
 
 def test_the_runtime_s_mode_descriptors_are_whole_up_to_what_it_holds(monkeypatch):
     found = [(0x612, 0x100, CALL), (0x613, 0x15e, LONG)]
-    monkeypatch.setattr(E, "_whole_descriptors_once", lambda gr, img: found)
+    monkeypatch.setattr(E, "_whole_descriptors_kept", lambda gr, img: found)
     monkeypatch.setattr(E, "_desc_key_mask", lambda *a, **k: 0)
     seen = {}
 
@@ -113,6 +113,6 @@ def test_the_runtime_s_mode_descriptors_are_whole_up_to_what_it_holds(monkeypatc
 
 
 def test_wide_descriptors_are_the_whole_ones(monkeypatch):
-    monkeypatch.setattr(E, "_whole_descriptors_once", lambda gr, img: [(0x612, 0x100, CALL)])
+    monkeypatch.setattr(E, "_whole_descriptors_kept", lambda gr, img: [(0x612, 0x100, CALL)])
     params = [{"idx": 2034, "findkey": E._play_key(E._op11_payloads(CALL)[0][1], 0x612, 0)}]
     assert E._wide_descriptors("game", "image.bin", params, 0) == {0x612: (CALL, [2034])}

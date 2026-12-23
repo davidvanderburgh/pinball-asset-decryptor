@@ -89,6 +89,9 @@ def _score_feed(mfr):
     in its plugin (Stern's goes through the mode runtime)."""
     if mfr.key == "stern":
         return bool(mfr.capabilities.modes)
+    from pinball_decryptor.plugins import proc_modes
+    if mfr.key in proc_modes.MAKERS:            # American Pinball and Dutch Pinball share one
+        return True
     try:
         return importlib.util.find_spec("pinball_decryptor.plugins.%s.score_feed" % mfr.key) is not None
     except ModuleNotFoundError:                 # a maker inside another plugin (capcom)
@@ -112,16 +115,33 @@ def _split_battle(mfr):
     return mfr.current_era in ("spike2", "spike3")  # parity: the mode runtime runs on Spike 2 and Spike 3 only
 
 
+def _while_extracting(mfr):
+    """Replace tabs that open while an Extract is still running (PAD-2280, core/extract_feed.py): every
+    maker's pipeline takes the feed, so it is there wherever there is a Replace tab."""
+    c = mfr.capabilities
+    return bool(c.extract and (c.replace_audio or c.replace_video or c.replace_image or c.replace_text))
+
+
+def _warm_start(mfr):
+    from pinball_decryptor.plugins.stern import warm_start
+    return warm_start.offered(mfr)
+
+
 CORE_ROWS = [
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),
     ("Wi-Fi options", _core("wifi_card")),
     ("Remote buttons", _core("remote_buttons")),
     ("Score feed", _score_feed),
+    ("Phone page", _core("phone_page")),
     ("Music modes", _music_modes),
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB
     ("Accessibility", _core("accessibility")),  # PAD-1589 Stern, PAD-1607 Spike 3, PAD-2138 JJP, Spooky, PB
+    ("Sharpen with AI", _core("sharpen")),      # PAD-2290 every maker with Replace Video or Images
+    ("Pick while extracting", _while_extracting),
+    ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2
+    ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
 ]
 
@@ -144,6 +164,8 @@ PORTS = {
 #: rows a few platforms can't take, for a reason found when the feature was ported:
 #: (row, platforms, why). Shown as · with the reason under the table.
 CANT = [
+    ("Pick while extracting", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
+     "these have no Replace tabs to open while an Extract runs"),
     ("Scenes", {"JJP", "PB", "Pedretti", "DP"},
      "Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, "
      "and Dutch Pinball's screens are Python code and encoded clips, so there is no "

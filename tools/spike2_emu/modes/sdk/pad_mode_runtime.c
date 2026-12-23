@@ -16719,8 +16719,11 @@ int pm_challenge_add(const char *words, int (*on_pick)(unsigned slot))
         /* Simon (2026-12-21: the battle "must be movable"): one the map placed, taken off and added again (the
          * operator's SPLIT FLIPPER BATTLE row Off, then On) goes back where the map put it */
         if (!own_challenge[k].fn && own_placed[k] && !own_challenge[k].stock && str_eq(own_key_of(k), name)) {
+            int c;
             own_challenge[k].fn = on_pick;
             own_challenge[k].by = current;
+            for (c = 0; c < N_OWN_CHALLENGE; c++)          /* PR #104 review: its timed lengths came off with it */
+                if (own_base[c] == k + 1) { own_challenge[c].fn = on_pick; own_challenge[c].by = current; }
             say("challenge %d (%s): back on the start menu where its map puts it", CHALLENGE_OWN + k, name);
             return CHALLENGE_OWN + k;
         }
@@ -16768,6 +16771,13 @@ int pm_challenge_version(unsigned slot, unsigned base, const char *words)
     char w[40];
     if (slot < CHALLENGE_OWN || k >= N_OWN_CHALLENGE || !own_challenge[k].fn || own_challenge[k].by != current) return 0;
     if (!words || !*words) { own_version_of[k] = 0; return 1; }
+    /* Simon (2026-12-22, the battle's tournament: every outcome "must be movable"): the start menu map gave it a place
+     * of its own, so it is an entry there and not a step of the other's */
+    if (own_placed[k] && !own_unused[k]) {
+        own_version_of[k] = 0;
+        say("challenge %u (%s): an entry of its own, where the start menu map puts it", slot, own_challenge[k].name);
+        return 0;
+    }
     if (base < CHALLENGE_OWN || b >= N_OWN_CHALLENGE || b == k || !own_challenge[b].fn
         || own_challenge[b].by != current || own_version_of[b]) return 0;
     challenge_words(w, words);
@@ -16790,6 +16800,11 @@ void pm_challenge_release(unsigned slot)
                 unsigned v;
                 own_version_of[k] = 0;
                 for (v = 0; v < N_OWN_CHALLENGE; v++) if (own_version_of[v] == k + 1u) own_version_of[v] = 0;
+                for (v = 0; v < N_OWN_CHALLENGE; v++)       /* PR #104 review: nor a timed length of it left behind */
+                    if (own_base[v] == k + 1u) {
+                        own_challenge[v].fn = 0; own_challenge[v].by = 0;
+                        if (own_pending == (int)v) own_pending = -1;
+                    }
             }
             if (!own_placed[k]) own_challenge[k].folder[0] = 0;   /* PAD-1715; the map's place kept (Simon, 2026-12-21) */
             if (own_pending == (int)k) own_pending = -1;
@@ -20181,6 +20196,8 @@ static struct {
 /* the own slot the versions of entry `k` hang on (a timed length's: its own challenge's) */
 static int frame_ver_root(int k) { return own_base[k] ? own_base[k] - 1 : k; }
 static int frame_is_version(int k) { return own_version_of[frame_ver_root(k)] != 0; }
+/* PR #104 review: a version of an entry the map left in Not used - off the start menu with it, on every menu */
+static int frame_base_unused(int k) { return frame_is_version(k) && own_unused[own_version_of[frame_ver_root(k)] - 1]; }
 /* how many versions entry `k` has beside NORMAL; with `at` 1.. the slot of that one goes in *slot */
 static int frame_versions(int k, int at, int *slot)
 {
@@ -20327,6 +20344,7 @@ static void challenge_menu_frame(pm_reg *r)
                                     || FRAME_IS_COOP(own_challenge[k].stock))   /* Simon (2026-12-15): not co-op's */
             && (!FRAME_IS_COOP(own_challenge[k].stock) || frame_coop_offered(own_challenge[k].stock))
             && !own_unused[k]                                   /* Simon (2026-12-20): left in Not used */
+            && !frame_base_unused(k)
             && !(!moved && frame_act_id() && frame_is_version(k)))   /* PAD-2078 round 20: behind its entry's Action */
             own[n++] = k;
     for (k = 1; k < n; k++) {                                   /* ... and in the file's order (own_rank) */
@@ -41218,7 +41236,11 @@ int pm_cfg_setting(const char *name, int fallback)
  *     scene <TAB> <path tail> <TAB> <set> <TAB> <file>
  *                                               a scene file whose path ENDS with <path tail> is opened as <file>
  *                                               while the set is <set> (2..n; set 1 is always the scene's own);
- *                                               a bare name is beside scenes.cfg (/usr/local/padmode, /dump)
+ *                                               a bare name is beside scenes.cfg (/usr/local/padmode, /dump);
+ *                                               "@<name>" is in the game's own folder, beside image.bin (Simon,
+ *                                               2026-12-22: a theme of 191 scenes is 440 MB and the system partition
+ *                                               has 200 free) - found from the path the game opens, so it is right
+ *                                               for each game of a multi-boot card too
  *     force <TAB> <v>                            a rig run's own set (the build never writes it)
  *     music <TAB> <set> <TAB> <m>                Simon (2026-12-16): the theme's music mode m. A change of THEMES sets
  *                                               MUSIC MODE to m (and IMAGE SET to the theme), so the rows show what
@@ -41429,7 +41451,11 @@ static void scnv_line_read(char *s)
         set = (unsigned)number(&p, &ok);
         if (!ok || set < 2 || set > SCNV_SETS || !*f[1] || !*f[3]
             || scnv_strlen(f[1]) >= SCNV_PATH_MAX || scnv_strlen(f[3]) >= SCNV_PATH_MAX) { scnv_bad++; return; }
-        if (f[3][0] != '/') {                     /* a bare name: beside the scenes.cfg that was read */
+        if (f[3][0] == '@') {                     /* in the game's folder: scnv_beside_game finds it at the open */
+            for (k = 1; f[3][k]; k++)
+                if (f[3][k] == '/') { scnv_bad++; return; }
+            if (k == 1) { scnv_bad++; return; }
+        } else if (f[3][0] != '/') {              /* a bare name: beside the scenes.cfg that was read */
             char *o = scnv_paths[scnv_n];
             const char *d = SCNV_DIRS[scnv_from];
             unsigned i = 0, j = 0;
@@ -41529,6 +41555,24 @@ static unsigned scnv_value(void)
     return *(volatile const unsigned *)(unsigned long)scnv_live;
 }
 
+/* "@<name>" of a scene line as a whole path: the game's folder is what stands before the last "/assets/" of the scene's
+ * *path* (nothing, for a path from the game's folder on). Into *o*; 0 when the path has no assets folder or is too long */
+static const char *scnv_beside_game(const char *path, const char *name, char *o, unsigned room)
+{
+    static const char dir[] = "assets/";
+    unsigned i, k, at = 0, found = 0;
+    for (i = 0; path[i]; i++) {
+        if (i && path[i - 1] != '/') continue;
+        for (k = 0; dir[k] && path[i + k] == dir[k]; k++) ;
+        if (!dir[k]) { at = i; found = 1; }
+    }
+    if (!found || at + scnv_strlen(name) >= room) return 0;
+    for (i = 0; i < at; i++) o[i] = path[i];
+    for (k = 1; name[k]; k++) o[i++] = name[k];
+    o[i] = 0;
+    return o;
+}
+
 /* the game's fopen64: a listed scene's file is opened as its variant's while the set says so */
 static void *scnv_fopen_via(scnv_fopen_fn real, const char *path, const char *mode)
 {
@@ -41541,10 +41585,13 @@ static void *scnv_fopen_via(scnv_fopen_fn real, const char *path, const char *mo
     if (path && set >= 2)
         for (i = 0; i < scnv_n; i++) {
             void *f;
+            char near[SCNV_PATH_MAX * 2];
+            const char *file = scnv_line[i].file;
             if (scnv_line[i].set != set || !scnv_tail_is(path, scnv_line[i].tail, scnv_line[i].tail_len)) continue;
-            f = real(scnv_line[i].file, mode);
+            if (file[0] == '@') file = scnv_beside_game(path, file, near, sizeof near);
+            f = file ? real(file, mode) : 0;
             if (f) {
-                if (!scnv_line[i].said++) say("image sets: %s opened as set %u's %s", path, set, scnv_line[i].file);
+                if (!scnv_line[i].said++) say("image sets: %s opened as set %u's %s", path, set, file);
                 return f;
             }
             if (!scnv_line[i].said++)
@@ -43616,6 +43663,8 @@ static void tim_lengths(int j, const unsigned *m, int n)        /* entry j: its 
     char folder[64];
     int k, x;
     if (n == 1) { own_minutes[j] = (unsigned char)m[0]; return; }
+    if (!own_key[j][0])                                         /* PR #104 review: its mode still finds it by name */
+        str_copy(own_key[j], sizeof own_key[j], own_challenge[j].name, sizeof own_challenge[j].name);
     pm_snprintf(folder, sizeof folder, "%s%s%s", own_challenge[j].folder, own_challenge[j].folder[0] ? "/" : "",
                 own_challenge[j].name);
     for (k = 0; k < n; k++) {
@@ -43758,6 +43807,7 @@ static void msel_place(const char *p)
             }
             str_copy(own_challenge[k].folder, sizeof own_challenge[k].folder, path, sizeof path);
             own_placed[k] = 1;
+            own_version_of[k] = 0;                          /* Simon (2026-12-22): its own entry (pm_challenge_version) */
             for (f = 0; f < N_OWN_CHALLENGE && own_challenge[f].fn; f++) ;   /* Simon (2026-12-20): its place in */
             own_rank[k] = (unsigned short)(f + 1);                          /* the file's order */
             return;

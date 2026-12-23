@@ -204,9 +204,11 @@ class Match:
 # --------------------------------------------------------------------------
 
 #: An extract's top-level folders that hold its own generated state (the
-#: build output, the mod-pack import's copies of a sender's card files).
+#: build output, the mod-pack import's copies of a sender's card files) or
+#: files the app made for the user in it.
 _EXTRACT_SKIP = frozenset(("build", ".hydrate", "card_files", "logs",
-                           ".write_cache"))
+                           ".write_cache", "Pixel edits", "Voice studio",
+                           "Split songs", "Cut songs"))
 
 
 class CardFiles:

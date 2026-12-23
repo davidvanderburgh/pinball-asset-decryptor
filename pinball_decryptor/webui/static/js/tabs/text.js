@@ -5,6 +5,7 @@
 import { html, Roll, useState, useEffect, useRef, useMemo, PageHead, Card, Button, Field, Select, Seg,
          Check, Chip, Table, Empty, Modal, openMenu, InfoBadge, tip, call, cx }
   from "../core/ui.js";
+import { MarkCell, MARK_TIP, MARK_W, PickBar, markMenu, markWord, showMarks } from "../core/marks.js";
 import { skelRows } from "../core/skeleton.js";
 import { useNs } from "../core/store.js";
 
@@ -68,6 +69,7 @@ const COLUMNS = [
   { key: "org", label: "Origin", width: "76px", sort: "org", title: ORG_TIP,
     render: (r) => (!r.og ? html`<span class="muted">—</span>`
       : html`<span class=${r.og === "Custom" ? "text-org-custom" : "dim"} ...${tip(ORG_TIP)}>${r.og}</span>`) },
+  { key: "mk", label: "Mark", width: MARK_W + "px", sort: "mark", title: MARK_TIP, render: (r) => html`<${MarkCell} mk=${r.mk} />` },
   { key: "n", label: "New Text", width: "minmax(0,1fr)", sort: "new", cls: "pre notr",
     render: (r) => (r.ed ? html`<span class="acc-ink">${r.n}</span>` : r.n), titleOf: (r) => r.n || undefined },
   { key: "mx", label: "Max", width: "92px", sort: "max", cls: "mono small" },
@@ -93,7 +95,7 @@ export default function TextTab() {
   const view = s.view || [];
   // PAD-470: Shown in, once some game-program line names a mode
   const inCol = useMemo(() => rows.some((r) => r && r.in), [rows]);
-  const columns = inCol ? COLUMNS.concat([IN_COLUMN]) : COLUMNS;
+  const columns = COLUMNS.filter((c) => c.key !== "mk" || showMarks(s)).concat(inCol ? [IN_COLUMN] : []);
   const shown = useMemo(() => view.map((i) => rows[i]).map((r, n) => (r ? { ...r, i: view[n] } : null))
     .filter(Boolean), [rows, view]);
 
@@ -132,6 +134,7 @@ export default function TextTab() {
         { label: "Name this scene…", onClick: () => openRename(r.i) }] : []),
       ...(r.ed ? [{ sep: true }, { label: "Revert this string", icon: "undo",
         onClick: () => call("text.select", r.i).then(() => call("text.revert")) }] : []),
+      { sep: true }, markMenu("text", [r.i], [r.mk]),
     ]);
   };
 
@@ -174,6 +177,7 @@ export default function TextTab() {
     </div>
 
     <${Card} cls="text-card" bodyCls="flush text-body" footer=${html`<${Editor} s=${s} editRef=${editRef} apply=${apply} />`}>
+      <${PickBar} ns="text" s=${s} />
       <div class="toolbar">
         <div class="row" style="gap:4px" onKeyDown=${(e) => {
             // Enter on a search still on its way to Python only sends it; the next one steps

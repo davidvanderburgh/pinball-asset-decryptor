@@ -45,6 +45,8 @@ import os
 import shutil
 from dataclasses import dataclass, field, replace
 
+from ...core import build_encoder
+
 #: the project sidecar's key: ``{slot rel: [file, ...]}``, the slot's clips beyond its own
 STAGED_KEY = "video_variants"
 #: clips a slot may have beyond its own (pad_mode_runtime.c CLIPV_PICKS - 1)
@@ -437,18 +439,21 @@ class _Cache:
         e = self.entries.get(key)
         if not recipe or not isinstance(e, dict) or e.get("recipe") != recipe:
             return False
+        if not build_encoder.usable_entry(e):
+            return False
         try:
             st = os.stat(out)
         except OSError:
             return False
         return st.st_size == e.get("size") and st.st_mtime_ns == e.get("mtime_ns")
 
-    def record(self, key, recipe, out):
+    def record(self, key, recipe, out, enc=""):
         try:
             st = os.stat(out)
         except OSError:
             return
-        self.entries[key] = {"recipe": recipe, "size": st.st_size, "mtime_ns": st.st_mtime_ns}
+        self.entries[key] = {"recipe": recipe, "size": st.st_size, "mtime_ns": st.st_mtime_ns,
+                             **({"enc": enc} if enc else {})}
 
     def save(self):
         try:
@@ -463,6 +468,16 @@ class _Cache:
 
 def _safe(rel):
     return "".join(c if c.isalnum() or c in "-_." else "_" for c in rel.replace("/", "__"))
+
+
+def _sharpen(project, ticked, rel, src, target, noconv, log=None):
+    """What has *src* made bigger by the AI sharpening where slot *rel* is *ticked* for it on the Video tab and the
+    clip is small enough, or None (PAD-2290)."""
+    from ...core import video_slots as VS
+    if not VS._wants_sharpen(ticked, rel, target, src, None, noconv):
+        return None
+    from ...core import sharpen
+    return sharpen.Want(project, log=(lambda line: log(*line)) if log else None)
 
 
 def stage(project, rel, files, log=None, cancel=None, tag="", first=2, what="random clip",
@@ -500,6 +515,7 @@ def stage(project, rel, files, log=None, cancel=None, tag="", first=2, what="ran
     noconv = bool(side.get("video_no_conversion")) if asis is None else bool(asis)
     best = bool(side.get("video_best_quality"))
     fill = VS.fill_kwargs(choice)            # PAD-1226 loop / PAD-1232 retime
+    ticked = side.get("video_sharpen")                  # PAD-2290
     rate = VS._clip_bitrate(pristine)
     try:
         from ...core import colour_profile
@@ -522,10 +538,12 @@ def stage(project, rel, files, log=None, cancel=None, tag="", first=2, what="ran
                                   size=os.path.getsize(pristine), probed=True)
             if seconds:
                 target = VS._with_length(target, seconds)
+            want = _sharpen(project, ticked, rel, src, target, noconv, log)
             recipe = VS.StagedCache.recipe(target, src, pristine, trim=trim, length=seconds or 0,
                                            noconv=noconv, rate=round(rate or 0), best=best,
                                            colour=colour.key() if colour is not None else "",
-                                           **fill)
+                                           **fill,
+                                           **({"sharpen": want.rev} if want else {}))
             key = target.rel_path
             if cache.fresh(key, recipe, out):
                 if kept is not None:
@@ -537,13 +555,16 @@ def stage(project, rel, files, log=None, cancel=None, tag="", first=2, what="ran
                 continue
             ok, detail = VS.stage_replacement(
                 target, src, trim_to_length=trim, no_conversion=noconv, cancel_cb=cancel,
-                match_bitrate=rate, best_quality=best, **fill,
+                match_bitrate=rate, best_quality=best, **fill, **({"sharpen": want} if want else {}),
                 **({"colour": colour} if colour is not None else {}))
             if not ok:
                 cache.entries.pop(key, None)
                 raise VariantError("%s: %s %d (%s) could not be made into this slot's "
                                    "format: %s" % (rel, what, k, os.path.basename(src), detail))
-            cache.record(key, recipe, out)
+            if want and want.failed:
+                cache.entries.pop(key, None)            # made plainly: the next build tries again
+            else:
+                cache.record(key, recipe, out, build_encoder.made_by(detail))
             log("  ✓ %s, %s %d  ←  %s%s" % (rel, what, k, os.path.basename(src),
                                               ("  (%s)" % detail) if detail else ""),
                 "success")

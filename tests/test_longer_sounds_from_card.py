@@ -46,6 +46,18 @@ def test_the_longer_sounds_go_over_their_sounds_as_replacements(tmp_path):
     assert [t for t in logged if t.startswith("2 of the game's sounds")]
 
 
+def test_a_sound_changed_while_the_extract_ran_keeps_the_user_s_file(tmp_path):
+    # PAD-2280: the tabs work during an Extract, and this step comes at its end
+    proj = _project(tmp_path)
+    mine = proj / "audio" / "idx0200.wav"
+    staged_originals.snapshot(str(proj), "audio/idx0200.wav",
+                              checksums.read_baseline_any(str(proj))["audio/idx0200.wav"])
+    mine.write_bytes(b"the user's own")
+    assert E.longer_sounds_from_card(str(proj)) == 1
+    assert mine.read_bytes() == b"the user's own"
+    assert (proj / "audio" / "idx0100 - ROAR.wav").read_bytes() == b"longer roar"
+
+
 def test_a_project_without_them_is_left_alone(tmp_path):
     proj = tmp_path / "p"
     (proj / "audio").mkdir(parents=True)

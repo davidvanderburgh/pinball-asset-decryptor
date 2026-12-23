@@ -1251,8 +1251,12 @@ const none = null;
 const bare = { folder: "C:/p", name: "p", exists: true, extracted: false, archived: false };
 const done = { ...bare, extracted: true };
 const arch = { ...done, archived: true };
+const busy = { ...bare, extracting: true, open: ["images"] };       // PAD-2280
+const early = { ...busy, open: [] };
+const cut = { ...bare, incomplete: true };
 const out = {};
-for (const [k, ps] of [["unknown", undefined], ["none", none], ["bare", bare], ["done", done], ["arch", arch]]) {
+for (const [k, ps] of [["unknown", undefined], ["none", none], ["bare", bare], ["done", done], ["arch", arch],
+  ["busy", busy], ["early", early], ["cut", cut]]) {
   out[k] = {};
   for (const ns of ["images", "write", "defaults", "partitions", "emulate"]) {
     const l = tabLock({ ns, label: ns }, ps);
@@ -1298,3 +1302,8 @@ def test_which_tabs_are_greyed_out_and_why(tmp_path):
     assert not any(got["done"].values())
     assert "archived" in got["arch"]["images"]
     assert got["arch"]["defaults"] == ""
+    # PAD-2280: while an Extract runs, a tab opens once its files are listed
+    assert got["busy"]["images"] == ""
+    assert "Still extracting" in got["busy"]["write"]
+    assert "pictures are not listed yet" in got["early"]["images"]
+    assert "did not finish" in got["cut"]["images"]

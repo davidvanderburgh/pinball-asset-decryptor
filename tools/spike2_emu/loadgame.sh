@@ -20,6 +20,12 @@ fi
 # the RUNNING GUEST's own environment first (see below) - sourcing it here
 # would quietly overrule that. All that is wanted is the one definition of
 # where criu is.
+# ONE SAVE OR LOAD AT A TIME ON A RIG (PAD-2281): watch.sh saves each boot by
+# itself now, so a press can land on top of it. -o: the restored game must not
+# inherit the lock and hold it for good.
+if [ -z "${PAD_STATE_LOCKED:-}" ] && command -v flock >/dev/null 2>&1; then
+    PAD_STATE_LOCKED=1 exec flock -o -w 60 "/var/tmp/pad-state-${PAD_SLOT:-0}.lock" bash "$0" "$@"
+fi
 CRIU=${CRIU:-$(. "$RIG/padpath.sh"; pad_criu)}
 
 # Filenames, never paths - same rule as savegame.sh, same GUI feeding it.
@@ -128,6 +134,9 @@ SGAME=$(sed -n 's/^game=//p' "$DIR/slot.meta")
     "ended where save state '$SLOT' was loaded" 2>&1 | sed 's/^\[watch\]/[loadgame]/'
 PAD_ROOT="$ROOT" PAD_GAME="$SGAME" PAD_RESTORE_KILL=1 CRIU="$CRIU" \
     bash "$RIG/restorestate.sh" "$DDIR" \
-    || { echo "[loadgame] FAILED"; exit 1; }
+    || { # PAD-2281: a start from the saved boot that lost the game asks
+         # watch.sh for a real boot, before `reloading` goes and it sees no game
+         [ -n "${PAD_LOAD_ELSE_BOOT:-}" ] && [ -z "$(pad_pids -x game)" ] && : > "$ROOT/dump/reboot.req"
+         echo "[loadgame] FAILED"; exit 1; }
 rm -f "$RELOAD_FLAG" 2>/dev/null
 echo "[loadgame] restored slot '$SLOT'."

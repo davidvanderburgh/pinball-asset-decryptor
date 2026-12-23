@@ -31,6 +31,7 @@ import shutil
 from dataclasses import dataclass, replace
 from typing import Dict, List, Optional
 
+from . import build_encoder
 from .audio_slots import replace_with_retry
 from .hidden_data import tidy as _tidy
 from .checksums import slot_dir_filter
@@ -332,13 +333,20 @@ def _remux_verdict(slot: VideoSlot, replacement_path: str,
     return (why is None), why
 
 
+def _sharpened(want, slot, path, trim, stretch, cancel_cb):
+    if want is None:
+        return path
+    return want.clip(path, slot.info, trim=trim, stretch=stretch,
+                     cancel=cancel_cb)
+
+
 def stage_replacement(slot: VideoSlot, replacement_path: str,
                       trim_to_length: bool = False, no_conversion: bool = False,
                       cancel_cb=None, byte_budget: Optional[int] = None,
                       match_bitrate: Optional[float] = None,
                       best_quality: bool = False, colour=None,
                       loop: bool = False, stretch: bool = False,
-                      out: Optional[str] = None):
+                      out: Optional[str] = None, sharpen=None):
     """Stage a single replacement over *slot*.
 
     With *no_conversion* set, the replacement is copied through verbatim and
@@ -380,6 +388,9 @@ def stage_replacement(slot: VideoSlot, replacement_path: str,
     *out*, when given, is the file the conversion goes to instead of the
     slot's own, which is then only read (:mod:`core.convert_ahead`).
 
+    *sharpen*, a :class:`core.sharpen.Want`, has a clip smaller than the slot
+    made bigger by the AI sharpening before a re-encode (PAD-2290).
+
     Returns ``(ok, detail)`` — on success *detail* summarises the conversions
     applied (may be empty, or note a copy-through); on failure it's an error
     message.
@@ -415,8 +426,9 @@ def stage_replacement(slot: VideoSlot, replacement_path: str,
             detail = "copied as-is (no conversion)"
         elif has_backend:
             ok, detail = encode_replacement(
-                replacement_path, tmp, slot.info, slot.abs_path,
-                match_length=trim_to_length)
+                _sharpened(sharpen, slot, replacement_path, trim_to_length,
+                           stretch, cancel_cb),
+                tmp, slot.info, slot.abs_path, match_length=trim_to_length)
             if not ok:
                 if os.path.exists(tmp):
                     try:
@@ -455,8 +467,12 @@ def stage_replacement(slot: VideoSlot, replacement_path: str,
                     # not fatal — fall through to the re-encode.
                     why = "ffmpeg wouldn't repackage it as-is"
             if not repacked:
+                source = _sharpened(sharpen, slot, replacement_path,
+                                    trim_to_length, stretch, cancel_cb)
+                if cancel_cb is not None and cancel_cb():
+                    return False, "cancelled"
                 ok, detail = transcode_video_to(
-                    replacement_path, tmp, slot.info,
+                    source, tmp, slot.info,
                     match_length=trim_to_length, cancel_cb=cancel_cb,
                     max_bytes=byte_budget,
                     match_bitrate=match_bitrate,
@@ -466,6 +482,8 @@ def stage_replacement(slot: VideoSlot, replacement_path: str,
                 if not ok:
                     _remove(tmp)
                     return False, detail
+                if sharpen is not None and sharpen.note:
+                    detail = ", ".join(d for d in (sharpen.note, detail) if d)
                 # Say WHY the clip had to be re-encoded rather than copied or
                 # repackaged.  Every other outcome names itself in *detail*;
                 # this one used to report only what it converted the clip TO.
@@ -575,6 +593,8 @@ class StagedCache:
         e = self.entries.get(slot.rel_path)
         if not recipe or not isinstance(e, dict) or e.get("recipe") != recipe:
             return False
+        if not build_encoder.usable_entry(e):
+            return False
         try:
             st = os.stat(slot.abs_path)
         except OSError:
@@ -590,8 +610,10 @@ class StagedCache:
             st = os.stat(slot.abs_path)
         except OSError:
             return
+        enc = build_encoder.made_by_file(slot.abs_path)
         self.entries[slot.rel_path] = {"recipe": recipe, "size": st.st_size,
-                                       "mtime_ns": st.st_mtime_ns}
+                                       "mtime_ns": st.st_mtime_ns,
+                                       **({"enc": enc} if enc else {})}
 
     def forget(self, rel: str) -> None:
         self.entries.pop(rel, None)
@@ -728,6 +750,22 @@ def staging_target(slot: VideoSlot, orig, seconds, size) -> VideoSlot:
     return target
 
 
+def sharpen_job(assets_dir, slot, rep, choice=None, trim_to_length=False,
+                size=None):
+    """The :class:`core.sharpen.Job` staging *rep* into *slot* asks for (the
+    arguments are :func:`stage_replacements`'), or None when *rep* is not
+    small enough for it.  For the preview: what it makes, the build finds."""
+    from . import sharpen, staged_originals
+    orig = staged_originals.snapshot_path(assets_dir, slot.rel_path)
+    seconds = length_seconds(choice)
+    trim = (False if choice == LENGTH_FULL else
+            True if choice in LENGTH_TO_STOCK or seconds
+            else bool(trim_to_length))
+    info = staging_target(slot, orig, seconds, size).info
+    return sharpen.clip_job(assets_dir, rep, info, trim,
+                            bool(fill_kwargs(choice).get("stretch")))
+
+
 def _staging_items(slots_by_rel, assignments, assets_dir, colour=_ASK):
     """``(colour, chosen, items)`` of a staging pass: the project's colour
     profile (PAD-305), the files profiles ``{rel: Profile}``, and the
@@ -761,8 +799,18 @@ def _stock_put_back(rep, clip_colour):
     return rep == STOCK_SOURCE and clip_colour is None
 
 
+def _wants_sharpen(rels, rel, slot, rep, orig, slot_noconv, size=None):
+    """Is *rel* ticked to be sharpened (*rels*), and is its clip *rep* small
+    enough for that to change anything?"""
+    if rel not in (rels or ()) or slot_noconv or not rep:
+        return False
+    from . import sharpen
+    return sharpen.clip_worth_it(rep, staging_target(slot, orig, 0, size).info)
+
+
 def _conversion(cache, slot, rep, orig, slot_noconv, choice, trim_to_length,
-                pin_byte_size, best_quality, clip_colour, size=None):
+                pin_byte_size, best_quality, clip_colour, size=None,
+                sharpen=False):
     """What staging *rep* into *slot* is asked for: ``(slot_trim, seconds,
     budget, rate, recipe)``, *choice* being the clip's length choice (see
     :func:`stage_replacements`).  Worked out once, for the staging and for
@@ -818,6 +866,9 @@ def _conversion(cache, slot, rep, orig, slot_noconv, choice, trim_to_length,
     # other recipe is exactly what it was.
     if size:
         gop["size"] = "%dx%d" % tuple(size)
+    if sharpen:                         # PAD-2290
+        from .sharpen import REV
+        gop["sharpen"] = REV
     recipe = cache.recipe(slot, rep, orig, trim=slot_trim,
                           length=seconds or 0,
                           noconv=slot_noconv, budget=budget,
@@ -834,7 +885,8 @@ def conversions_due(slots_by_rel: Dict[str, VideoSlot],
                     asis_overrides: Optional[Dict[str, bool]] = None,
                     best_quality: bool = False,
                     length_overrides: Optional[Dict[str, object]] = None,
-                    sizes: Optional[Dict[str, tuple]] = None):
+                    sizes: Optional[Dict[str, tuple]] = None,
+                    sharpen=frozenset()):
     """The clips :func:`stage_replacements` would convert if it ran now with
     the same arguments, so a caller can say how long that takes before it
     starts (PAD-489): ``({rel: pixels}, coloured)``, *pixels* being frames x
@@ -870,7 +922,10 @@ def conversions_due(slots_by_rel: Dict[str, VideoSlot],
             recipe = _conversion(cache, slot, rep, orig, False,
                                  lengths.get(rel), trim_to_length,
                                  pin_byte_size, best_quality, clip_colour,
-                                 (sizes or {}).get(rel))[4]
+                                 (sizes or {}).get(rel),
+                                 not stock and _wants_sharpen(
+                                     sharpen, rel, slot, rep, orig, False,
+                                     (sizes or {}).get(rel)))[4]
             if cache.fresh(slot, recipe):
                 continue
         pixels = 0
@@ -895,7 +950,8 @@ def stage_replacements(slots_by_rel: Dict[str, VideoSlot],
                        asis_overrides: Optional[Dict[str, bool]] = None,
                        best_quality: bool = False,
                        length_overrides: Optional[Dict[str, object]] = None,
-                       sizes: Optional[Dict[str, tuple]] = None):
+                       sizes: Optional[Dict[str, tuple]] = None,
+                       sharpen=frozenset()):
     """Stage every assignment in *assignments* (rel_path -> replacement path).
 
     *sizes*, when given, is ``{rel_path: (w, h)}``: the clips that go on
@@ -950,6 +1006,9 @@ def stage_replacements(slots_by_rel: Dict[str, VideoSlot],
     *best_quality* re-encodes at constant quality, never below the stock
     clip's bitrate (see :func:`core.video.transcode_video_to`); a pinned
     budget still wins where there is one.
+
+    *sharpen* is the rels ticked for the AI sharpening (PAD-2290); one whose
+    clip is not smaller than its slot is converted as ever.
 
     With *assets_dir*, a slot whose file is still exactly what the same
     source and options produced last time is left as it is
@@ -1019,9 +1078,15 @@ def stage_replacements(slots_by_rel: Dict[str, VideoSlot],
             rep = orig
         clip_colour = colour or chosen.get(rel)
         size = (sizes or {}).get(rel)
+        want = None
+        if not stock and assets_dir and _wants_sharpen(
+                sharpen, rel, slot, rep, orig, slot_noconv, size):
+            from .sharpen import Want
+            want = Want(assets_dir, log=say)
         slot_trim, seconds, budget, rate, recipe = _conversion(
             cache, slot, rep, orig, slot_noconv, lengths.get(rel),
-            trim_to_length, pin_byte_size, best_quality, clip_colour, size)
+            trim_to_length, pin_byte_size, best_quality, clip_colour, size,
+            want is not None)
         with lock:
             fresh = cache.fresh(slot, recipe)
         if fresh:
@@ -1042,9 +1107,10 @@ def stage_replacements(slots_by_rel: Dict[str, VideoSlot],
                                        best_quality=best_quality,
                                        **fill_kwargs(lengths.get(rel)),
                                        **({"colour": clip_colour}
-                                          if clip_colour is not None else {}))
+                                          if clip_colour is not None else {}),
+                                       **({"sharpen": want} if want else {}))
         with lock:
-            if ok:
+            if ok and not (want and want.failed):
                 cache.record(slot, recipe)
             else:
                 cache.forget(rel)

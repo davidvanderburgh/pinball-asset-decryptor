@@ -42,8 +42,8 @@ def test_normalise_keeps_only_real_variants():
 
 def test_names_and_tail():
     assert SV.file_name(CARD, 3) == "scn_cac32730af42_3.radium"
-    # from the scene's folder on: a Premium card's title folder (godzilla_le) still matches
-    assert SV.tail(CARD) == "cac32730af42b9d26d26c4bb6e667b07da53113e/scene.radium"
+    # from the folder it is in on: a Premium card's title folder (godzilla_le) still matches
+    assert SV.tail(CARD) == CARD.split("/")[-3] + "/cac32730af42b9d26d26c4bb6e667b07da53113e/scene.radium"
     with pytest.raises(SV.SceneVariantError):
         SV.scene_id("/godzilla_le/assets/lcd/hud.radium")
 

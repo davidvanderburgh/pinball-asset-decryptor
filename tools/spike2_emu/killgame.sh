@@ -80,6 +80,15 @@ echo "rig processes running: $before"
 # PID has already exec'd the game, its command line is the game's and not a
 # shell's, and the next line is what ends it - the same process, the same
 # signal, in the same order as before.
+#
+# PAD-2281: but first, what the game is set to, while it can still be read:
+# the next Start wants it. The kills below take watch.sh down before its own
+# teardown could keep it, so this script does (`close`, once the game is gone).
+# Never holds a Stop up for long.
+GPID=$(pad_pids -x game | head -1)
+WGAME=$([ -n "$GPID" ] && tr '\0' '\n' 2>/dev/null < "/proc/$GPID/environ" | sed -n 's/^PAD_GAME=//p' | head -1)
+warm() { [ -n "$WGAME" ] && PAD_GAME="$WGAME" PAD_HOME="$PAD_HOME" timeout -k 1 5 python3 "$SELF/warmstart.py" "$1" 2>/dev/null; }
+warm stopping
 pad_pkill -9 -f "^(setsid )?bash -s $ROOT "
 pad_pkill -9 -x game
 pad_pkill -9 -f 'arm-binfmt|qemu-arm'
@@ -358,6 +367,7 @@ sleep 1
 # above take watch.sh down first.
 rm -f "$(pad_board_dir)/slot-$PAD_SLOT.run" 2>/dev/null
 
+[ -n "$(pad_pids -x game)" ] || { warm settings; warm close; }      # PAD-2281
 after=$(total)
 echo "killed $((before - after)); still running: $after"
 echo "load average: $(cut -d' ' -f1-3 /proc/loadavg)"

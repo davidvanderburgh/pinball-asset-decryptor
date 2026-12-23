@@ -66,7 +66,7 @@ def test_an_extract_without_a_plan_counts_as_before(monkeypatch, tmp_path):
     monkeypatch.setattr(category, "read_category_id", lambda p: 3)
     seen = {}
 
-    def fake_parallel(gr, img, paths, out, log=None, progress=None, cancel=None, names=False, progress_bytes=None):
+    def fake_parallel(gr, img, paths, out, log=None, progress=None, cancel=None, names=False, progress_bytes=None, **k):
         seen["bytes"] = progress_bytes
         progress(1, 2)
         return 1
@@ -153,4 +153,4 @@ def test_the_engine_says_early_which_music_steps_this_card_has_not():
     src = inspect.getsource(engine.extract_all)
     assert src.index('_skip("music_modes")') < src.index('_step("codec")')
     assert '_skip("music_modes", "songs")' in src
-    assert src.count("_skip(*audio_steps)") == 3          # sounds this card cannot read: no audio steps
+    assert src.count("_skip(*audio_steps)") == 1          # sounds this card cannot read: no audio steps

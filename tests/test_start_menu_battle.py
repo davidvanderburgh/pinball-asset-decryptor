@@ -45,7 +45,8 @@ def test_the_battle_is_an_entry_at_the_end(project):
 
 
 def test_with_its_tournament_it_is_still_one_entry(project):
-    """PAD-2078 round 20: the tournament is a step of the battle's entry, so the map has the battle alone."""
+    """PAD-2078 round 20: the tournament is a step of the battle's entry, so the map has the battle alone until the
+    owner places the tournament."""
     _battle(project, tournament=True)
     names = _names(PMn.shown_tree(project))
     assert names.count(("pmode", "SPLIT FLIPPER KAIJU BATTLE")) == 1
@@ -64,8 +65,75 @@ def test_a_map_kept_with_the_tournaments_entry_loses_it(project):
     assert PMn.without_tourney([pads]) == [battle]                       # PAD's own folder goes with it
     assert PMn.without_tourney([own]) == [dict(own, items=[battle])]     # one the owner made stays
     assert PMn.without_tourney([dict(pads, items=[tour])]) == []         # no empty folder is left behind
-    PMn.save(project, [own], unused=[tour], from_map=True)
-    assert "BATTLE TOURNAMENT" not in [n for _k, n in _names(PMn.shown_tree(project) + PMn.load_unused(project))]
+    data = staged_changes.load(project)                                  # (kept by a PAD that had it as an entry)
+    data[PMn.STAGED_KEY] = {"v": PMn.LAYOUT_V, "tree": [own], "unused": [tour]}
+    staged_changes.save(project, data)
+    assert "BATTLE TOURNAMENT" not in [n for _k, n in _names(PMn.shown_tree(project))]
+    assert [n.get("auto") for n in PMn.load_unused(project) if n["name"] == "BATTLE TOURNAMENT"] == [True]
+
+
+# ---- Simon (2026-12-22: "check why the flipper tournament mode is not in the start menu"): the tournament in Not used,
+# movable as every outcome; off the map it stays the battle's step ----------------------------------------------------
+def _unused(project):
+    return [n["name"] for n in PMn.load_unused(project)]
+
+
+def _cfg(project, tree, unused=()):
+    return PMn.arrange("", PMn.without_off_battle(project, PMn.clean(tree)), unused=list(unused)).splitlines()
+
+
+def test_not_used_lists_the_tournament_whatever_is_on(project):
+    for raw in ({"on": False}, {"on": True}, {"on": True, "tournament": True}):
+        _battle(project, **raw)
+        assert _unused(project).count("BATTLE TOURNAMENT") == 1, raw
+    assert PMn.battle_entry(project) == {"name": "SPLIT FLIPPER KAIJU BATTLE", "on": True, "tournament": True,
+                                         "tourney": "BATTLE TOURNAMENT"}
+
+
+def test_the_owner_places_the_tournament_and_it_stays(project):
+    _battle(project, tournament=True)
+    tour = dict(_pmode("BATTLE TOURNAMENT"), name="BIG FIGHT")
+    PMn.save(project, [{"name": "TRAINING", "kind": "folder", "items": [tour]}, _pmode("SPLIT FLIPPER KAIJU BATTLE")],
+             unused=[], from_map=True)
+    tree = PMn.shown_tree(project)
+    assert _names(tree) == [("folder", "TRAINING"), ("pmode", "BIG FIGHT"), ("pmode", "SPLIT FLIPPER KAIJU BATTLE")]
+    assert "BATTLE TOURNAMENT" not in _unused(project)
+    assert "place TRAINING|BATTLE TOURNAMENT|BIG FIGHT" in _cfg(project, tree)
+
+
+def test_off_the_map_it_stays_the_battles_step(project):
+    """No `unplace`: that would take it off the machine altogether."""
+    _battle(project, tournament=True)
+    tour, battle = _pmode("BATTLE TOURNAMENT"), _pmode("SPLIT FLIPPER KAIJU BATTLE")
+    got = _cfg(project, [battle], [tour])
+    assert not [ln for ln in got if "BATTLE TOURNAMENT" in ln]
+    assert "unplace SPLIT FLIPPER KAIJU BATTLE" in _cfg(project, [], [battle])
+
+
+def test_the_card_leaves_out_what_is_off(project):
+    """The map says so ("the card leaves it out"): an untaken place would be an entry that does nothing."""
+    tour, battle = _pmode("BATTLE TOURNAMENT"), _pmode("SPLIT FLIPPER KAIJU BATTLE")
+    tree = [battle, {"name": "FIGHTS", "kind": "folder", "items": [tour]}, _pmode("MY MODE")]
+    _battle(project, on=False, tournament=True)
+    assert _names(PMn.without_off_battle(project, tree)) == [("pmode", "MY MODE")]
+    _battle(project, tournament=False)
+    assert _names(PMn.without_off_battle(project, tree)) == [("pmode", battle["name"]), ("pmode", "MY MODE")]
+    _battle(project, tournament=True)
+    assert PMn.without_off_battle(project, tree) == tree
+
+
+def test_the_runtime_gives_a_placed_tournament_an_entry_of_its_own():
+    with open(RUNTIME, encoding="utf-8") as f:
+        c = f.read()
+    ver = c[c.index("int pm_challenge_version("):c.index("void pm_challenge_release(")]
+    assert "if (own_placed[k] && !own_unused[k]) {" in ver
+    assert ver.index("own_placed[k]") < ver.index("own_version_of[k] = (unsigned char)(b + 1);")
+    place = c[c.index("static void msel_place("):c.index("static void msel_unplace(")]
+    assert "own_version_of[k] = 0;" in place                             # the menu's file read after the battle's start
+    with open(os.path.join(os.path.dirname(RUNTIME), "battle_mode.c"), encoding="utf-8") as f:
+        b = f.read()
+    sync = b[b.index("static void tourney_sync("):b.index("static void menu_sync(")]
+    assert "!added && cfg.tourney_on" in sync                            # the operator's row Off at the start
 
 
 def test_where_the_map_put_it_stays(project):

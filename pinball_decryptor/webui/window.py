@@ -546,6 +546,7 @@ class WebWindow:
             # Simon (2026-12-16): themes are Stern Spike 2's (scene_variants), where Scenes is
             # parity: themes are Stern Spike 2 scene variants
             "Themes": g("scenes") and not g("dmd_shades") and getattr(mfr, "key", "") == "stern",
+            "Retheme Map": g("replace_audio") or g("replace_video") or g("replace_image") or g("replace_text"),
             "Write": g("write"),
             "Mod Pack": g("modpack"),
             "Partition Explorer": g("partition_explorer"),
@@ -954,6 +955,12 @@ class WebWindow:
         return any(getattr(svc, flag, None)
                    for svc in list(self.tabs)
                    for flag in ("_last_up", "_starting", "_preparing"))
+
+    def on_extract_progress(self, feed, fresh):
+        """The running Extract listed or wrote some files (*fresh*, their
+        rel paths), or ended (``feed.finished``).  PAD-2280: the tabs that
+        can already work on them open, and list them."""
+        self._fan("on_extract_progress", feed, fresh)
 
     def folder_staged(self, folder):
         """Tell the Replace tabs that their picks were just written over

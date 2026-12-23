@@ -14,6 +14,7 @@ derive every sound's keystream, then decode/re-encode.
 import os
 import shutil
 import tempfile
+import time
 import re
 
 from ...core.checksums import generate_checksums
@@ -400,15 +401,15 @@ class SternExtractPipeline(BasePipeline):
         ("rebuild", "Making the original card again", 60),
         ("detect", "Detecting the card", 2),
         ("image_bin", "Reading image.bin", 5),
-        ("video", "Videos", 18),
+        ("codec", "Starting the sound engine", 3),
+        ("derive", "Codec parameters", 2),
+        ("names", "Sound names and requests", 10),
+        ("text", "Display text", 5),
         ("pictures", "Pictures", 5),
         ("textures", "Scene textures", 15),
         ("radium", "Radium pictures", 20),
         ("spine", "Animation rigs", 1),
-        ("text", "Display text", 5),
-        ("codec", "Starting the sound engine", 3),
-        ("derive", "Codec parameters", 2),
-        ("names", "Sound names and requests", 10),
+        ("video", "Videos", 18),
         ("sounds", "Sounds", 100),
         ("music_modes", "Music mode files", 280),
         ("songs", "Music banks", 5),
@@ -530,7 +531,7 @@ class SternExtractPipeline(BasePipeline):
 
         _require_engine()
         os.makedirs(self.output_dir, exist_ok=True)
-        # extract_all drives phases 2 (Extract video) and 3 (Decode audio).
+        # extract_all drives phases 2-4 (images / video / audio).
         flags = _category_flags(self.extract_categories)
         n = engine.extract_all(
             self.input_path, parts, self.output_dir,
@@ -538,7 +539,7 @@ class SternExtractPipeline(BasePipeline):
             phase=self._set_phase, log_line=self._log_line,
             label=display_for_key(key, self.input_path),
             duration_names=self.duration_names, step=self.plan.step,
-            skip=self.plan.skip, **flags)
+            skip=self.plan.skip, feed=self.feed, **flags)
         # extract_all returns promptly on cancel (it checks between every phase
         # and per decoded sound).  Stop here instead of grinding through the
         # checksum pass and reporting success on a run the user aborted.
@@ -562,6 +563,7 @@ class SternExtractPipeline(BasePipeline):
         engine.longer_sounds_from_card(self.output_dir, self._log)
         self.plan.step("readback")
         _read_back(self.input_path, self.output_dir, flags, self._log)
+        self.feed.picks_restored()
         return _extract_summary(n, self.output_dir, flags)
 
 
@@ -874,6 +876,9 @@ class SternWritePipeline(BasePipeline):
                         "out (%s)") % ", ".join(had_modes))
         ssh_note = wifi_note = buttons_note = bluetooth_note = insider_note = ''
         if extras_on:
+            # PAD-2275: a canceled build left no card here; without this the marker below was
+            # written beside it, and the next build there had to be a whole one
+            self._check_cancel()
             self.plan.step("extras")
             marker = str(ssh_card.pending_marker(self.output_path))
             step = 'Remote access'
@@ -1013,7 +1018,7 @@ class SternDirectSsdExtractPipeline(BasePipeline):
 
         self._set_phase(1)  # Locate partitions
         os.makedirs(self.output_dir, exist_ok=True)
-        # extract_all drives phases 2-5 (video / images / audio / checksums);
+        # extract_all drives phases 2-5 (images / video / audio / checksums);
         # open_disk points the reader at the raw card.
         flags = _category_flags(self.extract_categories)
         n = engine.extract_all(
@@ -1022,7 +1027,7 @@ class SternDirectSsdExtractPipeline(BasePipeline):
             cancel=lambda: self._cancelled, phase=self._set_phase,
             open_disk=lambda: RawDeviceFile(self.device_path, writable=False),
             log_line=self._log_line,
-            duration_names=self.duration_names, **flags)
+            duration_names=self.duration_names, feed=self.feed, **flags)
         self._check_cancel()   # don't run checksums on a cancelled extract
 
         self._set_phase(5)  # Checksums
@@ -1037,6 +1042,7 @@ class SternDirectSsdExtractPipeline(BasePipeline):
         self._check_cancel()
         _read_back(self.device_path, self.output_dir, flags, self._log, parts=parts,
                    open_disk=lambda: RawDeviceFile(self.device_path, writable=False))
+        self.feed.picks_restored()
         self._done(True, _extract_summary(n, self.output_dir, flags,
                                           source=" from the SD card"))
 
@@ -1361,8 +1367,8 @@ class Spike1ExtractPipeline(BasePipeline):
     """Decode every sound in a Spike 1 card image (.iso) to a per-sound WAV,
     and every DMD picture, font glyph and animation frame to a PNG."""
 
-    PHASES = ("Detect", "Locate partitions", "Decode audio",
-              "Decode pictures", "Checksums")
+    PHASES = ("Detect", "Locate partitions", "Decode pictures",
+              "Decode audio", "Checksums")
 
     def __init__(self, input_path, output_dir,
                  log_cb, phase_cb, progress_cb, done_cb,
@@ -1414,7 +1420,7 @@ class Spike1ExtractPipeline(BasePipeline):
                 phase=self._set_phase,
                 duration_names=self.duration_names,
                 do_text=flags["do_text"],
-                do_images=flags["do_images"])
+                do_images=flags["do_images"], feed=self.feed)
         except spike1.Spike1Error as e:
             raise PipelineError("Decode audio", str(e))
         self._check_cancel()
@@ -1661,7 +1667,7 @@ class SamExtractPipeline(BasePipeline):
                 self.input_path, self.output_dir, log=log,
                 progress=self._progress,
                 cancel=lambda: self._cancelled,
-                duration_names=self.duration_names)
+                duration_names=self.duration_names, feed=self.feed)
         except sam_audio.SamAudioCancelled:
             self._cancelled = True
             self._check_cancel()   # raises PipelineError("Cancelled", ...)
@@ -1701,8 +1707,11 @@ class SamExtractPipeline(BasePipeline):
         result["text"] = 0
         if data is not None:
             from . import sam_text
+            since = time.time()
             result["text"] = sam_text.extract_text(data, self.output_dir,
                                                    log)
+            self.feed.landed_tree("text", final=True, since=since)
+            self.feed.kind_done("text")
         return result
 
     def _run(self):
@@ -1756,6 +1765,10 @@ class SamExtractPlusCapturePipeline(BasePipeline):
         sounds = SamExtractPipeline(
             self.input_path, self.output_dir, self._log, self._set_phase,
             self._progress, lambda ok, msg: None)
+        # the capture draws more pictures and clips after these: their tabs
+        # open at its end
+        self.feed.hold("images", "video")
+        sounds.set_feed(self.feed)
         self._inner = sounds
         result = sounds._extract()
         self._inner = None

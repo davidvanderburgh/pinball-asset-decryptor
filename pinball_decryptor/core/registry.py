@@ -1206,6 +1206,19 @@ class Manufacturer(ABC):
         tab shows no Requests column. Called off the UI thread."""
         return None
 
+    def asset_modes(self, assets_dir, rels, cancel=None):
+        """Which of the game's own modes use each of the project's sounds and
+        clips *rels* (PAD-2288, the Retheme map): ``{"modes": {rel: [mode]},
+        "labels": {mode: name}, "unused": {rels the game never plays},
+        "note": why there is nothing}``, or ``None`` (the default) when this
+        plugin cannot say.  Called off the UI thread."""
+        return None
+
+    def mode_name(self, mode):
+        """The name of one of :meth:`asset_modes`' modes, or of a mode a line
+        of text is marked with."""
+        return mode
+
     def sound_request_why(self, assets_dir):
         """Why :meth:`sound_request_uses` has no map for a project that could
         have one (PAD-635), for the Audio tab to say; ``""`` (the default)

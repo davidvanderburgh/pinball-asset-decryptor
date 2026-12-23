@@ -119,6 +119,8 @@ DoomWalrus666 asked for a Mind Control ability, allies, and a tournament as a su
   operator row BATTLE ALLIES (`battleallies.cfg`, On by default).
 - Tournament: a step of the battle's start menu entry (round 20, `pm_challenge_version`): Action opens NORMAL /
   TOURNAMENT, Action takes one, Start alone is NORMAL. No Action button known: an entry of its own, BATTLE TOURNAMENT.
+  Placed on the start menu map (PR #104): an entry of its own where the map puts it, with lengths if it has them, and
+  no step. Left in Not used: the step.
   Each player picks 3 fighters in order and uses one per round; health is full each round; more rounds won wins,
   then more health left over the rounds. The combo winner gets a power head start instead of health. It ends early
   when the lead can't be caught. Author tick box Tournament (off by default), operator row BATTLE TOURNAMENT

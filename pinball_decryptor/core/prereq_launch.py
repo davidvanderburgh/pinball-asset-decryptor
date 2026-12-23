@@ -51,7 +51,9 @@ def installer_args(script, marker, wsl_only=False):
 # So the button now does the ONE step this PC is missing:
 #
 #   ROUTE_WSL      WSL itself is off.  Switch it on and nothing else (the
-#                  script's -WslOnly), then one restart.
+#                  script's -WslOnly), then one restart.  Also when WSL is
+#                  there and something Windows runs it on is off: the Virtual
+#                  Machine Platform or the hypervisor.
 #   ROUTE_RUNTIME  WSL is on and the app's own Linux is not here (or is out of
 #                  date).  Install it, in the app, with a progress bar.
 #   ROUTE_SCRIPT   Everything else, exactly as before: only Windows-side tools
@@ -71,7 +73,7 @@ ROUTE_RESTART = "restart"
 
 
 def pick_route(wsl_rows_missing, wsl_ok, runtime_state, restart_pending=False,
-               vm_off=False):
+               vm_off=False, hypervisor_off=False):
     """Which install Install Missing starts on Windows.
 
     *wsl_rows_missing*: did any missing prerequisite probe inside WSL.
@@ -82,12 +84,16 @@ def pick_route(wsl_rows_missing, wsl_ok, runtime_state, restart_pending=False,
     service).  ``wsl --status`` still answers 0 then, so WSL read as on and
     PAD-1564 was handed a 414 MB runtime that could not import: switching
     the feature on is the step, the same -WslOnly one.
+    *hypervisor_off*: Windows runs without its hypervisor (PAD-2316).  The
+    same step again, and whatever Linux is installed: none of them starts.
 
     Only ``absent`` and ``stale`` runtimes are installable: ``ready`` has its
     tools already (a red row there is the app's fault, said elsewhere),
     ``foreign`` is somebody else's distro, ``unknown`` is a WSL that did not
     answer, and the rest mean this build has no image to install.
     """
+    if wsl_rows_missing and hypervisor_off and not restart_pending:
+        return ROUTE_WSL
     if not wsl_rows_missing or runtime_state not in ("absent", "stale"):
         return ROUTE_SCRIPT
     if vm_off:
@@ -99,12 +105,38 @@ def pick_route(wsl_rows_missing, wsl_ok, runtime_state, restart_pending=False,
     return ROUTE_SCRIPT
 
 
-def wsl_setup_text(rows, vm_off=False):
+def _need_it(rows):
+    """", and debugfs and pigz run on it"; nothing when the one missing row
+    is WSL2 itself, as on Stern."""
+    if [r.upper() for r in rows] == ["WSL2"]:
+        return ""
+    return ", and %s %s on it" % (_names(rows),
+                                  "runs" if len(rows) == 1 else "run")
+
+
+def wsl_setup_text(rows, vm_off=False, hypervisor_off=False, tried=False,
+                   has_linux=False):
     """The question before ROUTE_WSL; *rows* names what is waiting on it.
     *vm_off*: WSL is installed but the Virtual Machine Platform is off
     (PAD-1564), so "not set up" would read as wrong to someone who can see
-    WSL in his Start menu."""
-    if vm_off:
+    WSL in his Start menu.
+    *hypervisor_off*: Windows' hypervisor is off (PAD-2316); *tried*: this
+    step already switched it on and Windows has restarted since.
+    *has_linux*: the app's own Linux is installed and only cannot start."""
+    if hypervisor_off and tried:
+        return ("Windows' hypervisor, which WSL2 runs on, still did not "
+                "start after the restart%s.\n\n"
+                "Check why now? Windows asks for administrator permission, "
+                "and a window shows the reason Windows recorded and what to "
+                "check." % _need_it(rows))
+    if hypervisor_off:
+        what = ("WSL2 is installed on this PC, but Windows' hypervisor, "
+                "which WSL2 runs on, is switched off")
+        step = ("Switch it on now? Windows asks for administrator "
+                "permission and then needs one restart. Virtualization is "
+                "already on in the BIOS. Older versions of other virtual "
+                "machine apps can run slower with it on.")
+    elif vm_off:
         what = ("WSL is installed on this PC, but Windows' Virtual Machine "
                 "Platform feature, which WSL2 runs on, is switched off")
         step = ("Switch it on now? Windows asks for administrator "
@@ -115,12 +147,12 @@ def wsl_setup_text(rows, vm_off=False):
         step = ("Set it up now? Windows asks for administrator permission, "
                 "installs WSL2 in a window of its own (a few minutes) and "
                 "then usually needs one restart.")
-    return ("%s, and %s %s on it.\n\n%s\n\n"
-            "After the restart, click Install Missing again: it installs "
-            "the app's own Linux, with every tool already in it. You do not "
-            "need to install Ubuntu or anything else yourself."
-            % (what, _names(rows), "runs" if len(rows) == 1 else "run",
-               step))
+    after = ("After the restart, the app's own Linux starts again. Nothing "
+             "has to be installed again." if has_linux else
+             "After the restart, click Install Missing again: it installs "
+             "the app's own Linux, with every tool already in it. You do not "
+             "need to install Ubuntu or anything else yourself.")
+    return "%s%s.\n\n%s\n\n%s" % (what, _need_it(rows), step, after)
 
 
 def runtime_text(rows, size_mb, stale=False):

@@ -485,6 +485,9 @@ def _probe_wsl(cmd: str) -> Tuple[bool, str, str]:
         # sent to reinstall Ubuntu over the latter).
         if _virtualization_disabled():
             msg, hint = _diagnose_virtualization_off()
+        elif _hypervisor_off():
+            # wsl.exe's own error for this one blames the feature or the BIOS
+            msg, hint = _diagnose_hypervisor_off()
         elif vm_platform_error(err) or _vm_platform_off():
             msg, hint = _diagnose_vm_platform_off()
         elif wsl_rescue.is_stuck(full_err):
@@ -972,6 +975,24 @@ def _wsl_restart_pending() -> bool:
     return bool(boot_id) and marker == boot_id
 
 
+def _wsl_restart_done_for() -> str:
+    """What the installer set up before the LAST Windows restart: the marker's
+    second line ("features", "features-direct", "hypervisor"), "features" for
+    the one-line marker of older releases.  "" when there is no marker, the
+    restart is still due, or this boot is not known.  Whoever asks has just
+    found the thing still off, so the restart did not help (PAD-2316)."""
+    try:
+        with open(_RESTART_MARKER, encoding="utf-8-sig") as f:
+            marker = f.readline().strip()
+            what = f.readline().strip()
+    except OSError:
+        return ""
+    boot_id = _current_boot_session_id()
+    if not marker or not boot_id or marker == boot_id:
+        return ""
+    return what or "features"
+
+
 def _wsl_status_ok() -> Optional[bool]:
     """True when the WSL framework itself is installed and answering
     (``wsl --status`` exits 0 even with zero distros registered); None when
@@ -994,7 +1015,32 @@ def _wsl_status_ok() -> Optional[bool]:
 # through the BIOS/UEFI setup screen and a reboot), so one PowerShell spawn
 # per session is enough — _diagnose_wsl_unusable runs once per failing probe
 # and a 5-probe manufacturer would otherwise pay ~1 s each.
-_virt_disabled_cache: Optional[bool] = None
+_virt_facts_cache: Optional[List[str]] = None
+
+
+def _virt_facts() -> List[str]:
+    """["false", "true"] = no hypervisor running, virtualization on in the
+    firmware.  [] when Windows would not say."""
+    global _virt_facts_cache
+    if _virt_facts_cache is None:
+        try:
+            result = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                 "(Get-CimInstance Win32_ComputerSystem).HypervisorPresent;"
+                 "@(Get-CimInstance Win32_Processor)[0]"
+                 ".VirtualizationFirmwareEnabled"],
+                capture_output=True,
+                text=True,
+                timeout=PROBE_TIMEOUT,
+                creationflags=_CREATE_FLAGS,
+            )
+            _virt_facts_cache = ([ln.strip().lower()
+                                  for ln in (result.stdout or "").splitlines()
+                                  if ln.strip()]
+                                 if result.returncode == 0 else [])
+        except (subprocess.TimeoutExpired, OSError):
+            _virt_facts_cache = []
+    return _virt_facts_cache
 
 
 def _virtualization_disabled() -> bool:
@@ -1009,27 +1055,20 @@ def _virtualization_disabled() -> bool:
     the problem.  Any query failure means "don't know", never "disabled"
     — a wrong "enable it in your BIOS" on a healthy machine would be
     worse than the generic hint."""
-    global _virt_disabled_cache
-    if _virt_disabled_cache is None:
-        try:
-            result = subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                 "(Get-CimInstance Win32_ComputerSystem).HypervisorPresent;"
-                 "@(Get-CimInstance Win32_Processor)[0]"
-                 ".VirtualizationFirmwareEnabled"],
-                capture_output=True,
-                text=True,
-                timeout=PROBE_TIMEOUT,
-                creationflags=_CREATE_FLAGS,
-            )
-            lines = [ln.strip().lower()
-                     for ln in (result.stdout or "").splitlines()
-                     if ln.strip()]
-            _virt_disabled_cache = (result.returncode == 0
-                                    and lines == ["false", "false"])
-        except (subprocess.TimeoutExpired, OSError):
-            _virt_disabled_cache = False
-    return _virt_disabled_cache
+    return _virt_facts() == ["false", "false"]
+
+
+def _hypervisor_off() -> bool:
+    """True when virtualization is on in the firmware and the Virtual Machine
+    Platform is on, yet Windows runs without its hypervisor (PAD-2316).
+
+    That is a Windows start-up setting, which guides for other virtual machine
+    apps, Android emulators and games have people switch off.  Every other
+    check then reads as fine, so "restart" and "install" were offered for
+    ever.  Anything Windows would not say is "don't know", never "off"."""
+    if sys.platform != "win32":
+        return False
+    return _virt_facts() == ["false", "true"] and not _vm_platform_off()
 
 
 #: wsl.exe's own words for "Windows' Virtual Machine Platform is off".  The
@@ -1055,7 +1094,8 @@ def vm_platform_error(text: str) -> bool:
 
 
 def _vm_platform_off() -> bool:
-    """True only when Windows has no Host Compute Service at all.
+    """True only when Windows has no Host Compute Service at all, or says
+    outright that the feature is off.
 
     WSL 2 starts every Linux through ``vmcompute``, the service the Virtual
     Machine Platform feature (or Hyper-V) installs.  With the feature off the
@@ -1067,6 +1107,10 @@ def _vm_platform_off() -> bool:
     the Windows language (sc.exe exits 1060 for it), and querying it needs
     no administrator.  Anything else - a stopped service, a failed query -
     is "don't know", never "off".
+
+    Hyper-V brings the same service while the feature WSL 2 asks for is still
+    off, so with the service there Windows is asked for the feature itself
+    (InstallState 2 = off, 3 = not there; readable without administrator).
     """
     global _vm_platform_off_cache
     if sys.platform != "win32":
@@ -1079,6 +1123,17 @@ def _vm_platform_off() -> bool:
                 timeout=PROBE_TIMEOUT,
                 creationflags=_CREATE_FLAGS,
             ).returncode == _ERROR_SERVICE_DOES_NOT_EXIST
+            if not _vm_platform_off_cache:
+                _vm_platform_off_cache = (subprocess.run(
+                    ["powershell", "-NoProfile", "-NonInteractive",
+                     "-Command",
+                     "(Get-CimInstance Win32_OptionalFeature -Filter "
+                     "\"Name='VirtualMachinePlatform'\").InstallState"],
+                    capture_output=True,
+                    text=True,
+                    timeout=PROBE_TIMEOUT,
+                    creationflags=_CREATE_FLAGS,
+                ).stdout or "").strip() in ("2", "3")
         except (subprocess.TimeoutExpired, OSError):
             _vm_platform_off_cache = False
     return _vm_platform_off_cache
@@ -1093,6 +1148,8 @@ def vm_platform_reason() -> str:
         msg, hint = _diagnose_virtualization_off()
     elif _vm_platform_off():
         msg, hint = _diagnose_vm_platform_off()
+    elif _hypervisor_off():
+        msg, hint = _diagnose_hypervisor_off()
     else:
         return ""
     return "%s %s" % (msg, hint)
@@ -1121,6 +1178,14 @@ def _diagnose_vm_platform_off() -> Tuple[str, str]:
                 "Restart Windows (use Restart; with Fast Startup, Shut down "
                 "is not a restart), then click 'Install Missing' above the "
                 "tabs to finish.")
+    if _wsl_restart_done_for().startswith("features"):
+        return ("WSL2 was set up and Windows has restarted, but Windows' "
+                "Virtual Machine Platform feature, which WSL2 runs on, is "
+                "still switched off.",
+                "Finish every update in Settings > Windows Update and restart "
+                "Windows, then click 'Install Missing' above the tabs: it "
+                "switches the feature on another way and says what is wrong "
+                "if Windows will not keep it on.")
     return ("WSL is installed, but Windows' Virtual Machine Platform feature "
             "is switched off, so WSL 2 cannot start any Linux at all. "
             "Nothing is wrong with the distro or with any package.",
@@ -1128,10 +1193,31 @@ def _diagnose_vm_platform_off() -> Tuple[str, str]:
             "on (Windows asks for administrator permission) and then needs "
             "one Windows restart. By hand it is the same step: "
             "'wsl --install --no-distribution' in an administrator "
-            "PowerShell window, then restart. If it still says this after "
-            "the restart, hardware virtualization is off in the BIOS/UEFI "
-            "setup (Intel VT-x, AMD-V, SVM Mode or Virtualization "
-            "Technology): switch it on there.")
+            "PowerShell window, then restart.")
+
+
+def _diagnose_hypervisor_off() -> Tuple[str, str]:
+    """(message, hint) for _hypervisor_off (PAD-2316)."""
+    if _wsl_restart_pending():
+        return ("Windows is set to start its hypervisor, which WSL2 runs on, "
+                "but has not been restarted since.",
+                "Restart Windows (use Restart; with Fast Startup, Shut down "
+                "is not a restart), then click 'Install Missing' above the "
+                "tabs to finish.")
+    if _wsl_restart_done_for() == "hypervisor":
+        return ("WSL2 cannot start: Windows' hypervisor, which WSL2 runs on, "
+                "still did not start after it was switched on and Windows "
+                "was restarted. Something else on this PC is stopping it.",
+                "Update the BIOS and check that virtualization is still on "
+                "there, and update or remove other virtual machine apps and "
+                "Android emulators. Then restart Windows. 'Install Missing' "
+                "above the tabs shows the reason Windows recorded.")
+    return ("WSL2 cannot start: Windows' hypervisor, which WSL2 runs on, is "
+            "switched off. Virtualization is on in the BIOS, so nothing "
+            "needs changing there.",
+            "Click 'Install Missing' above the tabs: it switches the "
+            "hypervisor on (Windows asks for administrator permission) and "
+            "then needs one Windows restart.")
 
 
 def _diagnose_wsl_unusable() -> Tuple[str, str]:
@@ -1160,6 +1246,10 @@ def _diagnose_wsl_unusable() -> Tuple[str, str]:
     # wsl --status answers 0 with the feature WSL 2 runs on switched off
     # (PAD-1564), so "WSL is enabled" needs the service that feature brings.
     if status and _vm_platform_off():
+        return _diagnose_vm_platform_off()
+    if status and _hypervisor_off():
+        return _diagnose_hypervisor_off()
+    if not status and _wsl_restart_done_for() and _vm_platform_off():
         return _diagnose_vm_platform_off()
     # PAD-1103: where this build carries the app's own Linux, Install Missing
     # installs THAT (core.prereq_launch.pick_route), not an Ubuntu of one

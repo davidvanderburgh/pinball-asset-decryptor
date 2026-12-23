@@ -23,9 +23,11 @@ THE PROJECT'S SIDECAR (``.staged_changes.json`` :data:`STAGED_KEY`)::
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import struct
+import types
 
 #: the project sidecar's key
 STAGED_KEY = "scene_variants"
@@ -43,6 +45,8 @@ SYMBOLS = ("fopen64", "eglSwapBuffers")
 DEFAULT_NAMES = ("Standard",)
 
 _R_ARM_JUMP_SLOT = 22
+#: a variant's file, as :func:`file_name` names it
+FILE_NAME_RE = re.compile(r"^scn_[0-9a-f]{12}_\d+\.radium$")
 _SCENE_RE = re.compile(r"/([0-9a-f]{40})/scene\.radium$")
 
 
@@ -192,8 +196,7 @@ def theme_falls_back(project, n, rel, picks=None):
     (that was tuned for another picture). *picks*: :func:`set_pictures` read once by a caller with many."""
     if int(n) < 2:
         return False
-    picks = set_pictures(project, n) if picks is None else picks
-    return rel not in picks
+    return not _has_pick(project, n, rel) if picks is None else rel not in picks
 
 
 def theme_colour(project, n, rel, side=None, settings=None, picks=None):
@@ -224,14 +227,14 @@ def theme_pictures(project, n, bake=True):
         return {}
     side = staged_changes.peek(project) or {}
     settings = cp.asset_settings(project)
-    rels = set(set_pictures(project, n)) | set(theme_colour_rels(side).get(int(n)) or ())
     picks = set_pictures(project, n)
+    rels = set(picks) | set(theme_colour_rels(side).get(int(n)) or ())
     out = {}
     for rel in rels:
         if not rel.startswith("images/"):
             continue
         path = picks.get(rel) or theme1_source(project, rel)
-        on, prof = theme_colour(project, n, rel, side, settings)
+        on, prof = theme_colour(project, n, rel, side, settings, picks)
         colour = prof if (bake and on and prof is not None and not prof.is_identity()) else None
         # Simon (2026-11-20): Keep size per theme - drawn at its own size where the theme keeps it
         out[rel[len("images/"):]] = {"path": path if os.path.isfile(path) else None,
@@ -381,7 +384,7 @@ def music_modes(project):
 
 def music_of(project, n):
     """The music mode theme *n* plays, 0 for none (the MUSIC MODE row as it is)."""
-    _side, raw = _raw(project)
+    raw = _peek_raw(project)
     return theme_music(raw).get(int(n), 0)
 
 
@@ -455,13 +458,30 @@ def _raw(project):
     return side, (dict(raw) if isinstance(raw, dict) else {})
 
 
+def _peek_raw(project):
+    """The themes' record, shared and only to be read: no copy of the sidecar is made (PAD-2312: a look-up for each of
+    a theme's pictures copied the whole of it each time, and one click with theme 2 shown took minutes)."""
+    from ...core import staged_changes
+    try:
+        raw = (staged_changes.peek(project) or {}).get(STAGED_KEY)
+    except Exception:                                   # noqa: BLE001 - an unreadable sidecar: none
+        raw = None
+    return raw if isinstance(raw, dict) else {}
+
+
+def _has_pick(project, n, rel):
+    """Is *rel* in :func:`set_pictures`? One look-up, for a caller asking about one picture."""
+    path = ((_peek_raw(project).get("images") or {}).get(str(int(n))) or {}).get(rel) if project else None
+    return bool(path) and isinstance(path, str) and isinstance(rel, str)
+
+
 def _put(project, side, raw):
     from ...core import staged_changes
     names = raw.get("names") or []
     if len(names) <= 1 and names in ([], list(DEFAULT_NAMES)) and not raw.get("scenes") and not raw.get("images") \
             and not raw.get("force") and not raw.get("on") and not raw.get("keep") and not raw.get("music") \
             and not raw.get("video_on") and not raw.get("clips") and not raw.get("place") \
-            and not raw.get("looks"):
+            and not raw.get("fit") and not raw.get("looks"):
         side.pop(STAGED_KEY, None)                      # one set of the default name and nothing in it: none
     else:
         side[STAGED_KEY] = raw
@@ -475,7 +495,7 @@ def themes_on(project):
     """True when the project shows its themes: switched on, or it has more than one already."""
     if not project:
         return False
-    _side, raw = _raw(project)
+    raw = _peek_raw(project)
     return bool(raw.get("on")) or len(set_names(project)) > 1
 
 
@@ -495,7 +515,7 @@ def set_names(project):
     """The project's sets by name, set 1 first; ``["Standard"]`` when it has made none."""
     if not project:
         return list(DEFAULT_NAMES)
-    _side, raw = _raw(project)
+    raw = _peek_raw(project)
     names = [str(x).strip() for x in (raw.get("names") or ()) if str(x).strip()][:MAX_SETS]
     top = max([int(k) for sets in (raw.get("scenes") or {}).values() if isinstance(sets, dict)
                for k in sets if str(k).isdigit()]
@@ -600,7 +620,7 @@ def _renumber(raw, order):
         raw["clips"] = clips
     else:
         raw.pop("clips", None)
-    for key in ("scene_carried", "place", "looks"):              # PAD-2256
+    for key in ("scene_carried", "place", "fit", "looks"):       # PAD-2256
         got = {str(new_of[int(k)]): v for k, v in (raw.get(key) or {}).items()
                if str(k).isdigit() and new_of.get(int(k), 0) >= 2 and v}
         if got:
@@ -653,7 +673,7 @@ def set_pictures(project, n):
     """``{picture rel: file}`` set *n* gives a picture of its own (empty for set 1 and a set with none)."""
     if not project or int(n) < 2:
         return {}
-    _side, raw = _raw(project)
+    raw = _peek_raw(project)
     picks = (raw.get("images") or {}).get(str(int(n))) or {}
     return {r: p for r, p in picks.items() if isinstance(r, str) and isinstance(p, str) and p}
 
@@ -684,7 +704,7 @@ def set_picture(project, n, rel, path):
         raw.pop("images", None)
     if not path:                                        # back to theme 1's: its Keep size tick goes with it
         _set_keep(raw, n, rel, False)
-    _set_place(raw, n, (rel,), False)                   # PAD-2256: the placing was the picture's before
+    _set_place(raw, n, (rel,), None)                    # PAD-2256: the placing was the picture's before
     _put(project, side, raw)
 
 
@@ -713,7 +733,7 @@ def set_clips(project, n):
     """``{clip rel: file}`` theme *n* plays in place of theme 1's clips (empty for theme 1 and a theme with none)."""
     if not project or int(n) < 2:
         return {}
-    _side, raw = _raw(project)
+    raw = _peek_raw(project)
     return dict(_theme_clips(raw).get(int(n)) or {})
 
 
@@ -721,7 +741,7 @@ def theme_clips(project):
     """``{clip rel: {theme: file}}``: every clip a theme gives a file of its own."""
     if not project:
         return {}
-    _side, raw = _raw(project)
+    raw = _peek_raw(project)
     out = {}
     for n, picks in _theme_clips(raw).items():
         for rel, path in picks.items():
@@ -853,23 +873,27 @@ def put_scene_carried(project, n, data):
 
 
 def _set_place(raw, n, rels, on):
-    """*raw*'s record of theme *n*'s pictures placed pixel for pixel (``image_place_own`` is theme 1's)."""
-    place = dict(raw.get("place") or {})
-    mine = set(place.get(str(n)) or ())
-    mine = mine | set(rels) if on else mine - set(rels)
-    if mine:
-        place[str(n)] = sorted(mine)
-    else:
-        place.pop(str(n), None)
-    if place:
-        raw["place"] = place
-    else:
-        raw.pop("place", None)
+    """*raw*'s record of how theme *n*'s pictures *rels* are placed: pixel for pixel (*on*, ``place``), fitted into
+    the original's box (False, ``fit``), or as theme 1's picture there is (None: no record; ``image_place_own`` is
+    theme 1's). Simon (2026-12-22): a file loaded into a theme says which, and without ``fit`` its pictures took theme
+    1's mark and drew far too big."""
+    for key, add in (("place", on is True), ("fit", on is False)):
+        every = dict(raw.get(key) or {})
+        mine = set(every.get(str(n)) or ())
+        mine = mine | set(rels) if add else mine - set(rels)
+        if mine:
+            every[str(n)] = sorted(mine)
+        else:
+            every.pop(str(n), None)
+        if every:
+            raw[key] = every
+        else:
+            raw.pop(key, None)
 
 
 def load_pictures(project, n, pictures, colours=None):
     """Many of theme *n*'s pictures at once, as a file brings them: *pictures* ``{rel: (file, keep its size, placed
-    pixel for pixel)}``, *colours* ``{rel: {"color": bool or None, "profile": dict or None}}`` (its switch and the
+    pixel for pixel: True, False, or None as theme 1's is)}``, *colours* ``{rel: {"color": bool or None, "profile": dict or None}}`` (its switch and the
     profile of its own; None: no switch of its own any more)."""
     n = int(n)
     names = set_names(project)
@@ -952,11 +976,16 @@ def set_placed(project, n, rels, on):
     _put(project, side, raw)
 
 
-def placed_pictures(project, n):
+def fitted_pictures(project, n):
+    """Theme *n*'s own pictures fitted into the original's box, however theme 1's picture there is placed."""
+    return placed_pictures(project, n, "fit")
+
+
+def placed_pictures(project, n, key="place"):
     """Theme *n*'s own pictures placed pixel for pixel from the original's origin."""
     from ...core import staged_changes
     raw = (staged_changes.peek(project) or {}).get(STAGED_KEY)
-    place = raw.get("place") if isinstance(raw, dict) else None
+    place = raw.get(key) if isinstance(raw, dict) else None
     got = place.get(str(int(n))) if isinstance(place, dict) else None
     return frozenset(r for r in got if isinstance(r, str)) if isinstance(got, list) else frozenset()
 
@@ -979,7 +1008,7 @@ def theme1_keeps(project, rel):
     """Theme 1's Keep size tick for picture *rel* (the Images tab's own)."""
     from ...core import staged_changes
     try:
-        return rel in set(staged_changes.peek(project).get("image_keep_size") or ())
+        return rel in (staged_changes.peek(project).get("image_keep_size") or ())
     except Exception:                                   # noqa: BLE001
         return False
 
@@ -988,11 +1017,10 @@ def keeps_size(project, n, rel, picks=None):
     """Does theme *n*'s picture *rel* keep its own size? Its own tick for a picture it picked, else theme 1's."""
     if int(n) < 2:
         return theme1_keeps(project, rel)
-    picks = set_pictures(project, n) if picks is None else picks
-    if rel not in picks:
+    if not (_has_pick(project, n, rel) if picks is None else rel in picks):
         return theme1_keeps(project, rel)
-    _side, raw = _raw(project)
-    return rel in set((raw.get("keep") or {}).get(str(int(n))) or ())
+    raw = _peek_raw(project)
+    return rel in ((raw.get("keep") or {}).get(str(int(n))) or ())
 
 
 def set_keep_size(project, n, rel, on):
@@ -1100,8 +1128,9 @@ def theme_sources(project, sets, work, log=None):
         return {}
     rows = picture_rows(project)
     os.makedirs(work, exist_ok=True)
-    from ...core import colour_profile as cp, staged_changes
+    from ...core import colour_profile as cp, sharpen, staged_changes
     side = staged_changes.peek(project)
+    ticked = set((side or {}).get("image_sharpen") or ())
     settings = cp.asset_settings(project)
     out = {}
     for n in sorted(set(picks_by_set) | set(colour_by_set)):
@@ -1110,6 +1139,14 @@ def theme_sources(project, sets, work, log=None):
         got = {}
         for rel in sorted(set(own) | set(colour_by_set.get(n) or ())):
             src = own.get(rel) or theme1_source(project, rel)
+            keep = keeps_size(project, n, rel, own)
+            if own.get(rel) and rel in ticked and not keep and rows.get(rel) and os.path.isfile(src):
+                w, h = rows[rel][0][3:5]                # PAD-2290: sharpened before its colours
+                want = sharpen.Want(project, log=lambda line: log(*line))
+                src = want.picture(src, types.SimpleNamespace(width=w, height=h))
+                if want.failed:
+                    log("Themes: theme %d (%s)'s picture for %s was made bigger without the AI sharpening: %s"
+                        % (n, name, rel, want.failed), "warning")
             if rows.get(rel) and os.path.isfile(src):
                 try:
                     on, prof = theme_colour(project, n, rel, side, settings)
@@ -1121,7 +1158,7 @@ def theme_sources(project, sets, work, log=None):
                 except Exception as e:                  # noqa: BLE001
                     log("Themes: theme %d (%s)'s color profile could not be baked into %s (%s); it goes in "
                         "without it." % (n, name, rel, e), "warning")
-            got[rel] = (src, keeps_size(project, n, rel, own))
+            got[rel] = (src, keep)
         if got:
             out[n] = got
     return out
@@ -1132,7 +1169,7 @@ def theme_places(project, n, name, picks, log=None):
     *picks* ``{rel: file}`` go, from the Extract's table; a missing file or a picture in no scene is left out (said)."""
     log = log or (lambda *a, **k: None)
     rows = picture_rows(project)
-    by_card = {}
+    by_card, outside = {}, []
     for rel, src in sorted(picks.items()):
         if not os.path.isfile(src):
             log("Themes: theme %d (%s)'s picture for %s is missing (%s); left out." % (n, name, rel, src),
@@ -1140,11 +1177,16 @@ def theme_places(project, n, name, picks, log=None):
             continue
         places = rows.get(rel)
         if not places:
-            log("Themes: %s is not inside a scene, so theme %d (%s) cannot change it; left out."
-                % (rel, n, name), "warning")
+            if "/glyphs/" not in rel:       # a font's letter goes with the font's own picture
+                outside.append(rel)
             continue
         for card, off, length, pw, ph, fmt in places:
             by_card.setdefault(card, []).append((src, rel, off, length, pw, ph, fmt))
+    if outside:
+        # Simon (2026-12-22): one line, not one for each picture (an older scene file loaded as a theme said 4,400)
+        log("Themes: theme %d (%s) cannot change %d picture(s) that are not inside a scene file, such as animation "
+            "frames. They stay as theme 1 has them: %s%s." % (
+                n, name, len(outside), ", ".join(outside[:3]), " and more" if len(outside) > 3 else ""), "warning")
     return by_card
 
 
@@ -1176,7 +1218,7 @@ def picture_variants(project, sets, base_scene, work, log=None):
             data, done = encode_pictures(base, places, log)
             if not done:
                 continue
-            path = os.path.join(work, "set%d_%s.radium" % (n, scene_id(card)[:12]))
+            path = os.path.join(work, "set%d_%s.radium" % (n, scene_key(card)))
             with open(path, "wb") as f:
                 f.write(data)
             scenes.setdefault(card, {})[n] = {"file": path}
@@ -1196,15 +1238,34 @@ def scene_id(card_path):
     return m.group(1)
 
 
+def scene_key(card_path):
+    """12 hex digits that are this scene's alone: the first 12 of its id, or for a scene inside another scene's folder
+    a digest of both ids. Found 2026-12-22 on Godzilla 1.17: two scenes are on the card twice, once in a folder of
+    their own and once inside another scene's, as different files with one id - and a theme wrote both into one file,
+    so one of the two screens opened the other's scene."""
+    sid = scene_id(card_path)
+    outer = card_path.rsplit("/", 3)[-3] if card_path.count("/") > 2 else ""
+    if re.match(r"^[0-9a-f]{40}$", outer):
+        return hashlib.sha1(("%s/%s" % (outer, sid)).encode("ascii")).hexdigest()[:12]
+    return sid[:12]
+
+
 def file_name(card_path, n):
-    """The variant's file beside the runtime: ``scn_<first 12 of the id>_<set>.radium``."""
-    return "scn_%s_%d.radium" % (scene_id(card_path)[:12], n)
+    """The variant's file: ``scn_<scene_key>_<set>.radium``."""
+    return "scn_%s_%d.radium" % (scene_key(card_path), n)
+
+
+#: Simon (2026-12-22): what stands before a variant's name in scenes.cfg when its file is in the game's own folder on
+#: the games partition, beside image.bin, instead of beside the runtime (scnv_beside_game in the runtime)
+GAME_FOLDER = "@"
 
 
 def tail(card_path):
-    """What the runtime matches the game's path against: from the scene's folder on (``<id>/scene.radium``), so a
-    title folder of another name (a Premium card's ``godzilla_le``) still matches."""
-    return "%s/scene.radium" % scene_id(card_path)
+    """What the runtime matches the game's path against: from the folder the scene's is in on
+    (``demand_loaded/<id>/scene.radium``), so a title folder of another name (a Premium card's ``godzilla_le``) still
+    matches, and a scene with a second copy inside another scene's folder is not taken for it (:func:`scene_key`)."""
+    scene_id(card_path)                                 # refuses what is no scene
+    return "/".join(card_path.strip("/").split("/")[-3:])
 
 
 def variant_source(project, src):
@@ -1266,13 +1327,44 @@ def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=()
     return "\n".join(out) + "\n"
 
 
-def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None, theme=0, arch="arm"):
+def scene_room(project, sets, size_of):
+    """About how many bytes the scene files of *sets*' themes take, before any is built: each scene a theme's pictures
+    or its own scene edits are in, at *size_of* ``(card path)`` its size on the card, with what its pictures kept at
+    their own size add. For the check of the games partition's room (engine._space_check)."""
+    if not sets:
+        return 0
+    rows, total = None, 0
+    for n in range(2, len(sets.get("names") or ()) + 1):
+        picks = dict((sets.get("images") or {}).get(n) or {})
+        rels = set(picks) | set((sets.get("colour") or {}).get(n) or ())
+        cards = set(scene_edits(project, n)) | {c for c, per in (sets.get("scenes") or {}).items() if n in per}
+        if rels and rows is None:
+            rows = picture_rows(project)
+        for rel in rels:
+            places = rows.get(rel) or ()
+            cards.update(p[0] for p in places)
+            if places and rel in picks and keeps_size(project, n, rel, picks):
+                try:
+                    from PIL import Image
+                    with Image.open(picks[rel]) as im:
+                        w, h = im.size
+                    total += sum(max(0, w * h - int(p[2])) for p in places)
+                except Exception:                       # noqa: BLE001 - counted at its place's size
+                    pass
+        total += sum(int(size_of(c) or 0) for c in cards)
+    return total
+
+
+def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None, theme=0, arch="arm", room=None):
     """Write each variant's file and ``scenes.cfg`` under *work*; returns ``(cfg path, [variant paths])``, or
     ``("", [])`` when none could go (each reason logged). *read_card* ``(card path) -> bytes or None`` reads a scene
     off the card being written. *live* IMAGE SET's value, *theme* THEMES' (0: that row is not on the card). Simon
     (2026-12-16): "Image set ... only should apply if we are ONLY changing images" - a theme's video look and music
     need THEMES; IMAGE SET alone carries the pictures.
-    PAD-2144: *arch* ``"a64"`` for a Spike 3 card (no import slots read)."""
+    PAD-2144: *arch* ``"a64"`` for a Spike 3 card (no import slots read).
+    Simon (2026-12-22): *room*, the bytes the system partition has for them: variants that need more are named in
+    ``scenes.cfg`` as files of the game's own folder (:data:`GAME_FOLDER`), where the caller has to put them
+    (:func:`in_game_folder`). None: they go beside the runtime."""
     log = log or (lambda *a, **k: None)
     slots = None
     # parity: Spike 3 cards have no import slots to read
@@ -1343,6 +1435,11 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
     clips = bool(theme and sets.get("clips"))
     if not lines and not music and not looks and not clips:
         return "", []
+    big = sum(os.path.getsize(p) for p in files)
+    if room is not None and big > room:
+        lines = [(card, n, GAME_FOLDER + name) for card, n, name in lines]
+        log("Themes: their %d changed scenes take %d MB, more than the card's system partition can spare, so they go "
+            "in the game's own folder on the games partition." % (len(files), -(-big >> 20)), "info")
     cfg = os.path.join(work, CFG_NAME)
     with open(cfg, "w", encoding="ascii", newline="\n") as f:
         f.write(cfg_text(slots, live, len(sets["names"]), lines, only=only, force=sets.get("force") or 0,
@@ -1359,6 +1456,14 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
             what.append("music mode %d" % music[n])
         log("Themes: %s has %s." % (theme_name(sets, n), " and ".join(what)), "info")
     return cfg, files
+
+
+def in_game_folder(cfg):
+    """Does the ``scenes.cfg`` at *cfg* (:func:`stage`; "" none) name its files in the game's own folder?"""
+    if not cfg:
+        return False
+    with open(cfg, encoding="ascii") as f:
+        return any(ln.startswith("scene\t") and ln.split("\t")[3].startswith(GAME_FOLDER) for ln in f)
 
 
 def _shader_slot(elf):

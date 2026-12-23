@@ -230,6 +230,20 @@ def test_a_failure_and_a_question_do_not_stop_the_rest(rig):
     assert w.asked == []
 
 
+def test_a_half_finished_extract_is_not_built_and_the_rest_go_on(rig):
+    """PAD-2280 refuses a build from an Extract that was stopped; the queue presses Build itself and must too."""
+    from pinball_decryptor.core import extract_feed
+    w = rig
+    open(os.path.join(w.projects[1], extract_feed.MARKER), "w").close()
+    add_all(w)
+    w.call("write.queue_start")
+    finish(w)
+    assert states(w) == ["done", "failed", "done"]
+    assert "Extract the card again first" in w.app.builds.queue.rows[1]["note"]
+    assert [os.path.basename(r["assets"]) for r in Pipe.ran] == ["project0", "project2"]
+    assert w.asked == []
+
+
 def test_the_open_project_and_settings_come_back(rig):
     w = rig
     app = w.app

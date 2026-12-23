@@ -15,6 +15,8 @@ export { Roll } from "./roll.js";
 export { h, html, render, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback, useLanding };
 
 export const cx = (...parts) => parts.filter(Boolean).join(" ");
+// PAD-2280: a row whose file the running Extract has still to write
+export const WAITING_TIP = "Not extracted yet. You can already pick a replacement. Play extracts it next.";
 
 // ---------------------------------------------------------------- icons
 const P = {
@@ -107,6 +109,7 @@ const P = {
   moon: "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z",
   blocks: "M4 4h6v2.5a1.5 1.5 0 0 0 3 0V4h7v7h-2.5a1.5 1.5 0 0 0 0 3H20v6H4v-6h2.5a1.5 1.5 0 0 0 0-3H4z",
   list: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
+  mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7",
   wave: "M2 12h2l2-6 3 12 3-9 2 6 2-3h6",
   music: "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
   image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 8.5h.01",
@@ -122,6 +125,7 @@ const P = {
   more: "M5 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM19 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z",
   // PAD-1549: a place on the playfield (the ring map)
   map: "M12 21s-6.5-5.6-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21zM12 7.3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
+  phone: "M8 2.5h8a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V4A1.5 1.5 0 0 1 8 2.5zM10.5 18.5h3",
   eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
   "eye-off": "M3 3l18 18M10.6 5.1A9.8 9.8 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 4.4-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2",
 };
@@ -205,6 +209,16 @@ function tipBox(text, rich) {
       // Simon (2026-11-19): {text, tone} a line in a colour of its own ("accent" orange, "info" blue) - the Images
       // tab's replacement name says what its own colour means, in that colour
       if (ln && typeof ln === "object" && ln.text != null) { add("tip-l tip-tone-" + (ln.tone || "ink"), ln.text); continue; }
+      // PAD-2310: {dot, say} a line that starts with the coloured dot it is about ("err" red, "warn" amber)
+      if (typeof ln === "object" && ln.dot) {
+        const row = add("tip-row");
+        const d = document.createElement("span");
+        d.className = "tip-dot " + ln.dot;
+        const v = document.createElement("span");
+        v.textContent = ln.say;
+        row.append(d, v);
+        continue;
+      }
       if (typeof ln === "object" && !Array.isArray(ln)) {
         // PAD-369 (DragonRR): a file's color profile, in one color of its own in every tooltip
         const row = add("tip-l tip-cp");
@@ -329,7 +343,7 @@ export function tip(text, opts) {
   if (typeof text === "object") {
     rich = JSON.stringify(text);
     text = [text.head, ...(text.lines || []).map((l) => (Array.isArray(l) ? l.join(": ")
-      : l && typeof l === "object" ? (l.sec != null ? l.sec : l.li != null ? "• " + l.li
+      : l && typeof l === "object" ? (l.sec != null ? l.sec : l.li != null ? "• " + l.li : l.dot ? l.say
         : Array.isArray(l.bar) ? l.bar.map((p) => p.label).filter(Boolean).join(", ")
         : "Color profile: " + l.profile) : l))]
       .filter(Boolean).join("\n");
@@ -988,5 +1002,15 @@ export function fmtClock(sec) {
 export function mediaUrl(path) {
   const t = new URLSearchParams(location.search).get("t") || "";
   return "/media?t=" + encodeURIComponent(t) + "&p=" + encodeURIComponent(path);
+}
+// PAD-2282: a small copy of a picture for a list cell. w, h: the cell's picture in CSS pixels; ver: anything that changes
+// when the file does, where the caller knows it. Asked for at the size the screen draws it (a hi-dpi screen, Zoom),
+// in a few steps so zooming doesn't make a new set each time.
+const THUMB_STEPS = [1, 1.5, 2, 3, 4, 6];
+export function thumbUrl(path, w, h, ver = "") {
+  const px = (window.devicePixelRatio || 1) * (parseFloat(document.documentElement.style.zoom) || 1);
+  const k = THUMB_STEPS.find((x) => x >= px - 0.01) || THUMB_STEPS[THUMB_STEPS.length - 1];
+  return mediaUrl(path).replace("/media?", "/thumb?") + `&w=${Math.ceil(w * k)}&h=${Math.ceil(h * k)}`
+    + (ver ? "&v=" + encodeURIComponent(ver) : "");
 }
 export { call, setField };

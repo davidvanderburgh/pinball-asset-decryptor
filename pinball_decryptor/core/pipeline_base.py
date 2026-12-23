@@ -34,6 +34,10 @@ class BasePipeline:
         # Write calls ``_run`` directly, so its ``_done`` never stops a plan's watchdog on a failure, and its step
         # times would be kept as a whole Write's): it then reports plain progress, as before plans
         self.plan_progress = True
+        # PAD-2280: tells the Replace tabs which files are planned and which have landed while an Extract runs
+        # (core/extract_feed.py).  A do-nothing stand-in until the App wires one via ``set_feed``.
+        from .extract_feed import NO_FEED
+        self.feed = NO_FEED
         # Active progress "band" — a [lo, hi] sub-range of 0..100 that
         # phase-local progress is mapped into, so a multi-phase pipeline
         # drives ONE monotonic 0→100 bar instead of resetting each phase.
@@ -73,6 +77,10 @@ class BasePipeline:
     def set_step_cb(self, cb):
         """Wire the step callback (``cb(step_no, step_of, label, step_pct)``) a :meth:`progress_plan` reports to."""
         self._step_cb = cb
+
+    def set_feed(self, feed):
+        """Wire the run's :class:`core.extract_feed.ExtractFeed`."""
+        self.feed = feed
 
     def progress_plan(self, kind, steps, times="default"):
         """A :class:`core.progress_plan.ProgressPlan` for this run: one bar for the whole run that never goes

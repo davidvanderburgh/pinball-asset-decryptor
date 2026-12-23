@@ -5161,9 +5161,8 @@ class App:
         dropped = plan["totals"]["dropped"]
         if dropped:
             lines.append("")
-            lines.append("%d edit(s) can't transfer (the slot/text no longer "
-                         "exists in the new version) and will be skipped."
-                         % dropped)
+            lines.append("%d edit(s) have no place in the new version and "
+                         "will be skipped." % dropped)
         if dropped or flagged or a["remapped"]:
             lines.append("")
             lines.append("The log behind this dialog names them slot by slot "

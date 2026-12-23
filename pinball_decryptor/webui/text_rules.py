@@ -505,7 +505,8 @@ FILL_IN_NOTE = ("The game fills in each %-code as it plays (%d a number, %s a na
 def fill_in_codes(s):
     """The '%'-codes of game line *s* the game fills in, as the Write checks them
     (:func:`.progtext._fmt_tokens`: the character after each '%')."""
-    return tuple(re.findall(r"%(.|$)", (s or "").replace("\\n", "\n")))
+    from ..core.text_manifest import fill_in_codes as codes
+    return codes((s or "").replace("\\n", "\n"))
 
 
 def fill_in_message(r, new):

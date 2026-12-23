@@ -2212,8 +2212,9 @@ def extract_radium_text(reader, output_dir, log=None, progress=None, cancel=None
             if progress:
                 progress(len(rads), len(rads) + 1,
                          "Scanning the game program for display text")
+            fw_raw = reader.read_file_bytes(fw_node)
             entries = progtext.enumerate_program_strings(
-                reader.read_file_bytes(fw_node), modes=True, ctx=prog_ctx)
+                fw_raw, modes=True, ctx=prog_ctx)
             prog_rows = []
             from ...core import text_manifest as _tm
             for e in entries:
@@ -2221,6 +2222,12 @@ def extract_radium_text(reader, output_dir, log=None, progress=None, cancel=None
         except Exception as e:
             log("Couldn't scan the game program for display text (%s); "
                 "program strings skipped." % e, "warning")
+        try:                             # the game's own translations (PAD-2336)
+            from . import stock_lines
+            if prog_ctx.get("table"):
+                stock_lines.save(output_dir, stock_lines.read(fw_raw, *prog_ctx["table"], shown=prog_ctx.get("shown", ())))
+        except Exception as e:                                  # noqa: BLE001
+            log("Couldn't read the game's own translations (%s)." % e, "info")
         if prog_rows:
             log("Found %d editable game-program string(s) in %s."
                 % (len(prog_rows), fw_path), "info")
@@ -2437,6 +2444,40 @@ def program_text_needs_refresh(assets_dir, rows):
     return rev < text_modes.READ_REV or scenes_rev < SCENES_REV
 
 
+def _project_card(assets_dir, card=None):
+    """``(card, is it the one)``: the card this project came out of (or *card*), with a
+    cheap identity check, as a different image at the same path would answer for the
+    wrong build.  ``(None, False)`` when none is recorded."""
+    import json
+    from ...core.extract_source import SIDE_CAR
+    try:
+        with open(_lp(os.path.join(assets_dir, SIDE_CAR)),
+                  "r", encoding="utf-8") as f:
+            src = json.load(f)
+        want = None if card else src.get("size")
+        card = card or src.get("input_path") or ""
+    except Exception:
+        if not card:
+            return None, False
+        want = None
+    try:
+        return card, bool(card) and os.path.isfile(_lp(card)) and (
+            not want or os.path.getsize(_lp(card)) == want)
+    except OSError:
+        return card, False
+
+
+def project_game_program(assets_dir):
+    """The bytes of the game program on the card this project came out of, or None."""
+    card, ok = _project_card(assets_dir)
+    if not ok:
+        return None
+    parts = _linux_partitions(card)
+    with open(_lp(card), "rb") as disk_f:
+        reader, fw_node, _img = _locate(disk_f, parts)
+        return reader.read_file_bytes(fw_node) if fw_node is not None else None
+
+
 def refresh_program_text_flags(assets_dir, log=None, cancel=None, card=None):
     """Refresh the game-program rows of an existing ``text/strings.tsv`` from
     the card the project was extracted from, and return how many rows were
@@ -2460,11 +2501,9 @@ def refresh_program_text_flags(assets_dir, log=None, cancel=None, card=None):
     unwritable manifest all return 0 without raising.  *card*: read that
     card image instead of the recorded one (the Scenes tab's Re-read from
     card, PAD-539, with the card its caller resolved to this project's)."""
-    import json
     log = log or (lambda *a, **k: None)
     cancel = cancel or (lambda: False)
     from ...core import text_manifest
-    from ...core.extract_source import SIDE_CAR
 
     try:
         rows = text_manifest.load(assets_dir)
@@ -2475,23 +2514,9 @@ def refresh_program_text_flags(assets_dir, log=None, cancel=None, card=None):
     if not prog or cancel():
         return 0
 
-    # The card this project came out of, and a cheap identity check: a
-    # different image at the same path would answer for the wrong build.
-    try:
-        with open(_lp(os.path.join(assets_dir, SIDE_CAR)),
-                  "r", encoding="utf-8") as f:
-            src = json.load(f)
-        want = None if card else src.get("size")
-        card = card or src.get("input_path") or ""
-    except Exception:
-        if not card:
-            return 0
-        want = None
-    try:
-        ok = bool(card) and os.path.isfile(_lp(card)) and (
-            not want or os.path.getsize(_lp(card)) == want)
-    except OSError:
-        ok = False
+    card, ok = _project_card(assets_dir, card)
+    if card is None:
+        return 0
     if not ok:
         log("The card image this project was extracted from isn't where it "
             "was (%s), so the game program's exact text limits couldn't be "

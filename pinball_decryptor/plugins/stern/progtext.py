@@ -15,8 +15,10 @@ Two structures matter (validated on Godzilla 1.15 Pro):
   radium patch there is no visible space padding).
 
 * **Name groups with interior pointers** — the UI references strings through
-  groups of five identical ``char*`` (one per UI language, all pointing at the
-  same English text; the same shape :mod:`.spike2.sfx_names` mines).  Some
+  groups of five ``char*``, one per UI language (the same shape
+  :mod:`.spike2.sfx_names` mines).  Most point all five at the English text;
+  some hundreds of the numbered lines point at a translation instead
+  (:mod:`.stock_lines`).  Some
   groups point INTO a longer string: Godzilla shows the bare battle name via
   ``"GODZILLA VS EBIRAH" + 12`` — ``"GODZILLA VS "`` is exactly 12 bytes, so
   there is no standalone ``EBIRAH`` string at all.  Those tails are surfaced
@@ -67,6 +69,7 @@ partially applied.
 import re
 import struct
 
+from ...core import text_manifest
 from . import progreloc
 from .radium import _has_letter, _is_identifier_like
 
@@ -121,8 +124,9 @@ def decode_text(s):
 def _fmt_tokens(s):
     """The '%'-token fingerprint of *s* — the characters following each '%'
     (``$`` for a trailing one).  A replacement must keep this identical so a
-    printf-style consumer keeps its arguments lined up."""
-    return tuple(re.findall(r"%(.|$)", s))
+    printf-style consumer keeps its arguments lined up.  A plural's own endings are wording
+    (:func:`..core.text_manifest.fill_in_codes`)."""
+    return text_manifest.fill_in_codes(s)
 
 
 def is_display_string(s):
@@ -265,7 +269,8 @@ def enumerate_program_strings(raw, modes=False, ctx=None):
     which leaves every other line of the text as it is.  *ctx*, a dict when
     given, gets ``scenes`` and ``boxes``: the screens each mode names and
     the text boxes it names with them (:func:`.text_modes.mode_scenes`,
-    PAD-485), and ``paths``, every node path the program points at
+    PAD-485), ``shown``, the texts a name group points at (one pointer a
+    language: words the game shows, PAD-2336), and ``paths``, every node path the program points at
     (:func:`.text_modes.node_refs`, PAD-513).
 
     ``budget`` is the byte length a replacement must fit: :data:`MAX_EDIT_LEN`
@@ -296,6 +301,8 @@ def enumerate_program_strings(raw, modes=False, ctx=None):
                  "tail_of": None, "growable": n > 0, "refs": n}
             seen[text] = r
             rows.append(r)
+        if ctx is not None and any(c["kind"] == progreloc.KIND_GROUP for c in census.get(off, ())):
+            ctx.setdefault("shown", set()).add(text)
         else:
             # A duplicate span of the same text: an edit patches every copy,
             # so the row is growable only when each copy can be repointed.
@@ -337,6 +344,7 @@ def _with_mode_rows(raw, spans, census, rows, ctx=None):
     from . import text_modes
     reading = text_modes.read(raw, spans, census)
     if ctx is not None:
+        ctx["table"] = (getattr(reading, "table_va", 0), getattr(reading, "count", 0))
         ctx["scenes"] = dict(getattr(reading, "scenes", None) or {})
         ctx["boxes"] = dict(getattr(reading, "boxes", None) or {})
         ctx["paths"] = list(getattr(reading, "paths", None) or ())

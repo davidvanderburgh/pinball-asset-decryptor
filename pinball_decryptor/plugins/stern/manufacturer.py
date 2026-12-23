@@ -494,6 +494,8 @@ class SternManufacturer(Manufacturer):
         write=True,
         modpack=True,
         direct_ssd=True,
+        # PAD-2336: Translate, on the Text and Audio tabs (the game in your language).
+        translate=True,
         # Spike 2 is the era whose Emulate tab is wired: an armhf Linux ELF
         # under qemu-user with every peripheral replaced by an LD_PRELOAD
         # shim.  Spike 1 now has a rig too (tools/spike1_emu, see
@@ -854,6 +856,26 @@ class SternManufacturer(Manufacturer):
             return False
         from . import sam_text
         return sam_text.ensure_manifest(assets_dir, log_cb)
+
+    def stock_translations(self, assets_dir, lang):
+        """PAD-2336: the lines the game itself holds in *lang* (stock_lines.py)."""
+        # parity: PAD-2336 (only the Spike 2 game program's line table is read so far)
+        if self._era != "spike2":
+            return {}
+        from . import stock_lines
+        return stock_lines.stock_lines(assets_dir, lang)
+
+    def text_fitter(self, assets_dir):
+        """PAD-2336: measures lines in the scenes' own boxes and fonts (text_fit.py)."""
+        # parity: PAD-2336 (Translate is on Spike 2 first; Spike 3's scenes can use the same measuring)
+        if self._era != "spike2":
+            return None
+        from . import text_fit
+        return text_fit.Fitter(assets_dir)
+
+    def set_text_size(self, assets_dir, path, original, percent):
+        from . import text_layout
+        text_layout.set_layout(assets_dir, path, original, size=percent)
 
     @property
     def capabilities(self):

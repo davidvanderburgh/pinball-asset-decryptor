@@ -44,6 +44,14 @@ if __name__ == "__main__":
         from pinball_decryptor.core.voice_tts import worker_main
         sys.exit(worker_main(sys.argv[2:]))
 
+    if sys.argv[1:2] == ["--translate-worker"]:         # PAD-2336: Translate's words
+        from pinball_decryptor.core.translate_model import worker_main
+        sys.exit(worker_main(sys.argv[2:]))
+
+    if sys.argv[1:2] == ["--voice-world-worker"]:       # PAD-2336: Translate's voice
+        from pinball_decryptor.core.voice_world import worker_main
+        sys.exit(worker_main(sys.argv[2:]))
+
     if sys.argv[1:2] == ["--voice-groups-worker"]:      # PAD-2335: Find voices' model
         from pinball_decryptor.core.voice_groups import worker_main
         sys.exit(worker_main(sys.argv[2:]))

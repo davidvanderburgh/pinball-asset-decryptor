@@ -395,6 +395,8 @@ export function settingsMenuItems(shell) {
       { label: "Light", checked: theme === "light", onClick: () => call("ui.set_theme", "light") },
       { label: "Match the system", checked: theme === "system", onClick: () => call("ui.set_theme", "system") },
       { sep: true },
+      { label: "Always show button names in the top bar", checked: !!(state.shellx || {}).bar_names,
+        onClick: () => call("shellx.top_bar_names", !(state.shellx || {}).bar_names) },
       { label: GS_IN_BAR, checked: gsInBar(state.shellx), onClick: () => call("shellx.getting_started_in_bar", !gsInBar(state.shellx)) },
     ] },
     { label: "Language", submenu: languageItems(shell) },
@@ -424,14 +426,30 @@ const TIGHT_STEPS = 5;
 // PAD-2287: a Fold's name may be sliding out or in while this measures, so the names are left out of the sum. A name
 // slides out under the pointer when the widest fits (data-room 1); one is held out when two fit (2).  A long project
 // name is cut short for that, the gaps close up, then the version number goes; nothing else gives way.
+// With "Always show button names" on (data-names) every name that fits stays out, in this order; the rest stay icons
+// (their tooltips say the name).
+const NAMES_FIRST = [".sx-mach-open", ".sx-cg-open", ".sx-don-btn", ".sx-discord-btn", ".sx-rep-btn"];
 function fitTopBar(bar) {
   const gap = bar.querySelector(":scope > .grow"), names = [...bar.querySelectorAll(".sx-fold-in")];
   const spare = () => bar.clientWidth - bar.scrollWidth + (gap ? gap.offsetWidth : 0) + names.reduce((n, e) => n + e.parentElement.offsetWidth, 0);
-  const wide = names.map((e) => e.scrollWidth).sort((a, b) => b - a), one = wide[0] || 0, two = one + (wide[1] || 0);
+  const always = !!bar.dataset.names, all = names.reduce((n, e) => n + e.scrollWidth, 0);
+  const widest = (list) => { const w = list.map((e) => e.scrollWidth).sort((a, b) => b - a); return [w[0] || 0, (w[0] || 0) + (w[1] || 0)]; };
+  let [one, two] = widest(names);
   let on = "";
   bar.dataset.tight = on;
-  for (let i = 1; i <= TIGHT_STEPS && spare() < (i === 1 ? two : i <= 3 ? one : 0); i++) bar.dataset.tight = on += " " + i;
-  bar.dataset.room = spare() >= two ? "2" : spare() >= one ? "1" : "";
+  for (let i = 1; i <= TIGHT_STEPS && spare() < (always && i <= 3 ? all : i === 1 ? two : i <= 3 ? one : 0); i++) bar.dataset.tight = on += " " + i;
+  let left = spare();
+  const slide = [...names];
+  for (const e of names) delete e.closest(".sx-fold").dataset.out;
+  if (always) for (const sel of NAMES_FIRST) {
+    const b = bar.querySelector(sel), e = b && b.querySelector(".sx-fold-in");
+    if (!e || e.scrollWidth > left) continue;
+    left -= e.scrollWidth;
+    b.dataset.out = "1";
+    slide.splice(slide.indexOf(e), 1);
+  }
+  [one, two] = widest(slide);
+  bar.dataset.room = left >= two ? "2" : left >= one ? "1" : "";
 }
 
 // PAD-2287 (David: "it feels far too cluttered"): a top-bar button that is only its icon until it is pointed at or
@@ -508,7 +526,7 @@ function TopBar({ shell }) {
   });
   // My machines first, then one switcher for the project and the manufacturer it is for (David, PAD-2287)
   const pyChanged = shell.dev_py_changed || [];
-  return html`<header class="topbar" ref=${bar}>
+  return html`<header class="topbar" ref=${bar} data-names=${sx.bar_names ? "1" : undefined}>
     ${(() => {
       // Simon (2026-12-13): "I struggle to 'see' the top menu ... I didn't even know My Machines existed". It is
       // the bar's first button (David, PAD-2287), in the accent, with a lit dot when a machine is on. Its name and

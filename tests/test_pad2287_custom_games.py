@@ -377,3 +377,21 @@ def test_the_top_bar_keeps_the_quiet_buttons_to_an_icon_with_a_name():
     assert "submenu: eraItems(shell)" in menu and "...projectMenuItems(shell)" in menu and "openShellMenu(anchor, eraItems" not in js
     # PAD-1877: a user never noticed a quiet Donate, so it is the bar's one filled button
     assert re.search(r"\.btn\.sx-don-btn, [^{]*\{ background: var\(--accent\);", css)
+
+
+def test_the_top_bar_names_can_always_show(tmp_path):
+    """David: "always show all the icons expanded in the top bar for users who don't like the subtlety"."""
+    from tests.webui_harness import web_app
+    with web_app(tmp_path) as w:
+        assert w.state("shellx").get("bar_names") is False
+        w.call("shellx.top_bar_names", True)
+        assert w.state("shellx").get("bar_names") is True and w.app._settings["top_bar_names"] is True
+        w.call("shellx.top_bar_names", False)
+        assert w.state("shellx").get("bar_names") is False
+    static = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pinball_decryptor", "webui", "static")
+    with open(os.path.join(static, "js", "shell.js"), encoding="utf-8") as f:
+        js = f.read()
+    # every icon whose name can slide out is in the list of the ones that stay out
+    order = re.search(r"const NAMES_FIRST = \[(.*?)\];", js).group(1)
+    folds = set(re.findall(r'<\$\{Fold\}[^>]*? cls="([\w-]+)', js))
+    assert len(folds) == 5 and folds == set(re.findall(r'"\.([\w-]+)"', order))

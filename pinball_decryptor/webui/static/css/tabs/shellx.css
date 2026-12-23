@@ -233,7 +233,7 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .sx-fold-in > span { display: inline-block; padding: 0 1px 0 7px; }
 .sx-fold.start .sx-fold-in > span { padding: 0 7px 0 1px; }
 .topbar:is([data-room="1"], [data-room="2"]) .sx-fold:is(:hover, :focus-visible) .sx-fold-name,
-.topbar[data-room="2"] .sx-fold.show .sx-fold-name { grid-template-columns: 1fr; opacity: 1; }
+.topbar[data-room="2"] .sx-fold.show .sx-fold-name, .topbar .sx-fold[data-out] .sx-fold-name { grid-template-columns: 1fr; opacity: 1; }
 /* a pointer passing over the bar does not set the names off */
 .topbar .sx-fold:hover:not(.show) .sx-fold-name { transition-delay: 70ms; }
 .sx-fold .sx-cg-new { margin-left: 6px; }

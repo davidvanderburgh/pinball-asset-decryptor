@@ -25,6 +25,7 @@ MOVES = """() => new Promise((ok) => { const b = document.querySelector('.topbar
     if (seen[seen.length - 1] !== v) seen.push(v); if (++n < 30) requestAnimationFrame(go); else ok(seen.length < 2 ? 0 : seen.slice(0, 3)); };
   go(); })"""
 SLOW = 2
+NAMES = "Always show button names in the top bar"
 
 
 def main():
@@ -149,8 +150,22 @@ def main():
                     if page.locator(sel).count():
                         go(sel)
                         grab(.9)
-                page.mouse.move(650, 45)
-                grab(.6)
+                go("[aria-label='Settings']")       # the gear's tick that keeps every name out
+                page.mouse.down()
+                page.mouse.up()
+                grab(.5)
+                r = page.get_by_text("Appearance", exact=True).bounding_box()
+                page.mouse.move(r["x"] + 30, r["y"] + 8)
+                grab(.7)
+                r = page.get_by_text(NAMES).bounding_box()
+                page.mouse.move(r["x"] + 60, r["y"] + 8)
+                grab(.5)
+                page.screenshot(path=os.path.join(out, "after_topbar_names_menu.png"))
+                page.mouse.down()
+                page.mouse.up()
+                grab(.3)
+                page.mouse.move(650, 300)
+                grab(1.3)
                 times.append(times[-1] + .5 * SLOW)
                 ms = [max(20, int((b2 - a) * 1000 / SLOW)) for a, b2 in zip(times, times[1:])]
                 frames[0].save(os.path.join(out, "after_topbar-motion.gif"), save_all=True, append_images=frames[1:],
@@ -163,6 +178,25 @@ def main():
                 sheet.save(os.path.join(out, "sheet.png"))
                 cdp.send("Animation.setPlaybackRate", {"playbackRate": 1})
                 page.mouse.move(400, 500)
+            if prefix == "after":        # every name out, then back to icons for the rest
+                page.wait_for_timeout(500)
+                page.screenshot(path=os.path.join(out, "after_topbar_names.png"))
+                for w in (1600, 1300, 1100, 1000, 900, 640):
+                    page.set_viewport_size({"width": w, "height": 860})
+                    page.wait_for_timeout(500)
+                    print("names", w, page.evaluate(FIT)["over"], "out:", page.evaluate(
+                        "[...document.querySelectorAll('.topbar .sx-fold[data-out]')].map((e) => e.getAttribute('aria-label')"
+                        " + ' ' + Math.round(e.getBoundingClientRect().width))"), "room/tight:", page.evaluate(
+                        "[document.querySelector('.topbar').dataset.room, document.querySelector('.topbar').dataset.tight]"),
+                        "moves:", page.evaluate(MOVES))
+                    if w == 900:
+                        page.screenshot(path=os.path.join(out, "names900.png"), clip={"x": 0, "y": 0, "width": 900, "height": 44})
+                page.set_viewport_size({"width": 1300, "height": 860})
+                page.click("[aria-label='Settings']")
+                page.get_by_text("Appearance", exact=True).hover()
+                page.get_by_text(NAMES).click()
+                page.wait_for_timeout(600)
+                print("off again, still out:", page.evaluate("document.querySelectorAll('.topbar .sx-fold[data-out]').length"))
             if prefix == "after":        # two machines on and new code for one; then the hint a new user gets
                 page.evaluate("""async () => { const m = await import(new URL('js/core/store.js', document.querySelector('script[type=module][src]').src.replace(/js\\/.*$/, '')).href);
                     m.state.shellx.machines = { ...m.state.shellx.machines, online: { a: true, b: true }, newer_count: 1 }; }""")

@@ -358,6 +358,7 @@ The **Convert** column says it before you build:
   picture needs instead. Build for a bigger SD card if they don't fit.
 - **Best quality…** on the toolbar finds your original files for a card
   built elsewhere, by how they look, not by name.
+- **Sharpen with AI**, under the preview, is there when your clip is smaller than its slot. It redraws the clip with sharper edges when it is made bigger. See [Sharpen with AI](#sharpen-with-ai-small-clips-and-pictures).
 - **Check card…** lists the clips on any built card whose bitrate is low
   enough to look blocky. It opens the card read-only.
 - **More > Export compare report (CSV)…** writes one row per replacement, random clip and mode copy beside the game's own clip: lengths, the length after Write, resolution, fps and a note when Write cuts, pads or scales.
@@ -442,6 +443,28 @@ machine, and each tab's **?** explains its own controls.
 
 - **Wipe on Images:** switch the preview from **Side by side** to **Wipe** to lay your picture over the original, then drag the line.
 - **Wipe on Scenes:** switch from **Edit** to **Wipe** to see the scene as it came off the card under yours. It shows still, and on Stern also playing.
+
+### Sharpen with AI (small clips and pictures)
+
+A clip or picture smaller than its slot has to be made bigger, and that can
+look soft on the machine. Tick **Sharpen with AI** under the preview on
+**Replace Video** or **Replace Images** and it is redrawn with sharper edges
+first. It is off by default, and offered only where your file is smaller than
+its slot, for every maker with those tabs.
+
+- The first time, PAD asks to download the tool (about 45 MB).
+- It runs on this computer's graphics card. Your files are not sent anywhere.
+- **As picked** and **Sharpened** switch the preview between the two. Small
+  faces and lettering can change, so look before you build.
+- It is made once and kept with the project. If you build before it is ready,
+  the build makes it.
+- On a computer that can't run it, the build makes the file bigger the plain
+  way and the log says why.
+- On Images, ticking it turns **Imported size** off for that picture.
+
+The tool is [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) by Xintao
+Wang and others (BSD 3-Clause), with its ncnn/Vulkan program (MIT). PAD
+downloads it from its own release page.
 
 ### Edit pixels (small pictures, Sonic's ring displays)
 

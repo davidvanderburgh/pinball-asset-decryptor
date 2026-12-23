@@ -621,6 +621,18 @@ HELP_CONTENT = {
          "- A slot changed some other way (copied over by hand, or built before the "
          "app kept a saved original) keeps what it has: **Revert all changes…** on the "
          "Write tab restores it."),
+        # PAD-2290
+        ("Sharpen with AI (small clips)",
+         "A clip smaller than its slot is made bigger, and can look soft on the machine. "
+         "**Sharpen with AI**, under the preview, redraws it with sharper edges first.\n\n"
+         "- It is offered only where your clip is smaller than its slot. Off by default.\n"
+         "- The first time, PAD asks to download the tool (Real-ESRGAN, about 45 MB). It runs on this "
+         "computer's graphics card, and your files are not sent anywhere.\n"
+         "- Fine detail is guessed: small faces and lettering can change. **As picked** and **Sharpened** "
+         "switch the preview between the two.\n"
+         "- A long clip takes a while: a 3 second clip about 5 seconds on a gaming card, and "
+         "about half a minute on a built-in graphics chip. It is made once and kept.\n"
+         "- If it can't run on this computer, the build makes the clip bigger the plain way and the log says why."),
         ("Convert column", [
             "**Convert** says what the build will do with each pick (a row can read "
             "\"…\" while it works it out). Export CSV carries it too.",
@@ -1101,6 +1113,17 @@ HELP_CONTENT = {
             "Font and sprite atlases in scenes are the exception: they are re-encoded "
             "losslessly at the slot's exact size, with no byte limit.",
         ]),
+        # PAD-2290
+        ("Sharpen with AI (small pictures)",
+         "A picture smaller than its slot is made bigger, and can look soft on the machine. "
+         "**Sharpen with AI**, under the preview, redraws it with sharper edges first.\n\n"
+         "- It is offered only where your picture is smaller than its slot. Off by default.\n"
+         "- The first time, PAD asks to download the tool (Real-ESRGAN, about 45 MB). It runs on this "
+         "computer's graphics card, and your files are not sent anywhere.\n"
+         "- Fine detail is guessed: small faces and lettering can change. **As picked** and **Sharpened** "
+         "switch the preview between the two.\n"
+         "- **Imported size** keeps a picture as small as it is, so ticking this turns that off.\n"
+         "- If it can't run on this computer, the build makes the picture bigger the plain way and the log says why."),
         # Simon (2026-11-21): written for the screen, not "as big as possible"
         ("A bigger picture (Spike 2)",
          "On Stern Spike 2 a picture inside a game scene (Source **Radium**, not a "

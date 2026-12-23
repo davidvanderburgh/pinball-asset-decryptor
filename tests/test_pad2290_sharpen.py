@@ -374,7 +374,8 @@ def test_images_tick_makes_it_shows_it_and_keeps_it(images, tool):
     assert st["sharp"]["rel"] == IT.PLAIN and not st["sharp"]["on"]
     assert "64×32" in st["sharp"]["text"] and "16×8" in st["sharp"]["text"]
     assert w.call("images.set_sharpen", [IT.PLAIN], True)
-    st = _until(w, "images", lambda s: s["sharp"]["phase"] == "done")
+    st = _until(w, "images", lambda s: s["sharp"]["phase"] == "done"
+                and s["preview"]["rep"] != small)
     assert st["sharp"]["flip"] and len(tool) == 1
     assert st["preview"]["rep"] != small
     with Image.open(st["preview"]["rep"]) as im:

@@ -41236,7 +41236,11 @@ int pm_cfg_setting(const char *name, int fallback)
  *     scene <TAB> <path tail> <TAB> <set> <TAB> <file>
  *                                               a scene file whose path ENDS with <path tail> is opened as <file>
  *                                               while the set is <set> (2..n; set 1 is always the scene's own);
- *                                               a bare name is beside scenes.cfg (/usr/local/padmode, /dump)
+ *                                               a bare name is beside scenes.cfg (/usr/local/padmode, /dump);
+ *                                               "@<name>" is in the game's own folder, beside image.bin (Simon,
+ *                                               2026-12-22: a theme of 191 scenes is 440 MB and the system partition
+ *                                               has 200 free) - found from the path the game opens, so it is right
+ *                                               for each game of a multi-boot card too
  *     force <TAB> <v>                            a rig run's own set (the build never writes it)
  *     music <TAB> <set> <TAB> <m>                Simon (2026-12-16): the theme's music mode m. A change of THEMES sets
  *                                               MUSIC MODE to m (and IMAGE SET to the theme), so the rows show what
@@ -41447,7 +41451,11 @@ static void scnv_line_read(char *s)
         set = (unsigned)number(&p, &ok);
         if (!ok || set < 2 || set > SCNV_SETS || !*f[1] || !*f[3]
             || scnv_strlen(f[1]) >= SCNV_PATH_MAX || scnv_strlen(f[3]) >= SCNV_PATH_MAX) { scnv_bad++; return; }
-        if (f[3][0] != '/') {                     /* a bare name: beside the scenes.cfg that was read */
+        if (f[3][0] == '@') {                     /* in the game's folder: scnv_beside_game finds it at the open */
+            for (k = 1; f[3][k]; k++)
+                if (f[3][k] == '/') { scnv_bad++; return; }
+            if (k == 1) { scnv_bad++; return; }
+        } else if (f[3][0] != '/') {              /* a bare name: beside the scenes.cfg that was read */
             char *o = scnv_paths[scnv_n];
             const char *d = SCNV_DIRS[scnv_from];
             unsigned i = 0, j = 0;
@@ -41547,6 +41555,24 @@ static unsigned scnv_value(void)
     return *(volatile const unsigned *)(unsigned long)scnv_live;
 }
 
+/* "@<name>" of a scene line as a whole path: the game's folder is what stands before the last "/assets/" of the scene's
+ * *path* (nothing, for a path from the game's folder on). Into *o*; 0 when the path has no assets folder or is too long */
+static const char *scnv_beside_game(const char *path, const char *name, char *o, unsigned room)
+{
+    static const char dir[] = "assets/";
+    unsigned i, k, at = 0, found = 0;
+    for (i = 0; path[i]; i++) {
+        if (i && path[i - 1] != '/') continue;
+        for (k = 0; dir[k] && path[i + k] == dir[k]; k++) ;
+        if (!dir[k]) { at = i; found = 1; }
+    }
+    if (!found || at + scnv_strlen(name) >= room) return 0;
+    for (i = 0; i < at; i++) o[i] = path[i];
+    for (k = 1; name[k]; k++) o[i++] = name[k];
+    o[i] = 0;
+    return o;
+}
+
 /* the game's fopen64: a listed scene's file is opened as its variant's while the set says so */
 static void *scnv_fopen_via(scnv_fopen_fn real, const char *path, const char *mode)
 {
@@ -41559,10 +41585,13 @@ static void *scnv_fopen_via(scnv_fopen_fn real, const char *path, const char *mo
     if (path && set >= 2)
         for (i = 0; i < scnv_n; i++) {
             void *f;
+            char near[SCNV_PATH_MAX * 2];
+            const char *file = scnv_line[i].file;
             if (scnv_line[i].set != set || !scnv_tail_is(path, scnv_line[i].tail, scnv_line[i].tail_len)) continue;
-            f = real(scnv_line[i].file, mode);
+            if (file[0] == '@') file = scnv_beside_game(path, file, near, sizeof near);
+            f = file ? real(file, mode) : 0;
             if (f) {
-                if (!scnv_line[i].said++) say("image sets: %s opened as set %u's %s", path, set, scnv_line[i].file);
+                if (!scnv_line[i].said++) say("image sets: %s opened as set %u's %s", path, set, file);
                 return f;
             }
             if (!scnv_line[i].said++)

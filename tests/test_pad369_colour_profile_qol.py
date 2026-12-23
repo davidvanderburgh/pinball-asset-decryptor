@@ -520,12 +520,12 @@ def test_scenes_page_loads_text_through_the_text_tab(tmp_path):
         assert w.call("text_scenes.edits_save", "all", True) == zip_path
         assert len(scene_share.read_extras(zip_path)["text"]) == 2
         _open(w, friend)
-        w.answers.extend([zip_path, "cancel"])      # PAD-402: the KAIJU line, Cancel
+        w.answers.extend([zip_path, "1", "cancel"])      # PAD-402: the KAIJU line, Cancel
         assert w.call("text_scenes.edits_load") is None
         assert [(i["what"], i["mine"], i["theirs"]) for i in w.asked[-1]["items"]] == [
             ('Text "KAIJU"', '"BEAST"', '"MONSTER"')]
         assert text_manifest.changed(str(friend)) == {SCARD: [("KAIJU", "BEAST")]}
-        w.answers.extend([zip_path, {"choice": "replace", "backup": False}])
+        w.answers.extend([zip_path, "1", {"choice": "replace", "backup": False}])
         w.call("text_scenes.edits_load")
         assert _wait(w, lambda: text_manifest.changed(str(friend)) == {
             SCARD: [("KAIJU", "MONSTER")], "/g/game": [("PLAY", "GO!")]})
@@ -538,7 +538,7 @@ def test_scenes_page_loads_text_through_the_text_tab(tmp_path):
             {"path": SCARD, "original": "MONSTER", "replacement": ""},
             {"path": "/g/game", "original": "GO!", "replacement": "", "budget": 8}])
         _open(w, built)
-        w.answers.append(zip_path)
+        w.answers.extend([zip_path, "1"])
         w.call("text_scenes.edits_load")
         cap = w.state("text_scenes").get("caption_full", "")
         assert "2 text edits in the file are already on this card." in cap, cap

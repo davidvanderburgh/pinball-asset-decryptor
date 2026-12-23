@@ -89,6 +89,9 @@ def _score_feed(mfr):
     in its plugin (Stern's goes through the mode runtime)."""
     if mfr.key == "stern":
         return bool(mfr.capabilities.modes)
+    from pinball_decryptor.plugins import proc_modes
+    if mfr.key in proc_modes.MAKERS:            # American Pinball and Dutch Pinball share one
+        return True
     try:
         return importlib.util.find_spec("pinball_decryptor.plugins.%s.score_feed" % mfr.key) is not None
     except ModuleNotFoundError:                 # a maker inside another plugin (capcom)
@@ -130,6 +133,7 @@ CORE_ROWS = [
     ("Wi-Fi options", _core("wifi_card")),
     ("Remote buttons", _core("remote_buttons")),
     ("Score feed", _score_feed),
+    ("Phone page", _core("phone_page")),
     ("Music modes", _music_modes),
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB

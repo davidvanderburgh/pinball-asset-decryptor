@@ -485,3 +485,38 @@ def test_a_search_during_an_extract_starts_when_it_is_done(tmp_path, pics,
                    and _shown(s) == ["c_two.png"])
         assert not st["content"]["waits"]
         assert ps.INDEX_NAME not in checksums.read_baseline_any(run.folder)
+
+
+def test_a_search_in_a_retheme_map_list_stays_in_it(tmp_path, pics, model):
+    """PAD-2288 opens the tabs on a fixed list of files: words, and what the
+    pictures show, only look inside it, and closing it gives the rest back."""
+    from tests.test_webui_video import _project, _rels, _scan
+    rels = [os.path.relpath(p, pics).replace(os.sep, "/")
+            for p in pics.rglob("*.png")]
+    pick = [r for r in rels if r.endswith(("a_one.png", "c_two.png"))]
+    assert len(pick) == 2 < len(rels)
+    with web_app(tmp_path, mfr="jjp") as w:
+        _open(w, pics)
+        w.call("images.set_content", True)
+        w.run(lambda: w.window.service("images").show_pick(
+            "Left", pick, str(pics)))
+        _set(w, "image_search_var", "red")
+        st = _wait(w, "images", lambda s: _done(s)
+                   and "by content" in s["status"])
+        assert _shown(st) == ["a_one.png"]
+        w.call("images.clear_pick")
+        _set(w, "image_search_var", "red")
+        _wait(w, "images", lambda s: set(_shown(s)) == {
+            "a_one.png", "b_red.png", "d_three.png"})
+
+        root = _project(tmp_path, ("video/g_one.mp4", "video/r_two.mp4",
+                                   "video/x_green.mp4"))
+        for i, p in enumerate(sorted((root / "video").iterdir())):
+            p.write_bytes(bytes([i]) * 64)
+        _scan(w, root)
+        w.run(lambda: w.window.service("video").show_pick(
+            "Left", ["video/g_one.mp4", "video/r_two.mp4"], str(root)))
+        _set(w, "video_search_var", "green")
+        st = _wait(w, "video", lambda s: _done(s)
+                   and "by content" in s["status"])
+        assert [r.split("/")[-1] for r in _rels(st)] == ["g_one.mp4"]

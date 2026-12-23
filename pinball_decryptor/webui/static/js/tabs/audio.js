@@ -6,6 +6,7 @@
 
 import { html, Roll, useEffect, useLayoutEffect, useMemo, useRef, useState, Button, Field, Select, Seg, Check, Card, Chip,
   Note, Table, useLanding, Modal, openMenu, tip, Icon, PageHead, Spinner, mediaUrl, call, cx, Twist, WAITING_TIP } from "../core/ui.js";
+import { MarkCell, MARK_TIP, MARK_W, PickBar, markMenu, markWord, showMarks } from "../core/marks.js";
 import { skelRows } from "../core/skeleton.js";
 import { useNs, useEvent, state } from "../core/store.js";
 import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
@@ -742,7 +743,7 @@ By default every replacement is gained to the same loudness as the sound it repl
 // -------------------------------------------------------------------- tab
 // Default column widths (px) until the user drags one; the dragged ones are
 // the Tk tree's own (settings.json column_widths.audio, shared with Tk).
-const FIXED = { play: 30, len: 96, fmt: 184, type: 92, org: 76, rq: 88, loop: 58, keep: 58, lvl: 76 };
+const FIXED = { play: 30, len: 96, fmt: 184, type: 92, org: 76, mark: MARK_W, rq: 88, loop: 58, keep: 58, lvl: 76 };
 // Simon (2026-11-21): "another column (Probably audio, video, images and even text) to account for whether the
 // asset is original or custom (custom being an asset that isn't original but has been extracted from the current
 // card)" - the Images tab's Origin column and words
@@ -1164,7 +1165,8 @@ export default function AudioTab() {
       icon: it.icon, kbd: it.kbd, disabled: it.disabled,
       submenu: it.submenu ? it.submenu.map(item) : undefined,
       onClick: it.action ? () => doAction(it.action, r.k, cur) : undefined });
-    openMenu({ x, y }, items.map(item));
+    const have = new Map((s.rows || []).map((q) => [q.k, q.mk]));
+    openMenu({ x, y }, items.map(item).concat([{ sep: true }, markMenu("audio", cur, cur.map((k) => have.get(k)))]));
   };
   const openProps = async () => {
     const data = await call("audio.props_info");
@@ -1247,6 +1249,8 @@ export default function AudioTab() {
     { key: "org", label: "Origin", sort: "org", width: FIXED.org + "px", title: ORG_TIP,
       render: (r) => r.g ? "" : !r.og ? html`<span class="muted">—</span>`
         : html`<span class=${r.og === "Custom" ? "aud-org-custom" : "dim"} ...${tip(ORG_TIP)}>${r.og}</span>` },
+    ...(showMarks(s) ? [{ key: "mark", label: "Mark", sort: "mark", width: FIXED.mark + "px", title: MARK_TIP,
+      render: (r) => r.g ? "" : html`<${MarkCell} mk=${r.mk} />` }] : []),
     { key: "len", label: "Length", sort: "len", width: FIXED.len + "px", num: true, render: (r) => r.len },
     // PAD-637: a file of several variants of one sound says so, and how Write takes it
     { key: "fmt", label: "Format", sort: "fmt", width: FIXED.fmt + "px", titleOf: (r) => (r.fmt_tip || r.w ? undefined : r.fmt),
@@ -1369,6 +1373,7 @@ export default function AudioTab() {
         <${Pane} side="rep" pane=${panes.rep} onPlay=${playPane} onStep=${stepPane} actions=${repActions}
           extra=${s.level_cap ? html`<${Loudness} s=${s} selRel=${selRel} onBalance=${openBal} />` : null} />
       </div>`}>
+      <${PickBar} ns="audio" s=${s} />
       <div class="toolbar aud-tools">
         <${Field} cls="search" ns="audio" k="search" value=${s.search} placeholder="Search" prefix=${html`<${Icon} name="search" />`} />
         ${s.type_useful ? html`<span class="row aud-seg" ...${tip(T.type)}><span class="lbl">Type</span>

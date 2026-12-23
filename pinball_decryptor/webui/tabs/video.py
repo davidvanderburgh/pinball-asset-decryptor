@@ -62,6 +62,7 @@ from ..video_modes import ModesMixin
 from ..video_undo import UndoMixin, undoable
 from .base import TabService, rpc
 from ..testcard_tags import TestTagMixin
+from ..list_pick import ListPickMixin
 
 log = logging.getLogger(__name__)
 
@@ -143,7 +144,7 @@ STOCK_ON_ORIG = ("no replacement assigned: the game's own clip, its color "
                  "profile is on the Original player")
 
 
-class VideoTab(LiveExtractMixin, TestTagMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, UndoMixin,
+class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, UndoMixin,
                ContentSearchMixin, TabService):
     _tc_kind = "video"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -799,6 +800,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ColourSaveMixin, ModesMixin, Best
                 return True
             return False
         self._reveal_after_scan = ""
+        self._pick_reveal(rel)
         i = self._index.get(rel)
         if i is None or i not in set(self.get("view") or []):
             self.video_search_var.set("")
@@ -1739,7 +1741,28 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ColourSaveMixin, ModesMixin, Best
 
     def _origin_row(self, rel):
         og = self._origin_word(rel)
-        return {"og": og} if og else {}
+        out = {"og": og} if og else {}
+        mk = self._mark_of(rel)
+        if mk:
+            out["mk"] = mk
+        return out
+
+    # -- a list opened from the Retheme map (PAD-2288) ------------------
+    PICK_VARS = (("video_search_var", ""), ("video_change_filter_var", "All"), ("video_hide_unused_var", False))
+
+    def _pick_extra(self, back=None):
+        """The Played in filter."""
+        was = self._m_filter
+        self._m_filter = back["extra"] if back else ""
+        self.set(modes=dict(self.get("modes") or {}, filter=self._m_filter))
+        return was
+
+    def _pick_landed(self):
+        view = self.get("view") or []
+        rel = next((r for r, i in self._index.items() if view and i == view[0]), None)
+        if rel in self._by_rel:
+            self._reselect([rel])
+            self._load_track(rel)
 
     # -- Vs stock: the replacement's length against the stock clip's -----
     @staticmethod
@@ -2155,6 +2178,8 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ColourSaveMixin, ModesMixin, Best
                 return (a.lower(), s.rel_path.lower())
             if col == "org":
                 return (self._origin_word(s.rel_path) or "", s.rel_path.lower())
+            if col == "mark":
+                return (self._mark_sort(s.rel_path), s.rel_path.lower())
             if col in ("imp", "cur", "wri"):            # Simon (2026-11-21): the resolution columns
                 got = self._sizes_of(s, self._assign.get(s.rel_path))[("imp", "cur", "wri").index(col) + 1]
                 return (tuple(got) if got else (-1, -1), s.rel_path.lower())
@@ -2181,13 +2206,14 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ColourSaveMixin, ModesMixin, Best
         """MainWindow._refresh_video_list: filter + sort, the rows, the
         count line, the empty state, the Clear button, the Convert pass and
         the callout under the preview."""
-        if self._restoring:
+        if self._restoring or self._pick_gate():
             return
         listed = self._m_slots()            # PAD-444: + the followers' rows
         self._origins()
         self._players_now = self._players()
         self._publish_rows([self._row(s) for s in listed])
         query = (self.video_search_var.get() or "").strip().lower()
+        listed = [s for s in listed if self._pick_ok(s.rel_path)]
         slots, hits, rank = self._ci_order(
             query, listed, lambda s: not query or query in s.rel_path.lower()
             or query in self._m_of.get(s.rel_path, "").lower())
@@ -4385,7 +4411,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ColourSaveMixin, ModesMixin, Best
     # content; the page fits the others, as _autosize_tree_columns did)
     # ==================================================================
     _WIDTHS_KEY = "video_web"
-    _WIDTH_COLS = ("rel", "len", "res", "imp", "cur", "wri", "keep", "fmt", "aud", "org", "rep", "fit",
+    _WIDTH_COLS = ("rel", "len", "res", "imp", "cur", "wri", "keep", "fmt", "aud", "org", "mark", "rep", "fit",
                    "col", "conv")
 
     def _all_widths(self):

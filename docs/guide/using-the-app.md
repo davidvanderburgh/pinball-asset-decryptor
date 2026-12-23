@@ -518,6 +518,19 @@ waits before it closes. The tab's **?** explains each control.
 - **The map starts as the game's own menu**, plus what you have switched
   on. Everything else waits in **Not used**.
 
+## Retheme Map tab
+
+The last tab in the Replace group shows how much of the game your project has
+replaced, and what is left.
+
+- **What it counts.** Callouts, music, other sounds, clips, pictures and text.
+  It counts them overall, by kind, and by mode where the mode is known.
+- **Open a number.** Click it to see those rows on their own tab. **Show every
+  row** puts your filters back.
+- **Mark as.** Right-click rows on Audio, Video, Images or Text and pick To do,
+  Checked or Needs work. The marks are saved in the project and never go on
+  the card.
+
 ## Bulk picks and clearing
 
 These work on the Audio, Video and Images tabs.
@@ -560,6 +573,11 @@ card image with every change since the extract, from every session.
   ticks. Flashing erases the whole card.
 - **Send to machine** (Stern Spike 2 cards built with Remote access on; also a card on the Network tab) sends the changes to a machine over remote access, without taking the card out. A PAD build goes up as just what changed and the game restarts; any other image of the same layout is sent in full and the machine reboots. The machine's own data, dump and connectivity folders are never touched, and system files are replaced by copy and rename, never in place.
 - **Wi-Fi start-up** (Network tab, Stern Spike 2) makes a machine on a USB Wi-Fi adapter join your Wi-Fi at the first attempt when it starts, in place of the minutes of failed tries the shipped set-up can take. It is one settings file on the card; the network, password and band stay as they are.
+- **Phone page** (Network tab, every machine with Remote access) puts the machine on your phone: turn it on and scan the code.
+  It shows the scores of the game being played, the machine's screen (Stern Spike 2) and the remote buttons (Stern Spike 2 and Spike 3).
+  It works on your home network only, while PAD is open, and only for phones that have the code.
+- **Phone page scores and code:** **Send scores here** sets the score feed to this computer, and it reaches the machine with the next Write or Send.
+  **New code** shuts out phones that used the old one.
 - **Building again** onto this app's own untouched build updates it in
   place, so only what changed is written.
 - **Picks made in another folder?** The warning names both folders and says

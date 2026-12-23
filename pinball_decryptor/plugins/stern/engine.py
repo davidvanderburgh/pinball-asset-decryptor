@@ -6238,9 +6238,10 @@ def _stage_grown_radiums(reader, grown_radium, radium_overlays, grow_dir, log,
                     "something else, so they show it at its own size from the original's "
                     "top-left corner." % (card_path, n_left), "warning")
         if not occ and not got["images"] and not n_tree:
-            log("Display text in %s: none of the longer lines were found when "
-                "re-serializing; the scene is left unchanged." % card_path,
-                "warning")
+            if edits:
+                log("Display text in %s: none of the longer lines were found when "
+                    "re-serializing; the scene is left unchanged." % card_path,
+                    "warning")
             if ov:
                 radium_overlays[ib] = ov
             continue
@@ -6408,7 +6409,7 @@ def _theme_scenes(reader, assets_dir, sets, grown_radium, grown_overlays, tree_w
                 # with no edits too: the color profile on a line of text goes in with them (_apply_tree_ops)
                 plan = (own_edits[card], _SE.names_of(trees[card]) if card in trees else {}, view)
                 relaid += 1
-            path = os.path.join(work, "set%d_%s.radium" % (n, _SV.scene_id(card)[:12]))
+            path = os.path.join(work, "set%d_%s.radium" % (n, _SV.scene_key(card)))
             if texts or images or plan:
                 built = bytes(buf)
 
@@ -9023,6 +9024,12 @@ class _SpaceCheck:
         if not self._copies_whole():
             self.clips = []             # every clip is fitted in place
 
+    def add_scenes(self, n):
+        """Count *n* more bytes of new files: the themes' scene files (Simon, 2026-12-22)."""
+        blocks = -(-int(n or 0) // self.bs)
+        self.unsized += blocks
+        self.unsized_rest += blocks
+
     def _allowance(self, card):
         """Blocks the sized allowance takes on *card*.  All of it on the
         original.  On the build already at the output a scene the last build
@@ -9228,6 +9235,19 @@ def _space_check(space, disk_f, parts, assets_dir, video_edits, log,
             "the build (%s); the copy at the end still checks it." % e, "info")
         return None
     return chk
+
+
+def _theme_scene_bytes(chk, disk_f, assets_dir, sets):
+    """The bytes the themes' scene files are about to take on the games partition: 0 when the system partition holds
+    them (:func:`.mode_write.scenes_p2_room`)."""
+    from . import mode_write as _MW
+    from . import scene_variants as _SV
+    try:
+        n = _SV.scene_room(assets_dir, sets, lambda card: int(
+            (chk.whole.files.get(card.lstrip("/")) or {}).get("size") or 0))
+        return n if n > _MW.scenes_p2_room(disk_f) else 0
+    except Exception:  # noqa: BLE001 - never fail a build on a measure
+        return 0
 
 
 def space_floor(original_path, grow_to=None, output_path=None,
@@ -10025,6 +10045,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     else 0),
             cancel=cancel)
         if space_chk is not None:
+            if scenes_sets:
+                # Simon (2026-12-22): theme scenes the system partition cannot hold go on the games partition, so
+                # they are part of what has to fit there (none on a Spike 3 card: its sets are spike3_modes.plan's)
+                space_chk.add_scenes(_theme_scene_bytes(space_chk, disk_f, assets_dir, scenes_sets))
             space_chk.check(final=False)
             if space_chk.cancelled:
                 return None, None, None, None, None
@@ -11764,6 +11788,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         _modes_on = bool(mode_list or code_list)
         # image sets: each variant's scene file and scenes.cfg, for the runtime beside the modes
         scenes_staged = ("", [])
+        scenes_new = []                 # Simon (2026-12-22): the ones that go on the games partition
         if scenes_sets:
             from . import scene_variants as _SV
             from . import mode_write as _MWs
@@ -11780,7 +11805,16 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 lambda _card: (lambda _n: bytes(reader.read_file_bytes(_n)) if _n is not None else None)(
                     _MWs.lookup(reader, _card)),
                 os.path.join(grow_work, "scenes"), live=image_setting, theme=theme_setting,
-                only=not (mode_list or code_list), log=log)
+                only=not (mode_list or code_list), log=log, room=_MWs.scenes_p2_room(disk_f))
+            if _SV.in_game_folder(scenes_staged[0]):
+                from .valpatch import _game_manifest_path
+                _sprog = _game_manifest_path(reader, fw_node)       # the game program, beside image.bin
+                if not _sprog or "/" not in _sprog.strip("/"):
+                    raise RuntimeError("Themes: the game's folder was not found on the card, so the themes' scenes "
+                                       "have nowhere to go. Nothing was written.")
+                scenes_new = [("%s/%s" % (os.path.dirname(_sprog.strip("/")), os.path.basename(p)), p)
+                              for p in scenes_staged[1]]
+                scenes_staged = (scenes_staged[0], [])
         if _s3_scene_sets:
             # PAD-2144: a Spike 3 card's themes: each one's scene files built the same way, into a folder of their own
             # that spike3_write takes (spike3_scene_sets) and removes once spike3_modes.plan has staged them
@@ -11971,6 +12005,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     # stand-in rows) keeps Insider Connected - the runtime then arms the rows and nothing else
                     with open(_lp(settings_cfg), "a", encoding="utf-8", newline="\n") as _sf:
                         _sf.write("only\n")
+                mode_plan.new = list(mode_plan.new) + scenes_new
                 mode_plan.settings_file = settings_cfg      # PAD-1382: the shared rows' table
                 mode_plan.flip_file = flip_cfg              # BOOT MENU FLIPPER: where padmenu.so reads the row
                 mode_plan.history_file = hist_cfg           # PAD-1790: GAME HISTORY, for the runtime
@@ -12029,6 +12064,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                     grown_files[bytes(_node["i_block"])] = _src
                 mode_payload = _MW.p2_payload(
                     mode_plan, os.path.join(grow_work, "modes", "p2"), project=assets_dir)
+                _MW.check_p2_room(disk_f, mode_payload)
             except _MW.ModeWriteError as e:
                 # PAD-1035: what the HUD is refused for is said under the name of what rewrites it
                 raise RuntimeError("%s: %s. Nothing was written." % (
@@ -12367,13 +12403,23 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 _man_bytes = bytes(reader.read_file_bytes(_man_node))
                 # PAD-1235: a bank that takes the name of an earlier Write's (or empties
                 # it) refreshes that bank's record; the others are new records
-                _had = set(_sidx.parse_records(_man_bytes)[0]) if bank_new else set()
+                _had = set(_sidx.parse_records(_man_bytes)[0])
+                # Simon (2026-12-22): the same for a theme's scene file; one of an earlier Write's that this build
+                # has no use for is emptied, as a sound bank is
+                from .scene_variants import FILE_NAME_RE as _SCN_RE
+                _old_scn = sorted(r for r in _had if _SCN_RE.match(r.rsplit("/", 1)[-1])
+                                  and r not in {r2 for r2, _s in _m_new}) if mode_plan is not None else []
+                if _old_scn:
+                    _none = os.path.join(grow_work, "pad_old_theme_scene.empty")
+                    open(_lp(_none), "wb").close()
+                    mode_plan.new = list(mode_plan.new) + [(r, _none) for r in _old_scn]
+                    _m_new = list(mode_plan.new)
                 _new_man = _MW.compose_manifest(
                     _man_bytes, inplace=_folded,
                     refreshed=_m_replaced + [r for r in _c_replaced
                                              if r[0] not in _m_rels]
-                    + [r for r in bank_new if r[0] in _had],
-                    new=_m_new + _c_new + [r for r in bank_new if r[0] not in _had])
+                    + [r for r in bank_new + _m_new if r[0] in _had],
+                    new=[r for r in _m_new if r[0] not in _had] + _c_new + [r for r in bank_new if r[0] not in _had])
                 _man_src = os.path.join(
                     grow_work, "modes" if mode_plan is not None else "own_clips",
                     os.path.basename(_man_path))
@@ -17985,8 +18031,13 @@ def _install_modes(output_path, modes, landed, planned, log):
         log("%s: the game's own changes that need it are already on the card, so its menus and screens will look "
             "wrong. Do not use this card: fix the issue above and Write again." % who, "error")
         return None, False
+    from .scene_variants import FILE_NAME_RE
+    _scn = [r for r in modes.get("added") or () if FILE_NAME_RE.match(os.path.basename(r))]
+    if _scn:
+        log("Themes: %d scene file(s) added in the game's folder." % len(_scn), "info")
     for rel in modes.get("added") or ():
-        log("%s: added %s." % (who, rel), "info")
+        if rel not in _scn:
+            log("%s: added %s." % (who, rel), "info")
     for rel in modes.get("rewritten") or ():
         log("%s: rewrote %s." % (who, rel), "info")
     for name in modes.get("p2") or ():
@@ -18538,6 +18589,7 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
 
         whole_record, complete = {}, True
         mode_rec = None
+        runtime_lost = False
         if updating:
             _step("patch")
             whole_record, failed = _apply_update(disk_f, index, output_path,
@@ -18564,6 +18616,7 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 _stage_done(log, "putting the mode runtime on the system partition", t0)
                 if not _mok:
                     complete = False
+                    runtime_lost = True
         else:
             _step("patch")
             # the copy is already on disk; patch the changed bytes in place
@@ -18636,6 +18689,7 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                                                 n_planned, log)
                 if not _mok:
                     complete = False
+                    runtime_lost = True
             _step("shrink")
             # PAD-465: a card made smaller for a smaller 16 GB SD card, now
             # that every byte is on it (resize2fs moves files to do it), and
@@ -18680,6 +18734,11 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
         except OSError as e:
             log("The build's record could not be written beside it (%s), so "
                 "the next build starts from the original." % e, "info")
+        if runtime_lost:
+            # Simon (2026-12-22): a card whose themes and settings never got the program they need was still called
+            # finished; the log's "Do not use this card" was the only word of it
+            raise RuntimeError("The card is not finished: the program its new menus, modes and themes need could not "
+                               "be put on it. Do not use this card. The log above says why. Fix that and Write again.")
         if updating:
             log("Updated the build in %s: %s (%d sound(s), %d video(s), "
                 "%d image(s), %d display string(s)); %d file(s) copied whole, "

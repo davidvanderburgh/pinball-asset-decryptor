@@ -73,7 +73,7 @@ HELP_CONTENT = {
         ("Working while it runs",
          "The **Audio**, **Video**, **Images** and **Text** tabs open while Extract is still running. A file not ready yet shows as **Waiting…**, and you can already pick its replacement. Press **Play** on one to get its file next."
          "\n\n"
-         "**Write** needs a finished Extract. After a cancelled or failed one, run Extract again before building; an image built earlier can still be written."),
+         "**Write** needs a finished Extract. After a canceled or failed one, run Extract again before building; an image built earlier can still be written."),
         ("Which game is this card?",
          "In **From SD card** mode, the line under the dropdown names the game on the "
          "card (and how many games a boot menu holds), read in place with nothing "
@@ -1637,6 +1637,27 @@ HELP_CONTENT = {
     # the mode maker is in every copy since PAD-763 (core/preview.RELEASED).
     # The key stays so every notebook tab has an entry.
     # PAD-1554: add-ons made by other people, pulled from their author's project (webui/tabs/plugins.py)
+    # PAD-2288
+    "Retheme Map": [
+        ("What it shows",
+         "How much of the game your project has replaced: callouts, music, other sounds, clips, pictures and text. "
+         "Below that, the same for each of the game's modes, when the app can tell which mode uses what.\n\n"
+         "- **Replaced**: changed in this project, or already changed on the card it came from.\n"
+         "- **Left to do**: not replaced yet, or marked Needs work.\n"
+         "- **Never used**: on the card, but the game never plays or shows it. Not counted in the shares.\n\n"
+         "An asset that two modes use counts in both, so the modes add up to more than the whole."),
+        ("Opening a list",
+         "Click any number to see those rows on their own tab. A number that adds up several kinds asks which "
+         "one you want. The list stays the same while you work through it. **Show every row** closes it and "
+         "puts your filters back."),
+        ("Marks",
+         "Right-click a row on the Audio, Video, Images or Text tab and pick **Mark as**. You can mark several "
+         "selected rows at once.\n\n"
+         "- **To do**: every row starts as this.\n"
+         "- **Checked**: you are happy with it. It is no longer counted as left, even if you kept the original.\n"
+         "- **Needs work**: it counts as left, even if it is replaced.\n\n"
+         "The marks are saved in the project. They never go on the card."),
+    ],
     # Simon (2026-12-16): the Themes tab
     "Themes": [
         ("What a theme is",
@@ -1647,7 +1668,8 @@ HELP_CONTENT = {
          "- **Pictures**: choose them on the Images tab with the theme picked (**Edit pictures** takes you there).\n"
          "- **Picture colors**: a color profile of its own for a picture, in the Colors bar on Images or Scenes.\n"
          "- **Scenes**: its own version of a scene, with things moved, resized, hidden or added (**Edit scenes** "
-         "takes you there). Loading a scene edits file asks which theme it goes into.\n"
+         "takes you there). Loading a scene edits file asks which theme it goes into, "
+         "or makes a new theme for it.\n"
          "- **Video look**: a color look over every video the game plays, such as black and white or sepia.\n"
          "- **Music**: one of the project's Music modes.\n\n"
          "A theme can hold any of these alone. A theme with only a video look, or only music, is fine."),
@@ -1720,6 +1742,8 @@ HELP_CONTENT = {
             "5 GHz.",
             "- **Remote access** lets a computer of yours log in to the machine, and sends it your changes.",
             "- **Machine screen** shows the machine's own screen on this computer. The remote buttons are here.",
+            "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
+            "remote buttons, on your home network only.",
             "- **Machine care** has the machine's health, logs, recorded games and backups.",
             "Tick what you want on the first three, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",

@@ -280,6 +280,8 @@ class _ImageMetaStub:
     _color_state = ImagesTab._color_state
     _color_locked = ImagesTab._color_locked
     _per_file_colour = ImagesTab._per_file_colour
+    _mk_memo = (None, {})                               # no marks (PAD-2288)
+    _mark_of = ImagesTab._mark_of
 
     def __init__(self, rel, changed=(), assigned=None, foreign=()):
         self._scan_id = 7

@@ -12,6 +12,7 @@
 // Visual Pinball, Network, Multi-boot, Test card) work without one.
 export const NEEDS = {
   audio: "extract", video: "extract", images: "extract", text: "extract", scenes: "extract", themes: "extract",
+  retheme: "extract",
   write: "extract", modpack: "extract",
   modes: "project", defaults: "project",
   vmodes: "project", playopts: "project", svcmenu: "project", attract: "project", lights: "project",
@@ -51,6 +52,7 @@ export const WHAT = {
   text: "Replace on-screen text.",
   color: "Correct your pictures' and videos' colors for the machine's screen.",
   scenes: "See each scene as the machine draws it; move, resize, recolour or add to it.",
+  retheme: "See how much of the game you have replaced and what is left.",
   write: "Build a new card with your changes.",
   write_flash: "Flash a card image onto an SD card, or build one with your changes.",
   modpack: "Share your changes as a zip, or apply someone else's.",

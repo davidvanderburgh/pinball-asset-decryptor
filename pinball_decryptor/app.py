@@ -10,7 +10,7 @@ import threading
 import time
 
 from . import __version__
-from .core import build_output, desktop, modpack, update_slots, update_splash
+from .core import build_output, build_queue, desktop, modpack, update_slots, update_splash
 from .core.atomic_file import write_json_atomic
 from .core.config import APP_NAME, SETTINGS_FILE
 from .core.extract_source import write_extract_source
@@ -426,6 +426,11 @@ class App:
         self._need_disclaimer = (not skip_disclaimer and not
                                  self._settings.get("disclaimer_accepted"))
 
+        from .unattended import JobWatch, QueueRunner
+        self.jobs = JobWatch(self)
+        self.builds = QueueRunner(
+            self, os.path.join(os.path.dirname(SETTINGS_FILE), build_queue.FILE_NAME),
+            save=not self._capture_run())
         from .webui.window import WebWindow, _system_theme
         self.window = WebWindow(ctx, self, self._manufacturers,
                                 self._window_callbacks(saved_theme))
@@ -606,7 +611,12 @@ class App:
             initial_report=s.get("report") or {},
             on_report_change=self._on_report_change,
             on_ui_zoom_change=self._on_ui_zoom_change,
-            on_running_change=self._early_running,
+            on_running_change=self._on_running_change,
+            on_progress=self.jobs.progress,
+            initial_keep_awake=bool(s.get("keep_awake", True)),
+            on_keep_awake_change=self._on_keep_awake_change,
+            initial_job_notice=bool(s.get("job_notice", True)),
+            on_job_notice_change=self._on_job_notice_change,
             on_picks_listed=self._early_poke,
             initial_language=s.get("ui_language"),
             on_language_change=self._on_language_change,
@@ -795,7 +805,13 @@ class App:
         # from the session that updated was never written).
         #
         # Nothing below changes anything this writes, so first costs nothing.
+        # (A build queue leaves its own project out of it: PAD-2291.)
+        builds, jobs = getattr(self, "builds", None), getattr(self, "jobs", None)
+        if builds is not None:
+            builds.close()
         self._save_session_state()
+        if jobs is not None:
+            jobs.close()
         try:
             self._early_stop()
         except Exception:
@@ -910,7 +926,7 @@ class App:
                     elif isinstance(msg, StepMsg):
                         self.window.set_step(msg.no, msg.of, msg.label, msg.pct, mode=self._active_mode)
                     elif isinstance(msg, DoneMsg):
-                        self._on_done(msg.success, msg.summary)
+                        self._job_done(msg.success, msg.summary)
                     elif isinstance(msg, UiCallMsg):
                         # A UI call whose target went away while it was queued
                         # must not stop the polling.
@@ -947,7 +963,8 @@ class App:
             # card, Multi-boot form...): the switch restores the other
             # manufacturer's project straight over it.
             App.save_project_state(self, self._project_path)
-            self._save_manufacturer_paths(self._current_mfr.key)
+            if not App._queue_driving(self):
+                self._save_manufacturer_paths(self._current_mfr.key)
         self._apply_manufacturer(mfr)
         # Persist immediately so a crash before _on_close doesn't lose
         # the user's most-recent manufacturer choice.
@@ -1126,6 +1143,8 @@ class App:
             # cost the project everything else on screen
             get_opts = getattr(self.window, "get_extract_options", None)
             name_var = getattr(self.window, "write_filename_var", None)
+            if App._queue_driving(self):
+                name_var = None         # the queue's file name, not the project's
             for key, read in (
                     ("extract_options", get_opts),
                     ("write_filename",
@@ -6183,6 +6202,10 @@ class App:
         if early is not None:
             early.poke()
 
+    def _on_running_change(self, running):
+        self._early_running(running)
+        self.jobs.running(running)
+
     def _early_running(self, running):
         early = getattr(self, "_early", None)
         if early is not None:
@@ -6284,7 +6307,7 @@ class App:
         if not pend:
             return None
         slots_by_rel, assignments, trim, keep_full = pend
-        if trim and self.window._audio_grow_active():
+        if trim and self.window._audio_grow_active(assets_dir):
             # A longer replacement is the engine's to place: it grows the
             # sound bank, or, when this write can't, fits the clip to its slot
             # itself (and pads a shorter one).  Trimming it here first threw
@@ -6894,6 +6917,38 @@ class App:
                 name, False, message, results[name].install_hint)
             red.append(name)
         return red
+
+    def _queue_driving(self):
+        """Is the window showing the build queue's projects (PAD-2291)?  Then what is on screen is not the user's, and
+        is not saved as if it were."""
+        builds = getattr(self, "builds", None)
+        return builds is not None and builds.driving
+
+    def _job_name(self):
+        """What the run that just ended is called in its notice."""
+        for flag, name in (("_send_active", "Send"), ("_port_active", "Port"), ("_revert_active", "Revert"),
+                           ("_read_card_active", "Card read"), ("_autoname_active", "Auto-name"),
+                           ("_flash_run_active", "Card write")):
+            if getattr(self, flag, False):
+                return name
+        return "Extract" if self._active_mode == "extract" else "Build"
+
+    def _job_done(self, success, summary):
+        """A run ended: the taskbar button and the notice first (the dialogs of :meth:`_on_done` wait for a click), and a
+        queued build goes on to the next one (PAD-2291)."""
+        canceled = bool(getattr(self, "_cancel_requested", False))
+        builds, jobs = getattr(self, "builds", None), getattr(self, "jobs", None)
+        if builds is not None and builds.owns_run():
+            builds.finished(success, summary, canceled)
+            return
+        # a build that goes straight on to the card or the machine is not the end of the job
+        goes_on = success and any(getattr(self, flag, False) for flag in (
+            "_chain_flash_after_build", "_chain_send_after_build", "_chain_extract_next"))
+        if jobs is not None and not goes_on:
+            started = getattr(self.window, "_start_time", None)
+            jobs.finished(self._job_name(), success, canceled, summary,
+                          time.time() - started if started else 0)
+        self._on_done(success, summary)
 
     def _on_done(self, success, summary):
         if not success:
@@ -8721,6 +8776,14 @@ class App:
     def _save_settings(self):
         if self._capture_run():
             return
+        if App._queue_driving(self):
+            # the fields on screen are the queue's: keep the user's, as they were when it started
+            try:
+                os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
+                write_json_atomic(SETTINGS_FILE, self._settings)
+            except OSError:
+                pass
+            return
         if self._current_mfr is not None:
             self._save_manufacturer_paths(self._current_mfr.key)
             self._settings["last_manufacturer"] = self._current_mfr.key
@@ -8872,6 +8935,8 @@ class App:
     def _registry_touch(self, folder):
         """Upsert *folder* in the known-projects registry.  Persistence
         rides on the caller's _save_settings()."""
+        if App._queue_driving(self):
+            return                      # opened by the build queue, not by the user
         from .core import project_registry
         project_registry.touch(
             self._settings, folder,
@@ -8910,8 +8975,9 @@ class App:
                     folder,
                     manufacturer=self._current_mfr.key,
                     stock_image=paths["extract_input"],
-                    paths=paths,
-                    write_filename=write_filename,
+                    # (the queue's own file name and build location stay out of the project: PAD-2291)
+                    **({} if App._queue_driving(self) else
+                       {"paths": paths, "write_filename": write_filename}),
                     extract_options=opts,
                     multiboot=multiboot,
                     saved_with=__version__,
@@ -9322,6 +9388,17 @@ class App:
     def _on_agent_access_change(self, on):
         """Persist the ⚙ "Let AI agents control PAD" toggle (PAD-844)."""
         self._settings["agent_access"] = bool(on)
+        self._save_settings()
+
+    def _on_keep_awake_change(self, on):
+        """Persist the gear's "Keep the PC awake while a job runs" (PAD-2291); a running job follows at once."""
+        self._settings["keep_awake"] = bool(on)
+        self._save_settings()
+        self.jobs.settle()
+
+    def _on_job_notice_change(self, on):
+        """Persist the gear's "Notice when a job finishes" (PAD-2291)."""
+        self._settings["job_notice"] = bool(on)
         self._save_settings()
 
     def _on_card_images_change(self, on):
@@ -9825,7 +9902,8 @@ class App:
 
     def _on_text_grow_change(self, on):
         """Persist + apply the Write tab's grow option."""
-        self._settings[self._TEXT_GROW_KEY] = bool(on)
+        if not App._queue_driving(self):
+            self._settings[self._TEXT_GROW_KEY] = bool(on)
         self._apply_text_grow_env(bool(on))
         self._save_settings()
 
@@ -9870,7 +9948,8 @@ class App:
     def _on_card_size_change(self, choice):
         """Persist + apply the Write tab's SD card size."""
         choice = self._norm_card_size(choice)
-        self._settings[self._CARD_SIZE_KEY] = choice
+        if not App._queue_driving(self):
+            self._settings[self._CARD_SIZE_KEY] = choice
         self._apply_card_size_env(choice)
         self._save_settings()
 
@@ -9899,7 +9978,8 @@ class App:
 
     def _on_card_fit_change(self, on):
         """Persist + apply the Write tab's "as small as it can be"."""
-        self._settings[self._CARD_FIT_KEY] = bool(on)
+        if not App._queue_driving(self):
+            self._settings[self._CARD_FIT_KEY] = bool(on)
         self._apply_card_fit_env(bool(on))
         self._save_settings()
 
@@ -9930,7 +10010,8 @@ class App:
         """Persist + apply the Write tab's free room to keep."""
         from .plugins.stern.card_size import norm_fit_spare
         choice = norm_fit_spare(choice)
-        self._settings[self._CARD_FIT_SPARE_KEY] = choice
+        if not App._queue_driving(self):
+            self._settings[self._CARD_FIT_SPARE_KEY] = choice
         self._apply_card_fit_spare_env(choice)
         self._save_settings()
 

@@ -288,6 +288,11 @@ Name: "{group}\{cm:UninstallProgram,Pinball Asset Decryptor}"; Filename: "{unins
 ; points at another install dir is still (re)written.
 Name: "{autodesktop}\Pinball Asset Decryptor"; Filename: "wscript.exe"; Parameters: """{app}\launcher.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\pinball_decryptor\icon.ico"; Tasks: desktopicon; Check: DesktopShortcutNeeded and not IsStaged; Comment: "Decrypt and modify pinball machine assets"
 
+[Registry]
+; The name and icon on the app's desktop notices. The app writes the key itself
+; (core/desktop_notice.py); this only takes it away again on uninstall.
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\PinballAssetDecryptor.App"; Flags: dontcreatekey uninsdeletekey
+
 [Run]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install_prerequisites.ps1"""; WorkingDir: "{app}"; StatusMsg: "Installing prerequisites..."; Flags: runascurrentuser shellexec waituntilterminated; Tasks: runprereqs; Check: not IsStaged
 

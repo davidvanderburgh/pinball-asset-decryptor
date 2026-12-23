@@ -871,7 +871,11 @@ class WebWindow:
             pct = max(0.0, min(100.0, round(100.0 * current / total, 1)))
             self._set_footer(pct=pct, busy=False)
         else:
+            pct = None
             self._set_footer(pct=None, busy=True)
+        cb = self.cb.get("on_progress")
+        if cb and self._running:
+            cb(pct)
         if desc:
             self.set_status(desc)
 

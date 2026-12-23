@@ -146,7 +146,7 @@ def test_gear_menu_groups_and_no_top_level_checks(tmp_path):
         shape = [("sep" if it.get("sep") else
                   (it.get("label") + " ▸") if it.get("submenu") is not None
                   else it.get("id")) for it in top]
-        want = ["Updates ▸", "Save automatically ▸", "Logs ▸",
+        want = ["Updates ▸", "Save automatically ▸", "Jobs ▸", "Logs ▸",
                 "AI agents ▸"]
         if sys.platform == "win32":
             want.append("Card images ▸")        # PAD-1514

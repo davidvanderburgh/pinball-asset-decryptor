@@ -2133,6 +2133,12 @@ HELP_CONTENT = {
          "or remove a mode.\n"
          "- A different original, a file changed since or a failed copy starts over from "
          "the original; the log says why."),
+        ("Several builds in a row",
+         "**Build queue…** builds several projects one after another, so you can leave "
+         "them running.\n\n"
+         "- A build that fails, or needs an answer from you, doesn't stop the rest.\n"
+         "- The computer stays awake until the last one ends, and a desktop notice "
+         "tells you about each one."),
         ("Building from a multi-boot card",
          "A multi-boot original gives a multi-boot build: the **first** game carries "
          "your changes, the other games and the menu are copied as they were. To "

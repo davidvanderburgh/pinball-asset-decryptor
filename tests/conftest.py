@@ -12,6 +12,22 @@ from tests import _temp_hygiene, _worker_budget
 # PAD-1606: the DCS tools download on first use on Windows; no test may
 # reach the network for them by accident.  Tests of the fetch delenv this.
 os.environ.setdefault("PAD_NO_TOOL_DOWNLOAD", "1")
+os.environ.setdefault("PAD_NO_NOTICES", "1")
+
+
+def _settings_out_of_reach():
+    """No test may save to the user's own settings.json.  A test's app can still be finishing a job when the test
+    ends and its scratch path is taken back, and its last save then went to the real file (PAD-2291).  So what a test
+    puts back is a scratch file too."""
+    import atexit
+    import tempfile
+    from pinball_decryptor.core import config
+    folder = tempfile.mkdtemp(prefix="pad_test_settings_")
+    atexit.register(shutil.rmtree, folder, ignore_errors=True)
+    config.SETTINGS_FILE = os.path.join(folder, "settings.json")
+
+
+_settings_out_of_reach()
 
 
 # ---------------------------------------------------------------------------

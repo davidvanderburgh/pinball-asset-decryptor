@@ -94,7 +94,7 @@ def test_growing_a_card_on_a_windows_drive_sets_the_flag_first(mk, monkeypatch, 
 
 def _plan(src, total):
     return SimpleNamespace(total_bytes=total, logs=[], prims=[], primary=src, multi_part=None,
-                           layout="parts", store_src_count=0)
+                           layout="parts", store_src_count=0, trees=[])
 
 
 @pytest.mark.parametrize("sparse, word", [(True, "(sparse)"), (False, "(NOT sparse: Windows would not mark it sparse")])

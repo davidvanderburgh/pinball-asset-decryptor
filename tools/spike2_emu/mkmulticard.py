@@ -175,6 +175,7 @@ import argparse
 import collections
 import difflib
 import hashlib
+import copy
 import json
 import os
 import re
@@ -718,8 +719,7 @@ def build_work_bytes(plan):
     """The bytes a build of `plan` will move: the multi layout's extraction out of the sources
     and the mke2fs that writes them back, then every range of the image copy."""
     if plan.layout == "store":
-        total = PRE_P1 * SECTOR + sum(p.count * SECTOR for p in plan.prims + plan.logs if p.num != 3)
-        total += (plan.store_src_count or 0) * SECTOR
+        total = PRE_P1 * SECTOR + sum(copy_bytes(plan, p) for p in plan.prims + plan.logs)
         if plan.store_unique:
             total += sum(plan.store_unique[1:])
         # a delta (item 107) costs the store its ranges but the build READS the whole source
@@ -729,7 +729,7 @@ def build_work_bytes(plan):
                 tree = plan.manifests[i].tree
                 total += sum(tree.files[rel].size - int(v.get("bytes", 0)) for rel, v in d.items() if rel in tree.files)
         return total
-    total = PRE_P1 * SECTOR + sum(p.count * SECTOR for p in plan.prims + plan.logs)
+    total = PRE_P1 * SECTOR + sum(copy_bytes(plan, p) for p in plan.prims + plan.logs)
     if plan.layout == "multi" and plan.multi_used:
         total += 2 * plan.multi_used
     return total
@@ -3163,6 +3163,93 @@ def copy_range(src, soff, out, doff, length, label="", sparse=True, progress=say
     return dt
 
 
+# ---- the used-blocks copy (PAD-2329) ----------------------------------------------------------
+# A games partition is 14.5 GB of which its filesystem uses under 5.  core/used_copy.py reads
+# only what is in use, and takes a digest per piece and every file's sha256 in the same pass,
+# so the record and the verify need no pass of their own over the source.
+def _used_copy():
+    uc = _treesync()._used_copy()
+    if uc is None:
+        raise Refused("the card tools need the app's pinball_decryptor package (looked beside %s)" % REPO_ROOT)
+    return uc
+
+
+def _reads(f, base):
+    """read(offset, length) of the partition at `base` of the open file `f`."""
+    def read(off, n):
+        f.seek(base + off)
+        return f.read(n)
+    return read
+
+
+def src_length(plan, p):
+    """The bytes partition `p` of a build takes from its source (0: made after the copy)."""
+    if p.src is None:
+        return 0
+    if plan.layout == "store" and p.num == 3 and plan.store_src_count:
+        return plan.store_src_count * SECTOR               # the primary's own p3; the growth comes after
+    return p.count * SECTOR
+
+
+def used_ranges(path, start, length):
+    """What of the partition at sector `start` its filesystem uses, or None: copy it whole."""
+    if not os.path.isfile(path):
+        return None                                        # the multi layout's p7, before it is made
+    with open(path, "rb") as f:
+        return _used_copy().copy_ranges(_reads(f, start * SECTOR), length)
+
+
+def copy_bytes(plan, p):
+    """The bytes build_image reads for partition `p`."""
+    if p.src is None:
+        return p.count * SECTOR                            # made after the plan: its whole size
+    length = src_length(plan, p)
+    ranges = used_ranges(p.src, p.src_start, length)
+    return length if ranges is None else sum(n for _o, n in ranges)
+
+
+#: What a used-blocks copy of a games partition learned: the pieces it read, a digest of each,
+#: {inode number: sha256} of its files, and the source's stamp from before the first read.
+Copied = collections.namedtuple("Copied", "pieces digests hashes stamp")
+
+
+def copy_used(src, start, out, doff, length, ranges, label="", games=False, meter=None):
+    """Copy what `ranges` names of the partition at sector `start` of `src` to `out` at `doff`,
+    a fresh hole.  `games`: take the digests and file hashes too.  -> Copied"""
+    uc = _used_copy()
+    t0 = last = time.monotonic()
+    total, done = sum(n for _o, n in ranges), 0
+    stamp = _treesync().source_stamp(src)
+
+    def moved(n):
+        nonlocal done, last
+        done += n
+        if meter is not None:
+            meter.add(n)
+        now = time.monotonic()
+        if label and now - last >= 2.0:
+            say("  %s %s / %s  %.0f MB/s" % (label, _gb(done), _gb(total), done / 1e6 / max(now - t0, 1e-9)))
+            last = now
+    with open(src, "rb") as s, open(out, "r+b") as o:
+        files = []
+        if games:
+            _v, _s, ext4, _a = _stern_plugins()
+            files = uc.file_maps(ext4.Ext4Reader(s, start * SECTOR, length))
+        pieces = uc.schedule(ranges, files)
+
+        def write(off, data):
+            o.seek(doff + off)
+            o.write(data)
+        digests, hashes = uc.run_pass(_reads(s, start * SECTOR), pieces, files, write=write, moved=moved,
+                                      digests=games)
+        o.flush()
+    dt = time.monotonic() - t0
+    if label:
+        say("  %s done: %s in use of %s in %.1f s (%.0f MB/s)"
+            % (label, _gb(total), _gb(length), dt, total / 1e6 / max(dt, 1e-9)))
+    return Copied(pieces, digests, hashes, stamp)
+
+
 def dd_range(src, soff, out, doff, length, label="", meter=None):
     t0 = time.monotonic()
     cmd = ["dd", "if=" + src, "of=" + out, "bs=16M", "iflag=skip_bytes,count_bytes", "oflag=seek_bytes",
@@ -3251,6 +3338,63 @@ def check_part_sidecar(card, n):
     return want, md5_range(card, off, length)
 
 
+# A games partition copied by its used blocks has <card>.pN.used.json in place of an md5: the
+# pieces the copy read, each with its digest.  Verify reads those pieces back.  Only one of the
+# two kinds is ever left beside a card; an older app that writes into the partition leaves its
+# .md5 beside ours, so where both exist the .md5 is the later word.
+USED_FORMAT = 1
+
+
+def used_sidecar_path(card, n):
+    return card + ".p%d.used.json" % n
+
+
+def write_used_sidecar(card, n, pieces, digests):
+    off, length = part_range(card, n)
+    doc = {"format": USED_FORMAT, "partition": n, "offset": off, "length": length,
+           "pieces": [[o, m, d] for (o, m), d in zip(pieces, digests)]}
+    with open(used_sidecar_path(card, n), "w", newline="\n") as f:
+        json.dump(doc, f, separators=(",", ":"))
+    if os.path.isfile(sidecar_path(card, n)):
+        os.unlink(sidecar_path(card, n))
+
+
+def read_used_sidecar(card, n):
+    """-> (pieces, digests), or None when the partition has no such sidecar (or a later .md5)."""
+    side = used_sidecar_path(card, n)
+    if not os.path.isfile(side) or os.path.isfile(sidecar_path(card, n)):
+        return None
+    try:
+        with open(side, "r") as f:
+            doc = json.load(f)
+        rows = [(int(o), int(m), str(d)) for o, m, d in doc["pieces"]]
+        at = (doc["format"], doc["offset"], doc["length"])
+    except (ValueError, KeyError, TypeError) as e:
+        raise Refused("%s: not a p%d sidecar (%s)" % (side, n, e))
+    if at != (USED_FORMAT,) + part_range(card, n):
+        raise Refused("%s describes another partition than this card's p%d" % (side, n))
+    return [(o, m) for o, m, _d in rows], [d for _o, _m, d in rows]
+
+
+def refresh_sidecar(card, n, writes):
+    """The partition's sidecar after `writes` [(offset in the card, bytes written)] -> its path."""
+    used = read_used_sidecar(card, n)
+    if used is None:
+        write_part_sidecar(card, n)
+        return sidecar_path(card, n)
+    base = part_range(card, n)[0]
+    with open(card, "rb") as f:
+        digests = _used_copy().refresh(_reads(f, base), used[0], used[1], [(o - base, m) for o, m in writes])
+    write_used_sidecar(card, n, used[0], digests)
+    return used_sidecar_path(card, n)
+
+
+def drop_sidecars(card, n):
+    for side in (sidecar_path(card, n), used_sidecar_path(card, n)):
+        if os.path.isfile(side):
+            os.unlink(side)
+
+
 def write_p2_sidecar(card):
     return write_part_sidecar(card, 2)
 
@@ -3264,11 +3408,11 @@ def check_p2_sidecar(card):
 
 
 def drop_stale_sidecars(card, keep=(2,)):
-    """Remove <card>.pN.md5 files for partitions a fresh build did not write into."""
+    """Remove the sidecars of partitions a fresh build did not write into."""
     d = os.path.dirname(os.path.abspath(card)) or "."
     base = os.path.basename(card)
     for name in os.listdir(d):
-        m = re.fullmatch(re.escape(base) + r"\.p(\d+)\.md5", name)
+        m = re.fullmatch(re.escape(base) + r"\.p(\d+)\.(?:md5|used\.json)", name)
         if m and int(m.group(1)) not in keep:
             os.unlink(os.path.join(d, name))
 
@@ -3285,7 +3429,11 @@ def write_tables(plan, out):
 
 
 def build_image(plan, out, use_dd=False):
-    """The sparse output: pre-p1 region verbatim, every partition range, then the tables."""
+    """The sparse output: pre-p1 region verbatim, every partition's used blocks (the whole of a
+    partition whose filesystem cannot say), then the tables.  -> {partition number: Copied} of
+    the games partitions copied by their used blocks."""
+    copied = {}
+    games = {part.num for part, _sub in plan.trees} if plan.layout != "store" else set()
     sparse = fresh_sparse_file(out, plan.total_bytes)
     say("output %s: %d bytes apparent (%s), %d partition ranges to copy"
         % (out, plan.total_bytes, "sparse" if sparse else
@@ -3308,15 +3456,20 @@ def build_image(plan, out, use_dd=False):
             what = ("the games partition" if plan.multi_part is not None and p.num == plan.multi_part.num
                     else default_title(p.src))
             meter.step("copying p%d (%s) into the card image" % (p.num, what))
-        length = p.count * SECTOR
-        if plan.layout == "store" and p.num == 3 and plan.store_src_count:
-            length = plan.store_src_count * SECTOR         # the primary's own p3; the growth comes after
-        if use_dd:
+        length = src_length(plan, p)
+        ranges = None if use_dd else used_ranges(p.src, p.src_start, length)
+        if ranges is not None:
+            got = copy_used(p.src, p.src_start, out, p.start * SECTOR, length, ranges, label,
+                            games=p.num in games, meter=meter)
+            if p.num in games:
+                copied[p.num] = got
+        elif use_dd:
             dd_range(p.src, p.src_start * SECTOR, out, p.start * SECTOR, length, label, meter=meter)
         else:
             copy_range(p.src, p.src_start * SECTOR, out, p.start * SECTOR, length, label, meter=meter)
     write_tables(plan, out)
     say("tables written: MBR entries + %d EBR sector(s)" % len(plan.logs))
+    return copied
 
 
 def allocated_bytes(path):
@@ -5647,11 +5800,11 @@ def primary_identity(path, cache_dir=None):
     return {"p1_md5": md5_range(path, st * SECTOR, cnt * SECTOR), "p2_tree": p2_digest(path, cache_dir)}
 
 
-def primary_gate(card, source, recorded=None, cache_dir=None):
-    """Refuse an update whose primary source is a different BUILD from the card's: p1 (the
-    kernel) must be the same bytes, p2's content minus this tool's files the same tree, and the
-    card's game script must be the source's plus the hook.  `recorded` (trees.json's primary
-    identity) stands in for the card's own p2 digest when present.  -> the source's identity."""
+def primary_differences(card, source, recorded=None, cache_dir=None):
+    """Is the primary source a different BUILD from the card's?  The same one has the same p1 (the
+    kernel) byte for byte, the same p2 content minus this tool's files, and a game script that is
+    the card's without the hook.  `recorded` (trees.json's primary identity) stands in for the
+    card's own p2 digest when present.  -> (the source's identity, [what differs])."""
     src = primary_identity(source, cache_dir)
     got = dict(recorded or {})
     if not got.get("p1_md5") or not got.get("p2_tree"):
@@ -5671,15 +5824,186 @@ def primary_gate(card, source, recorded=None, cache_dir=None):
             why.append("%s differs beyond the hook" % GAME_SCRIPT)
     except Refused as e:
         why.append("the game script could not be compared (%s)" % e)
-    if why:
-        raise Refused("%s is not the primary this card was built from - %s. An update cannot carry that; "
-                      "build a fresh card." % (os.path.basename(source), "; ".join(why)))
-    return src
+    return src, why
 
 
-def record_sources(plan, cache_dir=None, progress=None):
+# ---- the primary on a new release (PAD-2329): its system partitions go with it ----------------
+#: trees.json's primary identity while the system partitions are being carried: no digest in it, so
+#: a run that follows an interrupted one measures the card and carries them again
+CARRYING = {"carrying": True}
+
+
+def system_backup_path(card, n):
+    return card + (".boot.bak" if n == 0 else ".p%d.bak" % n)
+
+
+def check_same_table(card, plan, sources):
+    """Refuse a primary whose partitions do not lie where the card's do."""
+    try:
+        if plan.layout == "parts":
+            want = make_plan(sources[0], sources[1:], "parts").table()
+        elif plan.layout == "store":
+            want = make_plan(sources[0], sources[1:], "store", store_sectors=plan.prims[2].count,
+                             multi_subdirs=["img%d" % i for i in range(1, len(sources))],
+                             work_sectors=plan.work_part.count if plan.work_part is not None else None).table()
+        else:
+            want = make_plan(sources[0], sources[1:], "multi", multi_sectors=plan.multi_part.count,
+                             multi_subdirs=["img%d" % i for i in range(1, len(sources))]).table()
+    except Refused as e:
+        raise Refused("%s cannot take this card's place for image 0 (%s); build a fresh card."
+                      % (os.path.basename(sources[0]), e))
+    if want != plan.table():
+        raise Refused("%s is another release than the one this card was built from, and its partitions are laid out "
+                      "differently. An update cannot carry that; build a fresh card." % os.path.basename(sources[0]))
+
+
+def system_range(card, n):
+    """(offset, length) of a system area: 0 = the boot area in front of p1, else p1, p2, p5 or p6
+    (p1 is the FAT the kernel is in).  The compact layout's bigger p3 moves p5 and p6, so an
+    area's offset is each file's own."""
+    if n == 0:
+        return 0, PRE_P1 * SECTOR
+    _t, st, cnt = Geometry.from_file(card).part(n)
+    return st * SECTOR, cnt * SECTOR
+
+
+def system_ranges(source, n):
+    """What of the source's system area `n` a card must hold: [(offset in the area, length)].
+    0 = the boot area in front of p1, less the partition entries (those are the card's own)."""
+    if n == 0:
+        return [(0, 0x1BE), (SECTOR, (PRE_P1 - 1) * SECTOR)]
+    off, length = system_range(source, n)
+    ranges = used_ranges(source, off // SECTOR, length)
+    return [(0, length)] if ranges is None else ranges
+
+
+def system_moved(card, source):
+    """The system areas (0 = boot area, 1, 5, 6) the card holds other bytes in than `source`."""
+    uc = _used_copy()
+    moved = []
+    for n in (0, 1, 5, 6):
+        pieces = uc.schedule(system_ranges(source, n), [])
+        with open(source, "rb") as a, open(card, "rb") as b:
+            if uc.run_pass(_reads(a, system_range(source, n)[0]), pieces)[0] != \
+                    uc.run_pass(_reads(b, system_range(card, n)[0]), pieces)[0]:
+                moved.append(n)
+    return moved
+
+
+def back_up_system(card, areas, keep):
+    """<card>.pN.bak of p2 and of each area about to be written.  `keep`: an interrupted run's
+    backups are the good ones, the card is no longer what it was."""
+    for n in [2] + list(areas):
+        bak = system_backup_path(card, n)
+        if keep and os.path.isfile(bak):
+            continue
+        off, length = system_range(card, n)
+        fresh_sparse_file(bak, length)
+        copy_range(card, off, bak, 0, length, "backup", progress=None)
+        say("%s backed up to %s" % ("the boot area" if n == 0 else "p%d" % n, bak))
+
+
+def carried_p2(card, source, tmp, inject):
+    """A work file in `tmp` holding the source's p2 with the card's own menu directory in it,
+    then `inject`ed.  -> its path.  Nothing is written to the card."""
+    off, length = part_range(source, 2)
+    p2 = os.path.join(tmp, "p2.img")
+    with open(p2, "wb") as f:
+        f.truncate(length)
+    copy_range(source, off, p2, 0, length, "p2 of the new release", progress=None)
+    out = os.path.join(tmp, "menu")
+    os.mkdir(out)
+    _run(["debugfs", "-R", "rdump %s %s" % (dq(SELECT_DIR), dq(out)), select_ref(card)])
+    held = os.path.join(out, os.path.basename(SELECT_DIR))
+    if not os.path.isfile(os.path.join(held, "images.conf")):
+        raise Refused("the boot menu could not be read off %s" % card)
+    with LoopMount(p2, 0, length) as mp:
+        dest = os.path.join(mp, SELECT_DIR.lstrip("/"))
+        shutil.rmtree(dest, ignore_errors=True)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        r = subprocess.run(["cp", "-a", held, dest], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if r.returncode != 0:
+            raise Refused("the boot menu does not fit the new release's system partition: %s"
+                          % r.stdout.decode("utf-8", "replace").strip()[-300:])
+    inject(p2)
+    return p2
+
+
+def carry_system(card, source, inject, workdir=None, resumed=False):
+    """Put the new release's system on the card: p2 with the card's menu, then the boot area, p5,
+    p6 and p1 where they differ.  Everything is prepared before the first write, and the p2
+    written first carries the CARRYING record, so a run cut short anywhere is finished by the
+    next one."""
+    tmp = tempfile.mkdtemp(prefix="mkmulticard.", dir=workdir)
+    try:
+        moved = system_moved(card, source)
+        p2 = carried_p2(card, source, tmp, inject)
+        back_up_system(card, moved, keep=resumed)
+        off, length = p2_range(card)
+        copy_range(p2, 0, card, off, length, "p2 write", sparse=False, progress=None)
+        if md5_file(p2) != md5_range(card, off, length):
+            raise Refused("p2 write mismatch")
+        write_p2_sidecar(card)
+        step_done("p2")
+        for n in sorted(moved, key=lambda n: n == 1):       # the kernel last
+            src_off, card_off = system_range(source, n)[0], system_range(card, n)[0]
+            for o, m in system_ranges(source, n):
+                copy_range(source, src_off + o, card, card_off + o, m, "system", sparse=False, progress=None)
+            if n:
+                drop_sidecars(card, n)
+            step_done("p%d" % n)
+        left = system_moved(card, source)
+        if left:
+            raise Refused("the new release's system did not read back from the card: %s" % left)
+        say("system of %s carried: p2%s" % (os.path.basename(source), "".join(
+            ", boot area" if n == 0 else ", p%d" % n for n in moved)))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def step_done(name):
+    """The tests stop an update here, after a named step has reached the card."""
+
+
+def same_rootfs(a, b, cache_dir=None):
+    """Do two source cards hold the same rootfs (p2), this tool's own files aside?"""
+    return p2_digest(source_file(a), cache_dir) == p2_digest(source_file(b), cache_dir)
+
+
+def copied_whole(plan, i, path):
+    """Is source `i`'s games partition copied straight into the card (so the copy can hash it)?"""
+    part, sub = plan.trees[i]
+    return plan.layout != "store" and not sub and part.src == path and edits_set(path) is None
+
+
+def record_copied(plan, rec, copied, cache_dir=None):
+    """Put what the copy itself read into the record: the tree of every source whose games
+    partition was copied by its used blocks, and - for one the copy could not hash - the tree
+    record_sources left out."""
+    ts = _treesync()
+    srcs = [plan.primary] + list(plan.extras)
+    for im in rec.images:
+        part, _sub = plan.trees[im.index]
+        path = srcs[im.index]
+        got = copied.get(part.num) if copied_whole(plan, im.index, path) else None
+        if got is None:
+            if im.tree is None:
+                man, _how = source_tree(path, cache_dir)
+                im.tree, im.stamp, im.uuid = man.tree, man.stamp, man.uuid
+            continue
+        man, _how = ts.source_manifest(path, part.src_start * SECTOR, part.count * SECTOR, cache_dir=cache_dir,
+                                       hashes=got.hashes, stamp=got.stamp)
+        if im.tree is None:
+            say("%s: %d files, %s (hashed as it was copied)"
+                % (os.path.basename(path), len(man.tree.files), _gb(man.tree.bytes())))
+        im.tree, im.stamp, im.uuid = man.tree, man.stamp, man.uuid
+
+
+def record_sources(plan, cache_dir=None, progress=None, defer=False):
     """trees.json for a BUILD of `plan`: every source's games tree hashed (or from the cache),
-    the primary's identity for the update gate.  -> CardTrees.  Prints one line per source."""
+    the primary's identity for the update gate.  -> CardTrees.  Prints one line per source.
+    `defer`: a tree that is not in the cache and that the copy will hash anyway is left None,
+    for record_copied."""
     ts = _treesync()
     images = []
     srcs = [plan.primary] + list(plan.extras)
@@ -5688,7 +6012,14 @@ def record_sources(plan, cache_dir=None, progress=None):
         if not path:
             continue
         t0 = time.monotonic()
-        man, how = source_tree(path, cache_dir, progress)
+        if defer and copied_whole(plan, i, path):
+            man, how = ts.source_manifest(path, part.src_start * SECTOR, part.count * SECTOR, cache_dir=cache_dir,
+                                          cached_only=True)
+            if man is None:
+                images.append(ts.ImageTrees(i, device_name(part.num, sub), sub or "", None, None, None))
+                continue
+        else:
+            man, how = source_tree(path, cache_dir, progress)
         took = "" if how == "cached" else " in %.0f s" % (time.monotonic() - t0)
         say("%s: %d files, %s (%s%s)" % (os.path.basename(path), len(man.tree.files), _gb(man.tree.bytes()), how, took))
         images.append(ts.ImageTrees(i, device_name(part.num, sub), sub or "", man.tree, man.stamp, man.uuid))
@@ -6266,13 +6597,15 @@ def bypass_explains(reader, root_ino, rels, by):
     return out
 
 
-def verify_trees(card, plan, rec, mode, check, touched=None):
+def verify_trees(card, plan, rec, mode, check, touched=None, hashed=None):
     """Every recorded tree against trees.json: paths, kinds, mode/owner, symlink targets, and
     the CONTENT of every file ('full'), of the touched files + game + .sidx ('touched') or of a
     sample of 32 + game + .sidx ('quick').  The bypass's own digests override the source's for
     the game and the .sidx; on a card built before the build recorded them, bypass_explains
-    tells the bypass's own two files from a difference that matters."""
+    tells the bypass's own two files from a difference that matters.  `hashed` {partition
+    number: {inode number: sha256}} holds what this verify has already read off the card."""
     ts = _treesync()
+    hashed = {} if hashed is None else hashed
     _v, _s, ext4, _a = _stern_plugins()
     import random
     for im in rec.images:
@@ -6291,10 +6624,11 @@ def verify_trees(card, plan, rec, mode, check, touched=None):
         with open(card, "rb") as f:
             r = ext4.Ext4Reader(f, part.start * SECTOR, part.count * SECTOR)
             root = tree_root_inode(r, sub)
-            files, links, dirs, nodes = {}, {}, {}, {}
+            files, links, dirs, nodes, inos = {}, {}, {}, {}, {}
             for rel, kind, ino, node in r.iter_tree(root, skip=tree_skip(plan, sub)):
                 if kind == "file":
                     files[rel] = node
+                    inos[rel] = ino
                 elif kind == "symlink":
                     links[rel] = r.read_symlink(node)
                 elif kind == "dir":
@@ -6327,10 +6661,13 @@ def verify_trees(card, plan, rec, mode, check, touched=None):
                 sample = sorted(k for k in sample if k in want.files)
             bad = []
             nbytes = 0
+            known = hashed.setdefault(part.num, {})
+            known.update(ts.hash_inodes(r, {inos[rel]: files[rel] for rel in sample
+                                            if rel in files and inos[rel] not in known}))
             for rel in sample:
                 if rel not in files:
                     continue
-                got = ts.hash_inode(r, files[rel])
+                got = known[inos[rel]]
                 nbytes += files[rel]["size"]
                 exp = override.get(rel) or want.files[rel].sha256
                 if got != exp:
@@ -6389,6 +6726,8 @@ def _print_update_rows(u):
     for i, dev, n, nbytes, action, base in u["files"]:
         print("update-files %d %s %d %d %s %s" % (i, dev, n, nbytes, action, base or "-"))
     print("update-inject %s" % ("yes" if u["inject"] else "no"))
+    if u.get("system"):
+        print("update-system yes")
     print("update-size %d" % u["size"])
     print("update-peak %d" % u["peak"])
     print("update-free %d" % u["free_after"])
@@ -6575,7 +6914,15 @@ def _update_locked(a, ts, card, dry):
                                       % (n, r.returncode, r.stdout.decode("utf-8", "replace")[-800:]))
                     break
     # the primary gate
-    identity = primary_gate(card, sources[0], rec.primary, a.cache_dir)
+    identity, other_release = primary_differences(card, sources[0], rec.primary, a.cache_dir)
+    resumed = bool((rec.primary or {}).get("carrying"))
+    carry = bool(other_release) or resumed
+    if carry:
+        check_same_table(card, plan, sources)
+        u["system"] = True
+        if other_release:
+            say("%s is another release than the card's (%s): its system partitions are carried too"
+                % (os.path.basename(sources[0]), "; ".join(other_release)))
     # every source: unchanged (skipped), cached, or hashed now
     new_trees = {}                      # index -> (SourceManifest-like tree, stamp, uuid)
     stamps = []
@@ -6681,7 +7028,9 @@ def _update_locked(a, ts, card, dry):
             u["sources"].append((act.index, act.device, "removed", base))
     # the version gate on the new list
     if plan.layout == "parts":
-        newplan = plan
+        # the card's own partitions, but titles and versions are read off the new list's images
+        newplan = copy.copy(plan)
+        newplan.primary, newplan.extras = sources[0], list(sources[1:])
     elif store:
         newplan = make_plan(sources[0], sources[1:], "store", store_sectors=plan.prims[2].count,
                             multi_subdirs=["img%d" % i for i in range(1, len(sources))],
@@ -6856,7 +7205,7 @@ def _update_locked(a, ts, card, dry):
     if modes_moved:
         say("custom modes changed for image%s %s: the menu is injected again to carry them"
             % ("s" if len(modes_moved) > 1 else "", ", ".join(str(i) for i in modes_moved)))
-    u["inject"] = bool(list_changed or modes_moved or a.media_dir
+    u["inject"] = bool(list_changed or modes_moved or a.media_dir or carry
                        or newconf.strip() != render_images_conf_text(conf_now).strip())
     if a.expect_bytes is not None and u["size"] > a.expect_bytes * (1 + UPDATE_SLACK) + UPDATE_SLACK_BYTES:
         u["notes"].append("the update would write %s, more than the %s expected: a source changed since it was measured"
@@ -6889,12 +7238,27 @@ def _update_locked(a, ts, card, dry):
     if list_changed and store:
         touched_set.add(3)
     touched_set |= set(dirty)
+    if carry:
+        touched_set.add(3)
     touched_parts = sorted(touched_set)
-    bak = p2_backup(card)
-    say("p2 backed up to %s" % bak)
+    PROGRESS.start(u["size"] + (16 << 20), "writing what changed")
     rec.dirty = touched_parts
-    write_trees(card, rec, workdir=workdir)
-    PROGRESS.start(u["size"] + 16 << 20, "writing what changed")
+    if carry:
+        rec.primary = dict(CARRYING)
+        interim = selector_manifests(newplan, newconf, a.media_dir, sources, old_build, old_media,
+                                     versions=versions, trees=rec)
+
+        def inject(p2):
+            stage = p2 + ".stage"
+            os.mkdir(stage)
+            inject_into_p2(p2, a.selector_dir, newconf, stage, media["files"] if media else None,
+                           bool(a.media_dir), interim, mode_sets=mode_sets, programs=guard_programs(card))
+        PROGRESS.step("carrying the new release's system")
+        carry_system(card, sources[0], inject, workdir=workdir, resumed=resumed)
+    else:
+        bak = p2_backup(card)
+        say("p2 backed up to %s" % bak)
+        write_trees(card, rec, workdir=workdir)
     if grow:
         plan = grow_last_partition(card, plan.multi_part.count + grow[1] // SECTOR)
     bypass_digests = {}
@@ -6982,6 +7346,7 @@ def _update_locked(a, ts, card, dry):
                 n_gc, b_gc = ts.gc_blobs(ops, keep_deltas=keep)
                 say("store: %d blob(s) no tree links any more removed (%s)" % (n_gc, _gb(b_gc)))
             ops.commit()
+        step_done("sync p%d" % n)
     # the record, last: the new trees, the stamps, synced, dirty cleared
     images = []
     for i, path in enumerate(sources):
@@ -7010,9 +7375,7 @@ def _update_locked(a, ts, card, dry):
         bj = json.dumps(build_manifest(newplan, conf_now, sources, old_build, versions=versions), indent=1) + "\n"
         write_trees(card, newrec, build_json=bj, workdir=workdir)
     for n in touched_parts:
-        side = sidecar_path(card, n)
-        if os.path.isfile(side):
-            os.unlink(side)
+        drop_sidecars(card, n)
     os.utime(card)
     PROGRESS.finish()
     say("updated %s: %s written into %s in %.0f s"
@@ -8634,7 +8997,7 @@ def bypass_card(card, plan=None, dry_run=False):
     _v, _s, ext4, _adj = _stern_plugins()
     plan = plan or plan_from_card(card)
     states, digests = {}, {}
-    touched = []
+    touched = {}
     for i, part, sub in card_trees(card, plan):
         dev = device_name(part.num, sub)
         try:
@@ -8652,7 +9015,7 @@ def bypass_card(card, plan=None, dry_run=False):
                     f.seek(disk)
                     f.write(b)
                 f.flush()
-            touched.append(part.num)
+            touched.setdefault(part.num, []).extend((disk, len(b)) for disk, b in writes)
             digests[i] = dig
             after = "bypassed"
         else:
@@ -8666,8 +9029,8 @@ def bypass_card(card, plan=None, dry_run=False):
             line += " (already)"
         print("image %d %s: %s - %s" % (i, dev, line, "; ".join(notes)))
         states[i] = after
-    for n in sorted(set(touched)):
-        say("p%d md5 %s recorded in %s" % (n, write_part_sidecar(card, n), sidecar_path(card, n)))
+    for n in sorted(touched):
+        say("p%d recorded as patched in %s" % (n, refresh_sidecar(card, n, touched[n])))
     return states, digests
 
 
@@ -8718,6 +9081,22 @@ def table_cross_checks(card, plan, check, which=shutil.which, run=subprocess.run
     return missing
 
 
+def read_back(card, p, pieces, digests, files=False):
+    """Read `pieces` of the card's partition `p` off the disk -> ([offset of each piece whose
+    digest is another], {inode number: sha256} of its files, when `files`)."""
+    uc = _used_copy()
+    maps = []
+    with open(card, "rb") as f:
+        if hasattr(os, "posix_fadvise"):            # what the build just wrote is still in memory
+            os.fsync(f.fileno())
+            os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+        if files:
+            _v, _s, ext4, _a = _stern_plugins()
+            maps = uc.file_maps(ext4.Ext4Reader(f, p.start * SECTOR, p.count * SECTOR))
+        got, hashes = uc.run_pass(_reads(f, p.start * SECTOR), pieces, maps)
+    return sorted(o for (o, _n), a, b in zip(pieces, got, digests) if a != b), hashes
+
+
 def verify_card(card, plan, selector_dir=None, media_dir=None, mode="full", touched=None):
     """`mode` (item 93) says how much of a RECORDED games tree's content is re-hashed against
     trees.json: 'full' every file (the default of the verify command), 'touched' the files
@@ -8766,6 +9145,7 @@ def verify_card(card, plan, selector_dir=None, media_dir=None, mode="full", touc
             f.seek(p.ebr * SECTOR)
             eb = f.read(SECTOR)
         check("EBR for p%d @%d" % (p.num, p.ebr), eb == ebr_sector(plan, i))
+    hashed = {}                           # {partition: {inode: sha256}} read off the card below
     # every copied range: against its source, or against the sidecar recorded when this tool
     # wrote into it after the copy (the validator bypass, the multi layout's built p7)
     for p in plan.prims + plan.logs:
@@ -8788,8 +9168,29 @@ def verify_card(card, plan, selector_dir=None, media_dir=None, mode="full", touc
             continue
         try:
             want = read_part_sidecar(card, p.num)
+            used = read_used_sidecar(card, p.num)
         except Refused as e:
             check("p%d sidecar" % p.num, False, str(e))
+            continue
+        if used is not None:
+            bad, hashed[p.num] = read_back(card, p, *used, files=hash_mode == "full" and trees_rec is not None)
+            nbytes = sum(n for _o, n in used[0])
+            check("p%d read back vs %s (%s in use; %.0f s)" % (
+                p.num, os.path.basename(used_sidecar_path(card, p.num)), _gb(nbytes), time.monotonic() - t0),
+                not bad, "%d of %d pieces differ, the first at byte %d of the partition"
+                % (len(bad), len(used[0]), bad[0]) if bad else "")
+            continue
+        ranges = used_ranges(p.src, p.src_start, p.count * SECTOR) if want is None and p.src else None
+        if ranges is not None:
+            # copied by its used blocks and never written into: the free space is not the source's
+            pieces = _used_copy().schedule(ranges, [])
+            with open(p.src, "rb") as f:
+                sums, _h = _used_copy().run_pass(_reads(f, p.src_start * SECTOR), pieces)
+            bad, _h = read_back(card, p, pieces, sums)
+            check("p%d vs %s (%s in use; %.0f s)" % (
+                p.num, os.path.basename(p.src), _gb(sum(n for _o, n in ranges)), time.monotonic() - t0),
+                not bad, "%d of %d pieces differ, the first at byte %d of the partition"
+                % (len(bad), len(pieces), bad[0]) if bad else "")
             continue
         b = md5_range(card, p.start * SECTOR, p.count * SECTOR)
         if want is not None:
@@ -10020,13 +10421,16 @@ def selftest(d, selector_file=None):
         return good
 
     ok &= swap_one(out3, v0, [v2], 1, "turtles_pro", [], "parts")
-    print("== update: a primary that is another build is refused by the gate")
+    print("== update: a primary that is another build has its system carried")
     other = os.path.join(d, "other.img")
     shutil.copyfile(v0, other)
     _t, sto2, cnto2 = Geometry.from_file(other).part(2)
     debugfs_write_script(fs_ref(other, sto2 * SECTOR), ["write %s /usr/local/OTHER" % dq(stage_new),
                                                         "set_inode_field /usr/local/OTHER mode 0100644"])
-    ok &= main(["update", "--card", out3, "--primary", other, "--extra", v2, "--dry-run"]) == 2
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = main(["update", "--card", out3, "--primary", other, "--extra", v2, "--dry-run"])
+    ok &= rc == 0 and "update-system yes" in buf.getvalue().splitlines()
     print("== update: a card built before the record is hashed once, then updated")
     ok &= read_trees(out2) is None
     ok &= main(["update", "--card", out2, "--primary", A, "--extra", B, "--extra", C, "--selector-dir", sel,
@@ -10552,6 +10956,8 @@ def selftest(d, selector_file=None):
     print("SELFTEST part 8 (group)", "PASS" if ok else "FAIL")
     ok &= selftest_test_entry(d, sel)
     ok &= selftest_modes(d, sel)
+    for layout in ("parts", "store"):
+        ok &= selftest_release(d, sel, (layout,))
     print("SELFTEST", "PASS" if ok else "FAIL")
     return bool(ok)
 
@@ -10762,8 +11168,138 @@ def selftest_menu_back(d, sel, A, B, sets, conf):
     return bool(ok)
 
 
-def selftest_modes_alone(d, selector_file=None):
-    """`selftest --only modes`: PART 9 with its own stand-in selector dir."""
+class Stopped(Exception):
+    """The self-test pulled the plug on an update."""
+
+
+def selftest_release(d, sel, layouts=("parts", "store")):
+    """PART 11 (PAD-2329): the primary moves to a new release and its system goes with it, in
+    place.  The card must come out as a fresh build of the new list would, in both layouts; an
+    update stopped after any step must read as unfinished and be finished by the next one; a
+    release whose partitions lie elsewhere is refused with the card untouched."""
+    import contextlib
+    import io
+    import shutil
+    global step_done
+    ok = Checks()
+    print("== PART 11: the first image on a new release, updated in place")
+    d = os.path.join(d, "release")
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    old, new, B = (os.path.join(d, n) for n in ("old.img", "new.img", "B.img"))
+    make_synthetic_card(old, "A", 71, with_fs=True, title="A_title", version="1_00_0")
+    make_synthetic_card(new, "A", 72, with_fs=True, title="A_title", version="1_01_0",
+                        p2_files={"/usr/local/NEWLIB": b"only the new release has this" * 40})
+    make_synthetic_card(B, "B", 73, with_fs=True, title="B_title", version="1_00_0")
+    flags = ["--selector-dir", sel, "--allow-version-mismatch"]
+    cache = ["--cache-dir", os.path.join(d, "cache")]
+    base = os.path.join(d, "base.img")
+    keep = b"a picture this list's owner chose" * 30
+
+    def system_of(card):
+        """What the primary gives a card outside the games: boot area, p1, p5, p6."""
+        uc = _used_copy()
+        with open(card, "rb") as f:
+            return [uc.run_pass(_reads(f, system_range(card, n)[0]), uc.schedule(system_ranges(new, n), []))[0]
+                    for n in (0, 1, 5, 6)]
+
+    def check(card, want, tag):
+        good = Checks()
+        rec, fresh = read_trees(card), read_trees(want)
+        good &= not rec.dirty and rec.primary == fresh.primary == primary_identity(new), (tag, rec.primary)
+        good &= [i.tree for i in rec.images] == [i.tree for i in fresh.images], tag
+        good &= [i.get("version") for i in json.loads(read_select_file(select_ref(card), BUILD_MANIFEST))["images"]] \
+            == ["1.01.0", "1.00.0"], tag
+        good &= system_of(card) == system_of(want) == system_of(new), tag
+        good &= p2_digest(card) == p2_digest(new), tag
+        ref = select_ref(card)
+        good &= debugfs_cat(ref, MEDIA_DIR + "/kept.png") == keep, tag
+        good &= debugfs_cat(ref, SELECT_DIR + "/images.conf") == \
+            debugfs_cat(select_ref(base), SELECT_DIR + "/images.conf"), tag
+        good &= verify_card(card, verify_plan(card, [new, B]), sel, mode="full"), tag
+        return bool(good)
+
+    for layout in layouts:
+        for path in (base, os.path.join(d, "fresh.img")):
+            first = old if path == base else new
+            ok &= main(["build", "--primary", first, "--extra", B, "--out", path, "--force", "--layout", layout]
+                       + flags + cache) == 0
+        want = os.path.join(d, "fresh.img")
+        art = os.path.join(d, "kept.png")
+        with open(art, "wb") as f:
+            f.write(keep)
+        debugfs_write_script(select_ref(base), ["mkdir " + MEDIA_DIR, "write %s %s/kept.png" % (dq(art), MEDIA_DIR)])
+        write_p2_sidecar(base)
+        args = lambda card: ["update", "--card", card, "--primary", new, "--extra", B] + flags + cache
+
+        def fresh_copy(name):
+            card = os.path.join(d, name)
+            for f in os.listdir(d):
+                if f.startswith(name):
+                    os.unlink(os.path.join(d, f))
+            subprocess.run(["cp", "--sparse=always", base, card], check=True)
+            return card
+        card = fresh_copy("card.img")
+        before = md5_file(card)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = main(args(card) + ["--dry-run"])
+        ok &= rc == 0 and "update-system yes" in buf.getvalue().splitlines(), buf.getvalue()[-2000:]
+        ok &= md5_file(card) == before
+        steps, real = [], step_done
+        try:
+            step_done = steps.append
+            ok &= main(args(card)) == 0
+            ok &= check(card, want, layout)
+            ok &= steps[:1] == ["p2"] and "p1" in steps and any(x.startswith("sync") for x in steps), steps
+            print("== %s: stopped after each of %s, then finished" % (layout, ", ".join(steps)))
+            for at in steps:
+                card = fresh_copy("cut.img")
+
+                def stop(name, at=at):
+                    if name == at:
+                        raise Stopped(at)
+                step_done = stop
+                try:
+                    main(args(card))
+                    ok &= False, "not stopped at %s" % at
+                except Stopped:
+                    pass
+                step_done = real
+                ok &= bool(read_trees(card).dirty), at
+                ok &= not verify_card(card, verify_plan(card, [new, B]), sel, mode="full"), at
+                ok &= md5_file(system_backup_path(card, 2)) == \
+                    md5_range(base, *p2_range(base)), "the backup is not the old p2 (%s)" % at
+                ok &= main(args(card)) == 0, at
+                ok &= md5_file(system_backup_path(card, 2)) == md5_range(base, *p2_range(base)), at
+                ok &= check(card, want, "%s cut at %s" % (layout, at))
+        finally:
+            step_done = real
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = main(args(card) + ["--dry-run"])
+        ok &= rc == 0 and "update-system yes" not in buf.getvalue(), "nothing is left to carry"
+    print("== a release with a smaller games partition: refused on a normal card, carried on a compact one")
+    moved = os.path.join(d, "moved.img")
+    shutil.copyfile(new, moved)
+    with open(moved, "r+b") as f:
+        f.seek(0x1BE + 2 * 16 + 12)
+        count = struct.unpack("<I", f.read(4))[0]
+        f.seek(-4, 1)
+        f.write(struct.pack("<I", count - 8))
+    card = fresh_copy("card.img")
+    before = md5_file(card)
+    rc = main(["update", "--card", card, "--primary", moved, "--extra", B] + flags)
+    if layout == "parts":
+        ok &= rc == 2 and md5_file(card) == before, rc
+    else:
+        ok &= rc == 0 and system_of(card) == system_of(new), rc
+    print("SELFTEST part 11 (release: %s)" % ", ".join(layouts), "PASS" if ok else "FAIL")
+    return bool(ok)
+
+
+def selftest_modes_alone(d, selector_file=None, part=None):
+    """`selftest --only modes`/`release`: one part with its own stand-in selector dir."""
     need_tools("debugfs", "e2fsck", "mke2fs")
     d = os.path.join(d, "self test")
     sel = os.path.join(d, "seldir")
@@ -10773,7 +11309,7 @@ def selftest_modes_alone(d, selector_file=None):
                 else b"#!/bin/sh\n# codeselect 3.0 (selftest stand-in)\necho '[select] chose 0 selftest'\n")
     with open(os.path.join(sel, "select.sh"), "w", newline="\n") as f:
         f.write("#!/bin/sh\n# selftest placeholder\nexit 0\n")
-    return selftest_modes(d, sel)
+    return (part or selftest_modes)(d, sel)
 
 
 def selftest_crash(card):
@@ -11154,7 +11690,9 @@ def main(argv=None):
     s = sub.add_parser("selftest", help="synthetic end-to-end test (needs debugfs/mke2fs/e2fsck/sfdisk/fdisk)")
     s.add_argument("dir")
     s.add_argument("--selector", help="any small file to stand in for the codeselect binary")
-    s.add_argument("--only", choices=["modes"], help="run one part alone (modes = PART 9, PAD-226)")
+    s.add_argument("--only", choices=["modes", "release-parts", "release-store"],
+                   help="run one part alone (modes = PART 9, PAD-226; release-* = PART 11, PAD-2329, one "
+                        "layout; in directories of their own they can run side by side)")
     argv = list(sys.argv[1:]) if argv is None else list(argv)
     if argv and argv[0] == "selftest-crash":          # the selftest's own child, not a subcommand
         selftest_crash(argv[1])
@@ -11238,7 +11776,7 @@ def main(argv=None):
                 _stern_plugins()                                  # refuse up front, not after the copy
             for x, g in zip(plan.extras, plan.extra_geoms):
                 t2, s2, c2 = g.part(2)
-                same = md5_range(source_file(x), s2 * SECTOR, c2 * SECTOR) == md5_range(plan.primary, plan.prims[1].src_start * SECTOR, plan.prims[1].count * SECTOR)
+                same = same_rootfs(x, a.primary, a.cache_dir)
                 say("extra %s rootfs (p2) == primary rootfs: %s" % (_editsource().describe(x), "YES" if same else
                     "NO - only its games partition is carried; its rootfs changes are NOT on this card"))
             t0 = time.monotonic()
@@ -11246,7 +11784,7 @@ def main(argv=None):
             # THE RECORD (item 93): every source's tree hashed (or taken from the cache) before
             # the copy, so the card can say what is on it and a later update knows what moved.
             if not a.no_inject:
-                trees = record_sources(plan, a.cache_dir)
+                trees = record_sources(plan, a.cache_dir, defer=not a.dd)
             need_materializer(plan, a.selector_dir if not a.no_inject else None)
             # THE METER STARTS HERE - the last moment before anything long happens and the
             # first at which every number it needs is known.  Everything above this line
@@ -11256,12 +11794,16 @@ def main(argv=None):
                 if plan.layout == "multi":
                     p7img, tmp = build_multi_partition(plan, workdir)
                     plan = plan.with_multi_src(p7img)
-                build_image(plan, a.out, use_dd=a.dd)
+                copied = build_image(plan, a.out, use_dd=a.dd)
             finally:
                 if tmp:
                     shutil.rmtree(tmp, ignore_errors=True)
             say("copy + tables took %.0f s" % (time.monotonic() - t0))
             drop_stale_sidecars(a.out, keep=())
+            for n, got in sorted(copied.items()):
+                write_used_sidecar(a.out, n, got.pieces, got.digests)
+            if trees is not None:
+                record_copied(plan, trees, copied, a.cache_dir)
             if plan.layout == "store":
                 build_store(plan, a.out, trees)
                 if a.bypass_validation:
@@ -11274,7 +11816,7 @@ def main(argv=None):
             bypassed = {}
             if a.bypass_validation and plan.layout != "store":
                 _states, bypassed = _bypass_after_build(a.out, plan)
-            if plan.layout == "multi":
+            if plan.layout == "multi" and plan.multi_part.num not in copied:
                 say("p%d md5 %s recorded in %s" % (plan.multi_part.num, write_part_sidecar(a.out, plan.multi_part.num),
                                                   sidecar_path(a.out, plan.multi_part.num)))
             if trees is not None:
@@ -11421,6 +11963,10 @@ def main(argv=None):
         elif a.cmd == "selftest":
             if a.only == "modes":
                 return 0 if selftest_modes_alone(a.dir, a.selector) else 1
+            if a.only:
+                layout = a.only.split("-")[1]
+                return 0 if selftest_modes_alone(a.dir, a.selector,
+                                                 lambda d, sel: selftest_release(d, sel, (layout,))) else 1
             return 0 if selftest(a.dir, a.selector) else 1
     except Refused as e:
         print("[card] error: %s" % e, file=sys.stderr)

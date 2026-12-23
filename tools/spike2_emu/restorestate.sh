@@ -919,7 +919,11 @@ if [ "$VID_RESTART" = 1 ]; then
     VGAME=${PAD_GAME:-$(tr '\0' '\n' < "/proc/$NEWPID/environ" 2>/dev/null \
                         | sed -n 's/^PAD_GAME=//p' | head -1)}
     VHOME=$(getent passwd "${VID_USER:-root}" | cut -d: -f6)
+    # A RIG SLOT LOGS IN ITS OWN FOLDER, where watch.sh started this log and
+    # where everything that reads it looks (tryit.sh heard, clipwatch.py). In
+    # the home folder, the clips after a load were never seen (PAD-2289).
     VLOG=${VHOME:-/root}/padvid.log
+    case "$R" in */padslots/*/root) VLOG=${R%/root}/padvid.log ;; esac
     # NOT watch.sh's `runuser -- setsid cmd &` shape, and the difference is
     # fatal here: runuser WAITS for its child and FORWARDS signals to it, and
     # this script - unlike watch.sh - exits immediately, so when the wsl.exe

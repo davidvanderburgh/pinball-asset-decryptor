@@ -669,7 +669,7 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 /* what the bar lets go of when it does not fit, a step at a time (fitTopBar in shell.js) */
 /* PAD-2287: the one switcher, the project then the manufacturer and era it is for, on one line; quiet until it is pointed at */
 .sx-bar-sep { margin: 0 -3px; }
-.btn.ghost.sx-proj-btn { gap: 6px; padding: 0 7px; margin-right: -4px; text-align: left; color: var(--ink); }
+.btn.ghost.sx-proj-btn { gap: 6px; padding: 0 7px; text-align: left; color: var(--ink); }
 .sx-where { display: flex; align-items: baseline; gap: 8px; }
 .sx-where > .ellip { max-width: 260px; }
 .sx-where-proj { font-weight: 600; }

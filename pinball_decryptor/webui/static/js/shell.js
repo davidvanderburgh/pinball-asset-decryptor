@@ -547,6 +547,7 @@ function TopBar({ shell }) {
         ${mfr && working ? html`<span class="ellip sx-where-mfr notr">${mfr.display}${eraLabel ? " · " + eraLabel : ""}</span>` : null}</span>
       <span class="muted" aria-hidden="true">▾</span>
     </button>
+    <span class="sep sx-bar-sep" aria-hidden="true"></span>
     <${ShowcaseBtn} games=${sx.games} />
     <span class="grow"></span>
     ${working && sx.team_news ? html`<${Chip} kind="acc" dot onClick=${() => openDialog("project_team")}

@@ -9405,7 +9405,7 @@ class _SpaceCheck:
         if not final:
             return
         self.done = True
-        at = " on a %s SD card" % cs.words(card.at) if card.at else ""
+        at = " on %s SD card" % cs.a_words(card.at) if card.at else ""
         where = ("The games partition of the build being updated"
                  if card is self.update else "The games partition")
         if not grow:
@@ -13032,15 +13032,15 @@ def build_update_reason(prev, original_path, output_path, assets_dir):
         return str(e).rstrip(".")
     if (prev.get("card_size") or None) != want:
         def _for(cls):
-            return ("a %s SD card" % _cs.words(cls) if cls
+            return ("%s SD card" % _cs.a_words(cls) if cls
                     else "the original's card size")
         return ("it was built for %s, and this build is for %s"
                 % (_for(prev.get("card_size")), _for(want)))
     if want and _cs.shrinks_card(original_path, want):
         # PAD-465: making it smaller moved files the stock card's extent maps
         # place elsewhere, which every in-place update is resolved through
-        return ("a build for a %s SD card is always made from the original"
-                % _cs.words(want))
+        return ("a build for %s SD card is always made from the original"
+                % _cs.a_words(want))
     # PAD-467: the same for a build made as small as it can be, and for the
     # build after one (the card at the output is laid out shorter)
     if _cs.fit_requested():
@@ -18626,21 +18626,21 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
     # PAD-467: made as small as it can be, the same way and as late
     fit = _fit_asked(original_path, log)
     if shrink and not fit:
-        log("This build is for a %s SD card: once everything is on the card, "
+        log("This build is for %s SD card: once everything is on the card, "
             "its games partition is made %s shorter, so the image comes out "
             "%s instead of Stern's %s."
-            % (_cs.words(grow_to), _cs.size_words(_cs.SMALL_CUT * _cs.SECTOR),
+            % (_cs.a_words(grow_to), _cs.size_words(_cs.SMALL_CUT * _cs.SECTOR),
                _cs.size_words(_cs.layout_size(grow_to)),
                _cs.size_words(_cs.CARD_SIZES["16G"])), "info")
     elif grow_to and fit:
-        log("This build is for a %s SD card: %s while the build puts its "
-            "files on." % (_cs.words(grow_to), "the games partition keeps "
+        log("This build is for %s SD card: %s while the build puts its "
+            "files on." % (_cs.a_words(grow_to), "the games partition keeps "
                            "Stern's 16 GB length" if shrink else "the games "
                            "partition is grown to fill it"), "info")
     elif grow_to:
-        log("This build is for a %s SD card: the games partition is grown to "
+        log("This build is for %s SD card: the games partition is grown to "
             "fill it, so it needs an SD card of at least %s."
-            % (_cs.words(grow_to), _cs.words(grow_to)), "info")
+            % (_cs.a_words(grow_to), _cs.words(grow_to)), "info")
     elif _cs.requested():
         # a card is never made smaller (but a 16 GB one for the smaller 16 GB
         # card, above): say so rather than hand back a bigger image than the
@@ -18927,7 +18927,7 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 copier.join(0.5)
                 if planned and copy_at.get("t"):
                     progress(copy_at["d"], copy_at["t"],
-                             "Making the card a %s card" % _cs.words(grow_to)
+                             "Making the card %s card" % _cs.a_words(grow_to)
                              if copy_at.get("growing") else
                              "Copying the card: %d of %d MB"
                              % (copy_at["d"] >> 20, copy_at["t"] >> 20))
@@ -20388,24 +20388,24 @@ def _expand_card(original_path, output_path, parts, target, log, cancel):
                 "patches were placed by where it was" % moved)
     except _cs.Cancelled:
         _discard_output(output_path)
-        log("Canceled while making the card a %s card; nothing was built."
-            % _cs.words(target), "warning")
+        log("Canceled while making the card %s card; nothing was built."
+            % _cs.a_words(target), "warning")
         return False
     except BaseException as e:
         _discard_output(output_path)
         if isinstance(e, _cs.CardSizeError):
             raise _cs.CardSizeError(
-                "The card could not be made a %s card, so nothing was built: "
-                "%s" % (_cs.words(target), e)) from e
+                "The card could not be made %s card, so nothing was built: "
+                "%s" % (_cs.a_words(target), e)) from e
         if isinstance(e, OSError):
             # a full or non-sparse destination drive lands here
             raise _cs.CardSizeError(
-                "The card could not be made a %s card, so nothing was built: "
-                "writing the bigger image failed (%s). A %s image needs room "
-                "on the drive it is built on."
-                % (_cs.words(target), e, _cs.words(target))) from e
+                "The card could not be made %s card, so nothing was built: "
+                "writing the bigger image failed (%s). The %s image needs "
+                "room on the drive it is built on."
+                % (_cs.a_words(target), e, _cs.words(target))) from e
         raise
-    _stage_done(log, "making the card a %s card" % _cs.words(target), t0)
+    _stage_done(log, "making the card %s card" % _cs.a_words(target), t0)
     return True
 
 
@@ -20486,7 +20486,7 @@ def _shrink_card(original_path, output_path, target, log, cancel, fit=False,
     from . import card_size as _cs
     t0 = time.monotonic()
     what = ("making the image as small as it can be" if fit
-            else "making the card fit a %s SD card" % _cs.words(target))
+            else "making the card fit %s SD card" % _cs.a_words(target))
     try:
         epoch = ext4_grow.partition_epoch(original_path,
                                           _cs.P3_START * _cs.SECTOR)
@@ -20517,8 +20517,8 @@ def _shrink_card(original_path, output_path, target, log, cancel, fit=False,
                     "The image could not be made as small as it can be, so "
                     "nothing was built: %s" % e) from e
             raise _cs.CardSizeError(
-                "The card could not be made to fit a %s SD card, so nothing "
-                "was built: %s" % (_cs.words(target), e)) from e
+                "The card could not be made to fit %s SD card, so nothing "
+                "was built: %s" % (_cs.a_words(target), e)) from e
         raise
     _stage_done(log, what, t0)
     return True
@@ -20641,15 +20641,15 @@ def _bigger_card_hint(err, image, part_offset, sizes=None):
                                 c, have, fixed=True)))
                 if int(need) <= have:
                     return ("  Or, if the SD card in the machine is %s or "
-                            "bigger, build it for a %s SD card: SD card size "
+                            "bigger, build it for %s SD card: SD card size "
                             "on the Write tab grows the games partition, which "
                             "then has %s free."
-                            % (_cs.words(c), _cs.words(c),
+                            % (_cs.words(c), _cs.a_words(c),
                                _cs.size_words(have)))
             c, have = room[-1]
-            return ("  Even built for a %s SD card%s the games partition would "
+            return ("  Even built for %s SD card%s the games partition would "
                     "have only %s free, so something has to come out."
-                    % (_cs.words(c), "" if fixed
+                    % (_cs.a_words(c), "" if fixed
                        else " (SD card size on the Write tab)",
                        _cs.size_words(have)))
     if fixed:

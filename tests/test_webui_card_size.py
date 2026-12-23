@@ -163,7 +163,7 @@ def test_setting_persists_and_mirrors_the_env(tmp_path):
 
 
 @pytest.mark.parametrize("saved,want", [("32G", "32G"), ("16g", "16G"),
-                                        ("8G", ""), ("huge", ""), (16, "")])
+                                        ("8G", "8G"), ("huge", ""), (16, "")])
 def test_saved_setting_applies_at_startup(tmp_path, saved, want):
     with web_app(tmp_path, mfr="stern", settings={"card_size": saved}) as w:
         assert w.window.card_size_choice() == want
@@ -249,7 +249,7 @@ def test_a_card_made_as_small_as_it_can_be_offers_every_size(tmp_path):
         point_at(w, card)
         assert wait_for(w, lambda: w.state("write")["card_size_cap"])
         s = w.state("write")
-        assert values(s) == ["", "16S", "16G", "32G", "64G"]
+        assert values(s) == ["", "8G", "16S", "16G", "32G", "64G"]
         assert s["card_size_note"] == (
             "The original is a card image made as small as it can be "
             "(7.44 GB), not one of Stern's card sizes.")
@@ -261,11 +261,7 @@ def test_a_card_made_as_small_as_it_can_be_offers_every_size(tmp_path):
 
 
 def test_the_question_for_a_card_made_as_small_as_it_can_be():
-    assert cs.offer_question(None, "16G") == (
-        "Your assets no longer fit on this card image, which was made as "
-        "small as it can be. Would you like to change the size requirement "
-        "to 16 GB so that you don't have to compress any assets?\n\nThe SD "
-        "card in the machine has to be 16 GB or bigger.")
+    assert cs.offer_question(None, "16G") == QUESTION_16
 
 
 def test_a_16g_original_offers_32_and_64(tmp_path):
@@ -1111,10 +1107,8 @@ def test_a_build_that_wont_fit_is_one_clean_dialog(tmp_path, monkeypatch):
 
 
 # ------------------------------------------- one click to a bigger card
-QUESTION_8_TO_16 = (
-    "Your assets no longer fit on an 8 GB SD card. Would you like to change "
-    "the size requirement to 16 GB so that you don't have to compress any "
-    "assets?\n\nThe SD card in the machine has to be 16 GB or bigger.")
+QUESTION_16 = (
+    "This Write needs a 16 GB SD card or bigger. Build it for 16 GB?")
 
 
 def _refused_run(w, tmp_path, monkeypatch, refusal, answer):
@@ -1178,7 +1172,7 @@ def test_a_refused_build_asks_to_build_for_the_size_that_fits(tmp_path,
         msgs, again = _refused_run(w, tmp_path, monkeypatch, _refusal(),
                                    "yes")
         assert [m["title"] for m in msgs] == ["SD card size"]
-        assert msgs[0]["message"] == QUESTION_8_TO_16
+        assert msgs[0]["message"] == QUESTION_16
         assert wait_for(w, lambda: again)
         assert again == [{"chain_flash_device": r"\\.\PhysicalDrive9",
                           "again": True, "chain_flash_verify": True}]
@@ -1230,11 +1224,10 @@ def test_not_offered_where_a_card_cant_be_grown(monkeypatch):
     assert cs.bigger_card_offer(ValueError("no")) is None
 
 
-def test_the_question_names_both_sizes():
-    assert cs.offer_question("8G", "16G") == QUESTION_8_TO_16
-    assert cs.offer_question("16G", "32G").startswith(
-        "Your assets no longer fit on a 16 GB SD card. Would you like to "
-        "change the size requirement to 32 GB")
+def test_the_question_names_the_size_the_write_needs():
+    assert cs.offer_question("8G", "16G") == QUESTION_16
+    assert cs.offer_question("16G", "32G") == (
+        "This Write needs a 32 GB SD card or bigger. Build it for 32 GB?")
 
 
 def test_the_early_refusal_asks_the_same(tmp_path, monkeypatch):
@@ -1265,7 +1258,7 @@ def test_the_early_refusal_asks_the_same(tmp_path, monkeypatch):
             return [a for a in w.asked if a.get("kind") == "message"]
         assert wait_for(w, _msgs)
         w.drain()
-        assert [m["message"] for m in _msgs()] == [QUESTION_8_TO_16]
+        assert [m["message"] for m in _msgs()] == [QUESTION_16]
         assert wait_for(w, lambda: again)
         assert again == [{"chain_flash_device": None, "again": True,
                           "chain_flash_verify": True}]

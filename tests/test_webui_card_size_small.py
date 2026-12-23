@@ -228,9 +228,9 @@ def test_yes_from_the_smaller_card_goes_back_to_the_originals_size(
     with web_app(tmp_path, mfr="stern", settings={"card_size": "16S"}) as w:
         point_at(w, card)
         msgs, again = _refused_run(w, tmp_path, monkeypatch, refusal, "yes")
-        assert msgs[0]["message"].startswith(
-            "Your assets no longer fit on a smaller 16 GB SD card.")
-        assert "has to hold a 15.49 GB image." in msgs[0]["message"]
+        assert msgs[0]["message"] == (
+            "This Write needs an SD card that holds a 15.49 GB image. "
+            "Build it for 16 GB?")
         assert wait_for(w, lambda: again)
         assert w.run(w.window.card_size_choice) == ""
         lines = [e["text"] for e in w.window._log.get("stern", [])]

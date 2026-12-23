@@ -862,7 +862,7 @@ def _after(cmp, sb, rows, took, left, missing, meter, into):
         new.scenes = dict(cmp.scenes, rows=out, same=same)
     if cmp.themes:                                       # a theme shows theme 1 where it has nothing of its own
         new.themes = PC.compare_themes(new.a, new.b, new.side_of, cmp.label_of, meter,
-                                       {n: m for n, m in {**cmp.themes["twins"], **into}.items() if m})
+                                       {n: m for n, m in {**cmp.themes["twins"], **into}.items() if m}, cmp.only_in("themes"))
     return {"cmp": new, "left": still}
 
 

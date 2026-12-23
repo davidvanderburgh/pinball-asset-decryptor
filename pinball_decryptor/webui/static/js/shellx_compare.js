@@ -11,9 +11,14 @@ const base = (f) => (f || "").replace(/[\\/]+$/, "").split(/[\\/]/).slice(-2).jo
 const TITLES = { pictures: "Pictures", scenes: "Scenes", themes: "Themes" };
 // Simon's words
 const REF_NOTE = "* Select an untouched (vanilla) extraction of the original game, with the same version number as the project itself. PAD uses the reference(s) to tell you who made each change. Leave them empty and PAD will still show the differences. Generally, just fill in Reference For (A). Fill in Reference For (B) as well if the two projects are not the same version.";
+const PACK_WORDS = { pictures: "picture row", scenes: "scene", themes: "theme row" };
+const ALIKE = { pictures: ["picture", "pictures"], scenes: ["scene", "scenes"], themes: ["part of the themes", "parts of the themes"] };
+const alike = (k, n) => n + " " + ALIKE[k][n === 1 ? 0 : 1] + (n === 1 ? " is" : " are") + " the same.";
+const packSays = (p) => p.error || "This is a pack. It holds " + (Object.keys(PACK_WORDS).filter((k) => p.rows[k])
+  .map((k) => p.rows[k] + " " + PACK_WORDS[k] + (p.rows[k] === 1 ? "" : "s")).join(", ") || "nothing") + ".";
 const NOT_YET = "PAD can't compare this yet.";
 
-function FolderRow({ label, field, value, version, recent, placeholder, title, note }) {
+function FolderRow({ label, field, value, version, recent, placeholder, title, note, pack }) {
   const [text, setText] = useState(null);
   const send = (t) => { setText(null); call("shellx.compare_set", field, t); };
   return html`<span class="lbl nw" ...${tip(title)}>${label}</span>
@@ -23,7 +28,10 @@ function FolderRow({ label, field, value, version, recent, placeholder, title, n
       ${recent ? html`<${Button} icon="down" title="Projects opened in PAD" disabled=${!recent.length}
         onClick=${(e) => openMenu(e.currentTarget, recent.map((f) => ({ label: base(f), title: f, onClick: () => send(f) })))} />` : null}
       <${Button} drop onClick=${() => { setText(null); call("shellx.compare_browse", field); }}>Browse…<//>
+      ${pack !== undefined ? html`<${Button} drop title="Uses a pack saved from this window in place of Project B."
+        onClick=${() => { setText(null); call("shellx.compare_open_pack"); }}>Open pack…<//>` : null}
     </span>
+    ${pack ? html`<div class="sxc-wide"><${Note} kind=${pack.error ? "warn" : "info"}>${packSays(pack)}<//></div>` : null}
     ${note ? html`<div class="sxc-wide"><${Note} kind="warn">${note}<//></div>` : null}`;
 }
 
@@ -83,7 +91,9 @@ function CompareDialog({ close }) {
   useEffect(() => { setSel(null); setWho(""); setFind(""); setTicks({}); }, [res]);
   if (dup || !ready || !st) return null;
   const row = rows.find((r) => r.id === sel) || rows[0] || null;
-  const picked = st.kinds.filter((k) => k.ready && on[k.key]).map((k) => k.key);
+  // a pack holds only what it was made of
+  const inPack = (k) => !st.pack || !!st.pack.rows[k.key];
+  const picked = st.kinds.filter((k) => k.ready && inPack(k) && on[k.key]).map((k) => k.key);
   const count = (w) => all.filter((r) => (w === "?" ? !r.who : r.who === w)).length;
   const whos = cur === "themes" ? [{ value: "", label: "Every theme (" + all.length + ")" },
     ...[...new Set(all.map((r) => r.theme))].map((t) => ({ value: "=" + t, label: t + " (" + all.filter((r) => r.theme === t).length + ")" }))]
@@ -107,6 +117,10 @@ function CompareDialog({ close }) {
     footer=${html`<${Button} icon="download" disabled=${!res || !rows.length}
         title=${filtered ? "Saves the rows listed now as a web page with pictures." : "Saves every difference as a web page with pictures."}
         onClick=${() => call("shellx.compare_report", filtered ? rows.map((r) => r.id) : null)}>${filtered ? "Save report of these " + rows.length + "…" : "Save report…"}<//>
+      <${Button} icon="download" disabled=${!ticked.length || !!sx.job}
+        title=${ticked.length ? "Saves the ticked rows of Project B in one file. Merge it into another project later, or on another PC."
+          : "Tick the rows to save first."}
+        onClick=${() => call("shellx.compare_save_pack", ticked)}>${ticked.length ? "Save pack of " + ticked.length + "…" : "Save pack…"}<//>
       <span class="grow"></span>
       <${Button} icon="undo" disabled=${!st.undo || !!sx.job} title=${st.undo ? "Takes back the merge of " + st.undo + "." : "There is no merge to take back."}
         onClick=${() => call("shellx.compare_undo_merge")}>Undo merge<//>
@@ -117,8 +131,8 @@ function CompareDialog({ close }) {
     <div class="sxc-folders">
       <span class="lbl nw">This Project (A)</span><span class="mono small ellip sxc-path" title=${st.here}>${st.here}</span>
       <span class="small muted nw sxc-ver">${st.version_here ? "Game " + st.version_here : ""}</span><span></span>
-      <${FolderRow} label="Project To Compare (B)" field="there" value=${st.there} version=${st.version_there} recent=${st.recent}
-        title="Another extracted project of the same game." />
+      <${FolderRow} label="Project To Compare (B)" field="there" value=${st.there} version=${st.version_there} recent=${st.recent} pack=${st.pack || null}
+        title="Another extracted project of the same game, or a pack." />
       <${FolderRow} label="Reference For (A) OPTIONAL*" field="stock_here" value=${st.stock_here} version=${st.version_stock_here}
         note=${st.note_here} title="The original game, in the same version as project (A)." />
       <${FolderRow} label="Reference For (B) OPTIONAL*" field="stock_there" value=${st.stock_there} version=${st.version_stock_there}
@@ -128,9 +142,10 @@ function CompareDialog({ close }) {
       <div class="small muted sxc-wide">${REF_NOTE}</div>
     </div>
     <div class="row sxc-kinds"><span class="lbl nw">Compare</span>${st.kinds.map((k) => html`<${Check} key=${k.key} label=${k.label}
-      checked=${k.ready && !!on[k.key]} disabled=${!k.ready} title=${k.ready ? undefined : k.why || NOT_YET}
+      checked=${k.ready && inPack(k) && !!on[k.key]} disabled=${!k.ready || !inPack(k)}
+      title=${!k.ready ? k.why || NOT_YET : inPack(k) ? undefined : "This pack has none."}
       onChange=${(v) => setOn({ ...on, [k.key]: v })} />`)}</div>
-    ${!res ? html`<div class="empty small sxc-fill">Pick a Project To Compare (B) and press Compare. Comparing changes nothing in either project.</div>` : html`
+    ${!res ? html`<div class="empty small sxc-fill">Pick a Project To Compare (B), or open a pack, and press Compare. Comparing changes nothing in either project.</div>` : html`
       <div class="row sxc-bar">
         <${Seg} value=${cur} onChange=${(v) => { setPart(v); setSel(null); setWho(""); }}
           options=${Object.keys(parts).map((k) => ({ value: k, label: TITLES[k] + " (" + parts[k].rows.length + ")" }))} />
@@ -140,7 +155,7 @@ function CompareDialog({ close }) {
       <div class="row sxc-bar"><${Check} label=${filtered ? "Tick these " + can.length : "Tick all " + can.length} checked=${allOn} disabled=${!can.length}
           title="Ticks every row listed now that can be merged." onChange=${tickAll} />
         <span class="small muted">${ticked.length ? ticked.length + " ticked to merge into Project A." : "Tick what you want Project A to take from Project B."}</span>
-        <span class="grow"></span><span class="small muted">${cur === "themes" ? parts[cur].same + " parts of the themes are the same." : parts[cur].same + " " + cur + " are the same."}${parts[cur].unread ? " " + parts[cur].unread + " could not be read." : ""}${res.stock || cur === "themes" ? "" : " Add a reference to see who made each change."}</span></div>
+        <span class="grow"></span><span class="small muted">${alike(cur, parts[cur].same)}${parts[cur].unread ? " " + parts[cur].unread + " could not be read." : ""}${res.stock || cur === "themes" ? "" : " Add a reference to see who made each change."}</span></div>
       <div class="sxc-body">
         <${Table} columns=${cols} rows=${rows} rowKey=${(r) => r.id} selected=${row && row.id} onSelect=${(r) => setSel(r.id)}
           cls="card sx-fill" resizable widths=${widths} onResize=${setWidths}

@@ -97,6 +97,7 @@ NAMES = (
     _n("pad_multiboot_testcard", STERN, "Multi-boot TEST CARD entry staging", exact=True),
     # Simon (2026-12-22): one project's pictures and scenes on their way into another
     _n("pad_merge_", STERN, "merging two projects"),
+    _n("pad_diffpack_", STERN, "a pack of differences being saved or opened"),
     _n("pad_reel_", SHARED, "share reel staging"),
     _n("pad_cabstock_", STERN, "cabinet lights staging"),
     _n("pad_cabrec_", STERN, "cabinet lights recording"),

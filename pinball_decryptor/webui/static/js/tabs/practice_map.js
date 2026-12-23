@@ -13,6 +13,7 @@
 import { html, useState, useEffect, useRef, Button, Card, Icon, Seg, Modal, call, cx } from "../core/ui.js";
 import { PAGE_COLOURS, FolderIcon, MapName, jumpTo, nameWidth, useFit } from "./svcmenu.js";
 import { goTo } from "../core/goto.js";
+import { StartMenuTips, closeTips } from "./startmenu_tips.js";
 
 // Simon (2026-12-17: "add a small shortcut to each layout item applicable to get to the service menu tab and flash the
 // border on the item"): the service menu setting an operator switches a box with - [key, its name] - and the button
@@ -251,6 +252,7 @@ function StartScreen({ m, tree: ownTree, nav: ownNav, setNav, onShow, edits }) {
   const wrap = useRef(null);
   useEffect(() => {
     showOnPreview = (k, when) => {
+      closeTips();                                      // (a welcome tip would lie over it)
       setDemo({ k, when, n: Date.now() });
       setCameBy(true);
       if (wrap.current) wrap.current.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1971,7 +1973,9 @@ export function PracticeMap({ m }) {
     <//>`;
   const topStyle = (m.options || {}).top_style || (m.options || {}).style || "step";
   const countOf = (n) => kidsOf(n, m).filter((x) => !x.kind || listed(x, m)).length;
-  return html`<div>
+  const showExample = () => { remember(); call("attractmenu.set_practice_layout", true); };
+  return html`<div class="smt-host">
+    <${StartMenuTips} project=${m.project} tips=${m.tips} own=${!!m.kept} onExample=${showExample} />
     ${askEl}
     <${Card} cls="sm-board-card pm-board" title="Arrange the menu" sub="Build the start menu your players will see."
       extra=${html`<div class="row sm-jump">
@@ -1987,10 +1991,10 @@ export function PracticeMap({ m }) {
           title="Show the menu as the player will see it.">See it on the machine ↓<//>
         <${Button} size="sm" kind="ghost" icon="refresh" onClick=${() => { remember(); call("attractmenu.set_practice_layout", false); }}
           title="The start menu as the game lists it, with what is switched on: Practice Mode's GAME MODES folder, Flipper Techniques and co-op. Everything else is in Not used.">Automatic layout<//>
-        <${Button} size="sm" kind="ghost" icon="list" cls=${m.example ? "sm-example-on" : ""}
-          onClick=${() => { remember(); call("attractmenu.set_practice_layout", true); }}
+        <${Button} size="sm" kind="ghost" icon="list" cls=${cx("pm-example-btn", m.example && "sm-example-on")}
+          onClick=${showExample}
           title=${(m.example ? "The menu is laid out as the example now. It is only an example: arrange it for your own card before a Write.\n\n" : "")
-            + "Put an example menu on the map: a few training folders and the game's modes."}>Example layout<//>
+            + "Puts an example menu on the map, with everything this game can have. It switches nothing on. Undo brings your own back."}>Example layout<//>
         <${Button} size="sm" kind="ghost" icon="x" onClick=${() => { remember(); call("attractmenu.clear_layout"); }}
           title=${"Take every folder and entry off the map. Undo puts them back."}>Clear<//>
       </div>`}>

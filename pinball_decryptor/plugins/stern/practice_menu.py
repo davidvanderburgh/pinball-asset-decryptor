@@ -350,16 +350,6 @@ def _n(name, kind, items=None, help_text=""):
     return node
 
 
-#: Simon's layout (2026-12-13)
-EXAMPLE = [
-    _n("BASIC TRAINING", "folder", [_n("TARGET PRACTICE", "hold"), _n("SCOOPS AND LOOPS", "hold")]),
-    _n("FLIPPER TRAINING", "folder", [_n("FLIPPER SKILLS 1", "flipper"), _n("FLIPPER SKILLS 2", "hold"),
-                                      _n("FLIPPER SKILLS 3", "hold")]),
-    _n("FUNCTION TRAINING", "folder", [_n("BATTLE SELECT", "hold"), _n("MULTIBALL 1", "hold"),
-                                       _n("MULTIBALL 2", "hold")]),
-    _n("GAME MODES", "modes"),
-]
-
 #: the plain menu, as before any layout: the runtime's own folders (for the page's drawing)
 PLAIN = [_n("GAME MODES", "modes"), _n("FLIPPER TECHNIQUES", "flipper")]
 
@@ -551,6 +541,11 @@ def load(project):
     if not project:
         return None
     return takeover_tree(project, _raw(project))[0]
+
+
+def has_layout(project):
+    """Whether the owner has kept a layout: without one the map shows the start menu the card has."""
+    return bool(project) and isinstance(_raw(project).get("tree"), list)
 
 
 def shown_tree(project, challenges=None):
@@ -1108,9 +1103,62 @@ def shape(tree):
             if n["kind"] != "coop" and n.get("kind") in KINDS]
 
 
+#: the example's empty folder: what a new user may do with one
+EXAMPLE_INVITE = "YOU CAN ADD ANY SETTING TO ME!"
+
+
+def example_tree(project):
+    """Simon (2026-12-23: "use this layout as the example layout"): his layout, of what *project*'s game has - its own
+    entries, an empty folder to fill, SPLIT FLIPPER and GAME MODES with their text swapping, Flipper Techniques and
+    co-op. It switches nothing on: a box whose feature is off stands on the map dimmed, and stays off the card."""
+    o = clean_options(None)
+    games = game_entries(project, o)
+    chals, _docked_too = _listed_challenges(project, games.get("CHALLENGE"), o)
+    out = []
+    for e in OWN_ENTRIES:
+        if e in games:
+            out += chals if e == "CHALLENGE" and isinstance(chals, list) else [games[e]]
+    out.append(_n(EXAMPLE_INVITE, "folder"))
+    battle = battle_entry(project)
+    if battle:
+        out.append(dict(_n(SPLIT_FOLDER, "folder", [
+            {"name": SPLIT_NORMAL, "kind": "pmode", "orig": battle["name"], "items": []},
+            {"name": SPLIT_TOURNEY, "kind": "pmode", "orig": BATTLE_TOURNEY, "items": []}]), alt=True))
+    modes = _game_modes_safe(project)
+    if modes:
+        out.append(dict(_n(MODES_HOME, "folder", [{"name": o_, "kind": "mode", "orig": o_, "items": []} for o_ in modes]),
+                        alt=True))
+        out.append(_n(FLIPPER_HOME, "folder", [{"name": _minutes_words(m), "kind": "time", "minutes": m, "items": []}
+                                               for m in (10, 5, 1)]))
+    if coop_today(project, o, every=True):
+        out.append(_coop_entry("CO-OP PLAY", "coop", "ask"))
+    for _p, n in _walk(out):
+        n.pop("from", None)
+    return _styled(clean(out), o["style"])
+
+
+def _same_entry(node):
+    """What an entry plays, to find it in Not used (:func:`save_example`); None for a folder or a blank entry."""
+    kind = node["kind"]
+    if kind == "coop":
+        return kind, node.get("game", "coop"), node.get("coop_style", "ask")
+    if kind == "time":
+        return kind, node.get("minutes")
+    return (kind, node.get("orig") or node["name"]) if kind in ("mode", "pmode") else None
+
+
+def save_example(project):
+    """Keep :func:`example_tree` as the project's start menu. What the owner had in Not used stays there, but for what
+    the example has on the map."""
+    tree = example_tree(project)
+    there = {_same_entry(n) for _p, n in _walk(tree)} - {None}
+    unused = [n for n in _raw(project).get("unused") or [] if isinstance(n, dict)]
+    return save(project, tree, [n for n in clean(unused) if _same_entry(n) not in there], from_map=True)
+
+
 def is_example(project, tree):
     """Whether *tree* (the map's) is PAD's example layout, as it shows for *project*."""
-    return shape(tree) == shape(expand(project, clean(EXAMPLE), [])[0])
+    return shape(tree) == shape(example_tree(project))
 
 
 def _styled(tree, style):

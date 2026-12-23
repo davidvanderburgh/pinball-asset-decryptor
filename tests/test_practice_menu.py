@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 
+from tests.practice_sample import SAMPLE
 import pytest
 
 from pinball_decryptor.plugins.stern import practice_menu as PMn
@@ -16,7 +17,7 @@ CFG = ("row\t0x007a0000\nleft 60\nright 59\naction 34\ngfx practice.padgfx\n"
 
 
 def test_simons_layout_is_the_lines_proven_in_the_emulator():
-    got = PMn.arrange(CFG, PMn.clean(PMn.EXAMPLE), 36).splitlines()
+    got = PMn.arrange(CFG, PMn.clean(SAMPLE), 36).splitlines()
     head = ["row\t0x007a0000", "left 60", "right 59", "action 34", "gfx practice.padgfx", "ftq_gfx flipper.padgfx",
             "ftq_name POST PASS"]
     tree = ["start 36", "takeover", "fstyle |step",       # Simon (2026-12-17): PAD draws the whole start menu
@@ -31,7 +32,7 @@ def test_simons_layout_is_the_lines_proven_in_the_emulator():
 
 def test_flipper_techniques_off_leaves_its_folder_out():
     cfg = "\n".join(ln for ln in CFG.splitlines() if not ln.startswith("ftq_")) + "\n"
-    got = PMn.arrange(cfg, PMn.clean(PMn.EXAMPLE), 36)
+    got = PMn.arrange(cfg, PMn.clean(SAMPLE), 36)
     assert "ftq_folder" not in got and "ftq_time" not in got
     assert "hold FLIPPER TRAINING|FLIPPER SKILLS 2" in got
 
@@ -85,8 +86,8 @@ def test_the_layout_is_kept_in_the_project(tmp_path, monkeypatch):
         return PMn._styled(PMn.expand(project, PMn.clean(tree), [])[0], style)
     assert PMn.load(project) == made([std] + PMn.PLAIN[:1])             # (Flipper Techniques is off)
     assert [n["kind"] for n in PMn.load(project)] == ["coop", "folder"]   # an ordinary folder now
-    PMn.save(project, PMn.EXAMPLE)
-    assert PMn.load(project) == made([std] + PMn.EXAMPLE)
+    PMn.save(project, SAMPLE)
+    assert PMn.load(project) == made([std] + SAMPLE)
     raw = json.load(open(os.path.join(project, ".staged_changes.json"), encoding="utf-8"))
     assert raw[PMn.STAGED_KEY]["v"] == PMn.LAYOUT_V
     assert [n["name"] for n in raw[PMn.STAGED_KEY]["tree"]][:2] == ["STANDARD", "BASIC TRAINING"]
@@ -113,7 +114,7 @@ def test_the_page_is_told_what_the_write_would_leave_off():
     assert "A" * 30 + "/" + "B" * 30 + "/" + "C" * 10 not in why
     assert any("Too deep" in w for k, w in why.items() if k.endswith("D" * 10))
     assert "LONELY" not in why                          # Simon (2026-12-17): an entry may stand at the top
-    assert PMn.problems(PMn.clean(PMn.EXAMPLE)) == {}
+    assert PMn.problems(PMn.clean(SAMPLE)) == {}
 
 
 def test_the_start_menu_drawing_is_spike2s_until_pad_reads_a_machines_own():
@@ -169,22 +170,22 @@ def test_a_project_stays_on_step_through_until_the_modder_picks_list(tmp_path):
     assert two(PMn.save_options(project, style="list", ends="back")) == {"style": "list", "top": "steps"}   # no ends
     plain = PMn.takeover_tree(project, {})[0]
     assert PMn.load(project) == plain                         # the settings kept beside the plain menu's layout
-    PMn.save(project, PMn.EXAMPLE)                              # a new layout keeps the settings
+    PMn.save(project, SAMPLE)                              # a new layout keeps the settings
     assert PMn.options(project)["style"] == "list" and PMn.load(project) == PMn._styled(
-        PMn.expand(project, PMn.clean(plain[:1] + PMn.EXAMPLE), [])[0], "list")
+        PMn.expand(project, PMn.clean(plain[:1] + SAMPLE), [])[0], "list")
     assert PMn.save_options(project, style="sideways")["style"] == "step"   # unknown words: the default
     PMn.save(project, None)
     assert PMn.options(project)["style"] == "step"
 
 
 def test_step_through_writes_the_same_lines_as_before():
-    tree = PMn.clean(PMn.EXAMPLE)
+    tree = PMn.clean(SAMPLE)
     assert PMn.arrange(CFG, tree, 36) == PMn.arrange(CFG, tree, 36, opts={"style": "step", "top": "one"})
     assert not [ln for ln in PMn.arrange(CFG, tree, 36).splitlines() if ln.startswith("style ")]
 
 
 def test_the_list_writes_its_settings():
-    tree = PMn.clean(PMn.EXAMPLE)
+    tree = PMn.clean(SAMPLE)
     got = PMn.arrange(CFG, tree, 36, opts={"style": "list"}).splitlines()
     assert "style list" in got
     assert "list_top one" not in got and not any(ln.startswith("list_ends") for ln in got)
@@ -254,7 +255,7 @@ def test_the_page_saves_the_style(tmp_path, monkeypatch):
 # ---- Simon (2026-12-14): three styles, the ends always go round, both flippers held go back -------------------------
 
 def test_step_through_with_back_writes_its_line():
-    tree = PMn.clean(PMn.EXAMPLE)
+    tree = PMn.clean(SAMPLE)
     got = PMn.arrange(CFG, tree, 36, opts={"style": "back"}).splitlines()
     assert "style back" in got and "style list" not in got
     assert PMn.STYLES == ("step", "back", "list")
@@ -312,7 +313,7 @@ def test_help_lines_are_kept_and_written():
     """Simon (2026-12-14): "User MAY want help text on each item ... perhaps under the menu list in it's own box".
     Simon (2026-12-18: "the first option IS the actual name of the item ... The remaining items ARE help text"): an old
     help line folds into the item's two help lines, which the card writes as the phrases its name line swaps with."""
-    tree = PMn.clean(PMn.EXAMPLE)
+    tree = PMn.clean(SAMPLE)
     assert "help" not in tree[0] and "phrases" not in tree[0]      # none until the modder writes one
     tree[1]["items"][0]["help"] = "Hold and pass  | the ball." + " then trap it" * 20
     tree = PMn.clean(tree)
@@ -338,11 +339,11 @@ def test_the_controls_never_leave_the_menu_without_a_way_back(tmp_path):
     assert PMn.why_not({"style": "list", "hold": "none"}, "top_style", "step")   # Simon (2026-12-17): the top's own
     assert not PMn.why_not({"style": "list"}, "hold", "none")
     assert PMn.clean_options({"hold_ms": 777})["hold_ms"] == 1000
-    got = PMn.arrange(CFG, PMn.clean(PMn.EXAMPLE), 36, opts={"style": "back", "hold": "left", "hold_ms": 2000,
+    got = PMn.arrange(CFG, PMn.clean(SAMPLE), 36, opts={"style": "back", "hold": "left", "hold_ms": 2000,
                                                              "action": "none", "colors": {"pick": "#123456"}})
     for line in ("back_hold left", "back_ms 2000", "action_entry none", "color pick 123456", "style back"):
         assert line in got.splitlines()
-    assert "color " not in PMn.arrange(CFG, PMn.clean(PMn.EXAMPLE), 36)   # PAD's own colours write nothing
+    assert "color " not in PMn.arrange(CFG, PMn.clean(SAMPLE), 36)   # PAD's own colours write nothing
     from pinball_decryptor.webui.tabs import playopts as PO
     tab = PO.PlayOptionsTab.__new__(PO.PlayOptionsTab)
     tab._project = lambda: str(tmp_path)
@@ -365,9 +366,9 @@ def test_the_lists_size():
     o = PMn.clean_options({})
     assert (o["width"], o["rows"]) == (75, 10)                    # between the first panel (56%) and the full one
     assert PMn.clean_options({"width": 30, "rows": 40}) == dict(o, width=75, rows=10)
-    got = PMn.arrange(CFG, PMn.clean(PMn.EXAMPLE), 36, opts={"style": "list", "width": 100, "rows": 11}).splitlines()
+    got = PMn.arrange(CFG, PMn.clean(SAMPLE), 36, opts={"style": "list", "width": 100, "rows": 11}).splitlines()
     assert "list_width 100" in got and "list_rows 11" in got
-    assert "list_width" not in PMn.arrange(CFG, PMn.clean(PMn.EXAMPLE), 36, opts={"style": "list"})
+    assert "list_width" not in PMn.arrange(CFG, PMn.clean(SAMPLE), 36, opts={"style": "list"})
     src = _rt()
     assert "#define FLIST_ROWS_MAX 16" in src and PMn.ROWS_MAX == 16   # (the text size cuts it to what fits)
     assert 'str_starts(p, "list_width ")' in src and 'str_starts(p, "list_rows ")' in src
@@ -379,7 +380,7 @@ def test_the_text_size_keeps_the_list_on_the_screen():
     assert [PMn.rows_fit(t) for t in PMn.TEXTS] == [16, 13, 11, 10, 8, 7]
     o = PMn.clean_options({"style": "list", "text": 130, "rows": 11})
     assert (o["text"], o["rows"]) == (130, 7)                    # larger text: fewer rows fit
-    assert "list_text 130" in PMn.arrange(CFG, PMn.clean(PMn.EXAMPLE), 36, opts=o).splitlines()
+    assert "list_text 130" in PMn.arrange(CFG, PMn.clean(SAMPLE), 36, opts=o).splitlines()
     src = _rt()
     assert 'str_starts(p, "list_text ")' in src and "static int flist_rows_fit(int help)" in src
     assert "if (rows > flist_rows_fit(1)) rows = flist_rows_fit(1);" in src
@@ -433,7 +434,7 @@ def test_the_game_own_entries_text_goes_on_the_card():
                                                      "phrase_secs": [3, 11]},
                                         "NOPE": {"help": "x"}, "COMPETITION": {}}})
     assert o["own_text"] == {"STANDARD": {"help": "Play the game", "phrases": ["PLAY NOW"], "phrase_secs": [3, 2]}}
-    tree, _u = PMn.takeover_tree("", dict(o, tree=PMn.EXAMPLE))
+    tree, _u = PMn.takeover_tree("", dict(o, tree=SAMPLE))
     std = tree[0]
     assert (std.get("help"), std["phrases"], std["phrase_secs"]) == (None, ["PLAY NOW", "PLAY THE GAME"], [3, 2, 2])
     out = PMn.arrange(CFG, tree, 36, opts=o).splitlines()
@@ -470,12 +471,12 @@ def test_co_ops_own_words_change_only_when_the_owner_changes_them():
     assert o["step_text"] == {"style/CO-OP/CHARACTERS": {"name": "PICK A HERO", "help": "flippers change, action picks",
                                                          "phrases": ["NO POWERS"], "phrase_secs": [3, 4]},
                               "coop/1": {"phrases": ["BRING A FRIEND"], "phrase_secs": [2, 2]}}
-    out = PMn.arrange(CFG, PMn.clean(PMn.EXAMPLE), 36, opts=o).splitlines()
+    out = PMn.arrange(CFG, PMn.clean(SAMPLE), 36, opts=o).splitlines()
     assert "sname @style/CO-OP/CHARACTERS|PICK A HERO" in out
     assert "phrase @style/CO-OP/CHARACTERS|3000|NO POWERS|4000" in out
     assert "help @style/CO-OP/CHARACTERS|flippers change, action picks" in out
     assert "phrase @coop/1|2000|BRING A FRIEND|2000" in out
-    assert PMn.arrange("\n".join(out), PMn.clean(PMn.EXAMPLE), 36, opts=o).splitlines().count(
+    assert PMn.arrange("\n".join(out), PMn.clean(SAMPLE), 36, opts=o).splitlines().count(
         "sname @style/CO-OP/CHARACTERS|PICK A HERO") == 1
 
 
@@ -497,7 +498,7 @@ def test_the_games_challenges_take_the_owners_words(monkeypatch):
     assert "words" not in ch[0]
     o = PMn.clean_options({"step_text": {"chal/0": {"name": "kotm", "phrases": ["one ball"], "phrase_secs": [5, 2],
                                                     "help": "beat the clock"}}})
-    out = PMn.arrange(CFG, PMn.clean(PMn.EXAMPLE), 36, opts=o).splitlines()
+    out = PMn.arrange(CFG, PMn.clean(SAMPLE), 36, opts=o).splitlines()
     assert {"sname @chal/0|KOTM", "phrase @chal/0|5000|ONE BALL|2000", "help @chal/0|beat the clock"} <= set(out)
     from pathlib import Path
     src = (Path(__file__).resolve().parents[1] / "tools/spike2_emu/modes/sdk/pad_mode_runtime.c").read_text(encoding="utf-8")

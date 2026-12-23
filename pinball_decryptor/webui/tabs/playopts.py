@@ -677,7 +677,7 @@ class PlayOptionsTab(TabService):
             tree = PMn.load(project)
             shown = PMn.shown_tree(project, challenges)   # Simon (2026-12-18): with the modes' own challenges
             opts = PMn.options(project)
-            return {"folders": tree is not None, "tree": shown, "example": tree is not None and PMn.is_example(project, tree),
+            return {"folders": tree is not None, "kept": PMn.has_layout(project), "tree": shown, "example": tree is not None and PMn.is_example(project, tree),
                     "unused": PMn.load_unused(project),
                     "options": opts, "root": PMn.ROOT_NAME,
                     "problems": PMn.problems(shown, opts), "screen": PMn.screen(project, opts),
@@ -703,7 +703,10 @@ class PlayOptionsTab(TabService):
         project = self._project()
         if not project:
             return False
-        PMn.save(project, PMn.EXAMPLE if folders else None)
+        if folders:
+            PMn.save_example(project)
+        else:
+            PMn.save(project, None)
         self.publish()
         return True
 

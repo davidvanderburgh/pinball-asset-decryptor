@@ -27,6 +27,22 @@ class AttractMenuTab(TabService):
         self.set(project="", practice={}, startmenu={}, game_text={},
                  none_why="Open or extract a Stern Spike 2 card project first (Extract tab): the menu is the project's.")
 
+    # ---- Simon (2026-12-23: "pop a box up ... Add a check box for each to never show this again but add the facility to
+    # turn it back on somewhere"): the two welcome tips (startmenu_tips.js), kept app-wide
+    TIPS = ("map", "preview")
+
+    def _show_tips(self):
+        self.set(tips={k: self._pref("startmenu_tip_" + k, bool) is not False for k in self.TIPS})
+
+    @rpc
+    def set_tip(self, key, on):
+        """Show the welcome tip *key* (None: both) or never again."""
+        for k in self.TIPS:
+            if key in (None, k):
+                self._remember_pref("startmenu_tip_" + k, bool(on))
+        self._show_tips()
+        return True
+
     def _po(self):
         return self.window.service("playopts")
 
@@ -38,6 +54,7 @@ class AttractMenuTab(TabService):
             return ""
 
     def publish(self):
+        self._show_tips()
         po = self._po()
         project = self._project()
         if po is None or not project:

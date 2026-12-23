@@ -3,6 +3,7 @@ above Service menu, its map the Service menu tab's ("we MUST be as consistent as
 possible")."""
 import os
 
+from tests.practice_sample import SAMPLE
 from pinball_decryptor.webui import tabs
 from pinball_decryptor.webui.tabs import attractmenu as AM
 
@@ -75,7 +76,7 @@ def test_pads_own_words_go_on_the_card():
     from pinball_decryptor.plugins.stern import practice_menu as P
     o = P.clean_options({"words": {"group": "training", "back": "BACK", "help_entry": "flip | it", "nope": "x"}})
     assert o["words"] == {"group": "TRAINING", "help_entry": "FLIP   IT"}
-    lines = P.arrange("gfx x\n", P.clean(P.EXAMPLE), opts=o).splitlines()
+    lines = P.arrange("gfx x\n", P.clean(SAMPLE), opts=o).splitlines()
     assert "word group|TRAINING" in lines and "word help_entry|FLIP   IT" in lines
     assert not [ln for ln in lines if ln.startswith("word back")]
     assert P.list_help(o)["entry"] == "FLIP   IT"               # the owner's help line is the whole line

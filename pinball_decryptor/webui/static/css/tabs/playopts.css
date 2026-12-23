@@ -519,3 +519,20 @@ html.light .pm-new-back, html.light .pm-board .mm-pool .pm-new-back { color: #61
 .pm-gbox .seg { flex-wrap: wrap; max-width: 100%; }
 /* ... and the word fields that are not on the drawn screen are the page's own on the light theme */
 html.light .pm-hints .sm-input, html.light .pm-phrase-row .sm-input { color: var(--ink); background: var(--panel); }
+
+/* the Start menu tab's welcome tips (startmenu_tips.js): a box over the map or the preview, its arrow curving to a button */
+.smt-host { position: relative; }
+.smt-layer { position: absolute; inset: 0; z-index: 25; pointer-events: none; }
+.smt-box { position: absolute; box-sizing: border-box; pointer-events: auto; padding: 18px 22px 14px; border-radius: 14px; background: var(--panel, #1e2126);
+  border: 2px solid var(--accent); box-shadow: 0 18px 60px rgba(0, 0, 0, .65); font-size: 14px; line-height: 1.55; animation: smtIn var(--dur-slow) var(--ease-out); }
+.smt-box h3 { margin: 0 0 8px; font-size: 22px; font-weight: 800; color: var(--accent); }
+.smt-box p { margin: 0 0 9px; }
+.smt-box ul { margin: 0 0 10px; padding-left: 20px; }
+.smt-box li { margin: 0 0 4px; }
+.smt-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.smt-foot .sp { flex: 1; }
+.smt-arrow { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; color: var(--accent); filter: drop-shadow(0 2px 5px rgba(0, 0, 0, .7)); }
+.smt-arrow > path { fill: none; stroke: currentColor; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 1; animation: smtDraw .7s var(--dur-slow) var(--ease-out) backwards; }
+@keyframes smtIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes smtDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .smt-box, .smt-arrow > path { animation: none; } }

@@ -14,6 +14,7 @@ const toRow = (key, name) => html`<button type="button" class="mm-goto am-to-row
   onClick=${() => goTo({ tab: "svcmenu", sel: ".sm-key-" + key, ms: 5000 })}><${Icon} name="external" /></button>`;
 import { useNs } from "../core/store.js";
 import { PracticeMap, StyleBar } from "./practice_map.js";
+import { tipsAgain } from "./startmenu_tips.js";
 
 // the map is the Service menu tab's (svcmenu.css), the screen and the List's drawing were the Play options tab's
 // (playopts.css): both loaded here, as those tabs load them only when they are opened
@@ -95,9 +96,13 @@ function Linked({ l }) {
 
 export default function AttractMenuTab() {
   const a = useNs("attractmenu");
-  const m = a.practice || {};
+  const m = a.practice || {}, tips = a.tips || {};
   return html`<div class="page po-page">
-    <${PageHead} title="Start menu" sub="The menu both flipper buttons open in attract: everything on it, and how long it waits." />
+    <${PageHead} title="Start menu" sub="The menu both flipper buttons open in attract: everything on it, and how long it waits.">
+      <${Check} checked=${tips.map !== false && tips.preview !== false} label="Show the welcome tips"
+        title="The two boxes that show you round the map and the preview. Tick it to see them again. Untick it to turn both off."
+        onChange=${(v) => { if (v) tipsAgain(); call("attractmenu.set_tip", null, v); }} />
+    <//>
     ${!a.project ? html`<${Empty} icon="list" title="No project">${a.none_why}<//>` : html`<div class="am-body">
       <${StartMenus} s=${a.startmenu || {}} />
       <${Countdown} m=${a.startmenu || {}} />
@@ -105,7 +110,7 @@ export default function AttractMenuTab() {
       ${m.tree ? html`<${Card} cls="po-opt" title="How the player moves through the menu"><${StyleBar} m=${{ ...m, game_text: a.game_text || {} }} /><//>` : null}
       ${!m.practice && holdsPractice(m.tree) ? html`<${Note} kind="warn">Practice Mode is not ticked on the Service menu tab, so the practice entries are left off the card. They are the dimmed boxes on the map.
         <${Button} size="sm" icon="right" onClick=${() => call("ui.select_tab", "svcmenu")} title="Opens the Service menu tab, where Practice Mode is ticked.">Service menu tab<//><//>` : null}
-      ${m.tree ? html`<${PracticeMap} key=${a.project} m=${{ ...m, countdown: (a.startmenu || {}).count || (a.startmenu || {}).game_count || 10, game_text: a.game_text || {} }} />` : null}
+      ${m.tree ? html`<${PracticeMap} key=${a.project} m=${{ ...m, project: a.project, tips: a.tips, countdown: (a.startmenu || {}).count || (a.startmenu || {}).game_count || 10, game_text: a.game_text || {} }} />` : null}
     </div>`}
   </div>`;
 }

@@ -1,7 +1,8 @@
 """PAD-2289: "See it in the game" - from a sound, clip or picture row to the running game playing it.
 
 One entry in the right-click menu of the Audio, Video and Images tabs (:func:`menu_entry`,
-:func:`go`), and the run behind it, mixed into the Emulate tab: work out what plays the asset
+:func:`go`), and the run behind it, mixed into the
+Stern Emulate tab (:class:`SeeInGameMixin`; the other makers' is see_over_game.py): work out what plays the asset
 (``plugins/stern/see_in_game.py``), start the emulator with the project's edits unless it is up,
 put a game in play, start the mode that plays it, and watch the game's own log for the asset. A
 mode that has not played it in :data:`MODE_SEEN_S` seconds (it waits for a shot, or picks another
@@ -46,34 +47,48 @@ TEXT_STALE = "The emulator started before your last edits. Stop it and click aga
 
 def offered(mfr):
     """Whether *mfr* (its picked era included) can bring its running game to one asset."""
-    # parity: dispatch, each maker's games are asked in their own way
-    return getattr(mfr, "key", "") == "stern" and (getattr(mfr, "_era", "") or "") == "spike2"
+    return service_of(mfr) != ""
+
+
+def service_of(mfr):
+    """The Emulate tab that shows one of *mfr*'s assets in the game, or ""."""
+    # parity: dispatch, each maker's games are asked in their own way (see_over_game.py has the others)
+    if getattr(mfr, "key", "") == "stern":
+        return "emulate" if (getattr(mfr, "_era", "") or "") == "spike2" else ""
+    from . import see_over_game
+    maker = see_over_game.adapter(mfr)
+    return maker.service if maker is not None else ""
+
+
+def _tab(window):
+    """``(name, service)`` of the Emulate tab for the picked maker, the service None without one."""
+    name = service_of(window.current_mfr)
+    return name, (window.service(name) if name else None)
 
 
 def menu_entry(window):
     """The menu row for a single asset, or None where the platform has none. It is always live:
     what plays the asset is worked out at the click, and the Emulate tab says so if nothing does."""
-    if not offered(window.current_mfr) or window.service("emulate") is None:
+    name, emu = _tab(window)
+    if emu is None:
         return None
-    return {"label": SIG.MENU_LABEL, "tip": SIG.MENU_TIP}
+    return {"label": SIG.MENU_LABEL, "tip": SIG.MENU_TIP if name == "emulate" else SIG.MENU_TIP_OVER}
 
 
 def go(window, kind, rel, project, edited=False):
     """The menu entry's click (on the UI loop)."""
-    emu = window.service("emulate")
-    if emu is None or not project or not offered(window.current_mfr):
+    name, emu = _tab(window)
+    if emu is None or not project:
         return False
-    window.select_tab("emulate")
+    window.select_tab(name)
     return emu.see_asset(kind, rel, project, edited)
 
 
-class SeeInGameMixin:
-    """Mixed into the Emulate tab service (tabs/emulate.py), beside EmulateModeStartMixin."""
+class SeeCard:
+    """The "See it in the game" card of any Emulate tab: one wait at a time, its text and its Cancel."""
 
     def _see_init(self):
         self._see_token = 0
-        self._see_clips_from = 0
-        self._see_ran = {}                   # the picks this run was started with
         self.set(see=None)
 
     def _see_picks(self):
@@ -85,21 +100,6 @@ class SeeInGameMixin:
             out.update({(kind, r): p for r, p in (getattr(svc, attr, None) or {}).items() if p})
         return out
 
-    def _see_started(self):
-        """A run is starting (tabs/emulate.py): remember the picks it gets."""
-        self._see_ran = self._see_picks()
-
-    def see_asset(self, kind, rel, project, edited=False):
-        """Bring the game to *rel*; a wait already going on is dropped for it."""
-        self._see_token += 1
-        token = self._see_token
-        name = os.path.splitext(os.path.basename(rel))[0]
-        repicked = self._see_picks().get((kind, rel)) != self._see_ran.get((kind, rel))
-        self._see_show(token, TEXT_FINDING % name, True)
-        threading.Thread(target=self._see_work, args=(token, kind, rel, project, bool(edited), repicked), daemon=True,
-                         name="emulate-see-in-game").start()
-        return True
-
     @rpc
     def see_dismiss(self):
         """The strip's Cancel / Close: the wait ends, the emulator is left as it is."""
@@ -107,11 +107,66 @@ class SeeInGameMixin:
         self.set(see=None)
         return True
 
-    # -- on the loop ---------------------------------------------------
     def _see_show(self, token, text, busy):
         if token == self._see_token:
             self.set(see={"text": text, "busy": busy})
 
+    def _see_call(self, fn, *args):
+        """*fn* run on the UI loop, its answer waited for."""
+        done, got = threading.Event(), []
+
+        def run():
+            try:
+                got.append(fn(*args))
+            finally:
+                done.set()
+        self._post(run)
+        done.wait(60)
+        return got[0] if got else None
+
+    def _see_begin(self, name, *args):
+        """A click on *name*: a wait already going on is dropped for it, and ``_see_run`` gets *args*."""
+        self._see_token += 1
+        self._see_show(self._see_token, TEXT_FINDING % name, True)
+        threading.Thread(target=self._see_work, args=(self._see_token,) + args, daemon=True,
+                         name="emulate-see-in-game").start()
+        return True
+
+    def _see_work(self, token, *args):
+        def alive():
+            return token == self._see_token
+
+        def say(text, busy=True):
+            self._post(self._see_show, token, text, busy)
+
+        try:
+            text = self._see_run(alive, say, *args)
+        except Exception as exc:                         # noqa: BLE001 - said on the strip
+            self._log("[emulate] See it in the game: %s" % exc)
+            text = "This could not be shown in the game: %s" % exc
+        if alive() and text:
+            self._log("[emulate] See it in the game: %s" % text)
+            say(text, False)
+
+
+class SeeInGameMixin(SeeCard):
+    """Mixed into the Emulate tab service (tabs/emulate.py), beside EmulateModeStartMixin."""
+
+    def _see_init(self):
+        super()._see_init()
+        self._see_clips_from = 0
+        self._see_ran = {}                   # the picks this run was started with
+
+    def _see_started(self):
+        """A run is starting (tabs/emulate.py): remember the picks it gets."""
+        self._see_ran = self._see_picks()
+
+    def see_asset(self, kind, rel, project, edited=False):
+        """Bring the game to *rel*; a wait already going on is dropped for it."""
+        repicked = self._see_picks().get((kind, rel)) != self._see_ran.get((kind, rel))
+        return self._see_begin(os.path.splitext(os.path.basename(rel))[0], kind, rel, project, bool(edited), repicked)
+
+    # -- on the loop ---------------------------------------------------
     def _see_launch(self, card, project):
         """``(why not, reused)``: the emulator up, or on its way, on the project's card with its edits."""
         if self._stopping:
@@ -127,38 +182,9 @@ class SeeInGameMixin:
         return "", False
 
     # -- on the worker -------------------------------------------------
-    def _see_call(self, fn, *args):
-        """*fn* run on the UI loop, its answer waited for."""
-        done, got = threading.Event(), []
-
-        def run():
-            try:
-                got.append(fn(*args))
-            finally:
-                done.set()
-        self._post(run)
-        done.wait(60)
-        return got[0] if got else None
-
     def _see_resolve(self, project, kind, rel, cancel):
         from ..plugins.stern import see_in_game as SSG
         return SSG.resolve(project, kind, rel, cancel=cancel)
-
-    def _see_work(self, token, kind, rel, project, edited, repicked=False):
-        def alive():
-            return token == self._see_token
-
-        def say(text, busy=True):
-            self._post(self._see_show, token, text, busy)
-
-        try:
-            text = self._see_run(alive, say, kind, rel, project, edited, repicked)
-        except Exception as exc:                         # noqa: BLE001 - said on the strip
-            self._log("[emulate] See it in the game: %s" % exc)
-            text = "This could not be shown in the game: %s" % exc
-        if alive() and text:
-            self._log("[emulate] See it in the game: %s" % text)
-            say(text, False)
 
     def _see_run(self, alive, say, kind, rel, project, edited, repicked=False):
         card, plan = self._see_resolve(project, kind, rel, lambda: not alive())

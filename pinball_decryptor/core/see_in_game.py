@@ -23,6 +23,8 @@ NOUN = {AUDIO: "sound", VIDEO: "clip", IMAGE: "picture"}
 MENU_LABEL = "See it in the game"
 MENU_TIP = ("Starts the emulator with your edits and plays this in a running game, in the mode that "
             "uses it when the app knows which one.")
+#: the same on a maker whose games play the app's copy of the file over a game (OVER_GAME)
+MENU_TIP_OVER = "Starts the game in the emulator, starts a ball and plays this over it."
 
 
 @dataclass(frozen=True)

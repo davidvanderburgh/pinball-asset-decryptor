@@ -491,6 +491,7 @@ class EmulateBoFTab(RigTabMixin, TabService):
         if self._refuse_off():
             return
         self._busy = True
+        self._see_rig_starting()         # PAD-2289: whose run this is
         # No spinner on the button while starting: it is the Cancel button
         # now, and the footer ladder shows the progress.
         self._go_busy = False

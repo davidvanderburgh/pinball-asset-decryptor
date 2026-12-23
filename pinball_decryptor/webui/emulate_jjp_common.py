@@ -23,6 +23,7 @@ import time
 from pinball_decryptor.webui import rig as _rig
 from . import emulate_core as _stern_emulate
 from ..core import wsl_up as _wsl_up
+from .see_over_game import OverGameMixin
 
 #: The footer ladder the web window starts with (the Stern rig's); a JJP or
 #: Spike 1 tab puts it back when its own manufacturer goes away, so the
@@ -73,7 +74,7 @@ def share_distro(distro):
         return None
 
 
-class RigTabMixin:
+class RigTabMixin(OverGameMixin):
     """The shared half of the two services.  The host class is a
     :class:`~.tabs.base.TabService` and sets ``LOG_PREFIX``, ``PHASES``,
     ``POLL_*`` and implements ``_rig_ready()``, ``_read_status()`` and
@@ -106,6 +107,7 @@ class RigTabMixin:
         #: left alone (PAD-253)
         self._started_here = False
         self._info = {}
+        self._see_init()                 # PAD-2289: See it in the game (see_over_game.py)
         self._vol_quiet = False
         vol0, mute0 = load_audio_ctl()
         self._volume_var = self.var("volume", "float", round(vol0 * 100, 1))

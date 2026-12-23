@@ -83,6 +83,25 @@ def main():
                 page.locator(".menu [role=menuitem]").first.wait_for(timeout=20000)
                 time.sleep(0.6)
 
+            def grab(kind):
+                """Six frames of the game's own screen, over the few seconds the asset plays."""
+                import importlib
+                import subprocess
+                sys.path.insert(0, a.tree)
+                os.environ.update(PAD_SLOT=a.rig, PAD_LABEL="PAD-2289")
+                core = importlib.import_module("pinball_decryptor.webui.emulate_%s_core" % a.mfr)
+                for i in range(6):
+                    path = os.path.join(out, "%s_game-%s-%d.png" % (a.prefix, kind, i))
+                    wsl = "/mnt/%s%s" % (path[0].lower(), path[2:].replace("\\", "/"))
+                    r = subprocess.run(core.rig_cmd_root("grab.sh" if a.mfr == "jjp" else "shot.sh", wsl,
+                                                          distro="PAD-Runtime"),
+                                       capture_output=True, text=True)
+                    if r.returncode:
+                        print("no frame:", (r.stderr or r.stdout).strip()[-200:], flush=True)
+                        break
+                    time.sleep(0.4)
+                return True
+
             for pair in a.menus:
                 kind, text = pair.split("=", 1)
                 menu(kind, text)
@@ -100,24 +119,26 @@ def main():
                 menu(kind, text)
                 t0 = time.time()
                 page.locator(".menu [role=menuitem]", has_text=ENTRY).first.click()
-                last = ""
+                last, grabbed = "", False
                 while time.time() - t0 < a.wait:
                     box = page.locator(".emu-see")
                     now = page.locator(".emu-see-msg").first.inner_text() if box.count() else ""
                     if now != last:
                         last = now
                         print("%5.1fs %s: %s" % (time.time() - t0, kind, now), flush=True)
+                    if a.mfr != "stern" and "playing now" in now and not grabbed:
+                        grabbed = grab(kind)
                     if now and box.get_by_role("button", name="Close").count():
                         break
                     time.sleep(0.3)
                 page.screenshot(path=os.path.join(out, "%s_emulate-%s.png" % (a.prefix, kind)))
                 print("DONE", kind, flush=True)
                 flag = os.path.join(scratch, "next_%s" % kind)       # the caller looks at the game first
-                end = time.time() + 40
+                end = time.time() + (40 if a.mfr == "stern" else 3)
                 while not os.path.exists(flag) and time.time() < end:
                     time.sleep(0.5)
             if a.rig:
-                api("emulate.toggle")
+                api("emulate.toggle" if a.mfr == "stern" else "emulate_%s.toggle" % a.mfr)
                 time.sleep(12)
             browser.close()
     finally:

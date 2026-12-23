@@ -25,6 +25,8 @@ import os
 import re
 import shutil
 
+from .checksums import VOICE_PRINTS, VOICES_FILE
+
 #: sections the transfer itself carries (core/mod_transfer): never taken whole here
 TRANSFER_KEYS = frozenset({
     "audio", "video", "image", "audio_loop", "audio_keep", "audio_levels", "audio_eq", "audio_cut_rels",
@@ -50,7 +52,8 @@ THEMES_KEY = "scene_variants"
 #: the project's own files that never go over: the settings and records the new extract has its own of, what the
 #: last Write built, and the modes (core/game_update carries those, checked against the new build)
 _SKIP_FILES = frozenset({".staged_changes.json", ".pad-lineage.json", "scene_edits_built.json",
-                         ".asset_marks.json"})        # the marks go over by carry_marks
+                         ".asset_marks.json",          # the marks go over by carry_marks
+                         VOICES_FILE, VOICE_PRINTS})   # and the voices by carry_voices
 _SKIP_TOP = frozenset({"modes"})
 #: PAD-2209: a sound slot's own name, ``audio/idx0165[ - name].wav`` / ``audio/music_cat01_0002...``
 _SLOT_SOUND_RE = re.compile(r"^audio/(idx\d+|music_cat\d+_\d+)\b[^/]*\.wav$", re.IGNORECASE)
@@ -195,6 +198,16 @@ def carry_marks(source_dir, target_dir, audio_map):
 
     try:
         return asset_marks.carry(source_dir, target_dir, media)
+    except OSError:
+        return 0
+
+
+def carry_voices(source_dir, target_dir, audio_map):
+    """PAD-2335: who says each callout, on the same sounds of the new extract.  How many lines; 0 when the new one has
+    voices of its own already."""
+    from . import voice_groups
+    try:
+        return voice_groups.carry(source_dir, target_dir, audio_map or {})
     except OSError:
         return 0
 

@@ -198,6 +198,18 @@ HELP_CONTENT = {
             "folder and makes it the sound's replacement.\n"
             "- A name said wrong? Spell it the way it sounds.",
         ]),
+        ("Voices", [
+            "**Find voices** listens to every callout and groups them by who is speaking. "
+            "The first time, a small file is downloaded. No sound leaves this computer.",
+            "- Pick a voice next to the button to show only its lines. **Unsorted** holds "
+            "the lines that sound like nobody else.\n"
+            "- **Name** names the voice. The name is kept with the project.\n"
+            "- One character can come out as two or three voices, for example calm and "
+            "shouting. Give them the same name to make them one.\n"
+            "- A line in the wrong voice? Right-click it and pick **Voice**.\n"
+            "- **Replace lines…** replaces the lines of the voice together, from a folder "
+            "of your own recordings or spoken by a stock voice.",
+        ]),
         ("Loudness", [
             "Each replacement is matched to the loudness of the sound it replaces, "
             "so it sits with its neighbours.",

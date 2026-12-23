@@ -352,6 +352,8 @@ def _line(ev, e):
         said = 'the game stuck for %d s' % e.a
     elif e.node in (8, 9, 10) and e.text:
         said = '%s: %s' % (said, e.text)
+    elif e.node == fr.MARK_PLAYER:
+        said = fr.player_said(e)
     return '%.3fs %s' % (e.ms / 1000, said)
 
 

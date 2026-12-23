@@ -1896,6 +1896,8 @@ class NetworkTab(BoardsCard, TabService):
     # ------------------------------------------------------------------ PAD-1792: a recorded game as a timeline
     # core/game_timeline.py reads a game from this computer's copy of the history or from a logs zip; the page
     # (static/js/tabs/game_timeline.js) draws it. ``tl``: {open, games, sel, page, busy, why, focus}
+    _tl_asked = None
+
     def _tl_set(self, **kw):
         tl = dict(self.get('tl') or {})
         tl.update(kw)
@@ -1907,6 +1909,7 @@ class NetworkTab(BoardsCard, TabService):
         from ...core import game_timeline as T
         self._tl_bundle = None
         self._tl = None
+        self._tl_asked = asked = object()                # a page closed, or another opened, while this reads
         self._tl_set(open=True, games=[], sel='', page=None, busy=True, why='Reading the game…', focus=focus or '')
 
         def run():
@@ -1918,7 +1921,7 @@ class NetworkTab(BoardsCard, TabService):
                 b, gl, why = None, [], str(e)
             except Exception as e:                      # noqa: BLE001 - said, never raised into the UI
                 b, gl, why = None, [], "Couldn't read the game: %s" % e
-            self.ctx.loop.post(lambda: self._tl_read(b, gl, why, want))
+            self.ctx.loop.post(lambda: self._tl_asked is asked and self._tl_read(b, gl, why, want))
         threading.Thread(target=run, daemon=True, name='pad-game-timeline').start()
         return True
 
@@ -1928,8 +1931,8 @@ class NetworkTab(BoardsCard, TabService):
         if gl:
             key = gl[-1]['key']
             if want and bundle is not None and want in bundle.history:
-                # the history file's own game is in its first session
-                key = next((g['key'] for g in gl if g['key'].startswith('f0.')), key)
+                from ...core import game_timeline as T
+                key = T.key_of_file(gl, want) or key
             self.timeline_pick(key)
 
     @rpc
@@ -2027,8 +2030,17 @@ class NetworkTab(BoardsCard, TabService):
     def timeline_close(self):
         self._tl_bundle = None
         self._tl = None
+        self._tl_asked = None
         self.set(tl=None)
         return True
+
+    @rpc
+    def stats_open(self):
+        """Open the Play statistics tab on the picked machine (PAD-2341)."""
+        from ...core import machine_history
+        address = self.get('address')
+        return bool(address) and self.window.service('playstats').open_machine(
+            machine_history.id_for_address(address), address)
 
     def _care_progress(self, i, n, what):
         pct = int(100 * i / max(1, n))

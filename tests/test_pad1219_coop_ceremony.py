@@ -80,6 +80,7 @@ def test_without_a_video_the_games_bonus_loop_goes_behind_the_cards(project, tmp
 
 def test_the_owners_video_goes_in_the_bank_full_screen(project, tmp_path, monkeypatch):
     from pinball_decryptor.plugins.stern import video_bank as VB
+    from tests.fake_bank_edit import bank_edit
     CP.save_ceremony(project, _video(tmp_path))
     made = {}
 
@@ -89,7 +90,7 @@ def test_the_owners_video_goes_in_the_bank_full_screen(project, tmp_path, monkey
             f.write(b"x" * 100)
     monkeypatch.setattr(CP, "intro_clip", clip)
     monkeypatch.setattr(VB, "clip_frame", lambda bank: (1360, 768))
-    monkeypatch.setattr(VB, "add_clip", lambda bank, name, size: (bank + name.encode(), {"path": "2.asset/9.asset"}))
+    monkeypatch.setattr(VB, "BankEdit", bank_edit())
     monkeypatch.setattr(MW, "_coop_bank", lambda result, stock, what: ("a/b/scene.radium", stock, ""))
     res = _result(project)
     got = MW.coop_ceremony_into(res, b"bank", str(tmp_path / "scratch"), ffmpeg="ffmpeg")

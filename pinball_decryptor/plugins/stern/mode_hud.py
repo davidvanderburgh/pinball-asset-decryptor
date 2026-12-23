@@ -670,7 +670,7 @@ def _bitmap_node(p, ids, name, rgba, x, y, textures):
     else:
         tid = ids.take()[0]
         textures[key] = tid
-        tex = SW.texture_new(tid, w, h, _dds.encode_bc3(a))
+        tex = SW.texture_new(tid, w, h, _dds.kept_bc3(a))
     return SW.node(SW.FLAG | pn, name, 1, [(1, 1)], [(1, SW.matrix(tx=x, ty=y))],
                    [(1, p.poly["bitmap"], SW.FLAG | po, SW.bitmap_body(p.symbol["bitmap"], w, h, tex))])
 

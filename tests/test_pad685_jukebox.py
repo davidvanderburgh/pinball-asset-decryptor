@@ -198,6 +198,7 @@ def test_the_intro_videos_are_made_like_the_first_song_mode_s_intro(tmp_path, mo
 
 def test_the_intro_videos_go_into_the_bank_by_name_and_not_into_clips_cfg(tmp_path, monkeypatch):
     from pinball_decryptor.plugins.stern import video_bank as VB
+    from tests.fake_bank_edit import bank_edit
     added = []
 
     class _Parsed:
@@ -205,8 +206,7 @@ def test_the_intro_videos_go_into_the_bank_by_name_and_not_into_clips_cfg(tmp_pa
             entries = []
 
     monkeypatch.setattr(VB, "parse", lambda bank: _Parsed())
-    monkeypatch.setattr(VB, "add_clip", lambda bank, name, size, **kw: (added.append(name) or bank + b"+",
-                                                                   {"path": "2.asset/%d.asset" % (200 + len(added))}))
+    monkeypatch.setattr(VB, "BankEdit", bank_edit(path=lambda name: "2.asset/%s.asset" % name, added=added))
     monkeypatch.setattr(CV, "jukebox_clips", lambda project, prof: ("video/x.mov", [(1, "a.mov"), (3, "b.mov")]))
     staged = tmp_path / "staged.mov"
     staged.write_bytes(b"s")
@@ -220,7 +220,7 @@ def test_the_intro_videos_go_into_the_bank_by_name_and_not_into_clips_cfg(tmp_pa
                   stage_fn=stage_fn)
     assert added == ["PadJukebox1", "PadJukebox3"]
     assert calls == [("video/x.mov", ["a.mov", "b.mov"], {"tag": "juke", "first": 1, "what": "jukebox song"})]
-    assert vb.bank == b"bank++" and len(vb.new) == 2 and vb.slots == []
+    assert vb.bank == b"bankPadJukebox1PadJukebox3" and len(vb.new) == 2 and vb.slots == []
     with open(vb.cfg, encoding="utf-8") as f:
         assert [ln for ln in f.read().splitlines() if not ln.startswith("#")] == ["only"]
 

@@ -120,6 +120,7 @@ def test_the_clip_is_the_video_in_the_window_on_black(tmp_path):
 def test_the_build_adds_each_clip_and_names_it(tmp_path, monkeypatch):
     from pinball_decryptor.plugins.stern import mode_write as MW
     from pinball_decryptor.plugins.stern import video_bank as VB
+    from tests.fake_bank_edit import bank_edit
     project = _project(tmp_path)
     CP.save_video(project, 1, _fake_video(tmp_path))
     prof = types.SimpleNamespace(label="Godzilla Premium/LE 1.16", game_dir="godzilla_le",
@@ -132,7 +133,7 @@ def test_the_build_adds_each_clip_and_names_it(tmp_path, monkeypatch):
     made = []
     monkeypatch.setattr(CP, "window_clip", lambda src, out, w, h, ff: made.append((src, w, h)) or
                         open(out, "wb").write(b"x" * 10))
-    monkeypatch.setattr(VB, "add_clip", lambda data, name, size: (data + name.encode(), {"path": "2.asset/9.asset"}))
+    monkeypatch.setattr(VB, "BankEdit", bank_edit())
     got = MW.coop_clips_into(result, b"BANK", str(tmp_path / "scratch"), ffmpeg="ffmpeg")
     assert got == [(2, "PadCoopClip2")] and made[0][1:] == (1360, 768)
     bank_card = "godzilla_le/assets/lcd/auto_loaded/bank/scene.radium"
@@ -260,21 +261,17 @@ def test_a_clip_an_earlier_build_left_in_the_bank_takes_the_new_one(tmp_path, mo
     clip called 'PadCoopIntro'"): the build stopped. The old clip's entry and file take the new one."""
     from pinball_decryptor.plugins.stern import mode_write as MW
     from pinball_decryptor.plugins.stern import video_bank as VB
+    from tests.fake_bank_edit import bank_edit
     made = tmp_path / "PadCoopIntro.mp4"
     made.write_bytes(b"x" * 10)
-    entry = types.SimpleNamespace(name="PadCoopIntro")
-    monkeypatch.setattr(VB, "parse_scene", lambda data: types.SimpleNamespace(
-        library=types.SimpleNamespace(entries=[entry])))
-    sized = []
-    monkeypatch.setattr(VB, "set_clip_size", lambda data, name, size: (sized.append((name, size)) or data + b"!",
-                                                                         "2.asset/31.asset"))
-    monkeypatch.setattr(VB, "add_clip", lambda data, name, size: (data + name.encode(), {"path": "2.asset/99.asset"}))
+
+    monkeypatch.setattr(VB, "BankEdit", bank_edit(there=["PadCoopIntro"]))
     result = types.SimpleNamespace(replaced=[], new=[])
-    bank = MW._coop_clip_put(result, b"BANK", "PadCoopIntro", str(made), "g/bank/scene.assets/")
-    assert bank == b"BANK!" and sized == [("PadCoopIntro", 10)]
+    bank = MW._coop_clips_put(result, b"BANK", [("PadCoopIntro", str(made))], "g/bank/scene.assets/", "co-op")
+    assert bank == b"BANK!10"
     assert result.replaced == [("g/bank/scene.assets/2.asset/31.asset", str(made))] and not result.new
     # a clip the bank does not have yet is added, as it always was
     result = types.SimpleNamespace(replaced=[], new=[])
-    bank = MW._coop_clip_put(result, b"BANK", "PadCoopBonus1", str(made), "g/bank/scene.assets/")
+    bank = MW._coop_clips_put(result, b"BANK", [("PadCoopBonus1", str(made))], "g/bank/scene.assets/", "co-op")
     assert bank == b"BANKPadCoopBonus1"
-    assert result.new == [("g/bank/scene.assets/2.asset/99.asset", str(made))] and not result.replaced
+    assert result.new == [("g/bank/scene.assets/2.asset/9.asset", str(made))] and not result.replaced

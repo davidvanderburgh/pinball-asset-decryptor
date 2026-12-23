@@ -842,16 +842,14 @@ def bank_plan(bank, adds):
     """Add each ``(name, size)`` of *adds* the bank *bank* (a scene's bytes) does not hold yet.
     Returns ``(new bytes, [(name, path below scene.assets)])``."""
     from . import video_bank as VB
-    have = {c.name for c in VB.parse(bank).library.entries}
+    edit = VB.BankEdit(bank, VB.parse(bank))
     out = []
     for name, size in adds:
-        if name in have:
+        if name in edit:
             continue
         # a copy is named after the game's own clip, and some have spaces ("Well_Walker_Award 2")
-        bank, info = VB.add_clip(bank, name, size, spaces=" " in name)
-        have.add(name)
-        out.append((name, info["path"]))
-    return bank, out
+        out.append((name, edit.add(name, size, spaces=" " in name)["path"]))
+    return edit.done(), out
 
 
 # ---- one Write -------------------------------------------------------------------------------

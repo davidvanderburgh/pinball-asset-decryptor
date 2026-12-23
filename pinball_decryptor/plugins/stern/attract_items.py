@@ -1612,10 +1612,9 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
                                "its videos first)")
         w, h = int(info.width), int(info.height)
         try:
-            parsed = VB.parse_scene(data)
+            edit = VB.BankEdit(data)
         except VB.VideoBankError as e:
             raise AttractError("the game's video bank could not be read (%s)" % e) from None
-        taken = {c.name for c in parsed.library.entries}
         work = os.path.join(project, CACHE_DIR)
         os.makedirs(work, exist_ok=True)
         assets = scene[:-len("scene.radium")] + "scene.assets/"
@@ -1628,7 +1627,7 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
             # Simon (2026-12-05: "Standard - able to extract the card and reform"): a card an earlier build gave
             # attract items (one extracted with its settings, written again) - that clip's entry and file take this
             # one, as random clips do (clip_variants, PAD-862)
-            reuse = name in taken
+            reuse = name in edit
             src = it.file
             if it.kind in ("text", "photo") and it.look:            # PAD-1843: drawn with its look
                 src, lost = render_card(it, os.path.join(work, "card%d.png" % k), w, h)
@@ -1646,13 +1645,11 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
                 k, os.path.splitext(os.path.join(project, *rel.split("/")))[1].lower())), cancel=cancel)
             try:
                 if reuse:
-                    data, path = VB.set_clip_size(data, name, os.path.getsize(made))
-                    got = {"path": path}
+                    got = {"path": edit.set_size(name, os.path.getsize(made))}
                 else:
-                    data, got = VB.add_clip(data, name, os.path.getsize(made))
+                    got = edit.add(name, os.path.getsize(made))
             except VB.VideoBankError as e:
                 raise AttractError("%s could not be added to the video bank (%s)" % (name, e)) from None
-            taken.add(name)
             card = assets + got["path"]
             dst = os.path.join(out_dir, *card.split("/"))
             os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -1668,6 +1665,10 @@ def build(project, prof, bank, out_dir, log=None, progress=None, cancel=None, re
             entries.append((it.entry, it.where, name, ms, sid))
             lines.append("attract item %d (%s, %.1f s%s) %s the game's screen %d"
                          % (k, it.label(), ms / 1000.0, heard, it.where, it.entry + 1))
+        try:
+            data = edit.done()
+        except VB.VideoBankError as e:
+            raise AttractError("the attract items could not be added to the video bank (%s)" % e) from None
         if progress is not None:
             progress(len(plays), len(plays), "")
         _record_clips(project, rec, plays)

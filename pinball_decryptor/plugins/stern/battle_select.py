@@ -254,7 +254,7 @@ def new_texture(scene, alloc, px):
     pad = np.zeros((ph, pw, 4), np.uint8)
     pad[:h, :w] = px
     tid = alloc()
-    scene.textures[tid] = dict(w=w, h=h, fmt=5, name="", blob=_dds.encode_bc3(pad), data_off=None)
+    scene.textures[tid] = dict(w=w, h=h, fmt=5, name="", blob=_dds.kept_bc3(pad), data_off=None)
     return tid
 
 

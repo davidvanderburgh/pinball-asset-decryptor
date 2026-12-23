@@ -26,7 +26,11 @@ black).  :func:`decode_bc1` / :func:`encode_bc1` handle both modes and are
 size-neutral by construction just like the BC3 pair.
 """
 
+import hashlib
+import os
 import struct
+import tempfile
+import threading
 
 from ...core.lazy_import import lazy_module
 
@@ -230,6 +234,96 @@ def decode_bc1(raw, width, height):
     block = px.reshape(by, bx, 4, 4, 4)
     img = block.transpose(0, 2, 1, 3, 4).reshape(by * 4, bx * 4, 4)
     return img[:height, :width].copy()
+
+
+# --------------------------------------------------------------------------
+# Encoded pictures kept between builds (PAD-2277)
+# --------------------------------------------------------------------------
+#: How much of them stays, the ones used last (a big Godzilla project's are about 20 MB).
+KEPT_MAX_BYTES = 512 << 20
+#: A smaller picture is encoded as fast as it is looked up.
+_KEPT_MIN_PIXELS = 64 * 64
+_kept_lock = threading.Lock()
+_kept_added = None              # bytes added since the folder was last pruned; None: not yet pruned
+
+
+def kept_dir():
+    """Where they are: the temp dir, under a ``spike2_`` name like the made clips
+    (:func:`.mode_assets.clip_cache_dir`), so the app's clean-up knows it."""
+    return os.path.join(tempfile.gettempdir(), "spike2_bc3_cache")
+
+
+def kept_bc3(rgba):
+    """:func:`encode_bc3`, or what it gave the last time for these very pixels.  A build's screens
+    hardly change from one to the next, and encoding them was a quarter of its modes step.
+
+    A file is the blocks and their sha256: one cut short or damaged is encoded again, as is every
+    picture when the folder cannot be used or ``PAD_STERN_AUDIO_CACHE=0``."""
+    from . import kept_staging as KS
+    rgba = np.asarray(rgba, dtype=np.uint8)
+    if rgba.ndim != 3 or rgba.shape[2] != 4 or rgba.shape[0] * rgba.shape[1] < _KEPT_MIN_PIXELS or not KS.enabled():
+        return encode_bc3(rgba)
+    import sys
+    try:
+        code = KS.code_reached(sys.modules[__name__], ("encode_bc3",))
+        h = hashlib.sha256(("bc3 %s %d %d " % (code, rgba.shape[0], rgba.shape[1])).encode())
+        h.update(np.ascontiguousarray(rgba))
+        path = os.path.join(kept_dir(), h.hexdigest()[:40] + ".bc3")
+    except Exception:                                        # noqa: BLE001 - no key: nothing is kept
+        return encode_bc3(rgba)
+    size = (rgba.shape[0] + 3) // 4 * ((rgba.shape[1] + 3) // 4) * 16
+    try:
+        with open(path, "rb") as f:
+            got = f.read()
+        if len(got) == size + 32 and hashlib.sha256(got[:size]).digest() == got[size:]:
+            os.utime(path)
+            return got[:size]
+    except OSError:
+        pass
+    blob = encode_bc3(rgba)
+    _keep_blob(path, blob)
+    return blob
+
+
+def _keep_blob(path, blob):
+    global _kept_added
+    part = "%s.%d.%d.part" % (path, os.getpid(), threading.get_ident())
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(part, "wb") as f:
+            f.write(blob + hashlib.sha256(blob).digest())
+        os.replace(part, path)
+    except OSError:
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+        return
+    with _kept_lock:
+        _kept_added = None if _kept_added is None else _kept_added + len(blob)
+        if _kept_added is None or _kept_added > KEPT_MAX_BYTES // 8:
+            _prune_kept(os.path.dirname(path))
+            _kept_added = 0
+
+
+def _prune_kept(folder):
+    """Drop the pictures used longest ago, down to :data:`KEPT_MAX_BYTES`, and any half-written
+    file more than an hour old."""
+    import time
+    try:
+        found = [(s.st_mtime, s.st_size, e.path) for e in os.scandir(folder) for s in (e.stat(),)]
+    except OSError:
+        return
+    left = KEPT_MAX_BYTES
+    for when, size, path in sorted(found, reverse=True):
+        part = path.endswith(".part")
+        if not part:
+            left -= size
+        if left < 0 or (part and when < time.time() - 3600):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
 
 
 # --------------------------------------------------------------------------

@@ -24,6 +24,7 @@ import time
 from .. import compat
 from .. import write_scan
 from ..write_dialogs import DiagnoseDialog, FlashDialog, ImageInfo
+from ..write_queue import QueueMixin
 from .base import TabService, rpc
 
 log = logging.getLogger(__name__)
@@ -521,7 +522,7 @@ SHARE_NOTE = ("Build for sharing is on (Network tab): cards and images from this
               "and none of the machine's own settings, scores or logs.")
 
 
-class WriteTab(TabService):
+class WriteTab(QueueMixin, TabService):
     ns = "write"
     key = "Write"
     label = "Write"
@@ -614,6 +615,7 @@ class WriteTab(TabService):
         self._flash_hosted = False
         self._diag = None
         self._info = ImageInfo(self.ctx.loop, lambda d: self.set(info=d))
+        self._init_queue()
 
         self.write_upd_var.trace_add("write", lambda *_a: self._on_upd())
         self.write_assets_var.trace_add("write", lambda *_a: self._on_assets())
@@ -2609,6 +2611,15 @@ class WriteTab(TabService):
         caps = getattr(mfr, "capabilities", None)
         can_build = (not missing and bool(caps is not None
                                           and getattr(caps, "write", False)))
+        if can_build:
+            # PAD-2280: an image built earlier can still be written
+            from ...core import extract_feed
+            if extract_feed.is_incomplete(self.write_assets_var.get().strip()):
+                can_build = False
+                reason = (
+                    "The last Extract into this folder was stopped before the "
+                    "end, so some of the card's files are missing. Extract the "
+                    "card again first.\n\nThe replacements you chose are kept.")
         initial = target if (target and os.path.isfile(target)) else None
         mfr_key = getattr(mfr, "key", "")
         choices = self._saved_flash_choices.get(mfr_key)

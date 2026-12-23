@@ -244,7 +244,7 @@ def _fill_rx(tok):
 
 def try_lines(rows, words, path="", clips=()):
     """:func:`ranked_lines` without the sure flags: the Scenes "Show it with" list."""
-    return [shown for shown, _sure in ranked_lines(rows, words, path, clips)]
+    return [shown for shown, _sure, _new in ranked_lines(rows, words, path, clips)]
 
 
 def sure_line(rows, words, path="", clips=()):
@@ -260,13 +260,15 @@ def sure_line(rows, words, path="", clips=()):
 
 
 def ranked_lines(rows, words, path="", clips=()):
-    """``[(line, sure)]``: what the game might write into a box whose own words are the stand-in *words*, for
+    """``[(line, sure, new)]``: what the game might write into a box whose own words are the stand-in *words*, for
     the Scenes "Show it with" list: the game-program lines of manifest *rows* sharing a word
     with the stand-in, most words shared first (lines with fill-ins, then the shorter, ahead),
     each filled with a sample (:func:`sample_line`; a player's number from a ``P<n>_`` part of
     the box's dotted *path*).  The game line reading like the stand-in itself leads.  A clip's
     name (*clips*, :func:`clip_names`) is the player's, never a line on screen.  *sure*: the
-    line reads as the stand-in (see :func:`sure_line`)."""
+    line reads as the stand-in (see :func:`sure_line`).  *new*: the line with its Text tab
+    replacement, filled with the same sample, which is what the next build shows there (PAD-2317);
+    the line itself when it has none."""
     from . import text_rules as R
     want = {w.upper() for w in _WORD.findall(R.stand_in_words(words))}
     got = _PLAYER_NO.search(path or "")
@@ -292,7 +294,7 @@ def ranked_lines(rows, words, path="", clips=()):
         shared = len(want & {w.upper() for w in _WORD.findall(R._FILL_IN.sub(" ", flat))})
         if r is not own and not shared:
             continue
-        shown = "\\n".join(sample_line(part, number) for part in orig.split("\\n"))
+        shown = _sampled(orig, number)
         if not shown or len(shown) > TRY_LONGEST:
             continue
         # the line reading as the stand-in does, its fill-ins any word and its breaks spaces, leads (GODZILLA
@@ -304,25 +306,39 @@ def ranked_lines(rows, words, path="", clips=()):
         # a player's box offers only the lines naming the player (above): each is the player's line
         sure = r is own or alike or bool(got)
         ranked.append(((r is not own, not alike, -shared, not R._FILL_IN.search(orig), len(shown), i),
-                       shown, sure))
+                       shown, sure, (_sampled(r["replacement"], number) or R.BLANK) if R.is_edited(r) else shown))
     # Simon (2026-11-20): "the ACTUAL lines that can be shown" - one of each, in capitals where the game has it so
     # (PLAYER 4 and Player 4 are one choice), in the order ranked
-    order, best, sure = [], {}, {}
-    for _k, shown, ok in sorted(ranked):
+    order, best, sure, news = [], {}, {}, {}
+    for _k, shown, ok, new in sorted(ranked):
         key = shown.upper()
         if key not in best:
             order.append(key)
-            best[key], sure[key] = shown, ok
-        elif shown == key:
-            best[key] = shown
-    return [(best[k], sure[k]) for k in order][:TRY_MAX]
+            best[key], sure[key], news[key] = shown, ok, new
+        elif shown == key and best[key] != key:
+            best[key], news[key] = shown, new
+    return [(best[k], sure[k], news[k]) for k in order][:TRY_MAX]
+
+
+def _sampled(line, number):
+    """:func:`sample_line` for each of the lines *line* breaks into, its ``\\n`` kept."""
+    return "\\n".join(sample_line(part, number) for part in line.split("\\n"))
 
 
 def try_lines_for(assets_dir, words, path="", sure=False):
     """:func:`try_lines` over the project's manifest in *assets_dir* (read once until it
     changes); with *sure*, :func:`sure_line` instead."""
+    ranked = ranked_lines_for(assets_dir, words, path)
+    if sure:
+        return ranked[0][0] if ranked and ranked[0][1] else None
+    return [line for line, _ok, _new in ranked]
+
+
+def ranked_lines_for(assets_dir, words, path=""):
+    """:func:`ranked_lines` over the project's manifest in *assets_dir* (read once until it
+    changes)."""
     if not assets_dir:
-        return None if sure else []
+        return []
     from ..core import text_manifest
     mpath = text_manifest.manifest_path(assets_dir)
     stamp = _stamp(mpath)
@@ -337,7 +353,4 @@ def try_lines_for(assets_dir, words, path="", sure=False):
     key = (words, path, clips)
     if key not in got[2]:
         got[2][key] = ranked_lines(got[1], words, path, clips)
-    ranked = got[2][key]
-    if sure:
-        return ranked[0][0] if ranked and ranked[0][1] else None
-    return [shown for shown, _ok in ranked]
+    return got[2][key]

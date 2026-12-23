@@ -40,7 +40,7 @@ const PACED = ["blink", "pulse", "chase"];
 const LIT_PATTERNS = PATTERNS.filter(([p]) => p !== "hurry" && p !== "off");   // PAD-503: no clock runs while a mode is lit
 const LIT_INSERTS_MAX = 8;                                        // PAD-521: block_modes.LIT_INSERTS_MAX
 const OPS = [["+", "+"], ["-", "−"], ["*", "×"], ["/", "÷"],
-  ["&", "AND"], ["|", "OR"], ["^", "XOR"], ["&~", "AND NOT"], ["<<", "<<"], [">>", ">>"]];   // PAD-2267: bits (core/block_change.py)
+  ["&", "AND"], ["|", "OR"], ["^", "XOR"], ["&~", "AND NOT"], ["<<", "shift left"], [">>", "shift right"]];   // PAD-2267: bits (core/block_change.py)
 const CMPS = [["<", "<"], ["<=", "≤"], ["=", "="], ["!=", "≠"], [">=", "≥"], [">", ">"]];
 const TRUTHS = [["true", "is true"], ["false", "is false"]];   // PAD-2267: after bits, saved as != 0 and = 0
 const SCOOP_WHICH = [["next", "the next ball"], ["every", "every ball"]];   // PAD-395
@@ -61,11 +61,11 @@ const MERGE_MS = 1000;        // the same box changed again within this is the s
 
 // PAD-2235: what a Change block does with its number (none = add, as every Change block saved before it)
 const CHANGE_HOWS = [["add", "up by"], ["sub", "down by"], ["mul", "times"], ["div", "divided by"],
-  ["and", "AND with"], ["or", "OR with"], ["xor", "XOR with"], ["clear", "clear bits"], ["shl", "shift left by"], ["shr", "shift right by"]];   // PAD-2267
+  ["and", "AND with"], ["or", "OR with"], ["xor", "XOR with"], ["clear", "AND NOT with"], ["shl", "shift left by"], ["shr", "shift right by"]];   // PAD-2267
 const TIP = {
   grip: "Drag to move this block. Hold Ctrl (Option on a Mac) as you drop it to leave this one here and drop a copy.",   // PAD-2306
-  changeHow: "What it does with the number. Up by adds it, down by takes it away, times multiplies by it. Divided by drops any fraction, so 7 divided by 2 is 3, and dividing by 0 gives 0. The rest work on bits, so one variable can remember many targets (worth 1, 2, 4, 8 and so on). OR with 4 marks the third target, clear bits 4 unmarks it, XOR with 4 flips it, AND with 4 keeps only that one.",
-  opPick: "+ − × ÷ do sums. The rest work on bits, for a variable that remembers many targets (worth 1, 2, 4, 8 and so on). targets AND 4 is 0 until the third target is marked. OR marks, AND NOT unmarks, XOR flips. << and >> move every bit left or right.",
+  changeHow: "What it does with the number. Up by adds it, down by takes it away, times multiplies by it. Divided by drops any fraction, so 7 divided by 2 is 3, and dividing by 0 gives 0. The rest work on bits, so one variable can remember many targets (worth 1, 2, 4, 8 and so on). OR with 4 marks the third target, AND NOT with 4 unmarks it, XOR with 4 flips it, AND with 4 keeps only that one.",
+  opPick: "+ − × ÷ do sums. The rest work on bits, for a variable that remembers many targets (worth 1, 2, 4, 8 and so on). targets AND 4 is 0 until the third target is marked. OR marks, AND NOT unmarks, XOR flips. Shift left and shift right move every bit along.",
   truePick: "Is true: at least one of the bits you check is on. Is false: none of them is. Or compare with a number: (targets AND 3) = 3 needs both of the first two targets.",
   meters: "Bars it shows while it runs, each filled with a value out of the most it can be (a health bar per character, an energy meter), its label over it. Up to four, down the right edge of the screen. Hidden under the game's own displays and gone at its end.",
   meterNumbers: "Show the value and its most after the label: CYCLOPS 3/5.",
@@ -599,14 +599,8 @@ function slotMenu(e, kind, ed, path) {
 }
 
 function Slot({ kind, value, path, ed, optional, empty }) {
-  const [over, setOver] = useState(false);
-  const fits = () => dragging && dragging.tpl && (kind === "bool" ? dragging.tpl.k && condTemplates(ed.ch).some((t) => t.k === dragging.tpl.k)
-    : dragging.tpl.k && valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog).some((t) => t.k === dragging.tpl.k));
-  const drop = {
-    onDragOver: (e) => { if (fits()) { e.preventDefault(); e.stopPropagation(); setOver(true); } },
-    onDragLeave: () => setOver(false),
-    onDrop: (e) => { if (!fits()) return; e.preventDefault(); e.stopPropagation(); setOver(false); ed.set(path, clone(dragging.tpl)); dragging = null; },
-  };
+  const over = !!(ed.over && samePath(ed.over.slot, path));
+  const drop = { "data-bk-slot": path.join("/"), "data-bk-kind": kind };   // dropZone finds it by these
   if (!value) {
     return html`<button type="button" class=${cx("bk-slot", kind, over && "over")} ...${drop}
       onClick=${(e) => slotMenu(e, kind, ed, path)} ...${tip(kind === "bool" ? "A condition: drop one here, or press to pick" : "A value: drop one here, or press to pick")}>
@@ -637,7 +631,7 @@ function Val({ e, path, ed }) {
     case "weapon_mult": return html`<span class="bk-w" ...${tip(JTIP.weaponMult)}>the weapon multiplier</span>`;
     case "combo_steps": return html`<span class="bk-w" ...${tip(TIP.comboSteps)}>shots made of</span><${Pick} value=${e.combo} options=${comboNames(ed.prog)} missing="(no combo has that name)" onChange=${(v) => set("combo", v)} />`;
     case "op": return html`<span class="bk-w">(</span><${Slot} kind="num" value=${e.a} path=${[...path, "a"]} ed=${ed} />
-      <${Pick} value=${e.op} options=${OPS} width=${e.op === "&~" ? 104 : /[&|^]/.test(e.op) ? 78 : 58} title=${TIP.opPick} onChange=${(v) => set("op", v)} />
+      <${Pick} value=${e.op} options=${OPS} width=${/<<|>>/.test(e.op) ? undefined : e.op === "&~" ? 104 : /[&|^]/.test(e.op) ? 78 : 58} title=${TIP.opPick} onChange=${(v) => set("op", v)} />
       <${Slot} kind="num" value=${e.b} path=${[...path, "b"]} ed=${ed} /><span class="bk-w">)</span>`;
     default: return html`<span class="bk-w" ...${tip(TIP[e.k] || "")}>${valueWord(ed.ch, e.k)}</span>`;
   }
@@ -713,7 +707,7 @@ function StmtBody({ b, path, ed }) {
     case "set": return html`<span class="bk-w">Set</span><${Pick} value=${b.var} options=${ed.vars.map((v) => v.name)} missing="(no such variable)" onChange=${(v) => set("var", v)} />
       <span class="bk-w">to</span><${Slot} kind="num" value=${b.value} path=${[...path, "value"]} ed=${ed} />`;
     case "change": return html`<span class="bk-w">Change</span><${Pick} value=${b.var} options=${ed.vars.map((v) => v.name)} missing="(no such variable)" onChange=${(v) => set("var", v)} />
-      <${Pick} value=${b.how || "add"} options=${CHANGE_HOWS} width=${120} title=${TIP.changeHow}
+      <${Pick} value=${b.how || "add"} options=${CHANGE_HOWS} width=${/^sh/.test(b.how) ? undefined : 134} title=${TIP.changeHow}
         onChange=${(v) => set("how", v === "add" ? undefined : v)} /><${Slot} kind="num" value=${b.by} path=${[...path, "by"]} ed=${ed} />`;   // PAD-2235
     case "callout": {
       const opts = az(ed.ch.callouts, byLabel).map((c) => ({ value: c.role || String(c.id), label: c.label }));
@@ -969,15 +963,88 @@ function ShowSteps({ steps, path, ed }) {
 
 // PAD-2306: a block dropped with Ctrl held (Option on a Mac) is copied, and the pointer says so on the way
 const copyKey = (e) => !!(e.ctrlKey || e.altKey);
-function dropCursor(e) { if (dragging && dragging.from) e.dataTransfer.dropEffect = copyKey(e) ? "copy" : "move"; }
+function dropCursor(e) { e.dataTransfer.dropEffect = dragging.from && !copyKey(e) ? "move" : "copy"; }
 
-// A drop line between two blocks of a stack: lit while a block is dragged over it.
+// PAD-2322: a drag is taken by the whole area that holds the blocks, not by the thin lines between them: a block goes to
+// the line nearest the pointer, a value to the slot nearest it in the row under it. What is lit (ed.over: {path, i} a
+// line, {slot} a slot, {hat} the strip for a new script) is worked out from the pointer each time, so what is lit is
+// always where it lands.
+const pathOf = (text) => text.split("/").map((k) => (/^\d+$/.test(k) ? Number(k) : k));
+export function nearestLine(y, lines) {
+  let best = null;
+  for (const l of lines) {
+    const d = Math.abs(y - (l.top + l.bottom) / 2);
+    if (!best || d < best.d) best = { d, l };
+  }
+  return best && best.l;
+}
+function slotAt(e, ed) {
+  const tpl = dragging.tpl;
+  const has = { bool: condTemplates(ed.ch), num: valueTemplates(ed.ch, ed.vars, ed.timers, ed.prog) };
+  const fits = (el) => (el.dataset.bkKind === "bool" ? has.bool : has.num).some((t) => t.k === tpl.k);
+  let el = e.target.closest("[data-bk-slot]");
+  while (el && !fits(el)) el = el.parentElement.closest("[data-bk-slot]");
+  if (!el) {
+    const row = e.target.closest(".bk-line");
+    const all = row ? [...row.querySelectorAll("[data-bk-slot]")].filter(fits) : [];
+    const empty = all.filter((x) => x.classList.contains("bk-slot"));        // a hole before a value already there
+    const off = (x) => { const r = x.getBoundingClientRect();
+      return Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right), Math.max(r.top - e.clientY, 0, e.clientY - r.bottom)); };
+    el = (empty.length ? empty : all).sort((a, b) => off(a) - off(b))[0];
+  }
+  return el ? { slot: pathOf(el.dataset.bkSlot) } : null;
+}
+function aim(e, ed) {
+  if (!dragging) return null;
+  const { tpl, from, i } = dragging;
+  const zone = e.currentTarget;
+  if (tpl && tpl.hat) return zone.querySelector(".bk-newscript") ? { hat: true } : null;
+  if (tpl && !tpl.op) return slotAt(e, ed);
+  const scripts = zone.querySelector(".bk-scripts");
+  if (scripts && e.clientY < scripts.getBoundingClientRect().top) return null;       // over the mode's settings
+  const lines = [...zone.querySelectorAll("[data-bk-gap]")]
+    .map((el) => { const r = el.getBoundingClientRect(); return { path: pathOf(el.dataset.bkGap), i: Number(el.dataset.i), top: r.top, bottom: r.bottom }; })
+    .filter((l) => !(from && within(l.path, [...from, i])));                         // not into itself
+  const l = nearestLine(e.clientY, lines);
+  if (l) return { path: l.path, i: l.i };
+  return tpl && scripts ? { hat: true } : null;                                      // no script yet: it makes one
+}
+const sameAim = (a, b) => a === b || !!(a && b && a.i === b.i && !a.hat === !b.hat
+  && (a.path ? samePath(a.path, b.path) : !b.path) && (a.slot ? samePath(a.slot, b.slot) : !b.slot));
+export function dropZone(ed) {
+  return {
+    onDragOver: (e) => {
+      if (!dragging) return;
+      // taken even with nowhere to go: a text box under the pointer would take the drag itself, and type its text
+      e.preventDefault(); e.stopPropagation();
+      const to = aim(e, ed);
+      if (to) dropCursor(e); else e.dataTransfer.dropEffect = "none";
+      ed.setOver((now) => (sameAim(to, now) ? now : to));   // against what is set by now: a dragleave may have just cleared it
+    },
+    onDragLeave: (e) => {
+      if (!dragging || e.currentTarget.contains(e.relatedTarget)) return;
+      const r = e.currentTarget.getBoundingClientRect();
+      if (e.clientX <= r.left || e.clientX >= r.right || e.clientY <= r.top || e.clientY >= r.bottom) ed.setOver(null);
+    },
+    onDrop: (e) => {
+      if (!dragging) return;
+      e.preventDefault(); e.stopPropagation();
+      const to = aim(e, ed), tpl = dragging.tpl;
+      if (to && to.path) { ed.dropAt(to.path, to.i, copyKey(e)); return; }
+      dragging = null;
+      ed.setOver(null);
+      if (!to) return;
+      if (to.slot) ed.set(to.slot, clone(tpl));
+      else if (tpl.hat) ed.addScript(clone(tpl.hat));
+      else ed.addToTarget(clone(tpl));
+    },
+  };
+}
+
+// A drop line between two blocks of a stack: lit while a block let go now would land there.
 function Gap({ path, i, ed }) {
   const lit = ed.over && samePath(ed.over.path, path) && ed.over.i === i;
-  const ok = () => dragging && (dragging.tpl ? !!dragging.tpl.op : !(dragging.from && within(path, [...dragging.from, dragging.i])));
-  return html`<div class=${cx("bk-gap", lit && "on")}
-    onDragOver=${(e) => { if (!ok()) return; e.preventDefault(); e.stopPropagation(); dropCursor(e); if (!lit) ed.setOver({ path, i }); }}
-    onDrop=${(e) => { if (!ok()) return; e.preventDefault(); e.stopPropagation(); ed.dropAt(path, i, copyKey(e)); }}></div>`;
+  return html`<div class=${cx("bk-gap", lit && "on")} data-bk-gap=${path.join("/")} data-i=${i}></div>`;
 }
 
 export function Stack({ list, path, ed }) {
@@ -1076,11 +1143,11 @@ function FoldAll({ onAll, openTip, shutTip }) {
 }
 
 // The sections above the scripts: [name, what is in it, a count or a word for its folded line]; a null is not shown now.
-export function Workspace({ pg, ed, sections, notes, wsDrop, children }) {
+export function Workspace({ pg, ed, sections, notes, children }) {
   const folds = useFolds(SEC_FOLDS);
   const list = sections.filter(Boolean);
   const all = (open) => { folds.set(list.map(([name]) => name), open); pg.folds.all(open); };
-  return html`<div class="bk-ws" ...${wsDrop} onClick=${() => ed.setTarget(null)}>
+  return html`<div class="bk-ws" ...${dropZone(ed)} onClick=${() => ed.setTarget(null)}>
     <${FoldAll} onAll=${all} openTip="Opens every section and script" shutTip="Folds every section and script down to one line" />
     ${list.map(([name, body, extra]) => {
       const open = folds.isOpen(name);
@@ -1122,16 +1189,14 @@ function ShutBody({ s, si, ed, fold }) {
   for (const [k, list] of Object.entries(ed.marks || {})) {
     if (k.startsWith(path.join("/") + "/")) for (const m of list) if (!warn.some((x) => x.text === m.text)) warn.push(m);
   }
-  const block = () => dragging && (dragging.from || (dragging.tpl && dragging.tpl.op));
-  return html`<div class=${cx("bk-shut", ed.target && within(ed.target, path) && "picked")}
-    onDragOver=${(e) => {
+  const lit = ed.over && samePath(ed.over.path, path);
+  return html`<div class=${cx("bk-shut", lit && "over", ed.target && within(ed.target, path) && "picked")} data-bk-gap=${path.join("/")} data-i=${(s.do || []).length}
+    onDragOver=${() => {
       if (!dragging || (dragging.tpl && dragging.tpl.hat)) return;
       if (!since.current) since.current = Date.now();
-      if (Date.now() - since.current > DWELL_MS) { fold.set(si, true); return; }
-      if (block()) { e.preventDefault(); e.stopPropagation(); dropCursor(e); }
+      if (Date.now() - since.current > DWELL_MS) fold.set(si, true);
     }}
-    onDragLeave=${(e) => { if (!e.currentTarget.contains(e.relatedTarget)) since.current = 0; }}
-    onDrop=${(e) => { if (!block()) return; e.preventDefault(); e.stopPropagation(); ed.dropAt(path, (s.do || []).length, copyKey(e)); }}>
+    onDragLeave=${(e) => { if (!e.currentTarget.contains(e.relatedTarget)) since.current = 0; }}>
     <button type="button" class="bk-shut-n" ...${tip("Open this script")} onClick=${(e) => { e.stopPropagation(); fold.set(si, true); }}>${n === 0 ? "No blocks" : n === 1 ? "1 block" : `${n} blocks`}</button>
     <${RowWarn} list=${warn} />
   </div>`;
@@ -1352,11 +1417,12 @@ function jjpStmtBody(b, path, ed, set) {
   }
 }
 
-// fold: the Blocks view's (pg.folds), where a script folds to its When block; the other views pass none
+// fold: the Blocks view's (pg.folds), where a script folds to its When block; the other views pass none (and have no
+// Workspace round the scripts to take a drag, so each script takes its own)
 export function Script({ s, si, n, ed, fold }) {
   const warn = rowOf(ed, ["scripts", si, "hat"]);
   const open = !fold || fold.isOpen(si);
-  return html`<div class="bk-script">
+  return html`<div class="bk-script" ...${fold ? {} : dropZone(ed)}>
     <div class=${cx("bk bk-hat", warn.length && "bk-marked")} data-bk-path=${`scripts/${si}/hat`}><div class="bk-line">
       ${fold ? html`<button type="button" class="bk-x bk-foldx" aria-expanded=${open ? "true" : "false"} aria-label="The blocks of this script"
         ...${tip(open ? "Fold this script away" : "Open this script")} onClick=${(e) => { e.stopPropagation(); fold.set(si, !open); }}><${Twist} open=${open} /></button>` : null}
@@ -2099,11 +2165,6 @@ export function BlocksEditor({ s, c, pg }) {
   const [shown, away, marks] = splitNotes(hidden.list, s.project || "", c.slug, b.notes, b.marks);
   ed.marks = rowMarks(marks);   // PAD-2223
   ed.varUses = b.var_uses || [];   // PAD-2269
-  // a hat dropped on the workspace starts a new script
-  const wsDrop = {
-    onDragOver: (e) => { if (dragging && dragging.tpl && dragging.tpl.hat) e.preventDefault(); },
-    onDrop: (e) => { if (dragging && dragging.tpl && dragging.tpl.hat) { e.preventDefault(); ed.addScript(clone(dragging.tpl.hat)); dragging = null; } },
-  };
   const scripts = prog.scripts || [];
   const n = (list) => (list || []).length || "";
   const settings = html`<div class="bk-settings row wrap">
@@ -2156,12 +2217,12 @@ export function BlocksEditor({ s, c, pg }) {
       : "Puts this note back with the others"} onClick=${(e) => { e.stopPropagation(); hidden.flip(t, hide); }}>${hide ? "Hide" : "Show again"}<//>`} />`;
   return html`<div class="bk-editor">
     <${Palette} ed=${ed} />
-    <${Workspace} pg=${pg} ed=${ed} wsDrop=${wsDrop} sections=${sections}
+    <${Workspace} pg=${pg} ed=${ed} sections=${sections}
         notes=${html`${shown.map((t) => note(t, true))}
           <${HiddenNotes} key=${"hidden " + c.slug} notes=${away}>${away.map((t) => note(t, false))}<//>`}>
       <div class="bk-scripts">
         ${scripts.map((sc, si) => html`<${Script} key=${si} s=${sc} si=${si} n=${scripts.length} ed=${ed} fold=${pg.folds} />`)}
-        <div class="bk-newscript small muted">${scripts.length ? "Drag a When block here, or press one on the left, for another script." : "Start with a When block from the left: drag it here or press it."}</div>
+        <div class=${cx("bk-newscript small muted", ed.over && ed.over.hat && "over")}>${scripts.length ? "Drag a When block here, or press one on the left, for another script." : "Start with a When block from the left: drag it here or press it."}</div>
       </div>
     <//>
   </div>`;

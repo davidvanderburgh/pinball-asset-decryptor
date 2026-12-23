@@ -53,8 +53,9 @@ LABELS = {k: label for k, label, _d in KINDS}
 _SIDECAR = {
     "extras": ("extras",),
     "scenes": ("score_colors",),
-    "images": ("image", "image_keep_size", "image_place_own"),
+    "images": ("image", "image_keep_size", "image_place_own", "image_sharpen"),
     "videos": ("video", "video_asis_slots", "video_length_slots", "video_keep_size_slots", "video_variants",
+               "video_sharpen",
                "own_clips"),
     "sounds": ("audio", "audio_loop", "audio_keep", "audio_levels", "audio_eq", "grow_keep_whole",
                "audio_cut_rels", "sound_modes", "audio_profiles"),
@@ -213,6 +214,15 @@ def drop_records(assets_dir, kinds):
     if not kinds or not assets_dir:
         return []
     said = []
+    from . import asset_marks
+    every = kinds == set(KEYS)
+    try:
+        n = asset_marks.clear(assets_dir, None if every else lambda k: (
+            "text" if k.startswith(asset_marks.TEXT) else kind_of_rel(k)) in kinds)
+        if n:
+            said.append("cleared %d mark(s)" % n)
+    except OSError:
+        pass
     data = staged_changes.load(assets_dir)
     if kinds == set(KEYS):
         try:

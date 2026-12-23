@@ -4,9 +4,10 @@
 // the clicks back.
 
 import { html, useEffect, useRef, useState, PageHead, Card, Button, Field, Select, Check,
-  Chip, Note, Table, Modal, InfoBadge, Icon, tip, call, setField, cx } from "../core/ui.js";
+  Chip, Note, Table, Modal, InfoBadge, Icon, Spinner, tip, call, setField, cx } from "../core/ui.js";
 import { useNs } from "../core/store.js";
 import { MachineReplay } from "./emulate_mreplay.js";
+import { SeeInGame } from "./emulate_jjp_shared.js";
 
 export const css = true;
 
@@ -552,6 +553,7 @@ export default function EmulateTab() {
         <${MachineReplay} s=${s} />
       </div>
       <div class="stack emu-col">
+        <${SeeInGame} ns="emulate" s=${s} />
         <${Status} s=${s} />
         <${WindowsCard} s=${s} />
         <${StartMode} s=${s} />

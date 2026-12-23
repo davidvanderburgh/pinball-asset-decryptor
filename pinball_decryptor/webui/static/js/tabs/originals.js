@@ -5,7 +5,7 @@
 // the tab like the Video tab's "Best quality…": a search can take minutes and the tab stays
 // usable.  One component for both tabs; *ns* says which tab's service it calls.
 
-import { html, useEffect, useRef, useState, Button, Field, Table, Icon, Spinner, menuOpen, call, mediaUrl }
+import { html, useEffect, useRef, useState, Button, Field, Table, Icon, Spinner, menuOpen, call, mediaUrl, thumbUrl }
   from "../core/ui.js";
 
 for (const href of ["/static/css/tabs/originals.css"]) {
@@ -35,7 +35,7 @@ function FileCell({ sound, path, name, missing }) {
     ${sound
       ? html`<button type="button" class="org-play" aria-label=${"Play " + name} title="Play"
           onClick=${(e) => { e.stopPropagation(); playFile(path); }}><${Icon} name="play" /></button>`
-      : html`<span class="org-th"><img src=${mediaUrl(path)} alt="" loading="lazy" /></span>`}
+      : html`<span class="org-th"><img src=${thumbUrl(path, 52, 36)} alt="" loading="lazy" decoding="async" /></span>`}
     <span class="ellip">${name}</span>
   </span>`;
 }

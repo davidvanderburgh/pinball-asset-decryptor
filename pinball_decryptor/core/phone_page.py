@@ -1,0 +1,516 @@
+"""The phone page (PAD-2292): the machine's scores, screen and coin-door buttons on a phone, on the home network.
+
+A small web server of its own, never the app's: the app's own serves every file and action the app has, to this
+computer only. This one answers other devices, so it has eight routes and nothing else:
+
+    GET  /p, /p/phone.js, /p/phone.css     the page (static/phone); holds nothing about the machine
+    GET  /p/state                          scores and what the page can show          (key)
+    POST /p/press                          one coin-door button                      (key)
+    POST /p/screen/open, /p/screen/close   a phone starts or stops watching          (key)
+    GET  /p/screen?view=..&after=N         the next picture of the screen            (key)
+    POST /scores                           where a machine's score feed posts        (no key: it can't send one)
+
+Who gets an answer: devices on a network this computer is on itself, asking by its address (a page elsewhere that
+points a name at this computer is refused). The key is in the link's ``#`` part, which a browser never sends, and
+comes back in a header, so it is in no address, log or history of a router.
+
+What it shows comes from a *hub* (webui/phone_host.py): ``key()``, ``state()``, ``press(name)``, ``watch()``,
+``unwatch()``, ``frame(after, timeout)``, ``page_text()``, ``ticked()``."""
+
+import hmac
+import html
+import ipaddress
+import json
+import os
+import re
+import secrets
+import socket
+import socketserver
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+from . import machine_scan, remote_buttons, ssh_card
+
+PORT = 8765
+KEY_HEADER = "X-PAD-Key"
+#: a machine's report is under 1 KB
+MOST_BODY = 16 * 1024
+MOST_CONNECTIONS = 64
+#: phones watching the screen at once, and how long one may be silent before it is taken as gone
+MOST_VIEWERS = 4
+VIEWER_LEASE = 10.0
+#: a phone that asked within this is counted as having the page open (it asks once a second)
+PHONE_SEEN = 10.0
+#: how long a request for the next picture waits for one
+FRAME_WAIT = 4.0
+#: a game not heard from for this long is not shown as being played any more (the machine was switched off)
+GAME_SILENT = 20 * 60.0
+STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "webui", "static", "phone")
+
+#: everything static/phone/phone.js says, translated here into the app's language and sent along with the page
+PAGE_TEXT = (
+    "Scores", "Player {}", "Ball {}", "Up now", "Last game", "Last heard from the machine {} min ago",
+    "No scores yet. They show here once the machine sends its first game.",
+    "Machine screen", "Show the screen", "Hide the screen", "Connecting to the machine…",
+    "The screen takes much of the machine's Wi-Fi, so hide it during a game that matters.",
+    "Coin-door buttons", "Open the coin door first. The buttons work only while it is open.",
+    "This link has been replaced. Scan the code on the app's Phone page again.",
+    "Can't reach the app. The page comes back when the app is open and this phone is on the same network.",
+    "Open this page by scanning the code on the app's Phone page.",
+    "The button could not be pressed.", "The screen could not be shown.", "Pressed.",
+)
+TOO_MANY = "%d phones are watching the screen already. Hide it on one of them first." % MOST_VIEWERS
+
+_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+def offered(mfr):
+    """Whether *mfr* has the page: every maker with remote access."""
+    return ssh_card.offered(mfr)
+
+
+def parts(mfr):
+    """What the page has for *mfr*: ``dict(scores, screen, buttons)``."""
+    on = offered(mfr)
+    # parity: only a Spike 2 machine's screen can be read over the network (core/machine_screen.py NO_SCREEN_S3)
+    screen = on and getattr(mfr, "key", "") == "stern" and getattr(mfr, "_era", "spike2") == "spike2"
+    return {"scores": on, "screen": screen, "buttons": on and remote_buttons.offered(mfr)}
+
+
+def new_key():
+    return secrets.token_urlsafe(16)
+
+
+# ------------------------------------------------------------------------------------------------ the home network
+def home_networks(sizes=None, addresses=None):
+    """``{address: network}`` for each private address of this computer; no network is taken as wider than a /16."""
+    sizes = machine_scan.prefixes() if sizes is None else sizes
+    addresses = machine_scan.local_addresses() if addresses is None else addresses
+    out = {}
+    for ip in addresses:
+        out[str(ip)] = ipaddress.IPv4Network("%s/%d" % (ip, max(16, int(sizes.get(str(ip), 24)))), strict=False)
+    for a, size in sizes.items():
+        ip = ipaddress.IPv4Address(a)
+        if a not in out and ip.is_private and not ip.is_loopback and not ip.is_link_local and 0 < size <= 32:
+            out[a] = ipaddress.IPv4Network("%s/%d" % (a, max(16, size)), strict=False)
+    return out
+
+
+class _Home:
+    """:func:`home_networks`, read again every half minute (the PC joins another network)."""
+
+    def __init__(self, read=home_networks, every=30.0):
+        self._read, self._every = read, every
+        self._lock = threading.Lock()
+        self._at, self._nets = None, {}
+
+    def networks(self):
+        with self._lock:
+            now = time.monotonic()
+            if self._at is None or now - self._at > self._every:
+                self._nets, self._at = self._read(), now
+            return self._nets
+
+    def client_ok(self, address):
+        try:
+            ip = ipaddress.IPv4Address(address)
+        except ValueError:
+            return False
+        return ip.is_loopback or any(ip in net for net in self.networks().values())
+
+    def host_ok(self, header):
+        """The ``Host`` a browser asked for is one of this computer's addresses, not a name."""
+        host = (header or "").rsplit(":", 1)[0]
+        return host == "127.0.0.1" or host in self.networks()
+
+
+# ------------------------------------------------------------------------------------------------ the scores
+def _whole(value, most):
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= most else None
+
+
+def _words(value, most=60):
+    if not isinstance(value, str):
+        return ""
+    return " ".join("".join(c if c.isprintable() else " " for c in value).split())[:most]
+
+
+def _scores(value):
+    """A list of 1 to 8 scores, or None."""
+    if not isinstance(value, list) or not 1 <= len(value) <= 8:
+        return None
+    out = [_whole(v, 2 ** 64) for v in value]
+    return None if None in out else out
+
+
+class ScoreBoard:
+    """The games as the machines' score feeds tell them: a post without ``event`` is a finished game's report, one
+    with it is something that just happened (docs: the SDK's score feed). A post is checked field by field; what
+    does not fit is left out."""
+
+    MOST_MACHINES = 8
+
+    def __init__(self, clock=time.monotonic):
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._games = {}                                    # the machine's address -> its game
+
+    def take(self, source, doc):
+        """One post from the machine at *source*. False when it is not a score feed's."""
+        if not isinstance(doc, dict) or doc.get("source") != "PAD score feed":
+            return False
+        scores, event = _scores(doc.get("scores")), doc.get("event")
+        if event is None and scores is None:
+            return False
+        with self._lock:
+            if source not in self._games:
+                while len(self._games) >= self.MOST_MACHINES:
+                    del self._games[min(self._games, key=lambda a: self._games[a]["at"])]
+                self._games[source] = dict(game="", number=None, playing=False, players=0, player=0, ball=0,
+                                           scores=[], modes=[], last=[], at=0.0)
+            g = self._games[source]
+            g["at"] = self._clock()
+            g["game"] = _words(doc.get("game")) or g["game"]
+            if event is None:
+                g["last"] = scores
+                # the report follows the game's end; without the events it is all there is
+                if g["number"] is None or doc.get("game_number") == g["number"]:
+                    g.update(playing=False, modes=[], player=0, ball=0)
+                return True
+            number = _whole(doc.get("game_number"), 2 ** 32)
+            if event == "game_start" or number != g["number"]:
+                g.update(number=number, modes=[], scores=[])
+            if scores is not None:
+                g["scores"] = scores
+            for key, most in (("players", 8), ("player", 8), ("ball", 99)):
+                value = _whole(doc.get(key), most)
+                if value is not None:
+                    g[key] = value
+            g["playing"] = event != "game_end"
+            mode = _words(doc.get("mode"))
+            if event == "mode_start" and mode and mode not in g["modes"]:
+                g["modes"] = (g["modes"] + [mode])[-6:]
+            elif event == "mode_end" and mode in g["modes"]:
+                g["modes"].remove(mode)
+            elif event == "game_end":
+                g.update(last=g["scores"], modes=[], player=0, ball=0)
+        return True
+
+    def view(self, prefer=""):
+        """What the page draws, or None before the first post: the game of the machine at *prefer* when it has
+        posted, else of the one heard last. Scores are text: a phone's numbers lose the last digits of big ones."""
+        with self._lock:
+            if not self._games:
+                return None
+            g = self._games.get(prefer) or max(self._games.values(), key=lambda x: x["at"])
+            silent = self._clock() - g["at"]
+            playing = g["playing"] and silent < GAME_SILENT
+            return {"game": g["game"], "playing": playing, "player": g["player"] if playing else 0,
+                    "ball": g["ball"] if playing else 0,
+                    "scores": [str(v) for v in (g["scores"][:g["players"] or 8] if playing else [])],
+                    "modes": list(g["modes"]) if playing else [], "last": [str(v) for v in g["last"]],
+                    "silent": int(silent)}
+
+
+# ------------------------------------------------------------------------------------------------ who is watching
+class Viewers:
+    """The phones showing the machine's screen. Each asks for the next picture all the time; one that stops asking
+    (closed, locked, out of the house) is dropped after :data:`VIEWER_LEASE`, and with the last one the live view
+    ends. *start()* answers '' or why not and may take a few seconds; *stop()* must return at once."""
+
+    def __init__(self, start, stop, clock=time.monotonic):
+        self._start, self._stop, self._clock = start, stop, clock
+        self._lock = threading.Lock()
+        self._seen = {}
+
+    def open(self):
+        """``(view, reason)``: one of them empty."""
+        self.sweep()
+        with self._lock:
+            if len(self._seen) >= MOST_VIEWERS:
+                return "", TOO_MANY
+            view = secrets.token_hex(8)
+            self._seen[view] = self._clock()
+        reason = self._start()
+        if reason:
+            self.close(view)
+            return "", reason
+        self.touch(view)
+        return view, ""
+
+    def touch(self, view):
+        with self._lock:
+            if view not in self._seen:
+                return False
+            self._seen[view] = self._clock()
+            return True
+
+    def close(self, view):
+        with self._lock:
+            if self._seen.pop(view, None) is not None and not self._seen:
+                self._stop()
+
+    def sweep(self):
+        with self._lock:
+            now = self._clock()
+            gone = [v for v, at in self._seen.items() if now - at > VIEWER_LEASE]
+            for v in gone:
+                del self._seen[v]
+            if gone and not self._seen:
+                self._stop()
+
+    def clear(self):
+        with self._lock:
+            if self._seen:
+                self._seen.clear()
+                self._stop()
+
+    def count(self):
+        with self._lock:
+            return len(self._seen)
+
+
+# ------------------------------------------------------------------------------------------------ the server
+class PortTaken(OSError):
+    pass
+
+
+class PhoneServer(ThreadingHTTPServer):
+    daemon_threads = True
+    # Windows lets a second program share a port with SO_REUSEADDR on; elsewhere it only skips the wait after a close
+    allow_reuse_address = sys.platform != "win32"
+    request_queue_size = 32
+
+    def __init__(self, hub, port=PORT, bind="0.0.0.0", home=None):
+        self.hub = hub
+        self.home = home or _Home()
+        self.board = ScoreBoard()
+        self.viewers = Viewers(hub.watch, hub.unwatch)
+        self._room = threading.BoundedSemaphore(MOST_CONNECTIONS)
+        self._phones, self._phones_lock = {}, threading.Lock()
+        self._ticked = 0.0
+        self._thread = None
+        try:
+            super().__init__((bind, port), _Handler)
+        except OSError as e:
+            raise PortTaken(str(e)) from e
+
+    def server_bind(self):
+        if sys.platform == "win32":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        # not HTTPServer's own: it looks this computer's name up, which can take seconds
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+    @property
+    def port(self):
+        return self.server_address[1]
+
+    def start(self):
+        self._thread = threading.Thread(target=self.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True,
+                                        name="pad-phone-page")
+        self._thread.start()
+        return self
+
+    def close(self):
+        self.viewers.clear()
+        if self._thread is not None:
+            self.shutdown()
+            self._thread = None
+        self.server_close()
+
+    def phone_seen(self, address):
+        with self._phones_lock:
+            self._phones[address] = time.monotonic()
+
+    def phones(self):
+        """How many phones have the page open now."""
+        with self._phones_lock:
+            now = time.monotonic()
+            self._phones = {a: at for a, at in self._phones.items() if now - at <= PHONE_SEEN}
+            return len(self._phones)
+
+    def forget_phones(self):
+        """The key changed: nobody who had the old one counts, or goes on watching."""
+        self.viewers.clear()
+        with self._phones_lock:
+            self._phones = {}
+
+    # ---- socketserver's hooks
+    def service_actions(self):                              # between requests, twice a second
+        now = time.monotonic()
+        if now - self._ticked >= 1.0:
+            self._ticked = now
+            self.viewers.sweep()
+            self.hub.ticked()
+
+    def process_request(self, request, client_address):
+        if not self._room.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._room.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._room.release()
+
+    def handle_error(self, request, client_address):        # a phone that went away mid-answer is not news
+        pass
+
+
+def _file(name):
+    with open(os.path.join(STATIC, name), "rb") as f:
+        return f.read()
+
+
+def page(text):
+    """``phone.html`` with *text* (``dict(lang, words)``) in it, as data the page's script reads."""
+    words = json.dumps(text["words"], ensure_ascii=False).replace("<", "\\u003c")
+    return (_file("phone.html").decode("utf-8").replace("%LANG%", html.escape(text["lang"], quote=True))
+            .replace("%WORDS%", words).encode("utf-8"))
+
+
+class _Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "PAD"
+    sys_version = ""
+    timeout = 10
+
+    def log_message(self, *args):
+        pass
+
+    # ---- answers
+    def _answer(self, code, body=b"", kind="application/json", extra=()):
+        self.send_response(code)
+        if code != 204:
+            self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", _CSP)
+        for name, value in extra:
+            self.send_header(name, value)
+        if code >= 400:
+            # what the request still carries was not read
+            self.send_header("Connection", "close")
+            self.close_connection = True
+        self.end_headers()
+        if body and self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, value, code=200):
+        self._answer(code, json.dumps(value, ensure_ascii=False).encode("utf-8"))
+
+    def send_error(self, code, message=None, explain=None):  # http.server's own page names the software
+        self._answer(code)
+
+    # ---- who may ask
+    def _allowed(self):
+        home = self.server.home
+        if not home.client_ok(self.client_address[0]) or not home.host_ok(self.headers.get("Host")):
+            return False
+        origin = self.headers.get("Origin")
+        return origin is None or origin == "http://" + self.headers.get("Host", "")
+
+    def _keyed(self):
+        given = (self.headers.get(KEY_HEADER) or "").encode("utf-8", "replace")
+        return hmac.compare_digest(given, self.server.hub.key().encode("utf-8"))
+
+    def _body(self):
+        """The posted JSON, or None after answering why not."""
+        length = self.headers.get("Content-Length") or "0"
+        if not re.fullmatch(r"[0-9]{1,9}", length) or self.headers.get("Transfer-Encoding"):
+            self._answer(400)
+            return None
+        if int(length) > MOST_BODY:
+            self._answer(413)
+            return None
+        raw = self.rfile.read(int(length))
+        try:
+            doc = json.loads(raw.decode("utf-8")) if raw else {}
+        except (ValueError, RecursionError):
+            doc = None
+        if not isinstance(doc, dict):
+            self._answer(400)
+            return None
+        return doc
+
+    # ---- the routes
+    def do_GET(self):                                       # noqa: N802 - http.server's name
+        if not self._allowed():
+            return self._answer(403)
+        url = urlsplit(self.path)
+        hub = self.server.hub
+        if url.path == "/":
+            return self._answer(302, extra=[("Location", "/p")])
+        if url.path == "/p":
+            return self._answer(200, page(hub.page_text()), "text/html; charset=utf-8")
+        if url.path == "/p/phone.js":
+            return self._answer(200, _file("phone.js"), "text/javascript; charset=utf-8")
+        if url.path == "/p/phone.css":
+            return self._answer(200, _file("phone.css"), "text/css; charset=utf-8")
+        if url.path not in ("/p/state", "/p/screen"):
+            return self._answer(404)
+        if not self._keyed():
+            return self._answer(403)
+        self.server.phone_seen(self.client_address[0])
+        if url.path == "/p/state":
+            return self._json(hub.state())
+        return self._frame(parse_qs(url.query))
+
+    do_HEAD = do_GET
+
+    def _frame(self, query):
+        viewers, view = self.server.viewers, (query.get("view") or [""])[0]
+        after = (query.get("after") or ["0"])[0]
+        after = int(after) if re.fullmatch(r"[0-9]{1,9}", after) else 0
+        if not viewers.touch(view):
+            return self._json({"reason": ""}, 410)
+        seq, jpeg, reason = self.server.hub.frame(after, FRAME_WAIT)
+        if reason is not None:
+            viewers.close(view)
+            return self._json({"reason": reason}, 410)
+        viewers.touch(view)
+        if jpeg is None:
+            return self._answer(204)
+        return self._answer(200, jpeg, "image/jpeg", [("X-Frame", str(seq))])
+
+    def do_POST(self):                                      # noqa: N802
+        if not self._allowed():
+            return self._answer(403)
+        path = urlsplit(self.path).path
+        if path == "/scores":
+            doc = self._body()
+            if doc is None:
+                return None
+            return self._answer(204 if self.server.board.take(self.client_address[0], doc) else 400)
+        if path not in ("/p/press", "/p/screen/open", "/p/screen/close"):
+            return self._answer(404)
+        if not self._keyed():
+            return self._answer(403)
+        doc = self._body()
+        if doc is None:
+            return None
+        self.server.phone_seen(self.client_address[0])
+        if path == "/p/press":
+            name = doc.get("name")
+            if not isinstance(name, str) or name not in remote_buttons.BITS:
+                return self._answer(400)
+            reason = self.server.hub.press(name)
+            return self._json({"ok": not reason, "reason": reason})
+        if path == "/p/screen/open":
+            view, reason = self.server.viewers.open()
+            return self._json({"ok": bool(view), "view": view, "reason": reason})
+        self.server.viewers.close(str(doc.get("view") or ""))
+        return self._json({"ok": True})

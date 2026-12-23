@@ -125,6 +125,19 @@ while read -r kind a b c; do
         exit 1
     fi
 done < "$DDIR/restore.env"
+# PAD-2281: ...and be the size it was, if the game had it open. criu refuses
+# another size, but only after the running game is gone.
+while read -r kind a b; do
+    [ "$kind" = held ] || continue
+    b=$(unesc "$b")
+    if [ "$(stat -c %s "$b" 2>/dev/null)" != "$a" ]; then
+        echo "[restore] this save cannot be loaded: the edited file"
+        echo "[restore]   $b"
+        echo "[restore] is another size than when the save was made."
+        echo "[restore] Save again with these edits. The running game is untouched."
+        exit 1
+    fi
+done < "$DDIR/restore.env"
 # ...and the layers of a new-files overlay (savestate.sh's `ovl`), the same way.
 while read -r kind a b c; do
     [ "$kind" = ovl ] || continue
@@ -212,6 +225,8 @@ if [ -n "$(pad_pids -x game)" ]; then
         exit 1
     fi
 fi
+# PAD-2281: the saved boot brings its log back, in place (watch.sh tails it).
+[ -f "$DDIR/game.out" ] && cat "$DDIR/game.out" > "$R/dump/game.out"
 
 # --- install the slot's own libraries where this build's differ -----------
 # Planned by the pre-flight above, executed HERE - after the kill, before
@@ -607,6 +622,16 @@ awk '\$5 != "/" && \$5 != "/proc" && \$5 != "/dev" && \$5 != "/dev/pts" { print 
     [ -n "\$PAD_NS_KEEP" ] && [ "\$mp" = "\$PAD_NS_KEEP" ] && continue
     [ -n "\$PAD_NS_KEEP_ROOT" ] && [ "\$mp" = "\$PAD_NS_KEEP_ROOT" ] && continue
     grep -qxF -- "\$mp" "$NSKEEP" 2>/dev/null && continue
+    # A MOUNT THAT A KEPT PATH LIVES UNDER STAYS TOO (PAD-2281): umount -l takes
+    # everything below with it, so sweeping the data disk the rig sits on
+    # (/mnt/wsl/paddata) took the rootfs away and every load there died with
+    # "Unable to mount <root>: No such file or directory".
+    for k in "$R" "\$PAD_NS_KEEP" "\$PAD_NS_KEEP_ROOT"; do
+        case "\$k/" in "\$mp"/*) continue 2 ;; esac
+    done
+    while IFS= read -r k; do
+        case "\$k/" in "\$mp"/*) continue 2 ;; esac
+    done < "$NSKEEP"
     umount -l "\$mp" 2>/dev/null
 done
 umount -l /proc 2>/dev/null
@@ -894,7 +919,11 @@ if [ "$VID_RESTART" = 1 ]; then
     VGAME=${PAD_GAME:-$(tr '\0' '\n' < "/proc/$NEWPID/environ" 2>/dev/null \
                         | sed -n 's/^PAD_GAME=//p' | head -1)}
     VHOME=$(getent passwd "${VID_USER:-root}" | cut -d: -f6)
+    # A RIG SLOT LOGS IN ITS OWN FOLDER, where watch.sh started this log and
+    # where everything that reads it looks (tryit.sh heard, clipwatch.py). In
+    # the home folder, the clips after a load were never seen (PAD-2289).
     VLOG=${VHOME:-/root}/padvid.log
+    case "$R" in */padslots/*/root) VLOG=${R%/root}/padvid.log ;; esac
     # NOT watch.sh's `runuser -- setsid cmd &` shape, and the difference is
     # fatal here: runuser WAITS for its child and FORWARDS signals to it, and
     # this script - unlike watch.sh - exits immediately, so when the wsl.exe

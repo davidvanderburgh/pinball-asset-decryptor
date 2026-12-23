@@ -60,6 +60,13 @@ program holds (`/proc/*/exe`, `maps`, `fd`: its old copy stays until the restart
 old copy goes at its rename); without it the Send is refused and the card must be written. Game files (game
 stopped) and unmounted game-image partitions still change in place.
 
+**Programs among the game files** (PAD-2323): holding the game doesn't stop everything in `/games`. Stern's
+`conagent` runs from there and `conagent_monitor` starts it again within a second, and Linux refuses to open a
+running program for writing ("text file busy"). So programs (`game_programs`, told by their ELF header) stay out of
+the pieces job, go last, and are changed in a copy renamed over them (`games_put`). Room for a running program's
+copy is checked before anything changes; one that isn't running goes in place when there is no room for a copy.
+Proof on a real kernel: `scripts/proof_pad2323_busy.py`.
+
 Machine-side quirks found on the stand-in and handled: the session PATH lacks `/sbin`; the file server reports
 no owners; dropbear drops command lines past ~9000 bytes (long scripts go as files in `/run`).
 

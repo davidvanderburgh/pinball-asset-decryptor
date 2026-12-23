@@ -473,7 +473,8 @@ def test_clear_one_selected_and_all(scanned):
         w.answers = [rep]
         w.call("images.choose", rel)
     items = w.call("images.menu", PLAIN, [PLAIN])
-    labels = [it.get("label") for it in items if not it.get("sep")]
+    labels = [it.get("label") for it in items if not it.get("sep")
+              and it.get("act") != "sharp_on"]      # PAD-2290
     # PAD-1547: a small PNG can be painted too
     assert labels[:3] == ["Choose replacement…", "Edit pixels…", "Clear replacement"]
     assert w.call("images.act", "clear_one", PLAIN, [PLAIN]) == 1
@@ -797,7 +798,7 @@ def test_emulate_staging_redraws_the_original_from_the_snapshot(scanned):
     assert p["orig"] == os.path.join(assets, *BANNER.split("/"))
     ver = p["ver"]
     # what Emulate's Start does (App.stage_pending_replacements)
-    slots, assigns, keep = w.window.pending_image_assignments(assets)
+    slots, assigns, keep, _sharp = w.window.pending_image_assignments(assets)
     from pinball_decryptor.core.image_slots import stage_replacements
     staged, failures = stage_replacements(slots, assigns, assets_dir=assets,
                                           keep_size=keep)

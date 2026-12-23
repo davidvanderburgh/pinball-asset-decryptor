@@ -1109,7 +1109,9 @@ def _bank_dirs(rows):
     return sorted(count, key=lambda d: (-count[d], d))[:BANKS_MAX]
 
 
-def _cache_path(card):
+def _cache_path(card, dirs=()):
+    """The reading's cache file: by the card's file and the scene directories it is read from
+    (PAD-2289: a reading made before the project had its clips named no modes, and stuck)."""
     from .title_reader import cache_dir
     try:
         st = os.stat(card)
@@ -1119,6 +1121,7 @@ def _cache_path(card):
     from .clip_shows import READ_REV as SHOWS_REV
     key = "%s|%d|%d|%d|%d|%d" % (os.path.normcase(os.path.abspath(card)), st.st_size,
                                  int(st.st_mtime), READ_REV, SOUNDS_REV, SHOWS_REV)
+    key += "".join("|" + d for d in sorted(dirs))
     return os.path.join(cache_dir("clip_modes"), hashlib.sha1(key.encode()).hexdigest() + ".json")
 
 
@@ -1132,7 +1135,7 @@ def read_card(card, rows, cancel=None):
     if not card or not os.path.isfile(card):
         out.note = "the card the project was extracted from is not on this PC"
         return out
-    cache = _cache_path(card)
+    cache = _cache_path(card, _bank_dirs(rows))
     if cache and os.path.isfile(cache):
         try:
             with open(cache, encoding="utf-8") as f:

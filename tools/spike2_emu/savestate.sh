@@ -248,6 +248,12 @@ while IFS= read -r line; do
             exit 1
         fi
         echo "bind $key $mp $src" >> "$DDIR/restore.env"
+        # PAD-2281: one the game holds open or mapped comes back only at the
+        # size it has now (criu checks); restorestate.sh reads this first.
+        if [ -f "$src" ] && { awk -v p="$mp" '$6 == p { f = 1 } END { exit !f }' "/proc/$PID/maps" \
+                || find "/proc/$PID/fd" -lname "$mp" 2>/dev/null | grep -q .; }; then
+            echo "held $(stat -c %s "$src") $src" >> "$DDIR/restore.env"
+        fi
         DUMP_EXT+=(--external "mnt[$mp]:$key")
         ;;
     esac
@@ -468,6 +474,10 @@ fi
 #   "Can't open file dump/padled on restore: No such file or directory"
 # Stash every mapped ring in the slot; restorestate puts back what is
 # missing and rewinds padvid + padsw from these.
+# PAD-2281: the saved boot keeps the game's log as it is now, so a start from
+# it reads as the attract screen it is, not as a boot with no lines.
+[ -n "${PAD_SAVE_LOG:-}" ] && cp -f "/proc/$PID/root/dump/game.out" "$DDIR/game.out"
+
 mkdir -p "$DDIR/rings"
 while read -r p; do
     case "$p" in /dump/*) ;; *) continue ;; esac

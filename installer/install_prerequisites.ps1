@@ -733,18 +733,151 @@ $ManufacturerPrereqs = [ordered]@{
 # PC "already set up" while nothing could start there.  WSL 2 starts every
 # Linux through the vmcompute service, which only that feature (or Hyper-V)
 # brings, and it is there the moment the feature is on and Windows restarted.
+# With Hyper-V on, the service is there while the feature WSL 2 asks for is
+# off, so the feature is read too ("" = Windows would not say: believed on).
 function Test-VmPlatformOn {
-    return [bool](Get-Service -Name vmcompute -ErrorAction SilentlyContinue)
+    if (-not (Get-Service -Name vmcompute -ErrorAction SilentlyContinue)) { return $false }
+    return (@("", "Enabled") -contains (Get-WslFeatureState "VirtualMachinePlatform"))
+}
+
+# Enabled, EnablePending (on after the restart), Disabled, DisablePending,
+# DisabledWithPayloadRemoved, or "" when Windows would not say.
+function Get-WslFeatureState($name) {
+    try {
+        $f = Get-WindowsOptionalFeature -Online -FeatureName $name -ErrorAction Stop
+        if ($f) { return [string]$f.State }
+    } catch {}
+    return ""
+}
+
+# The features this Windows needs for WSL 2 that are off.  Windows 11 needs
+# only the Virtual Machine Platform; Windows 10 the WSL feature as well.
+function Get-WslFeaturesOff {
+    $need = @("VirtualMachinePlatform")
+    if ([Environment]::OSVersion.Version.Build -lt 22000) {
+        $need += "Microsoft-Windows-Subsystem-Linux"
+    }
+    return @($need | Where-Object { (Get-WslFeatureState $_) -like "Disable*" })
+}
+
+# PAD-2316: virtualization on in the BIOS, the features on, and Windows still
+# started without its hypervisor.  That is a Windows start-up setting
+# (hypervisorlaunchtype Off), which guides for other virtual machine apps,
+# Android emulators and games have people change.  Only asked once the
+# features are on; anything Windows will not say reads as "not that".
+function Test-HypervisorOff {
+    try {
+        $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+        if ($null -eq $cs.HypervisorPresent -or $cs.HypervisorPresent) { return $false }
+        $cpu = @(Get-CimInstance Win32_Processor -ErrorAction Stop)[0]
+        return ($cpu.VirtualizationFirmwareEnabled -eq $true)
+    } catch { return $false }
+}
+
+# Line 1 is the boot session (all that older releases of the app read); line 2
+# is what waits on the restart: features, features-direct or hypervisor.
+function Set-RestartMarker($bootId, $what) {
+    try {
+        New-Item -ItemType Directory -Force (Split-Path -Parent $script:RestartMarker) | Out-Null
+        Set-Content -LiteralPath $script:RestartMarker -Value @($bootId, $what)
+    } catch {}
+}
+
+function Enable-WslFeaturesDirect {
+    # What `wsl --install` itself does underneath.  3010 = done, restart due.
+    Write-Host "  Switching on the Windows features WSL2 runs on..." -ForegroundColor Cyan
+    $codes = @()
+    foreach ($f in @("Microsoft-Windows-Subsystem-Linux", "VirtualMachinePlatform")) {
+        & dism.exe /online /enable-feature /featurename:$f /all /norestart
+        $codes += $LASTEXITCODE
+    }
+    if (@($codes | Where-Object { $_ -ne 0 -and $_ -ne 3010 }).Count -eq 0) {
+        # The WSL 2 kernel comes with WSL's own update, not the feature.
+        & wsl --update *> $null
+        $script:FeaturesExit = 0
+    } else {
+        $script:FeaturesExit = 1
+    }
+}
+
+function Write-WindowsRepairSteps {
+    Write-Host "  What to do:" -ForegroundColor Yellow
+    Write-Host "    1. Finish every update in Settings > Windows Update, then use Restart." -ForegroundColor Yellow
+    Write-Host "    2. Run this again (Install Missing in the app)." -ForegroundColor Yellow
+    Write-Host "    3. Still the same? Windows can repair itself. In an administrator" -ForegroundColor Yellow
+    Write-Host "       PowerShell window run:   dism.exe /online /cleanup-image /restorehealth" -ForegroundColor Yellow
+    Write-Host "       Then restart and run this once more." -ForegroundColor Yellow
+}
+
+# The error Windows logged when its hypervisor did not start, one line, or "".
+function Get-HypervisorFailure {
+    try {
+        $boot = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime
+        $e = Get-WinEvent -MaxEvents 1 -ErrorAction Stop -FilterHashtable @{
+            LogName = "System"; Level = 1, 2
+            ProviderName = "Microsoft-Windows-Hyper-V-Hypervisor"
+            StartTime = $boot.AddMinutes(-2) }
+        return (($e.Message -replace "\s+", " ").Trim())
+    } catch { return "" }
+}
+
+# *$triedBefore*: this setup already switched it on and Windows has restarted.
+function Enable-Hypervisor($bootId, $triedBefore) {
+    Write-Host ""
+    Write-Host "  WSL2 is installed, but Windows started without its hypervisor, the part" -ForegroundColor Yellow
+    Write-Host "  that runs WSL2's Linux.  Virtualization is on in the BIOS." -ForegroundColor Yellow
+    Write-Host "  Setting Windows to start its hypervisor..." -ForegroundColor Cyan
+    & bcdedit.exe /set hypervisorlaunchtype auto
+    $set = $LASTEXITCODE
+    if ($set -ne 0) {
+        Write-Host "  Windows refused the change.  Its own words are above." -ForegroundColor Red
+        Write-Host "  By hand, in an administrator Command Prompt:" -ForegroundColor Yellow
+        Write-Host "    bcdedit /set hypervisorlaunchtype auto" -ForegroundColor Yellow
+        Write-Host "  Then restart Windows." -ForegroundColor Yellow
+        Write-FAIL ("WSL2 (Windows' hypervisor is off and could not be switched on, exit {0})" -f $set)
+        $script:WslSetupCode = 1; return
+    }
+    if ($triedBefore) {
+        # Asking for the same restart again would be the loop this ends.  The
+        # marker stays, so the app goes on saying what is really wrong.
+        Write-Host ""
+        Write-Host "  This was already set before the last restart, and the hypervisor still" -ForegroundColor Red
+        Write-Host "  did not start.  Something else on this PC is stopping it." -ForegroundColor Red
+        $why = Get-HypervisorFailure
+        if ($why) { Write-Host ("  Windows recorded: {0}" -f $why) -ForegroundColor Yellow }
+        Write-Host "  What to check:" -ForegroundColor Yellow
+        Write-Host "    1. Update the BIOS from the PC or motherboard maker, then check that" -ForegroundColor Yellow
+        Write-Host "       virtualization is still on there." -ForegroundColor Yellow
+        Write-Host "    2. Update or remove other virtual machine apps and Android emulators." -ForegroundColor Yellow
+        Write-Host "    3. Restart Windows and run this again (Install Missing in the app)." -ForegroundColor Yellow
+        Write-FAIL "WSL2 (Windows' hypervisor did not start)"
+        $script:WslSetupCode = 1; return
+    }
+    Set-RestartMarker $bootId "hypervisor"
+    Write-Installed "Windows' hypervisor (restart required)"
+    $script:WslSetupCode = 3010; return
 }
 
 function Install-WslPlatform {
     Write-Step "Checking WSL2..."
+    $bootId = Get-BootSessionId
+    $pendingSince = $null
+    $pendingWhat = ""
+    if (Test-Path -LiteralPath $script:RestartMarker) {
+        $mark = @(Get-Content -LiteralPath $script:RestartMarker -ErrorAction SilentlyContinue)
+        if ($mark.Count -gt 0) { $pendingSince = $mark[0] }
+        if ($mark.Count -gt 1) { $pendingWhat = $mark[1] }
+    }
+    $sameBoot = [bool]($bootId -and $pendingSince -eq $bootId)
+    # Set up before, and Windows has restarted since.
+    $restarted = [bool]($bootId -and $pendingSince -and $pendingSince -ne $bootId)
+
     $ok = $false
     try {
         & wsl --status *> $null
         $ok = (($LASTEXITCODE -eq 0) -and (Test-VmPlatformOn))
     } catch {}
-    if ($ok) {
+    if ($ok -and -not (Test-HypervisorOff)) {
         Remove-Item -LiteralPath $script:RestartMarker -Force -ErrorAction SilentlyContinue
         Write-OK "WSL2 (already set up)"
         $script:WslSetupCode = 0; return
@@ -754,56 +887,78 @@ function Install-WslPlatform {
         Write-FAIL "WSL2 (virtualization disabled in BIOS/UEFI)"
         $script:WslSetupCode = 2; return
     }
-    $bootId = Get-BootSessionId
-    $pendingSince = $null
-    if (Test-Path -LiteralPath $script:RestartMarker) {
-        $pendingSince = (Get-Content -LiteralPath $script:RestartMarker `
-            -ErrorAction SilentlyContinue | Select-Object -First 1)
-    }
-    if ($bootId -and $pendingSince -eq $bootId -and (Test-WslFeatureEnabled)) {
+    # A feature that reads off is not waiting on any restart.
+    if ($sameBoot -and (Test-WslFeatureEnabled) -and @(Get-WslFeaturesOff).Count -eq 0) {
         Write-Host "  WSL2 is installed and waiting on a Windows restart (use Restart, not Shut down)." -ForegroundColor Yellow
         Write-SKIP "WSL2 (waiting on a Windows restart)"
         $script:WslSetupCode = 3010; return
     }
+    if ($ok) {
+        Enable-Hypervisor $bootId ($restarted -and $pendingWhat -eq "hypervisor")
+        return
+    }
 
-    Write-Host "  Installing WSL2 (no Linux distro: the app brings its own). This can take a few minutes..." -ForegroundColor Cyan
-    $help = ""
-    try { $help = ((& wsl --help 2>&1 | Out-String) -replace "`0", "") } catch {}
+    # PAD-2316: "successful, restart" was said again after every restart,
+    # because nothing looked at what the restart had done.
+    $what = "features"
     $exit = 1
-    if ($help -match '--no-distribution') {
-        & wsl --install --no-distribution
-        $exit = $LASTEXITCODE
-        if ($exit -ne 0 -and $help -match '--web-download') {
-            Write-Host ("  wsl --install exited with code {0} - retrying with --web-download (skips the Microsoft Store)..." -f $exit) -ForegroundColor Cyan
-            & wsl --install --no-distribution --web-download
+    if ($restarted -and (Get-WslFeatureState "VirtualMachinePlatform") -eq "EnablePending") {
+        Write-Host "  Windows restarted, but it has not finished switching WSL2's feature on." -ForegroundColor Yellow
+        Write-Host "  An unfinished Windows update usually holds it up.  Finish every update in" -ForegroundColor Yellow
+        Write-Host "  Settings > Windows Update, then use Restart (not Shut down)." -ForegroundColor Yellow
+        Set-RestartMarker $bootId $what
+        Write-SKIP "WSL2 (waiting on Windows Update and a restart)"
+        $script:WslSetupCode = 3010; return
+    }
+    if ($restarted -and @(Get-WslFeaturesOff).Count -gt 0) {
+        Write-Host "  WSL2 was set up before and Windows has restarted, but the Windows feature" -ForegroundColor Yellow
+        Write-Host "  it runs on is off: the change did not stay." -ForegroundColor Yellow
+        if ($pendingWhat -eq "features-direct") {
+            # Twice now.  The marker goes, so a run after the repair starts over.
+            Remove-Item -LiteralPath $script:RestartMarker -Force -ErrorAction SilentlyContinue
+            Write-Host "  That has now happened twice, so Windows itself is undoing it." -ForegroundColor Red
+            Write-WindowsRepairSteps
+            Write-FAIL "WSL2 (Windows switched its feature off again during the restart)"
+            $script:WslSetupCode = 1; return
+        }
+        $what = "features-direct"
+        Enable-WslFeaturesDirect
+        $exit = $script:FeaturesExit
+    } else {
+        Write-Host "  Installing WSL2 (no Linux distro: the app brings its own). This can take a few minutes..." -ForegroundColor Cyan
+        $help = ""
+        try { $help = ((& wsl --help 2>&1 | Out-String) -replace "`0", "") } catch {}
+        if ($help -match '--no-distribution') {
+            & wsl --install --no-distribution
             $exit = $LASTEXITCODE
+            if ($exit -ne 0 -and $help -match '--web-download') {
+                Write-Host ("  wsl --install exited with code {0} - retrying with --web-download (skips the Microsoft Store)..." -f $exit) -ForegroundColor Cyan
+                & wsl --install --no-distribution --web-download
+                $exit = $LASTEXITCODE
+            }
+        }
+        # An older wsl.exe with no --no-distribution (it would install Ubuntu
+        # with no way to say otherwise), an install it refused, or one that
+        # said "successful" and left the feature off: switch the features on
+        # directly.
+        if ($exit -ne 0 -or @(Get-WslFeaturesOff).Count -gt 0) {
+            Enable-WslFeaturesDirect
+            $exit = $script:FeaturesExit
         }
     }
-    if ($exit -ne 0) {
-        # An older wsl.exe with no --no-distribution (it would install
-        # Ubuntu with no way to say otherwise), or an install it refused:
-        # switch the two Windows features on directly, which is what
-        # `wsl --install` itself does underneath.  3010 = done, restart due.
-        Write-Host "  Switching on the Windows features WSL2 runs on..." -ForegroundColor Cyan
-        $codes = @()
-        foreach ($f in @("Microsoft-Windows-Subsystem-Linux", "VirtualMachinePlatform")) {
-            & dism.exe /online /enable-feature /featurename:$f /all /norestart
-            $codes += $LASTEXITCODE
-        }
-        if (@($codes | Where-Object { $_ -ne 0 -and $_ -ne 3010 }).Count -eq 0) {
-            # The WSL 2 kernel comes with WSL's own update, not the feature.
-            & wsl --update *> $null
-            $exit = 0
-        } else {
-            $exit = 1
-        }
-    }
-    if ($exit -ne 0) {
+    $off = @(Get-WslFeaturesOff)
+    if ($exit -ne 0 -or $off.Count -gt 0) {
         Remove-Item -LiteralPath $script:RestartMarker -Force -ErrorAction SilentlyContinue
         Write-Host ""
-        Write-Host "  WSL2 was NOT installed.  The error text above, from Windows itself, says why." -ForegroundColor Red
-        Write-Host "  Restarting will not change this - nothing is waiting on a restart." -ForegroundColor Yellow
-        Write-Host "  By hand, in an administrator PowerShell window:   wsl --install --no-distribution" -ForegroundColor Yellow
+        if ($exit -ne 0) {
+            Write-Host "  WSL2 was NOT installed.  The error text above, from Windows itself, says why." -ForegroundColor Red
+            Write-Host "  Restarting will not change this - nothing is waiting on a restart." -ForegroundColor Yellow
+            Write-Host "  By hand, in an administrator PowerShell window:   wsl --install --no-distribution" -ForegroundColor Yellow
+        } else {
+            Write-Host "  WSL2 was NOT installed.  Windows reported success, but this is still off:" -ForegroundColor Red
+            Write-Host ("    {0}" -f ($off -join ", ")) -ForegroundColor Red
+            Write-WindowsRepairSteps
+        }
         Write-FAIL "WSL2 (not installed)"
         $script:WslSetupCode = 1; return
     }
@@ -813,15 +968,33 @@ function Install-WslPlatform {
         & wsl --status *> $null
         $ok = (($LASTEXITCODE -eq 0) -and (Test-VmPlatformOn))
     } catch {}
+    if ($ok -and (Test-HypervisorOff)) {
+        Enable-Hypervisor $bootId $false
+        return
+    }
     if ($ok) {
         Remove-Item -LiteralPath $script:RestartMarker -Force -ErrorAction SilentlyContinue
         Write-Installed "WSL2 (ready, no restart needed)"
         $script:WslSetupCode = 0; return
     }
-    try {
-        New-Item -ItemType Directory -Force (Split-Path -Parent $script:RestartMarker) | Out-Null
-        Set-Content -LiteralPath $script:RestartMarker -Value $bootId
-    } catch {}
+    if ($restarted) {
+        # A restart is only worth asking for again when Windows has a change
+        # waiting on one.  The feature plainly on and WSL2 still not answering
+        # is something a restart has already failed to fix.
+        $vmp = Get-WslFeatureState "VirtualMachinePlatform"
+        $sub = Get-WslFeatureState "Microsoft-Windows-Subsystem-Linux"
+        if ($vmp -eq "Enabled" -and $sub -ne "EnablePending") {
+            Remove-Item -LiteralPath $script:RestartMarker -Force -ErrorAction SilentlyContinue
+            Write-Host ""
+            Write-Host "  Windows has restarted and WSL2's feature is on, but WSL2 still cannot" -ForegroundColor Red
+            Write-Host "  start.  This is what WSL2 itself says:" -ForegroundColor Red
+            & wsl --status
+            Write-WindowsRepairSteps
+            Write-FAIL "WSL2 (installed, but it cannot start after a restart)"
+            $script:WslSetupCode = 1; return
+        }
+    }
+    Set-RestartMarker $bootId $what
     Write-Installed "WSL2 (restart required)"
     $script:WslSetupCode = 3010; return
 }
@@ -1092,12 +1265,37 @@ if ($needsWsl) {
         Write-Host ""
     }
     Write-Step "Checking WSL2..."
+    $wslAnswers = $false
     try {
         wsl --status 2>&1 | Out-Null
-        if ($LASTEXITCODE -eq 0) { $wslAvailable = $true; Write-OK "WSL2" }
+        $wslAnswers = ($LASTEXITCODE -eq 0)
     } catch {}
+    # Answering is not the same as able to start a Linux (PAD-1564, PAD-2316):
+    # that also takes the Virtual Machine Platform and the hypervisor.  A Linux
+    # that does run settles it, whatever Windows says about its features.
+    if ($wslAnswers -and (((Test-VmPlatformOn) -and -not (Test-HypervisorOff)) -or
+                          (Test-WslHasApt))) {
+        $wslAvailable = $true
+        Write-OK "WSL2"
+    }
+    # Set up before and restarted since?  Then the restart is what to look at.
+    $wslRestarted = $false
+    if (-not $wslAvailable -and (Test-Path -LiteralPath $script:RestartMarker)) {
+        $was = (Get-Content -LiteralPath $script:RestartMarker `
+            -ErrorAction SilentlyContinue | Select-Object -First 1)
+        $now = Get-BootSessionId
+        $wslRestarted = [bool]($now -and $was -and $was -ne $now)
+    }
 
-    if ($wslAvailable) {
+    if (-not $wslAvailable -and ($wslAnswers -or $wslRestarted)) {
+        # The WSL2-only step names what is under it and off.  Ubuntu comes
+        # right below when that is ready now, else with the run after the
+        # restart.
+        $script:WslSetupCode = 1
+        Install-WslPlatform
+        if ($script:WslSetupCode -eq 0) { $wslAvailable = $true }
+        if ($script:WslSetupCode -eq 3010) { $needsReboot = $true }
+    } elseif ($wslAvailable) {
         # WSL2 answers, so any earlier restart-pending state is resolved.
         if (Test-Path -LiteralPath $script:RestartMarker) {
             Remove-Item -LiteralPath $script:RestartMarker -Force `

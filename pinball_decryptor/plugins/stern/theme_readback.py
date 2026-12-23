@@ -24,7 +24,8 @@ _P2, _P3 = 1, 2
 
 
 def read_cfg(text):
-    """``[(scene tail "<id>/scene.radium", theme n, file name)]`` of a card's ``scenes.cfg``."""
+    """``[(scene tail "<id>/scene.radium", theme n, file name)]`` of a card's ``scenes.cfg``; the name of a file in the
+    game's own folder keeps its mark (scene_variants.GAME_FOLDER)."""
     out = []
     for line in (text or "").splitlines():
         cols = line.split("\t")
@@ -156,7 +157,11 @@ def restore_themes(card_image, project, log=None):
                     continue
                 try:
                     base = card.preview(_P3, scene_path, cap=1 << 30)
-                    variant = card.preview(_P2, "/usr/local/padmode/" + fname, cap=1 << 30)
+                    if fname.startswith(SV.GAME_FOLDER):    # Simon (2026-12-22): beside image.bin
+                        variant = card.preview(_P3, scene_path.rsplit("/assets/", 1)[0] + "/"
+                                               + fname[len(SV.GAME_FOLDER):], cap=1 << 30)
+                    else:
+                        variant = card.preview(_P2, "/usr/local/padmode/" + fname, cap=1 << 30)
                 except Exception as e:                  # noqa: BLE001
                     log("Themes: theme %d's scene file %s could not be read (%s); left out." % (n, fname, e),
                         "warning")

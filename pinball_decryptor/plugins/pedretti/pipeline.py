@@ -75,6 +75,7 @@ class ExtractPipeline(BasePipeline):
                 f"update file.")
         self._log(f"Game: {GAME_DISPLAY}", "success")
         os.makedirs(self.output_dir, exist_ok=True)
+        self.feed.begin()
 
         self._set_phase(1)
         self._log("Unpacking the update...", "info")

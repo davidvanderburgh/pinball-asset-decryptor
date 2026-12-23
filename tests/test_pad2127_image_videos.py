@@ -342,7 +342,8 @@ def test_jjp_decrypt_script_takes_only_the_videos():
         has_fl_dat="False", mp="/mnt", out_dir="/o", edata_dir="/e",
         ecore_dirs="[]", shared_prefixes="[]", game_name="g",
         extract_graphics="True", extract_sounds="True",
-        videos_only="True", video_exts=repr(tuple(sorted(jp._video_exts()))))
+        videos_only="True", video_exts=repr(tuple(sorted(jp._video_exts()))),
+        tell_files="True")
     compile(script, "jjp_decrypt", "exec")
     assert ".webm" in jp._video_exts()
 

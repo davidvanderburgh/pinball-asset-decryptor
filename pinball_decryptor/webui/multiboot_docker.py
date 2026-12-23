@@ -54,6 +54,7 @@ tests/test_multiboot_docker.py.  :func:`unavailable_reason` is the guard: if
 Docker is not there, the tab says so and runs nothing.
 """
 
+import contextlib
 import hashlib
 import os
 import re
@@ -68,7 +69,7 @@ import time
 #: image inspect`` succeeds on a stale image built from an older Dockerfile,
 #: so a new package list that kept the old tag would never reach anybody who
 #: had already built one.
-IMAGE = "pad-multiboot:7"
+IMAGE = "pad-multiboot:8"
 CONTAINER = "pad-multiboot-worker"
 
 #: Named volume mounted at ``/root`` in the container so the unpacked Stern
@@ -146,7 +147,7 @@ DOCKERFILE = """\
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \\
         partclone e2fsprogs xorriso pigz gzip coreutils util-linux \\
-        python3 bash make gcc libc6-dev \\
+        python3 bash make gcc g++ libc6-dev procps \\
         gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user-static \\
         fonts-dejavu-core ffmpeg gnupg psmisc \\
     && rm -rf /var/lib/apt/lists/*
@@ -189,6 +190,7 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   "pinball_decryptor/core/atomic_file.py",     # source_alias writes through it
                   "pinball_decryptor/core/audio.py",
                   "pinball_decryptor/core/checksums.py",
+                  "pinball_decryptor/core/extract_feed.py",
                   "pinball_decryptor/core/colour_profile.py",
                   "pinball_decryptor/core/ext4_used.py",
                   "pinball_decryptor/core/longpath.py",
@@ -220,7 +222,15 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   "pinball_decryptor/plugins/spooky/games.py",
                   "pinball_decryptor/plugins/spooky/gpg.py",
                   # gpg.py looks gpg up with this stdlib-only finder (PAD-2033)
-                  "pinball_decryptor/core/host_gpg.py")
+                  "pinball_decryptor/core/host_gpg.py",
+                  # mkjjpmodes.py stamps the app's version on what it builds
+                  # (PAD-2321)
+                  "pinball_decryptor/__init__.py")
+
+#: ...and folders of C source a rig compiles in the container: buildmods.sh
+#: links the video mode engine into the JJP mode runtime (PAD-2321).  Every
+#: .c and .h of the folder goes, so a new engine file needs no line here.
+_SOURCE_DIRS = ("pinball_decryptor/core/video_mode/engine",)
 
 #: Copied without these - build scratch that is large, useless in the
 #: container, and in __pycache__'s case actively wrong (host .pyc files).
@@ -354,6 +364,20 @@ def host_from_container(path):
     return p
 
 
+def staged_path(path, repo_src):
+    """*path* in :func:`staged_repo` when it is one of the app's own rig files
+    under *repo_src*, else None.
+
+    The container has no view of the app bundle, so a file the app ships (a
+    JJP title's port file, PAD-2321) is named by its staged copy.
+    """
+    p, src = _norm(path), _norm(repo_src)
+    for rig in _RIGS:
+        if p.startswith("%s/tools/%s/" % (src, rig)):
+            return _norm(staged_repo()) + p[len(src):]
+    return None
+
+
 def mount_points(paths):
     """The host directories to bind-mount for a run, from the paths it
     touches.
@@ -410,6 +434,14 @@ def stage_rig(repo_src):
             dst = os.path.join(dst_root, *rel.split("/"))
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(src, dst)
+    for rel in _SOURCE_DIRS:
+        src = os.path.join(repo_src, *rel.split("/"))
+        dst = os.path.join(dst_root, *rel.split("/"))
+        for name in sorted(os.listdir(src)) if os.path.isdir(src) else ():
+            if name.endswith((".c", ".h")):
+                os.makedirs(dst, exist_ok=True)
+                shutil.copyfile(os.path.join(src, name),
+                                os.path.join(dst, name))
     return dst_root
 
 
@@ -452,15 +484,15 @@ def unavailable_reason():
     try:
         r = _docker(["info"], timeout=20)
     except FileNotFoundError:
-        return ("Building a multi-boot card on a Mac runs the Linux tools "
-                "in a container, and Docker or Podman is not installed. "
-                "Install Docker Desktop or Podman and try again; the size check needs none of it.")
+        return ("On a Mac this runs Linux tools in a container, and Docker or "
+                "Podman is not installed. Install Docker Desktop or Podman "
+                "and try again.")
     except Exception:                                   # noqa: BLE001
         return (f"Could not ask {name} whether it is running. Start {desktop} "
                 "and try again.")
     if r.returncode != 0:
-        return ("Building a multi-boot card on a Mac runs the Linux tools "
-                f"in a container, and {name} is installed but not "
+        return ("On a Mac this runs Linux tools in a container, and "
+                f"{name} is installed but not "
                 f"running. Start {desktop} (or start its machine) and try again.")
     return ""
 
@@ -473,6 +505,15 @@ def _image_field(field):
     if r.returncode != 0:
         return ""
     return (r.stdout or "").strip()
+
+
+def image_ready():
+    """Whether the toolbox image is built already.  Never raises: a page that
+    only draws a picture asks this so it never starts a build of minutes."""
+    try:
+        return _image_field(".Architecture") == ARCH
+    except Exception:                                   # noqa: BLE001
+        return False
 
 
 #: How long the image build may take before it is given up on.  On Apple
@@ -1144,9 +1185,9 @@ def remap_argv(argv):
 def ensure_container(paths, repo_src, log=None):
     """Make sure a container is up that can see every path in *paths*.
 
-    Restarted when the mount set changes: a bind mount is fixed at ``docker
-    run``, so a second run against an ISO on another volume would otherwise
-    find nothing there.  And when the IMAGE changes, which is how a machine
+    Restarted when it does not cover them all: a bind mount is fixed at
+    ``docker run``, so a second run against an ISO on another volume would
+    otherwise find nothing there.  And when the IMAGE changes, which is how a machine
     that already had an arm64 one stops using it (PAD-193).
 
     And it has to SEE what it mounts (PAD-885, :func:`unseen_mounts`):
@@ -1156,6 +1197,9 @@ def ensure_container(paths, repo_src, log=None):
 
     What it sees it must also READ (PAD-1630): the tab calls
     :func:`settle_reads` with the run's input files once this is done.
+
+    A restart ends whatever runs in there, so it is refused (:class:`Busy`)
+    while another page's run holds the container (:func:`hold`).
 
     Under :data:`_LOCK`: a Build asked for while a preview's worker is in
     :func:`ensure_ready_container` would otherwise ``rm -f`` and ``run`` the
@@ -1175,33 +1219,146 @@ def _ensure_container(paths, repo_src, log):
     if reason:
         raise RuntimeError(reason)
     ensure_image(log)
-    stage_rig(repo_src)
-    _STAGED.add(repo_src)
+    if not (held() and repo_src in _STAGED):
+        # never rewritten under a run: bash reads its script as it goes
+        stage_rig(repo_src)
+        _STAGED.add(repo_src)
     want = mount_points(paths)
+    kept = _serves(want)
+    if not kept:
+        _start_container(want)
+    unseen = unseen_mounts([cache_root()] + want)
+    if unseen and kept and not held():
+        # a disk plugged in after the container started is not in its view of
+        # the folder above it: one started now has it
+        _start_container(want)
+        unseen = unseen_mounts([cache_root()] + want)
+    if unseen:
+        if not held():
+            _docker(["rm", "-f", CONTAINER], timeout=30)
+        raise Unshared(unseen)
+
+
+def _serves(want):
+    """Whether the container is up, on this image, with every folder of
+    *want* mounted: itself or a folder above it.  More than *want* is fine,
+    so two pages with different folders do not restart it in turn."""
     have = _running_state()
     if (have is None
             or _strip_sha256(have[0]) != _strip_sha256(_image_field(".Id"))
-            or set(want) | {cache_root()} != have[1]):
+            or cache_root() not in have[1]):
+        return False
+    mounts = [m.rstrip("/") + "/" for m in have[1] if m != cache_root()]
+    return all(any((d + "/").startswith(m) for m in mounts) for d in want)
+
+
+def _start_container(want):
+    """Start the container with *want* mounted, in place of any there is.
+    The folders that one had stay mounted: a restart throws away what a tool
+    unpacked in there (a JJP game takes minutes), so two pages with different
+    folders must not cause one each time (PAD-2321)."""
+    if held():
+        raise Busy(want)
+    have = _running_state()
+    more = sorted(m for m in (have[1] if have else ())
+                  if m != cache_root() and m not in want and os.path.isdir(m))
+    _docker(["rm", "-f", CONTAINER], timeout=30)
+    r = _run_container(want + more)
+    if r.returncode != 0 and more:
         _docker(["rm", "-f", CONTAINER], timeout=30)
-        args = ["run", "-d", "--name", CONTAINER, "--privileged",
-                "--platform", PLATFORM,
-                "-v", "%s:/tmp" % cache_root(),
-                "-v", "%s:/root" % ROOT_VOLUME]
-        for d in want:
-            args += ["-v", "%s:/host%s" % (d, d)]
-        args += [IMAGE, "sleep", "infinity"]
-        r = _docker(args, timeout=60)
-        if r.returncode != 0:
-            err = (r.stderr or r.stdout or "").strip()
-            refused = refused_mounts(err, want)
-            if refused:
-                raise Unshared(refused)
-            raise RuntimeError("could not start the Linux toolbox container:\n"
-                               + err[-2000:])
-    unseen = unseen_mounts([cache_root()] + want)
-    if unseen:
-        _docker(["rm", "-f", CONTAINER], timeout=30)
-        raise Unshared(unseen)
+        r = _run_container(want)        # an old folder is no reason to fail
+    if r.returncode != 0:
+        err = (r.stderr or r.stdout or "").strip()
+        refused = refused_mounts(err, want)
+        if refused:
+            raise Unshared(refused)
+        raise RuntimeError("could not start the Linux toolbox container:\n"
+                           + err[-2000:])
+
+
+def _run_container(folders):
+    """``docker run`` with *folders* mounted.  -> the finished process."""
+    args = ["run", "-d", "--name", CONTAINER, "--privileged",
+            "--platform", PLATFORM,
+            "-v", "%s:/tmp" % cache_root(),
+            "-v", "%s:/root" % ROOT_VOLUME]
+    for d in folders:
+        args += ["-v", "%s:/host%s" % (d, d)]
+    return _docker(args + [IMAGE, "sleep", "infinity"], timeout=60)
+
+
+class Busy(RuntimeError):
+    """The container must restart to reach *folders* and a run is in it."""
+
+    def __init__(self, folders):
+        super().__init__(
+            "The Linux toolbox is busy with another build. It has to restart "
+            "to reach %s, so try again when that build is done."
+            % (", ".join(folders) or "your files"))
+
+
+class Cancelled(RuntimeError):
+    """:func:`acquire` was told to stop before the container was up."""
+
+
+def held():
+    """How many runs are using the container now."""
+    return _HELD["runs"]
+
+
+def hold():
+    """Keep the container from being restarted until the function this
+    returns is called (once or more).  Take it under :data:`_LOCK`, with the
+    container just made ready."""
+    with _HELD_LOCK:
+        _HELD["runs"] += 1
+    once = [True]
+
+    def release():
+        with _HELD_LOCK:
+            if once:
+                once.pop()
+                _HELD["runs"] -= 1
+    return release
+
+
+def acquire(paths, reads, repo_src, log=None, cancelled=None):
+    """Bring the container up for a run and hold it: what a page calls on its
+    worker thread before the first ``docker exec`` (PAD-2321: only the
+    Multi-boot tab did, and every other page died on "No such container").
+
+    *paths* is every file and folder the run touches, *reads* the files it
+    reads.  Pass each command through :func:`remap_argv`, and call what this
+    returns when the run is over.  *cancelled* is asked again once the wait
+    for the lock and the image build are behind it.  Raises with a sentence
+    for the user.  Nothing to do off a Mac.
+    """
+    if not enabled():
+        return lambda: None
+
+    def check():
+        if cancelled is not None and cancelled():
+            raise Cancelled("canceled")
+    with _LOCK:
+        check()
+        try:
+            ensure_container(paths, repo_src, log)
+        except Exception:                               # noqa: BLE001
+            check()             # the cancel is why the image build failed
+            raise
+        check()
+        settle_reads(reads, log)
+        return hold()
+
+
+@contextlib.contextmanager
+def session(paths, reads, repo_src, log=None, cancelled=None):
+    """:func:`acquire` as a ``with`` block."""
+    release = acquire(paths, reads, repo_src, log, cancelled)
+    try:
+        yield
+    finally:
+        release()
 
 
 def ensure_ready_container(paths, repo_src, log=None):
@@ -1224,11 +1381,9 @@ def ensure_ready_container(paths, repo_src, log=None):
     """
     want = frozenset(mount_points(paths))
     with _LOCK:
+        _PREVIEW_BUSY.pop(want, None)
         try:
-            have = _running_state()
-            if (have is not None
-                    and _strip_sha256(have[0]) == _strip_sha256(_image_field(".Id"))
-                    and set(want) | {cache_root()} == have[1]):
+            if _serves(want):
                 if repo_src not in _STAGED:
                     stage_rig(repo_src)
                     _STAGED.add(repo_src)
@@ -1251,6 +1406,9 @@ def ensure_ready_container(paths, repo_src, log=None):
                     + (" (mounting %s)..." % ", ".join(sorted(want))
                        if want else "..."))
             _ensure_container(paths, repo_src, log)
+        except Busy as exc:
+            _PREVIEW_BUSY[want] = str(exc)      # the next redraw asks again
+            return False
         except Unshared as exc:
             _PREVIEW_REFUSED.add(want)
             _PREVIEW_REASON[want] = str(exc)
@@ -1271,6 +1429,8 @@ def preview_reason(paths):
     simply not built yet).  The preview says it once, where it used to say
     only "the size check failed (exit 1)" (PAD-2228)."""
     want = frozenset(mount_points(paths))
+    if want in _PREVIEW_BUSY:
+        return _PREVIEW_BUSY[want]
     if want in _PREVIEW_REFUSED:
         return _PREVIEW_REASON.get(want, "")
     if IMAGE in _BUILD_FAILED:
@@ -1296,6 +1456,14 @@ def settle_reads_quietly(reads, log=None):
 #: Held by :func:`ensure_container` and :func:`ensure_ready_container`: the
 #: UI thread's writing run and the preview's worker share one container.
 _LOCK = threading.RLock()
+
+#: Runs using the container (:func:`hold`).  A lock of its own, so a run that
+#: ends never waits for an image build another page has in flight.
+_HELD = {"runs": 0}
+_HELD_LOCK = threading.Lock()
+
+#: Mount sets a preview could not have because a run held the container.
+_PREVIEW_BUSY = {}
 
 #: Mount sets a preview found the engine could not see (see above).
 _PREVIEW_REFUSED = set()
@@ -1331,6 +1499,10 @@ KILL_PATTERN = (r"[m]kjjpmulti|[m]kmulticard|[e]nsurejjpselect|[m]ount\.sh"
 KILL_LINE = ("pkill -TERM -f '%s'; sleep 2; pkill -KILL -f '%s'; true"
              % (KILL_PATTERN, KILL_PATTERN))
 
+#: ...and without the programs a JJP Modes build runs too, for a Cancel while
+#: another page's run is in there (PAD-2321)
+KILL_LINE_SHARED = KILL_LINE.replace("|[p]artclone|[x]orriso", "")
+
 
 def kill_running():
     """Stop whatever the container is running.
@@ -1350,7 +1522,19 @@ def kill_running():
     from matching this very ``bash -lc`` line, which holds its text.
     """
     try:
-        _docker(["exec", CONTAINER, "bash", "-lc", KILL_LINE], timeout=20)
+        _docker(["exec", CONTAINER, "bash", "-lc",
+                 KILL_LINE_SHARED if held() > 1 else KILL_LINE], timeout=20)
+    except Exception:                                   # noqa: BLE001
+        pass
+
+
+def signal_running(pattern):
+    """SIGTERM every process in the container whose command line matches
+    *pattern* (bracketed, as :data:`KILL_PATTERN` is): one page's Cancel,
+    leaving any other page's run alone."""
+    try:
+        _docker(["exec", CONTAINER, "bash", "-lc",
+                 "pkill -TERM -f '%s'; true" % pattern], timeout=20)
     except Exception:                                   # noqa: BLE001
         pass
 

@@ -34,6 +34,8 @@ import time
 from .. import compat
 from .. import game_filled
 from .. import text_rules as R
+from ..live_extract import LiveExtractMixin
+from ..list_pick import ListPickMixin
 from .base import TabService, rpc
 
 EMPTY_NO_FOLDER = "Set the project folder on the Extract tab, then click Scan."
@@ -48,7 +50,7 @@ EMPTY_CANCELLED = "Scan canceled — click Scan to try again."
 #: asset is original or custom (custom being an asset that isn't original but has been extracted from the current
 #: card)" - Origin ("org"; core/asset_origin.py), as the Images tab's.
 SORT_COLS = {"#0": False, "new": False, "max": True, "scene": False,
-             "name": False, "in": False, "org": False}
+             "name": False, "in": False, "org": False, "mark": False}
 
 
 def reveal_in_file_manager(path):
@@ -72,7 +74,7 @@ def reveal_in_file_manager(path):
             raise RuntimeError(err)
 
 
-class TextTab(TabService):
+class TextTab(LiveExtractMixin, ListPickMixin, TabService):
     ns = "text"
     key = "Replace Text"
     label = "Text"
@@ -209,6 +211,8 @@ class TextTab(TabService):
 
     # cross-tab calls the run logic fans out ----------------------------
     def invalidate_asset_scans(self, rescan_visible=True):
+        if rescan_visible and self._live_invalidate():      # PAD-2280
+            return
         self._text_scan_dir = ""
         if rescan_visible and self.window.current_tab_key() == self.key:
             self._scan_text_strings()
@@ -411,7 +415,42 @@ class TextTab(TabService):
         og = self._origin_word(r)
         if og:
             out["og"] = og
+        mk = self._mark_of(self._key_of(r))
+        if mk:
+            out["mk"] = mk
         return out
+
+    # -- a list opened from the Retheme map, and marks (PAD-2288) --------
+    PICK_VARS = (("text_search_var", ""), ("text_change_filter_var", "All"), ("text_scene_filter_var", R.SCENE_ALL))
+
+    def _pick_folder(self):
+        return self._text_scan_dir
+
+    def _pick_refresh(self):
+        self._refresh_list(rebuild_rows=True)
+
+    def _pick_landed(self):
+        view = self.get("view") or []
+        if view:
+            self.select(view[0])
+            self.set(focus_row=view[0])
+
+    def _keys(self):
+        """Each row's key for its mark, in the rows' order."""
+        rows = self._text_rows
+        got = getattr(self, "_keys_of", None)
+        if got is None or got[0] is not rows or len(got[1]) != len(rows):
+            from ...core import asset_marks
+            keys = asset_marks.text_keys(rows)
+            got = self._keys_of = (rows, keys, {id(r): k for r, k in zip(rows, keys)})
+        return got
+
+    def _key_of(self, r):
+        return self._keys()[2].get(id(r), "")
+
+    def _mark_keys(self, ids):
+        keys = self._keys()[1]
+        return [keys[i] for i in ids if isinstance(i, int) and 0 <= i < len(keys)]
 
     # Simon (2026-11-21): Origin - the official card's line, or custom
     def _origins(self):
@@ -468,6 +507,8 @@ class TextTab(TabService):
         """Apply the search box + the Show / Scene filters and the sort.
         *rebuild_rows* re-sends every row (a scan, a rename); *changed* is
         a list of row indices whose cells changed (an edit)."""
+        if self._pick_gate():
+            return
         self._rebuild_scene_menu()
         choice = (self.text_scene_filter_var.get() or "").strip()
         scene = self._scene_selection()
@@ -513,6 +554,8 @@ class TextTab(TabService):
                 return (not name, name.lower(), r["original"].lower())
             if col == "org":
                 return (self._origin_word(r) or "", r["original"].lower())
+            if col == "mark":
+                return (self._mark_sort(self._key_of(r)), r["original"].lower())
             if col == "in":
                 shown = R.shown_in(r)
                 return (not shown, shown.lower(), r["original"].lower(),
@@ -522,7 +565,7 @@ class TextTab(TabService):
                     R.shown_in(r).lower())
 
         visible = [i for i, r in enumerate(rows)
-                   if R.row_matches(r, query, want_changed, scene)]
+                   if R.row_matches(r, query, want_changed, scene) and self._pick_ok(self._key_of(r))]
         visible.sort(key=_key, reverse=desc)
         shown = len(visible)
         if total == 0:
@@ -1121,7 +1164,7 @@ class TextTab(TabService):
     _WIDTHS_KEY = "text"
     #: page column key -> Tk Treeview column id
     _WIDTH_IDS = {"o": "#0", "n": "new", "mx": "max", "sc": "scene",
-                  "org": "org", "nm": "name"}
+                  "org": "org", "mk": "mark", "nm": "name"}
 
     def _all_widths(self):
         s = getattr(self.app, "_settings", None) if self.app else None
@@ -1375,6 +1418,7 @@ class TextTab(TabService):
             want = scene_dir.replace("\\", "/").rstrip("/")
             hits = [i for i in hits if (rows[i]["path"] or "").replace(
                 "\\", "/").rsplit("/", 1)[0] == want] + hits
+        self._pick_reveal()
         self._suspend += 1
         try:
             self.text_change_filter_var.set("All")
@@ -1396,6 +1440,7 @@ class TextTab(TabService):
         self.window.select_tab(self.ns)
         if not self._text_rows and self._text_scan_dir == "":
             self._scan_text_strings()
+        self._pick_reveal()
         self._suspend += 1
         try:
             self.text_change_filter_var.set("All")
@@ -1468,6 +1513,30 @@ class TextTab(TabService):
         """The Scan button."""
         self._scan_text_strings()
         return True
+
+    # ------------------------------------------------------------------
+    # PAD-2280: the list while the Extract still runs (live_extract.py).
+    # The text is one file, whole when the tab opens.
+    # ------------------------------------------------------------------
+    LIVE_KIND = "text"
+
+    def _live_path(self):
+        return self._assets_path()
+
+    def _live_dir(self):
+        return self._text_scan_dir
+
+    def _live_set_dir(self, value):
+        self._text_scan_dir = value
+
+    def _live_scan(self):
+        self._scan_text_strings()
+
+    def _live_has(self, rel):
+        return True
+
+    def _live_again(self, reload=False):
+        """Nothing the rest of the run does changes the text: it stays."""
 
 
 def _same_folder(a, b):

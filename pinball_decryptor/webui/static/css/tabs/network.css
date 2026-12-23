@@ -204,3 +204,8 @@ html.bp-1100 .mh-wrap { padding: 8px; }
 .tl-dot { display: inline-block; width: 8px; height: 8px; border-radius: 4px; margin-right: 6px; background: var(--tl-c); }
 .tl-detail { max-height: 260px; overflow: auto; font-size: 11px; margin: 6px 0 0; white-space: pre-wrap; }
 html.bp-1100 .tl-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* PAD-2292: the phone page: the code stays black on white in both themes, cameras read it badly the other way round */
+.net-phone { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+.net-qr { width: 210px; height: 210px; flex: none; border-radius: 8px; }
+.net-phone-side { flex: 1; min-width: 15rem; display: flex; flex-direction: column; gap: 10px; }
+.net-phone-link { overflow-wrap: anywhere; color: var(--ink-2); }

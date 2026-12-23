@@ -194,10 +194,10 @@ def test_pick_persists_and_feeds_the_build(tmp_path):
         assert side["replacement_names"]["video/intro.mp4"] == "mine.mp4"
         assert side["video_trim"] is False
         pend = w.window.pending_video_assignments(str(proj))
-        slots, assigns, trim, noconv, asis, lengths = pend
+        slots, assigns, trim, noconv, asis, lengths, sharp = pend
         assert assigns == {"video/intro.mp4": str(mine)}
         assert "video/attract.mp4" in slots
-        assert (trim, noconv, asis, lengths) == (False, False, {}, {})
+        assert (trim, noconv, asis, lengths, sharp) == (False, False, {}, {}, frozenset())
         assert w.window.pending_video_assignments(str(tmp_path)) is None
         assert w.window.replacement_folder_mismatches(str(proj)) == []
         other = tmp_path / "other"
@@ -286,7 +286,8 @@ def test_per_clip_conversion(tmp_path):
                    for t in log)
         multi = w.call("video.row_menu", ["video/intro.mp4",
                                           "video/attract.mp4"])
-        assert multi == {"multi": True, "rows": 2, "targets": 1, "csave": None}
+        assert multi == {"multi": True, "rows": 2, "targets": 1, "csave": None,
+                         "sharp": multi["sharp"]}
 
 
 # ---------------------------------------------------------------- clearing
@@ -1220,3 +1221,55 @@ def test_play_sequentially_is_remembered(tmp_path):
         svc = _svc(w)
         assert svc._pref("video_play_through", bool) is True
         assert w.app._settings.get("video_play_through") is True
+
+
+def test_use_graphics_card_is_off_then_remembered(tmp_path, monkeypatch):
+    """PAD-2279: this PC's own setting, off until ticked, and a PC whose card
+    does not work says so."""
+    from pinball_decryptor.core import build_encoder
+    from pinball_decryptor.webui.tabs import video as tab
+    monkeypatch.delenv("PAD_BUILD_ENCODER", raising=False)
+    monkeypatch.setattr(build_encoder, "available", lambda ffmpeg: False)
+    before = build_encoder.enabled()
+    try:
+        # a maker the option starts off for
+        with web_app(tmp_path, mfr="bof") as w:
+            assert w.state("video")["gpu"] is False
+            assert w.state("video")["gpu_tip"] == tab.GPU_TIP
+            assert build_encoder.enabled() is False
+            w.call("video.set_gpu", True)
+            assert w.state("video")["gpu"] is True
+            assert build_encoder.enabled() is True
+            assert w.app._settings.get("video_gpu_encode") is True
+            w.call("video.gpu_check")
+            st = _wait(w, lambda st: st.get("gpu_ok") is False)
+            assert st["gpu_tip"] == tab.NO_GPU_TIP
+            w.call("video.set_gpu", False)
+            assert build_encoder.enabled() is False
+            assert not w.app._settings.get("video_gpu_encode")
+    finally:
+        build_encoder.set_enabled(before)
+
+
+@pytest.mark.parametrize("era, kept, want", [
+    ("spike2", None, True), ("spike3", None, False), ("spike1", None, False),
+    ("spike2", False, False), ("spike3", True, True)])
+def test_graphics_card_starts_on_for_spike_2_only(
+        tmp_path, monkeypatch, era, kept, want):
+    """PAD-2279: a Spike 2 machine's video chip was tested with these clips,
+    so it is on there; what the user ticked or unticked always wins."""
+    from pinball_decryptor.core import build_encoder
+    from pinball_decryptor.webui.tabs import video as tab
+    monkeypatch.delenv("PAD_BUILD_ENCODER", raising=False)
+    before = build_encoder.enabled()
+    kw = {} if kept is None else {"settings": {"video_gpu_encode": kept}}
+    try:
+        with web_app(tmp_path, mfr="stern", era=era, **kw) as w:
+            assert w.state("video")["gpu"] is want
+            assert build_encoder.enabled() is want
+            assert w.state("video")["gpu_tip"] == (
+                tab.GPU_TIP_ON if era == "spike2" else tab.GPU_TIP)
+            # another game's own default is not remembered as a choice
+            assert w.app._settings.get("video_gpu_encode") is kept
+    finally:
+        build_encoder.set_enabled(before)

@@ -109,7 +109,10 @@ def test_the_hand_over_lines_are_what_frame_sites_finds_in_the_game(name):
 
 
 def test_the_tick_neither_draws_nor_advances_once_the_hand_over_draws():
-    body = _lift(RUNTIME.read_text(encoding="utf-8"), "static void clip_tick(void)")
+    src = RUNTIME.read_text(encoding="utf-8")
+    tick = _lift(src, "static void clip_tick(void)")
+    assert tick.count("clip_watch();") == 1 and "player_advance" not in tick and "display_draw" not in tick
+    body = _lift(src, "static void clip_watch(void)")       # PAD-2289: the tick's own watch of a clip
     guarded = re.search(r"if \(!frame_draws\) \{(.*?)\n        \}", body, re.S)
     assert guarded, "the tick's draw is not guarded by frame_draws"
     assert "player_advance" in guarded.group(1) and "display_draw" in guarded.group(1)

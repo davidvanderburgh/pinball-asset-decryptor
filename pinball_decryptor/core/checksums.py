@@ -28,7 +28,10 @@ _MD5SUM_LINE = re.compile(r'^([a-f0-9]{32})\s+\*?(.+)$')
 # video's ".probecache.json", PAD-797) are named too: dot-files are skipped
 # by every walk anyway, but the name says so.
 TRACKING_SIDECARS = frozenset({"callouts.csv", "music_titles.csv",
-                               ".hashcache.json", ".probecache.json"})
+                               ".hashcache.json", ".probecache.json",
+                               ".picsearch.npz",
+                               # core.asset_marks (PAD-2288)
+                               ".asset_marks.json"})
 
 # Top-level folders inside a project that hold generated or staged state rather
 # than card assets: the build output, the hydrate parking lot, and the copies a
@@ -69,13 +72,25 @@ SHARED_GAME_DIR = ".pad_game"
 # tabs.pixel_edit, PAD-1547): the user's own pictures for the card's slots,
 # never slots of their own.
 PIXEL_EDITS_DIR = "Pixel edits"
+# "Split songs" holds the vocals and the music "Split vocals and music" made
+# (core.stem_split, PAD-2286): the user's own sounds for the card's slots,
+# never slots of their own.
+SPLIT_SONGS_DIR = "Split songs"
+# "Voice studio" holds the callouts typed or recorded in the Replace Audio tab
+# (core.voice_takes, PAD-2284): the user's own sounds for the card's slots.
+VOICE_STUDIO_DIR = "Voice studio"
+# "Cut songs" holds the parts of songs "Use part of a song" saved (core.
+# song_cut, PAD-2313): the user's own sounds for the card's slots.
+CUT_SONGS_DIR = "Cut songs"
 # A project kept in source control (core.project_vcs, PAD-2108) holds the
 # tool's own folder at its top: never an asset, never baselined or written.
 VCS_DIRS = frozenset({".git", ".hg", ".svn"})
 NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
                             ".write_cache", SHARED_GAME_DIR, SHARED_PICTURES_DIR, PIXEL_EDITS_DIR,
+                            VOICE_STUDIO_DIR,
                             MUSIC_MODE_FILES_DIR, RANDOM_CLIP_FILES_DIR,
-                            ATTRACT_FILES_DIR, TEAM_FILES_DIR}) | VCS_DIRS
+                            ATTRACT_FILES_DIR, TEAM_FILES_DIR,
+                            SPLIT_SONGS_DIR, CUT_SONGS_DIR}) | VCS_DIRS
 
 def pad_entries_at_root(source_dir, extra=()):
     """Names at the root of *source_dir* that the app put there, not the game:
@@ -122,8 +137,12 @@ def pad_entries_at_root(source_dir, extra=()):
 FINGERPRINT_SKIP_DIRS = frozenset({"logs", "build", ".write_cache"})
 FINGERPRINT_SKIP_FILES = frozenset({".hashcache.json", ".probecache.json",
                                     ".history.log",
+                                    # core.extract_feed's: an Extract's own notes
+                                    ".extracting.json", ".checksums.prev",
                                     # core.team_sync's record of the project's team
-                                    ".team_sync.json"})
+                                    ".team_sync.json",
+                                    # core.asset_marks: a mark changes nothing a build makes
+                                    ".asset_marks.json", ".asset_marks.json.bak"})
 
 
 def is_other_extract(path):
@@ -312,7 +331,7 @@ def hash_files(abs_paths, cancel=None, threads=None):
 
 
 def generate_checksums(folder, log_cb=None, progress_cb=None,
-                       exclude_dirs=None, cancel=None):
+                       exclude_dirs=None, cancel=None, known=None):
     """Walk *folder* and write ``.checksums.md5``.  Returns file count.
 
     Symlinks and unreadable files (broken targets, locked files, OneDrive
@@ -327,8 +346,21 @@ def generate_checksums(folder, log_cb=None, progress_cb=None,
     *cancel* is an optional zero-arg predicate; when it returns True the hashing
     loop stops promptly and returns the partial count, so a cancelled extract
     doesn't grind through hashing a large output before the pipeline notices
-    (the caller re-checks cancel afterwards to report the cancellation).
+    (the caller re-checks cancel afterwards to report the cancellation).  The
+    baseline appears whole or not at all: a cancelled one is not written.
+
+    *known* (PAD-2280, :meth:`core.extract_feed.ExtractFeed.known`, taken from
+    the folder's running feed when not given) maps a rel path to ``(size,
+    mtime_ns, md5, final)`` as the file landed.  One unchanged since is not
+    hashed again.  One that did change is hashed as it is now, unless it was
+    *final*: then the user edited it while the extract was still running, and
+    the md5 it landed with stays its original.
     """
+    from . import extract_feed
+    if known is None:
+        feed = extract_feed.active_feed(folder) or extract_feed.NO_FEED
+        feed.all_listed()
+        known = feed.known() or {}
     cancel = cancel or (lambda: False)
     # Always exclude the .orig snapshot mirror (core.staged_originals) — it is a
     # backup of edited assets, not part of the card, and must never enter the
@@ -337,6 +369,7 @@ def generate_checksums(folder, log_cb=None, progress_cb=None,
     excluded = {d.replace("\\", "/").strip("/")
                 for d in (exclude_dirs or ())}
     excluded.add(ORIG_DIR)
+    excluded.add(extract_feed.PREV_ORIG_DIR)
     # Batch 19: the project's build output and the hydrate parking lot are
     # generated state living INSIDE the project folder — never assets.  A
     # baselined build image would make every re-extract flag a multi-GB
@@ -379,8 +412,26 @@ def generate_checksums(folder, log_cb=None, progress_cb=None,
     skipped = 0
     written = 0
     cache = {}
-    with open(out_path, "w", encoding="utf-8") as out:
-        results = hash_files((abs_path for _rel, abs_path in files), cancel)
+    edited = []                      # mtimes of files the user changed mid-run
+    landed = {}
+    for rel_path, abs_path in files:
+        ent = known.get(rel_path)
+        if ent is None:
+            continue
+        try:
+            st = os.stat(abs_path)
+        except OSError:
+            continue
+        if (st.st_size, st.st_mtime_ns) == tuple(ent[:2]):
+            landed[rel_path] = tuple(ent[:3])
+        elif ent[3]:
+            landed[rel_path] = (None, None, ent[2])
+            edited.append(st.st_mtime)
+    tmp_path = out_path + ".part"
+    with open(tmp_path, "w", encoding="utf-8") as out:
+        hashed = hash_files((abs_path for rel, abs_path in files
+                             if rel not in landed), cancel)
+        results = _in_order(files, landed, hashed, cancel)
         for i, ((rel_path, _abs_path), result) in enumerate(zip(files, results)):
             if isinstance(result, OSError):
                 skipped += 1
@@ -393,11 +444,21 @@ def generate_checksums(folder, log_cb=None, progress_cb=None,
                 continue
             size, mtime_ns, md5 = result
             out.write(f"{rel_path}\t{md5}\n")
-            cache[rel_path] = [size, mtime_ns, md5]
+            if size is not None:     # else: edited since, so not these bytes
+                cache[rel_path] = [size, mtime_ns, md5]
             written += 1
             if progress_cb:
                 progress_cb(i + 1, len(files), rel_path)
-    if cache and not cancel():
+    if cancel():
+        os.remove(tmp_path)
+        return written
+    os.replace(tmp_path, out_path)
+    if edited:
+        # all_changed(quick=True) takes a file no newer than the baseline as
+        # untouched, so the baseline is dated before the first of these edits
+        when = min(edited) - 1
+        os.utime(out_path, (when, when))
+    if cache:
         hashcache.save(folder, cache)
 
     if log_cb:
@@ -407,6 +468,20 @@ def generate_checksums(folder, log_cb=None, progress_cb=None,
         else:
             log_cb(f"Checksums written for {written} file(s).", "success")
     return written
+
+
+def _in_order(files, landed, hashed, cancel):
+    """The hashes for *files*, in their order: the *landed* ones as they are,
+    the rest from the *hashed* generator."""
+    for rel, _abs_path in files:
+        if cancel():
+            return
+        got = landed.get(rel)
+        if got is None:
+            got = next(hashed, None)
+            if got is None:
+                return
+        yield got
 
 
 def read_checksums(folder):
@@ -433,11 +508,21 @@ def read_baseline_any(folder):
     :func:`read_checksums` only parses the tab form; this robust superset
     detects per-line, so a single helper can diff any plugin's folder.  Paths
     are normalised to forward slashes with any leading ``./`` stripped.
+
+    While an Extract is still writing the folder it is what has landed so far
+    (PAD-2280, :mod:`core.extract_feed`).
     """
     path = os.path.join(folder, CHECKSUMS_FILE)
-    baseline = {}
     if not os.path.isfile(path):
-        return baseline
+        from .extract_feed import active_feed
+        feed = active_feed(folder)
+        return feed.baseline() if feed is not None else {}
+    return parse_baseline(path)
+
+
+def parse_baseline(path):
+    """The baseline file *path*, in either flavour, as ``{rel: md5}``."""
+    baseline = {}
     with open(path, "r", encoding="utf-8", errors="replace") as f:
         for line in f:
             line = line.strip()

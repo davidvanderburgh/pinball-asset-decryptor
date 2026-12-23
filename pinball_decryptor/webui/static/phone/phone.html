@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="%LANG%">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#15171a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>PAD</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/p/phone.css">
+</head>
+<body>
+<header><h1 id="title">PAD</h1><p id="modes" hidden></p></header>
+<p id="note" role="status" hidden></p>
+<main id="main" hidden>
+  <section id="scores" hidden></section>
+  <section id="screen" hidden>
+    <h2 id="screen-title"></h2>
+    <img id="picture" alt="" hidden>
+    <p id="screen-note" role="status" hidden></p>
+    <button id="screen-button" type="button"></button>
+    <p id="screen-help" class="help"></p>
+  </section>
+  <section id="buttons" hidden>
+    <h2 id="buttons-title"></h2>
+    <div id="button-row"></div>
+    <p id="buttons-note" role="status" class="help"></p>
+  </section>
+</main>
+<script type="application/json" id="words">%WORDS%</script>
+<script src="/p/phone.js"></script>
+</body>
+</html>

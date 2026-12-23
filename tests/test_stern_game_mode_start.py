@@ -109,6 +109,15 @@ def test_start_with_a_game_in_play(monkeypatch):
     assert tab.state["gms"]["busy"] is False
 
 
+def test_start_waits_while_the_rig_saves_or_loads_its_boot(monkeypatch):
+    """PAD-2289: asked for then, the mode would be saved with the boot (PAD-2281)."""
+    tab = _Tab(["@@busy", "@@busy", "@@modelog 120",
+                "start a mode: Planet X Multiball started (the game's own start, wizard 3, player 1)"])
+    _start(tab, monkeypatch)
+    assert tab.calls == [["startmode", "wizard", "3"]] * 3 + [["modelog", "120"]]
+    assert tab.state["gms"]["text"] == "Planet X Multiball started."
+
+
 def test_start_puts_a_game_in_play_first(monkeypatch):
     tab = _Tab(["@@modelog 50",
                 "start a mode: Planet X Multiball waits for a game in play",

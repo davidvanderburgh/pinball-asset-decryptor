@@ -266,6 +266,7 @@ def test_the_network_tab_opens_follows_and_closes_the_page(tmp_path, monkeypatch
             time.sleep(0.02)
         assert made[0].stopped
         assert w.call('network.open_health')
+        wait(w, lambda s: len(made) > 1)                     # its reader starts on a thread
         w.run(svc.on_hide)                                   # leaving the tab stops it too
         wait(w, lambda s: not s.get('health_open'))
         for _ in range(100):

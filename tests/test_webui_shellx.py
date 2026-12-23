@@ -146,7 +146,7 @@ def test_gear_menu_groups_and_no_top_level_checks(tmp_path):
         shape = [("sep" if it.get("sep") else
                   (it.get("label") + " ▸") if it.get("submenu") is not None
                   else it.get("id")) for it in top]
-        want = ["Updates ▸", "Save automatically ▸", "Logs ▸",
+        want = ["Updates ▸", "Save automatically ▸", "Jobs ▸", "Logs ▸",
                 "AI agents ▸"]
         if sys.platform == "win32":
             want.append("Card images ▸")        # PAD-1514
@@ -1014,3 +1014,10 @@ def test_pad2229_gear_dots_name_their_rows(tmp_path):
     assert ".menu .mi-mark.warn { background: var(--warn); }" in css
     # the gear's own tooltip says what each dot means
     assert "title=${gearTip(dots)}" in shell_js
+    # PAD-2310: with the dot itself, drawn in its colour, not the words "Red dot"
+    assert 'lines.push({ dot: "err", say: ' in shell_js
+    assert 'lines.push({ dot: "warn", say: ' in shell_js
+    assert "Red dot" not in shell_js and "Amber dot" not in shell_js
+    assert 'd.className = "tip-dot " + ln.dot' in ui_js
+    assert ".tip .tip-dot.err { background: var(--err); }" in css
+    assert ".tip .tip-dot.warn { background: var(--warn); }" in css

@@ -26,6 +26,9 @@
 #                                  own start ($ROOT/dump/startmode.go; route rule, wizard, go or block - the port row
 #                                  that names it). Only a run with startmode.on (soundlog.sh) answers; it waits for a
 #                                  game in play and says what happened in mode.log ("start a mode: ...")
+#   tryit.sh startmode sound <request> [<key>]
+#   tryit.sh startmode clip <name> PAD-2289, See it in the game: one of the game's sounds (the recording with that record
+#                                  key, 16 hex digits, when one is given) or clips played now, over the game in play
 #   tryit.sh game                  PAD-1669: put a game in play (a coin, Start, the ball plunged: plunge.py game)
 #   tryit.sh replay <name> <inputs> <seed> <level> <offset> [STEP...]
 #                                  PAD-1669: the video mode <name> plays a recording when it next starts:
@@ -315,9 +318,27 @@ case "$cmd" in
         echo "[tryit] $n.start"
         ;;
     startmode)
-        r=${2:-}; n=${3:-}
-        case "$r" in rule|wizard|go|block) ;; *) die "a mode's route is rule, wizard, go or block, not '$r'" ;; esac
-        case "$n" in ""|*[!0-9]*) die "a mode's number is a number, not '$n'" ;; esac
+        r=${2:-}; n=${3:-}; k=${4:-}
+        case "$r" in rule|wizard|go|block|sound|clip) ;;
+            *) die "a mode's route is rule, wizard, go or block (or sound, clip), not '$r'" ;; esac
+        if [ "$r" = clip ]; then
+            case "$n" in ""|" "*|*[!A-Za-z0-9_.\ /-]*) die "that is not a clip's name: '$n'" ;; esac
+            [ "${#n}" -lt 96 ] || die "a clip's name is under 96 characters"
+        else
+            case "$n" in ""|*[!0-9]*) die "a mode's number is a number, not '$n'" ;; esac
+        fi
+        if [ -n "$k" ]; then
+            [ "$r" = sound ] && [ "${#k}" -eq 16 ] || die "only a sound takes a recording's key, 16 hex digits"
+            case "$k" in *[!0-9A-Fa-f]*) die "a recording's key is 16 hex digits, not '$k'" ;; esac
+            n="$n $k"
+        fi
+        # PAD-2289: not while the boot is being saved or a saved one loaded (watch.sh, PAD-2281): the request would
+        # be saved with it and come back at every later start, or be lost with the game that is replaced
+        warm=$(cat "$PAD_LOGDIR/padwarm.pid" 2>/dev/null)
+        if [ -n "$warm" ] && tr '\0' ' ' < "/proc/$warm/cmdline" 2>/dev/null | grep -q 'watch[.]sh'; then
+            echo "@@busy"
+            exit 4
+        fi
         # where mode.log ends before the request: the app reads the runtime's answer from there (modelog)
         size=$( [ -f "$DUMP/mode.log" ] && wc -c < "$DUMP/mode.log" | tr -d ' ' )
         echo "@@modelog ${size:-0}"
@@ -367,6 +388,23 @@ case "$cmd" in
         size=${size:-0}
         echo "@@modelog $size"
         [ "$size" -gt "$from" ] && head -c "$size" "$DUMP/mode.log" 2>/dev/null | tail -c +$(( from + 1 ))
+        ;;
+    heard)
+        # what the run played since two byte offsets: mode.log (its sound lines) and the video
+        # host's log (the clips the game asked for). No window has to be open for either.
+        # "end" for an offset says only where that log ends now.
+        for f in "$DUMP/mode.log:${2:-0}:modelog" "$PAD_LOGDIR/padvid.log:${3:-0}:cliplog"; do
+            tag=${f##*:}; f=${f%:*}; from=${f##*:}; f=${f%:*}
+            size=$( [ -f "$f" ] && wc -c < "$f" | tr -d ' ' )
+            size=${size:-0}
+            case "$from" in end) from=$size ;; ""|*[!0-9]*) from=0 ;; esac
+            [ "$tag" = cliplog ] && [ "$size" -lt "$from" ] && from=0    # the video host was restarted
+            echo "@@$tag $size"
+            [ "$size" -gt "$from" ] || continue
+            head -c "$size" "$f" 2>/dev/null | tail -c +$(( from + 1 )) \
+                | { if [ "$tag" = cliplog ]; then grep ' serving '; else cat; fi; }
+        done
+        true
         ;;
     stop)
         shift

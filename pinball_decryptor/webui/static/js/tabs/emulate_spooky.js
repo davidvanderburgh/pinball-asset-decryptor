@@ -11,7 +11,7 @@
 
 import { html, PageHead, Card, Button, PathField, Chip, Note, call } from "../core/ui.js";
 import { useNs } from "../core/store.js";
-import { VolumeControl, StateChip, introLines } from "./emulate_jjp_shared.js";
+import { VolumeControl, StateChip, SeeInGame, introLines } from "./emulate_jjp_shared.js";
 import { CacheModal } from "./emulate_ap.js";
 import { MachineReplay } from "./emulate_mreplay.js";
 
@@ -51,6 +51,7 @@ export default function EmulateSpooky() {
         ${s.mreplay ? html`<${MachineReplay} s=${s} ns="emulate_spooky" />` : null}
       </div>
       <div class="stack emu-col">
+        <${SeeInGame} ns="emulate_spooky" s=${s} />
         <${Card} title="Status" extra=${html`<${StateChip} tone=${s.tone} label=${s.state_label} />`}>
           ${s.state_hint ? html`<div class=${"emu-hint " + (s.tone === "warn" ? "warn" : "")}>${s.state_hint}</div>` : null}
           <div class="kv emu-kv">

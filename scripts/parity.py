@@ -90,7 +90,7 @@ def _score_feed(mfr):
     if mfr.key == "stern":
         return bool(mfr.capabilities.modes)
     from pinball_decryptor.plugins import proc_modes
-    if mfr.key in proc_modes.MAKERS:            # American and Dutch Pinball: Spooky's P-ROC feed (PAD-2155)
+    if mfr.key in proc_modes.MAKERS:            # American Pinball and Dutch Pinball share one
         return True
     try:
         return importlib.util.find_spec("pinball_decryptor.plugins.%s.score_feed" % mfr.key) is not None
@@ -119,12 +119,31 @@ def _music_modes(mfr):
     return type(mfr).sound_modes_offer is not Manufacturer.sound_modes_offer
 
 
+def _see_in_game(mfr):
+    """See it in the game (PAD-2289): a sound, clip or picture row whose right-click menu plays it in the
+    running game. It runs in the Emulate tab, so the web app has the check."""
+    from pinball_decryptor.webui import see_in_game
+    return see_in_game.offered(mfr)
+
+
 def _split_battle(mfr):
     """Split Flipper Battle (PAD-2078, PAD-2251): two players share one game, one on each flipper. It runs in
     Stern's mode runtime, on every title with a preset (split_battle.offered)."""
     if mfr.key != "stern":                      # parity: the battle is a mode of Stern's mode runtime
         return False
     return mfr.current_era in ("spike2", "spike3")  # parity: the mode runtime runs on Spike 2 and Spike 3 only
+
+
+def _while_extracting(mfr):
+    """Replace tabs that open while an Extract is still running (PAD-2280, core/extract_feed.py): every
+    maker's pipeline takes the feed, so it is there wherever there is a Replace tab."""
+    c = mfr.capabilities
+    return bool(c.extract and (c.replace_audio or c.replace_video or c.replace_image or c.replace_text))
+
+
+def _warm_start(mfr):
+    from pinball_decryptor.plugins.stern import warm_start
+    return warm_start.offered(mfr)
 
 
 CORE_ROWS = [
@@ -134,10 +153,16 @@ CORE_ROWS = [
     ("Remote buttons", _core("remote_buttons")),
     ("Score feed", _score_feed),
     ("Mode boards", _mode_boards),
+    ("Phone page", _core("phone_page")),
     ("Music modes", _music_modes),
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB
     ("Accessibility", _core("accessibility")),  # PAD-1589 Stern, PAD-1607 Spike 3, PAD-2138 JJP, Spooky, PB
+    ("Sharpen with AI", _core("sharpen")),      # PAD-2290 every maker with Replace Video or Images
+    ("Pick while extracting", _while_extracting),
+    ("Emulator starts without a boot after an edit", _warm_start),   # PAD-2281 Stern Spike 2
+    ("Search by content", _core("picture_search")),      # PAD-2285, every maker with pictures or clips to replace
+    ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
 ]
 
@@ -160,10 +185,15 @@ PORTS = {
 #: rows a few platforms can't take, for a reason found when the feature was ported:
 #: (row, platforms, why). Shown as · with the reason under the table.
 CANT = [
+    ("Pick while extracting", {"Capcom", "DE", "Sega", "Whitestar", "WPC"},
+     "these have no Replace tabs to open while an Extract runs"),
     ("Scenes", {"JJP", "PB", "Pedretti", "DP"},
      "Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, "
      "and Dutch Pinball's screens are Python code and encoded clips, so there is no "
      "layout file to edit (PAD-2160)"),
+    ("See it in the game", {"Spike 1"},
+     "a Spike 1 game's modes can't play a file of your own, and its emulator runs the card as it "
+     "is, without the project's edits"),
 ]
 
 

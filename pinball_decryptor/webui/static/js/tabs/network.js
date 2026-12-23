@@ -714,6 +714,70 @@ function MachineCare({ n }) {
   <//>`;
 }
 
+// PAD-2292: the phone page (webui/phone_host.py): a code to scan, and what the page needs to be of use
+function PhonePage({ n, s }) {
+  const p = n.phone || {};
+  return html`<${Card} cls="net-opt" title="Phone page">
+      <p class="net-does">Scan a code with your phone and it shows this machine. The page comes from this computer, so it
+        works while PAD is open and the phone is on the same network.</p>
+      <${Check} checked=${!!p.on} wrap label="Turn on the phone page" onChange=${(v) => call("network.phone_set", v)}
+        title="Lets a phone on your home network open the page. Off by default. It stays on until you turn it off." />
+      ${p.on && p.code ? html`<div class="net-phone">
+        <svg class="net-qr" viewBox=${`0 0 ${p.code.size} ${p.code.size}`} role="img" aria-label="The code to scan"
+          shape-rendering="crispEdges"><rect width=${p.code.size} height=${p.code.size} fill="#fff" />
+          <path d=${p.code.path} fill="#000" /></svg>
+        <div class="net-phone-side">
+          <b>Point your phone's camera at the code</b>
+          <span class="mono small net-phone-link">${p.link}</span>
+          <div class="row">
+            <${Button} onClick=${() => call("network.phone_copy")}>Copy the link<//>
+            <${Button} title="Makes a new code and link. Phones that used the old one have to scan again."
+              onClick=${() => call("network.phone_new_code")}>New code<//>
+          </div>
+          <span class=${cx("small", !p.phones && "muted")} role="status">${!p.phones ? "No phone has the page open"
+            : p.phones === 1 ? "1 phone has the page open" : `${p.phones} phones have the page open`}</span>
+          ${(p.addresses || []).length > 1 ? html`<div class="net-field"><span class="lbl">This computer's address</span>
+            <${Select} value=${p.address} options=${p.addresses} onChange=${(v) => call("network.phone_address", v)}
+              title="Pick another one if your phone can't open the page." /></div>` : null}
+        </div>
+      </div>` : null}
+      ${p.on ? html`<${Said} text=${p.why} kind="err" />` : null}
+      ${p.on && p.firewall ? html`<${Said} text=${p.firewall} kind="err" />
+        ${p.can_open ? html`<div class="row"><${Button} kind="primary" busy=${p.opening} disabled=${p.opening}
+          onClick=${() => call("network.phone_firewall")}>Let phones in…<//></div>` : null}` : null}
+      <span class="small muted">Anyone with the code can see the page and press the buttons while they are on your
+        network, so share it like a key.</span>
+    <//>
+    <${PhoneNeeds} n=${n} s=${s} p=${p} />`;
+}
+
+function PhoneNeeds({ n, s, p }) {
+  const here = p.scores_to || "", parts = p.parts || {};
+  const ours = /^http:\/\/[0-9.]+:8765\/scores$/.test(s.feed_url || "");
+  const set = !!here && s.feed_on && s.feed_live && s.feed_url === here;
+  const can = !!(s.feed_shown && (n.project || s.feed_modes));
+  const goes = s.feed_modes ? "It goes on the machine the next time you send this game's modes."
+    : "It goes on the card the next time you write it.";
+  return html`<${Card} cls="net-opt" title="What the page shows">
+    <div class="lbl">Scores</div>
+    <p class="net-does">The machine sends its scores to this computer during a game, and the page shows them.</p>
+    ${set ? html`<${Said} text="The score feed is set to send to this computer." kind="ok" />
+        <span class="small muted">${goes}</span>`
+      : !s.feed_shown ? html`<${Said} text="This game has no score feed yet, so the page shows no scores." kind="" />`
+      : !can ? html`<${Said} text="Open this game's project first. The setting is saved with it." kind="" />`
+      : html`${s.feed_on && ours && here && s.feed_url !== here ? html`<${Said} kind="err"
+            text="This computer's address has changed since the score feed was set, so no scores arrive." />` : null}
+        <div class="row"><${Button} disabled=${!here || n.running} onClick=${() => call("network.phone_scores")}
+          title="Turns on the score feed, during the game too, with this computer's address.">Send scores here<//>
+          <span class="small muted">${here ? goes : "Turn on the phone page first."}</span></div>`}
+    ${parts.screen || parts.buttons ? html`<div class="lbl">${parts.screen ? "Screen and buttons" : "Buttons"}</div>
+      ${n.address ? null : html`<p class="net-does">Find your machine on the Remote access page first.</p>`}
+      <p class="net-does">${parts.screen
+        ? "The page shows the machine's own screen when you ask for it. The buttons need Remote buttons on the card, and they work with the coin door open."
+        : "The buttons need Remote buttons on the card, and they work with the coin door open."}</p>` : null}
+  <//>`;
+}
+
 // ---------------------------------------------------------------- the tab and its pages (PAD-2273: "too many things on one
 // page ... split into sub-menus like this"). webui/tabs/network.py _subs says which a maker has.
 const SUB_DOES = {
@@ -721,6 +785,7 @@ const SUB_DOES = {
   wifi: "Joins your Wi-Fi at the first try, and on 5 GHz with the right adapter.",
   remote: "Lets this computer reach the machine over your network, and sends it your changes.",
   screen: "Shows what is on the machine's own screen right now.",
+  phone: "The scores, the machine's screen and its buttons on a phone in your home.",
   care: "How the machine is doing, its logs, its recorded games, and its settings and high scores kept safe.",
 };
 const SETTINGS = ["feed", "wifi"];          // saved and put on with the card; the rest is done over the network
@@ -741,6 +806,7 @@ const SUB_HEAD = {
     ? "Reach the machine from this computer and send it your changes. Set it up once, with an install."
     : "Reach the machine from this computer and send it your changes. Set it up once, on the card."],
   screen: ["Machine screen", () => "The machine's screen on this computer, over your network. It needs remote access on the machine's card."],
+  phone: ["Phone page", () => "A page for your phone with your machine on it. It works on your home network only."],
   care: ["Machine care", () => "Look after the machine from this computer, over your network. It needs remote access on the machine."],
 };
 
@@ -786,6 +852,7 @@ export default function NetworkTab() {
         : sub === "remote" ? html`<${RemoteAccess} n=${n} /><${SendToMachine} n=${n} />`
         : sub === "screen" ? html`<${MachineScreen} n=${n} />
             ${n.buttons_offered ? html`<${RemoteButtonsOption} n=${n} />` : null}`
+        : sub === "phone" ? html`<${PhonePage} n=${n} s=${s} />`
         : html`${byInstall(n) ? null : html`<${HealthCard} n=${n} />`}<${MachineCare} n=${n} />`}
     </div>`}
     ${n.health_open && !n.health_inline ? html`<${MachineHealth} n=${n} />` : null}

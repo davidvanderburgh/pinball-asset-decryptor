@@ -272,8 +272,10 @@ def _webm(src, dst, log, args=None):
     from ...core.video_mode import sound as SND
     ff = SND._ffmpeg()
     try:
+        from ...core.video import theora_args
+        args = args or CLIP_FORMATS["unity"][1]
         from ...core.hidden_data import with_clean_args       # Simon (2026-12-04): no hidden personal data
-        r = subprocess.run(with_clean_args([ff, "-y", "-v", "error", "-i", src, "-an"] + (args or CLIP_FORMATS["unity"][1]) + [dst]),
+        r = subprocess.run(with_clean_args([ff, "-y", "-v", "error", "-i", src, "-an"] + args + theora_args(ff, args) + [dst]),
                            capture_output=True, timeout=600,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if r.returncode == 0 and os.path.isfile(dst) and os.path.getsize(dst) > 0:
@@ -373,7 +375,8 @@ def build(label, slug, force=False, log=None):
             fn = "%s.v%d.%s" % (slug, i, ext)
             with open(src, "rb") as f:
                 sig = hashlib.sha1(f.read()).hexdigest()[:16]
-            cache = os.path.join(stamp_dir, "clips", "%s.%s.%s" % (sig, i, ext))
+            # ".2": an ogv kept before PAD-2289 may be a damaged one (theora_encoder_broken)
+            cache = os.path.join(stamp_dir, "clips", "%s.%s%s.%s" % (sig, i, ".2" if ext == "ogv" else "", ext))
             os.makedirs(os.path.dirname(cache), exist_ok=True)
             if os.path.isfile(cache) or _webm(src, cache, say, cargs):
                 shutil.copyfile(cache, os.path.join(root, fn))

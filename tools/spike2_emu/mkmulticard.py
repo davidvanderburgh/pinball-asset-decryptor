@@ -3176,17 +3176,60 @@ def dd_range(src, soff, out, doff, length, label="", meter=None):
     return dt
 
 
-def md5_range(path, off, length):
-    h = hashlib.md5()
-    with open(path, "rb") as f:
-        f.seek(off)
-        left = length
-        while left:
-            b = f.read(min(CHUNK, left))
+#: PAD-2327: how :func:`read_range` reads: a card on a Windows drive answers several reads at once in
+#: a quarter of the time it takes over them one by one (336 MB: 0.8 s, not 2 to 7)
+RANGE_READ = 1 << 20
+RANGE_READERS = 4
+
+
+def read_range(path, off, length):
+    """Yield the bytes of [off, off+length) of *path* in order, RANGE_READ at a time, read a few pieces ahead.
+    A file that ends early ends the pieces early (the last may be short)."""
+    from concurrent.futures import ThreadPoolExecutor
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+
+    def piece(at):
+        want, got = min(RANGE_READ, off + length - at), []
+        while want:
+            b = os.pread(fd, want, at)
             if not b:
                 break
-            h.update(b)
-            left -= len(b)
+            got.append(b)
+            at += len(b)
+            want -= len(b)
+        return got[0] if len(got) == 1 else b"".join(got)
+
+    try:
+        if not hasattr(os, "pread"):                       # Windows' own Python: one read after another
+            os.lseek(fd, off, os.SEEK_SET)
+            left = length
+            while left:
+                b = os.read(fd, min(RANGE_READ, left))
+                if not b:
+                    return
+                yield b
+                left -= len(b)
+            return
+        with ThreadPoolExecutor(RANGE_READERS) as pool:
+            ahead, at, end = [], off, off + length
+            while at < end or ahead:
+                while at < end and len(ahead) < 2 * RANGE_READERS:
+                    ahead.append((min(RANGE_READ, end - at), pool.submit(piece, at)))
+                    at += RANGE_READ
+                want, job = ahead.pop(0)
+                b = job.result()
+                if b:
+                    yield b
+                if len(b) < want:
+                    return
+    finally:
+        os.close(fd)
+
+
+def md5_range(path, off, length):
+    h = hashlib.md5()
+    for b in read_range(path, off, length):
+        h.update(b)
     return h.hexdigest()
 
 

@@ -653,15 +653,27 @@ def bank_header(size, md_off, count, nfrag=0, stride=DEFAULT_STRIDE):
     return bytes(h)
 
 
-def write_bank(path, directory, places, scaffold, emu, stride=DEFAULT_STRIDE):
+def write_bank(path, directory, places, scaffold, emu, stride=DEFAULT_STRIDE, behind=None):
     """Write the bank file: the header, each body's zero pad and its scaffold
     (*scaffold* ``{new_idx: bytes}``, real card audio repeated to fill -- the
     encoder overwrites it, but the chain derive runs over these bytes first and
     a degenerate body gives a degenerate chain), then the directory packed
     under the firmware's cipher (*emu*, a booted emulator on the card's
     program).  The fragment table and the descriptor block are left zero for
-    :func:`write_tables`.  Returns the file size."""
+    :func:`write_tables`.  Returns the file size.  PAD-2327: with *behind*
+    (:class:`...core.side_by_side.Behind`) the file itself is written there, and is
+    whole once that is left."""
     tail = MD.write_directory(directory, emu)[directory.md_off]
+    size = directory.md_off + len(tail)
+    if behind is None:
+        _write_bank_file(path, directory, places, scaffold, stride, tail)
+    else:
+        behind.run(_write_bank_file, path, directory, places, scaffold, stride, tail)
+    return size
+
+
+def _write_bank_file(path, directory, places, scaffold, stride, tail):
+    """The file of :func:`write_bank`, its packed directory *tail* made."""
     size = directory.md_off + len(tail)
     with open(path, "wb") as f:
         f.write(bank_header(size, directory.md_off, directory.count, len(places), stride))
@@ -675,7 +687,6 @@ def write_bank(path, directory, places, scaffold, emu, stride=DEFAULT_STRIDE):
         f.write(tail)
     if os.path.getsize(path) != size:
         raise SoundBankError("the bank came to %d bytes, not %d" % (os.path.getsize(path), size))
-    return size
 
 
 def write_tables(path, places, descs, vf2, ks_of, stride=DEFAULT_STRIDE, desc_slot=DESC_SLOT):

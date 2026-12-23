@@ -272,20 +272,19 @@ _PIECE = 64 << 10
 
 def _copy_part(card, off, length, dest):
     """Copy p2 of *card* to the file *dest* (its empty pieces left as holes); the digest of every piece."""
-    marks, empty = [], bytes(_PIECE)
-    with open(card, "rb") as src, open(dest, "wb") as dst:
-        src.seek(off)
+    marks, empty, at = [], bytes(_PIECE), 0
+    with open(dest, "wb") as dst:
         dst.truncate(length)
-        left = length
-        while left:
-            b = src.read(min(_PIECE, left))
-            if not b:
-                raise OSError("the card ends inside p2")
-            if b != empty[:len(b)]:
-                dst.seek(length - left)
-                dst.write(b)
-            marks.append(hashlib.blake2b(b, digest_size=16).digest())
-            left -= len(b)
+        for big in mk.read_range(card, off, length):       # whole _PIECEs: read_range's are a multiple of them
+            for i in range(0, len(big), _PIECE):
+                b = big[i:i + _PIECE]
+                if b != empty[:len(b)]:
+                    dst.seek(at + i)
+                    dst.write(b)
+                marks.append(hashlib.blake2b(b, digest_size=16).digest())
+            at += len(big)
+    if at != length:
+        raise OSError("the card ends inside p2")
     return marks
 
 

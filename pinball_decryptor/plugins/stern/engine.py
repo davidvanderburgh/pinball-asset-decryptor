@@ -8535,6 +8535,9 @@ def _compute_sidx_writes(reader, disk_f, img_node, audio_patches, music_patches,
                 blob = f.read()
             modified[p] = sidx.digests(blob)
             resized[p] = len(blob)
+    sidx.digests_ahead(
+        [_lp(staged) for ib, staged in (grown_files or {}).items()
+         if ipath.get(ib)] + [_lp(staged) for _rel, staged in whole_files or ()])
     for ib, staged in (grown_files or {}).items():
         p = ipath.get(ib)
         if p:
@@ -8940,6 +8943,13 @@ def _unsized_bytes(assets_dir, mode_list, code_list, radimg_edits, variants=None
     at random (:func:`.clip_variants.size_bound`).  Each is an upper bound,
     so a build that passes has room for them."""
     from . import clip_variants as _CV
+    from ...core import video as _video
+    if code_list:
+        from . import mode_project as _MP
+        _video.probe_ahead(
+            [os.path.join(_MP.mode_folder(assets_dir, slug), f)
+             for slug, spec in code_list if hasattr(spec, "clip_list")
+             for _cue, f in spec.clip_list() if f])
     total = _CV.jukebox_size_bound(assets_dir)     # PAD-685: the jukebox's intro videos
     if variants:
         total += _CV.size_bound(assets_dir, variants)
@@ -13235,9 +13245,18 @@ def _whole_digests(whole, assets_dir, scratch):
     """``{key: (digest, size)}`` for :func:`_whole_jobs`' sources — taken
     BEFORE the copies run, since a scratch source is gone afterwards.  An
     unreadable source maps to ``None``."""
+    from ...core import side_by_side
     out = {}
-    for key, _off, _rel, src, _kind in whole:
-        d = _source_digest(assets_dir, src, scratch)
+    whole = list(whole)
+    if not whole:
+        return out
+    # the first alone, since it is what loads the project's hash cache; the
+    # rest side by side (PAD-2327)
+    took = [_source_digest(assets_dir, whole[0][3], scratch)]
+    took += side_by_side.each(
+        lambda job: _source_digest(assets_dir, job[3], scratch), whole[1:],
+        name="whole-digests")
+    for (key, _off, _rel, src, _kind), d in zip(whole, took):
         try:
             size = os.path.getsize(_lp(src))
         except OSError:
@@ -18507,6 +18526,10 @@ def _build_scope(fn):
     return build
 
 
+class _CopyStopped(Exception):
+    """The background card copy was told to stop: its build is not going on."""
+
+
 @_build_scope
 def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 cancel=None, label=None, update=None, allow_empty=False,
@@ -18644,6 +18667,8 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
     # refused leaves the file at the output and its record as they were, and
     # is refused in a second rather than after the whole card was copied.
     copy_err = []
+    copy_stop = threading.Event()
+    grown, grow_err = [], []                # what _expand_card said, or raised
     # PLAN-progress-bar.md PR 3: how far the background copy is, for the
     # wait at its end (bytes of the original covered) - in a build with a
     # progress plan only (decided here: the copy runs on a thread of its own)
@@ -18660,11 +18685,44 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
         try:
             from ...core import sparse_card
             sparse_card.sparse_copy(
-                _lp(original_path), _lp(output_path),
+                _lp(original_path), _lp(output_path), cancel=_copy_going,
                 **({"progress": lambda d, t: copy_at.update(d=d, t=t)}
                    if copy_counted else {}))
+        except _CopyStopped:                # the build gave up on it
+            return
         except BaseException as e:          # surfaced to the caller after join
             copy_err.append(e)
+            return
+        # PAD-2327: the card is made its new size here too, while the edits
+        # are still being worked out.  The edits go in afterwards: growing
+        # moves none of the blocks they were placed by (_expand_card checks).
+        if grow_to and not shrink:
+            copy_at["growing"] = True
+            try:
+                grown.append(_expand_card(
+                    original_path, output_path, parts, grow_to,
+                    lambda *a, **k: None if copy_stop.is_set() else log(*a, **k),
+                    lambda: copy_stop.is_set() or bool(cancel and cancel())))
+            except BaseException as e:
+                grow_err.append(e)
+
+    def _copy_going():
+        if copy_stop.is_set():
+            raise _CopyStopped()
+
+    def _drop_copy():
+        # nothing will come of this build: stop the copy where it is
+        if copier is not None:
+            copy_stop.set()
+            copier.join()
+            _discard_output(output_path)
+
+    def _copy_grown():
+        # after the join: whether the card is its new size (False: the user
+        # cancelled while it was made that)
+        if grow_err:
+            raise grow_err[0]               # _expand_card discarded the output
+        return not grown or grown[0]
 
     def _start_copy():
         # The stub record goes down first: from here on the file at the
@@ -18736,9 +18794,7 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 copier.join()
                 if not copy_err:
                     # the original, at the SD card size this build is for
-                    if grow_to and not shrink and not _expand_card(
-                            original_path, output_path, parts, grow_to, log,
-                            cancel):
+                    if not _copy_grown():
                         return (0, 0, 0, 0), None, None
                     if (shrink or fit) and not _shrink_card(
                             original_path, output_path, grow_to, log, cancel,
@@ -18768,19 +18824,13 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                                _no_modes_why(assets_dir)),
                             "success")
                     return (0, 0, 0, 0), None, None
-            if copier is not None:
-                copier.join()               # let the copy finish before unlinking
-                _discard_output(output_path)
+            _drop_copy()
             raise
         except BaseException:
-            if copier is not None:
-                copier.join()               # let the copy finish before unlinking
-                _discard_output(output_path)
+            _drop_copy()
             raise
         if writes is None:                  # cancelled mid-compute
-            if copier is not None:
-                copier.join()
-                _discard_output(output_path)
+            _drop_copy()
             return (0, 0, 0, 0), None, None
         # a build the pre-flight didn't measure starts its copy here
         budget.clear()
@@ -18845,6 +18895,8 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 copier.join(0.5)
                 if planned and copy_at.get("t"):
                     progress(copy_at["d"], copy_at["t"],
+                             "Making the card a %s card" % _cs.words(grow_to)
+                             if copy_at.get("growing") else
                              "Copying the card: %d of %d MB"
                              % (copy_at["d"] >> 20, copy_at["t"] >> 20))
             _stage_done(log, "waiting for the card-image copy to finish (the "
@@ -18857,6 +18909,8 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 raise OSError("Could not copy the card image to the build's "
                               "destination:\n\n    %s\n\n%s"
                               % (output_path, copy_err[0])) from copy_err[0]
+            if not _copy_grown():
+                return (0, 0, 0, 0), None, None     # cancelled
             _log_copy_on_disk(output_path, log)
 
         whole_record, complete = {}, True
@@ -18898,10 +18952,7 @@ def write_image(original_path, assets_dir, output_path, log=None, progress=None,
                 out.flush()
                 os.fsync(out.fileno())
             _stage_done(log, "writing the patched bytes into the image", t0)
-            _step("expand")
-            if grow_to and not shrink and not _expand_card(
-                    original_path, output_path, parts, grow_to, log, cancel):
-                return (0, 0, 0, 0), None, None     # cancelled
+            _step("expand")                 # done beside the edits (_bg_copy)
             _step("copy_in")
             # Grow the files that outgrew their slots (oversized videos kept at
             # full quality, and the rebuilt firmware when a blip-free build is
@@ -29401,6 +29452,7 @@ def _build_sound_banks(gr_path, img_path, params, sites, plan, used, loop_idx, g
     <request> <sid>`` for a call).  Returns ``{}`` (nothing of a bank sound's
     is re-pointed in ``image.bin``).  *carried* ``{idx: wav}`` are the card's own longer
     sounds grown again (PAD-855): each is matched to its own file, as in ``image.bin``."""
+    from ...core import side_by_side as _side_by_side
     from . import bank_build as BB
     from . import mode_write as _MW
     from .spike2 import soundbank as SB
@@ -29429,26 +29481,28 @@ def _build_sound_banks(gr_path, img_path, params, sites, plan, used, loop_idx, g
     emu = Spike2Emu(gr_path, img_path)
     try:
         emu.boot()
-        for cat, edits in plan.banks:
-            # PAD-608: a fragment more for each further sound id that plays a music
-            # mode's file (the first plays the record's own)
-            aliases = [e.idx for e in edits for _f in plan.sm_frags.get(e.idx, ())[1:]]
-            sm_alias_n[cat] = len(aliases)
-            # PAD-779: and for each further sound id that plays a song in parts
-            seq_al = [h for g in plan.seqs.get(cat, ()) for _s, h in BB.seq_fragments(g)[1]]
-            seq_alias_n[cat] = len(seq_al)
-            # PAD-791: and for each further (mode, sound id) that plays a music mode's file in
-            # parts, from the record its descriptor opens with
-            mseq_al = [h for g in plan.sm_seqs.get(cat, ())
-                       for _n, h in BB.mode_seq_fragments(g)[1]]
-            path, places = BB.stage_bank(gr_path, img_path, work, byidx, edits, cat, log,
-                                         emu=emu, aliases=aliases + seq_al + mseq_al,
-                                         desc_slot=_seq_desc_slot(
-                                             list(plan.seqs.get(cat, ()))
-                                             + list(plan.sm_seqs.get(cat, ()))),
-                                         mapped=len(seq_al))
-            plan.files.append((cat, path))
-            plan.rows[cat] = (places, None)
+        # PAD-2327: each bank's file is written while the next is worked out
+        with _side_by_side.Behind(name="bank-write") as behind:
+            for cat, edits in plan.banks:
+                # PAD-608: a fragment more for each further sound id that plays a music
+                # mode's file (the first plays the record's own)
+                aliases = [e.idx for e in edits for _f in plan.sm_frags.get(e.idx, ())[1:]]
+                sm_alias_n[cat] = len(aliases)
+                # PAD-779: and for each further sound id that plays a song in parts
+                seq_al = [h for g in plan.seqs.get(cat, ()) for _s, h in BB.seq_fragments(g)[1]]
+                seq_alias_n[cat] = len(seq_al)
+                # PAD-791: and for each further (mode, sound id) that plays a music mode's file in
+                # parts, from the record its descriptor opens with
+                mseq_al = [h for g in plan.sm_seqs.get(cat, ())
+                           for _n, h in BB.mode_seq_fragments(g)[1]]
+                path, places = BB.stage_bank(gr_path, img_path, work, byidx, edits, cat, log,
+                                             emu=emu, aliases=aliases + seq_al + mseq_al,
+                                             desc_slot=_seq_desc_slot(
+                                                 list(plan.seqs.get(cat, ()))
+                                                 + list(plan.sm_seqs.get(cat, ()))),
+                                             mapped=len(seq_al), behind=behind)
+                plan.files.append((cat, path))
+                plan.rows[cat] = (places, None)
         # PAD-779: the game's own records a song in parts is copied with, decoded off
         # image.bin to be encoded into the bank along its chain as the rest are
         todo = sorted(j for j, w in plan.wavs.items() if w is None)

@@ -200,3 +200,46 @@ pictures and no answers from the program.
 | Jersey Jack, Pinball Brothers | Already skips a mode that has not changed | None needed |
 | Spooky | Already keeps its video modes, clips and sounds; the older games' code is written without a compiler | None needed |
 | American Pinball, Barrels of Fun, Dutch Pinball | The Write has no modes step | None |
+
+## A fresh Spike 2 card now (PAD-2327)
+
+A first build, or one the update path cannot take, copies the whole stock card
+and then puts every edit in. Heisei (22 modes, a 32 GB card), on the C: drive:
+
+| Build | Before | After |
+|---|---|---|
+| Fresh card, one run straight after the other on a worn drive | 195 s | 132 s |
+| Fresh card, rested drive | 160 s | 87 s |
+| First build after an app update, card updated in place | 78 s | 52 s |
+
+The spread is the drive. It was 97% full, and after a few 17 GB builds in a
+row its fast part is used up. Compare runs made close together, or let the
+drive rest between them. The 87 s is one run.
+
+What changed:
+
+- **The copy goes around the file cache.** `core/sparse_card.py` reads and
+  writes with Windows' own caching off, several pieces at once, and skips the
+  holes as before. The large new files go onto the card the same way
+  (`direct_put`). A drive that refuses this gets the old copy.
+  `PAD_COPY_DIRECT=0` always uses the old copy.
+- **The card grows while the edits are made.** The thread that copies the card
+  also grows its games partition. A build that fails or is stopped now stops
+  its copy at once.
+- **The system partition's disk tools run on a local copy.** They made
+  thousands of small reads over the slow bridge between Windows and Linux.
+  Now the partition is copied to the Linux disk, changed and checked there,
+  and only the pieces that changed are written back. Every check stayed.
+- **Files no longer wait for each other.** Sound banks are written while the
+  next one is made, and clips and digests are read a few at a time
+  (`core/side_by_side.py`).
+- **A Wi-Fi setting that cannot work is refused before the copy starts.**
+
+The card is the same: old and new code gave the same bytes in the games
+partition. In the system partition five 4 KB blocks differ, all clock times
+and random ids, and two builds by the same code differ in the same five.
+
+### Other platforms
+
+Stern Spike 3 already copies only the used parts of its card, and this ticket did
+not change or time any other platform's build.

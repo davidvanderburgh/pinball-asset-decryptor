@@ -662,7 +662,8 @@ HELP_CONTENT = {
             "folder of yours for the clip with its name: a whole set in one go.",
             "- Names pair whatever the file type or capitals (.mp4 for a .mov clip "
             "pairs); each is converted to suit its slot when you build. A clip set to "
-            "go on as-is that comes back as another file type is set to convert.\n"
+            "go on as-is stays that way when the file suits it, and is set to convert "
+            "when it doesn't.\n"
             "- Subfolders count. When two slots share a name, put the file under a "
             "folder named like its slot's.\n"
             "- The log names files left out: named like no slot, like several, or "
@@ -730,13 +731,14 @@ HELP_CONTENT = {
             "| Re-encode | the picture is converted: slow, and the only one that costs "
             "quality |\n"
             "| As-is ⚠ audio | adds a soundtrack the machine will play: strip it first |\n"
-            "| ✗ needs .mov | the build would refuse the container |\n"
-            "| ✗ wrong format | goes on, but plays sound over a black picture |",
+            "| ✗ needs .mov | another kind of file, whatever its name: the build refuses it |\n"
+            "| ✗ wrong format | the machine can't play this video |",
             "### Use my files as-is\n"
             "One checkbox for EVERY pick; flip it any time and Convert re-answers, no "
             "re-picking.\n\n"
             "- **On:** files are copied in byte for byte and must be game-ready. The ✗ "
-            "answers show only then.\n"
+            "answers show only then. An .mp4 can go in a .mov slot, and a .mov in an "
+            ".mp4 slot.\n"
             "- **Off:** anything not a match is converted to suit the slot, still at "
             "full size.",
         ]),

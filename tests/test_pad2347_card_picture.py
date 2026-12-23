@@ -12,7 +12,7 @@ import pytest
 
 from pinball_decryptor.core import elevated_flash as ef
 from pinball_decryptor.core import rawdevice as rd
-from pinball_decryptor.core.card_map import CardMap
+from pinball_decryptor.core.card_map import CELLS, CardMap
 from pinball_decryptor.webui.window import WebWindow
 from tests.test_flash_card_read_errors import _menu_case
 from tests.test_flash_rewrite_changed import _CH, _N, _case, _poke
@@ -81,7 +81,7 @@ def test_free_space_there_already_and_a_cell_that_is_partly_new():
 
 
 def test_a_card_smaller_than_the_picture_and_odd_sizes_come_out_whole():
-    for size in (1, 7, 239, 240, 241, 999_983, 31_914_983_424):
+    for size in (1, 7, 167, 168, 169, 999_983, 31_914_983_424):
         m = CardMap(size)
         step = max(1, size // 37)
         for at in range(0, size, step):
@@ -141,8 +141,9 @@ def test_a_rewrite_shows_what_was_there_already(tmp_path):
     rd.flash_image_to_device(img, card, progress=rec.bar, on_card=rec.card)
     wrote = [c for c in rec.cards if c["phase"] == "write"][-1]["cells"]
     n = len(wrote)
-    assert wrote[17 * n // _N:18 * n // _N] == "w" * (n // _N)
-    assert wrote.count("w") == n // _N and wrote.count("t") == n - n // _N
+    new = range(17 * n // _N, -(-18 * n // _N))     # every cell the changed chunk reaches into
+    assert [i for i, c in enumerate(wrote) if c == "w"] == list(new)
+    assert wrote.count("t") == n - len(new)
     assert set(rec.cards[-1]["cells"]) == {"T", "W"}
     _in_step(rec, n, "write", "wt")
 
@@ -253,7 +254,7 @@ def test_a_jjp_ssd_fills_with_its_percent(tmp_path):
         return rec.cards
     got = cards()
     filled = [c["cells"].count("w") for c in got]
-    assert filled[0] == 0 and 83 in filled and filled[-1] == 240
+    assert filled[0] == 0 and 58 in filled and filled[-1] == CELLS
     assert got[-1]["phase"] == "check"
     assert cards(menu_only=True) == []             # one unknown part of the disk: no picture rather than a wrong one
 
@@ -337,7 +338,18 @@ def test_the_lit_dots_follow_the_work():
         c("check", "W".repeat(13) + "w".repeat(17), 12), c("done", "WWWW", 3)]));"""
     out = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
-    assert json.loads(out.stdout) == [[0, 0], [-1, -1], [-1, -1], [10, 19], [-1, -1]]
+    assert json.loads(out.stdout) == [[0, 0], [-1, -1], [-1, -1], [12, 23], [-1, -1]]
+
+
+def test_the_card_has_the_shape_of_an_sd_card():
+    """32 x 24 mm, on its side; and the dots fill it, with no short last column."""
+    css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
+    w, h = map(int, re.search(r"\.cardpic-body \{[^}]*?width: (\d+)px; height: (\d+)px", css).groups())
+    assert w * 24 == h * 32
+    rows = int(re.search(r"ROWS = (\d+)", (STATIC / "js" / "core" / "cardpicture.js").read_text(encoding="utf-8"))[1])
+    assert "repeat(%d, 3px)" % rows in css and CELLS % rows == 0
+    cols = CELLS // rows
+    assert cols * 4 - 1 + 6 + 5 + 7 + 11 == w and rows * 4 - 1 + 6 + 10 == h
 
 
 def test_nothing_lights_or_flashes_when_motion_is_off():

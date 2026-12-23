@@ -14,7 +14,7 @@ always the whole picture, not a change to it: the elevated helper's progress fil
 
 import bisect
 
-CELLS = 240
+CELLS = 168             # 14 columns of 12 on the page (cardpicture.js ROWS)
 FREE, WAITING, WRITTEN, THERE = ".", "-", "w", "t"
 _CHECKED = {WRITTEN: "W", THERE: "T"}
 

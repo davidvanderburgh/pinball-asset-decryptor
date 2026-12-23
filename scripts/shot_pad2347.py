@@ -172,7 +172,7 @@ def main():
         for what in a.only.split(","):
             page.evaluate("window.__moved = { at: 0, flash: 0, anim: 0 }")
             box = page.locator(".logbar").bounding_box()
-            clip = {"x": box["x"], "y": 800 - 112, "width": min(box["width"], 900), "height": 112}    # it grows upwards
+            clip = {"x": box["x"], "y": 800 - 122, "width": min(box["width"], 900), "height": 122}    # it grows upwards
             with open(os.path.join(scratch, "go.tmp"), "w") as f:
                 f.write(what)
             os.replace(os.path.join(scratch, "go.tmp"), os.path.join(scratch, "go"))

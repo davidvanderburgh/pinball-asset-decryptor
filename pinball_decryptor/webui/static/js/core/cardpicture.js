@@ -5,7 +5,7 @@
 import { html, useEffect, useRef, useState, cx } from "./ui.js";
 import { dur, still } from "./motion.js";
 
-export const ROWS = 10;
+export const ROWS = 12;         // 14 columns of 12: card_map.CELLS dots, in a card with an SD card's 32 x 24 mm shape
 const DOT = { ".": "free", "-": "todo", w: "new", t: "had", W: "new ok", T: "had ok" };
 
 const TITLES = {

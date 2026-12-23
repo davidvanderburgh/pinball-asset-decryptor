@@ -385,7 +385,13 @@ html.bph-760 .modes-list-bd { max-height: 300px; }
 .bk-x:hover:not(:disabled) { background: rgba(0,0,0,.4); }
 .bk-x:disabled { opacity: .35; cursor: default; }
 .bk-dup { display: inline-flex; align-items: center; justify-content: center; }   /* PAD-2306 */
-.bk-dup svg { width: 13px; height: 13px; }
+.bk-dup svg, .bk-pen svg { width: 13px; height: 13px; }
+/* PAD-2404: the pen, lit when the block has a comment, and the box it opens */
+.bk-pen { display: inline-flex; align-items: center; justify-content: center; }
+.bk-pen.on, .bk-pen.on:hover:not(:disabled), .rc-card .bk-pen.on, .rc-card .bk-pen.on:hover:not(:disabled) { background: #fff; color: #1b1b1f; }
+.bk-comment { width: 340px; padding: 10px; }
+.bk-comment textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 84px; }
+.bk-comment .row { margin-top: 8px; gap: 6px; align-items: center; }
 /* PAD-2223: a checker warning on its own row */
 .bk-warn-icon { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; border-radius: 5px;
   background: #ffb000; color: #1a1200; cursor: help; flex: none; }

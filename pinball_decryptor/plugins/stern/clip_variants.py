@@ -830,18 +830,22 @@ def size_bound(project, variants=None, probe=None, rate=None):
     ``path -> VideoInfo`` and *rate* ``path -> bits/s`` are injectable for tests."""
     from ...core import staged_changes, staged_originals
     from ...core import video_slots as VS
-    if probe is None:
-        from ...core.video import detect_video_info as probe
-    rate = rate or VS._clip_bitrate
     variants = load(project) if variants is None else clean(variants)
     if not variants:
         return 0
+    stock = {}
+    for rel in variants:
+        stock[rel] = staged_originals.snapshot_path(project, rel) or ""
+        if not os.path.isfile(stock[rel]):
+            stock[rel] = os.path.join(project, *rel.split("/"))
+    if probe is None:
+        from ...core.video import detect_video_info as probe, probe_ahead
+        probe_ahead(list(stock.values()) + [f for fs in variants.values() for f in fs])
+    rate = rate or VS._clip_bitrate
     best = bool(staged_changes.load(project).get("video_best_quality"))
     total = 0
     for rel, files in variants.items():
-        pristine = staged_originals.snapshot_path(project, rel) or ""
-        if not os.path.isfile(pristine):
-            pristine = os.path.join(project, *rel.split("/"))
+        pristine = stock[rel]
         bps = rate(pristine) if os.path.isfile(pristine) else None
         bps = float(bps or STOCK_RATE_FALLBACK)
         info = probe(pristine) if os.path.isfile(pristine) else None
@@ -864,12 +868,13 @@ def jukebox_size_bound(project, probe=None, rate=None):
     intro clip's stock bitrate (the first song mode's of a title the project has), plus its container."""
     from . import jukebox as JB
     from ...core import video_slots as VS
-    if probe is None:
-        from ...core.video import detect_video_info as probe
-    rate = rate or VS._clip_bitrate
     files = [s.video for s in JB.load(project).songs if s.video and os.path.isfile(s.video)]
     if not files:
         return 0
+    if probe is None:
+        from ...core.video import detect_video_info as probe, probe_ahead
+        probe_ahead(files)
+    rate = rate or VS._clip_bitrate
     bps = None
     for modes in JB.TITLES.values():
         intro = os.path.join(project, *modes[0].intros[0].split("/"))

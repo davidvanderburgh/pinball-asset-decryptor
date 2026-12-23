@@ -157,13 +157,8 @@ _READERS = 6
 def _side_by_side(fn, items):
     """``[fn(item), ...]`` in order, on a few threads: reading, writing and
     checksumming a file all run outside the interpreter lock."""
-    items = list(items)
-    if len(items) < 2:
-        return [fn(it) for it in items]
-    from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(max_workers=min(_READERS, len(items)),
-                            thread_name_prefix="kept-banks") as pool:
-        return list(pool.map(fn, items))
+    from ...core import side_by_side
+    return side_by_side.each(fn, items, _READERS, "kept-banks")
 
 
 def _read_ahead(cache, img_path, jobs):

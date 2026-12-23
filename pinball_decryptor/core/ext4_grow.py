@@ -1491,11 +1491,35 @@ def _write_native(image_path, part_offset, jobs, native, out):
     """Write each *native* job's source into the blocks the script's
     ``PAD_GROW_EXT`` lines name (the last block's tail zeroed).  Raises
     :class:`Ext4GrowError` when the extents do not cover the file exactly."""
+    from . import sparse_card
     bs, exts = _native_extents(out)
+    # PAD-2327: around the file cache where the drive takes it, several pieces at a time (what goes through the cache
+    # is waited for at the flush: 6 GB of clips took 12 to 23 s of a build)
+    puts = [(jobs[i][1], l * bs, int(part_offset) + p * bs, n * bs)
+            for i in native for l, n, p in _covered(jobs, i, bs, exts)]
+    done = sparse_card.direct_put(image_path, puts)
     with open(image_path, "r+b") as img:
-        _write_native_into(img, part_offset, jobs, native, bs, exts)
+        if not done:
+            _write_native_into(img, part_offset, jobs, native, bs, exts)
         img.flush()
         os.fsync(img.fileno())
+
+
+def _covered(jobs, i, bs, exts):
+    """Job *i*'s extents in order; :class:`Ext4GrowError` when they do not cover its file exactly."""
+    rel, src = jobs[i]
+    want = -(-os.path.getsize(src) // bs)
+    got = sorted(exts.get(i, ()))
+    nxt = 0
+    for lblk, n, _p in got:
+        if lblk != nxt or n <= 0:
+            break
+        nxt += n
+    if nxt != want or sum(n for _l, n, _p in got) != want:
+        raise Ext4GrowError(
+            "%s: its blocks on the card cover %d of its %d blocks"
+            % (rel, nxt, want), grown=i)
+    return got
 
 
 def _write_native_into(img, part_offset, jobs, native, bs, exts):
@@ -1503,20 +1527,8 @@ def _write_native_into(img, part_offset, jobs, native, bs, exts):
     card's plaintext view, whose writes are encrypted on their way to the card)."""
     chunk = max(bs, (8 << 20) // bs * bs)
     for i in native:
-        rel, src = jobs[i]
-        size = os.path.getsize(src)
-        want = -(-size // bs)
-        got = sorted(exts.get(i, ()))
-        nxt = 0
-        for lblk, n, _p in got:
-            if lblk != nxt or n <= 0:
-                break
-            nxt += n
-        if nxt != want or sum(n for _l, n, _p in got) != want:
-            raise Ext4GrowError(
-                "%s: its blocks on the card cover %d of its %d blocks"
-                % (rel, nxt, want), grown=i)
-        with open(src, "rb") as f:
+        got = _covered(jobs, i, bs, exts)
+        with open(jobs[i][1], "rb") as f:
             for lblk, n, pblk in got:
                 f.seek(lblk * bs)
                 img.seek(int(part_offset) + pblk * bs)

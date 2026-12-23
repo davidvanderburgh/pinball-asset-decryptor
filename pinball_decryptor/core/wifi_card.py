@@ -349,7 +349,20 @@ def _stern_module(original):
 
 def validate_request(original, project):
     """The project's saved choice (``{'enabled', 'band5'}``) when a build must apply it, None when the project
-    never set it.  ExtrasError when it asks for something *original* cannot take."""
+    never set it.  ExtrasError when it asks for something *original* cannot take.
+
+    PAD-2327: that includes Stern's own driver from an original that no longer has it: the build found that out in
+    its last step, after all its work (:func:`apply_to_build` refuses the same card in the same words)."""
+    config = _request(original, project)
+    if config is not None and not _wanted(config)[1]:
+        info = inspect_image(original)
+        if info['band5'] and not info['stern_module']:
+            _stern_module(original)
+    return config
+
+
+def _request(original, project):
+    """:func:`validate_request` without its look at the driver: what a finished image is asked too."""
     config = card_extras.load_wifi(project)
     if config is None:
         return None
@@ -366,7 +379,7 @@ def validate_request(original, project):
 
 def guard_flash(project, image):
     """Flash-only may use a finished image, never one that lacks the project's pending Wi-Fi choices."""
-    config = validate_request(image, project)
+    config = _request(image, project)
     if config is None:
         return
     on, band = _wanted(config)

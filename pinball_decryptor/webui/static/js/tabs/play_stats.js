@@ -48,6 +48,8 @@ function Shots({ p }) {
           <td class="num">${s.rate == null ? "" : `${s.rate}%`}</td>` : null}
         ${spins ? html`<td class="num">${s.spins ? num(s.spins) : ""}</td>` : null}</tr>`)}</tbody>
     </table>` : html`<p class="muted">No shot was hit in these games.</p>`}
+    ${played.filter((s) => s.dead).map((s) => html`<p key=${s.name} class="small warn-ink">${s.name}: a ball reached its
+      entrance ${num(s.missed)} times and it was never made. The switch that counts it as made may not be working.</p>`)}
     ${played.length > FEW ? html`<div class="row"><${Button} size="sm" onClick=${() => setAll(!all)}>
       ${all ? "Show fewer" : `Show all ${played.length}`}<//></div>` : null}
     ${p.named && never.length ? html`<p class="small muted">Never hit in these games: ${never.join(", ")}.</p>` : null}
@@ -187,8 +189,8 @@ export function PlayStats({ n }) {
     <div class="mh-sheet ps-sheet">
       <div class="row mh-hd">
         <h2>Play statistics</h2>
-        ${p && p.titles.length > 1 ? html`<${Select} sm value=${p.title} options=${p.titles} onChange=${(v) => pick(v, p.span)} />`
-          : p && p.title ? html`<span class="muted">${p.title}</span>` : null}
+        ${p && p.titles.length > 1 ? html`<${Select} sm value=${p.title} options=${p.titles.map((t) => ({ value: t, label: p.title_names[t] }))} onChange=${(v) => pick(v, p.span)} />`
+          : p && p.title ? html`<span class="muted">${p.title_names[p.title]}</span>` : null}
         ${p && p.titles.length ? html`<${Select} sm value=${p.span} options=${SPANS} onChange=${(v) => pick(p.title, v)} />` : null}
         <span class=${cx("mh-state", ps.why && "bad")} role="status">${ps.why ? ps.why : p && p.left ? `Counting ${p.left} older recordings…`
           : ps.busy ? "Counting the games…" : ""}</span>

@@ -21,7 +21,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 import webui_shot  # noqa: E402
 
-AT = "192.168.1.77"
+AT = "192.0.2.77"           # an address set aside for examples: no machine answers there
 CARD = os.environ.get("PAD_SHOT_CARD") or "D:/Pinball/images/Stern/spike2/jurassic_park_le-1_16_0.Release.8G.sdcard.raw"
 HINT = "pad.hint.mymachines"
 
@@ -64,11 +64,9 @@ def main():
             page.goto(url)
             page.wait_for_function("window.__padReady === true", timeout=60000)
             page.wait_for_selector(".net-page", timeout=30000)
-            box = page.locator("input[placeholder*='192'], .net-page input[type=text]").first
-            box.fill(AT)
-            box.press("Enter")
+            api(url, "network.set_address", AT)
             time.sleep(1.5)
-            title = page.get_by_text("Game history", exact=False).first
+            title = page.locator(".lbl", has_text="Game history").first
             title.scroll_into_view_if_needed()
             time.sleep(.5)
             page.screenshot(path=name("network_history"))
@@ -77,16 +75,16 @@ def main():
                 for turn in ("cold", "warm") if "measure" in flags else ("open",):
                     t0 = time.time()
                     button.first.click()
-                    page.wait_for_selector(".ps-sheet .ps-shots", timeout=60000)
+                    page.wait_for_selector(".ps-sheet .ps-shots", timeout=20000)
                     print("%s: %.2f s to the first counts" % (turn, time.time() - t0), flush=True)
-                    page.wait_for_function("!document.querySelector('.ps-sheet .mh-state').textContent", timeout=60000)
+                    page.wait_for_function("!document.querySelector('.ps-sheet .mh-state').textContent", timeout=20000)
                     print("%s: %.2f s to all of them" % (turn, time.time() - t0), flush=True)
                     if turn == "cold":
                         page.keyboard.press("Escape")
                         page.wait_for_selector(".ps-sheet", state="detached")
                 time.sleep(1.5)
                 page.screenshot(path=name("play_stats"))
-                page.evaluate("""() => { for (const e of document.querySelectorAll('.ps-sheet, .ps-sheet *'))
+                page.evaluate("""() => { for (const e of document.querySelectorAll('.mh-wrap'))
                                        if (e.scrollHeight > e.clientHeight + 40 &&
                                            /auto|scroll/.test(getComputedStyle(e).overflowY)) e.scrollTop = 1e6 }""")
                 time.sleep(.4)

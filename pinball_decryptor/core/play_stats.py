@@ -36,6 +36,8 @@ VERSION = 1
 VISIT_MS = 1000
 MADE_WITHIN_MS = 3000
 BACK_WITHIN_MS = 1000
+#: a shot entered this often and never once made has a switch that doesn't work, not an unlucky player
+DEAD_TRIES = 20
 #: the first node board of the playfield; lower ones are the cabinet's and the CPU's
 FIRST_BOARD = 8
 SPANS = (("all", "All games"), ("month", "Last 30 days"), ("ten", "Last 10 games"))
@@ -146,6 +148,24 @@ def _shipped():
             return json.load(f)["titles"]
     except (OSError, ValueError, KeyError):
         return {}
+
+
+#: games whose name in the recordings says less than their own
+_TITLES = {"avengers_infinity": "Avengers: Infinity Quest", "dungeons_and_dragons": "Dungeons & Dragons",
+           "elvira3": "Elvira's House of Horrors", "guardians": "Guardians of the Galaxy",
+           "james_bond": "James Bond 007", "james_bond_60th": "James Bond 007 60th Anniversary",
+           "mando": "The Mandalorian", "metallica_spike": "Metallica", "munsters": "The Munsters",
+           "star_wars_elg": "Star Wars Home Edition", "sword_of_rage": "Black Knight: Sword of Rage",
+           "turtles": "Teenage Mutant Ninja Turtles", "uncanny_xmen": "The Uncanny X-Men", "beatles": "The Beatles"}
+
+
+def title_name(title):
+    """*title* (``godzilla_le``) as people write it: ``Godzilla LE``."""
+    game, _, edition = title.rpartition("_")
+    if edition not in ("le", "pro") or not game:
+        game, edition = title, ""
+    name = _TITLES.get(game) or " ".join(w.capitalize() for w in game.split("_"))
+    return " ".join([name] + {"le": ["LE"], "pro": ["Pro"]}.get(edition, []))
 
 
 def switch_names(title):
@@ -464,16 +484,18 @@ def page_state(mid, title="", span="all", now=None, within=None):
         both = bool(s["made"] and s["enter"])
         shots.append({"name": s["name"], "made": made, "missed": missed if both else None,
                       "rate": round(100 * made / (made + missed)) if both and made + missed else None,
-                      "reached": not s["made"], "spins": hits[k][1] if s["spinner"] and k in hits else None})
+                      "reached": not s["made"], "dead": both and not made and missed >= DEAD_TRIES,
+                      "spins": hits[k][1] if s["spinner"] and k in hits else None})
     if not names:                                          # no names: every switch, by its board
         for k, (n, _) in hits.items():
             node, bit = (int(x) for x in k.split("/"))
             shots.append({"name": "%s bit %d" % (FR.board(node), bit), "made": n, "missed": None, "rate": None,
-                          "reached": False, "spins": None})
+                          "reached": False, "dead": False, "spins": None})
     shots.sort(key=lambda s: (-s["made"] - (s["missed"] or 0), s["name"].lower()))
     balls = [ms for g in rows for _, ms in g["balls"]]
     return {
-        "mid": mid, "title": title, "span": span, "titles": titles, "left": left, "named": bool(names),
+        "mid": mid, "title": title, "span": span, "titles": titles,
+        "title_names": {t: title_name(t) for t in titles}, "left": left, "named": bool(names),
         "games": len(rows), "unfinished": len(rows) - len(done), "balls": len(balls),
         "game_s": _mean(g["seconds"] for g in done), "longest_s": max((g["seconds"] for g in done), default=None),
         "ball_s": _mean(ms / 1000 for ms in balls), "best": max((v for g in done for v in g["scores"]), default=None),

@@ -303,3 +303,19 @@ def test_offered_on_spike_2_and_3():
     assert P.offered(M)
     M.current_era = "sam"
     assert not P.offered(M)
+
+
+def test_titles_read_well():
+    assert [P.title_name(t) for t in ('godzilla_le', 'jurassic_park_pro', 'stranger_things', 'elvira3', 'pokemon_le')] \
+        == ['Godzilla LE', 'Jurassic Park Pro', 'Stranger Things', "Elvira's House of Horrors", 'Pokemon LE']
+
+
+@pytest.mark.parametrize('entrances, made, dead', [(20, 0, True), (19, 0, False), (40, 1, False)])
+def test_a_shot_reached_often_and_never_made_is_pointed_out(store, monkeypatch, entrances, made, dead):
+    names = {(8, 1): 'LEFT RAMP ENTER', (8, 2): 'LEFT RAMP EXIT'}
+    monkeypatch.setattr(P, 'switch_names', lambda title: names)
+    monkeypatch.setattr(P, 'recordings', lambda mid, within=None: ([{'title': 'x_le', 'files': [], 'games': [
+        {'start': START, 'seconds': 60, 'finished': True, 'scores': [1], 'balls': [],
+         'shots': {'8/2': [made, entrances - made]}, 'hits': {}}]}], 0))
+    monkeypatch.setattr(P, '_file_of', lambda chain, start: '')
+    assert [(s['name'], s['dead']) for s in P.page_state('id-test')['shots']] == [('Left Ramp', dead)]

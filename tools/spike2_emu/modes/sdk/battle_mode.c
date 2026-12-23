@@ -2939,44 +2939,53 @@ static void step_combo(const struct pm_input *in)
 
 /* PAD-2169: the operator's SPLIT FLIPPER BATTLE row (On by default): Off takes the battle off the start menu, On puts
  * it back. Looked at about once a second in attract, so a change in the service menu counts from the next game. */
-/* round 18 (DoomWalrus666: "the tournament ... as a sub-menu version of the split flipper item"), round 20 ("Go to Split
- * Flipper, press Action, Choose Tournament in the sub-menu, press Action again"): the tournament is a version of the
- * battle's entry, while the owner made one and the operator's BATTLE TOURNAMENT is On. On a start menu with no such
- * step (each challenge an entry of its own) it is an entry of its own, under these words. Simon (2026-12-22): so it is
- * where the start menu map gave it a place (pm_challenge_version says 0) */
-#define TOURNEY_WORDS "BATTLE TOURNAMENT"
+/* Simon (2026-12-23: 'make tournament - "Split Flipper Tournament" ... and normal, "Split Flipper Normal" ... Then make a
+ * folder called Split flipper and put them as choices within it'): the tournament is an entry of its own beside the
+ * battle's, while the owner made one and the operator's BATTLE TOURNAMENT is On. Both go in an ordinary folder, unless
+ * the start menu map gave them a place (pm_challenge_folder then leaves them there). practice_menu.py card_keys names
+ * the two on the map's card lines by these words */
+#define SPLIT_FOLDER "SPLIT FLIPPER"
+#define NORMAL_WORDS "SPLIT FLIPPER NORMAL"
+#define TOURNEY_WORDS "SPLIT FLIPPER TOURNAMENT"
+static int battle_add(void)                      /* the battle's own entry: its title while it has no tournament */
+{
+    char t[32];
+    s_cpy(t, sizeof t, cfg.tourney_on ? NORMAL_WORDS : cfg.title, 31);
+    return pm_challenge_add(t, on_pick);
+}
 static void tourney_sync(int battle_on)
 {
-    static int added;
+    static int added, home = -1;                 /* home: the battle's entry in the folder, -1 none */
     int on = battle_on && slot_claimed >= 0 && cfg.tourney_on && pm_cfg_setting("battletourney.cfg", 1) != 0;
     /* added once whatever the operator's row says: the place the map keeps for it is taken, then let go of below - an
      * untaken place would stay on the start menu as an entry that is not set up */
     if ((on || (!added && cfg.tourney_on)) && slot_tourney < 0) {
-        int version;
         slot_tourney = pm_challenge_add(TOURNEY_WORDS, on_pick);
         if (slot_tourney < 0) { pm_log("battle: no room on the start menu for the tournament"); return; }
         pm_challenge_hold_serve((unsigned)slot_tourney, 1);
         added = 1;
-        version = slot_claimed >= 0 && pm_challenge_version((unsigned)slot_tourney, (unsigned)slot_claimed, "TOURNAMENT");
-        pm_log("battle: the tournament is on the start menu (slot %d), %s%s", slot_tourney,
-               version ? "a version of " : "an entry of its own", version ? cfg.title : "");
+        pm_challenge_folder((unsigned)slot_tourney, SPLIT_FOLDER);
+        pm_log("battle: the tournament is on the start menu (slot %d)", slot_tourney);
     }
     if (!on && slot_tourney >= 0) {
         pm_challenge_release((unsigned)slot_tourney);
         slot_tourney = -1;
         pm_log("battle: the tournament is off the start menu");
     }
+    if (slot_claimed >= 0 && home != (slot_tourney >= 0 ? slot_claimed : -1)) {   /* alone it needs no folder */
+        home = slot_tourney >= 0 ? slot_claimed : -1;
+        pm_challenge_folder((unsigned)slot_claimed, home >= 0 ? SPLIT_FOLDER : "");
+    } else if (slot_claimed < 0)
+        home = -1;                               /* taken off with its folder: added again it goes back in */
 }
 
 static void menu_sync(void)
 {
     int on;
-    char t[32];
     if (!menu_ok) return;                          /* never on this card's menu: nothing to switch */
     on = pm_cfg_setting("battlemenu.cfg", 1) != 0;
     if (on && slot_claimed < 0) {
-        s_cpy(t, sizeof t, cfg.title, 31);
-        slot_claimed = pm_challenge_add(t, on_pick);
+        slot_claimed = battle_add();
         if (slot_claimed >= 0) pm_challenge_hold_serve((unsigned)slot_claimed, 1);
         pm_log("battle: SPLIT FLIPPER BATTLE On - back on the start menu (slot %d)", slot_claimed);
     } else if (!on && slot_claimed >= 0) {
@@ -3091,7 +3100,7 @@ static void on_init(void)
     pa_load(&own);
     pm_gfx_preload(cfg.gfx);
     s_cpy(t, sizeof t, cfg.title, 31);
-    slot_claimed = pm_challenge_add(t, on_pick);
+    slot_claimed = battle_add();
     menu_ok = slot_claimed >= 0;
     if (slot_claimed >= 0)                         /* round 6: no ball in the shooter lane until round 1 */
         pm_log("battle: the challenge's ball %s", pm_challenge_hold_serve((unsigned)slot_claimed, 1)

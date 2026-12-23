@@ -117,10 +117,11 @@ DoomWalrus666 asked for a Mind Control ability, allies, and a tournament as a su
   flipper), every few hits, falling behind, or a knockout save. It comes in 1-3 times. Its own picture (200x200 in the
   set, `a<side>_<n>`) and sound (a call, after the fighters' sounds). Author tick box Allies (off by default) and the
   operator row BATTLE ALLIES (`battleallies.cfg`, On by default).
-- Tournament: a step of the battle's start menu entry (round 20, `pm_challenge_version`): Action opens NORMAL /
-  TOURNAMENT, Action takes one, Start alone is NORMAL. No Action button known: an entry of its own, BATTLE TOURNAMENT.
-  Placed on the start menu map (PR #104): an entry of its own where the map puts it, with lengths if it has them, and
-  no step. Left in Not used: the step.
+- Tournament: an entry of its own. SPLIT FLIPPER NORMAL and SPLIT FLIPPER TOURNAMENT stand in an ordinary start menu
+  folder, SPLIT FLIPPER, which the owner can move, rename, restyle or take apart on the Start menu tab (Simon,
+  2026-12-23). In Not used it is off the start menu. With no tournament the battle is one entry under its title.
+  Before that (round 20) it was a step behind Action on the battle's entry, `pm_challenge_version`: the runtime still
+  has that call, and no mode uses it.
   Each player picks 3 fighters in order and uses one per round; health is full each round; more rounds won wins,
   then more health left over the rounds. The combo winner gets a power head start instead of health. It ends early
   when the lead can't be caught. Author tick box Tournament (off by default), operator row BATTLE TOURNAMENT

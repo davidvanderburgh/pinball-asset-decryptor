@@ -27,6 +27,22 @@ class AttractMenuTab(TabService):
         self.set(project="", practice={}, startmenu={}, game_text={},
                  none_why="Open or extract a Stern Spike 2 card project first (Extract tab): the menu is the project's.")
 
+    # ---- Simon (2026-12-23: "pop a box up ... Add a check box for each to never show this again but add the facility to
+    # turn it back on somewhere"): the two welcome tips (startmenu_tips.js), kept app-wide
+    TIPS = ("map", "preview")
+
+    def _show_tips(self):
+        self.set(tips={k: self._pref("startmenu_tip_" + k, bool) is not False for k in self.TIPS})
+
+    @rpc
+    def set_tip(self, key, on):
+        """Show the welcome tip *key* (None: both) or never again."""
+        for k in self.TIPS:
+            if key in (None, k):
+                self._remember_pref("startmenu_tip_" + k, bool(on))
+        self._show_tips()
+        return True
+
     def _po(self):
         return self.window.service("playopts")
 
@@ -38,6 +54,7 @@ class AttractMenuTab(TabService):
             return ""
 
     def publish(self):
+        self._show_tips()
         po = self._po()
         project = self._project()
         if po is None or not project:
@@ -441,7 +458,7 @@ class AttractMenuTab(TabService):
             return False
         tree = PMn.load(project)
         out = {"kind": self.LAYOUT_FILE_KIND, "version": 1, "v": PMn.LAYOUT_V,     # v: the tree is the whole menu
-               PMn.TOUR_KEY: True,
+               PMn.TOUR_KEY: PMn.TOUR_SEEN,
                "tree": tree if tree is not None else PMn.clean(PMn.PLAIN), "options": PMn.options(project),
                "unused": PMn.load_unused(project),
                "countdown": SMn.load(project).get("count")}
@@ -484,8 +501,7 @@ class AttractMenuTab(TabService):
             unused = st["unused"] if isinstance(st.get("unused"), list) else []
             if st.get("v") == PMn.LAYOUT_V or PMn.has_own_entries(st["tree"]) or PMn.has_own_entries(unused):
                 tree, unused = PMn.clean(st["tree"]), PMn.clean(unused)
-                if not st.get(PMn.TOUR_KEY):            # Simon (2026-12-22): as an old map in a project
-                    tree, unused = PMn.without_tourney(tree), PMn.without_tourney(unused)
+                tree, unused = PMn.with_tournament(project, tree, unused, st.get(PMn.TOUR_KEY) == PMn.TOUR_SEEN)
             else:
                 tree, unused = PMn.takeover_tree(project, dict(opts, v=None, tree=st["tree"], unused=unused))
             opts = {k: v for k, v in PMn.clean_options(opts).items() if k in PMn.OPTION_KEYS and k in opts}

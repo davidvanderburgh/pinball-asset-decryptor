@@ -3,6 +3,7 @@ above Service menu, its map the Service menu tab's ("we MUST be as consistent as
 possible")."""
 import os
 
+from tests.practice_sample import SAMPLE
 from pinball_decryptor.webui import tabs
 from pinball_decryptor.webui.tabs import attractmenu as AM
 
@@ -75,7 +76,7 @@ def test_pads_own_words_go_on_the_card():
     from pinball_decryptor.plugins.stern import practice_menu as P
     o = P.clean_options({"words": {"group": "training", "back": "BACK", "help_entry": "flip | it", "nope": "x"}})
     assert o["words"] == {"group": "TRAINING", "help_entry": "FLIP   IT"}
-    lines = P.arrange("gfx x\n", P.clean(P.EXAMPLE), opts=o).splitlines()
+    lines = P.arrange("gfx x\n", P.clean(SAMPLE), opts=o).splitlines()
     assert "word group|TRAINING" in lines and "word help_entry|FLIP   IT" in lines
     assert not [ln for ln in lines if ln.startswith("word back")]
     assert P.list_help(o)["entry"] == "FLIP   IT"               # the owner's help line is the whole line
@@ -133,11 +134,12 @@ def test_not_used_is_left_off_the_card(tmp_path):
     P.save(str(tmp_path), tree, [{"name": "BASIC", "kind": "folder", "items": [{"name": "Y", "kind": "hold"}]},
                                  {"name": "FT", "kind": "flipper"}])
     # Simon (2026-12-20): the game mode left out of GAME MODES is an entry of its own in Not used
-    assert [n["name"] for n in P.load_unused(str(tmp_path))] == ["BASIC", "FT", "BATTLE VS GIGAN"]
+    assert [n["name"] for n in P.load_unused(str(tmp_path))] == [
+        "BASIC", "Y", "FT", "10 MINUTES", "5 MINUTES", "1 MINUTE", "BATTLE VS GIGAN"]   # (each on its own: 2026-12-23)
     P.save_options(str(tmp_path), style="list")                 # an option changed keeps Not used
-    assert len(P.load_unused(str(tmp_path))) == 3
+    assert len(P.load_unused(str(tmp_path))) == 7
     P.save(str(tmp_path), P.load(str(tmp_path)))                # a layout saved without it keeps it too
-    assert len(P.load_unused(str(tmp_path))) == 3
+    assert len(P.load_unused(str(tmp_path))) == 7
     text = "gfx x\nmode\tA 1\tBattle vs Gigan\nmode\tA 2\tBattle vs Ebirah\nftq_time 10\n"
     out = P.arrange(text, P.load(str(tmp_path)), unused=P.load_unused(str(tmp_path))).splitlines()
     assert "mode\tA 2\tBattle vs Ebirah" in out and not [ln for ln in out if "Gigan" in ln]
@@ -281,7 +283,7 @@ def test_the_runtime_swaps_phrases_and_reads_folder_words():
     assert "phrase_now(item >= 0 ? own_challenge[own[item]].folder : frame_path, name)" in src
     for k in ("PW_HINT_OPEN", "PW_HINT_BACK", "PW_HINT_HOLD", "PW_HINT_PLAY", "PW_HELP_FOLDER", "PW_HELP_ENTRY"):
         assert "pw_word_at(%s" % k in src
-    assert '"hint_play" }' in src
+    assert '"hint_play", "alt_open" }' in src
 
 
 def test_the_page_has_the_phrase_times_and_helper_text():

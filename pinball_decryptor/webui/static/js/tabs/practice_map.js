@@ -13,6 +13,7 @@
 import { html, useState, useEffect, useRef, Button, Card, Icon, Seg, Modal, call, cx } from "../core/ui.js";
 import { PAGE_COLOURS, FolderIcon, MapName, jumpTo, nameWidth, useFit } from "./svcmenu.js";
 import { goTo } from "../core/goto.js";
+import { StartMenuTips, closeTips } from "./startmenu_tips.js";
 
 // Simon (2026-12-17: "add a small shortcut to each layout item applicable to get to the service menu tab and flash the
 // border on the item"): the service menu setting an operator switches a box with - [key, its name] - and the button
@@ -131,8 +132,28 @@ const NEEDS = {
 // Simon (2026-12-22): the Split Flipper Battle's own boxes among the challenges - the battle, and its tournament
 const isBattle = (n, scr) => n.kind === "pmode" && !!(scr && scr.battle) && (n.orig || n.name) === scr.battle.name;
 const isTourney = (n, scr) => n.kind === "pmode" && !!(scr && scr.battle) && (n.orig || n.name) === scr.battle.tourney;
-const boxTip = (n, scr) => (isTourney(n, scr) ? "The Split Flipper Battle's tournament. Start on it plays the tournament. While it has its own box, the battle's entry no longer offers it."
-  : isBattle(n, scr) ? "The Split Flipper Battle. Start on it plays the battle." : KIND_TIP[n.kind]);
+// Simon (2026-12-23: "have a dock that is made of sub panels with the settings grouped inside them. A setting dragged back
+// to anywhere on the dock automatically chooses the correct sub panel"): [key, title, the folder its title makes on the
+// map], and the one a box belongs in
+const DOCKS = [["own", "The game's own"], ["coop", "Co-op play", "CO-OP PLAY"], ["teams", "Team play", "TEAM PLAY"],
+  ["battle", "Split Flipper", "SPLIT FLIPPER"], ["time", "Flipper Techniques", "FLIPPER TECHNIQUES"], ["mode", "Game modes", "GAME MODES"],
+  ["pmode", "Your modes", "YOUR MODES"], ["hold", "Your entries"], ["folder", "Your folders"]];
+const dockOf = (n, scr) => {
+  if (n.kind === "coop") { const g = String(n.game || "coop"); return g === "coop" || g === "standard" ? "coop" : g === "own" || g === "comp" || g.startsWith("chal") ? "own" : "teams"; }
+  if (n.kind === "pmode") return isBattle(n, scr) || isTourney(n, scr) ? "battle" : "pmode";
+  return DOCKS.some(([k]) => k === n.kind) ? n.kind : "hold";
+};
+// "All settings even when off must be available": in Not used every entry stands on its own, none inside a folder; a folder
+// of the owner's stays, empty (practice_menu._loose)
+const loose = (list) => list.flatMap((n) => (n.kind !== "folder" ? [n]
+  : [...((n.phrases || []).length || n.help || n.words || n.alt || !DOCKS.some((d) => d[2] === n.name) || n.name === "YOUR MODES" ? [{ ...n, items: [] }] : []),
+    ...loose(n.items || [])]));
+// what an entry plays, to tell a second one of the same from the only one
+const playsKey = (n) => [n.kind, n.orig || "", n.game || "", n.coop_style || "", n.minutes || ""].join("|");
+// the game a box plays, as + Entry's drop-down names it
+const playsWord = (n, scr) => ((((scr && scr.coop_games) || []).find(([k]) => k === (n.game || "coop")) || [])[1] || "").replace(/ \(.*\)$/, "");
+const boxTip = (n, scr) => (isTourney(n, scr) ? "The Split Flipper Battle's tournament. Start on it plays the tournament."
+  : isBattle(n, scr) ? "The Split Flipper Battle. Start on it plays the battle." : n.kind === "coop" && playsWord(n, scr) ? `Start on it plays: ${playsWord(n, scr)}.` : KIND_TIP[n.kind]);
 function needsOf(node, m) {
   const scr = m.screen || {};
   if (node.len || node.of) return "";                   // a length of a timed entry: its entry's
@@ -198,12 +219,13 @@ const fullName = (tree, path) => path.map((_, j) => atPath(tree, path.slice(0, j
 function useShot(words) {
   const [url, setUrl] = useState(null);
   const key = JSON.stringify(words);
+  const [drawn, setDrawn] = useState("");              // the words the picture shows
   useEffect(() => {
     let live = true;
-    call("attractmenu.screen_picture", words).then((u) => { if (live && u !== undefined) setUrl(u || null); }, () => {});
+    call("attractmenu.screen_picture", words).then((u) => { if (live && u !== undefined) { setUrl(u || null); setDrawn(key); } }, () => {});
     return () => { live = false; };
   }, [key]);
-  return url;
+  return [url, drawn === key];
 }
 
 function EditBox({ text, max, rows = 1, onSave, onClose, cls }) {
@@ -221,9 +243,25 @@ function EditBox({ text, max, rows = 1, onSave, onClose, cls }) {
     <span class="sm-count">${(v || "").length}/${max}</span></span>`;
 }
 
-function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
+function StartScreen({ m, tree: ownTree, nav: ownNav, setNav, onShow, edits }) {
   const scr = m.screen || {};
-  const opts = m.options || { style: "step" };
+  // Simon (2026-12-23: "remove what's there for a few seconds to show the user what the setting does then switch back"):
+  // a line of the user help text shown on a screen made for it (demoOf); nothing on it can be clicked
+  const [demo, setDemo] = useState(null);              // { k, when, n }
+  const [cameBy, setCameBy] = useState(false);         // a Show me button was used: the way back to it
+  const wrap = useRef(null);
+  useEffect(() => {
+    showOnPreview = (k, when) => {
+      closeTips();                                      // (a welcome tip would lie over it)
+      setDemo({ k, when, n: Date.now() });
+      setCameBy(true);
+      if (wrap.current) wrap.current.scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+    return () => { showOnPreview = null; };
+  }, []);
+  const made = demo ? demoOf(demo.k, ownTree, m) : null;
+  const tree = made ? made.tree : ownTree, nav = made ? made.nav : ownNav;
+  const opts = made ? { ...(m.options || {}), top_style: made.style, remind: true } : m.options || { style: "step" };
   // Simon (2026-12-17: "create this lot from scratch and replace the Stern system"): PAD draws the whole start menu -
   // its top level is a level like any folder (its own style, else the menu's), and BACK there closes the menu
   const [said, setSaid] = useState("");
@@ -234,7 +272,7 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
   const levelOf = (folders) => {
     const kids = folders.length
       ? kidsOf(folders[folders.length - 1], m).filter((n) => !n.kind || listed(n, m))
-      : tree.filter((n) => listed(n, m));
+      : made ? tree : tree.filter((n) => listed(n, m));
     return styleAt(folders) !== "step" ? [...kids, backRow] : kids;   // Step through with BACK and the List: BACK last
   };
   const inList = styleAt(nav.folders) === "list";
@@ -259,10 +297,14 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
     return setNav({ folders: nav.folders, i: (i + d + list.length) % list.length });
   };
   const opens = !!cur && opensAt(cur);
+  // Simon (2026-12-23: "ACTION is greyed out on the preview window"): Action plays an entry, as Start does, unless the
+  // Buttons box keeps it for folders (modeselect.cfg action_entry none)
+  const actPlays = !!cur && !opens && cur.kind !== "back" && cur.kind !== "hold" && opts.action !== "none";
   const action = () => {
     setSaid("");
     if (cur && cur.kind === "back") return back();
     if (opens) setNav({ folders: [...nav.folders, cur], i: 0 });
+    else if (actPlays) start();
     return null;
   };
   const bothHeld = () => { setSaid(""); back(); };
@@ -270,12 +312,14 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
     if (!cur) return;
     setSaid(cur.kind === "time" ? `Starts flipper practice for ${cur.name.toLowerCase()}.`
       : cur.kind === "mode" ? `Starts a practice game of ${cur.name}.`
+      : cur.kind === "pmode" ? `Starts ${cur.name}.`
       : cur.kind === "coop" ? `Starts ${((scr.coop_games || []).find(([k]) => k === cur.game) || [0, "a co-op game"])[1]}, ${
         cur.coop_style && cur.coop_style !== "ask" ? `at ${cur.coop_style}` : "the style asked at ball 1"}.`
       : "Starts a normal game. Start always starts a game.");
   };
-  useEffect(() => { if (onShow && cur && cur.kind !== "back") onShow(cur, folder); }, [curKey]);
+  useEffect(() => { if (!made && onShow && cur && cur.kind !== "back") onShow(cur, folder); }, [curKey]);
   const key = (e) => {
+    if (made) return;
     if (e.target.closest && e.target.closest("input, textarea")) return;
     const k = { ArrowLeft: () => step(-1), ArrowRight: () => step(1), ArrowUp: action, Enter: start, ArrowDown: bothHeld }[e.key];
     if (k) { e.preventDefault(); k(); }
@@ -329,7 +373,22 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
   // Simon (2026-12-18: "What I should see is that with it's first option below it"): a folder shows its first option
   // under its name (pad_mode_runtime.c frame_first_in)
   const firstOf = (f) => { const k = kidsOf(f, m).filter((x) => !x.kind || listed(x, m)); return k.length ? k[0].name : ""; };
-  const smallLine = inside ? topShown : opens ? firstOf(cur) : second;
+  // Simon (2026-12-23): a folder with its text swapping - closed, this line takes turns with PRESS ACTION; open, the
+  // button hint takes turns with how to go back (pad_mode_runtime.c falt_open_now, frame_remind_now)
+  const swaps = (f) => !!f && f.kind === "folder" && !!f.alt && styleAt([f]) !== "list" && opts.remind !== false;
+  const altSmall = !inList && opens && swaps(cur) ? wordHere("alt_open")[0] || "PRESS ACTION" : "";
+  const altHint = inside && swaps(openF) ? GO_BACK_WORDS[opts.hold || "both"] || "" : "";
+  const [turnNow, setTurn] = useState(false);
+  const turn = made ? true : turnNow;
+  useEffect(() => {
+    setTurn(false);
+    if (!altSmall && !altHint) return undefined;
+    const t = setInterval(() => setTurn((v) => !v), 3000);
+    return () => clearInterval(t);
+  }, [curKey, altSmall, altHint]);
+  const ownSmall = inside ? topShown : opens ? firstOf(cur) : second;
+  const smallLine = turn && altSmall ? altSmall : ownSmall;
+  const hintShown = turn && altHint ? altHint : hint;
   // Simon (2026-12-18: "we should not show the sub folders help text until we are within that folder. Outside it should
   // show the parent folders help text"): a folder not yet opened shows the open folder's help (pad_mode_runtime.c
   // frame_open_help); an entry, or a folder at the top, its own
@@ -349,12 +408,17 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
   const trackPct = lopt.track == null ? 100 : lopt.track;   // (2026-12-19: the bar's background, how solid)
   const mvBoxes = moveBoxes(mv.parts, { inList, helpOn: !!helpLine, width: scr.width || 75, barOn: lopt.holdbar !== false && (lopt.bar_menu !== false || lopt.bar_attract !== false), barW });
   const dimPct = lopt.dim == null ? 60 : lopt.dim, seePct = lopt.see == null ? 100 : lopt.see;   // as solid, a timer
-  const shot = useShot(inList ? { dim: true, dim_pct: dimPct, count, title, rev: moveRev } : { entry: bigLine, sub: smallLine, hint, count, title, help: helpLine, rev: moveRev });
+  const [shot, shotReady] = useShot(inList ? { dim: true, dim_pct: dimPct, count, title, rev: moveRev } : { entry: bigLine, sub: smallLine, hint: hintShown, count, title, help: helpLine, rev: moveRev });
   useEffect(() => {                                     // the other phrases' pictures made ahead, so the swap is quick
     if (phr.length < 2 || inList) return;
     for (const p of phr) call("attractmenu.screen_picture", inside ? { entry: bigLine, sub: p, hint, count, title }
       : { entry: p, sub: second, hint, count, title }).then(() => {}, () => {});
   }, [phr.join("|"), second, hint, count, title, inList, inside, bigLine]);
+  useEffect(() => {                                     // the owner's own screen again, a few seconds after the picture is up
+    if (!demo) return undefined;
+    const t = setTimeout(() => setDemo(null), shotReady ? DEMO_MS : DEMO_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [demo, shotReady]);
   const wordMost = Object.fromEntries((scr.word_list || []).map(([k, _w, n]) => [k, n]));
   const setWord = (k, v) => edits.setOpts({ words: { ...(edits.optsNow().words || {}), [k]: v } });
   const setGame = (line, v) => call("attractmenu.set_game_text", line, v);
@@ -467,15 +531,17 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
         lineEls(cur)}</div>
       ${zoneEdit === "lhelp" ? html`<div class="pm-l-help">${html`<${EditBox} text=${wordHere("help_" + kindOf(cur))[0] || help[kindOf(cur)] || ""} max=${wordMost["help_" + kindOf(cur)] || 60}
           onClose=${() => setZoneEdit(null)} onSave=${(v) => edits.words(fHere, "help_" + kindOf(cur), v)} />`}</div>`
-        : html`<div class="pm-l-help sm-editable" title=${`The help for this kind of row${fHere ? ", in this folder and the folders inside it" : ""}. Click to change it. Leave it empty to use ${fHere ? "the words of the folder it is in" : "PAD's own words"}.`}
+        : html`<div key=${"lh" + (demo ? demo.n : "")} class=${cx("pm-l-help sm-editable", demo && shotReady && "goto-flash pm-demo-line")} title=${`The help for this kind of row${fHere ? ", in this folder and the folders inside it" : ""}. Click to change it. Leave it empty to use ${fHere ? "the words of the folder it is in" : "PAD's own words"}.`}
             onClick=${() => setZoneEdit("lhelp")}>${wordHere("help_" + kindOf(cur))[0] || help[kindOf(cur)] || ""}<span class="sm-pencil">✎</span></div>`}
       ${lopt.holdbar === false || lopt.bar_menu === false ? null : html`<div class="pm-l-holdbar" style=${`--track:${trackPct}%`} title="The bar that fills while the player holds to go back (shown part filled here). It goes full in its gone back color once it has gone back. Switch it off in Buttons."><i></i></div>`}
     </div></div>`;
   }
-  return html`<div class="pm-screen-wrap">
+  const demoAt = demo && !inList && shotReady ? zoneAt(demo.k === "alt_open" ? { part: "Line under the name", top: 49.5, h: 11.5 } : { part: "Button hint", top: 65, h: 13 }) : null;
+  return html`<div class=${cx("pm-screen-wrap", demo && "pm-demo")} ref=${wrap}>
     <div class=${cx("pm-screen", shot && "pm-real")} tabindex="0" onKeyDown=${key} title="Click here to use the keyboard. Left and Right: the flipper buttons. Up: Action. Enter: Start. Down: hold the flippers.">
       ${shot ? html`<img class="pm-s-shot" src=${shot} alt="" draggable=${false} />` : null}
-      ${moving ? html`<${MoveLayer} mv=${mv} boxes=${mvBoxes} grid=${grid} align=${align} />` : zoneEls}
+      ${demoAt ? html`<div key=${"demo" + demo.n} class="pm-zone goto-flash pm-demo-line" style=${demoAt}></div>` : null}
+      ${demo ? null : moving ? html`<${MoveLayer} mv=${mv} boxes=${mvBoxes} grid=${grid} align=${align} />` : zoneEls}
       <div class="pm-s-title">${shot ? "" : scr.title}</div>
       ${shot || inList ? html`<div class="pm-s-group"></div>` : editing === "name" ? html`<div class="pm-s-group pm-s-editing">${nameEdit()}</div>`
         : html`<div class=${cx("pm-s-group", canName && "sm-editable")} title=${tipName}
@@ -485,13 +551,15 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
       ${/* Simon (2026-12-19: "make it visible and moveable in the preview window"): the hold's bar, part filled */""}
       ${inList || lopt.holdbar === false || lopt.bar_menu === false ? null : html`<div class="pm-s-holdbar" style=${`${vars0};--track:${trackPct}%;left:${(680 + barAt[0] - barW / 2) * 100 / 1360}%;top:${(516 + barAt[1]) * 100 / 768}%;width:${barW * 100 / 1360}%`}
         title="The bar that fills while the player holds to go back (shown part filled here). It goes full in its gone back color once it has gone back. Move it with ENABLE MOVEABLE ASSETS."><i></i></div>`}
-      <div class="pm-s-hint">${inList || shot ? "" : hint}</div>
+      <div class="pm-s-hint">${inList || shot ? "" : hintShown}</div>
       ${listView}
     </div>
     <div class="pm-pad">
       <${Button} size="sm" cls="pm-padbtn" icon="left" onClick=${() => step(-1)} title=${inList ? "Left flipper: the row above." : "Left flipper: the one before."}>Left flipper<//>
-      <${Button} size="sm" cls="pm-padbtn" onClick=${action} disabled=${!opens && !(cur && cur.kind === "back")}
-        title=${cur && cur.kind === "back" ? "Action: goes back a level." : opens ? "Action: opens it." : "Action opens folders only."}>Action<//>
+      <${Button} size="sm" cls="pm-padbtn" onClick=${action} disabled=${!opens && !actPlays && !(cur && cur.kind === "back")}
+        title=${cur && cur.kind === "back" ? "Action: goes back a level." : opens ? "Action: opens it."
+          : actPlays ? "Action: plays it, as Start does." : cur && cur.kind === "hold" ? "This entry is not set up yet."
+          : "Only Start plays an entry. Change it with Action on an entry, in the Buttons box."}>Action<//>
       ${opts.hold !== "none" ? html`<${Button} size="sm" cls="pm-padbtn" onClick=${bothHeld} disabled=${!cur}
       title=${nav.folders.length ? `Held for ${(opts.hold_ms || 1000) / 1000} s: back up a level.`
         : `Held for ${(opts.hold_ms || 1000) / 1000} s: the start menu closes.`}>${
@@ -514,11 +582,15 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
         </span>
       </div>
     </div>
-    <div class="pm-movebar-row"><${MoveBar} mv=${mv} on=${moving} boxes=${mvBoxes} /><div class="pm-said" title=${said || undefined}>${said || " "}</div></div>
+    <div class="pm-movebar-row"><${MoveBar} mv=${mv} on=${moving} boxes=${mvBoxes} /><div class="pm-said" title=${said || undefined}>${demo ? "This is an example. Your own screen comes back in a moment." : said || " "}</div>
+      ${cameBy ? html`<${Button} size="sm" cls="sm-jump-btn" onClick=${() => { setCameBy(false); setDemo(null); jumpToHints(); }}
+        title="Back up to the user help text.">↑ Back to the help text<//>` : null}</div>
     <p class="hint">${shot ? "The game's own start menu, drawn by PAD from this project. Click any line to change it. A change to the game's own words shows on the Text tab too."
       : "PAD's drawing of a Spike 2 start menu. The machine shows its own background behind these words."}</p>
   </div>`;
 }
+
+const jumpToHints = () => { const e = document.querySelector(".pm-hints"); if (e) e.scrollIntoView({ behavior: "smooth", block: "center" }); };
 
 // PR #101 review: the map's undo step, so a setting changed in the boxes over it is a step of its own (else undoing an
 // earlier move took the setting back too). The same setting again within a second (a slider's drag) is one step
@@ -588,11 +660,10 @@ export function StyleBar({ m }) {
           title="On this game, this hold time works inside the start menu but not in attract.">⚠ Partly</span>` : ""}</div>
       <${HoldNotMapped} ah=${m.attract_hold} ms=${opts.hold_ms} />
       ${/* Simon (2026-12-19: "We don't tell people in the mid sized text that they can back out with both flippers") */""}
-      <label class="pm-gbox pm-gtick" title=${opts.hold === "none" ? "There is no hold to go back."
-          : "Inside a folder on a step screen, the button hint takes turns with how to go back, 3 seconds each."}>
-        <input type="checkbox" checked=${opts.remind !== false} disabled=${opts.hold === "none"}
+      <label class="pm-gbox pm-gtick" title=${"Lets folders swap their text, 3 seconds each.\nOnly folders with ⇄ SWAP TEXT switched on use it.\nOff: no folder swaps its text."}>
+        <input type="checkbox" checked=${opts.remind !== false}
           onChange=${(e) => set("remind", e.currentTarget.checked)} />
-        <span>Tell players how to go back</span></label>
+        <span>Swap text in folders</span></label>
       ${/* Simon (2026-12-19: "Make the progress bar work by default but allow user to turn it off") */""}
       <label class="pm-gbox pm-gtick" title=${opts.hold === "none" ? "There is no hold to go back."
           : "A bar fills while the player holds to go back, then flashes green for a quarter of a second once it has gone back. Its colors are in List colors."}>
@@ -740,13 +811,13 @@ function LookSlider({ label, value, min, max, off, tip, onSet }) {
 // Entries panels beside it; the machine screen below. The order down the map is the order on the machine.
 const MAP = { rootW: 190, sW: 210, tW: 240, tileH: 30, row: 38, groupGap: 30, pageH: 36 };
 const COL_GAP = 75;
-const ROOT_COLOUR = "#f0f0f0";
+const ROOT_COLOUR = "var(--map-root, #f0f0f0)";   // (dark on the light theme: app.css)
 const LOZ_H = 22;                                     // a help / alternative text lozenge under a map box
 // Simon (2026-12-18: "the help text is slightly inside the lozenge"): a folder's box is drawn 40 px tall (svcmenu.css
 // .mm-node), more than the map's row for it, so its help box goes under its real bottom, clear of the picked outline
 const NODE_H = 40, LOZ_GAP = 4;
 const OFF_COLOUR = "#7a7f88";
-const FOLDER_CHROME = 200, TILE_CHROME = 170;     // a folder box: icon, count, ×, and its style chip
+const FOLDER_CHROME = 288, TILE_CHROME = 170;     // a folder box: icon, count, ×, its Swap button and style chip
 const HOVER_IN_MS = 350, HOVER_OUT_MS = 250;
 let hoverTimer = null;
 const PAD_FOLDERS = [];   // (2026-12-20: no folders PAD fills - every mode and length is an entry on the map)
@@ -764,25 +835,90 @@ const GAME_OWN = (k) => k === "own" || k === "comp" || /^chal\d+$/.test(k);
 // Simon (2026-12-18: "Let the player add their own colour schemes with save and load options"): the colors as they are
 // kept under a name of the user's (every project offers it), the user's own scheme removed, saved to a file to share,
 // or loaded from one
+// Simon (2026-12-23: "I'm not sure whether this panel ... really explains to the user what each item does"): each line of
+// the start menu that tells the player what to press - [key, what it does (his words), where it shows (the tooltip)]
+// (a blank entry's own line is left out - Simon, 2026-12-23: "I don't think we need this?" - and keeps PAD's words)
 const HINT_ROWS = {
-  step: [["hint_open", "On a folder"], ["hint_play", "On an entry that plays"], ["hint_hold", "On an entry not set up yet"], ["hint_back", "On the BACK step"]],
-  list: [["help_folder", "On a folder"], ["help_entry", "On an entry that plays"], ["help_hold", "On an entry not set up yet"], ["help_back", "On the BACK row"]],
+  step: [
+    ["hint_open", "Tells the player how to open a menu item", "Shows on the bottom line."],
+    ["hint_play", "Tells the player how to start a game mode/setting", "Shows on the bottom line."],
+    ["hint_back", "Tells the player how to use the BACK step", "Shows on the bottom line, on the BACK step."],
+    ["alt_open", "Provides the player with help by swapping text (only for step items!)", "Shows under the name of a folder with SWAP TEXT on. Takes turns with the first item in the folder, 3 seconds each."],
+  ],
+  list: [
+    ["help_folder", "Tells the player how to open a folder/menu item", "Shows at the bottom of the list."],
+    ["help_entry", "Tells the player how to start a game mode/setting", "Shows at the bottom of the list."],
+    ["help_back", "Tells the player how to select back (alternate method)", "Shows at the bottom of the list, on the BACK row."],
+  ],
 };
+const GO_BACK_WORDS = { both: "HOLD BOTH FLIPPERS TO GO BACK", left: "HOLD LEFT FLIPPER TO GO BACK",
+  right: "HOLD RIGHT FLIPPER TO GO BACK", action: "HOLD ACTION TO GO BACK" };
+// "Add shortcuts to each one and when clicked do the red flashing thing on the preview window": the preview (StartScreen)
+// takes the line's key here, shows a screen that has it, then puts the owner's own screen back
+let showOnPreview = null;
+const DEMO_MS = 5000, DEMO_WAIT_MS = 10000;
+// which of the lines this menu shows somewhere now
+function hintsInUse(m) {
+  const o = m.options || {}, seen = new Set();
+  (function level(list, style) {
+    const isList = style === "list", kids = (list || []).filter((n) => listed(n, m));
+    if (kids.length && style !== "step") seen.add(isList ? "help_back" : "hint_back");
+    for (const n of kids) {
+      if (opensAt(n)) seen.add(isList ? "help_folder" : "hint_open");
+      else if (n.kind !== "hold" || (n.times || []).length) seen.add(isList ? "help_entry" : "hint_play");
+      if (n.kind !== "folder") continue;
+      const own = n.style || o.style || "step";
+      if (n.alt && own !== "list" && o.remind !== false) { if (!isList) seen.add("alt_open"); seen.add("goback"); }
+      level(n.items, own);
+    }
+  })(m.tree, o.top_style || o.style || "step");
+  return seen;
+}
+// a made-up level that shows line k: the owner's own folder and entry where the menu has them
+function demoOf(k, tree, m) {
+  const all = [];
+  (function walk(list) { for (const n of list || []) { all.push(n); walk(n.items); } })(tree);
+  const f = all.find((n) => n.kind === "folder" && listed(n, m)) || { name: "A FOLDER", kind: "folder", items: [{ name: "A GAME", kind: "hold", items: [] }] };
+  const folder = { ...f, style: "step", alt: k === "alt_open" || k === "goback" };
+  const entry = all.find((n) => n.kind !== "folder" && n.kind !== "hold" && !opensAt(n) && listed(n, m)) || { name: "A GAME", kind: "mode", items: [] };
+  const isList = k.startsWith("help_");
+  return { tree: [folder, entry], style: isList ? "list" : k === "hint_back" ? "back" : "step",
+    nav: { folders: k === "goback" ? [folder] : [], i: { hint_play: 1, help_entry: 1, hint_back: 2, help_back: 2 }[k] || 0 } };
+}
 function HintWords({ m, words, onSave }) {
   const list = ((m.screen || {}).word_list || []);
   const pad = Object.fromEntries(list.map(([k, w]) => [k, w]));
   const most = Object.fromEntries(list.map(([k, _w, n]) => [k, n]));
-  const box = (k, label) => html`<label key=${k + "|" + (words[k] || "")} class="pm-gbox"><span class="pm-gk">${label}</span>
-    <input type="text" class="sm-input" maxLength=${most[k] || 60} defaultValue=${words[k] || ""}
-      placeholder=${pad[k] || "USE FLIPPERS TO CHANGE / START TO SELECT"}
-      title="Leave it empty to use the words shown in gray."
+  const used = hintsInUse(m), hold = (m.options || {}).hold || "both";
+  const gameHint = (m.game_text || {})["USE FLIPPERS TO CHANGE / START TO SELECT"];
+  const row = (k, when, note, input) => html`<div key=${k + "|" + (words[k] || "")} class="pm-gbox pm-hint-row">
+    <div class="pm-hint-hd"><b>${when}</b>
+      ${used.has(k) ? null : html`<span class="pm-hint-off" title="Nothing on your start menu shows this line now. Its words are kept for when something does.">Not in your menu yet</span>`}
+      <${Button} size="sm" cls="pm-hint-show" onClick=${() => showOnPreview && showOnPreview(k, when)}
+        title="Shows this line on the preview below, flashing red. Your own screen comes back after a few seconds.">Show me<//></div>
+    ${note ? html`<span class="small muted">${note}</span>` : null}
+    ${input}</div>`;
+  const box = ([k, when, what]) => row(k, when, null, html`<input type="text" class="sm-input" maxLength=${most[k] || 60} defaultValue=${words[k] || ""}
+      aria-label=${when} placeholder=${(k.startsWith("help_") && !words[k] && ((m.screen || {}).help || {})[k.slice(5)]) || pad[k] || (gameHint ? gameHint.now : "USE FLIPPERS TO CHANGE / START TO SELECT")}
+      title=${`${what} Type your own words, up to ${most[k] || 60} characters. Leave it empty to use the words shown in gray.`}
       onBlur=${(e) => { const v = e.currentTarget.value.toUpperCase().trim(); if (v !== (words[k] || "")) onSave(k, v); }}
-      onKeyDown=${(e) => { if (e.key === "Enter") e.currentTarget.blur(); e.stopPropagation(); }} /></label>`;
+      onKeyDown=${(e) => { if (e.key === "Enter") e.currentTarget.blur(); e.stopPropagation(); }} />`);
   return html`<div class="tree-panel pm-gp pm-hints">
-    <p class="eyebrow">Button hints</p>
+    <p class="eyebrow">Start menu user help text</p>
+    <div class="pm-hint-intro">
+      <p>You have two choices. The traditional menu system method we call <b>STEP</b>. The other choice you have is to use a <b>LIST</b>.
+        You can change a step to a list on a <b>FOLDER</b>.</p>
+      <p>A folder is a menu item that opens to show more items. Game modes and settings go inside folders. The main start menu is a folder too.</p>
+      <p class="muted">Type your own words below, or leave a box empty to use the words in gray.</p>
+    </div>
     <div class="pm-hint-cols">
-      <div class="pm-hint-col"><span class="small muted">Step screens: the line at the bottom</span>${HINT_ROWS.step.map(([k, l]) => box(k, l))}</div>
-      <div class="pm-hint-col"><span class="small muted">Lists: the line along the bottom</span>${HINT_ROWS.list.map(([k, l]) => box(k, l))}</div>
+      <div class="pm-hint-col"><h3 class="pm-hint-sort">STEP</h3>
+        ${HINT_ROWS.step.map(box)}
+        ${hold === "none" ? null : row("goback", "Tells the player how to go back from a folder with SWAP TEXT on", "Takes turns with the button help, 3 seconds each. NOT CURRENTLY EDITABLE",
+          html`<input type="text" class="sm-input pm-hint-fixed" readOnly tabIndex="-1" placeholder=${GO_BACK_WORDS[hold]}
+            aria-label=${GO_BACK_WORDS[hold]} title="These words follow Go back by holding, in the Buttons box." />`)}</div>
+      <div class="pm-hint-col"><h3 class="pm-hint-sort">LIST</h3>
+        ${HINT_ROWS.list.map(box)}</div>
     </div>
   </div>`;
 }
@@ -931,6 +1067,8 @@ function SchemeTools({ off, now, onKept }) {
 }
 
 const FTQ_MINUTES = [1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120];
+// Simon (2026-12-23: "Why do we have this drop down?"): what an entry plays is picked on a blank one (+ Entry) only; one
+// that plays something is swapped for another from Not used, and keeps its style or its minutes here
 function PlaysPick({ n, scr, coopOn, flipperOn, onPlays, onStyle }) {
   const stop = (e) => e.stopPropagation();
   const games = scr.coop_games || [];
@@ -938,13 +1076,13 @@ function PlaysPick({ n, scr, coopOn, flipperOn, onPlays, onStyle }) {
   const tip = coopOn ? "What Start plays on this entry.\nNothing yet: a normal game."
     : "What Start plays on this entry. Co-op and team games need co-op on this card. Switch it on in Play options > Co-op & Teams.";
   return html`<span class="pm-coop-pick" onClick=${stop} onMouseDown=${stop}>
-    <select class="mm-val" value=${n.kind === "coop" ? n.game || "coop" : ftq ? "ftq" : ""} title=${tip}
+    ${n.kind === "hold" ? html`<select class="mm-val" value="" title=${tip}
       onChange=${(e) => onPlays(e.currentTarget.value === "ftq" ? "ftq:10" : e.currentTarget.value)}>
       <option value="">Nothing yet</option>
-      <option value="ftq" disabled=${!flipperOn && !ftq}
+      <option value="ftq" disabled=${!flipperOn}
         title=${flipperOn ? "Flipper practice for the minutes picked beside it." : "Switch Flipper Techniques on in Play options first."}>Flipper Techniques</option>
-      ${games.map(([k, label]) => html`<option key=${k} value=${k} disabled=${!coopOn && !GAME_OWN(k) && n.game !== k}>${label}</option>`)}
-    </select>
+      ${games.map(([k, label]) => html`<option key=${k} value=${k} disabled=${!coopOn && !GAME_OWN(k)}>${label}</option>`)}
+    </select>` : null}
     ${ftq ? html`<select class="mm-val" value=${String(n.minutes || 10)} title="How long the flipper practice lasts."
       onChange=${(e) => onPlays("ftq:" + e.currentTarget.value)}>
       ${[...new Set([...FTQ_MINUTES, n.minutes || 10])].sort((a, b) => a - b).map((v) => html`<option key=${v} value=${String(v)}>${minutesWords(v).toLowerCase()}</option>`)}
@@ -988,6 +1126,17 @@ function BackTag({ on, onOff }) {
   if (!on) return null;
   return html`<span class="pm-chip pm-chip-back" title="This level ends with a BACK step: Action on it goes back a level.">↩ BACK<button
     type="button" class="mm-x" title="Take the BACK step off" onClick=${(e) => { e.stopPropagation(); onOff(); }}>×</button></span>`;
+}
+// Simon (2026-12-23: "Add a button on any folder (that can have the step function) to take the global switch for alt
+// text ... by default step folders do NOT accept the alt text"): node.alt (card line `falt <path>`)
+function SwapChip({ n, m, onPick }) {
+  const list = (n.style || (m.options || {}).style) === "list", all = (m.options || {}).remind !== false;
+  return html`<button type="button" class=${cx("pm-swap", n.alt && !list && "on", n.alt && !list && !all && "held")} disabled=${list}
+    title=${list ? "Swapping text works in Step folders only."
+      : !n.alt ? "Swapping text is off for this folder.\nClick to switch it on."
+      : `Swapping text is on for this folder.\nBefore it opens, its text swaps with PRESS ACTION.\nInside it, the button hint swaps with how to go back.${
+        all ? "" : "\nIt won't show: Swap text in folders is off in the Buttons box."}`}
+    onMouseDown=${(e) => e.stopPropagation()} onClick=${(e) => { e.stopPropagation(); onPick(!n.alt); }}>⇄ SWAP TEXT</button>`;
 }
 function StyleChip({ value, top, m, onPick }) {
   const noStep = (m.options || {}).hold === "none";     // no hold and no BACK step: no way back
@@ -1095,8 +1244,8 @@ function PhraseBox({ sel, max, most, swaps, gap, onRename, onSave }) {
 // Simon (2026-12-15: "We also need the helper text ... This also needs to be editable and per folder"): the open
 // folder's hint lines (Step styles) or its List's bottom line, each its own or its parent's (the top: the menu's)
 const WORD_ROWS = {
-  step: [["hint_open", "A folder"], ["hint_play", "An entry that plays"], ["hint_hold", "An entry not set up yet"], ["hint_back", "The BACK step"]],
-  list: [["help_folder", "A folder"], ["help_entry", "An entry that plays"], ["help_hold", "An entry not set up yet"], ["help_back", "The BACK row"]],
+  step: [["hint_open", "A folder"], ["hint_play", "An entry that plays"], ["hint_back", "The BACK step"], ["alt_open", "A folder's swapping text"]],
+  list: [["help_folder", "A folder"], ["help_entry", "An entry that plays"], ["help_back", "The BACK row"]],
 };
 // the words key k has in the open folders (outermost first): [text, where from] - the innermost folder with its own,
 // else the menu's own, else PAD's (none: the game's own line)
@@ -1124,7 +1273,7 @@ function FolderWords({ m, folders, style, group, onSave }) {
     : [...WORD_ROWS.step.map(([k, w]) => [k, "Step: " + w[0].toLowerCase() + w.slice(1)]), ...WORD_ROWS.list.map(([k, w]) => [k, "List: " + w[0].toLowerCase() + w.slice(1)])];
   const fromWords = (from) => ({ own: here ? "This folder" : group, menu: group, pad: "PAD's own", game: "The game's own line" }[from] || from);
   return html`<div class="pm-fwords">
-    <div class="pm-fwords-hd"><b>Helper text ${here ? html`for <span class="pm-fw-name">${here.name}</span>` : html`for ${group}`}</b>
+    <div class="pm-fwords-hd"><b>User help text ${here ? html`for <span class="pm-fw-name">${here.name}</span>` : html`for ${group}`}</b>
       <span class="small muted">${here ? `Its sub-folders use these too, unless they have their own. Open another folder on the screen to set its own.`
         : `Every folder uses these unless it has its own. Open a folder on the screen to set its own.`}
         ${!here ? "" : style === "list" ? " In a List these are the bottom line." : " These are the bottom line of the start menu."}</span></div>
@@ -1153,6 +1302,7 @@ export function PracticeMap({ m }) {
   const [hist, setHist] = useState({ undo: [], redo: [] });
   const [sel, setSelNow] = useState(null);            // a node of tree, an entry PAD fills a folder with, or "root"
   const selKey = useRef("");                          // its place by name, kept for the next layout
+  const showClosed = useRef(false);                   // the next change shows its folder closed (⇄ SWAP TEXT switched on)
   const mapPick = useRef(0);                          // when the map last moved the screen (see onShow)
   const [edit, setEdit] = useState(null);             // a node being renamed
   const [drag, setDrag] = useState(null);             // { kind: "node", node } | { kind: "new", what: "folder" | "hold" } | { kind: "pad", what } | { kind: "timer" }
@@ -1236,17 +1386,36 @@ export function PracticeMap({ m }) {
       const oy = getComputedStyle(el).overflowY;
       if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight) { scroller = el; break; }
     }
-    let vy = 0, raf = 0;
-    const EDGE = 80;
+    // Simon (2026-12-23: "when a user drags a folder to the top or bottom of the layout panel we need the area to scroll
+    // at a medium pace"): the map is a scrolling box of its own (playopts.css .mm-scroll), so beside it that box
+    // scrolls first, then the page until the box's edge is in view. Pixels a second, so every screen scrolls at the same pace
+    const map = board && board.querySelector(".mm-scroll");
+    const EDGE = 70, SLOW = 220, FAST = 700;
+    let dir = 0, speed = 0, onMap = false, raf = 0, last = 0;
+    const pageBox = () => (scroller === document.scrollingElement ? { top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect());
     const onOver = (e) => {
-      const r = scroller === document.scrollingElement ? { top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect();
-      vy = e.clientY < r.top + EDGE ? -Math.ceil((r.top + EDGE - e.clientY) / 4)
-        : e.clientY > r.bottom - EDGE ? Math.ceil((e.clientY - (r.bottom - EDGE)) / 4) : 0;
+      const page = pageBox();
+      const box = map && map.getBoundingClientRect();
+      onMap = !!box && e.clientX >= box.left && e.clientX <= box.right;
+      const top = onMap ? Math.max(page.top, box.top) : page.top, bottom = onMap ? Math.min(page.bottom, box.bottom) : page.bottom;
+      const up = top + EDGE - e.clientY, down = e.clientY - (bottom - EDGE);
+      dir = up > 0 && up >= down ? -1 : down > 0 ? 1 : 0;
+      speed = SLOW + (FAST - SLOW) * Math.min(1, Math.max(up, down, 0) / EDGE);
     };
-    const tick = () => { if (vy) scroller.scrollTop += vy; raf = requestAnimationFrame(tick); };
-    document.addEventListener("dragover", onOver);
+    const canGo = (el) => (dir < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+    const tick = (now) => {
+      const px = last ? speed * Math.min(50, now - last) / 1000 : 0;
+      last = now;
+      if (dir) {
+        const box = onMap && map.getBoundingClientRect(), page = pageBox();
+        const el = !onMap ? scroller : canGo(map) ? map : (dir < 0 ? box.top < page.top : box.bottom > page.bottom) ? scroller : null;
+        if (el) el.scrollTop += dir * Math.max(1, Math.round(px));
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    document.addEventListener("dragover", onOver, true);   // capture: the boxes keep their own dragover to themselves
     raf = requestAnimationFrame(tick);
-    return () => { document.removeEventListener("dragover", onOver); cancelAnimationFrame(raf); };
+    return () => { document.removeEventListener("dragover", onOver, true); cancelAnimationFrame(raf); };
   }, [drag]);
   // a click away from a lozenge's editor closes it
   useEffect(() => {
@@ -1389,8 +1558,9 @@ export function PracticeMap({ m }) {
     const next = copy(tree);
     let moved, nu;
     if (drag.kind === "unused") {
-      nu = unused.filter((x) => x !== drag.node);
+      nu = unused.filter((x) => !(drag.members || [drag.node]).includes(x));   // (a sub panel's title: all it holds)
       moved = copy(drag.node);
+      (moved.items || []).forEach((x) => delete x.auto);
       delete moved.auto;                               // Simon (2026-12-22): PAD's docked GAME MODES is the owner's now
     } else if (drag.kind === "node") {
       moved = atPath(next, pathOf(tree, drag.node));
@@ -1412,6 +1582,8 @@ export function PracticeMap({ m }) {
     if (drag.kind === "new") setEdit(moved);
   };
   // onto Not used: a box off the map, with all it holds
+  const [docked, setDocked] = useState([]);
+  const dockedTimer = useRef(0);
   const toUnused = (d = drag) => { if (d.kind === "node") remove(d.node); };
   const forget = (x) => commit(copy(tree), null, unused.filter((u) => u !== x));    // gone for good
   // Simon (2026-12-14): × takes a box off the map into Not used (dormant, to put back), as the Service menu map does
@@ -1419,7 +1591,13 @@ export function PracticeMap({ m }) {
     const next = copy(tree);
     const n = atPath(next, pathOf(tree, node));
     const f = find(next, n); f.list.splice(f.i, 1);
-    commit(next, null, [...unused.filter((u) => !u.auto), n, ...unused.filter((u) => u.auto)]);
+    const off = loose([n]);
+    commit(next, null, [...unused.filter((u) => !u.auto), ...off, ...unused.filter((u) => u.auto)]);
+    const keys = [...new Set(off.map((x) => dockOf(x, scr)))];   // the sub panels it went to, shown for a moment
+    setDocked(keys);
+    clearTimeout(dockedTimer.current);
+    dockedTimer.current = setTimeout(() => setDocked([]), 2500);
+    if (keys.length) setTimeout(() => { const e = document.querySelector(".pm-dock .pm-sub-" + keys[0]); if (e) e.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, 60);
   };
   const rename = (node, text) => {
     const name = nameOf(text, node.kind === "mode" || node.kind === "time" || node.kind === "pmode" ? 39 : lim.name);
@@ -1543,7 +1721,10 @@ export function PracticeMap({ m }) {
     let again = null;
     (function walk(list) { for (const n of list) { if (fullOf(n) === was) again = n; const k = filledKids(n, m); if (k) for (const g of k) if (keyOf(g) === was) again = g; walk(n.items || []); } })(tree);
     // (a picked folder that was open on the screen stays open, in its new style)
-    const wasOpen = again && OPENS[again.kind] && nav.folders.length && nav.folders[nav.folders.length - 1].name === again.name;
+    // Simon (2026-12-23: "Doesn't seem to work here"): ⇄ SWAP TEXT switched on shows the folder closed, where PRESS ACTION is
+    const closed = showClosed.current;
+    showClosed.current = false;
+    const wasOpen = !closed && again && OPENS[again.kind] && nav.folders.length && nav.folders[nav.folders.length - 1].name === again.name;
     if (again) show(again, true, !wasOpen); else { setSel(null); setNav({ folders: [], i: 0 }); }
   }, [tree]);
   // Simon (2026-12-14: "I don't see the lists in the preview?"): a folder clicked on the map opens on the screen, so its
@@ -1704,6 +1885,26 @@ export function PracticeMap({ m }) {
   const nameEl = (n, pre) => html`<${MapName} tip="Click to rename it." value=${n.name} placeholder=${n.name} max=${n.kind === "mode" || n.kind === "time" || n.kind === "pmode" ? 39 : lim.name} editing=${edit === n}
     onEdit=${(on) => setEdit(on ? n : null)} onSave=${(v) => rename(n, v)} />${pre}`;
 
+  // one entry in Not used
+  const onMap = [];
+  (function walk(list) { for (const n of list) { onMap.push(n); walk(n.items || []); } })(tree);
+  const dockTile = (u, key) => {
+    const twice = [...unused, ...onMap].filter((x) => playsKey(x) === playsKey(u)).length > 1;
+    return html`<div key=${key} class=${cx("mm-tile in-off", placeOf(u, m) && "pm-off-link")} draggable=${true} style=${{ "--pc": OFF_COLOUR }}
+        title=${(u.kind === "coop" && scr.topper_game && u.game === scr.topper_game ? "The game lists this challenge only with a topper fitted. Drag it onto the map to list it on this card."
+          : needsIn(u, m) ? `${NEEDS[needsIn(u, m)]}. You can still drag it onto the map to have it ready.`
+          : u.kind === "folder" ? "Your folder, with its own text. Drag it onto the map to use it again."
+          : isTourney(u, scr) ? "The Split Flipper Battle's tournament, left off the start menu. Drag it onto the map to use it."
+          : u.kind === "mode" ? "One of the game's own modes, left off the card. Drag it onto the map to use it again."
+          : "An entry. Drag it onto the map to use it again.") + placeTip(u, m)}
+        onClick=${() => showPlace(u, m)}
+        ...${grab({ kind: "unused", node: u })}>
+      ${boxIcon(u)}
+      <span class="mm-name">${u.name}</span>
+      ${u.kind === "folder" || u.kind === "hold" || (twice && !u.auto) ? html`<button type="button" class="mm-x" onClick=${(e) => { e.stopPropagation(); forget(u); }}
+        title="Delete it. Undo puts it back.">×</button>` : null}
+    </div>`;
+  };
   const coopOn = !!scr.coop_on;
   // Simon (2026-12-16): what an entry plays, picked on its box (an entry that plays a game has no timer)
   const setPlays = (n, v) => edit2(n, (_t, x) => {
@@ -1715,6 +1916,8 @@ export function PracticeMap({ m }) {
       x.kind = "time"; x.minutes = mins; delete x.game; delete x.coop_style; delete x.times;
     } else if (v) { x.kind = "coop"; x.game = v; x.coop_style = v === "comp" ? "normal" : x.coop_style || (GAME_OWN(v) ? "normal" : "ask"); delete x.minutes; }
     else { x.kind = "hold"; delete x.game; delete x.coop_style; delete x.minutes; }
+    // a new entry not named yet takes the game's name
+    if (x.kind === "coop" && /^NEW ENTRY( \d+)?$/.test(x.name)) x.name = nameOf(playsWord(x, scr), lim.name) || x.name;
     if (wasDefault && x.kind !== "time") x.name = "NEW ENTRY";
     return null;
   });
@@ -1770,9 +1973,11 @@ export function PracticeMap({ m }) {
     <//>`;
   const topStyle = (m.options || {}).top_style || (m.options || {}).style || "step";
   const countOf = (n) => kidsOf(n, m).filter((x) => !x.kind || listed(x, m)).length;
-  return html`<div>
+  const showExample = () => { remember(); call("attractmenu.set_practice_layout", true); };
+  return html`<div class="smt-host">
+    <${StartMenuTips} project=${m.project} tips=${m.tips} own=${!!m.kept} onExample=${showExample} />
     ${askEl}
-    <${Card} cls="sm-board-card pm-board" title="Arrange the menu" sub="Drag a box to move it. Click a box to see it on the machine."
+    <${Card} cls="sm-board-card pm-board" title="Arrange the menu" sub="Build the start menu your players will see."
       extra=${html`<div class="row sm-jump">
         <${Button} size="sm" onClick=${() => back("undo", "redo")} disabled=${!hist.undo.length}
           title=${hist.undo.length ? "Undo the last change (Ctrl+Z)" : "Nothing to undo yet"}>↶ Undo<//>
@@ -1786,17 +1991,25 @@ export function PracticeMap({ m }) {
           title="Show the menu as the player will see it.">See it on the machine ↓<//>
         <${Button} size="sm" kind="ghost" icon="refresh" onClick=${() => { remember(); call("attractmenu.set_practice_layout", false); }}
           title="The start menu as the game lists it, with what is switched on: Practice Mode's GAME MODES folder, Flipper Techniques and co-op. Everything else is in Not used.">Automatic layout<//>
-        <${Button} size="sm" kind="ghost" icon="list" cls=${m.example ? "sm-example-on" : ""}
-          onClick=${() => { remember(); call("attractmenu.set_practice_layout", true); }}
+        <${Button} size="sm" kind="ghost" icon="list" cls=${cx("pm-example-btn", m.example && "sm-example-on")}
+          onClick=${showExample}
           title=${(m.example ? "The menu is laid out as the example now. It is only an example: arrange it for your own card before a Write.\n\n" : "")
-            + "Put an example menu on the map: a few training folders and the game's modes."}>Example layout<//>
+            + "Puts an example menu on the map, with everything this game can have. It switches nothing on. Undo brings your own back."}>Example layout<//>
         <${Button} size="sm" kind="ghost" icon="x" onClick=${() => { remember(); call("attractmenu.clear_layout"); }}
           title=${"Take every folder and entry off the map. Undo puts them back."}>Clear<//>
       </div>`}>
-      <p class="small muted">This is the whole start menu, in the order the machine lists it. STANDARD, COMPETITION and the
-        challenges are ordinary entries. Pick what each entry plays on its box. Drop a box on the top or bottom edge of
-        another box to put it above or below. Drop it on the middle of a folder to put it inside. Click a name to rename it.</p>
-      <div class="mm-warn-row" aria-live="polite">${warning ? html`<div key=${warning.n} class="mm-warn" role="alert">⚠ ${warning.text}</div>` : null}</div>
+      ${""/* Simon (2026-12-23: "condense the space used here and make the whole lot a bit clearer - there is just no call to
+           action"): what to do, in four steps. A warning covers them for a moment, so it needs no room of its own */}
+      <div class="pm-how">
+        <ol class="pm-how-steps">
+          <li><b>Add</b><span>Drag a folder or an entry from the panel on the right. Pick the game on a new entry's box.</span></li>
+          <li><b>Move</b><span>Drag any box. Drop it on the edge of a box to go above or below it. Drop it on the middle of a folder to go inside.</span></li>
+          <li><b>Change</b><span>Click a name to rename it. Click ⇄ SWAP TEXT on a folder to show the player extra help. It is off by default.${
+            (m.options || {}).remind === false ? " Turn on Swap text in folders, in the Buttons box, first." : ""}</span></li>
+          <li><b>Check</b><span>Click a box, then See it on the machine ↓.</span></li>
+        </ol>
+        <div class="pm-how-warn" aria-live="polite">${warning ? html`<div key=${warning.n} class="mm-warn" role="alert">⚠ ${warning.text}</div>` : null}</div>
+      </div>
       <div class="mm-wrap">
         <div class="mm-scroll" ref=${fitRef}><div class="mm-fit" style=${{ width: W * fit + "px", height: H * fit + "px", position: "relative" }}><div class="mm" style=${{ width: W + "px", height: H + "px", transform: fit < 1 ? `scale(${fit})` : "", transformOrigin: "0 0" }}
             onDragLeave=${(e) => { if (!e.relatedTarget || !e.currentTarget.contains(e.relatedTarget)) setOver(null); }}
@@ -1852,6 +2065,7 @@ export function PracticeMap({ m }) {
               ${Object.keys(n.words || {}).length ? html`<span class="pm-chip pm-chip-help" title=${"This folder has its own button help. The folders inside it use it too, unless they have their own. Open the folder on the machine screen to change it."}>own help</span>` : null}
               <${BackTag} on=${n.style === "back"} onOff=${() => edit2(n, (_t, x) => { x.style = "step"; return null; })} />
               <${SvcLink} links=${linksOf(n, m)} />
+              <${SwapChip} n=${n} m=${m} onPick=${(v) => (v ? (setSel(n), showClosed.current = true) : 0, edit2(n, (_t, x) => { if (v) x.alt = true; else delete x.alt; return null; }))} />
               <${StyleChip} value=${n.style || (m.options || {}).style || "step"} m=${m}
                 onPick=${(v) => edit2(n, (_t, x) => { if (v) x.style = v; else delete x.style; return null; })} />
               <span class="small mm-count" title="What it holds">${countOf(n)}</span>
@@ -1880,7 +2094,7 @@ export function PracticeMap({ m }) {
           ${nodes.map((q) => lozEls(q.node, colX[colOf(q.node)] + 14, q.y + NODE_H + LOZ_GAP, colW[colOf(q.node)] - 14))}
           ${tiles.map((t) => lozEls(t.gen || t.node, tileX + 14, t.y + MAP.tileH + LOZ_GAP, tW - 14))}
         </div>${lozPop()}</div></div>
-        <div class="mm-side pm-dock">
+        <div class="mm-side pm-dock" ...${target("unused")}>
           ${/* Simon (2026-12-15: "Lets reduce the panels (within reason) remove any text that can be"): one Add box, each
              item a small chip in two columns, what it does in its tooltip; Not used below it, the dock kept in view */""}
           <div class="mm-pool pm-add">
@@ -1903,24 +2117,24 @@ export function PracticeMap({ m }) {
                   ...${grab({ kind: "addalt" })}>? Help text</div>
             </div>
           </div>
-          <div class=${cx("mm-pool mm-off", ring("unused"))} ...${target("unused")}
-              title="Everything else this start menu can have. Drag it onto the map to use it. Drop a box here to leave it off the card.">
+          <div class=${cx("mm-pool mm-off", ring("unused"))}
+              title="Everything else this start menu can have. Drag it onto the map to use it. Drop a box anywhere here to leave it off the card. It goes in its own panel.">
             <div class="mm-pool-hd"><b>Not used</b> <span class="small muted">${unused.length}</span></div>
-            ${unused.map((u, k) => html`<div key=${"u" + k} class=${cx("mm-tile in-off", placeOf(u, m) && "pm-off-link")} draggable=${true} style=${{ "--pc": OFF_COLOUR }}
-                title=${(u.kind === "coop" && scr.topper_game && u.game === scr.topper_game ? "The game lists this challenge only with a topper fitted. Drag it onto the map to list it on this card."
-                  : needsIn(u, m) ? `${NEEDS[needsIn(u, m)]}. You can still drag it onto the map to have it ready.`
-                  : u.kind === "folder" ? "A folder, with what is in it. Drag it onto the map to use it again."
-                  : isTourney(u, scr) ? "The player gets to the tournament with Action on the battle's entry. Drag it onto the map to give it an entry of its own."
-                  : u.kind === "mode" ? "One of the game's own modes, left off the card. Drag it onto the map to use it again."
-                  : "An entry. Drag it onto the map to use it again.") + placeTip(u, m)}
-                onClick=${() => showPlace(u, m)}
-                ...${grab({ kind: "unused", node: u })}>
-              ${boxIcon(u)}
-              <span class="mm-name">${u.name}</span>
-              ${u.kind === "folder" && (u.items || []).length ? html`<span class="small muted" title="What it holds">${u.items.length}</span>` : null}
-              ${u.kind === "mode" || u.auto ? null : html`<button type="button" class="mm-x" onClick=${(e) => { e.stopPropagation(); forget(u); }}
-                title="Delete it, and all it holds. Undo puts it back.">×</button>`}
-            </div>`)}
+            ${DOCKS.map(([key, title, word]) => {
+              const here = unused.filter((u) => dockOf(u, scr) === key);
+              if (key === "mode") here.sort((a, b) => a.name.localeCompare(b.name));
+              if (key === "time") here.sort((a, b) => b.minutes - a.minutes);
+              // (a panel with nothing left in it stays while the map has its entries, so it is seen where they go back)
+              if (!here.length && (key === "hold" || key === "folder" || !onMap.some((n) => n.kind !== "folder" && dockOf(n, scr) === key))) return null;
+              const all = word && here.length > 1 ? { kind: "unused", node: { name: word, kind: "folder", items: here }, members: here } : null;
+              const goes = drag && drag.kind === "node" && loose([drag.node]).some((x) => dockOf(x, scr) === key);
+              return html`<div key=${key} class=${cx("pm-sub pm-sub-" + key, goes && "goes", docked.includes(key) && "hit")}>
+                <div class=${cx("pm-sub-hd", all && "grab")} draggable=${!!all} ...${all ? grab(all) : {}}
+                    title=${all ? "Drag this title onto the map to add everything in this panel, in a folder." : ""}>
+                  <span>${title}</span><span class="muted">${here.length}</span></div>
+                ${here.length ? here.map((u, k) => dockTile(u, key + k)) : html`<div class="small muted pm-sub-none">All on the map</div>`}
+              </div>`;
+            })}
           </div>
         </div>
       </div>

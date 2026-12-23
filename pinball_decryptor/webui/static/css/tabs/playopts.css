@@ -206,6 +206,17 @@ table.po-gridt input { width: 16px; height: 16px; accent-color: var(--accent); }
   border: 1px solid var(--line-2, #555); border-radius: 4px; padding: 4px 6px; }
 .pm-picked-box p { margin: 0; }
 /* Simon (2026-12-14): the game's own start menu as the screen (start_screen.py), names and help changed on it */
+/* what to do on the map, in four steps on one row */
+.pm-how { position: relative; }
+.pm-how-steps { list-style: none; counter-reset: how; display: grid; grid-template-columns: 1.1fr 1.3fr 1.3fr .8fr; gap: 8px; margin: 0; padding: 0; }
+.pm-how-steps li { counter-increment: how; display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-content: start; padding: 7px 10px;
+  border-left: 3px solid var(--accent); border-radius: 4px; background: var(--panel-2, #2a2d33); font-size: 12.5px; line-height: 1.4; }
+.pm-how-steps li::before { content: counter(how); grid-row: span 2; font-size: 20px; font-weight: 800; line-height: 1.1; color: var(--accent); }
+.pm-how-steps li b { font-size: 14px; text-transform: uppercase; letter-spacing: .04em; }
+.pm-how-steps li span { color: var(--ink-2, var(--ink-3)); }
+.pm-how-warn { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.pm-how-warn:not(:empty) { background: color-mix(in srgb, var(--panel, #1e2126) 80%, transparent); }
+.pm-how-warn .mm-warn { background: #4a1d1d; color: #ffd9d4; font-size: 14px; font-weight: 600; }
 .pm-board .mm-scroll { max-height: 72vh; overflow: auto; }
 .pm-screen.pm-real { background: #000; }
 .pm-s-shot { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 8px; pointer-events: none; }
@@ -264,6 +275,12 @@ table.po-gridt input { width: 16px; height: 16px; accent-color: var(--accent); }
 .pm-board .pm-style-chip { margin-left: auto; max-width: 112px; font-size: 11px; }
 .pm-board .mm-page .pm-style-chip + .mm-count { margin-left: 6px; }
 .pm-board .pm-style-chip { max-width: 92px; }
+.pm-board .pm-swap { margin-left: auto; padding: 1px 6px; font-size: 11px; line-height: 16px; white-space: nowrap; flex: none; cursor: pointer;
+  color: var(--muted); background: transparent; border: 1px dashed var(--line-strong, var(--line)); border-radius: 6px; }
+.pm-board .pm-swap.on { color: #ffb454; border: 1px solid #ffb454; }
+.pm-board .pm-swap.held { border-style: dashed; }
+.pm-board .pm-swap:disabled { opacity: .4; cursor: default; }
+.pm-board .pm-swap + .pm-style-chip { margin-left: 6px; }
 /* Simon (2026-12-14): an entry's timer chip */
 .pm-board .pm-time-chip { flex: none; margin-left: auto; padding: 0 6px; font: inherit; font-size: 11px; line-height: 18px; border-radius: 9px;
   border: 1px dashed var(--line-2, #555); background: transparent; color: var(--ink-3, #999); cursor: pointer; }
@@ -331,6 +348,14 @@ table.po-gridt input { width: 16px; height: 16px; accent-color: var(--accent); }
 .pm-board .mm-pool .pm-chipnew { position: relative; left: auto; top: auto; height: 28px; padding: 0 6px; font-size: 12px; gap: 4px; justify-content: center; white-space: nowrap; overflow: hidden; }
 .pm-board .mm-pool .pm-padfree { grid-column: span 2; border: 1px dashed var(--line-2, #666); }
 .pm-board .mm-off { flex: 1 1 auto; min-height: 90px; }
+/* Not used: a sub panel for each kind of entry (practice_map.js DOCKS) */
+.pm-dock .pm-sub { display: flex; flex-direction: column; gap: 5px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); }
+.pm-dock .pm-sub-hd { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.pm-dock .pm-sub-hd.grab { cursor: grab; }
+.pm-dock .pm-sub-hd.grab:hover { color: var(--accent); }
+.pm-dock .pm-sub-none { font-size: 11px; }
+.pm-dock .pm-sub.goes { border-color: #4cc47c; }
+.pm-dock .pm-sub.hit { border-color: #4cc47c; box-shadow: 0 0 0 2px #4cc47c88; }
 .pm-board .mm-pool .pm-new-folder { --pc: #e05555; border: 2px dashed var(--pc); background: color-mix(in srgb, var(--pc) 18%, var(--panel-2, #2a2d33)); color: var(--ink, #eee); }
 /* Simon (2026-12-17: "make those draggable lozenges normal width and even them up"): every Add button the same size,
    line and look - a 1 px dashed edge in its own colour over a tint of it, no button set lower than its neighbour */
@@ -412,6 +437,21 @@ table.po-gridt input { width: 16px; height: 16px; accent-color: var(--accent); }
 .pm-grid3 > .pm-hints { grid-column: 1 / -1; order: 9; height: auto; }
 .pm-hint-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .pm-hint-col { display: flex; flex-direction: column; gap: 6px; }
+.pm-hint-intro { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 10px; font-size: 13.5px; line-height: 1.55; max-width: 100ch; }
+.pm-hint-intro p { margin: 0; }
+.pm-hint-sort { margin: 4px 0 2px; font-size: 20px; font-weight: 800; letter-spacing: .04em; line-height: 1.2; }
+.pm-hint-hd { display: flex; align-items: center; gap: 8px; }
+.pm-hint-hd b { flex: 1 1 auto; min-width: 0; }
+.pm-hint-off { flex: none; font-size: 11px; color: var(--ink-3); border: 1px solid var(--line-2); border-radius: 9px; padding: 1px 7px; }
+.pm-hint-show { flex: none; }
+/* the line that can't be typed in: as the others, its inside a little lighter */
+.pm-hints .sm-input.pm-hint-fixed { background: #2e3338; cursor: default; }
+html.light .pm-hints .sm-input.pm-hint-fixed { background: #dfe2e6; }
+/* a Show me screen on the preview: nothing on it can be clicked until the owner's own screen is back */
+.pm-demo .pm-screen, .pm-demo .pm-pad { pointer-events: none; }
+.pm-demo .pm-pad { opacity: .45; }
+.pm-screen .pm-demo-line.goto-flash { outline-offset: 0; z-index: 6; }
+.pm-screen .pm-l-help.pm-demo-line.goto-flash { outline: 3px solid #e5484d; outline-offset: -3px; }   /* (the List's panel cuts off what is outside it) */
 .pm-hints .sm-input { width: 100%; box-sizing: border-box; text-transform: uppercase; }
 
 /* Simon (2026-12-18): the preview's lines moved by dragging - a box over each, a grid, guide lines, the tools on top */
@@ -480,6 +520,22 @@ html.light .pm-new-back, html.light .pm-board .mm-pool .pm-new-back { color: #61
 /* ... and the word fields that are not on the drawn screen are the page's own on the light theme */
 html.light .pm-hints .sm-input, html.light .pm-phrase-row .sm-input { color: var(--ink); background: var(--panel); }
 
+/* the Start menu tab's welcome tips (startmenu_tips.js): a box over the map or the preview, its arrow curving to a button */
+.smt-host { position: relative; }
+.smt-layer { position: absolute; inset: 0; z-index: 25; pointer-events: none; }
+.smt-box { position: absolute; box-sizing: border-box; pointer-events: auto; padding: 18px 22px 14px; border-radius: 14px; background: var(--panel, #1e2126);
+  border: 2px solid var(--accent); box-shadow: 0 18px 60px rgba(0, 0, 0, .65); font-size: 14px; line-height: 1.55; animation: smtIn var(--dur-slow) var(--ease-out); }
+.smt-box h3 { margin: 0 0 8px; font-size: 22px; font-weight: 800; color: var(--accent); }
+.smt-box p { margin: 0 0 9px; }
+.smt-box ul { margin: 0 0 10px; padding-left: 20px; }
+.smt-box li { margin: 0 0 4px; }
+.smt-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.smt-foot .sp { flex: 1; }
+.smt-arrow { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; color: var(--accent); filter: drop-shadow(0 2px 5px rgba(0, 0, 0, .7)); }
+.smt-arrow > path { fill: none; stroke: currentColor; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 1; animation: smtDraw .7s var(--dur-slow) var(--ease-out) backwards; }
+@keyframes smtIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes smtDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .smt-box, .smt-arrow > path { animation: none; } }
 /* PAD-2337: Captions > Check the words */
 .cap-lead { margin: 0 0 8px; color: var(--ink-2); font-size: 13.5px; }
 .cap-list { margin-top: 10px; height: 52vh; overflow: auto; }

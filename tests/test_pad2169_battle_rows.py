@@ -100,7 +100,7 @@ def test_runtime_reads_the_rows():
     assert "if (!b.powers" in _fn(src, "power_up")
     menu = _fn(src, "menu_sync")
     assert 'pm_cfg_setting("battlemenu.cfg", 1)' in menu
-    assert "pm_challenge_release(" in menu and "pm_challenge_add(" in menu and "pm_challenge_hold_serve(" in menu
+    assert "pm_challenge_release(" in menu and "battle_add()" in menu and "pm_challenge_add(" in src[src.index("static int battle_add("):][:400] and "pm_challenge_hold_serve(" in menu
     assert "menu_sync()" in _fn(src, "on_tick")
 
 

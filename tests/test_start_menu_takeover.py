@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 
+from tests.practice_sample import SAMPLE
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -368,9 +369,9 @@ def test_the_screens_lines_move_and_their_offsets_go_on_the_card(tmp_path, monke
     are scene parts moved as the Scenes tab moves them; the runtime reads the offsets."""
     o = PMn.clean_options({"pos": {"help": [12.6, -40], "list": [0, 0], "nope": [1, 1], "big": [9999, 0]}})
     assert o["pos"] == {"help": [13, -40]}
-    out = PMn.arrange("", PMn.clean(PMn.EXAMPLE), opts=o)
+    out = PMn.arrange("", PMn.clean(SAMPLE), opts=o)
     assert "helppos 13 -40" in out.splitlines() and "listpos" not in out
-    assert PMn.arrange(out, PMn.clean(PMn.EXAMPLE), opts=o).count("helppos") == 1
+    assert PMn.arrange(out, PMn.clean(SAMPLE), opts=o).count("helppos") == 1
     src = _rt()
     assert "static int shelp_dx, shelp_dy, flist_dx, flist_dy;" in src
     assert '#define FLIST_X ((1360.0f - flist_w) / 2.0f + (float)flist_dx)' in src
@@ -392,14 +393,14 @@ def test_the_lists_look_and_the_way_back_are_settings_on_the_card():
     assert (o["dim"], o["see"], o["timer"], o["remind"]) == (60, 100, True, True)
     assert PMn.clean_options({"dim": 55, "see": 10, "timer": "x"})["dim"] == 60
     assert PMn.clean_options({"dim": 55, "see": 10})["see"] == 100
-    out = PMn.arrange("", PMn.clean(PMn.EXAMPLE), opts=o).splitlines()
+    out = PMn.arrange("", PMn.clean(SAMPLE), opts=o).splitlines()
     assert not [ln for ln in out if ln.startswith(("list_dim", "list_see", "list_timer", "remind"))]
     o = PMn.clean_options({"dim": 0, "see": 70, "timer": False, "remind": False})
-    out = PMn.arrange("", PMn.clean(PMn.EXAMPLE), opts=o)
+    out = PMn.arrange("", PMn.clean(SAMPLE), opts=o)
     lines = out.splitlines()
     for ln in ("list_dim 0", "list_see 70", "list_timer off", "remind off"):
         assert ln in lines
-    assert PMn.arrange(out, PMn.clean(PMn.EXAMPLE), opts=o).count("list_dim") == 1   # (written again, not twice)
+    assert PMn.arrange(out, PMn.clean(SAMPLE), opts=o).count("list_dim") == 1   # (written again, not twice)
     src = _rt()
     for bit in ('str_starts(p, "list_dim ")', 'str_starts(p, "list_see ")', 'str_eq(p, "list_timer off")',
                 'str_eq(p, "remind off")', "static const char *frame_remind_now(void)", "static int fhold_steps(void)",
@@ -407,7 +408,7 @@ def test_the_lists_look_and_the_way_back_are_settings_on_the_card():
         assert bit in src
     pm = open(os.path.join(os.path.dirname(__file__), "..", "pinball_decryptor", "webui", "static", "js", "tabs",
                            "practice_map.js"), encoding="utf-8").read()
-    assert "List look" in pm and "Tell players how to go back" in pm and "pm-l-timer" in pm
+    assert "List look" in pm and "Swap text in folders" in pm and "pm-l-timer" in pm
 
 
 def test_the_hold_bar_is_on_by_default_moves_and_has_its_own_colours():
@@ -417,7 +418,7 @@ def test_the_hold_bar_is_on_by_default_moves_and_has_its_own_colours():
     `color bar` / `color bardone` its colours - every scheme has them."""
     assert PMn.clean_options({})["holdbar"] is True
     o = PMn.clean_options({"holdbar": False, "pos": {"bar": [10, -20]}, "colors": {"bar": "#123456", "bardone": "#00ff00"}})
-    lines = PMn.arrange("", PMn.clean(PMn.EXAMPLE), opts=o).splitlines()
+    lines = PMn.arrange("", PMn.clean(SAMPLE), opts=o).splitlines()
     for ln in ("holdbar off", "barpos 10 -20", "color bar 123456", "color bardone 00ff00"):
         assert ln in lines
     assert all(len(cols) == len(PMn.COLORS) for _k, _n, cols in PMn.SCHEMES)
@@ -433,7 +434,7 @@ def test_action_held_goes_back():
     bar fills as a flipper hold's); a quick press acts when let go; an entry's Action does nothing, so only Start plays."""
     o = PMn.clean_options({"hold": "action", "action": "play"})
     assert (o["hold"], o["action"]) == ("action", "none")
-    lines = PMn.arrange("", PMn.clean(PMn.EXAMPLE), opts=o).splitlines()
+    lines = PMn.arrange("", PMn.clean(SAMPLE), opts=o).splitlines()
     assert "back_hold action" in lines and "action_entry none" in lines
     assert PMn.list_help(o)["folder"].endswith("HOLD ACTION: BACK")
     src = _rt()
@@ -448,7 +449,7 @@ def test_the_hold_bars_background_has_a_colour_and_how_solid():
     o = PMn.clean_options({})
     assert o["track"] == 100
     o = PMn.clean_options({"track": 0, "colors": {"bartrack": "#ff0000"}})
-    lines = PMn.arrange("", PMn.clean(PMn.EXAMPLE), opts=o).splitlines()
+    lines = PMn.arrange("", PMn.clean(SAMPLE), opts=o).splitlines()
     assert "bar_track 0" in lines and "color bartrack ff0000" in lines
     assert all(len(cols) == len(PMn.COLORS) for _k, _n, cols in PMn.SCHEMES)
     src = _rt()
@@ -468,7 +469,7 @@ def test_the_hold_bar_can_be_left_out_in_attract_or_the_menu():
     """Simon (2026-12-19: "disable the progress bar only in attract mode, only in start menu")."""
     o = PMn.clean_options({})
     assert o["bar_attract"] is True and o["bar_menu"] is True
-    lines = PMn.arrange("", PMn.clean(PMn.EXAMPLE), opts=PMn.clean_options({"bar_attract": False, "bar_menu": False})).splitlines()
+    lines = PMn.arrange("", PMn.clean(SAMPLE), opts=PMn.clean_options({"bar_attract": False, "bar_menu": False})).splitlines()
     assert "holdbar_attract off" in lines and "holdbar_menu off" in lines and "holdbar off" not in lines
     src = _rt()
     assert 'str_eq(p, "holdbar_attract off")' in src and 'str_eq(p, "holdbar_menu off")' in src

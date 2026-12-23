@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 
+from tests.practice_sample import SAMPLE
 import pytest
 
 from pinball_decryptor.plugins.stern import engine, flipper_techniques as FT, practice_menu as PM, start_menu as SM
@@ -205,7 +206,7 @@ def test_a_saved_menu_loads_as_it_was(tmp_path):
     """The game's own entries keep their places: they were put round the loaded menu a second time."""
     path = str(tmp_path / "menu.json")
     p = _project(tmp_path, "a", {})
-    tree, _unused = PM.takeover_tree(p, {"tree": PM.EXAMPLE})
+    tree, _unused = PM.takeover_tree(p, {"tree": SAMPLE})
     tree = tree[1:] + tree[:1]                           # moved: the first entry now last
     PM.save(p, tree, [], from_map=True)
     PM.save_options(p, hold_ms=1500)
@@ -219,22 +220,22 @@ def test_a_saved_menu_loads_as_it_was(tmp_path):
     # one saved before the mark was written, with the game's entries in it, is the whole menu too
     saved.pop("v")
     saved["tree"].append(dict(OWN))
-    assert PM.has_own_entries(saved["tree"]) and not PM.has_own_entries(PM.EXAMPLE)
+    assert PM.has_own_entries(saved["tree"]) and not PM.has_own_entries(SAMPLE)
 
 
 def test_a_file_of_pads_folders_alone_gets_the_games_entries(tmp_path):
     path = str(tmp_path / "menu.json")
     kind = attractmenu.AttractMenuTab.LAYOUT_FILE_KIND
-    json.dump({"kind": kind, "version": 1, "tree": PM.EXAMPLE, "options": {}}, open(path, "w", encoding="utf-8"))
+    json.dump({"kind": kind, "version": 1, "tree": SAMPLE, "options": {}}, open(path, "w", encoding="utf-8"))
     p = _project(tmp_path, "a", {})
     assert _tab(p, path).load_layout() is True
-    assert PM.load(p) == PM.takeover_tree(p, {"tree": PM.EXAMPLE})[0]
+    assert PM.load(p) == PM.takeover_tree(p, {"tree": SAMPLE})[0]
 
 
 @pytest.mark.parametrize("bad", [{"countdown": 5000}, {"tree": 7}, {"kind": "something else"}])
 def test_a_damaged_file_changes_nothing(tmp_path, bad):
     path = str(tmp_path / "menu.json")
-    st = {"kind": attractmenu.AttractMenuTab.LAYOUT_FILE_KIND, "v": PM.LAYOUT_V, "tree": PM.EXAMPLE, "options": {"hold_ms": 1500}}
+    st = {"kind": attractmenu.AttractMenuTab.LAYOUT_FILE_KIND, "v": PM.LAYOUT_V, "tree": SAMPLE, "options": {"hold_ms": 1500}}
     json.dump(dict(st, **bad), open(path, "w", encoding="utf-8"))
     p = _project(tmp_path, "a", {})
     before = _raw(p)
@@ -245,7 +246,7 @@ def test_a_damaged_file_changes_nothing(tmp_path, bad):
 
 def test_a_files_unknown_options_are_left_out(tmp_path):
     path = str(tmp_path / "menu.json")
-    json.dump({"kind": attractmenu.AttractMenuTab.LAYOUT_FILE_KIND, "v": PM.LAYOUT_V, "tree": PM.EXAMPLE,
+    json.dump({"kind": attractmenu.AttractMenuTab.LAYOUT_FILE_KIND, "v": PM.LAYOUT_V, "tree": SAMPLE,
                "options": {"nonsense": 1, "hold_ms": 1500}, "countdown": True}, open(path, "w", encoding="utf-8"))
     p = _project(tmp_path, "a", {})
     assert _tab(p, path).load_layout() is True

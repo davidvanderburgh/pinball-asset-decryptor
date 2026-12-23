@@ -315,13 +315,15 @@ WORDS = (("group", "PRACTICE", 16), ("back", "BACK", 16),
          ("help_hold", "FLIPPERS: UP / DOWN   NOT SET UP YET", 60),
          ("help_back", "FLIPPERS: UP / DOWN   ACTION: BACK", 60),
          # Simon (2026-12-15: helper text per folder): the hint on an entry that plays - none = the game's own line
-         ("hint_play", "", 42))
+         ("hint_play", "", 42),
+         # Simon (2026-12-23): what a closed folder's line takes turns with, where the folder's text swaps (``alt``)
+         ("alt_open", "PRESS ACTION", 32))
 WORD_KEYS = tuple(k for k, _w, _n in WORDS)
 #: Simon (2026-12-15: "We also need the helper text ... This also needs to be editable and per folder"): the words a
 #: folder may have of its own (``fword <folder path>|<key>|<text>``); a folder with none uses its parent's, the top the
 #: menu's own (``word``)
 FOLDER_WORD_KEYS = ("hint_open", "hint_play", "hint_hold", "hint_back", "help_entry", "help_folder", "help_hold",
-                    "help_back")
+                    "help_back", "alt_open")
 #: Simon (2026-12-15: "how would we implement a cycle on any menu - max three phrases", "set a cycle time 1-5
 #: seconds"): an entry's or folder's name line swaps between its name and up to two more phrases, each shown SWAP seconds
 PHRASES_MAX = 2                                     # more phrases after the name
@@ -347,16 +349,6 @@ def _n(name, kind, items=None, help_text=""):
         node["help"] = help_text
     return node
 
-
-#: Simon's layout (2026-12-13)
-EXAMPLE = [
-    _n("BASIC TRAINING", "folder", [_n("TARGET PRACTICE", "hold"), _n("SCOOPS AND LOOPS", "hold")]),
-    _n("FLIPPER TRAINING", "folder", [_n("FLIPPER SKILLS 1", "flipper"), _n("FLIPPER SKILLS 2", "hold"),
-                                      _n("FLIPPER SKILLS 3", "hold")]),
-    _n("FUNCTION TRAINING", "folder", [_n("BATTLE SELECT", "hold"), _n("MULTIBALL 1", "hold"),
-                                       _n("MULTIBALL 2", "hold")]),
-    _n("GAME MODES", "modes"),
-]
 
 #: the plain menu, as before any layout: the runtime's own folders (for the page's drawing)
 PLAIN = [_n("GAME MODES", "modes"), _n("FLIPPER TECHNIQUES", "flipper")]
@@ -502,6 +494,10 @@ def clean(tree):
         # own menu style (none: the menu's style)
         if kind in ("folder", "flipper", "modes") and node.get("style") in STYLES:
             made["style"] = node["style"]
+        # Simon (2026-12-23: "Add a button on any folder (that can have the step function) to take the global switch for
+        # alt text"): off unless the owner switched it on, kept through a change to List and back
+        if kind == "folder" and node.get("alt") is True:
+            made["alt"] = True
         # Simon (2026-12-14: "the user yes needs to be able to edit these timers"): an entry's lengths in minutes - a
         # placeholder's (a timed free practice), Flipper Techniques' own (in place of PAD's 10, 5, 1), and per game mode
         # Simon (2026-12-20: "we must always have the option to add a timer if possible"): an entry that plays a game
@@ -547,6 +543,11 @@ def load(project):
     return takeover_tree(project, _raw(project))[0]
 
 
+def has_layout(project):
+    """Whether the owner has kept a layout: without one the map shows the start menu the card has."""
+    return bool(project) and isinstance(_raw(project).get("tree"), list)
+
+
 def shown_tree(project, challenges=None):
     """The layout the map shows: the start menu as :func:`load` reads it, with each of the project's modes that add a
     challenge of their own (*challenges*, ``[{name, folder}]`` as the Modes tab finds them) that the map has not placed
@@ -574,11 +575,14 @@ def shown_tree(project, challenges=None):
     return tree
 
 
-#: battle_mode.c TOURNEY_WORDS: the battle's tournament (PAD-2078). A step of the battle's entry (round 20: Action on
-#: it), and Simon (2026-12-22: "every possible setting listed", every outcome movable) an entry of its own where the
-#: owner puts it on the map. The record's :data:`TOUR_KEY` says the map was kept since then
+#: The battle's tournament (PAD-2078) in a kept layout. Simon (2026-12-23: 'make tournament - "Split Flipper Tournament"
+#: ... and normal, "Split Flipper Normal" ... Then make a folder called Split flipper and put them as choices within
+#: it'): the battle and its tournament are two ordinary entries, in an ordinary folder until the owner moves them
 BATTLE_TOURNEY = "BATTLE TOURNAMENT"
-TOUR_KEY = "tour"
+SPLIT_FOLDER, SPLIT_NORMAL, SPLIT_TOURNEY = "SPLIT FLIPPER", "SPLIT FLIPPER NORMAL", "SPLIT FLIPPER TOURNAMENT"
+#: a kept layout's mark: :data:`TOUR_SEEN` once the tournament has been on its map or in its Not used as an entry (it
+#: then stays where the owner left it); True from a PAD where a tournament in Not used was a step of the battle's entry
+TOUR_KEY, TOUR_SEEN = "tour", 2
 
 
 def is_challenge(node, name):
@@ -610,33 +614,63 @@ def without_off_battle(project, tree):
     return walk(tree) if off else tree
 
 
-def without_tourney(tree):
-    """PAD-2078 round 20: *tree*, kept before the owner could place the tournament (:data:`TOUR_KEY`), without the
-    entry PAD had put there - it is a step of the battle's entry now (Action on it: battle_mode.c tourney_sync). The
-    folder PAD had put the two in goes too, when only the battle is left in it."""
-    out = []
-    for n in tree:
-        if n.get("kind") == "pmode" and (n.get("orig") or n["name"]) == BATTLE_TOURNEY:
-            continue
-        if n.get("kind") == "folder":
-            items = without_tourney(n["items"])
-            held = any(k.get("kind") == "pmode" and (k.get("orig") or k["name"]) == BATTLE_TOURNEY for k in n["items"])
-            if held and not items:
-                continue
-            if held and len(items) == 1 and items[0]["kind"] == "pmode" \
-                    and (items[0].get("orig") or items[0]["name"]).startswith(n["name"]):
-                out.append(items[0])
-                continue
-            n = dict(n, items=items)
-        out.append(n)
-    return out
+def with_tournament(project, tree, unused, seen):
+    """``(tree, unused)`` with the battle's tournament where the card puts it. Not *seen* by this layout yet, it goes
+    beside the battle when that is in a folder, else the two go in a folder of their own where the battle was (at the
+    end of the start menu when it was nowhere)."""
+    if not seen:                                        # there it was the battle's step, not an entry left off
+        unused = [n for n in unused if not is_challenge(n, BATTLE_TOURNEY)]
+    battle = battle_entry(project)
+    if not battle or not battle["on"] or not battle["tournament"]:
+        return tree, unused
+    tree = clean(tree)
+
+    def find(nodes, name):
+        for k, n in enumerate(nodes):
+            if is_challenge(n, name):
+                return nodes, k
+            got = find(n.get("items") or [], name)
+            if got:
+                return got
+        return None
+    off = find(unused, battle["name"])
+    normal = {"name": SPLIT_NORMAL, "kind": "pmode", "orig": battle["name"], "items": []}
+    tour = {"name": SPLIT_TOURNEY, "kind": "pmode", "orig": BATTLE_TOURNEY, "items": []}
+    at, there = find(tree, battle["name"]), find(tree, BATTLE_TOURNEY)
+    if there:
+        if not at and not off:                          # the battle goes on the map with it
+            there[0].insert(there[1], normal)
+        return tree, unused
+    if seen or off or find(unused, BATTLE_TOURNEY):
+        return tree, unused
+    if at:
+        nodes, k = at
+        if nodes[k]["name"] == battle["name"]:          # the owner gave it no name of its own
+            nodes[k]["name"] = SPLIT_NORMAL
+        normal = nodes[k]
+        if nodes is not tree:
+            nodes.insert(k + 1, tour)
+            return tree, unused
+    folder = {"name": SPLIT_FOLDER, "kind": "folder", "items": [normal, tour]}
+    if at:
+        tree[at[1]] = folder
+    else:
+        tree.append(folder)
+    return tree, unused
+
+
+def card_keys(project):
+    """``{a layout's name: the name battle_mode.c adds it under}`` for the battle and its tournament, for
+    :func:`arrange`; {} while the battle has no tournament (its entry is then its title)."""
+    battle = battle_entry(project)
+    return {battle["name"]: SPLIT_NORMAL, BATTLE_TOURNEY: SPLIT_TOURNEY} if battle and battle["tournament"] else {}
 
 
 def battle_challenges(project):
     """Simon (2026-12-21: Split Flipper Battle "must be movable" on the map, as every outcome): the entry the
     project's Split Flipper Battle (PAD-2169) adds to the start menu while it is switched on (``[{name, folder}]`` as
-    :func:`shown_tree` takes them); none when it is off. Its tournament is a step of that entry until the owner puts it on
-    the map (:func:`_docked` has it in Not used)."""
+    :func:`shown_tree` takes them); none when it is off. With a tournament the two are there already
+    (:func:`with_tournament`)."""
     got = battle_entry(project)
     return [{"name": got["name"], "folder": ""}] if got and got["on"] else []
 
@@ -759,11 +793,11 @@ def game_entries(project, opts=None):
 
 
 def takeover_tree(project, raw):
-    """:func:`_takeover_tree`, without the tournament's entry of an old map (:func:`without_tourney`)."""
+    """:func:`_takeover_tree`, with the battle's tournament (:func:`with_tournament`) and all that is nowhere yet in Not
+    used (:func:`_docked`)."""
     tree, unused = _takeover_tree(project, raw)
-    if not raw.get(TOUR_KEY):
-        tree, unused = without_tourney(tree), without_tourney(unused)
-    return tree, unused + _docked(project, tree, unused, raw)
+    tree, unused = with_tournament(project, tree, unused, raw.get(TOUR_KEY) == TOUR_SEEN)
+    return tree, _loose(unused + _docked(project, tree, unused, raw))
 
 
 def _takeover_tree(project, raw):
@@ -879,6 +913,28 @@ MODES_HOME = "GAME MODES"                           # where a mode the map has n
 FLIPPER_HOME = "FLIPPER TECHNIQUES"                 # ... and Flipper Techniques' lengths
 
 
+#: the folders PAD's own entries come in: in Not used only what is in them is listed (the page groups it by itself)
+DOCK_FOLDERS = (MODES_HOME, FLIPPER_HOME, SPLIT_FOLDER, "CO-OP PLAY", "TEAM PLAY")
+
+
+def _loose(nodes, auto=False):
+    """Simon (2026-12-23: "All settings even when off must be available ... rather than show the settings themselves we
+    have a group of settings"): *nodes* of Not used with every entry on its own, none inside a folder (practice_map.js
+    ``loose`` does the same as a box is dropped there). A folder of the owner's stays, empty, with its own words; one of
+    PAD's (:data:`DOCK_FOLDERS`) only when the owner gave it words of its own."""
+    out = []
+    for n in nodes:
+        mine = auto or n.get("auto") is True
+        if n["kind"] != "folder":
+            out.append(dict(n, auto=True) if mine else n)
+            continue
+        own = any(n.get(k) for k in ("phrases", "help", "words", "alt"))
+        if not mine and (own or n["name"] not in DOCK_FOLDERS):
+            out.append(dict(n, items=[]))
+        out += _loose(n["items"], mine)
+    return out
+
+
 def _game_modes_safe(project):
     try:
         return game_modes(project) if project else []
@@ -904,7 +960,10 @@ def _docked(project, tree, unused, raw=None):
     if not project:
         return []
     everything = [n for _p, n in _walk(tree)] + [n for _p, n in _walk(unused)]
-    games = {n.get("game", "coop") for n in everything if n["kind"] == "coop"}
+    # Simon (2026-12-23: "All settings even when off must be available"): by game and style; one that asks for the style
+    # is there when its game is, at any style
+    games = {(n.get("game", "coop"), st) for n in everything if n["kind"] == "coop"
+             for st in (n.get("coop_style", "ask"), "ask")}
     opts = clean_options(raw)
     out = []
 
@@ -916,7 +975,7 @@ def _docked(project, tree, unused, raw=None):
                 n = dict(n, items=missing(n["items"]))
                 if n["items"]:
                     kept.append(n)
-            elif n["kind"] != "coop" or n.get("game", "coop") not in games:
+            elif n["kind"] != "coop" or (n.get("game", "coop"), n.get("coop_style", "ask")) not in games:
                 kept.append(n)
         return kept
 
@@ -928,15 +987,19 @@ def _docked(project, tree, unused, raw=None):
     left = [o for o in modes if o not in have]
     if left:
         out.append(_n(MODES_HOME, "folder", [{"name": o, "kind": "mode", "orig": o, "items": []} for o in left]))
-    if modes and not any(n["kind"] == "time" for n in everything):   # it is a practice of its own: where the modes are
-        out.append(_n(FLIPPER_HOME, "folder", [{"name": _minutes_words(m), "kind": "time", "minutes": m, "items": []}
-                                               for m in (10, 5, 1)]))
-    out += missing(coop_today(project, opts, every=True))
+    timed = {n.get("minutes") for n in everything if n["kind"] == "time"}
+    if modes:                                           # it is a practice of its own: where the modes are
+        out += [{"name": _minutes_words(m), "kind": "time", "minutes": m, "items": []} for m in (10, 5, 1) if m not in timed]
+    coop = coop_today(project, opts, every=True)
+    if coop:                                            # Simon (2026-12-23): Enhanced Standard was only in a box's drop-down
+        coop.append(_coop_entry("ENHANCED STANDARD", "standard", "ask"))
+    out += missing(coop)
     battle = battle_entry(project)
     if battle:                                          # (switched on, the battle goes on the map: shown_tree)
-        out += [{"name": name, "kind": "pmode", "orig": name, "items": []}
-                for name in ([] if battle["on"] else [battle["name"]]) + [BATTLE_TOURNEY]
-                if not any(is_challenge(n, name) for n in everything)]
+        out += [{"name": name, "kind": "pmode", "orig": orig, "items": []}
+                for orig, name in ([] if battle["on"] else [(battle["name"], battle["name"])])
+                + [(BATTLE_TOURNEY, SPLIT_TOURNEY)]
+                if not any(is_challenge(n, orig) for n in everything)]
     out = _styled(clean(out), opts["style"])
     for n in out:
         n.pop("from", None)
@@ -988,7 +1051,7 @@ def expand(project, tree, unused, modes=None, flipper=None, practice=None):
 
     def folder_of(f, items):
         out = {"name": f["name"], "kind": "folder", "items": items}
-        for k in ("words", "style", "phrases", "phrase_secs"):
+        for k in ("words", "style", "phrases", "phrase_secs", "alt"):
             if f.get(k):
                 out[k] = f[k]
         return out
@@ -1040,9 +1103,62 @@ def shape(tree):
             if n["kind"] != "coop" and n.get("kind") in KINDS]
 
 
+#: the example's empty folder: what a new user may do with one
+EXAMPLE_INVITE = "YOU CAN ADD ANY SETTING TO ME!"
+
+
+def example_tree(project):
+    """Simon (2026-12-23: "use this layout as the example layout"): his layout, of what *project*'s game has - its own
+    entries, an empty folder to fill, SPLIT FLIPPER and GAME MODES with their text swapping, Flipper Techniques and
+    co-op. It switches nothing on: a box whose feature is off stands on the map dimmed, and stays off the card."""
+    o = clean_options(None)
+    games = game_entries(project, o)
+    chals, _docked_too = _listed_challenges(project, games.get("CHALLENGE"), o)
+    out = []
+    for e in OWN_ENTRIES:
+        if e in games:
+            out += chals if e == "CHALLENGE" and isinstance(chals, list) else [games[e]]
+    out.append(_n(EXAMPLE_INVITE, "folder"))
+    battle = battle_entry(project)
+    if battle:
+        out.append(dict(_n(SPLIT_FOLDER, "folder", [
+            {"name": SPLIT_NORMAL, "kind": "pmode", "orig": battle["name"], "items": []},
+            {"name": SPLIT_TOURNEY, "kind": "pmode", "orig": BATTLE_TOURNEY, "items": []}]), alt=True))
+    modes = _game_modes_safe(project)
+    if modes:
+        out.append(dict(_n(MODES_HOME, "folder", [{"name": o_, "kind": "mode", "orig": o_, "items": []} for o_ in modes]),
+                        alt=True))
+        out.append(_n(FLIPPER_HOME, "folder", [{"name": _minutes_words(m), "kind": "time", "minutes": m, "items": []}
+                                               for m in (10, 5, 1)]))
+    if coop_today(project, o, every=True):
+        out.append(_coop_entry("CO-OP PLAY", "coop", "ask"))
+    for _p, n in _walk(out):
+        n.pop("from", None)
+    return _styled(clean(out), o["style"])
+
+
+def _same_entry(node):
+    """What an entry plays, to find it in Not used (:func:`save_example`); None for a folder or a blank entry."""
+    kind = node["kind"]
+    if kind == "coop":
+        return kind, node.get("game", "coop"), node.get("coop_style", "ask")
+    if kind == "time":
+        return kind, node.get("minutes")
+    return (kind, node.get("orig") or node["name"]) if kind in ("mode", "pmode") else None
+
+
+def save_example(project):
+    """Keep :func:`example_tree` as the project's start menu. What the owner had in Not used stays there, but for what
+    the example has on the map."""
+    tree = example_tree(project)
+    there = {_same_entry(n) for _p, n in _walk(tree)} - {None}
+    unused = [n for n in _raw(project).get("unused") or [] if isinstance(n, dict)]
+    return save(project, tree, [n for n in clean(unused) if _same_entry(n) not in there], from_map=True)
+
+
 def is_example(project, tree):
     """Whether *tree* (the map's) is PAD's example layout, as it shows for *project*."""
-    return shape(tree) == shape(expand(project, clean(EXAMPLE), [])[0])
+    return shape(tree) == shape(example_tree(project))
 
 
 def _styled(tree, style):
@@ -1102,7 +1218,8 @@ def clean_options(raw):
            "see": raw.get("see") if raw.get("see") in SEES else SEE_DEFAULT,
            "timer": raw.get("timer") is not False,
            # Simon (2026-12-19: "We don't tell people ... that they can back out with both flippers"): inside a folder
-           # on a Step screen the hint line takes turns with how to go back (pad_mode_runtime.c frame_remind_now)
+           # on a Step screen the hint line takes turns with how to go back (pad_mode_runtime.c frame_remind_now).
+           # Simon (2026-12-23): the switch over every folder's swapping text; each folder takes it with its ``alt``
            "remind": raw.get("remind") is not False,
            # Simon (2026-12-19: "Make the progress bar work by default but allow user to turn it off")
            "holdbar": raw.get("holdbar") is not False,
@@ -1241,7 +1358,10 @@ def _store(data, project, opts, tree, unused):
     version, and whether co-op's games went in (so they are added once only)."""
     rec = {k: v for k, v in clean_options(opts).items() if k not in OLD_KEYS}
     rec.update(tree=clean(tree), v=LAYOUT_V)
-    rec[TOUR_KEY] = True                                # Simon (2026-12-22): a tournament on it is the owner's
+    old = data.get(STAGED_KEY) if isinstance(data.get(STAGED_KEY), dict) else {}
+    had = [n for _p, n in list(_walk(tree)) + list(_walk([u for u in unused or [] if not u.get("auto")]))]
+    rec[TOUR_KEY] = TOUR_SEEN if old.get(TOUR_KEY) == TOUR_SEEN or any(is_challenge(n, BATTLE_TOURNEY) for n in had) \
+        else True
     unused = [n for n in unused or [] if not n.get("auto")]     # PAD's own there is worked out at each read (_docked)
     if has_coop_games(tree) or has_coop_games(unused or []) or (opts or {}).get("coop_added"):
         rec["coop_added"] = True
@@ -1345,13 +1465,14 @@ def card_tree(tree, opts=None):
     return tree
 
 
-def arrange(text, tree, start=None, log=None, opts=None, unused=None, own_words=None, comp_flag=None):
+def arrange(text, tree, start=None, log=None, opts=None, unused=None, own_words=None, comp_flag=None, keys=None):
     """``modeselect.cfg`` *text* (:func:`.mode_select.cfg_text` and Flipper Techniques' lines) laid out as *tree*:
     its other lines first, then ``start``, the menu style's lines (*opts*, :func:`clean_options`: ``style back``,
     ``style list``, ``list_top one``) and the tree's entries in order, with the ``ftq_time`` lines under the
     ``flipper`` folder and the ``mode`` lines under the ``modes`` folder. What the tree has no place for keeps the
     runtime's own folders (FLIPPER TECHNIQUES, GAME MODES) at the end. *log*: ``(text, level)``. *own_words*: the
-    game's own entries' big lines as the card has them (:func:`own_words_now`; none: the game's words).
+    game's own entries' big lines as the card has them (:func:`own_words_now`; none: the game's words). *keys*: the
+    names the battle's entries have on the machine (:func:`card_keys`).
 
     Simon (2026-12-17: "create this lot from scratch and replace the Stern system"): ``takeover`` - PAD draws the whole
     start menu, *tree* is all of it (its top level the menu's; an entry may stand there too), the game's own entries
@@ -1365,7 +1486,7 @@ def arrange(text, tree, start=None, log=None, opts=None, unused=None, own_words=
                   "list_ends ", "list_top ", "help ", "back_hold ", "back_ms ", "action_entry ", "color ",
                   "list_width ", "list_rows ", "list_text ", "list_dim ", "list_see ", "list_timer ", "remind ", "holdbar ", "holdbar_attract ", "holdbar_menu ", "barpos ", "bar_track ", "helppos ", "listpos ", "phrase ", "fword ", "swap_ms ", "coopgame ",
                   "coop_own ", "fcaption ", "coophint ", "own_order ", "own_hide ", "ownword ", "sname ", "sorder ", "shorder ",
-                  "ours_pos ", "takeover", "compflag ", "coopname ", "fstyle ", "word ", "unplace ", "etime ")
+                  "ours_pos ", "takeover", "compflag ", "coopname ", "fstyle ", "falt ", "word ", "unplace ", "etime ")
     head = [ln for ln in lines if not ln.startswith(tree_words)]
     modes = [ln for ln in lines if ln.startswith(("mode ", "mode\t"))]
     times = [ln for ln in lines if ln.startswith("ftq_time ")]
@@ -1433,6 +1554,9 @@ def arrange(text, tree, start=None, log=None, opts=None, unused=None, own_words=
     for full, st in [(_path(p, n), n["style"]) for p, n in _walk(tree) if n.get("style")]:   # each folder's own style
         if len(full) <= PATH_MAX:
             out.append("fstyle %s|%s" % (full, st))
+    for p, n in _walk(tree):                            # Simon (2026-12-23): the Step folders whose text swaps
+        if n.get("alt") and n.get("style") != "list" and len(_path(p, n)) <= PATH_MAX:
+            out.append("falt %s" % _path(p, n))
     for path, node in _walk(tree):                      # Simon (2026-12-15): each folder's own helper text
         for k, w in (node.get("words") or {}).items():
             if len(_path(path, node)) <= PATH_MAX:
@@ -1467,7 +1591,8 @@ def arrange(text, tree, start=None, log=None, opts=None, unused=None, own_words=
                                                   dict((st, n) for st, n, _l in COOP_STYLES)[node["coop_style"]]))
             entries += max(1, len(node.get("times") or []))
         elif kind == "pmode":                           # Simon (2026-12-18): a mode's own challenge, where the map put it
-            out.append("place %s|%s%s" % (path, node["orig"], "|" + node["name"] if node["name"] != node["orig"] else ""))
+            key = (keys or {}).get(node["orig"], node["orig"])
+            out.append("place %s|%s%s" % (path, key, "|" + node["name"] if node["name"] != key else ""))
             entries += max(1, len(node.get("times") or []))
         if kind in ("coop", "pmode") and node.get("times"):   # Simon (2026-12-20): ... timed (pad_mode_runtime.c tim_entry)
             out.append("etime %s|%s|%s" % (path, node["name"], ",".join(str(m) for m in node["times"])))
@@ -1502,8 +1627,8 @@ def arrange(text, tree, start=None, log=None, opts=None, unused=None, own_words=
         out += rest
         entries += len(rest)
     for path, node in _walk(clean(unused or [])):      # Simon (2026-12-20): a mode's own challenge in Not used
-        if node["kind"] == "pmode" and node["orig"] != BATTLE_TOURNEY:   # (2026-12-22: it stays the battle's step)
-            out.append("unplace %s" % node["orig"])
+        if node["kind"] == "pmode":
+            out.append("unplace %s" % (keys or {}).get(node["orig"], node["orig"]))
     if entries > ENTRIES_MAX:
         say("Practice menu: %d entries, but the machine shows only the first %d." % (entries, ENTRIES_MAX), "warning")
     return "\n".join(out) + "\n"

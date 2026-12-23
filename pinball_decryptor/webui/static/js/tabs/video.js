@@ -19,6 +19,7 @@ import { UnlockBox } from "../core/unlock_box.js";
 import { SharpenRow } from "../core/sharpen.js";
 import { ContentSearch } from "../core/content_search.js";
 import { goTo } from "../core/goto.js";
+import { useClipScrub } from "../core/clipscrub.js";
 import { SetPicker, SetStrip } from "../core/image_sets.js";
 
 export const css = true;
@@ -1179,6 +1180,8 @@ export default function VideoTab() {
   // Python loads the row into the panes before the picker opens.  The file flies to its row, and the row is swept
   // once it is set (PAD-2297)
   const landing = useLanding();
+  // PAD-2345: the clip under the pointer, wherever on its row that is
+  const scrubRef = useClipScrub("video", LookFilter, [s.rows, s.view, s.look, s.sharp]);
   const choose = (rel) => { clearTimeout(selectJob.current); pauseAll(); landing.land(rel, call("video.choose", rel)); };
   // PAD-838: a video file dropped on a row from the desktop is its replacement
   const dropOn = (rel) => {
@@ -1580,7 +1583,7 @@ export default function VideoTab() {
         </span>
       </div>
       <${SetStrip} what="clips" />
-      <div class="vid-tblwrap" onMouseDownCapture=${onGripDown}>
+      <div class="vid-tblwrap" ref=${scrubRef} onMouseDownCapture=${onGripDown}>
         <${Table} cls="vid-tbl" columns=${columns} rows=${rows} rowKey=${(r) => r.rel} rowHeight=${ROW_H}
           selected=${selected} onSelect=${onSelect} onActivate=${(r) => choose(r.rel)} onContext=${onContext}
           sort=${s.sort} onSort=${(k) => call("video.sort", k)}

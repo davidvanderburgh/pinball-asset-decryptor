@@ -55,6 +55,7 @@ from ...core.video_slots import (LENGTH_FULL, LENGTH_LOOP, LENGTH_STOCK,
 from .. import look_switches, see_in_game
 from ..live_extract import WAITING, LiveExtractMixin
 from .. import video_helpers as vh
+from ..clip_hover import ClipHoverMixin
 from ..colour_save import ColourSaveMixin
 from ..sharpen_ui import SharpenMixin
 from ..picture_index import ContentSearchMixin
@@ -145,7 +146,7 @@ STOCK_ON_ORIG = ("no replacement assigned: the game's own clip, its color "
                  "profile is on the Original player")
 
 
-class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, UndoMixin,
+class VideoTab(ClipHoverMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, ModesMixin, BestQualityMixin, SharpenMixin, UndoMixin,
                ContentSearchMixin, TabService):
     _tc_kind = "video"                # PAD-1279: a TEST tick puts the row on the test card
 
@@ -304,6 +305,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
         tooltip's per-plugin note, and "Check card…" for the plugins that
         advertise video_quality_report."""
         self._trace_assets()
+        self._hover_stop()
         self._scan_id += 1
         self._slots = []
         self._by_rel = {}
@@ -580,6 +582,8 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
 
     def on_running(self, running, mode):
         self._running = bool(running)
+        if running:
+            self._hover_stop()
         self.set(running=self._running)
         self._update_clear_all()
         self._ci.set_running(running)
@@ -596,6 +600,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
             self._refresh_list()
 
     def on_close(self):
+        self._hover_stop()
         self._scan_id += 1
         self._conv_pass += 1
         self._q_cancel = True
@@ -3702,9 +3707,10 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
         self._load_track(rel, side)
         return True
 
-    def _orig_pane(self, rel):
-        """The Original pane of *rel*: the stock clip (its snapshot when a
-        build already changed the slot on disk)."""
+    def _orig_file(self, rel):
+        """The file *rel*'s Original player shows and the player's title: the
+        stock clip (its snapshot when a build already changed the slot on
+        disk)."""
         from ...core import staged_originals
         slot = self._by_rel.get(rel)
         opath = slot.abs_path if slot else None
@@ -3718,12 +3724,17 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
         title = ("Current file (already modified)"
                  if changed and not snap_used
                  else "Original (stock)" if snap_used else "Original")
+        return (opath if opath and os.path.isfile(opath) else None), title
+
+    def _orig_pane(self, rel):
+        """The Original pane of *rel*."""
+        opath, title = self._orig_file(rel)
         self._pane_seq += 1
         if self._is_waiting(rel):               # PAD-2280
             opath = None
             title = ("Original (extracting it next)" if self._live_play == (rel, "orig")
                      else "Original (not extracted yet)")
-        if opath and os.path.isfile(opath):
+        if opath:
             orig = self._pane("orig", title, opath,
                               label=os.path.basename(opath))
         else:
@@ -3770,6 +3781,7 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
         """Another tab was picked: the next clip does not start behind it."""
         if ns != self.ns:
             self._cancel_advance()
+            self._hover_stop()
 
     def _visible_rels(self):
         """The rows as the list shows them: its sort, search, Show and mode
@@ -3824,19 +3836,47 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
         return bool(rel and not self._assign.get(rel)
                     and self._color_state(rel))
 
-    def _rep_pane(self, rel):
-        """MainWindow._video_load_rep_pane.  PAD-462 (DragonRR): a game's own
-        clip with its color profile attached has no replacement, and this
-        player says so; its Original player shows it with its profile
-        (``_pane_views``), where PAD-448 put a second copy of it here."""
+    def _rep_file(self, rel):
+        """``(file, pick)`` of *rel*'s Replacement player: the pick (*file* is
+        its sharpened copy when there is one), else, with no pick, the clip a
+        build put in the slot.  ``(None, None)``: nothing to show."""
         from ...core import staged_originals
-        self._pane_seq += 1
         rpath = self._assign.get(rel) if rel else None
         n = (self._video_theme() if hasattr(self, "_video_theme") else 1) if rel else 1
         if n > 1:                                       # Simon (2026-12-16): the theme's own clip, else theme 1's
             rpath = self._theme_clips(n).get(rel) or rpath
         if rpath and os.path.isfile(rpath):
-            shown = self._sh_shown(rel, rpath)          # PAD-2290
+            return self._sh_shown(rel, rpath), rpath    # PAD-2290
+        if self._stock_coloured(rel):
+            return None, None                           # built with its profile or not, it is the game's own clip
+        if rel and staged_originals.snapshot_path(self._scan_dir, rel):
+            slot = self._by_rel.get(rel)
+            cur = slot.abs_path if slot else None
+            if cur and os.path.isfile(cur):
+                return cur, None
+        return None, None
+
+    def _hover_looks(self, rel):
+        """The colour steps of the pictures a row shows under the pointer
+        (clip_hover.py): the players', each as it opens (PAD-462: a game's
+        own clip with its profile attached is drawn through it)."""
+        look, folder = self.get("look") or {}, self._assets_path()
+        if not (look.get("offered") and look.get("on") and folder and os.path.isdir(folder)):
+            return {}
+        from ...core import colour_profile
+        switch, sw = self._color_state(rel), self._lsw
+        steps = colour_profile.video_look(folder, switch, self._own_colours(), overlay_on=sw["overlay"],
+                                          files_on=sw["files"], screen_on=sw["screen"], rel=rel)
+        return {"orig": steps["rep" if self._stock_coloured(rel) else "orig"], "rep": steps["rep"]}
+
+    def _rep_pane(self, rel):
+        """MainWindow._video_load_rep_pane.  PAD-462 (DragonRR): a game's own
+        clip with its color profile attached has no replacement, and this
+        player says so; its Original player shows it with its profile
+        (``_pane_views``), where PAD-448 put a second copy of it here."""
+        self._pane_seq += 1
+        shown, rpath = self._rep_file(rel)
+        if rpath:
             pane = self._pane("rep", "Replacement" if shown == rpath else "Replacement (sharpened)",
                               shown, label=os.path.basename(rpath))
             pane["pick"] = None if shown == rpath else rpath
@@ -3845,20 +3885,11 @@ class VideoTab(LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, M
             if self._length.get(rel) == LENGTH_STRETCH:
                 pane["fit_to"] = self._stock_seconds(rel) or None
         elif self._stock_coloured(rel):
-            # built with its profile or not, it is the game's own clip
             pane = self._pane("rep", "Replacement", hint=STOCK_ON_ORIG)
-        elif rel and staged_originals.snapshot_path(self._scan_dir, rel):
-            slot = self._by_rel.get(rel)
-            cur = slot.abs_path if slot else None
-            if cur and os.path.isfile(cur):
-                pane = self._pane(
-                    "rep", "Replacement (your file)", cur,
-                    label=self._remembered_rep_name(rel)
-                    or os.path.basename(cur))
-            else:
-                pane = self._pane("rep", "Replacement", hint=self.
-                                  _rep_pane_empty_text(
-                                      rel, "no replacement assigned"))
+        elif shown:
+            pane = self._pane("rep", "Replacement (your file)", shown,
+                              label=self._remembered_rep_name(rel)
+                              or os.path.basename(shown))
         else:
             pane = self._pane("rep", "Replacement",
                               hint=self._rep_pane_empty_text(

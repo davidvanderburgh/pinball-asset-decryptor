@@ -726,7 +726,7 @@ html.bp-700 .sx-usage { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 html.bp-900 .cg-hero, html.bp-700 .cg-hero, html.bp-700 .cg-form { grid-template-columns: minmax(0, 1fr); }
 
 /* Retheme map > Share reel (shellx_reel.js) */
-.sx-reel { width: min(640px, calc(100vw - 32px)); }
+.sx-float.sx-reel { width: min(640px, calc(100vw - 32px)); height: auto; min-height: 0; }
 .sxr-intro { margin: 0; }
 .sxr-form { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; align-items: center; }
 .sxr-card { gap: 6px; }

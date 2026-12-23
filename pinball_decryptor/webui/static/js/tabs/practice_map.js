@@ -906,8 +906,7 @@ function HintWords({ m, words, onSave }) {
     <div class="pm-hint-intro">
       <p>You have two choices. The traditional menu system method we call <b>STEP</b>. The other choice you have is to use a <b>LIST</b>.
         You can change a step to a list on a <b>FOLDER</b>.</p>
-      <p>A folder is really just a parent menu item. Settings are normally game modes or settings, which are always child objects of folders,
-        but that can be any folder, including the main start menu.</p>
+      <p>A folder is a menu item that opens to show more items. Game modes and settings go inside folders. The main start menu is a folder too.</p>
       <p class="muted">Type your own words below, or leave a box empty to use the words in gray.</p>
     </div>
     <div class="pm-hint-cols">

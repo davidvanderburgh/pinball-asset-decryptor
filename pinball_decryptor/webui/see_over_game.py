@@ -22,12 +22,14 @@ PLUNGE_S = 6.0
 #: from the emulator being up to giving up (a cold game shows its attract screens after a minute or two)
 TRIES_S = 420.0
 STOP_S = 90.0
+SOUND_S = 12.0
 
 TEXT_STARTING = "Starting the emulator. %s plays when a ball starts."
 TEXT_RESTARTING = "Restarting the emulator to play %s…"
 TEXT_BUSY = "The emulator is busy starting or stopping. Try again in a moment."
 TEXT_USER_RUN = "The emulator is already running. Stop it, then click See it in the game again."
 TEXT_NO_BALL = "%s did not play: no ball was in play. Start a game in the emulator and launch the ball."
+TEXT_NO_SOUND = "%s did not play: the game started its mode but never played the sound."
 TEXT_NO_RUNTIME = "%s did not play: the game started without the app's mode in it. The log below says more."
 
 
@@ -136,6 +138,9 @@ class OverGameMixin(WSG.SeeCard):
                 return WSG.TEXT_ENDED % plan.name
             got, started = self._see_log(maker, name)
             if started:
+                if plan.kind == SIG.AUDIO and maker.says_sound and not self._see_until(
+                        alive, lambda: self._see_sound(maker, name) or not self._last_up, SOUND_S):
+                    return TEXT_NO_SOUND % plan.name if alive() else ""
                 return SIG.seen_text(plan, plan.target)
             if got and not loaded:
                 loaded = True
@@ -156,6 +161,10 @@ class OverGameMixin(WSG.SeeCard):
         out = self._see_rig(maker, "log", name)
         m = re.search(r"@@loaded (\d+)\s+@@started (\d+)", out)
         return (m.group(1) != "0", m.group(2) != "0") if m else (False, False)
+
+    def _see_sound(self, maker, name):
+        m = re.search(r"@@sound (\d+)", self._see_rig(maker, "log", name))
+        return bool(m and m.group(1) != "0")
 
     def _see_rig(self, maker, act, *args):
         """``tools/see_over_game.sh`` on this tab's rig -> what it printed."""

@@ -185,7 +185,7 @@ class _Emu(WOG.OverGameMixin):
 
 
 class _Run:
-    key, missing = "bof", ""
+    key, missing, says_sound = "bof", "", False
 
     def needs(self, emu):
         return self.missing
@@ -381,7 +381,73 @@ def test_the_helper_counts_this_modes_starts_only(tmp_path):
         r = subprocess.run(["bash", os.path.join(ROOT, "tools", "see_over_game.sh"), "bof", "log", name],
                            env=dict(os.environ, BOF_ROOT=str(tmp_path), PAD_SLOT="3"), capture_output=True, text=True)
         return r.stdout.split()
-    assert read("HORN AB") == ["@@loaded", "0", "@@started", "0"]
+    assert read("HORN AB") == ["@@loaded", "0", "@@started", "0", "@@sound", "0"]
     log.write_text("mode HORN AB: started\nmode HORN XY: started\nHORN AB: ended\n")
-    assert read("HORN AB") == ["@@loaded", "1", "@@started", "1"]
-    assert read("RN AB") == ["@@loaded", "1", "@@started", "0"]
+    assert read("HORN AB") == ["@@loaded", "1", "@@started", "1", "@@sound", "0"]
+    assert read("RN AB") == ["@@loaded", "1", "@@started", "0", "@@sound", "0"]
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("bash"), reason="the rig's own shell")
+def test_the_helper_counts_the_sound_after_this_modes_start(tmp_path):
+    log = tmp_path / "rig3" / "pad" / "pad_modes.log"
+    log.parent.mkdir(parents=True)
+
+    def sound(text):
+        log.write_text(text)
+        r = subprocess.run(["bash", os.path.join(ROOT, "tools", "see_over_game.sh"), "bof", "log", "HORN AB"],
+                           env=dict(os.environ, BOF_ROOT=str(tmp_path), PAD_SLOT="3"), capture_output=True, text=True)
+        return re.search(r"@@sound (\d+)", r.stdout).group(1)
+    played = "own sound: start call 12 played (its own record, swapped in)\n"
+    assert sound(played + "HORN AB started\n") == "0"
+    assert sound("HORN AB started\nown sound: start call 12 not played: the game is busy\n") == "0"
+    assert sound("HORN AB started\n" + played) == "1"
+
+
+# -- a Spike 3 game's own calls carry the sound ------------------------------------------------------
+def test_a_mode_that_started_without_its_sound_is_not_called_playing(quick, monkeypatch):
+    monkeypatch.setattr(WOG, "SOUND_S", 0)
+    monkeypatch.setattr(_RUN, "says_sound", True, raising=False)
+    assert _Emu().click() == WOG.TEXT_NO_SOUND % "horn"
+    e = _Emu()
+    rig = e._see_rig
+    e._see_rig = lambda m, act, *a: rig(m, act, *a) + ("@@sound 1\n" if act == "log" else "")
+    assert e.click() == "horn is playing now, over the game."
+
+
+def test_a_spike3_sound_says_any_call_may_carry_it(tmp_path):
+    pytest.importorskip("numpy")
+    from pinball_decryptor.plugins.stern import spike3_modes as S3
+    m = SOG.MAKERS["spike3"]
+    label = m.cm().profile_for_card("fallout_le", "0.83.0", arch="a64").key
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / ".extract_source.json").write_text('{"input_path": "D:/x.raw", "input_name": "x.raw"}')
+    for kind, fn in ((SIG.AUDIO, "a.wav"), (SIG.IMAGE, "a.png")):
+        d = tmp_path / fn[-3:]
+        d.mkdir()
+        (d / fn).write_bytes(b"x")
+        m.write(str(d), "SEE AB", types.SimpleNamespace(kind=kind, label=label, project=str(project)), fn, 9)
+        assert (d / S3.ANY_CALL).exists() == (kind == SIG.AUDIO)
+
+
+def test_the_borrowed_calls_are_the_loud_ones_first(tmp_path, monkeypatch):
+    pytest.importorskip("numpy")
+    from pinball_decryptor.plugins.stern import mode_sounds as MS
+    from pinball_decryptor.plugins.stern import spike3_modes as S3
+    rec = [types.SimpleNamespace(channels=c, frames=n) for c, n in
+           ((1, 10), (1, 900), (1, 50), (2, 800), (1, 700), (1, 600))]
+    img = types.SimpleNamespace(records=rec, count=len(rec))
+    #      request 0 is never used; 6 plays two sounds; 7 and 8 play the same record
+    lists = [[9], [0], [1], [2], [3], [], [0, 9], [4], [5]]
+    parts = {0: [0], 1: [1], 2: [2], 3: [3], 4: [4], 5: [4], 9: [5]}
+    levels = {0: 5, 1: 80, 2: 5, 3: 0, 4: 0, 5: 0}
+    monkeypatch.setattr(S3, "_carrier_tables", lambda r, g: ("x", img, None, lists, parts, levels))
+    known, new = (types.SimpleNamespace(key=k) for k in (next(iter(MS.TITLES_A64)), "nothing_measured"))
+    assert S3.any_call(str(tmp_path), None, b"", new) is None               # an ordinary project borrows nothing
+    (tmp_path / S3.ANY_CALL).write_text("")
+    c = S3.any_call(str(tmp_path), None, b"", new)
+    assert c.swap and not c.music
+    # the loud mono one, then the loud stereo one, and the quiet one last though it is the longest
+    assert list(c.calls) == [3, 4, 2]
+    monkeypatch.setattr(MS, "profile_carriers", lambda k: "measured")
+    assert S3.any_call(str(tmp_path), None, b"", known) is None

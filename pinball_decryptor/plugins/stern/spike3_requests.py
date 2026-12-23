@@ -287,7 +287,7 @@ def apply_names(audio_dir, name_map, log=None):
     return renamed
 
 
-def sound_parts(image_path):
+def sound_parts(image_path, levels=None):
     """``{sid: [idx, ...]}``: the master-directory records (Extract's ``idxNNNN.wav``) each sound
     id of the plaintext Spike 3 ``image.bin`` at *image_path* plays, its first part first.
     ``{}`` when the container's descriptor table is not where its header says. *image_path* may
@@ -296,7 +296,10 @@ def sound_parts(image_path):
     PAD-1379: a music bank ``image-scNN.bin`` too (docs/plans/spike3_modes.md "Music modes for bank
     songs"): its header's 0x20 is 0 and its own descriptor table runs from 0x28 to 0x48, the sound-id
     count at 0x5c and the records at 0x60; its sound id ``n`` is the game's ``NN << 16 | n``, and the
-    indices are the bank's records (Extract's ``music_catNN_NNNN``)."""
+    indices are the bank's records (Extract's ``music_catNN_NNNN``).
+
+    PAD-2289: *levels*, a dict, is filled with ``{sid: steps}``, how far under full level the descriptor plays the
+    sound, in the codec's 1/3 dB steps (its op 2: AC/DC 0.87's request 50 says 80, and measured 25 dB down)."""
     import contextlib
     from .info import container_counts
     opened = (open(image_path, "rb") if isinstance(image_path, (str, bytes, os.PathLike))
@@ -345,6 +348,8 @@ def sound_parts(image_path):
         d = block[a - lo:a - lo + extent[a]]
         if not d or d[0] != 5:
             continue
+        if levels is not None and d[7:9] == b"\x02\x00" and len(d) > 9:
+            levels[sid] = d[9]
         parts = []
         for m in _OP11_ANY.finditer(d, 9):
             p = m.start()

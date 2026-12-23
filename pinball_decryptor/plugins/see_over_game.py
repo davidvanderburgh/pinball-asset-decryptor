@@ -43,6 +43,7 @@ class Cannot(Exception):
 class _Maker:
     """One maker: its modes module, how its folder is staged and how its Emulate tab is started."""
     service = ""                         # the Emulate tab's service
+    says_sound = False                   # its runtime logs that a mode's own sound went out
 
     def __init__(self, key):
         self.key = key
@@ -191,6 +192,7 @@ class _Spike3(_Maker):
     """Stern Spike 3: the folder is a small project of its own with one mode in it, made from the same card,
     and it runs as the Modes tab's Try it runs one (plugins/stern/spike3_modes.py)."""
     service = "emulate"
+    says_sound = True
     SLUG = "see"
     #: the part of a title's profile that says a mode there cannot carry the kind
     PARTS = {"video_file": "clip", "picture_file": "screen"}
@@ -221,6 +223,9 @@ class _Spike3(_Maker):
         spec.seconds, spec.countdown, spec.game_modes = seconds, False, "stack"
         if p.kind == SIG.AUDIO:
             spec.sound_start = fn
+            from .stern.spike3_modes import ANY_CALL
+            with open(os.path.join(d, ANY_CALL), "w", encoding="utf-8") as f:
+                f.write("One run in the emulator: any call of the game may carry the sound.\n")
         elif p.kind == SIG.IMAGE:
             spec.screen_art = fn
         else:

@@ -60,15 +60,21 @@ case "$act" in
             jjp) jjp_steps "plunge" ;;
         esac ;;
     log)
-        loaded=0; n=0
+        loaded=0; n=0; own=0
         while IFS= read -r f; do
             [ -s "$f" ] || continue
             loaded=1
             c="$(grep -aicE "(^|[^A-Za-z0-9])$name\"?:? start(ed| [(0-9])" "$f")"
             n=$((n + ${c:-0}))
+            # Stern's runtime also says whether the mode's own sound went out
+            c="$(awk -v n="$name" 'BEGIN { n = tolower(n) " start" } { l = tolower($0) }
+                 index(l, n) { on = 1 } on && l ~ /own sound: start .* played/ && l !~ /not played/ { k++ }
+                 END { print k + 0 }' "$f")"
+            own=$((own + ${c:-0}))
         done < <(logs)
         echo "@@loaded $loaded"
-        echo "@@started $n" ;;
+        echo "@@started $n"
+        echo "@@sound $own" ;;
     *) echo "see_over_game.sh <maker> press | plunge | log <mode name>" >&2; exit 2 ;;
 esac
 exit 0

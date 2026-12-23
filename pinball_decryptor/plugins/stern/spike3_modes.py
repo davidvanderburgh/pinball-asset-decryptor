@@ -225,9 +225,46 @@ def _wav_ms(path, channels):
     return int(math.ceil(n * 1000.0 / 44100)) if n else 0
 
 
+#: PAD-2289: in a project made for one run in the emulator, this file says any call of the game may carry its sound
+ANY_CALL = ".pad_any_call"
+#: 1/3 dB steps under full level: a call quieter than this would hide the sound under the music
+NEAR_FULL = 12
+
+
+def any_call(project, reader, game_raw, prof):
+    """PAD-2289: carriers for a title that has none measured, when *project* is a throwaway one
+    (:data:`ANY_CALL`), else None. The swap is made as the mode calls the sound and nothing stock is changed, so a
+    request the game does play serves for one run: recordings only one request plays, those near full level first
+    (:data:`NEAR_FULL`), then mono ones, then the longest."""
+    from . import mode_sounds as MS
+    if MS.profile_carriers(prof.key) is not None or not os.path.isfile(os.path.join(project, ANY_CALL)):
+        return None
+    try:
+        _path, img, _stock, lists, parts, levels = _carrier_tables(reader, game_raw)
+    except ValueError:
+        return None                                     # own_sounds says it, with the reason
+    heard = {}                                          # record -> how many requests play it
+    for sids in lists:
+        for idx in {i for s in sids for i in (parts.get(s) or ())}:
+            heard[idx] = heard.get(idx, 0) + 1
+    calls = []
+    for req, sids in enumerate(lists):
+        got = list(parts.get(sids[0]) or ()) if req and len(sids) == 1 else []
+        if len(got) == 1 and heard[got[0]] == 1 and got[0] < img.count:
+            rec = img.records[got[0]]
+            calls.append((levels.get(sids[0], 255) > NEAR_FULL, rec.channels != 1, -rec.frames, req))
+    return MS.Carriers(key_mask=0, calls=tuple(c[-1] for c in sorted(calls)[:8]), music=(), swap=True)
+
+
 def carrier_view(reader, game_raw):
     """``(container card path, its ImageSound view, stock_record)`` of the game's sound container: *stock_record*
     (request) is the record a carrier request's first sound id names, or None. Raises ValueError saying why not."""
+    return _carrier_tables(reader, game_raw)[:3]
+
+
+def _carrier_tables(reader, game_raw):
+    """:func:`carrier_view`'s, and the tables behind it: each request's sound ids, each sound id's
+    records, and each sound id's level."""
     from . import spike3_requests as Q
     from . import spike3_write as W
     from .info import container_counts
@@ -242,7 +279,8 @@ def carrier_view(reader, game_raw):
         lists = Q.request_table(Q.Program(bytes(game_raw)), fragments)
     except ValueError:
         lists = []
-    parts = Q.sound_parts(f) if lists else {}
+    levels = {}
+    parts = Q.sound_parts(f, levels) if lists else {}
     if not lists or not parts:
         raise ValueError("its sound requests could not be read off the game program and %s" % card_path)
 
@@ -250,7 +288,7 @@ def carrier_view(reader, game_raw):
         sids = lists[request] if 0 < request < len(lists) else []
         idx = (parts.get(sids[0]) or [None])[0] if sids else None
         return img.records[idx] if idx is not None and idx < img.count else None
-    return card_path, img, stock_record
+    return card_path, img, stock_record, lists, parts, levels
 
 
 def own_sounds(project, modes, reader, game_raw, prof, log=None, code=()):
@@ -272,7 +310,8 @@ def own_sounds(project, modes, reader, game_raw, prof, log=None, code=()):
     record of its own on a carrier the same way."""
     log = log or (lambda *a, **k: None)
     from . import spike3_write as W
-    wanted = MW.choose_own_sounds(project, modes, (True, ""), end_sound=None, log=log)
+    wanted = MW.choose_own_sounds(project, modes, (True, ""), end_sound=None, log=log,
+                                  carriers=any_call(project, reader, game_raw, prof))
     if code:
         req, beds = MW.own_sounds_taken(wanted)
         wanted = list(wanted) + MW.choose_code_sounds(project, code, (True, ""), prof, taken=req,

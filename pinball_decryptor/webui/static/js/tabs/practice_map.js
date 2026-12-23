@@ -834,19 +834,19 @@ const GAME_OWN = (k) => k === "own" || k === "comp" || /^chal\d+$/.test(k);
 // kept under a name of the user's (every project offers it), the user's own scheme removed, saved to a file to share,
 // or loaded from one
 // Simon (2026-12-23: "I'm not sure whether this panel ... really explains to the user what each item does"): each line of
-// the start menu that tells the player what to press - [key, when the player sees it, where it is and what it is for]
+// the start menu that tells the player what to press - [key, what it does (his words), where it shows (the tooltip)]
 // (a blank entry's own line is left out - Simon, 2026-12-23: "I don't think we need this?" - and keeps PAD's words)
 const HINT_ROWS = {
   step: [
-    ["hint_open", "A folder is showing", "Bottom line. Tells the player how to open the folder."],
-    ["hint_play", "A game or mode is showing", "Bottom line. Tells the player how to start it."],
-    ["hint_back", "The BACK step is showing", "Bottom line. Tells the player how to go back."],
-    ["alt_open", "A folder with SWAP TEXT on is showing", "Under the folder's name. Takes turns with the first item in the folder, 3 seconds each."],
+    ["hint_open", "Tells the player how to open a menu item", "Shows on the bottom line."],
+    ["hint_play", "Tells the player how to start a game mode/setting", "Shows on the bottom line."],
+    ["hint_back", "Tells the player how to go back", "Shows on the bottom line, on the BACK step."],
+    ["alt_open", "Provides the player with help by swapping text (only for step items!)", "Shows under the name of a folder with SWAP TEXT on. Takes turns with the first item in the folder, 3 seconds each."],
   ],
   list: [
-    ["help_folder", "A folder is picked", "Bottom of the list. Tells the player how to open the folder."],
-    ["help_entry", "A game or mode is picked", "Bottom of the list. Tells the player how to start it."],
-    ["help_back", "The BACK row is picked", "Bottom of the list. Tells the player how to go back."],
+    ["help_folder", "Tells the player how to open a folder/menu item", "Shows at the bottom of the list."],
+    ["help_entry", "Tells the player how to start a game and how to back up one level", "Shows at the bottom of the list."],
+    ["help_back", "Tells the player how to select back (alternate method)", "Shows at the bottom of the list, on the BACK row."],
   ],
 };
 const GO_BACK_WORDS = { both: "HOLD BOTH FLIPPERS TO GO BACK", left: "HOLD LEFT FLIPPER TO GO BACK",
@@ -889,29 +889,34 @@ function HintWords({ m, words, onSave }) {
   const most = Object.fromEntries(list.map(([k, _w, n]) => [k, n]));
   const used = hintsInUse(m), hold = (m.options || {}).hold || "both";
   const gameHint = (m.game_text || {})["USE FLIPPERS TO CHANGE / START TO SELECT"];
-  const row = (k, when, what, input) => html`<div key=${k + "|" + (words[k] || "")} class="pm-gbox pm-hint-row">
+  const row = (k, when, note, input) => html`<div key=${k + "|" + (words[k] || "")} class="pm-gbox pm-hint-row">
     <div class="pm-hint-hd"><b>${when}</b>
       ${used.has(k) ? null : html`<span class="pm-hint-off" title="Nothing on your start menu shows this line now. Its words are kept for when something does.">Not in your menu yet</span>`}
       <${Button} size="sm" cls="pm-hint-show" onClick=${() => showOnPreview && showOnPreview(k, when)}
         title="Shows this line on the preview below, flashing red. Your own screen comes back after a few seconds.">Show me<//></div>
-    <span class="small muted">${what}</span>
+    ${note ? html`<span class="small muted">${note}</span>` : null}
     ${input}</div>`;
-  const box = ([k, when, what]) => row(k, when, what, html`<input type="text" class="sm-input" maxLength=${most[k] || 60} defaultValue=${words[k] || ""}
+  const box = ([k, when, what]) => row(k, when, null, html`<input type="text" class="sm-input" maxLength=${most[k] || 60} defaultValue=${words[k] || ""}
       aria-label=${when} placeholder=${(k.startsWith("help_") && !words[k] && ((m.screen || {}).help || {})[k.slice(5)]) || pad[k] || (gameHint ? gameHint.now : "USE FLIPPERS TO CHANGE / START TO SELECT")}
-      title=${`Type your own words, up to ${most[k] || 60} characters. Leave it empty to use the words shown in gray.`}
+      title=${`${what} Type your own words, up to ${most[k] || 60} characters. Leave it empty to use the words shown in gray.`}
       onBlur=${(e) => { const v = e.currentTarget.value.toUpperCase().trim(); if (v !== (words[k] || "")) onSave(k, v); }}
       onKeyDown=${(e) => { if (e.key === "Enter") e.currentTarget.blur(); e.stopPropagation(); }} />`);
   return html`<div class="tree-panel pm-gp pm-hints">
     <p class="eyebrow">Start menu user help text</p>
-    <p class="small muted pm-hint-intro">These lines tell the player which button to press. The machine picks the line that fits what the player is looking at.
-      Type your own words, or leave a box empty to use the words in gray. A folder can have its own words: open it on the preview and use the table below it.</p>
+    <div class="pm-hint-intro">
+      <p>You have two choices. The traditional menu system method we call <b>STEP</b>. The other choice you have is to use a <b>LIST</b>.
+        You can change a step to a list on a <b>FOLDER</b>.</p>
+      <p>A folder is really just a parent menu item. Settings are normally game modes or settings, which are always child objects of folders,
+        but that can be any folder, including the main start menu.</p>
+      <p class="muted">Type your own words below, or leave a box empty to use the words in gray.</p>
+    </div>
     <div class="pm-hint-cols">
-      <div class="pm-hint-col"><span class="pm-hint-sort"><b>Step</b> <span class="small muted">The player sees one item at a time.</span></span>
+      <div class="pm-hint-col"><h3 class="pm-hint-sort">STEP</h3>
         ${HINT_ROWS.step.map(box)}
-        ${hold === "none" ? null : row("goback", "The player is inside a folder with SWAP TEXT on", "Bottom line. Takes turns with the button help, 3 seconds each. NOT CURRENTLY EDITABLE",
+        ${hold === "none" ? null : row("goback", "Tells the player how to go back from a folder with SWAP TEXT on", "Takes turns with the button help, 3 seconds each. NOT CURRENTLY EDITABLE",
           html`<input type="text" class="sm-input pm-hint-fixed" readOnly tabIndex="-1" placeholder=${GO_BACK_WORDS[hold]}
             aria-label=${GO_BACK_WORDS[hold]} title="These words follow Go back by holding, in the Buttons box." />`)}</div>
-      <div class="pm-hint-col"><span class="pm-hint-sort"><b>List</b> <span class="small muted">The player sees several items at once.</span></span>
+      <div class="pm-hint-col"><h3 class="pm-hint-sort">LIST</h3>
         ${HINT_ROWS.list.map(box)}</div>
     </div>
   </div>`;

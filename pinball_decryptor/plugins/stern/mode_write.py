@@ -1239,6 +1239,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
         records_into(result, game_elf, scratch, records)
     if saved:                                        # PAD-1402
         saved_into(result, game_elf, scratch, saved_setting)
+    else:                                            # PAD-2341: who is playing, for Play statistics
+        logins_into(result, game_elf, scratch)
     if video_setting and code:                       # PAD-1668: VIDEO MODES, when a video mode is on the card
         from . import video_modes_setting as VMS
         if VMS.wanted(project, code):
@@ -1297,16 +1299,35 @@ def buttons_into(result, game_elf, scratch, prof, modes=(), code=()):
 
 
 # ---- PAD-1402: saved progress ------------------------------------------------------------------------------------
+def _login_tables(game_elf):
+    """Where *game_elf* keeps its players' Insider logins (coop_play.insider_users), or None."""
+    from . import coop_play as CP
+    try:
+        return kept_staging.program_answer("insider users", game_elf, CP, ("insider_users",),
+                                           lambda: CP.insider_users(game_elf))
+    except Exception:                                   # noqa: BLE001 - then nobody is named by a login
+        return None
+
+
+def logins_into(result, game_elf, scratch):
+    """PAD-2341: ``saved.cfg`` with the login tables alone (saved progress stays off), so the flight recorder can say
+    which Insider player played. No file when the program's logins are not found."""
+    from . import saved_progress as SP
+    users = _login_tables(game_elf)
+    if not users:
+        return
+    os.makedirs(scratch, exist_ok=True)
+    path = os.path.join(scratch, SP.CFG_NAME)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(SP.logins_text(users))
+    result.saved_file = path
+
+
 def saved_into(result, game_elf, scratch, setting=0):
     """``saved.cfg`` for *result*'s card: the store on, the service menu's SAVED PROGRESS value *setting* (0: none),
     and where *game_elf* keeps its players' Insider logins (a logged-in player's progress is their own)."""
-    from . import coop_play as CP
     from . import saved_progress as SP
-    try:
-        users = kept_staging.program_answer("insider users", game_elf, CP, ("insider_users",),
-                                            lambda: CP.insider_users(game_elf))
-    except Exception:                                   # noqa: BLE001 - then each player's is their slot's
-        users = None
+    users = _login_tables(game_elf)                     # None: then each player's is their slot's
     os.makedirs(scratch, exist_ok=True)
     path = os.path.join(scratch, SP.CFG_NAME)
     with open(path, "w", encoding="utf-8", newline="\n") as f:

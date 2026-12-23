@@ -18,7 +18,7 @@
 // step, a run of typing or dragging in one box is one step, and Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z
 // work them as on the Color profile tab (a text box keeps its own undo).
 
-import { html, useEffect, useRef, useState, Button, Field, Select, Check, Note, Icon, tip, cx, Twist, call,
+import { html, render, useEffect, useLayoutEffect, useRef, useState, Button, Field, Select, Check, Note, Icon, tip, cx, Twist, call,
          openMenu, pageZoom } from "../core/ui.js";
 import { keepOrder, nextSort, sortedOrder } from "../core/colsort.js";
 import { still } from "../core/motion.js";
@@ -591,6 +591,66 @@ export function Dup({ onClick, title }) {
   return html`<button type="button" class="bk-x bk-dup" aria-label=${title} ...${tip(title)}
     onClick=${(e) => { e.stopPropagation(); onClick(); }}><${Icon} name="copy" /></button>`;
 }
+// PAD-2404: a comment, the mode maker's own words on a block or a When (its "comment" key; the game never gets it).
+// The pen shows it on hover and opens a box to write it in. What is typed is kept as it is typed, so nothing is lost
+// however the box closes, and Undo takes it back.
+export const COMMENT_MAX = 2000;
+export function Pen({ b, path, ed }) {
+  const words = typeof b.comment === "string" ? b.comment : "";
+  const shut = useRef(null);
+  useEffect(() => () => { if (shut.current) shut.current(false); }, []);
+  const label = words ? "Change this comment" : "Add a comment";
+  return html`<button type="button" class=${cx("bk-x bk-pen", words && "on")} aria-label=${label} aria-haspopup="dialog"
+    ...${tip(words ? { head: "Comment", lines: words.split("\n") } : label)}
+    onClick=${(e) => { e.stopPropagation(); shut.current = openComment(e.currentTarget, words, (v) => ed.setComment(path, v)); }}><${Icon} name="edit" /></button>`;
+}
+let shutComment = null;
+function openComment(anchor, words, onChange) {
+  if (shutComment) shutComment(false);
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const close = (back = true) => {
+    if (shutComment !== close) return;
+    shutComment = null;
+    document.removeEventListener("mousedown", away, true);
+    render(null, host);
+    host.remove();
+    if (back && anchor.isConnected) anchor.focus();
+  };
+  const away = (e) => { if (!host.contains(e.target)) close(false); };
+  document.addEventListener("mousedown", away, true);
+  shutComment = close;
+  render(html`<${CommentBox} anchor=${anchor} words=${words} onChange=${onChange} close=${close} />`, host);
+  return close;
+}
+function CommentBox({ anchor, words, onChange, close }) {
+  const box = useRef(null);
+  const [v, setV] = useState(words);
+  useLayoutEffect(() => {
+    const el = box.current, r = anchor.getBoundingClientRect(), z = pageZoom();
+    const x = Math.min(window.innerWidth / z - el.offsetWidth - 8, r.right / z - el.offsetWidth);
+    let y = r.bottom / z + 4;
+    if (y + el.offsetHeight > window.innerHeight / z - 8) y = r.top / z - el.offsetHeight - 4;
+    el.style.left = Math.max(8, x) + "px";
+    el.style.top = Math.max(8, y) + "px";
+    const t = el.querySelector("textarea");
+    t.focus();
+    t.setSelectionRange(t.value.length, t.value.length);
+  }, []);
+  const type = (e) => { setV(e.target.value); onChange(e.target.value); };
+  const onKey = (e) => {
+    if (e.key !== "Escape" && !(e.key === "Enter" && (e.ctrlKey || e.metaKey))) return;
+    e.preventDefault(); e.stopPropagation();
+    close();
+  };
+  return html`<div class="menu bk-comment" ref=${box} role="dialog" aria-label="Comment" onKeyDown=${onKey}>
+    <textarea class="area" rows="4" maxlength=${COMMENT_MAX} value=${v} onInput=${type} aria-label="Comment"
+      placeholder="What this does, or why it is here…"></textarea>
+    <div class="row"><span class="small muted grow">The game never shows comments.</span>
+      ${v ? html`<${Button} size="sm" kind="ghost" onClick=${() => { onChange(""); close(); }}>Delete<//>` : null}
+      <${Button} size="sm" onClick=${() => close()}>Done<//></div>
+  </div>`;
+}
 
 // ------------------------------------------------------------------ values and conditions
 // A slot: empty, it is a hole to drop a value into (or press for a menu); filled, the value's
@@ -921,7 +981,7 @@ function Stmt({ b, path, ed }) {
         <${Slot} kind="bool" value=${b.cond} path=${[...path, "cond"]} ed=${ed} /><span class="bk-w">then</span>
         <span class="sp"></span>
         <${Check} checked=${Array.isArray(b.else)} label="else" onChange=${(on) => ed.set([...path, "else"], on ? (b.else || []) : null)} />
-        <${RowWarn} list=${warn} /><${Dup} title="Duplicate this block" onClick=${() => ed.duplicate(stack, i)} /><${X} onClick=${() => ed.remove(stack, i)} /></div>
+        <${RowWarn} list=${warn} /><${Pen} b=${b} path=${path} ed=${ed} /><${Dup} title="Duplicate this block" onClick=${() => ed.duplicate(stack, i)} /><${X} onClick=${() => ed.remove(stack, i)} /></div>
       <div class="bk-in"><${Stack} list=${b.then || []} path=${[...path, "then"]} ed=${ed} /></div>
       ${Array.isArray(b.else) ? html`<div class="bk-line bk-else"><span class="bk-w b">else</span></div>
         <div class="bk-in"><${Stack} list=${b.else} path=${[...path, "else"]} ed=${ed} /></div>` : null}
@@ -931,7 +991,7 @@ function Stmt({ b, path, ed }) {
   const warn = rowOf(ed, path);
   return html`<div class=${cx("bk", "bk-" + (STMT_CLASS[b.op] || "show"), warn.length && "bk-marked")} data-bk-path=${path.join("/")}>
     <div class="bk-line">${grip}<${StmtBody} b=${b} path=${path} ed=${ed} />
-      <span class="sp"></span><${RowWarn} list=${warn} /><${Dup} title="Duplicate this block" onClick=${() => ed.duplicate(stack, i)} /><${X} onClick=${() => ed.remove(stack, i)} /></div>
+      <span class="sp"></span><${RowWarn} list=${warn} /><${Pen} b=${b} path=${path} ed=${ed} /><${Dup} title="Duplicate this block" onClick=${() => ed.duplicate(stack, i)} /><${X} onClick=${() => ed.remove(stack, i)} /></div>
     ${b.op === "show" && b.show === "own" ? html`<${ShowSteps} steps=${b.steps || []} path=${[...path, "steps"]} ed=${ed} />` : null}
   </div>`;
 }
@@ -1510,6 +1570,7 @@ export function Script({ s, si, n, ed, fold }) {
       <span class="sp"></span><${RowWarn} list=${warn} />
       <button type="button" class="bk-x" disabled=${si === 0} aria-label="Move this script up" ...${tip("Move this script up")} onClick=${() => ed.moveScript(si, -1)}>↑</button>
       <button type="button" class="bk-x" disabled=${si === n - 1} aria-label="Move this script down" ...${tip("Move this script down")} onClick=${() => ed.moveScript(si, 1)}>↓</button>
+      <${Pen} b=${s.hat || {}} path=${["scripts", si, "hat"]} ed=${ed} />
       <${Dup} title="Duplicate this script, with its blocks" onClick=${() => ed.duplicateScript(si)} />
       <${X} title="Take this script out, with its blocks" onClick=${() => ed.removeScript(si)} />
     </div></div>
@@ -2143,6 +2204,11 @@ export function useEd(pg, ch) {
     prog, ch, slug: pg.slug, vars: prog.vars || [], timers: prog.timers || [], target, aim, setOver,
     setTarget, edit,
     set: (path, v) => edit((d) => put(d, path, v), path.join("/")),
+    setComment: (path, v) => edit((d) => {                           // PAD-2404: an empty one leaves no key behind
+      const b = at(d, path);
+      if (!b) return;
+      if (v.trim()) b.comment = v; else delete b.comment;
+    }, path.join("/") + "/comment"),
     remove: (stack, i) => edit((d) => { at(d, stack).splice(i, 1); }),
     // PAD-2306: a copy of the block, with all it holds, right under it; the copy flashes so it can be told from the first
     duplicate: (stack, i) => {

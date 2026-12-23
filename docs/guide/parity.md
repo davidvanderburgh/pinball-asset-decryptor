@@ -70,6 +70,7 @@ The last row is how much of what could apply each platform has.
 | Callouts by voice |  |  | · | ✓ | · |  |  |  |  | · |  | ✓ | ✓ | ✓ | ✓ | · | · |
 | See it in the game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Split Flipper Battle |  |  | · |  | · |  |  |  |  | · |  | ✓ | ✓ |  | · | · | · |
+| Insider Connected notice | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · |
 | **Share of what applies** | 53% | 53% | 23% | 35% | 15% | 57% | 69% | 27% | 63% | 15% | 67% | 92% | 100% | 42% | 83% | 15% | 31% |
 
 Why a cell is · (can't apply there):
@@ -79,6 +80,7 @@ Why a cell is · (can't apply there):
 - **Apply Delta**: only Dutch Pinball and Pinball Brothers ship update deltas.
 - **PinMAME capture**: only ROM machines run under PinMAME.
 - **Test Card**: only Stern Spike 2 and Spike 3 have a factory test card.
+- **Insider Connected notice**: only Stern Spike 2 and Spike 3 games have Insider Connected.
 - **Pick while extracting**: these have no Replace tabs to open while an Extract runs.
 - **Scenes**: Jersey Jack, Pinball Brothers and Pedretti draw their screens in compiled code, and Dutch Pinball's screens are Python code and encoded clips, so there is no layout file to edit (PAD-2160).
 - **See it in the game**: a Spike 1 game's modes can't play a file of your own, and its emulator runs the card as it is, without the project's edits.

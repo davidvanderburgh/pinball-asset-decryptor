@@ -20,6 +20,12 @@ EVERY, ROW, GAME, OFFLINE = "every", "row", "game", "offline"
 TITLE, TEXT, WHY = "title", "text", "why"
 
 
+def offered(mfr):
+    """Whether *mfr*'s current platform can show the notice: the games that have Insider Connected."""
+    # parity: Insider Connected is Stern's own service, on Spike 2 and Spike 3 games only
+    return getattr(mfr, "key", "") == "stern" and getattr(mfr, "_era", "") in ("spike2", "spike3")
+
+
 def notices(reasons, coop=False, coop_row="CO-OP PLAY"):
     """``{when: [(kind, words)]}``: each notice this card may need. *reasons* hold every game's scores back; *coop*
     alone holds back its own games, or every game while its operator row is not Off. The machine picks the one that is

@@ -165,6 +165,7 @@ CORE_ROWS = [
     ("Callouts by voice", _core("voice_groups")),        # PAD-2335 every maker with Auto-transcribe
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
     ("Split Flipper Battle", _split_battle),    # PAD-2078 Godzilla, PAD-2251 every Spike 2 and Spike 3 title
+    ("Insider Connected notice", _core("ic_notice")),   # PAD-2389 Stern Spike 2 and Spike 3
 ]
 
 #: rows that belong to one platform by nature: (row, platforms it is for, why)
@@ -173,6 +174,8 @@ NATIVE = [
     ("Apply Delta", {"DP", "PB"}, "only Dutch Pinball and Pinball Brothers ship update deltas"),
     ("PinMAME capture", ROM, "only ROM machines run under PinMAME"),
     ("Test Card", {"Spike 2", "Spike 3"}, "only Stern Spike 2 and Spike 3 have a factory test card"),
+    ("Insider Connected notice", {"Spike 2", "Spike 3"},
+     "only Stern Spike 2 and Spike 3 games have Insider Connected"),
 ]
 
 #: open tickets that port a feature to more platforms: row -> [(ticket, [platforms])].

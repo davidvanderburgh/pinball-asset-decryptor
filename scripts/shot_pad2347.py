@@ -30,7 +30,24 @@ sys.path.insert(0, %r)
 SCRATCH = %r
 from pinball_decryptor.core import elevated_flash as ef, pipeline_base, rawdevice as rd
 from pinball_decryptor.plugins.stern import pipeline as stern
-from pinball_decryptor.webui import host
+from pinball_decryptor.webui import host, open_image
+# the tip's Turn on must never touch this computer's own file associations
+open_image.install_dir = lambda: SCRATCH
+open_image.register_association = lambda *a, **k: time.sleep(1.2) or True
+open_image.unregister_association = lambda *a, **k: True
+open_image.ask_windows = lambda *a, **k: True
+open_image.raw_is_pads = lambda *a, **k: True
+open_image.raw_chosen_elsewhere = lambda *a, **k: ""
+def build(w, n=0):
+    """A build's footer, as the Write tab's run drives it"""
+    if n == 0:
+        w.set_running(True, mode="write")
+    if n < 90:
+        w.set_progress(20 + n / 3, 100, "Writing video/attract_loop.mov (18 of 41)", mode="write")
+        w.set_step(3, 6, "Build the card image", n, mode="write")
+        app_after(100, lambda: build(w, n + 1))
+    else:
+        w.set_running(False)
 CH, N = 64 * 1024, 240
 USED = [(0, 9 * CH), (12 * CH, 128 * CH), (150 * CH, 38 * CH), (236 * CH, 4 * CH)]
 rd._FLASH_CHUNK = rd._VERIFY_CHUNK = CH
@@ -74,7 +91,11 @@ def wire(ctx, server, app):
                     for c in list(range(30, 44)) + list(range(96, 101)) + [160, 161, 180]:
                         f.seek(c * CH)
                         f.write(rnd.randbytes(CH))
-            if what == "save":
+            if what == "build":
+                global app_after
+                app_after = app.root.after
+                app.root.after(0, lambda: build(app.window))
+            elif what == "save":
                 app.root.after(0, lambda: app._start_read_card(card, os.path.join(SCRATCH, "saved.raw")))
             else:
                 app.root.after(0, lambda: app._start_flash_image(img, card))
@@ -169,13 +190,59 @@ def main():
                 page.locator(".scrim").last.locator("button").last.click()
                 time.sleep(0.6)
 
-        for what in a.only.split(","):
-            page.evaluate("window.__moved = { at: 0, flash: 0, anim: 0 }")
-            box = page.locator(".logbar").bounding_box()
-            clip = {"x": box["x"], "y": 800 - 122, "width": min(box["width"], 900), "height": 122}    # it grows upwards
+        def go(what):
             with open(os.path.join(scratch, "go.tmp"), "w") as f:
                 f.write(what)
             os.replace(os.path.join(scratch, "go.tmp"), os.path.join(scratch, "go"))
+
+        def tip_scene(what):
+            """The tip about card images: offered, turned on part way, and gone with the run."""
+            go(what)
+            frames, start, clicked, tops = [], time.time(), None, set()
+            name = "tip" if what == "flash" else "tip_build"
+            while time.time() - start < 40:
+                t = time.time() - start
+                if a.gif:
+                    frames.append((time.time(), page.screenshot(clip={"x": 215, "y": 678, "width": 900, "height": 122})))
+                else:
+                    time.sleep(0.1)
+                if page.locator(".cardtip").count():
+                    tops.add(round(page.locator(".loghead").bounding_box()["y"]))
+                if t > 5 and clicked is None:
+                    shot(name) if not a.gif else None
+                    page.locator(".cardtip-on").click()
+                    clicked = t
+                    page.mouse.move(640, 300)
+                if clicked and t > clicked + 3:
+                    if not a.gif:
+                        shot(name + "_on")
+                    print("tip words:", page.locator(".cardtip-words").inner_text(), "| strip top while shown:", sorted(tops))
+                    break
+            return frames
+
+        def save_gif(frames, name):
+            from PIL import Image
+            pics = [Image.open(io.BytesIO(b)).convert("RGB") for _, b in frames]
+            pics = [im.resize((1200, round(im.height * 1200 / im.width)), Image.LANCZOS) for im in pics]
+            pal = Image.new("RGB", (1200, pics[0].height * 8))
+            for i in range(8):
+                pal.paste(pics[i * (len(pics) - 1) // 7], (0, pics[0].height * i))
+            pal = pal.quantize(256)
+            pics = [im.quantize(palette=pal, dither=Image.Dither.NONE) for im in pics]
+            ms = [max(20, round((b[0] - c[0]) * 100) * 10) for c, b in zip(frames, frames[1:])] + [1500]
+            path = os.path.join(out, "%s_%s-motion.gif" % (a.prefix, name))
+            pics[0].save(path, save_all=True, append_images=pics[1:], duration=ms, loop=0, disposal=1)
+            print("   gif %d frames %.1f s %.1f MB" % (len(pics), sum(ms) / 1000, os.path.getsize(path) / 1e6), flush=True)
+
+        if a.only in ("tip", "tip_build"):
+            got = tip_scene("flash" if a.only == "tip" else "build")
+            if a.gif:
+                save_gif(got, a.only)
+        for what in [] if a.only.startswith("tip") else a.only.split(","):
+            page.evaluate("window.__moved = { at: 0, flash: 0, anim: 0 }")
+            box = page.locator(".logbar").bounding_box()
+            clip = {"x": box["x"], "y": 800 - 122, "width": min(box["width"], 900), "height": 122}    # it grows upwards
+            go(what)
             frames, taken, start, closed = [], set(), time.time(), None
             still = {"flash": [("flash", .45, "write"), ("check", .5, "check")], "rewrite": [("rewrite", .7, "write")],
                      "save": [("save_card", .5, "write")]}[what]

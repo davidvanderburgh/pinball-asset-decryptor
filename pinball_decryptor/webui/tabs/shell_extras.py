@@ -34,6 +34,7 @@ from ...core import session_log
 from .. import compat
 from ..picker_data import MFR_VISUALS, peek_text, tooltip_text
 from ..shellx_cards import CardsMixin
+from ..shellx_card_tip import CardTipMixin
 from ..shellx_disk import DiskMixin
 from ..shellx_olddistro import OldDistroMixin
 from ..shellx_machines import MachinesMixin
@@ -131,7 +132,7 @@ def _visuals():
     return dict(MFR_VISUALS)
 
 
-class ShellExtras(ProjectsMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDistroMixin, CardsMixin, ResetMixin, TeamMixin,
+class ShellExtras(ProjectsMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDistroMixin, CardsMixin, CardTipMixin, ResetMixin, TeamMixin,
                   DonationsMixin, ReportMixin, GettingStartedMixin, GamesMixin, TabService):
     ns = "shellx"
     key = ""
@@ -278,6 +279,8 @@ class ShellExtras(ProjectsMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDist
             "toggle_scenes_own_colours": self._toggle_scenes_own_colours,
             "toggle_agent_access": self._toggle_agent_access,
             "toggle_card_images": self._toggle_card_images,
+            "card_tip_on": self._card_tip_on,
+            "card_tip_off": self._card_tip_off,
             "toggle_keep_awake": lambda: self._toggle_job(self.keep_awake_var, "on_keep_awake_change"),
             "toggle_job_notice": lambda: self._toggle_job(self.job_notice_var, "on_job_notice_change"),
             "toggle_disk_warning": self._toggle_disk_warning,
@@ -344,6 +347,7 @@ class ShellExtras(ProjectsMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDist
 
     def on_running(self, running, mode):
         self.publish_settings_items()
+        self._card_tip_run(running)
 
     def on_tab_changed(self, ns):
         svc = self.window.service(ns) if ns else None
@@ -736,28 +740,46 @@ class ShellExtras(ProjectsMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDist
             fn(on)
         self.publish_settings_items()
         if not on:
-            open_image.unregister_association()
+            with self._card_images_lock:
+                open_image.unregister_association()
+            self._card_tip_set("")
             self.log("Card images no longer open with PAD from Explorer.",
                      "info")
             return True
-        open_image.register_association(take_raw=True)
-        if open_image.raw_is_pads():
-            self._card_images_result()
-            return True
-        # another app also opens .raw, so Windows wants the user's own click
-        # once: bring its question up here, from the switch (PAD-1518)
-        self.log("Card images: Windows is asking which app opens .raw "
-                 "files. Pick Pinball Asset Decryptor, then Always.", "info")
+        self._card_tip_set("busy")
 
-        def _ask():
-            open_image.ask_windows(".raw")
+        def _asking():
+            self._card_tip_set("asking")
+            self.log("Card images: Windows is asking which app opens .raw "
+                     "files. Pick Pinball Asset Decryptor, then Always.",
+                     "info")
+
+        # off the app's loop: adding the menu to Windows takes a few seconds,
+        # and a card being written must not stop showing it (PAD-2347)
+        def _set_up():
+            try:
+                with self._card_images_lock:
+                    if not self.card_images_var.get():
+                        return                  # unticked again meanwhile
+                    open_image.register_association(take_raw=True)
+                if not open_image.raw_is_pads():
+                    # another app also opens .raw, so Windows wants the
+                    # user's own click once: bring its question up here, from
+                    # the switch (PAD-1518)
+                    self.ctx.loop.post(_asking)
+                    open_image.ask_windows(".raw")
+            except Exception:                   # noqa: BLE001
+                log.exception("card images: set up")
             self.ctx.loop.post(self._card_images_result)
-        threading.Thread(target=_ask, name="pad-shellx-openwith",
+        threading.Thread(target=_set_up, name="pad-shellx-openwith",
                          daemon=True).start()
         return True
 
     def _card_images_result(self):
         from .. import open_image
+        if not self.card_images_var.get():
+            return True                         # unticked again meanwhile
+        self._card_tip_set("on")
         other = open_image.raw_chosen_elsewhere()
         if not other and not open_image.raw_is_pads():
             self.log("Card images: Windows has no app chosen for .raw files "

@@ -27,8 +27,8 @@ Nothing is uploaded. Before you send an image to anyone, build it with
 
 ## Share it on Discord
 
-**Share on Discord** gives you a post to copy and the small `.padgame` file to attach. Paste it in the custom code
-channel of the [PAD Discord](https://discord.gg/343hTHykka).
+**Share on Discord** gives you a post to copy and the small `.padgame` file to attach. Paste it in the
+custom-code-list channel of the [PAD Discord](https://discord.gg/343hTHykka). **Open Discord** takes you to it.
 
 ## Shared by creators
 

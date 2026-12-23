@@ -77,6 +77,10 @@ LOG_SEED_LINES = 600
 #: Settings > Join our Discord open it.  A permanent invite (never expires,
 #: no use limit) into #read-me-first, made by the PAD bot.
 DISCORD_URL = "https://discord.gg/343hTHykka"
+#: the PAD server, and its custom-code-list channel where games are shared
+#: (PAD-2388).  With no channel id the Showcase opens the server's invite.
+DISCORD_SERVER_ID = "1550540055930732584"
+CUSTOM_CODE_CHANNEL_ID = ""
 #: PAD's GitHub page (PAD-1865): the Animal shelters window's Star on GitHub.
 GITHUB_URL = "https://github.com/davidvanderburgh/pinball-asset-decryptor"
 
@@ -1037,22 +1041,40 @@ class ShellExtras(ProjectsMixin, MachinesMixin, NetLookMixin, DiskMixin, OldDist
         return True
 
     @rpc
+    def open_discord_games(self):
+        """The Showcase's Open Discord buttons (PAD-2388): the
+        custom-code-list channel, in the Discord app when it is installed."""
+        if CUSTOM_CODE_CHANNEL_ID:
+            path = "channels/%s/%s" % (DISCORD_SERVER_ID,
+                                       CUSTOM_CODE_CHANNEL_ID)
+            url = "https://discord.com/" + path
+        else:
+            path = "invite/" + DISCORD_URL.rsplit("/", 1)[1]
+            url = DISCORD_URL
+        self.open_link_checked(
+            url, what="the custom-code-list channel",
+            opener=lambda desktop: desktop.open_discord(path, url))
+        return True
+
+    @rpc
     def open_github(self):
         """The Animal shelters window's Star on GitHub button (PAD-1865):
         PAD's GitHub page, where a star helps other owners find it."""
         self.open_link_checked(GITHUB_URL, what="PAD's GitHub page")
         return True
 
-    def open_link_checked(self, url, what="that link"):
+    def open_link_checked(self, url, what="that link", opener=None):
         """MainWindow.open_link: open *url* in the browser off the loop, and
-        when nothing can, put it on the clipboard and say so."""
+        when nothing can, put it on the clipboard and say so.  *opener*,
+        given core.desktop, opens it some other way."""
         if not url:
             return
 
         def _work():
             from ...core import desktop
             try:
-                ok, err = desktop.open_url(url)
+                ok, err = (opener(desktop) if opener
+                           else desktop.open_url(url))
             except Exception as e:                      # noqa: BLE001
                 ok, err = False, str(e)
             if not ok:

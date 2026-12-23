@@ -272,3 +272,60 @@ def test_run_detached_with_nothing_to_run(monkeypatch):
     monkeypatch.setattr(subprocess, "Popen",
                         lambda *a, **k: pytest.fail("launched nothing"))
     assert desktop.run_detached([])[0] is False
+
+
+# --- the Discord app (PAD-2388) ----------------------------------------
+
+WEB = "https://discord.com/channels/1/2"
+
+
+@pytest.mark.parametrize("platform", ["win32", "darwin"])
+def test_discord_link_goes_to_the_app(monkeypatch, platform):
+    seen = []
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(desktop, "_discord_app_installed", lambda env: True)
+    monkeypatch.setattr(desktop, "open_url",
+                        lambda url, env=None: (seen.append(url) or True, ""))
+    assert desktop.open_discord("channels/1/2", WEB)[0]
+    assert seen == ["discord://-/channels/1/2"]
+
+
+def test_discord_link_without_the_app_goes_to_the_browser(monkeypatch):
+    seen = []
+    monkeypatch.setattr(desktop, "_discord_app_installed", lambda env: False)
+    monkeypatch.setattr(desktop, "open_url",
+                        lambda url, env=None: (seen.append(url) or True, ""))
+    assert desktop.open_discord("channels/1/2", WEB)[0]
+    assert seen == [WEB]
+
+
+def test_discord_app_that_fails_falls_back_to_the_browser(monkeypatch):
+    seen = []
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(
+        desktop, "open_url", lambda url, env=None: (
+            seen.append(url) or not url.startswith("discord:"), "no app"))
+    assert desktop.open_discord("channels/1/2", WEB)[0]
+    assert seen == ["discord://-/channels/1/2", WEB]
+
+
+@pytest.mark.parametrize("handler, want", [
+    (b"discord.desktop\n", "discord://-/channels/1/2"), (b"\n", WEB)])
+def test_discord_on_linux_asks_who_answers(linux, monkeypatch, handler, want):
+    seen = []
+    monkeypatch.setattr(subprocess, "run", lambda argv, **kw:
+                        subprocess.CompletedProcess(argv, 0, handler, b""))
+    monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, seen))
+    assert desktop.open_discord("channels/1/2", WEB)[0]
+    assert seen == [["xdg-open", want]]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="reads the registry")
+def test_discord_left_behind_by_an_uninstall_does_not_count(monkeypatch, tmp_path):
+    import winreg
+    exe = tmp_path / "Discord.exe"
+    monkeypatch.setattr(winreg, "QueryValue",
+                        lambda *a: '"%s" --url -- "%%1"' % exe)
+    assert not desktop._discord_app_installed({})
+    exe.write_text("")
+    assert desktop._discord_app_installed({})

@@ -148,7 +148,8 @@ export function CustomGames({ useSheetClose }) {
       ${s.note ? html`<p class="note">${s.note}</p>` : null}
       ${shared.length ? html`<div class="cg-grid">${shared.map((g) => html`<${Tile} key=${g.id} g=${g} on=${cur === g} pick=${choose} />`)}</div>`
         : html`<div class="row wrap cg-none" style="gap:10px"><span class="muted">No games are listed yet. Made one? Register it, then share it on our Discord.</span>
-            <${Button} size="sm" icon="discord" onClick=${() => call("shellx.open_discord")}>Open Discord<//></div>`}
+            <${Button} size="sm" icon="discord" onClick=${() => call("shellx.open_discord_games")}
+              title="Opens the custom-code-list channel in the Discord app, or in your browser if the app is not installed.">Open Discord<//></div>`}
     </section>
   </div></div>`;
 }
@@ -228,8 +229,9 @@ function ShareDialog({ close, id }) {
       <li><b>Copy this post.</b>
         <textarea class="area" rows="6" value=${r.text} onInput=${(e) => { setR({ ...r, text: e.target.value }); setCopied(false); }} aria-label="Post"></textarea>
         <${Button} size="sm" icon="copy" onClick=${() => { call("shellx.games_copy", r.text); setCopied(true); }}>${copied ? "Copied" : "Copy"}<//></li>
-      <li><b>Paste it in the custom code channel of our Discord.</b>
-        <${Button} size="sm" icon="discord" onClick=${() => call("shellx.open_discord")}>Open Discord<//></li>
+      <li><b>Paste it in the custom-code-list channel of our Discord.</b>
+        <${Button} size="sm" icon="discord" onClick=${() => call("shellx.open_discord_games")}
+              title="Opens the custom-code-list channel in the Discord app, or in your browser if the app is not installed.">Open Discord<//></li>
       <li><b>Attach this small file to the post.</b> It holds the details and the picture, not the game.
         <div class="mono small cg-file">${r.file}</div>
         <${Button} size="sm" icon="folder" onClick=${() => call("shellx.games_reveal", id)}>Show in folder<//></li>

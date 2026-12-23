@@ -358,6 +358,9 @@ class HealthState:
             what = fr.MARKS.get(e.node, 'mark %d' % e.node)
             if e.node == fr.MARK_BALL_START:
                 what = 'ball %d start' % e.id if e.id else what
+            elif e.node == fr.MARK_PLAYER:
+                self._event(e, 'mark', 'player %d' % e.id, fr.player_said(e))
+                return
             self._event(e, 'mark', e.text, what)
         elif k == LIVE:
             if e.id == 1:

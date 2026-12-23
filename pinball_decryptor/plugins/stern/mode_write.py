@@ -1247,6 +1247,8 @@ def plan(project, stock_hud, stock_bank, game_elf, scratch, ffmpeg=None, sound_o
         records_into(result, game_elf, scratch, records)
     if saved:                                        # PAD-1402
         saved_into(result, game_elf, scratch, saved_setting)
+    else:                                            # PAD-2341: who is playing, for Play statistics
+        logins_into(result, game_elf, scratch)
     if video_setting and code:                       # PAD-1668: VIDEO MODES, when a video mode is on the card
         from . import video_modes_setting as VMS
         if VMS.wanted(project, code):
@@ -1306,16 +1308,35 @@ def buttons_into(result, game_elf, scratch, prof, modes=(), code=()):
 
 
 # ---- PAD-1402: saved progress ------------------------------------------------------------------------------------
+def _login_tables(game_elf):
+    """Where *game_elf* keeps its players' Insider logins (coop_play.insider_users), or None."""
+    from . import coop_play as CP
+    try:
+        return kept_staging.program_answer("insider users", game_elf, CP, ("insider_users",),
+                                           lambda: CP.insider_users(game_elf))
+    except Exception:                                   # noqa: BLE001 - then nobody is named by a login
+        return None
+
+
+def logins_into(result, game_elf, scratch):
+    """PAD-2341: ``saved.cfg`` with the login tables alone (saved progress stays off), so the flight recorder can say
+    which Insider player played. No file when the program's logins are not found."""
+    from . import saved_progress as SP
+    users = _login_tables(game_elf)
+    if not users:
+        return
+    os.makedirs(scratch, exist_ok=True)
+    path = os.path.join(scratch, SP.CFG_NAME)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(SP.logins_text(users))
+    result.saved_file = path
+
+
 def saved_into(result, game_elf, scratch, setting=0):
     """``saved.cfg`` for *result*'s card: the store on, the service menu's SAVED PROGRESS value *setting* (0: none),
     and where *game_elf* keeps its players' Insider logins (a logged-in player's progress is their own)."""
-    from . import coop_play as CP
     from . import saved_progress as SP
-    try:
-        users = kept_staging.program_answer("insider users", game_elf, CP, ("insider_users",),
-                                            lambda: CP.insider_users(game_elf))
-    except Exception:                                   # noqa: BLE001 - then each player's is their slot's
-        users = None
+    users = _login_tables(game_elf)                     # None: then each player's is their slot's
     os.makedirs(scratch, exist_ok=True)
     path = os.path.join(scratch, SP.CFG_NAME)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
@@ -1765,7 +1786,8 @@ def access_plan(project, game_elf, prof):
     """A plan carrying only the accessibility options: no mode, no scene; the runtime and the title's port on p2 with
     ``access.cfg`` (:func:`access_into`)."""
     from . import accessibility as AC
-    why = AC.title_refusal(prof, "cvd") and AC.title_refusal(prof, "spoken")
+    why = (AC.title_refusal(prof, "cvd") and AC.title_refusal(prof, "spoken")
+           and AC.title_refusal(prof, "captions"))
     if why:
         raise ModeWriteError(why)
     try:
@@ -1788,11 +1810,17 @@ def access_into(result, game_elf, scratch, access, only=False):
     spoken = bool(access.get("spoken"))
     flippers = ((SMo.flipper_buttons(game_elf) + [0, 0])[:2] if spoken and AC.flipper_hold_ok(result.profile)
                 else (0, 0))                        # PAD-1607: no flipper hold where the runtime cannot see the edges
-    if not preset and not spoken:
+    captions = dict(access.get("captions") or {})       # PAD-2337: {key: (ms, words)}
+    if captions and AC.title_refusal(result.profile, "captions"):
+        result.lines.append("captions: left out - %s" % AC.title_refusal(result.profile, "captions"))
+        captions = {}
+    os.makedirs(scratch, exist_ok=True)
+    if captions:
+        captions = _captions_into(result, scratch, captions, access.get("captions_setting") or 0)
+    if not preset and not spoken and not captions:
         return result
     text = AC.cfg_text(preset, access.get("cvd_setting") or 0, spoken, access.get("spoken_setting") or 0, flippers,
-                       only=only)
-    os.makedirs(scratch, exist_ok=True)
+                       only=only, captions=bool(captions), captions_setting=access.get("captions_setting") or 0)
     path = os.path.join(scratch, AC.CFG_NAME)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
@@ -1807,6 +1835,26 @@ def access_into(result, game_elf, scratch, access, only=False):
             "switched in the service menu (SPOKEN SCORES), Off to start with" if access.get("spoken_setting")
             else "always on (no SPOKEN SCORES row in the service menu)"))
     return result
+
+
+def _captions_into(result, scratch, rows, setting):
+    """PAD-2337: ``captions.cfg`` and its letters beside the runtime; the rows, or ``{}`` when they could not be made
+    (the card is written without captions, and a line says so)."""
+    from . import captions as CAP
+    cfg, font = os.path.join(scratch, CAP.CFG_NAME), os.path.join(scratch, CAP.FONT_NAME)
+    text = CAP.cfg_text(rows)
+    try:
+        CAP.write_font(font)
+        with open(cfg, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    except Exception as e:                              # noqa: BLE001 - never fails a build
+        result.lines.append("captions: left out - %s" % str(e).rstrip("."))
+        return {}
+    result.asset_files = list(getattr(result, "asset_files", None) or ()) + [(CAP.CFG_NAME, cfg), (CAP.FONT_NAME, font)]
+    result.lines.append("captions: the words of %d recordings, %s" % (
+        text.count("\n"), "switched in the service menu (CAPTIONS), Off by default" if setting
+        else "always on (no CAPTIONS row in the service menu)"))
+    return rows
 
 
 # ---- PAD-1033: a handicap for each player ------------------------------------------------------

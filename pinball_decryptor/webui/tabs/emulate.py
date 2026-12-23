@@ -38,7 +38,7 @@ import tempfile
 import threading
 import time
 
-from ...core import config, rigdata, runtime, staging_work, timesync
+from ...core import config, rigdata, runtime, sound_store, staging_work, timesync
 from .. import compat
 from .. import emulate_rig as rig
 from ..emulate_log import EmulateLogMixin
@@ -1932,7 +1932,8 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, See
         if not meta:
             return rigdata.cache_disk_size_gb()
         return rigdata.cache_disk_size_gb(
-            meta["limit_gb"], -(-meta["used_kb"] // 1048576))
+            meta["limit_gb"],
+            -(-(meta["used_kb"] - meta.get("sounds_kb", 0)) // 1048576))
 
     def _ensure_cache_disk(self, d):
         """Make (once) and attach the card cache's own disk, then bring the
@@ -2377,17 +2378,21 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, See
         self._cache_meta = meta
         rows = [self._cache_row(e, now) for e in entries]
         total = sum(e["real_kb"] for e in entries)
+        # sounds kept for faster extracts count under the limit too (PAD-2326)
+        sounds = meta.get("sounds_kb", 0) if meta else 0
+        if meta:
+            sound_store.note_limit(meta["limit_gb"])
         unused = [e for e in entries if rig.cache_unused(e, now)]
         bits = []
         if entries and meta and meta.get("kind") == "disk" \
-                and meta["used_kb"] < total:
+                and meta["used_kb"] - sounds < total:
             # the cache's own disk (PAD-1459): its cards share identical
             # blocks, so what they hold together is the disk's real use,
             # less than their sizes added up
             bits.append("%d cached card%s — %s on disk (%s of cards: "
                         "identical blocks are stored once)" % (
                             len(entries), "" if len(entries) == 1 else "s",
-                            rig.human_size(meta["used_kb"]),
+                            rig.human_size(meta["used_kb"] - sounds),
                             rig.human_size(total)))
         elif entries:
             bits.append("%d cached card%s — %s on disk" % (
@@ -2404,6 +2409,10 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, See
                 bits.append("kept under %d GB" % meta["limit_gb"])
         elif meta:
             bits.append("no size limit")
+        if sounds:
+            bits.append("%s of sounds kept for faster extracts%s" % (
+                rig.human_size(sounds),
+                " (counts toward the limit)" if meta.get("limit_gb") else ""))
         if disk:
             bits.append("%s free of %s (%s)" % (
                 rig.human_size(disk[0]), rig.human_size(disk[1]),
@@ -2487,6 +2496,8 @@ class EmulateTab(EmulateLogMixin, MachineReplayMixin, EmulateModeStartMixin, See
         self._cache_patch(busy=True, hint="Setting the limit…")
 
         def run():
+            # the kept sounds down to their share first: fewer cards go
+            sound_store.note_limit(gb)
             try:
                 out = self._run(self._cmd("cardmount.sh", "--cache-limit",
                                           str(gb)),

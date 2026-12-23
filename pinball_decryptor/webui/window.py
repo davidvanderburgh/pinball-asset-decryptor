@@ -55,12 +55,17 @@ PHASE_ROW_BY_KEY = {
     "Emulate PB": "emulate",
     "Multi-boot": "multiboot",
     "Replace Audio": None, "Replace Video": None,
-    "Replace Images": None, "Replace Text": None, "Scenes": None, "Network": None, "Plugins": None, "Key Server": None,
+    "Replace Images": None, "Replace Text": None, "Scenes": None, "Network": None, "Play Statistics": None, "Plugins": None, "Key Server": None,
     "Partition Explorer": None, "Default Settings": None, "Test Card": None,
 }
 
 def _ssh_offered(mfr):
     from ..core.ssh_card import offered
+    return offered(mfr)
+
+
+def _play_stats_offered(mfr):
+    from ..core.play_stats import offered
     return offered(mfr)
 
 
@@ -583,6 +588,7 @@ class WebWindow:
             # PAD-2101: and the score feed is JJP's and Spooky's too (kept with the title's modes); PAD-2120: and PB's; PAD-2156: and BoF's
             # PAD-2155: and American Pinball's and Dutch Pinball's (their modes are the Spooky P-ROC runtime's)
             "Network": g("modes") or g("jjp_modes") or g("spooky_modes") or g("pb_modes") or g("bof_modes") or g("ap_modes") or g("dp_modes") or _ssh_offered(mfr),
+            "Play Statistics": _play_stats_offered(mfr),       # PAD-2341
             # PAD-1554: add-ons from other people's projects, shown where one could go on this kind of card
             "Plugins": _plugins_offered(mfr),
             # PAD-1382: the service menu with the app's rows in it (Stern Spike 2, the mode runtime's)
@@ -895,6 +901,19 @@ class WebWindow:
         self._set_footer(step_no=int(no), step_of=int(of), step_label=str(label or ""),
                          step_pct=None if pct is None else max(0, min(100, int(pct))))
 
+    def set_card(self, card):
+        """PAD-2347: the picture of the card a flash or a card save is filling in (core/card_map.py ``snapshot``), drawn
+        beside the bar by static/js/core/cardpicture.js."""
+        if self._running:
+            self._set_footer(card=card)
+
+    def end_card(self, ok):
+        """The run is over: a finished card stays in view, whole, until the next run; one that failed or was canceled
+        is taken away."""
+        card = self._footer().get("card")
+        if card:
+            self._set_footer(card=dict(card, phase="done") if ok else None)
+
     def set_task(self, busy, status=None):
         """A background step that is not a run (Transfer mods' comparisons
         and copy): the footer shows it working, with its own elapsed clock,
@@ -923,7 +942,7 @@ class WebWindow:
             self.ctx.store.set("shell", running=True, run_mode=mode,
                                cancelling=False, back_enabled=False)
             self._set_footer(status="Starting…", busy=True, pct=None,
-                             started=self._start_time, task=False,
+                             started=self._start_time, task=False, card=None,
                              step_no=None, step_of=None, step_label="", step_pct=None)
         else:
             self._start_time = None

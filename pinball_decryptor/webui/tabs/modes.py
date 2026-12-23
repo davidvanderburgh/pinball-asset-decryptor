@@ -47,6 +47,7 @@ from ..modes_order import ModesOrderMixin
 from ..modes_sheet import RulesSheetMixin     # PAD-664
 from ..modes_how import HowItWorksMixin       # PAD-1064
 from ..modes_tryit import TryItMixin
+from ..modes_blockwatch import BlockWatchMixin   # PAD-2338
 from ..modes_jjp import JjpModesMixin         # PAD-1350: the tab on a JJP game
 from ..modes_spooky import SpookyModesMixin   # PAD-1417: the tab on a Spooky game
 from ..modes_pb import PbModesMixin   # PAD-2032: the tab on a Pinball Brothers game
@@ -263,7 +264,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, TitleReadMixin, TryItMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, TitleReadMixin, TryItMixin, BlockWatchMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                RulesSheetMixin, HowItWorksMixin, ModesOrderMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -457,6 +458,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self._title_key = None         # PAD-434: the card the shown title came from (_card_key)
         self._title_files = None       # PAD-434: what that card was read from (_title_files_sig)
         self._init_tryit()
+        self._init_blockwatch()
         self._init_check()
         self._init_reading()
         self._init_sheet()
@@ -485,7 +487,8 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
                  comp_tip=self.COMP_TIP)
         self.set(cvd_on=False, cvd_preset="red_green", cvd_note="", cvd_note_kind="", cvd_shown=False,   # PAD-1589
                  cvd_tip=self.CVD_TIP, cvd_presets=self._cvd_presets(),
-                 spk_on=False, spk_note="", spk_note_kind="", spk_shown=False, spk_tip=self.SPK_TIP)
+                 spk_on=False, spk_note="", spk_note_kind="", spk_shown=False, spk_tip=self.SPK_TIP,
+                 cap_on=False, cap_note="", cap_note_kind="", cap_shown=False, cap_words=False, cap_tip=self.CAP_TIP)
         from ...plugins.stern import mode_project as _MPk
         self.set(keeps_ic_head=_MPk.KEEPS_IC_HEAD, keeps_ic_note=_MPk.KEEPS_IC_NOTE)   # PAD-1204: their own group
         self.set(feed_on=False, feed_url="", feed_note="", feed_note_kind="", feed_shown=False, feed_modes=False,   # PAD-1204, PAD-2101
@@ -755,6 +758,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
 
     def on_close(self):
         self._ticker_on = False
+        self._watch_stop()
         if self._save_job is not None:
             try:
                 self.ctx.loop.after_cancel(self._save_job)
@@ -816,6 +820,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             return
         try:
             self._tryit_tick()
+            self._watch_follow()
             self._check_tick()
             self._show_emu(quiet=True)
             if shown and not working:
@@ -2545,6 +2550,11 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         "attract says each player's last score. The numbers are spoken in this computer's own voice when you Write. "
         "The service menu gets a SPOKEN SCORES row, Off to start with: set it On to hear the scores.")
 
+    CAP_TIP = (                                         # PAD-2337
+        "Shows each callout's words on the game's screen while it plays, for players who can't hear them. Adds a "
+        "CAPTIONS row to the operator menu, Off by default. The words are the ones Transcribe found. Write puts them "
+        "on the card.")
+
     @staticmethod
     def _cvd_presets():
         from ...plugins.stern import accessibility as _AC
@@ -2576,6 +2586,21 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         self.set(cvd_shown=bool(project) and (c_on or not c_why), cvd_on=c_on, cvd_preset=preset,
                  cvd_note=c_note, cvd_note_kind=c_kind,
                  spk_shown=bool(project) and (s_on or not s_why), spk_on=s_on, spk_note=s_note, spk_note_kind=s_kind)
+        self._publish_captions(project, prof)
+
+    def _publish_captions(self, project, prof):
+        """PAD-2337: the Captions tick, and under it how many callouts have words or why there are none to show."""
+        from ...plugins.stern import accessibility as _AC
+        from ...plugins.stern import captions as _CAP
+        on = bool(project) and _AC.load_captions(project)
+        why = _AC.title_refusal(prof, "captions") if project else ""
+        shown = bool(project) and (on or not why)
+        words = len(_CAP.callouts(project)) if shown else 0
+        no = shown and (why or _CAP.refusal(project))
+        note = no or ("%s callout%s words." % ("{:,}".format(words), " has" if words == 1 else "s have")
+                      if words else "")
+        self.set(cap_shown=shown, cap_on=on, cap_note=note, cap_note_kind="err" if no and on else "",
+                 cap_words=bool(words) and not why)
 
     @rpc
     def set_colour_blind(self, on, preset=None):
@@ -2612,6 +2637,56 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
             return False
         net.open_sub("care")                            # PAD-2273: the recorded games are on Machine care
         return net.timeline_open(mid, file, focus=name)
+
+    @rpc
+    def set_captions(self, on):
+        """Tick or untick captions for this project (PAD-2337)."""
+        from ...core import history_log
+        from ...plugins.stern import accessibility as _AC
+        project = self.project()
+        if not project:
+            return False
+        was = _AC.save_captions(project, bool(on))
+        hist = history_log.diff_scalar("play options  captions", "on" if was else "off", "on" if on else "off")
+        history_log.record(project, [hist] if hist else [])
+        self._say("captions: %s" % ("the card gets them at the next Write" if on else "not on the card"))
+        self._publish_access(project)
+        return True
+
+    @rpc
+    def caption_words(self):
+        """The callouts and their words for Check the words, each with its file to listen to (PAD-2337)."""
+        from ...plugins.stern import captions as _CAP
+        project = self.project()
+        rows = _CAP.word_list(project) if project else []
+        for r in rows:
+            path = os.path.join(project, *r["rel"].split("/"))
+            r["path"] = path if os.path.isfile(path) else ""
+        return rows
+
+    @rpc
+    def save_caption_words(self, idx, text):
+        """Keep the words typed for one callout, or confirm the ones it has. The Audio tab renames the sound after
+        them when it has the project open; ``True`` when they were saved (PAD-2337)."""
+        from ...core import history_log
+        from ...plugins.stern import captions as _CAP
+        project = self.project()
+        was = _CAP.callouts(project).get(int(idx)) if project else None
+        if was is None:
+            return False
+        text = " ".join(str(text or "").split())
+        audio = self.window.service("audio")
+        if text and text != was["text"] and audio is not None:
+            audio.words_typed(was["rel"], text)
+        try:
+            ok = _CAP.save_words(project, int(idx), text)
+        except (OSError, ValueError) as e:
+            self._say("captions: the words could not be saved (%s)" % e)
+            return False
+        hist = history_log.diff_scalar("caption  %s" % was["rel"], was["text"], text)
+        history_log.record(project, [hist] if hist else [])
+        self._publish_access(project)
+        return ok
 
     @rpc
     def set_spoken_scores(self, on):
@@ -5492,6 +5567,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         except (OSError, ValueError) as e:
             data["blocks"] = {"error": "Its blocks could not be read: %s" % e}
             return
+        self._watch_opened(slug, program)               # PAD-2338
         from ...plugins.stern import code_modes as CM
         marks = []
         problems, notes = self._blocks_check(program, MP.mode_folder(project, slug), marks)
@@ -5563,6 +5639,7 @@ class ModesTab(JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApM
         except (OSError, ValueError) as e:
             self._tryit_note("%s could not be saved: %s" % (slug, e))
             return None
+        self._watch_opened(slug, program)               # PAD-2338
         self._refresh_list()
         c = self.get("code") or {}
         b = c.get("blocks") or {}

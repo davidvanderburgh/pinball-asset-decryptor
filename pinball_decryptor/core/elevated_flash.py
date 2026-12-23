@@ -42,6 +42,7 @@ import tempfile
 import time
 
 from .admin import is_admin
+from .card_map import card_kw
 from .rawdevice import (FlashCancelled, FlashError, flash_image_to_device,
                         flash_menu_to_device, is_device_path,
                         read_device_menu_to_image, read_device_to_image)
@@ -81,7 +82,7 @@ def can_self_elevate():
 def flash_image_with_privileges(image_path, device_path, *, log=None,
                                 progress=None, cancel=None, verify=True,
                                 on_verify_start=None, menu_only=False,
-                                keep_data=False):
+                                keep_data=False, on_card=None):
     """Flash *image_path* onto *device_path*, elevating only the write.
 
     Drop-in for :func:`core.rawdevice.flash_image_to_device` with the same
@@ -93,6 +94,9 @@ def flash_image_with_privileges(image_path, device_path, *, log=None,
     *keep_data* (PAD-736, whole-image flash only) keeps the card's own
     settings, audits and high scores: see
     :func:`core.rawdevice.card_data_overlay`.
+
+    *on_card* is given the picture of the card (:mod:`core.card_map`,
+    PAD-2347) as it fills, just before each *progress*.
     """
     # Elevation is only needed to write a *raw physical device*.  If we're
     # already Administrator/root, or the target is a plain file (backing-file
@@ -110,7 +114,7 @@ def flash_image_with_privileges(image_path, device_path, *, log=None,
         return write(
             image_path, device_path, log=log, progress=progress,
             cancel=cancel, verify=verify, on_verify_start=on_verify_start,
-            **keep)
+            **keep, **card_kw(on_card))
 
     if log is not None:
         log("This flash needs administrator access — approve the prompt to "
@@ -132,14 +136,15 @@ def flash_image_with_privileges(image_path, device_path, *, log=None,
 
         written = _relay_until_done(
             run, ipc, log=log, progress=progress, cancel=cancel,
-            on_verify_start=on_verify_start)
+            on_verify_start=on_verify_start, on_card=on_card)
         return written
     finally:
         _rmtree_quiet(ipc)
 
 
 def read_device_with_privileges(device_path, image_path, *, log=None,
-                                progress=None, cancel=None, extent=None):
+                                progress=None, cancel=None, extent=None,
+                                on_card=None):
     """Read *device_path* into *image_path*, elevating only the read.
 
     Drop-in for :func:`core.rawdevice.read_device_to_image` with the same
@@ -152,7 +157,7 @@ def read_device_with_privileges(device_path, image_path, *, log=None,
     if is_admin() or not is_device_path(device_path):
         return read_device_to_image(device_path, image_path, log=log,
                                     progress=progress, cancel=cancel,
-                                    extent=extent)
+                                    extent=extent, **card_kw(on_card))
 
     if log is not None:
         log("Reading the card needs administrator access — approve the "
@@ -173,7 +178,7 @@ def read_device_with_privileges(device_path, image_path, *, log=None,
 
         return _relay_until_done(
             run, ipc, log=log, progress=progress, cancel=cancel,
-            on_verify_start=None, mode="read")
+            on_verify_start=None, mode="read", on_card=on_card)
     finally:
         _rmtree_quiet(ipc)
 
@@ -233,7 +238,7 @@ def read_device_menu_with_privileges(device_path, image_path, *, log=None,
 
 
 def _relay_until_done(run, ipc, *, log, progress, cancel, on_verify_start,
-                      mode="flash"):
+                      mode="flash", on_card=None):
     """Pump the IPC files to the UI callbacks until the child exits, then
     translate its result into a return value / exception.
 
@@ -244,7 +249,7 @@ def _relay_until_done(run, ipc, *, log, progress, cancel, on_verify_start,
     prog_path = os.path.join(ipc, _PROGRESS)
     log_path = os.path.join(ipc, _LOG)
     cancel_path = os.path.join(ipc, _CANCEL)
-    state = {"log_seen": 0, "verify_started": False}
+    state = {"log_seen": 0, "verify_started": False, "card": None}
 
     def _drain():
         state["log_seen"] = _relay_log(log_path, state["log_seen"], log)
@@ -255,6 +260,10 @@ def _relay_until_done(run, ipc, *, log, progress, cancel, on_verify_start,
                 and on_verify_start is not None):
             on_verify_start()
             state["verify_started"] = True
+        card = snap.get("card")
+        if on_card is not None and card and card != state["card"]:
+            state["card"] = card
+            on_card(card)
         if progress is not None:
             progress(snap.get("done", 0), snap.get("total", 0),
                      snap.get("msg", ""))
@@ -635,7 +644,7 @@ def run_helper_main(argv):
     prog_path = os.path.join(ipc, _PROGRESS)
     result_path = os.path.join(ipc, _RESULT)
 
-    state = {"phase": "write", "last_write": 0.0}
+    state = {"phase": "write", "last_write": 0.0, "card": None}
 
     def _log(text, level="info"):
         _append_line(log_path, json.dumps({"text": text, "level": level}))
@@ -650,10 +659,14 @@ def run_helper_main(argv):
         # best-effort: a refused tick must never stop the copy it reports on
         try:
             _write_json_atomic(prog_path, {"done": done, "total": total,
-                                           "msg": msg, "phase": state["phase"]},
+                                           "msg": msg, "phase": state["phase"],
+                                           "card": state["card"]},
                                tries=_REPLACE_TRIES_PROGRESS, required=False)
         except OSError:
             pass
+
+    def _on_card(card):
+        state["card"] = card             # goes out with the next progress write
 
     def _cancel():
         return os.path.exists(cancel_path)
@@ -676,12 +689,13 @@ def run_helper_main(argv):
         elif reading:
             written = read_device_to_image(
                 device, image, log=_log, progress=_progress, cancel=_cancel,
-                extent=job.get("extent") or None)
+                extent=job.get("extent") or None, on_card=_on_card)
         else:
             write = flash_menu_to_device if menu_only else flash_image_to_device
             written = write(
                 image, device, log=_log, progress=_progress, cancel=_cancel,
-                verify=verify, on_verify_start=_on_verify_start, **keep)
+                verify=verify, on_verify_start=_on_verify_start,
+                on_card=_on_card, **keep)
         _write_json_atomic(result_path, {"ok": True, "written": written})
     except FlashCancelled as e:
         _write_json_atomic(result_path,

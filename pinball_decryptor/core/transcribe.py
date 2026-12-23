@@ -375,6 +375,7 @@ class TranscribePipeline(BasePipeline):
         # A run over a folder named before (Auto-name now, PAD-460) skips the
         # files that already carry a name, so keep what the last run wrote
         # about them; this run's rows win for the files it did transcribe.
+        heard = [os.path.join(self.assets_dir, *rel.split("/")) for rel, kind, _t in rows if kind == "speech"]
         rows = _keep_earlier_rows(self.assets_dir, rows)
         # PAD-1069: the comments the user gave sounds in the Audio tab stay
         # with their sounds (a file this run renamed finds its by idx)
@@ -395,6 +396,11 @@ class TranscribePipeline(BasePipeline):
                             "" if secs is None else "%.3f" % secs,
                             kind, text]
                            + ([comment_of(rel)] if comment_of else []))
+        try:                                            # PAD-2337: these words are the recordings' of now
+            from . import caption_words
+            caption_words.mark(self.assets_dir, heard)
+        except Exception as e:                          # noqa: BLE001 - the transcript itself is written
+            self._log("  The captions couldn't note which recordings these words are for (%s)." % e, "warning")
 
         rename_summary = (
             f"\nRenamed {renamed_count} file(s) using transcripts."

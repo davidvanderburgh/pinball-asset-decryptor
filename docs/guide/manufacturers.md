@@ -371,8 +371,8 @@ sound. Needs libpinmame and ffmpeg; you supply the ROMs.
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Scenes, Color Profile, Themes, Retheme Map, Write, Mod Pack,
   Partition Explorer, Default Settings, Compare, Emulate, Multi-boot, Test
-  Card, Modes, Attract, Video Modes, Play Options, Network, Plugins, Service
-  Menu, Start Menu, Expression Lights, Visual Pinball
+  Card, Modes, Attract, Video Modes, Play Options, Network, Play Statistics,
+  Plugins, Service Menu, Start Menu, Expression Lights, Visual Pinball
 - **Inside the tabs:** Direct SD, Flash, Save card as image,
   Auto-transcribe, Music ID
 
@@ -398,6 +398,7 @@ decode and re-encode them bit-exact.
 | Replace Text | The scenes' text and the game program's own text (mode names, award lines), which may grow longer than the original. |
 | Color profile | One colour correction for the whole screen, or a profile baked into chosen files only. |
 | Default Settings | The settings and factory high scores a fresh card boots with, including names, and settings the machine's menu hides. |
+| Play Options | **Captions** shows each callout's words on the screen while it plays, using your transcripts. The operator menu gets a CAPTIONS row, Off by default. A sound you replaced needs its new words saved first. |
 
 ### Building the card
 
@@ -445,8 +446,8 @@ picks Spike 2, Spike 3, Spike 1, SAM or Whitestar. Architecture notes:
 - **Tabs:** Extract, Replace Audio, Replace Video, Replace Images, Replace
   Text, Scenes, Color Profile, Themes, Retheme Map, Write, Mod Pack,
   Partition Explorer, Default Settings, Compare, Emulate, Multi-boot, Test
-  Card, Modes, Attract, Video Modes, Play Options, Network, Plugins, Service
-  Menu, Start Menu, Expression Lights, Visual Pinball
+  Card, Modes, Attract, Video Modes, Play Options, Network, Play Statistics,
+  Plugins, Service Menu, Start Menu, Expression Lights, Visual Pinball
 - **Inside the tabs:** Direct SD (read only), Flash, Save card as image,
   Auto-transcribe, Music ID
 

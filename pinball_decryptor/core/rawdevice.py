@@ -41,6 +41,7 @@ import threading
 import time
 
 from . import ext4_used
+from .card_map import THERE, CardMap
 
 # Open block devices in binary mode; O_BINARY only exists on Windows.
 _O_BINARY = getattr(os, "O_BINARY", 0)
@@ -1154,7 +1155,7 @@ class RawDeviceFile:
 
     def copy_image_onto(self, src, total, *, progress=None, cancel=None,
                         chunk=None, overlay=None, ranges=None, digests=None,
-                        record=None):
+                        record=None, card_map=None):
         """Bulk-copy ``total`` bytes from file object *src* onto this device,
         starting at offset 0 (a dd-style flash).
 
@@ -1188,6 +1189,9 @@ class RawDeviceFile:
         first and left alone when the card already holds it.  Those bytes
         count as done but not as written; :attr:`unchanged` has their sum
         afterwards.
+
+        *card_map* (:class:`core.card_map.CardMap`, PAD-2347) is told where
+        each chunk went, for the picture beside the progress bar.
         """
         if not self.writable:
             raise OSError("device opened read-only")
@@ -1252,6 +1256,8 @@ class RawDeviceFile:
                                             or written >= total):
                     self._io.fsync()
                     undrained = 0
+                if card_map is not None:
+                    card_map.wrote(pos, len(buf), held)
                 if progress is not None:
                     progress(written, total, "Writing image to SD card…"
                              + _unchanged_note(self.unchanged)
@@ -1727,7 +1733,8 @@ def _slow_card_watch(log, progress, menu_only=False):
 
 def flash_image_to_device(image_path, device_path, *, log=None, progress=None,
                           cancel=None, verify=True, on_verify_start=None,
-                          eject=True, keep_data=False, skip_free=True):
+                          eject=True, keep_data=False, skip_free=True,
+                          on_card=None):
     """dd-style raw copy of *image_path* onto the physical *device_path*.
 
     Refuses (``FlashError``) when the image is larger than the target card — a
@@ -1784,6 +1791,7 @@ def flash_image_to_device(image_path, device_path, *, log=None, progress=None,
             "check. Make sure the card is at least %s." % format_size(img_size),
             "warning")
 
+    card_map = None             # the picture for *on_card* (PAD-2347)
     try:
         with _disk_offline_for_write(device_path, log), \
                 _locked_volumes(device_path, log):
@@ -1813,6 +1821,9 @@ def flash_image_to_device(image_path, device_path, *, log=None, progress=None,
                     # They are also what the card is remembered by for the
                     # next write onto it (PAD-1584).
                     digests = []
+                    if on_card is not None:
+                        card_map = CardMap(img_size, ranges, on_card)
+                        card_map.show()
                     try:
                         written = dev.copy_image_onto(
                             src, img_size,
@@ -1820,7 +1831,8 @@ def flash_image_to_device(image_path, device_path, *, log=None, progress=None,
                                 log, progress,
                                 _has_menu_partition(image_path)),
                             cancel=cancel, overlay=overlay, ranges=ranges,
-                            digests=digests, record=record)
+                            digests=digests, record=record,
+                            card_map=card_map)
                     except BaseException:
                         if record is not None:
                             record.forget()
@@ -1844,11 +1856,13 @@ def flash_image_to_device(image_path, device_path, *, log=None, progress=None,
             if verify:
                 if on_verify_start is not None:
                     on_verify_start()
+                if card_map is not None:
+                    card_map.start_check()
                 try:
                     _verify_flash_readback(
                         device_path, image_path, img_size, log=log,
                         progress=progress, cancel=cancel, overlay=overlay,
-                        ranges=ranges, digests=digests)
+                        ranges=ranges, digests=digests, card_map=card_map)
                 except BaseException:
                     if record is not None:
                         record.forget()
@@ -1926,7 +1940,8 @@ def card_image_extent(read_at, dev_size, tail=2):
 
 
 def read_device_to_image(device_path, image_path, *, log=None, progress=None,
-                         cancel=None, extent=None, skip_free=True):
+                         cancel=None, extent=None, skip_free=True,
+                         on_card=None):
     """dd-style raw copy of the whole card *device_path* into *image_path*.
 
     The exact inverse of :func:`flash_image_to_device`: every sector of the
@@ -2030,9 +2045,14 @@ def read_device_to_image(device_path, image_path, *, log=None, progress=None,
 
     part_path = image_path + ".part"
     read = 0
+    card_map = None
+    if on_card is not None:             # the picture of the card (PAD-2347)
+        card_map = CardMap(dev_size, ranges, on_card, kind="save")
     try:
         with RawDeviceFile(device_path, writable=False) as dev, \
                 open(part_path, "wb") as out:
+            if card_map is not None:
+                card_map.show()
             if ranges is not None:
                 # Holes where the free space is.  A destination that cannot
                 # keep holes (FAT32, exFAT, a share) gets a full-size file,
@@ -2058,6 +2078,8 @@ def read_device_to_image(device_path, image_path, *, log=None, progress=None,
                         out.seek(pos)
                     out.write(buf)
                     read += len(buf)
+                    if card_map is not None:
+                        card_map.wrote(pos, len(buf))
                     if progress is not None:
                         progress(read, need, "Reading SD card…")
             out.flush()
@@ -2684,7 +2706,8 @@ def read_device_menu_to_image(device_path, image_path, *, log=None, progress=Non
 
 
 def flash_menu_to_device(image_path, device_path, *, log=None, progress=None,
-                         cancel=None, verify=True, on_verify_start=None):
+                         cancel=None, verify=True, on_verify_start=None,
+                         on_card=None):
     """Write ONLY the menu partition of *image_path* onto *device_path*.
 
     For the card you already flashed from this image and have since changed
@@ -2720,18 +2743,29 @@ def flash_menu_to_device(image_path, device_path, *, log=None, progress=None,
         log("Menu-only write: checking that this card was flashed from %s"
             % os.path.basename(image_path), "info")
     card = {}
+    card_map = None
+    if on_card is not None:
+        # the picture of the whole card (PAD-2347): the games are proven to be
+        # there already, and only the menu's own part fills
+        card_map = CardMap(os.path.getsize(image_path),
+                           [(o, n) for o, n, _w in plan["write"]], on_card,
+                           rest=THERE)
     try:
         try:
             digests = []
             written = _flash_menu_plan(image_path, device_path, plan, log=log,
                                        progress=progress, cancel=cancel,
-                                       digests=digests, card=card)
+                                       digests=digests, card=card,
+                                       card_map=card_map)
             if verify:
                 if on_verify_start is not None:
                     on_verify_start()
+                if card_map is not None:
+                    card_map.start_check()
                 _verify_menu_readback(device_path, image_path, plan,
                                       log=log, progress=progress,
-                                      cancel=cancel, digests=digests)
+                                      cancel=cancel, digests=digests,
+                                      card_map=card_map)
         except BaseException:
             if card.get("record") is not None:
                 card["record"].forget()
@@ -2750,7 +2784,8 @@ def flash_menu_to_device(image_path, device_path, *, log=None, progress=None,
 
 
 def _flash_menu_plan(image_path, device_path, plan, *, log=None,
-                     progress=None, cancel=None, digests=None, card=None):
+                     progress=None, cancel=None, digests=None, card=None,
+                     card_map=None):
     """The write half of :func:`flash_menu_to_device`: prove the card, then
     put the plan's ranges on it.  Returns the bytes written.  *digests*, a
     list, gets each written chunk's ``(offset, length, digest)``
@@ -2786,6 +2821,8 @@ def _flash_menu_plan(image_path, device_path, plan, *, log=None,
                     CardRecord.for_card(dev)
                 if card is not None:
                     card.update(size=dev.size, record=record)
+                if card_map is not None:
+                    card_map.show()
                 unchanged = 0
                 read, hashes = _file_reader(src), {}
                 if digests is not None or record is not None:
@@ -2800,7 +2837,8 @@ def _flash_menu_plan(image_path, device_path, plan, *, log=None,
                         if not buf:
                             continue
                         digest = hashes.pop(pos, None)
-                        if _held_by_card(dev, pos, buf, digest, record):
+                        held = _held_by_card(dev, pos, buf, digest, record)
+                        if held:
                             unchanged += len(buf)
                         else:
                             dev.seek(pos)
@@ -2808,6 +2846,8 @@ def _flash_menu_plan(image_path, device_path, plan, *, log=None,
                         if digests is not None:
                             digests.append((pos, len(buf), digest))
                         written += len(buf)
+                        if card_map is not None:
+                            card_map.wrote(pos, len(buf), held)
                         if progress is not None:
                             progress(written, total,
                                      "Writing the boot menu onto the card\u2026"
@@ -2818,7 +2858,8 @@ def _flash_menu_plan(image_path, device_path, plan, *, log=None,
 
 
 def _verify_menu_readback(device_path, image_path, plan, *, log=None,
-                          progress=None, cancel=None, digests=None):
+                          progress=None, cancel=None, digests=None,
+                          card_map=None):
     """Read the menu partition back and confirm it matches the image.
 
     The same reasoning as the whole-image verify: a raw write has no other
@@ -2833,6 +2874,7 @@ def _verify_menu_readback(device_path, image_path, plan, *, log=None,
             device_path, image_path, digests, total, progress=progress,
             cancel=cancel, desc="Verifying the boot menu\u2026",
             what="the menu partition", shown_at_checked=True,
+            card_map=card_map,
             mismatch=lambda pos, _off: FlashError(_menu_mismatch_text(pos)))
         if log is not None:
             log("Menu verified: it matches the image byte-for-byte.",
@@ -2856,6 +2898,8 @@ def _verify_menu_readback(device_path, image_path, plan, *, log=None,
                 if got[:len(exp)] != exp:
                     raise FlashError(_menu_mismatch_text(pos))
                 checked += len(exp)
+                if card_map is not None:
+                    card_map.checked(pos, len(exp))
                 if progress is not None:
                     progress(checked, total, "Verifying the boot menu\u2026"
                              + _rate_note(rate, checked, total))
@@ -2931,7 +2975,7 @@ def _read_back(dev, at, length, total, what="the card", shown_at=None):
 
 def _verify_flash_readback(device_path, image_path, img_size, *, log=None,
                            progress=None, cancel=None, overlay=None,
-                           ranges=None, digests=None):
+                           ranges=None, digests=None, card_map=None):
     """Read the just-flashed card back and compare it to the source image.
 
     Raises :class:`FlashError` at the first mismatch (the card is bad -- a
@@ -2952,13 +2996,13 @@ def _verify_flash_readback(device_path, image_path, img_size, *, log=None,
         _verify_card_digests(
             device_path, image_path, digests, total, progress=progress,
             cancel=cancel, desc="Verifying flashed card…", overlay=overlay,
-            shown_total=img_size,
+            shown_total=img_size, card_map=card_map,
             mismatch=lambda pos, off: FlashError(
                 _flash_mismatch_text(pos + off)))
     else:
         _verify_card_and_image(device_path, image_path, spans, total,
                                img_size, progress=progress, cancel=cancel,
-                               overlay=overlay)
+                               overlay=overlay, card_map=card_map)
     if log is not None:
         log("Card verified: it matches the image byte-for-byte."
             if ranges is None else
@@ -2980,7 +3024,7 @@ def _flash_mismatch_text(at):
 def _verify_card_digests(device_path, image_path, digests, total, *,
                          progress=None, cancel=None, desc, mismatch,
                          overlay=None, what="the card", shown_total=None,
-                         shown_at_checked=False):
+                         shown_at_checked=False, card_map=None):
     """Read back every chunk in *digests* ``[(offset, length, digest)]`` -
     what the write put on the card - and compare its hash (PAD-1583).
 
@@ -3022,13 +3066,16 @@ def _verify_card_digests(device_path, image_path, digests, total, *,
                 raise mismatch(pos, off)
             checked += length
             said["at"] = checked
+            if card_map is not None:
+                card_map.checked(pos, length)
             if progress is not None:
                 progress(checked, total,
                          desc + _rate_note(rate, checked, total))
 
 
 def _verify_card_and_image(device_path, image_path, spans, total, img_size,
-                           *, progress=None, cancel=None, overlay=None):
+                           *, progress=None, cancel=None, overlay=None,
+                           card_map=None):
     """The verify with no write hashes to go by: the card and the image are
     both read, chunk by chunk, and compared."""
     checked = 0
@@ -3051,6 +3098,8 @@ def _verify_card_and_image(device_path, image_path, spans, total, img_size,
                     raise FlashError(_flash_mismatch_text(
                         pos + _first_difference(got, exp)))
                 checked += len(exp)
+                if card_map is not None:
+                    card_map.checked(pos, len(exp))
                 if progress is not None:
                     progress(checked, total, "Verifying flashed card…"
                              + _rate_note(rate, checked, total))

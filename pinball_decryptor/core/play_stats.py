@@ -1,0 +1,679 @@
+"""Play statistics of one machine: shots made and missed, game and ball lengths, scores (PAD-2341).
+
+The flight recorder keeps every switch of every game (core/flight_record.py) and this computer holds the files
+(core/machine_history.py); this module adds them up.  Nothing on the machine says "shot": it is worked out from the
+switches and their names.
+
+- A **visit** is one ball at one switch: closes less than :data:`VISIT_MS` apart are one visit (a scoop bounces, a
+  spinner turns many times).  A spinner's closes are kept too, as its spins.
+- A **shot** is a playfield switch that a player aims at (:func:`shot_map`).  Where a shot has one switch at its
+  entrance and one where it is made ("Left Ramp Enter", "Left Ramp Exit"), an entrance visit without a made one is a
+  **miss**.  Any other shot has no switch that sees a miss, so its misses are ``None``: never guessed.
+- Entrance and made visits are matched one to one, oldest first (:func:`match`), so a miss and a second try straight
+  after, and two balls up one ramp, both come out right.  A made visit just BEFORE the entrance is a ball coming back
+  out of a loop shot from its other end, which is no miss.
+
+- **Who** played: the runtime names a player by their Insider login or by the initials they entered for a high score
+  (``MARK_PLAYER``).  Each switch, ball and score belongs to the player who was up.  Initials seen in the same seat as a
+  login are that login's in every other game too.  The owner can give anyone a name, or say who played a game; that is
+  kept in ``players.json``, on this computer only.
+
+The numbers of each game are kept in ``play_stats.json`` beside the history's index, so the page opens without
+reading the games again.  Nothing here is particular to a maker: any machine whose games are flight records reads.
+"""
+from __future__ import annotations
+
+import collections
+import functools
+import hashlib
+import json
+import os
+import re
+import time
+
+from . import flight_record as FR
+from . import machine_history as MH
+from .atomic_file import write_text_atomic
+
+CACHE = MH.PLAY_STATS
+#: raise it when the counting changes: every game is then counted again
+VERSION = 2
+VISIT_MS = 1000
+MADE_WITHIN_MS = 3000
+BACK_WITHIN_MS = 1000
+#: a shot entered this often and never once made has a switch that doesn't work, not an unlucky player
+DEAD_TRIES = 20
+#: the first node board of the playfield; lower ones are the cabinet's and the CPU's
+FIRST_BOARD = 8
+SPANS = (("all", "All games"), ("month", "Last 30 days"), ("ten", "Last 10 games"))
+NAMES_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "resources", "shot_switches.json")
+
+# ---- which switches are shots ------------------------------------------------------------------------------------
+
+_SHORT = {"L": "LEFT", "LT": "LEFT", "LFT": "LEFT", "R": "RIGHT", "RT": "RIGHT", "RGT": "RIGHT", "CENT": "CENTER",
+          "CTR": "CENTER", "CNTR": "CENTER", "BOT": "BOTTOM", "TGT": "TARGET", "TARG": "TARGET", "FLIP": "FLIPPER"}
+_DROP = {"OPTO", "SW", "SWITCH"}
+_ENTER = {"ENTER", "ENTRY", "ENTRANCE"}
+_MADE = {"MADE", "EXIT"}
+#: a name with one of these is never the ball at a place: a mechanism's own sensors, buttons, made-up switches
+_NOT_BALL = re.compile(r"\b(VIRTUAL|VIRT|EOS|BUTTON|BTN|TROUGH|JAM|STEPPER|RESET|COIN|STATUS|SENSOR|ACCELERATOR|REFLEX|"
+                       r"AWAY|HOME|STACK|ENCODER|POSITION|POS|JAW|BALL SENSE|FORK RAMP|DISC SCOOP|MARKER DN|TILT|"
+                       r"DOOR(?! TARGET)|TOPPER|LATCH|LID|STOPPER|TOP POST|DIVERTER|UNUSED|NOT USED|SPARE|KNOCKER|START|SERVICE|DIP)\b|\d%|\?|(?<!TARGET )\bMOTOR\b")
+#: ...and one with these isn't either, unless it names a place too ("Up Pf Ramp Made", "Down 3 Bank-Center")
+_MOVES = re.compile(r"\b(UP|DOWN|MID|OPEN|CLOSED?|FLIPPER|FLIP|INDEX)\b")
+_PLACE = re.compile(r"\b(RAMP|TARGET|TGT|ORBIT|LOOP|SCOOP|SPINNER|LANE|PF|BANK|DROP|SAUCER|HOLE)\b")
+#: the ball is there, but nobody aims at it: counted on the heat map, never as a shot
+_NOT_SHOT = re.compile(r"\b(SLINGSHOT|SLING|OUTLANE|OUT LANE|RETURN|INLANE|SHOOTER|PLUNGER|BUMPER|"
+                       r"VUK EXIT|U/P EXIT|DRAIN|MAG|MAGNET|POP|POPS|10 ?PT|10 POINT)\b")
+_TARGET = re.compile(r"\b(TARGET|TGT)\b")
+_ROUTE = {"RAMP", "ORBIT", "LOOP", "SCOOP", "LANE", "SPINNER", "SUBWAY"}
+
+
+def _words(name):
+    return [_SHORT.get(w, w) for w in re.split(r"[^A-Z0-9]+", name.upper().replace("'", "")) if w]
+
+
+def is_ball(node, name):
+    """Whether a switch sees the ball on the playfield."""
+    if not FIRST_BOARD <= node < FR.SPI_NODE:
+        return False
+    up = name.upper()
+    return not _NOT_BALL.search(up) and (not _MOVES.search(up) or bool(_PLACE.search(up)))
+
+
+def is_shot(node, name):
+    """Whether it is a place a player aims at."""
+    up = name.upper()
+    return is_ball(node, name) and (not _NOT_SHOT.search(up) or bool(_TARGET.search(up)))
+
+
+#: kept in capitals when an all-capitals name is written normally
+_CAPS = {"VUK", "UFO", "TV", "DR", "DP", "PF", "DB5", "PT", "JP"}
+
+
+def _said(name):
+    """A switch's name as a person writes it: "LEFT RAMP OPTO" is "Left Ramp"; mixed case is left alone."""
+    text = re.sub(r"\s+", " ", re.sub(r"\b(OPTO|SWITCH|SW)\b(-(?=\w))?", "", name, flags=re.I)).strip(" -")
+    if not name.isupper():
+        return text
+    # a lit letter's word, "(B)ATTLE" or "B(A)TTLE", stays in capitals; "TARGET-LEFT" is "Target-Left"
+    return " ".join(w if re.search(r"\(\w\)", w) else
+                    re.sub(r"[A-Z]+", lambda m: m[0] if m[0] in _CAPS else m[0].capitalize(), w)
+                    for w in text.split(" "))
+
+
+def shot_map(names):
+    """The shots among a title's switches (``{(node, bit): name}``): ``[{'name', 'made', 'enter', 'spinner'}]``,
+    *made* and *enter* being ``(node, bit)`` or None, by name.  A shot with both can be missed."""
+    ends = collections.defaultdict(lambda: ([], []))       # the words both ends share -> (entrances, made)
+    plain = []
+    for key, name in sorted(names.items()):
+        if not is_shot(key[0], name):
+            continue
+        words = _words(name)
+        base = frozenset(w for w in words if w not in _ENTER | _MADE | _DROP)
+        enter, made = _ENTER & set(words), _MADE & set(words)
+        if base and bool(enter) != bool(made):
+            ends[base][0 if enter else 1].append(key)
+        else:
+            plain.append(key)
+    out = []
+
+    def add(name, made, enter):
+        out.append({"name": name, "made": made, "enter": enter, "spinner": "SPINNER" in name.upper()})
+    for base, (enter, made) in ends.items():
+        if len(enter) == 1 and len(made) == 1:
+            words = [w for w in _words(names[enter[0]]) if w in base]
+            add(_said(" ".join(words)), made[0], enter[0])
+            continue
+        for key in enter:
+            add(_said(names[key]), None, key)
+        for key in made:
+            # "Left Ramp Exit" alone is the left ramp; "Mecha Exit Top" keeps its name, or nobody knows what it is
+            short = _said(re.sub(r"\b(MADE|EXIT)\b", "", names[key], flags=re.I))
+            add(short if base & _ROUTE else _said(names[key]), key, None)
+    for key in plain:
+        add(_said(names[key]), key, None)
+    seen = collections.Counter(s["name"] for s in out)
+    for s in out:                                          # "Outer Loop" and "Outer Loop Exit" are two switches
+        if seen[s["name"]] > 1 and not (s["made"] and s["enter"]):
+            s["name"] = _said(names[s["made"] or s["enter"]])
+    seen = collections.Counter(s["name"] for s in out)
+    for s in out:
+        if seen[s["name"]] > 1:
+            key = s["made"] or s["enter"]
+            s["name"] = "%s (%s bit %d)" % (s["name"], FR.board(key[0]), key[1])
+    return sorted(out, key=lambda s: s["name"].lower())
+
+
+@functools.lru_cache(maxsize=1)
+def _shipped():
+    try:
+        with open(NAMES_FILE, encoding="utf-8") as f:
+            return json.load(f)["titles"]
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+#: games whose name in the recordings says less than their own
+_TITLES = {"avengers_infinity": "Avengers: Infinity Quest", "dungeons_and_dragons": "Dungeons & Dragons",
+           "elvira3": "Elvira's House of Horrors", "guardians": "Guardians of the Galaxy",
+           "james_bond": "James Bond 007", "james_bond_60th": "James Bond 007 60th Anniversary",
+           "mando": "The Mandalorian", "metallica_spike": "Metallica", "munsters": "The Munsters",
+           "star_wars_elg": "Star Wars Home Edition", "sword_of_rage": "Black Knight: Sword of Rage",
+           "turtles": "Teenage Mutant Ninja Turtles", "uncanny_xmen": "The Uncanny X-Men", "beatles": "The Beatles"}
+
+
+def title_name(title):
+    """*title* (``godzilla_le``) as people write it: ``Godzilla LE``."""
+    game, _, edition = title.rpartition("_")
+    if edition not in ("le", "pro") or not game:
+        game, edition = title, ""
+    name = _TITLES.get(game) or " ".join(w.capitalize() for w in game.split("_"))
+    return " ".join([name] + {"le": ["LE"], "pro": ["Pro"]}.get(edition, []))
+
+
+def switch_names(title):
+    """*title*'s playfield switch names ``{(node, bit): name}``.  The app's own list first: it is there without the
+    emulator, and at once.  A title it lacks is asked of the emulator's tables."""
+    got = _shipped().get(title)
+    if got:
+        return {tuple(int(x) for x in k.split("/")): v for k, v in got.items()}
+    from . import game_timeline
+    try:
+        return {k: v for k, v in game_timeline.names_for(title)["switch"].items() if k[0] >= FIRST_BOARD}
+    except Exception:                                      # noqa: BLE001 - names are a nicety
+        return {}
+
+
+# ---- counting one game -------------------------------------------------------------------------------------------
+
+def visits(times, gap=VISIT_MS):
+    """Close times (ms, in order) as visits ``[(first, last)]``."""
+    out = []
+    for t in times:
+        if out and t - out[-1][1] < gap:
+            out[-1][1] = t
+        else:
+            out.append([t, t])
+    return [tuple(v) for v in out]
+
+
+def match(enter, made):
+    """The entrance visits that were misses.  Each made visit answers one entrance visit: one it came just before
+    (the ball came back out), else the first one after it."""
+    free = list(made)
+    missed = []
+    for first, last in enter:
+        back = next((m for m in free if m[0] <= first <= m[1] + BACK_WITHIN_MS), None)
+        hit = back or next((m for m in free if first <= m[0] <= last + MADE_WITHIN_MS), None)
+        if hit is None:
+            missed.append((first, last))
+        else:
+            free.remove(hit)
+    return missed
+
+
+def closes(session, lo, hi):
+    """``{(node, bit): [ms, ...]}``: the playfield switches closing between *lo* and *hi*."""
+    swmap = FR.switch_ids(session)
+    out = collections.defaultdict(list)
+    for e in session.events:
+        if e.kind != FR.SWITCH or not FIRST_BOARD <= e.node < FR.SPI_NODE or not lo <= e.ms <= hi:
+            continue
+        m = swmap.get((e.node, e.id))
+        if FR.switch_closed(e.a, m[1]) if m else e.a == 0:
+            out[(e.node, e.id)].append(e.ms)
+    for times in out.values():
+        times.sort()
+    return out
+
+
+def _spans(session):
+    """The session's games ``[{'lo', 'hi', 'finished', 'unix', 'balls': [[player, ms]], 'scores', 'players'}]``."""
+    last = max((e.ms for e in session.events), default=0)
+    out, cur, scores, ball_from = [], None, {}, 0
+    named = None                                          # the game a name belongs to: initials come after its end
+    for e in session.events:
+        if e.kind == FR.SCORE:
+            scores[e.node] = e.a | e.b << 32
+        if e.kind != FR.MARK:
+            continue
+        if e.node == FR.MARK_GAME_START:
+            if cur is not None:
+                cur["hi"] = e.ms                          # a new game over the old one: that one never ended
+            cur = {"lo": e.ms, "hi": last, "finished": False, "balls": [], "players": 1,
+                   "who": {}, "turns": [], "up": 0,
+                   "unix": e.a if e.a > 1000000000 else session.start + e.ms // 1000}
+            scores = cur["scores"] = {}
+            ball_from = e.ms
+            named = cur
+            out.append(cur)
+        elif e.node == FR.MARK_PLAYER:
+            if named is not None and 1 <= e.id <= 4 and e.a <= FR.PLAYER_NAME and e.text:
+                named["who"].setdefault(str(e.id), ["", "", ""])[e.a] = e.text
+        elif cur is None:
+            continue
+        elif e.node == FR.MARK_BALL_START:
+            ball_from = e.ms
+        elif e.node == FR.MARK_PLAYER_UP:
+            cur["up"] = e.id
+        elif e.node == FR.MARK_BALL_END:
+            cur["balls"].append([e.a, max(0, e.ms - ball_from)])
+            cur["turns"].append((e.ms, e.a))
+            ball_from = e.ms
+        elif e.node == FR.MARK_GAME_OVER:
+            cur["hi"], cur["finished"] = e.ms, True
+            cur = None
+    for g in out:
+        n = max([p for p, _ in g["balls"] if 1 <= p <= 4] + [int(p) for p in g["who"]] + [p for p, v in g["scores"].items() if v and 1 <= p <= 4],
+                default=1)
+        g["players"], g["scores"] = n, [g["scores"].get(p, 0) for p in range(1, n + 1)]
+    return out
+
+
+def _key(k):
+    return "%d/%d" % k
+
+
+def count_game(session, span, shots, names):
+    """One game's numbers, as the cache keeps them.  *shots*: :func:`shot_map` of *names*."""
+    at = closes(session, span["lo"], span["hi"])
+    seen = {k: visits(t) for k, t in at.items() if not names or is_ball(k[0], names.get(k, "?"))}
+    made, by = {}, {}
+    ends = span["turns"]
+
+    def add(what, key, times, col):
+        for ms in times:                                  # to the player whose ball it was
+            p = next((p for end, p in ends if ms <= end), span["up"])
+            by.setdefault(str(p), {"shots": {}, "hits": {}})[what].setdefault(key, [0, 0])[col] += 1
+    for s in shots:
+        hit, came = seen.get(s["made"], []), seen.get(s["enter"], [])
+        if s["made"] and s["enter"]:
+            miss = match(came, hit)
+        else:
+            hit, miss = hit or came, []
+        if hit or miss:
+            key = _key(s["made"] or s["enter"])
+            made[key] = [len(hit), len(miss)]
+            if span["players"] > 1:
+                add("shots", key, [v[0] for v in hit], 0)
+                add("shots", key, [v[0] for v in miss], 1)
+    if span["players"] > 1:
+        for k, v in seen.items():
+            add("hits", _key(k), [x[0] for x in v], 0)
+            add("hits", _key(k), at[k], 1)
+    return {"who": span["who"], "by": by,
+            "start": span["unix"], "seconds": (span["hi"] - span["lo"]) // 1000, "finished": span["finished"],
+            "players": span["players"], "scores": span["scores"], "balls": span["balls"], "shots": made,
+            "hits": {_key(k): [len(v), len(at[k])] for k, v in sorted(seen.items())}}
+
+
+# ---- a machine's games -------------------------------------------------------------------------------------------
+
+def _names_id(names):
+    return hashlib.sha1(repr(sorted(names.items())).encode("utf-8")).hexdigest()[:12]
+
+
+def _head(path):
+    """``(carries the file before on, its session's start)`` of a history file."""
+    try:
+        with open(path, "rb") as f:
+            h = f.read(16)
+    except OSError:
+        return False, 0
+    return (h[4] == FR.SESSION_CONT, int.from_bytes(h[12:16], "little")) if len(h) == 16 else (False, 0)
+
+
+def _chains(where, local, cache):
+    """The files grouped into recordings: a file that carries on goes with the ones before it.
+    ``[[(name, size), ...]]``, oldest first."""
+    heads = {f[0]: f for c in cache for f in c["files"]}
+    out, start = [], None
+    for name, size in sorted(local):
+        was = heads.get(name)
+        cont, began = (was[2], was[3]) if was and was[1] == size else _head(os.path.join(where, name))
+        if cont and out and began == start:
+            out[-1].append([name, size, cont, began])
+        else:
+            out.append([[name, size, cont, began]])
+        start = began
+    return out
+
+
+#: the records the counting reads; the rest of a file (lamp frames, coils) is most of it
+_READ = {FR.SESSION, FR.SESSION_CONT, FR.TEXT, FR.SWITCH, FR.MARK, FR.SCORE, FR.SWMAP}
+
+
+#: Each record's kind, as 1 = read by the counting, 2 = a session's start, 3 = a frame's bytes, 0 = skipped.
+_KIND = bytes(2 if k in (FR.SESSION, FR.SESSION_CONT) else 1 if k in _READ else 3 if k == FR.DATA else 0
+              for k in range(256))
+_RUNS = re.compile(rb"[\x01\x02]+")
+_LAST = re.compile(rb"[^\x03]\x03*(?=\x02|\Z)")           # the last record with a time before each session's end
+
+
+def _slim(blob):
+    """*blob* without the records the counting does not read, which is most of the time a file takes.  The last
+    record before a session's end stays whatever it is: it says how long a game that never ended went on."""
+    kinds = bytearray(blob[4:len(blob) // 16 * 16:16].translate(_KIND))
+    for m in list(_LAST.finditer(kinds)):
+        if kinds[m.start()] == 0:
+            kinds[m.start()] = 1
+    return b"".join([blob[m.start() * 16:m.end() * 16] for m in _RUNS.finditer(kinds)])
+
+
+def _count_chain(where, files, names_of):
+    """One recording's cache entry."""
+    out = {"files": files, "v": VERSION, "title": "", "names": "", "games": []}
+    blobs = []
+    for f in files:
+        try:
+            with open(os.path.join(where, f[0]), "rb") as fh:
+                blobs.append(_slim(fh.read()))
+        except OSError:
+            continue
+    try:
+        sessions = FR.read_files(blobs)
+        out["title"] = title = next((s.title for s in sessions if s.title), "")
+        names, nid, shots = names_of(title)
+        out["names"] = nid
+        for s in sessions:
+            out["games"] += [count_game(s, g, shots, names) for g in _spans(s)]
+    except Exception as e:                                 # noqa: BLE001 - one bad file never stops the page
+        out["error"] = str(e)
+    return out
+
+
+def recordings(mid, within=None):
+    """``(recordings, left)``: every recording this computer holds of machine *mid*, counted: the cache, brought up
+    to date, the newest first.  With *within* seconds it stops there, and *left* says how many are still to count."""
+    until = time.monotonic() + within if within else None
+    where = MH.folder(mid)
+    path = os.path.join(where, CACHE)
+    known = {}
+
+    def names_of(title):
+        if title not in known:
+            names = switch_names(title) if title else {}
+            known[title] = (names, _names_id(names), shot_map(names))
+        return known[title]
+    was = MH._json(path).get("recordings", [])
+    old = {c["files"][0][0]: c for c in was if c.get("files")}
+    out, new, left = [], False, 0
+    for files in reversed(_chains(where, MH._local(mid).values(), was)):
+        c = old.get(files[0][0])
+        if not c or c["files"] != files or c.get("v") != VERSION or c["names"] != names_of(c["title"])[1]:
+            if until and time.monotonic() > until:
+                left += 1
+                continue
+            c, new = _count_chain(where, files, names_of), True
+        out.append(c)
+    out.reverse()
+    if new or not left and len(out) != len(was):
+        _keep(mid, path, out)
+    return out, left
+
+
+def _keep(mid, path, recs):
+    """Write the cache, unless the history is being collected or was wiped meanwhile: it is made again next time."""
+    lock = MH._lock_of(mid)
+    if not lock.acquire(timeout=0.2):
+        return
+    try:
+        held = {n for n, _ in MH._local(mid).values()}
+        recs = [c for c in recs if all(f[0] in held for f in c["files"])]
+        if recs:
+            write_text_atomic(path, json.dumps({"recordings": recs}, separators=(",", ":")))
+        else:
+            MH._remove(mid, CACHE)
+    except OSError:
+        pass
+    finally:
+        lock.release()
+
+
+# ---- the playfield picture ---------------------------------------------------------------------------------------
+
+@functools.lru_cache(maxsize=4)
+def _kept_picture(path, _when):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def picture(title):
+    """*title*'s playfield with where its switches are (``machine_health.playfield``) or None: the copy this computer
+    kept, else the emulator's, which it makes when it runs the title and which is kept from then on."""
+    from . import game_timeline, machine_health
+    path = game_timeline._names_file(title)[:-len(".json")] + ".playfield.json"
+    try:
+        return _kept_picture(path, os.path.getmtime(path))
+    except (OSError, ValueError):
+        pass
+    pic = machine_health.playfield(game_timeline.tables_for(title))
+    if pic:
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            write_text_atomic(path, json.dumps(pic))
+        except OSError:
+            pass
+    return pic
+
+
+def offered(mfr):
+    """Whether a maker's machines record their games, which is all the page needs."""
+    # parity: only Stern's mode runtime writes game recordings (core/flight_record.py), on Spike 2 and Spike 3
+    return getattr(mfr, "key", "") == "stern" and mfr.current_era in ("spike2", "spike3")
+
+
+# ---- who played --------------------------------------------------------------------------------------------------
+
+def _book(mid):
+    """``{'names': {person: name}, 'seats': {'<game's start>/<player>': name}}``: what the owner said."""
+    b = MH._json(os.path.join(MH.folder(mid), MH.PLAYERS))
+    return {k: dict(b.get(k) or {}) for k in ("names", "seats")}
+
+
+def _keep_book(mid, book):
+    where = MH.folder(mid)
+    os.makedirs(where, exist_ok=True)
+    write_text_atomic(os.path.join(where, MH.PLAYERS), json.dumps(book, indent=1, sort_keys=True))
+
+
+def _seat_key(who, linked):
+    login, initials = who[0], who[1].upper()
+    login = login or linked.get(initials, "")
+    return "login:" + login if login else "initials:" + initials if initials else ""
+
+
+def _seats(mid, games):
+    """Give every game its ``seats``: ``[(person, name)]`` by player, ``('', '')`` for one nobody named.  Two people of
+    one name are one person: giving someone another's name joins them."""
+    book = _book(mid)
+    logins = collections.defaultdict(set)                 # initials -> the logins that entered them
+    said = {}                                             # login -> its name or, failing that, its latest initials
+    for g in games:
+        for login, initials, name in g["who"].values():
+            if login:
+                logins[initials.upper()].add(login)
+                if name or initials and not said.get(login, ("", 0))[1]:
+                    said[login] = (name or initials.upper(), bool(name))
+    linked = {i: next(iter(ls)) for i, ls in logins.items() if i and len(ls) == 1}
+    order = []
+    for g in games:
+        g["seats"], g["keys"] = [], []
+        for p in range(1, g["players"] + 1):
+            key = _seat_key(g["who"].get(str(p), ["", "", ""]), linked)
+            name = book["names"].get(key, "")
+            hand = book["seats"].get("%d/%d" % (g["id"], p), "")
+            if hand:
+                key, name = "", hand
+            elif key and not name:
+                kind, what = key.split(":", 1)
+                if kind == "login":
+                    if what not in said and what not in order:
+                        order.append(what)
+                    what = said[what][0] if what in said else "Insider player %d" % (order.index(what) + 1)
+                name = what
+            g["seats"].append((name.casefold(), name))
+            g["keys"].append(key)
+
+
+def _clean(name):
+    return " ".join(str(name or "").split())[:24]
+
+
+def _games(mid, recs):
+    shift = MH._int(MH.state(mid).get("clock_shift") or 0) or 0
+    games = [dict(g, id=g["start"], start=g["start"] + shift, title=c["title"], file=_file_of(c, g["start"]))
+             for c in recs for g in c["games"]]
+    games.sort(key=lambda g: g["start"])
+    _seats(mid, games)
+    return games
+
+
+def rename(mid, person, name):
+    """Call *person* (a page's ``people`` id) *name* from now on, in every game.  Returns their new id."""
+    name, book = _clean(name), _book(mid)
+    if not name or not person:
+        return person
+    for g in _games(mid, recordings(mid, 0)[0]):
+        for key, (who, _) in zip(g["keys"], g["seats"]):
+            if who == person and key:
+                book["names"][key] = name
+    for seat, was in book["seats"].items():
+        if was.casefold() == person:
+            book["seats"][seat] = name
+    _keep_book(mid, book)
+    return name.casefold()
+
+
+def seat(mid, game, player, name):
+    """Say who *player* of the game with the id *game* was; '' goes back to what the machine knows."""
+    book, at = _book(mid), "%d/%d" % (int(game), int(player))
+    if _clean(name):
+        book["seats"][at] = _clean(name)
+    else:
+        book["seats"].pop(at, None)
+    _keep_book(mid, book)
+
+
+def _people(rows, two):
+    """A line for each person in *rows*, the one with the most games first.  *two*: the shots that can be missed."""
+    out = {}
+    for g in rows:
+        for p, (who, name) in enumerate(g["seats"], 1):
+            if not who:
+                continue
+            r = out.setdefault(who, {"id": who, "name": name, "games": 0, "scores": [], "balls": [], "made": 0,
+                                     "missed": 0, "won": 0, "against": 0})
+            r["games"] += 1
+            r["balls"] += [ms for q, ms in g["balls"] if q == p]
+            for k, (a, b) in _part(g, p)["shots"].items():
+                if k in two:
+                    r["made"] += a
+                    r["missed"] += b
+            if g["finished"]:
+                r["scores"].append(g["scores"][p - 1])
+                if g["players"] > 1:
+                    r["against"] += 1
+                    r["won"] += g["scores"][p - 1] == max(g["scores"]) and g["scores"][p - 1] > 0
+    for r in out.values():
+        scores, balls, tries = r.pop("scores"), r.pop("balls"), r["made"] + r["missed"]
+        r.update(best=max(scores, default=None), score=_mean(scores), ball_s=_mean(ms / 1000 for ms in balls),
+                 rate=round(100 * r["made"] / tries) if tries else None)
+    return sorted(out.values(), key=lambda r: (-r["games"], r["id"]))
+
+
+def _part(g, p):
+    """Player *p*'s part of game *g*'s shots and hits."""
+    return g if g["players"] == 1 else g["by"].get(str(p)) or {"shots": {}, "hits": {}}
+
+
+# ---- the page ----------------------------------------------------------------------------------------------------
+
+def _file_of(chain, start):
+    """The history file a game that started at *start* (the machine's clock) is in: files are named by it."""
+    names = [f[0] for f in chain["files"]]
+    return next((n for n in reversed(names) if int(n.split("-")[0]) <= start + 1), names[0])
+
+
+def _pick(games, span, now):
+    if span == "month":
+        return [g for g in games if g["start"] >= now - 30 * 86400]
+    return games[-10:] if span == "ten" else games
+
+
+def _mean(values):
+    values = list(values)
+    return sum(values) / len(values) if values else None
+
+
+def page_state(mid, title="", span="all", now=None, within=None, player=""):
+    """What the Play statistics page shows of machine *mid*: its *title* (the one played last when it is '' or not
+    there), over *span* (:data:`SPANS`), for everyone or for one *player* (a ``people`` id).  *within*: as :func:`recordings`; ``left`` = recordings still to count."""
+    now = time.time() if now is None else now
+    recs, left = recordings(mid, within)
+    games = _games(mid, recs)
+    titles = sorted({g["title"] for g in games})
+    if title not in titles:
+        title = games[-1]["title"] if games else ""
+    span = span if span in dict(SPANS) else "all"
+    names = switch_names(title) if title else {}
+    smap = shot_map(names)
+    of_title = [g for g in games if g["title"] == title]
+    known = {who: name for g in of_title for who, name in g["seats"] if who}
+    player = player if player in known else ""
+    played = collections.Counter(who for g in of_title for who, _ in g["seats"] if who)
+    # the last ten games of a player are the last ten they played
+    rows = _pick([g for g in of_title if not player or player in (w for w, _ in g["seats"])], span, now)
+    done = [g for g in rows if g["finished"]]
+    people = _people(rows, {_key(s["made"]) for s in smap if s["made"] and s["enter"]})
+
+    def mine(g):
+        return [p for p, (who, _) in enumerate(g["seats"], 1) if not player or who == player]
+    total, hits = collections.defaultdict(lambda: [0, 0]), collections.defaultdict(lambda: [0, 0])
+    for g in rows:
+        for part in ([_part(g, p) for p in mine(g)] if player else [g]):
+            for into, what in ((total, "shots"), (hits, "hits")):
+                for k, (a, b) in part[what].items():
+                    into[k][0] += a
+                    into[k][1] += b
+    shots = []
+    for s in smap:
+        k = _key(s["made"] or s["enter"])
+        made, missed = total.get(k, (0, 0))
+        both = bool(s["made"] and s["enter"])
+        shots.append({"name": s["name"], "made": made, "missed": missed if both else None,
+                      "rate": round(100 * made / (made + missed)) if both and made + missed else None,
+                      "reached": not s["made"], "dead": both and not made and missed >= DEAD_TRIES,
+                      "spins": hits[k][1] if s["spinner"] and k in hits else None})
+    if not names:                                          # no names: every switch, by its board
+        for k, (n, _) in hits.items():
+            node, bit = (int(x) for x in k.split("/"))
+            shots.append({"name": "%s bit %d" % (FR.board(node), bit), "made": n, "missed": None, "rate": None,
+                          "reached": False, "dead": False, "spins": None})
+    shots.sort(key=lambda s: (-s["made"] - (s["missed"] or 0), s["name"].lower()))
+
+    def balls_of(g):
+        return [ms for p, ms in g["balls"] if not player or p in mine(g)]
+
+    def scores_of(g):
+        return [max(g["scores"][p - 1] for p in mine(g))] if player else g["scores"]
+    balls = [ms for g in rows for ms in balls_of(g)]
+    return {
+        "player": player, "player_name": known.get(player, ""), "people": people,
+        "players": [[w, known[w]] for w, _ in played.most_common()],
+        "mid": mid, "title": title, "span": span, "titles": titles,
+        "title_names": {t: title_name(t) for t in titles}, "left": left, "named": bool(names),
+        "games": len(rows), "unfinished": len(rows) - len(done), "balls": len(balls),
+        "game_s": _mean(g["seconds"] for g in done), "longest_s": max((g["seconds"] for g in done), default=None),
+        "ball_s": _mean(ms / 1000 for ms in balls), "best": max((v for g in done for v in scores_of(g)), default=None),
+        "shots": shots,
+        "trend": [{"start": g["start"], "when": time.strftime("%Y-%m-%d %H:%M", time.localtime(g["start"])),
+                   "seconds": g["seconds"], "ball_s": _mean(ms / 1000 for ms in balls_of(g)),
+                   "scores": scores_of(g), "id": g["id"], "all": g["scores"], "who": g["seats"],
+                   "finished": g["finished"], "file": g["file"]} for g in rows],
+        "hits": [{"at": k, "name": _said(names.get(tuple(int(x) for x in k.split("/")), "")) or
+                  "%s bit %s" % (FR.board(int(k.split("/")[0])), k.split("/")[1]), "n": n}
+                 for k, (n, _) in sorted(hits.items(), key=lambda r: -r[1][0])],
+    }

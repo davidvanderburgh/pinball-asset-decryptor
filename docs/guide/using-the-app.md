@@ -554,6 +554,19 @@ waits before it closes. The tab's **?** explains each control.
 - **The map starts as the game's own menu**, plus what you have switched
   on. Everything else waits in **Not used**.
 
+## Play statistics tab
+
+Shows what the games recorded on a Stern Spike 2 or Spike 3 machine add up to,
+for everyone or for one player.
+
+- **What it counts.** Shots made and missed, how long games and balls last, how
+  scores change, and where the ball goes. **Collect now** fetches new games.
+- **Players.** The machine names a player who signs in to Insider Connected or
+  enters high score initials. Click a player to see only their numbers.
+- **Who played.** Type a name for any game the machine couldn't name. Names stay
+  on this computer.
+- **One game.** Click a point on a chart to see that game switch by switch.
+
 ## Retheme Map tab
 
 The last tab in the Replace group shows how much of the game your project has
@@ -610,6 +623,8 @@ card image with every change since the extract, from every session.
 - **Build / flash SD card…** (Stern Spike 2, CGC) builds a fresh image,
   flashes one onto an SD card, or both in one go. It remembers your last
   ticks. Flashing erases the whole card.
+- **Card picture:** while a card is flashed or saved, a picture of it beside the progress bar fills in. It shows skipped parts and the check apart from the write.
+- **Card images in Windows:** a tip under the progress bar offers **Turn on**, which adds Compact, Move and Copy with PAD to a right-click on a card image. Close it to hide it for good.
 - **Send to machine** (Stern Spike 2 cards built with Remote access on; also a card on the Network tab) sends the changes to a machine over remote access, without taking the card out. A PAD build goes up as just what changed and the game restarts; any other image of the same layout is sent in full and the machine reboots. The machine's own data, dump and connectivity folders are never touched, and system files are replaced by copy and rename, never in place.
 - **Wi-Fi start-up** (Network tab, Stern Spike 2) makes a machine on a USB Wi-Fi adapter join your Wi-Fi at the first attempt when it starts, in place of the minutes of failed tries the shipped set-up can take. It is one settings file on the card; the network, password and band stay as they are.
 - **Phone page** (Network tab, every machine with Remote access) puts the machine on your phone: turn it on and scan the code.

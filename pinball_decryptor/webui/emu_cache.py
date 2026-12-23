@@ -142,6 +142,7 @@ def scan_emu_cache():
         if meta.get("kind") == "store" and meta.get("limit_gb"):
             usage["cap"] = meta["limit_gb"] * 2 ** 30
             usage["cap_used"] = meta.get("used_kb", 0) * 1024
+            usage["cap_sounds"] = meta.get("sounds_kb", 0) * 1024
     return entries, usage
 
 

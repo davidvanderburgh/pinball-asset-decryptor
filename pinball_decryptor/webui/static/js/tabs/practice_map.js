@@ -259,10 +259,14 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
     return setNav({ folders: nav.folders, i: (i + d + list.length) % list.length });
   };
   const opens = !!cur && opensAt(cur);
+  // Simon (2026-12-23: "ACTION is greyed out on the preview window"): Action plays an entry, as Start does, unless the
+  // Buttons box keeps it for folders (modeselect.cfg action_entry none)
+  const actPlays = !!cur && !opens && cur.kind !== "back" && cur.kind !== "hold" && opts.action !== "none";
   const action = () => {
     setSaid("");
     if (cur && cur.kind === "back") return back();
     if (opens) setNav({ folders: [...nav.folders, cur], i: 0 });
+    else if (actPlays) start();
     return null;
   };
   const bothHeld = () => { setSaid(""); back(); };
@@ -270,6 +274,7 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
     if (!cur) return;
     setSaid(cur.kind === "time" ? `Starts flipper practice for ${cur.name.toLowerCase()}.`
       : cur.kind === "mode" ? `Starts a practice game of ${cur.name}.`
+      : cur.kind === "pmode" ? `Starts ${cur.name}.`
       : cur.kind === "coop" ? `Starts ${((scr.coop_games || []).find(([k]) => k === cur.game) || [0, "a co-op game"])[1]}, ${
         cur.coop_style && cur.coop_style !== "ask" ? `at ${cur.coop_style}` : "the style asked at ball 1"}.`
       : "Starts a normal game. Start always starts a game.");
@@ -490,8 +495,10 @@ function StartScreen({ m, tree, nav, setNav, onShow, edits }) {
     </div>
     <div class="pm-pad">
       <${Button} size="sm" cls="pm-padbtn" icon="left" onClick=${() => step(-1)} title=${inList ? "Left flipper: the row above." : "Left flipper: the one before."}>Left flipper<//>
-      <${Button} size="sm" cls="pm-padbtn" onClick=${action} disabled=${!opens && !(cur && cur.kind === "back")}
-        title=${cur && cur.kind === "back" ? "Action: goes back a level." : opens ? "Action: opens it." : "Action opens folders only."}>Action<//>
+      <${Button} size="sm" cls="pm-padbtn" onClick=${action} disabled=${!opens && !actPlays && !(cur && cur.kind === "back")}
+        title=${cur && cur.kind === "back" ? "Action: goes back a level." : opens ? "Action: opens it."
+          : actPlays ? "Action: plays it, as Start does." : cur && cur.kind === "hold" ? "This entry is not set up yet."
+          : "Only Start plays an entry. Change it with Action on an entry, in the Buttons box."}>Action<//>
       ${opts.hold !== "none" ? html`<${Button} size="sm" cls="pm-padbtn" onClick=${bothHeld} disabled=${!cur}
       title=${nav.folders.length ? `Held for ${(opts.hold_ms || 1000) / 1000} s: back up a level.`
         : `Held for ${(opts.hold_ms || 1000) / 1000} s: the start menu closes.`}>${

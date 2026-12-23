@@ -95,3 +95,11 @@ def test_the_map_refuses_the_battle_nothing():
                ": isTourney(u, scr) ?")
     for ln in lines:
         assert any(a in ln for a in allowed), "a rule of the battle's own on the map: " + ln.strip()[:120]
+
+
+def test_the_previews_action_button_plays_an_entry_as_the_machine_does():
+    """Simon (2026-12-23: "ACTION is greyed out on the preview window"): it was, on every entry, though Action plays one
+    on the machine unless the owner turned that off."""
+    js = _read(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "practice_map.js"))
+    assert 'opts.action !== "none"' in js and "else if (actPlays) start();" in js
+    assert "disabled=${!opens && !actPlays &&" in js and "Action opens folders only" not in js

@@ -309,3 +309,33 @@ def test_apply_hands_a_swapped_image_to_the_in_place_update():
     t = _tab(_loaded_trees=None)
     assert multiboot_core.MultibootPanel.apply_to_card(t) is False
     assert t.updated == [] and "build a fresh card" in t.errors[0]
+
+
+def test_an_update_that_first_mixes_game_versions_asks_and_then_goes_ahead(monkeypatch, tmp_path):
+    """The tool refuses the mix before it writes. A yes runs the same update with the override; a no leaves the card."""
+    refusal = "[card] error: the images do not all run the same GAME CODE VERSION. pass --allow-version-mismatch."
+    monkeypatch.setattr(multiboot_core, "media_specs_changed", lambda a, b: False)
+    monkeypatch.setattr(multiboot_core, "validate_form", lambda form: [])
+    monkeypatch.setattr(multiboot_core, "update_commands", lambda form, *a, **k: form.allow_version_mismatch)
+    for answer in (True, False):
+        t, runs, said, asked, after = _tab(), [], [], [], []
+        t.form = multiboot_core.MultibootForm
+        t._loaded_form, t._run_kind = None, ""
+        t._on_loaded_path = lambda: True
+        t._apply_blockers = lambda form, prepare: []
+        t.media_dir = lambda: str(tmp_path)
+        t.run_cancelled = lambda: False
+        t._ok = t._write = said.append
+        t._update_edit_status = lambda: None
+        t._confirm_version_mismatch = lambda why, update=False: asked.append(update) or answer
+
+        def run(allow, on_step=None, on_done=None, **_k):
+            runs.append(allow)
+            on_done(0, None, {}) if allow else on_done(2, "update", {"update": refusal})
+            return True
+        t._run_commands = run
+        t.update_card = lambda **k: multiboot_core.MultibootPanel.update_card(t, **k)
+        t.update_card(after=lambda: after.append(1))
+        assert asked == [True] and t.errors == [] and t._update_info is None
+        assert runs == ([False, True] if answer else [False]) and after == ([1] if answer else [])
+        assert answer or "as it was" in said[-1]

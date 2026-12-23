@@ -1286,9 +1286,8 @@ class MachinesMixin:
                 how = ("%s's card is updated in place: %s replaced, every other image and the menu as they "
                        "were." % (r["name"] or "The machine", n))
             else:
-                how = ("%s's card is built again beside the old one, because its first image is now a new "
-                       "release, whose system an in-place update cannot carry: %s replaced, every other image "
-                       "and the menu as they were." % (r["name"] or "The machine", n))
+                how = ("%s's update is on a new card, built beside the old one, because the new release does not "
+                       "fit the old card's layout: %s replaced, every other image and the menu as they were." % (r["name"] or "The machine", n))
             compat.messagebox.showinfo(
                 "Card updated",
                 "%s\n    %s\n\nPut it on the machine: Send to machine sends only what changed and keeps the "

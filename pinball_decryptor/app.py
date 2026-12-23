@@ -5519,8 +5519,11 @@ class App:
                 ui(lambda: messagebox.showinfo("Update", "Nothing on this card is updated:\n\n" + "\n".join(lines)))
                 return
             first = any(i == 0 and kind in ("project", "stock") for i, kind, _w in plan)
-            how = ("the card is then built again beside the old one: its first image becomes a new release, "
-                   "whose system an in-place update cannot carry" if first else
+            # a release laid out differently does not fit the card's partitions: that one is built again
+            fresh = first and not game_update.release_fits_in_place(
+                card, raw, (getattr(panel, "_loaded_info", None) or {}).get("layout"))
+            how = ("a new card is then built beside the old one, because %s does not fit the old one's layout"
+                   % new_label if fresh else
                    "the card is then updated in place: only what changed is written")
             if not self._ask_on_ui(
                     "Update the card to %s?" % new_label,
@@ -5541,11 +5544,11 @@ class App:
                     say("Not updated on the card (see above): %s." % ", ".join(failed), "warning")
                 if not replaced:
                     return
-                if 0 in replaced:
-                    # THE FIRST IMAGE CHANGED RELEASE: the card's system partition (kernel and rootfs) is
-                    # the first image's, a new release brings its own, and an in-place update cannot carry
-                    # that (mkmulticard refuses it). So a fresh card, beside the old one, named for the
-                    # build; the machine's settings and scores stay on the machine (Send keeps them, a
+                if 0 in replaced and fresh:
+                    # The card's system partitions (kernel and rootfs) are the first image's. An update
+                    # carries a new release's into them (PAD-2329), but not when that release is laid out
+                    # differently (mkmulticard refuses it). So a fresh card, beside the old one, named for
+                    # the build; the machine's settings and scores stay on the machine (Send keeps them, a
                     # card write keeps them with Keep the card's own settings)
                     stem = os.path.basename(card)
                     for ext in (".multi.raw", ".raw", ".img"):
@@ -5553,8 +5556,7 @@ class App:
                             stem = stem[:-len(ext)]
                             break
                     out = os.path.join(os.path.dirname(card), "%s (%s).multi.raw" % (stem, new_label))
-                    say("Building %s: the first image is now %s, whose system partition an in-place update "
-                        "cannot carry." % (out, new_label), "info")
+                    say("Building %s: %s does not fit the old card's layout." % (out, new_label), "info")
                     panel._out_var.set(out)
                     ok = panel._build_card(after=(lambda: on_done(out, replaced, plan)) if on_done else None)
                 else:

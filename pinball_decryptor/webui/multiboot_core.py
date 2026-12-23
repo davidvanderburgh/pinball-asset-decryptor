@@ -3417,6 +3417,8 @@ def update_args(form, card, dry_run=False, expect_bytes=None):
         args.append("--dry-run")
     if expect_bytes is not None:
         args += ["--expect-bytes", str(int(expect_bytes))]
+    if form.allow_version_mismatch:
+        args.append(VERSION_OVERRIDE)
     return args
 
 
@@ -4939,6 +4941,9 @@ VERSION_ANYWAY = (
     "- if the builds carry different node board firmware, the machine can "
     "reflash its node boards on every swap.\n\n"
     "The same version on every image costs nothing. Build this card anyway?")
+
+VERSION_ANYWAY_UPDATE = VERSION_ANYWAY.replace("The build stopped", "Nothing is written yet").replace(
+    "Build this card anyway?", "Update this card anyway?")
 
 
 #: How a write blocker reads (PAD-776), here and in mkmulticard's own
@@ -11993,12 +11998,12 @@ class MultibootPanel:
         self._run_kind = "build"
         return self._run_commands(cmds, on_step=self._plan_step, on_done=done)
 
-    def _confirm_version_mismatch(self, why):
-        """'Build anyway?' after the same-version gate refused the card:
+    def _confirm_version_mismatch(self, why, update=False):
+        """'Build anyway?' (or 'Update anyway?') after the same-version gate refused the card:
         what the tool found, what the difference costs, and the choice."""
         return messagebox.askyesno(
-            "Build anyway?",
-            VERSION_ANYWAY % (why or "the images are not the same game code version."))
+            "Update anyway?" if update else "Build anyway?",
+            (VERSION_ANYWAY_UPDATE if update else VERSION_ANYWAY) % (why or "the images are not the same game code version."))
 
     def testcard_default_path(self):
         """Beside the card image the tab builds, else beside the first image."""
@@ -12638,7 +12643,7 @@ class MultibootPanel:
         return self._run_commands(cmds, on_step=step, on_done=done,
                                   quiet=(INSPECT_JSON,))
 
-    def update_card(self, after=None):
+    def update_card(self, after=None, allow_mismatch=False):
         """The in-place update (item 93): ``update`` writes ONLY what changed
         since the loaded card was written - a changed image's new files, an
         added image, a removed one - and the menu with it, as root through a
@@ -12673,8 +12678,9 @@ class MultibootPanel:
                 self._error("Cannot create %s: %s" % (media, exc))
                 return False
             form = replace(form, media_dir=media)
+        run_form = replace(form, allow_version_mismatch=allow_mismatch)
         expect = (self._update_info or {}).get("bytes")
-        cmds = update_commands(form, self._loaded_card, media, prepare=prepare,
+        cmds = update_commands(run_form, self._loaded_card, media, prepare=prepare,
                                expect_bytes=expect)
         self._ok("Updating %s%s…" % (self._loaded_card, " (media first)" if prepare else ""))
         name = os.path.basename(self._loaded_card)
@@ -12698,7 +12704,14 @@ class MultibootPanel:
                 else:
                     why = parse_refusal(texts.get(failed or "update", ""),
                                         self._loaded_card)
-                    if why and (failed == "selector"
+                    if not allow_mismatch and version_refusal(texts.get(failed or "update", "")):
+                        # the same question a build asks (PAD-1721); a no leaves the card as it was
+                        if self._confirm_version_mismatch(why, update=True):
+                            self._write("updating anyway: the images are not the same game code version")
+                            self.update_card(after=after, allow_mismatch=True)
+                            return
+                        self._ok("The update was not started. %s is as it was." % name)
+                    elif why and (failed == "selector"
                                 or is_write_blocked(why)):
                         # THE MENU PROGRAM, NOT THE CARD.  A fresh card
                         # would need the very same one, so this refusal

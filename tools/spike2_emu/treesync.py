@@ -330,14 +330,44 @@ def hash_inode(reader, node, progress=None):
     return h.hexdigest()
 
 
-def hash_tree(reader, root_ino=2, progress=None, skip=SKIP_ROOT):
+def _used_copy():
+    """The app's core/used_copy.py, or None where the app's package is not beside this file."""
+    try:
+        from pinball_decryptor.core import used_copy
+    except ImportError:
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        try:
+            from pinball_decryptor.core import used_copy
+        except ImportError:
+            return None
+    return used_copy
+
+
+def hash_inodes(reader, nodes, progress=None):
+    """{inode number: sha256} of `nodes` {inode number: inode}: hash_inode's answers, read in
+    the order the files lie on the disk (PAD-2329: file by file is 74 MB/s off a spinning disk
+    that gives 118 in order)."""
+    uc = _used_copy()
+    if uc is None or not hasattr(reader, "_runs_flagged"):
+        return {ino: hash_inode(reader, node, progress) for ino, node in nodes.items()}
+    return uc.hash_files(reader, [uc.file_map(reader, ino, node) for ino, node in nodes.items()],
+                         moved=progress.add if progress else None)
+
+
+def hash_tree(reader, root_ino=2, progress=None, skip=SKIP_ROOT, hashes=None):
     """Walk + hash the tree under `root_ino` -> TreeManifest (inodes kept for the files).
     A special file (device, fifo, socket) is refused by name: a games tree has none, and a
-    manifest that skipped one would lie."""
+    manifest that skipped one would lie.  `hashes` {inode number: sha256} are content hashes
+    the caller has already taken (a copy of the partition takes them as it goes)."""
     man = TreeManifest()
-    for rel, kind, ino, node in reader.iter_tree(root_ino, skip=skip):
+    entries = list(reader.iter_tree(root_ino, skip=skip))
+    if hashes is None:
+        hashes = hash_inodes(reader, {ino: node for _r, kind, ino, node in entries if kind == "file"}, progress)
+    for rel, kind, ino, node in entries:
         if kind == "file":
-            man.files[rel] = FileRec(hash_inode(reader, node, progress), node["size"], _perm(node["mode"]),
+            man.files[rel] = FileRec(hashes[ino], node["size"], _perm(node["mode"]),
                                      node["uid"], node["gid"], node["mtime"])
             man.inodes[rel] = ino
         elif kind == "symlink":
@@ -474,11 +504,13 @@ def store_cached(man, cache_dir=None):
 
 
 def source_manifest(path, part_offset, part_size, root_ino=2, sub="", cache_dir=None, progress=None,
-                    force=False, reader_factory=None, skip=None):
+                    force=False, reader_factory=None, skip=None, hashes=None, stamp=None, cached_only=False):
     """The manifest of the games tree at `root_ino` inside the ext4 at `part_offset` of the
     card file `path`: from the cache when the file's stamp + the partition's UUID match,
     else hashed now and cached.  The stamp is taken BEFORE the hash and checked AFTER it:
     a card being written while it is read is discarded (TreesError), never cached.
+    `hashes` {inode number: sha256} with the `stamp` taken before they were read stand in for
+    the hashing (and the cache is not asked); `cached_only` never hashes: a miss is (None, "").
     -> (SourceManifest, "cached" | "hashed")"""
     try:
         from pinball_decryptor.plugins.stern import ext4 as _ext4    # lazy: the pure parts need no app
@@ -489,15 +521,17 @@ def source_manifest(path, part_offset, part_size, root_ino=2, sub="", cache_dir=
             sys.path.insert(0, root)
         from pinball_decryptor.plugins.stern import ext4 as _ext4
     factory = reader_factory or (lambda f: _ext4.Ext4Reader(f, part_offset, part_size))
-    before = source_stamp(path)
+    before = stamp or source_stamp(path)
     with open(path, "rb") as f:
         reader = factory(f)
         uuid = reader.uuid()
-        if not force:
+        if not force and hashes is None:
             hit = load_cached(before, uuid, sub, cache_dir)
             if hit is not None:
                 return hit, "cached"
-        tree = hash_tree(reader, root_ino, progress, skip=tuple(skip) if skip else SKIP_ROOT)
+        if cached_only:
+            return None, ""
+        tree = hash_tree(reader, root_ino, progress, skip=tuple(skip) if skip else SKIP_ROOT, hashes=hashes)
     after = source_stamp(path)
     if not stamps_equal(before, after):
         raise TreesError("%s changed while it was being read (size/mtime moved); run again when it is finished"

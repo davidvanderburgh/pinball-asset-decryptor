@@ -50,10 +50,6 @@ class Plan:
         return NOUN.get(self.kind, "asset")
 
 
-def verb(kind):
-    return "hear" if kind == AUDIO else "see"
-
-
 def started_text(plan, target):
     """What the app says while it waits for the asset after *target* started."""
     if target.how == MODE:

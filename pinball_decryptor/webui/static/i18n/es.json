@@ -13722,7 +13722,7 @@
 "The emulator did not start. The log below says why.": "El emulador no se inició. El registro de abajo dice por qué.",
 "The emulator stopped before {} played.": "El emulador se detuvo antes de que se reprodujera {}.",
 "The game did not answer. Restart the emulator and try again.": "El juego no respondió. Reinicia el emulador y vuelve a intentarlo.",
-"The emulator started before your last edits. Stop it and click again to {} them.": "El emulador se inició antes de tus últimos cambios. Detenlo y vuelve a hacer clic para incluirlos.",
+"The emulator started before your last edits. Stop it and click again to include them.": "El emulador se inició antes de tus últimos cambios. Detenlo y vuelve a hacer clic para incluirlos.",
 "Starting the emulator. {} plays when a ball starts.": "Iniciando el emulador. {} se reproduce cuando empiece una bola.",
 "Restarting the emulator to play {}…": "Reiniciando el emulador para reproducir {}…",
 "The emulator is busy starting or stopping. Try again in a moment.": "El emulador se está iniciando o deteniendo. Vuelve a intentarlo en un momento.",

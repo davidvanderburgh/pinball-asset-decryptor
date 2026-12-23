@@ -42,7 +42,7 @@ TEXT_STOPPING = "The emulator is still stopping. Try again in a moment."
 TEXT_NO_START = "The emulator did not start. The log below says why."
 TEXT_ENDED = "The emulator stopped before %s played."
 TEXT_NO_ANSWER = "The game did not answer. Restart the emulator and try again."
-TEXT_STALE = "The emulator started before your last edits. Stop it and click again to %s them."
+TEXT_STALE = "The emulator started before your last edits. Stop it and click again to include them."
 
 
 def offered(mfr):
@@ -213,7 +213,7 @@ class SeeInGameMixin(SeeCard):
             return why
         stale = reused and edited and (repicked or self._see_stale(project))
         text = self._see_play(alive, say, plan, project)
-        return "%s %s" % (text, TEXT_STALE % SIG.verb(kind)) if text and stale else text
+        return "%s %s" % (text, TEXT_STALE) if text and stale else text
 
     def _see_wait_up(self, alive):
         """Until the run is up: "" then, else why it never will be. A first start copies the card

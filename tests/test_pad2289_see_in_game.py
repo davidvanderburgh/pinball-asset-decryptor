@@ -264,7 +264,7 @@ def test_a_run_that_lacks_the_last_edits_says_so(monkeypatch):
     monkeypatch.setattr(emu, "_see_stale", lambda p: False)
     assert "last edits" not in emu.click(edited=True)
     emu.answers, emu.seen = [OK], [True]
-    assert "Stop it and click again to hear them" in emu.click(edited=True, repicked=True)
+    assert "Stop it and click again to include them" in emu.click(edited=True, repicked=True)
     emu.answers, emu.seen = [OK], [True]
     assert "last edits" not in emu.click(edited=False, repicked=True)   # nothing of this asset to miss
     assert emu.started == 0
